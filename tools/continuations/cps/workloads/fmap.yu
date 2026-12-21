@@ -1,0 +1,4 @@
+my square x = x*x
+my plus a b = a+b
+my ys = [..1..10000].map square
+say: ys.fold 0 plus

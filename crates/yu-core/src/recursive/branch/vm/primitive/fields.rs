@@ -4,7 +4,7 @@ use super::{List, Op, Value, matches_at_boundaries};
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
-pub(super) fn length(text: &str) -> usize {
+pub(crate) fn length(text: &str) -> usize {
     if !text.is_ascii() {
         return text.graphemes(true).count();
     }

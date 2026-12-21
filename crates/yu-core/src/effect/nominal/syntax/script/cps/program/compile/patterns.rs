@@ -1,0 +1,202 @@
+//! Patterns extract components from one evaluated scrutinee. A failed
+//! test branches directly to the next arm. Bindings and guards cannot
+//! leak across that branch.
+use super::*;
+use crate::effect::nominal::syntax::script::product;
+
+impl Compiler<'_> {
+    pub(super) fn case(&mut self, n: &Node, d: usize) -> Check<Src> {
+        let [input, block] = children(n, [K::CaseScrutinee, K::CaseBlock])?;
+        let dst = self.top;
+        let x = self.expr(&one(&input, K::OperatorChain)?, d)?;
+        let fixed = self.top;
+        let mut joins = Vec::new();
+        for arm in block.children().filter(|a| a.kind() != K::CaseArmSeparator) {
+            if arm.kind() != K::CaseArm {
+                return Err(unsupported(&arm));
+            }
+            self.top = fixed;
+            let old = self.bound.len();
+            let mut failures = Vec::new();
+            let parts = arm.children().collect::<Vec<_>>();
+            let (pat, guard, body) = match parts.as_slice() {
+                [p, rhs] => (p, None, rhs),
+                [p, g, rhs] if g.kind() == K::CaseGuard => (p, Some(g), rhs),
+                _ => return Err(unsupported(&arm)),
+            };
+            self.pattern(pat, x, &mut failures, d)?;
+            if let Some(g) = guard {
+                let cond = self.predicate(d, |c| c.expr(&one(g, K::OperatorChain)?, d + 1))?;
+                failures.push(self.emit(Instr::Unless(cond, 0)));
+            }
+            let answer = self.expr(body, d)?;
+            self.place(dst, answer);
+            joins.push(self.emit(Instr::Jump(0)));
+            self.close(old);
+            for site in failures {
+                self.patch(site);
+            }
+        }
+        // Exhaustiveness is checked at the source boundary.
+        self.emit(Instr::Missing);
+        for site in joins {
+            self.patch(site);
+        }
+        self.top = dst + 1;
+        Ok(Src::Local(dst))
+    }
+
+    pub(super) fn destructure(&mut self, p: &Node, x: Src, d: usize) -> Check<()> {
+        let mut failures = Vec::new();
+        self.pattern(p, x, &mut failures, d)?;
+        if !failures.is_empty() {
+            return Err(unsupported(p));
+        }
+        Ok(())
+    }
+
+    fn test(&mut self, x: Src, op: Arithmetic, y: Src, fail: &mut Vec<usize>) {
+        let i = self.top;
+        let bit = self.produce(i, Instr::Binary(i, op, x, y));
+        fail.push(self.emit(Instr::Unless(bit, 0)));
+        self.top = i;
+    }
+
+    pub(super) fn pattern(
+        &mut self,
+        p: &Node,
+        x: Src,
+        fail: &mut Vec<usize>,
+        d: usize,
+    ) -> Check<()> {
+        if d >= 96 {
+            return Err(unsupported(p));
+        }
+        match p.kind() {
+            K::Pattern => {
+                if self.variant_pattern(p, x, fail, d)? {
+                    return Ok(());
+                }
+                let mut parts = p.children();
+                let first = parts.next().ok_or_else(|| unsupported(p))?;
+                if parts.next().is_some() {
+                    return Err(unsupported(p));
+                }
+                self.pattern(&first, x, fail, d + 1)?;
+            }
+            K::IdentifierPattern => {
+                let name = bindings::binding_name(p)?;
+                match name.as_str() {
+                    "true" | "false" => {
+                        self.test(x, Arithmetic::Eq, Src::Bit(name == "true"), fail)
+                    }
+                    _ => self.bind(&name, x, false),
+                }
+            }
+            K::IntegerPattern => {
+                let token = tokens(p).next().ok_or_else(|| unsupported(p))?;
+                let y = self.constant(Value::Num(expressions::integer_digits(token.text(), p)?));
+                self.test(x, Arithmetic::Eq, y, fail);
+            }
+            K::StringLiteral => {
+                let y = self.interpolation(p, d)?;
+                self.test(x, Arithmetic::Eq, y, fail);
+            }
+            K::ParenthesizedPattern if acts::empty_call(p).is_ok() => (),
+            K::ParenthesizedPattern if !product::comma(p) => {
+                self.pattern(&one(p, K::Pattern)?, x, fail, d + 1)?
+            }
+            K::ParenthesizedPattern => {
+                for (i, part) in p.children().enumerate() {
+                    let v = self.project(self.top, x, Projection::Item(i));
+                    self.pattern(&part, v, fail, d + 1)?;
+                }
+            }
+            K::ListPattern => self.list_pattern(p, x, fail, d)?,
+            K::RecordPattern => self.record_pattern(p, x, fail, d)?,
+            _ => return Err(unsupported(p)),
+        }
+        Ok(())
+    }
+
+    fn list_pattern(&mut self, p: &Node, x: Src, fail: &mut Vec<usize>, d: usize) -> Check<()> {
+        let parts = p.children().collect::<Vec<_>>();
+        let spread = parts
+            .iter()
+            .position(|n| n.kind() == K::ListPatternSpreadItem);
+        let arity = parts.len() as i32 - i32::from(spread.is_some());
+        let fixed = self.top;
+        let n = self.project(self.top, x, Projection::Length);
+        if spread.is_some() {
+            self.test(n, Arithmetic::Greater, Src::Small(arity - 1), fail)
+        } else {
+            self.test(n, Arithmetic::Eq, Src::Small(arity), fail)
+        }
+        self.top = fixed;
+        for (i, item) in parts.iter().enumerate() {
+            let (key, pat) = match spread {
+                Some(s) if i == s => {
+                    if item.first_child().is_none() {
+                        continue;
+                    }
+                    (
+                        Projection::Rest(i, parts.len() - i - 1),
+                        one(item, K::Pattern)?,
+                    )
+                }
+                Some(s) if i > s => (Projection::FromEnd(parts.len() - i), item.clone()),
+                _ if item.kind() == K::Pattern => (Projection::Item(i), item.clone()),
+                _ => return Err(unsupported(item)),
+            };
+            let v = self.project(self.top, x, key);
+            self.pattern(&pat, v, fail, d + 1)?;
+        }
+        Ok(())
+    }
+
+    fn record_pattern(&mut self, p: &Node, x: Src, fail: &mut Vec<usize>, d: usize) -> Check<()> {
+        let mut rest = None;
+        for field in p.children() {
+            if field.kind() == K::RecordPatternSpreadItem && rest.is_none() {
+                rest = Some(field);
+                continue;
+            }
+            if field.kind() != K::RecordPatternField {
+                return Err(unsupported(&field));
+            }
+            let name = identifier(&field)?;
+            let key = Arc::<str>::from(name.as_str());
+            let dst = self.top;
+            let parts = field.children().collect::<Vec<_>>();
+            match parts.as_slice() {
+                [] => {
+                    let v = self.project(dst, x, Projection::Named(key.clone()));
+                    self.bind(&name, v, false);
+                }
+                [pat] if pat.kind() == K::Pattern => {
+                    let v = self.project(dst, x, Projection::Named(key.clone()));
+                    self.pattern(pat, v, fail, d + 1)?;
+                }
+                [default] if default.kind() == K::OperatorChain => {
+                    let has = self.project(dst, x, Projection::Has(key.clone()));
+                    let gate = self.emit(Instr::Unless(has, 0));
+                    let v = self.project(dst, x, Projection::Named(key.clone()));
+                    let join = self.emit(Instr::Jump(0));
+                    self.patch(gate);
+                    self.top = dst;
+                    let init = self.expr(default, d + 1)?;
+                    self.place(dst, init);
+                    self.patch(join);
+                    self.bind(&name, v, false);
+                }
+                _ => return Err(unsupported(&field)),
+            }
+        }
+        if let Some(rest) = rest
+            && rest.first_child().is_some()
+        {
+            self.pattern(&one(&rest, K::Pattern)?, x, fail, d + 1)?;
+        }
+        Ok(())
+    }
+}

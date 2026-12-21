@@ -1,0 +1,2 @@
+our count n = if n < 1: 0 else: count (n - 1)
+say (count 32000)

@@ -195,7 +195,7 @@ impl Op {
         Some(Exit::Return(value))
     }
 
-    pub(super) fn apply(self, left: Value, right: Value) -> Option<Exit<Value>> {
+    pub(crate) fn apply(self, left: Value, right: Value) -> Option<Exit<Value>> {
         use Value::Num;
         let result = match (self, left, right) {
             (Self::Add, Num(x), Num(y)) => Num(x + y),

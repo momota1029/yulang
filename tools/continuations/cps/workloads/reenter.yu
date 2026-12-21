@@ -1,0 +1,6 @@
+act counter:
+    our inc: () -> ()
+my run (action: [counter] _) n = catch action:
+    counter::inc(), k -> run (k ()) (n+1)
+    _ -> n
+say: run ({for i in 1..10000: counter::inc(); ()}) 0

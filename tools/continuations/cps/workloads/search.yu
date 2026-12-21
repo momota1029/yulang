@@ -1,0 +1,4 @@
+say: once:
+    my x = each 1..
+    guard: x > 10000
+    x

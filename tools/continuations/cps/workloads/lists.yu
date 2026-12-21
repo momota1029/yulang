@@ -1,0 +1,5 @@
+my collect n = if n == 0: [] else: [n, ..collect(n-1)]
+my sum(acc: int, xs: list int): int = case xs:
+    [] -> acc
+    [x, ..rest] -> sum(acc+x, rest)
+say: sum 0 (collect 1000)

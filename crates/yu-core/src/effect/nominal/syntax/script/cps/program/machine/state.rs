@@ -1,0 +1,70 @@
+//! A reference names a live state delimiter. Its address is relative
+//! to the saved register window. Registers below the cut remain shared.
+use super::*;
+
+impl<const TRACE: bool> Machine<'_, TRACE> {
+    pub(super) fn cell(&self, r: Src) -> Run<usize> {
+        let V::Reference(id) = self.read(r)? else {
+            return Err(Invalid);
+        };
+        self.marks
+            .iter()
+            .rev()
+            .find_map(|m| match m {
+                Mark::State { position, identity } if *identity == id => Some(*position),
+                _ => None,
+            })
+            .ok_or(Invalid)
+    }
+
+    pub(super) fn store(&mut self, r: Src, x: Src, path: u32) -> Run<()> {
+        let i = self.cell(r)?;
+        let value = self.read(x)?;
+        let steps = &self.p.updates[path as usize];
+        if steps.is_empty() {
+            self.regs[i] = value;
+            return Ok(());
+        }
+        // The path follows the value at the store, after RHS effects.
+        // An earlier read or another branch can still own its old version.
+        let mut root = std::mem::replace(&mut self.regs[i], V::Unit);
+        let mut slot = &mut root;
+        for (n, step) in steps.iter().enumerate() {
+            slot = match step {
+                PathItem::Key(name) => {
+                    let V::Record(fields, has) = slot else {
+                        return Err(Invalid);
+                    };
+                    *has |= value.mobile();
+                    Rc::make_mut(fields).get_mut(name).ok_or(Invalid)?
+                }
+                PathItem::Index(src) => {
+                    let p = self.read(*src)?;
+                    if let V::Range(span) = p {
+                        if n + 1 != steps.len() {
+                            return Err(Invalid);
+                        }
+                        *slot = slot.splice(&span, &value)?;
+                        self.regs[i] = root;
+                        return Ok(());
+                    }
+                    let idx = slot.checked_index(&p)?;
+                    let old = std::mem::replace(slot, V::Unit);
+                    let (items, kind) = old.into_flat()?;
+                    *slot = V::list(items, kind);
+                    let V::List(_, xs) = slot else {
+                        return Err(Invalid);
+                    };
+                    let value::Sequence::Flat(xs, has) = Rc::make_mut(xs) else {
+                        return Err(Invalid);
+                    };
+                    has.invalidate(&value);
+                    xs.get_mut(idx).ok_or(Invalid)?
+                }
+            };
+        }
+        *slot = value;
+        self.regs[i] = root;
+        Ok(())
+    }
+}

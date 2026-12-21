@@ -1,0 +1,421 @@
+//! Operators and control flow. Each branch writes the same register at
+//! its join, so the unselected branch cannot evaluate an argument.
+use super::*;
+use crate::effect::nominal::syntax::script::record_literal;
+use condition::{Group, Tree};
+
+impl Compiler<'_> {
+    pub(super) fn expr(&mut self, n: &Node, d: usize) -> Check<Src> {
+        if d >= 96 {
+            return Err(unsupported(n));
+        }
+        match n.kind() {
+            K::OperatorChain => {
+                let ns = n.children().collect::<Vec<_>>();
+                if ns.len() > 192 {
+                    return Err(unsupported(n));
+                }
+                if let Some((op, rest)) = ns.split_first()
+                    && op.kind() == K::PrefixOperatorUse
+                    && tokens(op).next().is_some_and(|t| t.text() == "return")
+                {
+                    let dst = self.top;
+                    let key = self.control_key(Control::Return);
+                    let tree = condition::parse(self.lib, rest, n)?;
+                    let x = self.group(&tree, n, d + 1)?;
+                    return Ok(self.produce(dst, Instr::Send(dst, key, x)));
+                }
+                if let Some((suffix, head)) = ns
+                    .split_last()
+                    .filter(|(n, _)| n.kind() == K::SuffixOperatorUse)
+                {
+                    let dst = self.top;
+                    let tree = condition::parse(self.lib, head, n)?;
+                    let start = self.group(&tree, n, d + 1)?;
+                    let exclude = match tokens(suffix)
+                        .next()
+                        .map(|t| t.text().to_owned())
+                        .as_deref()
+                    {
+                        Some("<..") => true,
+                        Some("..") => false,
+                        _ => return Err(unsupported(suffix)),
+                    };
+                    return Ok(self.produce(dst, Instr::OpenRange(dst, start, exclude)));
+                }
+                let tree = condition::parse(self.lib, &ns, n)?;
+                self.group(&tree, n, d + 1)
+            }
+            K::IndentedStatementBlock => self.block(n, d),
+            K::ForStatement => self.for_loop(n, d),
+            K::BracedStatementBlockExpression if !record_literal(n) => self.block(n, d),
+            K::BracedStatementBlockExpression => self.record(n, d),
+            _ => Err(unsupported(n)),
+        }
+    }
+
+    fn group(&mut self, tree: &Group<'_>, site: &Node, d: usize) -> Check<Src> {
+        if d >= 96 {
+            return Err(unsupported(site));
+        }
+        let dst = self.top;
+        match tree {
+            Tree::Operand(nodes) => self.operand(nodes, site, d + 1),
+            Tree::Not(t) => {
+                let x = self.predicate(d, |c| c.group(t, site, d + 1))?;
+                Ok(self.produce(dst, Instr::Not(dst, x)))
+            }
+            Tree::Negate(_, t) => {
+                let x = self.group(t, site, d + 1)?;
+                Ok(self.produce(dst, Instr::Binary(dst, Arithmetic::Mul, Src::Small(-1), x)))
+            }
+            Tree::Binary(Infix::ShortCircuit { stop, close_right }, a, b) => {
+                let x = self.predicate(d, |c| c.group(a, site, d + 1))?;
+                let test = self.place(dst, x);
+                let gate = self.emit(Instr::Unless(test, 0));
+                let skip = if *stop {
+                    let skip = self.emit(Instr::Jump(0));
+                    self.patch(gate);
+                    skip
+                } else {
+                    gate
+                };
+                self.top = dst;
+                let y = if *close_right {
+                    self.predicate(d, |c| c.group(b, site, d + 1))?
+                } else {
+                    self.group(b, site, d + 1)?
+                };
+                self.place(dst, y);
+                self.patch(skip);
+                Ok(Src::Local(dst))
+            }
+            Tree::Binary(Infix::Pipe, arg, callee) => {
+                let f = self.group(callee, site, d + 1)?;
+                if let Src::Function(id) = f
+                    && self.p.functions[id as usize].delayed != 0
+                {
+                    return Err(unsupported(site));
+                }
+                let x = self.group(arg, site, d + 1)?;
+                Ok(self.call(dst, f, &[x]))
+            }
+            Tree::Binary(op @ (Infix::Inclusive | Infix::HalfOpen), a, b) => {
+                let x = self.group(a, site, d + 1)?;
+                let y = self.group(b, site, d + 1)?;
+                Ok(self.produce(dst, Instr::Range(dst, x, y, *op == Infix::Inclusive)))
+            }
+            Tree::Binary(op, a, b) => {
+                let op = match op {
+                    Infix::Add => Arithmetic::Add,
+                    Infix::Sub => Arithmetic::Sub,
+                    Infix::Mul => Arithmetic::Mul,
+                    Infix::Div => Arithmetic::Div,
+                    Infix::Less => Arithmetic::Less,
+                    Infix::Greater => Arithmetic::Greater,
+                    Infix::Eq => Arithmetic::Eq,
+                    _ => return Err(unsupported(site)),
+                };
+                let x = self.group(a, site, d + 1)?;
+                let y = self.group(b, site, d + 1)?;
+                Ok(self.produce(dst, Instr::Binary(dst, op, x, y)))
+            }
+            _ => Err(unsupported(site)),
+        }
+    }
+
+    fn operand(&mut self, nodes: &[Node], site: &Node, d: usize) -> Check<Src> {
+        let dst = self.top;
+        if d >= 96 {
+            return Err(unsupported(site));
+        }
+        if let Some((tail, receiver)) = nodes.split_last()
+            && !receiver.is_empty()
+        {
+            if tail.kind() == K::WithBodyTail {
+                let old = self.bound.len();
+                self.with_scope(tail, d)?;
+                let x = self.operand(receiver, site, d + 1)?;
+                self.close(old);
+                return Ok(self.place(dst, x));
+            }
+            if self.lib.standard_nondet
+                && let Some(i) = nodes.iter().rposition(|part| {
+                    part.kind() == K::FieldTail
+                        && identifier(part).is_ok_and(|s| {
+                            matches!(s.as_str(), "list" | "once") && !self.fields.contains(&s)
+                        })
+                })
+            {
+                let tail = &nodes[i];
+                let receiver = &nodes[..i];
+                let label = identifier(tail)?;
+                let f = self
+                    .library_function(&format!("nondet::{label}"), tail)?
+                    .ok_or_else(|| unsupported(tail))?;
+                let body = self.defer(d, |c| c.operand(receiver, site, d + 1))?;
+                let result = self.call(dst, f, &[body]);
+                return self.tails(dst, result, &nodes[i + 1..], d);
+            }
+        }
+        let (head, mut tails) = nodes.split_first().ok_or_else(|| unsupported(site))?;
+        if head.kind() == K::NullfixOperatorUse {
+            let name = identifier(head)?;
+            if matches!(name.as_str(), "last" | "next" | "redo") && !self.names.contains_key(&name)
+            {
+                return self.control_call(&name, tails, head, d);
+            }
+        }
+        let f = if head.kind() == K::NullfixOperatorUse {
+            self.read(&identifier(head)?, head)?
+        } else if head.kind() == K::SymbolExpression {
+            let unary = tails.first().is_some_and(|n| {
+                matches!(
+                    n.kind(),
+                    K::CallTail | K::MlArgument | K::ColonApplicationTail
+                )
+            });
+            self.constructor(&format!(":{}", identifier(head)?), unary)
+        } else if head.kind() == K::IdentifierExpression {
+            let spelling = bindings::binding_name(head)?;
+            let name = spelling.as_str();
+            if let Some(key) = name.strip_prefix('$') {
+                let r = self.read(&format!("&{key}"), head)?;
+                self.produce(dst, Instr::Load(dst, r))
+            } else if name.starts_with('&')
+                && tails.last().is_some_and(|t| t.kind() == K::AssignmentTail)
+            {
+                return self.update(name, head, tails, d);
+            } else if let Some((path, rest)) =
+                tails.split_first().filter(|(p, _)| p.kind() == K::PathTail)
+            {
+                tails = rest;
+                let path_name = identifier(path)?;
+                if name == "sub" && path_name == "sub" && !self.operations.contains_key(name) {
+                    return self.control_call(name, tails, head, d);
+                } else if let Some(f) =
+                    self.library_function(&format!("{name}::{path_name}"), path)?
+                {
+                    f
+                } else if name == "builtin"
+                    && identifier(path)? == "length"
+                    && !self.names.contains_key(name)
+                {
+                    let (arg, rest) = tails.split_first().ok_or_else(|| unsupported(path))?;
+                    tails = rest;
+                    let x = self.expr(&expressions::argument(arg)?, d)?;
+                    self.project(dst, x, Projection::Length)
+                } else if let Some(unary) = self.variant(Some(name), &identifier(path)?) {
+                    self.constructor(&format!("{}::{}", name, identifier(path)?), unary)
+                } else {
+                    Src::Operation(self.operation(head, path)? as u32)
+                }
+            } else if !self.names.contains_key(name)
+                && let Some(unary) = self.variant(None, name)
+            {
+                self.constructor(&variants::qualified(None, name), unary)
+            } else if !self.names.contains_key(name)
+                && matches!(name, "return" | "last" | "next" | "redo" | "sub")
+            {
+                return self.control_call(name, tails, head, d);
+            } else if matches!(name, "say" | "print" | "println") && !self.names.contains_key(name)
+            {
+                let [arg] = tails else {
+                    return Err(unsupported(head));
+                };
+                let args = arguments(arg)?;
+                let [x] = args.as_slice() else {
+                    return Err(unsupported(arg));
+                };
+                let x = self.expr(x, d)?;
+                self.emit(Instr::Write(x, name != "print"));
+                self.top = dst;
+                return Ok(Src::Unit);
+            } else if !self.names.contains_key(name)
+                && let Some(f) = self.library_function(name, head)?
+            {
+                f
+            } else {
+                self.read(name, head)?
+            }
+        } else {
+            self.atom(head, d)?
+        };
+
+        self.tails(dst, f, tails, d)
+    }
+
+    fn tails(&mut self, dst: u32, mut f: Src, mut tails: &[Node], d: usize) -> Check<Src> {
+        while let Some((tail, rest)) = tails.split_first() {
+            if tail.kind() == K::IndexTail {
+                let i = self.expr(&one(&one(tail, K::IndexItem)?, K::OperatorChain)?, d)?;
+                f = self.produce(dst, Instr::Index(dst, f, i));
+                tails = rest;
+            } else if tail.kind() == K::FieldTail {
+                match identifier(tail).ok().as_deref() {
+                    Some(method @ ("fold" | "map")) if !rest.is_empty() => {
+                        let (value, n) = self.traverse(dst, f, method, rest, d)?;
+                        f = value;
+                        tails = &rest[n..];
+                    }
+                    _ => {
+                        f = self.field(dst, f, tail)?;
+                        tails = rest;
+                    }
+                }
+            } else {
+                let count = tails
+                    .iter()
+                    .take_while(|t| {
+                        matches!(
+                            t.kind(),
+                            K::MlArgument | K::ColonApplicationTail | K::CallTail
+                        )
+                    })
+                    .count();
+                if count == 0 {
+                    return Err(unsupported(tail));
+                }
+                f = self.apply(dst, f, &tails[..count], d)?;
+                tails = &tails[count..];
+            }
+        }
+        Ok(f)
+    }
+
+    pub(super) fn literal(&mut self, chain: &Node) -> Check<Option<Src>> {
+        if chain.kind() != K::OperatorChain {
+            return Ok(None);
+        }
+        let Some(n) = chain.first_child().filter(|n| n.next_sibling().is_none()) else {
+            return Ok(None);
+        };
+        self.scalar(&n)
+    }
+
+    fn scalar(&mut self, n: &Node) -> Check<Option<Src>> {
+        Ok(Some(match n.kind() {
+            K::IntegerLiteral => self.constant(Value::Num(expressions::number(n)?)),
+            K::FloatLiteral => self.constant(Value::float(list::float(n)?)),
+            K::ParenthesizedExpression if acts::empty_call(n).is_ok() => Src::Unit,
+            K::StringLiteral if n.first_child().is_none() => {
+                let mut s = String::new();
+                for part in format::parts(n).map_err(|node| unsupported(&node))? {
+                    let message::Part::Text(t) = part else {
+                        return Ok(None);
+                    };
+                    s.push_str(&t);
+                }
+                self.constant(Value::Text(s.into()))
+            }
+            _ => return Ok(None),
+        }))
+    }
+
+    fn atom(&mut self, n: &Node, d: usize) -> Check<Src> {
+        if let Some(x) = self.scalar(n)? {
+            return Ok(x);
+        }
+        match n.kind() {
+            K::ParenthesizedExpression
+                if tokens(n).map(|t| t.kind()).eq([K::LParen, K::RParen]) =>
+            {
+                self.expr(&one(n, K::OperatorChain)?, d)
+            }
+            K::StringLiteral => self.interpolation(n, d),
+            K::LambdaExpression => self.lambda(n, d),
+            K::ListExpression => self.list(n, d),
+            K::ParenthesizedExpression => self.tuple(n, d),
+            K::CaseExpression => self.case(n, d),
+            K::BracedStatementBlockExpression => self.expr(n, d),
+            K::IfExpression => self.conditional(n, d),
+            K::CatchExpression => self.handler(n, d),
+            _ => Err(unsupported(n)),
+        }
+    }
+
+    pub(super) fn interpolation(&mut self, n: &Node, d: usize) -> Check<Src> {
+        let dst = self.top;
+        let mut acc = None;
+        for chunk in format::parts(n).map_err(|bad| unsupported(&bad))? {
+            let x = match chunk {
+                message::Part::Text(s) => self.constant(Value::Text(s)),
+                message::Part::Value((expr, spec)) => {
+                    let at = self.top;
+                    let value = self.expr(&expr, d)?;
+                    let fmt = spec.map(|f| {
+                        self.p.formats.push(f);
+                        self.p.formats.len() as u32 - 1
+                    });
+                    self.produce(at, Instr::Format(at, value, fmt))
+                }
+            };
+            acc = Some(if let Some(a) = acc {
+                self.produce(dst, Instr::Binary(dst, Arithmetic::Add, a, x))
+            } else {
+                x
+            });
+        }
+        Ok(acc.unwrap_or_else(|| self.constant(Value::Text("".into()))))
+    }
+
+    fn conditional(&mut self, n: &Node, d: usize) -> Check<Src> {
+        let dst = self.top;
+        let mut joins = Vec::new();
+        let mut complete = false;
+        for arm in n.children() {
+            self.top = dst;
+            if complete {
+                return Err(unsupported(&arm));
+            }
+            let ns = arm.children().collect::<Vec<_>>();
+            match ns.as_slice() {
+                [test, body] if test.kind() == K::Condition && matches!(arm.kind(), K::IfArm) => {
+                    let cond =
+                        self.predicate(d, |c| c.expr(&one(test, K::OperatorChain)?, d + 1))?;
+                    let gate = self.emit(Instr::Unless(cond, 0));
+                    self.top = dst;
+                    let yes = self.expr(body, d)?;
+                    self.place(dst, yes);
+                    joins.push(self.emit(Instr::Jump(0)));
+                    self.patch(gate);
+                }
+                [body] if arm.kind() == K::ElseArm => {
+                    complete = true;
+                    let no = self.expr(body, d)?;
+                    self.place(dst, no);
+                }
+                _ => return Err(unsupported(&arm)),
+            }
+        }
+        if !complete {
+            self.top = dst;
+            self.place(dst, Src::Unit);
+        }
+        for join in joins {
+            self.patch(join);
+        }
+        Ok(Src::Local(dst))
+    }
+}
+
+pub(super) fn arguments(tail: &Node) -> Check<Vec<Node>> {
+    if !matches!(
+        tail.kind(),
+        K::CallTail | K::MlArgument | K::ColonApplicationTail
+    ) {
+        return Err(unsupported(tail));
+    }
+    let args = tail.children().collect::<Vec<_>>();
+    if args.is_empty()
+        || args.iter().any(|arg| {
+            !matches!(
+                arg.kind(),
+                K::OperatorChain | K::IndentedStatementBlock | K::BracedStatementBlockExpression
+            )
+        })
+    {
+        return Err(unsupported(tail));
+    }
+    Ok(args)
+}

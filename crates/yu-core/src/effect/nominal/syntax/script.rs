@@ -80,6 +80,8 @@ mod weak;
 mod word_tests;
 
 enum Inspection<'a> {
+    #[cfg(feature = "cps-experiment")]
+    Cps(&'a mut cps::Facts),
     Public(&'a mut Types),
     Editor(&'a mut editor::Analysis, &'a editor::Members),
     Completion(&'a editor::Members),
@@ -1128,6 +1130,28 @@ impl Prelude {
             Some(Inspection::Editor(index, members)) => {
                 members.declarations(&d);
                 index.inferred(&d);
+                None
+            }
+            #[cfg(feature = "cps-experiment")]
+            Some(Inspection::Cps(facts)) => {
+                for f in d.globals.names.values().filter_map(Data::row_definition) {
+                    if let Some(scheme) = &f.scheme
+                        && scheme.args.len() <= 64
+                    {
+                        let mut erased = 0;
+                        for (i, arg) in scheme.args.iter().enumerate() {
+                            if arg.live().is_none()
+                                && !matches!(scheme.result,poly::Slot::Variable(j) if j==i)
+                            {
+                                erased |= 1u64 << i;
+                            }
+                        }
+                        facts.erased.insert(f.body.clone(), erased);
+                    }
+                }
+                facts.calls = std::mem::take(&mut d.call_plans);
+                facts.buffered = std::mem::take(&mut d.buffered_plans);
+                facts.statements = std::mem::take(&mut d.statements);
                 None
             }
             Some(Inspection::Public(types)) => Some(types),

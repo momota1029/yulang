@@ -1,0 +1,8 @@
+act choose:
+    our get: () -> int
+my resume(action: [choose] _) = catch action:
+    choose::get(), k -> k
+    v -> (\_ -> v)
+my f = resume: 10 + choose::get()
+my step total x = total + f x
+say: [..1..10000].fold 0 step

@@ -1,0 +1,9 @@
+act ask:
+    our get: () -> int
+    our put: int -> ()
+our run (x: [ask] int) s =
+    catch x:
+        ask::get(), k -> run (k s) s
+        ask::put v, k -> run (k ()) v
+        v -> v + s
+say (run ({ask::put 3; ask::get() + 1}) 5)

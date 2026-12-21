@@ -1,0 +1,9 @@
+act flip:
+    our coin: () -> bool
+our sum (action: [flip] int) = catch action:
+    flip::coin(), k -> sum (k true) + sum (k false)
+    v -> v
+my explore n =
+    if n < 1: 1
+    else: (if flip::coin(): 1 else: 2) + explore (n - 1)
+say: sum (explore 8)

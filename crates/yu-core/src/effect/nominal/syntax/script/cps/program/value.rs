@@ -1,0 +1,382 @@
+//! Machine integers are an unboxed representation of exact integers.
+//! An overflowing *operation* widens. Nothing re-executes earlier code.
+use super::super::visibility::Crossing;
+use super::*;
+use crate::{fatal::Exit, recursive::branch::Op};
+use machine::Packet;
+use num_bigint::BigInt;
+use std::collections::{BTreeMap, VecDeque};
+use std::rc::Rc;
+
+mod products;
+mod text;
+
+#[derive(Clone)]
+pub(super) enum V {
+    Unit,
+    Small(i64),
+    Bit(bool),
+    Scalar(Rc<Value>),
+    Tuple(Rc<Vec<V>>, bool),
+    List(u32, Rc<Sequence>),
+    Record(Rc<BTreeMap<Arc<str>, V>>, bool),
+    Range(Rc<Interval>),
+    Function(u32),
+    Constructor(u32),
+    Variant(Rc<(Tag, Option<V>)>, bool),
+    Operation(u32),
+    Closure(Rc<Closure>),
+    Partial(Rc<Partial>),
+    Resume(Rc<Packet>),
+    Ready(Rc<V>),
+    Reference(usize),
+    Crossed(Rc<(Transport, V)>),
+}
+
+#[derive(Clone)]
+pub(super) enum Sequence {
+    Flat(VecDeque<V>, Elements),
+    Words(Vec<i64>),
+    Range { first: BigInt, len: usize },
+}
+
+// Conservative summary, closed under slicing and concatenation.
+// Only an unmixed list of raw shots has a single continuation source.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Elements {
+    Plain,
+    Numbers(Base),
+    Shots((usize, usize)),
+    Mixed,
+}
+
+impl Elements {
+    fn of(x: &V) -> Self {
+        if let V::Resume(k) = x {
+            Self::Shots(k.source)
+        } else if x.mobile() {
+            Self::Mixed
+        } else {
+            Self::Plain
+        }
+    }
+
+    fn join(self, other: Self) -> Self {
+        if self == other {
+            self
+        } else if self.plain() && other.plain() {
+            Self::Plain
+        } else {
+            Self::Mixed
+        }
+    }
+
+    fn plain(self) -> bool {
+        matches!(self, Self::Plain | Self::Numbers(_))
+    }
+
+    pub fn add(&mut self, x: &V, empty: bool) {
+        let next = Self::of(x);
+        *self = if empty { next } else { self.join(next) };
+    }
+
+    pub fn invalidate(&mut self, value: &V) {
+        if !self.plain() || value.mobile() {
+            *self = Self::Mixed;
+        } else {
+            *self = Self::Plain;
+        }
+    }
+}
+
+pub(super) struct Interval {
+    pub first: BigInt,
+    pub exclude: bool,
+    pub end: Option<BigInt>,
+    pub inclusive: bool,
+}
+
+pub(super) struct Closure {
+    pub function: u32,
+    pub captures: smallvec::SmallVec<[V; 2]>,
+}
+
+#[derive(Clone)]
+pub(super) struct Partial {
+    pub callee: V,
+    pub args: Box<[V]>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Transport {
+    pub edge: Crossing,
+    pub grant: usize,
+}
+
+impl Transport {
+    pub fn inverse(self) -> Self {
+        Self {
+            edge: self.edge.inverse(),
+            ..self
+        }
+    }
+}
+
+impl V {
+    pub fn pack(x: Value) -> V {
+        match x {
+            Value::Num(ref n) if let Ok(i) = i64::try_from(n) => Self::Small(i),
+            Value::Bit(b) => Self::Bit(b),
+            other => Self::Scalar(Rc::new(other)),
+        }
+    }
+
+    pub fn scalar(self) -> Run<Value> {
+        Ok(match self {
+            Self::Small(i) => Value::Num(i.into()),
+            Self::Bit(b) => Value::Bit(b),
+            Self::Scalar(v) => Rc::unwrap_or_clone(v),
+            _ => return Err(Invalid),
+        })
+    }
+
+    pub fn bit(self) -> Run<bool> {
+        match self {
+            Self::Bit(b) => Ok(b),
+            _ => Err(Invalid),
+        }
+    }
+
+    pub fn show(&self, out: &mut impl std::fmt::Write) -> Run<()> {
+        self.render(out, false)
+    }
+
+    fn render(&self, out: &mut impl std::fmt::Write, quoted: bool) -> Run<()> {
+        match self {
+            Self::Small(i) => write!(out, "{i}"),
+            Self::Bit(b) => write!(out, "{b}"),
+            Self::Scalar(v) if quoted && matches!(v.as_ref(), Value::Text(_)) => {
+                let Value::Text(s) = v.as_ref() else {
+                    return Err(Invalid);
+                };
+                write!(out, "{s:?}")
+            }
+            Self::Scalar(v) => write!(out, "{v}"),
+            Self::Unit => out.write_str("()"),
+            _ => return self.render_product(out, quoted),
+        }
+        .map_err(|_| Invalid)
+    }
+
+    pub fn display(self, spec: Option<&Format>) -> Run<Self> {
+        if let Some(spec) = spec {
+            return Ok(Self::pack(spec.render(&self.scalar()?).ok_or(Invalid)?));
+        }
+        let mut s = String::new();
+        self.show(&mut s)?;
+        Ok(Self::pack(Value::Text(s.into())))
+    }
+
+    pub fn delayed(&self, p: &Program) -> bool {
+        let mut f = self;
+        let mut seen = 0;
+        loop {
+            match f {
+                Self::Partial(part) => {
+                    seen += part.args.len();
+                    f = &part.callee;
+                }
+                Self::Crossed(pair) => f = &pair.1,
+                _ => {
+                    return f.function().is_some_and(|id| {
+                        seen < 64 && p.functions[id as usize].delayed & (1 << seen) != 0
+                    });
+                }
+            }
+        }
+    }
+
+    pub fn widen(self, target: Option<&Shape>) -> Run<Self> {
+        match target {
+            None => Ok(self),
+            Some(Shape::Number(t)) => Ok(Self::pack(self.scalar()?.convert(*t).ok_or(Invalid)?)),
+            Some(Shape::Tuple(pattern)) => {
+                let Self::Tuple(mut tuple, has) = self else {
+                    return Err(Invalid);
+                };
+                if tuple.len() != pattern.len() {
+                    return Err(Invalid);
+                }
+                for (v, ty) in Rc::make_mut(&mut tuple).iter_mut().zip(pattern.iter()) {
+                    *v = std::mem::replace(v, Self::Unit).widen(ty.as_ref())?;
+                }
+                Ok(Self::Tuple(tuple, has))
+            }
+            Some(Shape::List(item)) => {
+                if let Self::List(_, data) = &self
+                    && let Sequence::Flat(_, Elements::Numbers(t)) = &**data
+                    && matches!(item.as_ref(),Shape::Number(to) if to==t)
+                {
+                    return Ok(self);
+                }
+                let (mut values, mut kind) = self.into_flat()?;
+                for v in &mut values {
+                    *v = std::mem::replace(v, Self::Unit).widen(Some(item))?;
+                }
+                if let Shape::Number(t) = item.as_ref() {
+                    kind = Elements::Numbers(*t);
+                }
+                Ok(Self::list(values, kind))
+            }
+        }
+    }
+
+    pub fn function(&self) -> Option<u32> {
+        match self {
+            Self::Function(id) => Some(*id),
+            Self::Closure(c) => Some(c.function),
+            _ => None,
+        }
+    }
+
+    pub fn internal_queue(&self, p: &Program, id: u32) -> bool {
+        let Self::List(_, seq) = self else {
+            return false;
+        };
+        matches!(seq.as_ref(),Sequence::Flat(_,Elements::Shots((h,_))) if p.handlers[*h].owner==Some(id as usize))
+    }
+
+    pub fn tuple(items: Vec<V>) -> Self {
+        let has = items.iter().any(Self::mobile);
+        Self::Tuple(Rc::new(items), has)
+    }
+
+    pub fn record(items: BTreeMap<Arc<str>, V>) -> Self {
+        let has = items.values().any(Self::mobile);
+        Self::Record(Rc::new(items), has)
+    }
+
+    pub fn tagged(label: Tag, x: Option<V>) -> Self {
+        let has = x.as_ref().is_some_and(Self::mobile);
+        Self::Variant(Rc::new((label, x)), has)
+    }
+
+    // A cached negative answer avoids traversing numeric collections
+    // whenever they pass through a function or a callback.
+    pub fn mobile(&self) -> bool {
+        match self {
+            Self::Ready(inner) => inner.mobile(),
+            Self::Function(_)
+            | Self::Closure(_)
+            | Self::Resume(_)
+            | Self::Crossed(_)
+            | Self::Partial(_)
+            | Self::Operation(_) => true,
+            Self::Tuple(_, has) | Self::Record(_, has) | Self::Variant(_, has) => *has,
+            Self::List(skip, xs) => {
+                matches!(xs.as_ref(), Sequence::Flat(items,e) if !e.plain() && items.len() > *skip as usize)
+            }
+            _ => false,
+        }
+    }
+
+    pub fn protect(self, t: Transport) -> Self {
+        self.cross(t, true)
+    }
+
+    pub fn transported(self, t: Transport) -> Self {
+        self.cross(t, false)
+    }
+
+    fn cross(self, t: Transport, entering: bool) -> Self {
+        if !self.mobile() {
+            return self;
+        }
+        let step = |v: &mut V| *v = std::mem::replace(v, Self::Unit).cross(t, entering);
+        match self {
+            Self::Crossed(pair) if pair.0 == t.inverse() => Rc::unwrap_or_clone(pair).1,
+            Self::Tuple(mut xs, _) => {
+                Rc::make_mut(&mut xs).iter_mut().for_each(step);
+                Self::Tuple(xs, true)
+            }
+            Self::Record(mut xs, _) => {
+                Rc::make_mut(&mut xs).values_mut().for_each(step);
+                Self::Record(xs, true)
+            }
+            Self::List(offset, mut xs) => {
+                if let Sequence::Flat(items, kind) = Rc::make_mut(&mut xs) {
+                    *kind = Elements::Mixed;
+                    items.iter_mut().skip(offset as usize).for_each(step);
+                }
+                Self::List(offset, xs)
+            }
+            Self::Variant(pair, _) => {
+                let (tag, x) = Rc::unwrap_or_clone(pair);
+                let grant = if entering {
+                    tag.permission.unwrap_or(t.grant)
+                } else {
+                    t.grant
+                };
+                Self::tagged(tag, x.map(|v| v.cross(Transport { grant, ..t }, entering)))
+            }
+            f => Self::Crossed(Rc::new((t, f))),
+        }
+    }
+}
+
+#[inline]
+pub(super) fn binary(op: Arithmetic, x: V, y: V) -> Run<V> {
+    use Arithmetic::*;
+    if let (V::Small(a), V::Small(b)) = (&x, &y) {
+        let result = match op {
+            Add => a.checked_add(*b),
+            Sub => a.checked_sub(*b),
+            Mul => a.checked_mul(*b),
+            Eq => return Ok(V::Bit(a == b)),
+            Less => return Ok(V::Bit(a < b)),
+            Greater => return Ok(V::Bit(a > b)),
+            Div => None,
+        };
+        if let Some(n) = result {
+            return Ok(V::Small(n));
+        }
+    }
+    match (&x, &y, op) {
+        (V::Bit(a), V::Bit(b), Eq) => Ok(V::Bit(a == b)),
+        (V::Unit, V::Unit, Eq) => Ok(V::Bit(true)),
+        (V::List(..), V::List(..), Add) => x.append(y),
+        (V::List(..), V::List(..), Eq)
+        | (V::Tuple(..), V::Tuple(..), Eq)
+        | (V::Record(..), V::Record(..), Eq) => x.equal(&y).map(V::Bit),
+        _ => wide(op, x.scalar()?, y.scalar()?),
+    }
+}
+
+fn wide(op: Arithmetic, x: Value, y: Value) -> Run<V> {
+    use Arithmetic::*;
+    use Value::*;
+    let prim = match (&x, &y) {
+        (Float(_), _) | (_, Float(_)) => Op::Real(op),
+        (Rat(_), _) | (_, Rat(_)) => Op::Rational(op),
+        (Text(_), Text(_)) => match op {
+            Add => Op::Append,
+            Less => Op::TextLess,
+            Greater => Op::TextGreater,
+            Eq => Op::TextEq,
+            _ => return Err(Invalid),
+        },
+        _ => match op {
+            Add => Op::Add,
+            Sub => Op::Sub,
+            Mul => Op::Mul,
+            Div => Op::Div,
+            Less => Op::Less,
+            Greater => Op::Greater,
+            Eq => Op::Eq,
+        },
+    };
+    match prim.apply(x, y).ok_or(Invalid)? {
+        Exit::Return(v) => Ok(V::pack(v)),
+        Exit::Abort(msg) => Err(RuntimeError::Abort(msg)),
+    }
+}

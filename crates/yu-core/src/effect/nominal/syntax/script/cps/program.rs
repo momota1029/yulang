@@ -1,0 +1,274 @@
+//! A checked source program in register form. Register zero of a function
+//! holds its closure. Parameter i lives at i+1. A destination also names
+//! the height to which evaluation temporaries can be discarded.
+use super::{Check, Facts, Node, Prelude};
+use crate::recursive::branch::{Arithmetic, Value, format::Format};
+use crate::{effect::call::Permission, interval::Base};
+use std::sync::Arc;
+
+mod columns;
+mod compile;
+mod linear;
+mod machine;
+mod value;
+
+/// Owned code and constants, with no stack, handler or host state. Safe
+/// to run more than once with different arguments or depth budgets.
+#[derive(Default)]
+pub struct Program {
+    code: Vec<Instr>,
+    conversions: Vec<Shape>,
+    initial: Vec<Option<Shape>>,
+    ports: Vec<Port>,
+    plans: Vec<columns::Plan>,
+    transfers: Vec<linear::Transfer>,
+    constants: Vec<Value>,
+    functions: Vec<Function>,
+    globals: usize,
+    parents: Vec<u64>,
+    permissions: Vec<Permission>,
+    handlers: Vec<Handler>,
+    operands: Vec<Src>,
+    formats: Vec<Format>,
+    products: Vec<Product>,
+    tags: Vec<Tag>,
+    family_count: usize,
+    updates: Vec<Vec<PathItem>>,
+    projections: Vec<Projection>,
+}
+
+impl Program {
+    pub(super) fn compile(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Self> {
+        compile::script(lib, root, facts)
+    }
+
+    /// Execute from a fresh root without evaluating a reference Script.
+    pub fn run(&self, depth: usize) -> Result<Vec<u8>, RuntimeError> {
+        machine::execute::<false>(self, depth, &mut Report::default())
+    }
+
+    /// Collect counters separately so normal dispatch does not update them.
+    pub fn observe(&self, depth: usize) -> Result<(Vec<u8>, Report), RuntimeError> {
+        let mut report = Report::default();
+        let bytes = machine::execute::<true>(self, depth, &mut report)?;
+        Ok((bytes, report))
+    }
+
+    pub fn instructions(&self) -> usize {
+        self.code.len()
+    }
+}
+
+#[derive(Default, Debug)]
+pub struct Report {
+    pub calls: usize,
+    /// Calls entered with the copyable register representation.
+    pub direct: usize,
+    /// Transfers at the first instruction requiring general values.
+    pub expansions: usize,
+    pub tails: usize,
+    pub max_returns: usize,
+    pub max_registers: usize,
+    pub closures: usize,
+    pub requests: usize,
+    pub indexed: usize,
+    pub scanned: usize,
+    pub forwarded: usize,
+    pub captures: usize,
+    pub saved_registers: usize,
+    pub resumes: usize,
+    pub restored_registers: usize,
+    pub reused_lists: usize,
+    pub copied_items: usize,
+    pub batch_elements: usize,
+    pub batch_fallbacks: usize,
+    pub in_place: usize,
+    pub max_marks: usize,
+    pub tail_resumes: usize,
+    pub skipped_registers: usize,
+    /// Operation, handler table, installation number. Reinstalling a
+    /// captured delimiter preserves its original installation number.
+    pub chosen: Vec<(usize, usize, usize)>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum RuntimeError {
+    Invalid,
+    Depth,
+    Unhandled(usize),
+    Abort(Arc<str>),
+}
+
+impl std::fmt::Display for RuntimeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid => f.write_str("invalid CPS program"),
+            Self::Depth => f.write_str("call depth exceeded (adjust with --depth N)"),
+            Self::Unhandled(k) => write!(f, "unhandled CPS operation {k}"),
+            Self::Abort(message) => f.write_str(message),
+        }
+    }
+}
+
+type Run<T> = Result<T, RuntimeError>;
+use RuntimeError::Invalid;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Src {
+    Local(u32),
+    // The remaining instructions on this path cannot read this slot.
+    Take(u32),
+    Shot(u32),
+    CapturedShot(u32),
+    Up(u32),
+    Global(u32),
+    Const(u32),
+    Function(u32),
+    Operation(u32),
+    Constructor(u32),
+    Small(i32),
+    Bit(bool),
+    Unit,
+}
+
+// Arguments and captures use one flat pool. It contains references to
+// already evaluated values and no computations with hidden effects.
+#[derive(Clone, Copy, Debug, Default)]
+struct Args {
+    first: u32,
+    count: u32,
+}
+
+impl Args {
+    fn slice(self, p: &Program) -> &[Src] {
+        &p.operands[self.first as usize..self.first as usize + self.count as usize]
+    }
+}
+
+#[derive(Debug)]
+struct Function {
+    pc: usize,
+    arity: usize,
+    delayed: u64,
+    records: u64,
+    charged: bool,
+    poly: Option<usize>,
+    erased: u64,
+    single_force: bool,
+    next: Option<u32>,
+    lists: Vec<(usize, Shape)>,
+    grants: usize,
+}
+
+impl Function {
+    fn cost(&self, p: &Program, caller: Option<u32>, tail: bool) -> usize {
+        if tail
+            && let Some(group) = self.poly
+            && let Some(id) = caller
+            && p.functions[id as usize].poly == Some(group)
+        {
+            return 0;
+        }
+        usize::from(self.charged)
+    }
+}
+
+#[derive(Debug, Default)]
+struct Handler {
+    owner: Option<usize>,
+    arms: Vec<Arm>,
+    normal: usize,
+}
+
+#[derive(Debug)]
+struct Arm {
+    operation: usize,
+    pc: usize,
+    keep: bool,
+    transfer: Option<u32>,
+}
+
+#[derive(Clone)]
+struct Tag {
+    name: Arc<str>,
+    permission: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Shape {
+    Number(Base),
+    List(Arc<Shape>),
+    Tuple(Arc<[Option<Shape>]>),
+}
+
+#[derive(Default)]
+struct Port {
+    argument: Option<Shape>,
+    reply: Option<Shape>,
+}
+
+enum PathItem {
+    Key(Arc<str>),
+    Index(Src),
+}
+
+enum Product {
+    Tuple(Args),
+    List(Vec<(Src, bool)>),
+    Record(Vec<(Option<Arc<str>>, Src)>),
+}
+
+enum Projection {
+    Item(usize),
+    FromEnd(usize),
+    Rest(usize, usize),
+    Named(Arc<str>),
+    Has(Arc<str>),
+    Length,
+    Tag(Arc<str>),
+    Payload,
+}
+
+// An instruction either produces a value in its destination, transfers
+// control to another statement, or enters a function / delimited action.
+#[derive(Clone, Copy, Debug)]
+enum Instr {
+    Copy(u32, Src),
+    Publish(u32, Src),
+    Unless(Src, usize),
+    Jump(usize),
+    Binary(u32, Arithmetic, Src, Src),
+    Not(u32, Src),
+    Closure(u32, u32, Args),
+    Argument(u32, Src, Src, bool),
+    Call {
+        dest: u32,
+        function: Src,
+        args: Args,
+        tail: bool,
+    },
+    Return(Src),
+    Enter(usize, u32),
+    Leave(Src),
+    Send(u32, usize, Src),
+    Forward(u32, usize, usize),
+    Write(Src, bool),
+    Format(u32, Src, Option<u32>),
+    Cast(u32, Src, u32),
+    Build(u32, u32),
+    Tag(u32, u32, Option<Src>),
+    Project(u32, Src, u32),
+    Index(u32, Src, Src),
+    Range(u32, Src, Src, bool),
+    OpenRange(u32, Src, bool),
+    Batch(u32),
+    Step(u32, Src, Src, usize),
+    Replace(u32, Src),
+    Push(u32, Src),
+    Open(u32, Src),
+    Load(u32, Src),
+    Store(Src, Src, u32),
+    Close(usize),
+    Missing,
+    End,
+}

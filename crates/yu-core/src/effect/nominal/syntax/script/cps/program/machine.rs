@@ -1,0 +1,406 @@
+//! Calls grow an ordinary return stack. Only catch, resumption and the
+//! dynamic boundaries of higher-order calls occur on the evidence stack.
+use super::super::visibility::{Crossing, Visibility};
+use super::*;
+use smallvec::SmallVec;
+use std::rc::Rc;
+use value::{Partial, Transport, V};
+
+mod batch;
+mod calls;
+mod direct;
+mod evidence;
+mod products;
+mod reply;
+mod state;
+mod transfer;
+
+#[derive(Clone, Copy)]
+struct Return {
+    pc: usize,
+    width: u32,
+    cost: usize,
+    boundaries: usize,
+}
+
+// These coordinates are relative to the cut while inside a packet.
+#[derive(Clone, Copy)]
+struct Origin {
+    base: usize,
+    calls: usize,
+    used: usize,
+}
+
+#[derive(Clone, Copy)]
+enum Mark {
+    Handler {
+        at: Origin,
+        width: u32,
+        table: usize,
+        installation: usize,
+    },
+    Join {
+        at: Origin,
+        width: u32,
+        pc: usize,
+        boundaries: usize,
+    },
+    State {
+        position: usize,
+        identity: usize,
+    },
+    // Count logical edges even when adjacent identifiers share a mark.
+    Activate(usize, usize),
+    Cross(Transport, usize, usize),
+}
+
+pub(super) struct Packet {
+    pub(super) source: (usize, usize),
+    skip: usize,
+    interrupted: usize,
+    installation: usize,
+    pc: usize,
+    base: usize,
+    cost: usize,
+    boundaries: usize,
+    // Most short suspensions fit in the packet's own allocation.
+    // Larger intervals spill without bounding the semantic depth.
+    regs: SmallVec<[V; 6]>,
+    calls: SmallVec<[Return; 2]>,
+    marks: SmallVec<[Mark; 4]>,
+}
+
+struct Machine<'a, const TRACE: bool> {
+    p: &'a Program,
+    report: &'a mut Report,
+    globals: Vec<Option<V>>,
+    constants: Vec<V>,
+    output: String,
+    pc: usize,
+    regs: Vec<V>,
+    words: Vec<direct::Word>,
+    base: usize,
+    calls: Vec<Return>,
+    used: usize,
+    depth: usize,
+    marks: Vec<Mark>,
+    columns: Vec<Vec<usize>>,
+    crossings: usize,
+    allowed: Vec<usize>,
+    serial: usize,
+    activation: usize,
+    boundaries: usize,
+}
+
+pub(super) fn execute<const TRACE: bool>(
+    p: &Program,
+    depth: usize,
+    report: &mut Report,
+) -> Run<Vec<u8>> {
+    if depth == 0 {
+        return Err(RuntimeError::Depth);
+    }
+    let mut m = Machine::<TRACE> {
+        p,
+        report,
+        globals: vec![None; p.globals],
+        constants: p.constants.iter().cloned().map(V::pack).collect(),
+        output: String::new(),
+        pc: 0,
+        regs: Vec::new(),
+        words: Vec::new(),
+        base: 0,
+        calls: Vec::new(),
+        used: 1,
+        depth,
+        marks: Vec::new(),
+        columns: vec![Vec::new(); p.parents.len()],
+        crossings: 0,
+        allowed: vec![0; p.family_count],
+        serial: 0,
+        activation: 0,
+        boundaries: 0,
+    };
+    m.run()?;
+    Ok(m.output.into_bytes())
+}
+
+impl<const TRACE: bool> Machine<'_, TRACE> {
+    #[inline(always)]
+    fn read(&self, src: Src) -> Run<V> {
+        self.read_at(self.base, src)
+    }
+
+    #[inline(always)]
+    fn read_at(&self, base: usize, src: Src) -> Run<V> {
+        Ok(match src {
+            Src::Local(i) | Src::Take(i) | Src::Shot(i) => self.regs[base + i as usize].clone(),
+            Src::Up(i) | Src::CapturedShot(i) => {
+                let V::Closure(f) = &self.regs[base] else {
+                    return Err(Invalid);
+                };
+                f.captures[i as usize].clone()
+            }
+            Src::Global(i) => self.globals[i as usize].as_ref().ok_or(Invalid)?.clone(),
+            Src::Const(i) => self.constants[i as usize].clone(),
+            Src::Function(id) => V::Function(id),
+            Src::Operation(key) => V::Operation(key),
+            Src::Constructor(key) => V::Constructor(key),
+            Src::Small(i) => V::Small(i.into()),
+            Src::Bit(b) => V::Bit(b),
+            Src::Unit => V::Unit,
+        })
+    }
+
+    fn consume(&mut self, x: Src) -> Run<V> {
+        if let Src::Take(i) = x {
+            Ok(std::mem::replace(
+                &mut self.regs[self.base + i as usize],
+                V::Unit,
+            ))
+        } else {
+            self.read(x)
+        }
+    }
+
+    #[inline(always)]
+    fn write(&mut self, dst: u32, value: V) {
+        let end = self.base + dst as usize;
+        debug_assert!(end <= self.regs.len());
+        self.regs.truncate(end);
+        self.regs.push(value);
+    }
+
+    fn origin(&self) -> Origin {
+        Origin {
+            base: self.base,
+            calls: self.calls.len(),
+            used: self.used,
+        }
+    }
+
+    fn restore(&mut self, at: Origin, width: u32) {
+        self.base = at.base;
+        self.regs.truncate(at.base + width as usize);
+        self.calls.truncate(at.calls);
+        self.used = at.used;
+    }
+
+    fn returned(&mut self, v: V) -> Run<()> {
+        let frame = self.calls.pop().ok_or(Invalid)?;
+        self.regs.truncate(self.base);
+        self.base -= frame.width as usize;
+        self.used -= frame.cost;
+        self.pc = frame.pc;
+        let v = self.unwind(v, frame.boundaries)?;
+        self.regs.push(v);
+        Ok(())
+    }
+
+    fn run(&mut self) -> Run<()> {
+        use Instr::*;
+        loop {
+            if TRACE {
+                self.report.max_marks = self.report.max_marks.max(self.marks.len());
+                self.report.max_registers = self.report.max_registers.max(self.regs.len());
+                self.report.max_returns = self.report.max_returns.max(self.calls.len());
+            }
+            let op = self.p.code[self.pc];
+            self.pc += 1;
+            match op {
+                Copy(dst, x) => self.write(dst, self.read(x)?),
+                Publish(i, x) => {
+                    let mut v = self.read(x)?;
+                    if let Some(Some(target)) = self.p.initial.get(i as usize) {
+                        if matches!(v, V::Reference(_)) {
+                            let pos = self.cell(x)?;
+                            let initial = std::mem::replace(&mut self.regs[pos], V::Unit);
+                            self.regs[pos] = initial.widen(Some(target))?;
+                        } else {
+                            v = v.widen(Some(target))?;
+                        }
+                    }
+                    self.globals[i as usize] = Some(v);
+                }
+                Unless(test, to) => {
+                    if !self.read(test)?.bit()? {
+                        self.pc = to
+                    }
+                }
+                Jump(to) => self.pc = to,
+                Not(dst, x) => self.write(dst, V::Bit(!self.read(x)?.bit()?)),
+                Binary(dst, op, x, y) => {
+                    let right = self.read(y)?;
+                    let left = self.consume(x)?;
+                    if TRACE
+                        && matches!(op, Arithmetic::Add)
+                        && let V::List(_, items) = &left
+                        && left.len()? > 0
+                        && right.len()? > 0
+                    {
+                        if Rc::strong_count(items) == 1
+                            && matches!(&**items, value::Sequence::Flat(..))
+                        {
+                            self.report.reused_lists += 1;
+                        } else {
+                            self.report.copied_items += left.len()?;
+                        }
+                    }
+                    self.write(dst, value::binary(op, left, right)?);
+                }
+                Closure(dst, function, up) => {
+                    if TRACE {
+                        self.report.closures += 1
+                    }
+                    let captures = up
+                        .slice(self.p)
+                        .iter()
+                        .map(|&x| self.read(x))
+                        .collect::<Run<_>>()?;
+                    self.write(
+                        dst,
+                        V::Closure(Rc::new(value::Closure { function, captures })),
+                    );
+                }
+                Argument(dst, f, x, ready) => {
+                    let delayed = self.read(f)?.delayed(self.p);
+                    let value = self.read(x)?;
+                    match (delayed, ready) {
+                        (true, true) => self.write(dst, V::Ready(Rc::new(value))),
+                        (false, false) => self.call(dst, value, Args::default(), false)?,
+                        _ => self.write(dst, value),
+                    }
+                }
+                Call {
+                    dest,
+                    function,
+                    args,
+                    tail,
+                } => {
+                    let callee = self.read(function)?;
+                    self.call(dest, callee, args, tail)?;
+                }
+                Return(x) => self.returned(self.read(x)?)?,
+                Enter(table, width) => {
+                    self.regs.truncate(self.base + width as usize);
+                    self.serial += 1;
+                    self.push(Mark::Handler {
+                        at: self.origin(),
+                        table,
+                        width,
+                        installation: self.serial,
+                    });
+                }
+                Leave(x) => self.leave(self.read(x)?)?,
+                Forward(width, table, key) => self.forward(width, table, key)?,
+                Send(dst, key, x) => self.send(dst, key, self.read(x)?, 0)?,
+                Write(x, newline) => {
+                    self.read(x)?.show(&mut self.output)?;
+                    if newline {
+                        self.output.push('\n')
+                    }
+                }
+                Format(dst, x, fmt) => {
+                    let v = self
+                        .read(x)?
+                        .display(fmt.map(|i| &self.p.formats[i as usize]))?;
+                    self.write(dst, v);
+                }
+                Cast(dst, x, ty) => {
+                    let x = self
+                        .read(x)?
+                        .widen(Some(&self.p.conversions[ty as usize]))?;
+                    self.write(dst, x);
+                }
+                Tag(dst, key, x) => {
+                    let v = x.map(|src| self.read(src)).transpose()?;
+                    let label = self.p.tags[key as usize].clone();
+                    self.write(dst, V::tagged(label, v));
+                }
+                Build(dst, shape) => {
+                    let v = self.build(dst, &self.p.products[shape as usize])?;
+                    self.write(dst, v);
+                }
+                Project(dst, x, projection) => {
+                    let v = self
+                        .read(x)?
+                        .project(&self.p.projections[projection as usize])?;
+                    self.write(dst, v);
+                }
+                Index(dst, x, i) => self.write(dst, self.read(x)?.index(&self.read(i)?)?),
+                Range(dst, x, y, inclusive) => {
+                    let first = self.read(x)?.integer()?;
+                    let end = Some(self.read(y)?.integer()?);
+                    self.write(
+                        dst,
+                        V::Range(Rc::new(value::Interval {
+                            first,
+                            end,
+                            inclusive,
+                            exclude: false,
+                        })),
+                    );
+                }
+                OpenRange(dst, x, exclude) => {
+                    let first = self.read(x)?.integer()? + usize::from(exclude);
+                    self.write(
+                        dst,
+                        V::Range(Rc::new(value::Interval {
+                            first,
+                            end: None,
+                            inclusive: true,
+                            exclude,
+                        })),
+                    );
+                }
+                Replace(dst, x) => self.regs[self.base + dst as usize] = self.read(x)?,
+                Push(dst, x) => {
+                    let v = self.read(x)?;
+                    let V::List(0, items) = &mut self.regs[self.base + dst as usize] else {
+                        return Err(Invalid);
+                    };
+                    let value::Sequence::Flat(items, has) = Rc::make_mut(items) else {
+                        return Err(Invalid);
+                    };
+                    has.add(&v, items.is_empty());
+                    items.push_back(v);
+                }
+                Batch(id) => self.batch(&self.p.plans[id as usize])?,
+                Step(dst, seq, i, end) => {
+                    let V::Small(i) = self.read(i)? else {
+                        return Err(Invalid);
+                    };
+                    let seq = self.read(seq)?;
+                    if let Some(x) = seq.step(i as usize)? {
+                        self.write(dst, x);
+                    } else {
+                        self.pc = end;
+                    }
+                }
+                Open(dst, x) => {
+                    self.serial += 1;
+                    self.write(dst, self.read(x)?);
+                    self.regs.push(V::Reference(self.serial));
+                    self.push(Mark::State {
+                        position: self.base + dst as usize,
+                        identity: self.serial,
+                    });
+                }
+                Close(n) => {
+                    for _ in 0..n {
+                        if !matches!(self.pop(), Some(Mark::State { .. })) {
+                            return Err(Invalid);
+                        }
+                    }
+                }
+                Load(dst, r) => {
+                    let i = self.cell(r)?;
+                    self.write(dst, self.regs[i].clone());
+                }
+                Store(r, x, path) => self.store(r, x, path)?,
+                Missing => return Err(Invalid),
+                End => return Ok(()),
+            }
+        }
+    }
+}

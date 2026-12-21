@@ -1,0 +1,165 @@
+//! Decisions made before execution must survive closure conversion.
+use super::*;
+
+#[test]
+fn the_record_rest_keeps_the_whole_value() {
+    check(
+        "my {x:a,y:(b,c), ..r} = {x:2,y:(3,4)}\nsay: a+b+c+r.x",
+        "11\n",
+    );
+}
+
+#[test]
+fn named_arguments_run_in_written_order_including_duplicates() {
+    check(
+        r#"my f {x=1, y=2} z = x+y+z
+f(({say 1; 3}), y=({say 2; 3}), x=({say 3; 4}))
+say: f(x=({say 4; 5}), 3, x=({say 5; 6}))"#,
+        "1\n2\n3\n4\n5\n10\n",
+    );
+}
+
+#[test]
+fn matching_the_first_argument_commits_its_defaults_once() {
+    check(
+        r#"my f {x = ({say 1; 2}), y = x+1} z = y+z
+my g = f {}
+say 9
+g 2
+g 5
+f(({say 3; 2}))
+say: f(x=4,5)"#,
+        "1\n9\n1\n3\n10\n",
+    );
+    check("my f {x=1/0, y=x+3} = y\nsay: f {x:2}", "5\n");
+}
+
+#[test]
+fn do_captures_the_remaining_statements_only_at_its_marker() {
+    check(
+        r#"my do n = 30
+my skip k = 11
+my give k = k 7
+our ignored() = {my x = [skip do]; say 99; 25}
+our forced() = {my x = [give(do)]; say x; x*2}
+say: (ignored(), forced())"#,
+        "7\n([11], [14])\n",
+    );
+}
+
+#[test]
+fn a_later_element_requirement_reaches_earlier_reads_of_an_alias() {
+    check(
+        r#"my r = [[3,6]]
+say r
+my alias = r
+my f (x: list (list float)) = x
+f alias
+say r"#,
+        "[[3.0, 6.0]]\n[[3.0, 6.0]]\n",
+    );
+    check("my xs = [1,2]\nmy ys: list rat = xs\nsay: ys[1]", "2/1\n");
+    check("say [1,2.0]\nsay: if true: 1 else: 1 / 2", "[1, 2.0]\n1\n");
+}
+
+#[test]
+fn responses_convert_the_selected_tuple_components() {
+    check(
+        r#"act exchange:
+    our ask: (int, str) -> (str, (float, int))
+our send x = exchange::ask (x, "saved")
+say: catch send 3:
+    exchange::ask (a,b), k -> k (b, (a, 7))
+    v -> v"#,
+        "(saved, (3.0, 7))\n",
+    );
+}
+
+#[test]
+fn text_updates_use_the_resumed_cell_and_grapheme_boundaries() {
+    check(
+        r#"act ask:
+    pub get: () -> str
+our edit &doc =
+    &doc[1..<2] = ask::get()
+my h (x: [ask] _) = catch x:
+    ask::get(), k -> k "XY"
+my $doc = "abcd"
+h: edit &doc
+say $doc"#,
+        "aXYcd\n",
+    );
+    check(
+        r#"my $doc = "é\r\n😀X"
+&doc[0..<1] = "a"
+&doc[1..1] = "b"
+&doc[2..<2] = "!"
+my r = if false: 1..<2 else: 3..
+&doc[r] = "z"
+say $doc
+say (1<..)"#,
+        "ab!z\nwithin (excluded 1, unbounded)\n",
+    );
+}
+
+#[test]
+fn a_negative_endpoint_cannot_be_normalized_away() {
+    let lib = Prelude::standard().unwrap();
+    for range in ["(-1)<..", "0..(-1)", "2..<1", "0..3", "4.."] {
+        let src = format!("my $doc = \"abc\"\n&doc[{range}] = \"t\"");
+        let (reference, p) = lib.compile_cps_at(src.into(), None).unwrap();
+        assert!(reference.run(&mut vec![], 16).is_err());
+        assert_eq!(
+            p.run(16),
+            Err(RuntimeError::Abort("string range out of bounds".into()))
+        );
+    }
+}
+
+#[test]
+fn transferring_abstract_arguments_preserves_effects_and_the_outer_handler() {
+    let src = r#"act ask:
+    our get: () -> int
+my both(a:[ask] _) = catch a:
+    ask::get(), k -> k 2 + k 3
+my swap(x:'a,n:int,a:int,b:int):int =
+    if n==0: a + ask::get()
+    else: swap((x,x),n-1,b,a)
+say: both (swap(0,10001,1,10))"#;
+    let (reference, p) = Prelude::standard()
+        .unwrap()
+        .compile_cps_at(src.into(), None)
+        .unwrap();
+    assert_eq!(p.run(1), Err(RuntimeError::Depth));
+    let mut bytes = Vec::new();
+    reference.run(&mut bytes, 2).unwrap();
+    let (out, r) = p.observe(2).unwrap();
+    assert_eq!(out, b"25\n");
+    assert_eq!(out, bytes);
+    assert!(r.tails >= 10001 && r.max_returns < 10);
+    check(
+        r#"my discard(x: 'a, y: int): int = y
+my id(x: 'a): 'a = x
+say: discard(({say "one"; 7}), id 2)"#,
+        "one\n2\n",
+    );
+}
+
+#[test]
+fn incomplete_replies_exhaust_depth_without_a_native_stack_chain() {
+    let src = r#"act ask:
+    our get: () -> int
+    our next_value: () -> int
+my ask_more ()=ask::get()
+our h(f: () -> [ask] int, x:[ask] _)=catch x:
+    ask::get(), k -> h(f, k (f ()))
+    ask::next_value(), j -> h(f, j 7)
+our g ()=h(ask_more,ask::get())
+say: catch g (): ask::next_value(), j -> j 42"#;
+    let (reference, p) = Prelude::standard()
+        .unwrap()
+        .compile_cps_at(src.into(), None)
+        .unwrap();
+    assert!(reference.run(&mut vec![], 128).is_err());
+    assert_eq!(p.run(8192), Err(RuntimeError::Depth));
+}

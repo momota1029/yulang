@@ -1,0 +1,634 @@
+#![cfg(feature = "cps-experiment")]
+//! The reference script and both dispatch modes of the independent
+//! machine share a checked source tree, never state or output.
+use std::{fs, path::Path};
+use yu_core::effect::nominal::syntax::{
+    Prelude,
+    script::{
+        Host,
+        cps::{Report, RuntimeError},
+    },
+};
+
+fn diff(lib: &Prelude, src: &str, file: Option<&Path>, expected: Option<&str>) -> Report {
+    let (script, p) = lib
+        .compile_cps_at(src.into(), file)
+        .unwrap_or_else(|e| panic!("{file:?} {src}: {e:?}"));
+    let mut bytes = Vec::new();
+    script
+        .run_with_host(&mut bytes, 65536, Host::Preview)
+        .unwrap();
+    if let Some(expected) = expected {
+        assert_eq!(bytes, expected.as_bytes(), "{src}");
+    }
+    assert_eq!(p.run(65536).unwrap(), bytes, "{src}");
+    let (observed, stats) = p.observe(65536).unwrap();
+    assert_eq!(observed, bytes, "{src}");
+    stats
+}
+
+fn check(src: &str, expected: &str) -> Report {
+    diff(&Prelude::standard().unwrap(), src, None, Some(expected))
+}
+
+#[test]
+fn every_graph_example_also_runs_on_the_register_machine() {
+    let lib = Prelude::standard().unwrap();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/continuations/cps/examples");
+    let mut files = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "yu"))
+        .collect::<Vec<_>>();
+    files.sort();
+    assert!(!files.is_empty());
+    for path in files {
+        let t = diff(&lib, &fs::read_to_string(&path).unwrap(), Some(&path), None);
+        assert_eq!(t.indexed + t.scanned, t.requests);
+    }
+}
+
+#[test]
+fn tail_depth_is_logical_and_is_restored_between_calls() {
+    let src = "my even n = if n == 0: true else: odd(n-1)\nmy odd n = if n == 0: false else: even(n-1)\nsay (even 4096)\nsay (odd 4096)";
+    let (_, p) = Prelude::standard()
+        .unwrap()
+        .compile_cps_at(src.into(), None)
+        .unwrap();
+    assert_eq!(p.run(4097), Err(RuntimeError::Depth));
+    let (out, t) = p.observe(4098).unwrap();
+    assert_eq!(out, b"true\nfalse\n");
+    assert_eq!(t.max_returns, 1);
+    assert_eq!(t.tails, 8192);
+    assert_eq!(t.calls, t.direct);
+    assert_eq!(p.run(4097), Err(RuntimeError::Depth));
+}
+
+#[test]
+fn widening_preserves_return_addresses_and_never_repeats_output() {
+    let t = check(
+        "print \"once \"\nmy f n = if n < 1: 1 else: f(n-1) * 2\nsay (f 65)",
+        "once 36893488147419103232\n",
+    );
+    assert!(t.expansions > 0 && t.direct > 0);
+    check(
+        "say (1/2+1/3)\nsay (3.25+1)\nsay (\"a\"+\"b\")\nsay \"%{2 * 21}\"",
+        "5/6\n4.25\nab\n42\n",
+    );
+}
+
+#[test]
+fn captures_are_lexical_and_partial_calls_keep_earlier_arguments() {
+    check(
+        "my wrap x = \\y -> \\z -> x+y+z\nmy g = wrap 1 2\nsay (g 3)\nsay (g 20)",
+        "6\n23\n",
+    );
+    check(
+        "my plus x y = x+y\nmy one = plus 1\nmy x = 10\nmy x = x + 1\nsay (one x)",
+        "12\n",
+    );
+}
+
+#[test]
+fn sibling_operations_and_reinstallation() {
+    let stats = check(
+        include_str!("../../../tools/continuations/cps/workloads/state.yu"),
+        "7\n",
+    );
+    assert_eq!(stats.indexed, 2);
+    assert_eq!(stats.resumes, 2);
+    assert_ne!(stats.chosen[0].0, stats.chosen[1].0);
+    assert_ne!(stats.chosen[0].2, stats.chosen[1].2);
+}
+
+#[test]
+fn recaptured_siblings_resume_independently() {
+    let stats = check(
+        include_str!("../../../tools/continuations/cps/workloads/branch.yu"),
+        "3328\n",
+    );
+    assert_eq!(stats.requests, 255);
+    assert_eq!(stats.resumes, 510);
+    assert_eq!(stats.indexed, stats.requests);
+}
+
+fn examples(paths: &[&str]) {
+    let lib = Prelude::standard().unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    for name in paths {
+        let file = root.join(format!("{name}.yu"));
+        diff(lib, &fs::read_to_string(&file).unwrap(), Some(&file), None);
+    }
+}
+
+#[test]
+fn control_operations_use_dynamic_installations() {
+    examples(&[
+        "02_refs",
+        "03_for_last",
+        "04_sub_return",
+        "playground/callback-hygiene",
+        "playground/all-paths",
+        "playground/local-change",
+        "playground/list-update",
+    ]);
+    check(
+        r#"my $x=0
+for i in 0..5:
+    &x = $x+1
+    if $x == 1: redo
+    if i == 2: next
+    if i == 4: last
+    say i
+say $x"#,
+        "0\n1\n3\n6\n",
+    );
+    check(
+        r#"my incr &r = &r = $r + 1
+my $n = 3
+incr &n
+my &m = &n
+&m = 7
+say $n"#,
+        "7\n",
+    );
+}
+
+#[test]
+fn writes_select_the_live_side_of_the_cut() {
+    check(
+        r#"act get:
+    our v: () -> int
+say: catch ({my $s = 10; my a = get::v(); &s = $s + a; $s}):
+    get::v(), k -> k 1 + k 2"#,
+        "23\n",
+    );
+    check(
+        r#"act get:
+    our v: () -> int
+my $s = 10
+say: catch ({my a = get::v(); &s = $s + a; $s}):
+    get::v(), k -> k 1 + k 2
+say $s"#,
+        "24\n13\n",
+    );
+    check(
+        r#"my $x = {a: 1, b:2}
+my before = $x
+&x.a = {&x.b = 3; 10}
+say before
+say $x"#,
+        "{a: 1, b: 2}\n{a: 10, b: 3}\n",
+    );
+}
+
+#[test]
+fn sequence_views_and_structural_bindings() {
+    examples(&[
+        "08_types",
+        "09_optional_record_args",
+        "10_effect_handler",
+        "13_console",
+        "playground/types",
+        "playground/polymorphic-depth",
+    ]);
+    check(
+        r#"say: [..(1..5)]
+say: [0,..(3..<7),7][2]
+say (builtin::length [..(1..1000000)])
+say: [..(1..1000000)][1234]"#,
+        "[1, 2, 3, 4, 5]\n4\n1000000\n1235\n",
+    );
+    check(
+        r#"my area({width=2,height=width+1}) = width*height
+say:area(width = 3)
+say: area(height = 4)"#,
+        "12\n8\n",
+    );
+    check(
+        r#"my x = 2
+my r={x, y:3}
+my {x: value, ..q}=r
+say {..r, a:1}
+say (value+q.y)"#,
+        "{a: 1, x: 2, y: 3}\n5\n",
+    );
+    check(
+        r#"my f (n:float) = n
+my g n: float = n
+my x:float = 3
+say (f 4)
+say (g 5)
+say x"#,
+        "4.0\n5.0\n3.0\n",
+    );
+    check(
+        "my f x = case x:\n    [a,..xs,b] if a>0 -> (a,xs,b)\n    _ -> (0,[],0)\nsay: f [2,3,4,5]",
+        "(2, [3, 4], 5)\n",
+    );
+}
+
+#[test]
+fn out_of_range_is_fatal_even_inside_a_pending_print() {
+    let lib = Prelude::standard().unwrap();
+    for index in ["-1", "2", "123456789012345678901234567890"] {
+        let (_, p) = lib
+            .compile_cps_at(format!("say [4,5][{index}]").into(), None)
+            .unwrap();
+        assert_eq!(
+            p.run(65_536),
+            Err(RuntimeError::Abort(
+                format!("index {index} out of bounds for length 2").into()
+            ))
+        );
+    }
+}
+
+#[test]
+fn recursive_construction_and_first_class_resumptions() {
+    examples(&[
+        "playground/recursive-lists",
+        "playground/list-ports",
+        "playground/interval-choice",
+        "playground/local-echo",
+        "playground/nondet-list",
+        "playground/nondet-once",
+        "playground/msplit",
+        "playground/step-search",
+        "playground/interleave",
+        "playground/fair-bind",
+    ]);
+}
+
+#[test]
+fn map_and_fold_save_the_partial_accumulator() {
+    examples(&[
+        "15_grouped_moments",
+        "17_filtered_columns",
+        "18_row_expressions",
+    ]);
+    check(
+        r#"act bit:
+    our coin: () -> bool
+my both(action: [bit] _) = catch action:
+    bit::coin(), k -> both(k true) + both(k false)
+my choose x = if x==2: (if bit::coin(): x else: 10) else: x
+say: both: [1,2,3].map choose"#,
+        "[1, 2, 3, 1, 10, 3]\n",
+    );
+    check(
+        r#"act coin:
+    our toss: () -> bool
+my both(x: [coin] _) = catch x:
+    coin::toss(), k -> both(k true) + both(k false)
+my step a x = if x==2: (if coin::toss(): a+x else: a-x) else: a+x
+say:both:[1,2,3].fold 0 step"#,
+        "8\n",
+    );
+    check(
+        r#"my add x = \y -> x+y
+say: [1,2,3].fold 0 add"#,
+        "6\n",
+    );
+}
+
+#[test]
+fn each_boundary_checks_its_own_permission() {
+    let lib = Prelude::standard().unwrap();
+    for (param, expected) in [
+        ("h", "1\n"),
+        ("(h: () -> [] int)", "1\n"),
+        ("(h: () -> ['e] int)", "1\n"),
+        ("(h: () -> [other] int)", "1\n"),
+        ("(h: () -> [_] int)", "2\n"),
+        ("(h: () -> [ask] int)", "2\n"),
+    ] {
+        let src = format!(
+            r#"act ask:
+    our get: () -> int
+act other:
+    our get: () -> int
+my local {param} = catch h():
+    ask::get(), k -> 2
+my read() = ask::get()
+say: catch (local read):
+    ask::get(), k -> 1"#
+        );
+        diff(lib, &src, None, Some(expected));
+    }
+    check(
+        r#"act ask:
+    our get: () -> int
+my through g h = g h
+my release (h: () -> [_] int) = catch h():
+    ask::get(), k -> 2
+my read() = ask::get()
+say: catch (through release read):
+    ask::get(), k -> 1"#,
+        "1\n",
+    );
+}
+
+#[test]
+fn callbacks_are_guarded_inside_compounds() {
+    check(
+        r#"act ask:
+    our get: () -> int
+my local p = catch (p.0 ()):
+    ask::get(), k -> 2
+my read() = ask::get()
+say: catch (local (read, 0)):
+    ask::get(), k -> 1"#,
+        "1\n",
+    );
+    check(
+        r#"act ask:
+    our get: () -> int
+my local p = catch (p.run ()):
+    ask::get(), k -> 2
+my read() = ask::get()
+say: catch (local {run:read,}):
+    ask::get(), k -> 1"#,
+        "1\n",
+    );
+    check(
+        r#"act ask:
+    our get: () -> int
+enum task = defer (() -> [ask] int)
+my local p = case p:
+    task::defer f -> catch f():
+        ask::get(), k -> 2
+my read() = ask::get()
+say: catch (local (task::defer read)):
+    ask::get(), k -> 1"#,
+        "2\n",
+    );
+}
+
+#[test]
+fn a_declined_arm_remains_in_the_outer_continuation() {
+    examples(&["playground/record-choice"]);
+    let t = check(
+        r#"act ask:
+    our choose: bool -> int
+my work() = ask::choose false * 10 + ask::choose true
+my outer (x: [ask] int) = catch x:
+    ask::choose b, k -> outer(k 4) + outer(k 5)
+say: outer: catch work():
+    ask::choose true, k -> k 3"#,
+        "96\n",
+    );
+    assert_eq!(t.forwarded, 1);
+    check(
+        r#"act ask:
+    our get: int -> int
+my outer (x: [ask] int) = catch x:
+    ask::get n, k -> outer(k 10) + outer(k 20)
+say: outer: catch (ask::get 1 + ask::get 2):
+    ask::get x, k if x == 2 -> k 4
+    ask::get x, k if x == 3 -> k 5"#,
+        "38\n",
+    );
+    check(
+        r#"act ask:
+    our get: int -> int
+say: catch (ask::get 4):
+    ask::get x, k if x < 3 -> k 1
+    ask::get x, k -> k 10
+    v -> v*100"#,
+        "10\n",
+    );
+}
+
+#[test]
+fn library_definitions_use_the_same_control_instructions() {
+    examples(&[
+        "05_undet_all",
+        "06_undet_once",
+        "07_junction",
+        "playground/nondet-queue",
+        "playground/junction",
+        "effect-hygiene/02_local_sub_handler",
+    ]);
+    check(
+        r#"say:once: {my a=each [1,2]; my b=each [3,4]; say (a,b); guard (a+b > 4); (a,b)}"#,
+        "(1, 3)\n(2, 3)\njust (2, 3)\n",
+    );
+    check(
+        r#"act decide:
+    our fork: () -> bool
+    our fail: () -> never
+my first(x: [decide] _) = explore(x, []) with:
+    our explore(job: [decide] _, pending) = catch job:
+        decide::fork(), step -> explore(step false, pending + [step])
+        decide::fail(), _ -> case pending:
+            [] -> opt::nil
+            [go, ..others] -> explore(go true, others)
+        v -> opt::just v
+say:first: if decide::fork() { 12 } else {say 3; decide::fail()}"#,
+        "3\njust 12\n",
+    );
+}
+
+#[test]
+fn a_suspended_frontier_belongs_to_each_foreign_shot() {
+    let src = r#"act ask:
+    our send: () -> int
+my total(x: [ask] _) = catch x:
+    ask::send(), k -> total(k 10)*100 + total(k 20)
+    v -> case v: nil -> 0, just a -> a
+say:total: once:
+    if nondet::branch() {my x=ask::send(); guard (x > 10); x} else {2}"#;
+    check(src, "220\n");
+    check(&src.replace("x > 10", "x > 30"), "202\n");
+}
+
+#[test]
+fn repeated_delimiters_do_not_retain_the_previous_action() {
+    let lib = Prelude::standard().unwrap();
+    let measure = |src: &str, expected: &[u8]| {
+        let (script, program) = lib.compile_cps_at(src.into(), None).unwrap();
+        let mut out = Vec::new();
+        script.run_with_host(&mut out, 8, Host::Preview).unwrap();
+        assert_eq!(out, expected);
+        let (actual, t) = program.observe(8).unwrap();
+        assert_eq!(actual, out);
+        assert_eq!(program.run(8).unwrap(), actual);
+        assert!(t.resumes >= 10_000 && t.tail_resumes == t.resumes);
+        // Bounds independent of the number of requests.
+        assert!(t.max_returns < 16 && t.max_registers < 64 && t.max_marks < 32);
+        assert!(t.saved_registers <= 16 * t.captures);
+        t
+    };
+    measure(
+        include_str!("../../../tools/continuations/cps/workloads/reenter.yu"),
+        b"10000\n",
+    );
+    measure(
+        include_str!("../../../tools/continuations/cps/workloads/search.yu"),
+        b"just 10001\n",
+    );
+    let t = measure(
+        include_str!("../../../tools/continuations/cps/workloads/pending.yu"),
+        b"just 7\n",
+    );
+    assert_eq!(t.copied_items, 0);
+    assert!(t.reused_lists > 0);
+}
+
+#[test]
+fn escaped_shot_and_recursive_list_workloads() {
+    let t = check(
+        include_str!("../../../tools/continuations/cps/workloads/mshot.yu"),
+        "50105000\n",
+    );
+    assert_eq!((t.captures, t.resumes), (1, 10_000));
+    check(
+        include_str!("../../../tools/continuations/cps/workloads/lists.yu"),
+        "500500\n",
+    );
+}
+
+#[test]
+fn columns_respect_sequential_dependencies_and_effects() {
+    for (src, out) in [
+        (
+            include_str!("../../../tools/continuations/cps/workloads/fmap.yu"),
+            "333383335000\n",
+        ),
+        (
+            include_str!("../../../tools/continuations/cps/workloads/loop.yu"),
+            "50005000\n",
+        ),
+        (
+            r#"my mul x = 2*x - 3
+my add a x = a + mul x
+say: [..1..1000].fold 0 add"#,
+            "998000\n",
+        ),
+        (
+            r#"my step a x = x-a
+say: [..0..512].fold 10 step"#,
+            "246\n",
+        ),
+    ] {
+        assert!(check(src, out).batch_elements > 0);
+    }
+    check(
+        r#"my f x = x*2
+my $xs = [..1..5].map f
+my saved = $xs
+&xs[1] = 17
+say saved
+say $xs"#,
+        "[2, 4, 6, 8, 10]\n[2, 17, 6, 8, 10]\n",
+    );
+    assert_eq!(
+        check(
+            r#"my $s = 0
+for i in 1..3:
+    say i
+    &s = $s+i
+say $s"#,
+            "1\n2\n3\n6\n"
+        )
+        .batch_elements,
+        0
+    );
+    check(
+        r#"my $a=0
+my $b=1
+for i in 1..9:
+    &a = $a+$b
+    &b = $b + 1
+say ($a,$b)"#,
+        "(45, 10)\n",
+    );
+    check(
+        r#"my plus x y = x+y
+say: [1.0,2.0,3.0].fold 0.5 plus"#,
+        "6.5\n",
+    );
+}
+
+#[test]
+fn overflow_continues_after_the_completed_prefix() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        r#"my sq x = x*x
+my ys = [..3037000199..3037000507].map sq
+say ys[0]
+say ys[256]
+say ys[300]
+say ys[301]
+say ys[308]"#,
+        r#"my add a b = a+b
+say: [..1..321].fold 9223372036854742300 add"#,
+        r#"my $s = 9223372036854742300
+for i in 1..321:
+    &s = $s+i
+say $s"#,
+    ] {
+        let t = diff(lib, src, None, None);
+        assert!(t.batch_elements > 0 && t.batch_fallbacks > 0);
+    }
+}
+
+#[test]
+fn linear_transfer_commits_arguments_together_and_refreshes_evidence() {
+    let t = check(
+        r#"act step:
+    our next: () -> int
+my run (action: [step] _) a b = catch action:
+    step::next(), k -> run (k (a-b)) b (a+1)
+    v -> v+a*b
+say: run (step::next()+step::next()+step::next()) 2 10"#,
+        "35\n",
+    );
+    assert_eq!(t.in_place, 3);
+    assert_eq!(t.captures, 0);
+    assert!(t.chosen.windows(2).all(|pair| pair[0].2 != pair[1].2));
+    let t = check(
+        r#"act step:
+    our next: () -> int
+act ask:
+    our load: () -> int
+my run (action: [step] _) s = catch action:
+    step::next(), k -> run (k s) (s+1)
+    v -> v+s
+say: catch (run (step::next()+ask::load()+step::next()) 1):
+    ask::load(), k -> k 10 + k 20"#,
+        "42\n",
+    );
+    assert!(t.in_place > 0 && t.captures > 0);
+}
+
+#[test]
+fn intervening_effects_still_run_at_their_source_position() {
+    let t = check(
+        r#"act step:
+    our next: () -> int
+my run (action: [step] _) s = catch action:
+    step::next(), k -> {say s; run (k s) (s+1)}
+    v -> v
+say: run (step::next() + step::next()) 2"#,
+        "2\n3\n5\n",
+    );
+    assert_eq!(t.in_place, 0);
+    let t = check(
+        r#"act step:
+    our next: () -> int
+act ask:
+    our load: () -> int
+my run (action: [step] _) s = catch action:
+    step::next(), k -> run (k (ask::load())) (s+1)
+    v -> v+s
+say: catch (run (step::next()) 1):
+    ask::load(), k -> k 10 + k 20"#,
+        "34\n",
+    );
+    assert_eq!(t.in_place, 0);
+}
+
+#[path = "cps_runtime/surface.rs"]
+mod surface;

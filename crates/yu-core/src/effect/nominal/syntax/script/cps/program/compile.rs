@@ -1,0 +1,321 @@
+//! One lowering of the checked surface. The lexical table is a stack
+//! per spelling. Closure conversion relays a captured value through each
+//! intervening function, never through an activation's Rust address.
+use super::super::{
+    K, acts, children, condition, expressions, identifier, one, plain_identifier, tokens,
+    unsupported,
+};
+use super::*;
+use crate::effect::nominal::syntax::{
+    format, list, message,
+    operators::Infix,
+    script::{lambda, parameter_pattern},
+};
+use rustc_hash::FxHashMap;
+
+mod application;
+mod bindings;
+mod consume;
+mod control;
+use control::Control;
+mod conversion;
+mod effects;
+mod expr;
+mod library;
+mod patterns;
+mod products;
+mod variants;
+
+pub(super) fn script(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Program> {
+    let mut c = Compiler {
+        lib,
+        facts,
+        marker: None,
+        library: library::Imports::default(),
+        p: Program::default(),
+        names: FxHashMap::default(),
+        bound: Vec::new(),
+        scopes: vec![Scope::default()],
+        operations: FxHashMap::default(),
+        families: FxHashMap::default(),
+        variant_rows: FxHashMap::default(),
+        variants: FxHashMap::default(),
+        control: FxHashMap::default(),
+        fields: rustc_hash::FxHashSet::default(),
+        projections: Vec::new(),
+        edges: Vec::new(),
+        loops: Vec::new(),
+        views: conversion::Views::default(),
+        top: 0,
+    };
+    c.module(root)?;
+    c.emit(Instr::End);
+    c.library_bodies()?;
+    c.views.solve(&mut c.p);
+    for (key, site) in c.projections {
+        if !c.fields.contains(&key) {
+            return Err(unsupported(&site));
+        }
+    }
+    // The source depth budget counts recursive entries, including the
+    // first entry and tail calls. Non-recursive wrappers, such as an
+    // internal thunk, have no charge in the closed scalar fragment.
+    let components = crate::recursive::graph::partition(&c.edges, std::iter::empty());
+    for (i, fun) in c.p.functions.iter_mut().enumerate() {
+        let group = &components.members[components.index[i]];
+        if fun.poly.is_some() {
+            fun.poly = Some(components.index[i]);
+        }
+        // A delayed handler is a control delimiter. Reinstalling it
+        // does not consume a closed scalar recursion level.
+        fun.charged =
+            fun.arity > 0 && fun.delayed == 0 && (group.len() > 1 || c.edges[i].contains(&i));
+    }
+    c.p.family_count = c.families.len();
+    // The code is closed. A row covering the complete set of possible
+    // request parents cannot mask a handler anywhere in this program.
+    let active =
+        c.p.parents
+            .iter()
+            .copied()
+            .collect::<rustc_hash::FxHashSet<_>>();
+    for perm in &mut c.p.permissions {
+        if let Permission::Only(ids) = perm
+            && ids.len() >= active.len()
+            && active.iter().all(|id| ids.contains(id))
+        {
+            *perm = Permission::Glob;
+        }
+    }
+    tail_calls(&mut c.p.code);
+    linear::select(&mut c.p);
+    columns::select(&mut c.p, c.loops);
+    consume::mark(&mut c.p);
+    Ok(c.p)
+}
+
+struct Compiler<'a> {
+    lib: &'a Prelude,
+    facts: &'a Facts,
+    marker: Option<(Node, Binding)>,
+    library: library::Imports,
+    p: Program,
+    names: FxHashMap<String, Vec<Binding>>,
+    bound: Vec<String>,
+    scopes: Vec<Scope>,
+    operations: FxHashMap<String, FxHashMap<String, usize>>,
+    families: FxHashMap<String, u64>,
+    variant_rows: FxHashMap<String, usize>,
+    variants: FxHashMap<String, FxHashMap<String, bool>>,
+    control: FxHashMap<Control, usize>,
+    top: u32,
+    edges: Vec<Vec<usize>>,
+    loops: Vec<(usize, columns::Loop)>,
+    views: conversion::Views,
+    fields: rustc_hash::FxHashSet<String>,
+    projections: Vec<(String, Node)>,
+}
+
+#[derive(Default)]
+struct Scope {
+    up: Vec<Src>,
+    function: Option<usize>,
+    forces: usize,
+}
+
+#[derive(Clone, Copy)]
+struct Binding {
+    src: Src,
+    level: usize,
+    delayed: bool,
+}
+
+impl Compiler<'_> {
+    fn emit(&mut self, op: Instr) -> usize {
+        if let Instr::Publish(slot, Src::Global(source)) = op {
+            self.views.alias(slot, source);
+        }
+        let i = self.p.code.len();
+        self.p.code.push(op);
+        i
+    }
+
+    fn patch(&mut self, site: usize) {
+        let pc = self.p.code.len();
+        match &mut self.p.code[site] {
+            Instr::Jump(next) | Instr::Unless(_, next) | Instr::Step(_, _, _, next) => *next = pc,
+            _ => unreachable!("not a branch"),
+        }
+    }
+
+    fn produce(&mut self, dst: u32, op: Instr) -> Src {
+        self.emit(op);
+        self.top = dst + 1;
+        Src::Local(dst)
+    }
+
+    fn place(&mut self, dst: u32, x: Src) -> Src {
+        if x == Src::Local(dst) && self.top == dst + 1 {
+            return x;
+        }
+        self.produce(dst, Instr::Copy(dst, x))
+    }
+
+    fn project(&mut self, dst: u32, src: Src, projection: Projection) -> Src {
+        let i = self.p.projections.len() as u32;
+        self.p.projections.push(projection);
+        self.produce(dst, Instr::Project(dst, src, i))
+    }
+
+    fn args(&mut self, xs: &[Src]) -> Args {
+        let span = Args {
+            first: self.p.operands.len() as u32,
+            count: xs.len() as u32,
+        };
+        self.p.operands.extend_from_slice(xs);
+        span
+    }
+
+    fn constant(&mut self, value: Value) -> Src {
+        if let Value::Num(n) = &value
+            && let Ok(i) = i32::try_from(n)
+        {
+            return Src::Small(i);
+        }
+        let i = self.p.constants.len();
+        self.p.constants.push(value);
+        Src::Const(i as u32)
+    }
+
+    fn bind(&mut self, name: &str, src: Src, delayed: bool) {
+        if name == "_" {
+            return;
+        }
+        self.bound.push(name.into());
+        self.names.entry(name.into()).or_default().push(Binding {
+            src,
+            level: self.scopes.len() - 1,
+            delayed,
+        });
+    }
+
+    fn close(&mut self, old: usize) {
+        while self.bound.len() > old {
+            let name = self.bound.pop().unwrap();
+            let entries = self.names.get_mut(&name).unwrap();
+            entries.pop();
+            if entries.is_empty() {
+                self.names.remove(&name);
+            }
+        }
+    }
+
+    fn dependency(&mut self, id: u32) {
+        if let Some(owner) = self.scopes.last().and_then(|s| s.function) {
+            self.edges[owner].push(id as usize);
+        }
+    }
+
+    fn read(&mut self, name: &str, site: &Node) -> Check<Src> {
+        let marker = self
+            .marker
+            .as_ref()
+            .filter(|(node, _)| node == site)
+            .map(|(_, binding)| binding);
+        let Some(&Binding {
+            mut src,
+            level,
+            delayed,
+        }) = marker.or_else(|| self.names.get(name).and_then(|xs| xs.last()))
+        else {
+            return match name {
+                "true" => Ok(Src::Bit(true)),
+                "false" => Ok(Src::Bit(false)),
+                _ => Err(unsupported(site)),
+            };
+        };
+        if let Src::Function(id) = src {
+            self.dependency(id)
+        } else if src == Src::Local(0)
+            && let Some(id) = self.scopes[level].function
+        {
+            self.dependency(id as u32)
+        }
+        if matches!(
+            src,
+            Src::Local(_) | Src::Up(_) | Src::Shot(_) | Src::CapturedShot(_)
+        ) {
+            for scope in &mut self.scopes[level + 1..] {
+                let i = scope.up.iter().position(|&x| x == src).unwrap_or_else(|| {
+                    scope.up.push(src);
+                    scope.up.len() - 1
+                });
+                src = if matches!(src, Src::Shot(_) | Src::CapturedShot(_)) {
+                    Src::CapturedShot(i as u32)
+                } else {
+                    Src::Up(i as u32)
+                };
+            }
+        }
+        if delayed {
+            self.scopes[level].forces += 1;
+            src = self.call(self.top, src, &[]);
+        }
+        Ok(src)
+    }
+
+    fn call(&mut self, dest: u32, function: Src, xs: &[Src]) -> Src {
+        if let Src::Constructor(tag) = function
+            && let &[x] = xs
+        {
+            return self.produce(dest, Instr::Tag(dest, tag, Some(x)));
+        }
+        if let Src::Operation(key) = function
+            && let &[payload] = xs
+        {
+            return self.produce(dest, Instr::Send(dest, key as usize, payload));
+        }
+        if let Src::Function(id) = function {
+            for (i, shape) in &self.p.functions[id as usize].lists {
+                if let Some(&x) = xs.get(*i) {
+                    self.views.demand(x, shape, &self.p.code);
+                }
+            }
+        }
+        let args = self.args(xs);
+        self.produce(
+            dest,
+            Instr::Call {
+                dest,
+                function,
+                args,
+                tail: false,
+            },
+        )
+    }
+}
+
+// Backward through copies and forward jumps only. Leave and Send are
+// barriers, even when the next instruction is a syntactic return.
+fn tail_calls(code: &mut [Instr]) {
+    let mut result = vec![None; code.len() + 1];
+    for i in (0..code.len()).rev() {
+        result[i] = match code[i] {
+            Instr::Return(x) => Some(x),
+            Instr::Jump(to) if to > i => result[to],
+            Instr::Copy(dst, x) if result[i + 1] == Some(Src::Local(dst)) => Some(x),
+            Instr::Call {
+                dest, ref mut tail, ..
+            } => {
+                *tail = result[i + 1] == Some(Src::Local(dest));
+                None
+            }
+            _ => None,
+        };
+        // Neither an unconditional branch nor a forwarding copy has an
+        // observable effect on the way to a return.
+        if let Some(x) = result[i] {
+            code[i] = Instr::Return(x);
+        }
+    }
+}

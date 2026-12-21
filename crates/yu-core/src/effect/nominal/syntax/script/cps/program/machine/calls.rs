@@ -1,0 +1,170 @@
+//! A call uses the top of the register vector to stage its arguments.
+//! Truncating first would overwrite a live callee or a later argument.
+use super::*;
+
+impl<const TRACE: bool> Machine<'_, TRACE> {
+    pub(super) fn call(&mut self, dest: u32, mut f: V, args: Args, tail: bool) -> Run<()> {
+        let start = self.regs.len();
+        self.regs.push(V::Unit);
+        for &src in args.slice(self.p) {
+            self.regs.push(self.read(src)?);
+        }
+        let boundary = self.boundaries;
+        loop {
+            match f {
+                V::Function(id) => return self.enter(dest, f, id, start, boundary, tail),
+                V::Closure(ref fun) => {
+                    let id = fun.function;
+                    return self.enter(dest, f, id, start, boundary, tail);
+                }
+                V::Ready(value) if args.count == 0 => {
+                    let v = self.unwind(Rc::unwrap_or_clone(value), self.boundaries - boundary)?;
+                    self.write(dest, v);
+                    return Ok(());
+                }
+                V::Resume(k) if args.count == 1 => {
+                    let v = self.regs.pop().ok_or(Invalid)?;
+                    return self.resume(dest, &k, v, self.boundaries - boundary, tail);
+                }
+                V::Constructor(id) if args.count == 1 => {
+                    let arg = self.regs.pop().ok_or(Invalid)?;
+                    let label = self.p.tags[id as usize].clone();
+                    let v = V::tagged(label, Some(arg));
+                    let v = self.unwind(v, self.boundaries - boundary)?;
+                    self.write(dest, v);
+                    return Ok(());
+                }
+                V::Operation(id) if args.count == 1 => {
+                    let v = self.regs.pop().ok_or(Invalid)?;
+                    return self.send(dest, id as usize, v, self.boundaries - boundary);
+                }
+                V::Crossed(pair) => {
+                    let (edge, inner) = Rc::unwrap_or_clone(pair);
+                    for x in &mut self.regs[start + 1..] {
+                        *x = std::mem::replace(x, V::Unit).transported(edge.inverse());
+                    }
+                    self.push(Mark::Cross(edge, 1, 1));
+                    f = inner;
+                }
+                V::Partial(part) => {
+                    let Partial { callee, args } = Rc::unwrap_or_clone(part);
+                    self.regs.splice(start + 1..start + 1, args.into_vec());
+                    f = callee;
+                }
+                _ => return Err(Invalid),
+            }
+        }
+    }
+
+    fn enter(
+        &mut self,
+        dest: u32,
+        callee: V,
+        id: u32,
+        start: usize,
+        boundary: usize,
+        tail: bool,
+    ) -> Run<()> {
+        let fun = &self.p.functions[id as usize];
+        let count = self.regs.len() - start - 1;
+        if count < fun.arity {
+            let args = self.regs.split_off(start + 1).into_boxed_slice();
+            let part = V::Partial(Rc::new(Partial { callee, args }));
+            let result = self.unwind(part, self.boundaries - boundary)?;
+            self.write(dest, result);
+            return Ok(());
+        }
+        if count != fun.arity {
+            return Err(Invalid);
+        }
+        let caller = self.regs.get(self.base).and_then(V::function);
+        let cost = fun.cost(self.p, caller, tail);
+        if self.used > self.depth - cost {
+            return Err(RuntimeError::Depth);
+        }
+        self.used += cost;
+        if TRACE {
+            self.report.calls += 1
+        }
+        for i in 0..count {
+            let p = start + i + 1;
+            if fun.erased & (1 << i) != 0 {
+                self.regs[p] = V::Unit;
+                continue;
+            }
+            let grant = fun.grants + i;
+            if self.regs[p].mobile() && !matches!(self.p.permissions[grant], Permission::Glob) {
+                if fun.delayed != 0 && self.regs[p].internal_queue(self.p, id) && caller == Some(id)
+                {
+                    continue;
+                }
+                self.activation += 1;
+                self.push(Mark::Activate(self.activation, 1));
+                let x = std::mem::replace(&mut self.regs[p], V::Unit);
+                self.regs[p] = x.protect(Transport {
+                    edge: Crossing::Guard(self.activation),
+                    grant,
+                });
+            }
+        }
+        self.regs[start] = callee;
+        let boundaries = self.boundaries - boundary;
+        if tail {
+            let frame = self.calls.last_mut().ok_or(Invalid)?;
+            frame.cost += cost;
+            frame.boundaries += boundaries;
+            if TRACE {
+                self.report.tails += 1
+            }
+        } else {
+            self.calls.push(Return {
+                pc: self.pc,
+                width: dest,
+                cost,
+                boundaries,
+            });
+            self.base += dest as usize;
+        }
+        self.pc = fun.pc;
+        // Move left in increasing order. Even overlapping windows
+        // leave every unread operand intact.
+        if self.base != start {
+            for i in 0..=count {
+                self.regs.swap(self.base + i, start + i);
+            }
+            self.regs.truncate(self.base + count + 1);
+        }
+        if fun.charged && fun.delayed == 0 {
+            self.direct()?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn unwind(&mut self, mut value: V, mut count: usize) -> Run<V> {
+        while count > 0 {
+            match self.pop().ok_or(Invalid)? {
+                Mark::Cross(edge, n, stride) => {
+                    let take = count.min(n);
+                    if value.mobile() {
+                        for i in 0..take {
+                            value = value.transported(edge.at(i * stride));
+                        }
+                    }
+                    if take < n {
+                        self.push(Mark::Cross(edge.at(take * stride), n - take, stride));
+                    }
+                    count -= take;
+                }
+                Mark::Activate(first, n) => {
+                    let take = count.min(n);
+                    if take < n {
+                        self.push(Mark::Activate(first, n - take));
+                    }
+                    count -= take;
+                }
+                _ => return Err(Invalid),
+            }
+        }
+        Ok(value)
+    }
+}

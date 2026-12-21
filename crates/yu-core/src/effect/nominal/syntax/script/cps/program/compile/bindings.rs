@@ -1,0 +1,535 @@
+//! §2.1. Allocate recursive names before entering any function body.
+//! Values have a separate initialization step, in source order.
+use super::*;
+
+pub(super) struct Definition {
+    pub(super) name: String,
+    pub(super) params: Vec<Param>,
+    pub(super) body: Node,
+    pub(super) ty: Option<Shape>,
+    pattern: Option<Node>,
+}
+
+pub(super) struct Param {
+    name: String,
+    delayed: bool,
+    visible: Vec<String>,
+    pattern: Option<Node>,
+    ty: Option<Shape>,
+}
+
+impl Param {
+    fn name(name: &str) -> Self {
+        Self {
+            name: name.into(),
+            delayed: false,
+            visible: Vec::new(),
+            pattern: None,
+            ty: None,
+        }
+    }
+
+    fn read(node: Node) -> Check<Self> {
+        if let Ok(g) = one(&node, K::ParenthesizedPattern)
+            && acts::empty_call(&g).is_ok()
+        {
+            return Ok(Self::name("_"));
+        }
+        let pat = parameter_pattern(node.clone()).ok_or_else(|| unsupported(&node))?;
+        let mut ns = pat.children();
+        let head = ns.next().ok_or_else(|| unsupported(&pat))?;
+        let mut param = match head.kind() {
+            K::IdentifierPattern => Self::name(&binding_name(&head)?),
+            K::ParenthesizedPattern | K::RecordPattern => {
+                let mut p = Self::name("_");
+                p.pattern = Some(head);
+                p
+            }
+            _ => return Err(unsupported(&head)),
+        };
+        if let Some(ann) = ns.next() {
+            if ann.kind() != K::PatternTypeAnnotation || ns.next().is_some() {
+                return Err(unsupported(&ann));
+            }
+            let ty = one(&ann, K::TypeExpression)?;
+            param.ty = conversion::shape(&ty);
+            // The evaluation row of a computation and the codomain
+            // row of a callback are the two sites that grant access.
+            let row = ty
+                .first_child()
+                .filter(|r| r.kind() == K::BracketRow)
+                .or_else(|| {
+                    let arrow = ty.children().find(|n| n.kind() == K::TypeArrowTail)?;
+                    arrow
+                        .first_child()?
+                        .first_child()
+                        .filter(|r| r.kind() == K::BracketRow)
+                });
+            if let Some(row) = row {
+                param.visible = visible(&row)?;
+            }
+            param.delayed = ty.first_child().is_some_and(|x| x.kind() == K::BracketRow);
+        }
+        Ok(param)
+    }
+}
+
+impl Definition {
+    pub(super) fn read(item: &Node) -> Check<Self> {
+        let [header, rhs] = children(item, [K::BindingHeader, K::BindingBody])?;
+        let pattern = one(&header, K::Pattern)?;
+        let mut parts = pattern.children();
+        let id = parts.next().ok_or_else(|| unsupported(&pattern))?;
+        let (name, pattern) = match id.kind() {
+            K::IdentifierPattern => (binding_name(&id)?, None),
+            K::ParenthesizedPattern | K::RecordPattern => ("_".to_string(), Some(id)),
+            _ => return Err(unsupported(&id)),
+        };
+        let mut ty = None;
+        let mut params = Vec::new();
+        for part in parts {
+            match part.kind() {
+                K::PatternMlApplicationTail | K::PatternCallTail => {
+                    if acts::empty_call(&part).is_ok() {
+                        params.push(Param::name("_"));
+                    } else {
+                        for arg in part.children() {
+                            if arg.kind() != K::Pattern {
+                                return Err(unsupported(&arg));
+                            }
+                            params.push(Param::read(arg)?);
+                        }
+                    }
+                }
+                K::PatternTypeAnnotation => ty = conversion::shape(&one(&part, K::TypeExpression)?),
+                _ => return Err(unsupported(&part)),
+            }
+        }
+        if params.len() > 64 || (pattern.is_some() && !params.is_empty()) {
+            return Err(unsupported(&header));
+        }
+        let body = rhs
+            .first_child()
+            .filter(|n| n.next_sibling().is_none())
+            .ok_or_else(|| unsupported(&rhs))?;
+        Ok(Self {
+            name,
+            params,
+            body,
+            ty,
+            pattern,
+        })
+    }
+}
+
+pub(super) fn binding_name(node: &Node) -> Check<String> {
+    if let Some(n) = plain_identifier(node) {
+        return Ok(n.into());
+    }
+    let mut ts = tokens(node);
+    let sigil = ts
+        .next()
+        .filter(|t| t.kind() == K::SigilIdentifier && t.text().starts_with(['$', '&']))
+        .ok_or_else(|| unsupported(node))?;
+    if ts.next().is_some() {
+        return Err(unsupported(node));
+    }
+    Ok(sigil.text().to_string())
+}
+
+pub(super) fn visible(row: &Node) -> Check<Vec<String>> {
+    let mut names = Vec::new();
+    for effect in row.children() {
+        if effect.kind() != K::TypeExpression
+            || effect.children().any(|n| n.kind() != K::TypeApplyArgument)
+        {
+            return Err(unsupported(&effect));
+        }
+        if let Some(name) = plain_identifier(&effect) {
+            names.push(name.to_string());
+        } else if !tokens(&effect)
+            .next()
+            .is_some_and(|t| t.kind() == K::SigilIdentifier)
+        {
+            return Err(unsupported(&effect));
+        }
+    }
+    Ok(names)
+}
+
+enum Item {
+    Pattern(Node, Node),
+    State(String, Node, Option<Shape>),
+    Function(u32, Definition),
+    Value(u32, Definition),
+    Expr(Node),
+}
+
+impl Compiler<'_> {
+    pub(super) fn module(&mut self, root: &Node) -> Check<()> {
+        let mut items = Vec::new();
+        let mut counts = FxHashMap::default();
+        for n in root.children() {
+            match n.kind() {
+                K::ActDeclaration => self.declare(&n)?,
+                K::EnumDeclaration => self.declare_enum(&n)?,
+                K::BindingStatement => {
+                    let def = Definition::read(&n)?;
+                    if let Some(p) = def.pattern {
+                        items.push(Item::Pattern(p, def.body));
+                        continue;
+                    }
+                    if let Some(key) = def.name.strip_prefix('$') {
+                        if !def.params.is_empty() {
+                            return Err(unsupported(&n));
+                        }
+                        items.push(Item::State(format!("&{key}"), def.body, def.ty));
+                        continue;
+                    }
+                    *counts.entry(def.name.clone()).or_insert(0u32) += 1;
+                    if def.params.is_empty() {
+                        let i = self.p.globals as u32;
+                        self.p.globals += 1;
+                        items.push(Item::Value(i, def));
+                    } else {
+                        let id = self.reserve(&def.params);
+                        if let Some(&mask) = self.facts.erased.get(&def.body) {
+                            let f = &mut self.p.functions[id as usize];
+                            f.poly = Some(id as usize);
+                            f.erased = mask;
+                        }
+                        items.push(Item::Function(id, def));
+                    }
+                }
+                K::UseDeclaration if control::standard(&n) => (),
+                K::OperatorChain | K::ForStatement => items.push(Item::Expr(n)),
+                _ => return Err(unsupported(&n)),
+            }
+        }
+        // Forward references to literal values need no runtime cell.
+        for item in &items {
+            match item {
+                Item::Function(id, def) if counts[&def.name] == 1 => {
+                    self.bind(&def.name, Src::Function(*id), false)
+                }
+                Item::Value(slot, def) if def.name != "_" && counts[&def.name] == 1 => {
+                    let src = if def.ty.is_none() {
+                        self.literal(&def.body)?
+                    } else {
+                        None
+                    }
+                    .unwrap_or(Src::Global(*slot));
+                    self.bind(&def.name, src, false);
+                }
+                _ => (),
+            }
+        }
+        self.link_conditions(root)?;
+        let mut fixed = 0;
+        for item in items {
+            match item {
+                Item::State(name, body, ty) => {
+                    let x = self.expr(&body, 0)?;
+                    let x = self.cast(x, ty);
+                    self.emit(Instr::Open(fixed, x));
+                    let slot = self.p.globals as u32;
+                    self.p.globals += 1;
+                    self.emit(Instr::Publish(slot, Src::Local(fixed + 1)));
+                    self.bind(&name, Src::Global(slot), false);
+                    fixed += 1;
+                    self.top = fixed;
+                }
+                Item::Pattern(pattern, body) => {
+                    let x = self.expr(&body, 0)?;
+                    let old = self.bound.len();
+                    self.destructure(&pattern, x, 0)?;
+                    let mut globals = Vec::new();
+                    for name in self.bound[old..].to_owned() {
+                        let x = self.read(&name, &pattern)?;
+                        let slot = self.p.globals as u32;
+                        self.p.globals += 1;
+                        self.emit(Instr::Publish(slot, x));
+                        globals.push((name, slot));
+                    }
+                    self.close(old);
+                    for (name, slot) in globals {
+                        self.bind(&name, Src::Global(slot), false);
+                    }
+                    self.top = fixed;
+                }
+                Item::Function(id, def) => {
+                    if counts[&def.name] > 1 {
+                        self.bind(&def.name, Src::Function(id), false);
+                    }
+                    let f = self.function(id, &def.params, &def.body, None, def.ty, 0)?;
+                    debug_assert_eq!(f, Src::Function(id));
+                }
+                Item::Value(slot, def) => {
+                    let unique = counts[&def.name] == 1;
+                    if unique
+                        && self
+                            .names
+                            .get(&def.name)
+                            .and_then(|b| b.last())
+                            .is_some_and(|b| !matches!(b.src, Src::Global(_)))
+                    {
+                        continue;
+                    }
+                    let src = self.expr(&def.body, 0)?;
+                    let src = self.cast(src, def.ty);
+                    self.emit(Instr::Publish(slot, src));
+                    self.top = fixed;
+                    if !unique {
+                        self.bind(&def.name, Src::Global(slot), false);
+                    }
+                }
+                Item::Expr(n) => {
+                    self.expr(&n, 0)?;
+                    self.top = fixed;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn permission(&mut self, names: &[String]) -> usize {
+        let permission = match names {
+            [] => Permission::Hidden,
+            [glob] if glob == "_" => Permission::Glob,
+            names => {
+                let mut ids = names.iter().map(|n| self.parent(n)).collect::<Vec<_>>();
+                ids.sort_unstable();
+                ids.dedup();
+                Permission::Only(ids)
+            }
+        };
+        self.p.permissions.push(permission);
+        self.p.permissions.len() - 1
+    }
+
+    pub(super) fn reserve(&mut self, params: &[Param]) -> u32 {
+        let id = self.p.functions.len() as u32;
+        // A pattern may have effectful defaults. Complete that stage
+        // as soon as the matching argument is supplied, even partially.
+        let boundary = params
+            .iter()
+            .position(|p| p.pattern.is_some())
+            .map_or(params.len(), |i| i + 1);
+        let (params, rest) = params.split_at(boundary);
+        let grants = self.p.permissions.len();
+        let mut records = 0;
+        let mut delayed = 0;
+        for (i, param) in params.iter().enumerate() {
+            self.permission(&param.visible);
+            if param
+                .pattern
+                .as_ref()
+                .is_some_and(|n| n.kind() == K::RecordPattern)
+            {
+                records |= 1u64 << i;
+            }
+            if param.delayed {
+                delayed |= 1u64 << i;
+            }
+        }
+        let lists = params
+            .iter()
+            .enumerate()
+            .filter_map(|(i, param)| {
+                let shape = param.ty.as_ref()?;
+                matches!(shape, Shape::List(_)).then(|| (i, shape.clone()))
+            })
+            .collect();
+        self.edges.push(Vec::new());
+        self.p.functions.push(Function {
+            pc: 0,
+            arity: params.len(),
+            delayed,
+            records,
+            grants,
+            charged: false,
+            poly: None,
+            erased: 0,
+            single_force: false,
+            next: None,
+            lists,
+        });
+        if !rest.is_empty() {
+            let next = self.reserve(rest);
+            self.p.functions[id as usize].next = Some(next);
+        }
+        id
+    }
+
+    pub(super) fn function(
+        &mut self,
+        id: u32,
+        params: &[Param],
+        body: &Node,
+        local_name: Option<&str>,
+        ty: Option<Shape>,
+        d: usize,
+    ) -> Check<Src> {
+        let f = &self.p.functions[id as usize];
+        if let Some(next) = f.next {
+            let (head, rest) = params.split_at(f.arity);
+            self.function_code(id, head, local_name, None, d, |c| {
+                c.function(next, rest, body, None, ty, d + 1)
+            })
+        } else {
+            self.function_code(id, params, local_name, ty, d, |c| c.expr(body, d + 1))
+        }
+    }
+
+    pub(super) fn defer(
+        &mut self,
+        d: usize,
+        body: impl FnOnce(&mut Self) -> Check<Src>,
+    ) -> Check<Src> {
+        let id = self.reserve(&[]);
+        self.function_code(id, &[], None, None, d, body)
+    }
+
+    fn function_code(
+        &mut self,
+        id: u32,
+        params: &[Param],
+        local_name: Option<&str>,
+        ty: Option<Shape>,
+        d: usize,
+        body: impl FnOnce(&mut Self) -> Check<Src>,
+    ) -> Check<Src> {
+        let skip = self.emit(Instr::Jump(0));
+        self.p.functions[id as usize].pc = self.p.code.len();
+        let old = self.bound.len();
+        let dest = self.top;
+        self.top = 1 + params.len() as u32;
+        self.dependency(id);
+        self.scopes.push(Scope {
+            function: Some(id as usize),
+            ..Scope::default()
+        });
+        if let Some(name) = local_name {
+            self.bind(name, Src::Local(0), false);
+        }
+        for (i, param) in params.iter().enumerate() {
+            let slot = self.cast(Src::Local(i as u32 + 1), param.ty.clone());
+            if let Some(pattern) = &param.pattern {
+                self.destructure(pattern, slot, d + 1)?;
+            } else {
+                self.bind(&param.name, slot, param.delayed);
+            }
+        }
+        let answer = body(self)?;
+        let answer = self.cast(answer, ty);
+        self.emit(Instr::Return(answer));
+        self.patch(skip);
+        self.close(old);
+        let scope = self.scopes.pop().unwrap();
+        self.p.functions[id as usize].single_force = scope.forces == 1;
+        self.top = dest;
+        Ok(if scope.up.is_empty() {
+            Src::Function(id)
+        } else {
+            let up = self.args(&scope.up);
+            self.produce(dest, Instr::Closure(dest, id, up))
+        })
+    }
+
+    pub(super) fn thunk(&mut self, expr: &Node, d: usize) -> Check<Src> {
+        let id = self.reserve(&[]);
+        self.function(id, &[], expr, None, None, d)
+    }
+
+    pub(super) fn lambda(&mut self, node: &Node, d: usize) -> Check<Src> {
+        let mut params = Vec::new();
+        for param in lambda::parameters(node) {
+            params.push(match param {
+                lambda::Parameter::Name(token) => Param::name(token.text()),
+                lambda::Parameter::Pattern(n) => Param::read(n)?,
+            });
+        }
+        if params.is_empty() || params.len() > 64 || params.iter().any(|p| p.delayed) {
+            return Err(unsupported(node));
+        }
+        let body = node.last_child().ok_or_else(|| unsupported(node))?;
+        let id = self.reserve(&params);
+        self.function(id, &params, &body, None, None, d)
+    }
+
+    pub(super) fn block(&mut self, node: &Node, d: usize) -> Check<Src> {
+        self.statements(&mut acts::statements(node), d)
+    }
+
+    fn statements(&mut self, remaining: &mut dyn Iterator<Item = Node>, d: usize) -> Check<Src> {
+        use crate::effect::nominal::syntax::script::bindings::LocalStep;
+        let old = self.bound.len();
+        let dest = self.top;
+        let mut value = Src::Unit;
+        let mut opened = 0;
+        let mut fixed = self.top;
+        while let Some(statement) = remaining.next() {
+            self.top = fixed;
+            let step = match self.facts.statements.get(&statement) {
+                Some(step) => step.clone(),
+                None => LocalStep::read(&statement)?,
+            };
+            let item = match step {
+                LocalStep::Continue(pattern, rhs, marker) => {
+                    if d >= 96 {
+                        return Err(unsupported(&statement));
+                    }
+                    let mut param = Param::name("_");
+                    param.pattern = Some(pattern);
+                    let params = [param];
+                    let id = self.reserve(&params);
+                    let src = self.function_code(id, &params, None, None, d, |c| {
+                        c.statements(remaining, d + 1)
+                    })?;
+                    let binding = Binding {
+                        src,
+                        level: self.scopes.len() - 1,
+                        delayed: false,
+                    };
+                    let outer = self.marker.replace((marker, binding));
+                    value = self.expr(&rhs, d + 1)?;
+                    self.marker = outer;
+                    break;
+                }
+                LocalStep::Value(item) | LocalStep::Functions(item) | LocalStep::Expr(item) => item,
+            };
+            if item.kind() == K::BindingStatement {
+                let def = Definition::read(&item)?;
+                let src = if def.params.is_empty() {
+                    let x = self.expr(&def.body, d + 1)?;
+                    self.cast(x, def.ty)
+                } else {
+                    let id = self.reserve(&def.params);
+                    self.function(id, &def.params, &def.body, Some(&def.name), def.ty, d + 1)?
+                };
+                if let Some(key) = def.name.strip_prefix('$') {
+                    if !def.params.is_empty() {
+                        return Err(unsupported(&item));
+                    }
+                    self.emit(Instr::Open(fixed, src));
+                    self.bind(&format!("&{key}"), Src::Local(fixed + 1), false);
+                    self.top = fixed + 2;
+                    opened += 1;
+                } else if let Some(p) = def.pattern {
+                    self.destructure(&p, src, d + 1)?;
+                } else {
+                    self.bind(&def.name, src, false);
+                }
+                fixed = self.top;
+                value = Src::Unit;
+            } else {
+                value = self.expr(&item, d + 1)?;
+            }
+        }
+        self.close(old);
+        if opened > 0 {
+            self.emit(Instr::Close(opened));
+        }
+        Ok(self.place(dest, value))
+    }
+}

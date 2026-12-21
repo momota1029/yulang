@@ -9,6 +9,8 @@ use std::sync::Arc;
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 mod fields;
+#[cfg(feature = "cps-experiment")]
+pub(crate) use fields::length;
 mod memo;
 #[cfg(feature = "syntax")]
 mod references;
@@ -488,7 +490,7 @@ fn line_bounds(s: &str, mut line: usize) -> Option<(usize, usize)> {
     }
 }
 
-fn slice(s: &str, lo: usize, hi: usize) -> Option<(usize, usize)> {
+pub(crate) fn slice(s: &str, lo: usize, hi: usize) -> Option<(usize, usize)> {
     let width = hi.checked_sub(lo)?;
     let mut edges = s.grapheme_indices(true).map(|(i, _)| i).chain([s.len()]);
     let start = edges.nth(lo)?;

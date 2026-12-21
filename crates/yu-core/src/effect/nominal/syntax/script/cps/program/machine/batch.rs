@@ -1,0 +1,196 @@
+//! Checked column evaluation. Commit completed blocks only. The Step
+//! following Batch already has all operands for continuing one by one.
+use super::*;
+use columns::{Destination, Input, Op, Plan};
+use std::collections::VecDeque;
+use value::Sequence;
+
+const WIDTH: usize = 256;
+type Block = [i64; WIDTH];
+
+impl<const TRACE: bool> Machine<'_, TRACE> {
+    pub(super) fn batch(&mut self, plan: &Plan) -> Run<()> {
+        let sequence = self.read(plan.sequence)?;
+        let Some((input, len)) = Source::from(&sequence) else {
+            return Ok(());
+        };
+        if len == 0 {
+            return Ok(());
+        }
+        let dst = match plan.destination {
+            Destination::Map(i) | Destination::Fold(i) => self.base + i as usize,
+            Destination::State(r) => {
+                let Ok(idx) = self.cell(r) else { return Ok(()) };
+                idx
+            }
+        };
+        let mapping = matches!(plan.destination, Destination::Map(_));
+        let mut acc = if mapping {
+            0
+        } else if let V::Small(x) = self.regs[dst] {
+            x
+        } else {
+            return Ok(());
+        };
+        let mut mapped = Vec::new();
+        let mut blocks = vec![[0; WIDTH]; plan.ops.len() + 1];
+        let mut done = 0;
+        while done < len {
+            let size = WIDTH.min(len - done);
+            if input.fill(done, &mut blocks[0][..size]).is_none() {
+                break;
+            }
+            let Some(result) = self.calculate(plan, &mut blocks, acc, size, &mut mapped) else {
+                break;
+            };
+            acc = result;
+            done += size;
+        }
+        if TRACE {
+            self.report.batch_elements += done;
+            self.report.batch_fallbacks += usize::from(done < len);
+            self.report.calls += done * plan.calls;
+        }
+        if done != 0 {
+            self.regs[dst] = if !mapping {
+                V::Small(acc)
+            } else if done == len {
+                V::List(0, Rc::new(Sequence::Words(mapped)))
+            } else {
+                V::flat(mapped.into_iter().map(V::Small).collect())
+            };
+        }
+        if done == len {
+            self.pc = plan.exit;
+        } else {
+            self.regs[self.base + plan.position as usize] =
+                V::Small(i64::try_from(done).map_err(|_| Invalid)?);
+        }
+        Ok(())
+    }
+
+    fn calculate(
+        &self,
+        plan: &Plan,
+        blocks: &mut [Block],
+        acc: i64,
+        size: usize,
+        mapped: &mut Vec<i64>,
+    ) -> Option<i64> {
+        let mut a = [0; WIDTH];
+        let mut b = [0; WIDTH];
+        for (i, &Op(op, x, y)) in plan.ops.iter().enumerate() {
+            let (sources, target) = blocks.split_at_mut(i + 1);
+            let left = self.column(sources, &mut a, x, size)?;
+            let right = self.column(sources, &mut b, y, size)?;
+            let out = &mut target[0][..size];
+            match op {
+                Arithmetic::Add => pair(left, right, out, i64::checked_add)?,
+                Arithmetic::Sub => pair(left, right, out, i64::checked_sub)?,
+                Arithmetic::Mul => pair(left, right, out, i64::checked_mul)?,
+                _ => return None,
+            }
+        }
+        let vals = self.column(blocks, &mut a, plan.output, size)?;
+        if let Some((op, reverse)) = plan.reduce {
+            match op {
+                Arithmetic::Add => reduce(vals, acc, i64::checked_add),
+                Arithmetic::Mul => reduce(vals, acc, i64::checked_mul),
+                Arithmetic::Sub if reverse => reduce(vals, acc, |a, x| x.checked_sub(a)),
+                Arithmetic::Sub => reduce(vals, acc, i64::checked_sub),
+                _ => None,
+            }
+        } else if matches!(plan.destination, Destination::Map(_)) {
+            mapped.extend_from_slice(vals);
+            Some(acc)
+        } else {
+            vals.last().copied()
+        }
+    }
+
+    fn column<'a>(
+        &self,
+        columns: &'a [Block],
+        fill: &'a mut Block,
+        x: Input,
+        n: usize,
+    ) -> Option<&'a [i64]> {
+        match x {
+            Input::Column(i) => Some(&columns[i][..n]),
+            Input::Uniform(src) => {
+                let V::Small(x) = self.read(src).ok()? else {
+                    return None;
+                };
+                fill[..n].fill(x);
+                Some(&fill[..n])
+            }
+            Input::Acc => None,
+        }
+    }
+}
+
+#[inline(always)]
+fn pair(a: &[i64], b: &[i64], out: &mut [i64], op: impl Fn(i64, i64) -> Option<i64>) -> Option<()> {
+    for ((&x, &y), z) in a.iter().zip(b).zip(out) {
+        *z = op(x, y)?;
+    }
+    Some(())
+}
+
+#[inline(always)]
+fn reduce(xs: &[i64], init: i64, op: impl Fn(i64, i64) -> Option<i64>) -> Option<i64> {
+    xs.iter().copied().try_fold(init, op)
+}
+
+enum Source<'a> {
+    Flat(&'a VecDeque<V>, usize),
+    Words(&'a [i64]),
+    Range(i64),
+}
+
+impl<'a> Source<'a> {
+    fn from(v: &'a V) -> Option<(Self, usize)> {
+        match v {
+            V::List(offset, seq) => {
+                let skip = *offset as usize;
+                match &**seq {
+                    Sequence::Words(xs) => Some((Self::Words(&xs[skip..]), xs.len() - skip)),
+                    Sequence::Flat(xs, _) => Some((Self::Flat(xs, skip), xs.len() - skip)),
+                    Sequence::Range { first, len } => {
+                        let start = i64::try_from(first).ok()?.checked_add(i64::from(*offset))?;
+                        Some((Self::Range(start), len - skip))
+                    }
+                }
+            }
+            V::Range(span) => {
+                let start = i64::try_from(&span.first).ok()?;
+                let end = i64::try_from(span.end.as_ref()?).ok()?;
+                let n = i128::from(end) - i128::from(start) + i128::from(span.inclusive);
+                Some((Self::Range(start), usize::try_from(n).ok()?))
+            }
+            _ => None,
+        }
+    }
+
+    fn fill(&self, done: usize, target: &mut [i64]) -> Option<()> {
+        match self {
+            Self::Words(xs) => target.copy_from_slice(&xs[done..done + target.len()]),
+            Self::Flat(xs, skip) => {
+                let from = skip + done;
+                let to = from + target.len();
+                for (slot, x) in target.iter_mut().zip(xs.range(from..to)) {
+                    let V::Small(v) = x else { return None };
+                    *slot = *v;
+                }
+            }
+            Self::Range(first) => {
+                let start = first.checked_add(i64::try_from(done).ok()?)?;
+                start.checked_add((target.len() - 1) as i64)?;
+                for (i, slot) in target.iter_mut().enumerate() {
+                    *slot = start + i as i64;
+                }
+            }
+        }
+        Some(())
+    }
+}

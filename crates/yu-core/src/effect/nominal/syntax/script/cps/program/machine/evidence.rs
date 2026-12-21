@@ -1,0 +1,417 @@
+//! Columns index live installations, never ordinary return addresses.
+//! Each packet owns only the part of the dynamic context above the cut.
+//! A Join replaces the selected delimiter on each shallow resumption.
+use super::*;
+
+impl Transport {
+    pub(super) fn at(self, i: usize) -> Self {
+        if let Crossing::Guard(id) = self.edge {
+            Self {
+                edge: Crossing::Guard(id + i),
+                ..self
+            }
+        } else {
+            debug_assert_eq!(i, 0);
+            self
+        }
+    }
+}
+
+impl Mark {
+    fn rebase(mut self, from: Origin, to: Origin) -> Self {
+        match &mut self {
+            Self::Handler { at, .. } | Self::Join { at, .. } => {
+                at.base = at.base - from.base + to.base;
+                at.calls = at.calls - from.calls + to.calls;
+                at.used = at.used - from.used + to.used;
+            }
+            Self::State { position, .. } => *position = *position - from.base + to.base,
+            _ => (),
+        }
+        self
+    }
+}
+
+impl Return {
+    // Returning from the first callee immediately transfers control to
+    // the delimiter. No instruction can observe the preserved prefix.
+    pub(super) fn leaves(self, p: &Program, width: u32) -> bool {
+        self.width == width && matches!(p.code[self.pc],Instr::Leave(Src::Local(w)) if w==width)
+    }
+}
+
+const ZERO: Origin = Origin {
+    base: 0,
+    calls: 0,
+    used: 0,
+};
+
+impl<const TRACE: bool> Machine<'_, TRACE> {
+    pub(super) fn push(&mut self, mark: Mark) {
+        match mark {
+            Mark::Handler { table, .. } => {
+                for arm in &self.p.handlers[table].arms {
+                    self.columns[arm.operation].push(self.marks.len());
+                }
+            }
+            Mark::Activate(first, n) => {
+                self.boundaries += n;
+                if let Some(Mark::Activate(start, len)) = self.marks.last_mut()
+                    && *start + *len == first
+                {
+                    *len += n;
+                    return;
+                }
+            }
+            Mark::Cross(t, n, stride) => {
+                self.boundaries += n;
+                self.crossings += n;
+                if let Permission::Only(keys) = &self.p.permissions[t.grant] {
+                    for &parent in keys {
+                        self.allowed[parent as usize] += n;
+                    }
+                }
+                // A rejected choice may skip an activation number.
+                // Merge only if the complete run is an exact progression.
+                if let Crossing::Guard(first) = t.edge
+                    && let Some(Mark::Cross(old, len, gap)) = self.marks.last_mut()
+                    && let Crossing::Guard(next) = old.edge
+                    && old.grant == t.grant
+                    && next > first
+                {
+                    let step = if n > 1 { stride } else { next - first };
+                    if (*len == 1 || *gap == step) && step.checked_mul(n) == Some(next - first) {
+                        *old = t;
+                        *len += n;
+                        *gap = step;
+                        return;
+                    }
+                }
+            }
+            _ => (),
+        }
+        self.marks.push(mark);
+    }
+
+    pub(super) fn pop(&mut self) -> Option<Mark> {
+        let mark = self.marks.pop()?;
+        match mark {
+            Mark::Handler { table, .. } => {
+                for arm in &self.p.handlers[table].arms {
+                    let removed = self.columns[arm.operation].pop();
+                    debug_assert_eq!(removed, Some(self.marks.len()));
+                }
+            }
+            Mark::Activate(_, n) => self.boundaries -= n,
+            Mark::Cross(t, n, _) => {
+                self.boundaries -= n;
+                self.crossings -= n;
+                if let Permission::Only(keys) = &self.p.permissions[t.grant] {
+                    for &parent in keys {
+                        self.allowed[parent as usize] -= n;
+                    }
+                }
+            }
+            _ => (),
+        }
+        Some(mark)
+    }
+
+    fn scan(&self, key: usize, limit: usize) -> Option<usize> {
+        let mut visible = Visibility::default();
+        for (i, mark) in self.marks.iter().enumerate().rev() {
+            match *mark {
+                Mark::Handler { table, .. }
+                    if i < limit
+                        && self.p.handlers[table]
+                            .arms
+                            .iter()
+                            .any(|a| a.operation == key) =>
+                {
+                    if visible.offer(i) {
+                        break;
+                    }
+                }
+                Mark::Activate(first, n) => {
+                    for id in (first..first + n).rev() {
+                        visible.activate(id)
+                    }
+                }
+                Mark::Cross(t, n, stride)
+                    if !self.p.permissions[t.grant].allows(self.p.parents[key]) =>
+                {
+                    for j in 0..n {
+                        visible.cross(t.at(j * stride).edge);
+                    }
+                }
+                _ => (),
+            }
+        }
+        visible.select()
+    }
+
+    fn find(&mut self, key: usize) -> Run<usize> {
+        if TRACE {
+            self.report.requests += 1
+        }
+        let target = if self.crossings == self.allowed[self.p.parents[key] as usize] {
+            let candidate = self.columns[key].last().copied();
+            if TRACE {
+                self.report.indexed += 1;
+                if self.scan(key, self.marks.len()) != candidate {
+                    return Err(Invalid);
+                }
+            }
+            candidate
+        } else {
+            if TRACE {
+                self.report.scanned += 1;
+            }
+            self.scan(key, self.marks.len())
+        };
+        target.ok_or(RuntimeError::Unhandled(key))
+    }
+
+    pub(super) fn send(&mut self, dest: u32, key: usize, payload: V, boundaries: usize) -> Run<()> {
+        let payload = payload.widen(self.p.ports[key].argument.as_ref())?;
+        let i = self.find(key)?;
+        self.cut(i, dest, key, payload, boundaries)
+    }
+
+    fn cut(&mut self, i: usize, dest: u32, key: usize, payload: V, boundaries: usize) -> Run<()> {
+        let Mark::Handler {
+            at,
+            width,
+            table,
+            installation,
+        } = self.marks[i]
+        else {
+            return Err(Invalid);
+        };
+        let arm = self.p.handlers[table]
+            .arms
+            .iter()
+            .find(|a| a.operation == key)
+            .ok_or(Invalid)?;
+        if TRACE {
+            self.report.chosen.push((key, table, installation))
+        }
+        if let Some(t) = arm.transfer
+            && boundaries == 0
+            && self.p.ports[key].reply.is_none()
+            && self.transfer(&self.p.transfers[t as usize], i, at, width, dest, &payload)
+        {
+            return Ok(());
+        }
+        let mut marks = SmallVec::<[Mark; 4]>::new();
+        while self.marks.len() > i + 1 {
+            let mark = self.pop().ok_or(Invalid)?;
+            if arm.keep {
+                marks.push(mark.rebase(at, ZERO));
+            }
+        }
+        self.pop();
+        let k = if arm.keep {
+            marks.reverse();
+            let height = at.base + width as usize;
+            self.regs.truncate(self.base + dest as usize);
+            // Saved marks are already relative to the cut. A younger
+            // delimiter or reference into the prefix would keep it live.
+            let skip = if self
+                .calls
+                .get(at.calls)
+                .is_some_and(|r| r.leaves(self.p, width))
+                && marks.iter().all(|m| match m {
+                    Mark::Handler { at, .. } | Mark::Join { at, .. } => {
+                        at.base >= width as usize && at.calls > 0
+                    }
+                    Mark::State { position, .. } => *position >= width as usize,
+                    _ => true,
+                }) {
+                width as usize
+            } else {
+                0
+            };
+            let interrupted = if skip != 0 {
+                self.interrupted(height)?
+            } else {
+                0
+            };
+            let mut regs = SmallVec::with_capacity(self.regs.len() - at.base - skip);
+            regs.extend(self.regs[at.base + skip..height].iter().cloned());
+            regs.extend(self.regs.drain(height..));
+            if TRACE {
+                self.report.captures += 1;
+                self.report.saved_registers += regs.len();
+                self.report.skipped_registers += skip;
+            }
+            V::Resume(Rc::new(Packet {
+                source: (table, key),
+                skip,
+                interrupted,
+                installation,
+                pc: self.pc,
+                base: self.base - at.base,
+                cost: self.used - at.used,
+                boundaries,
+                regs,
+                marks,
+                calls: SmallVec::from_slice(&self.calls[at.calls..]),
+            }))
+        } else {
+            V::Unit
+        };
+        self.restore(at, width);
+        self.regs.push(payload);
+        self.regs.push(k);
+        self.pc = arm.pc;
+        Ok(())
+    }
+
+    // A failed payload test forwards the original request. The skipped
+    // handler must be captured by the next successful arm. It can handle
+    // a later request when that arm resumes the computation.
+    pub(super) fn forward(&mut self, width: u32, table: usize, key: usize) -> Run<()> {
+        let payload = self.read(Src::Local(width))?;
+        let V::Resume(k) = self.read(Src::Local(width + 1))? else {
+            return Err(Invalid);
+        };
+        if k.cost > self.depth - self.used {
+            return Err(RuntimeError::Depth);
+        }
+        if TRACE {
+            self.report.forwarded += 1
+        }
+        let limit = self.marks.len();
+        let at = self.origin();
+        self.push(Mark::Handler {
+            at,
+            width,
+            table,
+            installation: k.installation,
+        });
+        for &mark in &k.marks {
+            self.push(mark.rebase(ZERO, at));
+        }
+        self.calls.extend_from_slice(&k.calls);
+        self.regs.truncate(at.base + width as usize);
+        self.regs
+            .extend_from_slice(&k.regs[width as usize - k.skip..]);
+        self.used += k.cost;
+        self.pc = k.pc;
+        self.base += k.base;
+        let dest = u32::try_from(k.skip + k.regs.len() - k.base).map_err(|_| Invalid)?;
+        let i = self.scan(key, limit).ok_or(RuntimeError::Unhandled(key))?;
+        self.cut(i, dest, key, payload, k.boundaries)
+    }
+
+    // All intervening marks must be owned by these calls. A state
+    // cell, another handler, or a Join keeps its own lifetime.
+    fn reentry(&self, k: &Packet, boundaries: usize) -> Option<(Origin, usize)> {
+        let r = *self.calls.last()?;
+        if k.skip == 0 || r.cost != 0 {
+            return None;
+        }
+        let pending = r.boundaries + boundaries;
+        let mut remaining = pending;
+        for m in self.marks.iter().rev() {
+            match *m {
+                Mark::Activate(_, n) | Mark::Cross(_, n, _) => {
+                    remaining = remaining.checked_sub(n)?
+                }
+                Mark::Handler { at, width, .. }
+                    if remaining == 0
+                        && k.skip == width as usize
+                        && self.base == at.base + k.skip
+                        && self.calls.len() == at.calls + 1
+                        && r.leaves(self.p, width) =>
+                {
+                    return Some((at, pending));
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    pub(super) fn resume(
+        &mut self,
+        width: u32,
+        k: &Packet,
+        v: V,
+        boundaries: usize,
+        tail: bool,
+    ) -> Run<()> {
+        if k.cost > self.depth - self.used {
+            return Err(RuntimeError::Depth);
+        }
+        if TRACE {
+            self.report.resumes += 1;
+            self.report.restored_registers += k.regs.len();
+        }
+        // In "catch (thunk ())", a thunk ending in "k v" would
+        // introduce a Join, return and immediately Leave. Reuse that
+        // delimiter when k has an equally wide, unread caller prefix.
+        // Pending crossings unwind after the saved crossings.
+        let mut carry = 0;
+        let to = if tail && let Some((at, pending)) = self.reentry(k, boundaries) {
+            carry = pending;
+            if TRACE {
+                self.report.tail_resumes += 1
+            }
+            self.calls.pop();
+            self.regs.truncate(self.base);
+            self.base = at.base;
+            at
+        } else {
+            self.regs.truncate(self.base + width as usize);
+            self.push(Mark::Join {
+                at: self.origin(),
+                width,
+                pc: self.pc,
+                boundaries,
+            });
+            let to = Origin {
+                base: self.regs.len(),
+                ..self.origin()
+            };
+            self.regs.resize(to.base + k.skip, V::Unit);
+            to
+        };
+        for &mark in &k.marks {
+            self.push(mark.rebase(ZERO, to));
+        }
+        self.calls.extend_from_slice(&k.calls);
+        if carry != 0 {
+            self.calls[to.calls].boundaries += carry;
+        }
+        self.regs.extend_from_slice(&k.regs);
+        self.used += k.cost;
+        self.pc = k.pc;
+        self.base = to.base + k.base;
+        let v = v.widen(self.p.ports[k.source.1].reply.as_ref())?;
+        let value = self.unwind(v, k.boundaries)?;
+        self.regs.push(value);
+        Ok(())
+    }
+
+    pub(super) fn leave(&mut self, v: V) -> Run<()> {
+        let (at, width, pc, boundaries) = match self.pop().ok_or(Invalid)? {
+            Mark::Handler {
+                at, width, table, ..
+            } => (at, width, self.p.handlers[table].normal, 0),
+            Mark::Join {
+                at,
+                width,
+                pc,
+                boundaries,
+            } => (at, width, pc, boundaries),
+            _ => return Err(Invalid),
+        };
+        self.restore(at, width);
+        self.pc = pc;
+        let result = self.unwind(v, boundaries)?;
+        self.regs.push(result);
+        Ok(())
+    }
+}

@@ -1,5 +1,4 @@
-//! Feature-gated source adapter for tools/continuations/cps. Accept only
-//! checked, closed scripts with an observable suffix of scalar say calls.
+//! Direct source execution and the smaller graph used by the comparison tool.
 //! No execution or result inspection takes place during lowering.
 use super::super::{
     acts, branch::condition, children, expressions, identifier, one, plain_identifier, tokens,
@@ -11,8 +10,20 @@ use std::{collections::HashMap, sync::Arc};
 
 mod expression;
 mod handlers;
+mod program;
+pub use program::{Program, Report, RuntimeError};
 #[doc(hidden)]
 pub mod visibility;
+
+// Solved source decisions, keyed by nodes in this surface. No
+// register number, VM instruction or live value crosses this boundary.
+#[derive(Default)]
+pub(super) struct Facts {
+    pub(super) erased: rustc_hash::FxHashMap<Node, u64>,
+    pub(super) calls: rustc_hash::FxHashMap<Node, bool>,
+    pub(super) buffered: rustc_hash::FxHashMap<Node, bool>,
+    pub(super) statements: rustc_hash::FxHashMap<Node, super::bindings::LocalStep>,
+}
 
 pub struct Input {
     /// Checked expression graph. In this dialect every application is
@@ -55,22 +66,48 @@ impl Prelude {
         text: Arc<str>,
         file: Option<&std::path::Path>,
     ) -> Result<(Script, Input), Error> {
-        let surface = self.surface(text.clone()).map_err(Error::Script)?;
-        let root = surface.root.clone();
-        let script = self
-            .compile_reporting(
-                surface,
-                Entry::new(file, Some(&text)),
-                false,
-                None,
-                None,
-                None,
-            )
-            .map_err(Error::Script)?;
+        let (script, root, _) = self.cps_root(text, file)?;
         let input = Builder::new(self)
             .script(&root)
             .map_err(Error::OutsideSubset)?;
         Ok((script, input))
+    }
+
+    /// Compile the checked surface directly to a reusable register program.
+    /// The standard script is available for independent differential tests.
+    pub fn compile_cps_at(
+        &self,
+        text: Arc<str>,
+        file: Option<&std::path::Path>,
+    ) -> Result<(Script, Program), Error> {
+        let (script, root, facts) = self.cps_root(text, file)?;
+        let program = Program::compile(self, &root, &facts).map_err(Error::OutsideSubset)?;
+        Ok((script, program))
+    }
+
+    fn cps_root(
+        &self,
+        text: Arc<str>,
+        file: Option<&std::path::Path>,
+    ) -> Result<(Script, Node, Facts), Error> {
+        let surface = self.surface(text.clone()).map_err(Error::Script)?;
+        let root = surface.root.clone();
+        let mut facts = Facts::default();
+        let link = self
+            .link_script(&surface, file, false, None, None)
+            .map_err(Error::Script)?;
+        let script = self
+            .compile_linked(
+                surface,
+                &link,
+                Entry::new(file, Some(&text)),
+                false,
+                Some(super::Inspection::Cps(&mut facts)),
+                None,
+                None,
+            )
+            .map_err(Error::Script)?;
+        Ok((script, root, facts))
     }
 }
 
