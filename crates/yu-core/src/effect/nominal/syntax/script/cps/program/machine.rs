@@ -252,6 +252,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     self.write(dst, value::binary(op, left, right)?);
                 }
                 Closure(dst, function, up) => {
+                    if matches!(self.p.functions[function as usize].entry, Entry::Reply(_))
+                        && let &[x] = up.slice(self.p)
+                        && let V::Resume(k) = self.read(x)?
+                    {
+                        if TRACE {
+                            self.report.delayed_resumes += 1;
+                        }
+                        self.write(dst, V::Suspended(function, k));
+                        continue;
+                    }
                     if TRACE {
                         self.report.closures += 1
                     }
@@ -288,16 +298,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     self.call(dest, callee, args, tail)?;
                 }
                 Return(x) => self.returned(self.read(x)?)?,
-                Enter(table, width) => {
-                    self.regs.truncate(self.base + width as usize);
-                    self.serial += 1;
-                    self.push(Mark::Handler {
-                        at: self.origin(),
-                        table,
-                        width,
-                        installation: self.serial,
-                    });
-                }
+                Enter(table, width) => self.install(table, width),
                 Leave(x) => self.leave(self.read(x)?)?,
                 Forward(width, table, key) => self.forward(width, table, key)?,
                 Send(dst, key, x) => self.send(dst, key, self.read(x)?, 0)?,

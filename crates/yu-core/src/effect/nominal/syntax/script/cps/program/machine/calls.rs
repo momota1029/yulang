@@ -26,6 +26,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     self.write(dest, v);
                     return Ok(());
                 }
+                V::Suspended(id, k) if args.count == 0 => {
+                    let Entry::Reply(x) = self.p.functions[id as usize].entry else {
+                        return Err(Invalid);
+                    };
+                    return self.resume(dest, &k, self.read(x)?, self.boundaries - boundary, tail);
+                }
                 V::Resume(k) if args.count == 1 => {
                     let v = self.regs.pop().ok_or(Invalid)?;
                     return self.resume(dest, &k, v, self.boundaries - boundary, tail);
@@ -105,6 +111,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
             self.regs.truncate(base + count + 1);
         }
+        let mut immediate = None;
         for i in 0..count {
             let p = base + i + 1;
             if fun.erased & (1 << i) != 0 {
@@ -112,17 +119,27 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 continue;
             }
             let grant = fun.grants + i;
-            if self.regs[p].mobile() && !matches!(self.p.permissions[grant], Permission::Glob) {
+            let protected = !matches!(self.p.permissions[grant], Permission::Glob);
+            if fun.delayed & (1 << i) != 0
+                && let Entry::Handle(table) = fun.entry
+                && let V::Suspended(_, k) = &self.regs[p]
+                && k.skip == count + 1
+            {
+                let V::Suspended(job, k) = std::mem::replace(&mut self.regs[p], V::Unit) else {
+                    unreachable!()
+                };
+                let Entry::Reply(x) = self.p.functions[job as usize].entry else {
+                    return Err(Invalid);
+                };
+                immediate = Some((table, k, x, protected.then(|| self.activate(grant))));
+                continue;
+            }
+            if self.regs[p].mobile() && protected {
                 if fun.delayed != 0 && self.regs[p].internal_queue(self.p, id) && caller == Some(id)
                 {
                     continue;
                 }
-                self.activation += 1;
-                self.push(Mark::Activate(self.activation, 1));
-                let t = Transport {
-                    edge: Crossing::Guard(self.activation),
-                    grant,
-                };
+                let t = self.activate(grant);
                 // A suspended expression is a nullary closure. It has no
                 // inverse argument crossing when forced. A second (or
                 // shared) guard still uses the ordinary transport value.
@@ -157,10 +174,35 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         self.base = base;
         self.pc = fun.pc;
+        if let Some((table, k, x, guard)) = immediate {
+            self.install(table, k.skip as u32);
+            if let Some(t) = guard {
+                self.push(Mark::Cross(t, 1, 1));
+            }
+            if TRACE {
+                self.report.forced_resumes += 1;
+                self.report.tail_resumes += 1;
+            }
+            return self.restore_packet(
+                &k,
+                self.read(x)?,
+                self.origin(),
+                usize::from(guard.is_some()),
+            );
+        }
         if fun.charged && fun.delayed == 0 {
             self.direct()?;
         }
         Ok(())
+    }
+
+    fn activate(&mut self, grant: usize) -> Transport {
+        self.activation += 1;
+        self.push(Mark::Activate(self.activation, 1));
+        Transport {
+            edge: Crossing::Guard(self.activation),
+            grant,
+        }
     }
 
     pub(super) fn unwind(&mut self, mut value: V, mut count: usize) -> Run<V> {

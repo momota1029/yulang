@@ -351,6 +351,7 @@ impl Compiler<'_> {
             poly: None,
             erased: 0,
             single_force: false,
+            entry: Entry::Code,
             next: None,
             lists,
         });

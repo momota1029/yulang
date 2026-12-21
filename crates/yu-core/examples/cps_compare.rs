@@ -67,7 +67,7 @@ fn compare(lib: &Prelude, file: &Path, samples: usize) {
     let (actual, t) = p.observe(DEPTH).unwrap();
     assert_eq!(actual, expected);
     println!(
-        "{} bytes={} code={} calls={} direct={} expansions={} tails={} returns={} slots={} closures={} requests={} indexed={} scanned={} captures={} saved={} resumes={} restored={} fused={} skipped={} marks={} reuse={} copies={} elements={} fallback={} inplace={}",
+        "{} bytes={} code={} calls={} direct={} expansions={} tails={} returns={} slots={} closures={} suspended={} bypassed={} requests={} indexed={} scanned={} captures={} saved={} resumes={} restored={} fused={} skipped={} marks={} reuse={} copies={} elements={} fallback={} inplace={}",
         file.display(),
         expected.len(),
         p.instructions(),
@@ -78,6 +78,8 @@ fn compare(lib: &Prelude, file: &Path, samples: usize) {
         t.max_returns,
         t.max_registers,
         t.closures,
+        t.delayed_resumes,
+        t.forced_resumes,
         t.requests,
         t.indexed,
         t.scanned,

@@ -70,6 +70,8 @@ pub struct Report {
     pub max_returns: usize,
     pub max_registers: usize,
     pub closures: usize,
+    pub delayed_resumes: usize,
+    pub forced_resumes: usize,
     pub requests: usize,
     pub indexed: usize,
     pub scanned: usize,
@@ -145,6 +147,15 @@ impl Args {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Entry {
+    Code,
+    /// First force of a suspended argument under this handler table.
+    Handle(usize),
+    /// If the only capture is a continuation, it accepts this constant.
+    Reply(Src),
+}
+
 #[derive(Debug)]
 struct Function {
     pc: usize,
@@ -155,6 +166,7 @@ struct Function {
     poly: Option<usize>,
     erased: u64,
     single_force: bool,
+    entry: Entry,
     next: Option<u32>,
     lists: Vec<(usize, Shape)>,
     grants: usize,

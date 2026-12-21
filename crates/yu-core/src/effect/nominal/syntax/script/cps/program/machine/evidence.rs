@@ -47,6 +47,17 @@ const ZERO: Origin = Origin {
 };
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
+    pub(super) fn install(&mut self, table: usize, width: u32) {
+        self.regs.truncate(self.base + width as usize);
+        self.serial += 1;
+        self.push(Mark::Handler {
+            at: self.origin(),
+            table,
+            width,
+            installation: self.serial,
+        });
+    }
+
     pub(super) fn push(&mut self, mark: Mark) {
         match mark {
             Mark::Handler { table, .. } => {
@@ -342,13 +353,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         boundaries: usize,
         tail: bool,
     ) -> Run<()> {
-        if k.cost > self.depth - self.used {
-            return Err(RuntimeError::Depth);
-        }
-        if TRACE {
-            self.report.resumes += 1;
-            self.report.restored_registers += k.regs.len();
-        }
         // In "catch (thunk ())", a thunk ending in "k v" would
         // introduce a Join, return and immediately Leave. Reuse that
         // delimiter when k has an equally wide, unread caller prefix.
@@ -378,6 +382,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.regs.resize(to.base + k.skip, V::Unit);
             to
         };
+        self.restore_packet(k, v, to, carry)
+    }
+
+    pub(super) fn restore_packet(&mut self, k: &Packet, v: V, to: Origin, carry: usize) -> Run<()> {
+        if k.cost > self.depth - self.used {
+            return Err(RuntimeError::Depth);
+        }
+        if TRACE {
+            self.report.resumes += 1;
+            self.report.restored_registers += k.regs.len();
+        }
         for &mark in &k.marks {
             self.push(mark.rebase(ZERO, to));
         }

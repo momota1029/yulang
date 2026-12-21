@@ -28,6 +28,7 @@ pub(super) enum V {
     Closure(Rc<Closure>),
     Partial(Rc<Partial>),
     Resume(Rc<Packet>),
+    Suspended(u32, Rc<Packet>),
     Ready(Rc<V>),
     Reference(usize),
     Crossed(Rc<(Transport, V)>),
@@ -270,6 +271,7 @@ impl V {
             Self::Ready(inner) => inner.mobile(),
             Self::Function(_)
             | Self::Closure(_)
+            | Self::Suspended(..)
             | Self::Resume(_)
             | Self::Crossed(_)
             | Self::Partial(_)

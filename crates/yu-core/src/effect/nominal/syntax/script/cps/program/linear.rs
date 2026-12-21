@@ -20,6 +20,14 @@ pub(super) enum Input {
 }
 
 pub(super) fn select(p: &mut Program) {
+    for id in 0..p.functions.len() {
+        let f = &p.functions[id];
+        if f.arity == 0
+            && let Some(x) = reply(p, f.pc)
+        {
+            p.functions[id].entry = Entry::Reply(x);
+        }
+    }
     for table in 0..p.handlers.len() {
         let Some(owner) = p.handlers[table].owner else {
             continue;
@@ -54,6 +62,9 @@ pub(super) fn select(p: &mut Program) {
         {
             continue;
         }
+        // Single use of the delayed parameter is independent of the
+        // number of times each arm uses a captured continuation.
+        p.functions[owner].entry = Entry::Handle(table);
         for arm in 0..p.handlers[table].arms.len() {
             let a = &p.handlers[table].arms[arm];
             if !a.keep {
@@ -65,6 +76,42 @@ pub(super) fn select(p: &mut Program) {
             }
         }
     }
+}
+
+// A nullary body can just tail-apply its sole capture to a constant.
+// For an indirect callee, Argument would ask if that argument is
+// delayed. The dynamic check for a raw resumption settles it as strict.
+fn reply(p: &Program, pc: usize) -> Option<Src> {
+    let (call, ready) = match p.code[pc] {
+        Instr::Argument(dst, Src::Up(0), x, true) => (p.code[pc + 1], Some((dst, x))),
+        op => (op, None),
+    };
+    let Instr::Call {
+        function: Src::CapturedShot(0) | Src::Up(0),
+        args,
+        tail: true,
+        ..
+    } = call
+    else {
+        return None;
+    };
+    let &[x] = args.slice(p) else { return None };
+    let x = match ready {
+        Some((dst, value)) if x == Src::Local(dst) => value,
+        Some(_) => return None,
+        None => x,
+    };
+    matches!(
+        x,
+        Src::Unit
+            | Src::Small(_)
+            | Src::Bit(_)
+            | Src::Const(_)
+            | Src::Function(_)
+            | Src::Operation(_)
+            | Src::Constructor(_)
+    )
+    .then_some(x)
 }
 
 fn compile(p: &Program, owner: usize, action: usize, pc: usize, grant: usize) -> Option<Transfer> {

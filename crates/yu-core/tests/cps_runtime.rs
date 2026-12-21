@@ -109,6 +109,8 @@ fn recaptured_siblings_resume_independently() {
     );
     assert_eq!(stats.requests, 255);
     assert_eq!(stats.resumes, 510);
+    assert_eq!(stats.forced_resumes, stats.resumes);
+    assert_eq!(stats.closures, 0);
     assert_eq!(stats.indexed, stats.requests);
 }
 
@@ -472,6 +474,7 @@ fn repeated_delimiters_do_not_retain_the_previous_action() {
         include_str!("../../../tools/continuations/cps/workloads/pending.yu"),
         b"just 7\n",
     );
+    assert_eq!(t.forced_resumes, t.resumes);
     assert_eq!(t.copied_items, 0);
     assert!(t.reused_lists > 0);
 }
@@ -632,3 +635,41 @@ say: catch (run (step::next()) 1):
 
 #[path = "cps_runtime/surface.rs"]
 mod surface;
+
+#[test]
+fn a_repeated_action_still_owns_its_resumption() {
+    let t = check(
+        r#"act ask:
+    our get: () -> int
+my twice (a: [ask] _) = a + a
+my wrap (x:[ask] _) = catch x:
+    ask::get(), k -> twice (k 9)
+say: wrap (ask::get() + 1)"#,
+        "20\n",
+    );
+    assert_eq!((t.captures, t.resumes), (1, 2));
+    assert_eq!((t.delayed_resumes, t.forced_resumes), (1, 0));
+}
+
+#[test]
+fn only_effect_free_replies_can_bypass_the_forcing_frame() {
+    let t = check(
+        r#"act ask:
+    our get: () -> int
+my both (a: [ask] _) = catch a:
+    ask::get(), k -> both (k ({say "later"; 2})) + both (k 3)
+say: both (ask::get() + 1)"#,
+        "later\n7\n",
+    );
+    assert_eq!((t.resumes, t.forced_resumes), (2, 1));
+    let t = check(
+        r#"act ask:
+    our get: () -> int
+my $v = 1
+my rec (a:[ask] _) = catch a:
+    ask::get(), k -> {&v = $v+1; rec (k $v) + rec (k 3)}
+say: rec (ask::get()+10)"#,
+        "25\n",
+    );
+    assert_eq!((t.resumes, t.forced_resumes), (2, 1));
+}
