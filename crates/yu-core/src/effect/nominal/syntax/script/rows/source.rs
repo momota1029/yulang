@@ -1264,6 +1264,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                             operand.kind(),
                             K::ParenthesizedExpression
                                 | K::IfExpression
+                                | K::CaseExpression
                                 | K::ListExpression
                                 | K::BracedStatementBlockExpression
                                 | K::IndentedStatementBlock

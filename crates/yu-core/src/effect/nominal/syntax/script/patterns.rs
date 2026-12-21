@@ -453,7 +453,11 @@ impl Driver<'_> {
         };
         let is_list = lists::pattern::uses_list(block);
         let mut candidates = Candidates::caller_case(matches!(subject, Data::Tuple(_)));
-        for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
+        let mut arms = block
+            .children()
+            .filter(|n| n.kind() == K::CaseArm)
+            .peekable();
+        while let Some(arm) = arms.next() {
             let (pat, guard, body) = control::case_arm(&arm)?;
             let mut local = env.clone();
             let annotation = match &subject {
@@ -529,6 +533,17 @@ impl Driver<'_> {
                 break;
             }
             covered |= total && guard.is_none();
+            if arms.peek().is_none()
+                && total
+                && guard.is_none()
+                && matches!(subject, Data::Scalar(..) | Data::Inferred(..))
+                && matches!(test, Data::Scalar(_, Expr::Literal(Value::Bit(true))))
+            {
+                // The caller has a real fallback. Do not emit a false
+                // edge past it; earlier misses enter the fallback body.
+                fallback = self.expr(&mut local, &body)?;
+                break;
+            }
             if let Some(condition) = guard {
                 let matched = self.unless(test, &pat)?;
                 let gate = self.condition_expr(&mut local, &condition)?;

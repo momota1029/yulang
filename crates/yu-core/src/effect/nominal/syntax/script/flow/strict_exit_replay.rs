@@ -281,10 +281,25 @@ impl CutWitness {
 }
 
 fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
-    for (test, value) in [("1 < 2", "1"), ("2 < 1", "5")] {
-        let source = format!(
-            "my flag = {test}\nsub:\n    say 8\n    ((if flag: return 1 else: return 5), {{say 99; 9}})"
-        );
+    let conditional = [("1 < 2", "1"), ("2 < 1", "5")].map(|(test, value)| {
+        (
+            format!(
+                "my flag = {test}\nsub:\n    say 8\n    ((if flag: return 1 else: return 5), {{say 99; 9}})"
+            ),
+            value,
+            2,
+        )
+    });
+    let cases = [("0", "1"), ("1", "2"), ("2", "5")].map(|(n, value)| {
+        (
+            format!(
+                "my n = {n} + 0\nsub:\n    say 8\n    ((case n: 0 -> return 1, 1 -> return 2, _ -> return 5), {{say 99; 9}})"
+            ),
+            value,
+            3,
+        )
+    });
+    for (source, value, exits) in conditional.into_iter().chain(cases) {
         CUTS.set(Some(Vec::new()));
         let script = prelude
             .compile_script(source.clone().into())
@@ -295,7 +310,7 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
         let traces = CUTS.take().unwrap();
         assert_eq!(traces.len(), 1);
         let mut trace = traces.into_iter().next().unwrap();
-        assert_eq!(trace.exits.len(), 2);
+        assert_eq!(trace.exits.len(), exits);
         assert!(
             (trace.code.entry..trace.code.leave).any(|pc| !trace.live.contains(&pc)),
             "the unreachable skip after the first return is outside the cut",

@@ -24,7 +24,7 @@ impl Source<'_, '_> {
             .map(|(value, _)| value)
     }
 
-    fn branch_value(
+    pub(super) fn branch_value(
         &mut self,
         body: &Node,
         now: Id,

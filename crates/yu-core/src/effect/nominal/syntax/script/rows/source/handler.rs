@@ -347,7 +347,7 @@ impl<'lib> Source<'_, 'lib> {
         }
         let value = self.expr(&case.subject, now)?;
         let result = self.g.port();
-        self.value_arms(
+        let exit = self.value_arms(
             &arms,
             value,
             result,
@@ -356,6 +356,7 @@ impl<'lib> Source<'_, 'lib> {
             Some(self.params),
             true,
         )?;
+        self.note_strict_exit(result, n, exit);
         Some(result)
     }
 
@@ -445,14 +446,16 @@ impl<'lib> Source<'_, 'lib> {
         position: Option<usize>,
         context: Option<&HashMap<String, Id>>,
         typed: bool,
-    ) -> Option<()> {
+    ) -> Option<Option<Key>> {
         let mut covered = false;
+        let mut final_binder = false;
+        let mut exit = None;
         let mut patterns = Vec::new();
         let mut structured = false;
         let mut candidates = super::super::super::patterns::Candidates::value_arms(typed);
         let mut open = Vec::new();
         let mut join = None;
-        for arm in arms {
+        for (i, arm) in arms.iter().enumerate() {
             let node = arm.pattern.as_ref()?;
             let mut env = context.cloned().unwrap_or_default();
             let tuple_alias = tuple_with_alias(node);
@@ -528,6 +531,12 @@ impl<'lib> Source<'_, 'lib> {
                 };
                 let total = self.constrain_pattern(&pat, value);
                 covered |= total && arm.guard.is_none();
+                // A final unguarded binder gives the scalar caller an
+                // actual fallback, not an unreachable unmatched edge.
+                final_binder = i + 1 == arms.len()
+                    && total
+                    && matches!(pat.choices.as_slice(), [Atom::Bind(_)])
+                    && arm.guard.is_none();
                 for name in &pat.binders {
                     env.insert(name.clone(), bound);
                 }
@@ -537,11 +546,19 @@ impl<'lib> Source<'_, 'lib> {
             if let Some(guard) = &arm.guard {
                 nested.test_expression(now, guard)?;
             }
-            let v = if arms.len() > 1 {
-                nested.branch(&arm.body, now, &mut join)?
+            let collect_exit = typed && !structured;
+            let (v, arm_exit) = if arms.len() > 1 {
+                nested.branch_value(&arm.body, now, &mut join, collect_exit)?
+            } else if collect_exit {
+                nested.completed_expression(&arm.body, now)?
             } else {
-                nested.expr(&arm.body, now)?
+                (nested.expr(&arm.body, now)?, None)
             };
+            if i == 0 {
+                exit = arm_exit;
+            } else if exit != arm_exit {
+                exit = None;
+            }
             self.g.flow(v, result);
         }
         if !covered {
@@ -563,7 +580,11 @@ impl<'lib> Source<'_, 'lib> {
                 }
             }
         }
-        Some(())
+        Some(if typed && !structured && final_binder {
+            exit
+        } else {
+            None
+        })
     }
 
     fn direct_catch_permission(&self, target: &Node) -> Option<&Permission> {
