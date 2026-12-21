@@ -86,6 +86,9 @@ struct Machine<'a, const TRACE: bool> {
     used: usize,
     depth: usize,
     marks: Vec<Mark>,
+    // Columns contain ranks among active handlers. Intervening
+    // joins, state and protections only affect their positions.
+    positions: SmallVec<[usize; 8]>,
     columns: Vec<Vec<usize>>,
     crossings: usize,
     allowed: Vec<usize>,
@@ -117,6 +120,7 @@ pub(super) fn execute<const TRACE: bool>(
         used: 1,
         depth,
         marks: Vec::new(),
+        positions: SmallVec::new(),
         columns: vec![Vec::new(); p.parents.len()],
         crossings: 0,
         allowed: vec![0; p.family_count],
@@ -200,6 +204,26 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         Ok(())
     }
 
+    fn count_append(&mut self, left: &V, right: &V) -> Run<()> {
+        if TRACE
+            && let V::List(_, items) = left
+            && left.len()? > 0
+            && right.len()? > 0
+        {
+            if Rc::strong_count(items) == 1
+                && matches!(
+                    &**items,
+                    value::Sequence::Flat(..) | value::Sequence::One(..)
+                )
+            {
+                self.report.reused_lists += 1;
+            } else {
+                self.report.copied_items += left.len()?;
+            }
+        }
+        Ok(())
+    }
+
     fn run(&mut self) -> Run<()> {
         use Instr::*;
         loop {
@@ -265,22 +289,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         self.enter(dst, V::Function(id), id, start, self.boundaries, false)?;
                         continue;
                     }
-                    if TRACE
-                        && matches!(op, Arithmetic::Add)
-                        && let V::List(_, items) = &left
-                        && left.len()? > 0
-                        && right.len()? > 0
-                    {
-                        if Rc::strong_count(items) == 1
-                            && matches!(
-                                &**items,
-                                value::Sequence::Flat(..) | value::Sequence::One(..)
-                            )
-                        {
-                            self.report.reused_lists += 1;
-                        } else {
-                            self.report.copied_items += left.len()?;
-                        }
+                    if TRACE && matches!(op, Arithmetic::Add) {
+                        self.count_append(&left, &right)?;
                     }
                     self.write(dst, value::binary(op, left, right)?);
                 }

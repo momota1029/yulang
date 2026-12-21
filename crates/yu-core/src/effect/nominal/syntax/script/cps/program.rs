@@ -94,6 +94,8 @@ pub struct Report {
     pub batch_elements: usize,
     pub batch_fallbacks: usize,
     pub in_place: usize,
+    /// An immediate transfer also saved a packet for later readers.
+    pub forked: usize,
     pub max_marks: usize,
     pub tail_resumes: usize,
     pub skipped_registers: usize,

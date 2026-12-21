@@ -287,13 +287,22 @@ impl V {
         }
     }
 
-    pub fn internal_queue(&self, p: &Program, id: u32) -> bool {
+    pub fn queue_source(&self) -> Option<(usize, usize)> {
         let kind = match self {
             Self::ShotList(k) => Elements::Shots(k.source),
             Self::List(_, seq) => seq.kind(),
-            _ => return false,
+            _ => return None,
         };
-        matches!(kind,Elements::Shots((h,_)) if p.handlers[h].owner==Some(id as usize))
+        if let Elements::Shots(source) = kind {
+            Some(source)
+        } else {
+            None
+        }
+    }
+
+    pub fn internal_queue(&self, p: &Program, id: u32) -> bool {
+        self.queue_source()
+            .is_some_and(|(h, _)| p.handlers[h].owner == Some(id as usize))
     }
 
     pub fn tuple(items: Vec<V>) -> Self {

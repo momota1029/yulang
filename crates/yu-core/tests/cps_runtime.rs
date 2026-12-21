@@ -472,11 +472,15 @@ fn repeated_delimiters_do_not_retain_the_previous_action() {
     );
     assert_eq!((search.captures, search.resumes), (10_001, 20_001));
     assert_eq!((search.consumed, search.recycled), (10_000, 10_000));
+    assert_eq!(search.forked, search.captures);
+    assert_eq!(search.forced_resumes, 10_000);
+    assert!(search.restored_registers < search.saved_registers);
     let t = measure(
         include_str!("../../../tools/continuations/cps/workloads/pending.yu"),
         b"just 7\n",
     );
-    assert_eq!(t.forced_resumes, t.resumes);
+    assert_eq!(t.forked, t.resumes);
+    assert_eq!((t.restored_registers, t.forced_resumes), (0, 0));
     assert_eq!((t.consumed, t.recycled), (0, 0));
     assert_eq!(t.copied_items, 0);
     assert!(t.reused_lists > 0);
@@ -641,6 +645,50 @@ say: catch (run (step::next()+ask::load()+step::next()) 1):
         "42\n",
     );
     assert!(t.in_place > 0 && t.captures > 0);
+}
+
+#[test]
+fn a_retained_branch_can_rebind_the_same_request_twice() {
+    let t = check(
+        r#"act flip:
+    our coin: () -> bool
+    our ask: () -> int
+    our back: () -> never
+our jobs (x:[flip] _) = loop(x, []) with:
+    our loop(action: [flip] _, queue) = catch action:
+        flip::coin(), k -> loop(k true, queue + [k])
+        flip::ask(), _ -> case queue:
+            [] -> 7
+            [_, ..rest] -> 9
+        flip::back(), _ -> case queue:
+            [] -> 0
+            [next_shot, ..rest] -> loop(next_shot false, rest) + loop(next_shot false, queue)
+        n -> n
+say: jobs:
+    if flip::coin(): flip::back()
+    else: flip::ask()"#,
+        "16\n",
+    );
+    assert_eq!((t.forked, t.captures, t.resumes), (1, 1, 3));
+    // Both ask requests use fresh installations. Neither sees the
+    // handler that performed the original fork.
+    assert_eq!(t.chosen[2].0, t.chosen[3].0);
+    assert_ne!(t.chosen[2].2, t.chosen[3].2);
+    assert_ne!(t.chosen[0].2, t.chosen[2].2);
+}
+
+#[test]
+fn a_retained_branch_has_its_own_local_cell() {
+    let t = check(
+        r#"say: once:
+    my $x = 3
+    if nondet::branch():
+        &x = 11
+        nondet::reject()
+    else: $x"#,
+        "just 3\n",
+    );
+    assert_eq!((t.forked, t.resumes), (1, 2));
 }
 
 #[test]

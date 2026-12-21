@@ -62,8 +62,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         match mark {
             Mark::Handler { table, .. } => {
                 for arm in &self.p.handlers[table].arms {
-                    self.columns[arm.operation].push(self.marks.len());
+                    self.columns[arm.operation].push(self.positions.len());
                 }
+                self.positions.push(self.marks.len());
             }
             Mark::Activate(first, n) => {
                 self.boundaries += n;
@@ -110,8 +111,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             Mark::Handler { table, .. } => {
                 for arm in &self.p.handlers[table].arms {
                     let removed = self.columns[arm.operation].pop();
-                    debug_assert_eq!(removed, Some(self.marks.len()));
+                    debug_assert_eq!(removed, Some(self.positions.len() - 1));
                 }
+                let position = self.positions.pop();
+                debug_assert_eq!(position, Some(self.marks.len()));
             }
             Mark::Activate(_, n) => self.boundaries -= n,
             Mark::Cross(t, n, _) => {
@@ -166,7 +169,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.report.requests += 1
         }
         let target = if self.crossings == self.allowed[self.p.parents[key] as usize] {
-            let candidate = self.columns[key].last().copied();
+            let candidate = self.columns[key].last().map(|&rank| self.positions[rank]);
             if TRACE {
                 self.report.indexed += 1;
                 if self.scan(key, self.marks.len()) != candidate {
@@ -187,7 +190,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     // for a particular installation, independent of nearer handlers.
     pub(super) fn addressed(&mut self, dest: u32, key: usize, label: usize, payload: V) -> Run<()> {
         let at = |i: usize| matches!(self.marks[i],Mark::Handler{installation,..} if installation==label);
-        let hit = self.columns[key].iter().rev().copied().find(|&i| at(i));
+        let hit = self.columns[key]
+            .iter()
+            .rev()
+            .map(|&rank| self.positions[rank])
+            .find(|&i| at(i));
         if TRACE {
             self.report.requests += 1;
             self.report.indexed += 1;
@@ -230,50 +237,62 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if TRACE {
             self.report.chosen.push((key, table, installation))
         }
-        if let Some(t) = arm.transfer
-            && boundaries == 0
-            && self.p.ports[key].reply.is_none()
-            && self.transfer(&self.p.transfers[t as usize], i, at, width, dest, &payload)
-        {
-            return Ok(());
-        }
-        let mut marks = SmallVec::<[Mark; 4]>::new();
-        while self.marks.len() > i + 1 {
-            let mark = self.pop().ok_or(Invalid)?;
-            if arm.keep {
-                marks.push(mark.rebase(at, ZERO));
-            }
-        }
-        self.pop();
         let k = if arm.keep {
-            marks.reverse();
             let height = at.base + width as usize;
             self.regs.truncate(self.base + dest as usize);
-            // Saved marks are already relative to the cut. A younger
-            // delimiter or reference into the prefix would keep it live.
+            let younger = &self.marks[i + 1..];
+            // The first return goes straight to Leave. No younger
+            // delimiter or live cell may point into the saved prefix.
             let skip = if self
                 .calls
                 .get(at.calls)
                 .is_some_and(|r| r.leaves(self.p, width))
-                && marks.iter().all(|m| match m {
-                    Mark::Handler { at, .. } | Mark::Join { at, .. } => {
-                        at.base >= width as usize && at.calls > 0
+                && younger.iter().all(|m| match m {
+                    Mark::Handler { at: inner, .. } | Mark::Join { at: inner, .. } => {
+                        inner.base >= height && inner.calls > at.calls
                     }
-                    Mark::State { position, .. } => *position >= width as usize,
+                    Mark::State { position, .. } => *position >= height,
                     _ => true,
                 }) {
                 width as usize
             } else {
                 0
             };
+            let plan = arm
+                .transfer
+                .map(|t| &self.p.transfers[t as usize])
+                .filter(|_| {
+                    skip != 0
+                        && boundaries == 0
+                        && self.p.ports[key].reply.is_none()
+                        && self.base >= height
+                        && at.calls > 0
+                });
+            if let Some(t) = plan
+                && !t.retained
+                && self.transfer(t, i, dest, &payload, None)?
+            {
+                return Ok(());
+            }
             let interrupted = if skip != 0 {
                 self.interrupted(height)?
             } else {
                 0
             };
+            let fork = plan.filter(|t| t.retained);
+            let marks = self.marks[i + 1..]
+                .iter()
+                .map(|m| m.rebase(at, ZERO))
+                .collect();
             let mut regs = SmallVec::with_capacity(self.regs.len() - at.base - skip);
-            regs.extend(self.regs[at.base + skip..height].iter().cloned());
-            regs.extend(self.regs.drain(height..));
+            if fork.is_some() {
+                // Preserve the live interval for the immediate reply.
+                // The escaping reader gets the old markers and call costs.
+                regs.extend(self.regs[height..].iter().cloned());
+            } else {
+                regs.extend(self.regs[at.base + skip..height].iter().cloned());
+                regs.extend(self.regs.drain(height..));
+            }
             if TRACE {
                 self.report.captures += 1;
                 self.report.saved_registers += regs.len();
@@ -292,7 +311,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 marks,
                 calls: SmallVec::from_slice(&self.calls[at.calls..]),
             };
-            if let Some(mut storage) = self.spare.take() {
+            let k = if let Some(mut storage) = self.spare.take() {
                 *Rc::get_mut(&mut storage).ok_or(Invalid)? = packet;
                 if TRACE {
                     self.report.recycled += 1;
@@ -300,10 +319,19 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 V::Resume(storage)
             } else {
                 V::Resume(Rc::new(packet))
+            };
+            if let Some(t) = fork
+                && self.transfer(t, i, dest, &payload, Some(&k))?
+            {
+                return Ok(());
             }
+            k
         } else {
             V::Unit
         };
+        while self.marks.len() > i {
+            self.pop().ok_or(Invalid)?;
+        }
         self.restore(at, width);
         self.regs.push(payload);
         self.regs.push(k);

@@ -1,46 +1,40 @@
-//! A linear transfer leaves the running part of the computation where
-//! it is. Rebuild the handler's arguments in parallel, refresh its
-//! installation and deliver the answer at the original send.
+//! Transfer through a fresh shallow handler. A linear use needs no
+//! packet. A fork gives other readers a snapshot, then takes exactly
+//! the same immediate path without restoring that snapshot.
 use super::*;
-use linear::{Input, Transfer};
+use linear::{Eval, Input, Transfer};
 use smallvec::SmallVec;
+
+struct Prepared {
+    args: SmallVec<[V; 4]>,
+    reply: V,
+    // Defer a final append until the previous argument slots have
+    // released their ownership. This also works for aliased lists.
+    append: Option<(usize, V)>,
+}
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn transfer(
         &mut self,
         t: &Transfer,
-        i: usize,
-        at: Origin,
-        width: u32,
+        mut i: usize,
         dest: u32,
         payload: &V,
-    ) -> bool {
+        saved: Option<&V>,
+    ) -> Run<bool> {
+        let Mark::Handler { at, width, .. } = self.marks[i] else {
+            return Err(Invalid);
+        };
         let height = at.base + width as usize;
-        if self.base < height
-            || at.calls == 0
-            || !self
-                .calls
-                .get(at.calls)
-                .is_some_and(|r| r.leaves(self.p, width))
-        {
-            return false;
-        }
         let protected = !matches!(self.p.permissions[t.grant], Permission::Glob);
-        if protected && !self.can_extend(i, t.grant) {
-            return false;
-        }
-        if self.marks[i + 1..].iter().any(|m| match m {
-            Mark::Handler { at: inner, .. } | Mark::Join { at: inner, .. } => {
-                inner.base < height || inner.calls <= at.calls
-            }
-            Mark::State { position, .. } => *position < height,
-            _ => false,
-        }) {
-            return false;
-        }
         // No writes to machine state before every operand is available.
-        let Some((args, reply)) = self.prepare(t, at.base, payload) else {
-            return false;
+        let Some(Prepared {
+            args,
+            reply,
+            append,
+        }) = self.prepare(t, at.base, payload, saved)
+        else {
+            return Ok(false);
         };
         if protected {
             self.activation += 1;
@@ -53,15 +47,36 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
             self.calls[at.calls - 1].boundaries += 1;
             self.calls[at.calls].boundaries += 1;
-            if let Mark::Activate(_, n) = &mut self.marks[i - 1] {
+            if i > 0
+                && let Mark::Activate(first, n) = &mut self.marks[i - 1]
+                && *first + *n == self.activation
+            {
                 *n += 1;
+            } else {
+                self.insert_boundary(i, Mark::Activate(self.activation, 1));
+                i += 1;
             }
-            if let Mark::Cross(_, n, _) = &mut self.marks[i + 1] {
+            if let Some(Mark::Cross(old, n, gap)) = self.marks.get_mut(i + 1)
+                && let Crossing::Guard(first) = old.edge
+                && old.grant == t.grant
+                && self.activation > first
+                && (*n == 1 || gap.checked_mul(*n) == Some(self.activation - first))
+            {
+                if *n == 1 {
+                    *gap = self.activation - first;
+                }
                 *n += 1;
+            } else {
+                let edge = Transport {
+                    edge: Crossing::Guard(self.activation),
+                    grant: t.grant,
+                };
+                self.insert_boundary(i + 1, Mark::Cross(edge, 1, 1));
             }
         }
         if TRACE {
             self.report.in_place += 1;
+            self.report.forked += usize::from(saved.is_some());
             self.report.calls += 2;
             self.report.tails += 1;
             self.report.resumes += 1;
@@ -74,39 +89,105 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         for (slot, v) in self.regs[at.base + 1..height].iter_mut().zip(args) {
             *slot = v;
         }
-        self.write(dest, reply);
-        true
-    }
-
-    fn can_extend(&self, i: usize, grant: usize) -> bool {
-        if i == 0 {
-            return false;
+        if let Some((n, right)) = append {
+            let pos = at.base + 1 + n;
+            let left = std::mem::replace(&mut self.regs[pos], V::Unit);
+            self.count_append(&left, &right)?;
+            self.regs[pos] = left.append(right)?;
         }
-        matches!(self.marks[i-1],Mark::Activate(first,len) if first+len==self.activation+1)
-            && matches!(self.marks.get(i+1),Some(&Mark::Cross(Transport{edge:Crossing::Guard(id),grant:g},len,1))
-                if g==grant && id+len==self.activation+1)
+        self.write(dest, reply);
+        Ok(true)
     }
 
-    fn prepare(&self, t: &Transfer, base: usize, payload: &V) -> Option<(SmallVec<[V; 4]>, V)> {
+    // No operation gains or loses a candidate. The cost of an
+    // unmergeable guard is bounded by the younger part of the cut.
+    fn insert_boundary(&mut self, index: usize, mark: Mark) {
+        for pos in self.positions.iter_mut().rev() {
+            if *pos < index {
+                break;
+            }
+            *pos += 1;
+        }
+        self.marks.insert(index, mark);
+    }
+
+    fn prepare(
+        &self,
+        t: &Transfer,
+        base: usize,
+        payload: &V,
+        saved: Option<&V>,
+    ) -> Option<Prepared> {
         let mut temps = SmallVec::<[V; 4]>::new();
         let get = |x, temps: &[V]| match x {
             Input::Temporary(i) => Some(temps[i].clone()),
             Input::Owner(src) => self.read_at(base, src).ok(),
             Input::Payload => Some(payload.clone()),
+            Input::Saved => saved.cloned(),
         };
-        for &(op, x, y) in &t.operations {
-            let v = value::binary(op, get(x, &temps)?, get(y, &temps)?).ok()?;
+        let allowed = |v: &V, i: usize| {
+            !v.mobile()
+                || v.internal_queue(self.p, t.owner)
+                || matches!(
+                    self.p.permissions[self.p.functions[t.owner as usize].grants + i],
+                    Permission::Glob
+                )
+        };
+        let mut append = None;
+        for op in &t.operations {
+            let read = |&x: &Input| get(x, &temps);
+            let v = match op {
+                Eval::Tuple(xs) => V::tuple(xs.iter().map(read).collect::<Option<_>>()?),
+                Eval::List(xs) => match xs.as_slice() {
+                    [x] => V::single(read(x)?),
+                    _ => V::flat(xs.iter().map(read).collect::<Option<_>>()?),
+                },
+                Eval::Binary(op, x, y) => {
+                    let a = read(x)?;
+                    let b = read(y)?;
+                    if *op == Arithmetic::Add && a.is_list() && b.is_list() {
+                        // The append may be consumed exactly once by a
+                        // final argument. Never speculatively copy a deque.
+                        let result = Input::Temporary(temps.len());
+                        if temps.len() + 1 != t.operations.len() || t.reply == result {
+                            return None;
+                        }
+                        let mut uses = t.args.iter().enumerate().filter(|(_, arg)| **arg == result);
+                        let (arg, _) = uses.next()?;
+                        if uses.next().is_some() || !allowed(&b, arg)
+                            // Two internal queues can still come from
+                            // different operations of the same owner.
+                            || ((a.mobile() || b.mobile()) && a.len().ok()?!=0 && b.len().ok()?!=0 && a.queue_source()!=b.queue_source())
+                        {
+                            return None;
+                        }
+                        append = Some((arg, b));
+                        a
+                    } else {
+                        // In particular, do not bypass a selected Eq body.
+                        if !matches!(a, V::Small(_) | V::Scalar(_) | V::Bit(_))
+                            || !matches!(b, V::Small(_) | V::Scalar(_) | V::Bit(_))
+                        {
+                            return None;
+                        }
+                        value::binary(*op, a, b).ok()?
+                    }
+                }
+            };
             temps.push(v);
         }
         let mut args = SmallVec::new();
-        for &x in &t.args {
+        for (i, &x) in t.args.iter().enumerate() {
             let v = get(x, &temps)?;
-            // A mobile argument might install another protection.
-            if v.mobile() {
+            if !allowed(&v, i) {
                 return None;
             }
             args.push(v);
         }
-        Some((args, get(t.reply, &temps)?))
+        Some(Prepared {
+            args,
+            reply: get(t.reply, &temps)?,
+            append,
+        })
     }
 }

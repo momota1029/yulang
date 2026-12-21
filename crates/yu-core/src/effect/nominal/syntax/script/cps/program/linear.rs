@@ -1,19 +1,28 @@
 //! Classify the use of a captured continuation in an operation arm.
-//! The only linear exit accepted here is a direct tail transfer through
-//! a freshly installed delimiter. A value that escapes or branches
-//! retains the ordinary multi-shot representation.
+//! A direct tail transfer through a fresh delimiter may keep the
+//! current stack. If an argument also retains the continuation as
+//! data, that argument needs a snapshot of the original stack.
 use super::*;
 use smallvec::{SmallVec, smallvec};
 
 pub(super) struct Transfer {
     pub grant: usize,
-    pub operations: Vec<(Arithmetic, Input, Input)>,
+    pub owner: u32,
+    pub retained: bool,
+    pub operations: Vec<Eval>,
     pub args: Vec<Input>,
     pub reply: Input,
 }
 
-#[derive(Clone, Copy)]
+pub(super) enum Eval {
+    Binary(Arithmetic, Input, Input),
+    List(Vec<Input>),
+    Tuple(Vec<Input>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Input {
+    Saved,
     Owner(Src),
     Payload,
     Temporary(usize),
@@ -33,7 +42,7 @@ pub(super) fn select(p: &mut Program) {
             continue;
         };
         let f = &p.functions[owner];
-        if !f.single_force || f.delayed.count_ones() != 1 || f.charged {
+        if !f.single_force || f.delayed.count_ones() != 1 || f.charged || f.erased != 0 {
             continue;
         }
         let action = f.delayed.trailing_zeros() as usize;
@@ -138,7 +147,7 @@ fn compile(p: &Program, owner: usize, action: usize, pc: usize, grant: usize) ->
     if inputs.len() != arity || !matches!(inputs[action], Symbol::Reentry) {
         return None;
     }
-    let args = inputs
+    let args: Vec<_> = inputs
         .into_iter()
         .enumerate()
         .map(|(i, x)| {
@@ -150,11 +159,20 @@ fn compile(p: &Program, owner: usize, action: usize, pc: usize, grant: usize) ->
             }
         })
         .collect::<Option<_>>()?;
+    let reply = b.reply?;
+    let retained = reply == Input::Saved
+        || args.contains(&Input::Saved)
+        || b.operations.iter().any(|op| match op {
+            Eval::Binary(_, x, y) => *x == Input::Saved || *y == Input::Saved,
+            Eval::List(xs) | Eval::Tuple(xs) => xs.contains(&Input::Saved),
+        });
     Some(Transfer {
         grant,
+        owner: owner as u32,
+        retained,
         operations: b.operations,
         args,
-        reply: b.reply?,
+        reply,
     })
 }
 
@@ -168,10 +186,10 @@ enum Symbol {
 
 impl Symbol {
     fn value(self) -> Option<Input> {
-        if let Self::Value(v) = self {
-            Some(v)
-        } else {
-            None
+        match self {
+            Self::Value(v) => Some(v),
+            Self::Continuation => Some(Input::Saved),
+            _ => None,
         }
     }
 }
@@ -179,7 +197,7 @@ impl Symbol {
 type Slots = SmallVec<[Symbol; 8]>;
 struct Builder<'a> {
     p: &'a Program,
-    operations: Vec<(Arithmetic, Input, Input)>,
+    operations: Vec<Eval>,
     reply: Option<Input>,
     fuel: usize,
 }
@@ -218,10 +236,31 @@ impl Builder<'_> {
                     pc = to;
                     continue;
                 }
+                Instr::Build(dst, id) => {
+                    let item = |src| read(src)?.value();
+                    let op = match &self.p.products[id as usize] {
+                        Product::Tuple(xs) => Eval::Tuple(
+                            xs.slice(self.p)
+                                .iter()
+                                .copied()
+                                .map(item)
+                                .collect::<Option<_>>()?,
+                        ),
+                        Product::List(xs) => Eval::List(
+                            xs.iter()
+                                .map(|&(x, spread)| if spread { None } else { item(x) })
+                                .collect::<Option<_>>()?,
+                        ),
+                        _ => return None,
+                    };
+                    let i = self.operations.len();
+                    self.operations.push(op);
+                    (dst, Symbol::Value(Input::Temporary(i)))
+                }
                 Instr::Binary(dst, op, x, y) => {
                     let i = self.operations.len();
                     self.operations
-                        .push((op, read(x)?.value()?, read(y)?.value()?));
+                        .push(Eval::Binary(op, read(x)?.value()?, read(y)?.value()?));
                     (dst, Symbol::Value(Input::Temporary(i)))
                 }
                 Instr::Closure(dst, id, up) if captures.is_none() && self.reply.is_none() => {

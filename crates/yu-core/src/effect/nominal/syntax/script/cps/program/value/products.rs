@@ -11,7 +11,7 @@ impl V {
         }
     }
 
-    pub(super) fn is_list(&self) -> bool {
+    pub(in super::super) fn is_list(&self) -> bool {
         matches!(self, Self::Empty | Self::ShotList(_) | Self::List(..))
     }
 
