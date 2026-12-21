@@ -1539,8 +1539,14 @@ mod alignment_tests {
         for src in [b, a, b, a] {
             graph.flow(src, t);
         }
+        // A destination cap can expose a contradiction even before
+        // the first operator is selected. Keep that probe and its error.
+        assert!(graph.trivial_infix_probe());
+        assert_eq!(graph.probe().solve(), Some(true));
         let mut conflict = graph.clone();
         conflict.require(t, Bound::scalar(Base::Int));
+        assert!(!conflict.trivial_infix_probe());
+        assert_eq!(conflict.probe().solve(), Some(false));
         assert_eq!(conflict.solve(), Some(false));
         assert_eq!(graph.prepare_shapes(None), Some(true));
         assert_eq!(graph.ports[t].before, [b, a]);
