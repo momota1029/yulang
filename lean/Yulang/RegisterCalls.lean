@@ -127,6 +127,22 @@ theorem merge_activations (visit : α → Nat → α) (s : α) (first m n : Nat)
         ((List.range' (first + m) n).reverse.foldl visit s) := by
   rw [← List.range'_append_1, List.reverse_append, List.foldl_append]
 
+-- Forcing a suspended tail resumption introduces only a return PC and
+-- an environment register. No operation sees that PC. The next step
+-- can inspect any saved slot and any operation column, in any caller.
+theorem bypass_force {β : Type} (younger caller : List (Event κ)) (pc : Nat)
+    (base saved : List α) (env answer : α)
+    (next : (κ → List Nat) → (Nat → Option α) → β) :
+    next (fun op => column op (younger ++ .call pc :: caller))
+        (fun i => ((base ++ [env]) ++ (saved ++ [answer]))[(base ++ [env]).length + i]?) =
+      next (fun op => column op (younger ++ caller))
+        (fun i => (base ++ (saved ++ [answer]))[base.length + i]?) := by
+  congr 1
+  · funext op
+    rw [install, install, column]
+  · funext i
+    rw [read_saved, read_saved]
+
 -- A tail resumption can attach its pending transports to the
 -- saved return when both returns go straight to the delimiter.
 theorem fuse_return {β : Type} (leave : α → β) (transport : α → Nat → α) (answer : α)

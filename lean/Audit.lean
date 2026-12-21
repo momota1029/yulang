@@ -1773,6 +1773,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.unread_prefix
 #print axioms Yulang.RegisterCalls.merge_guards
 #print axioms Yulang.RegisterCalls.merge_activations
+#print axioms Yulang.RegisterCalls.bypass_force
 #print axioms Yulang.RegisterCalls.fuse_return
 #print axioms Yulang.RegisterCalls.tail_cost
 #print axioms Yulang.RegisterCalls.restore_depth
