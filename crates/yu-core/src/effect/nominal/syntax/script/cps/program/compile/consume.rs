@@ -46,7 +46,7 @@ pub(super) fn mark(p: &mut Program) {
                     live.read(x)
                 }
             }
-            Closure(_, _, args) => {
+            Primitive(_, _, args, _) | Closure(_, _, args) => {
                 for &x in args.slice(p) {
                     live.read(x)
                 }

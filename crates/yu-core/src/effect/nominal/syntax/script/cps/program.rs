@@ -70,6 +70,8 @@ pub struct Report {
     pub calls: usize,
     /// Calls entered with the copyable register representation.
     pub direct: usize,
+    /// Saturated calls consuming their inputs in the caller's window.
+    pub primitives: usize,
     /// Transfers at the first instruction requiring general values.
     pub expansions: usize,
     pub tails: usize,
@@ -223,12 +225,13 @@ struct Function {
     grants: usize,
 }
 
+const SCALAR: u32 = u32::MAX;
+
 impl Function {
     fn enter(&self, p: &Program, id: u32, root: Option<u32>, mode: CallMode) -> (usize, u32) {
         // A call from a closed scalar body stays in that representation
         // throughout its closed dependencies. An open instance of the
         // same source function still uses its own depth convention.
-        const SCALAR: u32 = u32::MAX;
         if mode.edge == Edge::Scalar || root == Some(SCALAR) {
             return (1, SCALAR);
         }
@@ -371,6 +374,7 @@ enum Instr {
     Not(u32, Src),
     Closure(u32, u32, Args),
     Argument(u32, Src, Src, bool),
+    Primitive(u32, Builtin, Args, u32),
     Call {
         dest: u32,
         function: Src,

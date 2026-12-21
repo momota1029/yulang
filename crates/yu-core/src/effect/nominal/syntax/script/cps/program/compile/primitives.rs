@@ -1,0 +1,96 @@
+//! Eliminate register windows for fully applied primitive calls. The
+//! forwarding relation has at most one successor per function. Removing
+//! each link on the first visit also ends a path that enters a cycle.
+use super::*;
+
+fn forwards(p: &Program, f: &Function) -> Option<usize> {
+    if !matches!(f.entry, Entry::Code)
+        || f.charged
+        || f.delayed | f.records | f.erased != 0
+        || f.next.is_some()
+        || !f.lists.is_empty()
+        || !matches!(f.depth, Depth::Closed | Depth::Open(_))
+    {
+        return None;
+    }
+    let &Instr::Call {
+        function: Src::Function(id),
+        args,
+        tail: true,
+        edge: Edge::Ordinary,
+        ..
+    } = p.code.get(f.pc)?
+    else {
+        return None;
+    };
+    let target = id as usize;
+    (f.arity == p.functions[target].arity
+        && args
+            .slice(p)
+            .iter()
+            .copied()
+            .eq((1..=f.arity as u32).map(Src::Local)))
+    .then_some(target)
+}
+
+fn transparent(p: &Program, f: &Function, op: Builtin) -> bool {
+    // Scalar values cannot carry a closure or resumption across a guard.
+    p.parents.is_empty()
+        || (0..f.arity).all(|i| {
+            matches!(p.permissions[f.grants + i], Permission::Glob)
+                || matches!(op, Builtin::Native(x) if !x.list_input(i))
+        })
+}
+
+pub(super) fn select(p: &mut Program) {
+    if !p
+        .functions
+        .iter()
+        .any(|f| matches!(f.entry, Entry::Primitive(_)))
+    {
+        return;
+    }
+    let mut targets = p
+        .functions
+        .iter()
+        .map(|f| match f.entry {
+            Entry::Primitive(op) => Some((op, 0u32)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let mut links = p
+        .functions
+        .iter()
+        .map(|f| forwards(p, f))
+        .collect::<Vec<_>>();
+    let mut path = Vec::new();
+    for mut id in 0..links.len() {
+        while let Some(next) = links[id].take() {
+            path.push(id);
+            id = next;
+        }
+        let mut target = targets[id];
+        while let Some(i) = path.pop() {
+            target = target
+                .filter(|&(op, _)| transparent(p, &p.functions[i], op))
+                .map(|(op, depth)| (op, depth + 1));
+            targets[i] = target;
+        }
+    }
+    // Keep the original entries for partial applications and values
+    // called under a dynamically installed protection.
+    for instr in &mut p.code {
+        if let Instr::Call {
+            dest,
+            function: Src::Function(id),
+            args,
+            edge: Edge::Ordinary,
+            ..
+        } = *instr
+            && let Some((op, depth)) = targets[id as usize]
+            && args.count as usize == op.arity()
+        {
+            *instr = Instr::Primitive(dest, op, args, depth);
+        }
+    }
+}

@@ -72,15 +72,21 @@ impl V {
                 text(&String::from_utf8_lossy(&bytes))
             }
             _ => {
-                // Machine words need no allocation outside the call.
-                let mut inputs = smallvec::SmallVec::<[Value; 3]>::new();
-                for a in args {
-                    inputs.push(a.clone().scalar()?)
+                // Borrow shared strings and large numbers. Only materialize
+                // the immediate machine words for the scalar interface.
+                let mut words = [None, None, None];
+                for (k, x) in args.iter().enumerate() {
+                    if !matches!(x, Self::Scalar(_)) {
+                        *words.get_mut(k).ok_or(Invalid)? = Some(x.clone().scalar()?);
+                    }
                 }
                 let mut more = Vec::new();
                 let result = op
                     .scalar(
-                        |k| inputs.get(k),
+                        |k| match args.get(k)? {
+                            Self::Scalar(x) => Some(x.as_ref()),
+                            _ => words.get(k)?.as_ref(),
+                        },
                         |i, v| {
                             if i != more.len() + 1 {
                                 return None;

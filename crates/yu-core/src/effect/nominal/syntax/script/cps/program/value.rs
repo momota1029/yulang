@@ -460,6 +460,16 @@ pub(super) fn binary(op: Arithmetic, x: V, y: V) -> Run<V> {
         }
     }
     match (&x, &y, op) {
+        (V::Scalar(a), V::Scalar(b), Eq | Less | Greater)
+            if matches!((a.as_ref(), b.as_ref()), (Value::Text(_), Value::Text(_))) =>
+        {
+            let (a, b) = (x.text()?, y.text()?);
+            Ok(V::Bit(match op {
+                Eq => a == b,
+                Less => a < b,
+                _ => a > b,
+            }))
+        }
         (V::Dense(a), V::Dense(b), _) => a.binary(op, b),
         (V::Bit(a), V::Bit(b), Eq) => Ok(V::Bit(a == b)),
         (V::Variant(a, _), V::Variant(b, _), Eq) => {

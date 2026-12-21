@@ -29,6 +29,7 @@ mod members;
 mod numbers;
 mod patterns;
 use patterns::Miss;
+mod primitives;
 mod products;
 mod references;
 mod variants;
@@ -100,6 +101,7 @@ pub(super) fn script(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Program
         }
     }
     exits::propagate(&mut c.p);
+    primitives::select(&mut c.p);
     linear::select(&mut c.p);
     columns::select(&mut c.p, c.loops);
     consume::mark(&mut c.p);

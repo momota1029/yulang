@@ -281,3 +281,31 @@ say: (partial 2 3, 9.sub 2, 4.mul 3, 1.div 2)"##,
         "(5, 7, 12, 1/2)\n",
     );
 }
+
+#[test]
+fn only_saturated_identity_forwarders_can_skip_the_call_windows() {
+    let t = check(
+        r##"my length s = builtin::str_len s
+my count s = length s
+say (count "é猫")
+my length s = 7
+say (length "é猫")"##,
+        "2\n7\n",
+    );
+    assert_eq!(t.primitives, 1);
+    assert_eq!(t.calls, 2);
+    check(
+        r##"my test s p = builtin::str_starts_with s p
+my a = test "a"
+say (a "b")
+say (test "é" "e")
+say (test "abe" "a")"##,
+        "false\nfalse\ntrue\n",
+    );
+    check(
+        r##"my note s = {say s; s}
+my ends s t = builtin::str_ends_with s t
+say (ends (note "ab") (note "b"))"##,
+        "ab\nb\ntrue\n",
+    );
+}

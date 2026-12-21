@@ -343,6 +343,22 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         _ => self.write(dst, value),
                     }
                 }
+                Primitive(dst, op, args, depth) => {
+                    // A closed scalar activation counts every dependency,
+                    // including otherwise free forwarding functions.
+                    if depth != 0
+                        && self.calls.last().is_some_and(|r| r.root == SCALAR)
+                        && self.depth - self.used < depth as usize
+                    {
+                        return Err(RuntimeError::Depth);
+                    }
+                    if TRACE {
+                        self.report.calls += 1;
+                        self.report.primitives += 1;
+                    }
+                    let result = self.primitive(op, args)?;
+                    self.write(dst, result);
+                }
                 Call {
                     dest,
                     function,

@@ -564,4 +564,17 @@ theorem open_restore (left rest : Nat) (edges : List Bool) (positive : 0 < left)
   rw [open_depth] at ok
   exact restore_depth left _ rest positive ok
 
+-- A strict primitive has received every argument. Reading the
+-- original ordered slice gives the same result as copying through an
+-- identity wrapper and a second call window. The function may fail.
+theorem forward_primitive (caller args : List α) (wrapper callee : α)
+    (run : List α → β) :
+    run ((((caller ++ [wrapper]) ++ args).drop (caller.length + 1) |>
+      fun xs => (caller ++ [callee]) ++ xs).drop (caller.length + 1)) =
+      run args := by
+  have window (f : α) : ((caller ++ [f]) ++ args).drop (caller.length + 1) = args := by
+    have size : caller.length + 1 = (caller ++ [f]).length := by simp
+    rw [size, List.drop_left]
+  simp only [window]
+
 end Yulang.RegisterCalls

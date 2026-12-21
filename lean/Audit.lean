@@ -1787,6 +1787,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.restore_depth
 #print axioms Yulang.RegisterCalls.open_depth
 #print axioms Yulang.RegisterCalls.open_restore
+#print axioms Yulang.RegisterCalls.forward_primitive
 #print axioms Yulang.RegisterCalls.remaining
 #print axioms Yulang.RegisterCalls.expand_window
 #print axioms Yulang.RegisterCalls.consume

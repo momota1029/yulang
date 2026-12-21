@@ -3,6 +3,19 @@
 use super::*;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
+    pub(super) fn primitive(&self, op: Builtin, args: Args) -> Run<V> {
+        match *args.slice(self.p) {
+            [Src::Local(i)] => op.run(
+                self.p,
+                std::slice::from_ref(&self.regs[self.base + i as usize]),
+            ),
+            [x] => op.run(self.p, &[self.read(x)?]),
+            [x, y] => op.run(self.p, &[self.read(x)?, self.read(y)?]),
+            [x, y, z] => op.run(self.p, &[self.read(x)?, self.read(y)?, self.read(z)?]),
+            _ => Err(Invalid),
+        }
+    }
+
     pub(super) fn call(&mut self, dest: u32, mut f: V, args: Args, mode: CallMode) -> Run<()> {
         let tail = mode.tail;
         let start = self.regs.len();
