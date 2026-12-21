@@ -50,6 +50,7 @@ pub enum Finish {
     Record(usize),
     Binary(Primitive),
     Call,
+    Unprotected,
 }
 
 #[derive(Clone, Copy)]
@@ -109,14 +110,23 @@ fn free(blocks: &[Block], edges: &[(usize, u32, u64)]) -> Vec<usize> {
 
 impl<'a> Code<'a> {
     pub fn lower(term: &'a Term, selective: bool) -> Self {
-        Self::build(term, selective, None)
+        Self::build(term, selective, None, false)
     }
 
     pub fn from_input(input: &'a Input, selective: bool) -> Self {
-        Self::build(&input.graph, selective, Some(&input.binaries))
+        Self::build(&input.graph, selective, Some(&input.binaries), true)
     }
 
-    fn build(term: &'a Term, selective: bool, annotations: Option<&[(usize, Primitive)]>) -> Self {
+    pub fn guarded(input: &'a Input, selective: bool) -> Self {
+        Self::build(&input.graph, selective, Some(&input.binaries), false)
+    }
+
+    fn build(
+        term: &'a Term,
+        selective: bool,
+        annotations: Option<&[(usize, Primitive)]>,
+        elide: bool,
+    ) -> Self {
         use Op::*;
         let strict = annotations.is_some();
         let mut binaries = annotations.unwrap_or_default().iter().copied().peekable();
@@ -219,6 +229,9 @@ impl<'a> Code<'a> {
             });
         }
         debug_assert!(binaries.next().is_none());
+        if elide {
+            super::elide::plan(source, &blocks, &mut joins, &parents);
+        }
         let directory = route::plan(&blocks, &mut joins, keys.len(), &parents);
         Self {
             directory,

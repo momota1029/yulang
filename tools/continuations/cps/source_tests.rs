@@ -9,16 +9,24 @@ fn check(text: &str, expected: &[u8], captures: usize, resumes: usize) {
     let (script, input) = lib.compile_cps_input(text.into()).unwrap();
     assert_eq!(original(&script).unwrap(), expected);
     assert_eq!(super::source::compare(&script, &input).unwrap(), expected);
+    let mut reference = None;
     for selective in [false, true] {
-        let code = Code::from_input(&input, selective);
-        for mode in Mode::ALL {
-            let mut stats = Stats::default();
-            assert_eq!(
-                execute(&code, &input, mode, &mut stats).unwrap(),
-                expected,
-                "{selective} {mode:?}"
-            );
-            assert_eq!((stats.captures, stats.resumes), (captures, resumes));
+        for code in [
+            Code::from_input(&input, selective),
+            Code::guarded(&input, selective),
+        ] {
+            for mode in Mode::ALL {
+                let mut stats = Stats::default();
+                assert_eq!(
+                    execute(&code, &input, mode, &mut stats).unwrap(),
+                    expected,
+                    "{selective} {mode:?}"
+                );
+                assert_eq!((stats.captures, stats.resumes), (captures, resumes));
+                assert_eq!(stats.chosen.len(), captures);
+                let trace = reference.get_or_insert_with(|| stats.chosen.clone());
+                assert_eq!(*trace, stats.chosen, "{selective} {mode:?}");
+            }
         }
     }
 }

@@ -1,0 +1,8 @@
+act choice:
+    our left: () -> int
+    our right: () -> int
+our use_one f = catch (f 10 + choice::left()):
+    choice::left(), k -> k 3
+my add n = n + choice::right()
+my alias = add
+say (catch (use_one alias): choice::right(), j -> j 7)

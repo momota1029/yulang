@@ -1,0 +1,5 @@
+our fold f = f 0 + f 1 + f 2 + f 3 + f 4 + f 5 + f 6 + f 7
+my first x = x + 1
+my second x = x * 2
+my selected = if true: first else: second
+say (fold selected)

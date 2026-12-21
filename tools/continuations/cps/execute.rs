@@ -38,6 +38,14 @@ impl Finish {
             Self::Record(i) => Ready(V::Record(i, Rc::new((x, y)))),
             Self::Binary(op) => Ready(super::source::binary(op, x, y)?),
             Self::Call => ctx.call(x, y, stats)?,
+            Self::Unprotected => {
+                let V::Closure(body, env) = x else {
+                    unreachable!("static receiver")
+                };
+                debug_assert!(matches!(y, V::Closure(..)));
+                stats.elided += 1;
+                Eval(body, env.bind(Ready(y)))
+            }
         })
     }
 }
@@ -130,6 +138,11 @@ impl Code<'_> {
                         let wall = env.keep(&self.blocks[pc].wall_live);
                         ctx.push(
                             Frame::Handler {
+                                #[cfg(test)]
+                                installation: {
+                                    stats.installations += 1;
+                                    stats.installations
+                                },
                                 slot,
                                 ret,
                                 arm,
@@ -234,9 +247,21 @@ impl Code<'_> {
                             ));
                         }
                     };
-                    let (Frame::Handler { arm, env, .. }, inner) = ctx.split(at, stats) else {
+                    let (
+                        Frame::Handler {
+                            arm,
+                            env,
+                            #[cfg(test)]
+                            installation,
+                            ..
+                        },
+                        inner,
+                    ) = ctx.split(at, stats)
+                    else {
                         unreachable!("evidence selected a non-handler")
                     };
+                    #[cfg(test)]
+                    stats.chosen.push((slot, arm, installation));
                     let k = V::Resume(inner);
                     Eval(arm, env.bind(Ready(k)).bind(Ready(value)))
                 }

@@ -1729,6 +1729,13 @@ run_cmd do
 #print axioms Yulang.SourceCalls.Signed.blocked
 #print axioms Yulang.SourceCalls.Signed.first_visible
 #print axioms Yulang.SourceCalls.Signed.dominated
+#print axioms Yulang.BoundaryElision.append
+#print axioms Yulang.BoundaryElision.sequence_sound
+#print axioms Yulang.BoundaryElision.choice_sound
+#print axioms Yulang.BoundaryElision.live_use
+#print axioms Yulang.BoundaryElision.bucket_apart
+#print axioms Yulang.BoundaryElision.watch_live
+#print axioms Yulang.BoundaryElision.select_eq
 #print axioms Yulang.ResumerRegisters.Span.meets_iff
 #print axioms Yulang.ResumerRegisters.lookup_cons
 #print axioms Yulang.ResumerRegisters.lookup_outside

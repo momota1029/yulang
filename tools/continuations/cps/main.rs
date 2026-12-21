@@ -5,6 +5,11 @@ mod crossing;
 mod crossing_tests;
 #[cfg(test)]
 mod differential;
+mod elide;
+#[cfg(not(test))]
+mod elision_bench;
+#[cfg(test)]
+mod elision_tests;
 mod evidence;
 mod execute;
 mod fixtures;
@@ -96,6 +101,8 @@ enum Frame {
     Activation(usize),
     Crossing(Crossing),
     Handler {
+        #[cfg(test)]
+        installation: usize,
         slot: usize,
         ret: usize,
         arm: usize,
@@ -111,12 +118,19 @@ enum Stop {
 
 #[derive(Default, Debug)]
 struct Stats {
+    #[cfg(test)]
+    installations: usize,
+    #[cfg(test)]
+    chosen: Vec<(usize, usize, usize)>,
     direct: usize,
     joins: usize,
     slots: usize,
     probes: usize,
     jumps: usize,
     registrations: usize,
+    activations: usize,
+    crossings: usize,
+    elided: usize,
     captures: usize,
     resumes: usize,
     restored: usize,  // logical frames
@@ -133,8 +147,9 @@ fn main() {
     let result = match args.as_slice() {
         [mode] if mode == "bench" => return measure::run(),
         [mode] if mode == "source-bench" => source::bench(),
+        [mode] if mode == "boundary-bench" => elision_bench::run(),
         [mode, file] if mode == "run" => source::run(file.as_ref()),
-        _ => Err("expected bench, source-bench or run FILE.yu".into()),
+        _ => Err("expected bench, source-bench, boundary-bench or run FILE.yu".into()),
     };
     if let Err(message) = result {
         eprintln!("{message}");

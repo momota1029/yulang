@@ -309,6 +309,7 @@ fn one_saved_value_accepts_distinct_outer_evidence_and_return_paths() {
         ctx.push(Frame::Finish(Finish::Pair, V::Leaf(int(i))), &mut stats);
         ctx.push(
             Frame::Handler {
+                installation: 0,
                 slot,
                 ret,
                 arm,

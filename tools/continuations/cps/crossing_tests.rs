@@ -39,6 +39,7 @@ fn every_six_frame_path_agrees_with_per_handler_signed_visibility() {
             n /= 7;
             match tag {
                 0 => Frame::Handler {
+                    installation: 0,
                     slot: 0,
                     ret: 0,
                     arm: 0,

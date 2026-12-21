@@ -17,6 +17,7 @@ tools/continuations/cps/run.sh bench
 tools/continuations/cps/run.sh run tools/continuations/cps/examples/escape.yu
 tools/continuations/cps/run.sh run tools/continuations/cps/examples/reentry.yu
 tools/continuations/cps/run.sh source-bench
+tools/continuations/cps/run.sh boundary-bench
 ```
 
 [差分検査](differential.rs)の比較対象には、未処理の要求が持つ符号付きの保護状態も含む。
@@ -50,6 +51,18 @@ tools/continuations/cps/run.sh source-bench
   [初回の比較](../../../notes/verification/2026-12-21-cps-source.md)、
   [呼び返しと継続の比較](../../../notes/verification/2026-12-21-cps-crossings.md)、
   [ソースの検査](source_tests.rs)、[保護区間の検査](crossing_tests.rs)を参照。
+
+## 保護境界の静的な省略
+
+[呼出し側の解析](elide.rs)は、コールバックが要求し得る操作と、受け取る関数内で
+その要求が届き得るハンドラの操作が交わらないとき、新しい保護境界を省く。
+[別の操作を扱う例](examples/disjoint.yu)のほか、shallow handler が呼出し前に
+必ず外れる [escape.yu](examples/escape.yu) にも適用できる。
+コールバックをさらに別の関数に渡す場合や、引数がどの継続か分からない場合は動的な処理を残す。
+
+`boundary-bench` は、同じ式のグラフから `Code::guarded` と `Code::from_input` の二通りで変換し、
+変換時間と実行時間を分けて測る。テストでは要求のたびに選ばれた腕と設置番号も照合する。
+[検査例](elision_tests.rs)と[計測記録](../../../notes/verification/2026-12-21-cps-elision.md)を参照。
 
 ## 呼出規約
 
@@ -86,5 +99,6 @@ tools/continuations/cps/run.sh source-bench
 - [SelectiveEvidence](../../../lean/Yulang/SelectiveEvidence.lean) は既知の形状からの宛先選択を扱う。
 - [ContinuationSlices](../../../lean/Yulang/ContinuationSlices.lean) は分割した列からの読取り、捕捉と再接続、相対位置での選択、保存配列の大きさを扱う。
 - [SourceCalls](../../../lean/Yulang/SourceCalls.lean) は名前の参照、二つのオペランドの評価順と受渡し、保護区間の候補の絞り込みを扱う。
+- [BoundaryElision](../../../lean/Yulang/BoundaryElision.lean) は順次評価と分岐、浅いハンドラの有効区間、他の保護を残した候補選択を扱う。
 
 Rust の変換器が全ての入力で正しい形状を生成すること、参照カウントによる実装全体との対応は未証明。

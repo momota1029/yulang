@@ -176,6 +176,7 @@ impl<'a> Context<'a> {
     // Entering a resumption reinstalls the frames above the new crossings.
     pub fn call(&mut self, mut f: V, mut arg: V, stats: &mut Stats) -> Result<Job, Stop> {
         while let V::Crossed(edge, inner) = f {
+            stats.crossings += 1;
             arg = arg.transported(edge.inverse());
             self.push(Frame::Crossing(edge), stats);
             f = std::rc::Rc::unwrap_or_clone(inner);
@@ -185,6 +186,7 @@ impl<'a> Context<'a> {
                 if matches!(arg, V::Closure(..) | V::Resume(..) | V::Crossed(..)) {
                     let id = self.next_activation;
                     self.next_activation += 1;
+                    stats.activations += 1;
                     self.push(Frame::Activation(id), stats);
                     arg = arg.transported(Crossing::Guard(id));
                 }
