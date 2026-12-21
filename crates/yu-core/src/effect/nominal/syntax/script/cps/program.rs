@@ -82,6 +82,10 @@ pub struct Report {
     pub scanned: usize,
     pub forwarded: usize,
     pub captures: usize,
+    /// Capture used storage released by a previous last reader.
+    pub recycled: usize,
+    /// A resumption moved its registers from a unique packet.
+    pub consumed: usize,
     pub saved_registers: usize,
     pub resumes: usize,
     pub restored_registers: usize,

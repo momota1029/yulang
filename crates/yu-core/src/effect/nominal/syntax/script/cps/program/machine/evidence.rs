@@ -279,7 +279,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 self.report.saved_registers += regs.len();
                 self.report.skipped_registers += skip;
             }
-            V::Resume(Rc::new(Packet {
+            let packet = Packet {
                 source: (table, key),
                 skip,
                 interrupted,
@@ -291,7 +291,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 regs,
                 marks,
                 calls: SmallVec::from_slice(&self.calls[at.calls..]),
-            }))
+            };
+            if let Some(mut storage) = self.spare.take() {
+                *Rc::get_mut(&mut storage).ok_or(Invalid)? = packet;
+                if TRACE {
+                    self.report.recycled += 1;
+                }
+                V::Resume(storage)
+            } else {
+                V::Resume(Rc::new(packet))
+            }
         } else {
             V::Unit
         };
@@ -371,7 +380,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn resume(
         &mut self,
         width: u32,
-        k: &Packet,
+        k: Rc<Packet>,
         v: V,
         boundaries: usize,
         tail: bool,
@@ -381,7 +390,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // delimiter when k has an equally wide, unread caller prefix.
         // Pending crossings unwind after the saved crossings.
         let mut carry = 0;
-        let to = if tail && let Some((at, pending)) = self.reentry(k, boundaries) {
+        let to = if tail && let Some((at, pending)) = self.reentry(&k, boundaries) {
             carry = pending;
             if TRACE {
                 self.report.tail_resumes += 1
@@ -408,7 +417,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         self.restore_packet(k, v, to, carry)
     }
 
-    pub(super) fn restore_packet(&mut self, k: &Packet, v: V, to: Origin, carry: usize) -> Run<()> {
+    pub(super) fn restore_packet(
+        &mut self,
+        mut k: Rc<Packet>,
+        v: V,
+        to: Origin,
+        carry: usize,
+    ) -> Run<()> {
         if k.cost > self.depth - self.used {
             return Err(RuntimeError::Depth);
         }
@@ -423,12 +438,32 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if carry != 0 {
             self.calls[to.calls].boundaries += carry;
         }
-        self.regs.extend_from_slice(&k.regs);
         self.used += k.cost;
         self.pc = k.pc;
         self.base = to.base + k.base;
-        let v = v.widen(self.p.ports[k.source.1].reply.as_ref())?;
-        let value = self.unwind(v, k.boundaries)?;
+        let reply = k.source.1;
+        let boundaries = k.boundaries;
+        // Release dead caller registers before testing uniqueness.
+        // A pending second shot (even in a saved packet) still owns an
+        // Rc, so only the final reader can drain this register window.
+        if let Some(owned) = Rc::get_mut(&mut k) {
+            if TRACE {
+                self.report.consumed += 1;
+            }
+            self.regs.extend(owned.regs.drain(..));
+            if self.spare.is_none()
+                && owned.interrupted == 0
+                && !owned.regs.spilled()
+                && !owned.marks.spilled()
+                && !owned.calls.spilled()
+            {
+                self.spare = Some(k);
+            }
+        } else {
+            self.regs.extend_from_slice(&k.regs);
+        }
+        let v = v.widen(self.p.ports[reply].reply.as_ref())?;
+        let value = self.unwind(v, boundaries)?;
         self.regs.push(value);
         Ok(())
     }

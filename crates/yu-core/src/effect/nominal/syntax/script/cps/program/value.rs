@@ -25,6 +25,9 @@ pub(super) enum V {
     Tuple(Rc<Vec<V>>, bool),
     Struct(Rc<Instance>, bool),
     List(u32, Rc<Sequence>),
+    Empty,
+    // The one element carries the same source as Elements::Shots.
+    ShotList(Rc<Packet>),
     Record(Rc<BTreeMap<Arc<str>, V>>, bool),
     Range(Rc<Interval>),
     Function(u32),
@@ -285,10 +288,12 @@ impl V {
     }
 
     pub fn internal_queue(&self, p: &Program, id: u32) -> bool {
-        let Self::List(_, seq) = self else {
-            return false;
+        let kind = match self {
+            Self::ShotList(k) => Elements::Shots(k.source),
+            Self::List(_, seq) => seq.kind(),
+            _ => return false,
         };
-        matches!(seq.kind(),Elements::Shots((h,_)) if p.handlers[h].owner==Some(id as usize))
+        matches!(kind,Elements::Shots((h,_)) if p.handlers[h].owner==Some(id as usize))
     }
 
     pub fn tuple(items: Vec<V>) -> Self {
@@ -315,6 +320,7 @@ impl V {
             | Self::Closure(_)
             | Self::Suspended(..)
             | Self::Resume(_)
+            | Self::ShotList(_)
             | Self::Crossed(_)
             | Self::Partial(_)
             | Self::Operation(_) => true,
@@ -369,6 +375,7 @@ impl V {
                 Rc::make_mut(&mut xs).values_mut().for_each(step);
                 Self::Record(xs, true)
             }
+            Self::ShotList(k) => Self::single(Self::Resume(k).cross(t, entering)),
             Self::List(offset, mut xs) => {
                 match Rc::make_mut(&mut xs) {
                     Sequence::Flat(items, kind) => {
@@ -446,9 +453,9 @@ pub(super) fn binary(op: Arithmetic, x: V, y: V) -> Run<V> {
             }
         }
         (V::Unit, V::Unit, Eq) => Ok(V::Bit(true)),
-        (V::List(..), V::List(..), Add) => x.append(y),
-        (V::List(..), V::List(..), Eq)
-        | (V::Struct(..), V::Struct(..), Eq)
+        (_, _, Add) if x.is_list() && y.is_list() => x.append(y),
+        (_, _, Eq) if x.is_list() && y.is_list() => x.equal(&y).map(V::Bit),
+        (V::Struct(..), V::Struct(..), Eq)
         | (V::Tuple(..), V::Tuple(..), Eq)
         | (V::Record(..), V::Record(..), Eq) => x.equal(&y).map(V::Bit),
         _ => wide(op, x.scalar()?, y.scalar()?),

@@ -151,6 +151,7 @@ enum Source<'a> {
 impl<'a> Source<'a> {
     fn from(v: &'a V) -> Option<(Self, usize)> {
         match v {
+            V::Empty => Some((Self::Words(&[]), 0)),
             V::List(offset, seq) => {
                 let skip = *offset as usize;
                 match &**seq {

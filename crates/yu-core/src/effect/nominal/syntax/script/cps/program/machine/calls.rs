@@ -30,11 +30,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     let Entry::Reply(x) = self.p.functions[id as usize].entry else {
                         return Err(Invalid);
                     };
-                    return self.resume(dest, &k, self.read(x)?, self.boundaries - boundary, tail);
+                    return self.resume(dest, k, self.read(x)?, self.boundaries - boundary, tail);
                 }
                 V::Resume(k) if args.count == 1 => {
                     let v = self.regs.pop().ok_or(Invalid)?;
-                    return self.resume(dest, &k, v, self.boundaries - boundary, tail);
+                    return self.resume(dest, k, v, self.boundaries - boundary, tail);
                 }
                 V::Constructor(id) if args.count == 1 => {
                     let arg = self.regs.pop().ok_or(Invalid)?;
@@ -196,7 +196,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 self.report.tail_resumes += 1;
             }
             return self.restore_packet(
-                &k,
+                k,
                 self.read(x)?,
                 self.origin(),
                 usize::from(guard.is_some()),

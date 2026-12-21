@@ -59,7 +59,7 @@ impl V {
             Self::Dense(x) => x.render(out)?,
             Self::Scalar(x) => write!(out, "{x}").map_err(|_| Invalid)?,
             Self::Unit => out.push_str("()"),
-            x @ (Self::Tuple(..) | Self::List(..)) => {
+            x if matches!(x, Self::Tuple(..)) || x.is_list() => {
                 let tuple = matches!(x, Self::Tuple(..));
                 out.push(if tuple { '(' } else { '[' });
                 let n = x.len()?;

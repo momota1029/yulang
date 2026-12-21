@@ -42,7 +42,7 @@ impl Drop for Packet {
                         pending.extend(f.captures);
                     }
                 }
-                V::Resume(k) => {
+                V::Resume(k) | V::Suspended(_, k) | V::ShotList(k) => {
                     if let Ok(mut k) = Rc::try_unwrap(k) {
                         k.interrupted = 0;
                         pending.extend(k.regs.drain(..));

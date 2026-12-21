@@ -466,15 +466,18 @@ fn repeated_delimiters_do_not_retain_the_previous_action() {
         include_str!("../../../tools/continuations/cps/workloads/reenter.yu"),
         b"10000\n",
     );
-    measure(
+    let search = measure(
         include_str!("../../../tools/continuations/cps/workloads/search.yu"),
         b"just 10001\n",
     );
+    assert_eq!((search.captures, search.resumes), (10_001, 20_001));
+    assert_eq!((search.consumed, search.recycled), (10_000, 10_000));
     let t = measure(
         include_str!("../../../tools/continuations/cps/workloads/pending.yu"),
         b"just 7\n",
     );
     assert_eq!(t.forced_resumes, t.resumes);
+    assert_eq!((t.consumed, t.recycled), (0, 0));
     assert_eq!(t.copied_items, 0);
     assert!(t.reused_lists > 0);
 }
@@ -486,9 +489,43 @@ fn escaped_shot_and_recursive_list_workloads() {
         "50105000\n",
     );
     assert_eq!((t.captures, t.resumes), (1, 10_000));
+    assert_eq!((t.consumed, t.recycled), (0, 0));
     check(
         include_str!("../../../tools/continuations/cps/workloads/lists.yu"),
         "500500\n",
+    );
+}
+
+#[test]
+fn list_tails_release_dead_elements_and_preserve_live_readers() {
+    let t = check(
+        r#"act ask:
+    our get: () -> int
+my relay xs = case xs:
+    [k, .._] -> k 10 + k 20
+    [] -> 0
+my collect (x: [ask] _) = catch x:
+    ask::get(), k -> relay [k]
+    v -> v
+say: collect (ask::get()+1)"#,
+        "32\n",
+    );
+    assert_eq!((t.captures, t.resumes), (1, 2));
+    check(
+        r#"my tail xs = case xs:
+    [_, ..rest] -> rest
+    [] -> xs
+my zs = tail [10]
+say: (zs, zs == [], zs + [2], [3] + zs, zs.map (\x -> x+1), tail zs)"#,
+        "([], true, [2], [3], [], [])\n",
+    );
+    check(
+        r#"say: once:
+    my x = each 1..10
+    my y = each 20..30
+    guard: x + y > 24
+    (x,y)"#,
+        "just (5, 20)\n",
     );
 }
 

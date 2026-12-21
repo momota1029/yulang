@@ -11,9 +11,13 @@ impl V {
         }
     }
 
+    pub(super) fn is_list(&self) -> bool {
+        matches!(self, Self::Empty | Self::ShotList(_) | Self::List(..))
+    }
+
     pub(in super::super) fn sequence(self) -> Run<V> {
         match self {
-            Self::List(..) => Ok(self),
+            _ if self.is_list() => Ok(self),
             Self::Struct(data, _) => {
                 let fields = data.layout.traversal.as_ref().ok_or(Invalid)?;
                 Ok(Self::flat(
@@ -39,6 +43,8 @@ impl V {
         match self {
             Self::Struct(data, _) => Ok(data.fields.len()),
             Self::Tuple(xs, _) => Ok(xs.len()),
+            Self::Empty => Ok(0),
+            Self::ShotList(_) => Ok(1),
             Self::List(skip, data) => Ok(data.len() - *skip as usize),
             _ => Err(Invalid),
         }
@@ -48,6 +54,7 @@ impl V {
         match self {
             Self::Struct(data, _) => data.fields.get(pos).cloned().ok_or(Invalid),
             Self::Tuple(xs, _) => xs.get(pos).cloned().ok_or(Invalid),
+            Self::ShotList(k) if pos == 0 => Ok(Self::Resume(k.clone())),
             Self::List(skip, data) => data.get((*skip as usize).checked_add(pos).ok_or(Invalid)?),
             _ => Err(Invalid),
         }
@@ -81,8 +88,16 @@ impl V {
             }
             (Projection::Item(i), x) => x.at(*i),
             (Projection::FromEnd(n), x) => x.at(x.len()?.checked_sub(*n).ok_or(Invalid)?),
+            (Projection::Rest(0, 0), x) if x.is_list() => Ok(x),
+            // In particular [k, ..rest] must not retain a hidden
+            // reference to k inside a logically empty rest.
+            (Projection::Rest(start, end), x)
+                if x.is_list() && start.checked_add(*end) == Some(x.len()?) =>
+            {
+                Ok(Self::Empty)
+            }
             (Projection::Rest(start, end), Self::List(skip, xs)) => {
-                let start = skip as usize + start;
+                let start = (skip as usize).checked_add(*start).ok_or(Invalid)?;
                 let end = xs.len().checked_sub(*end).ok_or(Invalid)?;
                 if end < start {
                     return Err(Invalid);
@@ -131,6 +146,9 @@ impl V {
     }
 
     pub(in super::super) fn single(item: V) -> Self {
+        if let Self::Resume(k) = item {
+            return Self::ShotList(k);
+        }
         let kind = Elements::of(&item);
         Self::List(0, Rc::new(Sequence::One(item, kind)))
     }
@@ -142,8 +160,14 @@ impl V {
     // Recover unique storage on a dead intermediate. A retained version
     // (e.g. on a second resumption) continues to point at the old deque.
     pub(in super::super) fn into_flat(self) -> Run<(VecDeque<V>, Elements)> {
-        let Self::List(skip, items) = self else {
-            return Err(Invalid);
+        let (skip, items) = match self {
+            Self::Empty => return Ok((VecDeque::new(), Elements::Plain)),
+            Self::ShotList(k) => {
+                let kind = Elements::Shots(k.source);
+                return Ok((VecDeque::from([Self::Resume(k)]), kind));
+            }
+            Self::List(skip, items) => (skip, items),
+            _ => return Err(Invalid),
         };
         let skip = skip as usize;
         match Rc::try_unwrap(items) {
@@ -291,8 +315,7 @@ impl V {
                 let fields = data.layout.traversal.as_ref().ok_or(Invalid)?;
                 Ok(fields.get(i).map(|&j| data.fields[j].clone()))
             }
-            Self::List(..) if i < self.len()? => self.at(i).map(Some),
-            Self::List(..) => Ok(None),
+            _ if self.is_list() => (i < self.len()?).then(|| self.at(i)).transpose(),
             Self::Range(span) => {
                 if let Ok(first) = i64::try_from(&span.first)
                     && let Ok(delta) = i64::try_from(i)
