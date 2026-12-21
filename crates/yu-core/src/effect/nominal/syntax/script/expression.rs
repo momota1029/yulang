@@ -13,8 +13,40 @@ pub(super) enum Chain {
     Group(condition::SavedGroup),
     Application {
         nodes: Box<[Node]>,
-        primitive: std::cell::Cell<Option<(Option<usize>, Primitive)>>,
+        primitive: std::cell::OnceCell<Box<PrimitivePlan>>,
     },
+}
+
+pub(super) struct PrimitivePlan {
+    position: Option<usize>,
+    op: Primitive,
+    names: Option<Box<[NameArgument]>>,
+}
+
+// Reuse only the operand syntax that the ordinary application already
+// resolved. Both representation sites and callback protection still run.
+pub(super) struct NameArgument {
+    chain: Node,
+    name: Node,
+}
+
+impl NameArgument {
+    fn read(d: &Driver<'_>, arg: &Node) -> Option<Self> {
+        let chain = single(arg).ok()?;
+        let Chain::Application { nodes, .. } = &**d.chains.get(&chain)? else {
+            return None;
+        };
+        let [name] = &**nodes else { return None };
+        (name.kind() == K::IdentifierExpression).then(|| Self {
+            chain,
+            name: name.clone(),
+        })
+    }
+
+    pub(super) fn evaluate(&self, d: &mut Driver<'_>, env: &mut Env) -> Check<Data> {
+        let value = d.apply(env, std::slice::from_ref(&self.name), &self.chain)?;
+        Ok(d.at_representation(env, &self.chain, value).protected(env))
+    }
 }
 
 // The head may be a module or a constructor. Keep the spelling borrowed
@@ -133,9 +165,13 @@ impl Driver<'_> {
                     return match &*chain {
                         Chain::Group(group) => self.group(env, group, n),
                         Chain::Application { nodes, primitive } => match primitive.get() {
-                            Some((position, op)) if position == env.position => {
-                                self.primitive_builtin(env, op, &mut &nodes[2..], n)
-                            }
+                            Some(plan) if plan.position == env.position => self.primitive_builtin(
+                                env,
+                                plan.op,
+                                &mut &nodes[2..],
+                                n,
+                                plan.names.as_deref(),
+                            ),
                             _ => self.apply(env, nodes, n),
                         },
                     };
@@ -729,7 +765,7 @@ impl Driver<'_> {
         } else if name == "builtin"
             && let Some(op) = self.resolve_primitive(&path, first)
         {
-            let value = self.primitive_builtin(env, op, &mut rest, site)?;
+            let value = self.primitive_builtin(env, op, &mut rest, site, None)?;
             // Only after normal path resolution and full consumption.
             // A subexpression, receiver selection or trailing application
             // must still go through the whole application on its next use.
@@ -742,7 +778,16 @@ impl Driver<'_> {
                 && nodes.len() == tail.len() + 1
                 && tail[1..].iter().all(|n| n.kind() == K::MlArgument)
             {
-                primitive.set(Some((env.position, op)));
+                primitive.get_or_init(|| {
+                    Box::new(PrimitivePlan {
+                        position: env.position,
+                        op,
+                        names: tail[1..]
+                            .iter()
+                            .map(|arg| NameArgument::read(self, arg))
+                            .collect(),
+                    })
+                });
             }
             value
         } else if let Some(spec) = self

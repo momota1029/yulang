@@ -581,6 +581,7 @@ impl Driver<'_> {
         op: Primitive,
         rest: &mut &[Node],
         site: &Node,
+        names: Option<&[expression::NameArgument]>,
     ) -> Check<Data> {
         // §3.3. A strict primitive consumes positional arguments in order.
         // A single C tail can span several inputs, or just a prefix of them.
@@ -594,7 +595,10 @@ impl Driver<'_> {
                 group = Some(call.children().peekable());
                 *rest = tail;
             }
-            let value = if let Some(items) = &mut group {
+            let value = if let Some(names) = names {
+                *rest = &rest[1..];
+                names[index].evaluate(self, env)?
+            } else if let Some(items) = &mut group {
                 let item = items.next();
                 if items.peek().is_none() {
                     group = None;

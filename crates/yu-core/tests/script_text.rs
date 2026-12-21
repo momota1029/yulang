@@ -1005,3 +1005,11 @@ my leading s = (builtin::str_trim s).starts_with "猫"
 (n "x", n "猫a", leading " 猫", leading " 犬")"#;
     assert_eq!(run(source).0, ["(5, 6, true, false)"]);
 }
+
+#[test]
+fn repeated_primitive_operands_use_each_receiver_and_partial_argument() {
+    let source = r#"my first = " 猫や犬 ".trim.starts_with
+my second = " 犬や猫 ".trim.starts_with
+(first "猫", second "猫", first "犬", second "犬")"#;
+    assert_eq!(run(source).0, ["(true, false, false, true)"]);
+}
