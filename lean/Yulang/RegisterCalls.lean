@@ -318,6 +318,22 @@ theorem compose_adapter {D E F : Type} (f : A → B) (g : B → C)
   funext x
   exact compose_view h j (call (g (f x)))
 
+-- §3.6. Both spellings of an optional branch can suspend in the
+-- condition. Each reply selects a body independently.
+def optional (test : Trace n Key Atom Bool) (body : Trace n Key Atom A) :=
+  thenDo test (fun b => if b then onReturn some body else done none)
+
+theorem optional_skip (body : Trace n Key Atom A) :
+    optional (done false) body = done none := rfl
+
+theorem optional_body (body : Trace n Key Atom A) :
+    optional (done true) body = onReturn some body := rfl
+
+theorem optional_request (key : Directed.Occurrence n Key)
+    (v : Atom) (k : Atom → Trace n Key Atom Bool) (body : Trace n Key Atom A) :
+    optional (.request key v k) body =
+      .request key v (fun reply => optional (k reply) body) := rfl
+
 end Callbacks
 
 end Yulang.RegisterCalls
