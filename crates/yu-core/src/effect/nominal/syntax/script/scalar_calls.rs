@@ -15,7 +15,13 @@ pub(super) struct Cache {
     // A fixed argument never evicts the layout for all-variable calls.
     // Keep just one literal layout per body and numeric mode, regardless
     // of the number or size of the different values seen at call sites.
-    bodies: rustc_hash::FxHashMap<(Node, Layout, bool), Option<Rc<Body>>>,
+    bodies: rustc_hash::FxHashMap<(Node, Layout, bool), Entry>,
+}
+
+enum Entry {
+    First(Inputs),
+    Ready(Rc<Body>),
+    Unsupported,
 }
 
 pub(super) enum Action {
@@ -83,24 +89,42 @@ impl Driver<'_> {
             return ordinary;
         };
         let key = (f.body.clone(), layout, local.numeric.is_some());
-        if let Some(cached) = self.scalar_calls.bodies.get(&key) {
-            let Some(b) = cached else {
-                return ordinary;
-            };
-            if b.numeric != local.numeric {
-                return ordinary;
-            }
-            // A deeper expansion has to pass with_call's limit itself.
-            if self.depth <= b.depth {
+        let inputs = match self.scalar_calls.bodies.get(&key) {
+            Some(Entry::Unsupported) => return ordinary,
+            Some(Entry::Ready(b)) => {
+                if b.numeric != local.numeric {
+                    return ordinary;
+                }
                 let Some(sources) = b.inputs.sources(local) else {
                     return ordinary;
                 };
-                let b = Rc::clone(b);
-                return Action::Reuse(b.emit(self, &sources));
+                // A deeper expansion has to pass with_call's limit itself.
+                if self.depth <= b.depth {
+                    let b = Rc::clone(b);
+                    return Action::Reuse(b.emit(self, &sources));
+                }
+                Inputs::new(local, layout)
             }
-        }
-
-        let Some(inputs) = Inputs::new(local, layout) else {
+            Some(Entry::First(inputs)) => {
+                if inputs.sources(local).is_none() {
+                    return ordinary;
+                }
+                let Some(Entry::First(inputs)) = self.scalar_calls.bodies.remove(&key) else {
+                    unreachable!()
+                };
+                Some(inputs)
+            }
+            None if layout == Layout::Fixed => {
+                // When every call has a different literal, even a single
+                // speculative input copy and result transfer are wasted.
+                if let Some(inputs) = Inputs::new(local, layout) {
+                    self.scalar_calls.bodies.insert(key, Entry::First(inputs));
+                }
+                return ordinary;
+            }
+            None => Inputs::new(local, layout),
+        };
+        let Some(inputs) = inputs else {
             return ordinary;
         };
         let input = self.cells.len();
@@ -125,7 +149,8 @@ impl Start {
             Some(b) if matches!(b.code, Code::Shared(_)) => b.copy_out(d),
             _ => result,
         };
-        d.scalar_calls.bodies.insert(key, body.map(Rc::new));
+        let entry = body.map_or(Entry::Unsupported, |b| Entry::Ready(Rc::new(b)));
+        d.scalar_calls.bodies.insert(key, entry);
         value
     }
 
