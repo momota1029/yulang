@@ -148,6 +148,10 @@ impl Driver<'_> {
             let tail = self.depth == frame.depth + 1
                 && frame.active == self.effects.active
                 && tail_position(site, body, member);
+            #[cfg(feature = "cps-experiment")]
+            if let Some(c) = &mut self.cps {
+                c.reenter(body, tail);
+            }
             let mut staged = Vec::new();
             for name in frame.routed_callbacks.clone() {
                 let Some(Data::Closure(to)) = self.effects.tails[index].initial.get(&name) else {

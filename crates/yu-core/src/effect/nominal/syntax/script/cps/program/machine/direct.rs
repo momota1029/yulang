@@ -112,26 +112,26 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     function: Src::Function(id),
                     args,
                     tail,
+                    edge,
                 } => {
                     let callee = &self.p.functions[id as usize];
-                    if args.count as usize != callee.arity
+                    if edge == Edge::Conditional
+                        || args.count as usize != callee.arity
                         || callee.delayed != 0
                         || matches!(callee.entry, Entry::Primitive(_))
                     {
                         break;
                     }
-                    let cost = if callee.poly.is_some() {
-                        // Abstract arguments are dropped by the full entry.
-                        if callee.erased != 0 {
-                            break;
-                        }
-                        let Word::Function(caller) = regs[base] else {
-                            break;
-                        };
-                        callee.cost(self.p, Some(caller), tail)
-                    } else {
-                        usize::from(callee.charged)
-                    };
+                    // Abstract arguments must be dropped by the full entry.
+                    if callee.erased != 0 {
+                        break;
+                    }
+                    let (cost, root) = callee.enter(
+                        self.p,
+                        id,
+                        self.calls.last().map(|r| r.root),
+                        CallMode { tail, edge },
+                    );
                     if self.used > self.depth - cost {
                         return Err(RuntimeError::Depth);
                     }
@@ -165,10 +165,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     }
                     self.used += cost;
                     if tail {
-                        self.calls.last_mut().ok_or(Invalid)?.cost += cost;
+                        let frame = self.calls.last_mut().ok_or(Invalid)?;
+                        frame.cost += cost;
+                        frame.root = root;
                     } else {
                         self.calls.push(Return {
                             width: dest,
+                            root,
                             pc: pc + 1,
                             cost,
                             boundaries: 0,

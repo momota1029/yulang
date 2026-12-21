@@ -248,11 +248,9 @@ impl Compiler<'_> {
                     } else {
                         let id = self.reserve(&def.params);
                         if let Some(&mask) = self.facts.erased.get(&def.body) {
-                            let f = &mut self.p.functions[id as usize];
-                            f.poly = Some(id as usize);
-                            f.erased = mask;
+                            self.p.functions[id as usize].erased = mask;
                         }
-                        if !self.facts.methods.is_empty() {
+                        if !self.facts.methods.is_empty() || !self.facts.targets.is_empty() {
                             self.dictionaries.definitions.insert(def.body.clone(), id);
                         }
                         items.push(Item::Function(id, def));
@@ -422,7 +420,8 @@ impl Compiler<'_> {
             records,
             grants,
             charged: false,
-            poly: None,
+            depth: Depth::Closed,
+            group: 0,
             erased: 0,
             single_force: false,
             entry: Entry::Code,
@@ -445,7 +444,16 @@ impl Compiler<'_> {
         ty: Option<Shape>,
         d: usize,
     ) -> Check<Src> {
-        let f = &self.p.functions[id as usize];
+        let f = &mut self.p.functions[id as usize];
+        if params.is_empty() && self.facts.replies.contains(body) {
+            f.depth = Depth::Reply;
+        } else if self.facts.jumps.contains(body) {
+            f.depth = Depth::Shared;
+        } else if self.facts.separate.contains(body) {
+            f.depth = Depth::Separate;
+        } else if let Some(&open) = self.facts.open.get(body) {
+            f.depth = Depth::Open(open);
+        }
         if let Some(next) = f.next {
             let (head, rest) = params.split_at(f.arity);
             self.function_code(id, head, local_name, None, d, |c| {

@@ -780,5 +780,8 @@ mod errors;
 #[path = "cps_runtime/control.rs"]
 mod control;
 
+#[path = "cps_runtime/depth.rs"]
+mod depth;
+
 #[path = "cps_runtime/references.rs"]
 mod references;

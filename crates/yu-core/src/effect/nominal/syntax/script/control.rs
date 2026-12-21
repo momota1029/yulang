@@ -280,6 +280,12 @@ impl Driver<'_> {
                     return self.caller_case(env, subject, &case.block, covered);
                 }
             };
+            #[cfg(feature = "cps-experiment")]
+            if let Some(c) = &mut self.cps {
+                for (_, block) in &defs {
+                    c.close_entry(block);
+                }
+            }
             let address = self.library.add_case(defs)?;
             return match subject {
                 Data::Scalar(_, arg) | Data::Inferred(arg, _) => {

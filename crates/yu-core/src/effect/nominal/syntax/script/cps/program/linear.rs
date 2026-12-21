@@ -32,6 +32,7 @@ pub(super) fn select(p: &mut Program) {
     for id in 0..p.functions.len() {
         let f = &p.functions[id];
         if f.arity == 0
+            && !matches!(f.depth, Depth::Reply)
             && let Some(x) = reply(p, f.pc)
         {
             p.functions[id].entry = Entry::Reply(x);
@@ -99,6 +100,7 @@ fn reply(p: &Program, pc: usize) -> Option<Src> {
         function: Src::CapturedShot(0) | Src::Up(0),
         args,
         tail: true,
+        edge: Edge::Ordinary,
         ..
     } = call
     else {
@@ -281,6 +283,7 @@ impl Builder<'_> {
                     function,
                     args,
                     tail: true,
+                    edge: Edge::Ordinary,
                     ..
                 } => return Some((read(function)?, actuals(args)?)),
                 _ => return None,

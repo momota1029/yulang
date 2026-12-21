@@ -77,9 +77,7 @@ pub(super) fn script(lib: &Prelude, root: &Node, facts: &Facts) -> Check<Program
     let components = crate::recursive::graph::partition(&c.edges, std::iter::empty());
     for (i, fun) in c.p.functions.iter_mut().enumerate() {
         let group = &components.members[components.index[i]];
-        if fun.poly.is_some() {
-            fun.poly = Some(components.index[i]);
-        }
+        fun.group = components.index[i];
         // A delayed handler is a control delimiter. Reinstalling it
         // does not consume a closed scalar recursion level.
         fun.charged =
@@ -340,6 +338,7 @@ impl Compiler<'_> {
                 function,
                 args,
                 tail: false,
+                edge: Edge::Ordinary,
             },
         )
     }

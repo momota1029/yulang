@@ -20,6 +20,9 @@ mod transfer;
 struct Return {
     pc: usize,
     width: u32,
+    // The first open entry of the current recursive group survives
+    // tail transfers and is copied with any suspended return.
+    root: u32,
     cost: usize,
     boundaries: usize,
 }
@@ -286,7 +289,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         let id = cmp.function;
                         let start = self.regs.len();
                         self.regs.extend([V::Unit, left, right]);
-                        self.enter(dst, V::Function(id), id, start, self.boundaries, false)?;
+                        self.enter(
+                            dst,
+                            V::Function(id),
+                            id,
+                            start,
+                            self.boundaries,
+                            CallMode::default(),
+                        )?;
                         continue;
                     }
                     if TRACE && matches!(op, Arithmetic::Add) {
@@ -327,7 +337,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     let value = self.read(x)?;
                     match (delayed, ready) {
                         (true, true) => self.write(dst, V::Ready(Rc::new(value))),
-                        (false, false) => self.call(dst, value, Args::default(), false)?,
+                        (false, false) => {
+                            self.call(dst, value, Args::default(), CallMode::default())?
+                        }
                         _ => self.write(dst, value),
                     }
                 }
@@ -336,9 +348,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     function,
                     args,
                     tail,
+                    edge,
                 } => {
                     let callee = self.read(function)?;
-                    self.call(dest, callee, args, tail)?;
+                    self.call(dest, callee, args, CallMode { tail, edge })?;
                 }
                 Return(x) => self.returned(self.read(x)?)?,
                 Enter(table, width) => self.install(table, width),

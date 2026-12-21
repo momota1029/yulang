@@ -370,6 +370,13 @@ impl Driver<'_> {
                 self.rebind(dest, value, &mut args, env, site)?;
             }
             let (reply, begin) = self.reply(env, k, call.argument, site)?;
+            #[cfg(feature = "cps-experiment")]
+            if begin.is_some()
+                && let Some(c) = &mut self.cps
+                && let Some(Action::Argument(node)) = &action
+            {
+                c.reply(node);
+            }
             let install = reply::Install {
                 args: args.into(),
                 begin,

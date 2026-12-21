@@ -18,11 +18,18 @@ pub(in super::super) struct Capture {
     pub(in super::super) pins: FxHashMap<usize, Base>,
 }
 
+#[derive(Default, Clone, Copy, Debug)]
+pub(super) struct Reentry {
+    pub jump: bool,
+    pub invoke: bool,
+}
+
 pub(super) struct Visit {
     pub owner: Node,
     pub call: Node,
     pub parent: Option<usize>,
     pub method: bool,
+    invoke: bool,
 }
 
 pub(super) struct MethodUses {
@@ -33,6 +40,14 @@ pub(super) struct MethodUses {
 #[derive(Default)]
 pub(in super::super) struct Facts {
     pub(super) visits: Vec<Visit>,
+    pub(super) opening: rustc_hash::FxHashSet<Node>,
+    pub(super) targets: FxHashMap<Node, rustc_hash::FxHashSet<Node>>,
+    pub(super) returning: rustc_hash::FxHashSet<Node>,
+    pub(super) scalar: rustc_hash::FxHashSet<Node>,
+    pub(super) open: FxHashMap<Node, Reentry>,
+    pub(super) separate: rustc_hash::FxHashSet<Node>,
+    pub(super) replies: rustc_hash::FxHashSet<Node>,
+    pub(super) jumps: rustc_hash::FxHashSet<Node>,
     pub(super) methods: FxHashMap<Node, MethodUses>,
     pub(super) flow: bool,
     pub(super) custom_reads: rustc_hash::FxHashSet<Node>,
@@ -105,13 +120,45 @@ impl Capture {
     // Parent indices precede children, including descending instances
     // of a prerequisite that call the very same method body.
     pub(in super::super) fn enter(&mut self, owner: &Node, call: &Node, method: bool) {
+        self.facts.open.entry(owner.clone()).or_default();
         let parent = self.active.replace(self.facts.visits.len());
         self.facts.visits.push(Visit {
             owner: owner.clone(),
             call: call.clone(),
             parent,
             method,
+            invoke: false,
         });
+    }
+
+    pub(in super::super) fn reenter(&mut self, body: &Node, tail: bool) {
+        let edge = self.facts.open.entry(body.clone()).or_default();
+        edge.jump |= tail;
+        edge.invoke |= !tail;
+        if let Some(i) = self.active {
+            self.facts.visits[i].invoke |= !tail;
+        }
+    }
+
+    pub(in super::super) fn dispatch(&mut self, site: &Node) {
+        self.facts.opening.insert(site.clone());
+    }
+
+    pub(in super::super) fn returned(&mut self, site: &Node) {
+        self.facts.returning.insert(site.clone());
+    }
+    pub(in super::super) fn scalar(&mut self, site: &Node) {
+        self.facts.scalar.insert(site.clone());
+    }
+
+    pub(in super::super) fn close_entry(&mut self, body: &Node) {
+        self.facts.separate.insert(body.clone());
+    }
+    pub(in super::super) fn reply(&mut self, body: &Node) {
+        self.facts.replies.insert(body.clone());
+    }
+    pub(in super::super) fn shared_jump(&mut self, body: &Node) {
+        self.facts.jumps.insert(body.clone());
     }
 
     pub(in super::super) fn leave(&mut self) {
@@ -309,6 +356,28 @@ impl Capture {
         let mut capture = *d.cps.take().expect("checked source inspection");
         let facts = &mut capture.facts;
         facts.flow = d.loops.is_some();
+        for v in &facts.visits {
+            if v.invoke {
+                facts
+                    .targets
+                    .entry(v.call.clone())
+                    .or_default()
+                    .insert(v.owner.clone());
+                facts.returning.insert(v.call.clone());
+            }
+        }
+        for v in &facts.visits {
+            if !v.invoke {
+                facts.returning.remove(&v.call);
+                if let Some(targets) = facts.targets.get_mut(&v.call) {
+                    targets.remove(&v.owner);
+                }
+            }
+            facts.scalar.remove(&v.call);
+        }
+        facts
+            .targets
+            .retain(|site, targets| !targets.is_empty() && !facts.returning.contains(site));
         facts
             .methods
             .retain(|site, _| facts.selections.get(site) == Some(&Selection::Mixed));
@@ -323,6 +392,9 @@ impl Capture {
                     {
                         erased |= 1u64 << i;
                     }
+                }
+                if scheme.entry.get().is_some() {
+                    facts.separate.insert(f.body.clone());
                 }
                 facts.erased.insert(f.body.clone(), erased);
             }

@@ -543,4 +543,25 @@ theorem relay_nested_dictionary (caller saved : List (List (List α)))
   rw [relay_dictionary caller saved outer base via inner bound link]
   rfl
 
+-- A lowered open loop marks the edges which require a pending
+-- return. A transfer to another member or a direct jump can leave
+-- the budget untouched. Counts are independent of frame reuse.
+def openDepth (left : Nat) : List Bool → Option Nat
+  | [] => some left
+  | false :: rest => openDepth left rest
+  | true :: rest => if left ≤ 1 then none else openDepth (left - 1) rest
+
+theorem open_depth (left : Nat) (edges : List Bool) :
+    openDepth left edges = descend left (edges.count true) := by
+  induction edges generalizing left with
+  | nil => rfl
+  | cons e rest ih =>
+      cases e <;> simp [openDepth, descend, ih]
+
+theorem open_restore (left rest : Nat) (edges : List Bool) (positive : 0 < left)
+    (ok : openDepth left edges = some rest) :
+    rest + edges.count true = left := by
+  rw [open_depth] at ok
+  exact restore_depth left _ rest positive ok
+
 end Yulang.RegisterCalls

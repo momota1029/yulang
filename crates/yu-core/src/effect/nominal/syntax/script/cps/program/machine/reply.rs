@@ -7,7 +7,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let Some(V::Closure(job)) = self.regs.get(start) else {
             return Ok(0);
         };
-        if self.p.functions[job.function as usize].arity != 0 {
+        if !matches!(self.p.functions[job.function as usize].depth, Depth::Reply) {
             return Ok(0);
         }
         let waiting = job
@@ -19,7 +19,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             })
             .max()
             .unwrap_or(0);
-        if waiting > self.depth - self.used {
+        // The active reply already contributes one through its return.
+        if waiting.saturating_sub(1) > self.depth - self.used {
             return Err(RuntimeError::Depth);
         }
         Ok(waiting)

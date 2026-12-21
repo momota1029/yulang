@@ -570,6 +570,10 @@ impl Driver<'_> {
                 && f.inferred.get().is_some_and(|s| s.has_arithmetic_inputs()))
             && let Data::Scalar(_, e) | Data::Inferred(e, _) = &arg
         {
+            #[cfg(feature = "cps-experiment")]
+            if let Some(c) = &mut self.cps {
+                c.scalar(site);
+            }
             let address = self.library.activate(entry)?;
             return Ok(self.inferred(Expr::Call(address, Box::new(e.clone()))));
         }

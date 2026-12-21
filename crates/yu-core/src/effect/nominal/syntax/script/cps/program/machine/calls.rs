@@ -3,7 +3,8 @@
 use super::*;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn call(&mut self, dest: u32, mut f: V, args: Args, tail: bool) -> Run<()> {
+    pub(super) fn call(&mut self, dest: u32, mut f: V, args: Args, mode: CallMode) -> Run<()> {
+        let tail = mode.tail;
         let start = self.regs.len();
         self.regs.push(V::Unit);
         for &src in args.slice(self.p) {
@@ -12,14 +13,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let boundary = self.boundaries;
         loop {
             match f {
-                V::Function(id) => return self.enter(dest, f, id, start, boundary, tail),
+                V::Function(id) => return self.enter(dest, f, id, start, boundary, mode),
                 V::Closure(ref fun) => {
                     let id = fun.function;
                     if let Some(edge) = fun.guard {
                         debug_assert_eq!(args.count, 0);
                         self.push(Mark::Cross(edge, 1, 1));
                     }
-                    return self.enter(dest, f, id, start, boundary, tail);
+                    return self.enter(dest, f, id, start, boundary, mode);
                 }
                 V::Ready(value) if args.count == 0 => {
                     let v = self.unwind(Rc::unwrap_or_clone(value), self.boundaries - boundary)?;
@@ -73,8 +74,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         id: u32,
         start: usize,
         boundary: usize,
-        tail: bool,
+        mode: CallMode,
     ) -> Run<()> {
+        let mut mode = mode;
+        if mode.edge == Edge::Conditional && self.p.reentries.contains(&(self.pc, id)) {
+            mode.edge = Edge::Invoke;
+        }
+        let tail = mode.tail;
         let fun = &self.p.functions[id as usize];
         let count = self.regs.len() - start - 1;
         if count < fun.arity {
@@ -100,7 +106,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return Ok(());
         }
         let caller = self.regs.get(self.base).and_then(V::function);
-        let cost = fun.cost(self.p, caller, tail);
+        let (cost, root) = fun.enter(self.p, id, self.calls.last().map(|r| r.root), mode);
         if self.used > self.depth - cost {
             return Err(RuntimeError::Depth);
         }
@@ -172,6 +178,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if tail {
             let frame = self.calls.last_mut().ok_or(Invalid)?;
             frame.cost += cost;
+            frame.root = root;
             frame.boundaries += boundaries;
             if TRACE {
                 self.report.tails += 1
@@ -180,6 +187,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.calls.push(Return {
                 pc: self.pc,
                 width: dest,
+                root,
                 cost,
                 boundaries,
             });

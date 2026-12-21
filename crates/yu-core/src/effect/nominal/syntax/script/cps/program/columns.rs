@@ -162,6 +162,7 @@ impl Builder<'_> {
     fn apply(&mut self, id: u32, slots: Slots) -> Option<Input> {
         let f = &self.p.functions[id as usize];
         if f.charged
+            || matches!(f.depth, Depth::Separate | Depth::Reply | Depth::Shared)
             || f.delayed != 0
             || f.arity != slots.len()
             || matches!(f.entry, Entry::Primitive(_))
@@ -203,6 +204,7 @@ impl Builder<'_> {
                     dest,
                     function: Src::Function(id),
                     args,
+                    edge: Edge::Ordinary,
                     ..
                 } => {
                     let inputs = args

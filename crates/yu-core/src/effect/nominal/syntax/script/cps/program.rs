@@ -29,6 +29,7 @@ pub struct Program {
     transfers: Vec<linear::Transfer>,
     constants: Vec<Value>,
     functions: Vec<Function>,
+    reentries: rustc_hash::FxHashSet<(usize, u32)>,
     globals: usize,
     parents: Vec<u64>,
     permissions: Vec<Permission>,
@@ -175,6 +176,36 @@ enum Entry {
     Reply(Src),
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Edge {
+    #[default]
+    Ordinary,
+    Invoke,
+    Dispatch,
+    Conditional,
+    Scalar,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct CallMode {
+    tail: bool,
+    edge: Edge,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Depth {
+    // Each recursive scalar entry, including tail calls.
+    Closed,
+    // Lifted scalar cases and ordinary shared bodies.
+    Separate,
+    // The reply expression can itself be intercepted.
+    Reply,
+    // A shared body that can jump to itself with a live result.
+    Shared,
+    // The checker identified an open loop and its forms of re-entry.
+    Open(super::facts::Reentry),
+}
+
 #[derive(Debug)]
 struct Function {
     pc: usize,
@@ -182,7 +213,8 @@ struct Function {
     delayed: u64,
     records: u64,
     charged: bool,
-    poly: Option<usize>,
+    group: usize,
+    depth: Depth,
     erased: u64,
     single_force: bool,
     entry: Entry,
@@ -192,15 +224,40 @@ struct Function {
 }
 
 impl Function {
-    fn cost(&self, p: &Program, caller: Option<u32>, tail: bool) -> usize {
-        if tail
-            && let Some(group) = self.poly
-            && let Some(id) = caller
-            && p.functions[id as usize].poly == Some(group)
-        {
-            return 0;
+    fn enter(&self, p: &Program, id: u32, root: Option<u32>, mode: CallMode) -> (usize, u32) {
+        // A call from a closed scalar body stays in that representation
+        // throughout its closed dependencies. An open instance of the
+        // same source function still uses its own depth convention.
+        const SCALAR: u32 = u32::MAX;
+        if mode.edge == Edge::Scalar || root == Some(SCALAR) {
+            return (1, SCALAR);
         }
-        usize::from(self.charged)
+        // For an escaped function, the first invocation can itself be
+        // the source site used for all later recursive invocations.
+        const DISPATCH: u32 = u32::MAX - 1;
+        if mode.edge == Edge::Dispatch {
+            return (usize::from(root == Some(DISPATCH)), DISPATCH);
+        }
+        if mode.edge == Edge::Invoke {
+            return (1, id);
+        }
+        let tail = mode.tail;
+        if self.charged && matches!(self.depth, Depth::Closed) {
+            return (1, id);
+        }
+        match self.depth {
+            Depth::Shared => return (usize::from(!tail || root != Some(id)), id),
+            Depth::Separate | Depth::Reply => return (1, id),
+            _ => (),
+        }
+        let parent = root.filter(|&r| r != DISPATCH && p.functions[r as usize].group == self.group);
+        let root = parent.unwrap_or(id);
+        let charge = self.charged
+            && match self.depth {
+                Depth::Closed | Depth::Shared | Depth::Separate | Depth::Reply => true,
+                Depth::Open(edge) => parent == Some(id) && edge.invoke && (!tail || !edge.jump),
+            };
+        (usize::from(charge), root)
     }
 }
 
@@ -319,6 +376,7 @@ enum Instr {
         function: Src,
         args: Args,
         tail: bool,
+        edge: Edge,
     },
     Return(Src),
     Enter(usize, u32),

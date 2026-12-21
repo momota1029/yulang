@@ -301,6 +301,7 @@ impl Compiler<'_> {
                 let method = self.dictionary_entry(site, None)?;
                 let count = expr::application_length(args);
                 let value = self.apply_with(dst, method, Some(x), &args[..count], d)?;
+                self.mark_edge(site);
                 return Ok(Some((value, count)));
             }
             Some(Selection::Mixed | Selection::Effect(_)) => return Err(unsupported(site)),
@@ -375,6 +376,7 @@ impl Compiler<'_> {
         self.dependency(id);
         let count = expr::application_length(args);
         let value = self.apply_with(dst, Src::Function(id), Some(x), &args[..count], d)?;
+        self.mark_edge(site);
         Ok(Some((value, count)))
     }
 }

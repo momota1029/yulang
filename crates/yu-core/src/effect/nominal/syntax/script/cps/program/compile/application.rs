@@ -10,6 +10,38 @@ impl Compiler<'_> {
         self.apply_with(dst, f, None, tails, d)
     }
 
+    // Attach the source decision to the saturated call, after all
+    // actuals have been evaluated. The same site may admit several
+    // invocations, in which case runtime entry information decides.
+    pub(super) fn mark_edge(&mut self, site: &Node) {
+        let next = self.p.code.len();
+        if let Some(Instr::Call { edge, .. }) = self.p.code.last_mut() {
+            if self.facts.returning.contains(site) {
+                *edge = if self.facts.opening.contains(site) {
+                    Edge::Dispatch
+                } else {
+                    Edge::Invoke
+                };
+            }
+            if let Some(targets) = self.facts.targets.get(site) {
+                for body in targets {
+                    if let Some(&id) = self
+                        .dictionaries
+                        .definitions
+                        .get(body)
+                        .or_else(|| self.members.entries.get(body))
+                    {
+                        self.p.reentries.insert((next, id));
+                        *edge = Edge::Conditional;
+                    }
+                }
+            }
+            if self.facts.scalar.contains(site) {
+                *edge = Edge::Scalar;
+            }
+        }
+    }
+
     pub(super) fn apply_with(
         &mut self,
         dst: u32,
@@ -102,10 +134,15 @@ impl Compiler<'_> {
                 call.supply(self, dst, Some(node), d)?;
             }
         }
-        if !call.args.is_empty() {
-            return Ok(self.call(dst, call.f, &call.args));
+        let result = if !call.args.is_empty() {
+            self.call(dst, call.f, &call.args)
+        } else {
+            call.f
+        };
+        if let Some(site) = tails.last() {
+            self.mark_edge(site);
         }
-        Ok(self.place(dst, call.f))
+        Ok(self.place(dst, result))
     }
 }
 

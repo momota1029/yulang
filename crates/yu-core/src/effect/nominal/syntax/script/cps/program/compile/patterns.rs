@@ -27,11 +27,16 @@ impl Compiler<'_> {
         }
         let dst = self.top;
         let x = self.expr(&case.subject, d)?;
-        if let Some(label) = case.label {
-            let name = labels::name(&label).ok_or_else(|| unsupported(&label))?;
+        if case.label.is_some() || self.facts.separate.contains(&case.block) {
+            let name = case
+                .label
+                .as_ref()
+                .map(|n| labels::name(n).ok_or_else(|| unsupported(n)))
+                .transpose()?;
             let params = [bindings::Param::transparent()];
             let id = self.reserve(&params);
-            let f = self.function_code(id, &params, Some(&name), None, d, |c| {
+            self.p.functions[id as usize].depth = Depth::Separate;
+            let f = self.function_code(id, &params, name.as_deref(), None, d, |c| {
                 c.case_arms(&case.block, Src::Local(1), c.top, d + 1)
             })?;
             Ok(self.call(dst, f, &[x]))
