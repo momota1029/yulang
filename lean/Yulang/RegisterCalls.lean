@@ -336,4 +336,32 @@ theorem optional_request (key : Directed.Occurrence n Key)
 
 end Callbacks
 
+-- The chain int ≤ rat ≤ float can be indexed by natural numbers.
+-- Replacing a prefix of the demand with a single witness at the
+-- call boundary commutes with all remaining joins.
+def width (lower : Nat) (inputs : List Nat) := inputs.foldl Nat.max lower
+
+theorem width_raise (outer lower : Nat) (inputs : List Nat) :
+    width (max outer lower) inputs = max outer (width lower inputs) := by
+  induction inputs generalizing lower with
+  | nil => rfl
+  | cons head tail ih =>
+    change width (max (max outer lower) head) tail = max outer (width (max lower head) tail)
+    rw [Nat.max_assoc, ih]
+
+theorem pass_width (outer localLower : Nat) (before after : List Nat) :
+    width (max outer localLower) (before ++ after) =
+      width (max (width outer before) localLower) after := by
+  unfold width
+  rw [List.foldl_append]
+  change width (width (max outer localLower) before) after = _
+  rw [Nat.max_comm outer localLower, width_raise, Nat.max_comm localLower]
+  rfl
+
+theorem share_width (lower left right : Nat) (before after : List Nat) :
+    width (max (max lower left) right) (before ++ after) =
+      max (width (max lower left) before) (width (max lower right) after) := by
+  rw [pass_width, width_raise, width_raise lower left, width_raise lower right]
+  omega
+
 end Yulang.RegisterCalls
