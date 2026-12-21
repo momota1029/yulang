@@ -135,6 +135,73 @@ theorem called_implies_affected (compile : Source → List Interface → Interfa
       simp only [different.2] at same
       cases same
 
+namespace Demand
+
+/-!
+A key denotes an entire closed declaration group with its defining
+environment. A client may choose later reads after seeing earlier
+interfaces, including searches for an absent method. Only a miss runs
+`make`. No user initializer or effect belongs to `make`.
+-/
+variable {Key Value Answer : Type}
+
+inductive Client (Key Value Answer : Type) where
+  | done (answer : Answer)
+  | read (key : Key) (next : Value → Client Key Value Answer)
+
+def eager (make : Key → Value) : Client Key Value Answer → Answer
+  | .done answer => answer
+  | .read key next => eager make (next (make key))
+
+abbrev Table (Key Value : Type) := Key → Option Value
+
+def run [DecidableEq Key] (make : Key → Value) :
+    Client Key Value Answer → Table Key Value → Answer × List Key
+  | .done answer, _ => (answer, [])
+  | .read key next, table =>
+    match table key with
+    | some value => run make (next value) table
+    | none =>
+      let value := make key
+      let rest := run make (next value) (fun k => if k = key then some value else table k)
+      (rest.1, key :: rest.2)
+
+/-- Every adaptive client sees the eager result. A group is prepared
+at most once per sequential run and never if it was already available. -/
+theorem exact [DecidableEq Key] (make : Key → Value) (client : Client Key Value Answer)
+    (table : Table Key Value) (valid : ∀ k v, table k = some v → v = make k) :
+    (run make client table).1 = eager make client ∧
+    (run make client table).2.Nodup ∧
+    ∀ k ∈ (run make client table).2, table k = none := by
+  induction client generalizing table with
+  | done => simp [run, eager]
+  | read key next ih =>
+    simp only [run, eager]
+    cases h : table key with
+    | some value =>
+      rw [valid key value h]
+      exact ih (make key) table valid
+    | none =>
+      have rest := ih (make key) (fun k => if k = key then some (make key) else table k)
+        (by
+          intro k v eq
+          split at eq
+          · subst k
+            exact (Option.some.inj eq).symm
+          · exact valid k v eq)
+      refine ⟨rest.1, List.nodup_cons.mpr ⟨?_, rest.2.1⟩, ?_⟩
+      · intro mem
+        simpa using rest.2.2 key mem
+      · intro k mem
+        rcases List.mem_cons.mp mem with same | later
+        · exact same.symm ▸ h
+        · have miss := rest.2.2 k later
+          split at miss
+          · contradiction
+          · exact miss
+
+end Demand
+
 namespace Examples
 
 def chainDependencies : Dependencies

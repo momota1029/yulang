@@ -116,10 +116,9 @@ fn uncontested(d: &Driver<'_>, name: &str) -> bool {
         && d.attached.arithmetic(name).is_none()
         && !d.methods.keys().any(|(_, method)| method == name)
         && !d
-            .lib
-            .interfaces()
-            .get()
-            .is_some_and(|all| all.values().any(|ts| ts.methods.contains_key(name)))
+            .interfaces
+            .as_ref()
+            .is_some_and(|all| all.has_method(name))
         && !d.effects.catalog.has_method(name)
 }
 

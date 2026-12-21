@@ -594,6 +594,7 @@ impl Prelude {
                 })
         };
         let mut d = self.script_driver(imports)?;
+        d.interfaces = text::Lookup::new(self);
         if matches!(report, Some(Inspection::Cps(_))) {
             d.cps = Some(Box::default());
         }
@@ -1142,6 +1143,9 @@ impl Prelude {
             Some(Inspection::Public(types)) => Some(types),
             None => None,
         };
+        if let Some(interfaces) = d.interfaces.take() {
+            interfaces.finish()?;
+        }
         let links = crate::recursive::branch::Links {
             equal: d.weak.ties,
             flow,
@@ -1323,6 +1327,7 @@ struct Driver<'a> {
     #[cfg(test)]
     method_reports: Vec<Box<str>>,
     lib: &'a Prelude,
+    interfaces: Option<text::Lookup<'a>>,
     library: super::branch::recursion::Library,
     types: super::declarations::Scope,
     link: Option<&'a super::modules::Link>,

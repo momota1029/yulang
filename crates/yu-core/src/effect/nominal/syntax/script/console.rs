@@ -6,6 +6,7 @@ impl Prelude {
         Driver {
             cps: None,
             lib: self,
+            interfaces: None,
             #[cfg(test)]
             prerequisite_reports: Vec::new(),
             #[cfg(test)]
@@ -169,7 +170,6 @@ impl Prelude {
             return Ok(d);
         }
         let mut d = self.driver()?;
-        self.prepare_interfaces()?;
         self.open_roles(&mut d, imports)?;
         if self.standard_junction || imports("std::control::junction") {
             d.load_junction()?;

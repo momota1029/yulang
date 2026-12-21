@@ -271,9 +271,8 @@ fn complete(
     }
     names.extend(fields.iter().copied());
     if let Some(methods) = d
-        .lib
-        .interfaces()
-        .get()
+        .interfaces
+        .as_ref()
         .and_then(|all| g.companion(receiver, all))
     {
         names.extend(methods.methods.keys().map(String::as_str));

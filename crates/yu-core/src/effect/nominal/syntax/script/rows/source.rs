@@ -2472,9 +2472,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             if let Some(scheme) = self
                 .d
-                .lib
-                .interfaces()
-                .get()
+                .interfaces
+                .as_ref()
                 .and_then(|all| all.get(owner.as_str()))
                 .and_then(|ts| ts.functions.get(&name))
             {

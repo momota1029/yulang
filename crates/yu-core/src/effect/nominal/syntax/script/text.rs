@@ -157,10 +157,11 @@ pub(super) fn opaque(name: &str) -> Option<&'static str> {
 // Infer the actual Yulang wrappers in the defining environment. Only
 // schemes cross images. A missing scheme still reserves its method
 // name on a known receiver, so that it cannot become a record constraint.
-pub(in super::super) type Interfaces = HashMap<&'static str, Interface>;
+mod interfaces;
+pub(in super::super) use interfaces::Interfaces;
+pub(super) use interfaces::Lookup;
 
 pub(in super::super) struct Interface {
-    pub(super) enumeration: Option<usize>,
     pub(super) functions: HashMap<String, Arc<Scheme>>,
     pub(super) methods: HashMap<String, Option<Arc<Scheme>>>,
 }
@@ -185,53 +186,6 @@ impl Prelude {
             self.fold_contract()?;
             d.attached.open_fold();
         }
-        Ok(())
-    }
-
-    fn interface_driver(&self) -> Check<Driver<'_>> {
-        let mut driver = self.driver()?;
-        self.open_roles(&mut driver, |_| false)?;
-        Ok(driver)
-    }
-
-    pub(super) fn prepare_interfaces(&self) -> Check<()> {
-        let cache = self.interfaces();
-        if !self.standard_entry || cache.get().is_some() {
-            return Ok(());
-        }
-        let mut interfaces = Interfaces::new();
-        for (path, owner) in [
-            (LIST, "list"),
-            (RESULT, "result"),
-            ("std::data::opt", "opt"),
-            ("std::int", "int"),
-            ("std::data::range", "range"),
-        ] {
-            interfaces.insert(path, self.interface_driver()?.infer_interface(path, owner)?);
-        }
-        // str and its line view share one module and one solve. Keep
-        // the two method tables separate for receiver selection.
-        let mut strings = self.interface_driver()?;
-        strings.load_junction()?;
-        strings.load_nondet()?;
-        interfaces.insert(STRINGS, strings.infer_interface(STRINGS, "str")?);
-        for owner in [LINES, REF_LINES, STR_REF] {
-            interfaces.insert(
-                owner,
-                Interface {
-                    enumeration: None,
-                    functions: HashMap::new(),
-                    methods: strings.interface_methods(owner),
-                },
-            );
-        }
-        // path calls bytes directly. Infer both in their defining
-        // environment so their qualified references share schemes.
-        let mut text = self.interface_driver()?;
-        for (path, owner) in [("std::text::bytes", BYTES), ("std::text::path", PATH)] {
-            interfaces.insert(path, text.infer_interface(path, owner)?);
-        }
-        cache.get_or_init(|| interfaces);
         Ok(())
     }
 }
@@ -277,7 +231,6 @@ impl Driver<'_> {
             })
             .collect();
         Ok(Interface {
-            enumeration: self.lib.exports.owner(owner),
             functions,
             methods: self.interface_methods(owner),
         })
@@ -328,6 +281,7 @@ impl Driver<'_> {
         let net = matches!(module, Module::Net);
         let config = matches!(module, Module::Config);
         let root = self.lib.bundled(module)?;
+        let interface = self.interfaces.as_ref().and_then(|all| all.get(path));
         self.bundled.loaded.insert(path, root.clone());
         let mut scope = super::super::declarations::Scope::default();
         if config {
@@ -374,12 +328,7 @@ impl Driver<'_> {
                             .insert(name, value);
                         continue;
                     }
-                    if let Some(ty) = self
-                        .lib
-                        .interfaces()
-                        .get()
-                        .and_then(|all| all.get(path))
-                        .and_then(|ts| ts.functions.get(&name))
+                    if let Some(ty) = interface.and_then(|ts| ts.functions.get(&name))
                         && let Some(f) = value.row_definition()
                     {
                         let _ = f.inferred.set(ty.clone());

@@ -56,7 +56,7 @@ struct Bundled {
     fold_contract: OnceLock<HashMap<String, String>>,
     num_contract: OnceLock<()>,
     cmp_contract: OnceLock<()>,
-    interfaces: OnceLock<super::script::text::Interfaces>,
+    interfaces: super::script::text::Interfaces,
 }
 
 impl Default for Bundled {
@@ -70,7 +70,7 @@ impl Default for Bundled {
             fold_contract: OnceLock::new(),
             num_contract: OnceLock::new(),
             cmp_contract: OnceLock::new(),
-            interfaces: OnceLock::new(),
+            interfaces: Default::default(),
         }
     }
 }
@@ -248,7 +248,7 @@ impl Prelude {
         &self.modules.implicit_values
     }
 
-    pub(super) fn interfaces(&self) -> &OnceLock<super::script::text::Interfaces> {
+    pub(super) fn interfaces(&self) -> &super::script::text::Interfaces {
         &self.modules.interfaces
     }
 

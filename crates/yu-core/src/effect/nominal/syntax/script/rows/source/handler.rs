@@ -1044,10 +1044,9 @@ pub(super) fn resolve(
                 && !(d.lib.standard_entry && matches!(name.as_str(), "get" | "run" | "update"))
                 && !value_method(d, name, &dot.node)
                 && !d
-                    .lib
-                    .interfaces()
-                    .get()
-                    .is_some_and(|all| all.values().any(|ts| ts.methods.contains_key(name)))
+                    .interfaces
+                    .as_ref()
+                    .is_some_and(|all| all.has_method(name))
                 && !d.attached.projected_fields.contains(name)
                 && !d.local_library_field(name, &dot.node)
                 && !d.effects.catalog.has_method(name)
@@ -1340,7 +1339,7 @@ pub(super) fn resolve(
                 projected = true;
                 continue;
             }
-            if let Some(all) = d.lib.interfaces().get()
+            if let Some(all) = d.interfaces.as_ref()
                 && let Some(scheme) = solved
                     .companion(dot.value, all)
                     .and_then(|ts| ts.methods.get(name))
@@ -1717,7 +1716,7 @@ fn value_method(d: &Driver<'_>, name: &str, site: &Node) -> bool {
 fn ordinary_method(d: &Driver<'_>, name: &str, site: &Node) -> bool {
     d.methods.iter().any(|((owner, key), f)| {
         !matches!(owner.as_str(), "str" | "list" | "result" | "opt")
-            && (d.lib.interfaces().get().is_none() || text::opaque(owner).is_none())
+            && (d.interfaces.is_none() || text::opaque(owner).is_none())
             && key == name
             && f.visible_at(site)
     })
