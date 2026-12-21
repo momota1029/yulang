@@ -1990,6 +1990,17 @@ assert.deepEqual(recordCaseExit.types, [["pick", "int -> [out] int"]]);
 assert.deepEqual(recordCaseExit.roots, ["(1, 5)"]);
 assert.equal(recordCaseExit.stdout, "8\n8\n");
 
+const listReturn = run(`pub pick(xs:list int) = sub:
+    say 8
+    (return xs, {say 99; 9})
+my flag = 2 < 1
+my xs = if flag: [] else: [4]
+(pick xs, pick [])`);
+assert.equal(listReturn.error, null);
+assert.deepEqual(listReturn.types, [["pick", "list int -> [out] list int"]]);
+assert.deepEqual(listReturn.roots, ["([4], [])"]);
+assert.equal(listReturn.stdout, "8\n8\n");
+
 const listCaseExit = run(`pub pick(xs:list int) = sub:
     say 8
     ((case xs: [] -> return 1, _ -> return 5), {say 99; 9})

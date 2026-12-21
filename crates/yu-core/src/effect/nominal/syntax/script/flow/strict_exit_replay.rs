@@ -12,6 +12,7 @@ thread_local! {
 enum Op {
     Advance,
     ListLength,
+    ListAlias(usize, usize),
     Select(usize),
     Jump(usize),
     Unless(usize),
@@ -31,7 +32,8 @@ impl Op {
             Step::Jump(to) if *to == usize::MAX => Self::Pending,
             Step::Jump(to) => Self::Jump(*to),
             Step::Unless { target, .. } => Self::Unless(*target),
-            _ => Self::Opaque,
+            step => lists::plain_alias(step)
+                .map_or(Self::Opaque, |(to, from)| Self::ListAlias(to, from)),
         }
     }
 
@@ -39,6 +41,7 @@ impl Op {
         match self {
             Self::Advance => ".advance".into(),
             Self::ListLength => ".listLength".into(),
+            Self::ListAlias(to, from) => format!(".listAlias {to} {from}"),
             Self::Select(n) => format!(".select {n}"),
             Self::Jump(to) => format!(".jump {to}"),
             Self::Unless(to) => format!(".unless {to}"),
@@ -227,6 +230,31 @@ fn check_strict_exit_replay() {
         conditional.run(&mut Vec::new(), 128).unwrap(),
         ["((7, 9), (5, 2))"]
     );
+    WITNESSES.set(Some(Vec::new()));
+    let script = prelude.compile_script(
+        "my flag = 2 < 1\nmy xs = if flag: [] else: [4]\nsub:\n    say 8\n    (return xs, {say 99; 9})".into()
+    ).unwrap();
+    let mut traces = WITNESSES.take().unwrap();
+    assert_eq!(traces.len(), 1);
+    let mut trace = traces.pop().unwrap();
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 128).unwrap(), ["[4]"]);
+    assert_eq!(out, b"8\n");
+    trace.prepared = script
+        .steps
+        .iter()
+        .map(|op| Op::observe(op, true))
+        .collect();
+    let (pc, to, from) = (trace.entry..trace.leave)
+        .find_map(|pc| match trace.original[pc] {
+            Op::ListAlias(to, from) => Some((pc, to, from)),
+            _ => None,
+        })
+        .expect("a real list snapshot must lie inside the exit prefix");
+    assert!(matches!(trace.prepared[pc], Op::ListAlias(dst, src) if dst == to && src == from));
+    trace.emit(&mut proof, true);
+    trace.prepared[pc] = Op::ListAlias(to, from + 1);
+    trace.emit(&mut proof, false);
     check_owned_exit_cuts(&prelude, &mut proof);
     if let Some(path) = std::env::var_os("YULANG_STRICT_EXIT_REPORT") {
         std::fs::write(path, proof).unwrap();
@@ -338,6 +366,11 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
             3,
         )
     });
+    let alias_case = [(
+        "my flag = 2 < 1\nmy xs = if flag: [] else: [4]\nsub:\n    say 8\n    ((if flag: return xs else: return xs), {say 99; 9})".to_owned(),
+        "[4]",
+        2,
+    )];
     for (source, value, exits) in conditional
         .into_iter()
         .chain(cases)
@@ -345,6 +378,7 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
         .chain(record_cases)
         .chain(list_cases)
         .chain(boolean_cases)
+        .chain(alias_case)
     {
         CUTS.set(Some(Vec::new()));
         let script = prelude
@@ -375,6 +409,22 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
             })
             .expect("the conditional edge is observed");
         trace.emit(proof, true);
+        if source.contains("if flag: return xs") {
+            let (pc, to, from) = trace
+                .live
+                .iter()
+                .find_map(|&pc| match trace.code.original[pc] {
+                    Op::ListAlias(to, from) => Some((pc, to, from)),
+                    _ => None,
+                })
+                .expect("a real list snapshot lies in the cut");
+            assert!(
+                matches!(trace.code.prepared[pc], Op::ListAlias(dst, src) if dst == to && src == from)
+            );
+            let mut wrong = trace.clone();
+            wrong.code.prepared[pc] = Op::ListAlias(to, from + 1);
+            wrong.emit(proof, false);
+        }
         if source.contains("case xs:") {
             let pc = *trace
                 .live

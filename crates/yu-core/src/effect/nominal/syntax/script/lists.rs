@@ -8,6 +8,16 @@ use crate::recursive::branch::{
 };
 
 pub(super) use crate::recursive::branch::lists::RowShape;
+// An owned exit may save the existing list in the return slot.
+// This form preserves its representation and has one continuing successor.
+pub(super) fn plain_alias(step: &Step) -> Option<(usize, usize)> {
+    let Step::List(inst) = step else { return None };
+    let ListOp::Alias(from) = inst.op else {
+        return None;
+    };
+    inst.cast.is_none().then_some((inst.to, from))
+}
+
 // This scalar length read has no alternate continuing outer successor
 // and cannot be batched as a list selection.
 pub(super) fn is_length_read(step: &Step) -> bool {

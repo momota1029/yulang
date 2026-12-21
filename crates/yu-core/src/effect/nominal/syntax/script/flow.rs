@@ -412,7 +412,7 @@ impl Driver<'_> {
                     Step::Unless { target, .. } | Step::Jump(target) => {
                         entry + offset < *target && *target <= leave
                     }
-                    _ => false,
+                    step => lists::plain_alias(step).is_some(),
                 })
         {
             #[cfg(test)]
@@ -451,7 +451,11 @@ impl Driver<'_> {
                     | Step::Primitive(_) => advances_to(pc + 1),
                     Step::Unless { target, .. } => advances_to(pc + 1) && advances_to(target),
                     Step::Jump(target) => advances_to(target),
-                    ref step if lists::is_length_read(step) => advances_to(pc + 1),
+                    ref step
+                        if lists::is_length_read(step) || lists::plain_alias(step).is_some() =>
+                    {
+                        advances_to(pc + 1)
+                    }
                     _ => false,
                 }
             };
