@@ -391,11 +391,14 @@ impl Driver<'_> {
             if matches!(value, Data::Never(_)) {
                 return Ok(value);
             }
-            // The solved assignment site may carry a written numeric slot
-            // of a named generic record; patch still opens the current value.
-            let value = if let Some(base @ (Base::Rat | Base::Float)) =
-                self.representations.get(tail).copied()
-            {
+            // Use the solved site first, then a previously declared cell.
+            // Patch still reads the current value after this RHS evaluation.
+            let base = self
+                .representations
+                .get(tail)
+                .copied()
+                .or_else(|| self.written_field_center(&target, between));
+            let value = if let Some(base @ (Base::Rat | Base::Float)) = base {
                 self.reference_value(value, base, site)?
             } else {
                 value

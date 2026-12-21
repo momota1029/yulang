@@ -1387,6 +1387,52 @@ ${wrongConcreteRecordWrite.replace("pt int", "pt float").replace("false", operan
     assert.equal(run(withCast).error.message, "InconsistentTypes");
 }
 
+const structuralRecordWrite = `type measure = float
+type reading = {x:measure,y:int}
+pub revise(p:{a:reading}) = {
+    my $r = p
+    my &alias = &r
+    my before = $r
+    &alias.a.x = {say "rhs"; &r.a.y = 5; 2}
+    (before.a.x,before.a.y,$r.a.x,$r.a.y)
+}
+revise({a:{x:1.5,y:0},})`;
+const revisedStructuralRecord = run(structuralRecordWrite);
+assert.equal(revisedStructuralRecord.error, null);
+assert.deepEqual(revisedStructuralRecord.roots, ["(1.5, 0, 2.0, 5)"]);
+assert.equal(revisedStructuralRecord.stdout, "rhs\n");
+const topLevelStructuralWrite = `type reading={x:float,y:int}
+my $p:{a:reading}={a:{x:1.5,y:1},}
+my $q:{a:reading}={a:{x:3.5,y:2},}
+my $choose=true
+my &r = if $choose: &p else: &q
+&r.a.x={say "rhs"; &p.a.y=5; 2}
+($p.a.x,$p.a.y,$q.a.x,$q.a.y)`;
+const selectedStructuralWrite = run(topLevelStructuralWrite);
+assert.equal(selectedStructuralWrite.error, null);
+assert.deepEqual(selectedStructuralWrite.roots, ["()", "(2.0, 5, 3.5, 2)"]);
+assert.equal(selectedStructuralWrite.stdout, "rhs\n");
+assert.equal(run(topLevelStructuralWrite.replace("; 2}", "; false}")).error.message, "InconsistentTypes");
+const rootRatWrite = run("my $r:{x:rat,y:int}={x:1/2,y:0}\n&r.x=2\n($r.x,$r.y)");
+assert.equal(rootRatWrite.error, null);
+assert.deepEqual(rootRatWrite.roots, ["()", "(2/1, 0)"]);
+const wrongStructuralWrite = `pub bad(p:{a:{x:float,y:int}})={my $r=p; &r.a.x=false; $r.a.x}
+42`;
+const dormantStructuralWrite = run(wrongStructuralWrite);
+assert.equal(dormantStructuralWrite.error.message, "InconsistentTypes");
+const structuralFieldAnnotation = wrongStructuralWrite.indexOf("float");
+const structuralOperand = wrongStructuralWrite.indexOf("false");
+assert.deepEqual(dormantStructuralWrite.error.related.map(({role, ty, start, end}) =>
+    [role, ty, start, end]), [
+    ["expected", "float", structuralFieldAnnotation, structuralFieldAnnotation + "float".length],
+    ["actual", "bool", structuralOperand, structuralOperand + "false".length],
+]);
+for (const shape of ["{a?:{x:float,y:int}}", "{a:{x?:float,y:int}}"]) {
+    const optionalWrite = `pub bad(p:${shape})={my $r=p; &r.a.x=2.0; $r}`;
+    assert.equal(run(optionalWrite + "\n42").error.message, "InconsistentTypes");
+    assert.equal(run(optionalWrite + "\nbad({a:{x:1.5,y:0},})").error.message, "InconsistentTypes");
+}
+
 const referenceConstructor = `pub make (): ref _ str = REFERENCE {run: \\f -> {f "made"; ()}}
 make().get()`;
 const unqualifiedConstructor = run(referenceConstructor.replace("REFERENCE", "ref"));

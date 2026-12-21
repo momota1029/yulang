@@ -473,6 +473,34 @@ pub(super) enum RecordForm<'a> {
 }
 
 impl Driver<'_> {
+    // Follow the enclosing type's written fields without consulting the
+    // solved value or the old contents. Alias nodes retain declaration scope.
+    pub(super) fn required_written_field(&self, ty: &Node, path: &[Node]) -> Option<Node> {
+        path.first()?;
+        let record = |ty: &Node| {
+            if ty.kind() == K::NamedRecordType {
+                return Some(ty.clone());
+            }
+            let inner = transparent_type_group(ty, false);
+            let ty = inner.as_ref().unwrap_or(ty);
+            self.types_at(ty)
+                .aliases
+                .record(ty, false)
+                .or_else(|| one(ty, K::NamedRecordType).ok())
+        };
+        let mut ty = ty.clone();
+        for step in path {
+            let key = identifier(step).ok()?;
+            let column = record(&ty)?.children().find(|column| {
+                column.kind() == K::TypeRecordField
+                    && field_name(column).is_ok_and(|(name, optional)| name == key && !optional)
+            })?;
+            let written = one(&column, K::TypeExpression).ok()?;
+            ty = transparent_type_group(&written, false).unwrap_or(written);
+        }
+        Some(ty)
+    }
+
     pub(super) fn quoted_record<'a>(
         &self,
         value: &'a Data,

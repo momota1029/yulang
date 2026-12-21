@@ -179,6 +179,42 @@ impl Source<'_, '_> {
         None
     }
 
+    fn declared_write_scalar(&self, reference: Id, path: &[Node]) -> Option<(Node, Base)> {
+        let ty = self.g.closed_record_references.get(&reference)?;
+        if ty.kind() == K::NamedRecordType {
+            return products::required_scalar_field(self.d, ty, path);
+        }
+        // For generics retain the existing immediate named-struct case.
+        let [field] = path else {
+            return None;
+        };
+        let closed = self.d.attached.closed_structure(ty, self.d.link)?;
+        if closed.layout.positional
+            || !self
+                .d
+                .shapes
+                .get(&closed.name)
+                .is_some_and(|shape| shape.named_struct)
+            || !self.d.bundled.visible(&closed.name, field)
+        {
+            return None;
+        }
+        let name = identifier(field).ok()?;
+        let (_, attached::Column::Parameter(i)) = closed
+            .layout
+            .fields
+            .as_ref()?
+            .iter()
+            .find(|(key, _)| *key == name)?
+        else {
+            return None;
+        };
+        let (annotation, attached::Upper::Scalar(base)) = &closed.args[*i] else {
+            return None;
+        };
+        Some((annotation.clone(), *base))
+    }
+
     pub(super) fn reference_assignment(&mut self, nodes: &[Node], now: Id) -> Option<Id> {
         let [head, indices @ .., tail] = nodes else {
             return None;
@@ -193,45 +229,28 @@ impl Source<'_, '_> {
                 current = self.project(field, key, now, current, now);
                 self.g.field_writes.insert(current);
             }
-            // Only the immediate field of a directly known local location.
-            // Keep a concrete argument's declaration, not the tag of the old
-            // stored value or a new bound inferred from this same write.
-            let checked = if let [field] = indices
-                && let Some(ty) = self.g.closed_record_references.get(&reference)
-                && let Some(closed) = self.d.attached.closed_structure(ty, self.d.link)
-                && !closed.layout.positional
-                && self
-                    .d
-                    .shapes
-                    .get(&closed.name)
-                    .is_some_and(|shape| shape.named_struct)
-                && self.d.bundled.visible(&closed.name, field)
-                && let Ok(name) = identifier(field)
-                && let Some((_, attached::Column::Parameter(i))) = closed
-                    .layout
-                    .fields
-                    .as_ref()
-                    .and_then(|fields| fields.iter().find(|(key, _)| *key == name))
-                && let (annotation, attached::Upper::Scalar(base)) = &closed.args[*i]
-            {
-                let bound = Bound::scalar(*base);
-                self.g.annotate(current, bound);
-                self.g.demand_site(
-                    self.d,
-                    current,
-                    bound,
-                    annotation,
-                    OriginKind::TypeAnnotation,
-                );
-                if matches!(base, Base::Rat | Base::Float) {
-                    self.g.inner_representations.push((tail.clone(), *base));
-                }
-                // An existing field has the same subtype check as a fixed
-                // field, not an implicit user-defined cast boundary.
-                rhs
-            } else {
-                self.g.expected(rhs, current)
-            };
+            // Keep the declaration of this local storage, not the tag of
+            // its old value or a new bound inferred from this same write.
+            let checked =
+                if let Some((annotation, base)) = self.declared_write_scalar(reference, indices) {
+                    let bound = Bound::scalar(base);
+                    self.g.annotate(current, bound);
+                    self.g.demand_site(
+                        self.d,
+                        current,
+                        bound,
+                        &annotation,
+                        OriginKind::TypeAnnotation,
+                    );
+                    if matches!(base, Base::Rat | Base::Float) {
+                        self.g.inner_representations.push((tail.clone(), base));
+                    }
+                    // An existing field has the same subtype check as a fixed
+                    // field, not an implicit user-defined cast boundary.
+                    rhs
+                } else {
+                    self.g.expected(rhs, current)
+                };
             self.g.flow(checked, current);
             return Some(self.g.literal(Bound::UNIT));
         }

@@ -27,7 +27,22 @@ pub(super) fn annotate(
         shape(d, g, sample, &signature, true)?;
         g.flow(sample, id);
     }
+    if group.kind() == K::NamedRecordType {
+        g.closed_record_annotations.insert(id, group);
+    }
     Some(())
+}
+
+// Read the written field, not the solved port: a write can itself supply
+// a lower bound, and a later call must not choose the cell's representation.
+pub(super) fn required_scalar_field(
+    d: &Driver<'_>,
+    record: &Node,
+    path: &[Node],
+) -> Option<(Node, Base)> {
+    let ty = d.required_written_field(record, path)?;
+    let base = super::primitive(d, &ty)?.scalars.sole_atom()?;
+    Some((ty, base))
 }
 
 // Senders must supply every required path. A handler may assume only

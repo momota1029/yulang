@@ -101,6 +101,7 @@ struct Location {
     owner: Weak<()>,
     slots: Data,
     initializer: Node,
+    annotation: Option<Node>,
     // A written numeric center is a representation promise, unlike the
     // tag of the first value in an unannotated location.
     numeric_center: Option<Base>,
@@ -462,9 +463,33 @@ impl Driver<'_> {
                     slots,
                     numeric_center,
                     initializer: initializer.clone(),
+                    annotation: annotation.cloned(),
                 }),
             )]),
         })))
+    }
+
+    // Each top-level statement has its own source graph. When an earlier
+    // declaration is a captured cell, use that location's written type.
+    // A selected reference has this view only if all targets agree.
+    pub(super) fn written_field_center(&self, target: &Data, path: &[Node]) -> Option<Base> {
+        let Data::Cell(reference) = target else {
+            return None;
+        };
+        let center = |loc: &Location| {
+            let ty = self.required_written_field(loc.annotation.as_ref()?, path)?;
+            if ty.first_child().is_some() || !tokens(&ty).map(|t| t.kind()).eq([K::Identifier]) {
+                return None;
+            }
+            let base = self
+                .types_at(&ty)
+                .aliases
+                .primitive_at(&ty, &identifier(&ty).ok()?)?;
+            matches!(base, Base::Rat | Base::Float).then_some(base)
+        };
+        let mut targets = reference.targets.values();
+        let base = center(targets.next()?)?;
+        targets.all(|loc| center(loc) == Some(base)).then_some(base)
     }
 
     pub(super) fn pick(&mut self, branch: usize, yes: Rc<Reference>, no: Rc<Reference>) -> Data {

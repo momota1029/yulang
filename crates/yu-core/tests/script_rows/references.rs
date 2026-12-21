@@ -196,6 +196,90 @@ change()";
 }
 
 #[test]
+fn annotated_structural_field_writes_keep_the_declared_scalar_layout() {
+    let src = r#"type measure = float
+type reading = {x:measure,y:int}
+pub revise(p:{a:reading}) = {
+    my $r = p
+    my &alias = &r
+    my before = $r
+    &alias.a.x = {say "rhs"; &r.a.y = 5; 2}
+    (before.a.x,before.a.y,$r.a.x,$r.a.y)
+}
+revise({a:{x:1.5,y:0},})"#;
+    let script = compile(src);
+    let mut stdout = Vec::new();
+    assert_eq!(script.run(&mut stdout, 128).unwrap(), ["(1.5, 0, 2.0, 5)"]);
+    assert_eq!(stdout, b"rhs\n");
+
+    let src = "my $r:{x:rat,y:int}={x:1/2,y:0}\n&r.x=2\n($r.x,$r.y)";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["()", "(2/1, 0)"]
+    );
+}
+
+#[test]
+fn top_level_structural_writes_reuse_the_selected_cells_written_layout() {
+    let src = r#"type reading={x:float,y:int}
+my $p:{a:reading}={a:{x:1.5,y:1},}
+my $q:{a:reading}={a:{x:3.5,y:2},}
+my $choose=true
+my &r = if $choose: &p else: &q
+&r.a.x={say "rhs"; &p.a.y=5; 2}
+($p.a.x,$p.a.y,$q.a.x,$q.a.y)"#;
+    let mut stdout = Vec::new();
+    assert_eq!(
+        compile(src).run(&mut stdout, 128).unwrap(),
+        ["()", "(2.0, 5, 3.5, 2)"]
+    );
+    assert_eq!(stdout, b"rhs\n");
+    let alternate = src.replace("$choose=true", "$choose=false");
+    let mut stdout = Vec::new();
+    assert_eq!(
+        compile(&alternate).run(&mut stdout, 128).unwrap(),
+        ["()", "(1.5, 5, 2.0, 2)"]
+    );
+    assert_eq!(stdout, b"rhs\n");
+
+    let wrong = src.replace("; 2}", "; false}");
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(wrong.into())
+        .err()
+        .expect("the declared float does not accept bool");
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn incompatible_writes_to_annotated_structural_fields_fail_while_dormant() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "pub bad(p:{x:float,y:int})={my $r=p; &r.x=false; $r.x}\n42",
+        "pub bad(p:{a:{x:float,y:int}})={my $r=p; &r.a.x=\"wrong\"; $r.a.x}\n42",
+        "cast(x:bool): float = 7.0\npub bad(p:{x:float,y:int})={my $r=p; &r.x=false; $r.x}\n42",
+    ] {
+        let err = lib.inspect_script(src.into()).err().expect(src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn structural_field_writes_still_require_every_part_of_the_path() {
+    let lib = Prelude::standard().unwrap();
+    for ty in ["{a?:{x:float,y:int}}", "{a:{x?:float,y:int}}"] {
+        for tail in ["42", "bad({a:{x:1.5,y:0},})", "bad({})"] {
+            let src = format!("pub bad(p:{ty})={{my $r=p; &r.a.x=2.0; $r}}\n{tail}");
+            let err = lib.inspect_script(src.clone().into()).err().expect(&src);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+    let missing = "my $r:{x:float,y:int}={x:1.5,y:0}\n&r.z=2.0\n$r";
+    let err = lib.inspect_script(missing.into()).err().expect(missing);
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
+
+#[test]
 fn struct_writes_preserve_the_owner_and_check_the_declared_slot() {
     let src = "struct pt {x:int, y:int}
 my $p = pt {x:1, y:2}
@@ -282,6 +366,27 @@ pub dormant(p:pt int) = {my $r=p; &r.x = false; $r}";
     assert_eq!(
         lib.inspect_script(missing.into()).err().unwrap().cause,
         Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn a_dormant_structural_field_write_reports_the_written_leaf() {
+    let lib = Prelude::standard().unwrap();
+    let src = "pub bad(p:{a:{x:float,y:int}})={my $r=p; &r.a.x=false; $r.a.x}\n42";
+    let err = lib.inspect_script(src.into()).err().expect(src);
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+    let origins = err
+        .origins
+        .expect("the written field and the supplied operand");
+    assert_eq!(origins.expected.ty, "float");
+    assert_eq!(origins.expected.range.start, src.find("float").unwrap());
+    assert_eq!(&src[origins.expected.range], "float");
+    assert_eq!(origins.actual.ty, "bool");
+    assert_eq!(origins.actual.range.start, src.find("false").unwrap());
+    assert_eq!(&src[origins.actual.range], "false");
+    assert_eq!(
+        origins.expected.kind,
+        yu_core::effect::nominal::syntax::OriginKind::TypeAnnotation
     );
 }
 
