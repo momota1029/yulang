@@ -1,0 +1,8 @@
+--- analyze.py
++++ analyze.py
+@@ -12 +12 @@
+-header = 'bytes compile_ns vm_ns control_words total_ns compile_cpu_ns front seed align split closure width values prepares'.split()
++header = 'bytes compile_ns vm_ns control_words total_ns compile_cpu_ns front seed align split closure width values joins operators edges bounds prepares'.split()
+@@ -52 +52 @@
+-for file, key in [('seed-width','seed width'),('prepare','seed align split closure width'),('cpu','compile_cpu_ns'),('wall','compile_ns')]:
++for file, key in [('target','align split joins operators edges bounds'),('prepare','seed align split closure width joins operators edges bounds'),('cpu','compile_cpu_ns'),('wall','compile_ns')]:

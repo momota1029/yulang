@@ -1,0 +1,17 @@
+--- build.py
++++ build.py
+@@ -13 +13 @@
+-probe.PHASES = 'Front Seed Align Split Closure Width Values'.split()
++probe.PHASES = 'Front Seed Align Split Closure Width Values Joins Operators Edges Bounds'.split()
+@@ -29,0 +30,11 @@
++for call, phase in [('self.split_join_bounds();', 'Joins'), ('self.split_operator_bounds()?;', 'Operators')]:
++    timer = f'let _pass = crate::census_probe::enter(crate::census_probe::Phase::{phase});'
++    text = probe.replace(text, call, timer + '\n' + call + '\ndrop(_pass);')
++for begin, end, phase in [
++    ('let mut expanded = ExpandedPorts::new();', 'centers.finish(self);', 'Edges'),
++    ('// Reject concrete shape conflicts in this fragment.', 'self.product_error = self.product_conflict(incoming.edges());', 'Bounds')
++]:
++    timer = f'let _section = crate::census_probe::enter(crate::census_probe::Phase::{phase});'
++    text = probe.replace(text, begin, timer + '\n' + begin)
++    if phase == 'Edges':
++        text = probe.replace(text, end, 'drop(_section);\n' + end)
