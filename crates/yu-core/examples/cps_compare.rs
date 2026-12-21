@@ -7,7 +7,7 @@ mod allocator;
 use std::{env, fs, hint::black_box, path::Path, sync::Arc, time::Instant};
 use yu_core::effect::nominal::syntax::{
     Prelude,
-    script::{Host, Script},
+    script::{Host, RunTarget, Script, cps::Program},
 };
 
 const DEPTH: usize = 65536;
@@ -15,6 +15,36 @@ const DEPTH: usize = 65536;
 fn original(s: &Script) -> Vec<u8> {
     let mut bytes = Vec::new();
     s.run_with_host(&mut bytes, DEPTH, Host::Preview).unwrap();
+    bytes
+}
+
+fn registers(p: &Program) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    p.run_to(&mut bytes, DEPTH).unwrap();
+    bytes
+}
+
+// Compare the ordinary CLI partitions, including fallback selection
+// and late checks. Require an actual register run on the candidate side.
+fn entry(lib: &Prelude, text: Arc<str>, file: &Path, prefer_registers: bool) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    lib.run_selected(
+        text,
+        Some(file),
+        true,
+        prefer_registers,
+        |target| match target {
+            RunTarget::Registers(p) if prefer_registers => {
+                p.run_to(&mut bytes, DEPTH)?;
+                Ok(Vec::new())
+            }
+            RunTarget::Script(s, None) if !prefer_registers => {
+                s.run_with_host(&mut bytes, DEPTH, Host::Preview)
+            }
+            _ => panic!("{} did not use the requested backend", file.display()),
+        },
+    )
+    .unwrap();
     bytes
 }
 
@@ -100,24 +130,13 @@ fn compare(lib: &Prelude, file: &Path, samples: usize) {
         t.in_place,
         t.forked
     );
-    paired(
-        "run",
-        samples,
-        &expected,
-        || original(&s),
-        || p.run(DEPTH).unwrap(),
-    );
+    paired("run", samples, &expected, || original(&s), || registers(&p));
     paired(
         "compile+run",
         samples,
         &expected,
-        || original(&lib.compile_at(text.clone(), Some(file), false).unwrap()),
-        || {
-            let program = lib
-                .compile_cps_program_at(text.clone(), Some(file))
-                .unwrap();
-            program.run(DEPTH).unwrap()
-        },
+        || entry(lib, text.clone(), file, false),
+        || entry(lib, text.clone(), file, true),
     );
 }
 
