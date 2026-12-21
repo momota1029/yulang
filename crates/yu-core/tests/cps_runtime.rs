@@ -22,6 +22,9 @@ fn diff(lib: &Prelude, src: &str, file: Option<&Path>, expected: Option<&str>) -
         assert_eq!(bytes, expected.as_bytes(), "{src}");
     }
     assert_eq!(p.run(65536).unwrap(), bytes, "{src}");
+    let standalone = lib.compile_cps_program_at(src.into(), file).unwrap();
+    assert_eq!(standalone.instructions(), p.instructions(), "{src}");
+    assert_eq!(standalone.run(65536).unwrap(), bytes, "{src}");
     let (observed, stats) = p.observe(65536).unwrap();
     assert_eq!(observed, bytes, "{src}");
     stats

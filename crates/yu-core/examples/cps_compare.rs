@@ -112,7 +112,9 @@ fn compare(lib: &Prelude, file: &Path, samples: usize) {
         &expected,
         || original(&lib.compile_at(text.clone(), Some(file), false).unwrap()),
         || {
-            let (_, program) = lib.compile_cps_at(text.clone(), Some(file)).unwrap();
+            let program = lib
+                .compile_cps_program_at(text.clone(), Some(file))
+                .unwrap();
             program.run(DEPTH).unwrap()
         },
     );

@@ -349,7 +349,7 @@ fn run() -> Result<ExitCode, String> {
         use std::io::Write;
         use yu_core::effect::nominal::syntax::script::cps::Error;
 
-        let (_, program) = prelude.compile_cps_at(text.clone(), file).map_err(|e| match e {
+        let program = prelude.compile_cps_program_at(text.clone(), file).map_err(|e| match e {
             Error::Script(d) => diagnostic(d),
             Error::OutsideSubset(d) => format!(
                 "{}:{:?}: outside the experimental CPS subset ({:?})\nhint: run without --experimental-cps",

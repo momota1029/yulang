@@ -59,11 +59,11 @@ impl Prelude {
         text: Arc<str>,
         file: Option<&std::path::Path>,
     ) -> Result<(Script, Input), Error> {
-        let (script, root, _) = self.cps_root(text, file)?;
+        let (script, root, _) = self.cps_root(text, file, Goal::Graph)?;
         let input = Builder::new(self)
             .script(&root)
             .map_err(Error::OutsideSubset)?;
-        Ok((script, input))
+        Ok((script.expect("comparison image"), input))
     }
 
     /// Compile the checked surface directly to a reusable register program.
@@ -73,35 +73,53 @@ impl Prelude {
         text: Arc<str>,
         file: Option<&std::path::Path>,
     ) -> Result<(Script, Program), Error> {
-        let (script, root, facts) = self.cps_root(text, file)?;
+        let (script, root, facts) = self.cps_root(text, file, Goal::Compare)?;
         let program = Program::compile(self, &root, &facts).map_err(Error::OutsideSubset)?;
-        Ok((script, program))
+        Ok((script.expect("comparison image"), program))
+    }
+
+    /// Run all source checks, then lower directly. No need to prepare
+    /// a separate interpreter, its call plans, or its exported types.
+    pub fn compile_cps_program_at(
+        &self,
+        text: Arc<str>,
+        file: Option<&std::path::Path>,
+    ) -> Result<Program, Error> {
+        let (_, root, facts) = self.cps_root(text, file, Goal::Execute)?;
+        Program::compile(self, &root, &facts).map_err(Error::OutsideSubset)
     }
 
     fn cps_root(
         &self,
         text: Arc<str>,
         file: Option<&std::path::Path>,
-    ) -> Result<(Script, Node, Facts), Error> {
+        goal: Goal,
+    ) -> Result<(Option<Script>, Node, Facts), Error> {
         let surface = self.surface(text.clone()).map_err(Error::Script)?;
         let root = surface.root.clone();
         let mut facts = Facts::default();
         let link = self
             .link_script(&surface, file, false, None, None)
             .map_err(Error::Script)?;
+        let entry = Entry::new(file, Some(&text));
+        let inspection = match goal {
+            Goal::Graph => None,
+            Goal::Compare | Goal::Execute => Some(super::Inspection::Cps {
+                facts: &mut facts,
+                reference: matches!(goal, Goal::Compare),
+            }),
+        };
         let script = self
-            .compile_linked(
-                surface,
-                &link,
-                Entry::new(file, Some(&text)),
-                false,
-                Some(super::Inspection::Cps(&mut facts)),
-                None,
-                None,
-            )
-            .map_err(Error::Script)?;
+            .compile_body(surface, &link, &entry, false, inspection, None, None)
+            .map_err(|e| Error::Script(entry.publish(e)))?;
         Ok((script, root, facts))
     }
+}
+
+enum Goal {
+    Graph,
+    Compare,
+    Execute,
 }
 
 type Check<T> = Result<T, Diagnostic>;

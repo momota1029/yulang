@@ -81,7 +81,10 @@ mod word_tests;
 
 enum Inspection<'a> {
     #[cfg(feature = "cps-experiment")]
-    Cps(&'a mut cps::Facts),
+    Cps {
+        facts: &'a mut cps::Facts,
+        reference: bool,
+    },
     Public(&'a mut Types),
     Editor(&'a mut editor::Analysis, &'a editor::Members),
     Completion(&'a editor::Members),
@@ -546,6 +549,7 @@ impl Prelude {
         reuse: Option<Reuse<'_, '_>>,
     ) -> Result<Script, Diagnostic> {
         self.compile_body(surface, link, &entry, test, report, tests, reuse)
+            .map(|s| s.expect("the script entry requests a reference image"))
             .map_err(|e| entry.publish(e))
     }
 
@@ -558,7 +562,7 @@ impl Prelude {
         mut report: Option<Inspection<'_>>,
         mut tests: Option<&mut test_runner::Plan>,
         reuse: Option<Reuse<'_, '_>>,
-    ) -> Result<Script, Diagnostic> {
+    ) -> Result<Option<Script>, Diagnostic> {
         let (revision, document, items) = match reuse {
             Some(Reuse::Components(revision)) => (Some(revision), None, None),
             Some(Reuse::Document(inputs)) => (None, Some(inputs), None),
@@ -596,7 +600,7 @@ impl Prelude {
         };
         let mut d = self.script_driver(imports)?;
         #[cfg(feature = "cps-experiment")]
-        if matches!(report, Some(Inspection::Cps(_))) {
+        if matches!(report, Some(Inspection::Cps { .. })) {
             d.cps = Some(Box::default());
         }
         let tail = root.last_child().filter(|n| n.kind() == K::Manuscript);
@@ -1139,8 +1143,8 @@ impl Prelude {
                 None
             }
             #[cfg(feature = "cps-experiment")]
-            Some(Inspection::Cps(facts)) => {
-                captured = Some((facts, cps::Capture::finish(&mut d)));
+            Some(Inspection::Cps { facts, reference }) => {
+                captured = Some((facts, reference, cps::Capture::finish(&mut d)));
                 None
             }
             Some(Inspection::Public(types)) => Some(types),
@@ -1190,8 +1194,11 @@ impl Prelude {
             return Err(mismatch(&root));
         }
         #[cfg(feature = "cps-experiment")]
-        if let Some((facts, source)) = captured {
+        if let Some((facts, reference, source)) = captured {
             *facts = source.resolve(code.solved_types());
+            if !reference {
+                return Ok(None);
+            }
         }
         if let (Some(plan), Some(link)) = (tests, link) {
             plan.finish(link);
@@ -1221,7 +1228,7 @@ impl Prelude {
                 packets: d.effects.packets,
             });
         }
-        Ok(script)
+        Ok(Some(script))
     }
 }
 
