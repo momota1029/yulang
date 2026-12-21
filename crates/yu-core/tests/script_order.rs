@@ -645,3 +645,14 @@ fn run_api_distinguishes_a_preflight_error_from_an_error_after_io() {
     ));
     assert_eq!(out, b"41\n");
 }
+
+#[test]
+fn repeated_records_evaluate_hidden_fields_and_keep_the_current_spread() {
+    let (roots, output) = run("my make r n = {..r, value: {say n; n}, copy:n}
+my a = make {value:30,} 1
+my b = make {} 2
+my c = make {value:40,} 3
+(a.value, b.value, c.value, a.copy, b.copy, c.copy)");
+    assert_eq!(roots, ["(30, 2, 40, 1, 2, 3)"]);
+    assert_eq!(output, "1\n2\n3\n");
+}

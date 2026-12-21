@@ -24,6 +24,7 @@ impl Prelude {
             call_plans: Default::default(),
             parameters: Default::default(),
             scalar_calls: Default::default(),
+            records: Default::default(),
             chains: Default::default(),
             strings: Default::default(),
             statements: Default::default(),

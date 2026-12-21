@@ -226,9 +226,11 @@ pub(super) fn argument_record(arg: &Node) -> Option<Node> {
     fields.then_some(block)
 }
 
+pub(super) type Entry = (Option<String>, Node);
+
 // A missing key denotes a spread. Both passes must evaluate a hidden
 // field's expression before applying the left-biased merge (§4.3).
-pub(super) fn entry(stmt: &Node) -> Check<(Option<String>, Node)> {
+pub(super) fn entry(stmt: &Node) -> Check<Entry> {
     if stmt.kind() == K::RecordExpressionSpreadItem {
         return Ok((None, one(stmt, K::OperatorChain)?));
     }
@@ -666,36 +668,65 @@ impl Driver<'_> {
     }
 
     pub(super) fn record(&mut self, env: &mut Env, site: &Node) -> Check<Data> {
+        // Cache the field syntax, never the values. Record entries only
+        // as we reach them so a bad later field cannot mask an earlier error.
         let mut fields = Fields::new();
-        for stmt in site
-            .children()
-            .filter(|n| n.kind() != K::BlockStatementSeparator)
+        if self.depth != 0
+            && let Some(entries) = self.records.get(site).cloned()
         {
-            let (name, rhs) = entry(&stmt)?;
-            let value = self.expr(env, &rhs)?;
-            if let Some(name) = name {
-                match fields.entry(name) {
-                    std::collections::hash_map::Entry::Vacant(v) => {
-                        v.insert(value);
-                    }
-                    std::collections::hash_map::Entry::Occupied(mut v) => {
-                        if let Data::Optional(pair) = v.get() {
-                            let gate = self.unless(pair.0.clone(), &rhs)?;
-                            self.patch(gate);
-                            let joined = self.merge(gate, pair.1.clone(), value, &rhs)?;
-                            v.insert(joined);
-                        }
-                    }
+            fields.reserve(entries.len());
+            for (name, rhs) in entries.iter() {
+                self.record_entry(env, &mut fields, name.clone(), rhs)?;
+            }
+        } else {
+            let mut entries = Vec::new();
+            for stmt in site
+                .children()
+                .filter(|n| n.kind() != K::BlockStatementSeparator)
+            {
+                let (name, rhs) = entry(&stmt)?;
+                if self.depth != 0 {
+                    entries.push((name.clone(), rhs.clone()));
                 }
-            } else if let Data::Record(None, rest) = value {
-                for (key, item) in Rc::unwrap_or_clone(rest) {
-                    fields.entry(key).or_insert(item);
-                }
-            } else {
-                return Err(mismatch(&rhs));
+                self.record_entry(env, &mut fields, name, &rhs)?;
+            }
+            if !entries.is_empty() {
+                self.records.insert(site.clone(), entries.into());
             }
         }
         Ok(Data::Record(None, Rc::new(fields)))
+    }
+
+    fn record_entry(
+        &mut self,
+        env: &mut Env,
+        fields: &mut Fields,
+        name: Option<String>,
+        rhs: &Node,
+    ) -> Check<()> {
+        let value = self.expr(env, rhs)?;
+        if let Some(name) = name {
+            match fields.entry(name) {
+                std::collections::hash_map::Entry::Vacant(v) => {
+                    v.insert(value);
+                }
+                std::collections::hash_map::Entry::Occupied(mut v) => {
+                    if let Data::Optional(pair) = v.get() {
+                        let gate = self.unless(pair.0.clone(), rhs)?;
+                        self.patch(gate);
+                        let joined = self.merge(gate, pair.1.clone(), value, rhs)?;
+                        v.insert(joined);
+                    }
+                }
+            }
+        } else if let Data::Record(None, rest) = value {
+            for (key, item) in Rc::unwrap_or_clone(rest) {
+                fields.entry(key).or_insert(item);
+            }
+        } else {
+            return Err(mismatch(rhs));
+        }
+        Ok(())
     }
 
     pub(super) fn construct(&mut self, name: String, arg: Data, site: &Node) -> Check<Data> {
@@ -711,9 +742,9 @@ impl Driver<'_> {
             return Err(mismatch(site));
         }
         for (label, ty) in &shape.ordered {
-            let value = fields.remove(label).ok_or_else(|| mismatch(site))?;
-            let value = self.checked_field(value, ty.as_ref(), site, &shape)?;
-            fields.insert(label.clone(), value);
+            let field = fields.get_mut(label).ok_or_else(|| mismatch(site))?;
+            let value = std::mem::replace(field, Data::Never(None));
+            *field = self.checked_field(value, ty.as_ref(), site, &shape)?;
         }
         if wider {
             // The argument has already been evaluated by the ordinary record
