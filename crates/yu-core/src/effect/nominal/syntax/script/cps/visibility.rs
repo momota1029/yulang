@@ -62,6 +62,19 @@ impl Visibility {
     }
 
     pub fn cross(&mut self, edge: Crossing) {
+        self.visit(edge, false)
+    }
+
+    // In a source call the consumer can install a handler for its
+    // own actual. In lookup order Release ... Guard crosses back out
+    // of that consumer. Its enclosed handlers are outside the receiving
+    // parameter's protection. The converse order still closes a denied
+    // interval. Unpaired coordinates stay pending until activation.
+    pub(super) fn callback(&mut self, edge: Crossing) {
+        self.visit(edge, true)
+    }
+
+    fn visit(&mut self, edge: Crossing, callback: bool) {
         let (id, delta) = match edge {
             Crossing::Guard(id) => (id, 1),
             Crossing::Release(id) => (id, -1),
@@ -73,7 +86,7 @@ impl Visibility {
         }
         b.weight += delta;
         if b.weight == 0 {
-            if b.start < now {
+            if (!callback || delta < 0) && b.start < now {
                 self.dominated = false;
                 b.closed.push(b.start..now);
             } else if b.closed.is_empty() {
@@ -115,5 +128,29 @@ impl Visibility {
             }
         }
         self.fallback
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Crossing::*, Visibility};
+
+    #[test]
+    fn callback_intervals_respect_the_owner_and_direction() {
+        for (first, last, expected) in [
+            (Release(7), Guard(7), 10),
+            (Guard(7), Release(7), 20),
+            (Release(7), Guard(8), 20),
+            (Guard(7), Release(8), 20),
+        ] {
+            let mut search = Visibility::default();
+            search.callback(first);
+            assert!(!search.offer(10));
+            search.callback(last);
+            search.activate(7);
+            search.activate(8);
+            assert!(search.offer(20));
+            assert_eq!(search.select(), Some(expected));
+        }
     }
 }

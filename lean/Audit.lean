@@ -1779,6 +1779,9 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.forward_result
 #print axioms Yulang.RegisterCalls.caller_unchanged
 #print axioms Yulang.RegisterCalls.unread_prefix
+#print axioms Yulang.RegisterCalls.owner_membership
+#print axioms Yulang.RegisterCalls.owner_first
+#print axioms Yulang.RegisterCalls.owner_again
 #print axioms Yulang.RegisterCalls.merge_guards
 #print axioms Yulang.RegisterCalls.merge_activations
 #print axioms Yulang.RegisterCalls.bypass_force

@@ -16,6 +16,75 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
     }
 
+    // Lexical parents come from the current closure. Looking through
+    // the dynamic stack here would also capture the caller of a callback.
+    pub(super) fn lexical_owners(&self) -> value::Owners {
+        let Some(frame) = self.calls.last() else {
+            return Box::default();
+        };
+        let inherited = match self.regs.get(self.base) {
+            Some(V::Closure(_, f)) => &*f.owners,
+            _ => &[],
+        };
+        if frame.local.1 == 0 {
+            return inherited.into();
+        }
+        let mut ids = Vec::with_capacity(inherited.len() + 1);
+        ids.extend_from_slice(inherited);
+        ids.push(frame.local);
+        ids.into_boxed_slice()
+    }
+
+    fn partially_apply(
+        &mut self,
+        dest: u32,
+        callee: V,
+        start: usize,
+        boundary: usize,
+        prior: value::Owners,
+    ) -> Run<()> {
+        let args = self.regs.split_off(start + 1).into_boxed_slice();
+        let here = self.lexical_owners();
+        let owners = if here.is_empty() || here == prior {
+            prior
+        } else if prior.is_empty() {
+            here
+        } else {
+            let mut all = prior.into_vec();
+            all.extend_from_slice(&here);
+            all.into_boxed_slice()
+        };
+        let part = V::Partial(Rc::new(Partial {
+            callee,
+            args,
+            owners,
+        }));
+        let result = self.unwind(part, self.boundaries - boundary)?;
+        self.write(dest, result);
+        Ok(())
+    }
+
+    // RegisterCalls.owner_first. Reinstalling a live id above a
+    // handler would end a search before reaching its real activation.
+    fn enter_owners(&mut self, owners: &[(usize, usize)]) {
+        for &(start, n) in owners {
+            if self.boundaries == self.crossings {
+                self.push(Mark::Activate(start, n));
+                continue;
+            }
+            for id in start..start + n {
+                if !self
+                    .marks
+                    .iter()
+                    .rev()
+                    .any(|m| matches!(*m, Mark::Activate(i, len) if (i..i+len).contains(&id)))
+                {
+                    self.push(Mark::Activate(id, 1));
+                }
+            }
+        }
+    }
+
     pub(super) fn call(&mut self, dest: u32, mut f: V, args: Args, mode: CallMode) -> Run<()> {
         let tail = mode.tail;
         let start = self.regs.len();
@@ -28,6 +97,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             match f {
                 V::Function(id) => return self.enter(dest, f, id, start, boundary, mode),
                 V::Closure(id, ref fun) => {
+                    self.enter_owners(&fun.owners);
                     if let Some(edge) = fun.guard {
                         debug_assert_eq!(args.count, 0);
                         self.push(Mark::Cross(edge, 1, 1));
@@ -61,7 +131,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     let v = self.regs.pop().ok_or(Invalid)?;
                     return self.send(dest, id as usize, v, self.boundaries - boundary);
                 }
-                V::Crossed(pair) => {
+                V::Crossed(pair, _) => {
                     let (edge, inner) = Rc::unwrap_or_clone(pair);
                     for x in &mut self.regs[start + 1..] {
                         *x = std::mem::replace(x, V::Unit).transported(edge.inverse());
@@ -70,8 +140,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     f = inner;
                 }
                 V::Partial(part) => {
-                    let Partial { callee, args } = Rc::unwrap_or_clone(part);
+                    let Partial {
+                        callee,
+                        args,
+                        owners,
+                    } = Rc::unwrap_or_clone(part);
                     self.regs.splice(start + 1..start + 1, args.into_vec());
+                    let id = callee.function().ok_or(Invalid)?;
+                    if self.regs.len() - start - 1 < self.p.functions[id as usize].arity {
+                        return self.partially_apply(dest, callee, start, boundary, owners);
+                    }
+                    self.enter_owners(&owners);
                     f = callee;
                 }
                 _ => return Err(Invalid),
@@ -96,11 +175,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let fun = &self.p.functions[id as usize];
         let count = self.regs.len() - start - 1;
         if count < fun.arity {
-            let args = self.regs.split_off(start + 1).into_boxed_slice();
-            let part = V::Partial(Rc::new(Partial { callee, args }));
-            let result = self.unwind(part, self.boundaries - boundary)?;
-            self.write(dest, result);
-            return Ok(());
+            return self.partially_apply(dest, callee, start, boundary, Box::default());
         }
         if count != fun.arity {
             return Err(Invalid);
@@ -141,6 +216,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
             self.regs.truncate(base + count + 1);
         }
+        // Argument protection is the only source of activations in
+        // this loop. Tail calls keep pending exits but replace the
+        // lexical range used to close over the new function's body.
+        let initial = self.activation;
         let mut immediate = None;
         for i in 0..count {
             let p = base + i + 1;
@@ -186,12 +265,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
             }
         }
+        let local = (initial + 1, self.activation - initial);
         let boundaries = self.boundaries - boundary;
         if tail {
             let frame = self.calls.last_mut().ok_or(Invalid)?;
             frame.cost += cost;
             frame.root = root;
             frame.boundaries += boundaries;
+            frame.local = local;
             if TRACE {
                 self.report.tails += 1
             }
@@ -202,6 +283,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 root,
                 cost,
                 boundaries,
+                local,
             });
         }
         self.base = base;
@@ -254,6 +336,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
                 Mark::Activate(first, n) => {
                     let take = count.min(n);
+                    value = value.released(first + n - take, first + n);
                     if take < n {
                         self.push(Mark::Activate(first, n - take));
                     }

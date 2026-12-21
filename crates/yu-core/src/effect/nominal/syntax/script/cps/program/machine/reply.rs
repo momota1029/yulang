@@ -49,7 +49,7 @@ impl Drop for Packet {
                         pending.extend(k.regs.drain(..));
                     }
                 }
-                V::Crossed(pair) => {
+                V::Crossed(pair, _) => {
                     if let Ok((_, inner)) = Rc::try_unwrap(pair) {
                         pending.push(inner);
                     }

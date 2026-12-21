@@ -234,6 +234,30 @@ theorem unread_prefix (old new live : List α) (same : new.length = old.length)
     (new ++ live)[i]? = (old ++ live)[i]? := by
   rw [List.getElem?_append_right (by omega), List.getElem?_append_right outside, same]
 
+-- Only an absent owner is restored. In particular an invocation in the
+-- defining call must keep that activation below the intervening handler.
+def resumeOwners (live saved : List Nat) : List Nat :=
+  live ++ saved.filter (fun i => decide (i ∉ live))
+
+theorem owner_membership (live saved : List Nat) (i : Nat) :
+    i ∈ resumeOwners live saved ↔ i ∈ live ∨ i ∈ saved := by
+  simp only [resumeOwners, List.mem_append, List.mem_filter, decide_eq_true_eq]
+  by_cases h : i ∈ live <;> simp [h]
+
+theorem owner_first (live saved : List Nat) (i : Nat) (h : i ∈ live) :
+    i ∉ (resumeOwners live saved).drop live.length := by
+  simp [resumeOwners, h]
+
+theorem owner_again (live saved : List Nat) :
+    resumeOwners (resumeOwners live saved) saved = resumeOwners live saved := by
+  have noNew : saved.filter (fun i => decide (i ∉ resumeOwners live saved)) = [] := by
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro i
+    simp only [List.mem_filter, decide_eq_true_eq, owner_membership]
+    exact fun ⟨hs, no⟩ => no (.inr hs)
+  exact (congrArg (fun ids => resumeOwners live saved ++ ids) noNew).trans
+    (List.append_nil _)
+
 -- Guards with one permission run from the smallest live identifier
 -- to the largest in lookup order. Activations close in reverse order.
 -- These laws hold for an arbitrary stateful visitor, even if crossing

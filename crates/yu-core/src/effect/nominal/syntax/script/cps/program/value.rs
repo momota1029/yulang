@@ -41,7 +41,7 @@ pub(super) enum V {
     Ready(Rc<V>),
     Reference(usize),
     Label(usize),
-    Crossed(Rc<(Transport, V)>),
+    Crossed(Rc<(Transport, V)>, Boundary),
 }
 
 #[derive(Clone)]
@@ -114,13 +114,32 @@ pub(super) struct Instance {
     pub fields: Vec<V>,
 }
 
+// Each pair gives the first activation id and the number of protected
+// parameters introduced by one lexical call. No handler address escapes.
+pub(super) type Owners = Box<[(usize, usize)]>;
+
+#[derive(Clone, Copy)]
+pub(super) enum Boundary {
+    Parameter,
+    Callback,
+}
+
+#[derive(Clone, Copy)]
+enum Movement {
+    Receive(Transport),
+    Pass(Transport),
+    Leave(usize, usize),
+}
+
 pub(super) struct Closure {
+    pub owners: Owners,
     pub captures: smallvec::SmallVec<[V; 2]>,
     pub guard: Option<Transport>,
 }
 
 #[derive(Clone)]
 pub(super) struct Partial {
+    pub owners: Owners,
     pub callee: V,
     pub args: Box<[V]>,
 }
@@ -174,7 +193,7 @@ impl V {
                     seen += part.args.len();
                     f = &part.callee;
                 }
-                Self::Crossed(pair) => f = &pair.1,
+                Self::Crossed(pair, _) => f = &pair.1,
                 _ => {
                     return f.function().is_some_and(|id| {
                         seen < 64 && p.functions[id as usize].delayed & (1 << seen) != 0
@@ -249,6 +268,7 @@ impl V {
                 Ok(Self::Closure(
                     *id,
                     Rc::new(Closure {
+                        owners: Box::default(),
                         captures: smallvec::smallvec![self],
                         guard: None,
                     }),
@@ -350,7 +370,7 @@ impl V {
             | Self::Suspended(..)
             | Self::Resume(_)
             | Self::ShotList(_)
-            | Self::Crossed(_)
+            | Self::Crossed(..)
             | Self::Partial(_)
             | Self::Operation(_) => true,
             Self::Struct(_, has)
@@ -363,25 +383,55 @@ impl V {
     }
 
     pub fn protect(self, t: Transport) -> Self {
-        self.cross(t, true)
+        self.cross(Movement::Receive(t))
     }
 
     pub fn transported(self, t: Transport) -> Self {
-        self.cross(t, false)
+        self.cross(Movement::Pass(t))
     }
 
-    fn cross(self, t: Transport, entering: bool) -> Self {
+    pub(super) fn released(self, first: usize, end: usize) -> Self {
+        self.cross(Movement::Leave(first, end))
+    }
+
+    // A parameter returned as a value leaves the receiving scope. A
+    // crossing on a callback result still has to balance the crossing
+    // on its argument, even if that result is a partial application.
+    // Peel chains iteratively. Keep the environments of nested closures
+    // opaque: they refer to the scope in which the closure was built.
+    fn leave_parameters(mut self, ids: std::ops::Range<usize>) -> Self {
+        let mut prefix = smallvec::SmallVec::<[(Transport, Boundary); 2]>::new();
+        while let Self::Crossed(pair, source) = self {
+            if matches!(source, Boundary::Parameter)
+                && let Crossing::Guard(i) = pair.0.edge
+                && ids.contains(&i)
+            {
+                self = Rc::unwrap_or_clone(pair).1;
+            } else if matches!(pair.1, Self::Crossed(..)) {
+                prefix.push((pair.0, source));
+                self = Rc::unwrap_or_clone(pair).1;
+            } else {
+                self = Self::Crossed(pair, source);
+                break;
+            }
+        }
+        for (edge, source) in prefix.into_iter().rev() {
+            self = Self::Crossed(Rc::new((edge, self)), source);
+        }
+        self
+    }
+
+    fn cross(self, how: Movement) -> Self {
         if !self.mobile() {
             return self;
         }
-        let step = |v: &mut V| *v = std::mem::replace(v, Self::Unit).cross(t, entering);
+        let step = |v: &mut V| *v = std::mem::replace(v, Self::Unit).cross(how);
         let enter = |v: Self, grant: Option<usize>| {
-            let grant = if entering {
-                grant.unwrap_or(t.grant)
+            if let (Movement::Receive(t), Some(grant)) = (how, grant) {
+                v.cross(Movement::Receive(Transport { grant, ..t }))
             } else {
-                t.grant
-            };
-            v.cross(Transport { grant, ..t }, entering)
+                v.cross(how)
+            }
         };
         let fields = |xs: &mut [Self], grants: &[Option<usize>]| {
             debug_assert_eq!(xs.len(), grants.len());
@@ -390,7 +440,6 @@ impl V {
             }
         };
         match self {
-            Self::Crossed(pair) if pair.0 == t.inverse() => Rc::unwrap_or_clone(pair).1,
             Self::Struct(mut data, _) => {
                 let item = Rc::make_mut(&mut data);
                 fields(&mut item.fields, &item.layout.grants);
@@ -404,7 +453,14 @@ impl V {
                 Rc::make_mut(&mut xs).values_mut().for_each(step);
                 Self::Record(xs, true)
             }
-            Self::ShotList(k) => Self::single(Self::Resume(k).cross(t, entering)),
+            Self::ShotList(_) if matches!(how, Movement::Leave(..)) => self,
+            Self::List(_, ref xs)
+                if matches!(how, Movement::Leave(..))
+                    && matches!(xs.kind(), Elements::Shots(_)) =>
+            {
+                self
+            }
+            Self::ShotList(k) => Self::single(Self::Resume(k).cross(how)),
             Self::List(offset, mut xs) => {
                 match Rc::make_mut(&mut xs) {
                     Sequence::Flat(items, kind) => {
@@ -422,7 +478,7 @@ impl V {
             Self::Variant(pair, _) => {
                 let (tag, x) = Rc::unwrap_or_clone(pair);
                 let x = x.map(|v| match tag.grants.as_ref() {
-                    [] => v.cross(t, entering),
+                    [] => v.cross(how),
                     [_] if !tag.named.is_empty() => {
                         let Self::Record(mut xs, mobile) = v else {
                             unreachable!("named payload")
@@ -446,7 +502,19 @@ impl V {
                 });
                 Self::tagged(tag, x)
             }
-            f => Self::Crossed(Rc::new((t, f))),
+            f => match how {
+                Movement::Leave(first, end) => f.leave_parameters(first..end),
+                Movement::Receive(t) | Movement::Pass(t) => match f {
+                    Self::Crossed(pair, _) if pair.0 == t.inverse() => Rc::unwrap_or_clone(pair).1,
+                    _ => {
+                        let source = match how {
+                            Movement::Receive(_) => Boundary::Parameter,
+                            _ => Boundary::Callback,
+                        };
+                        Self::Crossed(Rc::new((t, f)), source)
+                    }
+                },
+            },
         }
     }
 }

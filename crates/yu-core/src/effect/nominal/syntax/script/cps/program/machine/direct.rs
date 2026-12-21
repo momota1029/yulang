@@ -168,6 +168,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         let frame = self.calls.last_mut().ok_or(Invalid)?;
                         frame.cost += cost;
                         frame.root = root;
+                        frame.local = (0, 0);
                     } else {
                         self.calls.push(Return {
                             width: dest,
@@ -175,6 +176,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                             pc: pc + 1,
                             cost,
                             boundaries: 0,
+                            local: (0, 0),
                         });
                     }
                     base = next;

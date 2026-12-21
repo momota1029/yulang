@@ -25,6 +25,8 @@ struct Return {
     root: u32,
     cost: usize,
     boundaries: usize,
+    // Lexical parameters of this callee, independent of tail-call history.
+    local: (usize, usize),
 }
 
 // These coordinates are relative to the cut while inside a packet.
@@ -321,6 +323,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         self.write(dst, V::Suspended(function, k));
                         continue;
                     }
+                    let owners = self.lexical_owners();
+                    if up.count == 0 && owners.is_empty() {
+                        self.write(dst, V::Function(function));
+                        continue;
+                    }
                     if TRACE {
                         self.report.closures += 1
                     }
@@ -334,6 +341,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         V::Closure(
                             function,
                             Rc::new(value::Closure {
+                                owners,
                                 captures,
                                 guard: None,
                             }),

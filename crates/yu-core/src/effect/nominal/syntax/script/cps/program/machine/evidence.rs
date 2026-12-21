@@ -155,7 +155,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     if !self.p.permissions[t.grant].allows(self.p.parents[key]) =>
                 {
                     for j in 0..n {
-                        visible.cross(t.at(j * stride).edge);
+                        visible.callback(t.at(j * stride).edge);
                     }
                 }
                 _ => (),

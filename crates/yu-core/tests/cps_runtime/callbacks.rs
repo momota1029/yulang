@@ -163,3 +163,99 @@ say: catch run 2 8: pick::choose(), k -> k true + k false"#,
     assert_eq!(stats.resumes, 2);
     assert_eq!(stats.closures, 1);
 }
+
+#[test]
+fn a_consumer_can_handle_its_actual_through_a_callback() {
+    // Each annotation controls its own parent. Calling the supplied
+    // consumer does not make its handler part of the forwarding lambda.
+    check(
+        r#"act ask:
+    our get: () -> int
+act log:
+    our get: () -> int
+our run(a:int,b:int,x:[_] _) = catch x:
+    ask::get(), k -> run(a,b,k a)
+    log::get(), k -> run(a,b,k b)
+    v -> v
+my expose (f: _ -> [_] _) = run(30,40,f 0)
+my read i = ask::get() * 100 + log::get()
+my both (q: _ -> [_] _) = q expose
+my left (q: _ -> [ask] _) = q expose
+my neither q = q expose
+say: run(7,8,both (\x -> x read))
+say: run(7,8,left (\x -> x read))
+say: run(7,8,neither (\x -> x read))"#,
+        "3040\n3008\n708\n",
+    );
+}
+
+#[test]
+fn protected_actuals_survive_both_forms_of_deferred_application() {
+    check(
+        r#"act ask:
+    our get: () -> int
+my outer(x:[_] _) = catch x: ask::get(), k -> k 7
+my inner(x:[_] _) = catch x: ask::get(), k -> k 30
+my read x = ask::get()
+my comp f (g: _ -> [_] _) x = f (g x)
+my partial f g = comp f g
+my eta f g = \x -> comp f g x
+my wait (a:[_] _) f = f a
+my later f h x = f (h x)
+my id x = x
+my allow f (g: _ -> [_] _) = comp f g
+say: outer (partial inner read 1)
+say: outer (eta inner read 1)
+say: outer (later wait read 1 inner)
+say: outer (allow inner read 1)
+say: outer (comp inner (id read) 1)"#,
+        "7\n7\n7\n30\n30\n",
+    );
+}
+
+#[test]
+fn returning_a_parameter_and_closing_over_it_have_different_owners() {
+    check(
+        r#"act ask:
+    our get: () -> int
+my outer(x:[_] _) = catch x: ask::get(), k -> k 7
+my inner(x:[_] _) = catch x: ask::get(), k -> k 30
+my read x = ask::get()
+my direct g = (\(h: _ -> [_] _) -> inner (h 1), g)
+my captured g = (\(h: _ -> [_] _) -> inner (h 1), \i -> g i)
+my (run, value) = direct read
+my (first, same) = captured read
+my (second, other) = captured read
+say: outer (run value)
+say: outer (first same)
+say: outer (first other)
+say: outer (second other)"#,
+        "30\n7\n30\n7\n",
+    );
+}
+
+#[test]
+fn calling_a_field_does_not_capture_the_record_receivers_permissions() {
+    check(
+        r#"act ask:
+    our get: () -> int
+act log:
+    our get: () -> int
+our run(a:int,b:int,x:[_] _) = catch x:
+    ask::get(), k -> run(a,b,k a)
+    log::get(), k -> run(a,b,k b)
+    v -> v
+our expose (f: _ -> [_] _) = run(30,40,f 0)
+our read i = ask::get() * 100 + log::get()
+my deliver n b = b read
+my make n = deliver n
+my h r = r.f 0
+my inside r = r.f 0 expose
+my late r = (r.f 0)
+say: run(7,8,(h {f:make,}) expose)
+say: run(7,8,inside {f:make,})
+say: run(7,8,(late {f:\j -> deliver j,}) expose)
+say: run(7,8,(h {f:\j -> (\b -> b read),}) expose)"#,
+        "3040\n708\n3040\n3040\n",
+    );
+}

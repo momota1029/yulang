@@ -535,10 +535,13 @@ impl Compiler<'_> {
         let scope = self.scopes.pop().unwrap();
         self.p.functions[id as usize].single_force = scope.forces == 1;
         self.top = dest;
+        // Even a nested function with no free value slots may share
+        // its enclosing parameters' protections with another closure.
+        // The machine elides the environment if both parts are empty.
         Ok(if sibling {
             self.scopes.last_mut().unwrap().siblings = Some(scope.up);
             Src::Function(id)
-        } else if scope.up.is_empty() {
+        } else if scope.up.is_empty() && (self.scopes.len() == 1 || params.is_empty()) {
             Src::Function(id)
         } else {
             let up = self.args(&scope.up);
@@ -621,7 +624,7 @@ impl Compiler<'_> {
             let start = self.top;
             for (f, id) in members {
                 let dst = self.top;
-                let x = if captures.is_empty() {
+                let x = if captures.is_empty() && self.scopes.len() == 1 {
                     Src::Function(id)
                 } else if dst == start {
                     let up = self.args(&captures);
