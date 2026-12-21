@@ -1,5 +1,6 @@
 import Yulang.MultiEvidence
 import Yulang.PartialEvaluation
+import Yulang.UnitCall
 
 /-!
 Register calls and shallow handlers in the independent source machine.
@@ -363,5 +364,17 @@ theorem share_width (lower left right : Nat) (before after : List Nat) :
       max (width (max lower left) before) (width (max lower right) after) := by
   rw [pass_width, width_raise, width_raise lower left, width_raise lower right]
   omega
+
+-- §3.3. A strict, already evaluated actual can have different shapes
+-- at different invocations of the same source site. Keep every
+-- application stage. In particular the default record is itself a call.
+open UnitCall in
+theorem first_actual (step : β → Argument α → β) (callee : β)
+    (first : Argument α) (rest : List (Argument α)) :
+    (plan true (first :: rest)).foldl step callee =
+      rest.foldl step (step (match first with
+        | .record _ => callee
+        | _ => step callee (.record [])) first) := by
+  cases first <;> rfl
 
 end Yulang.RegisterCalls

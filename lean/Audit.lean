@@ -1797,6 +1797,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.width_raise
 #print axioms Yulang.RegisterCalls.pass_width
 #print axioms Yulang.RegisterCalls.share_width
+#print axioms Yulang.RegisterCalls.first_actual
 #print axioms Yulang.ResumerRegisters.Span.meets_iff
 #print axioms Yulang.ResumerRegisters.lookup_cons
 #print axioms Yulang.ResumerRegisters.lookup_outside
