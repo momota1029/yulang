@@ -1,5 +1,6 @@
 //! Compare two checked executions of the same script in the same process.
-//! Preview host only. The output of every iteration is checked. Neither
+//! Pass --compile before SAMPLES to time selection and checks without executing.
+//! Preview host only for execution. The output of every run is checked. Neither
 //! the warm-up nor instrumented execution contributes to the samples.
 #[path = "../native/allocator.rs"]
 mod allocator;
@@ -26,7 +27,13 @@ fn registers(p: &Program) -> Vec<u8> {
 
 // Compare the ordinary CLI partitions, including fallback selection
 // and late checks. Require an actual register run on the candidate side.
-fn entry(lib: &Prelude, text: Arc<str>, file: &Path, prefer_registers: bool) -> Vec<u8> {
+fn entry(
+    lib: &Prelude,
+    text: Arc<str>,
+    file: &Path,
+    prefer_registers: bool,
+    execute: bool,
+) -> Vec<u8> {
     let mut bytes = Vec::new();
     lib.run_selected(
         text,
@@ -35,11 +42,20 @@ fn entry(lib: &Prelude, text: Arc<str>, file: &Path, prefer_registers: bool) -> 
         prefer_registers,
         |target| match target {
             RunTarget::Registers(p) if prefer_registers => {
-                p.run_to(&mut bytes, DEPTH)?;
+                if execute {
+                    p.run_to(&mut bytes, DEPTH)?;
+                } else {
+                    black_box(p);
+                }
                 Ok(Vec::new())
             }
             RunTarget::Script(s, None) if !prefer_registers => {
-                s.run_with_host(&mut bytes, DEPTH, Host::Preview)
+                if execute {
+                    s.run_with_host(&mut bytes, DEPTH, Host::Preview)
+                } else {
+                    black_box(s);
+                    Ok(Vec::new())
+                }
             }
             _ => panic!("{} did not use the requested backend", file.display()),
         },
@@ -88,8 +104,21 @@ fn paired(
     println!(" {:.3}x", results[0][samples / 2] / results[1][samples / 2]);
 }
 
-fn compare(lib: &Prelude, file: &Path, samples: usize) {
+fn compare(lib: &Prelude, file: &Path, samples: usize, compile_only: bool) {
     let text: Arc<str> = fs::read_to_string(file).unwrap().into();
+    if compile_only {
+        // The ordinary entry still validates deferred declarations and
+        // must reach the requested backend, even for a file with host IO.
+        println!("{} source_bytes={}", file.display(), text.len());
+        paired(
+            "compile",
+            samples,
+            &[],
+            || entry(lib, text.clone(), file, false, false),
+            || entry(lib, text.clone(), file, true, false),
+        );
+        return;
+    }
     let s = lib.compile_at(text.clone(), Some(file), false).unwrap();
     let (checked, p) = lib.compile_cps_at(text.clone(), Some(file)).unwrap();
     let expected = original(&s);
@@ -135,22 +164,23 @@ fn compare(lib: &Prelude, file: &Path, samples: usize) {
         "compile+run",
         samples,
         &expected,
-        || entry(lib, text.clone(), file, false),
-        || entry(lib, text.clone(), file, true),
+        || entry(lib, text.clone(), file, false, true),
+        || entry(lib, text.clone(), file, true, true),
     );
 }
 
 fn main() {
-    let mut args = env::args().skip(1);
+    let mut args = env::args().skip(1).peekable();
+    let compile_only = args.next_if(|s| s == "--compile").is_some();
     let samples: usize = args
         .next()
-        .expect("cps_compare SAMPLES FILE...")
+        .expect("cps_compare [--compile] SAMPLES FILE...")
         .parse()
         .unwrap();
     assert!(samples > 0 && samples % 2 == 1 && args.len() > 0);
     let lib = Prelude::standard().unwrap();
     println!("samples={samples} microseconds/iteration median[min,max] standard CPS ratio");
     for file in args {
-        compare(&lib, Path::new(&file), samples)
+        compare(&lib, Path::new(&file), samples, compile_only)
     }
 }

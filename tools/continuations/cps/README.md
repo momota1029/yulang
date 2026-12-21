@@ -56,6 +56,17 @@ Script と新しい実行器を交互に測る。後者が実際に選択され�
 新しい実行器で割った値。各回の出力を照合し、内部カウンターは別の実行で集める。
 [通常 CLI の比較記録](../../../notes/verification/2026-12-22-cps-runtime.md) に条件と全入力の結果を示す。
 
+変換費用だけを調べるには、組数の前に `--compile` を置く。
+
+```sh
+cargo run --release --locked -p yu-core --features cps-experiment --example cps_compare -- \
+  --compile 5 examples/16_grouped_file.yu examples/21_streaming_fit.yu
+```
+
+通常 CLI の宣言分割、型と表現の検査、実行器の選択、後続検査と生成物の破棄を含む。
+実行器の入口で選択を確認して戻るため、スクリプトの入出力は発生しない。
+実行内容の照合は別途行う。対象外の入力が従来版に回った場合は計測を中断する。
+
 ## 初期の比較ツールを実行する
 
 以下は小さな式グラフ上で変換方式を比較する独立した実験である。
