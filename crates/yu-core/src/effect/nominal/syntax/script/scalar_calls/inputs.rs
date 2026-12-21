@@ -8,6 +8,7 @@ pub(super) enum Layout {
     Single(Base),
     Group,
     Fixed,
+    LiteralRecord,
 }
 
 impl Layout {

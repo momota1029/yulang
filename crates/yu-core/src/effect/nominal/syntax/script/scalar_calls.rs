@@ -1,4 +1,4 @@
-//! Reuse the lowering of a closed scalar call in this one script.
+//! Reuse closed scalar code and literal records in this one script.
 //! Only local control edges are replayed. Eval still executes the
 //! body on every call without pushing a VM call or handler frame.
 use super::{
@@ -45,13 +45,17 @@ struct Body {
     input: usize,
     code: Code,
     numeric: Option<Rc<rows::arithmetic::Selection>>,
-    result: usize,
-    output: registers::ScalarTag,
+}
+
+struct Output {
+    slot: usize,
+    tag: registers::ScalarTag,
 }
 
 enum Code {
-    Shared(Box<[Step]>),
-    Inline(inline::Template),
+    Shared(Box<[Step]>, Output),
+    Inline(inline::Template, Output),
+    Record(String, Rc<Fields>),
 }
 
 impl Driver<'_> {
@@ -75,19 +79,31 @@ impl Driver<'_> {
             || local.slot_stamp.is_some()
             || local.representations.is_some()
             || local.peers.is_some()
-            || !f
-                .inferred
-                .get()
-                .is_some_and(|s| s.pure_scalar_call(f.params.len()))
-            || !f.params.iter().all(
-                |p| matches!(p, Param::Pattern { node, .. } if self.parameters.contains_key(node)),
-            )
         {
             return ordinary;
         }
-        let Some(layout) = Layout::classify(local) else {
-            return ordinary;
+        let layout = match f.inferred.get().and_then(|s| s.pure_result(f.params.len())) {
+            Some(rows::PureResult::Scalar) => {
+                let Some(layout) = Layout::classify(local) else {
+                    return ordinary;
+                };
+                layout
+            }
+            // No variable input copies for speculative product calls.
+            Some(rows::PureResult::ClosedNominal)
+                if f.module_binding && local.names.values().all(literal) =>
+            {
+                Layout::LiteralRecord
+            }
+            _ => return ordinary,
         };
+        if !f
+            .params
+            .iter()
+            .all(|p| matches!(p, Param::Pattern { node, .. } if self.parameters.contains_key(node)))
+        {
+            return ordinary;
+        }
         let key = (f.body.clone(), layout, local.numeric.is_some());
         let inputs = match self.scalar_calls.bodies.get(&key) {
             Some(Entry::Unsupported) => return ordinary,
@@ -114,7 +130,7 @@ impl Driver<'_> {
                 };
                 Some(inputs)
             }
-            None if layout == Layout::Fixed => {
+            None if matches!(layout, Layout::Fixed | Layout::LiteralRecord) => {
                 // When every call has a different literal, even a single
                 // speculative input copy and result transfer are wasted.
                 if let Some(inputs) = Inputs::new(local, layout) {
@@ -141,12 +157,16 @@ impl Driver<'_> {
     }
 }
 
+fn literal(value: &Data) -> bool {
+    matches!(value, Data::Scalar(_, Expr::Literal(_)))
+}
+
 impl Start {
     pub(super) fn finish(self, d: &mut Driver<'_>, f: &Definition, result: Data) -> Data {
         let key = (f.body.clone(), self.layout, self.numeric.is_some());
         let body = self.closed(d, &result);
-        let value = match &body {
-            Some(b) if matches!(b.code, Code::Shared(_)) => b.copy_out(d),
+        let value = match body.as_ref().map(|b| &b.code) {
+            Some(Code::Shared(_, output)) => output.copy_out(d),
             _ => result,
         };
         let entry = body.map_or(Entry::Unsupported, |b| Entry::Ready(Rc::new(b)));
@@ -155,6 +175,35 @@ impl Start {
     }
 
     fn closed(self, d: &Driver<'_>, value: &Data) -> Option<Body> {
+        if self.ties != d.weak.ties.len() {
+            return None;
+        }
+        let code = if let Data::Record(Some(name), fields) = value {
+            // Every nonliteral input would have reserved a private cell.
+            // Require an empty emission and no reference, closure or read
+            // anywhere in the record. The fixed key compares every literal.
+            if self.layout != Layout::LiteralRecord
+                || self.input != d.cells.len()
+                || self.pc != d.steps.len()
+                || value.is_reference()
+                || !fields.values().all(literal)
+            {
+                return None;
+            }
+            Code::Record(name.clone(), fields.clone())
+        } else {
+            self.scalar(d, value)?
+        };
+        Some(Body {
+            depth: d.depth,
+            inputs: self.inputs,
+            input: self.input,
+            numeric: self.numeric,
+            code,
+        })
+    }
+
+    fn scalar(&self, d: &Driver<'_>, value: &Data) -> Option<Code> {
         let (Data::Scalar(_, Expr::Read(slot)) | Data::Inferred(Expr::Read(slot), _)) = value
         else {
             return None;
@@ -166,7 +215,7 @@ impl Start {
         let mut fresh = matches!(value, Data::Inferred(..));
         // Reads are one-based, Eval slots zero-based.
         let steps = &d.steps[self.pc..];
-        if steps.is_empty() || self.ties != d.weak.ties.len() || *slot <= self.input {
+        if steps.is_empty() || *slot <= self.input {
             return None;
         }
         let initializers = d.cells.tail(next)?;
@@ -225,24 +274,20 @@ impl Start {
             .filter(|control| {
                 matches!(self.inputs, Inputs::Single(_)) || control.len() + transfers < steps.len()
             });
-        let code = match shared {
-            Some(control) => Code::Shared(control),
+        let output = Output {
+            slot: *slot,
+            tag: value.scalar_tag(),
+        };
+        match shared {
+            Some(control) => Some(Code::Shared(control, output)),
             // Bound the retained snapshot, including small scalar folds
             // that cannot use shared registers.
-            None if steps.len() <= 4 || (fresh && steps.len() <= 32) => {
-                Code::Inline(inline::Template::new(self.pc, steps, initializers))
-            }
-            None => return None,
-        };
-        Some(Body {
-            depth: d.depth,
-            inputs: self.inputs,
-            input: self.input,
-            numeric: self.numeric,
-            code,
-            result: *slot,
-            output: value.scalar_tag(),
-        })
+            None if steps.len() <= 4 || (fresh && steps.len() <= 32) => Some(Code::Inline(
+                inline::Template::new(self.pc, steps, initializers),
+                output,
+            )),
+            None => None,
+        }
     }
 }
 
@@ -296,9 +341,10 @@ fn compact(steps: &[Step], pc: usize) -> Box<[Step]> {
 
 impl Body {
     fn emit(&self, d: &mut Driver<'_>, sources: &[usize]) -> Data {
-        let control = match &self.code {
-            Code::Shared(control) => control,
-            Code::Inline(template) => return template.emit(d, self, sources),
+        let (control, output) = match &self.code {
+            Code::Shared(control, output) => (control, output),
+            Code::Inline(template, output) => return template.emit(d, self.input, sources, output),
+            Code::Record(name, fields) => return Data::Record(Some(name.clone()), fields.clone()),
         };
         d.steps.reserve(control.len() + sources.len() + 1);
         for (i, &from) in sources.iter().enumerate() {
@@ -319,13 +365,14 @@ impl Body {
                 _ => unreachable!("validated scalar control"),
             });
         }
-        self.copy_out(d)
+        output.copy_out(d)
     }
+}
 
+impl Output {
     // Nothing outside the body can retain a read of its scratch registers.
     fn copy_out(&self, d: &mut Driver<'_>) -> Data {
-        self.output
-            .data(d.push(Expr::Read(self.result), Event::Private))
+        self.tag.data(d.push(Expr::Read(self.slot), Event::Private))
     }
 }
 

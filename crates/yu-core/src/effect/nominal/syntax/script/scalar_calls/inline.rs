@@ -18,12 +18,18 @@ impl Template {
         }
     }
 
-    pub(super) fn emit(&self, d: &mut Driver<'_>, body: &Body, sources: &[usize]) -> Data {
-        let first = body.input + sources.len();
+    pub(super) fn emit(
+        &self,
+        d: &mut Driver<'_>,
+        input: usize,
+        sources: &[usize],
+        output: &Output,
+    ) -> Data {
+        let first = input + sources.len();
         let start = d.cells.len();
         let slot = |i: usize| {
             if i < first {
-                sources[i - body.input]
+                sources[i - input]
             } else {
                 start + (i - first)
             }
@@ -59,7 +65,7 @@ impl Template {
             }
             d.steps.push(step);
         }
-        body.output.data(Expr::Read(slot(body.result - 1) + 1))
+        output.tag.data(Expr::Read(slot(output.slot - 1) + 1))
     }
 }
 

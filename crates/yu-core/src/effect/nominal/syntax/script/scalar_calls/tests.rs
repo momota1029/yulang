@@ -326,3 +326,35 @@ my skipped = if a > b: sum a else: 0
         s.words = None;
     }
 }
+
+#[test]
+fn a_literal_constructor_matches_the_whole_argument_list() {
+    let s = compile(
+        r#"struct badge {family:str,name:str,level:int}
+my make family name = badge {family:family,name:name,level:1}
+my a = make "A" "B"
+my b = make "A" "B"
+my c = make "B" "A"
+my d = make "A" "B"
+my e = make "A" ("C"+"D")
+(a.name, b.level, c.family, c.name, d.family, e.name)"#,
+    );
+    assert_eq!(
+        s.run(&mut vec![], 1).unwrap(),
+        [r#"("B", 1, "B", "A", "A", "CD")"#]
+    );
+}
+
+#[test]
+fn a_record_with_literal_fields_does_not_hide_a_call_effect() {
+    let s = compile(
+        r#"struct badge {name:str}
+my make name =
+    say name
+    badge {name:name}
+((make "ok").name, (make "ok").name, (make "ok").name)"#,
+    );
+    let mut out = vec![];
+    assert_eq!(s.run(&mut out, 1).unwrap(), [r#"("ok", "ok", "ok")"#]);
+    assert_eq!(out, b"ok\nok\nok\n");
+}

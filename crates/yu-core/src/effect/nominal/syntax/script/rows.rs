@@ -528,22 +528,33 @@ impl Bound {
     }
 }
 
+pub(super) enum PureResult {
+    Scalar,
+    ClosedNominal,
+}
+
 impl Scheme {
-    pub(super) fn pure_scalar_call(&self, arity: usize) -> bool {
+    pub(super) fn pure_result(&self, arity: usize) -> Option<PureResult> {
         if !self.error_lifts.is_empty() || !self.weak_names.is_empty() {
-            return false;
+            return None;
         }
         let mut current = &self.ty;
         for _ in 0..arity {
             let Ty::Arrow(_, row, result) = current else {
-                return false;
+                return None;
             };
             if !row.result.is_empty() || !row.families.is_empty() {
-                return false;
+                return None;
             }
             current = result;
         }
-        matches!(current, Ty::Input(..) | Ty::Output(..) | Ty::Union(..))
+        match current {
+            Ty::Input(..) | Ty::Output(..) | Ty::Union(..) => Some(PureResult::Scalar),
+            Ty::Packed(t) if t.head().layout.as_ref()?.arity == 0 => {
+                Some(PureResult::ClosedNominal)
+            }
+            _ => None,
+        }
     }
 
     pub(super) fn optional_at(&self, index: usize) -> bool {
