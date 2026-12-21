@@ -37,6 +37,29 @@ mod enabled {
     use std::{io::Write, process::Stdio};
 
     #[test]
+    fn recursive_method_checking_reaches_a_diagnostic_or_a_normal_result() {
+        let src = r#"struct row { value:int } with:
+    our r.sum n = if n==0: 0 else: r.value + r.sum(n-1)
+say: row {value:2} .sum 3"#;
+        let normal = cli(&["run", "-e", src]);
+        let experimental = cli(&["run", "--experimental-cps", "-e", src]);
+        assert_eq!(normal.status.code(), experimental.status.code());
+        for out in [normal, experimental] {
+            match out.status.code() {
+                Some(0) => assert_eq!(out.stdout, b"6\n"),
+                Some(1) => {
+                    assert!(out.stdout.is_empty());
+                    assert!(
+                        String::from_utf8_lossy(&out.stderr).contains("<eval>.yu:"),
+                        "{out:?}"
+                    );
+                }
+                _ => panic!("abnormal exit during checking: {out:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn files_resume_at_the_right_handlers_and_emit_each_line_once() {
         for (name, expected) in [
             ("alternating", "148\n254\n"),

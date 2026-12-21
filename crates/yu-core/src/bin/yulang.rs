@@ -461,8 +461,10 @@ fn test(suite: yu_core::effect::nominal::syntax::script::TestSuite) -> ExitCode 
 }
 
 fn main() -> ExitCode {
-    // Nested document handlers can exceed the Windows process stack.
-    #[cfg(windows)]
+    // Windows has a small process stack. On Unix an unoptimized build
+    // can also exhaust it before the checker reaches its own bound on
+    // nested method calls. This does not change the Yulang depth budget.
+    #[cfg(any(windows, all(unix, debug_assertions)))]
     let result = std::thread::Builder::new()
         .stack_size(32 * 1024 * 1024)
         .spawn(run)
@@ -472,7 +474,7 @@ fn main() -> ExitCode {
                 .join()
                 .unwrap_or_else(|e| std::panic::resume_unwind(e))
         });
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, all(unix, debug_assertions))))]
     let result = run();
     match result {
         Ok(status) => status,
