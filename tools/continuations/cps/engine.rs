@@ -162,6 +162,3 @@ struct Stats {
     recut: usize,     // borrowed frames in a new capture before compaction
     compacted: usize, // frames copied to release excess backing storage
 }
-
-#[cfg(feature = "cps-experiment")]
-pub(crate) use source::evaluate;

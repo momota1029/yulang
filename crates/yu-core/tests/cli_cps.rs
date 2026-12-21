@@ -89,18 +89,18 @@ mod enabled {
 
     #[test]
     fn unsupported_input_cannot_fall_back_or_emit_a_prefix() {
-        let text = "say 1\nsay \"abc\"";
+        let text = "say 1\nsay (args::get())";
         let out = cli(&["run", "--experimental-cps", "-e", text]);
         assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
         let error = String::from_utf8_lossy(&out.stderr);
         assert!(
-            error.contains("<eval>.yu:10..15: outside the experimental CPS subset"),
+            error.contains("<eval>.yu:15..20: outside the experimental CPS subset"),
             "{error}"
         );
         assert!(error.contains("without --experimental-cps"));
         let normal = cli(&["run", "-e", text]);
         assert!(normal.status.success(), "{normal:?}");
-        assert_eq!(normal.stdout, b"1\nabc\n");
+        assert_eq!(normal.stdout, b"1\n[]\n");
     }
 
     #[test]
@@ -148,10 +148,25 @@ mod enabled {
     }
 
     #[test]
+    fn accepts_text_and_charges_every_recursive_call() {
+        let text = "my f n = if n < 2: n else: f(n-1) + f(n-2)\nsay \"abc\"\nsay (f 4)";
+        let out = cli(&["run", "--experimental-cps", "--depth", "5", "-e", text]);
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        assert_eq!(out.stdout, b"abc\n3\n");
+        for depth in ["0", "4"] {
+            let out = cli(&["run", "--experimental-cps", "--depth", depth, "-e", text]);
+            assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("call depth exceeded"),
+                "{out:?}"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_incompatible_options_before_io() {
         for extra in [
-            &["--depth", "999"][..],
-            &["--host", "native"],
+            &["--host", "native"][..],
             &["--host=unsupported"],
             &["--print-roots"],
             &["-o", "ignored.pdf"],

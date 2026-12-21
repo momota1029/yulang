@@ -1,12 +1,7 @@
 //! Execute a checked Yulang source file with the standard prelude.
 #[path = "../../native/allocator.rs"]
 mod allocator;
-#[cfg(feature = "cps-experiment")]
-// The harness tests and benchmarks the other lowering and dispatch modes.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only Adaptive + Multi in the CLI")
-)]
+#[cfg(all(test, feature = "cps-experiment"))]
 #[path = "../../../../tools/continuations/cps/engine.rs"]
 mod cps;
 #[cfg(feature = "pdf")]
@@ -256,10 +251,9 @@ fn run() -> Result<ExitCode, String> {
                 "--experimental-cps requires a yulang build with --features cps-experiment".into(),
             );
         }
-        if host.is_some() || depth.is_some() || output.is_some() || print || !script_args.is_empty()
-        {
+        if host.is_some() || output.is_some() || print || !script_args.is_empty() {
             return Err(
-                "usage: yulang run --experimental-cps [FILE | - | -e SOURCE | --eval SOURCE]"
+                "usage: yulang run --experimental-cps [--depth N] [FILE | - | -e SOURCE | --eval SOURCE]"
                     .into(),
             );
         }
@@ -355,16 +349,18 @@ fn run() -> Result<ExitCode, String> {
         use std::io::Write;
         use yu_core::effect::nominal::syntax::script::cps::Error;
 
-        let (_, input) = prelude.compile_cps_input_at(text.clone(), file).map_err(|e| match e {
+        let (_, program) = prelude.compile_cps_at(text.clone(), file).map_err(|e| match e {
             Error::Script(d) => diagnostic(d),
             Error::OutsideSubset(d) => format!(
                 "{}:{:?}: outside the experimental CPS subset ({:?})\nhint: run without --experimental-cps",
                 source.display(), d.range, d.cause
             ),
         })?;
-        // Publish only a complete sequence of scalar outputs. Do not
+        // Publish only a complete sequence of outputs. Do not
         // interpret a failed evaluation as permission to re-run a script.
-        let bytes = cps::evaluate(&input).map_err(|e| format!("{}: {e}", source.display()))?;
+        let bytes = program
+            .run(depth.unwrap_or(65_536))
+            .map_err(|e| format!("{}: {e}", source.display()))?;
         io::stdout()
             .lock()
             .write_all(&bytes)
