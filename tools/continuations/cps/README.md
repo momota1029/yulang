@@ -20,6 +20,7 @@ tools/continuations/cps/run.sh source-bench
 tools/continuations/cps/run.sh boundary-bench
 tools/continuations/cps/run.sh direct-bench
 tools/continuations/cps/run.sh known-bench
+tools/continuations/cps/run.sh choice-bench
 ```
 
 [差分検査](differential.rs)の比較対象には、未処理の要求が持つ符号付きの保護状態も含む。
@@ -89,11 +90,29 @@ tools/continuations/cps/run.sh known-bench
 [variants](examples/variants.yu) では同じ関数の別名が一つの入口を共有し、
 異なるコールバックは別の入口を使う。実引数の整数値は実行時に渡す。
 
-選択的 CPS のソース変換 `Code::from_input(input, true)` はこの `known` を使う。
+この段階までを `known` と呼ぶ。
 特殊化は関数ごとに四通りまで試みる。条件式で選ばれた関数や、計算で得た値を捕捉する関数など、
 入口を決められないときは `packed` と同じ経路に戻る。
 `known-bench` はこの二方式と原版の実行時間、両方式の変換時間を比較する。
 [差分検査](known_tests.rs)と[計測記録](../../../notes/verification/2026-12-21-cps-known.md)を参照。
+
+## 再開ごとに呼出し先を決める
+
+選択的 CPS のソース変換 `Code::from_input(input, true)` は `known` に次の処理を加えた
+`selected` を使う。[候補表](elide/known/selection.rs)には条件式から到達できる関数と
+コールバックの組、対応する命令の入口を適用ごとに最大四組だけ置く。
+関数、引数の順に評価し、両方が返った時点で表を一度引く。
+[例](examples/selected.yu)では同じ継続を `true` と `false` で再開すると、
+それぞれ `inc` と `twice` を八回使う命令列に入る。
+
+[関数と引数の両方が中断する例](examples/both.yu)では、引数を待つフレームに
+評価済みの関数と表の番号を残す。再開のたびに、今回返った値で入口を選び直す。
+[要求を送る候補](examples/partial.yu)、実行時の環境が必要な候補、保護境界を伴う値、
+継続や表にない組には、評価済みの値と従来の呼出規約を使う。
+
+`choice-bench` は `known`、`selected` と原版を比較する。`cps_selections` は
+CPS の復帰先で表に一致した回数を数える。直接評価中の選択は含めない。
+[差分検査](selection_tests.rs)と[計測記録](../../../notes/verification/2026-12-21-cps-selected.md)を参照。
 
 ## 呼出規約
 
@@ -133,6 +152,7 @@ tools/continuations/cps/run.sh known-bench
 - [BoundaryElision](../../../lean/Yulang/BoundaryElision.lean) は順次評価と分岐、浅いハンドラの有効区間、他の保護を残した候補選択を扱う。
 - [DirectCalls](../../../lean/Yulang/DirectCalls.lean) はコールバックの効果と深さの合成、直接呼出しの判定条件、借用した束縛と保存する値の一致を扱う。
 - [KnownCalls](../../../lean/Yulang/KnownCalls.lean) はスカラー計算での呼出し先の特殊化と通常の入口との併用を扱う。
+- [SelectedCalls](../../../lean/Yulang/SelectedCalls.lean) は候補表の各行が妥当なとき、再開ごとに異なる値が返っても通常の呼出しと結果が一致することを扱う。
 - [Fresh.WordScalar](../../../lean/Fresh/WordScalar.lean) は小さい整数の表現と桁あふれ時の演算を扱う。
 
 Rust の変換器が全ての入力で正しい形状を生成すること、参照カウントによる実装全体との対応は未証明。

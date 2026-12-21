@@ -1,0 +1,8 @@
+act pick:
+    our flag: () -> bool
+our sum f = f 1 + f 2 + f 3 + f 4
+our relay g = sum g + sum g
+my inc n = n + 1
+my twice n = n * 2
+say (catch (relay (if pick::flag(): inc else: twice)):
+    pick::flag(), k -> k true * 100 + k false)

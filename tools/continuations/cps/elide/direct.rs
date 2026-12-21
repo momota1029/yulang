@@ -14,6 +14,18 @@ impl Summary {
         matches!(self.result, Shape::Scalar)
     }
 
+    // Both strict operands have already returned at a dynamic selection.
+    // Check the concrete pair, excluding the cost and effects of choosing it.
+    pub(super) fn selected_height(self, callback: Option<Self>) -> Option<u8> {
+        let arg = callback.map_or(Shape::Scalar, |s| s.result);
+        let now = Self::read(self.result).call(Self::read(arg))?;
+        Self {
+            now,
+            result: Shape::Scalar,
+        }
+        .direct_height()
+    }
+
     // Only closed calls may replace an entry shared by all callers.
     // A direct caller can still evaluate a parameterized body directly.
     pub(super) fn direct_height(self) -> Option<u8> {

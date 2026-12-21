@@ -2,11 +2,15 @@
 //! for a body is its lexical lambda and an optional known callback. No
 //! scalar value enters the key. Unresolved sites keep the direct evaluator.
 use super::{Binding, Block, Entry, Op, direct::Summary};
-use crate::{Primitive, Value, Word};
+use crate::{Primitive, Value, Word, lower::Join};
+
+mod selection;
+use selection::Table;
 
 #[derive(Default)]
 pub struct Plan {
     sites: Vec<Site>,
+    tables: Vec<Table>,
     pub nodes: Vec<Node>,
 }
 
@@ -19,6 +23,7 @@ pub enum Site {
         scalar: bool,
     },
     Closed(usize),
+    Select(usize),
 }
 
 // Leaves live in the instruction that uses them. Only a compound
@@ -49,10 +54,12 @@ impl Plan {
         blocks: &[Block],
         refs: &[Binding],
         summaries: &[Option<Summary>],
+        choices: Option<&mut [Join]>,
     ) -> Self {
         let n = source.len();
         let mut plan = Self {
             sites: vec![Site::Ordinary; n],
+            tables: Vec::new(),
             nodes: Vec::new(),
         };
         let mut compiler = Compiler {
@@ -64,6 +71,7 @@ impl Plan {
             nodes: &mut plan.nodes,
         };
         let mut closed = Vec::with_capacity(n);
+        let mut pending = choices.map(|joins| (selection::Pending::new(n), joins));
         for (pc, op) in source.iter().enumerate() {
             // Collapse chains of already evaluated aliases once. A branch
             // selecting a function is a dynamic value even if both arms are pure.
@@ -104,7 +112,14 @@ impl Plan {
                     _ => (),
                 }
             }
+            if let Some((pending, _)) = &mut pending {
+                pending.record(&compiler, pc, op);
+            }
             closed.push(independent);
+        }
+        // Static entries have priority over speculative versions.
+        if let Some((pending, joins)) = pending {
+            compiler.select(pending, summaries, joins, &mut plan.sites, &mut plan.tables);
         }
         plan
     }

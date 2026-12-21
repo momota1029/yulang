@@ -21,6 +21,14 @@ enum Fault {
 }
 
 impl Code<'_> {
+    pub(super) fn selected(&self, entry: Operand, arg: V, fuel: &mut usize) -> Result<V, Stop> {
+        let value = match arg {
+            V::Closure(..) => V::Leaf(Word::Unit),
+            scalar => scalar,
+        };
+        self.specialized(entry, value, fuel)
+    }
+
     pub(super) fn specialized(&self, pc: Operand, value: V, fuel: &mut usize) -> Result<V, Stop> {
         let param = Scalar::pack(value).ok_or(Stop::Stuck)?;
         self.scalar(pc, &param, fuel)

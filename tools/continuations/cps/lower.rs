@@ -14,7 +14,7 @@ pub struct Code<'a> {
     pub known: super::elide::known::Plan,
 }
 
-const DIRECT_LIMIT: u8 = 32;
+pub(super) const DIRECT_LIMIT: u8 = 32;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Analysis {
@@ -23,6 +23,7 @@ pub enum Analysis {
     Calls,
     Packed,
     Known,
+    Selected,
 }
 
 pub struct Block {
@@ -64,6 +65,7 @@ pub enum Finish {
     Binary(Primitive),
     Call,
     Unprotected,
+    Select { table: usize, unprotected: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -127,7 +129,7 @@ impl<'a> Code<'a> {
     }
 
     pub fn from_input(input: &'a Input, selective: bool) -> Self {
-        Self::with_analysis(input, selective, Analysis::Known)
+        Self::with_analysis(input, selective, Analysis::Selected)
     }
 
     pub fn with_analysis(input: &'a Input, selective: bool, analysis: Analysis) -> Self {
@@ -254,7 +256,11 @@ impl<'a> Code<'a> {
         Self {
             directory,
             known,
-            small_ints: selective && matches!(analysis, Analysis::Packed | Analysis::Known),
+            small_ints: selective
+                && matches!(
+                    analysis,
+                    Analysis::Packed | Analysis::Known | Analysis::Selected
+                ),
             source,
             blocks,
             joins,
@@ -278,7 +284,9 @@ pub(super) fn promote(
     let height = || {
         let child = |i: usize| blocks[i].height;
         let h = match joins[join].action {
-            Action::Left(Finish::Call | Finish::Unprotected, _) => return call_height,
+            Action::Left(Finish::Call | Finish::Unprotected | Finish::Select { .. }, _) => {
+                return call_height;
+            }
             Action::Bind(y) | Action::Left(_, y) => child(input)?.max(child(y)?),
             Action::Choose(y, n) => child(input)?.max(child(y)?).max(child(n)?),
             _ => return None,

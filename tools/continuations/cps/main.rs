@@ -22,6 +22,8 @@ mod lower;
 mod measure;
 mod route;
 #[cfg(test)]
+mod selection_tests;
+#[cfg(test)]
 mod slice_tests;
 mod slices;
 mod source;
@@ -140,6 +142,7 @@ struct Stats {
     activations: usize,
     crossings: usize,
     elided: usize,
+    selected: usize, // post-operand selections on the CPS path
     captures: usize,
     resumes: usize,
     restored: usize,  // logical frames
@@ -159,9 +162,10 @@ fn main() {
         [mode] if mode == "boundary-bench" => elision_bench::boundaries(),
         [mode] if mode == "direct-bench" => elision_bench::direct(),
         [mode] if mode == "known-bench" => elision_bench::known(),
+        [mode] if mode == "choice-bench" => elision_bench::choice(),
         [mode, file] if mode == "run" => source::run(file.as_ref()),
         _ => {
-            Err("expected bench, source-bench, boundary-bench, direct-bench, known-bench or run FILE.yu".into())
+            Err("expected bench, source-bench, boundary-bench, direct-bench, known-bench, choice-bench or run FILE.yu".into())
         }
     };
     if let Err(message) = result {

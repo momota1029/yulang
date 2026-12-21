@@ -1,0 +1,11 @@
+act left:
+    our flag: () -> bool
+act right:
+    our flag: () -> bool
+our once f = f 1
+our twice f = f 2 + f 3
+my inc n = n + 1
+my scale n = n * 10
+say (catch (catch ((if left::flag(): once else: twice) (if right::flag(): inc else: scale)):
+    right::flag(), j -> j true * 100 + j false):
+    left::flag(), k -> k true * 10000 + k false)

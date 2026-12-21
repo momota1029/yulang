@@ -1,0 +1,10 @@
+act pick:
+    our flag: () -> bool
+act ask:
+    our get: () -> int
+our eval f = f 3 + 2
+my inc n = n + 1
+my read n = n + ask::get()
+say (catch (catch (eval (if pick::flag(): inc else: read)):
+    ask::get(), j -> j 9):
+    pick::flag(), k -> k true * 100 + k false)

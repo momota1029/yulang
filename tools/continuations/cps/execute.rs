@@ -35,13 +35,33 @@ impl V {
 }
 
 impl Finish {
-    fn apply(self, x: V, y: V, ctx: &mut Context<'_>, stats: &mut Stats) -> Result<Job, Stop> {
+    fn apply(
+        self,
+        code: &Code,
+        x: V,
+        y: V,
+        fuel: &mut usize,
+        ctx: &mut Context<'_>,
+        stats: &mut Stats,
+    ) -> Result<Job, Stop> {
         Ok(match self {
             Self::Pair => Ready(V::Pair(Rc::new((x, y)))),
             Self::Record(i) => Ready(V::Record(i, Rc::new((x, y)))),
             Self::Binary(op) => Ready(super::source::binary(op, x, y)?),
             Self::Call => ctx.call(x, y, stats)?,
-            Self::Unprotected => {
+            Self::Unprotected | Self::Select { .. } => {
+                if let Self::Select { table, unprotected } = self {
+                    // A suspended argument saved the callee and table, not
+                    // the winner. Resolve again for every returned value.
+                    if let Some(entry) = code.known.selected(table, &x, &y) {
+                        stats.selected += 1;
+                        stats.elided += usize::from(unprotected);
+                        return Ok(Ready(code.selected(entry, y, fuel)?));
+                    }
+                    if !unprotected {
+                        return ctx.call(x, y, stats);
+                    }
+                }
                 let V::Closure(body, env) = x else {
                     unreachable!("static receiver")
                 };
@@ -114,7 +134,8 @@ impl Code<'_> {
                 v
             }
             Op::App(f, arg) => {
-                if let Site::Call { body, scalar } = self.known.at(pc) {
+                let site = self.known.at(pc);
+                if let Site::Call { body, scalar } = site {
                     let arg = if scalar {
                         self.direct(arg, env, fuel)?
                     } else {
@@ -124,6 +145,11 @@ impl Code<'_> {
                 }
                 let function = self.direct(f, env, fuel)?;
                 let value = self.direct(arg, env, fuel)?;
+                if let Site::Select(table) = site
+                    && let Some(entry) = self.known.selected(table, &function, &value)
+                {
+                    return self.selected(entry, value, fuel);
+                }
                 let V::Closure(body, closure) = function else {
                     unreachable!("direct application of a certified bare closure")
                 };
@@ -255,7 +281,7 @@ impl Code<'_> {
                         continue;
                     }
                     Some(Frame::Finish(tag, x)) => {
-                        focus = tag.apply(x, v, &mut ctx, stats)?;
+                        focus = tag.apply(self, x, v, &mut fuel, &mut ctx, stats)?;
                         continue;
                     }
                     Some(Frame::Restore(k)) => {
@@ -291,8 +317,10 @@ impl Code<'_> {
                     if matches!(self.blocks[right].entry, Entry::Direct) {
                         stats.direct += 1;
                         tag.apply(
+                            self,
                             value,
                             self.direct(right, &Locals::Captured(&env), &mut fuel)?,
+                            &mut fuel,
                             &mut ctx,
                             stats,
                         )?

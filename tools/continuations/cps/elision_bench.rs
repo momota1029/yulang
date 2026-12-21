@@ -48,6 +48,20 @@ pub fn known() -> Result<(), String> {
     )
 }
 
+pub fn choice() -> Result<(), String> {
+    run::<3, 2>(
+        [Known, Selected],
+        &[
+            ("repeated", include_str!("examples/repeated.yu")),
+            ("selected", include_str!("examples/selected.yu")),
+            ("both", include_str!("examples/both.yu")),
+            ("partial", include_str!("examples/partial.yu")),
+            ("relay", include_str!("examples/relay.yu")),
+            ("escape", include_str!("examples/escape.yu")),
+        ],
+    )
+}
+
 fn run<const SAMPLES: usize, const N: usize>(
     passes: [Analysis; N],
     cases: &[(&str, &str)],
@@ -60,8 +74,9 @@ fn run<const SAMPLES: usize, const N: usize>(
         Calls => "calls",
         Packed => "packed",
         Known => "known",
+        Selected => "selected",
     });
-    let with_script = passes.contains(&Packed);
+    let with_script = passes.contains(&Packed) || passes.contains(&Selected);
     let lib = Prelude::standard().map_err(|e| format!("{e:?}"))?;
     for &(name, text) in cases {
         let (script, input) = lib
@@ -79,6 +94,13 @@ fn run<const SAMPLES: usize, const N: usize>(
         );
         if let Some(i) = passes.iter().position(|p| *p == Known) {
             println!("  known nodes={}", code[i].known.nodes.len());
+        }
+        if let Some(i) = passes.iter().position(|p| *p == Selected) {
+            let (tables, rows) = code[i].known.choice_counts();
+            println!(
+                "  selected nodes={} tables={tables} rows={rows}",
+                code[i].known.nodes.len()
+            );
         }
         for round in 0..=SAMPLES {
             for j in 0..N {
@@ -104,7 +126,7 @@ fn run<const SAMPLES: usize, const N: usize>(
                     times[i][round - 1] = ns;
                 } else {
                     println!(
-                        "  {} activations={} crossings={} elided={} probes={} joins={} captures={} resumes={}",
+                        "  {} activations={} crossings={} elided={} probes={} joins={} captures={} resumes={} cps_selections={}",
                         names[i],
                         last.activations,
                         last.crossings,
@@ -112,7 +134,8 @@ fn run<const SAMPLES: usize, const N: usize>(
                         last.probes,
                         last.joins,
                         last.captures,
-                        last.resumes
+                        last.resumes,
+                        last.selected
                     );
                 }
             }

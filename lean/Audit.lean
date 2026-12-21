@@ -1747,6 +1747,9 @@ run_cmd do
 #print axioms Yulang.KnownCalls.lower_eq
 #print axioms Yulang.KnownCalls.specialize_eq
 #print axioms Yulang.KnownCalls.mixed_eq
+#print axioms Yulang.SelectedCalls.lookup_mem
+#print axioms Yulang.SelectedCalls.invoke_eq
+#print axioms Yulang.SelectedCalls.replay_eq
 #print axioms Yulang.ResumerRegisters.Span.meets_iff
 #print axioms Yulang.ResumerRegisters.lookup_cons
 #print axioms Yulang.ResumerRegisters.lookup_outside

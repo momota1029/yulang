@@ -154,7 +154,7 @@ fn summarize(blocks: &[Block], joins: &mut [Join]) -> Vec<Effect> {
             Entry::Force(_) | Entry::Mask(_) | Entry::Install { .. } => Unknown,
             Entry::Then { input, join } => {
                 let next = match joins[join].action {
-                    Action::Apply(_) | Action::Left(Finish::Call | Finish::Unprotected, _) => {
+                    Action::Apply(_) | Action::Left(Finish::Call | Finish::Unprotected | Finish::Select { .. }, _) => {
                         Unknown
                     }
                     Action::Bind(y) | Action::Left(_, y) => effects[y],
