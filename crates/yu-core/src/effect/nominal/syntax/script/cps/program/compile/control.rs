@@ -318,6 +318,9 @@ impl Compiler<'_> {
             let v = self.call(self.top, fun, &[x]);
             self.emit(Instr::Push(dst + 1, v));
         } else {
+            // RegisterCalls.move_accumulator. Step has produced an item;
+            // this private slot will be replaced before the next read.
+            let acc = Src::Take(dst + 1);
             let v = if let Src::Function(id) = fun
                 && self.p.functions[id as usize].arity == 2
             {

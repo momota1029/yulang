@@ -90,7 +90,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let start = self.regs.len();
         self.regs.push(V::Unit);
         for &src in args.slice(self.p) {
-            self.regs.push(self.read(src)?);
+            let actual = self.consume(src)?;
+            self.regs.push(actual);
         }
         let boundary = self.boundaries;
         loop {

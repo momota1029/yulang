@@ -556,6 +556,22 @@ theorem project_request (receiver : A) (key : Directed.Occurrence n Key) (v : At
   rw [projectAll, h]
   rfl
 
+-- A fold owns a private accumulator slot. Only the supplied
+-- argument is visible to the step. All normal returns (including
+-- several replies to the same request) overwrite the slot before
+-- continuing. A stop never observes the private window.
+theorem move_accumulator (pre post : List A) (acc empty : A)
+    (step : A → Trace n Key Atom A) :
+    onReturn (fun x => (pre ++ acc :: post).set pre.length x) (step acc) =
+      onReturn (fun x => (pre ++ empty :: post).set pre.length x) (step acc) := by
+  have same : (fun x => (pre ++ acc :: post).set pre.length x) =
+      (fun x => (pre ++ empty :: post).set pre.length x) := by
+    funext x
+    rw [List.set_append_right _ _ (by omega), List.set_append_right _ _ (by omega),
+        Nat.sub_self]
+    rfl
+  rw [same]
+
 end Callbacks
 
 -- The chain int ≤ rat ≤ float can be indexed by natural numbers.

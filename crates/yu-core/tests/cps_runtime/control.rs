@@ -219,3 +219,39 @@ say: decide (if nondet::branch(): 3 else: 4)"##,
         "7\n",
     );
 }
+
+#[test]
+fn a_private_fold_accumulator_does_not_copy_every_prefix() {
+    let t = check(
+        r#"my seed: list (int,int) = []
+my xs = (0..<1000).fold seed (\acc i -> acc + [(i, i+1)])
+say (builtin::length xs, xs[0], xs[999])"#,
+        "(1000, (0, 1), (999, 1000))\n",
+    );
+    assert_eq!(t.copied_items, 0);
+    assert!(t.reused_lists > 900);
+
+    check(
+        r#"my input = [5]
+my ys = [6, 7].fold input (\rest x -> rest + [x])
+say (input, ys)
+say ([].fold input (\rest x -> rest + [x]))"#,
+        "([5], [5, 6, 7])\n[5]\n",
+    );
+}
+
+#[test]
+fn a_fold_accumulator_can_suspend_before_the_first_replacement() {
+    let t = check(
+        r#"act coin:
+    our toss: () -> bool
+my both(x: [coin] _) = catch x:
+    coin::toss(), k -> both(k true) + both(k false)
+my step acc =
+    my n = if coin::toss(): 2 else: 3
+    \x -> acc+[x+n]
+say:both:[7].fold [1] step"#,
+        "[1, 9, 1, 10]\n",
+    );
+    assert_eq!(t.resumes, 2);
+}
