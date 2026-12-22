@@ -20,3 +20,11 @@ struct bounded_uniform {lo:float, hi:float} with:
 my unit = bounded_uniform {lo:0.0, hi:1.0}
 say: interval_probability unit 0.25 0.75
 say: (draw_continuous 17 4 unit).values
+
+// Reuse a table of finite probabilities, including a zero-weight class.
+my categories = categorical [1,0,3,4]
+my counts = beta_binomial 10 2 3
+say (categories.draw 17 6).values
+say (counts.interval 0.9, counts.sf 7)
+my tail = z.truncated 8 9
+say (tail.cdf 8.1,tail.ppf 0.5)

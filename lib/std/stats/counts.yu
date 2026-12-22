@@ -1,5 +1,6 @@
 use std::stats::numeric::*
 use std::stats::special::*
+use std::stats::{*, normalized_weights, accumulate}
 
 // Discrete distributions. The upper tail is P(X > k).
 pub dbinom(n: int, p: float, k: int) =
@@ -157,3 +158,94 @@ pub qhyper m n draws p =
             if $total > (1.0-p)*(1.0+5.0e-14): last
             &pos = $pos-1
     $pos
+
+// Finite laws on 0..n. Prefix and suffix sums are accumulated separately
+// so a rare category near either edge is not lost by subtraction.
+our mass_table(weights: list float) =
+    my ws = normalized_weights weights
+    my n = builtin::length ws
+    my $lower = ws
+    my $upper = ws
+    my $left = (0.0,0.0)
+    my $right = (0.0,0.0)
+    for i in 0..<n:
+        my j = n-1-i
+        &left = accumulate $left ws[i]
+        my (a,b) = $left
+        my (c,d) = $right
+        &lower[i] = a+b
+        &upper[j] = c+d
+        &right = accumulate $right ws[j]
+    (ws,$lower,$upper)
+
+our table_pmf (ws,_,_) (k: int) =
+    if k < 0 or not (k < builtin::length ws): 0.0 else: ws[k]
+
+our table_tails (_,lower,upper) (k: int) =
+    if k < 0: (0.0,1.0)
+    else if not (k < builtin::length lower): (1.0,0.0)
+    else:
+        my p = lower[k]
+        my q = upper[k]
+        if p < q: (p,1.0-p) else: (1.0-q,q)
+
+our table_cdf table k = table_tails(table,k).0
+our table_sf table k = table_tails(table,k).1
+
+// Smallest count reaching the requested probability. Skip labels of
+// mass zero. Compare in the smaller tail at an exact floating-point jump.
+our table_ppf tolerance (_,lower,upper) (p: float) =
+    if not (p > 0.0 and p < 1.0): builtin::abort "stats: quantile needs 0 < p < 1"
+    my n = builtin::length lower
+    my $lo = -1
+    my $hi = n-1
+    for _ in 0..<n:
+        if $hi == $lo+1: last
+        my i = builtin::int_div($lo+$hi,2)
+        my below = if p < 0.5: lower[i] < p*(1.0-tolerance) else: upper[i] > (1.0-p)*(1.0+tolerance)
+        if below: &lo = i
+        else: &hi = i
+    $hi
+
+pub dcat weights k = table_pmf (mass_table weights) k
+pub pcat weights k = table_cdf (mass_table weights) k
+pub scat weights k = table_sf (mass_table weights) k
+pub qcat weights p = table_ppf 0.0 (mass_table weights) p
+
+// Rising factorial (a)_k = Gamma(k)/B(a,k). When the prior mass
+// dwarfs the count, differencing two log-beta values of that size can
+// destroy the entire log probability. Switch to the count-sized terms.
+my log_rising(a: float, k: int) =
+    if k == 0: 0.0
+    else if k == 1: ln a
+    else: log_gamma(1.0*k)-log_beta(a,1.0*k)
+
+my beta_binomial_norm(n: int, a: float, b: float) =
+    if n < 0: builtin::abort "stats: negative trial count"
+    my total = positive: positive(a)+positive(b)
+    if total > n: log_rising total n else: log_beta a b
+
+my beta_mass n a b norm k =
+    my joint =
+        if a+b > n: log_rising(a,k)+log_rising(b,n-k)
+        else: log_beta(a+k,b+(n-k))
+    my log_mass = log_choose n k + joint - norm
+    if not (log_mass < 1.0e-9): builtin::abort "stats: invalid beta-binomial approximation"
+    if log_mass > 0.0: 1.0 else: exponential log_mass
+
+pub dbetabinom(n: int, a: float, b: float, k: int) =
+    my norm = beta_binomial_norm n a b
+    if k < 0 or k > n: 0.0
+    else if n == 1: (if k == 0: b else: a)/(a+b)
+    else: beta_mass n a b norm k
+
+our beta_binomial_table(n: int, a: float, b: float) =
+    my norm = beta_binomial_norm n a b
+    if n == 1: mass_table [b,a]
+    else:
+        my step ws k = ws+[beta_mass n a b norm k]
+        mass_table: (0..n).fold [] step
+
+pub pbetabinom n a b k = table_cdf (beta_binomial_table n a b) k
+pub sbetabinom n a b k = table_sf (beta_binomial_table n a b) k
+pub qbetabinom n a b p = table_ppf 5.0e-14 (beta_binomial_table n a b) p

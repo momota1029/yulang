@@ -1,0 +1,110 @@
+use super::{RunError, close, execute, roots};
+
+#[test]
+fn remote_truncation_uses_the_survival_probability() {
+    close(
+        r#"use std::stats::laws::*
+my t = (normal 0 1).truncated 8 9
+t.ppf 0.5
+t.cdf 8.1
+t.between 8 8.1
+t.cdf 7
+t.sf 8
+t.pdf 10"#,
+        &[
+            8.084888899018166,
+            0.558375401420119,
+            0.558375401420119,
+            0.0,
+            1.0,
+            0.0,
+        ],
+    );
+}
+
+#[test]
+fn a_user_distribution_can_be_bound_shifted_and_conditioned() {
+    close(
+        r#"use std::stats::laws::*
+struct ramp {end:float} with:
+    impl ContinuousLaw:
+        pub r.pdf x = if x < 0.0 or x > r.end: 0.0 else: 1.0/r.end
+        pub r.cdf x = if x < 0.0: 0.0 else if x > r.end: 1.0 else: x/r.end
+        pub r.sf x = if x < 0.0: 1.0 else if x > r.end: 0.0 else: 1.0-x/r.end
+        pub r.ppf p = p*r.end
+my base = ramp {end:1}
+my law = continuous base.pdf base.cdf base.sf base.ppf
+my cut = (law.location_scale 1 4).truncated 2 4
+cut.pdf 3
+cut.cdf 3
+cut.ppf 0.25
+(cut.interval 0.9).lower
+(cut.interval 0.9).upper"#,
+        &[0.5, 0.5, 2.5, 2.1, 3.9],
+    );
+}
+
+#[test]
+fn categorical_tables_preserve_zero_weights_and_the_first_reaching_index() {
+    let source = r#"use std::stats::laws::*
+my d = categorical [0,1,0,1,0]
+d.ppf 0.5
+d.ppf 0.5000000000000001
+d.ppf 0.99
+d.pmf 2
+d.cdf 2
+d.sf 2
+(d.interval 0.95).lower
+(d.interval 0.95).upper
+my p = beta_binomial 8 1 1
+p.ppf 0.5"#;
+    assert_eq!(
+        roots(source),
+        ["1", "3", "3", "0.0", "0.5", "0.5", "1", "3", "4"]
+    );
+}
+
+#[test]
+fn stable_density_scaling_and_large_shapes_do_not_cancel() {
+    close(
+        r#"use std::stats::dist::*
+dbetabinom 1 1e15 1e15 0
+dbetabinom 10 1e12 2e12 3
+dllogis 2 1 1e-200
+dtriang 0 0 1 0
+qtriang 0 0 1 1e-30
+spareto 7 1 1e30
+prayleigh 1 1e-95
+dinvgamma 2 1 0"#,
+        &[
+            0.5,
+            0.260122948737099,
+            2e-200,
+            2.0,
+            5e-31,
+            1e-210,
+            5e-191,
+            0.0,
+        ],
+    );
+}
+
+#[test]
+fn invalid_parameters_and_empty_conditioning_events_stop() {
+    for (call, reason) in [
+        ("dtriang 0 3 2 1", "triangle mode"),
+        ("qcat [0,0] 0.5", "positive parameter"),
+        ("pcat [1,-1] 0", "negative weight"),
+        ("pbetabinom (-1) 2 3 1", "negative trial count"),
+        ("qbetabinom 2 0 3 0.5", "positive parameter"),
+        ("((normal 0 1).truncated 1 1).cdf 1", "truncation bounds"),
+        ("((uniform 0 1).truncated 2 3).cdf 2", "positive parameter"),
+    ] {
+        let source = format!("use std::stats::dist::*\nuse std::stats::laws::*\n{call}");
+        let r = execute(&source, &mut Vec::new());
+        assert!(
+            matches!(&r,Err(RunError::Abort(msg)) if msg.contains(reason)),
+            "{call}: {r:?}"
+        );
+    }
+}

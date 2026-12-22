@@ -6,7 +6,8 @@ use std::stats::special::*
 use std::stats::counts::{
     *, dbinom, pbinom, sbinom, qbinom, dpois, ppois, spois,
     qpois, dnbinom, pnbinom, snbinom, qnbinom, dgeom, pgeom, sgeom,
-    qgeom, dhyper, phyper, shyper, qhyper
+    qgeom, dhyper, phyper, shyper, qhyper, dcat, pcat, scat, qcat,
+    dbetabinom, pbetabinom, sbetabinom, qbetabinom
 }
 pub use dbinom
 pub use pbinom
@@ -28,6 +29,14 @@ pub use dhyper
 pub use phyper
 pub use shyper
 pub use qhyper
+pub use dcat
+pub use pcat
+pub use scat
+pub use qcat
+pub use dbetabinom
+pub use pbetabinom
+pub use sbetabinom
+pub use qbetabinom
 
 pub dnorm(mu: float, sigma: float, x: float) =
     my z = location mu sigma x
@@ -39,14 +48,14 @@ pub qnorm(mu: float, sigma: float, p: float) =
     my s = positive sigma
     valid_location mu + s*symmetric_quantile(normal_tail,p)
 
-my valid_location(mu: float) =
+our valid_location(mu: float) =
     if not finite mu: builtin::abort "stats: invalid location"
     mu
 
-my observation(x: float) =
+our observation(x: float) =
     if not (x == x): builtin::abort "stats: NaN observation"
 
-my location(mu: float, sigma: float, x: float) =
+our location(mu: float, sigma: float, x: float) =
     observation x
     my s = positive sigma
     my dx = x-valid_location mu
@@ -260,3 +269,131 @@ pub sweibull shape scale x = exponential: -weibull_power shape scale x
 pub qweibull shape scale p =
     my k = positive shape
     positive scale * exponential(ln(qexp 1.0 p)/k)
+
+// Double exponential. On either side evaluate the small tail directly.
+pub dlaplace mu scale x =
+    my z = location mu scale x
+    exponential: -magnitude(z)-ln(scale)-0.6931471805599453
+
+my laplace_lower(z: float) =
+    if z < 0.0: 0.5*exponential z else: 1.0-0.5*exponential(-z)
+pub plaplace mu scale x = laplace_lower: location mu scale x
+pub slaplace mu scale x = laplace_lower: -location mu scale x
+pub qlaplace(mu: float, scale: float, p: float) =
+    my u = interior p
+    my z = if u < 0.5: ln(2.0*u) else: -ln(2.0*(1.0-u))
+    valid_location mu + positive(scale)*z
+
+// Gumbel for maxima.
+pub dgumbel mu scale x =
+    my z = location mu scale x
+    my t = exponential: -z
+    if not finite t: 0.0 else: exponential: -z-t-ln scale
+pub pgumbel mu scale x = exponential: -exponential: -location mu scale x
+pub sgumbel mu scale x = -expm1: -exponential: -location mu scale x
+pub qgumbel mu scale p = valid_location mu - positive(scale)*ln(-ln(interior p))
+
+pub drayleigh scale x =
+    my z = location 0.0 scale x
+    if not (z > 0.0) or not finite z: 0.0 else: exponential: ln(z)-0.5*z*z-ln scale
+pub prayleigh scale x =
+    my z = location 0.0 scale x
+    if z < 0.0: 0.0 else: -expm1(-0.5*z*z)
+pub srayleigh scale x =
+    my z = location 0.0 scale x
+    if z < 0.0: 1.0 else: exponential(-0.5*z*z)
+pub qrayleigh scale p = positive scale * root(-2.0*log1p(-interior p))
+
+my log_ratio(x: float, s: float) =
+    my z = x/s
+    if z > 0.5 and z < 1.5: log1p: (x-s)/s
+    else if z == 0.0 or not finite z: ln x - ln s
+    else: ln z
+
+my scale_exp(s: float, t: float) =
+    if t > 700.0 or t < -700.0: exponential: ln s + t
+    else: s*exponential t
+
+// Pareto I, scale is the lower end of the support.
+my pareto_exponent(shape: float, scale: float, x: float) =
+    observation x
+    my k = positive shape
+    my s = positive scale
+    if x < s: 0.0 else: -k*log_ratio x s
+pub dpareto shape scale x =
+    my t = pareto_exponent shape scale x
+    if x < scale: 0.0 else: exponential: t+ln(shape)-ln x
+pub ppareto shape scale x = -expm1: pareto_exponent shape scale x
+pub spareto shape scale x = exponential: pareto_exponent shape scale x
+pub qpareto shape scale p = scale_exp (positive scale) (-log1p(-interior p)/positive shape)
+
+// Log-logistic (Fisk). Scale is the median.
+my log_logistic(shape: float, scale: float, x: float) =
+    observation x
+    my k = positive shape
+    my s = positive scale
+    if not (x > 0.0): -1.0/0.0 else: k*log_ratio x s
+pub dllogis shape scale x =
+    my z = log_logistic shape scale x
+    if x < 0.0 or not finite x: 0.0
+    else if x == 0.0: endpoint shape (1.0/scale)
+    else:
+        my u = -magnitude z
+        exponential: ln(shape)-ln(x)+u-2.0*log1p(exponential u)
+pub pllogis shape scale x = sigmoid: log_logistic shape scale x
+pub sllogis shape scale x = sigmoid: -log_logistic shape scale x
+pub qllogis shape scale p = scale_exp (positive scale) (qlogis(0.0,1.0,p)/positive shape)
+
+// X = scale / G, with G a unit-rate gamma variate.
+my reciprocal_gamma(shape: float, scale: float, x: float) =
+    observation x
+    my a = positive shape
+    my b = positive scale
+    if not (x > 0.0): 1.0/0.0 else: b/x
+pub dinvgamma shape scale x =
+    my z = reciprocal_gamma shape scale x
+    if not finite z or not finite x: 0.0
+    else if z == 0.0: exponential: shape*log_ratio(scale,x)-ln(x)-log_gamma shape
+    else: exponential: gamma_scale(shape,z)-ln x
+pub pinvgamma shape scale x = sgamma shape 1.0: reciprocal_gamma shape scale x
+pub sinvgamma shape scale x = pgamma shape 1.0: reciprocal_gamma shape scale x
+pub qinvgamma shape scale p =
+    my z = if p < 0.5: gamma_upper_quantile shape 1.0 p else: qgamma shape 1.0 (1.0-p)
+    positive scale / z
+
+my triangle_width(lo: float, mode: float, hi: float) =
+    if not finite mode or mode < lo or mode > hi: builtin::abort "stats: invalid triangle mode"
+    positive: hi-lo
+
+pub dtriang(lo: float, mode: float, hi: float, x: float) =
+    observation x
+    my width = triangle_width lo mode hi
+    if x < lo or x > hi: 0.0
+    else if x == mode: 2.0/width
+    else if x < mode: (x-lo)/(mode-lo)*2.0/width
+    else: (hi-x)/(hi-mode)*2.0/width
+
+my triangle_tails(lo: float, mode: float, hi: float, x: float) =
+    observation x
+    my width = triangle_width lo mode hi
+    my a = (x-lo)/width
+    my b = (hi-x)/width
+    if not (x > lo): (0.0,1.0)
+    else if not (x < hi): (1.0,0.0)
+    else if x < mode:
+        (a*((x-lo)/(mode-lo)),b+a*((mode-x)/(mode-lo)))
+    else: (a+b*((x-mode)/(hi-mode)),b*((hi-x)/(hi-mode)))
+
+pub ptriang lo mode hi x = triangle_tails(lo,mode,hi,x).0
+pub striang lo mode hi x = triangle_tails(lo,mode,hi,x).1
+pub qtriang(lo: float, mode: float, hi: float, p: float) =
+    my width = triangle_width lo mode hi
+    my u = interior p
+    my a = (mode-lo)/width
+    my b = (hi-mode)/width
+    if u < a:
+        my v = root(u)*root(a)
+        if v < 0.5: lo+width*v else: hi-width*((b+a*(1.0-u))/(1.0+v))
+    else:
+        my v = root(1.0-u)*root(b)
+        if v < 0.5: hi-width*v else: lo+width*((a+b*u)/(1.0+v))

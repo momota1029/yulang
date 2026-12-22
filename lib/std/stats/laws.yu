@@ -1,6 +1,8 @@
 // Bind parameters once. CDF and survival are separate operations so
 // probability in a remote upper tail need never be subtracted from one.
-use std::stats::dist::*
+use std::stats::dist::{*, location, valid_location, observation}
+use std::stats::counts::{*, mass_table, beta_binomial_table, table_pmf, table_cdf, table_sf, table_ppf}
+use std::stats::numeric::*
 use std::stats::sample::*
 
 pub role ContinuousLaw 'd:
@@ -23,15 +25,30 @@ pub draw_counts seed n law = simulate seed n: \p -> law.count_quantile p
 // Both intervals are open on the left and closed on the right.
 pub interval_probability(law, lo: float, hi: float) =
     if not (lo < hi or lo == hi): builtin::abort "stats: invalid probability interval"
-    my p = law.cdf lo
-    if p < 0.5: law.cdf hi - p
-    else: law.sf lo - law.sf hi
+    area law.cdf law.sf lo hi
+
+my area(cdf: float -> float, sf: float -> float, lo: float, hi: float) =
+    my p = cdf lo
+    if p < 0.5: cdf hi - p
+    else: sf lo - sf hi
 
 pub count_probability(law, lo: int, hi: int) =
     if lo > hi: builtin::abort "stats: invalid probability interval"
     my p = law.at_most lo
     if p < 0.5: law.at_most hi - p
     else: law.above lo - law.above hi
+
+my level_tail(level: float) =
+    if not (level > 0.0 and level < 1.0): builtin::abort "stats: need 0 < interval level < 1"
+    0.5*(1.0-level)
+
+pub central_interval level law =
+    my tail = level_tail level
+    {lower:law.ppf tail, upper:law.ppf (1.0-tail)}
+
+pub central_count_interval level law =
+    my tail = level_tail level
+    {lower:law.count_quantile tail, upper:law.count_quantile (1.0-tail)}
 
 pub struct continuous_law {
     density:float -> float, lower:float -> float, upper:float -> float, inverse:float -> float
@@ -43,6 +60,9 @@ pub struct continuous_law {
         pub d.ppf p = d.inverse p
     pub d.draw seed n = simulate seed n d.inverse
     pub d.between lo hi = interval_probability d lo hi
+    pub d.interval level = central_interval level d
+    pub d.location_scale mu scale = location_scale mu scale d
+    pub d.truncated lo hi = truncated lo hi d
 
 pub struct discrete_law {
     mass:int -> float, lower:int -> float, upper:int -> float, inverse:float -> int
@@ -57,6 +77,7 @@ pub struct discrete_law {
     pub d.ppf p = d.count_quantile p
     pub d.draw seed n = simulate seed n d.inverse
     pub d.between lo hi = count_probability d lo hi
+    pub d.interval level = central_count_interval level d
 
 pub continuous d p s q = continuous_law {density:d, lower:p, upper:s, inverse:q}
 pub discrete d p s q = discrete_law {mass:d, lower:p, upper:s, inverse:q}
@@ -79,3 +100,59 @@ pub poisson rate = discrete(dpois rate,ppois rate,spois rate,qpois rate)
 pub negative_binomial r p = discrete(dnbinom r p,pnbinom r p,snbinom r p,qnbinom r p)
 pub geometric p = discrete(dgeom p,pgeom p,sgeom p,qgeom p)
 pub hypergeometric m n k = discrete(dhyper m n k,phyper m n k,shyper m n k,qhyper m n k)
+
+pub laplace mu s = continuous(dlaplace mu s,plaplace mu s,slaplace mu s,qlaplace mu s)
+pub gumbel mu s = continuous(dgumbel mu s,pgumbel mu s,sgumbel mu s,qgumbel mu s)
+pub rayleigh s = continuous(drayleigh s,prayleigh s,srayleigh s,qrayleigh s)
+pub pareto k s = continuous(dpareto k s,ppareto k s,spareto k s,qpareto k s)
+pub loglogistic k s = continuous(dllogis k s,pllogis k s,sllogis k s,qllogis k s)
+pub inverse_gamma a b = continuous(dinvgamma a b,pinvgamma a b,sinvgamma a b,qinvgamma a b)
+pub triangular lo mode hi =
+    continuous(dtriang lo mode hi,ptriang lo mode hi,striang lo mode hi,qtriang lo mode hi)
+
+pub bernoulli p = binomial 1 p
+
+my from_table fuzz table = discrete(table_pmf table,table_cdf table,table_sf table,table_ppf fuzz table)
+pub categorical weights = from_table 0.0: mass_table weights
+pub beta_binomial n a b = from_table 5.0e-14: beta_binomial_table n a b
+
+// Compose the four stored functions directly. A user-defined law can
+// bind its methods with continuous d.pdf d.cdf d.sf d.ppf beforehand.
+pub location_scale(mu: float, scale: float, law: continuous_law) =
+    my m = valid_location mu
+    my s = positive scale
+    my density x = law.density(location m s x)/s
+    my lower x = law.lower(location m s x)
+    my upper x = law.upper(location m s x)
+    my inverse p = m+s*law.inverse(p)
+    continuous density lower upper inverse
+
+// Conditional on lo < X <= hi. Invert within the interval, without
+// forcing a tiny upper-tail probability through 1-p.
+pub truncated(lo: float, hi: float, law: continuous_law) =
+    restricted lo hi law.density law.lower law.upper
+
+my restricted(lo: float, hi: float, pdf: float -> float, cdf: float -> float, sf: float -> float) =
+    if not (finite lo and finite hi and lo < hi): builtin::abort "stats: invalid truncation bounds"
+    my mass = positive: area cdf sf lo hi
+    my density x =
+        observation x
+        if x < lo or x > hi: 0.0 else: pdf(x)/mass
+    my lower x =
+        observation x
+        if not (x > lo): 0.0 else if not (x < hi): 1.0 else: area(cdf,sf,lo,x)/mass
+    my upper x =
+        observation x
+        if not (x > lo): 1.0 else if not (x < hi): 0.0 else: area(cdf,sf,x,hi)/mass
+    my inverse(p: float) =
+        if not (p > 0.0 and p < 1.0): builtin::abort "stats: quantile needs 0 < p < 1"
+        my $a = lo
+        my $b = hi
+        for _ in 0..<2150:
+            my mid = interpolate_value $a $b 0.5
+            if mid == $a or mid == $b: last
+            my below = if p < 0.5: lower mid < p else: upper mid > 1.0-p
+            if below: &a = mid
+            else: &b = mid
+        $b
+    continuous density lower upper inverse

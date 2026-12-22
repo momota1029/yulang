@@ -22,6 +22,7 @@ from check_distributions import (
 from check_effects import comparisons, effects, intervals
 from check_features import features, grouped
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
+from check_laws import additional_grid, additional_laws
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_preparation import imputation, partitions, tables
 from check_regression import diagnostics, penalties
@@ -58,6 +59,7 @@ def main():
             iris(suite)
     distributions(suite, args.r)
     frozen_laws(suite)
+    additional_laws(suite)
     inference(suite, args.r)
     comparisons(suite, args.r, args.statsmodels)
     effects(suite, args.r, args.statsmodels)
@@ -81,6 +83,7 @@ def main():
     if args.grid:
         distribution_grid(suite)
         discrete_grid(suite)
+        additional_grid(suite)
     print(
         f"{suite.count} comparisons passed (R: {args.r}, sklearn: {args.sklearn}, statsmodels: {args.statsmodels}, grid: {args.grid})"
     )

@@ -2759,6 +2759,11 @@ run_cmd do
 #print axioms Yulang.Statistics.Windows.rotate
 #print axioms Yulang.Statistics.Windows.evenTrend
 #print axioms Yulang.Statistics.Windows.additive
+#print axioms Yulang.Statistics.Laws.tails
+#print axioms Yulang.Statistics.Laws.zeroWeight
+#print axioms Yulang.Statistics.Laws.triangle
+#print axioms Yulang.Statistics.Laws.triangleInverse
+#print axioms Yulang.Statistics.Laws.locationScale
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

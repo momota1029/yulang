@@ -330,22 +330,34 @@ say: sbinom 20 0.5 14   // 20 回のうち 15 回以上成功する確率
 | ロジスティック | 位置、尺度 | `dlogis` | `plogis` | `slogis` | `qlogis` |
 | コーシー | 位置、尺度 | `dcauchy` | `pcauchy` | `scauchy` | `qcauchy` |
 | ワイブル | 形状、尺度 | `dweibull` | `pweibull` | `sweibull` | `qweibull` |
+| ラプラス | 位置、尺度 | `dlaplace` | `plaplace` | `slaplace` | `qlaplace` |
+| ガンベル（最大値） | 位置、尺度 | `dgumbel` | `pgumbel` | `sgumbel` | `qgumbel` |
+| レイリー | 尺度 | `drayleigh` | `prayleigh` | `srayleigh` | `qrayleigh` |
+| パレート I 型 | 形状、尺度（下端） | `dpareto` | `ppareto` | `spareto` | `qpareto` |
+| 対数ロジスティック | 形状、尺度（中央値） | `dllogis` | `pllogis` | `sllogis` | `qllogis` |
+| 逆ガンマ | 形状、尺度 | `dinvgamma` | `pinvgamma` | `sinvgamma` | `qinvgamma` |
+| 三角 | 下端、最頻値、上端 | `dtriang` | `ptriang` | `striang` | `qtriang` |
 | 二項 | 試行数、成功確率 | `dbinom` | `pbinom` | `sbinom` | `qbinom` |
 | ポアソン | 平均 | `dpois` | `ppois` | `spois` | `qpois` |
 | 負の二項 | size、成功確率 | `dnbinom` | `pnbinom` | `snbinom` | `qnbinom` |
 | 幾何 | 成功確率 | `dgeom` | `pgeom` | `sgeom` | `qgeom` |
 | 超幾何 | 母集団の成功数、失敗数、非復元抽出数 | `dhyper` | `phyper` | `shyper` | `qhyper` |
+| カテゴリ | 非負の重みの列 | `dcat` | `pcat` | `scat` | `qcat` |
+| ベータ二項 | 試行数、形状 a、形状 b | `dbetabinom` | `pbetabinom` | `sbetabinom` | `qbetabinom` |
 
 率は尺度の逆数。幾何分布は最初の成功までの失敗回数で、0 から数える。
 負の二項分布は size が正の整数なら、その回数成功するまでの失敗回数を表す。
-超幾何分布の累積確率と分位点の計算には、取りうる値の個数に比例する作業領域を使う。
+逆ガンマは率 1 のガンマ変数 G に対する尺度 / G。三角分布の最頻値はどちらの端にも置ける。
+カテゴリは 0 から始まり、重みの和を 1 に揃える。ベータ二項の試行数 n は非負の整数。
+超幾何・カテゴリ・ベータ二項の累積確率と分位点の計算には、台の大きさに比例する作業領域を使う。
 
 ## 分布を値として使う　`std::stats::laws`
 
 引数を先に与えておくと、同じ分布の密度 `pdf` または確率質量 `pmf`、下側確率 `cdf`、
 上側確率 `sf`、分位点 `ppf` をドットで呼べる。`between lo hi` は `lo < X ≤ hi` の確率。
 `draw seed n` は `n` 個の一様乱数を分位点に変換し、`{values,seed}` を返す。
-離散分布の分位点と標本は整数。パラメータの検査は対応する関数を評価する時点で行う。
+離散分布の分位点と標本は整数。パラメータの検査は通常、対応する関数を評価するときに行う。
+`categorical` と `beta_binomial` は構築時に両側の累積確率表を用意し、分位点は二分探索で求める。
 
 ```yulang
 use std::stats::laws::*
@@ -363,6 +375,9 @@ say (batch.values, (events.draw batch.seed 2).values)
 | 連続 | `normal mu sigma`、`student_t df`、`chi_squared df`、`f_dist df1 df2` |
 | 連続 | `gamma_dist shape rate`、`beta_dist a b`、`uniform a b`、`exponential_dist rate` |
 | 連続 | `lognormal mu sigma`、`logistic_dist mu scale`、`cauchy mu scale`、`weibull shape scale` |
+| 連続 | `laplace mu scale`、`gumbel mu scale`、`rayleigh scale`、`pareto shape scale` |
+| 連続 | `loglogistic shape scale`、`inverse_gamma shape scale`、`triangular lo mode hi` |
+| 離散 | `bernoulli p`、`categorical weights`、`beta_binomial n a b` |
 | 離散 | `binomial n p`、`poisson rate`、`negative_binomial size p`、`geometric p`、`hypergeometric m n k` |
 
 手元の 4 関数を `continuous d p s q` または `discrete d p s q` に渡すと
@@ -371,6 +386,26 @@ say (batch.values, (events.draw batch.seed 2).values)
 `interval_probability law lo hi` を共有できる。`CountLaw`（`pmf`、`at_most`、`above`、
 `count_quantile`）には `draw_counts` と `count_probability` がある。
 `at_most k` は `P(X ≤ k)`、`above k` は `P(X > k)`。
+
+`d.interval level` は左右の裾に同じ確率を割り当てた中央区間。`central_interval level d` と
+`central_count_interval level d` を自作の連続・離散分布にも使える。離散分布では
+両端を含む区間の確率が指定値を上回ることがある。
+
+`location_scale mu scale d` は連続変数 X を mu + scale × X に変換する。
+`truncated lo hi d` は有限な区間内に条件付ける。区間の確率が正の数として表現できることが必要。
+どちらも `continuous_law` を受け取る。自作の `ContinuousLaw` は
+`continuous d.pdf d.cdf d.sf d.ppf` で関数を束ねてから渡す。
+
+```yulang
+use std::stats::laws::*
+
+my t = (student_t 5).location_scale 2 4
+my tail = (normal 0 1).truncated 8 9
+my counts = beta_binomial 10 2 3
+say (t.interval 0.95, tail.ppf 0.5)
+say (counts.interval 0.9, counts.sf 7)
+say: (categorical [1,0,3,4]).draw 42 8
+```
 
 ## 検定と推定　`std::stats::infer`
 
