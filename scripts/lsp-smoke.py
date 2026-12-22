@@ -48,6 +48,10 @@ def handoff(cli, root):
     env = dict(os.environ, XDG_CACHE_HOME=str(cache), HOME=str(cache), LOCALAPPDATA=str(cache))
     env.pop("YULANG_CACHE", None)
     entry = root / "main.yu"
+    # The editor's URI may use a different drive letter case from the
+    # shell's working directory. The CLI below opens a relative path.
+    if sys.platform == "win32" and len(entry.drive) == 2:
+        entry = Path(entry.drive.swapcase() + str(entry)[2:])
     child = root / "values.yu"
     source = "use mod values::*\nsay: bump 41\n"
     entry.write_bytes(source.encode())

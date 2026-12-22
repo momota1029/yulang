@@ -26,12 +26,27 @@ pub(super) fn enabled() -> bool {
     std::env::var_os("YULANG_CACHE").is_none_or(|s| s != "off")
 }
 
+fn absolute(path: &Path) -> Option<PathBuf> {
+    let path = std::path::absolute(path).ok()?;
+    #[cfg(windows)]
+    let path = {
+        // Editor URIs and the shell can spell the same drive as c: and C:.
+        // Keep every directory and file component case-sensitive.
+        let mut text = path.into_os_string().into_string().ok()?;
+        if matches!(text.as_bytes(), [b'a'..=b'z', b':', ..]) {
+            text[..1].make_ascii_uppercase();
+        }
+        PathBuf::from(text)
+    };
+    Some(path)
+}
+
 impl<'a> Request<'a> {
     pub(super) fn new(path: &Path, text: &'a str) -> Option<Self> {
         if text.len() > LIMIT || !enabled() {
             return None;
         }
-        let path = std::path::absolute(path).ok()?;
+        let path = absolute(path)?;
         let slot = Slot::for_entry(&path)?;
         Some(Self { slot, path, text })
     }
@@ -68,13 +83,7 @@ impl<'a> Request<'a> {
             .searches
             .iter()
             .zip(&link.sources)
-            .map(|(search, (_, file))| {
-                Some((
-                    search.clone(),
-                    std::path::absolute(file.as_os_str()).ok()?,
-                    file.text(),
-                ))
-            })
+            .map(|(search, (_, file))| Some((search.clone(), absolute(file)?, file.text())))
             .collect::<Option<Vec<_>>>()?;
         Some(Manifest {
             path: self.path.clone(),
