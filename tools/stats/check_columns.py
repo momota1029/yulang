@@ -147,24 +147,25 @@ my chunks = merge_moments(moments [1,2],moments [3,4,5])
     )
 
 
-def randomized(suite):
-    # Independently generate the actual draws, including index rejection.
-    def uniform_indices(seed, size, count, replace):
-        pool = list(range(size))
-        ids = []
-        for _ in range(count):
-            n = len(pool)
-            limit = 2147483646 // n * n
+# Independently generate the actual draws, including index rejection.
+def uniform_indices(seed, size, count, replace):
+    pool = list(range(size))
+    ids = []
+    for _ in range(count):
+        n = len(pool)
+        limit = 2147483646 // n * n
+        seed = seed * 16807 % 2147483647
+        while seed > limit:
             seed = seed * 16807 % 2147483647
-            while seed > limit:
-                seed = seed * 16807 % 2147483647
-            j = (seed - 1) % n
-            ids.append(pool[j])
-            if not replace:
-                pool[j], pool[-1] = pool[-1], pool[j]
-                pool.pop()
-        return seed, np.array(ids)
+        j = (seed - 1) % n
+        ids.append(pool[j])
+        if not replace:
+            pool[j], pool[-1] = pool[-1], pool[j]
+            pool.pop()
+    return seed, np.array(ids)
 
+
+def randomized(suite):
     def delta(x, y):
         return x.mean() - y.mean()
 

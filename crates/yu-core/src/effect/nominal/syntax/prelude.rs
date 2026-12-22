@@ -171,6 +171,7 @@ impl ScriptModule {
         ("std::stats::posthoc", Self::StatsPosthoc),
         ("std::stats::regularized", Self::StatsRegularized),
         ("std::stats::report", Self::StatsReport),
+        ("std::stats::resampling", Self::StatsResampling),
         ("std::stats::robust", Self::StatsRobust),
         ("std::stats::sample", Self::StatsSample),
         ("std::stats::series", Self::StatsSeries),

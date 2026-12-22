@@ -47,6 +47,7 @@ scripts! {
     StatsPosthoc => "stats/posthoc.yu",
     StatsRegularized => "stats/regularized.yu",
     StatsReport => "stats/report.yu",
+    StatsResampling => "stats/resampling.yu",
     StatsRobust => "stats/robust.yu",
     StatsSample => "stats/sample.yu",
     StatsSeries => "stats/series.yu",

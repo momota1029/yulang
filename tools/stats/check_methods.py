@@ -393,6 +393,27 @@ my ps = [0.2,0.3,0.5]
         (DATA + "my partition = [3,3,3,7,7,7]\nmy cloud = with_metric manhattan rows\n", checks)
     )
 
+    checks = []
+    compare("x", "jackknife_pairs", "delta", "y")
+    compare("x", "bootstrap_pairs bootstrap_two", "42 9 delta", "y")
+    compare("x", "bootstrap_fit", "42 9 mean", apply=".summary")
+    compare("x", "bootstrap_pairs_fit", "42 9 delta", "y", apply=".summary")
+    compare("x", "bootstrap_summary", "3")
+    compare("x", "normal_bootstrap_interval", "0.9 3")
+    compare("x", "studentized_interval", "0.9 3 1.2", "y")
+    compare("x", "bca_interval", "0.9 3", "y")
+    compare("x", "bca_adjustment", "3", "y")
+    compare("g", "weighted_resample", "17 5 probs")
+    compare("x", "weighted_bootstrap", "17 7 probs mean")
+    compare("x", "stratified_bootstrap", "17 7 g median")
+    compare("x", "block_bootstrap circular_bootstrap", "17 7 3 mean")
+    checks.append(("block_indices", "x.block_indices 17 2 true", "block_indices 17 2 6 true"))
+    compare("x", "permutation_test permutation_swaps", "17 9 delta", "y")
+    compare("x", "permutation_association", "17 9 pearson", "y")
+    compare("x", "exact_swaps", "64 delta", "y")
+    compare("[1,3]", "exact_permutation", "10 delta", "[2,3,4]")
+    batches.append((DATA + "my delta a b = mean a - mean b\n", checks))
+
     return batches
 
 

@@ -24,6 +24,8 @@ mod methods;
 mod preparation;
 #[path = "script_stats/regression.rs"]
 mod regression;
+#[path = "script_stats/resampling.rs"]
+mod resampling;
 #[path = "script_stats/windows.rs"]
 mod windows;
 

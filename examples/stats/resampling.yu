@@ -1,0 +1,16 @@
+use std::stats::*
+use std::stats::methods::*
+
+my x = [0,2,7,10,12,14,21,24]
+my y = [3,2,4,2,11,4,23,14]
+my delta a b = mean a - mean b
+my fit = x.bootstrap_pairs_fit 14 125 delta y
+say fit.summary
+say (fit.nobs,fit.stream_summary.mean)
+say (fit.percentile 0.95,fit.bca 0.95)
+
+my moving = x.block_bootstrap 42 50 3 mean
+say: moving.values.percentile_interval 0.95
+my groups = [1,2,3].exact_permutation 10 delta [5,8]
+say (groups.allocations,groups.p_value,groups.p_doubled)
+say: [1,2,3].exact_swaps 8 delta [5,8,6]

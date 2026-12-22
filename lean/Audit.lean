@@ -2776,6 +2776,14 @@ run_cmd do
 #print axioms Yulang.Statistics.Clustering.ward
 #print axioms Yulang.Statistics.Clustering.relabel
 #print axioms Yulang.Statistics.Clustering.rand
+#print axioms Yulang.Statistics.Resampling.aligned
+#print axioms Yulang.Statistics.Resampling.moving
+#print axioms Yulang.Statistics.Resampling.circular
+#print axioms Yulang.Statistics.Resampling.observed
+#print axioms Yulang.Statistics.Resampling.swap
+#print axioms Yulang.Statistics.Resampling.reflect
+#print axioms Yulang.Statistics.Resampling.corrected
+#print axioms Yulang.Statistics.Resampling.unadjusted
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

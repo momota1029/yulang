@@ -83,6 +83,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [移動統計・指数加重・季節分解と予測](windows.md) ― `series`、`sliding`、`smoothing`
 - [逐次ベイズ更新と事後予測](bayes.md) ― `bayes`
 - [距離・階層クラスタ・DBSCAN と評価指標](clustering.md) ― `distance`、`cluster`、`partitions`
+- [ブートストラップ区間と並べ替え検定](resampling.md) ― `sample`、`resampling`
 
 ## Python や R の処理を探す
 
@@ -110,6 +111,7 @@ say (x.stream_summary.mean, x.observations.median)
 cargo build --locked --release -p yu-core --features syntax --bin yulang
 target/release/yulang run examples/stats/overview.yu
 target/release/yulang run examples/stats/bootstrap.yu
+target/release/yulang run examples/stats/resampling.yu
 target/release/yulang run examples/stats/multivariate.yu
 target/release/yulang run examples/stats/clustering.yu
 target/release/yulang run examples/stats/survival.yu
@@ -132,6 +134,7 @@ target/release/yulang run examples/stats/fit.yu
 | --- | --- |
 | [前後の測定値](overview.yu) | 8 行を群別に集計し、両方の値がある 7 対で平均差と信頼区間を求める |
 | [待ち時間](bootstrap.yu) | 中央値を 500 回再標本化する。移動中央値、ジャックナイフ、分布関数の部分適用も試す |
+| [区間と全配置の検定](resampling.yu) | 対応のある平均差の BCa 区間、連続する観測の再標本化、全配置の検定を使う |
 | [多変量解析](multivariate.yu) | 訓練時の標準化と主成分を別の観測に適用し、クラスタを割り当てる |
 | [クラスタの作成と評価](clustering.yu) | 行列から群を作って分割を比較する。自作の停車駅の型でも同じ処理を使う |
 | [生存時間](survival.yu) | 同じ時刻にイベントと打ち切りがあるときのリスク集合を調べる |

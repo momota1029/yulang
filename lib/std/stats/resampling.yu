@@ -1,0 +1,271 @@
+// Intervals reuse the same replicates. No additional random draws are
+// made when changing the level or the form of the confidence interval.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::group::*
+use std::stats::laws::*
+use std::stats::numeric::*
+use std::stats::sample::{*, draw, validate, monte_carlo}
+
+my tail_mass(level: float) =
+    if not (level > 0.0 and level < 1.0): builtin::abort "stats: need 0 < confidence level < 1"
+    0.5*(1.0-level)
+
+my check_replicates(estimate: float, values: list float) =
+    if not finite estimate: builtin::abort "stats: invalid estimate"
+    if builtin::length values < 2: builtin::abort "stats: need at least two replicates"
+    check_values values
+
+pub bootstrap_summary(estimate: float, values: list float) =
+    check_replicates estimate values
+    my bias = mean values - estimate
+    {estimate:estimate, repetitions:builtin::length values, bias:bias,
+     corrected:estimate-bias, stderr:sd values}
+
+pub normal_bootstrap_interval level estimate values =
+    my alpha = tail_mass level
+    my info = bootstrap_summary estimate values
+    my half = -qnorm(0,1,alpha)*info.stderr
+    {lower:info.corrected-half, upper:info.corrected+half}
+
+// Studentization requires the standard error for the original sample
+// and one positive standard error for each matching bootstrap replicate.
+pub studentized_interval(level: float, estimate: float, stderr: float,
+                         estimates: list float, errors: list float) =
+    my n = same_length estimates errors
+    check_replicates estimate estimates
+    my se = positive stderr
+    my step a i = a+[(estimates[i]-estimate)/positive(errors[i])]
+    my q = percentile_interval level: (0..<n).fold [] step
+    {lower:estimate-se*q.upper, upper:estimate-se*q.lower}
+
+// Bias correction uses a midrank when the fitted statistic is repeated.
+// Scale leave-one-out deviations before taking powers. Their bootstrap
+// acceleration is invariant under multiplication by a positive constant.
+pub bca_adjustment(estimate: float, estimates: list float, leave_one_out: list float) =
+    check_replicates estimate estimates
+    check_replicates estimate leave_one_out
+    my count a x =
+        if x < estimate: a+1.0
+        else if x == estimate: a+0.5
+        else: a
+    my p = estimates.fold 0.0 count / builtin::length estimates
+    if not (p > 0.0 and p < 1.0): builtin::abort "stats: bootstrap estimate outside replicates"
+    my ds = center leave_one_out
+    my scale = maximum: ds.map magnitude
+    if not (finite scale and scale > 0.0): builtin::abort "stats: undefined jackknife acceleration"
+    my zs = ds.map: \d -> -d/scale
+    my ss = sum: zs.map square
+    my cubes = sum: zs.map: \z -> z*z*z
+    {z0:qnorm 0 1 p, acceleration:cubes/(6.0*ss*root(ss))}
+
+pub bca_interval level estimate estimates leave_one_out =
+    my z = qnorm 0 1 (tail_mass level)
+    my adj = bca_adjustment estimate estimates leave_one_out
+    my adjusted t =
+        my v = adj.z0+t
+        my d = 1.0-adj.acceleration*v
+        if not (d > 0.0): builtin::abort "stats: BCa correction crosses a pole"
+        pnorm 0 1 (adj.z0+v/d)
+    my limits = quantiles [adjusted z,adjusted (-z)] estimates
+    {lower:limits[0], upper:limits[1]}
+
+pub struct bootstrap_result {
+    estimate:float, values:list float, jack:list float, seed:int
+} with:
+    pub b.summary = bootstrap_summary b.estimate b.values
+    pub b.stderr = sd b.values
+    pub b.percentile level = percentile_interval level b.values
+    pub b.basic level = basic_interval level b.estimate b.values
+    pub b.normal_interval level = normal_bootstrap_interval level b.estimate b.values
+    pub b.adjustment = bca_adjustment b.estimate b.values b.jack
+    pub b.bca level = bca_interval level b.estimate b.values b.jack
+
+pub bootstrap_fit(seed: int, repetitions: int, f: list float -> float, xs: list float) =
+    if repetitions < 2: builtin::abort "stats: need at least two replicates"
+    my estimate = f xs
+    my res = bootstrap seed repetitions f xs
+    check_replicates estimate res.values
+    my jack = jackknife f xs
+    bootstrap_result {estimate:estimate, values:res.values, jack:jack.values, seed:res.seed}
+
+pub jackknife_pairs(f, xs: list float, ys: list float) =
+    my n = same_length xs ys
+    if n < 2: builtin::abort "stats: need at least two pairs"
+    my without a i =
+        my ids = (0..<n).fold [] (\b j -> if j == i: b else: b+[j])
+        a+[f (gather ids xs) (gather ids ys)]
+    my values = (0..<n).fold [] without
+    my error = root(1.0*(n-1))*psd values
+    {values:values, bias:(n-1)*(mean values - f xs ys), stderr:error}
+
+pub bootstrap_pairs_fit(seed: int, repetitions: int, f, xs: list float, ys: list float) =
+    if repetitions < 2: builtin::abort "stats: need at least two replicates"
+    my n = same_length xs ys
+    my estimate = f xs ys
+    my res = bootstrap_pairs seed repetitions f xs ys
+    check_replicates estimate res.values
+    my jack = jackknife_pairs f xs ys
+    bootstrap_result {estimate:estimate, values:res.values, jack:jack.values, seed:res.seed}
+
+// Independent samples may be of different lengths.
+pub bootstrap_two(seed: int, repetitions: int, f, xs: list float, ys: list float) =
+    validate seed repetitions
+    my n = builtin::length xs
+    my m = builtin::length ys
+    if n < 1 or m < 1: builtin::abort "stats: empty group"
+    my step (s,a) _ =
+        my x = resample s n xs
+        my y = resample x.seed m ys
+        (y.seed,a+[f x.values y.values])
+    my (s,values) = (0..<repetitions).fold (seed,[]) step
+    {seed:s, values:values}
+
+// Share the same mechanism for indices sampled by stratum, weight or
+// time block. The callback sees the observations in the generated order.
+my repeat_indices(seed: int, repetitions: int, choose, f: list float -> float, xs: list float) =
+    validate seed repetitions
+    my step (s,a) _ =
+        my (state,ids) = choose s
+        (state,a+[f: gather ids xs])
+    my (s,values) = (0..<repetitions).fold (seed,[]) step
+    {seed:s, values:values}
+
+pub weighted_resample(seed: int, n: int, weights: list float, xs: list 'a) =
+    my size = same_length weights xs
+    my batch = (categorical weights).draw seed n
+    {seed:batch.seed, values:gather batch.values xs}
+
+pub weighted_bootstrap(seed: int, repetitions: int, weights: list float, f, xs: list float) =
+    my n = same_length weights xs
+    my d = categorical weights
+    my choose s =
+        my batch = d.draw s n
+        (batch.seed,batch.values)
+    repeat_indices seed repetitions choose f xs
+
+pub stratified_bootstrap(seed: int, repetitions: int, strata: list str, f, xs: list float) =
+    my n = same_length strata xs
+    if n == 0: builtin::abort "stats: empty sample"
+    my groups = (group_indices strata).indices
+    my zero = (0..<n).fold [] (\a _ -> a+[0])
+    my choose s =
+        my $state = s
+        my $ids = zero
+        for positions in groups:
+            my count = builtin::length positions
+            for pos in positions:
+                my (next_seed,j) = draw $state count
+                &ids[pos] = positions[j]
+                &state = next_seed
+        ($state,$ids)
+    repeat_indices seed repetitions choose f xs
+
+my block_range(wrap: bool, width: int, n: int) =
+    if width < 1 or width > n: builtin::abort "stats: invalid block length"
+    if wrap: n else: n-width+1
+
+my blocks(starts: int, width: int, n: int, seed: int) =
+    my count = 1+builtin::int_div(n-1,width)
+    my step (s,ids) block =
+        my (next_seed,i) = draw s starts
+        my left = n-width*block
+        my size = if left < width: left else: width
+        my add a j = a+[builtin::int_mod(i+j,n)]
+        (next_seed,(0..<size).fold ids add)
+    (0..<count).fold (seed,[]) step
+
+pub block_indices(seed: int, width: int, n: int, wrap: bool) =
+    validate seed n
+    my starts = block_range wrap width n
+    my (s,values) = blocks starts width n seed
+    {seed:s, values:values}
+
+pub block_bootstrap(seed: int, repetitions: int, width: int, f, xs: list float) =
+    my n = builtin::length xs
+    my starts = block_range false width n
+    repeat_indices seed repetitions (blocks starts width n) f xs
+
+pub circular_bootstrap(seed: int, repetitions: int, width: int, f, xs: list float) =
+    my n = builtin::length xs
+    my starts = block_range true width n
+    repeat_indices seed repetitions (blocks starts width n) f xs
+
+// Swap each matched pair independently. The callback always receives the
+// two columns in their original row order.
+pub permutation_swaps(seed: int, repetitions: int, f, xs: list float, ys: list float) =
+    my n = same_length xs ys
+    if n == 0: builtin::abort "stats: need a pair"
+    my generate s =
+        my step (state,a,b) i =
+            my (next_seed,bit) = draw state 2
+            if bit == 0: (next_seed,a+[xs[i]],b+[ys[i]])
+            else: (next_seed,a+[ys[i]],b+[xs[i]])
+        my (state,x,y) = (0..<n).fold (s,[],[]) step
+        (state,f x y)
+    monte_carlo seed repetitions (f xs ys) generate
+
+// Count all allocations, including the observed allocation and all
+// repetitions due to ties. Report both two-sided conventions.
+my tally(observed: float, value: float, counts) =
+    if not (finite value and finite observed): builtin::abort "stats: invalid permutation statistic"
+    my tolerance = 2.0e-14*magnitude observed
+    my (extreme,less,greater) = counts
+    my a = if magnitude value < magnitude(observed)-tolerance: 0 else: 1
+    my b = if value > observed+tolerance: 0 else: 1
+    my c = if value < observed-tolerance: 0 else: 1
+    (extreme+a,less+b,greater+c)
+
+my exact_result(observed: float, total: int, counts) =
+    my (extreme,less,greater) = counts
+    my smaller = if less < greater: less else: greater
+    my doubled = if 2*smaller > total: 1.0 else: 2.0*smaller/total
+    {statistic:observed, allocations:total, extreme:extreme,
+     p_value:1.0*extreme/total, p_less:1.0*less/total,
+     p_greater:1.0*greater/total, p_doubled:doubled}
+
+my check_limit(maximum: int, total: int) =
+    if total > maximum: builtin::abort "stats: exact enumeration exceeds limit"
+    total
+
+pub exact_swaps(limit: int, f, xs: list float, ys: list float) =
+    my n = same_length xs ys
+    if n == 0: builtin::abort "stats: need a pair"
+    my total = (0..<n).fold 1 (\k _ -> check_limit limit (2*k))
+    my observed = f xs ys
+    my step counts mask =
+        my swap (bits,a,b) i =
+            my rest = builtin::int_div(bits,2)
+            if builtin::int_mod(bits,2) == 0: (rest,a+[xs[i]],b+[ys[i]])
+            else: (rest,a+[ys[i]],b+[xs[i]])
+        my (_,a,b) = (0..<n).fold (mask,[],[]) swap
+        tally observed (f a b) counts
+    exact_result observed total: (0..<total).fold (0,0,0) step
+
+// Enumerate subsets in lexicographic order. The statistic should be
+// invariant to permutations WITHIN each of the two independent groups.
+pub exact_permutation(limit: int, f, xs: list float, ys: list float) =
+    my m = builtin::length xs
+    my n = builtin::length ys
+    if m == 0 or n == 0: builtin::abort "stats: empty group"
+    my k = if m < n: m else: n
+    my step acc j = check_limit limit: builtin::int_div(acc*(m+n-k+j),j)
+    my total = (1..k).fold 1 step
+    my observed = f xs ys
+    my pool = xs+ys
+    my $selected = (0..<m).fold [] (\a i -> a+[i])
+    my $counts = (0,0,0)
+    for iteration in 0..<total:
+        my select_pair (pos,a,b) i =
+            if pos < m and $selected[pos] == i: (pos+1,a+[pool[i]],b)
+            else: (pos,a,b+[pool[i]])
+        my (_,a,b) = (0..<(m+n)).fold (0,[],[]) select_pair
+        &counts = tally observed (f a b) $counts
+        if iteration+1 == total: last
+        for j in 0..<m:
+            my i = m-j-1
+            if $selected[i] < n+i:
+                my first = $selected[i]+1
+                for h in i..<m: &selected[h] = first+h-i
+                last
+    exact_result observed total $counts

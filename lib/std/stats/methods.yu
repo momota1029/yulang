@@ -23,6 +23,7 @@ use std::stats::partitions::*
 use std::stats::posthoc::*
 use std::stats::regularized::*
 use std::stats::report::*
+use std::stats::resampling::*
 use std::stats::robust::*
 use std::stats::sample::*
 use std::stats::series::*
@@ -45,6 +46,10 @@ impl Observations (list float):
 impl Observations (list int):
     pub xs.nobs = builtin::length xs
     pub xs.observation i = 1.0*xs[i]
+
+impl Observations bootstrap_result:
+    pub fit.nobs = builtin::length fit.values
+    pub fit.observation i = fit.values[i]
 
 my size source =
     my n = source.nobs
@@ -199,6 +204,27 @@ pub role Resampling 'xs:
     pub xs.percentile_interval level = percentile_interval level xs
     pub xs.basic_interval level estimate = basic_interval level estimate xs
     pub xs.jackknife f = jackknife f xs
+    pub xs.jackknife_pairs f ys = jackknife_pairs f xs ys
+    pub xs.bootstrap_pairs seed n f ys = bootstrap_pairs seed n f xs ys
+    pub xs.bootstrap_two seed n f ys = bootstrap_two seed n f xs ys
+    pub xs.bootstrap_fit seed n f = bootstrap_fit seed n f xs
+    pub xs.bootstrap_pairs_fit seed n f ys = bootstrap_pairs_fit seed n f xs ys
+    pub xs.bootstrap_summary estimate = bootstrap_summary estimate xs
+    pub xs.normal_bootstrap_interval level estimate = normal_bootstrap_interval level estimate xs
+    pub xs.studentized_interval level estimate se errors = studentized_interval level estimate se xs errors
+    pub xs.bca_interval level estimate values = bca_interval level estimate xs values
+    pub xs.bca_adjustment estimate values = bca_adjustment estimate xs values
+    pub xs.weighted_resample seed n weights = weighted_resample seed n weights xs
+    pub xs.weighted_bootstrap seed n weights f = weighted_bootstrap seed n weights f xs
+    pub xs.stratified_bootstrap seed n strata f = stratified_bootstrap seed n strata f xs
+    pub xs.block_bootstrap seed n width f = block_bootstrap seed n width f xs
+    pub xs.circular_bootstrap seed n width f = circular_bootstrap seed n width f xs
+    pub xs.block_indices seed width wrap = block_indices seed width (builtin::length xs) wrap
+    pub xs.permutation_test seed n f ys = permutation_test seed n f xs ys
+    pub xs.permutation_association seed n f ys = permutation_association seed n f xs ys
+    pub xs.permutation_swaps seed n f ys = permutation_swaps seed n f xs ys
+    pub xs.exact_swaps limit f ys = exact_swaps limit f xs ys
+    pub xs.exact_permutation limit f ys = exact_permutation limit f xs ys
 
 impl Resampling 'xs
 

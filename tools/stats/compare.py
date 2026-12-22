@@ -28,6 +28,12 @@ from check_laws import additional_grid, additional_laws
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_preparation import imputation, partitions, tables
 from check_regression import diagnostics, penalties
+from check_resampling import (
+    boot_intervals,
+    confidence,
+    exact_allocations,
+    sampling_designs,
+)
 from check_windows import scales, smoothing, windows
 
 
@@ -35,6 +41,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--r", action="store_true", help="Also compare with Rscript")
+    parser.add_argument("--r-packages", action="store_true", help="Include R and the boot package")
     parser.add_argument(
         "--grid",
         action="store_true",
@@ -45,6 +52,8 @@ def main():
         "--sklearn", action="store_true", help="Also compare with pandas and scikit-learn"
     )
     args = parser.parse_args()
+    if args.r_packages:
+        args.r = True
     suite = Suite(args.binary.resolve())
     summaries(suite)
     partitions(suite)
@@ -74,6 +83,9 @@ def main():
     diagnostics(suite, args.r, args.statsmodels)
     reports(suite, args.r)
     resampling(suite)
+    confidence(suite)
+    sampling_designs(suite)
+    exact_allocations(suite)
     randomized(suite)
     dispersion_and_signs(suite)
     poisson(suite, args.r)
@@ -87,12 +99,14 @@ def main():
     if args.r:
         air_quality(suite)
         smoothing(suite)
+    if args.r_packages:
+        boot_intervals(suite)
     if args.grid:
         distribution_grid(suite)
         discrete_grid(suite)
         additional_grid(suite)
     print(
-        f"{suite.count} comparisons passed (R: {args.r}, sklearn: {args.sklearn}, statsmodels: {args.statsmodels}, grid: {args.grid})"
+        f"{suite.count} comparisons passed (R: {args.r}, R packages: {args.r_packages}, sklearn: {args.sklearn}, statsmodels: {args.statsmodels}, grid: {args.grid})"
     )
 
 
