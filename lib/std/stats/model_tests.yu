@@ -12,7 +12,7 @@ use std::stats::numeric::*
 use std::stats::series::*
 
 my empty: list (list float) = []
-my ss xs = sum: xs.map square
+my ss (xs: list float) = sum: xs.map square
 my unit (xs: list float) =
     my scale = maximum: xs.map magnitude
     if scale == 0.0: xs else: xs.map (\x -> x/scale)

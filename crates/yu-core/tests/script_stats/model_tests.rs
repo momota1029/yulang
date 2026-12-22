@@ -76,3 +76,14 @@ fn invalid_breaks_unidentified_variances_and_excessive_lags_are_rejected() {
         );
     }
 }
+
+#[test]
+fn importing_file_io_keeps_the_residual_sum_of_squares_numeric() {
+    close(
+        r#"use std::stats::methods::*
+my load path = std::io::file::read_text path
+my x = [[0],[0],[0],[0],[1],[1],[1],[1]]
+(x.white_test [-3,-2,1,4,-1,2,-1,0]).df"#,
+        &[1.],
+    );
+}
