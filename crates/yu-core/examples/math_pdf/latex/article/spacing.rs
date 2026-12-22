@@ -64,15 +64,28 @@ impl ArticlePage {
             let stretch = self.em * 0.3;
             let shrink = self.em * 0.4;
             let pitch = self.display_pitch(10);
+            let line = self.em * 0.1;
+            // amsmath resets its row strut from the current strutbox,
+            // even when everydisplay has already changed baselineskip.
             writeln!(
                 out,
                 r"\newcommand{{\yuDisplayPitch}}{{{pitch:.5}bp}}
-\AtBeginDocument{{%
+\newcommand{{\yuNormalSkips}}{{%
   \setlength{{\abovedisplayskip}}{{{above:.5}bp plus {stretch:.5}bp minus {shrink:.5}bp}}%
   \setlength{{\belowdisplayskip}}{{{below:.5}bp plus {stretch:.5}bp minus {shrink:.5}bp}}%
   \setlength{{\abovedisplayshortskip}}{{{short:.5}bp plus {stretch:.5}bp}}%
-  \setlength{{\belowdisplayshortskip}}{{{tail:.5}bp plus {stretch:.5}bp minus {shrink:.5}bp}}%
-  \everydisplay\expandafter{{\the\everydisplay\baselineskip=\yuDisplayPitch\relax}}}}"
+  \setlength{{\belowdisplayshortskip}}{{{tail:.5}bp plus {stretch:.5}bp minus {shrink:.5}bp}}}}
+\newcommand{{\yuCompactSkips}}[3]{{%
+  \abovedisplayskip=#1 plus #2 minus #3\relax
+  \belowdisplayskip=\abovedisplayskip
+  \abovedisplayshortskip=0pt plus #2\relax
+  \belowdisplayshortskip=\belowdisplayskip}}
+\AtBeginDocument{{%
+  \yuNormalSkips
+  \everydisplay\expandafter{{\the\everydisplay\baselineskip=\yuDisplayPitch\relax
+    \normallineskiplimit={line:.5}bp\relax
+    \lineskiplimit=\normallineskiplimit
+    \setbox\strutbox=\hbox{{\vrule height .7\baselineskip depth .3\baselineskip width 0pt}}}}}}"
             )
             .unwrap();
         }

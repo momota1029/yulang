@@ -780,8 +780,14 @@ impl Paper {
                     }
                 }
                 _ => {
-                    let encoded = inline(part, index)?
+                    let mut encoded = inline(part, index)?
                         .ok_or_else(|| format!("unsupported manuscript element {kind}"))?;
+                    if part.kind == "text"
+                        && spans.first().is_none_or(|p| p.kind == "paragraph")
+                        && let Some(page) = page.as_ref().filter(|p| p.jsclasses())
+                    {
+                        page.protect_last_letter(body, &mut encoded);
+                    }
                     push_inline(body, part, spans, &encoded, index);
                 }
             }
@@ -856,7 +862,7 @@ impl Paper {
             }
             if js {
                 face.push_str(
-                    "\n\\xeCJKsetup{CJKecglue={\\hskip .25em plus .15em minus .06em\\relax}}",
+                    "\n\\xeCJKsetup{CJKecglue={\\hskip .25em plus .15em minus .06em\\relax},CJKglue={\\hskip 0pt plus .1em minus .01em\\relax}}",
                 );
                 if !self.page.as_ref().is_some_and(|p| p.ipaex) {
                     write!(face,"\n\\setCJKsansfont[{scale}BoldFont=HaranoAjiGothic-Medium.otf]{{HaranoAjiGothic-Medium.otf}}").unwrap();

@@ -45,6 +45,21 @@ impl PageStyle {
         })
     }
 
+    fn display_skips(&self, p: &Paragraph, short: bool) -> (f32, f32) {
+        let compact = match (self.xe, p.composition.size) {
+            (0, 9) => Some(0.9 * self.em),
+            (0, 8) => Some(0.6 * self.em),
+            _ => None,
+        };
+        if let Some(skip) = compact {
+            (if short { 0. } else { skip }, skip)
+        } else if short {
+            (self.above_short, self.below_short)
+        } else {
+            (self.above, self.below)
+        }
+    }
+
     pub(super) fn top_line(&self, r: &Row, ps: &[Paragraph], end: &Row) -> u64 {
         let p = &ps[r.paragraph];
         let em = self.em;
@@ -133,6 +148,14 @@ impl PageStyle {
                         2. * self.cv + 4.5 * em
                     }
             }
+            // A display entered from vertical mode starts an empty
+            // paragraph. Topskip belongs to that line. A continued
+            // alignment on another page does not start a new one.
+            Display if r.paragraph == 0 && self.xe == 0 => {
+                let (above, _) = self.display_skips(p, !p.composition.ams_first);
+                let pitch = u64::from(p.line_pitch.map_or(1, NonZeroU32::get));
+                return mp(self.top_skip + above) + pitch.max(r.up + mp(0.1 * em));
+            }
             _ => self.top_skip,
         };
         r.up.max(mp(extra))
@@ -200,6 +223,9 @@ impl PageStyle {
                 return Err(typeset::Error::NoPagination.into());
             }
             let Some(prev) = rest.last() else {
+                if role == Display && self.xe == 0 {
+                    after_display = self.display_skips(p, !p.composition.ams_first).1;
+                }
                 continue;
             };
             if r.table.as_ref().is_some_and(|t| t.continuation) {
@@ -288,25 +314,12 @@ impl PageStyle {
                     let below = if consecutive { after_display } else { 0. };
                     let short = !p.composition.ams_first
                         && (empty || consecutive || end + 2000. * quad / self.zw <= r.inset);
-                    let compact = match (self.xe, p.composition.size) {
-                        (0, 9) => Some(0.9 * em),
-                        (0, 8) => Some(0.6 * em),
-                        _ => None,
-                    };
-                    if !p.composition.ams_row {
-                        after_display =
-                            compact.unwrap_or(if short { self.below_short } else { self.below });
-                    }
                     v = if p.composition.ams_row {
                         self.jot
-                    } else if let Some(skip) = compact {
-                        if short { 0. } else { skip }
-                    } else if p.composition.ams_first {
-                        self.above
-                    } else if short {
-                        self.above_short
                     } else {
-                        self.above
+                        let (above, after) = self.display_skips(p, short);
+                        after_display = after;
+                        above
                     };
                     v += below;
                     if empty {
@@ -319,7 +332,9 @@ impl PageStyle {
                             }
                             0
                         } else {
-                            mp(self.leading).max(prev.down + line)
+                            // The empty line belongs to the current font
+                            // group, before everydisplay changes its pitch.
+                            mp(self.body_pitch(p.composition.size)).max(prev.down + line)
                         };
                         step = heading + pitch.max(r.up + line);
                         v += parskip;

@@ -1362,12 +1362,18 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         my kind = if inline:
             if can_break(prev,wrap,$parents,$implicit): prev.atom else: ""
         else: break_kind prev p wrap $parents $implicit
-        my pending = if kind == "rel" or kind == "bin":
-            my following = if inline and p.tag == "mrow": "ord" else if inline: normalize_atom prev.atom p.atom else: kind
+        // Both sides of a relation or binary operator contain elastic
+        // math glue. Expose the incoming gap without permitting a cut.
+        my after = kind == "rel" or kind == "bin"
+        my before = if inline and not after: break_kind prev p wrap $parents $implicit else: ""
+        my joined = (before == "rel" or before == "bin") and not (prev.atom == "open")
+        my pending = if after or joined:
+            my following = if joined: before else if inline and p.tag == "mrow": "ord" else if inline: normalize_atom prev.atom p.atom else: kind
             my gap = math_gap f level prev.atom following
             &whole = prefix_box $whole $space prev
             &space = gap
-            my part = break_info height prev kind gap
+            my edge = if joined: "pre-" + before else: kind
+            my part = break_info height prev edge gap
             &parts = $parts + part
             resume_row level prev
         else: prev

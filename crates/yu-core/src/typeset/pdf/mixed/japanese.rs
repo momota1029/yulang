@@ -154,6 +154,13 @@ enum LocalStyle {
     Fancy,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct InlineSpace {
+    pub(super) byte: usize,
+    pub(super) gap: super::MathBreak,
+    pub(super) joined: bool,
+}
+
 impl Paragraph {
     /// Inline pieces use the same drawing leaves as the original formula.
     /// Keep the normal box when the engine does not supply a complete split.
@@ -163,6 +170,19 @@ impl Paragraph {
         first: super::Object,
         rest: Vec<(super::MathBreak, super::Object)>,
         size: Option<f32>,
+    ) {
+        self.spaced_inline(whole, first, rest, size, &[]);
+    }
+
+    /// Like breakable_inline, with elastic but unbreakable boundaries.
+    /// Each sorted index in joined refers to the gap before rest[index].
+    pub fn spaced_inline(
+        &mut self,
+        whole: super::Object,
+        first: super::Object,
+        rest: Vec<(super::MathBreak, super::Object)>,
+        size: Option<f32>,
+        joined: &[usize],
     ) {
         let total = rest.iter().try_fold(first.width, |w, (cut, obj)| {
             w.checked_add(cut.space())?.checked_add(obj.width)
@@ -175,8 +195,12 @@ impl Paragraph {
             return;
         }
         self.styled_object(first, size);
-        for (kind, part) in rest {
-            self.inline_cuts.push((self.text.len(), kind));
+        for (index, (gap, part)) in rest.into_iter().enumerate() {
+            self.inline_cuts.push(InlineSpace {
+                byte: self.text.len(),
+                gap,
+                joined: joined.binary_search(&index).is_ok(),
+            });
             self.styled_object(part, size);
         }
     }
@@ -827,6 +851,14 @@ fn relative_size(n: u8) -> (f32, f32) {
     }
 }
 impl PageStyle {
+    fn body_pitch(&self, size: u8) -> f32 {
+        if size == 10 || self.columns && size == 12 {
+            self.leading
+        } else {
+            self.leading * relative_size(size).1 / 16.
+        }
+    }
+
     fn article_size(&self, n: u32) -> f32 {
         imported::article_design(self.xe, n).map_or(n as f32 / self.unit, |size| size / self.em)
     }
@@ -886,12 +918,7 @@ impl PageStyle {
         } else {
             n
         };
-        let baselines = relative_size(baseline_size).1;
-        let body_pitch = if baseline_size == 10 || self.columns && baseline_size == 12 {
-            self.leading
-        } else {
-            self.leading * baselines / 16.
-        };
+        let body_pitch = self.body_pitch(baseline_size);
         let first_size = p.runs.first().and_then(|r| r.size);
         let small_subtitle = role == Subtitle && first_size == Some(12.);
         let front = p.composition.front;

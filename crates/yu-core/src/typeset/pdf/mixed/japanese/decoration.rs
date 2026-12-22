@@ -268,8 +268,8 @@ impl PageStyle {
                     if text.chars().next_back().is_some_and(|c| !c.is_ascii()) {
                         width += face.em * 0.25;
                     }
-                    if let Ok(at) = p.inline_cuts.binary_search_by_key(&byte, |c| c.0) {
-                        width += p.inline_cuts[at].1.space() as f32 * face.em / 1000.;
+                    if let Ok(at) = p.inline_cuts.binary_search_by_key(&byte, |c| c.byte) {
+                        width += p.inline_cuts[at].gap.space() as f32 * face.em / 1000.;
                     }
                     math.push((width, obj.id));
                     width += obj.width as f32 * face.em / 1000.;

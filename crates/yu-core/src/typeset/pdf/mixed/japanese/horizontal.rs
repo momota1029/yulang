@@ -4,6 +4,8 @@
 //! glue, not the font's optional proportional kerning. In particular
 //! type 2 (comma) can shrink before a letter; type 4 (full stop) cannot.
 //! Keep the shared shaper's clusters and legal break points.
+mod optimum;
+
 use super::super::{Glyphs, spacing::western, typeset};
 use super::{Alignment, Content, Paragraph};
 use std::ops::{Add, Sub};
@@ -247,7 +249,15 @@ fn choose(
     choices[n].cost = 0.;
     // Bound work even for very wide pages and zero-width material.
     let mut checks = 2_000_000usize;
-    for i in (0..n).rev() {
+    // For ragged text a single suffix cost per breakpoint is enough.
+    // Justification needs the prefix cost of each feasible line fitness.
+    let mut paths = justify.then(|| optimum::Paths::new(n + 1));
+    for index in 0..n {
+        let i = if justify { index } else { n - index - 1 };
+        let parents = paths.as_ref().map(|p| p.parents(i));
+        if parents.is_some_and(|p| !p[0].0.is_finite()) {
+            continue;
+        }
         let a = points[i].end;
         let available = f64::from(if i == 0 { first } else { width });
         let left = metrics.get(a)?;
@@ -288,12 +298,14 @@ fn choose(
             } else if slack > 0.001 && total.stretch <= 0.001 {
                 10_000.
             } else {
-                (100. * ratio.abs().powi(3)).min(10_000.)
+                optimum::badness(ratio)
             };
             // A line short of a long object must not turn into a stack of
             // separate glyphs merely because single-glyph lines have no glue.
             let ratio = ratio.min(2.5);
-            let mut cost = (10. + badness).powi(2) + choices[j].cost;
+            let fit = optimum::fitness(ratio, badness);
+            let (prior, previous) = parents.map_or((choices[j].cost, 0), |p| p[fit]);
+            let mut cost = (10. + badness).powi(2) + prior;
             if !hard && let Some(next) = metrics.get(points[j].end) {
                 cost += next.penalty;
             }
@@ -320,19 +332,24 @@ fn choose(
             {
                 cost += 1e8;
             }
-            if cost < choices[i].cost || ragged && cost == choices[i].cost {
-                let columns = total.at(ratio).round().clamp(0., available) as u32;
-                choices[i] = Choice {
-                    cost,
-                    next: j,
-                    ratio,
-                    columns,
-                };
+            let line = || Choice {
+                cost,
+                next: j,
+                ratio,
+                columns: total.at(ratio).round().clamp(0., available) as u32,
+            };
+            if let Some(paths) = &mut paths {
+                paths.consider(i, fit, previous, line());
+            } else if cost < choices[i].cost || ragged && cost == choices[i].cost {
+                choices[i] = line();
             }
             if hard {
                 break;
             }
         }
+    }
+    if let Some(paths) = paths {
+        paths.finish(&mut choices)?;
     }
     choices[0].cost.is_finite().then_some(choices)
 }
@@ -418,7 +435,14 @@ pub(in super::super) fn layout(
                 after.width = f64::from(glue.width) * unit * 0.001;
                 Other
             }
-            Content::Object(_) | Content::Page(_) => {
+            Content::Object(obj) => {
+                // Shaping reserves whole units per box. Justification
+                // must round the accumulated width only once, even when
+                // an inline formula is split at several operators.
+                after.width = f64::from(obj.width) * unit / 1000.;
+                Object
+            }
+            Content::Page(_) => {
                 after.width = (g.position(i + 1) - g.position(i)) as f64;
                 Object
             }
@@ -427,9 +451,9 @@ pub(in super::super) fn layout(
         let mut offset = class.offset();
         let cut = if class == Object {
             p.inline_cuts
-                .binary_search_by_key(&run.start, |&(byte, _)| byte)
+                .binary_search_by_key(&run.start, |space| space.byte)
                 .ok()
-                .map(|i| p.inline_cuts[i].1)
+                .map(|i| p.inline_cuts[i].gap)
         } else {
             None
         };

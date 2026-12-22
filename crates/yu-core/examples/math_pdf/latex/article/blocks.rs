@@ -4,16 +4,64 @@ use super::super::{Index, Span, take_text};
 use super::{ArticlePage, Metrics};
 use std::fmt::Write;
 
+// XeTeX has no jcharwidowpenalty. Preserve the pTeX preference for
+// keeping at least two Japanese letters before the final full stop.
+impl ArticlePage {
+    pub(in super::super) fn protect_last_letter(&self, body: &str, text: &mut String) {
+        let Some(prefix) = text.trim_end().strip_suffix(['。', '．']) else {
+            return;
+        };
+        let Some((i, last)) = prefix.char_indices().next_back() else {
+            return;
+        };
+        if super::super::japanese_letter(last)
+            && prefix[..i].ends_with(super::super::japanese_letter)
+        {
+            // Keep short, single-line source readable. Count Japanese
+            // letters only: emitted TeX commands do not take line space.
+            let width = if self.columns {
+                self.width / 2.
+            } else {
+                self.width
+            };
+            let count = (f64::from(width / self.em) / self.cjk).floor() as usize;
+            let tail = body.rsplit('\n').next().unwrap_or("");
+            if text
+                .chars()
+                .chain(tail.chars())
+                .filter(|&c| super::super::japanese_letter(c))
+                .take(count)
+                .count()
+                == count
+            {
+                text.insert_str(i, r"\penalty500\relax ");
+            }
+        }
+    }
+}
+
 impl Metrics {
     pub(in super::super) fn escape(self, s: &str) -> Result<String, String> {
-        if !s.contains(['■', '　']) {
+        let space = |i: usize| {
+            self.jsclasses()
+                && s[..i].ends_with(['，', '、', '。', '．', '）', '」', '』', '】', '〉', '》'])
+                && s[i + 1..].starts_with(super::super::japanese_letter)
+        };
+        if !s.contains(['■', '　']) && !s.match_indices(' ').any(|(i, _)| space(i)) {
             return super::super::escape(s);
         }
         let mut buf = String::new();
         let mut start = 0;
-        for (i, c) in s.char_indices().filter(|(_, c)| matches!(c, '■' | '　')) {
+        for (i, c) in s
+            .char_indices()
+            .filter(|&(i, c)| matches!(c, '■' | '　') || c == ' ' && space(i))
+        {
             buf.push_str(&super::super::escape(&s[start..i])?);
-            if c == '■' {
+            if c == ' ' {
+                // xeCJK swallows an ordinary source space after a CJK
+                // punctuation mark. pTeX keeps an interword glue node.
+                buf.push_str(r"\hskip .333333em plus .166667em minus .111111em\relax ");
+            } else if c == '■' {
                 write!(
                     buf,
                     r"\makebox[{:.5}em][l]{{\ensuremath{{\blacksquare}}}}",
@@ -217,8 +265,25 @@ mod tests {
         ))
         .unwrap();
         assert!(small.contains(r"\renewcommand{\yuDisplayPitch}{9.50000bp}"));
+        assert!(small.contains(r"\yuCompactSkips{6.00000bp}{2.00000bp}{3.00000bp}"));
+        assert!(small.contains(
+            r"\setbox\strutbox=\hbox{\vrule height .7\baselineskip depth .3\baselineskip width 0pt}"
+        ));
         let xe = export(&format!("{}{line}", PAGE.replace("cv=16", "cv=16 xe=11"))).unwrap();
         assert!(!xe.contains(r"\yuDisplayPitch"));
+    }
+
+    #[test]
+    fn js_paragraphs_preserve_a_typed_space_and_protect_the_last_letter() {
+        let text = "（番号） の直後に空白を置く。";
+        let sample = |s| export(&format!("{PAGE}paragraph 1 \n\n|\ntext 1 \n\n|{s}\n")).unwrap();
+        let short = sample(text);
+        assert!(short.contains(r"）\hskip .333333em plus .166667em minus .111111em\relax の"));
+        assert!(short.contains("空白を置く。"));
+        let long = text.repeat(5);
+        let tex = sample(&long);
+        assert_eq!(tex.matches(r"置\penalty500\relax く。").count(), 1);
+        assert!(tex.contains(r"CJKglue={\hskip 0pt plus .1em minus .01em\relax}"));
     }
 
     #[test]

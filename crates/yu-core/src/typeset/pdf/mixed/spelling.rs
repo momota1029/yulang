@@ -54,6 +54,7 @@ impl Paragraph {
         self.text = out.text;
         self.runs = out.runs;
         self.glues = out.glues;
+        self.inline_cuts = out.inline_cuts;
         self.slots = out.slots;
         self.colors = out.colors;
         self.references = out.references;
@@ -104,6 +105,15 @@ impl Paragraph {
             });
             out.text.push_str(&self.text[from..to]);
         }
+        // A gap belongs to a pair of adjacent math boxes. Keep it only
+        // when both boxes survived in this fragment.
+        for &space in &self.inline_cuts {
+            if bytes.start < space.byte && space.byte < bytes.end {
+                let mut kept = space;
+                kept.byte = base + (space.byte - bytes.start);
+                out.inline_cuts.push(kept);
+            }
+        }
         for &(byte, color) in &self.colors {
             if bytes.contains(&byte) && (bytes.start == 0 || byte != bytes.start) {
                 out.colors.push((base + (byte - bytes.start), color));
@@ -124,6 +134,32 @@ mod tests {
             up: 700,
             down: 150,
         }
+    }
+
+    #[test]
+    fn revealing_a_prefix_rebases_the_next_equations_operator_spaces() {
+        let mut p = Paragraph::default();
+        p.text("A");
+        p.spaced_inline(
+            object(700),
+            object(200),
+            vec![
+                (MathBreak::Relation(50), object(200)),
+                (MathBreak::Relation(50), object(200)),
+            ],
+            None,
+            &[0],
+        );
+        assert!(p.show_spelling(0..1, "関係式"));
+        let start = "関係式".len();
+        let step = '\u{fffc}'.len_utf8();
+        assert_eq!(p.inline_cuts.len(), 2);
+        assert_eq!(p.inline_cuts[0].byte, start + step);
+        assert!(p.inline_cuts[0].joined);
+        assert_eq!(p.inline_cuts[1].byte, start + 2 * step);
+        assert!(!p.inline_cuts[1].joined);
+        assert!(p.show_spelling(start..p.plain_text().len(), "$x = y$"));
+        assert!(p.inline_cuts.is_empty());
     }
 
     #[test]

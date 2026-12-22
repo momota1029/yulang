@@ -366,6 +366,28 @@ pub(super) fn reflow<'a>(
         )?;
     }
     *budget -= pieces.len();
+    // Object replacement characters offer breaks on both sides. The
+    // glue before an inline operator is elastic but never a legal cut.
+    // Carry the original start into the merged piece: the generic and
+    // English wrappers subtract it when measuring a line.
+    if p.inline_cuts.iter().any(|s| s.joined) {
+        let mut start = None;
+        pieces.retain_mut(|piece| {
+            if let Some((column, tracks)) = start.take() {
+                piece.start_column = column;
+                piece.tracks_start = tracks;
+            }
+            if !piece.hard
+                && p.inline_cuts
+                    .binary_search_by_key(&piece.end, |s| s.byte)
+                    .is_ok_and(|i| p.inline_cuts[i].joined)
+            {
+                start = Some((piece.start_column, piece.tracks_start));
+                return false;
+            }
+            true
+        });
+    }
     let g = &mut shaped.glyphs;
     for (n, &(byte, color)) in p.colors.iter().enumerate() {
         let slot = g.boundary(byte).ok_or(Error::InsideCluster {

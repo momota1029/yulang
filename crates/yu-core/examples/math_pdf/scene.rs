@@ -750,11 +750,19 @@ impl Scene {
                 let first = object(&mut words)?;
                 scene.charge(first.id, limit).map_err(fail)?;
                 let mut rest = Vec::new();
+                let mut joined = Vec::new();
                 while let Some(kind) = words.next() {
                     let space = words
                         .next()
                         .and_then(|s| s.parse().ok())
                         .ok_or_else(|| fail("invalid operator space"))?;
+                    let kind = match kind {
+                        "pre-rel" | "pre-bin" if line.starts_with("inline ") => {
+                            joined.push(rest.len());
+                            &kind[4..]
+                        }
+                        _ => kind,
+                    };
                     let cut = match kind {
                         "wide" => MathBreak::Wide(space),
                         "rel" => MathBreak::Relation(space),
@@ -784,7 +792,7 @@ impl Scene {
                     if beamer && !slide_run {
                         p.styled_object(whole, size);
                     } else {
-                        p.breakable_inline(whole, first, rest, size);
+                        p.spaced_inline(whole, first, rest, size, &joined);
                     }
                 } else {
                     let mut p = Paragraph::breakable_display(whole, first, rest, gap, size)

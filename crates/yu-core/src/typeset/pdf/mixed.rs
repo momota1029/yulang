@@ -143,7 +143,7 @@ pub struct Paragraph {
     /// A display formula, distinct from a drawing of the same dimensions.
     pub display_math: bool,
     pub composition: japanese::BlockStyle,
-    inline_cuts: Vec<(usize, MathBreak)>,
+    inline_cuts: Vec<japanese::InlineSpace>,
     /// Right-aligned text for a single display, in the base text face.
     pub end_label: Option<String>,
     pub heading: Option<Heading>,

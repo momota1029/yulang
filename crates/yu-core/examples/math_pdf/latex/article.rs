@@ -366,6 +366,26 @@ impl ArticlePage {
                 self.display_pitch(n)
             )
             .unwrap();
+            // jsclasses changes display glue in small and footnotesize.
+            // A subsequent size declaration must restore the outer skips.
+            match n {
+                8 | 9 => {
+                    let (skip, plus, minus) = if n == 8 {
+                        (0.6, 0.2, 0.3)
+                    } else {
+                        (0.9, 0.3, 0.4)
+                    };
+                    write!(
+                        out,
+                        r"\yuCompactSkips{{{:.5}bp}}{{{:.5}bp}}{{{:.5}bp}}",
+                        self.em * skip,
+                        self.em * plus,
+                        self.em * minus
+                    )
+                    .unwrap();
+                }
+                _ => out.push_str(r"\yuNormalSkips{}"),
+            }
         }
         let (size, leading) = self.font_metrics().font(n);
         write!(
