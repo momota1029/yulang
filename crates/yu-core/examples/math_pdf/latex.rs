@@ -466,6 +466,7 @@ impl Paper {
                         &mut spans,
                         index,
                         ArticlePage::metrics(page.as_ref()),
+                        None,
                     )?);
                     continue;
                 }
@@ -487,7 +488,11 @@ impl Paper {
                     *page = ArticlePage::from_span(part);
                     index.metrics = page.as_ref().map(ArticlePage::font_metrics);
                 }
-                "paragraph" if part.family == "layout" && part.name == "caption" => {
+                "paragraph"
+                    if part.family == "layout"
+                        && matches!(part.name, "caption" | "long-caption") =>
+                {
+                    let long = part.name == "long-caption";
                     let (heading, rest) = spans
                         .split_first()
                         .filter(|(h, _)| h.kind == "heading")
@@ -500,8 +505,17 @@ impl Paper {
                     // The imported one-zw gap separates the number and caption.
                     // LaTeX's caption command already inserts its own separator.
                     spans = match rest {
+                        [sep, tail @ ..]
+                            if long
+                                && sep.kind == "text"
+                                && sep.family == "layout"
+                                && sep.name == "long-separator" =>
+                        {
+                            tail
+                        }
                         [gap, tail @ ..]
-                            if gap.kind == "glue"
+                            if !long
+                                && gap.kind == "glue"
                                 && gap.text.split_whitespace().next() == Some("900") =>
                         {
                             tail
@@ -514,6 +528,24 @@ impl Paper {
                     let label = index.label(heading.name, env, &heading.text)?;
                     let caption = take_text(&mut spans, index)?;
                     let name = escape(heading.text.trim())?;
+                    if long
+                        && env == "table"
+                        && let Some(spec) = spans
+                            .first()
+                            .and_then(imported_table::signal)
+                            .and_then(|s| s.strip_prefix("table "))
+                            .filter(|s| imported_table::long(s))
+                    {
+                        spans = &spans[1..];
+                        body.push_str(&imported_table::render(
+                            spec,
+                            &mut spans,
+                            index,
+                            ArticlePage::metrics(page.as_ref()),
+                            Some((&name, caption.trim(), &label)),
+                        )?);
+                        continue;
+                    }
                     writeln!(
                         body,
                         r"\par\begingroup\renewcommand{{\{env}name}}{{{name}}}
@@ -846,6 +878,9 @@ impl Paper {
         if document.contains("\\setlength{\\tabcolsep}{0pt}") {
             out.push_str("\\usepackage{array}\n");
         }
+        if document.contains(r"\begin{longtable}") {
+            out.push_str("\\usepackage{longtable}\n");
+        }
         if document.contains("\\begin{tikzpicture}[x=1bp,y=-1bp]") {
             out.push_str(
                 "\\usetikzlibrary{arrows.meta,decorations.pathreplacing,matrix,positioning}\n",
@@ -871,9 +906,9 @@ impl Paper {
                 )
                 .unwrap();
             }
-            for env in &self.index.document_captions {
-                writeln!(out, r"\counterwithout{{{env}}}{{{scope}}}").unwrap();
-            }
+        }
+        for env in &self.index.document_captions {
+            writeln!(out, r"\counterwithout{{{env}}}{{{scope}}}").unwrap();
         }
         if document.contains("\\mathscr{") {
             out.push_str("\\usepackage{mathrsfs}\n");

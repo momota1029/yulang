@@ -794,7 +794,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                 japanese::graph::prepare(js, paragraphs, &mut rows, &shaped, geo.scale);
             }
             cuts::place(
-                paragraphs, &shaped, &ranges, &mut rows, &lengths, metrics, book,
+                paragraphs, &shaped, &ranges, &mut rows, &lengths, metrics, book, budget,
             )?
         };
         let mut first = 0;

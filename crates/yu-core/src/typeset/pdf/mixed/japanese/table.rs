@@ -41,6 +41,10 @@ impl Rule {
 pub struct Spec {
     start: usize,
     pub centered: bool,
+    /// Explicit placement of a breakable longtable. Unmarked tables
+    /// retain ordinary tabular placement and stay together if they fit.
+    pub long: Option<char>,
+    pub head: usize,
     pub size: u8,
     pub left: f32,
     pub gap: f32,
@@ -81,6 +85,28 @@ pub fn table(settings: &str) -> Result<(Spec, Vec<Col>), &'static str> {
 
 impl Builder {
     pub fn read(start: usize, src: &str) -> Result<Self, &'static str> {
+        let (src, long, head) = match src.trim_end().rsplit_once(" long-") {
+            Some((s, option)) => {
+                let (pos, head) = match option.split_once(':') {
+                    Some((pos, h)) => (
+                        pos,
+                        h.parse::<usize>()
+                            .ok()
+                            .filter(|n| (1..=64).contains(n))
+                            .ok_or("invalid table header")?,
+                    ),
+                    None => (option, 0),
+                };
+                let align = match pos {
+                    "l" => 'l',
+                    "c" => 'c',
+                    "r" => 'r',
+                    _ => return Err("invalid longtable position"),
+                };
+                (s, Some(align), head)
+            }
+            _ => (src, None, 0),
+        };
         let mut fields = src.split_ascii_whitespace();
         let mut take = |limit| {
             fields
@@ -96,6 +122,8 @@ impl Builder {
         let mut spec = Spec {
             start,
             size,
+            long,
+            head,
             centered: take(1)? == 1,
             left: take(144000)? as f32 / 1000.,
             gap: take(144000)? as f32 / 1000.,
@@ -252,6 +280,8 @@ impl Cell {
 #[derive(Clone, Default)]
 pub(in super::super) struct Placement {
     pub parallel: Option<super::parallel::Position>,
+    pub long: bool,
+    pub repeat: Option<Header>,
     pub continuation: bool,
     pub first: bool,
     pub last: bool,
@@ -264,6 +294,13 @@ pub(in super::super) struct Placement {
     left: f32,
     pub rules: [(f32, f32); 2],
     vertical: Option<Vertical>,
+}
+
+#[derive(Clone, Copy)]
+pub(in super::super) struct Header {
+    pub first: usize,
+    pub end: usize,
+    pub height: u64,
 }
 
 #[derive(Clone)]
@@ -360,11 +397,23 @@ pub(in super::super) fn prepare(
             a = b;
             continue;
         }
-        let left = if spec.centered {
-            (available - width).max(0.) / 2.
-        } else {
-            0.
+        let slack = (available - width).max(0.);
+        let left = match spec.long {
+            Some('r') => slack,
+            Some('c') => slack / 2.,
+            None if spec.centered => slack / 2.,
+            _ => 0.,
         };
+        // \LT@makecaption centers on the table, not the text block.
+        if spec.long.is_some() {
+            for line in rows[..a]
+                .iter_mut()
+                .rev()
+                .take_while(|line| ps[line.paragraph].composition.role == Role::LongCaption)
+            {
+                line.inset += (left - slack / 2.) / scale;
+            }
+        }
         let mut positions = vec![];
         let mut bars = vec![];
         let mut x = left;
@@ -387,8 +436,16 @@ pub(in super::super) fn prepare(
         let bars: std::sync::Arc<[f32]> = bars.into();
         let mut first_line = a;
         let mut height = 0;
+        let mut repeat = None;
         while first_line < b {
             let first = cell(&rows[first_line]).unwrap();
+            if !js.columns && spec.head > 0 && first.row == spec.head {
+                repeat = Some(Header {
+                    first: a,
+                    end: first_line,
+                    height,
+                });
+            }
             let mut stop = first_line + 1;
             while stop < b && cell(&rows[stop]).unwrap().row == first.row {
                 stop += 1;
@@ -427,23 +484,40 @@ pub(in super::super) fn prepare(
                 down = down.max(offset + r.down.max(strut * 3 / 10));
                 r.table = Some(Box::new(Placement {
                     continuation: j > 0,
+                    long: spec.long.is_some(),
+                    repeat,
                     first: first_line == a,
                     last: stop == b,
                     offset: offset as i64,
                     ..Placement::default()
                 }));
-                if j > 0 {
+                if j > 0 || (spec.head > 0 && (1..=spec.head).contains(&first.row)) {
                     r.locked = true;
                 }
             }
             let (a1, h1, b1) = first.before.dimensions(js.em * spec.scale, spec.stroke);
             let (a2, h2, b2) = first.after.dimensions(js.em * spec.scale, spec.stroke);
+            // \LT@hline puts matching strokes on either side of a legal
+            // page break with a negative skip equal to the stroke width.
+            // They coincide on one page, and close both halves on a split.
+            let split_line = spec.long.is_some()
+                && first.after == Rule::None
+                && stop < b
+                && cell(&rows[stop]).is_some_and(|c| c.before == Rule::Line);
             let placement = rows[first_line].table.as_mut().unwrap();
+            if first.before == Rule::Line
+                && let Some(header) = &mut placement.repeat
+            {
+                header.height = header.height.saturating_sub(mp(h1));
+            }
             placement.left = left;
             placement.width = width;
             placement.rules = [
                 (-(up as f32) * 0.001 - b1 - h1, h1),
-                (down as f32 * 0.001 + a2, h2),
+                (
+                    down as f32 * 0.001 + a2,
+                    if split_line { spec.stroke } else { h2 },
+                ),
             ];
             if !bars.is_empty() && spec.stroke > 0. {
                 placement.vertical = Some(Vertical {
@@ -464,7 +538,7 @@ pub(in super::super) fn prepare(
         }
         // A normal tabular is indivisible. Allow a long one to continue
         // only at row boundaries, keeping every column of a row together.
-        if height <= mp(js.height) {
+        if spec.long.is_none() && height <= mp(js.height) {
             rows[a].table.as_mut().unwrap().height = height;
             for r in &mut rows[a + 1..b] {
                 r.locked = true;

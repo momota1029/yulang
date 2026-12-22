@@ -21,11 +21,16 @@ pub(super) fn signal<'a>(s: &Span<'a>) -> Option<&'a str> {
     (s.kind == "statement-end" && s.family == "layout").then_some(s.name)
 }
 
+pub(super) fn long(settings: &str) -> bool {
+    imported::table(settings).is_ok_and(|(spec, _)| spec.long.is_some())
+}
+
 pub(super) fn render(
     settings: &str,
     spans: &mut &[Span],
     index: &mut Index,
     (em, leading): (f32, f32),
+    caption: Option<(&str, &str, &str)>,
 ) -> Tex {
     let (spec, columns) = imported::table(settings)?;
     let mut preamble = String::new();
@@ -69,15 +74,38 @@ pub(super) fn render(
 \setlength{{\tabcolsep}}{{0pt}}
 \renewcommand{{\arraystretch}}{{{:.4}}}
 \setlength{{\arrayrulewidth}}{{{:.4}bp}}
-\noindent",
+",
         pitch * spec.scale,
         spec.stretch,
         spec.stroke
     );
-    if spec.centered {
-        out.push_str(r"\makebox[\linewidth][c]{");
+    if let Some(align) = spec.long {
+        // jsclasses scales the 12pt bigskip with the body font. The
+        // generated class uses the corresponding physical BP values.
+        let skip = 1.2 * em;
+        writeln!(
+            out,
+            r"\setlength{{\LTpre}}{{{skip:.5}bp}}\setlength{{\LTpost}}{{\LTpre}}"
+        )
+        .unwrap();
+        if let Some((name, _, _)) = caption {
+            writeln!(out, r"\renewcommand{{\tablename}}{{{name}}}").unwrap();
+        }
+        writeln!(out, r"\begin{{longtable}}[{align}]{{{preamble}}}").unwrap();
+        if let Some((_, text, label)) = caption {
+            writeln!(out, r"\caption{{{text}}}{label}\\").unwrap();
+        }
+    } else {
+        if caption.is_some() {
+            return Err("longtable caption before ordinary tabular".into());
+        }
+        out.push_str(r"\noindent");
+        if spec.centered {
+            out.push_str(r"\makebox[\linewidth][c]{");
+        }
+        writeln!(out, "\\begin{{tabular}}{{{preamble}}}").unwrap();
     }
-    writeln!(out, "\\begin{{tabular}}{{{preamble}}}").unwrap();
+    let header_start = out.len();
     let mut rows = 0;
     loop {
         let (marker, rest) = spans.split_first().ok_or("missing end of table")?;
@@ -132,10 +160,25 @@ pub(super) fn render(
         }
         writeln!(out, r" \\{}", rule(Rule::read(after)?)).unwrap();
         rows += 1;
+        if rows == spec.head {
+            if caption.is_some() {
+                let head = out[header_start..].to_owned();
+                out.push_str("\\endfirsthead\n");
+                out.push_str(&head);
+            }
+            out.push_str("\\endhead\n");
+        }
     }
-    out.push_str(r"\end{tabular}");
-    if spec.centered {
-        out.push('}');
+    if spec.head >= rows {
+        return Err("longtable header without data rows".into());
+    }
+    if spec.long.is_some() {
+        out.push_str(r"\end{longtable}");
+    } else {
+        out.push_str(r"\end{tabular}");
+        if spec.centered {
+            out.push('}');
+        }
     }
     out.push_str("\\par\\endgroup\n");
     Ok(out)
@@ -144,6 +187,54 @@ pub(super) fn render(
 #[cfg(test)]
 mod tests {
     use super::super::export;
+    #[test]
+    fn longtable_keeps_its_own_caption_counter_and_placement() {
+        let input = concat!(
+            "paragraph 1 layout\nlong-caption\n|\nheading 1 texdoc-table\ntab-1\n|表\n",
+            "text 1 layout\nlong-separator\n|: \ntext 1 \n\n|A&B\n",
+            "statement-end 1 layout\ntable 10 0 4000 8000 4000 l,r long-c\n|\n",
+            "statement-end 1 layout\nrow line line\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|左\nparagraph 1 \n\n|\ntext 1 \n\n|右\n",
+            "statement-end 1 layout\nendtable\n|\n",
+        );
+        for a in ['l', 'c', 'r'] {
+            let tex = export(&input.replace("long-c\n", &format!("long-{a}\n"))).unwrap();
+            assert!(tex.contains(r"\usepackage{longtable}"), "{tex}");
+            assert!(tex.contains(&format!(r"\begin{{longtable}}[{a}]")));
+            assert!(tex.contains(r"\caption{A\&B}\label{tab-1}\\"), "{tex}");
+            assert!(tex.contains(r"\end{longtable}"));
+            assert!(!tex.contains(r"\captionof{"));
+        }
+        assert!(export(&input.replace("long-c\n", "long-v\n")).is_err());
+        let without_caption = export(&input[input.find("statement-end").unwrap()..]).unwrap();
+        assert!(without_caption.contains(r"\begin{longtable}[c]"));
+        assert!(!without_caption.contains(r"\caption{"));
+        let more = input.replace("long-c\n", "long-c:1\n").replace(
+            "statement-end 1 layout\nendtable",
+            concat!(
+                "statement-end 1 layout\nrow none bottom\n|\n",
+                "paragraph 1 \n\n|\ntext 1 \n\n|文\nparagraph 1 \n\n|\ntext 1 \n\n|章\n",
+                "statement-end 1 layout\nendtable",
+            ),
+        );
+        let tex = export(&more).unwrap();
+        let (first, tail) = tex.split_once(r"\endfirsthead").unwrap();
+        let (head, body) = tail.split_once(r"\endhead").unwrap();
+        assert!(first.contains(r"\caption{") && first.contains("{左} & {右}"));
+        assert!(head.contains("{左} & {右}") && !head.contains(r"\label"));
+        assert!(body.contains("{文} & {章}") && !body.contains("{左}"));
+        for n in ["0", "2", "65", "+", "1:1", "bad"] {
+            assert!(export(&more.replace("long-c:1", &format!("long-c:{n}"))).is_err());
+        }
+    }
+
+    #[test]
+    fn flattened_table_separator_does_not_require_a_box_drawing_font() {
+        let tex = export("text 1 \n\n|左　│　右\n").unwrap();
+        assert!(!tex.contains('│'));
+        assert!(tex.contains(r"\rule[-.2em]{.04em}{1em}"));
+    }
+
     #[test]
     fn grouped_cell_paragraphs_and_rules_survive_export() {
         let input = concat!(

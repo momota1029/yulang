@@ -61,6 +61,7 @@ enum Role {
     Claim,
     Statement,
     Caption,
+    LongCaption,
     Center,
     Quote,
     Unit,
@@ -483,6 +484,7 @@ impl Layout {
             }
             "statement" => Role::Statement,
             "caption" => Role::Caption,
+            "long-caption" => Role::LongCaption,
             "center" => Role::Center,
             "quote" => Role::Quote,
             "unit-first" => {
@@ -748,7 +750,13 @@ impl Layout {
                 p.block.indent = 0;
                 p.block.align = Alignment::Center;
             }
-            if b.role == Role::Caption {
+            if b.role == Role::LongCaption {
+                // longtable.sty uses a centered 4in parbox at the current
+                // size, not the smaller jsclasses float caption.
+                p.block.indent = 0;
+                p.block.align = Alignment::Center;
+                b.side = Some((js.width - 288.).max(0.) / 2.);
+            } else if b.role == Role::Caption {
                 p.block.indent = 0;
                 p.block.align = Alignment::Center;
                 b.side = Some(js.width * 0.0628);
@@ -861,6 +869,7 @@ impl PageStyle {
                 | Claim
                 | Statement
                 | Caption
+                | LongCaption
                 | Display
                 | Center
                 | Sub
@@ -1002,6 +1011,7 @@ impl PageStyle {
                     | Claim
                     | Statement
                     | Caption
+                    | LongCaption
             ) && n != self.unit
             {
                 if self.xe > 0 {

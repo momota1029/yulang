@@ -19,6 +19,7 @@ pub(super) fn place(
     lengths: &[NonZeroU32],
     metrics: Metrics,
     book: &Book,
+    mut repeat_budget: usize,
 ) -> Result<Vec<u32>, Error> {
     let Metrics {
         height,
@@ -34,7 +35,9 @@ pub(super) fn place(
         return Err(typeset::Error::NoPagination.into());
     }
     for i in 1..body {
-        rows[ranges[i].start].locked = paragraphs[i - 1].keep_next;
+        let first = &mut rows[ranges[i].start];
+        first.locked = paragraphs[i - 1].keep_next
+            || (first.locked && first.table.as_ref().is_some_and(|t| t.long));
     }
     let n = ranges[body - 1].end;
     let mut attached = vec![Vec::new(); if n == rows.len() { 0 } else { n }];
@@ -93,10 +96,15 @@ pub(super) fn place(
             })
             .collect()
     };
-    let mut out = if attached.is_empty() {
-        Vec::new()
-    } else {
+    let rebuild = !attached.is_empty()
+        || regions
+            .iter()
+            .filter_map(|region| rows.get(region.end))
+            .any(|r| r.table.as_ref().is_some_and(|t| t.repeat.is_some()));
+    let mut out = if rebuild {
         Vec::with_capacity(rows.len())
+    } else {
+        Vec::new()
     };
     let mut counts: Vec<u32> = Vec::new();
     let mut a = 0;
@@ -116,6 +124,23 @@ pub(super) fn place(
             .ok_or(Error::Overflow)?;
         let base = rows[a].baseline;
         let y = region.top + rows[a].up;
+        if let Some(h) = rows[a].table.as_ref().and_then(|t| t.repeat) {
+            // top_line reserved this height when choosing the page break.
+            // Duplicate the placed header rows, reusing their shaped text
+            // and source locations. A caption is never part of the header.
+            let origin = rows[h.first].baseline - rows[h.first].up;
+            for line in &rows[h.first..h.end] {
+                repeat_budget = repeat_budget
+                    .checked_sub(line.glyphs.len().max(1))
+                    .ok_or(typeset::Error::PieceLimit)?;
+                let mut copy = line.clone();
+                copy.baseline = region.top + (copy.baseline - origin);
+                copy.right = region.right;
+                out.push(copy);
+                *count = count.checked_add(1).ok_or(Error::Overflow)?;
+            }
+            rows[a].up = rows[a].up.checked_sub(h.height).ok_or(Error::Geometry)?;
+        }
         for row in &mut rows[a..b] {
             row.baseline = y + (row.baseline - base);
             // A node can sit above the first label on the page. Resolve
@@ -137,8 +162,10 @@ pub(super) fn place(
             }
             row.right = region.right;
         }
-        if !attached.is_empty() {
+        if rebuild {
             out.extend_from_slice(&rows[a..b]);
+        }
+        if !attached.is_empty() {
             let top = region.bottom - (rows[b - 1].extra - prefix(rows, a));
             for (r, notes) in attached.iter().enumerate().take(b).skip(a) {
                 let offset = top + (prefix(rows, r) - prefix(rows, a));

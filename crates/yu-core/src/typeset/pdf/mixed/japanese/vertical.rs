@@ -48,6 +48,12 @@ impl PageStyle {
     pub(super) fn top_line(&self, r: &Row, ps: &[Paragraph], end: &Row) -> u64 {
         let p = &ps[r.paragraph];
         let em = self.em;
+        if p.composition.role == LongCaption {
+            return r.up;
+        }
+        if let Some(t) = r.table.as_deref().filter(|t| t.long) {
+            return r.up + t.repeat.map_or(0, |h| h.height);
+        }
         if r.table.as_ref().is_some_and(|t| t.label.is_some()) {
             // PGF uses the bottom of the whole picture as its baseline.
             // We place rows relative to the first label, which can be
@@ -182,6 +188,13 @@ impl PageStyle {
                 r.down = r
                     .down
                     .max(u64::from(p.line_pitch.map_or(1, NonZeroU32::get)));
+            }
+            // \LT@makecaption spans a real alignment row. Its first
+            // baseline sits at least \ht\@arstrutbox above the row's ink
+            // boundary even when all title characters are short.
+            if role == LongCaption && rest.last().is_none_or(|prev| prev.paragraph != r.paragraph) {
+                let strut = u64::from(p.line_pitch.map_or(1, NonZeroU32::get));
+                r.up = r.up.max(strut * 7 / 10);
             }
             if r.up + r.down > capacity {
                 return Err(typeset::Error::NoPagination.into());
@@ -590,6 +603,13 @@ impl PageStyle {
                     step = extent;
                     v = if !t.first {
                         0.
+                    } else if t.long && before == LongCaption {
+                        // The caption's top-aligned parbox finishes with a
+                        // full baselineskip. No extra center environment.
+                        r.locked = true;
+                        self.leading
+                    } else if t.long {
+                        1.2 * em
                     } else if matches!(before, Section | Subsection | SmallSection) {
                         v + ps[prev.paragraph].composition.parskip + PT
                     } else {
@@ -597,12 +617,20 @@ impl PageStyle {
                     };
                 } else if prev.table.as_ref().is_some_and(|t| t.last) {
                     step = extent;
-                    if self.xe > 0 && p.composition.runin {
+                    if prev.table.as_ref().is_some_and(|t| t.long) {
+                        // The alignment ends the vertical box. The next
+                        // paragraph gets a full baseline skip after LTpost.
+                        step = prev.down + pitch.max(r.up);
+                        v = 1.2 * em + parskip;
+                    } else if self.xe > 0 && p.composition.runin {
                         step = extent + mp(PT);
                         v = parskip + 3.25 * 0.431 * em;
                     } else {
                         v += self.cv * 0.5 + PT;
                     }
+                } else if first && role == LongCaption {
+                    step = extent;
+                    v = 1.2 * em;
                 }
                 if p.composition.tied && !p.composition.new_page {
                     r.locked = true;
@@ -666,7 +694,11 @@ impl PageStyle {
                     let r = &rows[end - 1];
                     first
                         + (r.baseline - a.baseline)
-                        + r.down.saturating_sub((mp(self.top_skip)) / 2)
+                        + if r.table.as_ref().is_some_and(|t| t.long) {
+                            r.down
+                        } else {
+                            r.down.saturating_sub((mp(self.top_skip)) / 2)
+                        }
                         + (r.extra - super::super::cuts::prefix(rows, start))
                 };
                 // Prefer the author's explicit break. When it misses by a
