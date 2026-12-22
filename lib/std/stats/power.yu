@@ -1,0 +1,131 @@
+// Power at a fixed alternative. For two-sided tests include rejection
+// in the direction opposite the effect as well (R's strict = TRUE).
+use std::stats::*
+use std::stats::dist::{*, f_upper_quantile, gamma_upper_quantile}
+use std::stats::numeric::*
+use std::stats::noncentral::*
+
+my interior(p: float) =
+    if not (p > 0.0 and p < 1.0): builtin::abort "stats: probability must be in (0,1)"
+    p
+
+my effect(delta: float, sd: float) =
+    if not finite delta: builtin::abort "stats: nonfinite effect"
+    magnitude(delta)/positive sd
+
+my check_size(n: int, minimum: int) =
+    if n < minimum or n > 4503599627370496: builtin::abort "stats: invalid sample size"
+    n
+
+pub f_power(alpha: float, d1: float, d2: float, ncp: float) =
+    my a = interior alpha
+    my v = positive d1
+    my w = positive d2
+    if ncp == 0.0: a
+    else: sncf v w ncp: f_upper_quantile v w a
+
+// The square of a noncentral t has a noncentral F law with d1 = 1.
+pub t_power alpha delta sd n =
+    my size = check_size n 2
+    f_power alpha 1.0 (1.0*(size-1)) (size*square(effect delta sd))
+
+pub two_sample_t_power alpha delta sd n1 n2 =
+    my a = check_size n1 2
+    my b = check_size n2 2
+    my effective = (1.0*a)*b/(a+b)
+    f_power alpha 1.0 (1.0*(a+b-2)) (effective*square(effect delta sd))
+
+// n per group. The between-group variance uses divisor groups - 1.
+pub anova_power(alpha: float, groups: int, between: float, within: float, n: int) =
+    my k = 1.0*check_size groups 2
+    my size = check_size n 2
+    if not (between == 0.0 or between > 0.0): builtin::abort "stats: invalid between variance"
+    my ncp = ((k-1.0)*size)*(between/positive within)
+    f_power alpha (k-1.0) (k*(size-1)) ncp
+
+pub power_for_means alpha within (means: list float) n =
+    anova_power alpha (builtin::length means) (variance means) within n
+
+pub chisq_power(alpha: float, df: float, w: float, n: int) =
+    my a = interior alpha
+    my v = positive df
+    if w < 0.0 or not finite w: builtin::abort "stats: invalid chi-square effect"
+    my ncp = check_size n 1 * square w
+    if ncp == 0.0: a
+    else: snchisq v ncp: gamma_upper_quantile (0.5*v) 0.5 a
+
+my normal_rejection(shift: float, critical: float, scale: float) =
+    pnorm 0.0 scale (shift-critical) + pnorm 0.0 scale (-shift-critical)
+
+pub normal_power alpha delta sd n =
+    my a = interior alpha
+    my d = effect delta sd
+    my size = check_size n 1
+    if d == 0.0: a
+    else: normal_rejection (root(size*1.0)*d) (-qnorm(0.0,1.0,0.5*a)) 1.0
+
+// Equal group sizes, uncorrected normal approximation. At least one
+// group must have nonzero Bernoulli variance.
+pub proportion_power alpha p1 p2 n =
+    my a = interior alpha
+    my u = probability p1
+    my v = probability p2
+    my size = check_size n 1
+    my scale = root: positive: u*(1.0-u)+v*(1.0-v)
+    if u == v: a
+    else:
+        my cutoff = -qnorm(0.0,1.0,0.5*a) * root(0.5*(u+v)*((1.0-u)+(1.0-v)))
+        normal_rejection (root(size*1.0)*magnitude(u-v)) cutoff scale
+
+// Plans are reusable. Their domain starts at minimum_n, inclusive.
+// The search requires a deterministic, nondecreasing power curve.
+pub role PowerCurve 'plan:
+    pub plan.minimum_n: int
+    pub plan.power_at: int -> float
+
+pub struct power_curve {start:int, evaluate:int -> float} with:
+    impl PowerCurve:
+        pub p.minimum_n = p.start
+        pub p.power_at n = probability: p.evaluate (check_size n p.start)
+
+pub design minimum evaluate =
+    power_curve {start:check_size minimum 1, evaluate:evaluate}
+
+pub t_design alpha delta sd = design 2: t_power alpha delta sd
+pub two_sample_t_design alpha delta sd = design 2: \n -> two_sample_t_power alpha delta sd n n
+pub anova_design alpha groups between within = design 2: anova_power alpha groups between within
+pub design_for_means alpha within means =
+    anova_design alpha (builtin::length means) (variance means) within
+pub normal_design alpha delta sd = design 1: normal_power alpha delta sd
+pub proportion_design alpha p1 p2 = design 1: proportion_power alpha p1 p2
+pub chisq_design alpha df w = design 1: chisq_power alpha df w
+
+pub powers plan (sizes: list int): list float =
+    my start = check_size plan.minimum_n 1
+    sizes.map: \n -> probability: plan.power_at (check_size n start)
+
+pub sample_size target plan =
+    my goal = interior target
+    my start = check_size plan.minimum_n 1
+    my power n = probability: plan.power_at n
+    my $lo = start-1
+    my $hi = start
+    for _ in 0..<54:
+        if not (power $hi < goal): last
+        if $hi == 4503599627370496: builtin::abort "stats: target power not bracketed"
+        &lo = $hi
+        &hi = if $hi > 2251799813685248: 4503599627370496 else: 2*$hi
+    for _ in 0..<54:
+        if $lo+1 == $hi: last
+        my mid = builtin::int_div($lo+$hi,2)
+        if power mid < goal: &lo = mid
+        else: &hi = mid
+    my achieved = power $hi
+    if achieved < goal: builtin::abort "stats: inconsistent power curve"
+    my previous =
+        if $hi == start: nil
+        else:
+            my p = power ($hi-1)
+            if not (p < goal): builtin::abort "stats: inconsistent power curve"
+            just p
+    {n:$hi, power:achieved, previous:previous}

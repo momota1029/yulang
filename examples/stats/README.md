@@ -86,6 +86,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [ブートストラップ区間と並べ替え検定](resampling.md) ― `sample`、`resampling`
 - [生存曲線・制限平均生存時間・競合リスク](survival.md) ― `survival`
 - [Cox 比例ハザード回帰と正定値行列の計算](cox.md) ― `cox`、`matrix`
+- [検出力・標本数・非心分布](power.md) ― `power`、`noncentral`
 
 ## Python や R の処理を探す
 
@@ -102,6 +103,7 @@ say (x.stream_summary.mean, x.observations.median)
 | `stats.norm.sf(x)` / `pnorm(x, lower.tail=FALSE)` | `snorm 0 1 x` | `dist` |
 | `stats.ttest_ind(x, y, equal_var=False)` / `t.test(x, y)` | `welch_t x y` | `infer` |
 | `p.adjust(p, "BH")` | `benjamini_hochberg p` | `adjust` |
+| `power.t.test(n=64,delta=0.5,strict=TRUE)` | `(two_sample_t_design 0.05 0.5 1).power_at 64` | `power` |
 | `lm(y ~ x1 + x2)` | `lm (transpose [x1,x2]) y` | `model` と `multivariate` |
 | `predict(fit, newdata, interval="prediction")` | `prediction_interval 0.95 fit rows` | `report` |
 
@@ -118,6 +120,7 @@ target/release/yulang run examples/stats/multivariate.yu
 target/release/yulang run examples/stats/clustering.yu
 target/release/yulang run examples/stats/survival.yu
 target/release/yulang run examples/stats/cox.yu
+target/release/yulang run examples/stats/power.yu
 target/release/yulang run examples/stats/cross_validation.yu
 target/release/yulang run examples/stats/time_series.yu
 target/release/yulang run examples/stats/windows.yu
@@ -142,6 +145,7 @@ target/release/yulang run examples/stats/fit.yu
 | [クラスタの作成と評価](clustering.yu) | 行列から群を作って分割を比較する。自作の停車駅の型でも同じ処理を使う |
 | [生存時間](survival.yu) | 同じ時刻にイベントと打ち切りがあるときのリスク集合を調べる |
 | [Cox 回帰](cox.yu) | 説明変数の差に対するハザード比、予測した生存曲線と順位の一致度を求める |
+| [検出力と標本数](power.yu) | 2 群の割付を 1 対 1 から 1 対 2 に変え、80% の検出力を得る件数を比べる |
 | [3 分割交差検証](cross_validation.yu) | 群名をダミー変数に変換し、各観測を一度ずつ評価用に回す |
 | [時系列の予測](time_series.yu) | 自己回帰による 4 期先までの予測を過去 4 期の繰り返しと比べ、残差の自己相関を調べる |
 | [移動統計と季節予測](windows.yu) | 四半期の系列を分解し、Holt-Winters モデルを新しい観測で更新する |

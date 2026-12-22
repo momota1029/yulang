@@ -2798,6 +2798,11 @@ run_cmd do
 #print axioms Yulang.Statistics.Cox.rescale
 #print axioms Yulang.Statistics.Cox.centered
 #print axioms Yulang.Statistics.Cox.baseline
+#print axioms Yulang.Statistics.Power.byParts
+#print axioms Yulang.Statistics.Power.normalized
+#print axioms Yulang.Statistics.Power.balanced
+#print axioms Yulang.Statistics.Power.anova
+#print axioms Yulang.Statistics.Power.minimum
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

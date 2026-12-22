@@ -23,6 +23,7 @@ use std::stats::model::*
 use std::stats::multivariate::*
 use std::stats::partitions::*
 use std::stats::posthoc::*
+use std::stats::power::*
 use std::stats::regularized::*
 use std::stats::report::*
 use std::stats::resampling::*
@@ -592,3 +593,11 @@ pub role MatrixStatistics 'rows:
     pub rows.mahalanobis center covariance = mahalanobis center covariance rows
 
 impl MatrixStatistics 'rows
+
+pub role StudyPlanning 'plan:
+    pub plan.powers sizes = powers plan sizes
+    pub plan.sample_size target = sample_size target plan
+    pub plan.design_for_means alpha within = design_for_means alpha within plan
+    pub plan.power_for_means alpha within n = power_for_means alpha within plan n
+
+impl StudyPlanning 'plan

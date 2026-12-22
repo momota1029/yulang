@@ -472,6 +472,21 @@ my events = [true,true,true,false,true,true,false,true,false,true,true,false]
         )
     )
 
+    checks = []
+    compare("plan", "powers", after="[5,6,8]")
+    compare("plan", "sample_size", "0.8")
+    compare("means", "design_for_means", "0.05 4", apply=".power_at 5")
+    compare("means", "power_for_means", "0.05 4", "5")
+    batches.append(
+        (
+            r"""
+my plan = design 2 (\n -> 1.0-1.0/n)
+my means = [3,5,7]
+""",
+            checks,
+        )
+    )
+
     return batches
 
 

@@ -27,6 +27,7 @@ from check_features import features, grouped
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
 from check_laws import additional_grid, additional_laws
 from check_models import air_quality, clustering, models, poisson, reports, time_series
+from check_power import noncentral, noncentral_grid, planning
 from check_preparation import imputation, partitions, tables
 from check_regression import diagnostics, penalties
 from check_resampling import (
@@ -76,6 +77,8 @@ def main():
     distributions(suite, args.r)
     frozen_laws(suite)
     additional_laws(suite)
+    noncentral(suite)
+    planning(suite, args.r, args.statsmodels)
     conjugate(suite, args.r)
     vectors(suite)
     inference(suite, args.r)
@@ -116,6 +119,7 @@ def main():
         distribution_grid(suite)
         discrete_grid(suite)
         additional_grid(suite)
+        noncentral_grid(suite)
     print(
         f"{suite.count} comparisons passed (R: {args.r}, R packages: {args.r_packages}, sklearn: {args.sklearn}, statsmodels: {args.statsmodels}, grid: {args.grid})"
     )

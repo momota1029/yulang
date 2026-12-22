@@ -1,0 +1,21 @@
+use std::stats::methods::*
+use std::stats::power::*
+use std::stats::noncentral::*
+
+// Equal group sizes for a two-sided pooled t test.
+my trial = two_sample_t_design 0.05 0.5 1.0
+my required = trial.sample_size 0.8
+say (required.n, 2*required.n, required.power, required.previous)
+say: trial.powers [32,64,96]
+
+// A one-way ANOVA with given group means and common within-group variance.
+my groups = [120,130,140,150].design_for_means 0.05 500
+say: groups.sample_size 0.9
+
+// A custom function for 1:2 allocation. n counts the first group.
+my unequal = design 2: \n -> two_sample_t_power 0.05 0.5 1 n (2*n)
+my size = unequal.sample_size 0.8
+say (size.n, 2*size.n, size.power)
+
+my alternative = noncentral_chi_squared 1 4
+say: alternative.sf 144

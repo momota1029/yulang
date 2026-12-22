@@ -94,7 +94,7 @@ my symmetric_quantile(survival: float -> float, p: float) =
         my value = inverse: \x -> survival x > target
         if u < 0.5: -value else: value
 
-my quantile_positive both p =
+our quantile_positive both p =
     my u = interior p
     inverse: \x ->
         my (lower,upper) = both x
@@ -109,7 +109,7 @@ pub dt(df: float, x: float) =
     exponential: -log_scale-(a+0.5)*log_ratio
 
 // Use the smaller ratio explicitly, including at the center of the t.
-my ratios(z: float) =
+our ratios(z: float) =
     my d = 1.0+z
     if z > 1.0: (1.0-1.0/d,1.0/d)
     else: (z/d,1.0/d)
@@ -197,6 +197,10 @@ my f_both(d1: float, d2: float, x: float) =
 pub pf d1 d2 x = f_both(d1,d2,x).0
 pub sf d1 d2 x = f_both(d1,d2,x).1
 pub qf d1 d2 p = quantile_positive(f_both d1 d2,p)
+
+our f_upper_quantile d1 d2 p =
+    my u = interior p
+    inverse: \x -> sf d1 d2 x > u
 
 pub dunif(a: float, b: float, x: float) =
     observation x

@@ -1,0 +1,167 @@
+// Poisson mixtures for noncentral chi-square and F. Prepare both
+// directions of the Poisson table once and reuse them for quantiles.
+use std::stats::{*, accumulate}
+use std::stats::dist::{*, observation, ratios, quantile_positive}
+use std::stats::counts::{*, mass_table}
+use std::stats::special::{*, log_beta, beta_tails, log_gamma, gamma_scale, gamma_tails}
+use std::stats::numeric::*
+use std::stats::laws::*
+
+// Locate the Poisson mode without a float-to-int cast. Walk away from
+// the mode, keeping relative masses well past ordinary tail tolerances.
+my mode(rate: float) =
+    my $lo = 0
+    my $hi = 1
+    for _ in 0..<53:
+        if $hi > rate: last
+        &lo = $hi
+        &hi = 2*$hi
+    if not ($hi > rate): builtin::abort "stats: noncentrality outside exact index range"
+    for _ in 0..<53:
+        if $lo+1 == $hi: last
+        my mid = builtin::int_div($lo+$hi,2)
+        if mid > rate: &hi = mid else: &lo = mid
+    $lo
+
+my weights(ncp: float) =
+    if ncp < 0.0 or not finite ncp: builtin::abort "stats: invalid noncentrality"
+    my rate = 0.5*ncp
+    my center = mode rate
+    my $mass = 1.0
+    my $left = center
+    my $descending: list float = []
+    for _ in 0..<100000:
+        if $left == 0 or $mass < 1.0e-300: last
+        &mass = $mass*($left/rate)
+        &descending = $descending+[$mass]
+        &left = $left-1
+    if $left > 0 and not ($mass < 1.0e-300): builtin::abort "stats: Poisson mixture too wide"
+    my count = center-$left
+    my reverse a h = a+[$descending[count-1-h]]
+    my $ws = (0..<count).fold [] reverse + [1.0]
+    &mass = 1.0
+    for j in 1..100000:
+        &mass = $mass*(rate/(center+j))
+        if $mass == 0.0: last
+        &ws = $ws+[$mass]
+        if $mass < 1.0e-300: last
+    if not ($mass < 1.0e-300): builtin::abort "stats: Poisson mixture too wide"
+    my (ws,below,above) = mass_table $ws
+    {rate:rate, first:$left, size:builtin::length ws, ws:ws, below:below, above:above}
+
+// The tail decrement d_j = P_j - P_(j+1) is nonnegative. Its successive
+// ratio locates the largest retained term; generate all others relative
+// to this pivot, avoiding both subtraction and a tiny initial seed.
+my ratio(is_f: bool, a: float, b: float, y: float) =
+    if is_f: y*((a+b)/(a+1.0))
+    else: y/(a+1.0)
+
+my peak(is_f: bool, a: float, b: float, y: float, n: int) =
+    my $lo = 0
+    my $hi = n-1
+    for _ in 0..<n:
+        if $lo == $hi: last
+        my m = builtin::int_div($lo+$hi,2)
+        if ratio is_f (a+m) b y > 1.0: &lo = m+1 else: &hi = m
+    $lo
+
+my log_decrement(is_f: bool, a: float, b: float, y: float, z: float) =
+    if is_f:
+        my ly = if y < 0.5: ln y else: log1p: -z
+        my lz = if z < 0.5: ln z else: log1p: -y
+        a*ly+b*lz-log_beta(a,b)-ln(a)
+    else: gamma_scale(a,y)-ln(a)
+
+my tails(is_f: bool, a: float, b: float, y: float, z: float) =
+    if is_f: beta_tails a b y z else: gamma_tails a y
+
+// Summation by parts. For the lower tail start with P_last and add
+// CDF_weight(j)*d_j. For the upper start at Q_first and add
+// SF_weight(j)*d_j. Every term is nonnegative.
+my evaluate(is_f: bool, a: float, b: float, mix, x: float) =
+    observation x
+    if x < 0.0: (0.0,0.0,1.0)
+    else if not finite x: (0.0,1.0,0.0)
+    else if x == 0.0:
+        my d = if is_f: df (2.0*a) (2.0*b) x else: dchisq (2.0*a) x
+        my value = if a == 1.0: d*exponential(-mix.rate) else: d
+        (value,0.0,1.0)
+    else:
+        my (y,z) = arguments is_f a b x
+        if y < 1.0e-300: near_zero is_f a b mix.rate x
+        else: positive_values is_f a b mix x y z
+
+my arguments(is_f: bool, a: float, b: float, x: float) =
+    if not is_f: (x*0.5,0.0)
+    else:
+        my r = x*(a/b)
+        if finite r: ratios r else: (1.0,(b/a)/x)
+
+// Avoid rounding x/2 or x*a/b to zero before taking logarithms.
+// For a subnormal argument, successive powers are negligible.
+my near_zero(is_f: bool, a: float, b: float, rate: float, x: float) =
+    my log_mass =
+        if is_f: a*(ln(x)+ln(a)-ln(b))-log_beta(a,b)
+        else: a*(ln(x)-ln(2.0))-log_gamma(a)
+    my log_lower = log_mass-ln(a)-rate
+    (exponential(log_mass-rate-ln(x)),exponential(log_lower),-expm1(log_lower))
+
+my positive_values(is_f: bool, a: float, b: float, mix, x: float, y: float, z: float) =
+    my n = mix.size
+    my shape = a+mix.first
+    my pivot = peak is_f shape b y n
+    my log_scale = log_decrement is_f (shape+pivot) b y z
+    my $relative = mix.ws
+    &relative[pivot] = 1.0
+    for j in 0..<pivot:
+        my i = pivot-j-1
+        &relative[i] = $relative[i+1]/ratio(is_f,shape+i,b,y)
+    for i in (pivot+1)..<n:
+        &relative[i] = $relative[i-1]*ratio(is_f,shape+(i-1),b,y)
+    my prefixes: list float = mix.below
+    my suffixes: list float = mix.above
+    my term (density,lower,upper) i =
+        my d = $relative[i]
+        my mass = (shape+i)*mix.ws[i]*d
+        my below = if i+1 == n: 0.0 else: prefixes[i]*d
+        (accumulate density mass,accumulate lower below,accumulate upper (suffixes[i]*d))
+    my (density,lower,upper) = (0..<n).fold ((0.0,0.0),(0.0,0.0),(0.0,0.0)) term
+    my (s,c) = density
+    my (p,pc) = lower
+    my (q,qc) = upper
+    my scale = exponential log_scale
+    my pdf = exponential: log_scale+ln(s+c)-ln(x)
+    my lo = tails(is_f,shape+(n-1),b,y,z).0 + scale*(p+pc)
+    my hi = tails(is_f,shape,b,y,z).1 + scale*(q+qc)
+    if not (magnitude(lo+hi-1.0) < 1.0e-7): builtin::abort "stats: noncentral series lost precision"
+    if lo < hi: (pdf,lo,1.0-lo) else: (pdf,1.0-hi,hi)
+
+my build(is_f: bool, a: float, b: float, ncp: float) =
+    my mix = weights ncp
+    my density x = evaluate(is_f,a,b,mix,x).0
+    my lower x = evaluate(is_f,a,b,mix,x).1
+    my upper x = evaluate(is_f,a,b,mix,x).2
+    my both x =
+        my (_,p,q) = evaluate is_f a b mix x
+        (p,q)
+    my inverse p = quantile_positive both p
+    continuous density lower upper inverse
+
+pub noncentral_chi_squared(df: float, ncp: float) =
+    my a = 0.5*positive df
+    if ncp == 0.0: chi_squared df else: build false a 0.0 ncp
+
+pub noncentral_f(d1: float, d2: float, ncp: float) =
+    my a = 0.5*positive d1
+    my b = 0.5*positive d2
+    if ncp == 0.0: f_dist d1 d2 else: build true a b ncp
+
+pub dnchisq df ncp x = (noncentral_chi_squared df ncp).pdf x
+pub pnchisq df ncp x = (noncentral_chi_squared df ncp).cdf x
+pub snchisq df ncp x = (noncentral_chi_squared df ncp).sf x
+pub qnchisq df ncp p = (noncentral_chi_squared df ncp).ppf p
+
+pub dncf d1 d2 ncp x = (noncentral_f d1 d2 ncp).pdf x
+pub pncf d1 d2 ncp x = (noncentral_f d1 d2 ncp).cdf x
+pub sncf d1 d2 ncp x = (noncentral_f d1 d2 ncp).sf x
+pub qncf d1 d2 ncp p = (noncentral_f d1 d2 ncp).ppf p
