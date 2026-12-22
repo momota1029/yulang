@@ -218,18 +218,31 @@ latest_release_tag() {
 
   # /releases/latest excludes prereleases. The list endpoint is newest first,
   # so select its first non-draft release outside v0.1.* instead.
+  # Read complete JSON tokens, independent of line breaks. Only fields
+  # of a release itself count, never objects in its author or assets.
   latest_tag="$(
-    printf '%s\n' "$releases" | awk '
-      /^[[:space:]]*"tag_name"[[:space:]]*:/ {
-        tag = $0
-        sub(/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"/, "", tag)
-        sub(/".*/, "", tag)
-      }
-      /^[[:space:]]*"draft"[[:space:]]*:[[:space:]]*false/ {
-        # v0.1.* releases are Yulang2 and are never picked as latest.
-        if (tag != "" && tag !~ /^v0\.1\./) {
-          print tag
-          exit
+    printf '%s\n' "$releases" | LC_ALL=C awk '
+      {
+        rest = $0
+        while (match(rest, /"([^"\\]|\\.)*"|[][{}:,]|true|false/)) {
+          token = substr(rest, RSTART, RLENGTH)
+          rest = substr(rest, RSTART+RLENGTH)
+          if (token == "{" || token == "[") {
+            depth++
+            if (depth == 2) { tag = draft = key = "" }
+          } else if (token == "}" || token == "]") {
+            if (depth == 2 && draft == "false" && tag != "" && tag !~ /^v0\.1\./) {
+              print tag
+              exit
+            }
+            depth--
+          } else if (depth == 2) {
+            if (token == ",") key = ""
+            else if (token == ":") continue
+            else if (key == "") key = token
+            else if (key == "\"draft\"") draft = token
+            else if (key == "\"tag_name\"") tag = substr(token, 2, length(token)-2)
+          }
         }
       }
     '

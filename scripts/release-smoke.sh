@@ -55,6 +55,7 @@ bin="$(find "$tmp/unpack" -type f \( -name yulang -o -name yulang.exe \) -path '
 [[ -n "$bin" ]] || { echo "release smoke: yulang binary not found in archive" >&2; exit 1; }
 [[ "$bin" == *.exe ]] || chmod 755 "$bin"
 check_binary "$bin"
+"$python_bin" -B "$repo_root/scripts/install-smoke.py" "$archive"
 "$python_bin" -B "$repo_root/scripts/uninstall-smoke.py" "$bin"
 if [[ -n "${YUMARK_FONTS:-}" ]]; then
   for sample in yumark_blog yumark_article/en; do

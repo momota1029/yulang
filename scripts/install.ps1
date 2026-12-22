@@ -23,11 +23,12 @@ function Resolve-YulangLatestReleaseTag {
     try {
         # /releases/latest excludes prereleases. The list endpoint is newest
         # first, so select its first non-draft release outside v0.1.*, which is Yulang2.
-        $release = @(
-            Invoke-RestMethod -Uri $releasesUrl -Headers @{ Accept = "application/vnd.github+json" } -UserAgent "yulang-installer" -ErrorAction Stop |
-                Where-Object { -not $_.draft -and -not $_.tag_name.StartsWith("v0.1.") } |
-                Select-Object -First 1
-        )[0]
+        # Invoke-RestMethod can send the entire JSON array as one
+        # pipeline object. Enumerate its elements before filtering.
+        $releases = Invoke-RestMethod -Uri $releasesUrl -Headers @{ Accept = "application/vnd.github+json" } -UserAgent "yulang-installer" -ErrorAction Stop
+        $release = $releases |
+            Where-Object { -not $_.draft -and -not $_.tag_name.StartsWith("v0.1.") } |
+            Select-Object -First 1
     } catch {
         Write-Error "install.ps1: failed to query GitHub releases for ${Repo}: $($_.Exception.Message)"
         exit 1

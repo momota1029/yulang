@@ -190,6 +190,13 @@ LS で開いた後、LS で編集・保存した後に渡す。終了コード�
   Linux で対象の範囲を確認した。Windows PowerShell 5.1 では一時ディレクトリに
   模擬した記録と鍵を置き、通常の削除、明示した削除とその再実行、同階層のファイルの
   保持を確認した。
+* [最新版の選択](../../../scripts/install-smoke.py)も配布物で検査する。
+  版の指定を省いた場合、公開済み 14 件の一覧をシェル版は改行に依存して読み落とし、
+  Windows PowerShell 5.1 は配列全体に対して公開条件を判定していた。
+  修正後はオブジェクト内のフィールド順と整形に依存せず、どちらも当時の `v0.2.0-preview.4` を選んだ。
+  さらに下書き、旧版、プレビューを含む整形済みと 1 行の一覧を与え、
+  選んだ URL とチェックサムの検査を通してインストールした。
+  手元では Linux の実アーカイブと、Windows PowerShell 5.1 での模擬 ZIP を使った。
 * [実行器の比較](dispatch.py) では、1,845 本を各版の従来 VM と照合した。
   標準出力とエラーの相違はどちらの版でも 0 件だった。旧版でレジスタ機械 1,472 本、
   従来 VM 49 本、実行前の拒否 324 本。新版では順に 1,473、48、324 本となり、
@@ -380,4 +387,7 @@ ln -s "$CARGO_TARGET_DIR/debug/yulang" "$d/other/cli"
 timeout 240 python3 -Bu "$q/storage.py" "$new" "$d/other"
 python3 -B scripts/lsp-smoke.py "$new/yulang-lsp" "$new/cli"
 python3 -B scripts/uninstall-smoke.py "$new/cli"
+scripts/package-release.sh --version 0.2.0-preview.5 --target x86_64-unknown-linux-gnu \
+  --binary "$new/cli" --lsp "$new/yulang-lsp" --out "$d/dist"
+timeout 270 scripts/release-smoke.sh "$d/dist/yulang-x86_64-unknown-linux-gnu.tar.gz"
 ```
