@@ -1,0 +1,147 @@
+// Numerical summaries for statistical graphics. No rendering dependency.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::gof::*
+use std::stats::laws::*
+use std::stats::numeric::*
+use std::stats::report::{*, confidence_tail}
+use std::stats::robust::*
+
+my count(xs: list float) =
+    my n = builtin::length xs
+    if n == 0: builtin::abort "stats: empty sample"
+    check_values xs
+    n
+
+pub grid_points(n: int, lo: float, hi: float) =
+    if n < 2: builtin::abort "stats: need at least two grid points"
+    check_values [lo,hi]
+    my point i = interpolate_value lo hi (1.0*i/(n-1))
+    (0..<n).fold []: \a i -> a+[point i]
+
+pub equal_breaks(bins: int, xs: list float) =
+    my n = count xs
+    if bins < 1: builtin::abort "stats: need a positive bin count"
+    my lo = minimum xs
+    my hi = maximum xs
+    my padding = if hi > lo: 0.0 else: maximum [0.5,0.05*magnitude(lo)]
+    my edges = grid_points (bins+1) (lo-padding) (hi+padding)
+    for i in 0..<bins:
+        if not (edges[i+1] > edges[i]): builtin::abort "stats: indistinguishable breaks"
+    edges
+
+pub sturges_bins xs =
+    my n = count xs
+    my $size = 1
+    my $bins = 1
+    for _ in 0..<n:
+        if not ($size < n): last
+        &size = 2*$size
+        &bins = $bins+1
+    $bins
+
+pub fd_width xs =
+    my n = count xs
+    2.0*iqr(xs)*exponential(-ln(1.0*n)/3.0)
+
+// Take the narrower of the Sturges and Freedman-Diaconis widths.
+// Cap the number of bins at n, including in the presence of far outliers.
+pub histogram_breaks xs =
+    my n = count xs
+    my span = maximum(xs)-minimum(xs)
+    my h = fd_width xs
+    if span == 0.0: equal_breaks 1 xs
+    else if h == 0.0: equal_breaks (sturges_bins xs) xs
+    else:
+        my $lo = (sturges_bins xs)-1
+        my $hi = n
+        for _ in 0..<n:
+            if $lo+1 == $hi: last
+            my mid = builtin::int_div($hi+$lo,2)
+            if mid*h < span: &lo = mid
+            else: &hi = mid
+        equal_breaks $hi xs
+
+pub histogram_data(edges: list float, xs: list float) =
+    my n = count xs
+    my counts = histogram edges xs
+    my total = counts.fold 0: \s k -> s+k
+    if total == 0: builtin::abort "stats: no observations inside histogram"
+    my step (midpoints,mass,density) i =
+        my mid = interpolate_value edges[i] edges[i+1] 0.5
+        my share = 1.0*counts[i]/total
+        my width = positive: edges[i+1]-edges[i]
+        (midpoints+[mid],mass+[share],density+[share/width])
+    my (midpoints,mass,density) = (0..<builtin::length counts).fold ([],[],[]) step
+    check_values density
+    {edges:edges, counts:counts, midpoints:midpoints, mass:mass, density:density,
+     included:total, excluded:n-total}
+
+pub ecdf_points xs =
+    my n = count xs
+    my step (x,before,after,k) (v,m) =
+        (x+[v],before+[1.0*k/n],after+[1.0*(k+m)/n],k+m)
+    my (x,before,after,_) = (frequencies xs).fold ([],[],[],0) step
+    {x:x, before:before, after:after}
+
+// R's bw.nrd0 fallback sequence also covers repeated nonzero constants.
+pub bandwidth_nrd0 xs =
+    my n = count xs
+    if n < 2: builtin::abort "stats: bandwidth needs at least two observations"
+    my sigma = sd xs
+    my spread = minimum [sigma,iqr(xs)/1.34]
+    my h =
+        if spread > 0.0: spread
+        else if sigma > 0.0: sigma
+        else if magnitude(xs[0]) > 0.0: magnitude xs[0]
+        else: 1.0
+    positive: 0.9*h*exponential(-0.2*ln(1.0*n))
+
+pub density_grid(n: int, bandwidth: float, xs: list float) =
+    my f = kde bandwidth xs
+    my x = grid_points n (minimum(xs)-3.0*bandwidth) (maximum(xs)+3.0*bandwidth)
+    my y = x.map f
+    check_values y
+    {x:x, density:y, bandwidth:bandwidth}
+
+pub box_summary(multiplier: float, xs: list float) =
+    my n = count xs
+    if not (finite multiplier) or multiplier < 0.0: builtin::abort "stats: invalid fence multiplier"
+    my q = quantiles [0.25,0.5,0.75] xs
+    my margin = multiplier*(q[2]-q[0])
+    my lower = q[0]-margin
+    my upper = q[2]+margin
+    my $left = q[0]
+    my $right = q[2]
+    my $out: list float = []
+    for x in xs:
+        if x < lower or x > upper: &out = $out+[x]
+        if not (x < lower) and x < $left: &left = x
+        if not (x > upper) and x > $right: &right = x
+    {q1:q[0], median:q[1], q3:q[2], lower:$left, upper:$right,
+     lower_fence:lower, upper_fence:upper, outliers:$out, n:n}
+
+// A reference line through the theoretical and empirical quartiles.
+// In particular the reference need not be a standard normal distribution.
+pub qq_line law xs =
+    my a = law.ppf 0.25
+    my b = law.ppf 0.75
+    my y = quantiles [0.25,0.75] xs
+    my slope = (y[1]-y[0])/positive(b-a)
+    my intercept = y[0]-slope*a
+    check_values [slope,intercept]
+    {intercept:intercept, slope:slope}
+
+// Exact pointwise order-statistic limits for iid draws from a fully
+// specified continuous law. These are not simultaneous or refitted bands.
+pub qq_band(level: float, law, n: int) =
+    if n < 1: builtin::abort "stats: empty sample"
+    my tail = confidence_tail level
+    my bounds (lo,hi) i =
+        my a = 1.0*i
+        my b = 1.0*(n+1-i)
+        (lo+[law.ppf(qbeta a b tail)],hi+[law.ppf(qbeta a b (1.0-tail))])
+    my (lo,hi) = (1..n).fold ([],[]) bounds
+    check_values lo
+    check_values hi
+    {lower:lo, upper:hi}

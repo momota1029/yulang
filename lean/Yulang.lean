@@ -268,6 +268,7 @@ import Yulang.StatisticsMcmc
 import Yulang.StatisticsBayesLm
 import Yulang.StatisticsCausal
 import Yulang.StatisticsIv
+import Yulang.StatisticsPlotData
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

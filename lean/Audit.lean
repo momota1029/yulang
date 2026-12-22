@@ -2944,6 +2944,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Iv.nullResponse
 #print axioms Yulang.Statistics.Iv.firstStagePartition
 #print axioms Yulang.Statistics.Iv.sandwichEntry
+#print axioms Yulang.Statistics.PlotData.normalizedArea
+#print axioms Yulang.Statistics.PlotData.endpoint
+#print axioms Yulang.Statistics.PlotData.quartileLine
+#print axioms Yulang.Statistics.PlotData.symmetricFences
+#print axioms Yulang.Statistics.PlotData.rankJump
+#print axioms Yulang.Statistics.PlotData.reversedRank
+#print axioms Yulang.Statistics.PlotData.anchoredTick
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

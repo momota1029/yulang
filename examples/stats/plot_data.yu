@@ -1,0 +1,12 @@
+// Reuse the coordinates in a plot or keep just the numerical summaries.
+use std::stats::plot_data::*
+use std::stats::laws::*
+use std::stats::methods::*
+
+my x = [1.0,2,2,3,4,5,5,6,7,15]
+say: histogram_data [0,2,4,8,16] x
+say: x.histogram_breaks
+say: x.ecdf_points
+say: x.box_summary 1.5
+say: x.density_grid 6 x.bandwidth_nrd0
+say: x.qq_line (normal 0 1)

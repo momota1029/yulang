@@ -39,6 +39,7 @@ use std::stats::model::*
 use std::stats::multivariate::*
 use std::stats::normality::*
 use std::stats::partitions::*
+use std::stats::plot_data::*
 use std::stats::posthoc::*
 use std::stats::power::*
 use std::stats::prediction::*
@@ -872,3 +873,18 @@ pub role InstrumentalRegression 'data:
         anderson_rubin_test null controls data instruments y
 
 impl InstrumentalRegression 'data
+
+pub role DistributionGraphics 'data:
+    pub data.equal_breaks bins = equal_breaks bins data
+    pub data.sturges_bins = sturges_bins data
+    pub data.fd_width = fd_width data
+    pub data.histogram_breaks = histogram_breaks data
+    pub data.histogram_data edges = histogram_data edges data
+    pub data.ecdf_points = ecdf_points data
+    pub data.bandwidth_nrd0 = bandwidth_nrd0 data
+    pub data.density_grid n bandwidth = density_grid n bandwidth data
+    pub data.box_summary multiplier = box_summary multiplier data
+    pub data.qq_line law = qq_line law data
+    pub data.qq_band level n = qq_band level data n
+
+impl DistributionGraphics 'data

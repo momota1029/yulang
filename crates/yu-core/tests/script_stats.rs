@@ -56,6 +56,8 @@ mod methods;
 mod mixed;
 #[path = "script_stats/normality.rs"]
 mod normality;
+#[path = "script_stats/plot_data.rs"]
+mod plot_data;
 #[path = "script_stats/power.rs"]
 mod power;
 #[path = "script_stats/prediction.rs"]

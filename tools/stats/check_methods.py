@@ -782,6 +782,16 @@ my controls = [[2],[3],[0],[1],[2],[4],[1],[2]]
 """
     batches.append((setup, checks))
 
+    checks = []
+    compare("x", "equal_breaks", "5")
+    compare("x", "sturges_bins fd_width histogram_breaks ecdf_points bandwidth_nrd0")
+    compare("x", "histogram_data", "[0,2,4,6,10]")
+    compare("x", "density_grid", "10 0.5")
+    compare("x", "box_summary", "1.5")
+    compare("x", "qq_line", "law")
+    compare("law", "qq_band", "0.95", "7")
+    batches.append(("use std::stats::laws::*\n" + DATA + "\nmy law = normal 0 1\n", checks))
+
     return batches
 
 
