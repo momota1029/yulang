@@ -1,0 +1,191 @@
+// Gaussian regression with beta | sigma^2 ~ N(center, sigma^2 V) and
+// sigma^2 ~ inverse_gamma(shape, scale). Keep a square root V = B B'
+// to update in standardized coordinates, even when X is rank deficient.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::estimates::*
+use std::stats::laws::*
+use std::stats::matrix::{*, inner, difference}
+use std::stats::model::{*, solve_system, transposed_solve}
+use std::stats::multivariate::*
+use std::stats::numeric::*
+use std::stats::prediction::*
+use std::stats::report::{*, confidence_tail}
+use std::stats::sample::{*, validate}
+use std::stats::special::*
+
+my empty: list (list float) = []
+my unit n i = (0..<n).fold []: \a j -> a+[if i == j: 1.0 else: 0.0]
+my norm xs = root: inner xs xs
+
+my design_point(p: int, row: list float) =
+    if not (builtin::length(row)+1 == p): builtin::abort "stats: wrong number of predictors"
+    check_values row
+    [1.0]+row
+
+my location_at(beta: list float, row: list float) =
+    inner beta (design_point (builtin::length beta) row)
+
+my add_values(x: list float, scale: float, y: list float) =
+    my p = same_length x y
+    my values = (0..<p).fold []: \a j -> a+[x[j]+scale*y[j]]
+    check_values values
+    values
+
+my noise_sd shape scale =
+    if not (shape > 1.0): builtin::abort "stats: posterior variance does not exist"
+    root(scale)/root(shape-1.0)
+
+pub struct bayes_linear_model {
+    coefficients:list float, basis:list (list float), shape:float, scale:float,
+    rows:list (list float), observed:list float, log_evidence:float
+} with:
+    impl Predictor:
+        pub m.predict_one row = location_at m.coefficients row
+    impl CoefficientModel:
+        pub m.coefficient_count = builtin::length m.coefficients
+        pub m.coefficient_value i = m.coefficients[i]
+        pub m.coefficient_error i = noise_sd(m.shape,m.scale)*norm(m.basis[i])
+    impl FittedValues:
+        pub m.fitted_count = builtin::length m.observed
+        pub m.observed_value i = m.observed[i]
+        pub m.fitted_value i = location_at m.coefficients m.rows[i]
+    pub m.summary =
+        {coefficients:m.coefficients, shape:m.shape, scale:m.scale, n:builtin::length m.observed,
+         log_evidence:m.log_evidence}
+    pub m.update rows y = update_bayes_lm m rows y
+    pub m.predict rows = predict_rows m rows
+    pub m.vcov = posterior_vcov m
+    pub m.variance_law = inverse_gamma m.shape m.scale
+    pub m.coefficient_law i = coefficient_posterior i m
+    pub m.mean_law row = response_law false m row
+    pub m.predictive row = response_law true m row
+    pub m.credible level = credible_coefficients level m
+    pub m.mean_interval level rows = credible_mean level m rows
+    pub m.predict_interval level rows = posterior_interval level m rows
+    pub m.draw seed n = draw_coefficients seed n m
+    pub m.posterior_predict seed n rows = posterior_predict seed n m rows
+
+pub linear_prior(center: list float, covariance: list (list float), shape: float, scale: float) =
+    my p = same_length center covariance
+    check_values center
+    bayes_linear_model {coefficients:center, basis:cholesky covariance, shape:positive shape,
+                        scale:positive scale, rows:[], observed:[], log_evidence:0.0}
+
+pub bayes_lm strength shape scale (rows: list (list float)) y =
+    if builtin::length rows == 0: builtin::abort "stats: empty design"
+    my p = builtin::length(rows[0])+1
+    my s = 1.0/root(positive strength)
+    my basis i = (unit p i).map: \v -> s*v
+    my prior = bayes_linear_model {
+        coefficients:(0..<p).fold [] (\a _ -> a+[0.0]),
+        basis:(0..<p).fold empty (\a j -> a+[basis j]), shape:positive shape, scale:positive scale,
+        rows:[], observed:[], log_evidence:0.0}
+    update_bayes_lm prior rows y
+
+// Solve [ I ; X B ] z ~ [ 0 ; y-X center ] by QR. The posterior root
+// is B R^-1. The augmented residual sum of squares avoids cancellation
+// between the prior and posterior quadratic forms.
+pub update_bayes_lm(prior: bayes_linear_model, rows: list (list float), y: list float) =
+    my n = same_length rows y
+    if n == 0: prior
+    else:
+        check_values y
+        my p = builtin::length prior.coefficients
+        my x = rows.map: design_point p
+        my transformed = matmul x prior.basis
+        my target = difference y (matvec x prior.coefficients)
+        my identity = (0..<p).fold empty: \a j -> a+[(unit p j)+[0.0]]
+        my append a i = a+[transformed[i]+[target[i]]]
+        my r = qr_update identity ((0..<n).fold empty append)
+        my z = solve_system r
+        my residual = difference target (matvec transformed z)
+        my coefficients = add_values prior.coefficients 1.0 (matvec prior.basis z)
+        my solve row = transposed_solve r (\j -> row[j])
+        my basis = prior.basis.map solve
+        my a = prior.shape+0.5*n
+        my b = positive: prior.scale+0.5*(inner(z,z)+inner(residual,residual))
+        my jacobian = (0..<p).fold 0.0: \s j -> s+ln(r[j][j])
+        my prior_norm = log_gamma(prior.shape)-prior.shape*ln(prior.scale)
+        my post_norm = log_gamma(a)-a*ln(b)
+        my evidence = prior.log_evidence+(post_norm-prior_norm)-jacobian-0.9189385332046727*n
+        if not finite evidence: builtin::abort "stats: nonfinite marginal likelihood"
+        bayes_linear_model {coefficients:coefficients, basis:basis, shape:a, scale:b,
+                            rows:prior.rows+rows, observed:prior.observed+y,
+                            log_evidence:evidence}
+
+pub posterior_vcov(m: bayes_linear_model) =
+    my s = noise_sd m.shape m.scale
+    my rescale row = row.map: \x -> s*x
+    tcrossprod: m.basis.map rescale
+
+my student_scale(m: bayes_linear_model) = root(m.scale)/root(m.shape)
+
+pub coefficient_posterior(j: int, m: bayes_linear_model) =
+    if j < 0 or not (j < builtin::length m.coefficients):
+        builtin::abort "stats: coefficient index out of bounds"
+    my s = student_scale(m)*norm(m.basis[j])
+    location_scale m.coefficients[j] s (student_t (2.0*m.shape))
+
+my response_scales(observation: bool, m: bayes_linear_model, rows: list (list float)) =
+    my columns = transpose m.basis
+    my extra = if observation: 1.0 else: 0.0
+    my scale = student_scale m
+    my width row =
+        my point = design_point (builtin::length m.coefficients) row
+        my z = matvec columns point
+        scale*root(extra+inner(z,z))
+    rows.map width
+
+my response_law observation (m: bayes_linear_model) row =
+    my width = response_scales observation m [row]
+    location_scale (location_at m.coefficients row) width[0] (student_t (2.0*m.shape))
+
+my limits level shape (estimate: list float) (scale: list float) =
+    my critical = -qt (2.0*shape) (confidence_tail level)
+    {estimate:estimate, scale:scale, df:2.0*shape, lower:add_values estimate (-critical) scale,
+     upper:add_values estimate critical scale}
+
+pub credible_coefficients level (m: bayes_linear_model) =
+    my widths = m.basis.map: \row -> student_scale(m)*norm(row)
+    limits level m.shape m.coefficients widths
+
+pub credible_mean level (m: bayes_linear_model) rows =
+    limits level m.shape (predict_rows m rows) (response_scales false m rows)
+
+pub posterior_interval level (m: bayes_linear_model) rows =
+    limits level m.shape (predict_rows m rows) (response_scales true m rows)
+
+// Draw sigma^2 once per coefficient vector. All observations of one
+// posterior replicate share that vector and variance, but not the noise.
+my draw_joint(seed: int, n: int, m: bayes_linear_model, rows: list (list float)) =
+    validate seed n
+    my p = builtin::length m.coefficients
+    my points = rows.map: design_point p
+    my k = builtin::length points
+    my $state = seed
+    my $betas = empty
+    my $variances: list float = []
+    my $predictions = empty
+    for _ in 0..<n:
+        my u = runif $state 1
+        my variance = qinvgamma m.shape m.scale u.values[0]
+        my sd = root variance
+        my z = rnorm u.seed p
+        my beta = add_values m.coefficients sd (matvec m.basis z.values)
+        &state = z.seed
+        &betas = $betas+[beta]
+        &variances = $variances+[variance]
+        if k > 0:
+            my noise = rnorm $state k
+            &state = noise.seed
+            &predictions = $predictions+[add_values (matvec points beta) sd noise.values]
+    {seed:$state, coefficients:$betas, variance:$variances, predictions:$predictions}
+
+pub draw_coefficients seed n m =
+    my r = draw_joint seed n m []
+    {seed:r.seed, coefficients:r.coefficients, variance:r.variance}
+
+pub posterior_predict seed n m rows =
+    if builtin::length rows == 0: builtin::abort "stats: no prediction points"
+    draw_joint seed n m rows

@@ -2925,6 +2925,12 @@ run_cmd do
 #print axioms Yulang.Statistics.Mcmc.splitLength
 #print axioms Yulang.Statistics.Mcmc.splitDisjoint
 #print axioms Yulang.Statistics.Mcmc.pairSum
+#print axioms Yulang.Statistics.BayesLm.centeredResponse
+#print axioms Yulang.Statistics.BayesLm.completion
+#print axioms Yulang.Statistics.BayesLm.squaredRoot
+#print axioms Yulang.Statistics.BayesLm.predictionIncrement
+#print axioms Yulang.Statistics.BayesLm.updateShape
+#print axioms Yulang.Statistics.BayesLm.sequentialEvidence
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

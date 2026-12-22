@@ -5,6 +5,7 @@ use std::stats::adjust::*
 use std::stats::anova::*
 use std::stats::arima::*
 use std::stats::bayes::*
+use std::stats::bayes_lm::*
 use std::stats::classification::*
 use std::stats::cluster::*
 use std::stats::count_fitting::*
@@ -825,3 +826,9 @@ pub role PosteriorSampling 'x:
     pub x.mcse_mean = mcse_mean x
 
 impl PosteriorSampling 'x
+
+pub role BayesianRegression 'data:
+    pub data.bayes_lm strength shape scale y = bayes_lm strength shape scale data y
+    pub data.linear_prior covariance shape scale = linear_prior data covariance shape scale
+
+impl BayesianRegression 'data

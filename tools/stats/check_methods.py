@@ -726,6 +726,11 @@ my chains = [chain,[1.5,2.3,1.4,1.5,-1,3,1,2.5,3.1,3,1.7,2.8]]
 """
     batches.append((setup, checks))
 
+    checks = []
+    compare("rows", "bayes_lm", "0.5 2 1", "y", apply=".summary")
+    compare("prior_mean", "linear_prior", "", "[[1,0.5],[0.5,2]] 1.5 1", apply=".summary")
+    batches.append((DATA + "\nmy prior_mean = [1,0]\n", checks))
+
     return batches
 
 

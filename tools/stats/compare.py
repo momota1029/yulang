@@ -13,6 +13,7 @@ import numpy as np
 from check_anova import fixed_effects, repeated, statsmodels_anova
 from check_arima import conditional_arima
 from check_bayes import conjugate, vectors
+from check_bayes_lm import conjugate_regression
 from check_classification import classifiers, curves, iris
 from check_clusters import cluster_scores, distances, hierarchy
 from check_columns import randomized, resampling, summaries
@@ -94,6 +95,7 @@ def main():
     state_estimates(suite, args.r, args.statsmodels)
     conditional_arima(suite, args.r)
     posterior_chains(suite)
+    conjugate_regression(suite)
     if args.arviz:
         arviz_diagnostics(suite)
     repeated(suite, args.r)

@@ -148,6 +148,7 @@ impl ScriptModule {
         ("std::stats::anova", Self::StatsAnova),
         ("std::stats::arima", Self::StatsArima),
         ("std::stats::bayes", Self::StatsBayes),
+        ("std::stats::bayes_lm", Self::StatsBayesLm),
         ("std::stats::classification", Self::StatsClassification),
         ("std::stats::cluster", Self::StatsCluster),
         ("std::stats::concentrated", Self::StatsConcentrated),

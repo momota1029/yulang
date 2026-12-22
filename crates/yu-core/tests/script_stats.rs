@@ -12,6 +12,8 @@ mod anova;
 mod arima;
 #[path = "script_stats/bayes.rs"]
 mod bayes;
+#[path = "script_stats/bayes_lm.rs"]
+mod bayes_lm;
 #[path = "script_stats/classification.rs"]
 mod classification;
 #[path = "script_stats/clustering.rs"]

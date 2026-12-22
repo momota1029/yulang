@@ -1,0 +1,13 @@
+// Sequential learning and uncertainty about a new observation.
+use std::stats::bayes_lm::*
+use std::stats::methods::*
+
+my prior = linear_prior [1,0] [[4,0],[0,1]] 2 1
+my first = prior.update [[0],[1],[2]] [1.0,1.8,2.7]
+my fit = first.update [[3],[4],[5]] [2.5,4.2,4.8]
+say fit.summary
+say: fit.credible 0.9
+say: fit.mean_interval 0.9 [[2],[6]]
+say: fit.predict_interval 0.9 [[2],[6]]
+say: (fit.coefficient_law 1).sf 0
+say: (fit.posterior_predict 27 4 [[2],[6]]).predictions
