@@ -1,5 +1,6 @@
 // Observations first, predictions last. Binary labels are 0.0 and 1.0.
 use std::stats::numeric::*
+use std::stats::order::{*, insertion}
 use std::stats::*
 
 pub residuals(y: list float, fitted: list float) =
@@ -75,19 +76,108 @@ pub roc_auc y scores =
     if m == 0 or m == n: builtin::abort "stats: ROC AUC needs both classes"
     (s-0.5*m*(m+1))/(m*(n-m))
 
-// All equal scores cross the threshold together. Integrate the step
-// precision-recall curve weighted by each increase in recall.
-pub average_precision y scores =
+// Every equal score crosses the threshold together. The callback sees
+// only complete blocks, in descending order of their distinct scores.
+my fold_thresholds(step, init, y: list float, scores: list float) =
     my n = binary y scores
     my ids = order scores
     my $hits = 0
-    my $last_hits = 0
-    my $area = 0.0
+    my $state = init
     for k in 0..<n:
         my i = n-1-k
         if y[ids[i]] == 1.0: &hits = $hits+1
         if i == 0 or not (scores[ids[i]] == scores[ids[i-1]]):
-            &area = $area+1.0*($hits-$last_hits)*$hits/(k+1)
-            &last_hits = $hits
-    if $hits == 0: builtin::abort "stats: average precision needs a positive label"
-    $area/$hits
+            &state = step $state scores[ids[i]] $hits (k+1)
+    ($state,$hits,n-$hits)
+
+// Integrate the step function weighted by each increase in recall.
+pub average_precision y scores =
+    my add (area,previous) threshold hits count =
+        (area+1.0*(hits-previous)*hits/count,hits)
+    my ((area,_),hits,_) = fold_thresholds add (0.0,0) y scores
+    if hits == 0: builtin::abort "stats: average precision needs a positive label"
+    area/hits
+
+// Finite thresholds, true positives and false positives only. The ROC
+// and precision-recall curves each add their own endpoint.
+pub threshold_counts y scores =
+    my add (cuts,tp,fp) threshold hits count = (cuts+[threshold],tp+[hits],fp+[count-hits])
+    my ((cuts,tp,fp),pos,neg) = fold_thresholds add ([],[],[]) y scores
+    {thresholds:cuts, tp:tp, fp:fp, positives:pos, negatives:neg}
+
+pub roc_curve y scores =
+    my c = threshold_counts y scores
+    if c.positives == 0 or c.negatives == 0: builtin::abort "stats: ROC needs both classes"
+    my tp = c.tp.map: \x -> 1.0*x/c.positives
+    my fp = c.fp.map: \x -> 1.0*x/c.negatives
+    {thresholds:[1.0/0.0]+c.thresholds, fpr:[0.0]+fp, tpr:[0.0]+tp}
+
+pub precision_recall_curve y scores =
+    my c = threshold_counts y scores
+    if c.positives == 0: builtin::abort "stats: precision-recall needs positive observations"
+    my n = builtin::length c.tp
+    my add (cuts,p,r) j =
+        my i = n-1-j
+        my precision = 1.0*c.tp[i]/(c.tp[i]+c.fp[i])
+        (cuts+[c.thresholds[i]],p+[precision],r+[1.0*c.tp[i]/c.positives])
+    my (cuts,p,r) = (0..<n).fold ([],[],[]) add
+    {thresholds:cuts, precision:p+[1.0], recall:r+[0.0]}
+
+// Trapezoids over monotone abscissas, in either direction.
+pub auc(xs: list float, ys: list float) =
+    my n = same_length xs ys
+    if n < 2: builtin::abort "stats: AUC needs two points"
+    check_values xs
+    check_values ys
+    my sign = if xs[n-1] < xs[0]: -1.0 else: 1.0
+    my step state i =
+        my width = sign*(xs[i]-xs[i-1])
+        if width < 0.0: builtin::abort "stats: non-monotone AUC coordinates"
+        accumulate state: width * interpolate_value ys[i-1] ys[i] 0.5
+    my (s,c) = (1..<n).fold (0.0,0.0) step
+    s+c
+
+// Uniform bins are closed on the right, with zero in the first bin.
+// Omit empty bins and report counts for a weighted calibration error.
+pub calibration_curve(bins: int, y: list float, ps: list float) =
+    my n = binary y ps
+    if bins < 1: builtin::abort "stats: need a positive bin count"
+    my $counts = (0..<bins).fold [] (\a _ -> a+[0])
+    my $observed = (0..<bins).fold [] (\a _ -> a+[0.0])
+    my $predicted = (0..<bins).fold [] (\a _ -> a+[0.0])
+    my edges = (1..<bins).fold [] (\a i -> a+[1.0*i/bins])
+    for i in 0..<n:
+        my bin = insertion false (probability ps[i]) edges
+        &counts[bin] = $counts[bin]+1
+        &observed[bin] = $observed[bin]+y[i]
+        &predicted[bin] = $predicted[bin]+ps[i]
+    my add (counts,actual,predicted,error) i =
+        my k = $counts[i]
+        if k == 0: (counts,actual,predicted,error)
+        else:
+            my diff = magnitude: $observed[i]-$predicted[i]
+            (counts+[k],actual+[$observed[i]/k],predicted+[$predicted[i]/k],error+diff)
+    my (counts,actual,predicted,error) = (0..<bins).fold ([],[],[],0.0) add
+    {counts:counts, observed:actual, predicted:predicted, ece:error/n}
+
+// Prefer the higher threshold on ties. Select on validation scores, not
+// on the cases reserved for final reporting.
+pub fbeta_threshold(beta: float, y: list float, scores: list float) =
+    my b = positive: square: positive beta
+    my c = threshold_counts y scores
+    if c.positives == 0: builtin::abort "stats: F score needs a positive case"
+    my value i = (1.0+b)*c.tp[i]/(b*c.positives+c.tp[i]+c.fp[i])
+    choose c.thresholds value
+
+pub youden_threshold y scores =
+    my c = threshold_counts y scores
+    if c.positives == 0 or c.negatives == 0: builtin::abort "stats: Youden index needs both classes"
+    my value i = 1.0*c.tp[i]/c.positives-1.0*c.fp[i]/c.negatives
+    choose c.thresholds value
+
+my choose(cuts: list float, criterion: int -> float) =
+    my step (pos,best) i =
+        my x = criterion i
+        if x > best: (i,x) else: (pos,best)
+    my (pos,best) = (1..<builtin::length cuts).fold (0,criterion 0) step
+    {threshold:cuts[pos], value:best}

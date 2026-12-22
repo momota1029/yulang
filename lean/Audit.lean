@@ -2735,6 +2735,10 @@ run_cmd do
 #print axioms Yulang.Statistics.Regression.cook
 #print axioms Yulang.Statistics.Regression.augment
 #print axioms Yulang.Statistics.Regression.coordinate
+#print axioms Yulang.Statistics.Classification.tie
+#print axioms Yulang.Statistics.Classification.partition
+#print axioms Yulang.Statistics.Classification.relabel
+#print axioms Yulang.Statistics.Classification.brier
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

@@ -1,0 +1,30 @@
+// Export datasets::iris with row.names=FALSE. Hold out every fifth row.
+// Usage: yulang run examples/stats/iris.yu -- /path/to/iris.csv
+use std::stats::methods::*
+use std::stats::table::*
+
+my name = case args::get():
+    [path] -> path
+    _ -> builtin::abort "expected a path to iris.csv"
+my path = std::text::path::of_bytes: std::text::str::to_bytes name
+my data = delimited ",": std::io::file::read_text path
+my block = data.complete_rows ["Sepal.Length","Sepal.Width","Petal.Length","Petal.Width"]
+my y = (data.column "Species").gather block.indices
+my ids = (0..<builtin::length y).fold []: \a i -> a+[builtin::int_mod(i,5)]
+my split = ids.fold_indices 0
+my x = block.rows.gather split.train
+my scale = x.standardizer
+my train = scale.standardize x
+my test = scale.standardize: block.rows.gather split.test
+my labels = y.gather split.train
+my actual = y.gather split.test
+my bayes = train.gaussian_nb labels
+my neighbors = train.knn_classifier 5 labels
+my centers = train.nearest_centroid labels
+my ps = bayes.predict_proba test
+say (bayes.summary.n, builtin::length actual)
+say: bayes.score test actual
+say: actual.multiclass_log_loss bayes.class_levels ps
+say (actual.confusion_matrix (bayes.predict test)).cells
+say: neighbors.score test actual
+say: centers.score test actual

@@ -2,12 +2,14 @@
 // as the corresponding function. Ordinary lists need no view or conversion.
 use std::stats::*
 use std::stats::adjust::*
+use std::stats::classification::*
 use std::stats::diagnostics::*
 use std::stats::exact::*
 use std::stats::forecast::*
 use std::stats::frame::*
 use std::stats::group::*
 use std::stats::infer::*
+use std::stats::learners::*
 use std::stats::metrics::*
 use std::stats::missing::*
 use std::stats::model::*
@@ -112,6 +114,7 @@ pub role DataSelection 'data:
     pub data.numeric_column name = numeric_column name data
     pub data.required_column name = required_column name data
     pub data.factor = factor data
+    pub data.label_codes levels = label_codes levels data
     pub data.counts = counts data
     pub data.crosstab columns = crosstab data columns
     pub data.one_hot levels = one_hot levels data
@@ -238,6 +241,21 @@ pub role Evaluation 'truth:
     pub truth.log_loss ps = log_loss truth ps
     pub truth.roc_auc scores = roc_auc truth scores
     pub truth.average_precision scores = average_precision truth scores
+    pub truth.roc_curve scores = roc_curve truth scores
+    pub truth.precision_recall_curve scores = precision_recall_curve truth scores
+    pub truth.threshold_counts scores = threshold_counts truth scores
+    pub truth.auc ys = auc truth ys
+    pub truth.calibration_curve bins scores = calibration_curve bins truth scores
+    pub truth.fbeta_threshold beta scores = fbeta_threshold beta truth scores
+    pub truth.youden_threshold scores = youden_threshold truth scores
+    pub truth.confusion_matrix labels = confusion_matrix truth labels
+    pub truth.classification_report labels = classification_report truth labels
+    pub truth.classification_accuracy labels = classification_accuracy truth labels
+    pub truth.top_k_accuracy k levels scores = top_k_accuracy k levels truth scores
+    pub truth.multiclass_log_loss levels ps = multiclass_log_loss levels truth ps
+    pub truth.cross_entropy_logits levels scores = cross_entropy_logits levels truth scores
+    pub truth.multiclass_brier levels ps = multiclass_brier levels truth ps
+    pub truth.multiclass_roc_auc levels ps = multiclass_roc_auc levels truth ps
 
 impl Evaluation 'truth
 
@@ -317,3 +335,18 @@ pub role Regularization 'rows:
     pub rows.elastic_net_cv ratio alphas ids y = elastic_net_cv ratio alphas ids rows y
 
 impl Regularization 'rows
+
+pub role Classification 'data:
+    pub data.softmax = softmax data
+    pub data.log_softmax = log_softmax data
+    pub data.class_labels levels = class_labels levels data
+    pub data.knn_classifier k labels = knn_classifier k data labels
+    pub data.knn_regressor k y = knn_regressor k data y
+    pub data.nearest_centroid labels = nearest_centroid data labels
+    pub data.gaussian_nb labels = gaussian_nb data labels
+    pub data.gaussian_nb_smoothing amount labels = gaussian_nb_smoothing amount data labels
+    pub data.neighbor_indices k test = neighbor_indices k data test
+    pub data.class_levels = class_levels data
+    pub data.decode_predictions scores = decode_predictions data scores
+
+impl Classification 'data

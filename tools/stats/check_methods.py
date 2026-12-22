@@ -45,7 +45,8 @@ def cases():
         for name in names.split():
             method = f"{receiver}.{name} {before} {after}".strip()
             function = f"{name} {before} {receiver} {after}".strip()
-            checks.append((name, f"({method}) {apply}", f"({function}) {apply}"))
+            suffix = apply if apply.startswith(".") else f" {apply}"
+            checks.append((name, f"({method}){suffix}", f"({function}){suffix}"))
 
     compare(
         "x",
@@ -209,6 +210,46 @@ my folds = [0,1,2,0,1,2]
     compare("rows", "lasso_alpha_max", after="y")
     compare("rows", "ridge_cv lasso_cv", "alphas folds", "y")
     compare("rows", "elastic_net_cv", "0.5 alphas folds", "y")
+    batches.append((setup, checks))
+
+    checks = []
+    setup = (
+        DATA
+        + """
+my ordered = sorted x
+my levels = ["A","B","C"]
+my ps = [[0.1,0.2,0.7],[0.5,0.3,0.2],[0.2,0.6,0.2],[0.7,0.1,0.2],[0.1,0.4,0.5],[0.1,0.2,0.7]]
+my labels = class_labels levels ps
+my trained = gaussian_nb rows g
+my test = [[1.5],[4.25]]
+"""
+    )
+    compare("g", "label_codes", "levels")
+    compare(
+        "binary",
+        "roc_curve precision_recall_curve threshold_counts youden_threshold",
+        after="probs",
+    )
+    compare("ordered", "auc", after="x")
+    compare("binary", "calibration_curve", "4", "probs")
+    compare("binary", "fbeta_threshold", "1.0", "probs")
+    compare("g", "confusion_matrix classification_report classification_accuracy", after="labels")
+    compare("g", "top_k_accuracy", "2 levels", "ps")
+    compare(
+        "g",
+        "multiclass_log_loss cross_entropy_logits multiclass_brier multiclass_roc_auc",
+        "levels",
+        "ps",
+    )
+    compare("x", "softmax log_softmax")
+    compare("ps", "class_labels", "levels")
+    compare("rows", "knn_classifier", "3", "g", apply=".predict test")
+    compare("rows", "knn_regressor", "2", "y", apply=".predict test")
+    compare("rows", "nearest_centroid gaussian_nb", after="g", apply=".predict test")
+    compare("rows", "gaussian_nb_smoothing", "0.1", "g", apply=".predict test")
+    compare("rows", "neighbor_indices", "2", "test")
+    compare("trained", "class_levels")
+    compare("trained", "decode_predictions", after="ps")
     batches.append((setup, checks))
 
     return batches

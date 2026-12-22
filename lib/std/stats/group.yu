@@ -122,7 +122,7 @@ pub moments_by(keys: list str, xs: list float) =
 pub one_hot levels keys = indicators 0 levels keys
 pub treatment levels keys = indicators 1 levels keys
 
-my indicators(skip: int, levels: list str, keys: list str) =
+pub label_codes(levels: list str, keys: list str) =
     my k = builtin::length levels
     if k == 0: builtin::abort "stats: no factor levels"
     my f = factor: levels+keys
@@ -131,7 +131,14 @@ my indicators(skip: int, levels: list str, keys: list str) =
     my row a i =
         my code = f.codes[k+i]
         if not (code < k): builtin::abort "stats: unknown factor level %{keys[i]}"
+        a+[code]
+    (0..<builtin::length keys).fold [] row
+
+my indicators(skip: int, levels: list str, keys: list str) =
+    my k = builtin::length levels
+    my codes = label_codes levels keys
+    my row a code =
         my cell v j = v+[if j == code: 1.0 else: 0.0]
         a+[(skip..<k).fold [] cell]
     my empty: list (list float) = []
-    (0..<builtin::length keys).fold empty row
+    codes.fold empty row

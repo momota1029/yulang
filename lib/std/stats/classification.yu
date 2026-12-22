@@ -1,0 +1,151 @@
+// String labels use first appearance, actual labels before predicted-only
+// labels. Confusion matrices have true classes on rows and predictions
+// on columns. Keep that order when reporting per-class measures.
+use std::stats::*
+use std::stats::group::*
+use std::stats::metrics::*
+use std::stats::numeric::*
+
+pub confusion_matrix(actual: list str, predicted: list str) =
+    my n = same_length actual predicted
+    if n == 0: builtin::abort "stats: empty evaluation set"
+    my f = factor: actual+predicted
+    my k = builtin::length f.levels
+    my $flat = int_zeros: k*k
+    my $support = int_zeros k
+    my $count = int_zeros k
+    for i in 0..<n:
+        my a = f.codes[i]
+        my b = f.codes[n+i]
+        my pos = k*a+b
+        &flat[pos] = $flat[pos]+1
+        &support[a] = $support[a]+1
+        &count[b] = $count[b]+1
+    my row j = (0..<k).fold [] (\out i -> out+[$flat[k*j+i]])
+    my empty: list (list int) = []
+    my cells = (0..<k).fold empty (\a j -> a+[row j])
+    {levels:f.levels, cells:cells, support:$support, predicted:$count}
+
+my int_zeros n = (0..<n).fold [] (\a _ -> a+[0])
+
+pub classification_accuracy(actual: list str, predicted: list str) =
+    my n = same_length actual predicted
+    if n == 0: builtin::abort "stats: empty evaluation set"
+    my count a i = if actual[i] == predicted[i]: a+1 else: a
+    1.0*(0..<n).fold 0 count / n
+
+// Per-class zero denominators contribute zero to the macro and weighted
+// averages. Balanced accuracy averages recalls over observed classes.
+pub classification_report actual predicted =
+    my cm = confusion_matrix actual predicted
+    my n = builtin::length actual
+    my k = builtin::length cm.levels
+    my ratio a b = if b == 0: 0.0 else: 1.0*a/b
+    my per_class (precision,recall,f1) i =
+        my tp = cm.cells[i][i]
+        my true_n = cm.support[i]
+        my pred_n = cm.predicted[i]
+        (precision+[ratio tp pred_n],recall+[ratio tp true_n],f1+[ratio(2*tp,true_n+pred_n)])
+    my (prec,recall,f1) = (0..<k).fold ([],[],[]) per_class
+    my total (hits,cross,aa,bb,m) i =
+        my a = cm.support[i]
+        my b = cm.predicted[i]
+        (hits+cm.cells[i][i],cross+a*b,aa+a*a,bb+b*b,if a > 0: m+1 else: m)
+    my (hits,cross,aa,bb,classes) = (0..<k).fold (0,0,0,0,0) total
+    my weighted xs = (0..<k).fold 0.0 (\s i -> s+cm.support[i]*xs[i]) / n
+    my macro = {precision:mean prec, recall:mean recall, f1:mean f1}
+    my by_size = {precision:weighted prec, recall:weighted recall, f1:weighted f1}
+    my numerator = n*hits-cross
+    my kappa = if n*n == cross: nil else: just: 1.0*numerator/(n*n-cross)
+    my denom = root: 1.0*(n*n-aa)*(n*n-bb)
+    my mcc = if denom == 0.0: nil else: just: numerator/denom
+    {levels:cm.levels, cells:cm.cells, support:cm.support, precision:prec, recall:recall, f1:f1,
+     accuracy:1.0*hits/n, balanced_accuracy:sum(recall)/classes, macro:macro, weighted:by_size,
+     kappa:kappa, matthews:mcc}
+
+// Subtract before summing. In log space, do not take the logarithm of
+// rounded probabilities, which may already have underflowed to zero.
+pub log_softmax(scores: list float) =
+    my top = best_class scores
+    my relative = scores.map: \x -> x-scores[top]
+    my rest s i = if i == top: s else: accumulate s (exponential relative[i])
+    my (s,c) = (0..<builtin::length scores).fold (0.0,0.0) rest
+    my normalizer = log1p: s+c
+    relative.map: \v -> v-normalizer
+
+pub softmax scores = (log_softmax scores).map exponential
+
+our best_class(scores: list float) =
+    check_values scores
+    my n = builtin::length scores
+    if n == 0: builtin::abort "stats: empty score vector"
+    my choose i j = if scores[j] > scores[i]: j else: i
+    (1..<n).fold 0 choose
+
+pub class_labels(levels: list str, scores: list (list float)) =
+    my check = label_codes levels []
+    my label row =
+        my k = same_length levels row
+        levels[best_class row]
+    scores.map label
+
+pub top_k_accuracy(k: int, levels: list str, actual: list str, scores: list (list float)) =
+    my n = same_length actual scores
+    if n == 0: builtin::abort "stats: empty evaluation set"
+    if k < 1 or k > builtin::length levels: builtin::abort "stats: invalid class count"
+    my codes = label_codes levels actual
+    my count hits i =
+        my row = scores[i]
+        my target = codes[i]
+        my p = same_length levels row
+        check_values row
+        my ahead a j =
+            if row[j] > row[target] or (row[j] == row[target] and j < target): a+1 else: a
+        if (0..<p).fold 0 ahead < k: hits+1 else: hits
+    1.0*(0..<n).fold 0 count / n
+
+my checked(levels: list str, actual: list str, ps: list (list float)) =
+    my n = same_length actual ps
+    if n == 0: builtin::abort "stats: empty evaluation set"
+    my codes = label_codes levels actual
+    for row in ps:
+        my width = same_length levels row
+        for p in row:
+            if p < 0.0 or p > 1.0: builtin::abort "stats: invalid class probability"
+        if magnitude(sum row - 1.0) > 1.0e-10: builtin::abort "stats: class probabilities must sum to one"
+    codes
+
+pub multiclass_log_loss(levels: list str, actual: list str, ps: list (list float)) =
+    my codes = checked levels actual ps
+    my n = builtin::length codes
+    (0..<n).fold 0.0 (\s i -> s-ln(ps[i][codes[i]])) / n
+
+// Use raw, unnormalized logits to avoid rounding small probabilities to zero.
+pub cross_entropy_logits(levels: list str, actual: list str, scores: list (list float)) =
+    my n = same_length actual scores
+    if n == 0: builtin::abort "stats: empty evaluation set"
+    my codes = label_codes levels actual
+    my add s i =
+        my width = same_length levels scores[i]
+        s-(log_softmax scores[i])[codes[i]]
+    (0..<n).fold 0.0 add / n
+
+// Mean of the sum of squared errors across all classes. For two
+// complementary probabilities this equals twice the binary Brier score.
+pub multiclass_brier(levels: list str, actual: list str, ps: list (list float)) =
+    my codes = checked levels actual ps
+    my n = builtin::length codes
+    my add s i =
+        my term a j = a+square(ps[i][j] - (if j == codes[i]: 1.0 else: 0.0))
+        s+(0..<builtin::length levels).fold 0.0 term
+    (0..<n).fold 0.0 add / n
+
+pub multiclass_roc_auc(levels: list str, actual: list str, ps: list (list float)) =
+    my codes = checked levels actual ps
+    my one_class (areas,weighted) j =
+        my y = codes.map: \c -> if c == j: 1.0 else: 0.0
+        my score = ps.map: \row -> row[j]
+        my area = roc_auc y score
+        (areas+[area],weighted+area*sum y)
+    my (areas,weighted) = (0..<builtin::length levels).fold ([],0.0) one_class
+    {levels:levels, auc:areas, macro:mean areas, weighted:weighted/builtin::length actual}

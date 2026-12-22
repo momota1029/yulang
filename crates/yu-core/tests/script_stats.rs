@@ -6,6 +6,8 @@ use yu_core::effect::nominal::syntax::{
     script::{Host, RunError},
 };
 
+#[path = "script_stats/classification.rs"]
+mod classification;
 #[path = "script_stats/methods.rs"]
 mod methods;
 #[path = "script_stats/preparation.rs"]

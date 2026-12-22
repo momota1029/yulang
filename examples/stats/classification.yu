@@ -1,0 +1,25 @@
+// Rows of class probabilities follow the model's training labels.
+use std::stats::methods::*
+
+my x = [[1,2],[1,3],[2,3],[7,1],[8,1],[7,2],[4,8],[5,7],[6,8]]
+my label = ["西","西","西","東","東","東","南","南","南"]
+my test = [[1,1],[7,1],[4,7],[4,4]]
+my actual = ["西","東","南","東"]
+my classifier = x.gaussian_nb label
+my ps = classifier.predict_proba test
+my predicted = classifier.predict test
+say classifier.summary
+say (predicted, classifier.class_levels)
+say: actual.classification_report predicted
+say: actual.multiclass_log_loss classifier.class_levels ps
+
+my neighbors = x.knn_classifier 3 label
+say: neighbors.predict test
+say: neighbors.predict_proba test
+
+// Use validation scores to select a threshold for later cases.
+my truth = [0,1,0,1,1,0]
+my scores = [0.2,0.7,0.1,0.8,0.5,0.5]
+my curve = truth.roc_curve scores
+say (curve.fpr, curve.tpr, curve.fpr.auc curve.tpr)
+say: truth.fbeta_threshold 1.0 scores

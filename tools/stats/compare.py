@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
+from check_classification import classifiers, curves, iris
 from check_columns import randomized, resampling, summaries
 from check_distributions import (
     boundaries,
@@ -45,6 +46,10 @@ def main():
         tables(suite)
         imputation(suite)
         penalties(suite)
+        curves(suite)
+        classifiers(suite)
+        if args.r:
+            iris(suite)
     distributions(suite, args.r)
     frozen_laws(suite)
     inference(suite, args.r)

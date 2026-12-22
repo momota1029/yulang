@@ -1,0 +1,159 @@
+// Dense predictors and string labels. A Classifier exposes the order of
+// its output columns, independently of how scores are computed.
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::group::*
+use std::stats::classification::*
+use std::stats::metrics::*
+use std::stats::multivariate::*
+
+pub role Classifier 'model:
+    pub model.nclasses: int
+    pub model.class_name: int -> str
+
+pub class_levels model =
+    my k = model.nclasses
+    if k < 1: builtin::abort "stats: classifier has no classes"
+    (0..<k).fold []: \a j -> a+[model.class_name j]
+
+pub decode_predictions model scores = class_labels(class_levels model,scores)
+
+pub struct neighbor_classifier {
+    k:int, training:list (list float), levels:list str, codes:list int
+} with:
+    impl Classifier:
+        pub m.nclasses = builtin::length m.levels
+        pub m.class_name i = m.levels[i]
+    pub m.summary =
+        {n:builtin::length m.training, features:builtin::length m.training[0], classes:m.levels, k:m.k}
+    pub m.neighbors rows = neighbor_indices m.k m.training rows
+    pub m.predict_proba rows = votes m.k m.codes m.nclasses: m.neighbors rows
+    pub m.predict rows = decode_predictions m: m.predict_proba rows
+    pub m.score rows y = classification_accuracy y: m.predict rows
+
+pub knn_classifier k rows labels =
+    my size = same_length rows labels
+    check_neighbors k rows
+    my f = factor labels
+    neighbor_classifier {k:k, training:rows, levels:f.levels, codes:f.codes}
+
+pub struct neighbor_regressor {
+    k:int, training:list (list float), targets:list float
+} with:
+    pub m.summary = {n:builtin::length m.training, features:builtin::length m.training[0], k:m.k}
+    pub m.neighbors rows = neighbor_indices m.k m.training rows
+    pub m.predict rows =
+        my value ids = mean: gather ids m.targets
+        (m.neighbors rows).map value
+    pub m.score rows y = r_squared y: m.predict rows
+
+pub knn_regressor k rows y =
+    my size = same_length rows y
+    check_values y
+    check_neighbors k rows
+    neighbor_regressor {k:k, training:rows, targets:y}
+
+my check_neighbors(k: int, rows: list (list float)) =
+    my (n,p) = matrix_dimensions rows
+    if k < 1 or k > n: builtin::abort "stats: invalid neighbor count"
+
+// Stable order resolves equal-distance ties by training row position.
+pub neighbor_indices(k: int, training: list (list float), rows: list (list float)) =
+    check_neighbors k training
+    my nearest out row =
+        my p = same_length training[0] row
+        check_values row
+        my distances = training.map: distance_squared row
+        my ids = order distances
+        my keep = (0..<k).fold [] (\a j -> a+[ids[j]])
+        out+[keep]
+    my empty: list (list int) = []
+    rows.fold empty nearest
+
+my votes(k: int, codes: list int, count: int, neighbors: list (list int)) =
+    my add rows ids =
+        my $freq = (0..<count).fold [] (\a _ -> a+[0])
+        for i in ids:
+            my c = codes[i]
+            &freq[c] = $freq[c]+1
+        rows+[$freq.map: \m -> 1.0*m/k]
+    neighbors.fold empty_matrix add
+
+my empty_matrix: list (list float) = []
+
+pub struct centroid_classifier {n:int, levels:list str, centers:list (list float)} with:
+    impl Classifier:
+        pub m.nclasses = builtin::length m.levels
+        pub m.class_name i = m.levels[i]
+    pub m.summary = {n:m.n, features:builtin::length m.centers[0], classes:m.levels}
+    pub m.predict rows = gather(cluster_labels m.centers rows,m.levels)
+    pub m.score rows y = classification_accuracy y: m.predict rows
+
+pub nearest_centroid rows labels =
+    my fit = class_statistics rows labels
+    centroid_classifier {n:builtin::length labels, levels:fit.levels, centers:fit.means}
+
+pub struct gaussian_classifier {
+    n:int, levels:list str, priors:list float, means:list (list float), variances:list (list float)
+} with:
+    impl Classifier:
+        pub m.nclasses = builtin::length m.levels
+        pub m.class_name i = m.levels[i]
+    pub m.summary = {n:m.n, features:builtin::length m.means[0], classes:m.levels, priors:m.priors}
+    pub m.predict_log_proba rows = gaussian_scores m.priors m.means m.variances rows
+    pub m.predict_proba(rows: list (list float)) =
+        my add a row = a+[row.map exponential]
+        (m.predict_log_proba rows).fold empty_matrix add
+    pub m.predict rows = decode_predictions m: m.predict_log_proba rows
+    pub m.score rows y = classification_accuracy y: m.predict rows
+
+pub gaussian_nb rows labels = gaussian_nb_smoothing 1.0e-9 rows labels
+
+pub gaussian_nb_smoothing(smoothing: float, rows: list (list float), labels: list str) =
+    if smoothing < 0.0 or not finite smoothing: builtin::abort "stats: invalid variance smoothing"
+    my fit = class_statistics rows labels
+    my variance = maximum: (transpose rows).map pvariance
+    my epsilon = smoothing*variance
+    my adjust(v: float) = positive: v+epsilon
+    my add a (row: list float) = a+[row.map adjust]
+    my variances = fit.variances.fold empty_matrix add
+    gaussian_classifier {n:builtin::length labels, levels:fit.levels, priors:fit.priors, means:fit.means, variances:variances}
+
+my class_statistics(rows: list (list float), labels: list str) =
+    my (n,p) = matrix_dimensions rows
+    my size = same_length rows labels
+    my f = factor labels
+    my k = builtin::length f.levels
+    my init: list (int,float,float,float) = []
+    my $states = (0..<(p*k)).fold init (\a _ -> a+[empty_moments])
+    for i in 0..<n:
+        for j in 0..<p:
+            my slot = f.codes[i]*p+j
+            &states[slot] = observe $states[slot] rows[i][j]
+    my collect (priors,means,variances) c =
+        my add (mu,s2) j =
+            my (count,base,offset,m2) = $states[c*p+j]
+            (mu+[base+offset],s2+[m2/count])
+        my (mu,s2) = (0..<p).fold ([],[]) add
+        my (count,_,_,_) = $states[c*p]
+        (priors+[1.0*count/n],means+[mu],variances+[s2])
+    my (priors,means,variances) = (0..<k).fold ([],empty_matrix,empty_matrix) collect
+    {levels:f.levels, priors:priors, means:means, variances:variances}
+
+// Class-independent constants cancel when normalizing the log scores.
+my gaussian_scores(priors: list float, means: list (list float),
+                   variances: list (list float), rows: list (list float)) =
+    my k = builtin::length priors
+    my constant a c = a+[ln(priors[c])-0.5*sum(variances[c].map ln)]
+    my prior = (0..<k).fold [] constant
+    my scales = variances.fold empty_matrix: \a row -> a+[row.map root]
+    my add out (row: list float) =
+        my p = same_length means[0] row
+        check_values row
+        my class_score a c = a+[prior[c]-0.5*diagonal_distance_squared(row,means[c],scales[c])]
+        out+[log_softmax: (0..<k).fold [] class_score]
+    rows.fold empty_matrix add
+
+my diagonal_distance_squared(row: list float, mu: list float, scale: list float) =
+    my step total j = total+square((row[j]-mu[j])/scale[j])
+    (0..<builtin::length row).fold 0.0 step

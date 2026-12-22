@@ -237,6 +237,7 @@ import Yulang.Statistics
 import Yulang.StatisticsMethods
 import Yulang.StatisticsTables
 import Yulang.StatisticsRegression
+import Yulang.StatisticsClassification
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

@@ -3,13 +3,13 @@ use std::stats::numeric::*
 use std::stats::*
 
 pub transpose(rows: list (list float)) =
-    my (n,p) = dimensions rows
+    my (n,p) = matrix_dimensions rows
     my column j = (0..<n).fold [] (\a i -> a+[rows[i][j]])
     (0..<p).fold matrix_start (\a j -> a+[column j])
 
 my matrix_start: list (list float) = []
 
-my dimensions(rows: list (list float)) =
+our matrix_dimensions(rows: list (list float)) =
     my n = builtin::length rows
     if n == 0: builtin::abort "stats: empty table"
     my p = builtin::length rows[0]
@@ -50,7 +50,7 @@ pub standardize fit (rows: list (list float)) =
 // One-sided Jacobi SVD of centered data, with the same rotations applied
 // to the identity below the observations. No covariance matrix is formed.
 pub pca(rows: list (list float)) =
-    my (n,p) = dimensions rows
+    my (n,p) = matrix_dimensions rows
     if n < 2 or n < p: builtin::abort "stats: PCA needs at least two rows and rows >= columns"
     my columns = transpose rows
     my means = columns.map mean
@@ -128,8 +128,8 @@ my orthogonalize(n: int, p: int, flat: list float) =
 // update, including the final iteration, so labels match returned centers.
 pub kmeans(limit: int, initial: list (list float), rows: list (list float)) =
     if limit < 1: builtin::abort "stats: need a positive iteration limit"
-    my (n,p) = dimensions rows
-    my (k,width) = dimensions initial
+    my (n,p) = matrix_dimensions rows
+    my (k,width) = matrix_dimensions initial
     if not (width == p) or k > n: builtin::abort "stats: invalid initial centers"
     my $centers = initial
     my $labels = cluster_labels initial rows
@@ -149,7 +149,7 @@ pub kmeans(limit: int, initial: list (list float), rows: list (list float)) =
     {centers:$centers, labels:$labels, inertia:inertia, converged:$converged, iterations:$iterations}
 
 pub cluster_labels(centers: list (list float), rows: list (list float)) =
-    my (k,p) = dimensions centers
+    my (k,p) = matrix_dimensions centers
     my assign row =
         my width = same_length row centers[0]
         check_values row
@@ -161,7 +161,7 @@ pub cluster_labels(centers: list (list float), rows: list (list float)) =
         index
     rows.map assign
 
-my distance_squared(x: list float, y: list float) =
+our distance_squared(x: list float, y: list float) =
     my term s j = s+square(x[j]-y[j])
     my d = (0..<builtin::length x).fold 0.0 term
     if not finite d: builtin::abort "stats: distance overflow"
