@@ -1074,3 +1074,14 @@ our after() = ((\x -> id x) (\b -> b ask::get)) expose",
         ],
     );
 }
+
+#[test]
+fn inline_recursive_wrapper_keeps_initializers_in_the_calling_frame() {
+    let src = r#"our go(n: int, f: () -> int): int = if n == 0: f() else:
+    my unused = { say: n; n }
+    go(n - 1, \() -> f() * 10 + n)
+go(3, \() -> 7)"#;
+    let mut stdout = Vec::new();
+    assert_eq!(compile(src).run(&mut stdout, 512).unwrap(), ["7321"]);
+    assert_eq!(String::from_utf8(stdout).unwrap(), "3\n2\n1\n");
+}

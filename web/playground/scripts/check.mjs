@@ -2041,6 +2041,14 @@ assert.deepEqual(sameCallback.types, [["go", "int -> (() -> ['e] 'a) -> ['e, out
 assert.deepEqual(sameCallback.roots, ["7"]);
 assert.equal(sameCallback.stdout, "3\n2\n1\n");
 
+const inlineRecursiveWrapper = run(String.raw`pub go(n: int, f: () -> int): int = if n == 0: f() else:
+    my unused = { say: n; n }
+    go(n - 1, \() -> f() * 10 + n)
+go(3, \() -> 7)`);
+assert.equal(inlineRecursiveWrapper.error, null);
+assert.deepEqual(inlineRecursiveWrapper.roots, ["7321"]);
+assert.equal(inlineRecursiveWrapper.stdout, "3\n2\n1\n");
+
 // A bare return sends the same unit to the same sub as return ().
 const unitReturn = `pub first() = sub:
     RETURN

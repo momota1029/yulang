@@ -427,6 +427,30 @@ impl Driver<'_> {
             return None;
         }
         let arg = strip(&args[slot]).ok()?;
+        // An inline wrapper does not acquire a second closure merely because
+        // an ordinary value was evaluated earlier in its lexical block.
+        // These locals stay in the caller: the capture check below still
+        // admits only the incoming callback and declared scalar parameters.
+        let preceding = one(&arg, K::LambdaExpression).ok().and_then(|_| {
+            let statement = call.ancestors().find(|n| n.kind() == K::Statement)?;
+            let block = statement.parent()?;
+            if !matches!(
+                block.kind(),
+                K::IndentedStatementBlock | K::BracedStatementBlockExpression
+            ) || block.last_child()? != statement
+            {
+                return None;
+            }
+            route_subject_locals(&block, |id| {
+                id == formal || id == function_name || scalars.contains(id)
+            })
+            .map(|locals| {
+                locals
+                    .into_iter()
+                    .map(|n| n.text_range())
+                    .collect::<std::collections::HashSet<_>>()
+            })
+        });
         let mut nested = f.body.descendants().filter(|n| match n.kind() {
             K::CaseArm => {
                 !scalar_case_arm(n, &scalars)
@@ -434,7 +458,10 @@ impl Driver<'_> {
                         super::super::control::boolean_arm_bodies(&case.block).is_some()
                     })
             }
-            K::BindingStatement | K::CatchArm | K::LambdaExpression => true,
+            K::BindingStatement => !preceding
+                .as_ref()
+                .is_some_and(|locals| locals.contains(&n.text_range())),
+            K::CatchArm | K::LambdaExpression => true,
             _ => false,
         });
         let wrapper = nested.next()?;
