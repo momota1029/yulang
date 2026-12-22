@@ -237,8 +237,10 @@ impl Driver<'_> {
         linked_waits: Option<&mut rows::LinkedWaits>,
         items: &[Node],
         revision: Option<(&mut rows::Revision<'_>, &Node)>,
+        editor: Option<&mut rows::CheckedHeaders>,
     ) -> Check<(Headers, bool)> {
         let mut headers = Vec::with_capacity(items.len());
+        let mut entry_literal = false;
         let mut has_initializers = false;
         let mut open = Vec::new();
         for (i, item) in items.iter().enumerate() {
@@ -273,6 +275,9 @@ impl Driver<'_> {
             {
                 self.check_root(item, Some(i))
                     .map_err(|e| link.locate(item, e))?;
+                if editor.is_some() && matches!(link.source_of(item), Some(None)) {
+                    entry_literal = true;
+                }
                 literal
             } else {
                 has_initializers = true;
@@ -310,6 +315,8 @@ impl Driver<'_> {
             && rev.prepare(self, root, items, &open)
         {
             self.infer_revision(&open, rev)?;
+        } else if let Some(pass) = editor {
+            pass.check(self, &open, entry_literal)?;
         } else {
             self.infer_linked_rows(&open, linked_waits.filter(|_| has_initializers))?;
         }

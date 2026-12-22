@@ -71,3 +71,183 @@ fn symbol_indices_and_lexical_roots_belong_to_one_file_occurrence() {
     }
     assert_eq!(session.reused_files, 2);
 }
+
+fn reused(session: &Session) -> usize {
+    session.headers.as_ref().map_or(0, |h| h.pass.reused)
+}
+
+#[test]
+fn restore_linked_call_sites_and_recheck_the_current_expression() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("app.yu");
+    let child = dir.path().join("model.yu");
+    std::fs::write(
+        &child,
+        "my scale(x: float) = x*2.0+1.0
+pub shift(xs: list float) =
+    my f a x = a+scale x
+    xs.fold 0.0 f
+pub apply f xs = f (shift xs)
+pub metric xs =
+    my y = apply scale xs
+    {score:y, ok:y>0}
+pub result xs = (metric xs).score
+",
+    )
+    .unwrap();
+    let mut session = Session::default();
+    let run = |session: &mut Session, rhs: &str| {
+        compare(session, &root, &format!("use mod model::*\nsay: {rhs}"))
+    };
+    assert!(clean(&run(&mut session, "result [1,2,3]")));
+    assert_eq!(reused(&session), 0);
+    let updated = run(&mut session, "(metric [5,6]).ok");
+    assert!(clean(&updated));
+    assert_eq!(reused(&session), 5);
+    assert!(!updated.files[1].selections.is_empty());
+    assert!(!clean(&run(&mut session, "result true")));
+    assert!(clean(&run(&mut session, "shift [3,4]")));
+    assert_eq!(reused(&session), 5);
+    std::fs::write(&child, "pub result x=x+2\nmy bad(x: int): int = \"no\"").unwrap();
+    assert!(!clean(&run(&mut session, "result 42")));
+    std::fs::write(&child, "pub result x=x+2").unwrap();
+    assert!(clean(&run(&mut session, "result 42")));
+    assert_eq!(reused(&session), 0);
+    assert!(clean(&run(&mut session, "result 6")));
+    assert_eq!(reused(&session), 1);
+}
+
+#[test]
+fn check_computed_slots_again_after_a_header_hit() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("app.yu");
+    std::fs::write(
+        dir.path().join("late.yu"),
+        "pub echo x = x
+pub least(xs: list float) = xs.fold xs[0] (\\a x -> if x < a: x else: a)
+pub bump x = x+seed
+my seed = {say \"seed\"; 1+2}
+my pair = {say \"pair\"; (1,2)}
+",
+    )
+    .unwrap();
+    let mut session = Session::default();
+    for n in [38, 39] {
+        let source = format!("use mod late::*\nsay (least [4.0,3.0,7.0],echo (bump {n}))");
+        let analysis = compare(&mut session, &root, &source);
+        assert!(clean(&analysis));
+        assert!(
+            analysis
+                .symbols
+                .iter()
+                .any(|s| s.name == "bump" && s.ty.is_some())
+        );
+    }
+    // Only echo has a published scheme at the cut. The read of seed
+    // must still be solved after the initializer on both revisions.
+    assert_eq!(reused(&session), 1);
+}
+
+#[test]
+fn the_same_rule_applies_to_bundled_declarations() {
+    let root = Path::new("cost.yu");
+    let mut session = Session::default();
+    for n in [3, 5] {
+        let source = format!("use std::stats::*\nsay: mean [2,{n},4]");
+        assert!(clean(&compare(&mut session, root, &source)));
+    }
+    assert!(reused(&session) > 0);
+}
+
+#[test]
+fn linked_method_sets_share_their_declaration_pass() {
+    let root = Path::new("measures.yu");
+    let mut session = Session::default();
+    for n in [3, 5] {
+        let source = format!("use std::stats::methods::*\nsay: [2,{n},4].mean");
+        assert!(clean(&compare(&mut session, root, &source)));
+    }
+    assert!(reused(&session) > 0);
+}
+
+#[test]
+fn an_edited_initializer_does_not_change_the_header_until_it_is_a_literal() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("test.yu");
+    std::fs::write(
+        dir.path().join("sample.yu"),
+        "pub count xs = xs.length\npub echo x = x",
+    )
+    .unwrap();
+    let mut session = Session::default();
+    for (rhs, expected) in [
+        ("[1,2]", false),
+        ("[3,4,5]", true),
+        ("42", false),
+        ("[1]", false),
+        ("[4,5]", true),
+    ] {
+        let run = format!("use mod sample::*\nmy x = {rhs}\nsay: echo x");
+        assert!(clean(&compare(&mut session, &root, &run)));
+        assert_eq!(reused(&session) > 0, expected, "{rhs}");
+    }
+}
+
+#[test]
+fn a_failed_dependency_edit_cannot_publish_or_pin_an_extra_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("main.yu");
+    let child = dir.path().join("helper.yu");
+    let source = "use mod helper::*\nsay: times 21";
+    let mut session = Session::default();
+    std::fs::write(&child, "pub times n = n*2").unwrap();
+    assert!(clean(&compare(&mut session, &root, source)));
+    let first = Rc::downgrade(&session.files[0]);
+    std::fs::write(
+        &child,
+        "pub times n = n*2\nmy unused(x: int): int = \"oops\"",
+    )
+    .unwrap();
+    assert!(!clean(&compare(&mut session, &root, source)));
+    assert!(first.upgrade().is_some());
+    std::fs::write(&child, "pub times n = n*2").unwrap();
+    assert!(clean(&compare(&mut session, &root, source)));
+    assert_eq!(reused(&session), 1);
+    std::fs::write(&child, "pub times n = n*3").unwrap();
+    assert!(clean(&compare(&mut session, &root, source)));
+    assert_eq!(reused(&session), 0);
+    assert!(first.upgrade().is_none());
+    let last = Rc::downgrade(&session.files[0]);
+    drop(session);
+    assert!(last.upgrade().is_none());
+}
+
+#[test]
+fn do_not_reuse_a_different_import_or_lexical_context() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("main.yu");
+    std::fs::write(
+        dir.path().join("tools.yu"),
+        "pub double n = n+n\npub same x = x",
+    )
+    .unwrap();
+    let mut session = Session::default();
+    for (source, hit) in [
+        ("use mod tools::*\nsay: double 1", false),
+        ("use mod tools::*\nsay: double 2", true),
+        ("use mod tools::double\nsay: double 3", false),
+        ("use mod tools::double\nsay: double 4", true),
+        (
+            "use mod tools::double\nmy wrap n = double n\nsay: wrap 5",
+            false,
+        ),
+        (
+            "use mod tools::double\nmy wrap n = double (n+1)\nsay: wrap 5",
+            false,
+        ),
+    ] {
+        let analysis = compare(&mut session, &root, source);
+        assert!(clean(&analysis), "{source}");
+        assert_eq!(reused(&session) > 0, hit, "{source}");
+    }
+}

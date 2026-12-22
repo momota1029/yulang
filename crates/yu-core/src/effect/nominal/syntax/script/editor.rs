@@ -155,6 +155,9 @@ impl Prelude {
         let mut reader = session::Reader::new(session.as_deref());
         let result = (|| {
             let (surface, link) = self.editor_link(&mut reader, path, text.clone(), sources)?;
+            let mut headers = session.as_deref().and_then(|s| {
+                session::Revision::begin(s.headers.as_ref(), path, &surface, link.as_ref()?)
+            });
             let members = Members::inspect(&surface.root);
             let compiled = self.compile_linked(
                 surface,
@@ -163,12 +166,13 @@ impl Prelude {
                 false,
                 Some(Inspection::Editor(&mut reader.index, &members)),
                 None,
-                None,
+                headers.as_mut().map(|h| super::Reuse::Editor(&mut h.pass)),
             );
             members.publish(&mut reader.index);
             compiled?;
             if let Some(session) = session {
                 reader.commit(session, link.is_some());
+                session.headers = headers;
             }
             Ok(())
         })();

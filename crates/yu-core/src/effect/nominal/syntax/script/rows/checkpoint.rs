@@ -1,0 +1,171 @@
+//! Restore one whole linked header pass. A method can add an edge to
+//! an earlier component, and dispatch sites can refer back to the
+//! original callee by allocation identity. Keep the group together.
+use super::*;
+use editor::Members;
+
+#[derive(Default)]
+pub(in super::super) struct CheckedHeaders {
+    saved: Option<Rc<Checked>>,
+    #[cfg(test)]
+    pub(in super::super) reused: usize,
+}
+
+impl CheckedHeaders {
+    pub fn next(&self) -> Self {
+        Self {
+            saved: self.saved.clone(),
+            ..Self::default()
+        }
+    }
+
+    pub fn check(
+        &mut self,
+        d: &mut Driver<'_>,
+        group: &[Rc<Definition>],
+        entry_literal: bool,
+    ) -> Check<()> {
+        if entry_literal
+            || group.is_empty()
+            || d.stored.active()
+            || !d.casts.is_empty()
+            || !d.decisions.reference_keys.borrow().is_empty()
+            || group.iter().any(|f| f.inferred.get().is_some())
+        {
+            self.saved = None;
+            return d.infer_linked_rows(group, None);
+        }
+        let Some(Members::Inspect { types, locals, .. }) = d.selections else {
+            self.saved = None;
+            return d.infer_linked_rows(group, None);
+        };
+        if let Some(old) = &self.saved
+            && old.matches(group)
+            && old.live_calls == live_calls(&old.headers, &old.plans)
+        {
+            for (f, checked) in group.iter().zip(&old.headers) {
+                f.recursive.set(checked.recursive);
+                if let Some(s) = &checked.scheme {
+                    // A shared binding would also need a fresh weak key.
+                    debug_assert!(s.stored.is_none() && s.captures.is_none());
+                    assert!(f.inferred.set(s.clone()).is_ok());
+                }
+            }
+            d.decisions.clone_from(&old.plans);
+            types.borrow_mut().clone_from(&old.types);
+            locals.borrow_mut().clone_from(&old.locals);
+            #[cfg(test)]
+            {
+                self.reused = old.headers.iter().filter(|h| h.scheme.is_some()).count();
+            }
+            return Ok(());
+        }
+        // The same preconditions must hold even when the answer is
+        // still pending. Its next opportunity is an initializer cut.
+        let inputs = group.iter().map(|f| f.recursive.get()).collect::<Vec<_>>();
+        d.infer_linked_rows(group, None)?;
+        self.saved = None;
+        if group
+            .iter()
+            .filter_map(|f| f.inferred.get())
+            .chain(local_schemes(&d.decisions))
+            .any(|s| !s.closed_header())
+        {
+            return Ok(());
+        }
+        let headers: Vec<_> = group
+            .iter()
+            .zip(inputs)
+            .map(|(f, initial)| Header {
+                body: f.body.clone(),
+                position: f.position,
+                entry: f.entry,
+                initial,
+                recursive: f.recursive.get(),
+                scheme: f.inferred.get().cloned(),
+            })
+            .collect();
+        self.saved = Some(Rc::new(Checked {
+            live_calls: live_calls(&headers, &d.decisions),
+            headers,
+            types: types.borrow().clone(),
+            locals: locals.borrow().clone(),
+            plans: d.decisions.clone(),
+        }));
+        Ok(())
+    }
+}
+
+struct Header {
+    body: Node,
+    position: Option<usize>,
+    entry: Option<usize>,
+    initial: bool,
+    recursive: bool,
+    scheme: Option<Arc<Scheme>>,
+}
+
+struct Checked {
+    headers: Vec<Header>,
+    types: HashMap<(usize, usize), String>,
+    locals: HashMap<(usize, usize), String>,
+    plans: Decisions,
+    live_calls: usize,
+}
+
+impl Scheme {
+    fn closed_header(&self) -> bool {
+        self.stored.is_none()
+            && self.captures.is_none()
+            && self.saved.is_none()
+            && self.weak_names.is_empty()
+    }
+}
+
+fn local_schemes(plans: &Decisions) -> impl Iterator<Item = &Arc<Scheme>> {
+    plans
+        .local_groups
+        .values()
+        .flat_map(|group| &group.functions)
+        .filter_map(|(_, value)| value.row_definition())
+        .flat_map(|f| f.inferred.get().into_iter().chain(f.lifted.get()))
+}
+
+// An ephemeral callee can already be gone at publication. Each
+// retained weak reference can become dead but can never become live
+// again. In a fixed set of immutable plans, equal counts therefore
+// certify that every live call still has its original allocation.
+fn live_calls(headers: &[Header], plans: &Decisions) -> usize {
+    let calls: usize = headers
+        .iter()
+        .filter_map(|h| h.scheme.as_ref())
+        .chain(local_schemes(plans))
+        .map(|s| {
+            s.dispatch.as_ref().map_or(0, |b| b.live_calls())
+                + usize::from(s.forwarding.as_ref().is_some_and(|l| l.linked()))
+        })
+        .sum();
+    calls
+        + plans
+            .lambdas
+            .values()
+            .map(|b| b.live_calls())
+            .sum::<usize>()
+        + plans
+            .representation_calls
+            .values()
+            .filter(|a| a.linked())
+            .count()
+}
+
+impl Checked {
+    fn matches(&self, group: &[Rc<Definition>]) -> bool {
+        self.headers.len() == group.len()
+            && self.headers.iter().zip(group).all(|(h, f)| {
+                h.body == f.body
+                    && h.position == f.position
+                    && h.entry == f.entry
+                    && h.initial == f.recursive.get()
+            })
+    }
+}

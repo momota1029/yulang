@@ -13,6 +13,8 @@ use graph::{Graph, Id};
 pub(super) mod arithmetic;
 pub(super) use graph::representations::{Arguments as Received, Instance as Representations};
 pub(super) use stored::Stamp;
+mod checkpoint;
+pub(super) use checkpoint::CheckedHeaders;
 mod computation;
 #[cfg(test)]
 mod context;

@@ -89,6 +89,7 @@ enum Reuse<'a, 'b> {
     Components(&'a mut rows::Revision<'b>),
     Document(&'a mut document::Inputs),
     Items(&'a [Node]),
+    Editor(&'a mut rows::CheckedHeaders),
 }
 
 pub struct Script {
@@ -558,11 +559,12 @@ impl Prelude {
         mut tests: Option<&mut test_runner::Plan>,
         reuse: Option<Reuse<'_, '_>>,
     ) -> Result<Option<Script>, Diagnostic> {
-        let (revision, document, items) = match reuse {
-            Some(Reuse::Components(revision)) => (Some(revision), None, None),
-            Some(Reuse::Document(inputs)) => (None, Some(inputs), None),
-            Some(Reuse::Items(items)) => (None, None, Some(items)),
-            None => (None, None, None),
+        let (revision, document, items, editor) = match reuse {
+            Some(Reuse::Components(revision)) => (Some(revision), None, None, None),
+            Some(Reuse::Document(inputs)) => (None, Some(inputs), None, None),
+            Some(Reuse::Items(items)) => (None, None, Some(items), None),
+            Some(Reuse::Editor(headers)) => (None, None, None, Some(headers)),
+            None => (None, None, None, None),
         };
         let super::surface::Surface {
             root,
@@ -1003,6 +1005,7 @@ impl Prelude {
             linked_waits.as_mut(),
             &statements,
             revision.as_deref_mut().map(|r| (r, &root)),
+            editor,
         )?;
         let mut cast_headers = cast_headers.into_iter();
         // A declaration-only library has no cuts to schedule. Test

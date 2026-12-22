@@ -46,7 +46,17 @@ impl PartialEq for Arguments {
 
 impl Eq for Arguments {}
 
+impl Bindings {
+    pub(in super::super::super) fn live_calls(&self) -> usize {
+        self.cache.calls.values().filter(|l| l.linked()).count()
+    }
+}
+
 impl Links {
+    pub(in super::super::super) fn linked(&self) -> bool {
+        self.callee.strong_count() != 0
+    }
+
     pub(super) fn downstream(&self) -> bool {
         self.callee.upgrade().is_some_and(|c| c.has_wide)
     }
@@ -184,6 +194,10 @@ impl Driver<'_> {
 }
 
 impl Arguments {
+    pub(in super::super::super) fn linked(&self) -> bool {
+        self.callee.strong_count() != 0
+    }
+
     pub(super) fn iter(&self) -> impl Iterator<Item = (Id, Flags)> + '_ {
         self.values.iter().copied()
     }

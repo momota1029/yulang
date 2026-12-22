@@ -4,9 +4,12 @@
 use super::*;
 use std::rc::Rc;
 use syntax::surface::Surface;
+mod headers;
+pub(super) use headers::Revision;
 
 #[derive(Default)]
 pub struct Session {
+    pub(super) headers: Option<Revision>,
     files: Vec<Rc<Parsed>>,
     #[cfg(test)]
     reused_files: usize,
