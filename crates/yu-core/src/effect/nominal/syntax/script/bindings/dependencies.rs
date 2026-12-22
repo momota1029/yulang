@@ -3,7 +3,9 @@
 //! declaration time so scheduling never traverses another function body.
 use super::*;
 use std::collections::HashSet;
-use yu_syntax::{SyntaxToken, WalkEvent};
+use yu_syntax::SyntaxToken;
+
+mod walk;
 
 impl Driver<'_> {
     // Both the row solver and the shared-code scheduler must use the
@@ -94,19 +96,20 @@ impl Reads {
             pending: Vec::new(),
             records: Vec::new(),
         };
-        let mut walk = body.preorder();
-        while let Some(event) = walk.next() {
-            let WalkEvent::Enter(n) = event else { continue };
-            match n.kind() {
+        let green = body.green();
+        let mut walk = walk::Walk::new(body, &green);
+        while let Some(kind) = walk.next() {
+            match kind {
                 K::OperatorChain => {
                     // Most chains end in an ordinary operand. Inspect the
                     // immutable kind before allocating a cursor for the tail.
-                    if n.green()
+                    if walk
+                        .green()
                         .children()
                         .rev()
                         .find_map(rowan::NodeOrToken::into_node)
                         .is_some_and(|t| t.kind() == K::WithBodyTail.into())
-                        && let Some(tail) = n.last_child()
+                        && let Some(tail) = walk.node().last_child()
                     {
                         scope.with_names(&tail);
                     }
@@ -114,47 +117,60 @@ impl Reads {
                 K::BindingHeader => {
                     // The pattern visitor scans each default in its own
                     // environment, before introducing its bindings.
-                    walk.skip_subtree();
-                    if let Some(binding) = n.parent() {
+                    if let Some(binding) = walk.node().parent() {
                         scope.binding(&binding);
                     }
-                }
-                K::LambdaExpression => scope.lambda(&n),
-                K::Pattern if n.parent().is_some_and(|p| p.kind() == K::LambdaExpression) => {
                     walk.skip_subtree();
                 }
-                K::CaseArm | K::CatchArm => scope.arm(&n),
+                K::LambdaExpression => scope.lambda(walk.node()),
+                K::Pattern
+                    if walk
+                        .node()
+                        .parent()
+                        .is_some_and(|p| p.kind() == K::LambdaExpression) =>
+                {
+                    walk.skip_subtree();
+                }
+                K::CaseArm | K::CatchArm => scope.arm(walk.node()),
                 K::PatternAlternationTail | K::PatternAliasTail => {
                     if let Some(choices) = &mut scope.reads.case_choices {
-                        choices.record(&n);
+                        choices.record(walk.node());
                     }
                 }
-                K::BracedStatementBlockExpression => scope.braces(&n),
+                K::BracedStatementBlockExpression => scope.braces(walk.node()),
                 K::RuleItem
-                    if n.first_child()
+                    if walk
+                        .node()
+                        .first_child()
                         .is_none_or(|part| part.kind() != K::RuleCapture) =>
                 {
-                    if let Some(t) = tokens(&n).next()
+                    if let Some(t) = tokens(walk.node()).next()
                         && t.kind() == K::Identifier
                         && !bound(t.text())
-                        && !scope.local(&t)
+                        && !scope.local_at(t.text(), t.text_range().start().into())
                     {
                         scope.reads.recursive |= t.text() == name;
                         scope.reads.references.push(t);
                     }
                 }
                 K::IdentifierExpression | K::PrefixOperatorUse => {
-                    let Some(t) = tokens(&n).next() else { continue };
-                    let tail = n.next_sibling();
-                    if tail.as_ref().is_some_and(|tail| tail.kind() == K::PathTail) {
+                    let tail = walk.next_kind();
+                    if tail == Some(K::PathTail) {
                         // Qualified paths have their own namespace.
-                        scope.reads.references.push(t);
-                    } else if !bound(t.text())
-                        && !scope.local(&t)
-                        && !tail.as_ref().is_some_and(|tail| scope.label(tail))
+                        if let Some(t) = tokens(walk.node()).next() {
+                            scope.reads.references.push(t);
+                        }
+                    } else if let Some((word, start)) = walk.word()
+                        && !bound(word)
+                        && !scope.local_at(word, start)
+                        && !(matches!(tail, Some(K::AssignmentTail | K::ColonApplicationTail))
+                            && walk.node().next_sibling().is_some_and(|n| scope.label(&n)))
                     {
-                        scope.reads.recursive |= t.text() == name;
-                        scope.reads.references.push(t);
+                        scope.reads.recursive |= word == name;
+                        scope
+                            .reads
+                            .references
+                            .push(tokens(walk.node()).next().unwrap());
                     }
                 }
                 _ => (),
@@ -365,9 +381,8 @@ impl Scope<'_> {
         }
     }
 
-    fn local(&mut self, t: &SyntaxToken) -> bool {
-        let pc = u32::from(t.text_range().start());
+    fn local_at(&mut self, name: &str, pc: u32) -> bool {
         self.advance(pc);
-        self.until.get(t.text()).is_some_and(|&end| pc < end)
+        self.until.get(name).is_some_and(|&end| pc < end)
     }
 }
