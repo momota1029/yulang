@@ -99,7 +99,15 @@ impl Reads {
             let WalkEvent::Enter(n) = event else { continue };
             match n.kind() {
                 K::OperatorChain => {
-                    if let Some(tail) = n.last_child().filter(|t| t.kind() == K::WithBodyTail) {
+                    // Most chains end in an ordinary operand. Inspect the
+                    // immutable kind before allocating a cursor for the tail.
+                    if n.green()
+                        .children()
+                        .rev()
+                        .find_map(rowan::NodeOrToken::into_node)
+                        .is_some_and(|t| t.kind() == K::WithBodyTail.into())
+                        && let Some(tail) = n.last_child()
+                    {
                         scope.with_names(&tail);
                     }
                 }

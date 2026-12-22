@@ -1208,11 +1208,19 @@ impl PathScope<'_> {
 }
 
 pub(super) fn function(item: &Node) -> bool {
-    item.first_child()
-        .and_then(|h| h.first_child())
+    // Header classification needs only the kinds. Creating cursors for
+    // the same pattern on every lexical lookup would retain no new data.
+    let root = item.green();
+    root.children()
+        .find_map(rowan::NodeOrToken::into_node)
+        .and_then(|h| h.children().find_map(rowan::NodeOrToken::into_node))
         .is_some_and(|p| {
             p.children()
-                .any(|c| matches!(c.kind(), K::PatternCallTail | K::PatternMlApplicationTail))
+                .filter_map(rowan::NodeOrToken::into_node)
+                .any(|c| {
+                    c.kind() == K::PatternCallTail.into()
+                        || c.kind() == K::PatternMlApplicationTail.into()
+                })
         })
 }
 
