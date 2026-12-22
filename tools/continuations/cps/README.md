@@ -21,6 +21,17 @@ target/release/yulang run -e 'say (6 * 7)'
 は構文解析、名前解決、型と効果の検査を共有する。再帰、リスト、文字列補間、
 数値、構造体、単独の数式、効果ハンドラに加え、値と関数の宣言からなる
 [モジュール](../../../crates/yu-core/tests/cli_cps/linked.rs)を扱う。
+標準ライブラリから読み込んだ関数には、宣言元の非公開の補助関数やメソッドから
+参照するものも含め、必要な入口を用意する。たとえば次の二つはともに
+`3.0` を出力する。
+
+```sh
+target/release/yulang run -e 'use std::stats::*
+say: mean [2,3,4]'
+target/release/yulang run -e 'use std::stats::methods::*
+say: [2,3,4].mean'
+```
+
 通常のネイティブ実行では、検査で操作と呼出位置を特定できる場合に
 [引数・時計・ファイルの要求](../../../crates/yu-core/tests/cli_cps/host.rs)
 も扱う。たとえば次の出力は `[a, b]` になる。
@@ -68,6 +79,20 @@ Script と新しい実行器を交互に測る。後者が実際に選択され�
 [通常 CLI の比較記録](../../../notes/verification/2026-12-22-cps-runtime.md) と
 [変換費用・実行範囲・初回組版の測定](../../../notes/verification/2026-12-22-startup.md)に
 条件と結果を示す。後者には混合数値の差を再現する手順もある。
+
+通常の選択にかかった時間は `--dispatch` で測る。各ファイルに対して
+従来の Script を指定した場合と、通常の選択に任せた場合を交互に測り、
+実行単体、変換と破棄、変換を含む実行の順で表示する。
+`route=Registers` は通常の選択でレジスタ実行器を使ったことを示す。
+`route=Fallback` の場合は両方とも Script で実行する。
+各回で選択が変わらないことも検査する。プレビュー用のホストで
+正常終了する入力に使える。[統計の比較記録](../../../notes/verification/2026-12-22-cps-stats.md)に
+別プロセスで起動する場合も含めた再現手順を示す。
+
+```sh
+cargo run --release --locked -p yu-core --features cps-experiment --example cps_compare -- \
+  --dispatch 3 examples/stats/overview.yu examples/stats/regression.yu
+```
 
 対応範囲の照合では `--coverage` にファイルを渡す。各入力をプレビュー用のホストで
 従来の Script と通常の選択経路に一度ずつ通し、失敗までに書いたバイト列とエラーの
