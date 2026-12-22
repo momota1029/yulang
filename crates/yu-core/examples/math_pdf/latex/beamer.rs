@@ -99,7 +99,15 @@ fn render_frame(
     }
     if let Some(line) = title {
         let em = line.em * (72.27 / 72.);
-        writeln!(paper.body, r"\yuAt{{{:.3}}}{{{:.3}}}{{{:.3}}}{{l}}{{{em:.3}}}{{\yuStock\color[RGB]{{51,51,179}}\insertframetitle}}",line.x,line.baseline,line.width.max(0.01)).unwrap();
+        let face = if spans.iter().any(|p| {
+            p.stock
+                .is_some_and(|s| s.split_ascii_whitespace().nth(5) == Some("mincho"))
+        }) {
+            r"\yuMincho"
+        } else {
+            r"\yuStock"
+        };
+        writeln!(paper.body, r"\yuAt{{{:.3}}}{{{:.3}}}{{{:.3}}}{{l}}{{{em:.3}}}{{{face}\color[RGB]{{51,51,179}}\insertframetitle}}",line.x,line.baseline,line.width.max(0.01)).unwrap();
     }
     // Exclusions always describe the completed frame. Only append new
     // flow paragraphs and independent text blocks on successive overlays.
@@ -404,7 +412,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else if ja {
         include_str!("beamer/placed.tex")
     } else {
-        r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily"
+        r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily\let\yuMincho\sffamily\let\yuLatinMincho\sffamily"
     };
     format!(
         "% !TeX program = {engine}\n{}\n{fonts}\n{}\n{placed}\n{}\n",

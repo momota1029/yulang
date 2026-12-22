@@ -75,6 +75,10 @@ impl Paragraph {
             .filter(|s| matches!(*s, "T" | "t" | "b" | "c" | "-"))
             .ok_or(error)?
             .as_bytes()[0];
+        let japanese = match args.clone().next() {
+            Some("mincho" | "medium") => args.next().unwrap(),
+            _ => "",
+        };
         // Empty columns need no rows but must still have valid dimensions.
         for (index, edge) in args.clone().filter(|&s| s != "float").enumerate() {
             if index >= 16 {
@@ -165,6 +169,7 @@ impl Paragraph {
                 style,
                 (
                     "ja",
+                    japanese,
                     (em * 1000.).round() as i32,
                     (lead * 1000.).round() as i32,
                 ),

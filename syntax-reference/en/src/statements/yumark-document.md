@@ -269,6 +269,7 @@ Import `ink` from `std::mark::drawing` to define a rounded style once, for examp
 `my alertblock = rounded_block(ink(255,255,255), ink(130,40,20), ink(255,245,235))`.
 Inside `\column(0.45){...}`, place `\centering()` on its own paragraph
 to center subsequent drawings and text in that column.
+Use `slide_font(japanese="mincho")` for Japanese Mincho or `slide_font(japanese="medium")` for a fixed medium Gothic weight. Latin text can still use bold.
 
 With `std::mark::js`, declare `my step = step_heading("Step", "proof")` and
 write `\step:first[. Preparation.]Choose $ x $.` in the manuscript. The number

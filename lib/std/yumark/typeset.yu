@@ -2445,7 +2445,10 @@ my scale_value(tag: str, key: str, default_value: int) =
 my design_scale(tag: str) =
     my real = scale_value tag " design_scale=" 1000
     my alphabet = case tag.split " ":
-        ["slide-v1",face,.._] ->
+        ["slide-v1",tagged,.._] ->
+            // A Japanese weight override has no effect on the math alphabet.
+            my (_,head,tail) = builtin::str_partition tagged "-"
+            my face = if head == "medium" or head == "mincho": tail else: tagged
             if face == "ipa-sansmath" or face == "ja-latin-sansmath": face
             else if face == "ipa-serifmath" or face == "ja-latin-serifmath": face
             else if face == "ipa-newtx" or face == "ja-latin-newtx" or face == "ja-newtx": "newtx"

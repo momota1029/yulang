@@ -257,6 +257,13 @@ impl Scene {
         let mut spacing = Spacing::default();
         let mut ink = [0; 3];
         let mut layout = yu_core::typeset::pdf::mixed::japanese::Layout::default();
+        let roman = bodies.len() >= 7 && super::texts::has_roman(&bodies[..7]);
+        let fonts = if roman {
+            super::texts::extended_fonts(&bodies[7..]).unwrap_or_default()
+        } else {
+            Default::default()
+        };
+        let mut drawing_face = None;
         let mut slide_formats = Vec::new();
         let mut stock = std::collections::BTreeMap::new();
         let mut slide_fills = Vec::new();
@@ -372,9 +379,23 @@ impl Scene {
                     .current()
                     .filter(|_| beamer)
                     .ok_or_else(|| fail("expected Beamer slide"))?;
+                if spec.split_ascii_whitespace().nth(4) == Some("medium") {
+                    drawing_face = Some((frame, 1));
+                }
                 if stock.insert(frame, spec).is_some() {
                     return Err(fail("duplicate Beamer settings"));
                 }
+            } else if let Some(spec) = line.strip_prefix("layout slide-labels ") {
+                let frame = slides
+                    .current()
+                    .filter(|_| beamer)
+                    .ok_or_else(|| fail("expected Beamer slide"))?;
+                let slot = match spec {
+                    "ipa" if fonts.ipa => 18,
+                    "ipa" | "medium" => 1,
+                    _ => return Err(fail("invalid slide label face")),
+                };
+                drawing_face = Some((frame, slot));
             } else if let Some(spec) = line.strip_prefix("layout slide-guide ") {
                 let book = scene
                     .book
@@ -626,6 +647,21 @@ impl Scene {
                     let (w, up, down, leaves, item) = if kind == "drawing" {
                         let drawing = Drawing::read(spec, limit - scene.leaves, |label, bounds| {
                             scene.has_drawing_text = true;
+                            // A theme can select a Japanese face even on a
+                            // drawing-only frame. Keep Latin-only labels and
+                            // explicit faces. If a fallback symbol is missing
+                            // or the new ink would escape the panel, retain
+                            // the original label instead of losing the frame.
+                            if let Some((frame, slot)) = drawing_face
+                                && slides.current() == Some(frame)
+                                && face == 0
+                                && label.text.chars().any(
+                                    |c| matches!(c,'\u{3000}'..='\u{9fff}'|'\u{ff00}'..='\u{ffef}'),
+                                )
+                                && let Ok(shaped) = label.shape(bounds, slot, bodies)
+                            {
+                                return Ok(shaped);
+                            }
                             label.shape(bounds, face, bodies)
                         })
                         .map_err(|message| fail(&message))?;
@@ -1045,12 +1081,6 @@ impl Scene {
                 last.keep_next = false;
             }
         }
-        let roman = bodies.len() >= 7 && super::texts::has_roman(&bodies[..7]);
-        let fonts = if roman {
-            super::texts::extended_fonts(&bodies[7..]).unwrap_or_default()
-        } else {
-            Default::default()
-        };
         for (index, spec) in slide_fills {
             paragraphs
                 .get_mut(index)

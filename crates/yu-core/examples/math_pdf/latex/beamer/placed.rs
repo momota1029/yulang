@@ -29,13 +29,17 @@ fn size(n: usize) -> f32 {
 
 impl Style {
     fn read(span: &Span) -> Option<Self> {
-        if span.stock.is_some() {
+        if let Some(tag) = span.stock {
             let em = span.lines.first()?.em * (72.27 / 72.);
             if !(1.0..=72.0).contains(&em) {
                 return None;
             }
             return Some(Self {
-                face: r"\yuStock",
+                face: if tag.split_ascii_whitespace().nth(5) == Some("mincho") {
+                    r"\yuMincho"
+                } else {
+                    r"\yuStock"
+                },
                 bold: false,
                 em,
                 flow: false,
@@ -47,11 +51,18 @@ impl Style {
         }
         let mut f = span.slide_tag()?.split_ascii_whitespace();
         let raw = f.next()?;
+        let mincho = raw.starts_with("mincho-");
+        let raw = raw
+            .strip_prefix("medium-")
+            .or_else(|| raw.strip_prefix("mincho-"))
+            .unwrap_or(raw);
         let name = ["-sansmath", "-serifmath", "-newtx"]
             .iter()
             .find_map(|end| raw.strip_suffix(end))
             .unwrap_or(raw);
         let face = match name {
+            "ja" | "ja-bold" if mincho => r"\yuMincho",
+            "ja-latin" | "ja-latin-bold" if mincho => r"\yuLatinMincho",
             "ipa" => r"\yuIpa",
             "ja" | "ja-bold" | "heros" | "bold" => r"\yuGothic",
             "ja-latin" | "ja-latin-bold" => r"\yuLatin",

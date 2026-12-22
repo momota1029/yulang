@@ -394,7 +394,9 @@ TeX の移行では明示された文字サイズを先に反映する。組版�
 `rounded_block` は見出しの文字色・背景色・本文の背景色を引数に取り、
 `[]` のときは本文の背景色の枠だけを描く。段組みの `\centering()` と
 `\raggedleft()` は段落前後に空きを加えず、次の段に持ち越さない。
-段内の作図も段の高さに含める。核では既存の句・段落と組版 effect を使う。
+段内の作図も段の高さに含める。`slide_font` の `japanese` が `"mincho"` のときは和文を明朝、
+`"medium"` のときはゴシックの Medium に固定する。欧文の太字や数式の書体は独立に扱う。
+核では既存の句・段落と組版 effect を使う。
 
 出典　[標準テーマ](../lib/std/mark/beamer/theme.yu)、
 [段組みと行送り](../crates/yu-core/src/typeset/pdf/mixed/slides/tex/flow.rs)。

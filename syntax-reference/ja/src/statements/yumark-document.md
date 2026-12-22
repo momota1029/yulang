@@ -279,6 +279,7 @@ ltjsarticle(size=11, margin=23, manuscript::get())
 と定義する。`ink` は `std::mark::drawing` から読み込む。
 `\column(0.45){...}` 内で `\centering()` を行頭に独立して置くと、
 その後の図や本文はその段の中で中央に寄る。
+`slide_font(japanese="mincho")` は和文を明朝に、`slide_font(japanese="medium")` はゴシックの Medium に固定する。
 
 `std::mark::js` では、宣言部に `my step = step_heading("Step", "proof")` と書き、
 本文で `\step:first[（準備）]まず $ x $ を選ぶ。` と呼び出す。

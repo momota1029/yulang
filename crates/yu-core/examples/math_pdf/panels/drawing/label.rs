@@ -14,7 +14,7 @@ impl Label<'_> {
     // A label may be computed dynamically. Shape the actual value once
     // with the body face selected at this drawing, before line layout.
     pub fn shape(
-        self,
+        &self,
         size: [f64; 2],
         face: usize,
         fonts: &[impl AsRef<[u8]>],

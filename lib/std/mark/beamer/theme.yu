@@ -40,9 +40,9 @@ my screen_size(width:float,height:float,left:float,right:float,size:int,foot:int
     my b = if right < 0.0: a else: right*mm_unit
     stock {width:w,height:h,w:integer_part w,h:integer_part h,left:a,right:b,measure:w-a-b,size:size,foot:foot,align:align}
 
-struct slide_fonts {family:str,math:str,text:rgb,background:rgb,marker:rgb,number:rgb,paragraph:float}
-pub slide_font({family = "ja",math = "",text=ink(0,0,0),background=ink(255,255,255),marker=ink(0,0,127),number=ink(0,0,127),paragraph=0.0}) =
-    slide_fonts {family:family,math:math,text:text,background:background,marker:marker,number:number,paragraph:paragraph}
+struct slide_fonts {family:str,japanese:str,math:str,text:rgb,background:rgb,marker:rgb,number:rgb,paragraph:float}
+pub slide_font({family = "ja",japanese = "",math = "",text=ink(0,0,0),background=ink(255,255,255),marker=ink(0,0,127),number=ink(0,0,127),paragraph=0.0}) =
+    slide_fonts {family:family,japanese:japanese,math:math,text:text,background:background,marker:marker,number:number,paragraph:paragraph}
 
 struct headings {size:float,lead:float,above:float,below:float,color:rgb,section:float,gap:float,muted:rgb,boxed:bool,subtitle:float,subtitle_gap:float,subtitle_lead:float,subtitle_ink:rgb}
 pub title_style({size=14.4,lead=18.0,above=0.0,below=0.0,color=ink(22,54,82),section=0.0,gap=0.0,muted=ink(89,100,130),boxed=false,subtitle=0.0,subtitle_gap=0.0,subtitle_lead=12.0,subtitle_ink=ink(0,0,0)}) =
@@ -63,7 +63,9 @@ pub phases({size=7.0,above=0.0,below=0.0,stripe=0.0,bar=1.0,active=ink(0,97,90),
 struct design {basic:bool,steps:phase_style,head:running_head,foot:running_foot,page:stock,fonts:slide_fonts,heading:headings}
 my face(style:design,bold:bool) =
     my f = style.fonts.family
-    if bold and not (f == "ipa"): f+"-bold" else: f
+    my latin = if bold and not (f == "ipa"): f+"-bold" else: f
+    my j = style.fonts.japanese
+    if j == "mincho" or j == "medium": j+"-"+latin else: latin
 our on_slide(content:rows) =
     my style = change standard {size:14,heavy:true,ink:ink(22,54,82)}
     my heading = span {font:style,kind:"paragraph",content:"",target:cite "" ""}
@@ -452,6 +454,7 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
     my $placed = 0
     my $total = 0
     my $inside = false
+    my $has_picture = false
     my $sub:list span = []
     my tables = has_table body
     my $active = not t.basic or tables
@@ -467,10 +470,16 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
         if p.kind == "float-start": &floating = true
         if p.kind == "float-end": &floating = false
         if p.kind == "column": &column = p.content
+        if p.kind == "drawing": &has_picture = true
         // A vector drawing in a column has a measured width and height.
         // Keep it in that minipage so the next block clears both columns.
         if not tables and not $floating and (p.kind == "place-start" or (p.kind == "drawing" and $column == "") or p.kind == "slide-image"): &active = false
     &column = ""
+    if $has_picture:
+        my jp = if t.fonts.family == "ipa": "ipa" else: t.fonts.japanese
+        if jp == "ipa" or jp == "medium":
+            my key = cite "layout" ("slide-labels "+jp)
+            &out = [span {font:standard,kind:"statement-end",content:"",target:key}]
     my tag = "slide-v1 "+flow_tag t s titled $subtitle $trailing
     my content = if tables: identify_cells body else: body
     for p in content.items:
@@ -660,7 +669,8 @@ my build_frame(t:design,s:frame_state,title:phrase,body:rows) =
     on_slide: rows {items:base+heading+content+footer,}
 
 
-my classic_frame(page:stock,s:frame_state,title:phrase,body:rows) =
+my classic_frame(t:design,s:frame_state,title:phrase,body:rows) =
+    my page = t.page
     my align = if s.align == "top": "t" else if s.align == "bottom": "b" else if s.align == "stretch": "s" else: "c"
     my $out:list span = []
     my $cols = "-"
@@ -676,7 +686,9 @@ my classic_frame(page:stock,s:frame_state,title:phrase,body:rows) =
             my label = span {kind:"text",content:value,font:change p.font {ink:ink(51,51,179),},target:cite "" ""}
             &out = $out+[label]+with_style(glue(500),p.font).items
         else: &out = $out+[p]
-    my info = "beamer-v1 "+page.size.show+" "+align+" "+mp(page.left)+" "+$cols+$edges
+    my j = t.fonts.japanese
+    my family = if j == "mincho" or j == "medium": " "+j else: ""
+    my info = "beamer-v1 "+page.size.show+" "+align+" "+mp(page.left)+" "+$cols+family+$edges
     my start = span {font:standard,kind:"statement-end",content:"",target:cite "layout" info}
     my style = change current() {size:14,heavy:true,ink:ink(22,54,82)}
     my parts = title.items.map: \p ->
@@ -734,7 +746,7 @@ my stock_grid(t:design,s:frame_state,title:phrase,body:rows) =
     my blue = ink(51,51,179)
     my opt = title_style(size=size,lead=pitch,above=above,below=below,color=blue)
     my fields(p:stock) =
-        design {basic:false,steps:t.steps,head:t.head,foot:t.foot,page:p,fonts:slide_font(family="ja",marker=blue,number=blue),heading:opt}
+        design {basic:false,steps:t.steps,head:t.head,foot:t.foot,page:p,fonts:slide_font(family="ja",japanese=t.fonts.japanese,marker=blue,number=blue),heading:opt}
     my style = fields page
     my head = fields(screen_size(page.width/mm_unit,page.height/mm_unit,3.0,3.0,n,page.foot,page.align))
     my $present = false
@@ -758,7 +770,7 @@ my default_frame(t:design,s:frame_state,title:phrase,body:rows) =
         if p.kind == "list-spacing" and not (p.content == "normal"): &flow = true
         if p.kind == "rounded" or p.kind == "justification": &flow = true
     if $flow: stock_grid t s title body
-    else: classic_frame t.page s title body
+    else: classic_frame t s title body
 
 our compose_frames(default_align:str,make,doc:rows) = {
     // An overlay may add PDF pages, but never changes the frame count.

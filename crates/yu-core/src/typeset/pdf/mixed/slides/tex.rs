@@ -74,7 +74,14 @@ impl Paragraph {
             .split_once(" cell ")
             .map_or((spec, None), |(s, c)| (s, Some(c)));
         let mut fields = spec.split_whitespace();
-        let font = match fields.next().ok_or("missing slide face")? {
+        // A Japanese face may be fixed even in an otherwise bold line.
+        // Keep the Latin and math face names intact for their own metrics.
+        let raw = fields.next().ok_or("missing slide face")?;
+        let (japanese, latin) = match raw.split_once('-') {
+            Some((j @ ("mincho" | "medium"), latin)) => (j, latin),
+            _ => ("", raw),
+        };
+        let font = match latin {
             // The formula engine has already shaped the Latin variables.
             // The prose and punctuation still use the same Japanese faces.
             "ipa-sansmath" | "ipa-serifmath" | "ipa-newtx" => "ipa",
@@ -194,13 +201,13 @@ impl Paragraph {
             self.block.align = cell.alignment();
             self.slide_cell = Some(Box::new(cell));
         }
-        self.typeset_slide(style, (font, em, pitch), fonts, first);
+        self.typeset_slide(style, (font, japanese, em, pitch), fonts, first);
         Ok(())
     }
     fn typeset_slide(
         &mut self,
         mut style: Format,
-        (font, em, pitch): (&str, i32, i32),
+        (font, japanese, em, pitch): (&str, &str, i32, i32),
         fonts: SlideFonts,
         first: bool,
     ) {
@@ -355,6 +362,10 @@ impl Paragraph {
                     } else {
                         1
                     }
+                } else if japanese == "mincho" {
+                    0
+                } else if japanese == "medium" {
+                    1
                 } else if ipa && font == "ipa" {
                     18
                 } else if bold {
