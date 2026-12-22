@@ -184,3 +184,42 @@ pub ks_one_sample law xs =
     my p = ks_probability f.n d.statistic d.gap exact
     {n:f.n, statistic:d.statistic, plus:d.plus, minus:d.minus, sign:d.sign,
      location:d.location, p_value:p, exact:exact, ties:f.ties}
+
+// Distances without a calibration for known parameters. These can be
+// passed as callbacks when fitting and checking the same sample.
+pub ks_statistic law xs = (extremes (distribution law xs)).statistic
+pub cvm_statistic law xs = (cdf_distances law xs).cramer_von_mises
+pub anderson_statistic law xs = (cdf_distances law xs).anderson_darling
+
+my checked_distance(x: float) =
+    if not finite x or x < 0.0: builtin::abort "stats: expected a finite nonnegative distance"
+    x
+
+// Draw from the original fit, re-fit each replicate and rank the
+// observation among the simulated distances (including numerical ties).
+pub parametric_gof(seed: int, repetitions: int, estimate, discrepancy, xs: list float) =
+    my n = size xs
+    check_values xs
+    if repetitions < 1: builtin::abort "stats: need a positive simulation count"
+    my model = estimate xs
+    my d = checked_distance: discrepancy model xs
+    my cutoff = d-2.220446049250313e-14*d
+    my $state = seed
+    my $extreme = 0
+    my $values: list float = []
+    for _ in 0..<repetitions:
+        my sample = draw_continuous $state n model
+        &state = sample.seed
+        check_values sample.values
+        my fitted = estimate sample.values
+        my value = checked_distance: discrepancy fitted sample.values
+        if not (value < cutoff): &extreme = $extreme+1
+        &values = $values+[value]
+    {statistic:d, p_value:($extreme+1.0)/(repetitions+1.0), n:n,
+     extreme:$extreme, values:$values, seed:$state}
+
+my estimated_normal(xs: list float) = normal (mean xs) (positive (sd xs))
+
+pub lilliefors seed repetitions xs =
+    if size xs < 3: builtin::abort "stats: Lilliefors needs at least three observations"
+    parametric_gof seed repetitions estimated_normal ks_statistic xs

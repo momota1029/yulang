@@ -159,6 +159,7 @@ impl ScriptModule {
         ("std::stats::effects", Self::StatsEffects),
         ("std::stats::exact", Self::StatsExact),
         ("std::stats::features", Self::StatsFeatures),
+        ("std::stats::fitting", Self::StatsFitting),
         ("std::stats::forecast", Self::StatsForecast),
         ("std::stats::frame", Self::StatsFrame),
         ("std::stats::gof", Self::StatsGof),

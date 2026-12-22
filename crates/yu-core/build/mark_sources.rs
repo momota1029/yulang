@@ -34,6 +34,7 @@ scripts! {
     StatsEffects => "stats/effects.yu",
     StatsExact => "stats/exact.yu",
     StatsFeatures => "stats/features.yu",
+    StatsFitting => "stats/fitting.yu",
     StatsForecast => "stats/forecast.yu",
     StatsFrame => "stats/frame.yu",
     StatsGof => "stats/gof.yu",

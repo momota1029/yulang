@@ -29,6 +29,7 @@ from check_distributions import (
 )
 from check_effects import comparisons, effects, intervals
 from check_features import features, grouped
+from check_fitting import continuous_fits, precise_fits, r_fits
 from check_gof import empirical, ks_grid
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
 from check_laws import additional_grid, additional_laws
@@ -37,6 +38,7 @@ from check_normality import log_gaussian, normality, normality_grid
 from check_power import noncentral, noncentral_grid, planning
 from check_prediction import conformal, inspection, regression_pipeline
 from check_preparation import imputation, partitions, tables
+from check_refit import refitting
 from check_regression import diagnostics, penalties
 from check_resampling import (
     boot_intervals,
@@ -101,6 +103,8 @@ def main():
     vector_draws(suite)
     vector_laws(suite)
     inference(suite, args.r)
+    continuous_fits(suite)
+    refitting(suite)
     empirical(suite, args.r)
     log_gaussian(suite)
     special_functions(suite)
@@ -137,12 +141,14 @@ def main():
         air_quality(suite)
         smoothing(suite)
     if args.r_packages:
+        r_fits(suite)
         boot_intervals(suite)
         mass_iris(suite)
         right_censoring(suite)
         cox_r(suite)
         cox_lung(suite)
     if args.mpmath:
+        precise_fits(suite)
         integrated(suite)
     if args.grid:
         concentrated_quantiles(suite)

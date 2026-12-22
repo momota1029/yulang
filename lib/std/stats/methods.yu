@@ -13,6 +13,7 @@ use std::stats::distance::*
 use std::stats::effects::*
 use std::stats::exact::*
 use std::stats::features::*
+use std::stats::fitting::*
 use std::stats::forecast::*
 use std::stats::frame::*
 use std::stats::gof::*
@@ -669,6 +670,11 @@ pub role DistributionChecks 'xs:
     pub xs.pp_plot law = pp_plot law xs
     pub xs.cdf_distances law = cdf_distances law xs
     pub xs.ks_one_sample law = ks_one_sample law xs
+    pub xs.ks_statistic law = ks_statistic law xs
+    pub xs.cvm_statistic law = cvm_statistic law xs
+    pub xs.anderson_statistic law = anderson_statistic law xs
+    pub xs.parametric_gof seed repeats estimate distance = parametric_gof seed repeats estimate distance xs
+    pub xs.lilliefors seed repeats = lilliefors seed repeats xs
     pub xs.shapiro_wilk = shapiro_wilk xs
     pub xs.shapiro_francia = shapiro_francia xs
     pub xs.skew_test = skew_test xs
@@ -678,3 +684,29 @@ pub role DistributionChecks 'xs:
     pub xs.cvm_normal = cvm_normal xs
 
 impl DistributionChecks 'xs
+
+pub role DistributionFitting 'xs:
+    pub xs.fit_normal = fit_normal xs
+    pub xs.fit_lognormal = fit_lognormal xs
+    pub xs.fit_exponential = fit_exponential xs
+    pub xs.fit_laplace = fit_laplace xs
+    pub xs.fit_uniform = fit_uniform xs
+    pub xs.fit_rayleigh = fit_rayleigh xs
+    pub xs.fit_pareto = fit_pareto xs
+    pub xs.fit_gamma = fit_gamma xs
+    pub xs.fit_inverse_gamma = fit_inverse_gamma xs
+    pub xs.fit_beta = fit_beta xs
+    pub xs.fit_weibull = fit_weibull xs
+    pub xs.fit_gumbel = fit_gumbel xs
+    pub xs.fit_logistic = fit_logistic xs
+    pub xs.fit_loglogistic = fit_loglogistic xs
+    pub xs.akaike_weights = akaike_weights xs
+
+impl DistributionFitting 'xs
+
+pub role InformationCriteria 'm:
+    pub m.aic = aic m
+    pub m.bic = bic m
+    pub m.aicc = aicc m
+
+impl InformationCriteria 'm

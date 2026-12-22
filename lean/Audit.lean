@@ -2856,6 +2856,17 @@ run_cmd do
 #print axioms Yulang.Statistics.Concentrated.remainder
 #print axioms Yulang.Statistics.Concentrated.reflected
 #print axioms Yulang.Statistics.Concentrated.pairedWeights
+#print axioms Yulang.Statistics.Fitting.shiftedSquares
+#print axioms Yulang.Statistics.Fitting.normalScale
+#print axioms Yulang.Statistics.Fitting.rate
+#print axioms Yulang.Statistics.Fitting.gammaRate
+#print axioms Yulang.Statistics.Fitting.commonLogShift
+#print axioms Yulang.Statistics.Fitting.betaStep
+#print axioms Yulang.Statistics.Fitting.weightedSpread
+#print axioms Yulang.Statistics.Fitting.aicShift
+#print axioms Yulang.Statistics.Fitting.refit
+#print axioms Yulang.Statistics.Fitting.rankBounds
+#print axioms Yulang.Statistics.Fitting.meanStep
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

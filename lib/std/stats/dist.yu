@@ -332,13 +332,13 @@ pub srayleigh scale x =
     if z < 0.0: 1.0 else: exponential(-0.5*z*z)
 pub qrayleigh scale p = positive scale * root(-2.0*log1p(-interior p))
 
-my log_ratio(x: float, s: float) =
+our log_ratio(x: float, s: float) =
     my z = x/s
     if z > 0.5 and z < 1.5: log1p: (x-s)/s
     else if z == 0.0 or not finite z: ln x - ln s
     else: ln z
 
-my scale_exp(s: float, t: float) =
+our scale_exp(s: float, t: float) =
     if t > 700.0 or t < -700.0: exponential: ln s + t
     else: s*exponential t
 

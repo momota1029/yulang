@@ -53,6 +53,7 @@ say: fit.prediction_interval 0.95 [[5]]
 | `Inference` | `xs.welch_t ys`、`result.t_interval 0.95`、`ps.holm`、`times.kaplan_meier events` |
 | `Fit` | `rows.lm y`、`rows.logistic 50 y`、`rows.pca` |
 | `FittedModel` | `fit.predict rows`、`fit.predict_probability rows`、`fit.project_pca rows` |
+| `DistributionFitting`、`InformationCriteria` | `xs.fit_gamma`、`model.aicc`、`[a.aic,b.aic].akaike_weights` |
 | `Evaluation` | `y.mae fitted`、`y.roc_auc scores`、`y.binary_report 0.5 scores` |
 
 ### 手元の型に `Observations` を実装する
@@ -81,6 +82,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
+- [分布の最尤推定・モデル比較・再推定を含む適合度検定](fitting.md) ― `fitting`、`gof`
 - [Q–Q 図・P–P 図の座標・連続分布の適合度・正規性検定](gof.md) ― `gof`、`normality`
 - [群の比較・効果量・同等性・比率の区間](effects.md) ― `posthoc`、`effects`、`adjust`
 - [移動統計・指数加重・季節分解と予測](windows.md) ― `series`、`sliding`、`smoothing`
@@ -106,6 +108,8 @@ say (x.stream_summary.mean, x.observations.median)
 | `tapply(x, group, median)` 相当の群別中央値 | `summarize_by median keys x`。水準は初出順 | `group` |
 | `x.rolling(7).mean().dropna()` | `rolling_mean 7 x` | `series` |
 | `stats.norm.sf(x)` / `pnorm(x, lower.tail=FALSE)` | `snorm 0 1 x` | `dist` |
+| `stats.gamma.fit(x, floc=0)` / `MASS::fitdistr(x, "gamma")` | `(fit_gamma x).parameters`。形状と率を返す | `fitting` |
+| `AIC(fit)` / `BIC(fit)` | `aic fit` / `bic fit` | `fitting` |
 | `stats.ttest_ind(x, y, equal_var=False)` / `t.test(x, y)` | `welch_t x y` | `infer` |
 | `p.adjust(p, "BH")` | `benjamini_hochberg p` | `adjust` |
 | `power.t.test(n=64,delta=0.5,strict=TRUE)` | `(two_sample_t_design 0.05 0.5 1).power_at 64` | `power` |
@@ -132,6 +136,7 @@ target/release/yulang run examples/stats/power.yu
 target/release/yulang run examples/stats/cross_validation.yu
 target/release/yulang run examples/stats/time_series.yu
 target/release/yulang run examples/stats/windows.yu
+target/release/yulang run examples/stats/fitting.yu
 target/release/yulang run examples/stats/gof.yu
 target/release/yulang run examples/stats/normality.yu
 target/release/yulang run examples/stats/small_samples.yu

@@ -232,6 +232,12 @@ our psi_gap(x: float) =
 
 pub digamma(x: float) = ln(positive x)-psi_gap x
 
+my derivative_tail(w: float) =
+    my u = w*w
+    my end = 5.0/66.0-u*(691.0/2730.0-u*7.0/6.0)
+    my mid = 1.0/42.0-u*(1.0/30.0-u*end)
+    0.5*w+u*(1.0/6.0-u*(1.0/30.0-u*mid))
+
 pub trigamma(x: float) =
     my $a = positive x
     my $shift = 0.0
@@ -240,7 +246,9 @@ pub trigamma(x: float) =
         &shift = $shift+1.0/($a*$a)
         &a = $a+1.0
     my w = 1.0/$a
-    my u = w*w
-    my end = 5.0/66.0-u*(691.0/2730.0-u*7.0/6.0)
-    my mid = 1.0/42.0-u*(1.0/30.0-u*end)
-    $shift+w+0.5*u+w*u*(1.0/6.0-u*(1.0/30.0-u*mid))
+    $shift+w+w*derivative_tail w
+
+// x*psi'(x)-1 without cancellation for the beta likelihood.
+our trigamma_gap(x: float) =
+    if x < 12.0: x*trigamma(x)-1.0
+    else: derivative_tail (1.0/x)

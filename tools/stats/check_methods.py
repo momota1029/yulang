@@ -582,6 +582,24 @@ my rows = [[1,2],[3,4],[4,5]]
     )
     batches.append(("my a = [1,3,4,2,5,9,5,4,2,1]\n", checks))
 
+    checks = []
+    compare(
+        "x",
+        "fit_normal fit_lognormal fit_exponential fit_laplace fit_uniform fit_rayleigh "
+        "fit_pareto fit_gamma fit_inverse_gamma fit_weibull fit_gumbel fit_logistic fit_loglogistic",
+        apply=".summary",
+    )
+    compare("probs", "fit_beta", apply=".summary")
+    compare("gamma_fit", "aic bic aicc")
+    compare("ic", "akaike_weights")
+    batches.append((DATA + "\nmy gamma_fit = fit_gamma x\nmy ic = [11.0, 14.0, 16.0]\n", checks))
+
+    checks = []
+    compare("x", "ks_statistic cvm_statistic anderson_statistic", "law")
+    compare("x", "parametric_gof", "19 4 fit_exponential ks_statistic")
+    compare("x", "lilliefors", "19 4")
+    batches.append((DATA + "\nmy law = x.fit_normal\n", checks))
+
     return batches
 
 

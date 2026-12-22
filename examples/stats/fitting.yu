@@ -1,0 +1,16 @@
+use std::stats::fitting::*
+use std::stats::gof::*
+use std::stats::methods::*
+
+my waits = [0.6,0.9,1.5,2.8,6.5,5.0,4.7]
+my gamma = waits.fit_gamma
+my weibull = waits.fit_weibull
+say: gamma.summary
+say: weibull.summary
+say: [gamma.aic,weibull.aic].akaike_weights
+say: gamma.ppf 0.95
+say: gamma.interval 0.9
+
+// Refit every simulated sample. Keep this demonstration small.
+my check = waits.parametric_gof 19 19 fit_exponential ks_statistic
+say (check.statistic, check.p_value, check.extreme, check.seed)

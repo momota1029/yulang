@@ -1,0 +1,341 @@
+// Maximum likelihood on complete, univariate samples. Parameter names
+// and their order match the corresponding constructors in laws.
+use std::stats::*
+use std::stats::dist::{*, log_ratio, scale_exp}
+use std::stats::laws::*
+use std::stats::numeric::*
+use std::stats::special::{*, psi_gap, gamma_scale, trigamma_gap}
+
+pub role LikelihoodFit 'm:
+    pub m.sample_count: int
+    pub m.parameter_count: int
+    pub m.maximized_loglik: float
+
+my information fit =
+    my n = fit.sample_count
+    my k = fit.parameter_count
+    my ll = fit.maximized_loglik
+    if n < 1 or k < 0 or not finite ll: builtin::abort "stats: invalid likelihood summary"
+    (n,k,ll)
+
+pub aic fit =
+    my (_,k,ll) = information fit
+    2.0*k-2.0*ll
+
+pub bic fit =
+    my (n,k,ll) = information fit
+    k*ln(1.0*n)-2.0*ll
+
+pub aicc fit =
+    my (n,k,ll) = information fit
+    if not (n-1 > k): builtin::abort "stats: AICc needs n > k+1"
+    2.0*k-2.0*ll+2.0*k*(k+1)/(n-k-1)
+
+pub akaike_weights(criteria: list float) =
+    my best = minimum criteria
+    my weights = criteria.map: \v -> exponential: 0.5*(best-v)
+    my total = sum weights
+    weights.map: \w -> w/total
+
+pub struct distribution_fit {
+    family:str, names:list str, parameters:list float, n:int,
+    log_likelihood:float, law:continuous_law
+} with:
+    impl LikelihoodFit:
+        pub m.sample_count = m.n
+        pub m.parameter_count = builtin::length m.parameters
+        pub m.maximized_loglik = m.log_likelihood
+    impl ContinuousLaw:
+        pub m.pdf x = m.law.density x
+        pub m.cdf x = m.law.lower x
+        pub m.sf x = m.law.upper x
+        pub m.ppf p = m.law.inverse p
+    pub m.interval level = central_interval level m
+    pub m.location_scale mu scale = location_scale mu scale m.law
+    pub m.truncated lo hi = truncated lo hi m.law
+    pub m.between lo hi = interval_probability m lo hi
+    pub m.draw seed n = draw_continuous seed n m
+    pub m.summary =
+        {family:m.family, n:m.n, names:m.names, parameters:m.parameters,
+         log_likelihood:m.log_likelihood, aic:aic m, bic:bic m}
+
+my fitted family names params n ll law =
+    check_values params
+    if not finite ll: builtin::abort "stats: invalid fitted likelihood"
+    distribution_fit {family:family, names:names, parameters:params, n:n, log_likelihood:ll, law:law}
+
+my log_normalizer = 1.4189385332046727
+pub fit_normal xs =
+    my mu = mean xs
+    my s = positive: psd xs
+    my n = builtin::length xs
+    fitted "normal" ["mean","sd"] [mu,s] n (-n*(log_normalizer+ln s)) (normal mu s)
+
+pub fit_lognormal(xs: list float) =
+    my base = positive: median xs
+    my logs = xs.map: \x -> log_ratio (positive x) base
+    my m = ln(base)+mean logs
+    my s = positive: psd logs
+    my n = builtin::length xs
+    my ll = -n*(log_normalizer+ln(s)+m)
+    fitted "lognormal" ["meanlog","sdlog"] [m,s] n ll (lognormal m s)
+
+pub fit_exponential(xs: list float) =
+    if minimum xs < 0.0: builtin::abort "stats: negative waiting time"
+    my rate = positive: 1.0/positive(mean xs)
+    my n = builtin::length xs
+    fitted "exponential" ["rate"] [rate] n (n*(ln(rate)-1.0)) (exponential_dist rate)
+
+pub fit_laplace(xs: list float) =
+    my location = median xs
+    my b = positive: mean: xs.map: \x -> magnitude(x-location)
+    my n = builtin::length xs
+    my ll = -n*(1.6931471805599453+ln b)
+    fitted "laplace" ["location","scale"] [location,b] n ll (laplace location b)
+
+pub fit_uniform xs =
+    my lo = minimum xs
+    my hi = maximum xs
+    my n = builtin::length xs
+    my ll = -n*ln(positive(hi-lo))
+    fitted "uniform" ["low","high"] [lo,hi] n ll (uniform lo hi)
+
+pub fit_rayleigh(xs: list float) =
+    my logs = xs.map: \x -> ln: positive x
+    my s = positive: 0.7071067811865475*rms xs
+    my n = builtin::length xs
+    my ll = sum(logs)-n*(1.0+2.0*ln s)
+    fitted "rayleigh" ["scale"] [s] n ll (rayleigh s)
+
+pub fit_pareto(xs: list float) =
+    my s = positive: minimum xs
+    my slope = mean: xs.map: \x -> log_ratio x s
+    my k = positive: 1.0/positive slope
+    my n = builtin::length xs
+    my ll = n*(ln(k)-1.0)-sum(xs.map ln)
+    fitted "pareto" ["shape","scale"] [k,s] n ll (pareto k s)
+
+// Jensen gap log(mean x) - mean(log x). Around the mean, remove the
+// linear term analytically before summing the positive remainders.
+my log_gap_at(m: float, x: float, dx: float) =
+    my d = dx/m
+    if magnitude d > 0.125: d-log_ratio x m
+    else:
+        my term t i = 1.0/(22-i)-d*t
+        d*d*(0..<21).fold 0.0 term
+
+my log_gap(m: float, x: float) = log_gap_at m x (x-m)
+
+my average_gap(m: float, xs: list float, centered: list float) =
+    my term i = log_gap_at m xs[i] centered[i]
+    mean: (0..<builtin::length xs).fold []: \ds i -> ds+[term i]
+
+// log(a)-psi(a) is decreasing between its bounds 1/(2a) and 1/a.
+my gamma_shape(gap: float) =
+    my $hi = positive: 1.0/positive gap
+    my $lo = 0.5*$hi
+    for _ in 0..<54:
+        my mid = $lo+0.5*($hi-$lo)
+        if mid == $hi or mid == $lo: last
+        if psi_gap mid > gap: &lo = mid
+        else: &hi = mid
+    $hi
+
+pub fit_gamma(xs: list float) =
+    my low = positive: minimum xs
+    if low == maximum xs: builtin::abort "stats: constant gamma sample"
+    my m = mean xs
+    my gap = average_gap m xs (center xs)
+    my shape = gamma_shape gap
+    my rate = positive: shape/m
+    my n = builtin::length xs
+    my ll = n*(gamma_scale(shape,shape)-ln(m)-(shape-1.0)*gap)
+    fitted "gamma" ["shape","rate"] [shape,rate] n ll (gamma_dist shape rate)
+
+pub fit_inverse_gamma(xs: list float) =
+    my low = positive: minimum xs
+    if low == maximum xs: builtin::abort "stats: constant inverse gamma sample"
+    my values = xs.map: \x -> low/x
+    my m = mean values
+    my logs = mean: xs.map ln
+    my gap =
+        if minimum values == 0.0: ln(m)-ln(low)+logs
+        else if maximum xs < 2.0*low:
+            my values_minus_one = xs.map: \x -> (low-x)/x
+            average_gap m values (center values_minus_one)
+        else: average_gap m values (center values)
+    my shape = gamma_shape gap
+    my scale = positive: (shape/m)*low
+    my n = builtin::length xs
+    my ll = n*(gamma_scale(shape,shape)-shape*gap-logs)
+    fitted "inverse_gamma" ["shape","scale"] [shape,scale] n ll (inverse_gamma shape scale)
+
+// Keep the displacement of the fitted mean from the sample mean as a
+// separate variable. The second coordinate is concentration s = a+b.
+// The gradient uses log(mean x)-mean(log x) and log(x)-psi(x).
+my beta_step(data, h: float, s: float) =
+    my p = positive: data.mean_x+h
+    my q = positive: data.mean_y-h
+    my a = positive: p*s
+    my b = positive: q*s
+    my gap = psi_gap s
+    my u = psi_gap(a)-gap-data.gap_x-log1p(h/data.mean_x)
+    my v = psi_gap(b)-gap-data.gap_y-log1p(-h/data.mean_y)
+    my x = s*trigamma a
+    my y = s*trigamma b
+    my base = trigamma_gap s
+    my c = s*(trigamma_gap(a)-base)
+    my d = s*(trigamma_gap(b)-base)
+    my det = positive: x*d+y*c
+    my dh = (d*u-c*v)/det
+    my relative = s*((x*v+y*u)/det)
+    my change = maximum [magnitude(dh)/p,magnitude(dh)/q,magnitude relative]
+    (dh,relative,change)
+
+my beta_solve data initial =
+    my $s = positive initial
+    my $h = 0.0
+    for i in 0..<160:
+        my (dh,ds,change) = beta_step data $h $s
+        if change < 2.0e-12: last
+        if i == 159: builtin::abort "stats: beta fit did not converge"
+        my step = if change > 0.5: 0.5/change else: 1.0
+        &h = $h+step*dh
+        &s = positive: $s*(1.0+step*ds)
+    ($s,data.mean_x+$h,data.mean_y-$h)
+
+pub fit_beta(xs: list float) =
+    my complement x =
+        if not (x > 0.0 and x < 1.0): builtin::abort "stats: beta fit needs 0 < x < 1"
+        1.0-x
+    my ys = xs.map complement
+    my m = positive: mean xs
+    my z = positive: mean ys
+    my dx = center xs
+    my gx = average_gap m xs dx
+    my gy = average_gap z ys (dx.map (\v -> -v))
+    my data = {mean_x:m,mean_y:z,gap_x:gx,gap_y:gy}
+    my sd_x = positive: psd xs
+    my initial = mean(xs.map (\x -> x*(1.0-x)))/sd_x/sd_x
+    my (s,p,q) = beta_solve data initial
+    my a = positive: s*p
+    my b = positive: s*q
+    // At the fitted mean this normalization cancels the leading
+    // Stirling terms, even when the two shapes are very large.
+    my norm = gamma_scale(a,a)+gamma_scale(b,b)-gamma_scale(s,s)
+    my loss = a*(gx+log_gap(p,m))+b*(gy+log_gap(q,z))
+    my n = builtin::length xs
+    my ll = n*(norm-loss-ln(m)-ln(z)+gx+gy)
+    fitted "beta" ["alpha","beta"] [a,b] n ll (beta_dist a b)
+
+// For Weibull take log(x), for Gumbel take -x. Subtract the maximum
+// before exponentiating. A common change of units leaves k invariant.
+my tilted(z: list float, k: float) =
+    my $w = 0.0
+    my $s = 0.0
+    my $ss = 0.0
+    for x in z:
+        my w = exponential(k*x)
+        &w = $w+w
+        &s = $s+w*x
+        &ss = $ss+w*x*x
+    my mu = $s/$w
+    my v = $ss/$w-mu*mu
+    ($w,mu,if v < 0.0: 0.0 else: v)
+
+// On [-1,0], solve tilted_mean(k)-mean-1/k = 0. Its derivative
+// is the tilted variance plus 1/k^2. Limit the size of a downward step.
+my extreme_profile(diffs: list float) =
+    my width = positive: -minimum diffs
+    my z = diffs.map: \x -> x/width
+    my avg = mean z
+    my n = builtin::length z
+    my $k = 1.0
+    my $w = 0.0
+    for i in 0..<96:
+        my (mass,mu,v) = tilted z $k
+        &w = mass
+        my step = (($k*(mu-avg))-1.0)/(1.0+v*$k*$k)
+        if magnitude step < 2.0e-13: last
+        if i == 95: builtin::abort "stats: extreme value fit did not converge"
+        &k = $k*(if step > 0.5: 0.5 else: 1.0-step)
+    my log_sum = ln($w/n)
+    {width:width, k:$k, log_sum:log_sum, n:n, offset:$k*avg-log_sum-1.0}
+
+pub fit_weibull(xs: list float) =
+    my hi = maximum xs
+    my diffs = xs.map: \x -> log_ratio (positive x) hi
+    my d = extreme_profile diffs
+    my shape = positive: d.k/d.width
+    my scale = positive: scale_exp hi (d.log_sum/shape)
+    my ll = d.n*(ln(shape)+d.offset)-sum(xs.map ln)
+    fitted "weibull" ["shape","scale"] [shape,scale] d.n ll (weibull shape scale)
+
+pub fit_gumbel(xs: list float) =
+    my lo = minimum xs
+    my hi = maximum xs
+    my factor = if finite(hi-lo): 1.0 else: 2.0
+    my d = extreme_profile: xs.map: \x -> lo/factor-x/factor
+    my s = positive: (d.width/d.k)*factor
+    my mu = interpolate_value lo hi (-d.log_sum/d.k)
+    my ll = d.n*(d.offset-ln s)
+    fitted "gumbel" ["location","scale"] [mu,s] d.n ll (gumbel mu s)
+
+// Joint Newton equations for an affine change of the standardized
+// residual, t -> (1+relative)*t+shift. Use the smaller logistic tail
+// to keep the curvature positive far from the center.
+my logistic_step(z: list float, h: float, k: float) =
+    my $a = 0.0
+    my $b = 0.0
+    my $c = 1.0*builtin::length z
+    my $u = 0.0
+    my $v = $c
+    for x in z:
+        my t = k*(x-h)
+        my e = exponential: -magnitude t
+        my w = 2.0*e/square(1.0+e)
+        my r = if t < 0.0: (1.0-e)/(1.0+e) else: (e-1.0)/(1.0+e)
+        &a = $a+w
+        &b = $b+w*t
+        &c = $c+w*t*t
+        &u = $u+r
+        &v = $v+r*t
+    my det = positive: $a*$c-$b*$b
+    (($c*$u-$b*$v)/det,($a*$v-$b*$u)/det)
+
+my logistic_profile(diffs: list float) =
+    my width = positive: maximum(diffs.map magnitude)
+    my z = diffs.map: \x -> x/width
+    my $k = 1.8137993642342178/positive(psd z)
+    my $h = 0.0
+    for i in 0..<96:
+        my (shift,relative) = logistic_step z $h $k
+        my size = maximum [magnitude shift,magnitude relative]
+        if size < 2.0e-13: last
+        if i == 95: builtin::abort "stats: logistic fit did not converge"
+        my step = if size > 0.5: 0.5/size else: 1.0
+        &k = $k*(1.0+step*relative)
+        &h = $h-step*shift/$k
+    my n = builtin::length z
+    my scale = positive: width/$k
+    my contribution x =
+        my t = magnitude: $k*(x-$h)
+        -t-2.0*log1p(exponential(-t))
+    {location:$h*width, scale:scale, n:n, ll:sum(z.map contribution)-n*ln scale}
+
+pub fit_logistic(xs: list float) =
+    my mid = median xs
+    my factor = if finite(maximum(xs)-minimum(xs)): 1.0 else: 2.0
+    my d = logistic_profile: xs.map: \x -> x/factor-mid/factor
+    my mu = factor*(mid/factor+d.location)
+    my s = positive: factor*d.scale
+    my ll = d.ll-d.n*ln factor
+    fitted "logistic" ["location","scale"] [mu,s] d.n ll (logistic_dist mu s)
+
+pub fit_loglogistic(xs: list float) =
+    my mid = positive: median xs
+    my d = logistic_profile: xs.map: \x -> log_ratio (positive x) mid
+    my shape = positive: 1.0/d.scale
+    my scale = positive: scale_exp mid d.location
+    my ll = d.ll-sum(xs.map ln)
+    fitted "loglogistic" ["shape","scale"] [shape,scale] d.n ll (loglogistic shape scale)
