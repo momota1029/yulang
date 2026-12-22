@@ -7,7 +7,10 @@ use std::{
     collections::{BTreeMap, HashMap},
     sync::Arc,
 };
-use yu_core::effect::nominal::syntax::{Prelude, script::editor::Analysis};
+use yu_core::effect::nominal::syntax::{
+    Prelude,
+    script::editor::{Analysis, Session},
+};
 
 #[derive(Default)]
 pub struct Workspace {
@@ -22,6 +25,7 @@ struct Document {
     version: i32,
     source: Arc<str>,
     analysis: Analysis,
+    session: Session,
     attachment: bool,
 }
 
@@ -141,26 +145,27 @@ impl Workspace {
             // satisfy a missing import or make a previously unique one ambiguous.
             for (parent, doc) in &mut self.open {
                 if parent != &uri && doc.analysis.depends_on_disk_path(&path) {
-                    doc.analysis = Prelude::standard().expect("standard prelude").analyze(
-                        &doc.analysis.files[0].path,
-                        doc.source.clone(),
-                        None,
-                    );
+                    doc.analysis = doc
+                        .session
+                        .analyze(&doc.analysis.files[0].path, doc.source.clone());
                 }
             }
         }
         let attachment = attached.is_some();
-        let analysis = attached.unwrap_or_else(|| {
-            Prelude::standard()
-                .expect("standard prelude")
-                .analyze(&path, source.clone(), None)
-        });
+        let mut session = match self.open.get_mut(&uri) {
+            Some(doc) if method != "textDocument/didOpen" && !attachment => {
+                std::mem::take(&mut doc.session)
+            }
+            _ => Session::default(),
+        };
+        let analysis = attached.unwrap_or_else(|| session.analyze(&path, source.clone()));
         self.open.insert(
             uri,
             Document {
                 source,
                 version,
                 analysis,
+                session,
                 attachment,
             },
         );

@@ -23,6 +23,8 @@ pub use members::Member;
 pub(super) use members::Members;
 mod problems;
 mod resolve;
+mod session;
+pub use session::Session;
 mod standard;
 
 #[derive(Default, Serialize)]
@@ -39,7 +41,7 @@ pub struct Analysis {
     manuscript: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct File {
     pub path: PathBuf,
     #[serde(skip)]
@@ -59,6 +61,7 @@ pub struct File {
 }
 
 #[doc(hidden)]
+#[derive(Clone)]
 pub struct Heading {
     pub start: usize,
     pub marker: Range<usize>,
@@ -67,7 +70,7 @@ pub struct Heading {
     pub document: Range<usize>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Token {
     pub range: Range<usize>,
     pub kind: &'static str,
@@ -75,7 +78,7 @@ pub struct Token {
     pub symbol: Option<usize>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Symbol {
     pub file: usize,
     pub name: String,
@@ -87,7 +90,7 @@ pub struct Symbol {
     local: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Problem {
     pub range: Range<usize>,
     pub message: String,
@@ -106,28 +109,28 @@ impl Prelude {
     /// project already contains every unsaved chapter. Do not run the
     /// type checker, the VM or the layout engine to follow a reference.
     pub fn editor_names(&self, path: &Path, sources: &HashMap<PathBuf, Arc<str>>) -> Analysis {
-        let mut index = Analysis::default();
+        let mut reader = session::Reader::default();
         if let Some(text) = sources.get(path)
             && let Ok((surface, Some(link))) =
-                self.editor_link(&mut index, path, text.clone(), Some(sources))
+                self.editor_link(&mut reader, path, text.clone(), Some(sources))
         {
             let statements: Vec<_> = Link::stream(Some(&link), &surface.root).collect();
-            index.resolve(&link, &statements, None);
-            index.globals.clear();
+            reader.index.resolve(&link, &statements, None);
+            reader.index.globals.clear();
         }
-        index
+        reader.index
     }
 
     fn editor_link(
         &self,
-        index: &mut Analysis,
+        reader: &mut session::Reader,
         path: &Path,
         text: Arc<str>,
         sources: Option<&HashMap<PathBuf, Arc<str>>>,
     ) -> Result<(syntax::surface::Surface, Option<Link>), Diagnostic> {
-        let surface = index.parse(self, path, text)?;
+        let surface = reader.index.parse(self, path, text)?;
         syntax::binders::exports(&surface.root)?;
-        let link = self.link_script(&surface, Some(path), false, sources, Some(index))?;
+        let link = self.link_script(&surface, Some(path), false, sources, Some(reader))?;
         Ok((surface, link))
     }
 
@@ -139,27 +142,41 @@ impl Prelude {
         text: Arc<str>,
         sources: Option<&HashMap<PathBuf, Arc<str>>>,
     ) -> Analysis {
-        let mut index = Analysis::default();
+        self.analyze_with(path, text, sources, None)
+    }
+
+    fn analyze_with(
+        &self,
+        path: &Path,
+        text: Arc<str>,
+        sources: Option<&HashMap<PathBuf, Arc<str>>>,
+        session: Option<&mut Session>,
+    ) -> Analysis {
+        let mut reader = session::Reader::new(session.as_deref());
         let result = (|| {
-            let (surface, link) = self.editor_link(&mut index, path, text.clone(), sources)?;
+            let (surface, link) = self.editor_link(&mut reader, path, text.clone(), sources)?;
             let members = Members::inspect(&surface.root);
             let compiled = self.compile_linked(
                 surface,
                 &link,
                 super::Entry::new(Some(path), Some(&text)),
                 false,
-                Some(Inspection::Editor(&mut index, &members)),
+                Some(Inspection::Editor(&mut reader.index, &members)),
                 None,
                 None,
             );
-            members.publish(&mut index);
-            compiled
+            members.publish(&mut reader.index);
+            compiled?;
+            if let Some(session) = session {
+                reader.commit(session, link.is_some());
+            }
+            Ok(())
         })();
         if let Err(error) = result {
-            index.report(error);
+            reader.index.report(error);
         }
-        index.globals.clear();
-        index
+        reader.index.globals.clear();
+        reader.index
     }
 }
 
