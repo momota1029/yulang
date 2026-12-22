@@ -112,7 +112,7 @@ impl Prelude {
         let mut reader = session::Reader::default();
         if let Some(text) = sources.get(path)
             && let Ok((surface, Some(link))) =
-                self.editor_link(&mut reader, path, text.clone(), Some(sources))
+                self.editor_link(&mut reader, path, text.clone(), Some(sources), None)
         {
             let statements: Vec<_> = Link::stream(Some(&link), &surface.root).collect();
             reader.index.resolve(&link, &statements, None);
@@ -127,8 +127,12 @@ impl Prelude {
         path: &Path,
         text: Arc<str>,
         sources: Option<&HashMap<PathBuf, Arc<str>>>,
+        previous: Option<&session::Revision>,
     ) -> Result<(syntax::surface::Surface, Option<Link>), Diagnostic> {
-        let surface = reader.index.parse(self, path, text)?;
+        let mut surface = reader.index.parse(self, path, text)?;
+        if let Some(old) = previous {
+            old.share_functions(&mut surface);
+        }
         syntax::binders::exports(&surface.root)?;
         let link = self.link_script(&surface, Some(path), false, sources, Some(reader))?;
         Ok((surface, link))
@@ -154,10 +158,12 @@ impl Prelude {
     ) -> Analysis {
         let mut reader = session::Reader::new(session.as_deref());
         let result = (|| {
-            let (surface, link) = self.editor_link(&mut reader, path, text.clone(), sources)?;
-            let mut headers = session.as_deref().and_then(|s| {
-                session::Revision::begin(s.headers.as_ref(), path, &surface, link.as_ref()?)
-            });
+            let previous = session.as_deref().and_then(|s| s.headers.as_ref());
+            let (surface, link) =
+                self.editor_link(&mut reader, path, text.clone(), sources, previous)?;
+            let mut headers = session
+                .as_deref()
+                .and_then(|_| session::Revision::begin(previous, path, &surface, link.as_ref()?));
             let members = Members::inspect(&surface.root);
             let compiled = self.compile_linked(
                 surface,

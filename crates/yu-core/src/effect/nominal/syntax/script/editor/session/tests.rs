@@ -272,3 +272,44 @@ fn polymorphic_declarations_cannot_retain_an_emitted_entry_number() {
     }
     assert!(reused(&session) > 0);
 }
+
+#[test]
+fn entry_functions_keep_their_sites_only_while_the_whole_declaration_stays_put() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.yu");
+    std::fs::write(dir.path().join("tools.yu"), "pub double n = n+n").unwrap();
+    let mut session = Session::default();
+    let prefix = "use mod tools::*\nmy wrap n = double (n+1)\n";
+    for (text, hit) in [
+        (format!("{prefix}say: wrap 4"), false),
+        (format!("{prefix}say: wrap 111"), true),
+        (format!("{prefix}say: (wrap 5)+1"), true),
+        (format!("{prefix}say: wrap 4").replace("+1", "+2"), false),
+        (format!("\n{prefix}say: wrap 5").replace("+1", "+2"), false),
+        (format!("\n{prefix}say: wrap 9").replace("+1", "+2"), true),
+    ] {
+        let a = compare(&mut session, &path, &text);
+        assert!(clean(&a), "{text}");
+        assert_eq!(reused(&session) > 0, hit, "{text}");
+    }
+    let bad = format!("\n{prefix}say: 0").replace("n+1", "n+unknown");
+    assert!(!clean(&compare(&mut session, &path, &bad)));
+    let recover = format!("\n{prefix}say: wrap 7").replace("+1", "+2");
+    assert!(clean(&compare(&mut session, &path, &recover)));
+    assert!(reused(&session) > 0);
+}
+
+#[test]
+fn nested_entry_definitions_are_rebuilt_with_the_current_parent() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.yu");
+    std::fs::write(dir.path().join("tools.yu"), "pub double n = n+n").unwrap();
+    let mut session = Session::default();
+    for arg in [2, 5] {
+        let text = format!(
+            "use mod tools::*\nmy wrap n =\n  my inner x = double x\n  inner n\nsay: wrap {arg}"
+        );
+        assert!(clean(&compare(&mut session, &path, &text)));
+        assert_eq!(reused(&session), 0);
+    }
+}

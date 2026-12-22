@@ -8,6 +8,7 @@ use editor::Members;
 pub(in super::super) struct CheckedHeaders {
     saved: Option<Rc<Checked>>,
     preparing: Declarations,
+    pub entry_functions: bool,
     #[cfg(test)]
     pub(in super::super) reused: usize,
     #[cfg(test)]
@@ -35,7 +36,12 @@ impl CheckedHeaders {
             return Ok((name.clone(), Data::Function(Rc::new(f))));
         }
         let (name, value) = d.binding(&mut Env::at(Some(i)), item, None)?;
+        // Entry declarations share only their immutable syntax. Their
+        // definition must walk the ancestors of the current entry.
         if self.saved.is_none()
+            && !(self.entry_functions
+                && d.link
+                    .is_some_and(|l| matches!(l.source_of(item), Some(None))))
             && let Data::Function(f) = &value
             && f.position == Some(i)
             && let Some(input) = f.unbound_copy()
@@ -97,6 +103,17 @@ impl CheckedHeaders {
         let inputs = group.iter().map(|f| f.recursive.get()).collect::<Vec<_>>();
         d.infer_linked_rows(group, waits.as_deref_mut())?;
         self.saved = None;
+        // Local groups contain definitions, not just site keys.
+        if self.entry_functions
+            && d.link.is_some_and(|link| {
+                d.decisions
+                    .local_groups
+                    .keys()
+                    .any(|k| matches!(link.source_of(k), Some(None)))
+            })
+        {
+            return Ok(());
+        }
         if group
             .iter()
             .filter_map(|f| f.inferred.get())
