@@ -61,6 +61,11 @@ impl V {
     }
 
     pub(in super::super) fn index(&self, value: &V) -> Run<V> {
+        if let Self::Range(span) = value {
+            let s = self.text()?;
+            let (start, end) = span.bounds(s)?;
+            return Ok(Self::pack(Value::Text(s[start..end].into())));
+        }
         self.at(self.checked_index(value)?)
     }
 

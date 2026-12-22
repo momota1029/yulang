@@ -17,6 +17,10 @@ fn operators() -> OperatorTable {
                 .with_infix(BindingPower::scalar(50), BindingPower::scalar(51)),
         ),
         OperatorDeclaration::new(
+            "+==",
+            OperatorFixities::new().with_infix(BindingPower::scalar(30), BindingPower::scalar(31)),
+        ),
+        OperatorDeclaration::new(
             "==",
             OperatorFixities::new().with_infix(BindingPower::scalar(30), BindingPower::scalar(31)),
         ),
@@ -808,4 +812,40 @@ fn ml_argument_whitespace_returns_fixed_tails_to_the_outer_chain() {
             .descendants()
             .any(|node| node.kind() == SyntaxKind::FieldTail)
     );
+}
+
+#[test]
+fn compound_assignment_preserves_spelling_and_rhs() {
+    for op in ["+=", "-=", "*=", "/="] {
+        for rhs in ["-y", " y", "\n  y"] {
+            let input = format!("&x{op}{rhs}");
+            let (green, _, rest) = parse(&input, None, MlMode::All, 0);
+            assert_eq!(rest, "");
+            assert!(structural_facts(&green).is_empty());
+            let root = SyntaxNode::new_root(green);
+            assert_eq!(root.to_string(), input);
+            let tail = root
+                .descendants()
+                .find(|n| n.kind() == SyntaxKind::AssignmentTail)
+                .unwrap();
+            let token = tail.first_token().unwrap();
+            assert_eq!(token.kind(), SyntaxKind::Equals);
+            assert_eq!(token.text(), op);
+        }
+    }
+}
+
+#[test]
+fn compound_assignment_keeps_longer_dynamic_operators_and_missing_rhs_boundaries() {
+    let (green, _, rest) = parse("x+==y", None, MlMode::All, 0);
+    assert_eq!(rest, "");
+    assert_eq!(green.to_string(), "x+==y");
+    assert!(structural_facts(&green).is_empty());
+    let root = SyntaxNode::new_root(green);
+    assert!(
+        root.descendants()
+            .any(|n| n.kind() == SyntaxKind::InfixOperatorUse && n.to_string() == "+==")
+    );
+    let (green, _, _) = parse("&x += ]", None, MlMode::All, 0);
+    assert_eq!(structural_facts(&green), [(StructuralKind::Missing, 5..5)]);
 }

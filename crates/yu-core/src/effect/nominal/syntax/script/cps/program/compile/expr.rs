@@ -218,15 +218,26 @@ impl Compiler<'_> {
                 let op = arithmetic(*op).ok_or_else(|| unsupported(site))?;
                 let x = self.group(a, site, d + 1)?;
                 let y = self.group(b, site, d + 1)?;
-                if let Some(id) = self.operator(site, b.start())? {
-                    self.dependency(id);
-                    return Ok(self.call(dst, Src::Function(id), &[x, y]));
-                }
-                let x = self.operand_width(x, site, b.start())?;
-                Ok(self.produce(dst, Instr::Binary(dst, op, x, y)))
+                self.emit_binary(dst, op, (x, y), site, b.start())
             }
             _ => Err(unsupported(site)),
         }
+    }
+
+    pub(super) fn emit_binary(
+        &mut self,
+        dst: u32,
+        op: Arithmetic,
+        (x, y): (Src, Src),
+        site: &Node,
+        pos: u32,
+    ) -> Check<Src> {
+        if let Some(id) = self.operator(site, pos)? {
+            self.dependency(id);
+            return Ok(self.call(dst, Src::Function(id), &[x, y]));
+        }
+        let x = self.operand_width(x, site, pos)?;
+        Ok(self.produce(dst, Instr::Binary(dst, op, x, y)))
     }
 
     // RegisterCalls.linked_read. Module keys denote checked declaration

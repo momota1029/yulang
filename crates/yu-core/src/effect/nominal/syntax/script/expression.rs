@@ -489,10 +489,6 @@ impl Driver<'_> {
                 self.merge(skip, right, Data::literal(Value::Bit(*stop)), site)
             }
             Tree::Binary(op, a, b) => {
-                let selected = env
-                    .numeric
-                    .as_ref()
-                    .and_then(|m| m.operations.get(&b.start()).copied());
                 let operand = |d: &mut Self, env: &mut Env, g: &Tree<N, P>| {
                     if *op == Infix::Eq
                         && let Tree::Operand(nodes) = g
@@ -508,21 +504,7 @@ impl Driver<'_> {
                 };
                 let l = operand(self, env, a)?;
                 let r = operand(self, env, b)?;
-                if let Data::Record(Some(name), _) = &l
-                    && let Some(key) = op.method()
-                    && let Some(f) = self
-                        .methods
-                        .get(name, key)
-                        .filter(|f| f.visible_at(site))
-                        .cloned()
-                {
-                    if let Some(c) = &mut self.cps {
-                        c.operator(site, b.start(), Some(f.body.clone()));
-                    }
-                    let method = self.receiver(env, f, l, site)?;
-                    return self.supply(env, method, r, site);
-                }
-                self.source_binary((l, r), *op, site, selected, (site, b.start()))
+                self.infix_value(env, (l, r), *op, site, b.start())
             }
             Tree::Projection(op, arg) => {
                 let op = op.borrow();
@@ -551,6 +533,35 @@ impl Driver<'_> {
                 Ok(self.store(Base::Bool, expr))
             }
         }
+    }
+
+    pub(super) fn infix_value(
+        &mut self,
+        env: &mut Env,
+        (l, r): (Data, Data),
+        op: Infix,
+        site: &Node,
+        pos: u32,
+    ) -> Check<Data> {
+        let selected = env
+            .numeric
+            .as_ref()
+            .and_then(|m| m.operations.get(&pos).copied());
+        if let Data::Record(Some(name), _) = &l
+            && let Some(key) = op.method()
+            && let Some(f) = self
+                .methods
+                .get(name, key)
+                .filter(|f| f.visible_at(site))
+                .cloned()
+        {
+            if let Some(c) = &mut self.cps {
+                c.operator(site, pos, Some(f.body.clone()));
+            }
+            let method = self.receiver(env, f, l, site)?;
+            return self.supply(env, method, r, site);
+        }
+        self.source_binary((l, r), op, site, selected, (site, pos))
     }
 
     // The site of a partially applied arithmetic member precedes the

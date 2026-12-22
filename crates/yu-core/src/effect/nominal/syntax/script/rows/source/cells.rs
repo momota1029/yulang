@@ -221,6 +221,7 @@ impl Source<'_, '_> {
         };
         let key = references::key(head)?;
         let reference = self.reference_binding_at(&key, head)?;
+        let op = control::compound(tail);
         if !indices.is_empty() && indices.iter().all(|t| t.kind() == K::FieldTail) {
             let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
             let mut current = self.g.access(reference, now);
@@ -229,6 +230,11 @@ impl Source<'_, '_> {
                 current = self.project(field, key, now, current, now);
                 self.g.field_writes.insert(current);
             }
+            let rhs = if let Some((op, site)) = op {
+                self.infix_result(op, tail, site, current, rhs, now)?
+            } else {
+                rhs
+            };
             // Keep the declaration of this local storage, not the tag of
             // its old value or a new bound inferred from this same write.
             let checked =
@@ -264,8 +270,14 @@ impl Source<'_, '_> {
         };
         let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
         let center = self.g.access(reference, now);
+        let item = (index.is_some() && op.is_some()).then(|| self.g.port());
+        let rhs = if let Some((op, site)) = op {
+            self.infix_result(op, tail, site, item.unwrap_or(center), rhs, now)?
+        } else {
+            rhs
+        };
         if let Some(i) = index {
-            self.g.indexed_writes.push((center, i, rhs));
+            self.g.indexed_writes.push((center, i, rhs, item));
         } else {
             let checked = self.g.expected(rhs, center);
             self.g.flow(checked, center);

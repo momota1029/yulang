@@ -1592,10 +1592,16 @@ pub(crate) fn scan_exact_pipe(mut i: LexIn) -> Option<Token> {
     })
 }
 
-/// Expression assignment falls back to one character after dynamic LED admission.
+/// Keep a compound assignment in the same terminal slot as plain assignment.
 fn scan_assignment_equals(i: LexIn) -> Option<Token> {
-    i.remainder().starts_with('=').then_some(())?;
-    let (_, text) = i.with_str(|mut lex| lex.next());
+    let compound = super::operator_scan::compound_assignment(i.remainder());
+    (compound || i.remainder().starts_with('=')).then_some(())?;
+    let (_, text) = i.with_str(|mut lex| {
+        if compound {
+            lex.next();
+        }
+        lex.next()
+    });
     Some(Token {
         kind: TokenKind::Equals,
         text: text.into(),

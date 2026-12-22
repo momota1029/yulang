@@ -7,18 +7,18 @@ The `Assignment` section of the 2026-09-09 expression-assignment-tail design def
 The direct inline RHS slot follows the Authoritative error-admission schema slice from that date.
 The 2026-09-08 indented-Statement role transport governs only shared block recovery for an indented RHS.
 
-The page covers `=`, direct inline RHS, an `IndentedStatementBlock` RHS on a deeper introduced line, and their direct CST and recovery.
+The page covers the assignment spellings in [§3c.6](../../../../spec/03c-control.md), direct inline RHS, an `IndentedStatementBlock` RHS on a deeper introduced line, and their direct CST and recovery.
 It does not define assignment evaluation, left-operand interpretation, operator association, HIR, or types.
 
 ## 2. Accepted syntax
 
 ```text
-AssignmentTail := "=" AssignmentRhs
+AssignmentTail := ("=" | "+=" | "-=" | "*=" | "/=") AssignmentRhs
 AssignmentRhs := OperatorChain | IndentedStatementBlock
 ```
 
 Only an outermost, enabled, non-ML continuation admits assignment.
-After an admitted dynamic LED operator declines, the tail acquires exactly one `=`.
+The whole spelling forms one `Equals` token unless a dynamic LED operator of equal or greater length is admitted.
 A strictly deeper introduced line selects `IndentedStatementBlock`.
 Otherwise the tail selects one inline `OperatorChain`.
 The inline RHS is not a comma-owning list.

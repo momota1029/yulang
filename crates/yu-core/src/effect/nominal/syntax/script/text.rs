@@ -632,6 +632,18 @@ impl Driver<'_> {
         Ok([source, start, self.slot(stop)])
     }
 
+    pub(super) fn slice_string(
+        &mut self,
+        source: Data,
+        range: flow::Range,
+        site: &Node,
+    ) -> Check<Data> {
+        let old = self.scalar_input(source, site).require(Base::Str, site)?;
+        let slot = self.slot(old);
+        let args = self.string_range(slot, range, site)?;
+        Ok(self.primitive_call(Primitive::SliceRange, args))
+    }
+
     pub(super) fn splice_string(
         &mut self,
         source: Data,

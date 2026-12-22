@@ -63,6 +63,10 @@ pub(crate) fn scan_operator_fenced(
     })
 }
 
+pub(super) fn compound_assignment(source: &str) -> bool {
+    matches!(source.as_bytes(), [b'+' | b'-' | b'*' | b'/', b'=', ..])
+}
+
 /// Both fresh scans and statement handoffs judge candidates against the
 /// same unconsumed suffix. `word` is empty for a fresh scan.
 #[allow(clippy::too_many_arguments)]
@@ -78,6 +82,10 @@ pub(super) fn select_operator_fenced(
     fence: Option<&FenceBoundary>,
 ) -> Option<(OperatorUse, usize)> {
     table.longest_source_match_after(word, source, |entry, end| {
+        // A complete dynamic operator still wins over assignment.
+        if site == OperatorSite::Led && word.is_empty() && end == 1 && compound_assignment(source) {
+            return None;
+        }
         let kinds = entry.fixities().kinds();
         let observation =
             observe_expression_trivia(&source[end..], source_origin.checked_add(end)?, fence);

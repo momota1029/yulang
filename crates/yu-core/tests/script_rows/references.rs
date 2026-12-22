@@ -573,3 +573,42 @@ reads()"#;
     assert_eq!(compile(computed).run(&mut out, 128).unwrap(), ["(5, 5)"]);
     assert_eq!(out, b"make\n");
 }
+
+#[test]
+fn compound_assignment_keeps_the_expanded_constraints() {
+    let lib = Prelude::standard().unwrap();
+    for (decl, lhs, op, rhs) in [
+        ("my $x = 2", "x", "+", "true"),
+        ("my $xs = [1]", "xs[0]", "*", "false"),
+        ("my $r = {v:1,}", "r.v", "-", "true"),
+    ] {
+        // An unannotated dormant body retains an open role constraint.
+        // Both spellings must expose it and reject the actual call.
+        let short = format!("pub bad () = {{{decl}; &{lhs} {op}= {rhs}}}");
+        let long = format!("pub bad () = {{{decl}; &{lhs} = ${lhs} {op} {rhs}}}");
+        let scheme = |s: &str| compile(s).schemes()[0].1.to_string();
+        assert_eq!(scheme(&short), scheme(&long));
+        for src in [short, long] {
+            let call = format!("{src}\nbad()");
+            let error = lib.compile_script(call.into()).err().expect(&src);
+            assert_eq!(error.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}
+
+#[test]
+fn compound_assignment_checks_dormant_annotations_and_rejects_argument_labels() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        "pub bad () = {my $x:int = 2; &x += true}",
+        "pub bad () = {my $xs:list int = [1]; &xs[0] *= false}",
+        "pub bad () = {my $r:{v:int} = {v:1,}; &r.v -= true}",
+    ] {
+        let err = lib.compile_script(source.into()).err().expect(source);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{source}");
+    }
+    assert!(
+        lib.compile_script("my pick {x} = x\npick(x+=2)".into())
+            .is_err()
+    );
+}

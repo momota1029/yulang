@@ -7,18 +7,18 @@
 direct inline RHS slotは同日のAuthoritative error-admission schema sliceで定める。
 2026年9月8日のindented Statement role transportは、indented RHSのshared block recoveryだけを定める。
 
-対象は、`=`、direct inline RHS、deeper introduced lineの`IndentedStatementBlock` RHS、これらの直接CSTとrecoveryである。
+対象は、[§3c.6](../../../../spec/03c-control.md) の代入記号、direct inline RHS、deeper introduced lineの`IndentedStatementBlock` RHS、これらの直接CSTとrecoveryである。
 assignmentの評価意味、left operandの解釈、演算子の結合、HIR、型は定めない。
 
 ## 2. 受理構文
 
 ```text
-AssignmentTail := "=" AssignmentRhs
+AssignmentTail := ("=" | "+=" | "-=" | "*=" | "/=") AssignmentRhs
 AssignmentRhs := OperatorChain | IndentedStatementBlock
 ```
 
 outermostでenabledかつnon-MLのcontinuationだけがassignmentを受理する。
-admitted dynamic LED operatorが不成立になった後、tailは一つだけの`=`を取得する。
+同じ長さ以上の dynamic LED operator が成立しなければ、代入記号全体を一つの `Equals` とする。
 strictly deeper introduced lineは`IndentedStatementBlock`を選ぶ。
 それ以外は一つのinline `OperatorChain`を選ぶ。
 inline RHSはcommaを所有するlistではない。

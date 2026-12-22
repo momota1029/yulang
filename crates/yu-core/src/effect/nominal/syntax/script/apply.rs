@@ -1170,5 +1170,8 @@ pub(super) fn named_parts(arg: &Node) -> Option<(Node, Node)> {
         return None;
     }
     let assign = id.next_sibling()?;
+    if assign.first_token()?.text() != "=" {
+        return None;
+    }
     Some((id, assign))
 }

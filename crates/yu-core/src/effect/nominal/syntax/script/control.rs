@@ -1,4 +1,18 @@
+use super::super::operators::Infix;
 use super::*;
+
+// Keep the assignment token's own offset: the RHS can contain other
+// operators with independent numeric and nominal dispatch decisions.
+pub(super) fn compound(tail: &Node) -> Option<(Infix, u32)> {
+    let op = match tail.first_token()?.text() {
+        "+=" => Infix::Add,
+        "-=" => Infix::Sub,
+        "*=" => Infix::Mul,
+        "/=" => Infix::Div,
+        _ => return None,
+    };
+    Some((op, tail.text_range().start().into()))
+}
 
 // Keep the first arm inline. Only an elsif chain needs a buffer.
 type Arms<T> = std::iter::Chain<std::iter::Once<T>, std::vec::IntoIter<T>>;
@@ -395,15 +409,65 @@ impl Driver<'_> {
         {
             c.custom_write(tail);
         }
-        if !between.is_empty() && between.iter().all(|t| t.kind() == K::FieldTail) {
-            let path = between.iter().map(identifier).collect::<Check<Vec<_>>>()?;
-            let value = self.expr(env, &single(tail)?)?;
-            if matches!(target, Data::Never(_)) {
-                return Ok(target);
+        let path = between
+            .iter()
+            .filter(|t| t.kind() == K::FieldTail)
+            .map(identifier)
+            .collect::<Check<Vec<_>>>()?;
+        let op = compound(tail);
+        let index = match between {
+            [i] if i.kind() == K::IndexTail => {
+                let key = single(&one(i, K::IndexItem)?)?;
+                let value = self.expr(env, &key)?;
+                Some(if op.is_some() && !matches!(value, Data::Range(_)) {
+                    self.snapshot(&value, i)?
+                } else {
+                    value
+                })
             }
-            if matches!(value, Data::Never(_)) {
-                return Ok(value);
+            _ if between.len() == path.len() => None,
+            _ => return Err(unsupported(site)),
+        };
+        // Resolve the location once. The write below still sees the live
+        // reference, including changes the RHS made to sibling locations.
+        let left = if let Some(op) = op {
+            let mut old = self.read_reference(env, &target, id)?;
+            if matches!(old, Data::Never(_)) {
+                return Ok(old);
             }
+            for key in &path {
+                let Data::Record(_, fields) = old else {
+                    return Err(mismatch(site));
+                };
+                old = fields.get(key).cloned().ok_or_else(|| mismatch(site))?;
+            }
+            if let Some(key) = &index {
+                old = if let Data::Range(range) = key {
+                    self.slice_string(old, (**range).clone(), site)?
+                } else {
+                    self.index_value(env, old, key.clone(), &between[0], &between[0])?
+                };
+            }
+            Some((op, old))
+        } else {
+            None
+        };
+        let rhs = self.expr(env, &single(tail)?)?;
+        if matches!(target, Data::Never(_)) {
+            return Ok(target);
+        }
+        if matches!(rhs, Data::Never(_)) {
+            return Ok(rhs);
+        }
+        let new = match left {
+            Some(((op, pos), old)) => self.infix_value(env, (old, rhs), op, tail, pos)?,
+            None => rhs,
+        };
+        if matches!(new, Data::Never(_)) {
+            return Ok(new);
+        }
+        if !path.is_empty() {
+            let value = new;
             // Use the solved site first, then a previously declared cell.
             // Patch still reads the current value after this RHS evaluation.
             let base = self
@@ -422,21 +486,6 @@ impl Driver<'_> {
             };
             let patch = Data::Patch(Rc::new((path, value)));
             return self.supply(env, Data::ReferenceRun(Rc::new(target)), patch, site);
-        }
-        let index = match between {
-            [] => None,
-            [i] if i.kind() == K::IndexTail => {
-                let key = single(&one(i, K::IndexItem)?)?;
-                Some(self.expr(env, &key)?)
-            }
-            _ => return Err(unsupported(site)),
-        };
-        let new = self.expr(env, &single(tail)?)?;
-        if matches!(target, Data::Never(_)) {
-            return Ok(target);
-        }
-        if matches!(new, Data::Never(_)) {
-            return Ok(new);
         }
         if let Some(Data::Range(range)) = index {
             let mut range = Rc::unwrap_or_clone(range);

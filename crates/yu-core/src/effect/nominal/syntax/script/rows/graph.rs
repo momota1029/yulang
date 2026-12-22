@@ -231,7 +231,7 @@ pub(super) struct Graph {
     // Receiver, optional role key (absent for Fold), associated result.
     pub elements: Vec<(Id, Option<Selector>, Id)>,
     // Invariant contents of the reference, index, replacement.
-    pub indexed_writes: Vec<(Id, Id, Id)>,
+    pub indexed_writes: Vec<(Id, Id, Id, Option<Id>)>,
     pub reference_centers: Vec<(Node, Id)>,
     // Empty list uses and callbacks with a list input can acquire
     // their concrete row shape only after value flow has been solved.
@@ -953,7 +953,7 @@ impl Graph {
         loop {
             evidence.propagate_upper_bounds();
             let before = writes.len();
-            writes.retain(|&(center, index, rhs)| {
+            writes.retain(|&(center, index, rhs, old)| {
                 if evidence.receiver_bound(index) == Bound::RANGE
                     || evidence.ports[index].upper == Some(Bound::RANGE)
                     || evidence.receiver_bound(center) == text
@@ -962,6 +962,9 @@ impl Graph {
                     // The reference access already contributed its latent row.
                     // The splice callback reads str and writes str on every call.
                     for graph in [&mut *self, &mut evidence] {
+                        if let Some(read) = old {
+                            graph.annotate(read, text);
+                        }
                         graph.require(index, Bound::RANGE);
                         graph.require(rhs, text);
                         graph.require(center, text);
@@ -976,9 +979,9 @@ impl Graph {
                 break;
             }
         }
-        for (center, index, rhs) in writes {
+        for (center, index, rhs, old) in writes {
             self.require(index, Bound::scalar(Base::Int));
-            let item = self.port();
+            let item = old.unwrap_or_else(|| self.port());
             let list = self.list(item, false);
             self.flow(center, list);
             let checked = self.expected(rhs, item);

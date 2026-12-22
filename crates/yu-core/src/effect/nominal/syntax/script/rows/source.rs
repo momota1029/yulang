@@ -1974,38 +1974,49 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             Group::Binary(op, left, right) if op.method().is_some() => {
                 let site = right.start();
-                // The prelude forwards these operators to the left operand.
-                // Keep the lexical site until the nominal receiver settles.
-                let node = self
-                    .d
-                    .methods
-                    .named(op.method()?)
-                    .any(|(owner, f)| {
-                        self.d.shapes.contains_key(owner) && f.visible_at(right.first_node())
-                    })
-                    .then(|| right.first_node().clone());
-                let order_site = (node.is_none() && matches!(op, Infix::Less | Infix::Greater))
-                    .then(|| right.first_node().clone());
+                let origin = right.first_node().clone();
                 let a = self.ordered(now, |s, row| s.comparison_operand(*left, op, row))?;
                 let b = self.ordered(now, |s, row| s.comparison_operand(*right, op, row))?;
-                if let Some(node) = node {
-                    let result = self.g.port();
-                    self.g.pending_infix.push(graph::InfixCall {
-                        node,
-                        owner: self.owner,
-                        op,
-                        site,
-                        left: a,
-                        right: b,
-                        now,
-                        result,
-                    });
-                    Some(result)
-                } else {
-                    handler::operator(self.d, self.g, a, b, op, site, order_site)
-                }
+                self.infix_result(op, &origin, site, a, b, now)
             }
             _ => None,
+        }
+    }
+
+    fn infix_result(
+        &mut self,
+        op: Infix,
+        origin: &Node,
+        site: u32,
+        a: Id,
+        b: Id,
+        now: Id,
+    ) -> Option<Id> {
+        // The prelude forwards these operators to the left operand.
+        // Keep the lexical site until the nominal receiver settles.
+        let node = self
+            .d
+            .methods
+            .named(op.method()?)
+            .any(|(owner, f)| self.d.shapes.contains_key(owner) && f.visible_at(origin))
+            .then(|| origin.clone());
+        let order_site =
+            (node.is_none() && matches!(op, Infix::Less | Infix::Greater)).then(|| origin.clone());
+        if let Some(node) = node {
+            let result = self.g.port();
+            self.g.pending_infix.push(graph::InfixCall {
+                node,
+                owner: self.owner,
+                op,
+                site,
+                left: a,
+                right: b,
+                now,
+                result,
+            });
+            Some(result)
+        } else {
+            handler::operator(self.d, self.g, a, b, op, site, order_site)
         }
     }
 

@@ -384,3 +384,51 @@ say (parse "00000000000000000000002")"#,
         "(true, 42)\n(true, -9223372036854775808)\n(true, 9223372036854775808)\n(false, 0)\n(false, 0)\n(false, 0)\n(false, 0)\n(true, 2)\n",
     );
 }
+
+#[test]
+fn compound_assignment_reads_before_rhs_and_reuses_the_location() {
+    check(
+        r#"my $x = 2
+&x +=
+    &x = 30
+    4
+say $x
+&x *= 2 + 1
+&x -= 3
+say $x
+my $v = 9.0
+&v /= 2.0
+say $v
+my $p = {a:{x:2,}, y:3}
+my &r = &p
+&r.a.x *= {&p.a.x = 9; &p.y = 8; 5}
+say: ($p.a.x, $p.y)
+my $calls = 0
+my $xs = [2, 3]
+my key () =
+    &calls += 1
+    0
+&xs[key()] += {&xs[0] = 100; &xs[1] = 9; 4}
+say: ($calls, $xs)
+my $s = "abc"
+&s[1..<2] += "!"
+say $s"#,
+        "6\n15\n4.5\n(10, 8)\n(1, [6, 9])\nab!c\n",
+    );
+}
+
+#[test]
+fn compound_assignment_uses_the_selected_method_and_reference_run() {
+    check(
+        r#"struct scalar {v:int} with:
+    our a.add b = scalar {v:a.v+b.v}
+my $x = scalar {v:3}
+&x += scalar {v:4}
+say $x.v
+my $cell = 3
+my &r = ref {run: \f -> &cell = f $cell}
+&r += {&cell = 20; 4}
+say $cell"#,
+        "7\n7\n",
+    );
+}

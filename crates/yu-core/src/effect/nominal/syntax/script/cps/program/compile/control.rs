@@ -1,7 +1,7 @@
 //! Delimiters from §3c. Even a return across functions or a loop exit
 //! inside a callback passes through ordinary evidence selection.
 use super::*;
-use crate::effect::nominal::syntax::script::labels;
+use crate::effect::nominal::syntax::script::{control::compound, labels, single};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Control {
@@ -251,7 +251,30 @@ impl Compiler<'_> {
                 _ => return Err(unsupported(part)),
             });
         }
-        let val = self.expr(&one(assign, K::OperatorChain)?, d)?;
+        let left = if let Some((op, pos)) = compound(assign) {
+            // Keep the reference and the evaluated path live through the RHS.
+            let slot = self.top;
+            let mut x = self.reference_read(slot, r, site)?;
+            for step in &steps {
+                x = match step {
+                    PathItem::Key(key) => self.project(slot, x, Projection::Named(key.clone())),
+                    PathItem::Index(i) => self.produce(slot, Instr::Index(slot, x, *i)),
+                };
+            }
+            Some((
+                slot,
+                expr::arithmetic(op).ok_or_else(|| unsupported(assign))?,
+                x,
+                pos,
+            ))
+        } else {
+            None
+        };
+        let rhs = self.expr(&single(assign)?, d)?;
+        let val = match left {
+            Some((slot, op, x, pos)) => self.emit_binary(slot, op, (x, rhs), assign, pos)?,
+            None => rhs,
+        };
         let val = match self.facts.assignments.get(assign) {
             Some(Ok(Some(base))) => self.cast(val, Some(Shape::Number(*base))),
             Some(Err(())) => return Err(unsupported(assign)),
