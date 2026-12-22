@@ -83,6 +83,9 @@ if fit.converged:
 対比を指定する `contrasted_count_frame`、`contrasted_exposure_frame`、`contrasted_trial_frame` は、
 最初の引数に[対比を作る関数](model_data.md)を追加する。
 
+応答の列にカテゴリのラベルが入っている場合は、
+[ラベルの付いた表から予測する](categorical.md)の `label_frame` を使う。
+
 ### 整数列だけを取り出す
 
 `std::stats::table` の次の関数にも `DataSelection` のメソッドがある。

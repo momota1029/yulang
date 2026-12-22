@@ -3077,6 +3077,11 @@ run_cmd do
 #print axioms Yulang.Statistics.Responses.selected
 #print axioms Yulang.Statistics.Responses.successesAndFailures
 #print axioms Yulang.Statistics.Responses.exposureSum
+#print axioms Yulang.Statistics.Labels.selectedRoundTrip
+#print axioms Yulang.Statistics.Labels.predicted
+#print axioms Yulang.Statistics.Labels.pairedColumns
+#print axioms Yulang.Statistics.Labels.reorder
+#print axioms Yulang.Statistics.Labels.reorderTotals
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

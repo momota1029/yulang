@@ -2,11 +2,13 @@
 // has a separate exposure and a grouped binomial has a trial total. Keep
 // their masks in the same selection used to learn the design.
 use std::stats::*
+use std::stats::categorical::*
 use std::stats::design::*
 use std::stats::glm::*
+use std::stats::group::*
 use std::stats::infer::{*, validate_trials}
 use std::stats::model_data::{*, training_design, selected_rows, interaction_design}
-use std::stats::table::{*, check_table, count_cells, indexed_names}
+use std::stats::table::{*, check_table, count_cells, indexed_names, is_missing}
 
 pub struct count_sample {
     design:table_design, total:int, indices:list int, rows:list (list float), y:list int
@@ -112,3 +114,66 @@ pub exposure_rows (s: exposure_sample) table =
 pub exposure_predictions model (s: exposure_sample) table =
     my b = exposure_rows s table
     {indices:b.indices,values:model.predict_exposure b.exposure b.rows}
+
+// Learn the response dictionary only from complete rows. Integer IDs
+// identify labels. The model's level order determines the probability columns.
+pub struct label_sample {sample:count_sample, levels:list str} with:
+    pub s.total = s.sample.total
+    pub s.indices = s.sample.indices
+    pub s.rows = s.sample.rows
+    pub s.y = s.sample.y
+    pub s.design = s.sample.design
+    pub s.summary =
+        {observations:builtin::length s.sample.indices,total:s.sample.total,
+         design:s.sample.design.summary,levels:s.levels}
+    pub s.aligned values = s.sample.aligned values
+    pub s.interact left right =
+        label_sample {sample:s.sample.interact left right,levels:s.levels}
+    pub s.transform table = design_rows s.sample.design table
+    pub s.fit estimator = fit_labels estimator s
+    pub s.fit_in order estimator = fit_category_order order estimator s
+    pub s.predict_on model table = label_predictions model s table
+    pub s.probabilities_on model table = label_probabilities model s table
+
+pub contrasted_label_frame coding response numeric categorical table =
+    my names = indexed_names ([response]+numeric+categorical) table
+    my y = column names[0] table
+    my mask = y.map: \v -> not (is_missing v)
+    my b = training_design coding 1 names numeric categorical mask table
+    my f = factor: gather b.indices y
+    if builtin::length f.levels < 2: builtin::abort "stats: expected at least two response labels"
+    my s = count_sample {design:b.design,total:(builtin::length table)-1,indices:b.indices,
+        rows:b.rows,y:f.codes}
+    label_sample {sample:s,levels:f.levels}
+
+pub label_frame response numeric categorical table =
+    contrasted_label_frame reference response numeric categorical table
+
+my ordered_labels (ids: list int) (s: label_sample) =
+    my k = builtin::length s.levels
+    if not (builtin::length ids == k): builtin::abort "stats: wrong number of response labels"
+    my $seen = (0..<k).fold [] (\a _ -> a+[false])
+    for i in ids:
+        if i < 0 or not (i < k): builtin::abort "stats: invalid response label ID"
+        if $seen[i]: builtin::abort "stats: repeated response label ID"
+        &seen[i] = true
+    gather ids s.levels
+
+pub fit_category_order ids estimator (s: label_sample) =
+    my labels = ordered_labels ids s
+    estimator ids s.sample.rows s.sample.y
+
+pub fit_labels estimator (s: label_sample) =
+    my ids = (0..<builtin::length s.levels).fold [] (\a i -> a+[i])
+    estimator ids s.sample.rows s.sample.y
+
+pub label_predictions (model: categorical_model) (s: label_sample) table =
+    my labels = ordered_labels model.levels s
+    my b = design_rows s.sample.design table
+    my ids = predict_categories model b.rows
+    {indices:b.indices,ids:ids,values:gather ids s.levels}
+
+pub label_probabilities (model: categorical_model) (s: label_sample) table =
+    my labels = ordered_labels model.levels s
+    my b = design_rows s.sample.design table
+    {indices:b.indices,levels:labels,values:category_probabilities model b.rows}

@@ -131,3 +131,39 @@ my b = fit_trials (binomial_probit 60) (trial_frame 0 4 [1] [2] t)
         atol=3e-8,
         rtol=3e-8,
     )
+
+
+def label_frames(suite):
+    # Every response is represented at each value of x. A multinomial
+    # logit with two support points fits the empirical proportions exactly.
+    program = """
+my data = [["x","label"],["0","B"],["0",""],["0","A"],["0","A"],["0","C"],
+           ["NA","Z"],["1","A"],["1","B"],["1","C"],["1","C"],["2","NA"]]
+my s = data.label_frame 1 [0] []
+my t = [["x"],["0"],["NA"],["1"]]
+my natural = s.fit (multinomial_logit 100)
+my m = s.fit_in [1,0,2] (multinomial_logit 100)
+my ordered = s.fit_in [2,0,1] (ordinal_logit 100)
+my q = s.probabilities_on ordered t
+"""
+    p = np.array([[0.25, 0.50, 0.25], [0.25, 0.25, 0.50]])
+    # The cumulative odds ratio is constant at both thresholds,
+    # so this ordinal model also fits the observed cell proportions.
+    suite.run(
+        ["::methods", "::categorical"],
+        program,
+        [
+            ("s.y", [0, 1, 1, 2, 1, 0, 2, 2]),
+            ("s.indices", [0, 2, 3, 4, 6, 7, 8, 9]),
+            ("m.levels", [1, 0, 2]),
+            ("(s.probabilities_on natural t).values", p),
+            ("(s.probabilities_on m t).values", p[:, [1, 0, 2]]),
+            ("(s.predict_on m t).ids", [1, 2]),
+            ("q.indices", [0, 2]),
+            ("q.values", p[:, [2, 0, 1]]),
+            ("(s.predict_on ordered t).ids", [1, 2]),
+            ("ordered.coefficients", [-np.log(3), -np.log(3), 0]),
+        ],
+        atol=2e-8,
+        rtol=2e-8,
+    )

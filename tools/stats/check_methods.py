@@ -1090,6 +1090,23 @@ my coding j k = sum_contrasts k
     compare("rates", "exposure_predictions", "model", "future")
     batches.append((setup, checks))
 
+    checks = []
+    setup = """
+my data = [["x","label"],["0","B"],["0",""],["0","A"],["0","A"],["0","C"],
+           ["NA","Z"],["1","A"],["1","B"],["1","C"],["1","C"],["2","NA"]]
+my s = data.label_frame 1 [0] []
+my future = [["x"],["0"],["NA"],["1"]]
+my m = s.fit_in [1,0,2] (multinomial_logit 100)
+my other = [["y","group"],["1","X"],["2","Y"],["1","Z"],["2","X"]]
+my coding i k = sum_contrasts k
+"""
+    compare("data", "label_frame", "1 [0] []", apply=".summary")
+    compare("other", "contrasted_label_frame", "coding 0 [] [1]", apply=".rows")
+    compare("s", "fit_labels", "(multinomial_logit 100)", apply=".summary")
+    compare("s", "fit_category_order", "[2,0,1] (ordinal_logit 100)", apply=".summary")
+    compare("s", "label_predictions label_probabilities", "m", "future")
+    batches.append((setup, checks))
+
     return batches
 
 

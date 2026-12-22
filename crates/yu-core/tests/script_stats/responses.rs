@@ -133,3 +133,60 @@ fn invalid_counts_and_denominators_are_errors_even_on_incomplete_rows() {
         );
     }
 }
+
+#[test]
+fn missing_labels_are_not_levels_and_predictions_decode_model_ids_in_column_order() {
+    let program = r#"use std::stats::categorical::*
+my t = [["x","label"],["0","B"],["0",""],["0","A"],["0","A"],["0","C"],
+         ["NA","Z"],["1","A"],["1","B"],["1","C"],["1","C"],["2","NA"]]
+my s = t.label_frame 1 [0] []
+my m = s.fit_in [1,0,2] (multinomial_logit 100)
+my next_table = [["x"],["0"],["NA"],["1"]]
+my p = s.predict_on m next_table
+s.levels
+s.indices
+(s.probabilities_on m next_table).levels
+p.indices
+p.ids
+p.values"#;
+    assert_eq!(
+        roots(&format!("{IMPORTS}{program}")),
+        [
+            r#"["B", "A", "C"]"#,
+            "[0, 2, 3, 4, 6, 7, 8, 9]",
+            r#"["A", "B", "C"]"#,
+            "[0, 2]",
+            "[1, 2]",
+            r#"["A", "C"]"#,
+        ]
+    );
+}
+
+#[test]
+fn check_the_order_before_fitting_and_the_levels_before_decoding() {
+    let program = r#"use std::stats::categorical::*
+my t = [["label","x"],["A","0"],["B","1"],["C","1"],["B","0"],["A","1"],["B","2"]]
+my s = t.label_frame 0 [1] []
+my train = ordinal_logit 40
+"#;
+    for (call, reason) in [
+        ("s.fit_in [2,0] train", "wrong number"),
+        ("s.fit_in [2,0,0] train", "repeated response"),
+        ("s.fit_in [2,0,3] train", "invalid response"),
+        ("s.fit_in [-1,0,2] train", "invalid response"),
+        (
+            r#"[["label","x"],["A","0"],["B","NA"]].label_frame 0 [1] []"#,
+            "two response labels",
+        ),
+        (
+            r#"s.predict_on (grouped_multinomial 60 [1,2,3] [[]] [[2,2,1]]) [["x"],["0"]]"#,
+            "invalid response",
+        ),
+    ] {
+        let result = execute(&format!("{IMPORTS}{program}{call}"), &mut Vec::new());
+        assert!(
+            matches!(&result,Err(RunError::Abort(msg)) if msg.contains(reason)),
+            "{call}: {result:?}"
+        );
+    }
+}

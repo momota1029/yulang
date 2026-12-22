@@ -56,6 +56,7 @@ say: fit.prediction_interval 0.95 [[5]]
 | `DistributionFitting`、`InformationCriteria` | `xs.fit_gamma`、`model.aicc`、`[a.aic,b.aic].akaike_weights` |
 | `TableOperations`、`ModelFrames` | `table.model_frame 0 [1] [2]`、`sample.fit_frame lm` |
 | `ModelReports` | `fit.as_estimates`、`fit.as_fitted y` |
+| `LabelResponses` | `table.label_frame 0 [1] [2]`、`sample.fit_labels (multinomial_logit 100)` |
 | `CountResponses` | `table.trial_frame 0 1 [2] []`、`table.exposure_frame 0 1 [2] []` |
 | `GeneralizedRegression`、`RobustRegression` | `rows.binomial_glm 60 hits totals`、`rows.quantile_fit 80 0.5 y` |
 | `MixedRegression`、`PanelAnalysis` | `rows.random_intercept_slope ids x y`、`rows.fixed_effects ids y` |

@@ -72,3 +72,40 @@ say: m.marginal_effects x
   カテゴリを行、説明変数を列に並べる。`category_change index before after m rows` は指定列を
   二つの値に置き換えた確率の差（後 − 前）を同様に平均する。列番号は 0 始まり。
   どちらも予測を求めた各行を等しく重み付けする。集計表の人数を自動的には掛けない。
+
+### ラベルの付いた表から予測する
+
+応答にラベルを使う場合は、`std::stats::responses` の `label_frame` が
+説明変数と応答の両方がそろった行を選ぶ。この例では B、A、C の順に現れ、ID は 0、1、2 となる。
+説明変数の値がない行にしか現れない Z は水準に加えない。
+
+```yulang
+use std::stats::methods::*
+use std::stats::categorical::*
+
+my data = [["x","label"],["0","B"],["0",""],["0","A"],["0","A"],["0","C"],
+           ["NA","Z"],["1","A"],["1","B"],["1","C"],["1","C"],["2","NA"]]
+my s = data.label_frame 1 [0] []
+say (s.levels,s.indices)
+my m = s.fit_in [1,0,2] (multinomial_logit 100)
+my future = [["x"],["0"],["NA"],["1"]]
+if m.converged:
+    say: s.predict_on m future
+    say: s.probabilities_on m future
+```
+
+`m` の確率の列は指定した ID 順で A、B、C に対応する。予測対象は 0、2 行目、
+最も確率の高いラベルは順に A、C となる。0 行目で A の確率は約 0.5。
+`s.levels` では A が 2 番目なので、確率を読むときには返り値の `levels` を使う。
+
+- `label_frame response xs groups table` は [表からのモデル構築](model_data.md)と同じ列の指定を受け取る。
+  `contrasted_label_frame` では最初の引数に対比を作る関数を追加する。
+  `label_sample` の `levels` は応答のラベル、`y` は対応する ID、`indices` は元の行番号。
+  空欄と `NA` は欠測で、水準は少なくとも 2 個必要になる。
+- `fit_labels estimator s`（`s.fit estimator`）は初出順の ID を使う。
+  `fit_category_order ids estimator s`（`s.fit_in ids estimator`）では全 ID を一度ずつ指定する。
+  順序回帰では意味のある順、例えば低い評価から高い評価の順にする。
+- `label_predictions m s table`（`s.predict_on m table`）は `indices`、`ids` と予測ラベル `values` を返す。
+  `label_probabilities m s table`（`s.probabilities_on m table`）は `indices`、列のラベル `levels`、
+  確率の行列 `values` を返す。いずれも `m` の学習に使った `s` と組み合わせる。
+  これらの関数と同名のメソッドは `std::stats::methods` の `LabelResponses` から使える。

@@ -84,7 +84,7 @@ from check_resampling import (
     exact_allocations,
     sampling_designs,
 )
-from check_responses import discrete_frames, r_discrete_frames
+from check_responses import discrete_frames, label_frames, r_discrete_frames
 from check_robust_regression import (
     r_robust_regression,
     robust_models,
@@ -131,6 +131,7 @@ def main():
     design_matrices(suite)
     frame_matrices(suite)
     discrete_frames(suite)
+    label_frames(suite)
     robust_models(suite)
     nonlinear_models(suite)
     numerical_integration(suite)

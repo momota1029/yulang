@@ -1079,6 +1079,16 @@ pub role CountResponses 'data:
 
 impl CountResponses 'data
 
+pub role LabelResponses 'data:
+    pub data.label_frame y xs groups = label_frame y xs groups data
+    pub data.contrasted_label_frame coding y xs groups = contrasted_label_frame coding y xs groups data
+    pub data.fit_labels estimator = fit_labels estimator data
+    pub data.fit_category_order ids estimator = fit_category_order ids estimator data
+    pub data.label_predictions model table = label_predictions model data table
+    pub data.label_probabilities model table = label_probabilities model data table
+
+impl LabelResponses 'data
+
 pub role RobustRegression 'data:
     pub data.huber_loss cutoff fitted = huber_loss cutoff data fitted
     pub data.huber_weights cutoff = huber_weights cutoff data
