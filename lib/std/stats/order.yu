@@ -67,10 +67,7 @@ our quantile_sorted(p: float, xs: list float) =
     my a = xs[$lo]
     my t = h-$lo
     if t == 0.0: a
-    else:
-        my b = xs[$lo+1]
-        if a < 0.0 and b > 0.0: (1.0-t)*a+t*b
-        else: a+t*(b-a)
+    else: interpolate_value a xs[$lo+1] t
 
 pub quantile p xs = quantile_sorted p: sorted xs
 pub quantiles(ps: list float, xs: list float) =

@@ -11,17 +11,21 @@ pub delimited(separator: str, text: str) =
     my table =
         if body.contains "\"": quoted_rows separator body
         else: simple_rows separator body
+    check_table table
+    table
+
+our check_table(table: list (list str)) =
     my n = builtin::length table
     if n == 0: builtin::abort "stats: missing column names"
     my names = table[0]
     my width = builtin::length names
+    if width == 0: builtin::abort "stats: missing column names"
     for i in 0..<width:
         if names[i] == "": builtin::abort "stats: empty column name"
         for j in 0..<i:
             if names[i] == names[j]: builtin::abort "stats: duplicate column name"
     for i in 1..<n:
         if not (builtin::length table[i] == width): builtin::abort "stats: ragged table at row %{i}"
-    table
 
 my simple_rows(separator: str, text: str) =
     my start: list (list str) = []
@@ -82,15 +86,21 @@ my quoted_rows(separator: str, text: str) =
     if $inside: builtin::abort "stats: unterminated quoted field"
     $rows
 
-pub column(name: str, table: list (list str)) =
+our column_index(name: str, table: list (list str)) =
     if builtin::length table == 0: builtin::abort "stats: missing column names"
     my names = table[0]
     my $pos = -1
     for j in 0..<builtin::length names:
         if names[j] == name: &pos = j
     if $pos < 0: builtin::abort "stats: unknown column %{name}"
-    my take a i = a+[table[i][$pos]]
+    $pos
+
+pub column(name: str, table: list (list str)) =
+    my pos = column_index name table
+    my take a i = a+[table[i][pos]]
     (1..<builtin::length table).fold [] take
+
+our is_missing(s: str) = s == "" or s == "NA"
 
 // Blank and NA cells are missing. Zero is only a placeholder at those
 // positions. Malformed values are errors even in partially missing rows.
@@ -98,7 +108,7 @@ pub numeric_column name table =
     my fields = column name table
     my append (values,present) i =
         my s = fields[i]
-        if s == "" or s == "NA": (values+[0.0],present+[false])
+        if is_missing s: (values+[0.0],present+[false])
         else: (values+[parse_number s name i],present+[true])
     my (xs,mask) = (0..<builtin::length fields).fold ([],[]) append
     {values:xs, present:mask}

@@ -136,7 +136,55 @@ def cases():
     compare("ar", "forecast_ar", "4")
     compare("survival", "median_survival")
     compare("survival", "survival_at", after="3.0")
-    return [(DATA, checks[:split]), (DATA + MODELS, checks[split:])]
+    batches = [(DATA, checks[:split]), (DATA + MODELS, checks[split:])]
+    checks = []
+    setup = (
+        DATA
+        + """
+my table = [["id","n"],["A","1"],["B",""],["B","3"]]
+my lookup = [["id","label"],["B","blue"],["C","tan"]]
+my long = pivot_longer ["x"] "name" "value" raw
+my column_n = numeric_column "n" table
+my model = fit_imputer median ["n"] table
+my folds = [0,1,2,0,1,2]
+my train_model a b c = predict(lm a b,c)
+"""
+    )
+    compare("raw", "data_rows")
+    compare("raw", "select_columns", '["y","x"]')
+    compare("raw", "rename_column", '"x" "z"')
+    compare("raw", "with_column", '"z" ["3","5"]')
+    compare("table", "filter_rows", "[false,true,false]")
+    compare("table", "take_rows", "[2,0]")
+    compare("raw", "sort_rows", '"y"')
+    compare("table", "drop_missing", '["n"]')
+    compare("table", "distinct_rows", '["id"]')
+    compare("raw", "bind_rows", after="raw")
+    compare("raw", "bind_columns", after="lookup")
+    checks.append(
+        ("format_delimited", 'raw.format_delimited(",").len', '(format_delimited "," raw).len')
+    )
+    compare("g", "match_keys", '["C","A"]')
+    for name in ["inner_join", "left_join", "full_join", "semi_join", "anti_join"]:
+        checks.append((name, f'table.{name} "id" lookup', f'{name} "id" table lookup'))
+    compare("raw", "pivot_longer", '["x"] "name" "value"')
+    compare("long", "pivot_wider", '"x" "name" "value"')
+    compare("table", "complete_rows", '["n"]')
+    compare("table", "fit_imputer", 'median ["n"]')
+    compare("model", "impute_rows", after="table")
+    compare(
+        "column_n",
+        "observed missing_count impute_mean impute_median forward_fill backward_fill interpolate_missing",
+    )
+    compare("column_n", "replace_missing", "7.0")
+    compare("folds", "fold_indices", "1")
+    compare("g", "stratified_folds group_folds", "17 3")
+    compare("rows", "cross_predict", "folds train_model", "y")
+    compare("rows", "cross_validate", "folds train_model rmse", "y")
+    compare("x", "fold_scores", "folds rmse", "y")
+    batches.append((setup, checks))
+
+    return batches
 
 
 def run(binary, program, checks):

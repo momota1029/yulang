@@ -73,6 +73,10 @@ my x = meter {raw:[25,15,20], scale:0.1}
 say (x.stream_summary.mean, x.observations.median)
 ```
 
+## 分析の手順
+
+- [表の結合・縦横変換・欠損補完・交差検証](preparation.md) ― `frame`、`missing`、`validation`
+
 ## Python や R の処理を探す
 
 表の右端は `std::stats` に続けるモジュール名。例えば `group` は `use std::stats::group::*` で開く。
@@ -93,7 +97,7 @@ say (x.stream_summary.mean, x.observations.median)
 
 ## 動く例
 
-リポジトリ直下で実行する。最初の 9 本はファイル入力を使わず、同じ版の Playground でも動く。
+リポジトリ直下で実行する。ファイル入力を使わない例は同じ版の Playground でも動く。
 
 ```sh
 cargo build --locked --release -p yu-core --features syntax --bin yulang
@@ -106,6 +110,7 @@ target/release/yulang run examples/stats/time_series.yu
 target/release/yulang run examples/stats/small_samples.yu
 target/release/yulang run examples/stats/methods.yu
 target/release/yulang run examples/stats/laws.yu
+target/release/yulang run examples/stats/preparation.yu
 target/release/yulang run examples/stats/fit.yu
 ```
 
@@ -120,6 +125,7 @@ target/release/yulang run examples/stats/fit.yu
 | [小標本](small_samples.yu) | 対応を保ったブートストラップ、正確検定、並べ替え検定を目的に応じて使い分ける |
 | [自作の計測器](methods.yu) | 自作の型から値を取り出し、移動平均と回帰予測を求める |
 | [分布の再利用](laws.yu) | 正規分布の右裾、ポアソン乱数の続き、自作分布のシミュレーションを扱う |
+| [店舗別の評価](preparation.yu) | 店舗表を結合し、訓練店舗の価格の中央値で欠損を補って別の店舗を予測する |
 | [学習と予測](fit.yu) | [16 行の訓練表](../fit-train.csv)と[別の評価表](../fit-test.csv)を読み、重回帰とロジスティック回帰を評価する。RMSE は 1、正解率は 0.75 |
 | [大気の観測](airquality.yu) | 5〜8 月のデータから 9 月のオゾン濃度を予測する。以下の手順で R から CSV を書き出す |
 

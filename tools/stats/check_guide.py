@@ -10,7 +10,7 @@ ROOT = Path("lib/std/stats.yu")
 
 
 def verify(binary):
-    guide = GUIDE.read_text(encoding="utf-8")
+    guide = "\n".join(p.read_text(encoding="utf-8") for p in sorted(GUIDE.parent.glob("*.md")))
     sources = [ROOT, *sorted(ROOT.with_suffix("").glob("*.yu"))]
     names = []
     types = []

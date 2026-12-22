@@ -1,0 +1,135 @@
+// Row positions are shared by features, outcomes and any grouping columns.
+// The random operations return the seed for the next split.
+use std::stats::*
+use std::stats::group::*
+use std::stats::numeric::*
+use std::stats::sample::*
+
+pub train_test_split(seed: int, test_size: int, n: int) =
+    if test_size < 1 or not (test_size < n): builtin::abort "stats: invalid test size"
+    my draw = sample_indices seed test_size n
+    my $chosen = (0..<n).fold [] (\a _ -> a+[false])
+    for i in draw.values: &chosen[i] = true
+    my ids = partition n: \i -> $chosen[i]
+    {seed:draw.seed, train:ids.train, test:ids.test}
+
+pub fold_indices(fold: int, ids: list int) =
+    if fold < 0: builtin::abort "stats: negative fold"
+    my n = builtin::length ids
+    for id in ids:
+        if id < 0: builtin::abort "stats: negative fold"
+    my split = partition n: \i -> ids[i] == fold
+    if builtin::length split.test == 0 or builtin::length split.train == 0:
+        builtin::abort "stats: empty training or test fold"
+    split
+
+my partition n held_out =
+    my step (train,test) i =
+        if held_out i: (train,test+[i])
+        else: (train+[i],test)
+    my (train,test) = (0..<n).fold ([],[]) step
+    {train:train, test:test}
+
+// Number the shuffled positions within each stratum, continuing the
+// round-robin across stratum boundaries to balance total fold sizes too.
+pub stratified_folds(seed: int, k: int, strata: list str) =
+    my n = builtin::length strata
+    if k < 2 or k > n: builtin::abort "stats: invalid stratified fold count"
+    my f = factor strata
+    my g = builtin::length f.levels
+    my $offsets = int_zeros g
+    for c in f.codes: &offsets[c] = $offsets[c]+1
+    my $start = 0
+    for c in 0..<g:
+        my size = $offsets[c]
+        &offsets[c] = $start
+        &start = $start+size
+    my order = sample_indices seed n n
+    my $out = int_zeros n
+    for i in order.values:
+        my c = f.codes[i]
+        &out[i] = builtin::int_mod($offsets[c],k)
+        &offsets[c] = $offsets[c]+1
+    {seed:order.seed, values:$out}
+
+// A group never straddles train and test. Place the largest groups first
+// in the least occupied fold. Shuffle to break equal-size group ties.
+pub group_folds(seed: int, k: int, keys: list str) =
+    my f = factor keys
+    my g = builtin::length f.levels
+    if k < 2 or k > g: builtin::abort "stats: need at least one group per fold"
+    my $sizes = int_zeros g
+    for c in f.codes: &sizes[c] = $sizes[c]+1
+    my draw = sample_indices seed g g
+    my priority = order: draw.values.map: \c -> -1.0*$sizes[c]
+    my $loads = int_zeros k
+    my $assigned = int_zeros g
+    for pos in priority:
+        my c = draw.values[pos]
+        my $slot = 0
+        for j in 1..<k:
+            if $loads[j] < $loads[$slot]: &slot = j
+        &assigned[c] = $slot
+        &loads[$slot] = $loads[$slot]+$sizes[c]
+    {seed:draw.seed, values:gather f.codes $assigned}
+
+my int_zeros n = (0..<n).fold [] (\a _ -> a+[0])
+
+// Expanding windows end before the gap. Each test window has the requested
+// width, and the last one ends at n. No random state is consumed.
+pub time_splits(k: int, width: int, gap: int, n: int) =
+    my start = n-k*width
+    if k < 1 or width < 1 or gap < 0 or not (start > gap):
+        builtin::abort "stats: invalid time split"
+    my empty: list (list int) = []
+    my positions lo hi = (lo..<hi).fold [] (\a i -> a+[i])
+    my step (train,test) i =
+        my cut = start+i*width
+        (train+[positions 0: cut-gap],test+[positions cut: cut+width])
+    my (train,test) = (0..<k).fold (empty,empty) step
+    {train:train, test:test}
+
+my fold_count(ids: list int) =
+    my n = builtin::length ids
+    my $k = 0
+    for id in ids:
+        if id < 0 or not (id < n): builtin::abort "stats: fold index out of bounds"
+        if not (id < $k): &k = id+1
+    if $k < 2: builtin::abort "stats: expected at least two folds"
+    my $sizes = int_zeros $k
+    for id in ids: &sizes[id] = $sizes[id]+1
+    for size in $sizes:
+        if size == 0: builtin::abort "stats: missing fold index"
+    $k
+
+// fit_predict receives only the training labels. Preprocessing that learns
+// from the rows belongs inside this callback, before predicting the test set.
+pub cross_predict(ids: list int, fit_predict, rows: list 'a, y: list float) =
+    my k = fold_count ids
+    my n = same_length ids y
+    my size = same_length rows y
+    check_values y
+    my $out = (0..<n).fold [] (\a _ -> a+[0.0])
+    for fold in 0..<k:
+        my split = fold_indices fold ids
+        my train = split.train
+        my test = split.test
+        my fitted = fit_predict(gather train rows,gather train y,gather test rows)
+        my count = same_length fitted test
+        check_values fitted
+        for j in 0..<count: &out[test[j]] = fitted[j]
+    $out
+
+pub fold_scores(ids: list int, score, y: list float, fitted: list float) =
+    my k = fold_count ids
+    my n = same_length ids y
+    my size = same_length fitted y
+    my add a fold =
+        my test = (fold_indices fold ids).test
+        a+[score(gather test y,gather test fitted)]
+    (0..<k).fold [] add
+
+pub cross_validate ids fit_predict score rows y =
+    my fitted = cross_predict ids fit_predict rows y
+    my scores = fold_scores ids score y fitted
+    {predictions:fitted, scores:scores, mean:mean scores, sd:sd scores}

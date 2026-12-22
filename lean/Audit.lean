@@ -2724,6 +2724,11 @@ run_cmd do
 #print axioms Yulang.Statistics.Methods.stream
 #print axioms Yulang.Statistics.Methods.inverse
 #print axioms Yulang.Statistics.Methods.continueDraw
+#print axioms Yulang.Statistics.Tables.join_eq
+#print axioms Yulang.Statistics.Tables.observed
+#print axioms Yulang.Statistics.Tables.train_only
+#print axioms Yulang.Statistics.Tables.holdout
+#print axioms Yulang.Statistics.Tables.cycle
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

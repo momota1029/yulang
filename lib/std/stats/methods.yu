@@ -4,9 +4,11 @@ use std::stats::*
 use std::stats::adjust::*
 use std::stats::exact::*
 use std::stats::forecast::*
+use std::stats::frame::*
 use std::stats::group::*
 use std::stats::infer::*
 use std::stats::metrics::*
+use std::stats::missing::*
 use std::stats::model::*
 use std::stats::multivariate::*
 use std::stats::report::*
@@ -15,6 +17,7 @@ use std::stats::sample::*
 use std::stats::series::*
 use std::stats::survival::*
 use std::stats::table::*
+use std::stats::validation::*
 
 // A user-defined source exposes exactly two operations. Indices are
 // zero-based and the half-open range is empty for nobs = 0.
@@ -235,3 +238,52 @@ pub role Evaluation 'truth:
     pub truth.average_precision scores = average_precision truth scores
 
 impl Evaluation 'truth
+
+pub role TableOperations 't:
+    pub t.data_rows = data_rows t
+    pub t.select_columns names = select_columns names t
+    pub t.rename_column old name = rename_column old name t
+    pub t.with_column name values = with_column name values t
+    pub t.filter_rows mask = filter_rows mask t
+    pub t.take_rows indices = take_rows indices t
+    pub t.sort_rows name = sort_rows name t
+    pub t.drop_missing names = drop_missing names t
+    pub t.distinct_rows names = distinct_rows names t
+    pub t.bind_rows other = bind_rows t other
+    pub t.bind_columns other = bind_columns t other
+    pub t.format_delimited separator = format_delimited separator t
+    pub t.match_keys reference = match_keys reference t
+    pub t.inner_join key other = inner_join key t other
+    pub t.left_join key other = left_join key t other
+    pub t.full_join key other = full_join key t other
+    pub t.semi_join key other = semi_join key t other
+    pub t.anti_join key other = anti_join key t other
+    pub t.pivot_longer ids key value = pivot_longer ids key value t
+    pub t.pivot_wider id key value = pivot_wider id key value t
+    pub t.complete_rows names = complete_rows names t
+    pub t.fit_imputer stat names = fit_imputer stat names t
+    pub t.impute_rows data = impute_rows t data
+
+impl TableOperations 't
+
+pub role MissingValues 'col:
+    pub col.observed = observed col
+    pub col.missing_count = missing_count col
+    pub col.replace_missing value = replace_missing value col
+    pub col.impute_mean = impute_mean col
+    pub col.impute_median = impute_median col
+    pub col.forward_fill = forward_fill col
+    pub col.backward_fill = backward_fill col
+    pub col.interpolate_missing = interpolate_missing col
+
+impl MissingValues 'col
+
+pub role Validation 'xs:
+    pub xs.fold_indices fold = fold_indices fold xs
+    pub xs.stratified_folds seed k = stratified_folds seed k xs
+    pub xs.group_folds seed k = group_folds seed k xs
+    pub xs.cross_predict ids fit_predict y = cross_predict ids fit_predict xs y
+    pub xs.cross_validate ids fit_predict score y = cross_validate ids fit_predict score xs y
+    pub xs.fold_scores ids score fitted = fold_scores ids score xs fitted
+
+impl Validation 'xs

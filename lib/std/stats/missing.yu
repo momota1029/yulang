@@ -1,0 +1,97 @@
+// Numeric columns use {values, present}. Never inspect the placeholder
+// to decide whether a row is observed.
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::table::*
+
+pub missing_count col =
+    my n = same_length col.present col.values
+    col.present.fold 0: \k p -> if p: k else: k+1
+
+pub observed col = select col.present col.values
+pub replace_missing value col = fill_missing value col.present col.values
+pub impute_mean col = replace_missing(mean(observed col),col)
+pub impute_median col = replace_missing(median(observed col),col)
+
+// Keep unresolved boundary gaps marked as missing. These operations
+// return columns again, so the caller can compose filling policies.
+pub forward_fill col = propagate true col.present col.values
+pub backward_fill col = propagate false col.present col.values
+pub interpolate_missing col = interior col.present col.values
+
+my propagate(forward: bool, present: list bool, values: list float) =
+    my n = same_length present values
+    my $mask = present
+    my $out = values
+    my $known = -1
+    for j in 0..<n:
+        my i = if forward: j else: n-j-1
+        if present[i]:
+            &known = i
+            next
+        if $known > -1:
+            &out[i] = values[$known]
+            &mask[i] = true
+    {values:$out, present:$mask}
+
+my interior(present: list bool, values: list float) =
+    my n = same_length present values
+    my $mask = present
+    my $out = values
+    my $lo = -1
+    for hi in 0..<n:
+        if present[hi]:
+            if $lo > -1:
+                for j in ($lo+1)..<hi:
+                    my t = 1.0*(j-$lo)/(hi-$lo)
+                    &out[j] = interpolate_value values[$lo] values[hi] t
+                    &mask[j] = true
+            &lo = hi
+    {values:$out, present:$mask}
+
+// Keep the source positions so other columns (outcomes, groups, dates)
+// can be aligned without interpreting their contents.
+pub complete_rows names table =
+    my block = numeric_block names table
+    my mask = complete_cases block.masks
+    my take a i = if mask[i]: a+[i] else: a
+    my ids = (0..<builtin::length mask).fold [] take
+    {indices:ids, rows:assemble ids block.columns}
+
+pub fit_imputer(stat: list float -> float, names: list str, table: list (list str)) =
+    check_table table
+    check_table [names]
+    my estimate name =
+        my xs = observed: numeric_column name table
+        if builtin::length xs == 0: builtin::abort "stats: no observations in %{name}"
+        stat xs
+    my fill = names.map estimate
+    check_values fill
+    {names:names, fill:fill}
+
+pub impute_rows fit table =
+    my block = numeric_block fit.names table
+    my p = same_length fit.names fit.fill
+    check_values fit.fill
+    my add a j = a+[fill_missing fit.fill[j] block.masks[j] block.columns[j]]
+    my columns = (0..<p).fold empty_matrix add
+    my n = builtin::length table - 1
+    my ids = (0..<n).fold [] (\a i -> a+[i])
+    assemble ids columns
+
+my empty_matrix: list (list float) = []
+
+my numeric_block(names: list str, table: list (list str)) =
+    check_table table
+    check_table [names]
+    my $columns: list (list float) = []
+    my $masks: list (list bool) = []
+    for name in names:
+        my col = numeric_column name table
+        &columns = $columns+[col.values]
+        &masks = $masks+[col.present]
+    {columns:$columns, masks:$masks}
+
+my assemble(ids: list int, columns: list (list float)) =
+    my row i = columns.map: \xs -> xs[i]
+    ids.map row

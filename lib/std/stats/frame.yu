@@ -1,0 +1,216 @@
+// A raw table includes its header. Public row numbers, masks and column
+// values refer to data rows only, with index 0 just after the header.
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::table::*
+use std::stats::group::*
+
+pub data_rows table =
+    check_table table
+    body_rows table
+
+pub select_columns(names: list str, table: list (list str)) =
+    check_table table
+    my ids = column_indices names table
+    table.map: \row -> gather ids row
+
+pub rename_column(old: str, name: str, table: list (list str)) =
+    check_table table
+    my j = column_index old table
+    my $names = table[0]
+    &names[j] = name
+    check_table [$names]
+    [$names]+body_rows table
+
+// Replace at the current position or append on the right.
+pub with_column(name: str, values: list str, table: list (list str)) =
+    check_table table
+    if name == "": builtin::abort "stats: empty column name"
+    my cells = [name]+values
+    my n = same_length table cells
+    my $slot = -1
+    for j in 0..<builtin::length table[0]:
+        if table[0][j] == name: &slot = j
+    my append out i =
+        if $slot < 0: out+[table[i]+[cells[i]]]
+        else:
+            my $row = table[i]
+            &row[$slot] = cells[i]
+            out+[$row]
+    (0..<n).fold empty_table append
+
+pub filter_rows(mask: list bool, table: list (list str)) =
+    check_table table
+    [table[0]] + select(mask,body_rows table)
+
+pub take_rows(ids: list int, table: list (list str)) =
+    check_table table
+    [table[0]] + gather(ids,body_rows table)
+
+pub sort_rows(name: str, table: list (list str)) =
+    check_table table
+    my ids = order: required_column name table
+    [table[0]] + gather(ids,body_rows table)
+
+pub drop_missing(names: list str, table: list (list str)) =
+    check_table table
+    my ids = column_indices names table
+    my keep row = ids.fold true: \ok j -> ok and not is_missing row[j]
+    my append out row = if keep row: out+[row] else: out
+    (body_rows table).fold [table[0]] append
+
+pub distinct_rows(names: list str, table: list (list str)) =
+    check_table table
+    my ids = column_indices names table
+    my rows = body_rows table
+    // Quoted CSV encoding is injective even for keys containing commas.
+    my keys = rows.map: \row -> (ids.map: \j -> quote_cell row[j]).join ","
+    my codes = (factor keys).codes
+    my $out = [table[0]]
+    for i in 0..<builtin::length keys:
+        if codes[i]+1 == builtin::length $out: &out = $out+[rows[i]]
+    $out
+
+pub bind_rows(left: list (list str), right: list (list str)) =
+    check_table left
+    check_table right
+    my n = same_length left[0] right[0]
+    my ids = column_indices left[0] right
+    my aligned = (body_rows right).map: \row -> gather ids row
+    left+aligned
+
+pub bind_columns(left: list (list str), right: list (list str)) =
+    check_table left
+    check_table right
+    check_table [left[0]+right[0]]
+    my n = same_length left right
+    (0..<n).fold empty_table: \a i -> a+[left[i]+right[i]]
+
+pub format_delimited(separator: str, table: list (list str)) =
+    check_table table
+    my bytes = std::text::str::to_bytes separator
+    if not (bytes.len == 1) or separator == "\"" or separator == "\r" or separator == "\n":
+        builtin::abort "stats: expected a single ASCII field separator"
+    my line(row: list str) = (row.map quote_cell).join separator
+    (table.map line).join "\n" + "\n"
+
+my quote_cell(s: str) =
+    my quote = "\""
+    my pieces = s.split quote
+    quote + pieces.join(quote+quote) + quote
+
+my empty_table: list (list str) = []
+
+my body_rows(table: list (list str)) =
+    (1..<builtin::length table).fold empty_table: \a i -> a+[table[i]]
+
+my column_indices(names: list str, table: list (list str)) =
+    check_table [names]
+    names.map: \name -> column_index name table
+
+// Build a linked list of right positions per key. Insert from the end so
+// that every lookup returns the original right order, including duplicates.
+my index_keys(queries: list str, reference: list str) =
+    my n = builtin::length queries
+    my m = builtin::length reference
+    my f = factor: queries+reference
+    my $heads = (0..<builtin::length f.levels).fold [] (\a _ -> a+[-1])
+    my $links = (0..<m).fold [] (\a _ -> a+[-1])
+    for step in 0..<m:
+        my j = m-1-step
+        my code = f.codes[n+j]
+        &links[j] = $heads[code]
+        &heads[code] = j
+    my first = (0..<n).fold [] (\a i -> a+[$heads[f.codes[i]]])
+    {starts:first, links:$links}
+
+// First matching positions, or -1 for absent keys. gather rejects -1.
+pub match_keys reference queries = (index_keys queries reference).starts
+
+pub inner_join key left right = join_tables false false key left right
+pub left_join key left right = join_tables true false key left right
+pub full_join key left right = join_tables true true key left right
+pub semi_join key left right = filter_join true key left right
+pub anti_join key left right = filter_join false key left right
+
+my filter_join matched key left right =
+    check_table left
+    check_table right
+    my index = index_keys(column key left,column key right)
+    my add out i =
+        my found = not (index.starts[i] < 0)
+        if found == matched: out+[left[i+1]] else: out
+    (0..<builtin::length index.starts).fold [left[0]] add
+
+my join_tables keep_left keep_right key left right =
+    check_table left
+    check_table right
+    my l = column_index key left
+    my r = column_index key right
+    my index = index_keys(column key left,column key right)
+    my m = builtin::length right - 1
+    my skip a j = if j == r: a else: a+[j]
+    my ids = (0..<builtin::length right[0]).fold [] skip
+    my rhs = right.map: \row -> gather ids row
+    my header = left[0]+rhs[0]
+    check_table [header]
+    my blank width = (0..<width).fold [] (\a _ -> a+[""])
+    my empty_right = blank: builtin::length ids
+    my $out = [header]
+    my $used = (0..<m).fold [] (\a _ -> a+[false])
+    for i in 0..<builtin::length index.starts:
+        my $j = index.starts[i]
+        if $j < 0 and keep_left: &out = $out+[left[i+1]+empty_right]
+        for _ in 0..<m:
+            if $j < 0: last
+            &out = $out+[left[i+1]+rhs[$j+1]]
+            &used[$j] = true
+            &j = index.links[$j]
+    if keep_right:
+        my empty_left = blank: builtin::length left[0]
+        for j in 0..<m:
+            if not $used[j]:
+                my $row = empty_left
+                &row[l] = right[j+1][r]
+                &out = $out+[$row+rhs[j+1]]
+    $out
+
+// Keep identifier columns in the requested order, then stack all other
+// columns, varying the source column fastest within each input row.
+pub pivot_longer(identifiers: list str, key: str, value: str, table: list (list str)) =
+    check_table table
+    my header = identifiers+[key,value]
+    check_table [header]
+    my ids = column_indices identifiers table
+    my width = builtin::length table[0]
+    my $keep = (0..<width).fold [] (\a _ -> a+[false])
+    for j in ids: &keep[j] = true
+    if builtin::length ids == width: builtin::abort "stats: no measurement columns"
+    my $out = [header]
+    for row in body_rows table:
+        my id = gather ids row
+        for j in 0..<width:
+            if not $keep[j]: &out = $out+[id+[table[0][j],row[j]]]
+    $out
+
+// One cell per identifier/key pair. A second write is ambiguous even if
+// the first value is an empty string. Unwritten cells stay empty.
+pub pivot_wider(id: str, key: str, value: str, table: list (list str)) =
+    check_table table
+    check_table [[id,key,value]]
+    my ids = factor: column id table
+    my keys = factor: column key table
+    my cells = column value table
+    my header = [id]+keys.levels
+    check_table [header]
+    my n = builtin::length ids.levels
+    my p = builtin::length keys.levels
+    my $written = (0..<(n*p)).fold [] (\a _ -> a+[false])
+    my $data = (0..<(n*p)).fold [] (\a _ -> a+[""])
+    for i in 0..<builtin::length cells:
+        my slot = p*ids.codes[i]+keys.codes[i]
+        if $written[slot]: builtin::abort "stats: duplicate pivot cell"
+        &written[slot] = true
+        &data[slot] = cells[i]
+    my row i = (0..<p).fold [ids.levels[i]] (\a j -> a+[$data[i*p+j]])
+    (0..<n).fold [header]: \out i -> out+[row i]

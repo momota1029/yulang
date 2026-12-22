@@ -1,7 +1,7 @@
 """Compare the Yulang CLI with Python and R using deterministic inputs.
 
 Run from the repository root with a release CLI. The basic checks require
-NumPy and SciPy. Options add statsmodels, Rscript and distribution grids.
+NumPy and SciPy. Options add pandas, scikit-learn, statsmodels, Rscript and distribution grids.
 """
 
 import argparse
@@ -20,6 +20,7 @@ from check_distributions import (
 )
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
 from check_models import air_quality, clustering, models, poisson, reports, time_series
+from check_preparation import imputation, partitions, tables
 
 
 def main():
@@ -32,9 +33,16 @@ def main():
         help="Check a wider range of continuous and discrete distribution parameters",
     )
     parser.add_argument("--statsmodels", action="store_true", help="Also compare with statsmodels")
+    parser.add_argument(
+        "--sklearn", action="store_true", help="Also compare with pandas and scikit-learn"
+    )
     args = parser.parse_args()
     suite = Suite(args.binary.resolve())
     summaries(suite)
+    partitions(suite)
+    if args.sklearn:
+        tables(suite)
+        imputation(suite)
     distributions(suite, args.r)
     frozen_laws(suite)
     inference(suite, args.r)
@@ -55,7 +63,7 @@ def main():
         distribution_grid(suite)
         discrete_grid(suite)
     print(
-        f"{suite.count} comparisons passed (R: {args.r}, statsmodels: {args.statsmodels}, grid: {args.grid})"
+        f"{suite.count} comparisons passed (R: {args.r}, sklearn: {args.sklearn}, statsmodels: {args.statsmodels}, grid: {args.grid})"
     )
 
 

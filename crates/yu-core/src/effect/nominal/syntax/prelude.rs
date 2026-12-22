@@ -148,11 +148,13 @@ impl ScriptModule {
         ("std::stats::dist", Self::StatsDist),
         ("std::stats::exact", Self::StatsExact),
         ("std::stats::forecast", Self::StatsForecast),
+        ("std::stats::frame", Self::StatsFrame),
         ("std::stats::group", Self::StatsGroup),
         ("std::stats::infer", Self::StatsInfer),
         ("std::stats::laws", Self::StatsLaws),
         ("std::stats::methods", Self::StatsMethods),
         ("std::stats::metrics", Self::StatsMetrics),
+        ("std::stats::missing", Self::StatsMissing),
         ("std::stats::model", Self::StatsModel),
         ("std::stats::multivariate", Self::StatsMultivariate),
         ("std::stats::numeric", Self::StatsNumeric),
@@ -164,6 +166,7 @@ impl ScriptModule {
         ("std::stats::special", Self::StatsSpecial),
         ("std::stats::survival", Self::StatsSurvival),
         ("std::stats::table", Self::StatsTable),
+        ("std::stats::validation", Self::StatsValidation),
     ];
     pub fn resolve(path: &str) -> Option<Self> {
         Self::MODULES

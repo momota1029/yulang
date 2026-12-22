@@ -1,0 +1,26 @@
+// Join the store lookup before splitting. Each fold estimates imputation
+// values from its own training rows, including when the input is raw text.
+use std::stats::*
+use std::stats::methods::*
+use std::stats::metrics::*
+use std::stats::table::*
+
+my sales = delimited "," "shop,price,sold\nA,1,9\nB,2,7\nA,,6\nC,4,4\nA,3,5\nB,5,3\nC,NA,5\nB,6,1\nC,2,8"
+my shops = delimited "," "shop,district\nA,north\nB,south\nC,south"
+my data = sales.left_join "shop" shops
+my y = data.required_column "sold"
+say: y.summarize_by mean: data.column "district"
+my x = data.numeric_column "price"
+say (x.missing_count, x.observed.median, x.interpolate_missing.values)
+
+my folds = (data.column "shop").group_folds 31 3
+my features = ["price"]
+my rows = (data.select_columns features).data_rows
+my fit_predict train labels test =
+    my training = [features]+train
+    my imputer = training.fit_imputer median features
+    my model = (imputer.impute_rows training).lm labels
+    model.predict: imputer.impute_rows: [features]+test
+my score = rows.cross_validate folds.values fit_predict rmse y
+say (folds.values, score.scores, score.mean)
+say: y.rmse score.predictions
