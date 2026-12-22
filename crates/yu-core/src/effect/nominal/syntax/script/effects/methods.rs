@@ -282,7 +282,7 @@ impl Driver<'_> {
             .map(|q| catalog.ops[q.operation].mark.parent);
         // A default that can request the operation need not run in
         // this particular instance. Keep the SCC's chosen method.
-        let selected = if let Some(&id) = self.method_plans.get(site) {
+        let selected = if let Some(&id) = self.decisions.method_plans.get(site) {
             id
         } else {
             match catalog.methods.scope.resolve(name, Some(&[]), visible) {

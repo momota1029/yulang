@@ -115,7 +115,7 @@ impl Source<'_, '_> {
         // Catalog parents count up from zero. Local handlers use the
         // opposite end of the space, keyed by the binder, not its name.
         let parent = {
-            let mut keys = self.d.reference_keys.borrow_mut();
+            let mut keys = self.d.decisions.reference_keys.borrow_mut();
             let fresh = u64::MAX - keys.len() as u64;
             *keys.entry(head.clone()).or_insert(fresh)
         };

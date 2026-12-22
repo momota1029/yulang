@@ -43,7 +43,6 @@ pub(in super::super) struct Store {
     pub(in super::super) values: HashMap<String, Arc<Scheme>>,
     pending: Option<(Node, Vec<String>, Arc<Scheme>)>,
     slots: Option<dictionaries::Pending>,
-    pub(super) lambdas: HashMap<Node, Arc<graph::representations::Bindings>>,
     prefixes: HashMap<partial::PrefixKey, partial::CachedPrefix>,
     interfaces: HashMap<flat::Interface, Arc<Scheme>>,
     uses: Vec<Arc<Scheme>>,

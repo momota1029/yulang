@@ -23,24 +23,13 @@ impl Prelude {
             globals: Env::default(),
             missed_slot: Default::default(),
             with_plans: Default::default(),
-            local_groups: Default::default(),
-            call_plans: Default::default(),
+            decisions: Default::default(),
             parameters: Default::default(),
             scalar_calls: Default::default(),
             records: Default::default(),
             chains: Default::default(),
             strings: Default::default(),
             statements: Default::default(),
-            field_checks: Default::default(),
-            reference_checks: Default::default(),
-            float_cells: Default::default(),
-            column_plans: Default::default(),
-            buffered_plans: Default::default(),
-            method_plans: Default::default(),
-            representations: Default::default(),
-            representation_calls: Default::default(),
-            display_plans: Default::default(),
-            keyed_plans: Default::default(),
             evidence: None,
             render_code: None,
             shapes: HashMap::new(),
@@ -51,7 +40,6 @@ impl Prelude {
             depth: 0,
             region: Rc::new(()),
             next_cell: 0,
-            reference_keys: Default::default(),
             weak: Default::default(),
             stored: Default::default(),
             effects: Default::default(),
@@ -162,7 +150,7 @@ impl Prelude {
                 d.effects.catalog = prefix.catalog.clone();
                 d.methods = prefix.methods.clone();
                 d.bundled = prefix.bundled.standard_exports();
-                d.display_plans = prefix.display.clone();
+                d.decisions.display_plans = prefix.display.clone();
                 d.junction = prefix.junction.clone();
                 Some(d)
             })
@@ -185,7 +173,7 @@ impl Prelude {
                     catalog: d.effects.catalog.clone(),
                     methods: d.methods.clone(),
                     bundled: d.bundled.standard_exports(),
-                    display: d.display_plans.clone(),
+                    display: d.decisions.display_plans.clone(),
                     junction: d.junction.clone(),
                 });
             });
@@ -204,17 +192,17 @@ impl Driver<'_> {
         self.cells.is_empty()
             && self.steps.is_empty()
             && !self.stored.active()
-            && self.local_groups.is_empty()
-            && self.call_plans.is_empty()
-            && self.field_checks.is_empty()
-            && self.reference_checks.is_empty()
-            && self.float_cells.is_empty()
-            && self.column_plans.is_empty()
-            && self.buffered_plans.is_empty()
-            && self.method_plans.is_empty()
-            && self.representations.is_empty()
-            && self.representation_calls.is_empty()
-            && self.keyed_plans.is_empty()
+            && self.decisions.local_groups.is_empty()
+            && self.decisions.call_plans.is_empty()
+            && self.decisions.field_checks.is_empty()
+            && self.decisions.reference_checks.is_empty()
+            && self.decisions.float_cells.is_empty()
+            && self.decisions.column_plans.is_empty()
+            && self.decisions.buffered_plans.is_empty()
+            && self.decisions.method_plans.is_empty()
+            && self.decisions.representations.is_empty()
+            && self.decisions.representation_calls.is_empty()
+            && self.decisions.keyed_plans.is_empty()
             && self.methods.values().all(frozen)
             && self.globals.names.values().all(|value| match value {
                 Data::Function(f) => frozen(f),
@@ -231,7 +219,10 @@ fn standard_prefix_is_reused_without_caller_state() {
     let first = p.script_driver(|_| false).unwrap();
     assert!(first.reusable_prefix());
     let mut second = p.script_driver(|_| false).unwrap();
-    assert_eq!(second.display_plans, first.display_plans);
+    assert_eq!(
+        second.decisions.display_plans,
+        first.decisions.display_plans
+    );
     let def = |d: &Driver<'_>, name: &str| d.globals.names[name].row_definition().unwrap().clone();
     for name in ["say", "any", "each"] {
         assert!(Rc::ptr_eq(&def(&first, name), &def(&second, name)));

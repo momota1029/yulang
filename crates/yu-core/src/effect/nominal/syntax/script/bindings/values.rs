@@ -127,7 +127,7 @@ impl Values<'_, '_> {
                     supplied += usize::from(
                         args.named_end > 0
                             || args.items.is_empty()
-                            || self.driver.call_plans.get(tail) == Some(&true),
+                            || self.driver.decisions.call_plans.get(tail) == Some(&true),
                     );
                     for (name, arg) in args.items {
                         values &= self.is_value(&arg);

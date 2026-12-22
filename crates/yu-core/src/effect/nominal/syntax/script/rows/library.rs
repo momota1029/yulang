@@ -45,14 +45,14 @@ impl Driver<'_> {
                         .covering_element(range)
                         .into_node()
                         .expect("display site");
-                    self.display_plans.insert(site);
+                    self.decisions.display_plans.insert(site);
                 }
             }
             return Ok(());
         }
 
         let before = self.local_plan_count();
-        let displays = self.display_plans.len();
+        let displays = self.decisions.display_plans.len();
         self.solve_groups(group, &mut Schedule::default())?;
         // If a library gains an image-local plan we cannot yet relocate,
         // leave its cache empty. Its normal SCC result is already installed.
@@ -69,7 +69,7 @@ impl Driver<'_> {
                 let display = f
                     .body
                     .descendants()
-                    .filter(|site| self.display_plans.contains(site))
+                    .filter(|site| self.decisions.display_plans.contains(site))
                     .map(|site| site.text_range())
                     .collect();
                 Some(Export {
@@ -81,7 +81,7 @@ impl Driver<'_> {
             .collect::<Option<Box<[_]>>>();
         if let Some(exports) = exports
             && exports.iter().map(|e| e.display.len()).sum::<usize>()
-                == self.display_plans.len() - displays
+                == self.decisions.display_plans.len() - displays
         {
             let _ = cache.0.set(exports);
         }
@@ -89,20 +89,20 @@ impl Driver<'_> {
     }
 
     pub(super) fn plan_count(&self) -> usize {
-        self.local_plan_count() + self.display_plans.len()
+        self.local_plan_count() + self.decisions.display_plans.len()
     }
 
     fn local_plan_count(&self) -> usize {
-        self.local_groups.len()
-            + self.call_plans.len()
-            + self.field_checks.len()
-            + self.reference_checks.len()
-            + self.column_plans.len()
-            + self.buffered_plans.len()
-            + self.method_plans.len()
-            + self.representations.len()
-            + self.representation_calls.len()
-            + self.keyed_plans.len()
+        self.decisions.local_groups.len()
+            + self.decisions.call_plans.len()
+            + self.decisions.field_checks.len()
+            + self.decisions.reference_checks.len()
+            + self.decisions.column_plans.len()
+            + self.decisions.buffered_plans.len()
+            + self.decisions.method_plans.len()
+            + self.decisions.representations.len()
+            + self.decisions.representation_calls.len()
+            + self.decisions.keyed_plans.len()
     }
 }
 
@@ -137,7 +137,7 @@ say 42
     for cache in [&schemes.console, &schemes.junction, &schemes.nondet] {
         assert!(!cache.0.get().unwrap().is_empty());
     }
-    assert_eq!(lib.driver().unwrap().display_plans.len(), 2);
+    assert_eq!(lib.driver().unwrap().decisions.display_plans.len(), 2);
     lib.compile_script("my each x = x\nmy any x = x\neach false".into())
         .unwrap();
     assert_eq!(cold, check());

@@ -120,7 +120,7 @@ impl Driver<'_> {
         let shape = self.shapes[&key].clone();
         let site = args
             .first()
-            .filter(|arg| self.field_checks.contains(arg))
+            .filter(|arg| self.decisions.field_checks.contains(arg))
             .unwrap_or(site);
         let record = if shape.positional
             || shape.ordered.is_empty()

@@ -110,7 +110,7 @@ impl Driver<'_> {
         } else {
             // Insertion is a property of this call's first domain, even
             // when an alternative also accepts arbitrary first arguments.
-            let plan = self.call_plans.get(tail).copied();
+            let plan = self.decisions.call_plans.get(tail).copied();
             let optional = plan.unwrap_or_else(|| callee.optional_head());
             if plan.is_none()
                 && (!optional || args.len() == 0)
@@ -208,6 +208,7 @@ impl Driver<'_> {
                     }
                 });
                 let delay = self
+                    .decisions
                     .buffered_plans
                     .get(&arg)
                     .copied()
@@ -480,7 +481,7 @@ impl Driver<'_> {
             Data::Lambda(closure, lambda, index) => {
                 let mut local = Rc::unwrap_or_clone(closure);
                 if local.role_slots.is_some() {
-                    self.stored.activate_lambda(&lambda, &mut local);
+                    self.decisions.activate_lambda(&lambda, &mut local);
                 }
                 local.visible.enter(&env.visible);
                 let entered = self.effects.crossings;

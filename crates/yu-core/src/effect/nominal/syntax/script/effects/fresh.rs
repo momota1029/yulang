@@ -96,7 +96,7 @@ impl Driver<'_> {
                     })
                     .ok_or_else(|| unsupported(site))?;
                 let (node, value) = if let Some(name) = &plan.local_binding {
-                    let group = if let Some(group) = self.local_groups.get(&node) {
+                    let group = if let Some(group) = self.decisions.local_groups.get(&node) {
                         group.clone()
                     } else {
                         bindings::Group::read(self, env.position, &node)?

@@ -631,7 +631,7 @@ impl Driver<'_> {
                 v = self.restrict_binding(v, &body, env);
                 self.stored.bind(node, &v, &self.weak);
                 if let Some(ref t) = result {
-                    if self.reference_checks.contains(t)
+                    if self.decisions.reference_checks.contains(t)
                         && let Some(contents) = self.local_reference_contents(t)
                     {
                         if !matches!(v, Data::Never(_)) {
@@ -1010,7 +1010,7 @@ impl Driver<'_> {
             };
             value = match step {
                 LocalStep::Functions(item) => {
-                    let group = if let Some(group) = self.local_groups.get(&item) {
+                    let group = if let Some(group) = self.decisions.local_groups.get(&item) {
                         group.clone()
                     } else {
                         let group = Group::read(self, local.position, &item)?;

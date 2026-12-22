@@ -370,7 +370,7 @@ impl Driver<'_> {
                 for step in steps {
                     match step {
                         yumark::Step::Define(item) => {
-                            if let Some(group) = self.local_groups.get(&item) {
+                            if let Some(group) = self.decisions.local_groups.get(&item) {
                                 group.install(&mut local);
                             } else {
                                 self.statement(&mut local, &item)?;

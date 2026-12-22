@@ -11,7 +11,8 @@ impl Driver<'_> {
     // at a direct method use. Its physical value alone is insufficient.
     fn fixed_input(&self, site: &Node, mut value: Data) -> Data {
         if let Data::Inferred(_, tag @ None) = &mut value
-            && let Some(&b @ (Base::Int | Base::Str | Base::Bool)) = self.representations.get(site)
+            && let Some(&b @ (Base::Int | Base::Str | Base::Bool)) =
+                self.decisions.representations.get(site)
         {
             *tag = Some(b);
             #[cfg(test)]

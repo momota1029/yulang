@@ -1233,7 +1233,7 @@ impl Driver<'_> {
         shape: &attached::Shape,
     ) -> Check<Data> {
         let quantified = shape.quantified(ty);
-        let checked = self.field_checks.contains(site);
+        let checked = self.decisions.field_checks.contains(site);
         if (quantified || super::super::super::acts::variable(ty).is_ok()) && !checked {
             return Err(unsupported(ty));
         }

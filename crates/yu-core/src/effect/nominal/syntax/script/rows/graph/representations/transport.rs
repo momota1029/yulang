@@ -177,7 +177,7 @@ impl Driver<'_> {
             .and_then(|instance| instance.arguments(site));
         let args = dynamic
             .as_ref()
-            .or_else(|| self.representation_calls.get(site))?;
+            .or_else(|| self.decisions.representation_calls.get(site))?;
         let plan = f.inferred.get()?.dispatch.as_ref()?;
         std::ptr::eq(args.callee.as_ptr(), Arc::as_ptr(&plan.cache)).then(|| args.clone())
     }

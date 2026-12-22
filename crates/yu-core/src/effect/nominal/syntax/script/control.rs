@@ -407,6 +407,7 @@ impl Driver<'_> {
             // Use the solved site first, then a previously declared cell.
             // Patch still reads the current value after this RHS evaluation.
             let base = self
+                .decisions
                 .representations
                 .get(tail)
                 .copied()

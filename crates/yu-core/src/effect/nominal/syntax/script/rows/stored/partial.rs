@@ -112,7 +112,7 @@ impl Driver<'_> {
             if parts.next().is_some()
                 || first.first_child().is_none()
                 || value.optional_head()
-                || self.call_plans.contains_key(&first)
+                || self.decisions.call_plans.contains_key(&first)
             {
                 return None;
             }
@@ -153,7 +153,7 @@ impl Driver<'_> {
             let Some(tail) = &prefix.tail else {
                 return false;
             };
-            self.call_plans.insert(tail.clone(), false);
+            self.decisions.call_plans.insert(tail.clone(), false);
         }
         #[cfg(test)]
         if prefix.key.has_constant() {

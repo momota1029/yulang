@@ -440,7 +440,7 @@ impl Driver<'_> {
         node: &Node,
         value: Data,
     ) -> Data {
-        if self.representations.is_empty() && local.is_none() {
+        if self.decisions.representations.is_empty() && local.is_none() {
             return value;
         }
         let tag = value.scalar_tag();
@@ -453,7 +453,8 @@ impl Driver<'_> {
             // argument, not the receiver at this dot. Only fixed_input
             // consumes such keys, at the dispatch point.
             .unwrap_or_else(|| {
-                self.representations
+                self.decisions
+                    .representations
                     .get(node)
                     .copied()
                     .filter(|b| matches!(b, Base::Rat | Base::Float))

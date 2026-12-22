@@ -422,7 +422,7 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let owner = Rc::downgrade(&self.region);
         let planned = annotation.is_none()
-            && self.float_cells.get(site) == Some(&true)
+            && self.decisions.float_cells.get(site) == Some(&true)
             && matches!(value, Data::Scalar(from, _) if from.below(Base::Float));
         let storage;
         let value = if planned {
@@ -435,7 +435,7 @@ impl Driver<'_> {
         // when no iteration executes. A computed list keeps its slots.
         let slots = if let Data::Sequence(i) = value
             && self.general_empty(*i)
-            && let Some(shape) = self.column_plans.get(site)
+            && let Some(shape) = self.decisions.column_plans.get(site)
         {
             let columns = self.empty_columns(shape.clone());
             self.snapshot(&columns, site)?

@@ -138,13 +138,15 @@ impl Graph {
     }
 }
 
-impl Store {
+impl Decisions {
     pub(in super::super::super) fn activate_lambda(&self, lambda: &Node, local: &mut Env) {
         if let Some(plan) = self.lambdas.get(lambda) {
             plan.specialize(0, local);
         }
     }
+}
 
+impl Store {
     pub(in super::super) fn project(
         &mut self,
         g: &mut Graph,

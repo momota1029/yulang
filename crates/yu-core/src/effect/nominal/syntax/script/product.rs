@@ -1144,7 +1144,7 @@ impl Driver<'_> {
 
     fn expect_reference(&self, arg: Data, ty: &Node, base: Base, site: &Node) -> Check<Data> {
         // A nominal tag alone gives no evidence about the private run.
-        if arg.reference_run().is_some() && !self.reference_checks.contains(ty) {
+        if arg.reference_run().is_some() && !self.decisions.reference_checks.contains(ty) {
             return Err(unsupported(site));
         }
         arg.check_reference(base, site)

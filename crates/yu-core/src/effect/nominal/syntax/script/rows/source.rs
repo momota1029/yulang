@@ -283,31 +283,34 @@ impl Driver<'_> {
     // Publish decisions only for a solved graph. Probes of optional
     // arguments or method candidates must not alter evaluation order.
     fn publish_plans(&mut self, mut g: Graph) {
-        self.representations.extend(g.take_representations());
-        super::graph::merge_float_cells(&mut self.float_cells, g.float_cells.drain());
-        self.column_plans.extend(g.take_column_plans());
-        self.representation_calls.extend(g.inner_calls);
-        self.stored.lambdas.extend(g.lambda_slots);
+        self.decisions
+            .representations
+            .extend(g.take_representations());
+        super::graph::merge_float_cells(&mut self.decisions.float_cells, g.float_cells.drain());
+        self.decisions.column_plans.extend(g.take_column_plans());
+        self.decisions.representation_calls.extend(g.inner_calls);
+        self.decisions.lambdas.extend(g.lambda_slots);
         #[cfg(test)]
         self.prerequisite_reports.extend(g.prerequisite_reports);
-        self.field_checks.extend(g.field_checks);
-        self.reference_checks.extend(g.reference_checks);
-        self.local_groups.extend(g.local_groups);
-        self.call_plans.extend(g.plans);
-        self.method_plans.extend(g.methods);
-        self.display_plans.extend(g.display_sites);
+        self.decisions.field_checks.extend(g.field_checks);
+        self.decisions.reference_checks.extend(g.reference_checks);
+        self.decisions.local_groups.extend(g.local_groups);
+        self.decisions.call_plans.extend(g.plans);
+        self.decisions.method_plans.extend(g.methods);
+        self.decisions.display_plans.extend(g.display_sites);
         // Only explicit suffixes consult this table. Quotation calls
         // already name their dictionaries. They still participate in
         // method analysis on the graph before plans are published.
-        self.keyed_plans
+        self.decisions
+            .keyed_plans
             .extend(g.keyed_sites.into_iter().filter(|n| {
                 !matches!(
                     n.kind(),
                     K::YmInlineRef | K::InlineDocumentExpression | K::BlockDocumentExpression
                 )
             }));
-        self.buffered_plans.extend(g.settled_buffers);
-        self.buffered_plans.extend(
+        self.decisions.buffered_plans.extend(g.settled_buffers);
+        self.decisions.buffered_plans.extend(
             g.buffered
                 .into_iter()
                 .map(|(site, formal)| (site, g.computations.contains_key(&formal))),

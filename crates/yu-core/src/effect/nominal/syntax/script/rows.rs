@@ -46,6 +46,26 @@ pub use signed::Activation;
 pub(super) use source::{Arm, Clause, Handler, Queue, annotation};
 pub(super) use stored::Store;
 
+// Site decisions of the source solver. They belong to this image's
+// declaration roots and to the corresponding immutable schemes.
+#[derive(Clone, Default)]
+pub(super) struct Decisions {
+    pub(super) local_groups: rustc_hash::FxHashMap<Node, Rc<bindings::Group>>,
+    pub(super) call_plans: rustc_hash::FxHashMap<Node, bool>,
+    pub(super) field_checks: rustc_hash::FxHashSet<Node>,
+    pub(super) reference_checks: rustc_hash::FxHashSet<Node>,
+    pub(super) float_cells: rustc_hash::FxHashMap<Node, bool>,
+    pub(super) column_plans: rustc_hash::FxHashMap<Node, lists::RowShape>,
+    pub(super) buffered_plans: rustc_hash::FxHashMap<Node, bool>,
+    pub(super) method_plans: rustc_hash::FxHashMap<Node, usize>,
+    pub(super) representations: rustc_hash::FxHashMap<Node, Base>,
+    pub(super) representation_calls: rustc_hash::FxHashMap<Node, Received>,
+    pub(super) display_plans: rustc_hash::FxHashSet<Node>,
+    pub(super) keyed_plans: rustc_hash::FxHashSet<Node>,
+    pub(super) reference_keys: std::cell::RefCell<HashMap<Node, u64>>,
+    lambdas: HashMap<Node, Arc<graph::representations::Bindings>>,
+}
+
 const TREE_LIMIT: usize = 4096;
 
 #[derive(Debug)]

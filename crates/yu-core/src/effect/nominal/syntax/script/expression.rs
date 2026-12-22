@@ -1015,7 +1015,7 @@ impl Driver<'_> {
                     rest = &rest[1..];
                     let key = single(&one(t, K::IndexItem)?)?;
                     if let Data::Record(_, fields) = &v
-                        && !self.keyed_plans.contains(t)
+                        && !self.decisions.keyed_plans.contains(t)
                         && let Some(field) = fields.get("index")
                     {
                         self.single_argument(env, field.clone(), key, t)?
@@ -1263,7 +1263,7 @@ impl Driver<'_> {
         }
         // A polymorphic body selected a formatting role before its receiver was
         // specialized. A field of a later actual cannot replace that role.
-        let display = self.display_plans.contains(t);
+        let display = self.decisions.display_plans.contains(t);
         let unary = self
             .attached
             .signature(&key)
@@ -1282,7 +1282,7 @@ impl Driver<'_> {
                 ) || matches!(&v,Data::Record(Some(name),_) if d.attached.layouts.get(name).is_some_and(|l|l.debug.is_some()))
                     || d.all_tags(&v, |tag| !matches!(tag, Tag::Symbol(_))))
         };
-        let member = if self.keyed_plans.contains(t) {
+        let member = if self.decisions.keyed_plans.contains(t) {
             if self.attached.has(&key) {
                 Some(Member::Attached)
             } else {
@@ -1343,7 +1343,7 @@ impl Driver<'_> {
             self.string_method(&v, &key)?.map(Member::Function)
         };
         if let Some(r) = receiver {
-            if self.method_plans.contains_key(t) {
+            if self.decisions.method_plans.contains_key(t) {
                 return self.end_receiver(env, r, false, v, t);
             }
             v = self.end_receiver(env, r, member.is_some(), v, t)?;

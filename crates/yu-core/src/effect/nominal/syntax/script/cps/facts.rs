@@ -581,7 +581,7 @@ impl Capture {
                 facts.erased.insert(f.body.clone(), erased);
             }
         }
-        for (site, insert) in std::mem::take(&mut d.call_plans) {
+        for (site, insert) in std::mem::take(&mut d.decisions.call_plans) {
             facts.calls.insert(
                 site,
                 if insert {
@@ -591,7 +591,7 @@ impl Capture {
                 },
             );
         }
-        facts.buffered = std::mem::take(&mut d.buffered_plans);
+        facts.buffered = std::mem::take(&mut d.decisions.buffered_plans);
         for (tail, plan) in d.with_plans.get_mut().iter() {
             if let Some(order) = plan.source_order(tail) {
                 facts.scopes.insert(tail.clone(), order);
@@ -604,14 +604,14 @@ impl Capture {
                 .iter()
                 .all(|body| facts.open.contains_key(body) || facts.separate.contains(body))
         });
-        for (item, group) in &d.local_groups {
+        for (item, group) in &d.decisions.local_groups {
             if group.functions.len() > 1 {
                 facts.groups.insert(item.clone(), group.components.clone());
             }
         }
         facts.statements = std::mem::take(&mut d.statements);
         facts.types = std::mem::take(&mut d.types);
-        facts.float_cells = std::mem::take(&mut d.float_cells);
+        facts.float_cells = std::mem::take(&mut d.decisions.float_cells);
         for name in d.shapes.keys() {
             if let Some(fields) = d.attached.traversal_fields(name) {
                 facts.traversals.insert(name.clone(), fields);
