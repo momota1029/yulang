@@ -20,6 +20,7 @@ pub(in super::super) struct Capture {
     pub(in super::super) target: Option<Node>,
     uses: precision::Uses,
     columns: Vec<(Node, usize, Container)>,
+    other_results: Vec<Node>,
     pub(in super::super) pins: FxHashMap<usize, Base>,
 }
 
@@ -132,6 +133,30 @@ pub(super) struct Signature {
 enum Container {
     Dense,
     List(usize),
+}
+
+impl Container {
+    fn read(value: &Data) -> Option<(usize, Self)> {
+        use super::super::lists::RowShape;
+        Some(match value {
+            Data::Dense(v) => (v.data, Container::Dense),
+            Data::Sequence(id) => (*id, Container::List(1)),
+            Data::Columns(xs) => {
+                let mut shape = &xs.shape;
+                let mut depth = 1;
+                while let RowShape::List(element) = shape {
+                    depth += 1;
+                    shape = element;
+                }
+                if *shape != RowShape::Leaf {
+                    return None;
+                }
+                let slot = *xs.last()?;
+                (slot, Container::List(depth))
+            }
+            _ => return None,
+        })
+    }
 }
 
 impl Facts {
@@ -247,26 +272,13 @@ impl Capture {
     }
 
     pub(in super::super) fn expression(&mut self, node: &Node, value: &Data) {
-        use super::super::lists::RowShape;
-        let (id, kind) = match value {
-            Data::Dense(v) => (v.data, Container::Dense),
-            Data::Sequence(id) => (*id, Container::List(1)),
-            Data::Columns(xs) => {
-                let mut shape = &xs.shape;
-                let mut depth = 1;
-                while let RowShape::List(element) = shape {
-                    depth += 1;
-                    shape = element;
-                }
-                if *shape != RowShape::Leaf {
-                    return;
-                }
-                let Some(&slot) = xs.last() else { return };
-                (slot, Container::List(depth))
-            }
-            _ => return,
-        };
-        self.columns.push((node.clone(), id, kind))
+        if let Some((id, kind)) = Container::read(value) {
+            self.columns.push((node.clone(), id, kind));
+        } else {
+            // A different invocation can first produce a scalar and
+            // only later a typed column, or the other way around.
+            self.other_results.push(node.clone());
+        }
     }
 
     pub(in super::super) fn first_actual(
@@ -531,6 +543,14 @@ impl Capture {
                 .or_insert_with(|| tag.clone());
             if *old != tag {
                 *old = None;
+            }
+        }
+        // RegisterCalls.common_representation. Process negative
+        // observations last to keep the table sparse. Each removes a
+        // possible shared cast, never a conversion on an individual call.
+        if !self.facts.representations.is_empty() {
+            for site in self.other_results {
+                self.facts.representations.remove(&site);
             }
         }
         self.facts.formulas = self.formulas.into_inner();

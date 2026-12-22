@@ -724,6 +724,20 @@ theorem first_actual (step : β → Argument α → β) (callee : β)
         | _ => step callee (.record [])) first) := by
   cases first <;> rfl
 
+-- A checked site may return a scalar on one call and a numeric column
+-- on another. Absence of a column is an observation, even when the
+-- first call returned no column and there is no entry in the sparse table.
+theorem common_representation [DecidableEq α] (initial : Option α)
+    (observations : List (Option α)) (plan : α) :
+    observations.foldl (fun a b => if a = b then a else none) initial = some plan ↔
+      initial = some plan ∧ ∀ v ∈ observations, v = some plan := by
+  induction observations generalizing initial with
+  | nil => simp
+  | cons head rest ih =>
+    rw [List.foldl_cons, ih]
+    simp only [List.forall_mem_cons]
+    split <;> grind
+
 -- A use observes the payload's rank after a branch. Its checked
 -- operator may require a greater rank than either selected payload.
 -- A single floor can cover every checked invocation exactly when

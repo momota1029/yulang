@@ -1840,6 +1840,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.width_raise
 #print axioms Yulang.RegisterCalls.pass_width
 #print axioms Yulang.RegisterCalls.share_width
+#print axioms Yulang.RegisterCalls.common_representation
 #print axioms Yulang.RegisterCalls.use_width
 #print axioms Yulang.RegisterCalls.use_width_intersect
 #print axioms Yulang.RegisterCalls.widen_left

@@ -63,6 +63,26 @@ say r"#,
 }
 
 #[test]
+fn a_scalar_observation_prevents_a_shared_list_cast_in_either_order() {
+    let header = "my get(xs:list 'a) = xs[0]\nmy need(xs:list float) = xs";
+    check(
+        &format!("{header}\nsay: need (get [[1],[2]])\nsay: get [3,4]"),
+        "[1.0]\n3\n",
+    );
+    check(
+        &format!("{header}\nsay: get [3,4]\nsay: need (get [[1],[2]])"),
+        "3\n[1.0]\n",
+    );
+    check(
+        r#"my pick (xs:list 'a) = [1,0].map: \i -> xs[i]
+my rows(xs:list (list float)) = pick xs
+say: rows [[1],[2]]
+say: pick ["u","v"]"#,
+        "[[2.0], [1.0]]\n[v, u]\n",
+    );
+}
+
+#[test]
 fn responses_convert_the_selected_tuple_components() {
     check(
         r#"act exchange:
