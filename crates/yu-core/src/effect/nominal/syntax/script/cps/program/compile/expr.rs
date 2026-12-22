@@ -245,6 +245,7 @@ impl Compiler<'_> {
             return Ok(None);
         };
         let n = tails.iter().take_while(|t| t.kind() == K::PathTail).count();
+        let path;
         let key = if n == 0 {
             if matches!(name, "true" | "false") || self.names.contains_key(name) {
                 return Ok(None);
@@ -254,14 +255,15 @@ impl Compiler<'_> {
             };
             key
         } else if name != "builtin" && at.has_module(name) {
-            at.path(head, &tails[..n])?
+            path = at.path(head, &tails[..n])?;
+            &path
         } else {
             return Ok(None);
         };
-        if !self.names.contains_key(&key) {
+        if !self.names.contains_key(key) {
             return Err(unsupported(head));
         }
-        self.read(&key, head).map(|src| Some((src, n)))
+        self.read(key, head).map(|src| Some((src, n)))
     }
 
     fn operand(&mut self, nodes: &[Node], site: &Node, d: usize) -> Check<Src> {

@@ -221,7 +221,7 @@ fn fits(
         Instance::default().open(&mut g, ty, true)
     } else {
         let (value, key) = d.global_entry(position, name, site).ok()??;
-        if let Some(scheme) = d.stored.original(key.as_deref().unwrap_or(name), value) {
+        if let Some(scheme) = d.stored.original(key.unwrap_or(name), value) {
             scheme.instantiate(&mut g)
         } else {
             g.constant(value)?

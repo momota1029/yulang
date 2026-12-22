@@ -101,6 +101,7 @@ impl Driver<'_> {
         }
         link.value_key(position, name, &site, self.globals.get(name).is_some())
             .ok()?
+            .map(str::to_owned)
     }
 }
 

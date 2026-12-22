@@ -1208,7 +1208,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn resolve(&mut self, name: &str, site: &Node) -> Option<Reference<'a>> {
         match self.d.global_entry(self.position, name, site) {
             Ok(Some((value, key))) => {
-                if let Some(s) = key.and_then(|k| self.d.stored.values.get(&k)) {
+                if let Some(s) = key.and_then(|k| self.d.stored.values.get(k)) {
                     return Some(Reference::Port(s.instantiate_at(self.g, Some(site))));
                 }
                 Some(Reference::Global(value))

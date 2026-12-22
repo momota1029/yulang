@@ -253,10 +253,11 @@ impl Link {
                 };
                 let frame = &self.scopes[id];
                 if let Some(ids) = frame.local.get(name) {
-                    let k = ids.partition_point(|&i| i < site.before);
-                    let index = ids[k.saturating_sub(1)];
+                    let k = ids.partition_point(|local| local.position < site.before);
+                    let local = &ids[k.saturating_sub(1)];
+                    let index = local.position;
                     let origin = Origin {
-                        key: self.at(index).key(),
+                        key: local.key.clone(),
                         position: Some(index),
                         private: (frame.exported.get(name) != Some(&index)).then_some(id),
                     };

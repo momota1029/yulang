@@ -156,6 +156,27 @@ pub enum ModuleError {
     Io(PathBuf, std::io::ErrorKind),
 }
 
+// A file may expose several names from one pattern. Keep each internal
+// key with its binder, so all uses borrow the same spelling. FileNames
+// reuses these entries only while the ordered headers are unchanged.
+#[derive(Clone)]
+struct Local {
+    position: usize,
+    key: String,
+}
+
+impl Local {
+    fn new(position: usize, flat_name: Option<&str>) -> Self {
+        let key = match flat_name {
+            Some(name) => format!("@{position}:{name}"),
+            None => format!("@{position}"),
+        };
+        Self { position, key }
+    }
+}
+
+type Locals = HashMap<String, Vec<Local>>;
+
 #[derive(Default)]
 struct Scope {
     type_scope_root: Option<Node>,
@@ -164,7 +185,7 @@ struct Scope {
     manuscript: Option<usize>,
     external: bool,
     children: HashMap<String, (usize, bool)>,
-    local: Rc<HashMap<String, Vec<usize>>>,
+    local: Rc<Locals>,
     exported: HashMap<String, usize>,
     imports: Imports,
     aliases: Aliases,
@@ -204,7 +225,7 @@ pub(super) fn needs_link(node: Node) -> bool {
 #[derive(Default)]
 pub(super) struct FileNames {
     headers: Vec<Option<rowan::GreenNode>>,
-    names: Rc<HashMap<String, Vec<usize>>>,
+    names: Rc<Locals>,
 }
 
 impl Link {
@@ -250,18 +271,21 @@ impl Link {
         })
     }
 
-    fn binders(items: &[Node]) -> Result<HashMap<String, Vec<usize>>, Diagnostic> {
-        let mut local = HashMap::<String, Vec<usize>>::new();
+    fn binders(items: &[Node]) -> Result<Locals, Diagnostic> {
+        let mut local = Locals::new();
         for (position, item) in items.iter().enumerate() {
             if let Some(name) = super::yumark::anchor_name(item) {
-                let ids = local.entry(name.clone()).or_default();
-                if ids.iter().any(|&i| {
+                let ids = local
+                    .entry(name.clone())
+                    .or_insert_with(|| Vec::with_capacity(1));
+                if ids.iter().any(|local| {
+                    let i = local.position;
                     super::yumark::anchor_name(&items[i]).is_some()
                         || super::script::exports::public(&items[i])
                 }) {
                     return Err(error(item, Cause::Duplicate(name)));
                 }
-                ids.push(position);
+                ids.push(Local::new(position, Some(&name)));
                 continue;
             }
             if item.kind() != K::BindingStatement {
@@ -273,7 +297,11 @@ impl Link {
                 if name.starts_with('&') {
                     name.replace_range(..1, "$");
                 }
-                local.entry(name).or_default().push(position);
+                let slot = Local::new(position, Some(&name));
+                local
+                    .entry(name)
+                    .or_insert_with(|| Vec::with_capacity(1))
+                    .push(slot);
             }
         }
         Ok(local)
@@ -338,7 +366,7 @@ impl Link {
                     .local
                     .iter()
                     .filter(|(name, _)| frame.imports.conflicts(name))
-                    .map(|(name, ids)| (ids[0], name))
+                    .map(|(name, ids)| (ids[0].position, name))
                     .min_by_key(|p| p.0)
             {
                 let site = &link.items[id];
@@ -463,7 +491,7 @@ impl Link {
         let Some(key) = self.at(i).lookup(name, site)? else {
             return Ok(None);
         };
-        Ok(self.structure(&key))
+        Ok(self.structure(key))
     }
 
     fn collect_type_aliases(&self) -> Result<(super::aliases::Aliases, Vec<Node>), Diagnostic> {
@@ -545,8 +573,7 @@ impl Link {
         if !self.imported_reference {
             return Ok(false);
         }
-        Ok(self.value_key(position, name, site, false)?.as_deref()
-            == Some(super::prelude::REFERENCE_KEY))
+        Ok(self.value_key(position, name, site, false)? == Some(super::prelude::REFERENCE_KEY))
     }
 
     fn impl_scope(&self, site: &Node) -> Option<usize> {
@@ -707,6 +734,7 @@ impl Link {
             }
         };
         let at = self.at(i);
+        let path_key;
         let key = if !qualified {
             let Some(key) = at.lookup(&name, ty)? else {
                 return missing();
@@ -727,9 +755,10 @@ impl Link {
             if !in_row {
                 self.check_type_origin(&origin, path.last())?;
             }
-            at.resolved(origin.key)
+            path_key = at.resolved(origin.key);
+            &path_key
         };
-        let annotation = self.type_for_key(ty, parts, &key, qualified && name == "std")?;
+        let annotation = self.type_for_key(ty, parts, key, qualified && name == "std")?;
         if hidden_alias && annotation.0.is_none() && !key.starts_with("std::") {
             return missing();
         }
@@ -792,10 +821,8 @@ impl Link {
                 .collect();
         }
         let mut slots = HashMap::new();
-        for (name, ids) in self.scopes[0].local.iter() {
-            for &i in ids {
-                slots.insert(self.at(i).binding_key(name), i);
-            }
+        for local in self.scopes[0].local.values().flatten() {
+            slots.insert(local.key.clone(), local.position);
         }
         slots
     }
@@ -832,7 +859,8 @@ impl Link {
             let path = path.join("::");
             let start = cases.len();
             for (name, ids) in frame.local.iter() {
-                for &id in ids {
+                for local in ids {
+                    let id = local.position;
                     if self.items[id].kind() == K::BindingStatement {
                         cases.push((id, format!("{path}::{name}"), self.items[id].clone()));
                     }
@@ -933,7 +961,7 @@ impl Link {
         name: &str,
         site: &Node,
         prebound: bool,
-    ) -> Result<Option<String>, Diagnostic> {
+    ) -> Result<Option<&str>, Diagnostic> {
         let mut owner = 0;
         if !self.flat {
             if let Some(i) = position {
@@ -951,44 +979,44 @@ impl Link {
         let frame = &self.scopes[owner];
         let key = if let Some(ids) = frame.local.get(name) {
             let k = match position {
-                Some(i) => ids.partition_point(|&id| id <= i),
-                None => ids.partition_point(|&id| {
-                    self.items[id].text_range().start() <= site.text_range().start()
+                Some(i) => ids.partition_point(|local| local.position <= i),
+                None => ids.partition_point(|local| {
+                    self.items[local.position].text_range().start() <= site.text_range().start()
                 }),
             };
-            self.local_key(ids, k, position, name, prebound)
+            self.local_key(ids, k, position, prebound)
         } else if !self.flat {
-            frame.imports.lookup(name, site)?.map(str::to_owned)
+            frame.imports.lookup(name, site)?
         } else {
             None
         };
         // In a positionless impl constructor names still travel through
         // the nominal declaration table, not initialized value slots.
-        Ok(key.filter(|k| self.flat || !self.structures.contains_key(k)))
+        Ok(key.filter(|k| self.flat || !self.structures.contains_key(*k)))
     }
 
-    fn local_key(
+    fn local_key<'a>(
         &self,
-        ids: &[usize],
+        ids: &'a [Local],
         k: usize,
         current: Option<usize>,
-        name: &str,
         prebound: bool,
-    ) -> Option<String> {
+    ) -> Option<&'a str> {
         // §2.1, §2.4. A local function header outranks a prelude glob
         // even before its body. Existing value bindings stay lexical.
-        if k == 0 && prebound && !function(&self.items[ids[0]]) {
+        if k == 0 && prebound && !function(&self.items[ids[0].position]) {
             return None;
         }
-        let mut id = ids[k.saturating_sub(1)];
+        let mut local = &ids[k.saturating_sub(1)];
+        let id = local.position;
         if Some(id) == current
             && self.items[id].kind() == K::BindingStatement
             && !function(&self.items[id])
         {
             // A value does not bind its own RHS.
-            id = ids[k.checked_sub(2)?];
+            local = &ids[k.checked_sub(2)?];
         }
-        Some(self.at(id).binding_key(name))
+        Some(&local.key)
     }
 
     pub fn at(&self, position: usize) -> At<'_> {
@@ -1098,7 +1126,7 @@ impl<'a> At<'a> {
 
     // Internal keys never become part of a user-facing identifier.
     pub fn key(self) -> String {
-        format!("@{}", self.position)
+        Local::new(self.position, None).key
     }
 
     // Match namespace(): the entry scope can name direct children;
@@ -1113,37 +1141,30 @@ impl<'a> At<'a> {
     }
 
     pub fn binding_key(self, name: &str) -> String {
-        if self.link.flat {
-            format!("@{}:{name}", self.position)
-        } else {
-            self.key()
-        }
+        Local::new(self.position, self.link.flat.then_some(name)).key
     }
 
-    fn resolved(self, key: String) -> String {
+    fn resolved<S: AsRef<str>>(self, key: S) -> S {
         if let Some(reads) = &self.link.test_reads
-            && let Some(&id) = reads.positions.get(&key)
+            && let Some(&id) = reads.positions.get(key.as_ref())
         {
             reads.edges.borrow_mut()[self.position].push(id);
         }
         key
     }
 
-    pub fn lookup(self, name: &str, site: &Node) -> Result<Option<String>, Diagnostic> {
+    pub fn lookup(self, name: &str, site: &Node) -> Result<Option<&'a str>, Diagnostic> {
         let mut scope = Some(self.link.owners[self.position]);
         while let Some(i) = scope {
             let frame = &self.link.scopes[i];
             if let Some(ids) = frame.local.get(name) {
-                let k = ids.partition_point(|&id| id <= self.position);
-                if let Some(key) = self
-                    .link
-                    .local_key(ids, k, Some(self.position), name, false)
-                {
+                let k = ids.partition_point(|local| local.position <= self.position);
+                if let Some(key) = self.link.local_key(ids, k, Some(self.position), false) {
                     return Ok(Some(self.resolved(key)));
                 }
             }
             if let Some(key) = frame.imports.lookup(name, site)? {
-                return Ok(Some(self.resolved(key.to_owned())));
+                return Ok(Some(self.resolved(key)));
             }
             scope = frame.parent;
         }
@@ -1361,8 +1382,8 @@ impl Loader<'_> {
                         }
                         Rc::make_mut(&mut scope.local)
                             .entry(name.clone())
-                            .or_default()
-                            .push(index);
+                            .or_insert_with(|| Vec::with_capacity(1))
+                            .push(Local::new(index, None));
                         if public && scope.exported.insert(name.clone(), index).is_some() {
                             return Err(error(&binder, Cause::Duplicate(name)));
                         }
@@ -1381,8 +1402,8 @@ impl Loader<'_> {
                         }
                         Rc::make_mut(&mut scope.local)
                             .entry(name)
-                            .or_default()
-                            .push(index);
+                            .or_insert_with(|| Vec::with_capacity(1))
+                            .push(Local::new(index, None));
                         self.link.owners.push(id);
                         self.link.items.push(site);
                     }

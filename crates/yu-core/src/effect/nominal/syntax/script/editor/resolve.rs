@@ -74,7 +74,7 @@ impl Analysis {
                     let Ok(found) = at.lookup(name.text(), &head) else {
                         continue;
                     };
-                    found
+                    found.map(str::to_owned)
                 } else {
                     at.path(&head, &tails).ok()
                 };

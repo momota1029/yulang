@@ -1473,9 +1473,7 @@ impl Driver<'_> {
             return Ok(None);
         };
         let mut callee = original.clone();
-        let roles = self
-            .stored
-            .resolve_roles(env, site, key.as_deref(), &mut callee);
+        let roles = self.stored.resolve_roles(env, site, key, &mut callee);
         if let Some((f, _)) = callee.definition() {
             let arithmetic = env
                 .numeric
@@ -1509,7 +1507,7 @@ impl Driver<'_> {
         position: Option<usize>,
         name: &str,
         site: &Node,
-    ) -> Check<Option<(&Data, Option<String>)>> {
+    ) -> Check<Option<(&Data, Option<&str>)>> {
         if let Some(value) = self.bundled.local(name, site) {
             return Ok(Some((value, None)));
         }
@@ -1518,7 +1516,7 @@ impl Driver<'_> {
                 link.value_key(position, name, site, self.globals.get(name).is_some())?
         {
             return self
-                .linked_value(&key)
+                .linked_value(key)
                 .map(|v| Some((v, Some(key))))
                 .ok_or_else(|| error(site, Cause::BeforeInitialization(name.into())));
         }

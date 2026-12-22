@@ -28,7 +28,7 @@ fn scalar(d: &Driver<'_>, position: usize, site: &Node, name: &str) -> Option<Ba
     };
     // Resolve uses the stored interface before the runtime value.
     // A converted, weak, or polymorphic input needs the normal graph.
-    if let Some(s) = d.stored.values.get(&key)
+    if let Some(s) = d.stored.values.get(key)
         && (!matches!(&s.ty, Ty::Output(ids, b) if ids.is_empty() && *b == Bound::scalar(*base))
             || !s.elements.is_empty()
             || s.captures.is_some()

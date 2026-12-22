@@ -83,7 +83,6 @@ impl Driver<'_> {
                 _ => return None,
             }
             let s = key
-                .as_ref()
                 .and_then(|k| self.stored.values.get(k))
                 .or_else(|| self.stored.binding(value))
                 .or_else(|| value.row_definition()?.inferred.get())?;
