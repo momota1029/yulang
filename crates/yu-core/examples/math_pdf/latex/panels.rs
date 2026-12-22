@@ -7,6 +7,37 @@ use super::super::panels::{
 };
 use std::fmt::{self, Write};
 
+// A plain TeX rule is an editable rectangle at a fixed two-point
+// design. A centered TikZ float would add line boxes around it.
+pub(super) fn hrule(data: &str) -> Result<String, String> {
+    use Segment::{Close, Line, Move};
+    let drawing = Drawing::<()>::read(data, 32, |_, _| Err("label inside horizontal rule".into()))?;
+    let (w, h) = (drawing.w, drawing.h);
+    let [Part::Path(p)] = drawing.parts.as_slice() else {
+        return Err("expected a single horizontal rule".into());
+    };
+    let [Move(a), Line(b), Line(c), Line(d), Close] = p.segments.as_slice() else {
+        return Err("invalid rule outline".into());
+    };
+    if p.width != 0.
+        || *a != [0., 0.]
+        || *b != [w, 0.]
+        || *c != [w, h]
+        || *d != [0., h]
+        || !(0.000001..=7_200_000.).contains(&w)
+        || !(0.000001..=7_200_000.).contains(&h)
+    {
+        return Err("invalid rule dimensions".into());
+    }
+    let [r, g, b] = p.fill.ok_or("unfilled rule")?;
+    let rule = format!(r"\hrule width {:.6}bp height {:.6}bp", w / 500., h / 500.);
+    Ok(if [r, g, b] == [0; 3] {
+        format!("\n\\par{rule}\n")
+    } else {
+        format!("\n\\par{{\\color[RGB]{{{r},{g},{b}}}{rule}}}\n")
+    })
+}
+
 pub(super) fn render(kind: &str, data: &str) -> Result<String, String> {
     // graphicx measures the contents once. Keep small panels at their
     // natural size and shrink wide ones to the current column or float.
@@ -151,6 +182,20 @@ impl fmt::Display for Point {
 #[cfg(test)]
 mod tests {
     use super::render;
+
+    #[test]
+    fn bare_rules_keep_their_own_measure_and_color() {
+        let data = "10000 200\tP 0 0 0 0 42 53 60 0 0 M 0 0 L 10000 0 L 10000 200 L 0 200 Z";
+        let s = super::hrule(data).unwrap();
+        assert!(s.contains(r"\color[RGB]{42,53,60}\hrule width 20.000000bp height 0.400000bp"));
+        assert!(super::hrule(&data.replace("L 0 200", "L 0 100")).is_err());
+        assert!(super::hrule(&data.replace("10000", "8000000")).is_err());
+        assert!(
+            super::hrule(&data.replace("42 53 60", "0 0 0"))
+                .unwrap()
+                .contains(r"\par\hrule")
+        );
+    }
 
     #[test]
     fn path_order_geometry_and_label_anchors_survive_export() {

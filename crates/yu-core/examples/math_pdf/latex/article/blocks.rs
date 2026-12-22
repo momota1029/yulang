@@ -1,0 +1,216 @@
+//! Layout-bearing text paragraphs. All supplied text passes through
+//! the usual inline encoder, including labels and editable mathematics.
+use super::super::{Index, Span, take_text};
+use super::{ArticlePage, Metrics};
+use std::fmt::Write;
+
+impl Metrics {
+    pub(in super::super) fn escape(self, s: &str) -> Result<String, String> {
+        if !s.contains(['■', '　']) {
+            return super::super::escape(s);
+        }
+        let mut buf = String::new();
+        let mut start = 0;
+        for (i, c) in s.char_indices().filter(|(_, c)| matches!(c, '■' | '　')) {
+            buf.push_str(&super::super::escape(&s[start..i])?);
+            if c == '■' {
+                write!(
+                    buf,
+                    r"\makebox[{:.5}em][l]{{\ensuremath{{\blacksquare}}}}",
+                    self.cjk
+                )
+                .unwrap();
+            } else {
+                write!(buf, r"\hspace{{{:.5}em}}", self.cjk).unwrap();
+            }
+            start = i + c.len_utf8();
+        }
+        buf.push_str(&super::super::escape(&s[start..])?);
+        Ok(buf)
+    }
+}
+
+impl ArticlePage {
+    pub(in super::super) fn block(
+        &self,
+        name: &str,
+        spans: &mut &[Span],
+        index: &mut Index,
+        out: &mut String,
+    ) -> Result<bool, String> {
+        let is_role =
+            |p: &Span, kind: &str| p.kind == "paragraph" && p.family == "layout" && p.name == kind;
+        match name {
+            "center" => {
+                // A single center may contain several paragraphs separated
+                // by explicit vertical glue. Pay the outer skip only once.
+                let skip = self.cv * 0.5;
+                writeln!(
+                    out,
+                    "\n\\par\\addvspace{{{skip:.5}bp}}\\begingroup\\centering"
+                )
+                .unwrap();
+                loop {
+                    let text = take_text(spans, index)?;
+                    writeln!(out, "{text}\\par").unwrap();
+                    match *spans {
+                        [first, tail @ ..] if is_role(first, "center") => *spans = tail,
+                        [gap, next, tail @ ..]
+                            if gap.kind == "statement-end"
+                                && gap.family == "layout"
+                                && gap.name.starts_with("gap ")
+                                && is_role(next, "center") =>
+                        {
+                            let gap = super::gap(gap.name)?;
+                            writeln!(out, r"\vspace{{{gap:.4}bp}}").unwrap();
+                            *spans = tail;
+                        }
+                        _ => break,
+                    }
+                }
+                writeln!(out, r"\endgroup\addvspace{{{skip:.5}bp}}").unwrap();
+            }
+            "sub" => {
+                let text = take_text(spans, index)?;
+                let (before, after) = self.sub;
+                writeln!(out,"\n\\par\\addvspace{{{before:.5}bp}}\\noindent {text}\\par\\nobreak\\vspace{{{after:.5}bp}}").unwrap();
+            }
+            "summary-title" | "summary" => {
+                let (size, pitch) = self.font_metrics().font(9);
+                let text = take_text(spans, index)?;
+                writeln!(out,"\n\\par\\begingroup\\linespread{{1}}\\fontsize{{{size:.5}bp}}{{{pitch:.5}bp}}\\selectfont").unwrap();
+                if name == "summary-title" {
+                    let gap = 0.5 * self.cv - 0.5 * size * 1.027771;
+                    writeln!(
+                        out,
+                        r"\centering\bfseries {text}\par\endgroup\vspace{{{gap:.5}bp}}"
+                    )
+                    .unwrap();
+                } else {
+                    let zw = self.em as f64 * self.cjk;
+                    let side =
+                        (if self.columns { 2. } else { 3. } * zw).min(self.width as f64 * 0.2);
+                    let indent = 0.9 * zw;
+                    writeln!(out,r"\leftskip={side:.5}bp\rightskip=\leftskip\parindent={indent:.5}bp {text}\par\endgroup").unwrap();
+                }
+            }
+            // The abstract label in the first column is a starred
+            // heading containing ordinary spans, not a division node.
+            "section-star" if spans.first().is_some_and(|p| p.kind == "text") => {
+                let text = take_text(spans, index)?;
+                writeln!(out, "\n\\section*{{{text}}}").unwrap();
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::export;
+
+    const PAGE: &str = concat!(
+        "paper 1 layout\njs-v1 class=article em=10 zw=9.25 cv=16 leading=16 indent=9.25 ",
+        "left=50 top=60 width=400 height=630 above=11 below=9 above_short=0 below_short=9\n|595 842\n"
+    );
+    #[test]
+    fn after_math_only_an_explicit_break_starts_a_fresh_paragraph() {
+        let line = "display 1 \n\n|<mi>x</mi>\n";
+        let text = "paragraph 1 \n\n|\ntext 1 \n\n|Next\n";
+        let tex = export(&format!(
+            "{PAGE}{line}{text}{line}statement-end 1 layout\nnew-par\n|\n{text}"
+        ))
+        .unwrap();
+        assert!(tex.contains("\\end{equation*}\nNext"), "{tex}");
+        assert!(tex.contains("\\end{equation*}\n\n\\par\n"));
+        assert!(tex.contains(r"\newcommand{\yuDisplayPitch}{12.00000bp}"));
+        assert!(tex.contains(r"\setlength{\abovedisplayshortskip}{0.00000bp plus 3.00000bp}"));
+        let small = export(&format!(
+            "{PAGE}statement-end 1 layout\nbody 8 0\n|\n{line}"
+        ))
+        .unwrap();
+        assert!(small.contains(r"\renewcommand{\yuDisplayPitch}{9.50000bp}"));
+        let xe = export(&format!("{}{line}", PAGE.replace("cv=16", "cv=16 xe=11"))).unwrap();
+        assert!(!xe.contains(r"\yuDisplayPitch"));
+    }
+
+    #[test]
+    fn title_rows_and_proofs_preserve_group_and_glue() {
+        let body = concat!(
+            "paragraph 1 layout\ncenter\n|\ntext 1 \n\n|First\n",
+            "statement-end 1 layout\ngap 3985\n|\n",
+            "paragraph 1 layout\ncenter\n|\ntext 1 \n\n|Second\n",
+            "paragraph 1 layout\nsection-star\n|\ntext 1 \n\n|Summary\n",
+            "statement-end 1 layout\nproof 5978\n|\nparagraph 1 \n\n|\ntext 1 \n\n|Proof.\n",
+            "statement-end 1 layout\nafter-proof 5978\n|\n",
+            "statement-end 1 layout\nrunin\n|\nparagraph 1 \n\n|\ntext 1 \n\n|■Start　body\n"
+        );
+        let tex = export(&format!("{PAGE}{body}")).unwrap();
+        assert_eq!(tex.matches(r"\centering").count(), 1);
+        assert!(tex.contains(r"\vspace{3.9850bp}"));
+        assert!(tex.contains(r"\section*{Summary}"));
+        assert_eq!(tex.matches(r"\addvspace{5.978bp}").count(), 2);
+        assert!(tex.contains(r"\noindent Proof."));
+        assert!(tex.contains(r"\noindent \makebox[0.92500em]"));
+        assert!(tex.contains(r"Start\hspace{0.92500em}body"));
+        for bad in ["gap -72001", "gap 288001", "gap nan", "gap 42}\\input{a}"] {
+            assert!(export(&format!("{PAGE}{}", body.replace("gap 3985", bad))).is_err());
+        }
+        assert!(
+            export(&format!(
+                "{PAGE}{}",
+                body.replace("proof 5978", "proof 64001")
+            ))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn only_the_equation_owns_the_trailing_proof_mark() {
+        let proof = concat!(
+            "statement-end 1 layout\nproof 5978\n|\n",
+            "display 1 \n\n|<mi>x</mi>\nstatement-end 1 layout\nqed-line 399\n|\n",
+            "statement-end 1 layout\nafter-proof 5978\n|\n",
+            "display 1 \n\n|<mi>y</mi>\n"
+        );
+        let tex = export(&format!("{PAGE}{proof}")).unwrap();
+        assert!(
+            tex.contains(
+                "\\pushQED{\\qed}\\begin{equation*}\nx\\qedhere\n\\end{equation*}\\popQED"
+            )
+        );
+        assert_eq!(tex.matches(r"\qedhere").count(), 1);
+        assert!(!tex.contains(r"\hfill\ensuremath{\square}"));
+        assert!(!tex.contains("fix-cm"));
+    }
+
+    #[test]
+    fn an_imported_list_uses_its_own_start_even_after_a_proof_label() {
+        let entry = "list-start 1 layout\nlist-next alpha 27000 2100 3\n|0 1\ntext 1 \n\n|Text\n";
+        let marker = "statement-end 1 layout\nlist-group\n|\n";
+        let body = format!("{PAGE}{marker}{entry}{entry}{marker}{entry}");
+        let out = export(&body).unwrap();
+        assert_eq!(
+            out.matches(
+                r"\begin{enumerate}[label={(\alph*)},leftmargin=27.000bp,itemsep=2.100bp,start=3]"
+            )
+            .count(),
+            2,
+            "{out}"
+        );
+        assert_eq!(out.matches(r"\item Text").count(), 3);
+        assert!(!out.contains(r"\setcounter{enumi}"));
+        let proof = format!("{PAGE}statement-end 1 layout\nproof 5978\n|\n{entry}");
+        assert!(export(&proof).unwrap().contains("start=3,topsep=0pt"));
+        assert!(export(&body.replace("|0 1", "|0 -")).is_err());
+        for bad in [
+            "alpha 0 0 1",
+            "alpha 27000 0 0",
+            "alpha 27000 0 1 extra",
+            r"\input{x} 27000 0 1",
+        ] {
+            assert!(export(&body.replace("alpha 27000 2100 3", bad)).is_err());
+        }
+    }
+}

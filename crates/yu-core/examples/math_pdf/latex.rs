@@ -245,13 +245,22 @@ impl Index {
 fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
     let data = &s.text;
     let body = match s.kind {
-        "text" => language::encode(data, s.english.as_deref(), escape, r"\-", |word, keep| {
-            if keep {
-                format!(r"\mbox{{{word}}}")
-            } else {
-                word
-            }
-        })?,
+        "text" => language::encode(
+            data,
+            s.english.as_deref(),
+            |word| match index.metrics {
+                Some(m) => m.escape(word),
+                None => escape(word),
+            },
+            r"\-",
+            |word, keep| {
+                if keep {
+                    format!(r"\mbox{{{word}}}")
+                } else {
+                    word
+                }
+            },
+        )?,
         "inline" => format!("$ {} $", math::formula(data)?),
         "glue" => {
             let mut x = data.split_whitespace();
@@ -333,8 +342,11 @@ impl Paper {
         let mut opened = Vec::new();
         let mut wide = false;
         let mut lists = Vec::new();
+        let mut list_style = None;
         let mut heading = None;
         let mut noindent = false;
+        let mut after_display = false;
+        let mut in_proof = false;
         let mut front_skip = None;
         let mut groups = Vec::new();
         let Self {
@@ -352,17 +364,16 @@ impl Paper {
             spans = tail;
             let data = &part.text;
             let kind = part.kind;
+            // A js-v1 paragraph after display math is a continuation.
+            // An explicit new-par marker starts a separate paragraph.
+            let continued =
+                std::mem::replace(&mut after_display, kind == "display" && page.is_some());
             // The jsclasses importer also uses statement-end as a
             // nonprinting marker. Only after-statement ends a theorem.
             if kind == "statement-end" && part.family == "layout" && part.name != "after-statement"
             {
-                if let Some(raw) = part.name.strip_prefix("gap ") {
-                    let n = raw
-                        .parse::<i32>()
-                        .ok()
-                        .filter(|n| (-72000..=288000).contains(n))
-                        .ok_or("invalid vertical gap")?;
-                    let skip = n as f32 / 1000.;
+                if part.name.starts_with("gap ") {
+                    let skip = article::gap(part.name)?;
                     if spans.first().is_some_and(|p| {
                         p.kind == "paragraph" && p.text == "front" && p.name.starts_with("subtitle")
                     }) {
@@ -371,6 +382,17 @@ impl Paper {
                         writeln!(body, "\n\\par\\vspace{{{skip:.4}bp}}").unwrap();
                     }
                     continue;
+                }
+                if matches!(part.name, "list-group" | "qed-row" | "new-par")
+                    || part.name.starts_with("after-proof ")
+                {
+                    close_lists(&mut lists, 0, body);
+                    list_style = None;
+                }
+                if part.name.starts_with("proof ") {
+                    in_proof = true;
+                } else if part.name.starts_with("after-proof ") {
+                    in_proof = false;
                 }
                 if article::layout_marker(part.name, page.as_ref(), body, &mut noindent)? {
                     continue;
@@ -424,8 +446,13 @@ impl Paper {
                 }
                 continue;
             }
+            if noindent && matches!(kind, "text" | "inline") {
+                noindent = false;
+                body.push_str(r"\noindent ");
+            }
             if !matches!(kind, "list-start" | "list-item") {
-                close_lists(&mut lists, 0, body)
+                close_lists(&mut lists, 0, body);
+                list_style = None;
             }
             match kind {
                 "paper" => {
@@ -496,8 +523,18 @@ impl Paper {
                     }
                 }
                 "paragraph" => {
+                    if part.family == "layout"
+                        && let Some(page) = page.as_ref()
+                        && page.block(part.name, &mut spans, index, body)?
+                    {
+                        heading = None;
+                        noindent = false;
+                        continue;
+                    }
                     heading = (part.family == "layout").then_some(part.name);
-                    body.push_str("\n\n");
+                    if !continued || heading.is_some() || noindent {
+                        body.push_str("\n\n");
+                    }
                     if std::mem::take(&mut noindent) {
                         body.push_str(r"\noindent ");
                     }
@@ -551,10 +588,27 @@ impl Paper {
                     if lists.is_empty() && kind != "list-start" {
                         return Err("unmatched list item".into());
                     }
-                    if kind == "list-start" || lists.get(depth) != Some(&env) {
+                    let options = if let Some(page) = page.as_ref() {
+                        article::lists::options(part, depth, page, in_proof)?
+                    } else {
+                        None
+                    };
+                    let new_group = if options.is_some() {
+                        options != list_style
+                    } else {
+                        kind == "list-start"
+                    };
+                    if new_group || lists.get(depth) != Some(&env) {
                         close_lists(&mut lists, depth, body);
-                        writeln!(body, "\n\\begin{{{env}}}").unwrap();
-                        if n != "-" {
+                        write!(body, "\n\\begin{{{env}}}").unwrap();
+                        if let Some(opts) = &options {
+                            write!(body, "[{opts}]").unwrap();
+                        }
+                        body.push('\n');
+                        if depth == 0 {
+                            list_style = options.clone();
+                        }
+                        if n != "-" && options.is_none() {
                             let start = n.parse::<i32>().map_err(|_| "invalid list start")?;
                             let counter = ["enumi", "enumii", "enumiii", "enumiv"]
                                 [lists.iter().filter(|x| **x == "enumerate").count()];
@@ -574,6 +628,9 @@ impl Paper {
                 "wide-start" if !wide => wide = true,
                 "wide-end" if wide => wide = false,
                 "whole" => (),
+                "drawing" if page.is_some() && part.family == "layout" && part.name == "hrule" => {
+                    body.push_str(&panels::hrule(data)?)
+                }
                 "drawing" | "grid" | "sketch" => {
                     let panel = panels::render(kind, data)?;
                     if let [p, c, rest @ ..] = spans
@@ -594,7 +651,27 @@ impl Paper {
                         writeln!(body, "\n\\begin{{center}}\n{panel}\n\\end{{center}}").unwrap()
                     }
                 }
-                "display" => writeln!(body, "\n{}", display::render(data, index)?).unwrap(),
+                "display" => {
+                    let tex = display::render(data, index)?;
+                    // Let amsthm place the mark on the equation line, including
+                    // when a tag already occupies the right margin.
+                    if page.is_some()
+                        && let Some((end, rest)) = spans.split_first()
+                        && end.kind == "statement-end"
+                        && end.family == "layout"
+                        && end.name.starts_with("qed-line ")
+                        && (tex.starts_with(r"\begin{equation}")
+                            || tex.starts_with(r"\begin{equation*}"))
+                        && let Some(pos) = tex.rfind("\n\\end{")
+                    {
+                        let (start, finish) = tex.split_at(pos);
+                        writeln!(body, "\n\\pushQED{{\\qed}}{start}\\qedhere{finish}\\popQED")
+                            .unwrap();
+                        spans = rest;
+                    } else {
+                        writeln!(body, "\n{tex}").unwrap();
+                    }
+                }
                 "catalogue" if !*catalogue => {
                     *catalogue = true;
                     body.push_str("\n\\YumarkBibliography{}\n");
@@ -670,6 +747,7 @@ impl Paper {
         } else {
             "chapter"
         };
+        let js = self.page.as_ref().is_some_and(ArticlePage::jsclasses);
         let fonts = if ja {
             let mut face = format!(
                 r"\setCJKmainfont[{scale}BoldFont=HaranoAjiGothic-Medium.otf,ItalicFont=HaranoAjiMincho-Regular.otf,BoldItalicFont=HaranoAjiGothic-Medium.otf]{{HaranoAjiMincho-Regular.otf}}"
@@ -679,6 +757,14 @@ impl Paper {
                     r"\IfFontExistsTF{{IPAexMincho}}{{\setCJKmainfont{{IPAexMincho}}[AutoFakeBold=3]}}%
 {{{face}}}"
                 );
+            }
+            if js {
+                face.push_str(
+                    "\n\\xeCJKsetup{CJKecglue={\\hskip .25em plus .15em minus .06em\\relax}}",
+                );
+                if !self.page.as_ref().is_some_and(|p| p.ipaex) {
+                    write!(face,"\n\\setCJKsansfont[{scale}BoldFont=HaranoAjiGothic-Medium.otf]{{HaranoAjiGothic-Medium.otf}}").unwrap();
+                }
             }
             format!(
                 r"\usepackage{{xeCJK}}
@@ -707,16 +793,27 @@ impl Paper {
 {geometry}{fonts}
 \usepackage{{amsmath,amsthm,amssymb,mathtools,bm}}
 \usepackage{{graphicx,tikz,booktabs}}
-\usepackage[hidelinks]{{hyperref}}
+{page_fonts}\usepackage[hidelinks]{{hyperref}}
 {counters}\newcounter{{yuStatements}}[{scope}]
 \renewcommand{{\theyuStatements}}{{\the{scope}.\arabic{{yuStatements}}}}
 \setcounter{{secnumdepth}}{{5}}
 \emergencystretch={emergency}
 ",
+                page_fonts = self
+                    .page
+                    .as_ref()
+                    .map(|p| p.heading_fonts(ja, document.contains(r"\maketitle")))
+                    .unwrap_or_default(),
                 class_name = class.name(),
                 counters = class.preamble(ja, self.page.as_ref()),
             )
         };
+        if let Some(page) = &self.page {
+            page.spacing(&mut out, &document);
+            if document.contains(r"\begin{itemize}") || document.contains(r"\begin{enumerate}") {
+                page.lists(&mut out);
+            }
+        }
         self.statements.declare(&mut out, class)?;
         if document.contains("\\setlength{\\tabcolsep}{0pt}") {
             out.push_str("\\usepackage{array}\n");

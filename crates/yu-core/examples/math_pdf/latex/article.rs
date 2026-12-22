@@ -1,4 +1,7 @@
 //! Rebuild LaTeX page settings from checked, editable js-v1 spans.
+mod blocks;
+pub(super) mod lists;
+mod spacing;
 use super::Span;
 use std::{collections::BTreeMap, fmt::Write};
 use yu_core::typeset::pdf::mixed::japanese::imported;
@@ -45,14 +48,13 @@ impl Class {
                 r"\renewcommand{\bibname}{参考文献}
 \renewcommand{\chaptername}{第}
 \renewcommand{\appendixname}{付録}
-\usepackage{etoolbox}
 \newcommand{\yuChapterNumber}{第{\thechapter}章}
 \AddToHook{cmd/appendix/after}{\renewcommand{\yuChapterNumber}{付録{\thechapter}}}
-\makeatletter
-\patchcmd{\@makechapterhead}{\@chapapp\space\thechapter}{\yuChapterNumber}{}{}
-\makeatother
 ",
             );
+            if let Some(page) = page {
+                page.chapters(&mut out);
+            }
         }
         if self == Self::Book {
             // jsbook prints the folio in the outer corner on chapter
@@ -169,6 +171,15 @@ pub(super) fn heading(
     Ok((name, star))
 }
 
+pub(super) fn gap(name: &str) -> Result<f32, String> {
+    let n = name
+        .strip_prefix("gap ")
+        .and_then(|raw| raw.parse::<i32>().ok())
+        .filter(|n| (-72000..=288000).contains(n))
+        .ok_or("invalid vertical gap")?;
+    Ok(n as f32 / 1000.)
+}
+
 pub(super) fn layout_marker(
     name: &str,
     page: Option<&ArticlePage>,
@@ -184,7 +195,25 @@ pub(super) fn layout_marker(
         }
         "thispage plain" => out.push_str("\\thispagestyle{plain}\n"),
         "thispage empty" => out.push_str("\\thispagestyle{empty}\n"),
+        "runin" if page.xe.is_none() => {
+            if !page.columns {
+                writeln!(out, "\n\\par\\addvspace{{{:.5}bp}}", 0.5 * page.cv).unwrap();
+            }
+            *noindent = true;
+        }
         "noindent" => *noindent = true,
+        _ if name.starts_with("proof ") || name.starts_with("after-proof ") => {
+            let skip = name
+                .split_once(' ')
+                .unwrap()
+                .1
+                .parse::<u32>()
+                .ok()
+                .filter(|&n| n <= 64000)
+                .ok_or("invalid proof spacing")?;
+            writeln!(out, "\n\\par\\addvspace{{{:.3}bp}}", skip as f32 / 1000.).unwrap();
+            *noindent = name.starts_with("proof ");
+        }
         "new-par" => out.push_str("\n\\par\n"),
         "qed-row" => out.push_str("\n\\par\\noindent "),
         _ if name.starts_with("qed-line ") => out.push_str(r"\hfill\ensuremath{\square}"),
@@ -234,6 +263,7 @@ pub(super) fn front_size(name: &str) -> Result<Option<u8>, String> {
 
 #[derive(Clone, Copy)]
 pub(super) struct Metrics {
+    cjk: f64,
     em: f32,
     leading: f32,
     xe: Option<u8>,
@@ -258,6 +288,7 @@ pub(super) struct ArticlePage {
     pub(super) ipaex: bool,
     pub(super) class: Class,
     pub(super) options: String,
+    cover: bool,
     open_left: bool,
     section_equations: bool,
     english: bool,
@@ -266,6 +297,9 @@ pub(super) struct ArticlePage {
     spread: f32,
     cv: f32,
     columns: bool,
+    width: f32,
+    skips: Option<[f32; 4]>,
+    sub: (f64, f64),
 }
 
 impl ArticlePage {
@@ -296,8 +330,13 @@ impl ArticlePage {
         .unwrap();
     }
 
+    pub(super) fn jsclasses(&self) -> bool {
+        self.xe.is_none()
+    }
+
     pub(super) fn font_metrics(&self) -> Metrics {
         Metrics {
+            cjk: self.cjk,
             em: self.em,
             leading: self.leading,
             xe: self.xe,
@@ -309,6 +348,14 @@ impl ArticlePage {
             .ok()
             .filter(|n| (5..=48).contains(n))
             .ok_or("invalid body size")?;
+        if self.skips.is_some() && self.xe.is_none() {
+            write!(
+                out,
+                r"\renewcommand{{\yuDisplayPitch}}{{{:.5}bp}}",
+                self.display_pitch(n)
+            )
+            .unwrap();
+        }
         let (size, leading) = self.font_metrics().font(n);
         write!(
             out,
@@ -435,6 +482,9 @@ impl ArticlePage {
             ipaex: fields.get("ipaex") == Some(&"true"),
             class,
             options,
+            cover: fields
+                .get("cover")
+                .map_or(class != Class::Article, |v| *v == "true"),
             open_left: fields.get("open") == Some(&"2"),
             section_equations: fields.get("equations") == Some(&"section"),
             english: fields.get("english") == Some(&"true"),
@@ -448,6 +498,22 @@ impl ArticlePage {
                 .filter(|v| (0.6..=3.).contains(&(v / em)))
                 .unwrap_or(leading) as f32,
             columns,
+            width: width as f32,
+            sub: (
+                length("sub_before").filter(|&n| n < height).unwrap_or(0.),
+                length("sub_after").filter(|&n| n < height).unwrap_or(0.),
+            ),
+            skips: {
+                let skip = |key| length(key).filter(|&v| v <= 120.).map(|v| v as f32);
+                (|| {
+                    Some([
+                        skip("above")?,
+                        skip("below")?,
+                        skip("above_short")?,
+                        skip("below_short")?,
+                    ])
+                })()
+            },
         })
     }
 }
@@ -515,10 +581,19 @@ mod tests {
         ))
         .unwrap();
         for tex in [&single, &double] {
+            let (preamble, _) = tex.split_once(r"\usepackage[hidelinks]{hyperref}").unwrap();
+            assert!(preamble.contains(r"\patchcmd{\maketitle}{\vskip 60\p@}{\vskip 60.00000bp}"));
+            assert!(!preamble.contains(r"\CJKfamily"));
             assert!(tex.contains(r"\setlength{\parskip}{0.000000bp}"));
             assert!(tex.contains(r"\setlength{\topsep}{8.00000bp}"));
             assert!(tex.contains("\\maketitle\n\\endgroup"));
         }
+        let inline = export(&format!(
+            "{}{title}",
+            paper.replace("cover=true", "cover=false")
+        ))
+        .unwrap();
+        assert!(!inline.contains(r"\patchcmd{\maketitle}"));
         assert!(single.contains(r"\renewcommand{\large}{\fontsize{12.00000bp}{17.00000bp}"));
         assert!(double.contains(r"\renewcommand{\large}{\fontsize{12.00000bp}{16.00000bp}"));
     }

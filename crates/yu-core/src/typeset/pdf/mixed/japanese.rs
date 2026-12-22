@@ -22,6 +22,7 @@ pub use settings::PageStyle;
 // compositor. No input field is interpreted as a TeX command.
 pub mod imported {
     pub use super::graph::{Node, Path, Pen, Position, Tip, diagram};
+    pub use super::items::ListSpec;
     pub use super::table::{Col, Rule, Spec, table};
     // Standard classes' size10, size11 and size12 file tables. These
     // sizes change discretely, independently of the document's em.

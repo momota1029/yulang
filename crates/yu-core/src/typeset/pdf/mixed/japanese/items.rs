@@ -11,8 +11,16 @@ pub(super) struct Item {
     start: u32,
 }
 
-impl Item {
-    pub fn read(first: bool, data: &str) -> Result<Self, &'static str> {
+/// Validated style shared by the native renderer and the LaTeX exporter.
+pub struct ListSpec<'a> {
+    pub style: &'a str,
+    pub left: f32,
+    pub sep: f32,
+    pub start: u32,
+}
+
+impl<'a> ListSpec<'a> {
+    pub fn read(data: &'a str) -> Result<Self, &'static str> {
         let mut words = data.split_ascii_whitespace();
         let style = words.next().ok_or("missing label style")?;
         if !matches!(
@@ -34,6 +42,22 @@ impl Item {
         if words.next().is_some() || start == 0 || left <= 0. {
             return Err("invalid list dimensions");
         }
+        Ok(Self {
+            style,
+            left,
+            sep,
+            start,
+        })
+    }
+}
+impl Item {
+    pub fn read(first: bool, data: &str) -> Result<Self, &'static str> {
+        let ListSpec {
+            style,
+            left,
+            sep,
+            start,
+        } = ListSpec::read(data)?;
         Ok(Self {
             first,
             left,
