@@ -2,7 +2,7 @@
 //! the symbol table. The same member can have different types on two
 //! receivers, even inside one expression.
 use super::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 #[derive(Debug, Serialize)]
 pub struct Member {
@@ -14,6 +14,9 @@ pub struct Member {
 pub(in super::super) enum Members {
     Inspect {
         root: Node,
+        // A failed solve can still have published a local type.
+        // Retrying it must reproduce that write, even on replacement.
+        observed: Cell<bool>,
         types: RefCell<HashMap<(usize, usize), String>>,
         locals: RefCell<HashMap<(usize, usize), String>>,
     },
@@ -33,6 +36,7 @@ impl Members {
     pub(super) fn inspect(root: &Node) -> Self {
         Self::Inspect {
             root: root.clone(),
+            observed: Cell::new(false),
             types: RefCell::default(),
             locals: RefCell::default(),
         }

@@ -21,6 +21,15 @@ impl Missing {
     }
 }
 
+impl Driver<'_> {
+    pub(in super::super) fn suspendable(&self) -> bool {
+        matches!(
+            self.selections,
+            None | Some(editor::Members::Inspect { .. })
+        )
+    }
+}
+
 impl Schedule {
     // An optional lookup can change the path to a later blocking read.
     // Do not infer a dependency edge from a method that wasn't selected.
@@ -46,13 +55,65 @@ impl Schedule {
 // index is not stable between cuts, so retain the actual declaration.
 #[derive(Default)]
 pub(in super::super) struct LinkedWaits {
-    definitions: rustc_hash::FxHashMap<*const Definition, Held>,
+    definitions: rustc_hash::FxHashMap<*const Definition, Held<Rc<Definition>>>,
 }
 
-struct Held {
+struct Held<T> {
     recursive: bool,
-    missing: Option<Rc<Definition>>,
+    missing: Option<T>,
     requested: bool,
+}
+
+// Header positions are meaningful only after Checked::matches has
+// verified the complete group. Never retain an old Definition or
+// interpret a missing target outside the group as no dependency.
+#[derive(Default)]
+pub(super) struct SavedWaits(Vec<(usize, Held<usize>)>);
+
+impl LinkedWaits {
+    pub(super) fn save(&self, group: &[Rc<Definition>]) -> SavedWaits {
+        if self.definitions.is_empty() {
+            return SavedWaits::default();
+        }
+        let ids: rustc_hash::FxHashMap<_, _> = group
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (Rc::as_ptr(f), i))
+            .collect();
+        SavedWaits(
+            self.definitions
+                .iter()
+                .filter_map(|(f, held)| {
+                    let missing = match &held.missing {
+                        Some(target) => Some(*ids.get(&Rc::as_ptr(target))?),
+                        None => None,
+                    };
+                    Some((
+                        *ids.get(f)?,
+                        Held {
+                            missing,
+                            recursive: held.recursive,
+                            requested: held.requested,
+                        },
+                    ))
+                })
+                .collect(),
+        )
+    }
+
+    pub(super) fn restore(&mut self, group: &[Rc<Definition>], saved: &SavedWaits) {
+        debug_assert!(self.definitions.is_empty());
+        self.definitions.extend(saved.0.iter().map(|(i, held)| {
+            (
+                Rc::as_ptr(&group[*i]),
+                Held {
+                    missing: held.missing.map(|j| group[j].clone()),
+                    recursive: held.recursive,
+                    requested: held.requested,
+                },
+            )
+        }));
+    }
 }
 
 pub(super) struct Suspensions<'a> {
@@ -238,6 +299,46 @@ say (v.left 2,v.right 2)"#;
             assert!(!suspended.waiting(&[1], &group, &mut next));
             group[1].recursive.set(false);
         }
+    }
+
+    #[test]
+    fn a_header_hit_rebinds_both_ends_and_drops_external_targets() {
+        let lib = Prelude::standard().unwrap();
+        let mut d = lib.driver().unwrap();
+        let root = lib
+            .surface("pub a x=x\npub b x=x\npub c x=x".into())
+            .unwrap()
+            .root;
+        let mut allocate = || {
+            root.descendants()
+                .filter(|n| n.kind() == K::BindingStatement)
+                .enumerate()
+                .map(|(i, n)| {
+                    let (_, value) = d.binding(&mut Env::at(Some(i)), &n, None).unwrap();
+                    value.row_definition().unwrap().clone()
+                })
+                .collect::<Vec<_>>()
+        };
+        let first = allocate();
+        let again = allocate();
+        let mut waits = LinkedWaits::default();
+        for (i, j) in [(0, 1), (1, 2)] {
+            waits.definitions.insert(
+                Rc::as_ptr(&first[i]),
+                Held {
+                    recursive: false,
+                    missing: Some(first[j].clone()),
+                    requested: true,
+                },
+            );
+        }
+        let saved = waits.save(&first[..2]);
+        let mut restored = LinkedWaits::default();
+        restored.restore(&again[..2], &saved);
+        assert_eq!(restored.definitions.len(), 1);
+        let held = &restored.definitions[&Rc::as_ptr(&again[0])];
+        assert!(held.requested);
+        assert!(Rc::ptr_eq(held.missing.as_ref().unwrap(), &again[1]));
     }
 
     #[test]

@@ -132,7 +132,16 @@ impl Source<'_, '_> {
 
 pub(super) fn observe(d: &Driver<'_>, g: &Graph, selection: &Selection) {
     match (d.selections, selection) {
-        (Some(Members::Inspect { types, locals, .. }), Selection::Hover(hover)) => {
+        (
+            Some(Members::Inspect {
+                types,
+                locals,
+                observed,
+                ..
+            }),
+            Selection::Hover(hover),
+        ) => {
+            observed.set(true);
             let ids = hover.bindings.iter().map(|&(_, id)| id).collect::<Vec<_>>();
             if !ids.is_empty()
                 && let Some(values) = g.selection_types(&ids)
@@ -327,7 +336,11 @@ fn complete(
 // The method body may return a narrower type than the public role.
 // Resolve its signature on the implementation receiver just as at a use.
 pub(super) fn implementation(d: &Driver<'_>, g: &Graph, body: &Node, receiver: Id) {
-    if let Some(query @ Members::Inspect { types, .. }) = d.selections
+    if let Some(
+        query @ Members::Inspect {
+            types, observed, ..
+        },
+    ) = d.selections
         && let Some(link) = d.link
         && let Some(pattern) = Members::member_pattern(body)
         && let Some(site) = query.location(link, &pattern)
@@ -335,6 +348,7 @@ pub(super) fn implementation(d: &Driver<'_>, g: &Graph, body: &Node, receiver: I
         && let Some(ty) = g.selection_types(&[receiver])
         && let Some(detail) = check(d, &pattern, &ty[0], &[], &name)
     {
+        observed.set(true);
         types.borrow_mut().insert(site, detail);
     }
 }

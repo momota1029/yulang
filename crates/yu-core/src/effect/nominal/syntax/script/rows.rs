@@ -1237,7 +1237,11 @@ impl Driver<'_> {
             None => Rc::new(resolve()),
         };
         schedule.ids = ids;
-        let suspend = revision.is_none() && schedule.preview.is_none() && self.selections.is_none();
+        let suspend = revision.is_none() && schedule.preview.is_none() && self.suspendable();
+        let recorded = match self.selections {
+            Some(editor::Members::Inspect { observed, .. }) => Some(observed),
+            _ => None,
+        };
         let mut suspended = retry::Suspensions::new(linked_waits);
         loop {
             schedule.changed = false;
@@ -1276,6 +1280,9 @@ impl Driver<'_> {
                 }
                 let before = revision.as_ref().map(|_| self.plan_count());
                 self.missed_slot.set(false);
+                if let Some(writes) = recorded {
+                    writes.set(false);
+                }
                 if let Some(schemes) = source::component(self, &members, schedule) {
                     for (f, s) in members.iter().zip(schemes?) {
                         let scheme = match revision.as_deref_mut() {
@@ -1289,7 +1296,10 @@ impl Driver<'_> {
                             let _ = f.inferred.set(scheme);
                         }
                     }
-                } else if suspend && schedule.frozen.is_empty() {
+                } else if suspend
+                    && schedule.frozen.is_empty()
+                    && !recorded.is_some_and(|writes| writes.get())
+                {
                     // An uninitialized slot cannot change during this
                     // solve, but it can change before the next cut.
                     suspended.record(&component, group, schedule, self.missed_slot.get());

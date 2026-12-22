@@ -997,7 +997,7 @@ impl Prelude {
         let mut linked_waits = (!scope.flat
             && tests.is_none()
             && revision.is_none()
-            && d.selections.is_none()
+            && d.suspendable()
             && d.casts.is_empty())
         .then(rows::LinkedWaits::default);
         let (mut headers, has_initializers) = d.linked_headers(

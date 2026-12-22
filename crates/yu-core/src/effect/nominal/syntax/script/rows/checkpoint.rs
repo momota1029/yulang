@@ -24,6 +24,7 @@ impl CheckedHeaders {
         d: &mut Driver<'_>,
         group: &[Rc<Definition>],
         entry_literal: bool,
+        mut waits: Option<&mut LinkedWaits>,
     ) -> Check<()> {
         if entry_literal
             || group.is_empty()
@@ -33,11 +34,11 @@ impl CheckedHeaders {
             || group.iter().any(|f| f.inferred.get().is_some())
         {
             self.saved = None;
-            return d.infer_linked_rows(group, None);
+            return d.infer_linked_rows(group, waits);
         }
         let Some(Members::Inspect { types, locals, .. }) = d.selections else {
             self.saved = None;
-            return d.infer_linked_rows(group, None);
+            return d.infer_linked_rows(group, waits);
         };
         if let Some(old) = &self.saved
             && old.matches(group)
@@ -51,6 +52,9 @@ impl CheckedHeaders {
                     assert!(f.inferred.set(s.clone()).is_ok());
                 }
             }
+            if let Some(table) = waits {
+                table.restore(group, &old.waits);
+            }
             d.decisions.clone_from(&old.plans);
             types.borrow_mut().clone_from(&old.types);
             locals.borrow_mut().clone_from(&old.locals);
@@ -63,7 +67,7 @@ impl CheckedHeaders {
         // The same preconditions must hold even when the answer is
         // still pending. Its next opportunity is an initializer cut.
         let inputs = group.iter().map(|f| f.recursive.get()).collect::<Vec<_>>();
-        d.infer_linked_rows(group, None)?;
+        d.infer_linked_rows(group, waits.as_deref_mut())?;
         self.saved = None;
         if group
             .iter()
@@ -87,6 +91,7 @@ impl CheckedHeaders {
             .collect();
         self.saved = Some(Rc::new(Checked {
             live_calls: live_calls(&headers, &d.decisions),
+            waits: waits.map(|t| t.save(group)).unwrap_or_default(),
             headers,
             types: types.borrow().clone(),
             locals: locals.borrow().clone(),
@@ -111,6 +116,7 @@ struct Checked {
     locals: HashMap<(usize, usize), String>,
     plans: Decisions,
     live_calls: usize,
+    waits: retry::SavedWaits,
 }
 
 impl Scheme {

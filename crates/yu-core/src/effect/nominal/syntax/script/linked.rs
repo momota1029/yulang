@@ -311,14 +311,15 @@ impl Driver<'_> {
         methods.sort_by_key(|f| f.body.text_range().start());
         open.extend(methods);
         self.infer_impl_premises()?;
+        let linked_waits = linked_waits.filter(|_| has_initializers);
         if let Some((rev, root)) = revision
             && rev.prepare(self, root, items, &open)
         {
             self.infer_revision(&open, rev)?;
         } else if let Some(pass) = editor {
-            pass.check(self, &open, entry_literal)?;
+            pass.check(self, &open, entry_literal, linked_waits)?;
         } else {
-            self.infer_linked_rows(&open, linked_waits.filter(|_| has_initializers))?;
+            self.infer_linked_rows(&open, linked_waits)?;
         }
         Ok((headers, has_initializers))
     }
