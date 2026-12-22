@@ -4,6 +4,8 @@ use super::{Driver, Step, lists};
 use crate::effect::nominal::syntax::Prelude;
 use std::{cell::RefCell, fmt::Write};
 
+mod row_columns;
+
 thread_local! {
     static WITNESSES: RefCell<Option<Vec<Witness>>> = const { RefCell::new(None) };
 }
@@ -14,6 +16,7 @@ enum Op {
     ListLength,
     ListAlias(usize, usize),
     ListPack(usize, Vec<usize>, &'static str),
+    RowColumn(&'static str, usize, Vec<usize>),
     Select(usize),
     Jump(usize),
     Unless(usize),
@@ -36,6 +39,14 @@ impl Op {
             step if let Some((to, from, kind)) = lists::pack_replay(step) => {
                 Self::ListPack(to, from, kind)
             }
+            step if let Some((to, op)) = lists::row_column(step) => {
+                let kind = match &op {
+                    lists::RowColumn::Lengths(_) => "lengths",
+                    lists::RowColumn::Append(_) => "append",
+                    lists::RowColumn::Concat(_) => "concat",
+                };
+                Self::RowColumn(kind, to, op.sources().to_vec())
+            }
             step => lists::plain_alias(step)
                 .map_or(Self::Opaque, |(to, from)| Self::ListAlias(to, from)),
         }
@@ -46,6 +57,7 @@ impl Op {
             Self::Advance => ".advance".into(),
             Self::ListLength => ".listLength".into(),
             Self::ListPack(to, from, kind) => format!(".listPack {to} {from:?} .{kind}"),
+            Self::RowColumn(kind, to, inputs) => format!(".rowColumn .{kind} {to} {inputs:?}"),
             Self::ListAlias(to, from) => format!(".listAlias {to} {from}"),
             Self::Select(n) => format!(".select {n}"),
             Self::Jump(to) => format!(".jump {to}"),
@@ -323,6 +335,7 @@ fn check_strict_exit_replay() {
             specialized.emit(&mut proof, false);
         }
     }
+    row_columns::check(&prelude, &mut proof);
     check_owned_exit_cuts(&prelude, &mut proof);
     if let Some(path) = std::env::var_os("YULANG_STRICT_EXIT_REPORT") {
         std::fs::write(path, proof).unwrap();

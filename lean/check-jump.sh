@@ -36,8 +36,8 @@ LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$script"
 echo "PASS 15 scalar images with checked resolved expressions, initialization, control flow and public signatures, $(grep -c '^example := @observed ' "$script") typed evaluations, 37 alterations rejected"
 test "$(grep -c ' = true := by decide +kernel' "$strict_exit")" -ge 4
 test "$(grep -c ' = false := by decide +kernel' "$strict_exit")" -ge 4
-test "$(grep -c '^example : Cut.check .* = true := by decide +kernel' "$strict_exit")" -eq 15
-test "$(grep -c '^example : Cut.check .* = false := by decide +kernel' "$strict_exit")" -ge 8
+test "$(grep -c '^example : Cut.check .* = true := by decide +kernel' "$strict_exit")" -eq 16
+test "$(grep -c '^example : Cut.check .* = false := by decide +kernel' "$strict_exit")" -ge 9
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$strict_exit"
 echo "PASS $(grep -c ' = true := by decide +kernel' "$strict_exit") lexical exit prefixes, $(grep -c ' = false := by decide +kernel' "$strict_exit") alterations rejected"
-echo "Including exhaustive lexical exits from conditionals, scalar, fixed-tuple, closed-record, list and guarded Boolean cases; uncast list snapshots and scalar packs"
+echo "Including exhaustive lexical exits from conditionals, scalar, fixed-tuple, closed-record, list and guarded Boolean cases; uncast list snapshots, scalar packs and nested array row columns"

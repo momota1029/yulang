@@ -39,6 +39,54 @@ pub(super) fn pack_replay(step: &Step) -> Option<(usize, Vec<usize>, &'static st
     Some((inst.to, inputs.clone(), kind))
 }
 
+// Flattening scalar rows stores their sizes first and reuses the only payload
+// or joins those same row registers. An unrelated (possibly layout-dependent)
+// append is not a certificate for this representation.
+pub(super) enum RowColumn<'a> {
+    Lengths(&'a [usize]),
+    Append([usize; 2]),
+    Concat(&'a [usize]),
+}
+
+impl RowColumn<'_> {
+    pub(super) fn sources(&self) -> &[usize] {
+        match self {
+            Self::Lengths(xs) | Self::Concat(xs) => xs,
+            Self::Append(xs) => xs,
+        }
+    }
+}
+
+pub(super) fn row_column(step: &Step) -> Option<(usize, RowColumn<'_>)> {
+    let Step::List(inst) = step else { return None };
+    if inst.cast.is_some() {
+        return None;
+    }
+    let op = match &inst.op {
+        ListOp::Lengths(xs) => RowColumn::Lengths(xs),
+        ListOp::Append(a, b) => RowColumn::Append([*a, *b]),
+        ListOp::Concat(xs) => RowColumn::Concat(xs),
+        _ => return None,
+    };
+    Some((inst.to, op))
+}
+
+pub(super) fn is_row_column(steps: &[Step], pc: usize) -> bool {
+    let Some((to, op)) = row_column(&steps[pc]) else {
+        return false;
+    };
+    let inputs = op.sources();
+    match &op {
+        RowColumn::Lengths(_) => !inputs.is_empty() && inputs.iter().all(|&src| src < to),
+        RowColumn::Concat(_) if inputs.len() < 3 => false,
+        RowColumn::Append(_) | RowColumn::Concat(_) => {
+            matches!(pc.checked_sub(1).and_then(|prev| row_column(&steps[prev])),
+                Some((lengths, RowColumn::Lengths(rows))) if lengths < to
+                    && rows == inputs && rows.iter().all(|&src| src < lengths))
+        }
+    }
+}
+
 // This scalar length read has no alternate continuing outer successor
 // and cannot be batched as a list selection.
 pub(super) fn is_length_read(step: &Step) -> bool {

@@ -152,6 +152,14 @@ go(3, \() -> 7)`);
     assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
     assert.equal(await page.locator("#types").textContent(), "go: int -> (() -> ['e] int) -> ['e] int");
     assert.equal(await result.textContent(), "評価: 7321");
+    await source.fill(`pub pick(n: int) = sub:
+    (return ([[7, 8], [n], [9]]), {say 99; 9})
+(pick 0, pick 2)`);
+    await button.click();
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
+    assert.equal(await page.locator("#types").textContent(), "pick: int -> [out] array (array int)");
+    assert.equal(await result.textContent(), "評価: ([[7, 8], [0], [9]], [[7, 8], [2], [9]])");
     await source.fill("for i in 1..1000000000:\n    i + 1");
     await button.click();
     await page.getByRole("button", {name: "停止", exact: true}).click();

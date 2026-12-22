@@ -13,11 +13,16 @@ inductive PackKind where
   | generic | ints | floats
   deriving DecidableEq
 
+inductive ColumnKind where
+  | lengths | append | concat
+  deriving DecidableEq
+
 inductive Op where
   | advance
   | listLength
   | listAlias (target source : Nat)
   | listPack (target : Nat) (sources : List Nat) (kind : PackKind)
+  | rowColumn (kind : ColumnKind) (target : Nat) (sources : List Nat)
   | select (width : Nat)
   | jump (target : Nat)
   | unless (target : Nat)
@@ -27,7 +32,7 @@ inductive Op where
 
 def next (tape : List Op) (pc : Nat) : Option Nat :=
   match tape[pc]? with
-  | some .advance | some .listLength | some (.listAlias _ _) | some (.listPack _ _ _) => some (pc + 1)
+  | some .advance | some .listLength | some (.listAlias _ _) | some (.listPack _ _ _) | some (.rowColumn _ _ _) => some (pc + 1)
   | some (.select width) => some (pc + width)
   | some (.jump target) => some target
   | some (.unless _) => some (pc + 1)
@@ -58,7 +63,7 @@ def owns (w : Witness) : Bool :=
 
 def bounded (w : Witness) (pc : Nat) : Bool :=
   match w.prepared[pc]? with
-  | some .advance | some (.listAlias _ _) | some (.listPack _ _ _) => decide (pc + 1 ≤ w.leave)
+  | some .advance | some (.listAlias _ _) | some (.listPack _ _ _) | some (.rowColumn _ _ _) => decide (pc + 1 ≤ w.leave)
   | some (.select size) => decide (0 < size ∧ pc + size ≤ w.leave)
   | some (.jump target) | some (.unless target) => decide (pc < target ∧ target ≤ w.leave)
   | _ => false
@@ -72,6 +77,25 @@ def packPreserved (target : Nat) (sources : List Nat) (prepared : Option Op) : B
       (kind == .generic || decide (1 < sources.length))
   | _ => false
 
+/-- The size column takes existing row registers. Joining a payload requires
+the immediately preceding size column for those same rows in the same order.
+The checker sees the actual registers in both tapes, not their element values. -/
+def columnPreserved (original prepared : List Op) (pc : Nat) (kind : ColumnKind)
+    (target : Nat) (sources : List Nat) : Bool :=
+  prepared[pc]? == some (.rowColumn kind target sources) &&
+    match kind with
+    | .lengths => !sources.isEmpty && sources.all (fun src => decide (src < target))
+    | .append | .concat =>
+      (if kind == .append then decide (sources.length = 2) else decide (3 ≤ sources.length)) &&
+        match pc with
+        | 0 => false
+        | prev + 1 =>
+          match original[prev]? with
+          | some (.rowColumn .lengths sizes rows) =>
+            prepared[prev]? == some (.rowColumn .lengths sizes rows) &&
+            rows == sources && decide (sizes < target) && rows.all (fun src => decide (src < sizes))
+          | _ => false
+
 /-- Preparation may batch straight instructions but does not rewrite the
 explicit branches of the original prefix. -/
 def originalBounded (w : Witness) (pc : Nat) : Bool :=
@@ -81,6 +105,8 @@ def originalBounded (w : Witness) (pc : Nat) : Bool :=
     | some .advance | some (.select _) => true
     | _ => false
   | some (.listPack target sources .generic) => packPreserved target sources w.prepared[pc]?
+  | some (.rowColumn kind target sources) =>
+    columnPreserved w.original w.prepared pc kind target sources
   | some (.listAlias target source) => w.prepared[pc]? == some (.listAlias target source)
   | some (.jump target) =>
     decide (pc < target ∧ target ≤ w.leave ∧ w.prepared[pc]? = some (.jump target))
@@ -113,6 +139,8 @@ theorem bounded_next {w : Witness} {pc : Nat} (ok : bounded w pc = true) :
     ∃ dest, next w.prepared pc = some dest ∧ pc < dest ∧ dest ≤ w.leave := by
   unfold bounded at ok
   split at ok <;> rename_i hint
+  · simp only [decide_eq_true_eq] at ok
+    exact ⟨pc+1, by simp [next, hint], by omega, ok⟩
   · simp only [decide_eq_true_eq] at ok
     exact ⟨pc+1, by simp [next, hint], by omega, ok⟩
   · simp only [decide_eq_true_eq] at ok
@@ -212,6 +240,7 @@ def preserves (w : Witness) (pc : Nat) : Bool :=
   match w.original[pc]?, w.prepared[pc]? with
   | some .advance, some .advance | some .listLength, some .listLength => true
   | some (.listPack target sources .generic), after => packPreserved target sources after
+  | some (.rowColumn kind target sources), _ => columnPreserved w.original w.prepared pc kind target sources
   | some (.listAlias target source), some (.listAlias dst src) => target == dst && source == src
   | some .advance, some (.select width) =>
     decide (0 < width) &&

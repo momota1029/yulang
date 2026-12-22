@@ -1998,6 +1998,20 @@ for (const literal of ["[]", "[1]", "[1, 2]", "[1.0, 2.0]"]) {
     assert.deepEqual(packExit.roots, [literal]);
     assert.equal(packExit.stdout, "8\n");
 }
+for (const [body, expected] of [
+    ["(return ([[n]]), {say 99; 9})", "([[0]], [[2]])"],
+    ["my rows = [[n]]\n    (return rows, {say 99; 9})", "([[0]], [[2]])"],
+    ["(return ([[n], [7, 8]]), {say 99; 9})", "([[0], [7, 8]], [[2], [7, 8]])"],
+    ["(return ([[7, 8], [n], [9]]), {say 99; 9})", "([[7, 8], [0], [9]], [[7, 8], [2], [9]])"],
+    ["((if n == 0: return ([[n], [7]]) else: return ([[8]])), {say 99; 9})", "([[0], [7]], [[8]])"],
+]) {
+    const nested = run("pub pick(n:int) = sub:\n    " + body + "\n(pick 0, pick 2)");
+    assert.equal(nested.error, null, body);
+    assert.deepEqual(nested.types, [["pick", "int -> [out] array (array int)"]]);
+    assert.deepEqual(nested.roots, [expected]);
+    assert.equal(nested.stdout, "");
+}
+assert.equal(run("pub pick(n:int) = sub:\n    (return ([[n]]), true+2)\npick 2").error?.message, "InconsistentTypes");
 const packFallback = run(`pub pick(xs:list int) = sub:
     ((case xs: [] -> return [1], ys -> return ys), {say 99; 9})
 (pick [], pick [4])`);

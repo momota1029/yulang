@@ -430,6 +430,50 @@ fn return_literal_list_from_strict_product() {
 }
 
 #[test]
+fn nested_array_returns_keep_row_boundaries_and_skip_the_rest_of_a_product() {
+    let lib = Prelude::standard().unwrap();
+    for (body, value) in [
+        ("(return ([[n]]), {say 99; 9})", "([[0]], [[2]])"),
+        (
+            "my rows = [[n]]\n    (return rows, {say 99; 9})",
+            "([[0]], [[2]])",
+        ),
+        (
+            "(return ([[n], [7, 8]]), {say 99; 9})",
+            "([[0], [7, 8]], [[2], [7, 8]])",
+        ),
+        (
+            "(return ([[7, 8], [n], [9]]), {say 99; 9})",
+            "([[7, 8], [0], [9]], [[7, 8], [2], [9]])",
+        ),
+        (
+            "((if n == 0: return ([[n], [7]]) else: return ([[8]])), {say 99; 9})",
+            "([[0], [7]], [[8]])",
+        ),
+    ] {
+        let source = format!("pub pick(n:int) = sub:\n    {body}\n(pick 0, pick 2)");
+        let (script, types) = lib
+            .inspect_script(source.clone().into())
+            .unwrap_or_else(|e| panic!("{source}: {e:?}"));
+        assert_eq!(
+            types,
+            [("pick".into(), Some("int -> [out] array (array int)".into()))]
+        );
+        let mut out = Vec::new();
+        assert_eq!(script.run(&mut out, 256).unwrap(), [value]);
+        assert!(out.is_empty());
+    }
+    let bad = "pub pick(n:int) = sub:\n    (return ([[n]]), true+2)\npick 2";
+    assert_eq!(
+        lib.compile_script(bad.into())
+            .err()
+            .expect("ill-typed dormant element accepted")
+            .cause,
+        yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+    );
+}
+
+#[test]
 fn return_existing_list_from_strict_product() {
     let prelude = Prelude::standard().unwrap();
     let source = "pub pick(xs:list int) = sub:\n    say 8\n    (return xs, {say 99; 9})\nmy flag = 2 < 1\nmy xs = if flag: [] else: [4]\n(pick xs, pick [])";
