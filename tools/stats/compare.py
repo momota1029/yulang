@@ -36,6 +36,7 @@ from check_fitting import continuous_fits, precise_fits, r_fits
 from check_glm import glm_checks, r_glm, statsmodels_glm
 from check_gof import empirical, ks_grid
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
+from check_kalman import state_estimates
 from check_laws import additional_grid, additional_laws
 from check_mixed import mixed_models
 from check_models import air_quality, clustering, models, poisson, reports, time_series
@@ -87,6 +88,7 @@ def main():
     design_matrices(suite)
     fixed_effects(suite)
     mixed_models(suite, args.r_packages, args.statsmodels)
+    state_estimates(suite, args.r, args.statsmodels)
     repeated(suite, args.r)
     glm_checks(suite)
     partitions(suite)

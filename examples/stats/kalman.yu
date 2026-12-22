@@ -1,0 +1,13 @@
+use std::stats::kalman::*
+use std::stats::methods::*
+
+my data = {values:[1,2,0,4,3],present:[true,true,false,true,true]}
+my model = level_state 0 1 0.1 0.5
+my f = data.kalman_missing model [[1],[1],[1],[1],[1]]
+say f.summary
+say f.predictions
+say f.filtered
+say f.smooth.signal
+say: f.forecast_interval 0.95 3
+my next_data = {values:[5,6],present:[true,true]}
+say: (f.continue_filter [[1],[1]] next_data).summary

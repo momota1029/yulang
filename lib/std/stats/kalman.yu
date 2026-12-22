@@ -1,0 +1,265 @@
+// Gaussian state space, one observation per time and any positive state
+// dimension. The initial distribution is before the FIRST observation.
+// Let T be the transition and B the noise loading. Q = B B'.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::estimates::*
+use std::stats::matrix::{*, inner}
+use std::stats::metrics::*
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+use std::stats::report::{*, confidence_tail}
+use std::stats::smoothing::*
+
+my empty: list (list float) = []
+
+pub struct state_space {
+    initial:list float, prior:list (list float), transition:list (list float),
+    shocks:list (list float), noise:float
+} with:
+    pub m.filter design xs = kalman_filter m design xs
+    pub m.filter_missing design col = kalman_missing m design col
+
+pub level_state(initial: float, prior: float, process: float, noise: float) =
+    state_space {initial:[initial], prior:[[positive prior]], transition:[[1.0]],
+                 shocks:[[root process]], noise:positive noise}
+
+pub trend_state initial prior level_variance trend_variance noise =
+    state_space {initial:initial, prior:prior, transition:[[1.0,1.0],[0.0,1.0]],
+                 shocks:[[root level_variance,0.0],[0.0,root trend_variance]], noise:positive noise}
+
+my validate(m: state_space) =
+    check_values m.initial
+    my variance = positive m.noise
+    my p = same_length m.initial m.prior
+    my (d,k) = matrix_dimensions m.transition
+    my (r,q) = matrix_dimensions m.shocks
+    if not (p == d and d == k and k == r): builtin::abort "stats: inconsistent state dimensions"
+    my valid = cholesky m.prior
+    p
+
+my matrix(n: int, entry) =
+    my row i = (0..<n).fold []: \a j -> a+[entry i j]
+    (0..<n).fold empty: \a i -> a+[row i]
+
+my symmetric(n: int, entry) =
+    my cell i j =
+        if i == j: entry i i
+        else: 0.5*entry(i,j)+0.5*entry(j,i)
+    my rows = matrix n cell
+    for row in rows: check_values row
+    rows
+
+my add_multiple(a: list float, scale: float, b: list float) =
+    my n = same_length a b
+    my result = (0..<n).fold []: \out i -> out+[a[i]+scale*b[i]]
+    check_values result
+    result
+
+my sandwich a p = matmul (matmul a p) (transpose a)
+
+my evolve(m: state_space, process: list (list float), mean, covariance) =
+    my propagated = sandwich m.transition covariance
+    my propagated_entry i j = propagated[i][j]+process[i][j]
+    (matvec m.transition mean,symmetric (builtin::length process) propagated_entry)
+
+my innovation noise row mean covariance =
+    my c = matvec covariance row
+    my variance = positive: noise+inner row c
+    (inner row mean,c,variance)
+
+// Joseph form avoids subtracting nearly equal covariances when the
+// prior is diffuse relative to the observation noise.
+my correct(noise: float, row: list float, mean, covariance, cross: list float,
+           variance: float, residual: float) =
+    my p = builtin::length row
+    my gain = cross.map: \x -> x/variance
+    my complement i j = (if i == j: 1.0 else: 0.0)-gain[i]*row[j]
+    my a = matrix p complement
+    my c = sandwich a covariance
+    my entry i j = c[i][j]+noise*gain[i]*gain[j]
+    (add_multiple mean residual gain,symmetric p entry)
+
+my block(p: int, n: int, blocks: list (list float), i: int) =
+    if i < 0 or not (i < n): builtin::abort "stats: time index out of bounds"
+    (0..<p).fold empty: \a j -> a+[blocks[i*p+j]]
+
+pub struct kalman_result {
+    system:state_space, n:int, p:int, design:list (list float),
+    predicted:list (list float), filtered:list (list float),
+    prior_blocks:list (list float), filtered_blocks:list (list float),
+    next_mean:list float, next_covariance:list (list float),
+    indices:list int, observed:list float, fitted:list float, standardized:list float,
+    predictions:list float, variances:list float, log_likelihood:float
+} with:
+    impl FittedValues:
+        pub f.fitted_count = builtin::length f.indices
+        pub f.observed_value i = f.observed[i]
+        pub f.fitted_value i = f.fitted[i]
+    impl Forecaster:
+        pub f.forecast_at h =
+            if h < 1: builtin::abort "stats: horizon starts at one"
+            my row = constant_design f
+            my t = f.system.transition
+            inner row ((1..<h).fold f.next_mean (\a _ -> matvec t a))
+    pub f.prior_covariance i = block f.p f.n f.prior_blocks i
+    pub f.filtered_covariance i = block f.p f.n f.filtered_blocks i
+    pub f.smooth = kalman_smooth f
+    pub f.continue_filter rows col = continue_filter f rows col
+    pub f.forecast_interval level horizon = state_interval level horizon f
+    pub f.forecast_design level rows = kalman_forecast level f rows
+    pub f.summary =
+        {length:f.n, observed:builtin::length f.indices, log_likelihood:f.log_likelihood,
+         next_mean:f.next_mean, next_covariance:f.next_covariance}
+
+pub kalman_filter model design (xs: list float) =
+    kalman_missing model design {values:xs,present:xs.map (\_ -> true)}
+
+pub kalman_missing(m: state_space, design: list (list float), col) =
+    filter_chunk (validate m) m design col
+
+my filter_chunk(p: int, m: state_space, design: list (list float), col) =
+    my (n,k) = matrix_dimensions design
+    my count = same_length design col.values
+    my mask = same_length col.values col.present
+    if not (k == p): builtin::abort "stats: wrong observation dimension"
+    my q = tcrossprod m.shocks
+    my $a = m.initial
+    my $cov = m.prior
+    my $predicted = empty
+    my $filtered = empty
+    my $prior_blocks = empty
+    my $filtered_blocks = empty
+    my $indices: list int = []
+    my $observed: list float = []
+    my $fitted: list float = []
+    my $z: list float = []
+    my $ll: list float = []
+    my $predictions: list float = []
+    my $variances: list float = []
+    for i in 0..<n:
+        my row = design[i]
+        my (mu,c,v) = innovation m.noise row $a $cov
+        &predicted = $predicted+[$a]
+        &prior_blocks = $prior_blocks+$cov
+        &predictions = $predictions+[mu]
+        &variances = $variances+[v]
+        if col.present[i]:
+            my value = col.values[i]
+            my e = value-mu
+            if not finite e: builtin::abort "stats: nonfinite innovation"
+            my z = e/root v
+            &ll = $ll+[-0.5*(1.8378770664093453+ln(v)+square z)]
+            &indices = $indices+[i]
+            &observed = $observed+[value]
+            &fitted = $fitted+[mu]
+            &z = $z+[z]
+            my (posterior,updated) = correct m.noise row $a $cov c v e
+            &a = posterior
+            &cov = updated
+        &filtered = $filtered+[$a]
+        &filtered_blocks = $filtered_blocks+$cov
+        my (next_mean,next_cov) = evolve m q $a $cov
+        &a = next_mean
+        &cov = next_cov
+    check_values $ll
+    kalman_result {system:m,n:n,p:p,design:design,predicted:$predicted,filtered:$filtered,
+        prior_blocks:$prior_blocks,filtered_blocks:$filtered_blocks,next_mean:$a,next_covariance:$cov,
+        indices:$indices,observed:$observed,fitted:$fitted,standardized:$z,
+        predictions:$predictions,variances:$variances,log_likelihood:sum $ll}
+
+my repeat_row(n: int, row: list float) =
+    if n < 0: builtin::abort "stats: negative forecast horizon"
+    (0..<n).fold empty: \out _ -> out+[row]
+
+pub local_level initial prior process noise xs =
+    my system = level_state initial prior process noise
+    kalman_filter system (repeat_row (builtin::length xs) [1.0]) xs
+
+pub local_trend initial prior level_variance trend_variance noise xs =
+    my system = trend_state initial prior level_variance trend_variance noise
+    kalman_filter system (repeat_row (builtin::length xs) [1.0,0.0]) xs
+
+// Start a new chunk at the predictive distribution after the previous
+// chunk. Only observations and the log likelihood in the new chunk return.
+pub continue_filter(f: kalman_result, rows: list (list float), col) =
+    my m = f.system
+    my updated = state_space {initial:f.next_mean, prior:f.next_covariance,
+                               transition:m.transition, shocks:m.shocks, noise:m.noise}
+    filter_chunk f.p updated rows col
+
+my constant_design(f: kalman_result) =
+    my first = f.design[0]
+    for row in f.design:
+        for j in 0..<f.p:
+            if not (row[j] == first[j]): builtin::abort "stats: provide future observation rows"
+    first
+
+pub state_interval(level: float, horizon: int, f: kalman_result) =
+    kalman_forecast level f (repeat_row horizon (constant_design f))
+
+pub kalman_forecast(level: float, f: kalman_result, future: list (list float)) =
+    my critical = -qnorm 0 1 (confidence_tail level)
+    my q = tcrossprod f.system.shocks
+    my $a = f.next_mean
+    my $cov = f.next_covariance
+    my $values: list float = []
+    my $errors: list float = []
+    my $lo: list float = []
+    my $hi: list float = []
+    for row in future:
+        my (mu,_,v) = innovation f.system.noise row $a $cov
+        my se = root v
+        &values = $values+[mu]
+        &errors = $errors+[se]
+        &lo = $lo+[mu-critical*se]
+        &hi = $hi+[mu+critical*se]
+        my (a1,cov1) = evolve f.system q $a $cov
+        &a = a1
+        &cov = cov1
+    check_values $lo
+    check_values $hi
+    {estimate:$values, stderr:$errors, lower:$lo, upper:$hi}
+
+pub struct smoothed_state {
+    n:int, p:int, means:list (list float), blocks:list (list float),
+    signal:list float, signal_variance:list float
+} with:
+    pub s.covariance i = block s.p s.n s.blocks i
+
+// Rauch-Tung-Striebel backward recursion. Compute the gain by solving
+// against each right-hand side. The conditional covariance uses an
+// additive decomposition to avoid subtracting two large PSD matrices.
+pub kalman_smooth(f: kalman_result) =
+    my n = f.n
+    my p = f.p
+    my t = f.system.transition
+    my tt = transpose t
+    my q = tcrossprod f.system.shocks
+    my $means: list (list float) = [f.filtered[n-1]]
+    my $blocks = f.filtered_covariance (n-1)
+    my $following = $blocks
+    for step in 1..<n:
+        my i = n-1-step
+        my cov = f.filtered_covariance i
+        my next_prior = factor_spd: f.prior_covariance (i+1)
+        my gain = (matmul cov tt).map (\row -> next_prior.solve row)
+        my delta = residuals $means[0] f.predicted[i+1]
+        my updated = add_multiple f.filtered[i] 1.0 (matvec gain delta)
+        &means = [updated]+$means
+        my gt = matmul gain t
+        my complement j k = (if j == k: 1.0 else: 0.0)-gt[j][k]
+        my first = sandwich (matrix p complement) cov
+        my add j k = q[j][k]+$following[j][k]
+        my second = sandwich gain (matrix p add)
+        my value j k = first[j][k]+second[j][k]
+        my smoothed = symmetric p value
+        &blocks = smoothed+$blocks
+        &following = smoothed
+    my project (signals,variances) i =
+        my h = f.design[i]
+        my cov = block p n $blocks i
+        my v = inner h (matvec cov h)
+        (signals+[inner h $means[i]],variances+[v])
+    my (signal,variances) = (0..<n).fold ([],[]) project
+    smoothed_state {n:n,p:p,means:$means,blocks:$blocks,signal:signal,signal_variance:variances}

@@ -679,6 +679,17 @@ my z = [1,2,3,1,2,3,1,2,3,1,2,3]
 """
     batches.append((setup, checks))
 
+    checks = []
+    compare("x", "local_level", "0 1 0.4 0.6", apply=".summary")
+    compare("x", "local_trend", "[0,1] [[2,0],[0,1]] 0.4 0.2 0.6", apply=".summary")
+    compare("x", "kalman_filter", "level rows", apply=".summary")
+    compare("observations_data", "kalman_missing", "level rows", apply=".smooth.means")
+    setup = """
+my level = level_state 0 1 0.4 0.6
+my observations_data = {values:x,present:indicators}
+"""
+    batches.append((DATA + setup, checks))
+
     return batches
 
 

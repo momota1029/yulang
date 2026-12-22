@@ -24,6 +24,7 @@ use std::stats::glm::*
 use std::stats::gof::*
 use std::stats::group::*
 use std::stats::infer::{*, validate_trials}
+use std::stats::kalman::*
 use std::stats::learners::*
 use std::stats::matrix::*
 use std::stats::metrics::*
@@ -782,3 +783,12 @@ pub role MixedRegression 'rows:
     pub rows.random_slope_ml groups loadings y = random_slope_ml groups loadings rows y
 
 impl MixedRegression 'rows
+
+pub role StateEstimation 'data:
+    pub data.local_level initial prior process noise = local_level initial prior process noise data
+    pub data.local_trend initial prior level trend noise =
+        local_trend initial prior level trend noise data
+    pub data.kalman_filter model design = kalman_filter model design data
+    pub data.kalman_missing model design = kalman_missing model design data
+
+impl StateEstimation 'data

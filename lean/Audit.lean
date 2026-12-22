@@ -2904,6 +2904,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Mixed.boundary
 #print axioms Yulang.Statistics.Mixed.prediction
 #print axioms Yulang.Statistics.Mixed.scaleScore
+#print axioms Yulang.Statistics.Kalman.exactForecast
+#print axioms Yulang.Statistics.Kalman.missingObservation
+#print axioms Yulang.Statistics.Kalman.covariance
+#print axioms Yulang.Statistics.Kalman.orthogonal
+#print axioms Yulang.Statistics.Kalman.predictionError
+#print axioms Yulang.Statistics.Kalman.smoother
+#print axioms Yulang.Statistics.Kalman.processChunk
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect
