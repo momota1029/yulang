@@ -11,3 +11,14 @@ members = [
     "crates/yu-syntax",
     "tools/xtask",
 ]
+
+# yu-core parses the standard library at build time. Unoptimized MSVC
+# parser frames can exhaust the 256 KiB grammar stack budget even on
+# bundled inputs. Keep the guards and shrink the frames in both profiles.
+[profile.dev.package.yu-syntax]
+opt-level = 1
+
+# With --target, Cargo normally leaves the host build dependencies
+# unoptimized even when the target's parser is built in release mode.
+[profile.release.package.yu-syntax]
+opt-level = 3
