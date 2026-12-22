@@ -66,6 +66,7 @@ scripts! {
     StatsModelTests => "stats/model_tests.yu",
     StatsMultivariate => "stats/multivariate.yu",
     StatsNoncentral => "stats/noncentral.yu",
+    StatsNonlinear => "stats/nonlinear.yu",
     StatsNormality => "stats/normality.yu",
     StatsNumeric => "stats/numeric.yu",
     StatsOptimize => "stats/optimize.yu",

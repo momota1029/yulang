@@ -41,6 +41,7 @@ use std::stats::model::*
 use std::stats::model_data::*
 use std::stats::model_tests::*
 use std::stats::multivariate::*
+use std::stats::nonlinear::*
 use std::stats::normality::*
 use std::stats::optimize::*
 use std::stats::origin::*
@@ -1068,3 +1069,18 @@ pub role RobustRegression 'data:
     pub data.median_fit limit y = median_fit limit data y
 
 impl RobustRegression 'data
+
+pub role NonlinearRegression 'data:
+    pub data.nls limit initial model y = nls limit initial model data y
+    pub data.nls_gradient limit initial model gradient y =
+        nls_gradient limit initial model gradient data y
+    pub data.weighted_nls limit weights initial model y =
+        weighted_nls limit weights initial model data y
+    pub data.weighted_nls_gradient limit weights initial model gradient y =
+        weighted_nls_gradient limit weights initial model gradient data y
+    pub data.nls_vcov = nls_vcov data
+    pub data.nls_mean_interval level rows = nls_mean_interval level data rows
+    pub data.nls_prediction_interval level rows = nls_prediction_interval level data rows
+    pub data.nls_weighted_interval level weights rows = nls_weighted_interval level weights data rows
+
+impl NonlinearRegression 'data

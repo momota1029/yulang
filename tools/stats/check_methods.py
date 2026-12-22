@@ -1013,6 +1013,27 @@ my predicted = y.map: \\v -> 0.0
     compare("x", "quantile_regression", "70 1.0e-9 0.7", "y", apply=".summary")
     batches.append((setup, checks))
 
+    checks = []
+    setup = """
+my x = [[0.5],[1],[1.5],[2],[3],[5],[8],[12]]
+my y = [1.9,3.2,4.4,4.7,6.1,7.3,7.9,8.8]
+my f b row = b[0]*row[0]/(b[1]+row[0])
+my jac b row =
+    my den = b[1]+row[0]
+    [row[0]/den,-b[0]*row[0]/(den*den)]
+my w = [1,2,3,4,1,2,3,4]
+my initial = [8.0,1.0]
+my m = x.nls 80 initial f y
+"""
+    compare("x", "nls", "80 initial f", "y", apply=".summary")
+    compare("x", "weighted_nls", "80 w initial f", "y", apply=".summary")
+    compare("x", "nls_gradient", "80 initial f jac", "y", apply=".summary")
+    compare("x", "weighted_nls_gradient", "80 w initial f jac", "y", apply=".summary")
+    compare("m", "nls_vcov")
+    compare("m", "nls_mean_interval nls_prediction_interval", "0.9", "x")
+    compare("m", "nls_weighted_interval", "0.9 w", "x")
+    batches.append((setup, checks))
+
     return batches
 
 

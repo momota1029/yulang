@@ -1,0 +1,17 @@
+// Parameter 0 is the asymptote. Parameter 1 is the half-height input.
+use std::stats::methods::*
+
+my curve b row = b[0]*row[0]/(b[1]+row[0])
+my gradient b row =
+    my den = b[1]+row[0]
+    [row[0]/den,-b[0]*row[0]/(den*den)]
+my x = [[0.5],[1],[1.5],[2],[3],[5],[8],[12]]
+my y = [1.9,3.2,4.4,4.7,6.1,7.3,7.9,8.8]
+my start = [8.0,1.0]
+my automatic = x.nls 60 start curve y
+my manual = x.nls_gradient 60 start curve gradient y
+say automatic.summary
+say manual.summary
+if manual.converged:
+    say: manual.mean_interval 0.95 [[4],[10]]
+    say: manual.prediction_interval 0.95 [[4],[10]]

@@ -62,6 +62,8 @@ mod mixed;
 mod model_data;
 #[path = "script_stats/model_tests.rs"]
 mod model_tests;
+#[path = "script_stats/nonlinear.rs"]
+mod nonlinear;
 #[path = "script_stats/normality.rs"]
 mod normality;
 #[path = "script_stats/optimize.rs"]

@@ -101,6 +101,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [多項ロジットと順序回帰](categorical.md) ― `categorical`
 - [列位置からモデルを組み立てて予測する](model_data.md) ― `model_data`
 - [外れ値に強い回帰と分位点回帰](robust_regression.md) ― `robust_regression`
+- [自分で書いた関数に曲線を当てはめる](nonlinear.md) ― `nonlinear`
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
@@ -190,6 +191,7 @@ target/release/yulang run examples/stats/random_coefficients.yu
 target/release/yulang run examples/stats/categorical.yu
 target/release/yulang run examples/stats/model_data.yu
 target/release/yulang run examples/stats/robust_regression.yu
+target/release/yulang run examples/stats/nonlinear.yu
 target/release/yulang run examples/stats/regression.yu
 target/release/yulang run examples/stats/prediction.yu
 target/release/yulang run examples/stats/classification.yu
@@ -244,6 +246,7 @@ target/release/yulang run examples/stats/fit.yu
 | [順序のある回答と選択肢の確率](categorical.yu) | 回答を人数で集計した表に多項ロジットと順序回帰を当てはめ、確率と平均限界効果を比べる。 |
 | [表から回帰と予測まで](model_data.yu) | カテゴリの水準、交互作用と行番号を保ち、列順が違う表に予測を返す。 |
 | [外れ値と条件付き分位点](robust_regression.yu) | Huber 回帰、Tukey の重みを使う回帰、中央値と 2 割点の回帰を比較する。 |
+| [非線形最小二乗法](nonlinear.yu) | 飽和曲線を数値微分と解析的な勾配の両方で推定し、平均の区間と個別の予測区間を求める。 |
 | [回帰の診断と選択](regression.yu) | Cook 距離を調べ、Ridge の罰則係数を分割評価で選ぶ |
 | [予測モデルの比較](prediction.yu) | 標準化とリッジ回帰を分割ごとに学習し、予測区間と列の重要度を調べる |
 | [分類としきい値](classification.yu) | ガウス・ナイーブベイズと k 近傍法を使い、二値の ROC 曲線から面積を計算する |

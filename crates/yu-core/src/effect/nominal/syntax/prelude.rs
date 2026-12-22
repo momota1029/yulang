@@ -191,6 +191,7 @@ impl ScriptModule {
         ("std::stats::model_tests", Self::StatsModelTests),
         ("std::stats::multivariate", Self::StatsMultivariate),
         ("std::stats::noncentral", Self::StatsNoncentral),
+        ("std::stats::nonlinear", Self::StatsNonlinear),
         ("std::stats::normality", Self::StatsNormality),
         ("std::stats::numeric", Self::StatsNumeric),
         ("std::stats::optimize", Self::StatsOptimize),

@@ -60,6 +60,7 @@ from check_mixed import mixed_models
 from check_model_data import frame_matrices, r_model_frame
 from check_model_tests import break_tests, statsmodels_model_tests
 from check_models import air_quality, clustering, models, poisson, reports, time_series
+from check_nonlinear import nonlinear_models, r_nonlinear
 from check_normality import log_gaussian, normality, normality_grid
 from check_optimize import bfgs_checks, derivative_checks, r_optimizer
 from check_origin import r_origin, regression_origin
@@ -127,6 +128,7 @@ def main():
     design_matrices(suite)
     frame_matrices(suite)
     robust_models(suite)
+    nonlinear_models(suite)
     fixed_effects(suite)
     mixed_models(suite, args.r_packages, args.statsmodels)
     state_estimates(suite, args.r, args.statsmodels)
@@ -236,6 +238,7 @@ def main():
     if args.r:
         r_design(suite)
         r_model_frame(suite)
+        r_nonlinear(suite)
         r_glm(suite, args.r_packages)
         air_quality(suite)
         smoothing(suite)

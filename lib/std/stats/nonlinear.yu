@@ -1,0 +1,233 @@
+// Damped nonlinear least squares. The user model receives the entire
+// parameter vector and a single observation row, in that order.
+use std::stats::*
+use std::stats::calculus::*
+use std::stats::dist::*
+use std::stats::estimates::*
+use std::stats::fitting::*
+use std::stats::matrix::{*, inner}
+use std::stats::metrics::*
+use std::stats::model::{*, blank_system, solve_system, transposed_solve}
+use std::stats::multivariate::*
+use std::stats::numeric::*
+use std::stats::prediction::*
+use std::stats::report::{*, confidence_tail}
+
+my empty: list (list float) = []
+my indices n = (0..<n).fold [] (\out i -> out+[i])
+my ones xs = (0..<builtin::length xs).fold [] (\a _ -> a+[1.0])
+
+my evaluate data predict beta =
+    my rows: list (list float) = data.rows
+    my fitted = rows.map: predict beta
+    my add a i = a+[data.roots[i]*(data.y[i]-fitted[i])]
+    my errors = (0..<data.n).fold [] add
+    my norm = errors.fold 0.0: \s e -> s+e*e
+    {beta:beta,fitted:fitted,errors:errors,ss:norm}
+
+my derivative gradient beta row =
+    my values = gradient beta row
+    my p = same_length beta values
+    check_values values
+    values
+
+// Normalize weighted Jacobian columns before the QR factorization. A
+// column may vanish along the way, but inference needs full rank at the end.
+my linearize data gradient state =
+    my p = builtin::length state.beta
+    my add a i =
+        my row = derivative gradient state.beta data.rows[i]
+        my w = data.roots[i]
+        a+[row.map: \x -> w*x]
+    my weighted = (0..<data.n).fold empty add
+    my scale column =
+        my norm = rms(column)*root(1.0*data.n)
+        if norm == 0.0: 1.0 else: norm
+    my units = (transpose weighted).map scale
+    my normalize out i =
+        my step a j = a+[weighted[i][j]/units[j]]
+        out+[(0..<p).fold [] step]
+    my matrix = (0..<data.n).fold empty normalize
+    my append a i = a+[matrix[i]+[state.errors[i]]]
+    my r = qr_update (blank_system p) ((0..<data.n).fold empty append)
+    my score = matvec (transpose matrix) state.errors
+    {r:r,units:units,score:score,size:maximum(score.map magnitude)}
+
+my trial data predict state system lambda =
+    my p = builtin::length state.beta
+    my penalty = root lambda
+    my diagonal a i =
+        my add out j = out+[if i == j: penalty else: 0.0]
+        a+[(0..p).fold [] add]
+    my z = solve_system: qr_update system.r ((0..<p).fold empty diagonal)
+    my denominator = inner(z,system.score)+lambda*inner(z,z)
+    my step out j = out+[state.beta[j]+z[j]/system.units[j]]
+    my beta = (0..<p).fold [] step
+    my candidate = evaluate data predict beta
+    my reduction s i =
+        my a = state.errors[i]
+        my b = candidate.errors[i]
+        s+(a-b)*(a+b)
+    my gain =
+        if not (finite candidate.ss and denominator > 0.0): -1.0
+        else: (0..<data.n).fold 0.0 reduction / denominator
+    (candidate,gain)
+
+my damping gain value =
+    if gain > 0.75 and value > 1.0e-12: value/3.0
+    else if gain < 0.25: value*2.0
+    else: value
+
+my estimate limit data predict gradient initial =
+    my $state = evaluate data predict initial
+    if not finite $state.ss: builtin::abort "stats: nonfinite initial regression residual"
+    my $lambda = 0.001
+    my $iterations = 0
+    my $converged = false
+    my weighted = (0..<data.n).fold []: \a i -> a+[data.y[i]*data.roots[i]]
+    my baseline = rms(weighted)*root(1.0*data.n)
+    for step in 0..limit:
+        my system = linearize data gradient $state
+        my size = root $state.ss
+        if not (system.size > 1.0e-10*size+1.0e-14*baseline):
+            &converged = true
+            last
+        if step == limit: last
+        my $accepted = false
+        for _ in 0..<24:
+            my (candidate,gain) = trial data predict $state system $lambda
+            if gain > 0.0:
+                &state = candidate
+                &accepted = true
+                &iterations = step+1
+                &lambda = damping gain $lambda
+                last
+            &lambda = $lambda*4.0
+        if not $accepted:
+            &converged = not (system.size > 1.0e-7*size+1.0e-14*baseline)
+            last
+    ($state,$iterations,$converged)
+
+pub struct fitted_curve {
+    evaluate:list float -> float, sensitivity:list float -> list float
+}
+
+my curve value grad = fitted_curve {evaluate:value,sensitivity:grad}
+
+pub struct nonlinear_model {
+    n:int, df:int, inputs:int, coefficients:list float, stderr:list float, sigma:float,
+    observed:list float, fitted:list float, residuals:list float, weights:list float,
+    r:list (list float), units:list float, rss:float, iterations:int, converged:bool,
+    curve:fitted_curve
+} with:
+    impl Predictor:
+        pub m.predict_one row = checked_value m row
+    impl CoefficientModel:
+        pub m.coefficient_count = builtin::length m.coefficients
+        pub m.coefficient_value j = m.coefficients[j]
+        pub m.coefficient_error j = m.stderr[j]
+    impl FittedValues:
+        pub m.fitted_count = m.n
+        pub m.observed_value i = m.observed[i]
+        pub m.fitted_value i = m.fitted[i]
+    impl LikelihoodFit:
+        pub m.sample_count = m.n
+        pub m.parameter_count = (builtin::length m.coefficients)+1
+        pub m.maximized_loglik = nls_loglik m
+    pub m.summary =
+        {n:m.n,df:m.df,coefficients:m.coefficients,stderr:m.stderr,sigma:m.sigma,
+         rss:m.rss,converged:m.converged,iterations:m.iterations}
+    pub m.predict rows = predict_rows m rows
+    pub m.vcov = nls_vcov m
+    pub m.mean_interval level rows = nls_mean_interval level m rows
+    pub m.prediction_interval level rows = nls_prediction_interval level m rows
+    pub m.weighted_interval level weights rows = nls_weighted_interval level weights m rows
+
+my checked_value (m: nonlinear_model) (row: list float) =
+    if not (builtin::length row == m.inputs): builtin::abort "stats: wrong nonlinear predictor count"
+    check_values row
+    my y = m.curve.evaluate row
+    if not finite y: builtin::abort "stats: nonfinite nonlinear prediction"
+    y
+
+my nls_loglik (m: nonlinear_model) =
+    if not m.converged: builtin::abort "stats: nonlinear fit did not converge"
+    my variance = positive: m.rss/m.n
+    0.5*(sum(m.weights.map ln)-m.n*(2.8378770664093453+ln variance))
+
+my coordinate r units j =
+    transposed_solve r: \h -> if j == h: 1.0/units[h] else: 0.0
+
+pub nls_vcov(m: nonlinear_model) =
+    my vectors = (indices m.coefficient_count).map: coordinate m.r m.units
+    my row u = vectors.map: \v -> square(m.sigma)*inner(u,v)
+    vectors.map row
+
+my assemble data state weights system df se sigma steps converged value grad =
+    nonlinear_model {n:data.n,df:df,inputs:data.inputs,coefficients:state.beta,stderr:se,
+        sigma:sigma,observed:data.y,fitted:state.fitted,residuals:residuals data.y state.fitted,
+        weights:weights,r:system.r,units:system.units,rss:state.ss,iterations:steps,
+        converged:converged,curve:curve value grad}
+
+my finish data state weights system steps converged predict gradient =
+    my df = data.n-(builtin::length state.beta)
+    my sigma = root: state.ss/df
+    my pivot_check = solve_system system.r
+    my uncertainty j =
+        my v = coordinate system.r system.units j
+        sigma*root(inner v v)
+    my se = (indices (builtin::length state.beta)).map uncertainty
+    check_values state.beta
+    check_values se
+    my value row = predict state.beta row
+    my grad row = derivative gradient state.beta row
+    assemble data state weights system df se sigma steps converged value grad
+
+pub weighted_nls_gradient (limit: int) (weights: list float) (initial: list float)
+                          predict gradient (rows: list (list float)) (y: list float) =
+    if limit < 1: builtin::abort "stats: no nonlinear regression iterations"
+    my n = same_length rows y
+    my size = same_length weights y
+    my p = builtin::length initial
+    if p == 0 or not (n > p): builtin::abort "stats: invalid nonlinear regression dimensions"
+    check_values initial
+    check_values y
+    my inputs = builtin::length rows[0]
+    for row in rows:
+        my columns = same_length rows[0] row
+        check_values row
+    my roots = weights.map: \w -> root (positive w)
+    my data = {n:n,rows:rows,y:y,inputs:inputs,roots:roots}
+    my (state,steps,converged) = estimate limit data predict gradient initial
+    my system = linearize data gradient state
+    finish data state weights system steps converged predict gradient
+
+pub nls_gradient limit initial predict gradient rows y =
+    weighted_nls_gradient limit (ones y) initial predict gradient rows y
+
+pub weighted_nls limit weights initial predict rows y =
+    my gradient beta row = gradient_at (\v -> predict v row) beta
+    weighted_nls_gradient limit weights initial predict gradient rows y
+
+pub nls limit initial predict rows y = weighted_nls limit (ones y) initial predict rows y
+
+my limits level extras (m: nonlinear_model) rows =
+    if not m.converged: builtin::abort "stats: nonlinear fit did not converge"
+    my n = same_length extras rows
+    my critical = -qt (1.0*m.df) (confidence_tail level)
+    my fitted = predict_rows m rows
+    my step (se,lo,hi) i =
+        my g = m.curve.sensitivity rows[i]
+        my u = transposed_solve m.r: \j -> g[j]/m.units[j]
+        my error = m.sigma*root(extras[i]+inner(u,u))
+        my half = critical*error
+        (se+[error],lo+[fitted[i]-half],hi+[fitted[i]+half])
+    my (se,lo,hi) = (0..<n).fold ([],[],[]) step
+    check_values lo
+    check_values hi
+    {estimate:fitted,stderr:se,lower:lo,upper:hi}
+
+pub nls_mean_interval level m rows = limits level (rows.map (\_ -> 0.0)) m rows
+pub nls_prediction_interval level m rows = limits level (ones rows) m rows
+pub nls_weighted_interval level (weights: list float) m rows =
+    limits level (weights.map (\w -> 1.0/positive(w))) m rows

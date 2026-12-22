@@ -3047,6 +3047,13 @@ run_cmd do
 #print axioms Yulang.Statistics.RobustRegression.complementNegative
 #print axioms Yulang.Statistics.RobustRegression.eliminate
 #print axioms Yulang.Statistics.RobustRegression.dualUpdate
+#print axioms Yulang.Statistics.Nonlinear.residual
+#print axioms Yulang.Statistics.Nonlinear.reduction
+#print axioms Yulang.Statistics.Nonlinear.predicted
+#print axioms Yulang.Statistics.Nonlinear.damping
+#print axioms Yulang.Statistics.Nonlinear.scaled
+#print axioms Yulang.Statistics.Nonlinear.weighted
+#print axioms Yulang.Statistics.Nonlinear.prediction
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect
