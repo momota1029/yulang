@@ -496,3 +496,52 @@ say (ignore cost 4)"#;
     result.unwrap();
     assert_eq!(out, "5\n");
 }
+
+#[test]
+fn an_unread_linked_alias_does_not_open_an_unvisited_function() {
+    let src = r#"use std::stats::table::{*, delimited as parse}
+my saved = parse
+my copy = saved
+my mark = {say "init"; 4}
+my other n = n+mark
+say (other 8)"#;
+    let (out, result) = compare(src, None, 100);
+    result.unwrap();
+    assert_eq!(out, "init\n12\n");
+}
+
+#[test]
+fn a_live_linked_alias_keeps_the_call_and_other_initializers_run_once() {
+    let src = r#"use std::stats::table::*
+my saved = delimited
+my duplicate = {say "once"; delimited}
+say: saved "," "a,b\n4,5""#;
+    let (out, result) = compare(src, None, 100);
+    result.unwrap();
+    assert_eq!(out, "once\n[[a, b], [4, 5]]\n");
+}
+
+#[test]
+fn an_unapplied_numeric_alias_does_not_need_the_records_of_its_unused_body() {
+    let src = r#"use std::stats::multivariate::*
+my projection = project_pca
+my copy = projection
+say 1"#;
+    let (out, result) = compare(src, None, 100);
+    result.unwrap();
+    assert_eq!(out, "1\n");
+}
+
+#[test]
+fn a_forward_read_and_a_later_read_retain_the_same_alias_initializer() {
+    let src = r#"use std::stats::*
+our ignore f = 12
+our before n = ignore copy + n
+my f x = x+1
+my saved = f
+my copy = saved
+say (before 1, ignore copy)"#;
+    let (out, result) = compare(src, None, 100);
+    result.unwrap();
+    assert_eq!(out, "(13, 12)\n");
+}

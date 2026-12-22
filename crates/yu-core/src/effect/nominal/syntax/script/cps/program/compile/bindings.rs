@@ -234,8 +234,18 @@ pub(super) fn visible(row: &Node) -> Check<Vec<String>> {
 #[derive(Default)]
 pub(super) struct Pending {
     entries: FxHashMap<String, u32>,
+    aliases: Vec<Alias>,
     flat: Vec<Option<Definition>>,
     bodies: Vec<(Option<usize>, u32, Definition)>,
+}
+
+// A reader can precede the initializer in code order. Remember both
+// ends until even reads from deferred bodies have been resolved.
+struct Alias {
+    position: usize,
+    slot: u32,
+    pc: Option<usize>,
+    entry: Option<u32>,
 }
 
 enum Item {
@@ -281,6 +291,12 @@ impl<'a> Compiler<'a> {
     // including partial applications which never opened the target.
     // Reserve before emitting any body so a cycle reuses the same entry.
     pub(super) fn reserve_read(&mut self, link: &Link, key: &str, site: &Node) -> Check<Src> {
+        let id = self.reserve_entry(link, key, site)?;
+        self.dependency(id);
+        Ok(self.specialize(id, site))
+    }
+
+    fn reserve_entry(&mut self, link: &Link, key: &str, site: &Node) -> Check<u32> {
         let id = if let Some(&id) = self.pending.entries.get(key) {
             id
         } else {
@@ -305,8 +321,17 @@ impl<'a> Compiler<'a> {
             self.pending.bodies.push((Some(i), id, def));
             id
         };
-        self.dependency(id);
-        Ok(self.specialize(id, site))
+        Ok(id)
+    }
+
+    pub(super) fn read_alias(&mut self, i: usize, site: &Node) -> Check<Src> {
+        if self.pending.aliases[i].entry.is_none() {
+            let (link, _) = self.namespace.ok_or_else(|| unsupported(site))?;
+            let key = link.at(self.pending.aliases[i].position).key();
+            let id = self.reserve_entry(link, &key, site)?;
+            self.pending.aliases[i].entry = Some(id);
+        }
+        Ok(Src::Global(self.pending.aliases[i].slot))
     }
 
     pub(super) fn module(&mut self, root: &Node, source: Source<'a>) -> Check<()> {
@@ -445,7 +470,7 @@ impl<'a> Compiler<'a> {
         let mut aliases = Vec::new();
         let fixed_names =
             fixed_names && !self.pending.flat.is_empty() && counts.values().all(|&n| n == 1);
-        for item in &mut items {
+        for (i, item) in items.iter_mut().enumerate() {
             // RegisterCalls.linked_entries. Only a stable top-level scope
             // can be entered after every initializer has been lowered.
             if let Item::Unopened(index) = *item {
@@ -476,6 +501,37 @@ impl<'a> Compiler<'a> {
                         && let Some(head) = def.body.first_child()
                         && head.next_sibling().is_none()
                     {
+                        // RegisterCalls.entry_alias. A bare read of a closed
+                        // function has no initializer effects. If another
+                        // expression reads the alias, it reserves the original
+                        // entry in the declaration's own namespace.
+                        if let Some(link) = linked
+                            && head.kind() == K::IdentifierExpression
+                            && let Some(name) = plain_identifier(&head)
+                            && !matches!(name, "true" | "false")
+                            && let Some(key) = link.value_key(Some(i), name, &head, false)?
+                        {
+                            if let Some(&binding @ Binding::LinkedAlias(_)) =
+                                self.names.get(key).and_then(|xs| xs.last())
+                            {
+                                self.bind_name(&def.name, binding);
+                                continue;
+                            }
+                            if let Some(position) =
+                                self.declarations.unopened_alias(&def.name, key, self.facts)
+                                && link.at(position).key() == key
+                            {
+                                let index = self.pending.aliases.len();
+                                self.pending.aliases.push(Alias {
+                                    position,
+                                    slot: *slot,
+                                    pc: None,
+                                    entry: None,
+                                });
+                                self.bind_name(&def.name, Binding::LinkedAlias(index));
+                                continue;
+                            }
+                        }
                         if allow_entry_aliases
                             && def.aliases.is_empty()
                             && head.kind() == K::IdentifierExpression
@@ -545,12 +601,15 @@ impl<'a> Compiler<'a> {
                 Item::Value(slot, def) => {
                     let unique = counts[&def.name] == 1;
                     if unique
-                        && self
-                            .names
-                            .get(&def.name)
-                            .and_then(|b| b.last())
-                            .is_some_and(|b| !b.global_slot())
+                        && let Some(&binding) = self.names.get(&def.name).and_then(|xs| xs.last())
+                        && !binding.global_slot()
                     {
+                        if let Binding::LinkedAlias(i) = binding
+                            && self.pending.aliases[i].slot == slot
+                        {
+                            let pc = self.emit(Instr::Jump(self.p.code.len() + 1));
+                            self.pending.aliases[i].pc = Some(pc);
+                        }
                         continue;
                     }
                     let src = self.expr(&def.body, 0)?;
@@ -572,6 +631,14 @@ impl<'a> Compiler<'a> {
             self.namespace = linked.map(|link| (link, position));
             let f = self.function(id, &def.params, &def.body, None, def.ty, 0)?;
             debug_assert_eq!(f, Src::Function(id));
+        }
+        // Preserve the exact publication and the ordinary global read
+        // when the value is used. Unread pure aliases leave a fallthrough.
+        for alias in &self.pending.aliases {
+            if let Some(id) = alias.entry {
+                let pc = alias.pc.ok_or_else(|| unsupported(root))?;
+                self.p.code[pc] = Instr::Publish(alias.slot, Src::Function(id));
+            }
         }
         self.namespace = None;
         Ok(())

@@ -137,6 +137,30 @@ impl Declarations<'_> {
     fn position(self, key: &str) -> Option<usize> {
         self.0.get(key)?.row_definition()?.position
     }
+
+    // The checker may have installed a numeric selection on the copy
+    // without applying any argument. Never redirect a partial application.
+    fn unopened_alias(self, alias: &str, key: &str, facts: &Facts) -> Option<usize> {
+        use super::Data;
+        let Data::Function(f) = self.0.get(key)? else {
+            return None;
+        };
+        let copy @ (Data::Function(_) | Data::Partial(_)) = self.0.get(alias)? else {
+            return None;
+        };
+        let (g, 0) = copy.definition()? else {
+            return None;
+        };
+        if std::ptr::eq(f.as_ref(), g)
+            && f.module_binding
+            && !facts.open.contains_key(&f.body)
+            && !facts.separate.contains(&f.body)
+        {
+            f.position
+        } else {
+            None
+        }
+    }
 }
 
 // Borrow the checked module index only while lowering. The program
