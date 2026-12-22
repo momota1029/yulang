@@ -1,6 +1,14 @@
 use super::{Element, Tex, children, render};
 
 pub(super) fn typeset(n: Element<'_>, items: &[Element<'_>]) -> Tex {
+    if let Some(level @ ("1" | "2")) = n.attribute("scriptlevel") {
+        let style = if level == "1" {
+            "scriptstyle"
+        } else {
+            "scriptscriptstyle"
+        };
+        return Ok(format!(r"{{\{style} {}}}", fenced(items)?));
+    }
     let prefix = match n.attribute("displaystyle") {
         Some("true") => "d",
         Some("false") => "t",

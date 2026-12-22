@@ -97,6 +97,7 @@ struct Index {
     books: BTreeMap<String, String>,
     citations: Vec<String>,
     cited: BTreeSet<String>,
+    document_captions: BTreeSet<&'static str>,
 }
 impl Index {
     fn label(&mut self, name: &str, family: &str, title: &str) -> Tex {
@@ -408,6 +409,41 @@ impl Paper {
             }
             match kind {
                 "paper" => *page = ArticlePage::from_span(part),
+                "paragraph" if part.family == "layout" && part.name == "caption" => {
+                    let (heading, rest) = spans
+                        .split_first()
+                        .filter(|(h, _)| h.kind == "heading")
+                        .ok_or("missing caption heading")?;
+                    let env = match heading.family {
+                        "texdoc-figure" | "texchap-figure" => "figure",
+                        "texdoc-table" | "texchap-table" => "table",
+                        _ => return Err("invalid caption family".into()),
+                    };
+                    // The imported one-zw gap separates the number and caption.
+                    // LaTeX's caption command already inserts its own separator.
+                    spans = match rest {
+                        [gap, tail @ ..]
+                            if gap.kind == "glue"
+                                && gap.text.split_whitespace().next() == Some("900") =>
+                        {
+                            tail
+                        }
+                        _ => rest,
+                    };
+                    if heading.family.starts_with("texdoc-") {
+                        index.document_captions.insert(env);
+                    }
+                    let label = index.label(heading.name, env, &heading.text)?;
+                    let caption = take_text(&mut spans, index)?;
+                    let name = escape(heading.text.trim())?;
+                    writeln!(
+                        body,
+                        r"\par\begingroup\renewcommand{{\{env}name}}{{{name}}}
+\captionof{{{env}}}{{{}}}{label}\endgroup\par",
+                        caption.trim()
+                    )
+                    .unwrap();
+                }
                 "paragraph" if data == "front" => {
                     let text = take_text(&mut spans, index)?;
                     let role = if part.family == "layout" {
@@ -627,6 +663,12 @@ impl Paper {
             )
             .unwrap();
         }
+        if document.contains("\\captionof{") {
+            out.push_str("\\usepackage{capt-of}\n");
+            for env in &self.index.document_captions {
+                writeln!(out, r"\counterwithout{{{env}}}{{section}}").unwrap();
+            }
+        }
         if document.contains("\\mathscr{") {
             out.push_str("\\usepackage{mathrsfs}\n");
         }
@@ -727,6 +769,23 @@ mod tests {
             let invalid = export(&input.replace("width=430", &format!("width={value}"))).unwrap();
             assert!(!invalid.contains("{geometry}") && !invalid.contains(r"\input{"));
         }
+    }
+
+    #[test]
+    fn imported_captions_have_their_own_counter_and_are_not_theorems() {
+        let src = concat!(
+            "paragraph 1 layout\ncaption\n|\nheading 1 texdoc-figure\nfig\n|図\n",
+            "glue 1 \n\n|900 0 0\ntext 1 \n\n|図形 A&B\n",
+            "paragraph 1 \n\n|\ntext 1 tex-strong\n\n|■\nauto-ref 1 tex-number\n\n|fig\n",
+        );
+        let tex = export(src).unwrap();
+        assert!(tex.contains(r"\captionof{figure}{図形 A\&B}\label{fig}"));
+        assert!(tex.contains(r"\counterwithout{figure}{section}"));
+        assert!(tex.contains(r"\ensuremath{\blacksquare}") && tex.contains(r"\ref{fig}"));
+        assert!(export(&src.replace("texdoc-figure", "other")).is_err());
+        let table = export(&src.replace("texdoc-figure", "texchap-table")).unwrap();
+        assert!(table.contains(r"\captionof{table}"));
+        assert!(!table.contains(r"\counterwithout{table}{section}"));
     }
 
     #[test]

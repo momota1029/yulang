@@ -14,6 +14,7 @@ pub(super) fn escape(text: &str) -> Tex {
             '\t' | '\n' | '\r' | '\u{3000}' => out.push(' '),
             '\u{2009}' => out.push_str(r"\,"),
             '□' => out.push_str(r"\ensuremath{\square}"),
+            '■' => out.push_str(r"\ensuremath{\blacksquare}"),
             '–' => out.push_str("--"),
             '—' => out.push_str("---"),
             '−' => out.push_str(r"\ensuremath{-}"),

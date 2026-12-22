@@ -156,6 +156,7 @@ struct Row {
     cells: Vec<String>,
     label: Option<String>,
     custom: Option<String>,
+    plain: bool,
     hidden: Option<String>,
     aside: Option<String>,
 }
@@ -169,7 +170,10 @@ impl Row {
             let name = child.tag_name().name();
             let slot = match name {
                 "label" => &mut self.label,
-                "tag" => &mut self.custom,
+                "tag" | "plain-tag" => {
+                    self.plain = name == "plain-tag";
+                    &mut self.custom
+                }
                 "notag" => &mut self.hidden,
                 "intertext" => &mut self.aside,
                 _ => continue,
@@ -230,7 +234,8 @@ impl Row {
     fn tag(&self, index: &mut Index) -> Result<String, String> {
         let mut out = String::new();
         if let Some(tag) = &self.custom {
-            out.push_str(&format!("\\tag{{{}}}", escape(tag)?));
+            let star = if self.plain { "*" } else { "" };
+            out.push_str(&format!("\\tag{star}{{{}}}", escape(tag)?));
         }
         if let Some(name) = &self.label {
             out.push_str(&index.label(name, "equation", "")?);
@@ -281,6 +286,29 @@ mod tests {
                 .unwrap()
                 .contains("\\begin{equation*}\n\\begin{gathered}")
         );
+    }
+
+    #[test]
+    fn plain_tags_omit_parentheses_and_share_one_slot_with_ordinary_tags() {
+        let row = |tags: &str| format!("<mrow><mi>x</mi>{tags}<label>p</label></mrow>");
+        for (tag, expected) in [
+            ("plain-tag", r"\tag*{A\&B}\label{p}"),
+            ("tag", r"\tag{A\&B}\label{p}"),
+        ] {
+            let xml = row(&format!("<{tag}>A&amp;B</{tag}>"));
+            assert!(
+                render(&xml, &mut Index::default())
+                    .unwrap()
+                    .contains(expected)
+            );
+        }
+        for conflict in [
+            "<plain-tag>A</plain-tag><tag>B</tag>",
+            "<tag>B</tag><plain-tag>A</plain-tag>",
+            "<plain-tag>A</plain-tag><notag>1</notag>",
+        ] {
+            assert!(render(&row(conflict), &mut Index::default()).is_err());
+        }
     }
 
     #[test]

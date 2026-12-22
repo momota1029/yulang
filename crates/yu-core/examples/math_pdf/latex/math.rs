@@ -63,6 +63,9 @@ fn validate(n: Element<'_>) -> Result<(), String> {
     }
     for attr in n.attributes() {
         match (tag, attr.name(), attr.value()) {
+            ("mrow", "scriptlevel", "1" | "2") if n.attribute("displaystyle") == Some("false") => {
+                ()
+            }
             ("mpadded", "data-yu", _) => (),
             ("menclose", "notation", "updiagonalstrike") => (),
             ("mo", "form", "prefix")
@@ -188,6 +191,21 @@ fn human_text(text: &str) -> Tex {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn explicit_script_sizes_survive_fractions_without_leaking_into_the_next_atom() {
+    for (level, style) in [("1", "scriptstyle"), ("2", "scriptscriptstyle")] {
+        let source = format!(
+            "<mrow displaystyle='false' scriptlevel='{level}'><mfrac><mi>x</mi><mi>y</mi></mfrac></mrow><mi>z</mi>"
+        );
+        assert_eq!(
+            formula(&source).unwrap(),
+            format!(r"{{\{style} \frac{{x}}{{y}}}} z")
+        );
+        assert!(formula(&source.replace("false", "true")).is_err());
+    }
+    assert!(formula("<mrow displaystyle='false' scriptlevel='3'><mi>x</mi></mrow>").is_err());
+}
 
 #[test]
 fn fixed_delimiters_keep_both_size_and_direction() {
