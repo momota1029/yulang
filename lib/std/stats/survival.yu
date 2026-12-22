@@ -282,9 +282,10 @@ pub concordance(times: list float, events: list bool, scores: list float) =
                 if pass == 1:
                     my tied = $tree[$node]
                     my below = preceding $tree $node
+                    my above = $tree[1]-tied-below
                     &same = $same+below
                     &ties = $ties+tied
-                    &opposite = $opposite+($tree[1]-tied-below)
+                    &opposite = $opposite+above
                     next
                 for _ in 0..<($base+1):
                     if $node == 0: last

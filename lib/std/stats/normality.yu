@@ -10,8 +10,10 @@ my bound(p: float) = if p > 1.0: 1.0 else: p
 // or two pairs when computing the Shapiro-Wilk statistic.
 my wilk_weights(n: int, u: list float, norm: float) =
     my v = 1.0/root(1.0*n)
-    my a = 0.221157+v*(-0.147981+v*(-2.071190+v*(4.434685-2.706056*v)))
-    my b = 0.042981+v*(-0.293762+v*(-1.752461+v*(5.682633-3.582633*v)))
+    my tail_a = -2.071190+v*(4.434685-2.706056*v)
+    my tail_b = -1.752461+v*(5.682633-3.582633*v)
+    my a = 0.221157+v*(-0.147981+v*tail_a)
+    my b = 0.042981+v*(-0.293762+v*tail_b)
     my first = u[0]/norm+a*v
     my second = if n > 5: u[1]/norm+b*v else: 0.0
     my skip = if n > 5: 2 else: 1

@@ -113,9 +113,12 @@ pub precomputed(rows: list (list float)) =
     my (n,p) = matrix_dimensions rows
     if not (n == p): builtin::abort "stats: expected a square distance matrix"
     for i in 0..<n:
-        if not ((rows[i])[i] == 0.0): builtin::abort "stats: expected zero diagonal"
+        my row = rows[i]
+        if not (row[i] == 0.0): builtin::abort "stats: expected zero diagonal"
         for j in 0..<i:
-            if (rows[i])[j] < 0.0 or not ((rows[i])[j] == (rows[j])[i]):
+            my entry = row[j]
+            my other = rows[j]
+            if entry < 0.0 or not (entry == other[i]):
                 builtin::abort "stats: expected symmetric nonnegative distances"
     distance_space {size:n, metric:\i j -> (rows[i])[j]}
 

@@ -2786,6 +2786,7 @@ run_cmd do
 #print axioms Yulang.Statistics.Resampling.unadjusted
 #print axioms Yulang.Statistics.Survival.risk
 #print axioms Yulang.Statistics.Survival.comparable
+#print axioms Yulang.Statistics.Survival.updateCounts
 #print axioms Yulang.Statistics.Survival.area
 #print axioms Yulang.Statistics.Survival.incidence
 #print axioms Yulang.Statistics.Survival.conditional
@@ -2835,6 +2836,7 @@ run_cmd do
 #print axioms Yulang.Statistics.Quantile.polynomialValue
 #print axioms Yulang.Statistics.Quantile.symmetry
 #print axioms Yulang.Statistics.Quantile.rescale
+#print axioms Yulang.Statistics.Normality.correction
 #print axioms Yulang.Statistics.Normality.pair
 #print axioms Yulang.Statistics.Normality.normalize
 #print axioms Yulang.Statistics.Normality.residualTerm

@@ -13,6 +13,16 @@ theorem comparable (later censored failures : Nat) :
     failures * (later+censored) = failures*later + failures*censored :=
   Nat.mul_add ..
 
+-- The score tree counts each comparable subject once. For one failure,
+-- subjects below the score, above it or tied with it exhaust the tree.
+theorem updateCounts (same opposite ties total below tied : Nat)
+    (fits : tied + below ≤ total) :
+    let above := total - tied - below
+    (same + below) + (opposite + above) + (ties + tied) =
+      same + opposite + ties + total := by
+  dsimp
+  omega
+
 variable {R : Type} [Lean.Grind.CommRing R]
 
 -- Splitting a step at a censoring time leaves its integrated area unchanged.

@@ -6,6 +6,14 @@ namespace Yulang.Statistics.Normality
 
 variable {K : Type} [Lean.Grind.CommRing K]
 
+-- Evaluate the two Shapiro-Wilk corrections with a shared form.
+-- The outer factor v is applied after the polynomial has been evaluated.
+theorem correction (a b c d e v : K) :
+    let tail := c+v*(d-e*v)
+    (a+v*(b+v*tail))*v = a*v+b*v^2+c*v^3+d*v^4-e*v^5 := by
+  dsimp
+  grind
+
 -- Symmetric coefficients allow an inner product with the centered
 -- order statistics to be computed from pairs, even at a large offset.
 theorem pair (a x y m : K) :
