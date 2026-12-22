@@ -75,6 +75,7 @@ impl Loader<'_> {
             return Ok(id);
         }
         let program = module.load(self.lib)?;
+        self.link.control_names |= program.control_names;
         self.link.args |= program.args;
         self.link.float_rows |= program.float_rows;
         self.link.math |= program.math;

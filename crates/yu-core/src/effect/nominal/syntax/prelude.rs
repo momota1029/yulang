@@ -116,6 +116,7 @@ include!("../../../../build/module_sources.rs");
 
 pub(super) struct Library {
     pub root: rowan::GreenNode,
+    pub control_names: bool,
     pub args: bool,
     pub float_rows: bool,
     pub math: bool,
@@ -206,6 +207,7 @@ impl ScriptModule {
         let surface = self.surface(lib)?;
         Ok(cache.get_or_init(|| Library {
             root: surface.root.green().into_owned(),
+            control_names: surface.sites.control_names,
             args: surface.args,
             float_rows: surface.float_rows,
             math: surface.math || surface.math_type,

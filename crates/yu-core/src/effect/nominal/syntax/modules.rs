@@ -58,6 +58,7 @@ pub(super) struct Link {
     entry: Option<Node>,
     programs: HashMap<ScriptModule, usize>,
     program_roots: HashMap<Node, usize>,
+    pub control_names: bool,
     pub args: bool,
     pub float_rows: bool,
     pub math: bool,
@@ -1253,6 +1254,8 @@ impl Loader<'_> {
             type_scope_root: Some(root.clone()),
             ..Default::default()
         });
+        // Inline modules are covered by their enclosing file's projection.
+        self.link.control_names |= sites.control_names;
         self.collect_chapters(id, root, folder, &sites.embeds)?;
         for n in root.children() {
             let node = match n.kind() {

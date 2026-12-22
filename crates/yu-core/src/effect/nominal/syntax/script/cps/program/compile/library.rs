@@ -35,10 +35,9 @@ impl Compiler<'_> {
     }
 
     pub(super) fn link_conditions(&mut self, root: &Node, linked: Option<&[Node]>) -> Check<()> {
-        // Demand.candidate_search. The surface covers every direct
-        // identifier in the entry, including uncalled definitions.
-        // Linked declarations can belong to other source files.
-        if !self.facts.control_names && linked.is_none() {
+        // Demand.candidate_search. The linker combines this negative
+        // test across every file, including uncalled definitions.
+        if !self.facts.control_names {
             return Ok(());
         }
         let sites = || {

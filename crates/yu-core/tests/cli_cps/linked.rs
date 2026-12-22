@@ -392,3 +392,18 @@ say (run())"#;
     .unwrap();
     assert_eq!(out, b"(3, 5)\n");
 }
+
+#[test]
+fn a_control_name_used_only_in_a_sibling_loads_the_junction() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.yu");
+    std::fs::write(
+        dir.path().join("sub.yu"),
+        "pub choose xs = if any xs > 2: 1 else: 0",
+    )
+    .unwrap();
+    let text = "mod sub;\nsay (sub::choose [1,2,3],sub::choose [0,1])";
+    let (out, result) = compare(text, Some(&file), 100);
+    result.unwrap();
+    assert_eq!(out, "(1, 0)\n");
+}
