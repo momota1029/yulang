@@ -1,0 +1,37 @@
+// This sketch uses existing Yulang syntax. The eight complete rows
+// come from examples/stats/model_data.md. One field holds one column.
+use std::stats::*
+use std::stats::design::*
+use std::stats::group::*
+use std::stats::model::*
+
+struct measurement {values:list float} with:
+    our x.gt cutoff = x.values.map: \v -> v > cutoff
+    our x.mul (group: list str) =
+        my f = factor group
+        my coding = treatment_contrasts 0 (builtin::length f.levels)
+        my groups = contrast_rows coding f.codes
+        my xs = x.values.map: \v -> [v]
+        cross_features xs groups
+
+my numeric values = measurement {values,}
+
+// A single row mask applies to all three columns.
+my filter mask {y, x, group} =
+    my keep = select mask
+    {y:keep y, x:numeric (keep x.values), group:keep group}
+
+my model y terms = lm terms y
+
+my train = {
+    y:[3.0,1,5,4,7,7,9,10],
+    x:numeric [0.0,0,1,1,2,2,3,3],
+    group:["A","B","A","B","A","B","A","B"]
+}
+
+my data = train | filter (train.x > 0.0)
+say data.{y, group}
+my fit =
+    my {y, x, group} = data
+    model y (x * group)
+say fit.coefficients
