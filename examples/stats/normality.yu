@@ -1,0 +1,10 @@
+use std::stats::methods::*
+use std::stats::dist::*
+
+my x = [2,6,1,8,3,2,3,1,4,3,8,1,6,5,13,4,6,3,5,3,29]
+say: x.shapiro_wilk
+say: x.shapiro_francia
+say: x.normal_test
+say: x.anderson_normal
+say: x.cvm_normal
+say: log_snorm 0 1 50

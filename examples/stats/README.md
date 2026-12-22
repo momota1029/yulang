@@ -80,7 +80,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
-- [Q–Q 図・P–P 図の座標と連続分布の適合度](gof.md) ― `gof`
+- [Q–Q 図・P–P 図の座標・連続分布の適合度・正規性検定](gof.md) ― `gof`、`normality`
 - [群の比較・効果量・同等性・比率の区間](effects.md) ― `posthoc`、`effects`、`adjust`
 - [移動統計・指数加重・季節分解と予測](windows.md) ― `series`、`sliding`、`smoothing`
 - [逐次ベイズ更新と事後予測](bayes.md) ― `bayes`
@@ -132,6 +132,7 @@ target/release/yulang run examples/stats/cross_validation.yu
 target/release/yulang run examples/stats/time_series.yu
 target/release/yulang run examples/stats/windows.yu
 target/release/yulang run examples/stats/gof.yu
+target/release/yulang run examples/stats/normality.yu
 target/release/yulang run examples/stats/small_samples.yu
 target/release/yulang run examples/stats/methods.yu
 target/release/yulang run examples/stats/laws.yu
@@ -162,6 +163,7 @@ target/release/yulang run examples/stats/fit.yu
 | [時系列の予測](time_series.yu) | 自己回帰による 4 期先までの予測を過去 4 期の繰り返しと比べ、残差の自己相関を調べる |
 | [移動統計と季節予測](windows.yu) | 四半期の系列を分解し、Holt-Winters モデルを新しい観測で更新する |
 | [連続分布との比較](gof.yu) | 指定した分布と標本の分位点や累積確率のずれを調べる |
+| [正規性](normality.yu) | 正規性検定の統計量や裾の対数確率を調べる |
 | [小標本](small_samples.yu) | 対応を保ったブートストラップ、正確検定、並べ替え検定を目的に応じて使い分ける |
 | [自作の計測器](methods.yu) | 自作の型から値を取り出し、移動平均と回帰予測を求める |
 | [分布の再利用](laws.yu) | 正規分布の右裾、ポアソン乱数の続き、自作分布のシミュレーションを扱う |
@@ -343,6 +345,8 @@ say: sbinom 20 0.5 14   // 20 回のうち 15 回以上成功する確率
 [scipy.stats](https://docs.scipy.org/doc/scipy/reference/stats.html) の
 `pdf` / `pmf`、`cdf`、`sf`、`ppf` の順に対応する。
 `p` は P(X ≤ x)、`s` は P(X > x)。小さい上側確率には直接 `s` を使う。
+正規分布の対数確率は `log_pnorm mu sigma x` と `log_snorm mu sigma x` を使う。
+例えば `log_snorm 0 1 50` は約 −1254.831。確率に変換すると 0 に丸まる領域も扱える。
 `q` の最後の引数は 0 と 1 の間の確率で、`qunif` のみ両端も受け付ける。
 離散分布の評価点は整数。離散分位点は下側確率が指定値以上になる最小の整数を求め、
 跳びの位置では丸め誤差を考慮する。

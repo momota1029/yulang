@@ -171,6 +171,7 @@ impl ScriptModule {
         ("std::stats::model", Self::StatsModel),
         ("std::stats::multivariate", Self::StatsMultivariate),
         ("std::stats::noncentral", Self::StatsNoncentral),
+        ("std::stats::normality", Self::StatsNormality),
         ("std::stats::numeric", Self::StatsNumeric),
         ("std::stats::order", Self::StatsOrder),
         ("std::stats::partitions", Self::StatsPartitions),

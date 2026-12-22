@@ -62,3 +62,34 @@ say: x.qq_samples (ppoints 4) [1,4,6,9]
   得た `empirical` を返す。これらは点の描画位置であり、KS 統計量には各段差の両端を使う。
 - `qq_samples ps xs ys` は指定した確率 `ps` で、標本ごとの分位点 `left`、`right` を
   `quantiles` と同じ線形補間で求める。標本の長さは異なってよい。
+
+## 平均と分散が未知の場合の正規性検定　`std::stats::normality`
+
+```yulang
+use std::stats::methods::*
+
+my x = [1,3,4,2,5,9,5,4,2,1]
+say: x.shapiro_wilk
+say: x.shapiro_francia
+say: x.normal_test
+say: x.anderson_normal
+say: x.cvm_normal
+```
+
+いずれも独立な実数標本を対象とし、定数列や非有限値を含む入力は拒否する。
+`statistic` が統計量、`p_value` が正規分布の下での p 値。標本数を n とする。
+
+| 関数 | 標本数 | 調べる性質 |
+| --- | --- | --- |
+| `shapiro_wilk xs` | 3〜5000 | 順序統計量の重み付き和による W。n = 3 は正確な分布、以降は Royston の近似 |
+| `shapiro_francia xs` | 5〜5000 | 正規分位点との相関の二乗 W′ と近似 p 値 |
+| `skew_test xs` | 8 以上 | 歪度を変換した z 値の両側検定。歪度 0 なら z = 0 |
+| `kurtosis_test xs` | 5 以上 | 尖度を変換した z 値の両側検定 |
+| `normal_test xs` | 8 以上 | D’Agostino–Pearson 検定。`skew_z` と `kurtosis_z` の二乗和を自由度 2 のカイ二乗分布と比較 |
+| `anderson_normal xs` | 8 以上 | 分布の裾を重く見る Anderson–Darling 検定 |
+| `cvm_normal xs` | 8 以上 | 累積確率の二乗偏差を使う Cramér–von Mises 検定 |
+
+最後の二つでは標本平均と標本標準偏差を使い、補正前の統計量と補正後の `adjusted` を返す。
+補正後の値で p 値を近似する。`capped` が真のときは近似範囲を超えており、`p_value` は
+報告上の下限（順に `3.7e-24`、`7.37e-10`）を示す。小標本では検出力も近似精度も限られる。
+特に尖度を使う検定は n が 20 以下のとき解釈に注意し、Q–Q 図と併せて確認する。

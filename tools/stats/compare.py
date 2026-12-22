@@ -31,6 +31,7 @@ from check_gof import empirical, ks_grid
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
 from check_laws import additional_grid, additional_laws
 from check_models import air_quality, clustering, models, poisson, reports, time_series
+from check_normality import log_gaussian, normality, normality_grid
 from check_power import noncentral, noncentral_grid, planning
 from check_prediction import conformal, inspection, regression_pipeline
 from check_preparation import imputation, partitions, tables
@@ -51,7 +52,7 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("--r", action="store_true", help="Also compare with Rscript")
     parser.add_argument(
-        "--r-packages", action="store_true", help="Include R with boot, MASS and survival"
+        "--r-packages", action="store_true", help="Include R with boot, MASS, nortest and survival"
     )
     parser.add_argument(
         "--grid",
@@ -96,6 +97,8 @@ def main():
     vector_laws(suite)
     inference(suite, args.r)
     empirical(suite, args.r)
+    log_gaussian(suite)
+    normality(suite, args.r, args.r_packages)
     comparisons(suite, args.r, args.statsmodels)
     effects(suite, args.r, args.statsmodels)
     intervals(suite, args.r, args.statsmodels)
@@ -136,6 +139,7 @@ def main():
     if args.grid:
         distribution_grid(suite)
         normal_grid(suite)
+        normality_grid(suite, args.r, args.r_packages)
         discrete_grid(suite)
         additional_grid(suite)
         noncentral_grid(suite)

@@ -47,6 +47,7 @@ scripts! {
     StatsModel => "stats/model.yu",
     StatsMultivariate => "stats/multivariate.yu",
     StatsNoncentral => "stats/noncentral.yu",
+    StatsNormality => "stats/normality.yu",
     StatsNumeric => "stats/numeric.yu",
     StatsOrder => "stats/order.yu",
     StatsPartitions => "stats/partitions.yu",

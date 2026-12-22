@@ -65,6 +65,18 @@ my normal_tail(z: float) =
     my (_,q) = gamma_tails 0.5: 0.5*z*z
     if z < 0.0: 1.0-0.5*q else: 0.5*q
 
+// Use the continued fraction for the Mills ratio in the remote
+// upper tail. Neither the density nor the survival need fit in a float.
+my normal_log_tail(z: float) =
+    if z < 0.0: log1p: -normal_tail (-z)
+    else if z < 8.0: ln: normal_tail z
+    else:
+        my ratio = (0..<24).fold 0.0: \a j -> (24-j)/(z+a)
+        -0.5*z*z-0.9189385332046727-ln(z+ratio)
+
+pub log_pnorm mu sigma x = normal_log_tail: -location mu sigma x
+pub log_snorm mu sigma x = normal_log_tail: location mu sigma x
+
 my interior(p: float) =
     if not (p > 0.0 and p < 1.0): builtin::abort "stats: quantile needs 0 < p < 1"
     p

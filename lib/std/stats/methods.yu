@@ -24,6 +24,7 @@ use std::stats::metrics::*
 use std::stats::missing::*
 use std::stats::model::*
 use std::stats::multivariate::*
+use std::stats::normality::*
 use std::stats::partitions::*
 use std::stats::posthoc::*
 use std::stats::power::*
@@ -668,5 +669,12 @@ pub role DistributionChecks 'xs:
     pub xs.pp_plot law = pp_plot law xs
     pub xs.cdf_distances law = cdf_distances law xs
     pub xs.ks_one_sample law = ks_one_sample law xs
+    pub xs.shapiro_wilk = shapiro_wilk xs
+    pub xs.shapiro_francia = shapiro_francia xs
+    pub xs.skew_test = skew_test xs
+    pub xs.kurtosis_test = kurtosis_test xs
+    pub xs.normal_test = normal_test xs
+    pub xs.anderson_normal = anderson_normal xs
+    pub xs.cvm_normal = cvm_normal xs
 
 impl DistributionChecks 'xs

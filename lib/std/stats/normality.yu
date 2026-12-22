@@ -1,0 +1,177 @@
+// Normality with unknown mean and variance. Work with centered,
+// rescaled observations before taking products of order statistics.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::numeric::*
+
+my bound(p: float) = if p > 1.0: 1.0 else: p
+
+// Blom positions, with Royston's adjustments for the first one
+// or two pairs when computing the Shapiro-Wilk statistic.
+my wilk_weights(n: int, u: list float, norm: float) =
+    my v = 1.0/root(1.0*n)
+    my a = 0.221157+v*(-0.147981+v*(-2.071190+v*(4.434685-2.706056*v)))
+    my b = 0.042981+v*(-0.293762+v*(-1.752461+v*(5.682633-3.582633*v)))
+    my first = u[0]/norm+a*v
+    my second = if n > 5: u[1]/norm+b*v else: 0.0
+    my skip = if n > 5: 2 else: 1
+    my others = (skip..<builtin::length u).fold 0.0: \s i -> s+square u[i]
+    my factor = root: (0.5-first*first-second*second)/others
+    my $weights = u.map: \x -> factor*x
+    &weights[0] = first
+    if n > 5: &weights[1] = second
+    $weights
+
+my scores(n: int, wilk: bool) =
+    my score i = -qnorm(0.0,1.0,(i+0.625)/(n+0.25))
+    my u = (0..<builtin::int_div(n,2)).fold [] (\xs i -> xs+[score i])
+    my norm = root: 2.0*sum(u.map square)
+    if wilk: wilk_weights n u norm
+    else: u.map: \x -> x/norm
+
+// The residual form of 1-W avoids subtracting two close sums when
+// the points almost lie on the line of normal scores.
+my residual_fraction(wilk: bool, xs: list float) =
+    my z = zscore: sorted xs
+    my n = builtin::length z
+    my weights = scores n wilk
+    my m = builtin::length weights
+    my pair i = weights[i]*(z[n-i-1]-z[i])
+    my b = sum((0..<m).fold [] (\a i -> a+[pair i]))/(2.0*sum(weights.map square))
+    my residual i =
+        my d = b*weights[i]
+        square(z[i]+d)+square(z[n-i-1]-d)
+    my rest = if 2*m == n: 0.0 else: square z[m]
+    my ss = sum: (0..<m).fold [rest] (\a i -> a+[residual i])
+    bound: ss/sum(z.map square)
+
+my wilk_p(n: int, rest: float) =
+    if rest == 0.0: 1.0
+    else if n < 12:
+        my d = -2.273+0.459*n-ln(rest)
+        my center = 0.5440+n*(-0.39978+n*(0.025054-0.0006714*n))
+        my quad = -0.77857+n*(0.062767-0.0020322*n)
+        my scale = exponential: 1.3822+n*quad
+        if d > 0.0: snorm center scale (-ln d) else: 0.0
+    else:
+        my v = ln: 1.0*n
+        my center = -1.5861+v*(-0.31082+v*(-0.083751+0.0038915*v))
+        my scale = exponential: -0.4803+v*(-0.082676+0.0030302*v)
+        snorm center scale (ln rest)
+
+// At n=3 the smaller adjacent gap gives the angle directly.
+// The arcsine distribution evaluates twice the angle divided by pi.
+my triple(xs: list float) =
+    my data = sorted xs
+    my x = if finite(data[2]-data[0]): data else: data.map (\a -> a*0.5)
+    my width = x[2]-x[0]
+    if width == 0.0: builtin::abort "stats: constant sample"
+    my u = x[1]-x[0]
+    my v = x[2]-x[1]
+    my h = 2.0*((if u < v: u else: v)/width)
+    my t = 3.0*square(h/(4.0-h))
+    my p = if u == v: 1.0 else: bound(3.0*pbeta(0.5,0.5,t/(1.0+t)))
+    {statistic:3.0/(3.0+square(1.0-h)), p_value:p}
+
+pub shapiro_wilk(xs: list float) =
+    my n = builtin::length xs
+    if n < 3 or n > 5000: builtin::abort "stats: Shapiro-Wilk needs 3 to 5000 observations"
+    if n == 3: triple xs
+    else:
+        my rest = residual_fraction true xs
+        {statistic:1.0-rest, p_value:wilk_p n rest}
+
+pub shapiro_francia(xs: list float) =
+    my n = builtin::length xs
+    if n < 5 or n > 5000: builtin::abort "stats: Shapiro-Francia needs 5 to 5000 observations"
+    my rest = residual_fraction false xs
+    my v = ln: 1.0*n
+    my center = -1.2725+1.0521*(ln(v)-v)
+    my scale = 1.0308-0.26758*(ln(v)+2.0/v)
+    my p = if rest == 0.0: 1.0 else: snorm center scale (ln rest)
+    {statistic:1.0-rest, p_value:p}
+
+// D'Agostino's transformation. Form beta2-3 and w2-1 directly, then
+// use an odd asinh so that an exactly symmetric sample gives zero.
+my skew_z(z: list float) =
+    my n = builtin::length z
+    my g = mean: z.map: \x -> x*x*x
+    my y = g*root: (n+1)*(n+3)/(6.0*(n-2))
+    my excess = 36.0*(n*n*n-5*n*n-19*n+35)/((n-2)*(n+5)*(n+7)*(n+9))
+    my w = 2.0*excess/(root(4.0+2.0*excess)+2.0)
+    my t = magnitude(y)*root(0.5*w)
+    my a = log1p: t+t*t/(1.0+root(1.0+t*t))
+    my value = a/root(0.5*log1p w)
+    if y < 0.0: -value else: value
+
+// Anscombe-Glynn transformation. Use the real cube root also when
+// the denominator of the transformation is negative.
+my kurt_z(z: list float) =
+    my n = builtin::length z
+    my b = mean: z.map: \x -> square: x*x
+    my scale = root: 24.0*n*(n-2)*(n-3)/((n+1)*(n+1)*(n+3)*(n+5))
+    my deviation = (b-3.0*(n-1)/(n+1))/scale
+    my ratio = 6.0*(n*n-5*n+2)/((n+7)*(n+9))
+    my gamma = ratio*root(6.0*(n+3)*(n+5)/(n*(n-2)*(n-3)))
+    my a = 6.0+8.0/gamma*(2.0/gamma+root(1.0+4.0/(gamma*gamma)))
+    my denom = 1.0+deviation*root(2.0/(a-4.0))
+    if denom == 0.0: builtin::abort "stats: singular kurtosis transform"
+    my shift = (log1p(-2.0/a)-ln(magnitude denom))/3.0
+    my delta = if denom > 0.0: -expm1 shift else: 1.0+exponential shift
+    my variance = 2.0/(9.0*a)
+    (delta-variance)/root variance
+
+my standardized(required: int, xs: list float) =
+    if builtin::length xs < required: builtin::abort "stats: too few observations for normality test"
+    zscore xs
+
+my z_test z = {statistic:z, p_value:2.0*snorm(0.0,1.0,magnitude z)}
+pub skew_test xs = z_test: skew_z: standardized 8 xs
+pub kurtosis_test xs = z_test: kurt_z: standardized 5 xs
+
+pub normal_test xs =
+    my z = standardized 8 xs
+    my skew = skew_z z
+    my kurt = kurt_z z
+    my k = skew*skew+kurt*kurt
+    {statistic:k, skew_z:skew, kurtosis_z:kurt, p_value:exponential(-0.5*k)}
+
+// Tests of a fitted normal distribution. Both use the sample SD,
+// and each uses its own finite-size correction and calibration.
+my fitted_normal(required: int, xs: list float) =
+    my z = standardized required xs
+    my n = builtin::length z
+    my factor = root: (n-1.0)/n
+    sorted: z.map: \x -> factor*x
+
+my ad_tail(x: float) =
+    if x < 0.2: -expm1: -13.436+x*(101.14-223.73*x)
+    else if x < 0.34: -expm1: -8.318+x*(42.796-59.938*x)
+    else if x < 0.6: exponential: 0.9177-x*(4.279+1.38*x)
+    else if x < 10.0: exponential: 1.2937-x*(5.709-0.0186*x)
+    else: 3.7e-24
+
+pub anderson_normal xs =
+    my z = fitted_normal 8 xs
+    my n = builtin::length z
+    my term i =
+        my logs = log_pnorm(0.0,1.0,z[i])+log_snorm(0.0,1.0,z[n-1-i])
+        (2*i+1)*logs
+    my a = -n-mean((0..<n).fold [] (\out i -> out+[term i]))
+    my adjusted = a*(1.0+0.75/n+2.25/(n*n))
+    {statistic:a, adjusted:adjusted, p_value:ad_tail adjusted, capped:not (adjusted < 10.0)}
+
+my cvm_tail(x: float) =
+    if x < 0.0275: -expm1: -13.953+x*(775.5-12542.61*x)
+    else if x < 0.051: -expm1: -5.903+x*(179.546-1515.29*x)
+    else if x < 0.092: exponential: 0.886-x*(31.62-10.897*x)
+    else if x < 1.1: exponential: 1.111-x*(34.242-12.832*x)
+    else: 7.37e-10
+
+pub cvm_normal xs =
+    my z = fitted_normal 8 xs
+    my n = builtin::length z
+    my term i = square: pnorm(0.0,1.0,z[i])-(i+0.5)/n
+    my w = sum: (0..<n).fold [1.0/(12*n)] (\out i -> out+[term i])
+    my adjusted = w*(1.0+0.5/n)
+    {statistic:w, adjusted:adjusted, p_value:cvm_tail adjusted, capped:not (adjusted < 1.1)}

@@ -575,6 +575,13 @@ my rows = [[1,2],[3,4],[4,5]]
     compare("x", "qq_samples", "[0.1,0.25,0.7]", "y")
     batches.append(("use std::stats::laws::*\n" + DATA + "\nmy law = normal 3 2\n", checks))
 
+    checks = []
+    compare(
+        "a",
+        "shapiro_wilk shapiro_francia skew_test kurtosis_test normal_test anderson_normal cvm_normal",
+    )
+    batches.append(("my a = [1,3,4,2,5,9,5,4,2,1]\n", checks))
+
     return batches
 
 

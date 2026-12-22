@@ -2835,6 +2835,12 @@ run_cmd do
 #print axioms Yulang.Statistics.Quantile.polynomialValue
 #print axioms Yulang.Statistics.Quantile.symmetry
 #print axioms Yulang.Statistics.Quantile.rescale
+#print axioms Yulang.Statistics.Normality.pair
+#print axioms Yulang.Statistics.Normality.normalize
+#print axioms Yulang.Statistics.Normality.residualTerm
+#print axioms Yulang.Statistics.Normality.residual
+#print axioms Yulang.Statistics.Normality.triple
+#print axioms Yulang.Statistics.Normality.reflected
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect
