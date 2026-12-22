@@ -46,6 +46,8 @@ scripts! {
     StatsRobust => "stats/robust.yu",
     StatsSample => "stats/sample.yu",
     StatsSeries => "stats/series.yu",
+    StatsSliding => "stats/sliding.yu",
+    StatsSmoothing => "stats/smoothing.yu",
     StatsSpecial => "stats/special.yu",
     StatsSurvival => "stats/survival.yu",
     StatsTable => "stats/table.yu",

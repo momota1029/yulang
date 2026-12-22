@@ -170,6 +170,8 @@ impl ScriptModule {
         ("std::stats::robust", Self::StatsRobust),
         ("std::stats::sample", Self::StatsSample),
         ("std::stats::series", Self::StatsSeries),
+        ("std::stats::sliding", Self::StatsSliding),
+        ("std::stats::smoothing", Self::StatsSmoothing),
         ("std::stats::special", Self::StatsSpecial),
         ("std::stats::survival", Self::StatsSurvival),
         ("std::stats::table", Self::StatsTable),

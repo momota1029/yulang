@@ -1,0 +1,137 @@
+// Regularly spaced observations, with phase zero at the first row.
+// A centered trend and the remainder omit the incomplete end windows.
+// The repeating pattern and adjusted series retain the full input length.
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::series::*
+use std::stats::model::*
+
+pub decompose period xs = components false period xs
+pub decompose_multiplicative period xs = components true period xs
+
+my remove(multiply: bool, value: float, effect: float) =
+    if multiply: value/positive effect else: value-effect
+
+my apply_season(multiply: bool, value: float, effect: float) =
+    if multiply: value*effect else: value+effect
+
+my check_period(period: int, xs: list float) =
+    my n = builtin::length xs
+    if period < 2 or period > builtin::int_div(n,2):
+        builtin::abort "stats: need two complete periods"
+    n
+
+my components(multiply: bool, period: int, xs: list float) =
+    my n = check_period period xs
+    check_values xs
+    if multiply:
+        for x in xs:
+            if not (x > 0.0): builtin::abort "stats: nonpositive seasonal observation"
+    my offset = builtin::int_div(period,2)
+    my means = rolling_mean period xs
+    my trend = if builtin::int_mod(period,2) == 0: rolling_mean 2 means else: means
+    my m = builtin::length trend
+    my $totals = (0..<period).fold [] (\a _ -> a+[0.0])
+    my $counts = (0..<period).fold [] (\a _ -> a+[0])
+    for j in 0..<m:
+        my i = j+offset
+        my phase = builtin::int_mod(i,period)
+        &totals[phase] = $totals[phase]+remove multiply xs[i] trend[j]
+        &counts[phase] = $counts[phase]+1
+    my raw = (0..<period).fold [] (\a j -> a+[$totals[j]/$counts[j]])
+    my center = mean raw
+    my pattern = raw.map: \v -> remove multiply v center
+    my entry (seasonal,adjusted) i =
+        my value = pattern[builtin::int_mod(i,period)]
+        (seasonal+[value],adjusted+[remove multiply xs[i] value])
+    my (seasonal,adjusted) = (0..<n).fold ([],[]) entry
+    my noise a j = a+[remove multiply adjusted[j+offset] trend[j]]
+    my residuals = (0..<m).fold [] noise
+    {offset:offset, pattern:pattern, seasonal:seasonal, adjusted:adjusted, trend:trend, residuals:residuals}
+
+// A one-based horizon separates the first forecast from an in-sample
+// fitted value. Custom models can share this forecast collector.
+pub role Forecaster 'model:
+    pub model.forecast_at: int -> float
+
+pub forecast(horizon: int, model) =
+    if horizon < 0: builtin::abort "stats: negative forecast horizon"
+    (0..<horizon).fold []: \a i -> a+[model.forecast_at(i+1)]
+
+pub struct smoothing_model {
+    n:int, start:int, level:float, trend:float, seasonal:list float,
+    alpha:float, beta:float, gamma:float, multiplicative:bool,
+    fitted:list float, residuals:list float, sse:float
+} with:
+    impl Forecaster:
+        pub m.forecast_at h =
+            if h < 1: builtin::abort "stats: horizon starts at one"
+            my p = builtin::length m.seasonal
+            my value = m.level+h*m.trend
+            if p == 0: value
+            else: apply_season m.multiplicative value m.seasonal[builtin::int_mod(h-1,p)]
+    pub m.summary = {n:m.n, start:m.start, level:m.level, trend:m.trend, seasonal:m.seasonal, sse:m.sse}
+
+// The returned seasonal vector starts at the phase of the next new
+// observation. Updates need only this state, not the original samples.
+my smooth(alpha: float, beta: float, gamma: float, multiply: bool,
+          level: float, trend: float, seasonal: list float, start: int, xs: list float) =
+    my a = probability alpha
+    my b = probability beta
+    my g = probability gamma
+    my p = builtin::length seasonal
+    my n = builtin::length xs
+    check_values xs
+    my $level = level
+    my $trend = trend
+    my $season = seasonal
+    my $fitted: list float = []
+    my $errors: list float = []
+    for i in 0..<n:
+        if multiply and not (xs[i] > 0.0): builtin::abort "stats: nonpositive seasonal observation"
+        my j = if p == 0: 0 else: builtin::int_mod(i,p)
+        my old = if p == 0: 0.0 else: $season[j]
+        my base = $level+$trend
+        my prediction = apply_season multiply base old
+        my next_level = interpolate_value base (remove multiply xs[i] old) a
+        &trend = interpolate_value $trend (next_level-$level) b
+        &level = next_level
+        if p > 0:
+            &season[j] = interpolate_value old (remove multiply xs[i] next_level) g
+        &fitted = $fitted+[prediction]
+        &errors = $errors+[xs[i]-prediction]
+    my rotate out i = out+[$season[builtin::int_mod(n+i,p)]]
+    my next_season = (0..<p).fold [] rotate
+    check_values [$level,$trend]
+    check_values next_season
+    my sse = sum: $errors.map square
+    smoothing_model {n:start+n, start:start, level:$level, trend:$trend, seasonal:next_season,
+        alpha:a, beta:b, gamma:g, multiplicative:multiply, fitted:$fitted, residuals:$errors, sse:sse}
+
+my remaining(start: int, xs: list float) =
+    (start..<builtin::length xs).fold []: \a i -> a+[xs[i]]
+
+pub ses(alpha: float, xs: list float) =
+    if builtin::length xs < 1: builtin::abort "stats: empty sample"
+    smooth alpha 0.0 0.0 false xs[0] 0.0 [] 1 (remaining 1 xs)
+
+pub holt(alpha: float, beta: float, xs: list float) =
+    if builtin::length xs < 2: builtin::abort "stats: need two observations"
+    smooth alpha beta 0.0 false xs[1] (xs[1]-xs[0]) [] 2 (remaining 2 xs)
+
+pub holt_winters period alpha beta gamma xs = seasonal_fit false period alpha beta gamma xs
+pub holt_winters_multiplicative period alpha beta gamma xs =
+    seasonal_fit true period alpha beta gamma xs
+
+// Fixed smoothing weights. Initialize with a classical decomposition of
+// the first two periods and a line fitted to the nonmissing trend values.
+my seasonal_fit multiply period alpha beta gamma xs =
+    my n = check_period period xs
+    my initial = (0..<(2*period)).fold [] (\a i -> a+[xs[i]])
+    my d = components multiply period initial
+    my times = (0..<builtin::length d.trend).fold [] (\a i -> a+[1.0+i])
+    my line = linear_fit times d.trend
+    smooth alpha beta gamma multiply line.intercept line.slope d.pattern period (remaining period xs)
+
+pub update_smoothing fit xs =
+    smooth fit.alpha fit.beta fit.gamma fit.multiplicative fit.level fit.trend fit.seasonal fit.n xs

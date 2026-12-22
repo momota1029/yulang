@@ -1,6 +1,7 @@
 // Windows use the original row order. Only complete windows are returned.
 use std::stats::numeric::*
 use std::stats::*
+use std::stats::sliding::{*, moving_mean, moving_sd}
 
 pub diff(k: int, xs: list float) =
     my n = lag_size k xs
@@ -52,9 +53,16 @@ pub rolling_sum(k: int, xs: list float) =
         my out = if i+1 < k: a else: a+[s+c]
         (out,(s,c))
     my (out,_) = (0..<n).fold ([],(0.0,0.0)) step
-    out
+    // A finite window can follow one whose intermediate sum overflows.
+    // Discard the contaminated accumulator and use scaled sums per window.
+    my ok = out.fold true (\valid x -> valid and finite x)
+    if ok: out else: rolling k sum xs
 
-pub rolling_mean k xs = (rolling_sum k xs).map: \x -> x/k
+pub rolling_mean k xs =
+    my totals = rolling_sum k xs
+    my valid = totals.fold true (\ok x -> ok and finite x)
+    if valid: totals.map: \x -> x/k
+    else: moving_mean k xs
 
 // Arbitrary summaries receive one complete window at a time.
 pub rolling(k: int, f: list float -> float, xs: list float) =
@@ -64,15 +72,33 @@ pub rolling(k: int, f: list float -> float, xs: list float) =
         a+[f win]
     (k..n).fold [] add
 
-pub rolling_sd k xs = rolling k sd xs
-pub rolling_median k xs = rolling k median xs
+pub rolling_sd k xs = moving_sd k xs
+pub rolling_median k xs = rolling_quantile k 0.5 xs
+
+pub struct moving_window {width:int, values:list float} with:
+    pub w.sum = rolling_sum w.width w.values
+    pub w.mean = rolling_mean w.width w.values
+    pub w.sd = rolling_sd w.width w.values
+    pub w.variance = rolling_variance w.width w.values
+    pub w.minimum = rolling_min w.width w.values
+    pub w.maximum = rolling_max w.width w.values
+    pub w.median = rolling_median w.width w.values
+    pub w.quantile p = rolling_quantile w.width p w.values
+    pub w.covariance ys = rolling_covariance w.width w.values ys
+    pub w.pearson ys = rolling_correlation w.width w.values ys
+    pub w.slope ys = rolling_slope w.width w.values ys
+    pub w.apply(f: list float -> float) = rolling w.width f w.values
+
+pub window k xs =
+    my n = lag_size k xs
+    moving_window {width:k, values:xs}
 
 // Recursive exponential smoothing, seeded with x[0] (adjust=false).
 pub ewma(alpha: float, xs: list float) =
     my a = positive: probability alpha
     check_values xs
     my step (out,prev) x =
-        my y = prev+a*(x-prev)
+        my y = interpolate_value prev x a
         (out+[y],y)
     if builtin::length xs == 0: []
     else:

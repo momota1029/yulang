@@ -25,6 +25,7 @@ from check_inference import dispersion_and_signs, exact_tests, inference, surviv
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_preparation import imputation, partitions, tables
 from check_regression import diagnostics, penalties
+from check_windows import scales, smoothing, windows
 
 
 def main():
@@ -48,6 +49,7 @@ def main():
         tables(suite)
         features(suite)
         grouped(suite)
+        windows(suite)
         imputation(suite)
         penalties(suite)
         curves(suite)
@@ -72,8 +74,10 @@ def main():
     survival(suite)
     boundaries(suite)
     time_series(suite, args.r, args.statsmodels)
+    scales(suite)
     if args.r:
         air_quality(suite)
+        smoothing(suite)
     if args.grid:
         distribution_grid(suite)
         discrete_grid(suite)

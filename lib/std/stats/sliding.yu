@@ -1,0 +1,207 @@
+// A paired state has a mass, a base and scale for each column, two
+// scaled mean offsets and three centered products. Change scales before
+// multiplying, so tiny or enormous values still have usable correlations.
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::order::{*, quantile_index}
+
+my empty = (0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0)
+my point(x: float, y: float) = (1.0,x,0.0,0.0,y,0.0,0.0,0.0,0.0,0.0)
+my larger x y = if x > y: x else: y
+
+my axis(a: float, s: float, u: float, b: float, t: float, v: float) =
+    my gap = b-a
+    my width = if finite gap: magnitude gap else: larger (magnitude a) (magnitude b)
+    my scale = larger width (larger s t)
+    if scale == 0.0: (0.0,0.0,0.0,0.0)
+    else:
+        my d = if finite gap: gap/scale else: b/scale-a/scale
+        my left = s/scale
+        my right = t/scale
+        (scale,left,right,d+(v*right-u*left))
+
+my combine left right =
+    my (n,a,s,u,b,t,v,xx,yy,xy) = left
+    my (m,c,p,h,d,q,j,rr,ss,rs) = right
+    if n == 0.0: right
+    else if m == 0.0: left
+    else:
+        my (sx,lx,rx,dx) = axis a s u c p h
+        my (sy,ly,ry,dy) = axis b t v d q j
+        my w = m/(n+m)
+        my factor = n*w
+        my mx = u*lx+dx*w
+        my yoffset = v*ly+dy*w
+        my x2 = xx*lx*lx+rr*rx*rx+factor*dx*dx
+        my y2 = yy*ly*ly+ss*ry*ry+factor*dy*dy
+        my cross = xy*lx*ly+rs*rx*ry+factor*dx*dy
+        (n+m,a,sx,mx,b,sy,yoffset,x2,y2,cross)
+
+my average (_,a,s,u,_,_,_,_,_,_) denom =
+    my value = a+s*u
+    if finite value: value else: (a/s+u)*s
+
+my deviation (_,_,s,_,_,_,_,xx,_,_) denom = s*root(xx/denom)
+my var (_,_,s,_,_,_,_,xx,_,_) denom = s*(s*(xx/denom))
+my cov (_,_,s,_,_,t,_,_,_,xy) denom =
+    if s > t: (xy/denom*s)*t else: (xy/denom*t)*s
+
+my corr (_,_,_,_,_,_,_,xx,yy,xy) denom =
+    if xx == 0.0 or yy == 0.0: builtin::abort "stats: constant window"
+    my r = xy/root(xx)/root(yy)
+    if r > 1.0: 1.0 else if r < -1.0: -1.0 else: r
+
+my slope (_,_,s,_,_,t,_,xx,_,xy) denom =
+    if xx == 0.0: builtin::abort "stats: constant window"
+    xy/xx*t/s
+
+my window_size(k: int, xs: list float) =
+    if k < 1: builtin::abort "stats: lag must be positive"
+    check_values xs
+    builtin::length xs
+
+// Precompute suffixes of each full block. The window that starts j
+// places into it is suffix[k-j] plus the first j points of the next
+// block. Work is linear, without repeatedly subtracting outgoing data.
+my moving(k: int, emit, xs: list float, ys: list float) =
+    my n = window_size k xs
+    my length = same_length xs ys
+    check_values ys
+    if k == 1 and n > 0: builtin::abort "stats: insufficient observations"
+    my $out: list float = []
+    for block in 0..<builtin::int_div(n,k):
+        my end = (block+1)*k
+        my append states j =
+            my i = end-j-1
+            states+[combine (point xs[i] ys[i]) states[j]]
+        my suffix = (0..<k).fold [empty] append
+        my $prefix = empty
+        for j in 0..<k:
+            if end+j > n: last
+            if j > 0:
+                my i = end+j-1
+                &prefix = combine $prefix (point xs[i] ys[i])
+            my state = combine suffix[k-j] $prefix
+            &out = $out+[emit state (k-1.0)]
+    $out
+
+our moving_sd k xs = moving k deviation xs xs
+our moving_mean k xs = if k == 1: xs else: moving k average xs xs
+pub rolling_variance k xs = moving k var xs xs
+pub rolling_covariance k xs ys = moving k cov xs ys
+pub rolling_correlation k xs ys = moving k corr xs ys
+pub rolling_slope k xs ys = moving k slope xs ys
+
+// Adjusted exponential weights are 1, decay, decay^2, ... going back
+// from the current observation. Decay one gives the expanding sample.
+my online(decay: float, skip: int, emit, xs: list float, ys: list float) =
+    my length = same_length xs ys
+    check_values xs
+    check_values ys
+    if skip > 0 and decay == 0.0: builtin::abort "stats: need alpha below one"
+    my step (out,state,correction) i =
+        my (n,a,s,u,b,t,v,xx,yy,xy) = state
+        my old = (n*decay,a,s,u,b,t,v,xx*decay,yy*decay,xy*decay)
+        my next_state = combine (point xs[i] ys[i]) old
+        my next_c = decay*(decay*correction+2.0*n)
+        my denom = next_c/(n*decay+1.0)
+        if i < skip: (out,next_state,next_c)
+        else: (out+[emit next_state denom],next_state,next_c)
+    my (out,_,_) = (0..<length).fold ([],empty,0.0) step
+    out
+
+pub expanding_mean(xs: list float) =
+    check_values xs
+    my add (values,state,ok) i =
+        my (s,c) = accumulate state xs[i]
+        my m = (s+c)/(i+1)
+        (values+[m],(s,c),ok and finite m)
+    my (values,_,ok) = (0..<builtin::length xs).fold ([],(0.0,0.0),true) add
+    if ok: values else: online 1.0 0 average xs xs
+pub expanding_variance xs = online 1.0 1 var xs xs
+pub expanding_sd xs = online 1.0 1 deviation xs xs
+pub expanding_covariance xs ys = online 1.0 1 cov xs ys
+pub expanding_correlation xs ys = online 1.0 1 corr xs ys
+
+my decay alpha = 1.0-positive(probability alpha)
+pub ewm_mean alpha xs = online (decay alpha) 0 average xs xs
+pub ewm_variance alpha xs = online (decay alpha) 1 var xs xs
+pub ewm_sd alpha xs = online (decay alpha) 1 deviation xs xs
+pub ewm_covariance alpha xs ys = online (decay alpha) 1 cov xs ys
+pub ewm_correlation alpha xs ys = online (decay alpha) 1 corr xs ys
+
+// Indices in the deque increase, values are monotone. Each input enters
+// and leaves at most once. Retain the latest index on ties.
+my extreme(low: bool, k: int, xs: list float) =
+    my n = window_size k xs
+    my size = if k < n: k else: n
+    my $ids = (0..<size).fold [] (\a _ -> a+[0])
+    my $first = 0
+    my $end = 0
+    my $out: list float = []
+    for i in 0..<n:
+        if $end > $first and not ($ids[builtin::int_mod($first,k)] > i-k):
+            &first = $first+1
+        for _ in 0..<$end:
+            if $first == $end: last
+            my prev = xs[$ids[builtin::int_mod($end-1,k)]]
+            if low and prev < xs[i] or not low and prev > xs[i]: last
+            &end = $end-1
+        &ids[builtin::int_mod($end,k)] = i
+        &end = $end+1
+        if i+1 > k-1: &out = $out+[xs[$ids[builtin::int_mod($first,k)]]]
+    $out
+
+pub rolling_min k xs = extreme true k xs
+pub rolling_max k xs = extreme false k xs
+
+// Stable order gives each observation a separate leaf, even on ties.
+// Each internal node stores the number of active leaves below it.
+my kth(tree: list int, base: int, rank: int) =
+    my $node = 1
+    my $r = rank
+    for _ in 0..<base:
+        if not ($node < base): last
+        my left = 2*$node
+        if $r < tree[left]: &node = left
+        else:
+            &r = $r-tree[left]
+            &node = left+1
+    $node-base
+
+pub rolling_quantile(k: int, p: float, xs: list float) =
+    my n = window_size k xs
+    my (lo,t) = quantile_index p k
+    if n < k: []
+    else if k == 1: xs
+    else if p == 0.0: rolling_min k xs
+    else if p == 1.0: rolling_max k xs
+    else: quantile_windows n k lo t xs
+
+my quantile_windows(n: int, k: int, lo: int, t: float, xs: list float) =
+    my ids = order xs
+    my $base = 1
+    for _ in 0..<n:
+        if not ($base < n): last
+        &base = 2*$base
+    my $leaves = ids
+    for i in 0..<n:
+        &leaves[ids[i]] = $base+i
+    my $tree = (0..<(2*$base)).fold [] (\a _ -> a+[0])
+    my $out: list float = []
+    for i in 0..<n:
+        my $add = $leaves[i]
+        my $remove = if i < k: 0 else: $leaves[i-k]
+        for _ in 0..<($base+1):
+            if $add == $remove: last
+            &tree[$add] = $tree[$add]+1
+            if $remove > 0: &tree[$remove] = $tree[$remove]-1
+            &add = builtin::int_div($add,2)
+            &remove = builtin::int_div($remove,2)
+        if i+1 < k: next
+        my a = xs[ids[kth $tree $base lo]]
+        if t == 0.0: &out = $out+[a]
+        else:
+            my b = xs[ids[kth $tree $base (lo+1)]]
+            &out = $out+[interpolate_value a b t]
+    $out

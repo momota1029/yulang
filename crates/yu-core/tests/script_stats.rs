@@ -18,6 +18,8 @@ mod methods;
 mod preparation;
 #[path = "script_stats/regression.rs"]
 mod regression;
+#[path = "script_stats/windows.rs"]
+mod windows;
 
 // As in the streaming fit tests, recursive lowering of callbacks in a debug
 // build needs more stack than a default test thread. Keep the Rc image local.

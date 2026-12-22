@@ -2750,6 +2750,15 @@ run_cmd do
 #print axioms Yulang.Statistics.Features.affine
 #print axioms Yulang.Statistics.Features.projection
 #print axioms Yulang.Statistics.Features.cutEquality
+#print axioms Yulang.Statistics.Windows.split
+#print axioms Yulang.Statistics.Windows.select
+#print axioms Yulang.Statistics.Windows.shiftedProduct
+#print axioms Yulang.Statistics.Windows.mergeCorrection
+#print axioms Yulang.Statistics.Windows.weightedDenominator
+#print axioms Yulang.Statistics.Windows.scales
+#print axioms Yulang.Statistics.Windows.rotate
+#print axioms Yulang.Statistics.Windows.evenTrend
+#print axioms Yulang.Statistics.Windows.additive
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

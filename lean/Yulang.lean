@@ -240,6 +240,7 @@ import Yulang.StatisticsRegression
 import Yulang.StatisticsClassification
 import Yulang.StatisticsEffects
 import Yulang.StatisticsFeatures
+import Yulang.StatisticsWindows
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

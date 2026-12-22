@@ -306,6 +306,34 @@ my scaler = standardizer train
         )
     )
 
+    checks = []
+    compare("x", "window", "3", apply=".median")
+    compare("x", "rolling_min rolling_max rolling_variance", "3")
+    compare("x", "rolling_quantile", "4 0.25")
+    compare("x", "rolling_covariance rolling_correlation rolling_slope", "3", "y")
+    compare("x", "expanding_mean expanding_sd expanding_variance")
+    compare("x", "expanding_covariance expanding_correlation", after="y")
+    compare("x", "ewm_mean ewm_sd ewm_variance", "0.35")
+    compare("x", "ewm_covariance ewm_correlation", "0.35", "y")
+    batches.append((DATA, checks))
+
+    checks = []
+    compare("x", "decompose decompose_multiplicative", "4")
+    compare("x", "ses", "0.4", apply=".summary")
+    compare("x", "holt", "0.4 0.3", apply=".summary")
+    compare("x", "holt_winters holt_winters_multiplicative", "4 0.4 0.3 0.2", apply=".summary")
+    compare("m", "forecast", "5")
+    compare("m", "update_smoothing", after="[15,24]", apply=".summary")
+    batches.append(
+        (
+            """
+my x = [10,15,12,9,10,18,16,12,15,20,17,13]
+my m = holt_winters 4 0.4 0.3 0.2 x
+""",
+            checks,
+        )
+    )
+
     return batches
 
 

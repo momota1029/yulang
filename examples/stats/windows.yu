@@ -1,0 +1,18 @@
+// The last point of each rolling window is its time stamp.
+use std::stats::*
+use std::stats::methods::*
+
+my x = [10,15,12,9,10,18,16,12,15,20,17,13]
+my w = x.window 4
+say (w.mean, w.quantile 0.75)
+say: w.apply iqr
+say: x.ewm_mean 0.3
+my d = x.decompose 4
+say (d.offset,d.pattern,d.adjusted)
+
+my fit = x.holt_winters 4 0.3 0.2 0.4
+say (fit.start, fit.fitted, fit.residuals)
+say: fit.forecast 4
+my updated = fit.update_smoothing [14,22]
+say (updated.start,updated.fitted)
+say: updated.forecast 4

@@ -54,8 +54,7 @@ our insertion(right: bool, x: float, xs: list float) =
     $lo
 
 // Type 7 in R. Find the lower index without a float-to-int cast.
-our quantile_sorted(p: float, xs: list float) =
-    my n = nonempty xs
+our quantile_index(p: float, n: int) =
     my h = (n-1)*probability p
     my $lo = 0
     my $hi = n
@@ -64,10 +63,13 @@ our quantile_sorted(p: float, xs: list float) =
         my mid = builtin::int_div($lo+$hi, 2)
         if h < mid: &hi = mid
         else: &lo = mid
-    my a = xs[$lo]
-    my t = h-$lo
+    ($lo,h-$lo)
+
+our quantile_sorted(p: float, xs: list float) =
+    my (lo,t) = quantile_index p (nonempty xs)
+    my a = xs[lo]
     if t == 0.0: a
-    else: interpolate_value a xs[$lo+1] t
+    else: interpolate_value a xs[lo+1] t
 
 pub quantile p xs = quantile_sorted p: sorted xs
 pub quantiles(ps: list float, xs: list float) =

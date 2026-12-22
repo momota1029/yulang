@@ -22,6 +22,8 @@ use std::stats::report::*
 use std::stats::robust::*
 use std::stats::sample::*
 use std::stats::series::*
+use std::stats::sliding::*
+use std::stats::smoothing::*
 use std::stats::survival::*
 use std::stats::table::*
 use std::stats::validation::*
@@ -140,12 +142,30 @@ pub role TimeSeries 'xs:
     pub xs.cumprod = cumprod xs
     pub xs.cummin = cummin xs
     pub xs.cummax = cummax xs
+    pub xs.window k = window k xs
     pub xs.rolling k f = rolling k f xs
     pub xs.rolling_sum k = rolling_sum k xs
     pub xs.rolling_mean k = rolling_mean k xs
     pub xs.rolling_sd k = rolling_sd k xs
     pub xs.rolling_median k = rolling_median k xs
+    pub xs.rolling_min k = rolling_min k xs
+    pub xs.rolling_max k = rolling_max k xs
+    pub xs.rolling_quantile k p = rolling_quantile k p xs
+    pub xs.rolling_variance k = rolling_variance k xs
+    pub xs.rolling_covariance k ys = rolling_covariance k xs ys
+    pub xs.rolling_correlation k ys = rolling_correlation k xs ys
+    pub xs.rolling_slope k ys = rolling_slope k xs ys
+    pub xs.expanding_mean = expanding_mean xs
+    pub xs.expanding_variance = expanding_variance xs
+    pub xs.expanding_sd = expanding_sd xs
+    pub xs.expanding_covariance ys = expanding_covariance xs ys
+    pub xs.expanding_correlation ys = expanding_correlation xs ys
     pub xs.ewma alpha = ewma alpha xs
+    pub xs.ewm_mean alpha = ewm_mean alpha xs
+    pub xs.ewm_variance alpha = ewm_variance alpha xs
+    pub xs.ewm_sd alpha = ewm_sd alpha xs
+    pub xs.ewm_covariance alpha ys = ewm_covariance alpha xs ys
+    pub xs.ewm_correlation alpha ys = ewm_correlation alpha xs ys
     pub xs.acf lag = acf lag xs
     pub xs.pacf lag = pacf lag xs
     pub xs.ccf lag ys = ccf lag xs ys
@@ -153,6 +173,15 @@ pub role TimeSeries 'xs:
     pub xs.lag_matrix k = lag_matrix k xs
     pub xs.ar_fit k = ar_fit k xs
     pub xs.seasonal_naive period horizon = seasonal_naive period horizon xs
+    pub xs.decompose period = decompose period xs
+    pub xs.decompose_multiplicative period = decompose_multiplicative period xs
+    pub xs.ses alpha = ses alpha xs
+    pub xs.holt alpha beta = holt alpha beta xs
+    pub xs.holt_winters period alpha beta gamma = holt_winters period alpha beta gamma xs
+    pub xs.holt_winters_multiplicative period alpha beta gamma =
+        holt_winters_multiplicative period alpha beta gamma xs
+    pub xs.forecast horizon = forecast horizon xs
+    pub xs.update_smoothing values = update_smoothing xs values
     pub xs.ljung_box lag fitted = ljung_box lag fitted xs
     pub xs.box_pierce lag fitted = box_pierce lag fitted xs
 

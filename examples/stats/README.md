@@ -80,6 +80,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
 - [群の比較・効果量・同等性・比率の区間](effects.md) ― `posthoc`、`effects`、`adjust`
+- [移動統計・指数加重・季節分解と予測](windows.md) ― `series`、`sliding`、`smoothing`
 
 ## Python や R の処理を探す
 
@@ -111,6 +112,7 @@ target/release/yulang run examples/stats/multivariate.yu
 target/release/yulang run examples/stats/survival.yu
 target/release/yulang run examples/stats/cross_validation.yu
 target/release/yulang run examples/stats/time_series.yu
+target/release/yulang run examples/stats/windows.yu
 target/release/yulang run examples/stats/small_samples.yu
 target/release/yulang run examples/stats/methods.yu
 target/release/yulang run examples/stats/laws.yu
@@ -130,6 +132,7 @@ target/release/yulang run examples/stats/fit.yu
 | [生存時間](survival.yu) | 同じ時刻にイベントと打ち切りがあるときのリスク集合を調べる |
 | [3 分割交差検証](cross_validation.yu) | 群名をダミー変数に変換し、各観測を一度ずつ評価用に回す |
 | [時系列の予測](time_series.yu) | 自己回帰による 4 期先までの予測を過去 4 期の繰り返しと比べ、残差の自己相関を調べる |
+| [移動統計と季節予測](windows.yu) | 四半期の系列を分解し、Holt-Winters モデルを新しい観測で更新する |
 | [小標本](small_samples.yu) | 対応を保ったブートストラップ、正確検定、並べ替え検定を目的に応じて使い分ける |
 | [自作の計測器](methods.yu) | 自作の型から値を取り出し、移動平均と回帰予測を求める |
 | [分布の再利用](laws.yu) | 正規分布の右裾、ポアソン乱数の続き、自作分布のシミュレーションを扱う |
