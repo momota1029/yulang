@@ -26,6 +26,20 @@ pub use proof::{Frame, PlacedArea, Problem, SlideInfo, TextArea};
 pub(super) use proof::{Preview, Proof};
 pub use spelling::Reveal;
 
+impl Preview {
+    pub(super) fn checked_latex(
+        &self,
+        entry: &std::path::Path,
+        files: &std::collections::HashMap<std::path::PathBuf, std::sync::Arc<str>>,
+    ) -> Result<String, Problem> {
+        let script = self
+            .compiler
+            .last_compiled()
+            .ok_or("missing manuscript program".to_owned())?;
+        export::print(script, entry, files)
+    }
+}
+
 fn now() -> f64 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     START

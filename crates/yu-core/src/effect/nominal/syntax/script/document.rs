@@ -128,13 +128,20 @@ impl ManuscriptSession {
         }
     }
 
+    /// A failed check can leave an older image here. Only the editor
+    /// owning the session can attest that its accepted revision is current.
+    #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+    pub(crate) fn last_compiled(&self) -> Option<&Script> {
+        Some(&self.cached.as_ref()?.script)
+    }
+
     /// Borrow the original checked image only while the revision is current.
     #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
     pub(crate) fn evaluate_frozen<'a>(
         &'a self,
         boxes: &'a FrozenBoxes,
     ) -> Option<impl crate::typeset::deferred::Evaluate + 'a> {
-        boxes.bind(&self.cached.as_ref()?.script)
+        boxes.bind(self.last_compiled()?)
     }
 
     pub fn compile(

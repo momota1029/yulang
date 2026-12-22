@@ -1,5 +1,5 @@
-//! A fresh, closed manuscript revision for an explicit editor export.
-//! All inputs come from the editor. Preview layout and caches stay untouched.
+//! A fresh print job for a closed manuscript revision. A native session
+//! can already own the checked program. Standalone exports compile first.
 use super::{
     latex,
     proof::{Problem, diagnostic},
@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-use yu_core::effect::nominal::syntax::script::{ManuscriptSession, PrintJob, RunError};
+use yu_core::effect::nominal::syntax::script::{ManuscriptSession, PrintJob, RunError, Script};
 
 pub(crate) fn latex(entry: &Path, files: &HashMap<PathBuf, Arc<str>>) -> Result<String, Problem> {
     let source = files
@@ -28,6 +28,14 @@ pub(crate) fn latex(entry: &Path, files: &HashMap<PathBuf, Arc<str>>) -> Result<
             }
         })?;
 
+    print(script, entry, files)
+}
+
+pub(super) fn print(
+    script: &Script,
+    entry: &Path,
+    files: &HashMap<PathBuf, Arc<str>>,
+) -> Result<String, Problem> {
     // Keep say output separate. The suggested name is visible to the writer,
     // but a returned path never authorizes a file write here.
     let mut documents = Vec::new();

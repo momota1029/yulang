@@ -235,11 +235,13 @@ impl Session {
             .pdf_with_images(images)?)
     }
 
-    /// Re-evaluate the accepted source buffers for a semantic TeX export.
+    /// Run the accepted revision's program with a fresh TeX print job.
     /// This never runs a TeX engine or writes to a destination.
     pub fn latex(&self, revision: u64) -> Result<String, Problem> {
         self.exportable(revision)?;
-        latex(&self.entry, &self.files)
+        // Only a successful build of the latest inputs may use this image.
+        // Reveal and placement trials do not compile in the canonical preview.
+        self.preview.checked_latex(&self.entry, &self.files)
     }
 
     /// Reflow the raw spelling of the open command in the entry buffer.

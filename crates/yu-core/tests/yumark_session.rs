@@ -69,6 +69,10 @@ fn slide_export_uses_only_the_image_buffers_of_the_requested_revision() {
             let frame = session.build(1, delta(DECK), true, None).unwrap();
             assert_eq!(frame.count, 3);
             assert_eq!(session.pdf_image_names(1).unwrap(), ["plot.png"]);
+            let entry = PathBuf::from("main.yu");
+            let tex =
+                yumark::latex(&entry, &HashMap::from([(entry.clone(), Arc::from(DECK))])).unwrap();
+            assert_eq!(session.latex(1).unwrap(), tex);
             assert!(session.pdf(1).is_err());
             assert!(session.pdf_with_images(1, HashMap::new()).is_err());
             let mut image = Vec::new();
@@ -86,6 +90,8 @@ fn slide_export_uses_only_the_image_buffers_of_the_requested_revision() {
             assert!(session.pdf_with_images(1, broken).is_err());
             let pdf = session.pdf_with_images(1, files.clone()).unwrap();
             assert!(pdf.windows(6).any(|w| w == b"/Image"));
+            assert_eq!(session.latex(1).unwrap(), tex);
+            assert_eq!(session.pdf_with_images(1, files.clone()).unwrap(), pdf);
             assert!(session.pdf(1).is_err());
             session.build(2, delta(MANUSCRIPT), true, None).unwrap();
             assert!(session.pdf_image_names(1).is_err());
@@ -136,6 +142,7 @@ fn read_typed_pages_and_recover_an_unsaved_edit() {
                 .unwrap();
             assert!(!session.glyph(id).unwrap().is_empty());
             let pdf = session.pdf(0).unwrap();
+            let tex = session.latex(0).unwrap();
             session.build(1, [], true, Some(&reveal)).unwrap();
             assert!(
                 session
@@ -146,15 +153,84 @@ fn read_typed_pages_and_recover_an_unsaved_edit() {
                     .any(|e| e.kind == "spelling")
             );
             assert_eq!(session.pdf(1).unwrap(), pdf);
+            assert_eq!(session.latex(1).unwrap(), tex);
+            assert!(session.latex(0).is_err());
             assert!(session.build(2, delta("missing_name"), true, None).is_err());
             assert!(session.latex(1).is_err());
+            assert!(session.latex(2).is_err());
             assert!(session.page(1, 0).is_ok());
             assert!(session.build(1, delta(MANUSCRIPT), true, None).is_err());
             let changed = MANUSCRIPT.replace("sqrt(9)", "sqrt(16)");
             session.build(3, delta(&changed), true, None).unwrap();
             assert!(session.latex(3).unwrap().contains(r"\sqrt{16}"));
+            assert!(!session.latex(3).unwrap().contains(r"\sqrt{9}"));
             assert!(session.page(3, 1).is_err());
             assert!(session.page(1, 0).is_err());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn session_print_matches_fresh_compile_across_chapter_and_bibliography_edits() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let dir = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let entry = PathBuf::from("book/main.yu");
+            let chapter = PathBuf::from("book/chapter.yu");
+            let refs = PathBuf::from("book/refs.bib");
+            let mut session = Session::from_font_directory("book/main.yu", &dir, "").unwrap();
+            let main = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::journal::{*, write_journal as publish}
+
+publish manuscript::get()
+
+...
+
+\title: Field notes
+
+\embed mod chapter
+
+\bibliography("refs.bib")
+"#;
+            let mut files = HashMap::from([(entry.clone(), Arc::<str>::from(main))]);
+            for (i, title, book) in [
+                (0, "Shore", "High water"),
+                (1, "Coast", "Neap tide"),
+                (2, "Inlet", "Neap tide"),
+            ] {
+                files.insert(
+                    chapter.clone(),
+                    format!(
+                        "emit manuscript::get()\n\n...\n\n#:shore {title}\nSee \\bib(\"tide\").\n"
+                    )
+                    .into(),
+                );
+                files.insert(
+                    refs.clone(),
+                    format!("@misc{{tide,title={{{book}}}}}").into(),
+                );
+                let changes = files
+                    .iter()
+                    .filter(|(p, _)| i == 0 || **p == chapter || (i == 1 && **p == refs))
+                    .map(|(path, text)| (path.clone(), Some(text.clone())));
+                session.build(i, changes, true, None).unwrap();
+                let fresh = yumark::latex(&entry, &files).unwrap();
+                let pdf = session.pdf(i).unwrap();
+                for _ in 0..2 {
+                    let tex = session.latex(i).unwrap();
+                    assert_eq!(tex, fresh);
+                    assert!(tex.contains(title) && tex.contains(book));
+                }
+                assert_eq!(session.pdf(i).unwrap(), pdf);
+            }
+            assert!(session.build(3, [(chapter, None)], true, None).is_err());
+            assert!(session.latex(2).is_err() && session.latex(3).is_err());
         })
         .unwrap()
         .join()
