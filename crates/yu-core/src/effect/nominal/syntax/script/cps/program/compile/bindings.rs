@@ -284,7 +284,12 @@ impl Compiler<'_> {
                     }
                 }
                 K::UseDeclaration
-                    if control::standard(&n)
+                    if self
+                        .facts
+                        .reference_imports
+                        .as_ref()
+                        .is_some_and(|s| s.contains(&n))
+                        || control::standard(&n)
                         || library::standard_import(&n, self.catalog.is_some()) =>
                 {
                     ()

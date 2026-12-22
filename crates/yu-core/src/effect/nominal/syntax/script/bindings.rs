@@ -416,6 +416,11 @@ impl Driver<'_> {
             K::UseDeclaration => {
                 let parts = super::super::declarations::glob(node)?;
                 if self.lib.already_open(&parts) {
+                    if Prelude::reference_module(&parts)
+                        && let Some(capture) = &mut self.cps
+                    {
+                        capture.open_reference(node);
+                    }
                     return Ok(());
                 }
                 if parts == "std::control::junction" {

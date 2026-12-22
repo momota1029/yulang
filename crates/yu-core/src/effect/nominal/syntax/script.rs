@@ -595,8 +595,8 @@ impl Prelude {
         };
         let mut d = self.script_driver(imports)?;
         d.interfaces = text::Lookup::new(self);
-        if matches!(report, Some(Inspection::Cps(_))) {
-            d.cps = Some(Box::default());
+        if let Some(Inspection::Cps(target)) = report.as_ref() {
+            d.cps = Some(Box::new(cps::Capture::new(target)));
         }
         let tail = root.last_child().filter(|n| n.kind() == K::Manuscript);
         if imports("std::text::parse") {

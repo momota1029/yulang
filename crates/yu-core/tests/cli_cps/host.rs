@@ -333,3 +333,20 @@ say out"#;
         assert_eq!(same_host(&code, Host::Native, &[]), b"0\n1\n");
     }
 }
+
+#[test]
+fn already_open_reference_globs_share_the_installed_definition() {
+    let body = "my $n = 2\n&n = $n + 1\nsay: $n";
+    for path in ["std::prelude", "std::control::var"] {
+        let code = format!("use {path}::*\n{body}");
+        assert_eq!(same_host(&code, Host::Preview, &[]), b"3\n");
+        assert!(matches!(
+            Prelude::standard()
+                .unwrap()
+                .compile_cps_program_at(code.into(), None),
+            Err(yu_core::effect::nominal::syntax::script::cps::Error::OutsideSubset(_))
+        ));
+    }
+    let code = "use std::control::var::*\nuse std::prelude::*\nsay: {my $x = 0; for i in 0..<8: &x = $x+i; $x}";
+    assert_eq!(same_host(code, Host::Preview, &[]), b"28\n");
+}

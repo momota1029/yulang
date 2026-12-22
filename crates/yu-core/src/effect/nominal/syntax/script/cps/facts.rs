@@ -39,6 +39,7 @@ pub(super) struct MethodUses {
 
 #[derive(Default)]
 pub(in super::super) struct Facts {
+    pub(super) reference_imports: Option<rustc_hash::FxHashSet<Node>>,
     pub(super) hosts: FxHashMap<Node, super::super::host::Location>,
     pub(super) visits: Vec<Visit>,
     pub(super) opening: rustc_hash::FxHashSet<Node>,
@@ -125,8 +126,22 @@ enum Container {
 }
 
 impl Capture {
-    // Parent indices precede children, including descending instances
-    // of a prerequisite that call the very same method body.
+    pub(in super::super) fn new(target: &super::Target<'_>) -> Self {
+        let mut capture = Self::default();
+        // Keep the comparison tool and explicit experiment on their
+        // own import surface, even when the checker can certify more.
+        if matches!(target, super::Target::Prefer(_)) {
+            capture.facts.reference_imports = Some(Default::default());
+        }
+        capture
+    }
+
+    pub(in super::super) fn open_reference(&mut self, node: &Node) {
+        if let Some(opened) = &mut self.facts.reference_imports {
+            opened.insert(node.clone());
+        }
+    }
+
     pub(in super::super) fn host_call(
         &mut self,
         application: Node,
@@ -135,6 +150,8 @@ impl Capture {
         self.facts.hosts.insert(application, location);
     }
 
+    // Parent indices precede children, including descending instances
+    // of a prerequisite that call the very same method body.
     pub(in super::super) fn enter(&mut self, owner: &Node, call: &Node, method: bool) {
         self.facts.open.entry(owner.clone()).or_default();
         let parent = self.active.replace(self.facts.visits.len());
