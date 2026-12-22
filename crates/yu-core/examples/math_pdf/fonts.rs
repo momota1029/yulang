@@ -99,7 +99,9 @@ pub fn japanese(directory: Option<&std::path::Path>) -> Option<Vec<Vec<u8>>> {
             family.extend(extra);
         }
     }
-    super::texts::japanese_family(&family).then_some(family)
+    super::texts::extended_fonts(&family)
+        .is_some()
+        .then_some(family)
 }
 
 #[allow(unused_imports)]

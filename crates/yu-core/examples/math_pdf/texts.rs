@@ -240,10 +240,6 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
     })
 }
 
-pub(super) fn japanese_family(faces: &[impl AsRef<[u8]>]) -> bool {
-    extended_fonts(faces).is_some()
-}
-
 pub(super) fn extended(commands: &str) -> bool {
     commands.lines().any(|s| {
         s.starts_with("layout js-v1 ")

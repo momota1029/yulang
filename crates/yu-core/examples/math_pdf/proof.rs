@@ -326,7 +326,7 @@ impl Preview {
     // Only the native directory loader passes a nested font collection.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn add_japanese(&mut self, family: Vec<Vec<u8>>) {
-        if self.fonts.bodies.len() == 7 && texts::japanese_family(&family) {
+        if self.fonts.bodies.len() == 7 && texts::extended_fonts(&family).is_some() {
             self.fonts
                 .bodies
                 .extend(family.into_iter().map(krilla::Data::from));
