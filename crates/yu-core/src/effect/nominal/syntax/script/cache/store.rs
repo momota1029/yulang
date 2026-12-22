@@ -76,10 +76,7 @@ impl Slot {
         let parent = self.dir.parent()?;
         let root = parent.parent()?;
         if create {
-            let mut builder = fs::DirBuilder::new();
-            #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-            builder.recursive(true).create(root).ok()?;
+            dir_builder(true).create(root).ok()?;
         }
         // A shared writable cache root could replace the account's
         // private subdirectory. Do not use it even if a key is present.
@@ -89,10 +86,7 @@ impl Slot {
         }
         for dir in [parent, &self.dir] {
             if create {
-                let mut builder = fs::DirBuilder::new();
-                #[cfg(unix)]
-                std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-                if let Err(e) = builder.create(dir)
+                if let Err(e) = dir_builder(false).create(dir)
                     && e.kind() != std::io::ErrorKind::AlreadyExists
                 {
                     return None;
@@ -105,6 +99,14 @@ impl Slot {
         }
         Some(())
     }
+}
+
+fn dir_builder(recursive: bool) -> fs::DirBuilder {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(recursive);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder
 }
 
 fn read(path: &Path, limit: usize) -> Option<Vec<u8>> {
