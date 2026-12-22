@@ -7,6 +7,7 @@ fn simple(tex: &str) -> Result<String, String> {
 #[test]
 fn translates_math_tokens_without_accidental_names() {
     for (tex, yu) in [
+        (r"\arg;", r#"op("arg");"#),
         (r"\frac12=\sqrt{x}", "frac(1,2)=sqrt(x)"),
         ("{x+y}^{i+1}", "lr(x+y)^(i+1)"),
         (r"\mathcal{TB}", "lr(𝒯 ℬ)"),
@@ -82,7 +83,9 @@ fn nested_arguments_are_rendered_as_math_and_not_host_expressions() {
     let mut lookup = |name: &str| Ok((name == "sq").then_some(super::Target::Unary));
     let call = translate(r"x\sq{\sq{f(a,b)}}", false, &mut lookup).unwrap();
     assert_eq!(call.text, "x texmsq(texmsq(f(a,b)))");
-    for invalid in [r"\sq{x,y}", r"\sq{x", r"\sq()", r#"\sq{"x"}"#, r"\sq{#1}"] {
+    let pair = translate(r"\sq{x,y}", false, &mut lookup).unwrap();
+    assert_eq!(pair.text, r#"texmsq(x","y)"#);
+    for invalid in [r"\sq{x,y", r"\sq{x", r"\sq()", r#"\sq{"x"}"#, r"\sq{#1}"] {
         assert!(translate(invalid, false, &mut lookup).is_err());
     }
 }
@@ -95,7 +98,7 @@ fn unsupported_formulas_fail_as_a_unit() {
         "x'^2",
         r#"x\"y"#,
         r#"\operatorname{a"b}"#,
-        r"\arg;",
+        r"\unknownarg;",
         "x^",
         "x_{}",
         "x_i_j",
@@ -284,6 +287,10 @@ fn ams_calls_are_fixed_arity_and_only_imported_when_emitted() {
         assert_eq!(body.text, format!("{name}(x,y)_i"));
         assert_eq!(body.ams.into_iter().collect::<Vec<_>>(), [name]);
         assert!(simple(&format!("\\{name}{{x}}")).is_err());
-        assert!(simple(&format!("\\{name}{{x,y}}z")).is_err());
+        assert_eq!(
+            simple(&format!("\\{name}{{x,y}}z")).unwrap(),
+            format!(r#"{name}(x","y,z)"#),
+        );
+        assert!(simple(&format!("\\{name}{{x,y}}")).is_err());
     }
 }

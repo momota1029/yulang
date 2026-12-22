@@ -598,6 +598,26 @@ fn render_latex(yu: &str) -> String {
 }
 
 #[test]
+fn operator_arg_and_an_argument_with_a_comma_cannot_inject_a_host_argument() {
+    let d = draft(
+        r"\newcommand{\id}[1]{{#1}}
+\section{Test}
+$\arg; \id{x,y}+\dfrac{x,y}{z}+\begin{bmatrix}x&\vec v\\0&\frac{a,b}{c}\end{bmatrix}$",
+    );
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains(r#"op("arg");"#), "{yu}");
+    assert!(yu.contains(r#"texmid(x","y)"#), "{yu}");
+    assert!(yu.contains(r#"dfrac(x","y,z)"#), "{yu}");
+    assert!(yu.contains(r#"bmat(x,arrow(v); 0,frac(a","b,c))"#), "{yu}");
+    let export = render_latex(yu);
+    assert!(
+        export.contains(r"\begin{bmatrix}") && export.contains(r"\end{bmatrix}"),
+        "{export}"
+    );
+    assert!(export.contains(r"\operatorname{\text{arg}}"), "{export}");
+}
+
+#[test]
 fn a_line_initial_array_belongs_to_its_display_not_a_standalone_environment() {
     for (open, close) in [(r"\[", r"\]"), ("$$", "$$")] {
         let tex = format!(
