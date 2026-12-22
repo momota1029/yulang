@@ -3014,6 +3014,15 @@ run_cmd do
 #print axioms Yulang.Statistics.Optimization.variance
 #print axioms Yulang.Statistics.Optimization.symmetric
 #print axioms Yulang.Statistics.Optimization.secant
+#print axioms Yulang.Statistics.RandomCoefficients.loading
+#print axioms Yulang.Statistics.RandomCoefficients.covariance
+#print axioms Yulang.Statistics.RandomCoefficients.triangular
+#print axioms Yulang.Statistics.RandomCoefficients.determinant
+#print axioms Yulang.Statistics.RandomCoefficients.whitening
+#print axioms Yulang.Statistics.RandomCoefficients.transformedLoading
+#print axioms Yulang.Statistics.RandomCoefficients.conditionalCross
+#print axioms Yulang.Statistics.RandomCoefficients.conditionalSlope
+#print axioms Yulang.Statistics.RandomCoefficients.factorGradient
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

@@ -75,6 +75,7 @@ scripts! {
     StatsPosthoc => "stats/posthoc.yu",
     StatsPower => "stats/power.yu",
     StatsPrediction => "stats/prediction.yu",
+    StatsRandomCoefficients => "stats/random_coefficients.yu",
     StatsRegularized => "stats/regularized.yu",
     StatsReport => "stats/report.yu",
     StatsResampling => "stats/resampling.yu",

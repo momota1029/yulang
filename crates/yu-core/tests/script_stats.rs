@@ -74,6 +74,8 @@ mod power;
 mod prediction;
 #[path = "script_stats/preparation.rs"]
 mod preparation;
+#[path = "script_stats/random_coefficients.rs"]
+mod random_coefficients;
 #[path = "script_stats/regression.rs"]
 mod regression;
 #[path = "script_stats/resampling.rs"]

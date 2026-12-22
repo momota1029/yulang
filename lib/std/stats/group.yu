@@ -45,16 +45,14 @@ pub crosstab(rows: list str, columns: list str) =
     my cells = (0..<height).fold matrix (\a i -> a+[row i])
     {rows:r.levels, columns:c.levels, cells:cells}
 
-pub group_indices(keys: list str) =
-    my n = builtin::length keys
-    my f = factor keys
-    my k = builtin::length f.levels
+our grouped_codes(k: int, codes: list int) =
+    my n = builtin::length codes
     // Thread indices backwards so traversal restores the input order.
     my $heads = (0..<k).fold [] (\a _ -> a+[-1])
-    my $links = f.codes
+    my $links = codes
     for j in 0..<n:
         my i = n-j-1
-        my code = f.codes[i]
+        my code = codes[i]
         &links[i] = $heads[code]
         &heads[code] = i
     my collect code =
@@ -66,8 +64,11 @@ pub group_indices(keys: list str) =
             &i = $links[$i]
         $out
     my matrix: list (list int) = []
-    my groups = (0..<k).fold matrix (\a j -> a+[collect j])
-    {levels:f.levels, indices:groups}
+    (0..<k).fold matrix (\a j -> a+[collect j])
+
+pub group_indices(keys: list str) =
+    my f = factor keys
+    {levels:f.levels, indices:grouped_codes (builtin::length f.levels) f.codes}
 
 pub split_by(keys: list str, xs: list float) =
     my g = group_by keys xs

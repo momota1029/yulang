@@ -1,0 +1,16 @@
+// Four measurements per person. Compare a repeat visit with a new person.
+use std::stats::methods::*
+
+my ids = [1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5]
+my time = [0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3]
+my x = time.map: \v -> [v]
+my y = [5,8,8,11,9,12,17,18,1,3,4,8,2,7,10,12,6,6,7,8]
+my m = x.random_intercept_slope ids time y
+say m.summary
+if m.converged:
+    say (m.levels, m.random)
+    say: m.conditional_covariance 0
+    say: m.mean_interval 0.95 [[2]]
+    say: m.random_interval 0.95 [1,99] [2,2] [[2],[2]]
+my diagonal = x.independent_intercept_slope ids time y
+if m.converged and diagonal.converged: say (m.aic, diagonal.aic)

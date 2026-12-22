@@ -48,6 +48,7 @@ use std::stats::plot_data::*
 use std::stats::posthoc::*
 use std::stats::power::*
 use std::stats::prediction::*
+use std::stats::random_coefficients::*
 use std::stats::regularized::*
 use std::stats::report::*
 use std::stats::resampling::*
@@ -821,6 +822,10 @@ pub role MixedRegression 'rows:
     pub rows.random_intercept_ml groups y = random_intercept_ml groups rows y
     pub rows.random_slope groups loadings y = random_slope groups loadings rows y
     pub rows.random_slope_ml groups loadings y = random_slope_ml groups loadings rows y
+    pub rows.random_intercept_slope ids z y = random_intercept_slope ids z rows y
+    pub rows.random_intercept_slope_ml ids z y = random_intercept_slope_ml ids z rows y
+    pub rows.independent_intercept_slope ids z y = independent_intercept_slope ids z rows y
+    pub rows.independent_intercept_slope_ml ids z y = independent_intercept_slope_ml ids z rows y
 
 impl MixedRegression 'rows
 

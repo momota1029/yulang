@@ -926,6 +926,22 @@ my cov = [[1.0,0.1],[0.1,0.5]]
     compare("x", "bfgs_numeric", "60 1.0e-7 q")
     batches.append((setup, checks))
 
+    checks = []
+    setup = """
+my ids = [1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5]
+my z = [0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3]
+my x = z.map: \\v -> [v]
+my y = [5,8,8,11,9,12,17,18,1,3,4,8,2,7,10,12,6,6,7,8]
+"""
+    compare(
+        "x",
+        "random_intercept_slope random_intercept_slope_ml independent_intercept_slope independent_intercept_slope_ml",
+        "ids z",
+        "y",
+        apply=".summary",
+    )
+    batches.append((setup, checks))
+
     return batches
 
 

@@ -239,7 +239,7 @@ pub predict_random(groups: list str, loadings: list float, m: mixed_model, rows:
 
 // Plug-in Gaussian prediction error. For a known group, adjust both
 // the conditional variance and the contrast on the fixed effects.
-my bounds level (estimates: list float) (errors: list float) =
+our bounds level (estimates: list float) (errors: list float) =
     my critical = -qnorm 0 1 (confidence_tail level)
     my endpoint sign i = estimates[i]+sign*critical*errors[i]
     my ids = (0..<builtin::length estimates).fold []: \a i -> a+[i]

@@ -200,6 +200,7 @@ impl ScriptModule {
         ("std::stats::posthoc", Self::StatsPosthoc),
         ("std::stats::power", Self::StatsPower),
         ("std::stats::prediction", Self::StatsPrediction),
+        ("std::stats::random_coefficients", Self::StatsRandomCoefficients),
         ("std::stats::regularized", Self::StatsRegularized),
         ("std::stats::report", Self::StatsReport),
         ("std::stats::resampling", Self::StatsResampling),

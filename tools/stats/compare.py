@@ -61,6 +61,11 @@ from check_plot_data import distribution_graphics, r_bandwidth
 from check_power import noncentral, noncentral_grid, planning
 from check_prediction import conformal, inspection, regression_pipeline
 from check_preparation import imputation, partitions, tables
+from check_random_coefficients import (
+    r_random_pairs,
+    random_pair_checks,
+    statsmodels_random_pairs,
+)
 from check_refit import refitting
 from check_regression import diagnostics, penalties
 from check_resampling import (
@@ -122,6 +127,7 @@ def main():
     break_tests(suite)
     derivative_checks(suite)
     panel_indicators(suite)
+    random_pair_checks(suite)
     bfgs_checks(suite)
     if args.r:
         r_bandwidth(suite)
@@ -188,6 +194,7 @@ def main():
         statsmodels_unit_roots(suite)
         statsmodels_model_tests(suite)
         statsmodels_panel(suite)
+        statsmodels_random_pairs(suite)
         hotelling(suite)
     diagnostics(suite, args.r, args.statsmodels)
     reports(suite, args.r)
@@ -214,6 +221,7 @@ def main():
     if args.r_packages:
         r_fits(suite)
         r_count_fits(suite)
+        r_random_pairs(suite)
         r_profiled_counts(suite)
         boot_intervals(suite)
         mass_iris(suite)

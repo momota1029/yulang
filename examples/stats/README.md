@@ -97,6 +97,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [分散、系列相関、予測力と構造変化の検定](model_tests.md) ― `model_tests`
 - [パネル回帰と個体・時点の固定効果](panel.md) ― `panel`
 - [数値微分・デルタ法・求根と最適化](optimize.md) ― `calculus`、`optimize`
+- [ランダム切片と傾きの同時推定](random_coefficients.md) ― `random_coefficients`
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
@@ -182,6 +183,7 @@ target/release/yulang run examples/stats/stationarity.yu
 target/release/yulang run examples/stats/model_tests.yu
 target/release/yulang run examples/stats/panel.yu
 target/release/yulang run examples/stats/optimize.yu
+target/release/yulang run examples/stats/random_coefficients.yu
 target/release/yulang run examples/stats/regression.yu
 target/release/yulang run examples/stats/prediction.yu
 target/release/yulang run examples/stats/classification.yu
@@ -232,6 +234,7 @@ target/release/yulang run examples/stats/fit.yu
 | [残差と構造変化](model_tests.yu) | 不均一分散、自己相関、Granger 検定と分割点の検定 |
 | [不均衡パネル](panel.yu) | 観測のない組み合わせを予測し、二方向のクラスタ共分散を求める |
 | [尤度と数値微分](optimize.yu) | プロビットの切片を求根と最適化で推定し、観測情報量とデルタ法で確率の標準誤差を求める。 |
+| [繰り返し測定の個人差](random_coefficients.yu) | 切片と傾きの分散・共分散を推定し、既知の群と新しい群の予測区間を比べる。 |
 | [回帰の診断と選択](regression.yu) | Cook 距離を調べ、Ridge の罰則係数を分割評価で選ぶ |
 | [予測モデルの比較](prediction.yu) | 標準化とリッジ回帰を分割ごとに学習し、予測区間と列の重要度を調べる |
 | [分類としきい値](classification.yu) | ガウス・ナイーブベイズと k 近傍法を使い、二値の ROC 曲線から面積を計算する |

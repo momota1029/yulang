@@ -1,0 +1,333 @@
+// A Gaussian random intercept and slope in each independent group.
+// Profile out the fixed effects and residual variance by QR. Only two
+// directions per group depend on the variance components.
+use std::stats::*
+use std::stats::estimates::*
+use std::stats::fitting::*
+use std::stats::group::{*, grouped_codes}
+use std::stats::matrix::{*, inner}
+use std::stats::metrics::*
+use std::stats::mixed::{*, bounds}
+use std::stats::model::{
+    *, blank_system, scaled_design, solve_system, transposed_solve, restore_coefficients,
+    standard_errors, predict_row, design_row
+}
+use std::stats::multivariate::*
+use std::stats::numeric::*
+use std::stats::optimize::*
+use std::stats::panel::*
+use std::stats::prediction::*
+use std::stats::report::*
+
+my empty: list (list float) = []
+
+my scaled_sum s (a: list float) t (b: list float) =
+    my add out j = out+[s*a[j]+t*b[j]]
+    (0..<builtin::length a).fold [] add
+
+// Q'Z = [[u,v],[0,w]]. If the loading is constant within a group,
+// the second direction is zero and contributes an identity pivot.
+my block indices z x y base p =
+    my m = builtin::length indices
+    my u = root: 1.0*m
+    my load = gather indices z
+    my delta = load.map: \t -> t-load[0]
+    my offset = mean delta
+    my avg = load[0]+offset
+    my residual = delta.map: \t -> t-offset
+    my w = root: inner residual residual
+    my q = if w == 0.0: residual else: residual.map (\t -> t/w)
+    my add out i = out+[x[i]+[y[i]-base]]
+    my rows = indices.fold empty add
+    my columns = transpose rows
+    my left = columns.map: \col -> sum(col)/u
+    my right = columns.map: inner q
+    my remove out i =
+        my subtract a j = a+[rows[i][j] - left[j]/u - q[i]*right[j]]
+        out+[(0..p).fold [] subtract + [0.0]]
+    (u,u*avg,w,left,right,(0..<m).fold empty remove)
+
+my prepare independent ids (loading: list float) (rows: list (list float)) (y: list float) =
+    my n = same_length rows y
+    my ng = same_length ids y
+    my nz = same_length loading y
+    my (x,origin,scale) = scaled_design 0.0 rows
+    my p = builtin::length scale
+    if n-p < 4: builtin::abort "stats: too few residual degrees of freedom for random pair"
+    check_values loading
+    check_values y
+    my groups = factor_ids ids
+    my k = builtin::length groups.levels
+    if k < 3: builtin::abort "stats: need at least three groups for random pair"
+    my center = if independent: 0.0 else: mean loading
+    my shift = loading.map: \t -> t-center
+    my unit = maximum: shift.map magnitude
+    if unit == 0.0: builtin::abort "stats: constant random loading"
+    my z = shift.map: \t -> t/unit
+    my base = y[0]
+    my $within = empty
+    my $blocks: list (float,float,float,list float,list float) = []
+    my $vary = 0
+    my $rank = 0
+    for indices in grouped_codes k groups.codes:
+        my (u,v,w,left,right,residual) = block indices z x y base p
+        if w > 1.0e-12:
+            &vary = $vary+1
+            &rank = $rank+2
+        else: &rank = $rank+1
+        &within = $within+residual
+        &blocks = $blocks+[(u,v,w,left,right)]
+    if $vary < 2: builtin::abort "stats: need variation within multiple groups"
+    if $rank == n: builtin::abort "stats: no residual direction within groups"
+    my initial = qr_update (blank_system (p+1)) $within
+    {n:n, p:p, k:k, levels:groups.levels, codes:groups.codes, center:center, unit:unit,
+     origin:origin, scale:scale, base:base, blocks:$blocks, initial:initial}
+
+// T = R L for a relative covariance D = L L'. Whiten the two rows by
+// Cholesky of I + T T'. Compute its determinant without subtracting
+// products of large nearly equal terms.
+my whiten params (u,v,w,left,right) =
+    my (a,b,c) = params
+    my s = u*a+v*b
+    my t = v*c
+    my h = w*b
+    my j = w*c
+    my den = 1.0+s*s+t*t
+    my cross = s*h+t*j
+    my det = den+h*h+j*j+square(u*w*a*c)
+    my d = root den
+    my inv = 1.0/(d*root(det))
+    my top = left.map: \z -> z/d
+    my bottom = scaled_sum (-cross*inv) left (den*inv) right
+    my x0 = u/d
+    my x1 = -cross*inv*u
+    my y0 = v/d
+    my y1 = w*(1.0+u*a*s)*inv
+    my j00 = x0*x0+x1*x1
+    my j01 = x0*y0+x1*y1
+    my j11 = y0*y0+y1*y1
+    (top,bottom,x0,x1,y0,y1,j00,j01,j11,det)
+
+my score_terms restricted p r beta variance (top,bottom,x0,x1,y0,y1,j00,j01,j11,det) =
+    my x = scaled_sum x0 top x1 bottom
+    my y = scaled_sum y0 top y1 bottom
+    my residual row = row[p] - (0..<p).fold 0.0 (\s j -> s+row[j]*beta[j])
+    my ex = residual x
+    my ey = residual y
+    my (xx,xy,yy) =
+        if restricted:
+            my u = transposed_solve r: \i -> x[i]
+            my v = transposed_solve r: \i -> y[i]
+            (inner u u,inner u v,inner v v)
+        else: (0.0,0.0,0.0)
+    (j00-xx-ex*ex/variance,j01-xy-ex*ey/variance,j11-yy-ey*ey/variance)
+
+my profile restricted data params =
+    my p = data.p
+    my df = if restricted: data.n-p else: data.n
+    my pieces = data.blocks.map: whiten params
+    my unpack (rows,logdet) part =
+        my (a,b,_,_,_,_,_,_,_,det) = part
+        (rows+[a+[0.0],b+[0.0]],logdet+ln(det))
+    my (extra,logdet) = pieces.fold (empty,0.0) unpack
+    my system = qr_update data.initial extra
+    my take out i =
+        my row = (0..p).fold []: \a j -> a+[system[i][j]]
+        out+[row]
+    my r = (0..<p).fold empty take
+    my beta = solve_system r
+    my variance = positive: square(system[p][p])/df
+    my correction a j = a+2.0*(ln(r[j][j])+ln(data.scale[j]))
+    my det = if restricted: (0..<p).fold logdet correction else: logdet
+    my ll = -0.5*(df*(2.8378770664093453+ln variance)+det)
+    my add (xx,xy,yy) part =
+        my (x,y,z) = score_terms restricted p r beta variance part
+        (xx+x,xy+y,yy+z)
+    my (xx,xy,yy) = pieces.fold (0.0,0.0,0.0) add
+    my (a,b,c) = params
+    {loglik:ll, beta:beta, r:r, variance:variance, xx:xx, xy:xy, yy:yy,
+     gradient:[xx*a+xy*b,xy*a+yy*b,yy*c]}
+
+my parameters independent (theta: list float) =
+    if independent: (theta[0],0.0,theta[1]) else: (theta[0],theta[1],theta[2])
+
+my optimize_pair independent restricted data =
+    my objective theta =
+        my state = profile restricted data (parameters independent theta)
+        my g = state.gradient
+        my selected = if independent: [g[0],g[2]] else: g
+        (-state.loglik/data.n,selected.map (\v -> v/data.n))
+    my start = if independent: [0.7,0.7] else: [0.7,0.0,0.7]
+    my opt = bfgs_joint 120 1.0e-9 objective start
+    my zero = (0.0,0.0,0.0)
+    my null = profile restricted data zero
+    my (a,b,c) = parameters independent opt.point
+    my trim x = if magnitude x < 1.0e-7: 0.0 else: x
+    my candidate = (trim a,trim b,trim c)
+    my fit = profile restricted data candidate
+    my boundary = null.loglik > fit.loglik-1.0e-10
+    my best = if boundary: null else: fit
+    my tol = 1.0e-6*data.n
+    my xx = best.xx+tol
+    my yy = best.yy+tol
+    my valid = xx > 0.0 and yy > 0.0 and (independent or xx*yy > square(best.xy))
+    my converged = valid and (boundary or opt.converged)
+    (best,if boundary: zero else: candidate,opt.iterations,converged)
+
+// Restore the intercept and slope in the original loading units.
+my restore_cov center unit variance (x,y,z) =
+    my t = center/unit
+    my xx = variance*(x-2.0*t*y+t*t*z)
+    my xy = variance*(y-t*z)/unit
+    my yy = variance*z/unit/unit
+    check_values [xx,xy,yy]
+    [[xx,xy],[xy,yy]]
+
+// K = L(I + T'T)^(-1)L'. K R' gives the conditional mean as a
+// linear function of the projected residuals. No inverse of D is needed.
+my conditional (params: (float,float,float)) (beta: list float) (piece: (float,float,float,list float,list float)) =
+    my (u,v,w,left,right) = piece
+    my (a,b,c) = params
+    my p = builtin::length beta
+    my s = u*a+v*b
+    my den = 1.0+s*s+square(v*c)+square(w*b)+square(w*c)+square(u*w*a*c)
+    my xx = a*a*(1.0+(v*v+w*w)*c*c)/den
+    my xy = a*(b-u*v*a*c*c)/den
+    my yy = (b*b+c*c+square(u*a*c))/den
+    my top = scaled_sum (xx*u+xy*v) left (xy*w) right
+    my bottom = scaled_sum (xy*u+yy*v) left (yy*w) right
+    my value row = row[p] - (0..<p).fold 0.0 (\acc j -> acc+row[j]*beta[j])
+    ([value top,value bottom],(xx,xy,yy),[top,bottom])
+
+pub struct random_pair_model {
+    n:int, restricted:bool, independent:bool, converged:bool, iterations:int, singular:bool,
+    coefficients:list float, stderr:list float, r:list (list float),
+    base:float, beta:list float, origin:list float, scale:list float,
+    levels:list int, random:list (list float), random_covariance:list (list float),
+    sigma:float, log_likelihood:float,
+    observed:list float, population:list float, fitted:list float, center:float, unit:float,
+    shifts:list (list float), top:list (list float), bottom:list (list float),
+    relative:(float,float,float), conditional:list (float,float,float)
+} with:
+    impl Predictor:
+        pub m.predict_one row = predict_row (fixed m) row
+    impl CoefficientModel:
+        pub m.coefficient_count = builtin::length m.coefficients
+        pub m.coefficient_value j = m.coefficients[j]
+        pub m.coefficient_error j = m.stderr[j]
+    impl FittedValues:
+        pub m.fitted_count = m.n
+        pub m.observed_value i = m.observed[i]
+        pub m.fitted_value i = m.fitted[i]
+    impl LikelihoodFit:
+        pub m.sample_count = if m.restricted: m.n-(builtin::length m.coefficients) else: m.n
+        pub m.parameter_count = (builtin::length m.coefficients)+(if m.independent: 3 else: 4)
+        pub m.maximized_loglik = m.log_likelihood
+    pub m.predict rows = predict_rows m rows
+    pub m.predict_random ids loading rows = predict_pairs ids loading m rows
+    pub m.conditional_covariance index = pair_conditional_covariance index m
+    pub m.vcov = pair_vcov m
+    pub m.mean_interval level rows = pair_mean_interval level m rows
+    pub m.random_interval level ids loading rows = pair_interval level ids loading m rows
+    pub m.summary =
+        {n:m.n, groups:builtin::length m.levels, restricted:m.restricted, independent:m.independent,
+         converged:m.converged, singular:m.singular, coefficients:m.coefficients, stderr:m.stderr,
+         sigma:m.sigma, random_covariance:m.random_covariance, log_likelihood:m.log_likelihood}
+
+my fixed(m: random_pair_model) = {beta:m.beta, origin:m.origin, scale:m.scale, base:m.base}
+
+my predict_parts codes loading center unit shifts population =
+    my add out i =
+        my j = codes[i]
+        my z = (loading[i]-center)/unit
+        my delta = if j < 0: 0.0 else: shifts[j][0]+z*shifts[j][1]
+        out+[population[i]+delta]
+    my values = (0..<builtin::length codes).fold [] add
+    check_values values
+    values
+
+my fit_pair independent restricted ids loading rows y =
+    my d = prepare independent ids loading rows y
+    my (fit,params,steps,converged) = optimize_pair independent restricted d
+    my (a,b,c) = params
+    my relative = (a*a,a*b,b*b+c*c)
+    my covariance = restore_cov d.center d.unit fit.variance
+    my sigma = root fit.variance
+    my coef = restore_coefficients fit.beta d.origin d.scale d.base
+    my errors = standard_errors fit.r d.origin d.scale sigma
+    my linear = {beta:fit.beta, origin:d.origin, scale:d.scale, base:d.base}
+    my population = predict linear rows
+    my $shifts = empty
+    my $uncertainty: list (float,float,float) = []
+    my $top = empty
+    my $bottom = empty
+    for i in 0..<d.k:
+        my (shift,cov,matrix) = conditional params fit.beta d.blocks[i]
+        &shifts = $shifts+[shift]
+        &uncertainty = $uncertainty+[cov]
+        &top = $top+[matrix[0]]
+        &bottom = $bottom+[matrix[1]]
+    my shifts = $shifts
+    my uncertainty = $uncertainty
+    my fitted = predict_parts d.codes loading d.center d.unit shifts population
+    my restore v =
+        my slope = v[1]/d.unit
+        my values = [v[0]-d.center*slope,slope]
+        check_values values
+        values
+    check_values coef
+    check_values errors
+    check_values [sigma,fit.loglik]
+    random_pair_model {n:d.n, restricted:restricted, independent:independent,
+        converged:converged, iterations:steps, singular:a == 0.0 or c == 0.0,
+        coefficients:coef, stderr:errors, r:fit.r, base:d.base, beta:fit.beta,
+        origin:d.origin, scale:d.scale, levels:d.levels, random:shifts.map restore,
+        random_covariance:covariance relative,
+        sigma:sigma, log_likelihood:fit.loglik, observed:y, population:population, fitted:fitted,
+        center:d.center, unit:d.unit, shifts:shifts, top:$top, bottom:$bottom,
+        relative:relative, conditional:uncertainty}
+
+pub random_intercept_slope ids loading rows y = fit_pair false true ids loading rows y
+pub random_intercept_slope_ml ids loading rows y = fit_pair false false ids loading rows y
+pub independent_intercept_slope ids loading rows y = fit_pair true true ids loading rows y
+pub independent_intercept_slope_ml ids loading rows y = fit_pair true false ids loading rows y
+
+pub pair_conditional_covariance (index: int) (m: random_pair_model) =
+    if index < 0 or not (index < builtin::length m.levels):
+        builtin::abort "stats: group index out of range"
+    restore_cov m.center m.unit (square m.sigma) m.conditional[index]
+
+pub pair_vcov(m: random_pair_model) =
+    vcov {coefficients:m.coefficients, origin:m.origin, scale:m.scale, r:m.r, sigma:m.sigma}
+
+pub predict_pairs ids (loading: list float) (m: random_pair_model) rows =
+    my ng = same_length ids rows
+    my nz = same_length loading rows
+    check_values loading
+    my codes = match_ids m.levels ids
+    predict_parts codes loading m.center m.unit m.shifts (predict_rows m rows)
+
+my fixed_ratio (m: random_pair_model) x =
+    my u = transposed_solve m.r: \j -> x[j]
+    inner u u
+
+pub pair_mean_interval level (m: random_pair_model) rows =
+    my se row = m.sigma*root(fixed_ratio m (design_row m.origin m.scale row))
+    bounds level (predict_rows m rows) (rows.map se)
+
+// Prediction for a future observation. A known group conditions on the
+// fitted sample. A new group uses the whole random-effect covariance.
+pub pair_interval level ids loading (m: random_pair_model) rows =
+    my values = predict_pairs ids loading m rows
+    my codes = match_ids m.levels ids
+    my se i =
+        my x = design_row m.origin m.scale rows[i]
+        my j = codes[i]
+        my t = (loading[i]-m.center)/m.unit
+        my adjusted out h = out+[x[h] - m.top[j][h] - t*m.bottom[j][h]]
+        my row = if j < 0: x else: (0..<builtin::length x).fold [] adjusted
+        my (a,b,c) = if j < 0: m.relative else: m.conditional[j]
+        my random = a+2.0*b*t+c*t*t
+        m.sigma*root(1.0+random+fixed_ratio(m,row))
+    my errors = (0..<builtin::length ids).fold []: \out i -> out+[se i]
+    bounds level values errors
