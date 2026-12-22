@@ -6,6 +6,9 @@
 参照環境と照合範囲は[初回の統合検査](../../notes/verification/2026-12-22-statistics-integration.md)と
 [統計モデル・表データ・YuMark の検査](../../notes/verification/2026-12-22-statistics-models.md)を参照。
 
+行列と注釈を対応させる [`std::bioc` の手引き](../bioc/README.md)と、
+特徴量を行に並べる [PCAtools 形式の PCA](../bioc/pcatools.md)も利用できる。
+
 ```yulang
 use std::stats::*
 use std::stats::infer::*

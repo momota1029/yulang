@@ -1,0 +1,34 @@
+use std::bioc::*
+use std::bioc::pcatools::*
+
+// Each column is one station. The default is to center each feature.
+// Keep two components after filtering one low-variance feature.
+my channels = [["channel"],["rate"],["level"],["width"],["gain"],["delay"]]
+my sites = [["id","temp","speed"],["a","6","4"],["b","8","NA"],["c","7","1"],
+            ["d","3","6"],["e","2","8"],["f","9","3"]]
+my values = [[1,5,10,32,4,10],[3,4,5,7,6,5],[7,12,53,3,7,25],
+             [15,27,20,4,5,17],[8,19,28,8,3,12]]
+my e = experiment channels sites values
+my fit = assay_pca(rank=just 2,scale=true,remove_var=just 0.2,0,e)
+say fit.xvars
+say fit.variance
+say fit.cumulative_variance
+say: fit.top_loadings 0 3
+say: fit.get_scores [0]
+my r = fit.eigencor [0,1] [1,2]
+say r.n
+say r.estimates
+say r.adjusted
+
+// Extra rows are ignored and required rows are located by ID.
+my later = summarized ["width","gain","rate","delay"] ["g","h"] [[7,9],[17,8],[2,5],[4,6]]
+say: fit.project_assay 0 later
+say: fit.reconstruct.assay_at 0
+
+// Selection rules answer "how many?" on the full fit.
+my full = e.assay_pca 0
+say full.elbow
+say: full.choose_marchenko_pastur 2.5
+say: full.choose_gavish_donoho 2.5
+my trial = parallel_assay_pca(threshold=0.1, 33, 10, 0, e)
+say (trial.n,trial.proportions)

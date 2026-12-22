@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Check Bioconductor examples and exports with the bundled CLI alone."""
+
+import argparse
+from pathlib import Path
+import re
+import subprocess
+
+GUIDE = Path("examples/bioc")
+MARK = Path("examples/yumark_statistics/pcatools.yu")
+STD = Path("lib/std")
+
+
+def programs():
+    guide = "\n".join(f.read_text(encoding="utf-8") for f in sorted(GUIDE.glob("*.md")))
+    modules = [STD / "bioc.yu", *sorted((STD / "bioc").glob("*.yu")), STD / "mark/pcatools.yu"]
+    imports, values, types = [], [], []
+    for source in modules:
+        path = source.relative_to(STD).with_suffix("")
+        imports.append("use std::" + "::".join(path.parts) + "::*")
+        for kind, name in re.findall(
+            r"^pub (?:(struct|role) )?(\w+)", source.read_text(encoding="utf-8"), re.MULTILINE
+        ):
+            (types if kind else values).append(name)
+    missing = [name for name in values + types if not re.search(rf"\b{name}\b", guide)]
+    if missing or len(set(values)) != len(values):
+        raise AssertionError(f"check duplicate or undocumented names: {missing}")
+    probe = imports + [f"my exported_{v} = {v}" for v in values]
+    probe += ["say: exported_row_means [[2.0,4.0],[5.0,7.0]]"]
+    yield "public_api", "\n".join(probe) + "\n", "[3.0, 6.0]\n"
+    print(f"{len(values)} functions and {len(types)} types/roles from {len(modules)} modules")
+    examples = r"```yulang\n(.*?)```(?:\s*```text\n(.*?)```)?"
+    for i, (src, expected) in enumerate(re.findall(examples, guide, re.DOTALL)):
+        yield f"guide_{i:02}", src, expected or None
+    for path in sorted(GUIDE.glob("*.yu")):
+        yield "example_" + path.stem, path.read_text(encoding="utf-8"), None
+
+    # Playground runs the same Yulang drawing code as the CLI. The host
+    # PDF and HTML writers are exercised separately by check_figures.py.
+    setup, writer, _ = MARK.read_text(encoding="utf-8").partition("write_japanese(")
+    if not writer:
+        raise AssertionError("missing YuMark article")
+    figures = ["scree", "scatter", "loading", "pairs", "tiles", "outline"]
+    src = setup + "my outline = fit.biplot_encircled 1 0 1 3\n"
+    for field in ("width", "height", "contents.len"):
+        src += "say [" + ",".join(f"{name}.{field}" for name in figures) + "]\n"
+    yield "figures", src, None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cli", type=Path)
+    parser.add_argument("--write-yu", type=Path, help="save inputs for Wasm replay")
+    args = parser.parse_args()
+    if args.write_yu:
+        args.write_yu.mkdir(parents=True, exist_ok=True)
+    for name, src, expected in programs():
+        if args.write_yu:
+            (args.write_yu / f"{name}.yu").write_text(src, encoding="utf-8")
+        result = subprocess.run(
+            [args.cli.resolve(), "run"], input=src, text=True, capture_output=True, timeout=120
+        )
+        if result.returncode or not result.stdout or (expected and result.stdout != expected):
+            raise AssertionError(f"{name}\n{result.stderr}\n{result.stdout[:300]}")
+        print(name, "passed")
+
+
+if __name__ == "__main__":
+    main()

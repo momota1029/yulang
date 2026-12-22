@@ -1,0 +1,254 @@
+# 注釈のある行列を Yulang で扱う
+
+`std::bioc` は [Bioconductor](https://bioconductor.org/) のデータ構造と計算のうち、
+行列・注釈・観測の対応、主成分分析、整数区間などを扱う。以下の例では架空の地点と測定器を使う。
+実行には標準ライブラリを同梱した Yulang だけが必要。R のオブジェクトや S4 の継承関係は移植しない。
+
+**行が特徴量、列がサンプル**。行・列・測定行列の位置は 0 から数える。
+以下は地点 `c` と `a` をこの順に取り、各測定値と地点の注釈を一緒に表示する例。
+
+```yulang
+use std::bioc::*
+use std::bioc::matrix::*
+
+my rows = [["channel"],["rate"],["gain"]]
+my cols = [["site","group"],["a","A"],["b","A"],["c","B"]]
+my values: array (array float) = [[1,3,5],[2,4,8]]
+my e = experiment rows cols values
+my sub = e.take_samples [2,0]
+say sub.col_data
+say: sub.assay_array_at 0
+say: sub.assay_array_at(0).row_means
+```
+
+```text
+[[site, group], [c, B], [a, A]]
+[[5.0, 1.0], [8.0, 2.0]]
+[3.0, 5.0]
+```
+
+## 目的別の入口
+
+| 目的 | モジュール | 実行例 |
+| --- | --- | --- |
+| 同じ行・列を持つ複数の行列、注釈の整列 | `std::bioc` | [experiments.yu](experiments.yu) |
+| 次元削減の座標、別の特徴量を持つ行列 | `std::bioc::single_cell` | [experiments.yu](experiments.yu) |
+| 測定ごとに列が異なる場合の対応、反復測定 | `std::bioc::multi_assay` | [multi_assay.yu](multi_assay.yu) |
+| 行・列ごとの集計、必要な部分だけ読み出す計算 | `std::bioc::matrix`、`std::bioc::delayed` | [matrix.yu](matrix.yu) |
+| PCAtools 形式の PCA、成分数の選択、後続サンプルの射影 | `std::bioc::pcatools` | [手引き](pcatools.md)、[pcatools.yu](pcatools.yu) |
+| 寄与率、得点と負荷量、相関の作図 | `std::mark::pcatools` | [YuMark 原稿](../yumark_statistics/pcatools.yu) |
+| 区間の重なり、被覆、連長圧縮 | `std::bioc::ranges`、`std::bioc::vectors` | [ranges.yu](ranges.yu) |
+
+リポジトリのルートから実行する。
+
+```sh
+cargo build --locked --release -p yu-core --features syntax --bin yulang
+out=${CARGO_TARGET_DIR:-target}
+for src in examples/bioc/*.yu; do
+  "$out/release/yulang" run "$src"
+done
+```
+
+## 測定行列と注釈を結び付ける
+
+[SummarizedExperiment](https://bioconductor.org/packages/release/bioc/vignettes/SummarizedExperiment/inst/doc/SummarizedExperiment.html)
+のように、`summarized_experiment` に `row_data`、`col_data`、`assays` を保持する。
+注釈はヘッダーを含む `list (list str)`。第 0 列を各軸の ID にする。
+ID は空文字と重複を認めず、`"01"` と `"1"` は異なる。文字列はラベルや表の値として使い、
+式や関数名として評価しない。数値の行列には有限値を渡す。
+
+| 入力 | 呼び出し |
+| --- | --- |
+| 値だけでよい。両軸を `"0"`、`"1"`、… と自動で命名する | `matrix_experiment m`、二重配列なら `array_experiment m` |
+| 両軸に ID を付ける | `summarized row_ids col_ids m` |
+| 行・列に任意の注釈を付ける | `experiment row_data col_data m` |
+| ヘッダーがサンプル ID、第 0 列が特徴量 ID の数値表 | `experiment_table table` |
+| 行・列の注釈を共有する複数の測定行列 | `experiment_assays row_data col_data layers` |
+
+測定値の格納型は `array (array (array float))`。`layers[測定][特徴量][サンプル]` の順で参照する。
+`assay_array` はリストの各行と外側を配列にする。`e.assay_array_at 0` で二重配列をそのまま取り出せる。
+`e.assay_at 0` は行を `list float` として読める `array (list float)` を返し、
+[既存の統計関数](../stats/README.md)に渡せる。要素型が不変である点は
+[配列の仕様](../../spec/04b-arrays.md)を参照。`+` で連結した結果を再び配列にするには `[..xs]` を使う。
+
+```yulang
+use std::bioc::*
+use std::stats::multivariate::*
+
+my xs: array (array (array float)) = [[[1,2],[3,4]],[[5,6],[7,8]]]
+my e = experiment_assays [["f"],["x"],["y"]] [["s"],["a"],["b"]] xs
+my m: array (array float) = e.assay_array_at 1
+say m[0][1]
+say: transpose: e.assay_at 1
+say: e.with_assay_at(0,[[10,20],[30,40]]).assay_array_at 0
+say xs[0]
+```
+
+- `e.experiment_size` の `features`、`samples`、`assays` が各軸の長さ。
+  `row_ids`、`col_ids`、`assay_at`、`assay_array_at`、`experiment_size` は
+  主たる実験を `as_experiment` で公開する型に `Assays` が提供する。
+- `with_row_data` と `with_col_data` は ID の集合が等しいことを確かめ、現在の順序へ整列する。
+  `add_assay`、`with_assay_at`、`select_assays` は行・列の順序を保つ。測定行列は最低 1 枚必要。
+- `e.subset_experiment rows cols` は全行列と両方の注釈を同時に切り出す。
+  片方なら `take_features` と `take_samples` を使う。空の選択でも他方の軸の注釈は残る。
+  実験内で ID が重複する選択は拒む。全 ID の並べ替えには `align_features` と `align_samples` を使う。
+- `left.combine_samples right` は特徴量 ID、`left.combine_features right` はサンプル ID を左の順にそろえる。
+  共有する軸の注釈、連結する軸の見出し、測定行列の枚数が一致することを確かめる。
+  測定行列どうしは位置で組にする。
+
+## 座標や別の測定を保存する
+
+[SingleCellExperiment](https://bioconductor.org/packages/release/bioc/vignettes/SingleCellExperiment/inst/doc/intro.html)
+に対応する `single_cell_experiment` は `single_cell e` で作る。
+`s.add_reduced_dim ids values` には **サンプルが行** の座標と対応する ID を渡す。
+`s.add_pca fit` は [PCA の結果](pcatools.md)から同じ操作を行う。取得は `s.reduced_dim_at 0`。
+
+`s.add_alt_exp other` は別の特徴量を持つ実験をサンプル ID でそろえる。
+`alt_exp_at` で取り出し、`swap_alt_exp` で主たる実験と注釈ごと入れ替える。
+`select_cells` は各測定行列の列と座標の行を同じ順に選ぶ。
+`select_main_features` は主たる実験の特徴量だけを選び、`subset_cells` は両方を指定する。
+
+## 測定に欠落や繰り返しがあるとき
+
+[MultiAssayExperiment](https://bioconductor.org/packages/release/bioc/vignettes/MultiAssayExperiment/inst/doc/MultiAssayExperiment.html)
+の `sampleMap` に当たる対応を、実験ごとに「この観測列は対象表の何行目か」で持つ。
+[例](multi_assay.yu)では地点が対象、各測定器の記録が観測列。地点 Q は一方で 2 回、もう一方で 1 回現れる。
+
+```yulang
+use std::bioc::*
+use std::bioc::multi_assay::*
+
+my sites = [["id"],["P"],["Q"],["R"]]
+my a = summarized ["x"] ["a1","a2","a3","a4"] [[1,3,5,7]]
+my b = summarized ["y"] ["b1","b2"] [[6,4]]
+my m = multi_assay sites [a,b] [[1,0,1,2],[2,1]]
+say m.primary_counts
+say m.complete_primaries
+my common = m.intersect_columns.merge_replicates
+say common.primary_ids
+say: common.experiment_at(0).assay_at 0
+```
+
+`multi_assay_by` は見出し付きの「観測 ID、対象 ID」の 2 列表を実験ごとに受け取る。
+どちらの構築法も `multi_assay_experiment` を返す。
+
+| 操作 | 意味 |
+| --- | --- |
+| `primary_ids`、`experiment_at`、`primary_data_at` | 対象 ID、指定実験、観測列順で繰り返した対象表 |
+| `primary_groups_at`、`primary_counts` | 対象ごとの観測位置。件数表は対象 × 実験 |
+| `complete_primaries`、`replicated_primaries` | 全実験にある対象のマスク、対象 × 実験の反復マスク |
+| `select_primaries`、`select_experiments` | 対象または実験の選択。対象内の観測順を保つ |
+| `intersect_columns` | 全実験にある対象だけを残す |
+| `merge_replicates`、`merge_replicates_by maximum` | 対象ごとに平均、または渡した関数で集約する |
+
+集約後の列の注釈は対象表から作る。観測がない対象について値 0 の列は作らない。
+
+## 行・列ごとの統計量とブロック処理
+
+[MatrixGenerics](https://bioconductor.org/packages/release/bioc/html/MatrixGenerics.html)
+に対応する `MatrixSummaries` では、`m.row_means` と `row_means m` を同じ結果にしている。
+有限値の長方形行列が必要。空の軸は集計前に判定する。
+自作の集計は `m.summarize_rows f`、`m.summarize_cols f` で 1 行、1 列ずつ関数に渡せる。
+
+| 行ごと | 列ごと | 内容 |
+| --- | --- | --- |
+| `row_sums`、`row_means` | `col_sums`、`col_means` | 合計、平均 |
+| `row_vars`、`row_sds` | `col_vars`、`col_sds` | 分母が標本数 − 1 の分散、標準偏差 |
+| `row_medians`、`row_iqrs`、`row_mads` | `col_medians`、`col_iqrs`、`col_mads` | 中央値、四分位範囲、絶対偏差の中央値の 1.4826 倍 |
+| `row_mins`、`row_maxs`、`row_ranges` | `col_mins`、`col_maxs`、`col_ranges` | 最小値、最大値、両者の組 |
+| `row_quantiles ps` | `col_quantiles ps` | R の type 7。結果の列は `ps` の順 |
+| `row_ranks` | `col_ranks` | 同順位には平均順位を使い、入力と同じ形に戻す |
+| `row_weighted_means ws` | `col_weighted_means ws` | それぞれ列数、行数に合う重みを使う |
+| `row_counts x`、`row_log_sum_exps` | `col_counts x`、`col_log_sum_exps` | 値 `x` の個数、指数和の対数 |
+
+[DelayedArray](https://bioconductor.org/packages/release/bioc/html/DelayedArray.html)
+のように必要な要素を読み出す場合、`delayed n p read` で `delayed_matrix` を作る。
+`delayed_assay 0 e` は既存の配列を基にする。
+`delayed_map`、`delayed_subset`、`delayed_transpose` は読み出し関数を合成する。
+`matrix_block rows cols source` は指定部分、`realize_matrix source` は全体を計算する。
+位置を指定するブロックでは同じ列を何度でも選べる。
+
+```yulang
+use std::bioc::matrix::*
+use std::bioc::delayed::*
+
+my m = delayed 5 2: \i j -> 1.0*(2*i+j)
+say: m.block [3,1] [1,0,1]
+say: m.map_row_blocks 2: \start block -> block.row_sums
+my step acc start block = acc+[(start,block.col_means)]
+say: m.fold_row_blocks 2 [] step
+```
+
+`map_row_blocks` は各ブロックの結果を並べ、`fold_row_blocks` は状態を更新する。
+関数には行の開始位置と、その位置からの行列を渡す。行数が割り切れなければ最後だけ短くなる。
+行数 0 のときはコールバックを呼ばない。`MatrixSource` の `matrix_rows`、`matrix_cols`、
+`matrix_value` を自作型に実装した[対角行列の例](matrix.yu)では 50,000 × 50,000 のうち 4 要素だけを読む。
+結果のキャッシュやファイル形式の解釈は行わない。
+
+### 長さの違うブロックをまとめる
+
+集計前の位置の一覧など、行ごとに長さが違う値は三重の `list` にも入る。
+この例では `flatten` がブロックの境界を 1 段だけ外すので、空の行は残る。
+`&next[0]` で先頭のブロックを差し替えても、元の `batches` はそのまま使える。
+
+```yulang
+my flatten blocks = blocks.fold []: \rows block -> rows+block
+my batches: list (list (list int)) = [[[3,4]],[],[[5],[],[6,7]]]
+say: batches[2][2][0]
+say: flatten batches
+my $next = batches
+&next[0] = [[9],[10]]
+say $next
+say batches
+```
+
+```text
+6
+[[3, 4], [5], [], [6, 7]]
+[[[9], [10]], [], [[5], [], [6, 7]]]
+[[[3, 4]], [], [[5], [], [6, 7]]]
+```
+
+## 整数区間と連長圧縮
+
+[IRanges](https://bioconductor.org/packages/release/bioc/html/IRanges.html) のような
+`integer_ranges` は `iranges starts widths`、または両端を含む `ranges_from_ends starts ends` で作る。
+`range_ends` は開始位置 + 幅 − 1。`take_ranges` と `shift_ranges` で選択と平行移動ができる。
+座標そのものは任意の整数。区間番号と圧縮列内の位置は 0 から数える。
+
+```yulang
+use std::bioc::ranges::*
+use std::bioc::vectors::*
+
+my busy = ranges_from_ends [3,5,9] [6,7,10]
+my visits = iranges [1,4,8] [1,3,1]
+my h = visits.find_overlaps busy
+say (h.queries,h.subjects,h.query_counts)
+my profile = busy.coverage_window 1 10
+say (profile.values,profile.lengths)
+say: profile.window_runs(2,5).decode_runs
+```
+
+- `find_overlaps` の `hits` は照会側、相手側の元の位置の順に並ぶ。
+  `query_counts`、`subject_counts` は一致がないものも数え、`reverse_hits` は左右を交換する。
+  個数か有無だけでよいときは `count_overlaps`、`overlaps_any` を使う。
+- `reduce_ranges` は重なった区間と隣接した区間をつなぐ。`disjoin_ranges` は各境界で分ける。
+  `range_union`、`intersect_ranges`、`setdiff_ranges`、`gaps lo hi` はそれぞれ和集合、共通部分、
+  差集合、両端を含む指定範囲内の空き区間を返す。
+- 幅 0 は境界を表す。相手の開始位置と終了位置 + 1 の**間**にあるときだけ重なりに数える。
+  孤立した境界は `reduce_ranges` で残り、被覆や集合演算には点を加えない。
+- `coverage` は座標 1 から最大終了位置までの被覆数。
+  `coverage_window lo width` は任意の開始位置と長さ、`weighted_coverage lo width weights` は
+  さらに各区間の整数の重みを指定する。座標の総数に比例する領域を確保せず、
+  [S4Vectors](https://bioconductor.org/packages/release/bioc/html/S4Vectors.html)
+  の `Rle` に対応する `integer_rle` を返す。
+- `rle values` で整数列を圧縮する。`runs values lengths` は長さ 0 を除き、隣り合う同じ値をまとめる。
+  `run_id` は走の番号、`run_at` は値、`window_runs` は指定部分、`sum_runs` は総和を返す。
+  `decode_runs` は全体を展開する。非常に長い列では先に窓を選ぶ。
+
+## 照合範囲
+
+[検査記録](../../notes/verification/2026-12-23-bioc-pcatools.md)に、比較に使った R パッケージと
+数値の許容誤差、配列の計測条件、Lean で検査した性質を記した。
+[実装](../../lib/std/bioc.yu)は公開の構築関数で形状や ID を検査する。
+構造体を直接作る場合、その検査は働かない。

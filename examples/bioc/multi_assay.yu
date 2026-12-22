@@ -1,0 +1,24 @@
+use std::bioc::*
+use std::bioc::multi_assay::*
+use std::stats::*
+
+// A recorder may miss a station or report several readings for it.
+// Neither observation IDs nor the order of the two recordings must agree.
+my sites = [["site","zone"],["P","east"],["Q","west"],["R","west"],["S","east"]]
+my a = summarized ["rate"] ["a1","a2","a3","a4"] [[1,3,5,7]]
+my b = summarized ["gain"] ["b1","b2","b3"] [[22,18,12]]
+my map_a = [["reading","site"],["a2","P"],["a3","Q"],["a1","Q"],["a4","R"]]
+my map_b = [["reading","site"],["b1","R"],["b3","S"],["b2","Q"]]
+my m = multi_assay_by sites [a,b] [map_a,map_b]
+say m.primary_counts
+say m.complete_primaries
+say: m.primary_groups_at 0
+
+my both = m.intersect_columns
+say both.primary_ids
+say both.experiment_at(0).col_ids
+my averaged = both.merge_replicates
+say: averaged.experiment_at(0).assay_at 0
+say: averaged.experiment_at(1).assay_at 0
+my highest = both.merge_replicates_by maximum
+say: highest.experiment_at(0).assay_at 0

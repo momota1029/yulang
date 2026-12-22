@@ -5,10 +5,12 @@
 [植物の乾燥重量](groups.yu)では 3 群の箱ひげ図と平均を描き、
 [テューキー法](../stats/comparisons.md)で求めた全 3 組の平均差と同時信頼区間を比較する。
 [水位の予測](series.yu)では 98 年分の観測から推定したモデルで 12 年先までの予測区間を描く。
+[観測地点の主成分分析](pcatools.yu)は架空の 8 地点で測った 7 項目から、
+寄与率、得点と負荷量、主成分の組ごとの散布図、注釈との相関を 2 ページにまとめる。
 
 <img src="stopping.png" width="540" alt="停止距離の回帰結果。速度とともに停止距離が伸び、残差の正規 Q–Q 図では右端の 2 点が基準線の上方に離れている。">
 
-原稿には R の公開データ [cars](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/cars.html)、
+はじめの 3 本の原稿には R の公開データ [cars](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/cars.html)、
 [PlantGrowth](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/PlantGrowth.html)、
 [LakeHuron](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/LakeHuron.html)
 の観測値を収録した。図は実行時に Yulang の関数で描く。R のインストールや画像ファイルは不要。
@@ -21,7 +23,7 @@
 ```sh
 cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
 out=${CARGO_TARGET_DIR:-target}
-for file in main groups series; do
+for file in main groups series pcatools; do
   src="examples/yumark_statistics/$file.yu"
   "$out/release/yulang" -o "$out/$file.pdf" "$src"
   "$out/release/examples/math_pdf" --html "$src" "$out/$file.html"
@@ -35,6 +37,17 @@ done
 すべての作図関数は `std::mark::drawing` の `picture` を返す。
 このモジュールの `StatisticalGraphics` がメソッドを提供する。
 [数値だけを使う場合](../stats/plot_data.md)は描画モジュールを読み込まなくてよい。
+
+## PCA の図を描く
+
+<img src="pcatools-1.png" width="410" alt="主成分分析の第1ページ。最初の2成分で寄与率は約80%。横軸の第1主成分で地点のグループAとBが分かれた。">
+<img src="pcatools-2.png" width="410" alt="第2ページ。最初の3成分の散布図行列と、観測時刻・温度・深さ・速度との相関。補正後も印が残るのは第1主成分と観測時刻・温度、第2主成分と深さ。">
+
+[主成分分析](../bioc/pcatools.md)の作図では `use std::mark::pcatools::*` を開く。
+`PcaGraphics` の `fit.screeplot`、`fit.biplot_by 1 0 1 3`、`fit.plot_loadings 0 5` が
+第 1 ページの 3 図。`fit.pairsplot [0,1,2]` と `fit.eigencorplot [0,1,2] [2,3,4,5]` が第 2 ページに続く。
+色分けのほかに囲みを描くときは `fit.biplot_encircled 1 0 1 3`、色分けが不要なら `fit.biplot 0 1 3` を使う。
+見本は `pdftoppm -scale-to 1360 -png "$out/pcatools.pdf" examples/yumark_statistics/pcatools` で作成できる。
 
 ## 図を選ぶ
 

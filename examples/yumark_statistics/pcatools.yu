@@ -1,0 +1,50 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::pcatools::*
+use std::bioc::*
+use std::bioc::pcatools::*
+
+// Seven instrument channels observed at eight stations. The annotations
+// are held out of the PCA and used only to interpret the scores.
+my features = [["channel"],["rate"],["level"],["angle"],["width"],["gain"],["delay"],["drift"]]
+my samples = [["id","group","hour","temp","depth","speed"],
+               ["A1","A","2","12","3","4"],["A2","A","1","13","9","5"],
+               ["A3","A","3","13","7","9"],["A4","A","2","11","2","6"],
+               ["B1","B","7","20","5","5"],["B2","B","9","21","9","8"],
+               ["B3","B","7","19","1","6"],["B4","B","8","23","4","4"]]
+my rows = [[2.4,1.0,3.6,2.5,7.0,8.7,6.0,9.6],
+            [1.0,2.5,1.0,0.0,4.9,6.1,5.5,7.4],
+            [8.0,7.1,6.4,6.3,2.2,2.4,3.3,1.7],
+            [1.5,8.0,6.7,2.0,5.1,8.0,1.0,4.5],
+            [3.2,6.0,8.0,5.5,5.7,8.1,6.0,4.1],
+            [4.5,7.0,5.9,4.0,4.1,7.0,1.9,3.5],
+            [4.5,2.1,9.8,6.0,5.1,4.9,3.3,2.0]]
+my e = experiment features samples rows
+my fit = assay_pca(scale=true, 0, e)
+my scree = fit.screeplot
+my scatter = fit.biplot_by 1 0 1 3
+my loading = fit.plot_loadings 0 5
+my pairs = fit.pairsplot [0,1,2]
+my tiles = fit.eigencorplot [0,1,2] [2,3,4,5]
+
+write_japanese(running = "観測地点の主成分分析", lines=42, manuscript::get())
+
+...
+
+\title: 七つの測定値から地点の違いを読む
+\abstract: 架空の 8 地点について、測定器の 7 項目をそれぞれ平均 0、標準偏差 1 にそろえた。地点のグループと観測条件は主成分の計算から外しておき、後から重ねた。
+
+\figure:pctotal[棒は各主成分の寄与率、折れ線はその累積値。最初の 2 成分で約 80% を占める]{\scree;}
+
+\figure:pcmap[横軸は第 1 主成分、縦軸は第 2 主成分。矢印は両軸への負荷量が大きい 3 項目]{\scatter;}
+
+\pcmap;では地点 A と B が主に横方向に分かれた。縦方向にはどちらのグループの中でも違いがある。矢印の向きと長さを比べるため、すべての矢印を同じ倍率で描いた。
+
+\figure:pcloadings[第 1 主成分の負荷量。絶対値の大きい順に 5 項目を表示した]{\loading;}
+
+\figure:pcpairs[最初の 3 成分の得点。列が横軸、行が縦軸に対応し、対角には分布を示す]{\pairs;}
+
+\figure:pccor[各主成分の得点と観測時刻、温度、深さ、速度とのピアソン相関係数]{\tiles;}
+
+\pccor;の星印は 12 組をまとめてベンジャミニ・ホッホベルク法で補正したときの p 値が 0.05 未満の組を示す。第 1 主成分は温度と観測時刻に、第 2 主成分は深さに強く相関した。

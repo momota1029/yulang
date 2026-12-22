@@ -1,0 +1,20 @@
+use std::bioc::vectors::*
+use std::bioc::ranges::*
+
+// Occupied minutes. Both endpoints in the first input are inclusive.
+my busy = ranges_from_ends [3,5,9,12] [6,7,10,14]
+my visits = iranges [1,4,11,9] [1,3,1,5]
+my h = visits.find_overlaps busy
+say (h.queries,h.subjects)
+say: visits.count_overlaps busy
+my full = busy.reduce_ranges
+say (full.starts, full.range_ends)
+my free = busy.gaps 1 15
+say (free.starts, free.range_ends)
+
+// The compressed profile keeps the minutes with no activity.
+my counts = busy.coverage_window 1 15
+say (counts.values,counts.lengths,counts.sum_runs)
+say: counts.window_runs(2,6).decode_runs
+my load = busy.weighted_coverage 1 15 [2,5,1,3]
+say: load.run_at 4

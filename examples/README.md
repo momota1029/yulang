@@ -57,6 +57,10 @@ target/debug/yulang run examples/stats/fit.yu
 検定、分布関数、再標本化、回帰と予測、多変量解析、生存時間解析の例をまとめた。
 `use std::stats::*` で記述統計を読み込み、用途に合わせて各モジュールを追加する。
 
+行列と注釈を一緒に扱うときは [`std::bioc` の例](bioc/README.md)を参照。
+[PCAtools 形式の主成分分析](bioc/pcatools.md)では、測定項目を行、観測地点を列に並べ、
+得点と負荷量を [YuMark の図](yumark_statistics/pcatools.yu)にする。
+
 ## 直交する説明変数で回帰係数を求める
 
 ```sh

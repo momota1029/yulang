@@ -1,0 +1,28 @@
+use std::bioc::*
+use std::bioc::single_cell::*
+use std::bioc::pcatools::*
+use std::bioc::matrix::*
+
+// Rows are channels, columns are stations. Metadata may arrive in another
+// order. Keep the first field as the key when reading a headered table.
+my table = [["channel","a","b","c","d"],
+            ["level","4","9","6","3"],
+            ["gain","1","5","0","5"],
+            ["delay","2","7","3","4"]]
+my sites = [["id","zone"],["c","west"],["a","east"],["d","east"],["b","west"]]
+my raw = (experiment_table table).with_col_data sites
+my corrected = raw.assay_at(0).map: \row -> row.map: \v -> v+0.5
+my e = raw.add_assay corrected
+say e.col_data
+say: e.assay_array_at(1).row_means
+
+// Sample embeddings use rows. The additional table uses columns.
+// A selection must reach each of them, including the second assay.
+my fit = assay_pca(rank=just 2,0,e)
+my side = summarized ["offset"] ["d","b","a","c"] [[40,20,10,30]]
+my s = ((single_cell e).add_pca fit).add_alt_exp side
+my part = s.subset_cells [2,0] [3,1]
+say (part.row_ids,part.col_ids)
+say: part.assay_array_at 1
+say: part.reduced_dim_at 0
+say: part.alt_exp_at(0).assay_at 0

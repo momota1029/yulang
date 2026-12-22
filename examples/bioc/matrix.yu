@@ -1,0 +1,25 @@
+use std::bioc::*
+use std::bioc::matrix::*
+use std::bioc::delayed::*
+use std::stats::*
+
+my m: array (array float) = [[1,4,3,2],[5,5,6,6],[2,3,1,2]]
+say m.row_means
+say: m.row_quantiles [0.25,0.5,0.75]
+say m.col_ranks
+say: m.summarize_cols span
+
+// The final block may be shorter. Its start is still a global row index.
+my stream = delayed_assay 0 (array_experiment m)
+my step acc start block = acc+[(start,block.row_sums)]
+say: stream.fold_row_blocks 2 [] step
+say: stream.map_row_blocks 2: \start block -> (start,block.col_means)
+
+// A custom source can read just the four requested cells.
+struct diagonal {extent:int} with:
+    impl MatrixSource:
+        pub d.matrix_rows = d.extent
+        pub d.matrix_cols = d.extent
+        pub d.matrix_value ij = if ij[0] == ij[1]: 1.0 else: 0.0
+my grid = diagonal {extent:50000}
+say: matrix_block [3,49999] [49999,3] grid

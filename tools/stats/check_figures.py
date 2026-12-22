@@ -59,14 +59,43 @@ CASES = {
 }
 
 
+PCA_SETUP = r"""
+use std::bioc::*
+use std::bioc::pcatools::*
+use std::mark::pcatools::*
+
+my samples = [["id","group","temp"],["A1","A","12"],["B1","B","21"],
+               ["A2","A","13"],["B2","B","20"],["C","C","15"]]
+my e = experiment [["id"],["delay"],["rate"],["level"]] samples [[1,3,5,7,4],[1,6,3,2,5],[1,9,2,6,2]]
+my fit = e.assay_pca 0
+"""
+PCA_CASES = {
+    "screeplot": ("fit", "", ""),
+    "plot_loadings": ("fit", "0 3", ""),
+    "biplot": ("fit", "0 1 3", ""),
+    "biplot_by": ("fit", "1 0 1 3", ""),
+    "biplot_encircled": ("fit", "1 0 1 3", ""),
+    "pairsplot": ("fit", "[1,0,2]", ""),
+    "eigencorplot": ("fit", "[0,1] [2]", ""),
+}
+
+
 def methods(binary):
     src = LIBRARY.read_text()
     actual = set(re.findall(r"^pub (?!role )(\w+)", src, re.MULTILINE))
     wrappers = set(re.findall(r"^    pub data\.(\w+)", src, re.MULTILINE))
     assert set(CASES) == actual == wrappers, (actual ^ set(CASES), wrappers ^ actual)
-    for name, (receiver, before, after) in CASES.items():
+    pca = LIBRARY.with_name("pcatools.yu").read_text()
+    pca_methods = set(re.findall(r"^    pub fit\.(\w+)", pca, re.MULTILINE))
+    assert pca_methods == set(PCA_CASES), pca_methods ^ set(PCA_CASES)
+    check_methods(binary, SETUP, CASES)
+    check_methods(binary, PCA_SETUP, PCA_CASES)
+
+
+def check_methods(binary, setup, cases):
+    for name, (receiver, before, after) in cases.items():
         program = (
-            SETUP
+            setup
             + f"""
 my one = {name} {before} {receiver} {after}
 my two = {receiver}.{name} {before} {after}
@@ -82,7 +111,7 @@ say: one.contents == two.contents and one.contents.len > 0
             r.stderr,
             r.stdout[:500],
         )
-    print(f"{len(CASES)} picture methods matched dimensions and complete drawing commands")
+    print(f"{len(cases)} picture methods matched dimensions and complete drawing commands")
 
 
 def pictures(renderer, src, folder):
@@ -98,15 +127,18 @@ def rendered(binary, renderer, folder):
         ("main", "速さから停止距離を読む"),
         ("groups", "植物の乾燥重量を比べる"),
         ("series", "ヒューロン湖の水位を予測する"),
+        ("pcatools", "七つの測定値から地点の違いを読む"),
     ]:
         src = EXAMPLES / f"{name}.yu"
         pdf = folder / f"{name}.pdf"
         subprocess.run([binary, "-o", pdf, src], check=True, timeout=120)
-        [page] = PdfReader(pdf).pages
-        text = page.extract_text()
-        assert title in text and all(f"図 {i}" in text for i in range(1, 4)), text
+        pages = PdfReader(pdf).pages
+        npages, nfigures = (2, 5) if name == "pcatools" else (1, 3)
+        assert len(pages) == npages, (name, len(pages))
+        text = "\n".join(page.extract_text() for page in pages)
+        assert title in text and all(f"図 {i}" in text for i in range(1, nfigures + 1)), text
         panels = pictures(renderer, src, folder)
-        assert len(panels) == 3, name
+        assert len(panels) == nfigures, name
         for graph in panels:
             assert graph.findall("path")
             assert graph.findall("text")
@@ -114,7 +146,8 @@ def rendered(binary, renderer, folder):
             for label in graph.findall("text"):
                 assert 0 <= float(label.get("x")) <= w
                 assert 0 <= float(label.get("y")) <= h
-                assert len(label.text) <= 8, label.text
+                if name != "pcatools":
+                    assert len(label.text) <= 8, label.text
         if name == "main":
             for panel in panels:
                 assert len(panel.findall("path[@fill='#006b6f']")) == 50
@@ -132,7 +165,16 @@ def rendered(binary, renderer, folder):
             assert len(panels[2].findall("path[@fill='#cfe7e8']")) == 1
             labels = [t.text for t in panels[2].findall("text")]
             assert "1" in labels and "0" not in labels, labels
-        print(f"{name}: one PDF page, three checked SVG panels")
+        if name == "pcatools":
+            labels = [[t.text for t in g.findall("text")] for g in panels]
+            assert "Cumulative  (%)" in labels[0] and "44.7%" in labels[0]
+            assert {"A", "B", "A1", "B4", "width", "PC2  (34.9%)"} <= set(labels[1])
+            assert labels[2][-5:] == ["level", "angle", "rate", "drift", "delay"]
+            assert labels[3] == ["PC1  (44.7%)", "PC2  (34.9%)", "PC3  (15.1%)"]
+            assert len(panels[4].findall("path")) == 12
+            assert labels[4][:4] == ["hour", "temp", "depth", "speed"]
+            assert [t for t in labels[4] if t.endswith(" *")] == ["0.92 *", "0.97 *", "0.89 *"]
+        print(f"{name}: {npages} PDF page(s), {nfigures} checked SVG panels")
 
 
 if __name__ == "__main__":
