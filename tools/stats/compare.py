@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
+from check_anova import fixed_effects, repeated, statsmodels_anova
 from check_bayes import conjugate, vectors
 from check_classification import classifiers, curves, iris
 from check_clusters import cluster_scores, distances, hierarchy
@@ -81,6 +82,8 @@ def main():
     suite = Suite(args.binary.resolve())
     summaries(suite)
     design_matrices(suite)
+    fixed_effects(suite)
+    repeated(suite, args.r)
     glm_checks(suite)
     partitions(suite)
     conformal(suite)
@@ -128,6 +131,7 @@ def main():
     if args.statsmodels:
         phreg(suite)
         statsmodels_glm(suite)
+        statsmodels_anova(suite)
         hotelling(suite)
     diagnostics(suite, args.r, args.statsmodels)
     reports(suite, args.r)

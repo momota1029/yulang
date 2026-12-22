@@ -81,6 +81,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [群内の順位と集計・前処理の合成・PCA の復元](features.md) ― `group`、`features`
 - [対比・交互作用と推定結果](design.md) ― `design`、`estimates`
 - [一般化線形モデルとオフセット](glm.md) ― `glm`
+- [分散分析・共分散分析・反復測定](anova.md) ― `anova`
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
@@ -151,6 +152,7 @@ target/release/yulang run examples/stats/bayes.yu
 target/release/yulang run examples/stats/preparation.yu
 target/release/yulang run examples/stats/features.yu
 target/release/yulang run examples/stats/glm.yu
+target/release/yulang run examples/stats/anova.yu
 target/release/yulang run examples/stats/regression.yu
 target/release/yulang run examples/stats/prediction.yu
 target/release/yulang run examples/stats/classification.yu
@@ -186,6 +188,7 @@ target/release/yulang run examples/stats/fit.yu
 | [群の計算と前処理](features.yu) | 群内の順位を元の行へ戻し、頑健な尺度変換と主成分分析を組み合わせる |
 | [群ごとに傾きを変える](design.yu) | 対比と交互作用を学習時と同じ順に並べて予測区間を出す |
 | [率と件数の予測](glm.yu) | 二項応答をまとめて推定し、ポアソン回帰で曝露量が異なる対象を比べる |
+| [二元配置と反復測定](anova.yu) | 不均衡な配置で平方和を比較し、条件間の差に対する検定を補正する |
 | [回帰の診断と選択](regression.yu) | Cook 距離を調べ、Ridge の罰則係数を分割評価で選ぶ |
 | [予測モデルの比較](prediction.yu) | 標準化とリッジ回帰を分割ごとに学習し、予測区間と列の重要度を調べる |
 | [分類としきい値](classification.yu) | ガウス・ナイーブベイズと k 近傍法を使い、二値の ROC 曲線から面積を計算する |

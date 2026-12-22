@@ -20,6 +20,7 @@ scripts! {
     Article => "yumark/article.yu",
     Stats => "stats.yu",
     StatsAdjust => "stats/adjust.yu",
+    StatsAnova => "stats/anova.yu",
     StatsBayes => "stats/bayes.yu",
     StatsClassification => "stats/classification.yu",
     StatsCluster => "stats/cluster.yu",

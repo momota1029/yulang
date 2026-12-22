@@ -2,6 +2,7 @@
 // as the corresponding function. Ordinary lists need no view or conversion.
 use std::stats::*
 use std::stats::adjust::*
+use std::stats::anova::*
 use std::stats::bayes::*
 use std::stats::classification::*
 use std::stats::cluster::*
@@ -757,3 +758,18 @@ pub role GeneralizedRegression 'rows:
     pub rows.inverse_gaussian_glm limit y = inverse_gaussian_glm limit rows y
 
 impl GeneralizedRegression 'rows
+
+pub role AnalysisOfVariance 'data:
+    pub data.linear_hypothesis contrast target = linear_hypothesis contrast target data
+    pub data.nested_f_test added y = nested_f_test data added y
+    pub data.sequential_anova widths y = sequential_anova widths data y
+    pub data.partial_anova widths y = partial_anova widths data y
+    pub data.two_way_anova first second = two_way_anova first second data
+    pub data.ancova level labels y = ancova level labels data y
+    pub data.parallel_slopes labels y = parallel_slopes labels data y
+    pub data.repeated_anova = repeated_anova data
+    pub data.paired_comparisons = paired_comparisons data
+    pub data.sphericity_epsilon = sphericity_epsilon data
+    pub data.mauchly_test = mauchly_test data
+
+impl AnalysisOfVariance 'data

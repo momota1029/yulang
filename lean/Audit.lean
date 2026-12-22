@@ -2890,6 +2890,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Glm.groupedInformation
 #print axioms Yulang.Statistics.Glm.countScore
 #print axioms Yulang.Statistics.Glm.likelihoodDifference
+#print axioms Yulang.Statistics.Anova.squareSplit
+#print axioms Yulang.Statistics.Anova.nested
+#print axioms Yulang.Statistics.Anova.sequential
+#print axioms Yulang.Statistics.Anova.doubleCenter
+#print axioms Yulang.Statistics.Anova.twoConditions
+#print axioms Yulang.Statistics.Anova.epsilonScale
+#print axioms Yulang.Statistics.Anova.degrees
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

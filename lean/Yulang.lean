@@ -260,6 +260,7 @@ import Yulang.StatisticsFitting
 import Yulang.StatisticsCountFitting
 import Yulang.StatisticsDesign
 import Yulang.StatisticsGlm
+import Yulang.StatisticsAnova
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

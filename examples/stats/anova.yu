@@ -1,0 +1,14 @@
+use std::stats::methods::*
+
+my a = ["u","u","u","u","u","v","v","v","v","v","v"]
+my b = ["c","c","d","d","d","c","c","c","c","d","d"]
+my y = [2,4,8,6,7,3,7,8,10,11,12]
+my m = y.two_way_anova a b
+say (m.type_i.sum_sq, m.type_ii.sum_sq, m.type_iii.sum_sq)
+say m.type_iii.p_value
+
+my scores = [[6,8,10,8],[5,7,8,11],[6,6,8,8],[9,12,10,9],[7,13,14,13],[4,6,6,11]]
+say scores.mauchly_test
+my repeated = scores.repeated_anova
+say (repeated.statistic, repeated.p_value, repeated.gg.p_value)
+say scores.paired_comparisons.adjusted

@@ -648,6 +648,26 @@ my offset = [0.0,0.7,0.3,0.4,-0.1,0.6]
 """
     batches.append((DATA + setup, checks))
 
+    checks = []
+    compare("y", "two_way_anova", "a b")
+    compare("x", "ancova", "0.95 a", "y")
+    compare("x", "parallel_slopes", "a", "y")
+    compare("x", "nested_f_test", "", "z y")
+    compare("crossed", "sequential_anova partial_anova", "[1,1,1]", "y")
+    compare("fit", "linear_hypothesis", "[[0,1]] [0]")
+    compare("scores", "repeated_anova paired_comparisons sphericity_epsilon mauchly_test")
+    setup = """
+my a = ["u","u","u","u","u","v","v","v","v","v","v"]
+my b = ["c","c","d","d","d","c","c","c","c","d","d"]
+my y = [2,4,8,6,7,3,7,8,10,11,12]
+my x = [[1],[2],[3],[4],[5],[2],[4],[6],[8],[10],[12]]
+my z = a.treatment ["u","v"]
+my crossed = z.cross_features (b.treatment ["c","d"])
+my fit = x.lm y
+my scores = [[6,8,10,8],[5,7,8,11],[6,6,8,8],[9,12,10,9],[7,13,14,13],[4,6,6,11]]
+"""
+    batches.append((setup, checks))
+
     return batches
 
 

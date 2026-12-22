@@ -1,0 +1,205 @@
+// Fixed-effect tests on complete, full-rank designs. Use differences of
+// fitted projections for extra sums of squares, even for small effects.
+use std::stats::*
+use std::stats::adjust::*
+use std::stats::design::*
+use std::stats::dist::*
+use std::stats::group::*
+use std::stats::infer::*
+use std::stats::matrix::*
+use std::stats::metrics::*
+use std::stats::model::*
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+use std::stats::posthoc::*
+use std::stats::report::*
+
+my ss(xs: list float) = sum: xs.map square
+
+my test_f(d1: int, d2: int, effect: float, error: float) =
+    my variance = positive: error/d2
+    my ms = effect/d1
+    my f = ms/variance
+    my p = sf (1.0*d1) (1.0*d2) f
+    {df1:d1, df2:d2, sum_sq:effect, mean_sq:ms, residual_ss:error,
+     statistic:f, p_value:p, partial_eta_squared:effect/(effect+error)}
+
+// A joint test of contrast * beta = target, including the intercept
+// in column zero. Reject dependent hypotheses by the SPD check.
+pub linear_hypothesis(contrast: list (list float), target: list float, fit) =
+    my q = same_length contrast target
+    my estimate = matvec contrast fit.coefficients
+    my delta = residuals estimate target
+    my cov = matmul (matmul contrast (vcov fit)) (transpose contrast)
+    my w = (factor_spd cov).quadratic delta
+    my f = w/q
+    {estimate:estimate, covariance:cov, statistic:f, df1:q, df2:fit.df,
+     p_value:sf (1.0*q) (1.0*fit.df) f}
+
+my extra small large = ss: residuals large.fitted small.fitted
+
+// The caller supplies only the columns to add, so both regressions use
+// the same response and every reduced-model column is retained.
+pub nested_f_test(reduced: list (list float), added: list (list float), y: list float) =
+    my (_,q) = matrix_dimensions added
+    my n = same_length reduced added
+    my centered = center y
+    my small = lm reduced centered
+    my row out i = out+[reduced[i]+added[i]]
+    my empty: list (list float) = []
+    my large = lm ((0..<n).fold empty row) centered
+    test_f q large.df (extra small large) (ss large.residuals)
+
+my table(widths: list int, effects: list float, df: int, errors: float) =
+    my k = same_length widths effects
+    my step (ms,fs,ps,eta) i =
+        my test = test_f widths[i] df effects[i] errors
+        (ms+[test.mean_sq],fs+[test.statistic],ps+[test.p_value],eta+[test.partial_eta_squared])
+    my (ms,fs,ps,eta) = (0..<k).fold ([],[],[],[]) step
+    {df:widths, sum_sq:effects, mean_sq:ms, statistic:fs, p_value:ps,
+     partial_eta_squared:eta, residual_df:df, residual_ss:errors, residual_ms:errors/df}
+
+my block_anova(sequential: bool, widths: list int, rows: list (list float), y: list float) =
+    my (n,p) = matrix_dimensions rows
+    my total s width =
+        if width < 1: builtin::abort "stats: empty effect block"
+        s+width
+    if not (widths.fold 0 total == p): builtin::abort "stats: effect widths must cover all columns"
+    my centered = center y
+    my full = lm rows centered
+    my $start = 0
+    my $effects: list float = []
+    for width in widths:
+        my end = $start+width
+        my keep ids j = if j < $start or (not sequential and not (j < end)): ids+[j] else: ids
+        my selected = (0..<p).fold [] keep
+        my small = lm (rows.map (gather selected)) centered
+        my large =
+            if not sequential or end == p: full
+            else:
+                my ids = (0..<end).fold []: \a j -> a+[j]
+                lm (rows.map (gather ids)) centered
+        &effects = $effects+[extra small large]
+        &start = end
+    table widths $effects full.df (ss full.residuals)
+
+pub sequential_anova widths rows y = block_anova true widths rows y
+pub partial_anova widths rows y = block_anova false widths rows y
+
+my effects labels =
+    my f = factor labels
+    my width = builtin::length f.levels
+    my matrix = sum_contrasts width
+    {levels:f.levels, width:width-1, matrix:matrix, rows:contrast_rows matrix f.codes}
+
+// All tests use the full-model error term. Type II compares the additive
+// model to the other main effect. Type III uses sum-to-zero contrasts.
+pub two_way_anova(first: list str, second: list str, y: list float) =
+    my a = effects first
+    my b = effects second
+    my widths = [a.width,b.width,a.width*b.width]
+    my response = center y
+    my left = lm a.rows response
+    my right = lm b.rows response
+    my additive = lm (bind_features a.rows b.rows) response
+    my rows = cross_features a.rows b.rows
+    my full = lm rows response
+    my errors = ss full.residuals
+    my interaction = extra additive full
+    my first_after = extra right additive
+    my second_after = extra left additive
+    my sequential = table widths [ss left.fitted,second_after,interaction] full.df errors
+    my marginal = table widths [first_after,second_after,interaction] full.df errors
+    my partial = partial_anova widths rows response
+    {first:a.levels, second:b.levels, type_i:sequential, type_ii:marginal, type_iii:partial}
+
+// Treatment differences at the pooled covariate means under parallel
+// slopes. Testing the slope interaction additionally requires a full-rank
+// design within each group, so offer that test separately.
+pub ancova(level: float, labels: list str, rows: list (list float), y: list float) =
+    my g = effects labels
+    my fit = lm (bind_features rows g.rows) y
+    my x = column_means rows
+    my test = nested_f_test rows g.rows y
+    my at_mean = g.matrix.map: \v -> x+v
+    my ci = mean_interval level fit at_mean
+    {levels:g.levels, covariates:x, adjusted:ci.estimate, stderr:ci.stderr,
+     lower:ci.lower, upper:ci.upper, test:test, coefficients:fit.coefficients}
+
+pub parallel_slopes(labels: list str, rows: list (list float), y: list float) =
+    my groups = (effects labels).rows
+    nested_f_test (bind_features rows groups) (interaction_block rows groups) y
+
+// One row per subject and one column per condition. Project out the
+// subject mean, then rotate to an orthonormal Helmert basis of rank k-1.
+my within_design(rows: list (list float)) =
+    my (n,k) = matrix_dimensions rows
+    if n < 3 or k < 2: builtin::abort "stats: need three subjects and two conditions"
+    my normalize(v: list float) =
+        my norm = root: ss v
+        v.map: \x -> x/norm
+    my basis = (transpose (helmert_contrasts k)).map normalize
+    my values = matmul (rows.map center) (transpose basis)
+    my columns = transpose values
+    my deviations = columns.map center
+    my scatter = tcrossprod deviations
+    my trace = positive: sum: deviations.map ss
+    {n:n, q:k-1, condition_ss:n*ss(columns.map mean), residual_ss:trace, scatter:scatter}
+
+my corrections data =
+    my n = data.n
+    my q = data.q
+    my normalized row = ss: row.map: \x -> x/data.residual_ss
+    my squares = sum: data.scatter.map normalized
+    my bound eps =
+        if eps < 1.0/q: 1.0/q
+        else if eps > 1.0: 1.0
+        else: eps
+    my gg = bound: 1.0/(q*squares)
+    my denom = q*(n-1-q*gg)
+    my hf = if denom > 0.0: bound: (n*q*gg-2.0)/denom
+             else: 1.0
+    {lower_bound:1.0/q, gg:gg, hf:hf}
+
+pub sphericity_epsilon rows = corrections: within_design rows
+
+pub repeated_anova(rows: list (list float)) =
+    my data = within_design rows
+    my n = data.n
+    my k = data.q+1
+    my test = test_f data.q ((n-1)*data.q) data.condition_ss data.residual_ss
+    my shifts row = mean: row.map: \x -> x-rows[0][0]
+    my subjects = k*ss(center: rows.map shifts)
+    my eps = corrections data
+    my adjusted eps =
+        my df1 = eps*test.df1
+        my df2 = eps*test.df2
+        {epsilon:eps, df1:df1, df2:df2, p_value:sf df1 df2 test.statistic}
+    my total = subjects+data.condition_ss+data.residual_ss
+    {means:column_means rows, statistic:test.statistic, df1:test.df1, df2:test.df2,
+     p_value:test.p_value, sum_sq:data.condition_ss, residual_ss:data.residual_ss, subject_ss:subjects,
+     partial_eta_squared:test.partial_eta_squared, generalized_eta_squared:data.condition_ss/total,
+     gg:adjusted eps.gg, hf:adjusted eps.hf, lower_bound:adjusted eps.lower_bound}
+
+// Mauchly's W with the second-order chi-square approximation in R's
+// mauchly.test. A singular scatter does not prevent the epsilon estimates.
+pub mauchly_test rows =
+    my data = within_design rows
+    my n = data.n-1
+    my q = data.q
+    if q < 2 or q > n: builtin::abort "stats: need at least 3 conditions and as many subjects"
+    my raw = logdet_spd(data.scatter)-q*ln(data.residual_ss/q)
+    my log_w = if raw > 0.0: 0.0 else: raw
+    my rho = 1.0-(2.0*q*q+q+2.0)/(6.0*q*n)
+    my poly = 2.0*q*q*q+6.0*q*q+3.0*(q+1)+2.0
+    my mix = (q+2)*(q-1)*(q-2)*poly/(288.0*square(n*q*rho))
+    my z = -n*rho*log_w
+    my df = 0.5*q*(q+1)-1.0
+    my first = schisq df z
+    my p = first+mix*(schisq(df+4.0,z)-first)
+    {statistic:exponential log_w, chi_squared:z, df:df, p_value:probability p}
+
+pub paired_comparisons rows =
+    my pairs = pairwise paired_t (transpose rows)
+    {first:pairs.first, second:pairs.second, estimate:pairs.estimate, statistic:pairs.statistic,
+     p_value:pairs.p_value, adjusted:holm pairs.p_value}

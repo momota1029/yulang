@@ -145,6 +145,7 @@ impl ScriptModule {
         ("std::yumark::article", Self::Article),
         ("std::stats", Self::Stats),
         ("std::stats::adjust", Self::StatsAdjust),
+        ("std::stats::anova", Self::StatsAnova),
         ("std::stats::bayes", Self::StatsBayes),
         ("std::stats::classification", Self::StatsClassification),
         ("std::stats::cluster", Self::StatsCluster),
