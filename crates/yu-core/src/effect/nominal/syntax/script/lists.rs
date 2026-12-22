@@ -629,15 +629,13 @@ impl Driver<'_> {
 
     // Snapshots use fixed register layouts. Instantiate an unpinned
     // empty only at a solved occurrence, before a loop or a call.
-    pub(super) fn planned_empty(&mut self, value: Data, site: &Node) -> Data {
+    pub(super) fn plan_empty(&mut self, value: &mut Data, site: &Node) {
         if let Data::Sequence(i) = value
             && !self.decisions.column_plans.is_empty()
-            && self.general_empty(i)
+            && self.general_empty(*i)
             && let Some(shape) = self.decisions.column_plans.get(site)
         {
-            self.empty_columns(shape.clone())
-        } else {
-            value
+            *value = self.empty_columns(shape.clone());
         }
     }
 

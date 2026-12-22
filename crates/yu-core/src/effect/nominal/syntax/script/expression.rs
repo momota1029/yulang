@@ -142,8 +142,8 @@ impl Driver<'_> {
     }
 
     pub(super) fn expr(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let value = self.emit_expression(env, n)?;
-        let value = self.planned_empty(value, n);
+        let mut value = self.emit_expression(env, n)?;
+        self.plan_empty(&mut value, n);
         if let Some(capture) = &mut self.cps {
             capture.expression(n, &value);
         }
@@ -1014,16 +1014,7 @@ impl Driver<'_> {
                 }
                 K::IndexTail => {
                     rest = &rest[1..];
-                    let key = single(&one(t, K::IndexItem)?)?;
-                    if let Data::Record(_, fields) = &v
-                        && !self.decisions.keyed_plans.contains(t)
-                        && let Some(field) = fields.get("index")
-                    {
-                        self.single_argument(env, field.clone(), key, t)?
-                    } else {
-                        let ix = self.expr(env, &key)?;
-                        self.index_value(env, v, ix, t, &key)?
-                    }
+                    self.index_tail(env, v, t)?
                 }
                 K::SuffixOperatorUse => {
                     rest = &rest[1..];
@@ -1078,6 +1069,21 @@ impl Driver<'_> {
             };
         }
         Ok(v)
+    }
+
+    // Keep the key and index temporaries off the recursive call path
+    // through ordinary applications, including nested fold callbacks.
+    fn index_tail(&mut self, env: &mut Env, value: Data, tail: &Node) -> Check<Data> {
+        let key = single(&one(tail, K::IndexItem)?)?;
+        if let Data::Record(_, fields) = &value
+            && !self.decisions.keyed_plans.contains(tail)
+            && let Some(field) = fields.get("index")
+        {
+            self.single_argument(env, field.clone(), key, tail)
+        } else {
+            let index = self.expr(env, &key)?;
+            self.index_value(env, value, index, tail, &key)
+        }
     }
 
     // Finish resolving the head before descending into arguments. Otherwise

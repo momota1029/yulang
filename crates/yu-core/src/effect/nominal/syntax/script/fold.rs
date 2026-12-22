@@ -24,12 +24,34 @@ impl Driver<'_> {
         if !arg.callable() {
             return Err(mismatch(site));
         }
-        let mut seed = self.planned_empty(seed, site);
-        let mut start = 0;
+        let (seed, start) = self.fold_initial(env, &fold.source, &arg, seed, site)?;
+        let mut state = self.snapshot(&seed, site)?;
+        open_accumulator(&mut state);
+        self.traverse_from(fold.source, site, start, |d, item, _| {
+            let result = d.fold_step(env, &arg, state.clone(), item, site)?;
+            if !matches!(result, Data::Never(_)) {
+                d.update_accumulator(&state, result, site)?;
+            }
+            Ok(())
+        })?;
+        Ok(state)
+    }
+
+    // Drop the temporaries used by the initial branch before lowering
+    // a (possibly deeply nested) callback in the traversal.
+    fn fold_initial(
+        &mut self,
+        env: &Env,
+        source: &Data,
+        arg: &Data,
+        mut seed: Data,
+        site: &Node,
+    ) -> Check<(Data, usize)> {
+        self.plan_empty(&mut seed, site);
         // An open Fold.item can become a product only at application.
         // As in list.map, the first actual callback result fixes the
         // loop registers. The empty branch never reads element zero.
-        if let Data::Columns(cols) = &fold.source
+        if let Data::Columns(cols) = source
             && match &seed {
                 Data::Sequence(i) => self.general_empty(*i),
                 Data::Columns(xs) => xs.iter().all(|&i| self.general_empty(i)),
@@ -42,21 +64,11 @@ impl Driver<'_> {
             let test = Expr::Binary(Op::Greater, Box::new(len), Box::new(zero));
             let branch = self.unless(Data::Scalar(Base::Bool, test), site)?;
             let item = cols.read(self, head, true);
-            let first = self.fold_step(env, &arg, seed.clone(), item, site)?;
+            let first = self.fold_step(env, arg, seed.clone(), item, site)?;
             self.patch(branch);
-            seed = self.merge(branch, first, seed, site)?;
-            start = 1;
+            return Ok((self.merge(branch, first, seed, site)?, 1));
         }
-        let mut state = self.snapshot(&seed, site)?;
-        open_accumulator(&mut state);
-        self.traverse_from(fold.source, site, start, |d, item, _| {
-            let result = d.fold_step(env, &arg, state.clone(), item, site)?;
-            if !matches!(result, Data::Never(_)) {
-                d.update_accumulator(&state, result, site)?;
-            }
-            Ok(())
-        })?;
-        Ok(state)
+        Ok((seed, 0))
     }
 
     fn fold_step(
