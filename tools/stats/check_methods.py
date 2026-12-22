@@ -487,6 +487,39 @@ my means = [3,5,7]
         )
     )
 
+    checks = []
+    compare("reg", "predict_rows", after="test")
+    compare("near", "neighbor_predictor", apply=".predict test")
+    compare("fit", "as_predictor", apply=".predict test")
+    compare("logit", "probability_predictor", apply=".predict test")
+    compare("counts_fit", "count_predictor", apply=".predict test")
+    compare("reg", "compose_predictor", "(z_scaler rows)", apply=".predict test")
+    compare("reg", "split_conformal", "0.8", "rows y", apply=".radius")
+    compare("cal", "conformal_interval", after="test")
+    compare("reg", "ice_curves partial_dependence", "0 [1,3]", "test")
+    compare("reg", "permutation_importance", "27 2 mse", "rows y")
+    compare("rows", "fit_regressor", "z_scaler (linear_estimator lm)", "y", apply=".predict test")
+    compare("rows", "cross_fit", "ids (linear_estimator lm)", "y")
+    compare("rows", "evaluate_folds", "ids (knn_estimator 2) mae", "y")
+    compare("y", "conformal_radius", "0.8", "x")
+    compare("y", "interval_report", "0.8", "low high")
+    batches.append(
+        (
+            DATA
+            + MODELS
+            + """
+my test = [[7],[8]]
+my reg = as_predictor fit
+my near = knn_regressor 2 rows y
+my cal = split_conformal 0.8 reg rows y
+my ids = [0,1,2,0,1,2]
+my low = [0,0,0,0,0,0]
+my high = [8,8,8,8,8,8]
+""",
+            checks,
+        )
+    )
+
     return batches
 
 

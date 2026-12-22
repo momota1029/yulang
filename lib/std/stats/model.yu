@@ -32,11 +32,11 @@ pub weighted_lm(weights: list float, rows: list (list float), y: list float) =
      fitted:fitted, residuals:errors, weights:weights, r:r,
      beta:beta, origin:origin, scale:scale, base:base}
 
-pub predict fit (rows: list (list float)) =
-    my predict_row row =
-        my x = design_row fit.origin fit.scale row
-        fit.base+score fit.beta x
-    rows.map predict_row
+our predict_row fit row =
+    my x = design_row fit.origin fit.scale row
+    fit.base+score fit.beta x
+
+pub predict fit (rows: list (list float)) = rows.map: predict_row fit
 
 pub linear_fit(xs: list float, ys: list float) =
     my n = same_length xs ys

@@ -49,6 +49,7 @@ scripts! {
     StatsPartitions => "stats/partitions.yu",
     StatsPosthoc => "stats/posthoc.yu",
     StatsPower => "stats/power.yu",
+    StatsPrediction => "stats/prediction.yu",
     StatsRegularized => "stats/regularized.yu",
     StatsReport => "stats/report.yu",
     StatsResampling => "stats/resampling.yu",

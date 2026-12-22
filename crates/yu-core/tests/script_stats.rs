@@ -24,6 +24,8 @@ mod laws;
 mod methods;
 #[path = "script_stats/power.rs"]
 mod power;
+#[path = "script_stats/prediction.rs"]
+mod prediction;
 #[path = "script_stats/preparation.rs"]
 mod preparation;
 #[path = "script_stats/regression.rs"]

@@ -1,0 +1,26 @@
+use std::stats::methods::*
+use std::stats::prediction::*
+use std::stats::features::*
+use std::stats::metrics::*
+use std::stats::regularized::*
+
+// Every fold fits both steps using only its training rows.
+my train = fit_regressor z_scaler (linear_estimator (ridge 0.4))
+my x = [[0,3],[1,5],[2,4],[3,4],[4,3],[5,6],[6,4],[7,6]]
+my y = [2,4,5,7,8,11,12,15]
+my ids = [0,1,2,3,0,1,2,3]
+my cv = x.evaluate_folds ids train mae y
+say (cv.scores, cv.mean, y.mae cv.predictions)
+
+// Calibrate a single final fit using a separate sample.
+my model = train x y
+my calibration = [[0,2],[1,4],[2,6],[3,5],[4,7],[5,5],[6,6],[7,3],[8,6]]
+my cal = model.split_conformal 0.9 calibration [2,5,6,7,10,11,14,13,16]
+my test = [[2,3],[3,6],[6,7],[7,5]]
+my actual = [5,8,14,15]
+my interval = cal.conformal_interval test
+say interval
+say: actual.interval_report 0.9 interval.lower interval.upper
+say: model.partial_dependence 0 [2,4,6] test
+my importance = model.permutation_importance 174 10 mse test actual
+say importance.mean

@@ -2803,6 +2803,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Power.balanced
 #print axioms Yulang.Statistics.Power.anova
 #print axioms Yulang.Statistics.Power.minimum
+#print axioms Yulang.Statistics.Prediction.batch
+#print axioms Yulang.Statistics.Prediction.heldOut
+#print axioms Yulang.Statistics.Prediction.changed
+#print axioms Yulang.Statistics.Prediction.unchanged
+#print axioms Yulang.Statistics.Prediction.restore
+#print axioms Yulang.Statistics.Prediction.rank
+#print axioms Yulang.Statistics.Prediction.covered
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

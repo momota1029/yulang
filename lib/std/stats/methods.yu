@@ -24,6 +24,7 @@ use std::stats::multivariate::*
 use std::stats::partitions::*
 use std::stats::posthoc::*
 use std::stats::power::*
+use std::stats::prediction::*
 use std::stats::regularized::*
 use std::stats::report::*
 use std::stats::resampling::*
@@ -601,3 +602,27 @@ pub role StudyPlanning 'plan:
     pub plan.power_for_means alpha within n = power_for_means alpha within plan n
 
 impl StudyPlanning 'plan
+
+pub role Prediction 'm:
+    pub m.predict_rows rows = predict_rows m rows
+    pub m.as_predictor = as_predictor m
+    pub m.neighbor_predictor = neighbor_predictor m
+    pub m.probability_predictor = probability_predictor m
+    pub m.count_predictor = count_predictor m
+    pub m.compose_predictor step = compose_predictor step m
+    pub m.split_conformal level rows y = split_conformal level m rows y
+    pub m.conformal_interval rows = conformal_interval m rows
+    pub m.ice_curves j grid rows = ice_curves j grid m rows
+    pub m.partial_dependence j grid rows = partial_dependence j grid m rows
+    pub m.permutation_importance seed repeats loss rows y = permutation_importance seed repeats loss m rows y
+
+impl Prediction 'm
+
+pub role ModelTraining 'rows:
+    pub rows.fit_regressor preprocess train y = fit_regressor preprocess train rows y
+    pub rows.cross_fit ids train y = cross_fit ids train rows y
+    pub rows.evaluate_folds ids train score y = evaluate_folds ids train score rows y
+    pub rows.conformal_radius level fitted = conformal_radius level rows fitted
+    pub rows.interval_report level lower upper = interval_report level rows lower upper
+
+impl ModelTraining 'rows

@@ -28,6 +28,7 @@ from check_inference import dispersion_and_signs, exact_tests, inference, surviv
 from check_laws import additional_grid, additional_laws
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_power import noncentral, noncentral_grid, planning
+from check_prediction import conformal, inspection, regression_pipeline
 from check_preparation import imputation, partitions, tables
 from check_regression import diagnostics, penalties
 from check_resampling import (
@@ -62,9 +63,12 @@ def main():
     suite = Suite(args.binary.resolve())
     summaries(suite)
     partitions(suite)
+    conformal(suite)
     if args.sklearn:
         tables(suite)
         features(suite)
+        regression_pipeline(suite)
+        inspection(suite)
         grouped(suite)
         windows(suite)
         imputation(suite)

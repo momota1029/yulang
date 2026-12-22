@@ -1,0 +1,172 @@
+// A predictor consumes one row. Derive batch operations, inspection
+// and interval calibration without requiring a particular fitted record.
+use std::stats::*
+use std::stats::features::*
+use std::stats::learners::*
+use std::stats::metrics::*
+use std::stats::model::{*, predict_row}
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+use std::stats::sample::*
+use std::stats::validation::*
+
+pub role Predictor 'model:
+    pub model.predict_one: list float -> float
+
+my neighbor_value(k: int, rows: list (list float), y: list float, row: list float) =
+    my ids = neighbor_indices k rows [row]
+    mean: gather ids[0] y
+
+my prediction(x: float) =
+    if not finite x: builtin::abort "stats: nonfinite prediction"
+    x
+
+pub predict_rows model (rows: list (list float)): list float =
+    my fitted row =
+        check_values row
+        prediction: model.predict_one row
+    rows.map fitted
+
+pub struct regressor {evaluate:list float -> float} with:
+    impl Predictor:
+        pub m.predict_one row = prediction: m.evaluate row
+    pub m.predict rows = predict_rows m rows
+    pub m.score rows y = r_squared y: m.predict rows
+
+pub predictor evaluate = regressor {evaluate:evaluate}
+pub as_predictor fit = predictor: predict_row fit
+
+pub neighbor_predictor (fit: neighbor_regressor) =
+    predictor: neighbor_value fit.k fit.training fit.targets
+
+pub knn_estimator k rows y = neighbor_predictor: knn_regressor k rows y
+
+// Use an explicit inverse link for GLMs. A linear predictor remains
+// available through as_predictor for callers working on the link scale.
+pub probability_predictor fit =
+    if not fit.converged: builtin::abort "stats: model not converged"
+    predictor: \row -> sigmoid: predict_row fit row
+
+pub count_predictor fit =
+    if not fit.converged: builtin::abort "stats: model not converged"
+    predictor: \row -> exponential: predict_row fit row
+
+pub linear_estimator fit rows y = as_predictor: fit rows y
+
+pub compose_predictor step model =
+    my evaluate row =
+        my x = transform step [row]
+        model.evaluate x[0]
+    predictor evaluate
+
+// Pass the resulting training function to cross_fit. No statistics
+// from held-out rows enter either of the two fitted objects.
+pub fit_regressor preprocess train rows y =
+    my step = preprocess rows
+    my model = train (transform step rows) y
+    compose_predictor step model
+
+my on_split train rows y test = predict_rows (train rows y) test
+pub cross_fit ids train rows y = cross_predict ids (on_split train) rows y
+pub evaluate_folds ids train score rows y = cross_validate ids (on_split train) score rows y
+
+// Split conformal prediction. Sort the held-out absolute errors and
+// take order k = ceil((n+1)*level), starting at one. Do not interpolate
+// at jumps or replace the unbounded k=n+1 case with a finite interval.
+my check_level(level: float) =
+    if not (level > 0.0 and level < 1.0): builtin::abort "stats: invalid interval level"
+    level
+
+pub conformal_radius level truth fitted =
+    my coverage = check_level level
+    my scores = (residuals truth fitted).map magnitude
+    check_values scores
+    my n = builtin::length scores
+    my $rank = 1
+    for _ in 0..<n:
+        if not ((1.0*$rank)/(n+1) < coverage): last
+        &rank = $rank+1
+    if $rank > n: builtin::abort "stats: too few calibration rows for finite interval"
+    (sorted scores)[$rank-1]
+
+pub split_conformal level model rows y =
+    my fitted = predict_rows model rows
+    my q = conformal_radius level y fitted
+    {model:model, level:level, radius:q, n:builtin::length y}
+
+pub conformal_interval fit rows =
+    my estimates = predict_rows fit.model rows
+    my lower = estimates.map: \p -> p-fit.radius
+    my upper = estimates.map: \p -> p+fit.radius
+    check_values lower
+    check_values upper
+    {estimate:estimates, lower:lower, upper:upper}
+
+// Inclusive endpoints. Winkler's interval score penalizes misses by
+// 2 / alpha times the distance to the nearest endpoint.
+pub interval_report(level: float, truth: list float, lower: list float, upper: list float) =
+    my alpha = 1.0-check_level level
+    my n = same_length truth lower
+    my m = same_length lower upper
+    check_values truth
+    check_values lower
+    check_values upper
+    my observe (covered,widths,scores) i =
+        my u = lower[i]
+        my v = upper[i]
+        if v < u: builtin::abort "stats: reversed prediction interval"
+        my y = truth[i]
+        my miss = if y < u: u-y else if y > v: y-v else: 0.0
+        my width = v-u
+        my hits = if miss == 0.0: covered+1 else: covered
+        (hits,widths+[width],scores+[width+2.0*miss/alpha])
+    my (hits,widths,scores) = (0..<n).fold (0,[],[]) observe
+    if n == 0: builtin::abort "stats: empty evaluation set"
+    {coverage:(1.0*hits)/n, mean_width:mean widths, winkler:mean scores}
+
+my substitute(row: list float, j: int, value: float) =
+    my $x = row
+    &x[j] = value
+    $x
+
+// Individual conditional expectations. One output row per input row,
+// one column per requested value of the selected feature.
+pub ice_curves(j: int, grid: list float, model, rows: list (list float)) =
+    my (_,p) = matrix_dimensions rows
+    if j < 0 or not (j < p): builtin::abort "stats: feature index out of bounds"
+    if builtin::length grid == 0: builtin::abort "stats: empty feature grid"
+    check_values grid
+    my curve row =
+        my empty: list (list float) = []
+        my values = grid.fold empty (\a x -> a+[substitute row j x])
+        predict_rows model values
+    rows.map curve
+
+pub partial_dependence j grid model rows = column_means: ice_curves j grid model rows
+
+my change_column(j: int, indices: list int, rows: list (list float)) =
+    my empty: list (list float) = []
+    my replace out i = out+[substitute rows[i] j rows[indices[i]][j]]
+    (0..<builtin::length rows).fold empty replace
+
+// Positive values mean a larger loss after permutation. Use the same
+// permutations for all features and return the continuation seed.
+pub permutation_importance(seed: int, repeats: int, loss, model, rows, y) =
+    if repeats < 1: builtin::abort "stats: need at least one permutation"
+    my (n,p) = matrix_dimensions rows
+    my size = same_length rows y
+    check_values y
+    my loss_at data = loss y: predict_rows model data
+    my baseline = loss_at rows
+    my $state = seed
+    my $scores: list (list float) = []
+    for _ in 0..<repeats:
+        my draw = sample_indices $state n n
+        &state = draw.seed
+        my change j = loss_at(change_column j draw.values rows)-baseline
+        my values = (0..<p).fold [] (\a j -> a+[change j])
+        check_values values
+        &scores = $scores+[values]
+    my importances = transpose $scores
+    {seed:$state, baseline:baseline, importances:importances,
+     mean:importances.map mean, sd:importances.map psd}
