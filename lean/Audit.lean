@@ -2988,6 +2988,14 @@ run_cmd do
 #print axioms Yulang.Statistics.Sandwich.hc2
 #print axioms Yulang.Statistics.Sandwich.hc3
 #print axioms Yulang.Statistics.Sandwich.clusterPair
+#print axioms Yulang.Statistics.ModelTests.residualSplit
+#print axioms Yulang.Statistics.ModelTests.partialF
+#print axioms Yulang.Statistics.ModelTests.splitBreak
+#print axioms Yulang.Statistics.ModelTests.centeredProduct
+#print axioms Yulang.Statistics.ModelTests.rescaleSquare
+#print axioms Yulang.Statistics.ModelTests.orthogonalCorrection
+#print axioms Yulang.Statistics.ModelTests.withheldHistory
+#print axioms Yulang.Statistics.ModelTests.splitDegrees
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

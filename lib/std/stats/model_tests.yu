@@ -1,0 +1,163 @@
+// Auxiliary regressions. Rows never contain the automatic intercept.
+// Callers supply observations in sampling order for lag and break tests.
+use std::stats::*
+use std::stats::anova::*
+use std::stats::dist::*
+use std::stats::features::*
+use std::stats::matrix::{*, inner}
+use std::stats::metrics::*
+use std::stats::model::*
+use std::stats::multivariate::*
+use std::stats::numeric::*
+use std::stats::series::*
+
+my empty: list (list float) = []
+my ss xs = sum: xs.map square
+my unit (xs: list float) =
+    my scale = maximum: xs.map magnitude
+    if scale == 0.0: xs else: xs.map (\x -> x/scale)
+
+my squared errors =
+    my z = unit errors
+    z.map square
+
+my auxiliary(df: int, residual_df: int, statistic: float, f: float, ratio: float) =
+    check_values [statistic,f,ratio]
+    {df:df, statistic:statistic, p_value:schisq (1.0*df) statistic,
+     f_statistic:f, f_p_value:sf (1.0*df) (1.0*residual_df) f,
+     residual_df:residual_df, r_squared:ratio}
+
+// Squaring a binary column duplicates a main effect. Keep the column
+// space, projecting twice against the previous orthonormal columns.
+my subtract (x: list float) (q: list float) =
+    my amount = inner x q
+    (0..<builtin::length x).fold []: \a i -> a+[x[i]-amount*q[i]]
+
+my independent (basis: list (list float)) col =
+    my x = unit: center col
+    my residual = basis.fold (basis.fold x subtract) subtract
+    my norm = root: ss residual
+    if not (norm > 1.0e-12*root(ss x)): basis
+    else: basis+[residual.map (\v -> v/norm)]
+
+my variance_test_columns normal columns errors =
+    my y = squared errors
+    my n = same_length y columns[0]
+    my basis = columns.fold empty independent
+    my df = builtin::length basis
+    my freedom = n-df-1
+    if df == 0: builtin::abort "stats: no variance predictors"
+    if freedom < 1: builtin::abort "stats: no auxiliary residual degrees of freedom"
+    my z = center y
+    my residual = basis.fold z subtract
+    my explained = ss: basis.map (inner z)
+    my rss = positive: ss residual
+    my ratio = explained/(explained+rss)
+    my statistic = if normal: 0.5*explained/square(mean y) else: n*ratio
+    auxiliary df freedom statistic (explained/df*freedom/rss) ratio
+
+// Studentized Koenker statistic by default; the normal-theory version
+// divides the explained sum of squares by twice the squared mean.
+pub breusch_pagan rows errors = variance_test_columns false (transpose rows) errors
+pub breusch_pagan_normal rows errors = variance_test_columns true (transpose rows) errors
+
+pub white_test rows errors =
+    my standard col = unit: center col
+    my x = transpose: (transpose rows).map standard
+    variance_test_columns false (transpose: polynomial_features 2 x) errors
+
+// Engle's LM test. Regress squared errors on their own squared lags,
+// discarding the initial lag observations. df_adjust only changes LM.
+pub arch_lm(lag: int, df_adjust: int, errors: list float) =
+    my n = (builtin::length errors)-lag
+    if lag < 1 or not (n > lag+1): builtin::abort "stats: invalid ARCH lag"
+    if df_adjust < 0 or not (df_adjust < n): builtin::abort "stats: invalid ARCH adjustment"
+    my z = squared errors
+    my y = (0..<n).fold []: \a i -> a+[z[i+lag]]
+    my fit = lm (lag_matrix lag z) y
+    my effect = ss: center fit.fitted
+    my rss = positive: ss fit.residuals
+    my ratio = effect/(effect+rss)
+    auxiliary lag fit.df ((n-df_adjust)*ratio) (effect/lag*fit.df/rss) ratio
+
+pub arch_test lag errors = arch_lm lag 0 errors
+
+// The Breusch-Godfrey auxiliary design includes the original predictors.
+// Missing pre-sample residuals are zero. All original rows are retained.
+pub breusch_godfrey(lag: int, rows: list (list float), y: list float) =
+    my n = same_length rows y
+    if lag < 1 or not (lag < n): builtin::abort "stats: invalid serial correlation lag"
+    my centered = center y
+    my errors = (lm rows centered).residuals
+    my history = (0..<lag).fold []: \a _ -> a+[0.0]
+    my lags = lag_matrix lag (history+errors)
+    my combined = (0..<n).fold empty: \a i -> a+[rows[i]+lags[i]]
+    my fit = lm combined errors
+    my explained = ss: center fit.fitted
+    my rss = positive: ss fit.residuals
+    my ratio = explained/(explained+rss)
+    auxiliary lag fit.df (n*ratio) (explained/lag*fit.df/rss) ratio
+
+// RESET adds powers 2 through degree. Centering and scaling the fitted
+// predictor preserves the tested space because the linear term is present.
+pub reset_test(degree: int, rows: list (list float), y: list float) =
+    my n = same_length rows y
+    if degree < 2 or not (degree < n): builtin::abort "stats: invalid RESET degree"
+    my fit = lm rows (center y)
+    my fitted = unit: center fit.fitted
+    my powers x =
+        my step a j = a+[a[j-3]*x]
+        (3..degree).fold [x*x] step
+    nested_f_test rows (fitted.map powers) y
+
+// Does the past of x add predictive information for y, given y's past?
+pub granger_test(lag: int, x: list float, y: list float) =
+    my n = same_length x y
+    if lag < 1 or not (n > 3*lag+1): builtin::abort "stats: invalid Granger lag"
+    my response = (lag..<n).fold []: \a i -> a+[y[i]]
+    nested_f_test (lag_matrix lag y) (lag_matrix lag x) response
+
+pub granger_lags(limit: int, x: list float, y: list float) =
+    my n = same_length x y
+    if limit < 1 or not (n > 3*limit+1): builtin::abort "stats: invalid Granger lag"
+    my step (fs,ps,df) k =
+        my test = granger_test k x y
+        (fs+[test.statistic],ps+[test.p_value],df+[test.df2])
+    my (fs,ps,df) = (1..limit).fold ([],[],[]) step
+    {statistic:fs, p_value:ps, residual_df:df}
+
+my part i j (rows: list (list float)) (y: list float) =
+    my take (x,z) t = (x+[rows[t]],z+[y[t]])
+    my (x,z) = (i..<j).fold (empty,[]) take
+    lm x z
+
+// A break specified in advance, testing the intercept and all slopes.
+pub chow_test(split: int, rows: list (list float), y: list float) =
+    my n = same_length rows y
+    if split < 1 or not (split < n): builtin::abort "stats: invalid break index"
+    my z = y.map: \v -> v-y[0]
+    my pooled = lm rows z
+    my before = part 0 split rows z
+    my after = part split n rows z
+    my explained = ss: residuals (before.fitted+after.fitted) pooled.fitted
+    my rss = positive: ss(before.residuals)+ss(after.residuals)
+    my p = n-pooled.df
+    my df = before.df+after.df
+    my f = explained/p*df/rss
+    my restore(xs: list float) =
+        (1..<p).fold [y[0]+xs[0]]: \a j -> a+[xs[j]]
+    {statistic:f, p_value:sf (1.0*p) (1.0*df) f, df1:p, df2:df,
+     before:restore before.coefficients, after:restore after.coefficients,
+     difference:residuals after.coefficients before.coefficients}
+
+// Fit disjoint ordered subsamples [0, end) and [start, n).
+pub goldfeld_quandt(end: int, start: int, rows: list (list float), y: list float) =
+    my n = same_length rows y
+    if end < 1 or end > start or not (start < n): builtin::abort "stats: invalid variance split"
+    my first = part 0 end rows y
+    my second = part start n rows y
+    my f = square(positive(second.sigma)/positive(first.sigma))
+    my upper = sf (1.0*second.df) (1.0*first.df) f
+    my lower = pf (1.0*second.df) (1.0*first.df) f
+    {statistic:f, df1:second.df, df2:first.df, increasing:upper, decreasing:lower,
+     p_value:2.0*minimum([upper,lower])}

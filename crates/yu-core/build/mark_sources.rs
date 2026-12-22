@@ -60,6 +60,7 @@ scripts! {
     StatsMissing => "stats/missing.yu",
     StatsMixed => "stats/mixed.yu",
     StatsModel => "stats/model.yu",
+    StatsModelTests => "stats/model_tests.yu",
     StatsMultivariate => "stats/multivariate.yu",
     StatsNoncentral => "stats/noncentral.yu",
     StatsNormality => "stats/normality.yu",

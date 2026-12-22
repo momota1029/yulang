@@ -56,6 +56,8 @@ mod mcmc;
 mod methods;
 #[path = "script_stats/mixed.rs"]
 mod mixed;
+#[path = "script_stats/model_tests.rs"]
+mod model_tests;
 #[path = "script_stats/normality.rs"]
 mod normality;
 #[path = "script_stats/origin.rs"]

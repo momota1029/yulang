@@ -36,6 +36,7 @@ use std::stats::metrics::*
 use std::stats::missing::*
 use std::stats::mixed::*
 use std::stats::model::*
+use std::stats::model_tests::*
 use std::stats::multivariate::*
 use std::stats::normality::*
 use std::stats::origin::*
@@ -949,3 +950,18 @@ pub role StationarityTests 'series:
     pub series.kpss_trend_auto = kpss_trend_auto series
 
 impl StationarityTests 'series
+
+pub role ModelTests 'data:
+    pub data.breusch_pagan errors = breusch_pagan data errors
+    pub data.breusch_pagan_normal errors = breusch_pagan_normal data errors
+    pub data.white_test errors = white_test data errors
+    pub data.arch_lm lag adjustment = arch_lm lag adjustment data
+    pub data.arch_test lag = arch_test lag data
+    pub data.breusch_godfrey lag y = breusch_godfrey lag data y
+    pub data.reset_test degree y = reset_test degree data y
+    pub data.granger_test lag y = granger_test lag data y
+    pub data.granger_lags limit y = granger_lags limit data y
+    pub data.chow_test split y = chow_test split data y
+    pub data.goldfeld_quandt end start y = goldfeld_quandt end start data y
+
+impl ModelTests 'data

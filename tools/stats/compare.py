@@ -51,6 +51,7 @@ from check_kalman import state_estimates
 from check_laws import additional_grid, additional_laws
 from check_mcmc import arviz_diagnostics, posterior_chains
 from check_mixed import mixed_models
+from check_model_tests import break_tests, statsmodels_model_tests
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_normality import log_gaussian, normality, normality_grid
 from check_origin import r_origin, regression_origin
@@ -116,6 +117,7 @@ def main():
     column_bases(suite)
     regression_origin(suite)
     unit_root_checks(suite)
+    break_tests(suite)
     if args.r:
         r_bandwidth(suite)
         r_splines(suite)
@@ -177,6 +179,7 @@ def main():
         statsmodels_treatment(suite)
         statsmodels_anova(suite)
         statsmodels_unit_roots(suite)
+        statsmodels_model_tests(suite)
         hotelling(suite)
     diagnostics(suite, args.r, args.statsmodels)
     reports(suite, args.r)

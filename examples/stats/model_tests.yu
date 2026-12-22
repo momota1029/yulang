@@ -1,0 +1,15 @@
+// Check the regression, its residuals, and whether the past of x
+// predicts y beyond two lags of y.
+use std::stats::methods::*
+
+my y = [0,4,3,5,4,8,10,1,1,1,0,3,1,4,3,8,2,4,7,9,2,1]
+my x = [1,2,7,2,4,2,5,2,7,9,9,1,7,5,0,8,1,2,4,2,1,2]
+my rows = x.map: \v -> [v]
+my fit = rows.lm y
+say: rows.breusch_pagan fit.residuals
+say: rows.white_test fit.residuals
+say: fit.residuals.arch_test 2
+say: rows.breusch_godfrey 2 y
+say: rows.reset_test 3 y
+say: x.granger_test 2 y
+say: rows.chow_test 11 y

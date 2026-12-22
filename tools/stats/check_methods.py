@@ -867,6 +867,23 @@ my space = rows.pairwise_distances.precomputed
 """
     batches.append((setup, checks))
 
+    checks = []
+    compare("rows", "breusch_pagan breusch_pagan_normal white_test", after="e")
+    compare("e", "arch_lm", "3 1")
+    compare("e", "arch_test", "2")
+    compare("rows", "breusch_godfrey", "2", "y")
+    compare("rows", "reset_test", "3", "y")
+    compare("x", "granger_test granger_lags", "3", "y")
+    compare("rows", "chow_test", "10", "y")
+    compare("rows", "goldfeld_quandt", "8 11", "y")
+    setup = """
+my y = [0,4,3,5,4,8,10,1,1,1,0,3,1,4,3,8,2,4,7,9,2,1]
+my x = [1,2,7,2,4,2,5,2,7,9,9,1,7,5,0,8,1,2,4,2,1,2]
+my rows = x.map: \\v -> [v]
+my e = (lm rows y).residuals
+"""
+    batches.append((setup, checks))
+
     return batches
 
 
