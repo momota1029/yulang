@@ -123,7 +123,7 @@ impl Source<'_, '_> {
         let operation = Operation {
             parent,
             op: 0,
-            name: format!("&{name}"),
+            name: format!("&{name}").into(),
         };
         self.g.emit(operation, effect);
         let reference = self.g.reference_shape(center, effect, true);

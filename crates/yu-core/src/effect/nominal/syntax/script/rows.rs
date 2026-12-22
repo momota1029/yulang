@@ -470,7 +470,9 @@ enum Transport {
 pub(super) struct Operation {
     pub parent: u64,
     pub op: u64,
-    pub name: String,
+    // Propagation keeps the first label at each (row, parent, op).
+    // Rows share its spelling even when an operation fans out.
+    pub name: Arc<str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

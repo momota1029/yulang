@@ -39,7 +39,7 @@ impl Source<'_, '_> {
             let op = catalog.error_op(id);
             if !parents.contains(&op.parent) {
                 parents.push(op.parent);
-                names.push(op.name);
+                names.push(op.name.to_string());
             }
             keys.push((op.parent, op.op));
         }

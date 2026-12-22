@@ -196,7 +196,7 @@ impl Catalog {
         rows::Operation {
             parent: sig.mark.parent,
             op: sig.mark.op,
-            name: self.error_owner(id).to_owned(),
+            name: self.error_owner(id).into(),
         }
     }
 

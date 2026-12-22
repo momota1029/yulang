@@ -51,7 +51,7 @@ impl Source<'_, '_> {
             Operation {
                 parent: key.0,
                 op: key.1,
-                name: request.family.name.clone(),
+                name: request.family.name.as_str().into(),
             },
             now,
         );

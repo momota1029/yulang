@@ -888,7 +888,7 @@ impl Catalog {
         let op = rows::Operation {
             parent: sig.mark.parent,
             op: sig.mark.op,
-            name: label.to_owned(),
+            name: label.into(),
         };
         Some((op, sig.input.payload()?, sig.output.payload()?))
     }

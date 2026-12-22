@@ -124,6 +124,7 @@ impl Contract {
             if arity != 0 {
                 return Err(unsupported(&eff));
             }
+            let name = Arc::<str>::from(name);
             result
                 .fixed
                 .extend(effects.keys(parent).map(|(_, op)| Operation {
