@@ -1,0 +1,164 @@
+// Covariance estimators and simultaneous inference for mean vectors.
+use std::stats::*
+use std::stats::dist::{*, f_upper_quantile}
+use std::stats::matrix::{*, inner, difference}
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+
+my empty: list (list float) = []
+my generate n f =
+    my row i = (0..<n).fold [] (\a j -> a+[f i j])
+    (0..<n).fold empty (\a i -> a+[row i])
+
+my diagonal(x: list (list float)) =
+    my (n,p) = matrix_dimensions x
+    if not (p == n): builtin::abort "stats: covariance must be square"
+    my add a j =
+        if x[j][j] < 0.0: builtin::abort "stats: negative variance"
+        for i in 0..<j:
+            my u = x[i][j]
+            my v = x[j][i]
+            my scale = magnitude(u)+magnitude(v)
+            if magnitude(u-v) > 1.0e-12*scale: builtin::abort "stats: asymmetric covariance"
+        a+[x[j][j]]
+    (0..<p).fold [] add
+
+// Population divisor n, as in maximum-likelihood covariance estimation.
+pub empirical_covariance rows =
+    my columns = transpose rows
+    columns.fold empty: \a x -> a+[columns.map: pcovariance x]
+
+pub shrunk_covariance(weight: float, covariance: list (list float)) =
+    my w = probability weight
+    my m = mean: diagonal covariance
+    my entry i j =
+        my target = if i == j: m else: 0.0
+        interpolate_value covariance[i][j] target w
+    generate (builtin::length covariance) entry
+
+pub cov_to_cor(covariance: list (list float)) =
+    my scales = (diagonal covariance).map: \v -> root: positive v
+    my entry i j =
+        my a = scales[i]
+        my b = scales[j]
+        if i == j: 1.0
+        else if a > b: covariance[i][j]/b/a
+        else: covariance[i][j]/a/b
+    generate (builtin::length scales) entry
+
+pub precision_matrix rows = inverse_spd: covariance_matrix rows
+
+pub partial_correlations rows =
+    my r = cov_to_cor: precision_matrix rows
+    my entry i j = if i == j: 1.0 else: -r[i][j]
+    generate (builtin::length r) entry
+
+my clip x = if x > 1.0: 1.0 else if x < 0.0: 0.0 else: x
+my norm_squared(rows: list (list float)) = sum: rows.map: \x -> inner x x
+
+// Ledoit-Wolf numerator. Evaluate squared deviations of the
+// observations' outer products from S to avoid cancellation.
+my squared_distance(x: list float, s: list (list float)) =
+    my p = builtin::length x
+    my row i =
+        my add a j = a+[square(x[i]*x[j]-s[i][j])]
+        sum: (0..<p).fold [] add
+    sum: (0..<p).fold [] (\a i -> a+[row i])
+
+my weight(oracle: bool, zs: list (list float), s: list (list float)) =
+    my n = builtin::length zs
+    my p = builtin::length s
+    my mu = mean: diagonal s
+    my diff i j = if i == j: s[i][i]-mu else: s[i][j]
+    my delta = norm_squared: generate p diff
+    if p == 1: 0.0
+    else if delta == 0.0: if oracle: 1.0 else: 0.0
+    else if oracle: clip: (norm_squared(s)+square(p*mu))/((n+1)*delta)
+    else:
+        my deviations = zs.map: \x -> squared_distance x s
+        clip: (mean deviations / n)/delta
+
+my estimate oracle rows =
+    my columns = transpose rows
+    my centered = columns.fold empty: \a x -> a+[center x]
+    my peak xs = maximum: xs.map magnitude
+    my extent = maximum: centered.map peak
+    my scale = if extent == 0.0: 1.0 else: extent
+    my normalized = centered.fold empty: \a xs -> a+[xs.map: \x -> x/scale]
+    my n = builtin::length rows
+    my entry i j = inner normalized[i] normalized[j] / n
+    my s = generate (builtin::length columns) entry
+    my w = weight oracle (transpose normalized) s
+    my shrunk = shrunk_covariance w s
+    my value i j = (shrunk[i][j]*scale)*scale
+    my result = generate (builtin::length columns) value
+    for row in result: check_values row
+    {location:columns.map mean, covariance:result, shrinkage:w}
+
+pub ledoit_wolf rows = estimate false rows
+pub oas rows = estimate true rows
+
+// The sampling covariance of the mean difference is pooled/effective.
+// Transform T² to F using the residual df before testing the null.
+my hotelling(estimate: list float, contrast: list float, pooled: list (list float),
+             effective: float, residual: int) =
+    my p = builtin::length estimate
+    my denom = residual-p+1
+    if denom < 1: builtin::abort "stats: too few rows for Hotelling test"
+    my factor = factor_spd pooled
+    my t2 = effective * factor.quadratic contrast
+    my ratio = (1.0*denom)/((1.0*residual)*p)
+    my f = t2*ratio
+    my sampling i j = pooled[i][j]/effective
+    {estimate:estimate, covariance:generate p sampling, t_squared:t2, statistic:f,
+     df1:p, df2:denom, p_value:sf (1.0*p) (1.0*denom) f, f_scale:ratio}
+
+pub hotelling_test(target: list float, rows: list (list float)) =
+    my means = column_means rows
+    my n = builtin::length rows
+    my delta = difference means target
+    hotelling means delta (covariance_matrix rows) (1.0*n) (n-1)
+
+pub paired_hotelling(x: list (list float), y: list (list float)) =
+    my n = same_length x y
+    my rows = (0..<n).fold empty (\a i -> a+[difference x[i] y[i]])
+    my (_,p) = matrix_dimensions rows
+    my zero = (0..<p).fold [] (\a _ -> a+[0.0])
+    hotelling_test zero rows
+
+pub two_sample_hotelling(x: list (list float), y: list (list float)) =
+    my n = builtin::length x
+    my m = builtin::length y
+    my delta = difference (column_means x) (column_means y)
+    my a = covariance_matrix x
+    my b = covariance_matrix y
+    my residual = n+m-2
+    my w = (1.0*(m-1))/residual
+    my entry i j = interpolate_value a[i][j] b[i][j] w
+    my pooled = generate (builtin::length delta) entry
+    my effective = (1.0*n)*m/(n+m)
+    hotelling delta delta pooled effective residual
+
+// Project the confidence ellipsoid on the coordinate axes or onto
+// a specified direction. All projections use the same F threshold.
+my critical(level: float, fit) =
+    if not (level > 0.0 and level < 1.0): builtin::abort "stats: invalid interval level"
+    my f = f_upper_quantile (1.0*fit.df1) (1.0*fit.df2) (1.0-level)
+    f/fit.f_scale
+
+pub hotelling_region level fit =
+    my q = critical level fit
+    my mu: list float = fit.estimate
+    my band (lower,upper) i =
+        my width = root(q*fit.covariance[i][i])
+        (lower+[mu[i]-width],upper+[mu[i]+width])
+    my (lo,hi) = (0..<builtin::length mu).fold ([],[]) band
+    {estimate:mu, lower:lo, upper:hi, critical:q}
+
+pub hotelling_contrast level fit (weights: list float) =
+    my size = same_length weights fit.estimate
+    check_values weights
+    my value = inner weights fit.estimate
+    my v = inner weights: matvec fit.covariance weights
+    my width = root(v*critical level fit)
+    {estimate:value, lower:value-width, upper:value+width}

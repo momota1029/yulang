@@ -520,6 +520,26 @@ my high = [8,8,8,8,8,8]
         )
     )
 
+    checks = []
+    compare("rows", "empirical_covariance precision_matrix partial_correlations ledoit_wolf oas")
+    compare("s", "shrunk_covariance", "0.25")
+    compare("s", "cov_to_cor")
+    compare("rows", "hotelling_test", "[1,3]")
+    compare("rows", "paired_hotelling two_sample_hotelling", after="more")
+    compare("fit", "hotelling_region", "0.95")
+    compare("fit", "hotelling_contrast", "0.95", "[1,-1]")
+    batches.append(
+        (
+            """
+my rows = [[1,2],[3,3],[2,6],[5,4],[7,8],[0,4]]
+my more = [[1,3],[3,4],[2,3],[3,6],[5,8],[1,4]]
+my s = empirical_covariance rows
+my fit = hotelling_test [1,3] rows
+""",
+            checks,
+        )
+    )
+
     return batches
 
 

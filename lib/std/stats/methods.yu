@@ -5,6 +5,7 @@ use std::stats::adjust::*
 use std::stats::bayes::*
 use std::stats::classification::*
 use std::stats::cluster::*
+use std::stats::covariance::*
 use std::stats::cox::*
 use std::stats::diagnostics::*
 use std::stats::distance::*
@@ -626,3 +627,19 @@ pub role ModelTraining 'rows:
     pub rows.interval_report level lower upper = interval_report level rows lower upper
 
 impl ModelTraining 'rows
+
+pub role CovarianceAnalysis 'data:
+    pub data.empirical_covariance = empirical_covariance data
+    pub data.shrunk_covariance weight = shrunk_covariance weight data
+    pub data.cov_to_cor = cov_to_cor data
+    pub data.precision_matrix = precision_matrix data
+    pub data.partial_correlations = partial_correlations data
+    pub data.ledoit_wolf = ledoit_wolf data
+    pub data.oas = oas data
+    pub data.hotelling_test target = hotelling_test target data
+    pub data.paired_hotelling other = paired_hotelling data other
+    pub data.two_sample_hotelling other = two_sample_hotelling data other
+    pub data.hotelling_region level = hotelling_region level data
+    pub data.hotelling_contrast level weights = hotelling_contrast level data weights
+
+impl CovarianceAnalysis 'data

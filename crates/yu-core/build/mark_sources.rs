@@ -24,6 +24,7 @@ scripts! {
     StatsClassification => "stats/classification.yu",
     StatsCluster => "stats/cluster.yu",
     StatsCounts => "stats/counts.yu",
+    StatsCovariance => "stats/covariance.yu",
     StatsCox => "stats/cox.yu",
     StatsDiagnostics => "stats/diagnostics.yu",
     StatsDist => "stats/dist.yu",

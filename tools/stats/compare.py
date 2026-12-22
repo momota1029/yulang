@@ -14,6 +14,7 @@ from check_bayes import conjugate, vectors
 from check_classification import classifiers, curves, iris
 from check_clusters import cluster_scores, distances, hierarchy
 from check_columns import randomized, resampling, summaries
+from check_covariance import correlations, hotelling, shrinkage
 from check_cox import cox_lung, cox_r, matrices, phreg
 from check_distributions import (
     boundaries,
@@ -76,6 +77,7 @@ def main():
         curves(suite)
         classifiers(suite)
         cluster_scores(suite)
+        shrinkage(suite)
         if args.r:
             iris(suite)
     distributions(suite, args.r)
@@ -92,8 +94,10 @@ def main():
     exact_tests(suite)
     models(suite, args.r)
     matrices(suite)
+    correlations(suite)
     if args.statsmodels:
         phreg(suite)
+        hotelling(suite)
     diagnostics(suite, args.r, args.statsmodels)
     reports(suite, args.r)
     resampling(suite)

@@ -87,6 +87,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [ブートストラップ区間と並べ替え検定](resampling.md) ― `sample`、`resampling`
 - [生存曲線・制限平均生存時間・競合リスク](survival.md) ― `survival`
 - [Cox 比例ハザード回帰と正定値行列の計算](cox.md) ― `cox`、`matrix`
+- [共分散の縮小推定・偏相関・Hotelling の検定](covariance.md) ― `covariance`
 - [検出力・標本数・非心分布](power.md) ― `power`、`noncentral`
 
 ## Python や R の処理を探す
@@ -121,6 +122,7 @@ target/release/yulang run examples/stats/multivariate.yu
 target/release/yulang run examples/stats/clustering.yu
 target/release/yulang run examples/stats/survival.yu
 target/release/yulang run examples/stats/cox.yu
+target/release/yulang run examples/stats/covariance.yu
 target/release/yulang run examples/stats/power.yu
 target/release/yulang run examples/stats/cross_validation.yu
 target/release/yulang run examples/stats/time_series.yu
@@ -147,6 +149,7 @@ target/release/yulang run examples/stats/fit.yu
 | [クラスタの作成と評価](clustering.yu) | 行列から群を作って分割を比較する。自作の停車駅の型でも同じ処理を使う |
 | [生存時間](survival.yu) | 同じ時刻にイベントと打ち切りがあるときのリスク集合を調べる |
 | [Cox 回帰](cox.yu) | 説明変数の差に対するハザード比、予測した生存曲線と順位の一致度を求める |
+| [平均ベクトルと共分散](covariance.yu) | 同時信頼区間と説明変数が多い場合の縮小推定を使う |
 | [検出力と標本数](power.yu) | 2 群の割付を 1 対 1 から 1 対 2 に変え、80% の検出力を得る件数を比べる |
 | [3 分割交差検証](cross_validation.yu) | 群名をダミー変数に変換し、各観測を一度ずつ評価用に回す |
 | [時系列の予測](time_series.yu) | 自己回帰による 4 期先までの予測を過去 4 期の繰り返しと比べ、残差の自己相関を調べる |

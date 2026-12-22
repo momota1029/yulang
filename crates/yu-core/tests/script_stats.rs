@@ -12,6 +12,8 @@ mod bayes;
 mod classification;
 #[path = "script_stats/clustering.rs"]
 mod clustering;
+#[path = "script_stats/covariance.rs"]
+mod covariance;
 #[path = "script_stats/cox.rs"]
 mod cox;
 #[path = "script_stats/effects.rs"]

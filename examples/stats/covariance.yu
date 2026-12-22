@@ -1,0 +1,14 @@
+use std::stats::methods::*
+
+my rows = [[1,2],[3,3],[2,6],[5,4],[7,8],[0,4]]
+my fit = rows.hotelling_test [1,3]
+say (fit.t_squared, fit.statistic, fit.p_value)
+say: fit.hotelling_region 0.95
+say: fit.hotelling_contrast 0.95 [1,-1]
+
+// Four features but only three rows. Use a regularized covariance
+// estimate for distances. This is separate from the F test above.
+my wide = [[1,2,3,4],[0,2,1,4],[2,4,3,2]]
+my estimate = wide.ledoit_wolf
+say (estimate.shrinkage, wide.oas.shrinkage)
+say: wide.mahalanobis estimate.location estimate.covariance

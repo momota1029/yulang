@@ -2810,6 +2810,14 @@ run_cmd do
 #print axioms Yulang.Statistics.Prediction.restore
 #print axioms Yulang.Statistics.Prediction.rank
 #print axioms Yulang.Statistics.Prediction.covered
+#print axioms Yulang.Statistics.Covariance.combine
+#print axioms Yulang.Statistics.Covariance.trace
+#print axioms Yulang.Statistics.Covariance.deviation
+#print axioms Yulang.Statistics.Covariance.oas
+#print axioms Yulang.Statistics.Covariance.pool
+#print axioms Yulang.Statistics.Covariance.effectiveSize
+#print axioms Yulang.Statistics.Covariance.oneDimension
+#print axioms Yulang.Statistics.Covariance.region
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect
