@@ -5,6 +5,8 @@ use super::*;
 
 #[derive(Default)]
 pub(in super::super) struct Stack {
+    pub(super) reals: real::Slots,
+    pub(in super::super) plans: usize,
     pub(super) frames: Vec<Frame>,
     pub(super) captures: Vec<Word>,
     pub(in super::super) calls: usize,
@@ -23,6 +25,31 @@ impl Stack {
         self.captures.clear();
         self.calls = 0;
         self.tails = 0;
+        self.plans = 0;
+    }
+
+    pub(super) fn real<'a, const TRACE: bool>(
+        &mut self,
+        p: &Program,
+        f: &'a Function,
+        args: &[Word],
+        nested: bool,
+    ) -> Option<&'a real::Plan> {
+        for (i, &arg) in args.iter().enumerate() {
+            let Word::Float(bits) = arg else { return None };
+            self.reals[i] = bits;
+        }
+        let plan = real::Plan::get(p, f)?;
+        if nested && plan.tuple {
+            return None;
+        }
+        plan.evaluate(&mut self.reals, f.arity);
+        if TRACE {
+            self.calls += plan.calls;
+            self.tails += plan.tails;
+            self.plans += 1;
+        }
+        Some(plan)
     }
 }
 
@@ -105,12 +132,16 @@ impl Body<'_> {
             actuals[i] = self.read(locals, stack, src)?.result()?;
         }
         let base = frame.base + dest as usize;
-        stack.frames.push(frame);
         if TRACE {
             stack.calls += 1;
             stack.tails += usize::from(tail);
         }
         words.truncate(base);
+        if let Some(plan) = stack.real::<TRACE>(self.p, f, &actuals[..f.arity], true) {
+            words.push(Word::Float(stack.reals[plan.outputs[0] as usize]));
+            return Some((frame.base, frame.pc));
+        }
+        stack.frames.push(frame);
         words.push(target);
         words.extend_from_slice(&actuals[..f.arity]);
         Some((base, f.pc))

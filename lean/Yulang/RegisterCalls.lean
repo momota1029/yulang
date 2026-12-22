@@ -442,6 +442,15 @@ theorem local_capture (saved env later : List α) (i : Nat) (live : i < env.leng
   · rw [List.append_assoc, read_saved, List.getElem?_append_left live]
   · exact List.take_left
 
+-- Name an arithmetic result once. An operand denotes an earlier
+-- value, even when the original expression used the same place twice.
+theorem operand_numbering (op : α → α → α) (values : List α) (left right : Nat)
+    (l : left < values.length) (r : right < values.length) (later : List α) :
+    (values ++ (op values[left] values[right] :: later))[values.length]? =
+      some (op values[left] values[right]) := by
+  rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+  rfl
+
 -- Renumbering local registers during expansion leaves the suspended
 -- caller below the active window untouched.
 theorem expand_window (expand : small → exact) (caller : List exact)

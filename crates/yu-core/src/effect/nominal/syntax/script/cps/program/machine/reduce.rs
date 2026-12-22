@@ -54,6 +54,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             };
             if TRACE {
                 self.report.nested_numeric += self.numeric_stack.calls;
+                self.report.real_plans += self.numeric_stack.plans;
                 self.report.numeric_calls += self.numeric_stack.calls;
                 self.report.calls += self.numeric_stack.calls;
                 self.report.tails += self.numeric_stack.tails;

@@ -454,6 +454,7 @@ impl Compiler<'_> {
             charged: false,
             strict: None,
             numeric: false,
+            real: Default::default(),
             depth: Depth::Closed,
             group: 0,
             erased: 0,

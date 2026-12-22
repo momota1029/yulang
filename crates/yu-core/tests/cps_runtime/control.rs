@@ -452,3 +452,38 @@ say: fold 5"#,
     );
     assert_eq!((t.reduced, t.nested_numeric), (3, 3));
 }
+
+#[test]
+fn numbered_arithmetic_is_guarded_by_the_actual_representation() {
+    let t = check(
+        r#"my blend x y = (x + y, x - y, x*y, x/y)
+say: blend 7.0 2.0
+say: blend 7 2
+say: blend 0.0 0.0
+say: blend (-0.0) 3.0"#,
+        "(9.0, 5.0, 14.0, 3.5)\n(9, 5, 14, 7/2)\n(0.0, 0.0, 0.0, NaN)\n(3.0, -3.0, -0.0, -0.0)\n",
+    );
+    assert_eq!(t.real_plans, 3);
+    let t = check(
+        r#"my compose x y =
+    my g r = (r+x)*0.25
+    g(g(g y))
+say: compose 8.0 4.0
+say: compose 2.0 0.0"#,
+        "2.6875\n0.65625\n",
+    );
+    assert_eq!((t.real_plans, t.nested_numeric), (2, 6));
+    let t = check(
+        r#"my apply x y = (x+y)-x
+say: apply 9007199254740992.0 1.0
+say: apply 9007199254740992 1"#,
+        "0.0\n1\n",
+    );
+    assert_eq!(t.real_plans, 1);
+    let large = format!(
+        "my large x =\n{}    x\nsay: large 1.0",
+        "    my x = x + 1.0\n".repeat(37)
+    );
+    let t = check(&large, "38.0\n");
+    assert_eq!((t.real_plans, t.numeric_calls), (0, 1));
+}

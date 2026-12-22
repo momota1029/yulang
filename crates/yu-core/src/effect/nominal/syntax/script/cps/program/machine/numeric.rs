@@ -54,19 +54,27 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             constants: &self.constants,
             up,
         };
-        match body.run::<TRACE>(&mut self.words, &mut self.numeric_stack, f.pc)? {
+        self.numeric_stack.begin();
+        let result = if let Some(plan) =
+            self.numeric_stack
+                .real::<TRACE>(self.p, f, &self.words[1..], false)
+        {
+            let value = |i: u8| Word::Float(self.numeric_stack.reals[i as usize]);
+            if plan.tuple {
+                let start = self.words.len();
+                self.words.extend(plan.outputs.iter().copied().map(value));
+                ResultSlots::Fields(start)
+            } else {
+                ResultSlots::One(value(plan.outputs[0]))
+            }
+        } else {
+            body.run::<TRACE>(&mut self.words, &mut self.numeric_stack, f.pc)?
+        };
+        match result {
             ResultSlots::One(x) => self.write(dst, x.expand()),
-            ResultSlots::Tuple(fields) => {
-                // Read every component before exposing the first one.
-                let begin = self.words.len();
-                for &src in fields.slice(self.p) {
-                    self.words.push(
-                        body.read(&self.words[..begin], &self.numeric_stack, src)?
-                            .result()?,
-                    );
-                }
+            ResultSlots::Fields(begin) => {
                 let values = self.words[begin..].iter().copied().map(Word::expand);
-                if self.receives(self.pc, dst, fields.count) {
+                if self.receives(self.pc, dst, (self.words.len() - begin) as u32) {
                     self.regs.truncate(self.base + dst as usize);
                     self.regs.extend(values);
                     self.pc += 1;
@@ -83,6 +91,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.report.calls += 1 + self.numeric_stack.calls;
             self.report.numeric_calls += 1 + self.numeric_stack.calls;
             self.report.nested_numeric += self.numeric_stack.calls;
+            self.report.real_plans += self.numeric_stack.plans;
             self.report.tails += usize::from(tail) + self.numeric_stack.tails;
         }
         Some(())
@@ -97,7 +106,7 @@ pub(super) struct Body<'a> {
 
 enum ResultSlots {
     One(Word),
-    Tuple(Args),
+    Fields(usize),
 }
 
 impl Body<'_> {
@@ -111,9 +120,10 @@ impl Body<'_> {
     ) -> Option<Word> {
         words.clear();
         words.extend([Word::Unit, acc, item]);
+        stack.begin();
         match self.run::<TRACE>(words, stack, pc)? {
             ResultSlots::One(x) => Some(x),
-            ResultSlots::Tuple(_) => None,
+            ResultSlots::Fields(_) => None,
         }
     }
 
@@ -133,7 +143,6 @@ impl Body<'_> {
         stack: &mut Stack,
         mut pc: usize,
     ) -> Option<ResultSlots> {
-        stack.begin();
         let mut base = 0;
         loop {
             let read = |x| self.read(&words[base..], stack, x);
@@ -171,7 +180,11 @@ impl Body<'_> {
                     let Product::Tuple(fields) = self.p.products[index as usize] else {
                         return None;
                     };
-                    return Some(ResultSlots::Tuple(fields));
+                    let start = words.len();
+                    for &src in fields.slice(self.p) {
+                        words.push(self.read(&words[..start], stack, src)?.result()?);
+                    }
+                    return Some(ResultSlots::Fields(start));
                 }
                 Instr::Unless(x, to) => {
                     let Word::Bit(b) = read(x)? else { return None };

@@ -13,6 +13,7 @@ mod columns;
 mod compile;
 mod linear;
 mod machine;
+mod real;
 mod terminal;
 mod value;
 
@@ -117,6 +118,8 @@ pub struct Report {
     pub numeric_calls: usize,
     /// Scalar calls already inside another private word window.
     pub nested_numeric: usize,
+    /// Binary64 entries using numbered operands.
+    pub real_plans: usize,
     /// Sequential fold elements evaluated as unboxed transitions.
     pub reduced: usize,
     /// Transfers at the first instruction requiring general values.
@@ -267,6 +270,7 @@ struct Function {
     charged: bool,
     strict: Option<u32>,
     numeric: bool,
+    real: std::sync::OnceLock<Option<Box<real::Plan>>>,
     group: usize,
     depth: Depth,
     erased: u64,
