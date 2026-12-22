@@ -133,3 +133,41 @@ qnorm 17 5 0.5"#,
         ],
     );
 }
+
+#[test]
+fn positive_shape_functions_handle_recurrences_and_extreme_ratios() {
+    // psi(2) = psi(1)+1 and trigamma(1) = pi^2/6.
+    close(
+        r#"use std::stats::special::*
+log_gamma 1
+log_beta 1 1
+digamma 1
+digamma 2 - digamma 1
+trigamma 1
+trigamma 1 - trigamma 2
+log_beta 5.0e-324 2
+log_beta 1.0e308 1.0e308"#,
+        &[
+            0.0,
+            0.0,
+            -0.5772156649015329,
+            1.0,
+            std::f64::consts::PI.powi(2) / 6.0,
+            1.0,
+            744.4400719213812,
+            -1.3862943611198906e308,
+        ],
+    );
+    assert_eq!(
+        roots("use std::stats::special::*\ndigamma 5.0e-324"),
+        ["-inf"]
+    );
+    for call in ["digamma 0", "trigamma (-1)", "log_gamma 0", "log_beta 2 0"] {
+        let source = format!("use std::stats::special::*\n{call}");
+        let r = execute(&source, &mut Vec::new());
+        assert!(
+            matches!(&r,Err(RunError::Abort(msg)) if msg.contains("positive")),
+            "{call}: {r:?}"
+        );
+    }
+}

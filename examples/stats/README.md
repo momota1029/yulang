@@ -386,6 +386,21 @@ say: sbinom 20 0.5 14   // 20 回のうち 15 回以上成功する確率
 カテゴリは 0 から始まり、重みの和を 1 に揃える。ベータ二項の試行数 n は非負の整数。
 超幾何・カテゴリ・ベータ二項の累積確率と分位点の計算には、台の大きさに比例する作業領域を使う。
 
+## 正の引数の特殊関数　`std::stats::special`
+
+`log_gamma a` と `log_beta a b` はガンマ関数とベータ関数の自然対数。
+`digamma a` と `trigamma a` は `log_gamma` の 1 階微分と 2 階微分に対応する。
+引数はいずれも有限の正の値。例えば次の式で `digamma` の漸化式を確認できる。
+
+```yulang
+use std::stats::special::*
+
+say: log_gamma 6
+say: log_beta 2 3
+say: digamma 2 - digamma 1
+say: trigamma 1
+```
+
 ## 分布を値として使う　`std::stats::laws`
 
 引数を先に与えておくと、同じ分布の密度 `pdf` または確率質量 `pmf`、下側確率 `cdf`、

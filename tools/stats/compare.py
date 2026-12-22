@@ -24,6 +24,7 @@ from check_distributions import (
     distributions,
     frozen_laws,
     normal_grid,
+    special_functions,
 )
 from check_effects import comparisons, effects, intervals
 from check_features import features, grouped
@@ -98,6 +99,7 @@ def main():
     inference(suite, args.r)
     empirical(suite, args.r)
     log_gaussian(suite)
+    special_functions(suite)
     normality(suite, args.r, args.r_packages)
     comparisons(suite, args.r, args.statsmodels)
     effects(suite, args.r, args.statsmodels)

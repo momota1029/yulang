@@ -257,3 +257,55 @@ my reversals(xs: list float) =
             atol=0,
             rtol=3e-15,
         )
+
+
+def special_functions(suite):
+    import numpy as np
+    from scipy import special
+
+    xs = np.array(
+        [
+            1e-100,
+            1e-12,
+            0.03,
+            0.1,
+            0.5,
+            1.0,
+            1.4616321449683623,
+            2.0,
+            3.8,
+            11.999,
+            12.0,
+            12.001,
+            100.0,
+            1e3,
+            1e6,
+            1e15,
+            1e30,
+            1e130,
+        ]
+    )
+    x = str(xs.tolist())
+    suite.run(
+        ["::special"],
+        f"my x = {x}",
+        [
+            ("x.map log_gamma", special.gammaln(xs)),
+            ("x.map digamma", special.digamma(xs)),
+            ("x.map trigamma", special.polygamma(1, xs)),
+            ("x.map (log_beta 0.5)", special.betaln(0.5, xs)),
+            ("x.map (log_beta 21)", special.betaln(21, xs)),
+        ],
+    )
+    suite.run(
+        ["::special"],
+        "",
+        [
+            ("log_beta 5.0e-324 2", -math.log(5e-324) - math.log1p(5e-324)),
+            ("log_beta 1.0e308 1.0e308", -(2 * math.log(2.0)) * 1.0e308),
+            ("trigamma 1.0e130", 1.0e-130),
+            ("trigamma 1.0e-100", 1.0e200),
+            ("digamma 1.0e-300", -1.0e300),
+        ],
+        atol=0,
+    )

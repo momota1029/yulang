@@ -3,14 +3,15 @@
 // Formulae: NIST DLMF §§5.11, 8.7, 8.9, 8.17.
 use std::stats::numeric::*
 
-our log_gamma(shape: float) =
+pub log_gamma(shape: float) =
     my $a = positive shape
     my $shift = 0.0
     for _ in 0..<12:
         if not ($a < 12.0): last
         &shift = $shift-ln $a
         &a = $a+1.0
-    $shift + ($a-0.5)*ln($a) - $a + log_sqrt_tau + correction $a
+    if shape == 1.0 or shape == 2.0: 0.0
+    else: $shift + ($a-0.5)*ln($a) - $a + log_sqrt_tau + correction $a
 
 my log_sqrt_tau = 0.9189385332046727
 my correction(x: float) =
@@ -19,23 +20,30 @@ my correction(x: float) =
     my b = 1.0/1260.0+u*(u*a-1.0/1680.0)
     (1.0/12.0+u*(u*b-1.0/360.0))/x
 
+my ratio_increment(x: float, y: float) =
+    my ratio = y/x
+    if finite ratio: log1p ratio else: ln y - ln x
+
 // Shift first, then cancel large terms analytically (e.g. df/2 vs 1/2).
-our log_beta(a: float, b: float) =
+pub log_beta(a: float, b: float) =
     my $x = positive a
     my $y = positive b
     my $shift = 0.0
     for _ in 0..<12:
         if not ($x < 12.0): last
-        &shift = $shift+log1p($y/$x)
+        &shift = $shift+ratio_increment($x,$y)
         &x = $x+1.0
     for _ in 0..<12:
         if not ($y < 12.0): last
-        &shift = $shift+log1p($x/$y)
+        &shift = $shift+ratio_increment($y,$x)
         &y = $y+1.0
     my s = $x+$y
     my rest = correction $x + correction $y - correction s
     my terms = ($x-0.5)*log1p($y/$x)+($y-0.5)*log1p($x/$y)
-    $shift+log_sqrt_tau-0.5*ln(s)-terms+rest
+    my log_total = if finite s: ln s else: ln($x)+log1p($y/$x)
+    if a == 1.0: -ln b
+    else if b == 1.0: -ln a
+    else: $shift+log_sqrt_tau-0.5*log_total-terms+rest
 
 my protect(x: float) =
     if magnitude x > 1.0e-280: x
@@ -195,3 +203,37 @@ my score_far = [
     0.0006863245090063779, -0.0065437261856651115, -0.02305099385876402,
     1.3976896366877756
 ]
+
+// DLMF 5.11 and 5.15. Form log(x)-psi(x) without subtracting
+// nearly equal values at large shape. Keep the 1/(2x) term last.
+our psi_gap(x: float) =
+    my $a = positive x
+    my $correction = 0.0
+    for _ in 0..<12:
+        if not ($a < 12.0): last
+        my reciprocal = 1.0/$a
+        if not finite reciprocal:
+            &correction = reciprocal
+            last
+        &correction = $correction+(reciprocal-log1p reciprocal)
+        &a = $a+1.0
+    my w = 1.0/$a
+    my u = w*w
+    my end = 1.0/132.0-u*(691.0/32760.0-u/12.0)
+    my mid = 1.0/252.0-u*(1.0/240.0-u*end)
+    $correction+0.5*w+u*(1.0/12.0-u*(1.0/120.0-u*mid))
+
+pub digamma(x: float) = ln(positive x)-psi_gap x
+
+pub trigamma(x: float) =
+    my $a = positive x
+    my $shift = 0.0
+    for _ in 0..<12:
+        if not ($a < 12.0): last
+        &shift = $shift+1.0/($a*$a)
+        &a = $a+1.0
+    my w = 1.0/$a
+    my u = w*w
+    my end = 5.0/66.0-u*(691.0/2730.0-u*7.0/6.0)
+    my mid = 1.0/42.0-u*(1.0/30.0-u*end)
+    $shift+w+0.5*u+w*u*(1.0/6.0-u*(1.0/30.0-u*mid))

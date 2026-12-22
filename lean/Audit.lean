@@ -2841,6 +2841,9 @@ run_cmd do
 #print axioms Yulang.Statistics.Normality.residual
 #print axioms Yulang.Statistics.Normality.triple
 #print axioms Yulang.Statistics.Normality.reflected
+#print axioms Yulang.Statistics.Special.gap
+#print axioms Yulang.Statistics.Special.beta
+#print axioms Yulang.Statistics.Special.normalization
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect
