@@ -373,6 +373,71 @@ theorem step (check : Input → Result) (matchesInput : Input → Input → Bool
 
 end CheckedPrefix
 
+/-!
+The disk entry is one closed, checked input. Input includes the compiler
+and the ordered resolution of *all* sources. A miss can select a different
+machine or a diagnostic. In particular a run with a post-execution check
+does not supply an image. The host is an argument to dispatch, never part
+of the record. No assumption is made about success of the execution.
+-/
+namespace CheckedImage
+
+variable {Input Image Other Host Answer : Type} [DecidableEq Input]
+
+structure Record (Input Image : Type) where
+  input : Input
+  image : Image
+
+def Valid (check : Input → Except Other Image) (record : Option (Record Input Image)) : Prop :=
+  ∀ r, record = some r → check r.input = .ok r.image
+
+def publish (check : Input → Except Other Image) (previous : Option (Record Input Image))
+    (examined saved : Input) : Option (Record Input Image) :=
+  if examined = saved then
+    match check examined with
+    | .ok image => some ⟨examined, image⟩
+    | .error _ => previous
+  else previous
+
+theorem publish_valid (check : Input → Except Other Image)
+    (previous : Option (Record Input Image)) (valid : Valid check previous)
+    (examined saved : Input) :
+    Valid check (publish check previous examined saved) ∧
+      (examined ≠ saved → publish check previous examined saved = previous) := by
+  by_cases h : examined = saved
+  · simp only [publish, ite_eq_left h]
+    constructor
+    · cases e : check examined with
+      | error => exact valid
+      | ok image =>
+        intro r hr
+        cases hr
+        exact e
+    · exact fun ne => (ne h).elim
+  · simp [publish, h, valid]
+
+def choose (check : Input → Except Other Image) (record : Option (Record Input Image))
+    (current : Input) : Except Other Image :=
+  match record with
+  | some r => if r.input = current then .ok r.image else check current
+  | none => check current
+
+-- Even if a different valid generation has replaced the one originally
+-- written, a reader needs only the single generation it obtained.
+theorem dispatch_exact (check : Input → Except Other Image)
+    (record : Option (Record Input Image)) (valid : Valid check record)
+    (dispatch : Except Other Image → Host → Answer) (current : Input) (host : Host) :
+    dispatch (choose check record current) host = dispatch (check current) host := by
+  cases record with
+  | none => rfl
+  | some r =>
+    by_cases h : r.input = current
+    · subst current
+      simp [choose, valid r rfl]
+    · simp [choose, h]
+
+end CheckedImage
+
 namespace Examples
 
 def chainDependencies : Dependencies
