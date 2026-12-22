@@ -305,6 +305,9 @@ impl Setting {
             _ => (size, size * 6 / 5),
         }
     }
+    pub(super) fn marker_raise(self) -> f32 {
+        if self.spacing.depth > 1 { 1.5 } else { 1.25 }
+    }
     pub(super) fn indent(self) -> f32 {
         2. * f32::from(self.spacing.depth.max(1))
     }

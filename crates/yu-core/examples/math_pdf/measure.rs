@@ -51,6 +51,8 @@ pub struct Glyph {
     ink: [i32; 2],
 }
 
+#[path = "measure/newtx.rs"]
+mod newtx;
 #[path = "measure/script.rs"]
 mod script;
 #[path = "measure/tex_metrics.rs"]
@@ -485,6 +487,9 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             };
             // Store one bank of optical designs per character. Each script
             // slot first points at its level, then back to the same bank.
+            // The word before the three level indices can point to
+            // companion glyphs using newtxmath's three optical designs.
+            directory.push(-1);
             let bank = tex + directory.len() as i32;
             directory.extend([0, 1, 2]);
             for level in 0..3 {

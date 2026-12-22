@@ -323,16 +323,12 @@ pub(super) fn reflow<'a>(
                 let first_in_run = shaped.glyphs.items.len();
                 shaped.append(run, &mut shapers[run.face], i, at..stop, &p.text, dims[k].0)?;
                 if p.composition.enabled
-                    && !p.composition.xe
                     && matches!(run.content, Content::Text)
+                    && (!p.composition.xe
+                        || p.slide_format.is_some_and(|s| s.symbol)
+                            && p.text[at..stop].starts_with('▶'))
                 {
-                    super::latin::advances(
-                        p,
-                        &mut shaped.glyphs,
-                        first_in_run,
-                        run.face,
-                        dims[k].0,
-                    )?;
+                    super::latin::advances(p, &mut shaped.glyphs, first_in_run, &run, dims[k].0)?;
                 }
                 shaped.owners.resize(shaped.glyphs.items.len(), k);
                 at = stop;

@@ -243,13 +243,34 @@ my tex_word(s: str) =
         my (found,_,_) = builtin::str_partition "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" ch
         if not found: &ok = false
     $ok
+// The default newtxmath size declarations are distinct from fontmath.ltx.
+my newtx_points(pt: int, level: int) =
+    if pt < 7500: 5500
+    else if pt < 8500: if level == 1: 6000 else: 5500
+    else if pt < 9500: if level == 1: 6600 else: 5500
+    else if pt < 10500: if level == 1: 7300 else: 5500
+    else if pt < 11500: if level == 1: 8000 else: 6100
+    else if pt < 13200: if level == 1: 8800 else: 6600
+    else if pt < 15800: if level == 1: 10500 else: 7900
+    else if pt < 19000: if level == 1: 12500 else: 9400
+    else if pt < 23000: if level == 1: 16100 else: 11400
+    else: if level == 1: 18200 else: 13700
 my em_at(f: metrics, level: int) =
     if level < 2: 1000
     else if f.tex and f.design > 0:
-        my pt = tex_points f.design: level-1
+        my pt = if f.alphabet == "newtx": newtx_points f.design (level-1)
+            else: tex_points f.design (level-1)
         std::int::div(pt*1000 + half f.design, f.design)
     else: data[f.offset + (if level == 2: 6 else: 7)]
 my stack_info(f: metrics) = data[f.offset+data[f.offset+18]-4]
+my newtx_slot(f: metrics, level: int, base: int) =
+    my tex = f.offset + data[f.offset+data[f.offset+18]-5]
+    my entry = data[tex+1+base]
+    my first = if entry > 0: data[f.offset+entry-1] else: (-1)
+    if first < 0: (-1)
+    else:
+        my pt = if level < 2: f.design else: newtx_points f.design (level-1)
+        first + (if pt < 6300: 2 else if pt < 8600: 1 else: 0)
 my token(f: metrics, level, tag: str, s: str) =
     my size = em_at f level
     my text = if tag == "mi" and s.len == 1:
@@ -260,7 +281,11 @@ my token(f: metrics, level, tag: str, s: str) =
         my ch = std::text::str::index_range_raw text i: i+1
         my base = find_slot ch
         my slot = if level < 2: base else: data[f.offset+stack_info(f)+6+2*base+level-2]
-        my next = glyph f size slot
+        my alt = if f.alphabet == "newtx": newtx_slot f level base else: (-1)
+        my next = if alt < 0: glyph f size slot else:
+            my b = glyph f size alt
+            my italic = metric f size: data[f.offset+18]+4*alt+3
+            box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-2)-italic}
         my old = $out
         &out = if i == 0: next else: beside old 0 next
     $out
@@ -1008,7 +1033,7 @@ my slide_token(f: metrics, level, tag: str, text: str) =
         my gap = math_gap f level "punct" "ord"
         beside (beside dot gap dot) gap dot
     else:
-        my entry = if not (f.alphabet == "slide") and tag == "mi" and text.len == 1:
+        my entry = if not (f.alphabet == "slide" or f.alphabet == "newtx") and tag == "mi" and text.len == 1:
             my pt = tex_points f.design: maximum 0 (level-1)
             my serif = f.alphabet == "ipa-serifmath" or f.alphabet == "ja-latin-serifmath"
             my design = if serif: optical_design pt else: ""
@@ -2356,6 +2381,7 @@ my design_scale(tag: str) =
         ["slide-v1",face,.._] ->
             if face == "ipa-sansmath" or face == "ja-latin-sansmath": face
             else if face == "ipa-serifmath" or face == "ja-latin-serifmath": face
+            else if face == "ipa-newtx" or face == "ja-latin-newtx" or face == "ja-newtx": "newtx"
             else: "slide"
         _ -> ""
     (real, scale_value tag " optical=" real, alphabet)

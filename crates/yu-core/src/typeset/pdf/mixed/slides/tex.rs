@@ -43,6 +43,9 @@ impl Format {
     pub(in super::super) fn themed(&self) -> bool {
         self.flow.is_some()
     }
+    pub(in super::super) fn marker_raise(&self) -> f32 {
+        self.flow.map_or(1.25, flow::Setting::marker_raise)
+    }
 }
 
 impl Paragraph {
@@ -68,8 +71,9 @@ impl Paragraph {
         let font = match fields.next().ok_or("missing slide face")? {
             // The formula engine has already shaped the Latin variables.
             // The prose and punctuation still use the same Japanese faces.
-            "ipa-sansmath" | "ipa-serifmath" => "ipa",
-            "ja-latin-sansmath" | "ja-latin-serifmath" => "ja-latin",
+            "ipa-sansmath" | "ipa-serifmath" | "ipa-newtx" => "ipa",
+            "ja-latin-sansmath" | "ja-latin-serifmath" | "ja-latin-newtx" => "ja-latin",
+            "ja-newtx" => "ja",
             other => other,
         };
         let mut number = || {
@@ -201,7 +205,9 @@ impl Paragraph {
             .is_some_and(|s| s.parse::<u16>().is_ok());
         let item = bullet || numbered;
         let marker_len = marker.len();
-        let symbol = fonts.symbols.filter(|_| bullet && style.stock.is_some());
+        let symbol = fonts
+            .symbols
+            .filter(|_| bullet && (style.stock.is_some() || style.themed()));
         style.symbol = symbol.is_some();
         let title = first && zone.boxed();
         let pt = if title {

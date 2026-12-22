@@ -55,11 +55,15 @@ jsclasses の見出しは本文や数式のフォントを変えずに拡大す�
 
 ## 寸法表の再生成
 
-`metrics.py` は TeX Live の `kpsewhich` を使って Computer Modern の TFM を読み、数式と欧文の寸法表を再生成する。通常のビルドには生成済みの表を使う。検算する場合は出力先を分けられる。
+`metrics.py` は TeX Live の `kpsewhich` を使って Computer Modern と newtx の TFM を読み、数式と欧文の寸法表を再生成する。newtx の検算には `ntxmi`、`ntxsy`（いずれも本文・7pt・5pt 用）と `ntxmia` が必要になる。通常のビルドには生成済みの表を使う。
+
+Beamer の `-newtx` 指定では欧文・ギリシャ文字と一部の記号に newtxmath の寸法を使う。字形は STIX Two Math なので、輪郭や対応外の記号まで同じになるわけではない。STIX Two Math を利用できない場合は通常の数式書体で組む。
+
+検算する場合は出力先を分けられる。
 
 ```sh
 python3 -B tools/tex-layout/metrics.py target/tex-tables
-for f in examples/math_pdf/measure/tex_metrics.rs src/typeset/pdf/mixed/latin/widths.rs
+for f in examples/math_pdf/measure/tex_metrics.rs examples/math_pdf/measure/newtx.rs src/typeset/pdf/mixed/latin/widths.rs
 do
     cmp "target/tex-tables/$f" "crates/yu-core/$f"
 done

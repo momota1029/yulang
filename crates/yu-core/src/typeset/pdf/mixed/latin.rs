@@ -90,12 +90,15 @@ pub(super) fn advances(
     p: &Paragraph,
     g: &mut Glyphs,
     first: usize,
-    slot: usize,
+    run: &super::Run,
     em: f64,
 ) -> Result<(), Error> {
+    let slot = run.face;
     let face = metric_face(p, slot);
-    let bullet = first == 0 && p.slide_format.is_some_and(|f| f.symbol);
-    if face.is_none() && !bullet {
+    let marker = p
+        .slide_format
+        .filter(|f| f.symbol && p.text[run.start..].starts_with('▶'));
+    if face.is_none() && marker.is_none() {
         return Ok(());
     }
     let origin = g.position(first);
@@ -106,10 +109,14 @@ pub(super) fn advances(
         let adjacent = i + 1 < g.items.len() && g.items[i + 1].text_range == range
             || i > first && g.items[i - 1].text_range == range;
         let mut advance = f64::from(g.items[i].x_advance);
-        if bullet && i == 0 {
-            // beamerinnerthemedefault raises the AMS triangle by 1.25pt.
-            if let Some(size) = p.runs[0].size {
-                g.items[i].y_offset += 1.25 * (72. / 72.27) / size;
+        if let Some(style) = marker
+            && text == "▶"
+            && p.text[..range.start].trim().is_empty()
+        {
+            // beamerinnerthemedefault raises the AMS marker by 1.25pt,
+            // and by 1.5pt for subitems.
+            if let Some(size) = run.size {
+                g.items[i].y_offset += style.marker_raise() * (72. / 72.27) / size;
             }
             advance = 7. / 9.;
         } else if !adjacent
