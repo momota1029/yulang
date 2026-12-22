@@ -1482,7 +1482,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
         now: Id,
         block: Option<&Node>,
     ) -> Option<Id> {
-        let mut env = self.params.clone();
+        // Expression-only blocks share all incoming names. Detach
+        // only when a binding extends the scope for later statements.
+        let mut env = std::borrow::Cow::Borrowed(self.params);
         let mut result = None;
         let mut now = now;
         while let Some(stmt) = statements.next() {
@@ -1498,7 +1500,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     for _ in 1..group.functions.len() {
                         statements.next()?;
                     }
-                    self.local_functions(&mut env, &group)?;
+                    self.local_functions(env.to_mut(), &group)?;
                     self.g.local_groups.push((item, group));
                     result = None;
                     continue;
@@ -1514,7 +1516,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     Ok(Some((pat, rhs, marker))) => {
                         let track = self.in_arm && self.g.begin_lambda();
                         let latent = self.g.row();
-                        let mut inner = env.clone();
+                        let mut inner = env.as_ref().clone();
                         let mut defaults = Vec::new();
                         let input = match bind_parameter(
                             self.d,
@@ -1544,7 +1546,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     }
                     Ok(None) => (),
                 }
-                self.local_value(&mut env, &item, &mut now)?;
+                self.local_value(env.to_mut(), &item, &mut now)?;
                 result = None;
             } else if !self.schedule.shape_only || statements.peek().is_none() {
                 // Discarded statements can have opaque effects, e.g. host

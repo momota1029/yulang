@@ -737,10 +737,8 @@ impl Driver<'_> {
         let pattern = one(&head, K::Pattern)?;
         let mut parts = pattern.children().peekable();
         let mut id = parts.next().ok_or_else(|| unsupported(&pattern))?;
-        if owner.is_none()
-            && !super::super::modules::function(node)
-            && let Some(shape) = scalar_initializer_alias(&pattern)
-        {
+        let initializer_aliases = owner.is_none() && !super::super::modules::function(node);
+        if initializer_aliases && let Some(shape) = scalar_initializer_alias(&pattern) {
             id = shape.head;
         } else {
             // Parentheses allow keyword spellings in a function head, e.g. (mod).
@@ -778,9 +776,9 @@ impl Driver<'_> {
         } else {
             None
         };
-        let initializer_aliases = receiver.is_none() && !super::super::modules::function(node);
         let mut params = Vec::new();
         let mut bound = std::collections::HashSet::new();
+        let mut stage = std::collections::HashSet::new();
         if let Some(r) = &receiver {
             bound.insert(r.name.clone());
         }
@@ -792,7 +790,6 @@ impl Driver<'_> {
                 K::PatternCallTail | K::PatternMlApplicationTail => {
                     // A written argument group has a single binder path.
                     // Separate stages retain lexical shadowing.
-                    let mut stage = std::collections::HashSet::new();
                     for pat in part.children() {
                         binders::extend_with_defaults(&pat, &mut stage, |rhs, earlier| {
                             reads.scan(rhs, &name, &|key| {
@@ -812,7 +809,13 @@ impl Driver<'_> {
                         }
                         params.push(param);
                     }
-                    bound.extend(stage);
+                    // The first stage already owns the complete set.
+                    // Keep later stages separate until defaults are read.
+                    if bound.is_empty() {
+                        std::mem::swap(&mut bound, &mut stage);
+                    } else {
+                        bound.extend(stage.drain());
+                    }
                 }
                 K::PatternAliasTail if initializer_aliases => (),
                 K::PatternTypeAnnotation => {
