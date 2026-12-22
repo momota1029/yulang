@@ -92,6 +92,10 @@ fn categorical_regression_rejects_bad_levels_counts_and_separated_responses() {
             "x.grouped_multinomial 10 [1,2] [[1,2],[0,0],[1,2]]",
             "empty category row",
         ),
+        (
+            "x.grouped_multinomial 10 [1,2] [[4503599627370496,0],[0,4503599627370496],[1,0]]",
+            "category total exceeds",
+        ),
         ("x.ordinal_logit 90 [1,2] [1,1,2]", "complete separation"),
         (
             "x.multinomial_logit 90 [1,2] [1,1,2]",
@@ -108,4 +112,19 @@ fn categorical_regression_rejects_bad_levels_counts_and_separated_responses() {
             "{call}: {result:?}"
         );
     }
+}
+
+#[test]
+fn adding_empirical_probabilities_does_not_erase_the_last_observation() {
+    // The first two frequencies sum to one in binary64. The rightmost
+    // category still has one observation, giving a finite cut.
+    let source = r#"use std::stats::categorical::*
+my n = 9007199254740991
+my counts = [[4683929878908585,4323269375832405,1]]
+my a = grouped_ordinal_logit 60 [1,2,3] [[]] counts
+my b = grouped_ordinal_probit 60 [1,2,3] [[]] counts
+a.coefficients[1]
+a.fitted[0][2]*n
+b.fitted[0][2]*n"#;
+    close(source, &[9007199254740990f64.ln(), 1., 1.]);
 }

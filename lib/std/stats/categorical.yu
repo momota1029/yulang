@@ -63,7 +63,7 @@ my prepare levels (rows: list (list float)) (counts: list (list int)) =
     my (x,origin,scale) = scaled_design 0.0 rows
     my p = builtin::length scale
     my full_rank = solve_system: qr_update (blank_system p) (x.map: \row -> row+[0.0])
-    my $totals = zeros k
+    my $totals = (0..<k).fold [] (\a _ -> a+[0])
     my $sizes: list float = []
     my $n = 0
     for row in counts:
@@ -75,9 +75,10 @@ my prepare levels (rows: list (list float)) (counts: list (list int)) =
             &totals[j] = $totals[j]+row[j]
         if $size < 1: builtin::abort "stats: empty category row"
         &n = $n+$size
+        if $n > 9007199254740992: builtin::abort "stats: category total exceeds 2^53"
         &sizes = $sizes+[1.0*$size]
     for total in $totals:
-        if total == 0.0: builtin::abort "stats: unobserved category"
+        if total == 0: builtin::abort "stats: unobserved category"
     {n:$n,m:m,k:k,p:p,levels:levels,counts:counts,totals:$totals,sizes:$sizes,
      x:x,origin:origin,scale:scale}
 
@@ -276,13 +277,19 @@ my restore_ordinal data theta =
     my offset = if d == 0: 0.0 else: inner slopes data.origin
     (d..<builtin::length theta).fold slopes: \a j -> a+[theta[j]+offset]
 
+// Add integer counts before division. A sum of probabilities can round
+// to one even when a category on the right has an observation.
 my initial_cuts probit data =
-    my $cum = 0.0
+    my $cum = 0
     my $previous = 0.0
     my $initial = zeros: data.p-1
     for j in 0..<(data.k-1):
-        &cum = $cum+data.totals[j]/data.n
-        my q = if probit: qnorm 0 1 $cum else: qlogis 0 1 $cum
+        &cum = $cum+data.totals[j]
+        my right = data.n-$cum
+        my upper = right < $cum
+        my p: float = (if upper: right else: $cum)/data.n
+        my cut = if probit: qnorm 0 1 p else: qlogis 0 1 p
+        my q = if upper: -cut else: cut
         &initial = $initial+[if j == 0: q else: ln(q-$previous)]
         &previous = q
     $initial

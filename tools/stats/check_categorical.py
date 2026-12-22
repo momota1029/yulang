@@ -92,6 +92,27 @@ def reference(name, k):
 
 
 def categorical_models(suite):
+    # For a saturated single row the fitted frequencies are empirical.
+    # Add the counts in integers so the last probability is still positive.
+    counts = np.array([4683929878908585, 4323269375832405, 1])
+    n = int(counts.sum())
+    for line in [counts, counts[::-1]]:
+        probs = line / n
+        for call, law in [
+            ("grouped_ordinal_logit", stats.logistic),
+            ("grouped_ordinal_probit", stats.norm),
+        ]:
+            suite.run(
+                ["::categorical"],
+                f"my m = {call} 60 [1,2,3] [[]] [{line.tolist()}]",
+                [
+                    ("m.coefficients", [law.ppf(probs[0]), law.isf(probs[-1])]),
+                    ("m.fitted[0]", probs),
+                ],
+                atol=0,
+                rtol=1e-11,
+            )
+
     for k in (2, 4):
         for name in METHODS:
             b, cov, ll = reference(name, k)

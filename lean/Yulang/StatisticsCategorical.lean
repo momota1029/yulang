@@ -42,4 +42,12 @@ theorem information (lo hi x y : K) :
 theorem orderedMarginal (a b c slope : K) :
     -a*slope+(a-b)*slope+(b-c)*slope+c*slope = 0 := by grind
 
+theorem cutCounts (cumulative suffix n : Nat) (h : cumulative + suffix = n) :
+    n - cumulative = suffix := by omega
+
+theorem cutTail (cumulative n : Nat) (nonempty : 0 < cumulative) (below : cumulative < n) :
+    0 < min cumulative (n-cumulative) ∧ 2 * min cumulative (n-cumulative) ≤ n := by omega
+
+theorem rareLast : 9007199254740991 - (4683929878908585 + 4323269375832405) = 1 := by decide
+
 end Yulang.Statistics.Categorical
