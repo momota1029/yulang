@@ -36,17 +36,21 @@ impl<N: AsRef<[Node]>, P: std::borrow::Borrow<Node>> Pipe for Tree<N, P> {
     }
 }
 
-#[derive(Clone)]
+// A function can cross a callback boundary before receiving any
+// argument. Keep lexical evidence separate from the recursion guard.
+#[derive(Default, Clone)]
 pub(super) struct BoundAt {
-    pub pc: usize,
-    pub first: Option<cps::FirstArgument>,
+    pub pc: Option<usize>,
+    pub evidence: Option<cps::EvidenceSite>,
 }
 
-impl Driver<'_> {
-    fn bound_at(&self, site: &Node) -> BoundAt {
-        BoundAt {
-            pc: self.steps.len(),
-            first: self.cps.as_ref().map(|c| c.first_argument(site)),
+impl BoundAt {
+    fn bind(&mut self, driver: &Driver<'_>, site: &Node) {
+        if self.pc.is_none() {
+            self.pc = Some(driver.steps.len());
+            if self.evidence.is_none() {
+                self.evidence = driver.cps.as_ref().map(|c| c.evidence_site(site));
+            }
         }
     }
 }
@@ -55,7 +59,7 @@ impl Driver<'_> {
 pub(super) struct Partial {
     def: Rc<Definition>,
     pub(super) next: usize,
-    bound_at: Option<BoundAt>,
+    bound_at: BoundAt,
     pub(super) local: Env,
     protected: bool,
     group: Option<Rc<Fields>>,
@@ -285,7 +289,12 @@ impl Driver<'_> {
         let arg = if let Some(ann) = f.computation(0) {
             self.defer_pipe(env, left.save(), site, &ann)?
         } else {
-            left.evaluate(self, env, site)?.protected(env)
+            let value = left.evaluate(self, env, site)?;
+            let operand = match left.operands() {
+                Some([n]) => Some(n),
+                _ => None,
+            };
+            self.protect_argument(env, value, operand)
         };
         self.supply(env, f, arg, site)
     }
@@ -619,7 +628,7 @@ impl Driver<'_> {
             .enter_parameters(entered, self.effects.crossings);
         part.next += 1;
         if part.next < f.params.len() {
-            part.bound_at.get_or_insert_with(|| self.bound_at(site));
+            part.bound_at.bind(self, site);
             return Ok(Data::Partial(Rc::new(part)));
         }
         self.finish(f, part.local, part.bound_at, site).map(release)
@@ -643,18 +652,18 @@ impl Driver<'_> {
         }
         part.local.insert(receiver.name.clone(), value);
         if !part.def.params.is_empty() {
-            part.bound_at = Some(self.bound_at(site));
+            part.bound_at.bind(self, site);
             return Ok(Data::Partial(Rc::new(part)));
         }
         part.local.inherit(env);
-        self.finish(&part.def, part.local, None, site)
+        self.finish(&part.def, part.local, part.bound_at, site)
     }
 
     fn finish(
         &mut self,
         f: &Definition,
         mut local: Env,
-        bound_at: Option<BoundAt>,
+        bound_at: BoundAt,
         site: &Node,
     ) -> Check<Data> {
         if let Some(s) = &f.scheme {
@@ -759,7 +768,23 @@ impl Driver<'_> {
         if let Some(block) = product::argument_record(&arg) {
             return self.record(env, &block);
         }
-        Ok(self.expr(env, &arg)?.protected(env))
+        let value = self.expr(env, &arg)?;
+        Ok(self.protect_argument(env, value, Some(&arg)))
+    }
+
+    fn protect_argument(&self, env: &Env, value: Data, source: Option<&Node>) -> Data {
+        let mut value = value.protected(env);
+        if let Some(capture) = &self.cps
+            && let Data::Partial(part) = &mut value
+            && part.next == 0
+            && part.def.module_binding
+            && part.bound_at.evidence.is_none()
+            && let Some(source) = source
+            && let Some(part) = Rc::get_mut(part)
+        {
+            part.bound_at.evidence = capture.callback(env, source);
+        }
+        value
     }
 }
 
@@ -779,7 +804,7 @@ impl Partial {
 
     pub(super) fn local_callback(&self) -> Option<(&Node, &Env)> {
         (self.next == 0
-            && self.bound_at.is_none()
+            && self.bound_at.pc.is_none()
             && self.group.is_none()
             && self.def.receiver.is_none()
             && self.def.clauses.is_empty()
@@ -877,7 +902,7 @@ impl Partial {
             local: Env::at(def.position),
             def,
             next: 0,
-            bound_at: None,
+            bound_at: BoundAt::default(),
             protected: false,
             group: None,
         }

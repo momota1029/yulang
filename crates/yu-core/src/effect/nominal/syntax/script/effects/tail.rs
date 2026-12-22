@@ -55,12 +55,12 @@ impl Driver<'_> {
         &mut self,
         f: &Definition,
         mut local: Env,
-        bound: Option<apply::BoundAt>,
+        bound: apply::BoundAt,
         site: &Node,
     ) -> Check<Data> {
-        let bound_at = bound.as_ref().map(|b| b.pc);
+        let bound_at = bound.pc;
         if let Some(c) = &mut self.cps {
-            c.enter_function(&f.body, site, bound.and_then(|b| b.first));
+            c.enter_function(&f.body, site, bound.evidence);
         }
         let result = if !f.recursive.get() {
             self.with_call(&f.body, |d| d.scoped_expr(local, &f.body))

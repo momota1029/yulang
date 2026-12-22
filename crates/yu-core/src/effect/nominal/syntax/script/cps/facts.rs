@@ -32,7 +32,7 @@ pub(super) struct Reentry {
 }
 
 #[derive(Clone)]
-pub(in super::super) struct FirstArgument {
+pub(in super::super) struct EvidenceSite {
     site: Node,
     parent: Option<usize>,
 }
@@ -56,7 +56,7 @@ pub(in super::super) struct Facts {
     pub(super) reference_imports: Option<rustc_hash::FxHashSet<Node>>,
     pub(super) hosts: FxHashMap<Node, super::super::host::Location>,
     pub(super) visits: Vec<Visit>,
-    partials: FxHashMap<usize, FirstArgument>,
+    evidence_sites: FxHashMap<usize, EvidenceSite>,
     pub(super) opening: rustc_hash::FxHashSet<Node>,
     pub(super) targets: FxHashMap<Node, rustc_hash::FxHashSet<Node>>,
     pub(super) returning: rustc_hash::FxHashSet<Node>,
@@ -185,10 +185,10 @@ impl Facts {
         })
     }
 
-    // Only the dictionary travels with the first argument. Control
+    // Only dictionary selection travels with the function. Control
     // flow and recursion keep the call site which entered the body.
     pub(super) fn dictionary_site(&self, i: usize) -> (&Node, Option<usize>) {
-        if let Some(first) = self.partials.get(&i) {
+        if let Some(first) = self.evidence_sites.get(&i) {
             (&first.site, first.parent)
         } else {
             let visit = &self.visits[i];
@@ -243,8 +243,37 @@ impl Capture {
         self.facts.hosts.insert(application, location);
     }
 
-    pub(in super::super) fn first_argument(&self, site: &Node) -> FirstArgument {
-        FirstArgument {
+    // Preserve the direct read before the first argument of a callback.
+    // A parameter forwarding the same closure cannot replace this site.
+    pub(in super::super) fn callback(
+        &self,
+        env: &super::super::Env,
+        node: &Node,
+    ) -> Option<EvidenceSite> {
+        use super::super::super::{K, expressions, one, plain_identifier};
+        let head = match node.kind() {
+            K::IdentifierExpression => node.clone(),
+            K::OperatorChain | K::ParenthesizedExpression => {
+                let chain = if node.kind() == K::ParenthesizedExpression {
+                    one(node, K::OperatorChain).ok()?
+                } else {
+                    node.clone()
+                };
+                let head = expressions::strip(&chain).ok()?.first_child()?;
+                if head.kind() != K::IdentifierExpression || head.next_sibling().is_some() {
+                    return None;
+                }
+                head
+            }
+            _ => return None,
+        };
+        env.get(plain_identifier(&head)?)
+            .is_none()
+            .then(|| self.evidence_site(&head))
+    }
+
+    pub(in super::super) fn evidence_site(&self, site: &Node) -> EvidenceSite {
+        EvidenceSite {
             site: site.clone(),
             parent: self.active,
         }
@@ -254,7 +283,7 @@ impl Capture {
         &mut self,
         owner: &Node,
         site: &Node,
-        first: Option<FirstArgument>,
+        first: Option<EvidenceSite>,
     ) {
         // A sequence of ordinary arguments has just one head. Keep a
         // separate address only when application crossed a boundary.
@@ -262,7 +291,9 @@ impl Capture {
             && (first.parent != self.active
                 || (first.site != *site && first.site.parent() != site.parent()))
         {
-            self.facts.partials.insert(self.facts.visits.len(), first);
+            self.facts
+                .evidence_sites
+                .insert(self.facts.visits.len(), first);
         }
         self.enter(owner, site, false);
     }

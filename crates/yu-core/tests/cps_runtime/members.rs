@@ -832,3 +832,57 @@ say (second 10,first 10,second 20)"#,
         "(14, 13, 24)\n",
     );
 }
+
+#[test]
+fn a_callback_passed_before_its_first_argument_gets_the_callers_dictionary() {
+    check(
+        r#"role Measure 'a:
+    our a.score: int
+impl Measure int:
+    our x.score = x + 2
+impl Measure bool:
+    our x.score = if x: 4 else: 5
+our offset x n = x.score+n
+our through h x = h x
+our make x = through offset x
+my a = make 1
+my b = make false
+say (b 10,a 10,b 20)"#,
+        "(15, 13, 25)\n",
+    );
+}
+
+#[test]
+fn forwarding_an_unapplied_callback_twice_keeps_its_original_dictionary() {
+    check(
+        r#"role Measure 'a:
+    our a.score: int
+impl Measure int:
+    our x.score = x + 2
+impl Measure bool:
+    our x.score = if x: 4 else: 5
+our pick x = x.score
+our invoke h v = h v
+our send h v = invoke h v
+our score x = send (pick) x
+say (score true,score 7,score false)"#,
+        "(4, 9, 5)\n",
+    );
+}
+
+#[test]
+fn piping_a_callback_supplies_evidence_at_the_left_operand() {
+    check(
+        r#"role Observe 'a:
+    our a.value: int
+impl Observe int:
+    our x.value = x+1
+impl Observe bool:
+    our x.value = if x: 7 else: 8
+our pick x = x.value
+our send v h = h v
+our score v = (pick) | send v
+say (score true,score 3)"#,
+        "(7, 4)\n",
+    );
+}
