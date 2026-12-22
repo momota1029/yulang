@@ -3038,6 +3038,15 @@ run_cmd do
 #print axioms Yulang.Statistics.ModelData.appendWidth
 #print axioms Yulang.Statistics.ModelData.blockSize
 #print axioms Yulang.Statistics.ModelData.slope
+#print axioms Yulang.Statistics.RobustRegression.clippedWeight
+#print axioms Yulang.Statistics.RobustRegression.huberJoin
+#print axioms Yulang.Statistics.RobustRegression.bisquare
+#print axioms Yulang.Statistics.RobustRegression.pinball
+#print axioms Yulang.Statistics.RobustRegression.dualGap
+#print axioms Yulang.Statistics.RobustRegression.complementPositive
+#print axioms Yulang.Statistics.RobustRegression.complementNegative
+#print axioms Yulang.Statistics.RobustRegression.eliminate
+#print axioms Yulang.Statistics.RobustRegression.dualUpdate
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

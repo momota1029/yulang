@@ -997,6 +997,22 @@ my y = [0,2,1]
     compare("y", "restore_column", "5 [0,2,4]")
     batches.append((setup, checks))
 
+    checks = []
+    setup = """
+my x = [[0],[1],[2],[3],[4],[5],[6],[7],[8],[9],[10],[11]]
+my y = [2.0,3.0,7.0,7.0,12.0,13.0,11.0,17.0,18.0,19.0,20.0,91.0]
+my predicted = y.map: \\v -> 0.0
+"""
+    compare("y", "huber_weights bisquare_weights", "3.0")
+    compare("y", "huber_loss", "3.0", "predicted")
+    compare("y", "pinball_loss", "0.6", "predicted")
+    compare("x", "huber_fit bisquare_fit median_fit", "100", "y", apply=".summary")
+    compare("x", "huber_regression", "100 1.5", "y", apply=".summary")
+    compare("x", "bisquare_regression", "100 4.0", "y", apply=".summary")
+    compare("x", "quantile_fit", "70 0.7", "y", apply=".summary")
+    compare("x", "quantile_regression", "70 1.0e-9 0.7", "y", apply=".summary")
+    batches.append((setup, checks))
+
     return batches
 
 

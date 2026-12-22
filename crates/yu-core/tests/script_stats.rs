@@ -84,6 +84,8 @@ mod random_coefficients;
 mod regression;
 #[path = "script_stats/resampling.rs"]
 mod resampling;
+#[path = "script_stats/robust_regression.rs"]
+mod robust_regression;
 #[path = "script_stats/splines.rs"]
 mod splines;
 #[path = "script_stats/stationarity.rs"]

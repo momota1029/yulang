@@ -1,0 +1,357 @@
+// Robust linear location models and conditional quantiles. The M-estimator
+// and pinball solutions have different estimating equations and diagnostics.
+use std::stats::*
+use std::stats::estimates::*
+use std::stats::matrix::{*, inner, difference}
+use std::stats::metrics::*
+use std::stats::model::{
+    *, scaled_design, blank_system, solve_system, restore_coefficients,
+    transposed_solve, predict_row, standard_errors
+}
+use std::stats::multivariate::*
+use std::stats::numeric::*
+use std::stats::prediction::*
+use std::stats::report::*
+
+my empty: list (list float) = []
+my zeros n = (0..<n).fold [] (\a _ -> a+[0.0])
+my indices n = (0..<n).fold [] (\a i -> a+[i])
+
+pub huber_loss cutoff y fitted =
+    my c = positive cutoff
+    my loss error =
+        my a = magnitude error
+        if a > c: c*(a-0.5*c) else: 0.5*a*a
+    mean: (residuals y fitted).map loss
+
+pub huber_weights cutoff (errors: list float) =
+    my c = positive cutoff
+    check_values errors
+    my weight error =
+        my a = magnitude error
+        if a > c: c/a else: 1.0
+    errors.map weight
+
+pub bisquare_weights cutoff (errors: list float) =
+    my c = positive cutoff
+    check_values errors
+    my weight error =
+        if magnitude error < c: square(1.0-square(error/c))
+        else: 0.0
+    errors.map weight
+
+my prepare limit rows (y: list float) =
+    if limit < 1: builtin::abort "stats: no regression iterations"
+    my n = same_length rows y
+    my (x,origin,scale) = scaled_design 0.0 rows
+    my p = builtin::length scale
+    if n < p: builtin::abort "stats: too few observations"
+    check_values y
+    my base = median y
+    my response = y.map: \v -> v-base
+    check_values response
+    my add a i = a+[x[i]+[response[i]]]
+    my system = qr_update (blank_system p) ((0..<n).fold empty add)
+    my beta = solve_system system
+    {n:n,p:p,x:x,origin:origin,scale:scale,base:base,y:response,system:system,beta:beta}
+
+my residual_scale errors =
+    my s = median(errors.map magnitude)/0.6744897501960817
+    if not (s > 0.0 and finite s): builtin::abort "stats: zero or invalid robust residual scale"
+    s
+
+my derivative bisquare cutoff u =
+    if bisquare:
+        if magnitude u < cutoff:
+            my r = square: u/cutoff
+            (1.0-r)*(1.0-5.0*r)
+        else: 0.0
+    else if magnitude u > cutoff: 0.0
+    else: 1.0
+
+my weights bisquare cutoff errors =
+    if bisquare: bisquare_weights cutoff errors
+    else: huber_weights cutoff errors
+
+pub struct robust_model {
+    n:int, df:int, coefficients:list float, stderr:list float, vcov:list (list float),
+    beta:list float, origin:list float, units:list float, base:float,
+    observed:list float, fitted:list float, residuals:list float, weights:list float,
+    bisquare:bool, tuning:float, scale:float, converged:bool, iterations:int
+} with:
+    impl Predictor:
+        pub m.predict_one row = predict_row (robust_origin m) row
+    impl CoefficientModel:
+        pub m.coefficient_count = builtin::length m.coefficients
+        pub m.coefficient_value j = m.coefficients[j]
+        pub m.coefficient_error j = m.stderr[j]
+    impl FittedValues:
+        pub m.fitted_count = m.n
+        pub m.observed_value i = m.observed[i]
+        pub m.fitted_value i = m.fitted[i]
+    pub m.predict rows = predict_rows m rows
+    pub m.summary =
+        {n:m.n,df:m.df,coefficients:m.coefficients,stderr:m.stderr,scale:m.scale,
+         bisquare:m.bisquare,tuning:m.tuning,converged:m.converged,iterations:m.iterations}
+
+my robust_origin(m: robust_model) =
+    {beta:m.beta,origin:m.origin,scale:m.units,base:m.base}
+
+// H1 covariance with the unweighted design, squared scores and
+// finite-sample adjustment from the variance of the score derivative.
+my h1 bisquare cutoff data scale errors =
+    my u = errors.map: \e -> e/scale
+    my w = weights bisquare cutoff u
+    my scores = (0..<data.n).fold []: \a i -> a+[square(w[i]*u[i])]
+    my slopes = u.map: derivative bisquare cutoff
+    my m = positive: mean slopes
+    my correction = 1.0+(1.0*data.p/data.n)*pvariance(slopes)/(m*m)
+    my sigma = correction*scale*root(sum(scores)/(data.n-data.p))/m
+    (w,sigma)
+
+my robust_fit bisquare limit tuning rows y =
+    my c = positive tuning
+    my d = prepare limit rows y
+    if d.n == d.p: builtin::abort "stats: no robust residual degrees of freedom"
+    my $beta = d.beta
+    my $errors = difference d.y (matvec d.x d.beta)
+    my $steps = 0
+    my $converged = false
+    for step in 1..limit:
+        my scale = residual_scale $errors
+        my ws = weights bisquare (c*scale) $errors
+        my add a i =
+            my s = root ws[i]
+            a+[(d.x[i].map (\v -> v*s))+[d.y[i]*s]]
+        my system = qr_update (blank_system d.p) ((0..<d.n).fold empty add)
+        &beta = solve_system system
+        my next = difference d.y (matvec d.x $beta)
+        my change = rms: difference next $errors
+        &errors = next
+        &steps = step
+        if change < 1.0e-10*scale:
+            &converged = true
+            last
+    my scale = residual_scale $errors
+    my (w,sigma) = h1 bisquare c d scale $errors
+    my coef = restore_coefficients $beta d.origin d.scale d.base
+    my errors = standard_errors d.system d.origin d.scale sigma
+    my cov = vcov {coefficients:coef,r:d.system,origin:d.origin,scale:d.scale,sigma:sigma}
+    my fit = predict {beta:$beta,origin:d.origin,scale:d.scale,base:d.base} rows
+    check_values coef
+    check_values errors
+    check_values fit
+    robust_model {n:d.n,df:d.n-d.p,coefficients:coef,stderr:errors,vcov:cov,
+        beta:$beta,origin:d.origin,units:d.scale,base:d.base,
+        observed:y,fitted:fit,residuals:$errors,weights:w,bisquare:bisquare,tuning:c,
+        scale:scale,converged:$converged,iterations:$steps}
+
+pub huber_regression limit tuning rows y = robust_fit false limit tuning rows y
+pub bisquare_regression limit tuning rows y = robust_fit true limit tuning rows y
+pub huber_fit limit rows y = huber_regression limit 1.345 rows y
+pub bisquare_fit limit rows y = bisquare_regression limit 4.685 rows y
+
+my check_level q =
+    if not (q > 0.0 and q < 1.0): builtin::abort "stats: quantile must lie inside (0,1)"
+    q
+
+my pinball q e = if e < 0.0: (q-1.0)*e else: q*e
+
+pub pinball_loss level y fitted =
+    my q = check_level level
+    mean: (residuals y fitted).map: pinball q
+
+pub struct quantile_model {
+    n:int, level:float, coefficients:list float, beta:list float, origin:list float,
+    scale:list float, base:float, observed:list float, fitted:list float, residuals:list float,
+    loss:float, dual:list float, gap:float, feasibility:float, iterations:int, converged:bool
+} with:
+    impl Predictor:
+        pub m.predict_one row = predict_row (quantile_origin m) row
+    impl FittedValues:
+        pub m.fitted_count = m.n
+        pub m.observed_value i = m.observed[i]
+        pub m.fitted_value i = m.fitted[i]
+    pub m.predict rows = predict_rows m rows
+    pub m.score rows y = pinball_loss m.level y (m.predict rows)
+    pub m.summary =
+        {n:m.n,level:m.level,coefficients:m.coefficients,loss:m.loss,
+         gap:m.gap,feasibility:m.feasibility,iterations:m.iterations,converged:m.converged}
+
+my quantile_origin(m: quantile_model) =
+    {beta:m.beta,origin:m.origin,scale:m.scale,base:m.base}
+
+// Write y-Xb = u-v with u,v nonnegative. The dual d satisfies
+// X'd = 0 and q-1 <= d <= q, with slacks s = q-d, t = 1-q+d.
+my start_point q data response =
+    my beta = zeros data.p
+    my errors = response
+    my above v = if v > 0.0: 1.0+v else: 1.0
+    {beta:beta,u:errors.map above,v:errors.map (\e -> above (-e)),
+     s:errors.map (\_ -> q),t:errors.map (\_ -> 1.0-q)}
+
+my dual_values q point =
+    my value out i =
+        my s = point.s[i]
+        my t = point.t[i]
+        out+[if s < t: q-s else: t-(1.0-q)]
+    (0..<builtin::length point.s).fold [] value
+
+my complement point = inner(point.u,point.s)+inner(point.v,point.t)
+
+my shift (x: list float) step delta =
+    (0..<builtin::length x).fold []: \a i -> a+[x[i]+step*delta[i]]
+
+my step_bound (x: list float) delta =
+    my bound i =
+        if delta[i] < -x[i]: -x[i]/delta[i] else: 1.0
+    my reduce a i =
+        my b = bound i
+        if b < a: b else: a
+    (0..<builtin::length x).fold 1.0 reduce
+
+my step_limits point du dv dd =
+    my negative = dd.map: \v -> -v
+    my a = step_bound point.u du
+    my b = step_bound point.v dv
+    my c = step_bound point.s negative
+    my d = step_bound point.t dd
+    (if a < b: a else: b,if c < d: c else: d)
+
+my advance margin point direction =
+    my a = margin*direction.primal_step
+    my b = margin*direction.dual_step
+    {beta:shift point.beta a direction.beta,u:shift point.u a direction.u,
+     v:shift point.v a direction.v,s:shift point.s (-b) direction.dual,
+     t:shift point.t b direction.dual}
+
+// Solve the weighted Newton system by QR. Correct the small residual
+// in the dual equality with a triangular solve, without dividing it
+// by weights that approach zero.
+my weighted_direction data weight rhs equality =
+    my append a i =
+        my w = weight[i]
+        a+[(data.x[i].map (\v -> v*w))+[rhs[i]*w]]
+    my r = qr_update (blank_system data.p) ((0..<data.n).fold empty append)
+    my correction = transposed_solve r: \j -> equality[j]
+    my add a j =
+        my $row = r[j]
+        my p = data.p
+        &row[p] = $row[p]+correction[j]
+        a+[$row]
+    solve_system: (0..<data.p).fold empty add
+
+my newton_step data point errors equality weights target previous =
+    my calculate (left,right,rhs) i =
+        my u = point.u[i]
+        my v = point.v[i]
+        my d = previous.dual[i]
+        my a = (target+previous.u[i]*d)/point.s[i]-u
+        my b = (target-previous.v[i]*d)/point.t[i]-v
+        (left+[a],right+[b],rhs+[errors[i]-u+v-a+b])
+    my (left,right,rhs) = (0..<data.n).fold ([],[],[]) calculate
+    my beta = weighted_direction data weights rhs equality
+    my projection = matvec data.x beta
+    my expand (du,dv,dd) i =
+        my d = square(weights[i])*(rhs[i]-projection[i])
+        (du+[left[i]+point.u[i]*(d/point.s[i])],
+         dv+[right[i]-point.v[i]*(d/point.t[i])],dd+[d])
+    my (du,dv,dd) = (0..<data.n).fold ([],[],[]) expand
+    my (a,b) = step_limits point du dv dd
+    {beta:beta,u:du,v:dv,dual:dd,primal_step:a,dual_step:b}
+
+my predictor_corrector data point errors equality =
+    my weight i =
+        my left = point.u[i]/positive(point.s[i])
+        my right = point.v[i]/positive(point.t[i])
+        1.0/root(left+right)
+    my weights = (indices data.n).map weight
+    my zero = zeros data.n
+    my start = {u:zero,v:zero,dual:zero}
+    my solve = newton_step data point errors equality weights
+    my affine = solve 0.0 start
+    my projected = advance 1.0 point affine
+    my gap = positive: complement point
+    my ratio = complement(projected)/gap
+    my sigma = if ratio < 0.0: 0.0 else if ratio > 1.0: 1.0 else: ratio*ratio*ratio
+    my corrected = solve (sigma*gap/(2.0*data.n)) affine
+    advance 0.995 point corrected
+
+my certificate data columns q response point =
+    my errors = difference response (matvec data.x point.beta)
+    my dual = dual_values q point
+    my equality = matvec columns dual
+    my violation = maximum(equality.map magnitude)/data.n
+    // Avoid subtracting two full objectives with a shared extreme value.
+    my contribution out i =
+        my e = errors[i]
+        out+[if e < 0.0: -e*point.t[i] else: e*point.s[i]]
+    my slack = sum: (0..<data.n).fold [] contribution
+    my gap = magnitude(slack-inner(point.beta,equality))/data.n
+    my complementarity = complement(point)/data.n
+    {errors:errors,dual:dual,equality:equality,violation:violation,gap:gap,
+     complementarity:complementarity}
+
+// Complementary slackness identifies rows on the fitted hyperplane.
+// When they span the design, solve for the residual correction. Retain it
+// only when the certificate against the same feasible dual improves.
+my refine data columns q response point =
+    my before = certificate data columns q response point
+    my add a i =
+        if point.s[i] > 1.0e-6 and point.t[i] > 1.0e-6:
+            a+[data.x[i]+[before.errors[i]]]
+        else: a
+    my active = (0..<data.n).fold empty add
+    if builtin::length active < data.p: point
+    else:
+        my r = qr_update (blank_system data.p) active
+        my stable a j = a and r[j][j] > 1.0e-9*r[0][0]
+        if not (0..<data.p).fold true stable: point
+        else:
+            my beta = shift point.beta 1.0 (solve_system r)
+            my adjusted = {beta:beta,u:point.u,v:point.v,s:point.s,t:point.t}
+            my after = certificate data columns q response adjusted
+            if after.gap < before.gap: adjusted else: point
+
+// The reported gap is per observation in response units. Feasibility
+// measures the largest component of X'd/n in training coordinates.
+pub quantile_regression limit tolerance level rows y =
+    my q = check_level level
+    my tol = positive tolerance
+    my d = prepare limit rows y
+    my columns = transpose d.x
+    my absolute = d.y.map magnitude
+    my size = maximum absolute
+    my typical = median absolute
+    my unit =
+        if size == 0.0: 1.0
+        else if typical > 1.0e-10*size: typical
+        else: size
+    my response = d.y.map: \v -> v/unit
+    my guard = tol+4.0e-15*mean(response.map magnitude)
+    my $point = start_point q d response
+    my $steps = 0
+    my $converged = false
+    for step in 0..limit:
+        my cert = certificate d columns q response $point
+        if cert.gap < guard and cert.violation < tol and cert.complementarity < guard:
+            &converged = true
+            last
+        if step == limit: last
+        &point = predictor_corrector d $point cert.errors cert.equality
+        &steps = step+1
+    my point = if $converged: refine d columns q response $point else: $point
+    my cert = certificate d columns q response point
+    my beta = point.beta.map: \b -> b*unit
+    my coef = restore_coefficients beta d.origin d.scale d.base
+    my fitted = predict {beta:beta,origin:d.origin,scale:d.scale,base:d.base} rows
+    my errors = cert.errors.map: \e -> unit*e
+    check_values coef
+    check_values fitted
+    quantile_model {level:q,n:d.n,coefficients:coef,beta:beta,origin:d.origin,
+        scale:d.scale,base:d.base,observed:y,fitted:fitted,residuals:errors,
+        loss:mean(errors.map (pinball q)),dual:cert.dual,gap:unit*cert.gap,
+        feasibility:cert.violation,iterations:$steps,converged:$converged}
+
+pub quantile_fit limit level rows y = quantile_regression limit 1.0e-12 level rows y
+pub median_fit limit rows y = quantile_fit limit 0.5 rows y

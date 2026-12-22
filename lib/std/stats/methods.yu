@@ -55,6 +55,7 @@ use std::stats::regularized::*
 use std::stats::report::*
 use std::stats::resampling::*
 use std::stats::robust::*
+use std::stats::robust_regression::*
 use std::stats::sample::*
 use std::stats::series::*
 use std::stats::sliding::*
@@ -1052,3 +1053,18 @@ pub role ModelFrames 'data:
     pub data.frame_sequential_anova = frame_sequential_anova data
 
 impl ModelFrames 'data
+
+pub role RobustRegression 'data:
+    pub data.huber_loss cutoff fitted = huber_loss cutoff data fitted
+    pub data.huber_weights cutoff = huber_weights cutoff data
+    pub data.bisquare_weights cutoff = bisquare_weights cutoff data
+    pub data.huber_fit limit y = huber_fit limit data y
+    pub data.bisquare_fit limit y = bisquare_fit limit data y
+    pub data.huber_regression limit tuning y = huber_regression limit tuning data y
+    pub data.bisquare_regression limit tuning y = bisquare_regression limit tuning data y
+    pub data.pinball_loss level fitted = pinball_loss level data fitted
+    pub data.quantile_regression limit tol level y = quantile_regression limit tol level data y
+    pub data.quantile_fit limit level y = quantile_fit limit level data y
+    pub data.median_fit limit y = median_fit limit data y
+
+impl RobustRegression 'data

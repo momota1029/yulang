@@ -1,0 +1,17 @@
+// The last response is much larger than its neighbors.
+use std::stats::methods::*
+
+my x = [[0],[1],[2],[3],[4],[5],[6],[7],[8],[9],[10],[11]]
+my y = [2,3,7,7,12,13,11,17,18,19,20,91]
+my ordinary = x.lm y
+my huber = x.huber_fit 120 y
+my biweight = x.bisquare_fit 120 y
+my middle = x.median_fit 60 y
+my low = x.quantile_fit 60 0.2 y
+say ordinary.coefficients
+say huber.summary
+say biweight.summary
+say (huber.weights[11],biweight.weights[11])
+say middle.summary
+say low.summary
+say: middle.predict [[4.5],[7.5]]

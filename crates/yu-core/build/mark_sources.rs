@@ -82,6 +82,7 @@ scripts! {
     StatsReport => "stats/report.yu",
     StatsResampling => "stats/resampling.yu",
     StatsRobust => "stats/robust.yu",
+    StatsRobustRegression => "stats/robust_regression.yu",
     StatsSample => "stats/sample.yu",
     StatsSeries => "stats/series.yu",
     StatsSliding => "stats/sliding.yu",

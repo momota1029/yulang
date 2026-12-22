@@ -81,6 +81,12 @@ from check_resampling import (
     exact_allocations,
     sampling_designs,
 )
+from check_robust_regression import (
+    r_robust_regression,
+    robust_models,
+    sklearn_quantiles,
+    statsmodels_robust,
+)
 from check_splines import column_bases, r_splines
 from check_stationarity import statsmodels_unit_roots, unit_root_checks
 from check_survival import concordance_pairs, right_censoring
@@ -120,6 +126,7 @@ def main():
     summaries(suite)
     design_matrices(suite)
     frame_matrices(suite)
+    robust_models(suite)
     fixed_effects(suite)
     mixed_models(suite, args.r_packages, args.statsmodels)
     state_estimates(suite, args.r, args.statsmodels)
@@ -165,6 +172,7 @@ def main():
         curves(suite)
         classifiers(suite)
         sklearn_categories(suite)
+        sklearn_quantiles(suite)
         discriminants(suite)
         cluster_scores(suite)
         shrinkage(suite)
@@ -205,6 +213,7 @@ def main():
         statsmodels_model_tests(suite)
         statsmodels_panel(suite)
         statsmodels_categories(suite)
+        statsmodels_robust(suite)
         statsmodels_random_pairs(suite)
         hotelling(suite)
     diagnostics(suite, args.r, args.statsmodels)
@@ -235,6 +244,7 @@ def main():
         r_count_fits(suite)
         r_random_pairs(suite)
         r_categories(suite)
+        r_robust_regression(suite)
         r_profiled_counts(suite)
         boot_intervals(suite)
         mass_iris(suite)
