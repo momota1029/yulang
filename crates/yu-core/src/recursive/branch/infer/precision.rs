@@ -55,7 +55,7 @@ impl System {
     pub(super) fn resolve_precision(
         &mut self,
         cells: impl Iterator<Item = usize>,
-        members: &[usize],
+        members: impl Iterator<Item = usize> + Clone,
         pending: &[Vec<Precision>],
         code: &mut [(Vec<Instruction>, usize)],
         ranks: &mut Vec<Rank>,
@@ -63,8 +63,8 @@ impl System {
     ) {
         let sites = || {
             members
-                .iter()
-                .flat_map(|&i| pending.get(i).into_iter().flatten().map(move |s| (i, s)))
+                .clone()
+                .flat_map(|i| pending.get(i).into_iter().flatten().map(move |s| (i, s)))
         };
         ranks.resize(self.len(), Rank::Int);
         for i in cells {

@@ -213,18 +213,12 @@ impl System {
         self.rows[i].upper = self.rows[i].upper.intersect(upper);
     }
 
-    pub(super) fn solve(
-        mut self,
+    fn connect_links(
+        &mut self,
         functions: &[Function],
-        mut roles: Option<super::demands::Plan>,
-        pending: &[Vec<Precision>],
-        code: &mut [(Vec<super::Instruction>, usize)],
         links: &super::Links,
-    ) -> Result<Vec<Profile>, Diagnostic> {
-        let mut edges: Vec<Vec<_>> = functions
-            .iter()
-            .map(|f| f.calls.iter().map(|c| c.target).collect())
-            .collect();
+        mut same_component: impl FnMut(usize, usize),
+    ) -> Result<(), Diagnostic> {
         // WeakCalls.models and Ports.generated. Both endpoints need the
         // same SCC, even for directed transfers: propagating a lower bound
         // forward can send a requirement back to the source. Only equal
@@ -247,9 +241,88 @@ impl System {
             if equal {
                 self.edge(b, a);
             }
+            same_component(i, j);
+        }
+        Ok(())
+    }
+
+    fn propagate_lower(&mut self, cells: impl Iterator<Item = usize>, work: &mut Vec<usize>) {
+        work.extend(cells.filter(|&i| self.rows[i].lower != Union::NEVER));
+        propagate(
+            self,
+            work,
+            |graph, i| graph.rows[i].successors.slice(&graph.lists),
+            |graph, i| &mut graph.rows[i].lower,
+            Union::join,
+        );
+    }
+
+    // ClosedInitializers.compose_least. No parameter enters an equation.
+    // Only erased captures cross initializers, and capture() already
+    // connected these directly. Module links are the remaining edges.
+    pub(super) fn solve_module(
+        mut self,
+        functions: &[Function],
+        pending: &[Vec<Precision>],
+        code: &mut [(Vec<super::Instruction>, usize)],
+        links: &super::Links,
+    ) -> Result<Vec<Profile>, Diagnostic> {
+        self.connect_links(functions, links, |_, _| {})?;
+        let mut work = Vec::new();
+        if !pending.is_empty() {
+            self.resolve_precision(
+                0..self.len(),
+                0..functions.len(),
+                pending,
+                code,
+                &mut Vec::new(),
+                &mut work,
+            );
+        }
+        self.propagate_lower(0..self.len(), &mut work);
+        // import_upper. Every incoming mask is included in the target's
+        // final lower bound. There is no input upper bound to publish.
+        if self.rows.iter().any(|r| !r.lower.subset(r.upper)) {
+            return Err(Diagnostic {
+                function: 0,
+                error: Error::Inconsistent,
+            });
+        }
+        Ok(functions
+            .iter()
+            .map(|f| {
+                debug_assert!(f.calls.is_empty());
+                let lower = f.fixed.unwrap_or_else(|| self.rows[f.result.first].lower);
+                let sig = Signature {
+                    upper: Union::ALL,
+                    lower,
+                    forwards: false,
+                };
+                match f.result.shape {
+                    Shape::Scalar => Profile::Scalar(sig),
+                    Shape::Bottom => Profile::Bottom(sig),
+                    Shape::Named { .. } => unreachable!("private scalar initializer"),
+                }
+            })
+            .collect())
+    }
+
+    pub(super) fn solve(
+        mut self,
+        functions: &[Function],
+        mut roles: Option<super::demands::Plan>,
+        pending: &[Vec<Precision>],
+        code: &mut [(Vec<super::Instruction>, usize)],
+        links: &super::Links,
+    ) -> Result<Vec<Profile>, Diagnostic> {
+        let mut edges: Vec<Vec<_>> = functions
+            .iter()
+            .map(|f| f.calls.iter().map(|c| c.target).collect())
+            .collect();
+        self.connect_links(functions, links, |i, j| {
             edges[i].push(j);
             edges[j].push(i);
-        }
+        })?;
         let parts = graph::partition(&edges, std::iter::empty());
         drop(edges);
         let mut saved: Vec<Option<Profile>> = (0..functions.len()).map(|_| None).collect();
@@ -307,18 +380,18 @@ impl System {
                 .iter()
                 .any(|&i| pending.get(i).is_some_and(|ops| !ops.is_empty()))
             {
-                self.resolve_precision(cells(), members, pending, code, &mut ranks, &mut work);
+                self.resolve_precision(
+                    cells(),
+                    members.iter().copied(),
+                    pending,
+                    code,
+                    &mut ranks,
+                    &mut work,
+                );
             }
             // Propagate complete masks. Preserve raw tags until code
             // selection, even if one tag subsumes another at publication.
-            work.extend(cells().filter(|&i| self.rows[i].lower != Union::NEVER));
-            propagate(
-                &mut self,
-                &mut work,
-                |graph, i| graph.rows[i].successors.slice(&graph.lists),
-                |graph, i| &mut graph.rows[i].lower,
-                Union::join,
-            );
+            self.propagate_lower(cells(), &mut work);
             work.extend(cells().filter(|&i| self.rows[i].upper != Union::ALL));
             propagate(
                 &mut self,

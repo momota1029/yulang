@@ -99,4 +99,35 @@ theorem select_masks {boolean fallback last} (arms : List (Arm boolean))
   | nil => exact final
   | cons a _ ih => exact .branch a.checked a.output ih a.fits
 
+/-- A cut between two collections of cells. The index sets may include
+    cycles on either side. A transfer across the cut is an inclusion
+    into a fresh reader, never an equality with the producer. -/
+def Below {ι : Type} (x y : ι → Mask) := ∀ i, Fits (x i) (y i)
+
+def Imports {ι κ : Type} (edge : ι → κ → Prop) (x : ι → Mask) (y : κ → Mask) :=
+  ∀ i j, edge i j → Fits (x i) (y j)
+
+/-- A least producer solution and the least reader solution seeded
+    with it form the least joint solution. No return flow through a
+    dummy parameter is allowed. This applies also to sets of lower
+    thresholds in a finite precision chain. -/
+theorem compose_least {ι κ : Type} (edge : ι → κ → Prop)
+    (producer : (ι → Mask) → Prop) (reader : (κ → Mask) → Prop)
+    {x : ι → Mask} {y : κ → Mask}
+    (px : producer x) (leastX : ∀ a, producer a → Below x a)
+    (ry : reader y) (imports : Imports edge x y)
+    (leastY : ∀ b, reader b → Imports edge x b → Below y b) :
+    (producer x ∧ reader y ∧ Imports edge x y) ∧
+    ∀ a b, producer a → reader b → Imports edge a b → Below x a ∧ Below y b := by
+  refine ⟨⟨px, ry, imports⟩, ?_⟩
+  intro a b ha hb flows
+  have le := leastX a ha
+  exact ⟨le, leastY b hb fun i j e t h => flows i j e t (le i t h)⟩
+
+/-- Pushing a reader's upper bound back to a producer cannot reject
+    a valid import. It need not be published in an input signature. -/
+theorem import_upper {source value limit : Mask} (edge : Fits source value) :
+    Fits value limit ↔ Fits value limit ∧ Fits source limit := by
+  exact ⟨fun h => ⟨h, fun t ht => h t (edge t ht)⟩, And.left⟩
+
 end Yulang.ClosedInitializers

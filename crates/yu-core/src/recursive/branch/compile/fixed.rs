@@ -188,6 +188,21 @@ mod tests {
         let full = build(Some((&old, &mut next)));
         assert_eq!(full.is_ok(), valid);
         assert_eq!(build(None), full);
+        #[cfg(feature = "syntax")]
+        {
+            use crate::recursive::branch::{Program, module_error};
+            let entry = Function {
+                bindings,
+                body: Expr::Literal(Value::Bit(false)),
+            };
+            let image = Program::closed(vec![entry], &slots, links(), None).map(|program| {
+                (
+                    program.signature(0),
+                    serde_json::to_vec(program.image()).unwrap(),
+                )
+            });
+            assert_eq!(image, full.map_err(|d| module_error(d, 1)));
+        }
     }
 
     fn num(n: i64) -> Expr {
@@ -330,6 +345,100 @@ mod tests {
             Links::default,
             false,
         );
+    }
+
+    #[test]
+    fn private_capture_edges_keep_reader_bounds_and_precision_local() {
+        use Expr::{Ascribe, Literal, Read};
+        let real = || Literal(Value::float(0.25));
+        let text = || Literal(Value::Text("x".into()));
+        let producer = || binary(Op::Div, num(9), num(4));
+        // Giving a reader a second source must not widen its producer.
+        for equal in [true, false] {
+            compare(
+                vec![
+                    num(4),
+                    Read(1),
+                    real(),
+                    binary(Op::Add, Read(2), num(1)),
+                    Ascribe(Union::atom(Base::Int), Box::new(Read(1))),
+                ],
+                || Links {
+                    equal: if equal { vec![(1, 2)] } else { vec![] },
+                    flow: vec![(2, 1)],
+                },
+                true,
+            );
+        }
+        for op in [
+            Op::Add,
+            Op::Sub,
+            Op::Mul,
+            Op::Div,
+            Op::Less,
+            Op::Eq,
+            Op::Greater,
+        ] {
+            for seed in [num(1), producer(), real()] {
+                compare(
+                    vec![
+                        num(8),
+                        Read(1),
+                        seed,
+                        binary(op, Read(1), Read(2)),
+                        binary(Op::Add, Read(3), num(0)),
+                    ],
+                    || Links {
+                        equal: vec![(1, 2)],
+                        flow: vec![(1, 0)],
+                    },
+                    true,
+                );
+            }
+            compare(
+                vec![text(), Read(1), binary(op, Read(2), text())],
+                || Links {
+                    equal: vec![(0, 1)],
+                    flow: vec![],
+                },
+                matches!(op, Op::Add | Op::Eq | Op::Less | Op::Greater),
+            );
+        }
+        let bottom = Expr::Abort(Box::new(text()));
+        compare(
+            vec![
+                bottom,
+                Read(1),
+                Expr::Branch(
+                    Box::new(Literal(Value::Bit(false))),
+                    Box::new(Read(2)),
+                    Box::new(producer()),
+                ),
+            ],
+            Links::default,
+            true,
+        );
+    }
+
+    #[test]
+    fn initializer_dependencies_decline_open_inputs_and_calls() {
+        use super::super::independent;
+        use crate::recursive::branch::ListSpan;
+        use Expr::*;
+        assert!(independent(&Read(3), 3));
+        for x in [
+            Read(0),
+            Read(4),
+            Capture(0),
+            Call(0, Box::new(Read(3))),
+            Index(ListSpan { start: 1, count: 2 }, Box::new(num(0))),
+        ] {
+            let branch = Select(
+                vec![(Literal(Value::Bit(false)), Display(Box::new(x)))],
+                Box::new(num(1)),
+            );
+            assert!(!independent(&branch, 3));
+        }
     }
 
     #[test]

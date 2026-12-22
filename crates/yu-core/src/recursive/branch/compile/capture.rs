@@ -70,6 +70,15 @@ impl Frame<'_> {
         let shape = *self.heads[self.public..]
             .get(slot)
             .ok_or(Error::Unbound(slot))?;
+        if let Some(prior) = self.prior {
+            // The reader may have module links of its own. Give it a
+            // fresh result so that its lower bound never flows upstream.
+            let src = &prior[self.public + slot];
+            debug_assert!(src.fixed.is_none());
+            let out = self.alloc(shape);
+            self.graph.edge(src.result.first, out.first);
+            return Ok(out);
+        }
         Ok(self.import(self.public + slot, shape))
     }
 

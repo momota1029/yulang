@@ -85,7 +85,41 @@ pub(super) fn compile(
     links: super::Links,
     cache: Option<(&specialize::Cache, &mut specialize::Cache)>,
 ) -> Result<Program, Diagnostic> {
-    solve(functions, module, roles, links, cache.is_some())?.link(cache)
+    let mode = if cache.is_some() {
+        Mode::Incremental
+    } else {
+        Mode::General
+    };
+    solve(functions, module, roles, links, mode)?.link(cache)
+}
+
+// Only the script entry remaps every private interval error to the
+// enclosing module. An incremental key also needs the erased calls.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    General,
+    Script,
+    Incremental,
+}
+
+fn independent(expr: &Expr, available: usize) -> bool {
+    let closed = |e: &Expr| independent(e, available);
+    match expr {
+        Expr::Literal(_) | Expr::Action(_) => true,
+        Expr::Read(slot) => (1..=available).contains(slot),
+        Expr::Binary(_, a, b) => closed(a) && closed(b),
+        Expr::Branch(c, a, b) => closed(c) && closed(a) && closed(b),
+        Expr::Select(arms, rest) => {
+            arms.iter().all(|(c, a)| closed(c) && closed(a)) && closed(rest)
+        }
+        Expr::Index(span, key) => span.count == 0 && closed(key),
+        Expr::Ascribe(_, x) | Expr::Display(x) | Expr::Abort(x) | Expr::Format(_, x) => closed(x),
+        Expr::Call(..)
+        | Expr::Capture(_)
+        | Expr::CapturedIndex(..)
+        | Expr::Make(..)
+        | Expr::Case(..) => false,
+    }
 }
 
 pub(super) fn solve(
@@ -93,7 +127,7 @@ pub(super) fn solve(
     module: Option<&[super::Binding]>,
     mut roles: Option<super::demands::Plan>,
     mut links: super::Links,
-    incremental: bool,
+    mode: Mode,
 ) -> Result<Solved, Diagnostic> {
     let public = functions.len();
     let bindings = module.unwrap_or_default();
@@ -114,6 +148,14 @@ pub(super) fn solve(
         Vec::new()
     };
     let count = public + initializers.len();
+    let private = public == 1 && module.is_some() && mode != Mode::Incremental && roles.is_none();
+    let direct = private
+        && mode == Mode::Script
+        && matches!(functions[0].body, Expr::Literal(_))
+        && initializers
+            .iter()
+            .enumerate()
+            .all(|(i, expr)| independent(expr, i));
     let bodies = functions
         .into_iter()
         .chain(initializers.into_iter().map(|body| Function {
@@ -122,7 +164,7 @@ pub(super) fn solve(
         }));
     // Incremental body keys include every erased import. Retain the
     // full call table there, and for multi-function or role inference.
-    let mut fixed = if public == 1 && module.is_some() && !incremental && roles.is_none() {
+    let mut fixed = if private {
         fixed::Fixed::new(count - public, &links)
     } else {
         fixed::Fixed::default()
@@ -155,14 +197,17 @@ pub(super) fn solve(
         } else {
             function.body
         };
-        let arg = graph.fresh(Union::NEVER);
+        let arg = graph.len();
         slots.clear();
-        slots.push(Place::scalar(arg));
+        if !direct {
+            slots.push(Place::scalar(graph.fresh(Union::NEVER)));
+        }
         let mut frame = Frame {
             heads: &heads,
             public,
             shared: &mut shared,
             fixed: &fixed,
+            prior: direct.then_some(&rows),
             bindings,
             module_frame: module.is_some() && (i == 0 || i >= public),
             layouts: &mut layouts,
@@ -212,7 +257,11 @@ pub(super) fn solve(
         *first += public;
         *other += public;
     }
-    let mut signatures = graph.solve(&rows, roles, &pending, &mut code, &links)?;
+    let mut signatures = if direct {
+        graph.solve_module(&rows, &pending, &mut code, &links)?
+    } else {
+        graph.solve(&rows, roles, &pending, &mut code, &links)?
+    };
     // Span summaries have no runtime bodies or public signatures.
     signatures.truncate(code.len());
     rows.truncate(code.len());
@@ -251,6 +300,7 @@ struct Frame<'a> {
     heads: &'a [Shape],
     shared: &'a mut capture::Spans,
     fixed: &'a fixed::Fixed,
+    prior: Option<&'a [infer::Function]>,
     public: usize,
     bindings: &'a [super::Binding],
     module_frame: bool,

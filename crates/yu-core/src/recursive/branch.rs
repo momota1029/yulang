@@ -269,7 +269,11 @@ impl Program {
             (!bindings.is_empty()).then_some(bindings),
             None,
             links,
-            cache.is_some(),
+            if cache.is_some() {
+                compile::Mode::Incremental
+            } else {
+                compile::Mode::Script
+            },
         )
         .map_err(|d| module_error(d, count))?;
         Ok(Preparation::Pending(solved, cache))
