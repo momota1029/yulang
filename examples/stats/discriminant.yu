@@ -1,0 +1,18 @@
+use std::stats::methods::*
+
+// Identical class means with different spreads.
+my x = [[-1],[0],[1],[-2],[0],[2]]
+my labels = ["narrow","narrow","narrow","wide","wide","wide"]
+my new_rows = [[0],[1],[4]]
+my linear = x.lda labels
+my quadratic = x.qda labels
+say quadratic.class_levels
+say: linear.predict_proba new_rows
+say: quadratic.predict_proba new_rows
+say: quadratic.predict new_rows
+say: (quadratic.with_priors [1,4]).predict new_rows
+
+// The two features in the second task are exactly collinear.
+my rows = [[0,0],[1,1],[2,2],[4,4],[5,5],[6,6]]
+my shrink = rows.shrinkage_lda 0.2 labels
+say: shrink.predict [[1,2],[4,5]]

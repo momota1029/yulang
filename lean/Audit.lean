@@ -2818,6 +2818,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Covariance.effectiveSize
 #print axioms Yulang.Statistics.Covariance.oneDimension
 #print axioms Yulang.Statistics.Covariance.region
+#print axioms Yulang.Statistics.Vectors.color
+#print axioms Yulang.Statistics.Vectors.schur
+#print axioms Yulang.Statistics.Vectors.condition
+#print axioms Yulang.Statistics.Vectors.studentScale
+#print axioms Yulang.Statistics.Vectors.commonQuadratic
+#print axioms Yulang.Statistics.Vectors.normalize
+#print axioms Yulang.Statistics.Vectors.marginal
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

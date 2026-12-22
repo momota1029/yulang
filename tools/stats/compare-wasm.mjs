@@ -12,7 +12,7 @@ await init({ module_or_path: readFileSync(join(web, 'yu_playground_bg.wasm')) })
 const pg = new Playground()
 try {
     for (const name of [
-        'overview', 'bootstrap', 'resampling', 'survival', 'cox', 'covariance', 'power', 'multivariate', 'clustering', 'cross_validation',
+        'overview', 'bootstrap', 'resampling', 'survival', 'cox', 'covariance', 'vectors', 'discriminant', 'power', 'multivariate', 'clustering', 'cross_validation',
         'time_series', 'small_samples', 'methods', 'laws', 'preparation', 'regression', 'prediction',
         'classification', 'effects', 'features', 'windows', 'bayes',
     ]) {

@@ -540,6 +540,35 @@ my fit = hotelling_test [1,3] rows
         )
     )
 
+    checks = []
+    compare("rows", "fit_gaussian", apply=".pdf [3,4]")
+    compare("cov", "gaussian_from", apply=".pdf [3,4]")
+    compare("law", "densities log_densities", after="rows")
+    batches.append(
+        (
+            """
+my rows = [[1,2],[3,3],[2,6],[5,4],[7,8],[0,4]]
+my cov = ledoit_wolf rows
+my law = multivariate_t 5 [1,2] [[4,2],[2,10]]
+""",
+            checks,
+        )
+    )
+
+    checks = []
+    compare("x", "lda qda lda_mle qda_mle", after="labels", apply=".predict_proba rows")
+    compare("x", "shrinkage_lda shrinkage_qda", "0.2", "labels", apply=".predict rows")
+    batches.append(
+        (
+            """
+my x = [[0,1],[0,2],[1,3],[1,4],[4,3],[4,6],[5,7],[5,8]]
+my labels = ["a","a","a","a","b","b","b","b"]
+my rows = [[1,2],[3,4],[4,5]]
+""",
+            checks,
+        )
+    )
+
     return batches
 
 

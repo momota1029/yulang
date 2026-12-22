@@ -1,0 +1,118 @@
+// Gaussian classification with shared (LDA) or class-specific (QDA)
+// sample covariances. Follow the class order of the first training rows.
+use std::stats::{*, normalized_weights}
+use std::stats::classification::*
+use std::stats::covariance::*
+use std::stats::group::*
+use std::stats::learners::*
+use std::stats::matrix::{*, inner, forward_substitute, difference}
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+
+my empty: list (list float) = []
+
+// A single triangular factor for LDA, or one block of p rows per
+// class for QDA. Changing priors requires no new factorization.
+pub struct discriminant_model {
+    n:int, levels:list str, priors:list float, means:list (list float),
+    shared:bool, factors:list (list float), determinants:list float
+} with:
+    impl Classifier:
+        pub m.nclasses = builtin::length m.levels
+        pub m.class_name j = m.levels[j]
+    pub m.summary =
+        {n:m.n, features:builtin::length m.means[0], classes:m.levels, priors:m.priors, shared:m.shared}
+    pub m.with_priors weights = discriminant_priors weights m
+    pub m.predict_log_proba rows = discriminant_log_proba m rows
+    pub m.predict_proba rows =
+        my add out (row: list float) = out+[row.map exponential]
+        (m.predict_log_proba rows).fold empty add
+    pub m.predict rows = decode_predictions m: m.predict_log_proba rows
+    pub m.score rows labels = classification_accuracy labels: m.predict rows
+
+pub lda rows labels = shrinkage_lda 0.0 rows labels
+pub qda rows labels = shrinkage_qda 0.0 rows labels
+// Default moment estimates divide by n-k or n_class-1 (MASS).
+// The maximum-likelihood variants use n or n_class.
+pub lda_mle rows labels = train true true 0.0 rows labels
+pub qda_mle rows labels = train false true 0.0 rows labels
+pub shrinkage_lda weight rows labels = train true false weight rows labels
+pub shrinkage_qda weight rows labels = train false false weight rows labels
+
+pub discriminant_priors(weights: list float, fit: discriminant_model) =
+    my k = same_length weights fit.levels
+    my priors = normalized_weights weights
+    for p in priors:
+        if not (p > 0.0): builtin::abort "stats: expected positive class weights"
+    discriminant_model {n:fit.n, levels:fit.levels, priors:priors, means:fit.means,
+                        shared:fit.shared, factors:fit.factors, determinants:fit.determinants}
+
+my train(shared: bool, mle: bool, weight: float, rows: list (list float), labels: list str) =
+    my (n,p) = matrix_dimensions rows
+    my size = same_length rows labels
+    my g = group_indices labels
+    my k = builtin::length g.levels
+    if k < 2 or n == k: builtin::abort "stats: need two classes and within-class variation"
+    my priors = g.indices.map: \ids -> (1.0*builtin::length ids)/n
+    my add a ids = a+[column_means: gather ids rows]
+    my means = g.indices.fold empty add
+    my divisor = if mle: n else: n-k
+    my (factors,dets) =
+        if shared: common weight divisor rows g.indices
+        else: separate mle weight rows g.indices
+    discriminant_model {n:n, levels:g.levels, priors:priors, means:means, shared:shared,
+                        factors:factors, determinants:dets}
+
+my common weight residual rows (groups: list (list int)) =
+    my add out ids =
+        my cols = transpose: gather ids rows
+        my deviations = cols.fold empty: \a col -> a+[center col]
+        out+transpose deviations
+    my centered = groups.fold empty add
+    my scaled out (row: list float) = out+[row.map: \v -> v/residual]
+    my pooled = (crossprod centered).fold empty scaled
+    my f = factor_spd: shrunk_covariance weight pooled
+    (f.lower,[f.logdet])
+
+my separate mle weight rows (groups: list (list int)) =
+    my add (lower,dets) ids =
+        if builtin::length ids < 2: builtin::abort "stats: QDA needs two rows per class"
+        my group = gather ids rows
+        my s = if mle: empirical_covariance group else: covariance_matrix group
+        my f = factor_spd: shrunk_covariance weight s
+        (lower+f.lower,dets+[f.logdet])
+    groups.fold (empty,[]) add
+
+// Center at the first class mean before whitening. The common
+// squared length of the observation cancels from the log scores.
+my linear_scores(fit: discriminant_model, rows: list (list float)) =
+    my base = fit.means[0]
+    my whiten x = forward_substitute fit.factors: difference x base
+    my directions = fit.means.fold empty (\a mu -> a+[whiten mu])
+    my k = builtin::length directions
+    my adjust a i = a+[ln(fit.priors[i])-0.5*inner(directions[i],directions[i])]
+    my constants = (0..<k).fold [] adjust
+    my add out row =
+        my z = whiten row
+        my score a i = a+[constants[i]+inner(z,directions[i])]
+        out+[log_softmax: (0..<k).fold [] score]
+    rows.fold empty add
+
+my quadratic_scores(fit: discriminant_model, rows: list (list float)) =
+    my p = builtin::length fit.means[0]
+    my k = builtin::length fit.means
+    my column out i =
+        my factor = (0..<p).fold empty (\a j -> a+[fit.factors[p*i+j]])
+        my intercept = ln(fit.priors[i])-0.5*fit.determinants[i]
+        my score row =
+            my z = forward_substitute factor: difference row fit.means[i]
+            intercept-0.5*inner(z,z)
+        out+[rows.map score]
+    my columns = (0..<k).fold empty column
+    my combine out row = out+[log_softmax row]
+    (transpose columns).fold empty combine
+
+pub discriminant_log_proba(fit: discriminant_model, rows: list (list float)) =
+    if builtin::length rows == 0: empty
+    else if fit.shared: linear_scores fit rows
+    else: quadratic_scores fit rows

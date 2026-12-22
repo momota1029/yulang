@@ -16,6 +16,8 @@ mod clustering;
 mod covariance;
 #[path = "script_stats/cox.rs"]
 mod cox;
+#[path = "script_stats/discriminant.rs"]
+mod discriminant;
 #[path = "script_stats/effects.rs"]
 mod effects;
 #[path = "script_stats/features.rs"]
@@ -36,6 +38,8 @@ mod regression;
 mod resampling;
 #[path = "script_stats/survival.rs"]
 mod survival;
+#[path = "script_stats/vectors.rs"]
+mod vectors;
 #[path = "script_stats/windows.rs"]
 mod windows;
 

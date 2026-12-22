@@ -8,6 +8,7 @@ use std::stats::cluster::*
 use std::stats::covariance::*
 use std::stats::cox::*
 use std::stats::diagnostics::*
+use std::stats::discriminant::*
 use std::stats::distance::*
 use std::stats::effects::*
 use std::stats::exact::*
@@ -37,6 +38,7 @@ use std::stats::smoothing::*
 use std::stats::survival::*
 use std::stats::table::*
 use std::stats::validation::*
+use std::stats::vectors::*
 
 // A user-defined source exposes exactly two operations. Indices are
 // zero-based and the half-open range is empty for nobs = 0.
@@ -459,6 +461,12 @@ pub role Regularization 'rows:
 impl Regularization 'rows
 
 pub role Classification 'data:
+    pub data.lda labels = lda data labels
+    pub data.qda labels = qda data labels
+    pub data.lda_mle labels = lda_mle data labels
+    pub data.qda_mle labels = qda_mle data labels
+    pub data.shrinkage_lda weight labels = shrinkage_lda weight data labels
+    pub data.shrinkage_qda weight labels = shrinkage_qda weight data labels
     pub data.softmax = softmax data
     pub data.log_softmax = log_softmax data
     pub data.class_labels levels = class_labels levels data
@@ -643,3 +651,11 @@ pub role CovarianceAnalysis 'data:
     pub data.hotelling_contrast level weights = hotelling_contrast level data weights
 
 impl CovarianceAnalysis 'data
+
+pub role VectorDensities 'data:
+    pub data.fit_gaussian = fit_gaussian data
+    pub data.gaussian_from = gaussian_from data
+    pub data.densities rows = densities data rows
+    pub data.log_densities rows = log_densities data rows
+
+impl VectorDensities 'data

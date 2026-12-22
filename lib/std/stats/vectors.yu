@@ -1,0 +1,171 @@
+// Positive-definite normal and t laws. Location and scale share the
+// convention of scipy.stats.multivariate_normal and multivariate_t.
+use std::stats::*
+use std::stats::covariance::*
+use std::stats::dist::*
+use std::stats::matrix::{*, difference, forward_substitute, inner}
+use std::stats::multivariate::*
+use std::stats::numeric::*
+use std::stats::sample::{*, validate}
+use std::stats::special::{*, log_beta, log_gamma}
+
+pub role VectorLaw 'd:
+    pub d.log_density: list float -> float
+
+pub struct vector_density {evaluate:list float -> float} with:
+    impl VectorLaw:
+        pub d.log_density x = d.evaluate x
+    pub d.log_likelihood rows = log_likelihood d rows
+
+pub vector_model evaluate = vector_density {evaluate:evaluate}
+
+pub log_densities law (rows: list (list float)): list float =
+    my evaluate row =
+        check_values row
+        law.log_density row
+    rows.map evaluate
+
+pub densities law rows = (log_densities law rows).map exponential
+pub log_likelihood law rows =
+    my logs = log_densities law rows
+    my $outside = false
+    for x in logs:
+        if not finite x:
+            if not (x < 0.0): builtin::abort "stats: invalid log density"
+            &outside = true
+    if $outside: -1.0/0.0 else: sum logs
+
+my empty: list (list float) = []
+my shifted(x: list float, y: list float) =
+    my n = same_length x y
+    my out = (0..<n).fold [] (\a j -> a+[x[j]+y[j]])
+    check_values out
+    out
+
+my log_at(center, lower, df: float, constant: float, row) =
+    my z = forward_substitute lower (difference row center)
+    my extent = maximum: z.map magnitude
+    if extent == 0.0: constant
+    else:
+        my reduced = z.map: \v -> v/extent
+        my q = inner reduced reduced
+        if df == 0.0: constant-((0.5*q)*extent)*extent
+        else:
+            my k = builtin::length z
+            my log_ratio = 2.0*ln(extent)+ln(q)-ln(df)
+            my v = if log_ratio > 0.0: log_ratio+log1p(exponential(-log_ratio)) else: log1p(exponential log_ratio)
+            constant-0.5*(df+k)*v
+
+// A zero df is an internal tag for the normal case. Public t
+// constructors require a strictly positive, finite df.
+pub struct elliptical_law {
+    location:list float, shape:list (list float), lower:list (list float), df:float,
+    evaluate:list float -> float
+} with:
+    impl VectorLaw:
+        pub d.log_density x = d.evaluate x
+    pub d.log_likelihood rows = log_likelihood d rows
+    pub d.dimension = builtin::length d.location
+    pub d.vector_mean = vector_mean d
+    pub d.vector_covariance = vector_covariance d
+    pub d.logpdf x = d.evaluate x
+    pub d.pdf x = exponential: d.logpdf x
+    pub d.draw seed n = sample_vectors seed n d
+    pub d.marginal ids = marginal_law ids d
+    pub d.conditional ids values = conditional_law ids values d
+    pub d.affine matrix offset = affine_law matrix offset d
+
+my bind_parameters location shape lower df evaluate =
+    elliptical_law {location:location, shape:shape, lower:lower, df:df, evaluate:evaluate}
+
+my build(location: list float, shape: list (list float), df: float) =
+    my k = same_length location shape
+    check_values location
+    my factor = factor_spd shape
+    my h = 0.5*k
+    my scale =
+        if df == 0.0: -h*1.8378770664093455
+        else: log_gamma(h)-log_beta(0.5*df,h)-h*(ln(df)+1.1447298858494002)
+    bind_parameters location shape factor.lower df: log_at location factor.lower df (scale-0.5*factor.logdet)
+
+pub multivariate_normal location covariance = build location covariance 0.0
+pub multivariate_t df location shape = build location shape (positive df)
+pub fit_gaussian rows = multivariate_normal (column_means rows) (empirical_covariance rows)
+pub gaussian_from estimate = multivariate_normal estimate.location estimate.covariance
+pub dmvnorm location covariance x = (multivariate_normal location covariance).pdf x
+pub dmvt df location shape x = (multivariate_t df location shape).pdf x
+pub rmvnorm seed n location covariance = (multivariate_normal location covariance).draw seed n
+pub rmvt seed n df location shape = (multivariate_t df location shape).draw seed n
+
+pub vector_mean(law: elliptical_law) =
+    if law.df > 0.0 and not (law.df > 1.0): builtin::abort "stats: undefined vector mean"
+    law.location
+
+pub vector_covariance(law: elliptical_law) =
+    if law.df == 0.0: law.shape
+    else:
+        if not (law.df > 2.0): builtin::abort "stats: undefined t covariance"
+        my w = law.df/(law.df-2.0)
+        law.shape.fold empty: \out row -> out+[row.map: \x -> x*w]
+
+// Each row consumes its own normals and, for t, a single common scale.
+// Splitting a batch at any row preserves the random stream.
+my radial(seed: int, df: float) =
+    if df == 0.0: (seed,1.0)
+    else:
+        my u = runif seed 1
+        my v = positive: qchisq df u.values[0]
+        (u.seed,root(df/v))
+
+pub sample_vectors(seed: int, n: int, law: elliptical_law) =
+    validate seed n
+    my p = builtin::length law.location
+    my one (state,rows) _ =
+        my z = rnorm state p
+        my (next_state,r) = radial z.seed law.df
+        my scaled = z.values.map: \v -> v*r
+        my x = shifted law.location: matvec law.lower scaled
+        (next_state,rows+[x])
+    my (state,rows) = (0..<n).fold (seed,empty) one
+    {seed:state, values:rows}
+
+my remaining(ids: list int, p: int) =
+    if builtin::length ids == 0: builtin::abort "stats: no component selected"
+    my $seen = (0..<p).fold [] (\a _ -> a+[false])
+    for i in ids:
+        if i < 0 or not (i < p): builtin::abort "stats: component index out of bounds"
+        if $seen[i]: builtin::abort "stats: duplicate component index"
+        &seen[i] = true
+    my append a i = if $seen[i]: a else: a+[i]
+    (0..<p).fold [] append
+
+my block(is: list int, js: list int, shape: list (list float)) =
+    is.fold empty: \a i -> a+[gather js shape[i]]
+
+pub marginal_law(ids: list int, law: elliptical_law) =
+    my rest = remaining ids (builtin::length law.location)
+    build (gather ids law.location) (block ids ids law.shape) law.df
+
+// Free coordinates retain their input order. Factor the observed
+// block once to form both the conditional shift and Schur complement.
+pub conditional_law(ids: list int, values: list float, law: elliptical_law) =
+    my q = same_length ids values
+    my rest = remaining ids (builtin::length law.location)
+    if builtin::length rest == 0: builtin::abort "stats: no unobserved component"
+    my a = factor_spd: block ids ids law.shape
+    my b = block rest ids law.shape
+    my c = block rest rest law.shape
+    my offset = a.whiten: difference values (gather ids law.location)
+    my w = b.fold empty: \out row -> out+[a.whiten row]
+    my mu = shifted (gather rest law.location) (matvec w offset)
+    my df = if law.df == 0.0: 0.0 else: law.df+q
+    my scale = if df == 0.0: 1.0 else: (law.df+inner(offset,offset))/df
+    my removed = tcrossprod w
+    my p = builtin::length rest
+    my row i = (0..<p).fold [] (\out j -> out+[(c[i][j]-removed[i][j])*scale])
+    build mu ((0..<p).fold empty (\out i -> out+[row i])) df
+
+pub affine_law(matrix, offset, law: elliptical_law) =
+    my mu = shifted (matvec matrix law.location) offset
+    my s = tcrossprod: matmul matrix law.lower
+    build mu s law.df

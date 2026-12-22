@@ -1,0 +1,22 @@
+use std::stats::methods::*
+use std::stats::vectors::*
+
+my mu = [1,2]
+my s = [[4,2],[2,10]]
+my gaussian = multivariate_normal mu s
+my student = multivariate_t 5 mu s
+my x = [[1,2],[3,6],[4,9]]
+say: gaussian.densities x
+say: student.log_likelihood x
+
+// After observing the first component, only the second is random.
+my normal_given = gaussian.conditional [0] [5]
+my t_given = student.conditional [0] [5]
+say (normal_given.location, normal_given.shape)
+say (t_given.location, t_given.shape, t_given.df)
+my draw = t_given.draw 27 3
+say draw.values
+
+// Contrast X[0] - X[1].
+my difference = gaussian.affine [[1,-1]] [0]
+say (difference.vector_mean, difference.vector_covariance)

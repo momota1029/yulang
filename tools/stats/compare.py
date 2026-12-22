@@ -16,6 +16,7 @@ from check_clusters import cluster_scores, distances, hierarchy
 from check_columns import randomized, resampling, summaries
 from check_covariance import correlations, hotelling, shrinkage
 from check_cox import cox_lung, cox_r, matrices, phreg
+from check_discriminant import discriminants, mass_iris, regularized_discriminants
 from check_distributions import (
     boundaries,
     discrete_grid,
@@ -39,6 +40,7 @@ from check_resampling import (
     sampling_designs,
 )
 from check_survival import concordance_pairs, right_censoring
+from check_vectors import vector_draws, vector_laws
 from check_windows import scales, smoothing, windows
 
 
@@ -47,7 +49,7 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("--r", action="store_true", help="Also compare with Rscript")
     parser.add_argument(
-        "--r-packages", action="store_true", help="Include R with boot and survival"
+        "--r-packages", action="store_true", help="Include R with boot, MASS and survival"
     )
     parser.add_argument(
         "--grid",
@@ -76,6 +78,7 @@ def main():
         penalties(suite)
         curves(suite)
         classifiers(suite)
+        discriminants(suite)
         cluster_scores(suite)
         shrinkage(suite)
         if args.r:
@@ -87,6 +90,8 @@ def main():
     planning(suite, args.r, args.statsmodels)
     conjugate(suite, args.r)
     vectors(suite)
+    vector_draws(suite)
+    vector_laws(suite)
     inference(suite, args.r)
     comparisons(suite, args.r, args.statsmodels)
     effects(suite, args.r, args.statsmodels)
@@ -94,6 +99,7 @@ def main():
     exact_tests(suite)
     models(suite, args.r)
     matrices(suite)
+    regularized_discriminants(suite)
     correlations(suite)
     if args.statsmodels:
         phreg(suite)
@@ -120,6 +126,7 @@ def main():
         smoothing(suite)
     if args.r_packages:
         boot_intervals(suite)
+        mass_iris(suite)
         right_censoring(suite)
         cox_r(suite)
         cox_lung(suite)

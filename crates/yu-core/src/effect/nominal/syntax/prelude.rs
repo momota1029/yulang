@@ -151,6 +151,7 @@ impl ScriptModule {
         ("std::stats::covariance", Self::StatsCovariance),
         ("std::stats::cox", Self::StatsCox),
         ("std::stats::diagnostics", Self::StatsDiagnostics),
+        ("std::stats::discriminant", Self::StatsDiscriminant),
         ("std::stats::dist", Self::StatsDist),
         ("std::stats::distance", Self::StatsDistance),
         ("std::stats::effects", Self::StatsEffects),
@@ -187,6 +188,7 @@ impl ScriptModule {
         ("std::stats::survival", Self::StatsSurvival),
         ("std::stats::table", Self::StatsTable),
         ("std::stats::validation", Self::StatsValidation),
+        ("std::stats::vectors", Self::StatsVectors),
     ];
     pub fn resolve(path: &str) -> Option<Self> {
         Self::MODULES

@@ -27,6 +27,7 @@ scripts! {
     StatsCovariance => "stats/covariance.yu",
     StatsCox => "stats/cox.yu",
     StatsDiagnostics => "stats/diagnostics.yu",
+    StatsDiscriminant => "stats/discriminant.yu",
     StatsDist => "stats/dist.yu",
     StatsDistance => "stats/distance.yu",
     StatsEffects => "stats/effects.yu",
@@ -63,4 +64,5 @@ scripts! {
     StatsSurvival => "stats/survival.yu",
     StatsTable => "stats/table.yu",
     StatsValidation => "stats/validation.yu",
+    StatsVectors => "stats/vectors.yu",
 }
