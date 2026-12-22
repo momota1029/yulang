@@ -458,6 +458,9 @@ pub(in super::super) fn macro_name(name: &str, arity: u8) -> String {
                 | "tbinom"
                 | "overset"
                 | "underset"
+                | "italic"
+                | "normal"
+                | "cancel"
                 | "bold"
                 | "cal"
                 | "bb"
@@ -522,6 +525,8 @@ fn alphabet(body: &str) -> Option<String> {
         "mathbf" => "bold",
         "mathtt" => "mono",
         "mathsf" => "sans",
+        "mathit" => "italic",
+        "mathnormal" => "normal",
         _ => return None,
     };
     Some(format!("{family}({letter})"))

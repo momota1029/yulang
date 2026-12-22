@@ -174,6 +174,7 @@ pub(super) fn symbol(c: char) -> Tex {
         '↿' => "upharpoonleft",
         '⇂' => "downharpoonright",
         '⇃' => "downharpoonleft",
+        '∁' => "complement",
         '⊛' => "circledast",
         '⨿' => "amalg",
         'ℏ' => "hbar",

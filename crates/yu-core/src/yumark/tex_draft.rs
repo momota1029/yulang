@@ -23,6 +23,52 @@ struct Section<'a> {
     level: usize,
 }
 
+// TeX labels may contain punctuation, active characters or arbitrary
+// commands. Only a short ASCII name can enter a Yumark label slot. Keep
+// the exact source key in the map, and assign distinct names even when
+// two different keys normalize to the same string.
+#[derive(Default)]
+struct Targets {
+    used: BTreeSet<String>,
+    next: BTreeMap<String, usize>,
+}
+
+impl Targets {
+    fn assign(&mut self, key: Option<&str>, prefix: &str) -> String {
+        // A label declares a handle in the file's scope. Bare names like
+        // "result", "label" or "theorem" would shadow imported bindings.
+        let name = key
+            .filter(|key| {
+                !key.is_empty()
+                    && key.len() <= 64
+                    && key
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_-:.".contains(&b))
+            })
+            .map(|key| key.replace([':', '-', '.'], "_"))
+            .unwrap_or_else(|| "item".to_owned());
+        let base = match name.split_once('_') {
+            Some((
+                "eq" | "fig" | "tab" | "tbl" | "thm" | "sec" | "def" | "lem" | "prop" | "rem"
+                | "chap" | "cor" | "frm" | "ex" | "subsec" | "ref",
+                rest,
+            )) if !rest.is_empty() && name != "eq_name" => name,
+            _ => format!("{prefix}_{name}"),
+        };
+        if self.used.insert(base.clone()) {
+            return base;
+        }
+        let n = self.next.entry(base.clone()).or_insert(2);
+        loop {
+            let candidate = format!("{base}_{n}");
+            *n += 1;
+            if self.used.insert(candidate.clone()) {
+                return candidate;
+            }
+        }
+    }
+}
+
 pub(super) fn render(
     tex: &str,
     selected: Option<usize>,
@@ -64,9 +110,8 @@ pub(super) fn render(
             Some(translated)
         })
         .collect();
-    // Labels resolve only inside the selected section and never become
-    // identifiers. Macro declarations have a separate, restricted alphabet.
-    for (i, block) in blocks.iter_mut().enumerate() {
+    let mut targets = Targets::default();
+    for block in &mut blocks {
         let frame = slides && slides::is_frame(block);
         if frame {
             block.label = slides::frame_label(block);
@@ -78,9 +123,23 @@ pub(super) fn render(
                 .and_modify(|v| *v = None)
                 .or_insert_with(|| {
                     if frame {
-                        Some(format!("texframe{}", i + 1))
+                        Some(targets.assign(Some(key), "frm"))
                     } else {
-                        (!slides && block.numbered).then(|| format!("texref{}", i + 1))
+                        (!slides && block.numbered).then(|| {
+                            let kind = match block.statement.unwrap_or(block.kind) {
+                                "equation" => "eq",
+                                "theorem" => "thm",
+                                "definition" => "def",
+                                "lemma" => "lem",
+                                "corollary" => "cor",
+                                "proposition" => "prop",
+                                "remark" => "rem",
+                                "example" | "exercise" => "ex",
+                                _ if block.level > 0 => "sec",
+                                _ => "ref",
+                            };
+                            targets.assign(Some(key), kind)
+                        })
                     }
                 });
         }
@@ -103,7 +162,7 @@ pub(super) fn render(
                 continue;
             };
             let (label, _) = slides::equation_label(display.inner);
-            let id = format!("texeq{}", render.slide_equations.len() + 1);
+            let id = targets.assign(label, "eq");
             if let Some(key) = label {
                 render
                     .labels
@@ -112,6 +171,9 @@ pub(super) fn render(
                     .or_insert_with(|| f.reason.is_none().then(|| id.clone()));
             }
             if f.reason.is_none() {
+                if let Some(key) = label {
+                    render.equation_keys.insert(key);
+                }
                 render.slide_equations.insert(f.span.start, (label, id));
             }
         }
@@ -220,6 +282,7 @@ struct Renderer<'a> {
     formulas: Vec<Formula>,
     labels: BTreeMap<&'a str, Option<String>>,
     presentation: bool,
+    equation_keys: BTreeSet<&'a str>,
     slide_equations: BTreeMap<usize, (Option<&'a str>, String)>,
     keys: BTreeSet<String>,
     unresolved: BTreeSet<String>,

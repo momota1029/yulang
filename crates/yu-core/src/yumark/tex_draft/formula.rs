@@ -397,7 +397,7 @@ impl<'s> Formula<'s, '_> {
             "frac" => self.call("frac", 2, depth, command)?,
             "vec" => self.call("arrow", 1, depth, command)?,
             "sqrt" | "overline" | "underline" | "hat" | "tilde" | "widehat" | "widetilde"
-            | "bar" | "boxed" => self.call(name, 1, depth, command)?,
+            | "bar" | "boxed" | "cancel" => self.call(name, 1, depth, command)?,
             "text" => self.text(depth)?,
             "lvert" | "lVert" | "langle" | "lfloor" | "lceil" => {
                 self.fence(command, None, depth)?
@@ -409,7 +409,7 @@ impl<'s> Formula<'s, '_> {
                 self.sized_fence(name, depth)?
             }
             "operatorname" | "mathrm" | "mathtt" | "mathcal" | "mathbb" | "mathsf" | "mathfrak"
-            | "mathbf" | "boldsymbol" | "mathscr" | "begin" => {
+            | "mathbf" | "boldsymbol" | "mathscr" | "mathit" | "mathnormal" | "begin" => {
                 self.simple_argument(name, command, depth)?
             }
             _ => return Err(format!("unsupported command: {command}")),

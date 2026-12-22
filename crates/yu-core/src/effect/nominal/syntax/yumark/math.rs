@@ -408,7 +408,8 @@ impl Output {
             Primary::Group(op, g) => {
                 let inner = items(g);
                 match op {
-                    "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" => {
+                    "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic"
+                    | "normal" => {
                         // Only literal letters. Never swallow an embedded computation.
                         let mut letters = String::new();
                         for item in inner {
@@ -673,8 +674,9 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
             "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "xmapsto" | "op"
             | "limits" | "sqrt" | "cancel" | "boxed" | "frac" | "abs" | "lr" | "big" | "Big"
             | "bigg" | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "cases"
-            | "stack" | "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "widehat"
-            | "widetilde" | "bar" | "hat" | "tilde" | "arrow" | "overline" | "underline" => {
+            | "stack" | "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic"
+            | "normal" | "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow"
+            | "overline" | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };

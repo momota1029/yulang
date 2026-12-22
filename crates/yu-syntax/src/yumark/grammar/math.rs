@@ -156,6 +156,8 @@ where
                         | "cal"
                         | "mono"
                         | "sans"
+                        | "italic"
+                        | "normal"
                         | "bold"
                         | "tilde"
                         | "arrow"

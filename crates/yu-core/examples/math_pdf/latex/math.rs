@@ -158,7 +158,15 @@ fn render(n: Element<'_>) -> Tex {
             Ok(format!("\\boxed{{{}}}", row::sequence(&children(n))?))
         }
         "menclose" if n.attribute("notation") == Some("updiagonalstrike") => {
-            Ok(format!("\\not {}", row::sequence(&children(n))?))
+            // \not negates only the next operator. A cancellation mark
+            // also has to span whole expressions (including fractions).
+            let terms = children(n);
+            let value = row::sequence(&terms)?;
+            if terms.len() == 1 && terms[0].tag_name().name() == "mo" {
+                Ok(format!("\\not {value}"))
+            } else {
+                Ok(format!("\\cancel{{{value}}}"))
+            }
         }
         "msqrt" => Ok(format!("\\sqrt{{{}}}", row::sequence(&children(n))?)),
         "mroot" => {

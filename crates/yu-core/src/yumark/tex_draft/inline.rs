@@ -205,9 +205,9 @@ impl Renderer<'_> {
                     if let Some(Some(id)) = self.labels.get(key) {
                         let call = if page {
                             "page_ref"
-                        } else if id.starts_with("texeq") && command == "eqref" {
+                        } else if self.equation_keys.contains(key) && command == "eqref" {
                             "paren_ref"
-                        } else if id.starts_with("texeq") && command == "ref" {
+                        } else if self.equation_keys.contains(key) && command == "ref" {
                             "number_ref"
                         } else {
                             "ref"

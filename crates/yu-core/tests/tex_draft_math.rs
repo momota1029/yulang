@@ -86,8 +86,8 @@ fn generated_functions_are_ordered_and_every_call_maps_to_the_exact_token() {
     assert_eq!(f[5]["kind"], "equation");
     assert_eq!(f[6]["kind"], "equation");
     assert_eq!(f[5]["item"], 2);
-    assert!(part(yu, &f[6], "yu_").starts_with("$$:texref4"));
-    assert!(yu.contains(r"\ref:texref4;"));
+    assert!(part(yu, &f[6], "yu_").starts_with("$$:eq_ok"));
+    assert!(yu.contains(r"\ref:eq_ok;"));
     for entry in defs.iter().chain(f) {
         for u in entry["uses"].as_array().unwrap() {
             let name = u["name"].as_str().unwrap();
@@ -279,8 +279,8 @@ fn remarks_and_exercises_render_without_numbering_starred_examples() {
 \begin{exercise}Recall \ref{obs}.\end{exercise}";
     let d = draft(tex);
     let yu = d["source"].as_str().unwrap();
-    assert!(yu.contains(r"\remark:texref2{"), "{yu}");
-    assert!(yu.contains(r"\ref:texref2;"));
+    assert!(yu.contains(r"\remark:rem_obs{"), "{yu}");
+    assert!(yu.contains(r"\ref:rem_obs;"));
     assert!(yu.contains(r"\exercise{") && !yu.contains(r"\example{"));
     assert!(yu.contains("例　Check"));
     assert!(
@@ -445,7 +445,7 @@ fn reference_wrappers_follow_their_argument_and_require_a_unique_converted_label
 \begin{equation}\label{b}\unknown\end{equation}";
     let d = draft(tex);
     let yu = d["source"].as_str().unwrap();
-    assert_eq!(yu.matches(r"\ref:texref3;").count(), 1);
+    assert_eq!(yu.matches(r"\ref:eq_a;").count(), 1);
     for name in ["fixed{a}", "more{a}", "seeit{b}", "seeit{absent}"] {
         assert!(yu.contains(name));
     }
@@ -561,9 +561,9 @@ fn aligned_equation_keeps_one_label_and_native_annotations() {
     let d = draft(tex);
     let yu = d["source"].as_str().unwrap();
     assert!(
-        yu.contains("$$:texref")
+        yu.contains("$$:eq_step")
             && yu.contains("underbrace(a+b,text=c) &:=")
-            && yu.contains(r"\ref:texref"),
+            && yu.contains(r"\ref:eq_step"),
         "{yu}"
     );
     assert!(
@@ -727,6 +727,29 @@ fn unnumbered_alignment_keeps_wide_gaps_and_the_original_call_offsets() {
     assert!(render_latex(yu).contains(r"\qquad"));
     let bad = draft(&tex.replace(r"\le", r"\unknown"));
     assert!(bad["map"]["math"]["formulas"][0]["reason"].is_string());
+}
+
+#[test]
+fn italic_normal_cancel_and_complement_are_native_math() {
+    let d = draft(
+        r"\section{Test}
+$\mathit{hi}\smallsetminus\mathnormal{ab}\complement\cancel{x+y}$",
+    );
+    let yu = d["source"].as_str().unwrap();
+    assert!(
+        yu.contains("italic(hi)") && yu.contains("normal(ab)") && yu.contains("cancel(x+y)"),
+        "{yu}"
+    );
+    assert!(!yu.contains(r"\literal("));
+    let latex = render_latex(yu);
+    assert!(
+        latex.contains(r"\usepackage{cancel}") && latex.contains(r"\cancel{x + y}"),
+        "{latex}"
+    );
+    assert!(
+        latex.contains(r"\complement") && latex.contains(r"\setminus"),
+        "{latex}"
+    );
 }
 
 #[test]

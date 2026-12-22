@@ -67,10 +67,10 @@ a^2+b^2=c^2
 "#;
     let draft = request(tex, Some(0)).convert().unwrap();
     let yu = draft["source"].as_str().unwrap();
-    assert!(yu.contains(r"\theorem:texref3{"));
-    assert!(yu.contains(r"\ref:texref3;"));
+    assert!(yu.contains(r"\theorem:thm_result{"));
+    assert!(yu.contains(r"\ref:thm_result;"));
     assert!(yu.contains(r"\proof{"));
-    assert!(yu.contains("$$:texref5"));
+    assert!(yu.contains("$$:eq_identity"));
     assert!(yu.contains(r#"\bib("article")"#));
     assert!(!yu.contains("%{"));
     assert!(yu.contains("frac(1,2)=sqrt(x)"));
@@ -242,7 +242,7 @@ Body.
     let result = request(tex, None).convert_document().unwrap();
     let yu = result["source"].as_str().unwrap();
     let map = &result["map"];
-    assert!(yu.contains(r"\ref:texref") && yu.contains(r"\page_ref:texref"));
+    assert!(yu.contains(r"\ref:sec_target;") && yu.contains(r"\page_ref:sec_target;"));
     assert!(yu.contains(r#"\missing("eqref","a-b")"#));
     assert!(yu.contains(r#"\missing("pageref","終")"#));
     assert!(!yu.contains(r"\literal("));
@@ -293,11 +293,11 @@ See \ref{a}.
     let d = request(tex, None).convert_document().unwrap();
     let yu = d["source"].as_str().unwrap();
     for expected in [
-        r#"\slide_label("texframe1")"#,
-        r#"\slide_label("texframe2")"#,
-        r"\ref:texframe1;",
-        r"\ref:texframe2;",
-        r"\page_ref:texframe2;",
+        r#"\slide_label("frm_a")"#,
+        r#"\slide_label("frm_b")"#,
+        r"\ref:frm_a;",
+        r"\ref:frm_b;",
+        r"\page_ref:frm_b;",
     ] {
         assert!(yu.contains(expected), "{yu}");
     }
@@ -331,12 +331,12 @@ See \ref{intro} and \eqref{eq:first}.
     let d = request(tex, None).convert_document().unwrap();
     let yu = d["source"].as_str().unwrap();
     for s in [
-        "$$:texeq1\nx=2",
-        "$$:texeq2\ny=2",
-        r"\paren_ref:texeq2;",
-        r"\number_ref:texeq2;",
-        r"\page_ref:texeq2;",
-        r"\ref:texframe1;",
+        "$$:eq_first\nx=2",
+        "$$:eq_later\ny=2",
+        r"\paren_ref:eq_later;",
+        r"\number_ref:eq_later;",
+        r"\page_ref:eq_later;",
+        r"\ref:frm_intro;",
     ] {
         assert!(yu.contains(s), "{s} missing in {yu}");
     }
@@ -370,4 +370,36 @@ fn parenthesized_titles_and_control_spaces_across_lines() {
     assert!(yu.contains("Next;\u{a0}part,\u{a0}then $ x $"), "{yu}");
     assert!(!yu.contains(r"\literal("));
     yu_core::yumark::tex_map::verify(&result["map"], tex, yu).unwrap();
+}
+
+#[test]
+fn document_targets_are_readable_distinct_and_independent_of_their_kind() {
+    let tex = r"\documentclass{article}
+\begin{document}
+See \ref{eq:one}, \ref{eq-one}, \ref{eq_one_2} and \ref{2.1}.
+\begin{equation}\label{eq:one}a=1\end{equation}
+\begin{equation}\label{eq_one_2}b=2\end{equation}
+\begin{equation}\label{eq-one}c=3\end{equation}
+\begin{equation}\label{2.1}d=4\end{equation}
+\end{document}";
+    let d = request(tex, None).convert_document().unwrap();
+    let yu = d["source"].as_str().unwrap();
+    for id in ["eq_one", "eq_one_2", "eq_one_3", "eq_2_1"] {
+        assert_eq!(yu.matches(&format!("$$:{id}\n")).count(), 1, "{yu}");
+        assert_eq!(yu.matches(&format!("\\ref:{id};")).count(), 1, "{yu}");
+    }
+    yu_core::yumark::tex_map::verify(&d["map"], tex, yu).unwrap();
+    let tex = r"\documentclass{beamer}
+\begin{document}
+\begin{frame}[label=texeq1]{Page}
+\ref{texeq1} and \eqref{height}.
+\begin{equation}\label{height}h=3\end{equation}
+\end{frame}
+\end{document}";
+    let d = request(tex, None).convert_document().unwrap();
+    let yu = d["source"].as_str().unwrap();
+    assert!(
+        yu.contains(r"\ref:frm_texeq1;") && yu.contains(r"\paren_ref:eq_height;"),
+        "{yu}"
+    );
 }

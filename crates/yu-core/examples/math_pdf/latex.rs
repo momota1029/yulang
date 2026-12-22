@@ -1081,6 +1081,9 @@ impl Paper {
         for env in &self.index.document_captions {
             writeln!(out, r"\counterwithout{{{env}}}{{{scope}}}").unwrap();
         }
+        if document.contains("\\cancel{") {
+            out.push_str("\\usepackage{cancel}\n");
+        }
         if document.contains("\\mathscr{") {
             out.push_str("\\usepackage{mathrsfs}\n");
         }

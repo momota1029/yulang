@@ -56,7 +56,8 @@ impl Formula<'_, '_> {
             "begin" => self.grid(arg, depth)?,
             "operatorname" => self.emit(&format!("op(\"{arg}\")")),
             "mathrm" => self.emit(&format!("\"{arg}\"")),
-            "mathcal" | "mathbb" | "mathfrak" | "mathbf" | "mathsf" | "mathtt" | "mathscr" => {
+            "mathcal" | "mathbb" | "mathfrak" | "mathbf" | "mathsf" | "mathtt" | "mathscr"
+            | "mathit" | "mathnormal" => {
                 let family = match name {
                     "mathcal" => "cal",
                     "mathbb" => "bb",
@@ -64,6 +65,8 @@ impl Formula<'_, '_> {
                     "mathbf" => "bold",
                     "mathsf" => "sans",
                     "mathtt" => "mono",
+                    "mathit" => "italic",
+                    "mathnormal" => "normal",
                     _ => "scr",
                 };
                 for c in arg.bytes() {
