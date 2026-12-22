@@ -1,6 +1,6 @@
 use super::{
-    Cause, Diagnostic, K, Node, Prelude, children, declarations::Scope, error, identifier, one,
-    tokens, unsupported,
+    Cause, Diagnostic, K, Node, Prelude, children, declarations::Scope, error, has_tokens,
+    identifier, one, tokens, unsupported,
 };
 use crate::effect::{
     Instr, Value,
@@ -109,14 +109,16 @@ pub(super) fn argument(node: &Node) -> Result<Node, Diagnostic> {
 pub(super) fn strip(node: &Node) -> Result<Node, Diagnostic> {
     let mut chain = node.clone();
     loop {
-        let mut iter = chain.children();
+        let green = chain.green();
+        let mut iter = green.children().filter_map(|c| c.into_node());
         let Some(first) = iter.next() else {
             return Err(unsupported(&chain));
         };
-        if first.kind() != K::ParenthesizedExpression || iter.next().is_some() {
+        if first.kind() != K::ParenthesizedExpression.into() || iter.next().is_some() {
             return Ok(chain);
         }
-        if !tokens(&first).map(|t| t.kind()).eq([K::LParen, K::RParen]) {
+        let first = chain.first_child().expect("one parenthesized expression");
+        if !has_tokens(&first, [K::LParen, K::RParen]) {
             return Err(unsupported(&first));
         }
         chain = one(&first, K::OperatorChain)?;

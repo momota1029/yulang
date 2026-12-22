@@ -218,7 +218,7 @@ pub(in super::super) fn parameter_pattern(mut node: Node) -> Option<Node> {
 
 fn primitive_scalar_annotation(ty: &Node) -> bool {
     ty.first_child().is_none()
-        && tokens(ty).map(|t| t.kind()).eq([K::Identifier])
+        && has_tokens(ty, [K::Identifier])
         && identifier(ty).is_ok_and(|name| Base::from_name(&name).is_some())
 }
 
@@ -237,9 +237,7 @@ impl Param {
         };
         let mut parts = node.children();
         let head = parts.next()?;
-        if head.kind() != K::IdentifierPattern
-            || !tokens(&head).map(|t| t.kind()).eq([K::Identifier])
-        {
+        if head.kind() != K::IdentifierPattern || !has_tokens(&head, [K::Identifier]) {
             return None;
         }
         let annotation = parts.next();
@@ -606,7 +604,7 @@ impl Driver<'_> {
             // An alias on a scalar binding uses the same initial value,
             // type view and value restriction as its ordinary spelling.
             // Declaring a sigil cell is not an irrefutable value pattern.
-            if !tokens(&shape.head).map(|t| t.kind()).eq([K::Identifier]) {
+            if !has_tokens(&shape.head, [K::Identifier]) {
                 return Err(unsupported(&shape.head));
             }
             self.binding_name(&shape.head)?;
@@ -750,11 +748,9 @@ impl Driver<'_> {
             return Err(unsupported(&pattern));
         }
         let alias = references::key(&id);
-        let mut name = match (alias.as_ref(), tokens(&id).next()) {
+        let mut name = match (alias.as_ref(), spellings(&id.green()).next()) {
             (Some(name), _) => name.clone(),
-            (None, Some(t)) if t.kind() == K::SigilIdentifier && t.text().starts_with('$') => {
-                t.text().to_owned()
-            }
+            (None, Some((K::SigilIdentifier, text))) if text.starts_with('$') => text.to_owned(),
             _ => identifier(&id)?,
         };
         let receiver = if let Some((owner, inherited)) = owner {
@@ -828,7 +824,7 @@ impl Driver<'_> {
         }
         let body = single(&body)?;
         let rhs = if receiver.is_some() || !params.is_empty() {
-            if tokens(&id).count() != 1 {
+            if spellings(&id.green()).count() != 1 {
                 return Err(unsupported(&id));
             }
             let mut handler = if receiver.is_none() {
@@ -1147,8 +1143,8 @@ fn list_argument_marker(rhs: &Node) -> Option<Node> {
             }
             K::OperatorChain | K::ParenthesizedExpression => {
                 // Only a transparent singleton may preserve argument position.
-                let grouped = node.kind() == K::OperatorChain
-                    || tokens(&node).map(|t| t.kind()).eq([K::LParen, K::RParen]);
+                let grouped =
+                    node.kind() == K::OperatorChain || has_tokens(&node, [K::LParen, K::RParen]);
                 let mut parts = node.children().peekable();
                 let Some(first) = parts.next() else {
                     return true;

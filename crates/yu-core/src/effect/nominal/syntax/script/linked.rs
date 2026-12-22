@@ -333,7 +333,7 @@ impl Driver<'_> {
         let pattern = one(&head, K::Pattern)?;
         let mut names = if let Ok(binder) = single(&pattern)
             && binder.kind() == K::IdentifierPattern
-            && tokens(&binder).count() == 1
+            && spellings(&binder.green()).count() == 1
             && let Ok(name) = identifier(&binder)
         {
             smallvec::smallvec![name]
@@ -341,9 +341,7 @@ impl Driver<'_> {
             let Some(shape) = super::scalar_alias_shape(&pattern) else {
                 return Ok(None);
             };
-            if shape.annotation.is_some()
-                || !tokens(&shape.head).map(|t| t.kind()).eq([K::Identifier])
-            {
+            if shape.annotation.is_some() || !has_tokens(&shape.head, [K::Identifier]) {
                 return Ok(None);
             }
             super::super::binders::distinct(&pattern)?;

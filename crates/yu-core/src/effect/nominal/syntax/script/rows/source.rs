@@ -720,7 +720,7 @@ fn bind_parameter(
                 return Some(Ok(input));
             }
             let name = identifier(&head).ok()?;
-            if matches!(name.as_str(), "true" | "false") || tokens(&head).count() != 1 {
+            if matches!(name.as_str(), "true" | "false") || spellings(&head.green()).count() != 1 {
                 return None;
             }
             let id = if let Some(ty) = written {
@@ -741,7 +741,7 @@ fn bind_parameter(
                         && let Some(token) = tokens(&ty).next()
                         && token.kind() == K::Identifier
                         && token.text() == owner
-                        && tokens(&ty).count() == 1
+                        && spellings(&ty.green()).count() == 1
                         && !d.bundled.has_structure(owner)
                         && d.shapes.get(owner).is_some_and(|shape| shape.named_struct)
                         && d.attached
@@ -1110,7 +1110,7 @@ fn result_bound(d: &Driver<'_>, ty: &Node) -> Option<Option<Bound>> {
             && tokens(ty).next().is_none())
         .then_some(Some(Bound::UNIT));
     }
-    if tokens(ty).count() != 1 {
+    if spellings(&ty.green()).count() != 1 {
         return None;
     }
     let name = identifier(ty).ok()?;
@@ -1157,7 +1157,7 @@ fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
     if d.types_at(ty).aliases.unit(ty) {
         return Some(Bound::UNIT);
     }
-    if ty.first_child().is_some() || tokens(ty).count() != 1 {
+    if ty.first_child().is_some() || spellings(&ty.green()).count() != 1 {
         return None;
     }
     let name = identifier(ty).ok()?;
@@ -1444,7 +1444,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 if let Some(name) = plain_identifier(n) {
                     return self.name(name, n, now);
                 }
-                if tokens(n).count() != 1 {
+                if spellings(&n.green()).count() != 1 {
                     return None;
                 }
                 if tokens(n).next()?.kind() == K::SigilIdentifier {
@@ -1647,7 +1647,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             // §4.2. Retain the check even if the annotated
             // binding is discarded before the next statement.
             let ty = one(&ann, K::TypeExpression).ok()?;
-            if annotation(&ty).is_some() || tokens(&head).count() != 1 {
+            if annotation(&ty).is_some() || spellings(&head.green()).count() != 1 {
                 return None;
             }
             let declared = if let Some(contents) = self.d.local_reference_contents(&ty) {
@@ -1686,7 +1686,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         self.destructure(env, &pattern, id, *now, &mut defaults, None)?;
         if let Some(bindings) = &mut self.g.simple_value_bindings
             && let Ok(head) = one(&pattern, K::IdentifierPattern)
-            && tokens(&head).map(|token| token.kind()).eq([K::Identifier])
+            && has_tokens(&head, [K::Identifier])
             && let Ok(name) = identifier(&head)
             && name != "_"
             && let Some(&bound) = env.get(&name)
@@ -2285,7 +2285,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             .then(|| plain_identifier(head))
             .flatten();
         let single_name = head.kind() == K::IdentifierExpression
-            && (plain.is_some() || tokens(head).count() == 1);
+            && (plain.is_some() || spellings(&head.green()).count() == 1);
         if single_name {
             let path = rest.first().is_some_and(|p| p.kind() == K::PathTail);
             if !path && plain.is_none() && tokens(head).next()?.kind() == K::SigilIdentifier {

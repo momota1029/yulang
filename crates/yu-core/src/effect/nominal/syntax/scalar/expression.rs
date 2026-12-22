@@ -133,9 +133,12 @@ impl Prelude {
     }
 
     pub(in super::super) fn binary_operator(&self, op: &Node) -> Result<Infix, Diagnostic> {
-        let token = tokens(op).next().ok_or_else(|| unsupported(op))?;
+        let green = op.green();
+        let (_, text) = super::super::spellings(&green)
+            .next()
+            .ok_or_else(|| unsupported(op))?;
         self.infix
-            .get(token.text())
+            .get(text)
             .copied()
             .filter(|kind| *kind != Infix::Other)
             .ok_or_else(|| unsupported(op))

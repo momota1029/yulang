@@ -113,8 +113,9 @@ fn tag(id: usize) -> Expr {
 
 // Both spellings address the same binding. Bare names remain separate.
 pub(super) fn key(id: &Node) -> Option<String> {
-    let t = tokens(id).next()?;
-    t.text().strip_prefix('&').map(|s| format!("${s}"))
+    let green = id.green();
+    let (_, text) = spellings(&green).next()?;
+    text.strip_prefix('&').map(|s| format!("${s}"))
 }
 
 // This owner is created only by the standard reference constructor.
@@ -448,7 +449,7 @@ impl Driver<'_> {
         let numeric_center = annotation.and_then(|ty| {
             let grouped = product::transparent_type_group(ty, false);
             let ty = grouped.as_ref().unwrap_or(ty);
-            if ty.first_child().is_some() || !tokens(ty).map(|t| t.kind()).eq([K::Identifier]) {
+            if ty.first_child().is_some() || !has_tokens(ty, [K::Identifier]) {
                 return None;
             }
             let base = self
@@ -484,7 +485,7 @@ impl Driver<'_> {
         };
         let center = |loc: &Location| {
             let ty = self.required_written_field(loc.annotation.as_ref()?, path)?;
-            if ty.first_child().is_some() || !tokens(&ty).map(|t| t.kind()).eq([K::Identifier]) {
+            if ty.first_child().is_some() || !has_tokens(&ty, [K::Identifier]) {
                 return None;
             }
             let base = self

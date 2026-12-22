@@ -343,8 +343,18 @@ fn children<const N: usize>(node: &Node, kinds: [K; N]) -> Result<[Node; N], Dia
 }
 
 fn one(node: &Node, kind: K) -> Result<Node, Diagnostic> {
-    let [child] = children(node, [kind])?;
-    Ok(child)
+    // For speculative shape queries, only materialize the
+    // single child once its kind and arity are known.
+    if !node
+        .green()
+        .children()
+        .filter_map(|c| c.into_node())
+        .map(|n| n.kind())
+        .eq([kind.into()])
+    {
+        return Err(unsupported(node));
+    }
+    Ok(node.first_child().expect("a single child"))
 }
 
 fn trivia(t: &SyntaxToken) -> bool {
@@ -367,6 +377,21 @@ fn origin_range(node: &Node) -> Option<std::ops::Range<usize>> {
     let first = tokens.next()?.text_range();
     let end = tokens.last().map_or(first.end(), |t| t.text_range().end());
     Some(usize::from(first.start())..usize::from(end))
+}
+
+// Inspect direct token spellings without allocating Rowan cursors for
+// a token, its siblings, or trivia. Keep tokens() for source locations.
+fn spellings(green: &rowan::GreenNodeData) -> impl Iterator<Item = (K, &str)> {
+    use rowan::Language;
+    green.children().filter_map(|entry| {
+        let token = entry.into_token()?;
+        let kind = yu_syntax::YulangLanguage::kind_from_raw(token.kind());
+        (!trivia_kind(kind)).then(|| (kind, token.text()))
+    })
+}
+
+fn has_tokens<const N: usize>(node: &Node, kinds: [K; N]) -> bool {
+    spellings(&node.green()).map(|(kind, _)| kind).eq(kinds)
 }
 
 fn tokens(node: &Node) -> impl Iterator<Item = SyntaxToken> {
@@ -425,11 +450,11 @@ fn plain_identifier(node: &Node) -> Option<&str> {
     let std::borrow::Cow::Borrowed(green) = node.green() else {
         return None;
     };
-    let mut words = green.children().filter_map(|e| e.into_token()).filter(|t| {
-        !trivia_kind(<yu_syntax::YulangLanguage as rowan::Language>::kind_from_raw(t.kind()))
-    });
-    let word = words.next()?;
-    (word.kind() == K::Identifier.into() && words.next().is_none()).then(|| word.text())
+    let mut words = spellings(green);
+    let (K::Identifier, word) = words.next()? else {
+        return None;
+    };
+    words.next().is_none().then_some(word)
 }
 
 fn identifier(node: &Node) -> Result<String, Diagnostic> {

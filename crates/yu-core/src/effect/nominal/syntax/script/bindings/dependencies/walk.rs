@@ -146,6 +146,13 @@ mod tests {
             let WalkEvent::Enter(n) = event else { continue };
             assert_eq!(actual.next(), Some(n.kind()));
             assert_eq!(actual.next_kind(), n.next_sibling().map(|s| s.kind()));
+            let green = n.green();
+            let spellings = crate::effect::nominal::syntax::spellings(&green);
+            assert!(
+                spellings
+                    .map(|(k, t)| (k, t.to_owned()))
+                    .eq(tokens(&n).map(|t| (t.kind(), t.text().to_owned())))
+            );
             if let Some(t) = tokens(&n).next() {
                 assert_eq!(
                     actual.word(),
