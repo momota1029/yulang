@@ -9,7 +9,7 @@ use crate::recursive::branch::Union;
 pub(in super::super::super) struct Pass {
     key: Rc<str>,
     input: String,
-    before: Vec<Vec<Id>>,
+    before: Vec<Predecessors>,
     seeds: Vec<Id>,
 }
 
@@ -26,10 +26,10 @@ pub(in super::super::super) fn lower(b: Lower) -> String {
     format!("⟨{bits},{},{}⟩", b.unit, b.range)
 }
 
-pub(in super::super::super) struct Before(Option<(Vec<Vec<Id>>, Vec<Id>)>);
+pub(in super::super::super) struct Before(Option<(Vec<Predecessors>, Vec<Id>)>);
 
 impl Before {
-    pub(in super::super::super) fn read(edges: &[Vec<Id>], seeded: &[bool]) -> Self {
+    pub(in super::super::super) fn read(edges: &[Predecessors], seeded: &[bool]) -> Self {
         Self(REPORT.with_borrow(|report| {
             report.as_ref()?;
             assert_eq!(edges.len(), seeded.len());
@@ -46,7 +46,7 @@ impl Before {
         self,
         domain: &'static str,
         roots: &[Id],
-        after: &[Vec<Id>],
+        after: &[Predecessors],
         values: Option<&Graph>,
     ) -> Option<Rc<Pass>> {
         let (before, seeds) = self.0?;

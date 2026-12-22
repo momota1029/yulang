@@ -31,7 +31,7 @@ pub(in super::super) struct Replay {
     registrations: Vec<String>,
     writes: Vec<Attempt>,
     last: Option<Rc<str>>,
-    original: Option<Rc<[Vec<Id>]>>,
+    original: Option<Rc<[Predecessors]>>,
     pub(in super::super) scalar_reads: Option<Rc<scc::Pass>>,
     pub(in super::super) row_reads: Option<Rc<scc::Pass>>,
     pass: std::cell::RefCell<Pass>,

@@ -52,7 +52,7 @@ pub(in super::super) fn begin(g: &Graph, display: &[Id], debug: &[Id]) -> Option
         let positions = REPORT.with_borrow_mut(|s| s.as_mut().unwrap().positions.take().unwrap());
         Trace {
             positions,
-            graph: g.ports.iter().map(|p| p.before.clone()).collect(),
+            graph: g.ports.iter().map(|p| p.before.to_vec()).collect(),
             lower: g.ports.iter().map(|p| p.lower).collect(),
             before: g.ports.iter().map(|p| p.upper).collect(),
             display: display.to_vec(),

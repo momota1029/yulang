@@ -2,7 +2,7 @@
 //! Yulang.SccSweepCorrect and Yulang.SccNormalize for the reference pass,
 //! and Yulang.RustSweep for the generated component decision.
 
-use super::Id;
+use super::{Id, Predecessors};
 use crate::recursive::graph::{partition, transpose};
 
 mod decision;
@@ -10,7 +10,7 @@ mod decision;
 #[cfg(test)]
 mod tests;
 
-pub(super) fn collapse(edges: &mut [Vec<Id>], seeded: &[bool]) -> Vec<Id> {
+pub(super) fn collapse(edges: &mut [Predecessors], seeded: &[bool]) -> Vec<Id> {
     let groups = partition(edges, std::iter::empty()).members;
     let mut roots: Vec<_> = (0..edges.len()).collect();
     let mut active = vec![false; edges.len()];
@@ -23,7 +23,7 @@ pub(super) fn collapse(edges: &mut [Vec<Id>], seeded: &[bool]) -> Vec<Id> {
         let leader = members[0];
         let mut input = seeded[leader];
         let mut exits = std::mem::take(&mut edges[leader]);
-        exits.retain_mut(|j| {
+        exits.retain(|j| {
             if !active[*j] {
                 return false;
             }
@@ -58,7 +58,7 @@ pub(super) fn collapse(edges: &mut [Vec<Id>], seeded: &[bool]) -> Vec<Id> {
 /// See SccHybrid.prepare. An already ordered row is final. Scan words
 /// only where the word count is covered by the incoming edges. If this
 /// fails for any row, do a single graph-wide scatter at the end.
-fn prepare(n: usize, row: &mut Vec<Id>, scratch: &mut Vec<u64>) -> bool {
+fn prepare(n: usize, row: &mut Predecessors, scratch: &mut Vec<u64>) -> bool {
     if row.windows(2).all(|w| w[0] < w[1]) {
         return true;
     }
@@ -84,7 +84,7 @@ fn prepare(n: usize, row: &mut Vec<Id>, scratch: &mut Vec<u64>) -> bool {
 /// Enumerate the destination buckets in increasing order. Repeated
 /// emissions to one output row need just a comparison with its last item.
 /// Keep the existing per-row allocations, including for high fan-out.
-fn normalize(edges: &mut [Vec<Id>]) {
+fn normalize(edges: &mut [Predecessors]) {
     let (offsets, sources) = transpose(edges);
     for row in &mut *edges {
         row.clear();

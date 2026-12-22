@@ -31,6 +31,10 @@ type ExpandedPorts = smallvec::SmallVec<[Id; 4]>;
 // space of a Vec header. Joins and fan-out keep their insertion order.
 type ProductLinks = smallvec::SmallVec<[Id; 2]>;
 
+// Preserve insertion order across collection, graph snapshots and SCC
+// sweeps. A single edge and a binary join need no separate allocation.
+type Predecessors = smallvec::SmallVec<[Id; 2]>;
+
 // Deduplicate incoming value edges in first-occurrence order. Keep the
 // first source in a dense slot even for ports created by shape expansion.
 struct Incoming {
@@ -86,7 +90,7 @@ struct Port {
     list_pin: bool,
     lower: Bound,
     upper: Option<Bound>,
-    before: Vec<Id>,
+    before: Predecessors,
 }
 
 impl Port {
@@ -265,7 +269,7 @@ pub(super) struct Graph {
     required: PortMap<width::Required>,
     value_roots: Vec<Id>,
     row_roots: Vec<Id>,
-    rows: Vec<Vec<Id>>,
+    rows: Vec<Predecessors>,
     pub(super) repeated: HashSet<Id>,
     // Inputs of a choice row are mutually exclusive. Tests, guards,
     // and all following expressions use separate, additive edges.
@@ -631,7 +635,7 @@ impl Graph {
 
     pub fn row(&mut self) -> Id {
         let i = self.rows.len();
-        self.rows.push(Vec::new());
+        self.rows.push(Predecessors::new());
         i
     }
 
@@ -1447,9 +1451,9 @@ mod alignment_tests {
         let actual = g.ports[g.products[&alias][&key]].arrow.unwrap();
         assert_ne!(actual.input, input);
         assert_eq!(g.lists[&actual.input], item);
-        assert_eq!(g.ports[actual.output].before, [output]);
+        assert_eq!(g.ports[actual.output].before.as_slice(), [output]);
         assert_ne!(actual.latent, latent);
-        assert_eq!(g.rows[actual.latent], [latent]);
+        assert_eq!(g.rows[actual.latent].as_slice(), [latent]);
         assert!(g.rows[latent].is_empty());
     }
 
@@ -1548,7 +1552,7 @@ mod alignment_tests {
         assert_eq!(conflict.probe().solve(), Some(false));
         assert_eq!(conflict.solve(), Some(false));
         assert_eq!(graph.prepare_shapes(None), Some(true));
-        assert_eq!(graph.ports[t].before, [b, a]);
+        assert_eq!(graph.ports[t].before.as_slice(), [b, a]);
         assert!(graph.pending.is_empty());
     }
 

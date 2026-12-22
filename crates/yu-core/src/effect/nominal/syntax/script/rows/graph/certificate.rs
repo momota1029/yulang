@@ -77,8 +77,8 @@ impl Graph {
                 if !elements.is_empty()
                     || self.ports[key].lower != int
                     || self.ports[key].upper != Some(int)
-                    || (item != read && self.ports[read].before != [item])
-                    || (read != a.output && self.ports[a.output].before != [read])
+                    || (item != read && self.ports[read].before.as_slice() != [item])
+                    || (read != a.output && self.ports[a.output].before.as_slice() != [read])
                 {
                     return None;
                 }

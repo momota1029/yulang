@@ -52,7 +52,7 @@ impl Source {
             actual: arrow(a),
             checked,
             ports: g.ports.len(),
-            lengths: g.rows.iter().map(Vec::len).collect(),
+            lengths: g.rows.iter().map(Predecessors::len).collect(),
             pending: g.pending.len(),
             sites: g.calls.len(),
             action: g.computations.get(&a.input).copied(),

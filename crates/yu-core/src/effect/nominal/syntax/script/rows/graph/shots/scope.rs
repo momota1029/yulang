@@ -187,7 +187,7 @@ impl Scope {
         for _ in 0..g.rows.len() {
             if row == self.out || self.dispatch.key(row).is_some() {
                 if row != self.out
-                    && (g.rows[row] != [self.action]
+                    && (g.rows[row].as_slice() != [self.action]
                         || local.contains(&row)
                         || g.contract(row).is_some()
                         || g.repeated.contains(&row))

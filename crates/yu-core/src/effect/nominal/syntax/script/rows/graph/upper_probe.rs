@@ -64,7 +64,7 @@ pub(super) fn begin(g: &Graph) -> Option<Sample> {
             demands.resize_with(g.ports.len(), Vec::new);
         }
         Sample {
-            graph: g.ports.iter().map(|p| p.before.clone()).collect(),
+            graph: g.ports.iter().map(|p| p.before.to_vec()).collect(),
             demands,
             before: g.ports.iter().map(|p| p.upper).collect(),
             order: Vec::new(),

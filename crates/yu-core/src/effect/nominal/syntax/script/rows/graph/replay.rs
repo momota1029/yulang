@@ -52,8 +52,10 @@ impl Graph {
         // Residual rows are allocated in increasing order.
         let i = roots.binary_search_by_key(filter, |&(f, _)| f).ok()?;
         let (_, action) = roots[i];
-        (!local.contains(&test) && !self.repeated.contains(&test) && self.rows[*filter] == [action])
-            .then_some(action)
+        (!local.contains(&test)
+            && !self.repeated.contains(&test)
+            && self.rows[*filter].as_slice() == [action])
+        .then_some(action)
     }
 
     pub(super) fn replay_user(&mut self, mut action: Id, keys: &[Key], local: &HashSet<Id>) {
@@ -148,7 +150,7 @@ impl Graph {
         while let Some(id) = pending.pop() {
             if !local.contains(&id)
                 && let Some(parts) = self.conditions.as_ref().and_then(|c| c.parts.get(&id))
-                && self.rows[id] == *parts
+                && self.rows[id].as_slice() == parts.as_slice()
             {
                 pending.extend(parts.iter().rev());
             } else {

@@ -93,8 +93,8 @@ fn fixture() -> Trace {
         latent: 0,
     });
     g.lists.insert(4, 5);
-    g.ports[5].before = vec![6, 6];
-    g.ports[6].before = vec![5, 7];
+    g.ports[5].before = smallvec::smallvec![6, 6];
+    g.ports[6].before = smallvec::smallvec![5, 7];
     g.ports[7].arrow = Some(Arrow {
         input: 9,
         output: 0,
