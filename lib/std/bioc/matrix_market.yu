@@ -1,0 +1,123 @@
+// Matrix Market coordinate files have one-based indices. Keep the
+// protocol tokens here and hand zero-based triples to the CSC builder.
+use std::bioc::sparse::*
+use std::stats::table::{*, parse_number}
+
+my fields(line: str) =
+    my pieces = ((line.trim.split "\t").join " ").split " "
+    pieces.fold []: \a word -> if word == "": a else: a+[word]
+
+my lowercase(word: str) =
+    my bytes = std::text::str::to_bytes word
+    my lower a i =
+        my c = std::text::bytes::index_raw bytes i
+        if c > 64 and c < 91: a+[c+32] else: a+[c]
+    builtin::bytes_to_utf8_lossy: (0..<bytes.len).fold [] lower
+
+my header(line: str) =
+    my h = (fields line).map lowercase
+    if not (builtin::length h == 5 and h[0] == "\u{25}\u{25}matrixmarket" and h[1] == "matrix"):
+        builtin::abort "bioc: invalid Matrix Market header"
+    if not (h[2] == "coordinate"): builtin::abort "bioc: expected Matrix Market coordinate data"
+    my pattern = h[3] == "pattern"
+    my integer = h[3] == "integer"
+    if not (pattern or integer or h[3] == "real"):
+        builtin::abort "bioc: unsupported Matrix Market field"
+    my symmetric = h[4] == "symmetric"
+    my skew = h[4] == "skew-symmetric"
+    if not (symmetric or skew or h[4] == "general"):
+        builtin::abort "bioc: unsupported Matrix Market symmetry"
+    {pattern:pattern,integer:integer,mirrored:symmetric or skew,skew:skew}
+
+my whole(s: str) =
+    if s.len > 1024: builtin::abort "bioc: invalid Matrix Market integer"
+    case s.to_int:
+        nil -> builtin::abort "bioc: invalid Matrix Market integer"
+        just n -> n
+
+my data_rows(lines: list str) =
+    (1..<builtin::length lines).fold []: \a i ->
+        my text = lines[i].trim
+        if text == "" or text.starts_with "\u{25}": a
+        else: a+[i]
+
+pub parse_matrix_market(text: str) =
+    my lines = builtin::str_lines text
+    if builtin::length lines == 0: builtin::abort "bioc: missing Matrix Market header"
+    my kind = header lines[0]
+    my ids = data_rows lines
+    if builtin::length ids == 0: builtin::abort "bioc: missing Matrix Market dimensions"
+    my dims = fields lines[ids[0]]
+    if not (builtin::length dims == 3): builtin::abort "bioc: invalid Matrix Market dimensions"
+    my n = whole dims[0]
+    my p = whole dims[1]
+    my count = whole dims[2]
+    if n < 0 or p < 0 or count < 0: builtin::abort "bioc: negative Matrix Market dimension"
+    if kind.mirrored and not (n == p): builtin::abort "bioc: expected a square matrix"
+    if not (builtin::length ids == count+1): builtin::abort "bioc: Matrix Market entry count mismatch"
+    my width = if kind.pattern: 2 else: 3
+    my $rows: list int = []
+    my $cols: list int = []
+    my $values: list float = []
+    for k in 1..count:
+        my line = ids[k]
+        my row = fields lines[line]
+        if not (builtin::length row == width):
+            builtin::abort "bioc: invalid Matrix Market record on line %{line+1}"
+        my i = (whole row[0])-1
+        my j = (whole row[1])-1
+        if i < 0 or j < 0 or not (i < n and j < p):
+            builtin::abort "bioc: Matrix Market coordinate out of range on line %{line+1}"
+        if kind.mirrored and (i < j or (kind.skew and i == j)):
+            builtin::abort "bioc: expected a lower triangular entry on line %{line+1}"
+        my x:float =
+            if kind.pattern: 1.0
+            else if kind.integer: whole row[2]
+            else: parse_number row[2] "Matrix Market" line
+        &rows = $rows+[i]
+        &cols = $cols+[j]
+        &values = $values+[x]
+        if kind.mirrored and not (i == j):
+            &rows = $rows+[j]
+            &cols = $cols+[i]
+            &values = $values+[if kind.skew: -x else: x]
+    sparse_matrix n p $rows $cols $values
+
+// Yulang prints the exact decimal value of a float. Keep at most 19
+// significant digits so even a subnormal fits on one short line. The
+// discarded suffix is smaller than half an ulp of the original binary64.
+my real_text(x: float) =
+    my raw = "%{x}"
+    if raw.len < 25: raw
+    else:
+        my sign = if x < 0.0: "-" else: ""
+        my body = std::text::str::index_range_raw raw sign.len raw.len
+        my (integer,fraction) = case body.split_once ".":
+            nil -> (body,"")
+            just pair -> pair
+        my digits = integer+fraction
+        my bytes = std::text::str::to_bytes digits
+        my $start = 0
+        for i in 0..<digits.len:
+            if not (std::text::bytes::index_raw bytes i == 48): last
+            &start = i+1
+        my stop = if $start+19 < digits.len: $start+19 else: digits.len
+        my leading = std::text::str::index_range_raw digits $start stop
+        my power = integer.len-stop
+        "%{sign}%{leading}e%{power}"
+
+pub matrix_market(m: compressed_matrix) =
+    my title = "\u{25}\u{25}MatrixMarket matrix coordinate real general"
+    my dims = "%{m.rows} %{m.cols} %{nnzero m}"
+    my $lines = [title,dims]
+    for j in 0..<m.cols:
+        for k in m.col_ptr[j]..<m.col_ptr[j+1]:
+            my x = real_text m.values[k]
+            &lines = $lines+["%{m.row_index[k]+1} %{j+1} %{x}"]
+    ($lines.join "\n")+"\n"
+
+pub read_mtx(path: std::text::path::path) =
+    parse_matrix_market: std::io::file::read_text path
+
+pub write_mtx(path: std::text::path::path, m: compressed_matrix) =
+    std::io::file::write_text path (matrix_market m)

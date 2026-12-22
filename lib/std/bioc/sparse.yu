@@ -1,0 +1,413 @@
+// Columns occupy half-open slices of two aligned arrays. The positions
+// in one slice are strictly increasing. Missing positions denote zero.
+use std::bioc::{*, positions, check_index}
+use std::bioc::delayed::*
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::order::{*, stable_order, insertion, quantile_index}
+
+pub struct sparse_entry {row:int, col:int, value:float}
+
+pub struct compressed_matrix {
+    rows:int, cols:int, col_ptr:array int, row_index:array int, values:array float
+} with:
+    impl MatrixSource:
+        pub m.matrix_rows = m.rows
+        pub m.matrix_cols = m.cols
+        pub m.matrix_value index =
+            if not (builtin::length index == 2): builtin::abort "bioc: two indices required"
+            sparse_value index[0] index[1] m
+    pub m.row_sums = sparse_row_sums m
+    pub m.col_sums = sparse_col_sums m
+    pub m.row_means = sparse_row_means m
+    pub m.col_means = sparse_col_means m
+    pub m.row_vars = sparse_row_vars m
+    pub m.col_vars = sparse_col_vars m
+    pub m.row_sds = sparse_row_sds m
+    pub m.col_sds = sparse_col_sds m
+    pub m.row_mins = sparse_row_mins m
+    pub m.col_mins = sparse_col_mins m
+    pub m.row_maxs = sparse_row_maxs m
+    pub m.col_maxs = sparse_col_maxs m
+    pub m.row_ranges = sparse_row_ranges m
+    pub m.col_ranges = sparse_col_ranges m
+    pub m.row_medians = sparse_row_medians m
+    pub m.col_medians = sparse_col_medians m
+    pub m.row_iqrs = sparse_row_iqrs m
+    pub m.col_iqrs = sparse_col_iqrs m
+    pub m.row_mads = sparse_row_mads m
+    pub m.col_mads = sparse_col_mads m
+    pub m.row_quantiles ps = sparse_row_quantiles ps m
+    pub m.col_quantiles ps = sparse_col_quantiles ps m
+    pub m.row_counts x = sparse_row_counts x m
+    pub m.col_counts x = sparse_col_counts x m
+    pub m.row_nonzeros = sparse_row_nonzeros m
+    pub m.col_nonzeros = sparse_col_nonzeros m
+    pub m.map_row_blocks size f = map_row_blocks size f m
+    pub m.fold_row_blocks size = \start f -> fold_row_blocks size start f m
+    pub m.sparse_take_cols cols = sparse_take_cols cols m
+    pub m.sparse_take_rows rows = sparse_take_rows rows m
+    pub m.sparse_cbind other = sparse_cbind m other
+    pub m.sparse_rbind other = sparse_rbind m other
+    pub m.sparse_product other = sparse_product m other
+    pub m.sparse_add other = sparse_add m other
+    pub m.nnzero = nnzero m
+    pub m.sparse_value i j = sparse_value i j m
+    pub m.sparse_entries = sparse_entries m
+    pub m.sparse_transpose = sparse_transpose m
+    pub m.sparse_subset rows cols = sparse_subset rows cols m
+    pub m.matvec x = sparse_matvec x m
+    pub m.crossprod x = sparse_crossprod x m
+    pub m.block rows cols = matrix_block rows cols m
+    pub m.realize = realize_matrix m
+    pub m.delayed_sparse = delayed_sparse m
+
+my extents(n: int, p: int) =
+    if n < 0 or p < 0: builtin::abort "bioc: negative matrix extent"
+
+// For data already in canonical compressed sparse column form.
+pub sparse_columns(n: int, p: int, ptr: list int, rows: list int, xs: list float) =
+    extents n p
+    my count = same_length rows xs
+    if not (builtin::length ptr == p+1 and ptr[0] == 0 and ptr[p] == count):
+        builtin::abort "bioc: invalid column pointers"
+    for j in 0..<p:
+        my start = ptr[j]
+        my stop = ptr[j+1]
+        if stop < start or stop > count: builtin::abort "bioc: invalid column pointers"
+        for k in start..<stop:
+            check_index rows[k] n
+            if k > start and not (rows[k-1] < rows[k]):
+                builtin::abort "bioc: unordered sparse rows"
+            if xs[k] == 0.0 or not finite xs[k]:
+                builtin::abort "bioc: expected nonzero finite entries"
+    compressed_matrix {rows:n,cols:p,col_ptr:[..ptr],row_index:[..rows],values:[..xs]}
+
+pub nnzero(m: compressed_matrix) = builtin::length m.values
+
+my lower_bound(xs: array int, lo: int, hi: int, key: int) =
+    my $a = lo
+    my $b = hi
+    for _ in 0..<(hi-lo):
+        if $a == $b: last
+        my mid = builtin::int_div($a+$b,2)
+        if xs[mid] < key: &a = mid+1
+        else: &b = mid
+    $a
+
+pub sparse_value(i: int, j: int, m: compressed_matrix) =
+    check_index i m.rows
+    check_index j m.cols
+    my stop = m.col_ptr[j+1]
+    my k = lower_bound m.row_index m.col_ptr[j] stop i
+    if k < stop and m.row_index[k] == i: m.values[k]
+    else: 0.0
+
+pub delayed_sparse(m: compressed_matrix) =
+    delayed m.rows m.cols: \i j -> sparse_value i j m
+
+// A single stable integer order groups duplicates without rounding
+// indices to binary64. Sum a group before deciding whether to omit it.
+pub sparse_matrix(n: int, p: int, rows: list int, cols: list int, xs: list float) =
+    extents n p
+    my count = same_length rows cols
+    same_length rows xs
+    my key a k =
+        check_index rows[k] n
+        check_index cols[k] p
+        if not finite xs[k]: builtin::abort "bioc: nonfinite matrix entry"
+        a+[cols[k]*n+rows[k]]
+    my keys:array int = [..((0..<count).fold [] key)]
+    my sorted = (1..<count).fold true: \a k -> a and not (keys[k] < keys[k-1])
+    my perm:array int = [..(if sorted: positions count else: stable_order keys)]
+    my $ptr = [0]
+    my $out: list int = []
+    my $values: list float = []
+    my $start = 0
+    for j in 0..<p:
+        for _ in 0..<count:
+            if $start == count or not (cols[perm[$start]] == j): last
+            my first = perm[$start]
+            my $end = $start+1
+            for _ in $end..<count:
+                if not (keys[perm[$end]] == keys[first]): last
+                &end = $end+1
+            my x =
+                if $end == $start+1: xs[first]
+                else: sum: ($start..<$end).fold []: \parts t -> parts+[xs[perm[t]]]
+            if not finite x: builtin::abort "bioc: nonfinite sum of sparse entries"
+            if not (x == 0.0):
+                &out = $out+[rows[first]]
+                &values = $values+[x]
+            &start = $end
+        &ptr = $ptr+[builtin::length $out]
+    compressed_matrix {rows:n,cols:p,col_ptr:[..($ptr)],row_index:[..($out)],values:[..($values)]}
+
+pub sparse_entries(m: compressed_matrix) =
+    (0..<m.cols).fold []: \entries j ->
+        (m.col_ptr[j]..<m.col_ptr[j+1]).fold entries: \a k ->
+            a+[sparse_entry {row:m.row_index[k],col:j,value:m.values[k]}]
+
+pub from_sparse_entries(n: int, p: int, entries: list sparse_entry) =
+    sparse_matrix n p (entries.map: \e -> e.row) (entries.map: \e -> e.col) (entries.map: \e -> e.value)
+
+// Scatter into the transpose by row counts. Visiting the source columns
+// in order establishes the row ordering in the result.
+pub sparse_transpose(m: compressed_matrix) =
+    my n = m.rows
+    my $ptr:array int = [..((0..n).fold []: \a _ -> a+[0])]
+    for i in m.row_index: &ptr[i+1] = $ptr[i+1]+1
+    for i in 0..<n: &ptr[i+1] = $ptr[i+1]+$ptr[i]
+    my $next = $ptr
+    my $rows:array int = [..m.row_index]
+    my $values:array float = [..m.values]
+    for j in 0..<m.cols:
+        for k in m.col_ptr[j]..<m.col_ptr[j+1]:
+            my i = m.row_index[k]
+            my pos = $next[i]
+            &rows[pos] = j
+            &values[pos] = m.values[k]
+            &next[i] = pos+1
+    compressed_matrix {rows:m.cols,cols:n,col_ptr:$ptr,row_index:$rows,values:$values}
+
+// Repeated positions in either selection get separate output indices.
+// Storage is proportional to the selection and the matching entries.
+pub sparse_subset(rows: list int, cols: list int, m: compressed_matrix) =
+    for i in rows: check_index i m.rows
+    for j in cols: check_index j m.cols
+    my n = builtin::length rows
+    my p = builtin::length cols
+    my ix:array int = [..stable_order rows]
+    my keys:array int = [..ix.map: \t -> rows[t]]
+    my $is: list int = []
+    my $js: list int = []
+    my $xs: list float = []
+    for j in 0..<p:
+        my col = cols[j]
+        for k in m.col_ptr[col]..<m.col_ptr[col+1]:
+            my row = m.row_index[k]
+            my lo = lower_bound keys 0 n row
+            for t in lo..<n:
+                if not (keys[t] == row): last
+                &is = $is+[ix[t]]
+                &js = $js+[j]
+                &xs = $xs+[m.values[k]]
+    sparse_matrix n p $is $js $xs
+
+// X'v visits exactly the stored positions. Transposition gives the same
+// reduction for Xv and keeps the compensated sums in increasing order.
+pub sparse_crossprod(x: list float, m: compressed_matrix) =
+    if not (builtin::length x == m.rows): builtin::abort "bioc: incompatible vector length"
+    check_values x
+    (positions m.cols).map: \j ->
+        my start = m.col_ptr[j]
+        my stop = m.col_ptr[j+1]
+        sum: (start..<stop).fold []: \a k -> a+[m.values[k]*x[m.row_index[k]]]
+
+pub sparse_matvec(x: list float, m: compressed_matrix) =
+    if not (builtin::length x == m.cols): builtin::abort "bioc: incompatible vector length"
+    sparse_crossprod x (sparse_transpose m)
+
+// Rows may be much longer than the stored values. A reducer receives
+// their logical size and the nonzero values, in original order.
+my reduce_cols f (m: compressed_matrix) =
+    (0..<m.cols).fold []: \a j ->
+        my xs = (m.col_ptr[j]..<m.col_ptr[j+1]).fold []: \out k -> out+[m.values[k]]
+        a+[f m.rows xs]
+
+my total n (xs: list float) = sum xs
+
+my average(n: int, xs: list float) =
+    if n == 0: builtin::abort "bioc: empty sample"
+    my s = sum xs
+    if finite s: s/n
+    else: (mean xs)*(1.0*(builtin::length xs)/n)
+
+// For at least one implicit zero, scale before summing squares. A
+// fully stored column uses the origin-shifted dense algorithm instead.
+my sparse_spread(n: int, xs: list float) =
+    if n < 2: builtin::abort "bioc: insufficient observations"
+    my size = xs.fold 0.0: \a x -> if magnitude x > a: magnitude x else: a
+    if size == 0.0: (0.0,0.0)
+    else:
+        my ys = xs.map: \x -> x/size
+        my m = (sum ys)/n
+        my ss = sum: ys.map: \y -> square(y-m)
+        (size,(ss+(n-(builtin::length ys))*(square m))/(n-1))
+
+my sample_variance n xs =
+    if n == builtin::length xs: variance xs
+    else:
+        my (s,v) = sparse_spread n xs
+        s*(s*v)
+
+my sample_sd n xs =
+    if n == builtin::length xs: sd xs
+    else:
+        my (s,v) = sparse_spread n xs
+        s*(root v)
+
+my count_equal(x: float, n: int, xs: list float) =
+    if not finite x: builtin::abort "bioc: nonfinite comparison"
+    if x == 0.0: n-(builtin::length xs)
+    else: xs.fold 0: \a y -> if x == y: a+1 else: a
+
+my include_zero n xs = if n > builtin::length xs: xs+[0.0] else: xs
+my low n xs = minimum: include_zero n xs
+my high n xs = maximum: include_zero n xs
+my limits n xs = [low n xs, high n xs]
+
+// Type 7 interpolation. Insert the repeated value as a virtual run.
+// After taking absolute deviations the run moves to |median|.
+my with_repeats(ps: list float, value: float, n: int, xs: list float) =
+    if n == 0: builtin::abort "bioc: empty sample"
+    my ys = sorted xs
+    my start = insertion false value ys
+    my count = n-(builtin::length ys)
+    my at k =
+        if k < start: ys[k]
+        else if k < start+count: value
+        else: ys[k-count]
+    ps.map: \p ->
+        my (k,t) = quantile_index p n
+        if k == n-1 or t == 0.0: at k
+        else: interpolate_value (at k) (at(k+1)) t
+
+my percentiles ps n xs = with_repeats ps 0.0 n xs
+my middle n xs = (percentiles [0.5] n xs)[0]
+my quartile_range n xs =
+    my qs = percentiles [0.25,0.75] n xs
+    qs[1]-qs[0]
+
+my median_deviation n xs =
+    my m = middle n xs
+    my ds = xs.map: \x -> magnitude(x-m)
+    1.4826*(with_repeats [0.5] (magnitude m) n ds)[0]
+
+pub sparse_col_nonzeros(m: compressed_matrix) =
+    (0..<m.cols).fold []: \a j -> a+[m.col_ptr[j+1]-m.col_ptr[j]]
+pub sparse_row_nonzeros m = sparse_col_nonzeros: sparse_transpose m
+
+pub sparse_col_sums m = reduce_cols total m
+pub sparse_row_sums m = sparse_col_sums: sparse_transpose m
+pub sparse_col_means m = reduce_cols average m
+pub sparse_row_means m = sparse_col_means: sparse_transpose m
+pub sparse_col_vars m = reduce_cols sample_variance m
+pub sparse_row_vars m = sparse_col_vars: sparse_transpose m
+pub sparse_col_sds m = reduce_cols sample_sd m
+pub sparse_row_sds m = sparse_col_sds: sparse_transpose m
+pub sparse_col_mins m = reduce_cols low m
+pub sparse_row_mins m = sparse_col_mins: sparse_transpose m
+pub sparse_col_maxs m = reduce_cols high m
+pub sparse_row_maxs m = sparse_col_maxs: sparse_transpose m
+pub sparse_col_ranges m = reduce_cols limits m
+pub sparse_row_ranges m = sparse_col_ranges: sparse_transpose m
+pub sparse_col_medians m = reduce_cols middle m
+pub sparse_row_medians m = sparse_col_medians: sparse_transpose m
+pub sparse_col_iqrs m = reduce_cols quartile_range m
+pub sparse_row_iqrs m = sparse_col_iqrs: sparse_transpose m
+pub sparse_col_mads m = reduce_cols median_deviation m
+pub sparse_row_mads m = sparse_col_mads: sparse_transpose m
+pub sparse_col_quantiles ps m = reduce_cols (percentiles ps) m
+pub sparse_row_quantiles ps m = sparse_col_quantiles ps: sparse_transpose m
+pub sparse_col_counts x m = reduce_cols (count_equal x) m
+pub sparse_row_counts x m = sparse_col_counts x: sparse_transpose m
+
+// Convert rectangular rows or a reader by visiting each cell once. The
+// shape of a reader can distinguish 0 x p from 0 x 0.
+my compress(n: int, p: int, read) =
+    extents n p
+    my $ptr = [0]
+    my $rows: list int = []
+    my $values: list float = []
+    for j in 0..<p:
+        for i in 0..<n:
+            my x = read i j
+            if not finite x: builtin::abort "bioc: nonfinite matrix entry"
+            if not (x == 0.0):
+                &rows = $rows+[i]
+                &values = $values+[x]
+        &ptr = $ptr+[builtin::length $rows]
+    compressed_matrix {rows:n,cols:p,col_ptr:[..($ptr)],row_index:[..($rows)],values:[..($values)]}
+
+pub sparsify(values: list (list float)) = sparsify_array: assay_array values
+
+pub sparsify_array(a: array (array float)) =
+    my n = builtin::length a
+    my p = if n == 0: 0 else: builtin::length a[0]
+    for row in a:
+        if not (builtin::length row == p): builtin::abort "bioc: ragged matrix"
+    compress n p: \i j -> a[i][j]
+
+pub compress_matrix source =
+    compress source.matrix_rows source.matrix_cols: \i j -> source.matrix_value [i,j]
+
+pub sparse_take_cols(cols: list int, m: compressed_matrix) =
+    my $ptr = [0]
+    my $rows: list int = []
+    my $values: list float = []
+    for j in cols:
+        check_index j m.cols
+        for k in m.col_ptr[j]..<m.col_ptr[j+1]:
+            &rows = $rows+[m.row_index[k]]
+            &values = $values+[m.values[k]]
+        &ptr = $ptr+[builtin::length $rows]
+    compressed_matrix {rows:m.rows,cols:builtin::length cols,col_ptr:[..($ptr)],row_index:[..($rows)],values:[..($values)]}
+
+pub sparse_take_rows rows (m: compressed_matrix) = sparse_subset rows (positions m.cols) m
+
+pub sparse_cbind(a: compressed_matrix, b: compressed_matrix) =
+    if not (a.rows == b.rows): builtin::abort "bioc: incompatible row counts"
+    my start = nnzero a
+    my ptr = (0..<b.cols).fold [..a.col_ptr]: \v j -> v+[start+b.col_ptr[j+1]]
+    compressed_matrix {rows:a.rows,cols:a.cols+b.cols,col_ptr:[..ptr],
+                       row_index:[..a.row_index,..b.row_index],values:[..a.values,..b.values]}
+
+pub sparse_rbind(a: compressed_matrix, b: compressed_matrix) =
+    if not (a.cols == b.cols): builtin::abort "bioc: incompatible column counts"
+    my $ptr = [0]
+    my $rows: list int = []
+    my $values: list float = []
+    for j in 0..<a.cols:
+        for k in a.col_ptr[j]..<a.col_ptr[j+1]:
+            &rows = $rows+[a.row_index[k]]
+            &values = $values+[a.values[k]]
+        for k in b.col_ptr[j]..<b.col_ptr[j+1]:
+            &rows = $rows+[a.rows+b.row_index[k]]
+            &values = $values+[b.values[k]]
+        &ptr = $ptr+[builtin::length $rows]
+    compressed_matrix {rows:a.rows+b.rows,cols:a.cols,col_ptr:[..($ptr)],row_index:[..($rows)],values:[..($values)]}
+
+// Normalize a column of contributions before moving to the next one.
+// This avoids both a dense scratch vector and a whole product of triples.
+my collect_columns(n: int, p: int, contributions) =
+    my $ptr = [0]
+    my $out: list int = []
+    my $values: list float = []
+    for j in 0..<p:
+        my (ids,xs) = contributions j
+        my col = sparse_matrix n 1 ids (ids.map: \_ -> 0) xs
+        for i in col.row_index: &out = $out+[i]
+        for x in col.values: &values = $values+[x]
+        &ptr = $ptr+[builtin::length $out]
+    compressed_matrix {rows:n,cols:p,col_ptr:[..($ptr)],row_index:[..($out)],values:[..($values)]}
+
+pub sparse_product(a: compressed_matrix, b: compressed_matrix) =
+    if not (a.cols == b.rows): builtin::abort "bioc: incompatible matrix product"
+    collect_columns a.rows b.cols: \j ->
+        my $ids: list int = []
+        my $xs: list float = []
+        for t in b.col_ptr[j]..<b.col_ptr[j+1]:
+            my col = b.row_index[t]
+            for k in a.col_ptr[col]..<a.col_ptr[col+1]:
+                &ids = $ids+[a.row_index[k]]
+                &xs = $xs+[a.values[k]*b.values[t]]
+        ($ids,$xs)
+
+pub sparse_add(a: compressed_matrix, b: compressed_matrix) =
+    if not (a.rows == b.rows and a.cols == b.cols):
+        builtin::abort "bioc: incompatible matrix sum"
+    collect_columns a.rows a.cols: \j ->
+        my append m (rows,xs) k = (rows+[m.row_index[k]],xs+[m.values[k]])
+        my left = (a.col_ptr[j]..<a.col_ptr[j+1]).fold ([],[]) (append a)
+        (b.col_ptr[j]..<b.col_ptr[j+1]).fold left (append b)

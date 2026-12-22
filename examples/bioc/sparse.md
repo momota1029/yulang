@@ -1,0 +1,121 @@
+# 疎行列を読み、選んだ部分だけを取り出す
+
+4 本の測定経路を 3 地点で観測したとする。記録のない位置は 0 とする。
+経路 2、地点 0 の値は 1 と 2 の 2 件あるので、同じ位置に足し込む。
+
+```yulang
+use std::bioc::sparse::*
+
+my m = sparse_matrix 4 3 [2,0,0,3,2] [0,2,1,2,0] [1.0,3.0,-4.0,5.0,2.0]
+say m.nnzero
+say m.row_sums
+say m.col_means
+say: m.block [3,2] [0,2]
+```
+
+```text
+4
+[-1.0, 0.0, 3.0, 5.0]
+[0.75, -1.0, 2.0]
+[[0.0, 5.0], [3.0, 0.0]]
+```
+
+ゼロも平均の分母に入る。欠測値を区別する用途ではマスクを別に持つ。
+[実行例](sparse.yu)は、構造体を `fold []` で集める方法と、非常に長い列の扱いも示す。
+
+## 座標と圧縮列
+
+[Matrix の疎行列](https://stat.ethz.ch/R-manual/R-devel/library/Matrix/html/sparseMatrix.html)
+と [SparseArray](https://bioconductor.org/packages/release/bioc/html/SparseArray.html)
+のうち、有限実数の 2 次元行列で背景値がゼロの場合を扱う。
+Yulang 内の位置はすべて **0 始まり**。`compressed_matrix` は列ごとに非ゼロ要素を格納する。
+
+| 入力 | 構築関数 |
+| --- | --- |
+| 行数、列数、行位置、列位置、値 | `sparse_matrix n p rows cols values` |
+| `sparse_entry {row:i,col:j,value:x}` の列 | `from_sparse_entries n p entries` |
+| 既に圧縮された列 | `sparse_columns n p ptr rows values` |
+| 密な行列 | `sparsify` は `list (list float)`、`sparsify_array` は `array (array float)` |
+| `MatrixSource` の読み出し関数 | `compress_matrix source`。全要素を列の順に一度ずつ読む |
+
+- `sparse_matrix` と `from_sparse_entries` は重複した位置を入力順に集計し、ゼロを省く。
+  `m.sparse_entries` で圧縮後の座標と値を取り出せる。
+- `m.col_ptr`、`m.row_index`、`m.values` はいずれも `array`。
+  列 `j` は `col_ptr[j]` 以上 `col_ptr[j+1]` 未満の位置に対応する。
+  `sparse_columns` には、各列内で行位置が狭義単調増加し、値がすべて非ゼロの配列を渡す。
+  `ptr` は長さ `p+1` の非減少列で、最初が 0、最後が `nnzero m` になる。
+  構造体を直接作ると構築関数の検査を通らない。
+- 列数と非ゼロ数に比例する領域を使う。`sparse_value i j m` は列内で二分探索する。
+  `m.block rows cols` は選んだ部分だけを密にする。`m.realize` は行列全体の領域を必要とする。
+- 空の軸を保つには寸法付きで構築する。`sparse_matrix 0 3 [] [] []` を転置すると 3 行 0 列になる。
+  空の行リストを `sparsify` に渡した場合は 0 行 0 列として扱う。
+
+## 演算
+
+| 操作 | 呼び方 |
+| --- | --- |
+| 転置 | `m.sparse_transpose` |
+| 順序と重複を保つ切り出し | `m.sparse_subset rows cols`、`m.sparse_take_rows rows`、`m.sparse_take_cols cols` |
+| 行方向、列方向の連結 | `a.sparse_rbind b`、`a.sparse_cbind b` |
+| 和と行列積 | `a.sparse_add b`、`a.sparse_product b` |
+| ベクトルとの積と転置積 | `m.matvec x`（`sparse_matvec x m`）、`m.crossprod x`（`sparse_crossprod x m`） |
+| 遅延計算、ブロック処理 | `m.delayed_sparse`、`m.map_row_blocks`、`m.fold_row_blocks` |
+
+転置は元の**行数**に比例するポインタを作る。行ごとの集計と `matvec` も転置を使う。
+行数が極端に大きいときは、必要な行を先に絞る。行列積では出力 1 列分の積を集めてから
+重複をまとめるので、入力が疎でも出力や途中の項が多くなる場合がある。
+
+## ゼロを含めて集計する
+
+[sparseMatrixStats](https://bioconductor.org/packages/release/bioc/html/sparseMatrixStats.html)
+に対応する集計は、`m.row_sums` や `m.col_quantiles [0.25,0.75]` のように密行列と同じ名前でも呼べる。
+関数で呼ぶときは最後に行列を渡す。
+
+| 行ごと | 列ごと | 内容 |
+| --- | --- | --- |
+| `sparse_row_nonzeros` | `sparse_col_nonzeros` | 非ゼロ要素の個数 |
+| `sparse_row_counts x` | `sparse_col_counts x` | 指定値の個数 |
+| `sparse_row_sums`、`sparse_row_means` | `sparse_col_sums`、`sparse_col_means` | 合計、平均 |
+| `sparse_row_vars`、`sparse_row_sds` | `sparse_col_vars`、`sparse_col_sds` | 標本分散、標準偏差 |
+| `sparse_row_mins`、`sparse_row_maxs` | `sparse_col_mins`、`sparse_col_maxs` | 最小値、最大値 |
+| `sparse_row_ranges` | `sparse_col_ranges` | 最小値と最大値の組 |
+| `sparse_row_medians`、`sparse_row_iqrs` | `sparse_col_medians`、`sparse_col_iqrs` | 中央値、四分位範囲 |
+| `sparse_row_mads` | `sparse_col_mads` | 絶対偏差の中央値の 1.4826 倍 |
+| `sparse_row_quantiles ps` | `sparse_col_quantiles ps` | R の type 7 の分位点 |
+
+ゼロの並びを順位の計算に含める。分散と標準偏差には 2 個以上、平均・範囲・分位点には 1 個以上の
+観測値が必要。すべてゼロでも、軸の長さが正なら観測値は存在する。
+
+## Matrix Market と交換する
+
+[Matrix Market の座標形式](https://math.nist.gov/MatrixMarket/formats.html)は
+ファイル内だけ **1 始まり**。`matrix_market` は圧縮行列を `real general` の文字列にし、
+`parse_matrix_market` が読み戻す。
+
+```yulang
+use std::bioc::sparse::*
+use std::bioc::matrix_market::*
+
+my m = sparsify [[1.0,0.0,2.0],[0.0,3.0,0.0]]
+my text = matrix_market m
+say text.trim
+say: (parse_matrix_market text).realize
+```
+
+```text
+%%MatrixMarket matrix coordinate real general
+2 3 3
+1 1 1.0
+2 2 3.0
+1 3 2.0
+[[1.0, 0.0, 2.0], [0.0, 3.0, 0.0]]
+```
+
+- CLI でファイルを扱う場合、`read_mtx path` と `write_mtx path m` が `std::text::path::path` を受ける。
+  入出力時はテキスト全体をメモリに置く。圧縮ファイルの展開は行わない。
+- `real`・`integer`・`pattern` を読み、値を `float` にする。`pattern` は各記録を 1 とする。
+  `general`、下三角の `symmetric`、対角を除いた下三角の `skew-symmetric` を扱う。
+  複素数、`hermitian`、密な `array` 形式には対応しない。
+- 座標は整数で読み、値を `float` の精度に丸める。ファイルに行・列の名前や注釈は含まれない。
+  対応する注釈表は別に保存する。[R の Matrix 側](https://stat.ethz.ch/R-manual/R-devel/library/Matrix/html/externalFormats.html)
+  では `writeMM`、`readMM` で交換できる。

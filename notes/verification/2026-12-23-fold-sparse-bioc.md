@@ -52,3 +52,50 @@ script_file_chunks union_index script_arrays script_choice script_list_ports scr
 script_lists script_patterns script_text script_reference_annotations script_float_rows
 script_nested_columns script_handler_state script_handlers
 ```
+
+## 疎な測定行列と分割読み出し
+
+[BiocSparse](../../lean/Yulang/BiocSparse.lean) で、列ごとの非ゼロ要素を平らに保持する表現と、
+分割読み出しで行う計算の要点を切り分ける。
+
+- `endpoints` と `slice` は、列長の累積和を隣り合う二つのポインタにしたときの両端と列の取り出しを扱う。空の列も含む。
+- `drop_zero`・`combine`・`reorder` は、可換環で座標とベクトルの積を各行に足すとき、
+  ゼロを省き、重複座標をまとめ、順序を替えても結果を保つことを扱う。
+- `zero_offsets` は暗黙のゼロに由来する偏差平方和の項を有理数上で求める。
+  `rotate` は正規化した一回の平面回転が内積への寄与を保つこと、
+  `gram_append`・`gram_reduce`・`gram_blocks` は行交換、単位回転、ゼロ行の除去で
+  各ブロックを更新するという仮定の下で、最後の状態と入力全体の列間内積の一致を扱う。
+  `projection` は原点と残差に分けた中心化と射影の関係を述べる。
+
+いずれも添字や厳密な代数の等式である。浮動小数点での等値、反復法の収束や誤差限界、入出力の実装は含まない。
+
+## 圧縮列と Matrix Market の照合
+
+[手引きと例](../../examples/bioc/sparse.md)に公開関数と、各操作でどの軸の領域が必要になるかを記した。
+実行時は Yulang のみを使う。次の独立した照合には R とパッケージを別途用意する。
+
+```sh
+cargo test --locked -p yu-core --features syntax --test script_stats -- bioc_sparse:: --test-threads=2
+cargo build --locked -p yu-core --features syntax --bin yulang
+out=${CARGO_TARGET_DIR:-target}
+python3 -B tools/bioc/compare_sparse.py "$out/debug/yulang"
+```
+
+- [公開 API のテスト](../../crates/yu-core/tests/script_stats/bioc_sparse.rs) 10 件。空の軸、行の繰り返し、
+  非正規のポインタ、非有限値、三角部分の向き、桁落ち、浮動小数点数の両端を含む。
+  9,007,199,254,741,001 行の例は非ゼロ要素 3 個に対する照合であり、その行数の密行列を扱う計測ではない。
+- [照合用プログラム](../../tools/bioc/compare_sparse.py) と [参照計算](../../tools/bioc/reference_sparse.R)
+  を R 4.5.2、Matrix 1.7.4、SparseArray 1.6.2、sparseMatrixStats 1.18.0 で実行した。
+  11 × 8 の合成データでポインタ・行位置・非ゼロ値、位置の選択、転置、非ゼロ数、積・和・連結、
+  行・列の集計 24 通りを比較した。整数は一致、数値は相対 `2e-10` または絶対 `2e-12` 以内。
+- Matrix の `writeMM` で実際に書いた通常の数値・対称・位置のみ・空の 4 ファイルを Yulang が読み、
+  転置して保存し、`readMM` で戻した行列の形と全要素が R の転置結果に一致した。
+  最小の正の非正規化数、最大の有限値、1 の近傍の隣接する 2 数などでも R 側の一致を確認した。
+
+## Lean の検査
+
+`lean/` で `lake build --wfail`、`lake env lean --trust=0 Audit.lean` と
+[CI の実行例](../../.github/workflows/lean.yml) 24 件を実行した。
+`FoldColumns` の 4 件と `BiocSparse` の 11 件に表示された依存公理は
+`propext`・`Classical.choice`・`Quot.sound` の範囲内だった。
+上で明示した解決済みの表現、ブロック更新の仮定と厳密な演算の範囲に限る。

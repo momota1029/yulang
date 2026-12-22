@@ -35,6 +35,7 @@ say: sub.assay_array_at(0).row_means
 | 次元削減の座標、別の特徴量を持つ行列 | `std::bioc::single_cell` | [experiments.yu](experiments.yu) |
 | 測定ごとに列が異なる場合の対応、反復測定 | `std::bioc::multi_assay` | [multi_assay.yu](multi_assay.yu) |
 | 行・列ごとの集計、必要な部分だけ読み出す計算 | `std::bioc::matrix`、`std::bioc::delayed` | [matrix.yu](matrix.yu) |
+| 疎行列と Matrix Market 形式の入出力 | `std::bioc::sparse`、`std::bioc::matrix_market` | [手引き](sparse.md)、[sparse.yu](sparse.yu) |
 | PCAtools 形式の PCA、成分数の選択、後続サンプルの射影 | `std::bioc::pcatools` | [手引き](pcatools.md)、[pcatools.yu](pcatools.yu) |
 | 寄与率、得点と負荷量、相関の作図 | `std::mark::pcatools` | [YuMark 原稿](../yumark_statistics/pcatools.yu) |
 | 区間の重なり、被覆、連長圧縮 | `std::bioc::ranges`、`std::bioc::vectors` | [ranges.yu](ranges.yu) |
@@ -183,7 +184,7 @@ say: m.fold_row_blocks 2 [] step
 関数には行の開始位置と、その位置からの行列を渡す。行数が割り切れなければ最後だけ短くなる。
 行数 0 のときはコールバックを呼ばない。`MatrixSource` の `matrix_rows`、`matrix_cols`、
 `matrix_value` を自作型に実装した[対角行列の例](matrix.yu)では 50,000 × 50,000 のうち 4 要素だけを読む。
-結果のキャッシュやファイル形式の解釈は行わない。
+`delayed_matrix` 自体は読み出した結果を保存しない。疎な場合は[列の圧縮とファイル入出力](sparse.md)も利用できる。
 
 ### 長さの違うブロックをまとめる
 
@@ -250,5 +251,6 @@ say: profile.window_runs(2,5).decode_runs
 
 [検査記録](../../notes/verification/2026-12-23-bioc-pcatools.md)に、比較に使った R パッケージと
 数値の許容誤差、配列の計測条件、Lean で検査した性質を記した。
+[空リストと疎行列の検査](../../notes/verification/2026-12-23-fold-sparse-bioc.md)には追加の照合方法を記した。
 [実装](../../lib/std/bioc.yu)は公開の構築関数で形状や ID を検査する。
 構造体を直接作る場合、その検査は働かない。

@@ -3176,6 +3176,17 @@ run_cmd do
 #print axioms Yulang.FoldColumns.pack_append
 #print axioms Yulang.FoldColumns.pack_fold
 #print axioms Yulang.FoldColumns.fold_encoded
+#print axioms Yulang.BiocSparse.endpoints
+#print axioms Yulang.BiocSparse.slice
+#print axioms Yulang.BiocSparse.drop_zero
+#print axioms Yulang.BiocSparse.combine
+#print axioms Yulang.BiocSparse.reorder
+#print axioms Yulang.BiocSparse.zero_offsets
+#print axioms Yulang.BiocSparse.rotate
+#print axioms Yulang.BiocSparse.gram_append
+#print axioms Yulang.BiocSparse.gram_reduce
+#print axioms Yulang.BiocSparse.gram_blocks
+#print axioms Yulang.BiocSparse.projection
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

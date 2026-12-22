@@ -302,6 +302,7 @@ import Yulang.TrainingBlocks
 import Yulang.ScriptBatches
 import Yulang.NestedColumns
 import Yulang.FoldColumns
+import Yulang.BiocSparse
 import Yulang.ClosedInitializers
 import Yulang.ShapeQueue
 import Yulang.ShapeProducts

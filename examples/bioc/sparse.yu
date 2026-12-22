@@ -1,0 +1,25 @@
+use std::bioc::sparse::*
+use std::bioc::matrix_market::*
+use std::bioc::delayed::*
+
+// Measurements arrive as (channel, station, value). Two observations
+// at (2,0) contribute to the same cell. Position 1 has no observations.
+my readings = [(2,0,1.0),(0,2,3.0),(0,1,-4.0),(3,2,5.0),(2,0,2.0)]
+my append acc (i,j,x) = acc+[sparse_entry {row:i,col:j,value:x}]
+my m = from_sparse_entries 4 3 (readings.fold [] append)
+say m.col_ptr
+say m.row_sums
+say m.col_means
+say: m.matvec [1.0,2.0,3.0]
+say: (m.sparse_subset [3,0,3] [2,1,0,2]).realize
+
+my text = matrix_market m
+my copy = parse_matrix_market text
+my step acc start block = acc+[(start,block)]
+say: copy.fold_row_blocks 3 [] step
+
+// Selecting three positions does not allocate nine quadrillion rows.
+my n = 9007199254741001
+my long_column = sparse_matrix n 1 [n-1,n-2,0] [0,0,0] [4.0,5.0,8.0]
+say: long_column.block [n-1,1,n-2] [0]
+say long_column.col_medians

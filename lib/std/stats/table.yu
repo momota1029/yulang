@@ -171,7 +171,7 @@ my decimal_parts(s: str, name: str, index: int) =
     my scale = (0..<count).fold 1 (\a _ -> a*10)
     (coefficient,e,scale)
 
-my parse_number s name index =
+our parse_number s name index =
     my (coefficient,e,scale) = decimal_parts s name index
     my value: float = if e < 0: coefficient/scale else: coefficient*scale
     if not finite value: builtin::abort "stats: invalid number in %{name} at row %{index+1}"

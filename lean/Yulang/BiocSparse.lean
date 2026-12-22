@@ -1,0 +1,131 @@
+import Yulang.NestedColumns
+
+/-!
+Sparse columns, implicit zeroes and the small triangular state used by
+block PCA. Only the indexing identities and the exact algebra of the
+reduction are modeled here. The numerical implementation uses binary64.
+-/
+namespace Yulang.BiocSparse
+
+open NestedColumns
+
+variable {A : Type}
+
+def pointer (columns : List (List A)) (j : Nat) :=
+  ((columns.take j).map List.length).sum
+
+theorem endpoints (columns : List (List A)) :
+    pointer columns 0 = 0 ∧ pointer columns columns.length = columns.flatten.length := by
+  simp [pointer]
+
+theorem slice (xs : List (List A)) (col : List A) (ys : List (List A)) :
+    let cols := xs ++ [col] ++ ys
+    let start := pointer cols xs.length
+    let stop := pointer cols (xs.length + 1)
+    start ≤ stop ∧ window start (stop-start) cols.flatten = col := by
+  dsimp only [pointer]
+  have h : (xs ++ [col]).length = xs.length + 1 := by simp
+  rw [← h, List.take_left, List.append_assoc, List.take_left]
+  simp only [List.map_append, List.map_cons, List.map_nil, List.sum_append, List.sum_cons,
+    List.sum_nil, Nat.add_zero, Nat.le_add_right, Nat.add_sub_cancel_left, true_and]
+  rw [← List.append_assoc, List.flatten_append, List.flatten_append]
+  simpa [sizes] using middle xs.flatten col ys.flatten
+
+variable {K : Type} [Lean.Grind.CommRing K]
+
+-- A coordinate contributes to one row. These identities are independent
+-- of how many other entries precede or follow it.
+def scatter (i : Nat) (x : Nat → K) : List (Nat × Nat × K) → K
+  | [] => 0
+  | (r,c,v) :: es => (if r = i then v*x c else 0) + scatter i x es
+
+theorem drop_zero (i r c : Nat) (x : Nat → K) (es : List (Nat × Nat × K)) :
+    scatter i x ((r,c,0)::es) = scatter i x es := by
+  rw [scatter]
+  split <;> grind
+
+theorem combine (i r c : Nat) (v w : K) (x : Nat → K) (es : List (Nat × Nat × K)) :
+    scatter i x ((r,c,v)::(r,c,w)::es) = scatter i x ((r,c,v+w)::es) := by
+  simp only [scatter]
+  split <;> grind
+
+theorem reorder (i : Nat) (x : Nat → K) (a b : List (Nat × Nat × K)) (h : a.Perm b) :
+    scatter i x a = scatter i x b := by
+  induction h with
+  | nil => rfl
+  | cons e _ ih => cases e; simp [scatter, ih]
+  | swap u v es => cases u; cases v; simp only [scatter]; grind
+  | trans _ _ ab bc => exact ab.trans bc
+
+theorem zero_offsets (n : Nat) (m : Rat) :
+    ((List.replicate n (0 : Rat)).map (fun v => (v-m)*(v-m))).foldl (· + ·) 0 =
+      (n : Rat) * (m*m) := by
+  suffices ∀ z : Rat, ((List.replicate n (0 : Rat)).map (fun v => (v-m)*(v-m))).foldl (· + ·) z =
+      z + (n : Rat) * (m*m) by
+    rw [this]
+    grind
+  induction n with
+  | zero => simp <;> grind
+  | succ n ih =>
+    intro z
+    rw [List.replicate_succ, List.map_cons, List.foldl_cons, ih]
+    grind
+
+-- Orthogonal row operations preserve each entry of the cross product.
+-- No explicit cross product needs to be formed by the implementation.
+theorem rotate (c s a b x y : K) (unit : c*c + s*s = 1) :
+    (c*a+s*b)*(c*x+s*y) + (c*b-s*a)*(c*y-s*x) = a*x+b*y := by
+  grind
+
+-- A finite table of rows is observed one pair of coordinates at a
+-- time. The block theorem only assumes that each update is built from
+-- permutations, unit rotations and removal of an actual zero row.
+def gram (i j : Nat) : List (Nat → K) → K
+  | [] => 0
+  | r :: rs => r i * r j + gram i j rs
+
+theorem gram_append (i j : Nat) (a b : List (Nat → K)) :
+    gram i j (a ++ b) = gram i j a + gram i j b := by
+  induction a with
+  | nil => simp [gram]; grind
+  | cons r rs ih => simp only [List.cons_append, gram, ih]; grind
+
+inductive Reduce : List (Nat → K) → List (Nat → K) → Prop where
+  | keep (rows) : Reduce rows rows
+  | swap (a b rows) : Reduce (a :: b :: rows) (b :: a :: rows)
+  | zero (rows) : Reduce ((fun _ => 0) :: rows) rows
+  | plane (a b : Nat → K) (rows) (c s : K) (unit : c*c + s*s = 1) :
+      Reduce (a :: b :: rows)
+        ((fun i => c*a i + s*b i) :: (fun i => c*b i - s*a i) :: rows)
+  | under (r) {a b} (h : Reduce a b) : Reduce (r :: a) (r :: b)
+  | trans {a b c} (h : Reduce a b) (g : Reduce b c) : Reduce a c
+
+theorem gram_reduce (i j : Nat) {a b : List (Nat → K)} (h : Reduce a b) :
+    gram i j b = gram i j a := by
+  induction h with
+  | keep => rfl
+  | swap => simp only [gram]; grind
+  | zero => simp only [gram]; grind
+  | plane a b _ c s unit =>
+    have := rotate c s (a i) (b i) (a j) (b j) unit
+    simp only [gram]
+    grind
+  | under _ _ ih => simp only [gram, ih]
+  | trans _ _ ih jh => exact jh.trans ih
+
+theorem gram_blocks (i j : Nat)
+    (step : List (Nat → K) → List (Nat → K) → List (Nat → K))
+    (preserve : ∀ r block, Reduce (r ++ block) (step r block))
+    (initial : List (Nat → K)) (blocks : List (List (Nat → K))) :
+    gram i j (blocks.foldl step initial) = gram i j (initial ++ blocks.flatten) := by
+  induction blocks generalizing initial with
+  | nil => simp
+  | cons b bs ih =>
+    rw [List.foldl_cons, ih, gram_append, gram_reduce i j (preserve initial b),
+      List.flatten_cons, ← List.append_assoc, gram_append i j (initial ++ b)]
+
+theorem projection (x base delta scale weight m : K)
+    (h : x - base - delta = scale * m) :
+    (x - (base + delta))*weight = scale * (m*weight) := by grind
+
+end Yulang.BiocSparse
