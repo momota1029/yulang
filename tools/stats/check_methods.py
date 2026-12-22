@@ -1122,6 +1122,26 @@ my range_sum x y = just: span x + span y
     )
     batches.append((setup, checks))
 
+    checks = []
+    setup = """
+my x = [1.0,3.0,5.0,4.0]
+my y = [8.0,4.0,2.0,6.0]
+my rows = [[1,8],[3,4],[5,2],[4,6]]
+my weights = [0.5,1.0,0.5,0.0]
+my counts = [1,2,1,0]
+"""
+    compare("x", "weighted_variance weighted_sd weighted_psd", "weights")
+    compare("x", "weighted_covariance weighted_pcovariance weighted_pearson", "weights", "y")
+    compare("x", "frequency_variance frequency_sd", "counts")
+    compare("x", "frequency_covariance", "counts", "y")
+    compare(
+        "rows",
+        "weighted_covariance_matrix weighted_empirical_covariance weighted_correlation_matrix",
+        "weights",
+    )
+    compare("rows", "frequency_covariance_matrix", "counts")
+    batches.append((setup, checks))
+
     return batches
 
 

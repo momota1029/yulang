@@ -1,0 +1,19 @@
+// The same observations summarized with three different divisors.
+use std::stats::methods::*
+
+my x = [1.0,3.0,5.0]
+my y = [9.0,5.0,1.0]
+my w = [1.0,2.0,1.0]
+my counts = [1,2,1]
+say (x.weighted_mean w, x.weighted_pvariance w, x.weighted_variance w)
+say (x.frequency_variance counts, [1,3,3,5].variance)
+say (x.weighted_pearson w y, x.frequency_covariance counts y)
+
+// Use counts from the table directly, without expanding repeated rows.
+my t = [["x","y","n"],["1","9","1"],["","6","7"],["3","5","2"],["5","1","1"]]
+my sample = t.complete_rows_at [0,1]
+my rows = sample.rows
+my freq = (t.required_count_column_at 2).gather sample.indices
+say: rows.frequency_covariance_matrix freq
+say: rows.weighted_covariance_matrix w
+say: rows.weighted_correlation_matrix w

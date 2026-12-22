@@ -42,6 +42,25 @@ my units(x: float) =
 
 my ratio(x: int, y: int): float = x/y
 
+// Scale by exact squares to avoid materializing a squared deviation or
+// correlation outside binary64. Beyond five shifts the root itself is
+// already outside the finite positive range.
+my sqrt_ratio(n: int, d: int) =
+    if n == 0: 0.0
+    else:
+        my $a = n
+        my $b = d
+        my $scale = 1.0
+        for _ in 0..<5:
+            if $a > $b*p512:
+                &b = $b*p512
+                &scale = $scale*p256
+            else if $b > $a*p512:
+                &a = $a*p512
+                &scale = $scale/p256
+            else: last
+        $scale*root(ratio $a $b)
+
 my int_sum(xs: list int) = xs.fold 0: \a x -> a+x
 
 my int_dot(xs: list int, ys: list int) =
@@ -57,6 +76,13 @@ my mass(weights: list float) =
     if total == 0: builtin::abort "stats: expected a positive weight"
     {values:ws, total:total}
 
+my repetitions(counts: list int) =
+    for k in counts:
+        if k < 0: builtin::abort "stats: negative frequency"
+    my total = int_sum counts
+    if total < 2: builtin::abort "stats: need two observations"
+    {values:counts, total:total}
+
 my weighted_column m (xs: list float) =
     my n = same_length m.values xs
     check_values xs
@@ -71,7 +97,14 @@ my weighted_column m (xs: list float) =
 
 my scatter m x y = m.total*int_dot(x.weighted,y.values)-x.total*y.total
 
+// These denominators exclude the common squared scale of observations.
+my corrected m =
+    my d = m.total*m.total-int_dot(m.values,m.values)
+    if d == 0: builtin::abort "stats: need two positive weights"
+    d
+
 my population m = m.total*m.total
+my repeated m = m.total*(m.total-1)
 
 our exact_weighted_mean weights xs =
     my m = mass weights
@@ -86,6 +119,100 @@ my variance_for m divisor xs =
     my x = weighted_column m xs
     ratio (scatter m x x) (divisor*unit*unit)
 
+my sd_for m divisor xs =
+    my x = weighted_column m xs
+    sqrt_ratio (scatter m x x) (divisor*unit*unit)
+
+my covariance_for m divisor xs ys =
+    my x = weighted_column m xs
+    my y = weighted_column m ys
+    ratio (scatter m x y) (divisor*unit*unit)
+
+my correlation (a: int) (b: int) (c: int) =
+    if a == 0 or b == 0: builtin::abort "stats: constant weighted sample"
+    my r = sqrt_ratio (c*c) (a*b)
+    if c < 0: -r else: r
+
+pub weighted_variance weights xs =
+    my m = mass weights
+    variance_for m (corrected m) xs
+
 our exact_weighted_pvariance weights xs =
     my m = mass weights
     variance_for m (population m) xs
+
+pub weighted_sd weights xs =
+    my m = mass weights
+    sd_for m (corrected m) xs
+
+pub weighted_psd weights xs =
+    my m = mass weights
+    sd_for m (population m) xs
+
+pub weighted_covariance weights xs ys =
+    my m = mass weights
+    covariance_for m (corrected m) xs ys
+
+pub weighted_pcovariance weights xs ys =
+    my m = mass weights
+    covariance_for m (population m) xs ys
+
+pub weighted_pearson weights xs ys =
+    my m = mass weights
+    my x = weighted_column m xs
+    my y = weighted_column m ys
+    correlation (scatter m x x) (scatter m y y) (scatter m x y)
+
+pub frequency_variance counts xs =
+    my m = repetitions counts
+    variance_for m (repeated m) xs
+
+pub frequency_sd counts xs =
+    my m = repetitions counts
+    sd_for m (repeated m) xs
+
+pub frequency_covariance counts xs ys =
+    my m = repetitions counts
+    covariance_for m (repeated m) xs ys
+
+// Prepare each column once, including its diagonal entry for correlation.
+my matrix_for m entry (columns: list (list float)) =
+    my $values: list (list int) = []
+    my $weighted: list (list int) = []
+    my $sums: list int = []
+    my $diag: list int = []
+    for xs in columns:
+        my col = weighted_column m xs
+        &values = $values+[col.values]
+        &weighted = $weighted+[col.weighted]
+        &sums = $sums+[col.total]
+        &diag = $diag+[scatter m col col]
+    my axis i = {values:$values[i], weighted:$weighted[i], total:$sums[i]}
+    my p = builtin::length columns
+    my $cells = (0..<(p*p)).fold [] (\a i -> a+[0.0])
+    for i in 0..<p:
+        for j in 0..i:
+            my c = if i == j: $diag[i] else: scatter m (axis i) (axis j)
+            my v = entry $diag[i] $diag[j] c
+            &cells[i*p+j] = v
+            &cells[j*p+i] = v
+    my ids = (0..<p).fold [] (\a i -> a+[i])
+    ids.map: \i -> ids.map: \j -> $cells[i*p+j]
+
+my cov_matrix m divisor columns =
+    my d = divisor*unit*unit
+    matrix_for m (\a b c -> ratio c d) columns
+
+our corrected_matrix weights columns =
+    my m = mass weights
+    cov_matrix m (corrected m) columns
+
+our population_matrix weights columns =
+    my m = mass weights
+    cov_matrix m (population m) columns
+
+our relative_correlations weights columns = matrix_for (mass weights) correlation columns
+
+our repeated_matrix counts columns =
+    my m = repetitions counts
+    cov_matrix m (repeated m) columns

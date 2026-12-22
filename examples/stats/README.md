@@ -139,6 +139,7 @@ say: sample.aligned fit.fitted
 ### 分類と多変量解析
 
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
+- [相対重みと反復回数で分散・共分散を求める](covariance.md) ― `weights`、`covariance`
 - [共分散の縮小推定・偏相関・Hotelling の検定](covariance.md) ― `covariance`
 - [多変量正規分布・多変量 t 分布・線形と二次の判別分析](vectors.md) ― `vectors`、`discriminant`
 - [距離・階層クラスタ・DBSCAN と評価指標](clustering.md) ― `distance`、`cluster`、`partitions`
@@ -185,6 +186,7 @@ say: sample.aligned fit.fitted
 | `np.quantile(x, [0.1, 0.9])` | `quantiles [0.1,0.9] x` | なし |
 | `cor(x, y, method="spearman")` | `spearman x y` | なし |
 | `DataFrame.corr(method="spearman")` | `pairwise_spearman (numeric_columns_at ids t)` | [missing](preparation.md#列の組ごとに欠測を除く) |
+| `np.cov(x, aweights=w)` / `np.cov(x, fweights=n)` | `weighted_variance w x` / `frequency_variance n x` | [weights](covariance.md) |
 | `tapply(x, group, median)` 相当の群別中央値 | `summarize_by median keys x`。水準は初出順 | `group` |
 | `x.rolling(7).mean().dropna()` | `rolling_mean 7 x` | `series` |
 | `stats.norm.sf(x)` / `pnorm(x, lower.tail=FALSE)` | `snorm 0 1 x` | `dist` |
@@ -231,6 +233,7 @@ target/release/yulang run examples/stats/multivariate.yu
 target/release/yulang run examples/stats/clustering.yu
 target/release/yulang run examples/stats/survival.yu
 target/release/yulang run examples/stats/cox.yu
+target/release/yulang run examples/stats/weights.yu
 target/release/yulang run examples/stats/covariance.yu
 target/release/yulang run examples/stats/vectors.yu
 target/release/yulang run examples/stats/discriminant.yu
@@ -290,6 +293,7 @@ target/release/yulang run examples/stats/fit.yu
 | [クラスタの作成と評価](clustering.yu) | 行列から群を作って分割を比較する。自作の停車駅の型でも同じ処理を使う |
 | [生存時間](survival.yu) | 同じ時刻にイベントと打ち切りがあるときのリスク集合を調べる |
 | [Cox 回帰](cox.yu) | 説明変数の差に対するハザード比、予測した生存曲線と順位の一致度を求める |
+| [相対重みと反復回数](weights.yu) | 三通りの分母を比較し、表の度数から共分散を求める |
 | [平均ベクトルと共分散](covariance.yu) | 同時信頼区間と説明変数が多い場合の縮小推定を使う |
 | [多変量分布](vectors.yu) | 1 成分を観測した後の条件付き分布と成分の差の分布を求める |
 | [判別分析](discriminant.yu) | 平均の等しい 2 クラスの分散と事前確率から予測の違いを見る |

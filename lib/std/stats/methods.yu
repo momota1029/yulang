@@ -70,6 +70,7 @@ use std::stats::survival::*
 use std::stats::table::*
 use std::stats::validation::*
 use std::stats::vectors::*
+use std::stats::weights::*
 
 // A user-defined source exposes exactly two operations. Indices are
 // zero-based and the half-open range is empty for nobs = 0.
@@ -158,6 +159,19 @@ pub role Statistics 'xs:
     pub xs.summarize_by f keys = summarize_by f keys xs
 
 impl Statistics 'xs
+
+pub role WeightedStatistics 'xs:
+    pub xs.weighted_variance weights = weighted_variance weights xs
+    pub xs.weighted_sd weights = weighted_sd weights xs
+    pub xs.weighted_psd weights = weighted_psd weights xs
+    pub xs.weighted_covariance weights ys = weighted_covariance weights xs ys
+    pub xs.weighted_pcovariance weights ys = weighted_pcovariance weights xs ys
+    pub xs.weighted_pearson weights ys = weighted_pearson weights xs ys
+    pub xs.frequency_variance counts = frequency_variance counts xs
+    pub xs.frequency_sd counts = frequency_sd counts xs
+    pub xs.frequency_covariance counts ys = frequency_covariance counts xs ys
+
+impl WeightedStatistics 'xs
 
 pub role DataSelection 'data:
     pub data.select mask = select mask data
@@ -716,6 +730,10 @@ impl ModelTraining 'rows
 
 pub role CovarianceAnalysis 'data:
     pub data.empirical_covariance = empirical_covariance data
+    pub data.weighted_covariance_matrix weights = weighted_covariance_matrix weights data
+    pub data.weighted_empirical_covariance weights = weighted_empirical_covariance weights data
+    pub data.weighted_correlation_matrix weights = weighted_correlation_matrix weights data
+    pub data.frequency_covariance_matrix counts = frequency_covariance_matrix counts data
     pub data.shrunk_covariance weight = shrunk_covariance weight data
     pub data.cov_to_cor = cov_to_cor data
     pub data.precision_matrix = precision_matrix data

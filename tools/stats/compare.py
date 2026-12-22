@@ -101,6 +101,7 @@ from check_splines import column_bases, r_splines
 from check_stationarity import statsmodels_unit_roots, unit_root_checks
 from check_survival import concordance_pairs, right_censoring
 from check_vectors import vector_draws, vector_laws
+from check_weights import exact_weights, r_weights, weighted_samples
 from check_windows import scales, smoothing, windows
 
 
@@ -219,6 +220,7 @@ def main():
     models(suite, args.r)
     matrices(suite)
     regularized_discriminants(suite)
+    weighted_samples(suite)
     masked_pairs(suite)
     correlations(suite)
     if args.statsmodels:
@@ -253,6 +255,7 @@ def main():
     scales(suite)
     if args.r:
         r_design(suite)
+        r_weights(suite)
         r_pairs(suite)
         r_model_frame(suite)
         r_discrete_frames(suite)
@@ -281,6 +284,7 @@ def main():
         integrated(suite)
     if args.grid:
         concentrated_quantiles(suite)
+        exact_weights(suite)
         distribution_grid(suite)
         normal_grid(suite)
         normality_grid(suite, args.r, args.r_packages)

@@ -68,3 +68,64 @@ say: x.two_sample_hotelling y
 `hotelling_contrast` は同じ楕円体を指定した方向に射影する。
 上の `[1,-1]` なら 2 変量の平均の差の区間となる。
 分散の推定に必要な自由度が足りない場合や共分散が特異な場合、これらの検定は停止する。
+
+## 相対重みと反復回数　`std::stats::weights`
+
+値 `[1,3,5]` に `[1,2,1]` を付ける例で、同じ平均 3 に対する分散を比べる。
+中央の 3 を 2 回測ったデータなら、`frequency_variance` が展開後の `[1,3,3,5]` の標本分散と一致する。
+
+```yulang
+use std::stats::methods::*
+
+my x = [1,3,5]
+my w = [1.0,2.0,1.0]
+my counts = [1,2,1]
+say (x.weighted_pvariance w, x.weighted_variance w)
+say (x.frequency_variance counts, [1,3,3,5].variance)
+```
+
+重みの合計を `W` とする。いずれも平均は `sum(wᵢ xᵢ) / W` で、偏差の積に重みを掛けて足す。
+[NumPy の `cov`](https://numpy.org/doc/stable/reference/generated/numpy.cov.html) と
+[R の `cov.wt`](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/cov.wt.html) に対応する設定を示す。
+
+| 重みの意味 | 分母 | 上の例の分散 | 関数 |
+| --- | --- | --- | --- |
+| 確率に比例する重み。`aweights` の `ddof=0`、`cov.wt` の ML | `W` | 2 | `weighted_pvariance w x`、`weighted_psd w x`、`weighted_pcovariance w x y` |
+| 観測ごとの相対重み。`aweights` の `ddof=1`、`cov.wt` の既定 | `W − sum(wᵢ²) / W` | 3.2 | `weighted_variance w x`、`weighted_sd w x`、`weighted_covariance w x y` |
+| 反復回数。`fweights` の `ddof=1` | `W − 1` | 8/3 | `frequency_variance counts x`、`frequency_sd counts x`、`frequency_covariance counts x y` |
+
+`weighted_mean` と `weighted_pvariance` は `std::stats::*` から使える。
+表のほかの関数と `weighted_pearson w x y` は `std::stats::weights::*` から使える。
+[メソッド](README.md)は `Statistics` と `WeightedStatistics` にある。
+相対重みを同じ正数倍にしても、分散・共分散・相関は変わらない。
+反復回数を変えると標本数が変わる。調査の層化やクラスター抽出に伴う分散推定は別途必要になる。
+
+- `w` には有限で非負の数を、`counts` には非負の整数を渡す。長さは観測数に合わせる。
+  重み 0 の行も入力値は有限である必要がある。重み付きの積には寄与しない。
+- `W` は正とする。相対重みの補正には正の重みが 2 個以上、反復回数の補正には合計 2 回以上が必要。
+  `weighted_pearson` は正の重みの行でどちらかの列が一定だと停止する。
+- `weighted_mean` と `weighted_pvariance` は通常、重みを正規化して補償和を使う。
+  極端な重みの差があるときは、入力の `float` を共通の単位で整数に直して積を集計する。
+  `weighted_mean` は大きな打ち消しにも同じ手順を使う。`std::stats::weights` の補正や相関も
+  整数で積を集計する。最終結果は `float` で、分散が表現範囲を超えても標準偏差を求められる場合がある。
+
+### 複数列をまとめる
+
+[表の度数をそのまま使う実行例](weights.yu)では、行を複製せずに集計する。
+行列版は先頭の `std::stats::covariance::*` にあり、`CovarianceAnalysis` では行列を左に置く。
+
+```yulang
+use std::stats::covariance::*
+
+my rows = [[1,9],[3,5],[5,1]]
+my w = [1.0,2.0,1.0]
+say: weighted_covariance_matrix w rows
+say: weighted_empirical_covariance w rows
+say: weighted_correlation_matrix w rows
+say: frequency_covariance_matrix [1,2,1] rows
+```
+
+`weighted_covariance_matrix` は補正あり、`weighted_empirical_covariance` は分母 `W`、
+`frequency_covariance_matrix` は反復後の標本共分散の行列を返す。
+`weighted_correlation_matrix` は重み付きの相関行列を直接求める。
+欠測を含む表では、`complete_rows_at` の `indices` を使って重みも同じ行にそろえる。

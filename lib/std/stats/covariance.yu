@@ -4,6 +4,7 @@ use std::stats::dist::{*, f_upper_quantile}
 use std::stats::matrix::{*, inner, difference}
 use std::stats::multivariate::{*, matrix_dimensions}
 use std::stats::numeric::*
+use std::stats::weights::{*, corrected_matrix, population_matrix, relative_correlations, repeated_matrix}
 
 my empty: list (list float) = []
 my generate n f =
@@ -27,6 +28,11 @@ my diagonal(x: list (list float)) =
 pub empirical_covariance rows =
     my columns = transpose rows
     columns.fold empty: \a x -> a+[columns.map: pcovariance x]
+
+pub weighted_covariance_matrix weights rows = corrected_matrix weights (transpose rows)
+pub weighted_empirical_covariance weights rows = population_matrix weights (transpose rows)
+pub weighted_correlation_matrix weights rows = relative_correlations weights (transpose rows)
+pub frequency_covariance_matrix counts rows = repeated_matrix counts (transpose rows)
 
 pub shrunk_covariance(weight: float, covariance: list (list float)) =
     my w = probability weight

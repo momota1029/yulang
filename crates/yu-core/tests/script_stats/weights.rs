@@ -1,4 +1,4 @@
-use super::close;
+use super::{RunError, close, execute};
 
 #[test]
 fn a_weight_too_small_to_normalize_can_still_carry_the_variance() {
@@ -14,4 +14,115 @@ weighted_mean [1,1] [5.0e-324,5.0e-324]
 weighted_mean [1,2,1] [1.0e308,1.0,-1.0e308]"#,
         &[1.0e-300, 1.0, 1.0e-300, 1.0, f64::from_bits(1), 0.5],
     );
+}
+
+#[test]
+fn relative_weights_and_repeated_rows_have_different_sample_divisors() {
+    close(
+        r#"use std::stats::methods::*
+my x = [1.0,3.0,5.0]
+my y = [9.0,5.0,1.0]
+my w = [1.0,2.0,1.0]
+my counts = [1,2,1]
+my rows = [[1,9],[3,5],[5,1]]
+x.weighted_mean w
+x.weighted_pvariance w
+x.weighted_variance w
+x.frequency_variance counts
+x.weighted_sd w
+x.weighted_psd w
+x.frequency_sd counts
+x.weighted_pearson w y
+x.weighted_covariance w y
+x.weighted_pcovariance w y
+x.frequency_covariance counts y
+(rows.weighted_covariance_matrix w)[1][0]
+(rows.weighted_empirical_covariance w)[0][1]
+(rows.frequency_covariance_matrix counts)[1][0]
+(rows.weighted_correlation_matrix w)[0][1]
+x.weighted_variance [1.0e307,2.0e307,1.0e307]
+x.weighted_variance [1.0e-307,2.0e-307,1.0e-307]"#,
+        &[
+            3.0,
+            2.0,
+            3.2,
+            8.0 / 3.0,
+            3.2_f64.sqrt(),
+            2.0_f64.sqrt(),
+            (8.0_f64 / 3.0).sqrt(),
+            -1.0,
+            -6.4,
+            -4.0,
+            -16.0 / 3.0,
+            -6.4,
+            -4.0,
+            -16.0 / 3.0,
+            -1.0,
+            3.2,
+            3.2,
+        ],
+    );
+}
+
+#[test]
+fn weighted_roots_and_products_can_be_finite_even_when_the_squares_are_not() {
+    close(
+        r#"use std::stats::weights::*
+use std::stats::covariance::*
+my x = [-1.0e308,1.0e308]
+my y = [1.0e-308,-1.0e-308]
+weighted_sd [1,1] x
+weighted_psd [1,1] x
+frequency_sd [1,1] y
+weighted_covariance [1,1] x y
+weighted_pcovariance [1,1] x y
+weighted_pearson [1,1] x y
+weighted_variance [1.0e300,1.0e-300] [1,4]
+weighted_variance [5.0e-324,1.7976931348623157e308] [4,1]
+weighted_variance [1,1] [1.0e16,1.0000000000000002e16]
+frequency_variance [9007199254740993,1] [0,1]
+frequency_variance [2,0] [5,7]
+(weighted_empirical_covariance [1,0] [[5,6],[1,2]])[0][1]"#,
+        &[
+            2.0_f64.sqrt() * 1e308,
+            1e308,
+            2.0_f64.sqrt() * 1e-308,
+            -2.0,
+            -1.0,
+            -1.0,
+            4.5,
+            4.5,
+            2.0,
+            1.0 / 9007199254740994.0,
+            0.0,
+            0.0,
+        ],
+    );
+}
+
+#[test]
+fn weights_validate_support_lengths_and_denominators() {
+    for (expr, reason) in [
+        ("weighted_variance [0,1] [1,2]", "two positive"),
+        ("weighted_covariance [1,1] [1,2] [3]", "unequal"),
+        ("weighted_pcovariance [0,0] [1,2] [1,2]", "positive"),
+        ("weighted_sd [-1,2] [2,3]", "negative"),
+        ("weighted_psd [1.0/0.0,2] [2,3]", "finite"),
+        ("weighted_pearson [1,1,0] [2,2,3] [1,2,3]", "constant"),
+        (
+            "weighted_correlation_matrix [1,1] [[4,2],[4,8]]",
+            "constant",
+        ),
+        ("weighted_covariance_matrix [1,1] [[2,3],[1]]", "ragged"),
+        ("frequency_sd [2,-1] [0,1]", "negative"),
+        ("frequency_covariance [1,0] [4,5] [3,2]", "two observations"),
+        ("frequency_covariance_matrix [1,1] [[2]]", "unequal"),
+    ] {
+        let src = format!("use std::stats::weights::*\nuse std::stats::covariance::*\n{expr}");
+        let res = execute(&src, &mut Vec::new());
+        assert!(
+            matches!(&res, Err(RunError::Abort(msg)) if msg.contains(reason)),
+            "{expr}: {res:?}"
+        );
+    }
 }
