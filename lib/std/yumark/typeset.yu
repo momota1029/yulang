@@ -2595,6 +2595,16 @@ my latex_rows(doc: rows, metadata: str) =
             if part.kind == "paper":
                 my (found,prefix,_) = builtin::str_partition t.name "js-v1 "
                 &js = found and prefix == "" and t.family == "layout"
+            // A heading with an explicit TeX page break carries the full
+            // page skip on its opening paragraph, before the heading span.
+            if $js and part.kind == "paragraph" and part.font.paragraph.before == 842:
+                print_job::line "statement-end 1 layout"
+                print_job::line "next"
+                print_job::line "|"
+            if $js and (part.kind == "text" or part.kind == "inline") and not (part.font.size == 10):
+                print_job::line "article-size 0 "
+                print_job::line ""
+                print_job::line: "|" + part.font.size.show
             my family = if $js and t.family == "" and (part.kind == "text" or part.kind == "inline"):
                 my slot = text_face part.font
                 if slot == 2: "tex-italic"

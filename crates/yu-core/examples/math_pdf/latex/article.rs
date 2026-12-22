@@ -1,0 +1,574 @@
+//! Rebuild LaTeX page settings from checked, editable js-v1 spans.
+use super::Span;
+use std::{collections::BTreeMap, fmt::Write};
+use yu_core::typeset::pdf::mixed::japanese::imported;
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Class {
+    Article,
+    Report,
+    Book,
+}
+
+impl Class {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Article => "article",
+            Self::Report => "report",
+            Self::Book => "book",
+        }
+    }
+
+    pub(super) fn preamble(self, ja: bool, page: Option<&ArticlePage>) -> String {
+        if self == Self::Article {
+            return "\\numberwithin{equation}{section}\n\\counterwithin{figure}{section}\n\\counterwithin{table}{section}\n".into();
+        }
+        // book and report already give figures, tables and equations a
+        // chapter counter. book has no abstract environment of its own.
+        let mut out = if page.is_some_and(|p| p.open_left) {
+            String::from("\\usepackage[even]{emptypage}\n")
+        } else {
+            String::from("\\usepackage{emptypage}\n")
+        };
+        if page.is_some_and(|p| p.section_equations) {
+            out.push_str("\\numberwithin{equation}{section}\n");
+        }
+        if self == Self::Book {
+            out.push_str(
+                r"\providecommand{\abstractname}{Abstract}
+\newenvironment{abstract}{\begin{quotation}\noindent\textbf{\abstractname}\par}{\end{quotation}}
+",
+            );
+        }
+        if ja && !page.is_some_and(|p| p.english) {
+            out.push_str(
+                r"\renewcommand{\bibname}{参考文献}
+\renewcommand{\chaptername}{第}
+\renewcommand{\appendixname}{付録}
+\usepackage{etoolbox}
+\newcommand{\yuChapterNumber}{第{\thechapter}章}
+\AddToHook{cmd/appendix/after}{\renewcommand{\yuChapterNumber}{付録{\thechapter}}}
+\makeatletter
+\patchcmd{\@makechapterhead}{\@chapapp\space\thechapter}{\yuChapterNumber}{}{}
+\makeatother
+",
+            );
+        }
+        if self == Self::Book {
+            // jsbook prints the folio in the outer corner on chapter
+            // openings and a running title on the following pages.
+            out.push_str(
+                r"\makeatletter
+\def\ps@plain{\let\@oddfoot\@empty\let\@evenfoot\@empty
+  \def\@oddhead{\hfil\textbf{\thepage}}\def\@evenhead{\textbf{\thepage}\hfil}}
+\makeatother
+",
+            );
+            if ja && !page.is_some_and(|p| p.english) {
+                out.push_str(
+                    r"\renewcommand{\chaptermark}[1]{\markboth{\yuChapterNumber\quad #1}{}}
+\renewcommand{\sectionmark}[1]{\markright{\thesection\quad #1}}
+",
+                );
+            }
+        }
+        out
+    }
+}
+
+// Keep the source counter family separate from the printed name.
+// A lemma can share the counter of a theorem while another declaration
+// with the same display name restarts its own sequence in every section.
+#[derive(Default)]
+pub(super) struct Statements(BTreeMap<(String, String), String>);
+
+impl Statements {
+    pub(super) fn titles(&self) -> impl Iterator<Item = char> + '_ {
+        self.0.keys().flat_map(|(_, title)| title.chars())
+    }
+
+    pub(super) fn environment(&mut self, part: &Span) -> &str {
+        let family = match part.family.split_once('-') {
+            Some(("texstar" | "texdoc" | "texsec" | "texchap", _)) => part.family,
+            _ => "",
+        };
+        let next = self.0.len();
+        self.0
+            .entry((family.to_owned(), part.text.trim().to_owned()))
+            .or_insert_with(|| format!("yuStatement{next}"))
+    }
+
+    pub(super) fn declare(&self, out: &mut String, class: Class) -> Result<(), String> {
+        let mut counters = BTreeMap::new();
+        for ((family, title), env) in &self.0 {
+            let name = super::escape(title)?;
+            if family.is_empty() {
+                writeln!(out, r"\newtheorem{{{env}}}[yuStatements]{{{name}}}").unwrap();
+                continue;
+            }
+            // Migrated statements already contain the literal punctuation
+            // and gap, and possibly a parenthesized title with a formula.
+            if counters.is_empty() {
+                out.push_str(
+                    r"\newtheoremstyle{yuImported}{\topsep}{\topsep}{\itshape}{}{\bfseries}{}{0pt}{}
+\theoremstyle{yuImported}
+",
+                );
+            }
+            let first = *counters.entry(family).or_insert(env);
+            if family.starts_with("texstar-") {
+                writeln!(out, r"\newtheorem*{{{env}}}{{{name}}}").unwrap();
+            } else if first != env {
+                writeln!(out, r"\newtheorem{{{env}}}[{first}]{{{name}}}").unwrap();
+            } else {
+                let scope = if family.starts_with("texsec-") {
+                    "[section]"
+                } else if class != Class::Article && family.starts_with("texchap-") {
+                    "[chapter]"
+                } else {
+                    ""
+                };
+                writeln!(out, r"\newtheorem{{{env}}}{{{name}}}{scope}").unwrap();
+            }
+        }
+        if !counters.is_empty() {
+            out.push_str("\\theoremstyle{plain}\n");
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn heading(
+    role: Option<&str>,
+    span: &Span,
+    page: Option<&ArticlePage>,
+) -> Result<(&'static str, &'static str), String> {
+    let (kind, star) = match role {
+        Some(v) => v.strip_suffix("-star").map_or((v, ""), |name| (name, "*")),
+        None => ("", ""),
+    };
+    let chapter = (kind == "chapter" || span.family == "chapter")
+        && page.is_some_and(|p| p.class != Class::Article);
+    let name = if chapter {
+        "chapter"
+    } else {
+        match kind {
+            "section" => "section",
+            "subsection" => "subsection",
+            "subsubsection" => "subsubsection",
+            _ => match span.level {
+                1 => "section",
+                2 => "subsection",
+                3 => "subsubsection",
+                4 => "paragraph",
+                5 => "subparagraph",
+                n => return Err(format!("unsupported section depth {n}")),
+            },
+        }
+    };
+    Ok((name, star))
+}
+
+pub(super) fn layout_marker(
+    name: &str,
+    page: Option<&ArticlePage>,
+    out: &mut String,
+    noindent: &mut bool,
+) -> Result<bool, String> {
+    let Some(page) = page else { return Ok(false) };
+    match name {
+        "next" => out.push_str("\n\\newpage\n"),
+        "clear" => out.push_str("\n\\clearpage\n"),
+        "frontmatter" | "mainmatter" | "backmatter" if page.class == Class::Book => {
+            writeln!(out, "\n\\{name}").unwrap();
+        }
+        "thispage plain" => out.push_str("\\thispagestyle{plain}\n"),
+        "thispage empty" => out.push_str("\\thispagestyle{empty}\n"),
+        "noindent" => *noindent = true,
+        "new-par" => out.push_str("\n\\par\n"),
+        "qed-row" => out.push_str("\n\\par\\noindent "),
+        _ if name.starts_with("qed-line ") => out.push_str(r"\hfill\ensuremath{\square}"),
+        _ if name.starts_with("body ") => {
+            let (size, gap) = name[5..]
+                .split_once(' ')
+                .ok_or("invalid body size and spacing")?;
+            let gap = gap
+                .parse::<u32>()
+                .ok()
+                .filter(|&n| n <= 144001)
+                .ok_or("invalid paragraph spacing")?;
+            let skip = if gap == 0 {
+                page.parskip
+            } else {
+                (gap - 1) as f32 / 1000.
+            };
+            out.push_str("\n\\par");
+            page.font(out, size)?;
+            writeln!(out, r"\setlength{{\parskip}}{{{skip:.5}bp}}").unwrap();
+        }
+        _ if name.starts_with("end-size ") => page.font(out, &name[9..])?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+// The generic Yumark front matter supplies its own initial face. The
+// Japanese page compositor replaces that face with the class design.
+pub(super) fn front_size(name: &str) -> Result<Option<u8>, String> {
+    let mut fields = name.split_ascii_whitespace();
+    let default = match fields.next() {
+        Some("title") => 17,
+        Some("author" | "affiliation" | "date") => 12,
+        _ => return Ok(None),
+    };
+    match fields.next() {
+        None => Ok(Some(default)),
+        Some(value) => value
+            .parse::<u8>()
+            .ok()
+            .filter(|n| (5..=48).contains(n))
+            .map(Some)
+            .ok_or_else(|| "invalid front size".into()),
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Metrics {
+    em: f32,
+    leading: f32,
+    xe: Option<u8>,
+}
+impl Metrics {
+    pub(super) fn font(self, size: u8) -> (f32, f32) {
+        let (width, pitch) = imported::dimensions(size, self.em, self.leading);
+        let xe = self
+            .xe
+            .and_then(|design| imported::article_design(design, u32::from(size)));
+        (xe.unwrap_or(width), pitch)
+    }
+}
+
+// Only bounded numbers are interpolated into the generated preamble.
+pub(super) struct ArticlePage {
+    pub(super) design: u8,
+    pub(super) em: f32,
+    pub(super) leading: f32,
+    pub(super) geometry: String,
+    pub(super) cjk: f64,
+    pub(super) ipaex: bool,
+    pub(super) class: Class,
+    pub(super) options: String,
+    open_left: bool,
+    section_equations: bool,
+    english: bool,
+    xe: Option<u8>,
+    parskip: f32,
+    spread: f32,
+    cv: f32,
+    columns: bool,
+}
+
+impl ArticlePage {
+    // A title contains nested font groups. Its outer font still controls
+    // the tabular strut in the author row and the closing paragraph glue.
+    // The two-column class uses the body pitch in that tabular.
+    pub(super) fn maketitle(&self, out: &mut String) {
+        if self.xe.is_some() {
+            out.push_str("\\maketitle\n");
+            return;
+        }
+        let em = self.em;
+        let cv = self.cv;
+        let topsep = 0.5 * cv;
+        let (title, title_pitch) = imported::dimensions(17, em, cv);
+        let (author, pitch) = imported::dimensions(12, em, cv);
+        let author_pitch = if self.columns { cv } else { pitch };
+        writeln!(
+            out,
+            r"\begingroup
+\linespread{{1}}\fontsize{{{em:.5}bp}}{{{cv:.5}bp}}\selectfont
+\setlength{{\topsep}}{{{topsep:.5}bp}}\setlength{{\partopsep}}{{0pt}}
+\renewcommand{{\LARGE}}{{\fontsize{{{title:.5}bp}}{{{title_pitch:.5}bp}}\selectfont}}
+\renewcommand{{\large}}{{\fontsize{{{author:.5}bp}}{{{author_pitch:.5}bp}}\selectfont}}
+\maketitle
+\endgroup"
+        )
+        .unwrap();
+    }
+
+    pub(super) fn font_metrics(&self) -> Metrics {
+        Metrics {
+            em: self.em,
+            leading: self.leading,
+            xe: self.xe,
+        }
+    }
+    fn font(&self, out: &mut String, size: &str) -> Result<(), String> {
+        let n = size
+            .parse::<u8>()
+            .ok()
+            .filter(|n| (5..=48).contains(n))
+            .ok_or("invalid body size")?;
+        let (size, leading) = self.font_metrics().font(n);
+        write!(
+            out,
+            r"\fontsize{{{size:.5}bp}}{{{:.5}bp}}\selectfont ",
+            leading / self.spread
+        )
+        .unwrap();
+        Ok(())
+    }
+    pub(super) fn metrics(page: Option<&Self>) -> (f32, f32) {
+        const PT: f32 = 72. / 72.27;
+        page.map_or((10. * PT, 16. * PT), |p| (p.em, p.leading))
+    }
+    pub(super) fn from_span(span: &Span) -> Option<Self> {
+        let mut paper = span.text.split_ascii_whitespace();
+        let dimension = |raw: &str| {
+            raw.parse::<f64>()
+                .ok()
+                .filter(|n| (0.0..=14400.0).contains(n))
+        };
+        let pw = dimension(paper.next()?)?;
+        let ph = dimension(paper.next()?)?;
+        let mut fields = BTreeMap::new();
+        for part in span.name.strip_prefix("js-v1 ")?.split_ascii_whitespace() {
+            let (name, value) = part.split_once('=')?;
+            if name == "guides" {
+                break;
+            }
+            if fields.insert(name, value).is_some() {
+                return None;
+            }
+        }
+        let length = |key| dimension(fields.get(key)?);
+        let (width, height) = (length("width")?, length("height")?);
+        let (left, top) = (length("left")?, length("top")?);
+        let (em, leading) = (length("em")?, length("leading")?);
+        let indent = length("indent")?;
+        let cjk = length("zw")? / em;
+        if width < 100.
+            || height < 120.
+            || left + width > pw + 0.02
+            || top + height > ph + 0.02
+            || !(3.0..=96.0).contains(&em)
+            || !(0.6..=1.4).contains(&cjk)
+            || !(0.6..=3.0).contains(&(leading / em))
+            || indent > width
+        {
+            return None;
+        }
+        // Standard article.cls design sizes and baseline skips in TeX pt.
+        let pt = em * 72.27 / 72.;
+        let (design, skip) = if pt < 10.5 {
+            (10, 12.)
+        } else if pt < 11.5 {
+            (11, 13.6)
+        } else {
+            (12, 14.5)
+        };
+        let spread = leading * 72.27 / (72. * skip);
+        let mut geometry = format!(
+            r"\usepackage[paperwidth={pw:.6}bp,paperheight={ph:.6}bp,left={left:.6}bp,top={top:.6}bp,textwidth={width:.6}bp,textheight={height:.6}bp]{{geometry}}
+\linespread{{{spread:.6}}}
+\setlength{{\parindent}}{{{indent:.6}bp}}
+"
+        );
+        // Keep old js-v1 documents readable when optional lengths are absent.
+        // A zero footskip means the class printed the folio in the header.
+        for (key, command) in [
+            ("parskip", "parskip"),
+            ("top_skip", "topskip"),
+            ("footskip", "footskip"),
+            ("jot", "jot"),
+        ] {
+            // Zero parskip deliberately removes article.cls's stretch
+            // between paragraphs. Keeping it shifts every subsequent row
+            // in two-column documents when TeX justifies the column.
+            if let Some(size) = length(key).filter(|&v| (v > 0. || key == "parskip") && v < height)
+            {
+                writeln!(geometry, r"\setlength{{\{command}}}{{{size:.6}bp}}").unwrap();
+            }
+        }
+        let class = match fields.get("class").copied() {
+            Some("book") => Class::Book,
+            Some("report") => Class::Report,
+            Some("article") | None => Class::Article,
+            _ => return None,
+        };
+        let mut options = String::new();
+        let two_sided = length("even").is_some_and(|even| (left - even).abs() > 0.001);
+        if class != Class::Article {
+            options.push_str(if two_sided { ",twoside" } else { ",oneside" });
+            options.push_str(if matches!(fields.get("open"), Some(&"1" | &"2")) {
+                ",openright"
+            } else {
+                ",openany"
+            });
+            if fields.get("cover") == Some(&"false") {
+                options.push_str(",notitlepage");
+            }
+        } else {
+            if fields.get("cover") == Some(&"true") {
+                options.push_str(",titlepage");
+            }
+            if two_sided {
+                options.push_str(",twoside");
+            }
+        }
+        let columns = fields.get("columns") == Some(&"2");
+        if columns {
+            options.push_str(",twocolumn");
+            let gutter = length("gutter")?;
+            let rule = length("columnrule")?;
+            if gutter >= width || rule > gutter {
+                return None;
+            }
+            writeln!(geometry, r"\setlength{{\columnsep}}{{{gutter:.6}bp}}\setlength{{\columnseprule}}{{{rule:.6}bp}}").unwrap();
+        }
+        Some(Self {
+            design,
+            em: em as f32,
+            leading: leading as f32,
+            geometry,
+            cjk,
+            ipaex: fields.get("ipaex") == Some(&"true"),
+            class,
+            options,
+            open_left: fields.get("open") == Some(&"2"),
+            section_equations: fields.get("equations") == Some(&"section"),
+            english: fields.get("english") == Some(&"true"),
+            xe: fields
+                .get("xe")
+                .and_then(|s| s.parse().ok())
+                .filter(|n| (10..=12).contains(n)),
+            parskip: length("parskip").filter(|&v| v < height).unwrap_or(0.) as f32,
+            spread: spread as f32,
+            cv: length("cv")
+                .filter(|v| (0.6..=3.).contains(&(v / em)))
+                .unwrap_or(leading) as f32,
+            columns,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::export;
+
+    const BOOK: &str = concat!(
+        "paper 1 layout\njs-v1 class=book unit=10 em=10 zw=9.25 left=54 even=128 top=100 ",
+        "width=400 height=620 leading=16 indent=9.25 open=1 cover=true equations=section\n|595 842\n",
+    );
+
+    #[test]
+    fn chapters_preserve_title_date_and_distinct_kinds_of_breaks() {
+        let body = concat!(
+            "paragraph 1 layout\ntitle\n|front\narticle-size 0 \n\n|19\ntext 1 \n\n|幾何学\n",
+            "statement-end 1 layout\ngap 2000\n|\n",
+            "paragraph 1 layout\nsubtitle\n|front\ntext 1 \n\n|演習\n",
+            "paragraph 1 layout\naffiliation\n|front\ntext 1 \n\n|春\n",
+            "statement-end 1 layout\nfrontmatter\n|\n",
+            "paragraph 1 layout\nchapter-star\n|\nsection 1 section\npref\n|序\n",
+            "statement-end 1 layout\nnext\n|\nstatement-end 1 layout\nclear\n|\n",
+            "statement-end 1 layout\nmainmatter\n|\n",
+            "paragraph 1 layout\nchapter\n|\ndivision 1 chapter\nmain\n|本章\n",
+            "paragraph 1 layout\nsection\n|\ndivision 1 section\ns\n|準備\n",
+            "statement-end 1 layout\nbackmatter\n|\n",
+        );
+        let tex = export(&format!("{BOOK}{body}")).unwrap();
+        for item in [
+            r"\documentclass[a4paper,10pt,twoside,openright]{book}",
+            r"\numberwithin{equation}{section}",
+            r"\fontsize{17.28000bp}",
+            r"\\[2.0000bp]{演習}",
+            r"\date{春}",
+            r"\frontmatter",
+            r"\chapter*{序}\label{pref}",
+            r"\newpage",
+            r"\clearpage",
+            r"\mainmatter",
+            r"\chapter{本章}\label{main}",
+            r"\section{準備}\label{s}",
+            r"\backmatter",
+        ] {
+            assert!(tex.contains(item), "{item}: {tex}");
+        }
+        let left = export(&BOOK.replace("open=1", "open=2")).unwrap();
+        assert!(left.contains(r"\usepackage[even]{emptypage}"));
+        let article = export(&format!(
+            "{}statement-end 1 tex-appendix\nja\n|\n",
+            BOOK.replace("class=book", "class=article")
+        ))
+        .unwrap();
+        assert!(article.contains(r"\renewcommand{\thesection}{付録\Alph{section}}"));
+    }
+
+    #[test]
+    fn title_uses_the_class_strut_and_rigid_paragraph_glue() {
+        let paper = BOOK.replace("class=book", "class=article cv=16 parskip=0");
+        let title = "paragraph 1 layout\ntitle\n|front\ntext 1 \n\n|Test\n";
+        let single = export(&format!("{paper}{title}")).unwrap();
+        let double = export(&format!(
+            "{}{title}",
+            paper.replace("cv=16", "cv=16 columns=2 gutter=10 columnrule=0")
+        ))
+        .unwrap();
+        for tex in [&single, &double] {
+            assert!(tex.contains(r"\setlength{\parskip}{0.000000bp}"));
+            assert!(tex.contains(r"\setlength{\topsep}{8.00000bp}"));
+            assert!(tex.contains("\\maketitle\n\\endgroup"));
+        }
+        assert!(single.contains(r"\renewcommand{\large}{\fontsize{12.00000bp}{17.00000bp}"));
+        assert!(double.contains(r"\renewcommand{\large}{\fontsize{12.00000bp}{16.00000bp}"));
+    }
+
+    #[test]
+    fn imported_counter_families_share_numbers_by_identity_instead_of_the_printed_name() {
+        let mut input = BOOK.to_owned();
+        for (family, name) in [
+            ("texchap-main", "Claim"),
+            ("texchap-main", "Lemma"),
+            ("texsec-local", "Claim"),
+            ("texstar-x", "Note"),
+            ("texdoc-a", "Fact"),
+        ] {
+            input.push_str(&format!("paragraph 1 layout\nstatement\n|\nheading 1 {family}\n\n|{name}\ntext 1 \n\n|.\nstatement-end 1 layout\nafter-statement\n|\n"));
+        }
+        let tex = export(&input).unwrap();
+        for item in [
+            r"\newtheorem{yuStatement0}{Claim}[chapter]",
+            r"\newtheorem{yuStatement1}[yuStatement0]{Lemma}",
+            r"\newtheorem{yuStatement2}{Claim}[section]",
+            r"\newtheorem*{yuStatement3}{Note}",
+            r"\newtheorem{yuStatement4}{Fact}",
+        ] {
+            assert!(tex.contains(item), "{item}: {tex}");
+        }
+        let edited = export(&input.replace("texchap-main", r"texchap-\input{x}")).unwrap();
+        assert!(!edited.contains(r"\input"));
+    }
+
+    #[test]
+    fn sizes_and_paragraph_gaps_are_bounded_and_do_not_leak_into_the_next_word() {
+        let body = concat!(
+            "statement-end 1 layout\nbody 12 2501\n|\n",
+            "paragraph 1 \n\n|\narticle-size 0 \n\n|8\ntext 1 \n\n|small\ntext 1 \n\n| normal\n",
+            "statement-end 1 layout\nend-size 10\n|\n",
+        );
+        let tex = export(&format!("{BOOK}{body}")).unwrap();
+        assert!(tex.contains(r"\fontsize{12.00000bp}"));
+        assert!(tex.contains(r"\setlength{\parskip}{2.50000bp}"));
+        assert!(tex.contains(r"\fontsize{8.00000bp}{11.00000bp}\selectfont small} normal"));
+        for bad in [
+            "body 49 1",
+            "body 6 144002",
+            r"body 9\input 1",
+            "body 8 -1",
+            "end-size 0",
+            "gap 288001",
+        ] {
+            assert!(export(&format!("{BOOK}{}", body.replace("body 12 2501", bad))).is_err());
+        }
+    }
+}

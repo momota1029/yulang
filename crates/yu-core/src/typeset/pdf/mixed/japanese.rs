@@ -23,6 +23,25 @@ pub use settings::PageStyle;
 pub mod imported {
     pub use super::graph::{Node, Path, Pen, Position, Tip, diagram};
     pub use super::table::{Col, Rule, Spec, table};
+    // Standard classes' size10, size11 and size12 file tables. These
+    // sizes change discretely, independently of the document's em.
+    pub fn article_design(design: u8, n: u32) -> Option<f32> {
+        let triple = match n {
+            6 => [5., 6., 6.],
+            7 => [7., 8., 8.],
+            8 => [8., 9., 10.],
+            9 => [9., 10., 10.95],
+            10 => [10., 10.95, 12.],
+            12 => [12., 12., 14.4],
+            14 => [14.4, 14.4, 17.28],
+            17 => [17.28, 17.28, 20.74],
+            20 => [20.74, 20.74, 24.88],
+            22 => [24.88; 3],
+            _ => return None,
+        };
+        let i = usize::from(design.checked_sub(10)?);
+        Some(*triple.get(i)? * super::PT)
+    }
     /// Article font size and baseline distance in PDF points.
     pub fn dimensions(size: u8, em: f32, leading: f32) -> (f32, f32) {
         let (factor, pitch) = super::relative_size(size);
@@ -799,23 +818,8 @@ fn relative_size(n: u8) -> (f32, f32) {
     }
 }
 impl PageStyle {
-    // Standard classes' size10, size11 and size12 file tables. These
-    // sizes change discretely, independently of the document's em.
     fn article_size(&self, n: u32) -> f32 {
-        let triple = match n {
-            6 => [5., 6., 6.],
-            7 => [7., 8., 8.],
-            8 => [8., 9., 10.],
-            9 => [9., 10., 10.95],
-            10 => [10., 10.95, 12.],
-            12 => [12., 12., 14.4],
-            14 => [14.4, 14.4, 17.28],
-            17 => [17.28, 17.28, 20.74],
-            20 => [20.74, 20.74, 24.88],
-            22 => [24.88; 3],
-            _ => return n as f32 / self.unit,
-        };
-        triple[usize::from(self.xe - 10)] * PT / self.em
+        imported::article_design(self.xe, n).map_or(n as f32 / self.unit, |size| size / self.em)
     }
     fn article_pitch(&self, role: Role) -> f32 {
         use Role::*;

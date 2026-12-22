@@ -1,7 +1,9 @@
 //! Semantic markup from the evaluated manuscript, before pagination.
 //! User strings enter through text escaping, label encoding, or checked
 //! math and panel readers. Never execute a TeX engine here.
+mod article;
 mod beamer;
+use article::{ArticlePage, Class};
 mod display;
 mod imported_diagram;
 mod imported_table;
@@ -39,6 +41,7 @@ pub(super) fn export(input: &str) -> Tex {
 struct Span<'a> {
     kind: &'a str,
     slide_size: Option<u16>,
+    article_size: Option<u8>,
     family: &'a str,
     level: usize,
     name: &'a str,
@@ -50,6 +53,8 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
     let mut result = vec![];
     let mut languages = language::Languages::default();
     let mut slide_size = None;
+    let mut article_size = None;
+    let mut front_size = None;
     while let Some(line) = lines.next() {
         let mut fields = line.splitn(3, ' ');
         let kind = fields.next().unwrap();
@@ -70,6 +75,13 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
         }
         if kind == "slide-size" {
             slide_size = Some(text.parse().map_err(|_| "invalid slide text size")?);
+        } else if kind == "article-size" {
+            article_size = Some(
+                text.parse()
+                    .ok()
+                    .filter(|n| (5..=48).contains(n))
+                    .ok_or("invalid article text size")?,
+            );
         } else if kind == "language-start" {
             languages.push(&text)?;
         } else if kind == "language-end" {
@@ -77,9 +89,17 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
         } else if !matches!(kind, "keep" | "enter" | "leave" | "columns")
             && (kind != "paper" || family == "layout" && name.starts_with("js-v1 "))
         {
+            if kind == "paragraph" {
+                front_size = if family == "layout" && text == "front" {
+                    article::front_size(name)?
+                } else {
+                    None
+                };
+            }
             result.push(Span {
                 kind,
                 slide_size: slide_size.take(),
+                article_size: article_size.take().map(|n| front_size.unwrap_or(n)),
                 level,
                 family,
                 name,
@@ -94,6 +114,7 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
 
 #[derive(Default)]
 struct Index {
+    metrics: Option<article::Metrics>,
     labels: BTreeMap<String, (String, String)>,
     references: Vec<(String, String)>,
     books: BTreeMap<String, String>,
@@ -263,12 +284,19 @@ fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
         "defer" => return Err("defer needs page layout and cannot be exported to LaTeX".into()),
         _ => return Ok(None),
     };
-    Ok(Some(match (s.kind, s.family) {
+    let body = match (s.kind, s.family) {
         ("text" | "inline", "tex-italic") => format!(r"\textit{{{body}}}"),
         ("text" | "inline", "tex-strong") => format!(r"\textbf{{{body}}}"),
         ("text" | "inline", "tex-sans") => format!(r"\textsf{{{body}}}"),
         _ => body,
-    }))
+    };
+    if let (Some(n), Some(metrics)) = (s.article_size, index.metrics) {
+        let (size, pitch) = metrics.font(n);
+        return Ok(Some(format!(
+            r"{{\linespread{{1}}\fontsize{{{size:.5}bp}}{{{pitch:.5}bp}}\selectfont {body}}}"
+        )));
+    }
+    Ok(Some(body))
 }
 fn take_text(spans: &mut &[Span], index: &mut Index) -> Tex {
     let mut out = String::new();
@@ -288,115 +316,16 @@ fn close_lists(lists: &mut Vec<&str>, depth: usize, body: &mut String) {
     }
 }
 // TeX consumes the printable rectangle, not the line-by-line PDF guides.
-// Only bounded numbers are interpolated into the generated preamble.
-struct ArticlePage {
-    design: u8,
-    em: f32,
-    leading: f32,
-    geometry: String,
-    cjk: f64,
-    ipaex: bool,
-    columns: bool,
-}
-
-impl ArticlePage {
-    fn metrics(page: Option<&Self>) -> (f32, f32) {
-        const PT: f32 = 72. / 72.27;
-        page.map_or((10. * PT, 16. * PT), |p| (p.em, p.leading))
-    }
-    fn from_span(span: &Span) -> Option<Self> {
-        let mut paper = span.text.split_ascii_whitespace();
-        let dimension = |raw: &str| {
-            raw.parse::<f64>()
-                .ok()
-                .filter(|n| (0.0..=14400.0).contains(n))
-        };
-        let pw = dimension(paper.next()?)?;
-        let ph = dimension(paper.next()?)?;
-        let mut fields = BTreeMap::new();
-        for part in span.name.strip_prefix("js-v1 ")?.split_ascii_whitespace() {
-            let (name, value) = part.split_once('=')?;
-            if name == "guides" {
-                break;
-            }
-            if fields.insert(name, value).is_some() {
-                return None;
-            }
-        }
-        let length = |key| dimension(fields.get(key)?);
-        let (width, height) = (length("width")?, length("height")?);
-        let (left, top) = (length("left")?, length("top")?);
-        let (em, leading) = (length("em")?, length("leading")?);
-        let indent = length("indent")?;
-        let cjk = length("zw")? / em;
-        if width < 100.
-            || height < 120.
-            || left + width > pw + 0.02
-            || top + height > ph + 0.02
-            || !(3.0..=96.0).contains(&em)
-            || !(0.6..=1.4).contains(&cjk)
-            || !(0.6..=3.0).contains(&(leading / em))
-            || indent > width
-        {
-            return None;
-        }
-        // Standard article.cls design sizes and baseline skips in TeX pt.
-        let pt = em * 72.27 / 72.;
-        let (design, skip) = if pt < 10.5 {
-            (10, 12.)
-        } else if pt < 11.5 {
-            (11, 13.6)
-        } else {
-            (12, 14.5)
-        };
-        let spread = leading * 72.27 / (72. * skip);
-        let mut geometry = format!(
-            r"\usepackage[paperwidth={pw:.6}bp,paperheight={ph:.6}bp,left={left:.6}bp,top={top:.6}bp,textwidth={width:.6}bp,textheight={height:.6}bp]{{geometry}}
-\linespread{{{spread:.6}}}
-\setlength{{\parindent}}{{{indent:.6}bp}}
-"
-        );
-        // Keep old js-v1 documents readable when optional lengths are absent.
-        // A zero footskip means the class printed the folio in the header.
-        for (key, command) in [
-            ("parskip", "parskip"),
-            ("top_skip", "topskip"),
-            ("footskip", "footskip"),
-            ("jot", "jot"),
-        ] {
-            if let Some(size) = length(key).filter(|&v| v > 0. && v < height) {
-                writeln!(geometry, r"\setlength{{\{command}}}{{{size:.6}bp}}").unwrap();
-            }
-        }
-        if fields.get("columns") == Some(&"2") {
-            let gutter = length("gutter")?;
-            let rule = length("columnrule")?;
-            if gutter >= width || rule > gutter {
-                return None;
-            }
-            writeln!(geometry, r"\setlength{{\columnsep}}{{{gutter:.6}bp}}\setlength{{\columnseprule}}{{{rule:.6}bp}}").unwrap();
-        }
-        Some(Self {
-            design,
-            em: em as f32,
-            leading: leading as f32,
-            geometry,
-            cjk,
-            ipaex: fields.get("ipaex") == Some(&"true"),
-            columns: fields.get("columns") == Some(&"2"),
-        })
-    }
-}
-
 #[derive(Default)]
 struct Paper {
     page: Option<ArticlePage>,
     index: Index,
     title: String,
+    date: String,
     authors: Vec<String>,
     front: String,
     body: String,
-    statements: BTreeMap<String, String>,
+    statements: article::Statements,
     catalogue: bool,
 }
 impl Paper {
@@ -404,12 +333,15 @@ impl Paper {
         let mut opened = Vec::new();
         let mut wide = false;
         let mut lists = Vec::new();
-        let mut starred = false;
+        let mut heading = None;
+        let mut noindent = false;
+        let mut front_skip = None;
         let mut groups = Vec::new();
         let Self {
             page,
             index,
             title,
+            date,
             authors,
             front,
             body,
@@ -424,6 +356,25 @@ impl Paper {
             // nonprinting marker. Only after-statement ends a theorem.
             if kind == "statement-end" && part.family == "layout" && part.name != "after-statement"
             {
+                if let Some(raw) = part.name.strip_prefix("gap ") {
+                    let n = raw
+                        .parse::<i32>()
+                        .ok()
+                        .filter(|n| (-72000..=288000).contains(n))
+                        .ok_or("invalid vertical gap")?;
+                    let skip = n as f32 / 1000.;
+                    if spans.first().is_some_and(|p| {
+                        p.kind == "paragraph" && p.text == "front" && p.name.starts_with("subtitle")
+                    }) {
+                        front_skip = Some(skip);
+                    } else {
+                        writeln!(body, "\n\\par\\vspace{{{skip:.4}bp}}").unwrap();
+                    }
+                    continue;
+                }
+                if article::layout_marker(part.name, page.as_ref(), body, &mut noindent)? {
+                    continue;
+                }
                 if let Some(mode) = part.name.strip_prefix("group ") {
                     if !matches!(mode, "same" | "centered" | "float") || groups.len() >= 48 {
                         return Err("invalid paragraph group".into());
@@ -477,7 +428,10 @@ impl Paper {
                 close_lists(&mut lists, 0, body)
             }
             match kind {
-                "paper" => *page = ArticlePage::from_span(part),
+                "paper" => {
+                    *page = ArticlePage::from_span(part);
+                    index.metrics = page.as_ref().map(ArticlePage::font_metrics);
+                }
                 "paragraph" if part.family == "layout" && part.name == "caption" => {
                     let (heading, rest) = spans
                         .split_first()
@@ -516,13 +470,21 @@ impl Paper {
                 "paragraph" if data == "front" => {
                     let text = take_text(&mut spans, index)?;
                     let role = if part.family == "layout" {
-                        part.name
+                        part.name.split_ascii_whitespace().next().unwrap_or("")
                     } else {
                         part.family
                     };
                     match role {
                         "title" if title.is_empty() => *title = text,
+                        "subtitle" if !title.is_empty() => {
+                            title.push_str(r"\\");
+                            if let Some(gap) = front_skip.take() {
+                                write!(title, "[{gap:.4}bp]").unwrap();
+                            }
+                            write!(title, "{{{text}}}").unwrap();
+                        }
                         "author" => authors.push(text),
+                        "date" | "affiliation" if page.is_some() && date.is_empty() => *date = text,
                         "affiliation" => {
                             writeln!(front, "\\begin{{center}}{text}\\end{{center}}").unwrap()
                         }
@@ -534,34 +496,41 @@ impl Paper {
                     }
                 }
                 "paragraph" => {
-                    starred = part.family == "layout" && part.name.ends_with("-star");
+                    heading = (part.family == "layout").then_some(part.name);
                     body.push_str("\n\n");
+                    if std::mem::take(&mut noindent) {
+                        body.push_str(r"\noindent ");
+                    }
                 }
-                "statement-end" if part.family == "tex-appendix" => body.push_str("\n\\appendix\n"),
+                "statement-end" if part.family == "tex-appendix" => {
+                    body.push_str("\n\\appendix\n");
+                    if part.name == "ja" && page.as_ref().is_some_and(|p| p.class == Class::Article)
+                    {
+                        // Japanese articles include the prefix in references
+                        // and equation tags, but not in subsection numbers.
+                        body.push_str(
+                            r"\renewcommand{\thesection}{付録\Alph{section}}
+\renewcommand{\thesubsection}{\Alph{section}.\arabic{subsection}}
+",
+                        );
+                    }
+                }
                 "section" | "division" => {
                     let label = index.label(part.name, part.family, "")?;
-                    let cmd = match part.level {
-                        1 => "section",
-                        2 => "subsection",
-                        3 => "subsubsection",
-                        4 => "paragraph",
-                        5 => "subparagraph",
-                        n => return Err(format!("unsupported section depth {n}")),
-                    };
-                    let star = if std::mem::take(&mut starred) {
-                        "*"
-                    } else {
-                        ""
-                    };
-                    writeln!(body, "\\{cmd}{star}{{{}}}{label}", escape(data)?).unwrap();
+                    let (cmd, star) = article::heading(heading.take(), part, page.as_ref())?;
+                    let text = escape(data)?;
+                    writeln!(body, "\\{cmd}{star}{{{text}}}{label}").unwrap();
+                    if cmd == "chapter"
+                        && star == "*"
+                        && page.as_ref().is_some_and(|p| p.class == Class::Book)
+                    {
+                        writeln!(body, r"\markboth{{{text}}}{{}}").unwrap();
+                    }
                 }
                 "heading" => {
                     let label = index.label(part.name, part.family, data)?;
-                    let next = statements.len();
-                    let env = statements
-                        .entry(data.trim().to_string())
-                        .or_insert_with(|| format!("yuStatement{next}"));
-                    opened.push(env.clone());
+                    let env = statements.environment(part);
+                    opened.push(env.to_owned());
                     let text = take_text(&mut spans, index)?;
                     write!(body, "\\begin{{{env}}}{label}\n{}", text.trim_start()).unwrap();
                 }
@@ -665,19 +634,26 @@ impl Paper {
             .body
             .replace(r"\YumarkBibliography{}", &self.index.bibliography()?);
         let mut document = String::new();
-        if !self.title.is_empty() || !self.authors.is_empty() {
+        if !self.title.is_empty() || !self.authors.is_empty() || !self.date.is_empty() {
             writeln!(
                 document,
-                "\\title{{{}}}\n\\author{{{}}}\n\\date{{}}\n\\maketitle",
+                "\\title{{{}}}\n\\author{{{}}}\n\\date{{{}}}",
                 self.title,
-                self.authors.join(" \\and ")
+                self.authors.join(" \\and "),
+                self.date
             )
             .unwrap();
+            if let Some(page) = &self.page {
+                page.maketitle(&mut document);
+            } else {
+                document.push_str("\\maketitle\n");
+            }
         }
         document.push_str(&self.front);
         document.push_str(&body);
-        let ja=document.chars().chain(self.statements.keys().flat_map(|s|s.chars())).any(|c|
-            matches!(c,'\u{3000}'..='\u{30ff}'|'\u{3400}'..='\u{9fff}'|'\u{ff00}'..='\u{ffef}'));
+        let ja = document.chars().chain(self.statements.titles()).any(
+            |c| matches!(c,'\u{3000}'..='\u{30ff}'|'\u{3400}'..='\u{9fff}'|'\u{ff00}'..='\u{ffef}'),
+        );
         let (design, geometry, scale, emergency) = match &self.page {
             Some(page) => (
                 page.design,
@@ -687,10 +663,12 @@ impl Paper {
             ),
             None => (10, "", String::new(), "2em"),
         };
-        let columns = if self.page.as_ref().is_some_and(|p| p.columns) {
-            ",twocolumn"
+        let class = self.page.as_ref().map_or(Class::Article, |p| p.class);
+        let options = self.page.as_ref().map_or("", |p| p.options.as_str());
+        let scope = if class == Class::Article {
+            "section"
         } else {
-            ""
+            "chapter"
         };
         let fonts = if ja {
             let mut face = format!(
@@ -705,10 +683,12 @@ impl Paper {
             format!(
                 r"\usepackage{{xeCJK}}
 {face}
+\providecommand{{\abstractname}}{{}}
 \renewcommand{{\abstractname}}{{概要}}
 \renewcommand{{\contentsname}}{{目次}}
 \renewcommand{{\figurename}}{{図}}
 \renewcommand{{\tablename}}{{表}}
+\providecommand{{\refname}}{{}}
 \renewcommand{{\refname}}{{参考文献}}"
             )
         } else {
@@ -723,29 +703,21 @@ impl Paper {
         } else {
             format!(
                 r"% !TeX program = {engine}
-\documentclass[a4paper,{design}pt{columns}]{{article}}
+\documentclass[a4paper,{design}pt{options}]{{{class_name}}}
 {geometry}{fonts}
 \usepackage{{amsmath,amsthm,amssymb,mathtools,bm}}
 \usepackage{{graphicx,tikz,booktabs}}
 \usepackage[hidelinks]{{hyperref}}
-\numberwithin{{equation}}{{section}}
-\counterwithin{{figure}}{{section}}
-\counterwithin{{table}}{{section}}
-\newcounter{{yuStatements}}[section]
-\renewcommand{{\theyuStatements}}{{\thesection.\arabic{{yuStatements}}}}
+{counters}\newcounter{{yuStatements}}[{scope}]
+\renewcommand{{\theyuStatements}}{{\the{scope}.\arabic{{yuStatements}}}}
 \setcounter{{secnumdepth}}{{5}}
 \emergencystretch={emergency}
-"
+",
+                class_name = class.name(),
+                counters = class.preamble(ja, self.page.as_ref()),
             )
         };
-        for (name, env) in &self.statements {
-            writeln!(
-                out,
-                "\\newtheorem{{{env}}}[yuStatements]{{{}}}",
-                escape(name)?
-            )
-            .unwrap();
-        }
+        self.statements.declare(&mut out, class)?;
         if document.contains("\\setlength{\\tabcolsep}{0pt}") {
             out.push_str("\\usepackage{array}\n");
         }
@@ -775,7 +747,7 @@ impl Paper {
                 .unwrap();
             }
             for env in &self.index.document_captions {
-                writeln!(out, r"\counterwithout{{{env}}}{{section}}").unwrap();
+                writeln!(out, r"\counterwithout{{{env}}}{{{scope}}}").unwrap();
             }
         }
         if document.contains("\\mathscr{") {
