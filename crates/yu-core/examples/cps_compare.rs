@@ -1,5 +1,6 @@
 //! Compare two checked executions of the same script in the same process.
 //! Pass --compile before SAMPLES to time selection and checks without executing.
+//! --dispatch times the ordinary selector and names the backend it picked.
 //! --coverage compares checked dispatch across files, including failures.
 //! --data measures two fixed scripts with native file I/O. Other programs
 //! always use the preview host. Check output on every run and exclude warm-up.
@@ -26,23 +27,24 @@ fn registers(p: &Program) -> Vec<u8> {
     bytes
 }
 
-// Compare the ordinary CLI partitions, including fallback selection
-// and late checks. Require an actual register run on the candidate side.
-fn entry(
-    lib: &Prelude,
-    text: Arc<str>,
-    file: &Path,
-    prefer_registers: bool,
-    execute: bool,
-) -> Vec<u8> {
+#[derive(Clone, Copy, Debug)]
+enum Route {
+    Script,
+    Registers,
+    Fallback,
+}
+
+// Compare the ordinary CLI partitions including selection and late checks.
+// A run must keep using the route announced before measuring.
+fn entry(lib: &Prelude, text: Arc<str>, file: &Path, route: Route, execute: bool) -> Vec<u8> {
     let mut bytes = Vec::new();
     lib.run_selected(
         text,
         Some(file),
         true,
-        prefer_registers,
+        !matches!(route, Route::Script),
         |target| match target {
-            RunTarget::Registers(p) if prefer_registers => {
+            RunTarget::Registers(p) if matches!(route, Route::Registers) => {
                 if execute {
                     p.run_to(&mut bytes, DEPTH)?;
                 } else {
@@ -50,7 +52,7 @@ fn entry(
                 }
                 Ok(Vec::new())
             }
-            RunTarget::Script(s, None) if !prefer_registers => {
+            RunTarget::Script(s, None) if !matches!(route, Route::Registers) => {
                 if execute {
                     s.run_with_host(&mut bytes, DEPTH, Host::Preview)
                 } else {
@@ -115,8 +117,8 @@ fn compare(lib: &Prelude, file: &Path, samples: usize, compile_only: bool) {
             "compile",
             samples,
             &[],
-            || entry(lib, text.clone(), file, false, false),
-            || entry(lib, text.clone(), file, true, false),
+            || entry(lib, text.clone(), file, Route::Script, false),
+            || entry(lib, text.clone(), file, Route::Registers, false),
         );
         return;
     }
@@ -165,9 +167,61 @@ fn compare(lib: &Prelude, file: &Path, samples: usize, compile_only: bool) {
         "compile+run",
         samples,
         &expected,
-        || entry(lib, text.clone(), file, false, true),
-        || entry(lib, text.clone(), file, true, true),
+        || entry(lib, text.clone(), file, Route::Script, true),
+        || entry(lib, text.clone(), file, Route::Registers, true),
     );
+}
+
+// The strict experiment has a smaller import surface. Borrow the two
+// ordinary checked programs together for the run-only comparison, then
+// release both before measuring selection and transformation.
+fn dispatch(lib: &Prelude, file: &Path, samples: usize) {
+    let text: Arc<str> = fs::read_to_string(file).unwrap().into();
+    let mut chosen = None;
+    lib.run_selected(text.clone(), Some(file), true, false, |target| {
+        let RunTarget::Script(vm, None) = target else {
+            panic!("{}: expected a script", file.display())
+        };
+        lib.run_selected(text.clone(), Some(file), true, true, |target| {
+            let route = match target {
+                RunTarget::Registers(_) => Route::Registers,
+                RunTarget::Script(_, None) => Route::Fallback,
+                _ => panic!("{}: unexpected rendering", file.display()),
+            };
+            let expected = original(vm);
+            println!(
+                "{} route={route:?} source_bytes={} output_bytes={}",
+                file.display(),
+                text.len(),
+                expected.len()
+            );
+            paired(
+                "run",
+                samples,
+                &expected,
+                || original(vm),
+                || match &target {
+                    RunTarget::Registers(p) => registers(p),
+                    RunTarget::Script(s, _) => original(s),
+                },
+            );
+            chosen = Some((route, expected));
+            Ok(Vec::new())
+        })
+        .unwrap();
+        Ok(Vec::new())
+    })
+    .unwrap();
+    let (route, expected) = chosen.expect("no executable program");
+    for (label, execute) in [("compile", false), ("compile+run", true)] {
+        paired(
+            label,
+            samples,
+            if execute { &expected } else { &[] },
+            || entry(lib, text.clone(), file, Route::Script, execute),
+            || entry(lib, text.clone(), file, route, execute),
+        );
+    }
 }
 
 // The only programs executed with native file access are these two
@@ -304,19 +358,25 @@ fn main() {
         return coverage(&Prelude::standard().unwrap(), args);
     }
     let datasets = args.next_if(|s| s == "--data").is_some();
-    let compile_only = !datasets && args.next_if(|s| s == "--compile").is_some();
+    let use_dispatch = !datasets && args.next_if(|s| s == "--dispatch").is_some();
+    let compile_only = !datasets && !use_dispatch && args.next_if(|s| s == "--compile").is_some();
     let samples: usize = args
         .next()
-        .expect("cps_compare [--compile] SAMPLES FILE... | --data SAMPLES [GROUPED TRAIN TEST] | --coverage FILE...")
+        .expect("cps_compare [--compile|--dispatch] SAMPLES FILE... | --data SAMPLES [GROUPED TRAIN TEST] | --coverage FILE...")
         .parse()
         .unwrap();
     assert!(samples > 0 && samples % 2 == 1 && (datasets || args.len() > 0));
     let lib = Prelude::standard().unwrap();
-    println!("samples={samples} microseconds/iteration median[min,max] standard CPS ratio");
+    let compared = if use_dispatch { "selected" } else { "CPS" };
+    println!("samples={samples} microseconds/iteration median[min,max] standard {compared} ratio");
     if datasets {
         return data(&lib, samples, &args.collect::<Vec<_>>());
     }
     for file in args {
-        compare(&lib, Path::new(&file), samples, compile_only)
+        if use_dispatch {
+            dispatch(&lib, Path::new(&file), samples);
+        } else {
+            compare(&lib, Path::new(&file), samples, compile_only);
+        }
     }
 }
