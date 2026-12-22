@@ -90,6 +90,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [処置効果、共変量バランス、差の差](causal.md) ― `causal`
 - [操作変数と二段階最小二乗法](iv.md) ― `iv`
 - [ヒストグラム、箱ひげ図、Q–Q 図の計算値](plot_data.md) ― `plot_data`
+- [YuMark の統計図と PDF 原稿](../yumark_statistics/README.md) ― `std::mark::stats`
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`

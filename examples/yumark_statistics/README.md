@@ -1,0 +1,77 @@
+# 統計図を YuMark の原稿に置く
+
+[自動車の停止距離](main.yu)では速度と距離を 50 件ずつ与え、回帰直線と信頼帯、
+当てはめ値に対する残差、残差の正規 Q–Q 図を同じ紙面に置く。
+[植物の乾燥重量](groups.yu)では 3 群の箱ひげ図と平均、群間差の区間を比較する。
+[水位の予測](series.yu)では 98 年分の観測から推定したモデルで 12 年先までの予測区間を描く。
+
+<img src="stopping.png" width="540" alt="停止距離の回帰結果。速度とともに停止距離が伸び、残差の正規 Q–Q 図では右端の 2 点が基準線の上方に離れている。">
+
+原稿には R の公開データ [cars](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/cars.html)、
+[PlantGrowth](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/PlantGrowth.html)、
+[LakeHuron](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/LakeHuron.html)
+の観測値を収録した。図は実行時に Yulang の関数で描く。R のインストールや画像ファイルは不要。
+
+## 実行する
+
+[描画の例](../yumark_graphics/README.md)と同じ標準書体を使う。
+リポジトリのルートで次を実行する。
+
+```sh
+cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
+out=${CARGO_TARGET_DIR:-target}
+for file in main groups series; do
+  src="examples/yumark_statistics/$file.yu"
+  "$out/release/yulang" -o "$out/$file.pdf" "$src"
+  "$out/release/examples/math_pdf" --html "$src" "$out/$file.html"
+done
+```
+
+原稿の前半で `use std::mark::stats::*` を開く。
+例えば `my trend = speed.regression_plot 0.95 distance` は
+`my trend = regression_plot 0.95 speed distance` と同じ図を作る。
+本文の `\figure:speedline[速度と停止距離]{\trend;}` が図と説明を配置する。
+すべての作図関数は `std::mark::drawing` の `picture` を返す。
+このモジュールの `StatisticalGraphics` がメソッドを提供する。
+[数値だけを使う場合](../stats/plot_data.md)は描画モジュールを読み込まなくてよい。
+
+## 図を選ぶ
+
+| 関数 | 描くもの |
+| --- | --- |
+| `scatter_plot x y` | 対応する行の散布図 |
+| `regression_plot level x y` | 最小二乗直線と平均応答の点ごとの信頼帯 |
+| `residual_plot fit` | `FittedValues` の当てはめ値と残差。`lm` の結果には `as_fitted fit y` を使う |
+| `histogram_plot edges xs` | 棒の面積が相対度数となるヒストグラム。全点を含む境界が必要 |
+| `distribution_plot xs` | `histogram_breaks` で階級を選んだヒストグラム |
+| `density_plot h xs`、`histogram_density_plot edges h xs` | 標準偏差 h のガウス核による密度曲線。後者は同じ尺度で棒に重ねる |
+| `ecdf_plot xs` | 同値をまとめた経験分布。点は跳びの後の値 |
+| `qq_chart law xs`、`normal_qq_plot xs` | Q–Q 図と四分位点を通る直線。後者は標準正規分布を使う |
+| `qq_band_plot level law xs` | 既知の連続分布の下での各順序統計量の等裾区間と等値線 |
+| `pp_chart law xs` | P–P 図と等値線 |
+| `survival_plot times events` | Kaplan–Meier 曲線。`true` がイベント、橙色の縦線が打ち切りのあった時点 |
+| `roc_plot truth scores` | 偽陽性率と真陽性率。同じスコアはまとめてしきい値を越える |
+| `precision_recall_plot truth scores` | 横軸は再現率、縦軸は適合率。階段状の線の下の面積が `average_precision` |
+| `time_plot xs` | 1 始まりの観測番号に対する時系列 |
+| `forecast_plot xs interval` | 観測値と予測。`estimate`、`lower`、`upper` を持つ区間を渡す |
+| `acf_plot lag xs`、`pacf_plot lag xs` | ラグ 0 からの自己相関・偏自己相関。破線は白色雑音を仮定した ±1.96/√n の目安 |
+| `trace_plot chains` | 1 行 1 連鎖の推移。色は入力順に 4 色を繰り返す |
+| `box_plot labels groups` | 1 行 1 群の箱ひげ図。四分位範囲の 1.5 倍を用いて外れ値を分ける |
+| `interval_plot null labels values lower upper` | 指定した参照値、点推定と区間 |
+| `coefficient_plot labels table` | 参照値を 0 とした係数表。`lm_table`、`.credible` などの結果を使う |
+| `bar_plot labels values` | 符号を区別し、原点をそろえた横棒グラフ |
+| `correlation_plot labels rows` | 列間の Pearson 相関。正負で色相を変え、係数を重ねる |
+
+図の幅は本文の 38 字分。比較図の高さは群数、相関行列の高さは列数で変わる。
+群や列が多い場合は紙面に合わせて分ける。単位や区間の水準は図の説明に書く。
+データ点の自動間引きは行わない。重なった点から度数を判断する場合には
+ヒストグラムや経験分布も併用する。
+
+```sh
+python3 -B tools/stats/check_figures.py "$out/release/yulang" --math-pdf "$out/release/examples/math_pdf"
+```
+
+この検査は関数とメソッドで図の寸法と描画命令が一致することを調べる。
+`--math-pdf` を付けたときはさらに pypdf を使って紙面を調べ、HTML 内の SVG も検査する。
+掲載した見本画像は `pdftoppm -singlefile -scale-to 930 -png "$out/main.pdf" examples/yumark_statistics/stopping`
+で作成できる。

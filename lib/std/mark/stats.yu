@@ -1,0 +1,560 @@
+// Statistical pictures are self-contained std::mark::drawing::picture values.
+// Keep statistical computation available separately in std::stats.
+use std::mark::drawing::*
+use std::mark::plot::*
+use std::stats::*
+use std::stats::estimates::*
+use std::stats::gof::*
+use std::stats::laws::*
+use std::stats::metrics::*
+use std::stats::model::*
+use std::stats::multivariate::*
+use std::stats::numeric::*
+use std::stats::plot_data::*
+use std::stats::report::*
+use std::stats::series::*
+use std::stats::survival::*
+
+my width = 38000.0
+my height = 12500.0
+my navy = ink 32 58 78
+my teal = ink 0 107 111
+my ocean = ink 63 148 153
+my orange = ink 197 74 31
+my pastel = ink 207 231 232
+my rule = ink 208 221 226
+my white = ink 255 255 255
+my thin = pen(width=33, rule)
+my baseline = pen(width=42, ink 130 156 164)
+my solid_line = pen(width=88, teal)
+my guide_pen = pen(width=60, dash=220, gap=155, orange)
+my marker = pen(width=37, fill=just teal, white)
+
+my range(values: list float) =
+    my lo = minimum values
+    my hi = maximum values
+    my pad = if hi > lo: 0.055*(hi-lo) else: maximum [0.5,0.05*magnitude(lo)]
+    check_values [lo-pad,hi+pad]
+    (lo-pad,hi+pad)
+
+my unit_interval = (0.0,1.0)
+my positive_range xs = (0.0,1.055*positive(maximum xs))
+
+// Choose a decimal step 1, 2 or 5 times a power of ten. The displayed
+// label comes from the integer multiple, never a binary float's full show.
+my tick_step(target: float) =
+    my $power = 0
+    my $factor = 1.0
+    my $v = positive target
+    for _ in 0..<325:
+        if $v < 1.0:
+            &v = $v*10.0
+            &factor = $factor/10.0
+            &power = $power-1
+        else if not ($v < 10.0):
+            &v = $v/10.0
+            &factor = $factor*10.0
+            &power = $power+1
+        else: last
+    my multiple = if $v < 1.14: 1 else if $v < 2.32: 2 else if $v < 5.7: 5 else: 10
+    (multiple,$power,positive($factor*multiple))
+
+my lower_index(value: float) =
+    if not finite value or magnitude(value) > 9.0e15: builtin::abort "plot: unresolved tick range"
+    my $lo = 0
+    my $hi = 1
+    for _ in 0..<55:
+        if $hi > magnitude(value): last
+        &hi = $hi*2
+    for _ in 0..<55:
+        if $lo+1 == $hi: last
+        my mid = builtin::int_div($lo+$hi,2)
+        if mid > magnitude(value): &hi = mid
+        else: &lo = mid
+    if value < 0.0: -$hi else: $lo
+
+my tick_text(a: int, e: int) =
+    my v = if a < 0: -a else: a
+    my sign = if a < 0: "−" else: ""
+    my s = v.show
+    my mark = s.len+e
+    if v == 0: "0"
+    else if e > 4 or mark < -2 or (mark > 7 and e > 0): sign+s+"e"+e.show
+    else if not (e < 0): sign+s+("0".repeat e)
+    else if mark > 0:
+        my left = std::text::str::index_range_raw s 0 mark
+        my right = std::text::str::index_range_raw s mark s.len
+        sign+left+"."+right
+    else: sign+"0."+("0".repeat (-mark))+s
+
+my ticks(lo: float, hi: float, divisions: int) =
+    my (multiple,power,step) = tick_step: (hi-lo)/divisions
+    my first = lower_index(lo/step)
+    my append_tick (positions,labels) (i: int) =
+        my at = step*i
+        my epsilon = step*1.0e-10
+        if at < lo-epsilon or at > hi+epsilon: (positions,labels)
+        else: (positions+[at],labels+[tick_text (i*multiple) power])
+    (first..(first+divisions+3)).fold ([],[]) append_tick
+
+my caption_size(space: float, label: str) =
+    minimum [830.0,space/(1.0+0.62*label.len)]
+
+my panel(left: float, h: float, (x0,x1), (y0,y1)) =
+    plot_area (pt left 660) (pt (width-1300) (h-1750)) (pt x0 y0) (pt x1 y1)
+
+my frame x y = panel 3400 height x y
+
+my tick_labels(g: plane, (values,labels)) =
+    paint baseline: line(g.origin,pt(g.corner.x,g.origin.y))
+    for i in 0..<builtin::length values:
+        my p = at_data g values[i] g.low.y
+        paint baseline: line(p,offset(p,0,155))
+        my font = caption_size 4700 labels[i]
+        my half = 0.34*font*labels[i].len
+        my x = minimum [p.x,width-half]
+        text_at(size=font, ink=navy, pt(x,p.y+870), labels[i])
+
+my x_axis(g: plane) = tick_labels g (ticks g.low.x g.high.x 6)
+
+my y_grid(g: plane) =
+    my (values,labels) = ticks g.low.y g.high.y 5
+    for i in 0..<builtin::length values:
+        my p = at_data g g.low.x values[i]
+        paint thin: line(p,pt(g.corner.x,p.y))
+        my font = caption_size 3550 labels[i]
+        text_at(size=font, align="end", ink=navy, offset(p,-345,0), labels[i])
+
+my axis_grid(g: plane) =
+    y_grid g
+    x_axis g
+
+// Only label integer observation indices. Include the endpoints when
+// there is enough space without colliding with the adjacent labels.
+my indexed_grid(g: plane, first: int, last_value: int) =
+    y_grid g
+    my n = last_value-first+1
+    if n < 9:
+        my step (v,s) i = (v+[1.0*i],s+[i.show])
+        tick_labels g ((first..last_value).fold ([],[]) step)
+    else:
+        my (v,s) = ticks (1.0*first) (1.0*last_value) 6
+        my left = (minimum v)-first > 0.115*n
+        my right = last_value-(maximum v) > 0.115*n
+        my xs = if left: [1.0*first]+v else: v
+        my labels = if left: [first.show]+s else: s
+        if right: tick_labels g (xs+[1.0*last_value],labels+[last_value.show])
+        else: tick_labels g (xs,labels)
+
+my horizontal(g: plane, y: float) =
+    paint guide_pen: line(at_data(g,g.low.x,y),at_data(g,g.high.x,y))
+
+my points(g: plane, x: list float, y: list float) =
+    my n = same_length x y
+    nondet::list:
+        my i = each 0..<n
+        at_data g x[i] y[i]
+
+my dots(g: plane, xs: list float, ys: list float) =
+    my n = same_length xs ys
+    my r = if n > 120: 110.0 else: 189.0
+    for i in 0..<n: paint marker: circle(at_data(g,xs[i],ys[i]),r)
+
+my band(g: plane, x: list float, low: list float, high: list float) =
+    my n = same_length low high
+    my lower = points g x low
+    my upper = nondet::list:
+        my i = each 0..<n
+        at_data g x[n-1-i] high[n-1-i]
+    if n == 1: paint pen(width=68,teal): line(lower[0],upper[0])
+    else: fill pastel: polygon(lower+upper)
+
+pub scatter_plot x y =
+    my g = frame (range x) (range y)
+    drawing width height:
+        axis_grid g
+        dots g x y
+
+pub regression_plot level (x: list float) y =
+    my row v = [v]
+    my fit = lm (x.map row) y
+    my xs = grid_points 65 (minimum x) (maximum x)
+    my curve = mean_interval level fit (xs.map row)
+    my g = frame (range x) (range (y+curve.lower+curve.upper))
+    drawing width height:
+        axis_grid g
+        band g xs curve.lower curve.upper
+        paint pen(width=83, orange): polyline: points g xs curve.estimate
+        dots g x y
+
+pub residual_plot model =
+    my data = fitted_pairs model
+    my g = frame (range data.fitted) (range (data.residuals+[0.0]))
+    drawing width height:
+        axis_grid g
+        horizontal g 0.0
+        dots g data.fitted data.residuals
+
+// Bar areas sum to one even for unequal bins. An explicit exclusion
+// must be made before plotting, so no point disappears off the axis.
+my bars edges xs =
+    my h = histogram_data edges xs
+    if h.excluded > 0: builtin::abort "plot: histogram edges must cover the sample"
+    h.density
+
+my rectangles(g: plane, edges: list float, values: list float, color) =
+    for i in 0..<builtin::length values:
+        if values[i] > 0.0:
+            my left = at_data g edges[i] values[i]
+            my right = at_data g edges[i+1] 0.0
+            fill color: rect(left,right)
+            paint pen(width=33,white): line(pt(right.x,left.y),right)
+
+pub histogram_plot edges xs =
+    my values = bars edges xs
+    my g = frame (range edges) (positive_range values)
+    drawing width height:
+        axis_grid g
+        rectangles g edges values ocean
+
+pub distribution_plot xs = histogram_plot (histogram_breaks xs) xs
+
+pub density_plot bandwidth xs =
+    my f = density_grid 161 bandwidth xs
+    my g = frame (range f.x) (positive_range f.density)
+    drawing width height:
+        axis_grid g
+        band g f.x (f.x.map (\_ -> 0.0)) f.density
+        paint solid_line: polyline: points g f.x f.density
+
+pub histogram_density_plot edges bandwidth xs =
+    my values = bars edges xs
+    my f = density_grid 161 bandwidth xs
+    my g = frame (range (edges+f.x)) (positive_range (values+f.density))
+    drawing width height:
+        axis_grid g
+        rectangles g edges values pastel
+        paint solid_line: polyline: points g f.x f.density
+
+my steps(g: plane, x: list float, y: list float, initial: float, finish: float) =
+    my n = same_length x y
+    my start = at_data g g.low.x initial
+    my step a i =
+        my before = if i == 0: initial else: y[i-1]
+        a+[at_data g x[i] before,at_data g x[i] y[i]]
+    my vertices = (0..<n).fold [start] step
+    paint solid_line: polyline(vertices+[at_data g finish y[n-1]])
+
+pub ecdf_plot xs =
+    my f = ecdf_points xs
+    my g = frame (range f.x) unit_interval
+    drawing width height:
+        axis_grid g
+        steps g f.x f.after 0.0 g.high.x
+        dots g f.x f.after
+
+pub survival_plot times events =
+    check_values times
+    my curve = kaplan_meier times events
+    my t = maximum times
+    my end = if t == 0.0: 1.0 else: t*1.045
+    my g = frame (0.0,end) unit_interval
+    drawing width height:
+        axis_grid g
+        steps g curve.times curve.survival 1.0 t
+        for i in 0..<builtin::length curve.times:
+            my remaining = if i+1 == builtin::length curve.times: 0 else: curve.risk[i+1]
+            if curve.risk[i]-curve.events[i] > remaining:
+                my p = at_data g curve.times[i] curve.survival[i]
+                paint pen(width=77,orange): line(offset(p,0,-203),offset(p,0,203))
+
+pub qq_chart law xs =
+    my f = qq_plot law xs
+    my line_fit = qq_line law xs
+    my xx = f.theoretical
+    my x = [minimum xx,maximum xx]
+    my y = x.map: \v -> line_fit.intercept+line_fit.slope*v
+    my g = frame (range xx) (range (xs+y))
+    drawing width height:
+        axis_grid g
+        paint guide_pen: polyline: points g x y
+        dots g xx f.sample
+
+pub normal_qq_plot xs = qq_chart (normal 0 1) xs
+
+pub qq_band_plot level law xs =
+    my f = qq_plot law xs
+    my limits = qq_band level law (builtin::length xs)
+    my x = f.theoretical
+    my g = frame (range x) (range (xs+x+limits.lower+limits.upper))
+    drawing width height:
+        axis_grid g
+        band g x limits.lower limits.upper
+        paint guide_pen: polyline: points g x x
+        dots g x f.sample
+
+my diagonal(g: plane) = paint guide_pen: line(g.origin,g.corner)
+
+pub pp_chart law xs =
+    my f = pp_plot law xs
+    my g = frame unit_interval unit_interval
+    drawing width height:
+        axis_grid g
+        diagonal g
+        dots g f.theoretical f.empirical
+
+pub roc_plot truth scores =
+    my f = roc_curve truth scores
+    my g = frame unit_interval unit_interval
+    drawing width height:
+        axis_grid g
+        diagonal g
+        paint solid_line: polyline: points g f.fpr f.tpr
+
+// Recall descends. Extend the precision at the larger recall across
+// each interval so that the area is average_precision.
+pub precision_recall_plot truth scores =
+    my f = precision_recall_curve truth scores
+    my g = frame unit_interval unit_interval
+    my n = builtin::length f.recall
+    my step a i =
+        my r = f.recall[i]
+        a+[at_data g r f.precision[i-1],at_data g r f.precision[i]]
+    my start = at_data g f.recall[0] f.precision[0]
+    drawing width height:
+        axis_grid g
+        horizontal g (mean truth)
+        paint solid_line: polyline: (1..<n).fold [start] step
+
+// One-based observation numbers. A forecast begins immediately after
+// the last observation. The vertical rule marks the last known response.
+my order_axis(n: int) =
+    if n < 1: builtin::abort "plot: empty series"
+    (1..n).fold []: \a i -> a+[1.0*i]
+
+pub time_plot(xs: list float) =
+    my x = order_axis: builtin::length xs
+    my g = frame (range x) (range xs)
+    drawing width height:
+        indexed_grid g 1 (builtin::length xs)
+        if builtin::length xs > 1: paint solid_line: polyline: points g x xs
+        if builtin::length xs < 60: dots g x xs
+
+my check_limits(estimate: list float, lo: list float, hi: list float) =
+    my n = same_length estimate lo
+    my k = same_length estimate hi
+    if n == 0: builtin::abort "plot: no intervals"
+    check_values estimate
+    check_values lo
+    check_values hi
+    for i in 0..<n:
+        if lo[i] > hi[i]: builtin::abort "plot: reversed interval"
+    n
+
+pub forecast_plot(xs: list float, forecast) =
+    my n = builtin::length xs
+    my x = order_axis n
+    my k = check_limits forecast.estimate forecast.lower forecast.upper
+    my future = (0..k).fold []: \a j -> a+[1.0*(n+j)]
+    my anchor = [xs[n-1]]
+    my predicted = anchor+forecast.estimate
+    my limits = range (xs+forecast.lower+forecast.upper+predicted)
+    my g = frame (range (x+future)) limits
+    drawing width height:
+        indexed_grid g 1 (n+k)
+        band g future (anchor+forecast.lower) (anchor+forecast.upper)
+        paint pen(width=44, dash=120, gap=90, navy): line(at_data(g,n,g.low.y),at_data(g,n,g.high.y))
+        if n > 1: paint solid_line: polyline: points g x xs
+        if n < 60: dots g x xs
+        paint pen(width=88,orange): polyline: points g future predicted
+        if k < 60:
+            for j in 1..k: fill orange: circle(at_data(g,future[j],predicted[j]),135)
+
+my stems(values: list float, n: int) =
+    my k = builtin::length values
+    my g = frame (-0.5,k-0.5) (-1.05,1.05)
+    my limit = 1.959963984540054/root(1.0*n)
+    drawing width height:
+        indexed_grid g 0 (k-1)
+        if limit < 1.0:
+            horizontal g limit
+            horizontal g (-limit)
+        paint baseline: line(at_data(g,g.low.x,0),at_data(g,g.high.x,0))
+        for i in 0..<k:
+            my end = at_data g i values[i]
+            paint solid_line: line(at_data(g,i,0),end)
+            if k < 70: fill teal: circle(end,135)
+
+pub acf_plot lag xs = stems (acf lag xs) (builtin::length xs)
+pub pacf_plot lag xs = stems (pacf lag xs) (builtin::length xs)
+
+my trace_color i =
+    my j = builtin::int_mod(i,4)
+    if j == 0: teal else if j == 1: orange else if j == 2: navy else: ink 143 104 166
+
+pub trace_plot(chains: list (list float)) =
+    my columns = transpose chains
+    my n = builtin::length columns
+    if n < 2: builtin::abort "plot: need multiple draws"
+    my x = order_axis n
+    my domain = range ((chains.map minimum)+(chains.map maximum))
+    my g = frame (range x) domain
+    drawing width height:
+        indexed_grid g 1 n
+        for i in 0..<builtin::length chains:
+            paint pen(width=55,trace_color i): polyline: points g x chains[i]
+
+// Horizontal comparisons leave room for the actual names of the groups.
+// The input order is preserved from top to bottom.
+my comparison(labels: list str, values: list float) =
+    my n = builtin::length labels
+    if n == 0: builtin::abort "plot: no labels"
+    my h = 2410.0+2150.0*n
+    my g = panel 7850 h (range values) (0.5,n+0.5)
+    (g,h)
+
+my names(g: plane, labels: list str) =
+    my n = builtin::length labels
+    x_axis g
+    my (values,_) = ticks g.low.x g.high.x 6
+    for x in values:
+        paint thin: line(at_data(g,x,g.low.y),at_data(g,x,g.high.y))
+    for i in 0..<n:
+        my at = at_data g g.low.x (n-i)
+        my font = minimum [905.0,7250.0/(1.0+labels[i].len)]
+        text_at(size=font, align="end", ink=navy, offset(at,-510,0), labels[i])
+
+my cap(p: point, radius: float) =
+    paint pen(width=60,teal): line(offset(p,0,-radius),offset(p,0,radius))
+
+pub box_plot(labels: list str, groups: list (list float)) =
+    my n = same_length labels groups
+    my bounds = (groups.map minimum)+(groups.map maximum)
+    my (g,h) = comparison labels bounds
+    drawing width h:
+        names g labels
+        for i in 0..<n:
+            my box = box_summary 1.5 groups[i]
+            my at x = at_data g x (n-i)
+            my a = at box.lower
+            my b = at box.upper
+            my med = at box.median
+            paint pen(width=59,teal): line(a,b)
+            cap a 240
+            cap b 240
+            my left = offset (at box.q1) 0 (-490)
+            my right = offset (at box.q3) 0 490
+            if box.q1 < box.q3:
+                paint pen(width=52,fill=just pastel,teal): rect(left,right)
+            paint pen(width=102,orange): line(offset(med,0,-510),offset(med,0,510))
+            for x in box.outliers:
+                paint pen(width=61,fill=just white,orange): circle(at x,138)
+
+pub interval_plot(null: float, labels: list str, estimate: list float, lower: list float, upper: list float) =
+    my n = check_limits estimate lower upper
+    my k = same_length labels estimate
+    my (g,h) = comparison labels (lower+upper+estimate+[null])
+    drawing width h:
+        names g labels
+        paint guide_pen: line(at_data(g,null,g.low.y),at_data(g,null,g.high.y))
+        for i in 0..<n:
+            my a = at_data g lower[i] (n-i)
+            my b = at_data g upper[i] (n-i)
+            paint solid_line: line(a,b)
+            cap a 220
+            cap b 220
+            paint marker: circle(at_data(g,estimate[i],n-i),239)
+
+pub coefficient_plot labels table = interval_plot 0.0 labels table.estimate table.lower table.upper
+
+pub bar_plot(labels: list str, values: list float) =
+    my n = same_length labels values
+    my (g,h) = comparison labels (values+[0.0])
+    drawing width h:
+        names g labels
+        for i in 0..<n:
+            my value = values[i]
+            my y = n-i
+            my start = at_data g 0.0 y
+            my end = at_data g value y
+            if not (value == 0.0):
+                my color = if value > 0.0: teal else: orange
+                fill color: rect(offset(start,0,-567),offset(end,0,567))
+        paint baseline: line(at_data(g,0.0,g.low.y),at_data(g,0.0,g.high.y))
+
+// Use both signed text and colour. Reserve columns and rows in label
+// order, including the diagonal, without guessing a clustering order.
+my cell_color(value: float) =
+    my v = magnitude value
+    if v < 0.1: ink 241 246 246
+    else if value < 0.0:
+        if v < 0.35: ink 250 226 207
+        else if v < 0.6: ink 247 188 145
+        else if v < 0.85: ink 189 78 32
+        else: ink 139 50 19
+    else:
+        if v < 0.35: pastel
+        else if v < 0.6: ink 138 201 199
+        else if v < 0.85: ink 22 115 121
+        else: ink 8 75 87
+
+my cell_label(v: float) =
+    my n = lower_index: magnitude(v)*100.0+0.5
+    tick_text (if v < 0.0: -n else: n) (-2)
+
+pub correlation_plot(labels: list str, rows: list (list float)) =
+    my correlations = correlation_matrix rows
+    my n = same_length labels correlations
+    my cell = minimum [4700.0,29400.0/n]
+    my left = 0.5*(width-n*cell+5400.0)
+    my top = 1920.0
+    my font = minimum [945.0,cell*0.28]
+    drawing width (top+n*cell+320.0):
+        for j in 0..<n:
+            my p = pt (left+(j+0.5)*cell) 885.0
+            my size = minimum [925.0,(cell-100.0)/(1.0+labels[j].len)]
+            text_at(size=size, ink=navy, p, labels[j])
+        for i in 0..<n:
+            my y = top+i*cell
+            my p = pt (left-520.0) (y+0.5*cell)
+            my size = minimum [925.0,5600.0/(1.0+labels[i].len)]
+            text_at(size=size, align="end", ink=navy, p, labels[i])
+            for j in 0..<n:
+                my value = correlations[i][j]
+                my corner = pt (left+j*cell) y
+                my gap = cell*0.012
+                my stop = cell-gap
+                my body = rect (offset corner gap gap) (offset corner stop stop)
+                fill (cell_color value) body
+                my center = offset corner (0.5*cell) (0.5*cell)
+                my color = if magnitude(value) < 0.6: navy else: white
+                text_at(size=font, ink=color, center, cell_label value)
+
+pub role StatisticalGraphics 'data:
+    pub data.scatter_plot y = scatter_plot data y
+    pub data.regression_plot level y = regression_plot level data y
+    pub data.residual_plot = residual_plot data
+    pub data.histogram_plot edges = histogram_plot edges data
+    pub data.distribution_plot = distribution_plot data
+    pub data.density_plot bandwidth = density_plot bandwidth data
+    pub data.histogram_density_plot edges bandwidth = histogram_density_plot edges bandwidth data
+    pub data.ecdf_plot = ecdf_plot data
+    pub data.survival_plot events = survival_plot data events
+    pub data.qq_chart law = qq_chart law data
+    pub data.normal_qq_plot = normal_qq_plot data
+    pub data.qq_band_plot level law = qq_band_plot level law data
+    pub data.pp_chart law = pp_chart law data
+    pub data.roc_plot scores = roc_plot data scores
+    pub data.precision_recall_plot scores = precision_recall_plot data scores
+    pub data.time_plot = time_plot data
+    pub data.forecast_plot forecast = forecast_plot data forecast
+    pub data.acf_plot lag = acf_plot lag data
+    pub data.pacf_plot lag = pacf_plot lag data
+    pub data.trace_plot = trace_plot data
+    pub data.box_plot labels = box_plot labels data
+    pub data.interval_plot null labels lower upper = interval_plot null labels data lower upper
+    pub data.coefficient_plot labels = coefficient_plot labels data
+    pub data.bar_plot labels = bar_plot labels data
+    pub data.correlation_plot labels = correlation_plot labels data
+
+impl StatisticalGraphics 'data

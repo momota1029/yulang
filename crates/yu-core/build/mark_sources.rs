@@ -17,6 +17,7 @@ scripts! {
     Drawing => "mark/drawing.yu",
     Diagram => "mark/diagram.yu",
     Plot => "mark/plot.yu",
+    StatisticalFigures => "mark/stats.yu",
     Article => "yumark/article.yu",
     Stats => "stats.yu",
     StatsAdjust => "stats/adjust.yu",

@@ -1,0 +1,35 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::stats::*
+use std::stats::*
+use std::stats::infer::*
+
+// R datasets::PlantGrowth. Preserve the original group and row order.
+my control = [4.17,5.58,5.18,6.11,4.5,4.61,5.17,4.53,5.33,5.14]
+my first = [4.81,4.17,4.41,3.59,5.87,3.83,6.03,4.89,4.32,4.69]
+my second = [6.31,5.12,5.54,5.5,5.37,5.29,4.92,6.15,5.8,5.26]
+my labels = ["対照群","処置群 1","処置群 2"]
+my groups = [control,first,second]
+my boxes = groups.box_plot labels
+my averages = bar_plot labels (groups.map mean)
+my a = welch_t first control
+my b = welch_t second control
+my ia = t_interval 0.95 a
+my ib = t_interval 0.95 b
+my effects = interval_plot 0 ["処置群 1","処置群 2"] [a.estimate,b.estimate] [ia.lower,ib.lower] [ia.upper,ib.upper]
+
+write_japanese(running = "群ごとの比較", lines=39, manuscript::get())
+
+...
+
+\title: 植物の乾燥重量を比べる
+\abstract: 対照群と二つの処置群で、それぞれ 10 株の乾燥重量を測った。平均の違いを読む前に、各群の中での散らばりを見てみよう。
+
+\figure:dryboxes[乾燥重量の箱ひげ図。橙色の線は中央値、白抜きの点はひげの外の値]{\boxes;}
+
+\figure:drymeans[各群の標本平均。横軸の原点をそろえた]{\averages;}
+
+\figure:drycontrasts[処置群の平均から対照群の平均を引いた差と、各比較の 95% 信頼区間]{\effects;}
+
+\drycontrasts;には群ごとの分散を使うウェルチの方法を用いた。区間は比較ごとに求めており、二つを同時に覆うようには調整していない。

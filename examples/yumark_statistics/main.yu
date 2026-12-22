@@ -1,0 +1,35 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::stats::*
+use std::stats::estimates::*
+use std::stats::model::*
+
+// R datasets::cars. Speed in mph and stopping distance in feet.
+my speed = [
+    4,4,7,7,8,9,10,10,10,11,11,12,12,12,12,13,13,13,13,14,14,14,14,15,15,
+    15,16,16,17,17,17,18,18,18,18,19,19,19,20,20,20,20,20,22,23,24,24,24,24,25
+]
+my distance = [
+    2,10,4,22,16,10,18,26,34,17,28,14,20,24,28,26,34,34,46,26,36,60,80,20,26,
+    54,32,40,32,40,50,42,56,76,84,36,46,68,32,48,52,56,64,66,54,70,92,93,120,85
+]
+my model = lm (speed.map (\v -> [v])) distance
+my trend = speed.regression_plot 0.95 distance
+my errors = residual_plot (as_fitted model distance)
+my quantiles_view = normal_qq_plot model.residuals
+
+write_japanese(running = "停止距離の回帰", lines=39, manuscript::get())
+
+...
+
+\title: 速さから停止距離を読む
+\abstract: 1920 年代の自動車の記録 50 件を使う。同じ速さで走っていても、停止するまでの距離はどのくらい違うのだろう。
+
+\figure:speedline[速度（マイル毎時）と停止距離（フィート）。帯は平均応答の 95% 信頼区間]{\trend;}
+
+\speedline;の時速 14 マイルに注目すると、停止距離は 26 フィートから 80 フィートまで開く。帯が示すのは平均の推定精度で、個々の車が止まる範囲とは異なる。
+
+\figure:residpoints[横軸は当てはめた距離、縦軸は実測値から当てはめ値を引いた残差]{\errors;}
+
+\figure:qqresid[残差の正規 Q–Q 図。破線は二つの四分位点を通る直線]{\quantiles_view;}

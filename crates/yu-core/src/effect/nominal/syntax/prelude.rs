@@ -141,6 +141,7 @@ impl ScriptModule {
         ("std::mark::drawing", Self::Drawing),
         ("std::mark::diagram", Self::Diagram),
         ("std::mark::plot", Self::Plot),
+        ("std::mark::stats", Self::StatisticalFigures),
         ("std::mark::article", Self::Article),
         ("std::yumark::article", Self::Article),
         ("std::stats", Self::Stats),

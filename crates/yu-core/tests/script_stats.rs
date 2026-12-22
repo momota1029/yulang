@@ -36,6 +36,8 @@ mod discriminant;
 mod effects;
 #[path = "script_stats/features.rs"]
 mod features;
+#[path = "script_stats/figures.rs"]
+mod figures;
 #[path = "script_stats/fitting.rs"]
 mod fitting;
 #[path = "script_stats/glm.rs"]

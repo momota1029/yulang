@@ -1,0 +1,144 @@
+"""Compare statistical picture methods and render the YuMark examples."""
+
+import argparse
+import re
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+LIBRARY = Path("lib/std/mark/stats.yu")
+EXAMPLES = Path("examples/yumark_statistics")
+SETUP = r"""
+use std::mark::stats::*
+use std::stats::laws::*
+use std::stats::estimates::*
+use std::stats::model::*
+
+my x = [1.0,2,2,3,4,5,5,6,7,15]
+my y = [2.0,4,5,6,9,6,3,5,7,12]
+my labels = ["A","B"]
+my edges = [0,2,4,8,16]
+my groups = [x,y]
+my rows = [[2,5],[3,6],[5,4]]
+my truth = [1,0,0,1,1]
+my scores = [0.6,0.2,0.7,0.9,0.5]
+my events = [true,false,true,true,false]
+my times = [0.0,2,2,3,4]
+my model = as_fitted (lm (x.map (\v -> [v])) y) y
+my law = normal 0 1
+my table = {estimate:[3,4],lower:[1,2],upper:[5,6]}
+my values = table.estimate
+"""
+CASES = {
+    "scatter_plot": ("x", "", "y"),
+    "regression_plot": ("x", "0.95", "y"),
+    "residual_plot": ("model", "", ""),
+    "histogram_plot": ("x", "edges", ""),
+    "distribution_plot": ("x", "", ""),
+    "density_plot": ("x", "1.1", ""),
+    "histogram_density_plot": ("x", "edges 1.1", ""),
+    "ecdf_plot": ("x", "", ""),
+    "survival_plot": ("times", "", "events"),
+    "qq_chart": ("x", "law", ""),
+    "normal_qq_plot": ("x", "", ""),
+    "qq_band_plot": ("x", "0.95 law", ""),
+    "pp_chart": ("x", "law", ""),
+    "roc_plot": ("truth", "", "scores"),
+    "precision_recall_plot": ("truth", "", "scores"),
+    "time_plot": ("x", "", ""),
+    "forecast_plot": ("x", "", "table"),
+    "acf_plot": ("x", "5", ""),
+    "pacf_plot": ("x", "5", ""),
+    "trace_plot": ("groups", "", ""),
+    "box_plot": ("groups", "labels", ""),
+    "interval_plot": ("values", "0 labels", "table.lower table.upper"),
+    "coefficient_plot": ("table", "labels", ""),
+    "bar_plot": ("values", "labels", ""),
+    "correlation_plot": ("rows", "labels", ""),
+}
+
+
+def methods(binary):
+    src = LIBRARY.read_text()
+    actual = set(re.findall(r"^pub (?!role )(\w+)", src, re.MULTILINE))
+    wrappers = set(re.findall(r"^    pub data\.(\w+)", src, re.MULTILINE))
+    assert set(CASES) == actual == wrappers, (actual ^ set(CASES), wrappers ^ actual)
+    for name, (receiver, before, after) in CASES.items():
+        program = (
+            SETUP
+            + f"""
+my one = {name} {before} {receiver} {after}
+my two = {receiver}.{name} {before} {after}
+say: one.width == two.width and one.height == two.height
+say: one.contents == two.contents and one.contents.len > 0
+"""
+        )
+        r = subprocess.run(
+            [binary, "run"], check=False, input=program, capture_output=True, text=True, timeout=60
+        )
+        assert r.returncode == 0 and r.stdout.splitlines() == ["true", "true"], (
+            name,
+            r.stderr,
+            r.stdout[:500],
+        )
+    print(f"{len(CASES)} picture methods matched dimensions and complete drawing commands")
+
+
+def pictures(renderer, src, folder):
+    dest = folder / "output.html"
+    subprocess.run([renderer, "--html", src, dest], check=True, timeout=120)
+    return [ET.fromstring(s) for s in re.findall(r"<svg .*?</svg>", dest.read_text(), re.DOTALL)]
+
+
+def rendered(binary, renderer, folder):
+    from pypdf import PdfReader
+
+    for name, title in [
+        ("main", "速さから停止距離を読む"),
+        ("groups", "植物の乾燥重量を比べる"),
+        ("series", "ヒューロン湖の水位を予測する"),
+    ]:
+        src = EXAMPLES / f"{name}.yu"
+        pdf = folder / f"{name}.pdf"
+        subprocess.run([binary, "-o", pdf, src], check=True, timeout=120)
+        [page] = PdfReader(pdf).pages
+        text = page.extract_text()
+        assert title in text and all(f"図 {i}" in text for i in range(1, 4)), text
+        panels = pictures(renderer, src, folder)
+        assert len(panels) == 3, name
+        for graph in panels:
+            assert graph.findall("path")
+            assert graph.findall("text")
+            _, _, w, h = map(float, graph.get("viewBox").split())
+            for label in graph.findall("text"):
+                assert 0 <= float(label.get("x")) <= w
+                assert 0 <= float(label.get("y")) <= h
+                assert len(label.text) <= 8, label.text
+        if name == "main":
+            for panel in panels:
+                assert len(panel.findall("path[@fill='#006b6f']")) == 50
+            assert len(panels[0].findall("path[@fill='#cfe7e8']")) == 1
+            assert len(panels[2].findall("path[@stroke-dasharray]")) == 1
+        if name == "groups":
+            assert len(panels[0].findall("path[@fill='#ffffff']")) == 2
+            assert len(panels[1].findall("path[@fill='#006b6f']")) == 3
+            assert len(panels[2].findall("path[@fill='#006b6f']")) == 2
+        if name == "series":
+            assert all(len(p.findall("path[@stroke-dasharray]")) == 2 for p in panels[:2])
+            assert len(panels[2].findall("path[@fill='#cfe7e8']")) == 1
+            labels = [t.text for t in panels[2].findall("text")]
+            assert "1" in labels and "0" not in labels, labels
+        print(f"{name}: one PDF page, three checked SVG panels")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--math-pdf", type=Path, help="Also check PDF and HTML output with pypdf")
+    args = parser.parse_args()
+    cli = args.binary.resolve()
+    methods(cli)
+    if args.math_pdf:
+        with tempfile.TemporaryDirectory() as tmp:
+            rendered(cli, args.math_pdf.resolve(), Path(tmp))
