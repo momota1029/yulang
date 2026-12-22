@@ -245,6 +245,7 @@ import Yulang.StatisticsLaws
 import Yulang.StatisticsBayes
 import Yulang.StatisticsClustering
 import Yulang.StatisticsResampling
+import Yulang.StatisticsSurvival
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

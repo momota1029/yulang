@@ -2784,6 +2784,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Resampling.reflect
 #print axioms Yulang.Statistics.Resampling.corrected
 #print axioms Yulang.Statistics.Resampling.unadjusted
+#print axioms Yulang.Statistics.Survival.risk
+#print axioms Yulang.Statistics.Survival.comparable
+#print axioms Yulang.Statistics.Survival.area
+#print axioms Yulang.Statistics.Survival.incidence
+#print axioms Yulang.Statistics.Survival.conditional
+#print axioms Yulang.Statistics.Survival.greenwood
+#print axioms Yulang.Statistics.Survival.ties
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

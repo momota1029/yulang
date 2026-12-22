@@ -414,6 +414,32 @@ my ps = [0.2,0.3,0.5]
     compare("[1,3]", "exact_permutation", "10 delta", "[2,3,4]")
     batches.append((DATA + "my delta a b = mean a - mean b\n", checks))
 
+    checks = []
+    compare("x", "logrank", after="indicators y indicators")
+    compare("curve", "as_survival_curve", apply=".survival_probability 3")
+    compare("t", "step_survival", after="p", apply=".survival_probability 2")
+    compare("d", "survival_values", after="[0,1,2,4]")
+    compare("d", "conditional_survival", after="1 2")
+    compare("curve", "at_risk cumulative_hazard_at", after="3")
+    compare("curve", "survival_quantile", "0.5")
+    compare("curve", "survival_interval", "0.9")
+    compare("curve", "restricted_mean", "4")
+    compare("curve", "rmst_interval", "0.9 4")
+    compare("x", "cumulative_incidence", "2", "[0,2,1,2,1,0]")
+    compare("x", "concordance concordance_index", after="indicators y")
+    batches.append(
+        (
+            DATA
+            + """
+my curve = kaplan_meier x indicators
+my t = [1,2,3]
+my p = [0.8,0.4,0.2]
+my d = step_survival t p
+""",
+            checks,
+        )
+    )
+
     return batches
 
 

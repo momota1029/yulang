@@ -9,3 +9,10 @@ say: [0,2,3,5].map: survival_at curve
 say: median_survival curve
 my other = [2,3,3,5,6]
 say: logrank times events other [true,false,true,false,true]
+
+my limits = survival_interval 0.95 curve
+say (limits.lower,limits.upper)
+say: rmst_interval 0.95 4 curve
+say: conditional_survival (as_survival_curve curve) 1 3
+say: concordance times events [3,2,2,1,0,1]
+say: cumulative_incidence 2 times [1,2,0,0,2,1]

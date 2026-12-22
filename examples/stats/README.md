@@ -84,6 +84,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [逐次ベイズ更新と事後予測](bayes.md) ― `bayes`
 - [距離・階層クラスタ・DBSCAN と評価指標](clustering.md) ― `distance`、`cluster`、`partitions`
 - [ブートストラップ区間と並べ替え検定](resampling.md) ― `sample`、`resampling`
+- [生存曲線・制限平均生存時間・競合リスク](survival.md) ― `survival`
 
 ## Python や R の処理を探す
 

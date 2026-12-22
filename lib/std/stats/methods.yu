@@ -555,3 +555,21 @@ pub role PartitionComparison 'truth:
     pub truth.normalized_mutual_info labels = normalized_mutual_info truth labels
 
 impl PartitionComparison 'truth
+
+pub role SurvivalAnalysis 'data:
+    pub data.logrank events other other_events = logrank data events other other_events
+    pub data.step_survival probabilities = step_survival data probabilities
+    pub data.as_survival_curve = as_survival_curve data
+    pub data.survival_values times = survival_values data times
+    pub data.conditional_survival start stop = conditional_survival data start stop
+    pub data.at_risk time = at_risk data time
+    pub data.cumulative_hazard_at time = cumulative_hazard_at data time
+    pub data.survival_quantile p = survival_quantile p data
+    pub data.survival_interval level = survival_interval level data
+    pub data.restricted_mean tau = restricted_mean tau data
+    pub data.rmst_interval level tau = rmst_interval level tau data
+    pub data.cumulative_incidence cause codes = cumulative_incidence cause data codes
+    pub data.concordance events scores = concordance data events scores
+    pub data.concordance_index events scores = concordance_index data events scores
+
+impl SurvivalAnalysis 'data

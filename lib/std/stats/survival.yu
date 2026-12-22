@@ -38,10 +38,12 @@ my sample_length(times: list float, events: list bool) =
         if t < 0.0: builtin::abort "stats: negative time"
     n
 
-pub survival_at curve (t: float) =
+my step_value(times: list float, values: list float, t: float) =
     if not (t == t): builtin::abort "stats: NaN time"
-    my i = insertion true t curve.times
-    if i == 0: 1.0 else: curve.survival[i-1]
+    my i = insertion true t times
+    if i == 0: 1.0 else: values[i-1]
+
+pub survival_at curve (t: float) = step_value curve.times curve.survival t
 
 pub median_survival curve =
     my $at = -1
@@ -85,3 +87,213 @@ pub logrank(t1: list float, e1: list bool, t2: list float, e2: list bool) =
             &deaths = 0
     my z = ($observed-$expected)/root(positive $variance)
     {observed:$observed, expected:$expected, statistic:z, p_value:2.0*snorm(0.0,1.0,magnitude z)}
+
+// Only a pointwise probability is required for evaluating a curve on
+// a grid and for conditioning on survival to a previous time.
+pub role SurvivalCurve 'curve:
+    pub curve.survival_probability: float -> float
+
+pub struct step_curve {times:list float, survival:list float} with:
+    impl SurvivalCurve:
+        pub curve.survival_probability t = step_value curve.times curve.survival t
+
+my nonnegative_time(t: float) =
+    if t < 0.0 or not finite t: builtin::abort "stats: expected a finite nonnegative time"
+    t
+
+pub step_survival(times: list float, values: list float) =
+    my n = same_length times values
+    if n == 0: builtin::abort "stats: empty survival curve"
+    for i in 0..<n:
+        my t = nonnegative_time times[i]
+        my p = probability values[i]
+        if i > 0 and (not (t > times[i-1]) or p > values[i-1]):
+            builtin::abort "stats: expected increasing times and nonincreasing survival"
+    step_curve {times:times, survival:values}
+
+pub as_survival_curve fit = step_survival fit.times fit.survival
+
+pub survival_values curve (times: list float): list float =
+    my evaluate t = probability: curve.survival_probability (nonnegative_time t)
+    times.map evaluate
+
+pub conditional_survival(curve, start: float, stop: float) =
+    my a = nonnegative_time start
+    my b = nonnegative_time stop
+    if b < a: builtin::abort "stats: reversed survival interval"
+    my s = probability: curve.survival_probability a
+    my t = probability: curve.survival_probability b
+    if s == 0.0 or t > s: builtin::abort "stats: undefined conditional survival"
+    t/s
+
+pub at_risk fit (t: float) =
+    my i = insertion false (nonnegative_time t) fit.times
+    if i == builtin::length fit.times: 0 else: fit.risk[i]
+
+pub cumulative_hazard_at fit (t: float) =
+    my i = insertion true (nonnegative_time t) fit.times
+    if i == 0: 0.0 else: fit.nelson_aalen[i-1]
+
+pub survival_quantile(p: float, fit) =
+    if not (p > 0.0 and not (p > 1.0)): builtin::abort "stats: invalid event quantile"
+    my $i = -1
+    for j in 0..<builtin::length fit.times:
+        if not (fit.survival[j] > 1.0-p):
+            &i = j
+            last
+    if $i < 0: nil else: just fit.times[$i]
+
+our normal_cutoff(level: float) =
+    if not (level > 0.0 and level < 1.0): builtin::abort "stats: need 0 < confidence level < 1"
+    -qnorm(0.0,1.0,0.5*(1.0-level))
+
+my greenwood(risk: int, events: int) =
+    if risk == events: 0.0
+    else: 1.0*events/risk/(risk-events)
+
+// Pointwise intervals on the log(-log(S)) scale. At 0 and 1 return
+// the boundary value for both limits, with a zero Greenwood error.
+pub survival_interval level fit =
+    my z = normal_cutoff level
+    my n = builtin::length fit.times
+    my $g = 0.0
+    my $stderr: list float = []
+    my $lower: list float = []
+    my $upper: list float = []
+    for i in 0..<n:
+        my s = fit.survival[i]
+        &g = $g+greenwood fit.risk[i] fit.events[i]
+        my se = root $g
+        &stderr = $stderr+[s*se]
+        if s == 0.0 or s == 1.0:
+            &lower = $lower+[s]
+            &upper = $upper+[s]
+        else:
+            my v = -ln s
+            my h = z*se/v
+            &lower = $lower+[exponential(-v*exponential(h))]
+            &upper = $upper+[exponential(-v*exponential(-h))]
+    {times:fit.times, survival:fit.survival, stderr:$stderr, lower:$lower, upper:$upper}
+
+// Integrate the right-continuous step function backward. Accumulating
+// the area still ahead of each event also gives the variance weights.
+my horizon(tau: float, times: list float) =
+    my t = nonnegative_time tau
+    my size = builtin::length times
+    if t > times[size-1]: builtin::abort "stats: horizon beyond follow-up"
+    insertion false t times
+
+pub restricted_mean(tau: float, curve) =
+    my count = horizon tau curve.times
+    my step (prev,area) j =
+        my i = count-j-1
+        my t = curve.times[i]
+        (t,area+(prev-t)*curve.survival[i])
+    my (start,area) = (0..<count).fold (tau,0.0) step
+    start+area
+
+pub rmst_interval(level: float, tau: float, fit) =
+    my z = normal_cutoff level
+    my count = horizon tau fit.times
+    my step (prev,area,scale,ss) j =
+        my i = count-j-1
+        my t = fit.times[i]
+        my tail = area+(prev-t)*fit.survival[i]
+        my term = tail*root(greenwood fit.risk[i] fit.events[i])
+        if term > scale: (t,tail,term,1.0+ss*square(scale/term))
+        else if term > 0.0: (t,tail,scale,ss+square(term/scale))
+        else: (t,tail,scale,ss)
+    my (start,area,scale,ss) = (0..<count).fold (tau,0.0,0.0,0.0) step
+    my estimate = start+area
+    my se = scale*root(ss)
+    {estimate:estimate, stderr:se, lower:estimate-z*se, upper:estimate+z*se}
+
+// Each nonzero code indicates an observed event. All causes reduce S
+// together. The selected cause receives its share of the lost mass.
+pub cumulative_incidence(cause: int, times: list float, causes: list int) =
+    if cause < 1: builtin::abort "stats: invalid event code"
+    for code in causes:
+        if code < 0: builtin::abort "stats: negative event code"
+    my status = causes.map: \code -> code > 0
+    my fit = kaplan_meier times status
+    my n = builtin::length times
+    my ids = order times
+    my $pos = 0
+    my $observed = 0
+    my $previous = 1.0
+    my $estimate = 0.0
+    my $incidence: list float = []
+    my $events: list int = []
+    for i in 0..<n:
+        my id = ids[i]
+        if causes[id] == cause: &observed = $observed+1
+        if i+1 == n or not (times[id] == times[ids[i+1]]):
+            &estimate = $estimate+$previous*$observed/fit.risk[$pos]
+            &events = $events+[$observed]
+            &incidence = $incidence+[$estimate]
+            &previous = fit.survival[$pos]
+            &pos = $pos+1
+            &observed = 0
+    {times:fit.times, risk:fit.risk, events:$events, survival:fit.survival, incidence:$incidence}
+
+// Count leaves strictly to the left of a score. Only right turns
+// contribute a complete left sibling.
+my preceding(tree: list int, leaf: int) =
+    my $at = leaf
+    my $total = 0
+    for _ in 0..<leaf:
+        if $at == 1: last
+        if builtin::int_mod($at,2) == 1: &total = $total+tree[$at-1]
+        &at = builtin::int_div($at,2)
+    $total
+
+// Harrell's C for a risk score (higher predicts an earlier event).
+// Scan backwards. Censorings at a tied time join the tree before the
+// comparison; events at that time join together only afterward.
+pub concordance(times: list float, events: list bool, scores: list float) =
+    my n = sample_length times events
+    my count = same_length scores times
+    my ids = order times
+    my ordered = sorted scores
+    my $base = 1
+    for _ in 0..<n:
+        if not ($base < n): last
+        &base = 2*$base
+    my leaf x = $base+insertion false x ordered
+    my positions = scores.map leaf
+    my $tree = (0..<(2*$base)).fold [] (\a _ -> a+[0])
+    my $end = n
+    my $same = 0
+    my $opposite = 0
+    my $ties = 0
+    for _ in 0..<n:
+        if $end == 0: last
+        my t = times[ids[$end-1]]
+        my $start = $end-1
+        for _ in 0..<$end:
+            if $start == 0 or not (times[ids[$start-1]] == t): last
+            &start = $start-1
+        for pass in 0..<3:
+            for h in $start..<$end:
+                my i = ids[h]
+                if pass == 0 and events[i]: next
+                if pass > 0 and not events[i]: next
+                my $node = positions[i]
+                if pass == 1:
+                    my tied = $tree[$node]
+                    my below = preceding $tree $node
+                    &same = $same+below
+                    &ties = $ties+tied
+                    &opposite = $opposite+($tree[1]-tied-below)
+                    next
+                for _ in 0..<($base+1):
+                    if $node == 0: last
+                    &tree[$node] = $tree[$node]+1
+                    &node = builtin::int_div($node,2)
+        &end = $start
+    my total = $same+$opposite+$ties
+    if total == 0: builtin::abort "stats: no comparable survival pairs"
+    {concordant:$same, discordant:$opposite, tied:$ties, comparable:total,
+     estimate:($same+0.5*$ties)/total}
+
+pub concordance_index times events scores = (concordance times events scores).estimate

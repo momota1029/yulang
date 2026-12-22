@@ -34,6 +34,7 @@ from check_resampling import (
     exact_allocations,
     sampling_designs,
 )
+from check_survival import concordance_pairs, right_censoring
 from check_windows import scales, smoothing, windows
 
 
@@ -41,7 +42,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--r", action="store_true", help="Also compare with Rscript")
-    parser.add_argument("--r-packages", action="store_true", help="Include R and the boot package")
+    parser.add_argument(
+        "--r-packages", action="store_true", help="Include R with boot and survival"
+    )
     parser.add_argument(
         "--grid",
         action="store_true",
@@ -93,6 +96,7 @@ def main():
     distances(suite)
     hierarchy(suite, args.r)
     survival(suite)
+    concordance_pairs(suite)
     boundaries(suite)
     time_series(suite, args.r, args.statsmodels)
     scales(suite)
@@ -101,6 +105,7 @@ def main():
         smoothing(suite)
     if args.r_packages:
         boot_intervals(suite)
+        right_censoring(suite)
     if args.grid:
         distribution_grid(suite)
         discrete_grid(suite)
