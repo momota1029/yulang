@@ -234,12 +234,14 @@ pub(super) fn visible(row: &Node) -> Check<Vec<String>> {
 #[derive(Default)]
 pub(super) struct Pending {
     entries: FxHashMap<String, u32>,
-    bodies: Vec<(usize, u32, Definition)>,
+    flat: Vec<Option<Definition>>,
+    bodies: Vec<(Option<usize>, u32, Definition)>,
 }
 
 enum Item {
     Inactive,
     Pattern(Node, Node),
+    Unopened(usize),
     State(u32, String, Node, Option<Shape>),
     Function(u32, Definition),
     Value(u32, Definition),
@@ -253,6 +255,26 @@ impl<'a> Compiler<'a> {
             self.p.functions[id as usize].erased = mask;
         }
         id
+    }
+
+    pub(super) fn open_global(&mut self, name: &str, index: usize, site: &Node) -> Check<Src> {
+        let def = self.pending.flat[index]
+            .take()
+            .ok_or_else(|| unsupported(site))?;
+        let id = self.declared_function(&def);
+        self.pending.bodies.push((None, id, def));
+        let src = Src::Function(id);
+        let slot = self
+            .names
+            .get_mut(name)
+            .and_then(|xs| xs.last_mut())
+            .ok_or_else(|| unsupported(site))?;
+        *slot = Binding::Bound {
+            src,
+            level: 0,
+            access: Access::Value,
+        };
+        Ok(src)
     }
 
     // RegisterCalls.linked_entries. Close the table under actual reads,
@@ -280,7 +302,7 @@ impl<'a> Compiler<'a> {
             self.pending
                 .entries
                 .insert(std::mem::take(&mut def.name), id);
-            self.pending.bodies.push((i, id, def));
+            self.pending.bodies.push((Some(i), id, def));
             id
         };
         self.dependency(id);
@@ -299,6 +321,7 @@ impl<'a> Compiler<'a> {
         };
         let mut items = Vec::new();
         let mut counts = FxHashMap::default();
+        let mut fixed_names = source.flat;
         let mut allow_entry_aliases = linked.is_none()
             && (!self.facts.floor_calls.is_empty() || !self.facts.methods.is_empty());
         let declarations = partition.into_iter().flatten().cloned().chain(
@@ -360,6 +383,7 @@ impl<'a> Compiler<'a> {
                     }
                     if let Some(p) = def.pattern {
                         // A full pattern can introduce names absent from counts.
+                        fixed_names = false;
                         allow_entry_aliases = false;
                         items.push(Item::Pattern(p, def.body));
                         continue;
@@ -383,6 +407,12 @@ impl<'a> Compiler<'a> {
                         let i = self.p.globals as u32;
                         self.p.globals += 1;
                         items.push(Item::Value(i, def));
+                    } else if source.flat
+                        && !self.facts.open.contains_key(&def.body)
+                        && !self.facts.separate.contains(&def.body)
+                    {
+                        items.push(Item::Unopened(self.pending.flat.len()));
+                        self.pending.flat.push(Some(def));
                     } else {
                         let id = self.declared_function(&def);
                         if !self.facts.methods.is_empty()
@@ -413,8 +443,23 @@ impl<'a> Compiler<'a> {
         }
         // Forward references to literal values need no runtime cell.
         let mut aliases = Vec::new();
-        for item in &items {
-            match item {
+        let fixed_names =
+            fixed_names && !self.pending.flat.is_empty() && counts.values().all(|&n| n == 1);
+        for item in &mut items {
+            // RegisterCalls.linked_entries. Only a stable top-level scope
+            // can be entered after every initializer has been lowered.
+            if let Item::Unopened(index) = *item {
+                let def = self.pending.flat[index]
+                    .take()
+                    .ok_or_else(|| unsupported(root))?;
+                if fixed_names {
+                    self.bind_name(&def.name, Binding::Unopened(index));
+                    self.pending.flat[index] = Some(def);
+                    continue;
+                }
+                *item = Item::Function(self.declared_function(&def), def);
+            }
+            match &*item {
                 // Functions may precede the cell, but initialization
                 // and publication still happen at the declaration.
                 Item::State(slot, name, ..) if counts[name] == 1 => {
@@ -460,7 +505,7 @@ impl<'a> Compiler<'a> {
         for (i, item) in items.into_iter().enumerate() {
             self.namespace = linked.map(|link| (link, Some(i)));
             match item {
-                Item::Inactive => (),
+                Item::Inactive | Item::Unopened(_) => (),
                 Item::State(slot, name, body, ty) => {
                     let x = self.expr(&body, 0)?;
                     let x = self.cast(x, ty);
@@ -504,7 +549,7 @@ impl<'a> Compiler<'a> {
                             .names
                             .get(&def.name)
                             .and_then(|b| b.last())
-                            .is_some_and(|b| !matches!(b.src, Src::Global(_)))
+                            .is_some_and(|b| !b.global_slot())
                     {
                         continue;
                     }
@@ -523,8 +568,8 @@ impl<'a> Compiler<'a> {
             }
         }
         // Emit these bodies outside the referring lexical scopes.
-        while let Some((i, id, def)) = self.pending.bodies.pop() {
-            self.namespace = linked.map(|link| (link, Some(i)));
+        while let Some((position, id, def)) = self.pending.bodies.pop() {
+            self.namespace = linked.map(|link| (link, position));
             let f = self.function(id, &def.params, &def.body, None, def.ty, 0)?;
             debug_assert_eq!(f, Src::Function(id));
         }
@@ -541,12 +586,15 @@ impl<'a> Compiler<'a> {
         for (alias, head) in aliases {
             if let Some(name) = plain_identifier(head)
                 && !matches!(name, "true" | "false")
-                && let Some(Src::Function(id)) =
-                    self.names.get(name).and_then(|xs| xs.last()).map(|b| b.src)
+                && let Some(&Binding::Bound {
+                    src: Src::Function(id),
+                    ..
+                }) = self.names.get(name).and_then(|xs| xs.last())
                 && self.dictionaries.required.contains(&id)
-                && let Some(binding) = self.names.get_mut(*alias).and_then(|xs| xs.last_mut())
+                && let Some(Binding::Bound { src, .. }) =
+                    self.names.get_mut(*alias).and_then(|xs| xs.last_mut())
             {
-                binding.src = Src::Function(id);
+                *src = Src::Function(id);
             }
         }
     }
@@ -846,7 +894,7 @@ impl<'a> Compiler<'a> {
                     let src = self.function_code(id, &params, None, None, d, |c| {
                         c.statements(remaining, d + 1)
                     })?;
-                    let binding = Binding {
+                    let binding = Binding::Bound {
                         src,
                         level: self.scopes.len() - 1,
                         access: Access::Value,

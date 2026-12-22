@@ -185,10 +185,35 @@ enum Access {
 }
 
 #[derive(Clone, Copy)]
-struct Binding {
-    src: Src,
-    level: usize,
-    access: Access,
+enum Binding {
+    Bound {
+        src: Src,
+        level: usize,
+        access: Access,
+    },
+    Unopened(usize),
+}
+
+impl Binding {
+    fn immediate(&self) -> bool {
+        match self {
+            Self::Unopened(_) => true,
+            Self::Bound { src, access, .. } => {
+                matches!(access, Access::Value | Access::LocalFunction(_))
+                    && !matches!(src, Src::Global(_))
+            }
+        }
+    }
+
+    fn global_slot(&self) -> bool {
+        matches!(
+            self,
+            Self::Bound {
+                src: Src::Global(_),
+                ..
+            }
+        )
+    }
 }
 
 impl Compiler<'_> {
@@ -260,14 +285,15 @@ impl Compiler<'_> {
     }
 
     fn bind_at(&mut self, name: &str, src: Src, access: Access, level: usize) {
+        self.bind_name(name, Binding::Bound { src, level, access });
+    }
+
+    fn bind_name(&mut self, name: &str, binding: Binding) {
         if name == "_" {
             return;
         }
         self.bound.push(name.into());
-        self.names
-            .entry(name.into())
-            .or_default()
-            .push(Binding { src, level, access });
+        self.names.entry(name.into()).or_default().push(binding);
     }
 
     fn bind_function(&mut self, name: &str, src: Src, id: u32) {
@@ -303,11 +329,7 @@ impl Compiler<'_> {
             .as_ref()
             .filter(|(node, _)| node == site)
             .map(|(_, binding)| binding);
-        let Some(&Binding {
-            mut src,
-            level,
-            access,
-        }) = marker.or_else(|| self.names.get(name).and_then(|xs| xs.last()))
+        let Some(&binding) = marker.or_else(|| self.names.get(name).and_then(|xs| xs.last()))
         else {
             return match name {
                 "true" => Ok(Src::Bit(true)),
@@ -316,6 +338,13 @@ impl Compiler<'_> {
                 _ => Err(unsupported(site)),
             }
             .map(|x| (x, None));
+        };
+        let (mut src, level, access) = match binding {
+            Binding::Bound { src, level, access } => (src, level, access),
+            Binding::Unopened(index) => {
+                let src = self.open_global(name, index, site)?;
+                (src, 0, Access::Value)
+            }
         };
         if let Src::Function(id) | Src::Peer(id) = src {
             self.dependency(id)

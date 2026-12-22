@@ -146,6 +146,7 @@ pub(super) struct Source<'a> {
     bundled: &'a super::text::Modules,
     items: Option<&'a [Node]>,
     linked: Option<&'a Link>,
+    flat: bool,
     declarations: Declarations<'a>,
 }
 
@@ -160,6 +161,7 @@ impl<'a> Source<'a> {
             bundled,
             items,
             linked: link.filter(|l| l.nested_scopes()),
+            flat: link.is_some_and(|l| l.flat),
             declarations: Declarations(globals),
         }
     }
@@ -182,6 +184,7 @@ impl Target<'_> {
                 let strict = Source {
                     items: None,
                     linked: None,
+                    flat: false,
                     ..source
                 };
                 *out = Some(Program::compile(lib, root, strict, &facts, None));

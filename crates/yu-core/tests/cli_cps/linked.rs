@@ -407,3 +407,33 @@ fn a_control_name_used_only_in_a_sibling_loads_the_junction() {
     result.unwrap();
     assert_eq!(out, "(1, 0)\n");
 }
+
+#[test]
+fn unopened_helpers_do_not_demand_a_dictionary_from_an_unrelated_call() {
+    let source = r#"role Sample 'a:
+    our a.val: int
+impl Sample int:
+    our x.val = x+1
+impl Sample bool:
+    our x.val = if x: 12 else: 13
+our score x n = x.val+n
+our unused x = score x
+our wrap x = score x
+my a = wrap true
+my b = wrap 2
+say (b 1,a 2,a 3,b 4)"#;
+    let (out, result) = compare(source, None, 100);
+    result.unwrap();
+    assert_eq!(out, "(4, 14, 15, 7)\n");
+}
+
+#[test]
+fn a_function_read_as_a_value_keeps_the_forward_mutual_recursion() {
+    let source = r#"our left n = if n == 0: 9 else: right (n-1)
+our right n = if n == 0: 8 else: left (n-1)
+my v = {say "ready"; left}
+say (v 3,v 4)"#;
+    let (out, result) = compare(source, None, 100);
+    result.unwrap();
+    assert_eq!(out, "ready\n(8, 9)\n");
+}
