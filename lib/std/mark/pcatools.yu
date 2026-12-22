@@ -76,7 +76,7 @@ pub encircle(padding: float, points: list point) =
     if builtin::length points == 0: builtin::abort "plot: empty point cloud"
     my radius = positive padding
     my origin = points[0]
-    my ids = (0..<24).fold []: \a i -> a+[i]
+    my ids = 0..<24
     my normals = ids.map: \i -> polar 1 (15*i)
     my support n =
         my projection p = (p.x-origin.x)*n.x+(p.y-origin.y)*n.y

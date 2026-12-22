@@ -10,7 +10,7 @@ pub struct shape {steps:list step}
 pub struct affine {a:float, b:float, c:float, d:float, x:float, y:float}
 pub struct brush {stroke:str}
 
-pub pt(x: float, y: float) = point {x:x, y:y}
+pub pt(x: float, y: float) = point {x, y}
 pub offset(p: point, dx: float, dy: float) = pt(p.x+dx, p.y+dy)
 pub between(a: point, b: point, t: float) = pt(a.x+(b.x-a.x)*t, a.y+(b.y-a.y)*t)
 
@@ -67,7 +67,7 @@ pub circle p radius = ellipse p radius radius
 
 // The linear part is stored by columns. compose outer inner applies
 // inner first. Scopes change points, never stroke widths or type size.
-pub matrix(a:float,b:float,c:float,d:float,x:float,y:float) = affine {a:a,b:b,c:c,d:d,x:x,y:y}
+pub matrix(a:float,b:float,c:float,d:float,x:float,y:float) = affine {a,b,c,d,x,y}
 pub translate x y = matrix 1 0 0 1 x y
 pub scale x y = matrix x 0 0 y 0 0
 pub transform(m: affine, p: point) = pt(m.a*p.x+m.c*p.y+m.x, m.b*p.x+m.d*p.y+m.y)
@@ -130,7 +130,7 @@ pub arc(p: point, radius: float, start: float, sweep: float) =
         arc_segment(p, radius, angle+i*delta, delta)
     path: [move_to: offset p a.x a.y] + curves
 
-pub ink(red: int, green: int, blue: int) = rgb {red:red, green:green, blue:blue}
+pub ink(red: int, green: int, blue: int) = rgb {red, green, blue}
 my channel(n: int) =
     if n < 0 or n > 255: builtin::abort "invalid drawing color"
     n.show

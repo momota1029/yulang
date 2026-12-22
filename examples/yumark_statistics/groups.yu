@@ -11,11 +11,8 @@ my first = [4.81,4.17,4.41,3.59,5.87,3.83,6.03,4.89,4.32,4.69]
 my second = [6.31,5.12,5.54,5.5,5.37,5.29,4.92,6.15,5.8,5.26]
 my labels = ["対照群","処置群 1","処置群 2"]
 my groups = [control,first,second]
-my boxes = groups.box_plot labels
-my averages = bar_plot labels (groups.map mean)
 my pairs = tukey_hsd 0.95 groups
 my differences = ["対照−処置1","対照−処置2","処置1−処置2"]
-my effects = interval_plot 0 differences pairs.estimate pairs.lower pairs.upper
 
 write_japanese(running = "群ごとの比較", lines=39, manuscript::get())
 
@@ -24,10 +21,10 @@ write_japanese(running = "群ごとの比較", lines=39, manuscript::get())
 \title: 植物の乾燥重量を比べる
 \abstract: 対照群と二つの処置群で、それぞれ 10 株の乾燥重量を測った。平均の違いを読む前に、各群の中での散らばりを見てみよう。
 
-\figure:dryboxes[乾燥重量の箱ひげ図。橙色の線は中央値、白抜きの点はひげの外の値]{\boxes;}
+\figure:dryboxes[乾燥重量の箱ひげ図。橙色の線は中央値、白抜きの点はひげの外の値]{\box_plot(labels, groups)}
 
-\figure:drymeans[各群の標本平均。横軸の原点をそろえた]{\averages;}
+\figure:drymeans[各群の標本平均。横軸の原点をそろえた]{\bar_plot(labels, groups.map mean)}
 
-\figure:drycontrasts[全 3 組の平均差と、テューキー法による 95% 同時信頼区間]{\effects;}
+\figure:drycontrasts[全 3 組の平均差と、テューキー法による 95% 同時信頼区間]{\coefficient_plot(differences, pairs)}
 
 \drycontrasts;では群内の分散が等しいと仮定した。対照群との比較ではどちらの区間も 0 を含む。処置群どうしを比べた一番下の区間だけが、全体として 0 より左にある。

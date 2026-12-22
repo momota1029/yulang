@@ -48,13 +48,13 @@ my tick_step(target: float) =
     my $v = positive target
     for _ in 0..<325:
         if $v < 1.0:
-            &v = $v*10.0
-            &factor = $factor/10.0
-            &power = $power-1
+            &v *= 10.0
+            &factor /= 10.0
+            &power -= 1
         else if not ($v < 10.0):
-            &v = $v/10.0
-            &factor = $factor*10.0
-            &power = $power+1
+            &v /= 10.0
+            &factor *= 10.0
+            &power += 1
         else: last
     my multiple = if $v < 1.14: 1 else if $v < 2.32: 2 else if $v < 5.7: 5 else: 10
     (multiple,$power,positive($factor*multiple))
@@ -65,7 +65,7 @@ our lower_index(value: float) =
     my $hi = 1
     for _ in 0..<55:
         if $hi > magnitude(value): last
-        &hi = $hi*2
+        &hi *= 2
     for _ in 0..<55:
         if $lo+1 == $hi: last
         my mid = builtin::int_div($lo+$hi,2)

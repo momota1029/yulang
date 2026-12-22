@@ -7,7 +7,7 @@ pub struct para {align:str, indent:int, before:int}
 pub struct style {fonts:family, formula:int, size:int, heavy:bool, slanted:bool, ink:rgb, paragraph:para, english:bool}
 act typography:
     our read: () -> ((int,int,int,int),int,int,bool,bool,(int,int,int),(str,int,int),bool)
-pub faces {heavy=(-1),slanted=(-1),both=(-1)} regular = family {regular:regular,heavy:heavy,slanted:slanted,both:both}
+pub faces {heavy=(-1),slanted=(-1),both=(-1)} regular = family {regular,heavy,slanted,both}
 pub single n = faces {} n
 my black = rgb {red:0, green:0, blue:0}
 my normal = para {align:"auto", indent:0, before:0}
@@ -16,7 +16,8 @@ my pack(s: style) = {
     my f = s.fonts
     my c = s.ink
     my p = s.paragraph
-    ((f.regular,f.heavy,f.slanted,f.both),s.formula,s.size,s.heavy,s.slanted,(c.red,c.green,c.blue),(p.align,p.indent,p.before),s.english)
+    (f.(regular,heavy,slanted,both), s.formula, s.size, s.heavy, s.slanted,
+     c.(red,green,blue), p.(align,indent,before), s.english)
 }
 pub with_style(a: [typography] _, s: style) = catch a:
     typography::read(), k -> with_style(k pack(s), s)
@@ -27,9 +28,9 @@ pub current() = {
     my (red,green,blue) = color
     my (align,indent,before) = settings
     my f = family {regular:r,heavy:b,slanted:t,both:bi}
-    my c = rgb {red:red,green:green,blue:blue}
-    my p = para {align:align,indent:indent,before:before}
-    style {fonts:f,formula:m,size:n,heavy:h,slanted:i,ink:c,paragraph:p,english:english}
+    my c = rgb {red,green,blue}
+    my p = para {align,indent,before}
+    style {fonts:f,formula:m,size:n,heavy:h,slanted:i,ink:c,paragraph:p,english}
 }
 pub change(
     s: style,
@@ -44,7 +45,7 @@ pub change(
         english = s.english
     }
 ) =
-    style {fonts:fonts,formula:formula,size:size,heavy:heavy,slanted:slanted,ink:ink,paragraph:paragraph,english:english}
+    style {fonts,formula,size,heavy,slanted,ink,paragraph,english}
 pub with_size(a: [typography] _, n) = with_style a: change current() {size:n,}
 pub with_family(a: [typography] _, f) = with_style a: change current() {fonts:f,}
 pub with_body(a: [typography] _, n) = with_family a: single n
@@ -2491,9 +2492,7 @@ my write_part(english: bool, leading: int, body_em: int, part: span, scales: (in
         "ref" -> print_job::line: "ref " + key part.target
         "bottom" -> print_job::line: "bottom " + field part.content
         "grid" -> print_job::line: "grid " + field part.content
-        "sketch" -> write_panel part.kind part.content
-        "drawing" -> write_panel part.kind part.content
-        "graphic" -> write_panel part.kind part.content
+        "sketch" | "drawing" | "graphic" -> write_panel part.kind part.content
         "numbered-caption" ->
             my n = numbering::step part.target.family
             print_job::line: "anchor " + key part.target
@@ -2578,7 +2577,7 @@ my first_item(items: list span, start: int) =
 my article_gaps kind em =
     if kind == "division" or kind == "section": (em, scaled em 500)
     else if kind == "heading": (scaled em 400, 0)
-    else if kind == "grid" or kind == "sketch" or kind == "drawing" or kind == "graphic": (scaled em 700, scaled em 600)
+    else if kind == any ["grid","sketch","drawing","graphic"]: (scaled em 700, scaled em 600)
     else if kind == "caption" or kind == "numbered-caption": (scaled em 600, scaled em 900)
     else if kind == "display": (scaled em 900, scaled em 700)
     else: (0, 0)

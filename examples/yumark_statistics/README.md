@@ -34,6 +34,8 @@ done
 例えば `my trend = speed.regression_plot 0.95 distance` は
 `my trend = regression_plot 0.95 speed distance` と同じ図を作る。
 本文の `\figure:speedline[速度と停止距離]{\trend;}` が図と説明を配置する。
+[群の比較](groups.yu)のように、本文の図の位置で直接
+`\bar_plot(labels, groups.map mean)` と呼ぶこともできる。
 すべての作図関数は `std::mark::drawing` の `picture` を返す。
 このモジュールの `StatisticalGraphics` がメソッドを提供する。
 [数値だけを使う場合](../stats/plot_data.md)は描画モジュールを読み込まなくてよい。
@@ -46,6 +48,8 @@ done
 [主成分分析](../bioc/pcatools.md)の作図では `use std::mark::pcatools::*` を開く。
 `PcaGraphics` の `fit.screeplot`、`fit.biplot_by 1 0 1 3`、`fit.plot_loadings 0 5` が
 第 1 ページの 3 図。`fit.pairsplot [0,1,2]` と `fit.eigencorplot [0,1,2] [2,3,4,5]` が第 2 ページに続く。
+[原稿](pcatools.yu)では 4 つの数の意味が見えるように、局所関数を使って
+`score_plot(group=1, x=0, y=1, top=3, fit)` と書いている。
 色分けのほかに囲みを描くときは `fit.biplot_encircled 1 0 1 3`、色分けが不要なら `fit.biplot 0 1 3` を使う。
 見本は `pdftoppm -scale-to 1360 -png "$out/pcatools.pdf" examples/yumark_statistics/pcatools` で作成できる。
 
