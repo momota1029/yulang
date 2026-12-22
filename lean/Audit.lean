@@ -5163,6 +5163,7 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.Demand.sleeping_exact
 #print axioms Yulang.ModuleInterfaceCache.Demand.candidate_search
 #print axioms Yulang.ModuleInterfaceCache.Demand.selected_sites
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.step
 #print axioms Yulang.ModuleInterfaceCache.rebuild_valid_cache
 #print axioms Yulang.ModuleInterfaceCache.rebuild_trace
 #print axioms Yulang.ModuleInterfaceCache.rebuild_called_iff

@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [エディタでのライブラリの再検査と CLI との共有条件](2026-12-22-library-checkpoints.md) — Draft。宣言環境の照合と初期化前の再利用範囲。
 - [ライブラリを含む全宣言の型推論費用](2026-12-22-inference-cost.md) — Draft。初期化と型の発行を保ったまま再検査を減らす条件。
 
 - [直接変換する実行器の呼出規約](2026-12-22-cps-runtime.md) — Draft。選択的 CPS、操作ごとの候補列、再帰、再開時のレジスタ位置を扱う。

@@ -315,6 +315,64 @@ theorem selected_sites (want : Key → Bool) (depth : Nat) (events : List (Event
 
 end Demand
 
+/-!
+The editor keeps at most one successful declaration pass. An edit can
+change the continuation (including all initializers), even on a hit.
+The guard must compare *every* input to the pass. A result includes
+pending declarations, source decisions and editor observations.
+-/
+namespace CheckedPrefix
+
+variable {Input Result Tail Answer : Type}
+
+structure Entry (Input Result : Type) where
+  input : Input
+  output : Result
+
+def Valid (check : Input → Result) (cache : Option (Entry Input Result)) : Prop :=
+  ∀ entry, cache = some entry → entry.output = check entry.input
+
+def prepare (check : Input → Result) (matchesInput : Input → Input → Bool)
+    (cache : Option (Entry Input Result)) (input : Input) : Result :=
+  match cache with
+  | some old => if matchesInput old.input input then old.output else check input
+  | none => check input
+
+def inspect (check : Input → Result) (matchesInput : Input → Input → Bool)
+    (finish : Result → Tail → Option Answer) (cache : Option (Entry Input Result))
+    (input : Input) (tail : Tail) : Option Answer × Option (Entry Input Result) :=
+  let output := prepare check matchesInput cache input
+  match finish output tail with
+  | some answer => (some answer, some ⟨input, output⟩)
+  | none => (none, cache)
+
+theorem step (check : Input → Result) (matchesInput : Input → Input → Bool)
+    (sound : ∀ a b, matchesInput a b → check a = check b)
+    (finish : Result → Tail → Option Answer) (cache : Option (Entry Input Result))
+    (valid : Valid check cache) (input : Input) (tail : Tail) :
+    let update := inspect check matchesInput finish cache input tail
+    update.1 = finish (check input) tail ∧ Valid check update.2 ∧
+      (update.1 = none → update.2 = cache) := by
+  have exactOutput : prepare check matchesInput cache input = check input := by
+    unfold prepare
+    cases cache with
+    | none => rfl
+    | some old =>
+      simp only
+      split
+      · exact (valid old rfl).trans (sound _ _ ‹_›)
+      · rfl
+  simp only [inspect, exactOutput]
+  cases finish (check input) tail with
+  | none => exact ⟨rfl, valid, fun _ => rfl⟩
+  | some answer =>
+    refine ⟨rfl, ?_, by simp⟩
+    intro entry h
+    cases h
+    rfl
+
+end CheckedPrefix
+
 namespace Examples
 
 def chainDependencies : Dependencies
