@@ -2,7 +2,7 @@
 //! are fixed when booktabs is loaded, while the strut follows the local
 //! font. A wrapped cell contributes the depth of all its continuation lines.
 use super::super::super::super::SlideLayer;
-use super::{Cursor, PT, Paragraph, Row, em, ink, setting};
+use super::{Cursor, PT, Paragraph, Row, em, setting};
 
 impl Cursor {
     pub(super) fn tabular(&mut self, ps: &mut [Paragraph], rows: &[Row], shrink: &mut [u64]) {
@@ -15,7 +15,7 @@ impl Cursor {
         // A smaller label or a drawing with its own unit in the first cell
         // must not change the pitch of every row.
         let size = ps[first].slide_cell.as_ref().unwrap().spec.size;
-        let (em_pt, lead) = super::Setting::font(i32::from(size) * 1000);
+        let (em_pt, lead) = flow.font(i32::from(size) * 1000);
         let local = flow.sizes(&ps[first]).0;
         let scale = ps[first].composition.quad / local as f32;
         let pitch = em(lead as f32 * scale);
@@ -62,7 +62,7 @@ impl Cursor {
                     {
                         break;
                     }
-                    let (rise, fall) = ink(p, r);
+                    let (rise, fall) = (r.up, r.down);
                     let first = pos == first_line;
                     let new = first || end != r.paragraph;
                     if first {

@@ -114,6 +114,9 @@ pub struct BlockStyle {
     pub(super) italic: Option<usize>,
     pub(super) italic_ends: Vec<usize>,
     pub(super) xe: bool,
+    // LuaTeX-ja's JFM allows the space after 。 to contract. Its
+    // kanjiskip still uses the class size after an inline font change.
+    lua_skip: Option<f32>,
     pub(super) tag: Option<(usize, f32, [u8; 3])>,
     tag_zw: f32,
     front: Option<(u8, u8)>,
@@ -732,11 +735,12 @@ impl Layout {
                             last,
                             Some(Role::Section | Role::Subsection | Role::SmallSection)
                         );
-                // jsclasses resets parindent to 1zw at a font-size change.
-                // The opening group can close before the paragraph ends.
+                // jsclasses resets parindent in its named size commands
+                // (\@setfontsize). A direct \fontsize leaves it unchanged.
                 let initial = p
                     .runs
                     .first()
+                    .filter(|r| r.points.is_none())
                     .and_then(|r| r.size)
                     .filter(|&n| n != js.unit)
                     .map_or(b.size, |n| n as u8);
@@ -870,6 +874,20 @@ impl Layout {
 }
 
 const PT: f32 = 72. / 72.27;
+
+// The default OT1/cmr and OML/cmm shapes are available at fixed
+// sizes. NFSS chooses the smaller size at an equal distance. Japanese
+// text and OpenType Latin text still use the exact requested size.
+fn computer_modern_size(pt: f32) -> f32 {
+    const CM: [f32; 12] = [
+        5., 6., 7., 8., 9., 10., 10.95, 12., 14.4, 17.28, 20.74, 24.88,
+    ];
+    let i = CM
+        .windows(2)
+        .take_while(|pair| 2. * pt > pair[0] + pair[1])
+        .count();
+    CM[i]
+}
 
 fn relative_size(n: u8) -> (f32, f32) {
     match n {
@@ -1048,6 +1066,15 @@ impl PageStyle {
         }
         let table_scale = p.composition.cell.map_or(1., table::Cell::scale);
         p.composition.quad *= table_scale;
+        if self.modern && self.xe == 0 && !self.bx_xe {
+            p.composition.lua_skip = Some(self.zw * factor * table_scale);
+        }
+        let unit = if self.xe > 0 || self.modern {
+            PT
+        } else {
+            self.em / 10.
+        };
+        let pitch = p.explicit_pitch().map_or(pitch, |v| v * unit);
         p.line_pitch = NonZeroU32::new((pitch * table_scale * 1000.).round() as u32);
         if matches!(role, Rule | Picture) {
             return;
@@ -1057,7 +1084,9 @@ impl PageStyle {
         for (i, r) in old.iter().enumerate() {
             index.push(p.runs.len());
             let n = r.size.unwrap_or(self.unit);
-            let ratio = if role == Index {
+            let ratio = if let Some(points) = r.points {
+                points.size * unit / self.em
+            } else if role == Index {
                 factor
             } else if matches!(
                 role,
@@ -1095,6 +1124,16 @@ impl PageStyle {
             };
             let pt = self.em * ratio * table_scale;
             let ja = self.zw * ratio * table_scale;
+            let (pt, design) = if let Some(explicit) = r.points
+                && self.xe == 0
+                && !self.bx_xe
+                && (!self.modern || matches!(r.content, Content::Object(_)))
+            {
+                let size = computer_modern_size(explicit.size);
+                (size * unit * table_scale, size)
+            } else {
+                (pt, design)
+            };
             if !matches!(r.content, Content::Text) {
                 // A TeX quad is the size-dependent Roman font's quad.
                 let quad = if matches!(role, Sub | Claim) {
@@ -1158,6 +1197,7 @@ impl PageStyle {
                         start: byte,
                         face: 0,
                         size: Some(pt * quad),
+                        points: r.points,
                         content: Content::Text,
                     });
                     last = None;
@@ -1208,6 +1248,17 @@ impl PageStyle {
                             }
                             _ if self.xe > 0 && !bold && (8.5..9.5).contains(&pt) => 13,
                             _ if self.xe > 0 && !bold && (7.5..8.5).contains(&pt) => 4,
+                            _ if r.points.is_some() && !bold && r.face == 0 && design < 11.5 => {
+                                if design < 7.5 {
+                                    6
+                                } else if design < 8.5 {
+                                    4
+                                } else if design < 9.5 {
+                                    13
+                                } else {
+                                    2
+                                }
+                            }
                             _ if ratio < 0.8 => 6,
                             _ if bold => 3,
                             _ if ratio < 0.9 => 4,

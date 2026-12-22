@@ -3,7 +3,53 @@ use std::mark::format::*
 
 // Inline arguments remain editable runs, including formulas and hyperlinks.
 pub in_text(d: _ -> [typography] phrase) = d(paper {site:"",})
-pub size(n: int, d: _ -> [typography] phrase) = with_size(in_text d, n)
+// A named size may apply to an inline phrase or a block of paragraphs.
+// The document delimiter supplies the result kind in either case.
+pub size(n: int, d: _ -> [typography] _) = with_size(fragment d, n)
+// Exact point sizes stay distinct from class-specific steps such as
+// Large. A leading value applies only to a whole paragraph.
+struct sized_fragment {items:list span,block:bool,font:style}
+impl RenderInline paper sized_fragment:
+    type effects = []
+    our f.render_inline d = f.render_inline(phrase {items:d.items,})
+impl RenderBlock paper sized_fragment:
+    type effects = []
+    our f.render_block d = {
+        my head = span {font:d.font,kind:"paragraph",content:"",target:cite "" ""}
+        my lines = if d.block: d.items else: [head]+d.items
+        f.render_block(rows {items:lines,})
+    }
+pub fontsize({leading=0.0},n:float,d: _ -> [typography] _) =
+    // The math table uses the matching optical design for glyph widths,
+    // separately from the requested point size of the surrounding text.
+    my design =
+        if n > 22.81: 25 else if n > 19.01: 21 else if n > 15.84: 17
+        else if n > 13.2: 14 else if n > 11.475: 12 else if n > 10.475: 11
+        else if n > 9.5: 10 else if n > 8.5: 9 else if n > 7.5: 8
+        else if n > 6.5: 7 else if n > 5.5: 6 else: 5
+    // Size zero is local to this traversal. An explicitly nested size
+    // has already selected a positive design, including a nested small
+    // that happens to have the same optical design as the outer size.
+    my f = change current() {size:design,}
+    my start = span {font:f,kind:"font-size",content:n.show+" "+leading.show,target:cite "" ""}
+    my end = span {font:f,kind:"end-font-size",content:"",target:cite "" ""}
+    my $out: list span = []
+    my $inside = false
+    my $block = false
+    my body = with_size(fragment d,0)
+    for part in body.items:
+        if part.kind == "paragraph" or part.kind == "display" or part.kind == "drawing" or part.kind == "grid": &block = true
+        my inherited = part.font.size == 0
+        my active = inherited and (part.kind == "text" or part.kind == "inline" or part.kind == "display" or part.kind == "glue" or part.kind == "list-label" or part.kind == "bullet")
+        if active and not $inside: &out = $out+[start]
+        if not active and $inside: &out = $out+[end]
+        &inside = active
+        if inherited:
+            my font = change part.font {size:design,}
+            &out = $out+[span {font:font,kind:part.kind,content:part.content,target:part.target}]
+        else: &out = $out+[part]
+    if $inside: &out = $out+[end]
+    sized_fragment {items:$out,block:$block,font:current()}
 pub tiny = size 6
 pub scriptsize = size 7
 pub footnotesize = size 8
@@ -55,7 +101,7 @@ pub code_block(info: str, source: str) =
             my runs = (paper {site:"",}).render_block(code(size=8,label+printed))
             &items = $items+runs.items
     rows {items:$items,}
-pub fit(n: int, d: _ -> [typography] rows) = with_size(fragment d,n)
+pub fit(n: int, d: _ -> [typography] rows) = size n d
 pub quad() = glue(1000)
 pub center(d: _ -> [typography] rows) =
     my body = paragraph(fragment d,para {align:"center",indent:0,before:6})

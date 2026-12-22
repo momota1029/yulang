@@ -23,6 +23,7 @@ pub struct Glue {
 impl Paragraph {
     pub fn glue(&mut self, glue: Glue, size: Option<f32>) {
         self.runs.push(Run {
+            points: self.font_points,
             start: self.text.len(),
             face: 0,
             size,

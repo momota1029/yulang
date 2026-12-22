@@ -154,6 +154,8 @@ pub struct Paragraph {
     text: String,
     item: Option<Box<list::Item>>,
     runs: Vec<Run>,
+    /// An explicit point size is independent of class-defined design steps.
+    pub font_points: Option<FontPoints>,
     glues: Vec<Glue>,
     slots: Vec<Reservation>,
     // Rows share one line box. Vertical displacements are above its final baseline.
@@ -196,7 +198,50 @@ pub struct Paragraph {
     pub bottom_at: Option<(usize, usize)>,
 }
 
+/// Local size in points. A zero baseline keeps the paragraph's own
+/// line spacing. Class-specific conversion to PDF units runs after input.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FontPoints {
+    pub size: f32,
+    pub leading: f32,
+}
+impl FontPoints {
+    pub fn parse(spec: &str) -> Result<Self, &'static str> {
+        let Some((n, pitch)) = spec.split_once(' ') else {
+            return Err("missing font size or leading");
+        };
+        let number = |s: &str| s.parse::<f32>().ok().filter(|v| v.is_finite());
+        let size = number(n)
+            .filter(|v| (1.0..=128.0).contains(v))
+            .ok_or("invalid explicit font size")?;
+        let leading = number(pitch)
+            .filter(|v| *v == 0. || (1.0..=256.0).contains(v))
+            .ok_or("invalid explicit leading")?;
+        Ok(Self { size, leading })
+    }
+}
+
 impl Paragraph {
+    /// Apply a declared size to the assembled display, including all
+    /// pieces of a wrapped or multi-line formula.
+    pub fn set_display_points(&mut self, points: FontPoints) {
+        self.font_points = Some(points);
+        for run in &mut self.runs {
+            run.points = Some(points);
+        }
+    }
+
+    // An explicit pitch affects the whole paragraph. Changing one word
+    // must not accidentally change the baseline grid around it.
+    fn explicit_pitch(&self) -> Option<f32> {
+        let lead = self.runs.iter().find_map(|r| r.points)?.leading;
+        (lead > 0.
+            && self.runs.iter().all(|r| {
+                matches!(r.content, Content::Glue(_)) || r.points.is_some_and(|p| p.leading == lead)
+            }))
+        .then_some(lead)
+    }
+
     /// Set the initial color of an already-assembled display.
     pub fn set_initial_ink(&mut self, color: [u8; 3]) {
         if self.colors.first().is_some_and(|c| c.0 == 0) {
@@ -239,12 +284,14 @@ impl Paragraph {
         if text.is_empty() {
             return;
         }
-        if !self
-            .runs
-            .last()
-            .is_some_and(|r| matches!(r.content, Content::Text) && r.face == face && r.size == size)
-        {
+        if !self.runs.last().is_some_and(|r| {
+            matches!(r.content, Content::Text)
+                && r.face == face
+                && r.size == size
+                && r.points == self.font_points
+        }) {
             self.runs.push(Run {
+                points: self.font_points,
                 start: self.text.len(),
                 face,
                 size,
@@ -326,6 +373,7 @@ impl Paragraph {
     ) {
         let start = self.text.len();
         self.runs.push(Run {
+            points: self.font_points,
             start,
             face,
             size,
@@ -350,6 +398,7 @@ impl Paragraph {
 
     pub fn styled_object(&mut self, object: Object, size: Option<f32>) {
         self.runs.push(Run {
+            points: self.font_points,
             start: self.text.len(),
             face: 0,
             size,
@@ -364,6 +413,7 @@ impl Paragraph {
             ..Self::default()
         };
         p.runs.push(Run {
+            points: None,
             start: 0,
             face,
             size,

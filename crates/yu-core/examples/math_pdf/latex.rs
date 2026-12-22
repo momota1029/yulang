@@ -84,6 +84,8 @@ struct Span<'a> {
     slide_style: Option<(usize, [u8; 3])>,
     slide_size: Option<u16>,
     article_size: Option<u8>,
+    article_ink: Option<[u8; 3]>,
+    points: Option<yu_core::typeset::pdf::mixed::FontPoints>,
     family: &'a str,
     level: usize,
     name: &'a str,
@@ -91,6 +93,13 @@ struct Span<'a> {
     english: Option<Arc<English>>,
 }
 impl<'a> Span<'a> {
+    fn colored(&self, body: String) -> String {
+        if let Some([r, g, b]) = self.article_ink {
+            format!(r"\textcolor[RGB]{{{r},{g},{b}}}{{{body}}}")
+        } else {
+            body
+        }
+    }
     fn slide_tag(&self) -> Option<&'a str> {
         if self.family == "layout" && matches!(self.kind, "paragraph" | "display" | "drawing") {
             self.name.strip_prefix("slide-v1 ")
@@ -107,6 +116,8 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
     let mut slide_style = None;
     let mut frame_title = false;
     let mut article_size = None;
+    let mut article_ink = None;
+    let mut point_fonts = super::scene::FontSizes::default();
     let mut front_size = None;
     while let Some(line) = lines.next() {
         let mut fields = line.splitn(3, ' ');
@@ -131,9 +142,13 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
             "slide-title-end" => frame_title = false,
             _ => {}
         }
-        if kind == "slide-size" {
+        if kind == "font-size" {
+            point_fonts.start(&text)?;
+        } else if kind == "end-font-size" {
+            point_fonts.end()?;
+        } else if kind == "slide-size" {
             slide_size = Some(text.parse().map_err(|_| "invalid slide text size")?);
-        } else if kind == "slide-style" {
+        } else if kind == "slide-style" || kind == "article-ink" {
             let mut parts = text.split_whitespace();
             let mut channel = || {
                 parts
@@ -145,7 +160,11 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
             if parts.next().is_some() {
                 return Err("invalid slide ink".into());
             }
-            slide_style = Some((level, color));
+            if kind == "slide-style" {
+                slide_style = Some((level, color));
+            } else {
+                article_ink = Some(color);
+            }
         } else if kind == "article-size" {
             article_size = Some(
                 text.parse()
@@ -181,6 +200,8 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
                 // free of the default Yumark title weight, color and PDF metadata.
                 slide_style: slide_style.take().filter(|_| !frame_title),
                 slide_size: slide_size.take(),
+                points: point_fonts.current(),
+                article_ink: article_ink.take(),
                 article_size: article_size.take().map(|n| front_size.unwrap_or(n)),
                 level,
                 family: if frame_title && family == "tex-strong" {
@@ -194,6 +215,7 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
             });
         }
     }
+    point_fonts.finish()?;
     languages.finish()?;
     Ok(result)
 }
@@ -440,6 +462,22 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
         ("text" | "inline", "tex-sans") => format!(r"\textsf{{{body}}}"),
         _ => body,
     };
+    let body = s.colored(body);
+    if let Some(explicit) = s.points {
+        let factor = index
+            .metrics
+            .filter(|m| m.jsclasses())
+            .map_or(1., |m| m.font(10).0 * 72.27 / 720.);
+        let size = explicit.size * factor;
+        let pitch = if explicit.leading > 0. {
+            format!("{:.5}pt", explicit.leading * factor)
+        } else {
+            r"\baselineskip".to_owned()
+        };
+        return Ok(Some(format!(
+            r"{{\fontsize{{{size:.5}pt}}{{{pitch}}}\selectfont {body}}}"
+        )));
+    }
     if let (Some(n), Some(metrics)) = (s.article_size, index.metrics) {
         let (size, pitch) = metrics.font(n);
         return Ok(Some(format!(
@@ -791,6 +829,15 @@ impl Paper {
                     opened.push("yuClaim".to_owned());
                     heading = None;
                 }
+                "step-heading" => {
+                    let label = index.label(part.name, part.family, data)?;
+                    let counter = statements.step_counter(part);
+                    let caption = escape(data)?;
+                    let text = part.colored(format!(
+                        r"\textbf{{{caption}\csname the{counter}\endcsname}}"
+                    ));
+                    write!(body, r"\noindent\refstepcounter{{{counter}}}{label}{text}").unwrap();
+                }
                 "heading" => {
                     let label = index.label(part.name, part.family, data)?;
                     let env = statements.environment(part);
@@ -1130,6 +1177,22 @@ impl Paper {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn article_span_size_and_ink_stay_inside_their_scopes() {
+        let spans = parse(concat!(
+            "font-size 0 \n\n|8.5 11\narticle-ink 0 \n\n|0 0 128\n",
+            "text 1 \n\n|note\nend-font-size 0 \n\n|\ntext 1 \n\n|body\n"
+        ))
+        .unwrap();
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].article_ink, Some([0, 0, 128]));
+        assert_eq!(spans[0].points.unwrap().size, 8.5);
+        assert!(spans[1].article_ink.is_none() && spans[1].points.is_none());
+        assert!(parse("article-ink 0 \n\n|0 256 0").is_err());
+        assert!(parse("font-size 0 \n\n|9 0").is_err());
+        assert!(parse("end-font-size 0 \n\n|").is_err());
+    }
 
     #[test]
     fn ordinary_text_cannot_emit_control_sequences_or_labels() {

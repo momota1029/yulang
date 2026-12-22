@@ -29,9 +29,13 @@ impl Style {
             if let Some(rest) = s.strip_prefix(r"\documentclass")
                 && let Some((options, tail)) = group(rest, '[', ']')
                 && matches!(group(tail, '{', '}'), Some(("beamer", _)))
-                && options.split(',').any(|s| s.trim() == "10pt")
+                && let Some(size) = options
+                    .split(',')
+                    .filter_map(|s| s.trim().strip_suffix("pt")?.parse::<u16>().ok())
+                    .filter(|n| (8..=12).contains(n))
+                    .next_back()
             {
-                style.size = 10;
+                style.size = size;
             }
             if let Some(rest) = s.strip_prefix(r"\usetheme")
                 && let Some(("Boadilla", _)) = group(rest, '{', '}')
@@ -74,20 +78,38 @@ impl Style {
     }
 
     pub fn font(self, name: &str) -> Option<u16> {
-        Some(match name {
-            "tiny" => self.size - 5,
-            "scriptsize" => self.size - 3,
-            "footnotesize" => self.size - 2,
-            "small" => self.size - 1,
-            "normalsize" => self.size,
-            "large" => 12,
-            "Large" => 14,
-            "LARGE" => 17,
-            "huge" => 21,
-            "Huge" => 25,
-            _ => return None,
-        })
+        design(self.size, name)
     }
+}
+
+const SIZE_NAMES: [&str; 10] = [
+    "tiny",
+    "scriptsize",
+    "footnotesize",
+    "small",
+    "normalsize",
+    "large",
+    "Large",
+    "LARGE",
+    "huge",
+    "Huge",
+];
+
+// Optical designs used by size*.clo and extsizes. The class may
+// define two commands to be aliases, e.g. Huge and huge at 12pt.
+fn size_steps(base: u16) -> [u16; 10] {
+    match base {
+        8 => [5, 5, 6, 7, 8, 10, 11, 12, 14, 17],
+        9 => [5, 6, 7, 8, 9, 10, 11, 12, 14, 17],
+        10 => [5, 7, 8, 9, 10, 12, 14, 17, 21, 25],
+        12 => [6, 8, 10, 11, 12, 14, 17, 21, 25, 25],
+        _ => [6, 8, 9, 10, 11, 12, 14, 17, 21, 25],
+    }
+}
+
+fn design(base: u16, name: &str) -> Option<u16> {
+    let i = SIZE_NAMES.iter().position(|&n| n == name)?;
+    Some(size_steps(base)[i])
 }
 
 fn dimension(text: &str) -> Option<u16> {
@@ -119,6 +141,19 @@ mod tests {
         assert_eq!(s.writer(), "write_configured 10 22 10 12");
         assert_eq!(s.font("small"), Some(9));
         assert_eq!(s.font("scriptsize"), Some(7));
+        for (n, tiny, small, large) in [
+            (8, 5, 7, 11),
+            (9, 5, 8, 11),
+            (10, 5, 9, 14),
+            (11, 6, 10, 14),
+            (12, 6, 11, 17),
+        ] {
+            let s = Style::read(&format!(r"\documentclass[aspectratio=169,{n}pt]{{beamer}}"));
+            assert_eq!(s.size, n);
+            assert_eq!(s.font("tiny"), Some(tiny));
+            assert_eq!(s.font("small"), Some(small));
+            assert_eq!(s.font("Large"), Some(large));
+        }
         assert_eq!(Style::default().font("footnotesize"), Some(9));
     }
 }

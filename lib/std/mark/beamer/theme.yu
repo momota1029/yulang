@@ -109,7 +109,7 @@ my title_lines(t:design,s:frame_state) =
         (y+step*pt_unit,0.0)
 my body_top(t:design,s:frame_state,titled:bool,sub:bool) =
     my (y,_) = title_lines t s
-    my em = if t.page.size == 10: 10.0 else: 10.95
+    my em = if t.page.size == 11: 10.95 else: 1.0*t.page.size
     my start = y+t.heading.below
     if not titled: if s.plain: 0.0 else: header_height t s
     else if t.head.rule > 0.0: start+(13.6+0.25*em)*pt_unit
@@ -117,7 +117,7 @@ my body_top(t:design,s:frame_state,titled:bool,sub:bool) =
     else: start+(0.25*em+0.12*0.962216*t.heading.size)*pt_unit
 my body_bottom(t:design,s:frame_state) =
     my height = t.page.height
-    my tiny = if t.page.size == 11: 6.0 else: 5.0
+    my tiny = if t.page.size > 10: 6.0 else: 5.0
     if s.plain: height
     else if t.head.rule > 0.0: height-(4.0+4.6*6.0*0.5283)*pt_unit
     else if t.steps.depth > 0.0: height-4.0*pt_unit-t.steps.depth
@@ -322,10 +322,16 @@ my identify_cells(body:rows) = {
 // evaluated before line breaking. Everything stays attached to its paragraph.
 my cue(kind:str,value:str) = rows {items:[deck_event kind value],}
 pub vfill() = cue "stretch" ""
-pub slide_gap(points:float) = cue "skip" (mp points)
+pub slide_gap(points:float) =
+    my skip = near(1000.0*points)
+    rows {items:[span {font:standard,kind:"skip",content:"",target:cite_at "skip" "" skip}],}
 pub vspace(mm:float) = slide_gap(mm*mm_unit)
 pub vskip(points:float) = slide_gap(points*pt_unit)
 pub new_par() = cue "new-par" ""
+// Declarations align a paragraph without the vertical list glue of
+// the center and flushright environments.
+pub centering() = cue "justification" "m"
+pub raggedleft() = cue "justification" "e"
 pub centered() = cue "justification" "c"
 pub flush_left() = cue "justification" "l"
 pub flush_right() = cue "justification" "r"
@@ -333,6 +339,18 @@ pub block_title() = cue "justification" "h"
 pub block_body() = cue "justification" "p"
 pub rounded_title(top_ink:rgb,bottom_ink:rgb) = cue "rounded" ("H "+color_values(top_ink)+" "+color_values(bottom_ink))
 pub rounded_body(top_ink:rgb,bottom_ink:rgb) = cue "rounded" ("P "+color_values(top_ink)+" "+color_values(bottom_ink))
+// A titled block keeps the heading and body together in the source.
+// Its two colors and the panel filling belong to the theme.
+my block_parts(title:phrase,body:rows,opening:rows,middle:rows) =
+    my heading = if builtin::length title.items == 0: [] else: opening.items+(paper_style.render_block title).items
+    rows {items:heading+middle.items+body.items+flush_left().items,}
+pub plain_block(label:rgb,title: _ -> [typography] phrase,d: _ -> [typography] rows) =
+    block_parts (color(fragment title,label)) (fragment d) (block_title()) (block_body())
+pub rounded_block(label:rgb,top:rgb,fill:rgb,title: _ -> [typography] phrase,d: _ -> [typography] rows) =
+    block_parts (color(fragment title,label)) (fragment d) (rounded_title top fill) (rounded_body top fill)
+pub block = plain_block(ink(51,51,179))
+pub alertblock = plain_block(ink(255,0,0))
+pub exampleblock = plain_block(ink(0,128,0))
 pub sans_body(r:int,g:int,b:int,d: _ -> [typography] rows) =
     color(with_family(fragment d,faces(heavy=1,1)),ink(r,g,b))
 pub title_gap(n:int,d: _ -> [typography] rows) = paragraph(fragment d,para {align:"left",indent:0,before:n})
@@ -383,10 +401,10 @@ my default_spacing(size:int,paragraph:str,kind:str) =
         space+gap+" "+gap+" "+gap+" "+flex+" "+gap+" "+flex
     else:
         my small = kind == "small"
-        my top = if small: (if size == 11: 6.0 else: 4.0) else if size == 11: 4.0 else: 3.0
-        my item = if small and size == 11: 3.0 else: 2.0
+        my top = if size == 12: (if small: 9.0 else: 6.0) else if size < 10: 3.0 else if small: (if size == 11: 6.0 else: 4.0) else if size == 11: 4.0 else: 3.0
+        my item = if size == 12: (if small: 4.5 else: 3.0) else if small and size == 11: 3.0 else: 2.0
         my gap = mp(top*pt_unit)
-        my flex = mp(2.0*pt_unit)
+        my flex = mp((if size < 10: 1.0 else if size == 12 and small: 5.0 else: 2.0)*pt_unit)
         space+gap+" "+combine(item,item)+" "+gap+" "+flex+" "+combine(1.0,1.0)+" "+flex
 pub list_spacing({paragraph=0.0,depth=1,before=3.0,between=3.0,after=3.0,tight_before=2.5,tight_between=3.0,tight_after=2.5}) =
     my normal = mp(before*pt_unit)+" "+mp(between*pt_unit)+" "+mp(after*pt_unit)
@@ -406,14 +424,14 @@ pub overlay({x,y,width,height,wrap=false},d: _ -> [typography] rows) =
     rows {items:[deck_event "float-start" ""]+box.items+[deck_event "float-end" ""],}
 pub framesubtitle(title: _ -> [typography] phrase) =
     rows {items:[deck_event "subtitle-start" ""]+(fragment title).items+[deck_event "subtitle-end" ""],}
-my flow_tag(t:design,s:frame_state,titled:bool,sub:bool) =
+my flow_tag(t:design,s:frame_state,titled:bool,sub:bool,trailing:int) =
     my page = t.page
     my side = if s.align == "top": "t" else if s.align == "bottom": "b" else if s.align == "stretch": "s" else: "c"
     my width = mp(page.measure)
     my left = mp(page.left-1.0*integer_part(page.left))
     my family = face(t,false)+(if t.fonts.math == "": "" else: "-"+t.fonts.math)
     my front = family+" "+page.size.show+"000 12000 "+left+" 0 left flow width "
-    front+width+" "+mp(body_top t s titled sub)+" "+mp(body_bottom t s)+" "+side
+    front+width+" "+mp(body_top t s titled sub)+" "+(near(1000.0*body_bottom t s)-trailing).show+" "+side
 my subtitle_line(t:design,s:frame_state,parts:list span) =
     my (y,_) = title_lines t s
     my at = y + (18.0*pt_unit) + t.heading.subtitle_gap
@@ -427,8 +445,10 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
     my $lists:list str = []
     my $column = ""
     my $paragraph = ""
-    my $gap = "0"
+    my $gap = 0
+    my $trailing = 0
     my $side = "l"
+    my $outer_side = "l"
     my $placed = 0
     my $total = 0
     my $inside = false
@@ -438,12 +458,20 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
     my $floating = false
     my $subtitle = false
     for p in body.items:
+        // A trailing vspace is still part of the box over which Beamer
+        // shares the remaining height. It has no following paragraph.
+        if p.kind == "skip": &trailing = $trailing + p.target.level
+        if p.kind == "paragraph" or p.kind == "display" or p.kind == "drawing": &trailing = 0
         if p.kind == "stretch": &total = $total + 1
         if p.kind == "subtitle-start": &subtitle = true
         if p.kind == "float-start": &floating = true
         if p.kind == "float-end": &floating = false
-        if not tables and not $floating and (p.kind == "place-start" or p.kind == "drawing" or p.kind == "slide-image"): &active = false
-    my tag = "slide-v1 "+flow_tag t s titled $subtitle
+        if p.kind == "column": &column = p.content
+        // A vector drawing in a column has a measured width and height.
+        // Keep it in that minipage so the next block clears both columns.
+        if not tables and not $floating and (p.kind == "place-start" or (p.kind == "drawing" and $column == "") or p.kind == "slide-image"): &active = false
+    &column = ""
+    my tag = "slide-v1 "+flow_tag t s titled $subtitle $trailing
     my content = if tables: identify_cells body else: body
     for p in content.items:
         if p.kind == "subtitle-start": &inside = true
@@ -460,7 +488,10 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
             &out = $out + [p]
         else if p.kind == "list-label" or p.kind == "bullet":
             &out = $out+frame_bullet t p
-        else if p.kind == "column": &column = p.content
+        else if p.kind == "column":
+            if $column == "": &outer_side = $side
+            &column = p.content
+            &side = if $column == "": $outer_side else: "l"
         else if p.kind == "new-par": &paragraph = " new-par"
         else if p.kind == "list-start": &lists = [$spacing]+$lists
         else if p.kind == "list-end":
@@ -477,17 +508,17 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
             &spacing = if p.content == "normal" or p.content == "small" or p.content == "footnote":
                 default_spacing t.page.size $parskip p.content
             else: p.content
-        else if p.kind == "skip": &gap = p.content
+        else if p.kind == "skip": &gap = $gap + p.target.level
         else if p.kind == "rounded": &side = p.content+" "+mp(t.page.left)+" "+mp(t.page.measure)
         else if p.kind == "justification": &side = p.content
         else if p.kind == "stretch": &stretch = $stretch + 1
         else if $placed > 0 or not $active: &out = $out+[p]
-        else if p.kind == "paragraph" or p.kind == "display" or (p.kind == "drawing" and p.target.family == "table"):
-            my position = tag+" "+($stretch).show+" "+($total).show+" "+$gap+" "+$side
+        else if p.kind == "paragraph" or p.kind == "display" or (p.kind == "drawing" and (p.target.family == "table" or not ($column == ""))):
+            my position = tag+" "+($stretch).show+" "+($total).show+" "+($gap).show+" "+$side
             my cell = if p.target.family == "table": " cell "+p.target.name else: ""
             my info = position+$spacing+" "+p.font.size.show+$paragraph+$column+cell
             &out = $out + [span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" info}]
-            &gap = "0"
+            &gap = 0
             &paragraph = ""
         else: &out = $out + [p]
     $out
@@ -654,6 +685,41 @@ my classic_frame(page:stock,s:frame_state,title:phrase,body:rows) =
     my heading = with_style(paper_style.render_block(phrase {items:parts,}),style)
     slide_rows heading (rows {items:[start]+$out,})
 
+// The outer theme puts a footnote-sized strut on either side of
+// the subtitle. A Japanese glyph can exceed that strut's height.
+my stated_size(value:str) =
+    my (_,em,_) = builtin::str_partition value " "
+    my (_,points,fraction) = builtin::str_partition em "."
+    my (_,units) = builtin::str_decimal points
+    my (_,part) = builtin::str_decimal fraction
+    my $scale = 1.0
+    for _ in 0..<builtin::str_len(fraction): &scale = $scale*0.1
+    1.0*units+$scale*part
+my stock_subtitle(body:rows,n:int,pitch:float) = {
+    my $inside = false
+    my $text:list span = []
+    my $rest:list span = []
+    my size = if n == 8: 6.0 else if n == 9: 7.0 else if n == 10: 8.0 else if n == 12: 10.0 else: 9.0
+    my lead = if n == 8: 7.0 else if n == 9: 8.0 else if n == 10: 9.5 else if n == 12: 12.0 else: 11.0
+    my $em = size
+    my $measured = false
+    for p in body.items:
+        if p.kind == "subtitle-start": &inside = true
+        else if p.kind == "subtitle-end": &inside = false
+        else if $inside:
+            if p.kind == "font-size":
+                my em = stated_size p.content
+                if not $measured or em > $em: &em = em
+                &measured = true
+            if p.kind == "text" and not (p.content == ""): &measured = true
+            &text = $text+[p]
+        else: &rest = $rest+[p]
+    my height = $em*0.962216*0.88
+    my ascent = if height > 0.7*lead: height else: 0.7*lead
+    my base = 0.3*pitch+1.0+ascent
+    my extra = if builtin::length $text == 0: 0.0 else: (base+0.3*(lead-pitch))*pt_unit
+    (rows {items:$rest,},phrase {items:$text,},size,lead,base*pt_unit,extra)
+}
 // Default Beamer titles have a .3 cm inset even when the text margins
 // are larger. The first text baseline follows the title strut and -1ex.
 my stock_grid(t:design,s:frame_state,title:phrase,body:rows) =
@@ -663,11 +729,12 @@ my stock_grid(t:design,s:frame_state,title:phrase,body:rows) =
     my pitch = if n == 8: 12.0 else if n == 9: 13.0 else if n == 12: 22.0 else: 18.0
     my ex = pt_unit*(if n == 12: 7.43889 else: 4.0*size/9.0)
     my above = pt_unit+3.0*mm_unit-ex
-    my below = 0.3*pitch*pt_unit-ex-0.12*0.962216*size*pt_unit
+    my (main,sub,small,lead,step,extra) = stock_subtitle body n pitch
+    my below = extra+0.3*pitch*pt_unit-ex-0.12*0.962216*size*pt_unit
     my blue = ink(51,51,179)
     my opt = title_style(size=size,lead=pitch,above=above,below=below,color=blue)
     my fields(p:stock) =
-        design {basic:false,steps:t.steps,head:t.head,foot:t.foot,page:p,fonts:slide_font(family="sans",marker=blue,number=blue),heading:opt}
+        design {basic:false,steps:t.steps,head:t.head,foot:t.foot,page:p,fonts:slide_font(family="ja",marker=blue,number=blue),heading:opt}
     my style = fields page
     my head = fields(screen_size(page.width/mm_unit,page.height/mm_unit,3.0,3.0,n,page.foot,page.align))
     my $present = false
@@ -675,10 +742,22 @@ my stock_grid(t:design,s:frame_state,title:phrase,body:rows) =
         if p.kind == "inline" or (p.kind == "text" and not (p.content == "")): &present = true
     my y = above+pitch*pt_unit
     my label = if $present: heading_line head size pitch y false blue title else: []
-    my content = dynamic style s $present (place_columns page body false)
-    on_slide: rows {items:label+content,}
+    my line = if builtin::length sub.items == 0: [] else: heading_line head small lead (y+step) false blue sub
+    my content = dynamic style s $present (place_columns page main false)
+    on_slide: rows {items:label+line+content,}
 my default_frame(t:design,s:frame_state,title:phrase,body:rows) =
-    if has_table(body): stock_grid t s title body
+    // A vertical skip or fill must participate in the same measured
+    // stack as a table. The simpler classic layout has no stretch slots.
+    my $flow = has_table(body)
+    my $columns = false
+    for p in body.items:
+        if p.kind == "column-group": &columns = true
+        if p.kind == "columns-end": &columns = false
+        if $columns and p.kind == "drawing": &flow = true
+        if p.kind == "stretch" or p.kind == "skip" or p.kind == "font-size" or p.kind == "subtitle-start" or p.kind == "display": &flow = true
+        if p.kind == "list-spacing" and not (p.content == "normal"): &flow = true
+        if p.kind == "rounded" or p.kind == "justification": &flow = true
+    if $flow: stock_grid t s title body
     else: classic_frame t.page s title body
 
 our compose_frames(default_align:str,make,doc:rows) = {

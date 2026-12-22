@@ -268,6 +268,23 @@ ltjsarticle(size=11, margin=23, manuscript::get())
 図は縦横比を保つ。
 キャプションは `\figcaption(ref="chart"){図の説明}` と書く。
 
+`std::mark::print` の `\small[注記]` は文書の基本サイズに従う。
+`\fontsize(8.5)[注記]` は8.5ポイントを指定する。段落全体を
+`\fontsize(leading=11.0, 8.5)[本文]` で囲むと、行送りも11ポイントになる。
+
+`std::mark::beamer::theme` のスライドでは、`\block[定義]{本文}`、
+`\alertblock[注意]{本文}`、`\exampleblock[例]{本文}` で見出しと本文を一緒に書ける。
+角丸の枠は冒頭で一度、たとえば
+`my alertblock = rounded_block(ink(255,255,255), ink(130,40,20), ink(255,245,235))`
+と定義する。`ink` は `std::mark::drawing` から読み込む。
+`\column(0.45){...}` 内で `\centering()` を行頭に独立して置くと、
+その後の図や本文はその段の中で中央に寄る。
+
+`std::mark::js` では、宣言部に `my step = step_heading("Step", "proof")` と書き、
+本文で `\step:first[（準備）]まず $ x $ を選ぶ。` と呼び出す。
+番号と見出しは本文と同じ段落に置かれる。`\number_ref:first;` はその番号を参照する。
+`\smallskip()`、`\medskip()`、`\bigskip()` は独立した段落間の空きを入れる。
+
 `std::mark::js` で数式索引の書式を `my entry = formula_entry(limit=0.5)` と定義できる。
 本文に `\entry[加法][$ x+y $][第一]` と書くと、式の幅が行幅の半分を超えたときだけ次の行に送る。
 

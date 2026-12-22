@@ -258,6 +258,23 @@ single-page PDF files. The `points` and `height` options take PDF points.
 Figures retain their aspect ratio. Use `\figcaption(ref="chart"){Figure description}`
 to add a caption.
 
+With `std::mark::print`, `\small[Note]` follows the document's base size.
+Use `\fontsize(8.5)[Note]` for an explicit size in TeX points.
+Wrapping a whole paragraph in `\fontsize(leading=11.0, 8.5)[Text]` also sets
+the baseline distance to 11 points.
+
+With `std::mark::beamer::theme`, use `\block[Definition]{Text}`,
+`\alertblock[Warning]{Text}` and `\exampleblock[Example]{Text}` on slides.
+Import `ink` from `std::mark::drawing` to define a rounded style once, for example
+`my alertblock = rounded_block(ink(255,255,255), ink(130,40,20), ink(255,245,235))`.
+Inside `\column(0.45){...}`, place `\centering()` on its own paragraph
+to center subsequent drawings and text in that column.
+
+With `std::mark::js`, declare `my step = step_heading("Step", "proof")` and
+write `\step:first[. Preparation.]Choose $ x $.` in the manuscript. The number
+and title start the paragraph. Use `\number_ref:first;` to refer to the number.
+Place `\smallskip()`, `\medskip()` or `\bigskip()` between paragraphs to add space.
+
 With `std::mark::js`, define a formula index entry with `my entry = formula_entry(limit=0.5)`.
 In `\entry[Addition][$ x+y $][Part I]`, the expression moves to the next line
 only if it exceeds half the line width.

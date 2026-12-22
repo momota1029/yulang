@@ -82,7 +82,15 @@ impl Style {
         Some(Self {
             face,
             bold: name.ends_with("bold"),
-            em: if heading { 12. } else { em as f32 / 1000. },
+            em: if heading {
+                match em {
+                    8000 | 9000 => 10.,
+                    12000 => 14.4,
+                    _ => 12.,
+                }
+            } else {
+                em as f32 / 1000.
+            },
             flow,
             heading,
             baseline: baseline as f32 / 1000.,
@@ -91,6 +99,9 @@ impl Style {
         })
     }
     fn text_size(&self, span: &Span) -> f32 {
+        if let Some(n) = span.points {
+            return n.size;
+        }
         if self.flow && !self.heading {
             if let Some((n, _)) = span.slide_style {
                 return size(n);
@@ -167,6 +178,8 @@ fn piece<'a>(part: &Span<'a>, text: &str) -> Span<'a> {
         slide_style: part.slide_style,
         slide_size: part.slide_size,
         article_size: part.article_size,
+        article_ink: part.article_ink,
+        points: part.points,
         family: part.family,
         level: part.level,
         name: part.name,

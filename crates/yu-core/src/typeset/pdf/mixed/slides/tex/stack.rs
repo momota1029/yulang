@@ -479,6 +479,7 @@ impl Paragraph {
         let radius = |r: f32| r.min(h * 0.5).min(w * 0.5);
         let (width, ink, radii, transition) = match rounded {
             Some((true, block)) => (w, block.upper, [radius(4.), 0.], Some(block.lower)),
+            Some((false, block)) if block.unlabelled => (w, block.lower, [radius(4.); 2], None),
             Some((false, block)) => (w, block.lower, [0., radius(4.)], None),
             None if f.zone.boxed() => (w, [35, 56, 77], [radius(1.9925); 2], None),
             None if f.zone == Recall => (1.4944, [154, 168, 182], [0.; 2], None),

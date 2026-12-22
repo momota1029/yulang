@@ -13,10 +13,37 @@ use super::{
     texts::Texts,
 };
 use yu_core::typeset::pdf::mixed::{
-    Alignment, Block, Flex, Glue, Hyperlink, MathBreak, Object, PageSlot, Paragraph, QuarterEm,
-    Spacing,
+    Alignment, Block, Flex, FontPoints, Glue, Hyperlink, MathBreak, Object, PageSlot, Paragraph,
+    QuarterEm, Spacing,
     book::{Book, Columns, Heading, PageStyle},
 };
+
+/// Sizes in points nest just like the phrases that introduced them.
+/// Keep the same bounds and scope check in all three export formats.
+#[derive(Default)]
+pub(super) struct FontSizes(Vec<FontPoints>);
+impl FontSizes {
+    pub(super) fn start(&mut self, spec: &str) -> Result<(), &'static str> {
+        if self.0.len() >= 128 {
+            return Err("too many nested font sizes");
+        }
+        self.0.push(FontPoints::parse(spec)?);
+        Ok(())
+    }
+    pub(super) fn end(&mut self) -> Result<(), &'static str> {
+        self.0.pop().map(|_| ()).ok_or("unmatched font size end")
+    }
+    pub(super) fn current(&self) -> Option<FontPoints> {
+        self.0.last().copied()
+    }
+    pub(super) fn finish(&self) -> Result<(), &'static str> {
+        if self.0.is_empty() {
+            Ok(())
+        } else {
+            Err("unclosed font size")
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub enum Mark<'a> {
@@ -237,6 +264,7 @@ impl Scene {
         let mut auto = true;
         let mut face = 0;
         let mut size = None;
+        let mut point_fonts = FontSizes::default();
         for (i, line) in commands.lines().enumerate() {
             let fail = |msg: &str| format!("flow command {}: {msg}", i + 1);
             if pending_item.is_some() && line != "paragraph" {
@@ -452,6 +480,17 @@ impl Scene {
                 if fields.next().is_some() {
                     return Err(fail("extra block arguments"));
                 }
+            } else if line.starts_with("font-size ") || line == "end-font-size" {
+                // A display can start a size scope without a previous
+                // paragraph. Remember it until the display box is assembled.
+                if let Some(value) = line.strip_prefix("font-size ") {
+                    point_fonts.start(value).map_err(fail)?;
+                } else {
+                    point_fonts.end().map_err(fail)?;
+                }
+                if let Some(p) = paragraphs.last_mut().filter(|_| open) {
+                    p.font_points = point_fonts.current();
+                }
             } else if let Some(style) = line.strip_prefix("style ") {
                 let mut fields = style.split_whitespace();
                 face = fields
@@ -466,7 +505,7 @@ impl Scene {
                 if fields.next().is_some() {
                     return Err(fail("extra style arguments"));
                 }
-                size = Some(pt);
+                size = Some(point_fonts.current().map_or(pt, |s| s.size));
             } else if let Some(text) = line.strip_prefix("intertext ") {
                 let mut p = Paragraph::default();
                 p.set_ink(ink);
@@ -950,11 +989,15 @@ impl Scene {
             } else {
                 scene.push(line, tables, limit, Some(texts)).map_err(fail)?;
             }
-            if (beamer || layout.active())
-                && line.starts_with("display ")
+            if line.starts_with("display ")
                 && let Some(p) = paragraphs.last_mut()
             {
-                p.display_math = true;
+                if let Some(points) = point_fonts.current() {
+                    p.set_display_points(points);
+                }
+                if beamer || layout.active() {
+                    p.display_math = true;
+                }
             }
             if beamer
                 && let Some(p) = paragraphs.last_mut()
@@ -976,6 +1019,7 @@ impl Scene {
         if link.is_some() {
             return Err("unclosed link".into());
         }
+        point_fonts.finish()?;
         languages.finish()?;
         slides.finish(paragraphs.len())?;
         if wide.is_some() {
@@ -1265,6 +1309,38 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn point_sizes_restore_the_outer_scope_and_validate_both_coordinates() {
+        let mut stack = FontSizes::default();
+        for spec in [
+            "",
+            "0 12",
+            "8",
+            "8 inf",
+            "NaN 10",
+            "128.01 12",
+            "10 256.5",
+            "10 0 1",
+        ] {
+            assert!(stack.start(spec).is_err());
+        }
+        assert!(stack.end().is_err());
+        stack.start("8.5 11").unwrap();
+        let small = stack.current().unwrap();
+        assert_eq!((small.size, small.leading), (8.5, 11.));
+        stack.start("12 0").unwrap();
+        assert!(stack.finish().is_err());
+        assert_eq!(stack.current().unwrap().size, 12.);
+        stack.end().unwrap();
+        assert_eq!(stack.current(), Some(small));
+        stack.end().unwrap();
+        stack.finish().unwrap();
+        for _ in 0..128 {
+            stack.start("9 0").unwrap();
+        }
+        assert!(stack.start("9 0").is_err());
+    }
+
     #[test]
     fn drawing_uses_one_box_and_paragraph_but_charges_every_segment() {
         let input = "drawing 500 400\tP 5 0 0 0 -1 -1 -1 0 0 M 5 5 L 10 200 L 20 90\nparagraph\nanchor figure f\nheading 1\ntext caption";

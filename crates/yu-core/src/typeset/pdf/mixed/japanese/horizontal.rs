@@ -17,6 +17,7 @@ enum Kind {
     Open,
     Close,
     Dot,
+    Terminal,
     Mid,
     Dash,
     Half,
@@ -106,7 +107,7 @@ impl SpaceBox {
 
 impl Kind {
     fn japanese(self) -> bool {
-        matches!(self, Ja | Open | Close | Dot | Mid | Dash | Half)
+        matches!(self, Ja | Open | Close | Dot | Terminal | Mid | Dash | Half)
     }
     fn offset(self) -> f32 {
         match self {
@@ -169,6 +170,45 @@ impl Kind {
             _ => SpaceBox::default(),
         }
     }
+}
+
+// A punctuation bearing at a Latin boundary is part of the JFM.
+// In upTeX an explicit skip also leaves the adjacent bearings intact.
+// LuaTeX-ja keeps the skip alone. At a paragraph edge there is no
+// preceding character or skip, so an opening bracket stays half width.
+fn boundary(
+    left: Kind,
+    right: Kind,
+    zw: f64,
+    quad: f64,
+    lua: bool,
+    before_skip: bool,
+    after_skip: bool,
+) -> Option<SpaceBox> {
+    let jfm = |width: f64| SpaceBox {
+        width: zw * width,
+        shrink: zw * width,
+        stretch: 0.,
+    };
+    Some(match (left, right) {
+        (Latin | Object, Open) => jfm(0.5),
+        (Latin | Object, Mid) | (Mid, Latin | Object) => jfm(0.25),
+        (_, Open) if after_skip && !lua => jfm(0.5),
+        (_, Mid) if after_skip && !lua => jfm(0.25),
+        (Close | Dot, _) if before_skip => {
+            let mut glue = jfm(if lua { 0. } else { 0.5 });
+            if left == Dot {
+                glue.shrink = 0.;
+            }
+            glue
+        }
+        (Mid, _) if before_skip && !lua => jfm(0.25),
+        (Terminal, Ja | Half | Latin | Object) if lua => jfm(0.5),
+        (Terminal, Terminal) | (Latin | Object, Terminal) => SpaceBox::default(),
+        (Terminal, _) => right.before(Ja, zw, quad),
+        (_, Terminal) => Ja.before(left, zw, quad),
+        _ => return None,
+    })
 }
 
 struct Metric {
@@ -408,6 +448,14 @@ pub(in super::super) fn layout(
         return None;
     }
     let quad = f64::from(p.composition.quad / scale);
+    let article = !p.composition.xe && p.slide_format.is_none();
+    // The same blank also marks structural separations (a reference
+    // label, heading, table column or title). Only body text has an
+    // ideographic space that should receive ordinary JFM bearings.
+    let body_space = article
+        && p.composition.role == super::Role::Body
+        && !p.composition.runin
+        && p.composition.item.is_none();
     let luaja = !p.composition.xe && p.slide_format.is_some_and(|s| s.themed());
     let xe_slide = p.composition.xe && p.slide_format.is_some();
     // xeCJK's quanjiao style can reduce the outside margin of a mark
@@ -448,7 +496,9 @@ pub(in super::super) fn layout(
                     Close
                 } else if p.composition.xe && text == "§" {
                     Latin
-                } else if p.composition.separator(run.start) || text == "　" {
+                } else if article && matches!(text, "！" | "？" | "‼" | "⁇" | "⁈" | "⁉") {
+                    Terminal
+                } else if p.composition.separator(run.start) || text == "　" && !body_space {
                     Other
                 } else {
                     kind(text)
@@ -457,7 +507,7 @@ pub(in super::super) fn layout(
                 after.width = unit
                     * match k {
                         Open | Close | Dot | Mid | Half => 0.5,
-                        Ja | Dash => 1.,
+                        Ja | Dash | Terminal => 1.,
                         _ => f64::from(item.x_advance),
                     };
                 // A single endline immediately following a display may
@@ -612,7 +662,7 @@ pub(in super::super) fn layout(
             } else {
                 unit
             };
-            let ptex = !p.composition.xe && p.slide_format.is_none();
+            let ptex = article;
             let (left, right) = if ptex
                 && matches!(class, Ja | Half | Dash)
                 && matches!(prev, Latin | Other)
@@ -633,8 +683,39 @@ pub(in super::super) fn layout(
             } else {
                 (prev, class)
             };
-            if luaja {
+            let before_skip = matches!(run.content, Content::Glue(_)) || right == Space;
+            let after_skip = i > 0
+                && (matches!(p.runs[owners[i - 1]].content, Content::Glue(_)) || left == Space);
+            if article
+                && let Some(boundary) = boundary(
+                    left,
+                    right,
+                    zw,
+                    quad,
+                    p.composition.lua_skip.is_some(),
+                    before_skip,
+                    after_skip,
+                )
+            {
+                boundary
+            } else if luaja {
                 right.luatexja(left, zw, 72. / 72.27 / f64::from(scale))
+            } else if let Some(body) = p.composition.lua_skip
+                && left.japanese()
+                && right.japanese()
+            {
+                let mut glue = right.before(left, zw, quad);
+                let body = f64::from(body / scale);
+                // ltjsclasses splits stretch before a full stop and
+                // shrink after it. The glyph itself is half a square.
+                if left == Dot && matches!(right, Ja | Open | Dash | Half) {
+                    glue.shrink = zw * 0.5;
+                    glue.stretch = body * 0.1;
+                } else if glue.width == 0. && (run.points.is_some() || right == Dot) {
+                    glue.stretch = if right == Dot { 0. } else { body * 0.1 };
+                    glue.shrink = body * 0.01;
+                }
+                glue
             } else if xe_slide && matches!(right, Ja | Half | Dash) {
                 // CJKglue between ordinary characters stretches but does
                 // not shrink. The glue after a closing mark is separate.

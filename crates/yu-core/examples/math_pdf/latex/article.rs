@@ -100,6 +100,15 @@ impl Statements {
             .or_insert_with(|| format!("yuStatement{next}"))
     }
 
+    // The first environment of a shared family owns the counter. Keep
+    // its title empty for run-in steps, which supply their own caption.
+    pub(super) fn step_counter(&mut self, part: &Span) -> &str {
+        let next = self.0.len();
+        self.0
+            .entry((part.family.to_owned(), String::new()))
+            .or_insert_with(|| format!("yuStep{next}"))
+    }
+
     pub(super) fn declare(&self, out: &mut String, class: Class) -> Result<(), String> {
         let mut counters = BTreeMap::new();
         for ((family, title), env) in &self.0 {

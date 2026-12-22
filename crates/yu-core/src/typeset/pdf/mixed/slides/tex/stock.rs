@@ -83,7 +83,16 @@ impl Paragraph {
             coordinate(edge)?;
         }
         let mut edges = args;
-        let dim = Sizes::read(size);
+        let mut dim = Sizes::read(size);
+        // With Japanese fonts a full-width em follows the actual
+        // point size, not the quad of a Computer Modern optical font.
+        if frame.iter().any(|p| {
+            p.text
+                .chars()
+                .any(|c| matches!(c, '\u{3000}'..='\u{9fff}' | '\u{ff00}'..='\u{ffef}'))
+        }) {
+            dim.quad = dim.em;
+        }
         let mut previous = None;
         let mut left = margin;
         let mut floating = false;
@@ -155,7 +164,7 @@ impl Paragraph {
             p.typeset_slide(
                 style,
                 (
-                    "sans",
+                    "ja",
                     (em * 1000.).round() as i32,
                     (lead * 1000.).round() as i32,
                 ),
@@ -248,7 +257,7 @@ pub(in super::super) fn position(rows: &mut [Row], ps: &[Paragraph], height: f32
             head += pitch;
             offset(r, 0.3 * CM, head);
         }
-        head += 0.3 * pitch - ex + 0.25 * f64::from(dim.quad) * PT;
+        head += 0.3 * pitch - ex + 0.25 * f64::from(st.quad) * PT;
     }
     let mut origins = Vec::with_capacity(body.len());
     let mut layout = BoxSize::default();

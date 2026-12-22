@@ -66,7 +66,10 @@ fn space_factor(before: &str) -> f64 {
 }
 
 pub(super) fn space(p: &Paragraph, slot: usize, before: &str) -> Option<[f64; 3]> {
-    if p.composition.xe || p.slide_format.is_some() {
+    if p.composition.xe
+        || p.slide_format
+            .is_some_and(|style| !style.themed() || style.liberation)
+    {
         return None;
     }
     let face = metric_face(p, slot)?;

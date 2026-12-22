@@ -83,6 +83,7 @@ fn render_commands(
     let labels = Index::read(commands)?;
     let mut out = HEADER.to_string();
     let mut formulas = Formulas::default();
+    let mut point_fonts = super::scene::FontSizes::default();
     let mut boundary = spacing::Boundary::default();
     let mut open = None;
     let mut lists = list::Tree::default();
@@ -133,8 +134,9 @@ fn render_commands(
             boundary = spacing::Boundary::default();
         }
         let size = formulas.points;
+        let pt = point_fonts.current().map_or(size as f32, |s| s.size);
         let style = format!(
-            "color:rgb({} {} {});font-size:{size}pt",
+            "color:rgb({} {} {});font-size:{pt}pt",
             ink[0], ink[1], ink[2]
         );
         let style = if matches!(op, "display" | "inline")
@@ -224,6 +226,8 @@ fn render_commands(
                         .ok_or_else(fail)?;
                 }
             }
+            "font-size" => point_fonts.start(value)?,
+            "end-font-size" => point_fonts.end()?,
             "style" => {
                 let (id, pt) = value.split_once(' ').ok_or_else(fail)?;
                 formulas.face = id.parse().map_err(|_| fail())?;
@@ -329,7 +333,7 @@ fn render_commands(
                 boundary.text(&mut out, &text, size);
                 write!(
                     out,
-                    "<a href='#p{}'{site} style='font-size:{size}pt'>{}</a>",
+                    "<a href='#p{}'{site} style='font-size:{pt}pt'>{}</a>",
                     target.command,
                     escape(&text)
                 )
@@ -436,6 +440,7 @@ fn render_commands(
     if lists.active() {
         lists.end(&mut out)?;
     }
+    point_fonts.finish()?;
     languages.finish()?;
     if aligned || !sites.is_empty() {
         return Err("unclosed HTML scope".into());

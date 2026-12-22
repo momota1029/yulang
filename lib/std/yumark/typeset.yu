@@ -2452,6 +2452,12 @@ my design_scale(tag: str) =
             else: "slide"
         _ -> ""
     (real, scale_value tag " optical=" real, alphabet)
+my write_heading(part: span) = {
+    my n = numbering::statement part.target.family
+    if not (part.target.name == ""): print_job::line: "anchor " + key part.target
+    print_job::line: "heading " + field part.content + n
+}
+
 my write_part(english: bool, leading: int, body_em: int, part: span, scales: (int,int,str)) = {
     my (scale,optical,alphabet) = scales
     my font = part.font
@@ -2471,6 +2477,8 @@ my write_part(english: bool, leading: int, body_em: int, part: span, scales: (in
     my linked = (part.kind == "text" or part.kind == "inline") and (part.target.family == "web-url" or part.target.family == "text-link")
     if linked: print_command(part.target.family + " " + field(part.target.name)) else: ()
     case part.kind:
+        "font-size" -> print_job::line: "font-size " + field part.content
+        "end-font-size" -> print_job::line "end-font-size"
         "text" -> write_text part.content
         "glue" -> print_job::line: "glue " + field part.content
         "paper" -> print_command: "paper " + field part.content
@@ -2526,10 +2534,8 @@ my write_part(english: bool, leading: int, body_em: int, part: span, scales: (in
             print_command: "running section " + field part.content
             if not (part.target.name == ""): print_job::line: "anchor " + key part.target
             print_job::line: "heading " + field part.content
-        "heading" ->
-            my n = numbering::statement part.target.family
-            if not (part.target.name == ""): print_job::line: "anchor " + key part.target
-            print_job::line: "heading " + field part.content + n
+        "step-heading" -> write_heading part
+        "heading" -> write_heading part
         "display" ->
             my sites = if part.target.family == "tex-align": part.target.name.split "\n" else: []
             my pt = size * maximum 1 scale
@@ -2686,7 +2692,7 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
                 else: if division: 32 else: 24
             else: maximum $after before
             my p: para = format_block part
-            if start_body and not division: write_para: para {align:p.align,indent:0,before:gap}
+            if first.kind == "step-heading" or (start_body and not division): write_para: para {align:p.align,indent:0,before:gap}
             else: write_para: opening p gap
             if ams:
                 &previous_front = if front: part.target.family else: ""
@@ -2763,6 +2769,12 @@ my latex_rows(doc: rows, metadata: str) =
                 print_job::line "article-size 0 "
                 print_job::line ""
                 print_job::line: "|" + part.font.size.show
+            if $js and (part.kind == "text" or part.kind == "inline" or part.kind == "step-heading"):
+                my ink = part.font.ink
+                if not (ink.red == 0 and ink.green == 0 and ink.blue == 0):
+                    print_job::line "article-ink 0 "
+                    print_job::line ""
+                    print_job::line: "|" + at ink.red ink.green ink.blue
             // Local text emphasis also applies inside a positioned slide
             // (including a column declared with >{\bfseries} in a table).
             my styled = ($js or not(metadata == "")) and part.kind == "text"

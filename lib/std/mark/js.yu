@@ -196,6 +196,9 @@ pub titlepage(d: _ -> [typography] rows) =
 pub thispagestyle name = control ("thispage " + name)
 pub vspace(millimetres: float) = control ("gap " + (nearest(millimetres*mm*1000.0)).show)
 pub vskip(points: float) = control ("gap " + (nearest(points*1000.0)).show)
+pub smallskip() = vskip(3.0*point)
+pub medskip() = vskip(6.0*point)
+pub bigskip() = vskip(12.0*point)
 pub body_size(n:int,leading:int) = control ("body " + n.show + " " + leading.show)
 pub next_page(d: _ -> [typography] rows) =
     my body = fragment d
@@ -374,6 +377,17 @@ my has_head_flag parts name =
 pub theorem_note(d: _ -> [typography] phrase) =
     my title = d(paper {site:"",})
     phrase {items:[head_flag "theorem-note"] + (head_text " (").items + title.items + (head_text ")").items + head_dot().items + [head_gap "theorem"],}
+// A run-in heading is part of the following paragraph. Its counter,
+// title and optional reference all survive reflow of the following text.
+pub step_heading {within = "document", ink = (0,0,0), gap = true} caption series ref (d: _ -> [typography] phrase) =
+    my prefix = if within == "section": "texsec-" else if within == "chapter": "texchap-" else: "texdoc-"
+    my (r,g,b)=ink
+    my face = change current() {fonts:faces(heavy=1,1),ink:rgb {red:r,green:g,blue:b}}
+    my title = with_style(d(paper {site:"",}),face)
+    my heading = span {font:face,kind:"step-heading",content:caption+" ",target:cite (prefix+series) ref}
+    my pad = if gap: glue(1000).items else: []
+    phrase {items:[heading]+title.items+pad,}
+
 // A numbered proof step has a title of its own, without the extra
 // theorem punctuation. Its series is shared by all steps in the text.
 pub newstep caption series within {ref = ""} (d: _ -> [typography] rows) =

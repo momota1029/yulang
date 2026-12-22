@@ -17,6 +17,7 @@ pub(super) enum Content {
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Run {
+    pub points: Option<super::FontPoints>,
     pub start: usize,
     pub face: usize,
     pub size: Option<f32>,
@@ -501,8 +502,19 @@ pub(super) fn reflow<'a>(
                 && (!p.composition.enabled || p.composition.ink_metrics || run.face >= 2)
             {
                 let size = run.size.unwrap_or(geo.settings.size);
-                let tex = if p.composition.enabled && !p.composition.xe {
-                    super::latin::dimensions(p, run.face, size, &p.text[glyph.text_range.clone()])
+                let text = &p.text[glyph.text_range.clone()];
+                let tex = if !p.composition.xe
+                    && p.slide_format.as_ref().is_some_and(|s| s.themed())
+                    && text
+                        .chars()
+                        .any(|c| matches!(c,'\u{3000}'..='\u{9fff}' | '\u{ff00}'..='\u{ffef}'))
+                {
+                    // LuaTeX-ja's JFM applies to the Japanese runs on
+                    // this line. A local size affects its own line only.
+                    let (a, d) = cell(size, 880);
+                    Some((a.round() as u64, d.round() as u64))
+                } else if p.composition.enabled && !p.composition.xe {
+                    super::latin::dimensions(p, run.face, size, text)
                 } else {
                     None
                 };

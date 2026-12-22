@@ -96,10 +96,9 @@ impl Paragraph {
         let name = fields.next().unwrap_or("");
         let mut width_delta = 0;
         let (zone, flow) = if name == "flow" {
-            (
-                Zone::Fixed,
-                Some(flow::Setting::read(&mut fields, em, sheet)?),
-            )
+            let mut settings = flow::Setting::read(&mut fields, em, sheet)?;
+            settings.cm_sans = matches!(font, "ja" | "ja-bold");
+            (Zone::Fixed, Some(settings))
         } else if name == "strip" {
             width_delta = fields
                 .next()
@@ -157,8 +156,8 @@ impl Paragraph {
         if !self.display_math {
             let align = if let Some(flow) = flow {
                 match flow.side {
-                    'c' => "center",
-                    'r' => "right",
+                    'c' | 'm' => "center",
+                    'r' | 'e' => "right",
                     _ => align,
                 }
             } else {
@@ -191,7 +190,7 @@ impl Paragraph {
                 .and_then(|v| v.measure())
                 .ok_or("table needs a slide measure")?;
             let mut cell = Cell::read(cell, width, dx)?;
-            cell.spec.centered |= flow.is_some_and(|f| f.side == 'c');
+            cell.spec.centered |= flow.is_some_and(|f| matches!(f.side, 'c' | 'm'));
             self.block.align = cell.alignment();
             self.slide_cell = Some(Box::new(cell));
         }
@@ -235,9 +234,11 @@ impl Paragraph {
             || style.stock.map_or(10.95, |st| st.quad),
             flow::Setting::quad,
         ) * PT;
-        let hang = if item {
+        if item || style.flow.is_some_and(flow::Setting::in_list) {
             self.composition.side = Some(style.flow.map_or(2., flow::Setting::indent) * quad);
             self.composition.left_only = true;
+        }
+        let hang = if item {
             let width = if symbol.is_some() {
                 pt * (7. / 9.)
             } else if bullet {
@@ -262,10 +263,23 @@ impl Paragraph {
                 self.colors.insert(1, (marker_len, old));
             }
         }
-        self.line_pitch =
-            NonZeroU32::new(((if title { 12000 } else { pitch }) as f32 * PT).round() as u32);
+        let pitch = self
+            .explicit_pitch()
+            .map_or(if title { 12000. } else { pitch as f32 }, |v| v * 1000.);
+        self.line_pitch = NonZeroU32::new((pitch * PT).round() as u32);
         self.composition.enabled = true;
-        self.composition.quad = pt;
+        // The JFM strut belongs to the displayed font. In particular,
+        // a source line set wholly in an explicit size has no hidden
+        // normalsize glyph. A scoped note inside a line keeps its body em.
+        self.composition.quad = if self.runs.iter().all(|r| r.points.is_some()) {
+            self.runs
+                .iter()
+                .filter_map(|r| r.points.map(|p| p.size * PT))
+                .reduce(f32::max)
+                .unwrap_or(pt)
+        } else {
+            pt
+        };
         self.composition.ink_metrics = true;
         self.composition.xe = font == "ipa";
         let ja_scale = if matches!(
@@ -282,7 +296,10 @@ impl Paragraph {
             index.push(self.runs.len());
             // Preserve local TeX size changes within the paragraph, e.g.
             // a scriptsize source note inside a normalsize item.
-            let pt = style.flow.map_or(pt, |f| f.run_size(r.size, pt));
+            let pt = r.points.map_or_else(
+                || style.flow.map_or(pt, |f| f.run_size(r.size, pt)),
+                |n| n.size * PT,
+            );
             let ja = pt * ja_scale;
             if !matches!(r.content, Content::Text) {
                 let size = if item && r.start == marker_len && matches!(r.content, Content::Glue(_))

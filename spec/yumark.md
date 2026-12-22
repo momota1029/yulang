@@ -386,6 +386,19 @@ TeX の移行では明示された文字サイズを先に反映する。組版�
 出典　2026-12-20 のユーザー決定（原寸、文字サイズ、フレームの分割と対応表、共通の呼び方）。
 核では既存の関数、文書引数、レコードと組版 effect を使う。寸法と再組版はホストが扱う。
 
+**枠と段組み〔実装済み、2026-12-23〕**
+
+`std::mark::beamer::theme` の `\block[定義]{本文}`、`\alertblock[注意]{本文}`、
+`\exampleblock[例]{本文}` は見出しと本文を順に組む。見出しの字級は文書の
+8・9・10・11・12 pt に対して順に 10・10・12・12・14.4 pt とする。
+`rounded_block` は見出しの文字色・背景色・本文の背景色を引数に取り、
+`[]` のときは本文の背景色の枠だけを描く。段組みの `\centering()` と
+`\raggedleft()` は段落前後に空きを加えず、次の段に持ち越さない。
+段内の作図も段の高さに含める。核では既存の句・段落と組版 effect を使う。
+
+出典　[標準テーマ](../lib/std/mark/beamer/theme.yu)、
+[段組みと行送り](../crates/yu-core/src/typeset/pdf/mixed/slides/tex/flow.rs)。
+
 **スライドへの画像の配置〔確定、2026-12-20〕**
 `\place(x=420, y=90, width=240, height=180, wrap=false){\image("図.png")}` は
 主原稿と同じフォルダの PNG または JPEG を配置する。紙面でのドロップでは
@@ -409,6 +422,21 @@ PDF と PPTX は画像を埋め込み、beamer はファイル名を参照する
 出典　[記号名の表](../crates/yu-syntax/src/yumark/math_symbols.rs)、
 [式への変換](../crates/yu-core/src/effect/nominal/syntax/yumark/math.rs)、
 [入出力の検査](../crates/yu-core/tests/script_rows/math.rs)。
+
+**文字サイズと段落冒頭の連番〔実装済み、2026-12-23〕**
+`std::mark::print` の `fontsize` は TeX ポイントで文字サイズを指定する。
+`leading` は段落全体を囲む場合の行送りで、省略すると文書の行送りを保つ。
+`small` 等の相対サイズと入れ子にでき、引数の終わりで外側のサイズに戻る。
+ホストはサイズを1〜128ポイント、明示した行送りを1〜256ポイントに制限する。
+
+`std::mark::js` の `step_heading` は表示名とカウンタ名を受け取り、参照名と
+見出しを取る関数を返す。本文の段落内で連番を更新し、見出しの色と太字を
+本文に引き継がない。`within="section"` または `within="chapter"` を指定すると
+その単位で番号を振り直す。いずれも既存の関数適用と組版効果を使う。
+
+出典　[文字の指定](../lib/std/mark/print.yu)、[和文の見出し](../lib/std/mark/js.yu)、
+[組版入力の検査](../crates/yu-core/examples/math_pdf/scene.rs)。
+和文の約物の空きは upTeX の `upjisr-h.tfm` と LuaTeX-ja の `jfm-ujis.lua` を参照。
 
 **PDFの図と数式索引〔実装済み、2026-12-23〕**
 ネイティブの `\image` と `\graphic` は、原稿と同じフォルダの1ページのPDFも受け付ける。
