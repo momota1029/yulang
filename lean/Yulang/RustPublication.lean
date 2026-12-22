@@ -81,7 +81,7 @@ private def Condition.rust : Condition → String
   | .markedSafe => "safe[id]"
   | .blockedEdge =>
     "group.iter().any(|&v| {\n" ++
-    "                edges[v].iter().any(|&w| {\n" ++
+    "                edges[v].as_ref().iter().any(|&w| {\n" ++
     "                    debug_assert!(index[w] <= id);\n" ++
     "                    !safe[index[w]]\n" ++
     "                })\n" ++
@@ -92,7 +92,7 @@ def source :=
   "// A self-edge reads the pending mark. Other edges read final bits.\n\n" ++
   "use super::Group;\n\n" ++
   "pub(super) fn publish(\n" ++
-  "    edges: &[Vec<usize>],\n" ++
+  "    edges: &[impl AsRef<[usize]>],\n" ++
   "    index: &[usize],\n" ++
   "    members: &[Group],\n" ++
   "    pending: impl Iterator<Item = usize>,\n" ++

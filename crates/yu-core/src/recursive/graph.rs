@@ -21,7 +21,10 @@ mod transpose;
 
 pub(crate) use transpose::transpose;
 
-pub(crate) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usize>) -> Components {
+pub(crate) fn partition(
+    edges: &[impl AsRef<[usize]>],
+    pending: impl Iterator<Item = usize>,
+) -> Components {
     let (offsets, rev) = transpose(edges);
     // Finish times in the transpose put dependencies first in pass two.
     let order = finish::finish(&offsets, &rev);
@@ -73,9 +76,17 @@ mod tests {
                     }
                 }
             }
+            let inline: Vec<smallvec::SmallVec<[usize; 2]>> = edges
+                .iter()
+                .map(|row| row.iter().copied().collect())
+                .collect();
             for pending in 0..8 {
                 let sites = || (0..3).filter(|i| pending & (1 << i) != 0);
                 let c = partition(&edges, sites());
+                let other = partition(&inline, sites());
+                assert_eq!(other.index, c.index);
+                assert_eq!(other.members, c.members);
+                assert_eq!(other.safe, c.safe);
                 for i in 0..3 {
                     assert_eq!(c.safe[c.index[i]], sites().all(|k| !path[i][k]));
                     for j in 0..3 {

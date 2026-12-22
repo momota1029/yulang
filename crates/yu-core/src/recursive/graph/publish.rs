@@ -4,7 +4,7 @@
 use super::Group;
 
 pub(super) fn publish(
-    edges: &[Vec<usize>],
+    edges: &[impl AsRef<[usize]>],
     index: &[usize],
     members: &[Group],
     pending: impl Iterator<Item = usize>,
@@ -20,7 +20,7 @@ pub(super) fn publish(
     for (id, group) in members.iter().enumerate() {
         if safe[id]
             && group.iter().any(|&v| {
-                edges[v].iter().any(|&w| {
+                edges[v].as_ref().iter().any(|&w| {
                     debug_assert!(index[w] <= id);
                     !safe[index[w]]
                 })

@@ -3,7 +3,7 @@
 
 use super::Group;
 
-pub(super) fn collect(edges: &[Vec<usize>], order: &[usize]) -> (Vec<usize>, Vec<Group>) {
+pub(super) fn collect(edges: &[impl AsRef<[usize]>], order: &[usize]) -> (Vec<usize>, Vec<Group>) {
     let n = edges.len();
     let mut index = vec![usize::MAX; n];
     let mut members = Vec::new();
@@ -18,7 +18,7 @@ pub(super) fn collect(edges: &[Vec<usize>], order: &[usize]) -> (Vec<usize>, Vec
         stack.push(v);
         while let Some(w) = stack.pop() {
             component.push(w);
-            for &dst in &edges[w] {
+            for &dst in edges[w].as_ref() {
                 if index[dst] == usize::MAX {
                     index[dst] = id;
                     stack.push(dst);

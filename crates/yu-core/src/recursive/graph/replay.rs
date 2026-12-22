@@ -40,7 +40,7 @@ pub(super) fn start() -> Option<Vec<usize>> {
 }
 
 pub(super) fn snapshot(
-    edges: &[Vec<usize>],
+    edges: &[impl AsRef<[usize]>],
     pending: Vec<usize>,
     offsets: Vec<usize>,
     sources: Vec<usize>,
@@ -49,7 +49,7 @@ pub(super) fn snapshot(
 ) {
     TRACE.with_borrow_mut(|t| {
         t.as_mut().unwrap().push(Turn {
-            edges: edges.to_vec(),
+            edges: edges.iter().map(|row| row.as_ref().to_vec()).collect(),
             pending,
             picks: None,
             report: Report {
@@ -160,7 +160,7 @@ fn replay_graph_and_method_waves() {
         resolved.plan().iter().map(|x| x.target).collect::<Vec<_>>(),
         [4, 2]
     );
-    super::partition(&[], std::iter::empty());
+    super::partition(&[] as &[Vec<usize>], std::iter::empty());
     super::partition(&[vec![0, 0]], [0, 0].into_iter());
     super::partition(
         &[vec![2, 1, 2, 1], vec![0], vec![], vec![3, 1], vec![]],
