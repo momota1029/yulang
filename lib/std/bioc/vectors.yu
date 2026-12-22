@@ -1,0 +1,89 @@
+// Integer run-length encoding. Store exclusive run ends for binary
+// search. Decoding is always explicit, even for very long constant runs.
+use std::bioc::{*, check_index, positions}
+use std::stats::*
+use std::stats::numeric::*
+
+pub struct integer_rle {
+    values:array int, lengths:array int, ends:array int, size:int
+} with:
+    pub x.run_id i = run_id i x
+    pub x.run_at i = run_at i x
+    pub x.window_runs start width = window_runs start width x
+    pub x.decode_runs = decode_runs x
+    pub x.sum_runs = sum_runs x
+
+pub rle(values: list int) = runs values (values.map: \_ -> 1)
+
+// Remove zero lengths and coalesce equal neighbours. Compute cumulative
+// endpoints only after normalisation so every endpoint is strictly larger.
+pub runs(values: list int, lengths: list int) =
+    my n = same_length values lengths
+    my $vs: list int = []
+    my $ls: list int = []
+    for i in 0..<n:
+        my size = lengths[i]
+        if size < 0: builtin::abort "bioc: negative run length"
+        if size > 0:
+            my j = (builtin::length $vs)-1
+            if j < 0 or not ($vs[j] == values[i]):
+                &vs = $vs+[values[i]]
+                &ls = $ls+[size]
+            else: &ls[j] = $ls[j]+size
+    my step (n,positions) k = (n+k,positions+[n+k])
+    my (size,ends) = $ls.fold (0,[]) step
+    integer_rle {values:[..($vs)], lengths:[..($ls)], ends:[..ends], size:size}
+
+// First position greater than the key (or equal for the lower bound).
+our integer_bound(upper: bool, key: int, sorted: list int) =
+    my n = builtin::length sorted
+    my $lo = 0
+    my $hi = n
+    for _ in 0..<n:
+        if $lo == $hi: last
+        my mid = builtin::int_div($lo+$hi,2)
+        if sorted[mid] < key or (upper and sorted[mid] == key): &lo = mid+1
+        else: &hi = mid
+    $lo
+
+pub run_id(i: int, x: integer_rle) =
+    check_index i x.size
+    integer_bound true i x.ends
+
+pub run_at i (x: integer_rle) = x.values[run_id i x]
+
+pub window_runs(start: int, width: int, x: integer_rle) =
+    my stop = start+width
+    if start < 0 or width < 0 or stop > x.size: builtin::abort "bioc: invalid run window"
+    if width == 0: runs [] []
+    else:
+        my left = run_id start x
+        my right = run_id (stop-1) x
+        my ids = (positions (right-left+1)).map: \j -> left+j
+        my clip i =
+            my lo = if i == left: start else: x.ends[i-1]
+            my hi = if i == right: stop else: x.ends[i]
+            hi-lo
+        runs (gather ids x.values) (ids.map clip)
+
+pub decode_runs(x: integer_rle) =
+    my append out i = (0..<x.lengths[i]).fold out: \acc _ -> acc+[x.values[i]]
+    (0..<builtin::length x.values).fold [] append
+
+pub sum_runs(x: integer_rle) =
+    (0..<builtin::length x.values).fold 0: \acc i -> acc+x.values[i]*x.lengths[i]
+
+// Each hit is a pair of zero-based positions. The source dimensions also
+// retain queries or subjects without any match.
+pub struct hits {
+    queries:array int, subjects:array int, nqueries:int, nsubjects:int
+} with:
+    pub h.query_counts = hit_counts h.nqueries h.queries
+    pub h.subject_counts = hit_counts h.nsubjects h.subjects
+    pub h.reverse_hits = hits {queries:h.subjects, subjects:h.queries,
+        nqueries:h.nsubjects, nsubjects:h.nqueries}
+
+my hit_counts n ids =
+    my $counts = (positions n).map: \_ -> 0
+    for i in ids: &counts[i] = $counts[i]+1
+    $counts

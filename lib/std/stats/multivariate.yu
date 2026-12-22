@@ -54,20 +54,11 @@ pub pca(rows: list (list float)) =
     if n < 2 or n < p: builtin::abort "stats: PCA needs at least two rows and rows >= columns"
     my columns = transpose rows
     my means = columns.map mean
-    my size a col = a+[maximum: (center col).map magnitude]
-    my scale = positive: maximum: columns.fold [] size
-    my append a j =
-        my col = (center columns[j]).map: \x -> x/scale
-        my eye = (0..<p).fold [] (\v i -> v+[if i == j: 1.0 else: 0.0])
-        a+col+eye
-    my flat = (0..<p).fold [] append
-    my result = orthogonalize n p flat
-    my mass a j =
-        my offset = j*(n+p)
-        my add s i = s+square(result[offset+i])
-        a+[(0..<n).fold 0.0 add]
-    my ss = (0..<p).fold [] mass
-    my ids = order: ss.map: \x -> -x
+    my svd = jacobi_columns: columns.map center
+    my ss = svd.squares
+    my scale = svd.scale
+    my ids = svd.indices
+    my result = svd.rotated
     my total = sum ss
     my ratios = ids.map: \j -> ss[j]/total
     my variances = ids.map: \j -> scale*(scale*(ss[j]/(n-1)))
@@ -87,6 +78,39 @@ pub project_pca fit (rows: list (list float)) =
         a+[fit.components.map coord]
     rows.fold matrix_start apply
 
+// Column vectors already have their requested origin and units. The
+// caller chooses the orientation with fewer columns to rotate. Return
+// the full spectrum so truncation never changes the denominator.
+our jacobi_columns columns = jacobi true columns
+
+// Permutation tests consume only the singular values. Leave off the
+// identity block and rotate just the observations on that path.
+our jacobi_spectrum columns =
+    my result = jacobi false columns
+    {squares:result.squares, indices:result.indices}
+
+my jacobi(vectors: bool, columns: list (list float)) =
+    my p = builtin::length columns
+    my n = builtin::length columns[0]
+    my stride = if vectors: n+p else: n
+    my size a col = a+[maximum: col.map magnitude]
+    my scale = positive: maximum: columns.fold [] size
+    my append a j =
+        my col = columns[j].map: \x -> x/scale
+        if not vectors: a+col
+        else:
+            my eye = (0..<p).fold [] (\v i -> v+[if i == j: 1.0 else: 0.0])
+            a+col+eye
+    my flat = (0..<p).fold [] append
+    my result = orthogonalize n p stride [..flat]
+    my mass a j =
+        my offset = j*stride
+        my add s i = s+square(result[offset+i])
+        a+[(0..<n).fold 0.0 add]
+    my ss = (0..<p).fold [] mass
+    my ids = order: ss.map: \x -> -x
+    {squares:ss, scale:scale, indices:ids, rotated:result}
+
 my rotation(n: int, a: int, b: int, xs: list float) =
     my step (xx,xy,yy) i =
         my x = xs[a+i]
@@ -103,8 +127,7 @@ my rotation(n: int, a: int, b: int, xs: list float) =
         my c = 1.0/root(1.0+t*t)
         (c,t*c)
 
-my orthogonalize(n: int, p: int, flat: list float) =
-    my stride = n+p
+my orthogonalize(n: int, p: int, stride: int, flat: array float) =
     my $xs = flat
     for sweep in 0..<64:
         my $changed = false

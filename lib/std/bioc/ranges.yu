@@ -1,0 +1,167 @@
+// Integer positions are never converted to floating point. Public ends are
+// inclusive. Internally a range consists of [start, start + width).
+use std::bioc::{*, paired_map}
+use std::bioc::vectors::{*, integer_bound}
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::order::{*, stable_order}
+
+pub struct integer_ranges {starts:array int, widths:array int} with:
+    pub x.range_ends = range_ends x
+    pub x.take_ranges ids = take_ranges ids x
+    pub x.shift_ranges offset = shift_ranges offset x
+    pub x.reduce_ranges = reduce_ranges x
+    pub x.disjoin_ranges = disjoin_ranges x
+    pub x.range_union y = range_union x y
+    pub x.intersect_ranges y = intersect_ranges x y
+    pub x.setdiff_ranges y = setdiff_ranges x y
+    pub x.gaps lo hi = gaps lo hi x
+    pub x.find_overlaps y = find_overlaps x y
+    pub x.count_overlaps y = count_overlaps x y
+    pub x.overlaps_any y = overlaps_any x y
+    pub x.coverage = coverage x
+    pub x.coverage_window lo width = coverage_window lo width x
+    pub x.weighted_coverage lo width weights = weighted_coverage lo width weights x
+
+pub iranges(starts: list int, widths: list int) =
+    my n = same_length starts widths
+    for w in widths:
+        if w < 0: builtin::abort "bioc: negative interval width"
+    integer_ranges {starts:[..starts], widths:[..widths]}
+
+pub ranges_from_ends starts ends =
+    iranges starts: paired_map (\a b -> b-a+1) starts ends
+
+my stops(x: integer_ranges) = paired_map (\a w -> a+w) x.starts x.widths
+pub range_ends x = (stops x).map: \b -> b-1
+pub take_ranges ids (x: integer_ranges) = iranges (gather ids x.starts) (gather ids x.widths)
+pub shift_ranges(offset: int, x: integer_ranges) = iranges (x.starts.map: \a -> a+offset) x.widths
+
+my larger(a: int, b: int) = if a > b: a else: b
+
+my integer_order(xs: list int) =
+    stable_order (builtin::length xs): \i j -> not (xs[j] < xs[i])
+
+my integer_sort xs = gather (integer_order xs) xs
+
+// A width-zero range hits exactly those intervals whose strict interior
+// contains the boundary. A zero-width subject at that same boundary was
+// subtracted from the end count but was not added to the start count.
+pub count_overlaps(query: integer_ranges, subject: integer_ranges) =
+    my left = integer_sort subject.starts
+    my right = integer_sort: stops subject
+    my zeros = integer_sort: select (subject.widths.map: \w -> w == 0) subject.starts
+    my count a w =
+        my n = integer_bound false (a+w) left - integer_bound true a right
+        if w > 0: n
+        else: n + integer_bound true a zeros - integer_bound false a zeros
+    paired_map count query.starts query.widths
+
+pub overlaps_any query subject = (count_overlaps query subject).map: \n -> n > 0
+
+// Start order and prefix maximum stops delimit the candidates. Return
+// pairs in query order, then in the subject's original order.
+pub find_overlaps(query: integer_ranges, subject: integer_ranges) =
+    my ids = integer_order subject.starts
+    my starts = gather ids subject.starts
+    my ends = gather ids (stops subject)
+    my prefix_max (top,out) b =
+        my new_top = if builtin::length out == 0: b else: larger top b
+        (new_top,out+[new_top])
+    my (_,high) = ends.fold (0,[]) prefix_max
+    my append (queries,subjects) i =
+        my a = query.starts[i]
+        my b = a+query.widths[i]
+        my lo = integer_bound true a high
+        my hi = integer_bound false b starts
+        my keep out j = if ends[j] > a: out+[ids[j]] else: out
+        my matches = integer_sort: (lo..<hi).fold [] keep
+        (queries+matches.map(\_ -> i),subjects+matches)
+    my (q,s) = (0..<builtin::length query.starts).fold ([],[]) append
+    hits {queries:[..q], subjects:[..s], nqueries:builtin::length query.starts,
+          nsubjects:builtin::length subject.starts}
+
+// Merge overlaps and adjacent intervals. Isolated empty ranges survive
+// reduction but do not contribute any points to set operations.
+pub reduce_ranges(x: integer_ranges) =
+    my ids = integer_order x.starts
+    my n = builtin::length ids
+    if n == 0: iranges [] []
+    else:
+        my $starts: list int = []
+        my $widths: list int = []
+        my $a = x.starts[ids[0]]
+        my $b = $a
+        for i in ids:
+            my start = x.starts[i]
+            if start > $b:
+                &starts = $starts+[$a]
+                &widths = $widths+[$b-$a]
+                &a = start
+            &b = larger $b (start+x.widths[i])
+        iranges ($starts+[$a]) ($widths+[$b-$a])
+
+my join_ranges(x: integer_ranges, y: integer_ranges) =
+    iranges (x.starts+y.starts) (x.widths+y.widths)
+
+my nonempty_ranges(x: integer_ranges) =
+    my mask = x.widths.map: \w -> w > 0
+    iranges (select mask x.starts) (select mask x.widths)
+
+pub range_union x y = reduce_ranges: nonempty_ranges: join_ranges x y
+
+// Visit every nonempty segment once. A start adds its weight and the
+// exclusive stop subtracts it. Coincident endpoints take effect together.
+my sweep f init (x: integer_ranges) (weights: list int) =
+    my n = same_length x.starts weights
+    my events = [..x.starts,..stops x]
+    my ids = integer_order events
+    my step (state,previous,total) i =
+        my p = events[i]
+        my out = if p > previous: f state previous p total else: state
+        my delta = if i < n: weights[i] else: -weights[i-n]
+        (out,p,total+delta)
+    if n == 0: init
+    else:
+        my (out,_,_) = ids.fold (init,events[ids[0]],0) step
+        out
+
+my weights_for(x: integer_ranges, w: int) = x.starts.map: \_ -> w
+
+my parts accept x weights =
+    my add (starts,widths) a b value =
+        if accept value: (starts+[a],widths+[b-a])
+        else: (starts,widths)
+    my (starts,widths) = sweep add ([],[]) x weights
+    iranges starts widths
+
+pub disjoin_ranges x = parts (\v -> v > 0) x (weights_for x 1)
+
+// After reduction, membership of either operand is a single bit.
+my set_parts keep x y =
+    my left = reduce_ranges: nonempty_ranges x
+    my right = reduce_ranges: nonempty_ranges y
+    my weights = weights_for left 1 + weights_for right 2
+    reduce_ranges: parts keep (join_ranges left right) weights
+
+pub intersect_ranges x y = set_parts (\v -> v == 3) x y
+pub setdiff_ranges x y = set_parts (\v -> v == 1) x y
+
+pub gaps(lo: int, hi: int, x) = setdiff_ranges (ranges_from_ends [lo] [hi]) x
+
+// Coverage counts positions 1..max(end), matching IRanges. A window
+// can begin at any integer. Endpoints of the zero-weight window ensure
+// leading and trailing zero runs without expanding the coordinate space.
+pub coverage x =
+    my high = (range_ends x).fold 0 larger
+    coverage_window 1 high x
+
+pub coverage_window lo width x = weighted_coverage lo width (weights_for x 1) x
+
+pub weighted_coverage(lo: int, width: int, weights: list int, x: integer_ranges) =
+    my window = iranges [lo] [width]
+    my add (values,lengths) a b total =
+        if a < lo or b > lo+width: (values,lengths)
+        else: (values+[total],lengths+[b-a])
+    my (values,lengths) = sweep add ([],[]) (join_ranges x window) (weights+[0])
+    runs values lengths

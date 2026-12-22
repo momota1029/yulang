@@ -14,6 +14,8 @@ mod arima;
 mod bayes;
 #[path = "script_stats/bayes_lm.rs"]
 mod bayes_lm;
+#[path = "script_stats/bioc.rs"]
+mod bioc;
 #[path = "script_stats/categorical.rs"]
 mod categorical;
 #[path = "script_stats/causal.rs"]

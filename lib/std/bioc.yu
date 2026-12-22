@@ -1,0 +1,194 @@
+// Rows are features, columns are samples. Annotation rows carry their
+// own key in column zero. No string is parsed as a selector or formula.
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::table::{*, check_table}
+use std::stats::frame::*
+use std::stats::group::*
+use std::stats::multivariate::{*, matrix_dimensions}
+
+pub struct summarized_experiment {
+    row_data:list (list str), col_data:list (list str), assays:array (array (array float))
+} with:
+    pub e.as_experiment = e
+    pub e.with_row_data table = with_row_data table e
+    pub e.with_col_data table = with_col_data table e
+    pub e.add_assay values = add_assay values e
+    pub e.with_assay_at i values = with_assay_at i values e
+    pub e.select_assays ids = select_assays ids e
+    pub e.subset_experiment rows cols = subset_experiment rows cols e
+    pub e.take_features rows = take_features rows e
+    pub e.take_samples cols = take_samples cols e
+    pub e.align_features ids = align_features ids e
+    pub e.align_samples ids = align_samples ids e
+    pub e.combine_features other = combine_features e other
+    pub e.combine_samples other = combine_samples e other
+
+// A wrapper only needs to expose its main experiment. Algorithms that
+// change its axes stay on the enclosing type so they can update side data.
+pub role Assays 'e:
+    pub e.row_ids = row_ids e
+    pub e.col_ids = col_ids e
+    pub e.assay_at index = assay_at index e
+    pub e.assay_array_at index = assay_array_at index e
+    pub e.experiment_size = experiment_size e
+impl Assays 'e
+
+pub experiment_assays(row_data: list (list str), col_data: list (list str),
+                      assays: array (array (array float))) =
+    my nr = builtin::length: annotation_ids row_data
+    my nc = builtin::length: annotation_ids col_data
+    if builtin::length assays == 0: builtin::abort "bioc: missing assay"
+    for values in assays: check_assay nr nc values
+    summarized_experiment {row_data:row_data, col_data:col_data, assays:assays}
+
+pub experiment row_data col_data values = experiment_assays row_data col_data [assay_array values]
+
+// Materialize each row at the input boundary. The inner array kind
+// cannot be inferred from an arbitrary list of concatenated rows.
+pub assay_array(values): array (array float) =
+    [..values.map: \row -> [..row]]
+
+pub summarized rows cols values = experiment (id_table rows) (id_table cols) values
+
+pub array_experiment(values: array (array float)) =
+    my nr = builtin::length values
+    if nr == 0: builtin::abort "bioc: no features"
+    my nc = builtin::length values[0]
+    experiment_assays (id_table: axis_ids nr) (id_table: axis_ids nc) [values]
+
+pub matrix_experiment values =
+    my (nr,nc) = matrix_dimensions values
+    summarized (axis_ids nr) (axis_ids nc) values
+
+// The first column contains feature IDs. The other headers are sample
+// IDs. Require actual numbers throughout the rectangular data block.
+pub experiment_table(table: list (list str)) =
+    check_table table
+    my columns = positions: (builtin::length table[0])-1
+    if builtin::length columns == 0: builtin::abort "bioc: no measurement columns"
+    my ids = columns.map: \j -> table[0][j+1]
+    my values = columns.map: \j -> required_column_at (j+1) table
+    my rows = column_at 0 table
+    my row i = values.map: \col -> col[i]
+    summarized rows ids: (positions: builtin::length rows).map row
+
+pub row_ids e = column_at 0 e.as_experiment.row_data
+pub col_ids e = column_at 0 e.as_experiment.col_data
+
+pub experiment_size e =
+    my x: summarized_experiment = e.as_experiment
+    {features:(builtin::length x.row_data)-1, samples:(builtin::length x.col_data)-1,
+     assays:builtin::length x.assays}
+
+pub assay_array_at(index: int, e) =
+    my x: summarized_experiment = e.as_experiment
+    check_index index: builtin::length x.assays
+    x.assays[index]
+
+// std::stats consumes list (list float). Rebuild just the outer array
+// with a list view of each row, respecting element invariance (§4b.1).
+pub assay_at(index: int, e): array (list float) = [..assay_array_at index e]
+
+pub with_row_data table (e: summarized_experiment) =
+    experiment_assays (align_table (row_ids e) table) e.col_data e.assays
+
+pub with_col_data table (e: summarized_experiment) =
+    experiment_assays e.row_data (align_table (col_ids e) table) e.assays
+
+pub add_assay values (e: summarized_experiment) =
+    experiment_assays e.row_data e.col_data [..e.assays, assay_array values]
+
+pub with_assay_at i values (e: summarized_experiment) =
+    check_index i: builtin::length e.assays
+    my $layers = e.assays
+    &layers[i] = assay_array values
+    experiment_assays e.row_data e.col_data $layers
+
+pub select_assays ids (e: summarized_experiment) =
+    experiment_assays e.row_data e.col_data [..gather ids e.assays]
+
+pub subset_experiment(rows: list int, cols: list int, e: summarized_experiment) =
+    my rd = take_rows rows e.row_data
+    my cd = take_rows cols e.col_data
+    my subset a =
+        my selected i = [..gather cols a[i]]
+        [..rows.map selected]
+    experiment_assays rd cd [..e.assays.map subset]
+
+pub take_features rows (e: summarized_experiment) =
+    my subset a = [..gather rows a]
+    experiment_assays (take_rows rows e.row_data) e.col_data [..e.assays.map subset]
+
+pub take_samples cols (e: summarized_experiment) =
+    my subset a = [..a.map: \row -> [..gather cols row]]
+    experiment_assays e.row_data (take_rows cols e.col_data) [..e.assays.map subset]
+
+pub align_features ids e = take_features (permutation_to ids (row_ids e)) e
+pub align_samples ids e = take_samples (permutation_to ids (col_ids e)) e
+
+// Match the shared axis by key and require agreement of its annotations.
+// Assay slots have positional identity throughout.
+pub combine_samples(left: summarized_experiment, right: summarized_experiment) =
+    my other = align_features (row_ids left) right
+    check_shared (flatten left.row_data) (flatten other.row_data)
+    my labels = append_tables left.col_data other.col_data
+    my merge a b = [..paired_map (\x y -> [..x,..y]) a b]
+    experiment_assays left.row_data labels [..paired_map merge left.assays other.assays]
+
+pub combine_features(left: summarized_experiment, right: summarized_experiment) =
+    my other = align_samples (col_ids left) right
+    check_shared (flatten left.col_data) (flatten other.col_data)
+    my labels = append_tables left.row_data other.row_data
+    my merge a b = [..a,..b]
+    experiment_assays labels left.col_data [..paired_map merge left.assays other.assays]
+
+my append_tables a b =
+    check_shared a[0] b[0]
+    a + data_rows b
+
+my check_shared(a: list str, b: list str) =
+    my n = same_length a b
+    for i in 0..<n:
+        if not (a[i] == b[i]): builtin::abort "bioc: incompatible annotations"
+
+our paired_map f a b =
+    my n = same_length a b
+    (positions n).map: \i -> f a[i] b[i]
+
+our positions(n: int) = (0..<n).fold []: \a i -> a+[i]
+our axis_ids n = (positions n).map: \i -> "%{i}"
+our id_table(ids: list str) = [["id"]] + ids.map(\id -> [id])
+
+our flatten rows = rows.fold []: \out row -> out+row
+
+our check_index(i: int, n: int) =
+    if i < 0 or not (i < n): builtin::abort "bioc: index out of bounds"
+
+our check_assay(nr: int, nc: int, values) =
+    if not (builtin::length values == nr): builtin::abort "bioc: wrong feature count"
+    for row in values:
+        if not (builtin::length row == nc): builtin::abort "bioc: wrong sample count"
+        check_values row
+
+our unique_ids(ids: list str) =
+    for id in ids:
+        if id == "": builtin::abort "bioc: empty identifier"
+    if not (builtin::length (factor ids).levels == builtin::length ids):
+        builtin::abort "bioc: duplicate identifier"
+    ids
+
+our annotation_ids table = unique_ids: column_at 0 table
+
+our locate_ids wanted ids =
+    my indices = match_keys ids wanted
+    for i in indices:
+        if i < 0: builtin::abort "bioc: unknown identifier"
+    indices
+
+our permutation_to wanted ids =
+    if not (builtin::length wanted == builtin::length ids):
+        builtin::abort "bioc: different identifier sets"
+    locate_ids (unique_ids wanted) (unique_ids ids)
+
+our align_table ids table = take_rows (permutation_to ids (annotation_ids table)) table

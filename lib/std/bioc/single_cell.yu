@@ -1,0 +1,66 @@
+// The columns of main and each alternative refer to the same samples.
+// Each reduced representation uses that axis on its rows.
+use std::bioc::{*, check_index, permutation_to}
+use std::stats::*
+use std::stats::multivariate::{*, matrix_dimensions}
+
+pub struct single_cell_experiment {
+    main:summarized_experiment, reductions:array (array (array float)),
+    alternatives:array summarized_experiment
+} with:
+    pub s.as_experiment = s.main
+    pub s.reduced_dim_at index = reduced_dim_at index s
+    pub s.add_reduced_dim ids values = add_reduced_dim ids values s
+    pub s.add_pca fit = add_pca fit s
+    pub s.alt_exp_at index = alt_exp_at index s
+    pub s.add_alt_exp e = add_alt_exp e s
+    pub s.swap_alt_exp index = swap_alt_exp index s
+    pub s.select_cells ids = select_cells ids s
+    pub s.select_main_features ids = select_main_features ids s
+    pub s.subset_cells rows cols = subset_cells rows cols s
+
+pub single_cell(main: summarized_experiment) =
+    single_cell_experiment {main:main, reductions:[], alternatives:[]}
+
+pub reduced_dim_at(index: int, s: single_cell_experiment): array (list float) =
+    check_index index: builtin::length s.reductions
+    [..s.reductions[index]]
+
+pub add_reduced_dim(ids: list str, values: list (list float), s: single_cell_experiment) =
+    my (n,_) = matrix_dimensions values
+    if not (n == builtin::length ids): builtin::abort "bioc: wrong coordinate count"
+    my index = permutation_to (col_ids s) ids
+    my aligned = assay_array: gather index values
+    single_cell_experiment {main:s.main, reductions:[..s.reductions,aligned],
+        alternatives:s.alternatives}
+
+pub add_pca fit s = add_reduced_dim fit.yvars fit.rotated s
+
+pub alt_exp_at(index: int, s: single_cell_experiment) =
+    check_index index: builtin::length s.alternatives
+    s.alternatives[index]
+
+pub add_alt_exp(e: summarized_experiment, s: single_cell_experiment) =
+    my aligned = align_samples (col_ids s) e
+    single_cell_experiment {main:s.main, reductions:s.reductions,
+        alternatives:[..s.alternatives,aligned]}
+
+// Preserve the original main annotations by swapping the whole object.
+pub swap_alt_exp(index: int, s: single_cell_experiment) =
+    my next_main = alt_exp_at index s
+    my $alts = s.alternatives
+    &alts[index] = s.main
+    single_cell_experiment {main:next_main, reductions:s.reductions, alternatives:$alts}
+
+pub select_cells(ids: list int, s: single_cell_experiment) =
+    my main = take_samples ids s.main
+    my take matrix = [..gather ids matrix]
+    my reduced = s.reductions.map take
+    my others = s.alternatives.map: take_samples ids
+    single_cell_experiment {main:main, reductions:[..reduced], alternatives:[..others]}
+
+pub select_main_features(ids: list int, s: single_cell_experiment) =
+    single_cell_experiment {main:take_features ids s.main, reductions:s.reductions,
+        alternatives:s.alternatives}
+
+pub subset_cells rows cols s = select_cells cols: select_main_features rows s

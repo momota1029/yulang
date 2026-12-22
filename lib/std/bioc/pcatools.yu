@@ -1,0 +1,403 @@
+// PCAtools convention: features by samples, percentages of total variance,
+// sample scores by component and retained features by component.
+use std::bioc::{*, positions, locate_ids, check_index, paired_map}
+use std::stats::*
+use std::stats::frame::*
+use std::stats::table::{*, indexed_names}
+use std::stats::missing::*
+use std::stats::infer::*
+use std::stats::adjust::*
+use std::stats::sample::*
+use std::stats::numeric::*
+use std::stats::multivariate::{*, matrix_dimensions, jacobi_columns, jacobi_spectrum}
+use std::stats::matrix::{*, inner}
+use std::stats::order::{*, quantile_index}
+
+pub struct pca_result {
+    rotated:array (list float), loadings:array (list float), variance:array float, sdev:array float,
+    kept:list int, xvars:list str, yvars:list str, components:list str,
+    feature_data:list (list str), metadata:list (list str),
+    origins:list float, offsets:list float, scales:list float
+} with:
+    pub fit.get_components ids = get_components ids fit
+    pub fit.get_vars ids = get_vars ids fit
+    pub fit.get_loadings ids = get_loadings ids fit
+    pub fit.get_scores ids = get_scores ids fit
+    pub fit.project_assay index e = project_assay index e fit
+    pub fit.reconstruct = reconstruct_pca fit
+    pub fit.cumulative_variance = cumulative_variance fit
+    pub fit.eigenvalues = fit.sdev.map square
+    pub fit.scree_data = scree_data fit
+    pub fit.elbow = find_elbow_point fit.variance
+    pub fit.choose_marchenko_pastur noise = choose_marchenko_pastur noise fit
+    pub fit.choose_gavish_donoho noise = choose_gavish_donoho noise fit
+    pub fit.top_loadings component n = top_loadings component n fit
+    pub fit.eigencor components fields = eigencor components fields fit
+    pub fit.eigencor_by test adjust components fields = eigencor_by test adjust components fields fit
+    pub fit.biplot_data x y n = biplot_data x y n fit
+    pub fit.pairs_data ids = pairs_data ids fit
+
+pub pca_tools({center=true, scale=false, rank=nil, remove_var=nil, transposed=false},
+              values: list (list float)) =
+    my data = if transposed: transpose values else: values
+    fit_assay center scale rank remove_var 0: matrix_experiment data
+
+pub pca_array({center=true, scale=false, rank=nil, remove_var=nil}, values: array (array float)) =
+    fit_assay center scale rank remove_var 0: array_experiment values
+
+pub assay_pca({center=true, scale=false, rank=nil, remove_var=nil}, index: int, e) =
+    fit_assay center scale rank remove_var index e.as_experiment
+
+pub role PrincipalComponents 'e:
+    pub e.assay_pca index = assay_pca(index,e)
+    pub e.pca_tools = pca_tools(e)
+impl PrincipalComponents 'e
+
+pub get_components ids (fit: pca_result) = gather ids fit.components
+pub get_vars ids (fit: pca_result) = gather ids fit.variance
+pub get_loadings ids (fit: pca_result) = fit.loadings.map: gather ids
+pub get_scores ids (fit: pca_result) = fit.rotated.map: gather ids
+
+pub cumulative_variance(fit: pca_result) =
+    my step (a,out) v = (a+v,out+[a+v])
+    my (_,ys) = fit.variance.fold (0.0,[]) step
+    ys
+
+pub top_loadings(component: int, n: int, fit: pca_result) =
+    check_index component: builtin::length fit.components
+    if n < 1 or n > builtin::length fit.xvars: builtin::abort "bioc: invalid loading count"
+    my xs = fit.loadings.map: \row -> row[component]
+    my sorted_ids = order: xs.map: \x -> -magnitude x
+    my ids = gather (positions n) sorted_ids
+    {indices:gather ids fit.kept, names:gather ids fit.xvars, values:gather ids xs}
+
+// New columns may arrive with features reordered, or with extra rows.
+// Only the fitted origins, offsets, scales and loadings are used.
+pub project_assay index e (fit: pca_result) =
+    my ids = locate_ids fit.xvars (row_ids e)
+    my rows = gather ids (assay_at index e)
+    my apply i =
+        rows[i].map: \x -> ((x-fit.origins[i])-fit.offsets[i])/fit.scales[i]
+    my standardized = (positions: builtin::length ids).map apply
+    if (experiment_size e).samples == 0: []
+    else: matmul (transpose standardized) fit.loadings
+
+pub reconstruct_pca(fit: pca_result) =
+    my rows = matmul fit.loadings (transpose fit.rotated)
+    my undo i = rows[i].map: \x -> fit.origins[i]+(fit.offsets[i]+fit.scales[i]*x)
+    my values = (positions: builtin::length rows).map undo
+    experiment fit.feature_data fit.metadata values
+
+our fit_assay centered scaled rank_limit remove_var index (e: summarized_experiment) =
+    my rows = assay_at index e
+    my (_,n) = matrix_dimensions rows
+    if n < 2: builtin::abort "bioc: PCA requires at least two samples"
+    my kept = keep_features centered remove_var rows
+    my p = builtin::length kept
+    my max_rank = if p < n: p else: n
+    my k = case rank_limit:
+        nil -> max_rank
+        just k -> k
+    if k < 1 or k > max_rank: builtin::abort "bioc: invalid PCA rank"
+    my work = prepare centered scaled (gather kept rows)
+    my fit = principal_axes k work.values
+    my names = (positions k).map: \j -> "PC%{j+1}"
+    pca_result {rotated:fit.scores, loadings:fit.loadings, variance:[..fit.percent], sdev:[..fit.sdev],
+        kept:kept, xvars:gather kept (row_ids e), yvars:col_ids e, components:names,
+        feature_data:take_rows kept e.row_data, metadata:e.col_data,
+        origins:work.origins, offsets:work.offsets, scales:work.scales}
+
+// With remove_var absent preserve source order. Explicit zero requests
+// a stable descending variance order. Keep at least one feature.
+my keep_features centered fraction (rows: list (list float)) =
+    my f = builtin::length rows
+    case fraction:
+        nil -> positions f
+        just p ->
+            my (count,_) = quantile_index (1.0-probability p) (f+1)
+            my k = if count < 1: 1 else: count
+            my spread row = if centered: sd row else: rms row
+            my ids = order: rows.map: \row -> -spread row
+            gather (positions k) ids
+
+my rms(xs: list float) =
+    my size = maximum: xs.map magnitude
+    if size == 0.0: 0.0
+    else:
+        my ss = sum: xs.map: \x -> square: x/size
+        size*root(ss/((builtin::length xs)-1))
+
+// Split the center to avoid rounding off a small shift from a large
+// common baseline. Keep both pieces for out-of-sample predictions.
+my prepare centered scaled (rows: list (list float)) =
+    my add (origins,offsets,scales,values) row =
+        my base = if centered: row[0] else: 0.0
+        my delta = row.map: \x -> x-base
+        my ok = delta.fold true: \a x -> a and finite x
+        my origin = if ok: base else: 0.0
+        my ds = if ok: delta else: row
+        my offset = if centered: mean ds else: 0.0
+        my xs = ds.map: \x -> x-offset
+        my s = if scaled: rms xs else: 1.0
+        if s == 0.0: builtin::abort "bioc: cannot scale a constant feature"
+        check_values [s]
+        my zs = xs.map: \x -> x/s
+        check_values zs
+        (origins+[origin],offsets+[offset],scales+[s],values+[zs])
+    my empty: list (list float) = []
+    my (origins,offsets,scales,values) = rows.fold ([],[],[],empty) add
+    {origins:origins, offsets:offsets, scales:scales, values:values}
+
+// Rotate the smaller axis. In particular, avoid a features-by-features
+// identity matrix when the number of features far exceeds the samples.
+my principal_axes(k: int, rows: list (list float)) =
+    my p = builtin::length rows
+    my n = builtin::length rows[0]
+    my by_sample = p > n
+    my columns = if by_sample: transpose rows else: rows
+    my svd = jacobi_columns columns
+    my ids = gather (positions k) svd.indices
+    my percent = variance_shares ids svd.squares
+    my sdev = ids.map: \j -> svd.scale*root(svd.squares[j]/(n-1))
+    check_values sdev
+    my features = positions p
+    my samples = positions n
+    // The lower block stores the rotation matrix. Whichever side
+    // was smaller, both factors are available after the same sweep.
+    my axis (axes,coordinates) j =
+        my base = (n+p)*j
+        my norm = root svd.squares[j]
+        my null_axis = svd.squares[j] < 1.0e-28
+        my raw =
+            if not by_sample: features.map: \i -> svd.rotated[base+n+i]
+            else if null_axis: complement features axes
+            else: features.map: \i -> svd.rotated[base+i]/norm
+        my pivot a x = if magnitude x > magnitude a: x else: a
+        my sign = if raw.fold 0.0 pivot < 0.0: -1.0 else: 1.0
+        my loading = raw.map: \x -> sign*x
+        my direct i = sign*svd.scale*svd.rotated[base+i]
+        my dual i = sign*svd.scale*(norm*svd.rotated[base+p+i])
+        my score =
+            if not by_sample: samples.map direct
+            else if null_axis: columns.map: \col -> inner col loading
+            else: samples.map dual
+        (axes+[loading],coordinates+[score])
+    my empty: list (list float) = []
+    my (axes,coords) = ids.fold (empty,empty) axis
+    {scores:array_rows coords, loadings:array_rows axes, percent:percent, sdev:sdev}
+
+// Keep the outer array and expose each materialized row through its
+// list view so that std::stats accepts the whole matrix directly.
+my array_rows(columns: list (list float)): array (list float) =
+    my (_,n) = matrix_dimensions columns
+    my row i = [..columns.map: \col -> col[i]]
+    [..(positions n).map row]
+
+my variance_shares ids squares =
+    my total = sum squares
+    ids.map: \j -> 100.0*(squares[j]/total)
+
+// A zero singular value cannot define a loading by division. Project
+// the least represented coordinate twice to complete an orthonormal basis.
+my complement(ids: list int, axes: list (list float)) =
+    my represented i = axes.fold 0.0: \s axis -> s+square(axis[i])
+    my least (best,mass) i =
+        my s = represented i
+        if s < mass: (i,s) else: (best,mass)
+    my (j,_) = ids.fold (0,2.0) least
+    my unit = ids.map: \i -> if i == j: 1.0 else: 0.0
+    my remove v axis =
+        my t = inner v axis
+        paired_map (\x y -> x-t*y) v axis
+    my residual = axes.fold (axes.fold unit remove) remove
+    my norm = root: positive: inner residual residual
+    residual.map: \x -> x/norm
+
+// Preserve the denominator for truncated fits. Component selectors
+// are zero-based, but rules that answer "how many?" return counts.
+pub scree_data(fit: pca_result) =
+    {components:fit.components, percent:fit.variance, cumulative:cumulative_variance fit,
+     eigenvalues:fit.eigenvalues, elbow:find_elbow_point fit.variance}
+
+pub find_elbow_point(variance: list float) =
+    my n = builtin::length variance
+    if n == 0: builtin::abort "bioc: empty scree curve"
+    check_values variance
+    for i in 0..<n:
+        if variance[i] < 0.0 or (i > 0 and variance[i] > variance[i-1]):
+            builtin::abort "bioc: need decreasing nonnegative variances"
+    if n < 3: n
+    else:
+        // PCAtools combines the two projected coordinate magnitudes
+        // in quadrature. Its elbow must lie below the reference line.
+        my span = variance[0]-variance[n-1]
+        my unit = maximum [1.0,span]
+        my dx = (n-1)/unit
+        my dy = span/unit
+        my norm = root: square dx + square dy
+        my u = dx/norm
+        my v = dy/norm
+        my score (best,distance) i =
+            my x = i/unit
+            my y = (variance[0]-variance[i])/unit
+            my length = root: square(x*u)+square(y*v)
+            my a = u*length-x
+            my b = y-v*length
+            my d = a*a+b*b
+            if a > 0.0 and b > 0.0 and d > distance: (i+1,d) else: (best,distance)
+        my (count,_) = (1..<(n-1)).fold (n,0.0) score
+        count
+
+// The noise input and cutoff are variances in the fitted units.
+// Neither is a percentage or a singular value.
+pub choose_marchenko_pastur noise (fit: pca_result) =
+    my p = builtin::length fit.xvars
+    my n = builtin::length fit.yvars
+    my edge = 1.0+root(1.0*p/(n-1))
+    above_noise (square(edge)*positive(noise)) fit
+
+pub choose_gavish_donoho noise (fit: pca_result) =
+    my p = builtin::length fit.xvars
+    my n = builtin::length fit.yvars
+    my large = if p > n: p else: n
+    my ratio = if p > n: 1.0*n/p else: 1.0*p/n
+    my t = 1.0+ratio
+    my multiplier = 2.0*t+8.0*ratio/(t+root(t*t+12.0*ratio))
+    above_noise (multiplier*positive(noise)*(1.0*large/(n-1))) fit
+
+my above_noise limit (fit: pca_result) =
+    check_values [limit]
+    my variances = fit.eigenvalues
+    check_values variances
+    my count = variances.fold 0: \n x -> if x > limit: n+1 else: n
+    {n:if count == 0: 1 else: count, limit:limit}
+
+// Component rows, permutation columns. Stop at the first component
+// whose exceedance fraction is strictly greater than the threshold.
+pub parallel_selection(threshold: float, observed: list float, permuted: list (list float)) =
+    my cutoff = probability threshold
+    my (k,n) = matrix_dimensions permuted
+    if not (builtin::length observed == k): builtin::abort "bioc: permutation rank mismatch"
+    check_values observed
+    my exceed i =
+        my count = permuted[i].fold 0: \s x -> if x < observed[i]: s else: s+1
+        (1.0*count)/n
+    my fractions = (positions k).map exceed
+    my $count = 0
+    for x in fractions:
+        if x > cutoff: last
+        &count = $count+1
+    {n:$count, proportions:fractions}
+
+pub parallel_pca({center=true, scale=false, rank=nil, remove_var=nil, threshold=0.1},
+                 seed: int, iterations: int, values: list (list float)) =
+    run_parallel_pca center scale rank remove_var threshold seed iterations 0: matrix_experiment values
+
+pub parallel_assay_pca({center=true, scale=false, rank=nil, remove_var=nil, threshold=0.1},
+                       seed: int, iterations: int, index: int, e) =
+    run_parallel_pca center scale rank remove_var threshold seed iterations index e.as_experiment
+
+my run_parallel_pca centered scaled rank_limit fraction threshold seed iterations index e =
+    if iterations < 1: builtin::abort "bioc: need positive iteration count"
+    my cutoff = probability threshold
+    my original = fit_assay centered scaled rank_limit fraction index e
+    my k = builtin::length original.components
+    my rows = assay_at index e
+    my empty: list (list float) = []
+    my permute (state,out) row =
+        my draw = shuffle state row
+        (draw.seed,out+[draw.values])
+    my trial (state,out) _ =
+        my (s,shuffled) = rows.fold (state,empty) permute
+        // Only the spectrum is needed for a trial. Reuse the validated
+        // dimensions and skip annotations, rotations of the identity,
+        // loadings and score matrices.
+        my kept = keep_features centered fraction shuffled
+        my work = prepare centered scaled (gather kept shuffled)
+        my by_sample = builtin::length kept > builtin::length rows[0]
+        my columns = if by_sample: transpose work.values else: work.values
+        my spectrum = jacobi_spectrum columns
+        my ids = gather (positions k) spectrum.indices
+        (s,out+[variance_shares ids spectrum.squares])
+    my (last_seed,samples) = (0..<iterations).fold (seed,empty) trial
+    my permuted = array_rows samples
+    my choice = parallel_selection cutoff original.variance permuted
+    {n:choice.n, proportions:choice.proportions, original:original, permuted:permuted, seed:last_seed}
+
+// Plot inputs keep original positions as well as labels. An individual
+// feature has one arrow, chosen by length in the requested plane.
+pub biplot_data(x: int, y: int, n: int, fit: pca_result) =
+    if x == y: builtin::abort "bioc: choose two distinct components"
+    if n < 0 or n > builtin::length fit.xvars: builtin::abort "bioc: invalid loading count"
+    my scores = get_scores [x,y] fit
+    my arrows = get_loadings [x,y] fit
+    my lengths = arrows.map: \v -> -(v[0]*v[0]+v[1]*v[1])
+    my ids = gather (positions n) (order lengths)
+    {x:scores.map(\v -> v[0]), y:scores.map(\v -> v[1]), samples:fit.yvars,
+     components:get_components [x,y] fit, percent:get_vars [x,y] fit,
+     arrows:gather ids arrows, features:gather ids fit.xvars, indices:gather ids fit.kept}
+
+pub pairs_data(ids: list int, fit: pca_result) =
+    my k = builtin::length ids
+    if k < 2: builtin::abort "bioc: pairs need at least two components"
+    my names = get_components ids fit
+    my columns = transpose: get_scores ids fit
+    my $pairs: list (int,int) = []
+    for i in 1..<k:
+        for j in 0..<i:
+            if ids[i] == ids[j]: builtin::abort "bioc: repeated component"
+            &pairs = $pairs+[(j,i)]
+    {components:names, samples:fit.yvars, percent:get_vars ids fit, columns:columns, pairs:$pairs}
+
+// Rows are components, columns are numeric annotations. All present
+// tests form one adjustment family. Undefined cells keep an explicit
+// mask and never enter the multiple testing correction.
+pub struct eigen_correlations {
+    components:list str, fields:list str, n:list (list int), present:list (list bool),
+    estimates:list (list float), p_values:list (list float), adjusted:list (list float)
+} with:
+    pub table.estimate i j =
+        if table.present[i][j]: just table.estimates[i][j] else: nil
+
+pub eigencor components fields fit =
+    eigencor_by pearson_test benjamini_hochberg components fields fit
+
+pub eigencor_by test adjust (components: list int) (fields: list int) (fit: pca_result) =
+    my labels = get_components components fit
+    my k = builtin::length components
+    my p = builtin::length fields
+    if k == 0 or p == 0: builtin::abort "bioc: need components and metadata"
+    my names = indexed_names fields fit.metadata
+    my block = numeric_columns_at fields fit.metadata
+    my scores = transpose: get_scores components fit
+    my $ns = (positions (k*p)).map: \_ -> 0
+    my $present = (positions (k*p)).map: \_ -> false
+    my $rs = (positions (k*p)).map: \_ -> 0.0
+    my $ps = $rs
+    my $available: list int = []
+    for i in 0..<k:
+        for j in 0..<p:
+            my pos = i*p+j
+            my xs = select block.masks[j] scores[i]
+            my ys = select block.masks[j] block.columns[j]
+            my count = builtin::length xs
+            &ns[pos] = count
+            if count < 3 or fit.sdev[components[i]] < 1.0e-14*fit.sdev[0]: next
+            if span xs == 0.0 or span ys == 0.0: next
+            my result = test xs ys
+            if not finite result.estimate or magnitude result.estimate > 1.0:
+                builtin::abort "bioc: invalid correlation estimate"
+            &present[pos] = true
+            &rs[pos] = result.estimate
+            &ps[pos] = probability result.p_value
+            &available = $available+[pos]
+    my $qs = $ps
+    if builtin::length $available > 0:
+        my corrected = adjust: gather $available $ps
+        my m = same_length $available corrected
+        for t in 0..<m: &qs[$available[t]] = probability corrected[t]
+    my rows values =
+        my row i = (positions p).map: \j -> values[i*p+j]
+        (positions k).map row
+    eigen_correlations {components:labels, fields:names, n:rows $ns, present:rows $present,
+        estimates:rows $rs, p_values:rows $ps, adjusted:rows $qs}

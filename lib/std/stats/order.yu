@@ -4,21 +4,24 @@ use std::stats::numeric::*
 // aligned columns all use the same ordering, even for repeated values.
 pub order(xs: list float) =
     check_values xs
-    my n = builtin::length xs
+    stable_order (builtin::length xs): \i j -> not (xs[j] < xs[i])
+
+// Share the permutation algorithm with exact integer coordinates. The
+// comparator receives source positions and must prefer the left on ties.
+our stable_order(n: int, before) =
     my $ids = (0..<n).fold [] (\acc i -> acc+[i])
     my $width = 1
     for _ in 0..<n:
         if not ($width < n): last
         my $out: list int = []
         my $left = 0
-        my before i j = not (xs[$ids[j]] < xs[$ids[i]])
         my $i = 0
         my $j = $width
         for _ in 0..<n:
             my mid = $left+$width
             my end = mid+$width
             my take_left = $i < mid and $i < n and
-                (not ($j < end and $j < n) or before $i $j)
+                (not ($j < end and $j < n) or before $ids[$i] $ids[$j])
             if take_left:
                 &out = $out+[$ids[$i]]
                 &i = $i+1

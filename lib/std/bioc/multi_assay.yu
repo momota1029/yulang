@@ -1,0 +1,121 @@
+// One primary row per unit. For each experiment, one primary row
+// number per column. Missing observations and repeats are both legal.
+use std::bioc::{*, annotation_ids, align_table, locate_ids, positions, check_index, flatten}
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::table::*
+use std::stats::frame::*
+use std::stats::group::{*, grouped_codes}
+
+pub struct multi_assay_experiment {
+    primary_data:list (list str), experiments:array summarized_experiment,
+    sample_map:array (array int)
+} with:
+    pub m.primary_ids = primary_ids m
+    pub m.experiment_at i = experiment_at i m
+    pub m.primary_data_at i = primary_data_at i m
+    pub m.primary_groups_at i = primary_groups_at i m
+    pub m.primary_counts = primary_counts m
+    pub m.complete_primaries = complete_primaries m
+    pub m.replicated_primaries = replicated_primaries m
+    pub m.select_primaries ids = select_primaries ids m
+    pub m.select_experiments ids = select_experiments ids m
+    pub m.intersect_columns = intersect_columns m
+    pub m.merge_replicates = merge_replicates m
+    pub m.merge_replicates_by f = merge_replicates_by f m
+
+pub multi_assay(primary_data: list (list str), experiments: list summarized_experiment,
+                sample_map: list (list int)) =
+    my ids = annotation_ids primary_data
+    my n = same_length experiments sample_map
+    if n == 0: builtin::abort "bioc: missing experiment"
+    for i in 0..<n:
+        if not (builtin::length sample_map[i] == experiments[i].experiment_size.samples):
+            builtin::abort "bioc: one primary required per observation"
+        for j in sample_map[i]: check_index j: builtin::length ids
+    multi_assay_experiment {primary_data:primary_data, experiments:[..experiments],
+        sample_map:[..sample_map.map: \row -> [..row]]}
+
+// Map tables are keyed observations followed by the primary ID. Match
+// both columns exactly, even when the mapping file arrives out of order.
+pub multi_assay_by(primary_data: list (list str), experiments: list summarized_experiment,
+                   maps: list (list (list str))) =
+    my ids = annotation_ids primary_data
+    my n = same_length experiments maps
+    my codes i =
+        my table = align_table (col_ids experiments[i]) maps[i]
+        if not (builtin::length table[0] == 2): builtin::abort "bioc: expected a two-column map"
+        locate_ids (column_at 1 table) ids
+    multi_assay primary_data experiments: (positions n).map codes
+
+pub primary_ids(m: multi_assay_experiment) = column_at 0 m.primary_data
+
+pub experiment_at(i: int, m: multi_assay_experiment) =
+    check_index i: builtin::length m.experiments
+    m.experiments[i]
+
+pub primary_data_at(i: int, m: multi_assay_experiment) =
+    check_index i: builtin::length m.experiments
+    take_rows m.sample_map[i] m.primary_data
+
+pub primary_groups_at(i: int, m: multi_assay_experiment) =
+    check_index i: builtin::length m.experiments
+    grouped_codes ((builtin::length m.primary_data)-1) m.sample_map[i]
+
+pub primary_counts(m: multi_assay_experiment) =
+    my n = (builtin::length m.primary_data)-1
+    my counts codes =
+        my $sizes = (positions n).map: \_ -> 0
+        for i in codes: &sizes[i] = $sizes[i]+1
+        $sizes
+    my cols = m.sample_map.map counts
+    my row i = cols.map: \xs -> xs[i]
+    (positions n).map row
+
+pub complete_primaries m =
+    (primary_counts m).map: \row -> row.fold true: \all x -> all and x > 0
+
+pub replicated_primaries m =
+    (primary_counts m).map: \row -> row.map: \x -> x > 1
+
+// Group columns in requested primary order. Preserve observation order
+// within each group, including every repeated observation.
+pub select_primaries(ids: list int, m: multi_assay_experiment) =
+    my data = take_rows ids m.primary_data
+    my n = builtin::length ids
+    my which = positions: builtin::length m.experiments
+    my groups = which.map: \i -> gather ids (primary_groups_at i m)
+    my select_one i = take_samples (flatten groups[i]) m.experiments[i]
+    my renumber i =
+        my assign j = groups[i][j].map: \_ -> j
+        flatten: (positions n).map assign
+    multi_assay data (which.map select_one) (which.map renumber)
+
+pub select_experiments(ids: list int, m: multi_assay_experiment) =
+    my maps = ids.map: \i -> as_codes m.sample_map[i]
+    multi_assay m.primary_data (gather ids m.experiments) maps
+
+my as_codes(xs: list int): list int = xs
+
+pub intersect_columns m =
+    my mask = complete_primaries m
+    select_primaries (select mask (positions: builtin::length mask)) m
+
+// Aggregation replaces observation-specific annotations with the
+// primary table. Never invent a zero column for an unmeasured primary.
+pub merge_replicates m = merge_replicates_by mean m
+
+pub merge_replicates_by(f: list float -> float, m: multi_assay_experiment) =
+    my ids = positions: builtin::length m.experiments
+    my present groups =
+        my mask = groups.map: \g -> builtin::length g > 0
+        select mask (positions: builtin::length mask)
+    my groups = ids.map: \i -> primary_groups_at i m
+    my maps = groups.map present
+    my collapse i =
+        my e = m.experiments[i]
+        my selected = gather maps[i] groups[i]
+        my summarize row = [..selected.map: \g -> f: gather g row]
+        my layer values = [..values.map summarize]
+        experiment_assays e.row_data (take_rows maps[i] m.primary_data) [..e.assays.map layer]
+    multi_assay m.primary_data (ids.map collapse) maps

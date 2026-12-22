@@ -1,0 +1,453 @@
+//! Public Bioconductor-style containers, statistics and pictures.
+//! Live R package comparisons are in tools/bioc/compare.py.
+use super::{RunError, close, execute, roots};
+
+#[test]
+fn native_arrays_and_list_views_preserve_annotations_and_assay_order() {
+    let src = r#"use std::bioc::*
+use std::bioc::matrix::*
+use std::stats::multivariate::*
+my xs:array (array (array float)) = [[[1,2,3],[4,5,6]],[[0,1,2],[3,4,5]]]
+my e = experiment_assays [["f"],["i"],["j"]] [["s"],["a"],["b"],["c"]] xs
+my z = e.with_col_data [["s","time"],["c","8"],["a","3"],["b","4"]]
+my t = (z.subset_experiment [1,0] [2,0]).select_assays [1,0]
+my data:array (array float) = t.assay_array_at 0
+my row:array float = data[0]
+(row,t.row_ids,t.col_ids)
+t.col_data
+data.row_sums
+transpose (t.assay_at 1)
+my y = e.with_assay_at 1 [[31,32,33],[34,35,36]]
+(y.assays[1][0],xs[1][0],e.assays[1][0])
+((e.take_features []).experiment_size.samples,(e.take_samples []).assays)"#;
+    assert_eq!(
+        roots(src),
+        [
+            r#"([5.0, 3.0], ["j", "i"], ["c", "a"])"#,
+            r#"[["s", "time"], ["c", "8"], ["a", "3"]]"#,
+            "[8.0, 2.0]",
+            "[[6.0, 3.0], [4.0, 1.0]]",
+            "([31.0, 32.0, 33.0], [0.0, 1.0, 2.0], [0.0, 1.0, 2.0])",
+            "(3, [[[], []], [[], []]])",
+        ]
+    );
+}
+
+#[test]
+fn combining_experiments_matches_the_shared_axis_by_exact_id() {
+    let src = r#"use std::bioc::*
+my a = experiment_table [["id","01","1"],["b","1","2"],["a","3","4"]]
+my b = summarized ["a","b"] ["2"] [[5],[6]]
+my c = summarized ["c"] ["1","01","2"] [[7,8,9]]
+my z = (a.combine_samples b).combine_features c
+(z.row_ids,z.col_ids)
+z.assay_at 0
+z.align_samples(["1","2","01"]).assay_at 0"#;
+    assert_eq!(
+        roots(src),
+        [
+            r#"(["b", "a", "c"], ["01", "1", "2"])"#,
+            "[[1.0, 2.0, 6.0], [3.0, 4.0, 5.0], [8.0, 7.0, 9.0]]",
+            "[[2.0, 6.0, 1.0], [4.0, 5.0, 3.0], [7.0, 9.0, 8.0]]",
+        ]
+    );
+}
+
+#[test]
+fn single_cell_views_take_the_same_samples_on_opposite_axes() {
+    let src = r#"use std::bioc::*
+use std::bioc::single_cell::*
+use std::bioc::pcatools::*
+my e = summarized ["x"] ["a","b","c"] [[1,2,3]]
+my r = (e.take_samples [2,0,1]).assay_pca 0
+my side = summarized ["offset"] ["c","b","a"] [[7,6,5]]
+my s = ((single_cell e).add_alt_exp side).add_pca r
+my sub = s.select_cells [2,0]
+(sub.col_ids,sub.reduced_dim_at 0)
+(sub.alt_exp_at(0).col_ids,sub.swap_alt_exp(0).assay_at 0)
+(sub.select_cells []).reduced_dim_at 0"#;
+    assert_eq!(
+        roots(src),
+        [
+            r#"(["c", "a"], [[1.0], [-1.0]])"#,
+            r#"(["c", "a"], [[7.0, 5.0]])"#,
+            "[]",
+        ]
+    );
+}
+
+#[test]
+fn a_primary_selection_keeps_repeated_readings_in_their_source_order() {
+    let src = r#"use std::bioc::*
+use std::bioc::multi_assay::*
+use std::stats::*
+my p = [["site"],["P"],["Q"],["R"]]
+my a = summarized ["x"] ["a1","a2","a3","a4"] [[1,3,5,7]]
+my b = summarized ["y"] ["b1","b2"] [[6,4]]
+my m = multi_assay p [a,b] [[1,0,1,2],[2,1]]
+(m.primary_counts,m.complete_primaries)
+my s = m.select_primaries [2,1]
+(s.sample_map,s.experiment_at(0).col_ids)
+s.primary_groups_at 0
+m.intersect_columns.merge_replicates.experiment_at(0).assay_at 0
+my high = m.merge_replicates_by maximum
+(high.experiment_at(0).assay_at 0,high.experiment_at(1).col_ids)
+(m.select_primaries []).merge_replicates.primary_counts"#;
+    assert_eq!(
+        roots(src),
+        [
+            "([[1, 0], [2, 1], [1, 1]], [false, true, true])",
+            r#"([[0, 1, 1], [0, 1]], ["a4", "a1", "a3"])"#,
+            "[[0], [1, 2]]",
+            "[[3.0, 7.0]]",
+            r#"([[3.0, 5.0, 7.0]], ["Q", "R"])"#,
+            "[]",
+        ]
+    );
+}
+
+#[test]
+fn block_reads_and_composed_views_evaluate_only_selected_entries() {
+    let src = r#"use std::bioc::delayed::*
+use std::bioc::matrix::*
+struct board {size:int} with:
+    impl MatrixSource:
+        pub b.matrix_rows = b.size
+        pub b.matrix_cols = b.size
+        pub b.matrix_value ij =
+            if ij[1] > 2: builtin::abort "unrequested column"
+            1.0*(10*ij[0]+ij[1])
+matrix_block [3,0] [2,0,2] (board {size:50000})
+my m = delayed 4 3: \i j -> 1.0*(10*i+j)
+my sub = (m.delayed_map (\x -> -x)).delayed_subset [2,1] [2,0]
+sub.delayed_transpose.realize
+my step a i rows = a+[i,builtin::length rows]
+m.fold_row_blocks 3 [] step
+m.realize.col_medians
+m.realize.row_ranks"#;
+    assert_eq!(
+        roots(src),
+        [
+            "[[32.0, 30.0, 32.0], [2.0, 0.0, 2.0]]",
+            "[[-22.0, -12.0], [-20.0, -10.0]]",
+            "[0, 3, 3, 1]",
+            "[15.0, 16.0, 17.0]",
+            "[[1.0, 2.0, 3.0], [1.0, 2.0, 3.0], [1.0, 2.0, 3.0], [1.0, 2.0, 3.0]]",
+        ]
+    );
+}
+
+#[test]
+fn block_results_infer_nested_rows_and_skip_empty_inputs() {
+    let src = r#"use std::bioc::matrix::*
+use std::bioc::delayed::*
+my stream = delayed 4 2: \i j -> 1.0*(2*i+j)
+my step acc i block = acc+[(i,block.row_sums)]
+my reduce = stream.fold_row_blocks 3
+reduce [] step
+fold_row_blocks 3 [] step stream
+stream.map_row_blocks 3: \i block -> (i,block.row_sums)
+stream.fold_row_blocks 2 [] (\a i block -> a+[block])
+stream.map_row_blocks 3: \i block -> block
+my empty = delayed 0 3: \i j -> builtin::abort "read past the end"
+empty.fold_row_blocks 3 [] step
+empty.map_row_blocks 3: \i block -> block
+stream.fold_row_blocks 7 [7] (\acc i block -> acc+[i])"#;
+    let totals = "[(0, [1.0, 5.0, 9.0]), (3, [13.0])]";
+    assert_eq!(
+        roots(src),
+        [
+            totals,
+            totals,
+            totals,
+            "[[[0.0, 1.0], [2.0, 3.0]], [[4.0, 5.0], [6.0, 7.0]]]",
+            "[[[0.0, 1.0], [2.0, 3.0], [4.0, 5.0]], [[6.0, 7.0]]]",
+            "[]",
+            "[]",
+            "[7, 0]",
+        ]
+    );
+}
+
+#[test]
+fn truncated_pca_preserves_the_full_variance_denominator_and_projects_by_id() {
+    let src = r#"use std::bioc::*
+use std::bioc::pcatools::*
+use std::stats::methods::*
+my x:array (array float) = [[-1,1,0,0],[0,0,-2,2]]
+my e = array_experiment x
+my full = e.assay_pca 0
+my converted:array (array float) = assay_array x
+my f = pca_array(rank=just 1,converted)
+my basis:array (list float) = f.loadings
+my scores:array (list float) = f.rotated
+my retained:array float = f.variance
+(basis[1],scores[2],retained)
+f.project_assay 0 (e.take_samples [])
+(f.kept,f.get_components [0],f.variance)
+(full.get_vars [1,0],full.cumulative_variance)
+(full.get_loadings [0],full.get_scores [1])
+my new_data = summarized ["1","extra","0"] ["s"] [[4],[999],[7]]
+f.project_assay 0 new_data
+f.reconstruct.assay_at 0
+f.top_loadings(0,1).indices
+my m = e.assay_at 0
+(m.pca_tools.kept,pca_tools(remove_var=just 0.0,m).kept,pca_tools(remove_var=just 1.0,m).kept)
+"#;
+    assert_eq!(
+        roots(src),
+        [
+            "([1.0], [-2.0], [80.0])",
+            "[]",
+            r#"([0, 1], ["PC1"], [80.0])"#,
+            "([20.0, 80.0], [80.0, 100.0])",
+            "([[0.0], [1.0]], [[-1.0], [1.0], [0.0], [0.0]])",
+            "[[4.0]]",
+            "[[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, -2.0, 2.0]]",
+            "[1]",
+            "([0, 1], [1, 0], [1])",
+        ]
+    );
+    reject(
+        src,
+        "(f.biplot_data 0 0 1).indices",
+        "two distinct components",
+    );
+}
+
+#[test]
+fn more_features_than_samples_and_nonrepresentable_midpoints() {
+    close(
+        r#"use std::bioc::pcatools::*
+use std::stats::matrix::*
+my wide = pca_tools([[1,2,3],[2,4,6],[1,2,3],[3,3,3]])
+my gram = crossprod wide.loadings
+wide.variance[0]
+wide.sdev[0]
+wide.rotated[2][0]
+gram[0][0]
+gram[1][1]
+gram[2][2]
+gram[0][1]
+gram[0][2]
+gram[1][2]
+my exact = pca_tools([[1.0e16,1.0e16+2.0]])
+exact.rotated[0][0]
+exact.rotated[1][0]"#,
+        &[
+            100.0,
+            6_f64.sqrt(),
+            6_f64.sqrt(),
+            1.,
+            1.,
+            1.,
+            0.,
+            0.,
+            0.,
+            -1.,
+            1.,
+        ],
+    );
+}
+
+#[test]
+fn horn_stops_at_the_first_failure_and_eigencor_uses_explicit_masks() {
+    let src = r#"use std::bioc::*
+use std::bioc::pcatools::*
+use std::stats::infer::*
+use std::stats::adjust::*
+my r = parallel_selection 0.5 [6,3,1] [[7,5],[3,4],[0,0]]
+(r.n,r.proportions)
+find_elbow_point [40,35,15,6,4]
+my meta = [["id","linear","constant","partial"],["2","3","9","NA"],["3","4","9","4"],
+            ["1","2","9","2"],["0","1","9","1"]]
+my e = (matrix_experiment [[1,2,3,4]]).with_col_data meta
+my fit = e.assay_pca 0
+my t = fit.eigencor [0] [1,2,3]
+(t.present,t.n,t.estimate 0 1)
+my u = fit.eigencor_by spearman_test benjamini_hochberg [0] [1,3]
+(u.fields,u.present)
+my v = parallel_assay_pca(threshold=1.0,8,2,0,e)
+(v.n,v.permuted)"#;
+    assert_eq!(
+        roots(src),
+        [
+            "(1, [0.5, 1.0, 0.0])",
+            "4",
+            "([[true, false, true]], [[4, 4, 3]], opt::nil)",
+            r#"(["linear", "partial"], [[true, true]])"#,
+            "(1, [[100.0, 100.0]])",
+        ]
+    );
+}
+
+fn reject(setup: &str, call: &str, reason: &str) {
+    let src = format!("{setup}\n{call}");
+    let result = execute(&src, &mut Vec::new());
+    assert!(
+        matches!(&result, Err(RunError::Abort(message)) if message.contains(reason)),
+        "{src}\n{result:?}"
+    );
+}
+
+#[test]
+fn empty_boundaries_affect_overlap_and_partition_but_never_coverage() {
+    let src = r#"use std::bioc::ranges::*
+use std::bioc::vectors::*
+my x = iranges [4,8,10,12,25] [4,0,4,0,0]
+my h = x.find_overlaps x
+(h.queries,h.subjects,h.query_counts,h.subject_counts)
+x.count_overlaps x
+x.overlaps_any x
+(x.reduce_ranges.starts,x.reduce_ranges.widths)
+(x.disjoin_ranges.starts,x.disjoin_ranges.widths)
+my gap = x.gaps 1 12
+(gap.starts,gap.widths)
+my y = ranges_from_ends [1,8,11] [5,11,16]
+((x.intersect_ranges y).starts,(x.setdiff_ranges y).widths)
+my totals = x.coverage
+(totals.values,totals.lengths,totals.sum_runs)
+(totals.window_runs 2 7).decode_runs
+my z = iranges [] []
+(z.coverage.size,(z.find_overlaps x).subject_counts)"#;
+    assert_eq!(
+        roots(src),
+        [
+            "([0, 2, 2, 3], [0, 2, 3, 2], [1, 0, 2, 1, 0], [1, 0, 2, 1, 0])",
+            "[1, 0, 2, 1, 0]",
+            "[true, false, true, true, false]",
+            "([4, 10, 25], [4, 4, 0])",
+            "([4, 10, 12], [4, 2, 2])",
+            "([1, 8], [3, 2])",
+            "([4, 10], [2])",
+            "([0, 1, 0, 1, 0], [3, 4, 2, 4, 11], 8)",
+            "[0, 1, 1, 1, 1, 0, 0]",
+            "(0, [0, 0, 0, 0, 0])",
+        ]
+    );
+}
+
+#[test]
+fn coverage_and_run_windows_keep_exact_positions_beyond_binary64() {
+    let src = r#"use std::bioc::ranges::*
+use std::bioc::vectors::*
+my x = iranges [9007199254740995,9007199254740992] [2,2]
+x.reduce_ranges.starts
+my y = x.coverage
+(y.size,y.lengths)
+y.window_runs(9007199254740991,5).decode_runs
+y.run_at 9007199254740993
+my z = runs [4,2,4] [10000000000000000,0,3]
+(z.values,z.lengths,z.run_id 10000000000000002)
+(rle [7,7,1,1,7]).decode_runs"#;
+    assert_eq!(
+        roots(src),
+        [
+            "[9007199254740992, 9007199254740995]",
+            "(9007199254740996, [9007199254740991, 2, 1, 2])",
+            "[1, 1, 0, 1, 1]",
+            "0",
+            "([4], [10000000000000003], 0)",
+            "[7, 7, 1, 1, 7]",
+        ]
+    );
+}
+
+#[test]
+fn pca_figures_are_ordinary_pictures_with_retained_labels() {
+    let src = r#"use std::bioc::*
+use std::bioc::pcatools::*
+use std::mark::stats::*
+use std::mark::pcatools::*
+my meta = [["id","zone","time"],["a","left","1"],["b","right","3"],
+            ["c","left","2"],["d","right","6"]]
+my e = experiment [["id"],["width"],["delay"]] meta [[1,3,1,2],[4,2,9,3]]
+my fit = e.assay_pca 0
+fit.screeplot.contents == (screeplot fit).contents
+fit.plot_loadings(0,2).contents.contains "width"
+fit.biplot(0,1,0).contents.contains "PC2"
+fit.biplot_by(1,0,1,2).contents.contains "left"
+my enclosed = fit.biplot_encircled 1 0 1 2
+enclosed.contents.len > fit.biplot_by(1,0,1,2).contents.len
+fit.pairsplot([1,0]).contents.contains "PC1"
+fit.eigencorplot([0,1],[2]).contents.contains "time""#;
+    assert_eq!(roots(src), ["true"; 7]);
+}
+
+#[test]
+fn encircled_groups_keep_padding_for_single_repeated_and_collinear_points() {
+    let src = r#"use std::mark::pcatools::*
+use std::mark::drawing::*
+my single = encircle 2 [pt 5 7]
+my repeated = encircle 2 [pt 5 7,pt 5 7,pt 5 7]
+my line_group = encircle 2 [pt 5 7,pt 3 7,pt 1 7]
+my extents g =
+    (g.steps[0].points[0].x,g.steps[6].points[0].y,
+     g.steps[12].points[0].x,g.steps[18].points[0].y)
+extents single
+extents repeated
+extents line_group
+line_group.steps[24].command"#;
+    assert_eq!(
+        roots(src),
+        [
+            "(7.0, 9.0, 3.0, 5.0)",
+            "(7.0, 9.0, 3.0, 5.0)",
+            "(7.0, 9.0, -1.0, 5.0)",
+            r#""Z""#,
+        ]
+    );
+}
+
+#[test]
+fn invalid_inputs_are_rejected_before_alignment_or_reduction() {
+    let setup = r#"use std::bioc::*
+use std::bioc::single_cell::*
+use std::bioc::multi_assay::*
+use std::bioc::pcatools::*
+use std::bioc::ranges::*
+use std::bioc::vectors::*
+use std::bioc::delayed::*
+my e = summarized ["x"] ["a","b"] [[1,2]]
+my data = [["id"],["u"]]"#;
+    for (call, reason) in [
+        (r#"summarized [""] ["s"] [[0]]"#, "empty identifier"),
+        (
+            r#"summarized ["x"] ["a","a"] [[1,2]]"#,
+            "duplicate identifier",
+        ),
+        (
+            r#"e.with_col_data [["id"],["a"],["z"]]"#,
+            "unknown identifier",
+        ),
+        ("e.add_assay [[1,2],[2,3]]", "wrong feature count"),
+        ("e.add_assay [[1]]", "wrong sample count"),
+        ("e.add_assay [[1.0/0.0,2.0]]", "finite values"),
+        ("e.take_samples [1,1]", "duplicate identifier"),
+        ("e.select_assays []", "missing assay"),
+        ("e.assay_at (-1)", "index out of bounds"),
+        (
+            "(single_cell e).add_alt_exp (e.take_samples [1])",
+            "different identifier sets",
+        ),
+        ("multi_assay data [e] [[0]]", "one primary required"),
+        ("multi_assay data [e] [[0,1]]", "index out of bounds"),
+        ("pca_tools(scale=true, [[1,1],[2,3]])", "constant feature"),
+        ("pca_tools(rank=just 2, [[1,2]])", "invalid PCA rank"),
+        ("pca_tools([[1],[2]])", "two samples"),
+        (
+            "pca_tools(remove_var=just 1.1, [[1,2]])",
+            "probability outside",
+        ),
+        ("parallel_pca(1,0,[[1,2]])", "positive iteration count"),
+        ("parallel_selection 0.5 [1,2] [[1,1]]", "rank mismatch"),
+        ("(e.assay_pca 0).pairs_data [0,0]", "repeated component"),
+        ("(delayed_assay 0 e).block [1] [0]", "index out of bounds"),
+        ("runs [1] [-1]", "negative run length"),
+        ("(rle [1,2]).window_runs 1 2", "invalid run window"),
+        ("iranges [3] [-1]", "negative interval width"),
+        ("iranges [3,4] [2]", "unequal column lengths"),
+    ] {
+        reject(setup, call, reason);
+    }
+}

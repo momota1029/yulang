@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Run synthetic Bioconductor comparisons with the bundled Yulang CLI."""
+
+import argparse
+import json
+import math
+from pathlib import Path
+import subprocess
+
+HERE = Path(__file__).resolve().parent
+RTOL = 2e-10
+ATOL = 2e-12
+
+
+def close(label, actual, expected):
+    if isinstance(expected, list):
+        if not isinstance(actual, list) or len(actual) != len(expected):
+            raise AssertionError(f"{label} shape {actual!r} vs {expected!r}")
+        for i, (x, y) in enumerate(zip(actual, expected)):
+            close(f"{label}[{i}]", x, y)
+    elif isinstance(expected, bool):
+        if actual is not expected:
+            raise AssertionError(f"{label} mask {actual!r} vs {expected!r}")
+    elif type(actual) is int and type(expected) is int:
+        if actual != expected:
+            raise AssertionError(f"{label} integer {actual} vs {expected}")
+    elif isinstance(actual, bool) or not math.isclose(actual, expected, abs_tol=ATOL, rel_tol=RTOL):
+        raise AssertionError(f"{label} {actual!r} vs {expected!r}")
+
+
+def literal(x):
+    return json.dumps(x, allow_nan=False, separators=(",", ":"))
+
+
+def run(args, name, program):
+    if args.write_yu:
+        args.write_yu.mkdir(exist_ok=True, parents=True)
+        (args.write_yu / f"{name}.yu").write_text(program, encoding="utf-8")
+    result = subprocess.run([args.cli, "run"], input=program, text=True, capture_output=True)
+    if result.returncode:
+        raise RuntimeError(f"{name}\n{result.stderr}")
+    return [json.loads(line) for line in result.stdout.splitlines()]
+
+
+def transpose(rows):
+    return [list(row) for row in zip(*rows, strict=True)]
+
+
+def contributions(left, right, group):
+    return [[math.fsum(u[i]*v[i] for i in group) for v in right] for u in left]
+
+
+def check_fit(args, i, case):
+    options = [f"{key}={literal(case[key][0])}" for key in ("center", "scale", "transposed")]
+    if case["rank"] is not None:
+        options.append(f"rank=just {case['rank'][0]}")
+    if case["remove"] is not None:
+        options.append(f"remove_var=just {float(case['remove'][0])}")
+    data = transpose(case["input"]) if case["transposed"][0] else case["input"]
+    tag = f"pca_{i:02}"
+    src = f"""use std::bioc::*
+use std::bioc::pcatools::*
+my m = {literal(case['input'])}
+my fit = pca_tools({', '.join(options)}, m)
+my new_data = matrix_experiment {literal(data)}
+say fit.kept
+say fit.sdev
+say fit.variance
+say fit.rotated
+say fit.loadings
+say: fit.project_assay 0 (new_data.take_features {literal(list(reversed(range(len(data)))))})
+say: fit.reconstruct.assay_at 0
+"""
+    kept, sdev, variance, scores, loadings, projected, reconstruction = run(args, tag, src)
+    close(tag + " kept", kept, case["kept"])
+    close(tag + " sdev", sdev, case["sdev"])
+    close(tag + " percent", variance, case["variance"])
+    close(tag + " projection", projected, scores)
+    axes = transpose(loadings)
+    # Component signs are arbitrary. Compare a single sign for the
+    # paired loadings and scores. A null direction has no unique basis.
+    signs = []
+    for j, axis in enumerate(axes):
+        for k, other in enumerate(axes):
+            dot = math.fsum(a*b for a, b in zip(axis, other, strict=True))
+            close(f"{tag} orthogonal {j},{k}", dot, float(j == k))
+        ref = [row[j] for row in case["loadings"]]
+        sign = 1 if sum(a*b for a, b in zip(axis, ref, strict=True)) >= 0 else -1
+        signs.append(sign)
+    first = 0
+    while first < len(sdev):
+        end = first + 1
+        # A repeated singular value determines a subspace, not its basis.
+        # Compare whole untruncated groups by projector and contribution.
+        while end < len(sdev) and math.isclose(case["sdev"][end], case["sdev"][first], rel_tol=1e-12):
+            end += 1
+        group = range(first, end)
+        if sdev[first] <= 1e-12*sdev[0]:
+            for j in group:
+                close(f"{tag} negligible scores {j}", [row[j] for row in scores],
+                      [0.0]*len(case["scores"]))
+        elif end == first + 1:
+            j = first
+            close(f"{tag} axis {j}", axes[j], [signs[j]*row[j] for row in case["loadings"]])
+            close(f"{tag} scores {j}", [row[j] for row in scores],
+                  [signs[j]*row[j] for row in case["scores"]])
+        else:
+            close(f"{tag} projector {group}", contributions(loadings, loadings, group),
+                  contributions(case["loadings"], case["loadings"], group))
+            close(f"{tag} contribution {group}", contributions(scores, loadings, group),
+                  contributions(case["scores"], case["loadings"], group))
+        first = end
+    if len(sdev) == min(len(data[0]), len(kept)):
+        close(tag + " reconstruction", reconstruction, [data[j] for j in kept])
+    return signs
+
+
+def check_selection(args, refs, signs):
+    scree, pa, corr = refs["scree"], refs["parallel"], refs["correlations"]
+    matrix = literal(refs["cases"][0]["input"])
+    src = f"""use std::bioc::*
+use std::bioc::pcatools::*
+my m = {matrix}
+my metadata = [["id","temp","score","fixed"],["3","2.3","5.8","2"],["0","1.5","NA","2"],["2","4","-2.2","2"],["1","-8","1.9","2"]]
+my e = (matrix_experiment m).with_col_data metadata
+my fit = e.assay_pca 0
+my mp = fit.choose_marchenko_pastur 2.5
+my gd = fit.choose_gavish_donoho 2.5
+my curves:list (list float) = {literal(scree['curves'])}
+say: curves.map find_elbow_point
+say [mp.n,mp.limit]
+say [gd.n,gd.limit]
+my wide = pca_tools({literal(refs["cases"][6]["input"])})
+my wide_mp = wide.choose_marchenko_pastur 2.5
+my wide_gd = wide.choose_gavish_donoho 2.5
+say [wide_mp.n,wide_mp.limit]
+say [wide_gd.n,wide_gd.limit]
+my choice = parallel_selection 0.25 {literal(pa["observed"])} {literal(pa["permuted"])}
+say choice.n
+my trial = parallel_assay_pca(rank=just 2, threshold=0.25, 33, 5, 0, e)
+say trial.permuted
+say trial.seed
+my scaled = parallel_pca(rank=just 2, scale=true, remove_var=just 0.2, 33, 3, m)
+say scaled.permuted
+my r = fit.eigencor [0,1] [1,2]
+say r.estimates
+say r.p_values
+say r.adjusted
+my masked = fit.eigencor [0,1,3] [1,2,3]
+say masked.present
+say masked.n
+"""
+    expected = [
+        scree["elbows"], scree["mp"], scree["gd"], scree["wide_mp"], scree["wide_gd"],
+        pa["n"][0], pa["reference"], pa["seed"][0], pa["scaled"],
+        [[signs[i]*x for x in row] for i, row in enumerate(corr["estimates"])],
+        corr["p"], corr["q"], [[True, True, False]]*2 + [[False]*3], [[4, 3, 4]]*3,
+    ]
+    close("selection and correlations", run(args, "selection", src), expected)
+
+
+def check_experiments(args, refs):
+    matrix = literal(refs["cases"][0]["input"])
+    src = f"""use std::bioc::*
+use std::bioc::single_cell::*
+use std::bioc::multi_assay::*
+use std::stats::table::*
+my m = {matrix}
+my meta = [["id","temp"],["2","4"],["1","-8"],["0","1.5"],["3","2.3"]]
+my rd = [["id","code"],["0","1"],["1","2"],["2","3"],["3","4"],["4","5"]]
+my other = m.map: \\row -> row.map: \\x -> x+2.0
+my e = ((matrix_experiment m).with_row_data rd).with_col_data meta
+my se = e.add_assay other
+my alt = (e.take_features [1,2]).take_samples [3,1,2,0]
+my sc = (single_cell se).add_alt_exp alt
+my v = sc.add_reduced_dim ["1","3","0","2"] [[2,6],[4,8],[1,5],[3,7]]
+my sub = v.subset_cells [4,2,0] [3,1]
+say: sub.assay_at 0
+say: sub.assay_at 1
+say: required_column_at 1 sub.main.row_data
+say: required_column_at 1 sub.main.col_data
+say: sub.reduced_dim_at 0
+say: sub.alt_exp_at(0).assay_at 0
+my a = summarized ["x","y"] ["a","b","c","d"] [[1,3,5,7],[2,4,6,8]]
+my b = summarized ["x","y"] ["e","f","g"] [[1,3,5],[2,4,6]]
+my data = [["id","score"],["p0","5"],["p1","3"],["p2","4"],["p3","9"]]
+my first = [["col","p"],["b","p0"],["a","p1"],["d","p2"],["c","p1"]]
+my second = [["col","p"],["e","p2"],["g","p3"],["f","p1"]]
+my multi = multi_assay_by data [a,b] [first,second]
+say multi.complete_primaries
+say multi.primary_counts
+my ordered = multi.select_primaries [2,1]
+say: ordered.experiment_at(0).assay_at 0
+say: ordered.experiment_at(1).assay_at 0
+my merged = multi.intersect_columns.merge_replicates
+say: merged.experiment_at(0).assay_at 0
+say: merged.experiment_at(1).assay_at 0
+"""
+    expected = [refs["subset"][k] for k in ("first", "second", "features", "samples", "view", "alternative")]
+    expected += [refs["multi"][k] for k in ("complete", "counts", "first", "second", "merged_a", "merged_b")]
+    close("experiments", run(args, "experiments", src), expected)
+
+
+def check_matrix(args, refs):
+    rows = refs["cases"][0]["input"]
+    calls = {
+        "Sums2": "sums", "Means2": "means", "Vars": "vars", "Sds": "sds",
+        "Medians": "medians", "Mins": "mins", "Maxs": "maxs", "Ranges": "ranges",
+        "IQRs": "iqrs", "Mads": "mads", "Quantiles": "quantiles [0.1,0.5,0.9]",
+        "Ranks": "ranks", "Counts": "counts 7.0", "LogSumExps": "log_sum_exps",
+    }
+    src = ["use std::bioc::*", "use std::bioc::matrix::*", "use std::bioc::delayed::*",
+           f"my e = matrix_experiment {literal(rows)}", "my m = e.assay_array_at 0"]
+    expected = []
+    for axis, length in (("row", len(rows[0])), ("col", len(rows))):
+        weights = literal([float(i+1) for i in range(length)])
+        methods = dict(calls, WeightedMeans="weighted_means " + weights)
+        for suffix, method in methods.items():
+            src.append(f"say: m.{axis}_{method}")
+            expected.append(refs["matrix"][axis+suffix])
+    src.extend(["my lazy = (delayed_assay 0 e).delayed_map (\\x -> x*2.0)",
+                "my block = lazy.delayed_subset [4,1] [2,0,2]",
+                "say block.delayed_transpose.realize",
+                "my reader = delayed_assay 0 e",
+                r"say: reader.map_row_blocks 2: \i rows -> rows.row_sums",
+                r"say: reader.fold_row_blocks 2 []: \a i rows -> a+[rows.row_sums]"])
+    expected += [refs["block"], refs["blocks"], refs["blocks"]]
+    close("matrix summaries", run(args, "matrix", "\n".join(src)+"\n"), expected)
+
+
+def check_intervals(args, refs):
+    def interval(x):
+        starts, widths = x
+        return f"iranges {literal(starts)} {literal(widths)}"
+
+    for i, case in enumerate(refs["intervals"]):
+        src = f"""use std::bioc::vectors::*
+use std::bioc::ranges::*
+my a = {interval(case["a"])}
+my b = {interval(case["b"])}
+my h = a.find_overlaps b
+my coordinates(x: integer_ranges) = [x.starts,x.widths]
+my encoded(r: integer_rle) = [r.values,r.lengths]
+say h.queries
+say h.subjects
+say h.query_counts
+say: a.count_overlaps b
+say: a.overlaps_any b
+say: coordinates a.reduce_ranges
+say: coordinates a.disjoin_ranges
+say: coordinates: a.gaps (-2) 16
+say: coordinates: a.range_union b
+say: coordinates: a.intersect_ranges b
+say: coordinates: a.setdiff_ranges b
+say: encoded a.coverage
+say: encoded: a.weighted_coverage 1 17 {literal(case["weights"])}
+"""
+        keys = ["q", "s", "counts", "counts", "any", "reduced", "disjoint", "gaps",
+                "union", "intersection", "difference", "coverage", "weighted"]
+        actual = run(args, f"interval_{i:02}", src)
+        for key, value in zip(keys, actual, strict=True):
+            close(f"interval {i} {key}", value, case[key])
+
+    src = """use std::bioc::vectors::*
+my x = runs [3,2,1,1,4] [2,0,3,1,1]
+my sub = x.window_runs 1 4
+say [x.values,x.lengths]
+say [sub.values,sub.lengths]
+say x.decode_runs
+say x.sum_runs
+"""
+    values = [refs["encoded"][k] for k in ("full", "window", "decoded")] + [refs["encoded"]["total"][0]]
+    close("integer runs", run(args, "runs", src), values)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cli", help="path to the yulang binary")
+    parser.add_argument("--rscript", default="Rscript")
+    parser.add_argument("--write-yu", type=Path, help="keep generated programs for Wasm replay")
+    args = parser.parse_args()
+    refs = json.loads(subprocess.check_output([args.rscript, "--vanilla", HERE / "reference.R"]))
+    print(", ".join(f"{k} {v[0]}" for k, v in refs["versions"].items()))
+    signs = [check_fit(args, i, case) for i, case in enumerate(refs["cases"])]
+    print(f"{len(signs)} PCA fits matched, including projection and orthogonality")
+    check_selection(args, refs, signs[0])
+    print("Component selection, permutations and annotation tests matched")
+    check_experiments(args, refs)
+    print("Experiment subsetting, reductions and many-to-one maps matched")
+    check_matrix(args, refs)
+    print("30 matrix summaries, delayed subsets and block operations matched")
+    check_intervals(args, refs)
+    print(f"{len(refs['intervals'])} interval comparisons and integer runs matched")
+
+
+if __name__ == "__main__":
+    main()

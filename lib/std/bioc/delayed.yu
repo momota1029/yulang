@@ -1,0 +1,93 @@
+// A source supplies dimensions and one numeric observation. Delayed
+// operations compose readers. Only the requested blocks are evaluated.
+use std::bioc::{*, positions, check_index}
+use std::stats::*
+use std::stats::numeric::*
+
+pub role MatrixSource 'source:
+    pub source.matrix_rows: int
+    pub source.matrix_cols: int
+    pub source.matrix_value: list int -> float
+
+pub struct delayed_matrix {rows:int, cols:int, read:int -> int -> float} with:
+    impl MatrixSource:
+        pub m.matrix_rows = m.rows
+        pub m.matrix_cols = m.cols
+        pub m.matrix_value index = m.read index[0] index[1]
+    pub m.block rows cols = matrix_block rows cols m
+    pub m.realize = realize_matrix m
+    pub m.delayed_map f = delayed_map f m
+    pub m.delayed_transpose = delayed_transpose m
+    pub m.delayed_subset rows cols = delayed_subset rows cols m
+    pub m.map_row_blocks size f = map_row_blocks size f m
+    pub m.fold_row_blocks size = \start f -> fold_row_blocks size start f m
+
+pub delayed(rows: int, cols: int, read) =
+    if rows < 0 or cols < 0: builtin::abort "bioc: negative matrix extent"
+    delayed_matrix {rows:rows, cols:cols, read:read}
+
+pub delayed_assay index e =
+    my a = assay_array_at index e
+    my size = experiment_size e
+    delayed size.features size.samples: \i j -> a[i][j]
+
+pub delayed_map(f: float -> float, source: delayed_matrix) =
+    my read i j = f: source.read i j
+    delayed source.matrix_rows source.matrix_cols read
+
+pub delayed_transpose(source: delayed_matrix) =
+    delayed source.matrix_cols source.matrix_rows: \i j -> source.read j i
+
+pub delayed_subset(rows: list int, cols: list int, source: delayed_matrix) =
+    validate_selection rows cols source
+    my read i j = source.read rows[i] cols[j]
+    delayed (builtin::length rows) (builtin::length cols) read
+
+pub matrix_block(rows: list int, cols: list int, source): list (list float) =
+    validate_selection rows cols source
+    rows.map: \i -> cols.map: \j -> checked_value: source.matrix_value [i,j]
+
+my checked_value x =
+    if not finite x: builtin::abort "bioc: nonfinite matrix entry"
+    x
+
+pub realize_matrix source =
+    matrix_block (positions source.matrix_rows) (positions source.matrix_cols) source
+
+pub map_row_blocks(size: int, f, source) =
+    my (n,p,count) = block_shape size source
+    if n == 0: []
+    else:
+        my read = read_rows source (positions p) n size
+        (positions count).map: \k -> f (k*size) (read k)
+
+pub fold_row_blocks(size: int, start, f, source) =
+    my (n,p,count) = block_shape size source
+    if n == 0: start
+    else:
+        my read = read_rows source (positions p) n size
+        my step state k = f state (k*size) (read k)
+        // Like list.map, establish the layout from the first actual
+        // result. A callback can return a matrix or a product of columns.
+        my first = step start 0
+        (1..<count).fold first step
+
+my block_shape(size: int, source) =
+    if size < 1: builtin::abort "bioc: nonpositive block size"
+    my n = source.matrix_rows
+    my p = source.matrix_cols
+    if n < 0 or p < 0: builtin::abort "bioc: negative matrix extent"
+    (n,p,builtin::int_div(n+size-1,size))
+
+my read_rows source cols n size k =
+    my lo = k*size
+    my length = if n-lo < size: n-lo else: size
+    my ids = (positions length).map: \i -> lo+i
+    matrix_block ids cols source
+
+my validate_selection rows cols source =
+    my n = source.matrix_rows
+    my p = source.matrix_cols
+    if n < 0 or p < 0: builtin::abort "bioc: negative matrix extent"
+    for i in rows: check_index i n
+    for j in cols: check_index j p

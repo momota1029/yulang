@@ -1,0 +1,90 @@
+// MatrixGenerics-style summaries of finite rectangular matrices.
+// Select the axis outside the reducer so that sorting and rank ties
+// follow exactly the same rules as the scalar statistics library.
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::multivariate::{*, matrix_dimensions}
+
+pub summarize_rows f values =
+    my shape = matrix_dimensions [..values]
+    values.map f
+
+pub summarize_cols f values = (transpose [..values]).map f
+
+pub row_sums values = summarize_rows sum values
+pub col_sums values = summarize_cols sum values
+pub row_means values = summarize_rows mean values
+pub col_means values = summarize_cols mean values
+pub row_vars values = summarize_rows variance values
+pub col_vars values = summarize_cols variance values
+pub row_sds values = summarize_rows sd values
+pub col_sds values = summarize_cols sd values
+pub row_medians values = summarize_rows median values
+pub col_medians values = summarize_cols median values
+pub row_mins values = summarize_rows minimum values
+pub col_mins values = summarize_cols minimum values
+pub row_maxs values = summarize_rows maximum values
+pub col_maxs values = summarize_cols maximum values
+pub row_ranges values = summarize_rows endpoints values
+pub col_ranges values = summarize_cols endpoints values
+pub row_iqrs values = summarize_rows iqr values
+pub col_iqrs values = summarize_cols iqr values
+pub row_mads values = summarize_rows scaled_mad values
+pub col_mads values = summarize_cols scaled_mad values
+pub row_quantiles ps values = summarize_rows (quantiles ps) values
+pub col_quantiles ps values = summarize_cols (quantiles ps) values
+pub row_ranks values = summarize_rows rank values
+pub col_ranks values = transpose: summarize_cols rank values
+pub row_weighted_means ws values = summarize_rows (weighted_mean ws) values
+pub col_weighted_means ws values = summarize_cols (weighted_mean ws) values
+pub row_counts x values = summarize_rows (equal_count x) values
+pub col_counts x values = summarize_cols (equal_count x) values
+pub row_log_sum_exps values = summarize_rows log_sum_exp values
+pub col_log_sum_exps values = summarize_cols log_sum_exp values
+
+my endpoints xs = [minimum xs,maximum xs]
+my scaled_mad xs = 1.4826*mad xs
+
+my equal_count(x: float, xs: list float) =
+    check_values [x]
+    xs.fold 0: \s y -> if x == y: s+1 else: s
+
+my log_sum_exp(xs: list float) =
+    my high = maximum xs
+    my shifted = xs.map: \x -> exponential(x-high)
+    high + ln(sum shifted)
+
+pub role MatrixSummaries 'm:
+    pub m.summarize_rows f = summarize_rows f m
+    pub m.summarize_cols f = summarize_cols f m
+    pub m.row_sums = row_sums m
+    pub m.col_sums = col_sums m
+    pub m.row_means = row_means m
+    pub m.col_means = col_means m
+    pub m.row_vars = row_vars m
+    pub m.col_vars = col_vars m
+    pub m.row_sds = row_sds m
+    pub m.col_sds = col_sds m
+    pub m.row_medians = row_medians m
+    pub m.col_medians = col_medians m
+    pub m.row_mins = row_mins m
+    pub m.col_mins = col_mins m
+    pub m.row_maxs = row_maxs m
+    pub m.col_maxs = col_maxs m
+    pub m.row_ranges = row_ranges m
+    pub m.col_ranges = col_ranges m
+    pub m.row_iqrs = row_iqrs m
+    pub m.col_iqrs = col_iqrs m
+    pub m.row_mads = row_mads m
+    pub m.col_mads = col_mads m
+    pub m.row_quantiles ps = row_quantiles ps m
+    pub m.col_quantiles ps = col_quantiles ps m
+    pub m.row_ranks = row_ranks m
+    pub m.col_ranks = col_ranks m
+    pub m.row_weighted_means ws = row_weighted_means ws m
+    pub m.col_weighted_means ws = col_weighted_means ws m
+    pub m.row_counts x = row_counts x m
+    pub m.col_counts x = col_counts x m
+    pub m.row_log_sum_exps = row_log_sum_exps m
+    pub m.col_log_sum_exps = col_log_sum_exps m
+impl MatrixSummaries 'm
