@@ -22,17 +22,21 @@ struct Input {
 impl Revision {
     // Only intern structurally identical subtrees of the newly parsed
     // entry. Rowan node identity includes the absolute offset. A shifted
-    // or edited function will therefore fail the subsequent Input check.
-    pub fn share_functions(&self, surface: &mut Surface) {
-        if self.input.functions.is_empty() {
+    // or edited binding will therefore fail the subsequent input check.
+    pub fn share_bindings(&self, surface: &mut Surface) {
+        if self.input.functions.is_empty() && self.pass.literals().is_empty() {
             return;
         }
-        let mut old = self.input.functions.iter().peekable();
+        let mut functions = self.input.functions.iter().peekable();
+        let mut literals = self.pass.literals().iter().peekable();
         let green = surface.root.green();
         let root = GreenNode::new(
             green.kind(),
             green.children().enumerate().map(|(i, child)| {
-                if let Some((_, f)) = old.next_if(|(_, f)| f.index() == i)
+                let saved = functions
+                    .next_if(|(_, f)| f.index() == i)
+                    .or_else(|| literals.next_if(|(_, f)| f.index() == i));
+                if let Some((_, f)) = saved
                     && let NodeOrToken::Node(node) = child
                     && same_tree(&f.green(), node)
                 {
@@ -86,7 +90,7 @@ impl Revision {
                     continue;
                 }
                 // Linked literals also expose their value to the header
-                // pass. linked_headers excludes them after classification.
+                // pass. Compare them after linked_literal classifies them.
                 K::BindingStatement => item.first_child()?,
                 K::OperatorChain | K::PostfixIfExpression | K::ForStatement => continue,
                 _ => return None,

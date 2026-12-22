@@ -23,6 +23,10 @@ impl CheckedHeaders {
         }
     }
 
+    pub fn literals(&self) -> &[(usize, Node)] {
+        self.saved.as_ref().map_or(&[], |old| &old.literals)
+    }
+
     pub fn binding(&mut self, d: &mut Driver<'_>, i: usize, item: &Node) -> Check<(String, Data)> {
         if let Some((site, name, f)) = self.saved.as_ref().and_then(|s| s.declarations.get(&i))
             && site == item
@@ -56,12 +60,11 @@ impl CheckedHeaders {
         &mut self,
         d: &mut Driver<'_>,
         group: &[Rc<Definition>],
-        entry_literal: bool,
+        literals: Vec<(usize, Node)>,
         mut waits: Option<&mut LinkedWaits>,
     ) -> Check<()> {
         let declarations = std::mem::take(&mut self.preparing);
-        if entry_literal
-            || group.is_empty()
+        if group.is_empty()
             || d.stored.active()
             || !d.casts.is_empty()
             || !d.decisions.reference_keys.borrow().is_empty()
@@ -75,6 +78,7 @@ impl CheckedHeaders {
             return d.infer_linked_rows(group, waits);
         };
         if let Some(old) = &self.saved
+            && old.literals == literals
             && old.matches(group)
             && old.live_calls == live_calls(&old.headers, &old.plans)
         {
@@ -136,6 +140,7 @@ impl CheckedHeaders {
             .collect();
         self.saved = Some(Rc::new(Checked {
             declarations,
+            literals,
             live_calls: live_calls(&headers, &d.decisions),
             waits: waits.map(|t| t.save(group)).unwrap_or_default(),
             headers,
@@ -160,6 +165,7 @@ type Declarations = rustc_hash::FxHashMap<usize, (Node, String, Definition)>;
 
 struct Checked {
     declarations: Declarations,
+    literals: Vec<(usize, Node)>,
     headers: Vec<Header>,
     types: HashMap<(usize, usize), String>,
     locals: HashMap<(usize, usize), String>,

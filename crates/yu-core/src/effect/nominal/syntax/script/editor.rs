@@ -131,7 +131,7 @@ impl Prelude {
     ) -> Result<(syntax::surface::Surface, Option<Link>), Diagnostic> {
         let mut surface = reader.index.parse(self, path, text)?;
         if let Some(old) = previous {
-            old.share_functions(&mut surface);
+            old.share_bindings(&mut surface);
         }
         syntax::binders::exports(&surface.root)?;
         let link = self.link_script(&surface, Some(path), false, sources, Some(reader))?;

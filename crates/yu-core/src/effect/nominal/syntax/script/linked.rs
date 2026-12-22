@@ -240,7 +240,7 @@ impl Driver<'_> {
         mut editor: Option<&mut rows::CheckedHeaders>,
     ) -> Check<(Headers, bool)> {
         let mut headers = Vec::with_capacity(items.len());
-        let mut entry_literal = false;
+        let mut entry_literals = Vec::new();
         let mut has_initializers = false;
         let mut open = Vec::new();
         for (i, item) in items.iter().enumerate() {
@@ -278,7 +278,7 @@ impl Driver<'_> {
                 self.check_root(item, Some(i))
                     .map_err(|e| link.locate(item, e))?;
                 if editor.is_some() && matches!(link.source_of(item), Some(None)) {
-                    entry_literal = true;
+                    entry_literals.push((i, item.clone()));
                 }
                 literal
             } else {
@@ -319,7 +319,7 @@ impl Driver<'_> {
         {
             self.infer_revision(&open, rev)?;
         } else if let Some(pass) = editor {
-            pass.check(self, &open, entry_literal, linked_waits)?;
+            pass.check(self, &open, entry_literals, linked_waits)?;
         } else {
             self.infer_linked_rows(&open, linked_waits)?;
         }

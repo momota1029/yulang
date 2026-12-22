@@ -196,6 +196,11 @@ fn an_edited_initializer_does_not_change_the_header_until_it_is_a_literal() {
         ("[1,2]", false),
         ("[3,4,5]", true),
         ("42", false),
+        ("42", true),
+        ("43", false),
+        ("43", true),
+        ("true", false),
+        ("true", true),
         ("[1]", false),
         ("[4,5]", true),
     ] {
@@ -319,5 +324,30 @@ fn nested_entry_definitions_are_rebuilt_with_the_current_parent() {
         );
         assert!(clean(&compare(&mut session, &path, &text)));
         assert_eq!(reused(&session), 0);
+    }
+}
+
+#[test]
+fn changed_forward_constants_invalidate_functions_that_read_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.yu");
+    std::fs::write(dir.path().join("tools.yu"), "pub plus n = n+1").unwrap();
+    let mut session = Session::default();
+    for (constant, arg, ok, hit) in [
+        ("1", "3", true, false),
+        ("1", "4", true, true),
+        ("false", "4", false, false),
+        ("1", "5", true, true),
+        ("2", "6", true, false),
+        ("2", "7", true, true),
+        ("1+1", "8", true, false),
+    ] {
+        let text = format!(
+            "use mod tools::*\nmy wrap n = plus (n+seed)\nmy seed = {constant}\nsay: wrap {arg}"
+        );
+        assert_eq!(clean(&compare(&mut session, &path, &text)), ok, "{text}");
+        if ok {
+            assert_eq!(reused(&session) > 0, hit, "{text}");
+        }
     }
 }
