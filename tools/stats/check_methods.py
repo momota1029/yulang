@@ -844,6 +844,29 @@ my x = [0,4,3,5,4,8,10,1,1,1,0,3,1,4,3,8,2,4,7,9,2,1]
 """
     batches.append((setup, checks))
 
+    checks = []
+    compare("rows", "coxph_efron coxph_breslow", "30", "times events", apply=".summary")
+    compare("fit", "hc0_vcov hc1_vcov hc2_vcov hc3_vcov", after="rows")
+    compare("fit", "hc0_table hc1_table hc2_table hc3_table", "0.95", "rows")
+    compare(
+        "rows",
+        "hclust_single hclust_complete hclust_average hclust_weighted hclust_ward",
+        apply=".linkage_matrix",
+    )
+    compare(
+        "space",
+        "linkage_single linkage_complete linkage_average linkage_weighted linkage_ward",
+        apply=".linkage_matrix",
+    )
+    setup = """
+my rows = [[1,0],[2,1],[3,1],[5,0],[6,0],[4,1],[2,1],[1,1],[3,1],[2,0],[1,0],[3,0]]
+my times = [1,2,2,3,4,5,5,6,8,9,10,12]
+my events = [true,true,true,false,true,true,false,true,false,true,true,false]
+my fit = rows.lm times
+my space = rows.pairwise_distances.precomputed
+"""
+    batches.append((setup, checks))
+
     return batches
 
 

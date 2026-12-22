@@ -101,18 +101,17 @@ pub lm_information fit =
 // Individual contributions to the coefficient estimates in original
 // units, with the inverse Gram factors applied by triangular solves.
 // HC2 and HC3 discount observations by one or two powers of 1-h.
-my scores(kind: str, fit, rows: list (list float)) =
-    if not (kind == "HC0" or kind == "HC1" or kind == "HC2" or kind == "HC3"):
-        builtin::abort "stats: unknown covariance estimator"
+my unadjusted r q = r
+my adjust_hc2 r q = r / root(remaining: hat q)
+my adjust_hc3 r q = r / remaining(hat q)
+
+my scores adjust fit (rows: list (list float)) =
     my n = same_length rows fit.weights
     my basis = coefficient_vectors fit
     my contribution i =
         my q = whitened fit rows[i] i
         my r = root(fit.weights[i])*fit.residuals[i]
-        my factor =
-            if kind == "HC2": r / root(remaining: hat q)
-            else if kind == "HC3": r / remaining(hat q)
-            else: r
+        my factor = adjust r q
         basis.map: \v -> factor * dot (vec v) (vec q)
     my empty: list (list float) = []
     transpose: (0..<n).fold empty: \a i -> a+[contribution i]
@@ -124,10 +123,20 @@ my cross(scale: float, columns: list (list float)) =
         a+[columns.fold [] (\b y -> b+[entry y])]
     columns.fold empty row
 
-pub robust_vcov kind fit rows =
-    my columns = scores kind fit rows
-    my scale = if kind == "HC1": 1.0*builtin::length(rows)/fit.df else: 1.0
-    cross scale columns
+pub hc0_vcov fit rows = cross 1.0: scores unadjusted fit rows
+pub hc1_vcov fit rows =
+    my scale = 1.0*builtin::length(rows)/fit.df
+    cross scale: scores unadjusted fit rows
+pub hc2_vcov fit rows = cross 1.0: scores adjust_hc2 fit rows
+pub hc3_vcov fit rows = cross 1.0: scores adjust_hc3 fit rows
+
+// Compatibility entry point for existing programs.
+pub robust_vcov (kind: str) fit rows =
+    if kind == "HC0": hc0_vcov fit rows
+    else if kind == "HC1": hc1_vcov fit rows
+    else if kind == "HC2": hc2_vcov fit rows
+    else if kind == "HC3": hc3_vcov fit rows
+    else: builtin::abort "stats: unknown covariance estimator"
 
 // One-way cluster covariance, corrected by G/(G-1) * (n-1)/(n-p).
 pub cluster_vcov(keys: list str, fit, rows: list (list float)) =
@@ -141,7 +150,7 @@ pub cluster_vcov(keys: list str, fit, rows: list (list float)) =
             my g = f.codes[i]
             &totals[g] = $totals[g]+xs[i]
         $totals
-    my columns = scores "HC0" fit rows
+    my columns = scores unadjusted fit rows
     my correction = 1.0*groups/(groups-1)*(n-1)/fit.df
     {vcov:cross(correction,columns.map collect), groups:groups, df:groups-1}
 
@@ -150,7 +159,7 @@ pub cluster_vcov(keys: list str, fit, rows: list (list float)) =
 pub hac_vcov(lag: int, fit, rows: list (list float)) =
     my n = builtin::length rows
     if lag < 0 or not (lag < n): builtin::abort "stats: invalid HAC lag"
-    my columns = scores "HC0" fit rows
+    my columns = scores unadjusted fit rows
     my entry(x: list float, y: list float) =
         my step total k =
             my add s i = s+x[i]*y[i-k]+x[i-k]*y[i]
@@ -158,6 +167,11 @@ pub hac_vcov(lag: int, fit, rows: list (list float)) =
         (1..lag).fold (dot (vec x) (vec y)) step
     my empty: list (list float) = []
     columns.fold empty: \a x -> a+[columns.fold [] (\b y -> b+[entry x y])]
+
+pub hc0_table level fit rows = covariance_table level fit.df fit: hc0_vcov fit rows
+pub hc1_table level fit rows = covariance_table level fit.df fit: hc1_vcov fit rows
+pub hc2_table level fit rows = covariance_table level fit.df fit: hc2_vcov fit rows
+pub hc3_table level fit rows = covariance_table level fit.df fit: hc3_vcov fit rows
 
 pub robust_table level kind fit rows =
     covariance_table level fit.df fit: robust_vcov kind fit rows

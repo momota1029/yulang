@@ -41,15 +41,17 @@ use std::stats::methods::*
 my x = [[1],[2],[3],[4],[5],[6]]
 my fit = x.lm [2,3,5,6,8,9]
 my group = ["A","A","B","B","C","C"]
-say (fit.robust_table 0.95 "HC3" x).stderr
+say (fit.hc3_table 0.95 x).stderr
 say (fit.cluster_table 0.95 group x).stderr
 my cov = fit.hac_vcov 1 x
 say: fit.covariance_table 0.95 fit.df cov
 ```
 
-- `robust_vcov kind fit rows` は不均一分散に対する共分散行列。`"HC0"` は補正なし、
-  `"HC1"` は件数と残差自由度の比で補正、`"HC2"` と `"HC3"` は各行の寄与をそれぞれ
-  `1-h`、`(1-h)²` で割る。`h` はてこ比。`robust_table level kind fit rows` は残差自由度で t 検定を行う。
+- 不均一分散に頑健な共分散行列は `hc0_vcov fit rows` が補正なし、
+  `hc1_vcov` が件数と残差自由度の比で補正する。`hc2_vcov`、`hc3_vcov` は
+  各行の寄与をてこ比 `h` を使ってそれぞれ `1-h`、`(1-h)²` で割る。
+  `hc0_table level fit rows`、`hc1_table`、`hc2_table`、`hc3_table` は
+  残差自由度で t 検定を行う。既存の `robust_vcov` と `robust_table` も利用できる。
 - `cluster_vcov keys fit rows` は同じ文字列キーの寄与をまとめた一方向のクラスタ共分散。
   群数を `G`、件数を `n`、切片を含む係数数を `p` として `G/(G-1) × (n-1)/(n-p)` で補正する。
   `{vcov,groups,df}` の `df` は `G-1`。`cluster_table level keys fit rows` はこの自由度で t 検定を行う。

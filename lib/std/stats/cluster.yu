@@ -112,11 +112,24 @@ my agglomerate(code: int, n: int, distances: list float) =
     if not ($steps == n-1): builtin::abort "stats: incomplete clustering chain"
     by_height n $left $right $heights $counts
 
-pub linkage name space =
-    my code = scheme name
+my merge_tree code space =
     my ds = condensed_distances space
     agglomerate code space.point_count ds
 
+pub linkage_single space = merge_tree 1 space
+pub linkage_complete space = merge_tree 2 space
+pub linkage_average space = merge_tree 3 space
+pub linkage_weighted space = merge_tree 4 space
+pub linkage_ward space = merge_tree 5 space
+
+pub hclust_single rows = linkage_single: points rows
+pub hclust_complete rows = linkage_complete: points rows
+pub hclust_average rows = linkage_average: points rows
+pub hclust_weighted rows = linkage_weighted: points rows
+pub hclust_ward rows = linkage_ward: points rows
+
+// Compatibility entry points for programs that supply a method name.
+pub linkage name space = merge_tree (scheme name) space
 pub hclust name rows = linkage name (points rows)
 
 pub linkage_matrix(t: cluster_tree) =

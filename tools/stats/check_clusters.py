@@ -54,7 +54,7 @@ def hierarchy(suite, with_r=False):
     for n, p in [(2, 1), (7, 4), (19, 3)]:
         x = rng.normal(size=(n, p))
         base = f"my x = {x.tolist()}\n"
-        setup = base
+        setup = base + "my space = x.pairwise_distances.precomputed\n"
         cases = []
         for name in ["single", "complete", "average", "weighted", "ward"]:
             setup += f'my t_{name} = x.hclust "{name}"\n'
@@ -62,6 +62,8 @@ def hierarchy(suite, with_r=False):
             cases.extend(
                 [
                     (f"t_{name}.linkage_matrix", z),
+                    (f"x.hclust_{name}.linkage_matrix", z),
+                    (f"space.linkage_{name}.linkage_matrix", z),
                     (f"t_{name}.cophenetic_distances", cophenet(z)),
                     (f"t_{name}.cut {n // 2}", cut_tree(z, n // 2).ravel()),
                     (f"t_{name}.cut 2", cut_tree(z, 2).ravel()),

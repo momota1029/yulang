@@ -127,6 +127,7 @@ def phreg(suite):
                     ("contrast.p_value", result.pvalue.item()),
                     ("if fit.converged: 1 else: 0", 1),
                     ("fit.coefficients", ref.params),
+                    (f"(rows.coxph_{method} 40 times flags).coefficients", ref.params),
                     ("fit.stderr", ref.bse),
                     ("fit.coefficient_covariance", ref.cov_params()),
                     ("fit.null_loglik", null_ll),

@@ -2983,6 +2983,11 @@ run_cmd do
 #print axioms Yulang.Statistics.Stationarity.varianceScaling
 #print axioms Yulang.Statistics.Stationarity.trendShift
 #print axioms Yulang.Statistics.Stationarity.interpolateEnd
+#print axioms Yulang.Statistics.Sandwich.hc0
+#print axioms Yulang.Statistics.Sandwich.hc1
+#print axioms Yulang.Statistics.Sandwich.hc2
+#print axioms Yulang.Statistics.Sandwich.hc3
+#print axioms Yulang.Statistics.Sandwich.clusterPair
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

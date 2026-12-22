@@ -6,7 +6,7 @@
 use std::stats::methods::*
 
 my rows = [[0,1],[1,2],[8,7],[2,3],[5,8],[0,7]]
-my tree = rows.hclust "ward"
+my tree = rows.hclust_ward
 my labels = tree.cut 3
 say labels
 say: rows.silhouette_samples labels
@@ -43,7 +43,7 @@ my rows = [[0,1],[1,2],[8,7],[2,3],[5,8],[0,7]]
 my d = rows.with_metric manhattan
 say: d.distance 0 1
 say d.condensed_distances
-say: (d.linkage "average").cut 3
+say: (d.linkage_average).cut 3
 say: rows.distances_to euclidean [[1,1],[5,4]]
 ```
 
@@ -68,7 +68,7 @@ struct stations {km:list float} with:
         pub s.distance_of pair = s.km[pair[1]]-s.km[pair[0]]
 
 my stops = stations {km:[0,1,6,8]}
-my tree = stops.linkage "complete"
+my tree = stops.linkage_complete
 say: tree.cut 2
 say: stops.silhouettes (tree.cut 2)
 say: stops.density_clusters 2 2
@@ -79,17 +79,18 @@ say: stops.density_clusters 2 2
 
 ## 階層クラスタと密度クラスタ　`std::stats::cluster`
 
-`hclust name rows` は行間のユークリッド距離、`linkage name space` は上で定義した
-距離を使って 2 点以上から `cluster_tree` を作る。`Clustering` のメソッドでは
-`rows.hclust name` と `space.linkage name`。手法名は次のいずれかを指定する。
+行間のユークリッド距離を使うときは `rows.hclust_ward` のように行列を、
+距離の計算方法を指定するときは `space.linkage_average` のように
+`Dissimilarity` の実装を渡す。2 点以上から `cluster_tree` を作る。
+`Clustering` は同名のメソッドを提供する。既存の `hclust` と `linkage` も利用できる。
 
-| name | 群間の距離 |
-| --- | --- |
-| `"single"` | 要素間の最小値 |
-| `"complete"` | 最大値 |
-| `"average"` | すべてのペアの平均。併合時は各群の大きさで重みを付ける |
-| `"weighted"` | 併合前の 2 群を同じ重みで平均する |
-| `"ward"` | 群内平方和の増加量の 2 倍の平方根。R の ward.D2 に対応 |
+| 行列から | 距離から | 群間の距離 |
+| --- | --- | --- |
+| `hclust_single` | `linkage_single` | 要素間の最小値 |
+| `hclust_complete` | `linkage_complete` | 最大値 |
+| `hclust_average` | `linkage_average` | すべてのペアの平均。併合時は各群の大きさで重みを付ける |
+| `hclust_weighted` | `linkage_weighted` | 併合前の 2 群を同じ重みで平均する |
+| `hclust_ward` | `linkage_ward` | 群内平方和の増加量の 2 倍の平方根。R の ward.D2 に対応 |
 
 Ward 法にはユークリッド距離を使う。自作の距離や距離表がこの条件を満たすかは検査しない。
 同じ距離では直前の候補を優先し、候補のないときは保持中の位置の順に選ぶ。

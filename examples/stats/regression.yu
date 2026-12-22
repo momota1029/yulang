@@ -11,7 +11,7 @@ my ranking = d.cooks_distance.order
 my i = ranking[9]
 say (i, d.leverage[i], d.cooks_distance[i])
 say (fit.leave_one_out x).press
-say (fit.robust_table 0.95 "HC3" x).stderr
+say (fit.hc3_table 0.95 x).stderr
 say: fit.linear_contrast 0.95 0.0 [0,1,-1]
 
 my ids = (fold_ids 47 5 10).values

@@ -142,3 +142,18 @@ fn invalid_distance_tables_trees_and_labels_stop_before_scoring() {
         );
     }
 }
+
+#[test]
+fn linkage_functions_preserve_the_meaning_of_each_merge_height() {
+    close(
+        r#"use std::stats::methods::*
+my rows = [[0],[1],[5]]
+my d = rows.pairwise_distances.precomputed
+rows.hclust_single.heights[1]
+d.linkage_complete.heights[1]
+rows.hclust_average.heights[1]
+d.linkage_weighted.heights[1]
+rows.hclust_ward.heights[1]"#,
+        &[4., 5., 4.5, 4.5, 27.0_f64.sqrt()],
+    );
+}

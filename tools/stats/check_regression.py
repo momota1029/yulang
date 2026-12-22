@@ -87,6 +87,9 @@ my contrast = linear_contrast 0.95 0.25 {c.tolist()} fit
             result = WLS(y, a, weights=w).fit()
             for name in ("HC0", "HC1", "HC2", "HC3"):
                 cases.append((f'robust_vcov "{name}" fit x', getattr(result, "cov_" + name)))
+                cov = getattr(result, "cov_" + name)
+                cases.append((f"{name.lower()}_vcov fit x", cov))
+                cases.append((f"({name.lower()}_table 0.95 fit x).stderr", np.sqrt(cov.diagonal())))
             clustered = cov_cluster(result, groups)
             cases += [
                 ("(cluster_vcov groups fit x).vcov", clustered),

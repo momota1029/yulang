@@ -133,3 +133,16 @@ fn invalid_factors_unidentifiable_models_and_unconverged_tables_stop() {
         );
     }
 }
+
+#[test]
+fn named_cox_methods_select_the_tie_denominator_without_an_option_string() {
+    close(
+        r#"use std::stats::methods::*
+my x = [[0],[0],[1],[1]]
+my t = [1,2,1,2]
+my e = [true,false,true,false]
+(x.coxph_efron 20 t e).loglik
+(x.coxph_breslow 20 t e).loglik"#,
+        &[-12.0_f64.ln(), -16.0_f64.ln()],
+    );
+}

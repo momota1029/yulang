@@ -107,3 +107,18 @@ my m = lm x y
         );
     }
 }
+
+#[test]
+fn named_hc_estimators_use_the_same_leverage_for_an_intercept_only_fit() {
+    close(
+        r#"use std::stats::methods::*
+my x = [[],[],[],[]]
+my m = x.lm [1,3,5,7]
+(m.hc0_vcov x)[0][0]
+(m.hc1_vcov x)[0][0]
+(m.hc2_vcov x)[0][0]
+(m.hc3_vcov x)[0][0]
+(m.hc3_table 0.95 x).stderr[0]"#,
+        &[1.25, 5. / 3., 5. / 3., 20. / 9., 20.0_f64.sqrt() / 3.],
+    );
+}

@@ -21,8 +21,8 @@ say: curve.survival_values [0,1,4,5,7,10]
 1 行が 1 観測。`times` は非負の時間、`events` はイベントのとき true、右打ち切りのとき false。
 行列には一定の切片列を含めない。説明変数は追跡中に変化しないものを使う。
 `coxph limit rows times events` は Efron 法で同時刻のイベントを扱う。
-`coxph_ties "breslow" limit rows times events` は Breslow 法。
-`rows.coxph_ties "efron" 30 times events` のようにメソッドからも指定できる。
+明示するには `coxph_efron limit rows times events` または `coxph_breslow limit rows times events`
+を使う。メソッドでは `rows.coxph_breslow 30 times events` と書ける。既存の `coxph_ties` も利用できる。
 同時刻かどうかは数値の一致で判定する。
 
 戻り値 `cox_model` の `.summary` で `converged` と `iterations` を確認する。

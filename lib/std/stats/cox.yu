@@ -193,10 +193,10 @@ pub struct cox_model {
     pub f.hazard_ratio level contrast = cox_contrast level f contrast
     pub f.likelihood_ratio = cox_likelihood_ratio f
 
-pub coxph_ties(ties: str, limit: int, rows: list (list float), times: list float, events: list bool) =
-    if not (ties == "efron" or ties == "breslow"): builtin::abort "stats: unknown Cox tie method"
+my fit_cox(efron: bool, limit: int, rows: list (list float), times: list float, events: list bool) =
+    my ties = if efron: "efron" else: "breslow"
     my data = prepare rows times events
-    my opt = optimize limit (ties == "efron") data
+    my opt = optimize limit efron data
     my final = opt.state
     my (b,se,v) = infer (inverse_spd final.info) opt.beta data.scale
     my (at,logs) = cumulative final.descending final.log_increments
@@ -206,7 +206,14 @@ pub coxph_ties(ties: str, limit: int, rows: list (list float), times: list float
                loglik:final.likelihood, iterations:opt.iterations, converged:opt.converged,
                times:at, log_baseline:logs}
 
-pub coxph limit rows times events = coxph_ties "efron" limit rows times events
+pub coxph_efron limit rows times events = fit_cox true limit rows times events
+pub coxph_breslow limit rows times events = fit_cox false limit rows times events
+pub coxph limit rows times events = coxph_efron limit rows times events
+
+pub coxph_ties (ties: str) limit rows times events =
+    if ties == "efron": coxph_efron limit rows times events
+    else if ties == "breslow": coxph_breslow limit rows times events
+    else: builtin::abort "stats: unknown Cox tie method"
 
 my log_risk(f: cox_model, row: list float) =
     inner f.beta: standardized f.origin f.scale row
