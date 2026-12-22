@@ -1444,10 +1444,22 @@ fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)
         add(start);
         return;
     }
-    let mut seen = HashSet::new();
-    let mut todo = vec![start];
+    // SccProjection.Sweep.Bitset.mark_insert. Dense low port numbers
+    // fit a word. Keep higher numbers sparse, even for a tiny walk in
+    // a module-wide graph. The LIFO order is unchanged after a spill.
+    let mut low = 0_u64;
+    let mut high = PortSet::default();
+    let mut todo = smallvec::SmallVec::<[Id; 4]>::new();
+    todo.push(start);
     while let Some(i) = todo.pop() {
-        if seen.insert(i) {
+        let fresh = if i < u64::BITS as usize {
+            let prior = low;
+            low |= 1_u64 << i;
+            low != prior
+        } else {
+            high.insert(i)
+        };
+        if fresh {
             add(i);
             todo.extend_from_slice(before(i));
         }
@@ -1457,6 +1469,32 @@ fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)
 #[cfg(test)]
 mod alignment_tests {
     use super::*;
+
+    #[test]
+    fn sparse_walk_preserves_the_order_across_word_and_stack_boundaries() {
+        let mut edges = vec![vec![]; 132];
+        edges[0] = vec![65, 1, 63, 129, 64, 0, 64, 128];
+        edges[63] = vec![127, 128, 63];
+        edges[64] = vec![1, 65, 63];
+        edges[65] = vec![64, 1];
+        edges[127] = vec![0, 127];
+        edges[128] = vec![129, 63];
+        edges[129] = vec![64, 130];
+        for start in 0..edges.len() {
+            let mut seen = HashSet::new();
+            let mut expected = Vec::new();
+            let mut work = vec![start];
+            while let Some(i) = work.pop() {
+                if seen.insert(i) {
+                    expected.push(i);
+                    work.extend_from_slice(&edges[i]);
+                }
+            }
+            let mut actual = Vec::new();
+            visit(start, |i| &edges[i], |i| actual.push(i));
+            assert_eq!(actual, expected);
+        }
+    }
 
     #[test]
     fn even_a_suspended_component_returns_empty_buffers() {

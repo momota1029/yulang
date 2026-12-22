@@ -2214,6 +2214,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.mem_bits
 #print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.pops_eq
 #print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.set_step
+#print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.mark_insert
 #print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.bits_zero
 #print axioms Yulang.UnifiedInference.SccProjection.Sweep.Bitset.bits_step
 -- SccBitset

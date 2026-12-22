@@ -165,6 +165,35 @@ theorem set_step (u : UInt64) (x : Nat) :
   rw [UInt64.toNat_or, UInt64.toNat_shiftLeft, UInt64.toNat_one, UInt64.toNat_ofNat',
     Nat.mod_eq_of_lt small, Nat.mod_mod, Nat.mod_eq_of_lt fits]
 
+/-- A sparse walk keeps the first 64 port marks in a single word.
+Comparing the word before and after insertion reports a first visit.
+Larger indices are keys of a separate set, never reduced modulo 64. -/
+theorem mark_insert (u : UInt64) {i : Nat} (h : i < 64) :
+    let v := u ||| (1 <<< UInt64.ofNat i)
+    (v ≠ u ↔ u.toNat.testBit i = false) ∧
+    ∀ j, v.toNat.testBit j = true ↔ u.toNat.testBit j = true ∨ j = i := by
+  let v := u ||| (1 <<< UInt64.ofNat i)
+  have step : v.toNat = u.toNat ||| (1 <<< i) := by
+    simpa only [Nat.mod_eq_of_lt h] using set_step u i
+  have bits (j : Nat) : v.toNat.testBit j = true ↔ u.toNat.testBit j = true ∨ j = i := by
+    simp only [step, Nat.one_shiftLeft, Nat.testBit_or, Nat.testBit_two_pow,
+      Bool.or_eq_true_iff, decide_eq_true_eq, eq_comm (a := i)]
+  refine ⟨⟨fun ne => ?_, fun miss eq => ?_⟩, bits⟩
+  · cases hi : u.toNat.testBit i with
+    | false => rfl
+    | true =>
+      apply False.elim
+      apply ne
+      apply UInt64.toNat_inj.mp
+      apply Nat.eq_of_testBit_eq
+      intro j
+      apply Bool.eq_iff_iff.mpr
+      rw [bits]
+      exact ⟨fun e => e.elim id (fun e => e.symm ▸ hi), Or.inl⟩
+  · have hit : v.toNat.testBit i = true := (bits i).mpr (.inr rfl)
+    change v = u at eq
+    simp [eq, miss] at hit
+
 private theorem enough (k : Nat) (small : w < 2 ^ 64)
     (room : ∀ i, w.testBit i → 64 ≤ i + k) : takeBits k w = bits w := by
   obtain ⟨order, found⟩ := take_ok k small room
