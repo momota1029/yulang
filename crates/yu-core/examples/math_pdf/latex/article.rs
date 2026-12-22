@@ -269,6 +269,16 @@ pub(super) struct Metrics {
     xe: Option<u8>,
 }
 impl Metrics {
+    pub(super) fn jsclasses(self) -> bool {
+        self.xe.is_none()
+    }
+
+    // Japanese JFM depth is .12zw, independent of the ink box of
+    // the particular glyph selected by XeTeX.
+    pub(super) fn js_depth(self) -> Option<f64> {
+        self.jsclasses().then_some(0.12 * self.cjk)
+    }
+
     pub(super) fn font(self, size: u8) -> (f32, f32) {
         let (width, pitch) = imported::dimensions(size, self.em, self.leading);
         let xe = self

@@ -25,6 +25,20 @@ pub(super) fn long(settings: &str) -> bool {
     imported::table(settings).is_ok_and(|(spec, _)| spec.long.is_some())
 }
 
+pub(super) fn before_longtable(body: &mut String, index: &Index) {
+    // LTpre follows the actual depth of the last printed line. A
+    // zero-width strut restores the JFM minimum without shrinking math.
+    if body.ends_with(|c| super::japanese_letter(c) || "。、，．」』）".contains(c))
+        && let Some(depth) = index.metrics.and_then(|m| m.js_depth())
+    {
+        write!(
+            body,
+            r"\ifhmode\vrule height0pt depth{depth:.6}em width0pt\relax\fi"
+        )
+        .unwrap();
+    }
+}
+
 pub(super) fn render(
     settings: &str,
     spans: &mut &[Span],
@@ -90,6 +104,17 @@ pub(super) fn render(
         .unwrap();
         if let Some((name, _, _)) = caption {
             writeln!(out, r"\renewcommand{{\tablename}}{{{name}}}").unwrap();
+            if name.ends_with(super::japanese_letter)
+                && let Some(depth) = index.metrics.and_then(|m| m.js_depth())
+            {
+                // jsclasses separates 表 and its number with xkanjiskip.
+                writeln!(
+                    out,
+                    r"\makeatletter
+\renewcommand{{\fnum@table}}{{\vrule height0pt depth{depth:.6}em width0pt\relax\tablename\nobreak\CJKecglue\thetable}}
+\makeatother"
+                ).unwrap();
+            }
         }
         writeln!(out, r"\begin{{longtable}}[{align}]{{{preamble}}}").unwrap();
         if let Some((_, text, label)) = caption {
@@ -206,6 +231,21 @@ mod tests {
             assert!(!tex.contains(r"\captionof{"));
         }
         assert!(export(&input.replace("long-c\n", "long-v\n")).is_err());
+        let article = concat!(
+            "paper 1 layout\njs-v1 class=article unit=10 em=10 zw=9.25 left=40 top=50 ",
+            "width=430 height=620 leading=16 indent=10\n|550 800\n",
+            "text 1 \n\n|表\nauto-ref 1 tex-number\n\n|tab-1\ntext 1 \n\n|は\n",
+            "page 1 table\ntab-1\n|\ntext 1 \n\n|ページ。\n",
+        );
+        let tex = export(&format!("{article}{input}")).unwrap();
+        assert!(tex.contains(r"表\CJKecglue{}\ref{tab-1}\CJKecglue{}は\CJKecglue{}\pageref{tab-1}\CJKecglue{}ページ。"));
+        assert_eq!(tex.matches(r"\vrule height0pt depth0.111000em").count(), 2);
+        assert!(tex.contains(r"\tablename\nobreak\CJKecglue\thetable"));
+        let punctuated = article
+            .replace("|表\n", "|（\n")
+            .replace("|は\n", "|）、\n");
+        let tex = export(&format!("{punctuated}{input}")).unwrap();
+        assert!(tex.contains(r"（\ref{tab-1}）、\pageref{tab-1}\CJKecglue{}ページ。"));
         let without_caption = export(&input[input.find("statement-end").unwrap()..]).unwrap();
         assert!(without_caption.contains(r"\begin{longtable}[c]"));
         assert!(!without_caption.contains(r"\caption{"));

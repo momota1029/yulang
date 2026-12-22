@@ -335,13 +335,36 @@ fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
     }
     Ok(Some(body))
 }
+fn japanese_letter(c: char) -> bool {
+    matches!(c, '々' | '〇' | '〆' | 'ぁ'..='ゖ' | 'ァ'..='ヺ' | 'ー' | '\u{3400}'..='\u{9fff}')
+}
+
+fn push_inline(out: &mut String, s: &Span, next: &[Span], part: &str, index: &Index) {
+    // Hyperref wraps a number in link nodes. XeCJK cannot see the
+    // script change at either end. Restore pTeX's inter-script glue
+    // at Japanese letters only. Keep punctuation and explicit spaces.
+    let number = (s.kind == "page" || (s.kind == "auto-ref" && s.family == "tex-number"))
+        && index.metrics.is_some_and(article::Metrics::jsclasses);
+    if number && out.ends_with(japanese_letter) {
+        out.push_str(r"\CJKecglue{}");
+    }
+    out.push_str(part);
+    if number
+        && next
+            .first()
+            .is_some_and(|t| t.kind == "text" && t.text.starts_with(japanese_letter))
+    {
+        out.push_str(r"\CJKecglue{}");
+    }
+}
+
 fn take_text(spans: &mut &[Span], index: &mut Index) -> Tex {
     let mut out = String::new();
     while let Some((first, tail)) = spans.split_first() {
         let Some(part) = inline(first, index)? else {
             break;
         };
-        out.push_str(&part);
+        push_inline(&mut out, first, tail, &part, index);
         *spans = tail;
     }
     Ok(out)
@@ -461,6 +484,9 @@ impl Paper {
                 }
                 if let Some(spec) = part.name.strip_prefix("table ") {
                     close_lists(&mut lists, 0, body);
+                    if imported_table::long(spec) {
+                        imported_table::before_longtable(body, index);
+                    }
                     body.push_str(&imported_table::render(
                         spec,
                         &mut spans,
@@ -537,6 +563,7 @@ impl Paper {
                             .filter(|s| imported_table::long(s))
                     {
                         spans = &spans[1..];
+                        imported_table::before_longtable(body, index);
                         body.push_str(&imported_table::render(
                             spec,
                             &mut spans,
@@ -744,10 +771,11 @@ impl Paper {
                         return Err(format!("duplicate bibliography key {name}"));
                     }
                 }
-                _ => body.push_str(
-                    &inline(part, index)?
-                        .ok_or_else(|| format!("unsupported manuscript element {kind}"))?,
-                ),
+                _ => {
+                    let encoded = inline(part, index)?
+                        .ok_or_else(|| format!("unsupported manuscript element {kind}"))?;
+                    push_inline(body, part, spans, &encoded, index);
+                }
             }
         }
         if !groups.is_empty() {
