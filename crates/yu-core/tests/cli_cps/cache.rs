@@ -237,3 +237,19 @@ fn a_shared_store_falls_back_to_full_checking_without_replacing_the_entry() {
     assert_eq!(run().stdout, b"7\n");
     assert_ne!(modified(&image), time);
 }
+
+#[test]
+fn a_saved_module_keeps_the_lexical_meaning_of_a_nullfix_use() {
+    let p = Project::new("use mod tools::*\nsay: (last, read 4)\n");
+    p.write("tools.yu", "pub last = 7\npub read x = x+last\n");
+    assert_eq!(
+        p.run(&["--print-roots", "main.yu"], false).stdout,
+        b"(7, 11)\nrun roots [()]\n"
+    );
+    let run = || p.compare(&["main.yu"]);
+    assert_eq!(run().stdout, b"(7, 11)\n");
+    let image = p.mark();
+    let time = modified(&image);
+    assert_eq!(run().stdout, b"(7, 11)\n");
+    assert_eq!(modified(&image), time);
+}

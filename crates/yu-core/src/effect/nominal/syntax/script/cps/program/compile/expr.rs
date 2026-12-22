@@ -238,11 +238,21 @@ impl Compiler<'_> {
         head: &Node,
         tails: &[Node],
     ) -> Check<Option<(Src, usize)>> {
-        if !matches!(head.kind(), K::IdentifierExpression | K::NullfixOperatorUse) {
-            return Ok(None);
-        }
-        let Some(name) = plain_identifier(head) else {
-            return Ok(None);
+        // A nullfix use carries an operator token even when the checker
+        // resolved it to a value. Look up that binding before loop control.
+        let operator;
+        let name = match head.kind() {
+            K::IdentifierExpression => {
+                let Some(name) = plain_identifier(head) else {
+                    return Ok(None);
+                };
+                name
+            }
+            K::NullfixOperatorUse => {
+                operator = identifier(head)?;
+                operator.as_str()
+            }
+            _ => return Ok(None),
         };
         let n = tails.iter().take_while(|t| t.kind() == K::PathTail).count();
         let path;

@@ -545,3 +545,53 @@ say (before 1, ignore copy)"#;
     result.unwrap();
     assert_eq!(out, "(13, 12)\n");
 }
+
+#[test]
+fn linked_nullfix_names_use_the_same_bindings_as_ordinary_names() {
+    for (text, expected) in [
+        (
+            r#"mod data:
+    pub bump x = x+1
+my last = data::bump 6
+my last = data::bump last
+my use_it last = last+1
+say: (last, use_it 10)"#,
+            "(8, 11)\n",
+        ),
+        (
+            r#"mod box:
+    pub last = 7
+    pub make x = {score:x, valid:true}
+use box::last
+my next x = last+x
+my redo = box::make (next 1)
+my use_it last = (last, next last)
+say: (last, next 2, redo.score, use_it 10)"#,
+            "(7, 9, 8, (10, 17))\n",
+        ),
+        (
+            r#"mod data:
+    pub next = 7
+    pub get x = next+x
+    pub redo = {value:next, ok:true}
+use data::*
+say: (next, get 3, redo.value)"#,
+            "(7, 10, 7)\n",
+        ),
+        (
+            r#"mod box:
+    pub seed = 1
+my walk x =
+    for i in 1..4:
+        if i==2: next
+        if i==4: last
+        say (i+x)
+walk box::seed"#,
+            "2\n4\n",
+        ),
+    ] {
+        let (bytes, result) = compare(text, None, 100);
+        result.unwrap();
+        assert_eq!(bytes, expected);
+    }
+}
