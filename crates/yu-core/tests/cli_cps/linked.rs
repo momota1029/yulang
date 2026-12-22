@@ -367,3 +367,28 @@ say "saved""#;
     result.unwrap();
     assert_eq!(out, "offset\nsaved\n");
 }
+
+#[test]
+fn two_local_instantiations_cannot_share_one_outer_method() {
+    let src = r#"role Measure 'a:
+    our a.score: int
+impl int: Measure:
+    our x.score = x + 2
+impl Measure bool:
+    our x.score = if x: 4 else: 5
+our run () =
+    my pick x = x.score
+    (pick 1,pick false)
+say (run())"#;
+    let lib = Prelude::standard().unwrap();
+    let mut out = Vec::new();
+    lib.run_selected(src.into(), None, false, true, |target| match target {
+        RunTarget::Registers(p) => {
+            p.run_to(&mut out, 100)?;
+            Ok(vec![])
+        }
+        RunTarget::Script(s, _) => s.run_with_host(&mut out, 100, Host::Preview),
+    })
+    .unwrap();
+    assert_eq!(out, b"(3, 5)\n");
+}

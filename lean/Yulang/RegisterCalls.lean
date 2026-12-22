@@ -798,6 +798,27 @@ theorem relay_nested_dictionary (caller saved : List (List (List α)))
   rw [relay_dictionary caller saved outer base via inner bound link]
   rfl
 
+-- Closure conversion may move an evidence slot through several local
+-- functions. Other captures and the destination index can differ on
+-- every edge. A shared capture has the same decomposition as a new one.
+inductive Captured (row : List α) (slot : Nat) : List α → Nat → Prop where
+  | here : Captured row slot row slot
+  | step {env : List α} {i : Nat} (path : Captured row slot env i)
+      (before after : List α) (entry : α) (read : env[i]? = some entry) :
+      Captured row slot (before ++ entry :: after) before.length
+
+theorem captured_dictionary (caller saved : List (List α)) (row env : List α)
+    (base slot index : Nat) (path : Captured row slot env index)
+    (bound : saved[base]? = some env) :
+    ((caller ++ saved)[caller.length + base]?.bind fun e => e[index]?) = row[slot]? := by
+  rw [resume_dictionary caller saved env base index bound]
+  clear bound
+  induction path with
+  | here => rfl
+  | step _ before after entry read ih =>
+    rw [← ih, read]
+    simp
+
 -- A lowered open loop marks the edges which require a pending
 -- return. A transfer to another member or a direct jump can leave
 -- the budget untouched. Counts are independent of frame reuse.

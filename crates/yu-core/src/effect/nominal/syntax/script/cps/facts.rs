@@ -160,6 +160,22 @@ impl Container {
 }
 
 impl Facts {
+    // A partial method can be selected when a callback receives its
+    // argument. Skip intervening callers which do not contain this site.
+    pub(super) fn enclosing_visit(
+        &self,
+        from: Option<usize>,
+        site: &Node,
+        accept: impl Fn(&Node) -> bool,
+    ) -> Option<usize> {
+        std::iter::successors(from, |&i| self.visits[i].parent).find(|&i| {
+            let owner = &self.visits[i].owner;
+            accept(owner)
+                && owner.text_range().contains_range(site.text_range())
+                && site.ancestors().any(|n| &n == owner)
+        })
+    }
+
     pub(super) fn operands(&self, n: &Node) -> Option<&[Node]> {
         match &**self.chains.get(n)? {
             super::super::expression::Chain::Application { nodes, .. } => Some(nodes),
@@ -386,10 +402,10 @@ impl Capture {
         // enclosing definition and each call selects a unique method.
         // Never re-enable a site that has lost that information.
         if !self.facts.selections.contains_key(site) || self.facts.methods.contains_key(site) {
-            if let (Some(call), Selection::Method(body)) = (self.active, &selection)
-                && let Some(owner) = self.facts.visits.get(call).map(|v| &v.owner)
-                && site.ancestors().any(|n| &n == owner)
+            if let Selection::Method(body) = &selection
+                && let Some(call) = self.facts.enclosing_visit(self.active, site, |_| true)
             {
+                let owner = &self.facts.visits[call].owner;
                 let uses = self
                     .facts
                     .methods

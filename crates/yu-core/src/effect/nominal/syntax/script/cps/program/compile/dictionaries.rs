@@ -1,6 +1,7 @@
 //! §6.1–3. Keep one code body and pass a vector of resolved entries
 //! and numeric floors in its environment. A slot can be another already bound function.
 //! No runtime type test or global coherence.
+use super::super::super::Selection;
 use super::*;
 use rustc_hash::FxHashSet;
 
@@ -31,7 +32,7 @@ impl Dictionaries {
     }
 }
 
-fn direct_head(tail: &Node) -> Check<Node> {
+fn direct_head(facts: &Facts, owner: &Node, tail: &Node) -> Check<Node> {
     let mut head = tail.clone();
     while matches!(
         head.kind(),
@@ -39,10 +40,15 @@ fn direct_head(tail: &Node) -> Check<Node> {
     ) {
         head = head.prev_sibling().ok_or_else(|| unsupported(tail))?;
     }
-    if head.kind() != K::IdentifierExpression {
-        return Err(unsupported(tail));
+    match head.kind() {
+        K::IdentifierExpression => Ok(head),
+        // A companion is applied first to its receiver. The checker
+        // records the final argument as the call, the field as the read.
+        K::FieldTail if matches!(facts.selections.get(&head), Some(Selection::Method(body)) if body == owner) => {
+            Ok(head)
+        }
+        _ => Err(unsupported(tail)),
     }
-    Ok(head)
 }
 
 // One checked invocation. A target may acquire its own environment
@@ -57,7 +63,33 @@ enum Entry {
     Minimum(Base),
 }
 
+// One entry per lexical site in one invocation. A later visit can
+// supply its bound environment, never replace it by a different one.
+fn record(row: &mut Row, site: &Node, id: u32, source: Src) -> Check<()> {
+    let old = row
+        .entry((site.clone(), None))
+        .or_insert(Entry::Function(id, source));
+    let Entry::Function(target, entry) = old else {
+        return Err(unsupported(site));
+    };
+    if *target != id || !(*entry == Src::Function(id) || *entry == source) {
+        return Err(unsupported(site));
+    }
+    *entry = source;
+    Ok(())
+}
+
 impl Compiler<'_> {
+    // RegisterCalls.captured_dictionary. Local functions have no static
+    // entry to publish. Put the slot on the enclosing declared function.
+    // dictionary_slot relays it through the actual closure environments.
+    fn dictionary_owner(&self, from: Option<usize>, site: &Node) -> Option<usize> {
+        self.facts.enclosing_visit(from, site, |owner| {
+            self.dictionaries.definitions.contains_key(owner)
+                || self.members.entries.contains_key(owner)
+        })
+    }
+
     pub(super) fn bind_dictionaries(&mut self) -> Check<()> {
         let facts = self.facts;
         if facts.methods.is_empty() && facts.floor_calls.is_empty() {
@@ -71,9 +103,10 @@ impl Compiler<'_> {
                     .entries
                     .get(body)
                     .ok_or_else(|| unsupported(site))?;
-                rows.entry(v)
-                    .or_default()
-                    .insert((site.clone(), None), Entry::Function(id, Src::Function(id)));
+                let owner = self
+                    .dictionary_owner(Some(v), site)
+                    .ok_or_else(|| unsupported(site))?;
+                record(rows.entry(owner).or_default(), site, id, Src::Function(id))?;
             }
         }
         for demand in &facts.floor_calls {
@@ -163,24 +196,12 @@ impl Compiler<'_> {
             let head = if visit.method {
                 visit.call.clone()
             } else {
-                direct_head(&visit.call)?
+                direct_head(facts, &visit.owner, &visit.call)?
             };
-            if let Some(parent) = visit.parent
-                && (repeated.contains(&visit.call) || facts.methods.contains_key(&head))
-                && head.ancestors().any(|n| n == facts.visits[parent].owner)
+            if (repeated.contains(&visit.call) || facts.methods.contains_key(&head))
+                && let Some(parent) = self.dictionary_owner(visit.parent, &head)
             {
-                let old = rows
-                    .entry(parent)
-                    .or_default()
-                    .entry((head.clone(), None))
-                    .or_insert(Entry::Function(id, source));
-                let Entry::Function(target, entry) = old else {
-                    return Err(unsupported(&head));
-                };
-                if *target != id || !(*entry == Src::Function(id) || *entry == source) {
-                    return Err(unsupported(&head));
-                }
-                *entry = source;
+                record(rows.entry(parent).or_default(), &head, id, source)?;
             } else {
                 self.dictionaries.bind(&head, Binding::Static(id, source))?;
             }

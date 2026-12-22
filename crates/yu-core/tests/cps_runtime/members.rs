@@ -719,3 +719,81 @@ say: catch divide 3: coin::toss(), k -> {say (k true); k false}"#,
     );
     assert_eq!((t.resumes, t.numeric_calls), (2, 2));
 }
+
+#[test]
+fn a_local_callback_captures_the_callers_dictionary() {
+    check(
+        r#"role Measure 'a:
+    our a.score: int
+impl int: Measure:
+    our x.score = x + 2
+impl Measure bool:
+    our x.score = if x: 4 else: 5
+our scores x =
+    my offset = 10
+    my add y = offset + y + x.score
+    [1,2].map add
+say (scores 1,scores false,scores true)"#,
+        "([14, 15], [16, 17], [15, 16])\n",
+    );
+}
+
+#[test]
+fn a_companion_supplies_the_dictionary_of_its_callee() {
+    check(
+        r#"role Measure 'a:
+    our a.score: int
+impl int: Measure:
+    our x.score = x + 2
+impl Measure bool:
+    our x.score = if x: 4 else: 5
+our sum x n = n + x.score
+struct sample 'a {x:'a} with:
+    our self.add_score n = sum self.x n
+say ((sample {x:1}).add_score 10,(sample {x:false}).add_score 20)"#,
+        "(13, 25)\n",
+    );
+}
+
+#[test]
+fn a_method_argument_uses_the_dictionary_where_it_was_selected() {
+    check(
+        r#"role Measure 'a:
+    our a.score: int -> int
+impl int: Measure:
+    our x.score n = x + n
+impl Measure bool:
+    our x.score n = if x: 4*n else: 5*n
+our apply f = f 2
+our via x = apply x.score
+say (via 1,via false)"#,
+        "(3, 10)\n",
+    );
+}
+
+#[test]
+fn a_resumed_local_closure_uses_the_outer_invocations_method() {
+    let t = check(
+        r#"act ask:
+    our get: () -> int
+role Read 'a:
+    type effects
+    our a.read: [effects] int
+    our a.score: int
+impl int: Read:
+    type effects = [ask]
+    our x.read = ask::get()
+    our x.score = x+5
+impl Read bool:
+    type effects = []
+    our x.read = if x: 3 else: 4
+    our x.score = if x: 2 else: 1
+our read x =
+    my helper () = x.read+x.score
+    helper()
+our once () = read 1
+say: catch once(): ask::get(), k -> read true + k 2 + k 1"#,
+        "20\n",
+    );
+    assert_eq!((t.requests, t.resumes), (1, 2));
+}
