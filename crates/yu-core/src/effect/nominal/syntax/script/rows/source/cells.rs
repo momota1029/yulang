@@ -106,14 +106,7 @@ impl Source<'_, '_> {
             // The annotated cell chooses the layout, including a literal
             // [] and its enclosing operator chain. Publishing those sites a
             // second time would pin the layout to the importing image.
-            while self
-                .g
-                .column_sites
-                .last()
-                .is_some_and(|(_, id)| *id == value)
-            {
-                self.g.column_sites.pop();
-            }
+            self.g.discard_empty_sites(value);
             self.ascribe(value, &one(&ann, K::TypeExpression).ok()?)?
         } else {
             let center = self.g.port();

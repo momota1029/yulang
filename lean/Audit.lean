@@ -3172,6 +3172,10 @@ run_cmd do
 #print axioms Yulang.NestedColumns.foldRows
 #print axioms Yulang.NestedColumns.emptySeed
 #print axioms Yulang.NestedColumns.specializeFirst
+#print axioms Yulang.FoldColumns.pack_nil
+#print axioms Yulang.FoldColumns.pack_append
+#print axioms Yulang.FoldColumns.pack_fold
+#print axioms Yulang.FoldColumns.fold_encoded
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

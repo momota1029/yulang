@@ -798,7 +798,11 @@ impl Boundary {
             // A fixed element type contributes its lower bound, never
             // a free parameter in the result of concatenation.
             if pos || g.ports[item].upper != Some(g.ports[item].lower) {
-                self.scan(g, item, pos, left, depth + 1)?;
+                // A closed nominal was supplied by an actual value edge.
+                // Its invariant list center is exported as a producer,
+                // even in the domain of a function (see read below).
+                let fixed = g.closed_nominals.contains(&item);
+                self.scan(g, item, pos || fixed, left, depth + 1)?;
             }
         } else if let Some(fields) = g.products.get(&i) {
             // Sharing a skeleton with the other branch of a join

@@ -121,7 +121,7 @@ mod packed;
 pub(super) use items::Items;
 pub(super) use packed::Packed;
 pub(super) mod pattern;
-pub(super) use columns::Columns;
+pub(super) use columns::{Columns, shape as row_shape};
 
 // A monomorphic operation has already fixed the element representation.
 // A builder can instead select it once, before its first use (§6.5).
@@ -633,9 +633,13 @@ impl Driver<'_> {
         if let Data::Sequence(i) = value
             && !self.decisions.column_plans.is_empty()
             && self.general_empty(*i)
-            && let Some(shape) = self.decisions.column_plans.get(site)
+            && let Some(shape) = self
+                .decisions
+                .column_plans
+                .get(site)
+                .and_then(rows::ColumnPlan::item)
         {
-            *value = self.empty_columns(shape.clone());
+            *value = self.empty_columns(shape);
         }
     }
 

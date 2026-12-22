@@ -436,9 +436,13 @@ impl Driver<'_> {
         // when no iteration executes. A computed list keeps its slots.
         let slots = if let Data::Sequence(i) = value
             && self.general_empty(*i)
-            && let Some(shape) = self.decisions.column_plans.get(site)
+            && let Some(shape) = self
+                .decisions
+                .column_plans
+                .get(site)
+                .and_then(rows::ColumnPlan::item)
         {
-            let columns = self.empty_columns(shape.clone());
+            let columns = self.empty_columns(shape);
             self.snapshot(&columns, site)?
         } else {
             self.cell_snapshot(value, site)?

@@ -18,64 +18,8 @@ pub(super) enum ResultKind {
 impl Graph {
     pub fn empty_site(&mut self, id: Id, node: &Node) {
         if self.ports[id].result == ResultKind::Empty {
-            self.column_sites.push((node.clone(), id));
+            self.column_site(node, id, None, None);
         }
-    }
-
-    // §3c.6, §4.7, §6.5. Each reference has a single center, each use
-    // of [] a fresh one. Preserve the solved column layouts before
-    // discarding the graph, including local SCCs and loop back edges.
-    pub fn take_column_plans(&mut self) -> Vec<(Node, RowShape)> {
-        let mut plans = std::mem::take(&mut self.column_plans);
-        let references = std::mem::take(&mut self.reference_centers);
-        let uses = std::mem::take(&mut self.column_sites);
-        for (site, center) in references.into_iter().chain(uses) {
-            let mut budget = TREE_LIMIT;
-            if let Some(&item) = self.lists.get(&center)
-                && let Some(shape) = self.column_shape(item, 0, &mut budget)
-                && shape != RowShape::Leaf
-            {
-                plans.push((site, shape));
-            }
-        }
-        plans
-    }
-
-    fn column_shape(&self, id: Id, depth: usize, budget: &mut usize) -> Option<RowShape> {
-        if depth > 128 || *budget == 0 {
-            return None;
-        }
-        *budget -= 1;
-        if let Some(&child) = self.lists.get(&id) {
-            return Some(RowShape::List(Rc::new(self.column_shape(
-                child,
-                depth + 1,
-                budget,
-            )?)));
-        }
-        if let Some(fields) = self.products.get(&id) {
-            if !product::tuple(fields) {
-                return None;
-            }
-            let slots = fields
-                .values()
-                .map(|&child| self.column_shape(child, depth + 1, budget))
-                .collect::<Option<Vec<_>>>()?;
-            return Some(RowShape::Tuple(slots.into()));
-        }
-        if !self.leaf(id) {
-            return None;
-        }
-        // As for the scheme projection, the evidence can be upstream
-        // of the center (e.g. a write of a pair containing unit).
-        let lower = self.receiver_bound(self.value_root(id));
-        Some(
-            if lower == Bound::UNIT || self.ports[id].upper == Some(Bound::UNIT) {
-                RowShape::Unit
-            } else {
-                RowShape::Leaf
-            },
-        )
     }
 
     pub fn empty_literal(&mut self) -> Id {

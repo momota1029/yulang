@@ -8,6 +8,27 @@ pub(super) struct Partial {
     pub seed: Option<Data>,
 }
 
+fn domain(function: &Data) -> Option<(&Node, Option<&Env>)> {
+    match function {
+        Data::Lambda(env, n, index) if lambda::parameters(n).count() == index + 2 => {
+            Some((n, Some(env)))
+        }
+        Data::Callback(c) => domain(&c.callee),
+        Data::Restricted(_, f) => domain(f),
+        _ => {
+            let (f, index) = function.definition()?;
+            let bindings::Param::Pattern { node, .. } = f.params.get(index)? else {
+                return None;
+            };
+            let local = match function {
+                Data::Partial(p) => Some(&p.local),
+                _ => None,
+            };
+            Some((node, local))
+        }
+    }
+}
+
 impl Driver<'_> {
     pub(super) fn fold_arg(
         &mut self,
@@ -24,10 +45,11 @@ impl Driver<'_> {
         if !arg.callable() {
             return Err(mismatch(site));
         }
-        let (seed, start) = self.fold_initial(env, &mut fold.source, &arg, seed, site)?;
+        let mut source = self.list_input(fold.source);
+        let (seed, start) = self.fold_initial(env, &mut source, &arg, seed, site)?;
         let mut state = self.snapshot(&seed, site)?;
         open_accumulator(&mut state);
-        self.traverse_from(fold.source, site, start, |d, item, _| {
+        self.traverse_from(source, site, start, |d, item, _| {
             let result = d.fold_step(env, &arg, state.clone(), item, site)?;
             if !matches!(result, Data::Never(_)) {
                 d.update_accumulator(&state, result, site)?;
@@ -37,8 +59,8 @@ impl Driver<'_> {
         Ok(state)
     }
 
-    // Drop the temporaries used by the initial branch before lowering
-    // a (possibly deeply nested) callback in the traversal.
+    // Arrange the accumulator before snapshotting. For a staged call the
+    // domain can supply an entire tuple of layouts at the last argument.
     fn fold_initial(
         &mut self,
         env: &Env,
@@ -47,53 +69,90 @@ impl Driver<'_> {
         mut seed: Data,
         site: &Node,
     ) -> Check<(Data, usize)> {
-        self.plan_empty(&mut seed, site);
-        // An open Fold.item can become a product only at application.
-        // As in list.map, the first actual callback result fixes the
-        // loop registers. The empty branch never reads element zero.
-        let empty = match &seed {
-            Data::Sequence(i) => self.general_empty(*i),
-            Data::Columns(xs) => xs.iter().all(|&i| self.general_empty(i)),
-            _ => false,
-        };
-        if !empty {
+        if !self.unpinned_seed(&seed) {
             return Ok((seed, 0));
         }
-        let (branch, item) = match source {
-            Data::Record(Some(name), fields) => {
-                let order = self.attached.projections(name, site)?;
-                let Some(key) = order.first() else {
-                    return Ok((seed, 0));
+        for (key, closure) in std::iter::once((site, None)).chain(domain(arg)) {
+            if let Some(plan) = self.decisions.column_plans.get(key) {
+                let item = match &*source {
+                    Data::Range(_) | Data::Sequence(_) => Some(&lists::RowShape::Leaf),
+                    Data::Columns(cols) => Some(&cols.shape),
+                    _ => None,
                 };
-                let item = fields.get(key).ok_or_else(|| mismatch(site))?.clone();
-                return Ok((self.fold_step(env, arg, seed, item, site)?, 1));
+                let mut open = false;
+                let shape = plan.resolve(
+                    item,
+                    &|name| lists::row_shape(self, closure?.get(name)?),
+                    &mut open,
+                );
+                self.plan_seed(&mut seed, &shape);
+                if !open {
+                    return Ok((seed, 0));
+                }
             }
+        }
+        // The item or a captured parameter can still determine a leaf's
+        // representation at application. Specialize the first real step.
+        // No callback is evaluated to discover a type on the empty path.
+        let Some((branch, item)) = self.fold_head(source, site)? else {
+            return Ok((seed, 0));
+        };
+        let first = self.fold_step(env, arg, seed.clone(), item, site)?;
+        let result = if let Some(branch) = branch {
+            self.patch(branch);
+            self.merge(branch, first, seed, site)?
+        } else {
+            first
+        };
+        Ok((result, 1))
+    }
+
+    // Finish emitting all indexing temporaries before entering a
+    // possibly deeply nested callback. A range resumes at the next
+    // integer, a sequence or projected dictionary skips one position.
+    fn fold_head(
+        &mut self,
+        source: &mut Data,
+        site: &Node,
+    ) -> Check<Option<(Option<usize>, Data)>> {
+        let first = match source {
             Data::Range(range) => {
-                // Freeze both ends before the callback. The loop resumes
-                // at the successor of the very same first value.
+                // Save both bounds before entering the first callback.
                 let range = Rc::make_mut(range);
                 range.start = self.push(range.start.clone(), Event::Private);
                 range.end = range.end.take().map(|v| self.push(v, Event::Private));
-                let item = Data::Scalar(Base::Int, range.start.clone());
-                let Some(past) = range.past(range.start.clone()) else {
-                    return Ok((self.fold_step(env, arg, seed, item, site)?, 1));
+                let branch = if let Some(past) = range.past(range.start.clone()) {
+                    let take = Expr::Branch(
+                        Box::new(past),
+                        Box::new(Expr::Literal(Value::Bit(false))),
+                        Box::new(Expr::Literal(Value::Bit(true))),
+                    );
+                    Some(self.unless(Data::Scalar(Base::Bool, take), site)?)
+                } else {
+                    None
                 };
-                let test = Expr::Branch(
-                    Box::new(past),
-                    Box::new(Expr::Literal(Value::Bit(false))),
-                    Box::new(Expr::Literal(Value::Bit(true))),
-                );
-                (self.unless(Data::Scalar(Base::Bool, test), site)?, item)
+                (branch, Data::Scalar(Base::Int, range.start.clone()))
             }
-            Data::Columns(_) | Data::Sequence(_) => {
-                let xs = match source {
+            Data::Record(Some(name), fields) => {
+                let order = self.attached.projections(name, site)?;
+                let Some(first) = order.first() else {
+                    return Ok(None);
+                };
+                let item = fields.get(first).ok_or_else(|| mismatch(site))?;
+                (None, item.clone())
+            }
+            _ => {
+                let xs = match &*source {
+                    Data::Sequence(i) => *i,
                     Data::Columns(cols) => cols[0],
-                    Data::Sequence(xs) => *xs,
-                    _ => unreachable!(),
+                    _ => return Err(unsupported(site)),
                 };
                 let zero = Expr::Literal(Value::Num(0.into()));
-                let len = self.list_length(xs);
-                let test = Expr::Binary(Op::Greater, Box::new(len), Box::new(zero.clone()));
+                let test = Expr::Binary(
+                    Op::Greater,
+                    Box::new(self.list_length(xs)),
+                    Box::new(zero.clone()),
+                );
                 let branch = self.unless(Data::Scalar(Base::Bool, test), site)?;
                 let item = if let Data::Columns(cols) = source {
                     let head = self.slot(zero);
@@ -101,13 +160,39 @@ impl Driver<'_> {
                 } else {
                     self.list_step(xs, zero)
                 };
-                (branch, item)
+                (Some(branch), item)
             }
-            _ => return Ok((seed, 0)),
         };
-        let first = self.fold_step(env, arg, seed.clone(), item, site)?;
-        self.patch(branch);
-        Ok((self.merge(branch, first, seed, site)?, 1))
+        Ok(Some(first))
+    }
+
+    fn unpinned_seed(&self, value: &Data) -> bool {
+        match value {
+            Data::Sequence(i) => self.general_empty(*i),
+            Data::Columns(xs) => xs.iter().all(|&i| self.general_empty(i)),
+            Data::Tuple(items) => items.iter().any(|v| self.unpinned_seed(v)),
+            _ => false,
+        }
+    }
+
+    fn plan_seed(&mut self, seed: &mut Data, shape: &lists::RowShape) {
+        use lists::RowShape;
+        match (seed, shape) {
+            (v @ Data::Sequence(_), RowShape::List(row))
+                if **row != RowShape::Leaf && self.unpinned_seed(v) =>
+            {
+                *v = self.empty_columns((**row).clone());
+            }
+            (Data::Columns(cols), RowShape::List(row)) => {
+                let _ = cols.complete(self, row);
+            }
+            (Data::Tuple(values), RowShape::Tuple(fields)) if values.len() == fields.len() => {
+                for (item, field) in Rc::make_mut(values).iter_mut().zip(fields.iter()) {
+                    self.plan_seed(item, field);
+                }
+            }
+            _ => (),
+        }
     }
 
     fn fold_step(

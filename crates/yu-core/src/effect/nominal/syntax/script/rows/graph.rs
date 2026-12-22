@@ -235,7 +235,7 @@ pub(super) struct Graph {
     pub reference_centers: Vec<(Node, Id)>,
     // Empty list uses and callbacks with a list input can acquire
     // their concrete row shape only after value flow has been solved.
-    pub(super) column_sites: Vec<(Node, Id)>,
+    pub(super) column_sites: Vec<columns::Site>,
     // Original closed application syntax, never a constructor's inferred
     // argument or a record obtained by solving a lower bound.
     pub closed_record_annotations: PortMap<Node>,
@@ -245,7 +245,7 @@ pub(super) struct Graph {
     pub field_uses: HashMap<Id, Vec<Id>>,
     pub reference_checks: Vec<Node>,
     pub float_cells: rustc_hash::FxHashMap<Node, bool>,
-    pub column_plans: Vec<(Node, RowShape)>,
+    pub column_plans: Vec<(Node, ColumnPlan)>,
     assumed: prerequisites::Assumptions,
     pub product_error: Option<ProductError>,
     pub selection_error: Option<SelectionError>,
@@ -645,11 +645,18 @@ impl Graph {
     }
 
     pub fn receiver_bound(&self, i: Id) -> Bound {
+        self.receiver_evidence(i, |_| {})
+    }
+
+    fn receiver_evidence(&self, i: Id, mut observe: impl FnMut(Id)) -> Bound {
         let mut lower = Bound::default();
         visit(
             i,
             |k| &self.ports[k].before,
-            |k| lower = lower.join(self.ports[k].lower),
+            |k| {
+                lower = lower.join(self.ports[k].lower);
+                observe(k);
+            },
         );
         lower
     }
@@ -823,13 +830,13 @@ impl Graph {
             }
         }
         let result = self.call(f, x, arg, now);
-        // At a staged fold the seed was supplied in an earlier graph.
-        // Its concrete type may first appear on the callback's input.
+        // A staged fold may have received its seed in an earlier
+        // graph. Its shape can first appear on the callback domain,
+        // once the application and its back edge have both been solved.
         if let Some(cb) = self.ports[x].arrow
-            && self.lists.contains_key(&cb.input)
-            && self.lists.contains_key(&result)
+            && let Some(next) = self.ports[cb.output].arrow
         {
-            self.column_sites.push((site.clone(), cb.input));
+            self.column_site(site, cb.input, Some(next.input), None);
         }
         result
     }
@@ -1421,12 +1428,14 @@ mod casts;
 #[cfg(test)]
 mod certificate;
 mod closures;
+mod columns;
 mod computation;
 mod divisions;
 mod exposure;
 mod families;
 mod folds;
 mod joins;
+pub(in super::super) use columns::ColumnPlan;
 mod lists;
 mod local;
 mod operators;

@@ -266,3 +266,247 @@ my nested = nondet::list:
 (pairs,numbers,nested)"#;
     assert_eq!(run(src), ["([(1, 2)], [4], [[6, 6]])"]);
 }
+
+#[test]
+fn a_fold_recovers_the_declared_record_and_its_nested_columns() {
+    let src = r#"struct obs { id:int, values:list int }
+my push acc i = acc+[obs {id:i,values:[i,i+1]}]
+my xs = (0..<3).fold [] push
+(xs[2].id,xs[2].values)
+my ys = [4,5].fold [] (\a i -> a+[obs {id:i,values:[]}])
+(ys[1].id,ys[1].values)
+my initial = []
+my zs = (7..<7).fold initial push
+(zs+xs)[0].values
+my f = (6..<7).fold []
+(f push)[0].values
+(0..<3).fold initial (\a i -> a+[i])"#;
+    assert_eq!(
+        run(src),
+        ["(2, [2, 3])", "(5, [])", "[0, 1]", "[6, 7]", "[0, 1, 2]"]
+    );
+}
+
+#[test]
+fn a_demanded_list_keeps_products_at_every_depth() {
+    let src = r#"my step (n,rows) i = (n+i,rows+[[(i,[i+1])]])
+(2..<4).fold (0,[]) step
+my nested a i = a+[((i,i+1),[(i,[i])])]
+[3,4].fold [] nested"#;
+    assert_eq!(
+        run(src),
+        [
+            "(5, [[(2, [3])], [(3, [4])]])",
+            "[((3, 4), [(3, [3])]), ((4, 5), [(4, [4])])]",
+        ]
+    );
+}
+
+#[test]
+fn a_record_layout_keeps_its_owner_and_fixed_fields() {
+    let lib = Prelude::standard().unwrap();
+    let declarations = r#"struct obs {id:int, values:list int}
+struct other {id:int, values:list int}
+my push acc i = acc+[obs {id:i,values:[i]}]
+"#;
+    for body in [
+        "my seed:list other = []\n(0..<0).fold seed push",
+        "my seed:list int = []\n(0..<1).fold seed push",
+        "my y:list other = (0..<2).fold [] push\ny",
+        "my y = (0..<2).fold [] push\ny+[other {id:1,values:[]}]",
+        "my y = (0..<2).fold [] push\ny+[obs {id:1,values:[true]}]",
+        "my y:array obs = (0..<2).fold [] push\ny",
+        "my y:list (list (int,int,int)) = []\ny.fold [] (\\a x -> a+[x]+[[(1,2)]])",
+    ] {
+        let src = format!("{declarations}{body}");
+        assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn staged_and_polymorphic_folds_initialize_every_tuple_slot() {
+    let src = r#"struct obs {id:int,values:list int}
+my add (n,rows) i = (n+i,rows+[obs {id:i,values:[i+1]}])
+my start = (2..<5).fold (0,[])
+my (n,ys) = start add
+(n,ys[0].id,ys[2].values)
+my pair = (0,[])
+my (s,zs) = [2,1].fold pair add
+(s,zs[1].id)
+my collect xs = xs.fold ([],[]) (\(a,b) x -> (a+[x],b+[[x]]))
+collect [1,2]
+collect [[1],[2,3]]
+my copies n x = (0..<n).fold [] (\a _ -> a+[x])
+copies 2 true
+copies 2 [[1],[2,3]]
+(copies 2 (obs {id:3,values:[4]}))[1].id"#;
+    assert_eq!(
+        run(src),
+        [
+            "(9, 2, [5])",
+            "(3, 1)",
+            "([1, 2], [[1], [2]])",
+            "([[1], [2, 3]], [[[1]], [[2, 3]]])",
+            "[true, true]",
+            "[[[1], [2, 3]], [[1], [2, 3]]]",
+            "3",
+        ]
+    );
+}
+
+#[test]
+fn a_higher_order_fold_visits_each_element_once_and_never_reads_an_empty_input() {
+    let src = r#"struct obs {id:int,values:list int}
+my collect xs f = xs.fold [] f
+my observe xs =
+    my $visits = 0
+    my add a i =
+        &visits = $visits+1
+        a+[obs {id:i,values:[$visits]}]
+    my rows = collect xs add
+    ($visits,rows.map (\r -> (r.id,r.values)))
+observe (3..<2)
+observe (3..3)
+observe ((-2)..<1)
+observe []
+observe [7,4,1]"#;
+    assert_eq!(
+        run(src),
+        [
+            "(0, [])",
+            "(1, [(3, [1])])",
+            "(3, [(-2, [1]), (-1, [2]), (0, [3])])",
+            "(0, [])",
+            "(3, [(7, [1]), (4, [2]), (1, [3])])",
+        ]
+    );
+}
+
+#[test]
+fn a_forwarded_step_can_read_the_accumulator_before_extending_it() {
+    let src = r#"struct obs {id:int,values:list int}
+my collect xs f = xs.fold [] f
+my step by a i =
+    my prev = if i == 0: 0 else: a[i-1].id
+    a+[obs {id:prev+by,values:[i]}]
+my zs = collect (0..<4) (step 2)
+(zs[3].id,zs[3].values)
+my first a row =
+    if builtin::length a == 0: a+[row]
+    else: a+[a[0]]
+my rows = collect zs first
+(rows[2].id,rows[2].values)
+collect [[1],[2,3],[]] first
+collect [3,1] first
+my out = collect [0,1,2]: \a i ->
+    my prev = if i == 0: 0 else: a[i-1].id
+    a+[obs {id:prev+3,values:[i]}]
+out[2].id"#;
+    assert_eq!(
+        run(src),
+        ["(8, [3])", "(2, [0])", "[[1], [1], [1]]", "[3, 3]", "9"]
+    );
+}
+
+#[test]
+fn a_fold_keeps_the_declared_projection_order_and_single_evaluation_of_bounds() {
+    let src = r#"struct duo 'a {left:'a,right:'a} with:
+    impl Fold:
+        type item = 'a
+        our p.fold z f = f (f (f z p.right) p.left) p.right
+my collect xs f = xs.fold [] f
+my test group =
+    my $count = 0
+    my draw x =
+        &count = $count+1
+        x
+    my add a i = a+[(i,group)]
+    my xs = collect ((draw 2)..<(draw 4)) add
+    my ys = collect (duo {left:5,right:8}) add
+    ($count,xs,ys)
+test [7]"#;
+    assert_eq!(
+        run(src),
+        ["(2, [(2, [7]), (3, [7])], [(8, [7]), (5, [7]), (8, [7])])"]
+    );
+}
+
+#[test]
+fn readback_uses_the_callback_environment_at_each_instantiation() {
+    let src = r#"struct obs {id:int,values:list int}
+my go xs f = xs.fold [] f
+my h seed = go [1,2] (\a i -> if i==1: a+[seed] else: a+[a[0]])
+my rep seed a i =
+    if i==1: a+[seed]
+    else: a+[a[0]]
+my partial = \x a i -> if i==1: a+[x] else: a+[a[0]]
+my via seed = go [1,2] (rep seed)
+h [2,3]
+h 8
+(h (obs {id:2,values:[3]}))[1].id
+via [2,3]
+(via (obs {id:2,values:[3]}))[1].values
+go [1,2] (partial [[1]])"#;
+    assert_eq!(
+        run(src),
+        [
+            "[[2, 3], [2, 3]]",
+            "[8, 8]",
+            "2",
+            "[[2, 3], [2, 3]]",
+            "[3]",
+            "[[[1]], [[1]]]"
+        ]
+    );
+}
+
+#[test]
+fn empty_folds_follow_projected_elements_without_reading_one() {
+    let src = r#"my build values n =
+    (0..<n).fold [] (\a i -> if i == 0: a+[values[0]] else: a+[a[0]])
+build [[2],[3]] 2
+build [(true,[1])] 2
+my no_rows:list (list int) = []
+build no_rows 0
+my project xs = xs.fold []: \a (x,i) ->
+    if i == 0: a+[x]
+    else: a+[a[0]]
+project [([5],0),([2],1)]"#;
+    assert_eq!(
+        run(src),
+        [
+            "[[2], [2]]",
+            "[(true, [1]), (true, [1])]",
+            "[]",
+            "[[5], [5]]"
+        ]
+    );
+}
+
+#[test]
+fn fold_map_and_unannotated_folds_can_exchange_nested_products() {
+    let src = r#"struct measurement {index:int, values:list int}
+my visit n =
+    my $count = 0
+    my draw i =
+        &count += 1
+        measurement {index:i,values:[i,$count]}
+    my xs = (0..<n).map draw
+    my add (s,copy) row = (s+row.index,copy+[row])
+    my (total,rows) = xs.fold (0,[]) add
+    ($count,total,rows.map: \row -> row.values)
+visit 0
+visit 3
+my build n = (0..<n).fold []: \a i ->
+    a+[(i,(0..<i).map: \j -> measurement {index:j,values:[i,j]})]
+my table = build 4
+(table[3].1[2].values,builtin::length table[0].1)"#;
+    assert_eq!(
+        run(src),
+        [
+            "(0, 0, [])",
+            "(3, 3, [[0, 1], [1, 2], [2, 3]])",
+            "([3, 2], 0)",
+        ]
+    );
+}

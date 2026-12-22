@@ -301,6 +301,7 @@ import Yulang.FieldBoundary
 import Yulang.TrainingBlocks
 import Yulang.ScriptBatches
 import Yulang.NestedColumns
+import Yulang.FoldColumns
 import Yulang.ClosedInitializers
 import Yulang.ShapeQueue
 import Yulang.ShapeProducts

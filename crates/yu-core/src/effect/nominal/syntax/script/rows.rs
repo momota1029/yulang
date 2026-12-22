@@ -48,6 +48,8 @@ pub use signed::Activation;
 pub(super) use source::{Arm, Clause, Handler, Queue, annotation};
 pub(super) use stored::Store;
 
+pub(super) use graph::ColumnPlan;
+
 // Site decisions of the source solver. They belong to this image's
 // declaration roots and to the corresponding immutable schemes.
 #[derive(Clone, Default)]
@@ -57,7 +59,7 @@ pub(super) struct Decisions {
     pub(super) field_checks: rustc_hash::FxHashSet<Node>,
     pub(super) reference_checks: rustc_hash::FxHashSet<Node>,
     pub(super) float_cells: rustc_hash::FxHashMap<Node, bool>,
-    pub(super) column_plans: rustc_hash::FxHashMap<Node, lists::RowShape>,
+    pub(super) column_plans: rustc_hash::FxHashMap<Node, ColumnPlan>,
     pub(super) buffered_plans: rustc_hash::FxHashMap<Node, bool>,
     pub(super) method_plans: rustc_hash::FxHashMap<Node, usize>,
     pub(super) representations: rustc_hash::FxHashMap<Node, Base>,
@@ -955,11 +957,15 @@ impl Instance<'_> {
                 // A list center supplies values to every reader. At
                 // a negative occurrence its fixed enum owner is also
                 // required of the caller, including an unused call.
-                if !pos
-                    && let Ty::Enum(head, args) = item.as_ref()
-                    && matches!(head.owner, Nominal::MultiEnum(_))
-                    && matches!(args.as_ref(), Ty::Product(fields, _) if fields.is_empty())
-                {
+                let fixed = match item.as_ref() {
+                    Ty::Packed(_) => true,
+                    Ty::Enum(head, args) => {
+                        matches!(head.owner, Nominal::MultiEnum(_))
+                            && matches!(args.as_ref(), Ty::Product(fields, _) if fields.is_empty())
+                    }
+                    _ => false,
+                };
+                if !pos && fixed {
                     let required = self.open(g, item, false);
                     g.flow(center, required);
                 }

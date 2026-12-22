@@ -32,7 +32,7 @@ impl Driver<'_> {
     }
 }
 
-fn shape(driver: &Driver<'_>, value: &Data) -> Option<RowShape> {
+pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data) -> Option<RowShape> {
     match value {
         Data::Scalar(..) | Data::Inferred(..) | Data::Never(_) => Some(RowShape::Leaf),
         Data::Tuple(xs) if xs.is_empty() => Some(RowShape::Unit),
@@ -350,15 +350,37 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let mut fields = Vec::new();
-        let shape = annotation(self, item, &mut fields, &mut Vec::new())?;
+        let shape = annotation(self, item, &mut Leaves::Typed(&mut fields), &mut Vec::new())?;
         self.checked_columns(value, shape, fields, site)
+    }
+
+    pub(in super::super) fn record_columns(
+        &self,
+        name: &str,
+        site: &Node,
+        budget: &mut usize,
+    ) -> Option<RowShape> {
+        record_shape(
+            self,
+            site,
+            &mut Leaves::Inferred(budget),
+            &mut Vec::new(),
+            name.to_owned(),
+        )
+        .ok()
     }
 
     // A projected record type determines the register layout even if
     // there are no values from which pack_columns could learn it.
     pub(in super::super) fn empty_record_list(&mut self, name: String, site: &Node) -> Check<Data> {
         let mut fields = Vec::new();
-        let shape = record_shape(self, site, &mut fields, &mut Vec::new(), name)?;
+        let shape = record_shape(
+            self,
+            site,
+            &mut Leaves::Typed(&mut fields),
+            &mut Vec::new(),
+            name,
+        )?;
         let value = self.empty_columns(shape.clone());
         self.checked_columns(value, shape, fields, site)
     }
@@ -399,12 +421,34 @@ impl Driver<'_> {
     }
 }
 
+// Both paths must agree on field order. Only a written annotation
+// pins the scalar types. Bound inferred expansion before descending
+// into a shared declaration again, including trees with repeated fields.
+enum Leaves<'a> {
+    Typed(&'a mut Vec<Option<Node>>),
+    Inferred(&'a mut usize),
+}
+
+impl Leaves<'_> {
+    fn push(&mut self, field: Option<&Node>) {
+        if let Self::Typed(fields) = self {
+            fields.push(field.cloned());
+        }
+    }
+}
+
 fn annotation(
     d: &Driver<'_>,
     ty: &Node,
-    fields: &mut Vec<Option<Node>>,
+    fields: &mut Leaves<'_>,
     seen: &mut Vec<String>,
 ) -> Check<RowShape> {
+    if let Leaves::Inferred(budget) = fields {
+        **budget = budget.checked_sub(1).ok_or_else(|| unsupported(ty))?;
+        if seen.len() > 128 {
+            return Err(unsupported(ty));
+        }
+    }
     if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
         if group.first_child().is_none() {
             fields.push(None);
@@ -439,14 +483,14 @@ fn annotation(
     if ty.first_child().is_some() {
         return Err(unsupported(ty));
     }
-    fields.push(Some(ty.clone()));
+    fields.push(Some(ty));
     Ok(RowShape::Leaf)
 }
 
 fn record_shape(
     d: &Driver<'_>,
     ty: &Node,
-    fields: &mut Vec<Option<Node>>,
+    fields: &mut Leaves<'_>,
     seen: &mut Vec<String>,
     name: String,
 ) -> Check<RowShape> {

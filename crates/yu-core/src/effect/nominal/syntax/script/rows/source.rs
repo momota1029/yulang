@@ -270,6 +270,9 @@ impl Driver<'_> {
             {
                 self.stored.initializer(item, arrow_names, scheme);
                 if let Some(key) = prefix {
+                    // A curried argument is only a candidate until solving.
+                    // Only actual site-specific plans prevent prefix reuse.
+                    g.resolve_column_plans(self);
                     self.stored.remember_prefix(item, key, &g);
                 }
             }
@@ -287,7 +290,8 @@ impl Driver<'_> {
             .representations
             .extend(g.take_representations());
         super::graph::merge_float_cells(&mut self.decisions.float_cells, g.float_cells.drain());
-        self.decisions.column_plans.extend(g.take_column_plans());
+        g.resolve_column_plans(self);
+        self.decisions.column_plans.extend(g.column_plans.drain(..));
         self.decisions
             .representation_calls
             .extend(g.inner_calls.drain(..));
@@ -334,12 +338,33 @@ pub(super) fn component(
     buffers: &mut graph::Buffers,
 ) -> Option<Check<Vec<Scheme>>> {
     buffers.use_for(Graph::with_casts(d), |graph| {
-        let solved = solve_component(d, fs, schedule, graph, None)?;
-        if solved.is_ok() && schedule.preview.is_none() {
-            d.publish_plans(graph);
+        match solve_component(d, fs, schedule, graph, None)? {
+            Err(e) => Some(Err(e)),
+            Ok(Component::Exported(schemes)) => {
+                if schedule.preview.is_none() {
+                    d.publish_plans(graph);
+                }
+                Some(Ok(schemes))
+            }
+            Ok(Component::LocalLayouts) => {
+                // A checked body may require a dictionary relation the
+                // scheme cannot export. Its local column layouts remain
+                // valid for direct lowering. Keep the scheme unavailable.
+                if schedule.preview.is_none() {
+                    graph.resolve_column_plans(d);
+                    d.decisions
+                        .column_plans
+                        .extend(graph.column_plans.drain(..));
+                }
+                None
+            }
         }
-        Some(solved)
     })
+}
+
+enum Component {
+    Exported(Vec<Scheme>),
+    LocalLayouts,
 }
 
 // A nested component has the same header, constraint and projection
@@ -350,7 +375,7 @@ fn solve_component(
     schedule: &mut Schedule,
     g: &mut Graph,
     lexical: Option<&local::Scope>,
-) -> Option<Check<Vec<Scheme>>> {
+) -> Option<Check<Component>> {
     let mut locals = HashMap::new();
     let mut bodies = Vec::new();
     let mut checks = Vec::new();
@@ -558,7 +583,18 @@ fn solve_component(
         g.body_result(out, *result);
     }
     g.finish_results(bodies.iter().map(|body| body.1));
-    let valid = handler::resolve(d, &locals, g, dots, schedule)?;
+    let valid = handler::solve_body(d, &locals, g, dots, schedule)?;
+    if valid {
+        for (f, (params, _, _, root, _)) in fs.iter().zip(&bodies) {
+            g.column_domains(f, *root, params);
+        }
+        if handler::exportable(d, g, schedule).is_none() {
+            if g.selection_error.is_some() || schedule.invalid.is_some() {
+                return None;
+            }
+            return Some(Ok(Component::LocalLayouts));
+        }
+    }
     // A failed unary dictionary also fails the generic element shape
     // check. Prefer the actual selection evidence in that case.
     if let Some(issue) = g
@@ -662,10 +698,12 @@ fn solve_component(
             }
             Some(scheme)
         })
-        .collect::<Option<Vec<_>>>()?;
+        .collect::<Option<Vec<_>>>();
     #[cfg(test)]
-    let schemes = state::attach(schemes, fs, d);
-    Some(Ok(schemes))
+    let schemes = schemes.map(|s| state::attach(s, fs, d));
+    Some(Ok(
+        schemes.map_or(Component::LocalLayouts, Component::Exported)
+    ))
 }
 
 // Lambda scope starts with the captured environment. Its header has
@@ -1422,6 +1460,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         site.lambda_inputs.push(scope.clone());
                     }
                 }
+                self.g.column_lambda(n, &params, env);
                 for (input, row) in params.into_iter().rev() {
                     output = self.g.arrow(input, output, row);
                     self.g.lambda_parameter(output);

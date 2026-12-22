@@ -89,20 +89,31 @@ impl Width {
                 .get(&id)
                 .is_some_and(|fields| product::tuple(fields))
         };
+        // An invariant element can itself be a list or contain further
+        // products. Follow element and tuple edges before width erasure.
         let mut centers = PortSet::default();
-        for (&list, &provided) in &g.list_sites {
-            if !provided
-                && let Some(&id) = g.lists.get(&list)
-                && tuple(id)
-            {
+        let mut seen = PortSet::default();
+        let mut todo: Vec<_> = g
+            .list_sites
+            .iter()
+            .filter_map(|(&list, &provided)| (!provided).then_some(list))
+            .collect();
+        while let Some(id) = todo.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some(&item) = g.lists.get(&id) {
+                todo.push(item);
+            } else if tuple(id) {
                 centers.insert(id);
+                todo.extend(g.products[&id].values().copied());
             }
         }
         if centers.is_empty() {
             return;
         }
-        let mut todo: Vec<_> = g.provided.iter().copied().filter(|&id| tuple(id)).collect();
-        let mut seen = PortSet::default();
+        seen.clear();
+        todo.extend(g.provided.iter().copied().filter(|&id| tuple(id)));
         while let Some(id) = todo.pop() {
             if !seen.insert(id) {
                 continue;

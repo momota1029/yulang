@@ -144,8 +144,7 @@ my prepare centered scaled (rows: list (list float)) =
         my zs = xs.map: \x -> x/s
         check_values zs
         (origins+[origin],offsets+[offset],scales+[s],values+[zs])
-    my empty: list (list float) = []
-    my (origins,offsets,scales,values) = rows.fold ([],[],[],empty) add
+    my (origins,offsets,scales,values) = rows.fold ([],[],[],[]) add
     {origins:origins, offsets:offsets, scales:scales, values:values}
 
 // Rotate the smaller axis. In particular, avoid a features-by-features
@@ -182,8 +181,7 @@ my principal_axes(k: int, rows: list (list float)) =
             else if null_axis: columns.map: \col -> inner col loading
             else: samples.map dual
         (axes+[loading],coordinates+[score])
-    my empty: list (list float) = []
-    my (axes,coords) = ids.fold (empty,empty) axis
+    my (axes,coords) = ids.fold ([],[]) axis
     {scores:array_rows coords, loadings:array_rows axes, percent:percent, sdev:sdev}
 
 // Keep the outer array and expose each materialized row through its
@@ -303,12 +301,11 @@ my run_parallel_pca centered scaled rank_limit fraction threshold seed iteration
     my original = fit_assay centered scaled rank_limit fraction index e
     my k = builtin::length original.components
     my rows = assay_at index e
-    my empty: list (list float) = []
     my permute (state,out) row =
         my draw = shuffle state row
         (draw.seed,out+[draw.values])
     my trial (state,out) _ =
-        my (s,shuffled) = rows.fold (state,empty) permute
+        my (s,shuffled) = rows.fold (state,[]) permute
         // Only the spectrum is needed for a trial. Reuse the validated
         // dimensions and skip annotations, rotations of the identity,
         // loadings and score matrices.
@@ -319,7 +316,7 @@ my run_parallel_pca centered scaled rank_limit fraction threshold seed iteration
         my spectrum = jacobi_spectrum columns
         my ids = gather (positions k) spectrum.indices
         (s,out+[variance_shares ids spectrum.squares])
-    my (last_seed,samples) = (0..<iterations).fold (seed,empty) trial
+    my (last_seed,samples) = (0..<iterations).fold (seed,[]) trial
     my permuted = array_rows samples
     my choice = parallel_selection cutoff original.variance permuted
     {n:choice.n, proportions:choice.proportions, original:original, permuted:permuted, seed:last_seed}

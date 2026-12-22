@@ -758,8 +758,12 @@ impl<'lib> Source<'_, 'lib> {
         // every application. Its empty results must be aligned at each
         // join, never specialized by the first caller of this declaration.
         let columns = self.g.column_sites.len();
+        let centers = self.g.reference_centers.len();
+        let plans = self.g.column_plans.len();
         let solved = self.clauses(h, action, value, latent, result, site);
         self.g.column_sites.truncate(columns);
+        self.g.reference_centers.truncate(centers);
+        self.g.column_plans.truncate(plans);
         self.schedule.reentry = previous;
         solved?;
         self.g.include(latent, now);
@@ -1010,6 +1014,20 @@ fn ordinary_infix(d: &Driver<'_>, g: &mut Graph) -> Option<bool> {
 // Select only after the receiver's value and row have settled. Every
 // selection in a wave sees the same graph and none can justify itself.
 pub(super) fn resolve(
+    d: &Driver<'_>,
+    locals: &HashMap<*const Definition, Id>,
+    g: &mut Graph,
+    dots: Vec<Dot>,
+    schedule: &mut Schedule,
+) -> Option<bool> {
+    let valid = solve_body(d, locals, g, dots, schedule)?;
+    if valid {
+        exportable(d, g, schedule)?;
+    }
+    Some(valid)
+}
+
+pub(super) fn solve_body(
     d: &Driver<'_>,
     locals: &HashMap<*const Definition, Id>,
     g: &mut Graph,
@@ -1589,6 +1607,10 @@ pub(super) fn resolve(
     if let Some(selections) = g.selections.take() {
         members::observe(d, g, &selections);
     }
+    Some(true)
+}
+
+pub(super) fn exportable(d: &Driver<'_>, g: &Graph, schedule: &mut Schedule) -> Option<()> {
     // A concrete list supplies its own implementation. An open
     // requirement needs a visible role to name in the scheme (§6.3).
     if g.elements
@@ -1602,7 +1624,7 @@ pub(super) fn resolve(
         schedule.invalid = Some(d.locate(field, mismatch(field)));
         return None;
     }
-    Some(true)
+    Some(())
 }
 
 fn structured_pattern(node: &Node) -> bool {

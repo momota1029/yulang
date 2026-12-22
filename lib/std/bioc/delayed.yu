@@ -66,11 +66,7 @@ pub fold_row_blocks(size: int, start, f, source) =
     if n == 0: start
     else:
         my read = read_rows source (positions p) n size
-        my step state k = f state (k*size) (read k)
-        // Like list.map, establish the layout from the first actual
-        // result. A callback can return a matrix or a product of columns.
-        my first = step start 0
-        (1..<count).fold first step
+        (0..<count).fold start: \state k -> f state (k*size) (read k)
 
 my block_shape(size: int, source) =
     if size < 1: builtin::abort "bioc: nonpositive block size"

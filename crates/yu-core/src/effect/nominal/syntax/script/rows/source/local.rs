@@ -110,7 +110,7 @@ impl Source<'_, '_> {
             return None;
         }
         let scheme = Arc::new(g.generalize_closure(root, node)?);
-        self.g.take_plans(g);
+        self.g.take_plans(self.d, g);
         Some(scope.template(scheme, prefix))
     }
 
@@ -160,10 +160,14 @@ impl Source<'_, '_> {
             for f in &members {
                 self.capture_references(&mut g, &mut scope, env, &f.references)?;
             }
-            let schemes = solve_component(self.d, &members, self.schedule, &mut g, Some(&scope))?
-                .map_err(|err| self.schedule.invalid = Some(err))
-                .ok()?;
-            self.g.take_plans(g);
+            let Component::Exported(schemes) =
+                solve_component(self.d, &members, self.schedule, &mut g, Some(&scope))?
+                    .map_err(|err| self.schedule.invalid = Some(err))
+                    .ok()?
+            else {
+                return None;
+            };
+            self.g.take_plans(self.d, g);
             for (&i, scheme) in component.iter().zip(schemes) {
                 let (name, value) = &group.functions[i];
                 let f = value.row_definition()?;
@@ -338,11 +342,12 @@ impl stored::Local {
 impl Graph {
     // Buffered argument ports belong to the inner graph. Freeze their
     // calling convention before releasing that graph.
-    fn take_plans(&mut self, mut source: Self) {
+    fn take_plans(&mut self, d: &Driver<'_>, mut source: Self) {
         self.inner_representations
             .extend(source.take_representations());
         super::super::graph::merge_float_cells(&mut self.float_cells, source.float_cells.drain());
-        self.column_plans.extend(source.take_column_plans());
+        source.resolve_column_plans(d);
+        self.column_plans.extend(source.column_plans);
         self.inner_calls.extend(source.inner_calls);
         self.lambda_slots.extend(source.lambda_slots);
         self.field_checks.extend(source.field_checks);
