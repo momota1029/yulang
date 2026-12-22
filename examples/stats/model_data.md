@@ -29,6 +29,8 @@ say: pred.values.restore_column 3 pred.indices
 `restore_column n indices values` で欠測を含む長さ `n` の列に戻せる。`present` が偽の位置は計算から除く。
 学習時と同じ行に戻すなら `s.aligned fit.residuals` のように書ける。
 
+件数や試行数を整数のまま扱う場合は、[件数や試行数を含む表](responses.md)も参照。
+
 ### モデルに渡るデータ
 
 - `model_sample` の `rows` が切片を含まない説明変数の行列、`y` が応答、`indices` が元の行番号。

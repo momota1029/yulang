@@ -57,6 +57,7 @@ use std::stats::random_coefficients::*
 use std::stats::regularized::*
 use std::stats::report::*
 use std::stats::resampling::*
+use std::stats::responses::*
 use std::stats::robust::*
 use std::stats::robust_regression::*
 use std::stats::sample::*
@@ -163,6 +164,10 @@ pub role DataSelection 'data:
     pub data.gather indices = gather indices data
     pub data.column_at index = column_at index data
     pub data.numeric_column_at index = numeric_column_at index data
+    pub data.integer_column_at index = integer_column_at index data
+    pub data.count_column_at index = count_column_at index data
+    pub data.required_integer_column_at index = required_integer_column_at index data
+    pub data.required_count_column_at index = required_count_column_at index data
     pub data.required_column_at index = required_column_at index data
     pub data.restore_column n ids = restore_column n ids data
     pub data.column name = column name data
@@ -1056,6 +1061,23 @@ pub role ModelFrames 'data:
     pub data.frame_sequential_anova = frame_sequential_anova data
 
 impl ModelFrames 'data
+
+pub role CountResponses 'data:
+    pub data.count_frame y xs groups = count_frame y xs groups data
+    pub data.exposure_frame y time xs groups = exposure_frame y time xs groups data
+    pub data.trial_frame hits trials xs groups = trial_frame hits trials xs groups data
+    pub data.contrasted_count_frame coding y xs groups = contrasted_count_frame coding y xs groups data
+    pub data.contrasted_exposure_frame coding y time xs groups =
+        contrasted_exposure_frame coding y time xs groups data
+    pub data.contrasted_trial_frame coding hits trials xs groups =
+        contrasted_trial_frame coding hits trials xs groups data
+    pub data.fit_counts estimator = fit_counts estimator data
+    pub data.fit_rates estimator = fit_rates estimator data
+    pub data.fit_trials estimator = fit_trials estimator data
+    pub data.exposure_rows table = exposure_rows data table
+    pub data.exposure_predictions model table = exposure_predictions model data table
+
+impl CountResponses 'data
 
 pub role RobustRegression 'data:
     pub data.huber_loss cutoff fitted = huber_loss cutoff data fitted

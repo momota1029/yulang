@@ -1063,6 +1063,33 @@ my samples = [[3,5,5,8],[7,7,12,15],[15,18,19,21]]
     compare("samples", "group_contrast scheffe_contrast", "0.95 [-1,0.5,0.5]")
     batches.append((setup, checks))
 
+    checks = []
+    setup = """
+my t = [["hits","x","g","total","time"],["2","0","A","5","1"],["3","0","B","5","2"],
+         ["7","NA","A","10","100"],["1","1","A","4","1"],["5","1","B","8","1"],
+         ["8","2","A","11","2"],["8","2","B","12","1"]]
+my counts = t.count_frame 0 [1] [2]
+my rates = t.exposure_frame 0 4 [1] [2]
+my grouped = t.trial_frame 0 3 [1] [2]
+my model = rates.fit (poisson_exposure 60)
+my future = [["g","time","x"],["A","3","1"],["NA","4","2"],["B","3","1"]]
+my coding j k = sum_contrasts k
+"""
+    compare("t", "integer_column_at count_column_at", "1")
+    compare("t", "required_integer_column_at required_count_column_at", "0")
+    compare("t", "count_frame", "0 [1] [2]", apply=".summary")
+    compare("t", "exposure_frame", "0 4 [1] [2]", apply=".summary")
+    compare("t", "trial_frame", "0 3 [1] [2]", apply=".summary")
+    compare("t", "contrasted_count_frame", "coding 0 [1] [2]", apply=".rows")
+    compare("t", "contrasted_exposure_frame", "coding 0 4 [1] [2]", apply=".rows")
+    compare("t", "contrasted_trial_frame", "coding 0 3 [1] [2]", apply=".rows")
+    compare("counts", "fit_counts", "(poisson_glm 60)", apply=".summary")
+    compare("rates", "fit_rates", "(poisson_exposure 60)", apply=".summary")
+    compare("grouped", "fit_trials", "(binomial_glm 60)", apply=".summary")
+    compare("rates", "exposure_rows", after="future")
+    compare("rates", "exposure_predictions", "model", "future")
+    batches.append((setup, checks))
+
     return batches
 
 

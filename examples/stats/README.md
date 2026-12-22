@@ -56,6 +56,7 @@ say: fit.prediction_interval 0.95 [[5]]
 | `DistributionFitting`、`InformationCriteria` | `xs.fit_gamma`、`model.aicc`、`[a.aic,b.aic].akaike_weights` |
 | `TableOperations`、`ModelFrames` | `table.model_frame 0 [1] [2]`、`sample.fit_frame lm` |
 | `ModelReports` | `fit.as_estimates`、`fit.as_fitted y` |
+| `CountResponses` | `table.trial_frame 0 1 [2] []`、`table.exposure_frame 0 1 [2] []` |
 | `GeneralizedRegression`、`RobustRegression` | `rows.binomial_glm 60 hits totals`、`rows.quantile_fit 80 0.5 y` |
 | `MixedRegression`、`PanelAnalysis` | `rows.random_intercept_slope ids x y`、`rows.fixed_effects ids y` |
 | `StationarityTests`、`ArimaAnalysis` | `xs.adf_aic 8`、`xs.kpss_auto`、`xs.arima_fit 1 1 0` |
@@ -107,6 +108,7 @@ say: sample.aligned fit.fitted
 
 - [表の結合・縦横変換・欠損補完・交差検証](preparation.md) ― `frame`、`missing`、`validation`
 - [列位置からモデルを組み立てて予測する](model_data.md) ― `model_data`
+- [表の件数、観測時間、成功数と試行数をそろえる](responses.md) ― `responses`
 - [対比・交互作用と推定結果](design.md) ― `design`、`estimates`
 - [群内の順位と集計・前処理の合成・PCA の復元](features.md) ― `group`、`features`
 - [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
@@ -192,6 +194,7 @@ say: sample.aligned fit.fitted
 | `lm(y ~ x1 + x2)` | `lm (transpose [x1,x2]) y` | `model` と `multivariate` |
 | `predict(fit, newdata, interval="prediction")` | `prediction_interval 0.95 fit rows` | `report` |
 | `model.matrix` で数値と因子とその積を作る | `(add_interaction 1 2 (model_frame 0 [1] [2] t)).rows` | [model_data](model_data.md) |
+| 観測時間や試行数の欠測も考慮して `glm` の入力を作る | `exposure_frame 0 3 [1] [2] t`、`trial_frame 0 4 [1] [2] t` | [responses](responses.md) |
 | `glm` で成功数と試行数を使う二項回帰 | `binomial_glm 60 rows hits trials` | [glm](glm.md) |
 | `glm` で観測時間を指定するポアソン回帰 | `poisson_exposure 60 time rows counts` | [glm](glm.md) |
 | `MASS::glm.nb` で過分散を推定 | `glm_nb 60 rows counts` | [glm](glm.md) |
@@ -262,6 +265,7 @@ target/release/yulang run examples/stats/optimize.yu
 target/release/yulang run examples/stats/random_coefficients.yu
 target/release/yulang run examples/stats/categorical.yu
 target/release/yulang run examples/stats/model_data.yu
+target/release/yulang run examples/stats/responses.yu
 target/release/yulang run examples/stats/robust_regression.yu
 target/release/yulang run examples/stats/nonlinear.yu
 target/release/yulang run examples/stats/integration.yu
@@ -319,6 +323,7 @@ target/release/yulang run examples/stats/fit.yu
 | [繰り返し測定の個人差](random_coefficients.yu) | 切片と傾きの分散・共分散を推定し、既知の群と新しい群の予測区間を比べる。 |
 | [順序のある回答と選択肢の確率](categorical.yu) | 回答を人数で集計した表に多項ロジットと順序回帰を当てはめ、確率と平均限界効果を比べる。 |
 | [表から回帰と予測まで](model_data.yu) | カテゴリの水準、交互作用と行番号を保ち、列順が違う表に予測を返す。 |
+| [件数と成功確率の予測](responses.yu) | 同じ表で観測時間と試行数を使い分け、予測を元の行に戻す。 |
 | [外れ値と条件付き分位点](robust_regression.yu) | Huber 回帰、Tukey の重みを使う回帰、中央値と 2 割点の回帰を比較する。 |
 | [非線形最小二乗法](nonlinear.yu) | 飽和曲線を数値微分と解析的な勾配の両方で推定し、平均の区間と個別の予測区間を求める。 |
 | [数値積分と期待値](integration.yu) | 不等間隔の観測、無限区間、条件付き期待値 |
@@ -410,6 +415,7 @@ say (paired.x, paired.y)  // ([0.0, 2.5], [4.0, 120.0])
 `values` の同じ位置に置いた 0 は仮の値なので、計算前に除外または補完する。
 欠損を拒否して値の列だけを得るには `required_column_at index table` か `required_column name table` を使う。
 数値欄は符号、小数点、e または E の指数に対応し、欄の長さと指数の絶対値の上限は各 1024。
+[識別子や件数の列](responses.md)は `integer_column_at`、`count_column_at` で整数のまま読める。
 
 - `complete_cases [mask1,mask2,...]` は全列に値がある行のマスクを作る。
 - `std::stats` の `select mask xs` は true の行を保ち、`fill_missing value mask xs` は false の行を埋める。

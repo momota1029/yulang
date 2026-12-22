@@ -212,6 +212,7 @@ impl ScriptModule {
         ("std::stats::regularized", Self::StatsRegularized),
         ("std::stats::report", Self::StatsReport),
         ("std::stats::resampling", Self::StatsResampling),
+        ("std::stats::responses", Self::StatsResponses),
         ("std::stats::robust", Self::StatsRobust),
         ("std::stats::robust_regression", Self::StatsRobustRegression),
         ("std::stats::sample", Self::StatsSample),

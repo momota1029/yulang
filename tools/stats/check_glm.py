@@ -1,5 +1,7 @@
 """Generalized linear models. Reference fitted values are on the response scale."""
 
+import json
+
 import numpy as np
 from scipy import optimize, special, stats
 
@@ -307,6 +309,24 @@ my m = glm_nb_offset 80 {np.log(exposure).tolist()} x y
             ("aic m", result[7]),
             ("bic m", result[8]),
             ("m.fitted", result[9:]),
+        ],
+        rtol=2e-7,
+        atol=3e-9,
+    )
+
+    table = [["y", "x", "hours"]] + [
+        [str(count), str(i), str(exposure[i])] for i, count in enumerate(y)
+    ]
+    suite.run(
+        ["::responses", "::glm"],
+        f"""
+my s = exposure_frame 0 2 [1] [] {json.dumps(table)}
+my fit = s.fit (glm_nb_exposure 80)
+my future = [["hours","x"],["3","0"],["6","11"]]
+""",
+        [
+            ("fit.size", result[5]),
+            ("(s.predict_on fit future).values", [3 * result[9], 2 * result[-1]]),
         ],
         rtol=2e-7,
         atol=3e-9,

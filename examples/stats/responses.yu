@@ -1,0 +1,26 @@
+// Counts per hour and successes per trial. Hours and trials have different
+// missing rows, so each fit retains its own source indices.
+use std::stats::methods::*
+use std::stats::glm::*
+
+my t = [["count","x","group","hours","trials"],
+         ["2","0","A","1","5"],["3","0","B","2","5"],
+         ["7","NA","A","100","10"],
+         ["1","1","A","1","4"],["5","1","B","1","8"],
+         ["8","2","A","2","11"],["8","2","B","1","12"],
+         ["5","1","A","NA","10"]]
+
+my rates = t.exposure_frame 0 3 [1] [2]
+my model = rates.fit (poisson_exposure 60)
+say (rates.indices,rates.exposure)
+my future = [["group","hours","x"],["A","3","1"],["NA","4","2"],["B","3","1"]]
+if model.converged:
+    my p = rates.predict_on model future
+    say: p.values.restore_column 3 p.indices
+
+my sample = (t.trial_frame 0 4 [1] [2]).interact 1 2
+my binary = sample.fit (binomial_glm 60)
+say (sample.indices,sample.trials)
+if binary.converged:
+    say: sample.aligned binary.fitted
+    say: sample.predict_on binary [["x","group"],["1","A"],["1","B"]]

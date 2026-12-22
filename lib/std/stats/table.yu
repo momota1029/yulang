@@ -144,7 +144,7 @@ pub complete_cases(masks: list (list bool)) =
 
 // Parse an optional sign, decimal point and signed base-ten exponent.
 // Construct an exact integer ratio and round once at the float boundary.
-my parse_number(s: str, name: str, index: int) =
+my decimal_parts(s: str, name: str, index: int) =
     my bad() = builtin::abort "stats: invalid number in %{name} at row %{index+1}"
     if s.len > 1024: bad()
     my (body,exponent) = case s.split_once "e":
@@ -169,6 +169,46 @@ my parse_number(s: str, name: str, index: int) =
     my e = power-fraction.len
     my count = if e < 0: -e else: e
     my scale = (0..<count).fold 1 (\a _ -> a*10)
+    (coefficient,e,scale)
+
+my parse_number s name index =
+    my (coefficient,e,scale) = decimal_parts s name index
     my value: float = if e < 0: coefficient/scale else: coefficient*scale
-    if not finite value: bad()
+    if not finite value: builtin::abort "stats: invalid number in %{name} at row %{index+1}"
     value
+
+// Test divisibility on the original integer ratio, before binary64
+// rounding could hide a fractional count or change a large identifier.
+my parse_integer s name index =
+    my (coefficient,e,scale) = decimal_parts s name index
+    if e < 0:
+        if not (builtin::int_mod(coefficient,scale) == 0):
+            builtin::abort "stats: noninteger value in %{name} at row %{index+1}"
+        builtin::int_div coefficient scale
+    else: coefficient*scale
+
+my integer_cells name table =
+    my fields = column name table
+    my append (values,present) i =
+        if is_missing fields[i]: (values+[0],present+[false])
+        else: (values+[parse_integer fields[i] name i],present+[true])
+    my (xs,mask) = (0..<builtin::length fields).fold ([],[]) append
+    {values:xs,present:mask}
+
+our count_cells name table =
+    my col = integer_cells name table
+    for i in 0..<builtin::length col.values:
+        my value = col.values[i]
+        if value < 0 or value > 9007199254740992:
+            builtin::abort "stats: expected a count in 0..2^53 in %{name} at row %{i+1}"
+    col
+
+my complete_ints col =
+    for present in col.present:
+        if not present: builtin::abort "stats: missing integer value"
+    col.values
+
+pub integer_column_at index table = integer_cells (indexed_names [index] table)[0] table
+pub count_column_at index table = count_cells (indexed_names [index] table)[0] table
+pub required_integer_column_at index table = complete_ints: integer_column_at index table
+pub required_count_column_at index table = complete_ints: count_column_at index table

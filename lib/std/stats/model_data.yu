@@ -39,10 +39,10 @@ pub struct model_sample {
     pub s.transform table = design_rows s.design table
     pub s.predict_on model table = table_predictions model s.design table
 
-my align (names: list str) (numeric: int) table =
-    check_table table
+my align_present (mask: list bool) (names: list str) (numeric: int) table =
     my n = (builtin::length table)-1
-    my $keep = (0..<n).fold [] (\a _ -> a+[true])
+    if not (n == builtin::length mask): builtin::abort "stats: unequal table mask"
+    my $keep = mask
     my $columns = empty
     my $labels: list (list str) = []
     for i in 0..<builtin::length names:
@@ -111,25 +111,36 @@ my assemble (d: table_design) n (columns: list (list float)) labels =
         augment d.products base
     (numbers n).map row
 
-pub contrasted_frame coding (response: int) (numeric: list int) (categorical: list int) table =
-    my names = indexed_names ([response]+numeric+categorical) table
-    my count = builtin::length numeric
-    my complete = align names (count+1) table
+// Mask the response, exposures and trials before learning the factor
+// levels. All selected cells are still parsed, including incomplete rows.
+our training_design coding skip names numeric categorical present table =
+    my inputs = (skip..<builtin::length names).fold []: \a i -> a+[names[i]]
+    my complete = align_present present inputs (builtin::length numeric) table
     my n = builtin::length complete.indices
     if n == 0: builtin::abort "stats: no complete model rows"
-    my inputs = (1..<builtin::length names).fold []: \a i -> a+[names[i]]
     my d = learn coding inputs numeric categorical complete.labels
-    my columns = (1..count).fold empty: \a i -> a+[complete.columns[i]]
-    my rows = assemble d n columns complete.labels
-    model_sample {design:d,total:(builtin::length table)-1,indices:complete.indices,rows:rows,y:complete.columns[0]}
+    my rows = assemble d n complete.columns complete.labels
+    {design:d,indices:complete.indices,rows:rows}
+
+pub contrasted_frame coding (response: int) (numeric: list int) (categorical: list int) table =
+    my names = indexed_names ([response]+numeric+categorical) table
+    my col = numeric_column names[0] table
+    my b = training_design coding 1 names numeric categorical col.present table
+    model_sample {design:b.design,total:(builtin::length table)-1,indices:b.indices,
+        rows:b.rows,y:gather b.indices col.values}
 
 pub model_frame response numeric categorical table =
     contrasted_frame (\_ k -> treatment_contrasts 0 k) response numeric categorical table
 
-pub design_rows (d: table_design) table =
-    my complete = align d.names d.numeric table
+our selected_rows present (d: table_design) table =
+    my complete = align_present present d.names d.numeric table
     my rows = assemble d (builtin::length complete.indices) complete.columns complete.labels
     {indices:complete.indices,rows:rows}
+
+pub design_rows (d: table_design) table =
+    check_table table
+    my n = (builtin::length table)-1
+    selected_rows ((0..<n).fold [] (\a _ -> a+[true])) d table
 
 pub fit_frame estimator (sample: model_sample) = estimator sample.rows sample.y
 
@@ -144,9 +155,8 @@ my block (d: table_design) index =
     if $where < 0: builtin::abort "stats: interaction needs two selected input columns"
     d.blocks[$where]
 
-pub add_interaction (left: int) (right: int) (sample: model_sample) =
+our interaction_design (left: int) (right: int) (d: table_design) (rows: list (list float)) =
     if left == right: builtin::abort "stats: interaction needs distinct columns"
-    my d = sample.design
     my x = block d left
     my y = block d right
     for term in d.terms:
@@ -159,7 +169,11 @@ pub add_interaction (left: int) (right: int) (sample: model_sample) =
     my updated = table_design {names:d.names,numeric:d.numeric,levels:d.levels,contrasts:d.contrasts,
         terms:d.terms+[[left,right]],blocks:d.blocks+[selected d.width size],
         products:d.products+pairs,width:d.width+size}
-    model_sample {design:updated,total:sample.total,indices:sample.indices,rows:sample.rows.map (augment pairs),y:sample.y}
+    (updated,rows.map (augment pairs))
+
+pub add_interaction left right (sample: model_sample) =
+    my (d,rows) = interaction_design left right sample.design sample.rows
+    model_sample {design:d,total:sample.total,indices:sample.indices,rows:rows,y:sample.y}
 
 my widths (d: table_design) = d.blocks.map: \ids -> builtin::length ids
 

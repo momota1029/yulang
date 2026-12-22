@@ -1,0 +1,133 @@
+"""Count, exposure and grouped binary data share a row selection with the predictors."""
+
+import json
+
+import numpy as np
+
+# Four cells, each replicated. Some extra rows lack a response, a predictor
+# or a denominator. No factor level may be learned from those rows.
+TABLE = [
+    ["hits", "x", "group", "hours", "trials"],
+    ["NA", "1", "absent", "4", "12"],
+    ["2.0", "0", "B", "0.5", "11"],
+    ["6e0", "1", "B", "2", "15"],
+    ["1", "0", "A", "1", "10"],
+    ["17", "NA", "A", "29", "20"],
+    ["8", "1", "A", "1", "11"],
+    ["3", "0", "B", "1.5", "9"],
+    ["4", "1", "B", "3", "9"],
+    ["5", "0", "A", "1.5", "8"],
+    ["3", "1", "A", "3", "11"],
+    ["7", "2", "NA", "1", "10"],
+    ["8", "2", "absent", "", "NA"],
+]
+TEST = [
+    ["hours", "group", "x"],
+    ["5", "A", "1"],
+    ["", "B", "0"],
+    ["3", "B", "0"],
+    ["1", "A", "NA"],
+    ["1", "B", "1"],
+    ["2.5", "A", "0"],
+]
+SETUP = f"""
+my t = {json.dumps(TABLE)}
+my next_table = {json.dumps(TEST)}
+my u = t.take_rows [0,1,2,3,4,5,6,7,8,9,10]
+my counts = (u.count_frame 0 [1] [2]).interact 1 2
+my rates = (t.exposure_frame 0 3 [1] [2]).interact 1 2
+my trials = (t.trial_frame 0 4 [1] [2]).interact 1 2
+my m = counts.fit (poisson_glm 60)
+my r = rates.fit (poisson_exposure 60)
+my b = trials.fit (binomial_glm 60)
+my p = rates.predict_on r next_table
+my a = rates.aligned r.fitted
+"""
+
+
+def discrete_frames(suite):
+    # With an interaction the MLE within each cell is total successes
+    # divided by observations, time at risk, or total trials respectively.
+    y = np.array([2, 6, 1, 8, 3, 4, 5, 3])
+    time = np.array([0.5, 2, 1, 1, 1.5, 3, 1.5, 3])
+    n = np.array([11, 15, 10, 11, 9, 9, 8, 11])
+    design = np.array([[1, 0, 0, 0], [1, 1, 0, 0], [1, 0, 1, 0], [1, 1, 1, 1]])
+    keep = [1, 2, 3, 5, 6, 7, 8, 9]
+    sums = y[:4] + y[4:]
+    rates = sums / (time[:4] + time[4:])
+    probs = sums / (n[:4] + n[4:])
+    preds = rates[[3, 0, 1, 2]] * [5, 3, 1, 2.5]
+    aligned = np.zeros(len(TABLE) - 1)
+    aligned[keep] = np.tile(rates, 2) * time
+    cases = [
+        ("counts.total", 11),
+        ("counts.indices", keep),
+        ("rates.indices", keep),
+        ("trials.indices", keep),
+        ("counts.y", y),
+        ("rates.y", y),
+        ("trials.y", y),
+        ("rates.exposure", time),
+        ("trials.trials", n),
+        ("counts.rows", np.tile(design[:, 1:], (2, 1))),
+        ("rates.design.width", 3),
+        ("trials.design.width", 3),
+        ("m.coefficients", np.linalg.solve(design, np.log(sums / 2))),
+        ("m.fitted", np.tile(sums / 2, 2)),
+        ("r.coefficients", np.linalg.solve(design, np.log(rates))),
+        ("r.fitted", aligned[keep]),
+        ("b.coefficients", np.linalg.solve(design, np.log(probs / (1 - probs)))),
+        ("b.fitted", np.tile(probs, 2)),
+        ("p.indices", [0, 2, 4, 5]),
+        ("p.values", preds),
+        ("(rates.transform next_table).exposure", [5, 3, 1, 2.5]),
+        ("(counts.predict_on m next_table).indices", [0, 1, 2, 4, 5]),
+        ("(trials.predict_on b next_table).values", probs[[3, 0, 0, 1, 2]]),
+        ("a.values", aligned),
+        ("a.missing_count", 4),
+        ("a.observed", aligned[keep]),
+        ("(trials.aligned b.fitted).missing_count", 4),
+        ("(counts.aligned m.fitted).missing_count", 3),
+        ("(t.count_column_at 0).missing_count", 1),
+        ("(t.integer_column_at 1).missing_count", 1),
+    ]
+    suite.run(["::methods", "::glm"], SETUP, cases)
+
+
+def r_discrete_frames(suite):
+    # Compare a nonsaturated design and specify the treatment base explicitly.
+    rows = [TABLE[i] for i in [2, 3, 4, 6, 7, 8, 9, 10]]
+    columns = ", ".join(
+        f"{name}=c({','.join(json.dumps(v) if name == 'group' else v for v in col)})"
+        for name, col in zip(TABLE[0], zip(*rows, strict=True), strict=True)
+    )
+    ref = suite.r_values(
+        [
+            f"""local({{
+                d=data.frame({columns})
+                d$group=factor(d$group,levels=c('B','A'))
+                a=glm(hits~x+group+offset(log(hours)),d,family=poisson())
+                b=glm(cbind(hits,trials-hits)~x+group,d,family=binomial(link='probit'),
+                      control=glm.control(epsilon=1e-13))
+                c(coef(a),fitted(a),logLik(a),coef(b),fitted(b),logLik(b))
+            }})"""
+        ]
+    )
+    suite.run(
+        ["::responses", "::glm"],
+        f"""
+my t = {json.dumps(TABLE)}
+my r = fit_rates (poisson_exposure 60) (exposure_frame 0 3 [1] [2] t)
+my b = fit_trials (binomial_probit 60) (trial_frame 0 4 [1] [2] t)
+""",
+        [
+            ("r.coefficients", ref[:3]),
+            ("r.fitted", ref[3:11]),
+            ("r.log_likelihood", ref[11]),
+            ("b.coefficients", ref[12:15]),
+            ("b.fitted", ref[15:23]),
+            ("b.log_likelihood", ref[23]),
+        ],
+        atol=3e-8,
+        rtol=3e-8,
+    )

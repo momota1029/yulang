@@ -285,6 +285,7 @@ import Yulang.StatisticsRobustRegression
 import Yulang.StatisticsNonlinear
 import Yulang.StatisticsQuadrature
 import Yulang.StatisticsComparisons
+import Yulang.StatisticsResponses
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

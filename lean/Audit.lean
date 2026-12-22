@@ -3070,6 +3070,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Comparisons.reverseEndpoints
 #print axioms Yulang.Statistics.Comparisons.doubleTail
 #print axioms Yulang.Statistics.Comparisons.combineTails
+#print axioms Yulang.Statistics.Responses.exactDivision
+#print axioms Yulang.Statistics.Responses.negativeRejected
+#print axioms Yulang.Statistics.Responses.adjacentBoundary
+#print axioms Yulang.Statistics.Responses.sharedRows
+#print axioms Yulang.Statistics.Responses.selected
+#print axioms Yulang.Statistics.Responses.successesAndFailures
+#print axioms Yulang.Statistics.Responses.exposureSum
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

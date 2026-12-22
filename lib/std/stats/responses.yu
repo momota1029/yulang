@@ -1,0 +1,114 @@
+// Discrete responses must reach the estimator as exact integers. A rate
+// has a separate exposure and a grouped binomial has a trial total. Keep
+// their masks in the same selection used to learn the design.
+use std::stats::*
+use std::stats::design::*
+use std::stats::glm::*
+use std::stats::infer::{*, validate_trials}
+use std::stats::model_data::{*, training_design, selected_rows, interaction_design}
+use std::stats::table::{*, check_table, count_cells, indexed_names}
+
+pub struct count_sample {
+    design:table_design, total:int, indices:list int, rows:list (list float), y:list int
+} with:
+    pub s.summary =
+        {observations:builtin::length s.indices, total:s.total, design:s.design.summary}
+    pub s.aligned values = restore_column s.total s.indices values
+    pub s.interact left right =
+        my (d,rows) = interaction_design left right s.design s.rows
+        count_sample {design:d,total:s.total,indices:s.indices,rows:rows,y:s.y}
+    pub s.fit estimator = fit_counts estimator s
+    pub s.transform table = design_rows s.design table
+    pub s.predict_on model table = table_predictions model s.design table
+
+pub struct exposure_sample {sample:count_sample, exposure:list float, exposure_name:str} with:
+    pub s.total = s.sample.total
+    pub s.indices = s.sample.indices
+    pub s.rows = s.sample.rows
+    pub s.y = s.sample.y
+    pub s.design = s.sample.design
+    pub s.summary = s.sample.summary
+    pub s.aligned values = s.sample.aligned values
+    pub s.interact left right =
+        exposure_sample {sample:s.sample.interact left right,
+            exposure:s.exposure,exposure_name:s.exposure_name}
+    pub s.fit estimator = fit_rates estimator s
+    pub s.transform table = exposure_rows s table
+    pub s.predict_on model table = exposure_predictions model s table
+
+pub struct grouped_trial_sample {sample:count_sample, trials:list int} with:
+    pub s.total = s.sample.total
+    pub s.indices = s.sample.indices
+    pub s.rows = s.sample.rows
+    pub s.y = s.sample.y
+    pub s.design = s.sample.design
+    pub s.summary = s.sample.summary
+    pub s.aligned values = s.sample.aligned values
+    pub s.interact left right =
+        grouped_trial_sample {sample:s.sample.interact left right,trials:s.trials}
+    pub s.fit estimator = fit_trials estimator s
+    pub s.transform table = design_rows s.sample.design table
+    pub s.predict_on model table = table_predictions model s.sample.design table
+
+my collected coding skip names numeric categorical present counts table =
+    my b = training_design coding skip names numeric categorical present table
+    count_sample {design:b.design,total:(builtin::length table)-1,indices:b.indices,
+        rows:b.rows,y:gather b.indices counts}
+
+my duration name table =
+    my t = numeric_column name table
+    for i in 0..<builtin::length t.values:
+        if t.present[i] and not (t.values[i] > 0.0):
+            builtin::abort "stats: expected positive exposure at row %{i+1}"
+    t
+
+pub contrasted_count_frame coding response numeric categorical table =
+    my names = indexed_names ([response]+numeric+categorical) table
+    my y = count_cells names[0] table
+    collected coding 1 names numeric categorical y.present y.values table
+
+pub contrasted_exposure_frame coding response exposure numeric categorical table =
+    my names = indexed_names ([response,exposure]+numeric+categorical) table
+    my y = count_cells names[0] table
+    my t = duration names[1] table
+    my keep = complete_cases [y.present,t.present]
+    my s = collected coding 2 names numeric categorical keep y.values table
+    exposure_sample {sample:s,exposure:gather s.indices t.values,exposure_name:names[1]}
+
+pub contrasted_trial_frame coding hits trials numeric categorical table =
+    my names = indexed_names ([hits,trials]+numeric+categorical) table
+    my y = count_cells names[0] table
+    my n = count_cells names[1] table
+    my keep = complete_cases [y.present,n.present]
+    for i in 0..<builtin::length keep:
+        if n.present[i] and n.values[i] == 0:
+            builtin::abort "stats: expected positive trial count at row %{i+1}"
+        if keep[i]: validate_trials y.values[i] n.values[i]
+    my s = collected coding 2 names numeric categorical keep y.values table
+    grouped_trial_sample {sample:s,trials:gather s.indices n.values}
+
+my reference _ k = treatment_contrasts 0 k
+
+pub count_frame response numeric categorical table =
+    contrasted_count_frame reference response numeric categorical table
+
+pub exposure_frame response exposure numeric categorical table =
+    contrasted_exposure_frame reference response exposure numeric categorical table
+
+pub trial_frame hits trials numeric categorical table =
+    contrasted_trial_frame reference hits trials numeric categorical table
+
+pub fit_counts estimator (s: count_sample) = estimator s.rows s.y
+pub fit_rates estimator (s: exposure_sample) = estimator s.exposure s.sample.rows s.sample.y
+pub fit_trials estimator (s: grouped_trial_sample) = estimator s.sample.rows s.sample.y s.trials
+
+// A new table supplies its own exposure. No response column is needed.
+pub exposure_rows (s: exposure_sample) table =
+    check_table table
+    my t = duration s.exposure_name table
+    my b = selected_rows t.present s.sample.design table
+    {indices:b.indices,rows:b.rows,exposure:gather b.indices t.values}
+
+pub exposure_predictions model (s: exposure_sample) table =
+    my b = exposure_rows s table
+    {indices:b.indices,values:model.predict_exposure b.exposure b.rows}
