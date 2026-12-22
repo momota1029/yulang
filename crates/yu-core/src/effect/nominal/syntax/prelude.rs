@@ -146,6 +146,7 @@ impl ScriptModule {
         ("std::stats", Self::Stats),
         ("std::stats::adjust", Self::StatsAdjust),
         ("std::stats::anova", Self::StatsAnova),
+        ("std::stats::arima", Self::StatsArima),
         ("std::stats::bayes", Self::StatsBayes),
         ("std::stats::classification", Self::StatsClassification),
         ("std::stats::cluster", Self::StatsCluster),

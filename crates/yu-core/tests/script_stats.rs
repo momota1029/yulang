@@ -8,6 +8,8 @@ use yu_core::effect::nominal::syntax::{
 
 #[path = "script_stats/anova.rs"]
 mod anova;
+#[path = "script_stats/arima.rs"]
+mod arima;
 #[path = "script_stats/bayes.rs"]
 mod bayes;
 #[path = "script_stats/classification.rs"]

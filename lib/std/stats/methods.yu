@@ -3,6 +3,7 @@
 use std::stats::*
 use std::stats::adjust::*
 use std::stats::anova::*
+use std::stats::arima::*
 use std::stats::bayes::*
 use std::stats::classification::*
 use std::stats::cluster::*
@@ -792,3 +793,15 @@ pub role StateEstimation 'data:
     pub data.kalman_missing model design = kalman_missing model design data
 
 impl StateEstimation 'data
+
+pub role ArimaAnalysis 'data:
+    pub data.ar_stationary = ar_stationary data
+    pub data.ma_invertible = ma_invertible data
+    pub data.arma_impulse ma horizon = arma_impulse data ma horizon
+    pub data.arma_response ar ma = arma_response ar ma data
+    pub data.arma_innovations ar ma mu = arma_innovations ar ma mu data
+    pub data.arima_css limit p d q include_mean = arima_css limit p d q include_mean data
+    pub data.arima_fit p d q = arima_fit p d q data
+    pub data.select_arima max_p d max_q = select_arima max_p d max_q data
+
+impl ArimaAnalysis 'data

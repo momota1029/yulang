@@ -21,6 +21,7 @@ scripts! {
     Stats => "stats.yu",
     StatsAdjust => "stats/adjust.yu",
     StatsAnova => "stats/anova.yu",
+    StatsArima => "stats/arima.yu",
     StatsBayes => "stats/bayes.yu",
     StatsClassification => "stats/classification.yu",
     StatsCluster => "stats/cluster.yu",

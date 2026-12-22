@@ -263,6 +263,7 @@ import Yulang.StatisticsGlm
 import Yulang.StatisticsAnova
 import Yulang.StatisticsMixed
 import Yulang.StatisticsKalman
+import Yulang.StatisticsArima
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

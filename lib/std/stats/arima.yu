@@ -1,0 +1,306 @@
+// Conditional ARIMA. AR and MA coefficients start at lag one. The MA
+// convention is additive. Unobserved innovations are initialized to zero.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::estimates::*
+use std::stats::fitting::*
+use std::stats::model::{*, blank_system, solve_system}
+use std::stats::numeric::*
+use std::stats::report::{*, confidence_tail}
+use std::stats::sample::*
+use std::stats::series::*
+use std::stats::smoothing::*
+
+my empty: list (list float) = []
+my zeros n = (0..<n).fold []: \a _ -> a+[0.0]
+my slice(i: int, j: int, values: list float) =
+    (i..<j).fold []: \a k -> a+[values[k]]
+
+// Step down through reflection coefficients without finding polynomial roots.
+pub ar_stationary(ar: list float) =
+    check_values ar
+    my $a = ar
+    my $valid = true
+    for _ in ar:
+        my m = (builtin::length $a)-1
+        my k = $a[m]
+        if not (magnitude k < 1.0):
+            &valid = false
+            last
+        my coefficient out j = out+[($a[j]+k*$a[m-j-1])/(1.0-k*k)]
+        &a = (0..<m).fold [] coefficient
+    $valid
+
+pub ma_invertible(ma: list float) = ar_stationary: ma.map: \x -> -x
+
+my lags(coefficients: list float, values: list float, t: int) =
+    my p = builtin::length coefficients
+    my size = if t < p: t else: p
+    (0..<size).fold 0.0: \a j -> a+coefficients[j]*values[t-j-1]
+
+pub arma_impulse(ar: list float, ma: list float, horizon: int) =
+    check_values ar
+    check_values ma
+    if horizon < 0: builtin::abort "stats: negative forecast horizon"
+    my q = builtin::length ma
+    my add out i =
+        my direct = if i == 0: 1.0 else if i > q: 0.0 else: ma[i-1]
+        out+[direct+lags(ar,out,i)]
+    my weights = (0..<horizon).fold [] add
+    check_values weights
+    weights
+
+pub arma_response(ar: list float, ma: list float, innovations: list float) =
+    check_values ar
+    check_values ma
+    check_values innovations
+    my add out t = out+[innovations[t]+lags(ar,out,t)+lags(ma,innovations,t)]
+    my values = (0..<builtin::length innovations).fold [] add
+    check_values values
+    values
+
+pub simulate_arma(seed: int, n: int, warmup: int, ar: list float, ma: list float, mu: float, sigma: float) =
+    if n < 0 or warmup < 0: builtin::abort "stats: invalid simulation size"
+    if not ar_stationary ar: builtin::abort "stats: nonstationary simulation"
+    my sd = positive sigma
+    my draw = rnorm seed (warmup+n)
+    my response = arma_response ar ma draw.values
+    my xs = (slice warmup (warmup+n) response).map: \x -> mu+sd*x
+    check_values xs
+    {seed:draw.seed, values:xs}
+
+my errors(start: int, ar: list float, ma: list float, c: float, y: list float) =
+    my step out t = out+[y[t]-c-lags(ar,y,t)-lags(ma,out,t)]
+    (start..<builtin::length y).fold (zeros start) step
+
+pub arma_innovations(ar: list float, ma: list float, mu: float, xs: list float) =
+    my p = builtin::length ar
+    my n = builtin::length xs
+    if not (n > p): builtin::abort "stats: too little AR history"
+    check_values ar
+    check_values ma
+    my y = xs.map: \x -> x-mu
+    check_values y
+    my innovations = slice p n (errors p ar ma 0.0 y)
+    check_values innovations
+    innovations
+
+// Parameter order is AR coefficients, MA coefficients and optional
+// constant in the centered and scaled differenced series.
+my evaluate(p: int, q: int, intercept: bool, start: int, y: list float, b: list float) =
+    my ar = slice 0 p b
+    my ma = slice p (p+q) b
+    my c = if intercept: b[p+q] else: 0.0
+    my e = errors start ar ma c y
+    {ar:ar, ma:ma, constant:c, beta:b, innovations:e, loss:sum(e.map square)}
+
+// Differentiate the innovation recursion, including its dependence on
+// earlier innovations. The last column is the current residual.
+my jacobian(start: int, y: list float, fit) =
+    my p = builtin::length fit.ar
+    my q = builtin::length fit.ma
+    my k = builtin::length fit.beta
+    my e = fit.innovations
+    my append rows t =
+        my m = if t-start < q: t-start else: q
+        my derivative out j =
+            my direct =
+                if j < p: y[t-j-1]
+                else if j < p+q:
+                    my at = t-(j-p)-1
+                    if at < start: 0.0 else: e[at]
+                else: 1.0
+            my step a h = a-fit.ma[h]*rows[t-start-h-1][j]
+            out+[(0..<m).fold direct step]
+        rows+[(0..<k).fold [] derivative + [e[t]]]
+    (start..<builtin::length y).fold empty append
+
+my direction(system: list (list float), penalty: float) =
+    my k = builtin::length system
+    my ridge = root penalty
+    my append out i =
+        my row a j = a+[if i == j: ridge else: 0.0]
+        out+[(0..k).fold [] row]
+    solve_system: qr_update system ((0..<k).fold empty append)
+
+my norm(xs: list float) = maximum: xs.map magnitude
+
+my minimize(limit: int, start: int, y: list float, assess, initial: list float) =
+    my k = builtin::length initial
+    my $current = assess initial
+    my $converged = k == 0
+    my $iterations = 0
+    my n = (builtin::length y)-start
+    my $penalty = 1.0e-5*n
+    for i in 1..limit:
+        if $converged: last
+        &iterations = i
+        my previous = $current
+        my system = qr_update (blank_system k) (jacobian start y previous)
+        my $accepted = false
+        for attempt in 0..<20:
+            my delta = direction system $penalty
+            my change = norm delta
+            my tolerance = 1.0e-9*(1.0+norm previous.beta)
+            my move a j = a+[previous.beta[j]+delta[j]]
+            my b = (0..<k).fold [] move
+            my p = builtin::length previous.ar
+            my q = builtin::length previous.ma
+            if ar_stationary (slice 0 p b) and ma_invertible (slice p (p+q) b):
+                my proposal = assess b
+                my small = change < tolerance and $penalty < 1.0e-4*n
+                // Near the minimum the decrease is below one ulp of
+                // the sum before the coefficient step is negligible.
+                my roundoff = proposal.loss-previous.loss < 1.0e-14*(1.0+previous.loss)
+                my tie = roundoff and change < 1.0e-6 and $penalty < 1.0e-4*n
+                if proposal.loss < previous.loss or tie:
+                    &current = proposal
+                    &converged = small
+                    &accepted = true
+                    &penalty = $penalty*0.1
+                    if $penalty < 1.0e-12*n: &penalty = 1.0e-12*n
+                    last
+            &penalty = $penalty*10.0
+        if not $accepted: last
+    {fit:$current, iterations:$iterations, converged:$converged}
+
+pub struct arima_model {
+    ar:list float, ma:list float, d:int, include_mean:bool, location:float,
+    origin:float, offset:float, history:list float, shocks:list float, last_values:list float,
+    observed:list float, fitted:list float, residuals:list float,
+    sigma:float, log_likelihood:float, iterations:int, converged:bool, start:int
+} with:
+    impl Forecaster:
+        pub m.forecast_at h =
+            if h < 1: builtin::abort "stats: horizon starts at one"
+            (forecast_arima h m)[h-1]
+    impl FittedValues:
+        pub m.fitted_count = builtin::length m.observed
+        pub m.observed_value i = m.observed[i]
+        pub m.fitted_value i = m.fitted[i]
+    impl LikelihoodFit:
+        pub m.sample_count = builtin::length m.observed
+        pub m.parameter_count =
+            my count = (builtin::length m.ar)+(builtin::length m.ma)
+            if m.include_mean: count+2 else: count+1
+        pub m.maximized_loglik =
+            check_fit m
+            m.log_likelihood
+    pub m.forecast horizon = forecast_arima horizon m
+    pub m.forecast_interval level horizon = arima_interval level horizon m
+    pub m.summary =
+        {ar:m.ar, d:m.d, ma:m.ma, location:m.location, sigma:m.sigma, start:m.start,
+         log_likelihood:m.log_likelihood, converged:m.converged, iterations:m.iterations}
+
+my check_fit(m: arima_model) =
+    if not m.converged: builtin::abort "stats: ARIMA has not converged"
+
+my differenced(d: int, xs: list float) =
+    if d < 0 or d > 2: builtin::abort "stats: supported differencing orders are 0, 1 and 2"
+    my n = builtin::length xs
+    if not (n > d): builtin::abort "stats: too little history to difference"
+    check_values xs
+    my $series = xs
+    my $last: list float = []
+    for j in 0..<d:
+        &last = [$series[n-1-j]]+$last
+        &series = diff 1 $series
+    ($series,$last)
+
+my fit_css(limit: int, start: int, p: int, d: int, q: int, include_mean: bool, xs: list float) =
+    if limit < 1: builtin::abort "stats: need positive ARIMA iteration limit"
+    if p < 0 or q < 0 or start < p: builtin::abort "stats: invalid ARIMA orders"
+    my (series,values) = differenced d xs
+    my n = builtin::length series
+    my k = if include_mean: p+q+1 else: p+q
+    if not (n-start > k): builtin::abort "stats: too little ARIMA history"
+    my origin = if include_mean: mean series else: 0.0
+    my centered = series.map: \x -> x-origin
+    my scale = positive: rms centered
+    my y = centered.map: \x -> x/scale
+    my assess = evaluate p q include_mean start y
+    my run = minimize limit start y assess (zeros k)
+    my result = run.fit
+    my offset = scale*result.constant
+    my mu = origin+offset/(1.0-sum result.ar)
+    my errors = (slice start n result.innovations).map: \e -> e*scale
+    my obs = slice (d+start) (n+d) xs
+    my fitted = (0..<(n-start)).fold []: \a i -> a+[obs[i]-errors[i]]
+    my sigma = positive: rms errors
+    my ll = -(n-start)*(1.4189385332046727+ln sigma)
+    check_values [mu,ll]
+    check_values fitted
+    arima_model {ar:result.ar,ma:result.ma,d:d,include_mean:include_mean,location:mu,
+        origin:origin,offset:offset,history:slice (n-p) n centered,
+        shocks:slice (n-start-q) (n-start) errors,last_values:values,observed:obs,
+        fitted:fitted,residuals:errors,sigma:sigma,log_likelihood:ll,
+        iterations:run.iterations,converged:run.converged,start:d+start}
+
+pub arima_css limit p d q include_mean xs = fit_css limit p p d q include_mean xs
+pub arima_fit p d q xs = arima_css 100 p d q (d == 0) xs
+
+pub forecast_arima(horizon: int, m: arima_model) =
+    if horizon < 0: builtin::abort "stats: negative forecast horizon"
+    check_fit m
+    my $history = m.history
+    my $innovations = m.shocks
+    my $sums = m.last_values
+    my $predicted: list float = []
+    my p = builtin::length m.ar
+    my q = builtin::length m.ma
+    for i in 0..<horizon:
+        my x = m.offset+lags(m.ar,$history,p+i)+lags(m.ma,$innovations,q+i)
+        &history = $history+[x]
+        &innovations = $innovations+[0.0]
+        my $level = x+m.origin
+        for j in 0..<m.d:
+            &level = $level+$sums[j]
+            &sums[j] = $level
+        &predicted = $predicted+[$level]
+    check_values $predicted
+    $predicted
+
+pub arima_interval(level: float, horizon: int, m: arima_model) =
+    my values = forecast_arima horizon m
+    my critical = -qnorm 0 1 (confidence_tail level)
+    my $psi = arma_impulse m.ar m.ma horizon
+    for _ in 0..<m.d: &psi = cumsum $psi
+    my variances = cumsum: $psi.map square
+    my se = variances.map: \v -> m.sigma*root v
+    my endpoint sign i = values[i]+sign*critical*se[i]
+    my lower = (0..<horizon).fold []: \a i -> a+[endpoint (-1.0) i]
+    my upper = (0..<horizon).fold []: \a i -> a+[endpoint 1.0 i]
+    check_values lower
+    check_values upper
+    {estimate:values, stderr:se, lower:lower, upper:upper}
+
+// AICc on a common conditional sample. Keep d fixed, reset all innovations
+// before the common start, and show which candidate orders failed to converge.
+pub select_arima(max_p: int, d: int, max_q: int, xs: list float) =
+    if max_p < 0 or max_q < 0: builtin::abort "stats: invalid order search"
+    my include_mean = d == 0
+    my k = max_p+max_q+(if include_mean: 2 else: 1)
+    if not ((builtin::length xs)-d-max_p > k+1):
+        builtin::abort "stats: too few observations for conditional AICc"
+    my fit p q = fit_css 100 max_p p d q include_mean xs
+    my baseline = fit 0 0
+    if not baseline.converged: builtin::abort "stats: failed to fit ARIMA baseline"
+    my $best = baseline
+    my $lowest = aicc baseline
+    my $orders: list (list int) = [[0,d,0]]
+    my $criteria = [$lowest]
+    my $skipped: list (list int) = []
+    for p in 0..max_p:
+        for q in 0..max_q:
+            if p+q == 0: next
+            my candidate = fit p q
+            if not candidate.converged:
+                &skipped = $skipped+[[p,d,q]]
+                next
+            my criterion = aicc candidate
+            &orders = $orders+[[p,d,q]]
+            &criteria = $criteria+[criterion]
+            if criterion < $lowest:
+                &best = candidate
+                &lowest = criterion
+    {model:$best, orders:$orders, aicc:$criteria, skipped:$skipped}

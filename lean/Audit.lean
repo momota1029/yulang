@@ -2911,6 +2911,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Kalman.predictionError
 #print axioms Yulang.Statistics.Kalman.smoother
 #print axioms Yulang.Statistics.Kalman.processChunk
+#print axioms Yulang.Statistics.Arima.reconstruct
+#print axioms Yulang.Statistics.Arima.recenter
+#print axioms Yulang.Statistics.Arima.oneDifference
+#print axioms Yulang.Statistics.Arima.twoDifferences
+#print axioms Yulang.Statistics.Arima.stepDown
+#print axioms Yulang.Statistics.Arima.errorVariance
+#print axioms Yulang.Statistics.Arima.sensitivity
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

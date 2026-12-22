@@ -1,0 +1,11 @@
+use std::stats::arima::*
+use std::stats::methods::*
+
+my x = (simulate_arma 123 80 30 [0.5] [0.2] 0 1).values
+my fit = x.arima_fit 1 0 1
+say fit.summary
+say: fit.forecast_interval 0.95 4
+say: fit.residuals.ljung_box 8 2
+my selection = x.select_arima 2 0 1
+say (selection.orders, selection.aicc, selection.skipped)
+say: selection.model.forecast 4

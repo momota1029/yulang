@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 from check_anova import fixed_effects, repeated, statsmodels_anova
+from check_arima import conditional_arima
 from check_bayes import conjugate, vectors
 from check_classification import classifiers, curves, iris
 from check_clusters import cluster_scores, distances, hierarchy
@@ -89,6 +90,7 @@ def main():
     fixed_effects(suite)
     mixed_models(suite, args.r_packages, args.statsmodels)
     state_estimates(suite, args.r, args.statsmodels)
+    conditional_arima(suite, args.r)
     repeated(suite, args.r)
     glm_checks(suite)
     partitions(suite)

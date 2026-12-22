@@ -690,6 +690,22 @@ my observations_data = {values:x,present:indicators}
 """
     batches.append((DATA + setup, checks))
 
+    checks = []
+    compare("ar", "ar_stationary")
+    compare("ma", "ma_invertible")
+    compare("ar", "arma_impulse", "", "ma 10")
+    compare("x", "arma_response", "ar ma")
+    compare("x", "arma_innovations", "ar ma 0")
+    compare("x", "arima_css", "60 0 0 1 true", apply=".summary")
+    compare("x", "arima_fit", "1 0 1", apply=".summary")
+    compare("x", "select_arima", "2 0 1", apply=".aicc")
+    setup = """
+my ar = [0.5]
+my ma = [0.2]
+my x = (simulate_arma 123 80 30 ar ma 0 1).values
+"""
+    batches.append((setup, checks))
+
     return batches
 
 
