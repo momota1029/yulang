@@ -519,8 +519,21 @@ impl Driver<'_> {
         &mut self,
         source: Data,
         site: &Node,
+        step: impl FnMut(&mut Self, Data, usize) -> Check<()>,
+    ) -> Check<Data> {
+        self.traverse_from(source, site, 0, step)
+    }
+
+    // A fold that consumed a leading row resumes on the same columns,
+    // without slicing each child column or evaluating its source again.
+    pub(super) fn traverse_from(
+        &mut self,
+        source: Data,
+        site: &Node,
+        start: usize,
         mut step: impl FnMut(&mut Self, Data, usize) -> Check<()>,
     ) -> Check<Data> {
+        debug_assert!(start == 0 || matches!(source, Data::Columns(_)));
         let label = self.open();
         if let Data::Record(Some(name), fields) = &source {
             let order = self.attached.projections(name, site)?;
@@ -542,7 +555,7 @@ impl Driver<'_> {
                     Range {
                         checked_start: None,
                         edges: None,
-                        start: Expr::Literal(Value::Num(0.into())),
+                        start: Expr::Literal(Value::Num(start.into())),
                         end: Some(self.list_end(first)),
                         bounded: None,
                     },

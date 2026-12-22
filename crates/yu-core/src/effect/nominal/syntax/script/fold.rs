@@ -24,21 +24,54 @@ impl Driver<'_> {
         if !arg.callable() {
             return Err(mismatch(site));
         }
-        let seed = self.planned_empty(seed, site);
+        let mut seed = self.planned_empty(seed, site);
+        let mut start = 0;
+        // An open Fold.item can become a product only at application.
+        // As in list.map, the first actual callback result fixes the
+        // loop registers. The empty branch never reads element zero.
+        if let Data::Columns(cols) = &fold.source
+            && match &seed {
+                Data::Sequence(i) => self.general_empty(*i),
+                Data::Columns(xs) => xs.iter().all(|&i| self.general_empty(i)),
+                _ => false,
+            }
+        {
+            let zero = Expr::Literal(Value::Num(0.into()));
+            let head = self.slot(zero.clone());
+            let len = self.list_length(cols[0]);
+            let test = Expr::Binary(Op::Greater, Box::new(len), Box::new(zero));
+            let branch = self.unless(Data::Scalar(Base::Bool, test), site)?;
+            let item = cols.read(self, head, true);
+            let first = self.fold_step(env, &arg, seed.clone(), item, site)?;
+            self.patch(branch);
+            seed = self.merge(branch, first, seed, site)?;
+            start = 1;
+        }
         let mut state = self.snapshot(&seed, site)?;
         open_accumulator(&mut state);
-        self.traverse(fold.source, site, |d, item, _| {
-            let next = d.supply(env, arg.clone(), state.clone(), site)?;
-            if matches!(next, Data::Never(_)) {
-                return Ok(());
-            }
-            let result = d.supply(env, next, item, site)?;
+        self.traverse_from(fold.source, site, start, |d, item, _| {
+            let result = d.fold_step(env, &arg, state.clone(), item, site)?;
             if !matches!(result, Data::Never(_)) {
                 d.update_accumulator(&state, result, site)?;
             }
             Ok(())
         })?;
         Ok(state)
+    }
+
+    fn fold_step(
+        &mut self,
+        env: &Env,
+        arg: &Data,
+        state: Data,
+        item: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let next = self.supply(env, arg.clone(), state, site)?;
+        if matches!(next, Data::Never(_)) {
+            return Ok(next);
+        }
+        self.supply(env, next, item, site)
     }
 
     // Back edges are also constraints, including through a tuple.

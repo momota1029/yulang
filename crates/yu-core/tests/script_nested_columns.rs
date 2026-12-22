@@ -193,3 +193,57 @@ fn a_named_tuple_append_preserves_arity_and_nested_element_constraints() {
         assert!(lib.compile_script(src.into()).is_err(), "{src}");
     }
 }
+
+#[test]
+fn generic_folds_specialize_from_the_item_without_running_it_twice() {
+    let source = r#"my flatten ms = ms.fold [] (\acc m -> acc+m)
+my copy xs = xs.fold [] (\acc x -> acc+[x])
+my wrap xs = xs.fold [] (\acc x -> acc+[(x,[x])])
+my observe xs =
+    my $count = 0
+    my ys = xs.fold []: \acc x ->
+        &count = $count+1
+        acc+[x]
+    ($count,ys)
+my empty: list (list int) = []
+observe empty
+observe [[1]]
+observe [[1],[3,4],[]]
+flatten [[[1]],[],[[3],[1,2]]]
+copy [[[1]],[],[[3],[1,2]]]
+copy [1,2]
+copy [(true,[2]),(false,[1,3])]
+wrap [[1],[2]]
+my batches:list (list (list int)) = []
+(flatten batches)+[[5]]"#;
+    assert_eq!(
+        run(source),
+        [
+            "(0, [])",
+            "(1, [[1]])",
+            "(3, [[1], [3, 4], []])",
+            "[[1], [3], [1, 2]]",
+            "[[[1]], [], [[3], [1, 2]]]",
+            "[1, 2]",
+            "[(true, [2]), (false, [1, 3])]",
+            "[([1], [[1]]), ([2], [[2]])]",
+            "[[5]]",
+        ]
+    );
+}
+
+#[test]
+fn specializing_an_empty_seed_never_reopens_a_pinned_collection() {
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "my y:array (list int) = copy x",
+        "my y:list (array int) = copy x",
+        "my y:list (list float) = copy x",
+        "my a:list int = []\nmy y = x.fold a (\\b v -> b+[v])",
+    ] {
+        let src = format!(
+            "my copy xs = xs.fold [] (\\a x -> a+[x])\nmy x:list (list int) = [[1],[2]]\n{body}\ny"
+        );
+        assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+    }
+}

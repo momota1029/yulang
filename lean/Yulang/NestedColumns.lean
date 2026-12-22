@@ -87,4 +87,16 @@ theorem emptySeed (rows : List (List α)) :
     rows.foldl push ([], []) = (sizes rows, rows.flatten) := by
   simp [foldRows]
 
+-- A structural item may first determine the representation of the
+-- accumulator in the callback. Specializing the first call consumes
+-- exactly one item, including for a monadic step with visible effects.
+theorem specializeFirst {M : Type → Type} [Monad M] {β : Type}
+    (xs : List α) (init : β) (step : β → α → M β) :
+    (match xs with
+      | [] => pure init
+      | x :: rest => do
+        let first ← step init x
+        rest.foldlM step first) = xs.foldlM step init := by
+  cases xs <;> rfl
+
 end Yulang.NestedColumns
