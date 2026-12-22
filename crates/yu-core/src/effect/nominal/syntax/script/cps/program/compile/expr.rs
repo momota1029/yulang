@@ -229,6 +229,41 @@ impl Compiler<'_> {
         }
     }
 
+    // RegisterCalls.linked_read. Module keys denote checked declaration
+    // positions. Local binders retain their spelling and take precedence
+    // for bare reads. A qualified path uses the declaration's own scope.
+    fn module_value(
+        &mut self,
+        at: At<'_>,
+        head: &Node,
+        tails: &[Node],
+    ) -> Check<Option<(Src, usize)>> {
+        if !matches!(head.kind(), K::IdentifierExpression | K::NullfixOperatorUse) {
+            return Ok(None);
+        }
+        let Some(name) = plain_identifier(head) else {
+            return Ok(None);
+        };
+        let n = tails.iter().take_while(|t| t.kind() == K::PathTail).count();
+        let key = if n == 0 {
+            if self.names.contains_key(name) {
+                return Ok(None);
+            }
+            let Some(key) = at.lookup(name, head)? else {
+                return Ok(None);
+            };
+            key
+        } else if name != "builtin" && at.has_module(name) {
+            at.path(head, &tails[..n])?
+        } else {
+            return Ok(None);
+        };
+        if !self.names.contains_key(&key) {
+            return Err(unsupported(head));
+        }
+        self.read(&key, head).map(|src| Some((src, n)))
+    }
+
     fn operand(&mut self, nodes: &[Node], site: &Node, d: usize) -> Check<Src> {
         let dst = self.top;
         if d >= 96 {
@@ -258,6 +293,11 @@ impl Compiler<'_> {
         if head.kind() == K::MlArgument {
             let x = self.expr(&one(head, K::OperatorChain)?, d + 1)?;
             return self.tails(dst, x, tails, d);
+        }
+        if let Some(at) = self.at
+            && let Some((value, consumed)) = self.module_value(at, head, tails)?
+        {
+            return self.tails(dst, value, &tails[consumed..], d);
         }
         if let [field, args @ ..] = tails {
             let label = if field.kind() == K::FieldTail

@@ -33,11 +33,17 @@ impl Compiler<'_> {
         Ok(Src::Function(id))
     }
 
-    pub(super) fn link_conditions(&mut self, root: &Node) -> Check<()> {
+    pub(super) fn link_conditions(&mut self, root: &Node, linked: Option<&[Node]>) -> Check<()> {
+        let sites = || {
+            linked
+                .unwrap_or_else(|| std::slice::from_ref(root))
+                .iter()
+                .flat_map(Node::descendants)
+        };
         // Explicit uses and catch patterns share the same operations
         // as a syntactic for. Ordinary for-loops need no library body.
         if self.facts.flow
-            && root.descendants().any(|n| {
+            && sites().any(|n| {
                 matches!(n.kind(), K::IdentifierExpression | K::IdentifierPattern)
                     && plain_identifier(&n) == Some("loop")
                     && n.next_sibling()
@@ -63,7 +69,7 @@ impl Compiler<'_> {
         if !self.lib.standard_junction || self.operations.contains_key("junction") {
             return Ok(());
         }
-        if root.descendants().any(|n| {
+        if sites().any(|n| {
             n.kind() == K::IdentifierExpression
                 && plain_identifier(&n).is_some_and(|s| {
                     matches!(s, "all" | "any" | "junction") && !self.names.contains_key(s)

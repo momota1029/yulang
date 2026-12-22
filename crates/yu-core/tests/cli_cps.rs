@@ -211,6 +211,8 @@ say: row {value:2} .sum 3"#;
 
 #[path = "cli_cps/host.rs"]
 mod host;
+#[path = "cli_cps/linked.rs"]
+mod linked;
 
 mod ordinary {
     use super::*;
@@ -316,7 +318,7 @@ builtin::abort "done""#
 
     #[cfg(not(target_family = "wasm"))]
     #[test]
-    fn linked_modules_execute_once_after_source_lowering_declines() {
+    fn linked_modules_execute_once_after_checking() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("main.yu");
         std::fs::write(dir.path().join("helper.yu"), "pub x = 41").unwrap();

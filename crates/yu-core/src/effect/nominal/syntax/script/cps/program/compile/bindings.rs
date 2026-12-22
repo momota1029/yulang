@@ -226,8 +226,20 @@ enum Item {
     Expr(Node),
 }
 
-impl Compiler<'_> {
-    pub(super) fn module(&mut self, root: &Node, partition: Option<&[Node]>) -> Check<()> {
+impl<'a> Compiler<'a> {
+    pub(super) fn module(&mut self, root: &Node, source: Source<'a>) -> Check<()> {
+        let linked = source.linked;
+        let partition = if let Some(link) = linked {
+            if source.items.is_some()
+                || !self.facts.hosts.is_empty()
+                || !self.facts.casts.is_empty()
+            {
+                return Err(unsupported(root));
+            }
+            Some(link.value_stream().ok_or_else(|| unsupported(root))?)
+        } else {
+            source.items
+        };
         let mut items = Vec::new();
         let mut counts = FxHashMap::default();
         let declarations = partition.into_iter().flatten().cloned().chain(
@@ -237,7 +249,17 @@ impl Compiler<'_> {
                 .into_iter()
                 .flatten(),
         );
-        for n in declarations {
+        for (i, n) in declarations.enumerate() {
+            // Keep one item per checked position. Headers in other namespaces
+            // need their own identities and must decline before execution.
+            if linked.is_some()
+                && !matches!(
+                    n.kind(),
+                    K::BindingStatement | K::OperatorChain | K::PostfixIfExpression
+                )
+            {
+                return Err(unsupported(&n));
+            }
             match n.kind() {
                 K::ActDeclaration => self.declare(&n)?,
                 K::EnumDeclaration => self.declare_enum(&n)?,
@@ -248,7 +270,17 @@ impl Compiler<'_> {
                 | K::ImplDeclaration
                 | K::CastDeclaration => (),
                 K::BindingStatement => {
-                    let def = Definition::read(self, &n)?;
+                    let mut def = Definition::read(self, &n)?;
+                    if let Some(link) = linked {
+                        if def.pattern.is_some()
+                            || !def.aliases.is_empty()
+                            || def.name.starts_with(['$', '&'])
+                            || def.name == "_"
+                        {
+                            return Err(unsupported(&n));
+                        }
+                        def.name = link.at(i).binding_key(&def.name);
+                    }
                     if let Some(p) = def.pattern {
                         items.push(Item::Pattern(p, def.body));
                         continue;
@@ -332,10 +364,11 @@ impl Compiler<'_> {
                 _ => (),
             }
         }
-        self.link_conditions(root)?;
+        self.link_conditions(root, linked.and(partition))?;
         self.member_bodies(root)?;
         let mut fixed = 0;
-        for item in items {
+        for (i, item) in items.into_iter().enumerate() {
+            self.at = linked.map(|link| link.at(i));
             match item {
                 Item::State(slot, name, body, ty) => {
                     let x = self.expr(&body, 0)?;
@@ -398,6 +431,7 @@ impl Compiler<'_> {
                 }
             }
         }
+        self.at = None;
         Ok(())
     }
 

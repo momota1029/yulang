@@ -1799,6 +1799,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.through_windows
 #print axioms Yulang.RegisterCalls.forward_primitive
 #print axioms Yulang.RegisterCalls.sibling_environment
+#print axioms Yulang.RegisterCalls.linked_read
 #print axioms Yulang.RegisterCalls.ordered_subset
 #print axioms Yulang.RegisterCalls.selected_once
 #print axioms Yulang.RegisterCalls.select_equivalent

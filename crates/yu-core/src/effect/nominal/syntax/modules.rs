@@ -844,6 +844,27 @@ impl Link {
             .chain(link.into_iter().flat_map(|l| l.items.iter().cloned()))
     }
 
+    // A lone reference import may also have a Link. Only separate
+    // namespaces require replacing the original declaration stream.
+    pub fn nested_scopes(&self) -> bool {
+        self.scopes.len() > 1
+    }
+
+    pub fn value_stream(&self) -> Option<&[Node]> {
+        // Other headers have their own namespace and lowering rules.
+        // Site-bearing host capabilities also require source attribution.
+        (self.headers.is_empty()
+            && self.structures.is_empty()
+            && self.type_alias_names.is_empty()
+            && self.programs.is_empty()
+            && self.libraries.is_empty()
+            && !self.imported_reference
+            && !self.float_rows
+            && !self.math
+            && !self.args)
+            .then_some(&self.items)
+    }
+
     // Zero is reserved for the entry file. Nonzero ids address the
     // immutable revisions retained by an instrumented script.
     pub fn source_id(&self, site: &Node) -> usize {

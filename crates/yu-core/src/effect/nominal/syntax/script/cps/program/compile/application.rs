@@ -307,7 +307,7 @@ fn immediate(c: &Compiler<'_>, n: &Node) -> bool {
         K::IntegerLiteral | K::FloatLiteral => true,
         K::IdentifierExpression => plain_identifier(&head).is_some_and(|name| {
             c.names.get(name).and_then(|xs| xs.last()).map_or(
-                matches!(name, "true" | "false"),
+                c.at.is_none() && matches!(name, "true" | "false"),
                 |b| {
                     matches!(b.access, Access::Value | Access::LocalFunction(_))
                         && !matches!(b.src, Src::Global(_))

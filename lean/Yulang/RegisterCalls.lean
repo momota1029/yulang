@@ -821,6 +821,37 @@ theorem sibling_environment (caller : List (Nat × List α))
   simp [List.getElem?_append_left live]
 
 
+-- §2.1–2.4. Only resolved file declarations receive position keys.
+-- The local stack is in a separate namespace. A reexport reads the
+-- same slot as its original label, even across later publications.
+section LinkedValues
+
+variable {Label : Type} [DecidableEq Label]
+
+def publishValue (table : κ → Option α) (key : κ) (value : α) (i : κ) : Option α :=
+  if key = i then some value else table i
+
+theorem linked_read (key : κ → Label) (unique : Function.Injective key)
+    (bindings : List (κ × α)) (entry : κ) (localValue : Option α)
+    (before : κ → Option α) (slots : Label → Option α)
+    (initial : ∀ i, slots (key i) = before i) :
+    localValue.or ((bindings.foldl
+      (fun tbl kv => publishValue tbl (key kv.1) kv.2) slots) (key entry)) =
+    localValue.or ((bindings.foldl
+      (fun tbl kv => publishValue tbl kv.1 kv.2) before) entry) := by
+  induction bindings generalizing before slots with
+  | nil => simp [initial]
+  | cons kv rest ih =>
+    simp only [List.foldl_cons]
+    apply ih
+    intro i
+    unfold publishValue
+    by_cases same : kv.1 = i
+    · rw [ite_eq_left (congrArg key same), ite_eq_left same]
+    · rw [ite_eq_right (fun e => same (unique e)), ite_eq_right same, initial]
+
+end LinkedValues
+
 section Entry
 
 variable {Image State Chunk Result : Type}

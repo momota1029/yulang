@@ -1,5 +1,6 @@
 //! Direct source execution and the smaller graph used by the comparison tool.
 //! No execution or result inspection takes place during lowering.
+use super::super::modules::{At, Link};
 use super::super::{
     acts, branch::condition, children, expressions, identifier, one, plain_identifier, tokens,
 };
@@ -75,8 +76,8 @@ impl Prelude {
     ) -> Result<(Script, Program), Error> {
         let mut facts = Facts::default();
         let (script, root) = self.cps_root(text, file, Some(Target::Compare(&mut facts)))?;
-        let program =
-            Program::compile(self, &root, None, &facts, None).map_err(Error::OutsideSubset)?;
+        let program = Program::compile(self, &root, Source::default(), &facts, None)
+            .map_err(Error::OutsideSubset)?;
         Ok((script.expect("comparison image"), program))
     }
 
@@ -89,7 +90,7 @@ impl Prelude {
     ) -> Result<Program, Error> {
         let mut facts = Facts::default();
         let (_, root) = self.cps_root(text, file, Some(Target::Execute(&mut facts)))?;
-        Program::compile(self, &root, None, &facts, None).map_err(Error::OutsideSubset)
+        Program::compile(self, &root, Source::default(), &facts, None).map_err(Error::OutsideSubset)
     }
 
     fn cps_root(
@@ -120,12 +121,29 @@ pub(super) enum Target<'a> {
     Prefer(&'a mut Option<Program>),
 }
 
+// Borrowed only while selecting the ordinary backend. The explicit
+// comparison and experiment retain their own single-source boundary.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Source<'a> {
+    items: Option<&'a [Node]>,
+    linked: Option<&'a Link>,
+}
+
+impl<'a> Source<'a> {
+    pub(super) fn new(items: Option<&'a [Node]>, link: Option<&'a Link>) -> Self {
+        Self {
+            items,
+            linked: link.filter(|l| l.nested_scopes()),
+        }
+    }
+}
+
 impl Target<'_> {
     pub(super) fn needs_script(
         self,
         lib: &Prelude,
         root: &Node,
-        items: Option<&[Node]>,
+        source: Source<'_>,
         facts: Facts,
         catalog: &super::effects::Catalog,
     ) -> bool {
@@ -139,7 +157,7 @@ impl Target<'_> {
                 false
             }
             Self::Prefer(out) => {
-                *out = Program::compile(lib, root, items, &facts, catalog.host_catalog()).ok();
+                *out = Program::compile(lib, root, source, &facts, catalog.host_catalog()).ok();
                 out.is_none()
             }
         }

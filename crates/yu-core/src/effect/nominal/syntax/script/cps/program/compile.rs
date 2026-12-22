@@ -38,7 +38,7 @@ mod variants;
 pub(super) fn script(
     lib: &Prelude,
     root: &Node,
-    items: Option<&[Node]>,
+    source: Source<'_>,
     facts: &Facts,
     catalog: Option<&Catalog>,
 ) -> Check<Program> {
@@ -47,6 +47,7 @@ pub(super) fn script(
         root,
         facts,
         catalog,
+        at: None,
         terminals: FxHashMap::default(),
         answers: None,
         sites: Default::default(),
@@ -75,7 +76,7 @@ pub(super) fn script(
         top: 0,
     };
     c.file_declarations()?;
-    c.module(root, items)?;
+    c.module(root, source)?;
     c.emit(Instr::End);
     c.library_bodies()?;
     c.members.validate(root, facts)?;
@@ -131,6 +132,7 @@ struct Compiler<'a> {
     root: &'a Node,
     facts: &'a Facts,
     catalog: Option<&'a Catalog>,
+    at: Option<At<'a>>,
     terminals: FxHashMap<usize, usize>,
     answers: Option<Arc<terminal::Answers>>,
     sites: rustc_hash::FxHashSet<Node>,

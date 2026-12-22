@@ -1197,7 +1197,7 @@ impl Prelude {
                     && !target.needs_script(
                         self,
                         &root,
-                        items,
+                        cps::Source::new(items, d.link),
                         source.resolve(solution.solved_types()),
                         &d.effects.catalog,
                     )
@@ -1217,7 +1217,7 @@ impl Prelude {
             && !target.needs_script(
                 self,
                 &root,
-                items,
+                cps::Source::new(items, d.link),
                 source.resolve(code.solved_types()),
                 &d.effects.catalog,
             )

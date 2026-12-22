@@ -2,7 +2,7 @@
 //! holds its closure. Parameter i lives at i+1. A destination also names
 //! the height to which evaluation temporaries can be discarded.
 use super::super::{Host, RunError, effects::Catalog, host};
-use super::{Check, Facts, Node, Prelude};
+use super::{At, Check, Facts, Node, Prelude, Source};
 use crate::recursive::branch::{Arithmetic, Union, Value, format::Format};
 use crate::{effect::call::Permission, interval::Base};
 use std::sync::Arc;
@@ -52,11 +52,11 @@ impl Program {
     pub(super) fn compile(
         lib: &Prelude,
         root: &Node,
-        items: Option<&[Node]>,
+        source: Source<'_>,
         facts: &Facts,
         catalog: Option<&Catalog>,
     ) -> Check<Self> {
-        compile::script(lib, root, items, facts, catalog)
+        compile::script(lib, root, source, facts, catalog)
     }
 
     /// Execute from a fresh root without evaluating a reference Script.
