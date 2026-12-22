@@ -247,3 +247,22 @@ fn specializing_an_empty_seed_never_reopens_a_pinned_collection() {
         assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
     }
 }
+
+#[test]
+fn named_handlers_join_empty_results_at_each_call_site() {
+    let src = r#"use std::control::nondet::*
+my pairs = nondet::list:
+    my x = each [1,2]
+    guard (x == 1)
+    (x, x+1)
+my numbers = nondet::list:
+    my x = each [3,4]
+    guard (x > 3)
+    x
+my nested = nondet::list:
+    my x = each [5,6]
+    guard (x == 6)
+    [x,x]
+(pairs,numbers,nested)"#;
+    assert_eq!(run(src), ["([(1, 2)], [4], [[6, 6]])"]);
+}

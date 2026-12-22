@@ -754,7 +754,12 @@ impl<'lib> Source<'_, 'lib> {
             latent,
         };
         let previous = self.schedule.reentry.replace(frame);
+        // A named handler reuses its clause syntax with fresh ports at
+        // every application. Its empty results must be aligned at each
+        // join, never specialized by the first caller of this declaration.
+        let columns = self.g.column_sites.len();
         let solved = self.clauses(h, action, value, latent, result, site);
+        self.g.column_sites.truncate(columns);
         self.schedule.reentry = previous;
         solved?;
         self.g.include(latent, now);
