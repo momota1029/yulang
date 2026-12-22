@@ -157,6 +157,32 @@ yulang test FILE                              run the tests in a file
 
 `-` reads the program from standard input, and `-e SOURCE` runs a one-liner.
 
+### Run a saved program again
+
+`yulang run main.yu` can reuse checked instructions for programs that import
+modules and pass all checks before running on the register machine. Opening
+or saving a file in the matching language server can prepare the first run.
+Each invocation repeats module selection. A change to the build, a selected
+path or any source text triggers ordinary checking, including unused declarations.
+Initializers and output run every time.
+
+The local cache includes unencrypted copies of saved source text. Unsaved edits stay in
+the editor session. Set `YULANG_CACHE=off` before starting both the CLI and the
+editor to disable sharing. To clear existing entries, delete the cache directory
+for your account.
+
+- Linux uses `$XDG_CACHE_HOME/yulang/checked`, defaulting to `~/.cache/yulang/checked`.
+- macOS uses `~/Library/Caches/yulang/checked`.
+- Windows uses `%LOCALAPPDATA%\yulang\checked`.
+
+The cache holds up to 64 entries of at most 4 MiB each, plus authentication
+data. Use a private cache directory. On Unix the cache root must belong to
+your account and deny writes by other users and groups. The two Yulang
+subdirectories must be private. An unavailable cache causes a full check.
+Typesetting, host operations such as file access and clock reads, and programs
+with checks after execution stay outside the cache. `yulang check` and
+`yulang test` always check the current sources.
+
 ### Typeset a Yumark manuscript
 
 ```sh
