@@ -1,12 +1,16 @@
-const urls = {};
-const asset = name => urls[name] ?? name;
+const resources = {};
+const asset = name => resources[name] ?? name;
 
 const symbols = ""; // Use the engine’s standard math repertoire.
 const known = new Set();
 let english = false;
 const t = (ja, en) => english ? en : ja;
 async function font(name) {
-    const response = await fetch(asset(name + ".otf"));
+    // Offline fonts already arrived as immutable blobs. A restart can
+    // read the same data again after these buffers leave the worker.
+    const source = asset(name + ".otf");
+    if (source instanceof Blob) return new Uint8Array(await source.arrayBuffer());
+    const response = await fetch(source);
     if (!response.ok) throw Object.assign(Error("Cannot load " + name), {font: name});
     return new Uint8Array(await response.arrayBuffer());
 }
@@ -294,12 +298,13 @@ function serve(session, region, body, heading, roman, editorVersion) {
         [body.buffer, heading.buffer, ...roman.map(face => face.buffer)]);
 }
 
-// A file:// worker needs object URLs in its own origin. A served build
-// loads the same resources relative to this script.
+// A file:// worker needs object URLs in its own origin for module imports.
+// A served build loads the same resources relative to this script.
 self.onmessage = async ({data: {blobs}}) => {
     try {
         for (const [name, data] of Object.entries(blobs ?? {})) {
-            urls[name] = data instanceof WebAssembly.Module ? data : URL.createObjectURL(data);
+            resources[name] = data instanceof WebAssembly.Module || name.endsWith(".otf")
+                ? data : URL.createObjectURL(data);
         }
         const wasm = asset("yumark_preview_bg.wasm");
         const engine = Promise.all([
