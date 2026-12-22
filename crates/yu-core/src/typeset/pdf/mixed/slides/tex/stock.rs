@@ -128,6 +128,7 @@ impl Paragraph {
                 lead,
             };
             let style = Format {
+                running: false,
                 dx: 0,
                 baseline: 0,
                 zone: Zone::Fixed,

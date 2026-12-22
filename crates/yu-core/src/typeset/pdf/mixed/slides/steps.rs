@@ -252,3 +252,37 @@ impl Page for Sheet {
         Ok(())
     }
 }
+
+#[test]
+fn theme_columns_use_the_current_sheet_and_reject_out_of_bounds_panels() {
+    let style = |page, spec: &str| {
+        let mut p = paragraph((0, 0));
+        p.slide_format_on(spec, Default::default(), true, page)?;
+        Ok::<_, String>(p)
+    };
+    let narrow = (362.83466, 272.12598);
+    let wide = (498.89764, 280.62991);
+    let spec =
+        "ipa 11000 12000 512 0 left flow width 311811 55126 253614 c 0 0 0 l 1 T 11 200000 129999";
+    let p = style(narrow, spec).unwrap();
+    let col = p.slide.unwrap().panel.unwrap();
+    assert_eq!((col.x, col.width, col.height), (200, 130, 272));
+    assert_eq!(p.slide_format.unwrap().measure(), Some(129999));
+    let moved = spec.replace("200000", "355000");
+    assert!(style(narrow, &moved).is_err());
+    assert_eq!(
+        style(wide, &moved)
+            .unwrap()
+            .slide
+            .unwrap()
+            .panel
+            .unwrap()
+            .height,
+        280
+    );
+    for bad in ["0", "362860", "invalid"] {
+        assert!(style(narrow, &spec.replace("311811", bad)).is_err());
+    }
+    // A manuscript written before the measure field still opens.
+    assert!(style(narrow, &spec.replace("width 311811 ", "")).is_ok());
+}

@@ -5,6 +5,7 @@ use super::{Paragraph, Row};
 pub(super) struct Setting {
     top: u32,
     bottom: u32,
+    measure: Option<u32>,
     fill: u16,
     total: u16,
     before: i32,
@@ -87,7 +88,28 @@ impl Setting {
     pub(super) fn read<'a>(
         args: &mut impl Iterator<Item = &'a str>,
         class: i32,
+        sheet: (f32, f32),
     ) -> Result<Self, String> {
+        if ![sheet.0, sheet.1]
+            .iter()
+            .all(|v| (1.0..=2000.0).contains(v))
+        {
+            return Err("invalid Beamer sheet".into());
+        }
+        // Column starts and widths round independently to millipoints.
+        let edge = (sheet.0 * 1000.).round() as u32 + 20;
+        let mut args = args.peekable();
+        let measure = if args.peek() == Some(&"width") {
+            args.next();
+            Some(
+                args.next()
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .filter(|&w| (1..=edge).contains(&w))
+                    .ok_or("invalid slide measure")?,
+            )
+        } else {
+            None
+        };
         let mut number = || {
             args.next()
                 .and_then(|s| s.parse::<u32>().ok())
@@ -132,12 +154,12 @@ impl Setting {
             let mut dim = || {
                 args.next()
                     .and_then(|s| s.parse::<u32>().ok())
-                    .filter(|&n| n <= 454000)
+                    .filter(|&n| n <= edge)
                     .ok_or("invalid rounded block measure")
             };
             let left = dim()?;
             let width = dim()?;
-            if left + width > 454000 || width < 10000 {
+            if left + width > edge || width < 10000 {
                 return Err("block outside Beamer sheet".into());
             }
             Some(Rounded {
@@ -157,7 +179,7 @@ impl Setting {
         let mut spacing = Spacing::default();
         let mut key = args.next();
         if key == Some("s") {
-            spacing = Spacing::read(args)?;
+            spacing = Spacing::read(&mut args)?;
             key = args.next();
         }
         let column = if let Some(key) = key {
@@ -179,12 +201,12 @@ impl Setting {
             let mut dim = || {
                 args.next()
                     .and_then(|s| s.parse::<u32>().ok())
-                    .filter(|&v| v <= 454000)
+                    .filter(|&v| v <= edge)
                     .ok_or("invalid column measure")
             };
             let x = dim()?;
             let width = dim()?;
-            if width < 10000 || x + width > 453550 {
+            if width < 10000 || x + width > edge {
                 return Err("column outside Beamer sheet".into());
             }
             Some(Column {
@@ -200,6 +222,7 @@ impl Setting {
         Ok(Self {
             top,
             bottom,
+            measure,
             fill,
             total,
             align,
@@ -211,7 +234,10 @@ impl Setting {
             spacing,
         })
     }
-    pub(super) fn place(self, p: &mut Paragraph, default_dx: i32) -> i32 {
+    pub(super) fn measure(&self) -> Option<u32> {
+        self.column.map(|c| c.width).or(self.measure)
+    }
+    pub(super) fn place(self, p: &mut Paragraph, default_dx: i32, sheet: (f32, f32)) -> i32 {
         let Some(col) = self.column else {
             return default_dx;
         };
@@ -220,8 +246,8 @@ impl Setting {
             id: x as usize,
             x,
             y: 0,
-            width: ((col.width + 500) / 1000).min(453 - x),
-            height: 255,
+            width: ((col.width + 500) / 1000).min((sheet.0 as u32).saturating_sub(x)),
+            height: sheet.1 as u32,
             wrap: false,
         });
         col.x as i32 - (1000 * x) as i32
@@ -314,6 +340,7 @@ struct Cursor {
     shrink: u64,
     after_shrink: u64,
     initial: i64,
+    plain: bool,
 }
 impl Cursor {
     fn height(&self) -> u64 {
@@ -416,6 +443,10 @@ impl Cursor {
             self.depth + 996 + 4000 + up
         } else if flow.rounded.is_some() && flow.side == 'p' && self.side == 'h' {
             self.depth.max(1494) + 6476 + up
+        } else if self.plain && self.side == '\0' {
+            // beamerbaseframe.sty inserts \nointerlineskip after the
+            // initial empty vbox when a frame is plain.
+            height
         } else if self.depth + height > lead {
             self.depth + height + if self.side == '\0' && center { 0 } else { 996 }
         } else {
@@ -451,7 +482,7 @@ impl Cursor {
                 .chars()
                 .map(|c| if c.is_ascii() { 0.55 } else { 1. })
                 .sum::<f32>();
-            let width = flow.column.map_or(400., |c| c.width as f32 * 0.001);
+            let width = flow.measure().unwrap_or(400000) as f32 * 0.001;
             self.short = (units + 2.) * p.composition.quad < width * 0.4;
         }
         self.display = p.display_math;
@@ -540,7 +571,7 @@ fn minipages(layout: &mut Cursor, ps: &mut [Paragraph], rows: &[Row], group: Col
         }
     }
 }
-pub(super) fn stack(ps: &mut [Paragraph], rows: &[Row], height: f32) -> bool {
+pub(super) fn stack(ps: &mut [Paragraph], rows: &[Row], width: f32, height: f32) -> bool {
     let Some(first) = ps[0].slide_format.and_then(|v| v.flow) else {
         return false;
     };
@@ -558,6 +589,7 @@ pub(super) fn stack(ps: &mut [Paragraph], rows: &[Row], height: f32) -> bool {
     let mut layout = Cursor {
         base: start,
         initial: -i64::from(first.spacing.parskip),
+        plain: first.bottom == (height * 1000.).round() as u32,
         ..Default::default()
     };
     let mut pos = 0;
@@ -621,13 +653,13 @@ pub(super) fn stack(ps: &mut [Paragraph], rows: &[Row], height: f32) -> bool {
         };
         style.baseline = style.baseline.saturating_sub(reduce) + shift as u32;
     }
-    layers(ps, rows);
+    layers(ps, rows, width);
     true
 }
 
 // Draw the upper and lower parts once per block, from the actual wrapped
 // lines after minipage alignment and frame glue have been resolved.
-fn layers(ps: &mut [Paragraph], rows: &[Row]) {
+fn layers(ps: &mut [Paragraph], rows: &[Row], sheet_width: f32) {
     let mut last = None;
     let mut start = 0;
     while start < rows.len() {
@@ -673,7 +705,7 @@ fn layers(ps: &mut [Paragraph], rows: &[Row]) {
             .column
             .map_or((block.left, block.width), |c| (c.x, c.width));
         let x = (left as f32 * 0.001 - 4.).max(0.);
-        let width = (width as f32 * 0.001 + 8.).min(453.543 - x);
+        let width = (width as f32 * 0.001 + 8.).min(sheet_width - x);
         if top < bottom && width > 0. {
             ps[index].slide_format.as_mut().unwrap().layer = Some(super::Layer {
                 x,

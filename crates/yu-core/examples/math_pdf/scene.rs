@@ -318,18 +318,7 @@ impl Scene {
                 if !beamer {
                     return Err(fail("expected Beamer sheet"));
                 }
-                let mut fields = spec.split_ascii_whitespace();
-                let mut channel = || {
-                    fields
-                        .next()
-                        .and_then(|s| s.parse::<u8>().ok())
-                        .ok_or_else(|| fail("invalid slide colour"))
-                };
-                let color = [channel()?, channel()?, channel()?];
-                if fields.next().is_some() {
-                    return Err(fail("unexpected slide colour field"));
-                }
-                slide_fills.push((paragraphs.len(), color));
+                slide_fills.push((paragraphs.len(), spec));
             } else if let Some(spec) = line.strip_prefix("layout slide-v1 ") {
                 if !beamer {
                     return Err(fail("expected Beamer sheet"));
@@ -934,10 +923,11 @@ impl Scene {
         } else {
             Default::default()
         };
-        for (index, color) in slide_fills {
-            if let Some(p) = paragraphs.get_mut(index) {
-                p.slide_fill = Some(color);
-            }
+        for (index, spec) in slide_fills {
+            paragraphs
+                .get_mut(index)
+                .ok_or("missing slide background layer")?
+                .set_slide_background(spec)?;
         }
         if !stock.is_empty() {
             for frame in paragraphs.chunk_by_mut(|a, b| {
@@ -954,7 +944,8 @@ impl Scene {
                 .and_then(|i| paragraphs[i].slide.as_ref()?.panel);
             if let Some(p) = paragraphs.get_mut(index) {
                 let first = previous != p.slide.as_ref().and_then(|s| s.panel);
-                p.slide_format(spec, fonts, first)?;
+                let sheet = &scene.book.as_ref().ok_or("missing slide sheet")?.settings;
+                p.slide_format_on(spec, fonts, first, (sheet.width, sheet.height))?;
             }
         }
         layout.apply(scene.book.as_mut(), &mut paragraphs, roman, fonts, |name| {

@@ -115,6 +115,31 @@ impl Kind {
             _ => 0.,
         }
     }
+    // LuaTeX-ja's default inter-character skips in a Beamer frame
+    // are fixed TeX points. Punctuation adds its own half-em bearings.
+    fn luatexja(self, left: Self, zw: f64, pt: f64) -> SpaceBox {
+        match (left, self) {
+            (Ja | Half | Dash, Latin | Object) | (Latin | Object, Ja | Half | Dash) => SpaceBox {
+                width: zw * 0.25,
+                stretch: pt,
+                shrink: pt,
+            },
+            (Dot, Ja | Open | Dash | Half | Space | Object | Latin) => SpaceBox {
+                width: zw * 0.5,
+                stretch: 0.4 * pt,
+                shrink: zw * 0.5,
+            },
+            (Dash, Dash) => SpaceBox::default(),
+            _ => {
+                let mut glue = self.before(left, zw, zw);
+                if glue.width == 0. && left.japanese() && self.japanese() {
+                    glue.stretch = pt * 0.4;
+                    glue.shrink = pt * 0.5;
+                }
+                glue
+            }
+        }
+    }
     fn before(self, left: Self, zw: f64, quad: f64) -> SpaceBox {
         let jfm = |width, shrink| SpaceBox {
             width: zw * width,
@@ -215,6 +240,7 @@ fn accumulate(metrics: &mut [Metric]) {
 }
 
 struct Boundary {
+    trim: f64,
     visible: usize,
     end: usize,
 }
@@ -233,6 +259,7 @@ fn choose(
     metrics: &[Metric],
     first: u32,
     width: u32,
+    correction: f64,
     justify: bool,
     ragged: bool,
 ) -> Option<Vec<Choice>> {
@@ -259,7 +286,8 @@ fn choose(
             continue;
         }
         let a = points[i].end;
-        let available = f64::from(if i == 0 { first } else { width });
+        let room = f64::from(if i == 0 { first } else { width });
+        let available = (room + correction).max(1.);
         let left = metrics.get(a)?;
         let start = left.sum - left.after;
         for j in i + 1..=n {
@@ -268,7 +296,8 @@ fn choose(
             if a >= b {
                 continue;
             }
-            let total = metrics[b - 1].sum - start;
+            let mut total = metrics[b - 1].sum - start;
+            total.width -= points[j].trim;
             let slack = available - total.width;
             if slack + total.shrink < -0.001 {
                 break;
@@ -292,7 +321,7 @@ fn choose(
                 // Beamer uses raggedright (rightskip has infinite stretch).
                 // Short lines have no badness. Squeezing punctuation into
                 // the margin still incurs TeX's ordinary shrink demerits.
-                (100. * (-ratio).max(0.).powi(3)).round().min(10_000.)
+                optimum::badness((-ratio).max(0.))
             } else if !justify {
                 1000. * (slack / available).max(0.)
             } else if slack > 0.001 && total.stretch <= 0.001 {
@@ -336,7 +365,7 @@ fn choose(
                 cost,
                 next: j,
                 ratio,
-                columns: total.at(ratio).round().clamp(0., available) as u32,
+                columns: total.at(ratio).round().clamp(0., room) as u32,
             };
             if let Some(paths) = &mut paths {
                 paths.consider(i, fit, previous, line());
@@ -377,6 +406,7 @@ pub(in super::super) fn layout(
         return None;
     }
     let quad = f64::from(p.composition.quad / scale);
+    let luaja = !p.composition.xe && p.slide_format.is_some_and(|s| s.themed());
     let mut metrics = Vec::with_capacity(g.items.len());
     let mut prev = Other;
     let mut sum = SpaceBox::default();
@@ -472,6 +502,14 @@ pub(in super::super) fn layout(
             after.width = unit * (1. - f64::from(bearing));
             offset = -bearing;
             SpaceBox::default()
+        } else if after_label && luaja {
+            // The label is a box before the first Japanese character.
+            // The opening mark's left half is shrinkable JFM glue.
+            SpaceBox {
+                width: unit * 0.5,
+                shrink: unit * 0.5,
+                stretch: 0.,
+            }
         } else if after_label {
             // LuaTeX-ja treats the box containing the list label as the
             // left boundary of a full-width opening punctuation mark.
@@ -569,7 +607,11 @@ pub(in super::super) fn layout(
             } else {
                 (prev, class)
             };
-            right.before(left, zw, quad)
+            if luaja {
+                right.luatexja(left, zw, 72. / 72.27 / f64::from(scale))
+            } else {
+                right.before(left, zw, quad)
+            }
         };
         sum = sum + before + after;
         metrics.push(Metric {
@@ -622,19 +664,57 @@ pub(in super::super) fn layout(
             }
         }
     }
-    let mut points = vec![Boundary { end: 0, visible: 0 }];
+    let mut points = vec![Boundary {
+        end: 0,
+        visible: 0,
+        trim: 0.,
+    }];
     for piece in pieces {
+        let visible = g.boundary(piece.visible)?;
+        // xeCJK cancels the space to the right of a full-width mark
+        // exactly at a line break. Inside the line it keeps that glue.
+        let trim = if p.composition.xe
+            && p.slide_format.is_some()
+            && visible > 0
+            && matches!(metrics[visible - 1].class, Dot | Close | Mid)
+        {
+            let i = visible - 1;
+            let face = &shapers.get(p.runs[owners[i]].face)?.face;
+            let id = rustybuzz::ttf_parser::GlyphId(g.items[i].glyph_id.to_u32() as u16);
+            let m = &metrics[i];
+            face.glyph_bounding_box(id).map_or(0., |b| {
+                let right = f64::from(b.x_max) / f64::from(face.units_per_em());
+                (m.after.width - em(i) * (right + f64::from(m.offset))).clamp(0., m.after.width)
+            })
+        } else {
+            0.
+        };
         points.push(Boundary {
-            visible: g.boundary(piece.visible)?,
+            visible,
             end: g.boundary(piece.end)?,
+            trim,
         });
     }
+    // Both margins and the sheet's outer width were rounded down for
+    // the integral placement grid. Use the original measure for breaks.
+    let correction = p.slide_format.and_then(|s| s.measure()).map_or(0., |w| {
+        let actual = f64::from(w) * 0.001;
+        let grid =
+            f64::from(width) * f64::from(scale) + f64::from(p.composition.side.unwrap_or(0.));
+        let delta = actual - grid;
+        if delta.abs() <= 2.05 {
+            delta / f64::from(scale)
+        } else {
+            0.
+        }
+    });
     let choices = choose(
         &points,
         pieces,
         &metrics,
         first,
         width,
+        correction,
         p.block.align == Alignment::Justify,
         p.slide_format.is_some() && p.block.align != Alignment::Justify,
     )?;
@@ -675,6 +755,8 @@ pub(in super::super) fn layout(
             let mut advance = m.after.at(ratio);
             if k + 1 < points[next].visible {
                 advance += metrics[k + 1].before.at(ratio);
+            } else if k + 1 == points[next].visible {
+                advance -= points[next].trim;
             }
             pos += advance.max(0.);
             let x = pos.round() as u64;

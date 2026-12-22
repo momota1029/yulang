@@ -22,6 +22,9 @@ pub struct SlideFonts {
 #[derive(Clone, Copy, PartialEq)]
 pub(in super::super) struct Format {
     pub(in super::super) symbol: bool,
+    // A running header or footer belongs to every overlay of the
+    // frame, even when the source places it after the final pause.
+    pub(in super::super) running: bool,
     pub(in super::super) hang: f32,
     pub(in super::super) liberation: bool,
     pub(in super::super) width_delta: i32,
@@ -33,12 +36,33 @@ pub(in super::super) struct Format {
     flow: Option<flow::Setting>,
 }
 
+impl Format {
+    pub(in super::super) fn measure(&self) -> Option<u32> {
+        self.flow.as_ref()?.measure()
+    }
+    pub(in super::super) fn themed(&self) -> bool {
+        self.flow.is_some()
+    }
+}
+
 impl Paragraph {
     pub fn slide_format(
         &mut self,
         spec: &str,
         fonts: SlideFonts,
         first: bool,
+    ) -> Result<(), String> {
+        self.slide_format_on(spec, fonts, first, (453.5433, 255.1181))
+    }
+
+    /// Place theme columns against the actual Beamer stock, including
+    /// non-wide screens. Existing callers use the default 16:9 sheet.
+    pub fn slide_format_on(
+        &mut self,
+        spec: &str,
+        fonts: SlideFonts,
+        first: bool,
+        sheet: (f32, f32),
     ) -> Result<(), String> {
         let mut fields = spec.split_whitespace();
         let font = fields.next().ok_or("missing slide face")?;
@@ -56,7 +80,10 @@ impl Paragraph {
         let name = fields.next().unwrap_or("");
         let mut width_delta = 0;
         let (zone, flow) = if name == "flow" {
-            (Zone::Fixed, Some(flow::Setting::read(&mut fields, em)?))
+            (
+                Zone::Fixed,
+                Some(flow::Setting::read(&mut fields, em, sheet)?),
+            )
         } else if name == "strip" {
             width_delta = fields
                 .next()
@@ -127,8 +154,9 @@ impl Paragraph {
                 _ => Alignment::Left,
             };
         }
-        let dx = flow.map_or(dx, |v| v.place(self, dx));
+        let dx = flow.map_or(dx, |v| v.place(self, dx, sheet));
         let style = Format {
+            running: name == "strip",
             dx,
             baseline: baseline as u32,
             zone,

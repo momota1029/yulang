@@ -1,6 +1,8 @@
 //! One explicit frame per logical page. Flow and fixed panels have independent
 //! cursors. All exclusions are known before breaking the first body line,
 //! even if the corresponding panel occurs late in the source.
+mod background;
+pub(super) use background::Stripe;
 mod tex;
 use super::{
     Error, Geometry, Paragraph, Row,

@@ -323,7 +323,12 @@ pub(in super::super::super) fn fit(
                     Err(error) => return Err(error),
                 };
             let ok = if flow {
-                super::flow::stack(&mut blocks, &rows, book.settings.height)
+                super::flow::stack(
+                    &mut blocks,
+                    &rows,
+                    book.settings.width,
+                    book.settings.height,
+                )
             } else {
                 stack(&mut blocks, &rows, book, ratio)?
             };

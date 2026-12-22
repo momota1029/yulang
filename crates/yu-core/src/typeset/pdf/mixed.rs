@@ -167,6 +167,7 @@ pub struct Paragraph {
     slide_format: Option<slides::Format>,
     /// A full-bleed colour layer, including the fractional paper edges.
     pub slide_fill: Option<[u8; 3]>,
+    slide_stripe: Option<Box<slides::Stripe>>,
     /// Place this paragraph below the body, on the page containing
     /// the indicated (body paragraph, byte). Supply attachments last.
     pub bottom_at: Option<(usize, usize)>,
@@ -975,11 +976,12 @@ pub fn layout_book_deferred<T: BookTarget>(
         }
         let mut paint = |canvas: &mut dyn Page, page: usize, step: usize| {
             if slides.is_some()
-                && let Some(color) = lines
+                && let Some(layer) = lines
                     .iter()
-                    .find_map(|r| paragraphs[r.paragraph].slide_fill)
+                    .map(|r| &paragraphs[r.paragraph])
+                    .find(|p| p.slide_fill.is_some())
             {
-                canvas.rule(0., 0., s.width, s.height, color)?;
+                layer.paint_background(canvas, s.width, s.height)?;
             }
             if slides.is_some() {
                 slides::paint(canvas, lines, paragraphs, step, &layers)?;
@@ -1052,9 +1054,11 @@ pub fn layout_book_deferred<T: BookTarget>(
             }
             for (line, row) in rows[offset..offset + count as usize].iter().enumerate() {
                 let p = &paragraphs[row.paragraph];
-                if p.slide.as_ref().is_some_and(|slide| slide.step > step) {
-                    // Slide steps are monotone in source and row order.
-                    break;
+                if p.slide.as_ref().is_some_and(|slide| slide.step > step)
+                    && !p.slide_format.is_some_and(|style| style.running)
+                {
+                    // A running footline can follow the hidden body.
+                    continue;
                 }
                 let runs = &shaped[row.paragraph];
                 let g = &runs.glyphs;
