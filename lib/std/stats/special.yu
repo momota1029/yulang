@@ -2,6 +2,7 @@
 // never have to subtract a rounded one to recover a small probability.
 // Formulae: NIST DLMF §§5.11, 8.7, 8.9, 8.17.
 use std::stats::numeric::*
+use std::stats::concentrated::*
 
 pub log_gamma(shape: float) =
     my $a = positive shape
@@ -77,32 +78,35 @@ our gamma_tails(shape: float, x: float) =
     if not (x == x): builtin::abort "stats: NaN observation"
     if not (x > 0.0): (0.0,1.0)
     else if not finite x: (1.0,0.0)
+    else if concentrated a: small_width_gamma a 1.0 x
+    else: ordinary_gamma a x
+
+my ordinary_gamma a x =
+    my scale = gamma_scale a x
+    if x < a+1.0:
+        my $term = 1.0
+        my $total = 1.0
+        for i in 1..10000:
+            &term = $term*x/(a+i)
+            &total = $total+$term
+            if $term < 2.0e-16*$total: last
+            if i == 10000: builtin::abort "stats: gamma series did not converge"
+        tails true: scale+ln($total)-ln a
     else:
-        my scale = gamma_scale a x
-        if x < a+1.0:
-            my $term = 1.0
-            my $total = 1.0
-            for i in 1..10000:
-                &term = $term*x/(a+i)
-                &total = $total+$term
-                if $term < 2.0e-16*$total: last
-                if i == 10000: builtin::abort "stats: gamma series did not converge"
-            tails true: scale+ln($total)-ln a
-        else:
-            my $b = x-a+1.0
-            my $c = 1.0e280
-            my $d = 1.0/$b
-            my $h = $d
-            for i in 1..10000:
-                my k = i*(a-i)
-                &b = $b+2.0
-                &d = 1.0/protect($b+k*$d)
-                &c = protect: $b+k/$c
-                my change = $c*$d
-                &h = $h*change
-                if magnitude(change-1.0) < 1.0e-15: last
-                if i == 10000: builtin::abort "stats: gamma fraction did not converge"
-            tails false: scale+ln $h
+        my $b = x-a+1.0
+        my $c = 1.0e280
+        my $d = 1.0/$b
+        my $h = $d
+        for i in 1..10000:
+            my k = i*(a-i)
+            &b = $b+2.0
+            &d = 1.0/protect($b+k*$d)
+            &c = protect: $b+k/$c
+            my change = $c*$d
+            &h = $h*change
+            if magnitude(change-1.0) < 1.0e-15: last
+            if i == 10000: builtin::abort "stats: gamma fraction did not converge"
+        tails false: scale+ln $h
 
 my beta_fraction(a: float, b: float, x: float) =
     my $d = 1.0/protect(1.0-x*(a+b)/(a+1.0))
@@ -132,13 +136,16 @@ our beta_tails(a: float, b: float, x: float, y: float) =
     // Symmetry fixes the median exactly. A tiny error here can move a
     // discrete quantile by an entire observation at a binomial jump.
     else if a == b and x == 0.5 and y == 0.5: (0.5,0.5)
-    else:
-        my lx = if x < 0.5: ln x else: log1p: -y
-        my ly = if y < 0.5: ln y else: log1p: -x
-        my scale = a*lx+b*ly-norm
-        if x < (a+1.0)/(a+b+2.0):
-            tails true: scale+ln(beta_fraction(a,b,x)/a)
-        else: tails false: scale+ln(beta_fraction(b,a,y)/b)
+    else if concentrated a and concentrated b: small_width_beta a b x y
+    else: ordinary_beta a b x y norm
+
+my ordinary_beta a b x y norm =
+    my lx = if x < 0.5: ln x else: log1p: -y
+    my ly = if y < 0.5: ln y else: log1p: -x
+    my scale = a*lx+b*ly-norm
+    if x < (a+1.0)/(a+b+2.0):
+        tails true: scale+ln(beta_fraction(a,b,x)/a)
+    else: tails false: scale+ln(beta_fraction(b,a,y)/b)
 
 // Standard normal quantile for 0 < p < 1. Use an odd approximation
 // at the center. In the tails t = sqrt(-log(min(p,1-p))) grows while

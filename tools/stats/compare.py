@@ -14,6 +14,7 @@ from check_bayes import conjugate, vectors
 from check_classification import classifiers, curves, iris
 from check_clusters import cluster_scores, distances, hierarchy
 from check_columns import randomized, resampling, summaries
+from check_concentrated import concentrated_quantiles, integrated
 from check_covariance import correlations, hotelling, shrinkage
 from check_cox import cox_lung, cox_r, matrices, phreg
 from check_discriminant import discriminants, mass_iris, regularized_discriminants
@@ -59,6 +60,9 @@ def main():
         "--grid",
         action="store_true",
         help="Check a wider range of continuous and discrete distribution parameters",
+    )
+    parser.add_argument(
+        "--mpmath", action="store_true", help="Use independent high-precision quadrature"
     )
     parser.add_argument("--statsmodels", action="store_true", help="Also compare with statsmodels")
     parser.add_argument(
@@ -138,7 +142,10 @@ def main():
         right_censoring(suite)
         cox_r(suite)
         cox_lung(suite)
+    if args.mpmath:
+        integrated(suite)
     if args.grid:
+        concentrated_quantiles(suite)
         distribution_grid(suite)
         normal_grid(suite)
         normality_grid(suite, args.r, args.r_packages)
@@ -147,7 +154,7 @@ def main():
         noncentral_grid(suite)
         ks_grid(suite)
     print(
-        f"{suite.count} comparisons passed (R: {args.r}, R packages: {args.r_packages}, sklearn: {args.sklearn}, statsmodels: {args.statsmodels}, grid: {args.grid})"
+        f"{suite.count} comparisons passed (R: {args.r}, R packages: {args.r_packages}, sklearn: {args.sklearn}, statsmodels: {args.statsmodels}, grid: {args.grid}, mpmath: {args.mpmath})"
     )
 
 

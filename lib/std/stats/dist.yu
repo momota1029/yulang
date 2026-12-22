@@ -2,6 +2,7 @@
 // s = upper tail, q = quantile. Scales are standard deviations for normal
 // and lognormal, rates are inverse scales for exponential and gamma.
 use std::stats::numeric::*
+use std::stats::concentrated::*
 use std::stats::special::*
 use std::stats::counts::{
     *, dbinom, pbinom, sbinom, qbinom, dpois, ppois, spois,
@@ -156,19 +157,27 @@ pub dgamma(shape: float, rate: float, x: float) =
     my r = positive rate
     if x < 0.0 or not finite x: 0.0
     else if x == 0.0: endpoint a r
+    else if concentrated a: small_width_gamma_pdf a r x
     else if not finite(r*x): 0.0
     else if r*x == 0.0: exponential: a*ln(r)+(a-1.0)*ln(x)-log_gamma a
     else: exponential: gamma_scale(a,r*x)-ln x
 
-my gamma_both a rate x = gamma_tails a: positive rate * x
+my gamma_both a rate x =
+    if concentrated a:
+        observation x
+        small_width_gamma a (positive rate) x
+    else: gamma_tails a: positive rate * x
 pub pgamma a rate x = gamma_both(a,rate,x).0
 pub sgamma a rate x = gamma_both(a,rate,x).1
-pub qgamma a rate p = quantile_positive(gamma_both a rate,p)
+pub qgamma a rate p =
+    if concentrated a: small_width_qgamma a (positive rate) p (standard_score(interior p)) false
+    else: quantile_positive(gamma_both a rate,p)
 
 // Upper quantile without rounding a small tail probability away.
 our gamma_upper_quantile a rate p =
     my u = interior p
-    inverse: \x -> sgamma a rate x > u
+    if concentrated a: small_width_qgamma a (positive rate) u (standard_score u) true
+    else: inverse: \x -> sgamma a rate x > u
 
 pub dchisq(df: float, x: float) = dgamma (df*0.5) 0.5 x
 pub pchisq(df: float, x: float) = pgamma (df*0.5) 0.5 x
@@ -181,12 +190,15 @@ pub dbeta(a: float, b: float, x: float) =
     if x < 0.0 or x > 1.0: 0.0
     else if x == 0.0: endpoint a b
     else if x == 1.0: endpoint b a
+    else if concentrated a and concentrated b: small_width_beta_pdf a b x
     else: exponential: (a-1.0)*ln(x)+(b-1.0)*log1p(-x)-norm
 
 my beta_both(a: float, b: float, x: float) = beta_tails a b x: 1.0-x
 pub pbeta a b x = beta_both(a,b,x).0
 pub sbeta a b x = beta_both(a,b,x).1
-pub qbeta a b p = quantile_positive(beta_both a b,p)
+pub qbeta a b p =
+    if concentrated a and concentrated b: small_width_qbeta a b p (standard_score(interior p))
+    else: quantile_positive(beta_both a b,p)
 
 pub df(d1: float, d2: float, x: float) =
     observation x

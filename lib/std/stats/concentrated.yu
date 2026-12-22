@@ -1,0 +1,165 @@
+// Gamma and beta tails for shapes >= 10^6. Integrate in units of the
+// width of the peak instead of iterating a series at its transition.
+use std::stats::numeric::*
+
+our concentrated(a: float) = finite a and not (a < 1000000.0)
+
+my stirling(a: float) = (1.0/12.0)/a
+my down = 9.094947017729282e-13
+my up = 1099511627776.0
+
+// Decompose a rounded product. Inputs to the split here have magnitude
+// below 1e300, after common power-of-two rescaling where necessary.
+my high_part(x: float) =
+    my a = 134217729.0*x
+    a-(a-x)
+
+my product_error(x: float, y: float, product: float) =
+    my a = high_part x
+    my b = high_part y
+    my c = x-a
+    my d = y-b
+    ((a*b-product)+a*d+c*b)+c*d
+
+// Return x*(a+b)-a relative to sqrt(a*b/(a+b)). Retain the low
+// parts of the sum and product when x is very close to the mean.
+my beta_coordinate(a: float, b: float, x: float) =
+    my total = a+b
+    my v = total-a
+    my extra = (a-(total-v))+(b-v)
+    my product = total*x
+    my d = (product-a)+(product_error(total,x,product)+x*extra)
+    d/root(a*(b/total))
+
+my beta_shape(a: float, b: float) =
+    my factor = if a > 1.0e299 or b > 1.0e299: down else: 1.0
+    my first = a*factor
+    my second = b*factor
+    my total = first+second
+    my p = first/total
+    my q = second/total
+    my u = root(q)/root(a)
+    my v = -root(p)/root(b)
+    my sigma = if p < q: -q*v else: p*u
+    my adjust = stirling(a+b)-stirling(a)-stirling(b)
+    {a:a, b:b, u:u, v:v, base:-0.9189385332046727+adjust, sigma:sigma,
+     first:first, second:second, factor:factor}
+
+my beta_z(d, x: float, y: float) =
+    my z =
+        if x < y: beta_coordinate d.first d.second x
+        else: -beta_coordinate d.second d.first y
+    z/root(d.factor)
+
+my gamma_shape(a: float) =
+    {a:a,b:0.0,u:1.0/root(a),v:0.0,base:-0.9189385332046727-stirling(a)}
+
+my gamma_z(a: float, rate: float, x: float) =
+    my product = rate*x
+    if not finite product: product
+    else:
+        my extra =
+            if magnitude rate > 1.0e299: up*product_error(rate*down,x,product*down)
+            else if magnitude x > 1.0e299: up*product_error(rate,x*down,product*down)
+            else if magnitude product > 1.0e299: up*product_error(rate*down,x,product*down)
+            else: product_error(rate,x,product)
+        (product-a+extra)/root a
+
+// (a-1) log(1+r) - a r. Here |r| <= 0.064. Expand only the
+// remainder after the linear terms have cancelled analytically.
+my kernel(a: float, r: float) =
+    my step t i = 1.0/(17-i)-r*t
+    ((1.0-a)*r)*r*((0..<16).fold 0.0 step)-r
+
+my log_height d (z: float) =
+    my extra = if d.b == 0.0: 0.0 else: kernel d.b (z*d.v)
+    d.base+kernel(d.a,z*d.u)+extra
+
+our small_width_beta_pdf(a: float, b: float, x: float) =
+    my d = beta_shape a b
+    my z = beta_z d x (1.0-x)
+    if magnitude z > 64.0: 0.0
+    else: exponential: log_height(d,z)-ln d.sigma
+
+our small_width_gamma_pdf(a: float, rate: float, x: float) =
+    my z = gamma_z a rate x
+    if magnitude z > 64.0: 0.0
+    else:
+        my d = gamma_shape a
+        exponential: log_height(d,z)+ln(rate)-0.5*ln a
+
+// The positive half of the 12-point Gauss-Legendre rule on [-1,1].
+my nodes = [
+    0.1252334085114689,0.3678314989981802,0.5873179542866175,
+    0.7699026741943047,0.9041172563704749,0.9815606342467192]
+my weights = [
+    0.24914704581340277,0.2334925365383548,0.20316742672306592,
+    0.16007832854334622,0.10693932599531843,0.04717533638651183]
+
+my section(d, base: float, center: float, radius: float) =
+    my f x = exponential: log_height(d,x)-base
+    my step total i =
+        my offset = radius*nodes[i]
+        total+weights[i]*(f(center-offset)+f(center+offset))
+    radius*(0..<6).fold 0.0 step
+
+// Integrate away from the peak. Shrink the panels in the tails and
+// factor out the starting density, to keep small integrals representable.
+my log_area(d, z: float, direction: float) =
+    my base = log_height d z
+    my $total = 0.0
+    my $at = z
+    for _ in 0..<16:
+        my radius = 4.0/(4.0+magnitude $at)
+        my mid = $at+direction*radius
+        my delta = section d base mid radius
+        &total = $total+delta
+        if delta < 1.0e-16*$total: last
+        &at = mid+direction*radius
+    base+ln $total
+
+my probability_pair(d, z: float) =
+    if magnitude z > 42.0:
+        if z > 0.0: (1.0,0.0) else: (0.0,1.0)
+    else:
+        my direction = if z > 0.0: 1.0 else: -1.0
+        my small = exponential: log_area d z direction
+        if z > 0.0: (1.0-small,small) else: (small,1.0-small)
+
+our small_width_gamma(a: float, rate: float, x: float) =
+    probability_pair (gamma_shape a) (gamma_z a rate x)
+
+our small_width_beta(a: float, b: float, x: float, y: float) =
+    my d = beta_shape a b
+    probability_pair d (beta_z d x y)
+
+// Newton's method on log tail probabilities, initialized with the
+// corresponding normal quantile. The density and the area use the
+// same standardized coordinate even at subnormal input probabilities.
+my invert(d, start: float, side: float, target: float) =
+    my goal = ln target
+    my $z = start
+    for i in 0..<12:
+        my log_mass = log_area d $z side
+        my change = side*(log_mass-goal)*exponential(log_mass-log_height(d,$z))
+        &z = $z+change
+        if not finite $z or magnitude $z > 42.0: builtin::abort "stats: invalid tail step"
+        if magnitude change < 2.0e-14*(1.0+magnitude $z): last
+        if i == 11: builtin::abort "stats: tail quantile did not converge"
+    $z
+
+our small_width_qgamma(a: float, rate: float, p: float, guess: float, upper: bool) =
+    my target = if p < 0.5: p else: 1.0-p
+    my side = if (p < 0.5) == upper: 1.0 else: -1.0
+    my start = if upper: -guess else: guess
+    my z = invert (gamma_shape a) start side target
+    my value = (a+root(a)*z)/rate
+    if not finite value: builtin::abort "stats: quantile overflow"
+    value
+
+our small_width_qbeta(a: float, b: float, p: float, guess: float) =
+    my d = beta_shape a b
+    my target = if p < 0.5: p else: 1.0-p
+    my side = if p < 0.5: -1.0 else: 1.0
+    my z = invert d guess side target
+    d.first/(d.first+d.second)+d.sigma*z

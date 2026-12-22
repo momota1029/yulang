@@ -23,6 +23,7 @@ scripts! {
     StatsBayes => "stats/bayes.yu",
     StatsClassification => "stats/classification.yu",
     StatsCluster => "stats/cluster.yu",
+    StatsConcentrated => "stats/concentrated.yu",
     StatsCounts => "stats/counts.yu",
     StatsCovariance => "stats/covariance.yu",
     StatsCox => "stats/cox.yu",
