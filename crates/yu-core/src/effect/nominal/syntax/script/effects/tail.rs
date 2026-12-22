@@ -427,11 +427,10 @@ impl Driver<'_> {
             return None;
         }
         let arg = strip(&args[slot]).ok()?;
-        // An inline wrapper does not acquire a second closure merely because
-        // an ordinary value was evaluated earlier in its lexical block.
-        // These locals stay in the caller: the capture check below still
-        // admits only the incoming callback and declared scalar parameters.
-        let preceding = one(&arg, K::LambdaExpression).ok().and_then(|_| {
+        // Ordinary values evaluated before the wrapper stay in the caller.
+        // Leave the named wrapper itself in the nested scan so its identity,
+        // adjacency to the call, and free references are still checked below.
+        let preceding = (|| {
             let statement = call.ancestors().find(|n| n.kind() == K::Statement)?;
             let block = statement.parent()?;
             if !matches!(
@@ -441,8 +440,24 @@ impl Driver<'_> {
             {
                 return None;
             }
-            route_subject_locals(&block, |id| {
-                id == formal || id == function_name || scalars.contains(id)
+            let named = one(&arg, K::IdentifierExpression)
+                .ok()
+                .and_then(|n| identifier(&n).ok());
+            let boundary = if named.is_some() {
+                let mut prev = statement.prev_sibling()?;
+                while prev.kind() == K::BlockStatementSeparator {
+                    prev = prev.prev_sibling()?;
+                }
+                prev
+            } else {
+                one(&arg, K::LambdaExpression).ok()?;
+                statement
+            };
+            ordinary_locals(block.children().take_while(|n| n != &boundary), |id| {
+                id == formal
+                    || id == function_name
+                    || scalars.contains(id)
+                    || named.as_deref() == Some(id)
             })
             .map(|locals| {
                 locals
@@ -450,7 +465,7 @@ impl Driver<'_> {
                     .map(|n| n.text_range())
                     .collect::<std::collections::HashSet<_>>()
             })
-        });
+        })();
         let mut nested = f.body.descendants().filter(|n| match n.kind() {
             K::CaseArm => {
                 !scalar_case_arm(n, &scalars)
@@ -620,8 +635,9 @@ impl Driver<'_> {
                     let range = block.text_range();
                     let start = uses.partition_point(|p| *p < range.start());
                     if uses.get(start).is_none_or(|p| *p >= range.end())
-                        && let Some(locals) =
-                            route_subject_locals(&block, |id| id == name || formals.contains(id))
+                        && let Some(locals) = ordinary_locals(block.children(), |id| {
+                            id == name || formals.contains(id)
+                        })
                     {
                         subject_locals.extend(locals);
                     }
@@ -960,16 +976,15 @@ fn route_subject_block(
     Some(block)
 }
 
-// Ordinary value steps use the existing evaluator. Their names are absent
-// from the cloned environment that the caller's arms will see.
-fn route_subject_locals(block: &Node, reserved: impl Fn(&str) -> bool) -> Option<Vec<Node>> {
+// Only direct, nonshadowing value steps can be left to the caller's evaluator.
+fn ordinary_locals(
+    statements: impl Iterator<Item = Node>,
+    reserved: impl Fn(&str) -> bool,
+) -> Option<Vec<Node>> {
     use super::super::bindings::LocalStep;
     let mut names = std::collections::BTreeSet::new();
     let mut bindings = Vec::new();
-    for stmt in block
-        .children()
-        .filter(|n| n.kind() != K::BlockStatementSeparator)
-    {
+    for stmt in statements.filter(|n| n.kind() != K::BlockStatementSeparator) {
         let item = match LocalStep::read(&stmt).ok()? {
             LocalStep::Expr(_) => continue,
             LocalStep::Value(item) => item,

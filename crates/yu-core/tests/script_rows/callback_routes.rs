@@ -1085,3 +1085,20 @@ go(3, \() -> 7)"#;
     assert_eq!(compile(src).run(&mut stdout, 512).unwrap(), ["7321"]);
     assert_eq!(String::from_utf8(stdout).unwrap(), "3\n2\n1\n");
 }
+
+#[test]
+fn named_recursive_wrapper_keeps_initializers_in_the_calling_frame() {
+    let src = r#"our go(n: int, f: () -> int): int = if n == 0: f() else:
+    my first = { say: n; n }
+    my second = { say: first + 10; first }
+    my wrap() = f() * 10 + n
+    go(n - 1, wrap)
+go(3, \() -> 7)"#;
+    check(
+        src.split_once("\ngo(3").unwrap().0,
+        &[("go", "int -> (() -> ['e] int) -> ['e, out] int")],
+    );
+    let mut stdout = Vec::new();
+    assert_eq!(compile(src).run(&mut stdout, 512).unwrap(), ["7321"]);
+    assert_eq!(String::from_utf8(stdout).unwrap(), "3\n13\n2\n12\n1\n11\n");
+}
