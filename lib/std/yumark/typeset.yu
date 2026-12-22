@@ -125,7 +125,7 @@ my data = if web or builtin::length args < 2: [] else: case args:
             else: values
     _ -> []
 // Resolve offsets once, independent of how many formulas use the same face.
-struct metrics {slot:int,offset:int,body:int,roman:int,pt:int}
+struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,tex:bool}
 my offsets(i: int) = {
     if i == builtin::length data: []
     else:
@@ -135,15 +135,22 @@ my offsets(i: int) = {
         [i] + offsets end
 }
 my starts = offsets 0
-my math_face(slot: int, body: int, roman: int, pt: int) = {
+my measured_face(slot: int, body: int, roman: int, pt: int, design: int, tex: bool) = {
     if slot < 0 or not (slot < builtin::length starts): builtin::abort "unknown math font"
-    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt}
+    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,tex:tex}
 }
-my face slot = math_face slot 0 0 standard.size
+my math_face(slot: int, body: int, roman: int, pt: int, tex: bool) = measured_face slot body roman pt pt tex
+my face slot = math_face slot 0 0 standard.size false
 my maximum(a: int, b: int) = if a > b: a else: b
 my half(n: int) = std::int::div n 2
 my scaled(size: int, n: int) = std::int::div(size*n+500, 1000)
 my signed size n = if n < 0: 0 - scaled(size, 0-n) else: scaled size n
+// In the JS flow store the design size in thousandths of a TeX
+// point. This keeps fractional base sizes and nomag dimensions exact.
+my physical(f: metrics, n: int) =
+    my pt = maximum 1 f.pt
+    my raw = if f.tex: n*1000 else: n
+    std::int::div(raw + half pt, pt)
 my metric(f: metrics, size, i) = scaled size data[f.offset+i]
 my xy(x: int, y: int) = x.show + " " + y.show
 my at(id: int, x, y) = id.show + " " + xy x y
@@ -153,24 +160,57 @@ my empty = box {id:(-1),width:0,up:0,down:0,slot:(-1)}
 
 // Compare the escaped content, including leading and trailing spaces.
 my locate_text(key: str, lo: int, hi: int): str = {
-    if not (lo < hi): builtin::abort: "unmeasured formula text " + key
-    my mid = half: lo+hi
-    my (_,name,data) = builtin::str_partition text_pool[mid] "<"
-    if name == key: data
-    else if name < key: locate_text(key, mid+1, hi)
-    else: locate_text key lo mid
+    if not (lo < hi): ""
+    else:
+        my mid = half: lo+hi
+        my (_,name,data) = builtin::str_partition text_pool[mid] "<"
+        if name == key: data
+        else if name < key: locate_text(key, mid+1, hi)
+        else: locate_text key lo mid
+}
+my measured_text(size: int, entry: str) = {
+    my place(slot: str, w: str, h: str, d: str, em: int) =
+        my id = drawing::store: "mtext " + slot + " " + em.show
+        box {id:id,width:scaled em number(w),up:scaled em number(h),down:scaled em number(d),slot:(-1)}
+    case entry.split " ":
+        [slot,w,h,d] -> place slot w h d size
+        [slot,w,h,d,ratio] -> place slot w h d: scaled size number(ratio)
+        _ -> builtin::abort "invalid formula text"
 }
 my text_box(slot: int, size: int, text: str) = {
     my key = slot.show + ":" + text
     my entry = locate_text key 0: builtin::length text_pool
-    case entry.split " ":
-        [slot,w,h,d] ->
-            my id = drawing::store: "mtext " + slot + " " + size.show
-            box {id:id,width:scaled size number(w),up:scaled size number(h),down:scaled size number(d),slot:(-1)}
-        _ -> builtin::abort "invalid formula text"
+    if entry == "": builtin::abort: "unmeasured formula text " + key
+    measured_text size entry
 }
+// fontmath.ltx: script sizes are selected independently at each design.
+// Level 0 is the text font, level 1 a script, level 2 a nested script.
+my tex_points(pt: int, level: int) =
+    if level == 0: pt
+    else if pt < 7500: 5000
+    else if pt < 9500: if level == 1: 6000 else: 5000
+    else if pt < 10500: if level == 1: 7000 else: 5000
+    else if pt < 13200: if level == 1: 8000 else: 6000
+    else if pt < 15800: if level == 1: 10000 else: 7000
+    else if pt < 19000: if level == 1: 12000 else: 10000
+    else if pt < 23000: if level == 1: 14400 else: 12000
+    else: if level == 1: 20000 else: 17280
+my tex_design(pt: int) =
+    if pt < 5500: 0 else if pt < 6500: 1 else if pt < 7500: 2
+    else if pt < 8500: 3 else if pt < 9500: 4 else if pt < 11500: 5 else: 6
+my glyph_index(f: metrics, slot: int) =
+    my normal = data[f.offset+18] + slot * 4
+    if f.tex:
+        my tex = f.offset + data[f.offset+data[f.offset+18]-5]
+        if slot < data[tex] and data[tex+1+slot] > 0:
+            my entry = data[tex+1+slot]
+            my level = data[f.offset+entry]
+            my design = tex_design: tex_points f.design level
+            entry-level+3+4*design
+        else: normal
+    else: normal
 my glyph(f: metrics, size, slot: int) = {
-    my i = data[f.offset+18] + slot * 4
+    my i = glyph_index f slot
     my id = drawing::store: "sized " + f.slot.show + " " + xy slot size
     box {id:id,width:metric f size i,up:signed size data[f.offset+i+1],down:signed size data[f.offset+i+2],slot:slot}
 }
@@ -189,12 +229,32 @@ my math_italic(s: str) = {
         std::text::str::index_range_raw "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧" left.len: left.len+1
     else: s
 }
+my tex_italic(s: str) =
+    my (found, left, _) = builtin::str_partition "ABCDEFGHIJKLMNOPQRSTUVWXYZαβγδεζηθικλμνξοπρςστυφχψω∂ϵϑϕϱϖ" s
+    if found:
+        std::text::str::index_range_raw "𝐴𝐵𝐶𝐷𝐸𝐹𝐺𝐻𝐼𝐽𝐾𝐿𝑀𝑁𝑂𝑃𝑄𝑅𝑆𝑇𝑈𝑉𝑊𝑋𝑌𝑍𝛼𝛽𝛾𝛿𝜀𝜁𝜂𝜃𝜄𝜅𝜆𝜇𝜈𝜉𝜊𝜋𝜌𝜍𝜎𝜏𝜐𝜑𝜒𝜓𝜔𝜕𝜖𝜗𝜙𝜚𝜛" left.len: left.len+1
+    else: math_italic s
+// Roman operators and mathrm words have math-size metrics, including
+// the optical script sizes. Keep natural language with the shaping engine.
+my tex_word(s: str) =
+    my $ok = s.len > 0
+    for i in 0..<s.len:
+        my ch = std::text::str::index_range_raw s i: i+1
+        my (found,_,_) = builtin::str_partition "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" ch
+        if not found: &ok = false
+    $ok
 my em_at(f: metrics, level: int) =
-    if level < 2: 1000 else: data[f.offset + (if level == 2: 6 else: 7)]
+    if level < 2: 1000
+    else if f.tex and f.design > 0:
+        my pt = tex_points f.design: level-1
+        std::int::div(pt*1000 + half f.design, f.design)
+    else: data[f.offset + (if level == 2: 6 else: 7)]
 my stack_info(f: metrics) = data[f.offset+data[f.offset+18]-4]
 my token(f: metrics, level, tag: str, s: str) =
     my size = em_at f level
-    my text = if tag == "mi" and s.len == 1: math_italic s else: s
+    my text = if tag == "mi" and s.len == 1:
+        if f.tex: tex_italic s else: math_italic s
+    else: s
     my $out = empty
     for i in 0..<text.len:
         my ch = std::text::str::index_range_raw text i: i+1
@@ -314,11 +374,26 @@ my kern(f: metrics, base: edge, script: edge, upper) = {
 
 // Simultaneous scripts share a nucleus. Resolve both baselines before
 // sampling the four corners. Only the superscript gets italic correction.
-my scripts(f: metrics, size, small, tight, italic, a: box, sub: box, sup: box) = {
+my scripts(f: metrics, size, small, display, tight, italic, a: box, sub: box, sup: box) = {
     my both = sub.id > (-1) and sup.id > (-1)
     my shift = metric f size: if tight: 25 else: 8
-    my rise = maximum shift: maximum(metric f size 9 + sup.down, a.up - metric f size 10)
-    my drop = maximum(metric f size 15, maximum(sub.up - metric f size 16, a.down + metric f size 17))
+    my tall = a.slot < 0 or a.up + a.down > scaled size 1100
+    // TeX's make_scripts uses the symbol font's sup1, sup2, sup3,
+    // sub1 and sub2. A single character has no nucleus box to drop.
+    my rise = if f.tex:
+        my minimum = scaled size: if size < 600: if tight: 294 else: 404
+            else if size < 900: if tight: 286 else: 431
+            else if tight: 289 else if display: 413 else: 363
+        my initial = if tall: a.up - scaled(small, if small < 600: 494 else: 353) else: 0
+        maximum minimum: maximum initial: sup.down + scaled size 108
+    else: maximum shift: maximum(metric f size 9 + sup.down, a.up - metric f size 10)
+    my drop = if f.tex:
+        my minimum = scaled size: if size < 600: if both: 400 else: 200
+            else if size < 900: if both: 286 else: 143
+            else if both: 247 else: 150
+        my initial = if tall: a.down + scaled(small, if small < 600: 100 else: 71) else: 0
+        maximum initial: maximum minimum: if both: 0 else: sub.up - scaled size 344
+    else: maximum(metric f size 15, maximum(sub.up - metric f size 16, a.down + metric f size 17))
     my extra = if both: maximum 0: metric f size 26 + sup.down + sub.up - rise - drop else: 0
     my lift = if both: maximum 0: metric f size 27 + sup.down - rise else: 0
     my add = if lift < extra: lift else: extra
@@ -327,17 +402,21 @@ my scripts(f: metrics, size, small, tight, italic, a: box, sub: box, sup: box) =
     my base = edge_of f size a 0
     // Extended shapes already include the slant in their advance.
     my extended = a.slot > (-1) and data[f.offset+(decoration f)+12+2*a.slot] == 1
-    my origin = if extended: a.width - italic else: a.width
+    my origin = if extended or f.tex: a.width - italic else: a.width
     my x = if sub.id < 0: a.width else:
         my lower = edge_of f small sub: 0-d
-        maximum 0: origin + kern f base lower false
+        if f.tex: maximum 0 origin else: maximum 0: origin + kern f base lower false
     my y = if sup.id < 0: a.width else:
         my upper = edge_of f small sup u
-        maximum 0: origin + italic + kern f base upper true
+        if f.tex: a.width else: maximum 0: origin + italic + kern f base upper true
     my top = if sup.id < 0: a.id else: pair a.id 0 0 sup.id y: 0-u
     my id = if sub.id < 0: top else: pair top 0 0 sub.id x d
     my extent = maximum(y + sup.width, x + sub.width)
-    my width = maximum a.width extent + metric f size 11
+    my tail = if f.tex and f.pt > 0: physical f 500 else: metric f size 11
+    // TeX cancels the nucleus italic correction for a lone subscript.
+    // This also applies to an empty or very narrow script.
+    my width = if f.tex and sub.id > (-1) and sup.id < 0: x + sub.width + tail
+        else: maximum a.width extent + tail
     my up = if sup.id < 0: a.up else: maximum a.up: sup.up + u
     my down = if sub.id < 0: a.down else: maximum a.down: sub.down + d
     box {id:id,width:width,up:up,down:down,slot:(-1)}
@@ -480,7 +559,7 @@ my radical(f: metrics, size, display, a: box) = {
     my top = a.up + gap + weight + scaled(root.up+root.down-need, roots.share)
     my y = root.up - top
     my parts = pair root.id 0 y a.id root.width 0
-    my length = a.width + scaled size roots.right
+    my length = if f.tex: a.width else: a.width + scaled size roots.right
     my bar = stroke length 0 weight
     my id = pair parts 0 0 bar root.width: half weight - top
     box {id:id,width:root.width+length,up:top+metric f size 14,down:y+root.down,slot:(-1)}
@@ -491,8 +570,7 @@ my frac(f: metrics, size, display, a: box, b: box) =
     my base = if display: 2 else: 20
     my axis = metric f size 0
     my weight = metric f size 1
-    my pt = maximum 1 f.pt
-    my pad = std::int::div(1200+half(pt), pt)
+    my pad = physical f 1200
     my w = maximum a.width b.width
     my above = maximum(metric f size base, axis + half weight + metric(f, size, base+2) + a.down)
     my below = maximum metric(f, size, base+1): b.up + metric(f, size, base+3) + half weight - axis
@@ -517,10 +595,11 @@ my stack_box(f: metrics, size, display, a: box, b: box) =
 struct frame {tag:str,level:int,tight:bool,a:box,b:box,c:box,atom:str,mark:str,cols:int,rows:int}
 my start tag level tight = frame {tag:tag,level:level,tight:tight,a:empty,b:empty,c:empty,atom:"",mark:"",cols:0,rows:0}
 my is_arrow(p: frame) = is_annotation p and (p.mark == "→" or p.mark == "←")
-my has_note(p: frame) = p.mark == "note" or is_arrow p
+my stacked(p: frame) = p.tag == "mover" and p.mark.len > 6 and (std::text::str::index_range_raw p.mark 0 1) == "@"
+my has_note(p: frame) = p.mark == "note" or is_arrow p or stacked p
 my next_level(p: frame) = {
     my scripted = p.a.id > (-1) and (p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup")
-    if scripted or is_arrow p or (p.mark == "note" and p.a.id > (-1)): (if p.level < 2: 2 else: 3)
+    if scripted or is_arrow p or ((p.mark == "note" or stacked p) and p.a.id > (-1)): (if p.level < 2: 2 else: 3)
     else if p.tag == "mfrac" and p.level < 3: p.level + 1
     else: p.level
 }
@@ -581,6 +660,15 @@ my atom_class(s: str) = case s:
     "∏" -> "limits"
     "∫" -> "op"
     _ -> "ord"
+// AMS and Computer Modern binary operators and relations. Apply atom
+// spacing before the engine's ordinary binary-to-unary correction.
+my tex_atom(s: str) =
+    if s.len == 1:
+        my (bin,_,_) = builtin::str_partition "∗⊠⊞⊟⊡∓÷∘∪∩∧∨⊗⊕⊖⊘⊙⊎⊓⊔⋆⋄⋉⋊∖≀•◁▷⊲⊳" s
+        my (rel,_,_) = builtin::str_partition "≇≁≄≉≮≯⋠⋡⊀⊁∦∤⊴⊵⇝⇜⇓⇑⇕↕↛≒⊄⊅∉≢≶≷∋⊂⊃⊆⊇⊊⊋⊈⊉⊑⊒⊣⊢⊥∥∣≈∼≡≃≅≍∝≺≻≼≽⪯⪰≪≫⩽⩾≲≳≰≱←↔⇔⇐⟶⟵⟷⟺↪↩↠↞⇀⇁↼↽⇌⇆⇄↗↘↖↙" s
+        my (large,_,_) = builtin::str_partition "⋂⋃∐⨁⨂⨀⋁⋀⨄⨆" s
+        if bin: "bin" else if rel: "rel" else if large: "limits" else: atom_class s
+    else: atom_class s
 my normalize_atom prev atom =
     if atom == "bin" and (prev == "" or prev == "open" or prev == "rel" or prev == "bin" or prev == "op" or prev == "punct"): "ord"
     else: atom
@@ -592,13 +680,39 @@ my atom_gap(level: int, left, right) =
     else if left == "bin" or right == "bin": 222
     else if left == "punct" or right == "op" or (left == "op" and not (right == "open")): 167
     else: 0
-my push(p: frame, child: box, kind) = {
+// mu equals one eighteenth of the symbol font's quad (cmsy5..10).
+my tex_quad(pt: int) =
+    my design = tex_design pt
+    if design == 0: 1472 else if design == 1: 1278 else if design == 2: 1171 else if design == 3: 1063 else if design == 4: 1028 else: 1000
+my math_gap(f: metrics, level: int, left, right) =
+    // A matched (...) is reduced as one row. On its left it still
+    // behaves like an opening delimiter, notably after a named operator.
+    my gap = if f.tex and left == "op" and right == "paired": 0 else: atom_gap level left right
+    if f.tex and gap > 0 and f.design < 9500: scaled (tex_quad f.design) gap
+    else: gap
+// fontmath.ltx builds these relations from two pieces with a -3mu join.
+// Retain one editable symbol and one relation for inter-atom spacing.
+my joined_arrow(f: metrics, level: int, a: str, b: str) =
+    my left = token f level "mo" a
+    my right = token f level "mo" b
+    my pt = tex_points f.design: maximum 0: level-1
+    my overlap = std::int::div(scaled (em_at f level) (tex_quad pt) + 3, 6)
+    beside left (0-overlap) right
+my tex_relation(f: metrics, level: int, tag: str, s: str) = case s:
+    "⟶" -> joined_arrow f level "−" "→"
+    "⟵" -> joined_arrow f level "←" "−"
+    "⟷" -> joined_arrow f level "←" "→"
+    "⟹" -> joined_arrow f level "=" "⇒"
+    "⟸" -> joined_arrow f level "⇐" "="
+    "⟺" -> joined_arrow f level "⇐" "⇒"
+    _ -> token f level tag s
+my push(f: metrics, p: frame, child: box, kind) = {
     my a = p.a
     my atom = normalize_atom p.atom: if p.tag == "mrow" and kind == "limits": "op" else: kind
     if a.id < 0:
         frame {tag:p.tag,level:p.level,tight:p.tight,a:child,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:0,rows:0}
     else if p.tag == "mrow":
-        my row = beside(a, atom_gap p.level p.atom atom, child)
+        my row = beside(a, math_gap f p.level p.atom atom, child)
         frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:0,rows:0}
     else if p.b.id < 0:
         frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:child,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
@@ -609,8 +723,12 @@ my push(p: frame, child: box, kind) = {
 // Display sums and products carry their limits above and below the axis.
 // The slant displaces the two centers in opposite directions.
 my limits(f: metrics, size, italic, a: box, sub: box, sup: box) = {
-    my rise = maximum(metric f size 30, a.up + metric f size 29 + sup.down)
-    my drop = maximum(metric f size 32, a.down + metric f size 31 + sub.up)
+    // cmex10 big_op_spacing parameters include both an ink gap
+    // and a minimum offset relative to the operator, plus outer padding.
+    my rise = if f.tex: a.up + maximum(scaled size 200, scaled size 111 + sup.down)
+        else: maximum(metric f size 30, a.up + metric f size 29 + sup.down)
+    my drop = if f.tex: a.down + maximum(scaled size 600, scaled size 167 + sub.up)
+        else: maximum(metric f size 32, a.down + metric f size 31 + sub.up)
     my left = half: maximum a.width maximum(sub.width+italic, sup.width-italic) + 1
     my x = left - half a.width
     my u = left + half italic - half sup.width
@@ -618,16 +736,19 @@ my limits(f: metrics, size, italic, a: box, sub: box, sup: box) = {
     my top = if sup.id < 0: pair a.id x 0 sub.id d drop else: pair a.id x 0 sup.id u: 0-rise
     my id = if sub.id < 0 or sup.id < 0: top else: pair top 0 0 sub.id d drop
     my w = maximum(x+a.width, maximum(u+sup.width, d+sub.width))
-    my up = if sup.id < 0: a.up else: rise+sup.up
-    my down = if sub.id < 0: a.down else: drop+sub.down
+    my pad = if f.tex: scaled size 100 else: 0
+    my up = if sup.id < 0: a.up else: rise+sup.up+pad
+    my down = if sub.id < 0: a.down else: drop+sub.down+pad
     box {id:id,width:w,up:up,down:down,slot:(-1)}
 }
 my attach(f: metrics, p: frame, sub: box, sup: box) = {
     my size = em_at f p.level
     my slot = p.a.slot
-    my italic = if slot < 0: 0 else: signed size data[f.offset+data[f.offset+18]+3+4*slot]
+    my italic = if slot < 0: 0
+        else if f.tex and p.mark == "∫" and p.level == 0: scaled size 444
+        else: signed size data[f.offset+glyph_index(f,slot)+3]
     if p.level == 0 and p.atom == "limits": limits f size italic p.a sub sup
-    else: scripts(f, size, em_at f next_level(p), p.tight, italic, p.a, sub, sup)
+    else: scripts(f, size, em_at f next_level(p), p.level == 0, p.tight, italic, p.a, sub, sup)
 }
 
 my matches(l: str, r: str) = case l:
@@ -642,15 +763,48 @@ my matches(l: str, r: str) = case l:
 my fence_need(f: metrics, axis, a: box) =
     my radius = maximum(a.up-axis, a.down+axis)
     my proportional = std::int::div(901*radius, 500)
-    my shortfall = std::int::div(5000, maximum 1 f.pt)
+    my shortfall = if f.tex: physical f 5000 else: std::int::div(5000, maximum 1 f.pt)
     maximum(proportional, 2*radius - shortfall)
+// CMEX offers discrete 1.2, 1.8, 2.4 and 3 em fences. OpenType
+// includes intermediate optical sizes and narrower vertical bars.
+// Keep the TeX advance even when a nearby outline is selected.
+my tex_fence(f: metrics, size, symbol, need, axis) =
+    my unit = if not (need > scaled size 1201): 0 else if not (need > scaled size 1801): 1 else if not (need > scaled size 2401): 2 else: 3
+    my (round,_,_) = builtin::str_partition "()" symbol
+    my (square,_,_) = builtin::str_partition "[]" symbol
+    my (curly,_,_) = builtin::str_partition "{}" symbol
+    my (angle,_,_) = builtin::str_partition "⟨⟩" symbol
+    my bars = symbol == "|" or symbol == "‖"
+    my widths = if round: [458,597,736,792]
+        else if square: [417,472,528,583]
+        else if curly: [583,667,750,806]
+        else if angle: [472,611,750,806]
+        else if symbol == "/": [578,811,1044,1278]
+        else if symbol == "|": [333,333,333,333]
+        else if symbol == "‖": [556,556,556,556]
+        else: [472,528,583,639]
+    my width = scaled size widths[unit]
+    my total = scaled size (1200+600*unit)
+    my want = if bars: scaled size (1100+560*unit) else if symbol == "/": scaled size (1100+540*unit) else: total - scaled size 12
+    my slot = find_slot symbol
+    my b = recenter(axis, glyph f size: variant f size slot want)
+    my x = std::int::div(width-b.width, 2)
+    my id = if x == 0: b.id else: drawing::store: "shift " + at b.id x 0
+    box {id:id,width:width,up:half(total)+axis,down:half(total)-axis,slot:(-1)}
 my fence_box(f: metrics, size, symbol, need, axis, fixed) =
+    if f.tex and need > scaled size 1001 and not (need > scaled size 3001):
+        tex_fence f size symbol need axis
+    else: ordinary_fence f size symbol need axis fixed
+my ordinary_fence(f: metrics, size, symbol, need, axis, fixed) =
     my slot = find_slot symbol
     // Angle brackets can have finite sizes but no extensible assembly.
     my finite = if fixed: false else:
         my r = construction f slot
         r > 0 and data[f.offset+r+1] == data[f.offset+r+2]
-    my b = if finite: glyph f size: variant f size slot need
+    my b = if f.tex and size < 1000 and not (height f size slot < need):
+            my small = stack_info(f)+6+2*slot+(if size < 600: 1 else: 0)
+            glyph f size data[f.offset+small]
+        else if finite: glyph f size: variant f size slot need
         else: stretch f size slot need
     recenter axis b
 my enclose(f: metrics, size, l, a: box, r, binomial, level) =
@@ -659,7 +813,12 @@ my enclose(f: metrics, size, l, a: box, r, binomial, level) =
         else: fence_need f axis a
     my left = fence_box f size l need axis binomial
     my right = fence_box f size r need axis binomial
-    beside(beside left 0 a, 0, right)
+    my group = beside(beside left 0 a, 0, right)
+    // Scripts after an ordinary right parenthesis belong to that
+    // character. A tall or extensible delimiter is a box nucleus.
+    if f.tex and not binomial and (r == ")" or r == "]") and not (need > size):
+        box {id:group.id,width:group.width,up:group.up,down:group.down,slot:right.slot}
+    else: group
 
 // Cells are pushed in reading order. An inner matrix consumes its own
 // suffix before becoming one cell of the outer matrix.
@@ -689,10 +848,17 @@ my matrix(f: metrics, level, cells: list int, cols, rows, flush_left) = {
             my up = maximum prior.up cells[k+2]
             my down = maximum prior.down cells[k+3]
             &line = box {id:id,width:w,up:up,down:down,slot:(-1)}
-            &x = w + scaled size 800
-        my row = $line
+            &x = w + scaled size (if f.tex: 1000 else: 800)
+        // amsmath's matrix uses an array strut. The cases environment
+        // stretches it by 1.2 and leaves its columns flush left.
+        my raw = $line
+        my h = if flush_left: 1008 else: 840
+        my d = if flush_left: 432 else: 360
+        my row = if f.tex:
+            box {id:raw.id,width:raw.width,up:maximum raw.up (scaled size h),down:maximum raw.down (scaled size d),slot:(-1)}
+        else: raw
         my above = $out
-        my y = above.down + scaled size 400 + row.up
+        my y = above.down + (if f.tex: 0 else: scaled size 400) + row.up
         &out = if i == 0: row else:
             my id = pair above.id 0 0 row.id 0 y
             box {id:id,width:row.width,up:above.up,down:y+row.down,slot:(-1)}
@@ -716,7 +882,7 @@ my padded(f: metrics, p: frame) =
     case builtin::str_decimals(p.mark.split " "):
         [pad,r,g,b,x,y,z,weight] ->
             if pad < 0 or f.pt < 1 or weight < 0 or weight > 1: builtin::abort "invalid highlight"
-            my gap = std::int::div(pad + half f.pt, f.pt)
+            my gap = physical f pad
             my w = a.width + 2*gap
             my u = a.up + gap
             my d = a.down + gap
@@ -739,18 +905,38 @@ my finish(f: metrics, p: frame) = {
         if is_arrow p: wide_arrow f size p.mark a b
         else: finish_annotation f p size a b
 }
+my overprint(p: frame, size, a: box, b: box) =
+    if b.id < 0 or p.c.id > (-1): builtin::abort "expected one overscript"
+    my raw = std::text::str::index_range_raw p.mark 1 p.mark.len
+    case builtin::str_decimals(raw.split " "):
+        [gap,lap,paint,r,g,blue] ->
+            if gap > 4000 or gap < 0: builtin::abort "invalid overscript gap"
+            my w = if lap == 1: a.width else: maximum a.width b.width
+            my rise = a.up + scaled size gap + b.down
+            my note = if paint == 1: colored b.id r g blue else: b.id
+            my id = pair(a.id, half(w-a.width), 0, note, half(w-b.width), 0-rise)
+            box {id:id,width:w,up:rise+b.up,down:a.down,slot:(-1)}
+        _ -> builtin::abort "invalid overscript"
 my finish_annotation(f: metrics, p: frame, size, a: box, b: box) = {
-    if p.mark == "note" and is_annotation p:
+    if stacked p: overprint p size a b
+    else if p.mark == "note" and is_annotation p:
         if b.id < 0 or p.c.id > (-1): builtin::abort "expected one annotation"
         annotated(a, b, scaled size 100, p.tag == "mover")
     else if (p.mark == "⏞" or p.mark == "⏟") and is_annotation p:
         annotated(a, wide f size p.mark a.width, scaled size 100, p.tag == "mover")
     else: finish_atom f p size a b
 }
+my cancel_mark(f: metrics, size, a: box) = {
+    my slash = glyph f size: find_slot "/"
+    my dx = half(a.width-slash.width)
+    my id = pair a.id 0 0 slash.id dx 0
+    box {id:id,width:a.width,up:maximum a.up slash.up,down:maximum a.down slash.down,slot:(-1)}
+}
 my finish_atom(f: metrics, p: frame, size, a: box, b: box) = {
     if b.id < 0 and is_annotation p: decorate f size a p.mark
     else if b.id < 0:
         case p.tag:
+            "menclose" -> cancel_mark f size a
             "msqrt" -> radical(f, size, p.level == 0, a)
             _ -> builtin::abort: "missing child in " + p.tag
     else if p.tag == "mfrac" and p.mark == "stack": stack_box(f, size, p.level == 0, a, b)
@@ -764,22 +950,62 @@ my finish_atom(f: metrics, p: frame, size, a: box, b: box) = {
         my upper = if p.tag == "msup": b else: p.c
         attach f p lower upper
 }
+my tex_op(f: metrics, size, level, text, op_box: box) =
+    if f.tex and level == 0 and (text == "∑" or text == "∏" or text == "∐"):
+        box {id:op_box.id,width:op_box.width,up:scaled size 1050,down:scaled size 550,slot:op_box.slot}
+    else if f.tex and level == 0 and text == "∫":
+        box {id:op_box.id,width:scaled size 1000,up:scaled size 1361,down:scaled size 861,slot:op_box.slot}
+    else: op_box
+// A prose family (italic or sans) can enclose a literal in a formula.
+// Only use an optical face when the host could shape this exact string.
+// Older bundles and Japanese text keep the original measured body face.
+my literal_box(f: metrics, level, text: str) =
+    my size = em_at f level
+    my extra = if f.tex and (f.body == 2 or f.body == 10):
+        my pt = tex_points f.design: maximum 0 (level-1)
+        my name = if f.body == 10: (if pt < 9500: "ss9" else: "ss10")
+            else if pt < 7500: "ti7"
+            else if pt < 8500: "ti8"
+            else if pt < 9500: "ti9"
+            else if pt < 11500: "ti10"
+            else: "ti12"
+        locate_text (name + ":" + text) 0: builtin::length text_pool
+    else: ""
+    if not (extra == ""): measured_text size extra
+    else if f.tex and tex_word text: token f level "mn" text
+    else: text_box (if f.tex and f.body > 1: 0 else: f.body) size text
+my operator_box(f: metrics, level, text: str) =
+    my size = em_at f level
+    if f.tex and tex_word text: token f level "mn" text
+    else:
+        my extra = if f.tex:
+            my pt = tex_points f.design: maximum 0 (level-1)
+            my name = if pt < 7500: "rm7"
+                else if pt < 8500: "rm8"
+                else if pt < 9500: "rm9"
+                else if pt < 11500: "rm10"
+                else: "rm12"
+            locate_text (name + ":" + text) 0: builtin::length text_pool
+        else: ""
+        if not (extra == ""): measured_text size extra
+        else: text_box (if f.tex and f.roman > 1: 0 else: f.roman) size text
 my open_tag(f: metrics, level, tight, tag: str, text: str) = {
     my size = em_at f level
     my p = start tag level tight
     if tag == "mtext":
-        my b = text_box f.body size text
+        my b = literal_box f level text
         frame {tag:tag,level:level,tight:tight,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
     else if tag == "mi" or tag == "mn" or tag == "mo":
         if text.len == 0: builtin::abort: "empty " + tag
-        my atom = if tag == "mo": atom_class text else: "ord"
+        my atom = if f.tex and not (tag == "mn"): tex_atom text else if tag == "mo": atom_class text else: "ord"
         my op = atom == "op" or atom == "limits"
         my leaf = if op:
             my i = find_slot text
             // A text integral can already exceed DisplayOperatorMinHeight.
             my large = maximum(height f size i + 1, metric f size 28)
             my slot = if level == 0: variant f size i large else: i
-            recenter(metric f size 0, glyph f size slot)
+            tex_op f size level text: recenter(metric f size 0, glyph f size slot)
+        else if f.tex and atom == "rel": tex_relation f level tag text
         else: token f level tag text
         frame {tag:tag,level:level,tight:tight,a:leaf,b:empty,c:empty,atom:atom,mark:text,cols:0,rows:0}
     else:
@@ -791,6 +1017,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
             "mrow" -> p
             "mover" -> p
             "munder" -> p
+            "menclose" -> p
             "msqrt" -> p
             "msup" -> p
             "msub" -> p
@@ -804,15 +1031,22 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
     if parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1):
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else:
-        my kind = if is_arrow p: "rel" else if p.tag == "mo" or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom else: "ord"
+        my kind = if is_arrow p or p.tag == "menclose": "rel"
+            else if f.tex and p.tag == "mrow" and p.atom == "paired": "paired"
+            else if p.tag == "mo" or (f.tex and p.tag == "mi") or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom
+            else: "ord"
         // A binomial consumes the same finished fraction as an ordinary
         // atom. Keep its mark until the closing parenthesis arrives.
         my child = if p.tag == "mpadded": padded f p else: finish f p
         if parent.mark == "(" and parent.a.id < 0 and p.tag == "mfrac" and p.mark == "stack":
             frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"binom",cols:0,rows:0}
-        else: push parent child kind
+        // A script nucleus still has no left context. Keep its binary
+        // class until the complete scripted atom joins the outer row.
+        else if f.tex and (kind == "bin" or p.mark == "∫") and parent.a.id < 0 and (parent.tag == "msub" or parent.tag == "msup" or parent.tag == "msubsup"):
+            frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:kind,mark:p.mark,cols:0,rows:0}
+        else: push f parent child kind
 my add_child(f: metrics, parent: frame, p: frame) =
-    my fence = parent.tag == "mrow" and p.tag == "mo"
+    my fence = parent.tag == "mrow" and p.tag == "mo" and not (p.mark == "fixed")
     my opening = p.atom == "open" or p.mark == "|" or p.mark == "‖"
     if fence and parent.a.id < 0 and parent.mark == "" and opening:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"",mark:p.mark,cols:0,rows:0}
@@ -820,7 +1054,10 @@ my add_child(f: metrics, parent: frame, p: frame) =
         my binomial = parent.mark == "binom"
         my left = if binomial: "(" else: parent.mark
         my body = enclose(f, em_at f parent.level, left, parent.a, p.mark, binomial, parent.level)
-        push(start parent.tag parent.level parent.tight, body, if binomial: "ord" else: "close")
+        my kind = if binomial: "ord"
+            else if f.tex and atom_class(left) == "open": "paired"
+            else: "close"
+        push(f, start parent.tag parent.level parent.tight, body, kind)
     else: add_script_or_atom f parent p
 my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int) = {
     if parent.mark == "note" and parent.a.id < 0 and parent.tag == "mover" and p.tag == "mo" and p.a.id < 0:
@@ -844,8 +1081,8 @@ my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int) = {
             my size = em_at f p.level
             my axis = metric f size 0
             my left = fence_box(f, size, "{", fence_need(f, axis, body), axis, false)
-            push(start parent.tag parent.level parent.tight, beside left 0 body, "ord")
-        else: push parent body "ord"
+            push(f, start parent.tag parent.level parent.tight, beside left 0 body, "ord")
+        else: push f parent body "ord"
     else: add_child f parent p
 }
 my closes(tag: str, word: str) =
@@ -886,12 +1123,28 @@ my heavy_token(text: str) =
         else: ch
         &out = $out + glyph
     $out
+my extra_tag(raw: str) =
+    if raw.len < 20: raw
+    else if (std::text::str::index_range_raw raw 0 8) == "mpadded ": "mpadded"
+    else if (std::text::str::index_range_raw raw 0 14) == "mover data-yu=": "overprint"
+    else: raw
 my highlight_frame(p: frame, raw: str, text: str) =
     case raw.split "'":
         ["mpadded data-yu=",mark,""] ->
             if text.len > 0: builtin::abort "unexpected highlight text"
             frame {tag:"mpadded",level:next_level p,tight:false,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
+        ["mover data-yu=",mark,""] ->
+            if text.len > 0 or mark.len < 7: builtin::abort "invalid overscript"
+            frame {tag:"mover",level:next_level p,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"@" + mark,cols:0,rows:0}
         _ -> builtin::abort "invalid highlight"
+// Fixed delimiters are independent operators. An alignment cut can
+// separate them, so do not feed them to the matching-fence stack.
+my delimiter_size(tag: str) = case tag:
+    "mo minsize='1.2em' maxsize='1.2em'" -> 1200
+    "mo minsize='1.8em' maxsize='1.8em'" -> 1800
+    "mo minsize='2.4em' maxsize='2.4em'" -> 2400
+    "mo minsize='3em' maxsize='3em'" -> 3000
+    _ -> 0
 my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
     [raw,text] -> {
         my tag = case raw:
@@ -902,6 +1155,9 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             "mrow" -> raw
             "mrow displaystyle='true' scriptlevel='0'" -> "mrow"
             "mrow displaystyle='false' scriptlevel='0'" -> "mrow"
+            "mrow displaystyle='false' scriptlevel='1'" -> "mrow"
+            "mrow displaystyle='false' scriptlevel='2'" -> "mrow"
+            "menclose notation='updiagonalstrike'" -> "menclose"
             "mfrac linethickness='0'" -> "mfrac"
             "mtable columnalign='left'" -> "mtable"
             "mover" -> "msup"
@@ -913,7 +1169,7 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             "mo form='prefix' movablelimits='false'" -> "mo"
             "mover accent='true'" -> "mover"
             "munder accentunder='true'" -> "munder"
-            _ -> if raw.len > 20 and (std::text::str::index_range_raw raw 0 8) == "mpadded ": "mpadded" else: raw
+            _ -> extra_tag raw
         if p.tag == "mtable" and not (tag == "mtr"): builtin::abort "expected matrix row"
         if p.tag == "mtr" and not (tag == "mtd"): builtin::abort "expected matrix cell"
         if tag == "mtd" and not (p.tag == "mtr"): builtin::abort "unexpected matrix cell"
@@ -925,16 +1181,23 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
         my level = case raw:
             "mrow displaystyle='true' scriptlevel='0'" -> 0
             "mrow displaystyle='false' scriptlevel='0'" -> 1
+            "mrow displaystyle='false' scriptlevel='1'" -> 2
+            "mrow displaystyle='false' scriptlevel='2'" -> 3
             _ -> next_level p
         my prefix = raw == "mo form='prefix' movablelimits='true'" or raw == "mo form='prefix' movablelimits='false'"
-        my q = if raw == "mi mathvariant='script'":
+        my fixed = delimiter_size raw
+        my q = if fixed > 0:
+            my size = em_at f level
+            my b = fence_box f size text (scaled size (fixed-10)) (metric f size 0) true
+            frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"fixed",cols:0,rows:0}
+        else if raw == "mi mathvariant='script'":
             my b = script_capital f level text
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if prefix:
-            my b = text_box(f.roman, em_at f level, text)
+            my b = operator_box f level text
             my atom = if raw == "mo form='prefix' movablelimits='true'": "limits" else: "op"
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
-        else if tag == "mpadded": highlight_frame p raw text
+        else if tag == "mpadded" or tag == "overprint": highlight_frame p raw text
         else: open_tag f level cramped(p) tag value
         if raw == "mfrac linethickness='0'":
             frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"stack",cols:0,rows:0}
@@ -957,7 +1220,7 @@ my add_space(f: metrics, p: frame, units: int) =
     if p.tag == "mrow":
         my row = if p.a.id < 0: b else: beside p.a 0 b
         frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
-    else: push p b "ord"
+    else: push f p b "ord"
 
 my expects_accent(p: frame) = is_annotation p and not (has_note p) and p.a.id > (-1)
 // A combining accent and the preceding '>' form one grapheme.
@@ -1012,6 +1275,22 @@ my break_info(height, prev: frame, kind, gap) = dimensions(strut height prev.a) 
 // Keep the current frame in scalar slots. An element immediately followed
 // by its matching close reduces in place, without packing either frame
 // into a list of columns. Only nested elements need the ancestor stack.
+// OML kern pairs with comma and period. These are ordinary
+// adjacent math characters even if TeX assigns a punctuation class.
+my comma_kern(s: str) =
+    if not (s.len == 1): 0 else:
+        my (a,_,_) = builtin::str_partition "FJPUΓΥ" s
+        my (b,_,_) = builtin::str_partition "CHKMNSTXZfjrΠΨδνρσ" s
+        my (c,_,_) = builtin::str_partition "VWY" s
+        if a: 111 else if b: 56 else if c: 167 else: 0
+my pair_kern(f: metrics, p: frame, words: list str, i) =
+    if not f.tex or not (p.tag == "mi") or not (i+2 < builtin::length words): p
+    else if words[i+2] == "mo>," or words[i+2] == "mo>.":
+        my n = scaled (em_at f p.level) (comma_kern p.mark)
+        my a = p.a
+        my k = box {id:a.id,width:maximum(0,a.width-n),up:a.up,down:a.down,slot:a.slot}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
+    else: p
 my math_parts(f: metrics, level, m: math, wrap, height) =
     my $parts = ""
     my $whole = empty
@@ -1036,10 +1315,16 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         if skip or word.len == 0: next
         my parent = $top
         my units = case word:
+            "mspace width='0em'/>" -> 0-1
             "mspace width='0.166667em'/>" -> 1
             "mspace width='1em'/>" -> 6
             "mspace width='2em'/>" -> 12
             _ -> 0
+        if units < 0:
+            my id = drawing::store "blank"
+            my zero = box {id:id,width:0,up:0,down:0,slot:(-1)}
+            &top = push f parent zero "ord"
+            next
         if units > 0 and not (expects_accent parent):
             // A wide gap belongs to the following part. Leading, trailing
             // and nested spaces stay inside their original box.
@@ -1051,7 +1336,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             else: &top = add_space f parent units
             next
         my closing = closes parent.tag word
-        my p = if closing: parent else: open_child(f, parent, word, $heavy > 0)
+        my p = if closing: parent else: pair_kern(f, open_child(f, parent, word, $heavy > 0), words, i)
         if p.tag == "mpadded":
             // Only the mark survives reducing the child into its frame.
             case p.mark.split " ":
@@ -1071,9 +1356,15 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         else:
             &skip = true
             parent
-        my kind = break_kind prev p wrap $parents $implicit
+        // TeX inserts relpenalty/binoppenalty after the atom in
+        // inline math. The next atom's glue is discarded at a cut.
+        my inline = f.tex and level == 1
+        my kind = if inline:
+            if can_break(prev,wrap,$parents,$implicit): prev.atom else: ""
+        else: break_kind prev p wrap $parents $implicit
         my pending = if kind == "rel" or kind == "bin":
-            my gap = atom_gap level prev.atom kind
+            my following = if inline and p.tag == "mrow": "ord" else if inline: normalize_atom prev.atom p.atom else: kind
+            my gap = math_gap f level prev.atom following
             &whole = prefix_box $whole $space prev
             &space = gap
             my part = break_info height prev kind gap
@@ -1099,15 +1390,15 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
 // Only the code is shared. Each request runs under the current drawing
 // handler and allocates its own nodes, including for identical formulas.
 act math_job:
-    our shape: (int,int,int,int,int,int,str,bool,int) -> (int,int,int,int,int,str)
+    our shape: (int,int,int,int,int,int,str,bool,int,bool,int) -> (int,int,int,int,int,str)
 my compose_math(a: [math_job] _) = catch a:
-    math_job::shape (slot,offset,body,roman,pt,level,source,wrap,height), k ->
-        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt}
+    math_job::shape (slot,offset,body,roman,pt,level,source,wrap,height,tex,design), k ->
+        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,tex:tex}
         my (b,parts) = math_parts(f, level, math {mathml:source,}, wrap, height)
         compose_math:k (b.id,b.width,b.up,b.down,b.slot,parts)
     v -> v
 my request_math(f: metrics, level, source, wrap, height) = {
-    my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height)
+    my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height,f.tex,f.design)
     (box {id:id,width:w,up:u,down:d,slot:slot},parts)
 }
 my typeset_math(f: metrics, level, m: math) = {
@@ -1126,7 +1417,8 @@ my stack_boxes(gap, a: box, b: box) = {
     box {id:id,width:w,up:a.up,down:y+b.down,slot:(-1)}
 }
 struct citation {family:str, name:str, level:int}
-pub cite family name = citation {family:family,name:name,level:1}
+pub cite_at family name level = citation {family:family,name:name,level:level}
+pub cite family name = cite_at family name 1
 pub struct span {font:style,kind:str,content:str,target:citation}
 my plain(s: style, kind, content) = span {font:s,kind:kind,content:content,target:cite "" ""}
 // Mark the rendered fragment, not its evaluation. A value can be
@@ -1209,15 +1501,33 @@ act numbering:
     our step: str -> str
     our nested: int -> str
     our statement: str -> str
+    our book: str -> ()
 my number_all = false
-my hierarchy chapter section = {
-    my c = if chapter > 0: chapter.show + "." else: ""
-    if section > 0: c + section.show + "." else: c
+// Bijective base 26, shared by appendix prefixes and subequations.
+my letter_of(letters: str, i: int): str = {
+    my q = std::int::div i 26
+    my k = i - q*26
+    my letter = std::text::str::index_range_raw letters k: k+1
+    if q == 0: letter else: letter_of(letters,q-1) + letter
+}
+my ordinal(n: int, alpha: bool) =
+    if alpha and n > 0: letter_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ",n-1)
+    else: n.show
+my appendix_section appendix =
+    appendix == "appendix-section" or appendix == "appendix-ja"
+my section_number ch sec appendix book =
+    my c = if ch > 0 or not (book == ""): ordinal ch (appendix == "appendix-chapter") + "." else: ""
+    my prefix = if appendix == "appendix-ja": "付録" else: ""
+    c + prefix + ordinal sec (appendix_section appendix)
+my hierarchy chapter section appendix book = {
+    if section > 0: section_number chapter section appendix book + "."
+    else if chapter > 0: ordinal chapter (appendix == "appendix-chapter") + "." else: ""
 }
 // Components below the section belong only to headings. Keep missing
 // levels at zero and forget descendants when a sibling starts.
-my nested_number(ch, sec, path: list int, level: int) =
-    my $label = hierarchy ch 0 + sec.show
+my nested_number(ch, sec, path: list int, level: int, appendix, book) =
+    my $label = if book == "": hierarchy ch 0 appendix book + ordinal sec (appendix_section appendix)
+        else: section_number ch sec appendix book
     my $next = []
     for depth in 2..level:
         my old = if depth-2 < builtin::length path: path[depth-2] else: 0
@@ -1226,24 +1536,61 @@ my nested_number(ch, sec, path: list int, level: int) =
         &label = $label + "." + component.show
     ($label, $next)
 
-my numbered(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int) = catch a:
+// TeX theorem environments may share a counter or own one. Keep
+// these counters in the composition pass, so editing a converted
+// manuscript also updates labels and forward references.
+my tex_statement_count(kind: str, ch, sec, th, names: list str, nums: list int, appendix, book) = {
+    my (tagged,scope,_) = builtin::str_partition kind "-"
+    if tagged and scope == "texstar": ("", th, names, nums)
+    else if tagged and (scope == "texdoc" or scope == "texsec" or scope == "texchap"):
+        my prefix = if scope == "texsec" and not (book == ""): section_number ch sec appendix book + "."
+            else if scope == "texsec": hierarchy ch sec appendix book
+            else if scope == "texchap" and not (book == "") and ch == 0: "0."
+            else if scope == "texchap": hierarchy ch 0 appendix book
+            else: ""
+        my key = prefix + kind
+        my $number = 1
+        my $next = []
+        my $keys = []
+        for i in 0..<builtin::length names:
+            if names[i] == key: &number = nums[i]+1
+            else:
+                &next = $next + [nums[i]]
+                &keys = $keys + [names[i]]
+        (prefix + ($number).show, th, $keys + [key], $next + [$number])
+    else: (hierarchy ch sec appendix book + th.show, th+1, names, nums)
+}
+my numbered(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, names: list str, nums: list int, appendix: str, book: str) = catch a:
+    numbering::book scope, k ->
+        numbered k() ch sec eq th fig tab path names nums appendix scope
     numbering::step family, k ->
-        my p = hierarchy ch sec
+        // jsbook and jsreport have section 0.1 before chapter one.
+        // Equations normally restart with the chapter, not each section.
+        my p = if book == "chapter": hierarchy ch 0 appendix book
+            else if book == "section": section_number ch sec appendix book + "."
+            else: hierarchy ch sec appendix book
         // Keep a single tail resume. No counter needs the suspended
         // article again once its label and next state have been chosen.
         my (label,c,s,e,t,f,b) = case family:
-            "chapter" -> ((ch+1).show,ch+1,0,1,1,1,1)
-            "section" -> (hierarchy ch 0 + (sec+1).show,ch,sec+1,1,1,1,1)
+            "appendix-ja" -> ("",0,0,1,1,1,1)
+            "appendix-section" -> ("",0,0,1,1,1,1)
+            "appendix-chapter" -> ("",0,0,1,1,1,1)
+            "chapter" -> (ordinal (ch+1) (appendix == "appendix-chapter"),ch+1,0,1,1,1,1)
+            "section" -> (section_number ch (sec+1) appendix book,ch,sec+1,if book == "chapter": eq else: 1,1,1,1)
             "equation" -> (p + eq.show,ch,sec,eq+1,th,fig,tab)
             "figure" -> (p + fig.show,ch,sec,eq,th,fig+1,tab)
             "table" -> (p + tab.show,ch,sec,eq,th,fig,tab+1)
             _ -> builtin::abort "unknown numbering counter"
-        my next = if family == "section" or family == "chapter": [] else: path
-        numbered k(label) c s e t f b next
+        my reset = appendix_section family or family == "appendix-chapter"
+        my prefix = if reset: family else: appendix
+        my next = if reset or family == "section" or family == "chapter": [] else: path
+        numbered k(label) c s e t f b next names nums prefix book
     numbering::nested level, k ->
-        my (label, next) = nested_number ch sec path level
-        numbered k(label) ch sec eq th fig tab next
-    numbering::statement family, k -> numbered(k(hierarchy ch sec + th.show), ch, sec, eq, th+1, fig, tab, path)
+        my (label, next) = nested_number ch sec path level appendix book
+        numbered k(label) ch sec eq th fig tab next names nums appendix book
+    numbering::statement family, k ->
+        my (label,t,keys,next) = tex_statement_count family ch sec th names nums appendix book
+        numbered k(label) ch sec eq t fig tab path keys next appendix book
     v -> v
 
 my field(s: str) = {
@@ -1289,6 +1636,7 @@ my directive(kind: str, s: str) = {
     math {mathml:"<" + kind + ">" + (text.join "&lt;") + "</" + kind + ">",}
 }
 pub tag s = directive "tag" s
+pub tag_plain s = directive "plain-tag" s
 pub notag = directive "notag" "1"
 pub intertext s = directive "intertext" s
 // Distances are thousandths of the surrounding em. Keep the source
@@ -1380,7 +1728,7 @@ pub section(name: str, title: str) = {
 }
 my division family level name title =
     my s = current()
-    my target = citation {family:family,name:name,level:level}
+    my target = cite_at family name level
     rows {items:[plain s "paragraph" "",span {font:s,kind:"division",content:title,target:target},
         plain s "whole" "",plain s "keep" ""],}
 pub chapter name title = division "chapter" 1 name title
@@ -1591,24 +1939,22 @@ my extract(source: str, kind: str) = {
         my value = (((raw.split "&lt;").join "<").split "&amp;").join "&"
         (left + right,field value)
 }
-struct equation_row {plain:str,name:str,custom:str,hidden:bool,aside:str}
+struct equation_row {plain:str,name:str,custom:str,parens:bool,hidden:bool,aside:str}
 my equation_info(raw: str, fixed: bool) = {
     my (source,name) = take_label raw
-    my (a,custom) = extract source "tag"
+    my (tagged,wrapped) = extract source "tag"
+    my (a,bare) = extract tagged "plain-tag"
+    if not (wrapped == "" or bare == ""): builtin::abort "repeated tag"
+    my custom = if bare == "": wrapped else: bare
     my (b,hide) = extract a "notag"
     my (plain,aside) = extract b "intertext"
     if fixed and not (source == plain): builtin::abort "row directive inside a numbered group"
     if not (hide == "") and not (custom == "" and name == ""): builtin::abort "notag conflicts with tag or label"
     if not (aside == "") and not (raw == b): builtin::abort "intertext must occupy its own row"
-    equation_row {plain:plain,name:name,custom:custom,hidden:not (hide == ""),aside:aside}
+    equation_row {plain:plain,name:name,custom:custom,parens:(bare == ""),hidden:not (hide == ""),aside:aside}
 }
-// Bijective base 26. The parent advances the ordinary counter once.
-my suffix_of(i: int): str = {
-    my q = std::int::div i 26
-    my k = i - q*26
-    my letter = std::text::str::index_range_raw "abcdefghijklmnopqrstuvwxyz" k: k+1
-    if q == 0: letter else: suffix_of(q-1) + letter
-}
+// The parent advances the ordinary counter once.
+my suffix_of(i: int): str = letter_of("abcdefghijklmnopqrstuvwxyz",i)
 my begin_branches(name: str) = {
     my n = numbering::step "equation"
     if not (name == ""):
@@ -1618,16 +1964,17 @@ my begin_branches(name: str) = {
     n
 }
 my html_line kind content = print_job::line: kind + content
-my write_tag(name: str, parent: str, i: int, custom: str) = {
+my write_tag(name: str, parent: str, i: int, custom: str, parens: bool) = {
     if number_all or not (name == "") or not (parent == "") or not (custom == ""):
         my n = if not (custom == ""): custom else if parent == "": numbering::step "equation" else: parent + suffix_of i
+        my visible = if parens: "(" + n + ")" else: n
         if not (name == ""):
-            print_job::line: "ref-text 式(" + n + ")"
+            print_job::line: "ref-text 式" + visible
             print_job::line: "anchor equation " + field name
-        print_job::line: "tag (" + n + ")"
+        print_job::line: "tag " + visible
 }
 my row_number(r: equation_row, parent, i) = {
-    if not r.hidden: write_tag r.name parent i r.custom
+    if not r.hidden: write_tag r.name parent i r.custom r.parens
 }
 my write_para(p: para) = print_job::line: "block " + p.align + " " + xy p.indent p.before
 // Only the standard article classes supply a leading. Box dimensions
@@ -1672,8 +2019,15 @@ my measure_pair(f: metrics, cells: str) = case cells.split("</mtd>" + rhs):
     [a] -> aligned {left:cell_box f a,right:empty,gap:0}
     [a,b] ->
         my x = cell_box f a
-        my y = cell_box f b
-        aligned {left:x,right:y,gap:cell_gap b}
+        // amsmath prepends an empty ordinary atom to each right
+        // cell. Relations and binary operators get their own left
+        // spacing and a leading plus stays binary within its cell.
+        my spaced = if f.tex and not (b == "<mrow></mrow>"):
+            my (row,start,rest) = builtin::str_partition b "<mrow>"
+            if row and start == "": "<mrow><mspace width='0em'/>" + rest else: b
+        else: b
+        my y = cell_box f spaced
+        aligned {left:x,right:y,gap:if f.tex: 0 else: cell_gap b}
     _ -> builtin::abort "invalid alignment pair"
 my measure_row(f: metrics, plain: str) =
     my (found,prefix,cells) = builtin::str_partition plain lhs
@@ -1715,8 +2069,11 @@ my group_center(f: metrics, b: box) = {
 // Reuse the same leaves in the intact box and in the break candidates.
 // Only the intact grouped version centers its number vertically.
 my single_display(f: metrics, plain, grouped, spacing: math_spacing) = {
-    my (raw,parts) = request_math f 0 plain true spacing.height
-    my b = strut spacing.height raw
+    // A single TeX display has the dimensions of its contents. The
+    // alignment strut belongs to multiline rows, not to a standalone box.
+    my height = if f.tex: 0 else: spacing.height
+    my (raw,parts) = request_math f 0 plain true height
+    my b = strut height raw
     my whole = if grouped: group_center f b else: b
     if parts == "": "display " + dimensions whole
     else: "display wrap " + spacing.gap.show + " " + dimensions whole + " " + parts
@@ -1770,7 +2127,7 @@ my equation_line(center: box, row: list aligned, columns: list int, width) =
 
 // Each cell is boxed once. The complete width includes trailing empty
 // pairs, so centering a shorter row cannot displace its occupied cells.
-my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: str, parent: str, spacing: math_spacing) =
+my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: str, parent: str, spacing: math_spacing, sites: list str) =
     my $measured: list (box, list aligned) = []
     for row in lines:
         my item = if row.aside == "": measure_row f row.plain else: (empty,[])
@@ -1778,24 +2135,41 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
     my items = $measured
     my (columns,width) = equation_columns items
     my between_rows = para {align:spacing.align,indent:0,before:spacing.between}
+    my row_gap = if f.tex: 100 + physical f 3000 else: spacing.gap
     my $stack = empty
     for i in 0..<(builtin::length items):
         if not (lines[i].aside == ""): print_job::line: "intertext " + lines[i].aside
         else:
             my (center,row) = items[i]
-            my line = strut spacing.height: equation_line center row columns width
+            my raw = equation_line center row columns width
+            my tagged = not (lines[i].custom == "" and lines[i].name == "")
+            // The AMS alignment strut is a zero-width vbox with a
+            // one-point negative kern, shifted down half a point. The
+            // parentheses of an equation tag can exceed its ascent.
+            my ascent = if tagged: 750 else: 690
+            my line = if f.tex:
+                box {id:raw.id,width:raw.width,up:maximum raw.up ascent,down:maximum raw.down 410,slot:(-1)}
+            else: strut spacing.height raw
             if line.id < 0: builtin::abort "empty equation row"
             if grouped:
                 my prev = $stack
-                &stack = if prev.id < 0: line else: stack_boxes spacing.gap prev line
+                &stack = if prev.id < 0: line else: stack_boxes row_gap prev line
             else:
                 if i > 0 and spacing.height > 0:
                     write_para between_rows
+                my site = if i < builtin::length sites: sites[i] else: ""
+                if not (site == ""): print_job::line: "enter " + field site
+                if f.tex: print_job::line: if i == 0: "layout ams-first" else: "layout ams-row"
                 row_number lines[i] parent i
                 put_display line
+                if not (site == ""): print_job::line "leave"
+                ()
     if grouped:
         my centered = group_center f $stack
-        write_tag group_name "" 0 ""
+        my last = lines[builtin::length lines - 1]
+        if f.tex and group_name == "" and not (last.name == "" and last.custom == ""):
+            row_number last "" 0
+        else: write_tag group_name "" 0 "" true
         put_display centered
     ()
 my write_multline(f: metrics, lines: list equation_row, spacing: math_spacing) = {
@@ -1815,7 +2189,15 @@ my html_equations(lines: list equation_row, parent: str) =
             html_line "display " content
         else: html_line "intertext " row.aside
     print_job::line "endalign"
-my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing: math_spacing) = {
+my inner_alignment(lines: list equation_row) =
+    my $plain = true
+    for i in 0..<(builtin::length lines):
+        my line = lines[i]
+        my named = not (line.name == "" and line.custom == "")
+        if not (line.aside == "") or (i+1 < builtin::length lines and named): &plain = false
+    $plain
+my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing: math_spacing, design: int, sites: list str) = {
+    my make() = measured_face slot body roman pt design: design > 0
     my suffix = " columnspacing='0em' columnalign='right left'><mtr>"
     my (table,before,raw) = builtin::str_partition source suffix
     // A centered gather cell is an independent one-cell row in both backends.
@@ -1834,16 +2216,16 @@ my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing
         my lines = read_rows rest: grouped or branch
         my parent = if branch and not grouped: begin_branches:strip_last family "'" else: ""
         if multline:
-            my command = if web: "display multline " + field rest else: write_multline(math_face slot body roman pt, lines, spacing)
-            write_tag field(name) "" 0 ""
+            my command = if web: "display multline " + field rest else: write_multline(make(), lines, spacing)
+            write_tag field(name) "" 0 "" true
             print_job::line command
         else if web:
             if split:
-                write_tag(field name, "", 0, "")
+                write_tag(field name, "", 0, "", true)
                 print_job::line: "display split " + field rest
             else: html_equations lines parent
         else:
-            my f = math_face slot body roman pt
+            my f = make()
             my one = if split and builtin::length lines == 1:
                 my (explicit,_,_) = builtin::str_partition raw rhs
                 my (single,leading,_) = builtin::str_partition raw lhs
@@ -1852,15 +2234,19 @@ my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing
             if one:
                 my (_,_,cell) = builtin::str_partition lines[0].plain lhs
                 my command = single_display(f, strip_last cell "</mtd>", true, spacing)
-                write_tag(field name, "", 0, "")
+                write_tag(field name, "", 0, "", true)
                 print_job::line command
-            else: write_table f lines split name parent spacing
+            else:
+                // A bare unnumbered table in a TeX display is an
+                // aligned box. A top-level align has one site per row.
+                my nested = f.tex and builtin::length sites == 0 and not branch and inner_alignment lines
+                write_table f lines (split or nested) name parent spacing sites
     else:
         my row = equation_info source false
         if not (row.aside == ""): builtin::abort "intertext must be between equation rows"
         // Box construction emits drawing commands. The tag must be
         // immediately followed by its display in the finished stream.
-        my command = if web: "display " + field row.plain else: single_display(math_face slot body roman pt, row.plain, false, spacing)
+        my command = if web: "display " + field row.plain else: single_display(make(), row.plain, false, spacing)
         row_number row "" 0
         print_job::line command
 }
@@ -1871,7 +2257,7 @@ my sheet(document: rows) = {
         if not (p.kind == "display"): builtin::abort "use --flow for text"
         my a = $out
         my source = p.content
-        my b = layout_at(math_face 0 0 0 p.font.size, math {mathml:source,})
+        my b = layout_at(math_face 0 0 0 p.font.size false, math {mathml:source,})
         &out = if a.id < 0: b else: stack_boxes 1100 a b
     my b = $out
     if b.width > 11654 or b.up+b.down > 16535: builtin::abort "math exceeds the proof sheet"
@@ -1894,9 +2280,12 @@ my key(t: citation) = {
     if space or t.family == "": builtin::abort "invalid reference family"
     field: t.family + " " + t.name
 }
-my write_inline(font: style, body: int, source: str) = {
-    my b = typeset_math(math_face font.formula body font.fonts.regular font.size, 1, math {mathml:source,})
-    print_job::line: "inline " + at b.id b.width b.up + " " + b.down.show
+my write_inline(font: style, body: int, source: str, scale: int, optical: int) = {
+    my pt = font.size * maximum 1 scale
+    my f = measured_face font.formula body font.fonts.regular pt (font.size*optical): scale > 0
+    my (b,parts) = request_math f 1 source f.tex 0
+    if parts == "": print_job::line: "inline " + dimensions b
+    else: print_job::line: "inline wrap 0 " + dimensions b + " " + parts
 }
 my page_command(kind, part: span) = {
     my (tab,_,_) = builtin::str_partition part.content "\t"
@@ -1919,8 +2308,19 @@ my outline_style(font: style) =
     write_ink font
     print_job::line: "style " + xy(text_face font, font.size)
 
-my write_part(english: bool, leading: int, body_em: int, part: span) = {
+my scale_value(tag: str, key: str, default_value: int) =
+    my (found,_,tail) = builtin::str_partition tag key
+    if found:
+        my (_,raw,_) = builtin::str_partition (tail + " ") " "
+        minimum 5000: maximum 100: number raw
+    else: default_value
+my design_scale(tag: str) =
+    my real = scale_value tag " design_scale=" 1000
+    (real, scale_value tag " optical=" real)
+my write_part(english: bool, leading: int, body_em: int, part: span, scales: (int,int)) = {
+    my (scale,optical) = scales
     my font = part.font
+    my tex = scale > 0
     write_ink font
     my formula = part.kind == "inline" or part.kind == "display"
     my slot = if formula:
@@ -1945,7 +2345,11 @@ my write_part(english: bool, leading: int, body_em: int, part: span) = {
             print_job::line "catalogue"
             if web or leading == 0: write_para font.paragraph else: ()
         "work" -> print_job::line: "work " + field part.content
-        "auto-ref" -> print_job::line: "auto-ref " + field part.content
+        "auto-ref" ->
+            my command = if tex and part.target.family == "tex-number": "number-ref "
+                else if tex and part.target.family == "tex-paren": "paren-ref "
+                else: "auto-ref "
+            print_job::line: command + field part.content
         "defer" -> print_job::line: "defer " + part.target.name + " " + field part.content
         "prefix-ref" -> print_job::line: "prefix-ref " + page_text part.content + "\t" + key part.target
         "ref" -> print_job::line: "ref " + key part.target
@@ -1986,8 +2390,11 @@ my write_part(english: bool, leading: int, body_em: int, part: span) = {
             my n = numbering::statement part.target.family
             if not (part.target.name == ""): print_job::line: "anchor " + key part.target
             print_job::line: "heading " + field part.content + n
-        "display" -> write_display(font.formula, slot, font.fonts.regular, size, part.content, display_spacing english leading font)
-        "inline" -> if web: print_job::line: "inline " + field part.content else: write_inline font slot part.content
+        "display" ->
+            my sites = if part.target.family == "tex-align": part.target.name.split "\n" else: []
+            my pt = size * maximum 1 scale
+            write_display(font.formula, slot, font.fonts.regular, pt, part.content, display_spacing english leading font, size*optical, sites)
+        "inline" -> if web: print_job::line: "inline " + field part.content else: write_inline font slot part.content scale optical
         _ -> builtin::abort "unknown span"
 }
 // Preserve an invalid opening space for the usual diagnostic.
@@ -2080,6 +2487,7 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
     my $after = 0
     my $listing = false
     my $previous_front = ""
+    my $tex_metrics = (0,0)
     // Negative indices visit the class defaults first. Keep document indices
     // unchanged for headings and first_item, and compile write_part only once.
     for i in (0-count)..<(builtin::length document.items):
@@ -2099,6 +2507,20 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
         if $listing and (edge or block or kind == "list-start" or kind == "outline" or kind == "auto-outline" or kind == "work" or kind == "columns"):
             print_job::line "list-end"
             &listing = false
+        // Optional non-printing layout metadata on structural spans. Links
+        // and equation labels keep their own namespace and cannot emit it.
+        if (block or item or kind == "paper" or kind == "statement-end") and part.target.family == "layout":
+            print_command: "layout " + field part.target.name
+            if kind == "paper" or beamer: &tex_metrics = design_scale part.target.name
+            if kind == "paper":
+                my (book,_,_) = builtin::str_partition part.target.name "js-v1 class=book "
+                my (report,_,_) = builtin::str_partition part.target.name "js-v1 class=report "
+                if book or report:
+                    my (section,_,_) = builtin::str_partition part.target.name " equations=section "
+                    numbering::book (if section: "section" else: "chapter")
+        if kind == "statement-end" and part.target.family == "tex-appendix":
+            my family = "appendix-" + part.target.name
+            if not (numbering::step family == ""): builtin::abort "invalid appendix prefix"
         if block or item:
             my first = if kind == "paragraph": first_item document.items i else: part
             my ams = english and print_article
@@ -2146,7 +2568,7 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
         else if kind == "statement-end": ()
         else:
             my size = if initial: 0 else: body_em
-            write_part english leading size part
+            write_part english leading size part $tex_metrics
     if $listing: print_job::line "list-end"
     else: ()
 }
@@ -2162,6 +2584,7 @@ my latex_header metadata =
         print_job::line "|beamer-169"
         print_job::line: "|" + metadata
 my latex_rows(doc: rows, metadata: str) =
+    my $js = false
     for part in doc.items:
         if not (part.kind == "enter" or part.kind == "leave"):
             if not(metadata == "") and (part.kind == "paragraph" or part.kind == "display"):
@@ -2169,8 +2592,21 @@ my latex_rows(doc: rows, metadata: str) =
                 print_job::line ""
                 print_job::line: "|" + part.font.size.show
             my t = part.target
-            print_job::line: field part.kind + " " + t.level.show + " " + field t.family
-            print_job::line: field t.name
+            if part.kind == "paper":
+                my (found,prefix,_) = builtin::str_partition t.name "js-v1 "
+                &js = found and prefix == "" and t.family == "layout"
+            my family = if $js and t.family == "" and (part.kind == "text" or part.kind == "inline"):
+                my slot = text_face part.font
+                if slot == 2: "tex-italic"
+                else if slot == 1: "tex-strong"
+                else if slot == 10: "tex-sans"
+                else: t.family
+            else: t.family
+            print_job::line: field part.kind + " " + t.level.show + " " + field family
+            // A migrated alignment stores one source site per row.
+            // Its equation labels are carried by the display MathML.
+            my name = if part.kind == "display" and t.family == "tex-align": "" else: t.name
+            print_job::line: field name
             my text = (part.content.split "\r\n").join "\n"
             print_job::line: "|" + (text.split "\n").join "\n|"
 
@@ -2195,7 +2631,7 @@ our article_output_as(kind: str, path: str, manuscript, base: style, format_bloc
         my english = kind == "english-article" and (flow or web)
         if english and flow: print_job::line "english-article"
         if english: print_job::line "language-start en"
-        draw_boxes(compose_math(if flow or web: numbered(article english beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, []) else: sheet doc), 0)
+        draw_boxes(compose_math(if flow or web: numbered(article english beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "") else: sheet doc), 0)
         if english: print_job::line "language-end" else: ()
 our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_as "pdf" path manuscript base format_block defaults leading

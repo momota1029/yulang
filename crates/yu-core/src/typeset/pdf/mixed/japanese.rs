@@ -1,0 +1,1182 @@
+//! Horizontal jsclasses composition. The scene carries dimensions in PDF
+//! points and names only on structural spans. Typesetting, preview, anchors,
+//! and the PDF all use the same editable text runs and line boxes.
+use super::{Alignment, Content, Error, NonZeroU32, Paragraph, Row, Run, book::Book};
+use std::collections::BTreeMap;
+mod columns;
+pub(super) mod decoration;
+mod folios;
+pub(super) use folios::Folios;
+pub(super) mod graph;
+pub(super) mod guide;
+pub(super) mod horizontal;
+mod items;
+mod marks;
+mod parallel;
+mod settings;
+pub(super) mod table;
+mod vertical;
+pub use settings::PageStyle;
+
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+enum Role {
+    #[default]
+    Body,
+    Entry,
+    Cell,
+    Node,
+    Index,
+    Claim,
+    Statement,
+    Caption,
+    Center,
+    Quote,
+    Unit,
+    Headline,
+    Rule,
+    Sub,
+    Picture,
+    Box,
+    Display,
+    Title,
+    Subtitle,
+    Author,
+    Date,
+    Abstract,
+    SummaryTitle,
+    Summary,
+    SummaryColumn,
+    Chapter,
+    Section,
+    Subsection,
+    SmallSection,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Matter {
+    Front,
+    Main,
+    Back,
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct BlockStyle {
+    role: Role,
+    lines: Vec<(usize, usize, marks::Line)>,
+    pane: Option<parallel::Pane>,
+    pairs: Vec<(parallel::Pair, usize)>,
+    cell: Option<table::Cell>,
+    label: Option<graph::Label>,
+    item: Option<items::Item>,
+    list_group: bool,
+    after_statement: bool,
+    proof: Option<u32>,
+    qed: Option<u16>,
+    qed_row: bool,
+    after_proof: Option<u32>,
+    pub(super) enabled: bool,
+    pub(super) ink_metrics: bool,
+    pub(super) italic: Option<usize>,
+    pub(super) italic_ends: Vec<usize>,
+    pub(super) xe: bool,
+    pub(super) tag: Option<(usize, f32, [u8; 3])>,
+    tag_zw: f32,
+    front: Option<(u8, u8)>,
+    author_columns: bool,
+    float_start: bool,
+    float_end: bool,
+    centered: bool,
+    tied: bool,
+    body_change: Option<(u8, u32)>,
+    end_size: Option<u8>,
+    parskip: f32,
+    size: u8,
+    tabs: Option<[u16; 3]>,
+    number: String,
+    mark: Option<String>,
+    matter: Option<Matter>,
+    new_page: bool,
+    clear_page: bool,
+    runin: bool,
+    noindent: bool,
+    new_par: bool,
+    ams_first: bool,
+    ams_row: bool,
+    starred: bool,
+    short_rule: bool,
+    bare_rule: bool,
+    first_unit: bool,
+    gap: i32,
+    page_style: Option<LocalStyle>,
+    pub(super) side: Option<f32>,
+    pub(super) left_only: bool,
+    pub(super) quad: f32,
+    pub(super) indent: Option<f32>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum LocalStyle {
+    Plain,
+    Empty,
+    Fancy,
+}
+
+impl Paragraph {
+    /// Inline pieces use the same drawing leaves as the original formula.
+    /// Keep the normal box when the engine does not supply a complete split.
+    pub fn breakable_inline(
+        &mut self,
+        whole: super::Object,
+        first: super::Object,
+        rest: Vec<(super::MathBreak, super::Object)>,
+        size: Option<f32>,
+    ) {
+        let total = rest.iter().try_fold(first.width, |w, (cut, obj)| {
+            w.checked_add(cut.space())?.checked_add(obj.width)
+        });
+        if total != Some(whole.width)
+            || first.width == 0
+            || rest.iter().any(|(_, obj)| obj.width == 0)
+        {
+            self.styled_object(whole, size);
+            return;
+        }
+        self.styled_object(first, size);
+        for (kind, part) in rest {
+            self.inline_cuts.push((self.text.len(), kind));
+            self.styled_object(part, size);
+        }
+    }
+}
+
+impl BlockStyle {
+    pub(super) fn separator(&self, start: usize) -> bool {
+        !self.number.is_empty() && self.number.len() == start
+    }
+    pub(super) fn column_width(&self) -> Option<f32> {
+        self.cell
+            .and_then(table::Cell::width)
+            .or_else(|| self.pane_width())
+    }
+    pub(super) fn pane_width(&self) -> Option<f32> {
+        self.pane.map(|p| p.width)
+    }
+    pub(super) fn pane_left(&self) -> f32 {
+        self.pane.map_or(0., |p| p.x)
+    }
+    pub(super) fn name(&self) -> String {
+        format!("{:?}", self.role)
+    }
+}
+
+#[derive(Default)]
+pub struct Layout {
+    style: Option<PageStyle>,
+    table: Option<table::Builder>,
+    graph: Option<graph::Builder>,
+    pairs: Vec<parallel::Pair>,
+    groups: Vec<(usize, bool, bool)>,
+    blocks: BTreeMap<usize, BlockStyle>,
+    open_lines: Vec<(usize, usize, marks::Line)>,
+}
+
+impl Layout {
+    pub fn link_ink(&self) -> Option<[u8; 3]> {
+        self.style.as_ref().map(|s| s.link)
+    }
+    pub fn sans_label(&self) -> bool {
+        self.style.as_ref().is_some_and(|s| s.sans_label)
+    }
+    pub fn active(&self) -> bool {
+        self.style.is_some()
+    }
+    pub fn record(&mut self, index: usize, data: &str) -> Result<(), &'static str> {
+        if let Some(s) = data.strip_prefix("js-v1 ") {
+            if index != 0 || self.active() {
+                return Err("expected one layout at the start of the document");
+            }
+            self.style = Some(PageStyle::read(s)?);
+            return Ok(());
+        }
+        if !self.active() {
+            return Ok(());
+        }
+        let (name, text) = data.split_once(' ').unwrap_or((data, ""));
+        match name {
+            "end-size" => {
+                if let Some(prev) = index.checked_sub(1) {
+                    let size = text
+                        .parse()
+                        .ok()
+                        .filter(|&n| (5..=40).contains(&n))
+                        .ok_or("invalid restored font size")?;
+                    self.blocks.entry(prev).or_default().end_size = Some(size);
+                }
+                return Ok(());
+            }
+            "qed-line" => {
+                let prev = index
+                    .checked_sub(1)
+                    .ok_or("proof mark needs a preceding paragraph")?;
+                self.blocks.entry(prev).or_default().qed = Some(marks::weight(text)?);
+                return Ok(());
+            }
+            "pair" => {
+                if self.pairs.len() >= 16 {
+                    return Err("too many nested minipages");
+                }
+                let js = self.style.as_ref().ok_or("missing layout")?;
+                let width = if js.columns {
+                    (js.width - js.gutter) / 2.
+                } else {
+                    js.width
+                };
+                let parent = self
+                    .pairs
+                    .last()
+                    .map_or(parallel::Pane { x: 0., width }, parallel::Pair::current);
+                self.pairs.push(parallel::Pair::read(index, text, parent)?);
+                return Ok(());
+            }
+            "other" => {
+                return self
+                    .pairs
+                    .last_mut()
+                    .ok_or("not inside a pair")?
+                    .other(index);
+            }
+            "endpair" => {
+                return self
+                    .pairs
+                    .pop()
+                    .ok_or("endpair without pair")?
+                    .close(index, &mut self.blocks);
+            }
+            "group" => {
+                if !matches!(text, "same" | "centered" | "float") || self.groups.len() >= 48 {
+                    return Err("invalid paragraph group");
+                }
+                self.groups
+                    .push((index, text != "same", text == "centered"));
+                return Ok(());
+            }
+            "endgroup" => {
+                let (first, float, center) = self.groups.pop().ok_or("endgroup without group")?;
+                for i in first..index {
+                    let b = self.blocks.entry(i).or_default();
+                    b.float_start |= i == first && float;
+                    b.float_end |= i + 1 == index && float;
+                    b.centered |= center;
+                    b.tied |= i > first;
+                }
+                return Ok(());
+            }
+            "graph" => {
+                self.graph = Some(graph::Builder::read(index, text)?);
+                return Ok(());
+            }
+            "node" => {
+                if let Some(g) = self.graph.as_mut() {
+                    g.node(index, text)?;
+                }
+                return Ok(());
+            }
+            "endgraph" => {
+                if let Some(g) = self.graph.take() {
+                    g.finish(index, &mut self.blocks);
+                }
+                return Ok(());
+            }
+            "table" => {
+                self.table = Some(table::Builder::read(index, text)?);
+                return Ok(());
+            }
+            "row" => {
+                if let Some(t) = self.table.as_mut() {
+                    t.row(index, text)?;
+                }
+                return Ok(());
+            }
+            "cell" => {
+                if let Some(t) = self.table.as_mut() {
+                    t.cell(index);
+                }
+                return Ok(());
+            }
+            "endtable" => {
+                if let Some(t) = self.table.take() {
+                    t.finish(index, &mut self.blocks);
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
+        let b = self.blocks.entry(index).or_default();
+        if matches!(name, "title" | "subtitle" | "author" | "affiliation") && !text.is_empty() {
+            let mut fields = text.split_ascii_whitespace();
+            let mut n = || {
+                fields
+                    .next()
+                    .and_then(|s| s.parse::<u8>().ok())
+                    .filter(|v| (5..=48).contains(v))
+                    .ok_or("invalid front size")
+            };
+            b.front = Some((n()?, n()?));
+            match fields.next() {
+                Some("and") if name == "author" => b.author_columns = true,
+                Some(_) => return Err("invalid title style"),
+                None => {}
+            }
+        }
+        b.starred = name.ends_with("-star");
+        b.role = match name.trim_end_matches("-star") {
+            "ams-first" => {
+                b.ams_first = true;
+                return Ok(());
+            }
+            "ams-row" => {
+                b.ams_row = true;
+                return Ok(());
+            }
+            "runin" => {
+                b.runin = true;
+                b.noindent = true;
+                return Ok(());
+            }
+            "frontmatter" | "mainmatter" | "backmatter" => {
+                b.matter = Some(match name {
+                    "frontmatter" => Matter::Front,
+                    "mainmatter" => Matter::Main,
+                    _ => Matter::Back,
+                });
+                b.clear_page = true;
+                b.new_page = true;
+                return Ok(());
+            }
+            "new-par" => {
+                b.new_par = true;
+                return Ok(());
+            }
+            "noindent" => {
+                b.noindent = true;
+                return Ok(());
+            }
+            "clear" => {
+                b.clear_page = true;
+                b.new_page = true;
+                return Ok(());
+            }
+            "next" => {
+                b.new_page = true;
+                return Ok(());
+            }
+            "gap" => {
+                let n = text
+                    .parse::<i32>()
+                    .ok()
+                    .filter(|n| (-72_000..=288_000).contains(n))
+                    .ok_or("invalid space")?;
+                b.gap = (b.gap + n).clamp(-72_000, 288_000);
+                return Ok(());
+            }
+            "thispage" => {
+                b.page_style = Some(match text {
+                    "plain" => LocalStyle::Plain,
+                    "empty" => LocalStyle::Empty,
+                    "fancy" => LocalStyle::Fancy,
+                    _ => return Err("invalid page style"),
+                });
+                return Ok(());
+            }
+            "body" => {
+                let (size, gap) = text.split_once(' ').ok_or("invalid body style")?;
+                let size = size
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|n| (5..=48).contains(n))
+                    .ok_or("invalid body size")?;
+                let gap = gap
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|&n| n <= 144001)
+                    .ok_or("invalid paragraph spacing")?;
+                b.body_change = Some((size, gap));
+                return Ok(());
+            }
+            "index" => {
+                let mut fields = text.split_ascii_whitespace();
+                let mut n = |limit| {
+                    fields
+                        .next()
+                        .and_then(|s| s.parse::<u16>().ok())
+                        .filter(|&v| v <= limit)
+                        .ok_or("invalid index column")
+                };
+                let tabs = [n(300)?, n(900)?, n(12000)?];
+                if tabs[0] + tabs[1] >= 950 || fields.next().is_some() {
+                    return Err("invalid index layout");
+                }
+                b.tabs = Some(tabs);
+                Role::Index
+            }
+            "claim" => Role::Claim,
+            "proof" | "after-proof" => {
+                let skip = text
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|&v| v <= 64000)
+                    .ok_or("invalid proof spacing")?;
+                if name == "proof" {
+                    b.proof = Some(skip);
+                } else {
+                    b.after_proof = Some(skip);
+                }
+                return Ok(());
+            }
+            "qed-row" => {
+                b.qed_row = true;
+                return Ok(());
+            }
+            "after-statement" => {
+                b.after_statement = true;
+                return Ok(());
+            }
+            "list-group" => {
+                b.list_group = true;
+                return Ok(());
+            }
+            "list-next" => {
+                b.item = Some(items::Item::read(b.list_group, text)?);
+                Role::Entry
+            }
+            "statement" => Role::Statement,
+            "caption" => Role::Caption,
+            "center" => Role::Center,
+            "quote" => Role::Quote,
+            "unit-first" => {
+                b.first_unit = true;
+                b.short_rule = true;
+                Role::Unit
+            }
+            "unit" | "unit-short" => {
+                b.short_rule = name == "unit-short";
+                if !text.is_empty() {
+                    b.mark = Some(settings::decode(text)?);
+                }
+                Role::Unit
+            }
+            "headline" => Role::Headline,
+            "sub" => Role::Sub,
+            "hrule" => {
+                b.bare_rule = true;
+                Role::Rule
+            }
+            "rule" => Role::Rule,
+            "box" => Role::Box,
+            "title" => Role::Title,
+            "subtitle" => Role::Subtitle,
+            "author" => Role::Author,
+            "affiliation" => Role::Date,
+            "keywords" | "abstract" => Role::Abstract,
+            "summary-title" => Role::SummaryTitle,
+            "summary" => Role::Summary,
+            "summary-column" => Role::SummaryColumn,
+            "chapter" => Role::Chapter,
+            "section" => Role::Section,
+            "subsection" => Role::Subsection,
+            "subsubsection" => Role::SmallSection,
+            _ => return Err("unknown Japanese block type"),
+        };
+        Ok(())
+    }
+    // Only synthetic heading numbers are moved. The author-supplied
+    // title is still the text at the heading's source site.
+    pub fn heading<'a>(&mut self, index: usize, text: &'a str) -> &'a str {
+        if let Some(b) = self.blocks.get_mut(&index)
+            && !b.starred
+            && let Some((number, title)) = text.split_once('　')
+            && number.len() <= 32
+            && number
+                .strip_prefix("付録")
+                .unwrap_or(number)
+                .bytes()
+                .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase() || c == b'.')
+        {
+            b.number = number.into();
+            if b.role == Role::Chapter {
+                return title;
+            }
+        }
+        text
+    }
+    pub fn picture(&mut self, index: usize) {
+        if self.active() {
+            let b = self.blocks.entry(index).or_default();
+            if b.role == Role::Body {
+                b.role = Role::Picture;
+            }
+        }
+    }
+    pub fn apply(
+        mut self,
+        book: Option<&mut Book>,
+        paragraphs: &mut [Paragraph],
+        roman: bool,
+        fonts: super::SlideFonts,
+        lookup: impl Fn(&str) -> Option<usize>,
+    ) -> Result<(), String> {
+        let Some(mut js) = self.style.take() else {
+            return Ok(());
+        };
+        if !self.open_lines.is_empty() || !self.pairs.is_empty() {
+            return Err("unclosed layout span".into());
+        }
+        js.roman = roman;
+        let extra = fonts.extra;
+        js.extra = extra;
+        js.ipa &= fonts.ipa;
+        js.links = js.names.iter().map(|name| lookup(name)).collect();
+        let book = book.ok_or("missing paper settings")?;
+        js.validate(book)
+            .map_err(|_| "invalid Japanese page dimensions")?;
+        book.settings.margin_y = js.top;
+        book.settings.margin_x = js.left;
+        book.settings.size = js.zw;
+        book.settings.leading = js.leading;
+        if js.columns {
+            book.columns = Some(super::book::Columns {
+                start: 0,
+                gutter: js.gutter,
+                before: 0,
+            });
+        }
+        folios::prepare(&self.blocks, paragraphs);
+        let mut last = None;
+        let mut cover = false;
+        let mut current_size = 10;
+        let mut counter = 0;
+        let mut parskip = js.parskip;
+        for (i, p) in paragraphs.iter_mut().enumerate() {
+            let mut b = self.blocks.remove(&i).unwrap_or_default();
+            if let Some((size, gap)) = b.body_change {
+                current_size = size;
+                parskip = if gap == 0 {
+                    js.parskip
+                } else {
+                    (gap - 1) as f32 / 1000.
+                };
+            }
+            if b.proof.is_some() && b.role == Role::Body {
+                b.role = Role::Statement;
+            }
+            b.size = current_size;
+            b.parskip = parskip;
+            b.enabled = true;
+            b.italic = fonts.italic;
+            b.ink_metrics = js.bx_xe || js.xe > 0;
+            b.xe = js.xe > 0;
+            if p.display_math && b.cell.is_none() {
+                b.role = Role::Display;
+                if p.end_label.is_some() && roman {
+                    b.tag_zw = js.zw / js.em;
+                    b.tag = Some(if js.sans_label {
+                        (if extra { 9 } else { 2 }, js.em * 0.9, js.link)
+                    } else if js.xe == 0 {
+                        let ratio = relative_size(b.size).0;
+                        let pt = js.em * ratio;
+                        let design = if js.fixed_design { 10. * ratio } else { pt };
+                        let face = if b.size < 8 {
+                            6
+                        } else if b.size == 8 {
+                            4
+                        } else if extra && b.size == 9 {
+                            13
+                        } else if extra && design >= 16. {
+                            16
+                        } else if extra && design >= 11.5 {
+                            12
+                        } else {
+                            2
+                        };
+                        (face, pt, [0; 3])
+                    } else {
+                        (2, js.em, [0; 3])
+                    });
+                }
+            }
+            if p.block.before >= (book.settings.height.floor() as u32).min(800)
+                || matches!(b.role, Role::Unit | Role::Chapter) && !b.first_unit
+            {
+                b.new_page = true;
+            }
+            if b.role == Role::Title {
+                cover = js.cover;
+                b.new_page = i > 0;
+                b.clear_page = true;
+            }
+            if js.columns
+                && matches!(
+                    b.role,
+                    Role::Title
+                        | Role::Subtitle
+                        | Role::Author
+                        | Role::Date
+                        | Role::SummaryTitle
+                        | Role::Summary
+                        | Role::Chapter
+                )
+            {
+                p.full_width = true;
+            }
+            if cover
+                && !matches!(
+                    b.role,
+                    Role::Title | Role::Subtitle | Role::Author | Role::Date
+                )
+            {
+                b.new_page = true;
+                b.clear_page = true;
+                cover = false;
+            }
+            if matches!(b.role, Role::Body | Role::SummaryColumn) && p.block.indent > 0 {
+                let flush = !b.new_par
+                    && b.after_proof.is_none()
+                    && matches!(last, Some(Role::Display | Role::Entry | Role::Summary))
+                    || (js.xe > 0 || js.english)
+                        && matches!(
+                            last,
+                            Some(Role::Section | Role::Subsection | Role::SmallSection)
+                        );
+                // jsclasses resets parindent to 1zw at a font-size change.
+                // The opening group can close before the paragraph ends.
+                let initial = p
+                    .runs
+                    .first()
+                    .and_then(|r| r.size)
+                    .filter(|&n| n != js.unit)
+                    .map_or(b.size, |n| n as u8);
+                b.indent = Some(if b.noindent || flush {
+                    0.
+                } else if js.xe == 0 && initial != 10 {
+                    js.zw * relative_size(initial).0
+                } else {
+                    js.indent
+                });
+            }
+            if b.role == Role::Summary {
+                b.size = 9;
+                b.side = Some((if js.columns { 2. } else { 3. } * js.zw).min(js.width * 0.2));
+                b.indent = Some(0.9 * js.zw);
+            }
+            if b.role == Role::SummaryTitle {
+                b.size = 9;
+                p.block.indent = 0;
+                p.block.align = Alignment::Center;
+                p.keep_next = true;
+            }
+            if let Some(n) = b.label.as_ref() {
+                b.size = n.size;
+                b.indent = None;
+                p.block.indent = 0;
+                p.block.align = Alignment::Left;
+            }
+            if let Some(c) = b.cell {
+                c.apply(p, &mut b);
+            }
+            if let Some(item) = b.item.as_mut() {
+                if item.left > js.width * 0.5 {
+                    return Err("list margin outside page".into());
+                }
+                let em = js.em
+                    * if js.xe > 0 {
+                        js.article_size(current_size as u32)
+                    } else {
+                        f32::from(current_size) / 10.
+                    };
+                item.number(&mut counter, em);
+                p.item = None;
+                b.side = Some(item.left);
+                b.left_only = true;
+                p.block.indent = 0;
+                p.block.align = Alignment::Justify;
+            } else {
+                counter = 0;
+            }
+            if b.role == Role::Quote {
+                b.side = Some((3. * js.zw).min(js.width * 0.2));
+                b.left_only = true;
+                p.block.indent = 0;
+            }
+            if b.centered && b.role == Role::Body {
+                p.block.indent = 0;
+                b.indent = None;
+                p.block.align = Alignment::Center;
+            }
+            if matches!(b.role, Role::Center | Role::Headline) {
+                p.block.indent = 0;
+                p.block.align = Alignment::Center;
+            }
+            if b.role == Role::Caption {
+                p.block.indent = 0;
+                p.block.align = Alignment::Center;
+                b.side = Some(js.width * 0.0628);
+                b.size = 9;
+            }
+            if b.role == Role::Statement {
+                p.block.indent = 0;
+                b.indent = None;
+            }
+            if b.role == Role::Index {
+                p.block.indent = 0;
+                b.indent = None;
+                p.block.align = Alignment::Left;
+            }
+            if b.role == Role::Box {
+                b.side = Some(7. * 72. / 72.27);
+                p.keep_whole = true;
+            }
+            if matches!(
+                b.role,
+                Role::Title
+                    | Role::Subtitle
+                    | Role::Author
+                    | Role::Date
+                    | Role::Chapter
+                    | Role::Section
+                    | Role::Subsection
+                    | Role::SmallSection
+                    | Role::Sub
+                    | Role::Claim
+                    | Role::Unit
+                    | Role::Headline
+            ) {
+                p.keep_whole = true;
+                p.block.indent = 0;
+                if !matches!(
+                    b.role,
+                    Role::Title | Role::Subtitle | Role::Author | Role::Date | Role::Headline
+                ) {
+                    p.block.align = Alignment::Left;
+                }
+            }
+            p.composition = b;
+            js.style(p, roman);
+            last = Some(p.composition.role);
+        }
+        book.composition = Some(js);
+        Ok(())
+    }
+}
+
+const PT: f32 = 72. / 72.27;
+
+fn relative_size(n: u8) -> (f32, f32) {
+    match n {
+        6 => (0.5, 6.),
+        7 => (0.7, 8.),
+        8 => (0.8, 11.),
+        9 => (0.9, 13.),
+        10 => (1., 16.),
+        12 => (1.2, 17.),
+        14 => (1.44, 21.),
+        17 => (1.728, 25.),
+        20 => (2.074, 28.),
+        22 => (2.488, 33.),
+        30 => (3., 40.),
+        _ => (f32::from(n) / 10., f32::from(n) * 1.45),
+    }
+}
+impl PageStyle {
+    // Standard classes' size10, size11 and size12 file tables. These
+    // sizes change discretely, independently of the document's em.
+    fn article_size(&self, n: u32) -> f32 {
+        let triple = match n {
+            6 => [5., 6., 6.],
+            7 => [7., 8., 8.],
+            8 => [8., 9., 10.],
+            9 => [9., 10., 10.95],
+            10 => [10., 10.95, 12.],
+            12 => [12., 12., 14.4],
+            14 => [14.4, 14.4, 17.28],
+            17 => [17.28, 17.28, 20.74],
+            20 => [20.74, 20.74, 24.88],
+            22 => [24.88; 3],
+            _ => return n as f32 / self.unit,
+        };
+        triple[usize::from(self.xe - 10)] * PT / self.em
+    }
+    fn article_pitch(&self, role: Role) -> f32 {
+        use Role::*;
+        PT * match role {
+            Title | Subtitle => {
+                if self.xe == 12 {
+                    25.
+                } else {
+                    22.
+                }
+            }
+            Author | Date | Subsection => {
+                if self.xe == 12 {
+                    18.
+                } else {
+                    14.
+                }
+            }
+            Section => {
+                if self.xe == 12 {
+                    22.
+                } else {
+                    18.
+                }
+            }
+            _ => return self.leading,
+        }
+    }
+    fn style(&self, p: &mut Paragraph, roman: bool) {
+        use Role::*;
+        let role = p.composition.role;
+        let body = matches!(
+            role,
+            Body | Entry
+                | Cell
+                | Node
+                | Index
+                | Claim
+                | Statement
+                | Caption
+                | Display
+                | Center
+                | Sub
+                | Box
+                | Abstract
+                | SummaryTitle
+                | Summary
+                | SummaryColumn
+        );
+        let n = if body { p.composition.size } else { 10 };
+        let (factor, _) = relative_size(n);
+        let baseline_size = if role == Body {
+            p.composition.end_size.unwrap_or(n)
+        } else {
+            n
+        };
+        let baselines = relative_size(baseline_size).1;
+        let body_pitch = if baseline_size == 10 || self.columns && baseline_size == 12 {
+            self.leading
+        } else {
+            self.leading * baselines / 16.
+        };
+        let first_size = p.runs.first().and_then(|r| r.size);
+        let small_subtitle = role == Subtitle && first_size == Some(12.);
+        let front = p.composition.front;
+        if matches!(role, Title | Subtitle | Author | Date) {
+            p.english = None;
+        }
+        let factor = if self.xe > 0 {
+            self.article_size(match role {
+                Subtitle if small_subtitle => 12,
+                Title | Subtitle => 17,
+                Author | Date | Subsection => 12,
+                Section => 14,
+                _ => n as u32,
+            })
+        } else if let Some((size, _)) = front {
+            relative_size(size).0
+        } else {
+            match role {
+                Section if self.columns => 1.2,
+                Subsection if self.columns => 1.,
+                Subtitle if small_subtitle => 1.2,
+                Title | Subtitle => 1.728,
+                Author | Date | Subsection => 1.2,
+                Section => 1.44,
+                Chapter => 2.488,
+                Unit => self.title / self.zw,
+                Headline => 1.728,
+                _ => factor,
+            }
+        };
+        let pitch = if self.xe > 0 && role == Cell && n == 9 {
+            PT * [11., 12., 13.6][usize::from(self.xe - 10)]
+        } else if self.xe > 0 {
+            self.article_pitch(role)
+        } else if let Some((_, line)) = front {
+            self.cv
+                * if self.columns && line == 12 {
+                    1.
+                } else {
+                    relative_size(line).1 / 16.
+                }
+        } else {
+            match role {
+                // Only the three text sizes with distinct narrow
+                // baselines change pitch in jsclasses' everydisplay.
+                Display => match n {
+                    8 => self.leading * 9.5 / 16.,
+                    9 => self.leading * 11. / 16.,
+                    10 => self.leading * 12. / 16.,
+                    _ => body_pitch,
+                },
+                Center
+                    if p.runs.first().is_some_and(|r| r.size == Some(12.))
+                        && p.composition.gap > 0 =>
+                {
+                    self.leading * 17. / 16.
+                }
+                Quote => match p.runs.first().and_then(|r| r.size).unwrap_or(self.unit) as u32 {
+                    9 => self.leading * 13. / 16.,
+                    8 => self.leading * 11. / 16.,
+                    _ => self.leading,
+                },
+                Title | Subtitle | Headline => self.cv * 25. / 16.,
+                // jsclasses selects a sized baseline for the heading.
+                // baselinestretch changes it, but the class's Cvs is fixed.
+                Section | Subsection | SmallSection if self.columns => self.leading,
+                Section => self.leading * 21. / 16.,
+                Subsection => self.leading * 17. / 16.,
+                Author | Date if self.columns => self.cv,
+                Author | Date => self.cv * 17. / 16.,
+                Chapter => self.cv * 36. / 16.,
+                _ => body_pitch,
+            }
+        };
+        let small = n == 9 || role == Quote && p.runs.first().is_some_and(|r| r.size == Some(9.));
+        p.composition.quad = self.em
+            * if small {
+                0.9 * 1.027771
+            } else if role == Headline {
+                1.728 * 1.125
+            } else if matches!(role, Section | Subsection) && factor > 1. {
+                factor * 0.9791565
+            } else if matches!(role, Title | Author | Date) {
+                factor
+            } else {
+                1.
+            };
+        if p.composition.author_columns {
+            p.composition.quad = self.em;
+        }
+        let table_scale = p.composition.cell.map_or(1., table::Cell::scale);
+        p.composition.quad *= table_scale;
+        p.line_pitch = NonZeroU32::new((pitch * table_scale * 1000.).round() as u32);
+        if matches!(role, Rule | Picture) {
+            return;
+        }
+        let old = std::mem::take(&mut p.runs);
+        let mut index = vec![];
+        for (i, r) in old.iter().enumerate() {
+            index.push(p.runs.len());
+            let n = r.size.unwrap_or(self.unit);
+            let ratio = if role == Index {
+                factor
+            } else if matches!(
+                role,
+                Body | Entry
+                    | Cell
+                    | Node
+                    | Center
+                    | Quote
+                    | Box
+                    | Display
+                    | Abstract
+                    | SummaryColumn
+                    | Summary
+                    | Sub
+                    | Claim
+                    | Statement
+                    | Caption
+            ) && n != self.unit
+            {
+                if self.xe > 0 {
+                    self.article_size(n as u32)
+                } else {
+                    relative_size(n as u8).0
+                }
+            } else {
+                factor
+            };
+            // A resized tabular is a scaled TeX box. Select the same design
+            // fonts it used before scaling the advances and rule positions.
+            let design = if self.fixed_design {
+                10. * ratio
+            } else {
+                self.em * ratio
+            };
+            let pt = self.em * ratio * table_scale;
+            let ja = self.zw * ratio * table_scale;
+            if !matches!(r.content, Content::Text) {
+                // A TeX quad is the size-dependent Roman font's quad.
+                let quad = if matches!(role, Sub | Claim) {
+                    1.100006
+                } else if ratio == 0.9 {
+                    1.027771
+                } else if ratio >= 1.2 {
+                    0.9791565
+                } else {
+                    1.
+                };
+                let face = if roman && matches!(r.content, Content::Page(_)) {
+                    if self.extra && role == Index {
+                        if ratio == 0.9 { 9 } else { 10 }
+                    } else if self.extra && matches!(role, Claim | Sub) {
+                        7
+                    } else if ratio < 0.8 {
+                        6
+                    } else if ratio < 0.9 {
+                        4
+                    } else {
+                        2
+                    }
+                } else {
+                    r.face
+                };
+                p.runs.push(Run {
+                    face,
+                    size: Some(if matches!(r.content, Content::Glue(_)) {
+                        pt * quad
+                    } else {
+                        pt
+                    }),
+                    ..*r
+                });
+                continue;
+            }
+            let next = old.get(i + 1);
+            let end = next.map_or(p.text.len(), |next| next.start);
+            if r.face == 2 && next.is_none_or(|n| n.face != 2) {
+                // Japanese and Western letters may alternate within a single
+                // emphasis. A change of script does not end the italic group.
+                p.composition.italic_ends.push(end);
+            }
+            let mut last = None;
+            for (offset, c) in p.text[r.start..end].char_indices() {
+                let byte = r.start + offset;
+                if c == '　'
+                    && !p.composition.number.is_empty()
+                    && byte == p.composition.number.len()
+                {
+                    // The heading separator is a Latin quad. U+3000 has
+                    // the same byte span, but its advance is one Japanese em.
+                    let quad = match role {
+                        Unit if p.composition.first_unit => 1.125,
+                        Unit => 1.100006,
+                        Section | Subsection if !self.modern && factor > 1. => 0.9791565,
+                        _ => 1.,
+                    };
+                    p.runs.push(Run {
+                        start: byte,
+                        face: 0,
+                        size: Some(pt * quad),
+                        content: Content::Text,
+                    });
+                    last = None;
+                    continue;
+                }
+                let western = roman
+                    && (c.is_ascii_graphic() || c == ' ' || self.xe > 0 && c == '§')
+                    && c != '\\';
+                let bold = matches!(
+                    role,
+                    Section
+                        | Subsection
+                        | SmallSection
+                        | SummaryTitle
+                        | Chapter
+                        | Sub
+                        | Claim
+                        | Unit
+                        | Headline
+                ) || (role != Title && r.face == 1);
+                let id = if western {
+                    if self.extra {
+                        match role {
+                            Index if ratio == 0.9 => 9,
+                            Index => 10,
+                            Section | Subsection if self.xe > 0 => 15,
+                            Headline => 15,
+                            Unit if p.composition.first_unit => 15,
+                            Unit | Sub | Claim => 7,
+                            Subsection if self.columns => 10,
+                            Section | Subsection => 8,
+                            SmallSection => 10,
+                            _ if r.face == 2 && p.composition.italic.is_some() => {
+                                // cmti7..12 use the optical size before magnification.
+                                let offset =
+                                    [7.5, 8.5, 9.5, 11.5].partition_point(|x| design >= *x);
+                                p.composition.italic.unwrap() + offset
+                            }
+                            _ if r.face == 10 || r.face == 9 && self.sans_label => {
+                                if pt < 9.5 {
+                                    9
+                                } else {
+                                    10
+                                }
+                            }
+                            _ if self.xe > 0 && !bold && (8.5..9.5).contains(&pt) => 13,
+                            _ if self.xe > 0 && !bold && (7.5..8.5).contains(&pt) => 4,
+                            _ if ratio < 0.8 => 6,
+                            _ if bold => 3,
+                            _ if ratio < 0.9 => 4,
+                            _ if self.xe > 0 && pt >= 9.5 && pt < 11.5 => 2,
+                            _ if ratio < 1. => 13,
+                            _ if design >= 16. => 16,
+                            _ if design >= 11.5 => 12,
+                            _ => 2,
+                        }
+                    } else if bold {
+                        3
+                    } else {
+                        2
+                    }
+                } else if self.ipa {
+                    if bold || r.face == 10 { 18 } else { 17 }
+                } else if bold {
+                    1
+                } else {
+                    0
+                };
+                if last != Some(id) {
+                    p.runs.push(Run {
+                        start: r.start + offset,
+                        face: id,
+                        size: Some(if western { pt } else { ja }),
+                        ..*r
+                    });
+                    last = Some(id);
+                }
+            }
+        }
+        for slot in &mut p.slots {
+            slot.run = index[slot.run];
+        }
+        // A text link followed by a page slot is a single destination.
+        // Include its caption in the clickable range, stopping at the
+        // previous link or the start of the last coloured run.
+        let mut last = 0;
+        for (range, _) in &mut p.references {
+            if p.text[..range.start].ends_with("p.") && &p.text[range.clone()] == "\u{fffc}" {
+                if let Some(&(start, color)) =
+                    p.colors.iter().rev().find(|(i, _)| *i <= range.start - 2)
+                    && color == self.link
+                {
+                    range.start = start.max(last);
+                }
+            }
+            last = range.end;
+        }
+        if role == Claim {
+            p.colors.clear();
+            p.colors.push((0, self.link));
+        }
+        if p.composition.first_unit {
+            p.colors.clear();
+            p.colors.push((0, self.ink));
+        }
+        if matches!(
+            role,
+            Section | Subsection | SmallSection | Chapter | Title | Subtitle | Author | Date
+        ) {
+            p.colors.clear();
+        }
+    }
+}

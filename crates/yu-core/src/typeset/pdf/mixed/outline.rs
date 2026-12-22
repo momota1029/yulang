@@ -1,6 +1,8 @@
 //! Automatic page slots only grow. Deferred text can grow or shrink.
 //! Both kinds share the same page snapshot and paragraph reflow.
-use super::{Book, Error, Extent, Paragraph, Point, ReservationKind, Shaper, runs::Shaped};
+use super::{
+    Error, Extent, Paragraph, Point, ReservationKind, Shaper, japanese::Folios, runs::Shaped,
+};
 
 pub(super) struct Entry {
     pub index: usize,
@@ -22,7 +24,7 @@ impl Entry {
         p: &Paragraph,
         shaped: &Shaped,
         shapers: &[Shaper<'_, '_>],
-        book: &Book,
+        folios: &Folios<'_>,
         destinations: &[Option<(usize, Point)>],
     ) -> Result<bool, Error> {
         for (i, reservation) in p.slots.iter().enumerate() {
@@ -40,7 +42,7 @@ impl Entry {
                 .copied()
                 .flatten()
                 .ok_or(Error::Geometry)?;
-            let number = book.number(page).to_string();
+            let number = folios.label(page);
             let (_, used) = shapers[face].label(&number)?;
             if used > shaped.reserved[i].width {
                 self.widths.get_or_insert_with(|| shaped.reserved.clone())[i].width = used;

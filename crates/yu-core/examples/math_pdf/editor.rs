@@ -30,6 +30,12 @@ fn main() -> Result<(), String> {
 fn serve() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let name = args.next().ok_or("missing entry file")?;
+    let measure = name == "--measure-layout";
+    let name = if measure {
+        args.next().ok_or("missing entry file")?
+    } else {
+        name
+    };
     if matches!(
         name.as_str(),
         "--tex-draft" | "--tex-document" | "--check-map"
@@ -80,7 +86,18 @@ fn serve() -> Result<(), String> {
     for line in io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
         let mut bytes = Vec::new();
-        let response = connection.reply(&mut session, &line, &mut bytes);
+        let response = if measure {
+            yu_core::typeset::pdf::mixed::measurement::capture(|| {
+                let reply = connection.reply(&mut session, &line, &mut bytes);
+                if reply.get("error").is_some() {
+                    Err(reply.to_string())
+                } else {
+                    Ok(())
+                }
+            })?
+        } else {
+            connection.reply(&mut session, &line, &mut bytes)
+        };
         // Only an explicit export has a binary payload after the JSON line.
         writeln!(out, "{response}")
             .and_then(|_| out.write_all(&bytes))

@@ -10,6 +10,7 @@ pub struct Run(f32, f32, f32, f32, String);
 struct Line {
     runs: Vec<Run>,
     advance: f32,
+    turn: Option<(f32, f32, f32)>,
 }
 
 impl Line {
@@ -17,6 +18,15 @@ impl Line {
         if text.is_empty() || size <= 0. || width <= 0. {
             return;
         }
+        let (x, y) = if let Some((cx, cy, angle)) = self.turn {
+            let (s, c) = angle.sin_cos();
+            (
+                cx + (x - cx) * c - (y - cy) * s,
+                cy + (x - cx) * s + (y - cy) * c,
+            )
+        } else {
+            (x, y)
+        };
         // A run can use one horizontal scale only while its characters
         // have the same advance. Preserve kerning and gaps between boxes.
         if let Some(Run(left, baseline, em, total, value)) = self.runs.last_mut()
@@ -88,7 +98,10 @@ impl Edition {
                             Mark::Stroke(..) | Mark::Path(_) | Mark::Image(_) => {}
                         });
                 }
-                Draw::Rule(..) | Draw::Link(..) => {}
+                Draw::Turn(at, angle) => {
+                    layer.turn = (*angle != 0.).then_some((at.x, at.y, *angle))
+                }
+                Draw::Rule(..) | Draw::Link(..) | Draw::Path(..) => {}
             }
         }
         layer.runs

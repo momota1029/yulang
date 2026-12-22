@@ -50,7 +50,7 @@ fn validate(n: Element<'_>) -> Result<(), String> {
         "mi" | "mn" | "mo" | "mtext" => Some(0),
         "mfrac" | "mroot" | "msup" | "msub" | "mover" | "munder" => Some(2),
         "msubsup" | "munderover" => Some(3),
-        "mrow" | "msqrt" | "mtable" | "mtr" | "mtd" => None,
+        "mrow" | "menclose" | "msqrt" | "mtable" | "mtr" | "mtd" => None,
         _ => return Err(format!("unsupported MathML element <{tag}>")),
     };
     if let Some(count) = arity
@@ -58,9 +58,13 @@ fn validate(n: Element<'_>) -> Result<(), String> {
     {
         return Err(format!("expected {count} children in <{tag}>"));
     }
+    if tag == "mo" && (n.has_attribute("minsize") || n.has_attribute("maxsize")) {
+        return fixed_delimiter(n).map(|_| ());
+    }
     for attr in n.attributes() {
         match (tag, attr.name(), attr.value()) {
             ("mpadded", "data-yu", _) => (),
+            ("menclose", "notation", "updiagonalstrike") => (),
             ("mo", "form", "prefix")
             | ("mo", "movablelimits" | "stretchy", "true" | "false")
             | ("mo", "class", "brace" | "wide")
@@ -82,6 +86,34 @@ fn validate(n: Element<'_>) -> Result<(), String> {
     Ok(())
 }
 
+// Fixed delimiters are independent atoms. A matching pair must not
+// become a stretchy left/right group, even at the edges of an mrow.
+fn fixed_delimiter(n: Element<'_>) -> Tex {
+    let size = match n.attribute("minsize") {
+        Some("1.2em") => "big",
+        Some("1.8em") => "Big",
+        Some("2.4em") => "bigg",
+        Some("3em") => "Bigg",
+        _ => return Err("unsupported fixed delimiter size".into()),
+    };
+    if n.attributes().len() != 2 || n.attribute("minsize") != n.attribute("maxsize") {
+        return Err("expected matching minsize and maxsize".into());
+    }
+    let text = n.text().unwrap_or("");
+    let side = match text {
+        "(" | "[" | "{" | "⟨" | "⌊" | "⌈" => "l",
+        ")" | "]" | "}" | "⟩" | "⌋" | "⌉" => "r",
+        "|" | "‖" | "/" | "\\" | "↑" | "↓" | "↕" | "⇑" | "⇓" | "⇕" => "",
+        _ => return Err("expected a fixed delimiter".into()),
+    };
+    let symbol = if text == "\\" {
+        r"\backslash".to_owned()
+    } else {
+        symbols::token(n, text)?
+    };
+    Ok(format!("\\{size}{side}{symbol}"))
+}
+
 fn children(n: Element<'_>) -> Vec<Element<'_>> {
     n.children().filter(Node::is_element).collect()
 }
@@ -96,6 +128,7 @@ fn render(n: Element<'_>) -> Tex {
             }
             Ok(format!("\\mathscr{{{text}}}"))
         }
+        "mo" if n.has_attribute("minsize") => fixed_delimiter(n),
         "mi" | "mn" | "mo" => symbols::token(n, text),
         "mspace" => space(n).map(str::to_owned),
         "mtext" => Ok(format!("\\text{{{}}}", human_text(text)?)),
@@ -118,6 +151,9 @@ fn render(n: Element<'_>) -> Tex {
         }
         "mfrac" => row::fraction(n, "", false),
         "mtable" => row::matrix(n, "matrix", None),
+        "menclose" if n.attribute("notation") == Some("updiagonalstrike") => {
+            Ok(format!("\\not {}", row::sequence(&children(n))?))
+        }
         "msqrt" => Ok(format!("\\sqrt{{{}}}", row::sequence(&children(n))?)),
         "mroot" => {
             let parts = children(n);
@@ -152,3 +188,40 @@ fn human_text(text: &str) -> Tex {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn fixed_delimiters_keep_both_size_and_direction() {
+    let pair = |size: &str| {
+        format!(
+            "<mo minsize='{size}' maxsize='{size}'>(</mo><mi>x</mi><mo minsize='{size}' maxsize='{size}'>)</mo>"
+        )
+    };
+    for (size, name) in [
+        ("1.2em", "big"),
+        ("1.8em", "Big"),
+        ("2.4em", "bigg"),
+        ("3em", "Bigg"),
+    ] {
+        assert_eq!(
+            formula(&pair(size)).unwrap(),
+            format!("\\{name}l( x \\{name}r)")
+        );
+    }
+    assert_eq!(
+        formula("<mo minsize='1.2em' maxsize='1.2em'>{</mo>").unwrap(),
+        r"\bigl\{"
+    );
+    assert_eq!(
+        formula("<mo minsize='1.2em' maxsize='1.2em'>\\</mo>").unwrap(),
+        r"\big\backslash"
+    );
+    for xml in [
+        pair("2em"),
+        pair("1.2em").replace("maxsize='1.2em'", ""),
+        pair("1.2em").replace("maxsize='1.2em'", "maxsize='3em'"),
+        pair("1.2em").replace(">(<", ">a<"),
+        pair("1.2em").replace("minsize", "style"),
+    ] {
+        assert!(formula(&xml).is_err());
+    }
+}

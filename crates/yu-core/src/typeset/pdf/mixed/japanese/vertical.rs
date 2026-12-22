@@ -1,0 +1,884 @@
+//! A vertical list of TeX-like line boxes. Adjacent text uses a baseline
+//! skip and only falls back to lineskip for tall material. A rule resets
+//! prevdepth, hence the following line starts at its natural height.
+//! The first line of each sheet uses topskip. No painted page translations.
+use super::super::columns::Region;
+use super::super::{runs::Shaped, typeset};
+use super::PT;
+use super::{Error, NonZeroU32, PageStyle, Paragraph, Role, Row};
+use Role::*;
+
+fn mp(pt: f32) -> u64 {
+    (pt * 1000.).round() as u64
+}
+
+impl PageStyle {
+    pub(in super::super) fn blank_before(&self, index: usize, p: &Paragraph) -> bool {
+        let b = &p.composition;
+        if matches!(b.matter, Some(super::Matter::Front | super::Matter::Main)) {
+            return index % 2 != 0 && self.even != self.left;
+        }
+        self.open != 0
+            && index % 2 + 1 != self.open as usize
+            && (b.role == Chapter || b.matter.is_some())
+    }
+
+    // jsclasses always builds the [t] author tabular, even for an empty
+    // author. Without a date there is no date baseline and the skip before
+    // it wins over the closing center's half-Cvs glue. Keep the actual
+    // tabular depth for the next line or the enclosing two-column vbox.
+    pub(super) fn undated_title(&self, last: Role) -> Option<(f32, f32)> {
+        if self.xe > 0 || !matches!(last, Title | Subtitle | Author) {
+            return None;
+        }
+        let pitch = if self.columns {
+            self.cv
+        } else {
+            self.cv * 17. / 16.
+        };
+        let (author, date) = if self.cover { (3., 1.5) } else { (1.5, 1.) };
+        let gap = (date * self.em - 0.5 * self.cv).max(0.);
+        Some(if last == Author {
+            (gap, 0.3 * pitch)
+        } else {
+            (gap + author * self.em + pitch, 0.)
+        })
+    }
+
+    pub(super) fn top_line(&self, r: &Row, ps: &[Paragraph], end: &Row) -> u64 {
+        let p = &ps[r.paragraph];
+        let em = self.em;
+        if r.table.as_ref().is_some_and(|t| t.label.is_some()) {
+            // PGF uses the bottom of the whole picture as its baseline.
+            // We place rows relative to the first label, which can be
+            // much closer to the upper edge than the normal topskip.
+            let skip = if p.composition.float_start {
+                0
+            } else {
+                mp(self.top_skip).saturating_sub(r.up + r.down)
+            };
+            return r.up + skip;
+        }
+        if r.table.as_ref().is_some_and(|t| t.parallel.is_some()) {
+            return r.up.max(mp(self.top_skip));
+        }
+        if let Some(t) = r.table.as_deref()
+            && t.height > 0
+            && p.composition.role == Cell
+        {
+            // A tabular is one vertically centered box. Topskip applies
+            // to the baseline of the whole box, not its first row.
+            let scale = p.composition.cell.map_or(1., super::table::Cell::scale);
+            let axis = self.em * super::relative_size(p.composition.size).0 * scale * 0.25;
+            let skip = if p.composition.float_start {
+                0
+            } else {
+                mp(self.top_skip).saturating_sub(t.height / 2 + mp(axis))
+            };
+            return r.up + skip;
+        }
+        let extra = match p.composition.role {
+            // Titlepage starts with an empty box, vfil, a 60pt skip
+            // and the title baseline. The remaining space is shared
+            // between vfil, the two stretches at the foot and raggedbottom.
+            Title if self.cover => {
+                let title = self.top_skip + 8.5 * em;
+                let tail = self
+                    .undated_title(ps[end.paragraph].composition.role)
+                    .map_or(0., |(gap, _)| gap);
+                let occupied =
+                    title + (end.baseline - r.baseline) as f32 / 1000. + 1.5 * self.cv + tail;
+                title + (self.height - occupied).max(0.) / 3.0001
+            }
+            Section if self.columns => self.top_skip + 0.6 * self.cv,
+            Subsection | SmallSection if self.columns => self.top_skip,
+            Section | Subsection | SmallSection
+                if self.xe == 0 && (!self.custom || r.paragraph == 0 || p.composition.new_page) =>
+            {
+                // jsclasses starts with a null box and cancels one normal
+                // baseline before adding Cvs and the heading baseline.
+                self.top_skip + self.cv - self.leading
+                    + p.line_pitch
+                        .map_or(self.leading, |n| n.get() as f32 / 1000.)
+            }
+            Body if self.xe == 0 && p.composition.runin && r.glyphs.start == 0 => {
+                self.top_skip + self.cv * 0.5
+            }
+            Title if self.xe > 0 => self.top_skip + 2. * em + self.article_pitch(Title),
+            Title if self.columns => 4.5 * em,
+            Title => self.top_skip + 4.5 * em,
+            // In the double-column float no initial topskip precedes
+            // the chapter number. Its Japanese box supplies the ascent.
+            Chapter if self.columns => {
+                2. * self.cv
+                    + if p.composition.starred {
+                        self.zw * 2.488 * 0.88
+                    } else {
+                        self.zw * 2.074 * 0.88 + self.cv + 3.3 * em
+                    }
+            }
+            Chapter => {
+                self.top_skip
+                    + 2. * self.cv
+                    + if p.composition.starred {
+                        // jsclasses sets the Huge baseline to 33 TeX points.
+                        3.3 * em
+                    } else {
+                        2. * self.cv + 4.5 * em
+                    }
+            }
+            _ => self.top_skip,
+        };
+        r.up.max(mp(extra))
+    }
+
+    pub(super) fn chain(
+        &self,
+        rows: &mut [Row],
+        ps: &[Paragraph],
+        shaped: &[Shaped],
+        capacity: u64,
+        page: bool,
+    ) -> Result<Vec<usize>, Error> {
+        let mut notes = 0u64;
+        let mut breaks = vec![];
+
+        let em = self.em;
+        let mut after_display = 0.;
+        let mut after_figure = 0.;
+        let mut pre_float_depth = 0;
+        for i in 0..rows.len() {
+            let (rest, t) = rows.split_at_mut(i);
+            let (r, tail) = t.split_first_mut().unwrap();
+            notes = notes.checked_add(r.extra).ok_or(Error::Overflow)?;
+            if page {
+                r.extra = notes;
+            }
+            let p = &ps[r.paragraph];
+            let role = p.composition.role;
+            if role == Box && page && r.table.is_none() {
+                if rest.last().is_none_or(|prev| prev.paragraph != r.paragraph) {
+                    r.up += mp(p.composition.side.unwrap_or(0.));
+                }
+                if tail
+                    .first()
+                    .is_none_or(|next| next.paragraph != r.paragraph)
+                {
+                    r.down += mp(p.composition.side.unwrap_or(0.));
+                }
+            }
+            if let Some((_, size, _)) = p.composition.tag
+                && self.xe == 0
+                && !self.sans_label
+            {
+                // The parentheses of the equation number can be taller
+                // than the formula itself.
+                r.up = r.up.max(mp(0.75 * size));
+                r.down = r.down.max(mp(0.25 * size));
+            }
+            if p.composition.qed.is_some() && p.composition.tag.is_some() {
+                // The equation number occupies the right margin.
+                // amsthm lowers the box by one display baseline.
+                r.down = r
+                    .down
+                    .max(u64::from(p.line_pitch.map_or(1, NonZeroU32::get)));
+            }
+            if r.up + r.down > capacity {
+                return Err(typeset::Error::NoPagination.into());
+            }
+            let Some(prev) = rest.last() else {
+                continue;
+            };
+            if r.table.as_ref().is_some_and(|t| t.continuation) {
+                r.baseline = prev.baseline;
+                r.locked = true;
+                continue;
+            }
+            let before = ps[prev.paragraph].composition.role;
+            let first = prev.paragraph != r.paragraph;
+            if first && p.composition.new_page {
+                breaks.push(i);
+                r.locked = false;
+            }
+            // The paragraph immediately before displayed math carries
+            // TeX's predisplaypenalty of 10000. A break there would
+            // strand the introduction with no equation.
+            else if first
+                && (self.xe > 0 || !self.custom)
+                && role == Display
+                && matches!(before, Body | Statement | Entry)
+            {
+                r.locked = true;
+            } else if first
+                && (role == Rule
+                    || matches!(
+                        before,
+                        Unit | Rule | Chapter | Section | Subsection | Sub | Claim | SmallSection
+                    ))
+            {
+                r.locked =
+                    !(role == Rule && prev.table.as_ref().is_some_and(|t| t.parallel.is_some()));
+            }
+            let extent = prev.down + r.up;
+            let clearance = extent + mp(if self.xe > 0 { PT } else { 0.1 * em });
+            let pitch = u64::from(p.line_pitch.map_or(1, NonZeroU32::get));
+            let mut step = if self.xe == 0 {
+                pitch.max(clearance)
+            } else if extent > pitch {
+                clearance
+            } else {
+                pitch
+            };
+            if first {
+                let parskip = p.composition.parskip;
+                let mut v = parskip;
+                if role == Rule {
+                    step = extent;
+                    v = if p.composition.bare_rule {
+                        0.
+                    } else if ps[prev.paragraph].composition.short_rule || p.composition.gap != 0 {
+                        self.rule_only
+                    } else {
+                        self.rule_before
+                    };
+                } else if before == Rule && role != Display {
+                    step = extent;
+                    if !ps[prev.paragraph].composition.bare_rule {
+                        v += self.rule_after;
+                    }
+                } else if role == Display {
+                    let g = &shaped[prev.paragraph].glyphs;
+                    let end = prev.inset
+                        + (g.position(prev.glyphs.end) - g.position(prev.glyphs.start)) as f32;
+                    // In vertical mode TeX first starts a paragraph,
+                    // then adds an empty line before the display. Its
+                    // depth is zero even for a very tall formula.
+                    let empty = self.xe == 0
+                        && !p.composition.ams_row
+                        && (p.composition.new_par
+                            || matches!(
+                                before,
+                                Rule | Sub | Claim | Section | Subsection | SmallSection
+                            ));
+                    // TeX adds two quads of the text font to the
+                    // preceding line before selecting short skips.
+                    let size = ps[prev.paragraph].composition.size;
+                    let quad = if self.xe == 0 && before == Body {
+                        em * super::relative_size(size).0
+                    } else {
+                        em
+                    };
+                    // Consecutive displays start with no preceding text.
+                    // TeX keeps the previous below skip and chooses a new
+                    // above skip. Rows in one AMS alignment share both.
+                    let consecutive = before == Display && !p.composition.ams_row;
+                    let below = if consecutive { after_display } else { 0. };
+                    let short = !p.composition.ams_first
+                        && (empty || consecutive || end + 2000. * quad / self.zw <= r.inset);
+                    let compact = match (self.xe, p.composition.size) {
+                        (0, 9) => Some(0.9 * em),
+                        (0, 8) => Some(0.6 * em),
+                        _ => None,
+                    };
+                    if !p.composition.ams_row {
+                        after_display =
+                            compact.unwrap_or(if short { self.below_short } else { self.below });
+                    }
+                    v = if p.composition.ams_row {
+                        self.jot
+                    } else if let Some(skip) = compact {
+                        if short { 0. } else { skip }
+                    } else if p.composition.ams_first {
+                        self.above
+                    } else if short {
+                        self.above_short
+                    } else {
+                        self.above
+                    };
+                    v += below;
+                    if empty {
+                        let line = mp(0.1 * em);
+                        let heading = if before == Rule {
+                            // A vertical rule sets TeX's prevdepth to
+                            // ignore_depth. The empty box has no height.
+                            if !ps[prev.paragraph].composition.bare_rule {
+                                v += self.rule_after;
+                            }
+                            0
+                        } else {
+                            mp(self.leading).max(prev.down + line)
+                        };
+                        step = heading + pitch.max(r.up + line);
+                        v += parskip;
+                    }
+                } else if before == Display {
+                    v = after_display;
+                    if role == Body && p.composition.new_par {
+                        v += parskip;
+                    }
+                }
+                if matches!(role, Center | Quote | Headline) {
+                    if matches!(before, Center | Headline) {
+                        v = if role == Quote {
+                            self.cv * 0.5 + parskip
+                        } else if p.composition.gap == 0 {
+                            0.
+                        } else {
+                            parskip
+                        };
+                    } else {
+                        v += self.cv * 0.5;
+                    }
+                } else if matches!(before, Center | Quote | Headline) {
+                    v += self.cv * 0.5;
+                }
+                if role == Picture {
+                    // center is a trivlist. Its vertical glue follows
+                    // addvspace, taking the maximum with a preceding display.
+                    v = if before == Display {
+                        v.max(0.8 * em)
+                    } else {
+                        v + 0.8 * em
+                    };
+                } else if before == Picture {
+                    // The paragraph following the list already paid parskip.
+                    v = 0.8 * em;
+                }
+                if role == Unit && p.composition.first_unit && before == Quote {
+                    v += 0.5 * em;
+                }
+                let scale = if p.composition.size == 9 { 0.9 } else { 1. };
+                if matches!(role, Sub | Claim) {
+                    v = if before == Display {
+                        // A heading starts a real paragraph after addvspace.
+                        v.max(self.sub_before * scale) + parskip
+                    } else {
+                        v + self.sub_before * scale
+                    };
+                }
+                if matches!(before, Sub | Claim) {
+                    v += self.sub_after * scale;
+                }
+                if role == Box || before == Box {
+                    v += 0.3 * em;
+                }
+                if matches!(role, Section | Subsection | SmallSection) {
+                    if !matches!(before, Section | Subsection | SmallSection) {
+                        v += if !self.columns {
+                            self.cv
+                        } else if role == Section {
+                            0.6 * self.cv
+                        } else {
+                            0.
+                        };
+                    }
+                    // The list's ending glue precedes the null box in
+                    // jsclasses' startsection. It survives addvspace.
+                    if self.xe == 0 && !self.columns {
+                        if p.composition.after_statement {
+                            v += self.cv * 0.5;
+                        } else if let Some(skip) = p.composition.after_proof {
+                            v += skip as f32 / 1000.;
+                        }
+                    }
+                    if matches!(before, Title | Subtitle | Author | Date) && !self.columns {
+                        v = 2.3 * em + self.cv;
+                    }
+                }
+                if self.columns {
+                    if before == Section {
+                        v += 0.4 * self.cv;
+                    }
+                } else {
+                    if matches!(before, Section | Subsection) {
+                        v += 0.5 * self.cv;
+                    }
+                    if p.composition.runin && !matches!(before, Section | Subsection | SmallSection)
+                    {
+                        v += if self.xe > 0 {
+                            3.25 * 0.431 * em
+                        } else {
+                            0.5 * self.cv
+                        };
+                    }
+                }
+                if role == SummaryTitle && matches!(before, Title | Subtitle | Author | Date) {
+                    if self.columns {
+                        step = extent + mp(0.1 * em);
+                    }
+                    v = 2.3 * em;
+                }
+                if before == SummaryTitle && role == Summary {
+                    // center terminates with half a Cvs. The heading
+                    // inserts -.5em in the optical 9 pt Roman font.
+                    v = 0.5 * self.cv - 0.45 * em * 1.027771;
+                }
+                if before == Chapter {
+                    v = 3. * self.cv;
+                }
+                if role == Subtitle {
+                    v = 0.;
+                }
+                if role == Author && matches!(before, Title | Subtitle) {
+                    v = if self.cover { 3. * em } else { 1.5 * em };
+                }
+                if role == Date && matches!(before, Title | Subtitle) {
+                    v = if self.cover { 6.2 * em } else { 4.1 * em };
+                }
+                if role == Date && before == Author {
+                    v = if self.cover {
+                        1.5 * em
+                    } else if self.columns {
+                        em
+                    } else {
+                        0.9 * em
+                    };
+                }
+                if role == Date
+                    && before == Author
+                    && !self.cover
+                    && self.xe == 0
+                    && prev.paragraph > 0
+                    && ps[prev.paragraph - 1].composition.role == Author
+                {
+                    // The [t] tabular's depth contains all but the first row.
+                    // With multiple rows TeX falls back to lineskip.
+                    step = mp(0.30 * self.cv * (if self.columns { 1. } else { 17. / 16. })
+                        + 0.1 * em
+                        + 0.88 * 1.2 * self.zw);
+                    v = em;
+                }
+                if matches!(before, Author | Title | Subtitle | Date) && role == Body {
+                    v += 2.3 * em;
+                }
+                if !self.cover
+                    && !matches!(role, Title | Subtitle | Author | Date)
+                    && (!self.columns || role == SummaryTitle)
+                    && let Some((gap, depth)) = self.undated_title(before)
+                {
+                    v += gap;
+                    if role == SummaryTitle {
+                        let lineskip = mp(depth + 0.1 * em) + r.up;
+                        step = if self.columns {
+                            lineskip
+                        } else {
+                            pitch.max(lineskip)
+                        };
+                    }
+                }
+                if self.xe > 0 {
+                    let ex = 0.431 * em;
+                    let par = parskip;
+                    let front = matches!(before, Title | Subtitle | Author | Date);
+                    if role == Author && matches!(before, Title | Subtitle) {
+                        v += par;
+                    }
+                    if role == Date && !self.cover {
+                        if matches!(before, Title | Subtitle) {
+                            // An empty author still has a tabular baseline.
+                            v = 2.5 * em + 2. * par + self.cv;
+                        } else if before == Author {
+                            step = mp(self.article_pitch(Date).max(
+                                0.30 * self.article_pitch(Author)
+                                    + PT
+                                    + 0.833 * em * self.article_size(12),
+                            ));
+                            v = em + par;
+                        }
+                    }
+                    if matches!(role, Section | Subsection | SmallSection) {
+                        let head = if role == Section { 3.5 * ex } else { 3.25 * ex };
+                        let ft = PT
+                            * match self.xe {
+                                11 => 12.,
+                                12 => 13.,
+                                _ => 10.,
+                            };
+                        v = par + if front { ft + head.max(1.5 * em) } else { head };
+                        step = pitch.max(clearance);
+                    }
+                    if matches!(before, Section | Subsection | SmallSection) {
+                        v = par
+                            + if before == Section {
+                                2.3 * ex
+                            } else {
+                                1.5 * ex
+                            };
+                        step = pitch.max(extent);
+                    }
+                }
+                let topsep = match self.xe {
+                    0 => self.cv * 0.5,
+                    11 => 9. * PT,
+                    12 => 10. * PT,
+                    _ => 8. * PT,
+                };
+                let parsep = if self.xe > 0 { topsep * 0.5 } else { 0. };
+                if first && (role == Caption || before == Caption) {
+                    v = 0.5 * self.em + parskip;
+                }
+                if !matches!(before, Section | Subsection | SmallSection | Display)
+                    && !matches!(role, Section | Subsection | SmallSection | Display)
+                {
+                    if p.composition.after_statement
+                        || role == Statement && p.composition.proof.is_none()
+                    {
+                        v = v.max(topsep);
+                    }
+                    // Adjacent trivlists use the larger of the two skips.
+                    for gap in [p.composition.proof, p.composition.after_proof]
+                        .into_iter()
+                        .flatten()
+                    {
+                        v = v.max(gap as f32 / 1000.);
+                    }
+                }
+                if let Some(item) = p.composition.item.as_ref() {
+                    v = if item.first && before != Statement {
+                        topsep + parskip
+                    } else {
+                        item.sep + parsep
+                    };
+                } else if before == Entry && !p.composition.qed_row {
+                    v = v.max(topsep + parskip);
+                }
+                // amsthm ends a trivlist. The following ordinary
+                // paragraph contributes a new parskip. Consecutive
+                // theorem environments combine their list glue.
+                if self.xe > 0 && p.composition.after_statement && role == Body {
+                    v = topsep.max(v) + parskip;
+                }
+                if r.table.as_ref().is_some_and(|t| t.parallel.is_some())
+                    || prev.table.as_ref().is_some_and(|t| t.parallel.is_some())
+                {
+                    if role == Rule || before == Rule {
+                        step = extent;
+                        v = 0.;
+                    } else {
+                        step = if extent > pitch { clearance } else { pitch };
+                        v = parskip;
+                    }
+                } else if role == Node && r.table.is_some() {
+                    let heading = matches!(before, Section | Subsection | SmallSection);
+                    let part = if heading {
+                        (if self.xe == 11 || self.xe == 12 {
+                            3.
+                        } else {
+                            2.
+                        }) * PT
+                    } else {
+                        0.
+                    };
+                    after_figure = topsep + part;
+                    if !heading {
+                        v = v.max(topsep + parskip);
+                    }
+                    step = extent + mp(PT);
+                } else if before == Node && prev.table.is_some() {
+                    step = if r.up > pitch {
+                        extent + mp(PT)
+                    } else {
+                        prev.down + pitch
+                    };
+                    v = parskip
+                        + if role == Caption {
+                            0.5 * self.em
+                        } else {
+                            after_figure
+                        };
+                } else if let Some(t) = r.table.as_deref() {
+                    step = extent;
+                    v = if !t.first {
+                        0.
+                    } else if matches!(before, Section | Subsection | SmallSection) {
+                        v + ps[prev.paragraph].composition.parskip + PT
+                    } else {
+                        ps[prev.paragraph].composition.parskip + self.cv * 0.5 + PT
+                    };
+                } else if prev.table.as_ref().is_some_and(|t| t.last) {
+                    step = extent;
+                    if self.xe > 0 && p.composition.runin {
+                        step = extent + mp(PT);
+                        v = parskip + 3.25 * 0.431 * em;
+                    } else {
+                        v += self.cv * 0.5 + PT;
+                    }
+                }
+                if p.composition.tied && !p.composition.new_page {
+                    r.locked = true;
+                }
+                // In-text floats are inserted as a vertical box with
+                // intextsep on both sides. No baselineskip above the box.
+                // The line after the float resumes the earlier prevdepth.
+                let after_float = ps[prev.paragraph].composition.float_end;
+                if p.composition.float_start {
+                    if !after_float {
+                        pre_float_depth = prev.down;
+                    }
+                    step = extent;
+                    v = if after_float { 2.4 * em } else { 1.2 * em };
+                    if role == Caption {
+                        v += 0.5 * em;
+                    }
+                    if after_float && before == Caption {
+                        v += 0.5 * em;
+                    }
+                } else if after_float {
+                    step = prev.down + pitch.saturating_sub(pre_float_depth).max(r.up);
+                    v = 1.2 * em + parskip + if before == Caption { 0.5 * em } else { 0. };
+                    if matches!(role, Section | Subsection | SmallSection) {
+                        v += self.cv;
+                    }
+                }
+                let glue = p.composition.gap as f32 / 1000. + v;
+                // Explicit negative space may eat interline glue only.
+                step = step
+                    .saturating_add_signed((glue * 1000.).round() as i64)
+                    .max(extent);
+            }
+            r.baseline = prev.baseline.checked_add(step).ok_or(Error::Overflow)?;
+        }
+        Ok(breaks)
+    }
+
+    pub(in super::super) fn paginate(
+        &self,
+        rows: &mut [Row],
+        ps: &[Paragraph],
+        shaped: &[Shaped],
+        height: NonZeroU32,
+    ) -> Result<Vec<Region>, Error> {
+        let capacity = u64::from(height.get());
+        let em = self.em;
+        self.pairs(rows, ps, shaped, capacity)?;
+        let mut breaks = self.chain(rows, ps, shaped, capacity, true)?;
+        if self.columns {
+            return self.column_regions(rows, ps, capacity);
+        }
+        breaks.push(rows.len());
+        let mut start = 0;
+        let mut lines = Vec::new();
+        for stop in breaks {
+            while start < stop {
+                let a = &rows[start];
+                let first = self.top_line(a, ps, &rows[stop - 1]);
+                let used = |end: usize| {
+                    let r = &rows[end - 1];
+                    first
+                        + (r.baseline - a.baseline)
+                        + r.down.saturating_sub((mp(self.top_skip)) / 2)
+                        + (r.extra - super::super::cuts::prefix(rows, start))
+                };
+                // Prefer the author's explicit break. When it misses by a
+                // small amount, shrink inter-block glue before considering
+                // another sheet. Never scale glyphs or overlap two boxes.
+                let mut last = start;
+                let mut elastic = 0;
+                let mut stretch = 0;
+                let mut best = i32::MAX;
+                let mut spare = Vec::new();
+                for end in start + 1..=stop {
+                    let at = end - 1;
+                    let mut skip = 0;
+                    if at > start {
+                        let r = &rows[at];
+                        let prev = &rows[at - 1];
+                        let a = ps[r.paragraph].composition.role;
+                        let b = ps[prev.paragraph].composition.role;
+                        let extent = prev.down + r.up + mp(0.07 * em);
+                        // Only custom fixed-page notes deliberately squeeze a page.
+                        // Ordinary jsclasses paragraphs have zero parskip shrink.
+                        if self.xe > 0 && prev.paragraph != r.paragraph {
+                            // size10/11/12.clo gives topsep and display
+                            // glue explicit minus components. Paragraph
+                            // baselines and fixed parskip do not shrink.
+                            let list = match self.xe {
+                                10 => 4.,
+                                11 => 5.,
+                                _ => 5.,
+                            };
+                            let limit = if ps[r.paragraph].composition.runin {
+                                0.0862 * em
+                            } else if a == Display || b == Display {
+                                4.
+                            } else if matches!(a, Entry | Statement | Center | Node)
+                                || matches!(b, Entry | Statement | Center | Node)
+                                || ps[r.paragraph].composition.after_statement
+                            {
+                                list
+                            } else if matches!(a, Section | Subsection | SmallSection) {
+                                0.0862 * em
+                            } else {
+                                0.
+                            };
+                            skip = (r.baseline - prev.baseline)
+                                .saturating_sub(extent)
+                                .min(mp(limit * PT));
+                            if !r.table.as_ref().is_some_and(|t| t.continuation) {
+                                stretch += mp(if a == Display || b == Display || limit == list {
+                                    3. * PT
+                                } else if matches!(a, Section | Subsection | SmallSection) {
+                                    0.431 * em
+                                } else if matches!(b, Section | Subsection | SmallSection) {
+                                    0.0862 * em
+                                } else {
+                                    0.
+                                });
+                            }
+                        } else if self.custom
+                            && !matches!(a, Rule | Unit | Headline | Chapter)
+                            && b != Rule
+                            && b != Unit
+                        {
+                            let distance = r.baseline - prev.baseline;
+                            let limit = if prev.paragraph == r.paragraph {
+                                mp(0.12 * em)
+                            } else {
+                                mp(0.45 * em)
+                            };
+                            skip = distance.saturating_sub(extent).min(limit);
+                        } else if prev.paragraph != r.paragraph && !self.custom && self.xe == 0 {
+                            // Non-zero shrink components of the natural
+                            // display and list skips (jsclasses.dtx).
+                            // The default topsep is fixed in jsclasses.
+                            // A short display has no shrink above it. Only
+                            // its below skip can pay for a tighter page.
+                            let pitch =
+                                u64::from(ps[r.paragraph].line_pitch.map_or(1, NonZeroU32::get));
+                            let space = (r.baseline - prev.baseline)
+                                .saturating_sub(pitch.max(prev.down + r.up + mp(0.1 * em)));
+                            let (plus, minus) = if (a == Display) != (b == Display) {
+                                (0.3 * em, 0.4 * em)
+                            } else if matches!(a, Section | Subsection | SmallSection) {
+                                // The terminating proof skip is before
+                                // the heading's null box. Both can stretch.
+                                let proof = ps[r.paragraph].composition.after_proof.unwrap_or(0);
+                                (0.06 * self.zw + proof as f32 / 1000., 0.024 * self.zw)
+                            } else if matches!(b, Section | Subsection | SmallSection) {
+                                (0.036 * self.zw, 0.)
+                            } else if let Some(skip) = ps[r.paragraph]
+                                .composition
+                                .proof
+                                .or(ps[r.paragraph].composition.after_proof)
+                            {
+                                // addvspace cancels the smaller skip, including its
+                                // stretch. A theorem's fixed topsep usually wins.
+                                let c = &ps[r.paragraph].composition;
+                                if (c.after_statement || a == Statement && c.proof.is_none())
+                                    && skip as u64 <= mp(self.cv * 0.5)
+                                {
+                                    (0., 0.)
+                                } else {
+                                    (skip as f32 / 1000., 0.)
+                                }
+                            } else {
+                                (0., 0.)
+                            };
+                            stretch += mp(plus);
+                            skip = space.min(mp(minus));
+                        }
+                    }
+                    spare.push(skip);
+                    elastic += skip;
+                    if used(end) > capacity + elastic {
+                        break;
+                    }
+                    if end == stop {
+                        last = end;
+                        break;
+                    }
+                    if rows[end].locked {
+                        continue;
+                    }
+                    if self.xe == 0
+                        && !self.custom
+                        && at > start
+                        && rows[at].paragraph == rows[end].paragraph
+                        && rows[at].paragraph != rows[at - 1].paragraph
+                        && matches!(
+                            ps[rows[at - 1].paragraph].composition.role,
+                            Section | Subsection | SmallSection
+                        )
+                    {
+                        // LaTeX's afterheading sets clubpenalty to 10000.
+                        // Never strand the first line with the heading.
+                        continue;
+                    }
+                    if self.xe == 0 && self.custom {
+                        if used(end) <= capacity {
+                            last = end;
+                        }
+                        continue;
+                    }
+                    // TeX minimises cubic badness plus a break penalty.
+                    // A later break requiring a whole page of compressed
+                    // glue should lose to a nearby natural one.
+                    let remaining = used(end).abs_diff(capacity) as f64;
+                    let flexibility = if used(end) > capacity {
+                        elastic
+                    } else {
+                        stretch
+                    };
+                    let badness = (100. * (remaining / flexibility.max(1) as f64).powi(3))
+                        .round()
+                        .min(10000.) as i32;
+                    let next = &ps[rows[end].paragraph].composition;
+                    let penalty = if next.runin && rows[at].paragraph != rows[end].paragraph {
+                        -300
+                    } else if rows[at].paragraph == rows[end].paragraph {
+                        150 * i32::from(rows[at].glyphs.start == 0)
+                            + 150
+                                * i32::from(
+                                    end + 1 >= stop
+                                        || rows[end + 1].paragraph != rows[end].paragraph,
+                                )
+                    } else if matches!(next.role, Section | Subsection | SmallSection) {
+                        -300
+                    } else if matches!(next.role, Statement | Entry | Node)
+                        || next.after_statement
+                        || next.after_proof.is_some()
+                    {
+                        -51
+                    } else {
+                        0
+                    };
+                    let cost = if badness == 10000 {
+                        100000
+                    } else {
+                        badness + penalty
+                    };
+                    if cost <= best {
+                        last = end;
+                        best = cost;
+                    }
+                }
+                if last == start {
+                    return Err(typeset::Error::NoPagination.into());
+                }
+                let need = used(last).saturating_sub(capacity);
+                if need > 0 {
+                    let elastic = spare[..last - start].iter().sum::<u64>();
+                    if need > elastic {
+                        return Err(typeset::Error::NoPagination.into());
+                    }
+                    let mut sum = 0;
+                    for (r, gap) in rows[start..last].iter_mut().zip(spare) {
+                        sum += gap;
+                        r.baseline -=
+                            (u128::from(need) * u128::from(sum) / u128::from(elastic)) as u64;
+                    }
+                }
+                rows[start].up = first;
+                lines.push(Region {
+                    end: last,
+                    top: 0,
+                    bottom: capacity,
+                    right: false,
+                    new_page: true,
+                });
+                start = last;
+            }
+        }
+        Ok(lines)
+    }
+}

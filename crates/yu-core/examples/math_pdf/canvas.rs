@@ -21,6 +21,7 @@ use yu_core::typeset::pdf::{
 #[derive(PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum Item {
+    Turn(i8, f32, f32, f32),
     Glyph(u32, f32, f32, f32, u32),
     Stroke(i8, f32, f32, f32, f32, f32, u32),
     Rule(i8, f32, f32, f32, f32, u32),
@@ -120,6 +121,31 @@ fn glyphs(dst: &mut Vec<Item>, at: Point, run: &[KrillaGlyph], face: usize, size
 }
 
 impl Page for Sheets<'_> {
+    fn rotate_row(&mut self, at: Point, angle: f32) {
+        self.print.rotate_row(at, angle);
+        self.items.push(Item::Turn(-5, at.x, at.y, angle));
+    }
+    fn diagram_path(
+        &mut self,
+        at: Point,
+        path: &yu_core::typeset::pdf::mixed::DiagramPath,
+    ) -> Result<(), Error> {
+        self.print.diagram_path(at, path)?;
+        let [dash, gap] = path.dash.unwrap_or_default();
+        self.items.push(Item::Path(Box::new(Vector(
+            -3,
+            at.x,
+            at.y,
+            1.,
+            path.svg(),
+            f64::from(path.width),
+            f64::from(dash),
+            f64::from(gap),
+            path.fill.map(color),
+            color(path.ink),
+        ))));
+        Ok(())
+    }
     fn link(&mut self, rect: Rect, page: usize, point: Point) {
         self.print.link(rect, page, point);
     }

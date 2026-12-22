@@ -12,8 +12,18 @@ pub const SYMBOLS: &str = concat!(
     "𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵",
     "𝔸𝔹𝔻𝔼𝔽𝔾ℍ𝕀𝕁𝕂𝕃𝕄𝕆ℙ𝕊𝕋𝕌𝕍𝕎𝕏𝕐",
     "𝖠𝖡𝖢𝖣𝖤𝖥𝖦𝖧𝖨𝖩𝖪𝖫𝖬𝖭𝖮𝖯𝖰𝖱𝖲𝖳𝖴𝖵𝖶𝖷𝖸𝖹",
-    "–—↦",
-    "↓△↑⟼⟹⟸⋊⊙⋄⊣",
+    "–—↦≶≷",
+    "♯♭♮⊠⊞⊟⊡≢",
+    "𝙰𝙱𝙲𝙳𝙴𝙵𝙶𝙷𝙸𝙹𝙺𝙻𝙼𝙽𝙾𝙿𝚀𝚁𝚂𝚃𝚄𝚅𝚆𝚇𝚈𝚉",
+    "𝚊𝚋𝚌𝚍𝚎𝚏𝚐𝚑𝚒𝚓𝚔𝚕𝚖𝚗𝚘𝚙𝚚𝚛𝚜𝚝𝚞𝚟𝚠𝚡𝚢𝚣",
+    "𝟶𝟷𝟸𝟹𝟺𝟻𝟼𝟽𝟾𝟿",
+    "𝕒𝕓𝕔𝕕𝕖𝕗𝕘𝕙𝕚𝕛𝕜𝕝𝕞𝕟𝕠𝕡𝕢𝕣𝕤𝕥𝕦𝕧𝕨𝕩𝕪𝕫",
+    "𝟘𝟙𝟚𝟛𝟜𝟝𝟞𝟟𝟠𝟡",
+    // Also needed inside macros: those glyphs never occur literally
+    // in the unexpanded markup used to build the PDF font tables.
+    "§ıȷΑϰ•ℏ℘ℵ↖↗↘↙↛↞↠↩↪↼↽⇀⇁⇄⇆⇌⇜∄∋∐∠∡∤∦∭∮∴∵≀≍≒≪≫≰≱≲≳",
+    "≇≁≄≉≮≯⋠⋡⊀⊁⊈⊉⊊⊋⊎⊑⊒⊓⊔⊖⊘⊢⊨⊩⊬⊲⊳⊴⊵⋀⋁⋆⋉⋐⋑▪▷◁◊✓⟷⨀⨁⨂⨄⨌⩽⩾𝜜\\",
+    "⨆⇝⇓⇑⇕↕▲▼◀▶⊄⊅↓△↑⟼⟹⟸⋊⊙⋄⊣&⌞⌟⌜⌝≍",
     "𝔄𝔅ℭ𝔇𝔈𝔉𝔊ℌℑ𝔍𝔎𝔏𝔐𝔑𝔒𝔓𝔔ℜ𝔖𝔗𝔘𝔙𝔚𝔛𝔜ℨ",
     "𝔞𝔟𝔠𝔡𝔢𝔣𝔤𝔥𝔦𝔧𝔨𝔩𝔪𝔫𝔬𝔭𝔮𝔯𝔰𝔱𝔲𝔳𝔴𝔵𝔶𝔷",
     "𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙𝐚𝐛𝐜𝐝𝐞𝐟𝐠𝐡𝐢𝐣𝐤𝐥𝐦𝐧𝐨𝐩𝐪𝐫𝐬𝐭𝐮𝐯𝐰𝐱𝐲𝐳",
@@ -22,6 +32,8 @@ pub const SYMBOLS: &str = concat!(
     "𝟢𝟣𝟤𝟥𝟦𝟧𝟨𝟩𝟪𝟫",
     "𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁𝒂𝒃𝒄𝒅𝒆𝒇𝒈𝒉𝒊𝒋𝒌𝒍𝒎𝒏𝒐𝒑𝒒𝒓𝒔𝒕𝒖𝒗𝒘𝒙𝒚𝒛",
     "𝜞𝜟𝜣𝜦𝜩𝜫𝜮𝜰𝜱𝜳𝜴𝜶𝜷𝜸𝜹𝜺𝜻𝜼𝜽𝜾𝜿𝝀𝝁𝝂𝝃𝝄𝝅𝝆𝝇𝝈𝝉𝝊𝝋𝝌𝝍𝝎𝝐𝝑𝝒𝝓𝝔𝝕",
+    "𝐴𝐵𝐶𝐷𝐸𝐹𝐺𝐻𝐼𝐽𝐾𝐿𝑀𝑁𝑂𝑃𝑄𝑅𝑆𝑇𝑈𝑉𝑊𝑋𝑌𝑍",
+    "𝛼𝛽𝛾𝛿𝜀𝜁𝜂𝜃𝜄𝜅𝜆𝜇𝜈𝜉𝜊𝜋𝜌𝜍𝜎𝜏𝜐𝜑𝜒𝜓𝜔𝜕𝜖𝜗𝜙𝜚𝜛",
 );
 
 // All inputs fit an i16 coordinate or u16 advance. Round half away from zero.
@@ -41,6 +53,8 @@ pub struct Glyph {
 
 #[path = "measure/script.rs"]
 mod script;
+#[path = "measure/tex_metrics.rs"]
+mod tex_metrics;
 
 pub struct Table {
     pub script: Option<script::ScriptFace>,
@@ -418,10 +432,20 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
                     .filter(|id| id.0 != 0 && id.0 != g.id)
                     .and_then(|id| read(id, g.symbol));
                 let slot = match alt {
-                    Some(alt) if prev == Some(alt.id) => glyphs.len() - 1,
+                    Some(alt)
+                        if prev == Some(alt.id) && tex_metrics::dimensions(g.symbol).is_none() =>
+                    {
+                        glyphs.len() - 1
+                    }
                     Some(alt) => {
                         prev = Some(alt.id);
                         glyphs.push(alt);
+                        glyphs.len() - 1
+                    }
+                    // Even a shared outline can have a different TeX
+                    // advance at 7pt and 5pt (operators and parentheses).
+                    None if tex_metrics::dimensions(g.symbol).is_some() => {
+                        glyphs.push(g);
                         glyphs.len() - 1
                     }
                     None => i,
@@ -448,7 +472,36 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
         // Optional companion script face starts one word before the stack directory.
         extra.push(-1);
         let stacks = i32::try_from(fraction.len() + extra.len()).map_err(|_| "large MATH table")?;
+        // Relative directory, indexed by the actual base or ssty slot.
+        // Imported TeX can request TFM advances without changing the
+        // OpenType metrics or the actual outline used for rendering.
+        let tex = i32::try_from(fraction.len() + extra.len() + stack_data.len())
+            .map_err(|_| "large MATH table")?;
+        let mut directory = vec![0; 1 + glyphs.len()];
+        directory[0] = glyphs.len() as i32;
+        for (i, base) in glyphs[..count].iter().enumerate() {
+            let Some(records) = tex_metrics::dimensions(base.symbol) else {
+                continue;
+            };
+            // Store one bank of optical designs per character. Each script
+            // slot first points at its level, then back to the same bank.
+            let bank = tex + directory.len() as i32;
+            directory.extend([0, 1, 2]);
+            for level in 0..3 {
+                let slot = match level {
+                    0 => i,
+                    _ => stack_data[6 + 2 * i + level - 1] as usize,
+                };
+                if directory[1 + slot] == 0 {
+                    directory[1 + slot] = bank + level as i32;
+                }
+            }
+            for record in records {
+                directory.extend(record.map(|v| v.max(0)));
+            }
+        }
         extra.extend(stack_data);
+        extra.extend(directory);
         let corners = append_corners(
             &glyphs,
             info.and_then(|i| i.kern_infos),
@@ -457,7 +510,7 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             fraction.len(),
         )?;
         // Keep the original corner directory pointer immediately before metrics.
-        extra.extend([stacks, horizontal, decoration, corners]);
+        extra.extend([tex, stacks, horizontal, decoration, corners]);
         let metrics = fraction.len() + extra.len();
         extra[18 - fraction.len()] = i32::try_from(metrics).map_err(|_| "large MATH table")?;
         extra[19 - fraction.len()] =

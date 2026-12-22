@@ -209,6 +209,10 @@ impl Scene {
         let beamer = commands.lines().next() == Some("beamer-169");
         let mut spacing = Spacing::default();
         let mut ink = [0; 3];
+        let mut layout = yu_core::typeset::pdf::mixed::japanese::Layout::default();
+        let mut slide_formats = Vec::new();
+        let mut stock = std::collections::BTreeMap::new();
+        let mut slide_fills = Vec::new();
         let mut block = Block::default();
         let mut auto = true;
         let mut face = 0;
@@ -287,6 +291,55 @@ impl Scene {
                     gutter: gutter.parse().map_err(|_| fail("invalid gutter"))?,
                     before: before.parse().map_err(|_| fail("invalid opening space"))?,
                 });
+            } else if let Some(spec) = line.strip_prefix("layout beamer-v1 ") {
+                let frame = slides
+                    .current()
+                    .filter(|_| beamer)
+                    .ok_or_else(|| fail("expected Beamer slide"))?;
+                if stock.insert(frame, spec).is_some() {
+                    return Err(fail("duplicate Beamer settings"));
+                }
+            } else if let Some(spec) = line.strip_prefix("layout slide-guide ") {
+                let book = scene
+                    .book
+                    .as_mut()
+                    .filter(|_| beamer)
+                    .ok_or_else(|| fail("expected Beamer sheet"))?;
+                if spec.len() > 786432 || book.slide_guide.is_some() {
+                    return Err(fail("invalid Beamer guide"));
+                }
+                book.slide_guide = Some(spec.to_owned());
+            } else if let Some(spec) = line.strip_prefix("layout slide-fill ") {
+                if !beamer {
+                    return Err(fail("expected Beamer sheet"));
+                }
+                let mut fields = spec.split_ascii_whitespace();
+                let mut channel = || {
+                    fields
+                        .next()
+                        .and_then(|s| s.parse::<u8>().ok())
+                        .ok_or_else(|| fail("invalid slide colour"))
+                };
+                let color = [channel()?, channel()?, channel()?];
+                if fields.next().is_some() {
+                    return Err(fail("unexpected slide colour field"));
+                }
+                slide_fills.push((paragraphs.len(), color));
+            } else if let Some(spec) = line.strip_prefix("layout slide-v1 ") {
+                if !beamer {
+                    return Err(fail("expected Beamer sheet"));
+                }
+                slide_formats.push((paragraphs.len(), spec));
+            } else if let Some(tag) = line.strip_prefix("layout line ") {
+                // Markers can precede the first painted item in a paragraph.
+                let (index, byte) = if let Some(p) = paragraphs.last().filter(|_| open) {
+                    (paragraphs.len() - 1, p.byte_len())
+                } else {
+                    (paragraphs.len(), 0)
+                };
+                layout.line_mark(index, byte, tag).map_err(fail)?;
+            } else if let Some(spec) = line.strip_prefix("layout ") {
+                layout.record(paragraphs.len(), spec).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("paper ") {
                 if scene.book.is_some() {
                     return Err(fail("multiple paper settings"));
@@ -499,6 +552,7 @@ impl Scene {
                     p.block.align = Alignment::Center;
                 }
                 p.set_initial_ink(ink);
+                layout.picture(paragraphs.len());
                 paragraphs.push(p);
                 open = false;
             } else if line == "keep" || line == "whole" {
@@ -569,17 +623,26 @@ impl Scene {
                 p.set_ink(ink);
                 let slot = PageSlot {
                     target: target.paragraph,
-                    sample: sample.to_owned(),
+                    sample: if layout.active() && line.starts_with("page ") {
+                        "8".into()
+                    } else {
+                        sample.to_owned()
+                    },
                     trailing: !line.starts_with("page "),
                     description: format!("{location}, label {name:?}"),
                 };
-                if line.starts_with("auto-page-end ") {
+                if line.starts_with("auto-page-end ")
+                    || layout.active() && line.starts_with("page ")
+                {
                     p.auto_page_reference(slot, face, size);
                 } else {
                     p.page_reference(slot, face, size);
                 }
             } else if let Some((op, value)) = line.split_once(' ')
-                && matches!(op, "ref" | "citation" | "prefix-ref" | "auto-ref")
+                && matches!(
+                    op,
+                    "ref" | "citation" | "prefix-ref" | "auto-ref" | "number-ref" | "paren-ref"
+                )
             {
                 let (text, target) = labels.link(op, value).map_err(|e| fail(&e))?;
                 let p = paragraphs
@@ -590,12 +653,24 @@ impl Scene {
                 if let Some(class) = &article {
                     class.text(p, &text, face, size, Some(target.paragraph));
                 } else {
-                    p.reference(&text, face, size, target.paragraph);
+                    let mut ref_face = face;
+                    if let Some(color) = layout.link_ink() {
+                        p.set_ink(color);
+                        if op == "paren-ref" && layout.sans_label() {
+                            ref_face = 9;
+                        }
+                    }
+                    p.reference(&text, ref_face, size, target.paragraph);
                 }
             } else if let Some(text) = line
                 .strip_prefix("text ")
                 .or_else(|| line.strip_prefix("heading "))
             {
+                let text = if line.starts_with("heading ") {
+                    layout.heading(paragraphs.len().saturating_sub(1), text)
+                } else {
+                    text
+                };
                 let p = paragraphs
                     .last_mut()
                     .filter(|_| open)
@@ -614,7 +689,10 @@ impl Scene {
                     .filter(|_| open)
                     .ok_or_else(|| fail("break outside paragraph"))?
                     .styled_text("\n", face, size);
-            } else if let Some(spec) = line.strip_prefix("display wrap ") {
+            } else if let Some(spec) = line
+                .strip_prefix("display wrap ")
+                .or_else(|| line.strip_prefix("inline wrap "))
+            {
                 let mut words = spec.split_whitespace();
                 let gap = words
                     .next()
@@ -666,16 +744,35 @@ impl Scene {
                     return Err(fail("inconsistent display marks"));
                 }
                 observe(whole);
-                let mut p = Paragraph::breakable_display(whole, first, rest, gap, size)
-                    .map_err(|_| fail("invalid breakable display"))?;
-                p.block = block;
-                if auto {
-                    p.block.align = Alignment::Center;
+                if line.starts_with("inline ") {
+                    let slide_run = slide_formats
+                        .last()
+                        .is_some_and(|(i, _)| *i + 1 == paragraphs.len())
+                        || slides.current().is_some_and(|n| stock.contains_key(&n));
+                    let p = paragraphs
+                        .last_mut()
+                        // A slide may carry only a background color. Its
+                        // formulas still have a whole, unbroken alternative.
+                        .filter(|_| open && (layout.active() || beamer))
+                        .ok_or_else(|| fail("inline break outside Japanese paragraph"))?;
+                    p.set_ink(ink);
+                    if beamer && !slide_run {
+                        p.styled_object(whole, size);
+                    } else {
+                        p.breakable_inline(whole, first, rest, size);
+                    }
+                } else {
+                    let mut p = Paragraph::breakable_display(whole, first, rest, gap, size)
+                        .map_err(|_| fail("invalid breakable display"))?;
+                    p.block = block;
+                    if auto {
+                        p.block.align = Alignment::Center;
+                    }
+                    p.set_initial_ink(ink);
+                    p.end_label = tag.take();
+                    paragraphs.push(p);
+                    open = false;
                 }
-                p.set_initial_ink(ink);
-                p.end_label = tag.take();
-                paragraphs.push(p);
-                open = false;
             } else if let Some(spec) = line.strip_prefix("display multline ") {
                 let mut words = spec.split_whitespace();
                 let gap = words
@@ -750,7 +847,7 @@ impl Scene {
             } else {
                 scene.push(line, tables, limit, Some(texts)).map_err(fail)?;
             }
-            if beamer
+            if (beamer || layout.active())
                 && line.starts_with("display ")
                 && let Some(p) = paragraphs.last_mut()
             {
@@ -797,6 +894,43 @@ impl Scene {
             if let Some(last) = paragraphs.last_mut() {
                 last.keep_next = false;
             }
+        }
+        let roman = bodies.len() >= 7 && super::texts::has_roman(&bodies[..7]);
+        let fonts = if roman {
+            super::texts::extended_fonts(&bodies[7..]).unwrap_or_default()
+        } else {
+            Default::default()
+        };
+        for (index, color) in slide_fills {
+            if let Some(p) = paragraphs.get_mut(index) {
+                p.slide_fill = Some(color);
+            }
+        }
+        if !stock.is_empty() {
+            for frame in paragraphs.chunk_by_mut(|a, b| {
+                a.slide.as_ref().map(|s| s.page) == b.slide.as_ref().map(|s| s.page)
+            }) {
+                if let Some(spec) = frame[0].slide.as_ref().and_then(|s| stock.get(&s.page)) {
+                    Paragraph::beamer_frame(frame, spec, fonts)?;
+                }
+            }
+        }
+        for (index, spec) in slide_formats {
+            let previous = index
+                .checked_sub(1)
+                .and_then(|i| paragraphs[i].slide.as_ref()?.panel);
+            if let Some(p) = paragraphs.get_mut(index) {
+                let first = previous != p.slide.as_ref().and_then(|s| s.panel);
+                p.slide_format(spec, fonts, first)?;
+            }
+        }
+        layout.apply(scene.book.as_mut(), &mut paragraphs, roman, fonts, |name| {
+            labels.named(name).ok().map(|l| l.paragraph)
+        })?;
+        if let Some(book) = &scene.book
+            && book.composition.is_some()
+        {
+            scene.columns = book.columns;
         }
         paragraphs.extend(notes);
         Ok((scene, paragraphs, labels))

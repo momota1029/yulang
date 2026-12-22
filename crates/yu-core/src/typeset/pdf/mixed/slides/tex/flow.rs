@@ -1,0 +1,688 @@
+//! Layout of an editable frame between user-defined head and foot boxes.
+//! Resolve vertical stretch after wrapping. The unit here is 1/1000 bp.
+use super::{Paragraph, Row};
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Setting {
+    top: u32,
+    bottom: u32,
+    fill: u16,
+    total: u16,
+    before: i32,
+    align: char,
+    pub(super) side: char,
+    class: u32,
+    column: Option<Column>,
+    spacing: Spacing,
+    pub(super) rounded: Option<Rounded>,
+}
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Rounded {
+    pub(super) upper: [u8; 3],
+    pub(super) lower: [u8; 3],
+    left: u32,
+    width: u32,
+}
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Spacing {
+    parskip: i32,
+    depth: u8,
+    before: i32,
+    between: i32,
+    after: i32,
+    shrink: [u32; 3],
+    ambient: i32,
+}
+
+impl Spacing {
+    fn read<'a>(args: &mut impl Iterator<Item = &'a str>) -> Result<Self, String> {
+        let mut number = || {
+            args.next()
+                .and_then(|s| s.parse::<i32>().ok())
+                .ok_or("invalid paragraph spacing")
+        };
+        let parskip = number()?;
+        let depth = number()?;
+        let before = number()?;
+        let between = number()?;
+        let after = number()?;
+        if !(0..=24).contains(&depth)
+            || [parskip, after].iter().any(|n| n.unsigned_abs() > 64000)
+            || [before, between].iter().any(|n| n.unsigned_abs() > 128000)
+        {
+            return Err("invalid list spacing".into());
+        }
+        let mut shrink = [0; 3];
+        for (value, space) in shrink.iter_mut().zip([before, between, after]) {
+            let n = number()?;
+            if !(0..=128000).contains(&n) {
+                return Err("invalid list glue".into());
+            }
+            *value = n.min(space.max(0)) as u32;
+        }
+        let ambient = number()?;
+        if !(4..=48).contains(&ambient) {
+            return Err("invalid slide font size".into());
+        }
+        Ok(Self {
+            parskip,
+            depth: depth as u8,
+            before,
+            between,
+            after,
+            shrink,
+            ambient,
+        })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Column {
+    group: u32,
+    align: char,
+    em: u8,
+    x: u32,
+    width: u32,
+}
+impl Setting {
+    pub(super) fn read<'a>(
+        args: &mut impl Iterator<Item = &'a str>,
+        class: i32,
+    ) -> Result<Self, String> {
+        let mut number = || {
+            args.next()
+                .and_then(|s| s.parse::<u32>().ok())
+                .filter(|&n| n <= 2_000_000)
+                .ok_or("invalid slide body extent")
+        };
+        let top = number()?;
+        let bottom = number()?;
+        let align = args
+            .next()
+            .filter(|k| matches!(*k, "t" | "b" | "s" | "c"))
+            .and_then(|s| s.chars().next())
+            .ok_or("invalid vertical alignment")?;
+        let mut count = || {
+            args.next()
+                .and_then(|s| s.parse::<u16>().ok())
+                .ok_or("invalid slide stretch count")
+        };
+        let fill = count()?;
+        let total = count()?;
+        if fill > total {
+            return Err("invalid slide stretch position".into());
+        }
+        let before = args
+            .next()
+            .and_then(|s| s.parse::<i32>().ok())
+            .filter(|n| n.unsigned_abs() <= 64000)
+            .ok_or("invalid slide gap")?;
+        let side = args
+            .next()
+            .filter(|k| matches!(*k, "l" | "c" | "r" | "h" | "p" | "H" | "P"))
+            .and_then(|s| s.chars().next())
+            .ok_or("invalid horizontal alignment")?;
+        let rounded = if side.is_ascii_uppercase() {
+            let mut color = || {
+                args.next()
+                    .and_then(|s| s.parse::<u8>().ok())
+                    .ok_or("invalid rounded block color")
+            };
+            let upper = [color()?, color()?, color()?];
+            let lower = [color()?, color()?, color()?];
+            let mut dim = || {
+                args.next()
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .filter(|&n| n <= 454000)
+                    .ok_or("invalid rounded block measure")
+            };
+            let left = dim()?;
+            let width = dim()?;
+            if left + width > 454000 || width < 10000 {
+                return Err("block outside Beamer sheet".into());
+            }
+            Some(Rounded {
+                upper,
+                lower,
+                left,
+                width,
+            })
+        } else {
+            None
+        };
+        let side = side.to_ascii_lowercase();
+        if !matches!(class, 10000 | 11000) || top + 10000 >= bottom {
+            return Err("invalid slide text area".into());
+        }
+        // Older slide-v1 tags go directly from alignment to a column.
+        let mut spacing = Spacing::default();
+        let mut key = args.next();
+        if key == Some("s") {
+            spacing = Spacing::read(args)?;
+            key = args.next();
+        }
+        let column = if let Some(key) = key {
+            let group = key
+                .parse::<u32>()
+                .ok()
+                .filter(|&n| n > 0)
+                .ok_or("invalid column set")?;
+            let align = args
+                .next()
+                .filter(|key| matches!(*key, "t" | "T" | "c" | "b"))
+                .and_then(|s| s.chars().next())
+                .ok_or("invalid column alignment")?;
+            let em = args
+                .next()
+                .and_then(|s| s.parse::<u8>().ok())
+                .filter(|n| (4..=48).contains(n))
+                .ok_or("invalid column font size")?;
+            let mut dim = || {
+                args.next()
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .filter(|&v| v <= 454000)
+                    .ok_or("invalid column measure")
+            };
+            let x = dim()?;
+            let width = dim()?;
+            if width < 10000 || x + width > 453550 {
+                return Err("column outside Beamer sheet".into());
+            }
+            Some(Column {
+                group,
+                align,
+                em,
+                x,
+                width,
+            })
+        } else {
+            None
+        };
+        Ok(Self {
+            top,
+            bottom,
+            fill,
+            total,
+            align,
+            before,
+            side,
+            class: class as u32,
+            column,
+            rounded,
+            spacing,
+        })
+    }
+    pub(super) fn place(self, p: &mut Paragraph, default_dx: i32) -> i32 {
+        let Some(col) = self.column else {
+            return default_dx;
+        };
+        let x = (col.x + 500) / 1000;
+        p.slide.as_mut().unwrap().panel = Some(super::super::Panel {
+            id: x as usize,
+            x,
+            y: 0,
+            width: ((col.width + 500) / 1000).min(453 - x),
+            height: 255,
+            wrap: false,
+        });
+        col.x as i32 - (1000 * x) as i32
+    }
+    pub(super) fn sizes(&self, p: &Paragraph) -> (i32, i32) {
+        if self.side == 'h' {
+            return (12000, if self.class == 11000 { 13600 } else { 12000 });
+        }
+        // The size at paragraph end determines baselineskip. A scoped
+        // size on the first word can still change the line's ink height.
+        if self.spacing.ambient != 0 {
+            return Self::font(self.spacing.ambient * 1000);
+        }
+        let size = p
+            .runs
+            .iter()
+            .filter(|r| matches!(r.content, super::Content::Text))
+            .filter_map(|r| r.size)
+            .find(|v| (4.0..=48.0).contains(v))
+            .map_or(self.class as i32, |n| (n * 1000.).round() as i32);
+        Self::font(size)
+    }
+    pub(super) fn run_size(self, size: Option<f32>, default: f32) -> f32 {
+        if self.side == 'h' {
+            return default;
+        }
+        size.filter(|s| (4.0..=48.0).contains(s))
+            .map_or(default, |s| {
+                Self::font((s * 1000.).round() as i32).0 as f32 * 0.001 * PT as f32
+            })
+    }
+    fn font(size: i32) -> (i32, i32) {
+        match size {
+            11000 => (10950, 13600),
+            14000 => (14400, 18000),
+            17000 => (17280, 22000),
+            21000 => (20740, 25000),
+            22000 | 25000 => (24880, 30000),
+            12000 => (12000, 14000),
+            10000 => (10000, 12000),
+            9000 => (9000, 11000),
+            8000 => (8000, 9500),
+            7000 => (7000, 8000),
+            _ => (size, size * 6 / 5),
+        }
+    }
+    pub(super) fn indent(self) -> f32 {
+        2. * f32::from(self.spacing.depth.max(1))
+    }
+    pub(super) fn quad(self) -> f32 {
+        if self.class == 11000 { 10.95 } else { 10. }
+    }
+}
+/// size10.clo and size11.clo override the Beamer 3pt list spacing for
+/// small and footnotesize. Adjacent items add itemsep and parsep.
+fn list_gap(setting: Setting, lead: u64) -> u64 {
+    match (setting.class, lead) {
+        (11000, 11955) => 5978,
+        (11000, 10959) | (10000, 10959) => 3985,
+        _ => 2989,
+    }
+}
+
+const PT: f64 = 72. / 72.27;
+fn em(v: f32) -> u64 {
+    (v * 1000.).round() as u64
+}
+fn setting(p: &Paragraph) -> Setting {
+    p.slide_format.unwrap().flow.unwrap()
+}
+fn ink(p: &Paragraph, r: &Row) -> (u64, u64) {
+    if !p.composition.xe && p.text.chars().any(|c| matches!(c, '\u{3000}'..='\u{9fff}')) {
+        // LuaTeX-ja's JFM uses fixed Japanese box heights. XeCJK uses
+        // the actual contours in the line, including the final depth.
+        let zw = p.composition.quad * 0.962216;
+        (r.up.max(em(zw * 0.88)), r.down.max(em(zw * 0.12)))
+    } else {
+        (r.up, r.down)
+    }
+}
+#[derive(Default)]
+struct Cursor {
+    base: u64,
+    depth: u64,
+    after: u64,
+    side: char,
+    level: u8,
+    display: bool,
+    short: bool,
+    shrink: u64,
+    after_shrink: u64,
+    initial: i64,
+}
+impl Cursor {
+    fn height(&self) -> u64 {
+        self.base + self.depth + self.after
+    }
+    fn add(
+        &mut self,
+        p: &mut Paragraph,
+        r: &Row,
+        first: bool,
+        continuation: u64,
+        next_list_pitch: Option<u64>,
+    ) {
+        let flow = setting(p);
+        let normal = if flow.class == 11000 { 13549 } else { 11955 };
+        let mut lead = p.line_pitch.map_or(normal, |v| u64::from(v.get()));
+        let item = p.slide_format.unwrap().hang > 0.;
+        let (up, depth) = ink(p, r);
+        if !first {
+            self.base += continuation;
+            self.depth = depth;
+            return;
+        }
+        let center = flow.side == 'c' || flow.side == 'r';
+        let block = matches!(flow.side, 'h' | 'p');
+        let spacing = flow.spacing;
+        let level = if item { spacing.depth.max(1) } else { 0 };
+        let mut before = 0;
+        let mut skip = i64::from(flow.before) + std::mem::take(&mut self.initial);
+        if self.level > 0 && !item {
+            before += self.after;
+            self.shrink += self.after_shrink;
+        }
+        if item {
+            if spacing.depth > 0 {
+                skip += i64::from(if self.level < level {
+                    spacing.before
+                } else {
+                    spacing.between
+                });
+                self.shrink += u64::from(spacing.shrink[usize::from(self.level >= level)]);
+            } else {
+                before += list_gap(flow, lead);
+            }
+        }
+        // A minipage resets parskip. Inside a list LaTeX uses its
+        // parsep instead, already included in the item spacing.
+        if (!item || self.level == 0) && flow.column.is_none() && !p.display_math && !block {
+            skip += i64::from(spacing.parskip);
+        }
+        if let Some(pitch) = next_list_pitch {
+            lead = pitch;
+        }
+        if matches!(self.side, 'c' | 'r') && !center || self.side == 'p' && flow.side != 'p' {
+            before += self.after;
+            self.shrink += self.after_shrink;
+        }
+        let center_shrink = if flow.class == 11000 { 4981 } else { 3985 };
+        let center_gap = if flow.class == 11000 { 8966 } else { 7970 };
+        if center {
+            if self.side != flow.side {
+                before += center_gap;
+                self.shrink += center_shrink;
+            }
+            lead = lead.min(normal);
+        }
+        if flow.side == 'h' {
+            before += 5978;
+        }
+        let mut height = up;
+        if flow.side == 'p' && self.side == 'h' {
+            // Default block body's leading empty box has a -.25ex skip.
+            height = (lead as f64 - f64::from(p.composition.quad) * 0.25 * 0.52832 * 1000.)
+                .round()
+                .max(up as f64) as u64;
+        }
+        if p.display_math {
+            if !self.short {
+                before += em(flow.quad() * PT as f32);
+                self.shrink += if flow.class == 11000 { 5978 } else { 4981 };
+            }
+        } else if self.display {
+            self.shrink += if self.short {
+                2989
+            } else if flow.class == 11000 {
+                5978
+            } else {
+                4981
+            };
+            before += if self.short {
+                if flow.class == 11000 { 6476 } else { 5978 }
+            } else {
+                em(flow.quad() * PT as f32)
+            };
+        }
+        // beamerbaseboxes.sty: 4 bp above the heading, a transition
+        // (-1 + 6 - .5 pt), 2 pt of padding in the lower vbox, then
+        // .5 pt and 2 bp beneath its final baseline and depth.
+        let advance = if flow.rounded.is_some() && flow.side == 'h' {
+            self.depth + 996 + 4000 + up
+        } else if flow.rounded.is_some() && flow.side == 'p' && self.side == 'h' {
+            self.depth.max(1494) + 6476 + up
+        } else if self.depth + height > lead {
+            self.depth + height + if self.side == '\0' && center { 0 } else { 996 }
+        } else {
+            lead
+        };
+        self.base = (self.base + advance + before).saturating_add_signed(skip);
+        p.slide_format.as_mut().unwrap().baseline = self.base.min(u32::MAX as u64) as u32;
+        self.depth = depth;
+        let rounded = flow.rounded.is_some() && flow.side == 'p';
+        self.after_shrink = if item {
+            u64::from(spacing.shrink[2])
+        } else if center {
+            center_shrink
+        } else {
+            0
+        };
+        self.after = if item && spacing.depth > 0 {
+            spacing.after.max(0) as u64
+        } else if item {
+            list_gap(flow, lead)
+        } else if center {
+            center_gap
+        } else if rounded {
+            5487
+        } else if block {
+            2989
+        } else {
+            0
+        };
+        if !p.display_math {
+            let units = p
+                .text
+                .chars()
+                .map(|c| if c.is_ascii() { 0.55 } else { 1. })
+                .sum::<f32>();
+            let width = flow.column.map_or(400., |c| c.width as f32 * 0.001);
+            self.short = (units + 2.) * p.composition.quad < width * 0.4;
+        }
+        self.display = p.display_math;
+        self.level = level;
+        self.side = flow.side;
+    }
+    fn append(&mut self, ps: &mut [Paragraph], rows: &[Row], shrink: &mut [u64]) {
+        let mut prev = None;
+        let mut baseline = 0;
+        for (idx, r) in rows.iter().enumerate() {
+            // Entering a sublist selects its body font before TeX
+            // finishes the paragraph containing the parent label.
+            let depth = setting(&ps[r.paragraph]).spacing.depth;
+            let next_pitch = rows
+                .get(idx + 1)
+                .map(|row| &ps[row.paragraph])
+                .filter(|p| depth > 0 && setting(p).spacing.depth > depth)
+                .and_then(|p| p.line_pitch)
+                .map(|lead| u64::from(lead.get()));
+            self.add(
+                &mut ps[r.paragraph],
+                r,
+                prev != Some(r.paragraph),
+                r.baseline.saturating_sub(baseline),
+                next_pitch,
+            );
+            if let Some(v) = shrink.get_mut(r.paragraph) {
+                *v = self.shrink;
+            }
+            baseline = r.baseline;
+            prev = Some(r.paragraph);
+        }
+    }
+}
+fn minipages(layout: &mut Cursor, ps: &mut [Paragraph], rows: &[Row], group: Column) {
+    let (size, pitch) = Setting::font(i32::from(group.em) * 1000);
+    let ex = f64::from(size) * PT * 0.52832;
+    let mut up = 0;
+    let mut down = 0;
+    let mut columns = Vec::new();
+    let mut at = 0;
+    while at < rows.len() {
+        let first = rows[at].paragraph;
+        let key = setting(&ps[first]).column;
+        let mut next = at + 1;
+        while next < rows.len() && setting(&ps[rows[next].paragraph]).column == key {
+            next += 1;
+        }
+        let last = rows[next - 1].paragraph;
+        let mut cell = Cursor::default();
+        cell.append(ps, &rows[at..next], &mut []);
+        let ascent = ink(&ps[first], &rows[at]).0;
+        let leading = i64::from(ps[first].slide_format.unwrap().baseline) - ascent as i64;
+        // A minipage discards its final glue, including a list's topsep.
+        let height = (cell.base + cell.depth).saturating_add_signed(-leading);
+        let pivot = match group.align {
+            'T' => ex.round() as u64,
+            't' => ascent,
+            'b' => height.saturating_sub(cell.depth),
+            _ => height / 2 + (f64::from(size) * PT * 0.25).round() as u64,
+        };
+        if group.align != 'T' {
+            up = up.max(pivot)
+        }
+        down = down.max(height.saturating_sub(pivot));
+        columns.push((first..=last, leading + pivot as i64));
+        at = next;
+    }
+    layout.base = (layout.base
+        + layout.after
+        + ((f64::from(pitch) * PT).round() as u64).max(layout.depth + up))
+    .saturating_add_signed(std::mem::take(&mut layout.initial));
+    layout.depth = down;
+    layout.shrink += layout.after_shrink;
+    layout.after_shrink = 0;
+    layout.after = 0;
+    layout.display = false;
+    layout.level = 0;
+    layout.side = 'l';
+    for (range, offset) in columns {
+        for p in &mut ps[range] {
+            let style = p.slide_format.as_mut().unwrap();
+            style.baseline = (layout.base + u64::from(style.baseline))
+                .saturating_add_signed(-offset)
+                .min(u32::MAX as u64) as u32;
+        }
+    }
+}
+pub(super) fn stack(ps: &mut [Paragraph], rows: &[Row], height: f32) -> bool {
+    let Some(first) = ps[0].slide_format.and_then(|v| v.flow) else {
+        return false;
+    };
+    if ps
+        .iter()
+        .any(|p| p.slide_format.is_none_or(|s| s.flow.is_none()))
+    {
+        return false;
+    }
+    let top = u64::from(first.top);
+    let bottom = u64::from(first.bottom).min((height * 1000.).round() as u64);
+    // beamerbaseframe.sty begins the frame with a negative parskip,
+    // including when the first box is a set of columns.
+    let start = top + if first.align == 't' { 5669 } else { 0 };
+    let mut layout = Cursor {
+        base: start,
+        initial: -i64::from(first.spacing.parskip),
+        ..Default::default()
+    };
+    let mut pos = 0;
+    let mut shrink = vec![0; ps.len()];
+    // Independent minipages share the tallest column's height. Only then
+    // is the enclosing vertical glue shared by the whole frame.
+    while pos < rows.len() {
+        let group = setting(&ps[rows[pos].paragraph]).column;
+        if let Some(group) = group {
+            let mut end = pos + 1;
+            while end < rows.len()
+                && setting(&ps[rows[end].paragraph])
+                    .column
+                    .is_some_and(|c| c.group == group.group)
+            {
+                end += 1;
+            }
+            minipages(&mut layout, ps, &rows[pos..end], group);
+            for r in &rows[pos..end] {
+                shrink[r.paragraph] = layout.shrink;
+            }
+            pos = end;
+        } else {
+            let mut end = pos + 1;
+            while end < rows.len() && setting(&ps[rows[end].paragraph]).column.is_none() {
+                end += 1;
+            }
+            layout.append(ps, &rows[pos..end], &mut shrink);
+            pos = end;
+        }
+        if layout.base > bottom + layout.shrink {
+            return false;
+        }
+    }
+    // A vbox with a negative glue ratio uses the finite minus components
+    // of topsep, itemsep, parsep and display skips before scaling the frame.
+    let used = layout.height();
+    let excess = used.saturating_sub(bottom);
+    let capacity = layout.shrink + layout.after_shrink;
+    if excess > capacity {
+        return false;
+    }
+    let free = bottom.saturating_sub(used);
+    let stretch = u64::from(first.total);
+    for (p, amount) in ps.iter_mut().zip(shrink) {
+        let style = p.slide_format.as_mut().unwrap();
+        let fill = style.flow.unwrap().fill;
+        // The default Beamer skip is 1fill : 1.5fill. Each explicit
+        // \vfill in the body contributes another unit of the same order.
+        let fill = u64::from(fill).min(stretch);
+        let shift = match first.align {
+            't' => free * fill / (1 + stretch),
+            'b' => free * (1 + fill) / (1 + stretch),
+            's' => free * fill / stretch.max(1),
+            _ => free * (2 + 2 * fill) / (5 + 2 * stretch),
+        };
+        let reduce = if excess == 0 {
+            0
+        } else {
+            ((amount * excess + capacity / 2) / capacity) as u32
+        };
+        style.baseline = style.baseline.saturating_sub(reduce) + shift as u32;
+    }
+    layers(ps, rows);
+    true
+}
+
+// Draw the upper and lower parts once per block, from the actual wrapped
+// lines after minipage alignment and frame glue have been resolved.
+fn layers(ps: &mut [Paragraph], rows: &[Row]) {
+    let mut last = None;
+    let mut start = 0;
+    while start < rows.len() {
+        let r = &rows[start];
+        let index = r.paragraph;
+        let f = setting(&ps[index]);
+        let Some(block) = f.rounded else {
+            start += 1;
+            last = None;
+            continue;
+        };
+        let header = f.side == 'h';
+        let mut end = start + 1;
+        let mut para = start;
+        while end < rows.len() {
+            let q = setting(&ps[rows[end].paragraph]);
+            if q.rounded != Some(block) || q.side != f.side || q.column != f.column {
+                break;
+            }
+            if rows[end].paragraph != rows[para].paragraph {
+                para = end;
+            }
+            end += 1;
+        }
+        let up = ink(&ps[index], r).0;
+        let row = &rows[end - 1];
+        let p = &ps[row.paragraph];
+        let down = ink(p, row).1;
+        let first = u64::from(ps[index].slide_format.unwrap().baseline);
+        let base = u64::from(p.slide_format.unwrap().baseline)
+            + row.baseline.saturating_sub(rows[para].baseline);
+        let top = if header {
+            first.saturating_sub(up + 3000)
+        } else {
+            last.unwrap_or_else(|| first.saturating_sub(up + 1993))
+        };
+        let bottom = if header {
+            base + down.max(1494) + 1993
+        } else {
+            base + down + 3498
+        };
+        let (left, width) = f
+            .column
+            .map_or((block.left, block.width), |c| (c.x, c.width));
+        let x = (left as f32 * 0.001 - 4.).max(0.);
+        let width = (width as f32 * 0.001 + 8.).min(453.543 - x);
+        if top < bottom && width > 0. {
+            ps[index].slide_format.as_mut().unwrap().layer = Some(super::Layer {
+                x,
+                y: top as f32 * 0.001,
+                width,
+                height: (bottom - top) as f32 * 0.001,
+            });
+        }
+        last = header.then_some(bottom + 2491);
+        start = end;
+    }
+}

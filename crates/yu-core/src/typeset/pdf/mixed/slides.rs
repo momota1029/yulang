@@ -1,12 +1,15 @@
 //! One explicit frame per logical page. Flow and fixed panels have independent
 //! cursors. All exclusions are known before breaking the first body line,
 //! even if the corresponding panel occurs late in the source.
+mod tex;
 use super::{
     Error, Geometry, Paragraph, Row,
     book::{Book, PageStyle},
     typeset,
 };
 use std::{num::NonZeroU32, ops::Range};
+pub use tex::SlideFonts;
+pub(super) use tex::{Format, fit, paint};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Panel {
@@ -100,6 +103,7 @@ struct Frame {
 
 pub(super) struct Flow {
     frames: Vec<Frame>,
+    paper_height: f32,
     title_width: u32,
     masks: Vec<Vec<Panel>>,
     pub counts: Vec<u32>,
@@ -176,6 +180,7 @@ impl Flow {
         }
         Ok(Some(Self {
             frames,
+            paper_height: s.height,
             title_width: (s.width - 2. * TITLE_INSET).floor() as u32,
             counts: vec![0; masks.len()],
             pages,
@@ -201,7 +206,11 @@ impl Flow {
             let end = start + count as usize;
             let lines = &mut rows[start..end];
             start = end;
+            if tex::stock::position(lines, paragraphs, self.paper_height) {
+                continue;
+            }
             if !frame.center {
+                tex::position(lines, paragraphs);
                 continue;
             }
             let split = lines.partition_point(|r| {

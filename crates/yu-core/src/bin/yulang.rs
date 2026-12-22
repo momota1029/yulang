@@ -385,7 +385,7 @@ fn run() -> Result<ExitCode, String> {
             };
             let destination = output.clone().unwrap_or_else(|| source.with_extension("pdf").display().to_string());
             #[cfg(feature = "pdf")]
-            let renderer = pdf::Renderer::load(strings);
+            let renderer = pdf::Renderer::load(strings, &text);
             #[cfg(feature = "pdf")]
             let options = renderer.as_ref().map(|r| r.options.as_slice()).map_err(String::as_str);
             #[cfg(not(feature = "pdf"))]

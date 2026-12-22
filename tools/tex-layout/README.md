@@ -1,0 +1,41 @@
+# TeX から移した Yumark の組版
+
+Yulang のルートで次を実行する。ネイティブの組版には Latin Modern Math と原ノ味フォントを使う。書体の場所は `YUMARK_FONTS` で指定できる。指定を省くとインストール先と TeX Live から探す。
+
+```sh
+cargo build --locked -p yu-core --features syntax,pdf --bin yulang --example yumark_canvas
+export PATH="$PWD/target/debug:$PWD/target/debug/examples:$PATH"
+python3 -B tools/check-yumark-math-draft.py
+```
+
+最後のコマンドは TeX から変換した原稿と、別に書いた Yumark 原稿を一時ディレクトリで組版し、結果を比較する。PDF が異なる場合は Poppler の `pdftoppm` で比較する。
+
+## 取り込みと編集
+
+`yumark_canvas --tex-document` は標準入力から JSON を 1 行受け取り、変換結果の `source` と元の範囲を記録した `map` を返す。使い方は [移行の検査](../check-yumark-migration.py) を参照。例えば次の式は、行列のセル、分数の引数、分子内のコンマを別々に保持する。
+
+```tex
+\begin{bmatrix}x&\vec v\\0&\frac{a,b}{c}\end{bmatrix}
+```
+
+```text
+bmat(x,arrow(v); 0,frac(a","b,c))
+```
+
+`big(angle.l)` などの大きさを指定した括弧や `cancel(x)` は数式内で使える。数式の構文とアプリから渡すレイアウト指定は、既存の文書値と描画の辞書に変換する。核の評価規則は変わらない。
+
+[Fuzukue の変換処理](https://github.com/momota1029/fuzukue/blob/main/docs/experiments/project-dialogue.md) は前文、独自マクロ、書体、段組み、図表、スライドを読み取り、和文記事の `js-v1` とスライドの `slide-v1` を含む原稿を生成する。ここでの組版処理はそれらを読み取る。元の PDF があるときの位置合わせは、対応する原稿と組版にだけ適用する。対応しない構文の確認には元の TeX と対応表を保管する。
+
+## 寸法表の再生成
+
+`metrics.py` は TeX Live の `kpsewhich` を使って Computer Modern の TFM を読み、数式と欧文の寸法表を再生成する。通常のビルドには生成済みの表を使う。検算する場合は出力先を分けられる。
+
+```sh
+python3 -B tools/tex-layout/metrics.py target/tex-tables
+for f in examples/math_pdf/measure/tex_metrics.rs src/typeset/pdf/mixed/latin/widths.rs
+do
+    cmp "target/tex-tables/$f" "crates/yu-core/$f"
+done
+```
+
+`ams_symbols.py` は任意の補助書体を生成する。Python の fontTools、TeX Live の `msam10.pfb`、配布元のライセンス文が必要となる。生成した書体を配布するときは同時に出力される `FuzukueSymbols-OFL.txt` を添付する。

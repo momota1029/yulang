@@ -1,0 +1,538 @@
+//! Running heads, folios and coloured paragraphs share the line breaker's
+//! page offsets. A footer link points to the final paragraph destination.
+use super::super::{Book, Error, Page, Paragraph, Point, Rect, Row, Shaper};
+use super::{LocalStyle, PageStyle, Role};
+
+#[derive(Default)]
+pub(in super::super) struct Marks {
+    mark: String,
+    chapter: Option<usize>,
+    section: Option<usize>,
+}
+
+pub(in super::super) struct PageData<'a, 'b, 'c> {
+    pub book: &'a Book,
+    pub folios: &'a super::Folios<'a>,
+    pub rows: &'a [Row],
+    pub paragraphs: &'a [Paragraph],
+    pub destinations: &'a [Option<(usize, Point)>],
+    pub shapers: &'a [Shaper<'b, 'c>],
+    pub index: usize,
+}
+
+impl Marks {
+    pub(in super::super) fn advance(&mut self, rows: &[Row], ps: &[Paragraph]) {
+        for row in rows {
+            if row.glyphs.start != 0 {
+                continue;
+            }
+            let p = &ps[row.paragraph];
+            let b = &p.composition;
+            if let Some(text) = &b.mark {
+                self.mark.clone_from(text);
+            }
+            if b.role == Role::Chapter {
+                self.chapter = Some(row.paragraph);
+                self.section = None;
+            } else if b.role == Role::Section {
+                self.section = Some(row.paragraph);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Face {
+    em: f32,
+    latin: usize,
+    japanese: usize,
+    color: [u8; 3],
+}
+
+/// Split literal running matter without splitting words. TeX's \quad is
+/// the quad of the Latin face, independent of the Japanese character width.
+pub(in super::super) struct Line<S> {
+    runs: Vec<(S, usize, f32, f32, Vec<krilla::text::KrillaGlyph>)>,
+    width: f32,
+    color: [u8; 3],
+}
+
+impl<S: AsRef<str>> Line<S> {
+    pub(in super::super) fn draw(&self, p: &mut dyn Page, x: f32, y: f32) {
+        for (s, id, pt, offset, glyphs) in &self.runs {
+            if !glyphs.is_empty() {
+                p.text(
+                    Point::from_xy(x + offset, y),
+                    glyphs,
+                    *id,
+                    s.as_ref(),
+                    *pt,
+                    self.color,
+                );
+            }
+        }
+    }
+    fn compose<'a>(
+        mut s: &'a str,
+        f: Face,
+        shapers: &[Shaper<'_, '_>],
+        zw: f32,
+        gap: f32,
+        tag: bool,
+    ) -> Result<Self, Error>
+    where
+        S: From<&'a str>,
+    {
+        let mut after_latin = false;
+        let mut line = Line {
+            runs: Vec::new(),
+            width: 0.,
+            color: f.color,
+        };
+        let mut previous = None;
+        let mut need_space = false;
+        while let Some(first) = s.chars().next() {
+            if first == '\u{2003}' {
+                line.width += if f.latin == 9 { f.em * 1.027771 } else { f.em };
+                s = &s[first.len_utf8()..];
+                previous = None;
+                continue;
+            }
+            if first == '　' {
+                line.width += zw;
+                previous = None;
+                s = &s[first.len_utf8()..];
+                continue;
+            }
+            if first == ' ' {
+                need_space = true;
+                s = &s[1..];
+                continue;
+            }
+            let latin = first.is_ascii();
+            let end = s
+                .find(|c: char| c.is_ascii() != latin || c == '\u{2003}' || c == '　' || c == ' ')
+                .unwrap_or(s.len());
+            let text = &s[..end];
+            if let Some(prev) = previous {
+                if need_space {
+                    line.width += f.em / 3.;
+                } else if prev != latin
+                    && (!tag
+                        || if latin {
+                            super::horizontal::xspace(first, true)
+                        } else {
+                            after_latin
+                        })
+                {
+                    line.width += gap;
+                }
+            }
+            after_latin = tag
+                && latin
+                && text
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| super::horizontal::xspace(c, false));
+            previous = Some(latin);
+            need_space = false;
+            let id = if latin && f.latin < shapers.len() {
+                f.latin
+            } else {
+                f.japanese
+            };
+            let pt = if latin { f.em } else { zw };
+            let shape = shapers.get(id).ok_or(Error::Font)?;
+            let (glyphs, units) = shape.label(text)?;
+            line.runs.push((text.into(), id, pt, line.width, glyphs));
+            line.width += units as f32 * pt / shape.face.units_per_em() as f32;
+            s = &s[end..];
+        }
+        Ok(line)
+    }
+}
+
+// Equation tags are shaped before line breaking and drawn after page
+// placement. Save the runs, including their original fonts and sizes.
+// In jsarticle an appendix label such as (付録A.1) uses both fonts.
+impl super::BlockStyle {
+    pub(in super::super) fn display_label(
+        &self,
+        text: &str,
+        shapers: &[Shaper<'_, '_>],
+        default_size: f32,
+        scale: f32,
+    ) -> Result<(Line<String>, u64), Error> {
+        let (latin, em, color) = self.tag.unwrap_or((0, default_size, [0; 3]));
+        let font = shapers.get(latin).ok_or(Error::Font)?;
+        if self.tag.is_some()
+            && !text.is_ascii()
+            && text.chars().any(|c| font.face.glyph_index(c).is_none())
+        {
+            let face = Face {
+                em,
+                latin,
+                japanese: 0,
+                color,
+            };
+            let line = Line::compose(text, face, shapers, self.tag_zw * em, em * 0.25, true)?;
+            let width = (line.width / scale).round() as u64;
+            return Ok((line, width));
+        }
+        let (glyphs, advance) = font.label(text)?;
+        let width = if self.tag.is_some() {
+            (advance as f64 * f64::from(em)
+                / f64::from(font.face.units_per_em())
+                / f64::from(scale))
+            .round() as u64
+        } else {
+            advance
+        };
+        Ok((
+            Line {
+                runs: vec![(text.to_owned(), latin, em, 0., glyphs)],
+                width: width as f32 * scale,
+                color,
+            },
+            width,
+        ))
+    }
+}
+
+impl PageStyle {
+    fn label<'a>(
+        &self,
+        s: &'a str,
+        f: Face,
+        shapers: &[Shaper<'_, '_>],
+    ) -> Result<Line<&'a str>, Error> {
+        let gap = f.em
+            * if f.latin == 11 && !self.modern {
+                0.917237 * 0.25
+            } else {
+                0.25
+            };
+        Line::compose(s, f, shapers, f.em * self.zw / self.em, gap, false)
+    }
+
+    fn chapter_title(&self, number: &str) -> String {
+        let appendix = number
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_uppercase);
+        match (self.english, appendix) {
+            (true, true) => format!("Appendix {number}"),
+            (true, false) => format!("Chapter {number}"),
+            (false, true) => format!("付録{number}"),
+            (false, false) => format!("第{number}章"),
+        }
+    }
+
+    // A chapter title can contain a native inline equation. Keep its
+    // object id and math advances; U+FFFC is an internal slot, not a
+    // printable character in a running head.
+    fn running_head(
+        &self,
+        canvas: &mut dyn Page,
+        p: &Paragraph,
+        face: Face,
+        shapers: &[Shaper<'_, '_>],
+        bounds: (f32, f32, f32, bool),
+    ) -> Result<(), Error> {
+        use super::Content;
+        let (left, end, y, even) = bounds;
+        let prefix = if even && !p.composition.number.is_empty() {
+            format!("{}　", self.chapter_title(&p.composition.number))
+        } else {
+            String::new()
+        };
+        let mut labels = Vec::new();
+        let mut math = Vec::new();
+        let mut from = 0;
+        let first = self.label(&prefix, face, shapers)?;
+        let mut width = first.width;
+        labels.push((0., first));
+        for (byte, ch) in p.text.match_indices('\u{fffc}') {
+            let text = &p.text[from..byte];
+            let line = self.label(text, face, shapers)?;
+            labels.push((width, line));
+            width += labels.last().unwrap().1.width;
+            let i = p.runs.partition_point(|r| r.start < byte);
+            let Some(run) = p.runs.get(i).filter(|r| r.start == byte) else {
+                return Ok(());
+            };
+            from = byte + ch.len();
+            match run.content {
+                Content::Object(obj) => {
+                    if text.chars().next_back().is_some_and(|c| !c.is_ascii()) {
+                        width += face.em * 0.25;
+                    }
+                    if let Ok(at) = p.inline_cuts.binary_search_by_key(&byte, |c| c.0) {
+                        width += p.inline_cuts[at].1.space() as f32 * face.em / 1000.;
+                    }
+                    math.push((width, obj.id));
+                    width += obj.width as f32 * face.em / 1000.;
+                    if p.text[from..]
+                        .chars()
+                        .next()
+                        .is_some_and(|c| !c.is_ascii() && c != '\u{fffc}')
+                    {
+                        width += face.em * 0.25;
+                    }
+                }
+                Content::Glue(k) => width += p.glues[k].width as f32 * face.em / 1000.,
+                _ => return Ok(()),
+            }
+        }
+        let last = self.label(&p.text[from..], face, shapers)?;
+        labels.push((width, last));
+        width += labels.last().unwrap().1.width;
+        if width <= end - left {
+            let x = if even { end - width } else { left };
+            for (offset, label) in labels {
+                label.draw(canvas, x + offset, y);
+            }
+            for (offset, id) in math {
+                canvas.object(id, x + offset, y, face.em, face.color);
+            }
+        }
+        Ok(())
+    }
+
+    pub(in super::super) fn decorate(
+        &self,
+        canvas: &mut dyn Page,
+        data: PageData<'_, '_, '_>,
+        marks: &Marks,
+    ) -> Result<(), Error> {
+        let PageData {
+            book,
+            folios,
+            rows,
+            paragraphs: ps,
+            destinations,
+            shapers,
+            index,
+        } = data;
+        let Some(first) = rows.first() else {
+            return Ok(());
+        };
+        let local = rows
+            .iter()
+            .rev()
+            .filter(|r| r.glyphs.start == 0)
+            .find_map(|r| ps[r.paragraph].composition.page_style);
+        let cover = local == Some(LocalStyle::Empty)
+            || self.cover && ps[first.paragraph].composition.role == Role::Title;
+        let plain = local == Some(LocalStyle::Plain);
+        let origin = book.left(index);
+        if self.columns
+            && self.column_rule > 0.
+            && let Some(r) = rows.iter().find(|r| !ps[r.paragraph].full_width)
+        {
+            let top = (r.baseline - r.up) as f32 / 1000.;
+            if top < self.height {
+                canvas.rule(
+                    origin + (self.width - self.column_rule) / 2.,
+                    self.top + top,
+                    self.column_rule,
+                    self.height - top,
+                    self.ink,
+                )?;
+            }
+        }
+        let bottom = self.top + self.height + self.footskip;
+        let small = Face {
+            em: self.em * 0.9,
+            latin: if self.extra { 9 } else { 2 },
+            japanese: 1,
+            color: self.muted,
+        };
+        let folio = Face {
+            em: self.em,
+            latin: if self.extra && self.custom {
+                7
+            } else if self.custom || self.book {
+                3
+            } else {
+                2
+            },
+            japanese: 0,
+            color: self.ink,
+        };
+        let title = Face {
+            em: self.em,
+            latin: 2,
+            japanese: 0,
+            color: [0; 3],
+        };
+        let last_x = origin + self.width;
+        let mut room = self.width;
+        if !cover && let Some((label, align)) = folios.folio(index) {
+            let align = if plain {
+                0.5
+            } else if self.custom && !self.left_foot.is_empty() {
+                1.
+            } else {
+                align
+            };
+            let value = self.label(&label, if plain { title } else { folio }, shapers)?;
+            if self.book && !plain {
+                let even = index % 2 == 1;
+                let left = self.even.min(self.left);
+                let right = left + self.width + (self.even - self.left).abs();
+                let y = self.top - self.headsep;
+                value.draw(canvas, if even { left } else { right - value.width }, y);
+                if ps[first.paragraph].composition.role != Role::Chapter {
+                    let mark = if even { marks.chapter } else { marks.section };
+                    if let Some(head) = mark.and_then(|i| ps.get(i)) {
+                        let reserve = value.width + self.em;
+                        let bounds = if even {
+                            (left + reserve, right, y, true)
+                        } else {
+                            (left, right - reserve, y, false)
+                        };
+                        self.running_head(canvas, head, title, shapers, bounds)?;
+                    }
+                    canvas.rule(
+                        left,
+                        y + self.zw * 0.12 + 0.12 * self.em,
+                        right - left,
+                        self.em * 0.04,
+                        [0; 3],
+                    )?;
+                }
+            } else if value.width <= room && bottom <= book.settings.height {
+                value.draw(canvas, origin + align * (self.width - value.width), bottom);
+                room = align * (self.width - value.width) - self.em;
+            }
+        }
+        if !cover
+            && !plain
+            && (!self.left_head.is_empty() || !self.right_head.is_empty() || self.custom)
+        {
+            let y = self.top - self.headsep - 0.39 * self.em;
+            let a = self.label(&self.left_head, small, shapers)?;
+            let b = self.label(
+                if self.right_head.is_empty() {
+                    &marks.mark
+                } else {
+                    &self.right_head
+                },
+                small,
+                shapers,
+            )?;
+            if y > small.em {
+                if a.width <= self.width {
+                    a.draw(canvas, origin, y);
+                }
+                if b.width + a.width + small.em <= self.width {
+                    b.draw(canvas, last_x - b.width, y);
+                }
+            }
+            let mut x = origin;
+            let mut link = 0;
+            for part in self.left_foot.split('\u{2003}') {
+                let text = self.label(
+                    part,
+                    Face {
+                        color: self.link,
+                        ..small
+                    },
+                    shapers,
+                )?;
+                if x + text.width > origin + room || bottom > book.settings.height {
+                    break;
+                }
+                if !part.is_empty() {
+                    text.draw(canvas, x, bottom);
+                    if let Some(Some(i)) = self.links.get(link)
+                        && let Some(Some((page, point))) = destinations.get(*i)
+                        && let Some(rect) =
+                            Rect::from_xywh(x, bottom - small.em * 0.88, text.width, small.em)
+                    {
+                        canvas.link(rect, *page, *point);
+                    }
+                    link += 1;
+                }
+                x += text.width + small.em * 1.027771;
+            }
+        }
+        let mut i = 0;
+        while i < rows.len() {
+            let first = &rows[i];
+            let block = &ps[first.paragraph].composition;
+            let column = self.columns && !ps[first.paragraph].full_width;
+            let width = if column {
+                (self.width - self.gutter) / 2.
+            } else {
+                self.width
+            };
+            let origin = origin + if first.right { width + self.gutter } else { 0. };
+            if let Some(pos) = first.table.as_ref().and_then(|t| t.parallel.as_ref()) {
+                for &(x, dy, w, h) in &pos.rules {
+                    canvas.rule(
+                        origin + x - w / 2.,
+                        self.top + first.baseline as f32 / 1000. + dy,
+                        w,
+                        h,
+                        [0; 3],
+                    )?;
+                }
+            }
+            let origin = origin + block.pane_left();
+            let width = block.pane_width().unwrap_or(width);
+            if let Some(item) = block.item.as_ref()
+                && first.glyphs.start == 0
+            {
+                let face = if self.roman { 2 } else { 0 };
+                let value = self.label(
+                    &item.label,
+                    Face {
+                        em: item.em,
+                        latin: face,
+                        japanese: face,
+                        color: [0; 3],
+                    },
+                    shapers,
+                )?;
+                let x = origin + item.left - 0.5 * item.em * self.zw / self.em - value.width;
+                value.draw(canvas, x.max(0.), self.top + first.baseline as f32 / 1000.);
+            }
+            if let Some(t) = first.table.as_deref() {
+                t.paint(canvas, origin, self.top + first.baseline as f32 / 1000.)?;
+            }
+            if block.role == Role::Box {
+                let y = self.top + (first.baseline - first.up) as f32 / 1000.;
+                while i + 1 < rows.len() && rows[i + 1].paragraph == first.paragraph {
+                    i += 1;
+                }
+                let last = &rows[i];
+                let end = self.top + (last.baseline + last.down) as f32 / 1000.;
+                canvas.rule(origin, y, width, end - y, self.mint)?;
+            } else if block.role == Role::Chapter
+                && first.glyphs.start == 0
+                && !block.number.is_empty()
+            {
+                let text = self.chapter_title(&block.number);
+                let label = self.label(
+                    &text,
+                    Face {
+                        em: self.em * 2.074,
+                        latin: if self.extra { 11 } else { 2 },
+                        japanese: 1,
+                        color: [0; 3],
+                    },
+                    shapers,
+                )?;
+                label.draw(
+                    canvas,
+                    origin,
+                    self.top + first.baseline as f32 / 1000. - 4.9 * self.em,
+                );
+            }
+            i += 1;
+        }
+        Ok(())
+    }
+}

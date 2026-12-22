@@ -75,5 +75,32 @@ pub fn roman(directory: Option<&std::path::Path>) -> Option<[Vec<u8>; 5]> {
     family.try_into().ok()
 }
 
+pub fn japanese(directory: Option<&std::path::Path>) -> Option<Vec<Vec<u8>>> {
+    let mut family = Vec::new();
+    for (name, _) in super::texts::JAPANESE {
+        let path = directory
+            .map(|dir| dir.join(name))
+            .filter(|p| p.is_file())
+            .or_else(|| locate(name).ok())?;
+        family.push(std::fs::read(path).ok()?);
+    }
+    for names in super::texts::OPTIONAL {
+        let extra = names
+            .iter()
+            .map(|(name, _)| {
+                let path = directory
+                    .map(|dir| dir.join(name))
+                    .filter(|p| p.is_file())
+                    .or_else(|| locate(name).ok())?;
+                std::fs::read(path).ok()
+            })
+            .collect::<Option<Vec<_>>>();
+        if let Some(extra) = extra.filter(|data| super::texts::matches_family(data, names)) {
+            family.extend(extra);
+        }
+    }
+    super::texts::japanese_family(&family).then_some(family)
+}
+
 #[allow(unused_imports)]
 pub use super::measure::SYMBOLS;

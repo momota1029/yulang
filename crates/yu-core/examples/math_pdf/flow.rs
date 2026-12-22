@@ -23,6 +23,23 @@ pub(super) struct Layout<'a> {
     pub texts: Texts,
 }
 
+// A formula can contain a styled literal even before the first flow
+// command is available. Load the same automatic faces as flow_pdf in that
+// case, retaining the original sequence for explicit body arguments.
+pub(super) fn for_formula_text(bodies: &mut Vec<Vec<u8>>, source: &str) {
+    if bodies.len() == 2
+        && source.contains("js-v1 class=")
+        && (source.contains(r"\tex_italic[")
+            || source.contains(r"\tex_sans[")
+            || super::texts::needs_roman(source))
+        && let Some(roman) = super::fonts::roman(None)
+        && let Some(family) = super::fonts::japanese(None)
+    {
+        bodies.extend(roman);
+        bodies.extend(family);
+    }
+}
+
 pub(super) fn flow_pdf(
     layout: &mut Layout,
     fonts: &[Font],
@@ -35,10 +52,16 @@ pub(super) fn flow_pdf(
     // Keep all explicit body slots and the numbering of existing mtext
     // entries. Only a two-face set has the extension slots available.
     if bodies.len() == 2
-        && super::texts::english_article(&layout.commands)
+        && (super::texts::english_article(&layout.commands)
+            || super::texts::extended(&layout.commands))
         && let Some(roman) = super::fonts::roman(None)
     {
         bodies.extend(roman);
+        if super::texts::extended(&layout.commands)
+            && let Some(family) = super::fonts::japanese(None)
+        {
+            bodies.extend(family);
+        }
     }
     let texts = &layout.texts;
     let mut sites = origins::Origins::new(entries.is_some(), layout.files.clone());

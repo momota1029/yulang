@@ -107,7 +107,7 @@ fn layout<'a>(
         (&*single.insert(compiled), None)
     };
     timing.end("compile");
-    let texts = Texts::prepare(bodies.iter().map(Vec::as_slice), args, strings);
+    let texts = Texts::prepare_flow(bodies, args, strings, text);
     let mut commands = Vec::new();
     let (_, boxes) = script
         .run_with_resources(&mut commands, 65_536, Host::Native, args, |name| {
@@ -264,10 +264,13 @@ fn build(
         args.insert(0, "--flow".to_owned());
     }
     timing.end("input");
-    let bodies = bodies
+    let mut bodies = bodies
         .into_iter()
         .map(|body| fs::read(body).map_err(|e| format!("{body:?}: {e}")))
         .collect::<Result<Vec<_>, _>>()?;
+    if flow {
+        flow::for_formula_text(&mut bodies, &text);
+    }
     let mut rendered = layout(
         Path::new(source),
         &text,

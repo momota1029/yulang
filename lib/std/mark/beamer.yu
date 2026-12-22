@@ -14,9 +14,11 @@ my presentation_block(part: span) =
     if part.kind == "display": para {align:"center",indent:0,before:part.font.paragraph.before}
     else: article_block part
 
-my publish(kind: str, size: int, left: int, right: int, foot: int, manuscript) =
-    if not(size == 10 or size == 11): builtin::abort "expected Beamer body size 10 or 11"
-    if left < 0 or right < 0 or left > 452 or right > 452-left or foot < 0 or foot > 246:
+my on_stock(kind: str, width: float, height: float, w: int, h: int, size: int, left: int, right: int, foot: int, manuscript) =
+    if size < 8 or size > 20: builtin::abort "expected Beamer body size between 8 and 20 points"
+    if w < 48 or h < 48 or width < w or height < h or not(width < w+1) or not(height < h+1):
+        builtin::abort "invalid Beamer paper size"
+    if left < 0 or right < 0 or left > w-1 or right > w-left-1 or foot < 0 or foot > h-9:
         builtin::abort "Beamer margins outside the slide"
     my path = output_path()
     my mode = presentation_mode kind path
@@ -25,15 +27,23 @@ my publish(kind: str, size: int, left: int, right: int, foot: int, manuscript) =
         latex_source_with manuscript base: size.show + " 14 " + left.show + " " + right.show
     else:
         my page = page_format {
-            width:453.543307, height:255.11811, inner:left, top:8,
-            outer:right+0.543307, bottom:foot+0.11811,
-            leading:if size == 10: 12.0 else: 13.6
+            width:width, height:height, inner:left, top:8,
+            outer:width-w+right, bottom:height-h+foot,
+            leading:if size == 11: 13.6 else if size == 12: 14.5 else if size < 10: size+2.0 else: size*1.2
         }
-        my setup() = page_setup(area=just (size,880,453-left-right,247-foot,true), position="none", page)
+        my setup() = page_setup(area=just (size,880,w-left-right,h-8-foot,true), position="none", page)
         my defaults = just:with_style setup() base
-        my leading = if size == 10: 12 else: 14
+        my leading = if size == 11: 14 else: std::int::div(size*6+2,5)
         my output_kind = if mode == "pptx": "beamer-pptx" else: "beamer-pdf"
         article_output_as output_kind path manuscript base presentation_block defaults leading
+
+my publish kind size left right foot manuscript =
+    on_stock kind 453.543307 255.11811 453 255 size left right foot manuscript
+
+// Format at the original stock size. Integer panel coordinates never
+// participate in rounding the PDF media box.
+pub write_screen width height w h size left right foot manuscript =
+    on_stock "auto" width height w h size left right foot manuscript
 
 pub write_slides manuscript = publish "pdf" 11 28 28 4 manuscript
 pub write_pptx manuscript = publish "pptx" 11 28 28 4 manuscript

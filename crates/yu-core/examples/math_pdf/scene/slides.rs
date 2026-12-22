@@ -17,6 +17,9 @@ pub(super) struct Slides {
 }
 
 impl Slides {
+    pub(super) fn current(&self) -> Option<usize> {
+        self.open.then_some(self.page)
+    }
     pub fn image(&mut self, count: usize) -> Result<Panel, &'static str> {
         let panel = self.panel.ok_or("image requires a placed rectangle")?;
         if self.at != count {

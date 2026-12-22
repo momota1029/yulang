@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Make an optional Unicode CFF companion from the local AMS Type 1 font.
+
+This script only handles an installed font from TeX Live. It does not parse
+fonts supplied by the manuscript. The font is renamed and the source
+copyright and Open Font License are kept in the output directory.
+"""
+import argparse
+import gzip
+from pathlib import Path
+import subprocess
+
+GLYPHS = {
+    "▶": "trianglerightsld", "◀": "triangleleftsld",
+    "▲": "trianglesolid", "▼": "triangledownsld",
+    "■": "squaresolid", "□": "square", "◆": "diamondsolid", "◇": "diamond",
+}
+
+
+def license_text(font, explicit=None):
+    if explicit:
+        if explicit.suffix == ".gz":
+            return gzip.decompress(explicit.read_bytes()).decode("utf-8")
+        return explicit.read_text(encoding="utf-8")
+    for root in font.parents:
+        if root.name == "texmf-dist":
+            for name in ("OFL.txt", "OFL.txt.gz"):
+                path = root / "doc/fonts/amsfonts" / name
+                if path.is_file():
+                    if name.endswith(".gz"):
+                        return gzip.decompress(path.read_bytes()).decode("utf-8")
+                    return path.read_text(encoding="utf-8")
+    raise FileNotFoundError("install the amsfonts documentation or pass --license")
+
+
+def build(out, license_file=None, font=None):
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.boundsPen import BoundsPen
+    from fontTools.pens.t2CharStringPen import T2CharStringPen
+    from fontTools.t1Lib import T1Font
+
+    if not font:
+        filename = subprocess.check_output(["kpsewhich", "msam10.pfb"], text=True).strip()
+        if not filename:
+            raise FileNotFoundError("msam10.pfb")
+        font = Path(filename)
+    license = license_text(font, license_file)
+    if "American Mathematical Society" not in license or "OPEN FONT LICENSE" not in license:
+        raise ValueError("expected the AMS Fonts Open Font License")
+    glyphs = T1Font(str(font)).getGlyphSet()
+    mapping = {ord(c): name for c, name in GLYPHS.items()}
+    names = [".notdef", *mapping.values()]
+    builder = FontBuilder(1000, isTTF=False)
+    builder.setupGlyphOrder(names)
+    builder.setupCharacterMap(mapping)
+    metrics = {}
+    outlines = {}
+    for name in names:
+        glyph = glyphs[name]
+        bounds = BoundsPen(glyphs)
+        glyph.draw(bounds)
+        advance = round(glyph.width)
+        pen = T2CharStringPen(advance, glyphs)
+        glyph.draw(pen)
+        metrics[name] = (advance, round(bounds.bounds[0]) if bounds.bounds else 0)
+        outlines[name] = pen.getCharString()
+    family = "Fuzukue Symbols"
+    ps_name = "FuzukueSymbols-Regular"
+    builder.setupCFF(ps_name, {"FullName": family, "FamilyName": family, "Weight": "Regular"},
+                     outlines, {})
+    builder.setupHorizontalMetrics(metrics)
+    builder.setupHorizontalHeader(ascent=850, descent=-250)
+    builder.setupNameTable({
+        "familyName": family, "styleName": "Regular", "psName": ps_name,
+        "fullName": family, "uniqueFontIdentifier": "1.000;" + ps_name, "version": "Version 1.000",
+        "copyright": license.splitlines()[0], "licenseDescription": license,
+    })
+    builder.setupOS2(sTypoAscender=850, sTypoDescender=-250,
+                     usWinAscent=850, usWinDescent=250, fsType=0)
+    builder.setupPost()
+    builder.font.recalcTimestamp = False
+    builder.font["head"].created = builder.font["head"].modified = 3849984000
+    out.mkdir(exist_ok=True, parents=True)
+    (out / "FuzukueSymbols-OFL.txt").write_text(license, encoding="utf-8")
+    builder.save(out / (ps_name + ".otf"))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--license", type=Path)
+    parser.add_argument("--font", type=Path, help="TeX Live msam10.pfb")
+    options = parser.parse_args()
+    build(options.directory, options.license, options.font)

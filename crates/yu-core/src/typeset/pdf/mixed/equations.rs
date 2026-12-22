@@ -12,7 +12,7 @@ pub enum MathBreak {
 }
 
 impl MathBreak {
-    fn space(self) -> u32 {
+    pub(super) fn space(self) -> u32 {
         match self {
             Self::Wide(g) | Self::Relation(g) | Self::Binary(g) => g,
         }
@@ -62,6 +62,20 @@ pub(super) struct Wrapped {
 impl Equation {
     pub fn len(&self) -> usize {
         self.parts.len()
+    }
+
+    // Shrinking the whole formula before line breaking defeats its legal
+    // cuts. Only apply the limit imposed by one indivisible part.
+    pub(super) fn max_em(&self, room: f32, last: f32) -> f32 {
+        self.parts
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, b))| b.width > 0)
+            .map(|(i, (_, b))| {
+                let available = if i + 1 == self.len() { last } else { room };
+                (available - 0.02) * 1000. / b.width as f32
+            })
+            .fold(f32::INFINITY, f32::min)
     }
 
     // The final row alone shares its measure with the label. Fit in the

@@ -108,6 +108,9 @@ impl Session {
         } else {
             Self::new(entry, fonts, symbols)
         }?;
+        if let Some(family) = renderer::fonts::japanese(Some(directory)) {
+            session.preview.add_japanese(family);
+        }
         if let Some(bytes) = renderer::fonts::script(Some(directory)) {
             session.preview.add_script(bytes);
         }

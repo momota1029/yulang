@@ -72,7 +72,9 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
             languages.push(&text)?;
         } else if kind == "language-end" {
             languages.pop()?;
-        } else if !matches!(kind, "keep" | "enter" | "leave" | "paper" | "columns") {
+        } else if !matches!(kind, "keep" | "enter" | "leave" | "columns")
+            && (kind != "paper" || family == "layout" && name.starts_with("js-v1 "))
+        {
             result.push(Span {
                 kind,
                 slide_size: slide_size.take(),
@@ -123,6 +125,9 @@ impl Index {
         self.references.push((name.into(), family.into()));
         let id = key(name);
         Ok(match (s.kind, family) {
+            // In migrated TeX the author supplies any surrounding words.
+            ("auto-ref", _) if s.family == "tex-number" => format!(r"\ref{{{id}}}"),
+            ("auto-ref", _) if s.family == "tex-paren" => format!(r"\eqref{{{id}}}"),
             ("page", _) => format!(r"\pageref{{{id}}}"),
             ("prefix-ref", "equation") => format!(r"{}\eqref{{{id}}}", escape(&s.text)?),
             (_, "equation") => format!(r"\eqref{{{id}}}"),
@@ -160,6 +165,9 @@ impl Index {
                     .ok_or_else(|| format!("unknown label {name:?}"))?;
                 if !want.is_empty() && family != want {
                     return Err(format!("expected {want} for {name:?}, got {family}"));
+                }
+                if family == "tex-bib" {
+                    return Ok(format!(r"\hyperref[{}]{{{}}}", key(name), escape(title)?));
                 }
                 let prefix = match (family.as_str(), ja) {
                     ("equation", false) => "",
@@ -212,7 +220,7 @@ impl Index {
 
 fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
     let data = &s.text;
-    Ok(Some(match s.kind {
+    let body = match s.kind {
         "text" => language::encode(data, s.english.as_deref(), escape, r"\-", |word, keep| {
             if keep {
                 format!(r"\mbox{{{word}}}")
@@ -239,6 +247,10 @@ fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
             format!(r"\footnote{{{}}}", escape(note)?)
         }
         "auto-ref" | "page" | "ref" | "prefix-ref" => index.reference(s)?,
+        "caption" if matches!(s.family, "tex-bib" | "texpoint") => {
+            let label = index.label(s.name, s.family, data)?;
+            format!(r"\phantomsection{label}{}", escape(data)?)
+        }
         "citation" => {
             if index.cited.insert(data.clone()) {
                 index.citations.push(data.clone())
@@ -247,6 +259,12 @@ fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
         }
         "defer" => return Err("defer needs page layout and cannot be exported to LaTeX".into()),
         _ => return Ok(None),
+    };
+    Ok(Some(match (s.kind, s.family) {
+        ("text" | "inline", "tex-italic") => format!(r"\textit{{{body}}}"),
+        ("text" | "inline", "tex-strong") => format!(r"\textbf{{{body}}}"),
+        ("text" | "inline", "tex-sans") => format!(r"\textsf{{{body}}}"),
+        _ => body,
     }))
 }
 fn take_text(spans: &mut &[Span], index: &mut Index) -> Tex {
@@ -266,8 +284,88 @@ fn close_lists(lists: &mut Vec<&str>, depth: usize, body: &mut String) {
         writeln!(body, "\\end{{{}}}", lists.pop().unwrap()).unwrap()
     }
 }
+// TeX consumes the printable rectangle, not the line-by-line PDF guides.
+// Only bounded numbers are interpolated into the generated preamble.
+struct ArticlePage {
+    design: u8,
+    geometry: String,
+    cjk: f64,
+    columns: bool,
+}
+
+impl ArticlePage {
+    fn from_span(span: &Span) -> Option<Self> {
+        let mut paper = span.text.split_ascii_whitespace();
+        let dimension = |raw: &str| {
+            raw.parse::<f64>()
+                .ok()
+                .filter(|n| (0.0..=14400.0).contains(n))
+        };
+        let pw = dimension(paper.next()?)?;
+        let ph = dimension(paper.next()?)?;
+        let mut fields = BTreeMap::new();
+        for part in span.name.strip_prefix("js-v1 ")?.split_ascii_whitespace() {
+            let (name, value) = part.split_once('=')?;
+            if name == "guides" {
+                break;
+            }
+            if fields.insert(name, value).is_some() {
+                return None;
+            }
+        }
+        let length = |key| dimension(fields.get(key)?);
+        let (width, height) = (length("width")?, length("height")?);
+        let (left, top) = (length("left")?, length("top")?);
+        let (em, leading) = (length("em")?, length("leading")?);
+        let indent = length("indent")?;
+        let cjk = length("zw")? / em;
+        if width < 100.
+            || height < 120.
+            || left + width > pw + 0.02
+            || top + height > ph + 0.02
+            || !(3.0..=96.0).contains(&em)
+            || !(0.6..=1.4).contains(&cjk)
+            || !(0.6..=3.0).contains(&(leading / em))
+            || indent > width
+        {
+            return None;
+        }
+        // Standard article.cls design sizes and baseline skips in TeX pt.
+        let pt = em * 72.27 / 72.;
+        let (design, skip) = if pt < 10.5 {
+            (10, 12.)
+        } else if pt < 11.5 {
+            (11, 13.6)
+        } else {
+            (12, 14.5)
+        };
+        let spread = leading * 72.27 / (72. * skip);
+        let mut geometry = format!(
+            r"\usepackage[paperwidth={pw:.6}bp,paperheight={ph:.6}bp,left={left:.6}bp,top={top:.6}bp,textwidth={width:.6}bp,textheight={height:.6}bp]{{geometry}}
+\linespread{{{spread:.6}}}
+\setlength{{\parindent}}{{{indent:.6}bp}}
+"
+        );
+        if fields.get("columns") == Some(&"2") {
+            let gutter = length("gutter")?;
+            let rule = length("columnrule")?;
+            if gutter >= width || rule > gutter {
+                return None;
+            }
+            writeln!(geometry, r"\setlength{{\columnsep}}{{{gutter:.6}bp}}\setlength{{\columnseprule}}{{{rule:.6}bp}}").unwrap();
+        }
+        Some(Self {
+            design,
+            geometry,
+            cjk,
+            columns: fields.get("columns") == Some(&"2"),
+        })
+    }
+}
+
 #[derive(Default)]
 struct Paper {
+    page: Option<ArticlePage>,
     index: Index,
     title: String,
     authors: Vec<String>,
@@ -281,7 +379,9 @@ impl Paper {
         let mut opened = Vec::new();
         let mut wide = false;
         let mut lists = Vec::new();
+        let mut starred = false;
         let Self {
+            page,
             index,
             title,
             authors,
@@ -294,13 +394,28 @@ impl Paper {
             spans = tail;
             let data = &part.text;
             let kind = part.kind;
+            // The jsclasses importer also uses statement-end as a
+            // nonprinting marker. Only after-statement ends a theorem.
+            if kind == "statement-end" && part.family == "layout" && part.name != "after-statement"
+            {
+                if part.name.starts_with("line qed ") {
+                    body.push_str(r"\ensuremath{\square}");
+                }
+                continue;
+            }
             if !matches!(kind, "list-start" | "list-item") {
                 close_lists(&mut lists, 0, body)
             }
             match kind {
+                "paper" => *page = ArticlePage::from_span(part),
                 "paragraph" if data == "front" => {
                     let text = take_text(&mut spans, index)?;
-                    match part.family {
+                    let role = if part.family == "layout" {
+                        part.name
+                    } else {
+                        part.family
+                    };
+                    match role {
                         "title" if title.is_empty() => *title = text,
                         "author" => authors.push(text),
                         "affiliation" => {
@@ -313,7 +428,11 @@ impl Paper {
                         _ => writeln!(front, "{text}\\par").unwrap(),
                     }
                 }
-                "paragraph" => body.push_str("\n\n"),
+                "paragraph" => {
+                    starred = part.family == "layout" && part.name.ends_with("-star");
+                    body.push_str("\n\n");
+                }
+                "statement-end" if part.family == "tex-appendix" => body.push_str("\n\\appendix\n"),
                 "section" | "division" => {
                     let label = index.label(part.name, part.family, "")?;
                     let cmd = match part.level {
@@ -324,7 +443,12 @@ impl Paper {
                         5 => "subparagraph",
                         n => return Err(format!("unsupported section depth {n}")),
                     };
-                    writeln!(body, "\\{cmd}{{{}}}{label}", escape(data)?).unwrap();
+                    let star = if std::mem::take(&mut starred) {
+                        "*"
+                    } else {
+                        ""
+                    };
+                    writeln!(body, "\\{cmd}{star}{{{}}}{label}", escape(data)?).unwrap();
                 }
                 "heading" => {
                     let label = index.label(part.name, part.family, data)?;
@@ -446,9 +570,23 @@ impl Paper {
         document.push_str(&body);
         let ja=document.chars().chain(self.statements.keys().flat_map(|s|s.chars())).any(|c|
             matches!(c,'\u{3000}'..='\u{30ff}'|'\u{3400}'..='\u{9fff}'|'\u{ff00}'..='\u{ffef}'));
+        let (design, geometry, scale, emergency) = match &self.page {
+            Some(page) => (
+                page.design,
+                page.geometry.as_str(),
+                format!("Scale={:.6},", page.cjk),
+                ".25\\textwidth",
+            ),
+            None => (10, "", String::new(), "2em"),
+        };
+        let columns = if self.page.as_ref().is_some_and(|p| p.columns) {
+            ",twocolumn"
+        } else {
+            ""
+        };
         let fonts = if ja {
             r"\usepackage{xeCJK}
-\setCJKmainfont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiMincho-Regular.otf}
+\setCJKmainfont[BoldFont=HaranoAjiGothic-Medium.otf,ItalicFont=HaranoAjiMincho-Regular.otf,BoldItalicFont=HaranoAjiGothic-Medium.otf]{HaranoAjiMincho-Regular.otf}
 \renewcommand{\abstractname}{概要}
 \renewcommand{\contentsname}{目次}
 \renewcommand{\figurename}{図}
@@ -459,14 +597,15 @@ impl Paper {
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}"
         };
+        let fonts = fonts.replacen("[BoldFont=", &format!("[{scale}BoldFont="), 1);
         let engine = if ja { "xelatex" } else { "pdflatex" };
         let mut out = if let Some(layout) = slides {
             beamer::preamble(ja, engine, layout)
         } else {
             format!(
                 r"% !TeX program = {engine}
-\documentclass[a4paper,10pt]{{article}}
-{fonts}
+\documentclass[a4paper,{design}pt{columns}]{{article}}
+{geometry}{fonts}
 \usepackage{{amsmath,amsthm,amssymb,mathtools,bm}}
 \usepackage{{graphicx,tikz,booktabs}}
 \usepackage[hidelinks]{{hyperref}}
@@ -476,7 +615,7 @@ impl Paper {
 \newcounter{{yuStatements}}[section]
 \renewcommand{{\theyuStatements}}{{\thesection.\arabic{{yuStatements}}}}
 \setcounter{{secnumdepth}}{{5}}
-\emergencystretch=2em
+\emergencystretch={emergency}
 "
             )
         };
@@ -559,6 +698,50 @@ mod tests {
         assert_eq!(out.matches("\\bibitem").count(), 2);
         assert!(out.find("\\bibitem{y}").unwrap() < out.find("\\bibitem{x}").unwrap());
         assert!(export("citation 1 \n\n|x\ncatalogue 1 \n\n|\n").is_err());
+    }
+
+    #[test]
+    fn migrated_articles_export_the_printable_area_not_source_guides() {
+        let input = concat!(
+            "paper 1 layout\njs-v1 class=article unit=10 em=10.9 zw=10 left=40 top=50 ",
+            "width=430 height=620 leading=17 indent=10 columns=2 gutter=12 columnrule=0.4 guides=omitted\n|550 800\n",
+            "paragraph 1 layout\ntitle\n|front\ntext 1 \n\n|試験\n",
+            "paragraph 1 layout\nsection-star\n|\nsection 1 section\n\n|章\n",
+            "statement-end 1 layout\nproof 5978\n|\ntext 1 tex-italic\n\n|Step 1.\n",
+            "statement-end 1 layout\nline qed 399\n|\nstatement-end 1 layout\nafter-proof 5978\n|\n"
+        );
+        let out = export(input).unwrap();
+        for token in [
+            r"\documentclass[a4paper,11pt,twocolumn]{article}",
+            "textwidth=430.000000bp",
+            r"\setlength{\columnsep}{12.000000bp}",
+            r"\title{試験}",
+            r"\section*{章}",
+            r"\textit{Step 1.}",
+            r"\ensuremath{\square}",
+        ] {
+            assert!(out.contains(token), "{token}");
+        }
+        assert!(!out.contains("omitted"));
+        for value in ["inf", "NaN", "-1", "99999", r"42}\input{x}"] {
+            let invalid = export(&input.replace("width=430", &format!("width={value}"))).unwrap();
+            assert!(!invalid.contains("{geometry}") && !invalid.contains(r"\input{"));
+        }
+    }
+
+    #[test]
+    fn manual_bibliography_and_migrated_refs_preserve_explicit_punctuation() {
+        let input = concat!(
+            "division 1 section\nstart\n|方法\n",
+            "text 1 \n\n|第\nauto-ref 1 tex-number\n\n|start\ntext 1 \n\n|節 [\n",
+            "ref 1 tex-bib\nbook\n|\ntext 1 \n\n|]\n",
+            "caption 1 tex-bib\nbook\n|A&B\ntext 1 \n\n|x\u{2009}y\n"
+        );
+        let out = export(input).unwrap();
+        assert!(out.contains(r"第\ref{start}節 [\hyperref[book]{A\&B}]"));
+        assert!(out.contains(r"\phantomsection\label{book}A\&Bx\,y"));
+        assert!(export(&input.replace("tex-bib\nbook\n|\n", "tex-bib\nmissing\n|\n")).is_err());
+        assert!(export("statement-end 1 layout\nafter-statement\n|\n").is_err());
     }
 
     #[test]

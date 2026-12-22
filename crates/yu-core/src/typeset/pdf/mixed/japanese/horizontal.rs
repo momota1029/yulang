@@ -1,0 +1,811 @@
+//! Horizontal JFM composition for mixed Japanese and Latin paragraphs.
+//!
+//! upjisr-h/uprml-h use half-width punctuation with inter-character
+//! glue, not the font's optional proportional kerning. In particular
+//! type 2 (comma) can shrink before a letter; type 4 (full stop) cannot.
+//! Keep the shared shaper's clusters and legal break points.
+use super::super::{Glyphs, typeset};
+use super::{Alignment, Content, Paragraph};
+use std::ops::{Add, Sub};
+use typeset::{Line, Piece};
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+enum Kind {
+    Ja,
+    Open,
+    Close,
+    Dot,
+    Mid,
+    Dash,
+    Half,
+    Latin,
+    Space,
+    Object,
+    Other,
+}
+use Kind::*;
+
+// jsclasses keeps pTeX's directional xspcode for punctuation. For
+// example, (付録A) gets inter-script glue before A, not after '('.
+pub(super) fn xspace(c: char, before: bool) -> bool {
+    match c {
+        '(' | '[' | '`' => before,
+        ')' | ']' | '\'' | ',' | '.' | ':' | ';' => !before,
+        '+' | '%' => true,
+        _ => c.is_ascii_alphanumeric(),
+    }
+}
+
+fn kind(s: &str) -> Kind {
+    let Some(c) = s.chars().next() else {
+        return Other;
+    };
+    if "«‘“〈〈《「『【〔〖〘〚〝（［｛｟".contains(c) {
+        Open
+    } else if "»’”〉、〉》」』】〕〗〙〛〞〟），］｝｠".contains(c) {
+        Close
+    } else if "·・：；".contains(c) {
+        Mid
+    } else if "。．".contains(c) {
+        Dot
+    } else if "—―‥…".contains(c) {
+        Dash
+    } else if ('\u{ff61}'..='\u{ff9f}').contains(&c) {
+        Half
+    } else if matches!(c,'\u{3000}'..='\u{30ff}'|'\u{3400}'..='\u{9fff}'|'\u{f900}'..='\u{faff}'|'\u{ff01}'..='\u{ff60}'|'\u{20000}'..='\u{323af}')
+    {
+        Ja
+    } else if c.is_ascii_alphanumeric() || matches!(c, '+' | '%' | '(' | ')') {
+        Latin
+    } else if c == ' ' {
+        Space
+    } else {
+        Other
+    }
+}
+
+#[derive(Clone, Copy, Default, Debug)]
+struct SpaceBox {
+    width: f64,
+    stretch: f64,
+    shrink: f64,
+}
+impl Add for SpaceBox {
+    type Output = Self;
+    fn add(self, b: Self) -> Self {
+        Self {
+            width: self.width + b.width,
+            stretch: self.stretch + b.stretch,
+            shrink: self.shrink + b.shrink,
+        }
+    }
+}
+impl Sub for SpaceBox {
+    type Output = Self;
+    fn sub(self, b: Self) -> Self {
+        Self {
+            width: self.width - b.width,
+            stretch: self.stretch - b.stretch,
+            shrink: self.shrink - b.shrink,
+        }
+    }
+}
+impl SpaceBox {
+    fn at(self, ratio: f64) -> f64 {
+        self.width
+            + ratio
+                * if ratio < 0. {
+                    self.shrink
+                } else {
+                    self.stretch
+                }
+    }
+}
+
+impl Kind {
+    fn japanese(self) -> bool {
+        matches!(self, Ja | Open | Close | Dot | Mid | Dash | Half)
+    }
+    fn offset(self) -> f32 {
+        match self {
+            Open => -0.5,
+            Mid => -0.25,
+            _ => 0.,
+        }
+    }
+    fn before(self, left: Self, zw: f64, quad: f64) -> SpaceBox {
+        let jfm = |width, shrink| SpaceBox {
+            width: zw * width,
+            shrink: zw * shrink,
+            stretch: 0.,
+        };
+        match (left, self) {
+            (Ja | Half | Dash, Latin | Object) | (Latin | Object, Ja | Half | Dash) => SpaceBox {
+                width: quad * 0.25,
+                stretch: quad * 0.15,
+                shrink: quad * 0.06,
+            },
+            (Ja | Half | Dash, Open) | (Close, Ja | Open | Dash | Half) => jfm(0.5, 0.5),
+            (Mid, Mid) => jfm(0.5, 0.25),
+            (Dot, Mid) => jfm(0.75, 0.25),
+            (Mid, _) if self.japanese() => jfm(0.25, 0.25),
+            (_, Mid) if left.japanese() => jfm(0.25, 0.25),
+            (Dot, Space | Object | Latin) => jfm(0.5, 0.),
+            (Close, Space | Object | Latin) => jfm(0.5, 0.5),
+            (Dot, Ja | Open | Dash | Half) => jfm(0.5, 0.),
+            (Dash, Dash) => SpaceBox::default(),
+            _ if left.japanese() && self.japanese() => SpaceBox {
+                width: 0.,
+                stretch: 0.1 * zw,
+                shrink: 0.01 * zw,
+            },
+            _ => SpaceBox::default(),
+        }
+    }
+}
+
+struct Metric {
+    penalty: f64,
+    class: Kind,
+    offset: f32,
+    before: SpaceBox,
+    after: SpaceBox,
+    sum: SpaceBox,
+}
+// The three U+3000 separators are editable fallbacks. Use them as tab
+// stops only on marked makebox rows. Do not draw over a wide formula:
+// if the cells cannot fit, use ordinary paragraph breaking.
+fn set_index_columns(
+    metrics: &mut [Metric],
+    stops: [usize; 3],
+    tabs: [u16; 3],
+    width: u32,
+    quad: f64,
+) {
+    let width = f64::from(width);
+    let [a, b, c] = stops;
+    let [page, math, tail] = tabs.map(|v| f64::from(v) / 1000.);
+    let length = |start, end| {
+        metrics[start..end]
+            .iter()
+            .map(|m| m.before.width + m.after.width)
+            .sum::<f64>()
+    };
+    let first = length(0, a);
+    let second = length(a + 1, b);
+    let third = length(b + 1, c);
+    let last = length(c + 1, metrics.len());
+    let gaps = if page > 0. {
+        let left = (width * page).max(first);
+        let middle = (width * (page + math)).max(left + second);
+        [
+            left - first,
+            middle - left - second,
+            width - middle - third - last,
+        ]
+    } else {
+        let middle = (width * math).max(first);
+        let pad = quad + (tail * quad - last).max(0.);
+        [
+            middle - first,
+            width - middle - second - third - last - pad,
+            pad,
+        ]
+    };
+    if gaps.iter().any(|&n| n < 0.) {
+        return;
+    }
+    for (idx, width) in stops.into_iter().zip(gaps) {
+        metrics[idx].after = SpaceBox {
+            width,
+            ..SpaceBox::default()
+        };
+    }
+    accumulate(metrics);
+}
+
+fn accumulate(metrics: &mut [Metric]) {
+    let mut sum = SpaceBox::default();
+    for m in metrics {
+        sum = sum + m.before + m.after;
+        m.sum = sum;
+    }
+}
+
+struct Boundary {
+    visible: usize,
+    end: usize,
+}
+
+#[derive(Clone, Copy)]
+struct Choice {
+    cost: f64,
+    next: usize,
+    ratio: f64,
+    columns: u32,
+}
+
+fn choose(
+    points: &[Boundary],
+    pieces: &[Piece],
+    metrics: &[Metric],
+    first: u32,
+    width: u32,
+    justify: bool,
+    ragged: bool,
+) -> Option<Vec<Choice>> {
+    let n = points.len() - 1;
+    let mut choices = vec![
+        Choice {
+            cost: f64::INFINITY,
+            next: n,
+            ratio: 0.,
+            columns: 0
+        };
+        n + 1
+    ];
+    choices[n].cost = 0.;
+    // Bound work even for very wide pages and zero-width material.
+    let mut checks = 2_000_000usize;
+    for i in (0..n).rev() {
+        let a = points[i].end;
+        let available = f64::from(if i == 0 { first } else { width });
+        let left = metrics.get(a)?;
+        let start = left.sum - left.after;
+        for j in i + 1..=n {
+            checks = checks.checked_sub(1)?;
+            let b = points[j].visible;
+            if a >= b {
+                continue;
+            }
+            let total = metrics[b - 1].sum - start;
+            let slack = available - total.width;
+            if slack + total.shrink < -0.001 {
+                break;
+            }
+            let hard = pieces[j - 1].hard;
+            let ratio = if slack < -0.001 {
+                slack / total.shrink
+            } else if hard || j == n || !justify {
+                0.
+            } else if total.stretch > 0.001 {
+                slack / total.stretch
+            } else {
+                0.
+            };
+            if !ratio.is_finite() || ratio < -1.0001 {
+                continue;
+            }
+            let badness = if hard && slack >= 0. {
+                0.
+            } else if ragged {
+                // Beamer uses raggedright (rightskip has infinite stretch).
+                // Short lines have no badness. Squeezing punctuation into
+                // the margin still incurs TeX's ordinary shrink demerits.
+                (100. * (-ratio).max(0.).powi(3)).round().min(10_000.)
+            } else if !justify {
+                1000. * (slack / available).max(0.)
+            } else if slack > 0.001 && total.stretch <= 0.001 {
+                10_000.
+            } else {
+                (100. * ratio.abs().powi(3)).min(10_000.)
+            };
+            // A line short of a long object must not turn into a stack of
+            // separate glyphs merely because single-glyph lines have no glue.
+            let ratio = ratio.min(2.5);
+            let mut cost = (10. + badness).powi(2) + choices[j].cost;
+            if !hard && let Some(next) = metrics.get(points[j].end) {
+                cost += next.penalty;
+            }
+            if !hard && b == a + 1 && slack > 0.5 * available {
+                cost += 1e8;
+            }
+            if i > 0
+                && j == n
+                && matches!(left.class, Ja | Half)
+                && (b == a + 1 || b == a + 2 && matches!(metrics[b - 1].class, Dot | Close))
+            {
+                // pTeX's jcharwidowpenalty discourages a final line
+                // with just one ideograph and a closing punctuation mark.
+                cost += 500. * 500.;
+            }
+            if !hard && matches!(metrics[b - 1].class, Open) {
+                cost += 1e8;
+            }
+            if !hard
+                && matches!(
+                    metrics.get(points[j].end).map(|m| m.class),
+                    Some(Dot | Close | Mid)
+                )
+            {
+                cost += 1e8;
+            }
+            if cost < choices[i].cost || ragged && cost == choices[i].cost {
+                let columns = total.at(ratio).round().clamp(0., available) as u32;
+                choices[i] = Choice {
+                    cost,
+                    next: j,
+                    ratio,
+                    columns,
+                };
+            }
+            if hard {
+                break;
+            }
+        }
+    }
+    choices[0].cost.is_finite().then_some(choices)
+}
+
+/// Return None before changing any glyph in the generic typesetter if this
+/// paragraph needs discretionary hyphenation, stretch orders or a grid.
+#[allow(clippy::too_many_arguments)]
+pub(in super::super) fn layout(
+    p: &Paragraph,
+    shapers: &[Shaper<'_, '_>],
+    g: &mut Glyphs,
+    owners: &[usize],
+    em: impl Fn(usize) -> f64,
+    pieces: &[Piece],
+    first: u32,
+    width: u32,
+    scale: f32,
+) -> Option<typeset::Paragraph> {
+    if pieces.is_empty()
+        || first == 0
+        || g.items.len() > 100_000
+        || g.items.len() != owners.len()
+        || p.text.is_ascii()
+    {
+        return None;
+    }
+    let quad = f64::from(p.composition.quad / scale);
+    let mut metrics = Vec::with_capacity(g.items.len());
+    let mut prev = Other;
+    let mut sum = SpaceBox::default();
+    let mut any = false;
+    let mut fills = vec![];
+    let item_start = p
+        .slide_format
+        .filter(|s| s.hang > 0.)
+        .and_then(|_| p.text.find('\u{fffc}').map(|i| i + '\u{fffc}'.len_utf8()));
+    for (i, item) in g.items.iter().enumerate() {
+        let unit = em(i);
+        let run = &p.runs[owners[i]];
+        let mut after = SpaceBox::default();
+        let class = match run.content {
+            Content::Text => {
+                let k = if p.composition.xe && &p.text[item.text_range.clone()] == "§" {
+                    Latin
+                } else if p.composition.separator(run.start)
+                    || &p.text[item.text_range.clone()] == "　"
+                {
+                    Other
+                } else {
+                    kind(&p.text[item.text_range.clone()])
+                };
+                any |= k.japanese();
+                after.width = unit
+                    * match k {
+                        Open | Close | Dot | Mid | Half => 0.5,
+                        Ja | Dash => 1.,
+                        _ => f64::from(item.x_advance),
+                    };
+                // A single endline immediately following a display may
+                // arrive as ASCII whitespace. TeX ignores it in vertical mode.
+                if k == Space {
+                    if i == 0 {
+                        after.width = 0.;
+                    } else if let Some([stretch, shrink, _]) =
+                        super::super::latin::space(p, run.face, &p.text[..item.text_range.start])
+                    {
+                        after.stretch = unit * stretch;
+                        after.shrink = unit * shrink;
+                    } else {
+                        after.stretch = after.width * 0.5;
+                        after.shrink = after.width / 3.;
+                    }
+                }
+                k
+            }
+            Content::Glue(k) => {
+                let glue = p.glues[k];
+                if glue.stretch.limit.is_none() && glue.shrink.limit == Some(0) {
+                    fills.push(i);
+                } else if glue.stretch.limit != Some(0) || glue.shrink.limit != Some(0) {
+                    return None;
+                }
+                after.width = f64::from(glue.width) * unit * 0.001;
+                Other
+            }
+            Content::Object(_) | Content::Page(_) => {
+                after.width = (g.position(i + 1) - g.position(i)) as f64;
+                Object
+            }
+            Content::Grid => return None,
+        };
+        let mut offset = class.offset();
+        let cut = if class == Object {
+            p.inline_cuts
+                .binary_search_by_key(&run.start, |&(byte, _)| byte)
+                .ok()
+                .map(|i| p.inline_cuts[i].1)
+        } else {
+            None
+        };
+        let mut penalty = 0.;
+        let after_label = class == Open && item_start == Some(item.text_range.start);
+        let before = if after_label && p.composition.xe {
+            // xeCJK removes the opening mark's actual left bearing at a
+            // paragraph boundary. IPAex's corner and round brackets have
+            // different bearings, even though both are full-width.
+            let face = &shapers.get(run.face)?.face;
+            let bearing = face
+                .glyph_bounding_box(rustybuzz::ttf_parser::GlyphId(item.glyph_id.to_u32() as u16))
+                .map(|b| f32::from(b.x_min) / face.units_per_em() as f32)
+                .unwrap_or(0.5)
+                .clamp(0., 1.);
+            after.width = unit * (1. - f64::from(bearing));
+            offset = -bearing;
+            SpaceBox::default()
+        } else if after_label {
+            // LuaTeX-ja treats the box containing the list label as the
+            // left boundary of a full-width opening punctuation mark.
+            after.width = unit;
+            offset = 0.;
+            SpaceBox::default()
+        } else if let Some(cut) = cut {
+            use super::super::MathBreak::*;
+            let w = f64::from(cut.space()) * unit / 1000.;
+            let (stretch, shrink, cost) = match cut {
+                Relation(_) => (w, 0., 500.),
+                Binary(_) => (w * 0.5, w, 700.),
+                Wide(_) => (0., 0., 0.),
+            };
+            penalty = cost * cost;
+            SpaceBox {
+                width: w,
+                stretch,
+                shrink,
+            }
+        } else if p.slide_format.is_some()
+            && ((prev == Mid && !class.japanese()) || (class == Mid && !prev.japanese()))
+        {
+            // The LuaTeX-ja middle punctuation class retains both quarter
+            // bearings at a run boundary, also next to Latin and math runs.
+            let zw = if prev == Mid { em(i - 1) } else { unit };
+            SpaceBox {
+                width: zw * 0.25,
+                shrink: zw * 0.25,
+                stretch: 0.,
+            }
+        } else if p.composition.xe
+            && ((class.japanese() && i > 0 && &p.text[g.items[i - 1].text_range.clone()] == "(")
+                || (prev.japanese() && &p.text[item.text_range.clone()] == ")"))
+        {
+            // xeCJK's HalfLeft and HalfRight omit the Latin space on
+            // the inner side of an ASCII parenthesis.
+            SpaceBox::default()
+        } else if p.composition.xe && class == Open && !matches!(prev, Close | Dot | Mid | Open) {
+            // xeCJK defaults to quanjiao. An opening delimiter following
+            // Latin text retains its full advance and left side bearing.
+            after.width = unit;
+            offset = 0.;
+            SpaceBox {
+                width: 0.,
+                shrink: unit * 0.25,
+                stretch: 0.,
+            }
+        } else if p.composition.xe
+            && matches!(
+                (prev, class),
+                (Latin | Object, Ja | Dash | Half) | (Ja | Dash | Half, Latin | Object)
+            )
+        {
+            // xeCJK's CJKecglue is a normal space in the Latin font.
+            let w = unit
+                * if p.slide_format.is_some_and(|s| s.liberation) {
+                    569. / 2048.
+                } else if unit * f64::from(scale) >= 11.5 {
+                    0.326
+                } else {
+                    0.333
+                };
+            SpaceBox {
+                width: w,
+                stretch: w * 0.5,
+                shrink: w / 3.,
+            }
+        } else {
+            // The second half of a full stop or closing bracket
+            // belongs to its own font, even across a size declaration.
+            let zw = if prev.japanese() && (!class.japanese() || matches!(prev, Dot | Close)) {
+                em(i - 1)
+            } else {
+                unit
+            };
+            let ptex = !p.composition.xe && p.slide_format.is_none();
+            let (left, right) = if ptex
+                && matches!(class, Ja | Half | Dash)
+                && matches!(prev, Latin | Other)
+                && i > 0
+                && matches!(p.runs[owners[i - 1]].content, Content::Text)
+            {
+                let t = &p.text[g.items[i - 1].text_range.clone()];
+                let glue = t.chars().next_back().is_some_and(|c| xspace(c, false));
+                (if glue { Latin } else { Other }, class)
+            } else if ptex
+                && matches!(prev, Ja | Half | Dash)
+                && matches!(class, Latin | Other)
+                && matches!(run.content, Content::Text)
+            {
+                let t = &p.text[item.text_range.clone()];
+                let glue = t.chars().next().is_some_and(|c| xspace(c, true));
+                (prev, if glue { Latin } else { Other })
+            } else {
+                (prev, class)
+            };
+            right.before(left, zw, quad)
+        };
+        sum = sum + before + after;
+        metrics.push(Metric {
+            class,
+            offset,
+            before,
+            after,
+            sum,
+            penalty,
+        });
+        prev = class;
+    }
+    if !any && p.inline_cuts.is_empty() {
+        return None;
+    }
+    if p.composition.tabs.is_some()
+        || p.composition.role == super::Role::Claim
+        || p.composition.author_columns
+    {
+        let stops: Vec<_> = g
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| (&p.text[item.text_range.clone()] == "　").then_some(i))
+            .collect();
+        if let (Some(tabs), [a, b, c]) = (p.composition.tabs, stops.as_slice()) {
+            set_index_columns(&mut metrics, [*a, *b, *c], tabs, width, quad);
+        } else if p.composition.author_columns && !stops.is_empty() {
+            // Each tabular has a 6pt separation on both sides. The
+            // intervening 1em plus .17fil shares the slack with centering.
+            let count = stops.len() as f64;
+            let letters = sum.width - stops.iter().map(|&i| metrics[i].after.width).sum::<f64>();
+            let gap = (1.2 + 1.2 * 0.9791565) * quad;
+            let free = (f64::from(width) - letters - count * gap - 1.2 * quad).max(0.);
+            for i in stops {
+                metrics[i].after.width = gap + free * 0.17 / (2. + 0.17 * count);
+            }
+            accumulate(&mut metrics);
+        } else if p.composition.role == super::Role::Claim
+            && let [a, b] = stops[..]
+        {
+            let first = quad * 2.200012;
+            let last =
+                f64::from(width) - sum.width + metrics[a].after.width + metrics[b].after.width
+                    - first;
+            if last >= 0. {
+                metrics[a].after.width = first;
+                metrics[b].after.width = last;
+                accumulate(&mut metrics);
+            }
+        }
+    }
+    let mut points = vec![Boundary { end: 0, visible: 0 }];
+    for piece in pieces {
+        points.push(Boundary {
+            visible: g.boundary(piece.visible)?,
+            end: g.boundary(piece.end)?,
+        });
+    }
+    let choices = choose(
+        &points,
+        pieces,
+        &metrics,
+        first,
+        width,
+        p.block.align == Alignment::Justify,
+        p.slide_format.is_some() && p.block.align != Alignment::Justify,
+    )?;
+    let mut lines = Vec::new();
+    let mut pos = 0.;
+    let mut i = 0;
+    while i < pieces.len() {
+        let Choice {
+            next,
+            ratio,
+            columns,
+            ..
+        } = choices[i];
+        let part = &pieces[next - 1];
+        let start = if i == 0 { 0 } else { pieces[i - 1].end };
+        let room = if i == 0 { first } else { width };
+        let first_fill = fills.partition_point(|&k| k < points[i].end);
+        let after = fills.partition_point(|&k| k < points[next].visible);
+        if first_fill < after {
+            // Absolute panels have integer bounds, whereas TeX spreads
+            // fractionally measured inter-section and footer glue.
+            let delta = p
+                .slide_format
+                .map_or(0., |s| f64::from(s.width_delta) * 0.001 / f64::from(scale));
+            let add = (f64::from(room - columns) + delta).max(0.) / (after - first_fill) as f64;
+            for &k in &fills[first_fill..after] {
+                metrics[k].after.width += add;
+            }
+        }
+        let columns = if first_fill < after { room } else { columns };
+        lines.push(Line {
+            source: start..part.end,
+            visible_end: part.visible,
+            columns,
+        });
+        for k in points[i].end..points[next].end {
+            let m = &metrics[k];
+            let mut advance = m.after.at(ratio);
+            if k + 1 < points[next].visible {
+                advance += metrics[k + 1].before.at(ratio);
+            }
+            pos += advance.max(0.);
+            let x = pos.round() as u64;
+            let w = x.saturating_sub(g.position(k));
+            g.ends[k] = x;
+            let item = &mut g.items[k];
+            item.x_advance = (w as f64 / em(k)) as f32;
+            if m.class.japanese() {
+                item.x_offset = m.offset;
+            }
+        }
+        i = next;
+    }
+    Some(typeset::Paragraph {
+        lines,
+        squared_slack: 0,
+    })
+}
+
+use super::super::{Error, Geometry, Shaper};
+
+/// Only an indivisible object can require a smaller em. Leave the nominal
+/// size of every other run (including the equation number) untouched. Both
+/// the PDF and editor use this adjusted run, preserving vector math and links.
+pub(in super::super) fn fit_objects<'a, 'b>(
+    ps: &[Paragraph],
+    shapers: &[Shaper<'_, '_>],
+    geometry: impl Fn(usize) -> &'a Geometry<'b>,
+) -> Result<Option<Vec<Paragraph>>, Error>
+where
+    'b: 'a,
+{
+    let mut fitted: Option<Vec<Paragraph>> = None;
+    for (i, p) in ps.iter().enumerate() {
+        if p.slide.is_some() {
+            continue;
+        }
+        let g = geometry(i);
+        let units = g.scale;
+        let full = p.composition.column_width().map_or(g.width.get(), |w| {
+            ((w / units).round() as u32).min(g.width.get())
+        });
+        let side = (p.composition.side.unwrap_or(p.side_inset as f32) / units).round();
+        let body = full as f32 - side * if p.composition.left_only { 1. } else { 2. };
+        for (k, r) in p.runs.iter().enumerate() {
+            let Content::Object(object) = r.content else {
+                continue;
+            };
+            let pt = r.size.unwrap_or(g.settings.size);
+            let indent = if k == 0 {
+                (p.composition.indent.unwrap_or(p.block.indent as f32) / units).ceil()
+            } else {
+                0.
+            };
+            let mut width = body - indent;
+            if let Some(label) = p.end_label.as_deref() {
+                let (_, advance) =
+                    p.composition
+                        .display_label(label, shapers, g.settings.size, units)?;
+                width -= advance as f32 + shapers[0].face.units_per_em() as f32;
+            }
+            if object.width > 0
+                && width > 1.
+                && object.width as f32 * pt / 1000. / units > width - 0.001
+            {
+                let limit = if let Some(eq) = p.equation.as_ref() {
+                    eq.max_em(body - indent, width) * units
+                } else {
+                    (width - 0.02) * units * 1000. / object.width as f32
+                };
+                if limit.is_finite() && limit > 0. && limit < pt {
+                    fitted.get_or_insert_with(|| ps.to_vec())[i].runs[k].size = Some(limit);
+                }
+            }
+        }
+    }
+    Ok(fitted)
+}
+
+/// Extra breakpoints are confined to a *single* overlong Unicode token
+/// (often a path, DOI or identifier). Never split a grapheme, ligature or
+/// math leaf. No synthetic hyphens or blank characters in copy and paste.
+pub(in super::super) fn emergency(
+    p: &Paragraph,
+    g: &Glyphs,
+    pieces: &mut Vec<Piece>,
+    index: usize,
+    first: u32,
+    width: u32,
+    budget: usize,
+) -> Result<(), Error> {
+    use unicode_segmentation::UnicodeSegmentation;
+    let room = |k| u64::from(if k == 0 { first } else { width });
+    if !pieces
+        .iter()
+        .enumerate()
+        .any(|(k, b)| b.end_column - b.start_column > room(k))
+    {
+        return Ok(());
+    }
+    let mut out = Vec::with_capacity(pieces.len());
+    let mut start = 0;
+    let mut left = budget.saturating_sub(pieces.len());
+    for (k, mut b) in std::mem::take(pieces).into_iter().enumerate() {
+        if b.end_column - b.start_column > room(k) {
+            let mut prev = g.boundary(start).ok_or(Error::Geometry)?;
+            let mut byte = start;
+            for (offset, _) in p.text[start..b.visible].grapheme_indices(true).skip(1) {
+                let Some(stop) = g.boundary(start + offset) else {
+                    continue;
+                };
+                let advance = g.position(stop) - g.position(prev);
+                if advance == 0 {
+                    continue;
+                }
+                if advance > room(out.len()) {
+                    return Err(typeset::Error::TooWide {
+                        paragraph: index,
+                        source: byte..start + offset,
+                        columns: advance as usize,
+                    }
+                    .into());
+                }
+                if b.start_column + advance >= b.end_column {
+                    break;
+                }
+                left = left.checked_sub(1).ok_or(typeset::Error::PieceLimit)?;
+                let end = start + offset;
+                out.push(Piece {
+                    end,
+                    visible: end,
+                    start_column: b.start_column,
+                    end_column: b.start_column + advance,
+                    hard: false,
+                    last: false,
+                    heading: false,
+                    tracks_start: b.tracks_start,
+                    tracks_end: b.tracks_start,
+                });
+                b.start_column += advance;
+                prev = stop;
+                byte = end;
+            }
+            if b.end_column - b.start_column > room(out.len()) {
+                return Err(typeset::Error::TooWide {
+                    paragraph: index,
+                    source: byte..b.visible,
+                    columns: (b.end_column - b.start_column) as usize,
+                }
+                .into());
+            }
+        }
+        start = b.end;
+        out.push(b);
+    }
+    *pieces = out;
+    Ok(())
+}

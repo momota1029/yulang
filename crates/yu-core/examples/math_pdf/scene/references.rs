@@ -136,9 +136,41 @@ impl<'a> Index<'a> {
             }
             "citation" => self.work(value)?,
             "ref" => self.lookup(value)?,
-            "named" | "auto-ref" => self.named(value)?,
+            "named" | "auto-ref" | "number-ref" | "paren-ref" => self.named(value)?,
             _ => return Err("unknown link".into()),
         };
+        if matches!(op, "number-ref" | "paren-ref") {
+            let text = target.text;
+            let number = if target.family == "equation" {
+                text.strip_prefix('(')
+                    .and_then(|s| s.strip_suffix(')'))
+                    .unwrap_or(text)
+            } else {
+                let brief = text.split_once('　').map_or(text, |(n, _)| n);
+                // Keep all of A.2 or 付録B.1. Dropping everything before
+                // the first digit makes distinct appendices indistinguishable.
+                let suffix = brief.split_ascii_whitespace().next_back().unwrap_or(brief);
+                let alpha = suffix.strip_prefix("付録").unwrap_or(suffix);
+                if alpha.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+                    && alpha
+                        .bytes()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'.')
+                {
+                    suffix
+                } else {
+                    let digits = brief.trim_start_matches(|ch: char| !ch.is_ascii_digit());
+                    if digits.is_empty() { brief } else { digits }
+                }
+            };
+            return Ok((
+                if op == "paren-ref" {
+                    format!("({number})")
+                } else {
+                    number.to_owned()
+                },
+                target,
+            ));
+        }
         let text = if op == "auto-ref" {
             target.description
         } else {

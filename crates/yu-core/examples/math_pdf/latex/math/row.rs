@@ -58,7 +58,7 @@ pub(super) fn sequence(items: &[Element<'_>]) -> Tex {
 }
 
 fn fence(n: Element<'_>) -> &str {
-    if n.has_tag_name("mo") && !n.has_attribute("form") {
+    if n.has_tag_name("mo") && !n.has_attribute("form") && !n.has_attribute("minsize") {
         n.text().unwrap_or("")
     } else {
         ""

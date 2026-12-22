@@ -15,12 +15,86 @@ impl Texts {
         args: &mut Vec<String>,
         strings: BTreeSet<String>,
     ) -> Self {
+        Self::measure(
+            bodies
+                .enumerate()
+                .map(|(i, bytes)| (i.to_string(), i, bytes)),
+            args,
+            strings,
+            1000,
+        )
+    }
+
+    // The prose slots of a jsclasses layout are assigned only after all
+    // optional families have been identified. Give the formula engine stable
+    // design names and store the actual PDF face with each measured run.
+    pub fn prepare_flow(
+        faces: &[impl AsRef<[u8]>],
+        args: &mut Vec<String>,
+        strings: BTreeSet<String>,
+        source: &str,
+    ) -> Self {
+        if strings.is_empty() || !source.contains("js-v1 class=") {
+            return Self::prepare(faces.iter().map(AsRef::as_ref), args, strings);
+        }
+        let scale = japanese_scale(source).unwrap_or(1000);
+        let Some(extended) = faces
+            .split_at_checked(7)
+            .filter(|(roman, _)| has_roman(roman))
+            .and_then(|(_, other)| extended_fonts(other))
+        else {
+            return Self::measure(
+                faces
+                    .iter()
+                    .enumerate()
+                    .map(|(i, bytes)| (i.to_string(), i, bytes.as_ref())),
+                args,
+                strings,
+                scale,
+            );
+        };
+        let mut slots = vec![("0".to_owned(), 0), ("1".to_owned(), 1)];
+        if needs_roman(source) {
+            slots.extend([
+                ("rm7".to_owned(), 6),
+                ("rm8".to_owned(), 4),
+                ("rm9".to_owned(), 13),
+                ("rm10".to_owned(), 2),
+                ("rm12".to_owned(), 12),
+            ]);
+        }
+        if source.contains(r"\tex_italic[")
+            && let Some(start) = extended.italic
+        {
+            for (i, size) in [7, 8, 9, 10, 12].into_iter().enumerate() {
+                slots.push((format!("ti{size}"), start + i));
+            }
+        }
+        if source.contains(r"\tex_sans[") {
+            slots.extend([("ss9".to_owned(), 9), ("ss10".to_owned(), 10)]);
+        }
+        Self::measure(
+            slots
+                .into_iter()
+                .map(|(name, i)| (name, i, faces[i].as_ref())),
+            args,
+            strings,
+            scale,
+        )
+    }
+
+    fn measure<'a>(
+        bodies: impl Iterator<Item = (String, usize, &'a [u8])>,
+        args: &mut Vec<String>,
+        strings: BTreeSet<String>,
+        scale: u16,
+    ) -> Self {
         let mut result = Self::default();
         if strings.is_empty() {
             return result;
         }
         let mut entries = Vec::new();
-        for (slot, bytes) in bodies.enumerate() {
+        for (name, slot, bytes) in bodies {
             for text in &strings {
                 let Ok(run) = FormulaText::measure(bytes, text) else {
                     continue;
@@ -30,13 +104,20 @@ impl Texts {
                     .replace('<', "&lt;")
                     .replace('>', "&gt;");
                 // A raw '<' and a line break cannot occur in the XML token.
-                entries.push(format!(
-                    "{slot}:{key}<{} {} {} {}",
+                let mut entry = format!(
+                    "{name}:{key}<{} {} {} {}",
                     result.runs.len(),
                     run.width,
                     run.up,
                     run.down
-                ));
+                );
+                // A Japanese-only literal uses one zw per em. Keep mixed
+                // runs at natural size until they can use multiple faces.
+                if scale != 1000 && slot < 2 && text.chars().all(japanese) {
+                    entry.push(' ');
+                    entry.push_str(&scale.to_string());
+                }
+                entries.push(entry);
                 result.runs.push((slot, text.clone(), run));
             }
         }
@@ -53,6 +134,32 @@ impl Texts {
     }
 }
 
+pub(super) fn needs_roman(source: &str) -> bool {
+    source.contains("op(\"") || source.contains("limits(\"")
+}
+
+fn japanese(c: char) -> bool {
+    matches!(c, '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
+        | '\u{ff01}'..='\u{ff60}' | '\u{20000}'..='\u{323af}')
+}
+
+// The generated js-v1 header contains physical em and zw lengths.
+// bxjsclasses may override the usual 0.92469 Japanese scale.
+fn japanese_scale(source: &str) -> Option<u16> {
+    let (_, layout) = source.split_once("js-v1 class=")?;
+    let length = |prefix: &str| {
+        layout
+            .split_ascii_whitespace()
+            .take(4)
+            .find_map(|word| word.strip_prefix(prefix))?
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.)
+    };
+    let ratio = (1000. * length("zw=")? / length("em=")?).round();
+    (600.0..=1400.0).contains(&ratio).then_some(ratio as u16)
+}
+
 pub(super) fn english_article(commands: &str) -> bool {
     commands.lines().next() == Some("english-article")
 }
@@ -67,28 +174,113 @@ pub(super) const ROMAN: [(&str, &str); 5] = [
     ("lmroman7-regular.otf", "LMRoman7-Regular"),
 ];
 
+pub(super) const JAPANESE: [(&str, &str); 10] = [
+    ("lmsans10-bold.otf", "LMSans10-Bold"),
+    ("lmsans12-regular.otf", "LMSans12-Regular"),
+    ("lmsans9-regular.otf", "LMSans9-Regular"),
+    ("lmsans10-regular.otf", "LMSans10-Regular"),
+    ("lmsans17-regular.otf", "LMSans17-Regular"),
+    ("lmroman12-regular.otf", "LMRoman12-Regular"),
+    ("lmroman9-regular.otf", "LMRoman9-Regular"),
+    ("lmsans8-regular.otf", "LMSans8-Regular"),
+    ("lmroman12-bold.otf", "LMRoman12-Bold"),
+    ("lmroman17-regular.otf", "LMRoman17-Regular"),
+];
+
+pub(super) const IPA: [(&str, &str); 2] =
+    [("ipaexm.ttf", "IPAexMincho"), ("ipaexg.ttf", "IPAexGothic")];
+
+pub(super) const SLIDES: [(&str, &str); 5] = [
+    ("HaranoAjiGothic-Bold.otf", "HaranoAjiGothic-Bold"),
+    ("texgyreheros-regular.otf", "TeXGyreHeros-Regular"),
+    ("texgyreheros-bold.otf", "TeXGyreHeros-Bold"),
+    ("texgyreheros-italic.otf", "TeXGyreHeros-Italic"),
+    ("texgyreheros-bolditalic.otf", "TeXGyreHeros-BoldItalic"),
+];
+
+pub(super) const LIBERATION: [(&str, &str); 4] = [
+    ("LiberationSans-Regular.ttf", "LiberationSans"),
+    ("LiberationSans-Bold.ttf", "LiberationSans-Bold"),
+    ("LiberationSans-Italic.ttf", "LiberationSans-Italic"),
+    ("LiberationSans-BoldItalic.ttf", "LiberationSans-BoldItalic"),
+];
+pub(super) const SYMBOLS: [(&str, &str); 1] =
+    [("FuzukueSymbols-Regular.otf", "FuzukueSymbols-Regular")];
+pub(super) const ITALIC: [(&str, &str); 5] = [
+    ("lmroman7-italic.otf", "LMRoman7-Italic"),
+    ("lmroman8-italic.otf", "LMRoman8-Italic"),
+    ("lmroman9-italic.otf", "LMRoman9-Italic"),
+    ("lmroman10-italic.otf", "LMRoman10-Italic"),
+    ("lmroman12-italic.otf", "LMRoman12-Italic"),
+];
+pub(super) const OPTIONAL: [&[(&str, &str)]; 5] = [&IPA, &SLIDES, &LIBERATION, &SYMBOLS, &ITALIC];
+use yu_core::typeset::pdf::mixed::SlideFonts;
+
+pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
+    if faces.len() < JAPANESE.len() || !matches_family(&faces[..JAPANESE.len()], &JAPANESE) {
+        return None;
+    }
+    let mut index = JAPANESE.len();
+    let [ipa, heros, liberation, symbols, italic] = OPTIONAL.map(|family| {
+        let fonts = faces.get(index..index + family.len())?;
+        if !matches_family(fonts, family) {
+            return None;
+        }
+        let slot = 7 + index;
+        index += family.len();
+        Some(slot)
+    });
+    (index == faces.len()).then_some(SlideFonts {
+        extra: true,
+        ipa: ipa.is_some(),
+        heros,
+        liberation,
+        symbols,
+        italic,
+    })
+}
+
+pub(super) fn japanese_family(faces: &[impl AsRef<[u8]>]) -> bool {
+    extended_fonts(faces).is_some()
+}
+
+pub(super) fn extended(commands: &str) -> bool {
+    commands.lines().any(|s| {
+        s.starts_with("layout js-v1 ")
+            || s.starts_with("layout slide-v1 ")
+            || s.starts_with("layout beamer-v1 ")
+    })
+}
+
 pub(super) fn has_roman(bodies: &[impl AsRef<[u8]>]) -> bool {
     bodies.len() == 2 + ROMAN.len() && roman_faces(&bodies[2..])
 }
 
 pub(super) fn roman_faces(faces: &[impl AsRef<[u8]>]) -> bool {
-    faces.len() == ROMAN.len()
-        && faces.iter().zip(ROMAN).all(|(data, (_, expected))| {
-            let Ok(face) = Face::parse(data.as_ref(), 0) else {
-                return false;
-            };
-            face.names().into_iter().any(|name| {
-                name.name_id == name_id::POST_SCRIPT_NAME
-                    && if name.is_unicode() {
-                        name.name
-                            .iter()
-                            .copied()
-                            .eq(expected.bytes().flat_map(|b| [0, b]))
-                    } else {
-                        name.name == expected.as_bytes()
-                    }
+    matches_family(faces, &ROMAN)
+}
+
+pub(super) fn matches_family(faces: &[impl AsRef<[u8]>], names: &[(&str, &str)]) -> bool {
+    faces.len() == names.len()
+        && faces
+            .iter()
+            .zip(names.iter().copied())
+            .all(|(data, (_, expected))| {
+                let Ok(face) = Face::parse(data.as_ref(), 0) else {
+                    return false;
+                };
+                face.names().into_iter().any(|name| {
+                    name.name_id == name_id::POST_SCRIPT_NAME
+                        && if name.is_unicode() {
+                            name.name
+                                .iter()
+                                .copied()
+                                .eq(expected.bytes().flat_map(|b| [0, b]))
+                        } else {
+                            name.name == expected.as_bytes()
+                        }
+                })
             })
-        })
 }
 
 #[cfg(test)]
@@ -100,6 +292,26 @@ mod tests {
         ));
         assert!(!super::english_article("language-start en\n"));
         assert!(!super::english_article("paragraph\ntext english-article\n"));
+    }
+
+    #[test]
+    fn formula_text_uses_the_class_scale_for_japanese() {
+        use super::{japanese, japanese_scale};
+        assert_eq!(
+            japanese_scale("js-v1 class=article unit=10 em=9.96264 zw=9.212354 leading=15"),
+            Some(925)
+        );
+        assert_eq!(
+            japanese_scale("js-v1 class=book unit=10 em=10 zw=11"),
+            Some(1100)
+        );
+        assert_eq!(japanese_scale("js-v1 class=book unit=10 em=0 zw=9"), None);
+        assert_eq!(
+            japanese_scale("js-v1 class=book unit=10 em=10 zw=999"),
+            None
+        );
+        assert!("あの条件".chars().all(japanese));
+        assert!(!"Case二".chars().all(japanese));
     }
 
     #[test]

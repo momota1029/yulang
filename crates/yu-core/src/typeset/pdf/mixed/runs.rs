@@ -31,7 +31,7 @@ pub(super) struct Shaped {
     pub reserved: Vec<super::Extent>,
     pub owners: Vec<usize>,
     pub links: Vec<(std::ops::Range<usize>, usize)>,
-    pub label: Option<(Vec<KrillaGlyph>, u64)>,
+    pub label: Option<(super::japanese::decoration::Line<String>, u64)>,
     pub colors: Vec<(usize, [u8; 3])>,
 }
 
@@ -150,8 +150,11 @@ pub(super) fn reflow<'a>(
                 f64::from(obj.down) * f64::from(size),
             )
         } else if let Content::Page(i) = run.content
-            && matches!(p.slots[i].kind, super::ReservationKind::Deferred(_))
+            && (matches!(p.slots[i].kind, super::ReservationKind::Deferred(_))
+                || p.composition.enabled && p.slide_format.is_none())
         {
+            // jsclasses uses the height of the page digits. A full
+            // ascender/descender pair can force lineskip on every entry.
             if initial {
                 let shaper = shapers.get_mut(run.face).ok_or(Error::Font)?;
                 reserved[i] = super::deferred::measure(shaper, size, &p.slots[i].sample)?;
@@ -159,7 +162,17 @@ pub(super) fn reflow<'a>(
             (reserved[i].up as f64, reserved[i].down as f64)
         } else if let (Some(ascent), Content::Text) = (geo.frame.map(|f| f.ascent), run.content) {
             shapers.get(run.face).ok_or(Error::Font)?;
-            cell(size, ascent)
+            // JFM cells apply to Japanese text. For a Latin run TeX
+            // measures the glyph, not a full-width ideographic cell.
+            if p.composition.enabled
+                && (p.composition.ink_metrics
+                    || run.face >= 2
+                    || p.composition.separator(run.start))
+            {
+                (0., 0.)
+            } else {
+                cell(size, ascent)
+            }
         } else {
             let face = &shapers.get(run.face).ok_or(Error::Font)?.face;
             if initial && let Content::Page(i) = run.content {
@@ -205,7 +218,10 @@ pub(super) fn reflow<'a>(
         label: p
             .end_label
             .as_ref()
-            .map(|text| shapers[0].label(text))
+            .map(|text| {
+                p.composition
+                    .display_label(text, shapers, geo.settings.size, geo.scale)
+            })
             .transpose()?,
         glyphs: Glyphs {
             trim_open: geo.frame.is_some_and(|f| f.trim_open),
@@ -229,20 +245,34 @@ pub(super) fn reflow<'a>(
         )
     });
     let full = area.as_ref().map_or(geo.width.get(), |a| a.units(geo));
-    let side = (f64::from(p.side_inset) / f64::from(geo.scale)).round() as u32;
+    let full = p
+        .composition
+        .column_width()
+        .map_or(full, |w| ((w / geo.scale).round() as u32).min(full));
+    let side = (f64::from(p.composition.side.unwrap_or(p.side_inset as f32)) / f64::from(geo.scale))
+        .round() as u32;
+    let right = if p.composition.left_only { 0 } else { side };
     let text_width = full
-        .checked_sub(side.checked_mul(2).ok_or(Error::Geometry)?)
+        .checked_sub(side.checked_add(right).ok_or(Error::Geometry)?)
         .and_then(|w| w.checked_sub(marker.map_or(0, |m| m.inset)))
         .filter(|w| *w > 0)
         .ok_or_else(|| {
             Error::Furniture(format!("paragraph {}: no room for list text", index + 1))
         })?;
-    let indent = if geo.frame.is_some() {
+    let indent = if let Some(indent) = p.composition.indent {
+        (f64::from(indent) * base / f64::from(geo.settings.size)).round() as u32
+    } else if geo.frame.is_some() {
         (p.block.indent as f64 * base / f64::from(geo.settings.size)).ceil() as u32
     } else {
         (p.block.indent as f64 / f64::from(geo.scale)).ceil() as u32
     };
-    let first_room = text_width.checked_sub(indent).ok_or(Error::Geometry)?;
+    let hang = p
+        .slide_format
+        .map_or(0, |f| (f.hang / geo.scale).round() as u32)
+        .min(side);
+    let first_room = (text_width + hang)
+        .checked_sub(indent)
+        .ok_or(Error::Geometry)?;
     if let Some(eq) = &p.equation {
         *budget = budget
             .checked_sub(eq.len() - 1)
@@ -264,7 +294,7 @@ pub(super) fn reflow<'a>(
     let mut pieces = typeset::measure(
         &p.text,
         index,
-        if p.english.is_some() {
+        if p.english.is_some() || p.composition.enabled && !p.display_math && p.slide.is_none() {
             u32::MAX
         } else {
             text_width
@@ -283,7 +313,20 @@ pub(super) fn reflow<'a>(
                 if let Some(layout) = &shaped.wrapped {
                     run.content = Content::Object(layout.envelope);
                 }
+                let first_in_run = shaped.glyphs.items.len();
                 shaped.append(run, &mut shapers[run.face], i, at..stop, &p.text, dims[k].0)?;
+                if p.composition.enabled
+                    && !p.composition.xe
+                    && matches!(run.content, Content::Text)
+                {
+                    super::latin::advances(
+                        p,
+                        &mut shaped.glyphs,
+                        first_in_run,
+                        run.face,
+                        dims[k].0,
+                    )?;
+                }
                 shaped.owners.resize(shaped.glyphs.items.len(), k);
                 at = stop;
             }
@@ -311,6 +354,17 @@ pub(super) fn reflow<'a>(
             }))
         },
     )?;
+    if p.composition.enabled && !p.display_math && p.slide.is_none() {
+        super::japanese::horizontal::emergency(
+            p,
+            &shaped.glyphs,
+            &mut pieces,
+            index,
+            first_room,
+            text_width,
+            *budget,
+        )?;
+    }
     *budget -= pieces.len();
     let g = &mut shaped.glyphs;
     for (n, &(byte, color)) in p.colors.iter().enumerate() {
@@ -348,12 +402,31 @@ pub(super) fn reflow<'a>(
         }
     }
     let em = |i: usize| dims[shaped.owners[i]].0;
-    let mut slots = if p.glues.is_empty() {
+    let japanese = if (area.is_none() || p.slide_format.is_some())
+        && marker.is_none()
+        && !p.display_math
+        && p.composition.enabled
+    {
+        super::japanese::horizontal::layout(
+            p,
+            shapers,
+            g,
+            &shaped.owners,
+            em,
+            &pieces,
+            first,
+            text_width,
+            geo.scale,
+        )
+    } else {
+        None
+    };
+    let mut slots = if p.glues.is_empty() || japanese.is_some() {
         vec![]
     } else {
         super::glue::slots(p, g, em, &mut pieces)?
     };
-    let english = if p.english.is_some() {
+    let english = if p.english.is_some() && japanese.is_none() {
         Some(super::glue::english::EnglishLines::new(
             p,
             g,
@@ -398,8 +471,17 @@ pub(super) fn reflow<'a>(
                 up = up.max(dims[owner].1);
                 down = down.max(dims[owner].2);
             }
-            if geo.frame.is_some() && matches!(run.content, Content::Text) {
-                let (u, d) = shapers[run.face].ink(glyph, run.size.unwrap_or(geo.settings.size));
+            if geo.frame.is_some()
+                && matches!(run.content, Content::Text)
+                && (!p.composition.enabled || p.composition.ink_metrics || run.face >= 2)
+            {
+                let size = run.size.unwrap_or(geo.settings.size);
+                let tex = if p.composition.enabled && !p.composition.xe {
+                    super::latin::dimensions(p, run.face, size, &p.text[glyph.text_range.clone()])
+                } else {
+                    None
+                };
+                let (u, d) = tex.unwrap_or_else(|| shapers[run.face].ink(glyph, size));
                 up = up.max(u);
                 down = down.max(d);
             }
@@ -409,7 +491,13 @@ pub(super) fn reflow<'a>(
         }
         (up, down)
     };
-    let inset = |i| full - text_width + if i == 0 { indent } else { 0 };
+    let inset = |i| {
+        if i == 0 {
+            full - text_width - hang + indent
+        } else {
+            full - text_width
+        }
+    };
     let (planned, bands) = if let Some(area) = area.as_ref().filter(|a| a.variable()) {
         let reserve = shaped.label.as_ref().map_or(0, |(_, w)| *w + base as u64);
         let (para, bands) = area.wrap(
@@ -436,7 +524,9 @@ pub(super) fn reflow<'a>(
         (None, Vec::new())
     };
     let available = |i: usize| bands.get(i).map_or(full, |b| b.units) - inset(i);
-    let para = if let Some(plan) = english {
+    let para = if let Some(para) = japanese {
+        para
+    } else if let Some(plan) = english {
         plan.layout(
             p,
             index,
@@ -467,7 +557,7 @@ pub(super) fn reflow<'a>(
     for (line_no, line) in para.lines.iter().enumerate() {
         let room = available(line_no);
         let slack = (room - line.columns) as f32;
-        let inset = (inset(line_no) - side) as f32
+        let inset = (inset(line_no) - right) as f32
             + if shaped.wrapped.is_some() {
                 0.
             } else if let Some((last, _)) = p.multline.last() {
@@ -510,6 +600,7 @@ pub(super) fn reflow<'a>(
             })
             .transpose()?;
         rows.push(Row {
+            table: None,
             paragraph: index,
             glyphs: a..b,
             up,

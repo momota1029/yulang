@@ -31,6 +31,8 @@ pub mod selection;
 
 type Ink = [u8; 3];
 enum Draw {
+    Turn(Point, f32),
+    Path(Point, Box<mixed::DiagramPath>),
     Text(Point, Range<usize>, usize, Range<usize>, f32, Ink),
     Rule(f32, f32, f32, f32, Ink),
     Object(usize, f32, f32, f32, Ink),
@@ -90,6 +92,8 @@ impl Pages {
             target.page(i, settings, |page| {
                 for draw in &self.commands[*start..end] {
                     match *draw {
+                        Draw::Turn(at, angle) => page.rotate_row(at, angle),
+                        Draw::Path(at, ref path) => page.diagram_path(at, path)?,
                         Draw::Text(at, ref glyphs, face, ref text, size, ink) => page.text(
                             at,
                             &self.glyphs[glyphs.clone()],
@@ -111,6 +115,13 @@ impl Pages {
 }
 
 impl Page for Pages {
+    fn rotate_row(&mut self, at: Point, angle: f32) {
+        self.commands.push(Draw::Turn(at, angle));
+    }
+    fn diagram_path(&mut self, at: Point, path: &mixed::DiagramPath) -> Result<(), Error> {
+        self.commands.push(Draw::Path(at, Box::new(path.clone())));
+        Ok(())
+    }
     fn text(
         &mut self,
         at: Point,

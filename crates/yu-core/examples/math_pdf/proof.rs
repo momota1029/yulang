@@ -323,6 +323,14 @@ impl Preview {
         true
     }
 
+    pub fn add_japanese(&mut self, family: Vec<Vec<u8>>) {
+        if self.fonts.bodies.len() == 7 && texts::japanese_family(&family) {
+            self.fonts
+                .bodies
+                .extend(family.into_iter().map(krilla::Data::from));
+        }
+    }
+
     /// Isolate the transient editing view from the compiled paper, its
     /// citations and line cache. Only immutable font data is shared.
     pub fn editing_session(&self) -> Preview {
@@ -426,14 +434,16 @@ impl Preview {
                 diagnostic(&message, path, file, e.range)
             })?;
         let compiled = now();
-        // As in native publication, automatic Roman faces are for prose.
-        // Formula text keeps its original slots and per-build prefix.
-        let bodies = &self.fonts.bodies[..2];
+        let bodies = if source.contains("js-v1 class=") {
+            &self.fonts.bodies[..]
+        } else {
+            &self.fonts.bodies[..2]
+        };
         let mut args = std::borrow::Cow::Borrowed(&self.arguments);
         let texts = if literals.is_empty() {
             texts::Texts::default()
         } else {
-            texts::Texts::prepare(bodies.iter().map(AsRef::as_ref), args.to_mut(), literals)
+            texts::Texts::prepare_flow(bodies, args.to_mut(), literals, source)
         };
         let mut out = Vec::new();
         let mut location = None;
@@ -679,8 +689,10 @@ impl Layout<'_> {
         let tables = self.tables;
         let entry = self.entry;
         let lines = &mut *self.lines;
-        let bodies = if texts::english_article(commands) {
+        let bodies = if texts::extended(commands) {
             &fonts.bodies[..]
+        } else if texts::english_article(commands) {
+            &fonts.bodies[..fonts.bodies.len().min(7)]
         } else {
             &fonts.bodies[..2]
         };

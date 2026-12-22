@@ -26,6 +26,8 @@ pub struct Object {
 
 pub mod book;
 mod cache;
+pub mod japanese;
+pub mod measurement;
 pub use super::words::Hyphenation;
 use book::{Book, Heading, Titles};
 pub use cache::LineCache;
@@ -36,15 +38,16 @@ mod grid;
 mod list;
 pub use glue::{Flex, Glue};
 pub(super) mod output;
-pub use output::{BookTarget, Page};
+pub use output::{BookTarget, DiagramPath, Page};
 mod deferred;
 mod outline;
 pub use deferred::{Deferred, Labels};
+mod latin;
 mod runs;
 mod slides;
 mod spelling;
 use runs::{Content, Run, prepare};
-pub use slides::{Panel, Slide, slide_pages};
+pub use slides::{Panel, Slide, SlideFonts, slide_pages};
 
 /// Select the em for quarter spacing when the two sides have different sizes.
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -139,6 +142,8 @@ pub struct Paragraph {
     references: Vec<(Range<usize>, usize)>,
     /// A display formula, distinct from a drawing of the same dimensions.
     pub display_math: bool,
+    pub composition: japanese::BlockStyle,
+    inline_cuts: Vec<(usize, MathBreak)>,
     /// Right-aligned text for a single display, in the base text face.
     pub end_label: Option<String>,
     pub heading: Option<Heading>,
@@ -159,6 +164,9 @@ pub struct Paragraph {
     pub full_width: bool,
     /// A fixed presentation frame or an absolute rectangle on that frame.
     pub slide: Option<Box<Slide>>,
+    slide_format: Option<slides::Format>,
+    /// A full-bleed colour layer, including the fractional paper edges.
+    pub slide_fill: Option<[u8; 3]>,
     /// Place this paragraph below the body, on the page containing
     /// the indicated (body paragraph, byte). Supply attachments last.
     pub bottom_at: Option<(usize, usize)>,
@@ -355,6 +363,7 @@ impl Paragraph {
 
 #[derive(Clone)]
 struct Row {
+    table: Option<Box<japanese::table::Placement>>,
     paragraph: usize,
     glyphs: Range<usize>,
     up: u64,
@@ -611,6 +620,8 @@ pub fn layout_book_deferred<T: BookTarget>(
     if !s.japanese || s.joint || s.manuscript.is_some() || !min_gap.is_finite() || min_gap < 0. {
         return Err(Error::Geometry);
     }
+    let arranged = slides::fit(paragraphs, data, book, min_gap, max_pieces)?;
+    let paragraphs = arranged.as_deref().unwrap_or(paragraphs);
     target.prepare(data)?;
     if data.is_empty() {
         return Err(Error::Font);
@@ -619,21 +630,29 @@ pub fn layout_book_deferred<T: BookTarget>(
         .iter()
         .map(|d| Shaper::new(d.as_ref()))
         .collect::<Result<Vec<_>, _>>()?;
-    if book.frame.is_some() && s.size + min_gap > s.leading {
+    // JS supplies its own lineskip and validates actual line extents
+    // below. The generic 2bp minimum exceeds a standard article's 2pt.
+    if book.frame.is_some() && book.composition.is_none() && s.size + min_gap > s.leading {
         return Err(Error::Geometry);
     }
-    let geo = Geometry::for_body(s, &shapers[0], book.width(), book.height(), book.frame)?;
+    let mut geo = Geometry::for_body(s, &shapers[0], book.width(), book.height(), book.frame)?;
+    if book.composition.is_some() {
+        // A full-width rule and a row of whole ems round upwards in the
+        // shaper. Use the same unit and rounding for fractional frames.
+        let units = book.width() * f64::from(shapers[0].face.units_per_em()) / f64::from(s.size);
+        geo.width = NonZeroU32::new(units.ceil() as u32).ok_or(Error::Geometry)?;
+    }
     let narrow = if let Some(c) = book.columns {
         if !c.gutter.is_finite() || c.gutter < 0. || c.start > paragraphs.len() {
             return Err(Error::Geometry);
         }
-        Some(Geometry::for_body(
-            s,
-            &shapers[0],
-            (book.width() - f64::from(c.gutter)) / 2.,
-            book.height(),
-            book.frame,
-        )?)
+        let width = (book.width() - f64::from(c.gutter)) / 2.;
+        let mut narrow = Geometry::for_body(s, &shapers[0], width, book.height(), book.frame)?;
+        if book.composition.is_some() {
+            let units = width * f64::from(shapers[0].face.units_per_em()) / f64::from(s.size);
+            narrow.width = NonZeroU32::new(units.ceil() as u32).ok_or(Error::Geometry)?;
+        }
+        Some(narrow)
     } else {
         None
     };
@@ -648,13 +667,21 @@ pub fn layout_book_deferred<T: BookTarget>(
             &geo
         }
     };
+    let fitted = if book.composition.is_some() {
+        japanese::horizontal::fit_objects(paragraphs, &shapers, geometry)?
+    } else {
+        None
+    };
+    let paragraphs = fitted.as_deref().unwrap_or(paragraphs);
     let left = |index, row: &Row| {
         if let Some((x, _)) = row.area {
             return x;
         }
         book.left(index)
+            + paragraphs[row.paragraph].composition.pane_left()
             + if row.right {
-                (book.width() as f32 + book.columns.unwrap().gutter) / 2.
+                book.columns
+                    .map_or(0., |c| (book.width() as f32 + c.gutter) / 2.)
             } else {
                 0.
             }
@@ -669,7 +696,16 @@ pub fn layout_book_deferred<T: BookTarget>(
     let marker = |i: usize| markers.get(i).and_then(Option::as_deref);
     let mut automatic = Vec::new();
     let mut slides = slides::Flow::new(paragraphs, book, min_gap)?;
-    let mut pass = cache.and_then(|c| {
+    let guide = if slides.is_some() {
+        book.slide_guide.as_deref()
+    } else {
+        book.composition.as_ref().and_then(|s| s.guides.as_deref())
+    };
+    let mut layers = std::collections::BTreeMap::new();
+    let mut guided = false;
+    // A measured reflow changes advances. Never put these in the editor's
+    // reusable cache of natural paragraph shapes.
+    let mut pass = cache.filter(|_| guide.is_none()).and_then(|c| {
         c.begin(
             data,
             &mut shapers,
@@ -742,7 +778,8 @@ pub fn layout_book_deferred<T: BookTarget>(
     let mut destinations = vec![None; paragraphs.len()];
     let mut boxes = deferred::Boxes::default();
     let mut unplaced = Vec::new();
-    let layout = loop {
+    let mut folios = japanese::Folios::new(book);
+    let mut layout = loop {
         // Placement can reorder footnotes and change row heights. Keep only
         // the unplaced rows for retries, never a second copy of the book.
         if !automatic.is_empty() && slides.is_none() {
@@ -752,13 +789,20 @@ pub fn layout_book_deferred<T: BookTarget>(
             flow.align(&mut rows, paragraphs);
             flow.counts.clone()
         } else {
+            if let Some(js) = book.composition.as_ref() {
+                japanese::table::prepare(js, paragraphs, &mut rows, &shaped, geo.scale);
+                japanese::graph::prepare(js, paragraphs, &mut rows, &shaped, geo.scale);
+            }
             cuts::place(
                 paragraphs, &shaped, &ranges, &mut rows, &lengths, metrics, book,
             )?
         };
         let mut first = 0;
+        folios.reset();
         for (index, &count) in layout.iter().enumerate() {
-            for row in &rows[first..first + count as usize] {
+            let page_rows = &rows[first..first + count as usize];
+            folios.page(index, page_rows, paragraphs);
+            for row in page_rows {
                 boxes.locate(
                     index,
                     row,
@@ -779,7 +823,7 @@ pub fn layout_book_deferred<T: BookTarget>(
         let mut changed = false;
         for entry in &mut automatic {
             let i = entry.index;
-            changed |= entry.widen(&paragraphs[i], &shaped[i], &shapers, book, &destinations)?;
+            changed |= entry.widen(&paragraphs[i], &shaped[i], &shapers, &folios, &destinations)?;
         }
         if !boxes.is_empty() {
             let context = deferred::Context {
@@ -850,10 +894,55 @@ pub fn layout_book_deferred<T: BookTarget>(
         }
     };
     drop(unplaced);
+    // The measured layout only applies once every page slot has reached
+    // its final width. Never reuse a measured advance in a reflow retry.
+    if let Some(src) = guide
+        && boxes.is_empty()
+        && book.columns.is_none()
+    {
+        guided = japanese::guide::apply(
+            src,
+            book,
+            paragraphs,
+            &mut shaped,
+            &mut rows,
+            &mut layout,
+            &geo,
+            &mut layers,
+        );
+        if guided {
+            destinations.fill(None);
+            let mut first = 0;
+            for (page, &count) in layout.iter().enumerate() {
+                for row in &rows[first..first + count as usize] {
+                    destinations[row.paragraph].get_or_insert((
+                        page,
+                        Point::from_xy(
+                            left(page, row),
+                            if row.area.is_some() { 0. } else { s.margin_y }
+                                + (row.baseline - row.up) as f32 / 1000.,
+                        ),
+                    ));
+                }
+                first += count as usize;
+            }
+        }
+    }
+    measurement::observe(
+        book,
+        paragraphs,
+        &rows,
+        &layout,
+        &shaped,
+        &mut shapers,
+        &geo,
+        guided,
+    );
     (trace.phase)(BookPhase::Pages);
     let em = shapers[0].face.units_per_em() as f32;
     let mut offset = 0;
     let mut titles = Titles::default();
+    let mut marks = japanese::decoration::Marks::default();
     // Attached notes have shifted row indices. Use the final destination
     // of each heading, in body order, just as for links and page slots.
     let mut headings = paragraphs[..lengths.len()]
@@ -880,8 +969,37 @@ pub fn layout_book_deferred<T: BookTarget>(
                 .next_if(|(page, _)| *page == index)
                 .map(|(_, mark)| mark)
         }));
+        let lines = &rows[offset..offset + count as usize];
+        if book.composition.is_some() {
+            marks.advance(lines, paragraphs);
+        }
         let mut paint = |canvas: &mut dyn Page, page: usize, step: usize| {
-            let running = if let book::Folio::Running(face) = book.position {
+            if slides.is_some()
+                && let Some(color) = lines
+                    .iter()
+                    .find_map(|r| paragraphs[r.paragraph].slide_fill)
+            {
+                canvas.rule(0., 0., s.width, s.height, color)?;
+            }
+            if slides.is_some() {
+                slides::paint(canvas, lines, paragraphs, step, &layers)?;
+            }
+            let running = if let Some(js) = &book.composition {
+                js.decorate(
+                    canvas,
+                    japanese::decoration::PageData {
+                        book,
+                        folios: &folios,
+                        rows: lines,
+                        paragraphs,
+                        destinations: &destinations,
+                        shapers: &shapers,
+                        index,
+                    },
+                    &marks,
+                )?;
+                true
+            } else if let book::Folio::Running(face) = book.position {
                 let width = book.width() as f32;
                 let y = s.margin_y - 15.5;
                 let size = 7. * (72. / 72.27);
@@ -944,6 +1062,10 @@ pub fn layout_book_deferred<T: BookTarget>(
                     if row.area.is_some() { 0. } else { s.margin_y } + row.baseline as f32 / 1000.;
                 let geo = geometry(row.paragraph);
                 let row_width = row.area.map_or(geo.width.get(), |(_, width)| width);
+                let row_width = p
+                    .composition
+                    .pane_width()
+                    .map_or(row_width, |width| (width / geo.scale).round() as u32);
                 let origin = left(index, row);
                 let start = g.position(row.glyphs.start);
                 let inset = row.inset;
@@ -964,6 +1086,9 @@ pub fn layout_book_deferred<T: BookTarget>(
                     let extra = if i + 1 >= end { shift } else { 0. };
                     origin + ((g.position(i) - start) as f32 + inset + extra) * geo.scale
                 };
+                let edge = Point::from_xy(origin + row_width as f32 * geo.scale, y);
+                p.composition
+                    .draw_lines(canvas, row, runs, x, edge, s.size)?;
                 // Source mapping and paint use exactly the same row origins.
                 let lines = runs.wrapped.as_ref().map_or(&p.multline, |w| &w.rows);
                 let derivation = || {
@@ -985,6 +1110,22 @@ pub fn layout_book_deferred<T: BookTarget>(
                         (part, origin + dx, y - *above as f32 * size / 1000., size)
                     })
                 };
+                let turn = row
+                    .table
+                    .as_ref()
+                    .and_then(|t| t.turn)
+                    .map(|(dx, dy, angle)| (x(row.glyphs.start) + dx, y + dy, angle));
+                let bounds = |left, right| {
+                    japanese::graph::turned_bounds(
+                        turn,
+                        [
+                            left,
+                            y - row.up as f32 / 1000.,
+                            right,
+                            y + row.down as f32 / 1000.,
+                        ],
+                    )
+                };
                 if let Some(report) = observe.as_deref_mut() {
                     if !lines.is_empty() {
                         for (part, left, baseline, size) in derivation() {
@@ -1001,6 +1142,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                         }
                     }
                     let mut cluster = |bytes, left, right| {
+                        let [left, top, right, bottom] = bounds(left, right);
                         report(super::Placement {
                             paragraph: row.paragraph,
                             bytes,
@@ -1008,8 +1150,8 @@ pub fn layout_book_deferred<T: BookTarget>(
                             row: line,
                             left,
                             right,
-                            top: y - row.up as f32 / 1000.,
-                            bottom: y + row.down as f32 / 1000.,
+                            top,
+                            bottom,
                         })
                     };
                     let mut i = row.glyphs.start;
@@ -1038,13 +1180,9 @@ pub fn layout_book_deferred<T: BookTarget>(
                     }
                     let left = x(range.start.max(row.glyphs.start));
                     let right = x(range.end.min(row.glyphs.end));
-                    let rect = Rect::from_xywh(
-                        left,
-                        y - row.up as f32 / 1000.,
-                        right - left,
-                        (row.up + row.down) as f32 / 1000.,
-                    )
-                    .ok_or(Error::Geometry)?;
+                    let [left, top, right, bottom] = bounds(left, right);
+                    let rect = Rect::from_xywh(left, top, right - left, bottom - top)
+                        .ok_or(Error::Geometry)?;
                     let (page, point) = destinations
                         .get(*target)
                         .copied()
@@ -1067,9 +1205,12 @@ pub fn layout_book_deferred<T: BookTarget>(
                         [0; 3],
                     );
                 }
-                if let (Some(label), Some((items, width))) = (&p.end_label, &runs.label) {
+                if let Some((label, width)) = &runs.label {
                     let left = origin + (row_width as u64 - width) as f32 * geo.scale;
-                    canvas.text(Point::from_xy(left, y), items, 0, label, s.size, [0; 3]);
+                    label.draw(canvas, left, y);
+                }
+                if let Some((cx, cy, angle)) = turn {
+                    canvas.rotate_row(Point::from_xy(cx, cy), angle);
                 }
                 let mut a = row.glyphs.start;
                 let mut stop = runs.colors.partition_point(|&(i, _)| i < a);
@@ -1132,7 +1273,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                                         .copied()
                                         .flatten()
                                         .ok_or(Error::Geometry)?;
-                                    book.number(page).to_string()
+                                    folios.label(page)
                                 }
                                 ReservationKind::Deferred(_) => {
                                     boxes.text(row.paragraph, slot)?.to_owned()
@@ -1190,6 +1331,9 @@ pub fn layout_book_deferred<T: BookTarget>(
                         a = b;
                     }
                 }
+                if turn.is_some() {
+                    canvas.rotate_row(Point::from_xy(0., 0.), 0.);
+                }
             }
             if !running && let Some((folio, align)) = book.folio(index) {
                 draw::Margin {
@@ -1225,6 +1369,7 @@ mod tests {
 
     fn row(up: u64, down: u64) -> Row {
         Row {
+            table: None,
             paragraph: 0,
             glyphs: 0..0,
             up,

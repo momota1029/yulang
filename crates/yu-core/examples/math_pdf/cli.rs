@@ -35,7 +35,7 @@ pub(super) struct Renderer {
 }
 
 impl Renderer {
-    pub fn load(strings: BTreeSet<String>) -> Result<Self, String> {
+    pub fn load(strings: BTreeSet<String>, source: &str) -> Result<Self, String> {
         let read = |name| {
             let path = fonts::locate(name)?;
             fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
@@ -46,13 +46,16 @@ impl Renderer {
             table.install_script(bytes);
         }
         let font = Font::new(data.clone(), 0).ok_or("invalid math font")?;
-        let bodies = fonts::BODY
+        let mut bodies = fonts::BODY
             .into_iter()
             .map(read)
             .collect::<Result<Vec<_>, _>>()?;
         let mut options = vec!["--flow".into(), fonts::SYMBOLS.into()];
         options.extend(table.values().map(|n| n.to_string()));
-        let texts = texts::Texts::prepare(bodies.iter().map(Vec::as_slice), &mut options, strings);
+        if !strings.is_empty() {
+            flow::for_formula_text(&mut bodies, source);
+        }
+        let texts = texts::Texts::prepare_flow(&bodies, &mut options, strings, source);
         Ok(Self {
             options,
             math_data: data,

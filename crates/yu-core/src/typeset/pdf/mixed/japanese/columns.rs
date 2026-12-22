@@ -1,0 +1,120 @@
+//! jsclasses uses a full-width box for the title, a pre-title abstract
+//! and each chapter opening. Both columns on the same page then start
+//! at the bottom of that box. Keep the natural baseline chain from
+//! vertical.rs and reset topskip independently in each column.
+use super::super::{columns::Region, cuts::prefix, typeset};
+use super::{Error, PageStyle, Paragraph, Role, Row};
+
+impl PageStyle {
+    pub(super) fn column_regions(
+        &self,
+        rows: &mut [Row],
+        ps: &[Paragraph],
+        height: u64,
+    ) -> Result<Vec<Region>, Error> {
+        let mut regions = Vec::new();
+        let mut top = 0;
+        let mut right = false;
+        let mut new_page = true;
+        let mut start = 0;
+        let para = |r: &Row| &ps[r.paragraph];
+        while start < rows.len() {
+            let first = &rows[start];
+            let p = para(first);
+            let span = p.full_width;
+            if span || (p.composition.clear_page && first.glyphs.start == 0) {
+                right = false;
+                top = 0;
+                new_page = true;
+            }
+            let mut stop = start + 1;
+            while let Some(row) = rows.get(stop) {
+                let next = para(row);
+                if span != next.full_width
+                    || (next.composition.new_page && row.paragraph != rows[stop - 1].paragraph)
+                {
+                    break;
+                }
+                if !span && row.baseline - first.baseline > height {
+                    break;
+                }
+                stop += 1;
+            }
+            let up = self.top_line(first, ps, &rows[stop - 1]);
+            let mut end = start;
+            let mut bottom = 0;
+            for idx in start..stop {
+                let r = &rows[idx];
+                // A vbox includes the last depth. In the main vertical
+                // list TeX holds it over, up to the class's maxdepth.
+                let depth = if span
+                    && idx + 1 == stop
+                    && !self.cover
+                    && let Some((_, depth)) = self.undated_title(para(r).composition.role)
+                {
+                    (depth * 1000.).round() as u64
+                } else if span {
+                    r.down
+                } else {
+                    r.down.saturating_sub((self.top_skip * 500.) as u64)
+                };
+                let used = top
+                    + up
+                    + (r.baseline - first.baseline)
+                    + depth
+                    + (r.extra - prefix(rows, start));
+                if used > height {
+                    break;
+                }
+                if idx + 1 == stop || !rows[idx + 1].locked {
+                    end = idx + 1;
+                    bottom = used;
+                }
+            }
+            if end == start {
+                // A short remaining column below a tall title can be empty.
+                if top > 0 && !span {
+                    new_page = true;
+                    right = false;
+                    top = 0;
+                    continue;
+                }
+                return Err(typeset::Error::NoPagination.into());
+            }
+            rows[start].up = up;
+            regions.push(Region {
+                end,
+                top,
+                bottom: if span { bottom } else { height },
+                right,
+                new_page,
+            });
+            if span {
+                let last = para(&rows[end - 1]);
+                // \\@topnewpage subtracts dbltextfloatsep from the float
+                // and the output routine restores it before both columns.
+                let gap = match last.composition.role {
+                    Role::Chapter => 3. * self.cv,
+                    Role::Summary => 1.5 * self.em,
+                    _ => 0.5 * self.cv + 1.5 * self.em,
+                };
+                let tail = if self.cover {
+                    0.
+                } else {
+                    self.undated_title(last.composition.role)
+                        .map_or(0., |(gap, _)| gap)
+                };
+                top = bottom + ((gap + tail) * 1000.).round() as u64;
+                new_page = false;
+            } else {
+                if right {
+                    top = 0;
+                }
+                new_page = right;
+                right = !right;
+            }
+            start = end;
+        }
+        Ok(regions)
+    }
+}

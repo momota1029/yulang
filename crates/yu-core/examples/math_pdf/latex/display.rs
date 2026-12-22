@@ -39,6 +39,15 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
         }
         let mut row = Row::default();
         for td in elements(tr)? {
+            // tex_align moves the original split label after the row's
+            // last cell. Keep it on that row and check conflicts as usual.
+            if td.has_tag_name("label")
+                && !row.cells.is_empty()
+                && td.next_sibling_element().is_none()
+            {
+                row.fragment(xml, td)?;
+                continue;
+            }
             if !td.has_tag_name("mtd") {
                 return Err("expected equation cell".into());
             }
@@ -311,6 +320,21 @@ mod tests {
         let tex = render(&many, &mut Index::default()).unwrap();
         assert!(tex.contains(r"\int_to_alph:n"));
         assert!(tex.contains(r"\theHparentequation"));
+    }
+
+    #[test]
+    fn split_row_label_is_checked_and_belongs_to_the_whole_row() {
+        let xml = "<mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd><label>ab</label></mtr></mtable>";
+        let out = render(xml, &mut Index::default()).unwrap();
+        assert!(out.contains(r"a & b\label{ab}"));
+        for bad in [
+            xml.replace("<mi>b</mi>", "<mi>b</mi><label>other</label>"),
+            xml.replace("</mtr>", "<mtd><mi>c</mi></mtd></mtr>"),
+            xml.replace("ab</label>", "<mi>a</mi></label>"),
+            xml.replace("<label>ab</label>", "<mi>bad</mi>"),
+        ] {
+            assert!(render(&bad, &mut Index::default()).is_err());
+        }
     }
 
     #[test]

@@ -31,6 +31,8 @@ pub enum PageStyle {
 }
 
 pub struct Book {
+    pub composition: Option<super::japanese::PageStyle>,
+    pub slide_guide: Option<String>,
     pub style: PageStyle,
     pub frame: Option<TextFrame>,
     pub columns: Option<Columns>,
@@ -81,6 +83,8 @@ impl Book {
                 .map_or(Head::Off, Head::Fixed)
         };
         Self {
+            composition: None,
+            slide_guide: None,
             style: PageStyle::Standard,
             frame: None,
             columns: None,
@@ -110,6 +114,9 @@ impl Book {
     }
 
     pub(crate) fn width(&self) -> f64 {
+        if let Some(js) = &self.composition {
+            return f64::from(js.width);
+        }
         self.frame.map_or_else(
             || {
                 f64::from(self.settings.width)
@@ -121,6 +128,9 @@ impl Book {
     }
 
     pub(crate) fn height(&self) -> f32 {
+        if let Some(js) = &self.composition {
+            return js.height;
+        }
         self.frame.map_or_else(
             || self.settings.height - (self.settings.margin_y + self.bottom),
             |f| f.height as f32,
@@ -128,7 +138,9 @@ impl Book {
     }
 
     pub(super) fn validate(&self) -> Result<(), Error> {
-        if let Some(f) = self.frame {
+        if let Some(js) = &self.composition {
+            js.validate(self)?;
+        } else if let Some(f) = self.frame {
             let s = &self.settings;
             // Margins travel through the PDF backend as single precision points.
             let fits = |paper: f32, near: f32, body: u32, far: f32| {
@@ -161,6 +173,8 @@ impl Book {
     pub(crate) fn left(&self, index: usize) -> f32 {
         if self.number(index) % 2 == 1 {
             self.settings.margin_x
+        } else if let Some(js) = &self.composition {
+            js.even
         } else {
             self.outside
         }

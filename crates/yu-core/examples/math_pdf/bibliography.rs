@@ -89,10 +89,12 @@ fn item(line: &str) -> Result<(&str, &str, &str), &'static str> {
 }
 
 pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<String, Error> {
-    if !commands
-        .lines()
-        .any(|s| s == "catalogue" || s.starts_with("work ") || s.starts_with("citation "))
-    {
+    if !commands.lines().any(|s| {
+        s == "catalogue"
+            || s.starts_with("work ")
+            || s.starts_with("citation ")
+            || s.starts_with("layout nocite ")
+    }) {
         return Ok(commands);
     }
     let mut works = BTreeMap::new();
@@ -100,6 +102,7 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
     let mut order = Vec::new();
     let mut sites = Vec::new();
     let mut catalogue = false;
+    let mut wildcard = None;
     for (line, command) in commands.lines().enumerate() {
         if let Some(site) = command.strip_prefix("enter ") {
             sites.push(site);
@@ -134,6 +137,15 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
                 ));
             }
             observer.work(key, text, site);
+        } else if let Some(list) = command.strip_prefix("layout nocite ") {
+            let site = sites.last().copied();
+            for key in list.split(',').map(str::trim) {
+                if key == "*" {
+                    wildcard.get_or_insert((order.len(), line + 1, site));
+                } else if seen.insert(key) {
+                    order.push((key, line + 1, site));
+                }
+            }
         } else if let Some(key) = command.strip_prefix("citation ") {
             let site = sites.last().copied();
             observer.citation(key, site);
@@ -141,6 +153,21 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
                 order.push((key, line + 1, site));
             }
         }
+    }
+    // A wildcard inserts all remaining entries in catalogue order at
+    // its source position. Later citations still point to these works.
+    if let Some((at, line, site)) = wildcard {
+        let mut keys: Vec<_> = works.keys().copied().collect();
+        keys.sort_by_key(|key| works[key].index);
+        let mut later = order.split_off(at);
+        let mut emitted: BTreeSet<_> = order.iter().map(|&(key, _, _)| key).collect();
+        for key in keys {
+            if emitted.insert(key) {
+                order.push((key, line, site));
+            }
+        }
+        later.retain(|&(key, _, _)| emitted.insert(key));
+        order.extend(later);
     }
     for &(key, line, site) in &order {
         if !works.contains_key(key) {
@@ -166,7 +193,7 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
                 )
                 .unwrap();
             }
-        } else if command != "catalogue" {
+        } else if command != "catalogue" && !command.starts_with("layout nocite ") {
             writeln!(out, "{command}").unwrap();
         }
     }
@@ -176,6 +203,20 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nocite_is_invisible_and_preserves_citation_and_database_order() {
+        let commands = "citation c\nlayout nocite b,*\ncitation b\ncatalogue\nwork z\t[1]\tZ\nwork b\t[2]\tB\nwork a\t[3]\tA\nwork c\t[4]\tC\n";
+        let result = resolve(commands.into(), &mut ()).unwrap();
+        assert!(!result.contains("nocite"));
+        assert_eq!(result.matches("citation ").count(), 2);
+        let keys: Vec<_> = result
+            .lines()
+            .filter_map(|s| s.strip_prefix("work-anchor "))
+            .collect();
+        assert_eq!(keys, ["c", "b", "z", "a"]);
+        assert!(resolve("layout nocite *,missing\ncatalogue\n".into(), &mut ()).is_err());
+    }
 
     #[test]
     fn encounter_order_matches_list_fold() {

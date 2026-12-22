@@ -16,7 +16,42 @@ pub trait BookTarget {
     fn finish(self) -> Result<Self::Output, Error>;
 }
 
+/// A path relative to an editable graph origin in physical PDF points.
+/// The positions are computed only after the node labels have been shaped.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiagramPath {
+    pub points: Vec<[f32; 2]>,
+    pub closed: bool,
+    pub width: f32,
+    pub ink: [u8; 3],
+    pub fill: Option<[u8; 3]>,
+    pub dash: Option<[f32; 2]>,
+}
+impl DiagramPath {
+    pub fn svg(&self) -> String {
+        use std::fmt::Write;
+        let mut text = String::new();
+        for (i, [x, y]) in self.points.iter().enumerate() {
+            let op = if i == 0 { 'M' } else { 'L' };
+            let _ = write!(text, "{op}{x:.4} {y:.4}");
+        }
+        if self.closed {
+            text.push('Z');
+        }
+        text
+    }
+}
+
 pub trait Page {
+    /// A nonzero angle rotates the following row about a point in paper
+    /// coordinates. The compositor emits a matching zero to restore it.
+    fn rotate_row(&mut self, _at: Point, _angle: f32) {}
+    fn diagram_path(&mut self, _at: Point, _path: &DiagramPath) -> Result<(), Error> {
+        Err(Error::Furniture(
+            "this output does not support diagram paths".into(),
+        ))
+    }
+
     /// Empty source with a nonempty glyph run is an outline-only
     /// discretionary mark. It has no selectable text.
     fn text(
@@ -88,6 +123,59 @@ pub(in super::super) struct PdfPage<'a, 'p> {
 }
 
 impl Page for PdfPage<'_, '_> {
+    fn rotate_row(&mut self, at: Point, angle: f32) {
+        if angle == 0. {
+            self.surface.pop();
+        } else {
+            let (s, c) = angle.sin_cos();
+            self.surface
+                .push_transform(&krilla::geom::Transform::from_row(
+                    c,
+                    s,
+                    -s,
+                    c,
+                    at.x * (1. - c) + at.y * s,
+                    at.y * (1. - c) - at.x * s,
+                ));
+        }
+    }
+    fn diagram_path(&mut self, at: Point, path: &DiagramPath) -> Result<(), Error> {
+        use krilla::{
+            color::rgb,
+            geom::PathBuilder,
+            paint::{LineJoin, Stroke, StrokeDash},
+        };
+        let mut builder = PathBuilder::new();
+        for (i, &[x, y]) in path.points.iter().enumerate() {
+            if i == 0 {
+                builder.move_to(at.x + x, at.y + y);
+            } else {
+                builder.line_to(at.x + x, at.y + y);
+            }
+        }
+        if path.closed {
+            builder.close();
+        }
+        let shape = builder.finish().ok_or(Error::Geometry)?;
+        let color = |[r, g, b]: [u8; 3]| rgb::Color::new(r, g, b).into();
+        self.surface.set_fill(path.fill.map(|ink| Fill {
+            paint: color(ink),
+            ..Fill::default()
+        }));
+        self.surface.set_stroke((path.width > 0.).then(|| Stroke {
+            width: path.width,
+            paint: color(path.ink),
+            line_join: LineJoin::Round,
+            dash: path.dash.map(|d| StrokeDash {
+                array: d.to_vec(),
+                offset: 0.,
+            }),
+            ..Stroke::default()
+        }));
+        self.surface.draw_path(&shape);
+        self.surface.set_stroke(None);
+        Ok(())
+    }
     fn text(
         &mut self,
         at: Point,

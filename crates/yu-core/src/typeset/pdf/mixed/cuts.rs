@@ -65,7 +65,9 @@ pub(super) fn place(
         rows[r].extra = rows[r].extra.checked_add(extent).ok_or(Error::Overflow)?;
         attached[r].push((i, shift));
     }
-    let regions = if let Some(c) = columns {
+    let regions = if let Some(style) = &book.composition {
+        style.paginate(&mut rows[..n], paragraphs, shaped, height)?
+    } else if let Some(c) = columns {
         let front = ranges.get(c.start).map_or(n, |r| r.start);
         let space = u64::from(c.before) * 1000;
         if paragraphs[c.start..body].iter().any(|p| p.full_width) {
@@ -101,6 +103,11 @@ pub(super) fn place(
     for region in regions {
         let b = region.end;
         if region.new_page {
+            if let Some(js) = &book.composition
+                && js.blank_before(counts.len(), &paragraphs[rows[a].paragraph])
+            {
+                counts.push(0);
+            }
             counts.push(0);
         }
         let count = counts.last_mut().ok_or(Error::Geometry)?;
@@ -111,6 +118,23 @@ pub(super) fn place(
         let y = region.top + rows[a].up;
         for row in &mut rows[a..b] {
             row.baseline = y + (row.baseline - base);
+            // A node can sit above the first label on the page. Resolve
+            // signed offsets after the page origin, including its ascent,
+            // is known. Reserve the full diagram only during pagination.
+            if let Some(t) = row.table.as_mut() {
+                if let Some(at) = &t.parallel {
+                    row.baseline = row.baseline.saturating_add_signed(at.dy);
+                    row.up = at.up.min(row.baseline);
+                    row.down = at.down;
+                    t.offset = at.relative;
+                } else {
+                    row.baseline = row.baseline.saturating_add_signed(t.offset);
+                    if let Some((up, down)) = t.label {
+                        row.up = up.min(row.baseline);
+                        row.down = down;
+                    }
+                }
+            }
             row.right = region.right;
         }
         if !attached.is_empty() {
