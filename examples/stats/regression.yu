@@ -1,0 +1,22 @@
+// One row has a large error. Inspect the influence without deleting data,
+// then compare candidate ridge penalties on the same held-out folds.
+use std::stats::methods::*
+use std::stats::sample::*
+
+my x = [[1,1],[2,0],[3,1],[4,0],[5,2],[6,3],[7,2],[8,3],[9,1],[10,2]]
+my y = [4,5,7,8,11,13,14,16,17,27]
+my fit = x.lm y
+my d = fit.influence x
+my ranking = d.cooks_distance.order
+my i = ranking[9]
+say (i, d.leverage[i], d.cooks_distance[i])
+say (fit.leave_one_out x).press
+say (fit.robust_table 0.95 "HC3" x).stderr
+say: fit.linear_contrast 0.95 0.0 [0,1,-1]
+
+my ids = (fold_ids 47 5 10).values
+my best = x.ridge_cv [0.01,0.1,1.0,10.0] ids y
+say (best.mean_mse, best.alpha)
+say: best.model.predict [[11,1]]
+my sparse = x.elastic_net 0.5 0.8 y
+say (sparse.coefficients, sparse.converged)

@@ -21,6 +21,7 @@ from check_distributions import (
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_preparation import imputation, partitions, tables
+from check_regression import diagnostics, penalties
 
 
 def main():
@@ -43,11 +44,13 @@ def main():
     if args.sklearn:
         tables(suite)
         imputation(suite)
+        penalties(suite)
     distributions(suite, args.r)
     frozen_laws(suite)
     inference(suite, args.r)
     exact_tests(suite)
     models(suite, args.r)
+    diagnostics(suite, args.r, args.statsmodels)
     reports(suite, args.r)
     resampling(suite)
     randomized(suite)

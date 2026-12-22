@@ -21,20 +21,20 @@ pub lm_summary fit =
     {r_squared:explained/total, adjusted_r_squared:1.0-(n-1)*variance/total,
      df1:k, df2:fit.df, statistic:f, p_value:p, sigma:fit.sigma}
 
-my tail(level: float) =
+our confidence_tail(level: float) =
     if not (level > 0.0 and level < 1.0): builtin::abort "stats: need 0 < confidence level < 1"
     0.5*(1.0-level)
 
 // Pointwise coefficient tests and confidence limits in the original units.
 pub lm_table level fit =
     my df = 1.0*fit.df
-    estimates fit.coefficients fit.stderr (-qt df (tail level)) (st df)
+    coefficient_estimates fit.coefficients fit.stderr (-qt df (confidence_tail level)) (st df)
 
 pub glm_table level fit =
     if not fit.converged: builtin::abort "stats: GLM has not converged"
-    estimates fit.coefficients fit.stderr (-qnorm 0 1 (tail level)) (snorm 0 1)
+    coefficient_estimates fit.coefficients fit.stderr (-qnorm 0 1 (confidence_tail level)) (snorm 0 1)
 
-my estimates(b: list float, se: list float, critical: float, survival: float -> float) =
+our coefficient_estimates(b: list float, se: list float, critical: float, survival: float -> float) =
     my n = same_length b se
     my each a i =
         my z = b[i]/positive se[i]
@@ -43,11 +43,15 @@ my estimates(b: list float, se: list float, critical: float, survival: float -> 
     my (statistics,ps,lo,hi) = (0..<n).fold ([],[],[],[]) each
     {estimate:b, stderr:se, statistic:statistics, p_value:ps, lower:lo, upper:hi}
 
-pub vcov fit =
+our coefficient_vectors fit =
     my p = builtin::length fit.coefficients
     my matrix: list (list float) = []
     my add a j = a+[coefficient_vector fit.r fit.origin fit.scale j]
-    my columns = (0..<p).fold matrix add
+    (0..<p).fold matrix add
+
+pub vcov fit =
+    my matrix: list (list float) = []
+    my columns = coefficient_vectors fit
     my row a u =
         my entry v = square(fit.sigma) * dot (vec u) (vec v)
         a+[columns.map entry]
@@ -59,7 +63,7 @@ pub mean_interval level fit rows = intervals level 0.0 fit rows
 pub prediction_interval level fit rows = intervals level 1.0 fit rows
 
 my intervals level extra fit (rows: list (list float)) =
-    my critical = -qt (1.0*fit.df) (tail level)
+    my critical = -qt (1.0*fit.df) (confidence_tail level)
     my predicted = predict fit rows
     my step (errors,lo,hi) i =
         my x = transform fit.origin fit.scale rows[i]

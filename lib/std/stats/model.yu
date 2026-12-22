@@ -20,14 +20,14 @@ pub weighted_lm(weights: list float, rows: list (list float), y: list float) =
         my w = root: positive weights[i]
         my row = x[i].map: \value -> w*value
         a+[row+[w*(y[i]-base)]]
-    my r = qr_update(blank p,(0..<n).fold empty_rows append)
-    my beta = solve r
+    my r = qr_update(blank_system p,(0..<n).fold empty_rows append)
+    my beta = solve_system r
     my fitted = x.map: \row -> base+score beta row
     my errors = residuals y fitted
     my ss = (0..<n).fold 0.0 (\s i -> s+weights[i]*square(errors[i]))
     my sigma = root: ss/(n-p)
     my se = standard_errors r origin scale sigma
-    my coefficients = restore beta origin scale base
+    my coefficients = restore_coefficients beta origin scale base
     {coefficients:coefficients, stderr:se, df:n-p, sigma:sigma,
      fitted:fitted, residuals:errors, weights:weights, r:r,
      beta:beta, origin:origin, scale:scale, base:base}
@@ -49,18 +49,22 @@ pub linear_fit(xs: list float, ys: list float) =
 
 my empty_rows: list (list float) = []
 my zeros n = (0..<n).fold [] (\a _ -> a+[0.0])
-my blank p =
+our blank_system p =
     my row = zeros: p+1
     (0..<p).fold empty_rows (\a _ -> a+[row])
 
 // Translate at a training point and bound each column by one before QR.
 // This keeps the rank tolerance independent of units and large offsets.
-my design(rows: list (list float)) =
+my design rows = scaled_design 0.0 rows
+
+// A positive lower bound is used by penalized models. Their penalty
+// also constrains constant columns, even in underdetermined systems.
+our scaled_design(minimum_scale: float, rows: list (list float)) =
     my n = builtin::length rows
     if n == 0: builtin::abort "stats: empty design"
     my origin = rows[0]
     my k = builtin::length origin
-    my $bounds = zeros k
+    my $bounds = (0..<k).fold [] (\a _ -> a+[minimum_scale])
     for row in rows:
         my width = same_length row origin
         check_values row
@@ -80,7 +84,7 @@ our transform(origin: list float, scale: list float, row: list float) =
 
 my score(beta: list float, x: list float) = dot (vec beta) (vec x)
 
-my solve(r: list (list float)) =
+our solve_system(r: list (list float)) =
     my p = builtin::length r
     my limit = 1.0e-12*r[0][0]
     my $b = zeros p
@@ -93,7 +97,7 @@ my solve(r: list (list float)) =
     check_values $b
     $b
 
-my restore(beta: list float, origin: list float, scale: list float, base: float) =
+our restore_coefficients(beta: list float, origin: list float, scale: list float, base: float) =
     my p = builtin::length beta
     my intercept = (1..<p).fold (base+beta[0]) (\s j -> s-origin[j-1]*(beta[j]/scale[j]))
     (1..<p).fold [intercept] (\a j -> a+[beta[j]/scale[j]])
@@ -155,7 +159,7 @@ my irls limit rows y base inverse_link terms =
             my weighted = x[i].map: \v -> v*w
             a+[weighted+[rhs]]
         my aug = (0..<n).fold empty_rows row
-        qr_update(blank p,aug)
+        qr_update(blank_system p,aug)
     my loss beta =
         my step s i =
             my z = base+score beta x[i]
@@ -166,7 +170,7 @@ my irls limit rows y base inverse_link terms =
     my $iterations = 0
     my $converged = false
     for iteration in 1..limit:
-        my delta = solve: system $beta
+        my delta = solve_system: system $beta
         my direction = x.map: \row -> magnitude: score delta row
         my change = maximum direction
         my accept = change < 1.0e-9
@@ -186,7 +190,7 @@ my irls limit rows y base inverse_link terms =
             &converged = true
             last
     my b = $beta
-    my coefficients = restore b origin scale base
+    my coefficients = restore_coefficients b origin scale base
     my fitted = x.map: \row -> inverse_link: base+score b row
     my se = standard_errors(system b,origin,scale,1.0)
     {coefficients:coefficients, stderr:se, fitted:fitted, deviance:2.0*loss b,

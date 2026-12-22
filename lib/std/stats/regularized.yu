@@ -1,0 +1,153 @@
+// All intercepts are unpenalized. Penalties apply in the supplied units,
+// even though the calculations use scaled training coordinates.
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::model::*
+use std::stats::metrics::*
+use std::stats::multivariate::*
+use std::stats::validation::*
+
+// Minimize ||y-Xb||^2 + alpha * ||b||^2 by adding one row per
+// non-intercept coordinate to the QR system. No normal equations.
+pub ridge(alpha: float, rows: list (list float), y: list float) =
+    my n = same_length rows y
+    check_values y
+    my q = root: positive alpha
+    my (x,origin,scale) = scaled_design q rows
+    my p = builtin::length scale
+    my base = y[0]
+    my add a i = a+[x[i]+[y[i]-base]]
+    my design = (0..<n).fold empty_rows add
+    my penalty a j =
+        my cell v k = v+[if k == j: q/scale[j] else: 0.0]
+        a+[(0..p).fold [] cell]
+    my r = qr_update(blank_system p,(1..<p).fold design penalty)
+    my beta = solve_system r
+    solution origin scale base beta rows y true 1 0.0
+
+pub lasso alpha rows y = elastic_net alpha 1.0 rows y
+pub elastic_net alpha ratio rows y = elastic_net_control 2000 1.0e-10 alpha ratio rows y
+
+// Minimize ||y-Xb||^2/(2n) + alpha * (ratio * ||b||_1 +
+// (1-ratio) * ||b||^2/2). The optimality check uses the maximum KKT
+// residual in scaled coordinates relative to its value at zero.
+pub elastic_net_control(limit: int, tolerance: float, alpha: float, ratio: float,
+                        rows: list (list float), y: list float) =
+    if limit < 1: builtin::abort "stats: invalid coordinate descent limit"
+    if not (tolerance > 0.0 and tolerance < 1.0): builtin::abort "stats: invalid tolerance"
+    my n = same_length rows y
+    my total = positive: n*positive alpha
+    my mix = probability ratio
+    if mix == 0.0: ridge total rows y
+    else:
+        my l1 = total*mix
+        my l2 = total*(1.0-mix)
+        my bound = if l2 > 0.0: root l2 else if l1 < 1.0: l1 else: 1.0
+        my (x,origin,scale) = scaled_design bound rows
+        my columns = transpose x
+        my p = builtin::length columns
+        my means = columns.map mean
+        my add a j = a+[center columns[j]]
+        my design = (1..<p).fold empty_rows add
+        my thresholds = (1..<p).fold [] (\a j -> a+[l1/scale[j]])
+        my penalties = (1..<p).fold [] (\a j -> a+[l2/scale[j]/scale[j]])
+        my state = descend limit tolerance design thresholds penalties: center y
+        my slopes = state.slopes
+        my shift = (1..<p).fold 0.0 (\s j -> s-means[j]*slopes[j-1])
+        my beta = [shift]+slopes
+        my base = mean y
+        solution origin scale base beta rows y state.converged state.iterations state.violation
+
+my empty_rows: list (list float) = []
+
+my solution origin scale base beta rows y converged iterations violation =
+    my b = restore_coefficients beta origin scale base
+    my fitted = predict {origin:origin,scale:scale,base:base,beta:beta} rows
+    my errors = residuals y fitted
+    {coefficients:b, fitted:fitted, residuals:errors, converged:converged,
+     iterations:iterations, violation:violation, origin:origin, scale:scale, base:base, beta:beta}
+
+my soft(value: float, threshold: float) =
+    if value > threshold: value-threshold
+    else if value < -threshold: value+threshold
+    else: 0.0
+
+my descend(limit: int, tolerance: float, columns: list (list float),
+           l1: list float, l2: list float, target: list float) =
+    my k = builtin::length columns
+    my n = builtin::length target
+    my ss = columns.map: \x -> dot (vec x) (vec x)
+    my $residual = target
+    my $b = (0..<k).fold [] (\a _ -> a+[0.0])
+    my residual_at i = (0..<k).fold target[i] (\r j -> r-columns[j][i]*$b[j])
+    my violation () =
+        my maximum_error largest j =
+            my g = dot (vec columns[j]) (vec $residual) - l2[j]*$b[j]
+            my e =
+                if $b[j] > 0.0: magnitude: g-l1[j]
+                else if $b[j] < 0.0: magnitude: g+l1[j]
+                else: magnitude: soft g l1[j]
+            if not finite e: builtin::abort "stats: non-finite optimality residual"
+            if e > largest: e else: largest
+        (0..<k).fold 0.0 maximum_error
+    my initial = violation()
+    my $gap = initial
+    my $iterations = 0
+    for step in 1..limit:
+        if not ($gap > initial*tolerance): last
+        for j in 0..<k:
+            if ss[j] == 0.0: next
+            my col = columns[j]
+            my rho = dot (vec col) (vec $residual) + ss[j]*$b[j]
+            my updated = soft(rho,l1[j])/(ss[j]+l2[j])
+            my delta = $b[j]-updated
+            if not (delta == 0.0):
+                for i in 0..<n: &residual[i] = $residual[i]+col[i]*delta
+                &b[j] = updated
+        &iterations = step
+        &gap = violation()
+        // Reconstruct the residual before accepting convergence and on
+        // the final sweep, so drift in incremental updates cannot decide it.
+        if not ($gap > initial*tolerance) or step == limit:
+            for i in 0..<n: &residual[i] = residual_at i
+            &gap = violation()
+    my relative = if initial == 0.0: 0.0 else: $gap/initial
+    {slopes:$b, converged:not (relative > tolerance), iterations:$iterations, violation:relative}
+
+// The smallest lasso penalty for which the intercept-only model satisfies
+// the first-order conditions. Constants contribute zero.
+pub lasso_alpha_max(rows: list (list float), y: list float) =
+    my n = same_length rows y
+    my target = center y
+    my bound largest column =
+        my score = magnitude: dot (vec: center column) (vec target) / n
+        if score > largest: score else: largest
+    (transpose rows).fold 0.0 bound
+
+// Use the same folds for every candidate. Minimize the mean of the fold
+// MSEs. Break exact ties in input order and refit once on all observations.
+pub ridge_cv alphas ids rows y = tune ridge alphas ids rows y
+pub lasso_cv alphas ids rows y = tune lasso alphas ids rows y
+pub elastic_net_cv ratio alphas ids rows y =
+    my train alpha x y = elastic_net alpha ratio x y
+    tune train alphas ids rows y
+
+my tune(train, alphas: list float, ids: list int, rows: list (list float), y: list float) =
+    my n = builtin::length alphas
+    if n < 1: builtin::abort "stats: empty penalty grid"
+    for alpha in alphas:
+        if not (alpha > 0.0 and finite alpha): builtin::abort "stats: invalid penalty"
+    my checked alpha x y =
+        my fit = train alpha x y
+        if not fit.converged: builtin::abort "stats: unconverged penalty candidate"
+        fit
+    my try_alpha alpha =
+        my predict_fold x train_y test = predict(checked alpha x train_y,test)
+        my result = cross_validate ids predict_fold mse rows y
+        result.scores
+    my add a alpha = a+[try_alpha alpha]
+    my scores = alphas.fold empty_rows add
+    my means = scores.map mean
+    my best = (order means)[0]
+    my alpha = alphas[best]
+    {alpha:alpha, index:best, mean_mse:means, fold_mse:scores, model:checked alpha rows y}

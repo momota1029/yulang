@@ -184,6 +184,33 @@ my train_model a b c = predict(lm a b,c)
     compare("x", "fold_scores", "folds rmse", "y")
     batches.append((setup, checks))
 
+    checks = []
+    compare("fit", "leverage leave_one_out influence studentized vif", after="rows")
+    compare("fit", "linear_contrast", "0.95 0.0 [1.0,2.0]")
+    compare("fit", "lm_information")
+    compare("fit", "robust_vcov", '"HC3"', "rows")
+    compare("fit", "cluster_vcov", "g", "rows")
+    compare("fit", "hac_vcov", "2", "rows")
+    compare("fit", "robust_table", '0.9 "HC1"', "rows")
+    compare("fit", "cluster_table", "0.9 g", "rows")
+    compare("fit", "covariance_table", "0.9 4", "(vcov fit)")
+    batches.append((DATA + MODELS, checks))
+
+    checks = []
+    setup = (
+        DATA
+        + """
+my alphas = [0.05,0.8,8.0]
+my folds = [0,1,2,0,1,2]
+"""
+    )
+    compare("rows", "ridge lasso", "0.5", "y")
+    compare("rows", "elastic_net", "0.5 0.3", "y")
+    compare("rows", "lasso_alpha_max", after="y")
+    compare("rows", "ridge_cv lasso_cv", "alphas folds", "y")
+    compare("rows", "elastic_net_cv", "0.5 alphas folds", "y")
+    batches.append((setup, checks))
+
     return batches
 
 

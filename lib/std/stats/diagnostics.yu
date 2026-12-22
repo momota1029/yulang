@@ -1,0 +1,192 @@
+// Diagnostics for lm and weighted_lm. Pass the original training rows in
+// their original order. Weights are relative inverse error variances.
+use std::stats::*
+use std::stats::model::*
+use std::stats::multivariate::*
+use std::stats::report::*
+use std::stats::numeric::*
+use std::stats::dist::*
+use std::stats::group::*
+
+pub leverage fit (rows: list (list float)) =
+    my n = same_length rows fit.weights
+    my add a i = a+[hat: whitened fit rows[i] i]
+    (0..<n).fold [] add
+
+// Errors for held-out responses are in response units. The weighted
+// sum of their squares is PRESS. Avoid subtracting two large responses.
+pub leave_one_out fit rows =
+    my h = leverage fit rows
+    my n = builtin::length h
+    my step (predicted,errors,ss) i =
+        my e = fit.residuals[i]/remaining h[i]
+        my value = fit.fitted[i]-h[i]*e
+        (predicted+[value],errors+[e],accumulate ss: fit.weights[i]*square e)
+    my (predicted,errors,total) = (0..<n).fold ([],[],(0.0,0.0)) step
+    {leverage:h, predictions:predicted, residuals:errors, press:total.0+total.1}
+
+pub influence fit rows =
+    my h = leverage fit rows
+    my n = builtin::length h
+    my p = builtin::length fit.coefficients
+    my sigma = positive fit.sigma
+    my step (std,cook) i =
+        my r = remaining h[i]
+        my z = root(fit.weights[i])*fit.residuals[i]/(sigma*root r)
+        (std+[z],cook+[square(z)*h[i]/(p*r)])
+    my (scaled,cook) = (0..<n).fold ([],[]) step
+    {leverage:h, standardized:scaled, cooks_distance:cook}
+
+pub studentized fit rows =
+    if fit.df < 2: builtin::abort "stats: need two residual degrees of freedom"
+    my measures = influence fit rows
+    my h = measures.leverage
+    my step (residuals,changes,scales) i =
+        my r = measures.standardized[i]
+        my left = fit.df-square r
+        if not (left > 1.0e-13*fit.df): builtin::abort "stats: zero deleted residual variance"
+        my ratio = root: left/(fit.df-1)
+        my t = r/ratio
+        my change = t * root(h[i]/remaining h[i])
+        (residuals+[t],changes+[change],scales+[fit.sigma*ratio])
+    my (external,changes,scales) = (0..<builtin::length h).fold ([],[],[]) step
+    {residuals:external, dffits:changes, sigma:scales}
+
+// q = R^(-T) * sqrt(w) * x in the training coordinate system.
+// Check alignment against the fitted response before using a row's error.
+my whitened fit (row: list float) (i: int) =
+    my x = transform fit.origin fit.scale row
+    my fitted = fit.base + dot (vec fit.beta) (vec x)
+    if not (fitted == fit.fitted[i]): builtin::abort "stats: expected original training rows in order"
+    my w = root fit.weights[i]
+    transposed_solve fit.r: \j -> w*x[j]
+
+my hat q =
+    my h = dot (vec q) (vec q)
+    if not finite h or h > 1.0+1.0e-10: builtin::abort "stats: invalid leverage"
+    if h > 1.0: 1.0 else: h
+
+my remaining(h: float) =
+    if not (1.0-h > 1.0e-13): builtin::abort "stats: case deletion loses rank"
+    1.0-h
+
+// Estimate c'beta and test c'beta = null in the original coordinates,
+// including a coefficient for the intercept.
+pub linear_contrast(level: float, null: float, c: list float, fit) =
+    my p = same_length c fit.coefficients
+    check_values c
+    if not finite null: builtin::abort "stats: invalid contrast null"
+    my coordinate j =
+        if j == 0: c[0]
+        else: (c[j]-c[0]*fit.origin[j-1])/fit.scale[j]
+    my u = transposed_solve fit.r coordinate
+    my estimate = (0..<p).fold (fit.base*c[0]) (\a j -> a+coordinate(j)*fit.beta[j])
+    my se = positive: fit.sigma*root(sum: u.map square)
+    my t = (estimate-null)/se
+    my width = -qt(1.0*fit.df,confidence_tail level)*se
+    {estimate:estimate, stderr:se, statistic:t, df:fit.df,
+     p_value:2.0*st(1.0*fit.df,magnitude t), lower:estimate-width, upper:estimate+width}
+
+// Gaussian maximum likelihood with a fitted variance parameter, as in
+// logLik.lm. The optional small-sample correction needs n > k+1.
+pub lm_information fit =
+    my n = builtin::length fit.fitted
+    my k = builtin::length fit.coefficients + 1
+    my log_var = 2.0*ln(positive fit.sigma) + ln(1.0*fit.df/n)
+    my ll = 0.5*(sum(fit.weights.map ln)-n*(1.8378770664093453+1.0+log_var))
+    my aic = 2.0*(k-ll)
+    my small = if n > k+1: just: aic + 2.0*k*(k+1)/(n-k-1) else: nil
+    {log_likelihood:ll, parameters:k, aic:aic, bic:k*ln(1.0*n)-2.0*ll, aicc:small}
+
+// Individual contributions to the coefficient estimates in original
+// units, with the inverse Gram factors applied by triangular solves.
+// HC2 and HC3 discount observations by one or two powers of 1-h.
+my scores(kind: str, fit, rows: list (list float)) =
+    if not (kind == "HC0" or kind == "HC1" or kind == "HC2" or kind == "HC3"):
+        builtin::abort "stats: unknown covariance estimator"
+    my n = same_length rows fit.weights
+    my basis = coefficient_vectors fit
+    my contribution i =
+        my q = whitened fit rows[i] i
+        my r = root(fit.weights[i])*fit.residuals[i]
+        my factor =
+            if kind == "HC2": r / root(remaining: hat q)
+            else if kind == "HC3": r / remaining(hat q)
+            else: r
+        basis.map: \v -> factor * dot (vec v) (vec q)
+    my empty: list (list float) = []
+    transpose: (0..<n).fold empty: \a i -> a+[contribution i]
+
+my cross(scale: float, columns: list (list float)) =
+    my empty: list (list float) = []
+    my row a x =
+        my entry y = scale * dot (vec x) (vec y)
+        a+[columns.fold [] (\b y -> b+[entry y])]
+    columns.fold empty row
+
+pub robust_vcov kind fit rows =
+    my columns = scores kind fit rows
+    my scale = if kind == "HC1": 1.0*builtin::length(rows)/fit.df else: 1.0
+    cross scale columns
+
+// One-way cluster covariance, corrected by G/(G-1) * (n-1)/(n-p).
+pub cluster_vcov(keys: list str, fit, rows: list (list float)) =
+    my n = same_length rows keys
+    my f = factor keys
+    my groups = builtin::length f.levels
+    if groups < 2: builtin::abort "stats: need at least two clusters"
+    my collect(xs: list float) =
+        my $totals = (0..<groups).fold [] (\a _ -> a+[0.0])
+        for i in 0..<n:
+            my g = f.codes[i]
+            &totals[g] = $totals[g]+xs[i]
+        $totals
+    my columns = scores "HC0" fit rows
+    my correction = 1.0*groups/(groups-1)*(n-1)/fit.df
+    {vcov:cross(correction,columns.map collect), groups:groups, df:groups-1}
+
+// Bartlett kernel with a user-supplied maximum lag, no small-sample
+// multiplier. At lag zero this is exactly the HC0 calculation.
+pub hac_vcov(lag: int, fit, rows: list (list float)) =
+    my n = builtin::length rows
+    if lag < 0 or not (lag < n): builtin::abort "stats: invalid HAC lag"
+    my columns = scores "HC0" fit rows
+    my entry(x: list float, y: list float) =
+        my step total k =
+            my add s i = s+x[i]*y[i-k]+x[i-k]*y[i]
+            total + (1.0-1.0*k/(lag+1))*(k..<n).fold 0.0 add
+        (1..lag).fold (dot (vec x) (vec y)) step
+    my empty: list (list float) = []
+    columns.fold empty: \a x -> a+[columns.fold [] (\b y -> b+[entry x y])]
+
+pub robust_table level kind fit rows =
+    covariance_table level fit.df fit: robust_vcov kind fit rows
+
+pub cluster_table level keys fit rows =
+    my result = cluster_vcov keys fit rows
+    covariance_table level result.df fit result.vcov
+
+pub covariance_table(level: float, df: int, fit, covariance: list (list float)) =
+    my p = same_length fit.coefficients covariance
+    if df < 1: builtin::abort "stats: invalid residual degrees of freedom"
+    my add a j =
+        my size = same_length covariance[j] covariance
+        a+[root: positive covariance[j][j]]
+    my errors = (0..<p).fold [] add
+    my critical = -qt(1.0*df,confidence_tail level)
+    coefficient_estimates fit.coefficients errors critical (st: 1.0*df)
+
+// Variance inflation excludes the intercept. Use the same weights and
+// original predictor units as the fitted design.
+pub vif fit (rows: list (list float)) =
+    my n = same_length rows fit.weights
+    my columns = transpose rows
+    my p = same_length columns fit.origin
+    my compute j =
+        my x = columns[j]
+        my shifted = x.map: \v -> v-fit.origin[j]
+        my avg = weighted_mean fit.weights shifted
+        my ss = (0..<n).fold 0.0 (\s i -> s+fit.weights[i]*square(shifted[i]-avg))
+        my u = coefficient_vector fit.r fit.origin fit.scale (j+1)
+        ss * dot (vec u) (vec u)
+    (0..<p).fold []: \a j -> a+[compute j]

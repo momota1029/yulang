@@ -10,6 +10,8 @@ use yu_core::effect::nominal::syntax::{
 mod methods;
 #[path = "script_stats/preparation.rs"]
 mod preparation;
+#[path = "script_stats/regression.rs"]
+mod regression;
 
 // As in the streaming fit tests, recursive lowering of callbacks in a debug
 // build needs more stack than a default test thread. Keep the Rc image local.

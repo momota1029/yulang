@@ -76,6 +76,7 @@ say (x.stream_summary.mean, x.observations.median)
 ## 分析の手順
 
 - [表の結合・縦横変換・欠損補完・交差検証](preparation.md) ― `frame`、`missing`、`validation`
+- [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 
 ## Python や R の処理を探す
 
@@ -111,6 +112,7 @@ target/release/yulang run examples/stats/small_samples.yu
 target/release/yulang run examples/stats/methods.yu
 target/release/yulang run examples/stats/laws.yu
 target/release/yulang run examples/stats/preparation.yu
+target/release/yulang run examples/stats/regression.yu
 target/release/yulang run examples/stats/fit.yu
 ```
 
@@ -126,6 +128,7 @@ target/release/yulang run examples/stats/fit.yu
 | [自作の計測器](methods.yu) | 自作の型から値を取り出し、移動平均と回帰予測を求める |
 | [分布の再利用](laws.yu) | 正規分布の右裾、ポアソン乱数の続き、自作分布のシミュレーションを扱う |
 | [店舗別の評価](preparation.yu) | 店舗表を結合し、訓練店舗の価格の中央値で欠損を補って別の店舗を予測する |
+| [回帰の診断と選択](regression.yu) | Cook 距離を調べ、Ridge の罰則係数を分割評価で選ぶ |
 | [学習と予測](fit.yu) | [16 行の訓練表](../fit-train.csv)と[別の評価表](../fit-test.csv)を読み、重回帰とロジスティック回帰を評価する。RMSE は 1、正解率は 0.75 |
 | [大気の観測](airquality.yu) | 5〜8 月のデータから 9 月のオゾン濃度を予測する。以下の手順で R から CSV を書き出す |
 

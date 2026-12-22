@@ -2729,6 +2729,12 @@ run_cmd do
 #print axioms Yulang.Statistics.Tables.train_only
 #print axioms Yulang.Statistics.Tables.holdout
 #print axioms Yulang.Statistics.Tables.cycle
+#print axioms Yulang.Statistics.Regression.influence
+#print axioms Yulang.Statistics.Regression.deleted
+#print axioms Yulang.Statistics.Regression.downdate
+#print axioms Yulang.Statistics.Regression.cook
+#print axioms Yulang.Statistics.Regression.augment
+#print axioms Yulang.Statistics.Regression.coordinate
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

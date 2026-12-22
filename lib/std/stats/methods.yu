@@ -2,6 +2,7 @@
 // as the corresponding function. Ordinary lists need no view or conversion.
 use std::stats::*
 use std::stats::adjust::*
+use std::stats::diagnostics::*
 use std::stats::exact::*
 use std::stats::forecast::*
 use std::stats::frame::*
@@ -11,6 +12,7 @@ use std::stats::metrics::*
 use std::stats::missing::*
 use std::stats::model::*
 use std::stats::multivariate::*
+use std::stats::regularized::*
 use std::stats::report::*
 use std::stats::robust::*
 use std::stats::sample::*
@@ -287,3 +289,31 @@ pub role Validation 'xs:
     pub xs.fold_scores ids score fitted = fold_scores ids score xs fitted
 
 impl Validation 'xs
+
+pub role RegressionDiagnostics 'fit:
+    pub fit.leverage rows = leverage fit rows
+    pub fit.leave_one_out rows = leave_one_out fit rows
+    pub fit.influence rows = influence fit rows
+    pub fit.studentized rows = studentized fit rows
+    pub fit.linear_contrast level null c = linear_contrast level null c fit
+    pub fit.lm_information = lm_information fit
+    pub fit.robust_vcov kind rows = robust_vcov kind fit rows
+    pub fit.cluster_vcov keys rows = cluster_vcov keys fit rows
+    pub fit.hac_vcov lag rows = hac_vcov lag fit rows
+    pub fit.robust_table level kind rows = robust_table level kind fit rows
+    pub fit.cluster_table level keys rows = cluster_table level keys fit rows
+    pub fit.covariance_table level df matrix = covariance_table level df fit matrix
+    pub fit.vif rows = vif fit rows
+
+impl RegressionDiagnostics 'fit
+
+pub role Regularization 'rows:
+    pub rows.ridge alpha y = ridge alpha rows y
+    pub rows.lasso alpha y = lasso alpha rows y
+    pub rows.elastic_net alpha ratio y = elastic_net alpha ratio rows y
+    pub rows.lasso_alpha_max y = lasso_alpha_max rows y
+    pub rows.ridge_cv alphas ids y = ridge_cv alphas ids rows y
+    pub rows.lasso_cv alphas ids y = lasso_cv alphas ids rows y
+    pub rows.elastic_net_cv ratio alphas ids y = elastic_net_cv ratio alphas ids rows y
+
+impl Regularization 'rows
