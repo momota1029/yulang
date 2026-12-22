@@ -160,6 +160,24 @@ fn a_range_or_list_spread_runs_each_operand_once_in_order() {
 }
 
 #[test]
+fn spreading_a_selected_finite_range_uses_only_the_chosen_endpoints() {
+    let (roots, out) = run("my f x = {say x; x}
+pub collect(flag:bool): array int = [f 0, ..(if flag: (f(1)..f(2)) else: (f(3)..f(4))), f 9]
+(collect true, collect false)");
+    assert_eq!(roots, ["([0, 1, 2, 9], [0, 3, 4, 9])"]);
+    assert_eq!(out, "0\n1\n2\n9\n0\n3\n4\n9\n");
+
+    assert_eq!(
+        run(
+            "pub collect(flag:bool): array int = [0, ..(if flag: (1..<3) else: (4..<4)), 9]
+(collect true, collect false)"
+        )
+        .0,
+        ["([0, 1, 2, 9], [0, 9])"]
+    );
+}
+
+#[test]
 fn reference_update_preserves_alias_and_checks_both_index_bounds() {
     assert_eq!(
         search(

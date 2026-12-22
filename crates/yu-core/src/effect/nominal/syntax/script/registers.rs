@@ -264,6 +264,15 @@ impl Driver<'_> {
                     )
                 };
                 let edges = x.edges.filter(|_| x.edges == y.edges);
+                // Equal finite edges with two static ends need no runtime
+                // flag. Keep that evidence for the finite list-spread path.
+                let fixed_end = matches!(
+                    edges,
+                    Some([_, flow::Edge::Included | flow::Edge::Excluded])
+                ) && x.end.is_some()
+                    && y.end.is_some()
+                    && x.bounded.is_none()
+                    && y.bounded.is_none();
                 let checked_start = edges
                     .is_none()
                     .then(|| select(x.index_start(), y.index_start()));
@@ -272,7 +281,7 @@ impl Driver<'_> {
                 Ok(Data::Range(Rc::new(flow::Range {
                     edges,
                     start: select(a, c),
-                    bounded: Some(select(flag, other)),
+                    bounded: (!fixed_end).then(|| select(flag, other)),
                     end: Some(select(b, d)),
                     checked_start: checked_start.map(|expr| self.slot(expr)),
                 })))

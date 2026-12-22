@@ -193,6 +193,13 @@ go(3, \() -> 7)`);
     assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
     assert.equal(await page.locator("#types").textContent(), "pick: int -> [out] array int");
     assert.equal(await result.textContent(), "評価: ([1], [2, 3])");
+    await source.fill(`pub collect(flag:bool): array int = [0, ..(if flag: (1..<3) else: (4..<4)), 9]
+(collect true, collect false)`);
+    await button.click();
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
+    assert.equal(await page.locator("#types").textContent(), "collect: bool -> array int");
+    assert.equal(await result.textContent(), "評価: ([0, 1, 2, 9], [0, 9])");
     await source.fill("for i in 1..1000000000:\n    i + 1");
     await button.click();
     await page.getByRole("button", {name: "停止", exact: true}).click();

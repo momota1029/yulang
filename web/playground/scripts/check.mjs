@@ -2025,6 +2025,14 @@ assert.deepEqual(arrayArmEffects.roots, ["([1], [2, 3])"]);
 assert.equal(arrayArmEffects.stdout, "10\n20\n");
 assert.equal(run(selectedArraySource.replace("{say 99; 9}", "true+2")).error?.message, "InconsistentTypes");
 
+const selectedRangeSpread = run(`my f x = {say x; x}
+pub collect(flag:bool): array int = [f 0, ..(if flag: (f(1)..f(2)) else: (f(3)..f(4))), f 9]
+(collect true, collect false)`);
+assert.equal(selectedRangeSpread.error, null);
+assert.deepEqual(selectedRangeSpread.types, [["collect", "bool -> [out] array int"]]);
+assert.deepEqual(selectedRangeSpread.roots, ["([0, 1, 2, 9], [0, 3, 4, 9])"]);
+assert.equal(selectedRangeSpread.stdout, "0\n1\n2\n9\n0\n3\n4\n9\n");
+
 const packFallback = run(`pub pick(xs:list int) = sub:
     ((case xs: [] -> return [1], ys -> return ys), {say 99; 9})
 (pick [], pick [4])`);
