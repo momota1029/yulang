@@ -430,7 +430,7 @@ impl Driver<'_> {
         // Ordinary values evaluated before the wrapper stay in the caller.
         // Leave the named wrapper itself in the nested scan so its identity,
         // adjacency to the call, and free references are still checked below.
-        let preceding = (|| {
+        let (preceding, scalar_aliases) = (|| {
             let statement = call.ancestors().find(|n| n.kind() == K::Statement)?;
             let block = statement.parent()?;
             if !matches!(
@@ -460,12 +460,18 @@ impl Driver<'_> {
                     || named.as_deref() == Some(id)
             })
             .map(|locals| {
-                locals
-                    .into_iter()
-                    .map(|n| n.text_range())
-                    .collect::<std::collections::HashSet<_>>()
+                let mut ranges = std::collections::HashSet::new();
+                let mut aliases = std::collections::BTreeSet::new();
+                for item in locals {
+                    ranges.insert(item.text_range());
+                    if let Some(name) = scalar_formal_alias(&item, &scalars) {
+                        aliases.insert(name);
+                    }
+                }
+                (ranges, aliases)
             })
-        })();
+        })()
+        .unwrap_or_default();
         let mut nested = f.body.descendants().filter(|n| match n.kind() {
             K::CaseArm => {
                 !scalar_case_arm(n, &scalars)
@@ -473,9 +479,7 @@ impl Driver<'_> {
                         super::super::control::boolean_arm_bodies(&case.block).is_some()
                     })
             }
-            K::BindingStatement => !preceding
-                .as_ref()
-                .is_some_and(|locals| locals.contains(&n.text_range())),
+            K::BindingStatement => !preceding.contains(&n.text_range()),
             K::CatchArm | K::LambdaExpression => true,
             _ => false,
         });
@@ -537,7 +541,7 @@ impl Driver<'_> {
             }
             if token.text() == formal {
                 parent = true;
-            } else if scalars.contains(token.text()) {
+            } else if scalars.contains(token.text()) || scalar_aliases.contains(token.text()) {
                 extra.insert(token.text().to_owned());
             } else {
                 return None;
@@ -1005,6 +1009,21 @@ fn ordinary_locals(
         bindings.push(item);
     }
     Some(bindings)
+}
+
+// The caller has already validated this direct, immutable binding. Only
+// a whole scalar formal on the RHS supplies a capture shape; Make reads
+// the lexical alias itself, not a parameter slot at function entry.
+fn scalar_formal_alias(
+    item: &Node,
+    scalars: &std::collections::BTreeSet<String>,
+) -> Option<String> {
+    let [head, body] = children(item, [K::BindingHeader, K::BindingBody]).ok()?;
+    let rhs = grouped_identifier(&single(&body).ok()?)?;
+    if !scalars.contains(&rhs) {
+        return None;
+    }
+    identifier(&one(&one(&head, K::Pattern).ok()?, K::IdentifierPattern).ok()?).ok()
 }
 
 fn scalar_case_arm(arm: &Node, scalars: &std::collections::BTreeSet<String>) -> bool {

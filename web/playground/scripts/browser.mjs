@@ -143,6 +143,15 @@ go(3, \() -> 7)`);
     assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
     assert.equal(await page.locator("#types").textContent(), "go: int -> (() -> ['e] int) -> ['e, out] int");
     assert.match(await result.textContent(), /^3\n13\n2\n12\n1\n11\n(?:評価: )?7321$/);
+    await source.fill(String.raw`pub go(n: int, f: () -> int): int = if n == 0: f() else:
+    my saved = n
+    go(n - 1, \() -> f() * 10 + saved)
+go(3, \() -> 7)`);
+    await button.click();
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
+    assert.equal(await page.locator("#types").textContent(), "go: int -> (() -> ['e] int) -> ['e] int");
+    assert.equal(await result.textContent(), "評価: 7321");
     await source.fill("for i in 1..1000000000:\n    i + 1");
     await button.click();
     await page.getByRole("button", {name: "停止", exact: true}).click();

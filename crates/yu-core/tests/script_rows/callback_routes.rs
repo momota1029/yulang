@@ -1102,3 +1102,24 @@ go(3, \() -> 7)"#;
     assert_eq!(compile(src).run(&mut stdout, 512).unwrap(), ["7321"]);
     assert_eq!(String::from_utf8(stdout).unwrap(), "3\n13\n2\n12\n1\n11\n");
 }
+
+#[test]
+fn recursive_wrappers_capture_the_current_scalar_alias() {
+    for wrapper in [
+        r"    go(n - 1, \() -> f() * 10 + saved)",
+        r"    my wrap() = f() * 10 + saved
+    go(n - 1, wrap)",
+    ] {
+        let body = format!(
+            "our go(n: int, f: () -> int): int = if n == 0: f() else:\n    my saved = n\n{wrapper}"
+        );
+        check(&body, &[("go", "int -> (() -> ['e] int) -> ['e] int")]);
+        let mut stdout = Vec::new();
+        let src = format!("my saved = 99\n{body}\ngo(3, \\() -> 7)\ngo(2, \\() -> 4)");
+        assert_eq!(
+            compile(&src).run(&mut stdout, 512).unwrap(),
+            ["7321", "421"]
+        );
+        assert!(stdout.is_empty());
+    }
+}
