@@ -1,7 +1,9 @@
 // A source supplies dimensions and one numeric observation. Delayed
 // operations compose readers. Only the requested blocks are evaluated.
 use std::bioc::{*, positions, check_index}
+use std::bioc::matrix::{*, endpoints, scaled_mad, equal_count, log_sum_exp}
 use std::stats::*
+use std::stats::multivariate::*
 use std::stats::numeric::*
 
 pub role MatrixSource 'source:
@@ -9,18 +11,63 @@ pub role MatrixSource 'source:
     pub source.matrix_cols: int
     pub source.matrix_value: list int -> float
 
-pub struct delayed_matrix {rows:int, cols:int, read:int -> int -> float} with:
-    impl MatrixSource:
-        pub m.matrix_rows = m.rows
-        pub m.matrix_cols = m.cols
-        pub m.matrix_value index = m.read index[0] index[1]
+// A delayed reader is already a view. Concrete sources acquire this
+// adapter once, before further transformations compose their readers.
+pub role MatrixView 'm:
+    pub m.as_delayed = delayed m.matrix_rows m.matrix_cols: \i j ->
+        m.matrix_value [i,j]
     pub m.block rows cols = matrix_block rows cols m
     pub m.realize = realize_matrix m
     pub m.delayed_map f = delayed_map f m
     pub m.delayed_transpose = delayed_transpose m
     pub m.delayed_subset rows cols = delayed_subset rows cols m
+    pub m.map_col_blocks size f = map_col_blocks size f m
+    pub m.fold_col_blocks size = \start f -> fold_col_blocks size start f m
     pub m.map_row_blocks size f = map_row_blocks size f m
     pub m.fold_row_blocks size = \start f -> fold_row_blocks size start f m
+impl MatrixView 'm
+
+pub struct delayed_matrix {rows:int, cols:int, read:int -> int -> float} with:
+    pub m.as_delayed = m
+    impl MatrixSource:
+        pub m.matrix_rows = m.rows
+        pub m.matrix_cols = m.cols
+        pub m.matrix_value index = m.read index[0] index[1]
+    pub m.summarize_rows f = summarize_source_rows f m
+    pub m.summarize_cols f = summarize_source_cols f m
+    pub m.row_sums = summarize_source_rows sum m
+    pub m.col_sums = summarize_source_cols sum m
+    pub m.row_means = summarize_source_rows mean m
+    pub m.col_means = summarize_source_cols mean m
+    pub m.row_vars = summarize_source_rows variance m
+    pub m.col_vars = summarize_source_cols variance m
+    pub m.row_sds = summarize_source_rows sd m
+    pub m.col_sds = summarize_source_cols sd m
+    pub m.row_medians = summarize_source_rows median m
+    pub m.col_medians = summarize_source_cols median m
+    pub m.row_mins = summarize_source_rows minimum m
+    pub m.col_mins = summarize_source_cols minimum m
+    pub m.row_maxs = summarize_source_rows maximum m
+    pub m.col_maxs = summarize_source_cols maximum m
+    pub m.row_ranges = summarize_source_rows endpoints m
+    pub m.col_ranges = summarize_source_cols endpoints m
+    pub m.row_iqrs = summarize_source_rows iqr m
+    pub m.col_iqrs = summarize_source_cols iqr m
+    pub m.row_mads = summarize_source_rows scaled_mad m
+    pub m.col_mads = summarize_source_cols scaled_mad m
+    pub m.row_quantiles ps = summarize_source_rows (quantiles ps) m
+    pub m.col_quantiles ps = summarize_source_cols (quantiles ps) m
+    pub m.row_ranks = summarize_source_rows rank m
+    pub m.col_ranks =
+        if m.rows == 0: []
+        else if m.cols == 0: (positions m.rows).map: \_ -> []
+        else: transpose: summarize_source_cols rank m
+    pub m.row_weighted_means ws = summarize_source_rows (weighted_mean ws) m
+    pub m.col_weighted_means ws = summarize_source_cols (weighted_mean ws) m
+    pub m.row_counts x = summarize_source_rows (equal_count x) m
+    pub m.col_counts x = summarize_source_cols (equal_count x) m
+    pub m.row_log_sum_exps = summarize_source_rows log_sum_exp m
+    pub m.col_log_sum_exps = summarize_source_cols log_sum_exp m
 
 pub delayed(rows: int, cols: int, read) =
     if rows < 0 or cols < 0: builtin::abort "bioc: negative matrix extent"
@@ -31,17 +78,22 @@ pub delayed_assay index e =
     my size = experiment_size e
     delayed size.features size.samples: \i j -> a[i][j]
 
-pub delayed_map(f: float -> float, source: delayed_matrix) =
-    my read i j = f: source.read i j
-    delayed source.matrix_rows source.matrix_cols read
+pub as_delayed source = source.as_delayed
 
-pub delayed_transpose(source: delayed_matrix) =
-    delayed source.matrix_cols source.matrix_rows: \i j -> source.read j i
+pub delayed_map(f: float -> float, source) =
+    my m = as_delayed source
+    delayed m.rows m.cols: \i j -> f: m.read i j
 
-pub delayed_subset(rows: list int, cols: list int, source: delayed_matrix) =
+pub delayed_transpose source =
+    my m = as_delayed source
+    delayed m.cols m.rows: \i j -> m.read j i
+
+pub delayed_subset(rows: list int, cols: list int, source) =
     validate_selection rows cols source
-    my read i j = source.read rows[i] cols[j]
-    delayed (builtin::length rows) (builtin::length cols) read
+    my m = as_delayed source
+    my r:array int = [..rows]
+    my c:array int = [..cols]
+    delayed (builtin::length r) (builtin::length c): \i j -> m.read r[i] c[j]
 
 pub matrix_block(rows: list int, cols: list int, source): list (list float) =
     validate_selection rows cols source
@@ -54,36 +106,57 @@ my checked_value x =
 pub realize_matrix source =
     matrix_block (positions source.matrix_rows) (positions source.matrix_cols) source
 
-pub map_row_blocks(size: int, f, source) =
-    my (n,p,count) = block_shape size source
+// Each summary visits a single logical axis at a time. Selecting
+// columns this way does not build a transposed copy of the input.
+pub summarize_source_rows f source =
+    my (n,p) = source_shape source
     if n == 0: []
     else:
-        my read = read_rows source (positions p) n size
+        my js = positions p
+        (positions n).map: \i -> f: js.map: \j -> checked_value: source.matrix_value [i,j]
+
+pub summarize_source_cols f source =
+    summarize_source_rows f (delayed_transpose source)
+
+pub map_row_blocks size f source = map_blocks true size f source
+pub map_col_blocks size f source = map_blocks false size f source
+pub fold_row_blocks size start f source = fold_blocks true size start f source
+pub fold_col_blocks size start f source = fold_blocks false size start f source
+
+my map_blocks by_row (size: int) f source =
+    my (n,p,count) = block_shape by_row size source
+    if n == 0: []
+    else:
+        my read = read_block by_row source (positions p) n size
         (positions count).map: \k -> f (k*size) (read k)
 
-pub fold_row_blocks(size: int, start, f, source) =
-    my (n,p,count) = block_shape size source
+my fold_blocks by_row (size: int) start f source =
+    my (n,p,count) = block_shape by_row size source
     if n == 0: start
     else:
-        my read = read_rows source (positions p) n size
+        my read = read_block by_row source (positions p) n size
         (0..<count).fold start: \state k -> f state (k*size) (read k)
 
-my block_shape(size: int, source) =
-    if size < 1: builtin::abort "bioc: nonpositive block size"
+my source_shape source =
     my n = source.matrix_rows
     my p = source.matrix_cols
     if n < 0 or p < 0: builtin::abort "bioc: negative matrix extent"
+    (n,p)
+
+my block_shape by_row (size: int) source =
+    if size < 1: builtin::abort "bioc: nonpositive block size"
+    my (rows,cols) = source_shape source
+    my (n,p) = if by_row: (rows,cols) else: (cols,rows)
     (n,p,builtin::int_div(n+size-1,size))
 
-my read_rows source cols n size k =
+my read_block by_row source other n size k =
     my lo = k*size
     my length = if n-lo < size: n-lo else: size
     my ids = (positions length).map: \i -> lo+i
-    matrix_block ids cols source
+    if by_row: matrix_block ids other source
+    else: matrix_block other ids source
 
 my validate_selection rows cols source =
-    my n = source.matrix_rows
-    my p = source.matrix_cols
-    if n < 0 or p < 0: builtin::abort "bioc: negative matrix extent"
+    my (n,p) = source_shape source
     for i in rows: check_index i n
     for j in cols: check_index j p

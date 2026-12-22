@@ -153,6 +153,7 @@ impl ScriptModule {
         ("std::bioc", Self::Bioc),
         ("std::bioc::pcatools", Self::BiocPcaTools),
         ("std::bioc::delayed", Self::BiocDelayed),
+        ("std::bioc::scaled", Self::BiocScaled),
         ("std::bioc::sparse", Self::BiocSparse),
         ("std::bioc::matrix_market", Self::BiocMatrixMarket),
         ("std::bioc::matrix", Self::BiocMatrix),

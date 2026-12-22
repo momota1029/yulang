@@ -1,0 +1,18 @@
+use std::bioc::delayed::*
+use std::bioc::matrix::*
+use std::bioc::scaled::*
+use std::bioc::sparse::*
+
+my stations = sparsify [[1.0,5.0,0.0],[3.0,4.0,0.0],[5.0,3.0,9.0]]
+my m = stations.delayed_subset [0,1,2] [0,1]
+my t = fit_column_scale(m)
+say: t.centers
+say: t.scales
+my z = t.apply_columns m
+say: z.realize
+say: (t.restore_columns z).realize
+
+struct totals {start:int, sums:list float}
+my collect xs from block = xs+[totals {start:from,sums:block.row_sums}]
+my parts = stations.fold_col_blocks 2 [] collect
+say: parts.map: \piece -> (piece.start,piece.sums)

@@ -1,6 +1,7 @@
 // PCAtools convention: features by samples, percentages of total variance,
 // sample scores by component and retained features by component.
 use std::bioc::{*, positions, locate_ids, check_index, paired_map}
+use std::bioc::scaled::{*, rms, prepare_series}
 use std::stats::*
 use std::stats::frame::*
 use std::stats::table::{*, indexed_names}
@@ -120,30 +121,10 @@ my keep_features centered fraction (rows: list (list float)) =
             my ids = order: rows.map: \row -> -spread row
             gather (positions k) ids
 
-my rms(xs: list float) =
-    my size = maximum: xs.map magnitude
-    if size == 0.0: 0.0
-    else:
-        my ss = sum: xs.map: \x -> square: x/size
-        size*root(ss/((builtin::length xs)-1))
-
-// Split the center to avoid rounding off a small shift from a large
-// common baseline. Keep both pieces for out-of-sample predictions.
 my prepare centered scaled (rows: list (list float)) =
     my add (origins,offsets,scales,values) row =
-        my base = if centered: row[0] else: 0.0
-        my delta = row.map: \x -> x-base
-        my ok = delta.fold true: \a x -> a and finite x
-        my origin = if ok: base else: 0.0
-        my ds = if ok: delta else: row
-        my offset = if centered: mean ds else: 0.0
-        my xs = ds.map: \x -> x-offset
-        my s = if scaled: rms xs else: 1.0
-        if s == 0.0: builtin::abort "bioc: cannot scale a constant feature"
-        check_values [s]
-        my zs = xs.map: \x -> x/s
-        check_values zs
-        (origins+[origin],offsets+[offset],scales+[s],values+[zs])
+        my r = prepare_series centered scaled row
+        (origins+[r.origin],offsets+[r.offset],scales+[r.scale],values+[r.values])
     my (origins,offsets,scales,values) = rows.fold ([],[],[],[]) add
     {origins:origins, offsets:offsets, scales:scales, values:values}
 

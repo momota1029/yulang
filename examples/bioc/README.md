@@ -35,6 +35,7 @@ say: sub.assay_array_at(0).row_means
 | 次元削減の座標、別の特徴量を持つ行列 | `std::bioc::single_cell` | [experiments.yu](experiments.yu) |
 | 測定ごとに列が異なる場合の対応、反復測定 | `std::bioc::multi_assay` | [multi_assay.yu](multi_assay.yu) |
 | 行・列ごとの集計、必要な部分だけ読み出す計算 | `std::bioc::matrix`、`std::bioc::delayed` | [matrix.yu](matrix.yu) |
+| 行列の分割読み出し、標準化、元の単位への復元 | `std::bioc::delayed`、`std::bioc::scaled` | [手引き](sources.md)、[sources.yu](sources.yu) |
 | 疎行列と Matrix Market 形式の入出力 | `std::bioc::sparse`、`std::bioc::matrix_market` | [手引き](sparse.md)、[sparse.yu](sparse.yu) |
 | PCAtools 形式の PCA、成分数の選択、後続サンプルの射影 | `std::bioc::pcatools` | [手引き](pcatools.md)、[pcatools.yu](pcatools.yu) |
 | 寄与率、得点と負荷量、相関の作図 | `std::mark::pcatools` | [YuMark 原稿](../yumark_statistics/pcatools.yu) |

@@ -1,0 +1,87 @@
+// Fit a column transform once, then compose it with any reader of the
+// same width. Coordinates in this module are observations by variables.
+use std::bioc::{*, positions}
+use std::bioc::delayed::*
+use std::stats::*
+use std::stats::numeric::*
+
+pub struct column_scaling {
+    origins:array float, offsets:array float, scales:array float
+} with:
+    pub s.apply_columns source = apply_columns s source
+    pub s.restore_columns source = restore_columns s source
+    pub s.centers = (positions: builtin::length s.origins).map: \i ->
+        s.origins[i]+s.offsets[i]
+
+pub column_scale(centers: list float, scales: list float) =
+    my p = same_length centers scales
+    check_values centers
+    for s in scales:
+        if not (s > 0.0 and finite s): builtin::abort "bioc: invalid column scale"
+    column_scaling {origins:[..centers],offsets:[..((positions p).map: \_ -> 0.0)],scales:[..scales]}
+
+pub fit_column_scale({center=true, scale=true}, source) =
+    (fit_columns center scale source).transform
+
+pub scaled_matrix({center=true, scale=true}, source) =
+    my view = as_delayed source
+    apply_columns (fit_column_scale(center=center,scale=scale,view)) view
+
+pub apply_columns(s: column_scaling, source) =
+    my m = as_delayed source
+    check_width s m.cols
+    delayed m.rows m.cols: \i j ->
+        my x = m.read i j
+        ((x-s.origins[j])-s.offsets[j])/s.scales[j]
+
+pub restore_columns(s: column_scaling, source) =
+    my m = as_delayed source
+    check_width s m.cols
+    delayed m.rows m.cols: \i j ->
+        my x = m.read i j
+        s.origins[j]+(s.offsets[j]+s.scales[j]*x)
+
+my check_width (s: column_scaling) p =
+    if not (builtin::length s.scales == p):
+        builtin::abort "bioc: incompatible number of columns"
+
+// Divide before squaring. As in scale(), the denominator is n-1,
+// including when centering is disabled.
+our rms(xs: list float) =
+    my size = maximum: xs.map magnitude
+    if size == 0.0: 0.0
+    else:
+        my ss = sum: xs.map: \x -> square: x/size
+        size*root(ss/((builtin::length xs)-1))
+
+// A mean increment can be smaller than the spacing at a common large
+// baseline. Retain the two pieces for subsequent prediction as well.
+our prepare_series centered scaled (row: list float) =
+    my n = builtin::length row
+    if n == 0 or (scaled and n < 2): builtin::abort "bioc: insufficient observations"
+    my base = if centered: row[0] else: 0.0
+    my delta = row.map: \x -> x-base
+    my ok = delta.fold true: \a x -> a and finite x
+    my origin = if ok: base else: 0.0
+    my ds = if ok: delta else: row
+    my offset = if centered: mean ds else: 0.0
+    my xs = ds.map: \x -> x-offset
+    my s = if scaled: rms xs else: 1.0
+    if s == 0.0: builtin::abort "bioc: cannot scale a constant feature"
+    check_values [s]
+    my zs = xs.map: \x -> x/s
+    check_values zs
+    {origin:origin,offset:offset,scale:s,values:zs}
+
+// The largest transformed magnitude supplies the common scale for QR.
+// Only the four summaries survive the processing of a column.
+our fit_columns centered scaled source =
+    my summarize col =
+        my r = prepare_series centered scaled col
+        (r.origin,r.offset,r.scale,maximum: r.values.map magnitude)
+    my columns = summarize_source_cols summarize source
+    my add (origins,offsets,scales,peak) (a,b,s,x) =
+        (origins+[a],offsets+[b],scales+[s],if x > peak: x else: peak)
+    my (a,b,s,peak) = columns.fold ([],[],[],0.0) add
+    my transform = column_scaling {origins:[..a],offsets:[..b],scales:[..s]}
+    {transform:transform,peak:peak}

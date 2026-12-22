@@ -28,6 +28,7 @@ scripts! {
     Bioc => "bioc.yu",
     BiocPcaTools => "bioc/pcatools.yu",
     BiocDelayed => "bioc/delayed.yu",
+    BiocScaled => "bioc/scaled.yu",
     BiocSparse => "bioc/sparse.yu",
     BiocMatrixMarket => "bioc/matrix_market.yu",
     BiocMatrix => "bioc/matrix.yu",

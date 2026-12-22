@@ -43,6 +43,8 @@ pub struct compressed_matrix {
     pub m.col_counts x = sparse_col_counts x m
     pub m.row_nonzeros = sparse_row_nonzeros m
     pub m.col_nonzeros = sparse_col_nonzeros m
+    pub m.map_col_blocks size f = map_col_blocks size f m
+    pub m.fold_col_blocks size = \start f -> fold_col_blocks size start f m
     pub m.map_row_blocks size f = map_row_blocks size f m
     pub m.fold_row_blocks size = \start f -> fold_row_blocks size start f m
     pub m.sparse_take_cols cols = sparse_take_cols cols m

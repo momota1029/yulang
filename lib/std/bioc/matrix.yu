@@ -42,14 +42,14 @@ pub col_counts x values = summarize_cols (equal_count x) values
 pub row_log_sum_exps values = summarize_rows log_sum_exp values
 pub col_log_sum_exps values = summarize_cols log_sum_exp values
 
-my endpoints xs = [minimum xs,maximum xs]
-my scaled_mad xs = 1.4826*mad xs
+our endpoints xs = [minimum xs,maximum xs]
+our scaled_mad xs = 1.4826*mad xs
 
-my equal_count(x: float, xs: list float) =
+our equal_count(x: float, xs: list float) =
     check_values [x]
     xs.fold 0: \s y -> if x == y: s+1 else: s
 
-my log_sum_exp(xs: list float) =
+our log_sum_exp(xs: list float) =
     my high = maximum xs
     my shifted = xs.map: \x -> exponential(x-high)
     high + ln(sum shifted)

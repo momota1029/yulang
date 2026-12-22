@@ -18,6 +18,8 @@ mod bayes_lm;
 mod bioc;
 #[path = "script_stats/bioc_sparse.rs"]
 mod bioc_sparse;
+#[path = "script_stats/bioc_sources.rs"]
+mod bioc_sources;
 #[path = "script_stats/categorical.rs"]
 mod categorical;
 #[path = "script_stats/causal.rs"]
