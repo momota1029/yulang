@@ -1,0 +1,297 @@
+// Effects for a binary treatment, encoded as 0 and 1. All fitted quantities
+// are ordinary columns in observation order. No implicit propensity trimming.
+use std::stats::{*, normalized_weights}
+use std::stats::dist::*
+use std::stats::glm::*
+use std::stats::infer::*
+use std::stats::matrix::{*, difference}
+use std::stats::model::*
+use std::stats::multivariate::*
+use std::stats::numeric::*
+use std::stats::report::{*, confidence_tail}
+use std::stats::validation::{*, fold_count}
+
+my groups(d: list float) =
+    my n = builtin::length d
+    my $one: list int = []
+    my $zero: list int = []
+    for i in 0..<n:
+        if d[i] == 1.0: &one = $one+[i]
+        else if d[i] == 0.0: &zero = $zero+[i]
+        else: builtin::abort "stats: treatment must be binary"
+    if builtin::length $one == 0 or builtin::length $zero == 0:
+        builtin::abort "stats: need treated and control observations"
+    {treated:$one, control:$zero}
+
+my scores(d: list float, p: list float) =
+    my n = same_length d p
+    my g = groups d
+    for e in p:
+        if not (e > 0.0 and e < 1.0): builtin::abort "stats: propensity must be in (0,1)"
+    g
+
+pub propensity_scores limit rows treatment =
+    my g = groups treatment
+    my fit = logit_fit limit rows treatment
+    my fitted = fit.predict rows
+    my valid = scores treatment fitted
+    fitted
+
+my weighted(d: list float, p: list float, weight) =
+    my g = scores d p
+    my n = builtin::length d
+    my step a i = a+[positive: weight d[i] p[i]]
+    (0..<n).fold [] step
+
+pub ate_weights d p =
+    my weight t e = if t == 1.0: 1.0/e else: 1.0/(1.0-e)
+    weighted d p weight
+
+pub att_weights d p =
+    my weight t e = if t == 1.0: 1.0 else: e/(1.0-e)
+    weighted d p weight
+
+pub atc_weights d p =
+    my weight t e = if t == 1.0: (1.0-e)/e else: 1.0
+    weighted d p weight
+
+pub overlap_weights d p =
+    my weight t e = if t == 1.0: 1.0-e else: e
+    weighted d p weight
+
+pub matching_weights d p =
+    my weight t e =
+        my small = if e < 0.5: e else: 1.0-e
+        if t == 1.0: small/e else: small/(1.0-e)
+    weighted d p weight
+
+pub stabilized_weights d p =
+    my rate = mean d
+    my weight t e = if t == 1.0: rate/e else: (1.0-rate)/(1.0-e)
+    weighted d p weight
+
+pub weight_ess ws = 1.0/sum((normalized_weights ws).map square)
+
+pub propensity_support(bound: float, p: list float) =
+    if not (bound > 0.0 and bound < 0.5): builtin::abort "stats: invalid overlap bound"
+    my keep a i =
+        my e = probability p[i]
+        if e < bound or e > 1.0-bound: a else: a+[i]
+    (0..<builtin::length p).fold [] keep
+
+my weighted_groups(d: list float, ws: list float) =
+    my n = same_length d ws
+    my g = groups d
+    my w1 = normalized_weights: gather g.treated ws
+    my w0 = normalized_weights: gather g.control ws
+    {treated:g.treated, control:g.control, w1:w1, w0:w0}
+
+// Standardize both differences by the original equal-group pooled SD.
+// A constant column or perfect group separation can make the SD zero.
+pub balance_table(ws: list float, rows: list (list float), d: list float) =
+    my n = same_length rows d
+    my g = weighted_groups d ws
+    if builtin::length g.treated < 2 or builtin::length g.control < 2:
+        builtin::abort "stats: balance needs two observations per group"
+    my summarize(column: list float) =
+        my a = gather g.treated column
+        my b = gather g.control column
+        my scale = root: 0.5*variance(a)+0.5*variance(b)
+        my one = weighted_mean g.w1 a
+        my zero = weighted_mean g.w0 b
+        [mean a,mean b,one,zero,mean(a)-mean(b),one-zero,scale]
+    my data = transpose: (transpose rows).map summarize
+    my append (ids,before,after) j =
+        my s = data[6][j]
+        if s == 0.0: (ids,before,after)
+        else: (ids+[j],before+[data[4][j]/s],after+[data[5][j]/s])
+    my (ids,smd,adjusted) = (0..<builtin::length data[6]).fold ([],[],[]) append
+    {treated:data[0], control:data[1], weighted_treated:data[2], weighted_control:data[3],
+     difference:data[4], adjusted:data[5], scale:data[6], standardized_columns:ids,
+     smd:smd, weighted_smd:adjusted,
+     treated_ess:weight_ess g.w1, control_ess:weight_ess g.w0}
+
+pub struct treatment_effect {
+    estimate:float, treated_mean:float, control_mean:float, stderr:float, influence:list float
+} with:
+    pub r.interval level = effect_interval level r
+    pub r.summary =
+        {estimate:r.estimate, treated_mean:r.treated_mean, control_mean:r.control_mean,
+         stderr:r.stderr, n:builtin::length r.influence}
+
+pub effect_interval level (r: treatment_effect) =
+    my width = -qnorm(0.0,1.0,confidence_tail level)*r.stderr
+    {lower:r.estimate-width, upper:r.estimate+width}
+
+// IID empirical influence-function SE with denominator n (HC0).
+my contrast(a: float, b: float, influence: list float) =
+    check_values [a,b,a-b]
+    my n = builtin::length influence
+    treatment_effect {estimate:a-b, treated_mean:a, control_mean:b,
+                      stderr:rms(influence)/root(1.0*n), influence:influence}
+
+pub weighted_effect(ws: list float, d: list float, y: list float) =
+    my n = same_length d y
+    my g = weighted_groups d ws
+    my a = weighted_mean g.w1 (gather g.treated y)
+    my b = weighted_mean g.w0 (gather g.control y)
+    my $values = d
+    for j in 0..<builtin::length g.treated:
+        my i = g.treated[j]
+        &values[i] = n*g.w1[j]*(y[i]-a)
+    for j in 0..<builtin::length g.control:
+        my i = g.control[j]
+        &values[i] = n*g.w0[j]*(b-y[i])
+    contrast a b $values
+
+pub ipw_ate d p y = weighted_effect (ate_weights d p) d y
+pub ipw_att d p y = weighted_effect (att_weights d p) d y
+pub ipw_atc d p y = weighted_effect (atc_weights d p) d y
+pub overlap_effect d p y = weighted_effect (overlap_weights d p) d y
+
+pub regression_ate(treated: list float, control: list float) = mean: difference treated control
+
+my prediction_column(d: list float, y: list float, mu: list float) =
+    my n = same_length d y
+    my k = same_length d mu
+    check_values y
+    check_values mu
+
+pub augmented_outcomes(d: list float, p: list float, treated: list float, control: list float, y: list float) =
+    my g = scores d p
+    prediction_column d y treated
+    prediction_column d y control
+    my $one = treated
+    my $zero = control
+    for i in g.treated: &one[i] = treated[i]+(y[i]-treated[i])/p[i]
+    for i in g.control: &zero[i] = control[i]+(y[i]-control[i])/(1.0-p[i])
+    {treated:$one, control:$zero, effects:difference $one $zero}
+
+pub aipw_ate d p treated control y =
+    my a = augmented_outcomes d p treated control y
+    contrast (mean a.treated) (mean a.control) (center a.effects)
+
+// For ATT the only nuisance regression is the untreated mean.
+// The denominator, the observed treatment fraction, is estimated too.
+pub aipw_att(d: list float, p: list float, control: list float, y: list float) =
+    my g = scores d p
+    prediction_column d y control
+    my a = mean: gather g.treated y
+    my n = builtin::length d
+    my m = builtin::length g.treated
+    my $terms = control
+    for i in g.control: &terms[i] = (y[i]-control[i])*(p[i]/(1.0-p[i]))
+    my b = sum($terms)/m
+    my adjust out i = out+[(1.0*n/m)*(d[i]*(y[i]-(a-b))-$terms[i])]
+    contrast a b ((0..<n).fold [] adjust)
+
+pub aipw_atc(d: list float, p: list float, treated: list float, y: list float) =
+    my g = scores d p
+    prediction_column d y treated
+    my b = mean: gather g.control y
+    my n = builtin::length d
+    my m = builtin::length g.control
+    my $terms = treated
+    for i in g.treated: &terms[i] = (y[i]-treated[i])*((1.0-p[i])/p[i])
+    my a = sum($terms)/m
+    my adjust out i = out+[(1.0*n/m)*($terms[i]-(1.0-d[i])*(y[i]+(a-b)))]
+    contrast a b ((0..<n).fold [] adjust)
+
+// Each callback receives training covariates, training responses, and
+// held-out covariates. Outcome regressions use disjoint arms inside train.
+pub crossfit_nuisance(ids: list int, propensity, outcome, rows: list (list float), d: list float, y: list float) =
+    my k = fold_count ids
+    my n = same_length d ids
+    my data = same_length rows y
+    my length = same_length y d
+    check_values y
+    for row in rows: check_values row
+    my $ps = d
+    my $one = d
+    my $zero = d
+    for fold in 0..<k:
+        my split = fold_indices fold ids
+        my train = split.train
+        my test = split.test
+        my labels = gather train d
+        my g = groups labels
+        my points = gather test rows
+        my model arm =
+            my train_ids = gather arm train
+            outcome (gather train_ids rows) (gather train_ids y) points
+        my e = propensity (gather train rows) labels points
+        my a = model g.treated
+        my b = model g.control
+        my size = same_length test e
+        my na = same_length test a
+        my nb = same_length test b
+        for j in 0..<size:
+            &ps[test[j]] = e[j]
+            &one[test[j]] = a[j]
+            &zero[test[j]] = b[j]
+    my valid = scores d $ps
+    check_values $one
+    check_values $zero
+    {propensity:$ps, treated:$one, control:$zero}
+
+pub crossfit_aipw limit ids rows d y =
+    my propensity x labels test = (logit_fit limit x labels).predict test
+    my outcome x values test = predict (lm x values) test
+    my fitted = crossfit_nuisance ids propensity outcome rows d y
+    my e = fitted.propensity
+    my a = fitted.treated
+    my b = fitted.control
+    {propensity:e, treated:a, control:b, ate:aipw_ate d e a b y,
+     att:aipw_att d e b y, atc:aipw_atc d e a y}
+
+// Two periods and two groups. In a panel use each unit's change, retaining
+// the pairing. Repeated cross-sections instead need all four cell variances.
+pub struct did_result {
+    treated_change:float, control_change:float, estimate:float, stderr:float,
+    df_denominator:float
+} with:
+    pub r.test = did_test r
+    pub r.interval level = t_interval level (did_test r)
+    pub r.summary =
+        {treated_change:r.treated_change, control_change:r.control_change,
+         estimate:r.estimate, stderr:r.stderr}
+
+pub did_test(r: did_result) =
+    if r.stderr == 0.0: builtin::abort "stats: zero variance for difference in differences"
+    my df = 1.0/r.df_denominator
+    my statistic = r.estimate/r.stderr
+    {estimate:r.estimate, stderr:r.stderr, df:df, statistic:statistic,
+     p_value:2.0*st(df,magnitude statistic)}
+
+my did a b (cells: list (list float)) =
+    my term cell =
+        if builtin::length cell < 2: builtin::abort "stats: need two observations per cell"
+        variance(cell)/builtin::length(cell)
+    my variances = cells.map term
+    my v = sum variances
+    my part s i =
+        if v == 0.0: s
+        else: s+square(variances[i]/v)/(builtin::length(cells[i])-1)
+    my denominator = (0..<builtin::length cells).fold 0.0 part
+    did_result {treated_change:a, control_change:b, estimate:a-b,
+                stderr:root v, df_denominator:denominator}
+
+pub difference_in_differences(d: list float, before: list float, after: list float) =
+    my n = same_length d before
+    my g = groups d
+    my changes = difference after before
+    my a = gather g.treated changes
+    my b = gather g.control changes
+    did (mean a) (mean b) [a,b]
+
+pub repeated_did(d: list float, post: list float, y: list float) =
+    my n = same_length d post
+    my length = same_length d y
+    my g = groups d
+    my split ids =
+        my times = groups: gather ids post
+        my values = gather ids y
+        (gather times.treated values,gather times.control values)
+    my (a1,a0) = split g.treated
+    my (b1,b0) = split g.control
+    did (mean(a1)-mean(a0)) (mean(b1)-mean(b0)) [a1,a0,b1,b0]

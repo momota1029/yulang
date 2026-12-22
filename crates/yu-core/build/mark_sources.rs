@@ -24,6 +24,7 @@ scripts! {
     StatsArima => "stats/arima.yu",
     StatsBayes => "stats/bayes.yu",
     StatsBayesLm => "stats/bayes_lm.yu",
+    StatsCausal => "stats/causal.yu",
     StatsClassification => "stats/classification.yu",
     StatsCluster => "stats/cluster.yu",
     StatsConcentrated => "stats/concentrated.yu",

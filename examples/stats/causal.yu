@@ -1,0 +1,19 @@
+// Treatment = 1 and control = 0. The folds are observation-level,
+// and the held-out estimates are restored to the original row order.
+use std::stats::causal::*
+use std::stats::methods::*
+
+my rows = [[0],[1],[2],[3],[4],[5],[6],[7],[8],[9],[10],[11]]
+my d = [1,1,0,1,0,0,1,0,1,0,1,0]
+my y = [3,4,5,4,2,2,3,1,6,5,8,5]
+my p = rows.propensity_scores 50 d
+my weights = d.overlap_weights p
+say: rows.balance_table weights d
+say: (d.overlap_effect p y).summary
+
+my ids = [0,1,2,1,2,0,2,0,0,1,1,2]
+my fit = rows.crossfit_aipw 50 ids d y
+say fit.ate.summary
+say: fit.ate.interval 0.95
+say fit.att.summary
+say fit.atc.summary

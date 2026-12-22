@@ -731,6 +731,42 @@ my chains = [chain,[1.5,2.3,1.4,1.5,-1,3,1,2.5,3.1,3,1.7,2.8]]
     compare("prior_mean", "linear_prior", "", "[[1,0.5],[0.5,2]] 1.5 1", apply=".summary")
     batches.append((DATA + "\nmy prior_mean = [1,0]\n", checks))
 
+    checks = []
+    compare("rows", "propensity_scores", "50", "d")
+    compare(
+        "d",
+        "ate_weights att_weights atc_weights overlap_weights matching_weights stabilized_weights",
+        "",
+        "p",
+    )
+    compare("p", "weight_ess")
+    compare("p", "propensity_support", "0.35")
+    compare("rows", "balance_table", "weights", "d")
+    compare("d", "weighted_effect", "weights", "y", apply=".summary")
+    compare("d", "ipw_ate ipw_att ipw_atc overlap_effect", "", "p y", apply=".summary")
+    compare("treated", "regression_ate", "", "control")
+    compare("d", "augmented_outcomes", "", "p treated control y")
+    compare("d", "aipw_ate", "", "p treated control y", apply=".summary")
+    compare("d", "aipw_att", "", "p control y", apply=".summary")
+    compare("d", "aipw_atc", "", "p treated y", apply=".summary")
+    compare("rows", "crossfit_nuisance", "ids training_mean training_mean", "d y")
+    compare("rows", "crossfit_aipw", "50 ids", "d y", apply=".ate.summary")
+    compare("d", "difference_in_differences", "", "control y", apply=".summary")
+    compare("d", "repeated_did", "", "post y", apply=".test")
+    setup = r"""
+my d = [1,1,0,1,0,0,1,0,1,0,1,0]
+my y = [3,4,5,4,2,2,3,1,6,5,8,5]
+my rows = [[0],[1],[2],[3],[4],[5],[6],[7],[8],[9],[10],[11]]
+my p = propensity_scores 50 rows d
+my weights = ate_weights d p
+my ids = [0,1,2,1,2,0,2,0,0,1,1,2]
+my post = [1,0,1,0,1,0,0,1,1,0,0,0]
+my treated = y.map: \v -> v+0.5
+my control = y.map: \v -> v-0.3
+my training_mean x labels (test: list (list float)) = test.map: \_ -> mean labels
+"""
+    batches.append((setup, checks))
+
     return batches
 
 

@@ -266,6 +266,7 @@ import Yulang.StatisticsKalman
 import Yulang.StatisticsArima
 import Yulang.StatisticsMcmc
 import Yulang.StatisticsBayesLm
+import Yulang.StatisticsCausal
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

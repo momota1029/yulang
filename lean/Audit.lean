@@ -2931,6 +2931,13 @@ run_cmd do
 #print axioms Yulang.Statistics.BayesLm.predictionIncrement
 #print axioms Yulang.Statistics.BayesLm.updateShape
 #print axioms Yulang.Statistics.BayesLm.sequentialEvidence
+#print axioms Yulang.Statistics.Causal.scoreRemainder
+#print axioms Yulang.Statistics.Causal.correctPropensity
+#print axioms Yulang.Statistics.Causal.correctResponses
+#print axioms Yulang.Statistics.Causal.treatedRemainder
+#print axioms Yulang.Statistics.Causal.overlapMass
+#print axioms Yulang.Statistics.Causal.additiveTrends
+#print axioms Yulang.Statistics.Causal.exchangeAxes
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

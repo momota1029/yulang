@@ -14,6 +14,7 @@ from check_anova import fixed_effects, repeated, statsmodels_anova
 from check_arima import conditional_arima
 from check_bayes import conjugate, vectors
 from check_bayes_lm import conjugate_regression
+from check_causal import statsmodels_treatment, treatment_contrasts
 from check_classification import classifiers, curves, iris
 from check_clusters import cluster_scores, distances, hierarchy
 from check_columns import randomized, resampling, summaries
@@ -96,6 +97,7 @@ def main():
     conditional_arima(suite, args.r)
     posterior_chains(suite)
     conjugate_regression(suite)
+    treatment_contrasts(suite)
     if args.arviz:
         arviz_diagnostics(suite)
     repeated(suite, args.r)
@@ -146,6 +148,7 @@ def main():
     if args.statsmodels:
         phreg(suite)
         statsmodels_glm(suite)
+        statsmodels_treatment(suite)
         statsmodels_anova(suite)
         hotelling(suite)
     diagnostics(suite, args.r, args.statsmodels)

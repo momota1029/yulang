@@ -6,6 +6,7 @@ use std::stats::anova::*
 use std::stats::arima::*
 use std::stats::bayes::*
 use std::stats::bayes_lm::*
+use std::stats::causal::*
 use std::stats::classification::*
 use std::stats::cluster::*
 use std::stats::count_fitting::*
@@ -832,3 +833,32 @@ pub role BayesianRegression 'data:
     pub data.linear_prior covariance shape scale = linear_prior data covariance shape scale
 
 impl BayesianRegression 'data
+
+pub role TreatmentAnalysis 'data:
+    pub data.propensity_scores limit d = propensity_scores limit data d
+    pub data.ate_weights p = ate_weights data p
+    pub data.att_weights p = att_weights data p
+    pub data.atc_weights p = atc_weights data p
+    pub data.overlap_weights p = overlap_weights data p
+    pub data.matching_weights p = matching_weights data p
+    pub data.stabilized_weights p = stabilized_weights data p
+    pub data.weight_ess = weight_ess data
+    pub data.propensity_support bound = propensity_support bound data
+    pub data.balance_table weights d = balance_table weights data d
+    pub data.weighted_effect weights y = weighted_effect weights data y
+    pub data.ipw_ate p y = ipw_ate data p y
+    pub data.ipw_att p y = ipw_att data p y
+    pub data.ipw_atc p y = ipw_atc data p y
+    pub data.overlap_effect p y = overlap_effect data p y
+    pub data.regression_ate control = regression_ate data control
+    pub data.augmented_outcomes p treated control y = augmented_outcomes data p treated control y
+    pub data.aipw_ate p treated control y = aipw_ate data p treated control y
+    pub data.aipw_att p control y = aipw_att data p control y
+    pub data.aipw_atc p treated y = aipw_atc data p treated y
+    pub data.crossfit_nuisance ids propensity outcome d y =
+        crossfit_nuisance ids propensity outcome data d y
+    pub data.crossfit_aipw limit ids d y = crossfit_aipw limit ids data d y
+    pub data.difference_in_differences before after = difference_in_differences data before after
+    pub data.repeated_did post y = repeated_did data post y
+
+impl TreatmentAnalysis 'data

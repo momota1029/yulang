@@ -14,6 +14,8 @@ mod arima;
 mod bayes;
 #[path = "script_stats/bayes_lm.rs"]
 mod bayes_lm;
+#[path = "script_stats/causal.rs"]
+mod causal;
 #[path = "script_stats/classification.rs"]
 mod classification;
 #[path = "script_stats/clustering.rs"]

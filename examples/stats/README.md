@@ -87,6 +87,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [ARIMA の推定・次数選択・予測区間](arima.md) ― `arima`
 - [事後標本と連鎖の診断](mcmc.md) ― `mcmc`
 - [ベイズ線形回帰と逐次更新](bayes_lm.md) ― `bayes_lm`
+- [処置効果、共変量バランス、差の差](causal.md) ― `causal`
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
@@ -163,6 +164,7 @@ target/release/yulang run examples/stats/kalman.yu
 target/release/yulang run examples/stats/arima.yu
 target/release/yulang run examples/stats/mcmc.yu
 target/release/yulang run examples/stats/bayes_lm.yu
+target/release/yulang run examples/stats/causal.yu
 target/release/yulang run examples/stats/regression.yu
 target/release/yulang run examples/stats/prediction.yu
 target/release/yulang run examples/stats/classification.yu
@@ -204,6 +206,7 @@ target/release/yulang run examples/stats/fit.yu
 | [ARIMA](arima.yu) | 条件付き平方和で推定し、同じ開始位置の候補を AICc で比較する |
 | [MCMC](mcmc.yu) | 2 本の HMC 連鎖、等裾区間、R-hat と有効標本数 |
 | [ベイズ線形回帰](bayes_lm.yu) | 事後分布の更新、信用区間、同時に引いた予測標本 |
+| [交差適合と処置効果](causal.yu) | 傾向スコア、重み付けの診断、二重ロバスト推定 |
 | [回帰の診断と選択](regression.yu) | Cook 距離を調べ、Ridge の罰則係数を分割評価で選ぶ |
 | [予測モデルの比較](prediction.yu) | 標準化とリッジ回帰を分割ごとに学習し、予測区間と列の重要度を調べる |
 | [分類としきい値](classification.yu) | ガウス・ナイーブベイズと k 近傍法を使い、二値の ROC 曲線から面積を計算する |

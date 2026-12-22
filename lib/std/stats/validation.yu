@@ -89,7 +89,7 @@ pub time_splits(k: int, width: int, gap: int, n: int) =
     my (train,test) = (0..<k).fold (empty,empty) step
     {train:train, test:test}
 
-my fold_count(ids: list int) =
+our fold_count(ids: list int) =
     my n = builtin::length ids
     my $k = 0
     for id in ids:
