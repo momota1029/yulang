@@ -47,13 +47,19 @@ say: fit.prediction_interval 0.95 [[5]]
 | role | 呼び出し例 |
 | --- | --- |
 | `Statistics` | `xs.sd`、`xs.weighted_mean w`、`xs.pearson ys`、`xs.summarize_by median keys` |
-| `DataSelection` | `table.numeric_column "x"`、`rows.select mask`、`xs.gather ids`、`keys.counts` |
+| `DataSelection` | `table.numeric_column_at 0`、`rows.select mask`、`xs.gather ids`、`keys.counts` |
 | `TimeSeries` | `xs.diff 1`、`xs.acf 3`、`xs.rolling 5 median`、`xs.ar_fit 2` |
 | `Resampling` | `xs.shuffle seed`、`xs.bootstrap seed 500 median` |
 | `Inference` | `xs.welch_t ys`、`result.t_interval 0.95`、`ps.holm`、`times.kaplan_meier events` |
 | `Fit` | `rows.lm y`、`rows.logistic 50 y`、`rows.pca` |
 | `FittedModel` | `fit.predict rows`、`fit.predict_probability rows`、`fit.project_pca rows` |
 | `DistributionFitting`、`InformationCriteria` | `xs.fit_gamma`、`model.aicc`、`[a.aic,b.aic].akaike_weights` |
+| `TableOperations`、`ModelFrames` | `table.model_frame 0 [1] [2]`、`sample.fit_frame lm` |
+| `ModelReports` | `fit.as_estimates`、`fit.as_fitted y` |
+| `GeneralizedRegression`、`RobustRegression` | `rows.binomial_glm 60 hits totals`、`rows.quantile_fit 80 0.5 y` |
+| `MixedRegression`、`PanelAnalysis` | `rows.random_intercept_slope ids x y`、`rows.fixed_effects ids y` |
+| `StationarityTests`、`ArimaAnalysis` | `xs.adf_aic 8`、`xs.kpss_auto`、`xs.arima_fit 1 1 0` |
+| `PosteriorSampling`、`NumericalIntegration` | `chains.chain_diagnostics`、`law.expected_value loss` |
 | `Evaluation` | `y.mae fitted`、`y.roc_auc scores`、`y.binary_report 0.5 scores` |
 
 ### 手元の型に `Observations` を実装する
@@ -77,52 +83,96 @@ say (x.stream_summary.mean, x.observations.median)
 
 ## 分析の手順
 
+測定値と群の組合せから、群ごとに傾きの異なる直線を当てはめる例を示す。
+表の列は左から 0、1、2 と数える。`model_frame` が数値列とカテゴリ列をそろえ、
+`interact` が両者の積を加える。`fit` の引数には推定を行う関数を渡す。
+
+```yulang
+use std::stats::methods::*
+use std::stats::model::*
+
+my t = [["y","x","group"],["3","0","A"],["1","0","B"],
+         ["5","1","A"],["4","1","B"],["7","2","A"],["7","2","B"]]
+my sample = (t.model_frame 0 [1] [2]).interact 1 2
+my fit = sample.fit lm
+say fit.coefficients
+say: sample.aligned fit.fitted
+```
+
+係数は順に、群 A の切片と傾き、群 B と A の切片の差と傾きの差である。
+この例では群 A が `3 + 2x`、群 B が `1 + 3x` になる。
+[別の表を予測する例](model_data.md)では、欠測を含む行や列順の違いも扱う。
+
+### 表からモデルを作る
+
 - [表の結合・縦横変換・欠損補完・交差検証](preparation.md) ― `frame`、`missing`、`validation`
-- [群内の順位と集計・前処理の合成・PCA の復元](features.md) ― `group`、`features`
-- [対比・交互作用と推定結果](design.md) ― `design`、`estimates`
-- [一般化線形モデルとオフセット](glm.md) ― `glm`
-- [分散分析・共分散分析・反復測定](anova.md) ― `anova`
-- [ランダム切片とランダム傾き](mixed.md) ― `mixed`
-- [状態空間モデルとカルマン平滑化](kalman.md) ― `kalman`
-- [ARIMA の推定・次数選択・予測区間](arima.md) ― `arima`
-- [事後標本と連鎖の診断](mcmc.md) ― `mcmc`
-- [ベイズ線形回帰と逐次更新](bayes_lm.md) ― `bayes_lm`
-- [処置効果、共変量バランス、差の差](causal.md) ― `causal`
-- [操作変数と二段階最小二乗法](iv.md) ― `iv`
-- [ヒストグラム、箱ひげ図、Q–Q 図の計算値](plot_data.md) ― `plot_data`
-- [YuMark の統計図と PDF 原稿](../yumark_statistics/README.md) ― `std::mark::stats`
-- [直交多項式、スプラインと傾きの区間](splines.md) ― `splines`
-- [切片なしの最小二乗法と重み付き推定](origin.md) ― `origin`
-- [単位根と定常性の検定](stationarity.md) ― `stationarity`
-- [分散、系列相関、予測力と構造変化の検定](model_tests.md) ― `model_tests`
-- [パネル回帰と個体・時点の固定効果](panel.md) ― `panel`
-- [数値微分・デルタ法・求根と最適化](optimize.md) ― `calculus`、`optimize`
-- [ランダム切片と傾きの同時推定](random_coefficients.md) ― `random_coefficients`
-- [多項ロジットと順序回帰](categorical.md) ― `categorical`
 - [列位置からモデルを組み立てて予測する](model_data.md) ― `model_data`
+- [対比・交互作用と推定結果](design.md) ― `design`、`estimates`
+- [群内の順位と集計・前処理の合成・PCA の復元](features.md) ― `group`、`features`
+- [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
+
+### 回帰とモデル診断
+
+- [一般化線形モデルとオフセット](glm.md) ― `glm`
+- [多項ロジットと順序回帰](categorical.md) ― `categorical`
+- [切片なしの最小二乗法と重み付き推定](origin.md) ― `origin`
+- [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
+- [分散、系列相関、予測力と構造変化の検定](model_tests.md) ― `model_tests`
 - [外れ値に強い回帰と分位点回帰](robust_regression.md) ― `robust_regression`
 - [自分で書いた関数に曲線を当てはめる](nonlinear.md) ― `nonlinear`
-- [曲線の面積と期待値](integration.md) ― `integration`
-- [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
-- [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
-- [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
-- [分布の最尤推定・モデル比較・再推定を含む適合度検定](fitting.md) ― `fitting`、`count_fitting`、`gof`
-- [Q–Q 図・P–P 図の座標・連続分布の適合度・正規性検定](gof.md) ― `gof`、`normality`
+- [直交多項式、スプラインと傾きの区間](splines.md) ― `splines`
+
+### 群の比較と反復観測
+
 - [群の比較・効果量・同等性・比率の区間](effects.md) ― `posthoc`、`effects`、`adjust`
-- [移動統計・指数加重・季節分解と予測](windows.md) ― `series`、`sliding`、`smoothing`
-- [逐次ベイズ更新と事後予測](bayes.md) ― `bayes`
-- [距離・階層クラスタ・DBSCAN と評価指標](clustering.md) ― `distance`、`cluster`、`partitions`
-- [ブートストラップ区間と並べ替え検定](resampling.md) ― `sample`、`resampling`
-- [生存曲線・制限平均生存時間・競合リスク](survival.md) ― `survival`
-- [Cox 比例ハザード回帰と正定値行列の計算](cox.md) ― `cox`、`matrix`
+- [分散分析・共分散分析・反復測定](anova.md) ― `anova`
+- [ランダム切片とランダム傾き](mixed.md) ― `mixed`
+- [ランダム切片と傾きの同時推定](random_coefficients.md) ― `random_coefficients`
+- [パネル回帰と個体・時点の固定効果](panel.md) ― `panel`
+- [検出力・標本数・非心分布](power.md) ― `power`、`noncentral`
+
+### 分類と多変量解析
+
+- [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
 - [共分散の縮小推定・偏相関・Hotelling の検定](covariance.md) ― `covariance`
 - [多変量正規分布・多変量 t 分布・線形と二次の判別分析](vectors.md) ― `vectors`、`discriminant`
-- [検出力・標本数・非心分布](power.md) ― `power`、`noncentral`
+- [距離・階層クラスタ・DBSCAN と評価指標](clustering.md) ― `distance`、`cluster`、`partitions`
+
+### 時系列と予測
+
+- [移動統計・指数加重・季節分解と予測](windows.md) ― `series`、`sliding`、`smoothing`
+- [単位根と定常性の検定](stationarity.md) ― `stationarity`
+- [ARIMA の推定・次数選択・予測区間](arima.md) ― `arima`
+- [状態空間モデルとカルマン平滑化](kalman.md) ― `kalman`
+
+### 確率分布と推定
+
+- [分布の最尤推定・モデル比較・再推定を含む適合度検定](fitting.md) ― `fitting`、`count_fitting`、`gof`
+- [Q–Q 図・P–P 図の座標・連続分布の適合度・正規性検定](gof.md) ― `gof`、`normality`
+- [ブートストラップ区間と並べ替え検定](resampling.md) ― `sample`、`resampling`
+- [逐次ベイズ更新と事後予測](bayes.md) ― `bayes`
+- [ベイズ線形回帰と逐次更新](bayes_lm.md) ― `bayes_lm`
+- [事後標本と連鎖の診断](mcmc.md) ― `mcmc`
+
+### 因果推論と生存時間
+
+- [処置効果、共変量バランス、差の差](causal.md) ― `causal`
+- [操作変数と二段階最小二乗法](iv.md) ― `iv`
+- [生存曲線・制限平均生存時間・競合リスク](survival.md) ― `survival`
+- [Cox 比例ハザード回帰と正定値行列の計算](cox.md) ― `cox`、`matrix`
+
+### 計算と作図
+
+- [数値微分・デルタ法・求根と最適化](optimize.md) ― `calculus`、`optimize`
+- [曲線の面積と期待値](integration.md) ― `integration`
+- [ヒストグラム、箱ひげ図、Q–Q 図の計算値](plot_data.md) ― `plot_data`
+- [YuMark の統計図と PDF 原稿](../yumark_statistics/README.md) ― `std::mark::stats`
 
 ## Python や R の処理を探す
 
 表の右端は `std::stats` に続けるモジュール名。例えば `group` は `use std::stats::group::*` で開く。
-いずれも入力が有限で、同じ行を使う場合の対応を示す。
+`rows` は 1 行 1 観測で、切片の列を含まない。`ids` はグループ番号、`levels` は応答の水準の順序を表す。
+各行は同じ目的の処理を探すための入口である。引数の順序、推定法、既定値、戻り値は各ガイドを参照。
 
 | Python・R での操作 | Yulang での書き方 | 追加モジュール |
 | --- | --- | --- |
@@ -140,6 +190,25 @@ say (x.stream_summary.mean, x.observations.median)
 | `power.t.test(n=64,delta=0.5,strict=TRUE)` | `(two_sample_t_design 0.05 0.5 1).power_at 64` | `power` |
 | `lm(y ~ x1 + x2)` | `lm (transpose [x1,x2]) y` | `model` と `multivariate` |
 | `predict(fit, newdata, interval="prediction")` | `prediction_interval 0.95 fit rows` | `report` |
+| `model.matrix` で数値と因子とその積を作る | `(add_interaction 1 2 (model_frame 0 [1] [2] t)).rows` | [model_data](model_data.md) |
+| `glm` で成功数と試行数を使う二項回帰 | `binomial_glm 60 rows hits trials` | [glm](glm.md) |
+| `glm` で観測時間を指定するポアソン回帰 | `poisson_exposure 60 time rows counts` | [glm](glm.md) |
+| `MASS::glm.nb` で過分散を推定 | `glm_nb 60 rows counts` | [glm](glm.md) |
+| `nnet::multinom` / `MASS::polr` のロジットモデル | `multinomial_logit 100 levels rows y` / `ordinal_logit 100 levels rows y` | [categorical](categorical.md) |
+| `MASS::rlm` の Huber 回帰 / `QuantReg` の中央値回帰 | `huber_fit 100 rows y` / `quantile_fit 80 0.5 rows y` | [robust_regression](robust_regression.md) |
+| `nls` / `scipy.optimize.curve_fit` | `nls 60 start curve rows y` | [nonlinear](nonlinear.md) |
+| `anova_lm` で二元配置の平方和を比較 | `two_way_anova a b y` | [anova](anova.md) |
+| `nlme::lme` のランダム切片と傾き | `random_intercept_slope ids x rows y` | [random_coefficients](random_coefficients.md) |
+| `PanelOLS` で個体・時点の効果を除く | `two_way_fixed_effects ids time rows y` | [panel](panel.md) |
+| `IV2SLS` の操作変数推定 | `iv_fit controls endogenous instruments y` | [iv](iv.md) |
+| 交差適合を使った AIPW | `crossfit_aipw 60 folds rows treated y` | [causal](causal.md) |
+| `coxph` の Efron 法 | `coxph_efron 60 rows times events` | [cox](cox.md) |
+| `adfuller` の AIC 選択 / `kpss` の自動ラグ選択 | `adf_aic 8 xs` / `kpss_auto xs` | [stationarity](stationarity.md) |
+| `arima` の条件付き平方和法で ARIMA(1,1,1) を推定 | `arima_fit 1 1 1 xs` | [arima](arima.md) |
+| `KalmanSmooth` の局所水準モデル | `(local_level mean0 var0 process noise xs).smooth` | [kalman](kalman.md) |
+| `arviz.rhat` と `arviz.ess` で連鎖を診断 | `chain_diagnostics chains` | [mcmc](mcmc.md) |
+| `scipy.optimize.minimize` の BFGS | `bfgs_numeric 100 1.0e-8 f start` | [optimize](optimize.md) |
+| `scipy.integrate.quad` / `integrate` | `integrate f lo hi` | [integration](integration.md) |
 
 ## 動く例
 
@@ -319,22 +388,23 @@ MAE は約 15.11。最初の予測値は約 75.99、95% 予測区間は約 30.27
 CSV なら `","`、TSV なら `"\t"` を指定する。先頭の UTF-8 BOM と空行を除き、引用しない欄は前後の
 空白を落とす。二重引用符で囲んだ欄では空白・区切り・改行を保持し、連続する二つの引用符を一つに戻す。
 引用する場合は区切りを ASCII 1 文字にし、引用符の外側に空白を置かない。空の列名、重複する列名、
-列数の不一致、閉じていない引用符はエラーになる。`column name table` は文字列の列を返す。
+列数の不一致、閉じていない引用符はエラーになる。`column_at index table` は 0 始まりの列番号で文字列の列を返す。
+見出しで指定する場合は `column name table` を使う。
 
 ```yulang
 use std::stats::*
 use std::stats::table::*
 
 my t = delimited "," "x,y\n0,4\nNA,8\n1,\n2.5,1.2e2"
-my a = numeric_column "x" t
-my b = numeric_column "y" t
+my a = numeric_column_at 0 t
+my b = numeric_column_at 1 t
 my paired = complete_pairs a.present b.present a.values b.values
 say (paired.x, paired.y)  // ([0.0, 2.5], [4.0, 120.0])
 ```
 
-`numeric_column` は空欄と `NA` を欠損とし、`present` の該当箇所を false にする。
+`numeric_column_at` と `numeric_column` は空欄と `NA` を欠損とし、`present` の該当箇所を false にする。
 `values` の同じ位置に置いた 0 は仮の値なので、計算前に除外または補完する。
-欠損を拒否して値の列だけを得るには `required_column name table` を使う。
+欠損を拒否して値の列だけを得るには `required_column_at index table` か `required_column name table` を使う。
 数値欄は符号、小数点、e または E の指数に対応し、欄の長さと指数の絶対値の上限は各 1024。
 
 - `complete_cases [mask1,mask2,...]` は全列に値がある行のマスクを作る。
