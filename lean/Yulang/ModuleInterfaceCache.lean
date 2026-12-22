@@ -200,6 +200,33 @@ theorem exact [DecidableEq Key] (make : Key → Value) (client : Client Key Valu
           · contradiction
           · exact miss
 
+-- A solver can suspend on an absent interface. Only reads actually
+-- made on the old path are relevant, even for an adaptive search.
+def misses (table : Table Key Value) : Client Key (Option Value) Answer → List Key
+  | .done _ => []
+  | .read key next =>
+      match table key with
+      | none => key :: misses table (next none)
+      | some v => misses table (next (some v))
+
+theorem unchanged_reads (before after : Table Key Value)
+    (client : Client Key (Option Value) Answer)
+    (published : ∀ k v, before k = some v → after k = some v)
+    (absent : ∀ k ∈ misses before client, after k = none) :
+    eager after client = eager before client := by
+  induction client with
+  | done => rfl
+  | read key next ih =>
+    cases h : before key with
+    | none =>
+      simp only [misses, h] at absent
+      rw [eager, eager, h, absent key List.mem_cons_self]
+      exact ih none fun k hk => absent k (List.mem_cons_of_mem _ hk)
+    | some value =>
+      simp only [misses, h] at absent
+      rw [eager, eager, h, published key value h]
+      exact ih (some value) absent
+
 -- The index can include private names and extra groups. The final
 -- membership test remains a lookup in the original interface.
 theorem candidate_search (keys : List Key) (candidate present : Key → Bool)

@@ -24,6 +24,7 @@ use computation::{ChainBuilder, GraphPlan, Plan, Transfer};
 mod graph;
 mod incremental;
 mod requirements;
+mod retry;
 use requirements::Requirements;
 mod library;
 pub use incremental::{EditError, Incremental, InferenceStats};
@@ -1200,10 +1201,15 @@ impl Driver<'_> {
             None => Rc::new(resolve()),
         };
         schedule.ids = ids;
+        let suspend = revision.is_none() && schedule.preview.is_none() && self.selections.is_none();
+        let mut suspended = retry::Suspensions::default();
         loop {
             schedule.changed = false;
             for component in partition(&schedule.edges, std::iter::empty()).members {
                 if schedule.scheme(&group[component[0]]).is_some() {
+                    continue;
+                }
+                if schedule.frozen.is_empty() && suspended.waiting(&component, group) {
                     continue;
                 }
                 let members: smallvec::SmallVec<[_; 2]> =
@@ -1228,6 +1234,7 @@ impl Driver<'_> {
                     schedule.observed = Some(Vec::new());
                 }
                 let before = revision.as_ref().map(|_| self.plan_count());
+                schedule.blocker = retry::Missing::None;
                 if let Some(schemes) = source::component(self, &members, schedule) {
                     for (f, s) in members.iter().zip(schemes?) {
                         let scheme = match revision.as_deref_mut() {
@@ -1241,6 +1248,8 @@ impl Driver<'_> {
                             let _ = f.inferred.set(scheme);
                         }
                     }
+                } else if suspend && schedule.frozen.is_empty() {
+                    suspended.record(&component, group.len(), &schedule.blocker);
                 }
                 if let Some(rev) = revision.as_deref_mut()
                     && before == Some(self.plan_count())
@@ -1293,6 +1302,7 @@ struct Schedule {
     invalid: Option<Diagnostic>,
     missing: Option<Diagnostic>,
     waiting: bool,
+    blocker: retry::Missing,
     observed: Option<Vec<usize>>,
     ids: HashMap<*const Definition, usize>,
     edges: Rc<Vec<Vec<usize>>>,
@@ -1335,8 +1345,10 @@ impl Schedule {
     fn defer(&mut self, owner: usize, target: *const Definition) {
         let Some(&to) = self.ids.get(&target) else {
             self.waiting = true;
+            self.blocker = retry::Missing::Retry;
             return;
         };
+        self.blocker.wait(to);
         if !self.edges[owner].contains(&to) {
             Rc::make_mut(&mut self.edges)[owner].push(to);
             self.changed = true;

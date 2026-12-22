@@ -1289,7 +1289,8 @@ pub(super) fn resolve(
             if let Some(owner) = solved.declared_owner(dot.value)
                 && let Some(method) = d.methods.get(owner, name)
                 && method.visible_at(&dot.node)
-                && (d.bundled.defining_scope(owner, &dot.node) || schedule.scheme(method).is_some())
+                && (d.bundled.defining_scope(owner, &dot.node)
+                    || schedule.candidate(method).is_some())
             {
                 let method = schedule.reference(g, locals, dot.owner, method, None)?;
                 dot.apply_method(g, method);
@@ -1358,7 +1359,7 @@ pub(super) fn resolve(
                     && d.bundled.defining_scope(owner, &dot.node)
                     && (name == "show"
                         || (d.methods.get("", name).is_some_and(|f| {
-                            d.bundled.in_console(&f.body) && f.inferred.get().is_some()
+                            d.bundled.in_console(&f.body) && schedule.published(f).is_some()
                         }) && solved.declared_field(dot.value, "show").is_none()
                             && d.methods.get(owner, "show").is_none()
                             && !d.attached.has("show")))
@@ -1380,7 +1381,7 @@ pub(super) fn resolve(
                     continue;
                 }
                 if let Some(f) = d.methods.get("", name)
-                    && let Some(scheme) = f.inferred.get()
+                    && let Some(scheme) = schedule.published(f)
                 {
                     let method = scheme.instantiate(g);
                     dot.apply_method(g, method);
@@ -1444,7 +1445,9 @@ pub(super) fn resolve(
         } else {
             for (dot, default) in folds {
                 if let Some(default) = default {
-                    let callee = default.row_definition()?.inferred.get()?.instantiate(g);
+                    let callee = schedule
+                        .published(default.row_definition()?)?
+                        .instantiate(g);
                     let output = g.call(callee, dot.value, None, dot.now);
                     g.flow(output, dot.result);
                 } else {

@@ -53,7 +53,7 @@ impl Source<'_, '_> {
                     } else {
                         let def = value.row_definition()?;
                         (
-                            self.schedule.scheme(def)?.clone(),
+                            self.schedule.candidate(def)?.clone(),
                             value_prefix(&def.params),
                         )
                     };
