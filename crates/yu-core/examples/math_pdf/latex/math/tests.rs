@@ -35,6 +35,14 @@ fn fixed_spaces_and_mapsto_use_delimited_tex_commands() {
 }
 
 #[test]
+fn function_arguments_do_not_acquire_an_inner_atom_gap() {
+    let group = "<mrow><mo>(</mo><mi>x</mi><mo>)</mo></mrow>";
+    let call = format!("<mrow><mi>f</mi>{group}</mrow>");
+    assert_eq!(formula(&call).unwrap(), r"f \mathopen{}\left( x \right)");
+    assert_eq!(formula(group).unwrap(), r"\left( x \right)");
+}
+
+#[test]
 fn half_open_intervals_keep_both_fences() {
     for (left, right) in [("[", ")"), ("(", "]")] {
         let row =

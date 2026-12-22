@@ -6,7 +6,7 @@ use super::{Alignment, BlockStyle, Error, PT, PageStyle, Paragraph, Role, Row};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Rule {
+pub enum Rule {
     None,
     Top,
     Middle,
@@ -15,7 +15,7 @@ enum Rule {
 }
 
 impl Rule {
-    fn read(name: &str) -> Result<Self, &'static str> {
+    pub fn read(name: &str) -> Result<Self, &'static str> {
         Ok(match name {
             "none" => Self::None,
             "top" => Self::Top,
@@ -38,23 +38,23 @@ impl Rule {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-struct Spec {
+pub struct Spec {
     start: usize,
-    centered: bool,
+    pub centered: bool,
     pub size: u8,
-    left: f32,
-    gap: f32,
-    right: f32,
-    bars: u32,
-    advance: bool,
-    stroke: f32,
-    scale: f32,
-    stretch: f32,
+    pub left: f32,
+    pub gap: f32,
+    pub right: f32,
+    pub bars: u32,
+    pub advance: bool,
+    pub stroke: f32,
+    pub scale: f32,
+    pub stretch: f32,
 }
 #[derive(Clone, Copy, PartialEq)]
-struct Col {
-    width: Option<f32>,
-    align: Alignment,
+pub struct Col {
+    pub width: Option<f32>,
+    pub align: Alignment,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -71,6 +71,12 @@ pub(super) struct Builder {
     spec: Spec,
     cols: Vec<Col>,
     rows: Vec<(usize, Rule, Rule, Vec<usize>)>,
+}
+
+/// Widths, gaps and strokes are in PDF points after table scaling.
+pub fn table(settings: &str) -> Result<(Spec, Vec<Col>), &'static str> {
+    let b = Builder::read(0, settings)?;
+    Ok((b.spec, b.cols))
 }
 
 impl Builder {

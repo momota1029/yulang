@@ -3,6 +3,8 @@
 //! math and panel readers. Never execute a TeX engine here.
 mod beamer;
 mod display;
+mod imported_diagram;
+mod imported_table;
 mod math;
 mod panels;
 mod text;
@@ -289,12 +291,19 @@ fn close_lists(lists: &mut Vec<&str>, depth: usize, body: &mut String) {
 // Only bounded numbers are interpolated into the generated preamble.
 struct ArticlePage {
     design: u8,
+    em: f32,
+    leading: f32,
     geometry: String,
     cjk: f64,
+    ipaex: bool,
     columns: bool,
 }
 
 impl ArticlePage {
+    fn metrics(page: Option<&Self>) -> (f32, f32) {
+        const PT: f32 = 72. / 72.27;
+        page.map_or((10. * PT, 16. * PT), |p| (p.em, p.leading))
+    }
     fn from_span(span: &Span) -> Option<Self> {
         let mut paper = span.text.split_ascii_whitespace();
         let dimension = |raw: &str| {
@@ -347,6 +356,18 @@ impl ArticlePage {
 \setlength{{\parindent}}{{{indent:.6}bp}}
 "
         );
+        // Keep old js-v1 documents readable when optional lengths are absent.
+        // A zero footskip means the class printed the folio in the header.
+        for (key, command) in [
+            ("parskip", "parskip"),
+            ("top_skip", "topskip"),
+            ("footskip", "footskip"),
+            ("jot", "jot"),
+        ] {
+            if let Some(size) = length(key).filter(|&v| v > 0. && v < height) {
+                writeln!(geometry, r"\setlength{{\{command}}}{{{size:.6}bp}}").unwrap();
+            }
+        }
         if fields.get("columns") == Some(&"2") {
             let gutter = length("gutter")?;
             let rule = length("columnrule")?;
@@ -357,8 +378,11 @@ impl ArticlePage {
         }
         Some(Self {
             design,
+            em: em as f32,
+            leading: leading as f32,
             geometry,
             cjk,
+            ipaex: fields.get("ipaex") == Some(&"true"),
             columns: fields.get("columns") == Some(&"2"),
         })
     }
@@ -381,6 +405,7 @@ impl Paper {
         let mut wide = false;
         let mut lists = Vec::new();
         let mut starred = false;
+        let mut groups = Vec::new();
         let Self {
             page,
             index,
@@ -399,6 +424,50 @@ impl Paper {
             // nonprinting marker. Only after-statement ends a theorem.
             if kind == "statement-end" && part.family == "layout" && part.name != "after-statement"
             {
+                if let Some(mode) = part.name.strip_prefix("group ") {
+                    if !matches!(mode, "same" | "centered" | "float") || groups.len() >= 48 {
+                        return Err("invalid paragraph group".into());
+                    }
+                    groups.push(mode);
+                    if mode != "same" {
+                        body.push_str("\n\\par\\addvspace{\\intextsep}\n");
+                    }
+                    continue;
+                }
+                if part.name == "endgroup" {
+                    if groups.pop().ok_or("unmatched end of paragraph group")? != "same" {
+                        body.push_str("\n\\par\\addvspace{\\intextsep}\n");
+                    }
+                    continue;
+                }
+                if let Some(spec) = part.name.strip_prefix("graph ") {
+                    close_lists(&mut lists, 0, body);
+                    // A standalone picture is a centered display. An in-text
+                    // float gets its vertical space from the surrounding group.
+                    if groups.is_empty() {
+                        body.push_str("\n\\begin{center}");
+                    }
+                    body.push_str(&imported_diagram::render(
+                        spec,
+                        &mut spans,
+                        index,
+                        ArticlePage::metrics(page.as_ref()),
+                    )?);
+                    if groups.is_empty() {
+                        body.push_str("\\end{center}\n");
+                    }
+                    continue;
+                }
+                if let Some(spec) = part.name.strip_prefix("table ") {
+                    close_lists(&mut lists, 0, body);
+                    body.push_str(&imported_table::render(
+                        spec,
+                        &mut spans,
+                        index,
+                        ArticlePage::metrics(page.as_ref()),
+                    )?);
+                    continue;
+                }
                 if part.name.starts_with("line qed ") {
                     body.push_str(r"\ensuremath{\square}");
                 }
@@ -575,6 +644,9 @@ impl Paper {
                 ),
             }
         }
+        if !groups.is_empty() {
+            return Err("unclosed paragraph group".into());
+        }
         if !opened.is_empty() {
             return Err("missing end of statement".into());
         }
@@ -621,19 +693,30 @@ impl Paper {
             ""
         };
         let fonts = if ja {
-            r"\usepackage{xeCJK}
-\setCJKmainfont[BoldFont=HaranoAjiGothic-Medium.otf,ItalicFont=HaranoAjiMincho-Regular.otf,BoldItalicFont=HaranoAjiGothic-Medium.otf]{HaranoAjiMincho-Regular.otf}
-\renewcommand{\abstractname}{概要}
-\renewcommand{\contentsname}{目次}
-\renewcommand{\figurename}{図}
-\renewcommand{\tablename}{表}
-\renewcommand{\refname}{参考文献}"
+            let mut face = format!(
+                r"\setCJKmainfont[{scale}BoldFont=HaranoAjiGothic-Medium.otf,ItalicFont=HaranoAjiMincho-Regular.otf,BoldItalicFont=HaranoAjiGothic-Medium.otf]{{HaranoAjiMincho-Regular.otf}}"
+            );
+            if self.page.as_ref().is_some_and(|p| p.ipaex) {
+                face = format!(
+                    r"\IfFontExistsTF{{IPAexMincho}}{{\setCJKmainfont{{IPAexMincho}}[AutoFakeBold=3]}}%
+{{{face}}}"
+                );
+            }
+            format!(
+                r"\usepackage{{xeCJK}}
+{face}
+\renewcommand{{\abstractname}}{{概要}}
+\renewcommand{{\contentsname}}{{目次}}
+\renewcommand{{\figurename}}{{図}}
+\renewcommand{{\tablename}}{{表}}
+\renewcommand{{\refname}}{{参考文献}}"
+            )
         } else {
             r"\usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}"
+                .to_owned()
         };
-        let fonts = fonts.replacen("[BoldFont=", &format!("[{scale}BoldFont="), 1);
         let engine = if ja { "xelatex" } else { "pdflatex" };
         let mut out = if let Some(layout) = slides {
             beamer::preamble(ja, engine, layout)
@@ -663,8 +746,34 @@ impl Paper {
             )
             .unwrap();
         }
+        if document.contains("\\setlength{\\tabcolsep}{0pt}") {
+            out.push_str("\\usepackage{array}\n");
+        }
+        if document.contains("\\begin{tikzpicture}[x=1bp,y=-1bp]") {
+            out.push_str(
+                "\\usetikzlibrary{arrows.meta,decorations.pathreplacing,matrix,positioning}\n",
+            );
+        }
         if document.contains("\\captionof{") {
             out.push_str("\\usepackage{capt-of}\n");
+            if let Some(page) = &self.page {
+                // jsclasses captions use a 9/13 design and a full CJK cell
+                // after the number. Scale from the actual body font.
+                let size = 0.9 * page.em;
+                let gap = size as f64 * page.cjk;
+                let above = 0.5 * page.em;
+                let pitch = 1.3 * page.em;
+                writeln!(
+                    out,
+                    r"\makeatletter
+\long\def\@makecaption#1#2{{\begingroup
+  \centering\linespread{{1}}\fontsize{{{size:.5}bp}}{{{pitch:.5}bp}}\selectfont
+  \vskip{above:.5}bp #1\hspace{{{gap:.5}bp}}#2\par\vskip{above:.5}bp
+\endgroup}}
+\makeatother"
+                )
+                .unwrap();
+            }
             for env in &self.index.document_captions {
                 writeln!(out, r"\counterwithout{{{env}}}{{section}}").unwrap();
             }
@@ -746,7 +855,7 @@ mod tests {
     fn migrated_articles_export_the_printable_area_not_source_guides() {
         let input = concat!(
             "paper 1 layout\njs-v1 class=article unit=10 em=10.9 zw=10 left=40 top=50 ",
-            "width=430 height=620 leading=17 indent=10 columns=2 gutter=12 columnrule=0.4 guides=omitted\n|550 800\n",
+            "width=430 height=620 leading=17 indent=10 parskip=5.2 top_skip=10.9 footskip=30 ipaex=true columns=2 gutter=12 columnrule=0.4 guides=omitted\n|550 800\n",
             "paragraph 1 layout\ntitle\n|front\ntext 1 \n\n|試験\n",
             "paragraph 1 layout\nsection-star\n|\nsection 1 section\n\n|章\n",
             "statement-end 1 layout\nproof 5978\n|\ntext 1 tex-italic\n\n|Step 1.\n",
@@ -757,6 +866,10 @@ mod tests {
             r"\documentclass[a4paper,11pt,twocolumn]{article}",
             "textwidth=430.000000bp",
             r"\setlength{\columnsep}{12.000000bp}",
+            r"\setlength{\parskip}{5.200000bp}",
+            r"\setlength{\topskip}{10.900000bp}",
+            r"\setlength{\footskip}{30.000000bp}",
+            r"\IfFontExistsTF{IPAexMincho}",
             r"\title{試験}",
             r"\section*{章}",
             r"\textit{Step 1.}",

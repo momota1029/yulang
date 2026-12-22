@@ -7,14 +7,14 @@ use super::{BlockStyle, PT, PageStyle, Paragraph, Role, Row, table::Placement};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq)]
-struct Pen {
-    radius: f32,
-    width: f32,
-    ink: [u8; 3],
-    fill: Option<[u8; 3]>,
+pub struct Pen {
+    pub radius: f32,
+    pub width: f32,
+    pub ink: [u8; 3],
+    pub fill: Option<[u8; 3]>,
 }
 #[derive(Clone, Copy, PartialEq)]
-enum Position {
+pub enum Position {
     At(P, f32),
     Baseline(P),
     Pin(P, P, f32),
@@ -24,22 +24,22 @@ enum Position {
     Along(usize, f32),
 }
 #[derive(PartialEq)]
-struct Node {
+pub struct Node {
     first: usize,
-    pos: Position,
-    lines: Vec<(u8, f32)>,
-    pad: Option<f32>,
-    min: P,
-    pen: Pen,
+    pub pos: Position,
+    pub lines: Vec<(u8, f32)>,
+    pub pad: Option<f32>,
+    pub min: P,
+    pub pen: Pen,
 }
 #[derive(PartialEq, Clone, Copy)]
-enum Tip {
+pub enum Tip {
     Standard,
     Stealth,
     ComputerModern,
 }
 #[derive(PartialEq)]
-enum Path {
+pub enum Path {
     Edge(usize, usize, u8, f32, Pen, Tip),
     Arrow(usize, usize, u8, f32, f32, P, Pen),
     Panel(P, P, Pen),
@@ -100,6 +100,23 @@ impl<'a> Input<'a> {
             fill: (f >= 0).then(|| rgb(f)),
         })
     }
+}
+
+/// Parse one imported drawing without measuring, reshaping, or running TeX.
+pub fn diagram(paths: &str, labels: &[&str]) -> Parsed<(Vec<Path>, Vec<Node>)> {
+    let mut builder = Builder::read(0, paths)?;
+    for (i, text) in labels.iter().enumerate() {
+        builder.node(i, text)?;
+    }
+    let Plan { paths, nodes, .. } = builder.0;
+    for path in &paths {
+        if let Path::Edge(a, b, ..) | Path::Arrow(a, b, ..) = *path
+            && (a >= nodes.len() || b >= nodes.len())
+        {
+            return Err(INVALID);
+        }
+    }
+    Ok((paths, nodes))
 }
 
 impl Builder {
@@ -221,7 +238,7 @@ impl Builder {
             }
             "labelabove" | "labelbelow" => {
                 let index = s.index()?;
-                if index >= plan.paths.len() || s.dim()? != 0. {
+                if !matches!(plan.paths.get(index), Some(Path::Edge(..))) || s.dim()? != 0. {
                     return Err(INVALID);
                 }
                 Position::OnEdge(index, if mode == "labelabove" { -1. } else { 1. })

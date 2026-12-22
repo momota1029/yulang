@@ -56,11 +56,22 @@ pub(super) fn fraction(n: Element<'_>, style: &str, choose: bool) -> Tex {
 // extra ordinary atoms (which would change binary and relation spacing).
 pub(super) fn sequence(items: &[Element<'_>]) -> Tex {
     let mut out = String::new();
-    for &item in items {
+    for (i, &item) in items.iter().enumerate() {
         if !out.is_empty() {
             out.push(' ');
         }
-        out.push_str(&render(item)?);
+        let value = render(item)?;
+        // A \left ... \right pair is Inner. At a function call this
+        // inserts a thin space that was absent in f(x). Keep the original
+        // scaling and the following scripts on the pair itself.
+        if i > 0
+            && items[i - 1].has_tag_name("mi")
+            && item.has_tag_name("mrow")
+            && value.starts_with(r"\left(")
+        {
+            out.push_str(r"\mathopen{}");
+        }
+        out.push_str(&value);
     }
     Ok(out)
 }

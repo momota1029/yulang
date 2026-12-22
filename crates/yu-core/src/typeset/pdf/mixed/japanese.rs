@@ -18,6 +18,18 @@ pub(super) mod table;
 mod vertical;
 pub use settings::PageStyle;
 
+// The document writer reads the same bounded numeric format as the PDF
+// compositor. No input field is interpreted as a TeX command.
+pub mod imported {
+    pub use super::graph::{Node, Path, Pen, Position, Tip, diagram};
+    pub use super::table::{Col, Rule, Spec, table};
+    /// Article font size and baseline distance in PDF points.
+    pub fn dimensions(size: u8, em: f32, leading: f32) -> (f32, f32) {
+        let (factor, pitch) = super::relative_size(size);
+        (factor * em, pitch * leading / 16.)
+    }
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 enum Role {
     #[default]
