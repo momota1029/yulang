@@ -934,8 +934,16 @@ impl Prelude {
             })?;
         }
         d.effects.catalog.resolve_return_rows()?;
-        if handlers || link.is_some() {
-            d.check_arms(stream());
+        if items.is_none()
+            && let Some(arms) = link.as_ref().and_then(|l| l.catch_arms.as_ref())
+        {
+            d.check_arms(arms.iter().cloned());
+        } else if handlers || link.is_some() {
+            d.check_arms(
+                stream()
+                    .flat_map(|n| n.descendants())
+                    .filter(|n| n.kind() == K::CatchArm),
+            );
         }
         d.effects.catalog.link_errors()?;
         d.infer_host_wrappers(fixed_prefix)?;

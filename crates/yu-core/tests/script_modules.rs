@@ -2210,3 +2210,13 @@ fn imported_named_struct_constructor_projects_a_wider_record() {
         .unwrap();
     assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["2"]);
 }
+
+#[test]
+fn linked_catch_arms_take_priority_in_implicit_conditions() {
+    let source = r#"mod flags:
+    pub explicit () = if (catch junction::or(): junction::or(), k -> k false): 1 else: 2
+    pub implicit () = if junction::or(): 1 else: 2
+flags::explicit()
+flags::implicit()"#;
+    assert_eq!(run(source), ["2", "1"]);
+}

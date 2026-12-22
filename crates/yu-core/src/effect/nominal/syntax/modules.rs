@@ -81,6 +81,8 @@ pub(super) struct Link {
     // Qualified operation arms use the same lexical module as calls.
     // Only paths that chose a linked module need to be recorded here.
     pub lexical_arm_exports: Rc<HashMap<Node, String>>,
+    // Some only after a full preorder traversal of exactly self.items.
+    pub catch_arms: Option<Vec<Node>>,
     pub headers: Vec<Node>,
     pub preamble: Preamble,
     pub sources: Vec<(Node, super::SourceFile)>,
@@ -351,6 +353,7 @@ impl Link {
             || !link.structures.is_empty()
             || link.scopes.iter().any(|scope| !scope.children.is_empty())
         {
+            let mut arms = Vec::new();
             for (i, item) in link.items.iter().enumerate() {
                 let mut walk = item.preorder();
                 let mut row_depth = 0;
@@ -375,6 +378,7 @@ impl Link {
                         {
                             Rc::make_mut(&mut link.lexical_arm_exports).insert(pattern, key);
                         }
+                        arms.push(ty);
                         continue;
                     }
                     if ty.kind() != K::TypeExpression {
@@ -391,6 +395,7 @@ impl Link {
                     }
                 }
             }
+            link.catch_arms = Some(arms);
         }
         if link.imported_reference || link.lexical_module(0, "std").is_some() {
             // Entry impls have no initializer slot, but their annotations

@@ -93,11 +93,8 @@ impl Family {
 impl Driver<'_> {
     // Optimize only when no user arm mentions the actual standard
     // operation. Comments, strings and local homonyms cannot intercept it.
-    pub(super) fn check_arms(&mut self, items: impl Iterator<Item = Node>) {
-        for arm in items
-            .flat_map(|n| n.descendants())
-            .filter(|n| n.kind() == K::CatchArm)
-        {
+    pub(super) fn check_arms(&mut self, arms: impl Iterator<Item = Node>) {
+        for arm in arms {
             let Some(pat) = arm.first_child() else {
                 continue;
             };
