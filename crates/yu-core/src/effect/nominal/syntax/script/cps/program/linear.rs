@@ -5,6 +5,7 @@
 use super::*;
 use smallvec::{SmallVec, smallvec};
 
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) struct Transfer {
     pub grant: usize,
     pub owner: u32,
@@ -14,6 +15,7 @@ pub(super) struct Transfer {
     pub reply: Input,
 }
 
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) enum Eval {
     Binary(Arithmetic, Input, Input),
     List(Vec<Input>),
@@ -21,6 +23,7 @@ pub(super) enum Eval {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) enum Input {
     Saved,
     Owner(Src),

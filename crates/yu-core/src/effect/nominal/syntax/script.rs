@@ -22,6 +22,8 @@ use attached::Arithmetic;
 pub(super) use attached::fold_contract;
 pub(super) use attached::operator_contract;
 mod bindings;
+#[cfg(not(target_family = "wasm"))]
+mod cache;
 mod centers;
 mod console;
 mod control;
@@ -31,7 +33,7 @@ mod demand;
 pub use deferred::DeferredBoxes;
 #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
 pub(crate) use deferred::FrozenBoxes;
-pub use demand::{RunTarget, ScriptError};
+pub use demand::{RunInput, RunTarget, ScriptError};
 pub mod editor;
 mod effects;
 mod host;
@@ -81,7 +83,11 @@ mod word_tests;
 enum Inspection<'a> {
     Cps(cps::Target<'a>),
     Public(&'a mut Types),
-    Editor(&'a mut editor::Analysis, &'a editor::Members),
+    Editor(
+        Option<&'a mut editor::Analysis>,
+        &'a editor::Members,
+        Option<cps::Target<'a>>,
+    ),
     Completion(&'a editor::Members),
 }
 
@@ -597,7 +603,9 @@ impl Prelude {
         };
         let mut d = self.script_driver(imports)?;
         d.interfaces = text::Lookup::new(self);
-        if let Some(Inspection::Cps(target)) = report.as_ref() {
+        if let Some(Inspection::Cps(target) | Inspection::Editor(_, _, Some(target))) =
+            report.as_ref()
+        {
             let controls = sites.control_names || link.as_ref().is_some_and(|l| l.control_names);
             d.cps = Some(Box::new(cps::Capture::new(target, controls)));
         }
@@ -862,11 +870,11 @@ impl Prelude {
             )?;
             &file_scope
         };
-        if let Some(Inspection::Editor(index, _)) = &mut report {
+        if let Some(Inspection::Editor(Some(index), _, _)) = &mut report {
             index.resolve(scope, &statements, Some((self, &d.bundled.imports)));
         }
         d.selections = match &report {
-            Some(Inspection::Editor(_, query) | Inspection::Completion(query)) => Some(*query),
+            Some(Inspection::Editor(_, query, _) | Inspection::Completion(query)) => Some(*query),
             _ => None,
         };
         d.link = Some(scope);
@@ -1164,9 +1172,12 @@ impl Prelude {
         let mut captured = None;
         let report = match report {
             Some(Inspection::Completion(_)) => None,
-            Some(Inspection::Editor(index, members)) => {
-                members.declarations(&d);
-                index.inferred(&d);
+            Some(Inspection::Editor(index, members, target)) => {
+                if let Some(index) = index {
+                    members.declarations(&d);
+                    index.inferred(&d);
+                }
+                captured = target.map(|t| (t, cps::Capture::finish(&mut d)));
                 None
             }
             Some(Inspection::Cps(target)) => {

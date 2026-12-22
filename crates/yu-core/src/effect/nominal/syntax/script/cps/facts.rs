@@ -6,6 +6,8 @@ use super::super::{Data, Driver, Node, bindings, poly};
 use super::program::Shape;
 use crate::{interval::Base, recursive::branch::recognizer::Rule};
 use rustc_hash::FxHashMap;
+#[cfg(not(target_family = "wasm"))]
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 mod precision;
@@ -26,6 +28,7 @@ pub(in super::super) struct Capture {
 }
 
 #[derive(Default, Clone, Copy, Debug)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) struct Reentry {
     pub jump: bool,
     pub invoke: bool,

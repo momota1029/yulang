@@ -7,7 +7,7 @@ publish = false
 [features]
 # Strict --experimental-cps and differential tools. Ordinary run selects the register machine with syntax.
 cps-experiment = ["syntax"]
-syntax = ["dep:biblatex", "dep:toml", "dep:yu-syntax", "dep:rowan", "dep:rustc-hash", "dep:mimalloc", "dep:tempfile"]
+syntax = ["dep:biblatex", "dep:toml", "dep:yu-syntax", "dep:rowan", "dep:rustc-hash", "dep:mimalloc", "dep:tempfile", "dep:getrandom", "dep:hmac", "dep:postcard", "dep:rustix", "dep:sha2"]
 pdf = ["dep:sha2", "dep:yumark-editor", "dep:hypher", "dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:png", "dep:zune-jpeg", "dep:rustybuzz", "dep:http", "dep:unicode-script", "dep:unicode-ident", "dep:unicode-normalization", "dep:zip"]
 # Used only by the Wasm preview example during local packaging.
 preview-cache = []
@@ -50,11 +50,18 @@ zune-jpeg = { version = "0.5.5", optional = true }
 zip = { version = "2.4.2", default-features = false, optional = true }
 mimalloc = { version = "0.1.52", optional = true }
 tempfile = { version = "3", default-features = false, optional = true }
+getrandom = { version = "0.4", optional = true }
+hmac = { version = "0.12", optional = true }
+postcard = { version = "1", default-features = false, features = ["use-std"], optional = true }
+
+[target.'cfg(all(unix, not(target_family = "wasm")))'.dependencies]
+rustix = { version = "1", features = ["process", "fs"], optional = true }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 krilla = { version = "0.8.2", default-features = false, optional = true }
 
 [build-dependencies]
+sha2 = "0.10"
 yu-syntax = { path = "../yu-syntax" }
 
 [dev-dependencies]

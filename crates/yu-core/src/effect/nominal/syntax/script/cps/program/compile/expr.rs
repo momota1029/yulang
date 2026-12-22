@@ -461,7 +461,7 @@ impl Compiler<'_> {
             && let Some(layout) = self.members.empty.get(&id)
             && application_length(tails) == 0
         {
-            self.build(dst, Product::Struct(layout.clone(), Args::default()))
+            self.build(dst, Product::Struct(*layout, Args::default()))
         } else {
             f
         };
@@ -606,6 +606,7 @@ impl Compiler<'_> {
         }
         let text = self.join_text(dst, &operands);
         let args = self.args(&[text]);
+        let layout = self.product_layout(layout);
         Ok(self.build(dst, Product::Struct(layout, args)))
     }
 

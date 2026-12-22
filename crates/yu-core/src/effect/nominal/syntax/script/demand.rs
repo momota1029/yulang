@@ -23,6 +23,34 @@ pub enum RunTarget<'a> {
     Script(&'a Script, Option<std::collections::BTreeSet<String>>),
 }
 
+/// Preparation has no execution effects. Only a saved standard entry can
+/// avoid constructing the prelude. Every other client checks fresh.
+#[doc(hidden)]
+pub struct RunInput<'a> {
+    text: &'a Arc<str>,
+    file: Option<&'a Path>,
+    render: bool,
+    prefer_registers: bool,
+    input: Input<'a>,
+    #[cfg(not(target_family = "wasm"))]
+    request: Option<cache::Request<'a>>,
+}
+
+enum Input<'a> {
+    #[cfg(not(target_family = "wasm"))]
+    Ready(Box<cps::Program>),
+    Check(&'a Prelude),
+}
+
+fn registers(surface: &super::super::surface::Surface) -> bool {
+    !surface.net && !surface.float_rows && !surface.testing && surface.sites.embeds.is_empty()
+}
+
+#[cfg(not(target_family = "wasm"))]
+pub(super) fn whole(surface: &super::super::surface::Surface) -> bool {
+    registers(surface) && Partition::read(&surface.root).is_none()
+}
+
 impl Prelude {
     /// Execute once, then validate independent private declarations.
     /// A compile error may therefore follow externally visible effects.
@@ -73,8 +101,70 @@ impl Prelude {
         prefer_registers: bool,
         execute: impl FnOnce(RunTarget<'_>) -> Result<Vec<String>, RunError>,
     ) -> Result<Vec<String>, ScriptError> {
-        let surface = self.surface(text.clone()).map_err(ScriptError::Compile)?;
-        let link = self
+        RunInput {
+            text: &text,
+            file,
+            render,
+            prefer_registers,
+            input: Input::Check(self),
+            #[cfg(not(target_family = "wasm"))]
+            request: None,
+        }
+        .execute(execute)
+    }
+}
+
+impl<'a> RunInput<'a> {
+    pub fn standard(
+        text: &'a Arc<str>,
+        file: Option<&'a Path>,
+        render: bool,
+        prefer_registers: bool,
+    ) -> Result<Self, Diagnostic> {
+        #[cfg(not(target_family = "wasm"))]
+        let request = file
+            .filter(|_| prefer_registers)
+            .and_then(|path| cache::Request::new(path, text));
+        #[cfg(not(target_family = "wasm"))]
+        let input = match request.as_ref().and_then(cache::Request::load) {
+            Some(image) => Input::Ready(Box::new(image)),
+            None => Input::Check(Prelude::standard()?),
+        };
+        #[cfg(target_family = "wasm")]
+        let input = Input::Check(Prelude::standard()?);
+        Ok(Self {
+            text,
+            file,
+            render,
+            prefer_registers,
+            input,
+            #[cfg(not(target_family = "wasm"))]
+            request,
+        })
+    }
+
+    pub fn execute(
+        self,
+        execute: impl FnOnce(RunTarget<'_>) -> Result<Vec<String>, RunError>,
+    ) -> Result<Vec<String>, ScriptError> {
+        let Self {
+            text,
+            file,
+            render,
+            prefer_registers,
+            input,
+            #[cfg(not(target_family = "wasm"))]
+            request,
+        } = self;
+        let lib = match input {
+            #[cfg(not(target_family = "wasm"))]
+            Input::Ready(image) => {
+                return execute(RunTarget::Registers(&image)).map_err(ScriptError::Runtime);
+            }
+            Input::Check(lib) => lib,
+        };
+        let surface = lib.surface(text.clone()).map_err(ScriptError::Compile)?;
+        let link = lib
             .link_script(&surface, file, false, None, None)
             .map_err(ScriptError::Compile)?;
         let mut renderer;
@@ -85,15 +175,15 @@ impl Prelude {
                 strings.insert(s.to_owned());
             });
             literals = Some(strings);
-            renderer = self.clone();
+            renderer = lib.clone();
             renderer.render_site = Some(("paper", "site"));
             &renderer
         } else {
-            self
+            lib
         };
         let split = Partition::read(&surface.root);
         let compile = |items: Option<&[Node]>, inspection: Option<Inspection<'_>>| {
-            let entry = Entry::new(file, Some(&text));
+            let entry = Entry::new(file, Some(text));
             lib.compile_body(
                 surface.clone(),
                 &link,
@@ -109,15 +199,16 @@ impl Prelude {
             let mut program = None;
             // Skip source capture for services with no register implementation.
             // The operation catalogue decides eligibility for remaining requests.
-            let eligible = prefer_registers
-                && literals.is_none()
-                && !surface.net
-                && !surface.float_rows
-                && !surface.testing
-                && surface.sites.embeds.is_empty();
+            let eligible = prefer_registers && literals.is_none() && registers(&surface);
             let inspection = eligible.then_some(Inspection::Cps(cps::Target::Prefer(&mut program)));
             let script = compile(split.as_ref().map(|p| p.now.as_slice()), inspection)
                 .map_err(ScriptError::Compile)?;
+            #[cfg(not(target_family = "wasm"))]
+            if split.is_none()
+                && let (Some(request), Some(link), Some(image)) = (request, link.as_ref(), &program)
+            {
+                let _ = request.publish(link, image);
+            }
             let target = match (&program, &script) {
                 (Some(p), None) => RunTarget::Registers(p),
                 (None, Some(s)) => RunTarget::Script(s, literals),

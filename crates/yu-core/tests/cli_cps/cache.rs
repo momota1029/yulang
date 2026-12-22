@@ -1,0 +1,239 @@
+//! Real CLI processes with isolated cache roots. Compare diagnostics,
+//! committed output and exit status against the same binary with reuse off.
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    time::{Duration, SystemTime},
+};
+
+struct Project {
+    root: tempfile::TempDir,
+    home: PathBuf,
+}
+
+impl Project {
+    fn new(source: &str) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new().mode(0o700).create(&home).unwrap();
+        }
+        #[cfg(not(unix))]
+        fs::create_dir(&home).unwrap();
+        let project = Self { root, home };
+        project.write("main.yu", source);
+        project
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.root.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn run(&self, args: &[&str], share: bool) -> Output {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_yulang"));
+        cmd.current_dir(self.root.path())
+            .env("HOME", &self.home)
+            .env("LOCALAPPDATA", &self.home)
+            .env("XDG_CACHE_HOME", &self.home)
+            .env_remove("YULANG_CACHE");
+        if !share {
+            cmd.env("YULANG_CACHE", "off");
+        }
+        cmd.arg("run").args(args).output().unwrap()
+    }
+
+    fn compare(&self, args: &[&str]) -> Output {
+        let expected = self.run(args, false);
+        let result = self.run(args, true);
+        assert_eq!(result, expected, "{args:?}");
+        result
+    }
+
+    fn files(&self) -> Vec<PathBuf> {
+        let mut root = self.home.clone();
+        if cfg!(target_os = "macos") {
+            root.push("Library/Caches");
+        }
+        fs::read_dir(root.join("yulang/checked"))
+            .into_iter()
+            .flatten()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "yuc"))
+            .collect()
+    }
+
+    fn mark(&self) -> PathBuf {
+        let [image]: [PathBuf; 1] = self.files().try_into().unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&image)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000))
+            .unwrap();
+        image
+    }
+}
+
+fn modified(path: &Path) -> SystemTime {
+    path.metadata().unwrap().modified().unwrap()
+}
+
+#[test]
+fn transitive_body_shadow_and_unused_errors_invalidate_the_whole_image() {
+    let p = Project::new("use mod middle::*\nsay: score 4\n");
+    p.write("middle.yu", "use mod value::*\npub score x = f (x+1)\n");
+    p.write("value.yu", "pub f x = x*2\n");
+    let run = || p.compare(&["main.yu"]);
+    assert_eq!(run().stdout, b"10\n");
+    let image = p.mark();
+    let time = modified(&image);
+    assert_eq!(run().stdout, b"10\n");
+    assert_eq!(modified(&image), time);
+
+    // An unselected candidate below the importer has become a file.
+    p.write("middle/value/mod.yu", "pub f x = 0\n");
+    let conflict = run();
+    assert!(!conflict.status.success() && conflict.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("Conflict"));
+    fs::remove_file(p.root.path().join("middle/value/mod.yu")).unwrap();
+    p.write("value.yu", "pub f x = x*2\nmy bad(x:int):int = x + false\n");
+    let bad = run();
+    assert!(!bad.status.success() && bad.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("value.yu"));
+    assert_eq!(modified(&image), time);
+
+    // Same length and timestamp as a valid revision must not suffice.
+    p.write("value.yu", "pub f x = x*2\n");
+    let file = p.root.path().join("value.yu");
+    let stamp = modified(&file);
+    p.write("value.yu", "pub f x = x*3\n");
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
+    // The argument to the changed function is (4+1), then (5+1).
+    assert_eq!(run().stdout, b"15\n");
+    assert_ne!(modified(&image), time);
+    p.write("main.yu", "use mod middle::*\nsay: score 5\n");
+    assert_eq!(run().stdout, b"18\n");
+    fs::remove_file(file).unwrap();
+    assert!(!run().status.success());
+}
+
+#[test]
+fn inline_module_and_damaged_records_take_the_ordinary_path_on_a_miss() {
+    let p = Project::new(
+        "mod inner:\n    use mod leaf::*\n    pub score x = add x\nsay: inner::score 1\n",
+    );
+    p.write("inner/leaf.yu", "pub add x = x+20\n");
+    assert_eq!(p.run(&["main.yu"], false).stdout, b"21\n");
+    assert!(p.files().is_empty());
+    assert_eq!(p.compare(&["main.yu"]).stdout, b"21\n");
+    let image = p.mark();
+    let time = modified(&image);
+    assert_eq!(p.compare(&["main.yu"]).stdout, b"21\n");
+    assert_eq!(modified(&image), time);
+    let mut bytes = fs::read(&image).unwrap();
+    let i = bytes.len() - 40;
+    bytes[i] ^= 1;
+    for broken in [&bytes[..], &bytes[..2]] {
+        fs::write(&image, broken).unwrap();
+        assert_eq!(p.compare(&["main.yu"]).stdout, b"21\n");
+        assert_ne!(fs::read(&image).unwrap(), broken);
+    }
+    p.write("inner/leaf.yu", "pub add x = x+30\n");
+    assert_eq!(p.compare(&["main.yu"]).stdout, b"31\n");
+}
+
+#[test]
+fn invocation_depth_and_initialization_are_fresh_after_a_hit() {
+    let p = Project::new(
+        r#"mod box:
+    pub seed = {say "open"; 1+2}
+my fib n = if n < 2: n else: fib(n-1)+fib(n-2)
+say: fib 10"#,
+    );
+    assert_eq!(p.compare(&["main.yu"]).stdout, b"open\n55\n");
+    let image = p.mark();
+    let time = modified(&image);
+    let shallow = p.compare(&["--depth", "4", "main.yu"]);
+    assert!(!shallow.status.success());
+    assert_eq!(shallow.stdout, b"open\n");
+    assert_eq!(p.compare(&["main.yu"]).stdout, b"open\n55\n");
+    assert_eq!(modified(&image), time);
+    assert!(p.compare(&["--print-roots", "main.yu"]).status.success());
+    assert_eq!(modified(&image), time);
+}
+
+#[test]
+fn deferred_diagnostics_and_host_actions_are_not_disk_images() {
+    let p = Project::new("say 41\nmy bad(x:int):int = x + false\n");
+    let bad = p.compare(&["main.yu"]);
+    assert_eq!(bad.stdout, b"41\n");
+    assert!(!bad.status.success());
+    p.write("main.yu", "mod box:\n    pub seed = 3\nsay (args::get())\n");
+    for arg in ["apple", "pear"] {
+        assert_eq!(
+            p.compare(&["main.yu", "--", arg]).stdout,
+            format!("[{arg}]\n").as_bytes()
+        );
+    }
+    assert!(p.files().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn changing_a_lexical_alias_rechecks_even_identical_files() {
+    use std::os::unix::fs::symlink;
+    let p = Project::new("use mod leaf::*\nsay: f 4\n");
+    let path = |name: &str| p.root.path().join(name);
+    let link = |from: &str, to: &str| symlink(from, path(to)).unwrap();
+    for name in ["one.yu", "two.yu"] {
+        p.write(name, "pub f x = x+2\n");
+    }
+    link("one.yu", "leaf.yu");
+    link("main.yu", "start.yu");
+    let run = || p.compare(&["start.yu"]);
+    assert_eq!(run().stdout, b"6\n");
+    let image = p.mark();
+    let time = modified(&image);
+    assert_eq!(run().stdout, b"6\n");
+    assert_eq!(modified(&image), time);
+    fs::remove_file(path("leaf.yu")).unwrap();
+    link("two.yu", "leaf.yu");
+    assert_eq!(run().stdout, b"6\n");
+    assert_ne!(modified(&image), time);
+    p.mark();
+    fs::rename(path("main.yu"), path("new.yu")).unwrap();
+    fs::remove_file(path("start.yu")).unwrap();
+    link("new.yu", "start.yu");
+    assert_eq!(run().stdout, b"6\n");
+    assert_ne!(modified(&image), time);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shared_store_falls_back_to_full_checking_without_replacing_the_entry() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = Project::new("use mod data::*\nsay: score 4\n");
+    p.write("data.yu", "pub score x = x+2\n");
+    let run = || p.compare(&["main.yu"]);
+    assert_eq!(run().stdout, b"6\n");
+    let image = p.mark();
+    let time = modified(&image);
+    let dir = image.parent().unwrap();
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o770)).unwrap();
+    p.write("data.yu", "pub score x = x+3\n");
+    assert_eq!(run().stdout, b"7\n");
+    assert_eq!(modified(&image), time);
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(run().stdout, b"7\n");
+    assert_ne!(modified(&image), time);
+}

@@ -50,7 +50,7 @@ pub struct Factory {
     pub normal: Instr,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, serde::Serialize)]
 pub enum Permission {
     Hidden,
     Glob,

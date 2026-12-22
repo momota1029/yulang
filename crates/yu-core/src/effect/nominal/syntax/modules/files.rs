@@ -6,16 +6,24 @@ use super::{Diagnostic, ModuleError, Path, PathBuf};
 pub(super) struct Directories {
     beside: PathBuf,
     below: Option<PathBuf>,
+    #[cfg(not(target_family = "wasm"))]
+    source: usize,
+    #[cfg(not(target_family = "wasm"))]
+    within: PathBuf,
 }
 
 impl Directories {
-    pub fn for_file(file: &Path) -> Option<Self> {
+    pub fn for_file(file: &Path, _source: usize) -> Option<Self> {
         let dir = file.parent()?;
         let below = file
             .file_stem()
             .filter(|stem| *stem != "mod")
             .map(|stem| dir.join(stem));
         Some(Self {
+            #[cfg(not(target_family = "wasm"))]
+            source: _source,
+            #[cfg(not(target_family = "wasm"))]
+            within: PathBuf::new(),
             beside: dir.into(),
             below,
         })
@@ -23,8 +31,22 @@ impl Directories {
 
     pub fn inline(&self, name: &str) -> Self {
         Self {
+            #[cfg(not(target_family = "wasm"))]
+            source: self.source,
+            #[cfg(not(target_family = "wasm"))]
+            within: self.within.join(name),
             beside: self.beside.join(name),
             below: self.below.as_ref().map(|p| p.join(name)),
+        }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(super) fn search(&self, name: &str, resolved: &Path) -> Search {
+        Search {
+            source: self.source,
+            within: self.within.clone(),
+            name: name.to_owned(),
+            resolved: resolved.to_owned(),
         }
     }
 
@@ -72,6 +94,37 @@ impl Directories {
             let [flat, nested] = forms(&self.beside);
             ModuleError::Missing(flat, nested)
         })
+    }
+}
+
+/// One successful disk lookup, in preorder. Slot zero is the entry,
+/// so the referring file has already been checked on replay. Derive
+/// the candidate directories from its current lexical path again.
+#[cfg(not(target_family = "wasm"))]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub(in super::super) struct Search {
+    source: usize,
+    within: PathBuf,
+    name: String,
+    resolved: PathBuf,
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl Search {
+    pub(in super::super) fn repeat(&self, files: &[PathBuf]) -> Option<PathBuf> {
+        use std::path::Component;
+        let mut folder = Directories::for_file(files.get(self.source)?, self.source)?;
+        for part in self.within.components() {
+            let Component::Normal(name) = part else {
+                return None;
+            };
+            folder = folder.inline(name.to_str()?);
+        }
+        if !matches!(Path::new(&self.name).file_name(), Some(name) if name == self.name.as_str()) {
+            return None;
+        }
+        let path = folder.select(&self.name, None, |_| {}).ok()?;
+        (path.canonicalize().ok()? == self.resolved).then_some(path)
     }
 }
 

@@ -6,6 +6,7 @@ use crate::recursive::branch::primitive::Op;
 use value::{V, dense::Array};
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) enum Builtin {
     Vector,
     Matrix,

@@ -5,12 +5,18 @@ use super::*;
 use std::rc::Rc;
 use syntax::surface::Surface;
 mod headers;
+#[cfg(not(target_family = "wasm"))]
+mod save;
 pub(super) use headers::Revision;
+#[cfg(not(target_family = "wasm"))]
+use save::Pending;
 
 #[derive(Default)]
 pub struct Session {
     pub(super) headers: Option<Revision>,
     files: Vec<Rc<Parsed>>,
+    #[cfg(not(target_family = "wasm"))]
+    pub(super) pending: Option<Box<Pending>>,
     #[cfg(test)]
     reused_files: usize,
 }
@@ -18,9 +24,25 @@ pub struct Session {
 impl Session {
     /// Check the current buffer against the saved versions of its imports.
     pub fn analyze(&mut self, path: &Path, text: Arc<str>) -> Analysis {
-        Prelude::standard()
-            .expect("standard prelude")
-            .analyze_with(path, text, None, Some(self))
+        Prelude::standard().expect("standard prelude").analyze_with(
+            path,
+            text,
+            None,
+            Some(self),
+            false,
+        )
+    }
+
+    /// Opening or saving a disk document may also produce a checked CLI
+    /// image. The buffer and its dependencies must still match on disk.
+    pub fn analyze_saved(&mut self, path: &Path, text: Arc<str>) -> Analysis {
+        Prelude::standard().expect("standard prelude").analyze_with(
+            path,
+            text,
+            None,
+            Some(self),
+            true,
+        )
     }
 }
 

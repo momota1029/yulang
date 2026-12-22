@@ -146,7 +146,7 @@ impl Prelude {
         text: Arc<str>,
         sources: Option<&HashMap<PathBuf, Arc<str>>>,
     ) -> Analysis {
-        self.analyze_with(path, text, sources, None)
+        self.analyze_with(path, text, sources, None, false)
     }
 
     fn analyze_with(
@@ -154,8 +154,13 @@ impl Prelude {
         path: &Path,
         text: Arc<str>,
         sources: Option<&HashMap<PathBuf, Arc<str>>>,
-        session: Option<&mut Session>,
+        mut session: Option<&mut Session>,
+        saved: bool,
     ) -> Analysis {
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(session) = &mut session {
+            session.pending = None;
+        }
         let mut reader = session::Reader::new(session.as_deref());
         let result = (|| {
             let previous = session.as_deref().and_then(|s| s.headers.as_ref());
@@ -165,20 +170,62 @@ impl Prelude {
                 .as_deref()
                 .and_then(|_| session::Revision::begin(previous, path, &surface, link.as_ref()?));
             let members = Members::inspect(&surface.root);
-            let compiled = self.compile_linked(
+            // Capture register decisions during this same analysis only
+            // for a saved revision. Completion and edits stay memory-only.
+            #[cfg(not(target_family = "wasm"))]
+            let share = session.is_some()
+                && sources.is_none()
+                && link
+                    .as_ref()
+                    .is_some_and(|l| l.disk_entry.is_some() && !l.uses_typeset())
+                && super::demand::whole(&surface);
+            #[cfg(not(target_family = "wasm"))]
+            let edited = (share && !saved && headers.is_some() && super::cache::enabled())
+                .then(|| surface.clone());
+            #[cfg(not(target_family = "wasm"))]
+            let request = if share && saved {
+                super::cache::Request::new(path, &text).filter(super::cache::Request::needs_image)
+            } else {
+                None
+            };
+            #[cfg(not(target_family = "wasm"))]
+            let mut image = None;
+            #[cfg(not(target_family = "wasm"))]
+            let target = request
+                .as_ref()
+                .map(|_| super::cps::Target::Prefer(&mut image));
+            #[cfg(target_family = "wasm")]
+            let target = {
+                let _ = saved;
+                None
+            };
+            let entry = super::Entry::new(Some(path), Some(&text));
+            let compiled = self.compile_body(
                 surface,
                 &link,
-                super::Entry::new(Some(path), Some(&text)),
+                &entry,
                 false,
-                Some(Inspection::Editor(&mut reader.index, &members)),
+                Some(Inspection::Editor(
+                    Some(&mut reader.index),
+                    &members,
+                    target,
+                )),
                 None,
                 headers.as_mut().map(|h| super::Reuse::Editor(&mut h.pass)),
             );
             members.publish(&mut reader.index);
-            compiled?;
-            if let Some(session) = session {
+            compiled.map_err(|e| entry.publish(e))?;
+            #[cfg(not(target_family = "wasm"))]
+            if let (Some(request), Some(link), Some(image)) = (request, link.as_ref(), image) {
+                let _ = request.publish(link, &image);
+            }
+            if let Some(session) = &mut session {
                 reader.commit(session, link.is_some());
                 session.headers = headers;
+                #[cfg(not(target_family = "wasm"))]
+                if let (Some(surface), Some(link)) = (edited, link) {
+                    session.remember(path, text.clone(), surface, link);
+                }
             }
             Ok(())
         })();

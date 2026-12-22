@@ -19,6 +19,8 @@ pub(super) type Sources = HashMap<PathBuf, std::sync::Arc<str>>;
 use files::Directories;
 
 pub(super) use files::ParsedFiles;
+#[cfg(not(target_family = "wasm"))]
+pub(super) use files::Search;
 
 pub(super) trait ChildParser {
     // Observe disk dependencies before selection, even for missing and
@@ -87,6 +89,10 @@ pub(super) struct Link {
     pub headers: Vec<Node>,
     pub preamble: Preamble,
     pub sources: Vec<(Node, super::SourceFile)>,
+    #[cfg(not(target_family = "wasm"))]
+    pub searches: Vec<Search>,
+    #[cfg(not(target_family = "wasm"))]
+    pub disk_entry: Option<PathBuf>,
     source_indices: HashMap<Node, usize>,
     owners: Vec<usize>,
     scopes: Vec<Scope>,
@@ -323,7 +329,7 @@ impl Link {
         };
         let mut pending = Vec::new();
         let mut active = HashSet::new();
-        let folder = path.and_then(Directories::for_file);
+        let folder = path.and_then(|p| Directories::for_file(p, 0));
         if let Some(file) = path.and_then(|p| {
             if sources.is_some() {
                 Some(p.to_owned())
@@ -331,6 +337,10 @@ impl Link {
                 p.canonicalize().ok()
             }
         }) {
+            #[cfg(not(target_family = "wasm"))]
+            if sources.is_none() {
+                link.disk_entry = Some(file.clone());
+            }
             active.insert(file);
         }
         let mut loader = Loader {
@@ -1489,7 +1499,11 @@ impl Loader<'_> {
             .source_indices
             .insert(root.clone(), self.link.sources.len());
         self.link.sources.push((root.clone(), original.clone()));
-        let dirs = Directories::for_file(&file);
+        #[cfg(not(target_family = "wasm"))]
+        if self.sources.is_none() {
+            self.link.searches.push(dir.search(name, &path));
+        }
+        let dirs = Directories::for_file(&file, self.link.sources.len());
         let child = self
             .collect(Some(id), &root, dirs.as_ref(), &source.sites)
             .map_err(locate)?;

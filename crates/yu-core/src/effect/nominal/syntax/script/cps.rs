@@ -12,7 +12,12 @@ use std::{collections::HashMap, sync::Arc};
 mod expression;
 mod handlers;
 mod program;
-pub use program::{Program, Report, RuntimeError};
+pub use program::{Report, RuntimeError};
+
+/// An immutable checked program. Only the compiler and its private
+/// local cache can construct the inner instruction tables.
+#[derive(Default)]
+pub struct Program(program::Program);
 #[doc(hidden)]
 pub mod visibility;
 

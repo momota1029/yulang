@@ -1,4 +1,6 @@
 //! Prepare the standard list lookup and native standard library syntax.
+#[path = "build/image.rs"]
+mod image;
 #[path = "build/index.rs"]
 mod index;
 #[path = "build/mark.rs"]
@@ -30,6 +32,9 @@ fn main() {
             .unwrap_or_default()
             .split(',')
             .any(|family| family == "wasm");
+        if native {
+            image::identify();
+        }
         mark::prepare(&out, &prelude, native);
     }
     std::fs::write(out.join("list_index.rs"), body).expect("write list index expression");

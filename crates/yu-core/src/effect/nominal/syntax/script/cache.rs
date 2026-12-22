@@ -1,0 +1,167 @@
+//! A generation contains one closed program. A hit replays the ordinary
+//! module selector for each occurrence in order. A search belongs to a
+//! parent whose entire text has already matched, starting at the entry.
+use super::cps;
+use crate::effect::nominal::syntax::modules::{Link, Search};
+use std::{
+    fs,
+    io::{self, Read},
+    path::{Path, PathBuf},
+};
+mod store;
+use store::Slot;
+
+pub(super) struct Request<'a> {
+    slot: Slot,
+    path: PathBuf,
+    text: &'a str,
+}
+
+// Check the private format and compiler identity before decoding even
+// the source manifest. In particular the bundled programs are versioned.
+const VERSION: &[u8] = concat!("YURUN02", env!("YULANG_IMAGE_BUILD")).as_bytes();
+const LIMIT: usize = 4 * 1024 * 1024;
+
+pub(super) fn enabled() -> bool {
+    std::env::var_os("YULANG_CACHE").is_none_or(|s| s != "off")
+}
+
+impl<'a> Request<'a> {
+    pub(super) fn new(path: &Path, text: &'a str) -> Option<Self> {
+        if text.len() > LIMIT || !enabled() {
+            return None;
+        }
+        let path = std::path::absolute(path).ok()?;
+        let slot = Slot::for_entry(&path)?;
+        Some(Self { slot, path, text })
+    }
+
+    pub(super) fn load(&self) -> Option<cps::Program> {
+        let body = self.slot.read()?;
+        cps::Program::decode(self.matching(&body)?)
+    }
+
+    fn matching<'b>(&self, body: &'b [u8]) -> Option<&'b [u8]> {
+        let (manifest, code): (Manifest<'_>, _) =
+            postcard::take_from_bytes(body.strip_prefix(VERSION)?).ok()?;
+        manifest.check(&self.path, self.text)?;
+        Some(code)
+    }
+
+    // The editor still builds its own index. Avoid requesting the
+    // register compiler for an unsaved or already published revision.
+    pub(super) fn needs_image(&self) -> bool {
+        saved(&self.path, self.text).is_some() && !self.published()
+    }
+
+    pub(super) fn published(&self) -> bool {
+        self.slot
+            .read()
+            .is_some_and(|b| self.matching(&b).is_some())
+    }
+
+    fn manifest<'b>(&'b self, link: &'b Link) -> Option<Manifest<'b>> {
+        if link.uses_typeset() || link.sources.len() != link.searches.len() {
+            return None;
+        }
+        let modules = link
+            .searches
+            .iter()
+            .zip(&link.sources)
+            .map(|(search, (_, file))| {
+                Some((
+                    search.clone(),
+                    std::path::absolute(file.as_os_str()).ok()?,
+                    file.text(),
+                ))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Manifest {
+            path: self.path.clone(),
+            resolved: link.disk_entry.clone()?,
+            text: self.text,
+            modules,
+        })
+    }
+
+    pub(super) fn current(&self, link: &Link) -> Option<()> {
+        saved(&self.path, self.text)?;
+        self.manifest(link)?.check(&self.path, self.text)
+    }
+
+    pub(super) fn publish(self, link: &Link, program: &cps::Program) -> Option<()> {
+        let manifest = self.manifest(link)?;
+        let mut body = Buffer(VERSION.to_vec());
+        postcard::to_io(&manifest, &mut body).ok()?;
+        program.encode(&mut body)?;
+        // Recheck the complete selection after checking. The editor
+        // receiving a save notification is insufficient evidence.
+        saved(&self.path, self.text)?;
+        manifest.check(&self.path, self.text)?;
+        self.slot.replace(&body.0)
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Manifest<'a> {
+    path: PathBuf,
+    resolved: PathBuf,
+    text: &'a str,
+    #[serde(borrow)]
+    modules: Vec<(Search, PathBuf, &'a str)>,
+}
+
+impl Manifest<'_> {
+    fn check(&self, entry: &Path, text: &str) -> Option<()> {
+        if self.path.as_os_str() != entry.as_os_str()
+            || self.text != text
+            || entry.canonicalize().ok()? != self.resolved
+        {
+            return None;
+        }
+        let mut files = vec![entry.to_owned()];
+        for (search, original, text) in &self.modules {
+            let path = search.repeat(&files)?;
+            if &path != original {
+                return None;
+            }
+            saved(&path, text)?;
+            files.push(path);
+        }
+        Some(())
+    }
+}
+
+fn saved(path: &Path, text: &str) -> Option<()> {
+    if !path.metadata().ok()?.is_file() {
+        return None;
+    }
+    let file = fs::File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(text.len());
+    file.take(text.len() as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes == text.as_bytes()).then_some(())
+}
+
+struct Buffer(Vec<u8>);
+
+impl io::Write for Buffer {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > LIMIT - self.0.len() {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

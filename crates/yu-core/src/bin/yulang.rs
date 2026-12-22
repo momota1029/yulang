@@ -15,7 +15,7 @@ use std::{
 };
 use yu_core::effect::nominal::syntax::{
     Cause, Prelude,
-    script::{Host, RunError, RunTarget, ScriptError},
+    script::{Host, RunError, RunInput, RunTarget, ScriptError},
 };
 
 fn type_origins(
@@ -280,7 +280,8 @@ fn run() -> Result<ExitCode, String> {
         }
         _ => return Err(usage.into()),
     };
-    let prelude = Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
+    let prelude_error = |e| format!("prelude: {e:?}");
+    let prelude = || Prelude::standard().map_err(prelude_error);
     let text: std::sync::Arc<str> = text.into();
     let diagnostic = |e: yu_core::effect::nominal::syntax::Diagnostic| {
         let entry = source;
@@ -316,19 +317,21 @@ fn run() -> Result<ExitCode, String> {
         })
     };
     if mode.as_deref() == Some("test") {
-        let suite = prelude
+        let suite = prelude()?
             .compile_tests_at(text.clone(), file)
             .map_err(diagnostic)?;
         return Ok(test(suite));
     }
     if mode.as_deref() == Some("check") {
         if !types {
-            prelude
+            prelude()?
                 .compile_at(text.clone(), file, false)
                 .map_err(diagnostic)?;
             return Ok(ExitCode::SUCCESS);
         }
-        let (_, report) = prelude.inspect_at(text.clone(), file).map_err(diagnostic)?;
+        let (_, report) = prelude()?
+            .inspect_at(text.clone(), file)
+            .map_err(diagnostic)?;
         let mut abbreviated = false;
         for (name, ty) in report {
             let ty = ty.as_deref().unwrap_or("…");
@@ -349,7 +352,7 @@ fn run() -> Result<ExitCode, String> {
         use std::io::Write;
         use yu_core::effect::nominal::syntax::script::cps::Error;
 
-        let program = prelude.compile_cps_program_at(text.clone(), file).map_err(|e| match e {
+        let program = prelude()?.compile_cps_program_at(text.clone(), file).map_err(|e| match e {
             Error::Script(d) => diagnostic(d),
             Error::OutsideSubset(d) => format!(
                 "{}:{:?}: outside the experimental CPS subset ({:?})\nhint: run without --experimental-cps",
@@ -370,8 +373,9 @@ fn run() -> Result<ExitCode, String> {
     let depth = depth.unwrap_or(65_536);
     let native_file = host == Host::Native && file.is_some();
     let registers = host == Host::Native && !print && output.is_none();
-    let result = prelude
-        .run_selected(text.clone(), file, native_file, registers, |target| {
+    let result = RunInput::standard(&text, file, native_file, registers)
+        .map_err(prelude_error)?
+        .execute(|target| {
             let mut out = io::stdout().lock();
             let (script, literals) = match target {
                 RunTarget::Registers(program) => {

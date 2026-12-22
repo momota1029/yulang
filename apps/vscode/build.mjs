@@ -15,9 +15,11 @@ if (!platform || !arch) throw Error("Unsupported extension target " + triple);
 const suffix = platform === "win32" ? ".exe" : "";
 const target = resolve(root, process.env.CARGO_TARGET_DIR || "target");
 const release = join(target, process.env.CARGO_BUILD_TARGET || "", "release");
-for (const args of [["-p","yu-core","--features","syntax,pdf","--example","yumark_canvas"],["-p","yulang-lsp"]]) {
-    execFileSync("cargo", ["build","--locked","--release",...args], {cwd:root,stdio:"inherit"});
-}
+// Build the server with the same core features as the release CLI.
+// Rebuilding only yulang-lsp here would give it a different image version.
+execFileSync("cargo", ["build","--locked","--release","-p","yu-core","-p","yulang-lsp",
+    "--features","yu-core/syntax,yu-core/pdf","--example","yumark_canvas","--bin","yulang-lsp"],
+    {cwd:root,stdio:"inherit"});
 
 rmSync("dist", {force:true,recursive:true});
 const roman = stageFonts("dist/fonts");

@@ -42,7 +42,7 @@ check_binary() {
   "$bin" check "$main" >/dev/null
   local lsp="$(dirname "$bin")/yulang-lsp"
   if [[ "$bin" == *.exe ]]; then lsp="$lsp.exe"; fi
-  (cd "$repo_root" && "$python_bin" -B scripts/lsp-smoke.py "$lsp")
+  (cd "$repo_root" && "$python_bin" -B scripts/lsp-smoke.py "$lsp" "$bin")
 }
 
 mkdir -p "$tmp/unpack"

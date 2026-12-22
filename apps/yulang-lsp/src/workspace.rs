@@ -147,8 +147,14 @@ impl Workspace {
                 if parent != &uri && doc.analysis.depends_on_disk_path(&path) {
                     doc.analysis = doc
                         .session
-                        .analyze(&doc.analysis.files[0].path, doc.source.clone());
+                        .analyze_saved(&doc.analysis.files[0].path, doc.source.clone());
                 }
+            }
+            #[cfg(not(target_family = "wasm"))]
+            if let Some(doc) = self.open.get_mut(&uri)
+                && doc.session.save_current(&path, &source)
+            {
+                return self.diagnostics(None);
             }
         }
         let attachment = attached.is_some();
@@ -158,7 +164,12 @@ impl Workspace {
             }
             _ => Session::default(),
         };
-        let analysis = attached.unwrap_or_else(|| session.analyze(&path, source.clone()));
+        let analysis = attached.unwrap_or_else(|| match method {
+            "textDocument/didOpen" | "textDocument/didSave" => {
+                session.analyze_saved(&path, source.clone())
+            }
+            _ => session.analyze(&path, source.clone()),
+        });
         self.open.insert(
             uri,
             Document {

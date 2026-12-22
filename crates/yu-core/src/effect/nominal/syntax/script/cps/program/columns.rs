@@ -4,6 +4,7 @@
 use super::*;
 use smallvec::{SmallVec, smallvec};
 
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) struct Plan {
     pub sequence: Src,
     pub position: u32,
@@ -16,6 +17,7 @@ pub(super) struct Plan {
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) enum Destination {
     Map(u32),
     Fold(u32),
@@ -23,12 +25,14 @@ pub(super) enum Destination {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) enum Input {
     Column(usize),
     Uniform(Src),
     Acc,
 }
 
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) struct Op(pub Arithmetic, pub Input, pub Input);
 
 #[derive(Clone, Copy)]

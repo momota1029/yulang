@@ -25,7 +25,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 let mobile = fields.iter().any(V::mobile);
                 Ok(V::Struct(
                     Rc::new(value::Instance {
-                        layout: layout.clone(),
+                        layout: self.p.layouts[*layout].clone(),
                         fields,
                     }),
                     mobile,

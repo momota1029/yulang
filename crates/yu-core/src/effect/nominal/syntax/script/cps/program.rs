@@ -5,12 +5,16 @@ use super::super::{Host, RunError, effects::Catalog, host};
 use super::{Check, Facts, Link, Node, Prelude, Source};
 use crate::recursive::branch::{Arithmetic, Union, Value, format::Format};
 use crate::{effect::call::Permission, interval::Base};
+#[cfg(not(target_family = "wasm"))]
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 mod builtin;
 use builtin::Builtin;
 mod columns;
 mod compile;
+#[cfg(not(target_family = "wasm"))]
+mod image;
 mod linear;
 mod machine;
 mod real;
@@ -20,14 +24,17 @@ mod value;
 /// Owned code and constants, with no stack, handler or host state. Safe
 /// to run more than once with different arguments or depth budgets.
 #[derive(Default)]
-pub struct Program {
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
+pub(super) struct Program {
     code: Vec<Instr>,
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     rules: Vec<Arc<crate::recursive::branch::recognizer::Rule>>,
     bytes: Option<Arc<Structure>>,
     conversions: Vec<Shape>,
     widths: Vec<Width>,
     initial: Vec<Option<Shape>>,
     ports: Vec<Port>,
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     terminals: terminal::Table,
     plans: Vec<columns::Plan>,
     transfers: Vec<linear::Transfer>,
@@ -40,6 +47,9 @@ pub struct Program {
     handlers: Vec<Handler>,
     operands: Vec<Src>,
     formats: Vec<Format>,
+    // Separate layout identities survive different construction sites
+    // and round trips. Equality of instances observes Arc identity.
+    layouts: Vec<Arc<Structure>>,
     products: Vec<Product>,
     tags: Vec<Arc<Tag>>,
     cases: Vec<TagCase>,
@@ -48,7 +58,7 @@ pub struct Program {
     projections: Vec<Projection>,
 }
 
-impl Program {
+impl super::Program {
     pub(super) fn compile(
         lib: &Prelude,
         root: &Node,
@@ -56,12 +66,12 @@ impl Program {
         facts: &Facts,
         catalog: Option<&Catalog>,
     ) -> Check<Self> {
-        compile::script(lib, root, source, facts, catalog)
+        compile::script(lib, root, source, facts, catalog).map(Self)
     }
 
     /// Execute from a fresh root without evaluating a reference Script.
     pub fn run(&self, depth: usize) -> Result<Vec<u8>, RuntimeError> {
-        machine::execute::<false>(self, depth, &mut Report::default(), None)
+        machine::execute::<false>(&self.0, depth, &mut Report::default(), None)
     }
 
     /// Commit individual writes for ordinary entry execution. A broken
@@ -84,20 +94,24 @@ impl Program {
         args: &[String],
     ) -> Result<(), RunError> {
         let mut invocation = terminal::Invocation::new(out, host, args);
-        let result =
-            machine::execute::<false>(self, depth, &mut Report::default(), Some(&mut invocation));
+        let result = machine::execute::<false>(
+            &self.0,
+            depth,
+            &mut Report::default(),
+            Some(&mut invocation),
+        );
         invocation.finish(result)
     }
 
     /// Collect counters separately so normal dispatch does not update them.
     pub fn observe(&self, depth: usize) -> Result<(Vec<u8>, Report), RuntimeError> {
         let mut report = Report::default();
-        let bytes = machine::execute::<true>(self, depth, &mut report, None)?;
+        let bytes = machine::execute::<true>(&self.0, depth, &mut report, None)?;
         Ok((bytes, report))
     }
 
     pub fn instructions(&self) -> usize {
-        self.code.len()
+        self.0.code.len()
     }
 }
 
@@ -180,6 +194,7 @@ type Run<T> = Result<T, RuntimeError>;
 use RuntimeError::Invalid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 enum Src {
     Local(u32),
     // The remaining instructions on this path cannot read this slot.
@@ -203,11 +218,13 @@ enum Src {
 // Arguments and captures use one flat pool. It contains references to
 // already evaluated values and no computations with hidden effects.
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 struct Args {
     first: u32,
     count: u32,
 }
 
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 struct Width {
     owner: Src,
     inputs: Args,
@@ -223,6 +240,7 @@ impl Args {
 }
 
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 enum Entry {
     Code,
     Primitive(Builtin),
@@ -233,6 +251,7 @@ enum Entry {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 enum Edge {
     #[default]
     Ordinary,
@@ -249,6 +268,7 @@ struct CallMode {
 }
 
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 enum Depth {
     // Each recursive scalar entry, including tail calls.
     Closed,
@@ -263,6 +283,7 @@ enum Depth {
 }
 
 #[derive(Debug)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 struct Function {
     pc: usize,
     arity: usize,
@@ -271,6 +292,7 @@ struct Function {
     charged: bool,
     strict: Option<u32>,
     numeric: bool,
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     real: std::sync::OnceLock<Option<Box<real::Plan>>>,
     group: usize,
     depth: Depth,
@@ -322,6 +344,7 @@ impl Function {
 }
 
 #[derive(Debug, Default)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 struct Handler {
     owner: Option<usize>,
     arms: Vec<Arm>,
@@ -329,6 +352,7 @@ struct Handler {
 }
 
 #[derive(Debug)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 struct Arm {
     operation: usize,
     pc: usize,
@@ -336,10 +360,12 @@ struct Arm {
     transfer: Option<u32>,
 }
 
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 struct TagComparison {
     function: u32,
     fields: Box<[Arc<str>]>,
 }
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 struct Tag {
     comparison: Option<Box<TagComparison>>,
     named: Box<[(Arc<str>, Option<usize>)]>,
@@ -349,6 +375,7 @@ struct Tag {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) enum Shape {
     Record(Arc<[Field]>),
     Variant(Arc<[(Arc<str>, Shape)]>),
@@ -362,6 +389,7 @@ pub(super) enum Shape {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) struct Field {
     name: Arc<str>,
     optional: bool,
@@ -369,16 +397,19 @@ pub(super) struct Field {
 }
 
 #[derive(Default)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 struct Port {
     argument: Option<Shape>,
     reply: Option<Shape>,
 }
 
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 enum PathItem {
     Key(Arc<str>),
     Index(Src),
 }
 
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 struct Structure {
     name: Arc<str>,
     keys: Vec<Arc<str>>,
@@ -398,14 +429,16 @@ impl Structure {
     }
 }
 
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 enum Product {
     Text(Args),
-    Struct(Arc<Structure>, Args),
+    Struct(usize, Args),
     Tuple(Args),
     List(Vec<(Src, bool)>),
     Record(Vec<(Option<Arc<str>>, Src)>),
 }
 
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 enum Projection {
     IsRecord,
     Item(usize),
@@ -416,6 +449,7 @@ enum Projection {
     Length,
 }
 
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 struct TagCase {
     name: Arc<str>,
     payload: Option<u32>,
@@ -425,6 +459,7 @@ struct TagCase {
 // An instruction either produces a value in its destination, transfers
 // control to another statement, or enters a function / delimited action.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 enum Instr {
     Copy(u32, Src),
     Publish(u32, Src),

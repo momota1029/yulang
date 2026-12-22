@@ -10,7 +10,7 @@ use rustc_hash::FxHashSet;
 #[derive(Default)]
 pub(super) struct Members {
     pub(super) entries: FxHashMap<Node, u32>,
-    pub(super) empty: FxHashMap<u32, Arc<Structure>>,
+    pub(super) empty: FxHashMap<u32, usize>,
     arithmetic: FxHashMap<crate::effect::nominal::syntax::script::Arithmetic, u32>,
     keys: FxHashMap<String, u32>,
     applied: FxHashSet<Node>,
@@ -73,10 +73,17 @@ impl<'a> Compiler<'a> {
         structure.traversal = traversal;
         Ok(Arc::new(structure))
     }
+    pub(super) fn product_layout(&mut self, layout: Arc<Structure>) -> usize {
+        let index = self.p.layouts.len();
+        self.p.layouts.push(layout);
+        index
+    }
+
     pub(super) fn structure(&mut self, n: &Node, name: &str) -> Check<u32> {
         let facts = self.facts;
         let shape = facts.shapes.get(name).ok_or_else(|| unsupported(n))?;
-        let structure = self.layout(n, name)?;
+        let layout = self.layout(n, name)?;
+        let structure = self.product_layout(layout);
         let arity = if shape.positional {
             shape.ordered.len()
         } else {
@@ -91,7 +98,7 @@ impl<'a> Compiler<'a> {
         // The constructor's domain, like a record pattern, disambiguates.
         if !shape.positional {
             if shape.ordered.is_empty() {
-                self.members.empty.insert(id, structure.clone());
+                self.members.empty.insert(id, structure);
             }
             self.p.functions[id as usize].records = 1;
         }
