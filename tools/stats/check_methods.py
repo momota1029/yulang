@@ -767,6 +767,21 @@ my training_mean x labels (test: list (list float)) = test.map: \_ -> mean label
 """
     batches.append((setup, checks))
 
+    checks = []
+    compare("endogenous", "iv_first_stage", "controls", "instruments")
+    compare("endogenous", "iv_fit", "controls", "instruments y", apply=".summary")
+    compare("endogenous", "anderson_rubin_test", "[1] controls", "instruments y")
+    compare("x", "iv_simple", "", "z y", apply=".summary")
+    setup = r"""
+my x = [1,3,2,5,6,8,8,10]
+my y = [2,6,3,6,8,12,16,12]
+my z = [0,1,2,3,4,5,6,7]
+my instruments = [[0,0],[1,0],[2,1],[3,0],[4,2],[5,1],[6,0],[7,1]]
+my endogenous = x.map: \v -> [v]
+my controls = [[2],[3],[0],[1],[2],[4],[1],[2]]
+"""
+    batches.append((setup, checks))
+
     return batches
 
 

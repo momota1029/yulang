@@ -1,0 +1,147 @@
+// Linear IV models. Supply the included exogenous regressors (controls),
+// endogenous regressors and excluded instruments as three separate blocks.
+// Each equation adds its own intercept.
+use std::stats::*
+use std::stats::anova::*
+use std::stats::diagnostics::*
+use std::stats::dist::*
+use std::stats::estimates::*
+use std::stats::matrix::{*, difference, inner}
+use std::stats::metrics::*
+use std::stats::model::{*, standard_errors, predict_row}
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+use std::stats::prediction::*
+use std::stats::report::*
+
+my empty: list (list float) = []
+
+// bind_features requires both blocks to be nonempty. A model with no
+// controls has one empty list per observation in the left block instead.
+my append_block(controls: list (list float), block: list (list float)) =
+    my n = same_length controls block
+    my row a i = a+[controls[i]+block[i]]
+    (0..<n).fold empty row
+
+my ss(xs: list float) = inner xs xs
+
+pub iv_first_stage(controls: list (list float), endogenous: list (list float), instruments: list (list float)) =
+    my (n,q) = matrix_dimensions instruments
+    my (m,k) = matrix_dimensions endogenous
+    if not (m == n): builtin::abort "stats: different numbers of rows"
+    my design = append_block controls instruments
+    my df = n-builtin::length(design[0])-1
+    my stage (coefficients,projections,errors,partial,fs,ps) response =
+        my small = lm controls response
+        my full = lm design response
+        my gain = ss: difference full.fitted small.fitted
+        my residual = ss full.residuals
+        my total = positive: gain+residual
+        my ratio = gain/total
+        my statistic = if residual == 0.0: 1.0/0.0 else: (gain/residual)*(1.0*df/q)
+        my p = if finite statistic: sf (1.0*q) (1.0*df) statistic else: 0.0
+        (coefficients+[full.coefficients],projections+[full.fitted],errors+[full.residuals],
+         partial+[ratio],fs+[statistic],ps+[p])
+    my columns = transpose endogenous
+    my (b,projections,errors,partial,fs,ps) = columns.fold (empty,empty,empty,[],[],[]) stage
+    {coefficients:b, fitted:transpose projections, residuals:transpose errors,
+     partial_r_squared:partial, statistic:fs, p_value:ps, df1:q, df2:df}
+
+pub struct iv_model {
+    n:int, df:int, coefficients:list float, stderr:list float, sigma:float,
+    beta:list float, origin:list float, scale:list float, base:float, r:list (list float),
+    observed:list float, fitted:list float, residuals:list float, projected_fitted:list float,
+    controls:list (list float), endogenous:list (list float), instruments:list (list float),
+    projected_rows:list (list float), first_residuals:list (list float),
+    first_coefficients:list (list float), partial_r_squared:list float, first_f:list float,
+    first_p:list float, first_df:int
+} with:
+    impl Predictor:
+        pub m.predict_one row = predict_row (linear_part m) row
+    impl CoefficientModel:
+        pub m.coefficient_count = builtin::length m.coefficients
+        pub m.coefficient_value j = m.coefficients[j]
+        pub m.coefficient_error j = m.stderr[j]
+    impl FittedValues:
+        pub m.fitted_count = m.n
+        pub m.observed_value j = m.observed[j]
+        pub m.fitted_value j = m.fitted[j]
+    pub m.summary =
+        {n:m.n, df:m.df, sigma:m.sigma, coefficients:m.coefficients, stderr:m.stderr,
+         partial_r_squared:m.partial_r_squared, first_f:m.first_f, first_p:m.first_p}
+    pub m.predict rows = predict_rows m rows
+    pub m.vcov = iv_vcov m
+    pub m.hc0 = iv_hc0 m
+    pub m.hc1 = iv_hc1 m
+    pub m.cluster_covariance keys = iv_cluster keys m
+    pub m.hac lag = iv_hac lag m
+    pub m.table level = student_table level (1.0*m.df) m
+    pub m.robust_report level = iv_robust_table level m
+    pub m.sargan = sargan_test m
+    pub m.wu_hausman = wu_hausman_test m
+    pub m.anderson_rubin null = anderson_rubin_test null m.controls m.endogenous m.instruments m.observed
+
+pub iv_fit(controls: list (list float), endogenous: list (list float), instruments: list (list float), y: list float) =
+    my n = same_length controls y
+    my (_,k) = matrix_dimensions endogenous
+    my (_,q) = matrix_dimensions instruments
+    if q < k: builtin::abort "stats: fewer instruments than endogenous columns"
+    my first = iv_first_stage controls endogenous instruments
+    for r2 in first.partial_r_squared:
+        if not (r2 > 1.0e-24): builtin::abort "stats: no first-stage variation"
+    my projected = append_block controls first.fitted
+    my stage = lm projected y
+    // Structural residuals use the observed regressors, not their
+    // first-stage projections. Reuse the second-stage QR for the bread.
+    my fitted = predict stage (append_block controls endogenous)
+    my errors = residuals y fitted
+    my sigma = root: ss(errors)/stage.df
+    my se = standard_errors stage.r stage.origin stage.scale sigma
+    iv_model {n:n, df:stage.df, coefficients:stage.coefficients, stderr:se, sigma:sigma,
+              beta:stage.beta, origin:stage.origin, scale:stage.scale, base:stage.base, r:stage.r,
+              observed:y, fitted:fitted, residuals:errors, projected_fitted:stage.fitted,
+              controls:controls, endogenous:endogenous, instruments:instruments,
+              projected_rows:projected, first_residuals:first.residuals,
+              first_coefficients:first.coefficients, partial_r_squared:first.partial_r_squared,
+              first_f:first.statistic, first_p:first.p_value, first_df:first.df2}
+
+pub iv_simple(x: list float, z: list float, y: list float) =
+    my controls: list (list float) = x.map: \_ -> []
+    my row v = [v]
+    iv_fit controls (x.map row) (z.map row) y
+
+my linear_part(m: iv_model) =
+    {beta:m.beta, origin:m.origin, scale:m.scale, base:m.base}
+
+// The projection determines the estimating equation. Its score is the
+// projected regressor times the structural residual.
+my equation(m: iv_model) =
+    {beta:m.beta, origin:m.origin, scale:m.scale, base:m.base, r:m.r, df:m.df, sigma:m.sigma,
+     coefficients:m.coefficients, weights:m.observed.map (\_ -> 1.0),
+     fitted:m.projected_fitted, residuals:m.residuals}
+
+pub iv_vcov(m: iv_model) = vcov (equation m)
+pub iv_hac lag (m: iv_model) = hac_vcov lag (equation m) m.projected_rows
+pub iv_hc0 m = iv_hac 0 m
+pub iv_hc1(m: iv_model) =
+    my adjust row = row.map: \v -> v*(1.0*m.n/m.df)
+    (iv_hc0 m).map adjust
+pub iv_cluster keys (m: iv_model) = cluster_vcov keys (equation m) m.projected_rows
+pub iv_robust_table level (m: iv_model) = covariance_table level m.df (equation m) (iv_hc1 m)
+
+pub sargan_test(m: iv_model) =
+    my df = builtin::length(m.instruments[0])-builtin::length(m.endogenous[0])
+    if df < 1: builtin::abort "stats: Sargan needs overidentification"
+    my fit = lm (append_block m.controls m.instruments) m.residuals
+    my statistic = m.n*ss(fit.fitted)/positive(ss m.residuals)
+    {statistic:statistic, df:df, p_value:schisq (1.0*df) statistic}
+
+pub wu_hausman_test(m: iv_model) =
+    my actual = append_block m.controls m.endogenous
+    nested_f_test actual m.first_residuals m.observed
+
+// Test all endogenous slopes jointly, leaving the controls unrestricted.
+// This reduced-form test does not require fitting the second stage.
+pub anderson_rubin_test null controls endogenous instruments y =
+    my adjusted = difference y (matvec endogenous null)
+    nested_f_test controls instruments adjusted

@@ -27,6 +27,7 @@ use std::stats::glm::*
 use std::stats::gof::*
 use std::stats::group::*
 use std::stats::infer::{*, validate_trials}
+use std::stats::iv::*
 use std::stats::kalman::*
 use std::stats::learners::*
 use std::stats::matrix::*
@@ -862,3 +863,12 @@ pub role TreatmentAnalysis 'data:
     pub data.repeated_did post y = repeated_did data post y
 
 impl TreatmentAnalysis 'data
+
+pub role InstrumentalRegression 'data:
+    pub data.iv_first_stage controls instruments = iv_first_stage controls data instruments
+    pub data.iv_fit controls instruments y = iv_fit controls data instruments y
+    pub data.iv_simple z y = iv_simple data z y
+    pub data.anderson_rubin_test null controls instruments y =
+        anderson_rubin_test null controls data instruments y
+
+impl InstrumentalRegression 'data

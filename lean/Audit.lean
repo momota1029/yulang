@@ -2938,6 +2938,12 @@ run_cmd do
 #print axioms Yulang.Statistics.Causal.overlapMass
 #print axioms Yulang.Statistics.Causal.additiveTrends
 #print axioms Yulang.Statistics.Causal.exchangeAxes
+#print axioms Yulang.Statistics.Iv.structuralCorrection
+#print axioms Yulang.Statistics.Iv.orthogonalMoment
+#print axioms Yulang.Statistics.Iv.identifiedRatio
+#print axioms Yulang.Statistics.Iv.nullResponse
+#print axioms Yulang.Statistics.Iv.firstStagePartition
+#print axioms Yulang.Statistics.Iv.sandwichEntry
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

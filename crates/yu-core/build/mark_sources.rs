@@ -48,6 +48,7 @@ scripts! {
     StatsGof => "stats/gof.yu",
     StatsGroup => "stats/group.yu",
     StatsInfer => "stats/infer.yu",
+    StatsIv => "stats/iv.yu",
     StatsKalman => "stats/kalman.yu",
     StatsLaws => "stats/laws.yu",
     StatsLearners => "stats/learners.yu",

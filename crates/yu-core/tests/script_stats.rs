@@ -42,6 +42,8 @@ mod fitting;
 mod glm;
 #[path = "script_stats/gof.rs"]
 mod gof;
+#[path = "script_stats/iv.rs"]
+mod iv;
 #[path = "script_stats/kalman.rs"]
 mod kalman;
 #[path = "script_stats/laws.rs"]
