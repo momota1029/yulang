@@ -125,7 +125,7 @@ my data = if web or builtin::length args < 2: [] else: case args:
             else: values
     _ -> []
 // Resolve offsets once, independent of how many formulas use the same face.
-struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,tex:bool}
+struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,tex:bool,alphabet:str}
 my offsets(i: int) = {
     if i == builtin::length data: []
     else:
@@ -135,11 +135,11 @@ my offsets(i: int) = {
         [i] + offsets end
 }
 my starts = offsets 0
-my measured_face(slot: int, body: int, roman: int, pt: int, design: int, tex: bool) = {
+my measured_face(slot: int, body: int, roman: int, pt: int, design: int, tex: bool, alphabet: str) = {
     if slot < 0 or not (slot < builtin::length starts): builtin::abort "unknown math font"
-    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,tex:tex}
+    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,tex:tex,alphabet:alphabet}
 }
-my math_face(slot: int, body: int, roman: int, pt: int, tex: bool) = measured_face slot body roman pt pt tex
+my math_face(slot: int, body: int, roman: int, pt: int, tex: bool) = measured_face slot body roman pt pt tex ""
 my face slot = math_face slot 0 0 standard.size false
 my maximum(a: int, b: int) = if a > b: a else: b
 my half(n: int) = std::int::div n 2
@@ -377,7 +377,7 @@ my kern(f: metrics, base: edge, script: edge, upper) = {
 my scripts(f: metrics, size, small, display, tight, italic, a: box, sub: box, sup: box) = {
     my both = sub.id > (-1) and sup.id > (-1)
     my shift = metric f size: if tight: 25 else: 8
-    my tall = a.slot < 0 or a.up + a.down > scaled size 1100
+    my tall = a.slot == (-1) or a.up + a.down > scaled size 1100
     // TeX's make_scripts uses the symbol font's sup1, sup2, sup3,
     // sub1 and sub2. A single character has no nucleus box to drop.
     my rise = if f.tex:
@@ -687,7 +687,10 @@ my tex_quad(pt: int) =
 my math_gap(f: metrics, level: int, left, right) =
     // A matched (...) is reduced as one row. On its left it still
     // behaves like an opening delimiter, notably after a named operator.
-    my gap = if f.tex and left == "op" and right == "paired": 0 else: atom_gap level left right
+    my gap = if f.tex and left == "op" and right == "paired": 0
+        else if level < 2 and left == "inner" and (right == "punct" or right == "open" or right == "ord" or right == "inner"): 167
+        else if level < 2 and right == "inner" and (left == "ord" or left == "close"): 167
+        else: atom_gap level left right
     if f.tex and gap > 0 and f.design < 9500: scaled (tex_quad f.design) gap
     else: gap
 // fontmath.ltx builds these relations from two pieces with a -3mu join.
@@ -744,7 +747,7 @@ my limits(f: metrics, size, italic, a: box, sub: box, sup: box) = {
 my attach(f: metrics, p: frame, sub: box, sup: box) = {
     my size = em_at f p.level
     my slot = p.a.slot
-    my italic = if slot < 0: 0
+    my italic = if slot < 0: maximum 0 ((-2)-slot)
         else if f.tex and p.mark == "∫" and p.level == 0: scaled size 444
         else: signed size data[f.offset+glyph_index(f,slot)+3]
     if p.level == 0 and p.atom == "limits": limits f size italic p.a sub sup
@@ -959,16 +962,18 @@ my tex_op(f: metrics, size, level, text, op_box: box) =
 // A prose family (italic or sans) can enclose a literal in a formula.
 // Only use an optical face when the host could shape this exact string.
 // Older bundles and Japanese text keep the original measured body face.
+my optical_design(pt: int) =
+    if pt < 7500: "7"
+    else if pt < 8500: "8"
+    else if pt < 9500: "9"
+    else if pt < 11500: "10"
+    else: "12"
 my literal_box(f: metrics, level, text: str) =
     my size = em_at f level
     my extra = if f.tex and (f.body == 2 or f.body == 10):
         my pt = tex_points f.design: maximum 0 (level-1)
         my name = if f.body == 10: (if pt < 9500: "ss9" else: "ss10")
-            else if pt < 7500: "ti7"
-            else if pt < 8500: "ti8"
-            else if pt < 9500: "ti9"
-            else if pt < 11500: "ti10"
-            else: "ti12"
+            else: "ti" + optical_design pt
         locate_text (name + ":" + text) 0: builtin::length text_pool
     else: ""
     if not (extra == ""): measured_text size extra
@@ -980,15 +985,37 @@ my operator_box(f: metrics, level, text: str) =
     else:
         my extra = if f.tex:
             my pt = tex_points f.design: maximum 0 (level-1)
-            my name = if pt < 7500: "rm7"
-                else if pt < 8500: "rm8"
-                else if pt < 9500: "rm9"
-                else if pt < 11500: "rm10"
-                else: "rm12"
+            my name = "rm" + optical_design pt
             locate_text (name + ":" + text) 0: builtin::length text_pool
         else: ""
         if not (extra == ""): measured_text size extra
         else: text_box (if f.tex and f.roman > 1: 0 else: f.roman) size text
+// A measured variable is a single character, not a composite box (-1).
+// Slots below -1 carry the italic correction that TeX cancels for a
+// subscript; the actual text run is referenced by the drawing command.
+my variable_box(size: int, entry: str, lua: bool) =
+    case entry.split " ":
+        [slot,w,h,d,italic] ->
+            my extra = if lua: scaled size number(italic) else: 0
+            my id = drawing::store: "mtext " + slot + " " + size.show
+            box {id:id,width:scaled size number(w)+extra,up:scaled size number(h),down:scaled size number(d),slot:(-2)-extra}
+        _ -> builtin::abort "invalid variable metrics"
+// LaTeX's horizontal ellipsis is an inner group with three punctuation
+// atoms. The thin spaces scale with style rather than the font's U+2026.
+my tex_token(f: metrics, level, tag: str, text: str) =
+    if text == "…":
+        my dot = token f level "mo" "."
+        my gap = math_gap f level "punct" "ord"
+        beside (beside dot gap dot) gap dot
+    else:
+        my entry = if not (f.alphabet == "") and tag == "mi" and text.len == 1:
+            my pt = tex_points f.design: maximum 0 (level-1)
+            my serif = f.alphabet == "ipa-serifmath" or f.alphabet == "ja-latin-serifmath"
+            my design = if serif: optical_design pt else: ""
+            locate_text ("mi" + design + ":" + text) 0: builtin::length text_pool
+        else: ""
+        my lua = f.alphabet == "ja-latin-sansmath" or f.alphabet == "ja-latin-serifmath"
+        if entry == "": token f level tag text else: variable_box (em_at f level) entry lua
 my open_tag(f: metrics, level, tight, tag: str, text: str) = {
     my size = em_at f level
     my p = start tag level tight
@@ -997,7 +1024,8 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
         frame {tag:tag,level:level,tight:tight,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
     else if tag == "mi" or tag == "mn" or tag == "mo":
         if text.len == 0: builtin::abort: "empty " + tag
-        my atom = if f.tex and not (tag == "mn"): tex_atom text else if tag == "mo": atom_class text else: "ord"
+        my atom = if f.tex and text == "…": "inner"
+            else if f.tex and not (tag == "mn"): tex_atom text else if tag == "mo": atom_class text else: "ord"
         my op = atom == "op" or atom == "limits"
         my leaf = if op:
             my i = find_slot text
@@ -1006,6 +1034,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
             my slot = if level == 0: variant f size i large else: i
             tex_op f size level text: recenter(metric f size 0, glyph f size slot)
         else if f.tex and atom == "rel": tex_relation f level tag text
+        else if f.tex: tex_token f level tag text
         else: token f level tag text
         frame {tag:tag,level:level,tight:tight,a:leaf,b:empty,c:empty,atom:atom,mark:text,cols:0,rows:0}
     else:
@@ -1396,15 +1425,15 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
 // Only the code is shared. Each request runs under the current drawing
 // handler and allocates its own nodes, including for identical formulas.
 act math_job:
-    our shape: (int,int,int,int,int,int,str,bool,int,bool,int) -> (int,int,int,int,int,str)
+    our shape: (int,int,int,int,int,int,str,bool,int,bool,int,str) -> (int,int,int,int,int,str)
 my compose_math(a: [math_job] _) = catch a:
-    math_job::shape (slot,offset,body,roman,pt,level,source,wrap,height,tex,design), k ->
-        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,tex:tex}
+    math_job::shape (slot,offset,body,roman,pt,level,source,wrap,height,tex,design,alphabet), k ->
+        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,tex:tex,alphabet:alphabet}
         my (b,parts) = math_parts(f, level, math {mathml:source,}, wrap, height)
         compose_math:k (b.id,b.width,b.up,b.down,b.slot,parts)
     v -> v
 my request_math(f: metrics, level, source, wrap, height) = {
-    my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height,f.tex,f.design)
+    my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height,f.tex,f.design,f.alphabet)
     (box {id:id,width:w,up:u,down:d,slot:slot},parts)
 }
 my typeset_math(f: metrics, level, m: math) = {
@@ -2202,8 +2231,8 @@ my inner_alignment(lines: list equation_row) =
         my named = not (line.name == "" and line.custom == "")
         if not (line.aside == "") or (i+1 < builtin::length lines and named): &plain = false
     $plain
-my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing: math_spacing, design: int, sites: list str) = {
-    my make() = measured_face slot body roman pt design: design > 0
+my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing: math_spacing, design: int, sites: list str, alphabet: str) = {
+    my make() = measured_face slot body roman pt design (design > 0) alphabet
     my suffix = " columnspacing='0em' columnalign='right left'><mtr>"
     my (table,before,raw) = builtin::str_partition source suffix
     // A centered gather cell is an independent one-cell row in both backends.
@@ -2286,9 +2315,9 @@ my key(t: citation) = {
     if space or t.family == "": builtin::abort "invalid reference family"
     field: t.family + " " + t.name
 }
-my write_inline(font: style, body: int, source: str, scale: int, optical: int) = {
+my write_inline(font: style, body: int, source: str, scale: int, optical: int, alphabet: str) = {
     my pt = font.size * maximum 1 scale
-    my f = measured_face font.formula body font.fonts.regular pt (font.size*optical): scale > 0
+    my f = measured_face font.formula body font.fonts.regular pt (font.size*optical) (scale > 0) alphabet
     my (b,parts) = request_math f 1 source f.tex 0
     if parts == "": print_job::line: "inline " + dimensions b
     else: print_job::line: "inline wrap 0 " + dimensions b + " " + parts
@@ -2322,9 +2351,15 @@ my scale_value(tag: str, key: str, default_value: int) =
     else: default_value
 my design_scale(tag: str) =
     my real = scale_value tag " design_scale=" 1000
-    (real, scale_value tag " optical=" real)
-my write_part(english: bool, leading: int, body_em: int, part: span, scales: (int,int)) = {
-    my (scale,optical) = scales
+    my alphabet = case tag.split " ":
+        ["slide-v1",face,.._] ->
+            if face == "ipa-sansmath" or face == "ja-latin-sansmath": face
+            else if face == "ipa-serifmath" or face == "ja-latin-serifmath": face
+            else: ""
+        _ -> ""
+    (real, scale_value tag " optical=" real, alphabet)
+my write_part(english: bool, leading: int, body_em: int, part: span, scales: (int,int,str)) = {
+    my (scale,optical,alphabet) = scales
     my font = part.font
     my tex = scale > 0
     write_ink font
@@ -2399,8 +2434,8 @@ my write_part(english: bool, leading: int, body_em: int, part: span, scales: (in
         "display" ->
             my sites = if part.target.family == "tex-align": part.target.name.split "\n" else: []
             my pt = size * maximum 1 scale
-            write_display(font.formula, slot, font.fonts.regular, pt, part.content, display_spacing english leading font, size*optical, sites)
-        "inline" -> if web: print_job::line: "inline " + field part.content else: write_inline font slot part.content scale optical
+            write_display(font.formula, slot, font.fonts.regular, pt, part.content, display_spacing english leading font, size*optical, sites, alphabet)
+        "inline" -> if web: print_job::line: "inline " + field part.content else: write_inline font slot part.content scale optical alphabet
         _ -> builtin::abort "unknown span"
 }
 // Preserve an invalid opening space for the usual diagnostic.
@@ -2502,7 +2537,7 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
     my $listing = false
     my $previous_front = ""
     my $frame_number = 0
-    my $tex_metrics = (0,0)
+    my $tex_metrics = (0,0,"")
     // Negative indices visit the class defaults first. Keep document indices
     // unchanged for headings and first_item, and compile write_part only once.
     for i in (0-count)..<(builtin::length document.items):

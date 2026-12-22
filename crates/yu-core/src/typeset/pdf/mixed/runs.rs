@@ -283,7 +283,14 @@ pub(super) fn reflow<'a>(
         };
         let advance = (f64::from(whole.width) * dims[0].0 / 1000.).ceil() as u64;
         if advance > u64::from(first_room).saturating_sub(reserve) {
-            let layout = eq.layout(first_room, reserve, dims[0].0, index)?;
+            let compact = p
+                .slide_format
+                .filter(|s| s.themed())
+                .and_then(|_| eq.fit_binary_glue(first_room, reserve, dims[0].0));
+            let layout = match compact {
+                Some(row) => row,
+                None => eq.layout(first_room, reserve, dims[0].0, index)?,
+            };
             let size = f64::from(p.runs[0].size.unwrap_or(geo.settings.size));
             dims[0].1 = (f64::from(layout.envelope.up) * size).ceil() as u64;
             dims[0].2 = (f64::from(layout.envelope.down) * size).ceil() as u64;

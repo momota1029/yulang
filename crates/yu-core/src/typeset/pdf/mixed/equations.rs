@@ -64,6 +64,52 @@ impl Equation {
         self.parts.len()
     }
 
+    /// TeX can use the finite shrink of medmuskip before breaking an
+    /// overwide slide formula. Only consume explicit binary-operator gaps.
+    /// Keep the glyph boxes, relation spacing and number reserve intact.
+    pub(super) fn fit_binary_glue(&self, room: u32, reserve: u64, em: f64) -> Option<Wrapped> {
+        let available = u64::from(room).checked_sub(reserve)?;
+        let target = (available as f64 * 1000. / em).floor() as u32;
+        if (f64::from(target) * em / 1000.).ceil() as u64 > available {
+            return None;
+        }
+        let mut row = self.parts.first()?.1;
+        let mut width = 0u32;
+        let mut capacity = 0u32;
+        for &(cut, part) in &self.parts {
+            width = width.checked_add(cut.space())?.checked_add(part.width)?;
+            if let MathBreak::Binary(space) = cut {
+                capacity += space;
+            }
+            row.up = row.up.max(part.up);
+            row.down = row.down.max(part.down);
+        }
+        let excess = width.checked_sub(target)?;
+        if excess == 0 || excess > capacity {
+            return None;
+        }
+        let mut offsets = Vec::with_capacity(self.len());
+        let mut x = 0;
+        let mut glue = 0;
+        for &(cut, part) in &self.parts {
+            x += cut.space();
+            if let MathBreak::Binary(space) = cut {
+                glue += space;
+            }
+            // Round the cumulative adjustment so the last box ends
+            // exactly at the target, even for many small gaps.
+            let reduction = u64::from(glue) * u64::from(excess) / u64::from(capacity);
+            offsets.push((part.id, x - reduction as u32));
+            x += part.width;
+        }
+        row.width = target;
+        Some(Wrapped {
+            envelope: row,
+            rows: vec![(row, 0)],
+            offsets: vec![offsets],
+        })
+    }
+
     // Shrinking the whole formula before line breaking defeats its legal
     // cuts. Only apply the limit imposed by one indivisible part.
     pub(super) fn max_em(&self, room: f32, last: f32) -> f32 {
@@ -234,6 +280,23 @@ mod tests {
             })
             .collect();
         Equation { parts, gap: 2 }
+    }
+
+    #[test]
+    fn a_tight_slide_can_use_binary_spacing_without_losing_the_number() {
+        let mut eq = example(0);
+        eq.parts.truncate(4);
+        eq.parts[1].0 = MathBreak::Binary(2);
+        eq.parts[3].0 = MathBreak::Binary(2);
+        // Width 13 at full spacing. Keep the relation gap and reserve
+        // two units for the number. The binary gaps can give up four.
+        let fit = eq.fit_binary_glue(12, 2, 1000.).unwrap();
+        assert_eq!(fit.envelope.width, 10);
+        assert_eq!(fit.offsets, [vec![(0, 0), (1, 3), (2, 7), (3, 8)]]);
+        assert!(eq.fit_binary_glue(11, 2, 1000.).is_some());
+        assert!(eq.fit_binary_glue(10, 2, 1000.).is_none());
+        assert!(eq.fit_binary_glue(8, 9, 1000.).is_none());
+        assert!(example(0).fit_binary_glue(15, 0, 1000.).is_none());
     }
 
     #[test]

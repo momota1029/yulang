@@ -54,7 +54,7 @@ impl Renderer {
             .collect::<Result<Vec<_>, _>>()?;
         let mut options = vec!["--flow".into(), fonts::SYMBOLS.into()];
         options.extend(table.values().map(|n| n.to_string()));
-        if !strings.is_empty() {
+        if !strings.is_empty() || texts::slide_math(source) {
             flow::for_formula_text(&mut bodies, source);
         }
         let texts = texts::Texts::prepare_flow(&bodies, &mut options, strings, source);

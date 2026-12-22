@@ -13,6 +13,8 @@ pub(super) struct Setting {
     pub(super) side: char,
     class: u32,
     column: Option<Column>,
+    new_paragraph: bool,
+    pub(super) short_display: bool,
     spacing: Spacing,
     pub(super) rounded: Option<Rounded>,
 }
@@ -182,6 +184,10 @@ impl Setting {
             spacing = Spacing::read(&mut args)?;
             key = args.next();
         }
+        let new_paragraph = key == Some("new-par");
+        if new_paragraph {
+            key = args.next();
+        }
         let column = if let Some(key) = key {
             let group = key
                 .parse::<u32>()
@@ -230,12 +236,17 @@ impl Setting {
             side,
             class: class as u32,
             column,
+            new_paragraph,
+            short_display: false,
             rounded,
             spacing,
         })
     }
     pub(super) fn measure(&self) -> Option<u32> {
         self.column.map(|c| c.width).or(self.measure)
+    }
+    pub(super) fn same_column(self, other: Self) -> bool {
+        self.column == other.column
     }
     pub(super) fn place(self, p: &mut Paragraph, default_dx: i32, sheet: (f32, f32)) -> i32 {
         let Some(col) = self.column else {
@@ -311,6 +322,44 @@ fn list_gap(setting: Setting, lead: u64) -> u64 {
     }
 }
 
+/// Natural length and finite shrink, in thousandths of a PDF point.
+/// size10.clo and size11.clo reset these at normal, small and footnote
+/// sizes. Larger sizes inherit the class's normal display skips.
+fn display_gap(class: u32, lead: u64, short: bool) -> (u64, u64) {
+    let (normal, below_short) = match (class, lead) {
+        (11000, 10959) => ((7970, 3985), (3985, 1993)),
+        (11000, 11955) => ((9963, 4981), (5978, 2989)),
+        (11000, _) => ((10959, 5978), (6476, 2989)),
+        (_, 9465) => ((5978, 3985), (2989, 1993)),
+        (_, 10959) => ((8468, 3985), (3985, 1993)),
+        _ => ((9963, 4981), (5978, 2989)),
+    };
+    if short { below_short } else { normal }
+}
+
+#[test]
+fn display_skips_track_the_class_even_when_the_baseline_is_the_same() {
+    assert_eq!(display_gap(11000, 10959, false), (7970, 3985));
+    assert_eq!(display_gap(10000, 10959, false), (8468, 3985));
+    assert_eq!(display_gap(10000, 9465, true), (2989, 1993));
+    assert_eq!(display_gap(11000, 11955, true), (5978, 2989));
+    assert_eq!(display_gap(11000, 17933, true), (6476, 2989));
+    assert_eq!(display_gap(11000, 17933, false), (10959, 5978));
+}
+
+#[test]
+fn paragraph_breaks_and_column_positions_are_independent() {
+    let read = |tail: &str| {
+        let spec = format!("0 230000 c 0 0 0 l {tail}");
+        Setting::read(&mut spec.split_whitespace(), 11000, (453.5433, 255.1181))
+    };
+    let legacy = read("1 t 11 25000 192000").unwrap();
+    let explicit = read("new-par 1 t 11 25000 192000").unwrap();
+    assert!(explicit.new_paragraph && !legacy.new_paragraph);
+    assert!(explicit.same_column(legacy));
+    assert!(read("new-par new-par").is_err());
+}
+
 const PT: f64 = 72. / 72.27;
 fn em(v: f32) -> u64 {
     (v * 1000.).round() as u64
@@ -335,8 +384,7 @@ struct Cursor {
     after: u64,
     side: char,
     level: u8,
-    display: bool,
-    short: bool,
+    below_display: Option<(u64, u64)>,
     shrink: u64,
     after_shrink: u64,
     initial: i64,
@@ -388,7 +436,12 @@ impl Cursor {
         }
         // A minipage resets parskip. Inside a list LaTeX uses its
         // parsep instead, already included in the item spacing.
-        if (!item || self.level == 0) && flow.column.is_none() && !p.display_math && !block {
+        // A display at frame start opens an empty paragraph. Following
+        // text resumes the existing paragraph and does not add parskip.
+        let starts_paragraph = self.side == '\0'
+            || flow.new_paragraph
+            || !p.display_math && self.below_display.is_none();
+        if starts_paragraph && (!item || self.level == 0) && flow.column.is_none() && !block {
             skip += i64::from(spacing.parskip);
         }
         if let Some(pitch) = next_list_pitch {
@@ -417,24 +470,31 @@ impl Cursor {
                 .round()
                 .max(up as f64) as u64;
         }
+        let preceding = self.below_display.take();
+        if let Some((gap, shrink)) = preceding {
+            before += gap;
+            self.shrink += shrink;
+        }
         if p.display_math {
-            if !self.short {
-                before += em(flow.quad() * PT as f32);
-                self.shrink += if flow.class == 11000 { 5978 } else { 4981 };
+            // A second display has no text in front of it. Retain the
+            // first display's below skip and use zero above the second.
+            if starts_paragraph {
+                // TeX starts an empty line before a display entered in
+                // vertical mode. It has zero depth and no text to clear.
+                before += if self.depth > lead {
+                    self.depth + 996
+                } else {
+                    lead
+                };
+                self.depth = 0;
             }
-        } else if self.display {
-            self.shrink += if self.short {
-                2989
-            } else if flow.class == 11000 {
-                5978
-            } else {
-                4981
-            };
-            before += if self.short {
-                if flow.class == 11000 { 6476 } else { 5978 }
-            } else {
-                em(flow.quad() * PT as f32)
-            };
+            let short = starts_paragraph || preceding.is_some() || flow.short_display;
+            let (gap, shrink) = display_gap(flow.class, lead, short);
+            if !short {
+                before += gap;
+                self.shrink += shrink;
+            }
+            self.below_display = Some((gap, shrink));
         }
         // beamerbaseboxes.sty: 4 bp above the heading, a transition
         // (-1 + 6 - .5 pt), 2 pt of padding in the lower vbox, then
@@ -476,16 +536,6 @@ impl Cursor {
         } else {
             0
         };
-        if !p.display_math {
-            let units = p
-                .text
-                .chars()
-                .map(|c| if c.is_ascii() { 0.55 } else { 1. })
-                .sum::<f32>();
-            let width = flow.measure().unwrap_or(400000) as f32 * 0.001;
-            self.short = (units + 2.) * p.composition.quad < width * 0.4;
-        }
-        self.display = p.display_math;
         self.level = level;
         self.side = flow.side;
     }
@@ -559,7 +609,7 @@ fn minipages(layout: &mut Cursor, ps: &mut [Paragraph], rows: &[Row], group: Col
     layout.shrink += layout.after_shrink;
     layout.after_shrink = 0;
     layout.after = 0;
-    layout.display = false;
+    layout.below_display = None;
     layout.level = 0;
     layout.side = 'l';
     for (range, offset) in columns {

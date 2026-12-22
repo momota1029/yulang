@@ -65,7 +65,13 @@ impl Paragraph {
         sheet: (f32, f32),
     ) -> Result<(), String> {
         let mut fields = spec.split_whitespace();
-        let font = fields.next().ok_or("missing slide face")?;
+        let font = match fields.next().ok_or("missing slide face")? {
+            // The formula engine has already shaped the Latin variables.
+            // The prose and punctuation still use the same Japanese faces.
+            "ipa-sansmath" | "ipa-serifmath" => "ipa",
+            "ja-latin-sansmath" | "ja-latin-serifmath" => "ja-latin",
+            other => other,
+        };
         let mut number = || {
             fields
                 .next()

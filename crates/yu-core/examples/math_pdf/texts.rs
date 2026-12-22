@@ -9,6 +9,23 @@ pub struct Texts {
     pub runs: Vec<(usize, String, FormulaText)>,
 }
 
+// The actual layout commands select the face at runtime. This check
+// only makes the optional measurements available to a slide program.
+pub(super) fn slide_math(source: &str) -> bool {
+    source.contains("slide-v1 ")
+        && (source.contains("-sansmath ") || source.contains("-serifmath "))
+}
+
+// luaotfload adds 20 font units to an italic glyph's right overhang,
+// clipped at zero. XeTeX uses just the advance of these text faces.
+fn italic_correction(face: &Face, letter: char) -> Option<i32> {
+    let id = face.glyph_index(letter)?;
+    let edge = i32::from(face.glyph_bounding_box(id)?.x_max);
+    let advance = i32::from(face.glyph_hor_advance(id)?);
+    let em = i32::from(face.units_per_em());
+    Some(((edge - advance + 20).max(0) * 1000 + em / 2) / em)
+}
+
 impl Texts {
     pub fn prepare<'a>(
         bodies: impl Iterator<Item = &'a [u8]>,
@@ -34,7 +51,8 @@ impl Texts {
         strings: BTreeSet<String>,
         source: &str,
     ) -> Self {
-        if strings.is_empty() || !source.contains("js-v1 class=") {
+        let slides = args.first().is_some_and(|mode| mode == "--flow") && slide_math(source);
+        if !slides && (strings.is_empty() || !source.contains("js-v1 class=")) {
             return Self::prepare(faces.iter().map(AsRef::as_ref), args, strings);
         }
         let scale = japanese_scale(source).unwrap_or(1000);
@@ -73,6 +91,20 @@ impl Texts {
         if source.contains(r"\tex_sans[") {
             slots.extend([("ss9".to_owned(), 9), ("ss10".to_owned(), 10)]);
         }
+        if slides
+            && source.contains("-sansmath ")
+            && let Some(start) = extended.liberation
+        {
+            slots.push(("mi".to_owned(), start + 2));
+        }
+        if slides
+            && source.contains("-serifmath ")
+            && let Some(start) = extended.italic
+        {
+            for (i, size) in [7, 8, 9, 10, 12].into_iter().enumerate() {
+                slots.push((format!("mi{size}"), start + i));
+            }
+        }
         Self::measure(
             slots
                 .into_iter()
@@ -90,12 +122,25 @@ impl Texts {
         scale: u16,
     ) -> Self {
         let mut result = Self::default();
-        if strings.is_empty() {
-            return result;
-        }
         let mut entries = Vec::new();
         for (name, slot, bytes) in bodies {
-            for text in &strings {
+            // Formula variables are single Latin letters, independent
+            // of the literal text strings found by the compiler.
+            let alphabet;
+            let variable = name
+                .starts_with("mi")
+                .then(|| Face::parse(bytes, 0).ok())
+                .flatten();
+            let values = if variable.is_some() {
+                alphabet = ('A'..='Z')
+                    .chain('a'..='z')
+                    .map(|c| c.to_string())
+                    .collect();
+                &alphabet
+            } else {
+                &strings
+            };
+            for text in values {
                 let Ok(run) = FormulaText::measure(bytes, text) else {
                     continue;
                 };
@@ -113,7 +158,11 @@ impl Texts {
                 );
                 // A Japanese-only literal uses one zw per em. Keep mixed
                 // runs at natural size until they can use multiple faces.
-                if scale != 1000 && slot < 2 && text.chars().all(japanese) {
+                if let Some(face) = &variable {
+                    let correction = text.chars().next().and_then(|c| italic_correction(face, c));
+                    entry.push(' ');
+                    entry.push_str(&correction.unwrap_or(0).to_string());
+                } else if scale != 1000 && slot < 2 && text.chars().all(japanese) {
                     entry.push(' ');
                     entry.push_str(&scale.to_string());
                 }
@@ -293,6 +342,54 @@ pub(super) fn matches_family(faces: &[impl AsRef<[u8]>], names: &[(&str, &str)])
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ordinary_slide_faces_and_missing_optional_fonts_leave_math_alone() {
+        assert!(!super::slide_math("slide-v1 ipa 11000"));
+        assert!(!super::slide_math("slide-v1 ja-latin 10000"));
+        assert!(super::slide_math("slide-v1 ja-latin-sansmath 10000"));
+        let mut args = vec!["--flow".into(), "symbols".into()];
+        let texts = super::Texts::prepare_flow(
+            &[b"font"; 2],
+            &mut args,
+            Default::default(),
+            "slide-v1 ipa-sansmath 11000",
+        );
+        assert_eq!(args, ["--flow", "symbols"]);
+        assert!(texts.runs.is_empty());
+    }
+
+    #[test]
+    #[ignore = "requires YUMARK_FONTS including Liberation Sans"]
+    fn only_flowing_slides_measure_the_variable_alphabet() {
+        let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+        let mut faces = vec![Vec::new(), Vec::new()];
+        faces.extend(
+            super::ROMAN
+                .into_iter()
+                .chain(super::JAPANESE)
+                .chain(super::LIBERATION)
+                .map(|(name, _)| std::fs::read(dir.join(name)).unwrap()),
+        );
+        let source = "slide-v1 ipa-sansmath 11000";
+        let mut args = vec!["--flow".to_owned()];
+        let texts = super::Texts::prepare_flow(&faces, &mut args, Default::default(), source);
+        assert_eq!(texts.runs.len(), 52);
+        assert_eq!(args[1], "--mtext");
+        assert!(args[2].contains("mi:x<"));
+        assert!(
+            texts
+                .runs
+                .iter()
+                .all(|(slot, _, _)| *slot == faces.len() - 2)
+        );
+        for (mode, tag) in [("--layout", source), ("--flow", "slide-v1 ipa 11000")] {
+            let mut args = vec![mode.to_owned()];
+            let texts = super::Texts::prepare_flow(&faces, &mut args, Default::default(), tag);
+            assert_eq!(args, [mode]);
+            assert!(texts.runs.is_empty());
+        }
+    }
+
     #[test]
     fn only_the_class_header_enables_optional_fonts() {
         assert!(super::english_article(

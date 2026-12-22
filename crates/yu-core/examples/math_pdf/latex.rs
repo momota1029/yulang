@@ -910,6 +910,12 @@ impl Paper {
                 counters = class.preamble(ja, self.page.as_ref()),
             )
         };
+        if ja && js && slides.is_none() {
+            // Japanese text next to a long inline formula has little glue.
+            // Permit a looser line at an ordinary break before XeTeX tries
+            // emergency stretch. Never resize the characters or the formula.
+            out.push_str("\\tolerance=1000\n");
+        }
         if let Some(page) = &self.page {
             page.spacing(&mut out, &document);
             if document.contains(r"\begin{yuClaim}") {

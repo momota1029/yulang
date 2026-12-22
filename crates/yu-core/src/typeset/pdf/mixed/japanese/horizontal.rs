@@ -260,9 +260,10 @@ fn choose(
     first: u32,
     width: u32,
     correction: f64,
-    justify: bool,
-    ragged: bool,
+    p: &Paragraph,
 ) -> Option<Vec<Choice>> {
+    let justify = p.block.align == Alignment::Justify;
+    let ragged = p.slide_format.is_some() && !justify;
     let n = points.len() - 1;
     let mut choices = vec![
         Choice {
@@ -343,6 +344,7 @@ fn choose(
             }
             if i > 0
                 && j == n
+                && !(ragged && p.composition.xe)
                 && matches!(left.class, Ja | Half)
                 && (b == a + 1 || b == a + 2 && matches!(metrics[b - 1].class, Dot | Close))
             {
@@ -407,6 +409,21 @@ pub(in super::super) fn layout(
     }
     let quad = f64::from(p.composition.quad / scale);
     let luaja = !p.composition.xe && p.slide_format.is_some_and(|s| s.themed());
+    let xe_slide = p.composition.xe && p.slide_format.is_some();
+    // xeCJK's quanjiao style can reduce the outside margin of a mark
+    // down to its opposite bearing. Both values belong to the mark's
+    // own font, even at the boundary of a size or weight change.
+    let shrink_punct = |i: usize| {
+        let Some(shaper) = shapers.get(p.runs[owners[i]].face) else {
+            return 0.;
+        };
+        let face = &shaper.face;
+        let id = rustybuzz::ttf_parser::GlyphId(g.items[i].glyph_id.to_u32() as u16);
+        face.glyph_bounding_box(id).map_or(0., |b| {
+            let edges = f64::from(b.x_min) + f64::from(b.x_max);
+            em(i) * (1. - edges / f64::from(face.units_per_em())).abs().min(1.)
+        })
+    };
     let mut metrics = Vec::with_capacity(g.items.len());
     let mut prev = Other;
     let mut sum = SpaceBox::default();
@@ -555,7 +572,11 @@ pub(in super::super) fn layout(
             offset = 0.;
             SpaceBox {
                 width: 0.,
-                shrink: unit * 0.25,
+                shrink: if xe_slide {
+                    shrink_punct(i)
+                } else {
+                    unit * 0.25
+                },
                 stretch: 0.,
             }
         } else if p.composition.xe
@@ -609,6 +630,16 @@ pub(in super::super) fn layout(
             };
             if luaja {
                 right.luatexja(left, zw, 72. / 72.27 / f64::from(scale))
+            } else if xe_slide && matches!(right, Ja | Half | Dash) {
+                // CJKglue between ordinary characters stretches but does
+                // not shrink. The glue after a closing mark is separate.
+                let mut glue = right.before(left, zw, quad);
+                if matches!(left, Dot | Close) {
+                    glue.shrink = shrink_punct(i - 1);
+                } else if matches!(left, Ja | Half | Dash) {
+                    glue.shrink = 0.;
+                }
+                glue
             } else {
                 right.before(left, zw, quad)
             }
@@ -708,16 +739,7 @@ pub(in super::super) fn layout(
             0.
         }
     });
-    let choices = choose(
-        &points,
-        pieces,
-        &metrics,
-        first,
-        width,
-        correction,
-        p.block.align == Alignment::Justify,
-        p.slide_format.is_some() && p.block.align != Alignment::Justify,
-    )?;
+    let choices = choose(&points, pieces, &metrics, first, width, correction, p)?;
     let mut lines = Vec::new();
     let mut pos = 0.;
     let mut i = 0;

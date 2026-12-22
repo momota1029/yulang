@@ -436,13 +436,14 @@ impl Preview {
                 diagnostic(&message, path, file, e.range)
             })?;
         let compiled = now();
-        let bodies = if source.contains("js-v1 class=") {
+        let slides = texts::slide_math(source);
+        let bodies = if slides || source.contains("js-v1 class=") {
             &self.fonts.bodies[..]
         } else {
             &self.fonts.bodies[..2]
         };
         let mut args = std::borrow::Cow::Borrowed(&self.arguments);
-        let texts = if literals.is_empty() {
+        let texts = if literals.is_empty() && !slides {
             texts::Texts::default()
         } else {
             texts::Texts::prepare_flow(bodies, args.to_mut(), literals, source)

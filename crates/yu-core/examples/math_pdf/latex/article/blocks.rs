@@ -284,6 +284,8 @@ mod tests {
         let tex = sample(&long);
         assert_eq!(tex.matches(r"置\penalty500\relax く。").count(), 1);
         assert!(tex.contains(r"CJKglue={\hskip 0pt plus .1em minus .01em\relax}"));
+        assert!(tex.contains(r"\tolerance=1000"));
+        assert!(!sample("Text only.").contains(r"\tolerance=1000"));
     }
 
     #[test]

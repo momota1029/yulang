@@ -28,10 +28,11 @@ pub(super) struct Layout<'a> {
 // case, retaining the original sequence for explicit body arguments.
 pub(super) fn for_formula_text(bodies: &mut Vec<Vec<u8>>, source: &str) {
     if bodies.len() == 2
-        && source.contains("js-v1 class=")
-        && (source.contains(r"\tex_italic[")
-            || source.contains(r"\tex_sans[")
-            || super::texts::needs_roman(source))
+        && (super::texts::slide_math(source)
+            || source.contains("js-v1 class=")
+                && (source.contains(r"\tex_italic[")
+                    || source.contains(r"\tex_sans[")
+                    || super::texts::needs_roman(source)))
         && let Some(roman) = super::fonts::roman(None)
         && let Some(family) = super::fonts::japanese(None)
     {

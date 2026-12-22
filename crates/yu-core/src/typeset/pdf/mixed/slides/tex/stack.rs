@@ -51,7 +51,7 @@ pub(super) struct Layer {
 }
 
 fn measure(
-    ps: &[Paragraph],
+    ps: &mut [Paragraph],
     data: &[Data],
     book: &Book,
     gap: f32,
@@ -70,8 +70,11 @@ fn measure(
     )?;
     let mut flow = Flow::new(ps, book, gap)?.ok_or(Error::Geometry)?;
     let mut rows = Vec::new();
+    let mut previous = None;
+    let mut short = Vec::new();
     for (i, p) in ps.iter().enumerate() {
-        runs::reflow(
+        let start = rows.len();
+        let (shaped, _) = runs::reflow(
             p,
             i,
             &mut shapers,
@@ -82,6 +85,30 @@ fn measure(
             Vec::new(),
             Some(&mut flow),
         )?;
+        let Some(style) = p.slide_format.and_then(|s| s.flow) else {
+            continue;
+        };
+        // Compare TeX's predisplay size with the left edge of the
+        // actual formula. Only the last visible line counts, including
+        // its indent and the shaped advances of any inline objects.
+        if p.display_math {
+            if let Some((last, end)) = previous.take()
+                && style.same_column(last)
+                && rows.get(start).is_some_and(|r| end <= r.inset * geo.scale)
+            {
+                short.push(i);
+            }
+        } else if let Some(r) = rows[start..].last() {
+            let g = &shaped.glyphs;
+            let width = g.position(r.glyphs.end) - g.position(r.glyphs.start);
+            let end = (r.inset + width as f32) * geo.scale;
+            previous = Some((style, end + 2. * p.composition.quad));
+        }
+    }
+    for i in short {
+        if let Some(f) = ps[i].slide_format.as_mut().and_then(|s| s.flow.as_mut()) {
+            f.short_display = true;
+        }
     }
     Ok(rows)
 }
@@ -315,7 +342,7 @@ pub(in super::super::super) fn fit(
                 blocks.push(p);
             }
             let rows =
-                match measure(&blocks, data, book, gap, &mut budget) {
+                match measure(&mut blocks, data, book, gap, &mut budget) {
                     Ok(rows) => rows,
                     Err(
                         Error::Furniture(_) | Error::Layout(crate::typeset::Error::TooWide { .. }),
