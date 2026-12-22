@@ -85,6 +85,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [ランダム切片とランダム傾き](mixed.md) ― `mixed`
 - [状態空間モデルとカルマン平滑化](kalman.md) ― `kalman`
 - [ARIMA の推定・次数選択・予測区間](arima.md) ― `arima`
+- [事後標本と連鎖の診断](mcmc.md) ― `mcmc`
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
@@ -159,6 +160,7 @@ target/release/yulang run examples/stats/anova.yu
 target/release/yulang run examples/stats/mixed.yu
 target/release/yulang run examples/stats/kalman.yu
 target/release/yulang run examples/stats/arima.yu
+target/release/yulang run examples/stats/mcmc.yu
 target/release/yulang run examples/stats/regression.yu
 target/release/yulang run examples/stats/prediction.yu
 target/release/yulang run examples/stats/classification.yu
@@ -198,6 +200,7 @@ target/release/yulang run examples/stats/fit.yu
 | [混合効果モデル](mixed.yu) | 既知のグループと初めて観測するグループの予測区間を比べる |
 | [欠測を含む時系列](kalman.yu) | 一時点先の予測と全観測による平滑化、将来の予測区間を比較する |
 | [ARIMA](arima.yu) | 条件付き平方和で推定し、同じ開始位置の候補を AICc で比較する |
+| [MCMC](mcmc.yu) | 2 本の HMC 連鎖、等裾区間、R-hat と有効標本数 |
 | [回帰の診断と選択](regression.yu) | Cook 距離を調べ、Ridge の罰則係数を分割評価で選ぶ |
 | [予測モデルの比較](prediction.yu) | 標準化とリッジ回帰を分割ごとに学習し、予測区間と列の重要度を調べる |
 | [分類としきい値](classification.yu) | ガウス・ナイーブベイズと k 近傍法を使い、二値の ROC 曲線から面積を計算する |

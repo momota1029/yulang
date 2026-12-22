@@ -1,0 +1,15 @@
+// Two chains targeting a correlated Gaussian. The initial points, seed
+// and tuning parameters are explicit. Small draws for demonstration only.
+use std::stats::mcmc::*
+use std::stats::methods::*
+use std::stats::vectors::*
+
+my law = multivariate_normal [0,0] [[1,0.5],[0.5,0.5]]
+my gradient(x: list float) = [-2*x[0]+2*x[1],2*x[0]-4*x[1]]
+my a = law.hmc_law 71 20 96 0.3 5 gradient [1,1]
+my b = law.hmc_law 29 20 96 0.3 5 gradient [-1,-1]
+say a.summary
+say b.summary
+say: a.posterior 0.9
+say: [a.trace 0,b.trace 0].chain_diagnostics
+say: shortest_interval 0.9 ((a.trace 1)+(b.trace 1))

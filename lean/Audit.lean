@@ -2918,6 +2918,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Arima.stepDown
 #print axioms Yulang.Statistics.Arima.errorVariance
 #print axioms Yulang.Statistics.Arima.sensitivity
+#print axioms Yulang.Statistics.Mcmc.leapfrogReturn
+#print axioms Yulang.Statistics.Mcmc.antisymmetric
+#print axioms Yulang.Statistics.Mcmc.additiveConstant
+#print axioms Yulang.Statistics.Mcmc.symmetricProposal
+#print axioms Yulang.Statistics.Mcmc.splitLength
+#print axioms Yulang.Statistics.Mcmc.splitDisjoint
+#print axioms Yulang.Statistics.Mcmc.pairSum
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

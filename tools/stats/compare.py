@@ -1,7 +1,7 @@
 """Compare the Yulang CLI with Python and R using deterministic inputs.
 
 Run from the repository root with a release CLI. The basic checks require
-NumPy and SciPy. Options add pandas, scikit-learn, statsmodels, Rscript and distribution grids.
+NumPy and SciPy. Options add pandas, scikit-learn, statsmodels, arviz-stats, Rscript and distribution grids.
 """
 
 import argparse
@@ -39,6 +39,7 @@ from check_gof import empirical, ks_grid
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
 from check_kalman import state_estimates
 from check_laws import additional_grid, additional_laws
+from check_mcmc import arviz_diagnostics, posterior_chains
 from check_mixed import mixed_models
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_normality import log_gaussian, normality, normality_grid
@@ -77,6 +78,7 @@ def main():
         action="store_true",
         help="Use high-precision quadrature and likelihood references",
     )
+    parser.add_argument("--arviz", action="store_true", help="Check diagnostics with arviz-stats")
     parser.add_argument("--statsmodels", action="store_true", help="Also compare with statsmodels")
     parser.add_argument(
         "--sklearn", action="store_true", help="Also compare with pandas and scikit-learn"
@@ -91,6 +93,9 @@ def main():
     mixed_models(suite, args.r_packages, args.statsmodels)
     state_estimates(suite, args.r, args.statsmodels)
     conditional_arima(suite, args.r)
+    posterior_chains(suite)
+    if args.arviz:
+        arviz_diagnostics(suite)
     repeated(suite, args.r)
     glm_checks(suite)
     partitions(suite)
@@ -185,7 +190,7 @@ def main():
         noncentral_grid(suite)
         ks_grid(suite)
     print(
-        f"{suite.count} comparisons passed (R: {args.r}, R packages: {args.r_packages}, sklearn: {args.sklearn}, statsmodels: {args.statsmodels}, grid: {args.grid}, mpmath: {args.mpmath})"
+        f"{suite.count} comparisons passed (R: {args.r}, R packages: {args.r_packages}, sklearn: {args.sklearn}, statsmodels: {args.statsmodels}, grid: {args.grid}, mpmath: {args.mpmath}, ArviZ: {args.arviz})"
     )
 
 

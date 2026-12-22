@@ -1,0 +1,244 @@
+// Reproducible chains on real parameter vectors. Proposal scales and
+// trajectory lengths are fixed. Warm-up discards transitions, not draws
+// from the returned chain. Rejections retain the previous state.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::matrix::{*, inner}
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+use std::stats::report::{*, confidence_tail}
+use std::stats::sample::{*, validate}
+use std::stats::vectors::*
+
+my empty: list (list float) = []
+
+pub struct mcmc_chain {
+    seed:int, samples:list (list float), log_values:list float, final_state:list float,
+    accepted:int, acceptance:float, divergences:int, warmup_accepted:int, warmup_divergences:int
+} with:
+    pub m.trace j = chain_trace j m
+    pub m.posterior level = posterior_summary level m.samples
+    pub m.summary =
+        {draws:builtin::length m.samples, parameters:builtin::length m.final_state,
+         acceptance:m.acceptance, divergences:m.divergences, mean:column_means m.samples}
+
+pub chain_trace(j: int, m: mcmc_chain) =
+    if j < 0 or not (j < builtin::length m.final_state):
+        builtin::abort "stats: parameter index out of bounds"
+    m.samples.map: \row -> row[j]
+
+// The shortest contiguous empirical interval containing at least level*n
+// draws. Ties choose the leftmost interval.
+pub shortest_interval(level: float, xs: list float) =
+    my goal = positive: probability level
+    my values = sorted xs
+    my n = builtin::length xs
+    if n == 0: builtin::abort "stats: empty posterior"
+    my $count = 1
+    for _ in 1..<n:
+        if not (1.0*$count/n < goal): last
+        &count = $count+1
+    my width i = values[i+$count-1]-values[i]
+    my $best = 0
+    for i in 1..(n-$count):
+        if width i < width $best: &best = i
+    {lower:values[$best], upper:values[$best+$count-1], count:$count}
+
+pub posterior_summary(level: float, samples: list (list float)) =
+    my tail = confidence_tail level
+    my columns = transpose samples
+    my interval xs = quantiles [tail,0.5,1.0-tail] xs
+    my limits = transpose: columns.map interval
+    {mean:columns.map mean, sd:columns.map sd, median:limits[1], lower:limits[0], upper:limits[2]}
+
+my step_vector(x: list float, size: float, direction: list float) =
+    my k = same_length x direction
+    my next_value out j = out+[x[j]+size*direction[j]]
+    my values = (0..<k).fold [] next_value
+    check_values values
+    values
+
+// Unit mass. gradient is the derivative of the log target.
+pub leapfrog(step: float, steps: int, gradient, position: list float, momentum: list float) =
+    my length = same_length position momentum
+    if length == 0 or steps < 1: builtin::abort "stats: empty trajectory"
+    my dt = positive step
+    check_values position
+    check_values momentum
+    my $x = position
+    my $v = step_vector momentum (0.5*dt) (gradient position)
+    for i in 1..steps:
+        &x = step_vector $x dt $v
+        my size = if i == steps: 0.5*dt else: dt
+        &v = step_vector $v size (gradient $x)
+    {position:$x, momentum:$v}
+
+my sample_chain(seed: int, warmup: int, draws: int, log_target, propose, initial: list float) =
+    validate seed warmup
+    if draws < 1: builtin::abort "stats: need posterior draws"
+    my k = builtin::length initial
+    if k == 0: builtin::abort "stats: empty parameter vector"
+    check_values initial
+    my $x = initial
+    my $density: float = log_target initial
+    if not finite $density: builtin::abort "stats: invalid initial log density"
+    my $state = seed
+    my $values = empty
+    my $logs: list float = []
+    my $accepted = 0
+    my $warm_accepted = 0
+    my $bad = 0
+    my $warm_bad = 0
+    for i in 0..<(warmup+draws):
+        my momentum = rnorm $state k
+        my uniform = runif momentum.seed 1
+        &state = uniform.seed
+        my (trial,correction,hamiltonian) = propose $x momentum.values
+        my target: float = log_target trial
+        if not finite target and not (target < 0.0): builtin::abort "stats: invalid log density"
+        my ratio = (target-$density)+correction
+        my divergent = hamiltonian and (not finite ratio or ratio < -1000.0)
+        if divergent:
+            if i < warmup: &warm_bad = $warm_bad+1
+            else: &bad = $bad+1
+        if not divergent and ln(uniform.values[0]) < ratio:
+            &density = target
+            &x = trial
+            if i < warmup: &warm_accepted = $warm_accepted+1
+            else: &accepted = $accepted+1
+        if not (i < warmup):
+            &values = $values+[$x]
+            &logs = $logs+[$density]
+    mcmc_chain {seed:$state, samples:$values, log_values:$logs, final_state:$x,
+                accepted:$accepted, acceptance:(1.0*$accepted)/draws, divergences:$bad,
+                warmup_accepted:$warm_accepted, warmup_divergences:$warm_bad}
+
+pub metropolis seed warmup draws (scales: list float) log_target (initial: list float) =
+    my k = same_length initial scales
+    for s in scales:
+        if not (finite s and s > 0.0): builtin::abort "stats: invalid proposal scale"
+    my propose(x: list float, z: list float) =
+        my add a j = a+[x[j]+scales[j]*z[j]]
+        my trial = (0..<k).fold [] add
+        check_values trial
+        (trial,0.0,false)
+    sample_chain seed warmup draws log_target propose initial
+
+pub hmc seed warmup draws step steps log_target gradient initial =
+    my propose x momentum =
+        my moved = leapfrog step steps gradient x momentum
+        my v = moved.momentum
+        my correction = 0.5*(inner(momentum,momentum)-inner(v,v))
+        (moved.position,correction,true)
+    sample_chain seed warmup draws log_target propose initial
+
+pub metropolis_law seed warmup draws scales law initial =
+    my log_target x = law.log_density x
+    metropolis seed warmup draws scales log_target initial
+
+pub hmc_law seed warmup draws step steps law gradient initial =
+    my log_target x = law.log_density x
+    hmc seed warmup draws step steps log_target gradient initial
+
+// A row is one chain for one parameter. Splitting an odd-length chain
+// drops its middle draw. Tied observations receive the same average rank.
+my split(chains: list (list float)) =
+    my (k,n) = matrix_dimensions chains
+    if n < 4: builtin::abort "stats: need four draws per chain"
+    my h = builtin::int_div(n,2)
+    my half start (row: list float) = (0..<h).fold []: \a j -> a+[row[start+j]]
+    chains.map(half 0)+chains.map(half (n-h))
+
+my pool(chains: list (list float)) = chains.fold []: \a row -> a+row
+
+my rank_normal(chains: list (list float)) =
+    my k = builtin::length chains
+    my n = builtin::length chains[0]
+    my scores = rank: pool chains
+    my step i j = qnorm 0 1 ((scores[i*n+j]-0.375)/(k*n+0.25))
+    my row i = (0..<n).fold []: \a j -> a+[step i j]
+    (0..<k).fold empty: \out i -> out+[row i]
+
+my ratio(chains: list (list float)) =
+    my n = builtin::length chains[0]
+    my w = mean: chains.map variance
+    if not (w > 0.0): builtin::abort "stats: zero within-chain variance"
+    my between = variance: chains.map mean
+    root: (1.0-1.0/n)+between/w
+
+my multiple chains =
+    if builtin::length chains < 2: builtin::abort "stats: need multiple chains for R-hat"
+    split chains
+
+pub split_rhat chains = ratio: multiple chains
+
+my rank_ratio halves normalized =
+    my location = ratio normalized
+    my mid = median: pool halves
+    my fold_row(row: list float) = row.map: \v -> magnitude(v-mid)
+    my folded = halves.map fold_row
+    my values = pool folded
+    if minimum values == maximum values: location
+    else: maximum [location,ratio(rank_normal folded)]
+
+pub rhat chains =
+    my halves = multiple chains
+    rank_ratio halves (rank_normal halves)
+
+// Initial monotone sequence of pairs of adjacent autocorrelations,
+// stopping at the first nonpositive sum. Retain one last even lag.
+// Compute lags on demand, important for weakly correlated long chains.
+my effective(chains: list (list float)) =
+    my k = builtin::length chains
+    my n = builtin::length chains[0]
+    if n < 5: builtin::abort "stats: need ten draws per chain for ESS"
+    my count = k*n
+    my w = mean: chains.map variance
+    my v = w*((n-1.0)/n)+variance(chains.map mean)
+    if v == 0.0: 1.0*count
+    else:
+        my centered = chains.map center
+        my correlation lag =
+            if lag == 0: 1.0
+            else:
+                my covariance(row: list float) =
+                    my step s i = s+row[i]*row[i-lag]
+                    (lag..<n).fold 0.0 step / n
+                1.0-(w-mean(centered.map covariance))/v
+        my $total = 0.0
+        my $previous = 2.0
+        my $last = 0.0
+        for j in 0..<builtin::int_div(n,2):
+            my lag = 2*j
+            my even = correlation lag
+            my pair = even+correlation(lag+1)
+            if not (pair > 0.0) or not (lag+4 < n):
+                if even > 0.0 or not (pair < 0.0): &last = even
+                last
+            if pair < $previous: &previous = pair
+            &total = $total+$previous
+        my tau = 2.0*$total-1.0+$last
+        my floor = 2.302585092994046/ln(1.0*count)
+        if tau > floor: count/tau else: count/floor
+
+pub mean_ess chains = effective: split chains
+pub bulk_ess chains = effective: rank_normal: split chains
+
+pub quantile_ess(p: float, chains: list (list float)) =
+    if not (p > 0.0 and p < 1.0): builtin::abort "stats: need an interior probability"
+    my threshold = quantile p: pool chains
+    my flag x = if x > threshold: 0.0 else: 1.0
+    my indicators row = row.map flag
+    effective: split: chains.map indicators
+
+pub tail_ess chains = minimum [quantile_ess 0.05 chains,quantile_ess 0.95 chains]
+pub mcse_mean chains = sd(pool chains)/root(mean_ess chains)
+
+pub chain_diagnostics chains =
+    my halves = multiple chains
+    my normal = rank_normal halves
+    my xs = pool chains
+    my size = effective halves
+    my s = sd xs
+    {mean:mean xs, sd:s, rhat:rank_ratio halves normal, mean_ess:size, mcse:s/root(size),
+     bulk_ess:effective normal, tail_ess:tail_ess chains}

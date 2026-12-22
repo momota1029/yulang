@@ -50,6 +50,7 @@ scripts! {
     StatsLaws => "stats/laws.yu",
     StatsLearners => "stats/learners.yu",
     StatsMatrix => "stats/matrix.yu",
+    StatsMcmc => "stats/mcmc.yu",
     StatsMethods => "stats/methods.yu",
     StatsMetrics => "stats/metrics.yu",
     StatsMissing => "stats/missing.yu",

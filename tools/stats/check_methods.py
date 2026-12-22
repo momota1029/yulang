@@ -706,6 +706,26 @@ my x = (simulate_arma 123 80 30 ar ma 0 1).values
 """
     batches.append((setup, checks))
 
+    checks = []
+    compare("position", "leapfrog", "0.1 4 gradient", "[0.2,-0.7]")
+    compare("position", "metropolis", "8 4 6 [0.7,0.9] target", apply=".samples")
+    compare("position", "hmc", "7 5 8 0.1 3 target gradient", apply=".samples")
+    compare("prior", "metropolis_law", "9 3 7 [0.5,1.1]", "position", apply=".samples")
+    compare("prior", "hmc_law", "6 1 6 0.5 4", "gradient position", apply=".samples")
+    compare("chain", "shortest_interval", "0.6")
+    compare("chains", "posterior_summary", "0.9")
+    compare("chains", "split_rhat rhat chain_diagnostics mean_ess bulk_ess tail_ess mcse_mean")
+    compare("chains", "quantile_ess", "0.4")
+    setup = """
+my target(x: list float) = -0.5*(x[0]*x[0]+x[1]*x[1])
+my gradient(x: list float) = [-x[0],-x[1]]
+my position = [0,1]
+my prior = multivariate_normal [0,0] [[1,0],[0,1]]
+my chain = [0.3,0.5,1.3,-1,1,3.5,1,-0.4,-1,2.5,3,4]
+my chains = [chain,[1.5,2.3,1.4,1.5,-1,3,1,2.5,3.1,3,1.7,2.8]]
+"""
+    batches.append((setup, checks))
+
     return batches
 
 

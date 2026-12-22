@@ -28,6 +28,7 @@ use std::stats::infer::{*, validate_trials}
 use std::stats::kalman::*
 use std::stats::learners::*
 use std::stats::matrix::*
+use std::stats::mcmc::*
 use std::stats::metrics::*
 use std::stats::missing::*
 use std::stats::mixed::*
@@ -805,3 +806,22 @@ pub role ArimaAnalysis 'data:
     pub data.select_arima max_p d max_q = select_arima max_p d max_q data
 
 impl ArimaAnalysis 'data
+
+pub role PosteriorSampling 'x:
+    pub x.leapfrog step steps gradient momentum = leapfrog step steps gradient x momentum
+    pub x.metropolis seed warmup draws scales target = metropolis seed warmup draws scales target x
+    pub x.hmc seed warmup draws step steps target gradient = hmc seed warmup draws step steps target gradient x
+    pub x.metropolis_law seed warmup draws scales initial = metropolis_law seed warmup draws scales x initial
+    pub x.hmc_law seed warmup draws step steps gradient initial = hmc_law seed warmup draws step steps x gradient initial
+    pub x.shortest_interval level = shortest_interval level x
+    pub x.posterior_summary level = posterior_summary level x
+    pub x.split_rhat = split_rhat x
+    pub x.rhat = rhat x
+    pub x.chain_diagnostics = chain_diagnostics x
+    pub x.bulk_ess = bulk_ess x
+    pub x.mean_ess = mean_ess x
+    pub x.tail_ess = tail_ess x
+    pub x.quantile_ess p = quantile_ess p x
+    pub x.mcse_mean = mcse_mean x
+
+impl PosteriorSampling 'x
