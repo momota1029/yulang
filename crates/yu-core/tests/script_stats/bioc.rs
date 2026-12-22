@@ -331,6 +331,10 @@ my z = iranges [] []
 fn coverage_and_run_windows_keep_exact_positions_beyond_binary64() {
     let src = r#"use std::bioc::ranges::*
 use std::bioc::vectors::*
+use std::stats::*
+order [1.5,2.0,-1.0,1.5]
+my adjacent = iranges [9007199254740993,9007199254740992] [1,1]
+(adjacent.reduce_ranges.starts,adjacent.reduce_ranges.widths)
 my x = iranges [9007199254740995,9007199254740992] [2,2]
 x.reduce_ranges.starts
 my y = x.coverage
@@ -343,6 +347,8 @@ my z = runs [4,2,4] [10000000000000000,0,3]
     assert_eq!(
         roots(src),
         [
+            "[2, 0, 3, 1]",
+            "([9007199254740992], [2])",
             "[9007199254740992, 9007199254740995]",
             "(9007199254740996, [9007199254740991, 2, 1, 2])",
             "[1, 1, 0, 1, 1]",

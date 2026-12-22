@@ -39,10 +39,7 @@ pub shift_ranges(offset: int, x: integer_ranges) = iranges (x.starts.map: \a -> 
 
 my larger(a: int, b: int) = if a > b: a else: b
 
-my integer_order(xs: list int) =
-    stable_order (builtin::length xs): \i j -> not (xs[j] < xs[i])
-
-my integer_sort xs = gather (integer_order xs) xs
+my integer_sort xs = gather (stable_order xs) xs
 
 // A width-zero range hits exactly those intervals whose strict interior
 // contains the boundary. A zero-width subject at that same boundary was
@@ -62,7 +59,7 @@ pub overlaps_any query subject = (count_overlaps query subject).map: \n -> n > 0
 // Start order and prefix maximum stops delimit the candidates. Return
 // pairs in query order, then in the subject's original order.
 pub find_overlaps(query: integer_ranges, subject: integer_ranges) =
-    my ids = integer_order subject.starts
+    my ids = stable_order subject.starts
     my starts = gather ids subject.starts
     my ends = gather ids (stops subject)
     my prefix_max (top,out) b =
@@ -84,7 +81,7 @@ pub find_overlaps(query: integer_ranges, subject: integer_ranges) =
 // Merge overlaps and adjacent intervals. Isolated empty ranges survive
 // reduction but do not contribute any points to set operations.
 pub reduce_ranges(x: integer_ranges) =
-    my ids = integer_order x.starts
+    my ids = stable_order x.starts
     my n = builtin::length ids
     if n == 0: iranges [] []
     else:
@@ -115,7 +112,7 @@ pub range_union x y = reduce_ranges: nonempty_ranges: join_ranges x y
 my sweep f init (x: integer_ranges) (weights: list int) =
     my n = same_length x.starts weights
     my events = [..x.starts,..stops x]
-    my ids = integer_order events
+    my ids = stable_order events
     my step (state,previous,total) i =
         my p = events[i]
         my out = if p > previous: f state previous p total else: state
