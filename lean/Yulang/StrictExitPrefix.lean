@@ -23,6 +23,8 @@ inductive Op where
   | listAlias (target source : Nat)
   | listPack (target : Nat) (sources : List Nat) (kind : PackKind)
   | rowColumn (kind : ColumnKind) (target : Nat) (sources : List Nat)
+  | listSelect (test target yes no : Nat)
+  | listSelectBatch (test first : Nat) (fields : List (Nat × Nat))
   | select (width : Nat)
   | jump (target : Nat)
   | unless (target : Nat)
@@ -33,6 +35,8 @@ inductive Op where
 def next (tape : List Op) (pc : Nat) : Option Nat :=
   match tape[pc]? with
   | some .advance | some .listLength | some (.listAlias _ _) | some (.listPack _ _ _) | some (.rowColumn _ _ _) => some (pc + 1)
+  | some (.listSelect _ _ _ _) => some (pc + 1)
+  | some (.listSelectBatch _ _ fields) => some (pc + fields.length)
   | some (.select width) => some (pc + width)
   | some (.jump target) => some target
   | some (.unless _) => some (pc + 1)
@@ -64,6 +68,8 @@ def owns (w : Witness) : Bool :=
 def bounded (w : Witness) (pc : Nat) : Bool :=
   match w.prepared[pc]? with
   | some .advance | some (.listAlias _ _) | some (.listPack _ _ _) | some (.rowColumn _ _ _) => decide (pc + 1 ≤ w.leave)
+  | some (.listSelect _ _ _ _) => decide (pc + 1 ≤ w.leave)
+  | some (.listSelectBatch _ _ fields) => decide (4 ≤ fields.length ∧ pc + fields.length ≤ w.leave)
   | some (.select size) => decide (0 < size ∧ pc + size ≤ w.leave)
   | some (.jump target) | some (.unless target) => decide (pc < target ∧ target ≤ w.leave)
   | _ => false
@@ -96,6 +102,27 @@ def columnPreserved (original prepared : List Op) (pc : Nat) (kind : ColumnKind)
             rows == sources && decide (sizes < target) && rows.all (fun src => decide (src < sizes))
           | _ => false
 
+def listSelectInputs (test target yes no : Nat) : Bool :=
+  decide (test < target ∧ yes < target ∧ no < target)
+
+/-- Field pairs follow VM dispatch order: false arm first, true arm second.
+The batch replaces only its first instruction; other entry points can
+still execute the unchanged single lanes. -/
+def listSelectPreserved (original prepared : List Op) (pc test target yes no : Nat) : Bool :=
+  listSelectInputs test target yes no &&
+    match prepared[pc]? with
+    | some (.listSelectBatch condition first fields) =>
+      test == condition && target == first && decide (4 ≤ fields.length) &&
+        (List.range fields.length).all (fun i =>
+          match fields[i]? with
+          | some (f, t) =>
+            let dst := first + i
+            let lane : Op := .listSelect condition dst t f
+            listSelectInputs condition dst t f && original[pc+i]? == some lane &&
+              (i == 0 || prepared[pc+i]? == some lane)
+          | none => false)
+    | result => result == some (.listSelect test target yes no)
+
 /-- Preparation may batch straight instructions but does not rewrite the
 explicit branches of the original prefix. -/
 def originalBounded (w : Witness) (pc : Nat) : Bool :=
@@ -107,6 +134,8 @@ def originalBounded (w : Witness) (pc : Nat) : Bool :=
   | some (.listPack target sources .generic) => packPreserved target sources w.prepared[pc]?
   | some (.rowColumn kind target sources) =>
     columnPreserved w.original w.prepared pc kind target sources
+  | some (.listSelect test target yes no) =>
+    listSelectPreserved w.original w.prepared pc test target yes no
   | some (.listAlias target source) => w.prepared[pc]? == some (.listAlias target source)
   | some (.jump target) =>
     decide (pc < target ∧ target ≤ w.leave ∧ w.prepared[pc]? = some (.jump target))
@@ -147,6 +176,10 @@ theorem bounded_next {w : Witness} {pc : Nat} (ok : bounded w pc = true) :
     exact ⟨pc+1, by simp [next, hint], by omega, ok⟩
   · simp only [decide_eq_true_eq] at ok
     exact ⟨pc+1, by simp [next, hint], by omega, ok⟩
+  · simp only [decide_eq_true_eq] at ok
+    exact ⟨pc+1, by simp [next, hint], by omega, ok⟩
+  · simp only [decide_eq_true_eq] at ok
+    exact ⟨_, by simp [next, hint], by omega, ok.2⟩
   · simp only [decide_eq_true_eq] at ok
     exact ⟨_, by simp [next, hint], by omega, ok.2⟩
   · simp only [decide_eq_true_eq] at ok
@@ -241,6 +274,8 @@ def preserves (w : Witness) (pc : Nat) : Bool :=
   | some .advance, some .advance | some .listLength, some .listLength => true
   | some (.listPack target sources .generic), after => packPreserved target sources after
   | some (.rowColumn kind target sources), _ => columnPreserved w.original w.prepared pc kind target sources
+  | some (.listSelect test target yes no), _ =>
+    listSelectPreserved w.original w.prepared pc test target yes no
   | some (.listAlias target source), some (.listAlias dst src) => target == dst && source == src
   | some .advance, some (.select width) =>
     decide (0 < width) &&

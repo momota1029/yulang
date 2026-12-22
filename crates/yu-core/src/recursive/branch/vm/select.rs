@@ -115,8 +115,24 @@ fn lane(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Option<
 
 impl Selection {
     #[cfg(test)]
-    pub(crate) fn replay_width(&self) -> usize {
-        self.fields.len()
+    pub(crate) fn replay_scalar_width(&self) -> Option<usize> {
+        (!self.lists).then_some(self.fields.len())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn replay_list_fields(&self) -> Option<(usize, usize, Vec<(usize, usize)>)> {
+        if !self.lists {
+            return None;
+        }
+        let fields = self
+            .fields
+            .iter()
+            .map(|pair| match *pair {
+                [Source::Cell(no), Source::Cell(yes)] => Some((no, yes)),
+                _ => None,
+            })
+            .collect::<Option<_>>()?;
+        Some((self.test, self.first, fields))
     }
 
     pub(super) fn execute(

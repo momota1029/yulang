@@ -474,6 +474,40 @@ fn nested_array_returns_keep_row_boundaries_and_skip_the_rest_of_a_product() {
 }
 
 #[test]
+fn return_a_selected_array_from_a_strict_product() {
+    let lib = Prelude::standard().unwrap();
+    let (src, plain) = (
+        "pub pick(n:int) = sub:\n    (return (if n == 0: [1] else: [2, 3]), {say 99; 9})\n(pick 0, pick 2)",
+        "pub pick(n:int) = sub:\n    return (if n == 0: [1] else: [2, 3])\n(pick 0, pick 2)",
+    );
+    for (source, expected_type) in [(src, "int -> [out] array int"), (plain, "int -> array int")] {
+        let (script, types) = lib.inspect_script(source.into()).unwrap();
+        assert_eq!(types, [("pick".into(), Some(expected_type.into()))]);
+        let mut out = Vec::new();
+        assert_eq!(script.run(&mut out, 256).unwrap(), ["([1], [2, 3])"]);
+        assert!(out.is_empty());
+    }
+
+    let effectful = src.replace(
+        "n == 0: [1] else: [2, 3]",
+        "n == 0: ({say 10; [1]}) else: ({say 20; [2, 3]})",
+    );
+    let script = lib.compile_script(effectful.into()).unwrap();
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 256).unwrap(), ["([1], [2, 3])"]);
+    assert_eq!(out, b"10\n20\n");
+
+    let bad = src.replace("{say 99; 9}", "true+2");
+    assert_eq!(
+        lib.compile_script(bad.into())
+            .err()
+            .expect("ill-typed dormant element accepted")
+            .cause,
+        yu_core::effect::nominal::syntax::Cause::InconsistentTypes,
+    );
+}
+
+#[test]
 fn return_existing_list_from_strict_product() {
     let prelude = Prelude::standard().unwrap();
     let source = "pub pick(xs:list int) = sub:\n    say 8\n    (return xs, {say 99; 9})\nmy flag = 2 < 1\nmy xs = if flag: [] else: [4]\n(pick xs, pick [])";

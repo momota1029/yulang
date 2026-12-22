@@ -415,6 +415,7 @@ impl Driver<'_> {
                     step => {
                         lists::plain_alias(step).is_some()
                             || lists::is_plain_pack(step)
+                            || lists::plain_selection(step, &self.publish).is_some()
                             || lists::is_row_column(&self.steps, entry + offset)
                     }
                 })
@@ -459,6 +460,7 @@ impl Driver<'_> {
                         if lists::is_length_read(step)
                             || lists::plain_alias(step).is_some()
                             || lists::is_plain_pack(step)
+                            || lists::plain_selection(step, &self.publish).is_some()
                             || lists::is_row_column(&self.steps, pc) =>
                     {
                         advances_to(pc + 1)

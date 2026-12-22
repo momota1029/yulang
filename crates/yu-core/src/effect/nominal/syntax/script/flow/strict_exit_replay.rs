@@ -1,9 +1,10 @@
 //! Test-only observations of the original witness and prepared tape.
 //! Scope identity here is the actual label, not the shared return key.
-use super::{Driver, Step, lists};
+use super::{Driver, Event, Step, lists};
 use crate::effect::nominal::syntax::Prelude;
 use std::{cell::RefCell, fmt::Write};
 
+mod list_selection;
 mod row_columns;
 
 thread_local! {
@@ -18,6 +19,8 @@ enum Op {
     ListPack(usize, Vec<usize>, &'static str),
     RowColumn(&'static str, usize, Vec<usize>),
     Select(usize),
+    ListSelect(usize, usize, usize, usize),
+    ListSelectBatch(usize, usize, Vec<(usize, usize)>),
     Jump(usize),
     Unless(usize),
     Pending,
@@ -25,14 +28,25 @@ enum Op {
 }
 
 impl Op {
-    fn observe(step: &Step, prepared: bool) -> Self {
+    fn observe(step: &Step, publish: &[Event], prepared: bool) -> Self {
         match step {
             Step::Eval(_) | Step::EvalRange { .. } | Step::Set { .. } | Step::Primitive(_) => {
                 Self::Advance
             }
             step if lists::is_length_read(step) => Self::ListLength,
             Step::Sum(_) if prepared => Self::Advance,
-            Step::Select(batch) if prepared => Self::Select(batch.replay_width()),
+            Step::Select(batch) if prepared => {
+                if let Some((test, first, fields)) = batch.replay_list_fields() {
+                    Self::ListSelectBatch(test, first, fields)
+                } else {
+                    batch
+                        .replay_scalar_width()
+                        .map_or(Self::Opaque, Self::Select)
+                }
+            }
+            step if let Some((test, to, yes, no)) = lists::plain_selection(step, publish) => {
+                Self::ListSelect(test, to, yes, no)
+            }
             Step::Jump(to) if *to == usize::MAX => Self::Pending,
             Step::Jump(to) => Self::Jump(*to),
             Step::Unless { target, .. } => Self::Unless(*target),
@@ -59,6 +73,10 @@ impl Op {
             Self::ListPack(to, from, kind) => format!(".listPack {to} {from:?} .{kind}"),
             Self::RowColumn(kind, to, inputs) => format!(".rowColumn .{kind} {to} {inputs:?}"),
             Self::ListAlias(to, from) => format!(".listAlias {to} {from}"),
+            Self::ListSelect(test, to, yes, no) => format!(".listSelect {test} {to} {yes} {no}"),
+            Self::ListSelectBatch(test, first, fields) => {
+                format!(".listSelectBatch {test} {first} {fields:?}")
+            }
             Self::Select(n) => format!(".select {n}"),
             Self::Jump(to) => format!(".jump {to}"),
             Self::Unless(to) => format!(".unless {to}"),
@@ -102,7 +120,7 @@ impl Witness {
             original: driver
                 .steps
                 .iter()
-                .map(|op| Op::observe(op, false))
+                .map(|op| Op::observe(op, &driver.publish, false))
                 .collect(),
             prepared: Vec::new(),
         }
@@ -197,7 +215,7 @@ fn check_strict_exit_replay() {
             trace.prepared = script
                 .steps
                 .iter()
-                .map(|op| Op::observe(op, true))
+                .map(|op| Op::observe(op, &script.publish, true))
                 .collect();
             assert!(
                 matches!(trace.prepared.get(trace.leave), Some(Op::Jump(to)) if *to == trace.target)
@@ -285,7 +303,7 @@ fn check_strict_exit_replay() {
     trace.prepared = script
         .steps
         .iter()
-        .map(|op| Op::observe(op, true))
+        .map(|op| Op::observe(op, &script.publish, true))
         .collect();
     let (pc, to, from) = (trace.entry..trace.leave)
         .find_map(|pc| match trace.original[pc] {
@@ -318,7 +336,7 @@ fn check_strict_exit_replay() {
         trace.prepared = script
             .steps
             .iter()
-            .map(|op| Op::observe(op, true))
+            .map(|op| Op::observe(op, &script.publish, true))
             .collect();
         let altered = altered_pack(&trace, trace.entry..trace.leave, kind);
         trace.emit(&mut proof, true);
@@ -336,6 +354,7 @@ fn check_strict_exit_replay() {
         }
     }
     row_columns::check(&prelude, &mut proof);
+    list_selection::check(&prelude, &mut proof);
     check_owned_exit_cuts(&prelude, &mut proof);
     if let Some(path) = std::env::var_os("YULANG_STRICT_EXIT_REPORT") {
         std::fs::write(path, proof).unwrap();
@@ -485,7 +504,7 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
         trace.code.prepared = script
             .steps
             .iter()
-            .map(|op| Op::observe(op, true))
+            .map(|op| Op::observe(op, &script.publish, true))
             .collect();
         let branch = trace
             .live

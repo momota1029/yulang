@@ -19,7 +19,7 @@ pub(super) fn check(prelude: &Prelude, proof: &mut String) {
         trace.prepared = script
             .steps
             .iter()
-            .map(|op| Op::observe(op, true))
+            .map(|op| Op::observe(op, &script.publish, true))
             .collect();
         trace.emit(proof, true);
         let positions = (trace.entry..trace.leave)
@@ -91,7 +91,7 @@ pub(super) fn check(prelude: &Prelude, proof: &mut String) {
     cut.code.prepared = script
         .steps
         .iter()
-        .map(|op| Op::observe(op, true))
+        .map(|op| Op::observe(op, &script.publish, true))
         .collect();
     cut.emit(proof, true);
     let pc = *cut

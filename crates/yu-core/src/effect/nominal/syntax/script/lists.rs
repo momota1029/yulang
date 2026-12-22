@@ -87,6 +87,27 @@ pub(super) fn is_row_column(steps: &[Step], pc: usize) -> bool {
     }
 }
 
+/// A resolved list join selects one evaluated arm. A pending-layout writer
+/// can become a scalar evaluation during preparation and is not admitted here.
+pub(super) fn plain_selection(
+    step: &Step,
+    publish: &[Event],
+) -> Option<(usize, usize, usize, usize)> {
+    let Step::List(inst) = step else { return None };
+    let ListOp::Select { test, yes, no } = inst.op else {
+        return None;
+    };
+    let concrete = |i| matches!(publish.get(i), Some(Event::List));
+    (inst.cast.is_none()
+        && concrete(inst.to)
+        && concrete(yes)
+        && concrete(no)
+        && test < inst.to
+        && yes < inst.to
+        && no < inst.to)
+        .then_some((test, inst.to, yes, no))
+}
+
 // This scalar length read has no alternate continuing outer successor
 // and cannot be batched as a list selection.
 pub(super) fn is_length_read(step: &Step) -> bool {

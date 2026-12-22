@@ -2012,6 +2012,18 @@ for (const [body, expected] of [
     assert.equal(nested.stdout, "");
 }
 assert.equal(run("pub pick(n:int) = sub:\n    (return ([[n]]), true+2)\npick 2").error?.message, "InconsistentTypes");
+const selectedArraySource = "pub pick(n:int) = sub:\n    (return (if n == 0: [1] else: [2, 3]), {say 99; 9})\n(pick 0, pick 2)";
+const selectedArrayReturn = run(selectedArraySource);
+assert.equal(selectedArrayReturn.error, null);
+assert.deepEqual(selectedArrayReturn.types, [["pick", "int -> [out] array int"]]);
+assert.deepEqual(selectedArrayReturn.roots, ["([1], [2, 3])"]);
+assert.equal(selectedArrayReturn.stdout, "");
+const arrayArmEffects = run(selectedArraySource.replace("n == 0: [1] else: [2, 3]", "n == 0: ({say 10; [1]}) else: ({say 20; [2, 3]})"));
+assert.equal(arrayArmEffects.error, null);
+assert.deepEqual(arrayArmEffects.roots, ["([1], [2, 3])"]);
+assert.equal(arrayArmEffects.stdout, "10\n20\n");
+assert.equal(run(selectedArraySource.replace("{say 99; 9}", "true+2")).error?.message, "InconsistentTypes");
+
 const packFallback = run(`pub pick(xs:list int) = sub:
     ((case xs: [] -> return [1], ys -> return ys), {say 99; 9})
 (pick [], pick [4])`);
