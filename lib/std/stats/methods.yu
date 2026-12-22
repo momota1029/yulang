@@ -6,6 +6,7 @@ use std::stats::classification::*
 use std::stats::diagnostics::*
 use std::stats::effects::*
 use std::stats::exact::*
+use std::stats::features::*
 use std::stats::forecast::*
 use std::stats::frame::*
 use std::stats::group::*
@@ -119,6 +120,10 @@ pub role DataSelection 'data:
     pub data.label_codes levels = label_codes levels data
     pub data.counts = counts data
     pub data.crosstab columns = crosstab data columns
+    pub data.group_indices = group_indices data
+    pub data.group_by keys = group_by keys data
+    pub data.transform_by f keys = transform_by f keys data
+    pub data.broadcast_by f keys = broadcast_by f keys data
     pub data.one_hot levels = one_hot levels data
     pub data.treatment levels = treatment levels data
     pub data.transpose = transpose data
@@ -401,3 +406,35 @@ pub role Classification 'data:
     pub data.decode_predictions scores = decode_predictions data scores
 
 impl Classification 'data
+
+// A step accepts one numeric row at a time. The default methods consume
+// the whole batch, and validate each input and output before returning.
+pub role Transformer 'step:
+    pub step.transform rows = transform step rows
+    pub step.inverse_transform rows = inverse_transform step rows
+    pub step.chain_steps other = chain_steps step other
+    pub step.reconstruct rows = reconstruct step rows
+    pub step.inverse_standardize rows = inverse_standardize step rows
+    pub step.inverse_pca rows = inverse_pca step rows
+    pub step.truncate_pca k = truncate_pca k step
+    pub step.retained_components target = retained_components target step
+
+impl Transformer 'step
+
+pub role FeatureEngineering 'data:
+    pub data.fit_scaler location spread = fit_scaler location spread data
+    pub data.z_scaler = z_scaler data
+    pub data.minmax_scaler = minmax_scaler data
+    pub data.robust_scaler = robust_scaler data
+    pub data.pca_transform k = pca_transform k data
+    pub data.fit_pipeline first second = fit_pipeline first second data
+    pub data.normalize_rows = normalize_rows data
+    pub data.bucketize bounds = bucketize bounds data
+    pub data.bucketize_right bounds = bucketize_right bounds data
+    pub data.quantile_breaks k = quantile_breaks k data
+    pub data.polynomial_map degree = polynomial_map degree data
+    pub data.interaction_map degree = interaction_map degree data
+    pub data.polynomial_features degree = polynomial_features degree data
+    pub data.interaction_features degree = interaction_features degree data
+
+impl FeatureEngineering 'data

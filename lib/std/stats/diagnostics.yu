@@ -55,7 +55,7 @@ pub studentized fit rows =
 // q = R^(-T) * sqrt(w) * x in the training coordinate system.
 // Check alignment against the fitted response before using a row's error.
 my whitened fit (row: list float) (i: int) =
-    my x = transform fit.origin fit.scale row
+    my x = design_row fit.origin fit.scale row
     my fitted = fit.base + dot (vec fit.beta) (vec x)
     if not (fitted == fit.fitted[i]): builtin::abort "stats: expected original training rows in order"
     my w = root fit.weights[i]

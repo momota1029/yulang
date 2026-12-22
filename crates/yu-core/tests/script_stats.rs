@@ -10,6 +10,8 @@ use yu_core::effect::nominal::syntax::{
 mod classification;
 #[path = "script_stats/effects.rs"]
 mod effects;
+#[path = "script_stats/features.rs"]
+mod features;
 #[path = "script_stats/methods.rs"]
 mod methods;
 #[path = "script_stats/preparation.rs"]

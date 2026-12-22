@@ -45,8 +45,8 @@ pub crosstab(rows: list str, columns: list str) =
     my cells = (0..<height).fold matrix (\a i -> a+[row i])
     {rows:r.levels, columns:c.levels, cells:cells}
 
-pub split_by(keys: list str, xs: list float) =
-    my n = same_length keys xs
+pub group_indices(keys: list str) =
+    my n = builtin::length keys
     my f = factor keys
     my k = builtin::length f.levels
     // Thread indices backwards so traversal restores the input order.
@@ -59,15 +59,68 @@ pub split_by(keys: list str, xs: list float) =
         &heads[code] = i
     my collect code =
         my $i = $heads[code]
-        my $out: list float = []
+        my $out: list int = []
         for _ in 0..<n:
             if $i < 0: last
-            &out = $out+[xs[$i]]
+            &out = $out+[$i]
             &i = $links[$i]
         $out
-    my matrix: list (list float) = []
+    my matrix: list (list int) = []
     my groups = (0..<k).fold matrix (\a j -> a+[collect j])
-    {levels:f.levels, groups:groups}
+    {levels:f.levels, indices:groups}
+
+pub split_by(keys: list str, xs: list float) =
+    my g = group_by keys xs
+    {levels:g.levels, groups:g.groups}
+
+// Preserve within-group order. A scalar summary can be broadcast to
+// all group members. A vector transform must preserve the group size.
+pub struct grouped_column {
+    levels:list str, indices:list (list int), groups:list (list float)
+} with:
+    pub g.sizes = g.indices.map: \ids -> builtin::length ids
+    pub g.summarize(f: list float -> float) = {levels:g.levels, values:g.groups.map f}
+    pub g.summary =
+        my one (lo,q1,mid,q3,hi) xs =
+            my d = describe xs
+            (lo+[d.min],q1+[d.q1],mid+[d.median],q3+[d.q3],hi+[d.max])
+        my (lo,q1,mid,q3,hi) = g.groups.fold ([],[],[],[],[]) one
+        {levels:g.levels, n:g.sizes, mean:g.groups.map mean, psd:g.groups.map psd,
+         min:lo, q1:q1, median:mid, q3:q3, max:hi}
+    pub g.mean = g.summarize mean
+    pub g.median = g.summarize median
+    pub g.sd = g.summarize sd
+    pub g.transform(f: list float -> list float) = restore g.indices (g.groups.map f)
+    pub g.broadcast(f: list float -> float) =
+        my repeat(xs: list float) =
+            my value = f xs
+            xs.map: \_ -> value
+        g.transform repeat
+    pub g.center = g.transform center
+    pub g.rank = g.transform rank
+    pub g.zscore = g.transform zscore
+
+pub group_by(keys: list str, xs: list float) =
+    my n = same_length keys xs
+    my index = group_indices keys
+    my collect ids = gather ids xs
+    grouped_column {levels:index.levels, indices:index.indices, groups:index.indices.map collect}
+
+my restore(indices: list (list int), values: list (list float)) =
+    my k = same_length indices values
+    // Validate every size before indexing into the output.
+    my size n i = n+same_length(indices[i],values[i])
+    my count = (0..<k).fold 0 size
+    my $out = (0..<count).fold [] (\a _ -> a+[0.0])
+    for i in 0..<k:
+        my ids = indices[i]
+        my vs = values[i]
+        for j in 0..<builtin::length ids:
+            &out[ids[j]] = vs[j]
+    $out
+
+pub transform_by f keys xs = (group_by keys xs).transform f
+pub broadcast_by f keys xs = (group_by keys xs).broadcast f
 
 pub summarize_by(f: list float -> float, keys: list str, xs: list float) =
     my g = split_by keys xs

@@ -1,0 +1,23 @@
+// Keep the source row order when adding a group statistic.
+use std::stats::*
+use std::stats::methods::*
+use std::stats::features::*
+
+my shop = ["青","赤","青","赤","青","赤","青","赤"]
+my sales = [4,7,2,9,3,7,8,5]
+my grouped = sales.group_by shop
+say (grouped.levels,grouped.sizes,grouped.mean.values)
+say (grouped.rank,grouped.center,grouped.broadcast median)
+
+// Fit both steps on training rows. The projection retains two axes.
+my train = [[1,3,1],[2,2,5],[4,7,3],[8,1,7],[9,7,2],[8,9,5]]
+my test = [[4,6,3],[6,5,4]]
+my scale = train.robust_scaler
+my scaled = scale.transform train
+my axes = scaled.pca_transform 2
+my step = scale.chain_steps axes
+my scores = step.transform test
+say (axes.explained_ratio,scores)
+say: step.inverse_transform scores
+say: test.interaction_features 2
+say: [1,3,6,9].bucketize (sales.quantile_breaks 4)

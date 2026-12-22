@@ -20,6 +20,7 @@ from check_distributions import (
     frozen_laws,
 )
 from check_effects import comparisons, effects, intervals
+from check_features import features, grouped
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_preparation import imputation, partitions, tables
@@ -45,6 +46,8 @@ def main():
     partitions(suite)
     if args.sklearn:
         tables(suite)
+        features(suite)
+        grouped(suite)
         imputation(suite)
         penalties(suite)
         curves(suite)

@@ -2745,6 +2745,11 @@ run_cmd do
 #print axioms Yulang.Statistics.Effects.translated
 #print axioms Yulang.Statistics.Effects.risk
 #print axioms Yulang.Statistics.Effects.sidak
+#print axioms Yulang.Statistics.Features.alignment
+#print axioms Yulang.Statistics.Features.chain
+#print axioms Yulang.Statistics.Features.affine
+#print axioms Yulang.Statistics.Features.projection
+#print axioms Yulang.Statistics.Features.cutEquality
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

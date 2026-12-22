@@ -76,6 +76,7 @@ say (x.stream_summary.mean, x.observations.median)
 ## 分析の手順
 
 - [表の結合・縦横変換・欠損補完・交差検証](preparation.md) ― `frame`、`missing`、`validation`
+- [群内の順位と集計・前処理の合成・PCA の復元](features.md) ― `group`、`features`
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
 - [群の比較・効果量・同等性・比率の区間](effects.md) ― `posthoc`、`effects`、`adjust`
@@ -114,6 +115,7 @@ target/release/yulang run examples/stats/small_samples.yu
 target/release/yulang run examples/stats/methods.yu
 target/release/yulang run examples/stats/laws.yu
 target/release/yulang run examples/stats/preparation.yu
+target/release/yulang run examples/stats/features.yu
 target/release/yulang run examples/stats/regression.yu
 target/release/yulang run examples/stats/classification.yu
 target/release/yulang run examples/stats/effects.yu
@@ -132,6 +134,7 @@ target/release/yulang run examples/stats/fit.yu
 | [自作の計測器](methods.yu) | 自作の型から値を取り出し、移動平均と回帰予測を求める |
 | [分布の再利用](laws.yu) | 正規分布の右裾、ポアソン乱数の続き、自作分布のシミュレーションを扱う |
 | [店舗別の評価](preparation.yu) | 店舗表を結合し、訓練店舗の価格の中央値で欠損を補って別の店舗を予測する |
+| [群の計算と前処理](features.yu) | 群内の順位を元の行へ戻し、頑健な尺度変換と主成分分析を組み合わせる |
 | [回帰の診断と選択](regression.yu) | Cook 距離を調べ、Ridge の罰則係数を分割評価で選ぶ |
 | [分類としきい値](classification.yu) | ガウス・ナイーブベイズと k 近傍法を使い、二値の ROC 曲線から面積を計算する |
 | [群間比較と区間推定](effects.yu) | 群の全組合せを検定して多重性を調整し、効果量と同等性、比率の差と比を調べる |

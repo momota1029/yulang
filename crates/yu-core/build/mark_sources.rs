@@ -26,6 +26,7 @@ scripts! {
     StatsDist => "stats/dist.yu",
     StatsEffects => "stats/effects.yu",
     StatsExact => "stats/exact.yu",
+    StatsFeatures => "stats/features.yu",
     StatsForecast => "stats/forecast.yu",
     StatsFrame => "stats/frame.yu",
     StatsGroup => "stats/group.yu",

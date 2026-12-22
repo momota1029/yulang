@@ -273,6 +273,39 @@ my test = [[1.5],[4.25]]
         checks.append((name, f"b.{name} 0.95 indicators", f"{name} 0.95 7 10 4 6"))
     batches.append((DATA + "\nmy b = counted_trials 7 10\nmy test = welch_t x y\n", checks))
 
+    checks = []
+    compare("g", "group_indices")
+    compare("x", "group_by", "g", apply=".summary")
+    compare("x", "transform_by", "rank g")
+    compare("x", "broadcast_by", "median g")
+    compare("x", "quantile_breaks", "3")
+    compare("x", "bucketize bucketize_right", "[2,3,3,6]")
+    compare("train", "normalize_rows")
+    compare("train", "z_scaler minmax_scaler robust_scaler", apply=".transform test")
+    compare("train", "fit_scaler", "mean psd", apply=".transform test")
+    compare("train", "pca_transform polynomial_map interaction_map", "2", apply=".transform test")
+    compare("train", "polynomial_features interaction_features", "2")
+    compare("train", "fit_pipeline", "z_scaler (pca_transform 2)", apply=".transform test")
+    compare("step", "transform inverse_transform reconstruct", after="test")
+    compare("step", "chain_steps", after="step", apply=".transform test")
+    compare("full", "inverse_pca", after="test")
+    compare("full", "retained_components", "0.9")
+    compare("full", "truncate_pca", "2", apply=".transform test")
+    compare("scaler", "inverse_standardize", after="test")
+    batches.append(
+        (
+            DATA
+            + """
+my train = transpose [x, y, probs]
+my test = [[1,4,3],[5,2,7]]
+my step = robust_scaler train
+my full = pca train
+my scaler = standardizer train
+""",
+            checks,
+        )
+    )
+
     return batches
 
 

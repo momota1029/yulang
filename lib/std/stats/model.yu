@@ -34,7 +34,7 @@ pub weighted_lm(weights: list float, rows: list (list float), y: list float) =
 
 pub predict fit (rows: list (list float)) =
     my predict_row row =
-        my x = transform fit.origin fit.scale row
+        my x = design_row fit.origin fit.scale row
         fit.base+score fit.beta x
     rows.map predict_row
 
@@ -74,10 +74,10 @@ our scaled_design(minimum_scale: float, rows: list (list float)) =
     for b in $bounds:
         if not (finite b and b > 0.0): builtin::abort "stats: constant or overflowing predictor"
     my scale = [1.0]+$bounds
-    my add a row = a+[transform origin scale row]
+    my add a row = a+[design_row origin scale row]
     (rows.fold empty_rows add,origin,scale)
 
-our transform(origin: list float, scale: list float, row: list float) =
+our design_row(origin: list float, scale: list float, row: list float) =
     my k = same_length row origin
     check_values row
     (0..<k).fold [1.0] (\a j -> a+[(row[j]-origin[j])/scale[j+1]])

@@ -1,0 +1,161 @@
+// A fitted step holds row functions and the dimensions on both sides.
+// Validate even the intermediate width when composing two user steps.
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::order::{*, insertion}
+
+pub feature_map(inputs: int, outputs: int, forward: list float -> list float,
+                backward: list float -> list float) =
+    if inputs < 1 or outputs < 1: builtin::abort "stats: invalid feature count"
+    {inputs:inputs, outputs:outputs, forward:forward, backward:backward}
+
+my checked(n: int, row: list float) =
+    if not (builtin::length row == n): builtin::abort "stats: wrong feature count"
+    check_values row
+    row
+
+pub transform step (rows: list (list float)) =
+    my apply row = checked step.outputs: step.forward: checked step.inputs row
+    rows.map apply
+
+pub inverse_transform step (rows: list (list float)) =
+    my apply row = checked step.inputs: step.backward: checked step.outputs row
+    rows.map apply
+
+pub chain_steps first second =
+    if not (first.outputs == second.inputs): builtin::abort "stats: incompatible feature steps"
+    my forward row = second.forward: checked first.outputs: first.forward row
+    my backward row = first.backward: checked first.outputs: second.backward row
+    feature_map first.inputs second.outputs forward backward
+
+pub fit_pipeline first second rows =
+    my a = first rows
+    my b = second: transform a rows
+    chain_steps a b
+
+pub reconstruct step rows = inverse_transform step: transform step rows
+
+my scaling(centers: list float, scales: list float) =
+    my p = same_length centers scales
+    if p == 0: builtin::abort "stats: invalid feature count"
+    check_values centers
+    for s in scales:
+        if not (finite s and s > 0.0): builtin::abort "stats: invalid feature scale"
+    my forward(row: list float) =
+        (0..<p).fold []: \out j -> out+[(row[j]-centers[j])/scales[j]]
+    my backward(row: list float) =
+        (0..<p).fold []: \out j -> out+[row[j]*scales[j]+centers[j]]
+    {inputs:p, outputs:p, forward:forward, backward:backward, centers:centers, scales:scales}
+
+// For a constant training column use scale one. A held-out observation
+// differing from that constant still has a meaningful offset.
+pub fit_scaler(location: list float -> float, spread: list float -> float, rows: list (list float)) =
+    my columns = transpose rows
+    my scale xs =
+        my s = spread xs
+        if s == 0.0: 1.0 else: positive s
+    scaling (columns.map location) (columns.map scale)
+
+pub z_scaler rows = fit_scaler mean psd rows
+pub robust_scaler rows = fit_scaler median iqr rows
+pub minmax_scaler rows = fit_scaler minimum span rows
+
+pub inverse_standardize fit rows = inverse_transform (scaling fit.means fit.scales) rows
+
+// Retain the original fractions of total variance. A partial inverse
+// reconstructs the projection onto the selected principal directions.
+pub truncate_pca(k: int, fit) =
+    my p = builtin::length fit.means
+    if k < 1 or k > builtin::length fit.components:
+        builtin::abort "stats: invalid component count"
+    my ids = (0..<k).fold [] (\a i -> a+[i])
+    my means = fit.means
+    my axes = gather ids fit.components
+    my columns = transpose axes
+    my width = same_length means columns
+    my forward(row: list float) =
+        my x = (0..<p).fold [] (\a j -> a+[row[j]-means[j]])
+        axes.map: \axis -> dot (vec x) (vec axis)
+    my backward(row: list float) =
+        my value out j = out+[means[j]+dot (vec row) (vec columns[j])]
+        (0..<p).fold [] value
+    {inputs:p, outputs:k, forward:forward, backward:backward, means:means, components:axes,
+     variance:gather ids fit.variance, explained_ratio:gather ids fit.explained_ratio}
+
+pub pca_transform k rows = truncate_pca k (pca rows)
+
+pub inverse_pca fit rows =
+    my step = truncate_pca (builtin::length fit.components) fit
+    inverse_transform step rows
+
+pub retained_components(target: float, fit) =
+    my goal = positive: probability target
+    my ratios = fit.explained_ratio
+    my p = builtin::length ratios
+    if p == 0: builtin::abort "stats: no principal components"
+    my $total = 0.0
+    my $count = 0
+    for fraction in ratios:
+        &count = $count+1
+        &total = $total+probability fraction
+        if not ($total < goal): last
+    if $total+1.0e-12 < goal: builtin::abort "stats: insufficient retained variance"
+    $count
+
+// L2 normalization is per row. Scale by the largest entry before
+// summing squares so a finite direction is available even for huge rows.
+pub normalize_rows(rows: list (list float)) =
+    my (n,p) = matrix_dimensions rows
+    my normalize(row: list float) =
+        my scale = maximum: row.map magnitude
+        if scale == 0.0: row
+        else:
+            my x = row.map: \v -> v/scale
+            my length = root: sum: x.map square
+            x.map: \v -> v/length
+    rows.map normalize
+
+// Counts of thresholds <= x and < x respectively. Repeated boundaries
+// retain the requested number of bins and can leave some bins empty.
+pub bucketize bounds xs = bins true bounds xs
+pub bucketize_right bounds xs = bins false bounds xs
+
+my bins(right: bool, bounds: list float, xs: list float) =
+    check_values xs
+    check_values bounds
+    for i in 1..<builtin::length bounds:
+        if bounds[i] < bounds[i-1]: builtin::abort "stats: unsorted bin boundaries"
+    xs.map: \x -> insertion right x bounds
+
+pub quantile_breaks(k: int, xs: list float) =
+    if k < 2: builtin::abort "stats: need at least two bins"
+    my values = sorted xs
+    (1..<k).fold []: \a i -> a+[quantile_sorted (1.0*i/k) values]
+
+// Enumerate monomials by degree and then lexicographic column order.
+// Linear terms always come first. Regression fits supply their own bias.
+my basis(degree: int, interactions: bool, rows: list (list float)) =
+    if degree < 1: builtin::abort "stats: polynomial degree must be positive"
+    my (n,p) = matrix_dimensions rows
+    my empty: list (list int) = []
+    my $layer = (0..<p).fold empty (\a j -> a+[[j]])
+    my $terms = $layer
+    for d in 1..<degree:
+        if interactions and not (d < p): last
+        my expand a (term: list int) =
+            my start = if interactions: term[d-1]+1 else: term[d-1]
+            (start..<p).fold a (\out j -> out+[term+[j]])
+        &layer = $layer.fold empty expand
+        &terms = $terms+$layer
+    my terms = $terms
+    my forward(row: list float) =
+        my product(term: list int) = term.fold 1.0 (\v j -> v*row[j])
+        terms.map product
+    my backward(row: list float) = (0..<p).fold [] (\out j -> out+[row[j]])
+    {inputs:p, outputs:builtin::length terms, terms:terms, forward:forward, backward:backward}
+
+pub polynomial_map degree rows = basis degree false rows
+pub interaction_map degree rows = basis degree true rows
+pub polynomial_features degree rows = transform (polynomial_map degree rows) rows
+pub interaction_features degree rows = transform (interaction_map degree rows) rows
