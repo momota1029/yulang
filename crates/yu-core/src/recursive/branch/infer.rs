@@ -223,12 +223,7 @@ impl System {
         // same SCC, even for directed transfers: propagating a lower bound
         // forward can send a requirement back to the source. Only equal
         // weak positions also propagate the lower bound in reverse.
-        for (&(i, j), equal) in links
-            .equal
-            .iter()
-            .map(|e| (e, true))
-            .chain(links.flow.iter().map(|e| (e, false)))
-        {
+        for ((i, j), equal) in links.pairs() {
             let output = |function: usize| {
                 functions[function]
                     .result

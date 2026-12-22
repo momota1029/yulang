@@ -442,6 +442,43 @@ mod tests {
     }
 
     #[test]
+    fn a_linked_alias_can_supply_the_missing_branch_head() {
+        use Expr::{Branch, Literal, Read};
+        let text = || Literal(Value::Text("x".into()));
+        for equal in [true, false] {
+            let links = || {
+                if equal {
+                    Links {
+                        equal: vec![(2, 0)],
+                        ..Default::default()
+                    }
+                } else {
+                    Links {
+                        flow: vec![(0, 2)],
+                        ..Default::default()
+                    }
+                }
+            };
+            let cells = vec![
+                num(1),
+                Expr::Abort(Box::new(text())),
+                Read(2),
+                Branch(
+                    Box::new(Literal(Value::Bit(false))),
+                    Box::new(Read(3)),
+                    Box::new(text()),
+                ),
+            ];
+            compare(cells.clone(), links, true);
+            // The head and raw mask of the third slot include the incoming
+            // integer even though its initializer alone would be bottom.
+            let mut checked = cells;
+            checked.push(Expr::Ascribe(Union::atom(Base::Str), Box::new(Read(4))));
+            compare(checked, links, false);
+        }
+    }
+
+    #[test]
     fn links_constrain_both_endpoints_and_their_readers() {
         for equal in [false, true] {
             let links = || {

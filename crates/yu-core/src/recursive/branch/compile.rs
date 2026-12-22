@@ -134,7 +134,7 @@ pub(super) fn solve(
     let heads = if module.is_none() {
         shape::resolve(&functions)?
     } else {
-        shape::resolve_scoped(&functions, module)?
+        shape::resolve_scoped(&functions, module, &links)?
     };
     let mut layouts = std::collections::BTreeMap::new();
     let widen = functions

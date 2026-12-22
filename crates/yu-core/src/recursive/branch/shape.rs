@@ -66,12 +66,13 @@ impl Place {
 }
 
 pub(super) fn resolve(functions: &[Function]) -> Result<Vec<Shape>, Diagnostic> {
-    resolve_scoped(functions, None)
+    resolve_scoped(functions, None, &super::Links::default())
 }
 
 pub(super) fn resolve_scoped(
     functions: &[Function],
     module: Option<&[super::Binding]>,
+    links: &super::Links,
 ) -> Result<Vec<Shape>, Diagnostic> {
     let bindings = module.unwrap_or_default();
     let count = functions.len();
@@ -91,6 +92,15 @@ pub(super) fn resolve_scoped(
             flow.slots.push(Slot::new(i));
         }
         flow.result(&f.body, first, i, bindings).map_err(report)?;
+    }
+    // UnionHeadEvidence.Problem.forced. A slot with a diverging
+    // initializer may still receive a scalar through a module link.
+    // Publish its head to every reader before emitting branch joins.
+    for ((i, j), equal) in links.pairs() {
+        flow.slots[count + i].users.push(count + j);
+        if equal {
+            flow.slots[count + j].users.push(count + i);
+        }
     }
     let mut heads = flow.propagate(|| {})?;
     // The entry frame's slots already follow the public functions.

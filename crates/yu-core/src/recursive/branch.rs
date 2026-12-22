@@ -184,6 +184,17 @@ pub(crate) struct Links {
     pub flow: Vec<(usize, usize)>,
 }
 
+impl Links {
+    // Shape propagation and mask propagation use the same directed
+    // edges. Only the shared weak positions also send values back.
+    fn pairs(&self) -> impl Iterator<Item = ((usize, usize), bool)> + '_ {
+        self.equal
+            .iter()
+            .map(|&edge| (edge, true))
+            .chain(self.flow.iter().map(|&edge| (edge, false)))
+    }
+}
+
 #[cfg(feature = "syntax")]
 pub(crate) enum Preparation<'a> {
     Ready(Program),
