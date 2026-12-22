@@ -3,6 +3,7 @@
 `std::stats` は数値列から集計・検定・予測までを Yulang で書いたライブラリ。
 ライブラリは CLI と Playground に同梱される。Python や R は
 [参照値と比較する検査](../../tools/stats/compare.py)や実データの準備にだけ使う。
+[統合検査の再現手順](../../notes/verification/2026-12-22-statistics-integration.md)に参照環境と照合範囲をまとめた。
 
 ```yulang
 use std::stats::*
