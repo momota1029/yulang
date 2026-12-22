@@ -61,15 +61,23 @@ fn symbol_indices_and_lexical_roots_belong_to_one_file_occurrence() {
     std::fs::write(dir.path().join("first.yu"), "pub f x = x+1").unwrap();
     std::fs::write(dir.path().join("last.yu"), "pub g x = x*2").unwrap();
     let mut session = Session::default();
-    for entry in [
-        "use mod first::*\nuse mod last::*\nsay: g (f 2)",
-        "use mod first::*\nuse mod last::*\nmy x=4\nsay: f (g x)",
-        "use mod last::*\nuse mod first::*\nsay: g (f 2)",
-        "use mod last::*\nuse mod first::*\nsay: g (f 4)",
+    for (entry, reused) in [
+        ("use mod first::*\nuse mod last::*\nsay: g (f 2)", 0),
+        ("use mod first::*\nuse mod last::*\nmy x=4\nsay: f (g x)", 2),
+        ("use mod last::*\nuse mod first::*\nmy x=2\nsay: g (f x)", 0),
+        ("use mod last::*\nuse mod first::*\nsay: g (f 4)", 2),
     ] {
         assert!(clean(&compare(&mut session, &root, entry)));
+        assert_eq!(session.reused_files, reused);
     }
-    assert_eq!(session.reused_files, 2);
+    // Replace a preceding file, forcing the last file's indices up
+    // and back down without changing its text or ordinal.
+    for extra in ["\npub another n = n+1", ""] {
+        std::fs::write(dir.path().join("last.yu"), format!("pub g x = x*2{extra}")).unwrap();
+        let text = "use mod last::*\nuse mod first::*\nsay: g (f 4)";
+        assert!(clean(&compare(&mut session, &root, text)));
+        assert_eq!(session.reused_files, 1);
+    }
 }
 
 fn reused(session: &Session) -> usize {

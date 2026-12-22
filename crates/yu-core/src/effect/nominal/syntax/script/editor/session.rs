@@ -25,8 +25,8 @@ impl Session {
 }
 
 // A lexical index, before resolving globals, publishing selected types
-// or adding diagnostics. Symbol numbers are relative to the entire
-// analysis. Reuse them only at the same base and file ordinal.
+// or adding diagnostics. The file ordinal must match. Before resolve,
+// colors::tokens numbers only this file's declarations at base first.
 struct Parsed {
     surface: Surface,
     file: File,
@@ -80,11 +80,17 @@ impl syntax::modules::ChildParser for Reader {
         debug_assert_eq!(self.index.files.len(), id + 1);
         let first = self.index.symbols.len();
         if let Some(parsed) = files.get(id)
-            && parsed.first == first
             && parsed.file.path == file.0.0
             && parsed.file.text == file.0.1
         {
-            self.index.files.push(parsed.file.clone());
+            let mut file = parsed.file.clone();
+            if parsed.first != first {
+                for id in file.tokens.iter_mut().filter_map(|t| t.symbol.as_mut()) {
+                    debug_assert!((parsed.first..parsed.first + parsed.symbols.len()).contains(id));
+                    *id = first + (*id - parsed.first);
+                }
+            }
+            self.index.files.push(file);
             self.index.symbols.extend_from_slice(&parsed.symbols);
             #[cfg(test)]
             {
