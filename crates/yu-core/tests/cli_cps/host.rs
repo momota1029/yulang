@@ -350,3 +350,49 @@ fn already_open_reference_globs_share_the_installed_definition() {
     let code = "use std::control::var::*\nuse std::prelude::*\nsay: {my $x = 0; for i in 0..<8: &x = $x+i; $x}";
     assert_eq!(same_host(code, Host::Preview, &[]), b"28\n");
 }
+
+#[test]
+fn transitive_reads_of_later_values_fail_before_any_output() {
+    for bad in [
+        r#"my read() = later
+my indirect() = read()
+say "prefix"
+say: indirect()
+my later = 1+2"#,
+        r#"my read() = xs[0]
+say: read()
+my xs = [1,2]"#,
+    ] {
+        let (bytes, result) = run_host(bad, Host::Preview, &[]);
+        assert!(bytes.is_empty());
+        assert!(matches!(result, Err(ScriptError::Compile(_))));
+        let mut old = Vec::new();
+        let expected = Prelude::standard()
+            .unwrap()
+            .run_at(bad.into(), None, &mut old, 1000, Host::Preview, &[])
+            .map(drop);
+        assert_eq!(format!("{result:?}"), format!("{expected:?}"));
+        assert!(old.is_empty());
+    }
+    assert_eq!(
+        same_host(
+            r#"my read() = later
+my indirect() = read()
+my later = 1+2
+say: indirect()"#,
+            Host::Preview,
+            &[]
+        ),
+        b"3\n"
+    );
+    assert_eq!(
+        same_host(
+            r#"my read() = xs[0]
+my xs = [1,2]
+say: read()"#,
+            Host::Preview,
+            &[]
+        ),
+        b"1\n"
+    );
+}

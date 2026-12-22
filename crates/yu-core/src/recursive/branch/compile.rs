@@ -9,13 +9,92 @@ use super::{
     specialize,
 };
 
+// Private initializers keep their inferred representation before any
+// executable entries or specialized call tables are allocated.
+pub(crate) struct Solved {
+    code: Vec<(Vec<I>, usize)>,
+    rows: Vec<infer::Function>,
+    signatures: Vec<infer::Profile>,
+    layouts: super::image::Layouts,
+    public: usize,
+}
+
+impl Solved {
+    pub(super) fn link(
+        self,
+        cache: Option<(&specialize::Cache, &mut specialize::Cache)>,
+    ) -> Result<Program, Diagnostic> {
+        let Self {
+            code,
+            rows,
+            mut signatures,
+            layouts,
+            public,
+        } = self;
+        let executable = specialize::link(code, rows, &signatures, layouts, public, cache)?;
+        signatures.truncate(public);
+        Ok(Program {
+            executable,
+            #[cfg(feature = "syntax")]
+            relocation: None,
+            signatures,
+        })
+    }
+}
+
+#[cfg(feature = "syntax")]
+impl Solved {
+    // RegisterCalls.ordered_subset. Every retained call belongs to
+    // the physical prefix, before the constraints without a VM call.
+    // A failure here must still try ordinary specialization: a stop
+    // could prune the offending edge.
+    pub(super) fn ordered(&self) -> bool {
+        super::image::check_order(self.code.len(), self.initializers(), |i, ready, todo| {
+            let (code, invocations) = &self.code[i];
+            if i >= self.public && self.signatures[i].apply(Union::atom(Base::Bool)).is_none() {
+                return false;
+            }
+            todo.extend(
+                self.rows[i].calls[..*invocations]
+                    .iter()
+                    .map(|call| call.target),
+            );
+            super::image::available(code, ready)
+        })
+        .is_ok()
+    }
+
+    pub(super) fn public_count(&self) -> usize {
+        self.public
+    }
+
+    pub(super) fn initializers(&self) -> usize {
+        self.signatures.len() - self.public
+    }
+
+    pub(crate) fn solved_types(&self) -> impl Fn(usize) -> Option<Union> + '_ {
+        let slots = &self.signatures[self.public..];
+        move |i| slots.get(i)?.scalar()?.apply(Union::atom(Base::Bool))
+    }
+}
+
 pub(super) fn compile(
+    functions: Vec<Function>,
+    module: Option<&[super::Binding]>,
+    roles: Option<super::demands::Plan>,
+    links: super::Links,
+    cache: Option<(&specialize::Cache, &mut specialize::Cache)>,
+) -> Result<Program, Diagnostic> {
+    solve(functions, module, roles, links, cache.is_some())?.link(cache)
+}
+
+pub(super) fn solve(
     mut functions: Vec<Function>,
     module: Option<&[super::Binding]>,
     mut roles: Option<super::demands::Plan>,
     mut links: super::Links,
-    cache: Option<(&specialize::Cache, &mut specialize::Cache)>,
-) -> Result<Program, Diagnostic> {
+    incremental: bool,
+) -> Result<Solved, Diagnostic> {
     let public = functions.len();
     let bindings = module.unwrap_or_default();
     let heads = if module.is_none() {
@@ -43,7 +122,7 @@ pub(super) fn compile(
         }));
     // Incremental body keys include every erased import. Retain the
     // full call table there, and for multi-function or role inference.
-    let mut fixed = if public == 1 && module.is_some() && cache.is_none() && roles.is_none() {
+    let mut fixed = if public == 1 && module.is_some() && !incremental && roles.is_none() {
         fixed::Fixed::new(count - public, &links)
     } else {
         fixed::Fixed::default()
@@ -137,13 +216,12 @@ pub(super) fn compile(
     // Span summaries have no runtime bodies or public signatures.
     signatures.truncate(code.len());
     rows.truncate(code.len());
-    let executable = specialize::link(code, rows, &signatures, layouts, public, cache)?;
-    signatures.truncate(public);
-    Ok(Program {
-        executable,
-        #[cfg(feature = "syntax")]
-        relocation: None,
+    Ok(Solved {
+        code,
+        rows,
         signatures,
+        layouts,
+        public,
     })
 }
 

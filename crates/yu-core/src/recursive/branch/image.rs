@@ -209,52 +209,64 @@ impl Image {
     /// Each body is visited once, at its earliest possible use. Calls
     /// can only enter public bodies. See Capture.sweep_exact.
     pub(super) fn ordered(&self) -> Result<(), LinkError> {
-        if self.initializers == 0 {
-            return Ok(());
-        }
-        let bad = |function| LinkError {
-            function,
-            input: Base::Bool,
-        };
-        if self.initializers >= self.bodies.len() {
-            return Err(bad(0));
-        }
-        let first = self.public();
-        let mut seen = vec![false; self.bodies.len()];
-        let mut todo = Vec::new();
-        for (ready, init) in self.bodies[first..].iter().enumerate() {
-            let id = first + ready;
-            if !init.entries.only_boolean() {
-                return Err(bad(id));
+        check_order(self.bodies.len(), self.initializers, |i, ready, todo| {
+            let body = &self.bodies[i];
+            if i >= self.public() && !body.entries.only_boolean() {
+                return false;
             }
-            todo.push(id);
-            while let Some(i) = todo.pop() {
-                if std::mem::replace(&mut seen[i], true) {
-                    continue;
-                }
-                let body = &self.bodies[i];
-                for op in &body.code {
-                    match op {
-                        Instruction::Capture(n) if *n >= ready => return Err(bad(i)),
-                        Instruction::CapturedIndex(span) if !span.fits(ready) => {
-                            return Err(bad(i));
-                        }
-                        _ => {}
-                    }
-                }
-                for e in body.entries.stored().iter().flatten() {
-                    for &op in &e.calls {
-                        if op / STRIDE >= first {
-                            return Err(bad(i));
-                        }
-                        todo.push(op / STRIDE);
-                    }
-                }
+            for e in body.entries.stored().iter().flatten() {
+                todo.extend(e.calls.iter().map(|op| op / STRIDE));
             }
-        }
-        Ok(())
+            available(&body.code, ready)
+        })
     }
+}
 
+pub(super) fn available(code: &[Instruction], ready: usize) -> bool {
+    code.iter().all(|op| match op {
+        Instruction::Capture(n) => *n < ready,
+        Instruction::CapturedIndex(span) => span.fits(ready),
+        _ => true,
+    })
+}
+
+// The resolved graph and the serialized image must use exactly the
+// same readiness frontier. Traversal starts at the first initializer.
+// Only public callees are valid, even for edges already visited.
+pub(super) fn check_order(
+    bodies: usize,
+    initializers: usize,
+    mut visit: impl FnMut(usize, usize, &mut Vec<usize>) -> bool,
+) -> Result<(), LinkError> {
+    if initializers == 0 {
+        return Ok(());
+    }
+    let bad = |function| LinkError {
+        function,
+        input: Base::Bool,
+    };
+    if initializers >= bodies {
+        return Err(bad(0));
+    }
+    let first = bodies - initializers;
+    let mut seen = vec![false; bodies];
+    let mut todo = Vec::new();
+    for ready in 0..initializers {
+        todo.push(first + ready);
+        while let Some(i) = todo.pop() {
+            if std::mem::replace(&mut seen[i], true) {
+                continue;
+            }
+            let start = todo.len();
+            if !visit(i, ready, &mut todo) || todo[start..].iter().any(|&to| to >= first) {
+                return Err(bad(i));
+            }
+        }
+    }
+    Ok(())
+}
+
+impl Image {
     pub fn link(self) -> Result<Executable, LinkError> {
         if self
             .layouts

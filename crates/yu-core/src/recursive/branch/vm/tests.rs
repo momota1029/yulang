@@ -317,3 +317,93 @@ fn switch_checks_the_index_type_the_table_and_the_selected_case() {
     assert_eq!(run(steps(0, &[3, 2])).1, [Some(0), Some(1)]);
     assert_eq!(run(steps(0, &[2, 3])).1, [Some(0)]);
 }
+
+#[cfg(feature = "syntax")]
+#[test]
+fn prelink_validation_checks_even_unexecuted_transfers() {
+    use super::super::Binding;
+    let pending = Program::prepare_module(
+        vec![Function {
+            bindings: vec![
+                Expr::Literal(Value::Bit(false)),
+                Expr::Literal(Value::Num(7.into())),
+            ],
+            body: Expr::Literal(Value::Bit(false)),
+        }],
+        &[Binding::Value(0), Binding::Value(1)],
+        Default::default(),
+        None,
+    )
+    .unwrap();
+    let solved = pending.inspect(&[]).expect("initializers already ordered");
+    let scalar = |_| handlers::Kind::Scalar;
+    let valid = [
+        Step::Eval(0),
+        Step::Unless { test: 0, target: 3 },
+        Step::Eval(1),
+    ];
+    let invalid = [
+        Step::Eval(0),
+        Step::Unless { test: 0, target: 3 },
+        Step::Set { from: 0, to: 1 },
+    ];
+    assert!(solved.check_steps(&mut valid.clone(), scalar));
+    assert!(!solved.check_steps(&mut invalid.clone(), scalar));
+    let masks = (0..3).map(solved.solved_types()).collect::<Vec<_>>();
+    let image = pending.link().unwrap();
+    assert_eq!(masks, (0..3).map(image.solved_types()).collect::<Vec<_>>());
+    assert!(image.check_steps(&mut valid.clone(), scalar));
+    assert!(!image.check_steps(&mut invalid.clone(), scalar));
+}
+
+#[cfg(feature = "syntax")]
+#[test]
+fn prelink_validation_follows_transitive_slot_and_range_reads() {
+    use super::super::{Binding, ListSpan};
+    let bit = || Expr::Literal(Value::Bit(false));
+    let number = || Expr::Literal(Value::Num(7.into()));
+    let plain = |body| Function {
+        bindings: Vec::new(),
+        body,
+    };
+    for indirect in [false, true] {
+        for early in [false, true] {
+            let index = usize::from(early);
+            let (binding, reader) = if indirect {
+                (
+                    Binding::List(
+                        ListSpan {
+                            start: index + 1,
+                            count: 1,
+                        },
+                        None,
+                    ),
+                    Expr::CapturedIndex(0, Box::new(Expr::Literal(Value::Num(0.into())))),
+                )
+            } else {
+                (Binding::Value(index), Expr::Capture(0))
+            };
+            let mut bindings = vec![number(), Expr::Call(1, Box::new(bit()))];
+            if early {
+                bindings.swap(0, 1);
+            }
+            let entry = Function {
+                bindings,
+                body: bit(),
+            };
+            let pending = Program::prepare_module(
+                vec![
+                    entry,
+                    plain(Expr::Call(2, Box::new(Expr::Read(0)))),
+                    plain(reader),
+                ],
+                &[binding],
+                Default::default(),
+                None,
+            )
+            .unwrap();
+            assert_eq!(pending.inspect(&[]).is_none(), early);
+            assert_eq!(pending.link().is_err(), early);
+        }
+    }
+}

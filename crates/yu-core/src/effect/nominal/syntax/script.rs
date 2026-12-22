@@ -1177,13 +1177,37 @@ impl Prelude {
                 };
                 d.library.functions.insert(0, f);
                 d.library.sites.insert(0, root.clone());
-                Program::closed(
+                let diagnostic = |e: crate::recursive::branch::Diagnostic| {
+                    error(&d.library.sites[e.function], Cause::Branch(e.error))
+                };
+                let prepared = Program::prepare_module(
                     d.library.functions,
                     &slots,
                     links,
                     revision.and_then(|r| r.bodies()),
                 )
-                .map_err(|e| error(&d.library.sites[e.function], Cause::Branch(e.error)))?
+                .map_err(diagnostic)?;
+                // A solved module still owns its instructions. If selection
+                // declines, finish that same module without inferring twice.
+                if matches!(
+                    captured,
+                    Some((cps::Target::Prefer(_) | cps::Target::Execute(_), _))
+                ) && let Some(solution) = prepared.inspect(&d.steps)
+                    && let Some((target, source)) = captured.take()
+                    && !target.needs_script(
+                        self,
+                        &root,
+                        items,
+                        source.resolve(solution.solved_types()),
+                        &d.effects.catalog,
+                    )
+                {
+                    if !solution.check_steps(&mut d.steps, |i| Event::kind(&d.publish, i)) {
+                        return Err(mismatch(&root));
+                    }
+                    return Ok(None);
+                }
+                prepared.link().map_err(diagnostic)?
             }
         };
         if !code.check_steps(&mut d.steps, |i| Event::kind(&d.publish, i)) {

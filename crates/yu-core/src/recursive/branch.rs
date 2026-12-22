@@ -184,6 +184,44 @@ pub(crate) struct Links {
     pub flow: Vec<(usize, usize)>,
 }
 
+#[cfg(feature = "syntax")]
+pub(crate) enum Preparation<'a> {
+    Ready(Program),
+    Pending(compile::Solved, Option<(&'a BodyCache, &'a mut BodyCache)>),
+}
+
+#[cfg(feature = "syntax")]
+impl Preparation<'_> {
+    pub(crate) fn inspect(&self, steps: &[Step]) -> Option<&compile::Solved> {
+        let Self::Pending(solved, None) = self else {
+            return None;
+        };
+        // Deferred bodies use the final image to check operand ranges.
+        if steps.iter().any(|step| matches!(step, Step::Defer(_))) || !solved.ordered() {
+            return None;
+        }
+        Some(solved)
+    }
+
+    pub(crate) fn link(self) -> Result<Program, Diagnostic> {
+        match self {
+            Self::Ready(code) => Ok(code),
+            Self::Pending(solved, cache) => {
+                let count = solved.public_count();
+                solved.link(cache).map_err(|e| module_error(e, count))
+            }
+        }
+    }
+}
+
+#[cfg(feature = "syntax")]
+fn module_error(mut d: Diagnostic, count: usize) -> Diagnostic {
+    if d.function >= count {
+        d.function = 0;
+    }
+    d
+}
+
 impl Program {
     pub fn compile(functions: Vec<Function>) -> Result<Self, Diagnostic> {
         compile::compile(functions, None, None, Links::default(), None)
@@ -207,29 +245,34 @@ impl Program {
         links: Links,
         cache: Option<(&BodyCache, &mut BodyCache)>,
     ) -> Result<Self, Diagnostic> {
+        Self::prepare_module(functions, bindings, links, cache)?.link()
+    }
+
+    #[cfg(feature = "syntax")]
+    pub(crate) fn prepare_module<'a>(
+        functions: Vec<Function>,
+        bindings: &[Binding],
+        links: Links,
+        mut cache: Option<(&'a BodyCache, &'a mut BodyCache)>,
+    ) -> Result<Preparation<'a>, Diagnostic> {
         #[cfg(test)]
         Self::trace_input(&functions, bindings, &links);
-        let count = functions.len();
-        let mut cache = cache;
         if let Some((old, next)) = cache.as_mut()
             && next.try_straight
             && let Some(program) = specialize::straight::compile(&functions, &links, old, next)
         {
-            return Ok(program);
+            return Ok(Preparation::Ready(program));
         }
-        compile::compile(
+        let count = functions.len();
+        let solved = compile::solve(
             functions,
             (!bindings.is_empty()).then_some(bindings),
             None,
             links,
-            cache,
+            cache.is_some(),
         )
-        .map_err(|mut d| {
-            if d.function >= count {
-                d.function = 0;
-            }
-            d
-        })
+        .map_err(|d| module_error(d, count))?;
+        Ok(Preparation::Pending(solved, cache))
     }
 
     /// Split the entry's initializers even in modules with no captures.

@@ -1,3 +1,4 @@
+import Yulang.FiniteReachability
 import Yulang.MultiEvidence
 import Yulang.PartialEvaluation
 import Yulang.UnitCall
@@ -823,6 +824,19 @@ theorem sibling_environment (caller : List (Nat × List α))
 section Entry
 
 variable {Image State Chunk Result : Type}
+
+-- The graph before specialization may contain extra paths and reads.
+-- An early success therefore certifies any pruned image. Failure is
+-- inconclusive and must run the usual image check.
+open FiniteReachability in
+theorem ordered_subset {n : Nat} (raw linked : Adj n) (site : Fin n)
+    (before after : Fin n → Nat) (ready : Nat)
+    (edges : ∀ v w, w ∈ linked v → w ∈ raw v)
+    (reads : ∀ v, after v ≤ before v)
+    (safe : ∀ v, Reach raw [site] v → before v ≤ ready) :
+    ∀ v, Reach linked [site] v → after v ≤ ready := by
+  intro v path
+  exact Nat.le_trans (reads v) (safe v (path.mono (fun _ h => h) edges))
 
 -- Select an image before running it. The observation includes the
 -- committed outputs, any runtime failure and a later diagnostic.

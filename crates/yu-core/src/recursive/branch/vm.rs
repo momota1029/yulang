@@ -243,6 +243,17 @@ pub(crate) enum Step {
 }
 
 #[cfg(feature = "syntax")]
+impl super::compile::Solved {
+    pub(crate) fn check_steps(
+        &self,
+        steps: &mut [Step],
+        kind: impl Fn(usize) -> handlers::Kind,
+    ) -> bool {
+        Program::validate_steps(None, self.initializers(), self.solved_types(), steps, kind)
+    }
+}
+
+#[cfg(feature = "syntax")]
 impl Program {
     #[cfg(test)]
     pub(crate) fn initializer_count(&self) -> usize {
@@ -275,10 +286,25 @@ impl Program {
         steps: &mut [Step],
         kind: impl Fn(usize) -> handlers::Kind,
     ) -> bool {
+        Self::validate_steps(
+            Some(self),
+            self.executable.0.initializers,
+            self.solved_types(),
+            steps,
+            kind,
+        )
+    }
+
+    fn validate_steps(
+        program: Option<&Self>,
+        initializers: usize,
+        mask: impl Fn(usize) -> Option<super::Union>,
+        steps: &mut [Step],
+        kind: impl Fn(usize) -> handlers::Kind,
+    ) -> bool {
         #[cfg(test)]
         Self::trace_steps(steps);
-        let image = &self.executable.0;
-        let mask = self.solved_types();
+        let relocation = program.and_then(|p| p.relocation.as_ref());
         let list = |i| kind(i) == handlers::Kind::List;
         let bit = |i| {
             kind(i) == handlers::Kind::Scalar
@@ -286,20 +312,22 @@ impl Program {
         };
         let mut candidates = handlers::Candidates::default();
         (0..steps.len()).all(|pc| match steps[pc] {
-            Step::Defer(_) => self.prepare_deferred(steps, pc, &mask, &kind),
+            Step::Defer(_) => program.is_some_and(|p| p.prepare_deferred(steps, pc, &mask, &kind)),
             Step::Query { query, input, out } => deferred::valid(query, input, out, &mask),
             Step::Handler(ref op) => {
-                if self.relocation.is_some() || !op.valid(pc, steps, &mask, &kind) {
+                if relocation.is_some() || !op.valid(pc, steps, &mask, &kind) {
                     return false;
                 }
-                if let handlers::Op::Resume {
-                    after: Some(block), ..
-                } = op.as_ref()
-                {
-                    block.prepare(pc, steps, image);
-                }
-                if let Step::Handler(op) = &mut steps[pc] {
-                    candidates.record(pc, op);
+                if let Some(program) = program {
+                    if let handlers::Op::Resume {
+                        after: Some(block), ..
+                    } = op.as_ref()
+                    {
+                        block.prepare(pc, steps, &program.executable.0);
+                    }
+                    if let Step::Handler(op) = &mut steps[pc] {
+                        candidates.record(pc, op);
+                    }
                 }
                 true
             }
@@ -319,14 +347,14 @@ impl Program {
             Step::Eval(i) => kind(i) == handlers::Kind::Scalar && mask(i).is_some(),
             Step::EvalRange { start, end } => {
                 start < end
-                    && match &self.relocation {
+                    && match relocation {
                         Some(map) => {
                             end < map.pages.len()
                                 && map.pages.appends(start + 1, end + 1)
                                 && (start..end).all(|i| kind(i) == handlers::Kind::Scalar)
                         }
                         None => {
-                            end <= image.initializers
+                            end <= initializers
                                 && (start..end)
                                     .all(|i| kind(i) == handlers::Kind::Scalar && mask(i).is_some())
                         }
