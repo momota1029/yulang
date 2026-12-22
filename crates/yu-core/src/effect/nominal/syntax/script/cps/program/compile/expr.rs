@@ -246,7 +246,7 @@ impl Compiler<'_> {
         };
         let n = tails.iter().take_while(|t| t.kind() == K::PathTail).count();
         let key = if n == 0 {
-            if self.names.contains_key(name) {
+            if matches!(name, "true" | "false") || self.names.contains_key(name) {
                 return Ok(None);
             }
             let Some(key) = at.lookup(name, head)? else {
@@ -399,6 +399,10 @@ impl Compiler<'_> {
                 } else {
                     return Err(unsupported(path));
                 }
+            } else if matches!(name, "true" | "false") {
+                // A bare literal takes precedence over a binding with the
+                // same spelling. A qualified path has already been resolved.
+                Src::Bit(name == "true")
             } else if !self.names.contains_key(name)
                 && let Some(unary) = self.variant(None, name)
             {

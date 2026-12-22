@@ -278,3 +278,26 @@ say "after""#;
     .unwrap();
     assert_eq!(out, b"inside\nbefore\nafter\n");
 }
+
+#[test]
+fn boolean_literals_remain_distinct_from_qualified_values() {
+    for (text, expected) in [
+        (
+            "my true=42\nmy false=3\nsay (true,false,if true: 1 else: 0)",
+            "(true, false, 1)\n",
+        ),
+        (
+            r#"mod a:
+    pub true = {say "init"; 42}
+    pub false = 3
+    pub choose x = if true: x else: 3*x
+    pub lit = false
+say (a::choose 4, a::lit, a::true, a::false)"#,
+            "init\n(4, false, 42, 3)\n",
+        ),
+    ] {
+        let (out, result) = compare(text, None, 100);
+        result.unwrap();
+        assert_eq!(out, expected);
+    }
+}
