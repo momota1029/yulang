@@ -440,6 +440,38 @@ my d = step_survival t p
         )
     )
 
+    checks = []
+    compare("a", "matvec solve_spd", after="[1,2,4]")
+    compare("a", "matmul", after="rows3")
+    compare("rows3", "crossprod tcrossprod")
+    compare("rows3", "weighted_crossprod", "[3,1,2]")
+    compare("a", "cholesky inverse_spd logdet_spd")
+    compare("a", "factor_spd", apply=".solve [1,2,4]")
+    compare("rows3", "mahalanobis", "[0,1] [[3,1],[1,2]]")
+    batches.append(
+        (
+            """
+my a = [[4,2,2],[2,10,4],[2,4,6]]
+my rows3 = [[2,3],[1,2],[7,4]]
+""",
+            checks,
+        )
+    )
+
+    checks = []
+    compare("rows", "coxph", "20", "times events", apply=".summary")
+    compare("rows", "coxph_ties", '"breslow" 20', "times events", apply=".summary")
+    batches.append(
+        (
+            """
+my rows = [[1,0],[2,1],[3,1],[5,0],[6,0],[4,1],[2,1],[1,1],[3,1],[2,0],[1,0],[3,0]]
+my times = [1,2,2,3,4,5,5,6,8,9,10,12]
+my events = [true,true,true,false,true,true,false,true,false,true,true,false]
+""",
+            checks,
+        )
+    )
+
     return batches
 
 

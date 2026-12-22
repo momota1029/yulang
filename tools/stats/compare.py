@@ -14,6 +14,7 @@ from check_bayes import conjugate, vectors
 from check_classification import classifiers, curves, iris
 from check_clusters import cluster_scores, distances, hierarchy
 from check_columns import randomized, resampling, summaries
+from check_cox import cox_lung, cox_r, matrices, phreg
 from check_distributions import (
     boundaries,
     discrete_grid,
@@ -83,6 +84,9 @@ def main():
     intervals(suite, args.r, args.statsmodels)
     exact_tests(suite)
     models(suite, args.r)
+    matrices(suite)
+    if args.statsmodels:
+        phreg(suite)
     diagnostics(suite, args.r, args.statsmodels)
     reports(suite, args.r)
     resampling(suite)
@@ -106,6 +110,8 @@ def main():
     if args.r_packages:
         boot_intervals(suite)
         right_censoring(suite)
+        cox_r(suite)
+        cox_lung(suite)
     if args.grid:
         distribution_grid(suite)
         discrete_grid(suite)

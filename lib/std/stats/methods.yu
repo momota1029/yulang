@@ -5,6 +5,7 @@ use std::stats::adjust::*
 use std::stats::bayes::*
 use std::stats::classification::*
 use std::stats::cluster::*
+use std::stats::cox::*
 use std::stats::diagnostics::*
 use std::stats::distance::*
 use std::stats::effects::*
@@ -15,6 +16,7 @@ use std::stats::frame::*
 use std::stats::group::*
 use std::stats::infer::{*, validate_trials}
 use std::stats::learners::*
+use std::stats::matrix::*
 use std::stats::metrics::*
 use std::stats::missing::*
 use std::stats::model::*
@@ -313,6 +315,8 @@ pub role Proportions 'a:
 impl Proportions 'a
 
 pub role Fit 'rows:
+    pub rows.coxph limit times events = coxph limit rows times events
+    pub rows.coxph_ties ties limit times events = coxph_ties ties limit rows times events
     pub rows.linear_fit y = linear_fit rows y
     pub rows.lm y = lm rows y
     pub rows.weighted_lm weights y = weighted_lm weights rows y
@@ -573,3 +577,18 @@ pub role SurvivalAnalysis 'data:
     pub data.concordance_index events scores = concordance_index data events scores
 
 impl SurvivalAnalysis 'data
+
+pub role MatrixStatistics 'rows:
+    pub rows.matvec x = matvec rows x
+    pub rows.matmul other = matmul rows other
+    pub rows.crossprod = crossprod rows
+    pub rows.tcrossprod = tcrossprod rows
+    pub rows.weighted_crossprod weights = weighted_crossprod weights rows
+    pub rows.cholesky = cholesky rows
+    pub rows.factor_spd = factor_spd rows
+    pub rows.solve_spd b = solve_spd rows b
+    pub rows.inverse_spd = inverse_spd rows
+    pub rows.logdet_spd = logdet_spd rows
+    pub rows.mahalanobis center covariance = mahalanobis center covariance rows
+
+impl MatrixStatistics 'rows

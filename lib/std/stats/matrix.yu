@@ -1,0 +1,131 @@
+// Dense statistical matrices in row-major order. Reuse the same
+// Cholesky factor for multiple right sides and quadratic forms.
+use std::stats::*
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+
+my empty: list (list float) = []
+my zeros n = (0..<n).fold [] (\a _ -> a+[0.0])
+
+our inner(x: list float, y: list float) =
+    my s = dot (vec x) (vec y)
+    if not finite s: builtin::abort "stats: dot product overflow"
+    s
+
+pub matvec(rows: list (list float), y: list float) =
+    my (n,p) = matrix_dimensions rows
+    if not (p == builtin::length y): builtin::abort "stats: incompatible matrix dimensions"
+    check_values y
+    rows.map: \x -> inner x y
+
+my multiply_rows(x: list (list float), y: list (list float)) =
+    x.map: \a -> y.map: \b -> inner a b
+
+pub matmul(x: list (list float), y: list (list float)) =
+    my (_,p) = matrix_dimensions x
+    if not (p == builtin::length y): builtin::abort "stats: incompatible matrix dimensions"
+    multiply_rows x (transpose y)
+
+pub tcrossprod(rows: list (list float)) =
+    my shape = matrix_dimensions rows
+    multiply_rows rows rows
+
+pub crossprod rows = tcrossprod: transpose rows
+
+pub weighted_crossprod(weights: list float, rows: list (list float)) =
+    my n = same_length weights rows
+    my scale i =
+        my s = root weights[i]
+        rows[i].map: \x -> x*s
+    crossprod: (0..<n).fold empty (\a i -> a+[scale i])
+
+my unit(n: int, j: int) = (0..<n).fold [] (\a i -> a+[if i == j: 1.0 else: 0.0])
+
+// Work in correlation units, so the pivot threshold is independent
+// of the original column units. Restore the scale of each output row.
+pub cholesky(x: list (list float)) =
+    my (n,p) = matrix_dimensions x
+    if not (n == p): builtin::abort "stats: expected a square matrix"
+    my diag a i =
+        my d = x[i][i]
+        if not (d > 0.0): builtin::abort "stats: expected a positive definite matrix"
+        a+[root d]
+    my scales = (0..<n).fold [] diag
+    my scaled i j =
+        my a = scales[i]
+        my b = scales[j]
+        my v = x[i][j]
+        if a > b: v/b/a else: v/a/b
+    my $lower = zeros: n*n
+    for i in 0..<n:
+        for j in 0..i:
+            my a = scaled i j
+            my b = scaled j i
+            if not (finite a and finite b) or magnitude(a-b) > 1.0e-12:
+                builtin::abort "stats: expected a symmetric matrix"
+            my subtract s h = s-$lower[i*n+h]*$lower[j*n+h]
+            my entry = if i == j: 1.0 else: a+0.5*(b-a)
+            my r = (0..<j).fold entry subtract
+            if i == j:
+                if not (r > 1.0e-13): builtin::abort "stats: singular or indefinite matrix"
+                &lower[i*n+j] = root r
+            else: &lower[i*n+j] = r/$lower[j*n+j]
+    my row i = (0..<n).fold [] (\a j -> a+[scales[i]*$lower[i*n+j]])
+    (0..<n).fold empty (\a i -> a+[row i])
+
+our forward_substitute(lower: list (list float), b: list float): list float =
+    my n = same_length lower b
+    check_values b
+    my $x = zeros n
+    for i in 0..<n:
+        my row = lower[i]
+        my reduce s j = s-row[j]*$x[j]
+        my t = (0..<i).fold b[i] reduce
+        &x[i] = t/positive(row[i])
+    check_values $x
+    $x
+
+my back_substitute(lower: list (list float), y: list float): list float =
+    my n = same_length lower y
+    my $x = zeros n
+    for h in 0..<n:
+        my i = n-h-1
+        my reduce s j = s-lower[j][i]*$x[j]
+        my t = ((i+1)..<n).fold y[i] reduce
+        &x[i] = t/lower[i][i]
+    check_values $x
+    $x
+
+my factor_inverse(lower: list (list float)) =
+    my n = builtin::length lower
+    my column i = forward_substitute lower (unit n i)
+    tcrossprod: (0..<n).fold empty (\a i -> a+[column i])
+
+my factor_logdet(lower: list (list float)) =
+    my terms = (0..<builtin::length lower).fold [] (\a i -> a+[ln(lower[i][i])])
+    2.0*sum terms
+
+pub struct spd_factor {lower:list (list float)} with:
+    pub f.solve b = back_substitute f.lower (forward_substitute f.lower b)
+    pub f.whiten b = forward_substitute f.lower b
+    pub f.quadratic b =
+        my z = forward_substitute f.lower b
+        inner z z
+    pub f.inverse = factor_inverse f.lower
+    pub f.logdet = factor_logdet f.lower
+
+pub factor_spd rows = spd_factor {lower:cholesky rows}
+pub solve_spd rows b = (factor_spd rows).solve b
+pub inverse_spd rows = (factor_spd rows).inverse
+pub logdet_spd rows = (factor_spd rows).logdet
+
+our difference(x: list float, y: list float): list float =
+    my n = same_length x y
+    (0..<n).fold [] (\a i -> a+[x[i]-y[i]])
+
+// R's mahalanobis returns squared distances, one per observation.
+pub mahalanobis(location: list float, covariance: list (list float), rows: list (list float)) =
+    my p = same_length location covariance
+    check_values location
+    my f = factor_spd covariance
+    rows.map: \x -> f.quadratic (difference x location)

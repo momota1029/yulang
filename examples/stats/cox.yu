@@ -1,0 +1,15 @@
+use std::stats::methods::*
+
+my rows = [[1,0],[2,1],[3,1],[5,0],[6,0],[4,1],[2,1],[1,1],[3,1],[2,0],[1,0],[3,0]]
+my times = [1,2,2,3,4,5,5,6,8,9,10,12]
+my events = [true,true,true,false,true,true,false,true,false,true,true,false]
+my fit = rows.coxph 30 times events
+say fit.summary
+say: fit.table 0.95
+say: fit.hazard_ratio 0.95 [1,-1]
+say fit.likelihood_ratio
+say: fit.predict_risk [[3,1],[1,0]]
+my curve = fit.curve [3,1]
+say: curve.survival_values [0,1,4,5,7,10]
+say: curve.conditional_survival 1 7
+say: times.concordance_index events fit.linear_predictors

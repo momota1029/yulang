@@ -1,0 +1,257 @@
+// Cox proportional hazards for right-censored rows with fixed covariates.
+// No intercept. The baseline is the fitted hazard at the training means.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::matrix::{*, inner}
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+use std::stats::report::{*, coefficient_estimates}
+use std::stats::survival::{*, normal_cutoff}
+
+my empty: list (list float) = []
+my zeros n: list float = (0..<n).fold [] (\a _ -> a+[0.0])
+
+my standardized(origin: list float, scale: list float, row: list float): list float =
+    my p = same_length origin row
+    check_values row
+    (0..<p).fold [] (\a i -> a+[(row[i]-origin[i])/scale[i]])
+
+my products(x: list float) =
+    my p = builtin::length x
+    my base = [1.0]+x
+    my add a h = a+[x[builtin::int_div(h,p)]*x[builtin::int_mod(h,p)]]
+    (0..<(p*p)).fold base add
+
+my prepare(rows: list (list float), times: list float, events: list bool) =
+    my (n,p) = matrix_dimensions rows
+    my nt = same_length times rows
+    my ne = same_length times events
+    my ids = order times
+    if times[ids[0]] < 0.0: builtin::abort "stats: negative time"
+    my observed = events.fold 0 (\a e -> if e: a+1 else: a)
+    if observed == 0: builtin::abort "stats: need at least one observed event"
+    my origin = column_means rows
+    my $scale = zeros p
+    for row in rows:
+        for j in 0..<p:
+            my d = magnitude(row[j]-origin[j])
+            if d > $scale[j]: &scale[j] = d
+    for s in $scale:
+        if not (finite s and s > 0.0): builtin::abort "stats: constant or overflowing predictor"
+    my x = rows.map: standardized origin $scale
+    {n:n, p:p, ids:ids, times:times, flags:events, observed:observed,
+     origin:origin, scale:$scale, design:x, features:x.map products}
+
+my update_vector(a: list float, amount: float, b: list float): list float =
+    (0..<builtin::length a).fold [] (\v j -> v+[a[j]+amount*b[j]])
+
+// The accumulated vector stores the risk weight, the weighted covariate
+// sums and all weighted second moments, all on one exponential scale.
+my contribution(p: int, terms: list float, gradient: list float, info: list float) =
+    my weight = positive terms[0]
+    my mu = (0..<p).fold [] (\a j -> a+[terms[1+j]/weight])
+    my term a h =
+        my i = builtin::int_div(h,p)
+        my j = builtin::int_mod(h,p)
+        my variance = terms[1+p+h]/weight-mu[i]*mu[j]
+        a+[info[h]+variance]
+    my matrix = (0..<(p*p)).fold [] term
+    (update_vector gradient (-1.0) mu,matrix)
+
+my square_matrix(p: int, entries: list float) =
+    my row i = (0..<p).fold [] (\a j -> a+[entries[i*p+j]])
+    (0..<p).fold empty (\a i -> a+[row i])
+
+// Visit times in descending order. All observations at a time enter the
+// risk set before departures. Keep this time's failures separate to form
+// Efron denominators by adding a positive share to the non-failures.
+my partial(efron: bool, data, beta: list float) =
+    my p = data.p
+    my n = data.n
+    my scores = matvec data.design beta
+    my blank = zeros: 1+p+p*p
+    my $peak = scores[data.ids[n-1]]
+    my $risk = blank
+    my $dead = blank
+    my $d = 0
+    my $gradient = zeros p
+    my $info = zeros: p*p
+    my $loglik = 0.0
+    my $at: list float = []
+    my $increments: list float = []
+    for h in 0..<n:
+        my index = n-1-h
+        my i = data.ids[index]
+        my t = data.times[i]
+        my eta = scores[i]
+        if eta > $peak:
+            my factor = exponential($peak-eta)
+            &risk = $risk.map: \u -> u*factor
+            &dead = $dead.map: \u -> u*factor
+            &peak = eta
+        my w = exponential(eta-$peak)
+        if data.flags[i]:
+            &dead = update_vector $dead w data.features[i]
+            &d = $d+1
+            &loglik = $loglik+eta
+            &gradient = update_vector $gradient 1.0 data.design[i]
+        else: &risk = update_vector $risk w data.features[i]
+        if index > 0 and data.times[data.ids[index-1]] == t: next
+        my $rate = 0.0
+        for j in 0..<$d:
+            my share = if efron: 1.0*($d-j)/$d else: 1.0
+            my terms = update_vector $risk share $dead
+            my (g,v) = contribution p terms $gradient $info
+            &gradient = g
+            &info = v
+            &loglik = $loglik-($peak+ln(terms[0]))
+            &rate = $rate+1.0/terms[0]
+        &at = $at+[t]
+        &increments = $increments+[ln($rate)-$peak]
+        &risk = update_vector $risk 1.0 $dead
+        &dead = blank
+        &d = 0
+    {likelihood:$loglik, gradient:$gradient, info:square_matrix p $info,
+     scores:scores, descending:$at, log_increments:$increments}
+
+my log_sum(a: float, b: float) =
+    if not finite a: b
+    else if not finite b: a
+    else if a > b: a+log1p(exponential(b-a))
+    else: b+log1p(exponential(a-b))
+
+my cumulative(descending: list float, increments: list float) =
+    my n = builtin::length increments
+    my step (value,at,hazard) h =
+        my i = n-h-1
+        my total = log_sum value increments[i]
+        (total,at+[descending[i]],hazard+[total])
+    my (_,times,logs) = (0..<n).fold (-1.0/0.0,[],[]) step
+    (times,logs)
+
+// Cache the accepted derivatives. Limit the change on the log-risk scale
+// and shorten the step until the partial log likelihood stops decreasing.
+my optimize(limit: int, efron: bool, data) =
+    if limit < 1: builtin::abort "stats: need a positive iteration limit"
+    my $beta = zeros data.p
+    my initial = partial efron data $beta
+    my $current = initial
+    my $iterations = 0
+    my $converged = false
+    for iteration in 1..limit:
+        my state = $current
+        my delta = solve_spd state.info state.gradient
+        my change = maximum: (matvec data.design delta).map magnitude
+        my $fraction = if change > 6.0: 6.0/change else: 1.0
+        my tolerance = 1.0e-14*(1.0+magnitude(state.likelihood))
+        for attempt in 0..<32:
+            my trial = update_vector $beta $fraction delta
+            my candidate = partial efron data trial
+            my next_value = candidate.likelihood
+            if finite next_value and not (next_value+tolerance < state.likelihood):
+                &beta = trial
+                &current = candidate
+                last
+            if attempt == 31: builtin::abort "stats: no improving Cox step"
+            &fraction = $fraction*0.5
+        &iterations = iteration
+        if change < 1.0e-8:
+            &converged = true
+            last
+    {beta:$beta, state:$current, iterations:$iterations,
+     converged:$converged, initial:initial.likelihood}
+
+my infer(v: list (list float), beta: list float, scale: list float) =
+    my p = builtin::length scale
+    my coefficient i = beta[i]/scale[i]
+    my stderr i = root(v[i][i])/scale[i]
+    my row i =
+        my term a j = a+[v[i][j]/scale[i]/scale[j]]
+        (0..<p).fold [] term
+    my b = (0..<p).fold [] (\a i -> a+[coefficient i])
+    my se = (0..<p).fold [] (\a i -> a+[stderr i])
+    my covariance = (0..<p).fold empty (\a i -> a+[row i])
+    check_values b
+    check_values se
+    for r in covariance: check_values r
+    (b,se,covariance)
+
+pub struct cox_model {
+    n:int, observed:int, ties:str, origin:list float, scale:list float, beta:list float,
+    coefficients:list float, stderr:list float, coefficient_covariance:list (list float), linear_predictors:list float,
+    null_loglik:float, loglik:float, iterations:int, converged:bool,
+    times:list float, log_baseline:list float
+} with:
+    pub f.summary = {n:f.n, observed:f.observed, ties:f.ties, loglik:f.loglik,
+                     coefficients:f.coefficients, stderr:f.stderr, iterations:f.iterations,
+                     converged:f.converged}
+    pub f.predict rows = predict_log_risk f rows
+    pub f.predict_risk rows = predict_risk f rows
+    pub f.curve row = cox_curve f row
+    pub f.baseline = cox_baseline f
+    pub f.table level = cox_table level f
+    pub f.hazard_ratio level contrast = cox_contrast level f contrast
+    pub f.likelihood_ratio = cox_likelihood_ratio f
+
+pub coxph_ties(ties: str, limit: int, rows: list (list float), times: list float, events: list bool) =
+    if not (ties == "efron" or ties == "breslow"): builtin::abort "stats: unknown Cox tie method"
+    my data = prepare rows times events
+    my opt = optimize limit (ties == "efron") data
+    my final = opt.state
+    my (b,se,v) = infer (inverse_spd final.info) opt.beta data.scale
+    my (at,logs) = cumulative final.descending final.log_increments
+    cox_model {n:data.n, observed:data.observed, ties:ties, origin:data.origin,
+               scale:data.scale, beta:opt.beta, coefficients:b, stderr:se,
+               coefficient_covariance:v, linear_predictors:final.scores, null_loglik:opt.initial,
+               loglik:final.likelihood, iterations:opt.iterations, converged:opt.converged,
+               times:at, log_baseline:logs}
+
+pub coxph limit rows times events = coxph_ties "efron" limit rows times events
+
+my log_risk(f: cox_model, row: list float) =
+    inner f.beta: standardized f.origin f.scale row
+
+pub predict_log_risk(f: cox_model, rows: list (list float)): list float =
+    rows.map: log_risk f
+
+pub predict_risk fit rows: list float = (predict_log_risk fit rows).map exponential
+
+pub cox_baseline(f: cox_model) =
+    my hazard = f.log_baseline.map exponential
+    my survival = hazard.map: \h -> exponential: -h
+    {times:f.times, cumulative_hazard:hazard, survival:survival}
+
+pub cox_curve(f: cox_model, row: list float) =
+    my eta = log_risk f row
+    my survival h = exponential: -exponential(h+eta)
+    step_survival f.times (f.log_baseline.map survival)
+
+my require_convergence(f: cox_model) =
+    if not f.converged: builtin::abort "stats: Cox model has not converged"
+
+pub cox_table(level: float, f: cox_model) =
+    require_convergence f
+    my z = normal_cutoff level
+    my tab = coefficient_estimates f.coefficients f.stderr z (snorm 0 1)
+    {coefficients:f.coefficients, stderr:f.stderr, hazard_ratio:f.coefficients.map exponential,
+     lower:tab.lower.map exponential, upper:tab.upper.map exponential,
+     statistic:tab.statistic, p_value:tab.p_value}
+
+// A difference of covariate rows yields an adjusted hazard ratio.
+pub cox_contrast(level: float, f: cox_model, contrast: list float) =
+    require_convergence f
+    my n = same_length contrast f.coefficients
+    my variance = inner contrast (matvec f.coefficient_covariance contrast)
+    my se = root: positive variance
+    my b = inner contrast f.coefficients
+    my half = normal_cutoff(level)*se
+    my z = b/se
+    {estimate:b, stderr:se, hazard_ratio:exponential b, lower:exponential(b-half),
+     upper:exponential(b+half), statistic:z, p_value:2.0*snorm(0,1,magnitude z)}
+
+pub cox_likelihood_ratio(f: cox_model) =
+    require_convergence f
+    my df = builtin::length f.coefficients
+    my diff = 2.0*(f.loglik-f.null_loglik)
+    my statistic = if diff < 0.0: 0.0 else: diff
+    {statistic:statistic, df:df, p_value:schisq (1.0*df) statistic}

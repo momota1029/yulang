@@ -2791,6 +2791,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Survival.conditional
 #print axioms Yulang.Statistics.Survival.greenwood
 #print axioms Yulang.Statistics.Survival.ties
+#print axioms Yulang.Statistics.Cox.solve
+#print axioms Yulang.Statistics.Cox.quadratic
+#print axioms Yulang.Statistics.Cox.efron
+#print axioms Yulang.Statistics.Cox.first
+#print axioms Yulang.Statistics.Cox.rescale
+#print axioms Yulang.Statistics.Cox.centered
+#print axioms Yulang.Statistics.Cox.baseline
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect
