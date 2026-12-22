@@ -173,3 +173,49 @@ FAMILIES = [
     ("nbinom", [2.5, 0.4], 2, stats.nbinom(2.5, 0.4)),
     ("hyper", [7, 14, 9], 2, stats.hypergeom(21, 7, 9)),
 ]
+
+
+def frozen_laws(suite):
+    constructors = {
+        "norm": "normal",
+        "t": "student_t",
+        "chisq": "chi_squared",
+        "gamma": "gamma_dist",
+        "beta": "beta_dist",
+        "f": "f_dist",
+        "unif": "uniform",
+        "exp": "exponential_dist",
+        "lnorm": "lognormal",
+        "logis": "logistic_dist",
+        "cauchy": "cauchy",
+        "weibull": "weibull",
+        "binom": "binomial",
+        "pois": "poisson",
+        "geom": "geometric",
+        "nbinom": "negative_binomial",
+        "hyper": "hypergeometric",
+    }
+    setup = []
+    cases = []
+    for name, args, x, law in FAMILIES:
+        d = "law_" + name
+        setup.append(f"my {d} = {constructors[name]}({','.join(map(str, args))})")
+        op = "pdf" if hasattr(law, "pdf") else "pmf"
+        for method in (op, "cdf", "sf"):
+            cases.append((f"{d}.{method}({x})", getattr(law, method)(x)))
+        for p in (0.025, 0.975):
+            cases.append((f"{d}.ppf {p}", law.ppf(p)))
+        cases.append((f"{d}.between({x - 1},{x})", law.cdf(x) - law.cdf(x - 1)))
+    suite.run(["::laws"], "\n".join(setup), cases, atol=1e-15)
+    suite.run(
+        ["::laws"],
+        "",
+        [
+            ("(normal 0 1).between 8.0 8.2", stats.norm.sf(8) - stats.norm.sf(8.2)),
+            (
+                "(poisson 3).between 40 44",
+                stats.poisson.sf(40, 3) - stats.poisson.sf(44, 3),
+            ),
+        ],
+        atol=0,
+    )

@@ -1,0 +1,237 @@
+// Opt in explicitly. Each default uses the same calculation and validation
+// as the corresponding function. Ordinary lists need no view or conversion.
+use std::stats::*
+use std::stats::adjust::*
+use std::stats::exact::*
+use std::stats::forecast::*
+use std::stats::group::*
+use std::stats::infer::*
+use std::stats::metrics::*
+use std::stats::model::*
+use std::stats::multivariate::*
+use std::stats::report::*
+use std::stats::robust::*
+use std::stats::sample::*
+use std::stats::series::*
+use std::stats::survival::*
+use std::stats::table::*
+
+// A user-defined source exposes exactly two operations. Indices are
+// zero-based and the half-open range is empty for nobs = 0.
+pub role Observations 's:
+    pub s.nobs: int
+    pub s.observation: int -> float
+
+impl Observations (list float):
+    pub xs.nobs = builtin::length xs
+    pub xs.observation i = xs[i]
+
+impl Observations (list int):
+    pub xs.nobs = builtin::length xs
+    pub xs.observation i = 1.0*xs[i]
+
+my size source =
+    my n = source.nobs
+    if n < 0: builtin::abort "stats: negative observation count"
+    n
+
+pub observations source: list float =
+    my collect a i = a+[source.observation i]
+    (0..<size source).fold [] collect
+
+pub stream_summary source =
+    my step a i = observe a: source.observation i
+    finish_moments: (0..<size source).fold empty_moments step
+
+pub role Statistics 'xs:
+    pub xs.observations = observations xs
+    pub xs.stream_summary = stream_summary xs
+    pub xs.describe = describe xs
+    pub xs.sum = sum xs
+    pub xs.mean = mean xs
+    pub xs.median = median xs
+    pub xs.minimum = minimum xs
+    pub xs.maximum = maximum xs
+    pub xs.span = span xs
+    pub xs.center = center xs
+    pub xs.variance = variance xs
+    pub xs.pvariance = pvariance xs
+    pub xs.sd = sd xs
+    pub xs.psd = psd xs
+    pub xs.sem = sem xs
+    pub xs.zscore = zscore xs
+    pub xs.skewness = skewness xs
+    pub xs.kurtosis = kurtosis xs
+    pub xs.geometric_mean = geometric_mean xs
+    pub xs.harmonic_mean = harmonic_mean xs
+    pub xs.rms = rms xs
+    pub xs.weighted_mean weights = weighted_mean weights xs
+    pub xs.weighted_pvariance weights = weighted_pvariance weights xs
+    pub xs.trimmed_mean p = trimmed_mean p xs
+    pub xs.covariance ys = covariance xs ys
+    pub xs.pcovariance ys = pcovariance xs ys
+    pub xs.pearson ys = pearson xs ys
+    pub xs.spearman ys = spearman xs ys
+    pub xs.kendall ys = kendall xs ys
+    pub xs.order = order xs
+    pub xs.sorted = sorted xs
+    pub xs.quantile p = quantile p xs
+    pub xs.quantiles ps = quantiles ps xs
+    pub xs.iqr = iqr xs
+    pub xs.mad = mad xs
+    pub xs.ecdf = ecdf xs
+    pub xs.rank = rank xs
+    pub xs.frequencies = frequencies xs
+    pub xs.modes = modes xs
+    pub xs.histogram edges = histogram edges xs
+    pub xs.winsorize lower upper = winsorize lower upper xs
+    pub xs.robust_scale = robust_scale xs
+    pub xs.tukey_outliers k = tukey_outliers k xs
+    pub xs.weighted_quantile p weights = weighted_quantile p weights xs
+    pub xs.theil_sen ys = theil_sen xs ys
+    pub xs.kde bandwidth = kde bandwidth xs
+    pub xs.gini = gini xs
+    pub xs.entropy = entropy xs
+    pub xs.kl_divergence ys = kl_divergence xs ys
+    pub xs.moments = moments xs
+    pub xs.moments_by keys = moments_by keys xs
+    pub xs.split_by keys = split_by keys xs
+    pub xs.summarize_by f keys = summarize_by f keys xs
+
+impl Statistics 'xs
+
+pub role DataSelection 'data:
+    pub data.select mask = select mask data
+    pub data.gather indices = gather indices data
+    pub data.column name = column name data
+    pub data.numeric_column name = numeric_column name data
+    pub data.required_column name = required_column name data
+    pub data.factor = factor data
+    pub data.counts = counts data
+    pub data.crosstab columns = crosstab data columns
+    pub data.one_hot levels = one_hot levels data
+    pub data.treatment levels = treatment levels data
+    pub data.transpose = transpose data
+    pub data.column_means = column_means data
+    pub data.covariance_matrix = covariance_matrix data
+    pub data.correlation_matrix = correlation_matrix data
+
+impl DataSelection 'data
+
+pub role TimeSeries 'xs:
+    pub xs.diff k = diff k xs
+    pub xs.pct_change k = pct_change k xs
+    pub xs.cumsum = cumsum xs
+    pub xs.cumprod = cumprod xs
+    pub xs.cummin = cummin xs
+    pub xs.cummax = cummax xs
+    pub xs.rolling k f = rolling k f xs
+    pub xs.rolling_sum k = rolling_sum k xs
+    pub xs.rolling_mean k = rolling_mean k xs
+    pub xs.rolling_sd k = rolling_sd k xs
+    pub xs.rolling_median k = rolling_median k xs
+    pub xs.ewma alpha = ewma alpha xs
+    pub xs.acf lag = acf lag xs
+    pub xs.pacf lag = pacf lag xs
+    pub xs.ccf lag ys = ccf lag xs ys
+    pub xs.durbin_watson = durbin_watson xs
+    pub xs.lag_matrix k = lag_matrix k xs
+    pub xs.ar_fit k = ar_fit k xs
+    pub xs.seasonal_naive period horizon = seasonal_naive period horizon xs
+    pub xs.ljung_box lag fitted = ljung_box lag fitted xs
+    pub xs.box_pierce lag fitted = box_pierce lag fitted xs
+
+impl TimeSeries 'xs
+
+pub role Resampling 'xs:
+    pub xs.sample seed n = sample seed n xs
+    pub xs.resample seed n = resample seed n xs
+    pub xs.shuffle seed = shuffle seed xs
+    pub xs.bootstrap seed n f = bootstrap seed n f xs
+    pub xs.percentile_interval level = percentile_interval level xs
+    pub xs.basic_interval level estimate = basic_interval level estimate xs
+    pub xs.jackknife f = jackknife f xs
+
+impl Resampling 'xs
+
+pub role Inference 'xs:
+    pub xs.t_test mu = t_test mu xs
+    pub xs.paired_t ys = paired_t xs ys
+    pub xs.welch_t ys = welch_t xs ys
+    pub xs.pooled_t ys = pooled_t xs ys
+    pub xs.cohens_d ys = cohens_d xs ys
+    pub xs.t_interval level = t_interval level xs
+    pub xs.pearson_test ys = pearson_test xs ys
+    pub xs.spearman_test ys = spearman_test xs ys
+    pub xs.pearson_interval level ys = pearson_interval level xs ys
+    pub xs.variance_test ys = variance_test xs ys
+    pub xs.anova = anova xs
+    pub xs.welch_anova = welch_anova xs
+    pub xs.goodness_of_fit expected = goodness_of_fit xs expected
+    pub xs.chi_square = chi_square xs
+    pub xs.mann_whitney ys = mann_whitney xs ys
+    pub xs.mann_whitney_exact ys = mann_whitney_exact xs ys
+    pub xs.signed_rank ys = signed_rank xs ys
+    pub xs.signed_rank_exact ys = signed_rank_exact xs ys
+    pub xs.ks_two_sample ys = ks_two_sample xs ys
+    pub xs.sign_test ys = sign_test xs ys
+    pub xs.kruskal_wallis = kruskal_wallis xs
+    pub xs.levene = levene xs
+    pub xs.bartlett = bartlett xs
+    pub xs.friedman = friedman xs
+    pub xs.jarque_bera = jarque_bera xs
+    pub xs.bonferroni = bonferroni xs
+    pub xs.holm = holm xs
+    pub xs.hochberg = hochberg xs
+    pub xs.benjamini_hochberg = benjamini_hochberg xs
+    pub xs.benjamini_yekutieli = benjamini_yekutieli xs
+    pub xs.kaplan_meier events = kaplan_meier xs events
+
+impl Inference 'xs
+
+pub role Fit 'rows:
+    pub rows.linear_fit y = linear_fit rows y
+    pub rows.lm y = lm rows y
+    pub rows.weighted_lm weights y = weighted_lm weights rows y
+    pub rows.logistic limit labels = logistic limit rows labels
+    pub rows.poisson_fit limit counts = poisson_fit limit rows counts
+    pub rows.standardizer = standardizer rows
+    pub rows.pca = pca rows
+    pub rows.kmeans limit initial = kmeans limit initial rows
+
+impl Fit 'rows
+
+pub role FittedModel 'fit:
+    pub fit.predict rows = predict fit rows
+    pub fit.predict_probability rows = predict_probability fit rows
+    pub fit.predict_count rows = predict_count fit rows
+    pub fit.lm_summary = lm_summary fit
+    pub fit.lm_table level = lm_table level fit
+    pub fit.glm_table level = glm_table level fit
+    pub fit.vcov = vcov fit
+    pub fit.mean_interval level rows = mean_interval level fit rows
+    pub fit.prediction_interval level rows = prediction_interval level fit rows
+    pub fit.standardize rows = standardize fit rows
+    pub fit.project_pca rows = project_pca fit rows
+    pub fit.cluster_labels rows = cluster_labels fit.centers rows
+    pub fit.forecast_ar horizon = forecast_ar horizon fit
+    pub fit.median_survival = median_survival fit
+    pub fit.survival_at t = survival_at fit t
+
+impl FittedModel 'fit
+
+pub role Evaluation 'truth:
+    pub truth.mse fitted = mse truth fitted
+    pub truth.rmse fitted = rmse truth fitted
+    pub truth.mae fitted = mae truth fitted
+    pub truth.mape fitted = mape truth fitted
+    pub truth.median_absolute_error fitted = median_absolute_error truth fitted
+    pub truth.r_squared fitted = r_squared truth fitted
+    pub truth.confusion threshold scores = confusion threshold truth scores
+    pub truth.binary_report threshold scores = binary_report threshold truth scores
+    pub truth.brier_score ps = brier_score truth ps
+    pub truth.log_loss ps = log_loss truth ps
+    pub truth.roc_auc scores = roc_auc truth scores
+    pub truth.average_precision scores = average_precision truth scores
+
+impl Evaluation 'truth

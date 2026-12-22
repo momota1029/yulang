@@ -1,0 +1,22 @@
+use std::stats::laws::*
+use std::stats::methods::*
+
+my z = normal 0 1
+my calls = poisson 3
+say (z.cdf 0.0, z.ppf 0.975, z.between 8.0 8.2)
+say (calls.pmf 2, calls.sf 5, calls.ppf 0.95)
+my first = calls.draw 17 4
+my second = calls.draw first.seed 4
+say (first.values+second.values).mean
+
+// A user-defined uniform law with lo < hi can use the same simulator.
+struct bounded_uniform {lo:float, hi:float} with:
+    impl ContinuousLaw:
+        pub d.pdf x = if x < d.lo or x > d.hi: 0.0 else: 1.0/(d.hi-d.lo)
+        pub d.cdf x = if x < d.lo: 0.0 else if x > d.hi: 1.0 else: (x-d.lo)/(d.hi-d.lo)
+        pub d.sf x = if x < d.lo: 1.0 else if x > d.hi: 0.0 else: (d.hi-x)/(d.hi-d.lo)
+        pub d.ppf p = d.lo+p*(d.hi-d.lo)
+
+my unit = bounded_uniform {lo:0.0, hi:1.0}
+say: interval_probability unit 0.25 0.75
+say: (draw_continuous 17 4 unit).values

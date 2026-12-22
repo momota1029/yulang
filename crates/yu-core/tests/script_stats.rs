@@ -6,6 +6,9 @@ use yu_core::effect::nominal::syntax::{
     script::{Host, RunError},
 };
 
+#[path = "script_stats/methods.rs"]
+mod methods;
+
 // As in the streaming fit tests, recursive lowering of callbacks in a debug
 // build needs more stack than a default test thread. Keep the Rc image local.
 fn execute(source: &str, out: &mut Vec<u8>) -> Result<Vec<String>, RunError> {

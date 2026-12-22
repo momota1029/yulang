@@ -2720,6 +2720,10 @@ run_cmd do
 #print axioms Yulang.Statistics.interpolate
 #print axioms Yulang.Statistics.merge
 #print axioms Yulang.Statistics.bracket
+#print axioms Yulang.Statistics.Methods.listValues
+#print axioms Yulang.Statistics.Methods.stream
+#print axioms Yulang.Statistics.Methods.inverse
+#print axioms Yulang.Statistics.Methods.continueDraw
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

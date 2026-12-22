@@ -13,7 +13,7 @@ const pg = new Playground()
 try {
     for (const name of [
         'overview', 'bootstrap', 'survival', 'multivariate', 'cross_validation',
-        'time_series', 'small_samples',
+        'time_series', 'small_samples', 'methods', 'laws',
     ]) {
         const path = 'examples/stats/' + name + '.yu'
         const source = readFileSync(path, 'utf8')

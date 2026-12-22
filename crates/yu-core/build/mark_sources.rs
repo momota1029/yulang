@@ -26,6 +26,8 @@ scripts! {
     StatsForecast => "stats/forecast.yu",
     StatsGroup => "stats/group.yu",
     StatsInfer => "stats/infer.yu",
+    StatsLaws => "stats/laws.yu",
+    StatsMethods => "stats/methods.yu",
     StatsMetrics => "stats/metrics.yu",
     StatsModel => "stats/model.yu",
     StatsMultivariate => "stats/multivariate.yu",

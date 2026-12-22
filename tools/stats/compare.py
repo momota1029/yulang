@@ -16,6 +16,7 @@ from check_distributions import (
     discrete_grid,
     distribution_grid,
     distributions,
+    frozen_laws,
 )
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
 from check_models import air_quality, clustering, models, poisson, reports, time_series
@@ -35,6 +36,7 @@ def main():
     suite = Suite(args.binary.resolve())
     summaries(suite)
     distributions(suite, args.r)
+    frozen_laws(suite)
     inference(suite, args.r)
     exact_tests(suite)
     models(suite, args.r)

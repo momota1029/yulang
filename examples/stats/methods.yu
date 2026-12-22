@@ -1,0 +1,19 @@
+// The sensor stores integer tenths. Its clients can use the same functions
+// as callers with an ordinary numeric list.
+use std::stats::methods::*
+
+struct sensor {readings:list int, offset:float} with:
+    impl Observations:
+        pub s.nobs = builtin::length s.readings
+        pub s.observation i = s.offset + s.readings[i]/10.0
+
+my device = sensor {readings:[11,19,44,32,76,82], offset:0.5}
+my summarize source = source.stream_summary
+my y = device.observations
+say (summarize device, summarize y)
+say (y.describe.median, y.quantile 0.9, y.rolling_mean 3)
+my rows = [[1],[2],[3],[4],[5],[6]]
+my fit = rows.lm y
+say (fit.coefficients, y.rmse fit.fitted)
+say: fit.predict [[7],[8]]
+say: fit.prediction_interval 0.95 [[7]]

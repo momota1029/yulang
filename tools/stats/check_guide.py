@@ -13,12 +13,17 @@ def verify(binary):
     guide = GUIDE.read_text(encoding="utf-8")
     sources = [ROOT, *sorted(ROOT.with_suffix("").glob("*.yu"))]
     names = []
+    types = []
     for source in sources:
-        names.extend(
-            re.findall(r"^pub (?!use )(\w+)", source.read_text(encoding="utf-8"), re.MULTILINE)
+        declarations = re.findall(
+            r"^pub (?!use )(?:(role|struct) )?(\w+)",
+            source.read_text(encoding="utf-8"),
+            re.MULTILINE,
         )
-    missing = [name for name in names if not re.search(rf"\b{name}\b", guide)]
-    if missing or not names or len(names) != len(set(names)):
+        for kind, name in declarations:
+            (types if kind else names).append(name)
+    missing = [name for name in names + types if not re.search(rf"\b{name}\b", guide)]
+    if missing or not names or len(names) != len(set(names)) or len(types) != len(set(types)):
         raise AssertionError(f"check duplicated or missing public names: {missing}")
     modules = list(
         dict.fromkeys(re.findall(r"^#{2,3} .*?(std::stats(?:::\w+)*)", guide, re.MULTILINE))
@@ -50,7 +55,9 @@ def verify(binary):
         )
         if result.returncode or not result.stdout:
             raise AssertionError(f"guide example {index}\n{snippet}")
-    print(f"{len(names)} public names from {len(modules)} modules, {len(snippets)} examples passed")
+    print(
+        f"{len(names)} public values and {len(types)} types/roles from {len(modules)} modules, {len(snippets)} examples passed"
+    )
 
 
 if __name__ == "__main__":

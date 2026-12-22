@@ -20,6 +20,59 @@ say: t_interval 0.95 result
 `use std::stats::infer::*` のように追加する。組み込みのスクリプトモジュールを開くときは
 `*` を含める。上の例の `x | quantile 0.9` と `quantile 0.9 x` は同じ計算になる。
 
+## メソッドと自作の列　`std::stats::methods`
+
+`use std::stats::methods::*` を書いたファイルでは `xs.mean` のように呼べる。
+`xs | mean` と `mean xs` はこれまで通り `use std::stats::*` から使える。
+メソッドの中で呼ぶ関数は定義元で決まるので、手元に同名の関数があっても計算は変わらない。
+`xs.describe.mean` の最後の `mean` は要約レコードの欄。
+
+```yulang
+use std::stats::methods::*
+
+my y = [2,3,5,6]
+my rows = [[1],[2],[3],[4]]
+my fit = rows.lm y
+say (y.mean, y.quantile 0.75, y.rolling_mean 2)
+say: fit.predict [[5],[6]]
+say (fit.lm_summary.r_squared, y.rmse fit.fitted)
+say: fit.prediction_interval 0.95 [[5]]
+```
+
+統計量は数値列、推定は行列、予測は推定結果、指標は観測値をドットの左に置く。
+通常のリストからは元の関数を直接呼ぶ。以下は[既定メソッドの一覧](../../lib/std/stats/methods.yu)からの抜粋。
+関数を引数に渡す場合は `mean` などの定義元も開く。
+
+| role | 呼び出し例 |
+| --- | --- |
+| `Statistics` | `xs.sd`、`xs.weighted_mean w`、`xs.pearson ys`、`xs.summarize_by median keys` |
+| `DataSelection` | `table.numeric_column "x"`、`rows.select mask`、`xs.gather ids`、`keys.counts` |
+| `TimeSeries` | `xs.diff 1`、`xs.acf 3`、`xs.rolling 5 median`、`xs.ar_fit 2` |
+| `Resampling` | `xs.shuffle seed`、`xs.bootstrap seed 500 median` |
+| `Inference` | `xs.welch_t ys`、`result.t_interval 0.95`、`ps.holm`、`times.kaplan_meier events` |
+| `Fit` | `rows.lm y`、`rows.logistic 50 y`、`rows.pca` |
+| `FittedModel` | `fit.predict rows`、`fit.predict_probability rows`、`fit.project_pca rows` |
+| `Evaluation` | `y.mae fitted`、`y.roc_auc scores`、`y.binary_report 0.5 scores` |
+
+### 手元の型に `Observations` を実装する
+
+`nobs` は非負の件数、`observation i` は 0 から `nobs-1` までの各位置の値を返す。
+`list int` と `list float` には実装がある。自作型にも同じ二つのメソッドを定義すると、
+`stream_summary` はリストを作らず件数・平均・分散を順に更新する。
+`observations` は同じ順で `list float` を一度作る。中央値など、値を並べ替える処理に使える。
+
+```yulang
+use std::stats::methods::*
+
+struct meter {raw:list int, scale:float} with:
+    impl Observations:
+        pub m.nobs = builtin::length m.raw
+        pub m.observation i = m.raw[i]*m.scale
+
+my x = meter {raw:[25,15,20], scale:0.1}
+say (x.stream_summary.mean, x.observations.median)
+```
+
 ## Python や R の処理を探す
 
 表の右端は `std::stats` に続けるモジュール名。例えば `group` は `use std::stats::group::*` で開く。
@@ -40,7 +93,7 @@ say: t_interval 0.95 result
 
 ## 動く例
 
-リポジトリ直下で実行する。最初の 7 本はファイル入力を使わず、同じ版の Playground でも動く。
+リポジトリ直下で実行する。最初の 9 本はファイル入力を使わず、同じ版の Playground でも動く。
 
 ```sh
 cargo build --locked --release -p yu-core --features syntax --bin yulang
@@ -51,6 +104,8 @@ target/release/yulang run examples/stats/survival.yu
 target/release/yulang run examples/stats/cross_validation.yu
 target/release/yulang run examples/stats/time_series.yu
 target/release/yulang run examples/stats/small_samples.yu
+target/release/yulang run examples/stats/methods.yu
+target/release/yulang run examples/stats/laws.yu
 target/release/yulang run examples/stats/fit.yu
 ```
 
@@ -63,6 +118,8 @@ target/release/yulang run examples/stats/fit.yu
 | [3 分割交差検証](cross_validation.yu) | 群名をダミー変数に変換し、各観測を一度ずつ評価用に回す |
 | [時系列の予測](time_series.yu) | 自己回帰による 4 期先までの予測を過去 4 期の繰り返しと比べ、残差の自己相関を調べる |
 | [小標本](small_samples.yu) | 対応を保ったブートストラップ、正確検定、並べ替え検定を目的に応じて使い分ける |
+| [自作の計測器](methods.yu) | 自作の型から値を取り出し、移動平均と回帰予測を求める |
+| [分布の再利用](laws.yu) | 正規分布の右裾、ポアソン乱数の続き、自作分布のシミュレーションを扱う |
 | [学習と予測](fit.yu) | [16 行の訓練表](../fit-train.csv)と[別の評価表](../fit-test.csv)を読み、重回帰とロジスティック回帰を評価する。RMSE は 1、正解率は 0.75 |
 | [大気の観測](airquality.yu) | 5〜8 月のデータから 9 月のオゾン濃度を予測する。以下の手順で R から CSV を書き出す |
 
@@ -260,6 +317,38 @@ say: sbinom 20 0.5 14   // 20 回のうち 15 回以上成功する確率
 率は尺度の逆数。幾何分布は最初の成功までの失敗回数で、0 から数える。
 負の二項分布は size が正の整数なら、その回数成功するまでの失敗回数を表す。
 超幾何分布の累積確率と分位点の計算には、取りうる値の個数に比例する作業領域を使う。
+
+## 分布を値として使う　`std::stats::laws`
+
+引数を先に与えておくと、同じ分布の密度 `pdf` または確率質量 `pmf`、下側確率 `cdf`、
+上側確率 `sf`、分位点 `ppf` をドットで呼べる。`between lo hi` は `lo < X ≤ hi` の確率。
+`draw seed n` は `n` 個の一様乱数を分位点に変換し、`{values,seed}` を返す。
+離散分布の分位点と標本は整数。パラメータの検査は対応する関数を評価する時点で行う。
+
+```yulang
+use std::stats::laws::*
+
+my z = normal 0 1
+my events = poisson 3
+say (z.sf 1.96, z.ppf 0.975, z.between 8.0 8.2)
+say (events.pmf 3, events.sf 5, events.ppf 0.95)
+my batch = events.draw 42 5
+say (batch.values, (events.draw batch.seed 2).values)
+```
+
+| 種別 | コンストラクタと引数 |
+| --- | --- |
+| 連続 | `normal mu sigma`、`student_t df`、`chi_squared df`、`f_dist df1 df2` |
+| 連続 | `gamma_dist shape rate`、`beta_dist a b`、`uniform a b`、`exponential_dist rate` |
+| 連続 | `lognormal mu sigma`、`logistic_dist mu scale`、`cauchy mu scale`、`weibull shape scale` |
+| 離散 | `binomial n p`、`poisson rate`、`negative_binomial size p`、`geometric p`、`hypergeometric m n k` |
+
+手元の 4 関数を `continuous d p s q` または `discrete d p s q` に渡すと
+`continuous_law` または `discrete_law` になる。自分の型に
+`ContinuousLaw`（`pdf`、`cdf`、`sf`、`ppf`）を実装すると `draw_continuous seed n law` と
+`interval_probability law lo hi` を共有できる。`CountLaw`（`pmf`、`at_most`、`above`、
+`count_quantile`）には `draw_counts` と `count_probability` がある。
+`at_most k` は `P(X ≤ k)`、`above k` は `P(X > k)`。
 
 ## 検定と推定　`std::stats::infer`
 

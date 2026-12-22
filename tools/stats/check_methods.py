@@ -1,0 +1,181 @@
+"""Exercise every statistics default method against its functional API."""
+
+import argparse
+import re
+import subprocess
+from pathlib import Path
+
+METHODS = Path("lib/std/stats/methods.yu")
+
+DATA = r"""
+my x = [3.0,1.0,6.0,4.0,8.0,2.0]
+my y = [1.5,5.5,9.5,2.5,3.5,4.5]
+my g = ["A","A","B","A","B","C"]
+my indicators = [true,true,false,true,false,true]
+my raw = [["x","y"],["1","3"],["2","4"]]
+my rows = [[1.0],[2.0],[3.0],[4.0],[5.0],[6.0]]
+my groups = [x,y]
+my cells = [[7.0,3.0,4.0],[4.0,6.0,5.0],[4.0,7.0,1.0]]
+my probs = [0.04,0.01,0.05,0.3,0.1,0.8]
+my binary = [0.0,0.0,1.0,0.0,1.0,1.0]
+my initial = [[1.0],[6.0]]
+"""
+MODELS = """
+my fit = lm rows y
+my logit = logistic 50 rows binary
+my counts_fit = poisson_fit 50 rows [1,1,3,4,2,5]
+my km = kmeans 10 initial rows
+my principal = pca rows
+my scaler = standardizer rows
+my ar = ar_fit 1 x
+my survival = kaplan_meier x indicators
+my test = welch_t x y
+"""
+
+
+def cases():
+    checks = [
+        ("nobs", "x.nobs", "builtin::length x"),
+        ("observation", "x.observation 2", "x[2]"),
+        ("nobs", "[8,6].nobs", "2"),
+        ("observation", "[8,6].observation 1", "6.0"),
+    ]
+
+    def compare(receiver, names, before="", after="", *, apply=""):
+        for name in names.split():
+            method = f"{receiver}.{name} {before} {after}".strip()
+            function = f"{name} {before} {receiver} {after}".strip()
+            checks.append((name, f"({method}) {apply}", f"({function}) {apply}"))
+
+    compare(
+        "x",
+        """observations stream_summary describe sum mean median minimum maximum
+            span center variance pvariance sd psd sem zscore skewness kurtosis geometric_mean
+            harmonic_mean rms order sorted iqr mad rank frequencies modes robust_scale gini
+            entropy moments""",
+    )
+    compare("x", "weighted_mean weighted_pvariance", "y")
+    compare("x", "weighted_quantile", "0.6 y")
+    compare("x", "trimmed_mean", "0.2")
+    compare(
+        "x",
+        "covariance pcovariance pearson spearman kendall theil_sen kl_divergence",
+        after="y",
+    )
+    compare("x", "quantile", "0.35")
+    compare("x", "quantiles", "[0.25,0.9]")
+    compare("x", "ecdf", apply="2.0")
+    compare("x", "histogram", "[0.0,4.0,8.0]")
+    compare("x", "winsorize", "0.1 0.9")
+    compare("x", "tukey_outliers", "1.5")
+    compare("x", "kde", "0.7", apply="2.5")
+    compare("x", "moments_by split_by", "g")
+    compare("x", "summarize_by", "mean g")
+    compare("x", "select", "indicators")
+    compare("g", "gather", "[2,1,2]")
+    compare("raw", "column numeric_column required_column", '"y"')
+    compare("g", "factor counts")
+    compare("g", "crosstab", after='["t","f","f","t","t","t"]')
+    compare("g", "one_hot treatment", '["B","A","C"]')
+    compare("cells", "transpose column_means covariance_matrix correlation_matrix")
+    compare(
+        "x",
+        "diff pct_change rolling_sum rolling_mean rolling_sd rolling_median acf pacf lag_matrix",
+        "2",
+    )
+    compare("x", "cumsum cumprod cummin cummax durbin_watson")
+    compare("x", "rolling", "3 mean")
+    compare("x", "ccf", "2", "y")
+    compare("x", "ewma", "0.3")
+    compare("x", "ar_fit", "1")
+    compare("x", "seasonal_naive", "2 4")
+    compare("x", "ljung_box box_pierce", "2 1")
+    compare("x", "sample resample", "42 3")
+    compare("x", "shuffle", "42")
+    compare("x", "bootstrap", "42 7 mean")
+    compare("x", "percentile_interval", "0.9")
+    compare("x", "basic_interval", "0.9 4.0")
+    compare("x", "jackknife", "mean")
+    compare("x", "t_test", "0.5")
+    compare(
+        "x",
+        """paired_t welch_t pooled_t cohens_d pearson_test spearman_test variance_test
+            mann_whitney mann_whitney_exact signed_rank signed_rank_exact ks_two_sample sign_test""",
+        after="y",
+    )
+    compare("x", "pearson_interval", "0.95", "y")
+    compare("x", "goodness_of_fit", after="[4.0,4.0,4.0,4.0,4.0,4.0]")
+    compare("groups", "anova welch_anova kruskal_wallis levene bartlett")
+    compare("cells", "chi_square friedman")
+    compare("x", "jarque_bera")
+    compare("probs", "bonferroni holm hochberg benjamini_hochberg benjamini_yekutieli")
+    compare("x", "kaplan_meier", after="indicators")
+    compare("x", "linear_fit", after="y")
+    compare("rows", "lm", after="y")
+    compare("rows", "weighted_lm", "x", "y")
+    compare("rows", "logistic", "50", "binary")
+    compare("rows", "poisson_fit", "50", "[1,1,3,4,2,5]")
+    compare("rows", "standardizer pca")
+    compare("rows", "kmeans", "10 initial")
+    compare("x", "mse rmse mae mape median_absolute_error r_squared", after="y")
+    compare("binary", "confusion binary_report", "0.3", "probs")
+    compare("binary", "brier_score log_loss roc_auc average_precision", after="probs")
+
+    split = len(checks)
+    compare("test", "t_interval", "0.9")
+    compare("fit", "predict", after="rows")
+    compare("fit", "lm_summary vcov")
+    compare("fit", "lm_table", "0.9")
+    compare("fit", "mean_interval prediction_interval", "0.9", "rows")
+    compare("logit", "glm_table", "0.9")
+    compare("logit", "predict_probability", after="rows")
+    compare("counts_fit", "predict_count", after="rows")
+    compare("principal", "project_pca", after="rows")
+    compare("scaler", "standardize", after="rows")
+    checks.append(("cluster_labels", "km.cluster_labels rows", "cluster_labels km.centers rows"))
+    compare("ar", "forecast_ar", "4")
+    compare("survival", "median_survival")
+    compare("survival", "survival_at", after="3.0")
+    return [(DATA, checks[:split]), (DATA + MODELS, checks[split:])]
+
+
+def run(binary, program, checks):
+    lines = "".join(f"say: {method}\nsay: {function}\n" for _, method, function in checks)
+    proc = subprocess.run(
+        [binary, "run"],
+        input=program + lines,
+        check=False,
+        text=True,
+        capture_output=True,
+        timeout=90,
+    )
+    output = proc.stdout.splitlines()
+    if proc.returncode or len(output) != 2 * len(checks):
+        raise AssertionError(f"{proc.stderr}\n{lines}\nlast output: {output[-2:]}")
+    for i, (_, method, function) in enumerate(checks):
+        a, b = output[2 * i : 2 * i + 2]
+        if a != b:
+            raise AssertionError(f"{method}: {a}\n{function}: {b}")
+
+
+def verify(binary):
+    source = METHODS.read_text(encoding="utf-8")
+    declarations = re.findall(r"^    pub \w+\.(\w+)[^:\n]* =", source, re.MULTILINE)
+    expected = set(declarations)
+    batches = cases()
+    tested = {name for _, checks in batches for name, _, _ in checks}
+    if expected != tested:
+        raise AssertionError(f"missing {expected - tested}, unexpected {tested - expected}")
+    imports = (
+        "".join(re.findall(r"^use .*\n", source, re.MULTILINE)) + "use std::stats::methods::*\n"
+    )
+    for setup, checks in batches:
+        for start in range(0, len(checks), 24):
+            run(binary, imports + setup, checks[start : start + 24])
+    print(f"{len(tested)} statistics methods matched their functions")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    verify(parser.parse_args().binary.resolve())

@@ -150,6 +150,8 @@ impl ScriptModule {
         ("std::stats::forecast", Self::StatsForecast),
         ("std::stats::group", Self::StatsGroup),
         ("std::stats::infer", Self::StatsInfer),
+        ("std::stats::laws", Self::StatsLaws),
+        ("std::stats::methods", Self::StatsMethods),
         ("std::stats::metrics", Self::StatsMetrics),
         ("std::stats::model", Self::StatsModel),
         ("std::stats::multivariate", Self::StatsMultivariate),

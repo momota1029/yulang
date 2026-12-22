@@ -1,0 +1,81 @@
+// Bind parameters once. CDF and survival are separate operations so
+// probability in a remote upper tail need never be subtracted from one.
+use std::stats::dist::*
+use std::stats::sample::*
+
+pub role ContinuousLaw 'd:
+    pub d.pdf: float -> float
+    pub d.cdf: float -> float
+    pub d.sf: float -> float
+    pub d.ppf: float -> float
+
+// A count variate and its quantile remain integers. Distinct role labels
+// let generic functions keep the input/output types without an annotation.
+pub role CountLaw 'd:
+    pub d.pmf: int -> float
+    pub d.at_most: int -> float
+    pub d.above: int -> float
+    pub d.count_quantile: float -> int
+
+pub draw_continuous seed n law = simulate seed n: \p -> law.ppf p
+pub draw_counts seed n law = simulate seed n: \p -> law.count_quantile p
+
+// Both intervals are open on the left and closed on the right.
+pub interval_probability(law, lo: float, hi: float) =
+    if not (lo < hi or lo == hi): builtin::abort "stats: invalid probability interval"
+    my p = law.cdf lo
+    if p < 0.5: law.cdf hi - p
+    else: law.sf lo - law.sf hi
+
+pub count_probability(law, lo: int, hi: int) =
+    if lo > hi: builtin::abort "stats: invalid probability interval"
+    my p = law.at_most lo
+    if p < 0.5: law.at_most hi - p
+    else: law.above lo - law.above hi
+
+pub struct continuous_law {
+    density:float -> float, lower:float -> float, upper:float -> float, inverse:float -> float
+} with:
+    impl ContinuousLaw:
+        pub d.pdf x = d.density x
+        pub d.cdf x = d.lower x
+        pub d.sf x = d.upper x
+        pub d.ppf p = d.inverse p
+    pub d.draw seed n = simulate seed n d.inverse
+    pub d.between lo hi = interval_probability d lo hi
+
+pub struct discrete_law {
+    mass:int -> float, lower:int -> float, upper:int -> float, inverse:float -> int
+} with:
+    impl CountLaw:
+        pub d.pmf k = d.mass k
+        pub d.at_most k = d.lower k
+        pub d.above k = d.upper k
+        pub d.count_quantile p = d.inverse p
+    pub d.cdf k = d.at_most k
+    pub d.sf k = d.above k
+    pub d.ppf p = d.count_quantile p
+    pub d.draw seed n = simulate seed n d.inverse
+    pub d.between lo hi = count_probability d lo hi
+
+pub continuous d p s q = continuous_law {density:d, lower:p, upper:s, inverse:q}
+pub discrete d p s q = discrete_law {mass:d, lower:p, upper:s, inverse:q}
+
+pub normal mu sigma = continuous(dnorm mu sigma,pnorm mu sigma,snorm mu sigma,qnorm mu sigma)
+pub student_t df = continuous(dt df,pt df,st df,qt df)
+pub chi_squared df = continuous(dchisq df,pchisq df,schisq df,qchisq df)
+pub f_dist a b = continuous(df a b,pf a b,sf a b,qf a b)
+pub gamma_dist a rate = continuous(dgamma a rate,pgamma a rate,sgamma a rate,qgamma a rate)
+pub beta_dist a b = continuous(dbeta a b,pbeta a b,sbeta a b,qbeta a b)
+pub uniform a b = continuous(dunif a b,punif a b,sunif a b,qunif a b)
+pub exponential_dist rate = continuous(dexp rate,pexp rate,sexp rate,qexp rate)
+pub lognormal mu sigma = continuous(dlnorm mu sigma,plnorm mu sigma,slnorm mu sigma,qlnorm mu sigma)
+pub logistic_dist mu s = continuous(dlogis mu s,plogis mu s,slogis mu s,qlogis mu s)
+pub cauchy mu s = continuous(dcauchy mu s,pcauchy mu s,scauchy mu s,qcauchy mu s)
+pub weibull a s = continuous(dweibull a s,pweibull a s,sweibull a s,qweibull a s)
+
+pub binomial n p = discrete(dbinom n p,pbinom n p,sbinom n p,qbinom n p)
+pub poisson rate = discrete(dpois rate,ppois rate,spois rate,qpois rate)
+pub negative_binomial r p = discrete(dnbinom r p,pnbinom r p,snbinom r p,qnbinom r p)
+pub geometric p = discrete(dgeom p,pgeom p,sgeom p,qgeom p)
+pub hypergeometric m n k = discrete(dhyper m n k,phyper m n k,shyper m n k,qhyper m n k)
