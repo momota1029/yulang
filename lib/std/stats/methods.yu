@@ -2,6 +2,7 @@
 // as the corresponding function. Ordinary lists need no view or conversion.
 use std::stats::*
 use std::stats::adjust::*
+use std::stats::bayes::*
 use std::stats::classification::*
 use std::stats::diagnostics::*
 use std::stats::effects::*
@@ -467,3 +468,19 @@ pub role FeatureEngineering 'data:
     pub data.interaction_features degree = interaction_features degree data
 
 impl FeatureEngineering 'data
+
+pub role BayesianInference 'data:
+    pub data.beta_update prior = beta_update prior data.successes data.trials
+    pub data.normal_update prior = normal_update prior data
+    pub data.normal_inverse_gamma_update prior = normal_inverse_gamma_update prior data
+    pub data.dirichlet_update prior = dirichlet_update prior data
+    pub data.dirichlet_logpdf alpha = dirichlet_logpdf alpha data
+    pub data.ddirichlet alpha = ddirichlet alpha data
+    pub data.multinomial_logpmf ps = multinomial_logpmf ps data
+    pub data.dmultinom ps = dmultinom ps data
+    pub data.dirichlet_multinomial_logpmf alpha = dirichlet_multinomial_logpmf alpha data
+    pub data.ddirichlet_multinomial alpha = ddirichlet_multinomial alpha data
+    pub data.rdirichlet seed n = rdirichlet seed n data
+    pub data.rmultinom seed n trials = rmultinom seed n trials data
+
+impl BayesianInference 'data

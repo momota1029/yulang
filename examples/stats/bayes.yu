@@ -1,0 +1,25 @@
+use std::stats::bayes::*
+use std::stats::methods::*
+
+my prior = beta_prior 1 1
+my first = [true,false,true,true].beta_update prior
+my post = first.update 6 10
+say post.summary
+say: post.interval 0.95
+say: (post.predictive 10).interval 0.95
+
+my x = [3,7,6,8,2]
+my known = (normal_prior 0 5 1).update x
+my joint = (normal_inverse_gamma 0 1 2 2).update x
+say: known.interval 0.95
+say: joint.mean_law.interval 0.95
+say: joint.variance_law.interval 0.95
+say: joint.predictive.interval 0.95
+
+my shares = (dirichlet_prior [1,1,1]).update [2,1,7]
+say shares.mean
+say: shares.predictive.pmf 2
+say: (shares.predictive_counts 12 2).interval 0.9
+my ps = shares.draw 17 2
+say ps.values
+say (rmultinom ps.seed 2 12 ps.values[0]).values

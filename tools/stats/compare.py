@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
+from check_bayes import conjugate, vectors
 from check_classification import classifiers, curves, iris
 from check_columns import randomized, resampling, summaries
 from check_distributions import (
@@ -60,6 +61,8 @@ def main():
     distributions(suite, args.r)
     frozen_laws(suite)
     additional_laws(suite)
+    conjugate(suite, args.r)
+    vectors(suite)
     inference(suite, args.r)
     comparisons(suite, args.r, args.statsmodels)
     effects(suite, args.r, args.statsmodels)

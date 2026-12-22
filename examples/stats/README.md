@@ -81,6 +81,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
 - [群の比較・効果量・同等性・比率の区間](effects.md) ― `posthoc`、`effects`、`adjust`
 - [移動統計・指数加重・季節分解と予測](windows.md) ― `series`、`sliding`、`smoothing`
+- [逐次ベイズ更新と事後予測](bayes.md) ― `bayes`
 
 ## Python や R の処理を探す
 
@@ -116,6 +117,7 @@ target/release/yulang run examples/stats/windows.yu
 target/release/yulang run examples/stats/small_samples.yu
 target/release/yulang run examples/stats/methods.yu
 target/release/yulang run examples/stats/laws.yu
+target/release/yulang run examples/stats/bayes.yu
 target/release/yulang run examples/stats/preparation.yu
 target/release/yulang run examples/stats/features.yu
 target/release/yulang run examples/stats/regression.yu
@@ -136,6 +138,7 @@ target/release/yulang run examples/stats/fit.yu
 | [小標本](small_samples.yu) | 対応を保ったブートストラップ、正確検定、並べ替え検定を目的に応じて使い分ける |
 | [自作の計測器](methods.yu) | 自作の型から値を取り出し、移動平均と回帰予測を求める |
 | [分布の再利用](laws.yu) | 正規分布の右裾、ポアソン乱数の続き、自作分布のシミュレーションを扱う |
+| [事前分布からの更新](bayes.yu) | 観測を順に加えて、母数の信用区間と新しい観測の予測区間を求める |
 | [店舗別の評価](preparation.yu) | 店舗表を結合し、訓練店舗の価格の中央値で欠損を補って別の店舗を予測する |
 | [群の計算と前処理](features.yu) | 群内の順位を元の行へ戻し、頑健な尺度変換と主成分分析を組み合わせる |
 | [回帰の診断と選択](regression.yu) | Cook 距離を調べ、Ridge の罰則係数を分割評価で選ぶ |

@@ -215,7 +215,7 @@ pub qcat weights p = table_ppf 0.0 (mass_table weights) p
 // Rising factorial (a)_k = Gamma(k)/B(a,k). When the prior mass
 // dwarfs the count, differencing two log-beta values of that size can
 // destroy the entire log probability. Switch to the count-sized terms.
-my log_rising(a: float, k: int) =
+our log_rising(a: float, k: int) =
     if k == 0: 0.0
     else if k == 1: ln a
     else: log_gamma(1.0*k)-log_beta(a,1.0*k)

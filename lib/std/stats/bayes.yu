@@ -1,0 +1,254 @@
+// Conjugate updates return a fresh model. The scalar models themselves
+// are continuous laws for the unknown parameter. Predictive distributions
+// describe a future observation, including its additional variability.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::laws::*
+use std::stats::numeric::*
+use std::stats::counts::{*, log_choose, log_rising}
+use std::stats::special::{*, log_beta}
+use std::stats::sample::*
+
+pub struct beta_model {alpha:float, beta:float} with:
+    impl ContinuousLaw:
+        pub m.pdf x = dbeta m.alpha m.beta x
+        pub m.cdf x = pbeta m.alpha m.beta x
+        pub m.sf x = sbeta m.alpha m.beta x
+        pub m.ppf p = qbeta m.alpha m.beta p
+    pub m.mean = m.alpha/(m.alpha+m.beta)
+    pub m.summary =
+        my a = m.alpha
+        my b = m.beta
+        my total = a+b
+        {alpha:a, beta:b, mean:m.mean, variance:(a/total)*(b/total)/(total+1.0)}
+    pub m.interval level = central_interval level m
+    pub m.between lo hi = interval_probability m lo hi
+    pub m.draw seed n = draw_continuous seed n m
+    pub m.update hits n = beta_update m hits n
+    pub m.predictive n = beta_binomial n m.alpha m.beta
+
+pub beta_prior(alpha: float, beta: float) =
+    if not finite (alpha+beta): builtin::abort "stats: invalid beta prior mass"
+    beta_model {alpha:positive alpha, beta:positive beta}
+
+pub beta_update(prior: beta_model, hits: int, n: int) =
+    if hits < 0 or hits > n: builtin::abort "stats: invalid success or trial count"
+    beta_prior (prior.alpha+hits) (prior.beta+(n-hits))
+
+// Shape-rate convention. Exposure is measured in the units of the
+// prior rate. Integrating out the intensity yields a negative binomial.
+pub struct gamma_model {shape:float, rate:float} with:
+    impl ContinuousLaw:
+        pub m.pdf x = dgamma m.shape m.rate x
+        pub m.cdf x = pgamma m.shape m.rate x
+        pub m.sf x = sgamma m.shape m.rate x
+        pub m.ppf p = qgamma m.shape m.rate p
+    pub m.mean = m.shape/m.rate
+    pub m.summary = {shape:m.shape, rate:m.rate, mean:m.mean, variance:m.mean/m.rate}
+    pub m.interval level = central_interval level m
+    pub m.between lo hi = interval_probability m lo hi
+    pub m.draw seed n = draw_continuous seed n m
+    pub m.update count exposure = gamma_update m count exposure
+    pub m.predictive exposure =
+        my total = positive: m.rate+positive exposure
+        negative_binomial m.shape (m.rate/total)
+
+pub gamma_prior(shape: float, rate: float) =
+    gamma_model {shape:positive shape, rate:positive rate}
+
+pub gamma_update(prior: gamma_model, count: int, exposure: float) =
+    if count < 0: builtin::abort "stats: negative count"
+    gamma_prior (prior.shape+count) (prior.rate+positive exposure)
+
+// A normal mean with known observation standard deviation. Use ratios
+// of standard deviations instead of squaring the precisions.
+pub struct normal_model {mu:float, sigma:float, noise:float} with:
+    impl ContinuousLaw:
+        pub m.pdf x = dnorm m.mu m.sigma x
+        pub m.cdf x = pnorm m.mu m.sigma x
+        pub m.sf x = snorm m.mu m.sigma x
+        pub m.ppf p = qnorm m.mu m.sigma p
+    pub m.mean = m.mu
+    pub m.summary = {mean:m.mu, sd:m.sigma, noise:m.noise}
+    pub m.interval level = central_interval level m
+    pub m.between lo hi = interval_probability m lo hi
+    pub m.draw seed n = draw_continuous seed n m
+    pub m.update xs = normal_update m xs
+    pub m.predictive =
+        my s = if m.sigma > m.noise: m.sigma else: m.noise
+        normal m.mu (s*root(square(m.sigma/s)+square(m.noise/s)))
+
+pub normal_prior(mu: float, sigma: float, noise: float) =
+    normal_model {mu:valid_location mu, sigma:positive sigma, noise:positive noise}
+
+pub normal_update(prior: normal_model, xs: list float) =
+    my n = builtin::length xs
+    if n == 0: prior
+    else:
+        my m = mean xs
+        my s = prior.sigma
+        my t = prior.noise / root(1.0*n)
+        my ratio = if s < t: square(s/t) else: square(t/s)
+        my w = ratio/(1.0+ratio)
+        my mu = if s < t: interpolate_value prior.mu m w else: interpolate_value m prior.mu w
+        my sigma = (if s < t: s else: t)/root(1.0+ratio)
+        normal_prior mu sigma prior.noise
+
+// sigma² ~ InverseGamma(shape, scale), mu | sigma² ~ N(center, sigma²/strength).
+// Keep the marginal for mu separate from the joint posterior.
+pub struct normal_inverse_gamma_model {center:float, strength:float, shape:float, scale:float} with:
+    pub m.summary = {center:m.center, strength:m.strength, shape:m.shape, scale:m.scale}
+    pub m.mean_law =
+        my s = root(m.scale/m.shape)/root(m.strength)
+        location_scale m.center s (student_t (2.0*m.shape))
+    pub m.variance_law = inverse_gamma m.shape m.scale
+    pub m.predictive =
+        my s = root(m.scale/m.shape)*root(1.0+1.0/m.strength)
+        location_scale m.center s (student_t (2.0*m.shape))
+    pub m.update xs = normal_inverse_gamma_update m xs
+
+pub normal_inverse_gamma(mu: float, strength: float, shape: float, scale: float) =
+    normal_inverse_gamma_model {center:valid_location mu, strength:positive strength,
+                                shape:positive shape, scale:positive scale}
+
+pub normal_inverse_gamma_update(prior: normal_inverse_gamma_model, xs: list float) =
+    my n = builtin::length xs
+    if n == 0: prior
+    else:
+        my k = prior.strength
+        my m = mean xs
+        my center_new = interpolate_value prior.center m (n/(k+n))
+        my within = sum: (center xs).map square
+        my between = (k/(k+n))*n*square(m-prior.center)
+        my scale = prior.scale+0.5*(within+between)
+        normal_inverse_gamma center_new (k+n) (prior.shape+0.5*n) scale
+
+// Concentrations, probability columns and category counts keep the
+// caller's order. The category index is zero-based throughout.
+pub struct dirichlet_model {alpha:list float} with:
+    pub m.mean = normalized_weights m.alpha
+    pub m.summary = {alpha:m.alpha, total:sum m.alpha, mean:m.mean}
+    pub m.update counts = dirichlet_update m counts
+    pub m.marginal i =
+        my (a,b) = category m.alpha i
+        beta_dist a b
+    pub m.predictive = categorical m.alpha
+    pub m.predictive_counts n i =
+        my (a,b) = category m.alpha i
+        beta_binomial n a b
+    pub m.logpdf ps = dirichlet_logpdf m.alpha ps
+    pub m.draw seed n = rdirichlet seed n m.alpha
+
+my concentrations(alpha: list float) =
+    if builtin::length alpha < 2: builtin::abort "stats: need at least two categories"
+    for a in alpha:
+        if not (finite a and a > 0.0): builtin::abort "stats: invalid concentration"
+    positive: sum alpha
+
+my category(alpha: list float, i: int) =
+    my k = builtin::length alpha
+    if i < 0 or not (i < k): builtin::abort "stats: invalid category index"
+    my add s j = if i == j: s else: s+alpha[j]
+    (alpha[i],(0..<k).fold 0.0 add)
+
+my count_total(counts: list int) =
+    my step n k =
+        if k < 0: builtin::abort "stats: negative count"
+        n+k
+    counts.fold 0 step
+
+pub dirichlet_prior(alpha: list float) =
+    my total = concentrations alpha
+    dirichlet_model {alpha:alpha}
+
+pub dirichlet_update(prior: dirichlet_model, counts: list int) =
+    my k = same_length prior.alpha counts
+    my total = count_total counts
+    dirichlet_prior: (0..<k).fold [] (\a i -> a+[prior.alpha[i]+counts[i]])
+
+my simplex(ps: list float) =
+    for p in ps:
+        if not (p > 0.0 or p == 0.0) or p > 1.0: builtin::abort "stats: invalid probability"
+    if magnitude(sum ps - 1.0) > 1.0e-10: builtin::abort "stats: expected probabilities summing to one"
+
+// Factor the multivariate beta normalizer into ordinary betas.
+pub dirichlet_logpdf(alpha: list float, ps: list float) =
+    my k = same_length alpha ps
+    my mass = concentrations alpha
+    simplex ps
+    my step (total,score) i =
+        my a = alpha[i]
+        my norm = if i == 0: 0.0 else: log_beta total a
+        (total+a,score+(a-1.0)*ln(positive ps[i])-norm)
+    my (_,score) = (0..<k).fold (0.0,0.0) step
+    score
+
+pub ddirichlet alpha ps = exponential: dirichlet_logpdf alpha ps
+
+pub multinomial_logpmf(ps: list float, counts: list int) =
+    my k = same_length ps counts
+    simplex ps
+    my n = count_total counts
+    my step (left,score) i =
+        my a = counts[i]
+        my term = if a == 0: 0.0 else: a*ln(ps[i])
+        (left-a,score+log_choose(left,a)+term)
+    my (_,score) = (0..<k).fold (n,0.0) step
+    score
+
+pub dmultinom ps counts = exponential: multinomial_logpmf ps counts
+
+pub dirichlet_multinomial_logpmf(alpha: list float, counts: list int) =
+    my k = same_length alpha counts
+    my mass = concentrations alpha
+    my n = count_total counts
+    my step (left,score) i =
+        my a = counts[i]
+        (left-a,score+log_choose(left,a)+log_rising(alpha[i],a))
+    my (_,score) = (0..<k).fold (n,0.0) step
+    score-log_rising(mass,n)
+
+pub ddirichlet_multinomial alpha counts = exponential: dirichlet_multinomial_logpmf alpha counts
+
+// When a < 1 use Gamma(a+1) * U^(1/a) in log space before normalizing.
+// Use exactly two independent uniform draws per component for every shape.
+pub rdirichlet(seed: int, n: int, alpha: list float) =
+    my total = concentrations alpha
+    my k = builtin::length alpha
+    my draws = runif seed (2*n*k)
+    my log_gamma_draw i j =
+        my a = alpha[j]
+        my idx = 2*(i*k+j)
+        my u = draws.values[idx]
+        if a < 1.0: ln(qgamma(a+1.0,1.0,u))+ln(draws.values[idx+1])/a
+        else: ln: qgamma a 1.0 u
+    my empty: list (list float) = []
+    my draw out i =
+        my logs = (0..<k).fold [] (\xs j -> xs+[log_gamma_draw i j])
+        my pivot = logs.fold logs[0] (\m x -> if x > m: x else: m)
+        if not finite pivot: builtin::abort "stats: concentration outside sampling range"
+        my ws = logs.map: \x -> exponential: x-pivot
+        out+[normalized_weights ws]
+    {seed:draws.seed, values:(0..<n).fold empty draw}
+
+// Conditional binomials allocate the remaining trials. The final
+// category takes the exact remainder, including for zero trials.
+pub rmultinom(seed: int, n: int, trials: int, weights: list float) =
+    if n < 0 or trials < 0: builtin::abort "stats: negative draw or trial count"
+    my ps = normalized_weights weights
+    my k = builtin::length ps
+    my $conditional = ps
+    my $total = 0.0
+    for j in 0..<k:
+        my i = k-1-j
+        &total = $total+ps[i]
+        &conditional[i] = if ps[i] == 0.0: 0.0 else: ps[i]/$total
+    my draws = runif seed (n*(k-1))
+    my empty: list (list int) = []
+    my draw out i =
+        my step (left,counts) j =
+            my amount = qbinom left $conditional[j] draws.values[i*(k-1)+j]
+            (left-amount,counts+[amount])
+        my (last_count,counts) = (0..<(k-1)).fold (trials,[]) step
+        out+[counts+[last_count]]
+    {seed:draws.seed, values:(0..<n).fold empty draw}

@@ -6,6 +6,8 @@ use yu_core::effect::nominal::syntax::{
     script::{Host, RunError},
 };
 
+#[path = "script_stats/bayes.rs"]
+mod bayes;
 #[path = "script_stats/classification.rs"]
 mod classification;
 #[path = "script_stats/effects.rs"]

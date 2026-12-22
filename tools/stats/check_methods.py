@@ -334,6 +334,30 @@ my m = holt_winters 4 0.4 0.3 0.2 x
         )
     )
 
+    checks = [
+        ("beta_update", "(indicators.beta_update prior).summary", "(beta_update prior 4 6).summary")
+    ]
+    compare("x", "normal_update", "(normal_prior 0 3 2)", apply=".summary")
+    compare("x", "normal_inverse_gamma_update", "(normal_inverse_gamma 0 3 2 1)", apply=".summary")
+    compare("observed", "dirichlet_update", "(dirichlet_prior alpha)", apply=".summary")
+    compare("ps", "dirichlet_logpdf ddirichlet", "alpha")
+    compare("observed", "multinomial_logpmf dmultinom", "ps")
+    compare("observed", "dirichlet_multinomial_logpmf ddirichlet_multinomial", "alpha")
+    compare("alpha", "rdirichlet", "42 3")
+    compare("alpha", "rmultinom", "42 5 6")
+    batches.append(
+        (
+            DATA
+            + """
+my prior = beta_prior 1 2
+my observed = [2,5,1]
+my alpha = [1.5,3,0.25]
+my ps = [0.2,0.3,0.5]
+""",
+            checks,
+        )
+    )
+
     return batches
 
 

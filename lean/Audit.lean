@@ -2764,6 +2764,12 @@ run_cmd do
 #print axioms Yulang.Statistics.Laws.triangle
 #print axioms Yulang.Statistics.Laws.triangleInverse
 #print axioms Yulang.Statistics.Laws.locationScale
+#print axioms Yulang.Statistics.Bayes.failures
+#print axioms Yulang.Statistics.Bayes.counts
+#print axioms Yulang.Statistics.Bayes.categories
+#print axioms Yulang.Statistics.Bayes.precision
+#print axioms Yulang.Statistics.Bayes.completeSquare
+#print axioms Yulang.Statistics.Bayes.predictive
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect
