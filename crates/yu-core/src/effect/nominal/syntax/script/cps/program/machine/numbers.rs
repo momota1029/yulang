@@ -13,7 +13,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             V::Closure(_, f) => f.captures.as_slice(),
             _ => &[],
         };
-        let (bound, selected) = rule.choose::<RuntimeError>(self.p, up, |x| {
+        let (bound, selected) = rule.choose::<RuntimeError>(self.p, rule.incoming(up), |x| {
             Ok(match self.read(x)? {
                 V::Width(quotient, _) => quotient,
                 V::Small(_) => Union::atom(Base::Int),
@@ -28,18 +28,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 }
 
 impl Width {
+    fn incoming(&self, up: &[V]) -> Option<Base> {
+        match up.get(self.slot) {
+            Some(V::Width(_, w)) => *w,
+            _ => None,
+        }
+    }
+
     #[inline]
     pub(super) fn choose<E>(
         &self,
         p: &Program,
-        up: &[V],
+        incoming: Option<Base>,
         mut input: impl FnMut(Src) -> Result<Union, E>,
     ) -> Result<(Union, Option<Base>), E> {
         let mut bound = self.lower;
-        let incoming = match up.get(self.slot) {
-            Some(V::Width(_, w)) => *w,
-            _ => None,
-        };
         if let Some(tag) = incoming {
             bound = bound.lub(Union::atom(tag));
         }

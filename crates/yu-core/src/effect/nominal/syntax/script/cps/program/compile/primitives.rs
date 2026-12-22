@@ -113,6 +113,18 @@ fn scalar_entries(p: &mut Program) {
     for (pc, &op) in p.code.iter().enumerate().rev() {
         ok[pc] = match op {
             Instr::Return(_) => true,
+            Instr::Closure(_, id, _) => p.functions[id as usize].strict == Some(id) && ok[pc + 1],
+            Instr::Call {
+                dest,
+                function: Src::Function(_) | Src::Local(_),
+                tail,
+                edge: Edge::Ordinary,
+                ..
+            } => {
+                ok[pc + 1]
+                    && (!tail
+                        || matches!(p.code.get(pc+1), Some(&Instr::Return(Src::Local(i))) if i == dest))
+            }
             Instr::Copy(..)
             | Instr::Not(..)
             | Instr::Binary(..)

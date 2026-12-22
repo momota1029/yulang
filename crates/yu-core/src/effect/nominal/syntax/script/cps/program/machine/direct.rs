@@ -11,6 +11,8 @@ pub(super) enum Word {
     Bit(bool),
     Unit,
     Function(u32),
+    // A non-escaping environment in numeric::Stack only.
+    Closure(u32, Args),
 }
 
 impl Word {
@@ -31,8 +33,13 @@ impl Word {
         use Arithmetic::*;
         let (Self::Int(x), Self::Int(y)) = (self, other) else {
             if matches!(self, Self::Float(_)) || matches!(other, Self::Float(_)) {
-                let x = self.expand().exact_real()?;
-                let y = other.expand().exact_real()?;
+                let real = |v| match v {
+                    Self::Float(bits) => Some(f64::from_bits(bits)),
+                    Self::Int(n) => V::Small(n).exact_real(),
+                    _ => None,
+                };
+                let x = real(self)?;
+                let y = real(other)?;
                 return match op.real(x, y) {
                     Value::Float(bits) => Some(Self::Float(bits)),
                     Value::Bit(b) => Some(Self::Bit(b)),
@@ -72,6 +79,9 @@ impl Word {
             Self::Bit(b) => V::Bit(b),
             Self::Unit => V::Unit,
             Self::Function(id) => V::Function(id),
+            // Direct never creates a private closure. Numeric results
+            // must pass Word::result before leaving their window.
+            Self::Closure(..) => unreachable!("private numeric capture"),
         }
     }
 }

@@ -333,7 +333,8 @@ say: turn 2 3 5 7"#,
 say: f 4.0"#,
         "2.0\n",
     );
-    assert_eq!(t.numeric_calls, 2);
+    // The entry and both calls to its captured helper stay in words.
+    assert_eq!((t.numeric_calls, t.nested_numeric, t.closures), (3, 2, 0));
     let t = check(
         r#"my choose (x: float) = if x > 0.0: x*2.0 else: 0.0-x
 say (choose 3.0,choose (-9.0))"#,
@@ -412,4 +413,42 @@ say: catch outer 4: coin::toss(), k -> k true + k false"#,
         "1\n15\n",
     );
     assert_eq!((t.numeric_calls, t.resumes), (2, 2));
+}
+
+#[test]
+fn nested_calls_keep_outer_captures_and_commit_no_failed_call() {
+    let t = check(
+        r#"my calc a =
+    my scale x =
+        my more y = x+y
+        more 2 + more 6
+    my add x = x + a
+    add (scale 3) + add (scale 5)
+say: calc 10"#,
+        "52\n",
+    );
+    // scale twice with two calls to more each time, and two calls to add.
+    assert_eq!((t.nested_numeric, t.closures), (8, 0));
+    check(
+        r#"my square x = x*x
+my vert x = square (x+1) + square (x-1)
+my start() = {say "start"; 5000000000}
+say: vert(start())"#,
+        "start\n50000000000000000002\n",
+    );
+    check(
+        r#"my print_once x = {say x; x}
+my square x = x*x
+my f x = if x>2: square x else: print_once x
+say: f 3
+say: f 1"#,
+        "9\n1\n1\n",
+    );
+    let t = check(
+        r#"my next n = n+1
+my fold k = (0..<3).fold k (\a i -> next(i+a))
+say: fold 5"#,
+        "11\n",
+    );
+    assert_eq!((t.reduced, t.nested_numeric), (3, 3));
 }

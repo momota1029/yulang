@@ -433,6 +433,15 @@ theorem checked_block (expand : small → exact) (checked : small → instr → 
       rw [interpret, valid _ _ _ h]
       exact ih t
 
+-- A nested scalar call can add its own captured values after all
+-- live environments. A return drops precisely this suffix.
+theorem local_capture (saved env later : List α) (i : Nat) (live : i < env.length) :
+    ((saved ++ env) ++ later)[saved.length + i]? = env[i]? ∧
+    ((saved ++ env) ++ later).take (saved ++ env).length = saved ++ env := by
+  constructor
+  · rw [List.append_assoc, read_saved, List.getElem?_append_left live]
+  · exact List.take_left
+
 -- Renumbering local registers during expansion leaves the suspended
 -- caller below the active window untouched.
 theorem expand_window (expand : small → exact) (caller : List exact)

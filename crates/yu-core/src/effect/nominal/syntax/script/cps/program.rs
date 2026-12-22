@@ -115,6 +115,8 @@ pub struct Report {
     pub tag_windows: usize,
     /// Pure scalar calls which completed in a copyable register window.
     pub numeric_calls: usize,
+    /// Scalar calls already inside another private word window.
+    pub nested_numeric: usize,
     /// Sequential fold elements evaluated as unboxed transitions.
     pub reduced: usize,
     /// Transfers at the first instruction requiring general values.

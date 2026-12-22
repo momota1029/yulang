@@ -3,6 +3,9 @@
 //! available. On a miss the original argument locations are still live.
 use super::*;
 use direct::Word;
+mod calls;
+use calls::Frame;
+pub(super) use calls::Stack;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     // Read immediate operands without cloning a general value. A
@@ -51,14 +54,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             constants: &self.constants,
             up,
         };
-        match body.run(&mut self.words, f.pc)? {
+        match body.run::<TRACE>(&mut self.words, &mut self.numeric_stack, f.pc)? {
             ResultSlots::One(x) => self.write(dst, x.expand()),
             ResultSlots::Tuple(fields) => {
                 // Read every component before exposing the first one.
                 let begin = self.words.len();
                 for &src in fields.slice(self.p) {
-                    self.words
-                        .push(body.read(&self.words[..begin], src)?.result()?);
+                    self.words.push(
+                        body.read(&self.words[..begin], &self.numeric_stack, src)?
+                            .result()?,
+                    );
                 }
                 let values = self.words[begin..].iter().copied().map(Word::expand);
                 if self.receives(self.pc, dst, fields.count) {
@@ -75,9 +80,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
         }
         if TRACE {
-            self.report.calls += 1;
-            self.report.numeric_calls += 1;
-            self.report.tails += usize::from(tail);
+            self.report.calls += 1 + self.numeric_stack.calls;
+            self.report.numeric_calls += 1 + self.numeric_stack.calls;
+            self.report.nested_numeric += self.numeric_stack.calls;
+            self.report.tails += usize::from(tail) + self.numeric_stack.tails;
         }
         Some(())
     }
@@ -95,40 +101,73 @@ enum ResultSlots {
 }
 
 impl Body<'_> {
-    pub(super) fn step(
+    pub(super) fn step<const TRACE: bool>(
         &self,
         words: &mut Vec<Word>,
+        stack: &mut Stack,
         pc: usize,
         acc: Word,
         item: Word,
     ) -> Option<Word> {
         words.clear();
         words.extend([Word::Unit, acc, item]);
-        match self.run(words, pc)? {
+        match self.run::<TRACE>(words, stack, pc)? {
             ResultSlots::One(x) => Some(x),
             ResultSlots::Tuple(_) => None,
         }
     }
 
     #[inline(always)]
-    fn read(&self, words: &[Word], x: Src) -> Option<Word> {
+    fn read(&self, words: &[Word], stack: &Stack, x: Src) -> Option<Word> {
         match x {
             Src::Const(i) => Word::number(&self.constants[i as usize]),
-            Src::Up(i) => match self.up.get(i as usize)? {
-                V::Width(bound, tag) => Some(Word::Width(*bound, *tag)),
-                v => Word::number(v),
-            },
-            Src::Local(0) | Src::Take(0) => None,
+            Src::Up(i) => self.captured(words[0], stack, i as usize),
+            Src::Local(0) | Src::Take(0) | Src::Peer(_) | Src::Function(_) => None,
             _ => Word::get(words, 0, x),
         }
     }
 
-    fn run(&self, words: &mut Vec<Word>, mut pc: usize) -> Option<ResultSlots> {
+    fn run<const TRACE: bool>(
+        &self,
+        words: &mut Vec<Word>,
+        stack: &mut Stack,
+        mut pc: usize,
+    ) -> Option<ResultSlots> {
+        stack.begin();
+        let mut base = 0;
         loop {
-            let read = |x| self.read(words, x);
+            let read = |x| self.read(&words[base..], stack, x);
             let (dst, word) = match self.p.code[pc] {
-                Instr::Return(x) => return Some(ResultSlots::One(read(x)?.result()?)),
-                Instr::Build(_, index) => {
+                Instr::Return(x) => {
+                    let value = read(x)?.result()?;
+                    let Some(frame) = stack.frames.pop() else {
+                        return Some(ResultSlots::One(value));
+                    };
+                    words.truncate(base);
+                    words.push(value);
+                    base = frame.base;
+                    stack.captures.truncate(frame.keep);
+                    pc = frame.pc;
+                    continue;
+                }
+                Instr::Call {
+                    dest,
+                    function,
+                    args,
+                    tail,
+                    edge: Edge::Ordinary,
+                } => {
+                    let frame = Frame {
+                        base,
+                        pc: pc + 1,
+                        keep: stack.captures.len(),
+                    };
+                    (base, pc) =
+                        self.push::<TRACE>(words, stack, frame, dest, function, args, tail)?;
+                    continue;
+                }
+                Instr::Closure(dst, id, up) => (dst, self.close(stack, &words[base..], id, up)?),
+                Instr::Build(_, index) if stack.frames.is_empty() => {
                     let Product::Tuple(fields) = self.p.products[index as usize] else {
                         return None;
                     };
@@ -160,8 +199,14 @@ impl Body<'_> {
                     if rule.owner != Src::Local(0) {
                         return None;
                     }
+                    let incoming = match self.captured(words[base], stack, rule.slot) {
+                        Some(Word::Width(_, tag)) => tag,
+                        _ => None,
+                    };
                     let (bound, tag) = rule
-                        .choose(self.p, self.up, |x| read(x).and_then(Word::bound).ok_or(()))
+                        .choose(self.p, incoming, |x| {
+                            read(x).and_then(Word::bound).ok_or(())
+                        })
                         .ok()?;
                     (dst, Word::Width(bound, tag))
                 }
@@ -178,7 +223,7 @@ impl Body<'_> {
                 }
                 _ => return None,
             };
-            words.truncate(dst as usize);
+            words.truncate(base + dst as usize);
             words.push(word);
             pc += 1;
         }

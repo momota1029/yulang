@@ -47,9 +47,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let mut done = 0;
         while done < length {
             let Some(item) = source.word(done) else { break };
-            let Some(next) = body.step(&mut self.words, f.pc, value, item) else {
+            let Some(next) =
+                body.step::<TRACE>(&mut self.words, &mut self.numeric_stack, f.pc, value, item)
+            else {
                 break;
             };
+            if TRACE {
+                self.report.nested_numeric += self.numeric_stack.calls;
+                self.report.numeric_calls += self.numeric_stack.calls;
+                self.report.calls += self.numeric_stack.calls;
+                self.report.tails += self.numeric_stack.tails;
+            }
             value = next;
             done += 1;
         }
