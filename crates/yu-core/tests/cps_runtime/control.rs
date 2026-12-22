@@ -516,3 +516,39 @@ say: route (0.0 / 0.0)"#,
     );
     assert_eq!((t.real_plans, t.nested_numeric), (3, 3));
 }
+
+#[test]
+fn control_imports_follow_references_and_keep_user_shadows() {
+    let lib = Prelude::standard().unwrap();
+    for (source, expected) in [
+        (r#"say (once: each [1,2,3])"#, "just 1\n"),
+        (
+            r#"my pick () = each [2,3]
+say (nondet::list: pick())
+say (once: { my x = pick(); guard (x > 2); x })"#,
+            "[2, 3]\njust 3\n",
+        ),
+        (
+            r#"my choose xs = if any xs > 2: 1 else: 0
+say (choose [1,2,3])"#,
+            "1\n",
+        ),
+        (
+            r#"my all x = x+1
+say (all 4)"#,
+            "5\n",
+        ),
+        (
+            r#"say: catch nondet::branch():
+    nondet::branch(), k -> k false"#,
+            "false\n",
+        ),
+        (
+            r#"my only xs = if all xs > 0: 3 else: 4
+say (only [2,3])"#,
+            "3\n",
+        ),
+    ] {
+        diff(&lib, source, None, Some(expected));
+    }
+}

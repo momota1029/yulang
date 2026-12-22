@@ -259,7 +259,7 @@ impl<'a> Compiler<'a> {
                 return Err(unsupported(&n));
             }
             match n.kind() {
-                K::ActDeclaration => self.declare(&n)?,
+                K::ActDeclaration => self.declare(&n, false)?,
                 K::EnumDeclaration => self.declare_enum(&n)?,
                 K::ErrorDeclaration => self.declare_error(&n)?,
                 K::StructDeclaration => self.declare_struct(&n)?,

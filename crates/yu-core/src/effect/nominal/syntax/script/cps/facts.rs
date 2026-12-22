@@ -54,6 +54,7 @@ pub(in super::super) struct Facts {
     pub(super) jumps: rustc_hash::FxHashSet<Node>,
     pub(super) methods: FxHashMap<Node, MethodUses>,
     pub(super) flow: bool,
+    pub(super) control_names: bool,
     pub(super) custom_reads: rustc_hash::FxHashSet<Node>,
     pub(super) custom_writes: rustc_hash::FxHashSet<Node>,
     pub(super) reference_args: rustc_hash::FxHashSet<Node>,
@@ -138,8 +139,9 @@ impl Facts {
 }
 
 impl Capture {
-    pub(in super::super) fn new(target: &super::Target<'_>) -> Self {
+    pub(in super::super) fn new(target: &super::Target<'_>, control_names: bool) -> Self {
         let mut capture = Self::default();
+        capture.facts.control_names = control_names;
         // Keep the comparison tool and explicit experiment on their
         // own import surface, even when the checker can certify more.
         if matches!(target, super::Target::Prefer(_)) {

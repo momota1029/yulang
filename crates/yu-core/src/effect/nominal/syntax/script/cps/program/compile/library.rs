@@ -10,6 +10,7 @@ use bindings::Definition;
 #[derive(Default)]
 pub(super) struct Imports {
     functions: FxHashMap<String, u32>,
+    pending: FxHashMap<String, (Option<String>, Definition)>,
     builtins: FxHashMap<Builtin, u32>,
     definitions: Vec<(Option<String>, u32, Definition)>,
     pub(super) owner: Option<String>,
@@ -34,6 +35,12 @@ impl Compiler<'_> {
     }
 
     pub(super) fn link_conditions(&mut self, root: &Node, linked: Option<&[Node]>) -> Check<()> {
+        // Demand.candidate_search. The surface covers every direct
+        // identifier in the entry, including uncalled definitions.
+        // Linked declarations can belong to other source files.
+        if !self.facts.control_names && linked.is_none() {
+            return Ok(());
+        }
         let sites = || {
             linked
                 .unwrap_or_else(|| std::slice::from_ref(root))
@@ -77,10 +84,7 @@ impl Compiler<'_> {
         }) {
             self.load_control("junction", root)?;
             let id = self
-                .library
-                .functions
-                .get("junction::junction")
-                .copied()
+                .imported("junction::junction")?
                 .ok_or_else(|| unsupported(root))?;
             self.library.junction = Some(id);
         }
@@ -103,33 +107,57 @@ impl Compiler<'_> {
         }
     }
 
-    pub(super) fn import_definition(&mut self, owner: Option<&str>, n: &Node) -> Check<()> {
+    pub(super) fn import_definition(
+        &mut self,
+        owner: Option<&str>,
+        n: &Node,
+        control_module: bool,
+    ) -> Check<()> {
         let def = Definition::read(self, n)?;
         let name = match owner {
             Some(family) => format!("{family}::{}", def.name),
             None => def.name.clone(),
         };
-        let id = if def.params.is_empty() {
-            // An exported alias must have exactly one, statically resolved
-            // path. Initializers of arbitrary modules are not library code.
-            let [head, path] = children(&def.body, [K::IdentifierExpression, K::PathTail])?;
-            let target = format!("{}::{}", identifier(&head)?, identifier(&path)?);
-            *self
-                .library
-                .functions
-                .get(&target)
-                .ok_or_else(|| unsupported(n))?
-        } else {
-            let id = self.reserve(&def.params);
-            self.library
-                .definitions
-                .push((owner.map(str::to_string), id, def));
-            id
-        };
-        if self.library.functions.insert(name, id).is_some() {
+        if self.library.functions.contains_key(&name) || self.library.pending.contains_key(&name) {
             return Err(unsupported(n));
         }
+        let owner = owner.map(str::to_string);
+        if control_module {
+            self.library.pending.insert(name, (owner, def));
+        } else {
+            self.install(name, owner, def)?;
+        }
         Ok(())
+    }
+
+    // Operations are available immediately. Only a reference to a
+    // bundled control function needs an entry in the code table.
+    fn imported(&mut self, name: &str) -> Check<Option<u32>> {
+        if let Some(&id) = self.library.functions.get(name) {
+            return Ok(Some(id));
+        }
+        let Some((name, (owner, def))) = self.library.pending.remove_entry(name) else {
+            return Ok(None);
+        };
+        self.install(name, owner, def).map(Some)
+    }
+
+    fn install(&mut self, name: String, owner: Option<String>, def: Definition) -> Check<u32> {
+        let id = if def.params.is_empty() {
+            // The alias and target share one entry. The alias is already
+            // out of the pending table, so a cycle cannot recurse forever.
+            let [head, path] = children(&def.body, [K::IdentifierExpression, K::PathTail])?;
+            let target = format!("{}::{}", identifier(&head)?, identifier(&path)?);
+            self.imported(&target)?
+                .ok_or_else(|| unsupported(&def.body))?
+        } else {
+            let id = self.reserve(&def.params);
+            self.library.definitions.push((owner, id, def));
+            id
+        };
+        // Publish before library_bodies visits the first recursive call.
+        self.library.functions.insert(name, id);
+        Ok(id)
     }
 
     pub(super) fn load_control(&mut self, name: &str, site: &Node) -> Check<()> {
@@ -145,8 +173,8 @@ impl Compiler<'_> {
         let root = self.lib.bundled(module)?;
         for item in root.children() {
             match item.kind() {
-                K::ActDeclaration => self.declare(&item)?,
-                K::BindingStatement => self.import_definition(None, &item)?,
+                K::ActDeclaration => self.declare(&item, true)?,
+                K::BindingStatement => self.import_definition(None, &item, true)?,
                 K::UseDeclaration => (),
                 _ => return Err(unsupported(site)),
             }
@@ -202,7 +230,7 @@ impl Compiler<'_> {
         ) {
             self.load_control("nondet", site)?;
         }
-        if let Some(&id) = self.library.functions.get(name) {
+        if let Some(id) = self.imported(name)? {
             self.dependency(id);
             return Ok(Some(Src::Function(id)));
         }
@@ -237,7 +265,7 @@ impl Compiler<'_> {
             }) else {
                 return Ok(None);
             };
-            self.import_definition(Some(owner), &n)?;
+            self.import_definition(Some(owner), &n, false)?;
             *self
                 .library
                 .functions

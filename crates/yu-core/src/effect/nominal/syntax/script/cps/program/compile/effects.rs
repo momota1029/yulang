@@ -20,7 +20,7 @@ impl Compiler<'_> {
         *self.families.entry(name.to_string()).or_insert(next)
     }
 
-    pub(super) fn declare(&mut self, n: &Node) -> Check<()> {
+    pub(super) fn declare(&mut self, n: &Node, control_module: bool) -> Check<()> {
         let [head, block] = children(n, [K::TypeExpression, K::IndentedStatementBlock])?;
         let name = plain_identifier(&head)
             .filter(|_| head.children().all(|n| n.kind() == K::TypeApplyArgument))
@@ -33,7 +33,7 @@ impl Compiler<'_> {
         for stmt in acts::statements(&block) {
             let binding = one(&stmt, K::BindingStatement)?;
             if binding.children().any(|n| n.kind() == K::BindingBody) {
-                self.import_definition(Some(name), &binding)?;
+                self.import_definition(Some(name), &binding, control_module)?;
                 continue;
             }
             let pattern = one(&one(&binding, K::BindingHeader)?, K::Pattern)?;

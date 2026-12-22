@@ -30,6 +30,7 @@ pub(super) struct Surface {
 pub(super) struct Sites {
     pub embeds: Vec<rowan::TextSize>,
     pub anchors: Vec<rowan::TextSize>,
+    pub control_names: bool,
 }
 
 impl Sites {
@@ -182,6 +183,9 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         _ => false,
                     };
                 }
+                if !sites.control_names && t.kind() == K::Identifier.into() {
+                    sites.control_names = matches!(t.text(), "loop" | "any" | "all" | "junction");
+                }
                 if !flow
                     && (t.kind() == K::Identifier.into() || kind == K::NullfixOperatorUse.into())
                 {
@@ -215,6 +219,9 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         parent.replace(current.finish().into());
                     }
                 } else {
+                    // Projection can introduce an identifier. Use this
+                    // negative index only for an unchanged occurrence tree.
+                    sites.control_names |= !current.edits.is_empty();
                     break Node::new_root(current.finish());
                 }
             }
