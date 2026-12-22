@@ -588,6 +588,35 @@ first"
 }
 
 #[test]
+fn imported_functions_wait_for_computed_slots_even_when_unused() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("entry.yu");
+    let child = dir.path().join("late.yu");
+    let src = "use mod late::*\nsay (least [4.0,3.0,7.0],bump 39)";
+    let code = r#"pub least(xs: list float) = xs.fold xs[0] (\a x -> if x < a: x else: a)
+pub bump x = x+seed
+my seed = {say "seed"; 1+2}
+my pair = {say "pair"; (1,2)}
+"#;
+    let lib = Prelude::standard().unwrap();
+    let build = || lib.compile_at(src.into(), Some(&entry), false);
+    fs::write(&entry, src).unwrap();
+    fs::write(&child, code).unwrap();
+    let mut out = Vec::new();
+    build().unwrap().run(&mut out, 100).unwrap();
+    assert_eq!(out, b"seed\npair\n(3.0, 42)\n");
+
+    for (body, span) in [("pair", "pair"), (r#""wrong""#, r#""wrong""#)] {
+        let changed = format!("{code}my unused (x: int): int = {body}");
+        fs::write(&child, &changed).unwrap();
+        let err = build().err().unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes);
+        assert_eq!(err.source.as_deref(), Some(child.as_path()));
+        assert_eq!(&changed[err.range], span);
+    }
+}
+
+#[test]
 fn imported_file_schemes_and_errors_keep_the_declaration_site() {
     let dir = std::env::temp_dir().join(format!("yu-module-rows-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();

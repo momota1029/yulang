@@ -992,15 +992,27 @@ impl Prelude {
         let mut public = Vec::new();
         let mut external = std::collections::HashSet::new();
         let mut aliases = scope.public_aliases(&mut external).into_iter().peekable();
-        let mut headers = d.linked_headers(
+        let mut linked_waits = (!scope.flat
+            && tests.is_none()
+            && revision.is_none()
+            && d.selections.is_none()
+            && d.casts.is_empty())
+        .then(rows::LinkedWaits::default);
+        let (mut headers, has_initializers) = d.linked_headers(
             scope,
+            linked_waits.as_mut(),
             &statements,
             revision.as_deref_mut().map(|r| (r, &root)),
         )?;
         let mut cast_headers = cast_headers.into_iter();
-        let mut frontier = d.capture_frontier(scope, &headers);
+        // A declaration-only library has no cuts to schedule. Test
+        // discovery also records lexical reads during this traversal.
+        let mut frontier = if has_initializers || tests.is_some() {
+            d.capture_frontier(scope, &headers)
+        } else {
+            HashMap::new()
+        };
         let mut deferred = Vec::new();
-        let mut initialized = false;
         let mut inspection = rows::Store::inspection(&statements);
         for (i, item) in statements.iter().enumerate() {
             while let Some((_, label, key)) = aliases.next_if(|(before, _, _)| *before == i) {
@@ -1017,7 +1029,8 @@ impl Prelude {
             }
             let position = Some(i);
             if let Some((labels, value)) = headers.get_mut(i).and_then(Option::take) {
-                if let Some(f) = value.row_definition()
+                if has_initializers
+                    && let Some(f) = value.row_definition()
                     && f.inferred.get().is_none()
                 {
                     deferred.push(f.clone());
@@ -1071,7 +1084,6 @@ impl Prelude {
                 let mut env = Env::at(position);
                 d.statement(&mut env, item)
                     .map_err(|e| scope.locate(item, e))?;
-                initialized = true;
                 let at = scope.at(i);
                 let mut bindings = env.names.into_iter().collect::<Vec<_>>();
                 bindings.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -1086,12 +1098,14 @@ impl Prelude {
                 }
                 // Resolve pending readers at the first cut where all
                 // statically known captures have been initialized.
-                if let Some(mut ready) = frontier.remove(&i) {
-                    d.infer_rows(&mut ready)?;
+                if let Some(ready) = frontier.remove(&i) {
+                    d.infer_linked_rows(&ready, linked_waits.as_mut())?;
                 }
             } else if item.kind() == K::CastDeclaration {
                 cast_headers.next().unwrap().validate(&mut d, item)?;
             } else {
+                // A lazy library declaration can extend the initial scope.
+                linked_waits = None;
                 d.declare(item)?;
             }
             if let Some(plan) = tests.as_deref_mut() {
@@ -1100,11 +1114,11 @@ impl Prelude {
         }
         public.extend(aliases.map(|(_, label, key)| (label, exports::Export::Global(key))));
         d.define_group(&mut group)?;
-        if initialized {
+        if has_initializers {
             // A computed capture can supply a type after its initializer.
             // Retry only components which could not yet be generalized.
             deferred.retain(|f| f.inferred.get().is_none());
-            d.infer_rows(&mut deferred)?;
+            d.infer_linked_rows(&deferred, linked_waits.as_mut())?;
         }
         // Calls check the open body before specialization. Check every
         // remaining member, including unused or overlapping instances.
@@ -1383,6 +1397,9 @@ struct Driver<'a> {
     render_code: Option<render::Cache>,
     publish: Vec<Event>,
     globals: Env,
+    // Reset at the start of one inference attempt. Even an optional
+    // lookup can change its answer after a computed initializer.
+    missed_slot: std::cell::Cell<bool>,
     // These tables only index syntax by Rowan identity
     // (node address and offset). Keep randomized hashing for source names.
     with_plans: std::cell::RefCell<rustc_hash::FxHashMap<Node, Rc<bindings::with_scope::Plan>>>,
@@ -1507,7 +1524,11 @@ impl Driver<'_> {
 
     // Linked reexports keep the canonical key even across library boundaries.
     fn linked_value(&self, key: &str) -> Option<&Data> {
-        self.globals.get(key).or_else(|| self.bundled.imported(key))
+        let value = self.globals.get(key).or_else(|| self.bundled.imported(key));
+        if value.is_none() {
+            self.missed_slot.set(true);
+        }
+        value
     }
 
     fn global_entry(

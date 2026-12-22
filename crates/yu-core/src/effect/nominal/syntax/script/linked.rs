@@ -234,10 +234,12 @@ impl Driver<'_> {
     pub(super) fn linked_headers(
         &mut self,
         link: &modules::Link,
+        linked_waits: Option<&mut rows::LinkedWaits>,
         items: &[Node],
         revision: Option<(&mut rows::Revision<'_>, &Node)>,
-    ) -> Check<Headers> {
+    ) -> Check<(Headers, bool)> {
         let mut headers = Vec::with_capacity(items.len());
+        let mut has_initializers = false;
         let mut open = Vec::new();
         for (i, item) in items.iter().enumerate() {
             if let Some(name) = super::super::yumark::anchor_name(item) {
@@ -273,6 +275,7 @@ impl Driver<'_> {
                     .map_err(|e| link.locate(item, e))?;
                 literal
             } else {
+                has_initializers = true;
                 headers.push(None);
                 continue;
             };
@@ -308,9 +311,9 @@ impl Driver<'_> {
         {
             self.infer_revision(&open, rev)?;
         } else {
-            self.infer_rows(&mut open)?;
+            self.infer_linked_rows(&open, linked_waits.filter(|_| has_initializers))?;
         }
-        Ok(headers)
+        Ok((headers, has_initializers))
     }
 
     // Use the same scalar literal classification as the ordered path.

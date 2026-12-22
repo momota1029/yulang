@@ -26,6 +26,7 @@ mod incremental;
 mod requirements;
 mod retry;
 use requirements::Requirements;
+pub(super) use retry::LinkedWaits;
 mod library;
 pub use incremental::{EditError, Incremental, InferenceStats};
 pub(super) use incremental::{Evidence, Revision};
@@ -1157,7 +1158,19 @@ impl Driver<'_> {
     }
 
     fn solve_groups(&mut self, group: &[Rc<Definition>], schedule: &mut Schedule) -> Check<()> {
-        self.solve_with(group, schedule, None)
+        self.solve_with(group, schedule, None, None)
+    }
+
+    pub(super) fn infer_linked_rows(
+        &mut self,
+        group: &[Rc<Definition>],
+        linked_waits: Option<&mut LinkedWaits>,
+    ) -> Check<()> {
+        // Linked values and their projected schemes use the same
+        // immutable slot keys. Restricted bindings also have evidence
+        // indexed by a separate weak key, outside that table.
+        let linked_waits = linked_waits.filter(|_| !self.stored.active());
+        self.solve_with(group, &mut Schedule::default(), None, linked_waits)
     }
 
     pub(super) fn infer_revision(
@@ -1165,7 +1178,7 @@ impl Driver<'_> {
         group: &[Rc<Definition>],
         rev: &mut Revision<'_>,
     ) -> Check<()> {
-        self.solve_with(group, &mut Schedule::default(), Some(rev))
+        self.solve_with(group, &mut Schedule::default(), Some(rev), None)
     }
 
     fn solve_with(
@@ -1173,6 +1186,7 @@ impl Driver<'_> {
         group: &[Rc<Definition>],
         schedule: &mut Schedule,
         mut revision: Option<&mut Revision<'_>>,
+        linked_waits: Option<&mut LinkedWaits>,
     ) -> Check<()> {
         if group.is_empty() {
             return Ok(());
@@ -1202,14 +1216,11 @@ impl Driver<'_> {
         };
         schedule.ids = ids;
         let suspend = revision.is_none() && schedule.preview.is_none() && self.selections.is_none();
-        let mut suspended = retry::Suspensions::default();
+        let mut suspended = retry::Suspensions::new(linked_waits);
         loop {
             schedule.changed = false;
             for component in partition(&schedule.edges, std::iter::empty()).members {
                 if schedule.scheme(&group[component[0]]).is_some() {
-                    continue;
-                }
-                if schedule.frozen.is_empty() && suspended.waiting(&component, group) {
                     continue;
                 }
                 let members: smallvec::SmallVec<[_; 2]> =
@@ -1226,6 +1237,14 @@ impl Driver<'_> {
                         }
                     }
                 }
+                schedule.blocker = retry::Missing::None;
+                schedule.requested = false;
+                if suspend
+                    && schedule.frozen.is_empty()
+                    && suspended.waiting(&component, group, schedule)
+                {
+                    continue;
+                }
                 let mut pending = None;
                 if let Some(rev) = revision.as_deref_mut() {
                     if rev.restore(&component, group, schedule, &mut pending) {
@@ -1234,7 +1253,7 @@ impl Driver<'_> {
                     schedule.observed = Some(Vec::new());
                 }
                 let before = revision.as_ref().map(|_| self.plan_count());
-                schedule.blocker = retry::Missing::None;
+                self.missed_slot.set(false);
                 if let Some(schemes) = source::component(self, &members, schedule) {
                     for (f, s) in members.iter().zip(schemes?) {
                         let scheme = match revision.as_deref_mut() {
@@ -1249,7 +1268,9 @@ impl Driver<'_> {
                         }
                     }
                 } else if suspend && schedule.frozen.is_empty() {
-                    suspended.record(&component, group.len(), &schedule.blocker);
+                    // An uninitialized slot cannot change during this
+                    // solve, but it can change before the next cut.
+                    suspended.record(&component, group, schedule, self.missed_slot.get());
                 }
                 if let Some(rev) = revision.as_deref_mut()
                     && before == Some(self.plan_count())
@@ -1303,6 +1324,7 @@ struct Schedule {
     missing: Option<Diagnostic>,
     waiting: bool,
     blocker: retry::Missing,
+    requested: bool,
     observed: Option<Vec<usize>>,
     ids: HashMap<*const Definition, usize>,
     edges: Rc<Vec<Vec<usize>>>,
@@ -1348,6 +1370,7 @@ impl Schedule {
             self.blocker = retry::Missing::Retry;
             return;
         };
+        self.requested = true;
         self.blocker.wait(to);
         if !self.edges[owner].contains(&to) {
             Rc::make_mut(&mut self.edges)[owner].push(to);

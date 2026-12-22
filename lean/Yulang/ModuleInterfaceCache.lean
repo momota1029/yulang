@@ -227,6 +227,54 @@ theorem unchanged_reads (before after : Table Key Value)
       rw [eager, eager, h, published key value h]
       exact ih (some value) absent
 
+/-- Summary of failed reads during one attempt. A single key can
+occur as both an optional candidate and a required dependency. -/
+inductive Missing (Key : Type) where
+  | clear
+  | blocked (key : Key)
+  | retry
+
+def Missing.wait [DecidableEq Key] : Missing Key → Key → Missing Key
+  | .clear, k => .blocked k
+  | .blocked j, k => if k = j then .blocked j else .retry
+  | .retry, _ => .retry
+
+def Missing.asleep (after : Table Key Value) : Missing Key → Prop
+  | .clear => True
+  | .blocked k => after k = none
+  | .retry => False
+
+theorem fold_asleep [DecidableEq Key] (after : Table Key Value)
+    (xs : List Key) (start : Missing Key) :
+    Missing.asleep after (xs.foldl Missing.wait start) →
+      Missing.asleep after start ∧ ∀ k ∈ xs, after k = none := by
+  induction xs generalizing start with
+  | nil => simp
+  | cons k xs ih =>
+    rw [List.foldl_cons]
+    intro hrest
+    have ⟨head, tail⟩ := ih _ hrest
+    have step : Missing.asleep after start ∧ after k = none := by
+      cases start with
+      | clear => exact ⟨trivial, head⟩
+      | retry => exact False.elim head
+      | blocked j =>
+        by_cases h : k = j
+        · subst k
+          simp only [Missing.wait, ↓reduceIte, Missing.asleep] at head
+          exact ⟨head, head⟩
+        · simp [Missing.wait, h, Missing.asleep] at head
+    exact ⟨step.1, List.forall_mem_cons.mpr ⟨step.2, tail⟩⟩
+
+/-- Within a fixed client, the compact guard suffices for adaptive
+reads. This includes a negative answer with no missing input. -/
+theorem sleeping_exact [DecidableEq Key] (before after : Table Key Value)
+    (client : Client Key (Option Value) Answer)
+    (published : ∀ k v, before k = some v → after k = some v)
+    (guard : Missing.asleep after ((misses before client).foldl Missing.wait .clear)) :
+    eager after client = eager before client :=
+  unchanged_reads before after client published (fold_asleep after _ _ guard).2
+
 -- The index can include private names and extra groups. The final
 -- membership test remains a lookup in the original interface.
 theorem candidate_search (keys : List Key) (candidate present : Key → Bool)

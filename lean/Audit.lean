@@ -5159,6 +5159,8 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.rebuild_exact
 #print axioms Yulang.ModuleInterfaceCache.Demand.exact
 #print axioms Yulang.ModuleInterfaceCache.Demand.unchanged_reads
+#print axioms Yulang.ModuleInterfaceCache.Demand.fold_asleep
+#print axioms Yulang.ModuleInterfaceCache.Demand.sleeping_exact
 #print axioms Yulang.ModuleInterfaceCache.Demand.candidate_search
 #print axioms Yulang.ModuleInterfaceCache.Demand.selected_sites
 #print axioms Yulang.ModuleInterfaceCache.rebuild_valid_cache
