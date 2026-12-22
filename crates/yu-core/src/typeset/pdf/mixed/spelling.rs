@@ -49,7 +49,7 @@ impl Paragraph {
             } else {
                 return false;
             };
-            out.references.push((rebased, *target));
+            out.references.push((rebased, target.clone()));
         }
         self.text = out.text;
         self.runs = out.runs;

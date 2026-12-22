@@ -55,9 +55,9 @@ our center(tag, d: _ -> [typography] _, n, gap) = front tag: paragraph(with_size
 pub title(d: _ -> [typography] _) = color with_body(center "title" d headline 0, 1) navy
 pub author(d: _ -> [typography] _) = center "author" d 12 8
 pub affiliation(d: _ -> [typography] _) = center "affiliation" d 9 2
-our small(tag, d: _ -> [typography] _, n, gap) = front tag: paragraph(with_size fragment(d) n, para {align:"left",indent:0,before:gap})
-pub abstract(d: _ -> [typography] _) = small "abstract" d 9 11
-pub keywords(d: _ -> [typography] _) = color(small "keywords" d 9 4, teal)
+our article_summary(tag, d: _ -> [typography] _, n, gap) = front tag: paragraph(with_size fragment(d) n, para {align:"left",indent:0,before:gap})
+pub abstract(d: _ -> [typography] _) = article_summary "abstract" d 9 11
+pub keywords(d: _ -> [typography] _) = color(article_summary "keywords" d 9 4, teal)
 // Existing documents may still mark the body explicitly.
 pub begin_body() = body_columns layout 16 setup()
 pub heading level key title = {

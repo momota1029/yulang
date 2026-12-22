@@ -37,6 +37,7 @@ enum Draw {
     Rule(f32, f32, f32, f32, Ink),
     Object(usize, f32, f32, f32, Ink),
     Link(Rect, usize, Point),
+    Web(Rect, Box<str>),
 }
 
 #[derive(Default)]
@@ -106,6 +107,7 @@ impl Pages {
                         Draw::Rule(x, y, w, h, ink) => page.rule(x, y, w, h, ink)?,
                         Draw::Object(id, x, y, size, ink) => page.object(id, x, y, size, ink),
                         Draw::Link(rect, to, point) => page.link(rect, to, point),
+                        Draw::Web(rect, ref uri) => page.web_link(rect, uri),
                     }
                 }
                 Ok(())
@@ -151,6 +153,9 @@ impl Page for Pages {
     }
     fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: Ink) {
         self.commands.push(Draw::Object(id, x, y, size, ink));
+    }
+    fn web_link(&mut self, rect: Rect, uri: &str) {
+        self.commands.push(Draw::Web(rect, uri.into()));
     }
     fn link(&mut self, rect: Rect, page: usize, point: Point) {
         self.commands.push(Draw::Link(rect, page, point));

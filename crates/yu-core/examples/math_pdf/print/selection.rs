@@ -101,7 +101,7 @@ impl Edition {
                 Draw::Turn(at, angle) => {
                     layer.turn = (*angle != 0.).then_some((at.x, at.y, *angle))
                 }
-                Draw::Rule(..) | Draw::Link(..) | Draw::Path(..) => {}
+                Draw::Rule(..) | Draw::Link(..) | Draw::Web(..) | Draw::Path(..) => {}
             }
         }
         layer.runs

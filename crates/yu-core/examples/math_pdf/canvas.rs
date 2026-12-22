@@ -153,6 +153,9 @@ impl Page for Sheets<'_> {
         ))));
         Ok(())
     }
+    fn web_link(&mut self, rect: Rect, uri: &str) {
+        self.print.web_link(rect, uri);
+    }
     fn link(&mut self, rect: Rect, page: usize, point: Point) {
         self.print.link(rect, page, point);
     }

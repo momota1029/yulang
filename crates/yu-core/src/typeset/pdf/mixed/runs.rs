@@ -30,7 +30,7 @@ pub(super) struct Shaped {
     pub grid: Option<super::grid::Grid>,
     pub reserved: Vec<super::Extent>,
     pub owners: Vec<usize>,
-    pub links: Vec<(std::ops::Range<usize>, usize)>,
+    pub links: Vec<(std::ops::Range<usize>, super::Hyperlink)>,
     pub label: Option<(super::japanese::decoration::Line<String>, u64)>,
     pub colors: Vec<(usize, [u8; 3])>,
 }
@@ -410,7 +410,7 @@ pub(super) fn reflow<'a>(
         };
         shaped
             .links
-            .push((boundary(range.start)?..boundary(range.end)?, *target));
+            .push((boundary(range.start)?..boundary(range.end)?, target.clone()));
     }
     let first = first_room;
     if p.english.is_none()

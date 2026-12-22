@@ -102,6 +102,7 @@ pub trait Page {
     );
     fn rule(&mut self, x: f32, y: f32, width: f32, height: f32, ink: [u8; 3]) -> Result<(), Error>;
     fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: [u8; 3]);
+    fn web_link(&mut self, _rect: Rect, _uri: &str) {}
     fn link(&mut self, _rect: Rect, _page: usize, _point: Point) {}
 }
 
@@ -242,6 +243,11 @@ impl Page for PdfPage<'_, '_> {
     }
     fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: [u8; 3]) {
         (self.object)(self.surface, id, x, y, size, ink)
+    }
+    fn web_link(&mut self, rect: Rect, uri: &str) {
+        let action = krilla::action::LinkAction::new(uri.to_owned());
+        self.annotations
+            .push(LinkAnnotation::new(rect, Target::Action(action.into())).into());
     }
     fn link(&mut self, rect: Rect, page: usize, point: Point) {
         let dest = Destination::Xyz(XyzDestination::new(page, point));

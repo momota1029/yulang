@@ -2459,6 +2459,8 @@ my write_part(english: bool, leading: int, body_em: int, part: span, scales: (in
     // article cells only, preserving any distinct author-supplied size.
     my size = if part.kind == "grid" and body_em == font.size: scaled font.size 900 else: font.size
     print_job::line: "style " + xy slot size
+    my linked = (part.kind == "text" or part.kind == "inline") and (part.target.family == "web-url" or part.target.family == "text-link")
+    if linked: print_command(part.target.family + " " + field(part.target.name)) else: ()
     case part.kind:
         "text" -> write_text part.content
         "glue" -> print_job::line: "glue " + field part.content
@@ -2489,8 +2491,12 @@ my write_part(english: bool, leading: int, body_em: int, part: span, scales: (in
             print_job::line: "anchor " + key part.target
             print_job::line: "heading " + field part.content + n
         "caption" ->
+            my point = part.target.family == "texpoint"
+            if point and not (part.content == ""):
+                print_job::line: "ref-text " + field part.content
             print_job::line: "anchor " + key part.target
-            print_job::line: "heading " + field part.content
+            if point: print_job::line "heading "
+            else: print_job::line: "heading " + field part.content
         "keep" -> print_job::line "keep"
         "whole" -> print_job::line "whole"
         "page-end" -> page_command "page-end" part
@@ -2523,6 +2529,7 @@ my write_part(english: bool, leading: int, body_em: int, part: span, scales: (in
             write_display(font.formula, slot, font.fonts.regular, pt, part.content, display_spacing english leading font, size*optical, sites, alphabet)
         "inline" -> if web: print_job::line: "inline " + field part.content else: write_inline font slot part.content scale optical alphabet
         _ -> builtin::abort "unknown span"
+    if linked: print_command "end-link" else: ()
 }
 // Preserve an invalid opening space for the usual diagnostic.
 my opening(p: para, gap: int) =

@@ -1,5 +1,5 @@
 use std::mark::typeset::*
-use std::mark::article::{*, center, small, article_block, list_item, note, contents}
+use std::mark::article::{*, center, article_summary, article_block, list_item, note, contents}
 
 pub use list_item
 pub use note
@@ -10,8 +10,8 @@ pub use contents
 pub title(d: _ -> [typography] _) = with_body(center "title" d 10 0, 1)
 pub author(d: _ -> [typography] _) = center "author" d 8 18
 pub affiliation(d: _ -> [typography] _) = center "affiliation" d 8 2
-pub abstract(d: _ -> [typography] _) = small "abstract" d 8 15
-pub keywords(d: _ -> [typography] _) = small "keywords" d 8 4
+pub abstract(d: _ -> [typography] _) = article_summary "abstract" d 8 15
+pub keywords(d: _ -> [typography] _) = article_summary "keywords" d 8 4
 pub heading level key title =
     my align = if level == 1: "center" else: "left"
     paragraph(article_heading level key title, para {align:align,indent:0,before:0})

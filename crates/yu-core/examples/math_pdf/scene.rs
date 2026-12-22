@@ -13,7 +13,8 @@ use super::{
     texts::Texts,
 };
 use yu_core::typeset::pdf::mixed::{
-    Alignment, Block, Flex, Glue, MathBreak, Object, PageSlot, Paragraph, QuarterEm, Spacing,
+    Alignment, Block, Flex, Glue, Hyperlink, MathBreak, Object, PageSlot, Paragraph, QuarterEm,
+    Spacing,
     book::{Book, Columns, Heading, PageStyle},
 };
 
@@ -219,6 +220,7 @@ impl Scene {
         let mut notes = vec![];
         let mut paragraphs = Vec::<Paragraph>::new();
         let mut open = false;
+        let mut link = None;
         let mut lists = list::Lists::default();
         let mut languages = language::Languages::default();
         let mut pending_item = None;
@@ -249,6 +251,30 @@ impl Scene {
             let mut literal = None;
             if i == 0 && (article.is_some() || beamer) {
                 continue;
+            } else if let Some(address) = line
+                .strip_prefix("web-url ")
+                .or_else(|| line.strip_prefix("text-link "))
+            {
+                let p = paragraphs
+                    .last()
+                    .filter(|_| open && link.is_none())
+                    .ok_or_else(|| fail("link outside paragraph or nested"))?;
+                let destination = if line.starts_with("web-url ") {
+                    Hyperlink::Web(address.into())
+                } else {
+                    Hyperlink::Paragraph(labels.named(address).map_err(|e| fail(&e))?.paragraph)
+                };
+                link = Some((paragraphs.len(), p.byte_len(), destination));
+            } else if line == "end-link" {
+                let (count, start, target) = link.take().ok_or_else(|| fail("extra link end"))?;
+                if !open
+                    || paragraphs.len() != count
+                    || !paragraphs
+                        .last_mut()
+                        .is_some_and(|p| p.link_from(start, target))
+                {
+                    return Err(fail("invalid hyperlink range or URI"));
+                }
             } else if let Some(role) = line.strip_prefix("article-part ") {
                 article
                     .as_mut()
@@ -942,6 +968,9 @@ impl Scene {
                     .map_err(|e| fail(&e))?;
             }
         }
+        if link.is_some() {
+            return Err("unclosed link".into());
+        }
         languages.finish()?;
         slides.finish(paragraphs.len())?;
         if wide.is_some() {
@@ -1384,6 +1413,27 @@ mod tests {
         assert_eq!(points, [(2000., 0.)]);
         let (standalone, _) = Scene::flow("blank\nparagraph\ninline 0 1000 0 0", &[], 1).unwrap();
         standalone.visit_box(0, |_, _, _, _| panic!("a blank has no ink"));
+    }
+
+    #[test]
+    fn links_follow_text_and_references_without_changing_paragraphs() {
+        let src = "paragraph\nweb-url https://example.org/chapter?a=2&b=1%20p#top\ntext 資料\nend-link\ntext-link point-x\ntext Code\nend-link\nparagraph\nref-text B.2\nanchor texpoint point-x\nheading \nauto-ref point-x";
+        let (_, p) = Scene::flow(src, &[], 8).unwrap();
+        assert_eq!(p.len(), 2);
+        assert_eq!(p[0].byte_len(), "資料Code".len());
+        assert_eq!(p[1].byte_len(), "B.2".len());
+        for invalid in [
+            "web-url https://example.org\nparagraph\nend-link",
+            "paragraph\nweb-url file:///paper.pdf\ntext A\nend-link",
+            "paragraph\nweb-url https://user@example.org\ntext A\nend-link",
+            "paragraph\nweb-url javascript:open()\ntext plain\nend-link",
+            "paragraph\nweb-url https://example.org\ntext plain",
+            "paragraph\nweb-url https://example.org\nparagraph\ntext A\nend-link",
+            "paragraph\ntext-link point-no-such-label\ntext A\nend-link",
+            "paragraph\nweb-url https://example.org\nweb-url https://example.org\ntext X\nend-link\nend-link",
+        ] {
+            assert!(Scene::flow(invalid, &[], 8).is_err(), "{invalid}");
+        }
     }
 
     #[test]

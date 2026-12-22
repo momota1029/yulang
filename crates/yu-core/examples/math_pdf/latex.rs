@@ -283,7 +283,7 @@ impl Index {
                 if !want.is_empty() && family != want {
                     return Err(format!("expected {want} for {name:?}, got {family}"));
                 }
-                if family == "tex-bib" {
+                if matches!(family.as_str(), "tex-bib" | "texpoint") {
                     return Ok(format!(r"\hyperref[{}]{{{}}}", key(name), escape(title)?));
                 }
                 let prefix = match (family.as_str(), ja) {
@@ -402,7 +402,12 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
         "auto-ref" | "page" | "ref" | "prefix-ref" => index.reference(s)?,
         "caption" if matches!(s.family, "tex-bib" | "texpoint") => {
             let label = index.label(s.name, s.family, data)?;
-            format!(r"\phantomsection{label}{}", escape(data)?)
+            let shown = if s.family == "texpoint" {
+                ""
+            } else {
+                data.as_str()
+            };
+            format!(r"\phantomsection{label}{}", escape(shown)?)
         }
         "citation" => {
             if index.cited.insert(data.clone()) {
@@ -414,6 +419,18 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
         _ => return Ok(None),
     };
     let body = match (s.kind, s.family) {
+        ("text" | "inline", "web-url") => {
+            if !yu_core::typeset::pdf::mixed::web_address(s.name) {
+                return Err("invalid hyperlink URI".into());
+            }
+            let uri = s
+                .name
+                .replace('%', r"\%")
+                .replace('#', r"\#")
+                .replace('&', r"\&");
+            format!(r"\href{{{uri}}}{{{body}}}")
+        }
+        ("text" | "inline", "text-link") => format!(r"\hyperref[{}]{{{body}}}", key(s.name)),
         ("text" | "inline", "tex-italic") => format!(r"\textit{{{body}}}"),
         ("text" | "inline", "tex-strong") => format!(r"\textbf{{{body}}}"),
         ("text" | "inline", "tex-sans") => format!(r"\textsf{{{body}}}"),

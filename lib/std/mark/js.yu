@@ -386,6 +386,21 @@ my has_head_flag parts name =
 pub theorem_note(d: _ -> [typography] phrase) =
     my title = d(paper {site:"",})
     phrase {items:[head_flag "theorem-note"] + (head_text " (").items + title.items + (head_text ")").items + head_dot().items + [head_gap "theorem"],}
+// A numbered proof step has a title of its own, without the extra
+// theorem punctuation. Its series is shared by all steps in the text.
+pub newstep caption series within {ref = ""} (d: _ -> [typography] rows) =
+    my prefix = if within == "section": "texsec-" else if within == "chapter": "texchap-" else: "texdoc-"
+    my body = fragment d
+    my face = change current() {fonts:faces(heavy=1,1),}
+    my heading = span {font:face,kind:"heading",content:caption+" ",target:cite (prefix+series) ref}
+    case body.items:
+        [p,..rest] ->
+            my title = rest.map: \s ->
+                if s.kind == "text": span {font:face,kind:s.kind,content:s.content,target:s.target}
+                else: s
+            rows {items:[structural "statement" p,heading]+title+[cue "after-statement"],}
+        _ -> ((paper {site:"",}).render_block(phrase {items:[heading],}))
+
 pub newtheorem caption series within {ref = "", title = ""} (d: _ -> [typography] rows) =
     my prefix = if within == "section": "texsec-" else if within == "chapter": "texchap-" else if within == "unnumbered": "texstar-" else: "texdoc-"
     my name = if within == "unnumbered": caption else: caption+" "

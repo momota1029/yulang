@@ -126,6 +126,28 @@ pub struct English {
     pub hyphenation: Option<Hyphenation>,
 }
 
+/// A link covers the styled text or inline math preceding the closing mark.
+/// Only local document positions and printable HTTP(S) addresses are supported.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Hyperlink {
+    Paragraph(usize),
+    Web(std::sync::Arc<str>),
+}
+
+pub fn web_address(address: &str) -> bool {
+    // Keep both PDF actions and the TeX exporter on the same input subset.
+    // URI fragments are allowed (http::Uri itself discards them).
+    address.len() <= 4096
+        && address
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~:/?#[]@!$&'()*+,;=%".contains(&b))
+        && address.parse::<http::Uri>().is_ok_and(|u| {
+            matches!(u.scheme_str(), Some("https" | "http"))
+                && u.host().is_some_and(|h| !h.is_empty())
+                && u.authority().is_some_and(|a| !a.as_str().contains('@'))
+        })
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Paragraph {
     pub english: Option<std::sync::Arc<English>>,
@@ -139,7 +161,7 @@ pub struct Paragraph {
     equation: Option<Box<equations::Equation>>,
     cells: Vec<Vec<String>>,
     colors: Vec<(usize, [u8; 3])>,
-    references: Vec<(Range<usize>, usize)>,
+    references: Vec<(Range<usize>, Hyperlink)>,
     /// A display formula, distinct from a drawing of the same dimensions.
     pub display_math: bool,
     pub composition: japanese::BlockStyle,
@@ -231,11 +253,27 @@ impl Paragraph {
         self.text.push_str(text);
     }
 
+    /// Attach a link without re-inserting the text or changing its style.
+    /// Existing automatic references cannot be nested in another link.
+    pub fn link_from(&mut self, start: usize, target: Hyperlink) -> bool {
+        if !self.text.is_char_boundary(start)
+            || self.references.last().is_some_and(|(r, _)| r.end > start)
+            || matches!(&target, Hyperlink::Web(uri) if !web_address(uri))
+        {
+            return false;
+        }
+        if start < self.text.len() {
+            self.references.push((start..self.text.len(), target));
+        }
+        true
+    }
+
     /// Typeset ordinary text with an internal link to a zero-based paragraph.
     pub fn reference(&mut self, text: &str, face: usize, size: Option<f32>, target: usize) {
         let start = self.text.len();
         self.styled_text(text, face, size);
-        self.references.push((start..self.text.len(), target));
+        self.references
+            .push((start..self.text.len(), Hyperlink::Paragraph(target)));
     }
 
     /// Link a reserved page number to the first line of its target.
@@ -294,7 +332,8 @@ impl Paragraph {
         });
         self.text.push('\u{fffc}');
         if let ReservationKind::Page { target, .. } = kind {
-            self.references.push((start..self.text.len(), target));
+            self.references
+                .push((start..self.text.len(), Hyperlink::Paragraph(target)));
         }
         self.slots.push(Reservation {
             sample,
@@ -1256,6 +1295,13 @@ pub fn layout_book_deferred<T: BookTarget>(
                     let [left, top, right, bottom] = bounds(left, right);
                     let rect = Rect::from_xywh(left, top, right - left, bottom - top)
                         .ok_or(Error::Geometry)?;
+                    let target = match target {
+                        Hyperlink::Web(uri) => {
+                            canvas.web_link(rect, uri);
+                            continue;
+                        }
+                        Hyperlink::Paragraph(index) => index,
+                    };
                     let (page, point) = destinations
                         .get(*target)
                         .copied()

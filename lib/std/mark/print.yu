@@ -21,6 +21,17 @@ pub sans_serif(d: _ -> [typography] phrase) = with_body(in_text d, 10)
 pub textcolor(r:int,g:int,b:int,d: _ -> [typography] phrase) = color(in_text d,rgb {red:r, green:g, blue:b})
 pub literal(s: str) = (paper {site:"",}).render_inline s
 pub chars = literal
+// Carry destinations on the actual text and formula spans. Line breaking,
+// typography and editing positions stay the same when a link is added.
+my linked(family:str,address:str,p:span) =
+    if p.kind == "text" or p.kind == "inline":
+        span {font:p.font,kind:p.kind,content:p.content,target:cite family address}
+    else: p
+my hyperlink(family:str,address:str,body:phrase) =
+    phrase {items:body.items.map (linked family address),}
+pub link(address:str,d: _ -> [typography] phrase) = hyperlink "web-url" address (in_text d)
+pub url(address:str) = hyperlink "web-url" address (literal address)
+pub jump(key:str,d: _ -> [typography] phrase) = hyperlink "text-link" ("point-"+key) (in_text d)
 // A figure in the text follows the current column. The natural aspect
 // ratio comes from the sibling file, including after an image is replaced.
 pub graphic({width=100.0, points=0.0, height=0.0}, name: str) =
@@ -57,7 +68,8 @@ pub missing(kind: str, key: str) =
     my shown = if kind == "eqref": "(??)" else: "??"
     phrase {items:[span {font:current(),kind:"text",content:shown,target:cite ("tex-missing-" + kind) key}],}
 pub page_ref name = page_slot "8888" name
-pub anchor(key: str) = phrase {items:[span {font:standard,kind:"caption",content:"",target:cite "texpoint" ("point-" + key)}],}
+pub anchor({number = ""}, key: str) = phrase {items:[span {font:standard,kind:"caption",content:number,target:cite "texpoint" ("point-" + key)}],}
+pub anchor_ref(key: str) = phrase {items:[span {font:current(),kind:"auto-ref",content:"point-"+key,target:cite "texpoint" ""}],}
 pub anchor_page(key: str) = page_slot "8" ("point-" + key)
 pub nocite(names: str) = phrase {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("nocite " + names)}],}
 pub appendix(level: str) = rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "tex-appendix" level}],}
