@@ -578,6 +578,14 @@ impl std::ops::Deref for Chunk {
     }
 }
 
+// Document fields can be long chains of single appends. A shortcut
+// points into the deeper child, with an offset in the current list.
+// It is an optional index only; no element or backing array is copied.
+struct Shortcut {
+    base: usize,
+    child: List,
+}
+
 enum Node {
     // A singleton (in particular [x] + xs) needs only the node allocation.
     One(Value),
@@ -587,6 +595,8 @@ enum Node {
     Lines(lines::Lines),
     Link {
         len: usize,
+        height: u32,
+        skip: Option<Box<Shortcut>>,
         left: List,
         right: List,
         flat: OnceCell<Box<[Value]>>,
@@ -622,6 +632,52 @@ impl List {
         }
     }
 
+    fn height(&self) -> u32 {
+        match self.0.as_deref() {
+            Some(Node::Link { height, .. }) => *height,
+            _ => 0,
+        }
+    }
+
+    // At heights divisible by 2^k, skip up to 2^k links. Every
+    // intermediate path remains available to sparse indexing and trim.
+    // Reuse earlier skips to construct a longer one. The minimum step
+    // keeps short lists and large packed columns free of extra nodes.
+    fn shortcut(&self, other: &Self, height: u32) -> Option<Box<Shortcut>> {
+        if height < 64 || height % 8 != 0 {
+            return None;
+        }
+        let goal = height - (1 << height.trailing_zeros().min(16));
+        let (mut base, mut child) = if self.height() >= other.height() {
+            (0, self)
+        } else {
+            (self.len(), other)
+        };
+        while child.height() > goal {
+            let Some(Node::Link {
+                left, right, skip, ..
+            }) = child.0.as_deref()
+            else {
+                return None;
+            };
+            if let Some(s) = skip
+                && s.child.height() >= goal
+            {
+                base += s.base;
+                child = &s.child;
+            } else if left.height() >= right.height() {
+                child = left;
+            } else {
+                base += left.len();
+                child = right;
+            }
+        }
+        Some(Box::new(Shortcut {
+            base,
+            child: child.clone(),
+        }))
+    }
+
     fn append(&self, other: &Self) -> Option<Self> {
         if self.0.is_none() {
             return Some(other.clone());
@@ -630,8 +686,11 @@ impl List {
             return Some(self.clone());
         }
         let len = self.len().checked_add(other.len())?;
+        let height = self.height().max(other.height()).saturating_add(1);
         Some(Self(Some(Rc::new(Node::Link {
             len,
+            height,
+            skip: self.shortcut(other, height),
             left: self.clone(),
             right: other.clone(),
             flat: OnceCell::new(),
@@ -798,11 +857,23 @@ impl List {
     fn seek(&self, mut i: usize) -> Option<(&Rc<Node>, usize)> {
         let mut node = self.0.as_ref()?;
         while let Node::Link {
-            left, right, flat, ..
+            left,
+            right,
+            flat,
+            skip,
+            ..
         } = node.as_ref()
         {
             if flat.get().is_some() {
                 break;
+            }
+            if let Some(s) = skip
+                && i >= s.base
+                && i - s.base < s.child.len()
+            {
+                i -= s.base;
+                node = s.child.0.as_ref()?;
+                continue;
             }
             let n = left.len();
             node = if i < n {
@@ -976,6 +1047,29 @@ mod tests {
             panic!("missing branch")
         };
         assert!(flat.get().is_none());
+    }
+
+    #[test]
+    fn sparse_reads_of_mixed_appends_match_the_flat_sequence() {
+        let mut xs = List::default();
+        let mut plain = std::collections::VecDeque::new();
+        for i in 0..5081 {
+            let value = Value::Num(i.into());
+            let item = List::one(value.clone());
+            if i % 7 < 3 {
+                xs = item.append(&xs).unwrap();
+                plain.push_front(value);
+            } else {
+                xs = xs.append(&item).unwrap();
+                plain.push_back(value);
+            }
+        }
+        for (i, v) in plain.iter().enumerate() {
+            let (node, offset) = xs.seek(i).unwrap();
+            assert_eq!(node.item(offset), Some(v));
+        }
+        let part = xs.trim(71, 263).unwrap();
+        assert_eq!(part.slice(), &plain.make_contiguous()[71..5081 - 263]);
     }
 
     #[test]

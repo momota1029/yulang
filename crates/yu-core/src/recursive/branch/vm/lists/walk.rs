@@ -159,7 +159,8 @@ impl Cursor {
 
     fn at(&mut self, xs: &List, i: usize) -> Option<Value> {
         let root = xs.0.as_ref()?;
-        let resume = self.next == i && self.root.as_ptr() == Rc::as_ptr(root);
+        let resume =
+            self.next == i && !self.pending.is_empty() && self.root.as_ptr() == Rc::as_ptr(root);
         let (mut node, mut offset) = if resume {
             (self.pending.pop()?.upgrade()?, self.offset)
         } else {
@@ -207,7 +208,22 @@ impl Cursor {
                     self.advance(i, &node, offset, items.len());
                     return Some(v);
                 }
-                Node::Link { left, right, .. } => {
+                Node::Link {
+                    left, right, skip, ..
+                } => {
+                    // On non-local jumps the pending chain can cost more
+                    // than the read. Keep a short suffix for ordinary walks.
+                    // When the skipped subtree ends, resume from the root.
+                    if let Some(s) = skip
+                        && s.child.height() >= 32
+                        && offset >= s.base
+                        && offset - s.base < s.child.len()
+                    {
+                        self.pending.clear();
+                        offset -= s.base;
+                        node = s.child.0.as_ref()?.clone();
+                        continue;
+                    }
                     let n = left.len();
                     let r = right.0.as_ref()?;
                     if offset < n {
