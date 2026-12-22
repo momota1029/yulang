@@ -1,6 +1,9 @@
 """Count, exposure and grouped binary data share a row selection with the predictors."""
 
+import ast
 import json
+import subprocess
+import tempfile
 
 import numpy as np
 
@@ -167,3 +170,68 @@ my q = s.probabilities_on ordered t
         atol=2e-8,
         rtol=2e-8,
     )
+
+
+def r_csv_responses(suite):
+    """Read real CSV files, including a prediction table with rows and headers reversed."""
+    script = r"""
+a <- as.data.frame(datasets::UCBAdmissions)
+d <- subset(a,Admit=='Admitted',select=c(Gender,Dept,Freq))
+d$n <- d$Freq + a$Freq[a$Admit=='Rejected']
+write.csv(d,'ucb.csv',row.names=FALSE)
+b <- glm(cbind(Freq,n-Freq)~Gender+Dept,d,family=binomial(),control=glm.control(epsilon=1e-13))
+p <- predict(b,d[12:1,],type='response')
+d <- datasets::InsectSprays
+write.csv(d,'sprays.csv',row.names=FALSE)
+m <- glm(count~spray,d,family=poisson(),control=glm.control(epsilon=1e-13))
+stopifnot(b$converged,m$converged)
+cat(sprintf('%.17g',c(coef(b),fitted(b),deviance(b),logLik(b),p,
+                     coef(m),fitted(m),deviance(m),logLik(m))),sep='\n')
+"""
+    program = """
+use std::stats::glm::*
+use std::stats::methods::*
+use std::stats::table::*
+my load name =
+    my path = std::text::path::of_bytes: std::text::str::to_bytes name
+    delimited ",": std::io::file::read_text path
+my t = load "ucb.csv"
+my s = t.trial_frame 2 3 [] [0,1]
+my b = s.fit (binomial_glm 80)
+say b.coefficients
+say b.fitted
+say b.deviance
+say b.log_likelihood
+my new = (t.select_columns_at [1,0]).take_rows [11,10,9,8,7,6,5,4,3,2,1,0]
+say: (s.predict_on b new).values
+my m = ((load "sprays.csv").count_frame 0 [] [1]).fit (poisson_glm 80)
+say m.coefficients
+say m.fitted
+say m.deviance
+say m.log_likelihood
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        values = subprocess.check_output(
+            ["Rscript", "--vanilla", "-e", script], cwd=tmp, text=True, timeout=30
+        )
+        observed = subprocess.check_output(
+            [suite.binary, "run"], input=program, cwd=tmp, text=True, timeout=60
+        )
+    ref = np.array([float(v) for v in values.splitlines()])
+    assert ref.shape == (113,)
+    expected = [
+        ref[:7],
+        ref[7:19],
+        ref[19],
+        ref[20],
+        ref[21:33],
+        ref[33:39],
+        ref[39:111],
+        ref[111],
+        ref[112],
+    ]
+    for line, want in zip(observed.splitlines(), expected, strict=True):
+        value = ast.literal_eval(line)
+        assert np.shape(value) == np.shape(want)
+        np.testing.assert_allclose(value, want, atol=2e-12, rtol=2e-10)
+        suite.count += 1
