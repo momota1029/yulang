@@ -53,6 +53,7 @@ from check_mcmc import arviz_diagnostics, posterior_chains
 from check_mixed import mixed_models
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_normality import log_gaussian, normality, normality_grid
+from check_origin import r_origin, regression_origin
 from check_plot_data import distribution_graphics, r_bandwidth
 from check_power import noncentral, noncentral_grid, planning
 from check_prediction import conformal, inspection, regression_pipeline
@@ -112,9 +113,11 @@ def main():
     instrument_models(suite)
     distribution_graphics(suite)
     column_bases(suite)
+    regression_origin(suite)
     if args.r:
         r_bandwidth(suite)
         r_splines(suite)
+        r_origin(suite)
     if args.linearmodels:
         linearmodels_iv(suite)
     if args.arviz:

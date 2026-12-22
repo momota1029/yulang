@@ -2969,6 +2969,12 @@ run_cmd do
 #print axioms Yulang.Statistics.NbRegression.powersDifference
 #print axioms Yulang.Statistics.NbRegression.poissonTerm
 #print axioms Yulang.Statistics.NbRegression.estimatedParameter
+#print axioms Yulang.Statistics.Origin.scaleColumn
+#print axioms Yulang.Statistics.Origin.scaleContrast
+#print axioms Yulang.Statistics.Origin.weightedResidual
+#print axioms Yulang.Statistics.Origin.uncenteredTotal
+#print axioms Yulang.Statistics.Origin.noise
+#print axioms Yulang.Statistics.Origin.degrees
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

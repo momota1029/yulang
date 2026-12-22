@@ -272,6 +272,7 @@ import Yulang.StatisticsPlotData
 import Yulang.StatisticsFigures
 import Yulang.StatisticsSplines
 import Yulang.StatisticsNbRegression
+import Yulang.StatisticsOrigin
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

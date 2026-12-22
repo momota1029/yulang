@@ -1,0 +1,121 @@
+// Regression with no automatic intercept. Keep the origin fixed when
+// rescaling each column. The response is not translated either.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::estimates::*
+use std::stats::fitting::*
+use std::stats::matrix::{*, inner}
+use std::stats::metrics::*
+use std::stats::model::{*, blank_system, solve_system, transposed_solve}
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+use std::stats::prediction::*
+use std::stats::report::{*, confidence_tail}
+
+pub struct origin_model {
+    coefficients:list float, stderr:list float, df:int, sigma:float,
+    observed:list float, fitted:list float, residuals:list float,
+    weights:list float, r:list (list float), beta:list float, scale:list float
+} with:
+    impl Predictor:
+        pub m.predict_one row = inner m.beta (scaled_row m.scale row)
+    impl CoefficientModel:
+        pub m.coefficient_count = builtin::length m.coefficients
+        pub m.coefficient_value j = m.coefficients[j]
+        pub m.coefficient_error j = m.stderr[j]
+    impl FittedValues:
+        pub m.fitted_count = builtin::length m.observed
+        pub m.observed_value i = m.observed[i]
+        pub m.fitted_value i = m.fitted[i]
+    impl LikelihoodFit:
+        pub m.sample_count = builtin::length m.observed
+        pub m.parameter_count = 1+builtin::length(m.coefficients)
+        pub m.maximized_loglik = origin_loglik m
+    pub m.predict rows = predict_rows m rows
+    pub m.mean_interval level rows = origin_interval level m rows
+    pub m.prediction_interval level rows = origin_prediction_interval level m rows
+    pub m.lm_table level = student_table level (1.0*m.df) m
+    pub m.vcov = origin_vcov m
+    pub m.summary = origin_summary m
+
+my empty: list (list float) = []
+
+my scaled_row(scale: list float, row: list float) =
+    my p = same_length row scale
+    check_values row
+    (0..<p).fold []: \a j -> a+[row[j]/scale[j]]
+
+my weighted_rms(weights: list float, x: list float) =
+    my n = same_length weights x
+    my add a i = a+[root(weights[i])*x[i]]
+    rms: (0..<n).fold [] add
+
+my basis_vector r (scale: list float) j =
+    transposed_solve r: \i -> if i == j: 1.0/scale[j] else: 0.0
+
+pub weighted_lm_origin(weights: list float, rows: list (list float), y: list float) =
+    my (n,p) = matrix_dimensions rows
+    my size = same_length y weights
+    my count = same_length y rows
+    if not (n > p): builtin::abort "stats: no residual degrees of freedom"
+    check_values y
+    my bound col = positive: maximum: col.map magnitude
+    my scale = (transpose rows).map bound
+    my design = rows.map: scaled_row scale
+    my append a i =
+        my w = root: positive weights[i]
+        my values = design[i].map: \x -> x*w
+        a+[values+[w*y[i]]]
+    my r = qr_update (blank_system p) ((0..<n).fold empty append)
+    my beta = solve_system r
+    my fitted = design.map: inner beta
+    my errors = residuals y fitted
+    my sigma = weighted_rms(weights,errors)*root(1.0*n/(n-p))
+    my step (estimates,errors) j =
+        my u = basis_vector r scale j
+        (estimates+[beta[j]/scale[j]],errors+[sigma*rms(u)*root(1.0*p)])
+    my (b,se) = (0..<p).fold ([],[]) step
+    check_values b
+    check_values se
+    origin_model {coefficients:b, stderr:se, df:n-p, sigma:sigma, weights:weights,
+                  observed:y, fitted:fitted, residuals:errors, r:r, beta:beta, scale:scale}
+
+pub lm_origin rows y = weighted_lm_origin (y.map (\_ -> 1.0)) rows y
+
+pub origin_vcov(m: origin_model) =
+    my add a j = a+[basis_vector m.r m.scale j]
+    my vectors = (0..<builtin::length m.beta).fold empty add
+    my scale row = row.map: \x -> m.sigma*x
+    tcrossprod: vectors.map scale
+
+pub origin_loglik(m: origin_model) =
+    my n = builtin::length m.observed
+    my log_variance = 2.0*ln(positive m.sigma)+ln(1.0*m.df/n)
+    0.5*(sum(m.weights.map ln)-n*(2.8378770664093453+log_variance))
+
+pub origin_summary(m: origin_model) =
+    my p = builtin::length m.coefficients
+    my scale = positive m.sigma
+    my n = m.df+p
+    my ratio = weighted_rms(m.weights,m.fitted)/scale
+    my explained = n*square(ratio)
+    my total = explained+m.df
+    my f = explained/p
+    {uncentered_r_squared:explained/total, adjusted_r_squared:1.0-n/total,
+     sigma:m.sigma, df1:p, df2:m.df, statistic:f, p_value:sf (1.0*p) (1.0*m.df) f}
+
+my limits level extra (m: origin_model) (rows: list (list float)) =
+    my critical = -qt (1.0*m.df) (confidence_tail level)
+    my step (ys,errors,lo,hi) row =
+        my x = scaled_row m.scale row
+        my mu = inner m.beta x
+        my z = transposed_solve m.r: \j -> x[j]
+        my s = m.sigma*rms([extra]+z)*root(1.0+builtin::length(z))
+        my w = critical*s
+        check_values [s,mu-w,mu+w]
+        (ys+[mu],errors+[s],lo+[mu-w],hi+[mu+w])
+    my (ys,errors,lo,hi) = rows.fold ([],[],[],[]) step
+    {estimate:ys, stderr:errors, lower:lo, upper:hi}
+
+pub origin_interval level m rows = limits level 0.0 m rows
+pub origin_prediction_interval level m rows = limits level 1.0 m rows

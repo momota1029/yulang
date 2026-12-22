@@ -38,6 +38,7 @@ use std::stats::mixed::*
 use std::stats::model::*
 use std::stats::multivariate::*
 use std::stats::normality::*
+use std::stats::origin::*
 use std::stats::partitions::*
 use std::stats::plot_data::*
 use std::stats::posthoc::*
@@ -342,6 +343,8 @@ pub role Fit 'rows:
     pub rows.coxph_ties ties limit times events = coxph_ties ties limit rows times events
     pub rows.linear_fit y = linear_fit rows y
     pub rows.lm y = lm rows y
+    pub rows.lm_origin y = lm_origin rows y
+    pub rows.weighted_lm_origin weights y = weighted_lm_origin weights rows y
     pub rows.weighted_lm weights y = weighted_lm weights rows y
     pub rows.logistic limit labels = logistic limit rows labels
     pub rows.poisson_fit limit counts = poisson_fit limit rows counts

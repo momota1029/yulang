@@ -190,6 +190,7 @@ impl ScriptModule {
         ("std::stats::normality", Self::StatsNormality),
         ("std::stats::numeric", Self::StatsNumeric),
         ("std::stats::order", Self::StatsOrder),
+        ("std::stats::origin", Self::StatsOrigin),
         ("std::stats::partitions", Self::StatsPartitions),
         ("std::stats::plot_data", Self::StatsPlotData),
         ("std::stats::posthoc", Self::StatsPosthoc),

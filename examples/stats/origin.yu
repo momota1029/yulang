@@ -1,0 +1,12 @@
+// A calibration line fixed at zero, with measured relative precisions.
+use std::stats::methods::*
+
+my x = [[1],[2],[3],[4],[5],[6]]
+my y = [2.2,4.3,6.1,7.9,10.5,11.8]
+my w = [4,4,2,2,1,1]
+my m = x.weighted_lm_origin w y
+say m.summary
+say: m.lm_table 0.95
+say: m.mean_interval 0.95 [[0],[2.5]]
+say: m.prediction_interval 0.95 [[0],[2.5]]
+say (m.aic, (x.lm_origin y).aic)

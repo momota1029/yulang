@@ -824,6 +824,16 @@ my offset = [0,0.7,0,0,1.1,0,0.7,0,0.7,0,0.7,1.1]
 """
     batches.append((setup, checks))
 
+    checks = []
+    compare("x", "lm_origin", after="y", apply=".summary")
+    compare("x", "weighted_lm_origin", "w", "y", apply=".summary")
+    setup = """
+my x = [[1,3],[3,0],[2,1],[4,3],[5,6]]
+my y = [2,1,4,9,21]
+my w = [3,1,4,2,2]
+"""
+    batches.append((setup, checks))
+
     return batches
 
 

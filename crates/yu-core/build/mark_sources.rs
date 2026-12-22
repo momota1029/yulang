@@ -65,6 +65,7 @@ scripts! {
     StatsNormality => "stats/normality.yu",
     StatsNumeric => "stats/numeric.yu",
     StatsOrder => "stats/order.yu",
+    StatsOrigin => "stats/origin.yu",
     StatsPartitions => "stats/partitions.yu",
     StatsPlotData => "stats/plot_data.yu",
     StatsPosthoc => "stats/posthoc.yu",
