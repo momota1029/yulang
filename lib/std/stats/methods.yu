@@ -15,6 +15,7 @@ use std::stats::exact::*
 use std::stats::features::*
 use std::stats::forecast::*
 use std::stats::frame::*
+use std::stats::gof::*
 use std::stats::group::*
 use std::stats::infer::{*, validate_trials}
 use std::stats::learners::*
@@ -659,3 +660,13 @@ pub role VectorDensities 'data:
     pub data.log_densities rows = log_densities data rows
 
 impl VectorDensities 'data
+
+pub role DistributionChecks 'xs:
+    pub xs.qq_plot law = qq_plot law xs
+    pub xs.qq_normal = qq_normal xs
+    pub xs.qq_samples ps ys = qq_samples ps xs ys
+    pub xs.pp_plot law = pp_plot law xs
+    pub xs.cdf_distances law = cdf_distances law xs
+    pub xs.ks_one_sample law = ks_one_sample law xs
+
+impl DistributionChecks 'xs

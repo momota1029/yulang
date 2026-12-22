@@ -26,6 +26,7 @@ from check_distributions import (
 )
 from check_effects import comparisons, effects, intervals
 from check_features import features, grouped
+from check_gof import empirical, ks_grid
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
 from check_laws import additional_grid, additional_laws
 from check_models import air_quality, clustering, models, poisson, reports, time_series
@@ -93,6 +94,7 @@ def main():
     vector_draws(suite)
     vector_laws(suite)
     inference(suite, args.r)
+    empirical(suite, args.r)
     comparisons(suite, args.r, args.statsmodels)
     effects(suite, args.r, args.statsmodels)
     intervals(suite, args.r, args.statsmodels)
@@ -135,6 +137,7 @@ def main():
         discrete_grid(suite)
         additional_grid(suite)
         noncentral_grid(suite)
+        ks_grid(suite)
     print(
         f"{suite.count} comparisons passed (R: {args.r}, R packages: {args.r_packages}, sklearn: {args.sklearn}, statsmodels: {args.statsmodels}, grid: {args.grid})"
     )

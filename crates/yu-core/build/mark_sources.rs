@@ -35,6 +35,7 @@ scripts! {
     StatsFeatures => "stats/features.yu",
     StatsForecast => "stats/forecast.yu",
     StatsFrame => "stats/frame.yu",
+    StatsGof => "stats/gof.yu",
     StatsGroup => "stats/group.yu",
     StatsInfer => "stats/infer.yu",
     StatsLaws => "stats/laws.yu",

@@ -1,0 +1,14 @@
+use std::stats::methods::*
+use std::stats::laws::*
+
+// The uniform distribution is specified before seeing the sample.
+my d = uniform 0 1
+my x = [0.1,0.3,0.35,0.6,0.75]
+my fit = x.ks_one_sample d
+say (fit.statistic, fit.p_value, fit.location, fit.sign, fit.exact)
+say: x.cdf_distances d
+say: x.qq_plot d
+say: x.pp_plot d
+
+// Each coordinate of an empirical Q-Q plot uses the same probabilities.
+say: x.qq_samples [0.25,0.5,0.75] [1,4,6,7,9,11]

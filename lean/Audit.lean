@@ -2825,6 +2825,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Vectors.commonQuadratic
 #print axioms Yulang.Statistics.Vectors.normalize
 #print axioms Yulang.Statistics.Vectors.marginal
+#print axioms Yulang.Statistics.Goodness.jump
+#print axioms Yulang.Statistics.Goodness.band
+#print axioms Yulang.Statistics.Goodness.lowerLimit
+#print axioms Yulang.Statistics.Goodness.countCut
+#print axioms Yulang.Statistics.Goodness.conserve
+#print axioms Yulang.Statistics.Goodness.reflected
+#print axioms Yulang.Statistics.Goodness.midpoint
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

@@ -1,0 +1,186 @@
+// Empirical CDF and quantile diagnostics for a specified continuous law.
+// A sample used to estimate the law needs separate calibration.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::laws::*
+use std::stats::numeric::*
+
+my size(xs: list float) =
+    my n = builtin::length xs
+    if n == 0: builtin::abort "stats: empty sample"
+    n
+
+pub plotting_positions(a: float, n: int) =
+    if not (a < 1.0) or a < 0.0: builtin::abort "stats: invalid plotting offset"
+    if n < 0: builtin::abort "stats: negative sample size"
+    (1..n).fold []: \ps i -> ps+[(i-a)/(n+1-2.0*a)]
+
+pub ppoints(n: int) = plotting_positions (if n < 11: 0.375 else: 0.5) n
+
+pub qq_plot law xs =
+    my ps = ppoints: size xs
+    my qs = ps.map: \p -> law.ppf p
+    check_values qs
+    {probabilities:ps, theoretical:qs, sample:sorted xs}
+
+pub qq_normal xs = qq_plot (normal 0 1) xs
+
+pub qq_samples ps xs ys =
+    {probabilities:ps, left:quantiles ps xs, right:quantiles ps ys}
+
+my distribution law xs =
+    my n = size xs
+    my values = sorted xs
+    my cdf = values.map: \v -> probability: law.cdf v
+    my sf = values.map: \v -> probability: law.sf v
+    my $ties = false
+    for i in 0..<n:
+        if magnitude(cdf[i]+sf[i]-1.0) > 1.0e-12: builtin::abort "stats: inconsistent CDF and survival"
+        if i > 0:
+            if values[i] == values[i-1]: &ties = true
+            if cdf[i]+1.0e-14 < cdf[i-1] or sf[i] > sf[i-1]+1.0e-14:
+                builtin::abort "stats: nonmonotone distribution"
+    {n:n, values:values, cdf:cdf, sf:sf, ties:$ties}
+
+pub pp_plot law xs =
+    my f = distribution law xs
+    {sample:f.values, theoretical:f.cdf, empirical:ppoints f.n}
+
+my extremes f =
+    my $plus = 0.0
+    my $minus = 0.0
+    my $upper = 0
+    my $lower = 0
+    for i in 0..<f.n:
+        my a = (i+1)/f.n-f.cdf[i]
+        my b = f.cdf[i]-i/f.n
+        if a > $plus:
+            &plus = a
+            &upper = i
+        if b > $minus:
+            &minus = b
+            &lower = i
+    my up = not ($plus < $minus)
+    my j = if up: $upper else: $lower
+    // Keep the complement accurate even when an observation is so far
+    // in a tail that its distance rounds to one.
+    my gap = if up: f.cdf[j]+(f.n-j-1)/f.n else: f.sf[j]+j/f.n
+    {plus:$plus, minus:$minus, statistic:if up: $plus else: $minus,
+     location:f.values[j], sign:if up: 1 else: -1, gap:gap}
+
+my log_tail(p: float, q: float) = if p < 0.5: ln p else: log1p (-q)
+
+// Cramer-von Mises, Anderson-Darling, Kuiper and both KS deviations.
+// Anderson-Darling is infinite at a distribution endpoint.
+pub cdf_distances law xs =
+    my f = distribution law xs
+    my d = extremes f
+    my $squares = 1.0/(12*f.n)
+    my $weighted = 0.0
+    for i in 0..<f.n:
+        my p = f.cdf[i]
+        my q = f.sf[i]
+        &squares = $squares+square(p-(i+0.5)/f.n)
+        &weighted = $weighted+(2*i+1)*log_tail(p,q)+(2*(f.n-i)-1)*log_tail(q,p)
+    {n:f.n, ties:f.ties, plus:d.plus, minus:d.minus, ks:d.statistic, kuiper:d.plus+d.minus,
+     cramer_von_mises:$squares, anderson_darling:-f.n-$weighted/f.n}
+
+// Upper tail of the limiting distribution of sqrt(n) D. Use the
+// transformed theta series for small arguments to avoid cancellation.
+pub kolmogorov_sf(z: float) =
+    if not (z > 0.0 or z == 0.0): builtin::abort "stats: invalid Kolmogorov distance"
+    if z < 0.1: 1.0
+    else if z < 0.82:
+        my a = -1.2337005501361697/(z*z)
+        my $s = 0.0
+        for j in 0..<4: &s = $s+exponential: a*square(2.0*j+1)
+        1.0-2.5066282746310002*$s/z
+    else:
+        my $s = 0.0
+        my $sign = 2.0
+        for j in 1..8:
+            &s = $s+$sign*exponential(-2.0*j*j*z*z)
+            &sign = -$sign
+        $s
+
+// For D >= 1/2 the two one-sided events are disjoint except on
+// a null set. Sum the Smirnov terms in the small gap 1-D.
+my wide_tail(n: int, gap: float) =
+    my $tail = dbinom n gap n
+    for j in 1..<n:
+        my z = gap-j/n
+        if not (z > 0.0): last
+        &tail = $tail+(1.0-gap)/(1.0-z)*dbinom(n,z,n-j)
+    2.0*$tail
+
+// Given c observations at or before the previous cut, the number
+// from the other n-c falling in the new interval is binomial. Start
+// at the endpoint with larger base to keep the first term nonzero.
+my advance(state: list float, low: int, high: int, p: float, q: float) =
+    my n = builtin::length(state)-1
+    my reverse = p > q
+    my base = if reverse: p else: q
+    my ratio = if reverse: q/p else: p/q
+    my powers = (0..<n).fold [1.0]: \xs i -> xs+[xs[i]*base]
+    my $out = (0..n).fold [] (\xs _ -> xs+[0.0])
+    my $lost = 0.0
+    for c in 0..n:
+        if state[c] == 0.0: next
+        my remaining = n-c
+        my $w = powers[remaining]
+        for k in 0..remaining:
+            my count = if reverse: n-k else: c+k
+            my mass = state[c]*$w
+            if count < low or count > high:
+                &lost = $lost+mass
+            else:
+                &out[count] = $out[count]+mass
+            &w = $w*ratio*(remaining-k)/(k+1)
+    ($out,$lost)
+
+// Sweep the two ordered sequences of cuts. At L_i=i/n-D at most
+// i-1 observations are allowed. At R_i=(i-1)/n+D at least i are
+// required. Lost mass is counted once, at the first violation.
+my band_tail(n: int, d: float) =
+    my $state = (0..<n).fold [1.0] (\a _ -> a+[0.0])
+    my $low = 0
+    my $high = 0
+    my $last_cut = 0.0
+    my $tail = 0.0
+    for _ in 0..<(2*n):
+        my left = if $high == n: 1.0 else: ($high+1)/n-d
+        my right = $low/n+d
+        my lower_cut = not (left > right)
+        my t = if lower_cut: left else: right
+        if not (t < 1.0): last
+        if not lower_cut: &low = $low+1
+        if t > 0.0:
+            my p = (t-$last_cut)/(1.0-$last_cut)
+            my q = (1.0-t)/(1.0-$last_cut)
+            my (keep,lost) = advance $state $low $high p q
+            &state = keep
+            &tail = $tail+lost
+            &last_cut = t
+        if lower_cut: &high = $high+1
+    if $tail > 1.0: 1.0 else: $tail
+
+my ks_probability(n: int, d: float, gap: float, exact: bool) =
+    if not exact: kolmogorov_sf: d*root(1.0*n)
+    else if not (d > 0.5/n): 1.0
+    else if d < 0.5: band_tail n d
+    else: wide_tail n gap
+
+// The first binomial weight in advance is at least 2^(-n).
+// Keep it in the normal binary64 range for this explicit small-n API.
+pub ks_finite_sf(n: int, distance: float) =
+    if n < 1 or n > 1000: builtin::abort "stats: finite KS needs 1 to 1000 observations"
+    my d = probability distance
+    ks_probability n d (1.0-d) true
+
+pub ks_one_sample law xs =
+    my f = distribution law xs
+    my d = extremes f
+    my exact = f.n < 100 and not f.ties
+    my p = ks_probability f.n d.statistic d.gap exact
+    {n:f.n, statistic:d.statistic, plus:d.plus, minus:d.minus, sign:d.sign,
+     location:d.location, p_value:p, exact:exact, ties:f.ties}
