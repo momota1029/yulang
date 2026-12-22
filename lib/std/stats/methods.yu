@@ -5,6 +5,7 @@ use std::stats::adjust::*
 use std::stats::bayes::*
 use std::stats::classification::*
 use std::stats::cluster::*
+use std::stats::count_fitting::*
 use std::stats::covariance::*
 use std::stats::cox::*
 use std::stats::diagnostics::*
@@ -309,6 +310,7 @@ pub counted_trials(hits: int, total: int) =
     trial_sample {hits:hits, total:total}
 
 pub role Proportions 'a:
+    pub a.fit_bernoulli = fit_bernoulli a.successes a.trials
     pub a.wilson_interval level = wilson_interval level a.successes a.trials
     pub a.binomial_interval level = binomial_interval level a.successes a.trials
     pub a.binomial_test p = binomial_test p a.successes a.trials
@@ -700,6 +702,11 @@ pub role DistributionFitting 'xs:
     pub xs.fit_gumbel = fit_gumbel xs
     pub xs.fit_logistic = fit_logistic xs
     pub xs.fit_loglogistic = fit_loglogistic xs
+    pub xs.fit_poisson = fit_poisson xs
+    pub xs.fit_geometric = fit_geometric xs
+    pub xs.fit_binomial trials = fit_binomial trials xs
+    pub xs.fit_negative_binomial = fit_negative_binomial xs
+    pub xs.fit_categorical = fit_categorical xs
     pub xs.akaike_weights = akaike_weights xs
 
 impl DistributionFitting 'xs

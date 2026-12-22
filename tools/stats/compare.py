@@ -15,6 +15,7 @@ from check_classification import classifiers, curves, iris
 from check_clusters import cluster_scores, distances, hierarchy
 from check_columns import randomized, resampling, summaries
 from check_concentrated import concentrated_quantiles, integrated
+from check_count_fitting import count_fits, precise_count_fits, r_count_fits
 from check_covariance import correlations, hotelling, shrinkage
 from check_cox import cox_lung, cox_r, matrices, phreg
 from check_discriminant import discriminants, mass_iris, regularized_discriminants
@@ -64,7 +65,9 @@ def main():
         help="Check a wider range of continuous and discrete distribution parameters",
     )
     parser.add_argument(
-        "--mpmath", action="store_true", help="Use independent high-precision quadrature"
+        "--mpmath",
+        action="store_true",
+        help="Use high-precision quadrature and likelihood references",
     )
     parser.add_argument("--statsmodels", action="store_true", help="Also compare with statsmodels")
     parser.add_argument(
@@ -104,6 +107,7 @@ def main():
     vector_laws(suite)
     inference(suite, args.r)
     continuous_fits(suite)
+    count_fits(suite)
     refitting(suite)
     empirical(suite, args.r)
     log_gaussian(suite)
@@ -142,6 +146,7 @@ def main():
         smoothing(suite)
     if args.r_packages:
         r_fits(suite)
+        r_count_fits(suite)
         boot_intervals(suite)
         mass_iris(suite)
         right_censoring(suite)
@@ -149,6 +154,7 @@ def main():
         cox_lung(suite)
     if args.mpmath:
         precise_fits(suite)
+        precise_count_fits(suite)
         integrated(suite)
     if args.grid:
         concentrated_quantiles(suite)

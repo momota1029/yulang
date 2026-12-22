@@ -600,6 +600,18 @@ my rows = [[1,2],[3,4],[4,5]]
     compare("x", "lilliefors", "19 4")
     batches.append((DATA + "\nmy law = x.fit_normal\n", checks))
 
+    checks = []
+    compare("counts_data", "fit_poisson fit_geometric fit_negative_binomial", apply=".summary")
+    compare("counts_data", "fit_binomial", "8", apply=".summary")
+    compare("labels", "fit_categorical", apply=".summary")
+    checks.append(("fit_bernoulli", "flags.fit_bernoulli.summary", "(fit_bernoulli 3 5).summary"))
+    setup = """
+my counts_data = [0,8,4,1,6,1]
+my labels = ["blue","white","blue","red","blue","white"]
+my flags = [true,false,true,true,false]
+"""
+    batches.append((setup, checks))
+
     return batches
 
 

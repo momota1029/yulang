@@ -82,7 +82,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
-- [分布の最尤推定・モデル比較・再推定を含む適合度検定](fitting.md) ― `fitting`、`gof`
+- [分布の最尤推定・モデル比較・再推定を含む適合度検定](fitting.md) ― `fitting`、`count_fitting`、`gof`
 - [Q–Q 図・P–P 図の座標・連続分布の適合度・正規性検定](gof.md) ― `gof`、`normality`
 - [群の比較・効果量・同等性・比率の区間](effects.md) ― `posthoc`、`effects`、`adjust`
 - [移動統計・指数加重・季節分解と予測](windows.md) ― `series`、`sliding`、`smoothing`
@@ -109,6 +109,7 @@ say (x.stream_summary.mean, x.observations.median)
 | `x.rolling(7).mean().dropna()` | `rolling_mean 7 x` | `series` |
 | `stats.norm.sf(x)` / `pnorm(x, lower.tail=FALSE)` | `snorm 0 1 x` | `dist` |
 | `stats.gamma.fit(x, floc=0)` / `MASS::fitdistr(x, "gamma")` | `(fit_gamma x).parameters`。形状と率を返す | `fitting` |
+| `MASS::fitdistr(x, "negative binomial")` | `(fit_negative_binomial x).parameters`。size と成功確率を返す | `count_fitting` |
 | `AIC(fit)` / `BIC(fit)` | `aic fit` / `bic fit` | `fitting` |
 | `stats.ttest_ind(x, y, equal_var=False)` / `t.test(x, y)` | `welch_t x y` | `infer` |
 | `p.adjust(p, "BH")` | `benjamini_hochberg p` | `adjust` |
@@ -137,6 +138,7 @@ target/release/yulang run examples/stats/cross_validation.yu
 target/release/yulang run examples/stats/time_series.yu
 target/release/yulang run examples/stats/windows.yu
 target/release/yulang run examples/stats/fitting.yu
+target/release/yulang run examples/stats/count_fitting.yu
 target/release/yulang run examples/stats/gof.yu
 target/release/yulang run examples/stats/normality.yu
 target/release/yulang run examples/stats/small_samples.yu
@@ -168,6 +170,8 @@ target/release/yulang run examples/stats/fit.yu
 | [3 分割交差検証](cross_validation.yu) | 群名をダミー変数に変換し、各観測を一度ずつ評価用に回す |
 | [時系列の予測](time_series.yu) | 自己回帰による 4 期先までの予測を過去 4 期の繰り返しと比べ、残差の自己相関を調べる |
 | [移動統計と季節予測](windows.yu) | 四半期の系列を分解し、Holt-Winters モデルを新しい観測で更新する |
+| [待ち時間の分布](fitting.yu) | ガンマ分布とワイブル分布を比較し、指数分布の適合度を再推定で調べる |
+| [着信件数と経路の推定](count_fitting.yu) | ポアソン分布と負の二項分布を比較し、成否の記録とカテゴリから確率を推定する |
 | [連続分布との比較](gof.yu) | 指定した分布と標本の分位点や累積確率のずれを調べる |
 | [正規性](normality.yu) | 正規性検定の統計量や裾の対数確率を調べる |
 | [小標本](small_samples.yu) | 対応を保ったブートストラップ、正確検定、並べ替え検定を目的に応じて使い分ける |

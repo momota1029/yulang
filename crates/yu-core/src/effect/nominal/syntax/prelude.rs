@@ -149,6 +149,7 @@ impl ScriptModule {
         ("std::stats::classification", Self::StatsClassification),
         ("std::stats::cluster", Self::StatsCluster),
         ("std::stats::concentrated", Self::StatsConcentrated),
+        ("std::stats::count_fitting", Self::StatsCountFitting),
         ("std::stats::counts", Self::StatsCounts),
         ("std::stats::covariance", Self::StatsCovariance),
         ("std::stats::cox", Self::StatsCox),

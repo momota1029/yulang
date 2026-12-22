@@ -2867,6 +2867,15 @@ run_cmd do
 #print axioms Yulang.Statistics.Fitting.refit
 #print axioms Yulang.Statistics.Fitting.rankBounds
 #print axioms Yulang.Statistics.Fitting.meanStep
+#print axioms Yulang.Statistics.CountFitting.binomialScore
+#print axioms Yulang.Statistics.CountFitting.poissonScore
+#print axioms Yulang.Statistics.CountFitting.negativeBinomialScore
+#print axioms Yulang.Statistics.CountFitting.centeredMass
+#print axioms Yulang.Statistics.CountFitting.lastCategory
+#print axioms Yulang.Statistics.CountFitting.dividedDifference
+#print axioms Yulang.Statistics.CountFitting.scaledMass
+#print axioms Yulang.Statistics.CountFitting.excess
+#print axioms Yulang.Statistics.CountFitting.multiplier
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

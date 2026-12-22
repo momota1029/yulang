@@ -14,6 +14,8 @@ mod classification;
 mod clustering;
 #[path = "script_stats/concentrated.rs"]
 mod concentrated;
+#[path = "script_stats/count_fitting.rs"]
+mod count_fitting;
 #[path = "script_stats/covariance.rs"]
 mod covariance;
 #[path = "script_stats/cox.rs"]

@@ -117,7 +117,7 @@ pub fit_pareto(xs: list float) =
 
 // Jensen gap log(mean x) - mean(log x). Around the mean, remove the
 // linear term analytically before summing the positive remainders.
-my log_gap_at(m: float, x: float, dx: float) =
+our log_gap_at(m: float, x: float, dx: float) =
     my d = dx/m
     if magnitude d > 0.125: d-log_ratio x m
     else:

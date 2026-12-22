@@ -1,0 +1,19 @@
+use std::stats::methods::*
+
+my calls = [0,8,4,1,6,1]
+my a = calls.fit_poisson
+my b = calls.fit_negative_binomial
+say (a.aic, b.aic)
+say: [a.aic,b.aic].akaike_weights
+say: b.summary
+say: b.above 4
+say: b.interval 0.9
+say: b.draw 19 4
+
+my detected = [true,false,true,true,false]
+say: detected.fit_bernoulli.summary
+say: (counted_trials 3 5).fit_bernoulli.summary
+
+my routes = ["西","東","西","南"].fit_categorical
+say (routes.names, routes.parameters)
+say: routes.names[routes.ppf 0.8]

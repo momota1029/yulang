@@ -107,3 +107,79 @@ say: waits.lilliefors 19 9
 - `lilliefors seed repetitions xs` は平均と分散が未知の正規分布を対象とし、
   KS 統計量の p 値を同じ方法で近似する。3 件以上が必要。標準偏差は分母 n−1 の分散の平方根を用いる。
   `fit_normal` と `ks_statistic` の組み合わせは分母 n となる。
+
+## 回数とカテゴリの最尤推定　`std::stats::count_fitting`
+
+[着信件数の実行例](count_fitting.yu)では同じ長さの時間帯ごとに着信を数える。
+件数の分散が平均より大きいとき、負の二項分布をポアソン分布と比較できる。
+
+```yulang
+use std::stats::methods::*
+
+my calls = [0,8,4,1,6,1]
+my a = calls.fit_poisson
+my b = calls.fit_negative_binomial
+say (a.aic, b.aic)
+say: b.summary
+say: b.above 4
+say: b.interval 0.9
+```
+
+この標本では負の二項分布の AIC が約 31.93、ポアソン分布が約 34.56。
+`b.above 4` は推定した分布で 5 件以上となる確率で、約 0.273。
+観測時間や対象数が異なるデータでは、同じ条件で数えたものとして単純に比較できない。
+
+返り値の `count_fit` は `CountLaw` と `LikelihoodFit` を実装する。
+`pmf`、`at_most`、`above`、`count_quantile` のほか、後ろの三つはそれぞれ
+`cdf`、`sf`、`ppf` とも書ける。`between a b` は a < X ≤ b の確率を返す。
+`draw seed n` は整数の列 `values` と次の `seed` を持つ。
+`summary` は分布名、推定値、最大対数尤度、AIC、BIC、観測数、パラメータ数、
+1 観測あたりの試行数 `trials_per_draw`（該当しなければ `nil`）を含む。
+
+| 関数 | 推定する量 | 観測 1 件の意味 |
+| --- | --- | --- |
+| `fit_poisson xs` | `rate` | 同じ条件で数えた回数 |
+| `fit_geometric xs` | `probability` | 初めて成功するまでの失敗回数。最初に成功すると 0 |
+| `fit_negative_binomial xs` | `size`、`probability` | 失敗回数。平均は size × (1−p)/p。size は正の実数 |
+| `fit_binomial trials xs` | `probability` | 決められた `trials` 回のうちの成功回数 |
+| `fit_bernoulli hits total` | `probability` | 個々の試行の成否。成功数と総試行数を渡す |
+| `fit_categorical labels` | 観測した各水準の確率 | 文字列のカテゴリ。水準は初出順 |
+
+`xs` は空でない非負の整数列。各回数と固定の試行数の上限は 2⁵³。
+`fit_negative_binomial` は分母 n の分散が平均以下なら、有限な正の size を返さず停止する。
+この場合にポアソン分布を当てはめたいときは、明示的に `fit_poisson` を使う。
+`fit_binomial` の `trials` は正の整数で、どの成功回数もこれを超えてはならない。
+確率が 0 や 1 に近い場合、`parameters` の丸めで反対側の確率が失われることがある。
+推定時に両側を保持する `count_fit` から直接確率を求めるとよい。
+
+### 成功と失敗の観測単位
+
+```yulang
+use std::stats::methods::*
+
+my flags = [true,false,true,true,false]
+my a = flags.fit_bernoulli
+my b = (counted_trials 3 5).fit_bernoulli
+my c = [3].fit_binomial 5
+say (a.log_likelihood, b.log_likelihood, c.log_likelihood)
+say (a.sample_count, b.sample_count, c.sample_count)
+```
+
+`TrialCounts` を実装した値には `Proportions` の `fit_bernoulli` を使える。
+a と b はともに 5 件の成否を対象とし、尤度は p³(1−p)²。
+c は成功回数を 1 件だけ観測したので、尤度は 10p³(1−p)² になる。
+成功確率の推定値はどれも 0.6 だが、この二つの観測単位を混ぜて AIC を比較しない。
+
+### カテゴリの順番
+
+```yulang
+use std::stats::methods::*
+
+my routes = ["西","東","西","南"].fit_categorical
+say (routes.names, routes.parameters, routes.parameter_count)
+say: routes.names[routes.ppf 0.8]
+```
+
+カテゴリ番号は 0 から始まる。例では「西」「東」「南」の確率が順に 0.5、0.25、0.25。
+確率の和は 1 なので、パラメータ数は水準数から 1 を引いた値になる。
+分位点はこの初出順での番号を返す。カテゴリ自体に大小があるとは限らない。

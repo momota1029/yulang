@@ -5,10 +5,23 @@ use std::stats::{*, normalized_weights, accumulate}
 // Discrete distributions. The upper tail is P(X > k).
 pub dbinom(n: int, p: float, k: int) =
     my u = binomial_parameters n p
+    binomial_mass n u (1.0-u) k
+
+our binomial_mass(n: int, p: float, q: float, k: int) =
     if k < 0 or k > n: 0.0
-    else if u == 0.0: point k 0
-    else if u == 1.0: point k n
-    else: exponential: log_choose n k + k*ln(u)+(n-k)*log1p(-u)
+    else if n == 0 or p == 0.0: point k 0
+    else if q == 0.0: point k n
+    else: exponential: binomial_log_mass n (n*p) (n*q) k
+
+// Center the log-gamma terms before subtracting. The three large
+// linear terms cancel when mu+nu = n, even near the mode of a wide law.
+our binomial_log_mass(n: int, mu: float, nu: float, k: int) =
+    if k == 0: n*(if mu < nu: log1p(-mu/n) else: ln(nu/n))
+    else if k == n: n*(if nu < mu: log1p(-nu/n) else: ln(mu/n))
+    else:
+        my m = 1.0*(n-k)
+        my terms = gamma_scale(1.0*k,mu)+gamma_scale(m,nu)-gamma_scale(1.0*n,1.0*n)
+        terms+ln(1.0*n)-ln(1.0*k)-ln(m)
 
 my point k x = if k == x: 1.0 else: 0.0
 my binomial_parameters(n: int, p: float) =
@@ -21,9 +34,12 @@ our log_choose(n: int, k: int) =
 
 my binomial(n: int, p: float, k: int) =
     my u = binomial_parameters n p
+    binomial_tails n u (1.0-u) k
+
+our binomial_tails(n: int, p: float, q: float, k: int) =
     if k < 0: (0.0,1.0)
     else if not (k < n): (1.0,0.0)
-    else: beta_tails(1.0*(n-k),1.0+k,1.0-u,u)
+    else: beta_tails(1.0*(n-k),1.0+k,q,p)
 
 pub pbinom n p k = binomial(n,p,k).0
 pub sbinom n p k = binomial(n,p,k).1
@@ -32,7 +48,7 @@ pub qbinom n p u = count_quantile(binomial n p,u)
 // Smallest supported count with CDF >= u. Allow roundoff at an exact
 // jump, relative to the smaller tail. Integers above 2^53 are not exact
 // when converted to binary64 for the incomplete gamma and beta.
-my count_quantile both u =
+our count_quantile both u =
     if not (u > 0.0 and u < 1.0): builtin::abort "stats: quantile needs 0 < p < 1"
     my below k =
         my (p,q) = both k
@@ -60,8 +76,10 @@ pub dpois(lambda: float, k: int) =
     my r = poisson_rate lambda
     if k < 0: 0.0
     else if r == 0.0: point k 0
-    else if k == 0: exponential: -r
-    else: exponential: gamma_scale(1.0*k,r)-ln(1.0*k)
+    else: exponential: poisson_log_mass r (1.0*k)
+
+our poisson_log_mass(r: float, k: float) =
+    if k == 0.0: -r else: gamma_scale(k,r)-ln k
 
 my poisson(lambda: float, k: int) =
     my r = poisson_rate lambda
@@ -78,17 +96,29 @@ pub qpois rate u = count_quantile(poisson rate,u)
 pub dnbinom(size: float, p: float, k: int) =
     my r = positive size
     my u = positive: probability p
+    nb_mass r u (1.0-u) k
+
+our nb_mass(r: float, p: float, q: float, k: int) =
     if k < 0: 0.0
-    else if u == 1.0: point k 0
+    else if q == 0.0: point k 0
+    else: exponential: nb_log_mass r p q (1.0*k)
+
+// Unlike a binomial mass the factorial denominator here is Γ(k+1)Γ(r).
+// Pass both tails to keep small fitted failure probabilities accurate.
+our nb_log_mass(r: float, p: float, q: float, k: float) =
+    if k == 0.0: r*(if p < q: ln p else: log1p(-q))
     else:
-        my factor = -ln(r+k)-log_beta(r,1.0+k)
-        exponential: factor+r*ln(u)+k*log1p(-u)
+        my n = r+k
+        gamma_scale(r,n*p)+gamma_scale(k,n*q)-gamma_scale(n,n)-ln k
 
 my negative_binomial(size: float, p: float, k: int) =
     my r = positive size
     my u = positive: probability p
+    nb_tails r u (1.0-u) k
+
+our nb_tails(r: float, p: float, q: float, k: int) =
     if k < 0: (0.0,1.0)
-    else: beta_tails(r,1.0+k,u,1.0-u)
+    else: beta_tails(r,1.0+k,p,q)
 
 pub pnbinom size p k = negative_binomial(size,p,k).0
 pub snbinom size p k = negative_binomial(size,p,k).1

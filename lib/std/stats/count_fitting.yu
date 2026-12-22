@@ -1,0 +1,176 @@
+// Univariate count models. Except for Bernoulli data supplied as totals,
+// each observation is one draw from the fitted count law.
+use std::stats::*
+use std::stats::counts::{
+    *, binomial_log_mass, poisson_log_mass, nb_log_mass, count_quantile,
+    binomial_mass, binomial_tails, nb_mass, nb_tails
+}
+use std::stats::fitting::{*, log_gap_at}
+use std::stats::group::*
+use std::stats::infer::{*, validate_trials}
+use std::stats::laws::*
+use std::stats::numeric::*
+use std::stats::special::{*, psi_gap}
+
+pub struct count_fit {
+    family:str, names:list str, parameters:list float, trials_per_draw:opt int,
+    n:int, k:int, log_likelihood:float, law:discrete_law
+} with:
+    impl LikelihoodFit:
+        pub m.sample_count = m.n
+        pub m.parameter_count = m.k
+        pub m.maximized_loglik = m.log_likelihood
+    impl CountLaw:
+        pub m.pmf x = m.law.mass x
+        pub m.at_most x = m.law.lower x
+        pub m.above x = m.law.upper x
+        pub m.count_quantile p = m.law.inverse p
+    pub m.cdf x = m.at_most x
+    pub m.sf x = m.above x
+    pub m.ppf p = m.count_quantile p
+    pub m.interval level = central_count_interval level m
+    pub m.between lo hi = count_probability m lo hi
+    pub m.draw seed n = draw_counts seed n m
+    pub m.summary =
+        {family:m.family, n:m.n, names:m.names, parameters:m.parameters,
+         trials_per_draw:m.trials_per_draw, parameter_count:m.k,
+         log_likelihood:m.log_likelihood, aic:aic m, bic:bic m}
+
+my fitted family names params trials n k ll law =
+    check_values params
+    if not finite ll: builtin::abort "stats: invalid fitted likelihood"
+    count_fit {family:family, names:names, parameters:params, trials_per_draw:trials,
+               n:n, k:k, log_likelihood:ll, law:law}
+
+my count_value(x: int) =
+    if x < 0 or x > 9007199254740992: builtin::abort "stats: expected a count in 0..2^53"
+    1.0*x
+
+pub fit_poisson(xs: list int) =
+    my values = xs.map count_value
+    my rate = mean values
+    my ll = sum: values.map (poisson_log_mass rate)
+    fitted "poisson" ["rate"] [rate] nil (builtin::length xs) 1 ll (poisson rate)
+
+pub fit_geometric(xs: list int) =
+    my m = mean(xs.map count_value)
+    my n = builtin::length xs
+    my p = 1.0/(1.0+m)
+    my ll = if m == 0.0: 0.0 else: -n*(log1p(m)+m*log1p(1.0/m))
+    fitted "geometric" ["probability"] [p] nil n 1 ll (geometric p)
+
+// A probability close to one can lose the fitted frequency of failures.
+// Retain the two estimates separately through the CDF and quantile.
+my paired_law mass tails =
+    my lower k = (tails k).0
+    my upper k = (tails k).1
+    discrete mass lower upper (count_quantile tails)
+
+my trials_law n p q = paired_law (binomial_mass n p q) (binomial_tails n p q)
+
+// Aggregate Bernoulli trials retain their individual likelihood, with
+// no binomial combinatorial factor.
+my successes_ll(hits: int, n: int) =
+    if hits == 0: 0.0
+    else if hits*2 < n: hits*ln(hits/n)
+    else: hits*log1p: -(n-hits)/n
+
+pub fit_bernoulli(hits: int, total: int) =
+    validate_trials hits total
+    count_value total
+    my p = 1.0*hits/total
+    my q = 1.0*(total-hits)/total
+    my ll = successes_ll(hits,total)+successes_ll(total-hits,total)
+    fitted "bernoulli" ["probability"] [p] (just 1) total 1 ll (trials_law 1 p q)
+
+pub fit_binomial(trials: int, xs: list int) =
+    my n = positive: count_value trials
+    my ks = xs.map count_value
+    my misses = xs.map: \k -> count_value(trials-k)
+    my mu = mean ks
+    my nu = mean misses
+    my p = probability: mu/n
+    my ll = sum: xs.map (binomial_log_mass trials mu nu)
+    fitted "binomial" ["probability"] [p] (just trials) (builtin::length xs) 1 ll (trials_law trials p (nu/n))
+
+// Names follow the order of first occurrence. The last probability is
+// determined by the others, including for a single observed category.
+pub fit_categorical(labels: list str) =
+    my f = counts labels
+    my n = builtin::length labels
+    if n == 0: builtin::abort "stats: empty categorical sample"
+    my ps = f.counts.map: \x -> x/n
+    my k = builtin::length ps
+    my ll = sum: f.counts.map: \x -> successes_ll x n
+    fitted "categorical" f.levels ps nil n (k-1) ll (categorical ps)
+
+// psi_gap(r)-psi_gap(r+x) can lose most of its digits near the Poisson
+// limit. Evaluate a divided difference in the squared reciprocal.
+my slope(r: float, x: float) =
+    my w = 1.0/r
+    my v = 1.0/(r+x)
+    my coeffs = [1.0/12.0,-691.0/32760.0,1.0/132.0,-1.0/240.0,1.0/252.0,-1.0/120.0,1.0/12.0]
+    my $a = 0.0
+    my $d = 0.0
+    for c in coeffs:
+        &a = c+w*w*$a
+        &d = $a+v*v*$d
+    (w+v)*$d
+
+my gap_difference(r: float, x: float) =
+    if x == 0.0: 0.0
+    else if r < 12.0: psi_gap r - psi_gap(r+x)
+    else: (x/r)/(r+x)*(0.5+slope r x)
+
+// At large size, compute 2*(r+mu)^2 times the score. Its leading
+// contribution is sum(x-(x-mu)^2), already known from integer moments.
+// Evaluate just the remaining terms with |d| <= 1/8.
+my remainder(mu: float, r: float, x: float) =
+    my y = x-mu
+    my d = y/(r+mu)
+    my factor = (mu-y+mu*mu/r)/(r+x)
+    my term t i = 1.0/(22-i)-d*t
+    my tail = (0..<20).fold 0.0 term
+    x*(factor+2.0*(1.0+factor)*slope(r,x))+2.0*y*y*d*tail
+
+my size_score(xs: list float, mu: float, limit: float, excess: float, r: float) =
+    if r < 12.0 or r < limit:
+        my at x = gap_difference(r,x)-log_gap_at(r+mu,r+x,x-mu)
+        sum: xs.map at
+    else: sum(xs.map (remainder mu r))-excess
+
+my nb_size(raw: list int, xs: list float, mu: float) =
+    my total = raw.fold 0: \s k -> s+k
+    my squares = raw.fold 0: \s k -> s+k*k
+    my n = builtin::length xs
+    my delta = n*(squares-total)-total*total
+    if not (delta > 0): builtin::abort "stats: negative binomial needs variance above mean"
+    my score = size_score xs mu (8.0*maximum xs) (1.0*delta/n)
+    my $hi = 1.0*(total*total)/delta
+    for i in 0..<120:
+        if not (score $hi > 0.0): last
+        if i == 119: builtin::abort "stats: cannot bracket negative binomial size"
+        &hi = 2.0*$hi
+    my $lo = 0.5*$hi
+    for i in 0..<120:
+        if score $lo > 0.0: last
+        if i == 119: builtin::abort "stats: cannot bracket negative binomial size"
+        &hi = $lo
+        &lo = 0.5*$lo
+    for _ in 0..<52:
+        my mid = $lo+0.5*($hi-$lo)
+        if mid == $lo or mid == $hi: last
+        if score mid > 0.0: &lo = mid
+        else: &hi = mid
+    $hi
+
+pub fit_negative_binomial(xs: list int) =
+    my values = xs.map count_value
+    my m = mean values
+    my r = nb_size xs values m
+    my p = r/(r+m)
+    if not (p < 1.0): builtin::abort "stats: negative binomial size too large"
+    my q = m/(r+m)
+    my ll = sum: values.map (nb_log_mass r p q)
+    my law = paired_law (nb_mass r p q) (nb_tails r p q)
+    fitted "negative_binomial" ["size","probability"] [r,p] nil (builtin::length xs) 2 ll law
