@@ -9,10 +9,40 @@ use super::*;
 use crate::recursive::branch::primitive::Op as Primitive;
 use product::Rendering;
 
+// Immutable syntax for one driver. Release the table borrow before
+// following a child, which can register a chain of its own.
+#[derive(Default)]
+pub(super) struct Chains(std::cell::RefCell<rustc_hash::FxHashMap<Node, Rc<Chain>>>);
+
+impl Chains {
+    fn get(&self, n: &Node) -> Option<Rc<Chain>> {
+        self.0.borrow().get(n).cloned()
+    }
+
+    fn insert(&mut self, n: &Node, chain: Rc<Chain>) {
+        self.0.get_mut().insert(n.clone(), chain);
+    }
+
+    // This is the complete operand of an operator-free chain. A with
+    // scope or any other prefix removed by the caller must not be saved.
+    pub(super) fn operand(&self, n: &Node, ns: &[Node]) {
+        self.0.borrow_mut().entry(n.clone()).or_insert_with(|| {
+            Rc::new(Chain::Application {
+                nodes: ns.iter().cloned().collect(),
+                primitive: Default::default(),
+            })
+        });
+    }
+
+    pub(super) fn finish(&mut self) -> rustc_hash::FxHashMap<Node, Rc<Chain>> {
+        std::mem::take(self.0.get_mut())
+    }
+}
+
 pub(super) enum Chain {
     Group(condition::SavedGroup),
     Application {
-        nodes: Box<[Node]>,
+        nodes: smallvec::SmallVec<[Node; 2]>,
         primitive: std::cell::OnceCell<Box<PrimitivePlan>>,
     },
 }
@@ -33,7 +63,7 @@ pub(super) struct NameArgument {
 impl NameArgument {
     fn read(d: &Driver<'_>, arg: &Node) -> Option<Self> {
         let chain = single(arg).ok()?;
-        let Chain::Application { nodes, .. } = &**d.chains.get(&chain)? else {
+        let Chain::Application { nodes, .. } = &*d.chains.get(&chain)? else {
             return None;
         };
         let [name] = &**nodes else { return None };
@@ -163,7 +193,7 @@ impl Driver<'_> {
                 // The operator table is fixed within one driver. The only
                 // resolved heads kept here are direct builtin operations.
                 if self.depth != 0
-                    && let Some(chain) = self.chains.get(n).cloned()
+                    && let Some(chain) = self.chains.get(n)
                 {
                     return match &*chain {
                         Chain::Group(group) => self.group(env, group, n),
@@ -252,10 +282,10 @@ impl Driver<'_> {
                 if reusable {
                     if matches!(group, Group::Operand(_)) {
                         let chain = Rc::new(Chain::Application {
-                            nodes: nodes.into_boxed_slice(),
+                            nodes: nodes.into_iter().collect(),
                             primitive: Default::default(),
                         });
-                        self.chains.insert(n.clone(), chain.clone());
+                        self.chains.insert(n, chain.clone());
                         let Chain::Application { nodes, .. } = &*chain else {
                             unreachable!()
                         };
@@ -263,8 +293,7 @@ impl Driver<'_> {
                     }
                     // Bound the additional stack needed to save a left spine.
                     if nodes.len() <= 64 {
-                        self.chains
-                            .insert(n.clone(), Rc::new(Chain::Group(group.save())));
+                        self.chains.insert(n, Rc::new(Chain::Group(group.save())));
                     }
                 }
                 self.group(env, &group, n)
@@ -813,7 +842,7 @@ impl Driver<'_> {
                 && rest.is_empty()
                 && self.depth != 0
                 && let Some(chain) = self.chains.get(site)
-                && let Chain::Application { nodes, primitive } = &**chain
+                && let Chain::Application { nodes, primitive } = &*chain
                 && nodes.first() == Some(first)
                 && nodes.len() == tail.len() + 1
                 && tail[1..].iter().all(|n| n.kind() == K::MlArgument)

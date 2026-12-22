@@ -280,3 +280,18 @@ say: catch run 4: coin::flip(), k -> k true + k false"#,
     );
     assert_eq!((t.tag_windows, t.resumes), (1, 2));
 }
+
+#[test]
+fn reusing_an_operand_preserves_its_current_scope_and_callee() {
+    check(
+        r##"my using f x = f x
+my twice n = using add n with:
+    my k = n
+    pub add x = k+x
+my plus x = x+1
+say: using twice 3
+say: using plus 3
+say: using twice 11"##,
+        "6\n4\n22\n",
+    );
+}

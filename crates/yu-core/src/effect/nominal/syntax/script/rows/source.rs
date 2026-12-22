@@ -1827,12 +1827,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 }
             }
             plan.restore(self.params, &mut env);
-            return self.scoped(&env).chain_parts(n, operand, now);
+            return self.scoped(&env).chain_parts(n, operand, now, false);
         }
-        self.chain_parts(n, &nodes, now)
+        self.chain_parts(n, &nodes, now, true)
     }
 
-    fn chain_parts(&mut self, n: &Node, nodes: &[Node], now: Id) -> Option<Id> {
+    fn chain_parts(&mut self, n: &Node, nodes: &[Node], now: Id, whole: bool) -> Option<Id> {
         if let Some((operand, ty)) = expression::ascription(nodes).ok()? {
             let value = self.group(condition::parse(self.d.lib, operand, n).ok()?, now)?;
             return self.ascribe(value, &ty);
@@ -1868,6 +1868,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
             .any(|n| matches!(n.kind(), K::InfixOperatorUse | K::PrefixOperatorUse))
         {
             return self.group(condition::parse(self.d.lib, nodes, n).ok()?, now);
+        }
+        if whole && !nodes.is_empty() {
+            self.d.chains.operand(n, nodes);
         }
         self.operand(nodes, now)
     }

@@ -39,6 +39,7 @@ pub(super) struct MethodUses {
 
 #[derive(Default)]
 pub(in super::super) struct Facts {
+    chains: FxHashMap<Node, std::rc::Rc<super::super::expression::Chain>>,
     pub(super) reference_imports: Option<rustc_hash::FxHashSet<Node>>,
     pub(super) hosts: FxHashMap<Node, super::super::host::Location>,
     pub(super) visits: Vec<Visit>,
@@ -123,6 +124,15 @@ pub(super) struct Signature {
 enum Container {
     Dense,
     List(usize),
+}
+
+impl Facts {
+    pub(super) fn operands(&self, n: &Node) -> Option<&[Node]> {
+        match &**self.chains.get(n)? {
+            super::super::expression::Chain::Application { nodes, .. } => Some(nodes),
+            _ => None,
+        }
+    }
 }
 
 impl Capture {
@@ -388,6 +398,7 @@ impl Capture {
     pub(in super::super) fn finish(d: &mut Driver<'_>) -> Self {
         let mut capture = *d.cps.take().expect("checked source inspection");
         let facts = &mut capture.facts;
+        facts.chains = d.chains.finish();
         facts.flow = d.loops.is_some();
         for v in &facts.visits {
             if v.invoke {

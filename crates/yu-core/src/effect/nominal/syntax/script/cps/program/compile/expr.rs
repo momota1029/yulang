@@ -46,19 +46,27 @@ impl Compiler<'_> {
         }
         match n.kind() {
             K::OperatorChain => {
-                let mut ns = n.children().collect::<Vec<_>>();
+                let fresh;
+                let ns = if let Some(saved) = self.facts.operands(n) {
+                    saved
+                } else {
+                    fresh = n.children().collect::<smallvec::SmallVec<[Node; 3]>>();
+                    &fresh
+                };
                 if ns.len() > 192 {
                     return Err(unsupported(n));
                 }
-                if let Some(scope) = ns.pop_if(|n| n.kind() == K::WithBodyTail) {
+                if let [parts @ .., scope] = ns
+                    && scope.kind() == K::WithBodyTail
+                {
                     let old = self.bound.len();
                     let dst = self.top;
-                    self.with_scope(&scope, d)?;
-                    let x = self.chain(n, &ns, d + 1)?;
+                    self.with_scope(scope, d)?;
+                    let x = self.chain(n, parts, d + 1)?;
                     self.close(old);
                     Ok(self.place(dst, x))
                 } else {
-                    self.chain(n, &ns, d)
+                    self.chain(n, ns, d)
                 }
             }
             K::IndentedStatementBlock => self.block(n, d),
