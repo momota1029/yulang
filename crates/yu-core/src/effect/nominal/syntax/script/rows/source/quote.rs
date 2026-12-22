@@ -200,12 +200,14 @@ impl Source<'_, '_> {
 impl Source<'_, '_> {
     pub(super) fn formula(&mut self, n: &Node, now: Id) -> Option<Id> {
         let id = self.d.attached.layouts.get("math")?.id;
-        let parts = yumark::math::plan(n)
+        let plan = self
+            .d
+            .formula_plan(n)
             .map_err(|e| self.schedule.invalid = Some(self.d.locate(n, e)))
             .ok()?;
-        for part in parts {
+        for part in plan.parts() {
             if let yumark::math::Part::Embed(expr) = part {
-                let key = self.ordered(now, |s, r| s.expr(&expr, r))?;
+                let key = self.ordered(now, |s, r| s.expr(expr, r))?;
                 let expected = products::nominal(self.d, self.g, id, false)?;
                 self.g.flow(key, expected);
             }

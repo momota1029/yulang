@@ -1,7 +1,7 @@
 //! Source decisions already made by the checker. A single site can
 //! occur at several instantiations. Retain a static target only when
 //! they agree, or collect a dictionary per call. No slot or VM instruction escapes in Facts.
-use super::super::super::declarations;
+use super::super::super::{declarations, yumark::math};
 use super::super::{Data, Driver, Node, bindings, poly};
 use super::program::Shape;
 use crate::{interval::Base, recursive::branch::recognizer::Rule};
@@ -12,6 +12,7 @@ use std::sync::Arc;
 #[derive(Default)]
 pub(in super::super) struct Capture {
     facts: Facts,
+    formulas: std::cell::RefCell<FxHashMap<Node, std::rc::Rc<[math::Part]>>>,
     pub(in super::super) active: Option<usize>,
     pub(in super::super) target: Option<Node>,
     columns: Vec<(Node, usize, Container)>,
@@ -56,6 +57,7 @@ pub(in super::super) struct Facts {
     pub(super) custom_reads: rustc_hash::FxHashSet<Node>,
     pub(super) custom_writes: rustc_hash::FxHashSet<Node>,
     pub(super) reference_args: rustc_hash::FxHashSet<Node>,
+    pub(super) formulas: FxHashMap<Node, std::rc::Rc<[math::Part]>>,
     pub(super) rules: FxHashMap<Node, Option<Arc<Rule>>>,
     pub(super) modules: std::collections::HashMap<&'static str, Node>,
     pub(super) imports: super::super::super::modules::Imports,
@@ -144,6 +146,18 @@ impl Capture {
             capture.facts.reference_imports = Some(Default::default());
         }
         capture
+    }
+
+    // A formula can be instantiated repeatedly. Share the ordered holes
+    // and literal fragments, never their answers.
+    pub(in super::super) fn formula(&self, node: &Node) -> super::Check<std::rc::Rc<[math::Part]>> {
+        use std::collections::hash_map::Entry;
+        let mut plans = self.formulas.borrow_mut();
+        let parts = match plans.entry(node.clone()) {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => e.insert(math::plan(node)?.into()),
+        };
+        Ok(parts.clone())
     }
 
     pub(in super::super) fn open_reference(&mut self, node: &Node) {
@@ -506,6 +520,7 @@ impl Capture {
                 *old = None;
             }
         }
+        self.facts.formulas = self.formulas.into_inner();
         self.facts
     }
 }

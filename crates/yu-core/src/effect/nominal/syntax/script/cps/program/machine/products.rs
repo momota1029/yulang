@@ -4,6 +4,18 @@ use std::collections::{BTreeMap, VecDeque};
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn build(&mut self, dst: u32, shape: &Product) -> Run<V> {
         match shape {
+            Product::Text(args) => {
+                let mut output = String::new();
+                for &src in args.slice(self.p) {
+                    let value = self.read(src)?;
+                    let part = value.text()?;
+                    output
+                        .try_reserve(part.len())
+                        .map_err(|_| RuntimeError::Abort("string too large".into()))?;
+                    output.push_str(part);
+                }
+                Ok(V::pack(Value::Text(output.into())))
+            }
             Product::Struct(layout, xs) => {
                 let fields = xs
                     .slice(self.p)

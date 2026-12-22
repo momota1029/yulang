@@ -531,6 +531,7 @@ impl Compiler<'_> {
                 self.expr(&one(n, K::OperatorChain)?, d)
             }
             K::StringLiteral => self.interpolation(n, d),
+            K::InlineMathExpression | K::BlockMathExpression => self.formula(n, d),
             K::LambdaExpression => self.lambda(n, d),
             K::ListExpression => self.list(n, d),
             K::ParenthesizedExpression => self.tuple(n, d),
@@ -544,7 +545,7 @@ impl Compiler<'_> {
 
     pub(super) fn interpolation(&mut self, n: &Node, d: usize) -> Check<Src> {
         let dst = self.top;
-        let mut acc = None;
+        let mut parts = smallvec::SmallVec::<[Src; 4]>::new();
         for chunk in format::parts(n).map_err(|bad| unsupported(&bad))? {
             let x = match chunk {
                 message::Part::Text(s) => self.constant(Value::Text(s)),
@@ -558,13 +559,54 @@ impl Compiler<'_> {
                     self.produce(at, Instr::Format(at, value, fmt))
                 }
             };
-            acc = Some(if let Some(a) = acc {
-                self.produce(dst, Instr::Binary(dst, Arithmetic::Add, a, x))
-            } else {
-                x
+            parts.push(x);
+        }
+        Ok(self.join_text(dst, &parts))
+    }
+
+    // RegisterCalls.gather_text. Evaluate each hole in its own slot.
+    // Only the final concatenation is delayed across a suspension.
+    fn join_text(&mut self, dst: u32, parts: &[Src]) -> Src {
+        match parts {
+            [] => self.constant(Value::Text("".into())),
+            [one] => *one,
+            _ => {
+                let args = self.args(parts);
+                self.build(dst, Product::Text(args))
+            }
+        }
+    }
+
+    fn formula(&mut self, n: &Node, d: usize) -> Check<Src> {
+        use crate::effect::nominal::syntax::yumark::math::{Part, plan};
+        let dst = self.top;
+        let layout = self.layout(n, "math")?;
+        if layout.positional || layout.keys.len() != 1 || layout.keys[0].as_ref() != "mathml" {
+            return Err(unsupported(n));
+        }
+        self.fields.insert("mathml".into());
+        let fresh;
+        let parts = if let Some(parts) = self.facts.formulas.get(n) {
+            parts.as_ref()
+        } else {
+            // No concrete visit was needed for an uncalled definition.
+            fresh = plan(n)?;
+            fresh.as_slice()
+        };
+        let mut operands = smallvec::SmallVec::<[Src; 4]>::new();
+        for part in parts {
+            operands.push(match part {
+                Part::Text(text) => self.constant(Value::Text(text.as_str().into())),
+                Part::Embed(expr) => {
+                    let slot = self.top;
+                    let value = self.expr(expr, d + 1)?;
+                    self.project(slot, value, Projection::Named(layout.keys[0].clone()))
+                }
             });
         }
-        Ok(acc.unwrap_or_else(|| self.constant(Value::Text("".into()))))
+        let text = self.join_text(dst, &operands);
+        let args = self.args(&[text]);
+        Ok(self.build(dst, Product::Struct(layout, args)))
     }
 
     fn conditional(&mut self, n: &Node, d: usize) -> Check<Src> {

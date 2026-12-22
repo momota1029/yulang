@@ -236,6 +236,7 @@ mod ordinary {
                 false,
             ),
             ("say 41\nmy bad(x:int):int = x + false", "41\n", true),
+            ("say ('$x$).mathml", "<mrow><mi>x</mi></mrow>\n", false),
         ] {
             let mut bytes = Vec::new();
             let result = lib.run_selected(text.into(), None, false, true, |target| {

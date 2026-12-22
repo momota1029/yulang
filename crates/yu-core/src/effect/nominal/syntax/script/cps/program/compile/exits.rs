@@ -67,6 +67,7 @@ fn pure_result(p: &Program, op: Instr) -> Option<u32> {
         Closure(dst, _, args) if args.slice(p).iter().copied().all(ready) => Some(dst),
         Build(dst, id) => {
             let pure = match &p.products[id as usize] {
+                Product::Text(_) => false,
                 Product::Tuple(args) | Product::Struct(_, args) => {
                     args.slice(p).iter().copied().all(ready)
                 }

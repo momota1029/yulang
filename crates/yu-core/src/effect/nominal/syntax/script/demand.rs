@@ -113,7 +113,6 @@ impl Prelude {
                 && literals.is_none()
                 && !surface.net
                 && !surface.float_rows
-                && !surface.math
                 && !surface.testing
                 && surface.sites.embeds.is_empty();
             let inspection = eligible.then_some(Inspection::Cps(cps::Target::Prefer(&mut program)));

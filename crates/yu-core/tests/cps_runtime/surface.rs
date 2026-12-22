@@ -212,3 +212,51 @@ say: either {x:4,} 3"#;
         Err(yu_core::effect::nominal::syntax::script::cps::Error::OutsideSubset(_))
     ));
 }
+
+#[test]
+fn each_resumption_joins_only_its_own_formatted_fragments() {
+    check(
+        r#"act ask:
+    our get: () -> int
+my both(a:[ask] _) = catch a:
+    ask::get(), k -> k 2 + k 3
+my ping s = { say s; s }
+say: both "a%{ping 1}b%{ask::get()}c%{ping 4}d""#,
+        "1\n4\n4\na1b2c4da1b3c4d\n",
+    );
+    check(
+        r#"my $v = 2
+say "%{$v}/%{{ &v = 3; $v }}/%{$v}""#,
+        "2/3/3\n",
+    );
+    let repeated = "%{12}λ".repeat(128);
+    check(
+        &format!("say \"{repeated}\""),
+        &format!("{}\n", "12λ".repeat(128)),
+    );
+}
+
+#[test]
+fn formula_holes_keep_source_order_across_scripts_blocks_and_resumption() {
+    check("say ('$x$).mathml", "<mrow><mi>x</mi></mrow>\n");
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        r#"my ping s = { say s; '$x$ }
+my formula () = '$\ping("A")^\ping("B")_\ping("C")$
+say (formula()).mathml"#,
+        r#"my ping s = { say s; '$x$ }
+my m = '$$:step
+\ping("A") &= 1 \
+           &= \ping("B")
+$$
+say m.mathml"#,
+        r#"act ask:
+    our get: () -> int
+my both(a:[ask] _) = catch a:
+    ask::get(), k -> k 2 + k 3
+my ping n = { say n; if n==2: '$y$ else: '$x$ }
+say: both ('$f(\ping(1),\ping(ask::get()),\ping(4))$).mathml"#,
+    ] {
+        diff(&lib, src, None, None);
+    }
+}

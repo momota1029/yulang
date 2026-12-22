@@ -88,7 +88,7 @@ pub(super) fn mark(p: &mut Program) {
                         live.read(*x)
                     }
                 }
-                Product::Struct(_, args) | Product::Tuple(args) => {
+                Product::Text(args) | Product::Struct(_, args) | Product::Tuple(args) => {
                     let args = *args;
                     for &x in args.slice(p) {
                         live.read(x)

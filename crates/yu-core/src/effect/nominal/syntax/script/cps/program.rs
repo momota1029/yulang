@@ -398,6 +398,7 @@ impl Structure {
 }
 
 enum Product {
+    Text(Args),
     Struct(Arc<Structure>, Args),
     Tuple(Args),
     List(Vec<(Src, bool)>),

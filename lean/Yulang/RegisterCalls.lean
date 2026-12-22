@@ -635,6 +635,28 @@ theorem project_request (receiver : A) (key : Directed.Occurrence n Key) (v : At
   rw [projectAll, h]
   rfl
 
+-- A hole may stop, suspend, or resume with different text. The
+-- accumulated prefix is private to the continuation of this reply.
+def appendText (acc : List A) : List (Trace n Key Atom (List A)) → Trace n Key Atom (List A)
+  | [] => done acc
+  | x :: xs => thenDo x fun part => appendText (acc ++ part) xs
+
+def gatherText (slots : List (List A)) :
+    List (Trace n Key Atom (List A)) → Trace n Key Atom (List A)
+  | [] => done slots.flatten
+  | x :: xs => thenDo x fun part => gatherText (slots ++ [part]) xs
+
+theorem gather_text (slots : List (List A)) (xs : List (Trace n Key Atom (List A))) :
+    gatherText slots xs = appendText slots.flatten xs := by
+  induction xs generalizing slots with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [gatherText, appendText]
+    apply congrArg (thenDo x)
+    funext part
+    rw [ih, List.flatten_append]
+    simp
+
 -- A fold owns a private accumulator slot. Only the supplied
 -- argument is visible to the step. All normal returns (including
 -- several replies to the same request) overwrite the slot before

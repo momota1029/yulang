@@ -679,39 +679,64 @@ impl Driver<'_> {
     }
 }
 
+// Interactive document runs already have their own formula inputs.
+// Retain a plan beyond this visit only for register lowering.
+pub(super) enum Formula {
+    Local(Vec<yumark::math::Part>),
+    Shared(Rc<[yumark::math::Part]>),
+}
+
+impl Formula {
+    pub(super) fn parts(&self) -> &[yumark::math::Part] {
+        match self {
+            Self::Local(v) => v,
+            Self::Shared(v) => v,
+        }
+    }
+}
+
 impl Driver<'_> {
+    pub(super) fn formula_plan(&self, n: &Node) -> Check<Formula> {
+        if let Some(capture) = &self.cps {
+            capture.formula(n).map(Formula::Shared)
+        } else {
+            yumark::math::plan(n).map(Formula::Local)
+        }
+    }
+
     pub(super) fn formula(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        use super::super::yumark::math::{Part, plan};
+        use yumark::math::Part;
         if let Some(value) = self.document_formula(n) {
             return self.formula_value(value, n);
         }
-        let plan = plan(n)?;
-        if let [Part::Text(text)] = plan.as_slice() {
+        let formula = self.formula_plan(n)?;
+        let parts = formula.parts();
+        if let [Part::Text(text)] = parts {
             let value = self.literal_formula(n, text);
             return self.formula_value(value, n);
         }
-        let mut parts = Vec::new();
-        for part in plan {
-            parts.push(match part {
-                Part::Text(s) => product::text(&s),
+        let mut values = Vec::with_capacity(parts.len());
+        for part in parts {
+            values.push(match part {
+                Part::Text(s) => product::text(s),
                 Part::Embed(expr) => {
-                    let Data::Record(Some(name), fields) = self.expr(env, &expr)? else {
-                        return Err(mismatch(&expr));
+                    let Data::Record(Some(name), fields) = self.expr(env, expr)? else {
+                        return Err(mismatch(expr));
                     };
                     if name != "math" {
-                        return Err(mismatch(&expr));
+                        return Err(mismatch(expr));
                     }
                     // A partially applied function can return an inferred
                     // field. Constrain it just like a direct string operand.
                     fields
                         .get("mathml")
-                        .ok_or_else(|| mismatch(&expr))?
+                        .ok_or_else(|| mismatch(expr))?
                         .clone()
-                        .require(Base::Str, &expr)?
+                        .require(Base::Str, expr)?
                 }
             });
         }
-        self.formula_value(product::join(parts.into_iter()), n)
+        self.formula_value(product::join(values.into_iter()), n)
     }
 
     fn formula_value(&mut self, value: Expr, n: &Node) -> Check<Data> {
