@@ -868,10 +868,11 @@ impl Link {
 
     pub fn value_stream(&self) -> Option<&[Node]> {
         // Bundled programs have the same declaration keys as user files.
-        // Other headers have their own namespace and lowering rules.
+        // Nominal layouts must have an unqualified owner in the entry
+        // or a bundled source. Child namespaces still require relocation.
         // Only the terminal families with checked sites are available.
         (self.headers.is_empty()
-            && self.structures.is_empty()
+            && (self.structures.is_empty() || self.scopes.len() == 1 + self.programs.len())
             && self.type_alias_names.is_empty()
             && self
                 .libraries

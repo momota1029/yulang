@@ -256,7 +256,10 @@ impl<'a> Compiler<'a> {
             if linked.is_some()
                 && !matches!(
                     n.kind(),
-                    K::BindingStatement | K::OperatorChain | K::PostfixIfExpression
+                    K::BindingStatement
+                        | K::OperatorChain
+                        | K::PostfixIfExpression
+                        | K::StructDeclaration
                 )
             {
                 return Err(unsupported(&n));
@@ -265,7 +268,17 @@ impl<'a> Compiler<'a> {
                 K::ActDeclaration => self.declare(&n, false)?,
                 K::EnumDeclaration => self.declare_enum(&n)?,
                 K::ErrorDeclaration => self.declare_error(&n)?,
-                K::StructDeclaration => self.declare_struct(&n)?,
+                K::StructDeclaration => {
+                    if let Some(link) = linked {
+                        let key = link.at(i).key();
+                        let owner = link.structure(&key).ok_or_else(|| unsupported(&n))?;
+                        let id = self.structure(&n, owner)?;
+                        self.bind(&key, Src::Function(id));
+                        items.push(Item::Inactive);
+                    } else {
+                        self.declare_struct(&n)?;
+                    }
+                }
                 K::TypeDeclaration
                 | K::RoleDeclaration
                 | K::ImplDeclaration
@@ -394,7 +407,7 @@ impl<'a> Compiler<'a> {
             }
         }
         self.link_conditions(root, linked.and(partition))?;
-        self.member_bodies(root, &aliases)?;
+        self.member_bodies(root, &aliases, linked)?;
         let mut fixed = 0;
         for (i, item) in items.into_iter().enumerate() {
             self.at = linked.map(|link| link.at(i));

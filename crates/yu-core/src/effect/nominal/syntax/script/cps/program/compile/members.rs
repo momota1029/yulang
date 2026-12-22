@@ -1,7 +1,7 @@
 //! §4.4 and §6.4. Use the declaration selected at a source occurrence.
 //! A method entry takes the receiver first. A keyed projection still
 //! takes a second, strict argument even when the body never uses it.
-use super::super::super::Selection;
+use super::super::super::{Link, Selection};
 use super::*;
 use crate::effect::nominal::syntax::script::attached::DebugPlan;
 use bindings::{Definition, Param};
@@ -27,7 +27,7 @@ impl Members {
     }
 }
 
-impl Compiler<'_> {
+impl<'a> Compiler<'a> {
     pub(super) fn declare_struct(&mut self, n: &Node) -> Check<()> {
         let name = identifier(n)?;
         let id = self.structure(n, &name)?;
@@ -167,13 +167,21 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    pub(super) fn member_bodies(&mut self, root: &Node, aliases: &[(&str, Node)]) -> Check<()> {
+    pub(super) fn member_bodies(
+        &mut self,
+        root: &Node,
+        aliases: &[(&str, Node)],
+        linked: Option<&'a Link>,
+    ) -> Check<()> {
         let facts = self.facts;
         let mut keys = Vec::new();
         let mut bodies = Vec::new();
         for (site, s) in &facts.selections {
             match s {
-                Selection::Key(key) if site.ancestors().last().as_ref() == Some(root) => {
+                Selection::Key(key)
+                    if site.ancestors().last().as_ref() == Some(root)
+                        || linked.is_some_and(|l| l.in_bundled_program(site)) =>
+                {
                     keys.push(key.as_str())
                 }
                 Selection::Method(body) => bodies.push(body),
@@ -208,7 +216,9 @@ impl Compiler<'_> {
         let mut pending = Vec::new();
         for body in bodies {
             if self.members.entries.contains_key(body)
-                || !operators.contains(body) && body.ancestors().last().as_ref() != Some(root)
+                || !operators.contains(body)
+                    && body.ancestors().last().as_ref() != Some(root)
+                    && !(linked.is_some() && facts.companions.contains_key(body))
             {
                 continue;
             }
@@ -259,8 +269,10 @@ impl Compiler<'_> {
         self.bind_dictionaries()?;
         self.bind_entry_aliases(aliases);
         for (id, params, body, ty) in pending {
+            self.at = linked.and_then(|l| facts.companions.get(body).map(|&i| l.at(i)));
             self.function(id, &params, body, None, ty, 0)?;
         }
+        self.at = None;
         Ok(())
     }
 

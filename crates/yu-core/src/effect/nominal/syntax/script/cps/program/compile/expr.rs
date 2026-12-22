@@ -299,7 +299,7 @@ impl Compiler<'_> {
         if let Some(at) = self.at
             && let Some((value, consumed)) = self.module_value(at, head, tails)?
         {
-            return self.tails(dst, value, &tails[consumed..], d);
+            return self.named_tails(dst, value, &tails[consumed..], d);
         }
         if let [field, args @ ..] = tails {
             let label = if field.kind() == K::FieldTail
@@ -445,6 +445,10 @@ impl Compiler<'_> {
             self.atom(head, d)?
         };
 
+        self.named_tails(dst, f, tails, d)
+    }
+
+    fn named_tails(&mut self, dst: u32, f: Src, tails: &[Node], d: usize) -> Check<Src> {
         // A bare empty named structure is already an instance. Keep
         // the constructor if an explicit record still needs evaluation.
         let f = if let Src::Function(id) = f

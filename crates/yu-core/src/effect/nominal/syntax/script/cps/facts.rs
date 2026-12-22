@@ -57,6 +57,7 @@ pub(in super::super) struct Facts {
     pub(super) replies: rustc_hash::FxHashSet<Node>,
     pub(super) jumps: rustc_hash::FxHashSet<Node>,
     pub(super) methods: FxHashMap<Node, MethodUses>,
+    pub(super) companions: FxHashMap<Node, usize>,
     pub(super) flow: bool,
     pub(super) control_names: bool,
     pub(super) custom_reads: rustc_hash::FxHashSet<Node>,
@@ -445,6 +446,13 @@ impl Capture {
         facts
             .methods
             .retain(|site, _| facts.selections.get(site) == Some(&Selection::Mixed));
+        if d.link.is_some_and(|link| link.nested_scopes()) {
+            for f in d.methods.values() {
+                if let Some(position) = f.position {
+                    facts.companions.insert(f.body.clone(), position);
+                }
+            }
+        }
         for f in d.globals.names.values().filter_map(Data::row_definition) {
             if let Some(scheme) = &f.scheme
                 && scheme.args.len() <= 64

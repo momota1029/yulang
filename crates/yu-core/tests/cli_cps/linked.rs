@@ -221,6 +221,32 @@ say "unreachable""#;
     assert_eq!(out, "(17, 3.0, 2.5)\n0.25\n");
 }
 
+// Use the same stack as the CLI when checking nested library calls
+// in an unoptimized build. Only the bytes cross the thread boundary.
+fn statistics_output(text: &'static str) -> String {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(move || {
+            let (out, result) = compare(text, None, 65536);
+            result.unwrap();
+            out
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn bundled_companions_use_their_defining_imports() {
+    let out = statistics_output(
+        r#"use std::stats::group::*
+my mean xs = -1.0
+my g = group_by ["b","a","b"] [5,6,1]
+say (g.levels,g.sizes,g.mean.values)"#,
+    );
+    assert_eq!(out, "([b, a], [2, 1], [3.0, 6.0])\n");
+}
+
 #[test]
 fn a_module_named_args_is_resolved_before_an_implicit_host() {
     let source = r#"mod args:
