@@ -1,0 +1,18 @@
+// Recover a probit intercept from 23 successes in 90 trials.
+use std::stats::dist::*
+use std::stats::matrix::*
+use std::stats::methods::*
+
+my residual b = 90.0*pnorm(0,1,b)-23.0
+my cost b = -23.0*log_pnorm(0,1,b)-67.0*log_snorm(0,1,b)
+my objective x = cost x[0]
+my probability x = pnorm 0 1 x[0]
+my zero = -5.0
+my start = [0.0]
+say: zero.uniroot residual 5
+say: zero.minimize_scalar cost 5
+my result = start.bfgs_numeric 80 1.0e-7 objective
+say (result.point, result.converged)
+if result.converged:
+    my information = result.point.hessian_at objective
+    say: result.point.delta_method 0.95 probability (inverse_spd information)

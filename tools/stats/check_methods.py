@@ -901,6 +901,31 @@ my y = [0,4,3,5,4,8,10,1,1,1,0,3]
 """
     batches.append((setup, checks))
 
+    checks = []
+    setup = """
+my a = 0.0
+my f x = x*x-2.0
+my x = [2.0,-1.0]
+my q v = v[0]*v[0]+2.0*v[1]*v[1]
+my g v = [2.0*v[0],4.0*v[1]]
+my fg v = (q v,g v)
+my cov = [[1.0,0.1],[0.1,0.5]]
+"""
+    compare("a", "derivative_at", "f")
+    compare("a", "derivative_step", "0.001 f")
+    compare("x", "gradient_at hessian_at", "q")
+    compare("x", "gradient_step hessian_step", "0.002 q")
+    compare("x", "jacobian_at", "g")
+    compare("x", "jacobian_step", "0.002 g")
+    compare("x", "delta_method", "0.9 q", "cov")
+    compare("x", "delta_covariance", "g", "cov")
+    compare("a", "solve_root golden_minimize", "100 1.0e-9 f", "2.0")
+    compare("a", "uniroot minimize_scalar maximize_scalar", "f", "2.0")
+    compare("x", "bfgs", "60 1.0e-7 q g")
+    compare("x", "bfgs_joint", "60 1.0e-7 fg")
+    compare("x", "bfgs_numeric", "60 1.0e-7 q")
+    batches.append((setup, checks))
+
     return batches
 
 

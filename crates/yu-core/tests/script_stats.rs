@@ -60,6 +60,8 @@ mod mixed;
 mod model_tests;
 #[path = "script_stats/normality.rs"]
 mod normality;
+#[path = "script_stats/optimize.rs"]
+mod optimize;
 #[path = "script_stats/origin.rs"]
 mod origin;
 #[path = "script_stats/panel.rs"]

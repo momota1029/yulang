@@ -1,0 +1,203 @@
+// Scalar brackets and unconstrained BFGS. Objectives and derivatives
+// are ordinary functions. A step budget is never a convergence test.
+use std::stats::calculus::*
+use std::stats::matrix::{*, difference, inner}
+use std::stats::numeric::*
+
+my controls(limit: int, tolerance: float) =
+    if limit < 1: builtin::abort "stats: empty iteration budget"
+    positive tolerance
+
+my interval lower upper =
+    check_values [lower,upper]
+    if not (lower < upper): builtin::abort "stats: empty optimization interval"
+
+my scalar f x =
+    my value = f x
+    if not finite value: builtin::abort "stats: nonfinite function value"
+    value
+
+my narrow lo hi tolerance =
+    my mid = interpolate_value lo hi 0.5
+    mid == lo or mid == hi or not (hi-lo > tolerance*(1.0+magnitude(mid)))
+
+my secant a b =
+    my x = magnitude a
+    my y = magnitude b
+    my t = if x > y: 1.0/(1.0+y/x) else: (x/y)/(1.0+x/y)
+    if t < 0.25 or t > 0.75: 0.5 else: t
+
+pub solve_root limit tolerance f (lower: float) (upper: float) =
+    my tol = controls limit tolerance
+    interval lower upper
+    my $lo = lower
+    my $hi = upper
+    my $a = scalar f lower
+    my $b = scalar f upper
+    if not ($a == 0.0 or $b == 0.0) and (($a < 0.0) == ($b < 0.0)):
+        builtin::abort "stats: root not bracketed"
+    my $iterations = 0
+    for i in 1..limit:
+        if $a == 0.0 or $b == 0.0 or narrow $lo $hi tol: last
+        my x = interpolate_value $lo $hi (secant $a $b)
+        my z = scalar f x
+        if ($a < 0.0) == (z < 0.0):
+            &lo = x
+            &a = z
+        else:
+            &hi = x
+            &b = z
+        &iterations = i
+    my left = not (magnitude($a) > magnitude($b))
+    {root:if left: $lo else: $hi, value:if left: $a else: $b,
+     lower:$lo, upper:$hi, iterations:$iterations,
+     converged:$a == 0.0 or $b == 0.0 or narrow $lo $hi tol}
+
+pub uniroot f lower upper = solve_root 128 1.0e-12 f lower upper
+
+my scalar_search (sign: float) limit tolerance f (lower: float) (upper: float) =
+    my tol = controls limit tolerance
+    interval lower upper
+    my ratio = 0.3819660112501051
+    my $lo = lower
+    my $hi = upper
+    my $a = sign*(scalar f lower)
+    my $b = sign*(scalar f upper)
+    my $x = interpolate_value lower upper ratio
+    my $y = interpolate_value upper lower ratio
+    my $u = sign*(scalar f $x)
+    my $v = sign*(scalar f $y)
+    my $iterations = 0
+    for i in 1..limit:
+        if narrow $lo $hi tol or not ($x < $y): last
+        if not ($u > $v):
+            &hi = $y
+            &b = $v
+            &y = $x
+            &v = $u
+            &x = interpolate_value $lo $hi ratio
+            &u = sign*(scalar f $x)
+        else:
+            &lo = $x
+            &a = $u
+            &x = $y
+            &u = $v
+            &y = interpolate_value $hi $lo ratio
+            &v = sign*(scalar f $y)
+        &iterations = i
+    my (left,fa) = if not ($a > $u): ($lo,$a) else: ($x,$u)
+    my (right,fb) = if not ($b > $v): ($hi,$b) else: ($y,$v)
+    {point:if not (fa > fb): left else: right, value:sign*(if not (fa > fb): fa else: fb),
+     lower:$lo, upper:$hi, iterations:$iterations, converged:narrow $lo $hi tol}
+
+pub golden_minimize limit tolerance f lower upper =
+    scalar_search 1.0 limit tolerance f lower upper
+
+pub minimize_scalar f lower upper = golden_minimize 128 1.0e-12 f lower upper
+pub maximize_scalar f lower upper = scalar_search (-1.0) 128 1.0e-12 f lower upper
+
+my empty: list (list float) = []
+
+my identity_matrix n =
+    my row a i =
+        my entry b j = b+[if i == j: 1.0 else: 0.0]
+        a+[(0..<n).fold [] entry]
+    (0..<n).fold empty row
+
+my largest(xs: list float) =
+    my step a x = if magnitude x > a: magnitude x else: a
+    xs.fold 0.0 step
+
+my correct_inverse h s y =
+    my curvature = inner s y
+    if not (curvature > 1.0e-12*largest(s)*largest(y)): h
+    else:
+        my n = builtin::length y
+        my u = matvec h y
+        my rho = 1.0/curvature
+        my weight = 1.0+rho*inner(y,u)
+        my row a i =
+            my entry b j =
+                if j < i: b+[a[j][i]]
+                else:
+                    my si = s[i]
+                    my sj = s[j]
+                    my delta = weight*si*sj - si*u[j] - u[i]*sj
+                    b+[h[i][j]+rho*delta]
+            a+[(0..<n).fold [] entry]
+        (0..<n).fold empty row
+
+my evaluate joint x =
+    my (value,g) = joint x
+    my width = same_length x g
+    {point:x, value:value, gradient:g}
+
+my valid state = finite state.value and state.gradient.fold true (\a x -> a and finite x)
+
+my move x step d =
+    my entry a i = a+[x[i]+step*d[i]]
+    (0..<(builtin::length x)).fold [] entry
+
+// Bracket a strong-Wolfe step. Bisection inside the bracket also handles
+// attempts that returned a non-finite function value or gradient.
+my search joint current d slope initial =
+    my $lo = 0.0
+    my $hi = 0.0
+    my $step = initial
+    my $next = current
+    my $found = false
+    for _ in 0..<50:
+        my x = move current.point $step d
+        my trial = evaluate joint x
+        my small = 1.0e-14*(1.0+magnitude(current.value))
+        my descent = 0.0001*$step*slope
+        my lower = not (trial.value-current.value > descent)
+        my close = not (magnitude(trial.value-current.value) > small) and -descent < small
+        if valid trial and (lower or close):
+            my change = inner trial.gradient d
+            if not (magnitude(change) > -0.9*slope):
+                &next = trial
+                &found = true
+                last
+            else if change < 0.0: &lo = $step
+            else: &hi = $step
+        else: &hi = $step
+        &step = if $hi == 0.0: 2.0*$step else: interpolate_value $lo $hi 0.5
+        if $step == $lo or $step == $hi: last
+    ($found,$next)
+
+pub bfgs_joint limit tolerance joint (initial: list float) =
+    my tol = controls limit tolerance
+    my p = builtin::length initial
+    if p == 0: builtin::abort "stats: empty optimization point"
+    check_values initial
+    my unit = identity_matrix p
+    my $h = unit
+    my $state = evaluate joint initial
+    if not valid $state: builtin::abort "stats: nonfinite initial objective or gradient"
+    my $iterations = 0
+    for i in 1..limit:
+        my s = $state
+        my g = s.gradient
+        my norm = largest g
+        if not (norm > tol): last
+        my candidate = (matvec $h g).map: \v -> -v
+        my restart = not (inner(g,candidate) < 0.0)
+        if restart: &h = unit
+        my d = if restart: g.map (\v -> -v) else: candidate
+        my step = if (i == 1 or restart) and norm > 1.0: 1.0/norm else: 1.0
+        my (found,next) = search joint s d (inner g d) step
+        if not found: last
+        &h = correct_inverse $h (difference next.point s.point) (difference next.gradient g)
+        &state = next
+        &iterations = i
+    my result = $state
+    my norm = largest result.gradient
+    {point:result.point, value:result.value, gradient:result.gradient, gradient_norm:norm,
+     inverse_hessian:$h, iterations:$iterations, converged:not (norm > tol)}
+
+pub bfgs limit tolerance f gradient initial =
+    bfgs_joint limit tolerance (\x -> (f x,gradient x)) initial
+
+pub bfgs_numeric limit tolerance f initial =
+    bfgs limit tolerance f (gradient_at f) initial

@@ -1,0 +1,125 @@
+// Centered differences at two step sizes, followed by Richardson
+// extrapolation. All evaluation points must lie in the function's domain.
+use std::stats::dist::*
+use std::stats::matrix::{*, inner}
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+use std::stats::report::{*, confidence_tail}
+
+my empty: list (list float) = []
+
+my step_at(step: float, x: float) =
+    my size = magnitude x
+    my h = positive(step)*(if size > 1.0: size else: 1.0)
+    my lo = x-h
+    my hi = x+h
+    if not (finite lo and finite hi and lo < x and hi > x and finite(hi-lo)):
+        builtin::abort "stats: unusable differentiation step"
+    (lo,hi)
+
+my extrapolate(large: float, small: float) =
+    my estimate = small+(small-large)/3.0
+    if not finite estimate: builtin::abort "stats: nonfinite numerical derivative"
+    estimate
+
+pub derivative_step step f (x: float) =
+    my slope h =
+        my (lo,hi) = step_at h x
+        (f(hi)-f(lo))/(hi-lo)
+    extrapolate (slope step) (slope (0.5*step))
+
+pub derivative_at f x = derivative_step (1.0/1024.0) f x
+
+my dimension(x: list float) =
+    my p = builtin::length x
+    if p < 1: builtin::abort "stats: empty differentiation point"
+    check_values x
+    p
+
+my changed (xs: list float) i x =
+    my $ys = xs
+    &ys[i] = x
+    $ys
+
+pub gradient_step step f (x: list float) =
+    my p = dimension x
+    my partial out j =
+        my along v = f (changed x j v)
+        out+[derivative_step step along x[j]]
+    (0..<p).fold [] partial
+
+pub gradient_at f x = gradient_step (1.0/1024.0) f x
+
+pub jacobian_step step f (x: list float) =
+    my p = dimension x
+    my y = f x
+    my q = dimension y
+    my column out j =
+        my slope h =
+            my (lo,hi) = step_at h x[j]
+            my a = f (changed x j lo)
+            my b = f (changed x j hi)
+            my left = same_length a y
+            my right = same_length b y
+            (0..<q).fold []: \s i -> s+[(b[i]-a[i])/(hi-lo)]
+        my coarse = slope step
+        my fine = slope: 0.5*step
+        my entry a i = a+[extrapolate coarse[i] fine[i]]
+        out+[(0..<q).fold [] entry]
+    transpose: (0..<p).fold empty column
+
+pub jacobian_at f x = jacobian_step (1.0/1024.0) f x
+
+my curvature f (x: list float) value i j step =
+    my (lo,hi) = step_at step x[i]
+    my a = changed x i lo
+    my b = changed x i hi
+    if i == j:
+        my up = (f(b)-value)/(hi-x[i])
+        my down = (value-f(a))/(x[i]-lo)
+        2.0*(up-down)/(hi-lo)
+    else:
+        my (lower,upper) = step_at step x[j]
+        my slope v = (f(changed v j upper)-f(changed v j lower))/(upper-lower)
+        (slope(b)-slope(a))/(hi-lo)
+
+pub hessian_step step f (x: list float) =
+    my p = dimension x
+    my value = f x
+    if not finite value: builtin::abort "stats: nonfinite central value"
+    my row out i =
+        my entry a j =
+            if j < i: a+[out[j][i]]
+            else:
+                my diff = curvature f x value i j
+                a+[extrapolate (diff step) (diff (0.5*step))]
+        out+[(0..<p).fold [] entry]
+    (0..<p).fold empty row
+
+pub hessian_at f x = hessian_step (1.0/256.0) f x
+
+my validate_covariance x matrix =
+    my (n,p) = matrix_dimensions matrix
+    if not (n == p and p == builtin::length x): builtin::abort "stats: wrong covariance shape"
+    for i in 0..<n:
+        if matrix[i][i] < 0.0: builtin::abort "stats: negative variance"
+        for j in 0..<i:
+            my u = matrix[i][j]
+            my v = matrix[j][i]
+            if magnitude(u-v) > 1.0e-11*(magnitude(u)+magnitude(v)):
+                builtin::abort "stats: asymmetric covariance"
+
+pub delta_method level f x matrix =
+    validate_covariance x matrix
+    my estimate = f x
+    my g = gradient_at f x
+    my error = root: inner g (matvec matrix g)
+    my width = -qnorm(0,1,confidence_tail level)*error
+    check_values [estimate,error,estimate-width,estimate+width]
+    {estimate:estimate, gradient:g, stderr:error, lower:estimate-width, upper:estimate+width}
+
+pub delta_covariance f x matrix =
+    validate_covariance x matrix
+    my jacobian = jacobian_at f x
+    my cov = matmul (matmul jacobian matrix) (transpose jacobian)
+    {estimate:f x, jacobian:jacobian, vcov:cov}

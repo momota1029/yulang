@@ -6,6 +6,7 @@ use std::stats::anova::*
 use std::stats::arima::*
 use std::stats::bayes::*
 use std::stats::bayes_lm::*
+use std::stats::calculus::*
 use std::stats::causal::*
 use std::stats::classification::*
 use std::stats::cluster::*
@@ -39,6 +40,7 @@ use std::stats::model::*
 use std::stats::model_tests::*
 use std::stats::multivariate::*
 use std::stats::normality::*
+use std::stats::optimize::*
 use std::stats::origin::*
 use std::stats::panel::*
 use std::stats::partitions::*
@@ -978,3 +980,29 @@ pub role PanelAnalysis 'data:
     pub data.two_way_fixed_effects ids periods y = two_way_fixed_effects ids periods data y
 
 impl PanelAnalysis 'data
+
+pub role NumericalDifferentiation 'point:
+    pub point.derivative_at f = derivative_at f point
+    pub point.derivative_step step f = derivative_step step f point
+    pub point.gradient_at f = gradient_at f point
+    pub point.gradient_step step f = gradient_step step f point
+    pub point.jacobian_at f = jacobian_at f point
+    pub point.jacobian_step step f = jacobian_step step f point
+    pub point.hessian_at f = hessian_at f point
+    pub point.hessian_step step f = hessian_step step f point
+    pub point.delta_method level f matrix = delta_method level f point matrix
+    pub point.delta_covariance f matrix = delta_covariance f point matrix
+
+impl NumericalDifferentiation 'point
+
+pub role NumericalOptimization 'start:
+    pub start.solve_root limit tol f upper = solve_root limit tol f start upper
+    pub start.uniroot f upper = uniroot f start upper
+    pub start.golden_minimize limit tol f upper = golden_minimize limit tol f start upper
+    pub start.minimize_scalar f upper = minimize_scalar f start upper
+    pub start.maximize_scalar f upper = maximize_scalar f start upper
+    pub start.bfgs_joint limit tol joint = bfgs_joint limit tol joint start
+    pub start.bfgs limit tol f gradient = bfgs limit tol f gradient start
+    pub start.bfgs_numeric limit tol f = bfgs_numeric limit tol f start
+
+impl NumericalOptimization 'start

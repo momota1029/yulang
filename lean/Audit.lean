@@ -3006,6 +3006,14 @@ run_cmd do
 #print axioms Yulang.Statistics.Panel.twoWayClusters
 #print axioms Yulang.Statistics.Panel.degrees
 #print axioms Yulang.Statistics.Panel.edges
+#print axioms Yulang.Statistics.Optimization.bracket
+#print axioms Yulang.Statistics.Optimization.centralLinear
+#print axioms Yulang.Statistics.Optimization.centralQuadratic
+#print axioms Yulang.Statistics.Optimization.mixed
+#print axioms Yulang.Statistics.Optimization.extrapolate
+#print axioms Yulang.Statistics.Optimization.variance
+#print axioms Yulang.Statistics.Optimization.symmetric
+#print axioms Yulang.Statistics.Optimization.secant
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

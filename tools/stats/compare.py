@@ -54,6 +54,7 @@ from check_mixed import mixed_models
 from check_model_tests import break_tests, statsmodels_model_tests
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_normality import log_gaussian, normality, normality_grid
+from check_optimize import bfgs_checks, derivative_checks, r_optimizer
 from check_origin import r_origin, regression_origin
 from check_panel import linearmodels_panel, panel_indicators, statsmodels_panel
 from check_plot_data import distribution_graphics, r_bandwidth
@@ -119,10 +120,13 @@ def main():
     regression_origin(suite)
     unit_root_checks(suite)
     break_tests(suite)
+    derivative_checks(suite)
     panel_indicators(suite)
+    bfgs_checks(suite)
     if args.r:
         r_bandwidth(suite)
         r_splines(suite)
+        r_optimizer(suite)
         r_origin(suite)
     if args.linearmodels:
         linearmodels_iv(suite)
