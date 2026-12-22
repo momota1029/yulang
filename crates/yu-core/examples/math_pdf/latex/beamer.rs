@@ -2,6 +2,7 @@
 //! equations, panels and the label index shared with the article writer.
 mod exclusion;
 mod layout;
+mod placed;
 use super::{Paper, Span, Tex, panels, take_text};
 use exclusion::Rect;
 pub(super) use layout::Layout;
@@ -18,6 +19,10 @@ pub(super) fn assemble(
         }
         let (frame, rest) = split(tail, "slide-end")?;
         let (mut title, body) = split(frame, "slide-title-end")?;
+        let placed_title = title.first().and_then(|s| match s.lines {
+            [line] if s.stock.is_some() && line.em > 0. => Some(line),
+            _ => None,
+        });
         if title.first().is_some_and(|p| p.kind == "paragraph") {
             title = &title[1..];
         }
@@ -51,7 +56,7 @@ pub(super) fn assemble(
         } else {
             body
         };
-        render_frame(paper, body, layout)?;
+        render_frame(paper, body, layout, placed_title, heading.trim().is_empty())?;
         paper.body.push_str("\\null\n\\end{frame}\n");
         spans = rest;
     }
@@ -69,10 +74,33 @@ fn split<'a, 's>(
     Ok((&spans[..i], &spans[i + 1..]))
 }
 
-fn render_frame(paper: &mut Paper, spans: &[Span], layout: Layout) -> Result<(), String> {
+fn render_frame(
+    paper: &mut Paper,
+    spans: &[Span],
+    layout: Layout,
+    title: Option<&super::SlideLine>,
+    empty_heading: bool,
+) -> Result<(), String> {
     let mut positions = Vec::new();
     let mut flow = String::new();
     let mut layers = String::new();
+    let mut running = String::new();
+    if let Some(spec) = spans
+        .iter()
+        .filter(|s| s.kind == "statement-end" && s.family == "layout")
+        .find_map(|s| s.name.strip_prefix("slide-fill "))
+    {
+        let mut sheet = yu_core::typeset::pdf::mixed::Paragraph::default();
+        sheet.set_slide_background(spec)?;
+        let (width, height) = layout.sheet();
+        for (w, h, [r, g, b]) in sheet.slide_background(width, height) {
+            writeln!(paper.body, r"\yuPaint{{{w:.5}}}{{{h:.5}}}{{{r},{g},{b}}}").unwrap();
+        }
+    }
+    if let Some(line) = title {
+        let em = line.em * (72.27 / 72.);
+        writeln!(paper.body, r"\yuAt{{{:.3}}}{{{:.3}}}{{{:.3}}}{{l}}{{{em:.3}}}{{\yuStock\color[RGB]{{51,51,179}}\insertframetitle}}",line.x,line.baseline,line.width.max(0.01)).unwrap();
+    }
     // Exclusions always describe the completed frame. Only append new
     // flow paragraphs and independent text blocks on successive overlays.
     let mut placed = false;
@@ -100,6 +128,7 @@ fn render_frame(paper: &mut Paper, spans: &[Span], layout: Layout) -> Result<(),
             &mut positions,
             &mut text,
             &mut objects,
+            (i > 0).then_some(&mut running),
             layout,
         )?;
         if text.is_empty() && objects.is_empty() && stage.len() != spans.len() {
@@ -112,6 +141,19 @@ fn render_frame(paper: &mut Paper, spans: &[Span], layout: Layout) -> Result<(),
         }
         start = end + 1;
     }
+    let mut layout = layout;
+    // A font-free export has panel coordinates but no measured body rows.
+    // Respect the head band supplied by the imported frame in this case.
+    let inset = spans.iter().filter_map(Span::slide_tag).find_map(|tag| {
+        let mut f = tag.split_once(" flow ")?.1.split_ascii_whitespace();
+        let first = f.next()?;
+        let top = if first == "width" { f.nth(1)? } else { first };
+        let top = top.parse::<u32>().ok()?.div_ceil(1000);
+        (top > u32::from(layout.top) && top < u32::from(layout.page_height)).then_some(top as u16)
+    });
+    if let Some(top) = inset {
+        layout.top = top;
+    }
     writeln!(
         paper.body,
         "\\begin{{textblock*}}{{{}bp}}({}bp,{}bp)",
@@ -120,11 +162,21 @@ fn render_frame(paper: &mut Paper, spans: &[Span], layout: Layout) -> Result<(),
         layout.top
     )
     .unwrap();
+    if let Some(top) = inset {
+        writeln!(paper.body, r"\def\yuInset{{{top}bp}}").unwrap();
+    }
     exclusion::windows(&positions, &mut paper.body, layout);
-    paper.body.push_str("\\yuStart\n");
+    paper
+        .body
+        .push_str(if title.is_some() || (inset.is_some() && empty_heading) {
+            "\\yuFont\\setbox\\yuStack=\\vbox{}\n"
+        } else {
+            "\\yuStart\n"
+        });
     paper.body.push_str(&flow);
     paper.body.push_str("\\yuFinish\n\\end{textblock*}\n");
     paper.body.push_str(&layers);
+    paper.body.push_str(&running);
     Ok(())
 }
 
@@ -142,6 +194,7 @@ fn render_step(
     positions: &mut Vec<Rect>,
     flow: &mut String,
     layers: &mut String,
+    mut running: Option<&mut String>,
     layout: Layout,
 ) -> Result<(), String> {
     while !spans.is_empty() {
@@ -149,12 +202,53 @@ fn render_step(
             .iter()
             .position(|s| s.kind == "place-start")
             .unwrap_or(spans.len());
-        paragraphs(paper, &spans[..i], flow)?;
+        let mut body = &spans[..i];
+        let background = body.last().is_some_and(|s| {
+            s.family == "layout" && s.kind == "statement-end" && s.name.starts_with("slide-fill ")
+        });
+        while let Some(first) = body.first() {
+            if first.kind == "statement-end"
+                && first.family == "layout"
+                && (first.name.starts_with("slide-fill ") || first.name.starts_with("beamer-v1 "))
+            {
+                body = &body[1..];
+                continue;
+            }
+            let n = body
+                .iter()
+                .skip(1)
+                .position(|s| matches!(s.kind, "paragraph" | "display"))
+                .map_or(body.len(), |k| k + 1);
+            if first.slide_tag().is_some() && placed::write(paper, &body[..n], None, layers)? {
+                body = &body[n..];
+            } else {
+                let next = body[1..]
+                    .iter()
+                    .position(|s| s.slide_tag().is_some())
+                    .map_or(body.len(), |k| k + 1);
+                paragraphs(paper, &body[..next], flow)?;
+                body = &body[next..];
+            }
+        }
         let Some((start, rest)) = spans[i..].split_first() else {
             break;
         };
         let rect = Rect::read(&start.text, layout)?;
         let (content, rest) = split(rest, "place-end")?;
+        let strip = content
+            .first()
+            .and_then(Span::slide_tag)
+            .is_some_and(|s| s.contains(" strip "));
+        let out = if strip {
+            running.as_deref_mut().unwrap_or(&mut *layers)
+        } else {
+            &mut *layers
+        };
+        if placed::write(paper, content, Some(rect), out)? {
+            positions.push(rect);
+            spans = rest;
+            continue;
+        }
         let Rect {
             x,
             y,
@@ -179,6 +273,15 @@ fn render_step(
             writeln!(layers, r"\vbox to {height}bp{{\vss\hbox to {width}bp{{\hss\includegraphics[width={width}bp,height={height}bp,keepaspectratio]{{{name}}}\hss}}\vss}}%").unwrap();
         } else if content.iter().any(|s| s.kind == "slide-image") {
             return Err("image requires its own placed rectangle".into());
+        } else if let [panel] = content
+            && background
+            && x == 0
+            && y == 0
+            && panel.kind == "drawing"
+            && let Some(unit) = panel.slide_size.filter(|v| (1..=72).contains(v))
+        {
+            let graphics = panels::render_with_unit(panel.kind, &panel.text, Some(unit))?;
+            writeln!(layers, r"\nointerlineskip\hbox{{{graphics}}}").unwrap();
         } else if let [panel] = content
             && matches!(panel.kind, "drawing" | "sketch" | "grid")
         {
@@ -272,7 +375,7 @@ fn block(paper: &mut Paper, spans: &[Span]) -> Tex {
     Ok(paper.body.split_off(start))
 }
 
-pub(super) fn preamble(ja: bool, engine: &str, layout: Layout) -> String {
+pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, positioned: bool) -> String {
     let fonts = if ja {
         r"\usepackage{lmodern}
 \usepackage{xeCJK}
@@ -285,10 +388,18 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout) -> String {
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}"
     };
+    let placed = if !positioned {
+        ""
+    } else if ja {
+        include_str!("beamer/placed.tex")
+    } else {
+        r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily"
+    };
     format!(
-        "% !TeX program = {engine}\n{}\n{fonts}\n{}",
+        "% !TeX program = {engine}\n{}\n{fonts}\n{}\n{placed}\n{}\n",
         layout.setup(),
-        include_str!("beamer/layout.tex")
+        include_str!("beamer/layout.tex"),
+        layout.math_setup(ja)
     )
 }
 

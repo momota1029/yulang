@@ -15,6 +15,7 @@ pub(super) fn escape(text: &str) -> Tex {
             '\u{2009}' => out.push_str(r"\,"),
             '□' => out.push_str(r"\ensuremath{\square}"),
             '■' => out.push_str(r"\ensuremath{\blacksquare}"),
+            '▶' => out.push_str(r"\ensuremath{\blacktriangleright}"),
             // A flattened table uses a box-drawing separator. Latin
             // Modern lacks U+2502, including under XeLaTeX.
             '│' => out.push_str(r"\makebox[1em]{\rule[-.2em]{.04em}{1em}}"),

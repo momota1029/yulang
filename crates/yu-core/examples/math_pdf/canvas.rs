@@ -121,6 +121,13 @@ fn glyphs(dst: &mut Vec<Item>, at: Point, run: &[KrillaGlyph], face: usize, size
 }
 
 impl Page for Sheets<'_> {
+    fn slide_line(&mut self, paragraph: usize, line: yu_core::typeset::pdf::mixed::SlideLine) {
+        self.print
+            .slide_lines
+            .entry(paragraph)
+            .or_default()
+            .push(line);
+    }
     fn rotate_row(&mut self, at: Point, angle: f32) {
         self.print.rotate_row(at, angle);
         self.items.push(Item::Turn(-5, at.x, at.y, angle));

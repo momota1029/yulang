@@ -28,13 +28,14 @@ pub(crate) fn latex(entry: &Path, files: &HashMap<PathBuf, Arc<str>>) -> Result<
             }
         })?;
 
-    print(script, entry, files)
+    print(script, entry, files, &[])
 }
 
 pub(super) fn print(
     script: &Script,
     entry: &Path,
     files: &HashMap<PathBuf, Arc<str>>,
+    slides: &[latex::Placed<'_>],
 ) -> Result<String, Problem> {
     // Keep say output separate. The suggested name is visible to the writer,
     // but a returned path never authorizes a file write here.
@@ -77,7 +78,12 @@ pub(super) fn print(
     let source = commands
         .strip_prefix("latex\n")
         .ok_or_else(|| "expected LaTeX source".to_owned())?;
-    latex::export(source).map_err(|e| Problem::Message(format!("LaTeX: {e}")))
+    if slides.is_empty() {
+        latex::export(source)
+    } else {
+        latex::placed(source, slides)
+    }
+    .map_err(|e| Problem::Message(format!("LaTeX: {e}")))
 }
 
 #[cfg(test)]

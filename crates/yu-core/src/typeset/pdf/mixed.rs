@@ -38,7 +38,7 @@ mod grid;
 mod list;
 pub use glue::{Flex, Glue};
 pub(super) mod output;
-pub use output::{BookTarget, DiagramPath, Page};
+pub use output::{BookTarget, DiagramPath, Page, SlideLayer, SlideLine};
 mod deferred;
 mod outline;
 pub use deferred::{Deferred, Labels};
@@ -1091,6 +1091,75 @@ pub fn layout_book_deferred<T: BookTarget>(
                     origin + ((g.position(i) - start) as f32 + inset + extra) * geo.scale
                 };
                 let edge = Point::from_xy(origin + row_width as f32 * geo.scale, y);
+                if let Some(format) = p.slide_format
+                    && p.slide.as_ref().is_some_and(|s| s.step == step)
+                    && !row.glyphs.is_empty()
+                {
+                    let left = x(row.glyphs.start);
+                    // Preserve the beginning of a phrase after compressed
+                    // punctuation as well as math, text and list boundaries.
+                    let anchors = (row.glyphs.start + 1..end)
+                        .filter(|&i| {
+                            if runs.owners[i] != runs.owners[i - 1] {
+                                return true;
+                            }
+                            let before = &g.items[i - 1];
+                            let here = &g.items[i];
+                            let at = here.text_range.start;
+                            let j = p.references.partition_point(|(range, _)| range.end < at);
+                            if p.references
+                                .get(j)
+                                .is_some_and(|(r, _)| r.start == at || r.end == at)
+                            {
+                                return true;
+                            }
+                            before.text_range.end == here.text_range.start
+                                && (before.x_advance - 1.).abs() > 0.002
+                                && p.text
+                                    .get(before.text_range.clone())
+                                    .and_then(|s| s.chars().last())
+                                    .is_some_and(|c| !spacing::is_letter(c))
+                                && p.text
+                                    .get(here.text_range.clone())
+                                    .and_then(|s| s.chars().next())
+                                    .is_some_and(spacing::is_letter)
+                        })
+                        .map(|i| (g.items[i].text_range.start, x(i) - left))
+                        .collect();
+                    canvas.slide_line(
+                        row.paragraph,
+                        SlideLine {
+                            x: left,
+                            baseline: y,
+                            width: x(end) - left,
+                            start: g.items[row.glyphs.start].text_range.start,
+                            end: g.items[end - 1].text_range.end,
+                            em: p.composition.quad,
+                            display: p.display_math.then_some([
+                                origin,
+                                y - row.up as f32 * 0.001,
+                                row_width as f32 * geo.scale,
+                            ]),
+                            anchors,
+                            references: if row.glyphs.start == 0 {
+                                p.references.iter().map(|(r, _)| r.clone()).collect()
+                            } else {
+                                Vec::new()
+                            },
+                            inline_cuts: if row.glyphs.start == 0 {
+                                p.inline_cuts.iter().map(|s| s.byte).collect()
+                            } else {
+                                Vec::new()
+                            },
+                            layer: if row.glyphs.start == 0 {
+                                p.slide_layer(layers.get(&row.paragraph))
+                            } else {
+                                None
+                            },
+                            marker_raise: format.marker_raise(),
+                        },
+                    );
+                }
                 p.composition
                     .draw_lines(canvas, row, runs, x, edge, s.size)?;
                 // Source mapping and paint use exactly the same row origins.

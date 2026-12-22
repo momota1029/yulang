@@ -75,20 +75,30 @@ impl Paragraph {
         width: f32,
         height: f32,
     ) -> Result<(), Error> {
-        if let Some(color) = self.slide_fill {
-            canvas.rule(0., 0., width, height, color)?;
-        }
-        if let Some(stripe) = &self.slide_stripe {
-            let h = (stripe.height as f32 / 1000.).min(height);
-            canvas.rule(0., 0., width, h, stripe.track)?;
-            if let Some((frame, total, color)) = stripe.progress
-                && frame > 0
-            {
-                let done = f64::from(frame) / f64::from(total.get());
-                canvas.rule(0., 0., width * done as f32, h, color)?;
-            }
+        for (w, h, ink) in self.slide_background(width, height) {
+            canvas.rule(0., 0., w, h, ink)?;
         }
         Ok(())
+    }
+
+    /// Top-left rectangles, back to front. PDF and editable exports share
+    /// the same checked strip height and fractional progress width.
+    pub fn slide_background(
+        &self,
+        width: f32,
+        height: f32,
+    ) -> impl Iterator<Item = (f32, f32, [u8; 3])> {
+        let sheet = self.slide_fill.map(|ink| (width, height, ink));
+        let track = self
+            .slide_stripe
+            .as_ref()
+            .map(|s| (width, (s.height as f32 / 1000.).min(height), s.track));
+        let progress = self.slide_stripe.as_ref().and_then(|s| {
+            let (frame, total, ink) = s.progress?;
+            let fraction = f64::from(frame) / f64::from(total.get());
+            (frame > 0).then_some((width * fraction as f32, track?.1, ink))
+        });
+        [sheet, track, progress].into_iter().flatten()
     }
 }
 

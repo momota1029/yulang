@@ -93,7 +93,19 @@ impl Renderer<'_> {
                 // An equation inside a statement belongs to that item. Its
                 // label is not a top-level declaration in the generated draft.
                 let nested = f.kind == "equation";
-                if nested
+                let mut id = String::new();
+                if nested && self.presentation {
+                    let (label, body) = super::slides::equation_label(f.inner);
+                    f.inner = body;
+                    if let Some((_, anchor)) = self.slide_equations.get(&self.offset(f.raw)) {
+                        id = format!(":{anchor}");
+                    }
+                    if let Some(key) = label
+                        && self.labels.get(key).is_none_or(Option::is_none)
+                    {
+                        self.review.insert("unresolved label");
+                    }
+                } else if nested
                     && let Some((_, body)) = f
                         .inner
                         .trim_start()
@@ -103,12 +115,16 @@ impl Renderer<'_> {
                     self.review.insert("unresolved label");
                     f.inner = body;
                 }
-                let result = self.catalog.translate(f.inner);
+                let result = if nested && self.presentation {
+                    self.catalog.equation(f.inner)
+                } else {
+                    self.catalog.translate(f.inner)
+                };
                 let separate = nested && result.is_ok();
                 if separate {
                     out.push_str("\n\n");
                 }
-                self.write_formula(out, f, result, "");
+                self.write_formula(out, f, result, &id);
                 if separate {
                     out.push_str("\n\n");
                 }
@@ -190,6 +206,10 @@ impl Renderer<'_> {
                         let call = if page {
                             self.page_links = true;
                             "tex_page_ref"
+                        } else if id.starts_with("texeq") && command == "eqref" {
+                            "tex_eq_paren"
+                        } else if id.starts_with("texeq") && command == "ref" {
+                            "tex_eq_number"
                         } else {
                             "ref"
                         };

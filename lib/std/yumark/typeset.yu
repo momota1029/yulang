@@ -2659,14 +2659,23 @@ my latex_header metadata =
         print_job::line ""
         print_job::line "|beamer-169"
         print_job::line: "|" + metadata
+my slide_ink kind =
+    my formula = kind == "inline" or kind == "display"
+    my link = kind == "ref" or kind == "auto-ref" or kind == "prefix-ref" or kind == "page"
+    kind == "text" or formula or link or kind == "citation"
 my latex_rows(doc: rows, metadata: str) =
     my $js = false
     for part in doc.items:
         if not (part.kind == "enter" or part.kind == "leave"):
-            if not(metadata == "") and (part.kind == "paragraph" or part.kind == "display"):
+            if not(metadata == "") and (part.kind == "paragraph" or part.kind == "display" or part.kind == "drawing"):
                 print_job::line "slide-size 0 "
                 print_job::line ""
                 print_job::line: "|" + part.font.size.show
+            if not(metadata == "") and slide_ink part.kind:
+                my c = part.font.ink
+                print_job::line: "slide-style " + part.font.size.show + " "
+                print_job::line ""
+                print_job::line: "|" + at c.red c.green c.blue
             my t = part.target
             if part.kind == "paper":
                 my (found,prefix,_) = builtin::str_partition t.name "js-v1 "

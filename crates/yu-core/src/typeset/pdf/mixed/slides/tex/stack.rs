@@ -2,7 +2,7 @@
 //! actual styled paragraphs before drawing the panels. Keep a separate
 //! cursor in each column and rejoin them for source tags and closing bars.
 use super::super::super::{
-    Book, Data, DiagramPath, Error, Geometry, Page, Paragraph, Point, Row, Shaper, runs,
+    Book, Data, DiagramPath, Error, Geometry, Page, Paragraph, Point, Row, Shaper, SlideLayer, runs,
 };
 use super::super::Flow;
 use std::num::NonZeroU32;
@@ -416,24 +416,77 @@ pub(in super::super::super) fn paint(
         if p.slide.as_ref().is_none_or(|s| s.step > step) {
             continue;
         }
-        let Some(f) = p.slide_format else {
-            continue;
-        };
-        let Some(layer) = f.layer else {
-            continue;
-        };
-        let [x, y, w, h] = guides
-            .get(&r.paragraph)
-            .map_or([layer.x, layer.y, layer.width, layer.height], |v| {
-                v.map(|n| n as f32 * 0.001)
-            });
+        if let Some(layer) = p.slide_layer(guides.get(&r.paragraph)) {
+            layer.paint(canvas)?;
+        }
+    }
+    Ok(())
+}
+
+impl Paragraph {
+    pub(in super::super::super) fn slide_layer(
+        &self,
+        guide: Option<&[u32; 4]>,
+    ) -> Option<SlideLayer> {
+        let f = self.slide_format?;
+        let layer = f.layer?;
+        let [x, y, w, h] = guide.map_or([layer.x, layer.y, layer.width, layer.height], |v| {
+            v.map(|n| n as f32 * 0.001)
+        });
         let rounded = f
             .flow
             .and_then(|s| s.rounded.map(|block| (s.side == 'h', block)));
-        if f.zone.boxed() || rounded.is_some() {
-            let radius = (if rounded.is_some() { 4.0f32 } else { 1.9925f32 })
-                .min(h * 0.5)
-                .min(w * 0.5);
+        let radius = |r: f32| r.min(h * 0.5).min(w * 0.5);
+        let (width, ink, radii, transition) = match rounded {
+            Some((true, block)) => (w, block.upper, [radius(4.), 0.], Some(block.lower)),
+            Some((false, block)) => (w, block.lower, [0., radius(4.)], None),
+            None if f.zone.boxed() => (w, [35, 56, 77], [radius(1.9925); 2], None),
+            None if f.zone == Recall => (1.4944, [154, 168, 182], [0.; 2], None),
+            None => (1.9925, [92, 203, 192], [0.; 2], None),
+        };
+        Some(SlideLayer {
+            x,
+            y,
+            width,
+            height: h,
+            ink,
+            radii,
+            transition,
+        })
+    }
+}
+
+impl SlideLayer {
+    /// Shared by native rendering and editable slide exports.
+    pub fn bands(&self) -> impl Iterator<Item = (f32, f32, [u8; 3])> + '_ {
+        const STEPS: usize = 16;
+        let dy = 2.491 / STEPS as f32;
+        self.transition.into_iter().flat_map(move |lower| {
+            (0..STEPS).map(move |i| {
+                let c = std::array::from_fn(|j| {
+                    let a = f32::from(self.ink[j]);
+                    let b = f32::from(lower[j]);
+                    (a + (b - a) * (i as f32 + 0.5) / STEPS as f32).round() as u8
+                });
+                (self.y + self.height + i as f32 * dy - 0.02, dy + 0.04, c)
+            })
+        })
+    }
+    fn paint(&self, canvas: &mut dyn Page) -> Result<(), Error> {
+        let Self {
+            x,
+            y,
+            width: w,
+            height: h,
+            ink: fill,
+            radii,
+            ..
+        } = *self;
+        for (top, height, c) in self.bands() {
+            canvas.rule(x, top, w, height, c)?;
+        }
+        let radius = radii[0].max(radii[1]);
+        if radius > 0. {
             let mut points = vec![];
             for (j, (a, b)) in [
                 (w - radius, radius),
@@ -444,7 +497,7 @@ pub(in super::super::super) fn paint(
             .into_iter()
             .enumerate()
             {
-                if rounded.is_some_and(|(upper, _)| upper != matches!(j, 0 | 3)) {
+                if radii[usize::from(matches!(j, 1 | 2))] == 0. {
                     points.push([
                         if j < 2 { w } else { 0. },
                         if matches!(j, 0 | 3) { 0. } else { h },
@@ -456,26 +509,6 @@ pub(in super::super::super) fn paint(
                     points.push([a + radius * theta.cos(), b + radius * theta.sin()]);
                 }
             }
-            let fill = if let Some((upper, block)) = rounded {
-                if upper {
-                    // The Beamer transition is a short vertical shading.
-                    const STEPS: usize = 16;
-                    let dy = 2.491 / STEPS as f32;
-                    for i in 0..STEPS {
-                        let c = std::array::from_fn(|j| {
-                            let a = f32::from(block.upper[j]);
-                            let b = f32::from(block.lower[j]);
-                            (a + (b - a) * (i as f32 + 0.5) / STEPS as f32).round() as u8
-                        });
-                        canvas.rule(x, y + h + i as f32 * dy - 0.02, w, dy + 0.04, c)?;
-                    }
-                    block.upper
-                } else {
-                    block.lower
-                }
-            } else {
-                [35, 56, 77]
-            };
             canvas.diagram_path(
                 Point::from_xy(x, y),
                 &DiagramPath {
@@ -488,13 +521,8 @@ pub(in super::super::super) fn paint(
                 },
             )?;
         } else {
-            let (width, color) = if f.zone == Recall {
-                (1.4944, [154, 168, 182])
-            } else {
-                (1.9925, [92, 203, 192])
-            };
-            canvas.rule(x, y, width, h, color)?;
+            canvas.rule(x, y, w, h, fill)?;
         }
+        Ok(())
     }
-    Ok(())
 }

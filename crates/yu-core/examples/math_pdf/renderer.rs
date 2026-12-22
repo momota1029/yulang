@@ -31,12 +31,21 @@ impl Preview {
         &self,
         entry: &std::path::Path,
         files: &std::collections::HashMap<std::path::PathBuf, std::sync::Arc<str>>,
+        proof: &Proof,
     ) -> Result<String, Problem> {
         let script = self
             .compiler
             .last_compiled()
             .ok_or("missing manuscript program".to_owned())?;
-        export::print(script, entry, files)
+        let lines = &proof.edition.pages.slide_lines;
+        let tags: Vec<_> = proof
+            .edition
+            .scene
+            .slide_tags
+            .iter()
+            .map(|(id, tag)| (tag.as_ref(), lines.get(id).map_or(&[][..], Vec::as_slice)))
+            .collect();
+        export::print(script, entry, files, &tags)
     }
 }
 

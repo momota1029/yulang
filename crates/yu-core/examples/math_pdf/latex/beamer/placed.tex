@@ -1,0 +1,13 @@
+% Keep the script proportions used in the editable slide.
+\newCJKfontfamily\yuJP[Scale=0.962216,BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiGothic-Medium.otf}
+\IfFontExistsTF{ipaexg.ttf}
+  {\newCJKfontfamily\yuG[BoldFont=ipaexg.ttf]{ipaexg.ttf}}
+  {\let\yuG\yuJP}
+\IfFontExistsTF{Liberation Sans}
+  {\newfontfamily\yuSans{Liberation Sans}}
+  {\let\yuSans\sffamily}
+\newcommand{\yuLatin}{\yuSans\yuJP}
+\newcommand{\yuGothic}{\sffamily\yuJP}
+\newcommand{\yuIpa}{\yuSans\yuG}
+\newCJKfontfamily\yuStockJP[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiGothic-Medium.otf}
+\newcommand{\yuStock}{\sffamily\yuStockJP}

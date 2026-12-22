@@ -1,5 +1,12 @@
 //! The absolute placements use integer PDF points. Keep the full physical
 //! paper dimensions in TeX and round down only for integer placement bounds.
+#[derive(Clone, Copy, PartialEq)]
+enum MathFace {
+    Sans,
+    Serif,
+    NewTx,
+}
+
 #[derive(Clone, Copy)]
 pub(in super::super) struct Layout {
     pub(super) page_width: u16,
@@ -10,6 +17,7 @@ pub(in super::super) struct Layout {
     bottom: u16,
     stock: Option<(f64, f64)>,
     pub(super) line_band: u16,
+    math: Option<MathFace>,
     // The original 720 x 405 style specifies both fonts directly in bp.
     beamer: Option<(u16, u16)>,
 }
@@ -23,6 +31,7 @@ impl Layout {
         bottom: 32,
         stock: None,
         line_band: 25,
+        math: None,
         beamer: None,
     };
 
@@ -73,6 +82,7 @@ impl Layout {
             right,
             top: 8,
             line_band: if body == 11 { 14 } else { (body * 6 + 2) / 5 },
+            math: None,
             beamer: Some((body, title)),
         };
         if lines.next().is_some()
@@ -90,6 +100,65 @@ impl Layout {
         self.page_width - self.left - self.right
     }
 
+    pub(super) fn sheet(self) -> (f32, f32) {
+        match self.stock {
+            Some((w, h)) => (w as f32, h as f32),
+            None if self.beamer.is_some() => (453.5433, 255.1181),
+            None => (self.page_width as f32, self.page_height as f32),
+        }
+    }
+
+    pub(in super::super) fn select_math(&mut self, spans: &[super::Span]) {
+        // The stock slide compositor uses Computer Modern for variables.
+        // A mixed document may explicitly request a sans-serif math face.
+        let mut choice = None;
+        for span in spans.iter().filter(|s| s.family == "layout") {
+            let face = if span.name.starts_with("beamer-v1 ") {
+                MathFace::Serif
+            } else if let Some(name) = span
+                .name
+                .strip_prefix("slide-v1 ")
+                .and_then(|s| s.split_ascii_whitespace().next())
+            {
+                match name.rsplit_once('-') {
+                    Some((_, "sansmath")) => MathFace::Sans,
+                    Some((_, "serifmath")) => MathFace::Serif,
+                    Some((_, "newtx")) => MathFace::NewTx,
+                    _ => continue,
+                }
+            } else {
+                continue;
+            };
+            if choice.is_some_and(|first| first != face) {
+                return;
+            }
+            choice = Some(face);
+        }
+        self.math = choice;
+    }
+
+    pub(super) fn math_setup(self, xelatex: bool) -> &'static str {
+        match self.math {
+            Some(MathFace::Serif) => r"\usefonttheme[onlymath]{serif}",
+            Some(MathFace::NewTx) => {
+                r"\IfFileExists{newtxmath.sty}{\usefonttheme{professionalfonts}\usepackage{newtxmath}}{}"
+            }
+            // Match the native sans-serif variables while preserving the
+            // math font for operators, accents, delimiters and scripts.
+            Some(MathFace::Sans) if xelatex => {
+                r"\IfFileExists{unicode-math.sty}{%
+  \usefonttheme{professionalfonts}
+  \usepackage{unicode-math}
+  \setmathfont{latinmodern-math.otf}
+  \IfFontExistsTF{Liberation Sans Italic}
+    {\setmathfont[range=it/{latin,Latin}->up]{Liberation Sans Italic}}{}
+  \let\bm\symbf
+  \let\boldsymbol\symbf
+}{}"
+            }
+            _ => "",
+        }
+    }
     pub(super) fn setup(self) -> String {
         let style = if let Some((body, title)) = self.beamer {
             let size = if title == 14 {
@@ -139,7 +208,7 @@ impl Layout {
 \def\yuBodyHeight{{{}bp}}",
             self.width(),
             self.top,
-            self.page_height - self.top - self.bottom
+            self.page_height - self.top - self.bottom,
         )
     }
 }

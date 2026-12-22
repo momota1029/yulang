@@ -96,6 +96,24 @@ pub(super) fn frame_label<'a>(b: &scan::Block<'a>) -> Option<&'a str> {
     header(frame(b)?).label.filter(|key| !key.is_empty())
 }
 
+// Retain exact source slices for the formula and macro locator. Only a
+// leading or trailing command can be removed without splicing the body.
+pub(super) fn equation_label(source: &str) -> (Option<&str>, &str) {
+    let s = source.trim();
+    if let Some((key, tail)) = s.strip_prefix(r"\label").and_then(|t| group(t, '{', '}')) {
+        return (Some(key.trim()).filter(|k| !k.is_empty()), tail.trim());
+    }
+    if let Some((body, end)) = s.rsplit_once(r"\label")
+        && !body.ends_with('\\')
+        && !body.rsplit('\n').next().unwrap_or("").contains('%')
+        && let Some((key, rest)) = group(end, '{', '}')
+        && rest.trim().is_empty()
+    {
+        return (Some(key.trim()).filter(|k| !k.is_empty()), body.trim_end());
+    }
+    (None, s)
+}
+
 impl Renderer<'_> {
     pub(super) fn slide_block(&mut self, out: &mut String, b: &scan::Block<'_>) {
         let mut title = None;

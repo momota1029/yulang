@@ -313,6 +313,53 @@ See \ref{a}.
 }
 
 #[test]
+fn beamer_equations_have_independent_forward_links_and_byte_ranges() {
+    let tex = r"\documentclass{beamer}
+\begin{document}
+\begin{frame}[label=intro]{First}
+See \eqref{eq:later} on \pageref{eq:later}, also \ref{eq:later}.
+% \begin{equation}\label{eq:later}x=b\end{equation}
+\begin{equation}\label{eq:first}x=2\end{equation}
+\end{frame}
+\begin{frame}{Second}
+\begin{equation}y=2\label{eq:later}\end{equation}
+See \ref{intro} and \eqref{eq:first}.
+\end{frame}
+\end{document}";
+    let d = request(tex, None).convert_document().unwrap();
+    let yu = d["source"].as_str().unwrap();
+    for s in [
+        "$$:texeq1\nx=2",
+        "$$:texeq2\ny=2",
+        r"\tex_eq_paren:texeq2;",
+        r"\tex_eq_number:texeq2;",
+        r"\tex_page_ref:texeq2;",
+        r"\ref:texframe1;",
+    ] {
+        assert!(yu.contains(s), "{s} missing in {yu}");
+    }
+    assert_eq!(d["map"]["items"][1]["equations"][0]["label"], "eq:later");
+    assert!(d["map"].get("unresolved_references").is_none());
+    yu_core::yumark::tex_map::verify(&d["map"], tex, yu).unwrap();
+    for broken in [
+        tex.replace(r"\label{eq:later}", r"\label{intro}"),
+        tex.replace("y=2", r"\xyzUnknown{x}"),
+        tex.replace(r"\label{eq:first}", r"\label{eq:later}"),
+    ] {
+        let d = request(&broken, None).convert_document().unwrap();
+        assert!(
+            d["map"]["unresolved_references"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s == "eq:later")
+        );
+        yu_core::yumark::tex_map::verify(&d["map"], &broken, d["source"].as_str().unwrap())
+            .unwrap();
+    }
+}
+
+#[test]
 fn parenthesized_titles_and_control_spaces_across_lines() {
     let tex = "\\section{(a) and (b)}\nNext;\\\r\npart,\\\nthen $x$.\n";
     let result = request(tex, None).convert_document().unwrap();

@@ -42,7 +42,44 @@ impl DiagramPath {
     }
 }
 
+/// Panel behind a slide paragraph after column and overlay placement.
+#[derive(Clone, Copy, Debug)]
+pub struct SlideLayer {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub ink: [u8; 3],
+    pub radii: [f32; 2],
+    /// Lower color of a Beamer block's transition below the heading.
+    pub transition: Option<[u8; 3]>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SlideLine {
+    pub x: f32,
+    pub baseline: f32,
+    pub width: f32,
+    pub start: usize,
+    pub end: usize,
+    /// Optical design size in PDF points, before script scaling.
+    pub em: f32,
+    /// Left, top and available width of a display with row tags.
+    pub display: Option<[f32; 3]>,
+    /// Byte offsets and horizontal origins of runs following the first.
+    pub anchors: Vec<(usize, f32)>,
+    /// The native byte lengths of resolved references, once per paragraph.
+    pub references: Vec<Range<usize>>,
+    /// Extra object boundaries inside a single inline formula, once per paragraph.
+    pub inline_cuts: Vec<usize>,
+    pub layer: Option<SlideLayer>,
+    pub marker_raise: f32,
+}
+
 pub trait Page {
+    /// Origins of the final slide lines, once per logical paragraph even
+    /// with multiple reveals. Other page consumers need no extra storage.
+    fn slide_line(&mut self, _paragraph: usize, _line: SlideLine) {}
     /// A nonzero angle rotates the following row about a point in paper
     /// coordinates. The compositor emits a matching zero to restore it.
     fn rotate_row(&mut self, _at: Point, _angle: f32) {}

@@ -238,10 +238,11 @@ impl Session {
     /// Run the accepted revision's program with a fresh TeX print job.
     /// This never runs a TeX engine or writes to a destination.
     pub fn latex(&self, revision: u64) -> Result<String, Problem> {
-        self.exportable(revision)?;
+        let r = self.exportable(revision)?;
+        let proof = r.original.as_ref().unwrap_or(&r.display);
         // Only a successful build of the latest inputs may use this image.
         // Reveal and placement trials do not compile in the canonical preview.
-        self.preview.checked_latex(&self.entry, &self.files)
+        self.preview.checked_latex(&self.entry, &self.files, proof)
     }
 
     /// Reflow the raw spelling of the open command in the entry buffer.

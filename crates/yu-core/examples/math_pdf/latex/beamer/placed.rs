@@ -1,0 +1,458 @@
+//! Keep placed Beamer paragraphs as editable text. The editor supplies the
+//! final row origins of the accepted revision, including its column layout.
+//! A font-free export can still use explicit panel baselines from slide-v1.
+use super::super::{SlideLine, inline_body, math};
+use super::{Paper, Rect, Span};
+use std::fmt::Write;
+
+struct Style {
+    face: &'static str,
+    bold: bool,
+    em: f32,
+    flow: bool,
+    heading: bool,
+    baseline: f32,
+    dx: f32,
+    align: &'static str,
+}
+
+fn size(n: usize) -> f32 {
+    match n {
+        11 => 10.95,
+        14 => 14.4,
+        17 => 17.28,
+        21 => 20.74,
+        22 | 25 => 24.88,
+        _ => n.clamp(1, 72) as f32,
+    }
+}
+
+impl Style {
+    fn read(span: &Span) -> Option<Self> {
+        if span.stock.is_some() {
+            let em = span.lines.first()?.em * (72.27 / 72.);
+            if !(1.0..=72.0).contains(&em) {
+                return None;
+            }
+            return Some(Self {
+                face: r"\yuStock",
+                bold: false,
+                em,
+                flow: false,
+                heading: false,
+                baseline: 0.,
+                dx: 0.,
+                align: "l",
+            });
+        }
+        let mut f = span.slide_tag()?.split_ascii_whitespace();
+        let raw = f.next()?;
+        let name = ["-sansmath", "-serifmath", "-newtx"]
+            .iter()
+            .find_map(|end| raw.strip_suffix(end))
+            .unwrap_or(raw);
+        let face = match name {
+            "ipa" => r"\yuIpa",
+            "ja" | "ja-bold" | "heros" | "bold" => r"\yuGothic",
+            "ja-latin" | "ja-latin-bold" => r"\yuLatin",
+            "roman" => r"\rmfamily",
+            "sans" | "sans-bold" => r"\sffamily",
+            _ => return None,
+        };
+        let em = f
+            .next()?
+            .parse::<u32>()
+            .ok()
+            .filter(|e| (1000..=72000).contains(e))?;
+        let _pitch = f.next()?.parse::<u32>().ok()?;
+        let dx = f
+            .next()?
+            .parse::<i32>()
+            .ok()
+            .filter(|x| (-1000..=120000).contains(x))?;
+        let baseline = f.next()?.parse::<u32>().ok().filter(|y| *y <= 2_000_000)?;
+        let align = match f.next().unwrap_or("left") {
+            "left" => "l",
+            "center" => "c",
+            "right" => "r",
+            _ => return None,
+        };
+        let flow = f.next() == Some("flow");
+        let heading = flow && matches!(f.clone().nth(8), Some("h" | "H"));
+        Some(Self {
+            face,
+            bold: name.ends_with("bold"),
+            em: if heading { 12. } else { em as f32 / 1000. },
+            flow,
+            heading,
+            baseline: baseline as f32 / 1000.,
+            dx: dx as f32 / 1000.,
+            align,
+        })
+    }
+    fn text_size(&self, span: &Span) -> f32 {
+        if self.flow && !self.heading {
+            if let Some((n, _)) = span.slide_style {
+                return size(n);
+            }
+            if let Some(n) = span.slide_size {
+                return size(n as usize);
+            }
+            if self.em == 11. {
+                return 10.95;
+            }
+        }
+        self.em
+    }
+}
+
+fn styled(out: &mut String, style: &Style, part: &Span, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let size = style.text_size(part);
+    let [r, g, b] = part.slide_style.map_or([0; 3], |v| v.1);
+    let weight = if style.bold { r"\bfseries" } else { "" };
+    write!(out,r"{{{}\fontsize{{{size:.3}pt}}{{{size:.3}pt}}\selectfont{weight}\color[RGB]{{{r},{g},{b}}}{text}}}",style.face).unwrap();
+}
+
+struct Piece<'a> {
+    part: Span<'a>,
+    origin: Option<f32>,
+}
+
+fn length(part: &Span, line: &SlideLine, start: usize) -> Option<usize> {
+    match part.kind {
+        "text" if !part.family.starts_with("tex-missing-") => Some(part.text.len()),
+        "glue" => Some('\u{fffc}'.len_utf8()),
+        "inline" => {
+            // The line breaker represents one formula with several adjacent
+            // objects at operator boundaries. Keep the whole expression in
+            // TeX and resume the following text at its measured byte offset.
+            let step = '\u{fffc}'.len_utf8();
+            let mut end = start.checked_add(step)?;
+            let i = line.inline_cuts.partition_point(|&byte| byte < end);
+            for &byte in &line.inline_cuts[i..] {
+                if byte != end {
+                    break;
+                }
+                end = end.checked_add(step)?;
+            }
+            Some(end - start)
+        }
+        "auto-ref" | "ref" | "prefix-ref" | "page" | "citation" => {
+            let i = line
+                .references
+                .binary_search_by_key(&start, |r| r.start)
+                .ok()?;
+            let length = line.references[i].len();
+            (length != 0).then_some(length)
+        }
+        _ => None,
+    }
+}
+
+fn anchor(line: &SlideLine, start: usize) -> Option<f32> {
+    let i = line.anchors.binary_search_by_key(&start, |p| p.0).ok()?;
+    let x = line.anchors[i].1;
+    (x.is_finite() && x >= 0. && x <= line.width + 0.001).then_some(x)
+}
+
+fn piece<'a>(part: &Span<'a>, text: &str) -> Span<'a> {
+    Span {
+        text: text.to_owned(),
+        kind: part.kind,
+        lines: part.lines,
+        stock: part.stock,
+        slide_style: part.slide_style,
+        slide_size: part.slide_size,
+        article_size: part.article_size,
+        family: part.family,
+        level: part.level,
+        name: part.name,
+        english: part.english.clone(),
+    }
+}
+
+// A wrapped paragraph is cut at byte offsets supplied by the native
+// renderer. Never split an object, a reference or a UTF-8 sequence, or
+// skip anything but whitespace discarded at a line break.
+fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<'a>>>> {
+    if lines.is_empty()
+        || lines.iter().any(|l| l.start >= l.end)
+        || lines.windows(2).any(|l| l[0].end > l[1].start)
+    {
+        return None;
+    }
+    let mut rows: Vec<Vec<Piece>> = (0..lines.len()).map(|_| Vec::new()).collect();
+    let (mut cursor, mut i) = (0usize, 0usize);
+    for part in parts {
+        let end = cursor.checked_add(length(part, &lines[0], cursor)?)?;
+        let plain = part.kind == "text" && part.family.is_empty();
+        let mut at = cursor;
+        while at < end {
+            if i < lines.len() && lines[i].end <= at {
+                i += 1;
+                continue;
+            }
+            let first = lines.get(i).map_or(end, |l| l.start.min(end));
+            if at < first {
+                if !plain
+                    || !part
+                        .text
+                        .get(at - cursor..first - cursor)?
+                        .trim()
+                        .is_empty()
+                {
+                    return None;
+                }
+                at = first;
+                continue;
+            }
+            let line = lines.get(i)?;
+            let mut b = end.min(line.end);
+            let section = if plain {
+                let j = line.anchors.partition_point(|p| p.0 <= at);
+                if let Some(&(next, _)) = line.anchors.get(j) {
+                    b = b.min(next);
+                }
+                let literal = part.text.get(at - cursor..b - cursor)?;
+                // A leading source space next to a formula is accounted
+                // for by the measured origin of the word that follows it.
+                if literal.trim().is_empty() && b < line.end && anchor(line, b).is_some() {
+                    at = b;
+                    continue;
+                }
+                piece(part, literal)
+            } else if at == cursor && b == end {
+                part.clone()
+            } else {
+                return None;
+            };
+            rows[i].push(Piece {
+                part: section,
+                origin: anchor(line, at),
+            });
+            at = b;
+        }
+        cursor = end;
+    }
+    if lines.last()?.end > cursor || rows.iter().any(Vec::is_empty) {
+        return None;
+    }
+    Some(rows)
+}
+pub(super) fn write(
+    paper: &mut Paper,
+    spans: &[Span],
+    panel: Option<Rect>,
+    out: &mut String,
+) -> Result<bool, String> {
+    let Some((head, parts)) = spans.split_first() else {
+        return Ok(false);
+    };
+    let Some(style) = Style::read(head) else {
+        return Ok(false);
+    };
+    let fallback;
+    let mut align = "l";
+    let lines = if !head.lines.is_empty() {
+        head.lines
+    } else if let Some(r) = panel.filter(|r| {
+        !style.flow
+            && style.baseline > 0.
+            && style.baseline >= r.y as f32
+            && style.baseline <= (r.y + r.height) as f32
+    }) {
+        align = style.align;
+        fallback = [SlideLine {
+            x: r.x as f32 + style.dx,
+            baseline: style.baseline,
+            width: r.width as f32,
+            marker_raise: 1.25,
+            ..SlideLine::default()
+        }];
+        &fallback
+    } else {
+        return Ok(false);
+    };
+    if lines.iter().any(|p| {
+        ![p.x, p.baseline, p.width]
+            .into_iter()
+            .all(|v| v.is_finite() && v.abs() < 15_000.)
+    }) {
+        return Ok(false);
+    }
+    let display = head.kind == "display";
+    if display {
+        if !parts.is_empty() {
+            return Ok(false);
+        }
+    } else if parts.is_empty()
+        || parts.iter().any(|p| {
+            !matches!(
+                p.kind,
+                "text"
+                    | "glue"
+                    | "inline"
+                    | "ref"
+                    | "auto-ref"
+                    | "prefix-ref"
+                    | "page"
+                    | "citation"
+                    | "caption"
+            )
+        })
+    {
+        return Ok(false);
+    }
+    // Keep the AMS environment in charge of alignment, tags and references.
+    let group = display
+        && (lines.len() > 1
+            || head.text.trim_start().starts_with("<mtable")
+            || ["<label", "<tag", "<plain-tag", "<notag", "<intertext"]
+                .iter()
+                .any(|t| head.text.contains(t)));
+    if group && lines[0].display.is_none() {
+        return Ok(false);
+    }
+    let rows = if group {
+        vec![vec![]]
+    } else if let Some(rows) = wrapped(parts, lines) {
+        rows
+    } else if lines.len() == 1 {
+        vec![
+            parts
+                .iter()
+                .map(|part| Piece {
+                    part: part.clone(),
+                    origin: None,
+                })
+                .collect(),
+        ]
+    } else {
+        return Ok(false);
+    };
+    for (row, line) in rows.iter().zip(lines) {
+        if let Some(layer) = line.layer {
+            let (x, y, w, h) = (layer.x, layer.y, layer.width, layer.height);
+            let [top, bottom] = layer.radii;
+            for (y, h, [r, g, b]) in layer.bands() {
+                writeln!(
+                    out,
+                    r"\yuBand{{{x:.3}}}{{{y:.4}}}{{{w:.3}}}{{{h:.4}}}{{{r},{g},{b}}}"
+                )
+                .unwrap();
+            }
+            let [r, g, b] = layer.ink;
+            if top > 0. || bottom > 0. {
+                writeln!(out,r"\yuPanelFill{{{x:.3}}}{{{y:.3}}}{{{w:.3}}}{{{h:.3}}}{{{r},{g},{b}}}{{{top:.3}}}{{{bottom:.3}}}").unwrap();
+            } else {
+                writeln!(
+                    out,
+                    r"\yuBand{{{x:.3}}}{{{y:.3}}}{{{w:.3}}}{{{h:.3}}}{{{r},{g},{b}}}"
+                )
+                .unwrap();
+            }
+        }
+        if group && let Some([left, top, width]) = line.display {
+            let tex = super::super::display::render(&head.text, &mut paper.index)?;
+            let [r, g, b] = head.slide_style.map_or([0; 3], |v| v.1);
+            let size = style.text_size(head);
+            let lead = 1.2 * size;
+            // AMS display environments begin with a full line of leading
+            // even when the native expression is only a few points tall.
+            let top = top.min(line.baseline - lead * (72. / 72.27));
+            writeln!(
+                out,
+                r"\begin{{textblock*}}{{{width:.3}bp}}({left:.3}bp,{top:.3}bp)
+\linewidth=\hsize\columnwidth=\hsize
+\fontsize{{{size:.3}pt}}{{{lead:.3}pt}}\selectfont\color[RGB]{{{r},{g},{b}}}
+\abovedisplayskip=0pt\abovedisplayshortskip=0pt
+\belowdisplayskip=0pt\belowdisplayshortskip=0pt
+{tex}
+\end{{textblock*}}"
+            )
+            .unwrap();
+            continue;
+        }
+        let mut body = String::new();
+        if display {
+            let expr = math::formula(&head.text)?;
+            styled(&mut body, &style, head, &format!(r"$\displaystyle {expr}$"));
+        }
+        let (mut from, mut offset) = (0, 0.);
+        for (i, Piece { part, origin }) in row.iter().enumerate() {
+            // Bound the advance, leaving the formula or prose itself intact.
+            // In particular XeCJK cannot infer the gap across a color group.
+            if let Some(left) = origin.filter(|&x| x > offset)
+                && part.kind != "glue"
+                && i != 0
+            {
+                let text = body.split_off(from);
+                let width = left - offset;
+                let side = if row[i - 1].part.kind == "page" {
+                    "r"
+                } else {
+                    "l"
+                };
+                write!(body, r"\makebox[{width:.3}bp][{side}]{{{text}}}").unwrap();
+                from = body.len();
+                offset = left;
+            }
+            let Some(mut tex) = inline_body(part, &mut paper.index)? else {
+                return Err("missing slide inline".into());
+            };
+            if part.kind == "page" {
+                // Beamer's pageref prints the number without a link.
+                let name = super::super::key(part.name);
+                tex = format!(r"\hyperref[{name}]{{\pageref*{{{name}}}}}");
+            }
+            if part.kind == "text" && part.family.is_empty() && part.text.contains('　') {
+                let quad = if style.face == r"\yuIpa" {
+                    r"\hspace{1em}"
+                } else {
+                    r"\hspace{.962216em}"
+                };
+                tex = part
+                    .text
+                    .split('　')
+                    .map(super::super::escape)
+                    .collect::<Result<Vec<_>, _>>()?
+                    .join(quad);
+            }
+            if part.kind == "glue" {
+                body.push_str(&tex);
+            } else if part.kind == "text" && part.text.trim() == "▶" && i == 0 {
+                let mut marker = part.clone();
+                if head.stock.is_some() {
+                    marker.slide_style = Some((0, [51, 51, 179]));
+                }
+                styled(
+                    &mut body,
+                    &style,
+                    &marker,
+                    &format!(
+                        r"\raisebox{{{}pt}}{{$\blacktriangleright$}}",
+                        line.marker_raise
+                    ),
+                );
+            } else {
+                // Paragraph separators are control characters of the print
+                // job; a literal space between two runs remains significant.
+                styled(&mut body, &style, part, tex.trim_matches(['\n', '\r']));
+            }
+        }
+        if !body.is_empty() {
+            let w = line.width.max(0.01);
+            let n = style.text_size(head);
+            writeln!(
+                out,
+                r"\yuAt{{{:.3}}}{{{:.3}}}{{{w:.3}}}{{{align}}}{{{n:.3}}}{{{body}}}",
+                line.x, line.baseline
+            )
+            .unwrap();
+        }
+    }
+    Ok(true)
+}

@@ -106,3 +106,26 @@
   \fi
   \box\yuPanel
 }
+% Positions are measured at the baseline, not the top of the glyph box.
+\newcommand{\yuPaint}[3]{%
+  \yuBand{0}{0}{#1}{#2}{#3}%
+}
+\newcommand{\yuBand}[5]{%
+  \begin{textblock*}{#3bp}(#1bp,#2bp)%
+  \nointerlineskip\hbox{\color[RGB]{#5}\rule{#3bp}{#4bp}}%
+  \end{textblock*}%
+}
+\newcommand{\yuPanelFill}[7]{%
+  \begin{textblock*}{#3bp}(#1bp,#2bp)%
+  \nointerlineskip\hbox{\color[RGB]{#5}%
+    \begin{tikzpicture}[x=1bp,y=-1bp]
+    \fill (0,#6) [rounded corners=#6bp] -- (0,0) -- (#3,0)
+       [rounded corners=#7bp] -- (#3,#4) -- (0,#4) [sharp corners] -- cycle;
+    \end{tikzpicture}}%
+  \end{textblock*}%
+}
+\newcommand{\yuAt}[6]{%
+  \begin{textblock*}{#3bp}(#1bp,#2bp)%
+  \nointerlineskip\hbox{\smash{\fontsize{#5pt}{#5pt}\selectfont\makebox[#3bp][#4]{#6}}}%
+  \end{textblock*}%
+}

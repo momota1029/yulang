@@ -81,6 +81,7 @@ pub struct Scene {
     roots: Vec<Placement>,
     pub leaves: usize,
     pub has_drawing_text: bool,
+    pub slide_tags: Vec<(usize, std::sync::Arc<str>)>,
     pub book: Option<Book>,
     pub columns: Option<Columns>,
 }
@@ -930,12 +931,18 @@ impl Scene {
                 .set_slide_background(spec)?;
         }
         if !stock.is_empty() {
+            let mut start = 0;
             for frame in paragraphs.chunk_by_mut(|a, b| {
                 a.slide.as_ref().map(|s| s.page) == b.slide.as_ref().map(|s| s.page)
             }) {
                 if let Some(spec) = frame[0].slide.as_ref().and_then(|s| stock.get(&s.page)) {
                     Paragraph::beamer_frame(frame, spec, fonts)?;
+                    let tag: std::sync::Arc<str> = format!("beamer-v1 {spec}").into();
+                    scene
+                        .slide_tags
+                        .extend((start..start + frame.len()).map(|i| (i, tag.clone())));
                 }
+                start += frame.len();
             }
         }
         for (index, spec) in slide_formats {
@@ -946,7 +953,11 @@ impl Scene {
                 let first = previous != p.slide.as_ref().and_then(|s| s.panel);
                 let sheet = &scene.book.as_ref().ok_or("missing slide sheet")?.settings;
                 p.slide_format_on(spec, fonts, first, (sheet.width, sheet.height))?;
+                scene.slide_tags.push((index, spec.into()));
             }
+        }
+        if !stock.is_empty() {
+            scene.slide_tags.sort_by_key(|p| p.0);
         }
         layout.apply(scene.book.as_mut(), &mut paragraphs, roman, fonts, |name| {
             labels.named(name).ok().map(|l| l.paragraph)

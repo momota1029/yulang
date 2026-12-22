@@ -48,7 +48,7 @@ pub(super) fn delimited(s: &str) -> Option<Delimited<'_>> {
 
 impl Renderer<'_> {
     // The scanner passes subslices, even when two formulas have identical text.
-    fn offset(&self, s: &str) -> usize {
+    pub(super) fn offset(&self, s: &str) -> usize {
         let start = s.as_ptr() as usize - self.tex.as_ptr() as usize;
         debug_assert_eq!(self.tex.get(start..start + s.len()), Some(s));
         start

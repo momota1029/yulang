@@ -39,15 +39,27 @@ pub(super) fn hrule(data: &str) -> Result<String, String> {
 }
 
 pub(super) fn render(kind: &str, data: &str) -> Result<String, String> {
+    render_with_unit(kind, data, None)
+}
+
+// A full-slide drawing with a physical unit is anchored to the top left.
+// Fitting it to the text width would also move progress bars and rules.
+pub(super) fn render_with_unit(
+    kind: &str,
+    data: &str,
+    unit: Option<u16>,
+) -> Result<String, String> {
     // graphicx measures the contents once. Keep small panels at their
     // natural size and shrink wide ones to the current column or float.
-    let mut out =
-        String::from("\\resizebox{\\ifdim\\width>\\linewidth\\linewidth\\else\\width\\fi}{!}{%\n");
+    let mut out = String::new();
+    if unit.is_none() {
+        out.push_str("\\resizebox{\\ifdim\\width>\\linewidth\\linewidth\\else\\width\\fi}{!}{%\n");
+    }
     match kind {
         "grid" => table(&mut out, data)?,
         "sketch" => {
             let sketch = Sketch::read(data)?;
-            picture(&mut out, sketch.w.into(), sketch.h.into());
+            picture(&mut out, sketch.w.into(), sketch.h.into(), None);
             writeln!(out, "\\draw[line width={}em]", em(sketch.stroke.into())).unwrap();
             for [x, y, u, v] in sketch.lines {
                 let start = Point([x.into(), y.into()]);
@@ -61,7 +73,7 @@ pub(super) fn render(kind: &str, data: &str) -> Result<String, String> {
                 let cost = label.text.chars().count();
                 Ok((label, cost))
             })?;
-            picture(&mut out, drawing.w, drawing.h);
+            picture(&mut out, drawing.w, drawing.h, unit);
             for part in drawing.parts {
                 match part {
                     Part::Path(path) => draw(&mut out, path),
@@ -83,7 +95,9 @@ pub(super) fn render(kind: &str, data: &str) -> Result<String, String> {
         }
         _ => return Err("unknown LaTeX panel kind".into()),
     }
-    out.push_str("%\n}");
+    if unit.is_none() {
+        out.push_str("%\n}");
+    }
     Ok(out)
 }
 
@@ -115,8 +129,13 @@ fn table(out: &mut String, data: &str) -> Result<(), String> {
 
 // A downward y basis affects coordinates, leaving node text upright.
 // Include the declared extent even when all the ink is near the centre.
-fn picture(out: &mut String, w: f64, h: f64) {
-    out.push_str("\\begin{tikzpicture}[x=1em,y=-1em,line join=round]\n");
+fn picture(out: &mut String, w: f64, h: f64, unit: Option<u16>) {
+    let unit = unit.map_or_else(|| "1em".to_owned(), |n| format!("{n}bp"));
+    writeln!(
+        out,
+        r"\begin{{tikzpicture}}[x={unit},y=-{unit},line join=round]"
+    )
+    .unwrap();
     writeln!(out, "\\path (0,0) rectangle {};", Point([w, h])).unwrap();
 }
 

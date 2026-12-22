@@ -1,4 +1,4 @@
-use super::super::{Tex, export};
+use super::super::{SlideLine, Tex, export, placed};
 use std::fmt::Write;
 
 fn convert(parts: &[(&str, &str)]) -> Tex {
@@ -7,6 +7,129 @@ fn convert(parts: &[(&str, &str)]) -> Tex {
         writeln!(input, "{kind} 1 \n\n|{data}").unwrap();
     }
     export(&input)
+}
+
+const FLOW: &str = "ipa-sansmath 11000 12000 512 0 left flow width 402520 55126 236606 c 0 0 0 l";
+
+fn at(x: f32, y: f32, start: usize, end: usize) -> SlideLine {
+    SlideLine {
+        x,
+        baseline: y,
+        width: 76.5,
+        start,
+        end,
+        em: 10.91,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn measured_rows_cut_only_at_utf8_boundaries_and_never_drop_text() {
+    let input = format!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\nslide-style 11 \n\n|91 80 4\ntext 1 \n\n|春夏 秋冬\nslide-end 1 \n\n|\n"
+    );
+    let lines = [at(23.5, 88.2, 0, 6), at(23.5, 102.8, 7, 13)];
+    let tex = placed(&input, &[(FLOW, &lines)]).unwrap();
+    assert!(tex.contains(r"\yuAt{23.500}{88.200}{76.500}"));
+    assert!(tex.contains(r"\yuAt{23.500}{102.800}{76.500}"));
+    assert!(tex.contains(r"\color[RGB]{91,80,4}春夏"));
+    assert!(tex.contains(r"\color[RGB]{91,80,4}秋冬"));
+    for (end, start) in [(3, 7), (5, 5), (6, 3), (7, 10)] {
+        let bad = [at(23.5, 88.2, 0, end), at(23.5, 102.8, start, 13)];
+        let safe = placed(&input, &[(FLOW, &bad)]).unwrap();
+        assert!(safe.contains("春夏 秋冬"), "{safe}");
+        assert!(!safe.contains(r"\yuAt{23.500}"));
+    }
+    for tags in [
+        vec![("other", &lines[..])],
+        vec![(FLOW, &lines[..]), (FLOW, &lines[..])],
+    ] {
+        let safe = placed(&input, &tags).unwrap();
+        assert!(safe.contains("春夏 秋冬"));
+        assert!(safe.contains(r"\def\yuInset{56bp}"));
+    }
+}
+
+#[test]
+fn operators_inside_one_inline_do_not_displace_the_following_run() {
+    let input = format!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\ntext 1 \n\n|式\ninline 1 \n\n|<mrow><mi>x</mi><mo>+</mo><mi>y</mi></mrow>\ntext 1 \n\n|を使う\nslide-end 1 \n\n|\n"
+    );
+    let mut line = at(20., 62., 0, 21);
+    line.inline_cuts = vec![6, 9];
+    line.anchors = vec![(3, 11.), (6, 19.), (9, 27.), (12, 35.)];
+    let tex = placed(&input, &[(FLOW, &[line])]).unwrap();
+    assert!(tex.contains(r"\makebox[24.000bp][l]"), "{tex}");
+    assert_eq!(tex.matches("を使う").count(), 1);
+}
+
+#[test]
+fn colors_panels_and_strip_keep_their_order_across_pauses() {
+    use yu_core::typeset::pdf::mixed::SlideLayer;
+    let footer = "ipa 8000 9500 512 250697 left strip -480";
+    let input = format!(
+        concat!(
+            "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\n",
+            "statement-end 1 layout\nslide-fill 14 26 32 top 1900 90 80 70 progress 1 2 13 23 33\n|\n",
+            "paragraph 1 layout\nslide-v1 {}\n|\nslide-style 11 \n\n|40 202 206\ntext 1 \n\n|First\n",
+            "slide-pause 1 \n\n|\nparagraph 1 layout\nslide-v1 {}\n|\ntext 1 \n\n|Later\n",
+            "place-start 1 \n\n|25 0 403 255 false\nparagraph 1 layout\nslide-v1 {}\n|\n",
+            "text 1 \n\n|Footer & 1/2\nplace-end 1 \n\n|\nslide-end 1 \n\n|\n"
+        ),
+        FLOW, FLOW, footer
+    );
+    let mut first = at(30., 62., 0, 5);
+    first.layer = Some(SlideLayer {
+        x: 25.,
+        y: 51.,
+        width: 100.,
+        height: 16.,
+        radii: [4., 0.],
+        ink: [4, 9, 3],
+        transition: Some([33, 44, 55]),
+    });
+    let tex = placed(
+        &input,
+        &[
+            (FLOW, &[first]),
+            (FLOW, &[at(30., 90., 0, 5)]),
+            (footer, &[at(25.512, 250.697, 0, 12)]),
+        ],
+    )
+    .unwrap();
+    assert!(tex.contains(r"\yuPaint{360.00000}{1.90000}{13,23,33}"));
+    assert_eq!(tex.matches(r"\yuBand{25.000}").count(), 16);
+    assert!(tex.find(r"\yuPanelFill{25.000}").unwrap() < tex.find("First").unwrap());
+    let step = tex.split_once(r"\only<2->{%").unwrap().1;
+    let (revealed, running) = step.split_once("\n}%").unwrap();
+    assert!(revealed.contains("Later") && !revealed.contains("Footer"));
+    assert!(running.contains(r"Footer \& 1/2"));
+}
+
+#[test]
+fn positioned_export_checks_untrusted_markup_and_ams_labels() {
+    let input = format!(
+        concat!(
+            "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {}\n|\n",
+            "slide-style 11 \n\n|20 80 70\ntext 1 \n\n|\\input{{evil}} & 50%\n",
+            "display 1 layout\nslide-v1 {}\n|<mrow><mi>x</mi><label>ok</label></mrow>\n",
+            "slide-end 1 \n\n|\n"
+        ),
+        FLOW, FLOW
+    );
+    let mut display = at(20., 88., 0, 3);
+    display.display = Some([12., 82., 412.]);
+    let tex = placed(
+        &input,
+        &[(FLOW, &[at(20., 62., 0, 18)]), (FLOW, &[display])],
+    )
+    .unwrap();
+    assert!(!tex.contains(r"\input{evil}"));
+    assert!(tex.contains(r"\textbackslash{}input\{evil\} \& 50\%"));
+    assert_eq!(tex.matches(r"\label{ok}").count(), 1);
+    assert!(tex.contains(r"\begin{equation}"));
+    assert!(export(&input.replace("20 80 70", r"20 80 70 \input{evil}")).is_err());
+    assert!(export(&input.replace("20 80 70", "20 80 256")).is_err());
 }
 
 #[test]

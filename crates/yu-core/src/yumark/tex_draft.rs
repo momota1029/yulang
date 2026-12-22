@@ -45,12 +45,14 @@ pub(super) fn render(
         return Err("empty section");
     }
     let slides = whole && blocks.iter().any(slides::is_frame);
-    let mut render = Renderer {
+    let renderer = || Renderer {
         tex,
         catalog: macros::Catalog::read(preamble),
         style: beamer::Style::read(preamble),
+        presentation: slides,
         ..Renderer::default()
     };
+    let mut render = renderer();
     let equations: Vec<_> = blocks
         .iter_mut()
         .map(|b| {
@@ -83,6 +85,37 @@ pub(super) fn render(
                 });
         }
     }
+    if slides && tex.contains(r"\begin{equation}") {
+        // The frame scanner already knows what was quoted, commented out
+        // or kept literal. Only actual successful displays may own links.
+        let mut probe = renderer();
+        let mut scratch = String::new();
+        for b in blocks
+            .iter()
+            .filter(|b| slides::is_frame(b) && b.original.contains(r"\begin{equation}"))
+        {
+            scratch.clear();
+            probe.slide_block(&mut scratch, b);
+        }
+        for f in probe.formulas.iter().filter(|f| f.kind == "equation") {
+            let raw = &tex[f.span.start..f.span.end];
+            let Some(display) = math::delimited(raw) else {
+                continue;
+            };
+            let (label, _) = slides::equation_label(display.inner);
+            let id = format!("texeq{}", render.slide_equations.len() + 1);
+            if let Some(key) = label {
+                render
+                    .labels
+                    .entry(key)
+                    .and_modify(|v| *v = None)
+                    .or_insert_with(|| f.reason.is_none().then(|| id.clone()));
+            }
+            if f.reason.is_none() {
+                render.slide_equations.insert(f.span.start, (label, id));
+            }
+        }
+    }
     let mut items = Vec::new();
     let mut body = String::new();
     for (block, equation) in blocks.into_iter().zip(equations) {
@@ -102,6 +135,15 @@ pub(super) fn render(
         });
         if slides && slides::is_frame(&block) {
             item["kind"] = json!("frame");
+            let lo = at + block.start;
+            let anchors: Vec<_> = render
+                .slide_equations
+                .range(lo..lo + block.original.len())
+                .map(|(_, (key, id))| json!({"label":key,"target":id}))
+                .collect();
+            if !anchors.is_empty() {
+                item["equations"] = json!(anchors);
+            }
         }
         if let Some(k) = block.label {
             item["label"] = json!(k);
@@ -128,6 +170,12 @@ pub(super) fn render(
     }
     if slides {
         source.push_str("use std::mark::beamer::*\n\nmy tex_fit(n: int, d: _ -> [typography] rows) = with_size(fragment d, n)\n");
+        if !render.slide_equations.is_empty() {
+            source.push_str(r#"my tex_eq_ref(kind: str, key: str) = phrase {items:[span {font:current(),kind:"auto-ref",content:key,target:cite kind ""}],}
+my tex_eq_number name = tex_eq_ref "tex-number" name
+my tex_eq_paren name = tex_eq_ref "tex-paren" name
+"#);
+        }
     }
     source.push_str("\nmy tex_literal(s: str) = (paper {site:\"\",}).render_inline s\n");
     if !render.unresolved.is_empty() {
@@ -196,6 +244,8 @@ struct Renderer<'a> {
     item: usize,
     formulas: Vec<Formula>,
     labels: BTreeMap<&'a str, Option<String>>,
+    presentation: bool,
+    slide_equations: BTreeMap<usize, (Option<&'a str>, String)>,
     keys: BTreeSet<String>,
     unresolved: BTreeSet<String>,
     page_links: bool,

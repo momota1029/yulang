@@ -17,19 +17,57 @@ use std::{
     fmt::Write,
     sync::Arc,
 };
-use yu_core::typeset::pdf::mixed::English;
+use yu_core::typeset::pdf::mixed::{English, SlideLine};
 type Tex = Result<String, String>;
+pub(super) type Placed<'a> = (&'a str, &'a [SlideLine]);
 
 pub(super) fn export(input: &str) -> Tex {
-    let spans = parse(input)?;
+    placed(input, &[])
+}
+
+pub(super) fn placed(input: &str, slides: &[Placed<'_>]) -> Tex {
+    let mut spans = parse(input)?;
+    if !slides.is_empty() {
+        // A fresh export may select a different document branch. Never
+        // move coordinates onto paragraphs with a different layout tag.
+        for frame in spans.split_mut(|s| s.kind == "slide-end") {
+            let spec = frame
+                .iter()
+                .find(|s| {
+                    s.kind == "statement-end"
+                        && s.family == "layout"
+                        && s.name.starts_with("beamer-v1 ")
+                })
+                .map(|s| s.name);
+            if let Some(tag) = spec {
+                for part in frame
+                    .iter_mut()
+                    .filter(|s| matches!(s.kind, "paragraph" | "display"))
+                {
+                    part.stock = Some(tag);
+                }
+            }
+        }
+        let tags = spans.iter().filter_map(Span::slide_tag);
+        if tags.eq(slides.iter().map(|p| p.0)) {
+            for (span, (_, lines)) in spans
+                .iter_mut()
+                .filter(|s| s.slide_tag().is_some())
+                .zip(slides)
+            {
+                span.lines = lines;
+            }
+        }
+    }
     let mut paper = Paper::default();
     if spans.iter().any(|s| s.kind == "slide-start") {
-        let (layout, body) = match spans.as_slice() {
+        let (mut layout, body) = match spans.as_slice() {
             [head, rest @ ..] if head.kind == "slide-format" => {
                 (beamer::Layout::read(&head.text)?, rest)
             }
             rest => (beamer::Layout::SLIDES, rest),
         };
+        layout.select_math(body);
         beamer::assemble(&mut paper, body, layout)?;
         paper.finish(Some(layout))
     } else {
@@ -41,6 +79,9 @@ pub(super) fn export(input: &str) -> Tex {
 #[derive(Clone)]
 struct Span<'a> {
     kind: &'a str,
+    lines: &'a [SlideLine],
+    stock: Option<&'a str>,
+    slide_style: Option<(usize, [u8; 3])>,
     slide_size: Option<u16>,
     article_size: Option<u8>,
     family: &'a str,
@@ -49,11 +90,22 @@ struct Span<'a> {
     text: String,
     english: Option<Arc<English>>,
 }
+impl<'a> Span<'a> {
+    fn slide_tag(&self) -> Option<&'a str> {
+        if self.family == "layout" && matches!(self.kind, "paragraph" | "display") {
+            self.name.strip_prefix("slide-v1 ")
+        } else {
+            self.stock
+        }
+    }
+}
 fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
     let mut lines = input.lines().peekable();
     let mut result = vec![];
     let mut languages = language::Languages::default();
     let mut slide_size = None;
+    let mut slide_style = None;
+    let mut frame_title = false;
     let mut article_size = None;
     let mut front_size = None;
     while let Some(line) = lines.next() {
@@ -74,8 +126,26 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
             text.push('\n');
             text.push_str(&more[1..]);
         }
+        match kind {
+            "slide-start" => frame_title = true,
+            "slide-title-end" => frame_title = false,
+            _ => {}
+        }
         if kind == "slide-size" {
             slide_size = Some(text.parse().map_err(|_| "invalid slide text size")?);
+        } else if kind == "slide-style" {
+            let mut parts = text.split_whitespace();
+            let mut channel = || {
+                parts
+                    .next()
+                    .and_then(|c| c.parse::<u8>().ok())
+                    .ok_or("invalid slide ink")
+            };
+            let color = [channel()?, channel()?, channel()?];
+            if parts.next().is_some() {
+                return Err("invalid slide ink".into());
+            }
+            slide_style = Some((level, color));
         } else if kind == "article-size" {
             article_size = Some(
                 text.parse()
@@ -99,6 +169,11 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
             }
             result.push(Span {
                 kind,
+                lines: &[],
+                stock: None,
+                // The frame heading is painted by its theme. Keep its text
+                // free of the default Yumark title color and PDF metadata.
+                slide_style: slide_style.take().filter(|_| !frame_title),
                 slide_size: slide_size.take(),
                 article_size: article_size.take().map(|n| front_size.unwrap_or(n)),
                 level,
@@ -255,6 +330,17 @@ impl Index {
 }
 
 fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
+    let mut part = inline_body(s, index)?;
+    if let (Some((_, [r, g, b])), Some(tex)) = (s.slide_style, &mut part)
+        && [r, g, b] != [0; 3]
+        && !tex.trim().is_empty()
+    {
+        *tex = format!(r"{{\color[RGB]{{{r},{g},{b}}}{tex}}}");
+    }
+    Ok(part)
+}
+
+fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
     let data = &s.text;
     let body = match s.kind {
         "text" if s.family.starts_with("tex-missing-") => {
@@ -887,7 +973,7 @@ impl Paper {
         };
         let engine = if ja { "xelatex" } else { "pdflatex" };
         let mut out = if let Some(layout) = slides {
-            beamer::preamble(ja, engine, layout)
+            beamer::preamble(ja, engine, layout, self.body.contains(r"\yuAt{"))
         } else {
             format!(
                 r"% !TeX program = {engine}
