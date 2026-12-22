@@ -56,6 +56,42 @@ pub(super) struct Receiver {
 }
 
 impl Definition {
+    // The editor may retain the result of reading an ordinary module
+    // binding before the first solve. Each image must have *new*
+    // inference cells, including for a function solved only after an
+    // initializer. A handler or receiver has additional lexical inputs.
+    // A complete polymorphic signature owns a write-once entry in
+    // the current shared-code table. Never carry that cell across.
+    pub(super) fn unbound_copy(&self) -> Option<Self> {
+        if !self.module_binding
+            || self.scheme.is_some()
+            || self.receiver.is_some()
+            || self.local_loop.is_some()
+            || self.entry.is_some()
+            || self.inferred.get().is_some()
+            || self.lifted.get().is_some()
+        {
+            return None;
+        }
+        Some(Self {
+            inferred: Default::default(),
+            lifted: Default::default(),
+            recursive: self.recursive.clone(),
+            scheme: None,
+            scalar_duplicate: self.scalar_duplicate.clone(),
+            references: self.references.clone(),
+            position: self.position,
+            entry: None,
+            module_binding: self.module_binding,
+            params: self.params.clone(),
+            clauses: self.clauses.clone(),
+            body: self.body.clone(),
+            result: self.result.clone(),
+            receiver: None,
+            local_loop: None,
+        })
+    }
+
     pub(super) fn scalar_duplicate(&self) -> Option<Diagnostic> {
         let (site, name) = self.scalar_duplicate.as_ref()?;
         Some(error(site, Cause::Duplicate(name.clone())))

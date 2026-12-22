@@ -146,6 +146,10 @@ my pair = {say \"pair\"; (1,2)}
     // Only echo has a published scheme at the cut. The read of seed
     // must still be solved after the initializer on both revisions.
     assert_eq!(reused(&session), 1);
+    assert_eq!(
+        session.headers.as_ref().unwrap().pass.reused_declarations,
+        3
+    );
 }
 
 #[test]
@@ -250,4 +254,21 @@ fn do_not_reuse_a_different_import_or_lexical_context() {
         assert!(clean(&analysis), "{source}");
         assert_eq!(reused(&session) > 0, hit, "{source}");
     }
+}
+
+#[test]
+fn polymorphic_declarations_cannot_retain_an_emitted_entry_number() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("main.yu");
+    std::fs::write(
+        dir.path().join("poly.yu"),
+        "pub pass(x: 'a): 'a = x\npub twice n = n+n",
+    )
+    .unwrap();
+    let mut session = Session::default();
+    for arg in ["3", "true", "\"word\""] {
+        let source = format!("use mod poly::*\nsay: pass {arg}");
+        assert!(clean(&compare(&mut session, &root, &source)));
+    }
+    assert!(reused(&session) > 0);
 }

@@ -7,8 +7,11 @@ use editor::Members;
 #[derive(Default)]
 pub(in super::super) struct CheckedHeaders {
     saved: Option<Rc<Checked>>,
+    preparing: Declarations,
     #[cfg(test)]
     pub(in super::super) reused: usize,
+    #[cfg(test)]
+    pub(in super::super) reused_declarations: usize,
 }
 
 impl CheckedHeaders {
@@ -19,6 +22,30 @@ impl CheckedHeaders {
         }
     }
 
+    pub fn binding(&mut self, d: &mut Driver<'_>, i: usize, item: &Node) -> Check<(String, Data)> {
+        if let Some((site, name, f)) = self.saved.as_ref().and_then(|s| s.declarations.get(&i))
+            && site == item
+            && d.library.compiled_symbol(name, &f.body).is_none()
+            && let Some(f) = f.unbound_copy()
+        {
+            #[cfg(test)]
+            {
+                self.reused_declarations += 1;
+            }
+            return Ok((name.clone(), Data::Function(Rc::new(f))));
+        }
+        let (name, value) = d.binding(&mut Env::at(Some(i)), item, None)?;
+        if self.saved.is_none()
+            && let Data::Function(f) = &value
+            && f.position == Some(i)
+            && let Some(input) = f.unbound_copy()
+        {
+            self.preparing
+                .insert(i, (item.clone(), name.clone(), input));
+        }
+        Ok((name, value))
+    }
+
     pub fn check(
         &mut self,
         d: &mut Driver<'_>,
@@ -26,6 +53,7 @@ impl CheckedHeaders {
         entry_literal: bool,
         mut waits: Option<&mut LinkedWaits>,
     ) -> Check<()> {
+        let declarations = std::mem::take(&mut self.preparing);
         if entry_literal
             || group.is_empty()
             || d.stored.active()
@@ -90,6 +118,7 @@ impl CheckedHeaders {
             })
             .collect();
         self.saved = Some(Rc::new(Checked {
+            declarations,
             live_calls: live_calls(&headers, &d.decisions),
             waits: waits.map(|t| t.save(group)).unwrap_or_default(),
             headers,
@@ -110,7 +139,10 @@ struct Header {
     scheme: Option<Arc<Scheme>>,
 }
 
+type Declarations = rustc_hash::FxHashMap<usize, (Node, String, Definition)>;
+
 struct Checked {
+    declarations: Declarations,
     headers: Vec<Header>,
     types: HashMap<(usize, usize), String>,
     locals: HashMap<(usize, usize), String>,
