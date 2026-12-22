@@ -17,6 +17,11 @@ pub fn styled(name: &str, c: u8) -> Option<char> {
 
 pub fn unstyled(c: char) -> Option<(&'static str, char)> {
     let (name, first, base) = match c {
+        '𝙰'..='𝚉' => ("mathtt", '𝙰', 'A'),
+        '𝚊'..='𝚣' => ("mathtt", '𝚊', 'a'),
+        '𝟶'..='𝟿' => ("mathtt", '𝟶', '0'),
+        '𝕒'..='𝕫' => ("mathbb", '𝕒', 'a'),
+        '𝟘'..='𝟡' => ("mathbb", '𝟘', '0'),
         '𝔞'..='𝔷' => ("mathfrak", '𝔞', 'a'),
         '𝐀'..='𝐙' => ("mathbf", '𝐀', 'A'),
         '𝐚'..='𝐳' => ("mathbf", '𝐚', 'a'),

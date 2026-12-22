@@ -788,6 +788,35 @@ fn math_interval_named_symbols_end_at_word_boundaries_and_preserve_calls() {
 }
 
 #[test]
+fn sized_math_delimiters_and_cancellation_stay_in_math() {
+    let file = parse(
+        "'$big(angle.l)Big(floor.l)cancel(x)bigg(ceil.r)Bigg(angle.r) floor.r ceil.l angle.left bigLabel(x)$",
+    );
+    let tree = file.source_root();
+    let root = tree.syntax();
+    assert!(file.structural_recoveries().is_empty(), "{root:#?}");
+    let symbols: Vec<_> = root
+        .descendants_with_tokens()
+        .filter(|t| t.kind() == K::MathSymbol)
+        .map(|t| t.to_string())
+        .collect();
+    assert_eq!(
+        symbols,
+        [
+            "big", "angle.l", "Big", "floor.l", "cancel", "x", "bigg", "ceil.r", "Bigg", "angle.r",
+            "floor.r", "ceil.l", "angle", ".", "left", "x"
+        ],
+        "{root:#?}"
+    );
+    let embedded: Vec<_> = root
+        .descendants()
+        .filter(|n| n.kind() == K::YmInlineRef)
+        .map(|n| n.to_string())
+        .collect();
+    assert_eq!(embedded, ["bigLabel(x)"]);
+}
+
+#[test]
 fn math_interval_argument_lists_keep_nested_commas_in_groups() {
     let file = parse("'[前$frac([a,b],(c,d]) + myfun([a,b),z)$後]");
     let tree = file.source_root();

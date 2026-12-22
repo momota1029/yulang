@@ -7,6 +7,7 @@ fn all_measured_symbols_have_a_tex_spelling() {
             '⏞' => "<mover accent='true'><mi>a</mi><mo>⏞</mo></mover>".into(),
             '⏟' => "<munder accentunder='true'><mi>a</mi><mo>⏟</mo></munder>".into(),
             '<' => "<mo>&lt;</mo>".into(),
+            '&' => "<mo>&amp;</mo>".into(),
             _ => format!("<mo>{c}</mo>"),
         };
         assert!(formula(&xml).unwrap().is_ascii(), "{c}");

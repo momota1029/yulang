@@ -126,14 +126,18 @@ outer
 }
 
 #[test]
-fn ambiguous_arguments_and_markers_stay_literal() {
+fn grouped_commas_are_atoms_and_malformed_inputs_and_markers_stay_literal() {
     let tex = r"1. Text
 
-$\frac{a,b}{c}$ and $x^^2$ but $\frac{\frac{x}{y}}{z}$.";
+$\frac{a,b}{c}$ and $\frac{a,b}$ and $x^^2$ but $\frac{\frac{x}{y}}{z}$.";
     let d = request(tex, Some(0)).convert().unwrap();
     let yu = d["source"].as_str().unwrap();
     assert!(yu.contains(r#"\tex_literal("1. Text")"#));
-    assert!(yu.contains(r#"\tex_literal("$\\frac{a,b}{c}$")"#));
+    // The comma belongs to the numerator. A missing denominator still
+    // falls back as a unit and must not consume the next formula.
+    assert!(yu.contains(r#"$ frac(a","b,c) $"#));
+    assert!(yu.contains(r#"\tex_literal("$\\frac{a,b}$")"#));
+    yu_core::yumark::tex_map::verify(&d["map"], tex, yu).unwrap();
     assert!(yu.contains(r#"\tex_literal("$x^^2$")"#));
     assert!(yu.contains("$ frac(frac(x,y),z) $"));
 }

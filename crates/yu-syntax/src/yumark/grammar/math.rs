@@ -131,8 +131,10 @@ where
             } else if ch.is_alphabetic() {
                 len = s.find(|c: char| !c.is_alphanumeric()).unwrap_or(s.len());
                 let name = &s[..len];
-                if matches!(name, "bracket" | "brace" | "paren")
-                    && (s[len..].starts_with(".l") || s[len..].starts_with(".r"))
+                if matches!(
+                    name,
+                    "bracket" | "brace" | "paren" | "angle" | "floor" | "ceil"
+                ) && (s[len..].starts_with(".l") || s[len..].starts_with(".r"))
                     && !s[len + 2..].starts_with(char::is_alphanumeric)
                 {
                     self.emit_token(K::MathSymbol, start..start + len + 2);
@@ -142,6 +144,7 @@ where
                     name,
                     "frac"
                         | "sqrt"
+                        | "cancel"
                         | "hat"
                         | "widehat"
                         | "widetilde"
@@ -155,6 +158,10 @@ where
                         | "underline"
                         | "abs"
                         | "lr"
+                        | "big"
+                        | "Big"
+                        | "bigg"
+                        | "Bigg"
                         | "mat"
                         | "bmat"
                         | "Bmat"

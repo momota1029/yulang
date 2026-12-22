@@ -79,6 +79,7 @@ enum End {
     },
     Array,
     Aligned,
+    Cell,
 }
 
 const UNSUPPORTED: &str = "unsupported syntax";
@@ -148,6 +149,11 @@ impl<'s> Formula<'s, '_> {
             let done = match end {
                 End::Formula => self.rest().is_empty(),
                 End::Aligned => self.rest().is_empty() || self.rest().starts_with(r"\\"),
+                End::Cell => {
+                    self.rest().starts_with('&')
+                        || self.rest().starts_with(r"\\")
+                        || self.rest().starts_with(r"\end{")
+                }
                 End::Argument | End::Brace => self.consume("}"),
                 End::Dollar => self.consume("$"),
                 End::Fence { close, prefix } => self.close_fence(close, prefix, comma)?,
@@ -179,14 +185,17 @@ impl<'s> Formula<'s, '_> {
                 continue;
             }
             if self.consume(",") {
-                if end == End::Argument {
-                    return Err("ambiguous comma in argument".into());
+                if matches!(end, End::Argument | End::Cell) {
+                    // A TeX comma in a brace-delimited argument is a
+                    // literal atom, not a Yumark argument separator.
+                    self.emit("\",\"");
+                    continue;
                 }
                 comma = true;
                 self.emit(",");
                 continue;
             }
-            if end == End::Array && self.rest().starts_with(';') {
+            if matches!(end, End::Array | End::Cell) && self.rest().starts_with(';') {
                 return Err("unsupported array separator".into());
             }
             self.atom(depth, false)?;
@@ -357,6 +366,7 @@ impl<'s> Formula<'s, '_> {
         }
         match name {
             "frac" => self.call("frac", 2, depth, command)?,
+            "vec" => self.call("arrow", 1, depth, command)?,
             "sqrt" | "overline" | "underline" | "hat" | "tilde" | "widehat" | "widetilde"
             | "bar" => self.call(name, 1, depth, command)?,
             "text" => self.text(depth)?,
@@ -369,8 +379,10 @@ impl<'s> Formula<'s, '_> {
             "left" | "big" | "Big" | "bigg" | "Bigg" | "bigl" | "Bigl" | "biggl" | "Biggl" => {
                 self.sized_fence(name, depth)?
             }
-            "operatorname" | "mathrm" | "mathcal" | "mathbb" | "mathsf" | "mathfrak" | "mathbf"
-            | "boldsymbol" | "mathscr" | "begin" => self.simple_argument(name, command, depth)?,
+            "operatorname" | "mathrm" | "mathtt" | "mathcal" | "mathbb" | "mathsf" | "mathfrak"
+            | "mathbf" | "boldsymbol" | "mathscr" | "begin" => {
+                self.simple_argument(name, command, depth)?
+            }
             _ => return Err(format!("unsupported command: {command}")),
         }
         Ok(())

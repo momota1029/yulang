@@ -53,7 +53,7 @@ impl Formula<'_, '_> {
         }
         match name {
             "begin" if arg == "array" => self.array(depth)?,
-            "begin" => return Err(format!("unsupported environment: {arg}")),
+            "begin" => self.grid(arg, depth)?,
             "operatorname" => self.emit(&format!("op(\"{arg}\")")),
             "mathrm" => self.emit(&format!("\"{arg}\"")),
             _ => {

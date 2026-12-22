@@ -13,6 +13,7 @@ fn translates_math_tokens_without_accidental_names() {
         ("x'_i+y_1z_2", "x^′_i+y_1 z_2"),
         ("x:=y=:z: =w= :v", "x:=y=:z: =w= :v"),
         ("x<=y->z!=>w||x", "x< =y- >z! = >w| |x"),
+        (r"\frac{a,b}{c}", r#"frac(a","b,c)"#),
         (r"\frac{(a,b)}{x_{i,j}}", "frac((a,b),x_(i,j))"),
         (r"\frac{\frac{x}{y}}{z}", "frac(frac(x,y),z)"),
         (
@@ -111,7 +112,7 @@ fn unsupported_formulas_fail_as_a_unit() {
         r"\begin{array}{l}x\\\end{array}",
         "x#1",
         "a\n$b$",
-        r"\frac{a,b}{c}",
+        r"\frac{a,b}",
         r"\frac1",
         r"\operatorname{a%x}",
         r"\operatorname{a\cmd}",
@@ -240,6 +241,36 @@ fn alphabets_require_literal_letters_or_one_known_greek_symbol() {
         r"\widehat{}",
     ] {
         assert!(simple(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
+    for (tex, expected) in [
+        (
+            r"\begin{bmatrix}x,y&-1\\z&\frac12\\\end{bmatrix}",
+            r#"bmat(x","y,-1; z,frac(1,2))"#,
+        ),
+        (
+            r"\begin{cases}x&x>0\\0&x\leq0\end{cases}",
+            "cases(x & x>0, 0 & x≤0)",
+        ),
+        (
+            r"\begin{matrix}\begin{pmatrix}a\\b\end{pmatrix}&c\end{matrix}",
+            "matrix(mat(a; b),c)",
+        ),
+        (r"\vec v\rightsquigarrow\mathtt{X}", "arrow(v)⇝𝚇"),
+    ] {
+        assert_eq!(simple(tex).as_deref(), Ok(expected), "{tex}");
+    }
+    for tex in [
+        r"\begin{matrix}x&y\\z\end{matrix}",
+        r"\begin{matrix}x\\[2pt]y\end{matrix}",
+        r"\begin{matrix}x\end{bmatrix}",
+        r"\begin{cases}a&b&c\end{cases}",
+        r"\begin{pmatrix}a;\end{pmatrix}",
+    ] {
+        assert!(simple(tex).is_err(), "{tex}");
     }
 }
 

@@ -452,6 +452,11 @@ impl Output {
                         self.row(g, b)?;
                         self.push("</mfrac>");
                     }
+                    "cancel" => {
+                        self.push("<menclose notation='updiagonalstrike'>");
+                        self.row(g, &inner)?;
+                        self.push("</menclose>");
+                    }
                     "sqrt" => {
                         self.push("<msqrt>");
                         self.row(g, &inner)?;
@@ -484,6 +489,42 @@ impl Output {
                     "cases" | "stack" => self.left_aligned(g, &inner, op == "cases")?,
                     "matrix" => self.table(g, &inner, ";", ",", None)?,
                     "lr" => self.row(g, &inner)?,
+                    "big" | "Big" | "bigg" | "Bigg" => {
+                        let [T(t)] = inner.as_slice() else {
+                            return Err(error(g, Cause::Arity));
+                        };
+                        let mark = match t.text() {
+                            "brace.l" => "{",
+                            "brace.r" => "}",
+                            "bracket.l" => "[",
+                            "bracket.r" => "]",
+                            "paren.l" => "(",
+                            "paren.r" => ")",
+                            "angle.l" | "⟨" => "⟨",
+                            "angle.r" | "⟩" => "⟩",
+                            "floor.l" | "⌊" => "⌊",
+                            "floor.r" | "⌋" => "⌋",
+                            "ceil.l" | "⌈" => "⌈",
+                            "ceil.r" | "⌉" => "⌉",
+                            "bar" | "|" => "|",
+                            "norm" | "‖" => "‖",
+                            "slash" => "/",
+                            _ => return Err(unsupported(g)),
+                        };
+                        let size = match op {
+                            "big" => "1.2em",
+                            "Big" => "1.8em",
+                            "bigg" => "2.4em",
+                            _ => "3em",
+                        };
+                        self.push("<mo minsize='");
+                        self.push(size);
+                        self.push("' maxsize='");
+                        self.push(size);
+                        self.push("'>");
+                        self.push(mark);
+                        self.push("</mo>");
+                    }
                     "" if strip && arguments(g) => self.row(g, &inner)?,
                     _ => {
                         let (l, r) = match op {
@@ -537,6 +578,12 @@ impl Output {
             "paren.r" => ("mo", ")"),
             "brace.l" => ("mo", "{"),
             "brace.r" => ("mo", "}"),
+            "angle.l" => ("mo", "⟨"),
+            "angle.r" => ("mo", "⟩"),
+            "floor.l" => ("mo", "⌊"),
+            "floor.r" => ("mo", "⌋"),
+            "ceil.l" => ("mo", "⌈"),
+            "ceil.r" => ("mo", "⌉"),
             "alpha" => ("mi", "α"),
             "beta" => ("mi", "β"),
             "gamma" => ("mi", "γ"),
@@ -594,9 +641,10 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
         N(e) if e.kind() == K::YmInlineRef => Ok(Primary::Embed(e)),
         T(t) => match t.text() {
             "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "op" | "limits"
-            | "sqrt" | "frac" | "abs" | "lr" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat"
-            | "matrix" | "cases" | "stack" | "scr" | "frak" | "bold" | "widehat" | "widetilde"
-            | "bar" | "hat" | "tilde" | "arrow" | "overline" | "underline" => {
+            | "sqrt" | "cancel" | "frac" | "abs" | "lr" | "big" | "Big" | "bigg" | "Bigg"
+            | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "cases" | "stack" | "scr"
+            | "frak" | "bold" | "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow"
+            | "overline" | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };

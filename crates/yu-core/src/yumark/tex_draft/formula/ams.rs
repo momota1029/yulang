@@ -44,6 +44,62 @@ pub(in super::super) fn aligned(
 }
 
 impl Formula<'_, '_> {
+    // Convert table cells in place so macro-use spans still refer to the
+    // original formula. Reject ragged matrices and unsupported row options.
+    pub(super) fn grid(&mut self, env: &str, depth: usize) -> Result<(), String> {
+        let target = match env {
+            "matrix" => "matrix",
+            "pmatrix" => "mat",
+            "bmatrix" => "bmat",
+            "Bmatrix" => "Bmat",
+            "vmatrix" => "vmat",
+            "Vmatrix" => "Vmat",
+            "cases" => "cases",
+            _ => return Err(format!("unsupported environment: {env}")),
+        };
+        if (self.lookup)("end")?.is_some() {
+            return Err("shadowed environment end".into());
+        }
+        let closing = format!(r"\end{{{env}}}");
+        self.emit(target);
+        self.emit("(");
+        let mut width = None;
+        loop {
+            let mut columns = 1;
+            loop {
+                self.row(End::Cell, depth + 1)?;
+                if !self.consume("&") {
+                    break;
+                }
+                columns += 1;
+                self.emit(if env == "cases" { " & " } else { "," });
+            }
+            if (env == "cases" && columns > 2)
+                || (env != "cases" && width.is_some_and(|n| n != columns))
+            {
+                return Err(format!("unsupported columns: {env}"));
+            }
+            width = Some(columns);
+            if self.consume(&closing) {
+                self.emit(")");
+                return Ok(());
+            }
+            if !self.consume(r"\\") {
+                return Err(format!("missing end of {env}"));
+            }
+            self.space();
+            if self.rest().starts_with(['[', '*']) {
+                return Err("unsupported table row option".into());
+            }
+            // A trailing row terminator is allowed by amsmath.
+            if self.consume(&closing) {
+                self.emit(")");
+                return Ok(());
+            }
+            self.emit(if env == "cases" { ", " } else { "; " });
+        }
+    }
+
     pub(super) fn annotation(&mut self, name: &str, depth: usize) -> Result<(), String> {
         self.emit(name);
         self.emit("(");
