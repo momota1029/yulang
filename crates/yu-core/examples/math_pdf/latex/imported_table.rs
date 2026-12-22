@@ -183,7 +183,12 @@ pub(super) fn render(
                 write!(out, "{{{}}}", lines.join(r"\par ")).unwrap();
             }
         }
-        writeln!(out, r" \\{}", rule(Rule::read(after)?)).unwrap();
+        let (after, gap) = Rule::after(after)?;
+        out.push_str(r" \\");
+        if gap != 0. {
+            write!(out, "[{:.5}bp]", gap * spec.scale).unwrap();
+        }
+        writeln!(out, "{}", rule(after)).unwrap();
         rows += 1;
         if rows == spec.head {
             if caption.is_some() {

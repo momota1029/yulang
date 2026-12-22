@@ -187,6 +187,7 @@ pub struct Paragraph {
     /// A fixed presentation frame or an absolute rectangle on that frame.
     pub slide: Option<Box<Slide>>,
     slide_format: Option<slides::Format>,
+    slide_cell: Option<Box<slides::Cell>>,
     /// A full-bleed colour layer, including the fractional paper edges.
     pub slide_fill: Option<[u8; 3]>,
     slide_stripe: Option<Box<slides::Stripe>>,
@@ -1170,6 +1171,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                         SlideLine {
                             x: left,
                             baseline: y,
+                            depth: row.down as f32 * 0.001,
                             width: x(end) - left,
                             start: g.items[row.glyphs.start].text_range.start,
                             end: g.items[end - 1].text_range.end,
@@ -1194,6 +1196,11 @@ pub fn layout_book_deferred<T: BookTarget>(
                                 p.slide_layer(layers.get(&row.paragraph))
                             } else {
                                 None
+                            },
+                            rules: if row.glyphs.start == 0 {
+                                p.slide_rules().to_vec()
+                            } else {
+                                Vec::new()
                             },
                             marker_raise: format.marker_raise(),
                         },

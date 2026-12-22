@@ -4,6 +4,9 @@ pub(super) fn typeset(node: Element<'_>, parts: &[Element<'_>]) -> Tex {
     let base = parts[0];
     let note = parts[1];
     let tag = node.tag_name().name();
+    if let Some(spec) = node.attribute("data-yu") {
+        return stack_on(base, note, spec);
+    }
     let under = tag == "munder";
     let attr = if under { "accentunder" } else { "accent" };
     if node.attribute(attr) == Some("true") {
@@ -59,7 +62,11 @@ pub(super) fn typeset(node: Element<'_>, parts: &[Element<'_>]) -> Tex {
             let upper = children(base);
             scripts(upper[0], Some(note), Some(upper[1]))
         }
-        "munder" if base.has_tag_name("mover") && !base.has_attribute("accent") => {
+        "munder"
+            if base.has_tag_name("mover")
+                && !base.has_attribute("accent")
+                && !base.has_attribute("data-yu") =>
+        {
             let upper = children(base);
             scripts(upper[0], Some(note), Some(upper[1]))
         }
@@ -95,4 +102,30 @@ fn scripts(base: Element<'_>, sub: Option<Element<'_>>, sup: Option<Element<'_>>
         }
     }
     Ok(value)
+}
+
+// Only the six typed fields emitted by std::mark::ams::math::stackon
+// reach the TeX writer. Both operands go through normal math lowering.
+fn stack_on(base: Element<'_>, note: Element<'_>, spec: &str) -> Tex {
+    let bad = "invalid overscript";
+    let mut fields = spec.split_ascii_whitespace();
+    let mut next = || fields.next().ok_or(bad)?.parse::<u16>().map_err(|_| bad);
+    let (gap, lap, colored, r, g, b) = (next()?, next()?, next()?, next()?, next()?, next()?);
+    if fields.next().is_some() || gap > 4000 || lap > 1 || colored > 1 || r.max(g).max(b) > 255 {
+        return Err(bad.into());
+    }
+    let gap = f64::from(gap) / 1000.;
+    let color = if colored == 1 {
+        format!(r"\color[RGB]{{{r},{g},{b}}}")
+    } else {
+        String::new()
+    };
+    let mut line = format!(r"{color}$\scriptstyle {}$", render(note)?);
+    if lap == 1 {
+        line = format!(r"\makebox[0pt]{{{line}}}");
+    }
+    let base = render(base)?;
+    Ok(format!(
+        r"\stackon[{gap}em]{{$\textstyle {base}$}}{{{line}}}"
+    ))
 }

@@ -1,0 +1,212 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::slides::{*, panel_rows}
+use std::mark::beamer::{*, write_screen}
+use std::mark::beamer::theme::{*, frame_state, on_slide, compose_frames}
+use std::mark::drawing::*
+
+
+// A talk uses a 176 by 99 mm sheet with a running section, a stack
+// of boxes, and an optional concluding line or source at the bottom.
+my f = paper {site:"",}
+my grey = ink(154,168,182)
+my teal = ink(92,203,192)
+my white = ink(236,241,244)
+my bp = 72.0/72.27
+my margin = 9.0*72.0/25.4
+my width = 158.0*72.0/25.4
+my pad = 5.0*bp+72.0/25.4
+my trunc(v:float) =
+    my $lo = 0
+    my $hi = 1048576
+    for _ in 0..<20:
+        my mid = builtin::int_div($lo+$hi,2)
+        if v < 1.0*mid: &hi = mid
+        else: &lo = mid
+    $lo
+my nearest(v:float) = trunc(v+0.5)
+my milli(v:float) = (nearest(1000.0*v)).show
+my word(value:str,c:rgb) = color(f.render_inline value,c)
+my field(x:int,y:int,w:int,h:int,style:str,content:rows) =
+    my parts = content.items.map: \p ->
+        if p.kind == "paragraph" or p.kind == "display":
+            span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" ("slide-v1 "+style)}
+        else: p
+    panel_rows x y w h false (rows {items:parts,})
+my line(x:int,y:int,w:int,h:int,style:str,label:phrase) = field x y w h style (f.render_block label)
+my navigation_text(items:list (str,str),active:str) = {
+    my $tabs:list span = []
+    for (id,text) in items:
+        my label = if active == id: color(with_body(f.render_inline text,1),teal) else: color(with_body(f.render_inline text,0),grey)
+        &tabs = $tabs+label.items+glue(1100).items
+    phrase {items:$tabs,}
+}
+my page_furniture(s:frame_state,tabs:list (str,str),footer:str,total:int) =
+    my n = if s.appendix: s.n-s.main else: s.n
+    my count = if total > 0: total else if s.main > 0: s.main else: 1
+    my at = if n > count: count else: n
+    my progress = 2551.1811+44787.4016*at/count
+    my wall = drawing(49700,27900,{
+        fill(ink(14,27,42),rect(pt(0,0),pt(1,1)))
+        if not s.plain:
+            if not s.appendix:
+                fill(ink(52,70,90),rect(pt(2551,1188),pt(47339,1337)))
+                fill(teal,rect(pt(2551,1188),pt(progress,1337)))
+            fill(white,rect(pt(2551,26902),pt(47339,26942)))
+    })
+    my area = with_size(panel_rows 0 0 498 280 false (f.render_block wall),10)
+    my fill = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "slide-fill 14 27 42"}
+    my base = [fill]+area.items
+    if s.plain: base
+    else:
+        my nav = if builtin::length tabs == 0: [] else: (line 25 1 448 12 "heros 6500 8000 512 8472" (navigation_text tabs s.tag)).items
+        my info = if s.appendix: "heros 7500 9000 512 23832" else: "heros 7500 9000 512 25326"
+        my label = if s.section == "": [] else: (line 25 15 448 15 info (word s.section teal)).items
+        my foot = if footer == "": [] else: (line 25 270 410 10 "heros 6500 8000 512 276893" (word footer grey)).items
+        my number = line 430 270 43 10 "heros 6500 8000 386 276893 right" (word n.show grey)
+        base+nav+label+foot+number.items
+my heading(s:frame_state,title:phrase) =
+    my tag = if s.appendix: "bold 15000 18000 512 42761" else: "bold 15000 18000 512 44255"
+    my $present = false
+    for p in title.items:
+        if p.kind == "inline" or (p.kind == "text" and not (p.content == "")): &present = true
+    if not $present: []
+    else:
+        my parts = title.items.map: \p -> span {font:change p.font {size:15,},kind:p.kind,content:p.content,target:p.target}
+        (line 25 27 448 37 tag (phrase {items:parts,})).items
+
+// A column and a box retain their own typographic settings. Recompute
+// the stack on every edit, including changes to subtitle and appendix.
+my event(kind:str,value:str,font:str,data:str) =
+    span {kind:kind,font:standard,content:value,target:cite font data}
+my region(zone:str,font:str,body:rows) =
+    rows {items:[event "zone" zone font ""]+body.items+[event "end-zone" "" "" ""],}
+pub tbox({small=false},title: _ -> [typography] phrase,d: _ -> [typography] rows) =
+    my heading = f.render_block: color(with_body(fragment title,1),teal)
+    my font = if small: "10000 12000" else: "10950 13600"
+    region "panel" font: rows {items:heading.items+(fragment d).items,}
+pub prose({size=10.95,lead=13.6},d: _ -> [typography] rows) =
+    region "body" (milli(size)+" "+milli(lead)) (fragment d)
+pub aside({size=10.95,lead=13.6},d: _ -> [typography] rows) =
+    region "aside" (milli(size)+" "+milli(lead)) (fragment d)
+pub closing({fill=false},d: _ -> [typography] rows) =
+    region (if fill: "fill-closing" else: "closing") "10000 13000" (fragment d)
+pub srctag(d: _ -> [typography] rows) = region "source" "7000 8500" (color(fragment d,grey))
+pub recall({label = "思い出す"},d: _ -> [typography] phrase) =
+    my name = color(with_family(f.render_inline label,faces(heavy=1,1)),grey)
+    my text = color(fragment d,grey)
+    my label = phrase {items:name.items+glue(1000).items+(f.render_inline " ").items+text.items,}
+    region "recall" "8500 11000" (f.render_block label)
+pub illustration(d: _ -> [typography] rows) = region "illustration" "" (fragment d)
+pub split_columns(left:float,right:float,a: _ -> [typography] rows,b: _ -> [typography] rows) =
+    my first = event "side" "left" (milli(left*1000.0)) (milli(right*1000.0))
+    my second = event "side" "right" first.target.family first.target.name
+    my clear = event "side" "panel" "" ""
+    rows {items:[first]+(fragment a).items+[second]+(fragment b).items+[clear],}
+
+pub cover_line({size=15.0,lead=18.0,bold=false},baseline:float,d: _ -> [typography] rows) =
+    my font = if bold: "bold " else: "heros "
+    my info = font+milli(size)+" "+milli(lead)+" 512 "+milli(baseline)
+    field 25 (trunc(baseline-size)) 448 40 info (fragment d)
+
+my descender(text:str) = {
+    my $found = false
+    for ch in ["（","）","(",")","g","j","q","p","y"]:
+        my (present,_,_) = builtin::str_partition text ch
+        if present: &found = true
+    $found
+}
+my portion(text:str) =
+    my (ok,n) = builtin::str_decimal text
+    if ok: width*n/1000000.0 else: builtin::abort "invalid talk column"
+my frame_label(p:span) =
+    my label = span {font:change p.font {ink:teal,},kind:"text",content:p.content,target:cite "" ""}
+    [label]+with_style(glue(500),p.font).items
+my clean_items(body:rows) = {
+    my $out:list span = []
+    for p in body.items:
+        if p.kind == "list-label": &out = $out+frame_label p
+        else if p.kind == "float-start" or p.kind == "float-end": ()
+        else if p.kind == "list-start" or p.kind == "list-end" or p.kind == "list-spacing": ()
+        else: &out = $out+[p]
+    $out
+}
+
+struct position {top:float,left:float,span_width:float,side:str,recall:float,subtitle:float}
+my band(zone:str,area:position) =
+    if zone == "recall": (margin+pad,width-2.0*pad,area.recall)
+    else if zone == "source": (margin-0.126,448.0,area.top)
+    else if zone == "closing" or zone == "fill-closing": (margin+6.0*bp+72.0/25.4,425.0,area.top)
+    else if zone == "aside": (area.left,area.span_width,area.top+3.548)
+    else if zone == "body": (margin,width,area.top+3.0)
+    else:
+        my top = if zone == "panel": area.top else: area.top+13.548
+        (area.left+pad,area.span_width-2.0*pad,top)
+my region_body(area:position,kind:str,font:str,parts:list span) =
+    if kind == "subtitle":
+        my spec = "heros 9500 12000 512 "+milli(area.subtitle)
+        my content = parts.map: \p -> span {font:change p.font {ink:grey,},kind:p.kind,content:p.content,target:p.target}
+        line 25 45 448 29 spec (phrase {items:content,})
+    else if kind == "illustration":
+        my w = trunc(area.span_width+0.9999999)
+        panel_rows (trunc area.left) (trunc(area.top+11.548)) w 153 false (rows {items:parts,})
+    else:
+        my zone = if kind == "panel": area.side else: kind
+        my (left,w,y) = band zone area
+        my x = trunc left
+        my offsets = milli(left-1.0*x)+" "+milli(y)
+        my align = if zone == "source": "right" else: "left"
+        my info = "heros "+font+" "+offsets+" "+align+" "+zone
+        field x 0 (nearest w) 279 info (rows {items:parts,})
+my compose_zones(s:frame_state,body:rows) = {
+    my shift = if s.appendix: 1.5*bp else: 0.0
+    my $caption = false
+    my $deep = false
+    my $kind = ""
+    my $font = ""
+    my $side = "panel"
+    my $left = margin
+    my $w = width
+    my $parts:list span = []
+    my $out:list span = []
+    for p in clean_items body:
+        if p.kind == "side":
+            &side = p.content
+            if p.content == "panel":
+                &left = margin
+                &w = width
+            else:
+                my a = portion p.target.family
+                my b = portion p.target.name
+                my space = (width+2.0*margin-a-b)/3.0
+                &left = if p.content == "left": space else: a+2.0*space
+                &w = if p.content == "left": a else: b
+        else if p.kind == "zone" or p.kind == "subtitle-start":
+            &kind = if p.kind == "zone": p.content else: "subtitle"
+            &font = p.target.family
+            &parts = []
+        else if p.kind == "end-zone" or p.kind == "subtitle-end":
+            if p.kind == "subtitle-end": &caption = true
+            my y = if not $caption: 62.348 else if $deep: 75.638 else: 74.667
+            my prompt = if $caption: 72.92 else: 60.90
+            my area = position {top:y-shift,left:$left,span_width:$w,side:$side,recall:prompt-shift,subtitle:57.207-shift}
+            my region = region_body area $kind $font $parts
+            &out = $out+region.items
+            &kind = ""
+        else if $kind == "": &out = $out+[p]
+        else:
+            if $kind == "subtitle" and descender(p.content): &deep = true
+            &parts = $parts+[p]
+    $out
+}
+
+my talk_frame(tabs:list (str,str),footer:str,total:int,s:frame_state,title:phrase,body:rows) =
+    my front = page_furniture s tabs footer total
+    my content = compose_zones s body
+    on_slide: rows {items:front+heading(s,title)+content,}
+
+pub talk({tabs=[],footer = "",total=0},manuscript) =
+    my document = compose_pages: \p ->
+        my source = color(with_family(p.render manuscript,faces(heavy=1,0)),white)
+        compose_frames "center" (talk_frame tabs footer total) source
+    write_screen 498.897638 280.629921 498 280 11 25 25 4 document

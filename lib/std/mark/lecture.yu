@@ -1,0 +1,49 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::drawing::*
+use std::mark::js::{*, styled_block}
+
+// Lecture notes often use the same rule and ink at every new unit.
+// Width, height and optional side padding are measured in PDF points.
+struct line_style {width:float,height:float,pad:float,color:rgb}
+pub separator({pad=0.0,color=ink(22,54,82)},width:float,height:float) =
+    line_style {width:width,height:height,pad:pad,color:color}
+struct handout {heading:rgb,link:rgb,compact:bool,numbered:bool,size:int,js:bool,rule:line_style}
+pub lecture_notes({heading=ink(22,54,82),link=ink(34,92,143),compact=false,numbered=true,size=16,js=true,rule=separator(0.0,0.0)}) =
+    handout {heading:heading,link:link,compact:compact,numbered:numbered,size:size,js:js,rule:rule}
+my label(style:handout,kind:str,body:rows) =
+    if style.js: styled_block kind body else: body
+pub section_rule(style:handout) =
+    my s = style.rule
+    if s.width == 0.0: rows {items:[],}
+    else:
+        my w = 500.0*s.width
+        my h = 500.0*s.height
+        my x = 500.0*s.pad
+        my bar = drawing(w,h,{fill(s.color,rect(pt(x,0),pt(w-x,h)))})
+        my content = with_size((paper {site:"",}).render_block bar,2)
+        label style "rule" content
+pub lesson(style:handout,d: _ -> [typography] rows) =
+    my body = fragment d
+    case body.items:
+        [p,..rest] ->
+            my font = change p.font {paragraph:para {align:"left",indent:0,before:842},}
+            my target = if style.js and style.size > 0: cite "layout" "unit" else: p.target
+            my first = span {font:font,kind:p.kind,content:p.content,target:target}
+            my later = rest.map: \h ->
+                if h.kind == "division" and style.size > 0:
+                    my face = change h.font {size:style.size,ink:style.heading,}
+                    my kind = if style.numbered: h.kind else: "section"
+                    span {font:face,kind:kind,content:h.content,target:h.target}
+                else: h
+            rows {items:[first]+later+(section_rule style).items,}
+        _ -> body
+pub lecture_title(style:handout,d: _ -> [typography] rows) =
+    label style "headline": color(with_body(with_size(fragment d,17),1),style.heading)
+pub topic(style:handout,d: _ -> [typography] rows) =
+    my size = if style.compact: 10 else: 11
+    my gap = if style.compact: 5 else: 7
+    my heading = color(with_body(with_size(fragment d,size),1),style.heading)
+    label style "sub": paragraph(heading,para {align:"left",indent:0,before:gap})
+pub lecture_link(style:handout,d: _ -> [typography] phrase) = color(fragment d,style.link)
+pub box_label(d: _ -> [typography] phrase) = color(with_body(fragment d,1),ink(0,97,87))

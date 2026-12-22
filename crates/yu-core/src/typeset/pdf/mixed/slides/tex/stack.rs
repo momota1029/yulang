@@ -56,6 +56,7 @@ fn measure(
     book: &Book,
     gap: f32,
     budget: &mut usize,
+    mut widths: Option<&mut [f32]>,
 ) -> Result<Vec<Row>, Error> {
     let mut shapers = data
         .iter()
@@ -85,6 +86,15 @@ fn measure(
             Vec::new(),
             Some(&mut flow),
         )?;
+        if let Some(widths) = widths.as_deref_mut()
+            && p.slide_cell.as_ref().is_some_and(|c| c.natural())
+        {
+            let g = &shaped.glyphs;
+            for r in &rows[start..] {
+                let span = g.position(r.glyphs.end) - g.position(r.glyphs.start);
+                widths[i] = widths[i].max(span as f32 * geo.scale);
+            }
+        }
         let Some(style) = p.slide_format.and_then(|s| s.flow) else {
             continue;
         };
@@ -341,8 +351,31 @@ pub(in super::super::super) fn fit(
                 }
                 blocks.push(p);
             }
+            let has_table = blocks.iter().any(|p| p.slide_cell.is_some());
+            let natural = has_table
+                && blocks
+                    .iter()
+                    .any(|p| p.slide_cell.as_ref().is_some_and(|c| c.natural()));
+            let mut measure_table = || {
+                if has_table
+                    && !super::table::arrange(&mut blocks, book, None)
+                        .map_err(|s| super::super::error(sheet, s))?
+                {
+                    return Err(super::super::error(sheet, "table wider than slide"));
+                }
+                if natural {
+                    let mut widths = vec![0.; blocks.len()];
+                    measure(&mut blocks, data, book, gap, &mut budget, Some(&mut widths))?;
+                    if !super::table::arrange(&mut blocks, book, Some(&widths))
+                        .map_err(|s| super::super::error(sheet, s))?
+                    {
+                        return Err(super::super::error(sheet, "table wider than slide"));
+                    }
+                }
+                measure(&mut blocks, data, book, gap, &mut budget, None)
+            };
             let rows =
-                match measure(&mut blocks, data, book, gap, &mut budget) {
+                match measure_table() {
                     Ok(rows) => rows,
                     Err(
                         Error::Furniture(_) | Error::Layout(crate::typeset::Error::TooWide { .. }),
@@ -363,7 +396,11 @@ pub(in super::super::super) fn fit(
                 continue;
             }
             for (&i, mut p) in anchors.iter().zip(blocks) {
+                let panel = p.slide.as_ref().and_then(|v| v.panel);
                 p.slide = paragraphs[i].slide.clone();
+                if p.slide_cell.is_some() {
+                    p.slide.as_mut().unwrap().panel = panel;
+                }
                 prepared[i] = p;
             }
             fitted = true;
@@ -417,6 +454,9 @@ pub(in super::super::super) fn paint(
             continue;
         }
         if let Some(layer) = p.slide_layer(guides.get(&r.paragraph)) {
+            layer.paint(canvas)?;
+        }
+        for layer in p.slide_rules() {
             layer.paint(canvas)?;
         }
     }

@@ -184,3 +184,30 @@ fn xml_and_tex_control_characters_never_become_user_commands() {
         assert!(formula(xml).is_err(), "{xml}");
     }
 }
+
+#[test]
+fn stack_annotations_preserve_math_color_and_zero_width() {
+    let formula_for = |settings: &str| {
+        formula(&format!(
+            "<mover data-yu='{settings}'><mi>x</mi><mi>n</mi></mover>"
+        ))
+    };
+    let output = formula_for("100 1 1 20 90 200").unwrap();
+    assert_eq!(
+        output,
+        r"\stackon[0.1em]{$\textstyle x$}{\makebox[0pt]{\color[RGB]{20,90,200}$\scriptstyle n$}}"
+    );
+    assert_eq!(
+        formula_for("300 0 0 0 0 0").unwrap(),
+        r"\stackon[0.3em]{$\textstyle x$}{$\scriptstyle n$}"
+    );
+    for invalid in [
+        "",
+        "4001 0 0 0 0 0",
+        "0 2 0 0 0 0",
+        "0 1 1 0 256 0",
+        "0 0 1 0 0 0 extra",
+    ] {
+        assert!(formula_for(invalid).is_err());
+    }
+}

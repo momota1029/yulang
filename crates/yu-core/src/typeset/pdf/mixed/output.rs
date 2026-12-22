@@ -43,7 +43,7 @@ impl DiagramPath {
 }
 
 /// Panel behind a slide paragraph after column and overlay placement.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SlideLayer {
     pub x: f32,
     pub y: f32,
@@ -59,6 +59,8 @@ pub struct SlideLayer {
 pub struct SlideLine {
     pub x: f32,
     pub baseline: f32,
+    /// Physical descent in points for a panel aligned to a table row.
+    pub depth: f32,
     pub width: f32,
     pub start: usize,
     pub end: usize,
@@ -73,6 +75,8 @@ pub struct SlideLine {
     /// Extra object boundaries inside a single inline formula, once per paragraph.
     pub inline_cuts: Vec<usize>,
     pub layer: Option<SlideLayer>,
+    /// Tabular strokes laid out on the same grid as the editable cells.
+    pub rules: Vec<SlideLayer>,
     pub marker_raise: f32,
 }
 

@@ -81,8 +81,8 @@ impl Driver<'_> {
         }
         let name = identifier(&head).ok()?;
         let kind = match &*name {
-            "place" if args.named_end > 0 => Kind::Place,
-            "slide" => Kind::Slide,
+            "place" | "overlay" if args.named_end > 0 => Kind::Place,
+            "slide" | "frame" => Kind::Slide,
             "pause" => Kind::Pause,
             _ => return None,
         };
@@ -92,7 +92,7 @@ impl Driver<'_> {
         let link = self.link?;
         if !matches!(
             link.at(def.position?).program(),
-            Some(ScriptModule::Slides | ScriptModule::Beamer)
+            Some(ScriptModule::Slides | ScriptModule::Beamer | ScriptModule::FrameTheme)
         ) {
             return None;
         }
@@ -103,7 +103,10 @@ impl Driver<'_> {
             .count();
         if env.get(&name).is_some()
             || (kind == Kind::Slide && depth != 0)
-            || (kind == Kind::Pause && depth != 1)
+            // A pause may occur inside a list or a font-size group. The
+            // renderer also checks for a unique, ordered trace within a
+            // direct frame before accepting any of its insertion points.
+            || (kind == Kind::Pause && depth == 0)
             || (kind == Kind::Place
                 && super::super::super::children(&chain, [K::IdentifierExpression, K::CallTail])
                     .is_err())

@@ -10,7 +10,9 @@ our slide_at(size: int, title: _ -> [typography] phrase, body: _ -> [typography]
     my p = paper {site:"",}
     my style = change current() {size:size, heavy:true, ink:rgb {red:22,green:54,blue:82}}
     my heading = with_style(p.render_block fragment(title), style)
-    my content = fragment body
+    slide_rows heading (fragment body)
+
+our slide_rows(heading: rows, content: rows) =
     rows {items:[edge "slide-start" ""] + heading.items + [edge "slide-title-end" ""] + content.items + [edge "slide-end" ""],}
 
 // A label points to the first page of its frame, including overlays.
@@ -27,8 +29,10 @@ pub image(name: str) = rows {items:[edge "slide-image" name],}
 my bounds(x: int, y: int, width: int, height: int, wrap: bool) =
     x.show + " " + y.show + " " + width.show + " " + height.show + " " + wrap.show
 pub place({x, y, width, height, wrap=true}, body: _ -> [typography] rows) =
+    panel_rows x y width height wrap (fragment body)
+
+our panel_rows(x: int, y: int, width: int, height: int, wrap: bool, content: rows) =
     my start = edge "place-start": bounds x y width height wrap
-    my content = fragment body
     rows {items:[start] + content.items + [edge "place-end" ""],}
 
 my base = change standard {size:18, fonts:faces(heavy=1, 0)}

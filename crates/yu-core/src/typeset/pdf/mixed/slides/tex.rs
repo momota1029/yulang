@@ -5,6 +5,8 @@ use super::super::{Alignment, Content, Paragraph, Row, Run};
 use std::num::NonZeroU32;
 mod flow;
 mod stack;
+mod table;
+pub(in super::super) use table::Cell;
 pub(super) mod stock;
 use stack::{Layer, Zone};
 pub(in super::super) use stack::{fit, paint};
@@ -28,6 +30,7 @@ pub(in super::super) struct Format {
     pub(in super::super) hang: f32,
     pub(in super::super) liberation: bool,
     pub(in super::super) width_delta: i32,
+    cell_width: Option<u32>,
     dx: i32,
     baseline: u32,
     zone: Zone,
@@ -38,7 +41,7 @@ pub(in super::super) struct Format {
 
 impl Format {
     pub(in super::super) fn measure(&self) -> Option<u32> {
-        self.flow.as_ref()?.measure()
+        self.cell_width.or_else(|| self.flow.as_ref()?.measure())
     }
     pub(in super::super) fn themed(&self) -> bool {
         self.flow.is_some()
@@ -67,6 +70,9 @@ impl Paragraph {
         first: bool,
         sheet: (f32, f32),
     ) -> Result<(), String> {
+        let (spec, cell) = spec
+            .split_once(" cell ")
+            .map_or((spec, None), |(s, c)| (s, Some(c)));
         let mut fields = spec.split_whitespace();
         let font = match fields.next().ok_or("missing slide face")? {
             // The formula engine has already shaped the Latin variables.
@@ -173,12 +179,22 @@ impl Paragraph {
             layer: None,
             hang: 0.,
             width_delta,
+            cell_width: None,
             liberation: fonts.liberation.is_some()
                 && matches!(font, "ipa" | "ja-latin" | "ja-latin-bold"),
             stock: None,
             flow,
             symbol: false,
         };
+        if let Some(cell) = cell {
+            let width = flow
+                .and_then(|v| v.measure())
+                .ok_or("table needs a slide measure")?;
+            let mut cell = Cell::read(cell, width, dx)?;
+            cell.spec.centered |= flow.is_some_and(|f| f.side == 'c');
+            self.block.align = cell.alignment();
+            self.slide_cell = Some(Box::new(cell));
+        }
         self.typeset_slide(style, (font, em, pitch), fonts, first);
         Ok(())
     }

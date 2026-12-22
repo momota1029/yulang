@@ -92,7 +92,7 @@ struct Span<'a> {
 }
 impl<'a> Span<'a> {
     fn slide_tag(&self) -> Option<&'a str> {
-        if self.family == "layout" && matches!(self.kind, "paragraph" | "display") {
+        if self.family == "layout" && matches!(self.kind, "paragraph" | "display" | "drawing") {
             self.name.strip_prefix("slide-v1 ")
         } else {
             self.stock
@@ -178,12 +178,16 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
                 lines: &[],
                 stock: None,
                 // The frame heading is painted by its theme. Keep its text
-                // free of the default Yumark title color and PDF metadata.
+                // free of the default Yumark title weight, color and PDF metadata.
                 slide_style: slide_style.take().filter(|_| !frame_title),
                 slide_size: slide_size.take(),
                 article_size: article_size.take().map(|n| front_size.unwrap_or(n)),
                 level,
-                family,
+                family: if frame_title && family == "tex-strong" {
+                    ""
+                } else {
+                    family
+                },
                 name,
                 text,
                 english: languages.current().cloned(),
@@ -1024,7 +1028,7 @@ impl Paper {
         };
         let engine = if ja { "xelatex" } else { "pdflatex" };
         let mut out = if let Some(layout) = slides {
-            beamer::preamble(ja, engine, layout, self.body.contains(r"\yuAt{"))
+            beamer::preamble(ja, engine, layout, &self.body)
         } else {
             format!(
                 r"% !TeX program = {engine}
@@ -1097,6 +1101,9 @@ impl Paper {
         }
         for env in &self.index.document_captions {
             writeln!(out, r"\counterwithout{{{env}}}{{{scope}}}").unwrap();
+        }
+        if document.contains("\\stackon[") {
+            out.push_str("\\usepackage{stackengine}\n");
         }
         if document.contains("\\cancel{") {
             out.push_str("\\usepackage{cancel}\n");

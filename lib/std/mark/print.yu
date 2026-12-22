@@ -85,3 +85,14 @@ pub bibref(key: str) = phrase {items:[span {font:current(),kind:"ref",content:""
 my brackets(text: phrase) = phrase {items:(literal "[").items+text.items+(literal "]").items,}
 pub citation(key: str) = brackets(bibref key)
 pub citations(d: _ -> [typography] phrase) = brackets(in_text d)
+
+// Text decorations preserve the original runs and wrap with the line.
+my decorated(name:str,d: _ -> [typography] phrase) =
+    my body = in_text d
+    my mark mode = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("line "+mode)}
+    phrase {items:[mark name]+body.items+[mark "end"],}
+pub underline = decorated "under"
+pub double_underline = decorated "double"
+pub wavy_underline = decorated "wave"
+pub strike = decorated "strike"
+pub external_ref(key:str,value:str) = literal value

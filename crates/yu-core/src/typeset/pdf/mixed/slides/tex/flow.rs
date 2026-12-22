@@ -1,6 +1,7 @@
 //! Layout of an editable frame between user-defined head and foot boxes.
 //! Resolve vertical stretch after wrapping. The unit here is 1/1000 bp.
 use super::{Paragraph, Row};
+mod tabular;
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Setting {
     top: u32,
@@ -545,7 +546,26 @@ impl Cursor {
     fn append(&mut self, ps: &mut [Paragraph], rows: &[Row], shrink: &mut [u64]) {
         let mut prev = None;
         let mut baseline = 0;
+        let mut through = 0;
         for (idx, r) in rows.iter().enumerate() {
+            if idx < through {
+                continue;
+            }
+            if let Some(cell) = ps[r.paragraph].slide_cell.as_ref() {
+                let id = cell.id;
+                through = idx + 1;
+                while through < rows.len()
+                    && ps[rows[through].paragraph]
+                        .slide_cell
+                        .as_ref()
+                        .is_some_and(|c| c.id == id)
+                {
+                    through += 1;
+                }
+                self.tabular(ps, &rows[idx..through], shrink);
+                prev = None;
+                continue;
+            }
             // Entering a sublist selects its body font before TeX
             // finishes the paragraph containing the parent label.
             let depth = setting(&ps[r.paragraph]).spacing.depth;
@@ -680,11 +700,14 @@ pub(super) fn stack(ps: &mut [Paragraph], rows: &[Row], width: f32, height: f32)
     // A vbox with a negative glue ratio uses the finite minus components
     // of topsep, itemsep, parsep and display skips before scaling the frame.
     let used = layout.height();
-    let excess = used.saturating_sub(bottom);
     let capacity = layout.shrink + layout.after_shrink;
-    if excess > capacity {
+    // A trailing list/center skip can run out of the frame without
+    // moving any ink. TeX clamps the finite glue ratio to one in this
+    // case. Only rescale if the actual last box would cross the boundary.
+    if layout.base + layout.depth > bottom + layout.shrink {
         return false;
     }
+    let excess = used.saturating_sub(bottom).min(capacity);
     let free = bottom.saturating_sub(used);
     let stretch = u64::from(first.total);
     for (p, amount) in ps.iter_mut().zip(shrink) {
@@ -705,6 +728,11 @@ pub(super) fn stack(ps: &mut [Paragraph], rows: &[Row], width: f32, height: f32)
             ((amount * excess + capacity / 2) / capacity) as u32
         };
         style.baseline = style.baseline.saturating_sub(reduce) + shift as u32;
+        if let Some(cell) = p.slide_cell.as_mut() {
+            for rule in &mut cell.rules {
+                rule.y += style.baseline as f32 * 0.001;
+            }
+        }
     }
     layers(ps, rows, width);
     true

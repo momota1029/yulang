@@ -582,7 +582,7 @@ impl Scene {
                 let mut p = if kind == "grid" {
                     Paragraph::grid(super::panels::grid(spec).map_err(fail)?, face, size)
                 } else {
-                    let (w, h, leaves, item) = if kind == "drawing" {
+                    let (w, up, down, leaves, item) = if kind == "drawing" {
                         let drawing = Drawing::read(spec, limit - scene.leaves, |label, bounds| {
                             scene.has_drawing_text = true;
                             label.shape(bounds, face, bodies)
@@ -594,12 +594,14 @@ impl Scene {
                         // one unit of slack on the right and bottom.
                         let w = drawing.w.ceil() as u32;
                         let h = drawing.h.ceil() as u32;
+                        let down = drawing.depth.round() as u32;
                         (
                             w,
-                            h,
+                            h - down,
+                            down,
                             drawing.cost,
                             Item::Drawing {
-                                up: h,
+                                up: h - down,
                                 parts: drawing.parts.into_boxed_slice(),
                             },
                         )
@@ -608,6 +610,7 @@ impl Scene {
                         (
                             graph.w as u32,
                             graph.h as u32,
+                            0,
                             graph.lines.len(),
                             Item::Sketch(graph),
                         )
@@ -615,8 +618,8 @@ impl Scene {
                     let object = Object {
                         id: scene.nodes.len(),
                         width: w,
-                        up: h,
-                        down: 0,
+                        up,
+                        down,
                     };
                     scene.nodes.push(Node { leaves, item });
                     scene.charge(object.id, limit).map_err(fail)?;

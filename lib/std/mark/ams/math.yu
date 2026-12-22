@@ -18,12 +18,12 @@ my fraction(style: str, choose: bool, a: math, b: math) =
     my inner = if choose: "<mo>(</mo>" + body + "<mo>)</mo>" else: body
     math {mathml:"<mrow" + style + ">" + inner + "</mrow>",}
 
-my display = " displaystyle='true' scriptlevel='0'"
+my display_style = " displaystyle='true' scriptlevel='0'"
 my compact = " displaystyle='false' scriptlevel='0'"
-pub dfrac a b = fraction display false a b
+pub dfrac a b = fraction display_style false a b
 pub tfrac a b = fraction compact false a b
 pub binom a b = fraction "" true a b
-pub dbinom a b = fraction display true a b
+pub dbinom a b = fraction display_style true a b
 pub tbinom a b = fraction compact true a b
 
 // Keep both operands as math values so scripts and fractions determine the
@@ -35,6 +35,27 @@ my channel(n: int) =
     if n < 0 or n > 255: builtin::abort "invalid highlight color"
     n.show
 my channels(c: rgb) = channel c.red + " " + channel c.green + " " + channel c.blue
+
+// Absolute math styles reset the current script level.
+my styled_math(settings:str,x:math) =
+    math {mathml:"<mrow "+settings+">"+x.mathml+"</mrow>",}
+pub display = styled_math "displaystyle='true' scriptlevel='0'"
+pub inline = styled_math "displaystyle='false' scriptlevel='0'"
+pub script = styled_math "displaystyle='false' scriptlevel='1'"
+pub scriptscript = styled_math "displaystyle='false' scriptlevel='2'"
+
+// A note belongs to its base even when the annotation is wider.  The
+// separation is measured in em, so it scales in a subscript too.
+my annotation(settings:str,a:math,b:math) =
+    math {mathml:"<mover data-yu='"+settings+"'><mrow>"+a.mathml+"</mrow><mrow>"+b.mathml+"</mrow></mover>",}
+pub stackon({gap=0.3,lap=false,color=rgb {red:(-1),green:0,blue:0}}) =
+    if gap < 0.0 or gap > 4.0: builtin::abort "annotation gap must be between 0 and 4 em"
+    my $n = 0
+    for bit in [2048,1024,512,256,128,64,32,16,8,4,2,1]:
+        if not (1000.0*gap+0.5 < $n+bit): &n = $n+bit
+    my width = if lap: " 1 " else: " 0 "
+    my paint = if color.red < 0: "0 0 0 0" else: "1 "+channels(color)
+    annotation (($n).show+width+paint)
 
 // Pad is in thousandths of a point, independent of the surrounding size.
 // The inner row selects the same text/display style as tfrac/dfrac.

@@ -3,11 +3,14 @@
 mod label;
 pub use label::PlacedLabel;
 mod path;
+mod qr;
 pub use path::{Path, Segment};
 
 pub struct Drawing<L> {
     pub w: f64,
     pub h: f64,
+    /// The lower border of a padded QR code lies below the baseline.
+    pub depth: f64,
     pub parts: Vec<Part<L>>,
     pub cost: usize,
 }
@@ -50,10 +53,17 @@ impl<L> Drawing<L> {
             return Err("extra drawing dimensions".into());
         }
         let mut parts = Vec::new();
+        let mut depth = 0_f64;
         let mut remaining = limit;
         for record in records {
             let mut f = Fields(record);
             let part = match f.word()? {
+                "Q" => Part::Path(qr::read(f, [w, h], 0., &mut remaining)?),
+                "Qp" => {
+                    let padding = f.positive()?;
+                    depth = depth.max(padding);
+                    Part::Path(qr::read(f, [w, h], padding, &mut remaining)?)
+                }
                 "P" => Part::Path(Path::read(f, [w, h], &mut remaining)?),
                 "T" => {
                     let label = Label::read(f, [w, h])?;
@@ -76,6 +86,7 @@ impl<L> Drawing<L> {
         Ok(Self {
             w,
             h,
+            depth,
             parts,
             cost: limit - remaining,
         })

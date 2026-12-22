@@ -1,0 +1,753 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::beamer::{*, write_screen}
+use std::mark::slides::{*, slide_rows, panel_rows}
+use std::mark::drawing::*
+use std::mark::tabular::{*, table as tabular_grid, row, cells}
+
+pub use row
+pub use cells
+
+// A deck is evaluated after the fragments have been assembled. Keep the
+// slide title, body and section boundary independent of screen coordinates.
+my deck_event(kind:str,content:str) = span {font:standard,kind:kind,content:content,target:cite "" ""}
+pub frame({section = "",plain = false,appendix = false,align = "",short = ""},title: _ -> [typography] phrase,body: _ -> [typography] rows) =
+    my start = if appendix: "extra-frame" else: "main-frame"
+    my begin = span {font:standard,kind:start,content:section,target:cite align short}
+    my heading = fragment title
+    my middle = deck_event "frame-title" (if plain: "plain" else: "")
+    rows {items:[begin]+heading.items+[middle]+(fragment body).items+[deck_event "frame-end" ""],}
+
+my pt_unit = 72.0 / 72.27
+my mm_unit = 72.0 / 25.4
+my integer_part(v:float) =
+    my $lo = 0
+    my $hi = 4194304
+    for _ in 0..<22:
+        my mid = builtin::int_div($lo+$hi,2)
+        if v < 1.0*mid: &hi = mid
+        else: &lo = mid
+    $lo
+my near(v:float) = if v < 0.0: 0-integer_part(0.5-v) else: integer_part(0.5+v)
+my mp(v:float) = (near(1000.0*v)).show
+my color_values(c:rgb) = c.red.show+" "+c.green.show+" "+c.blue.show
+
+struct stock {width:float,height:float,w:int,h:int,left:float,right:float,measure:float,size:int,foot:int,align:str}
+my screen_size(width:float,height:float,left:float,right:float,size:int,foot:int,align:str) =
+    my w = width*mm_unit
+    my h = height*mm_unit
+    my a = left*mm_unit
+    my b = if right < 0.0: a else: right*mm_unit
+    stock {width:w,height:h,w:integer_part w,h:integer_part h,left:a,right:b,measure:w-a-b,size:size,foot:foot,align:align}
+
+struct slide_fonts {family:str,math:str,text:rgb,background:rgb,marker:rgb,number:rgb,paragraph:float}
+pub slide_font({family = "ja",math = "",text=ink(0,0,0),background=ink(255,255,255),marker=ink(0,0,127),number=ink(0,0,127),paragraph=0.0}) =
+    slide_fonts {family:family,math:math,text:text,background:background,marker:marker,number:number,paragraph:paragraph}
+
+struct headings {size:float,lead:float,above:float,below:float,color:rgb,section:float,gap:float,muted:rgb,boxed:bool,subtitle:float,subtitle_gap:float,subtitle_lead:float,subtitle_ink:rgb}
+pub title_style({size=14.4,lead=18.0,above=0.0,below=0.0,color=ink(22,54,82),section=0.0,gap=0.0,muted=ink(89,100,130),boxed=false,subtitle=0.0,subtitle_gap=0.0,subtitle_lead=12.0,subtitle_ink=ink(0,0,0)}) =
+    headings {size:size,lead:lead,above:above,below:below,color:color,section:section,gap:gap,muted:muted,boxed:boxed,subtitle:subtitle,subtitle_gap:subtitle_gap,subtitle_lead:subtitle_lead,subtitle_ink:subtitle_ink}
+
+pub struct frame_state {n:int,total:int,main:int,section:str,tag:str,parts:list str,phase:int,portion:float,appendix:bool,plain:bool,align:str}
+struct running_head {space:float,margin:float,width:float,baseline:float,active:rgb,muted:rgb,progress:float,track:rgb,rule:float,stroke:rgb}
+pub navigation({space=0.0,margin=0.0,width=0.0,baseline=0.0,active=ink(0,97,90),muted=ink(130,146,162),progress=0.0,track=ink(221,221,221),rule=0.0,stroke=ink(0,0,0)}) =
+    running_head {space:space,margin:margin,width:width,baseline:baseline,active:active,muted:muted,progress:progress,track:track,rule:rule,stroke:stroke}
+struct running_foot {mode:str,text:str,bottom:float,right:float,color:rgb,accent:rgb}
+pub footline({mode = "none",bottom=0.0,right=0.0,color=ink(82,101,116),accent=ink(0,97,90)},text:str) =
+    running_foot {mode:mode,text:text,bottom:bottom,right:right,color:color,accent:accent}
+// A pair of section labels, with the current portion measured inside
+// its own section. A pause never moves the progress indicator.
+struct phase_style {first:str,second:str,size:float,above:float,below:float,stripe:float,bar:float,active:rgb,muted:rgb,track:rgb,indent:float,foot:float,depth:float}
+pub phases({size=7.0,above=0.0,below=0.0,stripe=0.0,bar=1.0,active=ink(0,97,90),muted=ink(134,151,171),track=ink(221,221,221),indent=0.0,foot=0.0,depth=0.0},first:str,second:str) =
+    phase_style {first:first,second:second,size:size,above:above,below:below,stripe:stripe,bar:bar,active:active,muted:muted,track:track,indent:indent,foot:foot,depth:depth}
+struct design {basic:bool,steps:phase_style,head:running_head,foot:running_foot,page:stock,fonts:slide_fonts,heading:headings}
+my face(style:design,bold:bool) =
+    my f = style.fonts.family
+    if bold and not (f == "ipa"): f+"-bold" else: f
+our on_slide(content:rows) =
+    my style = change standard {size:14,heavy:true,ink:ink(22,54,82)}
+    my heading = span {font:style,kind:"paragraph",content:"",target:cite "" ""}
+    slide_rows (rows {items:[heading],}) content
+
+
+my paper_style = paper {site:"",}
+my in_color(c:rgb,s:str) = color(paper_style.render_inline s,c)
+my inked(p:span,c:rgb,n:int,base:rgb) =
+    my ink = p.font.ink
+    my normal = ink.red == base.red and ink.green == base.green and ink.blue == base.blue
+    my color = if normal: c else: ink
+    my font = change p.font {size:n,ink:color,}
+    span {kind:p.kind,font:font,content:p.content,target:p.target}
+my placed_line(spec:str,left:int,width:int,height:int,text:phrase) =
+    my body = paper_style.render_block text
+    my parts = body.items.map: \p ->
+        if p.kind == "paragraph" or p.kind == "display":
+            span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" ("slide-v1 "+spec)}
+        else: p
+    my result = rows {items:parts,}
+    (panel_rows left 0 width height false result).items
+my with_phases(t:design) = not (t.steps.first == "" and t.steps.second == "")
+my phase_visible(t:design,s:frame_state) = with_phases(t) and s.phase > 0 and s.phase < 3
+my phase_height(p:phase_style) = p.stripe+p.above+p.size*0.962216*pt_unit+p.below+p.bar
+my header_height(t:design,s:frame_state) =
+    if phase_visible t s: phase_height t.steps
+    else if with_phases t: t.steps.stripe
+    else if s.appendix: 0.0
+    else: t.head.space
+my title_lines(t:design,s:frame_state) =
+    my opt = t.heading
+    my y = header_height t s + opt.above
+    my present = not (s.section == "")
+    if opt.section > 0.0 and opt.subtitle > 0.0:
+        my section_y = y+pt_unit+(if present: opt.section*0.962216*0.88*pt_unit else: 0.0)
+        (section_y+opt.gap, if present: section_y else: 0.0)
+    else if opt.section > 0.0 and present:
+        my section_y = y+(if opt.boxed: opt.section*0.962216*pt_unit else: opt.lead*pt_unit)
+        (section_y+(if opt.boxed: opt.gap else: opt.lead*pt_unit),section_y)
+    else:
+        my step = if opt.boxed and opt.section > 0.0: 0.5*(opt.size+opt.lead) else: opt.lead
+        (y+step*pt_unit,0.0)
+my body_top(t:design,s:frame_state,titled:bool,sub:bool) =
+    my (y,_) = title_lines t s
+    my em = if t.page.size == 10: 10.0 else: 10.95
+    my start = y+t.heading.below
+    if not titled: if s.plain: 0.0 else: header_height t s
+    else if t.head.rule > 0.0: start+(13.6+0.25*em)*pt_unit
+    else if sub: start+(18.0+0.25*em+0.12*0.962216*t.heading.subtitle)*pt_unit
+    else: start+(0.25*em+0.12*0.962216*t.heading.size)*pt_unit
+my body_bottom(t:design,s:frame_state) =
+    my height = t.page.height
+    my tiny = if t.page.size == 11: 6.0 else: 5.0
+    if s.plain: height
+    else if t.head.rule > 0.0: height-(4.0+4.6*6.0*0.5283)*pt_unit
+    else if t.steps.depth > 0.0: height-4.0*pt_unit-t.steps.depth
+    else if t.foot.mode == "end": height-t.foot.bottom-(4.0+0.88*0.962216*tiny)*pt_unit
+    else: height-4.0*pt_unit
+my line_spec(t:design,size:float,lead:float,x:float,y:float,bold:bool) =
+    my origin = mp(x-1.0*integer_part(x))+" "+mp(y)
+    face(t,bold)+" "+mp(size)+" "+mp(lead)+" "+origin
+my heading_line(t:design,size:float,lead:float,y:float,bold:bool,c:rgb,title:phrase) =
+    my pos = integer_part t.page.left
+    my span_width = integer_part(t.page.measure+0.99999999)
+    my width = if span_width+pos > t.page.w: t.page.w-pos else: span_width
+    my placed = if y < 1.0: 1.0 else if y > 100.0: 100.0 else: y
+    my info = line_spec t size lead t.page.left placed bold
+    my parts = title.items.map: \p -> inked p c (near size) t.fonts.text
+    placed_line info pos width 110: phrase {items:parts,}
+my section_line(t:design,s:frame_state,at:float) =
+    if at == 0.0: []
+    else:
+        my pos = integer_part t.page.left
+        my em = t.heading.section
+        my info = line_spec t em (em*1.25) t.page.left at false
+        placed_line info pos (t.page.w-pos) 110: in_color t.heading.muted s.section
+my phase_line(t:design,s:frame_state) = {
+    my steps = t.steps
+    my $out:list span = []
+    my baseline = steps.stripe+steps.above+steps.size*0.962216*0.88*pt_unit
+    for i in 0..<2:
+        my name = if i == 0: steps.first else: steps.second
+        my active = i+1 == s.phase
+        my c = if active: steps.active else: steps.muted
+        my x = t.page.left+t.page.measure*0.5*i
+        my info = line_spec t steps.size 9.0 x baseline active
+        my pos = integer_part x
+        &out = $out+placed_line info pos (t.page.w-pos) 110 (in_color c name)
+    $out
+}
+my title_block(t:design,s:frame_state,title:phrase) =
+    my (at,section_at) = title_lines t s
+    my label = section_line t s section_at
+    my line = heading_line t t.heading.size t.heading.lead at true t.heading.color title
+    my phases = if phase_visible t s: phase_line t s else: []
+    phases+label+line
+
+
+// Fractions are relative to the text width. Resolve them against the
+// current sheet when rendering, so editing a margin also moves columns.
+my integer(text:str) =
+    my (valid,value) = builtin::str_decimal text
+    if valid: value else: builtin::abort "invalid slide width or number"
+my column_body(key:str,width:int,body:rows) =
+    rows {items:[deck_event key width.show]+body.items,}
+pub column(fraction:float,d: _ -> [typography] rows) =
+    column_body "column-ratio" (near(fraction*65536.0)) (fragment d)
+pub fixed_column(width:float,d: _ -> [typography] rows) =
+    column_body "column-width" (near(width*1000.0)) (fragment d)
+pub columns({align = "c",size=0,text_only=false},d: _ -> [typography] rows) =
+    my scope = if text_only: "text" else: "paper"
+    my start = span {kind:"column-group",font:standard,content:scope,target:cite align size.show}
+    rows {items:[start]+(fragment d).items+[deck_event "columns-end" ""],}
+my column_width(page:stock,p:span) =
+    if p.kind == "column-ratio": page.measure*integer(p.content)/65536.0
+    else: (1.0*integer(p.content))/1000.0
+my is_column(p:span) = p.kind == "column-ratio" or p.kind == "column-width"
+my arrange(page:stock,settings:span,id:int,parts:list span,classic:bool) = {
+    my $sum = 0.0
+    my $count = 0
+    for p in parts:
+        if is_column p:
+            &sum = $sum+column_width(page,p)
+            &count = $count+1
+    my only = settings.content == "text"
+    my available = if only: page.measure else: page.width
+    my gaps = if only: $count-1 else: $count+1
+    my rest = available-$sum
+    my gap = if gaps < 1 or rest < 0.0: 0.0 else: rest/gaps
+    my $x = if only: page.left else: gap
+    my font = if settings.target.name == "0": page.size.show else: settings.target.name
+    my spec = " "+id.show+" "+settings.target.family+" "+font+" "
+    my $out:list span = []
+    my $left = 0
+    my $width = 0
+    my $words:list span = []
+    for p in parts:
+        if is_column p:
+            my width = column_width page p
+            if classic:
+                if $width == 0:
+                    &out = $out+$words
+                    &words = []
+                else:
+                    my block = panel_rows $left 36 $width (page.h-40) false (rows {items:$words,})
+                    &out = $out+block.items
+                    &words = []
+                &left = integer_part($x)
+                &width = near width
+                &out = $out+[deck_event "column-edge" (mp($x))]
+            else:
+                my value = spec+mp($x)+" "+mp(width)
+                &out = $out+[deck_event "column" value]
+            &x = $x+width+gap
+        else if classic: &words = $words+[p]
+        else: &out = $out+[p]
+    if classic:
+        my block = panel_rows $left 36 $width (page.h-40) false (rows {items:$words,})
+        [deck_event "column" settings.target.family]+$out+block.items
+    else: $out+[deck_event "column" ""]
+}
+my place_columns(page:stock,body:rows,classic:bool) = {
+    my $settings = deck_event "" ""
+    my $active = false
+    my $count = 0
+    my $parts:list span = []
+    my $out:list span = []
+    for p in body.items:
+        if p.kind == "column-group":
+            &active = true
+            &settings = p
+            &count = $count+1
+            &parts = []
+        else if p.kind == "columns-end":
+            &out = $out+arrange(page,$settings,$count,$parts,classic)
+            &active = false
+        else if $active: &parts = $parts+[p]
+        else: &out = $out+[p]
+    rows {items:$out,}
+}
+
+// On slides the surrounding font and left edge are the natural defaults.
+// A scoped size still takes precedence over a frame-wide declaration.
+pub table({size=0,centered=false,padding=6.0,left=padding,right=padding,stroke=0.4,stretch=1.0,grid=false},
+    layout: _ -> [typography] phrase, d: _ -> [typography] rows) =
+    my font = current()
+    my n = if size > 0: size else: font.size
+    with_size(tabular_grid(size=n,centered=centered,padding=padding,left=left,right=right,stroke=stroke,stretch=stretch,grid=grid,layout,d),n)
+
+// Explicit cell boundaries allow multiline text and spanning columns.
+// A short stack shares its final baseline with the surrounding cells.
+my cell_marker(n:int,side:str,stack:bool) =
+    my align = if side == "": "auto" else: side
+    my layout = "cell "+align+(if stack: ":stack" else: "")
+    my p = span {kind:"statement-end",content:"",font:standard,target:cite_at "layout" layout n}
+    rows {items:[p],}
+pub cell() = cell_marker 1 "" false
+pub multicolumn(n:int,side:str) = cell_marker n side false
+pub shortstack(side:str) = cell_marker 1 side true
+
+// Keep cells as real paragraphs, including their source ranges and math.
+// Each row starts a new baseline group, not a sequence of text boxes.
+my table_head(p:span) =
+    if p.kind == "statement-end" and p.target.family == "layout":
+        my (found,prefix,spec) = builtin::str_partition p.target.name "tabular "
+        if found and prefix == "": spec else: ""
+    else: ""
+my has_table(body:rows) = {
+    my $found = false
+    for p in body.items:
+        if not (table_head p == ""): &found = true
+    $found
+}
+my identify_cells(body:rows) = {
+    my $out:list span = []
+    my $spec = ""
+    my $id = 0
+    my $row = 0
+    my $col = 0
+    my $rules = ""
+    my $next = 0
+    my $placement = ""
+    for p in body.items:
+        my head = table_head p
+        if not (head == ""):
+            &spec = head
+            &id = $id+1
+            &row = 0
+        else if $spec == "": &out = $out+[p]
+        else if p.kind == "statement-end" and p.target.family == "layout":
+            my name = p.target.name
+            my (is_row,prefix,lines) = builtin::str_partition name "row "
+            my (marker,start,tag) = builtin::str_partition name "cell "
+            if name == "endtable": &spec = ""
+            else if is_row and prefix == "":
+                &row = $row+1
+                &col = 0
+                &rules = lines
+                &next = 0
+                &placement = ""
+            else if marker and start == "":
+                &col = $next
+                &next = $col+p.target.level
+                &placement = ":"+p.target.level.show+":"+tag
+            else: &out = $out+[p]
+        else if p.kind == "paragraph" or p.kind == "display" or p.kind == "drawing":
+            my data = ($id).show+" "+($row).show+" "+($col).show+$placement+" "+$rules+" "+$spec
+            &out = $out+[span {kind:p.kind,content:p.content,font:p.font,target:cite "table" data}]
+            &col = if $placement == "": $col+1 else: $col
+        else: &out = $out+[p]
+    rows {items:$out,}
+}
+
+// Lists, justification, columns, and flexible vertical spaces are
+// evaluated before line breaking. Everything stays attached to its paragraph.
+my cue(kind:str,value:str) = rows {items:[deck_event kind value],}
+pub vfill() = cue "stretch" ""
+pub slide_gap(points:float) = cue "skip" (mp points)
+pub vspace(mm:float) = slide_gap(mm*mm_unit)
+pub vskip(points:float) = slide_gap(points*pt_unit)
+pub new_par() = cue "new-par" ""
+pub centered() = cue "justification" "c"
+pub flush_left() = cue "justification" "l"
+pub flush_right() = cue "justification" "r"
+pub block_title() = cue "justification" "h"
+pub block_body() = cue "justification" "p"
+pub rounded_title(top_ink:rgb,bottom_ink:rgb) = cue "rounded" ("H "+color_values(top_ink)+" "+color_values(bottom_ink))
+pub rounded_body(top_ink:rgb,bottom_ink:rgb) = cue "rounded" ("P "+color_values(top_ink)+" "+color_values(bottom_ink))
+pub sans_body(r:int,g:int,b:int,d: _ -> [typography] rows) =
+    color(with_family(fragment d,faces(heavy=1,1)),ink(r,g,b))
+pub title_gap(n:int,d: _ -> [typography] rows) = paragraph(fragment d,para {align:"left",indent:0,before:n})
+pub below_title(gap:int,d: _ -> [typography] rows) = {
+    my content = fragment d
+    my $done = false
+    my $out:list span = []
+    for p in content.items:
+        if not $done and (p.kind == "paragraph" or p.kind == "display" or p.kind == "drawing"):
+            my font = change p.font {paragraph:para {align:"left",indent:0,before:gap},}
+            &out = $out + [span {font:font,kind:p.kind,content:p.content,target:p.target}]
+            &done = true
+        else: &out = $out + [p]
+    rows {items:$out,}
+}
+pub item() = phrase {items:[span {font:current(),kind:"bullet",content:"",target:cite "" ""}],}
+pub item_at(n:int) = phrase {items:[span {font:current(),kind:"bullet",content:n.show,target:cite "" ""}],}
+my list_body(kind:str,body:rows) =
+    my $n = 0
+    my $body:list span = []
+    for p in body.items:
+        if p.kind == "bullet":
+            &n = if p.content == "": $n+1 else: integer p.content
+            my text = if kind == "numbers": ($n).show+"." else: "▶"
+            my label = span {font:p.font,kind:"list-label",content:text,target:p.target}
+            &body = $body+[label]
+        else: &body = $body+[p]
+    rows {items:$body,}
+my frame_bullet(t:design,p:span) =
+    my numbered = p.kind == "list-label" and not (p.content == "▶")
+    my c = if numbered: t.fonts.number else: t.fonts.marker
+    my shown = if p.kind == "bullet": "▶" else: p.content
+    my text = span {font:change p.font {ink:c,},kind:"text",content:shown,target:cite "" ""}
+    [text]+with_style(glue(500),p.font).items
+// TeX rounds each length before adding the values. In particular, a
+// 2pt itemsep and a 2pt parsep can differ by 0.001bp from a 4pt skip.
+my combine(a:float,b:float) = (near(a*pt_unit*1000.0)+near(b*pt_unit*1000.0)).show
+my normal_list = cue "list-spacing" "normal"
+pub small_list = cue "list-spacing" "small"
+pub footnote_list = cue "list-spacing" "footnote"
+pub parskip(points:float) = cue "paragraph-skip" (mp(points*pt_unit))
+my no_list(skip:str) = " s "+skip+" 0 0 0 0 0 0 0"
+my default_spacing(size:int,paragraph:str,kind:str) =
+    my space = " s "+paragraph+" 1 "
+    if kind == "normal":
+        my gap = mp(3.0*pt_unit)
+        my flex = mp(2.5*pt_unit)
+        space+gap+" "+gap+" "+gap+" "+flex+" "+gap+" "+flex
+    else:
+        my small = kind == "small"
+        my top = if small: (if size == 11: 6.0 else: 4.0) else if size == 11: 4.0 else: 3.0
+        my item = if small and size == 11: 3.0 else: 2.0
+        my gap = mp(top*pt_unit)
+        my flex = mp(2.0*pt_unit)
+        space+gap+" "+combine(item,item)+" "+gap+" "+flex+" "+combine(1.0,1.0)+" "+flex
+pub list_spacing({paragraph=0.0,depth=1,before=3.0,between=3.0,after=3.0,tight_before=2.5,tight_between=3.0,tight_after=2.5}) =
+    my normal = mp(before*pt_unit)+" "+mp(between*pt_unit)+" "+mp(after*pt_unit)
+    my shrink = mp(tight_before*pt_unit)+" "+mp(tight_between*pt_unit)+" "+mp(tight_after*pt_unit)
+    cue "list-spacing": " s "+mp(paragraph*pt_unit)+" "+depth.show+" "+normal+" "+shrink
+pub default_list_spacing() = list_spacing {}
+my begin_list = deck_event "list-start" ""
+my end_list = deck_event "list-end" ""
+my slides_list(kind:str,spacing:rows,body:rows) =
+    my items = (list_body kind body).items
+    rows {items:[begin_list]+spacing.items+items+[end_list],}
+pub itemize({spacing=normal_list},d: _ -> [typography] rows) = slides_list "bullets" spacing (fragment d)
+pub enumerate({spacing=normal_list},d: _ -> [typography] rows) = slides_list "numbers" spacing (fragment d)
+// A floating panel does not take up space in the surrounding text.
+pub overlay({x,y,width,height,wrap=false},d: _ -> [typography] rows) =
+    my box = panel_rows x y width height wrap (fragment d)
+    rows {items:[deck_event "float-start" ""]+box.items+[deck_event "float-end" ""],}
+pub framesubtitle(title: _ -> [typography] phrase) =
+    rows {items:[deck_event "subtitle-start" ""]+(fragment title).items+[deck_event "subtitle-end" ""],}
+my flow_tag(t:design,s:frame_state,titled:bool,sub:bool) =
+    my page = t.page
+    my side = if s.align == "top": "t" else if s.align == "bottom": "b" else if s.align == "stretch": "s" else: "c"
+    my width = mp(page.measure)
+    my left = mp(page.left-1.0*integer_part(page.left))
+    my family = face(t,false)+(if t.fonts.math == "": "" else: "-"+t.fonts.math)
+    my front = family+" "+page.size.show+"000 12000 "+left+" 0 left flow width "
+    front+width+" "+mp(body_top t s titled sub)+" "+mp(body_bottom t s)+" "+side
+my subtitle_line(t:design,s:frame_state,parts:list span) =
+    my (y,_) = title_lines t s
+    my at = y + (18.0*pt_unit) + t.heading.subtitle_gap
+    my label = phrase {items:parts,}
+    heading_line t t.heading.subtitle t.heading.subtitle_lead at false t.heading.subtitle_ink label
+my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
+    my $out:list span = []
+    my $stretch = 0
+    my $parskip = mp(t.fonts.paragraph*pt_unit)
+    my $spacing = no_list $parskip
+    my $lists:list str = []
+    my $column = ""
+    my $paragraph = ""
+    my $gap = "0"
+    my $side = "l"
+    my $placed = 0
+    my $total = 0
+    my $inside = false
+    my $sub:list span = []
+    my tables = has_table body
+    my $active = not t.basic or tables
+    my $floating = false
+    my $subtitle = false
+    for p in body.items:
+        if p.kind == "stretch": &total = $total + 1
+        if p.kind == "subtitle-start": &subtitle = true
+        if p.kind == "float-start": &floating = true
+        if p.kind == "float-end": &floating = false
+        if not tables and not $floating and (p.kind == "place-start" or p.kind == "drawing" or p.kind == "slide-image"): &active = false
+    my tag = "slide-v1 "+flow_tag t s titled $subtitle
+    my content = if tables: identify_cells body else: body
+    for p in content.items:
+        if p.kind == "subtitle-start": &inside = true
+        else if p.kind == "subtitle-end":
+            &inside = false
+            &out = $out+subtitle_line t s $sub
+        else if $inside: &sub = $sub+[p]
+        else if p.kind == "float-start" or p.kind == "float-end": ()
+        else if p.kind == "place-start":
+            &placed = $placed + 1
+            &out = $out + [p]
+        else if p.kind == "place-end":
+            &placed = $placed - 1
+            &out = $out + [p]
+        else if p.kind == "list-label" or p.kind == "bullet":
+            &out = $out+frame_bullet t p
+        else if p.kind == "column": &column = p.content
+        else if p.kind == "new-par": &paragraph = " new-par"
+        else if p.kind == "list-start": &lists = [$spacing]+$lists
+        else if p.kind == "list-end":
+            my stack = $lists
+            case stack:
+                [first,..rest] ->
+                    &spacing = first
+                    &lists = rest
+                [] -> &spacing = no_list $parskip
+        else if p.kind == "paragraph-skip":
+            &parskip = p.content
+            &spacing = no_list $parskip
+        else if p.kind == "list-spacing":
+            &spacing = if p.content == "normal" or p.content == "small" or p.content == "footnote":
+                default_spacing t.page.size $parskip p.content
+            else: p.content
+        else if p.kind == "skip": &gap = p.content
+        else if p.kind == "rounded": &side = p.content+" "+mp(t.page.left)+" "+mp(t.page.measure)
+        else if p.kind == "justification": &side = p.content
+        else if p.kind == "stretch": &stretch = $stretch + 1
+        else if $placed > 0 or not $active: &out = $out+[p]
+        else if p.kind == "paragraph" or p.kind == "display" or (p.kind == "drawing" and p.target.family == "table"):
+            my position = tag+" "+($stretch).show+" "+($total).show+" "+$gap+" "+$side
+            my cell = if p.target.family == "table": " cell "+p.target.name else: ""
+            my info = position+$spacing+" "+p.font.size.show+$paragraph+$column+cell
+            &out = $out + [span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" info}]
+            &gap = "0"
+            &paragraph = ""
+        else: &out = $out + [p]
+    $out
+}
+
+
+my script_size(t:design) = if t.page.size == 11: 8 else: 7
+my serial(s:frame_state) =
+    if s.appendix: "付録 "+(s.n-s.main).show
+    else: s.n.show+"/"+s.main.show
+my running_text(t:design,c:rgb,x:float,y:float,size:int,text:str) =
+    my info = line_spec t (size*1.0) 9.5 x y false
+    placed_line info (integer_part x) (t.page.w-integer_part x) 110: in_color c text
+my head_strip(t:design,s:frame_state) = {
+    my head = t.head
+    if head.width == 0.0 or head.progress == 0.0 or s.plain or s.appendix: []
+    else:
+        my $line:list span = []
+        for name in s.parts:
+            if builtin::length $line > 0: &line = $line+hfill().items
+            my c = if name == s.tag: head.active else: head.muted
+            &line = $line+(in_color c name).items
+        my width = near head.width
+        my face = face(t,false)+" "+(script_size t).show+"000 9500 "
+        my info = face+mp(head.margin)+" "+mp(head.baseline)+" left strip "+mp(head.width-1.0*width)
+        if builtin::length $line == 0: []
+        else: placed_line info 0 width 40: phrase {items:$line,}
+}
+my foot_content(t:design,s:frame_state) =
+    my foot = t.foot
+    my word = in_color foot.color
+    if foot.mode == "section":
+        my here = if s.tag == "": [] else: (in_color foot.accent s.tag).items
+        here+(word foot.text).items+hfill().items+(word(serial s)).items
+    else if foot.mode == "end":
+        (word(foot.text+s.n.show+"/"+s.total.show)).items
+    else: (word foot.text).items+hfill().items+(word s.n.show).items
+my foot_strip(t:design,s:frame_state) =
+    my footer = t.foot
+    if s.plain or footer.mode == "none" or footer.mode == "drawing" or footer.mode == "corner": []
+    else:
+        my right = footer.mode == "end"
+        my tiny = if t.page.size == 11: 6 else: 5
+        my size = if footer.mode == "section": script_size t else: tiny
+        my x = if right: 0.0 else: t.page.left
+        my measure = if right: t.page.width-footer.right else: t.page.measure
+        my max = t.page.w-integer_part x
+        my box_size = if right: integer_part measure else: near measure
+        my width = if max < box_size: max else: box_size
+        my tail = measure-1.0*width
+        my dx = if right: tail else: x-1.0*integer_part(x)
+        my side = if right: "right strip 0" else: "left strip "+mp tail
+        my prefix = face(t,false)+" "+size.show+"000 9500 "
+        my info = prefix+mp(dx)+" "+mp(t.page.height-footer.bottom)+" "+side
+        placed_line info (integer_part x) width t.page.h: phrase {items:foot_content t s,}
+my progress(t:design,s:frame_state) =
+    if s.plain: ""
+    else if t.steps.stripe > 0.0: " top "+mp(t.steps.stripe)+" "+color_values(t.steps.active)
+    else if s.appendix or t.head.progress == 0.0: ""
+    else:
+        my track = " top "+mp(t.head.progress)+" "+color_values t.head.track
+        track+" progress "+s.n.show+" "+s.main.show+" "+color_values t.head.active
+my stroke_y(t:design,s:frame_state) =
+    my (y,_) = title_lines t s
+    my pitch = if t.page.size == 10: 12.0 else: 13.6
+    near(100.0*(y+t.heading.below+pitch*pt_unit))
+my wall(t:design,s:frame_state,titled:bool) =
+    my page = t.page
+    my w = page.w
+    my h = page.h
+    my head = t.head
+    my bg = t.fonts.background
+    my rx = near(100.0*page.left)
+    my rx2 = near(100.0*(page.left+page.measure))
+    my ry = if t.basic: 4620 else: stroke_y t s
+    my band = near(100.0*head.rule)
+    my steps = t.steps
+    my extent = phase_height steps
+    my stop = page.left+page.measure*0.5*(s.phase-1.0+s.portion)
+    my bottom = page.height-steps.depth+0.333*steps.depth/2.0
+    my x = 100*(w-1)
+    my y = 100*(h-1)
+    my picture = drawing(x*1.0,y*1.0,{
+        fill(bg,rect(pt(0,y*1.0-1.0),pt(1,y*1.0)))
+        if phase_visible(t,s) and not s.plain:
+            my base = near(100.0*(extent-steps.bar))
+            my edge = near(100.0*extent)
+            fill(steps.track,rect(pt(rx*1.0,base*1.0),pt(rx2*1.0,edge*1.0)))
+            fill(steps.active,rect(pt(rx*1.0,base*1.0),pt(1.0*near(100.0*stop),edge*1.0)))
+        if steps.foot > 0.0 and not s.plain:
+            my fy = near(100.0*(bottom-steps.foot))
+            my fx = near(100.0*(page.left+page.width-steps.indent))
+            fill(steps.track,rect(pt(rx*1.0,fy*1.0),pt(fx*1.0,1.0*near(100.0*bottom))))
+        if titled and band > 0:
+            fill(head.stroke,rect(pt(rx*1.0,(ry-band)*1.0),pt(rx2*1.0,ry*1.0)))
+        if head.width == 0.0 and head.progress > 0.0 and not s.plain and not s.appendix and builtin::length s.parts > 0:
+            my left = 100*integer_part page.left
+            my right = 100*(w-integer_part page.right)
+            my pitch = builtin::int_div(right-left,builtin::length s.parts)
+            my $at = left+builtin::int_div(pitch,2)
+            for label in s.parts:
+                if not (builtin::str_len(label)*720 > pitch):
+                    my c = if label == s.tag: head.active else: ink(134,151,171)
+                    text_at(size=710,ink=c,pt($at*1.0,730),label)
+                &at = $at+pitch
+        if t.basic and head.rule == 0.0 and not (s.tag == ""):
+            text_at(align="start",size=520,ink=t.heading.color,pt(1600,h*100.0-750),s.tag)
+        if not s.plain and t.foot.mode == "drawing":
+            my left = 100.0*integer_part page.left
+            my right = 100.0*(w-integer_part page.right)
+            my baseline = 100.0*(h-8)
+            text_at(align="start",size=700,ink=t.foot.color,pt(left,baseline),s.tag+t.foot.text)
+            text_at(align="end",size=700,ink=t.foot.color,pt(right,baseline),serial s)
+        if t.foot.mode == "corner":
+            text_at(align="end",size=475,ink=t.foot.color,pt(w*100.0-1600,h*100.0-750),t.foot.text+s.n.show+"/"+s.total.show)
+    })
+    my elements = with_size(panel_rows 0 0 w h false (paper_style.render_block picture),10)
+    my fill_info = "slide-fill "+color_values(bg)+progress(t,s)
+    my background = span {font:standard,kind:"statement-end",content:"",target:cite "layout" fill_info}
+    [background]+elements.items
+
+
+my basic_title(t:design,title:phrase) =
+    my left = integer_part t.page.left
+    my width = t.page.w-left-integer_part t.page.right
+    my top = if t.head.rule > 0.0: 19 else: 5
+    my parts = title.items.map: \p -> inked p t.heading.color 12 t.fonts.text
+    my content = paper_style.render_block: phrase {items:parts,}
+    (panel_rows left top width 30 false content).items
+my build_frame(t:design,s:frame_state,title:phrase,body:rows) =
+    my $present = false
+    for p in title.items:
+        if p.kind == "inline" or (p.kind == "text" and not (p.content == "")): &present = true
+    my titled = $present
+    my heading = if not titled: [] else if t.basic: basic_title t title else: title_block t s title
+    my base = wall(t,s,titled)+head_strip(t,s)
+    my footer = foot_strip t s
+    my content = dynamic t s titled (place_columns t.page body false)
+    on_slide: rows {items:base+heading+content+footer,}
+
+
+my classic_frame(page:stock,s:frame_state,title:phrase,body:rows) =
+    my align = if s.align == "top": "t" else if s.align == "bottom": "b" else if s.align == "stretch": "s" else: "c"
+    my $out:list span = []
+    my $cols = "-"
+    my $edges = ""
+    for p in (place_columns page body true).items:
+        if p.kind == "column": &cols = p.content
+        else if p.kind == "column-edge": &edges = $edges+" "+p.content
+        else if p.kind == "float-start": &edges = $edges+" float"
+        else if p.kind == "float-end": ()
+        else if p.kind == "list-start" or p.kind == "list-end" or p.kind == "list-spacing": ()
+        else if p.kind == "list-label" or p.kind == "bullet":
+            my value = if p.kind == "bullet": "▶" else: p.content
+            my label = span {kind:"text",content:value,font:change p.font {ink:ink(51,51,179),},target:cite "" ""}
+            &out = $out+[label]+with_style(glue(500),p.font).items
+        else: &out = $out+[p]
+    my info = "beamer-v1 "+page.size.show+" "+align+" "+mp(page.left)+" "+$cols+$edges
+    my start = span {font:standard,kind:"statement-end",content:"",target:cite "layout" info}
+    my style = change current() {size:14,heavy:true,ink:ink(22,54,82)}
+    my parts = title.items.map: \p ->
+        my paint = inked p style.ink 14 standard.ink
+        span {font:change paint.font {heavy:true,},content:p.content,kind:p.kind,target:p.target}
+    my heading = with_style(paper_style.render_block(phrase {items:parts,}),style)
+    slide_rows heading (rows {items:[start]+$out,})
+
+// Default Beamer titles have a .3 cm inset even when the text margins
+// are larger. The first text baseline follows the title strut and -1ex.
+my stock_grid(t:design,s:frame_state,title:phrase,body:rows) =
+    my page = t.page
+    my n = page.size
+    my size = if n == 8: 10.95 else if n == 9: 10.95 else if n == 12: 17.28 else: 14.4
+    my pitch = if n == 8: 12.0 else if n == 9: 13.0 else if n == 12: 22.0 else: 18.0
+    my ex = pt_unit*(if n == 12: 7.43889 else: 4.0*size/9.0)
+    my above = pt_unit+3.0*mm_unit-ex
+    my below = 0.3*pitch*pt_unit-ex-0.12*0.962216*size*pt_unit
+    my blue = ink(51,51,179)
+    my opt = title_style(size=size,lead=pitch,above=above,below=below,color=blue)
+    my fields(p:stock) =
+        design {basic:false,steps:t.steps,head:t.head,foot:t.foot,page:p,fonts:slide_font(family="sans",marker=blue,number=blue),heading:opt}
+    my style = fields page
+    my head = fields(screen_size(page.width/mm_unit,page.height/mm_unit,3.0,3.0,n,page.foot,page.align))
+    my $present = false
+    for p in title.items:
+        if p.kind == "inline" or (p.kind == "text" and not (p.content == "")): &present = true
+    my y = above+pitch*pt_unit
+    my label = if $present: heading_line head size pitch y false blue title else: []
+    my content = dynamic style s $present (place_columns page body false)
+    on_slide: rows {items:label+content,}
+my default_frame(t:design,s:frame_state,title:phrase,body:rows) =
+    if has_table(body): stock_grid t s title body
+    else: classic_frame t.page s title body
+
+our compose_frames(default_align:str,make,doc:rows) = {
+    // An overlay may add PDF pages, but never changes the frame count.
+    my $count = 0
+    my $main = 0
+    my $supplement = false
+    my $parts:list str = []
+    my $starts:list int = []
+    for p in doc.items:
+        if p.kind == "extra-frame": &supplement = true
+        if p.kind == "main-frame" or p.kind == "extra-frame":
+            &count = $count+1
+            if not (p.content == ""): &starts = $starts+[$count]
+            if not $supplement:
+                &main = $count
+                if not (p.content == ""):
+                    my label = if p.target.name == "": p.content else: p.target.name
+                    &parts = $parts+[label]
+    my boundaries = $starts+[$count+1]
+    my $n = 0
+    my $portion = 0
+    my $out:list span = []
+    my $title:list span = []
+    my $content:list span = []
+    my $section = ""
+    my $phase = 0
+    my $tag = ""
+    my $align = default_align
+    my $plain = false
+    for p in doc.items:
+        if p.kind == "main-frame" or p.kind == "extra-frame":
+            &portion = 1
+            &title = []
+            &content = []
+            &n = $n+1
+            if not (p.content == ""):
+                &section = p.content
+                &phase = $phase+1
+                &tag = if p.target.name == "": p.content else: p.target.name
+            &align = if p.target.family == "": default_align else: p.target.family
+        else if p.kind == "frame-title":
+            &plain = p.content == "plain"
+            &portion = 2
+        else if p.kind == "frame-end":
+            my current_phase = $phase
+            my start = if current_phase < 1: 1 else: boundaries[current_phase-1]
+            my fraction = if current_phase < 1: 0.0 else: (1.0*($n-start+1))/(boundaries[current_phase]-start)
+            my state = frame_state {portion:fraction,n:$n,total:$count,main:$main,section:$section,tag:$tag,parts:$parts,phase:$phase,appendix:$n > $main,plain:$plain,align:$align}
+            my title = phrase {items:$title,}
+            my body = rows {items:$content,}
+            my part = make state title body
+            &out = $out+part.items
+            &portion = 0
+        else if $portion == 1: &title = $title+[p]
+        else if $portion == 2: &content = $content+[p]
+        else: &out = $out+[p]
+    rows {items:$out,}
+}
+// Dimensions of the stock and margins are in millimetres.
+pub beamer({classic=false,basic=false,width=160.0,height=90.0,margin=10.0,right=0.0,size=11,foot=4,align = "center",font=slide_font {},title=title_style {},header=navigation {},footer=footline(""),steps=phases("","")},manuscript) =
+    my page = screen_size width height margin (if right == 0.0: margin else: right) size foot align
+    my style = design {basic:basic,steps:steps,head:header,foot:footer,page:page,fonts:font,heading:title}
+    my document = compose_pages: \f ->
+        my regular = if basic: 1 else: 0
+        my source = color(with_family(f.render manuscript,faces(heavy=1,regular)),font.text)
+        my frame_fn = if classic: default_frame style else: build_frame style
+        compose_frames page.align frame_fn source
+    write_screen page.width page.height page.w page.h page.size (integer_part page.left) (integer_part page.right) page.foot document
+
+
+// Standard Beamer frames share the class baseline and \hfill rules.

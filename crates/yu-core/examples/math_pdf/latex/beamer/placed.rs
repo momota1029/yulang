@@ -284,7 +284,8 @@ pub(super) fn write(
         return Ok(false);
     }
     let display = head.kind == "display";
-    if display {
+    let drawing = head.kind == "drawing";
+    if display || drawing {
         if !parts.is_empty() {
             return Ok(false);
         }
@@ -334,7 +335,7 @@ pub(super) fn write(
         return Ok(false);
     };
     for (row, line) in rows.iter().zip(lines) {
-        if let Some(layer) = line.layer {
+        for layer in line.layer.into_iter().chain(line.rules.iter().copied()) {
             let (x, y, w, h) = (layer.x, layer.y, layer.width, layer.height);
             let [top, bottom] = layer.radii;
             for (y, h, [r, g, b]) in layer.bands() {
@@ -354,6 +355,18 @@ pub(super) fn write(
                 )
                 .unwrap();
             }
+        }
+        if drawing {
+            // A drawing inside a table owns one physical cell, and its
+            // reference point is the bottom of the measured rectangle.
+            let graphics = super::panels::render_with_unit("drawing", &head.text, Some(10))?;
+            let w = line.width.max(0.01);
+            writeln!(
+                out,
+                r"\yuAt{{{:.3}}}{{{:.3}}}{{{w:.3}}}{{l}}{{10}}{{\resizebox{{{w:.3}bp}}{{!}}{{{graphics}}}}}",
+                line.x, line.baseline + line.depth
+            ).unwrap();
+            continue;
         }
         if group && let Some([left, top, width]) = line.display {
             let tex = super::super::display::render(&head.text, &mut paper.index)?;

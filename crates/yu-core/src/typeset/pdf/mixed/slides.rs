@@ -10,6 +10,7 @@ use super::{
     typeset,
 };
 use std::{num::NonZeroU32, ops::Range};
+pub(super) use tex::Cell;
 pub use tex::SlideFonts;
 pub(super) use tex::{Format, fit, paint};
 

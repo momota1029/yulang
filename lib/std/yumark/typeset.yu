@@ -1719,6 +1719,14 @@ my field(s: str) = {
     if lf or cr or both: builtin::abort "newline in label"
     s
 }
+// A presentation can inspect all of its frames (for example, to
+// count slides before the appendix) after the chosen style is in scope.
+struct prepared_document {body:paper -> [typography] rows}
+our compose_pages(body:paper -> [typography] rows) = prepared_document {body:body,}
+impl Render paper prepared_document:
+    type effects = [typography]
+    our f.render d = d.body f
+
 // Keep a paragraph group suspended until the document's style is in scope.
 // For a whole manuscript pass \p -> p.render manuscript::get() as the body.
 struct localized {settings:str, body:paper -> [typography] rows}
@@ -2756,7 +2764,10 @@ my latex_rows(doc: rows, metadata: str) =
                 print_job::line "article-size 0 "
                 print_job::line ""
                 print_job::line: "|" + part.font.size.show
-            my family = if $js and t.family == "" and (part.kind == "text" or part.kind == "inline"):
+            // Local text emphasis also applies inside a positioned slide
+            // (including a column declared with >{\bfseries} in a table).
+            my styled = ($js or not(metadata == "")) and part.kind == "text"
+            my family = if t.family == "" and (styled or ($js and part.kind == "inline")):
                 my slot = text_face part.font
                 if slot == 2: "tex-italic"
                 else if slot == 1: "tex-strong"

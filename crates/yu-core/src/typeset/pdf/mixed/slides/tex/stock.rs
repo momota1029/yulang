@@ -12,6 +12,7 @@ pub(super) struct Setting {
     size: u8,
     align: u8,
     columns: u8,
+    floating: bool,
     x: u32,
     lead: f32,
 }
@@ -74,24 +75,33 @@ impl Paragraph {
             .filter(|s| matches!(*s, "T" | "t" | "b" | "c" | "-"))
             .ok_or(error)?
             .as_bytes()[0];
-        let mut edges = args
-            .take(17)
-            .map(coordinate)
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter();
-        if edges.len() > 16 {
-            return Err(error.into());
+        // Empty columns need no rows but must still have valid dimensions.
+        for (index, edge) in args.clone().filter(|&s| s != "float").enumerate() {
+            if index >= 16 {
+                return Err(error.into());
+            }
+            coordinate(edge)?;
         }
+        let mut edges = args;
         let dim = Sizes::read(size);
         let mut previous = None;
         let mut left = margin;
+        let mut floating = false;
         for p in frame {
             let slide = p.slide.as_deref().ok_or(error)?;
             let title = slide.title;
             if slide.panel != previous {
                 previous = slide.panel;
+                floating = false;
                 left = if let Some(panel) = previous {
-                    edges.next().unwrap_or(panel.x * 1000)
+                    match edges.next() {
+                        Some("float") => {
+                            floating = !panel.wrap;
+                            panel.x * 1000
+                        }
+                        Some(edge) => coordinate(edge)?,
+                        None => panel.x * 1000,
+                    }
                 } else {
                     margin
                 };
@@ -124,6 +134,7 @@ impl Paragraph {
                 size,
                 align,
                 columns,
+                floating,
                 x: left,
                 lead,
             };
@@ -138,6 +149,7 @@ impl Paragraph {
                 flow: None,
                 liberation: false,
                 width_delta: 0,
+                cell_width: None,
                 symbol: false,
             };
             p.typeset_slide(
@@ -241,7 +253,16 @@ pub(in super::super) fn position(rows: &mut [Row], ps: &[Paragraph], height: f32
     let mut origins = Vec::with_capacity(body.len());
     let mut layout = BoxSize::default();
     let mut i = 0;
+    let floating = |r: &Row| tag(&ps[r.paragraph]).is_some_and(|s| s.floating);
     while i < body.len() {
+        // Absolute, non-wrapping editor objects have already been laid
+        // out in their own panel. Leave those coordinates alone, also
+        // when a panel immediately follows a group of columns.
+        if floating(&body[i]) {
+            origins.push(0.);
+            i += 1;
+            continue;
+        }
         let p = &ps[body[i].paragraph];
         if p.slide.as_ref().and_then(|s| s.panel).is_none() {
             layout.add(
@@ -260,7 +281,7 @@ pub(in super::super) fn position(rows: &mut [Row], ps: &[Paragraph], height: f32
         let begin = i;
         let mut up: f64 = 0.;
         let mut down: f64 = 0.;
-        while i < body.len() {
+        while i < body.len() && !floating(&body[i]) {
             let panel = |r: &Row| ps[r.paragraph].slide.as_ref().and_then(|s| s.panel);
             let Some(group) = panel(&body[i]) else { break };
             if group.wrap {
@@ -317,6 +338,9 @@ pub(in super::super) fn position(rows: &mut [Row], ps: &[Paragraph], height: f32
         _ => remaining * 0.4,
     };
     for (r, base) in body.iter_mut().zip(origins) {
+        if floating(r) {
+            continue;
+        }
         let x = f64::from(tag(&ps[r.paragraph]).unwrap().x) * 0.001;
         offset(r, x, base + head);
     }

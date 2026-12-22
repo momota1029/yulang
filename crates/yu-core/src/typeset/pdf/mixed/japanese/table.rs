@@ -25,8 +25,21 @@ impl Rule {
             _ => return Err("unknown table rule"),
         })
     }
+    /// Parse a bottom rule and optional extra row depth (mm). The
+    /// compositor and both TeX exporters use the same unit conversion.
+    pub fn after(value: &str) -> Result<(Self, f32), &'static str> {
+        let (rule, extra) = value.split_once(':').unwrap_or((value, "0"));
+        let gap = extra
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.abs() <= 51.)
+            .ok_or("invalid table row gap")?;
+        Ok((Self::read(rule)?, (gap * 72. / 25.4) as f32))
+    }
     fn dimensions(self, em: f32, line: f32) -> (f32, f32, f32) {
-        let ex = em * 0.43055;
+        self.with_ex(em, em * 0.43055, line)
+    }
+    pub(in super::super) fn with_ex(self, em: f32, ex: f32, line: f32) -> (f32, f32, f32) {
         match self {
             Self::None => (0., 0., 0.),
             Self::Top => (0., 0.08 * em, 0.65 * ex),
@@ -69,17 +82,34 @@ pub(super) struct Cell {
     col: Col,
     before: Rule,
     after: Rule,
+    extra: f32,
+}
+
+struct RowSpec {
+    start: usize,
+    before: Rule,
+    after: Rule,
+    extra: f32,
+    cells: Vec<usize>,
 }
 
 pub(super) struct Builder {
     spec: Spec,
     cols: Vec<Col>,
-    rows: Vec<(usize, Rule, Rule, Vec<usize>)>,
+    rows: Vec<RowSpec>,
 }
 
 /// Widths, gaps and strokes are in PDF points after table scaling.
 pub fn table(settings: &str) -> Result<(Spec, Vec<Col>), &'static str> {
     let b = Builder::read(0, settings)?;
+    Ok((b.spec, b.cols))
+}
+
+/// Slide tables can share remaining space between X columns. A justified
+/// column with no fixed width is measured after the natural columns.
+pub(in super::super) fn slide(line: f32, settings: &str) -> Result<(Spec, Vec<Col>), &'static str> {
+    let text = format!("{line} {PT} {settings}");
+    let b = Builder::measured(0, &text, true)?;
     Ok((b.spec, b.cols))
 }
 
@@ -111,7 +141,7 @@ impl Builder {
         // its line width and point scale at layout time, so a 30% column
         // follows changes to the paper or margins.
         if let Some(text) = src.strip_prefix("measured ") {
-            let mut table = Self::measured(start, text)?;
+            let mut table = Self::measured(start, text, false)?;
             table.spec.long = long;
             table.spec.head = head;
             return Ok(table);
@@ -203,7 +233,7 @@ impl Builder {
         })
     }
 
-    fn measured(start: usize, text: &str) -> Result<Self, &'static str> {
+    fn measured(start: usize, text: &str, flexible: bool) -> Result<Self, &'static str> {
         let mut fields = text.split_ascii_whitespace();
         let mut length = |low, high| {
             fields
@@ -241,10 +271,19 @@ impl Builder {
                 bars |= 1 << (cols.len() + 1);
             }
             let (align, width) = match value.trim_matches('|') {
+                "X" if flexible => (Alignment::Justify, None),
                 "l" => (Alignment::Left, None),
                 "c" => (Alignment::Center, None),
                 "r" => (Alignment::Right, None),
                 value => {
+                    // On slides a paragraph column may carry the alignment
+                    // of an array modifier, e.g. r:24mm. It still wraps.
+                    let (value, align) = match value.split_once(':') {
+                        Some(("r", w)) if flexible => (w, Alignment::Right),
+                        Some(("c", w)) if flexible => (w, Alignment::Center),
+                        Some(("l", w)) if flexible => (w, Alignment::Left),
+                        _ => (value, Alignment::Justify),
+                    };
                     let (number, factor) = [
                         ("%", line / 100.),
                         ("mm", 72. / 25.4),
@@ -258,7 +297,7 @@ impl Builder {
                     if !(1.0..=4000.).contains(&width) || bp(width) < 1. {
                         return Err("invalid column width");
                     }
-                    (Alignment::Justify, Some(bp(width)))
+                    (align, Some(bp(width)))
                 }
             };
             cols.push(Col { align, width });
@@ -289,19 +328,25 @@ impl Builder {
     }
     pub fn row(&mut self, index: usize, text: &str) -> Result<(), &'static str> {
         let (before, after) = text.split_once(' ').ok_or("invalid row")?;
-        self.rows
-            .push((index, Rule::read(before)?, Rule::read(after)?, vec![]));
+        let (after, extra) = Rule::after(after)?;
+        self.rows.push(RowSpec {
+            start: index,
+            before: Rule::read(before)?,
+            after,
+            extra: extra * self.spec.scale,
+            cells: vec![],
+        });
         Ok(())
     }
     pub fn cell(&mut self, index: usize) {
-        if let Some((_, _, _, cells)) = self.rows.last_mut() {
-            cells.push(index);
+        if let Some(row) = self.rows.last_mut() {
+            row.cells.push(index);
         }
     }
     pub fn finish(mut self, end: usize, blocks: &mut BTreeMap<usize, BlockStyle>) {
         // An unfinished row during interactive editing reverts to ordinary
         // paragraphs. Never reassign a subsequent cell to a missing one.
-        if self.rows.is_empty() || self.rows[0].0 != self.spec.start {
+        if self.rows.is_empty() || self.rows[0].start != self.spec.start {
             return;
         }
         if end <= self.spec.start
@@ -314,7 +359,7 @@ impl Builder {
         // A multiline cell declares its first paragraph explicitly.
         // Legacy rows still have one paragraph per column.
         let mut stop = end;
-        for (start, _, _, cells) in self.rows.iter_mut().rev() {
+        for RowSpec { start, cells, .. } in self.rows.iter_mut().rev() {
             if *start >= stop {
                 return;
             }
@@ -333,7 +378,17 @@ impl Builder {
             }
             stop = *start;
         }
-        for (row, (_, before, after, cells)) in self.rows.into_iter().enumerate() {
+        for (
+            row,
+            RowSpec {
+                before,
+                after,
+                extra,
+                cells,
+                ..
+            },
+        ) in self.rows.into_iter().enumerate()
+        {
             for (column, &col) in self.cols.iter().enumerate() {
                 for index in cells[column]..cells[column + 1] {
                     let b = blocks.entry(index).or_default();
@@ -345,6 +400,7 @@ impl Builder {
                         col,
                         before,
                         after,
+                        extra,
                     });
                 }
             }
@@ -564,6 +620,9 @@ pub(in super::super) fn prepare(
                 let strut = (pitch as f32 * spec.stretch).round() as u64;
                 if prev != Some(c.column) {
                     up = up.max(r.up.max(strut * 7 / 10));
+                    // A positive \\[length] extends the strut once. It
+                    // does not add a skip to a taller multiline cell.
+                    down = down.max(strut * 3 / 10 + mp(c.extra.max(0.)));
                     offset = 0;
                 } else {
                     let extent = descent + r.up;
@@ -622,7 +681,7 @@ pub(in super::super) fn prepare(
                 });
             }
             let rise = up + mp(a1 + h1 + b1);
-            let depth = down + mp(a2 + h2 + b2);
+            let depth = (down + mp(a2 + h2 + b2)).saturating_sub(mp(-first.extra));
             for r in &mut rows[first_line..stop] {
                 r.up = rise;
                 r.down = depth;

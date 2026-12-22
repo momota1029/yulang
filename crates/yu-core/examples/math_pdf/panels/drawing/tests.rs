@@ -116,3 +116,38 @@ fn drawing_hairlines_and_tiny_transform_residuals_have_compact_geometry() {
     };
     assert_eq!(path.to_string(), "M1e-220 0L0 1L1 0Z");
 }
+
+#[test]
+fn vector_qr_preserves_payload_and_quiet_zone() {
+    use super::Segment;
+    let result = read("6400 2900\tQ 3500 A B", 2000).unwrap();
+    let [Part::Path(path)] = result.parts.as_slice() else {
+        panic!()
+    };
+    assert_eq!(path.fill, Some([0; 3]));
+    assert_eq!(result.cost * 5, path.segments.len() * 4);
+    let Segment::Move(start) = path.segments[0] else {
+        panic!()
+    };
+    assert_eq!(start, [3900., 400.]);
+    let Segment::Line(end) = path.segments[1] else {
+        panic!()
+    };
+    assert_eq!(end, [4600., 400.]);
+    let padded = read("4100 4100\tQp 1000 0 A B", 2000).unwrap();
+    let [Part::Path(p)] = padded.parts.as_slice() else {
+        panic!()
+    };
+    assert!(matches!(p.segments[0], Segment::Move([1000., 1000.])));
+    assert!(matches!(p.segments[1], Segment::Line([1700., 1000.])));
+    assert!(read("6400 2900\tQ 3500 A B", result.cost - 1).is_err());
+    for spec in [
+        "20 21\tQ 0 A",
+        "21 21\tQ 1 A",
+        "21 21\tQ 0 ",
+        "21 21\tQ 0 A\nB",
+        "21 21\tQp 11 0 A",
+    ] {
+        assert!(read(spec, 2000).is_err(), "{spec}");
+    }
+}

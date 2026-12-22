@@ -42,7 +42,10 @@ impl Origins {
         let resolve = |sites: &[Option<std::ops::Range<usize>>]| {
             let slide = sites.first()?.as_ref()?;
             let raw = source.get(slide.clone())?;
-            if *calls.get(slide)? || !raw.starts_with("\\slide[") || !raw.ends_with('}') {
+            let standard = raw.starts_with("\\slide[")
+                || raw.starts_with("\\frame[")
+                || raw.starts_with("\\frame(");
+            if *calls.get(slide)? || !standard || !raw.ends_with('}') {
                 return None;
             }
             let close = slide.end - 1;

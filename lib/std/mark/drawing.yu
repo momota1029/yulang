@@ -186,3 +186,29 @@ impl RenderBlock paper picture:
     our f.render_block pic =
         my command = pic.width.show + " " + pic.height.show + "\t" + pic.contents
         f.render_block:drawing_panel command
+
+// The source contains the payload, including for a row of codes. The
+// drawing reader encodes it locally when rendering each output format.
+my codes(height:float,padding:float,gap:int,values:list str) =
+    my count = builtin::length values
+    if count < 1 or count > 64 or height < 1 or height > 2000 or gap < 0 or gap > 2000 or padding < 0 or padding > 1000:
+        builtin::abort "invalid QR row"
+    my h = 100.0*(height+2.0*padding)
+    my w = count*h+100.0*(count-1)*gap
+    my pic = drawing(w,h,{
+        fill(ink(255,255,255),rect(pt(0,0),pt(w,h)))
+        for i in 0..<count:
+            my text = values[i]
+            my (tab,_,_) = builtin::str_partition text "\t"
+            if tab: builtin::abort "tab in QR code"
+            my x = i*(h+100.0*gap)
+            my prefix = if padding > 0: "Qp "+(100.0*padding).show+" " else: "Q "
+            canvas::put: prefix+x.show+" "+text
+    })
+    with_size((paper {site:"",}).render_block pic,10)
+pub qr_row({height=60,gap=4},values:list str) = codes (height*1.0) 0.0 gap values
+// A physical symbol can reserve a separate white border. Ordinary codes
+// keep their quiet zone inside the requested height.
+pub qrcode({height=60,mm=0.0,padding=0.0},text:str) =
+    my size = if mm > 0.0: mm*72.27/25.4 else: height*1.0
+    codes size padding 0 [text]

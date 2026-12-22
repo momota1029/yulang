@@ -217,7 +217,7 @@ fn render_step(
             let n = body
                 .iter()
                 .skip(1)
-                .position(|s| matches!(s.kind, "paragraph" | "display"))
+                .position(|s| matches!(s.kind, "paragraph" | "display" | "drawing"))
                 .map_or(body.len(), |k| k + 1);
             if first.slide_tag().is_some() && placed::write(paper, &body[..n], None, layers)? {
                 body = &body[n..];
@@ -375,7 +375,8 @@ fn block(paper: &mut Paper, spans: &[Span]) -> Tex {
     Ok(paper.body.split_off(start))
 }
 
-pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, positioned: bool) -> String {
+pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> String {
+    let positioned = body.contains(r"\yuAt{");
     let fonts = if ja {
         r"\usepackage{lmodern}
 \usepackage{xeCJK}
@@ -383,6 +384,16 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, positioned: bool)
 \setCJKsansfont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiMincho-Regular.otf}
 \renewcommand{\figurename}{図}
 \renewcommand{\tablename}{表}"
+    } else if positioned
+        && body.is_ascii()
+        && !body.contains(r"\textbackslash")
+        && !body.contains(r"\textbar")
+        && !body.contains(r"\textless")
+        && !body.contains(r"\textgreater")
+    {
+        // The native Latin widths use the OT1 Computer Modern TFM pairs.
+        // T1 Latin Modern adds kerns (e.g. T-w) even to plain ASCII.
+        r"\usepackage[utf8]{inputenc}"
     } else {
         r"\usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}

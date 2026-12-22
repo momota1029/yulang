@@ -124,6 +124,9 @@ impl Layout {
                     Some((_, "sansmath")) => MathFace::Sans,
                     Some((_, "serifmath")) => MathFace::Serif,
                     Some((_, "newtx")) => MathFace::NewTx,
+                    // The stock theme uses the flowing compositor for
+                    // tables. Its text is sans, its formulae are still CM.
+                    _ if matches!(name, "sans" | "sans-bold") => MathFace::Serif,
                     _ => continue,
                 }
             } else {

@@ -12,8 +12,16 @@ pub struct Texts {
 // The actual layout commands select the face at runtime. This check
 // only makes the optional measurements available to a slide program.
 pub(super) fn slide_math(source: &str) -> bool {
-    source.contains("slide-v1 ")
-        && (source.contains("-sansmath ") || source.contains("-serifmath "))
+    (source.contains("slide-v1 ") || source.contains("std::mark::beamer::theme"))
+        && (slide_sans(source) || slide_serif(source))
+}
+
+fn slide_sans(source: &str) -> bool {
+    source.contains("-sansmath ") || source.contains("\"sansmath\"")
+}
+
+fn slide_serif(source: &str) -> bool {
+    source.contains("-serifmath ") || source.contains("\"serifmath\"")
 }
 
 // luaotfload adds 20 font units to an italic glyph's right overhang,
@@ -92,13 +100,13 @@ impl Texts {
             slots.extend([("ss9".to_owned(), 9), ("ss10".to_owned(), 10)]);
         }
         if slides
-            && source.contains("-sansmath ")
+            && slide_sans(source)
             && let Some(start) = extended.liberation
         {
             slots.push(("mi".to_owned(), start + 2));
         }
         if slides
-            && source.contains("-serifmath ")
+            && slide_serif(source)
             && let Some(start) = extended.italic
         {
             for (i, size) in [7, 8, 9, 10, 12].into_iter().enumerate() {
@@ -354,6 +362,12 @@ mod tests {
         assert!(!super::slide_math("slide-v1 ipa 11000"));
         assert!(!super::slide_math("slide-v1 ja-latin 10000"));
         assert!(super::slide_math("slide-v1 ja-latin-sansmath 10000"));
+        assert!(super::slide_math(
+            "use std::mark::beamer::theme::*\nbeamer(font=slide_font(math=\"sansmath\"), manuscript::get())"
+        ));
+        assert!(super::slide_math(
+            "use std::mark::beamer::theme::*\nbeamer(font=slide_font(math=\"serifmath\"), manuscript::get())"
+        ));
         let mut args = vec!["--flow".into(), "symbols".into()];
         let texts = super::Texts::prepare_flow(
             &[b"font"; 2],

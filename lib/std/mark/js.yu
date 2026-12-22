@@ -1,7 +1,12 @@
+use std::mark::tabular::{*, table, row, cells, cell}
 use std::mark::drawing::*
 use std::mark::typeset::*
 use std::mark::article::{*, write_article, list_item, note, contents, title, author, affiliation, abstract, keywords}
 
+pub use table
+pub use row
+pub use cells
+pub use cell
 pub use list_item
 pub use note
 pub use contents
@@ -218,52 +223,6 @@ pub subsection_title = rich_heading "subsection" 2
 pub subsubsection_title = rich_heading "subsubsection" 3
 pub chapter_title = rich_heading "chapter" 1
 
-// 'columns' accepts l,c,r, a percentage of the current line, or a length
-// in mm, pt, bp. A vertical bar marks a rule at either edge of a column.
-// The row separator belongs to text only. A math alignment keeps its own &.
-pub table({
-    size=10, centered=true, padding=6.0, left=padding, right=padding,
-    stroke=0.4, scale=1.0, stretch=1.0, grid=false, long = "", repeat=0
-}, layout: _ -> [typography] phrase, d: _ -> [typography] rows) =
-    my line = layout(paper {site:"",})
-    my columns = case line.items:
-        [part] -> part.content
-        [_,part,_] -> part.content
-        _ -> builtin::abort "expected a list of table columns"
-    my body = fragment d
-    my mid = if centered: "1" else: "0"
-    my space = left.show+" "+padding.show+" "+right.show
-    my grid_style = if grid: "grid" else: "overlap"
-    my style = stroke.show+" "+scale.show+" "+stretch.show+" "+grid_style
-    my header = if repeat == 0: "" else: ":"+repeat.show
-    my pages = if long == "": "" else: " long-"+long+header
-    my head = "tabular "+size.show+" "+mid+" "+space+" "+style+" "+columns+pages
-    rows {items:[cue head] + body.items + [cue "endtable"],}
-my row_start(above:str,below:str) = cue ("row "+above+" "+below)
-pub cells({above = "none", below = "none"}, d: _ -> [typography] rows) =
-    my body = fragment d
-    rows {items:[row_start above below] + body.items,}
-my text_slice(p:span, s:str) = span {font:p.font,kind:p.kind,content:s,target:p.target}
-pub row({above = "none", below = "none"}, d: _ -> [typography] phrase) =
-    my body = d(paper {site:"",})
-    my cell = span {font:current(),kind:"paragraph",content:"",target:cite "" ""}
-    my separator = span {font:current(),kind:"column-separator",content:"",target:cite "" ""}
-    my $parts = [row_start above below,cell]
-    for p in body.items:
-        if p.kind == "text":
-            my $rest = p.content
-            for index in 0..<24:
-                my (found,part,tail) = builtin::str_partition $rest " & "
-                if not found:
-                    if not ($rest == ""): &parts = $parts + [text_slice p $rest]
-                    last
-                if index == 23: builtin::abort "too many table columns"
-                if not (part == ""): &parts = $parts + [text_slice p part]
-                &parts = $parts + [separator,cell]
-                &rest = tail
-        else: &parts = $parts+[p]
-    rows {items:$parts,}
-
 // Structured paragraphs. The renderer consumes the style separately from
 // the text and keeps counters, links and source ranges on the original spans.
 pub styled_block(tag: str, body: rows) =
@@ -277,7 +236,6 @@ pub mainmatter() = control "mainmatter"
 pub backmatter() = control "backmatter"
 pub new_paragraph() = control "new-par"
 pub end_size n = control ("end-size " + n.show)
-pub cell() = control "cell"
 pub flow = control
 pub group_block(tag: str, d: _ -> [typography] rows) =
     my body = fragment d
