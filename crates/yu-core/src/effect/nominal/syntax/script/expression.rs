@@ -1332,8 +1332,15 @@ impl Driver<'_> {
             && f.visible_at(t)
         {
             Some(Member::Function(f.clone()))
-        } else if let Some(default) = self.fold_default(&key) {
-            Some(Member::Default(default.clone()))
+        } else if let Some(path) = self.fold_default(&key) {
+            let (module, _) = path.rsplit_once("::").ok_or_else(|| unsupported(t))?;
+            self.load_library(module)?;
+            Some(Member::Default(
+                self.bundled
+                    .imported(path)
+                    .ok_or_else(|| unsupported(t))?
+                    .clone(),
+            ))
         } else if self.attached.fold_method(&key) {
             Some(Member::Fold)
         } else if self.attached.index_method(&key) {
@@ -1378,6 +1385,18 @@ impl Driver<'_> {
                     .lib
                     .fold_default(&key)
                     .map(|key| cps::Selection::Default(key.to_owned())),
+                // A polymorphic site can visit a list and another Fold.
+                // Both lower to the same traversal on the register machine.
+                Some(Member::Function(f))
+                    if key == "map"
+                        && f.body.ancestors().last().as_ref()
+                            == self.bundled.loaded.get(text::LIST)
+                        && self.lib.fold_default(&key).is_some() =>
+                {
+                    self.lib
+                        .fold_default(&key)
+                        .map(|path| cps::Selection::Default(path.to_owned()))
+                }
                 Some(Member::Function(f)) => Some(cps::Selection::Method(f.body.clone())),
                 Some(Member::Attached) | None => None,
                 _ => Some(cps::Selection::Other),

@@ -17,14 +17,19 @@ pub(in super::super) enum Item {
     Parameter(Vec<String>),
 }
 
-impl Driver<'_> {
+impl<'lib> Driver<'lib> {
     // The bundled Fold default is an exact forwarding definition.
     // Both dispatch paths apply the same resolved function to the receiver.
-    pub(in super::super) fn fold_default(&self, name: &str) -> Option<&Data> {
+    pub(in super::super) fn fold_default(&self, name: &str) -> Option<&'lib str> {
         if !self.attached.fold || self.attached.methods.contains_key(name) {
             return None;
         }
-        self.bundled.imported(self.lib.fold_default(name)?)
+        let path = self.lib.fold_default(name)?;
+        // Companion modules are loaded on demand. Interface inference
+        // itself runs without a lookup table to avoid circular loading.
+        (self.bundled.imported(path).is_some()
+            || self.interfaces.is_some() && path.starts_with("std::data::list::"))
+        .then_some(path)
     }
 }
 
@@ -258,7 +263,7 @@ fn forwarding_member(owner: &str, default: &Node, body: &Node) -> Check<(String,
         ],
     )?;
     let result = one(&annotation, K::TypeExpression)?;
-    let grant = identifier(&one(&one(&result, K::BracketRow)?, K::TypeExpression)?)?;
+
     let body = strip(body)?;
     let mut parts = body.children().collect::<Vec<_>>().into_iter();
     let mut path = identifier(
@@ -280,11 +285,35 @@ fn forwarding_member(owner: &str, default: &Node, body: &Node) -> Check<(String,
         path.push_str(&identifier(&tail)?);
     }
     if owner.strip_prefix('\'') != Some(&identifier(&receiver)?)
-        || identifier(&result)? != "item"
-        || path.rsplit("::").nth(1) != Some(grant.as_str())
         || identifier(&value)? != identifier(&receiver)?
     {
         return Err(unsupported(default));
     }
-    Ok((identifier(&label)?, path))
+    let name = identifier(&label)?;
+    if name == "map" {
+        let [group, arrow] = children(&result, [K::ParenthesizedTypeGroup, K::TypeArrowTail])?;
+        let callback = one(&group, K::TypeExpression)?;
+        let reply = one(&one(&callback, K::TypeArrowTail)?, K::TypeExpression)?;
+        let output = one(&arrow, K::TypeExpression)?;
+        let [row, arg] = children(&output, [K::BracketRow, K::TypeApplyArgument])?;
+        let effect = acts::variable(&one(&row, K::TypeExpression)?)?;
+        let item = acts::variable(&reply)?;
+        if path != "std::data::list::map_fold"
+            || identifier(&callback)? != "item"
+            || identifier(&output)? != "list"
+            || parameter(&arg)? != item
+            || item == owner
+            || effect == item
+            || effect == owner
+            || acts::variable(&one(&one(&reply, K::BracketRow)?, K::TypeExpression)?)? != effect
+        {
+            return Err(unsupported(default));
+        }
+    } else {
+        let grant = identifier(&one(&one(&result, K::BracketRow)?, K::TypeExpression)?)?;
+        if identifier(&result)? != "item" || path.rsplit("::").nth(1) != Some(grant.as_str()) {
+            return Err(unsupported(default));
+        }
+    }
+    Ok((name, path))
 }

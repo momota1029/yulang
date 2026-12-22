@@ -818,7 +818,12 @@ struct duo 'a { left: 'a, right: 'a } with:
 my p = duo {left:1,right:2}
 say: p.fold 0 (\s x -> s*10+x)    // 212
 say: (each p).list                // [2, 1, 2]
+say: p.map: \x -> x*10            // [20, 10, 20]
+say: (0..<3).map: \i -> i*i       // [0, 1, 4]
 ```
+
+`xs.map f` は `fold` の走査順で `f` を呼び、結果をリストで返す。
+空の区間なら `f` を呼ばずに `[]` を返す。
 
 `our reduce xs z f = xs.fold z f` の公開型は
 `'a -> 'b -> (('b | 'c) -> ['e] 'd -> ['e1] 'c) -> ['e, 'e1] ('b | 'c) where 'a: Fold(item = 'd)`。
@@ -842,7 +847,7 @@ say: (each p).list                // [2, 1, 2]
 my go () =
     my $count = 0
     loop::for_in (1..5): \x ->
-        &count = $count + 1
+        &count += 1
         if $count < 5: redo
         if x == 2: next
         if x == 4: last

@@ -24,7 +24,7 @@ impl Driver<'_> {
         if !arg.callable() {
             return Err(mismatch(site));
         }
-        let (seed, start) = self.fold_initial(env, &fold.source, &arg, seed, site)?;
+        let (seed, start) = self.fold_initial(env, &mut fold.source, &arg, seed, site)?;
         let mut state = self.snapshot(&seed, site)?;
         open_accumulator(&mut state);
         self.traverse_from(fold.source, site, start, |d, item, _| {
@@ -42,7 +42,7 @@ impl Driver<'_> {
     fn fold_initial(
         &mut self,
         env: &Env,
-        source: &Data,
+        source: &mut Data,
         arg: &Data,
         mut seed: Data,
         site: &Node,
@@ -51,24 +51,63 @@ impl Driver<'_> {
         // An open Fold.item can become a product only at application.
         // As in list.map, the first actual callback result fixes the
         // loop registers. The empty branch never reads element zero.
-        if let Data::Columns(cols) = source
-            && match &seed {
-                Data::Sequence(i) => self.general_empty(*i),
-                Data::Columns(xs) => xs.iter().all(|&i| self.general_empty(i)),
-                _ => false,
-            }
-        {
-            let zero = Expr::Literal(Value::Num(0.into()));
-            let head = self.slot(zero.clone());
-            let len = self.list_length(cols[0]);
-            let test = Expr::Binary(Op::Greater, Box::new(len), Box::new(zero));
-            let branch = self.unless(Data::Scalar(Base::Bool, test), site)?;
-            let item = cols.read(self, head, true);
-            let first = self.fold_step(env, arg, seed.clone(), item, site)?;
-            self.patch(branch);
-            return Ok((self.merge(branch, first, seed, site)?, 1));
+        let empty = match &seed {
+            Data::Sequence(i) => self.general_empty(*i),
+            Data::Columns(xs) => xs.iter().all(|&i| self.general_empty(i)),
+            _ => false,
+        };
+        if !empty {
+            return Ok((seed, 0));
         }
-        Ok((seed, 0))
+        let (branch, item) = match source {
+            Data::Record(Some(name), fields) => {
+                let order = self.attached.projections(name, site)?;
+                let Some(key) = order.first() else {
+                    return Ok((seed, 0));
+                };
+                let item = fields.get(key).ok_or_else(|| mismatch(site))?.clone();
+                return Ok((self.fold_step(env, arg, seed, item, site)?, 1));
+            }
+            Data::Range(range) => {
+                // Freeze both ends before the callback. The loop resumes
+                // at the successor of the very same first value.
+                let range = Rc::make_mut(range);
+                range.start = self.push(range.start.clone(), Event::Private);
+                range.end = range.end.take().map(|v| self.push(v, Event::Private));
+                let item = Data::Scalar(Base::Int, range.start.clone());
+                let Some(past) = range.past(range.start.clone()) else {
+                    return Ok((self.fold_step(env, arg, seed, item, site)?, 1));
+                };
+                let test = Expr::Branch(
+                    Box::new(past),
+                    Box::new(Expr::Literal(Value::Bit(false))),
+                    Box::new(Expr::Literal(Value::Bit(true))),
+                );
+                (self.unless(Data::Scalar(Base::Bool, test), site)?, item)
+            }
+            Data::Columns(_) | Data::Sequence(_) => {
+                let xs = match source {
+                    Data::Columns(cols) => cols[0],
+                    Data::Sequence(xs) => *xs,
+                    _ => unreachable!(),
+                };
+                let zero = Expr::Literal(Value::Num(0.into()));
+                let len = self.list_length(xs);
+                let test = Expr::Binary(Op::Greater, Box::new(len), Box::new(zero.clone()));
+                let branch = self.unless(Data::Scalar(Base::Bool, test), site)?;
+                let item = if let Data::Columns(cols) = source {
+                    let head = self.slot(zero);
+                    cols.read(self, head, true)
+                } else {
+                    self.list_step(xs, zero)
+                };
+                (branch, item)
+            }
+            _ => return Ok((seed, 0)),
+        };
+        let first = self.fold_step(env, arg, seed.clone(), item, site)?;
+        self.patch(branch);
+        Ok((self.merge(branch, first, seed, site)?, 1))
     }
 
     fn fold_step(

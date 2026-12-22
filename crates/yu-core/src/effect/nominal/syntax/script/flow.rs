@@ -100,6 +100,19 @@ pub(super) struct Range {
 }
 
 impl Range {
+    pub(super) fn past(&self, index: Expr) -> Option<Expr> {
+        let past = Expr::Binary(Op::Greater, Box::new(index), Box::new(self.end.clone()?));
+        Some(if let Some(test) = &self.bounded {
+            Expr::Branch(
+                Box::new(test.clone()),
+                Box::new(past),
+                Box::new(Expr::Literal(Value::Bit(false))),
+            )
+        } else {
+            past
+        })
+    }
+
     // Y2 range_start_bound and range_end_bound check the payload
     // before applying +1. A normalized zero can hide a negative input
     // in either (-1)<.. or 0..(-1), but is correct for 0..<0.
@@ -533,11 +546,11 @@ impl Driver<'_> {
         start: usize,
         mut step: impl FnMut(&mut Self, Data, usize) -> Check<()>,
     ) -> Check<Data> {
-        debug_assert!(start == 0 || matches!(source, Data::Columns(_)));
+        debug_assert!(start <= 1);
         let label = self.open();
         if let Data::Record(Some(name), fields) = &source {
             let order = self.attached.projections(name, site)?;
-            for key in order.iter() {
+            for key in order.iter().skip(start) {
                 let item = fields.get(key).ok_or_else(|| mismatch(site))?;
                 step(self, item.clone(), label)?;
             }
@@ -565,19 +578,14 @@ impl Driver<'_> {
             _ => return Err(unsupported(site)),
         };
         // The range expressions run once. An unbounded range emits no test.
-        let index = self.push(range.start, Event::Private);
+        let first = if start == 1 && sequence.is_none() {
+            increment(range.start.clone())
+        } else {
+            range.start.clone()
+        };
+        let index = self.push(first, Event::Private);
         let head = self.steps.len();
-        if let Some(end) = range.end {
-            let past = Expr::Binary(Op::Greater, Box::new(index.clone()), Box::new(end));
-            let past = if let Some(test) = range.bounded {
-                Expr::Branch(
-                    Box::new(test),
-                    Box::new(past),
-                    Box::new(Expr::Literal(Value::Bit(false))),
-                )
-            } else {
-                past
-            };
+        if let Some(past) = range.past(index.clone()) {
             let past = self.store(Base::Bool, past);
             let skip = self.unless(past, site)?;
             self.leave(Some(label), Data::unit(), site)?;

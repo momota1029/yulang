@@ -236,3 +236,22 @@ via_queue (1..3)"#;
         ["[2, 1, 2, 0]", "[6, 3, 4, 1, 5, 2, 3, 0]", "opt::just 6"]
     );
 }
+
+#[test]
+fn fold_map_opens_the_step_row_at_application() {
+    let src = r"our transform xs f = xs.map f
+our partial xs = xs.map
+our choose xs = transform xs (\x -> (x,nondet::branch()))";
+    let method = "'a -> ('b -> ['e] 'c) -> ['e] list 'c where 'a: Fold(item = 'b)";
+    check(
+        src,
+        &[
+            ("transform", method),
+            ("partial", method),
+            (
+                "choose",
+                "'a -> [nondet] list ('b, bool) where 'a: Fold(item = 'b)",
+            ),
+        ],
+    );
+}

@@ -10,6 +10,9 @@ pub last xs =
     my size = builtin::length xs
     if size == 0: opt::nil else: opt::just xs[size - 1]
 
+// Keep the instance's order, including repeated projections.
+pub map_fold xs f = xs.fold []: \out x -> out + [f x]
+
 pub map xs f =
     my count = builtin::length xs
     if count == 0:

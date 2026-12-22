@@ -369,6 +369,11 @@ impl<'a> Compiler<'a> {
                     entry
                 }
             }
+            Some(Selection::Default(key))
+                if !args.is_empty() && key == "std::data::list::map_fold" =>
+            {
+                return Ok(None);
+            }
             Some(Selection::Default(key)) => {
                 let target = key.strip_prefix("std::control::nondet::").unwrap_or(key);
                 let f = self

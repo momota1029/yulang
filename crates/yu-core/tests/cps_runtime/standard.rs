@@ -418,6 +418,40 @@ say $s"#,
 }
 
 #[test]
+fn fold_map_keeps_repeated_projections_and_effect_order() {
+    check(
+        r#"struct duo 'a {left:'a,right:'a} with:
+    impl Fold:
+        type item = 'a
+        our p.fold z f = f (f (f z p.right) p.left) p.right
+my go xs f = xs.map f
+my $s = 0
+my record i =
+    &s = 10*$s+i
+    i+3
+say: go (duo {left:1,right:2}) record
+say $s
+say: go (4..<4) record
+say $s
+say: go (1..<4) record
+say $s
+say: go [1,2,3] record"#,
+        "[5, 4, 5]\n212\n[]\n212\n[4, 5, 6]\n212123\n[4, 5, 6]\n",
+    );
+}
+
+#[test]
+fn fold_map_supports_nested_results_empty_ranges_and_resumption() {
+    check(
+        r#"my pairs n = (2..<n).map: \x -> [x,x+1]
+say: pairs 4
+say: pairs 2
+say: ((1..2).map: \i -> if nondet::branch(): i else: 0-i).list"#,
+        "[[2, 3], [3, 4]]\n[]\n[[1, 2], [1, -2], [-1, 2], [-1, -2]]\n",
+    );
+}
+
+#[test]
 fn compound_assignment_uses_the_selected_method_and_reference_run() {
     check(
         r#"struct scalar {v:int} with:

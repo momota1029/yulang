@@ -1445,9 +1445,13 @@ pub(super) fn resolve(
         } else {
             for (dot, default) in folds {
                 if let Some(default) = default {
-                    let callee = schedule
-                        .published(default.row_definition()?)?
-                        .instantiate(g);
+                    let scheme = if let Some(value) = d.bundled.imported(default) {
+                        schedule.published(value.row_definition()?)?
+                    } else {
+                        let (module, name) = default.rsplit_once("::")?;
+                        d.interfaces.as_ref()?.get(module)?.functions.get(name)?
+                    };
+                    let callee = scheme.instantiate(g);
                     let output = g.call(callee, dot.value, None, dot.now);
                     g.flow(output, dot.result);
                 } else {

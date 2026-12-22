@@ -3,3 +3,4 @@ pub role Fold 'container:
     type item
     pub container.fold: 'acc -> ('acc -> ['e] item -> ['e] 'acc) -> ['e] 'acc
     pub container.each: [nondet] item = std::control::nondet::each container
+    pub container.map: (item -> ['e] 'b) -> ['e] list 'b = std::data::list::map_fold container
