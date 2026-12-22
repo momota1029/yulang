@@ -7,6 +7,19 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
+## New in 0.3.6
+
+Save a program that imports a library and run it with the matching
+[Yulang CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.5)
+on the same machine. The language server can prepare checked instructions
+for the CLI, including calls to [statistics methods](https://github.com/momota1029/yulang/tree/v0.2.0-preview.5/examples/stats).
+For a WSL window, run the Linux CLI in that WSL environment.
+
+The two tools share a per-user cache containing saved source text.
+Unsaved edits stay in the language server session. Set `YULANG_CACHE=off`
+in the environment of both tools before launch to opt out.
+See [cache locations and limits](https://github.com/momota1029/yulang/blob/v0.2.0-preview.5/README.md#run-a-saved-program-again).
+
 ## New in 0.3.5
 
 Type directly on the page. The caret follows the typeset lines, Japanese
