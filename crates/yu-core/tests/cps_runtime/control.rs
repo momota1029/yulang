@@ -487,3 +487,32 @@ say: apply 9007199254740992 1"#,
     let t = check(&large, "38.0\n");
     assert_eq!((t.real_plans, t.numeric_calls), (0, 1));
 }
+
+#[test]
+fn numbered_branches_share_only_the_selected_results_and_calls() {
+    let t = check(
+        r#"my square x = x*x
+my select x y =
+    if x > y: square x
+    else: if x == y: y else: y - x
+my pair x y =
+    my a = select x y
+    if a > 1.0: (y, x, a)
+    else: (x, a, x)
+say: pair 3.0 1.0
+say: pair 0.0 1.0
+say: pair 1.0 1.0
+say: pair 1.0 5.0"#,
+        "(1.0, 3.0, 9.0)\n(0.0, 1.0, 0.0)\n(1.0, 1.0, 1.0)\n(5.0, 1.0, 4.0)\n",
+    );
+    assert_eq!((t.real_plans, t.nested_numeric), (4, 5));
+    let t = check(
+        r#"my z x = if x == 0.0: x else: 1.0/x
+my route x = if x < 0.0: z (0.0 - x) else: z x
+say: route (-0.0)
+say: route (-4.0)
+say: route (0.0 / 0.0)"#,
+        "-0.0\n0.25\nNaN\n",
+    );
+    assert_eq!((t.real_plans, t.nested_numeric), (3, 3));
+}

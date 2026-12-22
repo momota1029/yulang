@@ -451,6 +451,18 @@ theorem operand_numbering (op : α → α → α) (values : List α) (left right
   rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
   rfl
 
+-- Both return paths deliver the same number of components. Copying
+-- them to a fresh, disjoint result window lets the caller use a single
+-- map of output positions, including repeated or permuted operands.
+theorem branch_window (takeLeft : Bool) (saved left right later : List α)
+    (same : left.length = right.length) (i : Nat) (live : i < left.length) :
+    ((saved ++ (if takeLeft then left else right)) ++ later)[saved.length + i]? =
+      (if takeLeft then left[i]? else right[i]?) := by
+  rw [List.append_assoc, read_saved]
+  cases takeLeft
+  · exact List.getElem?_append_left (same ▸ live : i < right.length)
+  · exact List.getElem?_append_left live
+
 -- Renumbering local registers during expansion leaves the suspended
 -- caller below the active window untouched.
 theorem expand_window (expand : small → exact) (caller : List exact)

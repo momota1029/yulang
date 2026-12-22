@@ -3,7 +3,6 @@
 //! No register here can escape into an observable closure or packet.
 use super::*;
 
-#[derive(Default)]
 pub(in super::super) struct Stack {
     pub(super) reals: real::Slots,
     pub(in super::super) plans: usize,
@@ -11,6 +10,19 @@ pub(in super::super) struct Stack {
     pub(super) captures: Vec<Word>,
     pub(in super::super) calls: usize,
     pub(in super::super) tails: usize,
+}
+
+impl Default for Stack {
+    fn default() -> Self {
+        Self {
+            reals: [0; real::SLOTS],
+            plans: 0,
+            frames: Vec::new(),
+            captures: Vec::new(),
+            calls: 0,
+            tails: 0,
+        }
+    }
 }
 
 pub(super) struct Frame {
@@ -43,10 +55,10 @@ impl Stack {
         if nested && plan.tuple {
             return None;
         }
-        plan.evaluate(&mut self.reals, f.arity);
+        let (calls, tails) = plan.evaluate::<TRACE>(&mut self.reals);
         if TRACE {
-            self.calls += plan.calls;
-            self.tails += plan.tails;
+            self.calls += calls;
+            self.tails += tails;
             self.plans += 1;
         }
         Some(plan)
