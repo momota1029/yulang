@@ -16,12 +16,20 @@ pub(super) enum ResultKind {
 }
 
 impl Graph {
-    // §3c.6, §6.5. A reference has one invariant center across all
-    // reads and writes. Freeze its column layout before discarding
-    // the solved graph, including local SCCs and loop back edges.
+    pub fn empty_site(&mut self, id: Id, node: &Node) {
+        if self.ports[id].result == ResultKind::Empty {
+            self.column_sites.push((node.clone(), id));
+        }
+    }
+
+    // §3c.6, §4.7, §6.5. Each reference has a single center, each use
+    // of [] a fresh one. Preserve the solved column layouts before
+    // discarding the graph, including local SCCs and loop back edges.
     pub fn take_column_plans(&mut self) -> Vec<(Node, RowShape)> {
         let mut plans = std::mem::take(&mut self.column_plans);
-        for (site, center) in std::mem::take(&mut self.reference_centers) {
+        let references = std::mem::take(&mut self.reference_centers);
+        let uses = std::mem::take(&mut self.column_sites);
+        for (site, center) in references.into_iter().chain(uses) {
             let mut budget = TREE_LIMIT;
             if let Some(&item) = self.lists.get(&center)
                 && let Some(shape) = self.column_shape(item, 0, &mut budget)

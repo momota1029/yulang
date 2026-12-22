@@ -1311,6 +1311,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         #[cfg(test)]
         events::literal(self.g, n);
         self.g.producer_site(id, n);
+        self.g.empty_site(id, n);
         self.g.representation_site(id, n);
         Some(id)
     }

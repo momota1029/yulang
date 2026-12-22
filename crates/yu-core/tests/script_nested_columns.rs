@@ -154,3 +154,42 @@ fn bounds_errors_abort_at_the_dimension_being_indexed() {
         );
     }
 }
+
+#[test]
+fn folds_choose_nested_columns_before_snapshotting_the_empty_seed() {
+    let src = r#"my append acc i = acc+[[[i],[],[i+1]]]
+my empty = []
+(0..<2).fold empty append
+(0..<0).fold [] append
+my partial = (1..<3).fold []
+partial append
+(0..<3).fold empty (\a i -> a+[i])
+my collect n seed step = (0..<n).fold seed step
+my both (a,b) i = (a+[[i]],b+[(i,[i+1])])
+collect 2 ([],[]) both
+(0..<2).fold [] (\a i -> a+[(i,[[i]])])"#;
+    assert_eq!(
+        run(src),
+        [
+            "[[[0], [], [1]], [[1], [], [2]]]",
+            "[]",
+            "[[[1], [], [2]], [[2], [], [3]]]",
+            "[0, 1, 2]",
+            "([[0], [1]], [(0, [1]), (1, [2])])",
+            "[(0, [[0]]), (1, [[1]])]",
+        ]
+    );
+}
+
+#[test]
+fn a_named_tuple_append_preserves_arity_and_nested_element_constraints() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my add acc i = acc+[(i,[i])]\nadd [(1,[2],3)] 2",
+        "my add acc i = acc+[(i,[i])]\nmy xs:list (int,list str) = []\nadd xs 2",
+        "my add acc i = acc+[[[i]]]\nmy xs:list int = []\n(0..<3).fold xs add",
+        "my add acc i = acc+[[[i]]]\n(0..<3).fold [[1]] add",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}

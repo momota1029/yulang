@@ -233,6 +233,9 @@ pub(super) struct Graph {
     // Invariant contents of the reference, index, replacement.
     pub indexed_writes: Vec<(Id, Id, Id)>,
     pub reference_centers: Vec<(Node, Id)>,
+    // Empty list uses and callbacks with a list input can acquire
+    // their concrete row shape only after value flow has been solved.
+    pub(super) column_sites: Vec<(Node, Id)>,
     // Original closed application syntax, never a constructor's inferred
     // argument or a record obtained by solving a lower bound.
     pub closed_record_annotations: PortMap<Node>,
@@ -819,7 +822,16 @@ impl Graph {
                 self.note_source_product_domain(supplied.input, site);
             }
         }
-        self.call(f, x, arg, now)
+        let result = self.call(f, x, arg, now);
+        // At a staged fold the seed was supplied in an earlier graph.
+        // Its concrete type may first appear on the callback's input.
+        if let Some(cb) = self.ports[x].arrow
+            && self.lists.contains_key(&cb.input)
+            && self.lists.contains_key(&result)
+        {
+            self.column_sites.push((site.clone(), cb.input));
+        }
+        result
     }
 
     fn note_source_product_domain(&mut self, input: Id, site: &Node) {

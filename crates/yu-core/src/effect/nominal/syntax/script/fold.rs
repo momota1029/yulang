@@ -24,6 +24,7 @@ impl Driver<'_> {
         if !arg.callable() {
             return Err(mismatch(site));
         }
+        let seed = self.planned_empty(seed, site);
         let mut state = self.snapshot(&seed, site)?;
         open_accumulator(&mut state);
         self.traverse(fold.source, site, |d, item, _| {

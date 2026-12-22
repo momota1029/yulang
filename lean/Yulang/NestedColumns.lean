@@ -70,4 +70,21 @@ theorem replace (xs ys zs : List (List α)) (new : List α) :
   simp only [splice, ← List.length_append, List.drop_left]
   rw [List.append_assoc xs.flatten ys.flatten, List.take_left]
 
+-- A fold appending rows needs both columns before the first iteration.
+-- The empty state is a pair of empty columns even for a zero-trip loop.
+def push (state : List Nat × List α) (row : List α) :=
+  (state.1 ++ [row.length], state.2 ++ row)
+
+theorem foldRows (rows : List (List α)) (lens : List Nat) (data : List α) :
+    rows.foldl push (lens, data) = (lens ++ sizes rows, data ++ rows.flatten) := by
+  induction rows generalizing lens data with
+  | nil => simp [sizes]
+  | cons row rows ih =>
+    rw [List.foldl_cons, push, ih]
+    simp [sizes]
+
+theorem emptySeed (rows : List (List α)) :
+    rows.foldl push ([], []) = (sizes rows, rows.flatten) := by
+  simp [foldRows]
+
 end Yulang.NestedColumns

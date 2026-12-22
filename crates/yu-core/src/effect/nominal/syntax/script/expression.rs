@@ -143,6 +143,7 @@ impl Driver<'_> {
 
     pub(super) fn expr(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         let value = self.emit_expression(env, n)?;
+        let value = self.planned_empty(value, n);
         if let Some(capture) = &mut self.cps {
             capture.expression(n, &value);
         }

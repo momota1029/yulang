@@ -205,6 +205,7 @@ impl Graph {
             && self.float_cells.is_empty()
             && self.column_plans.is_empty()
             && self.reference_centers.is_empty()
+            && self.column_sites.is_empty()
             && self.operator_sites.is_empty()
             && self.field_checks.is_empty()
             && self.reference_checks.is_empty()

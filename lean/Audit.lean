@@ -3148,6 +3148,8 @@ run_cmd do
 #print axioms Yulang.NestedColumns.segment
 #print axioms Yulang.NestedColumns.nested
 #print axioms Yulang.NestedColumns.replace
+#print axioms Yulang.NestedColumns.foldRows
+#print axioms Yulang.NestedColumns.emptySeed
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

@@ -79,10 +79,51 @@ impl Width {
         Some(())
     }
 
+    // §4b.1. A list demand (including append) fixes one invariant
+    // element center. A tuple producer reaching it fixes its arity even
+    // without an index read. Do not turn a sibling's shape into a demand.
+    // Propagate all witnesses in one pass over product value edges.
+    fn require_tuple_elements(&self, g: &mut Graph) {
+        let tuple = |id: Id| {
+            g.products
+                .get(&id)
+                .is_some_and(|fields| product::tuple(fields))
+        };
+        let mut centers = PortSet::default();
+        for (&list, &provided) in &g.list_sites {
+            if !provided
+                && let Some(&id) = g.lists.get(&list)
+                && tuple(id)
+            {
+                centers.insert(id);
+            }
+        }
+        if centers.is_empty() {
+            return;
+        }
+        let mut todo: Vec<_> = g.provided.iter().copied().filter(|&id| tuple(id)).collect();
+        let mut seen = PortSet::default();
+        while let Some(id) = todo.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if centers.remove(&id) {
+                g.tuple_reads.push(id);
+                if centers.is_empty() {
+                    break;
+                }
+            }
+            if let Some(items) = self.after.get(&id) {
+                todo.extend_from_slice(items);
+            }
+        }
+    }
+
     pub(super) fn finish(mut self, g: &mut Graph) -> bool {
         if self.before.is_empty() && g.defaults.is_empty() {
             return true;
         }
+        self.require_tuple_elements(g);
         // An index projection requires the complete tuple. Its arity
         // may only become known through a recursive call. Keep it for
         // the projection probe; the final solve gets an ordinary demand
