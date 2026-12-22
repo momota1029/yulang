@@ -66,6 +66,7 @@ from check_nonlinear import nonlinear_models, r_nonlinear
 from check_normality import log_gaussian, normality, normality_grid
 from check_optimize import bfgs_checks, derivative_checks, r_optimizer
 from check_origin import r_origin, regression_origin
+from check_pairs import masked_pairs, pandas_pairs, r_pairs
 from check_panel import linearmodels_panel, panel_indicators, statsmodels_panel
 from check_plot_data import distribution_graphics, r_bandwidth
 from check_power import noncentral, noncentral_grid, planning
@@ -176,6 +177,7 @@ def main():
     partitions(suite)
     conformal(suite)
     if args.sklearn:
+        pandas_pairs(suite)
         tables(suite)
         features(suite)
         regression_pipeline(suite)
@@ -217,6 +219,7 @@ def main():
     models(suite, args.r)
     matrices(suite)
     regularized_discriminants(suite)
+    masked_pairs(suite)
     correlations(suite)
     if args.statsmodels:
         phreg(suite)
@@ -250,6 +253,7 @@ def main():
     scales(suite)
     if args.r:
         r_design(suite)
+        r_pairs(suite)
         r_model_frame(suite)
         r_discrete_frames(suite)
         r_csv_responses(suite)

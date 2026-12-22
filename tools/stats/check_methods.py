@@ -1107,6 +1107,21 @@ my coding i k = sum_contrasts k
     compare("s", "label_predictions label_probabilities", "m", "future")
     batches.append((setup, checks))
 
+    checks = []
+    setup = """
+my t = [["a","b","c"],["1","5","2"],["2","7",""],["3","NA","2"],["4","6","2"]]
+my cols = t.numeric_columns_at [1,0,2]
+my range_sum x y = just: span x + span y
+"""
+    compare("t", "numeric_columns_at", "[1,0,2]")
+    compare("cols", "pairwise_statistic", "range_sum", apply=".summary")
+    compare(
+        "cols",
+        "pairwise_covariance pairwise_pearson pairwise_spearman pairwise_kendall",
+        apply=".summary",
+    )
+    batches.append((setup, checks))
+
     return batches
 
 

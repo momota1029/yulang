@@ -78,6 +78,44 @@ say: test.complete_rows ["x","y"]
   `impute_rows fit test` は列名で対応を取り、訓練時と同じ列順で行列を返す。
   交差検証ではこの推定も分割の内側に置く。
 
+### 列の組ごとに欠測を除く
+
+`numeric_columns_at ids t` で複数の数値列を指定順に取り出す。結果の `columns` と `masks` は
+いずれも列ごとのリスト。`masks[j][i]` が真のときに限り `columns[j][i]` を観測値として使う。
+`PairwiseStatistics` の各メソッドは、二つの列に値がそろった行だけを拾い、列の組ごとに計算する。
+
+```yulang
+use std::stats::methods::*
+
+my t = [["x","y","z"],["1","1",""],["2","NA","5"],["3","3","5"],
+        ["4","2","5"],["5","5","5"]]
+my cols = t.numeric_columns_at [0,1,2]
+my r = cols.pairwise_spearman
+say r.n
+say: r.estimate 0 1
+say: r.estimate 0 2
+say: cols.pairwise_covariance.estimate 0 2
+```
+
+`x` と `y` がそろう 4 行での順位相関は 0.8 になる。`z` は観測値がすべて 5 なので、
+`x` との相関は `nil`、標本共分散は `just 0.0` になる。
+`pairwise_matrix` の `n` は組ごとの観測数で、`estimate i j` は値が存在すれば `just` で返す。
+`summary` には `n`、`values`、`present` が入る。`present` が偽の位置の 0 は欠測用の仮の値。
+
+| 関数 | 計算 |
+| --- | --- |
+| `pairwise_covariance cols` | 標本共分散。分母は組ごとの件数から 1 を引いた値 |
+| `pairwise_pearson cols` | 積率相関係数 |
+| `pairwise_spearman cols` | その組の観測値に平均順位を付け直した後の相関係数 |
+| `pairwise_kendall cols` | 両側の同順位を考慮した Kendall の τ-b |
+| `pairwise_statistic f cols` | 2 列から `just 値` または `nil` を返す対称な関数 `f` を使う。[件数の下限を指定する例](pairs.yu) |
+
+どの計算も 2 行未満の組は `nil`。`f` には 2 行以上の組の両列を元の行順で渡し、
+対角を含む下三角を一度ずつ計算して上三角に写す。
+[R の `cor` と `cov`](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/cor.html) の
+`pairwise.complete.obs` と同じく、この方法で作った行列は半正定値とは限らない。
+全成分に共通の標本を使う場合は `(t.complete_rows_at ids).rows` を先に作る。
+
 ## 訓練用と評価用の分割　`std::stats::validation`
 
 `train_test_split seed test_size n` は評価用の件数を整数で指定し、訓練行と評価行をそれぞれ元の順で

@@ -287,6 +287,7 @@ import Yulang.StatisticsQuadrature
 import Yulang.StatisticsComparisons
 import Yulang.StatisticsResponses
 import Yulang.StatisticsLabels
+import Yulang.StatisticsPairs
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

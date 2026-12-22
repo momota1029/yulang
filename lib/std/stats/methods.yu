@@ -430,6 +430,7 @@ impl Evaluation 'truth
 pub role TableOperations 't:
     pub t.data_rows = data_rows t
     pub t.select_columns_at ids = select_columns_at ids t
+    pub t.numeric_columns_at ids = numeric_columns_at ids t
     pub t.complete_rows_at ids = complete_rows_at ids t
     pub t.fit_imputer_at stat ids = fit_imputer_at stat ids t
     pub t.model_frame response numeric categorical = model_frame response numeric categorical t
@@ -471,6 +472,15 @@ pub role MissingValues 'col:
     pub col.interpolate_missing = interpolate_missing col
 
 impl MissingValues 'col
+
+pub role PairwiseStatistics 'cols:
+    pub cols.pairwise_statistic stat = pairwise_statistic stat cols
+    pub cols.pairwise_covariance = pairwise_covariance cols
+    pub cols.pairwise_pearson = pairwise_pearson cols
+    pub cols.pairwise_spearman = pairwise_spearman cols
+    pub cols.pairwise_kendall = pairwise_kendall cols
+
+impl PairwiseStatistics 'cols
 
 pub role Validation 'xs:
     pub xs.fold_indices fold = fold_indices fold xs

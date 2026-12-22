@@ -2,6 +2,7 @@
 // to decide whether a row is observed.
 use std::stats::*
 use std::stats::numeric::*
+use std::stats::robust::*
 use std::stats::table::{*, indexed_names}
 
 pub missing_count col =
@@ -99,3 +100,56 @@ my numeric_block(names: list str, table: list (list str)) =
 my assemble(ids: list int, columns: list (list float)) =
     my row i = columns.map: \xs -> xs[i]
     ids.map row
+
+pub numeric_columns_at indices table = numeric_block (indexed_names indices table) table
+
+pub struct pairwise_matrix {
+    n:list (list int), values:list (list float), present:list (list bool)
+} with:
+    pub m.summary = {n:m.n, values:m.values, present:m.present}
+    pub m.estimate i j = if m.present[i][j]: just m.values[i][j] else: nil
+
+// Apply a symmetric statistic once per pair, after intersecting the
+// masks. Diagonal entries follow the same sample rules as other cells.
+pub pairwise_statistic stat block =
+    my p = same_length block.columns block.masks
+    if p == 0: builtin::abort "stats: no columns"
+    for i in 0..<p:
+        my n = same_length block.columns[i] block.columns[0]
+        check_values: select block.masks[i] block.columns[i]
+    my $counts = (0..<(p*p)).fold [] (\a i -> a+[0])
+    my $values = (0..<(p*p)).fold [] (\a i -> a+[0.0])
+    my $present = (0..<(p*p)).fold [] (\a i -> a+[false])
+    for i in 0..<p:
+        for j in 0..i:
+            my pair = complete_pairs block.masks[i] block.masks[j] block.columns[i] block.columns[j]
+            my n = builtin::length pair.x
+            &counts[i*p+j] = n
+            &counts[j*p+i] = n
+            if n > 1:
+                case stat pair.x pair.y:
+                    nil -> ()
+                    just v ->
+                        if not finite v: builtin::abort "stats: non-finite pairwise estimate"
+                        &values[i*p+j] = v
+                        &values[j*p+i] = v
+                        &present[i*p+j] = true
+                        &present[j*p+i] = true
+    my ids = (0..<p).fold [] (\a i -> a+[i])
+    my counts i = ids.map: \j -> $counts[i*p+j]
+    my estimates i = ids.map: \j -> $values[i*p+j]
+    my present i = ids.map: \j -> $present[i*p+j]
+    pairwise_matrix {n:ids.map counts, values:ids.map estimates, present:ids.map present}
+
+pub pairwise_covariance block =
+    pairwise_statistic (\x y -> just: covariance x y) block
+
+my constant(xs: list float) = xs.fold true: \same x -> same and x == xs[0]
+
+my correlation stat x y =
+    if constant x or constant y: nil
+    else: just: stat x y
+
+pub pairwise_pearson block = pairwise_statistic (correlation pearson) block
+pub pairwise_spearman block = pairwise_statistic (correlation spearman) block
+pub pairwise_kendall block = pairwise_statistic (correlation kendall) block

@@ -74,6 +74,8 @@ mod normality;
 mod optimize;
 #[path = "script_stats/origin.rs"]
 mod origin;
+#[path = "script_stats/pairs.rs"]
+mod pairs;
 #[path = "script_stats/panel.rs"]
 mod panel;
 #[path = "script_stats/plot_data.rs"]

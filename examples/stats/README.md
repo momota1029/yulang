@@ -108,6 +108,7 @@ say: sample.aligned fit.fitted
 ### 表からモデルを作る
 
 - [表の結合・縦横変換・欠損補完・交差検証](preparation.md) ― `frame`、`missing`、`validation`
+- [列の組ごとに欠測を除き、件数と相関を求める](preparation.md#列の組ごとに欠測を除く) ― `missing`
 - [列位置からモデルを組み立てて予測する](model_data.md) ― `model_data`
 - [表の件数、観測時間、成功数と試行数をそろえる](responses.md) ― `responses`
 - [対比・交互作用と推定結果](design.md) ― `design`、`estimates`
@@ -183,6 +184,7 @@ say: sample.aligned fit.fitted
 | `np.std(x)` / `sd(x)` | `psd x` / `sd x` | なし |
 | `np.quantile(x, [0.1, 0.9])` | `quantiles [0.1,0.9] x` | なし |
 | `cor(x, y, method="spearman")` | `spearman x y` | なし |
+| `DataFrame.corr(method="spearman")` | `pairwise_spearman (numeric_columns_at ids t)` | [missing](preparation.md#列の組ごとに欠測を除く) |
 | `tapply(x, group, median)` 相当の群別中央値 | `summarize_by median keys x`。水準は初出順 | `group` |
 | `x.rolling(7).mean().dropna()` | `rolling_mean 7 x` | `series` |
 | `stats.norm.sf(x)` / `pnorm(x, lower.tail=FALSE)` | `snorm 0 1 x` | `dist` |
@@ -245,6 +247,7 @@ target/release/yulang run examples/stats/methods.yu
 target/release/yulang run examples/stats/design.yu
 target/release/yulang run examples/stats/laws.yu
 target/release/yulang run examples/stats/bayes.yu
+target/release/yulang run examples/stats/pairs.yu
 target/release/yulang run examples/stats/preparation.yu
 target/release/yulang run examples/stats/features.yu
 target/release/yulang run examples/stats/glm.yu
@@ -302,6 +305,7 @@ target/release/yulang run examples/stats/fit.yu
 | [自作の計測器](methods.yu) | 自作の型から値を取り出し、移動平均と回帰予測を求める |
 | [分布の再利用](laws.yu) | 正規分布の右裾、ポアソン乱数の続き、自作分布のシミュレーションを扱う |
 | [事前分布からの更新](bayes.yu) | 観測を順に加えて、母数の信用区間と新しい観測の予測区間を求める |
+| [列ごとに違う欠測](pairs.yu) | 気温、風速、日照時間から相関を求め、各組の件数を確認する |
 | [店舗別の評価](preparation.yu) | 店舗表を結合し、訓練店舗の価格の中央値で欠損を補って別の店舗を予測する |
 | [群の計算と前処理](features.yu) | 群内の順位を元の行へ戻し、頑健な尺度変換と主成分分析を組み合わせる |
 | [群ごとに傾きを変える](design.yu) | 対比と交互作用を学習時と同じ順に並べて予測区間を出す |

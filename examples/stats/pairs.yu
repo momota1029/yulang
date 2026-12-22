@@ -1,0 +1,24 @@
+// Wind and sunshine are sometimes missing on different days. Pairwise
+// deletion gives each coefficient its own sample size.
+use std::stats::methods::*
+
+my t = [["day","temp","wind","sun"],
+        ["1","20","5","1"],["2","22","NA","3"],["3","23","4",""],
+        ["4","21","6","4"],["5","24","3","4"],["6","25","NA","7"]]
+my cols = t.numeric_columns_at [1,2,3]
+my r = cols.pairwise_pearson
+say r.n
+say r.values
+say r.present
+say: cols.pairwise_spearman.estimate 1 2
+say: cols.pairwise_kendall.estimate 1 2
+say: cols.pairwise_covariance.estimate 1 2
+
+// A user function can require a larger sample for each reported pair.
+my at_least_four x y =
+    if builtin::length x < 4: nil
+    else: just: x.pearson y
+my selected = cols.pairwise_statistic at_least_four
+say: selected.estimate 0 1
+say: selected.estimate 1 2
+say: (t.complete_rows_at [1,2,3]).indices

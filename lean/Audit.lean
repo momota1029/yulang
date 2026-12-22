@@ -3082,6 +3082,12 @@ run_cmd do
 #print axioms Yulang.Statistics.Labels.pairedColumns
 #print axioms Yulang.Statistics.Labels.reorder
 #print axioms Yulang.Statistics.Labels.reorderTotals
+#print axioms Yulang.Statistics.Pairs.shared
+#print axioms Yulang.Statistics.Pairs.symmetric
+#print axioms Yulang.Statistics.Pairs.diagonal
+#print axioms Yulang.Statistics.Pairs.aligned
+#print axioms Yulang.Statistics.Pairs.hidden
+#print axioms Yulang.Statistics.Pairs.reflect
 #print axioms Yulang.Statistics.Categorical.cutCounts
 #print axioms Yulang.Statistics.Categorical.cutTail
 #print axioms Yulang.Statistics.Categorical.rareLast
