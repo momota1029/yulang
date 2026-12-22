@@ -852,16 +852,18 @@ impl Link {
 
     pub fn value_stream(&self) -> Option<&[Node]> {
         // Other headers have their own namespace and lowering rules.
-        // Site-bearing host capabilities also require source attribution.
+        // Only the terminal families with checked sites are available.
         (self.headers.is_empty()
             && self.structures.is_empty()
             && self.type_alias_names.is_empty()
             && self.programs.is_empty()
-            && self.libraries.is_empty()
+            && self
+                .libraries
+                .iter()
+                .all(|&p| matches!(p, "std::io::file" | "std::time"))
             && !self.imported_reference
             && !self.float_rows
-            && !self.math
-            && !self.args)
+            && !self.math)
             .then_some(&self.items)
     }
 

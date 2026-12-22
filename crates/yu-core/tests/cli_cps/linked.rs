@@ -3,14 +3,24 @@
 use std::path::Path;
 use yu_core::effect::nominal::syntax::{
     Prelude,
-    script::{Host, RunTarget, ScriptError},
+    script::{Host, RunError, RunTarget, ScriptError},
 };
 
 fn compare(text: &str, file: Option<&Path>, depth: usize) -> (String, Result<(), ScriptError>) {
+    compare_host(text, file, depth, Host::Preview, &[])
+}
+
+fn compare_host(
+    text: &str,
+    file: Option<&Path>,
+    depth: usize,
+    host: Host,
+    args: &[String],
+) -> (String, Result<(), ScriptError>) {
     let lib = Prelude::standard().unwrap();
     let mut reference = Vec::new();
     let expected = lib
-        .run_at(text.into(), file, &mut reference, depth, Host::Preview, &[])
+        .run_at(text.into(), file, &mut reference, depth, host, args)
         .map(drop);
     let mut actual = Vec::new();
     let mut selected = false;
@@ -21,7 +31,7 @@ fn compare(text: &str, file: Option<&Path>, depth: usize) -> (String, Result<(),
             };
             assert!(!selected);
             selected = true;
-            p.run_to(&mut actual, depth)?;
+            p.run_with_args(&mut actual, depth, host, args)?;
             Ok(Vec::new())
         })
         .map(drop);
@@ -195,4 +205,76 @@ say (area 5 1.0)"#,
         .unwrap()
         .join()
         .unwrap();
+}
+
+#[test]
+fn a_module_named_args_is_resolved_before_an_implicit_host() {
+    let source = r#"mod args:
+    pub get() = ["local"]
+say: args::get()"#;
+    let (out, result) = compare_host(source, None, 100, Host::Native, &["external".into()]);
+    result.unwrap();
+    assert_eq!(out, "[local]\n");
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_sibling_request_uses_the_checked_site_and_the_invocations_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.yu");
+    let sibling = dir.path().join("run.yu");
+    let path = dir.path().join("input 例.txt");
+    std::fs::write(&path, "外の値").unwrap();
+    std::fs::write(
+        &sibling,
+        format!(r#"pub argv() = std::io::args::get()
+pub now() = std::time::clock::now()
+pub load() = std::io::file::read_text (std::text::path::of_bytes (std::text::str::to_bytes {path:?}))"#),
+    )
+    .unwrap();
+    let args = ["one two".into(), "--".into()];
+    for (method, expected) in [("now().epoch_nanos > 0", "true\n"), ("load()", "外の値\n")] {
+        let text = format!("mod run;\nsay (run::argv())\nsay (run::{method})");
+        let prefix = "[one two, --]\n";
+        let (out, result) = compare_host(&text, Some(&file), 1000, Host::Native, &args);
+        result.unwrap();
+        assert_eq!(out, format!("{prefix}{expected}"));
+        let (out, result) = compare_host(&text, Some(&file), 1000, Host::Preview, &args);
+        assert_eq!(out, prefix);
+        let Err(ScriptError::Runtime(RunError::Abort(m))) = result else {
+            panic!("{result:?}")
+        };
+        assert!(m.contains("application occurs here"), "{m}");
+        if method.starts_with("now") {
+            assert!(
+                m.contains("line 2, column 13")
+                    && m.contains("pub now() = std::time::clock::now()"),
+                "{m}"
+            );
+        }
+    }
+}
+
+#[test]
+fn saving_an_uncalled_function_still_evaluates_every_initializer_once() {
+    let lib = Prelude::standard().unwrap();
+    let mut out = Vec::new();
+    let source = r#"mod a:
+    pub unused x = x
+    my side = {say "inside"; 2}
+say "before"
+my later = a::unused
+say "after""#;
+    lib.run_selected(source.into(), None, false, true, |target| {
+        assert!(out.is_empty());
+        match target {
+            RunTarget::Registers(p) => {
+                p.run_to(&mut out, 100)?;
+                Ok(vec![])
+            }
+            RunTarget::Script(s, _) => s.run_with_host(&mut out, 100, Host::Preview),
+        }
+    })
+    .unwrap();
+    assert_eq!(out, b"inside\nbefore\nafter\n");
 }

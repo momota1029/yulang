@@ -850,6 +850,24 @@ theorem linked_read (key : κ → Label) (unique : Function.Injective key)
     · rw [ite_eq_left (congrArg key same), ite_eq_left same]
     · rw [ite_eq_right (fun e => same (unique e)), ite_eq_right same, initial]
 
+-- A set predicted by the checker does not have to be minimal. The
+-- lowering checks every root and every reference in every retained body
+-- before accepting the restricted table. References include passing a
+-- closure as a value. Repeated calls do not require fresh entries.
+open FiniteReachability in
+theorem linked_entries {n : Nat} (deps : Adj n) (roots : List (Fin n))
+    (keep : Fin n → Bool) (body : Fin n → α)
+    (initial : ∀ i, i ∈ roots → keep i = true)
+    (closed : ∀ i, keep i = true → ∀ j, j ∈ deps i → keep j = true) :
+    ∀ i, Reach deps roots i →
+      (if keep i then some (body i) else none) = some (body i) := by
+  intro i path
+  have active : keep i = true := by
+    induction path with
+    | seed h => exact initial _ h
+    | step _ h ih => exact closed _ ih _ h
+  rw [ite_eq_left active]
+
 end LinkedValues
 
 section Entry

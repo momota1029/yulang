@@ -219,6 +219,7 @@ pub(super) fn visible(row: &Node) -> Check<Vec<String>> {
 }
 
 enum Item {
+    Inactive,
     Pattern(Node, Node),
     State(u32, String, Node, Option<Shape>),
     Function(u32, Definition),
@@ -230,10 +231,7 @@ impl<'a> Compiler<'a> {
     pub(super) fn module(&mut self, root: &Node, source: Source<'a>) -> Check<()> {
         let linked = source.linked;
         let partition = if let Some(link) = linked {
-            if source.items.is_some()
-                || !self.facts.hosts.is_empty()
-                || !self.facts.casts.is_empty()
-            {
+            if source.items.is_some() || !self.facts.casts.is_empty() {
                 return Err(unsupported(root));
             }
             Some(link.value_stream().ok_or_else(|| unsupported(root))?)
@@ -304,6 +302,11 @@ impl<'a> Compiler<'a> {
                         let i = self.p.globals as u32;
                         self.p.globals += 1;
                         items.push(Item::Value(i, def));
+                    } else if linked.is_some() && !self.facts.open.contains_key(&def.body) {
+                        // RegisterCalls.linked_entries. Preserve the declaration
+                        // position but install no entry. A read of this exact
+                        // key (even as a value) will decline in module_value.
+                        items.push(Item::Inactive);
                     } else {
                         let id = self.reserve(&def.params);
                         if let Some(&mask) = self.facts.erased.get(&def.body) {
@@ -370,6 +373,7 @@ impl<'a> Compiler<'a> {
         for (i, item) in items.into_iter().enumerate() {
             self.at = linked.map(|link| link.at(i));
             match item {
+                Item::Inactive => (),
                 Item::State(slot, name, body, ty) => {
                     let x = self.expr(&body, 0)?;
                     let x = self.cast(x, ty);
