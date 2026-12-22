@@ -2,6 +2,29 @@
 use super::*;
 
 #[test]
+fn a_direct_structural_tag_tests_the_payload_before_the_guard() {
+    check(
+        r#"our choose b = case (:flag {say 31; b}):
+    :flag true if {say 11; false} -> 9
+    :flag true -> 1
+    :flag false -> 2
+say (choose true, choose false)"#,
+        "31\n11\n31\n(1, 2)\n",
+    );
+}
+
+#[test]
+fn structural_symbol_payload_projects_unit_with_either_spelling() {
+    check(
+        r#"my f x = case x:
+    :ready item -> item
+say (f (:ready),f (:ready ()))
+say: case (:ready): :ready () -> 7"#,
+        "((), ())\n7\n",
+    );
+}
+
+#[test]
 fn route_by_static_parser_patterns() {
     examples(&["playground/string-match"]);
 }

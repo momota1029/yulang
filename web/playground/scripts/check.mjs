@@ -2719,6 +2719,28 @@ for (const [source, root] of [
     assert.deepEqual(result.roots, [root], source);
 }
 
+// A direct structural tag tests both Boolean payloads on the caller's frame.
+const flagCase = `our choose(b: bool) = case (:flag {say 31; b}):
+    :other x if {say 99; true} -> 0
+    :flag true if {say 11; false} -> 5
+    :flag true -> 1
+    :flag rest if {say rest; rest} -> 7
+    :flag false -> 2
+(choose true, choose false)`;
+const checkedFlag = run(flagCase);
+assert.equal(checkedFlag.error, null);
+assert.deepEqual(checkedFlag.types, [["choose", "bool -> [out] int"]]);
+assert.equal(checkedFlag.stdout, "31\n11\n31\nfalse\n");
+assert.deepEqual(checkedFlag.roots, ["(1, 2)"]);
+for (const bad of [
+    flagCase.replace(":flag false -> 2", ":flag false if true -> 2"),
+    flagCase.replace("-> 0", "-> {my bad: int = true; bad}"),
+]) {
+    const invalid = run(bad);
+    assert.ok(invalid.error, bad);
+    assert.equal(invalid.stdout, "", bad);
+}
+
 // Literal symbol cases check all arms but execute only the selected arm.
 const literalSymbolCase = `our result() = case (:ready):
     :waiting -> {say 99; 2}
@@ -2744,6 +2766,28 @@ const badLiteralCase = run(literalSymbolCase.replace("{say 98; 5}", "{my v: int 
 assert.ok(badLiteralCase.error);
 assert.match(badLiteralCase.error.message, /InconsistentTypes|bool is not int/);
 assert.equal(badLiteralCase.stdout, "");
+
+for (const tag of [":ready", ":ready ()"]) {
+    for (const pattern of [":ready", ":ready ()", ":ready item"]) {
+        const source = `our result() = case (${tag}):
+    :ready item if {say item; false} -> 9
+    ${pattern} -> 7
+    _ -> 2
+result()`;
+        const result = run(source);
+        assert.equal(result.error, null, source);
+        assert.deepEqual(result.types, [["result", "() -> [out] int"]], source);
+        assert.deepEqual(result.roots, ["7"], source);
+        assert.equal(result.stdout, "()\n", source);
+        const invalid = run(source.replace("_ -> 2", "_ -> {my bad: int = true; bad}"));
+        assert.ok(invalid.error, source);
+        assert.equal(invalid.stdout, "", source);
+    }
+}
+const computedSymbolUnit = run("my f() = case (:ready {say 31; ()}):\n    :ready -> 7\nf()");
+assert.equal(computedSymbolUnit.error, null);
+assert.deepEqual(computedSymbolUnit.roots, ["7"]);
+assert.equal(computedSymbolUnit.stdout, "31\n");
 
 // The callbacks still see their original outer handler after transfer.
 const callbackOuter = `act ask:

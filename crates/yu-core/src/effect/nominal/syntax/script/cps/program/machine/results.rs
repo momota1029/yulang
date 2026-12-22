@@ -109,7 +109,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if tag.0.name != arm.name {
             self.pc = miss;
         } else if let Some(dst) = arm.payload {
-            self.write(dst, tag.1.clone().ok_or(Invalid)?);
+            let payload = tag
+                .1
+                .clone()
+                .or_else(|| arm.name.starts_with(':').then_some(V::Unit));
+            self.write(dst, payload.ok_or(Invalid)?);
         }
         Ok(())
     }
@@ -151,6 +155,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // of any local captured while running the selected arm.
         self.regs.push(V::Unit);
         if bind {
+            let payload = payload.or_else(|| tag.name.starts_with(':').then_some(V::Unit));
             self.regs.push(payload.ok_or(Invalid)?);
         }
         self.pc = pc;

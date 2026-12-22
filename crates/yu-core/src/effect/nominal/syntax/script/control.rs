@@ -1,4 +1,5 @@
 use super::*;
+pub(super) mod symbol_boolean;
 
 // Keep the first arm inline. Only an elsif chain needs a buffer.
 type Arms<T> = std::iter::Chain<std::iter::Once<T>, std::vec::IntoIter<T>>;
@@ -153,6 +154,11 @@ impl Driver<'_> {
             return self.scoped_expr(local, &body);
         }
         let subject = self.expr(env, &case.subject)?;
+        if case.label.is_none()
+            && let Some(plan) = symbol_boolean::Case::read(self, &case.subject, &case.block)
+        {
+            return plan.lower(self, env, subject, &case.subject);
+        }
         if case.label.is_none() && lists::pattern::uses_list(&case.block) {
             let subject = self.list_input(subject);
             return self.caller_case(env, subject, &case.block, false);
@@ -313,6 +319,9 @@ impl Driver<'_> {
         let Tag::Symbol(label) = label else {
             return self.nominal_case(env, label, payload, arms, site);
         };
+        // A structural tag without a payload denotes a tagged Unit. Keep
+        // the constructor representation intact until this elimination site.
+        let payload = payload.unwrap_or_else(|| Rc::new(Data::unit()));
         let mut guarded = Vec::new();
         for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
             let (pat, guard, body) = case_arm(&arm)?;
@@ -327,9 +336,17 @@ impl Driver<'_> {
             } else {
                 let arg = fields
                     .next()
-                    .map(|field| one(&field, K::Pattern))
+                    .map(|field| {
+                        if !matches!(
+                            field.kind(),
+                            K::PatternMlApplicationTail | K::PatternCallTail
+                        ) {
+                            return Err(unsupported(&field));
+                        }
+                        one(&field, K::Pattern)
+                    })
                     .transpose()?;
-                if payload.is_some() != arg.is_some() {
+                if arg.is_none() && !matches!(&*payload, Data::Tuple(items) if items.is_empty()) {
                     return Err(error(&pat, Cause::Arity));
                 }
                 arg
@@ -340,7 +357,7 @@ impl Driver<'_> {
             if let Some(test) = guard {
                 guarded.push((arg, test, body));
             } else {
-                return self.tag_arms(env, payload, guarded, (arg, body), site);
+                return self.tag_arms(env, Some(payload), guarded, (arg, body), site);
             }
         }
         if guarded.is_empty() {

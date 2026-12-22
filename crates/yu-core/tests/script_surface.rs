@@ -14,6 +14,96 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn a_constructed_flag_tests_its_boolean_payload_in_source_order() {
+    let prelude = Prelude::standard().unwrap();
+    let simple = "our choose(b: bool) = case (:flag b):\n    :flag true -> 1\n    :flag false -> 2\n(choose true, choose false)";
+    let exercise = |src: &str, ty: &str, output: &[u8], roots: &str| {
+        let (code, types) = prelude
+            .inspect_script(src.into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        assert_eq!(types, [("choose".into(), Some(ty.into()))]);
+        let mut out = Vec::new();
+        assert_eq!(code.run(&mut out, 100).unwrap(), [roots]);
+        assert_eq!(out, output);
+    };
+    exercise(simple, "bool -> int", b"", "(1, 2)");
+    exercise(
+        &simple.replace(":flag false -> 2", "_ -> 2"),
+        "bool -> int",
+        b"",
+        "(1, 2)",
+    );
+    exercise(
+        &simple.replace(
+            ":flag true -> 1\n    :flag false -> 2",
+            ":flag false -> 2\n    :flag true -> 1",
+        ),
+        "bool -> int",
+        b"",
+        "(1, 2)",
+    );
+    let guarded = r#"our choose(b: bool) = case (:flag {say 31; b}):
+    :other x if {say 99; true} -> 0
+    :flag true if {say 11; false} -> 5
+    :flag true -> 1
+    :flag rest if {say rest; rest} -> 7
+    :flag false -> 2
+(choose true, choose false)"#;
+    exercise(
+        guarded,
+        "bool -> [out] int",
+        b"31\n11\n31\nfalse\n",
+        "(1, 2)",
+    );
+
+    // A dead arm still contributes its result type, effects and diagnostics.
+    let dormant = simple.replace(
+        ":flag true -> 1",
+        ":other x -> {say 99; 4}\n    :flag true -> 1",
+    );
+    exercise(&dormant, "bool -> [out] int", b"", "(1, 2)");
+    let invalid = dormant.replace("say 99; 4", "my bad: int = true; bad");
+    assert_eq!(
+        compile(&invalid).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+    for invalid in [
+        simple.replace(":flag false -> 2", ":flag true -> 2"),
+        simple.replace(":flag false -> 2", ":flag false if true -> 2"),
+    ] {
+        assert_eq!(
+            compile(&invalid).err().unwrap().cause,
+            Cause::NonExhaustiveCase
+        );
+    }
+    // The direct-tag path cannot presume that an unseen tag's payload is
+    // unconstrained when another arm imposes a Boolean or Unit pattern.
+    for foreign in [":other true", ":other"] {
+        let mixed = simple.replace(
+            ":flag true -> 1",
+            &format!("{foreign} -> 0\n    :other x -> x+1\n    :flag true -> 1"),
+        );
+        assert!(compile(&mixed).is_err(), "{mixed}");
+    }
+    assert!(compile(&simple.replace(":flag b", ":flag 8")).is_err());
+    assert_eq!(
+        run("my read() = case (:flag 3):\n    :flag x -> x\n    :flag true -> 9\nread()").0,
+        ["3"]
+    );
+}
+
+#[test]
+fn a_structural_tag_can_carry_different_payloads_in_separate_cases() {
+    let src = r#"our uf() = case (:flag):
+    :flag item -> item
+our bf(b: bool) = case (:flag b):
+    :flag true -> 1
+    :flag false -> 0
+(uf(), bf true, bf false)"#;
+    assert_eq!(run(src), (vec!["((), 1, 0)".into()], String::new()));
+}
+
+#[test]
 fn literal_symbol_case_checks_dead_arms_without_running_them() {
     let src = r#"our result() = case (:ready):
     :waiting -> {say 99; 2}
@@ -50,6 +140,117 @@ result()"#;
         run(&src.replace(":ready -> 7", ":ready -> {say 7; 7}")),
         (vec!["7".into()], "7\n".into())
     );
+}
+
+#[test]
+fn structural_symbol_cases_share_the_implicit_unit_payload() {
+    let prelude = Prelude::standard().unwrap();
+    for tag in [":ready", ":ready ()"] {
+        for pattern in [":ready", ":ready ()", ":ready item"] {
+            let src = format!(
+                "our result() = case ({tag}):\n    :ready item if {{say item; false}} -> 9\n    {pattern} -> 7\n    _ -> 2\nresult()"
+            );
+            let (code, types) = prelude.inspect_script(src.clone().into()).unwrap();
+            assert_eq!(types, [("result".into(), Some("() -> [out] int".into()))]);
+            let mut out = Vec::new();
+            assert_eq!(code.run(&mut out, 100).unwrap(), ["7"]);
+            assert_eq!(out, b"()\n");
+            let invalid = src.replace("_ -> 2", "_ -> {my bad: int = true; bad}");
+            assert_eq!(
+                compile(&invalid).err().unwrap().cause,
+                Cause::InconsistentTypes
+            );
+        }
+    }
+    assert_eq!(
+        run("my f x = case x:\n    :ready item -> item\n(f (:ready), f (:ready ()))").0,
+        ["((), ())"]
+    );
+    assert_eq!(
+        run("my f() = case (:ready {say 31; ()}):\n    :ready -> 7\nf()"),
+        (vec!["7".into()], "31\n".into())
+    );
+    let dormant =
+        "our f() = case (:ready):\n    :foreign item -> {say 99; 2}\n    :ready () -> 7\nf()";
+    let (code, types) = prelude.inspect_script(dormant.into()).unwrap();
+    assert_eq!(types, [("f".into(), Some("() -> [out] int".into()))]);
+    let mut out = Vec::new();
+    assert_eq!(code.run(&mut out, 100).unwrap(), ["7"]);
+    assert!(out.is_empty());
+    assert_eq!(
+        compile(&dormant.replace("say 99; 2", "my bad: int = true; bad"))
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+    assert_eq!(
+        run("my f()=case (:ready 3):\n    :ready x -> x\n    :ready () -> 7\nf()").0,
+        ["3"]
+    );
+    for src in [
+        "say: case (:ready 3):\n    :ready -> 7",
+        "say: case (:ready 3):\n    :ready () -> 7",
+        "say: case nil:\n    nil x -> 7",
+        "say: case (:ready):\n    :ready () if true -> 7",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn a_dormant_tag_keeps_its_unit_payload_across_arms() {
+    let prelude = Prelude::standard().unwrap();
+    for tag in [":other", ":other ()"] {
+        let observe = format!("{tag} if false -> 0");
+        let use_payload = ":other x -> x+1";
+        for arms in [
+            format!("{observe}\n    {use_payload}"),
+            format!("{use_payload}\n    {observe}"),
+        ] {
+            let src = format!("our f() = case (:ready):\n    {arms}\n    :ready -> 7\nf()");
+            // §6.3 keeps even a literal-only Add obligation until a concrete
+            // use. Its lower bound must include the other tag's Unit payload.
+            let unused = src.replace("\nf()", "\nsay 7");
+            let (_, types) = prelude.inspect_script(unused.clone().into()).unwrap();
+            assert_eq!(
+                types,
+                [(
+                    "f".into(),
+                    Some("() -> ('a | (int | ())) where ('a | (int | ())): Add".into())
+                )],
+                "{unused}"
+            );
+            // Calling the function needs that missing dictionary. A direct
+            // type annotation is incompatible even in an uncalled declaration.
+            for program in [
+                src.clone(),
+                src.replace("x+1", "{my y: int = x; y}"),
+                unused.replace("x+1", "{my y: int = x; y}"),
+            ] {
+                assert_eq!(
+                    compile(&program).err().expect(&program).cause,
+                    Cause::InconsistentTypes,
+                    "{program}"
+                );
+            }
+            for valid in [
+                src.replace("x+1", "{say x; 2}"),
+                src.replace(":other x ->", ":unrelated x ->"),
+            ] {
+                let (code, types) = prelude.inspect_script(valid.clone().into()).unwrap();
+                let expected = if valid.contains("say x") {
+                    "() -> [out] int"
+                } else {
+                    "() -> int"
+                };
+                assert_eq!(types, [("f".into(), Some(expected.into()))], "{valid}");
+                let mut out = Vec::new();
+                assert_eq!(code.run(&mut out, 100).unwrap(), ["7"]);
+                assert!(out.is_empty());
+            }
+        }
+    }
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! §5.2–5.5, Fresh.Effect.ScriptRows.Clauses. One subtraction on the action
 //! per catch. Guards, bodies and bare resumptions bypass this edge.
+use super::super::super::super::acts;
 use super::super::super::super::branch::decision::pattern::{self, Atom, Pattern};
 use super::*;
 mod fields;
@@ -252,42 +253,132 @@ impl Dot {
     }
 }
 
+enum SymbolBinding {
+    Unit(String),
+    Other { name: String, tag: String },
+}
+
+struct LiteralUnitCase {
+    argument: Option<Node>,
+    bindings: Vec<Option<SymbolBinding>>,
+    foreign_units: std::collections::HashSet<String>,
+}
+
+// Only recognise a payload whose final value is syntactically Unit.
+// In particular a later, unreachable Unit pattern cannot narrow a non-Unit input.
+fn unit_result(mut node: Node) -> bool {
+    loop {
+        match node.kind() {
+            K::ParenthesizedExpression if acts::empty_call(&node).is_ok() => return true,
+            K::OperatorChain | K::Statement => {}
+            K::ParenthesizedExpression if !syntax::comma(&node) => {}
+            K::BracedStatementBlockExpression if !syntax::record_literal(&node) => {
+                let Some(last) = node.children().filter(|s| s.kind() == K::Statement).last() else {
+                    return false;
+                };
+                node = last;
+                continue;
+            }
+            _ => return false,
+        }
+        let Ok(inner) = single(&node) else {
+            return false;
+        };
+        node = inner;
+    }
+}
+
 impl<'lib> Source<'_, 'lib> {
     // This probe is deliberately graph-free: a rejected shape must not leave
     // any constraints behind before ordinary case elaboration begins.
-    fn closed_literal_symbol_case(subject: &Node, arms: &[Arm]) -> bool {
+    fn literal_unit_symbol_case(&self, subject: &Node, arms: &[Arm]) -> Option<LiteralUnitCase> {
         let mut literal = subject.clone();
-        loop {
+        let (label, argument) = loop {
             match literal.kind() {
-                K::SymbolExpression => break,
-                K::OperatorChain => {}
+                K::SymbolExpression => break (identifier(&literal).ok()?, None),
+                K::OperatorChain => {
+                    let mut parts = literal.children();
+                    let head = parts.next()?;
+                    if head.kind() == K::SymbolExpression
+                        && let Some(tail) = parts.next()
+                    {
+                        if parts.next().is_some()
+                            || !matches!(tail.kind(), K::MlArgument | K::CallTail)
+                        {
+                            return None;
+                        }
+                        let arg = if tail.kind() == K::CallTail && tail.first_child().is_none() {
+                            None
+                        } else {
+                            let arg = single(&tail).ok()?;
+                            if !unit_result(arg.clone()) {
+                                return None;
+                            }
+                            Some(arg)
+                        };
+                        break (identifier(&head).ok()?, arg);
+                    }
+                }
                 K::ParenthesizedExpression if !syntax::comma(&literal) => {}
-                _ => return false,
+                _ => return None,
             }
-            let Ok(inner) = single(&literal) else {
-                return false;
-            };
-            literal = inner;
-        }
-        let Ok(label) = identifier(&literal) else {
-            return false;
+            literal = single(&literal).ok()?;
         };
         let mut covered = false;
+        let mut bindings = Vec::with_capacity(arms.len());
+        let mut foreign_units = std::collections::HashSet::new();
         for arm in arms {
-            let Some(atom) = arm.pattern.as_ref().and_then(|pat| single(pat).ok()) else {
-                return false;
-            };
-            let Ok(name) = identifier(&atom) else {
-                return false;
-            };
+            let mut fields = arm.pattern.as_ref()?.children();
+            let atom = fields.next()?;
+            let tag = identifier(&atom).ok()?;
             let matches = match atom.kind() {
-                K::SymbolPattern => name == label,
-                K::IdentifierPattern if name == "_" => true,
-                _ => return false,
+                K::SymbolPattern => tag == label,
+                K::IdentifierPattern if tag == "_" => true,
+                _ => return None,
             };
+            let mut binding = None;
+            if let Some(tail) = fields.next() {
+                if atom.kind() != K::SymbolPattern
+                    || !matches!(
+                        tail.kind(),
+                        K::PatternMlApplicationTail | K::PatternCallTail
+                    )
+                {
+                    return None;
+                }
+                let child = one(&tail, K::Pattern).ok()?;
+                if unit_value_pattern(&child) {
+                    if !matches {
+                        foreign_units.insert(tag);
+                    }
+                } else {
+                    let name = self
+                        .d
+                        .binding_name(&one(&child, K::IdentifierPattern).ok()?)
+                        .ok()?;
+                    if name != "_" {
+                        binding = Some(if matches {
+                            SymbolBinding::Unit(name)
+                        } else {
+                            SymbolBinding::Other { name, tag }
+                        });
+                    }
+                }
+            } else if !matches {
+                // A bare tag pattern has the same payload as `:tag ()`.
+                foreign_units.insert(tag);
+            }
+            if fields.next().is_some() {
+                return None;
+            }
             covered |= matches && arm.guard.is_none();
+            bindings.push(binding);
         }
-        covered
+        covered.then_some(LiteralUnitCase {
+            argument,
+            bindings,
+            foreign_units,
+        })
     }
 
     pub(super) fn case(&mut self, n: &Node, now: Id) -> Option<Id> {
@@ -310,6 +401,40 @@ impl<'lib> Source<'_, 'lib> {
             let no = self.branch(&no, now, &mut join)?;
             return Some(self.g.join_values(yes, no));
         }
+        if let Some(plan) = control::symbol_boolean::Case::read(self.d, &case.subject, &case.block)
+        {
+            if !plan.covered {
+                self.schedule.invalid = Some(
+                    self.d
+                        .locate(n, error(&case.subject, Cause::NonExhaustiveCase)),
+                );
+                return None;
+            }
+            let payload = self.expr(&plan.argument, now)?;
+            self.g.require(payload, Bound::scalar(Base::Bool));
+            let result = self.g.port();
+            let mut foreign = HashMap::new();
+            let mut join = None;
+            for arm in plan.arms {
+                let mut locals = self.params.clone();
+                if let Some((name, other)) = arm.binding {
+                    // A different tag's payload has a different type. Its
+                    // body still participates in diagnostics and the public row.
+                    let value = match other {
+                        Some(tag) => *foreign.entry(tag).or_insert_with(|| self.g.port()),
+                        None => payload,
+                    };
+                    locals.insert(name, value);
+                }
+                let mut nested = self.arm_scope(&locals, self.position);
+                if let Some(guard) = &arm.guard {
+                    nested.test_expression(now, guard)?;
+                }
+                let branch = nested.branch(&arm.body, now, &mut join)?;
+                self.g.flow(branch, result);
+            }
+            return Some(result);
+        }
         if lists::pattern::uses_list(&case.block) {
             let value = self.expr(&case.subject, now)?;
             let (result, exit) = self.list_arms(value, &case.block, now)?;
@@ -329,13 +454,43 @@ impl<'lib> Source<'_, 'lib> {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        if Self::closed_literal_symbol_case(&case.subject, &arms) {
-            // A literal and these patterns have neither effects nor bindings.
+        if let Some(plan) = self.literal_unit_symbol_case(&case.subject, &arms) {
+            // Evaluate an explicit argument once, even if no arm uses it.
             // Reachability certifies coverage only; it must not prune typing.
+            let unit = match plan.argument {
+                Some(arg) => {
+                    let value = self.expr(&arg, now)?;
+                    self.g.require(value, Bound::UNIT);
+                    value
+                }
+                None => self.g.literal(Bound::UNIT),
+            };
             let result = self.g.port();
             let mut join = None;
-            for arm in &arms {
-                let mut nested = self.arm_scope(self.params, self.position);
+            let mut foreign = HashMap::new();
+            for (arm, binding) in arms.iter().zip(plan.bindings) {
+                let mut locals = self.params.clone();
+                match binding {
+                    Some(SymbolBinding::Unit(name)) => {
+                        locals.insert(name, unit);
+                    }
+                    Some(SymbolBinding::Other { name, tag }) => {
+                        // Guards change coverage, not the payload shared by all
+                        // arms for this tag. A different tag keeps its own port.
+                        let value = *foreign.entry(tag).or_insert_with_key(|tag| {
+                            if plan.foreign_units.contains(tag) {
+                                let value = self.g.literal(Bound::UNIT);
+                                self.g.require(value, Bound::UNIT);
+                                value
+                            } else {
+                                self.g.port()
+                            }
+                        });
+                        locals.insert(name, value);
+                    }
+                    None => {}
+                }
+                let mut nested = self.arm_scope(&locals, self.position);
                 if let Some(guard) = &arm.guard {
                     nested.test_expression(now, guard)?;
                 }
