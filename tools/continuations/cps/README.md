@@ -18,12 +18,22 @@ target/release/yulang run -e 'say (6 * 7)'
 末尾呼出しを含む各再帰呼出しの一段を数える。
 
 [実行の入口](../../../crates/yu-core/src/effect/nominal/syntax/script/demand.rs)
-は構文解析、名前解決、型と効果の検査を共有する。再帰、リスト、文字列、数値、
-構造体、効果ハンドラなどに対応する。変換できない構文、ファイルや時刻などの
-ホスト機能、PDF 生成、`--print-roots`、スクリプト引数、ネイティブ以外のホストは
-従来の Script を使う。選択は最初の命令を実行する前に終わる。実行途中で
-エラーになっても、それまでの出力を保ち、再実行しない。
-独立な非公開関数の後続検査は両経路で共通である。
+は構文解析、名前解決、型と効果の検査を共有する。再帰、リスト、文字列補間、
+数値、構造体、単独の数式、効果ハンドラに加え、値と関数の宣言からなる
+[モジュール](../../../crates/yu-core/tests/cli_cps/linked.rs)を扱う。
+通常のネイティブ実行では、検査で操作と呼出位置を特定できる場合に
+[引数・時計・ファイルの要求](../../../crates/yu-core/tests/cli_cps/host.rs)
+も扱う。たとえば次の出力は `[a, b]` になる。
+
+```sh
+target/release/yulang run -e 'say (args::get())' -- a b
+```
+
+文書の組版、`-o`、`--print-roots`、ネイティブ以外のホスト、
+未対応の構文や操作（ネットワーク、`float_rows` など）は従来の Script を使う。
+選択は最初の命令を実行する前に終わる。実行途中でエラーになっても、
+それまでの出力を保ち、再実行しない。独立な非公開関数の後続検査は
+両経路で共通である。
 
 ## 直接変換だけを検査する
 
@@ -34,6 +44,7 @@ cargo test --locked -p yu-core --features cps-experiment --test cps_runtime --te
 ```
 
 `--experimental-cps` はソース全体を検査し、対象外の構文を位置付きで報告する。
+この指定では通常実行で追加したモジュールの連結やホスト要求を対象に含めない。
 出力は実行の成功時にまとめて書く。`--host`、`--print-roots`、`-o`、スクリプト引数と
 併用できない。この指定には `cps-experiment` が必要になる。
 [設計](../../../notes/design/2026-12-22-cps-runtime.md)、
@@ -66,6 +77,17 @@ cargo run --release --locked -p yu-core --features cps-experiment --example cps_
 通常 CLI の宣言分割、型と表現の検査、実行器の選択、後続検査と生成物の破棄を含む。
 実行器の入口で選択を確認して戻るため、スクリプトの入出力は発生しない。
 実行内容の照合は別途行う。対象外の入力が従来版に回った場合は計測を中断する。
+
+CSV 読み込みを含む実行単体は `--data` で測る。測定するソースはビルド時に
+組み込む [集計](../../../examples/16_grouped_file.yu) と
+[ストリーミング回帰](../../../examples/21_streaming_fit.yu) の二つに固定している。
+両方の実行像を組み立て、同じファイルを各回で開き直し、出力を照合する。
+リポジトリのルートで実行する。任意の CSV を使う場合は組数の後に集計用、
+訓練用、検証用の三つのパスを順に指定する。
+
+```sh
+cargo run --release --locked -p yu-core --features cps-experiment --example cps_compare -- --data 5
+```
 
 ## 初期の比較ツールを実行する
 

@@ -1,7 +1,7 @@
 //! Compare two checked executions of the same script in the same process.
 //! Pass --compile before SAMPLES to time selection and checks without executing.
-//! Preview host only for execution. The output of every run is checked. Neither
-//! the warm-up nor instrumented execution contributes to the samples.
+//! --data measures two fixed scripts with native file I/O. Other programs
+//! always use the preview host. Check output on every run and exclude warm-up.
 #[path = "../native/allocator.rs"]
 mod allocator;
 
@@ -169,17 +169,80 @@ fn compare(lib: &Prelude, file: &Path, samples: usize, compile_only: bool) {
     );
 }
 
+// The only programs executed with native file access are these two
+// fixed read-only fixtures. Command line arguments select CSV inputs.
+fn data(lib: &Prelude, samples: usize, files: &[String]) {
+    let (groups, fit) = match files {
+        [] => (&[][..], &[][..]),
+        [_, _, _] => files.split_at(1),
+        _ => panic!("cps_compare --data SAMPLES [GROUPED TRAIN TEST]"),
+    };
+    for (file, source, args) in [
+        (
+            "examples/16_grouped_file.yu",
+            include_str!("../../../examples/16_grouped_file.yu"),
+            groups,
+        ),
+        (
+            "examples/21_streaming_fit.yu",
+            include_str!("../../../examples/21_streaming_fit.yu"),
+            fit,
+        ),
+    ] {
+        let text: Arc<str> = source.into();
+        let path = Some(Path::new(file));
+        lib.run_selected(text.clone(), path, true, false, |target| {
+            let RunTarget::Script(vm, None) = target else {
+                panic!("{file}: expected a script")
+            };
+            lib.run_selected(text.clone(), path, true, true, |target| {
+                let RunTarget::Registers(program) = target else {
+                    panic!("{file}: missing register execution")
+                };
+                let script = || {
+                    let mut out = Vec::new();
+                    vm.run_with_args(&mut out, DEPTH, Host::Native, args)
+                        .unwrap();
+                    out
+                };
+                let registers = || {
+                    let mut out = Vec::new();
+                    program
+                        .run_with_args(&mut out, DEPTH, Host::Native, args)
+                        .unwrap();
+                    out
+                };
+                let expected = script();
+                println!(
+                    "{file} source_bytes={} output_bytes={}",
+                    text.len(),
+                    expected.len()
+                );
+                paired("run", samples, &expected, script, registers);
+                Ok(Vec::new())
+            })
+            .unwrap();
+            Ok(Vec::new())
+        })
+        .unwrap();
+    }
+}
+
 fn main() {
     let mut args = env::args().skip(1).peekable();
-    let compile_only = args.next_if(|s| s == "--compile").is_some();
+    let datasets = args.next_if(|s| s == "--data").is_some();
+    let compile_only = !datasets && args.next_if(|s| s == "--compile").is_some();
     let samples: usize = args
         .next()
-        .expect("cps_compare [--compile] SAMPLES FILE...")
+        .expect("cps_compare [--compile] SAMPLES FILE... | --data SAMPLES [GROUPED TRAIN TEST]")
         .parse()
         .unwrap();
-    assert!(samples > 0 && samples % 2 == 1 && args.len() > 0);
+    assert!(samples > 0 && samples % 2 == 1 && (datasets || args.len() > 0));
     let lib = Prelude::standard().unwrap();
     println!("samples={samples} microseconds/iteration median[min,max] standard CPS ratio");
+    if datasets {
+        return data(&lib, samples, &args.collect::<Vec<_>>());
+    }
     for file in args {
         compare(&lib, Path::new(&file), samples, compile_only)
     }
