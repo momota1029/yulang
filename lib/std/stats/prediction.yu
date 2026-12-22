@@ -13,9 +13,8 @@ use std::stats::validation::*
 pub role Predictor 'model:
     pub model.predict_one: list float -> float
 
-my neighbor_value(k: int, rows: list (list float), y: list float, row: list float) =
-    my ids = neighbor_indices k rows [row]
-    mean: gather ids[0] y
+impl Predictor neighbor_regressor:
+    pub m.predict_one row = m.evaluate row
 
 my prediction(x: float) =
     if not finite x: builtin::abort "stats: nonfinite prediction"
@@ -36,8 +35,7 @@ pub struct regressor {evaluate:list float -> float} with:
 pub predictor evaluate = regressor {evaluate:evaluate}
 pub as_predictor fit = predictor: predict_row fit
 
-pub neighbor_predictor (fit: neighbor_regressor) =
-    predictor: neighbor_value fit.k fit.training fit.targets
+pub neighbor_predictor (fit: neighbor_regressor) = predictor fit.evaluate
 
 pub knn_estimator k rows y = neighbor_predictor: knn_regressor k rows y
 

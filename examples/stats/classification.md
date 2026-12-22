@@ -36,6 +36,10 @@ say (actual.classification_report (fit.predict test)).cells
 `.neighbors`、近傍分類器とガウス分類器には `.predict_proba`、ガウス分類器には
 `.predict_log_proba` もある。近傍は各評価行について全学習行の距離を並べ替える。
 
+近傍回帰には `knn_regressor` を使う。`neighbor_regressor` は学習データから作る行関数も
+保持する。`std::stats::prediction` を開くと `Predictor` として 1 行ずつ予測できる。
+[交差検証、校正、予測区間の例](prediction.md)も参照。
+
 `Classifier` はラベルの個数 `nclasses` と列番号から名前を求める `class_name` を要求する role。
 外部で得たスコアも `class_levels` と `decode_predictions` で同じ順に読める。
 

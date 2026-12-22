@@ -38,7 +38,7 @@ pub knn_classifier k rows labels =
     neighbor_classifier {k:k, training:rows, levels:f.levels, codes:f.codes}
 
 pub struct neighbor_regressor {
-    k:int, training:list (list float), targets:list float
+    k:int, training:list (list float), targets:list float, evaluate:list float -> float
 } with:
     pub m.summary = {n:builtin::length m.training, features:builtin::length m.training[0], k:m.k}
     pub m.neighbors rows = neighbor_indices m.k m.training rows
@@ -47,11 +47,18 @@ pub struct neighbor_regressor {
         (m.neighbors rows).map value
     pub m.score rows y = r_squared y: m.predict rows
 
+my neighbor_value(k: int, rows: list (list float), y: list float, row: list float) =
+    my ids = neighbor_indices k rows [row]
+    mean: gather ids[0] y
+
+my bind_neighbor k rows y evaluate =
+    neighbor_regressor {k:k, training:rows, targets:y, evaluate:evaluate}
+
 pub knn_regressor k rows y =
     my size = same_length rows y
     check_values y
     check_neighbors k rows
-    neighbor_regressor {k:k, training:rows, targets:y}
+    bind_neighbor k rows y: neighbor_value k rows y
 
 my check_neighbors(k: int, rows: list (list float)) =
     my (n,p) = matrix_dimensions rows

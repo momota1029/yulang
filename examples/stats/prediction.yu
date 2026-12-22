@@ -12,6 +12,10 @@ my ids = [0,1,2,3,0,1,2,3]
 my cv = x.evaluate_folds ids train mae y
 say (cv.scores, cv.mean, y.mae cv.predictions)
 
+// Use the nearest-neighbor fit directly as a Predictor.
+my near = x.knn_regressor 2 y
+say (near.neighbors [[3,4]], near.predict_one [3,4])
+
 // Calibrate a single final fit using a separate sample.
 my model = train x y
 my calibration = [[0,2],[1,4],[2,6],[3,5],[4,7],[5,5],[6,6],[7,3],[8,6]]

@@ -14,6 +14,7 @@ use std::stats::methods::*
 use std::stats::features::*
 use std::stats::metrics::*
 use std::stats::regularized::*
+use std::stats::learners::*
 
 my x = [[1,6],[2,5],[3,3],[4,4],[5,2],[6,6]]
 my y = [3,6,5,9,8,13]
@@ -21,7 +22,7 @@ my folds = [0,1,2,0,1,2]
 my train = fit_regressor z_scaler (linear_estimator (ridge 0.5))
 my errors = x.evaluate_folds folds train mae y
 say (errors.scores, errors.mean, errors.sd)
-say: x.cross_fit folds (knn_estimator 2) y
+say: x.cross_fit folds (knn_regressor 2) y
 my final = train x y
 say: final.predict_one [2,5]
 say: final.predict_rows [[2,5],[3,5]]
@@ -32,13 +33,27 @@ say: final.predict_rows [[2,5],[3,5]]
   `regressor` では `model.predict rows` と `model.score rows y`（決定係数）も使える。
 - `linear_estimator lm`、`linear_estimator (ridge 0.5)`、`knn_estimator 2` は
   `train rows y` で `regressor` を返す学習関数。学習済みなら回帰の `fit.as_predictor`、
-  近傍回帰の `fit.neighbor_predictor` を使う。反復法では `fit.converged` を確認してから変換する。
+  近傍回帰の `fit.neighbor_predictor` で同じ型にそろえられる。反復法では `fit.converged` を確認してから変換する。
+- `knn_regressor 2` の戻り値 `neighbor_regressor` も直接 `Predictor` として使える。
+  `.neighbors` で近傍の添字を調べるときはこの型を保つ。次の例は `methods` だけで動く。
+
+```yulang
+use std::stats::methods::*
+
+my x = [[1],[2],[3],[4]]
+my near = x.knn_regressor 2 [1,2,5,7]
+say: near.neighbors [[3]]
+say: near.predict_one [3]
+my cal = near.split_conformal 0.6 [[1],[3],[4]] [0,3,8]
+say: cal.conformal_interval [[3.1]]
+```
+
 - ロジスティック回帰とポアソン回帰で `as_predictor` が返すのは線形予測子。
   確率と期待件数にはそれぞれ `fit.probability_predictor` と `fit.count_predictor` を使う。
   この二つは未収束の推定を拒否する。
 - `fit_regressor preprocess train rows y` はまず `preprocess rows` を学習し、
   変換後の行で `train` を呼ぶ。`compose_predictor step model` は既に学習した前処理と
-  `regressor` の行関数を合成する。自作型をこの 2 関数に渡すときは学習関数から
+  `regressor` または `neighbor_regressor` の行関数を合成する。自作型をこの 2 関数に渡すときは学習関数から
   `predictor f` を返す。変換は [前処理のガイド](features.md)を参照。
 - `cross_fit ids train rows y` は各行について、同じ分割の行を除いて学習したモデルの予測を返す。
   `evaluate_folds ids train score rows y` は同じ `predictions` のほか、各分割での

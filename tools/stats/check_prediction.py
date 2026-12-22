@@ -38,6 +38,11 @@ my ids = {folds.tolist()}
         ("linear_estimator lm", LinearRegression()),
         ("linear_estimator (ridge 3)", Ridge(alpha=3)),
         ("knn_estimator 4", KNeighborsRegressor(n_neighbors=4)),
+        ("knn_regressor 4", KNeighborsRegressor(n_neighbors=4)),
+        (
+            "fit_regressor z_scaler (knn_regressor 4)",
+            make_pipeline(StandardScaler(), KNeighborsRegressor(n_neighbors=4)),
+        ),
         (
             "fit_regressor z_scaler (linear_estimator (ridge 3))",
             make_pipeline(StandardScaler(), Ridge(alpha=3)),

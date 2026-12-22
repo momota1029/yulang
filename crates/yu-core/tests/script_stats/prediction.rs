@@ -120,3 +120,23 @@ fn invalid_calibration_levels_bounds_and_models_abort() {
         );
     }
 }
+
+#[test]
+fn nearest_neighbors_supply_the_predictor_role_with_no_adapter() {
+    // At x=3 the second nearest observation is the earlier of rows
+    // at 2 and 4. The three absolute calibration errors are 1.5, 0.5, 2.
+    close(
+        r#"use std::stats::methods::*
+my x = [[1],[2],[3],[4]]
+my model = x.knn_regressor 2 [1,2,5,7]
+my cal = model.split_conformal 0.6 [[1],[3],[4]] [0,3,8]
+my bounds = cal.conformal_interval [[3.1]]
+model.predict_one [3]
+(model.predict_rows [[3.1]])[0]
+(model.predict [[3]])[0]
+cal.radius
+bounds.lower[0]
+bounds.upper[0]"#,
+        &[3.5, 6.0, 3.5, 2.0, 4.0, 8.0],
+    );
+}
