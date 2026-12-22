@@ -1000,15 +1000,15 @@ my variable_box(size: int, entry: str, lua: bool) =
             my id = drawing::store: "mtext " + slot + " " + size.show
             box {id:id,width:scaled size number(w)+extra,up:scaled size number(h),down:scaled size number(d),slot:(-2)-extra}
         _ -> builtin::abort "invalid variable metrics"
-// LaTeX's horizontal ellipsis is an inner group with three punctuation
-// atoms. The thin spaces scale with style rather than the font's U+2026.
-my tex_token(f: metrics, level, tag: str, text: str) =
+// Beamer's horizontal ellipsis is an inner group with three punctuation
+// atoms. Preserve ordinary U+2026 in non-slide PDFs and extracted text.
+my slide_token(f: metrics, level, tag: str, text: str) =
     if text == "…":
         my dot = token f level "mo" "."
         my gap = math_gap f level "punct" "ord"
         beside (beside dot gap dot) gap dot
     else:
-        my entry = if not (f.alphabet == "") and tag == "mi" and text.len == 1:
+        my entry = if not (f.alphabet == "slide") and tag == "mi" and text.len == 1:
             my pt = tex_points f.design: maximum 0 (level-1)
             my serif = f.alphabet == "ipa-serifmath" or f.alphabet == "ja-latin-serifmath"
             my design = if serif: optical_design pt else: ""
@@ -1024,7 +1024,8 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
         frame {tag:tag,level:level,tight:tight,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
     else if tag == "mi" or tag == "mn" or tag == "mo":
         if text.len == 0: builtin::abort: "empty " + tag
-        my atom = if f.tex and text == "…": "inner"
+        my slide = f.tex and not (f.alphabet == "")
+        my atom = if slide and text == "…": "inner"
             else if f.tex and not (tag == "mn"): tex_atom text else if tag == "mo": atom_class text else: "ord"
         my op = atom == "op" or atom == "limits"
         my leaf = if op:
@@ -1034,7 +1035,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
             my slot = if level == 0: variant f size i large else: i
             tex_op f size level text: recenter(metric f size 0, glyph f size slot)
         else if f.tex and atom == "rel": tex_relation f level tag text
-        else if f.tex: tex_token f level tag text
+        else if slide: slide_token f level tag text
         else: token f level tag text
         frame {tag:tag,level:level,tight:tight,a:leaf,b:empty,c:empty,atom:atom,mark:text,cols:0,rows:0}
     else:
@@ -2355,7 +2356,7 @@ my design_scale(tag: str) =
         ["slide-v1",face,.._] ->
             if face == "ipa-sansmath" or face == "ja-latin-sansmath": face
             else if face == "ipa-serifmath" or face == "ja-latin-serifmath": face
-            else: ""
+            else: "slide"
         _ -> ""
     (real, scale_value tag " optical=" real, alphabet)
 my write_part(english: bool, leading: int, body_em: int, part: span, scales: (int,int,str)) = {
