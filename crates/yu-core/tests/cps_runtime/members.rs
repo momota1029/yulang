@@ -797,3 +797,38 @@ say: catch once(): ask::get(), k -> read true + k 2 + k 1"#,
     );
     assert_eq!((t.requests, t.resumes), (1, 2));
 }
+
+#[test]
+fn a_partial_application_carries_its_dictionary_to_a_different_caller() {
+    check(
+        r#"role Measure 'a:
+    our a.score: int
+impl int: Measure:
+    our x.score = x + 2
+impl Measure bool:
+    our x.score = if x: 4 else: 5
+our offset x n = x.score + n
+our pass f = f 10
+our via x = pass (offset x)
+say (via 1,via false)"#,
+        "(13, 15)\n",
+    );
+}
+
+#[test]
+fn applying_after_the_creator_returns_recovers_each_captured_method() {
+    check(
+        r#"role Measure 'a:
+    our a.score: int
+impl int: Measure:
+    our x.score = x + 2
+impl Measure bool:
+    our x.score = if x: 4 else: 5
+our offset x n = x.score+n
+our via x = offset x
+my first = via 1
+my second = via true
+say (second 10,first 10,second 20)"#,
+        "(14, 13, 24)\n",
+    );
+}

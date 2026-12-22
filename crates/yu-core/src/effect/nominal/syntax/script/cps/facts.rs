@@ -30,6 +30,12 @@ pub(super) struct Reentry {
     pub invoke: bool,
 }
 
+#[derive(Clone)]
+pub(in super::super) struct FirstArgument {
+    site: Node,
+    parent: Option<usize>,
+}
+
 pub(super) struct Visit {
     pub owner: Node,
     pub call: Node,
@@ -49,6 +55,7 @@ pub(in super::super) struct Facts {
     pub(super) reference_imports: Option<rustc_hash::FxHashSet<Node>>,
     pub(super) hosts: FxHashMap<Node, super::super::host::Location>,
     pub(super) visits: Vec<Visit>,
+    partials: FxHashMap<usize, FirstArgument>,
     pub(super) opening: rustc_hash::FxHashSet<Node>,
     pub(super) targets: FxHashMap<Node, rustc_hash::FxHashSet<Node>>,
     pub(super) returning: rustc_hash::FxHashSet<Node>,
@@ -176,6 +183,17 @@ impl Facts {
         })
     }
 
+    // Only the dictionary travels with the first argument. Control
+    // flow and recursion keep the call site which entered the body.
+    pub(super) fn dictionary_site(&self, i: usize) -> (&Node, Option<usize>) {
+        if let Some(first) = self.partials.get(&i) {
+            (&first.site, first.parent)
+        } else {
+            let visit = &self.visits[i];
+            (&visit.call, visit.parent)
+        }
+    }
+
     pub(super) fn operands(&self, n: &Node) -> Option<&[Node]> {
         match &**self.chains.get(n)? {
             super::super::expression::Chain::Application { nodes, .. } => Some(nodes),
@@ -220,6 +238,30 @@ impl Capture {
         location: super::super::host::Location,
     ) {
         self.facts.hosts.insert(application, location);
+    }
+
+    pub(in super::super) fn first_argument(&self, site: &Node) -> FirstArgument {
+        FirstArgument {
+            site: site.clone(),
+            parent: self.active,
+        }
+    }
+
+    pub(in super::super) fn enter_function(
+        &mut self,
+        owner: &Node,
+        site: &Node,
+        first: Option<FirstArgument>,
+    ) {
+        // A sequence of ordinary arguments has just one head. Keep a
+        // separate address only when application crossed a boundary.
+        if let Some(first) = first
+            && (first.parent != self.active
+                || (first.site != *site && first.site.parent() != site.parent()))
+        {
+            self.facts.partials.insert(self.facts.visits.len(), first);
+        }
+        self.enter(owner, site, false);
     }
 
     // Parent indices precede children, including descending instances

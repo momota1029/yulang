@@ -153,7 +153,7 @@ impl Driver<'_> {
         scheme: &Scheme,
         f: &Definition,
         mut local: Env,
-        bound_at: Option<usize>,
+        bound_at: Option<apply::BoundAt>,
         site: &Node,
     ) -> Check<Data> {
         if let Some(index) = scheme.entry.get() {

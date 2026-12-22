@@ -37,10 +37,25 @@ impl<N: AsRef<[Node]>, P: std::borrow::Borrow<Node>> Pipe for Tree<N, P> {
 }
 
 #[derive(Clone)]
+pub(super) struct BoundAt {
+    pub pc: usize,
+    pub first: Option<cps::FirstArgument>,
+}
+
+impl Driver<'_> {
+    fn bound_at(&self, site: &Node) -> BoundAt {
+        BoundAt {
+            pc: self.steps.len(),
+            first: self.cps.as_ref().map(|c| c.first_argument(site)),
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(super) struct Partial {
     def: Rc<Definition>,
     pub(super) next: usize,
-    bound_at: Option<usize>,
+    bound_at: Option<BoundAt>,
     pub(super) local: Env,
     protected: bool,
     group: Option<Rc<Fields>>,
@@ -604,7 +619,7 @@ impl Driver<'_> {
             .enter_parameters(entered, self.effects.crossings);
         part.next += 1;
         if part.next < f.params.len() {
-            part.bound_at.get_or_insert(self.steps.len());
+            part.bound_at.get_or_insert_with(|| self.bound_at(site));
             return Ok(Data::Partial(Rc::new(part)));
         }
         self.finish(f, part.local, part.bound_at, site).map(release)
@@ -628,7 +643,7 @@ impl Driver<'_> {
         }
         part.local.insert(receiver.name.clone(), value);
         if !part.def.params.is_empty() {
-            part.bound_at = Some(self.steps.len());
+            part.bound_at = Some(self.bound_at(site));
             return Ok(Data::Partial(Rc::new(part)));
         }
         part.local.inherit(env);
@@ -639,7 +654,7 @@ impl Driver<'_> {
         &mut self,
         f: &Definition,
         mut local: Env,
-        bound_at: Option<usize>,
+        bound_at: Option<BoundAt>,
         site: &Node,
     ) -> Check<Data> {
         if let Some(s) = &f.scheme {

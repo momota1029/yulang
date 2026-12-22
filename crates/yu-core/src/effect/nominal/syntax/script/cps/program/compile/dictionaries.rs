@@ -129,9 +129,10 @@ impl Compiler<'_> {
         // relay when a source site occurs in multiple instantiations.
         let mut seen = FxHashSet::default();
         let mut repeated = FxHashSet::default();
-        for visit in &facts.visits {
-            if !seen.insert(&visit.call) {
-                repeated.insert(&visit.call);
+        for i in 0..facts.visits.len() {
+            let (site, _) = facts.dictionary_site(i);
+            if !seen.insert(site) {
+                repeated.insert(site);
             }
         }
         let mut layouts = FxHashMap::default();
@@ -193,13 +194,14 @@ impl Compiler<'_> {
                     Src::Global(slot)
                 });
 
+            let (site, from) = facts.dictionary_site(v);
             let head = if visit.method {
-                visit.call.clone()
+                site.clone()
             } else {
-                direct_head(facts, &visit.owner, &visit.call)?
+                direct_head(facts, &visit.owner, site)?
             };
-            if (repeated.contains(&visit.call) || facts.methods.contains_key(&head))
-                && let Some(parent) = self.dictionary_owner(visit.parent, &head)
+            if (repeated.contains(site) || facts.methods.contains_key(&head))
+                && let Some(parent) = self.dictionary_owner(from, &head)
             {
                 record(rows.entry(parent).or_default(), &head, id, source)?;
             } else {
