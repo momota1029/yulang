@@ -192,12 +192,14 @@ enum Binding {
         access: Access,
     },
     Unopened(usize),
+    UnusedLocal,
 }
 
 impl Binding {
     fn immediate(&self) -> bool {
         match self {
             Self::Unopened(_) => true,
+            Self::UnusedLocal => false,
             Self::Bound { src, access, .. } => {
                 matches!(access, Access::Value | Access::LocalFunction(_))
                     && !matches!(src, Src::Global(_))
@@ -341,6 +343,7 @@ impl Compiler<'_> {
         };
         let (mut src, level, access) = match binding {
             Binding::Bound { src, level, access } => (src, level, access),
+            Binding::UnusedLocal => return Err(unsupported(site)),
             Binding::Unopened(index) => {
                 let src = self.open_global(name, index, site)?;
                 (src, 0, Access::Value)

@@ -21,6 +21,7 @@ pub(in super::super) struct Capture {
     uses: precision::Uses,
     columns: Vec<(Node, usize, Container)>,
     other_results: Vec<Node>,
+    local_reads: Option<rustc_hash::FxHashSet<Node>>,
     pub(in super::super) pins: FxHashMap<usize, Base>,
 }
 
@@ -68,6 +69,7 @@ pub(in super::super) struct Facts {
     pub(super) companions: FxHashMap<Node, usize>,
     pub(super) flow: bool,
     pub(super) control_names: bool,
+    pub(super) local_reads_open: bool,
     pub(super) custom_reads: rustc_hash::FxHashSet<Node>,
     pub(super) custom_writes: rustc_hash::FxHashSet<Node>,
     pub(super) reference_args: rustc_hash::FxHashSet<Node>,
@@ -210,6 +212,7 @@ impl Capture {
         // own import surface, even when the checker can certify more.
         if matches!(target, super::Target::Prefer(_)) {
             capture.facts.reference_imports = Some(Default::default());
+            capture.local_reads = Some(Default::default());
         }
         capture
     }
@@ -330,6 +333,12 @@ impl Capture {
     }
 
     pub(in super::super) fn expression(&mut self, node: &Node, value: &Data) {
+        if let Some(reads) = &mut self.local_reads
+            && let Some((def, 0)) = value.definition()
+            && !def.module_binding
+        {
+            reads.insert(def.body.clone());
+        }
         if let Some((id, kind)) = Container::read(value) {
             self.columns.push((node.clone(), id, kind));
         } else {
@@ -557,6 +566,13 @@ impl Capture {
                 facts.scopes.insert(tail.clone(), order);
             }
         }
+        // An escaping, uncalled function may itself capture another
+        // uncalled function. Keep all such definitions together.
+        facts.local_reads_open = capture.local_reads.take().is_some_and(|reads| {
+            reads
+                .iter()
+                .all(|body| facts.open.contains_key(body) || facts.separate.contains(body))
+        });
         for (item, group) in &d.local_groups {
             if group.functions.len() > 1 {
                 facts.groups.insert(item.clone(), group.components.clone());

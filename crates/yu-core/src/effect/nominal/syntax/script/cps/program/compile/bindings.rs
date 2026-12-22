@@ -812,6 +812,14 @@ impl<'a> Compiler<'a> {
         )
     }
 
+    // RegisterCalls.linked_entries. The local binding still shadows any
+    // outer one. A read in retained code invalidates the prediction.
+    fn unused_local(&self, def: &Definition) -> bool {
+        self.facts.local_reads_open
+            && !self.facts.open.contains_key(&def.body)
+            && !self.facts.separate.contains(&def.body)
+    }
+
     // The checker has already partitioned the contiguous declarations.
     // Reuse its order so forward references and rebinding agree.
     fn local_group(
@@ -829,6 +837,12 @@ impl<'a> Compiler<'a> {
             defs.push(Definition::read(self, &one(&next, K::BindingStatement)?)?);
         }
         for group in components {
+            if group.iter().all(|&i| self.unused_local(&defs[i])) {
+                for &i in group {
+                    self.bind_name(&defs[i].name, Binding::UnusedLocal);
+                }
+                continue;
+            }
             if let &[i] = group.as_slice() {
                 let f = &defs[i];
                 let id = self.reserve(&f.params);
@@ -914,6 +928,11 @@ impl<'a> Compiler<'a> {
             };
             if item.kind() == K::BindingStatement {
                 let def = Definition::read(self, &item)?;
+                if !def.params.is_empty() && self.unused_local(&def) {
+                    self.bind_name(&def.name, Binding::UnusedLocal);
+                    value = Src::Unit;
+                    continue;
+                }
                 let mut entry = None;
                 let src = if def.params.is_empty() {
                     let x = self.expr(&def.body, d + 1)?;

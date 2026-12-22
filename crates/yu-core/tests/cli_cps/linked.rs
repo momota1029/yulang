@@ -437,3 +437,37 @@ say (v 3,v 4)"#;
     result.unwrap();
     assert_eq!(out, "ready\n(8, 9)\n");
 }
+
+#[test]
+fn unused_local_helpers_do_not_demand_other_method_instances() {
+    let source = r#"role Metric 'a:
+    our a.score: int
+impl Metric int:
+    our x.score = x+1
+impl Metric bool:
+    our x.score = if x: 12 else: 13
+our helper x n = x.score+n
+our boxed x =
+    my unused y = helper y
+    my active n = n+x.score
+    (helper x,active 3)
+my (a,s) = boxed true
+my (b,t) = boxed 2
+say (b 1,a 2,s,t)"#;
+    let (out, result) = compare(source, None, 100);
+    result.unwrap();
+    assert_eq!(out, "(4, 14, 15, 6)\n");
+}
+
+#[test]
+fn a_local_function_can_escape_unapplied_with_its_capture() {
+    let source = r#"our make n =
+    my first x = x+n
+    my second x = first (x+1)
+    second
+my stored = make 2
+say "saved""#;
+    let (out, result) = compare(source, None, 100);
+    result.unwrap();
+    assert_eq!(out, "saved\n");
+}
