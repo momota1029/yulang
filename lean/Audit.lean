@@ -2690,6 +2690,8 @@ run_cmd do
 #print axioms Yulang.LineWalk.applyBlock_eq
 #print axioms Yulang.LineWalk.splitBlocks_eq
 #print axioms Yulang.IndexedUpdate.replace_eq
+#print axioms Yulang.CompoundAndMap.read_before_rhs
+#print axioms Yulang.CompoundAndMap.map_trace
 #print axioms Yulang.ColumnSum.pack_eq
 #print axioms Yulang.ColumnSum.replace_eq
 #print axioms Yulang.ColumnSum.add_eq

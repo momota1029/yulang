@@ -225,6 +225,7 @@ import Yulang.ManuscriptEdits
 import Yulang.PrimitiveMemo
 import Yulang.LineWalk
 import Yulang.IndexedUpdate
+import Yulang.CompoundAndMap
 import Yulang.ColumnSum
 import Yulang.FilteredColumns
 import Yulang.RowExpression
