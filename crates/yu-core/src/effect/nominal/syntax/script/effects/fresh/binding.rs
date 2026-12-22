@@ -8,7 +8,7 @@ impl Driver<'_> {
     pub(super) fn capture_slots(&mut self, shape: &Capture) -> Data {
         match shape {
             Capture::Parameter => unreachable!("parameter slots are already allocated"),
-            Capture::Value => Data::Pending(self.pending(lists::center(&[]))),
+            Capture::Value | Capture::Scalar => Data::Pending(self.pending(lists::center(&[]))),
             Capture::Unit => Data::unit(),
             Capture::Tuple(fields) => {
                 Data::Tuple(fields.iter().map(|x| self.capture_slots(x)).collect())

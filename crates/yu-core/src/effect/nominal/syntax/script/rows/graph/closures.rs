@@ -58,6 +58,24 @@ impl Graph {
         );
     }
 
+    // Keep the exact lexical binding, not an initializer spelling or a
+    // type guessed from a later read. Only solved scalar leaves qualify.
+    pub(in super::super) fn scalar_bindings(&self, body: &Node) -> Box<[rowan::TextRange]> {
+        let mut found = Vec::new();
+        let body = body.text_range();
+        for &(range, id) in self.simple_value_bindings.as_deref().unwrap_or_default() {
+            if body.contains_range(range) && self.leaf(id) && !self.computations.contains_key(&id) {
+                let bound = self.receiver_bound(self.value_root(id));
+                if !bound.unit && !bound.range && bound != Bound::NEVER {
+                    found.push(range - body.start());
+                }
+            }
+        }
+        found.sort_unstable_by_key(|range| (range.start(), range.end()));
+        found.dedup();
+        found.into()
+    }
+
     // Follow only value forwarding. An occurrence of an effect in
     // another row does not imply that it receives the closure.
     pub(in super::super) fn fresh_callbacks(

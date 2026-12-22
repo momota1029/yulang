@@ -497,6 +497,13 @@ fn solve_component(
             scope.extend(params, &locals);
         }
     }
+    if let [f] = fs
+        && f.recursive.get()
+        && f.receiver.is_none()
+        && f.params.len() >= 2
+    {
+        g.simple_value_bindings = Some(Vec::new());
+    }
     let mut dots = Vec::new();
     for (f, (params, result, now, root, defaults)) in fs.iter().zip(&bodies) {
         let mut source = Source {
@@ -628,6 +635,9 @@ fn solve_component(
             scheme.error_lifts = conversions.remove(&now).unwrap_or_default();
             scheme.callback_sources = g.callback_sources(&params);
             scheme.fresh_callbacks = g.fresh_callbacks(&params, &f.body);
+            if params.values().any(|&id| g.is_arrow(id)) {
+                scheme.scalar_bindings = g.scalar_bindings(&f.body);
+            }
             #[cfg(test)]
             if fs.len() == 1 && lexical.is_none() {
                 graph::source_probe::record(g, d, f, &params, public, &scheme);
@@ -1666,6 +1676,15 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         let mut defaults = Vec::new();
         self.destructure(env, &pattern, id, *now, &mut defaults, None)?;
+        if let Some(bindings) = &mut self.g.simple_value_bindings
+            && let Ok(head) = one(&pattern, K::IdentifierPattern)
+            && tokens(&head).map(|token| token.kind()).eq([K::Identifier])
+            && let Ok(name) = identifier(&head)
+            && name != "_"
+            && let Some(&bound) = env.get(&name)
+        {
+            bindings.push((item.text_range(), bound));
+        }
         members::binding(self.d, self.g, &pattern, env);
         self.defaults(&defaults)?;
         Some(())

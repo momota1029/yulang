@@ -430,13 +430,14 @@ impl Driver<'_> {
         // Ordinary values evaluated before the wrapper stay in the caller.
         // Leave the named wrapper itself in the nested scan so its identity,
         // adjacency to the call, and free references are still checked below.
-        let (preceding, scalar_aliases) = (|| {
+        let (preceding, scalar_aliases, computed_scalars) = (|| {
             let statement = call.ancestors().find(|n| n.kind() == K::Statement)?;
             let block = statement.parent()?;
             if !matches!(
                 block.kind(),
                 K::IndentedStatementBlock | K::BracedStatementBlockExpression
             ) || block.last_child()? != statement
+                || !f.body.text_range().contains_range(block.text_range())
             {
                 return None;
             }
@@ -462,13 +463,27 @@ impl Driver<'_> {
             .map(|locals| {
                 let mut ranges = std::collections::HashSet::new();
                 let mut aliases = std::collections::BTreeSet::new();
+                let mut computed = std::collections::BTreeSet::new();
                 for item in locals {
                     ranges.insert(item.text_range());
                     if let Some(name) = scalar_formal_alias(&item, &scalars) {
                         aliases.insert(name);
+                    } else if let Some(name) = (|| {
+                        let relative =
+                            item.text_range().checked_sub(f.body.text_range().start())?;
+                        f.inferred
+                            .get()?
+                            .scalar_bindings
+                            .binary_search_by_key(&(relative.start(), relative.end()), |range| {
+                                (range.start(), range.end())
+                            })
+                            .ok()?;
+                        ordinary_local_name(&item)
+                    })() {
+                        computed.insert(name);
                     }
                 }
-                (ranges, aliases)
+                (ranges, aliases, computed)
             })
         })()
         .unwrap_or_default();
@@ -541,7 +556,10 @@ impl Driver<'_> {
             }
             if token.text() == formal {
                 parent = true;
-            } else if scalars.contains(token.text()) || scalar_aliases.contains(token.text()) {
+            } else if scalars.contains(token.text())
+                || scalar_aliases.contains(token.text())
+                || computed_scalars.contains(token.text())
+            {
                 extra.insert(token.text().to_owned());
             } else {
                 return None;
@@ -553,7 +571,14 @@ impl Driver<'_> {
         // Scalar formals are not yet in their recursive argument slots
         // during planning. Read their live value at Make, not at entry.
         let mut captures = vec![(formal.clone(), rows::Capture::Parameter)];
-        captures.extend(extra.into_iter().map(|name| (name, rows::Capture::Value)));
+        captures.extend(extra.into_iter().map(|name| {
+            let shape = if computed_scalars.contains(&name) {
+                rows::Capture::Scalar
+            } else {
+                rows::Capture::Value
+            };
+            (name, shape)
+        }));
         Some(rows::FreshCallback {
             name: formal,
             start: wrapper.text_range().start().into(),
@@ -1018,11 +1043,16 @@ fn scalar_formal_alias(
     item: &Node,
     scalars: &std::collections::BTreeSet<String>,
 ) -> Option<String> {
-    let [head, body] = children(item, [K::BindingHeader, K::BindingBody]).ok()?;
+    let [_, body] = children(item, [K::BindingHeader, K::BindingBody]).ok()?;
     let rhs = grouped_identifier(&single(&body).ok()?)?;
     if !scalars.contains(&rhs) {
         return None;
     }
+    ordinary_local_name(item)
+}
+
+fn ordinary_local_name(item: &Node) -> Option<String> {
+    let [head, _] = children(item, [K::BindingHeader, K::BindingBody]).ok()?;
     identifier(&one(&one(&head, K::Pattern).ok()?, K::IdentifierPattern).ok()?).ok()
 }
 

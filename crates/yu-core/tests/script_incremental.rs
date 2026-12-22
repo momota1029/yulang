@@ -571,3 +571,15 @@ say: below factor 4"
         );
     }
 }
+
+#[test]
+fn shifting_a_recursive_wrapper_preserves_its_computed_capture() {
+    let mut session = Incremental::default();
+    let source = r"our go(n: int, f: () -> int): int = if n == 0: f() else:
+    my saved = { say: n; n + 1 }
+    go(n - 1, \() -> f() * 10 + saved)
+say: go(3, \() -> 7)";
+    assert_eq!(compare(&mut session, source).1, "3\n2\n1\n7432\n");
+    let shifted = format!("// Shift the same definition without editing its body.\n{source}");
+    assert_eq!(compare(&mut session, &shifted).1, "3\n2\n1\n7432\n");
+}

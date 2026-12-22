@@ -2063,6 +2063,16 @@ assert.equal(inlineRecursiveWrapper.error, null);
 assert.deepEqual(inlineRecursiveWrapper.roots, ["7321"]);
 assert.equal(inlineRecursiveWrapper.stdout, "3\n2\n1\n");
 
+const computedRecursiveCapture = run(String.raw`pub go(n: int, f: () -> int): int = if n == 0: f() else:
+    my saved = { say: n; n + 1 }
+    my wrap() = f() * 10 + saved
+    go(n - 1, wrap)
+(go(3, \() -> 7), go(2, \() -> 4))`);
+assert.equal(computedRecursiveCapture.error, null);
+assert.deepEqual(computedRecursiveCapture.types, [["go", "int -> (() -> ['e] int) -> ['e, out] int"]]);
+assert.deepEqual(computedRecursiveCapture.roots, ["(7432, 432)"]);
+assert.equal(computedRecursiveCapture.stdout, "3\n2\n1\n2\n1\n");
+
 // A bare return sends the same unit to the same sub as return ().
 const unitReturn = `pub first() = sub:
     RETURN

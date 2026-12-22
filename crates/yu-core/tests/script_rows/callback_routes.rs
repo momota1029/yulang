@@ -1123,3 +1123,22 @@ fn recursive_wrappers_capture_the_current_scalar_alias() {
         assert!(stdout.is_empty());
     }
 }
+
+#[test]
+fn recursive_wrappers_capture_the_evaluated_scalar_local() {
+    for wrapper in [
+        r"    go(n - 1, \() -> f() * 10 + saved)",
+        r"    my wrap() = f() * 10 + saved
+    go(n - 1, wrap)",
+    ] {
+        let src = format!(
+            "my saved = 99\nour go(n: int, f: () -> int): int = if n == 0: f() else:\n    my saved = {{ say: n; n + 1 }}\n{wrapper}\n(go(3, \\() -> 7), go(2, \\() -> 4), go(0, \\() -> saved))"
+        );
+        let mut stdout = Vec::new();
+        assert_eq!(
+            compile(&src).run(&mut stdout, 512).unwrap(),
+            ["(7432, 432, 99)"]
+        );
+        assert_eq!(stdout, b"3\n2\n1\n2\n1\n");
+    }
+}

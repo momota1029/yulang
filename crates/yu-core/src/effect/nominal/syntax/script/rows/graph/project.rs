@@ -274,6 +274,7 @@ impl Graph {
                 .collect(),
             callback_sources: Box::default(),
             fresh_callbacks: Box::default(),
+            scalar_bindings: Box::default(),
             stored: None,
             captures,
             weak_names,

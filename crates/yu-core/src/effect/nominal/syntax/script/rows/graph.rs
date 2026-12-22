@@ -284,6 +284,7 @@ pub(super) struct Graph {
     // latent effects, while passing the value on preserves protection.
     forwarded: HashMap<Id, Vec<Id>>,
     closures: closures::Closures,
+    pub(super) simple_value_bindings: Option<Vec<(rowan::TextRange, Id)>>,
     pub grants: HashMap<Id, Grant>,
     // Formal value port -> row of the computation that produces it.
     pub computations: HashMap<Id, Id>,

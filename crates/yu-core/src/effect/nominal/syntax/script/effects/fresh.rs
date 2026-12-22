@@ -14,7 +14,13 @@ pub(super) struct Family {
 struct Recipe {
     node: Node,
     tag: usize,
-    bindings: Rc<[(String, Data)]>,
+    bindings: Rc<[CaptureSlot]>,
+}
+
+struct CaptureSlot {
+    name: String,
+    value: Data,
+    scalar_only: bool,
 }
 
 impl Driver<'_> {
@@ -66,7 +72,11 @@ impl Driver<'_> {
                         local.get(name).ok_or_else(|| unsupported(site))?.clone()
                     } else {
                         let value = self.capture_slots(shape);
-                        bindings.push((name.clone(), value.clone()));
+                        bindings.push(CaptureSlot {
+                            name: name.clone(),
+                            value: value.clone(),
+                            scalar_only: matches!(shape, rows::Capture::Scalar),
+                        });
                         value
                     };
                     env.insert(name.clone(), value);
@@ -173,9 +183,13 @@ impl Driver<'_> {
                 if !expected.interchangeable(&cb, env, &self.effects) {
                     return Err(unsupported(site));
                 }
-                for (name, slots) in recipe.bindings.clone().iter() {
-                    let actual = closure.get(name).ok_or_else(|| unsupported(site))?;
-                    self.capture_binding(slots, actual, site)?;
+                for slot in recipe.bindings.clone().iter() {
+                    let actual = closure.get(&slot.name).ok_or_else(|| unsupported(site))?;
+                    if slot.scalar_only && !matches!(actual, Data::Scalar(..) | Data::Inferred(..))
+                    {
+                        return Err(unsupported(site));
+                    }
+                    self.capture_binding(&slot.value, actual, site)?;
                 }
                 self.emit_control(Control::Closing(Closing::Make { tag, to: staged }));
             }

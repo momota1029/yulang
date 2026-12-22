@@ -144,6 +144,7 @@ impl Scheme {
             pure_rows: Vec::new(),
             callback_sources: Box::default(),
             fresh_callbacks: Box::default(),
+            scalar_bindings: Box::default(),
             stored: None,
             captures: None,
             weak_names: Box::default(),

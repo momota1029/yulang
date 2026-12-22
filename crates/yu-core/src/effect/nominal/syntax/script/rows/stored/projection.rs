@@ -87,6 +87,7 @@ impl Scheme {
             || self.template.is_some()
             || self.value_record_presence.is_some()
             || !self.fresh_callbacks.is_empty()
+            || !self.scalar_bindings.is_empty()
             || !self.callback_sources.is_empty()
         {
             return None;
