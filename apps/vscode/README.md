@@ -7,6 +7,14 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
+## New in 0.3.7
+
+Write a slide with `\block[Identity]{...}` or `\alertblock[Warning]{...}` in
+the Beamer theme. Preview it in Canvas and export the same source with
+the [matching CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.6).
+The release includes a complete slide to try, plus packages for both Mac
+architectures, Windows and Linux.
+
 ## New in 0.3.6
 
 Save a program that imports a library and run it with the matching
