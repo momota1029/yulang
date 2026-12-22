@@ -77,6 +77,10 @@ if (x.grouped_ordinal_logit 1 levels y).converged: 1 else: 0"#;
 #[test]
 fn categorical_regression_rejects_bad_levels_counts_and_separated_responses() {
     for (call, reason) in [
+        (
+            "x.multinomial_logit 10 [1] [1,1,1]",
+            "at least two categories",
+        ),
         ("x.multinomial_logit 10 [1,1] [1,1,1]", "duplicate category"),
         ("x.ordinal_logit 10 [1,2] [1,1,3]", "unknown category"),
         ("x.ordinal_probit 10 [1,2] [1,1,1]", "unobserved"),

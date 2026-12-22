@@ -23,7 +23,7 @@ pub role CategoryLevels 'm:
 
 my width(levels: list int) =
     my k = builtin::length levels
-    if k < 2: builtin::abort "stats: expected index least two categories"
+    if k < 2: builtin::abort "stats: expected at least two categories"
     if not (builtin::length (factor_ids levels).levels == k):
         builtin::abort "stats: duplicate category"
     k
