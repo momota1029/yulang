@@ -176,6 +176,7 @@ impl ScriptModule {
         ("std::stats::gof", Self::StatsGof),
         ("std::stats::group", Self::StatsGroup),
         ("std::stats::infer", Self::StatsInfer),
+        ("std::stats::integration", Self::StatsIntegration),
         ("std::stats::iv", Self::StatsIv),
         ("std::stats::kalman", Self::StatsKalman),
         ("std::stats::laws", Self::StatsLaws),

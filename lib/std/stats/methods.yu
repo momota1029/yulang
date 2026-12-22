@@ -29,6 +29,7 @@ use std::stats::glm::*
 use std::stats::gof::*
 use std::stats::group::*
 use std::stats::infer::{*, validate_trials}
+use std::stats::integration::*
 use std::stats::iv::*
 use std::stats::kalman::*
 use std::stats::learners::*
@@ -1084,3 +1085,19 @@ pub role NonlinearRegression 'data:
     pub data.nls_weighted_interval level weights rows = nls_weighted_interval level weights data rows
 
 impl NonlinearRegression 'data
+
+pub role NumericalIntegration 'data:
+    pub data.trapezoid xs = trapezoid xs data
+    pub data.cumulative_trapezoid xs = cumulative_trapezoid xs data
+    pub data.simpson xs = simpson xs data
+    pub data.cumulative_simpson xs = cumulative_simpson xs data
+    pub data.integrate lower upper = integrate data lower upper
+    pub data.quadrature limit atol rtol lower upper = quadrature limit atol rtol data lower upper
+    pub data.integrate_positive = integrate_positive data
+    pub data.integrate_real = integrate_real data
+    pub data.integrate_breaks f = integrate_breaks f data
+    pub data.expected_value f = expected_value f data
+    pub data.truncated_expectation lower upper f = truncated_expectation lower upper f data
+    pub data.truncated_count_expectation lower upper f = truncated_count_expectation lower upper f data
+
+impl NumericalIntegration 'data

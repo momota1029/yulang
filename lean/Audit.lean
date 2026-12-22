@@ -3054,6 +3054,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Nonlinear.scaled
 #print axioms Yulang.Statistics.Nonlinear.weighted
 #print axioms Yulang.Statistics.Nonlinear.prediction
+#print axioms Yulang.Statistics.Quadrature.symmetric
+#print axioms Yulang.Statistics.Quadrature.trapezoid
+#print axioms Yulang.Statistics.Quadrature.simpsonPiece
+#print axioms Yulang.Statistics.Quadrature.dividedDifference
+#print axioms Yulang.Statistics.Quadrature.divide
+#print axioms Yulang.Statistics.Quadrature.rationalMap
+#print axioms Yulang.Statistics.Quadrature.conditional
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

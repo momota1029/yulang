@@ -1,0 +1,197 @@
+// Sampled curves and scalar adaptive quadrature. The latter uses the
+// embedded Gauss 7 / Kronrod 15 pair on each current interval.
+use std::stats::{*, accumulate}
+use std::stats::laws::*
+use std::stats::numeric::*
+
+my checked x =
+    if not finite x: builtin::abort "stats: nonfinite integral or integrand"
+    x
+
+my samples (x: list float) (y: list float) =
+    my n = same_length x y
+    if n == 0: builtin::abort "stats: no integration samples"
+    check_values x
+    check_values y
+    n
+
+my area x y i = (x[i+1]-x[i])*interpolate_value(y[i],y[i+1],0.5)
+
+my cumulative n increment =
+    my step (s,c,out) i =
+        my (next,extra) = accumulate (s,c) (increment i)
+        (next,extra,out+[checked(next+extra)])
+    my (_,_,values) = (0..<(n-1)).fold (0.0,0.0,[0.0]) step
+    values
+
+pub cumulative_trapezoid x y = cumulative (samples x y) (area x y)
+
+pub trapezoid x y =
+    my values = cumulative_trapezoid x y
+    values[(builtin::length values)-1]
+
+// Integrate each half of a three-point interpolating parabola. The
+// last interval of an even sample count reuses the final three points.
+pub cumulative_simpson (x: list float) (y: list float) =
+    my n = samples x y
+    if n < 3: cumulative_trapezoid x y
+    else:
+        my increasing = x[1] > x[0]
+        for i in 1..<n:
+            my previous = x[i-1]
+            if x[i] == previous or not ((x[i] > previous) == increasing):
+                builtin::abort "stats: Simpson coordinates must be strictly monotone"
+        my interval i =
+            my j = if i == n-2: n-3 else: i-builtin::int_mod(i,2)
+            my a = x[j+1]-x[j]
+            my b = x[j+2]-x[j+1]
+            my left = (y[j+1]-y[j])/a
+            my right = (y[j+2]-y[j+1])/b
+            my h = x[i+1]-x[i]
+            my bend = (right-left)*(h/(a+b))
+            (area x y i)-h*(h*bend/6.0)
+        cumulative n interval
+
+pub simpson x y =
+    my values = cumulative_simpson x y
+    values[(builtin::length values)-1]
+
+// Positive nodes in descending order, followed by the midpoint.
+// The three Gauss pairs are at indices 1, 3 and 5.
+my nodes = [0.9914553711208126,0.9491079123427585,0.8648644233597691,0.7415311855993945,
+            0.5860872354676911,0.4058451513773972,0.20778495500789848]
+my gauss = [0.0,0.1294849661688697,0.0,0.27970539148927667,0.0,0.3818300505051189,0.0,
+            0.4179591836734694]
+my kronrod = [0.022935322010529224,0.06309209262997855,0.10479001032225019,
+               0.14065325971552592,0.1690047266392679,0.19035057806478542,
+               0.20443294007529889,0.20948214108472782]
+
+my estimate_error delta absolute variation =
+    my adjusted =
+        if delta == 0.0 or variation == 0.0: delta
+        else:
+            my ratio = 200.0*(delta/variation)
+            if ratio > 1.0: variation else: variation*ratio*root(ratio)
+    my floor = 1.1102230246251565e-14*absolute
+    if adjusted < floor: floor else: adjusted
+
+my panel f (lo: float) (hi: float) =
+    my midpoint = interpolate_value lo hi 0.5
+    my half = if lo < 0.0 and hi > 0.0: 0.5*hi-0.5*lo else: 0.5*(hi-lo)
+    my center = checked: f midpoint
+    my sample (upper,lower) i =
+        my t = 0.5*(1.0-nodes[i])
+        my left = interpolate_value lo hi t
+        my right = interpolate_value hi lo t
+        my a = checked: f (if left == lo: midpoint else: left)
+        my b = checked: f (if right == hi: midpoint else: right)
+        (upper+[b],lower+[a])
+    my (upper,lower) = (0..<7).fold ([],[]) sample
+    my integrate_pair weights g =
+        my start = [weights[7]*g(center)]
+        my add a i = a+[weights[i]*g(upper[i]),weights[i]*g(lower[i])]
+        sum: (0..<7).fold start add
+    my identity x = x
+    my value = integrate_pair kronrod identity
+    my comparison = integrate_pair gauss identity
+    my deviation x = magnitude(x-0.5*value)
+    my variation = integrate_pair kronrod deviation
+    my absolute = integrate_pair kronrod magnitude
+    my bound = estimate_error (magnitude(value-comparison)) absolute variation
+    (lo,hi,checked(half*value),checked(half*bound))
+
+my totals pieces =
+    my step (values,errors,largest,index) i =
+        my (_,_,value,err) = pieces[i]
+        my j = if err > largest: i else: index
+        my high = if err > largest: err else: largest
+        (values+[value],errors+[err],high,j)
+    my n = builtin::length pieces
+    my (values,errors,_,index) = (0..<n).fold ([],[],0.0,0) step
+    (checked(sum values),checked(sum errors),index)
+
+my within value err atol rtol = not (err > atol and err > rtol*magnitude(value))
+
+my refine limit atol rtol f (cuts: list float) =
+    my count = (builtin::length cuts)-1
+    if count < 1 or count > limit: builtin::abort "stats: invalid integration subdivision count"
+    my $parts: list (float,float,float,float) = []
+    for i in 0..<count:
+        if not (cuts[i] < cuts[i+1]): builtin::abort "stats: integration cuts must increase"
+        &parts = $parts+[panel f cuts[i] cuts[i+1]]
+    for _ in count..<limit:
+        my (value,err,index) = totals $parts
+        if within value err atol rtol: last
+        my (lo,hi,_,_) = $parts[index]
+        my mid = interpolate_value lo hi 0.5
+        if mid == lo or mid == hi: last
+        &parts[index] = panel f lo mid
+        &parts = $parts+[panel f mid hi]
+    my (value,err,_) = totals $parts
+    my n = builtin::length $parts
+    {value:value,abs_error:err,intervals:n,evaluations:15*(2*n-count),
+     converged:within value err atol rtol}
+
+// Parameterize a half-line from its finite endpoint. For the whole
+// line the two tails occupy separate panels and are refined independently.
+my forward limit atol rtol f lo hi =
+    if finite lo and finite hi: refine limit atol rtol f [lo,hi]
+    else:
+        my tail base sign t = f(base+sign*((1.0-t)/t))/t/t
+        if finite lo: refine limit atol rtol (tail lo 1.0) [0.0,1.0]
+        else if finite hi: refine limit atol rtol (tail hi (-1.0)) [0.0,1.0]
+        else:
+            my both x =
+                if x < 0.0: tail 0.0 (-1.0) (-x)
+                else: tail 0.0 1.0 x
+            refine limit atol rtol both [-1.0,0.0,1.0]
+
+pub quadrature (limit: int) (atol: float) (rtol: float) f (lo: float) (hi: float) =
+    check_values [atol,rtol]
+    if limit < 1 or atol < 0.0 or rtol < 0.0 or atol+rtol == 0.0:
+        builtin::abort "stats: invalid quadrature controls"
+    if not (lo == lo and hi == hi): builtin::abort "stats: invalid integration limit"
+    if lo == hi:
+        if not finite lo: builtin::abort "stats: invalid integration limit"
+        {value:0.0,abs_error:0.0,intervals:0,evaluations:0,converged:true}
+    else if lo < hi: forward limit atol rtol f lo hi
+    else:
+        my result = forward limit atol rtol f hi lo
+        {value:-result.value,abs_error:result.abs_error,intervals:result.intervals,
+         evaluations:result.evaluations,converged:result.converged}
+
+pub integrate f lower upper = quadrature 128 1.0e-10 1.0e-10 f lower upper
+pub integrate_positive f = integrate f 0.0 (1.0/0.0)
+pub integrate_real f = integrate f (-1.0/0.0) (1.0/0.0)
+
+pub integrate_breaks f (cuts: list float) =
+    check_values cuts
+    refine (128+builtin::length(cuts)) 1.0e-10 1.0e-10 f cuts
+
+my contribution f p x =
+    if p == 0.0: 0.0
+    else: f(x)*positive(p)
+
+pub truncated_expectation lower upper f law =
+    my mass = positive: interval_probability law lower upper
+    my weighted x = contribution f (law.pdf(x)/mass) x
+    integrate weighted lower upper
+
+// An unscaled whole-line transform could miss a narrow law far from
+// zero. Put its median at the origin and scale by its interquartile range.
+pub expected_value f law =
+    my center = checked: law.ppf 0.5
+    my scale = positive: law.ppf(0.75)-law.ppf(0.25)
+    my weighted z =
+        my x = center+scale*z
+        contribution f (scale*law.pdf(x)) x
+    integrate_real weighted
+
+// Count intervals have the same open left and closed right convention
+// as count_probability.
+pub truncated_count_expectation (lower: int) (upper: int) f law =
+    my mass = positive: count_probability law lower upper
+    my add out i =
+        my p = law.pmf(i)/mass
+        out+[if p == 0.0: 0.0 else: f(i)*positive(p)]
+    sum: ((lower+1)..upper).fold [] add

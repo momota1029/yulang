@@ -52,6 +52,7 @@ from check_glm import (
 )
 from check_gof import empirical, ks_grid
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
+from check_integration import numerical_integration, r_quadrature
 from check_iv import instrument_models, linearmodels_iv
 from check_kalman import state_estimates
 from check_laws import additional_grid, additional_laws
@@ -129,6 +130,7 @@ def main():
     frame_matrices(suite)
     robust_models(suite)
     nonlinear_models(suite)
+    numerical_integration(suite)
     fixed_effects(suite)
     mixed_models(suite, args.r_packages, args.statsmodels)
     state_estimates(suite, args.r, args.statsmodels)
@@ -239,6 +241,7 @@ def main():
         r_design(suite)
         r_model_frame(suite)
         r_nonlinear(suite)
+        r_quadrature(suite)
         r_glm(suite, args.r_packages)
         air_quality(suite)
         smoothing(suite)

@@ -283,6 +283,7 @@ import Yulang.StatisticsCategorical
 import Yulang.StatisticsModelData
 import Yulang.StatisticsRobustRegression
 import Yulang.StatisticsNonlinear
+import Yulang.StatisticsQuadrature
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

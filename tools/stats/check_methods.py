@@ -1034,6 +1034,27 @@ my m = x.nls 80 initial f y
     compare("m", "nls_weighted_interval", "0.9 w", "x")
     batches.append((setup, checks))
 
+    checks = []
+    setup = """
+use std::stats::laws::*
+my xs = [0,1,3,4,5]
+my ys = [2,3,-2,1,7]
+my f x = 1.0/(1.0+x*x)
+my g x = x*x
+my z = normal 0 1
+my r = poisson 4
+my h k = 1.0*k
+"""
+    compare("ys", "trapezoid cumulative_trapezoid simpson cumulative_simpson", "xs")
+    compare("f", "integrate", after="0 2")
+    compare("f", "quadrature", "100 1.0e-8 1.0e-8", "0 3")
+    compare("f", "integrate_real integrate_positive")
+    compare("xs", "integrate_breaks", "f")
+    compare("z", "expected_value", "g")
+    compare("z", "truncated_expectation", "0 1 g")
+    compare("r", "truncated_count_expectation", "1 8 h")
+    batches.append((setup, checks))
+
     return batches
 
 
