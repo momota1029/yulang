@@ -1,0 +1,142 @@
+use std::stats::numeric::*
+
+// Stable, zero-based permutation. Merge indices so that ties, ranks and
+// aligned columns all use the same ordering, even for repeated values.
+pub order(xs: list float) =
+    check_values xs
+    my n = builtin::length xs
+    my $ids = (0..<n).fold [] (\acc i -> acc+[i])
+    my $width = 1
+    for _ in 0..<n:
+        if not ($width < n): last
+        my $out: list int = []
+        my $left = 0
+        my before i j = not (xs[$ids[j]] < xs[$ids[i]])
+        my $i = 0
+        my $j = $width
+        for _ in 0..<n:
+            my mid = $left+$width
+            my end = mid+$width
+            my take_left = $i < mid and $i < n and
+                (not ($j < end and $j < n) or before $i $j)
+            if take_left:
+                &out = $out+[$ids[$i]]
+                &i = $i+1
+            else:
+                &out = $out+[$ids[$j]]
+                &j = $j+1
+            if $i == mid and $j == end:
+                &left = end
+                &i = end
+                &j = end+$width
+        &ids = $out
+        &width = $width*2
+    $ids
+
+pub sorted(xs: list float) = (order xs).map: \i -> xs[i]
+
+my nonempty(xs: list float) =
+    my n = builtin::length xs
+    if n == 0: builtin::abort "stats: empty sample"
+    n
+
+// First position that is not less than the target (or strictly greater
+// when right is true). Returns n after the last observation.
+our insertion(right: bool, x: float, xs: list float) =
+    my n = builtin::length xs
+    my $lo = 0
+    my $hi = n
+    for _ in 0..<n:
+        if $lo == $hi: last
+        my mid = builtin::int_div($lo+$hi, 2)
+        if xs[mid] < x or (right and xs[mid] == x): &lo = mid+1
+        else: &hi = mid
+    $lo
+
+// Type 7 in R. Find the lower index without a float-to-int cast.
+our quantile_sorted(p: float, xs: list float) =
+    my n = nonempty xs
+    my h = (n-1)*probability p
+    my $lo = 0
+    my $hi = n
+    for _ in 0..<n:
+        if $hi == $lo+1: last
+        my mid = builtin::int_div($lo+$hi, 2)
+        if h < mid: &hi = mid
+        else: &lo = mid
+    my a = xs[$lo]
+    my t = h-$lo
+    if t == 0.0: a
+    else:
+        my b = xs[$lo+1]
+        if a < 0.0 and b > 0.0: (1.0-t)*a+t*b
+        else: a+t*(b-a)
+
+pub quantile p xs = quantile_sorted p: sorted xs
+pub quantiles(ps: list float, xs: list float) =
+    my values = sorted xs
+    ps.map: \p -> quantile_sorted p values
+
+pub median xs = quantile 0.5 xs
+pub iqr xs =
+    my values = sorted xs
+    quantile_sorted 0.75 values - quantile_sorted 0.25 values
+
+pub mad(xs: list float) =
+    my m = median xs
+    median: xs.map: \x -> magnitude: x-m
+
+pub ecdf(xs: list float) =
+    my values = sorted xs
+    my n = nonempty xs
+    my evaluate x =
+        if not (x == x): builtin::abort "stats: NaN observation"
+        1.0*insertion(true,x,values)/n
+    evaluate
+
+// One-based average ranks in original order, including ties.
+pub rank(xs: list float) = (twice_ranks xs).map: \r -> 0.5*r
+
+// Keep even and odd doubled ranks exact for tied signed-rank tests.
+our twice_ranks(xs: list float) =
+    my ids = order xs
+    my n = builtin::length ids
+    my $out = ids
+    my $start = 0
+    for i in 0..<n:
+        if i+1 == n or not (xs[ids[i]] == xs[ids[i+1]]):
+            my value = 2+$start+i
+            for j in $start..i: &out[ids[j]] = value
+            &start = i+1
+    $out
+
+pub frequencies(xs: list float) =
+    my values = sorted xs
+    my n = builtin::length values
+    my $start = 0
+    my $out: list (float,int) = []
+    for i in 0..<n:
+        if i+1 == n or not (values[i] == values[i+1]):
+            &out = $out+[(values[i],i+1-$start)]
+            &start = i+1
+    $out
+
+pub modes xs =
+    my counts = frequencies xs
+    my largest = counts.fold 0 (\a (_,n) -> if n > a: n else: a)
+    counts.fold [] (\out (x,n) -> if n == largest: out+[x] else: out)
+
+// Explicit breaks. Include the right edge of the last bin only.
+pub histogram(edges: list float, xs: list float) =
+    check_values edges
+    check_values xs
+    my n = builtin::length edges - 1
+    if n < 1: builtin::abort "stats: need at least two histogram edges"
+    for i in 0..<n:
+        if not (edges[i] < edges[i+1]): builtin::abort "stats: edges must increase"
+    my $bins = (0..<n).fold [] (\out _ -> out+[0])
+    for x in xs:
+        if not (x < edges[0] or x > edges[n]):
+            my i = if x == edges[n]: n-1 else: insertion true x edges - 1
+            &bins[i] = $bins[i]+1
+    $bins

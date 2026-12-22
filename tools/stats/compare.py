@@ -1,0 +1,105 @@
+"""Compare the Yulang CLI with Python and R using deterministic inputs.
+
+Run from the repository root with a release CLI. The basic checks require
+NumPy and SciPy. Options add statsmodels, Rscript and distribution grids.
+"""
+
+import argparse
+import ast
+import subprocess
+from pathlib import Path
+
+import numpy as np
+from check_columns import randomized, resampling, summaries
+from check_distributions import (
+    boundaries,
+    discrete_grid,
+    distribution_grid,
+    distributions,
+)
+from check_inference import dispersion_and_signs, exact_tests, inference, survival
+from check_models import air_quality, clustering, models, poisson, reports, time_series
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--r", action="store_true", help="Also compare with Rscript")
+    parser.add_argument(
+        "--grid",
+        action="store_true",
+        help="Check a wider range of continuous and discrete distribution parameters",
+    )
+    parser.add_argument("--statsmodels", action="store_true", help="Also compare with statsmodels")
+    args = parser.parse_args()
+    suite = Suite(args.binary.resolve())
+    summaries(suite)
+    distributions(suite, args.r)
+    inference(suite, args.r)
+    exact_tests(suite)
+    models(suite, args.r)
+    reports(suite, args.r)
+    resampling(suite)
+    randomized(suite)
+    dispersion_and_signs(suite)
+    poisson(suite, args.r)
+    clustering(suite)
+    survival(suite)
+    boundaries(suite)
+    time_series(suite, args.r, args.statsmodels)
+    if args.r:
+        air_quality(suite)
+    if args.grid:
+        distribution_grid(suite)
+        discrete_grid(suite)
+    print(
+        f"{suite.count} comparisons passed (R: {args.r}, statsmodels: {args.statsmodels}, grid: {args.grid})"
+    )
+
+
+class Suite:
+    def __init__(self, binary):
+        self.binary = binary
+        self.count = 0
+
+    def run(self, modules, setup, cases, *, atol=2e-12, rtol=2e-10):
+        imports = "".join(f"use std::stats{path}::*\n" for path in modules)
+        program = imports + setup + "\n" + "".join(f"say: {expr}\n" for expr, _ in cases)
+        result = subprocess.run(
+            [self.binary, "run"],
+            input=program,
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=90,
+        )
+        if result.returncode:
+            raise RuntimeError(f"{result.stderr}\n{program[:1400]}")
+        lines = result.stdout.splitlines()
+        if len(lines) != len(cases):
+            raise AssertionError(f"expected {len(cases)} outputs, received {len(lines)}")
+        for line, (expr, expected) in zip(lines, cases):
+            value = ast.literal_eval(line)
+            if np.shape(value) != np.shape(expected):
+                raise AssertionError(
+                    f"{expr} returned shape {np.shape(value)}, expected {np.shape(expected)}"
+                )
+            np.testing.assert_allclose(
+                value,
+                expected,
+                rtol=rtol,
+                atol=atol,
+                equal_nan=False,
+                err_msg=f"{expr} in {modules}",
+            )
+            self.count += 1
+
+    @staticmethod
+    def r_values(exprs):
+        script = "cat(sprintf('%.17g', c(" + ",".join(exprs) + ")),sep='\\n')"
+        out = subprocess.check_output(["Rscript", "--vanilla", "-e", script], text=True, timeout=30)
+        return [float(x) for x in out.splitlines()]
+
+
+if __name__ == "__main__":
+    main()

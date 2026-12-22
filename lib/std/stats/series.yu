@@ -1,0 +1,136 @@
+// Windows use the original row order. Only complete windows are returned.
+use std::stats::numeric::*
+use std::stats::*
+
+pub diff(k: int, xs: list float) =
+    my n = lag_size k xs
+    (k..<n).fold [] (\a i -> a+[xs[i]-xs[i-k]])
+
+pub pct_change(k: int, xs: list float) =
+    my n = lag_size k xs
+    my add a i =
+        if xs[i-k] == 0.0: builtin::abort "stats: zero baseline"
+        a+[xs[i]/xs[i-k]-1.0]
+    (k..<n).fold [] add
+
+my lag_size(k: int, xs: list float) =
+    if k < 1: builtin::abort "stats: lag must be positive"
+    check_values xs
+    builtin::length xs
+
+pub cumsum(xs: list float) =
+    check_values xs
+    my step (out,state) x =
+        my (s,c) = accumulate state x
+        (out+[s+c],(s,c))
+    my (out,_) = xs.fold ([],(0.0,0.0)) step
+    out
+
+pub cumprod(xs: list float) =
+    check_values xs
+    my step (out,p) x = (out+[p*x],p*x)
+    my (out,_) = xs.fold ([],1.0) step
+    out
+
+pub cummin xs = running_extreme true xs
+pub cummax xs = running_extreme false xs
+my running_extreme(low: bool, xs: list float) =
+    check_values xs
+    my step (a,prev) x =
+        my y = if (x < prev) == low: x else: prev
+        (a+[y],y)
+    if builtin::length xs == 0: []
+    else:
+        my (out,_) = xs.fold ([],xs[0]) step
+        out
+
+pub rolling_sum(k: int, xs: list float) =
+    my n = lag_size k xs
+    my step (a,state) i =
+        my partial = if i < k: state else: accumulate state: -xs[i-k]
+        my (s,c) = accumulate partial xs[i]
+        my out = if i+1 < k: a else: a+[s+c]
+        (out,(s,c))
+    my (out,_) = (0..<n).fold ([],(0.0,0.0)) step
+    out
+
+pub rolling_mean k xs = (rolling_sum k xs).map: \x -> x/k
+
+// Arbitrary summaries receive one complete window at a time.
+pub rolling(k: int, f: list float -> float, xs: list float) =
+    my n = lag_size k xs
+    my add a i =
+        my win = ((i-k)..<i).fold [] (\w j -> w+[xs[j]])
+        a+[f win]
+    (k..n).fold [] add
+
+pub rolling_sd k xs = rolling k sd xs
+pub rolling_median k xs = rolling k median xs
+
+// Recursive exponential smoothing, seeded with x[0] (adjust=false).
+pub ewma(alpha: float, xs: list float) =
+    my a = positive: probability alpha
+    check_values xs
+    my step (out,prev) x =
+        my y = prev+a*(x-prev)
+        (out+[y],y)
+    if builtin::length xs == 0: []
+    else:
+        my (out,_) = xs.fold ([],xs[0]) step
+        out
+
+// Biased sample autocorrelation, from lag zero through max_lag.
+pub acf(max_lag: int, xs: list float) =
+    my n = builtin::length xs
+    if max_lag < 0 or not (max_lag < n): builtin::abort "stats: lag outside sample"
+    my zs = zscore xs
+    my add a k =
+        my step state i = accumulate state: zs[i]*zs[i-k]
+        my (s,c) = (k..<n).fold (0.0,0.0) step
+        a+[if k == 0: 1.0 else: (s+c)/n]
+    (0..max_lag).fold [] add
+
+// Levinson-Durbin recursion using the same denominators as acf.
+// Retain lag zero so the array index is the lag for both functions.
+pub pacf(max_lag: int, xs: list float) =
+    my rho = acf max_lag xs
+    my $coefficients = [0.0]
+    my $variance = 1.0
+    my $partial = [1.0]
+    for k in 1..max_lag:
+        my term d j = d-$coefficients[j]*rho[k-j]
+        my value = (1..<k).fold rho[k] term / positive $variance
+        my update a j = a+[$coefficients[j]-value*$coefficients[k-j]]
+        my updated = (1..<k).fold [0.0] update
+        &coefficients = updated+[value]
+        &variance = $variance*(1.0-value*value)
+        &partial = $partial+[value]
+    $partial
+
+// Lag k compares x[t+k] with y[t]. Return lags -max_lag .. max_lag.
+pub ccf(max_lag: int, xs: list float, ys: list float) =
+    my n = same_length xs ys
+    if max_lag < 0 or not (max_lag < n): builtin::abort "stats: lag outside sample"
+    my x = zscore xs
+    my y = zscore ys
+    my add a k =
+        my start = if k < 0: -k else: 0
+        my end = if k > 0: n-k else: n
+        my term s i = accumulate s: x[i+k]*y[i]
+        my (s,c) = (start..<end).fold (0.0,0.0) term
+        a+[(s+c)/n]
+    ((-max_lag)..max_lag).fold [] add
+
+pub durbin_watson(errors: list float) =
+    if builtin::length errors < 2: builtin::abort "stats: need two residuals"
+    my scale = positive: maximum: errors.map magnitude
+    my z = errors.map: \x -> x/scale
+    sum((diff 1 z).map square)/sum(z.map square)
+
+// Lag predictors for t = k through n-1, starting with the most recent.
+pub lag_matrix(k: int, xs: list float) =
+    my n = lag_size k xs
+    if not (k < n): builtin::abort "stats: not enough history"
+    my row a i = a+[(1..k).fold [] (\out j -> out+[xs[i-j]])]
+    my start: list (list float) = []
+    (k..<n).fold start row

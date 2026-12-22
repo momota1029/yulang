@@ -1,0 +1,50 @@
+use std::stats::series::*
+use std::stats::model::*
+use std::stats::dist::*
+use std::stats::numeric::*
+
+// Conditional least squares with an intercept, discarding the first k
+// responses. Preserve the last k observations to start recursive prediction.
+pub ar_fit(k: int, xs: list float) =
+    my n = builtin::length xs
+    my rows = lag_matrix k xs
+    my y = (k..<n).fold [] (\a i -> a+[xs[i]])
+    my fit = lm rows y
+    my history = ((n-k)..<n).fold [] (\a i -> a+[xs[i]])
+    {model:fit, history:history, coefficients:fit.coefficients,
+     residuals:fit.residuals, fitted:fit.fitted, sigma:fit.sigma}
+
+pub forecast_ar(horizon: int, fit) =
+    if horizon < 0: builtin::abort "stats: negative forecast horizon"
+    my k = builtin::length fit.history
+    my $values = fit.history
+    my $predicted: list float = []
+    for i in 0..<horizon:
+        my row = (1..k).fold [] (\a j -> a+[$values[i+k-j]])
+        my value = (predict fit.model [row])[0]
+        &values = $values+[value]
+        &predicted = $predicted+[value]
+    $predicted
+
+pub seasonal_naive(period: int, horizon: int, xs: list float) =
+    my n = builtin::length xs
+    if period < 1 or period > n: builtin::abort "stats: invalid seasonal period"
+    if horizon < 0: builtin::abort "stats: negative forecast horizon"
+    check_values xs
+    my next_value i = xs[n-period+builtin::int_mod(i,period)]
+    (0..<horizon).fold [] (\a i -> a+[next_value i])
+
+// For AR(p) residuals, subtract p fitted lags from the reference df.
+pub ljung_box lag fitted_lags xs = portmanteau true lag fitted_lags xs
+pub box_pierce lag fitted_lags xs = portmanteau false lag fitted_lags xs
+
+my portmanteau(adjust: bool, lag: int, fitted_lags: int, xs: list float) =
+    if fitted_lags < 0 or not (lag > fitted_lags): builtin::abort "stats: invalid test degrees of freedom"
+    my n = builtin::length xs
+    my rho = acf lag xs
+    my step s j =
+        my weight = if adjust: 1.0*(n+2)/(n-j) else: 1.0
+        s+weight*square(rho[j])
+    my statistic = n*(1..lag).fold 0.0 step
+    my df = lag-fitted_lags
+    {statistic:statistic, df:df, p_value:schisq(1.0*df,statistic)}

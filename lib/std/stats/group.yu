@@ -1,0 +1,137 @@
+use std::stats::*
+use std::stats::numeric::*
+
+// Dictionary encoding in first-observed order, including the empty key.
+// A hash selects a candidate slot. Only string equality identifies a group.
+pub factor(keys: list str) =
+    my n = builtin::length keys
+    my size = 2*n+1
+    my $slots = (0..<size).fold [] (\a _ -> a+[-1])
+    my $levels: list str = []
+    my $codes: list int = []
+    for key in keys:
+        my bytes = std::text::str::to_bytes key
+        my mix h i = std::int::mod(257*h+std::text::bytes::index_raw bytes i,size)
+        my $slot = (0..<bytes.len).fold 0 mix
+        for _ in 0..<size:
+            my id = $slots[$slot]
+            if id < 0:
+                &slots[$slot] = builtin::length $levels
+                &levels = $levels+[key]
+                last
+            if $levels[id] == key: last
+            &slot = std::int::mod($slot+1,size)
+        &codes = $codes+[$slots[$slot]]
+    {levels:$levels, codes:$codes}
+
+pub counts keys =
+    my f = factor keys
+    my $ns = (0..<builtin::length f.levels).fold [] (\a _ -> a+[0])
+    for i in f.codes: &ns[i] = $ns[i]+1
+    {levels:f.levels, counts:$ns}
+
+pub crosstab(rows: list str, columns: list str) =
+    my n = same_length rows columns
+    my r = factor rows
+    my c = factor columns
+    my width = builtin::length c.levels
+    my height = builtin::length r.levels
+    my $bins = (0..<(width*height)).fold [] (\a _ -> a+[0.0])
+    for i in 0..<n:
+        my pos = r.codes[i]*width+c.codes[i]
+        &bins[pos] = $bins[pos]+1.0
+    my row i = (0..<width).fold [] (\a j -> a+[$bins[i*width+j]])
+    my matrix: list (list float) = []
+    my cells = (0..<height).fold matrix (\a i -> a+[row i])
+    {rows:r.levels, columns:c.levels, cells:cells}
+
+pub split_by(keys: list str, xs: list float) =
+    my n = same_length keys xs
+    my f = factor keys
+    my k = builtin::length f.levels
+    // Thread indices backwards so traversal restores the input order.
+    my $heads = (0..<k).fold [] (\a _ -> a+[-1])
+    my $links = f.codes
+    for j in 0..<n:
+        my i = n-j-1
+        my code = f.codes[i]
+        &links[i] = $heads[code]
+        &heads[code] = i
+    my collect code =
+        my $i = $heads[code]
+        my $out: list float = []
+        for _ in 0..<n:
+            if $i < 0: last
+            &out = $out+[xs[$i]]
+            &i = $links[$i]
+        $out
+    my matrix: list (list float) = []
+    my groups = (0..<k).fold matrix (\a j -> a+[collect j])
+    {levels:f.levels, groups:groups}
+
+pub summarize_by(f: list float -> float, keys: list str, xs: list float) =
+    my g = split_by keys xs
+    my add a i = a+[f g.groups[i]]
+    {levels:g.levels, values:(0..<builtin::length g.levels).fold [] add}
+
+// Carry the Welford state across input chunks. The first observation
+// remains the origin, even when the absolute mean is too large to update.
+pub empty_moments = (0,0.0,0.0,0.0)
+pub observe (n,base,offset,m2) (x: float) =
+    if not finite x: builtin::abort "stats: expected finite values"
+    if n == 0: (1,x,0.0,0.0)
+    else:
+        my z = x-base
+        my delta = z-offset
+        my updated = offset+delta/(n+1)
+        (n+1,base,updated,m2+delta*(z-updated))
+
+pub moments(xs: list float) = xs.fold empty_moments observe
+
+pub merge_moments(left: (int,float,float,float), right: (int,float,float,float)) =
+    my (n,x,u,s) = left
+    my (m,y,v,t) = right
+    if n == 0: (m,y,v,t)
+    else if m == 0: (n,x,u,s)
+    else:
+        my delta = (y-x)+(v-u)
+        my shift = delta*m/(n+m)
+        (n+m,x,u+shift,s+t+delta*shift*n)
+
+pub finish_moments(state: (int,float,float,float)) =
+    my (n,base,offset,m2) = state
+    if n == 0: builtin::abort "stats: empty sample"
+    my v = if n == 1: nil else: just: m2/(n-1)
+    {n:n, mean:base+offset, pvariance:m2/n, variance:v}
+
+pub moments_by(keys: list str, xs: list float) =
+    my n = same_length keys xs
+    my f = factor keys
+    my init: list (int,float,float,float) = []
+    my $states = (0..<builtin::length f.levels).fold init (\a _ -> a+[empty_moments])
+    for i in 0..<n:
+        my id = f.codes[i]
+        &states[id] = observe $states[id] xs[i]
+    my means = $states.map: \(_,x,u,_) -> x+u
+    my sizes = $states.map: \(n,_,_,_) -> n
+    my variances = $states.map: \(n,_,_,m2) -> m2/n
+    {levels:f.levels, counts:sizes, means:means, pvariances:variances}
+
+// Reuse the training levels and their order. The first level is the
+// reference category for a regression that already includes an intercept.
+pub one_hot levels keys = indicators 0 levels keys
+pub treatment levels keys = indicators 1 levels keys
+
+my indicators(skip: int, levels: list str, keys: list str) =
+    my k = builtin::length levels
+    if k == 0: builtin::abort "stats: no factor levels"
+    my f = factor: levels+keys
+    for i in 0..<k:
+        if not (i == f.codes[i]): builtin::abort "stats: repeated factor level"
+    my row a i =
+        my code = f.codes[k+i]
+        if not (code < k): builtin::abort "stats: unknown factor level %{keys[i]}"
+        my cell v j = v+[if j == code: 1.0 else: 0.0]
+        a+[(skip..<k).fold [] cell]
+    my empty: list (list float) = []
+    (0..<builtin::length keys).fold empty row

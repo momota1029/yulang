@@ -1,0 +1,30 @@
+// Out-of-fold predictions for independent observations. Fix the category
+// dictionary from the training rows and reuse it unchanged for the test rows.
+use std::stats::*
+use std::stats::group::*
+use std::stats::sample::*
+use std::stats::model::*
+use std::stats::metrics::*
+
+my site = ["A","B","C","A","B","C","A","B","C","A","B","C"]
+my hours = [1,2,3,4,5,6,7,8,9,10,11,12]
+my y = [5,10,10,12,14,15,16,21,22,23,27,27]
+my ids = (fold_ids 1729 3 (builtin::length y)).values
+
+my design levels mask =
+    my categories = treatment levels: select mask site
+    my values = select mask hours
+    my start: list (list float) = []
+    my row a i = a+[[values[i]]+categories[i]]
+    (0..<builtin::length values).fold start row
+
+my evaluate fold =
+    my test = ids.map: \i -> i == fold
+    my train = test.map: \held -> not held
+    my levels = (factor: select train site).levels
+    my model = lm (design levels train) (select train y)
+    my forecast = predict model: design levels test
+    residuals (select test y) forecast
+
+my errors = (0..<3).fold [] (\a fold -> a+evaluate fold)
+say (builtin::length errors,rms errors)

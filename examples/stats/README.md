@@ -1,0 +1,466 @@
+# Yulang で統計解析を始める
+
+`std::stats` は数値列から集計・検定・予測までを Yulang で書いたライブラリ。
+ライブラリは CLI と Playground に同梱される。Python や R は
+[参照値と比較する検査](../../tools/stats/compare.py)や実データの準備にだけ使う。
+
+```yulang
+use std::stats::*
+use std::stats::infer::*
+
+my x = [8, 5, 11, 12, 3, 9, 27, 5]
+say: x | describe
+say: x | quantile 0.9
+my result = x | t_test 6
+say (result.estimate, result.p_value)
+say: t_interval 0.95 result
+```
+
+`use std::stats::*` で記述統計と順序統計を読み込む。検定やモデルは必要なモジュールを
+`use std::stats::infer::*` のように追加する。組み込みのスクリプトモジュールを開くときは
+`*` を含める。上の例の `x | quantile 0.9` と `quantile 0.9 x` は同じ計算になる。
+
+## Python や R の処理を探す
+
+表の右端は `std::stats` に続けるモジュール名。例えば `group` は `use std::stats::group::*` で開く。
+いずれも入力が有限で、同じ行を使う場合の対応を示す。
+
+| Python・R での操作 | Yulang での書き方 | 追加モジュール |
+| --- | --- | --- |
+| `np.std(x)` / `sd(x)` | `psd x` / `sd x` | なし |
+| `np.quantile(x, [0.1, 0.9])` | `quantiles [0.1,0.9] x` | なし |
+| `cor(x, y, method="spearman")` | `spearman x y` | なし |
+| `tapply(x, group, median)` 相当の群別中央値 | `summarize_by median keys x`。水準は初出順 | `group` |
+| `x.rolling(7).mean().dropna()` | `rolling_mean 7 x` | `series` |
+| `stats.norm.sf(x)` / `pnorm(x, lower.tail=FALSE)` | `snorm 0 1 x` | `dist` |
+| `stats.ttest_ind(x, y, equal_var=False)` / `t.test(x, y)` | `welch_t x y` | `infer` |
+| `p.adjust(p, "BH")` | `benjamini_hochberg p` | `adjust` |
+| `lm(y ~ x1 + x2)` | `lm (transpose [x1,x2]) y` | `model` と `multivariate` |
+| `predict(fit, newdata, interval="prediction")` | `prediction_interval 0.95 fit rows` | `report` |
+
+## 動く例
+
+リポジトリ直下で実行する。最初の 7 本はファイル入力を使わず、同じ版の Playground でも動く。
+
+```sh
+cargo build --locked --release -p yu-core --features syntax --bin yulang
+target/release/yulang run examples/stats/overview.yu
+target/release/yulang run examples/stats/bootstrap.yu
+target/release/yulang run examples/stats/multivariate.yu
+target/release/yulang run examples/stats/survival.yu
+target/release/yulang run examples/stats/cross_validation.yu
+target/release/yulang run examples/stats/time_series.yu
+target/release/yulang run examples/stats/small_samples.yu
+target/release/yulang run examples/stats/fit.yu
+```
+
+| 例 | 読みどころ |
+| --- | --- |
+| [前後の測定値](overview.yu) | 8 行を群別に集計し、両方の値がある 7 対で平均差と信頼区間を求める |
+| [待ち時間](bootstrap.yu) | 中央値を 500 回再標本化する。移動中央値、ジャックナイフ、分布関数の部分適用も試す |
+| [多変量解析](multivariate.yu) | 訓練時の標準化と主成分を別の観測に適用し、クラスタを割り当てる |
+| [生存時間](survival.yu) | 同じ時刻にイベントと打ち切りがあるときのリスク集合を調べる |
+| [3 分割交差検証](cross_validation.yu) | 群名をダミー変数に変換し、各観測を一度ずつ評価用に回す |
+| [時系列の予測](time_series.yu) | 自己回帰による 4 期先までの予測を過去 4 期の繰り返しと比べ、残差の自己相関を調べる |
+| [小標本](small_samples.yu) | 対応を保ったブートストラップ、正確検定、並べ替え検定を目的に応じて使い分ける |
+| [学習と予測](fit.yu) | [16 行の訓練表](../fit-train.csv)と[別の評価表](../fit-test.csv)を読み、重回帰とロジスティック回帰を評価する。RMSE は 1、正解率は 0.75 |
+| [大気の観測](airquality.yu) | 5〜8 月のデータから 9 月のオゾン濃度を予測する。以下の手順で R から CSV を書き出す |
+
+### 実データを使う
+
+[R に付属する airquality](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/airquality.html) は
+日ごとの観測表で、オゾン濃度と日射量に欠損がある。元の 153 行のうち、両方を観測できた 111 行を使う。
+下のコマンドは一時ディレクトリに CSV を作り、実行後にそのファイルを片付ける。
+
+```sh
+(
+  set -eu
+  tmp=$(mktemp -d)
+  trap 'rm -f "$tmp/airquality.csv" && rmdir "$tmp"' EXIT
+  (cd "$tmp" && Rscript --vanilla -e 'write.csv(datasets::airquality,"airquality.csv",row.names=FALSE)')
+  target/release/yulang run examples/stats/airquality.yu -- "$tmp/airquality.csv"
+)
+```
+
+訓練 82 行、評価 29 行。日射量、風速、気温から当てはめた線形回帰の RMSE は約 18.24、
+MAE は約 15.11。最初の予測値は約 75.99、95% 予測区間は約 30.27 から 121.71 になる。
+同じ列名を持つ CSV がある場合は最後の `yulang run` にそのパスを渡せばよい。
+
+### 入力と返り値
+
+- 基本の数値列は `list float`。数値リテラルの列はそのまま渡せる。
+  型が既に `list int` の列は `xs.map: \x -> 1.0*x` で変換する。
+  行列を取る関数は 1 行が 1 観測の `list (list float)` を使う。
+- 列の長さを合わせて渡す。短い列の繰り返しや欠損の自動除外は行わない。
+  データには有限値を使う。空の平均、定数列の相関、不正な確率、寸法の不一致などは
+  `stats:` で始まるメッセージで実行を中断する。定義できない一部の報告項目には `nil` を使う。
+- `float` は binary64。分布関数とその逆関数は数値近似である。極端なパラメータでの精度や
+  すべての入力での収束を保証しない。確率、誤差率、信頼水準は 0 から 1 の尺度で渡す。
+
+## 集計とデータの準備
+
+### 概要と散らばり　`std::stats`
+
+[Python の statistics](https://docs.python.org/3/library/statistics.html) や NumPy から移るときは、
+特に分散の分母と分位点の定義に注意する。[実装](../../lib/std/stats.yu)と
+[並べ替え・順位](../../lib/std/stats/order.yu)を参照。
+
+| 目的 | Yulang | 定義・対応 |
+| --- | --- | --- |
+| 概要 | `describe xs` | `n, mean, sd, min, q1, median, q3, max`。標本標準偏差は 1 件なら `nil`、2 件以上なら `just` |
+| 基本量 | `sum`, `mean`, `minimum`, `maximum`, `span`, `rms` | 補償和、平均、最小、最大、最大と最小の差、二乗平均平方根 |
+| 散らばり | `variance`, `sd`, `sem` | 分母は n−1。R の var・sd に対応。sem は sd / √n |
+| 母集団としての散らばり | `pvariance`, `psd` | 分母は n。NumPy の var・std の既定値に対応 |
+| 標準化と形状 | `center`, `zscore`, `skewness`, `kurtosis` | 平均を引いた列、母標準偏差で割った列、補正なしの歪度と超過尖度 |
+| 平均の種類 | `geometric_mean`, `harmonic_mean`, `trimmed_mean p xs` | 前二つは正の観測。最後は両端から各 ⌊pn⌋ 件を除く。0 ≤ p < 0.5 |
+| 重み付き | `weighted_mean w xs`, `weighted_pvariance w xs` | 非負の重みを合計 1 に正規化。少なくとも一つは正 |
+| 順序 | `order`, `sorted`, `rank` | 0 始まりの安定な添字順列、昇順の列、1 始まりの平均順位。同順位は元の位置に戻す |
+| 分位点 | `median`, `quantile p xs`, `quantiles ps xs`, `iqr` | [R の type 7](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/quantile.html)。0 始まりの位置 (n−1)p を線形補間。複数の確率は一度のソートで求める |
+| 絶対偏差 | `mad` | 中央値からの絶対偏差の中央値。R では `mad(x, constant=1)` |
+| 度数 | `frequencies`, `modes`, `histogram edges xs` | 値と件数、すべての最頻値を昇順で返す。ヒストグラムは左閉右開、最終区間だけ右端も含む。範囲外は数えない |
+| 経験分布 | `ecdf xs` | 値 x を受けて x 以下の割合を返す関数 |
+| 2 列の関連 | `covariance x y`, `pcovariance x y`, `pearson x y`, `spearman x y` | 共分散の分母は順に n−1 と n。相関はピアソンと平均順位によるスピアマン |
+
+### 表と欠損　`std::stats::table`
+
+[delimited separator text](../../lib/std/stats/table.yu) は見出し付きの表をメモリに読み込む。
+CSV なら `","`、TSV なら `"\t"` を指定する。先頭の UTF-8 BOM と空行を除き、引用しない欄は前後の
+空白を落とす。二重引用符で囲んだ欄では空白・区切り・改行を保持し、連続する二つの引用符を一つに戻す。
+引用する場合は区切りを ASCII 1 文字にし、引用符の外側に空白を置かない。空の列名、重複する列名、
+列数の不一致、閉じていない引用符はエラーになる。`column name table` は文字列の列を返す。
+
+```yulang
+use std::stats::*
+use std::stats::table::*
+
+my t = delimited "," "x,y\n0,4\nNA,8\n1,\n2.5,1.2e2"
+my a = numeric_column "x" t
+my b = numeric_column "y" t
+my paired = complete_pairs a.present b.present a.values b.values
+say (paired.x, paired.y)  // ([0.0, 2.5], [4.0, 120.0])
+```
+
+`numeric_column` は空欄と `NA` を欠損とし、`present` の該当箇所を false にする。
+`values` の同じ位置に置いた 0 は仮の値なので、計算前に除外または補完する。
+欠損を拒否して値の列だけを得るには `required_column name table` を使う。
+数値欄は符号、小数点、e または E の指数に対応し、欄の長さと指数の絶対値の上限は各 1024。
+
+- `complete_cases [mask1,mask2,...]` は全列に値がある行のマスクを作る。
+- `std::stats` の `select mask xs` は true の行を保ち、`fill_missing value mask xs` は false の行を埋める。
+  `complete_pairs left right xs ys` は両方に値がある行を入力順に残す。
+- `gather ids xs` は 0 始まりの添字列に沿って抽出し、同じ添字の繰り返しも保つ。
+  `select` と `gather` は数値、文字列、行列の行などに同じマスクや添字を適用できる。
+
+### 群と分割入力　`std::stats::group`
+
+[群の関数](../../lib/std/stats/group.yu)は文字列キーの初出順を使う。`factor keys` は
+`levels` と 0 始まりの `codes`、`counts keys` は水準ごとの件数、
+`crosstab rows columns` は水準名と度数行列 `cells` を返す。
+`split_by keys xs` は群ごとの列を作り、`summarize_by f keys xs` は各群に
+平均や中央値など数値を一つ返す関数を適用する。`moments_by keys xs` では
+`counts, means, pvariances` をまとめて求める。
+
+カテゴリ変数を説明変数にするときは、学習した `levels` の順を予測時にも使う。
+`one_hot levels keys` は全水準に対応する指示変数の行列、`treatment levels keys` は
+先頭の水準を基準としてその列を除いた行列を返す。切片を加える `lm` には後者を使う。
+未登録の水準や重複した水準名はエラーになる。
+
+```yulang
+use std::stats::group::*
+
+my first = [1,2,3].fold empty_moments observe
+my result = [4,5,6].fold first observe
+say: finish_moments result
+```
+
+`moments xs` は先頭から `observe` で集計した状態。
+別々に集計した二つの状態は `merge_moments a b` で結合できる。
+結合すると演算順が変わるため、逐次更新との間に丸めの差が生じうる。
+
+### 外れ値・分布の比較　`std::stats::robust`
+
+| [関数](../../lib/std/stats/robust.yu) | 使い方 |
+| --- | --- |
+| `winsorize lo hi xs`, `robust_scale xs`, `tukey_outliers k xs` | 二つの分位点で値を制限、中央値からの差を IQR で割る、四分位点から k×IQR を超えた行を真偽値で返す |
+| `weighted_quantile p w xs` | 重み付き経験分布の逆関数。重み 0 は除外し、観測値間を補間しない |
+| `theil_sen x y`, `kendall x y` | 傾きの中央値と残差の中央値による切片、同順位を補正した τ-b。全組を比較するため大きな列では注意 |
+| `kde bandwidth xs` | 各正規カーネルの標準偏差をデータと同じ単位で指定し、密度を返す関数を作る |
+| `gini xs`, `entropy w`, `kl_divergence w v` | 非負値のジニ係数、自然対数のエントロピーと KL ダイバージェンス。質量は内部で正規化する |
+
+### 時系列　`std::stats::series`
+
+[時系列の関数](../../lib/std/stats/series.yu)は入力順を保つ。`diff k xs` は k 期前との差、
+`pct_change k xs` は k 期前で割った比から 1 を引いた値。`cumsum`、`cumprod`、`cummin`、
+`cummax` は各位置までの集計を返す。`rolling k f xs` は長さ k の窓に f を適用する。
+`rolling_sum`、`rolling_mean`、`rolling_sd`、`rolling_median` も窓幅を先に取る。
+完全な窓だけを返すため、k が列長を超えると空になる。
+`ewma alpha xs` は先頭値で始める指数平滑、`acf max_lag xs` はラグ 0 から指定位置までの
+自己相関で、分母はすべて全標本の偏差平方和。`pacf max_lag xs` は同じ自己相関から
+Levinson–Durbin 法で偏自己相関を計算し、ラグ 0 の 1 を先頭に置く。
+`ccf max_lag x y` は −max_lag から max_lag の順で相互相関を返す。
+[R の ccf](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/acf.html) と同様、
+ラグ k では x[t+k] と y[t] を比べる。`durbin_watson errors` は残差の隣り合う差の
+二乗和を残差平方和で割る。`lag_matrix k xs` の各行は 1 期前から k 期前までの値を並べる。
+
+### 時系列の予測　`std::stats::forecast`
+
+[自己回帰](../../lib/std/stats/forecast.yu)は入力を等間隔の観測として扱う。
+`ar_fit k xs` は最初の k 行を説明変数のために使い、切片とラグ 1 から k までの係数を
+最小二乗法で求める。`forecast_ar horizon fit` は直近の k 観測から始め、
+次の時点の予測値を履歴に加えながら horizon 期先まで予測する。
+`seasonal_naive period horizon xs` は最後の 1 周期を繰り返す比較用の予測である。
+
+[Box 検定](https://www.stat.ethz.ch/R-manual/R-devel/library/stats/help/Box.test.html)には
+`ljung_box lag fitted_lags xs` と `box_pierce lag fitted_lags xs` がある。
+元の系列を調べるときの fitted_lags は 0、AR(k) の残差を調べるときは k を渡す。
+参照する χ² 分布の自由度は lag − fitted_lags で、正である必要がある。
+
+## 確率分布　`std::stats::dist`
+
+[R の分布関数](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/Distributions.html)の
+名前を使い、分布を決める引数を先に置く。評価点を最後に置くので、同じ分布を何度も使える。
+
+```yulang
+use std::stats::dist::*
+
+my upper = snorm 0 1
+say: [0,1,2,8,10].map upper
+say: qt 12 0.975
+say: sbinom 20 0.5 14   // 20 回のうち 15 回以上成功する確率
+```
+
+[連続分布](../../lib/std/stats/dist.yu)と[離散分布](../../lib/std/stats/counts.yu)の関数は
+[scipy.stats](https://docs.scipy.org/doc/scipy/reference/stats.html) の
+`pdf` / `pmf`、`cdf`、`sf`、`ppf` の順に対応する。
+`p` は P(X ≤ x)、`s` は P(X > x)。小さい上側確率には直接 `s` を使う。
+`q` の最後の引数は 0 と 1 の間の確率で、`qunif` のみ両端も受け付ける。
+離散分布の評価点は整数。離散分位点は下側確率が指定値以上になる最小の整数を求め、
+跳びの位置では丸め誤差を考慮する。
+
+| 分布 | 先に渡す引数 | 密度・質量 | 下側 | 上側 | 分位点 |
+| --- | --- | --- | --- | --- | --- |
+| 正規 | 平均、標準偏差 | `dnorm` | `pnorm` | `snorm` | `qnorm` |
+| t | 自由度 | `dt` | `pt` | `st` | `qt` |
+| χ² | 自由度 | `dchisq` | `pchisq` | `schisq` | `qchisq` |
+| F | 分子自由度、分母自由度 | `df` | `pf` | `sf` | `qf` |
+| ガンマ | 形状、率 | `dgamma` | `pgamma` | `sgamma` | `qgamma` |
+| ベータ | 形状 a、形状 b | `dbeta` | `pbeta` | `sbeta` | `qbeta` |
+| 一様 | 下端、上端 | `dunif` | `punif` | `sunif` | `qunif` |
+| 指数 | 率 | `dexp` | `pexp` | `sexp` | `qexp` |
+| 対数正規 | 自然対数の平均、自然対数の標準偏差 | `dlnorm` | `plnorm` | `slnorm` | `qlnorm` |
+| ロジスティック | 位置、尺度 | `dlogis` | `plogis` | `slogis` | `qlogis` |
+| コーシー | 位置、尺度 | `dcauchy` | `pcauchy` | `scauchy` | `qcauchy` |
+| ワイブル | 形状、尺度 | `dweibull` | `pweibull` | `sweibull` | `qweibull` |
+| 二項 | 試行数、成功確率 | `dbinom` | `pbinom` | `sbinom` | `qbinom` |
+| ポアソン | 平均 | `dpois` | `ppois` | `spois` | `qpois` |
+| 負の二項 | size、成功確率 | `dnbinom` | `pnbinom` | `snbinom` | `qnbinom` |
+| 幾何 | 成功確率 | `dgeom` | `pgeom` | `sgeom` | `qgeom` |
+| 超幾何 | 母集団の成功数、失敗数、非復元抽出数 | `dhyper` | `phyper` | `shyper` | `qhyper` |
+
+率は尺度の逆数。幾何分布は最初の成功までの失敗回数で、0 から数える。
+負の二項分布は size が正の整数なら、その回数成功するまでの失敗回数を表す。
+超幾何分布の累積確率と分位点の計算には、取りうる値の個数に比例する作業領域を使う。
+
+## 検定と推定　`std::stats::infer`
+
+[検定](../../lib/std/stats/infer.yu)の `p_value` は、符号のある対立仮説では両側。
+F による分散分析や χ² 検定では統計量の上側確率を返す。
+独立な 2 群の平均を等分散の仮定なしで比べるには `welch_t` を使う。
+[R の t.test](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/t.test.html)
+のように同じ観測単位の前後を比べる場合は `paired_t` を選ぶ。
+
+```yulang
+use std::stats::infer::*
+
+my a = [7,8,8,9,11]
+my b = [3,4,5,6,7,12]
+my fit = welch_t a b
+say (fit.estimate,fit.stderr,fit.df,fit.statistic,fit.p_value)
+say: t_interval 0.95 fit
+say: fisher_exact 1 9 11 3
+```
+
+| 目的 | 関数と引数 | 計算内容 |
+| --- | --- | --- |
+| 1 標本 | `t_test mu xs` | 母平均が mu かを検定。推定値は標本平均 |
+| 2 標本 | `paired_t x y`、`welch_t x y`、`pooled_t x y` | 対応あり、独立・不等分散を許す、独立・等分散を仮定。差は x − y の向き |
+| 推定区間と効果量 | `t_interval level result`、`cohens_d x y` | 上記 4 種の t 検定で平均または平均差の `lower, upper` を返す。d はプールした標準偏差で割った平均差 |
+| 相関 | `pearson_test x y`、`pearson_interval level x y` | 相関係数 0 の検定、Fisher の z 変換を使う近似区間。区間には 4 対以上が必要 |
+| 順位相関 | `spearman_test x y` | 平均順位の相関に基づく大標本の t 近似。小標本では下の `permutation_association` も参照 |
+| 分散比 | `variance_test x y` | 正規性を仮定して 2 群の分散比を F 分布で検定 |
+| 独立な複数群 | `anova groups`、`welch_anova groups`、`kruskal_wallis groups` | 1 群ずつの観測列を並べて渡す。等分散の一元配置分散分析、不等分散を許す Welch 法、同順位を補正した順位検定 |
+| 対応のある複数条件 | `friedman blocks` | 1 行が 1 組、各列が条件。各行で順位を求め、同順位を補正する。2 組以上、3 条件以上が必要 |
+| 等分散性 | `levene groups`、`bartlett groups` | 群中央値からの絶対偏差を使う Brown–Forsythe 型、正規性を仮定する Bartlett 検定 |
+| 分布の形 | `jarque_bera xs` | 歪度と超過尖度を使う漸近 χ² 検定 |
+| 順位 | `mann_whitney x y`、`signed_rank x y` | 独立 2 群の x 側の U、対応のある差の正負の順位和の小さい方。後者は差 0 を除外。ともに同順位を補正し、連続性補正なしの正規近似を使う |
+| 符号・不一致 | `sign_test x y`、`mcnemar b c` | 差 0 を除く符号検定。McNemar は不一致の 2 セルから正確な両側 p 値だけを返す |
+| 1 群の比率 | `binomial_test p k n`、`wilson_interval level k n`、`binomial_interval level k n` | n 試行 k 成功。正確二項検定、Wilson 区間、Clopper–Pearson 区間 |
+| 2 群の比率 | `proportion_test k1 n1 k2 n2` | 帰無仮説のもとでの共通比率を使う z 検定。連続性補正なし |
+| 2 × 2 表 | `fisher_exact a b c d` | 行順に整数の度数を渡す。観測表以下の確率の表を合計し、片側の `less, greater` も返す |
+| 度数 | `goodness_of_fit observed expected`、`chi_square table` | 合計の等しい度数列の適合度、分割表の独立性。いずれも Pearson の χ²、連続性補正なし。期待度数は正 |
+
+### 小標本の順位検定　`std::stats::exact`
+
+[正確検定](../../lib/std/stats/exact.yu)は帰無仮説の下での配置数を整数で数え、
+最後に確率へ変換する。すべて両側の `p_value` と `statistic` を返す。
+
+- `signed_rank_exact x y` は対応のある差から 0 を取り除く。絶対値の同順位には平均順位を使い、
+  正負の符号が等確率で独立としたときの順位和の分布を求める。差がすべて 0 なら p 値は 1。
+- `mann_whitney_exact x y` は第 1 群の U を返す。`ks_two_sample x y` は 2 群の経験分布の
+  最大絶対差を使う Kolmogorov–Smirnov 検定。両者とも独立 2 標本を扱い、
+  2 群を合わせた列に同じ値が複数ある場合は中断する。
+
+標本サイズを m、n とすると、2 標本 KS 検定で数える格子点は (m+1)(n+1) 個。
+順位和の検定では小さい側の順位和に応じて作業領域が増える。大標本で近似を使う場合は
+`std::stats::infer` の `mann_whitney`、`signed_rank` も参照。
+
+### 多重検定　`std::stats::adjust`
+
+[調整済み p 値](../../lib/std/stats/adjust.yu)は入力の順序で返す。
+[R の p.adjust](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html) の
+`bonferroni`、`holm`、`hochberg` は同名で、`BH` と `BY` はそれぞれ
+`benjamini_hochberg` と `benjamini_yekutieli` に対応する。
+
+## 回帰と評価
+
+### モデル　`std::stats::model`
+
+[回帰](../../lib/std/stats/model.yu)では各行に説明変数だけを並べる。切片を自動で加える。
+`coefficients` と `stderr` の先頭は切片で、続く要素は元の列の順。説明変数の順序は予測時も同じにする。
+
+```yulang
+use std::stats::model::*
+use std::stats::metrics::*
+
+my x = [[0,1],[1,1],[2,0],[3,0],[4,1]]
+my y = [1,4,7,9,12]
+my fit = lm x y
+say (fit.coefficients,fit.stderr,fit.sigma)
+say: predict fit [[5,0],[5,1]]
+say: rmse y fit.fitted
+```
+
+- `linear_fit xs ys` は単回帰の `intercept, slope` を返す。
+- `lm rows y` と `weighted_lm weights rows y` は QR 分解で最小二乗問題を解く。
+  重みはすべて正とし、残差平方に掛ける。残差自由度 `df`、残差標準誤差 `sigma`、
+  当てはめ値 `fitted`、残差 `residuals` も返す。観測数は切片を含む係数の個数より多くする。
+- `logistic limit rows labels` は 0 と 1 の列、`poisson_fit limit rows counts` は
+  非負の整数列を受け取る。後者には 1 件以上の正の値が必要。どちらも罰則なしの反復再重み付け
+  最小二乗法で `fitted, deviance, iterations, converged` を返す。反復上限に達して
+  `converged` が false なら推定途中の値である。完全分離の診断は行わない。
+- `predict fit rows` は線形予測子を返す。ロジスティック回帰で確率を求めるには
+  `predict_probability fit rows`、ポアソン回帰で期待件数を求めるには `predict_count fit rows` を使う。
+
+### 係数の検定と予測区間　`std::stats::report`
+
+[推定結果の要約と区間](../../lib/std/stats/report.yu)に使う信頼水準は、例えば 95% なら 0.95。
+区間は個々の係数または予測先ごとに計算する。線形モデルの通常の t 分布と F 分布による
+推論では、誤差が独立で正規分布に従い、分散が等しいことを仮定する。
+重み付きモデルでは、誤差分散が重みに反比例すると仮定する。
+
+| 関数 | 内容 |
+| --- | --- |
+| `lm_summary fit` | 説明変数を 1 列以上持つ線形回帰の決定係数、自由度調整済み決定係数、残差標準誤差、モデル全体の F 検定 |
+| `lm_table level fit` | 線形回帰の係数、標準誤差、t 統計量、両側 p 値、区間の両端を列ごとに返す |
+| `vcov fit` | 線形回帰係数の分散共分散行列 |
+| `glm_table level fit` | 収束したロジスティック回帰・ポアソン回帰の係数に対する Wald 検定と正規近似区間 |
+| `mean_interval level fit rows` | 線形回帰での平均応答の信頼区間 |
+| `prediction_interval level fit rows` | 新たな 1 観測の予測区間。重み付き回帰では将来の観測の重みを 1 とする |
+
+[R の predict.lm](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/predict.lm.html)
+の `confidence` と `prediction` に相当する最後の 2 関数はどちらも
+`estimate, stderr, lower, upper` を返す。後者の `stderr` は新たな観測の誤差も含む。
+
+```yulang
+use std::stats::model::*
+use std::stats::report::*
+
+my fit = lm [[1],[2],[3],[4]] [2,4,5,9]
+say: lm_summary fit
+say: lm_table 0.95 fit
+say: mean_interval 0.95 fit [[5]]
+say: prediction_interval 0.95 fit [[5]]
+```
+
+### 予測誤差と分類指標　`std::stats::metrics`
+
+[各指標](../../lib/std/stats/metrics.yu)では実測値を先に、予測値を最後に渡す。
+学習に使わなかった行で指標を計算する例を [fit.yu](fit.yu) に置いた。
+
+| 入力 | 関数 | 返り値 |
+| --- | --- | --- |
+| `y fitted` | `residuals`、`mse`、`rmse`、`mae`、`median_absolute_error` | 実測値と予測値の差、平均二乗誤差、その平方根、絶対誤差の平均・中央値 |
+| `y fitted` | `r_squared`、`mape` | 決定係数。平均絶対パーセント誤差は割合で返す。実測値に 0 があれば MAPE は中断する |
+| `threshold y scores` | `confusion`、`binary_report` | 閾値以上が陽性。件数 `tn, fp, fn, tp` に加え、後者は `accuracy` と、分母 0 なら `nil` になる `precision, recall, specificity, f1` を返す |
+| `y probabilities` | `log_loss`、`brier_score` | 自然対数の平均損失と確率の平均二乗誤差。実際のクラスに確率 0 を与えたときの対数損失は無限大 |
+| `y scores` | `roc_auc`、`average_precision` | 平均順位による ROC 曲線下面積。平均適合率は等しいスコアをまとめ、再現率の増分で適合率を重み付けする |
+
+### 多変量解析　`std::stats::multivariate`
+
+[行列の関数](../../lib/std/stats/multivariate.yu)は行の長さを揃えて使う。
+`transpose` で行と列を入れ替え、`column_means`、`covariance_matrix`、
+`correlation_matrix` で各列の平均、標本共分散行列、相関行列を計算する。
+
+- `standardizer rows` が学習した `means, scales` を `standardize fit rows` に渡す。
+  各列の平均と母標準偏差を使う。定数列は事前に除く。
+- `pca rows` は各列を中心化して片側 Jacobi 法で特異値分解する。観測数は 2 以上で列数以上。
+  `components` の各行が主軸で、標本分散 `variance` の降順。`explained_ratio` は寄与率。
+  `project_pca fit rows` で、新しい行を学習時の平均で中心化して主成分得点を求める。
+  主軸の符号や等しい特異値に対応する基底には任意性がある。
+- `kmeans limit initial rows` は初期中心を明示する。`centers, labels, inertia, iterations, converged`
+  を返す。ラベルは 0 始まりで、空のクラスタが生じると中断する。`cluster_labels centers rows` で
+  各行を最も近い中心に割り当てる。
+
+## 生存時間　`std::stats::survival`
+
+[右打ち切りのある観測](../../lib/std/stats/survival.yu)では、イベント発生を true、
+打ち切りを false とする。`kaplan_meier times events` は時刻ごとの
+`times, risk, events, survival, nelson_aalen` を返す。最後の列は Nelson–Aalen 累積ハザード。
+同時刻の打ち切り例はその時刻のリスク集合に含める。
+
+`survival_at curve t` は時刻 t のイベントを反映した生存率、
+`median_survival curve` は生存率が初めて 0.5 以下になる時刻を返す。未到達なら `nil`。
+`logrank t1 e1 t2 e2` は 2 群の生存曲線を比較する。
+[scipy.stats.logrank](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.logrank.html)
+と同様に、符号付き z 統計量と両側 p 値を返す。
+
+## 乱数と再標本化　`std::stats::sample`
+
+[シミュレーション](../../lib/std/stats/sample.yu)では整数の seed を 1 から 2147483646 までで指定する。
+結果の `values` が出力列、`seed` が次の状態。Park–Miller 法を使い、正規乱数は
+Marsaglia の極座標法で生成する。Python や R で同じ seed を使ったときの列とは異なる。
+
+```yulang
+use std::stats::*
+use std::stats::sample::*
+
+my a = rnorm 42 5
+my b = rnorm a.seed 5
+my boot = (a.values+b.values) | bootstrap b.seed 200 mean
+say: percentile_interval 0.95 boot.values
+```
+
+| 関数 | 返り値 |
+| --- | --- |
+| `runif seed n`、`rnorm seed n` | 開区間 (0,1) の一様乱数、標準正規乱数 |
+| `simulate seed n inverse` | 分位点関数に一様乱数を渡して生成する。例として `simulate 42 10 (qbinom 12 0.3)` は整数列を生成する |
+| `sample_indices seed n size`、`fold_ids seed k n` | 0 から size−1 の非復元抽出、n 行をランダムに k 分割したときの 0 始まりの所属番号。各分割の行数の差は 1 以内 |
+| `sample seed n xs`、`resample seed n xs`、`shuffle seed xs` | 非復元抽出、復元抽出、全要素の無作為な並べ替え |
+| `bootstrap seed repetitions f xs`、`percentile_interval level estimates` | 元の標本と同数を復元抽出して f を計算した列、その両側パーセンタイル区間 |
+| `bootstrap_pairs seed repetitions f x y`、`basic_interval level estimate estimates` | 対を保って復元抽出し 2 列の関数を評価する。基本ブートストラップ区間は分位点を元の推定値のまわりで反転する |
+| `jackknife f xs` | 1 件ずつ除いたときの `values`、バイアス推定値 `bias`、標準誤差 `stderr` |
+
+### 並べ替え検定
+
+[小標本の例](small_samples.yu)では、同じ 2 列でも問いに応じて取り出し方を変えている。
+
+- `permutation_test seed repetitions f x y` は独立 2 群の観測値をまとめ、群の大きさを保って
+  ランダムに割り当て直す。群を交換できるという帰無仮説の下で平均差などを調べる。
+- `permutation_association seed repetitions f x y` は同じ長さの 2 列のうち片方だけを並べ替える。
+  列が独立という帰無仮説の下で順位相関などを調べる。
+
+両者とも 0 を中心にした統計量を選ぶ。`statistic` は元の統計量、`extreme` は
+絶対値が観測値以上になった回数で、丸めによる微小差は同値として扱う。
+返す `p_value` は (extreme+1)/(repetitions+1) によるモンテカルロ推定値である。
+
+[参照値との照合方法と検証範囲](../../notes/verification/2026-12-22-statistics.md)も参照。

@@ -1,0 +1,87 @@
+// Right-censored observations. true denotes an observed event. Include
+// all observations at a time in its risk set before removing any censorings.
+use std::stats::numeric::*
+use std::stats::order::*
+use std::stats::dist::*
+
+pub kaplan_meier(times: list float, events: list bool) =
+    my n = sample_length times events
+    my ids = order times
+    my $risk = n
+    my $deaths = 0
+    my $s = 1.0
+    my $hazard = 0.0
+    my $at: list float = []
+    my $sizes: list int = []
+    my $observed: list int = []
+    my $survival: list float = []
+    my $cumulative: list float = []
+    for i in 0..<n:
+        if events[ids[i]]: &deaths = $deaths+1
+        my t = times[ids[i]]
+        if i+1 == n or not (times[ids[i+1]] == t):
+            &at = $at+[t]
+            &sizes = $sizes+[$risk]
+            &observed = $observed+[$deaths]
+            if $deaths > 0: &s = $s*($risk-$deaths)/$risk
+            &survival = $survival+[$s]
+            &hazard = $hazard+1.0*$deaths/$risk
+            &cumulative = $cumulative+[$hazard]
+            &risk = n-i-1
+            &deaths = 0
+    {times:$at, risk:$sizes, events:$observed, survival:$survival, nelson_aalen:$cumulative}
+
+my sample_length(times: list float, events: list bool) =
+    my n = same_length times events
+    if n == 0: builtin::abort "stats: empty survival sample"
+    for t in times:
+        if t < 0.0: builtin::abort "stats: negative time"
+    n
+
+pub survival_at curve (t: float) =
+    if not (t == t): builtin::abort "stats: NaN time"
+    my i = insertion true t curve.times
+    if i == 0: 1.0 else: curve.survival[i-1]
+
+pub median_survival curve =
+    my $at = -1
+    for i in 0..<builtin::length curve.times:
+        if not (curve.survival[i] > 0.5):
+            &at = i
+            last
+    if $at < 0: nil else: just curve.times[$at]
+
+// Two-sided log-rank test. Ties use the conditional hypergeometric
+// variance, including zero variance when all remaining subjects fail.
+pub logrank(t1: list float, e1: list bool, t2: list float, e2: list bool) =
+    my n1 = sample_length t1 e1
+    my n2 = sample_length t2 e2
+    my times = t1+t2
+    my events = e1+e2
+    my ids = order times
+    my n = n1+n2
+    my $risk = n
+    my $first = n1
+    my $leaving = 0
+    my $deaths = 0
+    my $observed = 0
+    my $expected = 0.0
+    my $variance = 0.0
+    for i in 0..<n:
+        my j = ids[i]
+        if j < n1: &leaving = $leaving+1
+        if events[j]:
+            &deaths = $deaths+1
+            if j < n1: &observed = $observed+1
+        if i+1 == n or not (times[j] == times[ids[i+1]]):
+            my w = 1.0*$first/$risk
+            &expected = $expected+$deaths*w
+            if $risk > 1:
+                my f = 1.0*($risk-$deaths)/($risk-1)
+                &variance = $variance+f*$deaths*w*(1.0-w)
+            &risk = n-i-1
+            &first = $first-$leaving
+            &leaving = 0
+            &deaths = 0
+    my z = ($observed-$expected)/root(positive $variance)
+    {observed:$observed, expected:$expected, statistic:z, p_value:2.0*snorm(0.0,1.0,magnitude z)}

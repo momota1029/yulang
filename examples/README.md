@@ -46,6 +46,17 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 `run --print-roots` でトップレベルの各式の結果も表示できる。
 `check` は同じコード生成までを行い、ホストへの出力を実行しない。
 
+## 統計ライブラリでデータを分析する
+
+```sh
+target/debug/yulang run examples/stats/overview.yu
+target/debug/yulang run examples/stats/fit.yu
+```
+
+[統計ライブラリの使い方と関数一覧](stats/README.md)に、欠損のある表を使った群別集計、
+検定、分布関数、再標本化、回帰と予測、多変量解析、生存時間解析の例をまとめた。
+`use std::stats::*` で記述統計を読み込み、用途に合わせて各モジュールを追加する。
+
 ## 直交する説明変数で回帰係数を求める
 
 ```sh

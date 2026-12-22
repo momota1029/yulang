@@ -1,0 +1,149 @@
+// Keep raw cells until the caller selects numeric columns and a missing policy.
+use std::stats::numeric::*
+
+pub delimited(separator: str, text: str) =
+    if separator == "" or separator.contains "\n" or separator.contains "\r" or separator.contains "\"":
+        builtin::abort "stats: invalid field separator"
+    my bom = builtin::bytes_to_utf8_lossy [239,187,191]
+    my body =
+        if text.starts_with bom: std::text::str::index_range_raw text 1 text.len
+        else: text
+    my table =
+        if body.contains "\"": quoted_rows separator body
+        else: simple_rows separator body
+    my n = builtin::length table
+    if n == 0: builtin::abort "stats: missing column names"
+    my names = table[0]
+    my width = builtin::length names
+    for i in 0..<width:
+        if names[i] == "": builtin::abort "stats: empty column name"
+        for j in 0..<i:
+            if names[i] == names[j]: builtin::abort "stats: duplicate column name"
+    for i in 1..<n:
+        if not (builtin::length table[i] == width): builtin::abort "stats: ragged table at row %{i}"
+    table
+
+my simple_rows(separator: str, text: str) =
+    my start: list (list str) = []
+    my add rows (line: str) =
+        if line.trim == "" and not (line.contains separator): rows
+        else:
+            my cells = (line.split separator).map: \s -> s.trim
+            rows+[cells]
+    text.lines.fold start add
+
+// All boundaries are ASCII bytes, so every decoded field consists of
+// complete UTF-8 sequences. Inside quotes, preserve even CRLF and spaces.
+// Reading one final line break flushes the last field, including a blank one.
+my quoted_rows(separator: str, text: str) =
+    my delimiter = std::text::str::to_bytes separator
+    if not (delimiter.len == 1): builtin::abort "stats: quoted fields need a single ASCII separator"
+    my sep = std::text::bytes::index_raw delimiter 0
+    my bytes = std::text::str::to_bytes text
+    my n = bytes.len
+    my $rows: list (list str) = []
+    my $cells: list str = []
+    my $field: list int = []
+    my $inside = false
+    my $closed = false
+    my $skip = false
+    for i in 0..n:
+        if $skip:
+            &skip = false
+            next
+        my b = if i == n: 10 else: std::text::bytes::index_raw bytes i
+        my followed_by code = i+1 < n and std::text::bytes::index_raw bytes (i+1) == code
+        if $inside:
+            if not (b == 34): &field = $field+[b]
+            else if followed_by 34:
+                &field = $field+[34]
+                &skip = true
+            else:
+                &inside = false
+                &closed = true
+            next
+        if b == sep or b == 10 or b == 13:
+            my raw = builtin::bytes_to_utf8_lossy $field
+            my cell = if $closed: raw else: raw.trim
+            my line = $cells+[cell]
+            if b == sep: &cells = line
+            else:
+                if $closed or builtin::length $cells > 0 or not (cell == ""):
+                    &rows = $rows+[line]
+                &cells = []
+                &skip = b == 13 and followed_by 10
+            &field = []
+            &closed = false
+        else if $closed: builtin::abort "stats: unexpected character after quote"
+        else if b == 34:
+            if builtin::length $field > 0: builtin::abort "stats: quote inside unquoted field"
+            &inside = true
+        else: &field = $field+[b]
+    if $inside: builtin::abort "stats: unterminated quoted field"
+    $rows
+
+pub column(name: str, table: list (list str)) =
+    if builtin::length table == 0: builtin::abort "stats: missing column names"
+    my names = table[0]
+    my $pos = -1
+    for j in 0..<builtin::length names:
+        if names[j] == name: &pos = j
+    if $pos < 0: builtin::abort "stats: unknown column %{name}"
+    my take a i = a+[table[i][$pos]]
+    (1..<builtin::length table).fold [] take
+
+// Blank and NA cells are missing. Zero is only a placeholder at those
+// positions. Malformed values are errors even in partially missing rows.
+pub numeric_column name table =
+    my fields = column name table
+    my append (values,present) i =
+        my s = fields[i]
+        if s == "" or s == "NA": (values+[0.0],present+[false])
+        else: (values+[parse_number s name i],present+[true])
+    my (xs,mask) = (0..<builtin::length fields).fold ([],[]) append
+    {values:xs, present:mask}
+
+pub required_column name table =
+    my col = numeric_column name table
+    for present in col.present:
+        if not present: builtin::abort "stats: missing value in %{name}"
+    col.values
+
+pub complete_cases(masks: list (list bool)) =
+    my k = builtin::length masks
+    if k == 0: builtin::abort "stats: no masks"
+    my step xs ys =
+        my n = same_length xs ys
+        (0..<n).fold [] (\a i -> a+[xs[i] and ys[i]])
+    masks.fold masks[0] step
+
+// Parse an optional sign, decimal point and signed base-ten exponent.
+// Construct an exact integer ratio and round once at the float boundary.
+my parse_number(s: str, name: str, index: int) =
+    my bad() = builtin::abort "stats: invalid number in %{name} at row %{index+1}"
+    if s.len > 1024: bad()
+    my (body,exponent) = case s.split_once "e":
+        just pair -> pair
+        nil -> case s.split_once "E":
+            just pair -> pair
+            nil -> (s,"0")
+    my power = case exponent.to_int:
+        nil -> bad()
+        just k -> k
+    if power > 1024 or power < -1024: bad()
+    my signed = body.starts_with "+" or body.starts_with "-"
+    my digits = if signed: std::text::str::index_range_raw body 1 body.len else: body
+    my (whole,fraction) = case digits.split_once ".":
+        nil -> (digits,"")
+        just pair -> pair
+    my combined = whole+fraction
+    if combined.starts_with "+" or combined.starts_with "-": bad()
+    my coefficient = case combined.to_int:
+        nil -> bad()
+        just m -> if body.starts_with "-": -m else: m
+    my e = power-fraction.len
+    my count = if e < 0: -e else: e
+    my scale = (0..<count).fold 1 (\a _ -> a*10)
+    my value: float = if e < 0: coefficient/scale else: coefficient*scale
+    if not finite value: bad()
+    value

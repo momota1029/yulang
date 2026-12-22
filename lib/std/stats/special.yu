@@ -1,0 +1,133 @@
+// Regularized incomplete gamma and beta. Return both tails so callers
+// never have to subtract a rounded one to recover a small probability.
+// Formulae: NIST DLMF §§5.11, 8.7, 8.9, 8.17.
+use std::stats::numeric::*
+
+our log_gamma(shape: float) =
+    my $a = positive shape
+    my $shift = 0.0
+    for _ in 0..<12:
+        if not ($a < 12.0): last
+        &shift = $shift-ln $a
+        &a = $a+1.0
+    $shift + ($a-0.5)*ln($a) - $a + log_sqrt_tau + correction $a
+
+my log_sqrt_tau = 0.9189385332046727
+my correction(x: float) =
+    my u = 1.0/(x*x)
+    my a = 1.0/1188.0-u*691.0/360360.0
+    my b = 1.0/1260.0+u*(u*a-1.0/1680.0)
+    (1.0/12.0+u*(u*b-1.0/360.0))/x
+
+// Shift first, then cancel large terms analytically (e.g. df/2 vs 1/2).
+our log_beta(a: float, b: float) =
+    my $x = positive a
+    my $y = positive b
+    my $shift = 0.0
+    for _ in 0..<12:
+        if not ($x < 12.0): last
+        &shift = $shift+log1p($y/$x)
+        &x = $x+1.0
+    for _ in 0..<12:
+        if not ($y < 12.0): last
+        &shift = $shift+log1p($x/$y)
+        &y = $y+1.0
+    my s = $x+$y
+    my rest = correction $x + correction $y - correction s
+    my terms = ($x-0.5)*log1p($y/$x)+($y-0.5)*log1p($x/$y)
+    $shift+log_sqrt_tau-0.5*ln(s)-terms+rest
+
+my protect(x: float) =
+    if magnitude x > 1.0e-280: x
+    else if x < 0.0: -1.0e-280
+    else: 1.0e-280
+
+my tails(lower: bool, log_mass: float) =
+    if not (log_mass < 1.0e-10): builtin::abort "stats: invalid tail approximation"
+    my t = if log_mass > 0.0: 0.0 else: log_mass
+    my small = exponential t
+    my other = if t < -0.35: 1.0-small else: -expm1 t
+    if lower: (small,other) else: (other,small)
+
+// log(x^a exp(-x) / Gamma(a)). Near a large shape, cancel the
+// leading terms of Stirling analytically, before rounding them.
+our gamma_scale(a: float, x: float) =
+    if a < 12.0 or x < a*0.5 or x > a*1.5:
+        a*ln(x)-x-log_gamma a
+    else:
+        my d = (x-a)/a
+        my remainder =
+            if magnitude d > 0.125: log1p d - d
+            else:
+                my step t i = 1.0/(22-i)-d*t
+                -d*d*(0..<21).fold 0.0 step
+        a*remainder+0.5*ln(a)-log_sqrt_tau-correction a
+
+// Series for P at small x, modified Lentz iteration for Q elsewhere.
+our gamma_tails(shape: float, x: float) =
+    my a = positive shape
+    if not (x == x): builtin::abort "stats: NaN observation"
+    if not (x > 0.0): (0.0,1.0)
+    else if not finite x: (1.0,0.0)
+    else:
+        my scale = gamma_scale a x
+        if x < a+1.0:
+            my $term = 1.0
+            my $total = 1.0
+            for i in 1..10000:
+                &term = $term*x/(a+i)
+                &total = $total+$term
+                if $term < 2.0e-16*$total: last
+                if i == 10000: builtin::abort "stats: gamma series did not converge"
+            tails true: scale+ln($total)-ln a
+        else:
+            my $b = x-a+1.0
+            my $c = 1.0e280
+            my $d = 1.0/$b
+            my $h = $d
+            for i in 1..10000:
+                my k = i*(a-i)
+                &b = $b+2.0
+                &d = 1.0/protect($b+k*$d)
+                &c = protect: $b+k/$c
+                my change = $c*$d
+                &h = $h*change
+                if magnitude(change-1.0) < 1.0e-15: last
+                if i == 10000: builtin::abort "stats: gamma fraction did not converge"
+            tails false: scale+ln $h
+
+my beta_fraction(a: float, b: float, x: float) =
+    my $d = 1.0/protect(1.0-x*(a+b)/(a+1.0))
+    my $c = 1.0
+    my $h = $d
+    for i in 1..10000:
+        my z = a+2*i
+        my even = i*(b-i)*x/((z-1.0)*z)
+        &d = 1.0/protect(1.0+even*$d)
+        &c = protect: 1.0+even/$c
+        &h = $h*($c*$d)
+        my odd = -(a+i)*(a+b+i)*x/(z*(z+1.0))
+        &d = 1.0/protect(1.0+odd*$d)
+        &c = protect: 1.0+odd/$c
+        my change = $c*$d
+        &h = $h*change
+        if magnitude(change-1.0) < 1.0e-15: last
+        if i == 10000: builtin::abort "stats: beta fraction did not converge"
+    $h
+
+// Supply x and its complement separately when both are known (t and F).
+our beta_tails(a: float, b: float, x: float, y: float) =
+    my norm = log_beta a b
+    if not (x == x): builtin::abort "stats: NaN observation"
+    if not (x > 0.0): (0.0,1.0)
+    else if not (y > 0.0): (1.0,0.0)
+    // Symmetry fixes the median exactly. A tiny error here can move a
+    // discrete quantile by an entire observation at a binomial jump.
+    else if a == b and x == 0.5 and y == 0.5: (0.5,0.5)
+    else:
+        my lx = if x < 0.5: ln x else: log1p: -y
+        my ly = if y < 0.5: ln y else: log1p: -x
+        my scale = a*lx+b*ly-norm
+        if x < (a+1.0)/(a+b+2.0):
+            tails true: scale+ln(beta_fraction(a,b,x)/a)
+        else: tails false: scale+ln(beta_fraction(b,a,y)/b)

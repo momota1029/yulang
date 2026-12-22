@@ -1,0 +1,329 @@
+// Two-sided tests and confidence intervals. Differences use x minus y.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::numeric::*
+use std::stats::counts::*
+
+pub t_test(mu: float, xs: list float) =
+    my n = builtin::length xs
+    t_result(mean xs,mu,sem xs,1.0*(n-1))
+
+pub paired_t xs ys = t_test 0.0: differences xs ys
+
+pub welch_t xs ys =
+    my nx = builtin::length xs
+    my ny = builtin::length ys
+    my a = variance xs / nx
+    my b = variance ys / ny
+    my v = positive: a+b
+    my dof = 1.0/(square(a/v)/(nx-1)+square(b/v)/(ny-1))
+    t_result(mean xs - mean ys,0.0,root v,dof)
+
+pub pooled_t xs ys =
+    my (scale,nx,ny) = pooled xs ys
+    my se = scale*root(1.0/nx+1.0/ny)
+    t_result(mean xs - mean ys,0.0,se,1.0*(nx+ny-2))
+
+pub cohens_d xs ys =
+    my (scale,_,_) = pooled xs ys
+    (mean xs - mean ys)/positive scale
+
+my pooled xs ys =
+    my nx = builtin::length xs
+    my ny = builtin::length ys
+    my ss = (nx-1)*variance xs + (ny-1)*variance ys
+    (root(ss/(nx+ny-2)),nx,ny)
+
+my differences(xs: list float, ys: list float) =
+    my n = same_length xs ys
+    (0..<n).fold [] (\a i -> a+[xs[i]-ys[i]])
+
+my t_result(estimate: float, null: float, se: float, dof: float) =
+    my t = (estimate-null)/positive se
+    my p = 2.0*st(dof,magnitude t)
+    {estimate:estimate, stderr:se, df:dof, statistic:t, p_value:p}
+
+my alpha(level: float) =
+    if not (level > 0.0 and level < 1.0): builtin::abort "stats: need 0 < confidence level < 1"
+    0.5*(1.0-level)
+
+// Share this interval calculation between all four t procedures.
+pub t_interval level result =
+    my width = -qt(result.df,alpha level) * result.stderr
+    {lower:result.estimate-width, upper:result.estimate+width}
+
+pub pearson_test xs ys =
+    my n = same_length xs ys
+    if n < 3: builtin::abort "stats: need three pairs"
+    my r = pearson xs ys
+    my t = r*root((n-2)*1.0/((1.0-r)*(1.0+r)))
+    my p = 2.0*st(1.0*(n-2),magnitude t)
+    {estimate:r, statistic:t, df:n-2, p_value:p}
+
+pub variance_test xs ys =
+    my a = 1.0*(builtin::length xs - 1)
+    my b = 1.0*(builtin::length ys - 1)
+    my ratio = variance xs / positive(variance ys)
+    my left = pf a b ratio
+    my right = sf a b ratio
+    my p = if left < right: 2.0*left else: 2.0*right
+    {statistic:ratio, df1:a, df2:b, p_value:p}
+
+pub anova(groups: list (list float)) =
+    my k = builtin::length groups
+    if k < 2: builtin::abort "stats: need two groups"
+    my values = groups.fold [] (\a xs -> a+xs)
+    my n = builtin::length values
+    if not (n > k): builtin::abort "stats: no residual degrees of freedom"
+    my grand = mean values
+    my step (within,between) xs =
+        my size = builtin::length xs
+        my ss = sum: (center xs).map square
+        (within+ss,between+size*square(mean xs - grand))
+    my (within,between) = groups.fold (0.0,0.0) step
+    my f = between/(k-1)/(positive(within)/(n-k))
+    my p = sf(1.0*(k-1),1.0*(n-k),f)
+    {statistic:f, df1:k-1, df2:n-k, p_value:p}
+
+my proportion(k: int, n: int) =
+    if k < 0 or k > n or n < 1: builtin::abort "stats: invalid success or trial count"
+    1.0*k/n
+
+pub wilson_interval level successes trials =
+    my p = proportion successes trials
+    my z = -qnorm(0.0,1.0,alpha level)
+    my c = z*z/trials
+    my m = (p+0.5*c)/(1.0+c)
+    my h = z*root((p*(1.0-p)+0.25*c)/trials)/(1.0+c)
+    my lo = if successes == 0: 0.0 else: m-h
+    my hi = if successes == trials: 1.0 else: m+h
+    {lower:lo, upper:hi}
+
+pub binomial_interval level successes trials =
+    my p = proportion successes trials
+    my u = alpha level
+    my a = 1.0*successes
+    my b = 1.0*(trials-successes)
+    my lo = if successes == 0: 0.0 else: qbeta a (1.0+b) u
+    my hi = if successes == trials: 1.0 else: 1.0-qbeta(b,1.0+a,u)
+    {lower:lo, upper:hi}
+
+// Score test with a pooled null proportion and no continuity correction.
+pub proportion_test k1 n1 k2 n2 =
+    my delta = proportion k1 n1 - proportion k2 n2
+    my p = proportion(k1+k2,n1+n2)
+    my se = root: p*(1.0-p)*(1.0/n1+1.0/n2)
+    my z = delta/positive se
+    {estimate:delta, statistic:z, p_value:2.0*snorm(0.0,1.0,magnitude z)}
+
+// Compare masses, not distances from the mean. The binomial mass is
+// unimodal, so a binary search suffices for the opposite tail.
+pub binomial_test(p: float, k: int, n: int) =
+    my estimate = proportion k n
+    my u = probability p
+    my value =
+        if u == 0.0 or u == 1.0: dbinom n u k
+        else if estimate == u: 1.0
+        else:
+            my threshold = dbinom n u k * 1.0000001
+            my left = estimate < u
+            my $lo = if left: k else: -1
+            my $hi = if left: n+1 else: k
+            for _ in 0..<n:
+                if $hi == $lo+1: last
+                my mid = builtin::int_div($lo+$hi,2)
+                my smaller = not (dbinom n u mid > threshold)
+                if left == smaller: &hi = mid
+                else: &lo = mid
+            if left: pbinom n u k + sbinom(n,u,$hi-1)
+            else: pbinom n u $lo + sbinom(n,u,k-1)
+    {estimate:estimate, p_value:if value > 1.0: 1.0 else: value}
+
+// Cells are supplied row by row. Return probabilities for both one-sided
+// alternatives too. The observed odds ratio is not the conditional MLE.
+pub fisher_exact(a: int, b: int, c: int, d: int) =
+    if a < 0 or b < 0 or c < 0 or d < 0: builtin::abort "stats: negative cell"
+    my (lo,ws) = hyper_masses(a+c,b+d,a+b)
+    my threshold = ws[a-lo]*1.0000001
+    my step (l,r,p) i =
+        my w = ws[i]
+        my left = if i+lo > a: l else: l+w
+        my right = if i+lo < a: r else: r+w
+        (left,right,if w > threshold: p else: p+w)
+    my (l,r,p) = (0..<builtin::length ws).fold (0.0,0.0,0.0) step
+    my clamp x = if x > 1.0: 1.0 else: x
+    {less:clamp l, greater:clamp r, p_value:clamp p}
+
+// Pearson's chi-square without Yates correction. Positive expected
+// frequencies and equal totals are required for goodness of fit.
+pub goodness_of_fit(observed: list float, expected: list float) =
+    my k = same_length observed expected
+    if k < 2: builtin::abort "stats: need two categories"
+    my total = sum expected
+    if magnitude(sum observed - total) > 1.0e-12*total:
+        builtin::abort "stats: expected frequencies must have the same total"
+    my step s i =
+        if observed[i] < 0.0: builtin::abort "stats: negative count"
+        s+square(observed[i]-expected[i])/positive expected[i]
+    chi_result(k-1,(0..<k).fold 0.0 step)
+
+my chi_result(dof: int, statistic: float) =
+    {statistic:statistic, df:dof, p_value:schisq(1.0*dof,statistic)}
+
+pub chi_square(table: list (list float)) =
+    my nr = builtin::length table
+    if nr < 2: builtin::abort "stats: need two rows"
+    my nc = builtin::length table[0]
+    if nc < 2: builtin::abort "stats: need two columns"
+    my $totals = (0..<nc).fold [] (\a _ -> a+[0.0])
+    for row in table:
+        my width = same_length row $totals
+        check_values row
+        for j in 0..<nc:
+            if row[j] < 0.0: builtin::abort "stats: negative count"
+            &totals[j] = $totals[j]+row[j]
+    my total = positive: sum $totals
+    my add s row =
+        my weight = sum row / total
+        my term acc j =
+            my expected = positive: weight*$totals[j]
+            acc + square(row[j]-expected)/expected
+        (0..<nc).fold s term
+    chi_result((nr-1)*(nc-1),table.fold 0.0 add)
+
+// Use the actual dispersion of the average ranks to correct ties.
+pub mann_whitney(xs: list float, ys: list float) =
+    my m = builtin::length xs
+    my n = builtin::length ys
+    if m == 0 or n == 0: builtin::abort "stats: empty group"
+    my ranks = rank: xs+ys
+    my u = (0..<m).fold 0.0 (\a i -> a+ranks[i]) - 0.5*m*(m+1)
+    my scale = root: positive: m*n*variance ranks / (m+n)
+    my z = (u-0.5*m*n)/scale
+    {statistic:u, z:z, p_value:2.0*snorm(0.0,1.0,magnitude z)}
+
+// Two-sided normal approximation. Drop exact zero differences and
+// use average ranks for ties. Neither rank test uses continuity correction.
+pub signed_rank(xs: list float, ys: list float) =
+    my diffs = differences xs ys
+    my ds = diffs.fold [] (\a d -> if d == 0.0: a else: a+[d])
+    my ranks = rank: ds.map magnitude
+    my add (plus,minus) i =
+        my r = ranks[i]
+        if ds[i] > 0.0: (plus+r,minus) else: (plus,minus+r)
+    my (a,b) = (0..<builtin::length ds).fold (0.0,0.0) add
+    my scale = root: positive: sum: ranks.map square
+    my z = (a-b)/scale
+    my w = if a < b: a else: b
+    {statistic:w, z:z, p_value:2.0*snorm(0.0,1.0,magnitude z)}
+
+pub kruskal_wallis(groups: list (list float)) =
+    my k = builtin::length groups
+    if k < 2: builtin::abort "stats: need two groups"
+    my ranks = rank: groups.fold [] (\a xs -> a+xs)
+    my avg = mean ranks
+    my add (start,ss) xs =
+        my n = builtin::length xs
+        if n == 0: builtin::abort "stats: empty group"
+        my end = start+n
+        my s = (start..<end).fold 0.0 (\a i -> a+ranks[i])
+        (end,ss+n*square(s/n-avg))
+    my (_,between) = groups.fold (0,0.0) add
+    chi_result(k-1,between/positive(variance ranks))
+
+// Absolute deviations from group medians (Brown-Forsythe variant).
+pub levene(groups: list (list float)) =
+    my add a xs =
+        my m = median xs
+        my deviations = xs.map: \x -> magnitude: x-m
+        a+[deviations]
+    my empty: list (list float) = []
+    anova: groups.fold empty add
+
+pub bartlett(groups: list (list float)) =
+    my k = builtin::length groups
+    if k < 2: builtin::abort "stats: need two groups"
+    my add (n,ss,logs,reciprocals) xs =
+        my d = builtin::length xs - 1
+        my v = positive: variance xs
+        (n+d,ss+d*v,logs+d*ln(v),reciprocals+1.0/d)
+    my (n,ss,logs,inv) = groups.fold (0,0.0,0.0,0.0) add
+    my correction = 1.0+(inv-1.0/n)/(3.0*(k-1))
+    my statistic = (n*ln(ss/n)-logs)/correction
+    chi_result(k-1,if statistic < 0.0: 0.0 else: statistic)
+
+// Large-sample chi-square reference distribution.
+pub jarque_bera xs =
+    my n = builtin::length xs
+    my jb = (square(skewness xs)+0.25*square(kurtosis xs))*n/6.0
+    chi_result 2 jb
+
+// Exact McNemar test. Only discordant pairs contribute.
+pub mcnemar(b: int, c: int) =
+    if b < 0 or c < 0: builtin::abort "stats: negative cell"
+    if b+c == 0: 1.0 else: (binomial_test 0.5 b (b+c)).p_value
+
+pub sign_test xs ys =
+    my ds = differences xs ys
+    check_values ds
+    my add (b,c) x =
+        if x < 0.0: (b+1,c)
+        else if x > 0.0: (b,c+1)
+        else: (b,c)
+    my (b,c) = ds.fold (0,0) add
+    {positive:c, negative:b, p_value:mcnemar b c}
+
+// Large-sample t approximation computed on the average ranks.
+pub spearman_test xs ys = pearson_test(rank xs,rank ys)
+
+// Fisher z transform. For exactly perfect correlation the two endpoint
+// limits coincide and the logarithm of zero need not be evaluated.
+pub pearson_interval level xs ys =
+    my n = same_length xs ys
+    if n < 4: builtin::abort "stats: need four pairs"
+    my r = pearson xs ys
+    my half = -qnorm(0.0,1.0,alpha level)/root(1.0*(n-3))
+    if magnitude r == 1.0:
+        {lower:r, upper:r}
+    else:
+        my z = 0.5*(log1p(r)-log1p(-r))
+        my inverse x = 2.0*sigmoid(2.0*x)-1.0
+        {lower:inverse(z-half), upper:inverse(z+half)}
+
+// Unequal-variance one-way test. Each group needs an estimable, positive
+// variance. With two groups this reduces to the square of Welch's t.
+pub welch_anova(groups: list (list float)) =
+    my k = builtin::length groups
+    if k < 2: builtin::abort "stats: need two groups"
+    my weight xs = builtin::length xs / positive(variance xs)
+    my weights = groups.map weight
+    my means = groups.map mean
+    my total = sum weights
+    my avg = weighted_mean weights means
+    my add (ss,correction) i =
+        my w = weights[i]
+        my n = builtin::length groups[i]
+        (ss+w*square(means[i]-avg),correction+square(1.0-w/total)/(n-1))
+    my (ss,c) = (0..<k).fold (0.0,0.0) add
+    my df = (k*k-1)/(3.0*c)
+    my f = ss/(k-1)/(1.0+2.0*(k-2)/(3.0*df))
+    {statistic:f, df1:k-1, df2:df, p_value:sf(1.0*(k-1),df,f)}
+
+// Each row is a complete block. Rank within a block and use the actual
+// squared spread of those ranks to account for ties.
+pub friedman(blocks: list (list float)) =
+    my n = builtin::length blocks
+    if n < 2: builtin::abort "stats: need two blocks"
+    my k = builtin::length blocks[0]
+    if k < 3: builtin::abort "stats: need three treatments"
+    my $totals = (0..<k).fold [] (\a _ -> a+[0.0])
+    my $within = 0.0
+    for row in blocks:
+        my width = same_length row $totals
+        my ranks = rank row
+        for j in 0..<k:
+            my d = ranks[j]-0.5*(k+1)
+            &totals[j] = $totals[j]+d
+            &within = $within+square d
+    my statistic = (k-1)*sum($totals.map square)/positive $within
+    chi_result(k-1,statistic)

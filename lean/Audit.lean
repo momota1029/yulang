@@ -2711,6 +2711,15 @@ run_cmd do
 #print axioms Yulang.FitReport.contrast
 #print axioms Yulang.FitReport.residual
 #print axioms Yulang.FitReport.threshold
+#print axioms Yulang.Statistics.chunks
+#print axioms Yulang.Statistics.pairs
+#print axioms Yulang.Statistics.gather
+#print axioms Yulang.Statistics.signCount
+#print axioms Yulang.Statistics.signStep
+#print axioms Yulang.Statistics.center
+#print axioms Yulang.Statistics.interpolate
+#print axioms Yulang.Statistics.merge
+#print axioms Yulang.Statistics.bracket
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

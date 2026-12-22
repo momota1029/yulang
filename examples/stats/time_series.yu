@@ -1,0 +1,15 @@
+// Train on the first sixteen observations and compare the next four
+// with the same four steps of the previous cycle.
+use std::stats::series::*
+use std::stats::forecast::*
+use std::stats::metrics::*
+
+my history = [1,2,4,8,3,9,8,4,2,2,1,4,2,4,6,2]
+my later = [4,3,2,7]
+say: pacf 5 history
+my fit = ar_fit 3 history
+my forecast = forecast_ar 4 fit
+say fit.coefficients
+say forecast
+say (rmse later forecast,rmse later (seasonal_naive 4 4 history))
+say: ljung_box 6 3 fit.residuals

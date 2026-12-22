@@ -1,0 +1,16 @@
+// Seed and statistic are explicit. Pass batch.seed on to continue.
+use std::stats::*
+use std::stats::sample::*
+use std::stats::dist::*
+use std::stats::series::*
+
+my waits = [8,5,11,12,3,9,27,5,4,10,7,5]
+my batch = waits | bootstrap 1729 500 median
+say (median waits, percentile_interval 0.95 batch.values)
+say: waits | rolling 4 median
+say: (jackknife mean waits).stderr
+say: (sample batch.seed 4 waits).values
+
+// The same partially applied survival function works on a whole column.
+my tail = snorm 0 1
+say: [0,1,2,3].map tail

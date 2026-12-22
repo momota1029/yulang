@@ -1,0 +1,15 @@
+// Fit the transformation once and reuse it with later rows.
+use std::stats::multivariate::*
+
+my train = [[1,2,3],[2,4,7],[3,1,2],[5,3,1],[0,3,1]]
+my scale = standardizer train
+my data = standardize scale train
+my fit = pca data
+say fit.explained_ratio
+my test = standardize scale [[2,3,4],[6,2,0]]
+say: project_pca fit test
+
+my clusters = kmeans 30 [data[0],data[1]] data
+if not clusters.converged: builtin::abort "iteration limit reached"
+say clusters.labels
+say: cluster_labels clusters.centers test

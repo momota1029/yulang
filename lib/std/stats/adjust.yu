@@ -1,0 +1,41 @@
+// Return adjusted p-values in the original order, preserving ties.
+use std::stats::numeric::*
+use std::stats::order::*
+
+pub bonferroni(ps: list float) =
+    my n = builtin::length ps
+    ps.map: \p -> cap: n*probability p
+
+pub holm(ps: list float) =
+    my ids = order ps
+    my n = builtin::length ps
+    my $out = ps
+    my $prev = 0.0
+    for i in 0..<n:
+        my j = ids[i]
+        my q = cap: (n-i)*probability ps[j]
+        if q > $prev: &prev = q
+        &out[j] = $prev
+    $out
+
+pub hochberg ps = step_up ps: \n i -> 1.0*(n-i+1)
+pub benjamini_hochberg ps = step_up ps: \n i -> 1.0*n/i
+pub benjamini_yekutieli ps =
+    my m = builtin::length ps
+    my h = (1..m).fold 0.0 (\a i -> a+1.0/i)
+    step_up ps: \n i -> h*n/i
+
+my cap(x: float) = if x > 1.0: 1.0 else: x
+
+my step_up ps factor =
+    my ids = order ps
+    my n = builtin::length ps
+    my $out = ps
+    my $prev = 1.0
+    for k in 0..<n:
+        my i = n-k
+        my j = ids[i-1]
+        my q = factor n i * probability ps[j]
+        if q < $prev: &prev = q
+        &out[j] = $prev
+    $out

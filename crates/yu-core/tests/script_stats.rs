@@ -1,0 +1,438 @@
+#![cfg(feature = "syntax")]
+//! Bundled Yulang statistics via the public script entry. External numerical
+//! references for the wider API live in tools/stats/compare.py.
+use yu_core::effect::nominal::syntax::{
+    Prelude,
+    script::{Host, RunError},
+};
+
+// As in the streaming fit tests, recursive lowering of callbacks in a debug
+// build needs more stack than a default test thread. Keep the Rc image local.
+fn execute(source: &str, out: &mut Vec<u8>) -> Result<Vec<String>, RunError> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(8 << 20)
+            .spawn_scoped(scope, || {
+                Prelude::standard()
+                    .unwrap()
+                    .compile_script(source.into())
+                    .unwrap_or_else(|e| panic!("{source}\n{e:?}"))
+                    .run_with_host(out, 64, Host::Preview)
+            })
+            .unwrap()
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e))
+    })
+}
+
+fn roots(source: &str) -> Vec<String> {
+    execute(source, &mut Vec::new()).unwrap_or_else(|e| panic!("{source}\n{e:?}"))
+}
+
+fn close(source: &str, expected: &[f64]) {
+    let got = roots(source);
+    assert_eq!(got.len(), expected.len(), "{source}\n{got:?}");
+    for (item, &want) in got.iter().zip(expected) {
+        let value = item.parse::<f64>().unwrap();
+        let tolerance = if want == 0.0 {
+            1e-13
+        } else {
+            2e-11 * want.abs()
+        };
+        assert!(
+            (value - want).abs() <= tolerance,
+            "{source}\nexpected {want:e}, got {value:e}"
+        );
+    }
+}
+
+#[test]
+fn stable_order_and_interpolation_preserve_input_and_ties() {
+    let source = r#"use std::stats::*
+my xs = [3,1,3,5,0,2,3]
+order xs
+rank xs
+xs | quantiles [0,0.25,0.5,0.75,1]
+histogram [0,1,3,5] xs
+xs
+(describe [8]).sd
+frequencies []"#;
+    assert_eq!(
+        roots(source),
+        [
+            "[4, 1, 5, 0, 2, 6, 3]",
+            "[5.0, 2.0, 5.0, 7.0, 1.0, 3.0, 5.0]",
+            "[0.0, 1.5, 3.0, 3.0, 5.0]",
+            "[1, 2, 4]",
+            "[3.0, 1.0, 3.0, 5.0, 0.0, 2.0, 3.0]",
+            "opt::nil",
+            "[]",
+        ]
+    );
+}
+
+#[test]
+fn binary64_compensation_centering_and_scaling() {
+    close(
+        r#"use std::stats::*
+my x = [1.0e16,1.0000000000000002e16]
+sum [1.0e16,1,-1.0e16]
+variance x
+pvariance x
+weighted_pvariance [1,1] x
+mean [1.0e308,1.0e308]
+psd [-1.0e308,1.0e308]
+covariance [-1.0e308,1.0e308] [-0.1,0.1]
+median [-1.0e308,1.0e308]
+weighted_mean [1.0e308,1.0e308] [3,5]"#,
+        &[1., 2., 1., 1., 1e308, 1e308, 2e307, 0., 4.],
+    );
+}
+
+#[test]
+fn missing_columns_stay_aligned_including_final_empty_fields() {
+    let source = r#"use std::stats::*
+use std::stats::table::*
+my t = delimited "\t" "x\ty\r\n0\t4\nNA\t6\n1\t\n-.25\t+1.2e2"
+my a = numeric_column "x" t
+my b = numeric_column "y" t
+my pairs = complete_pairs a.present b.present a.values b.values
+complete_cases [a.present,b.present]
+pairs.x
+pairs.y
+fill_missing 7 a.present a.values"#;
+    assert_eq!(
+        roots(source),
+        [
+            "[true, false, false, true]",
+            "[0.0, -0.25]",
+            "[4.0, 120.0]",
+            "[0.0, 7.0, 1.0, -0.25]"
+        ]
+    );
+}
+
+#[test]
+fn streaming_groups_use_first_appearance_and_exact_keys() {
+    let source = r#"use std::stats::group::*
+my keys = ["", "a", "研", "", "研", "a"]
+my xs = [1,2,3,4,5,6]
+my f = moments_by keys xs
+f.counts
+f.means
+(split_by keys xs).groups
+my first = [1,2,3].fold empty_moments observe
+my merged = merge_moments first: moments [4,5,6]
+(finish_moments merged).variance
+(finish_moments: [4,5,6].fold first observe).variance"#;
+    assert_eq!(
+        roots(source),
+        [
+            "[2, 2, 2]",
+            "[2.5, 4.0, 4.0]",
+            "[[1.0, 4.0], [2.0, 6.0], [3.0, 5.0]]",
+            "opt::just 3.5",
+            "opt::just 3.5",
+        ]
+    );
+}
+
+#[test]
+fn rare_events_do_not_require_subtracting_the_lower_cdf_from_one() {
+    close(
+        r#"use std::stats::dist::*
+snorm 0 1 9
+st 1 1.0e160
+qt(1,1.0e-160)
+qnorm 0 1 0.975
+qt 7 0.975
+dbeta 1 4 0
+qbinom 5 0.5 0.5
+qgeom 0.5 0.75
+qpois 0 0.95
+dhyper 0 0 0 0"#,
+        &[
+            1.1285884059538324e-19,
+            std::f64::consts::FRAC_1_PI * 1e-160,
+            -std::f64::consts::FRAC_1_PI * 1e160,
+            1.959963984540054,
+            2.364624251592784,
+            4.,
+            2.,
+            1.,
+            0.,
+            1.,
+        ],
+    );
+}
+
+#[test]
+fn distribution_boundaries_and_zero_weight_rows_are_exact() {
+    let source = r#"use std::stats::*
+use std::stats::dist::*
+use std::stats::robust::*
+qbinom 1001 0.5 0.5
+qbinom 100001 0.5 0.5
+pbinom 1001 0.5 500
+phyper 80 80 80 79
+shyper 80 80 80 79 > 0.0
+phyper 80 80 80 80
+weighted_pvariance [0,1,1] [1.0e200,1,3]
+weighted_pvariance [1,1,0] [1,3,1.0e200]
+weighted_quantile 0.5 [1.0e308,1.0e308] [1,3]"#;
+    assert_eq!(
+        roots(source),
+        [
+            "500", "50000", "0.5", "1.0", "true", "1.0", "1.0", "1.0", "1.0"
+        ]
+    );
+}
+
+#[test]
+fn tied_ranks_discrete_tests_and_adjustment() {
+    close(
+        r#"use std::stats::infer::*
+use std::stats::adjust::*
+(fisher_exact 1 9 11 3).p_value
+(binomial_test 0.5 2 10).p_value
+(mann_whitney [1,2,4,6,9] [3,4,4,7,6]).p_value
+(benjamini_hochberg [0.01,0.2,0.03,0.02,0.01])[4]
+(holm [0.01,0.2,0.03,0.02,0.01])[1]"#,
+        &[
+            0.0027594561852200836,
+            0.109375,
+            0.6713732405408726,
+            0.025,
+            0.2,
+        ],
+    );
+}
+
+#[test]
+fn glm_iteration_limits_and_undefined_precision_are_visible() {
+    let source = r#"use std::stats::model::*
+use std::stats::metrics::*
+my x = [[-1],[-1],[-1],[-1],[1],[1],[1],[1]]
+my y = [0,1,0,0,1,1,0,1]
+(logistic 30 x y).converged
+(logistic 1 x y).converged
+(logistic 10 x [0,0,0,0,1,1,1,1]).converged
+(binary_report 0.5 [0,1] [0.1,0.2]).precision
+roc_auc [1,0,1,0] [0.5,0.5,0.5,0.5]"#;
+    assert_eq!(roots(source), ["true", "false", "false", "opt::nil", "0.5"]);
+}
+
+#[test]
+fn fixed_seed_can_resume_across_odd_batches() {
+    let source = r#"use std::stats::sample::*
+my a = rnorm 42 3
+my b = rnorm a.seed 4
+my full = rnorm 42 7
+my joined = a.values+b.values
+my sizes = builtin::length joined == 7 and builtin::length full.values == 7
+(0..<7).fold sizes (\ok i -> ok and joined[i] == full.values[i])
+b.seed == full.seed
+(runif 1 3).seed
+(sample 42 3 [1,2,3,4,5]).values"#;
+    assert_eq!(
+        roots(source),
+        ["true", "true", "1622650073", "[4.0, 3.0, 2.0]"]
+    );
+}
+
+#[test]
+fn csv_keeps_quoted_separators_line_breaks_and_escaped_quotes() {
+    let source = r#"use std::stats::table::*
+my bom = builtin::bytes_to_utf8_lossy [239,187,191]
+my q = "\""
+my first = q+" 研,究 "+q+",2\r\n"
+my second = q+"一"+q+q+"二\r\n三"+q+","
+my t = delimited ",": bom+"名,値\r\n"+first+second
+my names = column "名" t
+names[0] == " 研,究 "
+names[1] == "一"+q+"二\r\n三"
+(numeric_column "値" t).present
+(numeric_column "b": delimited "\t" "a\tb\n\t\n1\t2").present"#;
+    assert_eq!(
+        roots(source),
+        ["true", "true", "[true, false]", "[false, true]"]
+    );
+}
+
+#[test]
+fn repeated_row_indices_and_factor_levels_apply_to_new_observations() {
+    let source = r#"use std::stats::*
+use std::stats::group::*
+use std::stats::sample::*
+my levels = (factor ["B","A","C","A"]).levels
+my keys = ["A","B","C"]
+my rows = treatment levels keys
+select [true,false,true] keys
+gather [2,0,2] rows
+one_hot levels ["C","B"]
+(fold_ids 1729 3 10).values"#;
+    assert_eq!(
+        roots(source),
+        [
+            r#"["A", "C"]"#,
+            "[[0.0, 1.0], [1.0, 0.0], [0.0, 1.0]]",
+            "[[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]",
+            "[2, 1, 0, 2, 0, 1, 2, 0, 0, 1]"
+        ]
+    );
+}
+
+#[test]
+fn small_sample_tests_count_ties_and_extreme_allocations() {
+    close(
+        r#"use std::stats::exact::*
+my signed = signed_rank_exact [1,2,4,-1,5,0] [0,0,0,0,0,0]
+signed.statistic
+signed.p_value
+(signed_rank_exact [1] [1]).p_value
+(mann_whitney_exact [1,2,3,4] [5,6,7]).p_value
+(ks_two_sample [1,2,3,4] [5,6,7]).p_value
+(ks_two_sample [1,2,4,8] [3,5,6,7]).p_value"#,
+        &[1.5, 6.0 / 32.0, 1.0, 2.0 / 35.0, 2.0 / 35.0, 54.0 / 70.0],
+    );
+}
+
+#[test]
+fn pointwise_intervals_use_training_coordinates_and_future_variance() {
+    close(
+        r#"use std::stats::model::*
+use std::stats::report::*
+my fit = lm [[1],[2],[3],[4]] [2,4,5,9]
+my at = [[5]]
+my m = mean_interval 0.95 fit at
+my p = prediction_interval 0.95 fit at
+m.estimate[0]
+m.stderr[0]
+p.stderr[0]
+(vcov fit)[0][1]
+(lm_summary fit).r_squared
+(lm_table 0.95 fit).p_value[1]"#,
+        &[
+            10.5,
+            1.35_f64.sqrt(),
+            1.5,
+            -0.45,
+            1.0 - 1.8 / 26.0,
+            0.035236178762268,
+        ],
+    );
+}
+
+#[test]
+fn correlation_limits_and_nonparametric_blocks() {
+    close(
+        r#"use std::stats::infer::*
+my ci = pearson_interval 0.95 [1,2,4,6,9] [3,4,4,7,6]
+ci.lower
+ci.upper
+(friedman [[1,2,3],[3,2,3],[4,3,1],[0,4,5]]).statistic"#,
+        &[-0.21080797727075754, 0.988066660515404, 14.0 / 15.0],
+    );
+}
+
+#[test]
+fn rejects_invalid_inputs_before_recycling_or_dropping_observations() {
+    for (module, call, reason) in [
+        ("", "mean []", "empty sample"),
+        ("", "sd [1]", "insufficient observations"),
+        ("", "pearson [1,2] [4]", "unequal column lengths"),
+        ("", "pearson [1,1] [2,3]", "constant sample"),
+        ("", "quantile 1.1 [1,2]", "probability outside"),
+        ("", "weighted_mean [1,-1] [1,2]", "negative weight"),
+        ("", "sorted [0.0/0.0]", "expected finite"),
+        ("::dist", "pnorm 0 0 1", "positive parameter"),
+        ("::dist", "qt 4 1", "quantile needs"),
+        (
+            "::table",
+            r#"required_column "a": delimited "," "a,b\nNA,1""#,
+            "missing value in a",
+        ),
+        (
+            "::table",
+            r#"numeric_column "a": delimited "," "a,b\n1e,2""#,
+            "invalid number in a at row 1",
+        ),
+        ("::table", r#"delimited "," "a,b\n1,2,3""#, "ragged table"),
+        (
+            "::model",
+            "lm [[1,2],[2,4],[3,6],[4,8]] [1,2,3,4]",
+            "rank deficient",
+        ),
+        ("::sample", "sample 1 3 [1,2]", "larger than population"),
+        ("::sample", "fold_ids 7 4 3", "folds"),
+        ("::series", "pacf 3 [1,2,3]", "lag outside sample"),
+        (
+            "::forecast",
+            "ljung_box 2 2 [1,2,3,4]",
+            "invalid test degrees",
+        ),
+        (
+            "::group",
+            r#"treatment ["a","b"] ["c"]"#,
+            "unknown factor level",
+        ),
+        (
+            "::table",
+            r#"delimited "," ("a,b\n1,"+"\"")"#,
+            "unterminated quoted field",
+        ),
+        (
+            "::table",
+            r#"delimited "," ("a,b\n"+"\""+"x"+"\""+"z,3")"#,
+            "after quote",
+        ),
+        ("::exact", "ks_two_sample [1,2] [2,4]", "distinct values"),
+        ("", "gather [2] [1,2]", "row index out of bounds"),
+    ] {
+        let source = format!("use std::stats{module}::*\n{call}");
+        let result = execute(&source, &mut Vec::new());
+        assert!(
+            matches!(&result, Err(RunError::Abort(msg)) if msg.contains(reason)),
+            "{call}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn example_programs_need_no_native_statistics_provider() {
+    for (source, expected) in [
+        (
+            include_str!("../../../examples/stats/overview.yu"),
+            "10.125",
+        ),
+        (
+            include_str!("../../../examples/stats/bootstrap.yu"),
+            "lower: 5.0, upper: 10.5",
+        ),
+        (
+            include_str!("../../../examples/stats/survival.yu"),
+            "just 5.0",
+        ),
+        (
+            include_str!("../../../examples/stats/cross_validation.yu"),
+            "(12, 0.82895",
+        ),
+        (
+            include_str!("../../../examples/stats/time_series.yu"),
+            "df: 3, p_value: 0.54006",
+        ),
+        (
+            include_str!("../../../examples/stats/small_samples.yu"),
+            "p_value: 0.125, statistic: 0.0",
+        ),
+        (
+            include_str!("../../../examples/stats/multivariate.yu"),
+            "[0, 1, 0, 0, 0]",
+        ),
+    ] {
+        let mut out = Vec::new();
+        execute(source, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains(expected), "{text}");
+    }
+}

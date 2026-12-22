@@ -1,0 +1,176 @@
+// Explicit simulation state. Pass result.seed to the next call to continue.
+// Park-Miller minimal standard, modulus 2^31 - 1. For simulation only.
+use std::stats::numeric::*
+use std::stats::*
+
+pub runif(seed: int, n: int) =
+    validate seed n
+    my step (state,values) _ =
+        my s = advance state
+        (s,values+[unit_value s])
+    my (s,values) = (0..<n).fold (seed,[]) step
+    {seed:s, values:values}
+
+my validate(seed: int, n: int) =
+    if seed < 1 or seed > 2147483646: builtin::abort "stats: seed outside 1..2147483646"
+    if n < 0: builtin::abort "stats: negative draw count"
+
+my advance(s: int) = builtin::int_mod(16807*s,2147483647)
+my unit_value(s: int) = 1.0*s/2147483647
+
+// Marsaglia polar method. Discard the second variate, so continuing an
+// odd-sized batch uses exactly the same stream as one large request.
+pub rnorm(seed: int, n: int) =
+    validate seed n
+    my $s = seed
+    my $out: list float = []
+    for _ in 0..<n:
+        for j in 0..<1000:
+            &s = advance $s
+            my x = 2.0*unit_value($s)-1.0
+            &s = advance $s
+            my y = 2.0*unit_value($s)-1.0
+            my r = x*x+y*y
+            if r < 1.0 and r > 0.0:
+                my scale = root: -2.0*ln(r)/r
+                &out = $out+[x*scale]
+                last
+            if j == 999: builtin::abort "stats: polar sampler exhausted"
+    {seed:$s, values:$out}
+
+// Rejection avoids modulo bias when n does not divide the state count.
+my draw(seed: int, n: int) =
+    if n < 1 or n > 2147483646: builtin::abort "stats: invalid population size"
+    my limit = 2147483646-builtin::int_mod(2147483646,n)
+    my $s = advance seed
+    for _ in 0..<1000:
+        if not ($s > limit): last
+        &s = advance $s
+    if $s > limit: builtin::abort "stats: index sampler exhausted"
+    ($s,builtin::int_mod($s-1,n))
+
+pub resample(seed: int, n: int, xs: list float) =
+    validate seed n
+    my size = builtin::length xs
+    my step (state,values) _ =
+        my (s,i) = draw state size
+        (s,values+[xs[i]])
+    my (s,values) = (0..<n).fold (seed,[]) step
+    {seed:s, values:values}
+
+// Draw by inverse CDF. The result type follows the chosen quantile
+// function, e.g. float for qgamma and int for qbinom.
+pub simulate(seed: int, n: int, inverse: float -> 'a) =
+    my u = runif seed n
+    {seed:u.seed, values:u.values.map inverse}
+
+// Partial Fisher-Yates shuffle of indices, without replacement.
+pub sample_indices(seed: int, n: int, size: int) =
+    validate seed n
+    if n > size: builtin::abort "stats: sample larger than population"
+    my $pool = (0..<size).fold [] (\a i -> a+[i])
+    my $state = seed
+    my $out: list int = []
+    for i in 0..<n:
+        my (s,j) = draw $state: size-i
+        &out = $out+[$pool[j]]
+        &pool[j] = $pool[size-i-1]
+        &state = s
+    {seed:$state, values:$out}
+
+pub sample(seed: int, n: int, xs: list float) =
+    my s = sample_indices seed n: builtin::length xs
+    {seed:s.seed, values:gather s.values xs}
+
+pub shuffle seed xs = sample(seed,builtin::length xs,xs)
+
+// Shuffle a balanced vector of fold numbers. Each observation belongs
+// to exactly one test fold. Reuse the assignment across all columns.
+pub fold_ids(seed: int, k: int, n: int) =
+    if k < 2 or k > n: builtin::abort "stats: expected 2 <= folds <= observations"
+    my indices = sample_indices seed n n
+    {seed:indices.seed, values:indices.values.map: \i -> builtin::int_mod(i,k)}
+
+pub bootstrap(seed: int, repetitions: int, f: list float -> float, xs: list float) =
+    validate seed repetitions
+    my n = builtin::length xs
+    if n == 0: builtin::abort "stats: empty sample"
+    my step (s,a) _ =
+        my batch = resample s n xs
+        (batch.seed,a+[f batch.values])
+    my (s,estimates) = (0..<repetitions).fold (seed,[]) step
+    {seed:s, values:estimates}
+
+pub percentile_interval(level: float, estimates: list float) =
+    if not (level > 0.0 and level < 1.0): builtin::abort "stats: need 0 < confidence level < 1"
+    my a = 0.5*(1.0-level)
+    my limits = quantiles [a,1.0-a] estimates
+    {lower:limits[0], upper:limits[1]}
+
+pub jackknife(f: list float -> float, xs: list float) =
+    my n = builtin::length xs
+    if n < 2: builtin::abort "stats: need two observations"
+    my leave_out a i =
+        my keep out j = if j == i: out else: out+[xs[j]]
+        a+[f: (0..<n).fold [] keep]
+    my values = (0..<n).fold [] leave_out
+    my error = root(1.0*(n-1))*psd values
+    {values:values, bias:(n-1)*(mean values - f xs), stderr:error}
+
+// Draw one index per pair. Correlated columns must travel together.
+pub bootstrap_pairs(seed: int, repetitions: int, f,
+    xs: list float, ys: list float) =
+    validate seed repetitions
+    my n = same_length xs ys
+    if n == 0: builtin::abort "stats: empty sample"
+    my step (s,a) _ =
+        my pair (state,x,y) _ =
+            my (next_seed,i) = draw state n
+            (next_seed,x+[xs[i]],y+[ys[i]])
+        my (state,x,y) = (0..<n).fold (s,[],[]) pair
+        (state,a+[f x y])
+    my (s,estimates) = (0..<repetitions).fold (seed,[]) step
+    {seed:s, values:estimates}
+
+pub basic_interval(level: float, estimate: float, estimates: list float) =
+    if not finite estimate: builtin::abort "stats: invalid estimate"
+    my limits = percentile_interval level estimates
+    {lower:estimate+(estimate-limits.upper), upper:estimate+(estimate-limits.lower)}
+
+// Randomized tests for statistics with a null center of zero. Compare
+// absolute magnitudes, count near ties and include the observed allocation.
+my monte_carlo(seed: int, repetitions: int, observed: float, generate) =
+    validate seed repetitions
+    if repetitions == 0: builtin::abort "stats: need a permutation"
+    if not finite observed: builtin::abort "stats: invalid observed statistic"
+    my limit = magnitude(observed)*(1.0-2.0e-14)
+    my step (s,count) _ =
+        my (next_seed,value) = generate s
+        if not finite value: builtin::abort "stats: invalid permutation statistic"
+        (next_seed,if magnitude value < limit: count else: count+1)
+    my (s,count) = (0..<repetitions).fold (seed,0) step
+    {seed:s, statistic:observed, extreme:count, p_value:(1.0+count)/(1+repetitions)}
+
+// Reassign group membership while keeping both original sample sizes.
+pub permutation_test(seed: int, repetitions: int, f,
+    xs: list float, ys: list float) =
+    my m = builtin::length xs
+    my n = builtin::length ys
+    if m == 0 or n == 0: builtin::abort "stats: empty group"
+    my pool = xs+ys
+    my generate s =
+        my batch = shuffle s pool
+        my x = (0..<m).fold [] (\a i -> a+[batch.values[i]])
+        my y = (m..<(m+n)).fold [] (\a i -> a+[batch.values[i]])
+        (batch.seed,f x y)
+    monte_carlo seed repetitions (f xs ys) generate
+
+// Break the pairing under independence, keeping both margins fixed.
+pub permutation_association(seed: int, repetitions: int, f,
+    xs: list float, ys: list float) =
+    my n = same_length xs ys
+    if n == 0: builtin::abort "stats: empty sample"
+    my generate s =
+        my batch = shuffle s ys
+        (batch.seed,f xs batch.values)
+    monte_carlo seed repetitions (f xs ys) generate

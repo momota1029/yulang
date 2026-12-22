@@ -1,0 +1,34 @@
+// Export datasets::airquality with row.names=FALSE. Hold September out.
+// Usage: yulang run examples/stats/airquality.yu -- /path/to/airquality.csv
+use std::stats::*
+use std::stats::table::*
+use std::stats::multivariate::*
+use std::stats::model::*
+use std::stats::report::*
+use std::stats::metrics::*
+
+my name = case args::get():
+    [path] -> path
+    _ -> builtin::abort "expected a path to airquality.csv"
+my path = std::text::path::of_bytes: std::text::str::to_bytes name
+my data = delimited ",": std::io::file::read_text path
+my ozone = numeric_column "Ozone" data
+my sun = numeric_column "Solar.R" data
+my wind = required_column "Wind" data
+my temp = required_column "Temp" data
+my month = required_column "Month" data
+
+// Missingness is applied to all columns at once, including the split key.
+my keep = complete_cases [ozone.present,sun.present]
+my x = select keep: transpose [sun.values,wind,temp]
+my y = select keep ozone.values
+my months = select keep month
+my train = months.map: \m -> m < 9.0
+my test = months.map: \m -> m == 9.0
+my model = lm (select train x) (select train y)
+my truth = select test y
+my forecast = prediction_interval 0.95 model: select test x
+say (builtin::length month,builtin::length model.fitted,builtin::length truth)
+say model.coefficients
+say (rmse truth forecast.estimate,mae truth forecast.estimate)
+say (forecast.estimate[0],forecast.lower[0],forecast.upper[0])

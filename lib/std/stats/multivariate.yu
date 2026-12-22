@@ -1,0 +1,184 @@
+// Row-major observations. Keep column order when fitting and transforming.
+use std::stats::numeric::*
+use std::stats::*
+
+pub transpose(rows: list (list float)) =
+    my (n,p) = dimensions rows
+    my column j = (0..<n).fold [] (\a i -> a+[rows[i][j]])
+    (0..<p).fold matrix_start (\a j -> a+[column j])
+
+my matrix_start: list (list float) = []
+
+my dimensions(rows: list (list float)) =
+    my n = builtin::length rows
+    if n == 0: builtin::abort "stats: empty table"
+    my p = builtin::length rows[0]
+    if p == 0: builtin::abort "stats: no columns"
+    for row in rows:
+        if not (builtin::length row == p): builtin::abort "stats: ragged table"
+        check_values row
+    (n,p)
+
+pub column_means rows = (transpose rows).map mean
+
+pub covariance_matrix rows =
+    my columns = transpose rows
+    my add a x = a+[columns.map: covariance x]
+    columns.fold matrix_start add
+
+pub correlation_matrix rows =
+    my columns = transpose rows
+    my add a x = a+[columns.map: pearson x]
+    columns.fold matrix_start add
+
+pub standardizer rows =
+    my columns = transpose rows
+    my means = columns.map mean
+    my scales = columns.map psd
+    for s in scales:
+        if s == 0.0: builtin::abort "stats: constant predictor"
+    {means:means, scales:scales}
+
+pub standardize fit (rows: list (list float)) =
+    my apply a row =
+        my p = same_length fit.means row
+        check_values row
+        my term out j = out+[(row[j]-fit.means[j])/fit.scales[j]]
+        a+[(0..<p).fold [] term]
+    rows.fold matrix_start apply
+
+// One-sided Jacobi SVD of centered data, with the same rotations applied
+// to the identity below the observations. No covariance matrix is formed.
+pub pca(rows: list (list float)) =
+    my (n,p) = dimensions rows
+    if n < 2 or n < p: builtin::abort "stats: PCA needs at least two rows and rows >= columns"
+    my columns = transpose rows
+    my means = columns.map mean
+    my size a col = a+[maximum: (center col).map magnitude]
+    my scale = positive: maximum: columns.fold [] size
+    my append a j =
+        my col = (center columns[j]).map: \x -> x/scale
+        my eye = (0..<p).fold [] (\v i -> v+[if i == j: 1.0 else: 0.0])
+        a+col+eye
+    my flat = (0..<p).fold [] append
+    my result = orthogonalize n p flat
+    my mass a j =
+        my offset = j*(n+p)
+        my add s i = s+square(result[offset+i])
+        a+[(0..<n).fold 0.0 add]
+    my ss = (0..<p).fold [] mass
+    my ids = order: ss.map: \x -> -x
+    my total = sum ss
+    my ratios = ids.map: \j -> ss[j]/total
+    my variances = ids.map: \j -> scale*(scale*(ss[j]/(n-1)))
+    my axis a j =
+        my offset = j*(n+p)+n
+        my v = (0..<p).fold [] (\out i -> out+[result[offset+i]])
+        a+[v]
+    my axes = ids.fold matrix_start axis
+    {means:means, components:axes, variance:variances, explained_ratio:ratios}
+
+pub project_pca fit (rows: list (list float)) =
+    my apply a row =
+        my p = same_length row fit.means
+        check_values row
+        my values = (0..<p).fold [] (\v i -> v+[row[i]-fit.means[i]])
+        my coord axis = dot (vec values) (vec axis)
+        a+[fit.components.map coord]
+    rows.fold matrix_start apply
+
+my rotation(n: int, a: int, b: int, xs: list float) =
+    my step (xx,xy,yy) i =
+        my x = xs[a+i]
+        my y = xs[b+i]
+        (xx+x*x,xy+x*y,yy+y*y)
+    my (xx,xy,yy) = (0..<n).fold (0.0,0.0,0.0) step
+    // Treat axes below rounding noise as null directions.
+    if xx < 1.0e-28 or yy < 1.0e-28 or not (magnitude xy > 1.0e-14*root(xx*yy)):
+        (1.0,0.0)
+    else:
+        my z = (yy-xx)/(2.0*xy)
+        my sign = if z < 0.0: -1.0 else: 1.0
+        my t = sign/(magnitude z + root(1.0+z*z))
+        my c = 1.0/root(1.0+t*t)
+        (c,t*c)
+
+my orthogonalize(n: int, p: int, flat: list float) =
+    my stride = n+p
+    my $xs = flat
+    for sweep in 0..<64:
+        my $changed = false
+        for j in 1..<p:
+            my b = j*stride
+            for k in 0..<j:
+                my a = k*stride
+                my (c,s) = rotation n a b $xs
+                if s == 0.0: next
+                &changed = true
+                for i in 0..<stride:
+                    my x = $xs[a+i]
+                    my y = $xs[b+i]
+                    &xs[a+i] = c*x-s*y
+                    &xs[b+i] = s*x+c*y
+        if not $changed: last
+        if sweep == 63: builtin::abort "stats: PCA did not converge"
+    $xs
+
+// Lloyd's algorithm with explicit initial centers. Reassign after every
+// update, including the final iteration, so labels match returned centers.
+pub kmeans(limit: int, initial: list (list float), rows: list (list float)) =
+    if limit < 1: builtin::abort "stats: need a positive iteration limit"
+    my (n,p) = dimensions rows
+    my (k,width) = dimensions initial
+    if not (width == p) or k > n: builtin::abort "stats: invalid initial centers"
+    my $centers = initial
+    my $labels = cluster_labels initial rows
+    my $iterations = 0
+    my $converged = false
+    for step in 1..limit:
+        my updated = update_centers k p $labels rows
+        my labels = cluster_labels updated rows
+        &centers = updated
+        &iterations = step
+        if labels == $labels:
+            &converged = true
+            last
+        &labels = labels
+    my term a i = a+distance_squared rows[i] $centers[$labels[i]]
+    my inertia = (0..<n).fold 0.0 term
+    {centers:$centers, labels:$labels, inertia:inertia, converged:$converged, iterations:$iterations}
+
+pub cluster_labels(centers: list (list float), rows: list (list float)) =
+    my (k,p) = dimensions centers
+    my assign row =
+        my width = same_length row centers[0]
+        check_values row
+        my step (index,best) j =
+            my d = distance_squared row centers[j]
+            if d < best: (j,d) else: (index,best)
+        my first = distance_squared row centers[0]
+        my (index,_) = (1..<k).fold (0,first) step
+        index
+    rows.map assign
+
+my distance_squared(x: list float, y: list float) =
+    my term s j = s+square(x[j]-y[j])
+    my d = (0..<builtin::length x).fold 0.0 term
+    if not finite d: builtin::abort "stats: distance overflow"
+    d
+
+my update_centers(k: int, p: int, labels: list int, rows: list (list float)) =
+    my $counts = (0..<k).fold [] (\a _ -> a+[0])
+    my $means = (0..<(p*k)).fold [] (\a _ -> a+[0.0])
+    for i in 0..<builtin::length rows:
+        my g = labels[i]
+        &counts[g] = $counts[g]+1
+        for j in 0..<p:
+            my index = g*p+j
+            my old = $means[index]
+            &means[index] = old+(rows[i][j]-old)/$counts[g]
+    my add a g =
+        if $counts[g] == 0: builtin::abort "stats: empty cluster"
+        my center = (0..<p).fold [] (\v j -> v+[$means[g*p+j]])
+        a+[center]
+    (0..<k).fold matrix_start add

@@ -1,0 +1,219 @@
+// Dense in-memory models with an automatic intercept. Supply one row per
+// observation. predict uses training coordinates even for new observations.
+use std::stats::numeric::*
+use std::stats::*
+use std::stats::metrics::*
+
+pub lm(rows: list (list float), y: list float) =
+    my ones = y.map: \_ -> 1.0
+    weighted_lm ones rows y
+
+pub weighted_lm(weights: list float, rows: list (list float), y: list float) =
+    my n = same_length rows y
+    my count = same_length y weights
+    my (x,origin,scale) = design rows
+    my p = builtin::length scale
+    if not (n > p): builtin::abort "stats: no residual degrees of freedom"
+    check_values y
+    my base = y[0]
+    my append a i =
+        my w = root: positive weights[i]
+        my row = x[i].map: \value -> w*value
+        a+[row+[w*(y[i]-base)]]
+    my r = qr_update(blank p,(0..<n).fold empty_rows append)
+    my beta = solve r
+    my fitted = x.map: \row -> base+score beta row
+    my errors = residuals y fitted
+    my ss = (0..<n).fold 0.0 (\s i -> s+weights[i]*square(errors[i]))
+    my sigma = root: ss/(n-p)
+    my se = standard_errors r origin scale sigma
+    my coefficients = restore beta origin scale base
+    {coefficients:coefficients, stderr:se, df:n-p, sigma:sigma,
+     fitted:fitted, residuals:errors, weights:weights, r:r,
+     beta:beta, origin:origin, scale:scale, base:base}
+
+pub predict fit (rows: list (list float)) =
+    my predict_row row =
+        my x = transform fit.origin fit.scale row
+        fit.base+score fit.beta x
+    rows.map predict_row
+
+pub linear_fit(xs: list float, ys: list float) =
+    my n = same_length xs ys
+    my dx = center xs
+    my dy = center ys
+    my xx = positive: sum: dx.map square
+    my xy = (0..<n).fold 0.0 (\s i -> s+dx[i]*dy[i])
+    my slope = xy/xx
+    {intercept:mean ys - slope*mean xs, slope:slope}
+
+my empty_rows: list (list float) = []
+my zeros n = (0..<n).fold [] (\a _ -> a+[0.0])
+my blank p =
+    my row = zeros: p+1
+    (0..<p).fold empty_rows (\a _ -> a+[row])
+
+// Translate at a training point and bound each column by one before QR.
+// This keeps the rank tolerance independent of units and large offsets.
+my design(rows: list (list float)) =
+    my n = builtin::length rows
+    if n == 0: builtin::abort "stats: empty design"
+    my origin = rows[0]
+    my k = builtin::length origin
+    my $bounds = zeros k
+    for row in rows:
+        my width = same_length row origin
+        check_values row
+        for j in 0..<k:
+            my d = magnitude: row[j]-origin[j]
+            if d > $bounds[j]: &bounds[j] = d
+    for b in $bounds:
+        if not (finite b and b > 0.0): builtin::abort "stats: constant or overflowing predictor"
+    my scale = [1.0]+$bounds
+    my add a row = a+[transform origin scale row]
+    (rows.fold empty_rows add,origin,scale)
+
+our transform(origin: list float, scale: list float, row: list float) =
+    my k = same_length row origin
+    check_values row
+    (0..<k).fold [1.0] (\a j -> a+[(row[j]-origin[j])/scale[j+1]])
+
+my score(beta: list float, x: list float) = dot (vec beta) (vec x)
+
+my solve(r: list (list float)) =
+    my p = builtin::length r
+    my limit = 1.0e-12*r[0][0]
+    my $b = zeros p
+    for k in 0..<p:
+        my i = p-1-k
+        my row = r[i]
+        if not (row[i] > limit): builtin::abort "stats: rank deficient or ill-conditioned design"
+        my rhs = ((i+1)..<p).fold row[p] (\s j -> s-row[j]*$b[j])
+        &b[i] = rhs/row[i]
+    check_values $b
+    $b
+
+my restore(beta: list float, origin: list float, scale: list float, base: float) =
+    my p = builtin::length beta
+    my intercept = (1..<p).fold (base+beta[0]) (\s j -> s-origin[j-1]*(beta[j]/scale[j]))
+    (1..<p).fold [intercept] (\a j -> a+[beta[j]/scale[j]])
+
+// Solve R' u = c. Then u'u gives the unit-variance quadratic form
+// for either a coefficient contrast or a new design row.
+our transposed_solve(r: list (list float), contrast: int -> float) =
+    my p = builtin::length r
+    my $u = zeros p
+    for i in 0..<p:
+        if not (r[i][i] > 0.0): builtin::abort "stats: singular covariance"
+        my rhs = (0..<i).fold (contrast i) (\a h -> a-r[h][i]*$u[h])
+        &u[i] = rhs/r[i][i]
+    $u
+
+our coefficient_vector r (origin: list float) (scale: list float) (j: int) =
+    my c i =
+        if j == i: 1.0/scale[i]
+        else if j == 0: -origin[i-1]/scale[i]
+        else: 0.0
+    transposed_solve r c
+
+my standard_errors(r: list (list float), origin: list float, scale: list float, sigma: float) =
+    my compute j =
+        my u = coefficient_vector r origin scale j
+        sigma*root(sum: u.map square)
+    (0..<builtin::length r).fold [] (\a j -> a+[compute j])
+
+// Unpenalized GLMs with canonical links. The Poisson fit starts at
+// the log mean of the counts, the binary fit at equal odds.
+pub logistic(limit: int, rows: list (list float), labels: list float) =
+    for y in labels:
+        if not (y == 0.0 or y == 1.0): builtin::abort "stats: expected binary labels"
+    irls limit rows labels 0.0 sigmoid logistic_terms
+
+pub poisson_fit(limit: int, rows: list (list float), counts: list int) =
+    my convert k =
+        if k < 0: builtin::abort "stats: negative count"
+        1.0*k
+    my y = counts.map convert
+    my base = ln: positive: mean y
+    irls limit rows y base exponential poisson_terms
+
+// predict returns the linear predictor. Apply the inverse link for means.
+pub predict_probability fit rows = (predict fit rows).map sigmoid
+pub predict_count fit rows = (predict fit rows).map exponential
+
+// Convergence refers to the unshortened change in the linear predictor.
+// An iteration limit returns the last iterate with converged = false.
+my irls limit rows y base inverse_link terms =
+    if limit < 1: builtin::abort "stats: need a positive iteration limit"
+    my n = same_length rows y
+    my (x,origin,scale) = design rows
+    my p = builtin::length scale
+    my system beta =
+        my row a i =
+            my z = base+score beta x[i]
+            my (w,rhs,_) = terms z y[i]
+            my weighted = x[i].map: \v -> v*w
+            a+[weighted+[rhs]]
+        my aug = (0..<n).fold empty_rows row
+        qr_update(blank p,aug)
+    my loss beta =
+        my step s i =
+            my z = base+score beta x[i]
+            my (_,_,value) = terms z y[i]
+            s+value
+        (0..<n).fold 0.0 step
+    my $beta = zeros p
+    my $iterations = 0
+    my $converged = false
+    for iteration in 1..limit:
+        my delta = solve: system $beta
+        my direction = x.map: \row -> magnitude: score delta row
+        my change = maximum direction
+        my accept = change < 1.0e-9
+        my old = loss $beta
+        my $step = if change > 8.0: 8.0/change else: 1.0
+        for attempt in 0..<32:
+            my add a j = a+[$beta[j]+$step*delta[j]]
+            my trial = (0..<p).fold [] add
+            my value = loss trial
+            if finite value and (accept or not (value > old)):
+                &beta = trial
+                last
+            if attempt == 31: builtin::abort "stats: no decreasing GLM step"
+            &step = 0.5*$step
+        &iterations = iteration
+        if accept:
+            &converged = true
+            last
+    my b = $beta
+    my coefficients = restore b origin scale base
+    my fitted = x.map: \row -> inverse_link: base+score b row
+    my se = standard_errors(system b,origin,scale,1.0)
+    {coefficients:coefficients, stderr:se, fitted:fitted, deviance:2.0*loss b,
+     iterations:$iterations, converged:$converged, beta:b, origin:origin, scale:scale, base:base}
+
+// Return the square root of the working weight, weighted residual and
+// half deviance. The binary residual remains accurate when sigmoid rounds to one.
+my logistic_terms(z: float, y: float) =
+    my a = magnitude z
+    my q = exponential: -0.5*a
+    if q == 0.0: builtin::abort "stats: logistic weights underflowed"
+    my w = q/(1.0+q*q)
+    my rhs =
+        if y == 1.0:
+            if z > 0.0: q else: 1.0/q
+        else if z > 0.0: -1.0/q
+        else: -q
+    my extra = if (z < 0.0) == (y == 1.0): a else: 0.0
+    (w,rhs,extra+log1p(q*q))
+
+my poisson_terms(z: float, y: float) =
+    my mu = exponential z
+    my w = positive: root mu
+    my dev =
+        if y == 0.0: mu
+        else:
+            my d = z-ln y
+            if magnitude d < 0.25: y*(expm1 d - d)
+            else: mu-y-y*d
+    (w,(y-mu)/w,dev)

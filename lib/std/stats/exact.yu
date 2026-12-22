@@ -1,0 +1,90 @@
+// Small-sample rank tests. Use integer path counts up to the final ratio.
+use std::stats::numeric::*
+use std::stats::order::*
+
+my ratio(a: int, b: int): float = if a > b: 1.0 else: a/b
+
+// Drop zero differences. Count sign assignments conditional on the
+// observed magnitudes, retaining the multiplicity of equal ranks.
+pub signed_rank_exact(xs: list float, ys: list float) =
+    my n = same_length xs ys
+    if n == 0: builtin::abort "stats: need a pair"
+    my add a i =
+        my d = xs[i]-ys[i]
+        if d == 0.0: a else: a+[d]
+    my ds = (0..<n).fold [] add
+    my weights = twice_ranks: ds.map magnitude
+    my step (plus,minus) i =
+        if ds[i] > 0.0: (plus+weights[i],minus) else: (plus,minus+weights[i])
+    my (positive,negative) = (0..<builtin::length ds).fold (0,0) step
+    my limit = if positive < negative: positive else: negative
+    my $counts = (0..<limit).fold [1] (\a _ -> a+[0])
+    my $total = 1
+    for w in weights:
+        &total = $total*2
+        // Descend so each rank is used at most once.
+        for j in w..limit:
+            my i = limit+w-j
+            &counts[i] = $counts[i]+$counts[i-w]
+    my tail = $counts.fold 0 (\a c -> a+c)
+    {statistic:0.5*limit, p_value:ratio(2*tail,$total)}
+
+// Traverse both samples once in pooled order. Count how many observations
+// of y each x exceeds, and the largest gap between the two empirical CDFs
+// in units of 1/(m*n). Both null distributions below require distinct data.
+my pooled_order(xs: list float, ys: list float) =
+    my m = builtin::length xs
+    my n = builtin::length ys
+    if m == 0 or n == 0: builtin::abort "stats: empty group"
+    my values = xs+ys
+    my ids = order values
+    my $a = 0
+    my $b = 0
+    my $u = 0
+    my $gap = 0
+    for i in 0..<(m+n):
+        if i > 0 and values[ids[i]] == values[ids[i-1]]:
+            builtin::abort "stats: exact two-sample test requires distinct values"
+        if ids[i] < m:
+            &u = $u+$b
+            &a = $a+1
+        else: &b = $b+1
+        my d = $a*n-$b*m
+        if d > $gap: &gap = d
+        if -d > $gap: &gap = -d
+    my (small,large) = if m < n: (m,n) else: (n,m)
+    my choose a i = builtin::int_div(a*(large+i),i)
+    {m:small, n:large, total:(1..small).fold 1 choose, gap:$gap, u:$u}
+
+// Two-sided U tail from the coefficients of the Gaussian binomial
+// product (1-z^(n+i))/(1-z^i). Only terms through the observed tail matter.
+pub mann_whitney_exact xs ys =
+    my state = pooled_order xs ys
+    my opposite = state.m*state.n-state.u
+    my limit = if state.u < opposite: state.u else: opposite
+    my $counts = (0..<limit).fold [1] (\a _ -> a+[0])
+    for i in 1..state.m:
+        for j in i..limit:
+            &counts[j] = $counts[j]+$counts[j-i]
+        my offset = state.n+i
+        for k in offset..limit:
+            my j = limit+offset-k
+            &counts[j] = $counts[j]-$counts[j-offset]
+    my tail = $counts.fold 0 (\a c -> a+c)
+    {statistic:state.u, p_value:ratio(2*tail,state.total)}
+
+// Count lattice paths that stay strictly inside the observed gap.
+// Subtract in integers to keep very small upper tails accurate.
+pub ks_two_sample xs ys =
+    my state = pooled_order xs ys
+    my $paths = (0..<state.m).fold [1] (\a _ -> a+[0])
+    for i in 0..state.n:
+        for j in 0..state.m:
+            my d = i*state.m-j*state.n
+            my count =
+                if not (d < state.gap and -d < state.gap): 0
+                else if j > 0: $paths[j]+$paths[j-1]
+                else: $paths[j]
+            &paths[j] = count
+    my d = ratio(state.gap,state.m*state.n)
+    {statistic:d, p_value:ratio(state.total-$paths[state.m],state.total)}

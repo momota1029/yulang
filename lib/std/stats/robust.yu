@@ -1,0 +1,102 @@
+use std::stats::numeric::*
+use std::stats::*
+
+// Limit extremes at the two type-7 quantiles. The input order is retained.
+pub winsorize(lower: float, upper: float, xs: list float) =
+    if lower > upper: builtin::abort "stats: reversed quantile limits"
+    my q = quantiles [lower,upper] xs
+    xs.map: \x -> if x < q[0]: q[0] else if x > q[1]: q[1] else: x
+
+pub robust_scale xs =
+    my m = median xs
+    my scale = positive: iqr xs
+    xs.map: \x -> (x-m)/scale
+
+pub tukey_outliers(k: float, xs: list float) =
+    my q = quantiles [0.25,0.75] xs
+    my width = positive k * (q[1]-q[0])
+    xs.map: \x -> x < q[0]-width or x > q[1]+width
+
+// Weighted inverse empirical CDF. Zero-weight observations carry no mass,
+// including at the two endpoints.
+pub weighted_quantile(p: float, weights: list float, xs: list float) =
+    my n = same_length xs weights
+    my ids = order xs
+    my ws = normalized_weights weights
+    my threshold = probability p
+    my $state = (0.0,0.0)
+    my $value = 0.0
+    for i in ids:
+        if weights[i] > 0.0:
+            &value = xs[i]
+            &state = accumulate $state ws[i]
+            my (s,c) = $state
+            if p < 1.0 and not (s+c < threshold): last
+    $value
+
+// Theil-Sen pairwise median slope with the joint intercept.
+pub theil_sen(xs: list float, ys: list float) =
+    my n = same_length xs ys
+    check_values xs
+    check_values ys
+    my $slopes: list float = []
+    for i in 0..<n:
+        for j in 0..<i:
+            my dx = xs[i]-xs[j]
+            if not (dx == 0.0):
+                my s = (ys[i]-ys[j])/dx
+                &slopes = $slopes+[s]
+    my slope = median $slopes
+    my residual = (0..<n).fold [] (\a i -> a+[ys[i]-slope*xs[i]])
+    {slope:slope, intercept:median residual}
+
+// Kendall tau-b, counting ties in each margin separately.
+pub kendall(xs: list float, ys: list float) =
+    my n = same_length xs ys
+    check_values xs
+    check_values ys
+    my $a = 0
+    my $b = 0
+    my $balance = 0
+    for i in 0..<n:
+        for j in 0..<i:
+            my dx = xs[i]-xs[j]
+            my dy = ys[i]-ys[j]
+            if not (dx == 0.0): &a = $a+1
+            if not (dy == 0.0): &b = $b+1
+            if not (dx == 0.0 or dy == 0.0):
+                if (dx > 0.0) == (dy > 0.0): &balance = $balance+1
+                else: &balance = $balance-1
+    my norm = positive: root: 1.0*$a*$b
+    $balance/norm
+
+// A callable one-dimensional Gaussian kernel density. Bandwidth is the
+// standard deviation of each kernel in the units of the input column.
+pub kde(bandwidth: float, xs: list float) =
+    my h = positive bandwidth
+    my n = builtin::length xs
+    if n == 0: builtin::abort "stats: empty sample"
+    check_values xs
+    my density x =
+        my add total y = total+exponential(-0.5*square((x-y)/h))
+        0.3989422804014327*xs.fold(0.0,add)/n/h
+    density
+
+pub gini(xs: list float) =
+    my values = normalized_weights: sorted xs
+    my n = builtin::length values
+    my add s i = accumulate s: (2*i+1-n)*values[i]
+    my (s,c) = (0..<n).fold (0.0,0.0) add
+    (s+c)/n
+
+// Natural logarithms. A zero-mass term contributes zero.
+pub entropy ws =
+    my step a p = if p == 0.0: a else: a-p*ln p
+    (normalized_weights ws).fold 0.0 step
+
+pub kl_divergence xs ys =
+    my n = same_length xs ys
+    my p = normalized_weights xs
+    my q = normalized_weights ys
+    my term a i = if p[i] == 0.0: a else: a+p[i]*(ln p[i] - ln q[i])
+    (0..<n).fold 0.0 term

@@ -1,0 +1,11 @@
+// A false flag marks right censoring. Time 2 includes both kinds of observation.
+use std::stats::survival::*
+
+my times = [1,2,2,3,5,5]
+my events = [true,true,false,false,true,true]
+my curve = kaplan_meier times events
+say (curve.times,curve.risk,curve.events)
+say: [0,2,3,5].map: survival_at curve
+say: median_survival curve
+my other = [2,3,3,5,6]
+say: logrank times events other [true,false,true,false,true]

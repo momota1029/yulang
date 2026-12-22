@@ -1,0 +1,28 @@
+// Run at the repository root. Reuse the headerless files from example 21.
+use std::stats::table::*
+use std::stats::model::*
+use std::stats::metrics::*
+use std::stats::multivariate::*
+
+my data name =
+    my path = std::text::path::of_bytes: std::text::str::to_bytes name
+    my text = std::io::file::read_text path
+    my table = delimited ",": "u,v,y,label\n"+text
+    my get key = required_column key table
+    my rows = transpose [get "u",get "v"]
+    {x:rows, y:get "y", labels:get "label"}
+
+my train = data "examples/fit-train.csv"
+my test = data "examples/fit-test.csv"
+
+my model = lm train.x train.y
+my forecast = predict model test.x
+say model.coefficients
+say (rmse test.y forecast, r_squared test.y forecast)
+
+my classifier = logistic 40 train.x train.labels
+if not classifier.converged: builtin::abort "iteration limit reached"
+my probabilities = predict_probability classifier test.x
+say classifier.coefficients
+say: binary_report 0.5 test.labels probabilities
+say (log_loss test.labels probabilities,brier_score test.labels probabilities)

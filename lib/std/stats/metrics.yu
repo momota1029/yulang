@@ -1,0 +1,93 @@
+// Observations first, predictions last. Binary labels are 0.0 and 1.0.
+use std::stats::numeric::*
+use std::stats::*
+
+pub residuals(y: list float, fitted: list float) =
+    my n = same_length y fitted
+    if n == 0: builtin::abort "stats: empty evaluation set"
+    check_values y
+    check_values fitted
+    (0..<n).fold [] (\a i -> a+[y[i]-fitted[i]])
+
+pub mse y fitted = mean: (residuals y fitted).map square
+pub rmse y fitted = rms: residuals y fitted
+pub mae y fitted = mean: (residuals y fitted).map magnitude
+pub median_absolute_error y fitted = median: (residuals y fitted).map magnitude
+pub r_squared y fitted =
+    my scale = positive: psd y
+    1.0-square(rmse(y,fitted)/scale)
+
+pub mape y fitted =
+    my errors = residuals y fitted
+    my step a i =
+        if y[i] == 0.0: builtin::abort "stats: MAPE needs nonzero observations"
+        a+magnitude(errors[i]/y[i])
+    my n = builtin::length errors
+    (0..<n).fold 0.0 step / n
+
+my binary(y: list float, scores: list float) =
+    my n = same_length y scores
+    if n == 0: builtin::abort "stats: empty evaluation set"
+    for label in y:
+        if not (label == 0.0 or label == 1.0): builtin::abort "stats: expected binary labels"
+    check_values scores
+    n
+
+pub confusion(threshold: float, y: list float, scores: list float) =
+    my n = binary y scores
+    if not finite threshold: builtin::abort "stats: invalid threshold"
+    my classify (tn,fp,fn,tp) i =
+        if scores[i] < threshold:
+            if y[i] == 0.0: (tn+1,fp,fn,tp) else: (tn,fp,fn+1,tp)
+        else if y[i] == 0.0: (tn,fp+1,fn,tp)
+        else: (tn,fp,fn,tp+1)
+    my (tn,fp,fn,tp) = (0..<n).fold (0,0,0,0) classify
+    {tn:tn, fp:fp, fn:fn, tp:tp}
+
+my ratio(a: int, b: int) = if b == 0: nil else: just: 1.0*a/b
+
+pub binary_report threshold y scores =
+    my c = confusion threshold y scores
+    my accuracy = 1.0*(c.tp+c.tn)/builtin::length y
+    my precision = ratio c.tp: c.tp+c.fp
+    my recall = ratio c.tp: c.tp+c.fn
+    my specificity = ratio c.tn: c.tn+c.fp
+    my f1 = ratio(2*c.tp,2*c.tp+c.fp+c.fn)
+    {counts:c, accuracy:accuracy, precision:precision, recall:recall, specificity:specificity, f1:f1}
+
+pub brier_score y ps =
+    my n = binary y ps
+    mse y: ps.map probability
+
+// Impossible events have infinite loss. Do not silently clip probabilities.
+pub log_loss y ps =
+    my n = binary y ps
+    my term a i =
+        my p = probability ps[i]
+        if y[i] == 1.0: a-ln p else: a-log1p(-p)
+    (0..<n).fold 0.0 term / n
+
+pub roc_auc y scores =
+    my n = binary y scores
+    my ranks = rank scores
+    my step (m,s) i = if y[i] == 1.0: (m+1,s+ranks[i]) else: (m,s)
+    my (m,s) = (0..<n).fold (0,0.0) step
+    if m == 0 or m == n: builtin::abort "stats: ROC AUC needs both classes"
+    (s-0.5*m*(m+1))/(m*(n-m))
+
+// All equal scores cross the threshold together. Integrate the step
+// precision-recall curve weighted by each increase in recall.
+pub average_precision y scores =
+    my n = binary y scores
+    my ids = order scores
+    my $hits = 0
+    my $last_hits = 0
+    my $area = 0.0
+    for k in 0..<n:
+        my i = n-1-k
+        if y[ids[i]] == 1.0: &hits = $hits+1
+        if i == 0 or not (scores[ids[i]] == scores[ids[i-1]]):
+            &area = $area+1.0*($hits-$last_hits)*$hits/(k+1)
+            &last_hits = $hits
+    if $hits == 0: builtin::abort "stats: average precision needs a positive label"
+    $area/$hits

@@ -1,0 +1,257 @@
+// Parameters first, evaluation point last. d = density, p = lower CDF,
+// s = upper tail, q = quantile. Scales are standard deviations for normal
+// and lognormal, rates are inverse scales for exponential and gamma.
+use std::stats::numeric::*
+use std::stats::special::*
+use std::stats::counts::{
+    *, dbinom, pbinom, sbinom, qbinom, dpois, ppois, spois,
+    qpois, dnbinom, pnbinom, snbinom, qnbinom, dgeom, pgeom, sgeom,
+    qgeom, dhyper, phyper, shyper, qhyper
+}
+pub use dbinom
+pub use pbinom
+pub use sbinom
+pub use qbinom
+pub use dpois
+pub use ppois
+pub use spois
+pub use qpois
+pub use dnbinom
+pub use pnbinom
+pub use snbinom
+pub use qnbinom
+pub use dgeom
+pub use pgeom
+pub use sgeom
+pub use qgeom
+pub use dhyper
+pub use phyper
+pub use shyper
+pub use qhyper
+
+pub dnorm(mu: float, sigma: float, x: float) =
+    my z = location mu sigma x
+    0.3989422804014327*exponential(-0.5*z*z)/sigma
+
+pub pnorm mu sigma x = normal_tail: -location mu sigma x
+pub snorm mu sigma x = normal_tail: location mu sigma x
+pub qnorm(mu: float, sigma: float, p: float) =
+    my s = positive sigma
+    valid_location mu + s*symmetric_quantile(normal_tail,p)
+
+my valid_location(mu: float) =
+    if not finite mu: builtin::abort "stats: invalid location"
+    mu
+
+my observation(x: float) =
+    if not (x == x): builtin::abort "stats: NaN observation"
+
+my location(mu: float, sigma: float, x: float) =
+    observation x
+    my s = positive sigma
+    my dx = x-valid_location mu
+    if finite dx: dx/s else: x/s-mu/s
+
+my normal_tail(z: float) =
+    my (_,q) = gamma_tails 0.5: 0.5*z*z
+    if z < 0.0: 1.0-0.5*q else: 0.5*q
+
+my interior(p: float) =
+    if not (p > 0.0 and p < 1.0): builtin::abort "stats: quantile needs 0 < p < 1"
+    p
+
+// Search in the requested tail. Resolve tiny positive quantiles even
+// when the initial unit interval is far wider than the answer.
+my inverse(below: float -> bool) =
+    my $lo = 0.0
+    my $hi = 1.0
+    for _ in 0..<1024:
+        if not below $hi: last
+        &lo = $hi
+        &hi = 2.0*$hi
+    if not finite $hi: builtin::abort "stats: quantile overflow"
+    for _ in 0..<1080:
+        my mid = $lo+0.5*($hi-$lo)
+        if mid == $lo or mid == $hi: last
+        if below mid: &lo = mid
+        else: &hi = mid
+    $hi
+
+my symmetric_quantile(survival: float -> float, p: float) =
+    my u = interior p
+    if u == 0.5: 0.0
+    else:
+        my target = if u < 0.5: u else: 1.0-u
+        my value = inverse: \x -> survival x > target
+        if u < 0.5: -value else: value
+
+my quantile_positive both p =
+    my u = interior p
+    inverse: \x ->
+        my (lower,upper) = both x
+        if u < 0.5: lower < u else: upper > 1.0-u
+
+pub dt(df: float, x: float) =
+    observation x
+    my a = positive df * 0.5
+    my log_scale = 0.5*ln(df)+log_beta(a,0.5)
+    my ratio = x*x/df
+    my log_ratio = if finite ratio: log1p ratio else: 2.0*ln(magnitude x)-ln df
+    exponential: -log_scale-(a+0.5)*log_ratio
+
+// Use the smaller ratio explicitly, including at the center of the t.
+my ratios(z: float) =
+    my d = 1.0+z
+    if z > 1.0: (1.0-1.0/d,1.0/d)
+    else: (z/d,1.0/d)
+
+pub st(df: float, x: float) =
+    observation x
+    my ratio = x*x/positive df
+    my a = 0.5*df
+    my tail =
+        if finite ratio:
+            my (y,z) = ratios ratio
+            0.5*beta_tails(a,0.5,z,y).0
+        else:
+            // The beta argument can underflow although its power does not.
+            // For tiny z the remaining factor in B_z(a,1/2) is 1 + O(z).
+            my log_z = ln df - 2.0*ln(magnitude x)
+            exponential: a*log_z-ln(df)-log_beta(a,0.5)
+    if x < 0.0: 1.0-tail else: tail
+
+pub pt(df: float, x: float) = st df: -x
+pub qt df p =
+    my nu = positive df
+    symmetric_quantile(st nu,p)
+
+// Gamma(shape, rate). Handle the density at zero by its one-sided limit.
+my endpoint(a: float, unit: float) =
+    if a < 1.0: 1.0/0.0 else if a > 1.0: 0.0 else: unit
+
+pub dgamma(shape: float, rate: float, x: float) =
+    observation x
+    my a = positive shape
+    my r = positive rate
+    if x < 0.0 or not finite x: 0.0
+    else if x == 0.0: endpoint a r
+    else if not finite(r*x): 0.0
+    else if r*x == 0.0: exponential: a*ln(r)+(a-1.0)*ln(x)-log_gamma a
+    else: exponential: gamma_scale(a,r*x)-ln x
+
+my gamma_both a rate x = gamma_tails a: positive rate * x
+pub pgamma a rate x = gamma_both(a,rate,x).0
+pub sgamma a rate x = gamma_both(a,rate,x).1
+pub qgamma a rate p = quantile_positive(gamma_both a rate,p)
+
+pub dchisq(df: float, x: float) = dgamma (df*0.5) 0.5 x
+pub pchisq(df: float, x: float) = pgamma (df*0.5) 0.5 x
+pub schisq(df: float, x: float) = sgamma (df*0.5) 0.5 x
+pub qchisq(df: float, p: float) = qgamma (df*0.5) 0.5 p
+
+pub dbeta(a: float, b: float, x: float) =
+    observation x
+    my norm = log_beta a b
+    if x < 0.0 or x > 1.0: 0.0
+    else if x == 0.0: endpoint a b
+    else if x == 1.0: endpoint b a
+    else: exponential: (a-1.0)*ln(x)+(b-1.0)*log1p(-x)-norm
+
+my beta_both(a: float, b: float, x: float) = beta_tails a b x: 1.0-x
+pub pbeta a b x = beta_both(a,b,x).0
+pub sbeta a b x = beta_both(a,b,x).1
+pub qbeta a b p = quantile_positive(beta_both a b,p)
+
+pub df(d1: float, d2: float, x: float) =
+    observation x
+    my a = 0.5*positive d1
+    my b = 0.5*positive d2
+    if x < 0.0 or not finite x: 0.0
+    else if x == 0.0: endpoint a 1.0
+    else:
+        my z = a/b
+        exponential: a*ln(z)+(a-1.0)*ln(x)-(a+b)*log1p(z*x)-log_beta a b
+
+my f_both(d1: float, d2: float, x: float) =
+    my a = 0.5*positive d1
+    my b = 0.5*positive d2
+    if x < 0.0: (0.0,1.0)
+    else:
+        my (y,z) = ratios: x*(a/b)
+        beta_tails a b y z
+
+pub pf d1 d2 x = f_both(d1,d2,x).0
+pub sf d1 d2 x = f_both(d1,d2,x).1
+pub qf d1 d2 p = quantile_positive(f_both d1 d2,p)
+
+pub dunif(a: float, b: float, x: float) =
+    observation x
+    my w = positive: b-a
+    if x < a or x > b: 0.0 else: 1.0/w
+pub punif(a: float, b: float, x: float) =
+    observation x
+    my w = positive: b-a
+    if x < a: 0.0 else if x > b: 1.0 else: (x-a)/w
+pub sunif(a: float, b: float, x: float) =
+    observation x
+    my w = positive: b-a
+    if x < a: 1.0 else if x > b: 0.0 else: (b-x)/w
+pub qunif(a: float, b: float, p: float) = a+positive(b-a)*probability p
+
+pub dexp(rate: float, x: float) =
+    observation x
+    my r = positive rate
+    if x < 0.0: 0.0 else: r*exponential(-r*x)
+pub pexp(rate: float, x: float) =
+    observation x
+    my r = positive rate
+    if x < 0.0: 0.0 else: -expm1(-r*x)
+pub sexp(rate: float, x: float) =
+    observation x
+    my r = positive rate
+    if x < 0.0: 1.0 else: exponential(-r*x)
+pub qexp rate p = -log1p(-interior p)/positive rate
+
+pub dlnorm(mu: float, sigma: float, x: float) =
+    observation x
+    my s = positive sigma
+    if not (x > 0.0): 0.0 else: dnorm(mu,s,ln x)/x
+pub plnorm(mu: float, sigma: float, x: float) =
+    observation x
+    my s = positive sigma
+    if x < 0.0: 0.0 else: pnorm mu s: ln x
+pub slnorm(mu: float, sigma: float, x: float) =
+    observation x
+    my s = positive sigma
+    if x < 0.0: 1.0 else: snorm mu s: ln x
+pub qlnorm mu sigma p = exponential: qnorm mu sigma p
+
+pub dlogis mu scale x =
+    my z = location mu scale x
+    sigmoid(z)*sigmoid(-z)/scale
+pub plogis mu scale x = sigmoid: location mu scale x
+pub slogis mu scale x = sigmoid: -location mu scale x
+pub qlogis(mu: float, scale: float, p: float) =
+    my u = interior p
+    valid_location mu + positive(scale)*(ln u - log1p(-u))
+
+pub dcauchy mu scale x = dt(1.0,location mu scale x)/scale
+pub pcauchy mu scale x = pt 1.0: location mu scale x
+pub scauchy mu scale x = st 1.0: location mu scale x
+pub qcauchy(mu: float, scale: float, p: float) = valid_location mu + positive(scale)*qt(1.0,p)
+
+my weibull_power(shape: float, scale: float, x: float) =
+    observation x
+    my z = x/positive scale
+    my k = positive shape
+    if z < 0.0: 0.0 else: exponential: k*ln z
+pub dweibull shape scale x =
+    my t = weibull_power shape scale x
+    if x < 0.0 or not finite t: 0.0
+    else if x == 0.0: endpoint shape: 1.0/scale
+    else: shape*exponential((shape-1.0)*ln(x/scale)-t)/scale
+pub pweibull shape scale x = -expm1(-weibull_power shape scale x)
+pub sweibull shape scale x = exponential: -weibull_power shape scale x
+pub qweibull shape scale p =
+    my k = positive shape
+    positive scale * exponential(ln(qexp 1.0 p)/k)

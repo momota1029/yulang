@@ -1,0 +1,251 @@
+// Column summaries. Data comes last for xs | quantile 0.9 and similar uses.
+use std::stats::numeric::*
+use std::stats::order::{
+    *, order, sorted, quantile, quantiles, median, iqr, mad,
+    ecdf, rank, frequencies, modes, histogram
+}
+pub use order
+pub use sorted
+pub use quantile
+pub use quantiles
+pub use median
+pub use iqr
+pub use mad
+pub use ecdf
+pub use rank
+pub use frequencies
+pub use modes
+pub use histogram
+
+pub describe(xs: list float) =
+    my n = sample_size xs
+    my values = sorted xs
+    my q p = quantile_sorted p values
+    my deviation = if n == 1: nil else: just: sd xs
+    {n:n, mean:mean xs, sd:deviation, min:values[0], q1:q 0.25, median:q 0.5, q3:q 0.75, max:values[n-1]}
+
+my sample_size(xs: list float) =
+    my n = builtin::length xs
+    if n == 0: builtin::abort "stats: empty sample"
+    n
+
+// Neumaier summation retains low-order terms even when the next term
+// has a larger magnitude than the running total.
+our accumulate (s,c) (x: float) =
+    my t = s+x
+    my e = if magnitude s > magnitude x: (s-t)+x else: (x-t)+s
+    (t,c+e)
+
+my compensated(xs: list float) =
+    my (s,c) = xs.fold (0.0,0.0) accumulate
+    s+c
+
+// Scale by a power of two only after overflow. The normal path retains
+// subnormals and the compensation for heavily cancelling sums.
+my reduced(xs: list float) =
+    my n = builtin::length xs
+    my $factor = 1.0
+    for _ in 0..<n:
+        if not ($factor < n): last
+        &factor = 2.0*$factor
+    my total = compensated: xs.map: \x -> x/$factor
+    (total,$factor)
+
+pub sum(xs: list float) =
+    check_values xs
+    my total = compensated xs
+    if finite total: total
+    else:
+        my (s,factor) = reduced xs
+        s*factor
+
+pub mean(xs: list float) =
+    my n = sample_size xs
+    check_values xs
+    my total = compensated xs
+    if finite total: total/n
+    else:
+        my (s,factor) = reduced xs
+        (s/n)*factor
+
+pub minimum(xs: list float) =
+    check_values xs
+    my n = sample_size xs
+    xs.fold xs[0] (\a x -> if x < a: x else: a)
+
+pub maximum(xs: list float) =
+    check_values xs
+    my n = sample_size xs
+    xs.fold xs[0] (\a x -> if x > a: x else: a)
+
+pub span xs = maximum xs - minimum xs
+
+// Center relative to the first observation. A small mean increment may
+// round away if it is added to a large common offset before subtraction.
+pub center(xs: list float) =
+    my n = sample_size xs
+    my base = xs[0]
+    my offsets = xs.map: \x -> x-base
+    my ok = offsets.fold true (\valid x -> valid and finite x)
+    if ok:
+        my shift = mean offsets
+        offsets.map: \d -> d-shift
+    else:
+        my m = mean xs
+        xs.map: \x -> x-m
+
+my scaled(xs: list float) =
+    my size = xs.fold 0.0 (\a x -> if magnitude x > a: magnitude x else: a)
+    if size > 4.0e307:
+        my ds = center: xs.map: \x -> x*0.25
+        my zs = ds.map: \x -> x/(size*0.25)
+        (zs,size,sum: zs.map square)
+    else:
+        my ds = center xs
+        my scale = ds.fold 0.0 (\a x -> if magnitude x > a: magnitude x else: a)
+        if scale == 0.0: (ds,scale,0.0)
+        else:
+            my zs = ds.map: \x -> x/scale
+            (zs,scale,sum: zs.map square)
+
+my spread(ddof: int, xs: list float) =
+    my n = builtin::length xs
+    if not (n > ddof): builtin::abort "stats: insufficient observations"
+    my (_,scale,ss) = scaled xs
+    (scale, ss/(n-ddof))
+
+pub variance xs =
+    my (s,v) = spread 1 xs
+    s*(s*v)
+
+pub pvariance xs =
+    my (s,v) = spread 0 xs
+    s*(s*v)
+
+pub sd xs =
+    my (s,v) = spread 1 xs
+    s*root v
+
+pub psd xs =
+    my (s,v) = spread 0 xs
+    s*root v
+
+pub sem xs = sd xs / root(1.0*builtin::length xs)
+
+pub zscore(xs: list float) =
+    my (zs,_,ss) = scaled xs
+    if ss == 0.0: builtin::abort "stats: constant sample"
+    my s = root: ss/builtin::length xs
+    zs.map: \x -> x/s
+
+pub skewness xs =
+    my zs = zscore xs
+    mean: zs.map: \z -> z*z*z
+
+pub kurtosis xs =
+    my zs = zscore xs
+    my fourth = mean: zs.map: \z -> square: z*z
+    fourth-3.0
+
+pub geometric_mean(xs: list float) =
+    exponential: mean: xs.map: \x -> ln: positive x
+
+pub harmonic_mean(xs: list float) =
+    my scale = positive: minimum xs
+    my ratios = xs.map: \x -> scale/x
+    scale/mean ratios
+
+pub rms(xs: list float) =
+    my s = maximum: xs.map magnitude
+    if s == 0.0: 0.0
+    else:
+        my squares = xs.map: \x -> square: x/s
+        s*root(mean squares)
+
+our normalized_weights(ws: list float) =
+    for w in ws:
+        if w < 0.0: builtin::abort "stats: negative weight"
+    my scale = positive: maximum ws
+    my ratios = ws.map: \w -> w/scale
+    my total = sum ratios
+    ratios.map: \w -> w/total
+
+my products(xs: list float, ys: list float) =
+    my n = same_length xs ys
+    my step a i = accumulate a: xs[i]*ys[i]
+    my (s,c) = (0..<n).fold (0.0,0.0) step
+    s+c
+
+pub weighted_mean ws xs =
+    check_values xs
+    products(normalized_weights ws, xs)
+
+pub weighted_pvariance ws xs =
+    my n = same_length ws xs
+    check_values xs
+    my weights = normalized_weights ws
+    // Even centering and scaling must ignore zero-weight outliers.
+    my add (mass,values) i =
+        if weights[i] == 0.0: (mass,values)
+        else: (mass+[weights[i]],values+[xs[i]])
+    my (w,values) = (0..<n).fold ([],[]) add
+    my (zs,scale,_) = scaled values
+    my m = products w zs
+    my v = products w: zs.map: \z -> square: z-m
+    scale*(scale*v)
+
+pub trimmed_mean(p: float, xs: list float) =
+    if not finite p or p < 0.0 or not (p < 0.5): builtin::abort "stats: trim outside [0,0.5)"
+    my n = sample_size xs
+    my values = sorted xs
+    my keep acc i = if i+1 > p*n and n-i > p*n: acc+[values[i]] else: acc
+    mean: (0..<n).fold [] keep
+
+pub covariance xs ys =
+    my n = same_length xs ys
+    if n < 2: builtin::abort "stats: need two pairs"
+    cov_scaled xs ys: n-1
+
+pub pcovariance xs ys =
+    my n = same_length xs ys
+    cov_scaled xs ys n
+
+my cov_scaled xs ys denom =
+    my (a,s,_) = scaled xs
+    my (b,t,_) = scaled ys
+    my c = products a b / denom
+    if (s > t) == (magnitude c < 1.0): (c*s)*t else: (c*t)*s
+
+pub pearson xs ys =
+    my n = same_length xs ys
+    my r = products(zscore xs,zscore ys) / n
+    if r > 1.0: 1.0 else if r < -1.0: -1.0 else: r
+
+pub spearman xs ys = pearson(rank xs, rank ys)
+
+// The same indices can align matrix rows, labels and responses. Repeated
+// indices are meaningful for resampling. Do not alter the source column.
+pub gather(ids: list int, xs: list 'a) =
+    my n = builtin::length xs
+    for i in ids:
+        if i < 0 or not (i < n): builtin::abort "stats: row index out of bounds"
+    ids.map: \i -> xs[i]
+
+pub select(keep: list bool, xs: list 'a) =
+    my n = same_length keep xs
+    my add a i = if keep[i]: a+[i] else: a
+    my ids = (0..<n).fold [] add
+    ids.map: \i -> xs[i]
+
+pub complete_pairs(left: list bool, right: list bool, xs: list float, ys: list float) =
+    my n = same_length xs ys
+    my l = same_length left xs
+    my r = same_length right ys
+    my add (a,b) i = if left[i] and right[i]: (a+[xs[i]],b+[ys[i]]) else: (a,b)
+    my (x,y) = (0..<n).fold ([],[]) add
+    {x:x, y:y}
+
+pub fill_missing(value: float, present: list bool, xs: list float) =
+    my n = same_length present xs
+    my add a i = a+[if present[i]: xs[i] else: value]
+    (0..<n).fold [] add

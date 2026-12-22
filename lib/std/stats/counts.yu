@@ -1,0 +1,159 @@
+use std::stats::numeric::*
+use std::stats::special::*
+
+// Discrete distributions. The upper tail is P(X > k).
+pub dbinom(n: int, p: float, k: int) =
+    my u = binomial_parameters n p
+    if k < 0 or k > n: 0.0
+    else if u == 0.0: point k 0
+    else if u == 1.0: point k n
+    else: exponential: log_choose n k + k*ln(u)+(n-k)*log1p(-u)
+
+my point k x = if k == x: 1.0 else: 0.0
+my binomial_parameters(n: int, p: float) =
+    if n < 0: builtin::abort "stats: negative trial count"
+    probability p
+
+our log_choose(n: int, k: int) =
+    if k == 0 or k == n: 0.0
+    else: -ln(1.0+n)-log_beta(1.0+k,1.0+(n-k))
+
+my binomial(n: int, p: float, k: int) =
+    my u = binomial_parameters n p
+    if k < 0: (0.0,1.0)
+    else if not (k < n): (1.0,0.0)
+    else: beta_tails(1.0*(n-k),1.0+k,1.0-u,u)
+
+pub pbinom n p k = binomial(n,p,k).0
+pub sbinom n p k = binomial(n,p,k).1
+pub qbinom n p u = count_quantile(binomial n p,u)
+
+// Smallest supported count with CDF >= u. Allow roundoff at an exact
+// jump, relative to the smaller tail. Integers above 2^53 are not exact
+// when converted to binary64 for the incomplete gamma and beta.
+my count_quantile both u =
+    if not (u > 0.0 and u < 1.0): builtin::abort "stats: quantile needs 0 < p < 1"
+    my below k =
+        my (p,q) = both k
+        if u < 0.5: p < u*(1.0-5.0e-14)
+        else: q > (1.0-u)*(1.0+5.0e-14)
+    my $low = -1
+    my $high = 1
+    for _ in 0..<54:
+        if not below $high: last
+        &low = $high
+        &high = $high*2
+    if $high > 9007199254740992: builtin::abort "stats: count quantile too large"
+    for _ in 0..<54:
+        if $low+1 == $high: last
+        my mid = builtin::int_div($low+$high,2)
+        if below mid: &low = mid
+        else: &high = mid
+    $high
+
+my poisson_rate(lambda: float) =
+    if lambda < 0.0 or not finite lambda: builtin::abort "stats: invalid Poisson rate"
+    lambda
+
+pub dpois(lambda: float, k: int) =
+    my r = poisson_rate lambda
+    if k < 0: 0.0
+    else if r == 0.0: point k 0
+    else if k == 0: exponential: -r
+    else: exponential: gamma_scale(1.0*k,r)-ln(1.0*k)
+
+my poisson(lambda: float, k: int) =
+    my r = poisson_rate lambda
+    if k < 0: (0.0,1.0)
+    else:
+        my (q,p) = gamma_tails (1.0+k) r
+        (p,q)
+
+pub ppois rate k = poisson(rate,k).0
+pub spois rate k = poisson(rate,k).1
+pub qpois rate u = count_quantile(poisson rate,u)
+
+// Count failures before reaching size successes, including zero.
+pub dnbinom(size: float, p: float, k: int) =
+    my r = positive size
+    my u = positive: probability p
+    if k < 0: 0.0
+    else if u == 1.0: point k 0
+    else:
+        my factor = -ln(r+k)-log_beta(r,1.0+k)
+        exponential: factor+r*ln(u)+k*log1p(-u)
+
+my negative_binomial(size: float, p: float, k: int) =
+    my r = positive size
+    my u = positive: probability p
+    if k < 0: (0.0,1.0)
+    else: beta_tails(r,1.0+k,u,1.0-u)
+
+pub pnbinom size p k = negative_binomial(size,p,k).0
+pub snbinom size p k = negative_binomial(size,p,k).1
+pub qnbinom size p u = count_quantile(negative_binomial size p,u)
+pub dgeom p k = dnbinom 1.0 p k
+pub pgeom p k = pnbinom 1.0 p k
+pub sgeom p k = snbinom 1.0 p k
+pub qgeom p u = qnbinom 1.0 p u
+
+// m successes and n failures in a population, draws without replacement.
+our support(m: int, n: int, draws: int) =
+    if m < 0 or n < 0 or draws < 0 or draws > m+n:
+        builtin::abort "stats: invalid hypergeometric population or draw count"
+    (if draws > n: draws-n else: 0, if draws < m: draws else: m)
+
+pub dhyper m n draws k =
+    my (lo,hi) = support m n draws
+    if k < lo or k > hi: 0.0
+    else:
+        my mass = log_choose m k + log_choose(n,draws-k) - log_choose(m+n,draws)
+        exponential mass
+
+// Normalize the recurrence at a mode to avoid large factorials. The
+// same probability vector also serves the two-sided Fisher test.
+our hyper_masses m n draws =
+    my (lo,hi) = support m n draws
+    my mode = builtin::int_div((draws+1)*(m+1),m+n+2)
+    my $mass = (lo..hi).fold [] (\a _ -> a+[1.0])
+    for i in 0..<(mode-lo):
+        my k = mode-i
+        my ratio = 1.0*k*(n-draws+k)/((m-k+1)*(draws-k+1))
+        &mass[k-lo-1] = $mass[k-lo]*ratio
+    for k in mode..<hi:
+        my ratio = 1.0*(m-k)*(draws-k)/((k+1)*(n-draws+k+1))
+        &mass[k+1-lo] = $mass[k-lo]*ratio
+    my total = $mass.fold 0.0 (\a w -> a+w)
+    (lo,$mass.map: \w -> w/total)
+
+my hyper m n draws k =
+    my (lo,hi) = support m n draws
+    if k < lo: (0.0,1.0)
+    else if not (k < hi): (1.0,0.0)
+    else:
+        my (_,ws) = hyper_masses m n draws
+        my step (a,b) i = if i+lo > k: (a,b+ws[i]) else: (a+ws[i],b)
+        my (p,q) = (0..<builtin::length ws).fold (0.0,0.0) step
+        // Sum the smaller tail directly and complement only the larger one.
+        if p < q: (p,1.0-p) else: (1.0-q,q)
+
+pub phyper m n draws k = hyper(m,n,draws,k).0
+pub shyper m n draws k = hyper(m,n,draws,k).1
+pub qhyper m n draws p =
+    my (lo,ws) = hyper_masses m n draws
+    if not (p > 0.0 and p < 1.0): builtin::abort "stats: quantile needs 0 < p < 1"
+    my size = builtin::length ws
+    my $pos = lo
+    my $total = 0.0
+    if p < 0.5:
+        for w in ws:
+            &total = $total+w
+            if not ($total < p*(1.0-5.0e-14)): last
+            &pos = $pos+1
+    else:
+        &pos = lo+size-1
+        for i in 0..<size:
+            &total = $total+ws[size-i-1]
+            if $total > (1.0-p)*(1.0+5.0e-14): last
+            &pos = $pos-1
+    $pos

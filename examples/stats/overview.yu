@@ -1,0 +1,24 @@
+// Eight observations collected at two sites. Keep the sites in input order.
+use std::stats::*
+use std::stats::table::*
+use std::stats::group::*
+use std::stats::infer::*
+use std::stats::adjust::*
+
+my text = "site,before,after\nA,10,8\nB,8,7\nA,12,NA\nB,9,9\nA,11,9\nB,7,5\nA,14,10\nB,10,9\n"
+my table = delimited "," text
+my site = column "site" table
+my baseline = required_column "before" table
+my followup = numeric_column "after" table
+say: baseline | describe
+say: baseline | summarize_by median site
+
+// Exclude the same row on both sides. A measured zero would be retained.
+my before = baseline | select followup.present
+my after = followup.values | select followup.present
+my change = paired_t before after
+say (builtin::length before,change.estimate,change.p_value)
+say: t_interval 0.95 change
+
+// A separate family of p-values, returned in the supplied order.
+say: [0.01,0.2,0.03,0.02,0.01] | benjamini_hochberg
