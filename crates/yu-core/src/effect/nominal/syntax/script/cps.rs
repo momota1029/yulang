@@ -1,6 +1,6 @@
 //! Direct source execution and the smaller graph used by the comparison tool.
 //! No execution or result inspection takes place during lowering.
-use super::super::modules::{At, Link};
+use super::super::modules::Link;
 use super::super::{
     acts, branch::condition, children, expressions, identifier, one, plain_identifier, tokens,
 };
@@ -131,6 +131,7 @@ pub(super) struct Source<'a> {
     bundled: &'a super::text::Modules,
     items: Option<&'a [Node]>,
     linked: Option<&'a Link>,
+    prebound: &'a dyn Fn(&str) -> bool,
 }
 
 impl<'a> Source<'a> {
@@ -138,11 +139,13 @@ impl<'a> Source<'a> {
         items: Option<&'a [Node]>,
         link: Option<&'a Link>,
         bundled: &'a super::text::Modules,
+        prebound: &'a dyn Fn(&str) -> bool,
     ) -> Self {
         Self {
             bundled,
             items,
             linked: link.filter(|l| l.nested_scopes()),
+            prebound,
         }
     }
 }
@@ -161,7 +164,11 @@ impl Target<'_> {
             Self::Compare(out) | Self::Execute(out) => {
                 // Both strict paths keep the same single-source boundary
                 // and receive no host capability.
-                let strict = Source::new(None, None, source.bundled);
+                let strict = Source {
+                    items: None,
+                    linked: None,
+                    ..source
+                };
                 *out = Some(Program::compile(lib, root, strict, &facts, None));
                 compare
             }

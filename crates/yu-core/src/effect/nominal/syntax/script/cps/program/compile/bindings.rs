@@ -410,7 +410,7 @@ impl<'a> Compiler<'a> {
         self.member_bodies(root, &aliases, linked)?;
         let mut fixed = 0;
         for (i, item) in items.into_iter().enumerate() {
-            self.at = linked.map(|link| link.at(i));
+            self.namespace = linked.map(|link| (link, Some(i)));
             match item {
                 Item::Inactive => (),
                 Item::State(slot, name, body, ty) => {
@@ -474,7 +474,7 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
-        self.at = None;
+        self.namespace = None;
         Ok(())
     }
 

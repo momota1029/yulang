@@ -234,7 +234,7 @@ impl Compiler<'_> {
     // for bare reads. A qualified path uses the declaration's own scope.
     fn module_value(
         &mut self,
-        at: At<'_>,
+        (link, position): (&Link, Option<usize>),
         head: &Node,
         tails: &[Node],
     ) -> Check<Option<(Src, usize)>> {
@@ -250,12 +250,16 @@ impl Compiler<'_> {
             if matches!(name, "true" | "false") || self.names.contains_key(name) {
                 return Ok(None);
             }
-            let Some(key) = at.lookup(name, head)? else {
+            let prebound = position.is_none() && (self.prebound)(name);
+            let Some(key) = link.value_key(position, name, head, prebound)? else {
                 return Ok(None);
             };
             key
-        } else if name != "builtin" && at.has_module(name) {
-            path = at.path(head, &tails[..n])?;
+        } else if name != "builtin"
+            && let Some(scope) = link.path_scope(position, head)
+            && scope.has_module(name)
+        {
+            path = scope.path(head, &tails[..n])?;
             &path
         } else {
             return Ok(None);
@@ -296,8 +300,8 @@ impl Compiler<'_> {
             let x = self.expr(&one(head, K::OperatorChain)?, d + 1)?;
             return self.tails(dst, x, tails, d);
         }
-        if let Some(at) = self.at
-            && let Some((value, consumed)) = self.module_value(at, head, tails)?
+        if let Some(namespace) = self.namespace
+            && let Some((value, consumed)) = self.module_value(namespace, head, tails)?
         {
             return self.named_tails(dst, value, &tails[consumed..], d);
         }

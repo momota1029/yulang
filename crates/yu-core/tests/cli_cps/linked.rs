@@ -248,6 +248,17 @@ say (g.levels,g.sizes,g.mean.values)"#,
 }
 
 #[test]
+fn a_default_method_resolves_functions_in_the_declaring_header() {
+    let out = statistics_output(
+        r#"use std::stats::methods::*
+my mean xs = 9.0
+my xs = [2,3,4]
+say (mean xs,xs.mean,xs.median)"#,
+    );
+    assert_eq!(out, "(9.0, 3.0, 3.0)\n");
+}
+
+#[test]
 fn a_module_named_args_is_resolved_before_an_implicit_host() {
     let source = r#"mod args:
     pub get() = ["local"]

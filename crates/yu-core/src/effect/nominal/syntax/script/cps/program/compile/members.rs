@@ -1,7 +1,7 @@
 //! §4.4 and §6.4. Use the declaration selected at a source occurrence.
 //! A method entry takes the receiver first. A keyed projection still
 //! takes a second, strict argument even when the body never uses it.
-use super::super::super::{Link, Selection};
+use super::super::super::Selection;
 use super::*;
 use crate::effect::nominal::syntax::script::attached::DebugPlan;
 use bindings::{Definition, Param};
@@ -215,10 +215,18 @@ impl<'a> Compiler<'a> {
         }
         let mut pending = Vec::new();
         for body in bodies {
-            if self.members.entries.contains_key(body)
-                || !operators.contains(body)
-                    && body.ancestors().last().as_ref() != Some(root)
-                    && !(linked.is_some() && facts.companions.contains_key(body))
+            if self.members.entries.contains_key(body) {
+                continue;
+            }
+            // A companion inherits a declaration position. A role default
+            // or impl uses the header scope retained by the linker.
+            let namespace = linked.and_then(|l| {
+                let position = facts.companions.get(body).copied();
+                l.path_scope(position, body).map(|_| (l, position))
+            });
+            if namespace.is_none()
+                && !operators.contains(body)
+                && body.ancestors().last().as_ref() != Some(root)
             {
                 continue;
             }
@@ -246,7 +254,7 @@ impl<'a> Compiler<'a> {
             };
             let id = self.reserve(&params);
             self.members.entries.insert(body.clone(), id);
-            pending.push((id, params, body, ty));
+            pending.push((id, params, body, ty, namespace));
         }
         for (key, body) in &facts.equal_tags {
             let Some(&tag) = self.labels.get(key) else {
@@ -268,11 +276,11 @@ impl<'a> Compiler<'a> {
         }
         self.bind_dictionaries()?;
         self.bind_entry_aliases(aliases);
-        for (id, params, body, ty) in pending {
-            self.at = linked.and_then(|l| facts.companions.get(body).map(|&i| l.at(i)));
+        for (id, params, body, ty, namespace) in pending {
+            self.namespace = namespace;
             self.function(id, &params, body, None, ty, 0)?;
         }
-        self.at = None;
+        self.namespace = None;
         Ok(())
     }
 
