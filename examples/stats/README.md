@@ -3,7 +3,8 @@
 `std::stats` は数値列から集計・検定・予測までを Yulang で書いたライブラリ。
 ライブラリは CLI と Playground に同梱される。Python や R は
 [参照値と比較する検査](../../tools/stats/compare.py)や実データの準備にだけ使う。
-[統合検査の再現手順](../../notes/verification/2026-12-22-statistics-integration.md)に参照環境と照合範囲をまとめた。
+参照環境と照合範囲は[初回の統合検査](../../notes/verification/2026-12-22-statistics-integration.md)と
+[統計モデル・表データ・YuMark の検査](../../notes/verification/2026-12-22-statistics-models.md)を参照。
 
 ```yulang
 use std::stats::*
@@ -41,12 +42,16 @@ say: fit.prediction_interval 0.95 [[5]]
 ```
 
 統計量は数値列、推定は行列、予測は推定結果、指標は観測値をドットの左に置く。
-通常のリストからは元の関数を直接呼ぶ。以下は[既定メソッドの一覧](../../lib/std/stats/methods.yu)からの抜粋。
+各メソッドは元の関数を呼ぶ。以下は[既定メソッドの一覧](../../lib/std/stats/methods.yu)からの抜粋。
 関数を引数に渡す場合は `mean` などの定義元も開く。
+[回帰の標準誤差](regression.md)の `hc3_table`、[同時刻の生存イベント](cox.md)の `coxph_breslow`、
+[階層クラスタリング](clustering.md)の `hclust_ward` のように、計算法を関数名で選べる。
 
 | role | 呼び出し例 |
 | --- | --- |
 | `Statistics` | `xs.sd`、`xs.weighted_mean w`、`xs.pearson ys`、`xs.summarize_by median keys` |
+| `WeightedStatistics` | `xs.weighted_variance w`、`xs.frequency_variance counts` |
+| `CovarianceAnalysis` | `rows.weighted_correlation_matrix w`、`rows.frequency_covariance_matrix counts` |
 | `DataSelection` | `table.numeric_column_at 0`、`rows.select mask`、`xs.gather ids`、`keys.counts` |
 | `TimeSeries` | `xs.diff 1`、`xs.acf 3`、`xs.rolling 5 median`、`xs.ar_fit 2` |
 | `Resampling` | `xs.shuffle seed`、`xs.bootstrap seed 500 median` |
@@ -55,7 +60,9 @@ say: fit.prediction_interval 0.95 [[5]]
 | `FittedModel` | `fit.predict rows`、`fit.predict_probability rows`、`fit.project_pca rows` |
 | `DistributionFitting`、`InformationCriteria` | `xs.fit_gamma`、`model.aicc`、`[a.aic,b.aic].akaike_weights` |
 | `TableOperations`、`ModelFrames` | `table.model_frame 0 [1] [2]`、`sample.fit_frame lm` |
+| `TableOperations`、`PairwiseStatistics` | `table.numeric_columns_at [0,1,3]`、`cols.pairwise_spearman` |
 | `ModelReports` | `fit.as_estimates`、`fit.as_fitted y` |
+| `RegressionDiagnostics` | `fit.hc3_table 0.95 rows`、`fit.hc3_vcov rows` |
 | `LabelResponses` | `table.label_frame 0 [1] [2]`、`sample.fit_labels (multinomial_logit 100)` |
 | `CountResponses` | `table.trial_frame 0 1 [2] []`、`table.exposure_frame 0 1 [2] []` |
 | `GeneralizedRegression`、`RobustRegression` | `rows.binomial_glm 60 hits totals`、`rows.quantile_fit 80 0.5 y` |
