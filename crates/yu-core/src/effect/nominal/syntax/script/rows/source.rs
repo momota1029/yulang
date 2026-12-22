@@ -1962,11 +1962,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let node = self
                     .d
                     .methods
-                    .iter()
-                    .any(|((owner, key), f)| {
-                        self.d.shapes.contains_key(owner)
-                            && Some(key.as_str()) == op.method()
-                            && f.visible_at(right.first_node())
+                    .named(op.method()?)
+                    .any(|(owner, f)| {
+                        self.d.shapes.contains_key(owner) && f.visible_at(right.first_node())
                     })
                     .then(|| right.first_node().clone());
                 let order_site = (node.is_none() && matches!(op, Infix::Less | Infix::Greater))

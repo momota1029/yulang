@@ -44,7 +44,7 @@ impl Prelude {
             render_code: None,
             shapes: HashMap::new(),
             attached: attached::Catalog::default(),
-            methods: HashMap::new(),
+            methods: bindings::Methods::default(),
             bundled: Default::default(),
             casts: Default::default(),
             depth: 0,
@@ -137,7 +137,7 @@ impl Prelude {
 struct Prefix {
     globals: Env,
     catalog: effects::Catalog,
-    methods: HashMap<(String, String), Rc<bindings::Definition>>,
+    methods: bindings::Methods,
     bundled: text::Modules,
     display: rustc_hash::FxHashSet<Node>,
     junction: Option<junction::Family>,
@@ -236,10 +236,13 @@ fn standard_prefix_is_reused_without_caller_state() {
         assert!(Rc::ptr_eq(&def(&first, name), &def(&second, name)));
     }
     second.globals.names.clear();
-    second.methods.clear();
+    second.methods = Default::default();
     let third = p.script_driver(|_| false).unwrap();
     assert_eq!(first.globals.names.len(), third.globals.names.len());
-    assert_eq!(first.methods.len(), third.methods.len());
+    assert_eq!(
+        first.methods.values().count(),
+        third.methods.values().count()
+    );
     assert!(third.cells.is_empty());
     let other = p.clone();
     let local = other.script_driver(|_| false).unwrap();

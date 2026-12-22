@@ -1410,7 +1410,7 @@ struct Driver<'a> {
     evidence: Option<Rc<rows::Evidence>>,
     shapes: HashMap<String, Rc<attached::Shape>>,
     attached: attached::Catalog,
-    methods: HashMap<(String, String), Rc<bindings::Definition>>,
+    methods: bindings::Methods,
     bundled: text::Modules,
     casts: Rc<Casts>,
     depth: usize,

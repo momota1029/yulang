@@ -20,7 +20,7 @@ impl Driver<'_> {
         let mut members: Vec<_> = self
             .methods
             .iter()
-            .filter(|((ty, _), _)| ty == owner)
+            .filter(|((ty, _), _)| *ty == owner)
             .collect();
         members.sort_by_key(|(_, f)| f.body.text_range().start());
         for ((_, name), f) in members {

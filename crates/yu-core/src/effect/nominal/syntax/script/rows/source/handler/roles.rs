@@ -114,7 +114,7 @@ fn uncontested(d: &Driver<'_>, name: &str) -> bool {
         && !d.attached.fold_method(name)
         && d.fold_default(name).is_none()
         && d.attached.arithmetic(name).is_none()
-        && !d.methods.keys().any(|(_, method)| method == name)
+        && d.methods.named(name).next().is_none()
         && !d
             .interfaces
             .as_ref()

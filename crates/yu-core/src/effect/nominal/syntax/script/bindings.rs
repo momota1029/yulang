@@ -2,6 +2,8 @@ use super::super::{binders, children};
 use super::*;
 
 mod dependencies;
+mod methods;
+pub(super) use methods::Methods;
 mod local;
 pub(super) mod with_scope;
 pub(super) use local::{Group, local_name};
@@ -553,11 +555,7 @@ impl Driver<'_> {
         let Data::Function(f) = def else {
             return Err(unsupported(binding));
         };
-        if self
-            .methods
-            .insert((name.to_string(), method.clone()), f)
-            .is_some()
-        {
+        if !self.methods.insert(name, &method, f) {
             return Err(error(binding, Cause::Duplicate(method)));
         }
         Ok(())

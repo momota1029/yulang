@@ -1152,7 +1152,7 @@ pub(super) fn resolve(
         projected |= positions.len() < count;
         for call in std::mem::take(&mut g.pending_infix) {
             if let Some(owner) = solved.declared_owner(call.left)
-                && let Some(method) = d.methods.get(&(owner.into(), call.op.method()?.into()))
+                && let Some(method) = d.methods.get(owner, call.op.method()?)
                 && method.visible_at(&call.node)
             {
                 let method = schedule.reference(g, locals, call.owner, method, None)?;
@@ -1287,7 +1287,7 @@ pub(super) fn resolve(
                 continue;
             }
             if let Some(owner) = solved.declared_owner(dot.value)
-                && let Some(method) = d.methods.get(&(owner.into(), name.clone()))
+                && let Some(method) = d.methods.get(owner, name)
                 && method.visible_at(&dot.node)
                 && (d.bundled.defining_scope(owner, &dot.node) || schedule.scheme(method).is_some())
             {
@@ -1331,12 +1331,11 @@ pub(super) fn resolve(
             }
             // A field wins above. A nominal override still needs its
             // own receiver before we can use the default method.
-            if !d.methods.iter().any(|((owner, key), f)| {
+            if !d.methods.named(name).any(|(owner, f)| {
                 !owner.is_empty()
                     && !matches!(owner.as_str(), "str" | "list" | "result" | "opt")
                     && (!d.bundled.has_structure(owner)
                         || solved.declared_owner(dot.value) == Some(owner))
-                    && key == name
                     && f.visible_at(&dot.node)
             }) && !d.attached.has(name)
             {
@@ -1358,14 +1357,10 @@ pub(super) fn resolve(
                     && d.shapes.contains_key(owner)
                     && d.bundled.defining_scope(owner, &dot.node)
                     && (name == "show"
-                        || (d
-                            .methods
-                            .get(&(String::new(), name.clone()))
-                            .is_some_and(|f| {
-                                d.bundled.in_console(&f.body) && f.inferred.get().is_some()
-                            })
-                            && solved.declared_field(dot.value, "show").is_none()
-                            && !d.methods.contains_key(&(owner.into(), "show".into()))
+                        || (d.methods.get("", name).is_some_and(|f| {
+                            d.bundled.in_console(&f.body) && f.inferred.get().is_some()
+                        }) && solved.declared_field(dot.value, "show").is_none()
+                            && d.methods.get(owner, "show").is_none()
                             && !d.attached.has("show")))
                 {
                     // There is no standard Display of a named record.
@@ -1384,7 +1379,7 @@ pub(super) fn resolve(
                     projected = true;
                     continue;
                 }
-                if let Some(f) = d.methods.get(&(String::new(), name.clone()))
+                if let Some(f) = d.methods.get("", name)
                     && let Some(scheme) = f.inferred.get()
                 {
                     let method = scheme.instantiate(g);
@@ -1671,10 +1666,9 @@ fn value_method(d: &Driver<'_>, name: &str, site: &Node) -> bool {
 // already represented by the cached library interface. Their presence
 // must not change the constraints on an unrelated abstract receiver.
 fn ordinary_method(d: &Driver<'_>, name: &str, site: &Node) -> bool {
-    d.methods.iter().any(|((owner, key), f)| {
+    d.methods.named(name).any(|(owner, f)| {
         !matches!(owner.as_str(), "str" | "list" | "result" | "opt")
             && (d.interfaces.is_none() || text::opaque(owner).is_none())
-            && key == name
             && f.visible_at(site)
     })
 }

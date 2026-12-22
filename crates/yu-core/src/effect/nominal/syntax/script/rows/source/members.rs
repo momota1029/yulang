@@ -277,7 +277,7 @@ fn complete(
     {
         names.extend(methods.methods.keys().map(String::as_str));
     }
-    for ((ty, name), method) in &d.methods {
+    for ((ty, name), method) in d.methods.iter() {
         if (ty.is_empty() || Some(ty.as_str()) == owner) && method.visible_at(site) {
             names.insert(name.as_str());
         }

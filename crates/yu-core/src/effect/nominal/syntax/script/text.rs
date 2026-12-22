@@ -252,7 +252,7 @@ impl Driver<'_> {
     fn interface_methods(&self, owner: &str) -> HashMap<String, Option<Arc<Scheme>>> {
         self.methods
             .iter()
-            .filter(|((ty, _), _)| ty == owner)
+            .filter(|((ty, _), _)| *ty == owner)
             .map(|((_, name), f)| (name.clone(), f.inferred.get().cloned()))
             .collect()
     }
@@ -510,7 +510,7 @@ impl Driver<'_> {
     ) -> Check<Option<Rc<bindings::Definition>>> {
         if value.is_reference() {
             self.load_module(STRINGS, Module::Strings)?;
-            return Ok(self.methods.get(&(STR_REF.into(), key.into())).cloned());
+            return Ok(self.methods.get(STR_REF, key).cloned());
         }
         if !matches!(
             value,
@@ -519,7 +519,7 @@ impl Driver<'_> {
             return Ok(None);
         }
         self.load_module(STRINGS, Module::Strings)?;
-        Ok(self.methods.get(&("str".into(), key.into())).cloned())
+        Ok(self.methods.get("str", key).cloned())
     }
 
     pub(super) fn resolve_primitive(&self, name: &str, site: &Node) -> Option<Primitive> {

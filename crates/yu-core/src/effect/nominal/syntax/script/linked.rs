@@ -296,7 +296,7 @@ impl Driver<'_> {
             .iter()
             .filter(|((owner, _), f)| {
                 (owner.is_empty() && f.inferred.get().is_none())
-                    || (self.shapes.contains_key(owner) && !self.bundled.has_structure(owner))
+                    || (self.shapes.contains_key(*owner) && !self.bundled.has_structure(owner))
             })
             .map(|(_, f)| f.clone())
             .collect();

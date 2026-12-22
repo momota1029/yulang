@@ -119,6 +119,23 @@ twice 4
 }
 
 #[test]
+fn same_name_candidates_keep_their_receivers_and_field_priority() {
+    let src = r#"struct increment {value:int} with:
+    our x.add y = x.value+y
+struct decrement {value:int} with:
+    our x.add y = x.value-y
+struct row {add:str}
+say ((increment {value:4})+3,(decrement {value:4})+3,(row {add:"field"}).add,4+3)"#;
+    let (script, _) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    let mut output = Vec::new();
+    script.run(&mut output, 30).unwrap();
+    assert_eq!(output, b"(7, 1, field, 7)\n");
+}
+
+#[test]
 fn visible_declared_fields_can_be_selected_before_the_probe() {
     let lib = Prelude::standard().unwrap();
     let source = r#"struct point {abscissa:int, ordinate:int}
