@@ -112,4 +112,14 @@ theorem literal_iff (sources uses : List Kind) (elem : Common.Ty → Prop) (a : 
     refine ⟨lower sources,(lower_le sources _).mp ?_,hi,ok⟩
     simp [allows]
 
+/-- Reopen the head inferred from earlier producers as a lower bound.
+Later producers can still widen it. A fixed head also has a consumer
+constraint, which stays in `uses` throughout. -/
+theorem reopen (seen more uses : List Kind) (elem : Common.Ty → Prop) (k : Kind) (a : Common.Ty) :
+    Solution (seen ++ more) uses elem k a ↔ Solution (lower seen :: more) uses elem k a := by
+  have heads : (∀ s ∈ seen ++ more, allows s k = true) ↔
+      (∀ s ∈ lower seen :: more, allows s k = true) := by
+    rw [List.forall_mem_append, List.forall_mem_cons, lower_le]
+  exact and_congr_left' heads
+
 end Yulang.ArrayVariance

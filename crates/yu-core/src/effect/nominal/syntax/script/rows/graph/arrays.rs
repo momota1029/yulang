@@ -213,7 +213,10 @@ impl Graph {
                 }
             }
         }
+        // A literal contributes a lower bound. Reopening its head
+        // during handler routing must not manufacture an array demand.
         let mut required = self.containers.clone();
+        required.retain(|_, k| *k != Container::Literal);
         for &source in &self.sequence_consumers {
             if required.entry(source).or_insert(Container::List).numeric() {
                 return false;
@@ -229,7 +232,12 @@ impl Graph {
                     if need.accepts(old) {
                         continue;
                     }
-                    if self.containers.contains_key(&a) || !old.accepts(need) {
+                    if self
+                        .containers
+                        .get(&a)
+                        .is_some_and(|k| *k != Container::Literal)
+                        || !old.accepts(need)
+                    {
                         return false;
                     }
                 }
@@ -254,7 +262,9 @@ impl Graph {
         while let Some(a) = todo.pop() {
             let src = resolved[&a];
             for &b in after.get(&a).into_iter().flatten() {
-                if let Some(&required) = self.containers.get(&b) {
+                if let Some(&required) = self.containers.get(&b)
+                    && required != Container::Literal
+                {
                     if !required.accepts(src) {
                         return false;
                     }
@@ -278,11 +288,60 @@ impl Graph {
             }
         }
         for (a, need) in required {
+            self.ports[a].array_required = need == Container::Array;
             if !need.accepts(*resolved.entry(a).or_insert(need)) {
                 return false;
             }
         }
         self.containers = resolved;
         true
+    }
+}
+
+#[test]
+fn only_a_consumer_can_require_the_array_head() {
+    use Container::{Array, List, Literal};
+    // All directed graphs on three distinct positions. Enumerate
+    // concrete solutions independently of the two worklists.
+    let edges = [(0, 1), (1, 0), (0, 2), (2, 0), (1, 2), (2, 1)];
+    for seeds in 0..64 {
+        let kinds = [0, 1, 2]
+            .map(|i| [None, Some(Array), Some(List), Some(Literal)][(seeds >> (2 * i)) & 3]);
+        for mask in 0..64 {
+            let links: Vec<_> = edges
+                .iter()
+                .enumerate()
+                .filter_map(|(bit, &pair)| (mask & (1 << bit) != 0).then_some(pair))
+                .collect();
+            let mut g = Graph::default();
+            for kind in kinds {
+                let id = g.port();
+                if let Some(k) = kind {
+                    g.containers.insert(id, k);
+                }
+            }
+            let solutions: Vec<_> = (0..8)
+                .filter(|&bits| {
+                    let head = |i: usize| if bits & (1 << i) == 0 { Array } else { List };
+                    kinds.iter().enumerate().all(|(i, &k)| match k {
+                        None | Some(Literal) => true,
+                        Some(expected) => expected == head(i),
+                    }) && links
+                        .iter()
+                        .all(|&(i, j)| head(i) == Array || head(j) == List)
+                })
+                .collect();
+            assert_eq!(
+                g.resolve_families(links),
+                !solutions.is_empty(),
+                "{kinds:?} {mask}"
+            );
+            if !solutions.is_empty() {
+                for i in 0..3 {
+                    let forced = solutions.iter().all(|&bits| bits & (1 << i) == 0);
+                    assert_eq!(g.ports[i].array_required, forced, "{kinds:?} {mask} {i}");
+                }
+            }
+        }
     }
 }

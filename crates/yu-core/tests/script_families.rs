@@ -134,6 +134,18 @@ finish 2"#;
 }
 
 #[test]
+fn a_resumed_result_can_widen_the_literal_head() {
+    let source = r#"act box 'a:
+    our pass: 'a -> 'a
+my h(a:[box _] list int) = catch a:
+    box::pass xs,k -> k(xs + [2])
+my once n = box::pass [n]
+h(once 1)"#;
+    assert_eq!(run(source).0, ["[1, 2]"]);
+    assert!(compile(&source.replace("list int", "array int")).is_err());
+}
+
+#[test]
 fn list_layout_and_invariance_reach_the_original_builder() {
     let src = include_str!("../../../examples/playground/list-ports.yu")
         .replace("act batch:", "act batch 'a:")

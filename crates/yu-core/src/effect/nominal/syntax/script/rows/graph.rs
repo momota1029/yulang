@@ -88,6 +88,9 @@ struct Port {
     // A Div output is a producer even before its dictionary is known.
     dividing: bool,
     list_pin: bool,
+    // True only for a constructor upper bound. An array producer
+    // alone cannot fix the interface of an enclosing literal's row.
+    array_required: bool,
     lower: Bound,
     upper: Option<Bound>,
     before: Predecessors,

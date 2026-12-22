@@ -40,7 +40,11 @@ enum Shape {
         actions: Box<[Id]>,
         called: bool,
     },
-    List(Id, Container),
+    List {
+        center: Id,
+        kind: Container,
+        fixed: bool,
+    },
     Variant(Head, Id),
     Product(Product<Id>, BTreeSet<Field>, BTreeSet<Field>),
 }
@@ -76,7 +80,13 @@ impl Ports {
                 }
             } else if let Some(&center) = g.lists.get(&i) {
                 pending.push(center);
-                Shape::List(center, g.family(i))
+                let kind = g.family(i);
+                let fixed = kind.head() != Container::Array || g.ports[i].array_required;
+                Shape::List {
+                    center,
+                    kind,
+                    fixed,
+                }
             } else if let Some((head, item)) = g.variants.get(&i) {
                 pending.push(*item);
                 Shape::Variant(head.clone(), *item)
@@ -405,7 +415,7 @@ impl Captures {
             // equation. Never install two heads on the same port.
             let compatible = match shape {
                 Shape::Arrow { .. } => g.is_arrow(target),
-                Shape::List(_, kind) => {
+                Shape::List { kind, .. } => {
                     g.lists.contains_key(&target) && g.family(target).join(*kind).is_some()
                 }
                 Shape::Variant(head, _) => g
@@ -439,18 +449,22 @@ impl Captures {
                         g.add_action(a.input, row);
                     }
                 }
-                Shape::List(center, kind) => {
+                Shape::List {
+                    center,
+                    kind,
+                    fixed,
+                } => {
                     let item = g.lists.get(&target).copied().unwrap_or_else(|| g.port());
                     g.lists.insert(target, item);
                     g.list_sites.insert(target, true);
                     if instance.lists.contains_key(id) {
-                        // §4b.1, ArrayVariance.literal_iff. At an invariant
-                        // element, a nested literal contributes only a lower
-                        // bound. A fixed row type also supplies the reverse
-                        // edge, even if another binding was opened first.
-                        let row = g.sequence(item, true, *kind);
+                        // ArrayVariance.reopen. Restore the producer's lower
+                        // bound. Only a fixed row also supplies the reverse
+                        // edge, independent of the order of the uses.
+                        let head = if *fixed { kind.head() } else { *kind };
+                        let row = g.sequence(item, true, head);
                         g.flow(row, target);
-                        if *kind != Container::Literal {
+                        if *fixed {
                             g.flow(target, row);
                         }
                     } else {

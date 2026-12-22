@@ -361,6 +361,18 @@ if flag 0: a true + b "B" else: 0"#;
 }
 
 #[test]
+fn empty_rows_contribute_an_array_lower_bound_to_the_shared_element() {
+    for rows in ["[[]]", "[[], [1]]", "[[1], []]"] {
+        let source = format!("my r={rows}\nmy alias=r\nmy f(x:list (list int))=x\nf alias\nr");
+        assert_eq!(run(&source), [rows, rows]);
+        let a = "my a:array (array int)=r";
+        let b = "my b:list (list int)=r";
+        conflict(&format!("my r={rows}\n{a}\n{b}"));
+        conflict(&format!("my r={rows}\n{b}\n{a}"));
+    }
+}
+
+#[test]
 fn nested_literal_keeps_one_open_element_across_bindings() {
     let src = "my r=[[3,6]]\nmy alias=r\nmy f (x:list (list float))=x\nf alias\nr";
     assert_eq!(run(src), ["[[3.0, 6.0]]", "[[3.0, 6.0]]"]);
