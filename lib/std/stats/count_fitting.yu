@@ -10,7 +10,7 @@ use std::stats::group::*
 use std::stats::infer::{*, validate_trials}
 use std::stats::laws::*
 use std::stats::numeric::*
-use std::stats::special::{*, psi_gap}
+use std::stats::special::{*, psi_gap, trigamma_gap}
 
 pub struct count_fit {
     family:str, names:list str, parameters:list float, trials_per_draw:opt int,
@@ -122,6 +122,30 @@ my gap_difference(r: float, x: float) =
     else if r < 12.0: psi_gap r - psi_gap(r+x)
     else: (x/r)/(r+x)*(0.5+slope r x)
 
+// Derivatives of the NB2 log likelihood with respect to size at
+// fixed mean. Keep the observed information in differences of gaps.
+our nb_size_score(r: float, mu: float, x: float) =
+    gap_difference(r,x)-log_gap_at(r+mu,r+x,x-mu)
+
+my curvature_gap(r: float, x: float) =
+    if x == 0.0: 0.0
+    else if r < 12.0: trigamma_gap(r)/r-trigamma_gap(r+x)/(r+x)
+    else:
+        // Divided difference of trigamma(r)-1/r in w=1/r.
+        my w = 1.0/r
+        my v = 1.0/(r+x)
+        my coeffs = [7.0/6.0,0.0,-691.0/2730.0,0.0,5.0/66.0,0.0,-1.0/30.0,0.0,
+                      1.0/42.0,0.0,-1.0/30.0,0.0,1.0/6.0,0.5,0.0]
+        my $a = 0.0
+        my $d = 0.0
+        for c in coeffs:
+            &a = c+w*$a
+            &d = $a+v*$d
+        (x/r)/(r+x)*$d
+
+our nb_size_information(r: float, mu: float, x: float) =
+    curvature_gap(r,x)-square((x-mu)/(r+mu))/(r+x)
+
 // At large size, compute 2*(r+mu)^2 times the score. Its leading
 // contribution is sum(x-(x-mu)^2), already known from integer moments.
 // Evaluate just the remaining terms with |d| <= 1/8.
@@ -135,7 +159,7 @@ my remainder(mu: float, r: float, x: float) =
 
 my size_score(xs: list float, mu: float, limit: float, excess: float, r: float) =
     if r < 12.0 or r < limit:
-        my at x = gap_difference(r,x)-log_gap_at(r+mu,r+x,x-mu)
+        my at x = nb_size_score r mu x
         sum: xs.map at
     else: sum(xs.map (remainder mu r))-excess
 

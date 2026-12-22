@@ -2963,6 +2963,12 @@ run_cmd do
 #print axioms Yulang.Statistics.Splines.naturalContinuation
 #print axioms Yulang.Statistics.Splines.derivativeMatch
 #print axioms Yulang.Statistics.Splines.polyCoordinate
+#print axioms Yulang.Statistics.NbRegression.scoreGap
+#print axioms Yulang.Statistics.NbRegression.informationGap
+#print axioms Yulang.Statistics.NbRegression.reciprocalDifference
+#print axioms Yulang.Statistics.NbRegression.powersDifference
+#print axioms Yulang.Statistics.NbRegression.poissonTerm
+#print axioms Yulang.Statistics.NbRegression.estimatedParameter
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

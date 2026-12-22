@@ -207,3 +207,138 @@ my test = {test.tolist()}
             rtol=1e-8,
             atol=5e-10,
         )
+
+
+def profiled_counts(suite):
+    """Joint score, not iteration of a conditional GLM. Check observed curvature."""
+    for counts, exposure, x in [
+        (
+            [0, 3, 0, 7, 3, 1, 0, 9, 3, 17, 19, 2],
+            [1, 2, 1, 1, 3, 1, 2, 1, 2, 1, 2, 3],
+            np.arange(12)[:, None],
+        ),
+        ([0, 3, 0, 7, 3, 1, 0, 9, 3, 17, 19, 2], [1] * 12, np.arange(12)[:, None]),
+        ([3, 4, 1, 5, 6, 2, 3, 8], [1] * 8, np.empty((8, 0))),
+    ]:
+        y = np.array(counts)
+        a = np.column_stack([np.ones(len(y)), x])
+
+        def joint(par, exposure=exposure, a=a, y=y):
+            r = np.exp(par[-1])
+            mu = exposure * np.exp(a @ par[:-1])
+            d = special.digamma(y + r) - special.digamma(r) - np.log1p(mu / r) + (mu - y) / (mu + r)
+            return np.r_[a.T @ ((y - mu) / (1 + mu / r)), d.sum() * r * (1 + r)]
+
+        guess = np.r_[np.log(np.sum(y) / np.sum(exposure)), np.zeros(x.shape[1]), 0.0]
+        solution = optimize.root(joint, guess, tol=1e-11)
+        assert solution.success, solution.message
+        np.testing.assert_allclose(joint(solution.x), 0, atol=2e-10)
+        beta, r = solution.x[:-1], np.exp(solution.x[-1])
+        mu = exposure * np.exp(a @ beta)
+        information = (
+            special.polygamma(1, r)
+            - special.polygamma(1, r + y)
+            - 1 / r
+            + 1 / (r + mu)
+            + (mu - y) / (r + mu) ** 2
+        ).sum()
+        cov = np.linalg.inv((a.T * (mu / (1 + mu / r))) @ a)
+        ll = stats.nbinom.logpmf(y, r, r / (r + mu)).sum()
+        k = len(beta) + 1
+        call = "glm_nb_exposure 80 exposure x y" if max(exposure) > 1 else "glm_nb 80 x y"
+        suite.run(
+            MODULES,
+            f"""
+my x = {x.tolist()}
+my y = {counts}
+my exposure = {exposure}
+my m = {call}
+""",
+            [
+                ("m.coefficients", beta),
+                ("m.fitted", mu),
+                ("m.log_likelihood", ll),
+                ("m.size", r),
+                ("m.size_stderr", 1 / np.sqrt(information)),
+                ("m.vcov", cov),
+                ("m.stderr", np.sqrt(cov.diagonal())),
+                ("aic m", 2 * k - 2 * ll),
+                ("bic m", k * np.log(len(y)) - 2 * ll),
+                ("m.predict x", mu / exposure),
+                ("m.predict_exposure exposure x", mu),
+                ("(fitted_pairs m).residuals", y - mu),
+            ],
+            rtol=5e-8,
+            atol=3e-10,
+        )
+
+
+def r_profiled_counts(suite):
+    y = [0, 3, 0, 7, 3, 1, 0, 9, 3, 17, 19, 2]
+    exposure = [1, 2, 1, 1, 3, 1, 2, 1, 2, 1, 2, 3]
+    result = suite.r_values(
+        [
+            f"""local({{
+x=0:11
+y=c({",".join(map(str, y))})
+e=c({",".join(map(str, exposure))})
+m=MASS::glm.nb(y~x+offset(log(e)),control=glm.control(maxit=100,epsilon=1e-12))
+stopifnot(m$converged)
+r=m$theta
+mu=fitted(m)
+info=sum(trigamma(r)-trigamma(r+y)-1/r+1/(r+mu)+(mu-y)/(r+mu)^2)
+c(coef(m),summary(m)$coefficients[,2],logLik(m),r,1/sqrt(info),AIC(m),BIC(m),mu)
+}})"""
+        ]
+    )
+    suite.run(
+        MODULES,
+        f"""
+my x = {np.arange(12)[:, None].tolist()}
+my y = {y}
+my m = glm_nb_offset 80 {np.log(exposure).tolist()} x y
+""",
+        [
+            ("m.coefficients", result[0:2]),
+            ("m.stderr", result[2:4]),
+            ("m.log_likelihood", result[4]),
+            ("m.size", result[5]),
+            ("m.size_stderr", result[6]),
+            ("aic m", result[7]),
+            ("bic m", result[8]),
+            ("m.fitted", result[9:]),
+        ],
+        rtol=2e-7,
+        atol=3e-9,
+    )
+
+
+def statsmodels_profiled_counts(suite):
+    import statsmodels.api as sm
+
+    rng = np.random.default_rng(213)
+    x = rng.normal(size=(49, 2))
+    design = sm.add_constant(x)
+    exposure = rng.uniform(0.3, 3.0, size=len(x))
+    mu = exposure * np.exp(design @ [0.7, -0.35, 0.45])
+    y = rng.negative_binomial(0.8, 0.8 / (0.8 + mu))
+    fit = sm.NegativeBinomial(y, design, exposure=exposure).fit(method="newton", disp=0, tol=1e-12)
+    assert fit.mle_retvals["converged"]
+    suite.run(
+        MODULES,
+        f"""
+my x = {x.tolist()}
+my y = {y.tolist()}
+my m = glm_nb_exposure 100 {exposure.tolist()} x y
+""",
+        [
+            ("m.coefficients", fit.params[:-1]),
+            ("m.size", 1 / fit.params[-1]),
+            ("m.fitted", fit.predict()),
+            ("m.log_likelihood", fit.llf),
+            ("aic m", fit.aic),
+            ("bic m", fit.bic),
+        ],
+        rtol=2e-8,
+        atol=1e-9,
+    )

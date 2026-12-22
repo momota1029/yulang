@@ -1,6 +1,7 @@
 // Fisher scoring with the scaled QR solver used by logistic and poisson_fit.
 // Links are selected by the fitting function. Strings only label reports.
 use std::stats::*
+use std::stats::count_fitting::{*, nb_size_score, nb_size_information}
 use std::stats::counts::{*, binomial_log_mass, poisson_log_mass, nb_log_mass}
 use std::stats::dist::*
 use std::stats::estimates::*
@@ -269,6 +270,121 @@ pub negative_binomial_offset limit size offset rows xs =
 
 pub negative_binomial_fit limit size rows xs =
     negative_binomial_offset limit size (zero_offset xs) rows xs
+
+pub negative_binomial_exposure limit size (exposure: list float) rows xs =
+    my offsets = exposure.map: \e -> ln: positive e
+    negative_binomial_offset limit size offsets rows xs
+
+// With a fitted size, the conditional GLM still supplies the coefficients,
+// diagnostics and prediction operations. Count one more parameter for AIC.
+pub struct nb_model {glm:glm_model, size:float, size_stderr:float, profile_steps:int} with:
+    impl Predictor:
+        pub m.predict_one row = m.glm.predict_one row
+    impl CoefficientModel:
+        pub m.coefficient_count = builtin::length m.glm.coefficients
+        pub m.coefficient_value i = m.glm.coefficients[i]
+        pub m.coefficient_error i = m.glm.stderr[i]
+    impl FittedValues:
+        pub m.fitted_count = m.glm.n
+        pub m.observed_value i = m.glm.observed[i]
+        pub m.fitted_value i = m.glm.fitted[i]
+    impl LikelihoodFit:
+        pub m.sample_count = m.glm.n
+        pub m.parameter_count = m.glm.n-m.glm.df+1
+        pub m.maximized_loglik = m.glm.log_likelihood
+    pub m.predict rows = predict_rows m.glm rows
+    pub m.predict_link rows = predict_link m.glm rows
+    pub m.predict_offset offsets rows = predict_offset offsets m.glm rows
+    pub m.predict_exposure exposure rows = predict_exposure exposure m.glm rows
+    pub m.mean_interval level rows = glm_interval level m.glm rows
+    pub m.offset_interval level offsets rows = offset_interval level offsets m.glm rows
+    pub m.vcov = glm_vcov m.glm
+    pub m.glm_table level = glm_inference level m.glm
+    pub m.coefficients = m.glm.coefficients
+    pub m.stderr = m.glm.stderr
+    pub m.fitted = m.glm.fitted
+    pub m.log_likelihood = m.glm.log_likelihood
+    pub m.summary =
+        {size:m.size, size_stderr:m.size_stderr, coefficients:m.glm.coefficients,
+         stderr:m.glm.stderr, log_likelihood:m.glm.log_likelihood, profile_steps:m.profile_steps}
+
+my require_convergence fit =
+    if not fit.converged: builtin::abort "stats: negative binomial scoring did not converge"
+
+// Search in alpha = 1/size. At alpha=0, minus the profile score
+// is half the sum of y-(y-mu)^2 from the Poisson fit. Refit the mean
+// at every trial size. Illinois regula falsi halves a stationary end.
+my profile_size limit rows offset base (y: list float) =
+    my n = builtin::length y
+    my system terms =
+        my fit = fisher_scoring limit rows offset base terms
+        require_convergence fit
+        fit.linear.map exponential
+    my initial i z = poisson_terms z y[i]
+    my mu = system initial
+    my excess a i = a+[square(y[i]-mu[i])-y[i]]
+    my delta = sum: (0..<n).fold [] excess
+    if not (delta > 0.0): builtin::abort "stats: no excess variation above the Poisson fit"
+    my score alpha =
+        my r = positive: 1.0/alpha
+        my terms i z = negative_terms r y[i] z
+        my means = system terms
+        my step a i = a+[r*(r*nb_size_score(r,means[i],y[i]))]
+        my value = sum: (0..<n).fold [] step
+        if not finite value: builtin::abort "stats: nonfinite size score"
+        value
+    my $lo = 0.0
+    my $hi = positive: delta/sum(mu.map square)
+    my $left = -0.5*delta
+    my $right = score $hi
+    my $steps = 1
+    for _ in 0..<limit:
+        if not ($right < 0.0): last
+        &lo = $hi
+        &left = $right
+        &hi = 2.0*$hi
+        &right = score $hi
+        &steps = $steps+1
+    if $right < 0.0: builtin::abort "stats: cannot bracket negative binomial regression size"
+    my $side = 0
+    for _ in 0..<limit:
+        if $hi-$lo < 1.0e-11*$hi or $right == 0.0: last
+        my a = $lo+($hi-$lo)*(-$left/($right-$left))
+        if a == $lo or a == $hi:
+            if a == $lo: &hi = $lo
+            last
+        my value = score a
+        &steps = $steps+1
+        if value < 0.0:
+            &left = value
+            &lo = a
+            if $side == 1: &right = 0.5*$right
+            &side = 1
+        else:
+            &right = value
+            &hi = a
+            if $side == 2: &left = 0.5*$left
+            &side = 2
+    if $hi-$lo > 1.0e-10*$hi and not ($right == 0.0):
+        builtin::abort "stats: negative binomial size did not converge"
+    (positive(1.0/$hi),$steps)
+
+pub glm_nb_offset limit offset rows xs =
+    my y = count_values xs
+    my base = start_rate offset y
+    my (r,steps) = profile_size limit rows offset base y
+    my fit = negative_binomial_offset limit r offset rows xs
+    ready fit
+    my term a i = a+[nb_size_information(r,fit.fitted[i],y[i])]
+    my info = sum: (0..<fit.n).fold [] term
+    my se = positive: 1.0/root(positive info)
+    nb_model {glm:fit, size:r, size_stderr:se, profile_steps:steps}
+
+pub glm_nb limit rows xs = glm_nb_offset limit (zero_offset xs) rows xs
+
+pub glm_nb_exposure limit (exposure: list float) rows xs =
+    my offsets = exposure.map: \e -> ln: positive e
+    glm_nb_offset limit offsets rows xs
 
 // Positive responses, log link. Inference uses Pearson dispersion.
 // The maximized log likelihood separately profiles the shape parameter.

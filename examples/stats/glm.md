@@ -64,3 +64,32 @@ say: m.quasi_table 0.95
   区間を計算して平均の尺度へ戻す。`link_stderr` はリンク尺度。将来の観測値のばらつきは含めない。
 - 正の連続量の `log_likelihood` は係数を固定して形状を最尤推定し、AIC などで
   1 パラメータを追加する。R の `glm` の分散の代入法とは異なるので、標準誤差と尤度を別々に照合する。
+
+## ばらつきも推定する負の二項回帰
+
+R の `MASS::glm.nb` に対応する `glm_nb limit rows counts` では、分散を μ + μ²/k とし、
+回帰係数と同時にサイズ `k` を推定する。`glm_nb_offset` と `glm_nb_exposure` は
+それぞれ対数オフセットと正の曝露量を `limit` の後に取る。既知の `k` を使う場合の
+`negative_binomial_exposure limit k exposure rows counts` も同じ規約である。
+
+```yulang
+use std::stats::methods::*
+
+my rows = [[0],[1],[2],[3],[4],[5],[6],[7],[8],[9],[10],[11]]
+my y = [0,3,0,7,3,1,0,9,3,17,19,2]
+my e = [1,2,1,1,3,1,2,1,2,1,2,3]
+my m = rows.glm_nb_exposure 60 e y
+say (m.size, m.size_stderr)
+say: m.predict_exposure [1,2] [[5],[5]]
+say (m.aic, (rows.poisson_exposure 60 e y).aic)
+```
+
+- `nb_model` は `size`、`size_stderr`、プロファイル計算の回数 `profile_steps` と、
+  推定したサイズを固定した `glm` を保持する。係数表、予測と 4 種の共通 role が使える。
+  AIC・BIC ではサイズも 1 パラメータに数えるので、`m.aic` を使う。
+- `size` は R の θ、statsmodels の NB2 では 1/α。`size_stderr` は最終的な平均を固定し、
+  サイズについての対数尤度の観測情報量から求める。係数の標準誤差はサイズを固定した
+  Fisher 情報量から求め、両者の共分散は推定しない。
+- ポアソン回帰から出発して 1/k の区間を探索し、各候補で平均を推定し直す。
+  ポアソン当てはめで Σ((y − μ)² − y) が正の場合を対象とする。境界や反復失敗では停止する。
+  反復上限は各 Fisher scoring、区間の拡張、区間内の探索にそれぞれ適用する。

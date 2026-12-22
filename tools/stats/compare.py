@@ -36,7 +36,14 @@ from check_distributions import (
 from check_effects import comparisons, effects, intervals
 from check_features import features, grouped
 from check_fitting import continuous_fits, precise_fits, r_fits
-from check_glm import glm_checks, r_glm, statsmodels_glm
+from check_glm import (
+    glm_checks,
+    profiled_counts,
+    r_glm,
+    r_profiled_counts,
+    statsmodels_glm,
+    statsmodels_profiled_counts,
+)
 from check_gof import empirical, ks_grid
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
 from check_iv import instrument_models, linearmodels_iv
@@ -114,6 +121,7 @@ def main():
         arviz_diagnostics(suite)
     repeated(suite, args.r)
     glm_checks(suite)
+    profiled_counts(suite)
     partitions(suite)
     conformal(suite)
     if args.sklearn:
@@ -160,6 +168,7 @@ def main():
     if args.statsmodels:
         phreg(suite)
         statsmodels_glm(suite)
+        statsmodels_profiled_counts(suite)
         statsmodels_treatment(suite)
         statsmodels_anova(suite)
         hotelling(suite)
@@ -188,6 +197,7 @@ def main():
     if args.r_packages:
         r_fits(suite)
         r_count_fits(suite)
+        r_profiled_counts(suite)
         boot_intervals(suite)
         mass_iris(suite)
         right_censoring(suite)

@@ -763,6 +763,11 @@ pub role GeneralizedRegression 'rows:
     pub rows.negative_binomial_fit limit size counts = negative_binomial_fit limit size rows counts
     pub rows.negative_binomial_offset limit size offsets counts =
         negative_binomial_offset limit size offsets rows counts
+    pub rows.negative_binomial_exposure limit size exposure counts =
+        negative_binomial_exposure limit size exposure rows counts
+    pub rows.glm_nb limit counts = glm_nb limit rows counts
+    pub rows.glm_nb_offset limit offsets counts = glm_nb_offset limit offsets rows counts
+    pub rows.glm_nb_exposure limit exposure counts = glm_nb_exposure limit exposure rows counts
     pub rows.gamma_glm limit y = gamma_glm limit rows y
     pub rows.inverse_gaussian_glm limit y = inverse_gaussian_glm limit rows y
 
