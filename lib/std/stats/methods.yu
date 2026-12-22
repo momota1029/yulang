@@ -7,6 +7,7 @@ use std::stats::arima::*
 use std::stats::bayes::*
 use std::stats::bayes_lm::*
 use std::stats::calculus::*
+use std::stats::categorical::*
 use std::stats::causal::*
 use std::stats::classification::*
 use std::stats::cluster::*
@@ -1011,3 +1012,22 @@ pub role NumericalOptimization 'start:
     pub start.bfgs_numeric limit tol f = bfgs_numeric limit tol f start
 
 impl NumericalOptimization 'start
+
+pub role CategoricalRegression 'data:
+    pub data.multinomial_logit limit levels labels = multinomial_logit limit levels data labels
+    pub data.ordinal_logit limit levels labels = ordinal_logit limit levels data labels
+    pub data.ordinal_probit limit levels labels = ordinal_probit limit levels data labels
+    pub data.grouped_multinomial limit levels counts = grouped_multinomial limit levels data counts
+    pub data.grouped_ordinal_logit limit levels counts = grouped_ordinal_logit limit levels data counts
+    pub data.grouped_ordinal_probit limit levels counts = grouped_ordinal_probit limit levels data counts
+    pub data.confusion_counts levels predicted = confusion_counts levels data predicted
+    pub data.category_ids = category_ids data
+    pub data.category_probabilities rows = category_probabilities data rows
+    pub data.category_log_probabilities rows = category_log_probabilities data rows
+    pub data.predict_categories rows = predict_categories data rows
+    pub data.category_accuracy rows labels = category_accuracy data rows labels
+    pub data.category_loss rows labels = category_loss data rows labels
+    pub data.category_margins rows = category_margins data rows
+    pub data.category_change index before after rows = category_change index before after data rows
+
+impl CategoricalRegression 'data

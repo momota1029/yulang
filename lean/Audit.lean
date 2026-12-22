@@ -3023,6 +3023,15 @@ run_cmd do
 #print axioms Yulang.Statistics.RandomCoefficients.conditionalCross
 #print axioms Yulang.Statistics.RandomCoefficients.conditionalSlope
 #print axioms Yulang.Statistics.RandomCoefficients.factorGradient
+#print axioms Yulang.Statistics.Categorical.reference
+#print axioms Yulang.Statistics.Categorical.groupedScore
+#print axioms Yulang.Statistics.Categorical.multinomialInformation
+#print axioms Yulang.Statistics.Categorical.marginal
+#print axioms Yulang.Statistics.Categorical.cumulative
+#print axioms Yulang.Statistics.Categorical.orderedShift
+#print axioms Yulang.Statistics.Categorical.thresholdDirection
+#print axioms Yulang.Statistics.Categorical.information
+#print axioms Yulang.Statistics.Categorical.orderedMarginal
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

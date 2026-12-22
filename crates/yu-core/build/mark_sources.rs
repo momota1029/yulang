@@ -26,6 +26,7 @@ scripts! {
     StatsBayes => "stats/bayes.yu",
     StatsBayesLm => "stats/bayes_lm.yu",
     StatsCalculus => "stats/calculus.yu",
+    StatsCategorical => "stats/categorical.yu",
     StatsCausal => "stats/causal.yu",
     StatsClassification => "stats/classification.yu",
     StatsCluster => "stats/cluster.yu",

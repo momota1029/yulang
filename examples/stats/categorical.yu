@@ -1,0 +1,17 @@
+// Five conditions. Columns of the counts refer to the supplied response order.
+use std::stats::methods::*
+
+my levels = [20,-7,310]
+my x = [[-2],[-1],[0],[1],[2]]
+my counts = [[8,2,1],[7,4,2],[4,8,5],[3,2,5],[2,2,7]]
+my ordered = x.grouped_ordinal_logit 100 levels counts
+my nominal = x.grouped_multinomial 100 levels counts
+say ordered.summary
+say nominal.summary
+if ordered.converged and nominal.converged:
+    say (ordered.aic, nominal.aic)
+    say: ordered.predict_proba [[0],[2]]
+    say: ordered.predict [[0],[2]]
+    say: ordered.marginal_effects x
+    say: ordered.change 0 0 1 x
+    say: nominal.change 0 0 1 x

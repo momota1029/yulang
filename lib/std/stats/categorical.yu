@@ -1,0 +1,475 @@
+// Integer categories are supplied in their reporting order. Multinomial
+// logits use the first category as reference. Ordinal thresholds follow
+// that same order, independently of the magnitudes of the identifiers.
+use std::stats::*
+use std::stats::classification::{*, best_class}
+use std::stats::dist::*
+use std::stats::estimates::*
+use std::stats::fitting::*
+use std::stats::matrix::{*, inner, difference}
+use std::stats::model::{*, scaled_design, design_row, blank_system, solve_system, restore_coefficients}
+use std::stats::multivariate::*
+use std::stats::numeric::*
+use std::stats::optimize::*
+use std::stats::panel::*
+
+my empty: list (list float) = []
+my zeros n = (0..<n).fold [] (\a _ -> a+[0.0])
+my indices n = (0..<n).fold [] (\a i -> a+[i])
+
+pub role CategoryLevels 'm:
+    pub m.category_count: int
+    pub m.category_id: int -> int
+
+my width(levels: list int) =
+    my k = builtin::length levels
+    if k < 2: builtin::abort "stats: expected index least two categories"
+    if not (builtin::length (factor_ids levels).levels == k):
+        builtin::abort "stats: duplicate category"
+    k
+
+my codes levels y =
+    my k = width levels
+    my result = match_ids levels y
+    for j in result:
+        if j < 0: builtin::abort "stats: unknown category"
+    result
+
+pub category_ids model =
+    my levels = (indices model.category_count).map: \j -> model.category_id j
+    my k = width levels
+    levels
+
+pub confusion_counts levels actual predicted =
+    my n = same_length actual predicted
+    my k = width levels
+    my y = codes levels actual
+    my z = codes levels predicted
+    my $entries = (0..<(k*k)).fold [] (\a _ -> a+[0])
+    for i in 0..<n:
+        my j = y[i]*k+z[i]
+        &entries[j] = $entries[j]+1
+    my row i = (0..<k).fold []: \a j -> a+[$entries[i*k+j]]
+    (indices k).map row
+
+my one_hot levels y =
+    my k = width levels
+    my row i = (0..<k).fold []: \a j -> a+[if i == j: 1 else: 0]
+    (codes levels y).map row
+
+my prepare levels (rows: list (list float)) (counts: list (list int)) =
+    my k = width levels
+    my m = same_length rows counts
+    my (x,origin,scale) = scaled_design 0.0 rows
+    my p = builtin::length scale
+    my full_rank = solve_system: qr_update (blank_system p) (x.map: \row -> row+[0.0])
+    my $totals = zeros k
+    my $sizes: list float = []
+    my $n = 0
+    for row in counts:
+        my columns = same_length levels row
+        my $size = 0
+        for j in 0..<k:
+            if row[j] < 0: builtin::abort "stats: negative category count"
+            &size = $size+row[j]
+            &totals[j] = $totals[j]+row[j]
+        if $size < 1: builtin::abort "stats: empty category row"
+        &n = $n+$size
+        &sizes = $sizes+[1.0*$size]
+    for total in $totals:
+        if total == 0.0: builtin::abort "stats: unobserved category"
+    {n:$n,m:m,k:k,p:p,levels:levels,counts:counts,totals:$totals,sizes:$sizes,
+     x:x,origin:origin,scale:scale}
+
+my chunk (xs: list float) start p =
+    (0..<p).fold []: \a i -> a+[xs[start+i]]
+
+my logits k (theta: list float) (x: list float) =
+    my p = builtin::length x
+    my add a j =
+        my offset = (j-1)*p
+        my step s h = s+theta[offset+h]*x[h]
+        a+[(0..<p).fold 0.0 step]
+    (1..<k).fold [0.0] add
+
+my multinomial_loss data (theta: list float) =
+    my $gradient = zeros: builtin::length theta
+    my $loss = 0.0
+    for i in 0..<data.m:
+        my x = data.x[i]
+        my logp = log_softmax: logits data.k theta x
+        for j in 0..<data.k:
+            my count = data.counts[i][j]
+            if count > 0: &loss = $loss-count*logp[j]
+            if j > 0:
+                my residual = data.sizes[i]*exponential(logp[j])-count
+                for h in 0..<data.p:
+                    my index = (j-1)*data.p+h
+                    my value = x[h]*residual
+                    &gradient[index] = $gradient[index]+value
+    ($loss/data.n,$gradient.map (\v -> v/data.n))
+
+my multinomial_information data probabilities =
+    my p = data.p
+    my size = p*(data.k-1)
+    my row out i =
+        my a = 1+builtin::int_div(i,p)
+        my u = builtin::int_mod(i,p)
+        my entry r j =
+            if j < i: r+[out[j][i]]
+            else:
+                my b = 1+builtin::int_div(j,p)
+                my v = builtin::int_mod(j,p)
+                my add s h =
+                    my pa = probabilities[h][a]
+                    my pb = probabilities[h][b]
+                    my w = pa*((if a == b: 1.0 else: 0.0)-pb)
+                    my x = data.x[h]
+                    s + data.sizes[h]*w*x[u]*x[v]
+                r+[(0..<data.m).fold 0.0 add]
+        out+[(0..<size).fold [] entry]
+    (0..<size).fold empty row
+
+my restore_multinomial data theta =
+    my restore out j =
+        my block = chunk theta ((j-1)*data.p) data.p
+        out+(restore_coefficients block data.origin data.scale 0.0)
+    (1..<data.k).fold [] restore
+
+// Parameterize thresholds by the first threshold and logarithms of
+// successive gaps. Slopes have no intercept in the cumulative model.
+my unpack_cuts d (values: list float) =
+    my size = builtin::length values
+    my add a i = a+[a[i-1]+exponential(values[i])]
+    ((d+1)..<size).fold (chunk values 0 (d+1)) add
+
+my eta d (parameters: list float) (row: list float) =
+    (0..<d).fold 0.0 (\s h -> s+parameters[h]*row[h+1])
+
+my log_logistic(x: float) =
+    if x < 0.0: x-log1p(exponential x)
+    else: -log1p(exponential (-x))
+
+my log_cdf probit x = if probit: log_pnorm 0 1 x else: log_logistic x
+my log_density probit x =
+    if probit: -0.9189385332046727-0.5*x*x
+    else: log_logistic(x)+log_logistic(-x)
+
+my density_slope probit x = if probit: -x else: 1.0-2.0*sigmoid(x)
+
+// Evaluate an interior cell from the smaller tail to avoid subtracting
+// two probabilities rounded to one.
+my cell_logprob probit first last_cell lo hi =
+    if first: log_cdf probit hi
+    else if last_cell: log_cdf probit (-lo)
+    else if not probit:
+        log_logistic(hi)+log_logistic(-lo)+ln(-expm1(lo-hi))
+    else:
+        my (a,b) = if lo > 0.0: (-hi,-lo) else: (lo,hi)
+        my top = log_pnorm 0 1 b
+        my diff = log_pnorm(0,1,a)-top
+        if diff < 0.0: top+ln(-expm1 diff)
+        else: log_density true (0.5*(a+b)) + ln(hi-lo)
+
+my cell probit k d theta linear j =
+    my first = j == 0
+    my last_cell = j == k-1
+    my lo = if first: 0.0 else: theta[d+j-1]-linear
+    my hi = if last_cell: 0.0 else: theta[d+j]-linear
+    my lp = cell_logprob probit first last_cell lo hi
+    my a = if first: 0.0 else: exponential(log_density(probit,lo)-lp)
+    my b = if last_cell: 0.0 else: exponential(log_density(probit,hi)-lp)
+    (lp,a,b,lo,hi)
+
+my ordinal_probabilities probit k theta (row: list float) =
+    my d = (builtin::length row)-1
+    my linear = eta d theta row
+    my add out j =
+        my (lp,_,_,_,_) = cell probit k d theta linear j
+        out+[lp]
+    (0..<k).fold [] add
+
+my ordinal_score probit data values theta =
+    my d = data.p-1
+    my size = builtin::length values
+    my $gradient = zeros size
+    my $loss = 0.0
+    for i in 0..<data.m:
+        my x = data.x[i]
+        my linear = eta d theta x
+        for j in 0..<data.k:
+            my count = data.counts[i][j]
+            if count > 0:
+                my (lp,a,b,_,_) = cell probit data.k d theta linear j
+                &loss = $loss-count*lp
+                my left = d+j-1
+                my right = d+j
+                if j > 0:
+                    my delta = count*a
+                    &gradient[left] = $gradient[left]+delta
+                if j < data.k-1:
+                    my delta = count*b
+                    &gradient[right] = $gradient[right]-delta
+                for h in 0..<d:
+                    my delta = x[h+1]*count*(b-a)
+                    &gradient[h] = $gradient[h]+delta
+    my $tail = 0.0
+    for j in 0..<(data.k-1):
+        my i = size-1-j
+        &tail = $tail+$gradient[i]
+        &gradient[i] = if i == d: $tail else: $tail*exponential(values[i])
+    ($loss/data.n,$gradient.map (\v -> v/data.n))
+
+my ordinal_loss probit data values =
+    my d = data.p-1
+    my size = builtin::length values
+    my theta = unpack_cuts d values
+    my $valid = true
+    for i in (d+1)..<size:
+        if not (finite theta[i] and theta[i] > theta[i-1]): &valid = false
+    if not $valid: (1.0/0.0,zeros size)
+    else: ordinal_score probit data values theta
+
+// Observed information on the free slope and ordered threshold scale.
+// Each nonempty response cell contributes a score outer product and
+// the two endpoint density derivatives.
+my ordinal_information probit data theta =
+    my d = data.p-1
+    my size = builtin::length theta
+    my $terms: list (float,list float) = []
+    for i in 0..<data.m:
+        my x = data.x[i]
+        my linear = eta d theta x
+        my direction index =
+            my coordinate a h =
+                if h < d: a+[-x[h+1]]
+                else if h == index: a+[1.0]
+                else: a+[0.0]
+            (0..<size).fold [] coordinate
+        for j in 0..<data.k:
+            my count = data.counts[i][j]
+            if count > 0:
+                my (_,a,b,lo,hi) = cell probit data.k d theta linear j
+                my lower = direction: d+j-1
+                my upper = direction: d+j
+                my add out h = out+[b*upper[h] - a*lower[h]]
+                my score = (0..<size).fold [] add
+                &terms = $terms+[(1.0*count,score)]
+                if j > 0:
+                    my w = count*a*density_slope(probit,lo)
+                    &terms = $terms+[(w,lower)]
+                if j < data.k-1:
+                    my w = -count*b*density_slope(probit,hi)
+                    &terms = $terms+[(w,upper)]
+    my row out i =
+        my entry r j =
+            if j < i: r+[out[j][i]]
+            else:
+                my add (w,x) = w*x[i]*x[j]
+                r+[sum: $terms.map add]
+        out+[(0..<size).fold [] entry]
+    (0..<size).fold empty row
+
+my restore_ordinal data theta =
+    my d = data.p-1
+    my slopes = (0..<d).fold []: \a j -> a+[theta[j]/data.scale[j+1]]
+    my offset = if d == 0: 0.0 else: inner slopes data.origin
+    (d..<builtin::length theta).fold slopes: \a j -> a+[theta[j]+offset]
+
+my initial_cuts probit data =
+    my $cum = 0.0
+    my $previous = 0.0
+    my $initial = zeros: data.p-1
+    for j in 0..<(data.k-1):
+        &cum = $cum+data.totals[j]/data.n
+        my q = if probit: qnorm 0 1 $cum else: qlogis 0 1 $cum
+        &initial = $initial+[if j == 0: q else: ln(q-$previous)]
+        &previous = q
+    $initial
+
+my initial_logits data =
+    my block out j =
+        my intercept = ln: data.totals[j]/data.totals[0]
+        out+[intercept]+(zeros (data.p-1))
+    (1..<data.k).fold [] block
+
+my covariance restore information =
+    my size = builtin::length information
+    my unit j = (0..<size).fold [] (\a h -> a+[if j == h: 1.0 else: 0.0])
+    my columns = (indices size).map: \i -> restore (unit i)
+    matmul (matmul (transpose columns) (inverse_spd information)) columns
+
+pub struct categorical_model {
+    n:int, levels:list int, ordered:bool, probit:bool, coefficients:list float,
+    stderr:list float, vcov:list (list float), log_likelihood:float,
+    origin:list float, scale:list float, theta:list float, fitted:list (list float),
+    iterations:int, converged:bool
+} with:
+    impl CategoryLevels:
+        pub m.category_count = builtin::length m.levels
+        pub m.category_id i = m.levels[i]
+    impl CoefficientModel:
+        pub m.coefficient_count = builtin::length m.coefficients
+        pub m.coefficient_value j = m.coefficients[j]
+        pub m.coefficient_error j = m.stderr[j]
+    impl LikelihoodFit:
+        pub m.sample_count = m.n
+        pub m.parameter_count = builtin::length m.coefficients
+        pub m.maximized_loglik = m.log_likelihood
+    pub m.predict_category row = choose_label m row
+    pub m.predict rows = predict_categories m rows
+    pub m.score rows labels = category_accuracy m rows labels
+    pub m.predict_proba rows = category_probabilities m rows
+    pub m.predict_log_proba rows = category_log_probabilities m rows
+    pub m.loss rows labels = category_loss m rows labels
+    pub m.marginal_effects rows = category_margins m rows
+    pub m.change index before after rows = category_change index before after m rows
+    pub m.summary =
+        {n:m.n, levels:m.levels, ordered:m.ordered, probit:m.probit, converged:m.converged,
+         iterations:m.iterations, coefficients:m.coefficients, stderr:m.stderr,
+         log_likelihood:m.log_likelihood}
+
+my distribution ordered probit k theta row =
+    if ordered: ordinal_probabilities probit k theta row
+    else: log_softmax: logits k theta row
+
+my log_probs (m: categorical_model) row =
+    my x = design_row m.origin m.scale row
+    my values = distribution m.ordered m.probit (builtin::length m.levels) m.theta x
+    check_values values
+    values
+
+pub category_log_probabilities (m: categorical_model) (rows: list (list float)) = rows.map: log_probs m
+
+pub category_probabilities (m: categorical_model) (rows: list (list float)) =
+    my probabilities row = (log_probs m row).map exponential
+    rows.map probabilities
+
+pub category_loss (m: categorical_model) rows labels =
+    my n = same_length rows labels
+    my y = codes m.levels labels
+    my logp = category_log_probabilities m rows
+    -mean: (0..<n).fold [] (\a i -> a+[logp[i][y[i]]])
+
+// A strict separating direction can be scaled without bound. Checking
+// the fitted direction catches such a case even with a tiny score. It is
+// not a general test for quasi-separation.
+my separates ordered d k theta x (counts: list int) =
+    my label (j,num) h = if counts[h] > 0: (h,num+1) else: (j,num)
+    my (j,num) = (0..<k).fold (0,0) label
+    if num > 1: false
+    else if ordered:
+        my value = eta d theta x
+        my lower = j == 0 or value > theta[d+j-1]
+        my upper = j == k-1 or value < theta[d+j]
+        lower and upper
+    else:
+        my score = logits k theta x
+        my win h = j == h or score[j] > score[h]
+        (0..<k).fold true (\a h -> a and win h)
+
+my separated ordered data theta =
+    my test a i = a and separates ordered (data.p-1) data.k theta data.x[i] data.counts[i]
+    (0..<data.m).fold true test
+
+my report ordered probit data opt theta restore information probabilities =
+    if separated ordered data theta: builtin::abort "stats: complete separation in categorical model"
+    my coef = restore theta
+    my cov = covariance restore information
+    my errors = (0..<builtin::length coef).fold []: \a j -> a+[root cov[j][j]]
+    check_values coef
+    check_values errors
+    categorical_model {n:data.n, levels:data.levels, ordered:ordered, probit:probit,
+        coefficients:coef, stderr:errors, vcov:cov, log_likelihood:-opt.value*data.n,
+        origin:data.origin, scale:data.scale, theta:theta, fitted:probabilities,
+        iterations:opt.iterations, converged:opt.converged}
+
+my fit_nominal limit data =
+    my opt = bfgs_joint limit 1.0e-9 (multinomial_loss data) (initial_logits data)
+    my probs row = softmax: logits data.k opt.point row
+    my predicted = data.x.map probs
+    my info = multinomial_information data predicted
+    report false false data opt opt.point (restore_multinomial data) info predicted
+
+my fit_ordered probit limit data =
+    my opt = bfgs_joint limit 1.0e-9 (ordinal_loss probit data) (initial_cuts probit data)
+    my theta = unpack_cuts (data.p-1) opt.point
+    my probs row = (ordinal_probabilities probit data.k theta row).map exponential
+    my info = ordinal_information probit data theta
+    report true probit data opt theta (restore_ordinal data) info (data.x.map probs)
+
+pub grouped_multinomial limit levels rows counts =
+    fit_nominal limit (prepare levels rows counts)
+
+pub grouped_ordinal_logit limit levels rows counts =
+    fit_ordered false limit (prepare levels rows counts)
+
+pub grouped_ordinal_probit limit levels rows counts =
+    fit_ordered true limit (prepare levels rows counts)
+
+pub multinomial_logit limit levels rows labels =
+    grouped_multinomial limit levels rows (one_hot levels labels)
+
+pub ordinal_logit limit levels rows labels =
+    grouped_ordinal_logit limit levels rows (one_hot levels labels)
+
+pub ordinal_probit limit levels rows labels =
+    grouped_ordinal_probit limit levels rows (one_hot levels labels)
+
+// Average derivatives, with outcomes on rows and original features on columns.
+pub category_margins (m: categorical_model) rows =
+    my k = m.category_count
+    my d = builtin::length m.origin
+    if d == 0: builtin::abort "stats: no predictors for marginal effects"
+    if m.ordered:
+        my diffs x =
+            my value = eta d m.theta (design_row m.origin m.scale x)
+            my density j =
+                if j < 0 or j == k-1: 0.0
+                else: exponential: log_density m.probit (m.theta[d+j]-value)
+            (0..<k).fold []: \a j -> a+[density(j-1)-density(j)]
+        my weights = column_means (rows.map diffs)
+        my slope w = (0..<d).fold []: \out h -> out+[w*m.coefficients[h]]
+        weights.map slope
+    else:
+        my ps = category_probabilities m rows
+        my slopes j =
+            if j == 0: zeros d
+            else: chunk m.coefficients ((j-1)*(d+1)+1) d
+        my b = (indices k).map slopes
+        my avg = matmul ps b
+        my change j =
+            my effect h =
+                my add out i =
+                    my delta = b[j][h]-avg[i][h]
+                    out+[ps[i][j]*delta]
+                mean: (0..<builtin::length ps).fold [] add
+            (indices d).map effect
+        (indices k).map change
+
+pub category_change (index: int) (before: float) (after: float) (m: categorical_model) rows =
+    if index < 0 or not (index < builtin::length m.origin):
+        builtin::abort "stats: category feature index out of range"
+    my replace value row =
+        my n = same_length row m.origin
+        my $new = row
+        &new[index] = value
+        $new
+    my means value = column_means: category_probabilities m (rows.map: replace value)
+    difference (means after) (means before)
+
+my choose_label (m: categorical_model) (row: list float): int =
+    my index = best_class: log_probs m row
+    m.levels[index]
+
+pub predict_categories (model: categorical_model) (rows: list (list float)): list int =
+    my add out row = out+[choose_label model row]
+    rows.fold [] add
+
+pub category_accuracy (model: categorical_model) rows (labels: list int) =
+    my n = same_length rows labels
+    if n == 0: builtin::abort "stats: empty evaluation set"
+    my y = codes (category_ids model) labels
+    my pred = predict_categories model rows
+    my hit s i = if model.levels[y[i]] == pred[i]: s+1.0 else: s
+    (0..<n).fold 0.0 hit / n

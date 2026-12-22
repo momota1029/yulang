@@ -151,6 +151,7 @@ impl ScriptModule {
         ("std::stats::bayes", Self::StatsBayes),
         ("std::stats::bayes_lm", Self::StatsBayesLm),
         ("std::stats::calculus", Self::StatsCalculus),
+        ("std::stats::categorical", Self::StatsCategorical),
         ("std::stats::causal", Self::StatsCausal),
         ("std::stats::classification", Self::StatsClassification),
         ("std::stats::cluster", Self::StatsCluster),

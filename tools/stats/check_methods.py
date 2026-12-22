@@ -942,6 +942,36 @@ my y = [5,8,8,11,9,12,17,18,1,3,4,8,2,7,10,12,6,6,7,8]
     )
     batches.append((setup, checks))
 
+    checks = []
+    setup = """
+my x = [[-2],[-1],[0],[1],[2]]
+my counts = [[8,2,1],[7,4,2],[4,8,5],[3,2,5],[2,2,7]]
+my levels = [4,-1,8]
+my rows = [[0],[0],[1],[2],[2],[3],[3],[1],[0],[1],[2],[3]]
+my y = [-1,4,4,8,-1,4,8,8,8,-1,4,-1]
+my m = x.grouped_multinomial 80 levels counts
+"""
+    compare(
+        "rows", "multinomial_logit ordinal_logit ordinal_probit", "80 levels", "y", apply=".summary"
+    )
+    compare(
+        "x",
+        "grouped_multinomial grouped_ordinal_logit grouped_ordinal_probit",
+        "80 levels",
+        "counts",
+        apply=".summary",
+    )
+    compare("y", "confusion_counts", "levels", "(m.predict rows)")
+    compare("m", "category_ids")
+    compare(
+        "m",
+        "category_probabilities category_log_probabilities predict_categories category_margins",
+        after="rows",
+    )
+    compare("m", "category_accuracy category_loss", after="rows y")
+    compare("m", "category_change", "0 1 2", "rows")
+    batches.append((setup, checks))
+
     return batches
 
 

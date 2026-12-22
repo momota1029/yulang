@@ -279,6 +279,7 @@ import Yulang.StatisticsModelTests
 import Yulang.StatisticsPanel
 import Yulang.StatisticsOptimization
 import Yulang.StatisticsRandomCoefficients
+import Yulang.StatisticsCategorical
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

@@ -14,6 +14,12 @@ from check_anova import fixed_effects, repeated, statsmodels_anova
 from check_arima import conditional_arima
 from check_bayes import conjugate, vectors
 from check_bayes_lm import conjugate_regression
+from check_categorical import (
+    categorical_models,
+    r_categories,
+    sklearn_categories,
+    statsmodels_categories,
+)
 from check_causal import statsmodels_treatment, treatment_contrasts
 from check_classification import classifiers, curves, iris
 from check_clusters import cluster_scores, distances, hierarchy
@@ -88,7 +94,7 @@ def main():
     parser.add_argument(
         "--r-packages",
         action="store_true",
-        help="Include R with boot, MASS, nortest, nlme and survival",
+        help="Include R with boot, MASS, nnet, nortest, nlme and survival",
     )
     parser.add_argument(
         "--grid",
@@ -127,6 +133,7 @@ def main():
     break_tests(suite)
     derivative_checks(suite)
     panel_indicators(suite)
+    categorical_models(suite)
     random_pair_checks(suite)
     bfgs_checks(suite)
     if args.r:
@@ -155,6 +162,7 @@ def main():
         penalties(suite)
         curves(suite)
         classifiers(suite)
+        sklearn_categories(suite)
         discriminants(suite)
         cluster_scores(suite)
         shrinkage(suite)
@@ -194,6 +202,7 @@ def main():
         statsmodels_unit_roots(suite)
         statsmodels_model_tests(suite)
         statsmodels_panel(suite)
+        statsmodels_categories(suite)
         statsmodels_random_pairs(suite)
         hotelling(suite)
     diagnostics(suite, args.r, args.statsmodels)
@@ -222,6 +231,7 @@ def main():
         r_fits(suite)
         r_count_fits(suite)
         r_random_pairs(suite)
+        r_categories(suite)
         r_profiled_counts(suite)
         boot_intervals(suite)
         mass_iris(suite)
