@@ -382,78 +382,61 @@ impl Link {
             || link.scopes.iter().any(|scope| !scope.children.is_empty())
         {
             let mut arms = Vec::new();
-            for (i, item) in link.items.iter().enumerate() {
-                let mut walk = item.preorder();
-                let mut row_depth = 0;
-                while let Some(event) = walk.next() {
-                    let ty = match event {
-                        rowan::WalkEvent::Enter(node) if node.kind() == K::BracketRow => {
-                            row_depth += 1;
-                            continue;
+            for i in 0..link.items.len() {
+                let item = link.items[i].clone();
+                super::surface::visit_selected(
+                    &item,
+                    |k, _| matches!(k, K::TypeExpression | K::CatchArm),
+                    |ty, in_row| {
+                        if ty.kind() == K::CatchArm {
+                            if let Some((pattern, key)) = link
+                                .at(i)
+                                .linked_arm_export(&ty)
+                                .map_err(|e| link.locate(&ty, e))?
+                            {
+                                Rc::make_mut(&mut link.lexical_arm_exports).insert(pattern, key);
+                            }
+                            arms.push(ty);
+                            return Ok(());
                         }
-                        rowan::WalkEvent::Leave(node) if node.kind() == K::BracketRow => {
-                            row_depth -= 1;
-                            continue;
+                        let (annotation, shadows_std) = link
+                            .resolve_annotation(lib, i, &ty, in_row)
+                            .map_err(|e| link.locate(&ty, e))?;
+                        if shadows_std {
+                            link.shadowed_std_types.insert(ty.clone());
                         }
-                        rowan::WalkEvent::Enter(node) => node,
-                        rowan::WalkEvent::Leave(_) => continue,
-                    };
-                    if ty.kind() == K::CatchArm {
-                        if let Some((pattern, key)) = link
-                            .at(i)
-                            .linked_arm_export(&ty)
-                            .map_err(|e| link.locate(&ty, e))?
-                        {
-                            Rc::make_mut(&mut link.lexical_arm_exports).insert(pattern, key);
+                        if let Some(owner) = annotation {
+                            link.annotations.insert(ty, owner);
                         }
-                        arms.push(ty);
-                        continue;
-                    }
-                    if ty.kind() != K::TypeExpression {
-                        continue;
-                    }
-                    let (annotation, shadows_std) = link
-                        .resolve_annotation(lib, i, &ty, row_depth != 0)
-                        .map_err(|e| link.locate(&ty, e))?;
-                    if shadows_std {
-                        link.shadowed_std_types.insert(ty.clone());
-                    }
-                    if let Some(owner) = annotation {
-                        link.annotations.insert(ty, owner);
-                    }
-                }
+                        Ok(())
+                    },
+                )?;
             }
             link.catch_arms = Some(arms);
         }
         if link.imported_reference || link.lexical_module(0, "std").is_some() {
             // Entry impls have no initializer slot, but their annotations
             // still belong to the lexical module where the impl is defined.
-            for header in link
-                .headers
-                .iter()
-                .filter(|header| header.kind() == K::ImplDeclaration)
-            {
-                let mut walk = header.preorder();
-                while let Some(event) = walk.next() {
-                    let rowan::WalkEvent::Enter(ty) = event else {
-                        continue;
-                    };
-                    if ty.kind() == K::BracketRow {
-                        walk.skip_subtree();
-                        continue;
-                    }
-                    if ty.kind() != K::TypeExpression {
-                        continue;
-                    }
-                    let (annotation, shadows_std) =
-                        link.header_type(&ty).map_err(|e| link.locate(&ty, e))?;
-                    if shadows_std {
-                        link.shadowed_std_types.insert(ty.clone());
-                    }
-                    if let Some(annotation) = annotation {
-                        link.annotations.insert(ty, annotation);
-                    }
+            for i in 0..link.headers.len() {
+                let header = link.headers[i].clone();
+                if header.kind() != K::ImplDeclaration {
+                    continue;
                 }
+                super::surface::visit_selected(
+                    &header,
+                    |k, in_row| k == K::TypeExpression && !in_row,
+                    |ty, _| {
+                        let (annotation, shadows_std) =
+                            link.header_type(&ty).map_err(|e| link.locate(&ty, e))?;
+                        if shadows_std {
+                            link.shadowed_std_types.insert(ty.clone());
+                        }
+                        if let Some(annotation) = annotation {
+                            link.annotations.insert(ty, annotation);
+                        }
+                        Ok(())
+                    },
+                )?;
             }
         }
         Ok(link)

@@ -93,21 +93,19 @@ impl Family {
 impl Driver<'_> {
     // Optimize only when no user arm mentions the actual standard
     // operation. Comments, strings and local homonyms cannot intercept it.
-    pub(super) fn check_arms(&mut self, arms: impl Iterator<Item = Node>) {
-        for arm in arms {
-            let Some(pat) = arm.first_child() else {
-                continue;
-            };
-            if !pat.next_sibling().is_some_and(|k| k.kind() == K::Pattern) {
-                continue;
-            }
-            let Ok((id, _)) = self.effects.catalog.operation_pattern(&pat, None) else {
-                continue;
-            };
-            self.effects.intercept_output |= self.effects.catalog.writer == Some(id);
-            if let Some(family) = &mut self.junction {
-                family.mixed |= family.operations.contains(&id);
-            }
+    pub(super) fn check_arm(&mut self, arm: &Node) {
+        let Some(pat) = arm.first_child() else {
+            return;
+        };
+        if !pat.next_sibling().is_some_and(|k| k.kind() == K::Pattern) {
+            return;
+        }
+        let Ok((id, _)) = self.effects.catalog.operation_pattern(&pat, None) else {
+            return;
+        };
+        self.effects.intercept_output |= self.effects.catalog.writer == Some(id);
+        if let Some(family) = &mut self.junction {
+            family.mixed |= family.operations.contains(&id);
         }
     }
 

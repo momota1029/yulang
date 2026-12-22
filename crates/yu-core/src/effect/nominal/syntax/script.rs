@@ -937,13 +937,20 @@ impl Prelude {
         if items.is_none()
             && let Some(arms) = link.as_ref().and_then(|l| l.catch_arms.as_ref())
         {
-            d.check_arms(arms.iter().cloned());
+            for arm in arms {
+                d.check_arm(arm);
+            }
         } else if handlers || link.is_some() {
-            d.check_arms(
-                stream()
-                    .flat_map(|n| n.descendants())
-                    .filter(|n| n.kind() == K::CatchArm),
-            );
+            for item in stream() {
+                super::surface::visit_selected(
+                    &item,
+                    |k, _| k == K::CatchArm,
+                    |arm, _| {
+                        d.check_arm(&arm);
+                        Ok(())
+                    },
+                )?;
+            }
         }
         d.effects.catalog.link_errors()?;
         d.infer_host_wrappers(fixed_prefix)?;

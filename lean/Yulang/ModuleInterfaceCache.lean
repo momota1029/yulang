@@ -212,6 +212,32 @@ theorem candidate_search (keys : List Key) (candidate present : Key → Bool)
     | true => simp [covers k h]
   rw [eq]
 
+-- An occurrence includes its path even when two subtrees share
+-- storage. Only bracket delimiters change the context for later uses.
+inductive Event (Key : Type) where
+  | enterRow
+  | leaveRow
+  | node (occurrence : Key)
+
+def sites (want : Key → Bool) : Nat → List (Event Key) → List (Key × Bool)
+  | _, [] => []
+  | depth, .enterRow :: rest => sites want (depth + 1) rest
+  | depth, .leaveRow :: rest => sites want (depth - 1) rest
+  | depth, .node k :: rest =>
+    if want k then (k, decide (depth ≠ 0)) :: sites want depth rest
+    else sites want depth rest
+
+theorem selected_sites (want : Key → Bool) (depth : Nat) (events : List (Event Key)) :
+    sites want depth events =
+      (sites (fun _ => true) depth events).filter (fun site => want site.1) := by
+  induction events generalizing depth with
+  | nil => rfl
+  | cons e rest ih =>
+    cases e with
+    | enterRow => exact ih (depth + 1)
+    | leaveRow => exact ih (depth - 1)
+    | node k => cases h : want k <;> simp [sites, h, ih]
+
 end Demand
 
 namespace Examples

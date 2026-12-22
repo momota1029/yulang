@@ -5,7 +5,9 @@ use super::{Cause, Diagnostic, K, Node};
 use rowan::{Children, GreenNode, GreenNodeData, GreenToken, NodeOrToken};
 
 mod edit;
+mod sparse;
 pub(super) use edit::{Change, Update};
+pub(super) use sparse::visit_selected;
 
 #[derive(Clone)]
 pub(super) struct Surface {
