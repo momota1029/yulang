@@ -413,7 +413,7 @@ pub(in super::super) fn layout(
     // xeCJK's quanjiao style can reduce the outside margin of a mark
     // down to its opposite bearing. Both values belong to the mark's
     // own font, even at the boundary of a size or weight change.
-    let shrink_punct = |i: usize| {
+    let shrink_punct = |i: usize, opening: bool| {
         let Some(shaper) = shapers.get(p.runs[owners[i]].face) else {
             return 0.;
         };
@@ -421,7 +421,8 @@ pub(in super::super) fn layout(
         let id = rustybuzz::ttf_parser::GlyphId(g.items[i].glyph_id.to_u32() as u16);
         face.glyph_bounding_box(id).map_or(0., |b| {
             let edges = f64::from(b.x_min) + f64::from(b.x_max);
-            em(i) * (1. - edges / f64::from(face.units_per_em())).abs().min(1.)
+            let excess = 1. - edges / f64::from(face.units_per_em());
+            em(i) * (if opening { -excess } else { excess }).clamp(0., 1.)
         })
     };
     let mut metrics = Vec::with_capacity(g.items.len());
@@ -439,14 +440,18 @@ pub(in super::super) fn layout(
         let mut after = SpaceBox::default();
         let class = match run.content {
             Content::Text => {
-                let k = if p.composition.xe && &p.text[item.text_range.clone()] == "§" {
+                let text = &p.text[item.text_range.clone()];
+                let k = if xe_slide && matches!(text, "：" | "；" | "！" | "？") {
+                    // xeCJK quanjiao keeps the left bearing and only
+                    // releases positive excess on the right. A centred
+                    // colon thus cannot help fit one more glyph.
+                    Close
+                } else if p.composition.xe && text == "§" {
                     Latin
-                } else if p.composition.separator(run.start)
-                    || &p.text[item.text_range.clone()] == "　"
-                {
+                } else if p.composition.separator(run.start) || text == "　" {
                     Other
                 } else {
-                    kind(&p.text[item.text_range.clone()])
+                    kind(text)
                 };
                 any |= k.japanese();
                 after.width = unit
@@ -573,7 +578,7 @@ pub(in super::super) fn layout(
             SpaceBox {
                 width: 0.,
                 shrink: if xe_slide {
-                    shrink_punct(i)
+                    shrink_punct(i, true)
                 } else {
                     unit * 0.25
                 },
@@ -635,7 +640,7 @@ pub(in super::super) fn layout(
                 // not shrink. The glue after a closing mark is separate.
                 let mut glue = right.before(left, zw, quad);
                 if matches!(left, Dot | Close) {
-                    glue.shrink = shrink_punct(i - 1);
+                    glue.shrink = shrink_punct(i - 1, false);
                 } else if matches!(left, Ja | Half | Dash) {
                     glue.shrink = 0.;
                 }
