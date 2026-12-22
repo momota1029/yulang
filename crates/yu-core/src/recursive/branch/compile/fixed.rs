@@ -39,6 +39,19 @@ impl Fixed {
         }
     }
 
+    // ClosedInitializers.select_masks. The fallback participates even if
+    // a constant test would make it dynamically unreachable.
+    fn selection(&self, arms: &[(Expr, Expr)], fallback: &Expr) -> Option<Union> {
+        let mut result = self.operand(fallback)?;
+        for (test, body) in arms {
+            if self.operand(test)? != Union::atom(Base::Bool) {
+                return None;
+            }
+            result = result.join(self.operand(body)?);
+        }
+        Some(result)
+    }
+
     // Restrict the check to immediate operands. A nested tree is still
     // visited only by the ordinary emitter, including its precision pass.
     pub fn lower(&mut self, i: usize, expr: Expr) -> Result<(Union, Vec<I>), Expr> {
@@ -72,6 +85,28 @@ impl Fixed {
                     None => vec![load(*x), I::Return],
                 };
                 (ty, code)
+            }
+            Expr::Index(span, key)
+                if span.count == 0 && self.operand(&key) == Some(Union::atom(Base::Int)) =>
+            {
+                // There is no element constraint. Retain the index operation
+                // and its runtime error if this initializer is evaluated.
+                (Union::NEVER, vec![load(*key), I::Index(span), I::Return])
+            }
+            Expr::Select(arms, fallback) => {
+                let Some(lower) = self.selection(&arms, &fallback) else {
+                    return Err(Expr::Select(arms, fallback));
+                };
+                // All operands are single loads. Every successful arm skips
+                // the remaining tests and the final load.
+                let end = arms.len() * 4 + 1;
+                let mut code = Vec::with_capacity(end + 1);
+                for (test, body) in arms {
+                    let next = code.len() + 4;
+                    code.extend([load(test), I::JumpUnless(next), load(body), I::Jump(end)]);
+                }
+                code.extend([load(*fallback), I::Return]);
+                (lower, code)
             }
             Expr::Branch(c, y, n) => {
                 let (Some(t), Some(a), Some(b)) =
@@ -250,6 +285,50 @@ mod tests {
             vec![display(binary(Op::Div, num(3), num(2)))],
             Links::default,
             true,
+        );
+    }
+
+    #[test]
+    fn closed_selections_and_empty_ranges_have_the_full_image_and_masks() {
+        use crate::recursive::branch::ListSpan;
+        use Expr::{Read, Select};
+        let empty = |index| Expr::Index(ListSpan { start: 0, count: 0 }, Box::new(index));
+        let bit = |b| Expr::Literal(Value::Bit(b));
+        let value = Select(
+            vec![(bit(false), Read(1)), (Read(2), Read(3))],
+            Box::new(Expr::Literal(Value::float(0.5))),
+        );
+        let cells = vec![
+            empty(num(0)),
+            bit(true),
+            num(7),
+            value,
+            Select(vec![], Box::new(Read(4))),
+            Read(5),
+        ];
+        let mut closed = Fixed::new(cells.len(), &Links::default());
+        for (i, expr) in cells.iter().cloned().enumerate() {
+            assert!(closed.lower(i, expr).is_ok());
+        }
+        assert_eq!(closed.get(0), Some(Union::NEVER));
+        assert_eq!(
+            closed.get(5),
+            Some(Union::atom(Base::Int).join(Union::atom(Base::Float)))
+        );
+        compare(cells, Links::default, true);
+        compare(vec![empty(bit(false))], Links::default, false);
+        compare(
+            vec![Select(
+                vec![(bit(true), num(1)), (num(0), num(2))],
+                Box::new(num(3)),
+            )],
+            Links::default,
+            false,
+        );
+        compare(
+            vec![Select(vec![(bit(true), num(1))], Box::new(Read(2)))],
+            Links::default,
+            false,
         );
     }
 

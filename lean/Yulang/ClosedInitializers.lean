@@ -74,4 +74,29 @@ theorem replace {e lower} (ok : Closed e lower) (rest : Mask → Prop) :
   · rintro ⟨out, h, r⟩
     exact ⟨out, (masks ok out).mpr h, r⟩
 
+/-- A flat sequence of guarded expressions, all of whose tests and
+    results have already been checked. No branch is evaluated here. -/
+structure Arm (boolean : Mask) where
+  test : Expr
+  value : Expr
+  input : Mask
+  result : Mask
+  checked : Closed test input
+  output : Closed value result
+  fits : Fits input boolean
+
+def select {boolean} (arms : List (Arm boolean)) (fallback : Expr) : Expr :=
+  arms.foldr (fun a rest => .branch a.test a.value rest boolean) fallback
+
+def joined {boolean} (arms : List (Arm boolean)) (last : Mask) : Mask :=
+  arms.foldr (fun a rest t => a.result t ∨ rest t) last
+
+theorem select_masks {boolean fallback last} (arms : List (Arm boolean))
+    (final : Closed fallback last) (out : Mask) :
+    Admits (select arms fallback) out ↔ Fits (joined arms last) out := by
+  apply masks
+  induction arms with
+  | nil => exact final
+  | cons a _ ih => exact .branch a.checked a.output ih a.fits
+
 end Yulang.ClosedInitializers
