@@ -171,3 +171,19 @@ log_beta 1.0e308 1.0e308"#,
         );
     }
 }
+
+#[test]
+fn weibull_scales_do_not_have_to_fit_in_an_intermediate_ratio_or_exponential() {
+    // Direct high-precision evaluation of k*(x/s)^k*exp(-(x/s)^k)/x.
+    close(
+        r#"use std::stats::dist::*
+pweibull 0.001 1.0e300 1.0e-300
+dweibull 0.001 1.0e300 1.0e-300
+qweibull 0.001 1.0e300 0.25"#,
+        &[
+            0.22212438319015504,
+            1.9539352072667948e296,
+            8.180855222148836e-242,
+        ],
+    );
+}

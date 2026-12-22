@@ -284,19 +284,19 @@ pub qcauchy(mu: float, scale: float, p: float) = valid_location mu + positive(sc
 
 my weibull_power(shape: float, scale: float, x: float) =
     observation x
-    my z = x/positive scale
+    my s = positive scale
     my k = positive shape
-    if z < 0.0: 0.0 else: exponential: k*ln z
+    if not (x > 0.0): 0.0 else: exponential: k*log_ratio x s
 pub dweibull shape scale x =
     my t = weibull_power shape scale x
     if x < 0.0 or not finite t: 0.0
     else if x == 0.0: endpoint shape: 1.0/scale
-    else: shape*exponential((shape-1.0)*ln(x/scale)-t)/scale
+    else: exponential: log_ratio(shape,x)+shape*log_ratio(x,scale)-t
 pub pweibull shape scale x = -expm1(-weibull_power shape scale x)
 pub sweibull shape scale x = exponential: -weibull_power shape scale x
 pub qweibull shape scale p =
     my k = positive shape
-    positive scale * exponential(ln(qexp 1.0 p)/k)
+    scale_exp (positive scale) (ln(qexp 1.0 p)/k)
 
 // Double exponential. On either side evaluate the small tail directly.
 pub dlaplace mu scale x =
