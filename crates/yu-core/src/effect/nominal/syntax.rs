@@ -450,13 +450,18 @@ fn identifier(node: &Node) -> Result<String, Diagnostic> {
             _ => {}
         }
     }
+    identifier_token(&green, node.kind())
+        .map(str::to_owned)
+        .ok_or_else(|| unsupported(node))
+}
+
+// Unlike plain_identifier, punctuation may surround the single name.
+// Synthetic expression names are handled in identifier above.
+fn identifier_token(green: &rowan::GreenNodeData, kind: K) -> Option<&str> {
     let mut names = green.children().filter_map(|e| e.into_token()).filter(|t| {
         t.kind() == K::Identifier.into()
-            || node.kind() == K::NullfixOperatorUse && t.kind() == K::Operator.into()
+            || kind == K::NullfixOperatorUse && t.kind() == K::Operator.into()
     });
-    let name = names.next().ok_or_else(|| unsupported(node))?;
-    if names.next().is_some() {
-        return Err(unsupported(node));
-    }
-    Ok(name.text().to_owned())
+    let name = names.next()?;
+    names.next().is_none().then(|| name.text())
 }

@@ -822,6 +822,9 @@ fn annotate_reference_value(g: &mut Graph, id: Id, ty: &Node, base: Option<Base>
 }
 
 fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool) -> Option<()> {
+    // Share the written identifier across the ordered annotation tests.
+    let green = ty.green();
+    let type_name = identifier_token(&green, ty.kind());
     let mut parts = ty.children().peekable();
     let row = parts.next_if(|p| p.kind() == K::BracketRow);
     if let Some(group) = parts.next_if(|p| p.kind() == K::ParenthesizedTypeGroup) {
@@ -872,7 +875,7 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
     {
         products::annotate(d, g, id, group, input)?;
     } else if ty.first_child().is_none()
-        && identifier(ty).is_ok_and(|name| name == "range")
+        && type_name == Some("range")
         && d.lib.standard_entry
         && d.types_at(ty).owner("range") == d.lib.exports.owner("range")
     {
@@ -885,8 +888,8 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
             annotate_value(d, g, payload, &arg, input)?;
             g.annotate_variant(id, head, payload);
         }
-    } else if let Ok(name) = identifier(ty)
-        && let Some(owner) = d.types_at(ty).owner(&name)
+    } else if let Some(name) = type_name
+        && let Some(owner) = d.types_at(ty).owner(name)
         && d.types.layout(owner).0 == parts.clone().count()
         && parts.clone().all(|p| p.kind() == K::TypeApplyArgument)
     {
@@ -913,7 +916,7 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
             annotate_value(d, g, item, &one(&part, K::TypeExpression).ok()?, input)?;
             args.push(item);
         }
-        let ty = g.enumeration(owner, &name, &args, input);
+        let ty = g.enumeration(owner, name, &args, input);
         if input {
             g.flow(ty, id)
         } else {
@@ -968,7 +971,7 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         let structure = d.shapes.get(name)?.receiver(name, layout);
         annotate_structure(g, id, structure, &mut HashMap::new());
     } else if parts.peek().is_some_and(|p| p.kind() == K::TypePathTail) {
-        let (module, leaf) = linked::member(identifier(ty).ok()?, parts.next()?, parts).ok()?;
+        let (module, leaf) = linked::member(type_name?.to_owned(), parts.next()?, parts).ok()?;
         let name = format!("{module}::{}", identifier(&leaf).ok()?);
         let demand = if let Some(key) = text::opaque(&name) {
             products::opaque(g, key, false)
@@ -981,26 +984,26 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         };
         g.flow(id, demand);
     } else if parts.peek().is_none()
-        && let Ok(name) = identifier(ty)
-        && let Some(head) = errors::head(d, &name, ty)
+        && let Some(name) = type_name
+        && let Some(head) = errors::head(d, name, ty)
     {
         let item = g.literal(Bound::NEVER);
         g.annotate_variant(id, head, item);
     } else if parts.peek().is_none()
-        && let Ok(name) = identifier(ty)
-        && let Some(key) = text::opaque(d.bundled.annotation(&name, ty))
+        && let Some(name) = type_name
+        && let Some(key) = text::opaque(d.bundled.annotation(name, ty))
     {
         let demand = products::opaque(g, key, false);
         g.flow(id, demand);
     } else if parts.next().is_none()
-        && let Ok(name) = identifier(ty)
+        && let Some(name) = type_name
         && let Some(layout) = d
             .attached
             .layouts
-            .get(d.bundled.annotation(&name, ty))
+            .get(d.bundled.annotation(name, ty))
             .filter(|l| l.arity == 0)
     {
-        let name = d.bundled.annotation(&name, ty);
+        let name = d.bundled.annotation(name, ty);
         let args = g.port();
         g.product(args, Product::new(), false);
         let head = Head {

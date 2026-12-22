@@ -168,14 +168,23 @@ impl Driver<'_> {
     // Resolve only the installed declaration; a lexical std module
     // always takes precedence, even when it has the same path.
     pub(super) fn is_list_annotation(&self, ty: &Node) -> bool {
-        if identifier(ty).as_deref() == Ok("list")
-            || self.lib.standard_entry && matches!(identifier(ty).as_deref(), Ok("array"))
+        self.list_head(ty, false)
+    }
+
+    fn list_head(&self, ty: &Node, numeric: bool) -> bool {
+        let green = ty.green();
+        let Some(name) = identifier_token(&green, ty.kind()) else {
+            return false;
+        };
+        if name == "list"
+            || self.lib.standard_entry
+                && (name == "array" || numeric && matches!(name, "vec" | "mat"))
         {
             return tokens(ty).map(|t| t.kind()).eq([K::Identifier]);
         }
-        if !self.lib.standard_entry
+        if name != "std"
+            || !self.lib.standard_entry
             || self.link.is_some_and(|l| l.shadows_standard_type(ty))
-            || identifier(ty).as_deref() != Ok("std")
         {
             return false;
         }
@@ -190,10 +199,7 @@ impl Driver<'_> {
     }
 
     pub(super) fn annotation_list_argument(&self, ty: &Node) -> Check<Node> {
-        let numeric = self.lib.standard_entry
-            && matches!(identifier(ty).as_deref(), Ok("vec" | "mat"))
-            && tokens(ty).map(|t| t.kind()).eq([K::Identifier]);
-        if !numeric && !self.is_list_annotation(ty) {
+        if !self.list_head(ty, true) {
             return Err(unsupported(ty));
         }
         let mut parts = ty.children().peekable();
