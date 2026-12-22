@@ -93,3 +93,41 @@ Core CI の 3 コマンドと `concentrated::`、`methods::` の対象テスト�
 YUMARK_PREVIEW_EXAMPLE=article cargo check --locked --target wasm32-unknown-unknown \
     -p yu-core --features syntax,pdf,yu-syntax/playground-stack,preview-cache --example yumark_preview
 ```
+
+## 公開された版での検査
+
+`4b54332f41` の公開後に [デバッグ情報ありのビルドで見つかった問題](2026-12-22-statistics-debug.md)
+を修正した。`d9b690a3b7` で [Core](https://github.com/momota1029/yulang/actions/runs/50989655476)、
+[Lean](https://github.com/momota1029/yulang/actions/runs/50989655563)、
+[Callback correspondence の全 6 ジョブ](https://github.com/momota1029/yulang/actions/runs/50989655537)、
+[Pages](https://github.com/momota1029/yulang/actions/runs/50989655497) が通過した。
+
+公開時に配信された `yu_playground_bg-CTWFkrck.wasm` を読み、
+`compare-wasm.mjs` の 26 本で初回・再実行の標準出力を照合した。
+Chromium でも [Playground](https://yulang.momota.pw/) に同じ 26 本と
+`[1,2,3,4,5]` の平均、中央値、移動平均を計算する例を入力し、出力を確認した。
+`multivariate.yu` には標準出力の後に式の評価値 `opt::nil` も表示された。
+画面では Wasm の `roots` のうち `()` 以外の値がこのように加わる。
+
+## 分布推定の追加分を含むローカル検査
+
+[ワイブル分布の修正](2026-12-22-statistics-weibull.md)、
+[連続分布の推定](2026-12-22-statistics-fitting.md)、
+[回数とカテゴリの推定](2026-12-22-statistics-count-fitting.md) を加えた。
+この節の結果には上の公開時点に含まれない機能がある。
+
+- 同じ手順で `compare.py` の 7,837 件、`check_methods.py` の 498 メソッド、
+  `check_guide.py` の 69 例が通過。配布対象 52 ファイルと登録表を照合した。
+  ガイドで開く 48 モジュールから 726 関数と 1 値を束縛した。型は 43 role と 28 構造体。
+- `compare-wasm.mjs` の 28 本は初回・再実行とも CLI と一致。CSV を使う 3 本は
+  `compare.py` と `yulang run examples/stats/fit.yu` で検査した。出力画面は検査対象外。
+- Rust の上記 2 コマンドで計 343 件が通過し、うち統計は 135 件。
+  Ruff の検査と係数の再生成照合も通過した。
+- `lake build --wfail`（2,659 ジョブ）、`lake env lean --trust=0 Audit.lean`、
+  実行例 24 本が通過。統計の `#print axioms` 161 件を出力と照合し、上と同じ 3 公理の範囲を確認した。
+- 統合先が PDF 関連の変更で `a326aa0302` に進んだため、その上で 3 コミットの差分を照合した。
+  `cargo fmt --check`、`cargo xtask check-graph`、`cargo check --locked --workspace` が通過。
+  release 版の CLI と Wasm の SHA-256 は検査済みのものと同一だった。
+  `CARGO_PROFILE_DEV_DEBUG` を外した通常の CLI ビルドと、
+  `cargo test --locked -p yu-core --features syntax --test script_stats fitting:: -- --test-threads=2`
+  の 11 件が通過。通常のデバッグビルドのパーサーで配布対象と実行例 31 本の構文回復は 0 件だった。
