@@ -130,4 +130,25 @@ theorem import_upper {source value limit : Mask} (edge : Fits source value) :
     Fits value limit ↔ Fits value limit ∧ Fits source limit := by
   exact ⟨fun h => ⟨h, fun t ht => h t (edge t ht)⟩, And.left⟩
 
+/-- A private reader whose sole incoming edge is its producer may be
+    eliminated, even in a cycle. Its outgoing constraints must be
+    preserved on smaller inputs. The condition is deliberately local:
+    the producer and all other cells may have arbitrary constraints. -/
+theorem private_reader {source : Mask} (use : Mask → Prop)
+    (smaller : ∀ a b, Fits a b → use b → use a) :
+    (∃ value, Fits source value ∧ use value) ↔ use source := by
+  constructor
+  · rintro ⟨v, flow, used⟩
+    exact smaller _ _ flow used
+  · exact fun h => ⟨source, fun _ p => p, h⟩
+
+/-- The upper demand and each transfer to a result are such uses.
+    The destinations need not be distinct. -/
+theorem transfer_reader {ι : Type} (source limit : Mask) (out : ι → Mask) :
+    (∃ value, Fits source value ∧ (Fits value limit ∧ ∀ i, Fits value (out i))) ↔
+      (Fits source limit ∧ ∀ i, Fits source (out i)) := by
+  apply private_reader (fun v => Fits v limit ∧ ∀ i, Fits v (out i))
+  intro a b edge used
+  exact ⟨fun t h => used.1 t (edge t h), fun i t h => used.2 i t (edge t h)⟩
+
 end Yulang.ClosedInitializers

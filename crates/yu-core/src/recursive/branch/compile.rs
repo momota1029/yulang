@@ -226,7 +226,15 @@ pub(super) fn solve(
             frame.connect(src, dest);
             frame.slots.push(dest);
         }
-        let result = frame.emit(body).map_err(diagnostic)?;
+        let mut result = frame.emit(body).map_err(diagnostic)?;
+        if direct && result.first < arg && fixed.linked(i - public) {
+            // This initializer returns the read itself. An incoming
+            // module link is a second source, so its lower bound must
+            // not propagate through the alias back to the producer.
+            let out = frame.alloc(result.shape);
+            frame.graph.edge(result.first, out.first);
+            result = out;
+        }
         if let Some(plan) = &mut roles {
             plan.record(i, &mut frame.slots);
         }

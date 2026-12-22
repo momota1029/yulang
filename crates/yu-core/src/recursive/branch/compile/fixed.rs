@@ -24,6 +24,10 @@ impl Fixed {
         Self(slots)
     }
 
+    pub fn linked(&self, slot: usize) -> bool {
+        matches!(self.0[slot], Slot::Linked)
+    }
+
     pub fn get(&self, slot: usize) -> Option<Union> {
         match self.0.get(slot)? {
             Slot::Fixed(ty) => Some(*ty),
@@ -418,6 +422,31 @@ mod tests {
             Links::default,
             true,
         );
+    }
+
+    #[test]
+    fn private_reads_retain_demands_and_isolate_the_first_linked_alias() {
+        use Expr::{Ascribe, Literal, Read, Select};
+        let integer = Union::atom(Base::Int);
+        let mut bindings = vec![
+            binary(Op::Div, num(3), num(2)),
+            Read(1),
+            Read(2),
+            Read(3),
+            Literal(Value::float(2.0)),
+            binary(Op::Add, Read(3), Read(4)),
+            Select(
+                vec![(Literal(Value::Bit(false)), Read(4))],
+                Box::new(Read(3)),
+            ),
+        ];
+        let links = || Links {
+            equal: vec![],
+            flow: vec![(4, 3)],
+        };
+        compare(bindings.clone(), links, true);
+        bindings.push(Ascribe(integer, Box::new(Read(3))));
+        compare(bindings, links, false);
     }
 
     #[test]
