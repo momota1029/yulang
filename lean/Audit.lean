@@ -2832,6 +2832,9 @@ run_cmd do
 #print axioms Yulang.Statistics.Goodness.conserve
 #print axioms Yulang.Statistics.Goodness.reflected
 #print axioms Yulang.Statistics.Goodness.midpoint
+#print axioms Yulang.Statistics.Quantile.polynomialValue
+#print axioms Yulang.Statistics.Quantile.symmetry
+#print axioms Yulang.Statistics.Quantile.rescale
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

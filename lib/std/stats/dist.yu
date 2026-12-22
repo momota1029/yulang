@@ -46,7 +46,7 @@ pub pnorm mu sigma x = normal_tail: -location mu sigma x
 pub snorm mu sigma x = normal_tail: location mu sigma x
 pub qnorm(mu: float, sigma: float, p: float) =
     my s = positive sigma
-    valid_location mu + s*symmetric_quantile(normal_tail,p)
+    valid_location mu + s*standard_score(interior p)
 
 our valid_location(mu: float) =
     if not finite mu: builtin::abort "stats: invalid location"

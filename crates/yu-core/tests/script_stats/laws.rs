@@ -108,3 +108,28 @@ fn invalid_parameters_and_empty_conditioning_events_stop() {
         );
     }
 }
+
+#[test]
+fn normal_quantiles_resolve_adjacent_center_probabilities_and_the_smallest_tail() {
+    close(
+        r#"use std::stats::dist::*
+qnorm 0 1 5.0e-324
+qnorm 0 1 1.0e-100
+qnorm 0 1 0.25
+qnorm 0 1 0.49999999999999994
+qnorm 0 1 0.5000000000000001
+qnorm 0 1 0.75
+qnorm 0 1 0.9999999999999999
+qnorm 17 5 0.5"#,
+        &[
+            -38.467405617144344,
+            -21.273453560965322,
+            -0.6744897501960817,
+            -1.3914582123358836e-16,
+            2.782916424671767e-16,
+            0.6744897501960817,
+            8.209536151601387,
+            17.0,
+        ],
+    );
+}

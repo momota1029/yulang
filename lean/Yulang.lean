@@ -252,6 +252,7 @@ import Yulang.StatisticsPrediction
 import Yulang.StatisticsCovariance
 import Yulang.StatisticsVectors
 import Yulang.StatisticsGoodness
+import Yulang.StatisticsQuantile
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

@@ -23,6 +23,7 @@ from check_distributions import (
     distribution_grid,
     distributions,
     frozen_laws,
+    normal_grid,
 )
 from check_effects import comparisons, effects, intervals
 from check_features import features, grouped
@@ -134,6 +135,7 @@ def main():
         cox_lung(suite)
     if args.grid:
         distribution_grid(suite)
+        normal_grid(suite)
         discrete_grid(suite)
         additional_grid(suite)
         noncentral_grid(suite)

@@ -219,3 +219,41 @@ def frozen_laws(suite):
         ],
         atol=0,
     )
+
+
+def normal_grid(suite):
+    """Probe both sides of every piece boundary, including adjacent floats."""
+    import numpy as np
+    from scipy.special import ndtri
+
+    rng = np.random.default_rng(199)
+    ps = np.r_[
+        rng.random(512),
+        np.exp(rng.uniform(-744, -0.693, 512)),
+        np.geomspace(1e-320, 1e-10, 200),
+        [5e-324, 1e-323, 0.5, np.nextafter(1.0, 0.0)],
+    ]
+    split = np.exp(-1 / 0.375**2)
+    for p in [0.25, 0.5, 0.75, np.exp(-64.0), split, 1 - split]:
+        k = np.float64(p).view(np.int64)
+        ps = np.r_[ps, (k + np.arange(-18, 19, dtype=np.int64)).view(np.float64)]
+    ps = np.unique(ps)
+    for start in range(0, len(ps), 240):
+        # Include the previous endpoint so the order is tested across chunks.
+        batch = ps[max(start - 1, 0) : start + 240]
+        setup = f"""
+my ps = {batch.tolist()}
+my scores = ps.map (qnorm 0 1)
+my reversals(xs: list float) =
+    my $count = 0
+    for j in 1..<builtin::length xs:
+        if xs[j] < xs[j-1]: &count = $count+1
+    $count
+"""
+        suite.run(
+            ["::dist"],
+            setup,
+            [("scores", ndtri(batch)), ("reversals scores", 0)],
+            atol=0,
+            rtol=3e-15,
+        )
