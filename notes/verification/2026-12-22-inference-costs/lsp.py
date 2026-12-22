@@ -102,8 +102,8 @@ class Server:
         # Include the server thread, excluding the Python client.
         return sum(int(f.read_text().split()[0]) for f in (self.proc / "task").glob("*/schedstat"))
 
-    def rss_mib(self):
-        return int((self.proc / "status").read_text().split("VmRSS:")[1].split()[0]) / 1024
+    def rss_mib(self, field="VmRSS"):
+        return int((self.proc / "status").read_text().split(field + ":")[1].split()[0]) / 1024
 
 
 def pos(line, column):
@@ -264,6 +264,7 @@ def statistics_edits(servers, inputs):
     for folder in ("guide", "batches"):
         paths = sorted((inputs / folder).glob("*.yu"))
         assert paths, folder
+        snapshots = []
         for path in paths:
             source = path.read_text()
             for text in (source, source + "\nsay: 0\n", source):
@@ -274,7 +275,13 @@ def statistics_edits(servers, inputs):
                 for method in ("semanticTokens/full", "documentSymbol"):
                     left, right = (s.query("textDocument/" + method, s.ids(entry)) for s in servers)
                     assert left == right, (path, version, method)
+                snapshots.append(tuple(s.rss_mib() for s in servers))
         print(folder, len(paths), "programs", version, "revisions so far", flush=True)
+        for role, server, samples in zip(["before", "after"], servers, zip(*snapshots)):
+            print(role, "RSS MiB median/min/max, process high-water mark",
+                  *(f"{value:.2f}" for value in (
+                      statistics.median(samples), min(samples), max(samples), server.rss_mib("VmHWM")
+                  )), flush=True)
     left, right = (s.edit(entry, "didClose") for s in servers)
     assert left == right, (left, right)
 
