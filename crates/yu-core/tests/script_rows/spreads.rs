@@ -475,3 +475,23 @@ fn a_missing_required_field_or_nonrecord_is_rejected_before_execution() {
         assert_eq!(err.cause, Cause::InconsistentTypes, "{source}");
     }
 }
+
+#[test]
+fn closed_spread_keeps_first_field_and_evaluates_both_initializers() {
+    let src = r#"pub first() = {
+    my r = {x:1,}
+    {x:{say 2; 2},..r}.x
+}
+pub second() = {
+    my r = {x:1,}
+    {..r,x:{say 3; 3}}.x
+}
+(first(), second())"#;
+    check(
+        src,
+        &[("first", "() -> [out] int"), ("second", "() -> [out] int")],
+    );
+    let mut stdout = Vec::new();
+    assert_eq!(compile(src).run(&mut stdout, 128).unwrap(), ["(2, 1)"]);
+    assert_eq!(stdout, b"2\n3\n");
+}

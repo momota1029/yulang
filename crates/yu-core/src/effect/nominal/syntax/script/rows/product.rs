@@ -28,24 +28,22 @@ pub(super) fn tuple<T>(fields: &Product<T>) -> bool {
 
 // §3.1 permits one direct spread. The first explicit occurrence
 // either wins outright or supplies a default for that one base.
-enum FieldSource {
-    Fixed(Id),
-    Default(Id),
-}
-
 #[derive(Default)]
 pub(super) struct Record {
-    fields: Product<FieldSource>,
+    // A closed record hands its already sorted fields directly to Graph.
+    // A still-open spread is the only case that needs a separate default map.
+    fixed: Product<Id>,
+    defaults: Product<Id>,
     base: Option<Id>,
 }
 
 impl Record {
     pub fn field(&mut self, key: Field, value: Id) {
-        self.fields.entry(key).or_insert(if self.base.is_some() {
-            FieldSource::Default(value)
-        } else {
-            FieldSource::Fixed(value)
-        });
+        if self.base.is_none() {
+            self.fixed.entry(key).or_insert(value);
+        } else if !self.fixed.contains_key(&key) {
+            self.defaults.entry(key).or_insert(value);
+        }
     }
 
     pub fn extend(&mut self, g: &Graph, base: Id) -> Option<()> {
@@ -64,39 +62,34 @@ impl Record {
     }
 
     pub fn finish(self, g: &mut Graph, id: Id) -> Option<()> {
+        let Some(base) = self.base else {
+            debug_assert!(self.defaults.is_empty());
+            g.product(id, self.fixed, true);
+            return Some(());
+        };
         let mut demand = None;
         let mut checks = Product::new();
-        let mut items = Product::new();
-        for (key, source) in self.fields {
-            let value = match source {
-                FieldSource::Fixed(value) => value,
-                FieldSource::Default(value) => {
-                    if checks.len() >= TREE_LIMIT {
-                        return None;
-                    }
-                    let base = self.base?;
-                    let record = *demand.get_or_insert_with(|| {
-                        let port = g.port();
-                        g.flow(base, port);
-                        port
-                    });
-                    let supplied = g.port();
-                    checks.insert(key.clone(), supplied);
-                    // Every RHS has run. Only the payload and latent rows
-                    // depend on presence, unlike a pattern default.
-                    g.or_else(record, key.clone(), supplied, value, None)
-                }
-            };
+        let mut items = self.fixed;
+        for (key, value) in self.defaults {
+            if checks.len() >= TREE_LIMIT {
+                return None;
+            }
+            let record = *demand.get_or_insert_with(|| {
+                let port = g.port();
+                g.flow(base, port);
+                port
+            });
+            let supplied = g.port();
+            checks.insert(key.clone(), supplied);
+            // Every RHS has run. Only the payload and latent rows
+            // depend on presence, unlike a pattern default.
+            let value = g.or_else(record, key.clone(), supplied, value, None);
             items.insert(key, value);
         }
         if let Some(port) = demand {
             g.product(port, checks, false);
         }
-        if let Some(base) = self.base {
-            g.spread(id, base, items);
-        } else {
-            g.product(id, items, true);
-        }
+        g.spread(id, base, items);
         Some(())
     }
 }
