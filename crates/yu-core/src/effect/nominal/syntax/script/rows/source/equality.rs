@@ -176,7 +176,7 @@ impl Driver<'_> {
         }
         needs.sort_unstable();
         needs.dedup();
-        self.publish_plans(g);
+        self.publish_plans(&mut g);
         Ok(needs)
     }
 }

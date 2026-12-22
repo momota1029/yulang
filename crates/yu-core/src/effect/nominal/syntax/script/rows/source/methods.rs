@@ -15,7 +15,7 @@ impl Driver<'_> {
         if let Some(code) = self.attached.direct_text(self.lib, body) {
             return Ok(attached::Calls::Text(code));
         }
-        let (g, _, now, out) = self.method_graph(body, None)?;
+        let (mut g, _, now, out) = self.method_graph(body, None)?;
         let expr = &body.expr;
         let nominal = |id| {
             g.declared_owner(out)
@@ -62,7 +62,7 @@ impl Driver<'_> {
             .attached
             .delegate(self.lib, body, &g.keyed_sites)
             .unwrap_or_else(|| g.method_calls());
-        self.publish_plans(g);
+        self.publish_plans(&mut g);
         let _ = body.checked.set(calls.clone());
         Ok(calls)
     }

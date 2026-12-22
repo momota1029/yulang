@@ -137,6 +137,29 @@ pub(super) struct InfixCall {
     pub result: Id,
 }
 
+// A single solve_with owns these two allocations. Fresh component graphs
+// start at port zero. Even a suspended attempt must drop all predecessors
+// before the next one, and snapshots and nested solves keep their own data.
+#[derive(Default)]
+pub(super) struct Buffers {
+    ports: Vec<Port>,
+    rows: Vec<Predecessors>,
+}
+
+impl Buffers {
+    pub(super) fn use_for<T>(&mut self, mut g: Graph, check: impl FnOnce(&mut Graph) -> T) -> T {
+        debug_assert!(g.ports.is_empty() && g.rows.is_empty());
+        g.ports = std::mem::take(&mut self.ports);
+        g.rows = std::mem::take(&mut self.rows);
+        let result = check(&mut g);
+        g.ports.clear();
+        g.rows.clear();
+        self.ports = g.ports;
+        self.rows = g.rows;
+        result
+    }
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Graph {
     // Evidence tied to a newly produced value and its evaluation site,
@@ -1434,6 +1457,35 @@ fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)
 #[cfg(test)]
 mod alignment_tests {
     use super::*;
+
+    #[test]
+    fn even_a_suspended_component_returns_empty_buffers() {
+        let mut buffers = Buffers::default();
+        let suspended: Option<()> = buffers.use_for(Graph::default(), |g| {
+            let first = g.literal(Bound::scalar(Base::Float));
+            let row = g.row();
+            for _ in 0..8 {
+                let next = g.port();
+                g.flow(next, first);
+                let other = g.row();
+                g.include(other, row);
+            }
+            None
+        });
+        assert!(suspended.is_none());
+        let ports = buffers.ports.as_ptr();
+        let rows = buffers.rows.as_ptr();
+        assert!(buffers.ports.is_empty() && buffers.rows.is_empty());
+        assert!(buffers.ports.capacity() >= 9 && buffers.rows.capacity() >= 9);
+        buffers.use_for(Graph::default(), |g| {
+            assert_eq!(g.port(), 0);
+            assert_eq!(g.row(), 0);
+            assert_eq!(g.ports.as_ptr(), ports);
+            assert_eq!(g.rows.as_ptr(), rows);
+            assert_eq!(g.ports[0].lower, Bound::default());
+            assert!(g.ports[0].before.is_empty() && g.rows[0].is_empty());
+        });
+    }
 
     #[test]
     fn expanding_a_record_callback_keeps_its_domain_and_row_direction() {

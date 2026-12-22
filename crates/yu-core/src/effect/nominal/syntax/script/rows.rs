@@ -1243,6 +1243,7 @@ impl Driver<'_> {
             _ => None,
         };
         let mut suspended = retry::Suspensions::new(linked_waits);
+        let mut buffers = graph::Buffers::default();
         loop {
             schedule.changed = false;
             for component in partition(&schedule.edges, std::iter::empty()).members {
@@ -1283,7 +1284,7 @@ impl Driver<'_> {
                 if let Some(writes) = recorded {
                     writes.set(false);
                 }
-                if let Some(schemes) = source::component(self, &members, schedule) {
+                if let Some(schemes) = source::component(self, &members, schedule, &mut buffers) {
                     for (f, s) in members.iter().zip(schemes?) {
                         let scheme = match revision.as_deref_mut() {
                             Some(rev) => rev.intern(s),

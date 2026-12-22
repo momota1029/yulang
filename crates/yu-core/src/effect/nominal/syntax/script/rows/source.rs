@@ -274,7 +274,7 @@ impl Driver<'_> {
                 }
             }
             if output.is_some() {
-                self.publish_plans(g);
+                self.publish_plans(&mut g);
             }
         }
         Ok(())
@@ -282,37 +282,46 @@ impl Driver<'_> {
 
     // Publish decisions only for a solved graph. Probes of optional
     // arguments or method candidates must not alter evaluation order.
-    fn publish_plans(&mut self, mut g: Graph) {
+    fn publish_plans(&mut self, g: &mut Graph) {
         self.decisions
             .representations
             .extend(g.take_representations());
         super::graph::merge_float_cells(&mut self.decisions.float_cells, g.float_cells.drain());
         self.decisions.column_plans.extend(g.take_column_plans());
-        self.decisions.representation_calls.extend(g.inner_calls);
-        self.decisions.lambdas.extend(g.lambda_slots);
+        self.decisions
+            .representation_calls
+            .extend(g.inner_calls.drain(..));
+        self.decisions.lambdas.extend(g.lambda_slots.drain(..));
         #[cfg(test)]
-        self.prerequisite_reports.extend(g.prerequisite_reports);
-        self.decisions.field_checks.extend(g.field_checks);
-        self.decisions.reference_checks.extend(g.reference_checks);
-        self.decisions.local_groups.extend(g.local_groups);
-        self.decisions.call_plans.extend(g.plans);
-        self.decisions.method_plans.extend(g.methods);
-        self.decisions.display_plans.extend(g.display_sites);
+        self.prerequisite_reports
+            .extend(g.prerequisite_reports.drain(..));
+        self.decisions.field_checks.extend(g.field_checks.drain(..));
+        self.decisions
+            .reference_checks
+            .extend(g.reference_checks.drain(..));
+        self.decisions.local_groups.extend(g.local_groups.drain(..));
+        self.decisions.call_plans.extend(g.plans.drain(..));
+        self.decisions.method_plans.extend(g.methods.drain(..));
+        self.decisions
+            .display_plans
+            .extend(g.display_sites.drain(..));
         // Only explicit suffixes consult this table. Quotation calls
         // already name their dictionaries. They still participate in
         // method analysis on the graph before plans are published.
         self.decisions
             .keyed_plans
-            .extend(g.keyed_sites.into_iter().filter(|n| {
+            .extend(g.keyed_sites.drain(..).filter(|n| {
                 !matches!(
                     n.kind(),
                     K::YmInlineRef | K::InlineDocumentExpression | K::BlockDocumentExpression
                 )
             }));
-        self.decisions.buffered_plans.extend(g.settled_buffers);
+        self.decisions
+            .buffered_plans
+            .extend(g.settled_buffers.drain(..));
         self.decisions.buffered_plans.extend(
             g.buffered
-                .into_iter()
+                .drain(..)
                 .map(|(site, formal)| (site, g.computations.contains_key(&formal))),
         );
     }
@@ -322,13 +331,15 @@ pub(super) fn component(
     d: &mut Driver<'_>,
     fs: &[&Definition],
     schedule: &mut Schedule,
+    buffers: &mut graph::Buffers,
 ) -> Option<Check<Vec<Scheme>>> {
-    let mut graph = Graph::with_casts(d);
-    let solved = solve_component(d, fs, schedule, &mut graph, None)?;
-    if solved.is_ok() && schedule.preview.is_none() {
-        d.publish_plans(graph);
-    }
-    Some(solved)
+    buffers.use_for(Graph::with_casts(d), |graph| {
+        let solved = solve_component(d, fs, schedule, graph, None)?;
+        if solved.is_ok() && schedule.preview.is_none() {
+            d.publish_plans(graph);
+        }
+        Some(solved)
+    })
 }
 
 // A nested component has the same header, constraint and projection
