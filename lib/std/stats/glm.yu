@@ -1,0 +1,301 @@
+// Fisher scoring with the scaled QR solver used by logistic and poisson_fit.
+// Links are selected by the fitting function. Strings only label reports.
+use std::stats::*
+use std::stats::counts::{*, binomial_log_mass, poisson_log_mass, nb_log_mass}
+use std::stats::dist::*
+use std::stats::estimates::*
+use std::stats::fitting::{*, gamma_shape, log_gap_at}
+use std::stats::infer::{*, validate_trials}
+use std::stats::metrics::*
+use std::stats::model::{
+    *, fisher_scoring, standard_errors, poisson_terms, predict_row,
+    design_row, transposed_solve
+}
+use std::stats::numeric::*
+use std::stats::prediction::*
+use std::stats::report::{*, confidence_tail}
+use std::stats::special::{*, gamma_scale}
+
+pub struct glm_model {
+    family:str, link:str, log_link:bool, inverse:float -> float,
+    n:int, df:int, coefficients:list float, stderr:list float,
+    beta:list float, origin:list float, scale:list float, base:float, r:list (list float),
+    observed:list float, linear:list float, fitted:list float, weights:list float,
+    pearson:list float, deviance_residuals:list float, deviance:float,
+    dispersion:float, estimated_scale:bool, log_likelihood:float, iterations:int, converged:bool
+} with:
+    impl Predictor:
+        pub m.predict_one row =
+            ready m
+            m.inverse: predict_row (linear_part m) row
+    impl CoefficientModel:
+        pub m.coefficient_count =
+            ready m
+            builtin::length m.coefficients
+        pub m.coefficient_value i = m.coefficients[i]
+        pub m.coefficient_error i = m.stderr[i]
+    impl FittedValues:
+        pub m.fitted_count = m.n
+        pub m.observed_value i = m.observed[i]
+        pub m.fitted_value i = m.fitted[i]
+    impl LikelihoodFit:
+        pub m.sample_count = m.n
+        pub m.parameter_count = m.n-m.df+(if m.estimated_scale: 1 else: 0)
+        pub m.maximized_loglik =
+            ready m
+            m.log_likelihood
+    pub m.predict rows = predict_rows m rows
+    pub m.predict_link rows = predict_link m rows
+    pub m.predict_offset offsets rows = predict_offset offsets m rows
+    pub m.predict_exposure exposure rows = predict_exposure exposure m rows
+    pub m.mean_interval level rows = glm_interval level m rows
+    pub m.offset_interval level offsets rows = offset_interval level offsets m rows
+    pub m.vcov = glm_vcov m
+    pub m.glm_table level = glm_inference level m
+    pub m.quasi_table level = quasi_table level m
+    pub m.summary =
+        {family:m.family, link:m.link, n:m.n, df:m.df, coefficients:m.coefficients,
+         stderr:m.stderr, dispersion:m.dispersion, deviance:m.deviance,
+         log_likelihood:m.log_likelihood, iterations:m.iterations, converged:m.converged}
+
+my ready(m: glm_model) =
+    if not m.converged: builtin::abort "stats: GLM has not converged"
+
+my linear_part(m: glm_model) = {beta:m.beta, origin:m.origin, scale:m.scale, base:m.base}
+
+pub predict_link(m: glm_model, rows: list (list float)) =
+    ready m
+    my eta = predict (linear_part m) rows
+    check_values eta
+    eta
+
+pub predict_offset(offset: list float, m: glm_model, rows: list (list float)) =
+    my n = same_length rows offset
+    check_values offset
+    my z = predict_link m rows
+    my mu = (0..<n).fold []: \out i -> out+[m.inverse: z[i]+offset[i]]
+    check_values mu
+    mu
+
+pub predict_exposure(exposure: list float, m: glm_model, rows: list (list float)) =
+    if not m.log_link: builtin::abort "stats: exposure needs a log link"
+    predict_offset (exposure.map (\e -> ln: positive e)) m rows
+
+pub glm_inference(level: float, m: glm_model) =
+    if m.estimated_scale: student_table level (1.0*m.df) m
+    else: wald_table level m
+
+pub glm_vcov(m: glm_model) =
+    ready m
+    vcov {coefficients:m.coefficients, origin:m.origin, scale:m.scale, r:m.r, sigma:root m.dispersion}
+
+my zero_offset rows = rows.map: \_ -> 0.0
+pub glm_interval level m rows = offset_interval level (zero_offset rows) m rows
+
+// Transform the endpoints of a pointwise link-scale interval for the mean.
+pub offset_interval(level: float, offset: list float, m: glm_model, rows: list (list float)) =
+    my n = same_length offset rows
+    my tail = confidence_tail level
+    my z = predict_link m rows
+    check_values offset
+    my critical = if m.estimated_scale: -qt (1.0*m.df) tail else: -qnorm 0 1 tail
+    my step (ys,errors,lo,hi) i =
+        my x = design_row m.origin m.scale rows[i]
+        my v = transposed_solve m.r: \j -> x[j]
+        my se = root: m.dispersion*sum(v.map square)
+        my eta = z[i]+offset[i]
+        my w = critical*se
+        (ys+[m.inverse eta],errors+[se],lo+[m.inverse(eta-w)],hi+[m.inverse(eta+w)])
+    my (ys,errors,lo,hi) = (0..<n).fold ([],[],[],[]) step
+    check_values ys
+    check_values errors
+    check_values lo
+    check_values hi
+    {estimate:ys, link_stderr:errors, lower:lo, upper:hi}
+
+my pearson_scale(df: int, residuals: list float) = positive: sum(residuals.map square)/df
+
+// Quasi-likelihood uses Pearson dispersion for inference only.
+pub quasi_table(level: float, m: glm_model) =
+    ready m
+    my phi = pearson_scale m.df m.pearson
+    my errors = standard_errors m.r m.origin m.scale (root phi)
+    my b = regression_estimates {coefficients:m.coefficients,stderr:errors}
+    my table = student_table level (1.0*m.df) b
+    {dispersion:phi, estimate:table.estimate, stderr:errors, p_value:table.p_value,
+     statistic:table.statistic, lower:table.lower, upper:table.upper}
+
+my fit_model family link log_link inverse estimate_scale likelihood limit rows y offset base terms =
+    my n = same_length y rows
+    my fit = fisher_scoring limit rows offset base terms
+    my df = n-(builtin::length fit.scale)
+    if df < 1: builtin::abort "stats: no residual degrees of freedom"
+    my diagnostics (ws,rs,ds) i =
+        my (w,r,dev) = terms i fit.linear[i]
+        my d = root: 2.0*dev
+        (ws+[w*w],rs+[r],ds+[if r < 0.0: -d else: d])
+    my (ws,rs,ds) = (0..<n).fold ([],[],[]) diagnostics
+    my phi = if estimate_scale: pearson_scale df rs else: 1.0
+    my errors = standard_errors fit.r fit.origin fit.scale (root phi)
+    my means = fit.linear.map inverse
+    check_values fit.coefficients
+    check_values errors
+    check_values means
+    check_values rs
+    check_values ds
+    check_values ws
+    my ll = likelihood fit.deviance
+    if not finite ll: builtin::abort "stats: nonfinite GLM likelihood"
+    glm_model {family:family, link:link, log_link:log_link, inverse:inverse, n:n, df:df,
+        coefficients:fit.coefficients, stderr:errors, beta:fit.beta,
+        origin:fit.origin, scale:fit.scale, base:fit.base, r:fit.r,
+        observed:y, linear:fit.linear, fitted:means, weights:ws,
+        pearson:rs, deviance_residuals:ds, deviance:fit.deviance, dispersion:phi,
+        estimated_scale:estimate_scale, log_likelihood:ll,
+        iterations:fit.iterations, converged:fit.converged}
+
+// Use two tails throughout. In particular, a fitted probability rounded
+// to one must not erase information in the (small) failure probability.
+my logit_tails z =
+    my p = sigmoid z
+    my q = sigmoid: -z
+    (p,q,p*q)
+
+my probit_mean z = pnorm 0 1 z
+my probit_tails z = (pnorm 0 1 z,snorm 0 1 z,dnorm 0 1 z)
+
+my cloglog_mean z = -expm1(-exponential z)
+my cloglog_tails z =
+    my h = exponential z
+    my q = exponential: -h
+    (cloglog_mean z,q,h*q)
+
+my count_gap(y: float, mu: float) =
+    if y == 0.0: mu
+    else: y*log_gap_at y mu (mu-y)
+
+my binomial_terms(a: float, b: float, p: float, q: float, derivative: float) =
+    my n = a+b
+    my d = root(p)*root(q)
+    if d == 0.0:
+        if (p == 0.0 and a == 0.0) or (q == 0.0 and b == 0.0): (0.0,0.0,0.0)
+        else: (0.0,0.0,1.0/0.0)
+    else:
+        my dev = count_gap(a,n*p)+count_gap(b,n*q)
+        (root(n)*derivative/d,(a*q-b*p)/root(n)/d,dev)
+
+my grouped_fit link tails inverse limit rows (hits: list int) (trials: list int) =
+    my n = same_length hits trials
+    my step (ps,ll) i =
+        my k = hits[i]
+        my t = trials[i]
+        validate_trials k t
+        if t > 9007199254740992: builtin::abort "stats: inexact trial count"
+        my saturated = binomial_log_mass t (1.0*k) (1.0*(t-k)) k
+        (ps+[1.0*k/t],ll+[saturated])
+    my (rates,logs) = (0..<n).fold ([],[]) step
+    if maximum rates == 0.0 or minimum rates == 1.0: builtin::abort "stats: need both outcomes"
+    my terms i z =
+        my (p,q,d) = tails z
+        binomial_terms (1.0*hits[i]) (1.0*(trials[i]-hits[i])) p q d
+    my likelihood dev = sum(logs)-0.5*dev
+    fit_model "binomial" link false inverse false likelihood limit rows rates (zero_offset rates) 0.0 terms
+
+pub binomial_glm limit rows hits trials =
+    grouped_fit "logit" logit_tails sigmoid limit rows hits trials
+
+pub binomial_probit limit rows hits trials =
+    grouped_fit "probit" probit_tails probit_mean limit rows hits trials
+
+pub binomial_cloglog limit rows hits trials =
+    grouped_fit "cloglog" cloglog_tails cloglog_mean limit rows hits trials
+
+my bernoulli fit limit rows (y: list float) =
+    my hit v =
+        if v == 0.0: 0
+        else if v == 1.0: 1
+        else: builtin::abort "stats: expected binary labels"
+    fit limit rows (y.map hit) (y.map (\_ -> 1))
+
+pub logit_fit limit rows y = bernoulli binomial_glm limit rows y
+pub probit_fit limit rows y = bernoulli binomial_probit limit rows y
+pub cloglog_fit limit rows y = bernoulli binomial_cloglog limit rows y
+
+my count_values(xs: list int) =
+    my as_count k =
+        if k < 0 or k > 9007199254740992: builtin::abort "stats: expected a count in 0..2^53"
+        1.0*k
+    xs.map as_count
+
+// Log(sum counts / sum exposures), computed without exponentiating
+// the largest offset. With zero offsets this is the log sample mean.
+my start_rate(offset: list float, y: list float) =
+    my n = same_length y offset
+    my top = maximum offset
+    my weights = offset.map: \v -> exponential: v-top
+    ln(positive: sum y)-ln(sum weights)-top
+
+pub poisson_offset limit offset rows xs =
+    my y = count_values xs
+    my base = start_rate offset y
+    my terms i z = poisson_terms z y[i]
+    my likelihood dev = sum(y.map: \v -> poisson_log_mass v v)-0.5*dev
+    fit_model "poisson" "log" true exponential false likelihood limit rows y offset base terms
+
+pub poisson_glm limit rows xs = poisson_offset limit (zero_offset xs) rows xs
+
+pub poisson_exposure limit (exposure: list float) rows xs =
+    my offsets = exposure.map: \e -> ln: positive e
+    poisson_offset limit offsets rows xs
+
+my negative_terms(size: float, y: float, z: float) =
+    my mu = positive: exponential z
+    my ratio = 1.0+mu/size
+    my w = root: mu/ratio
+    my r = ((y-mu)/root mu)/root ratio
+    my dev =
+        if y == 0.0: size*log1p(mu/size)
+        else: count_gap(y,mu)-count_gap(size+y,size+mu)
+    (w,r,if dev < 0.0: 0.0 else: dev)
+
+pub negative_binomial_offset limit size offset rows xs =
+    my k = positive size
+    my y = count_values xs
+    my base = start_rate offset y
+    my terms i z = negative_terms k y[i] z
+    my saturated v = nb_log_mass k (k/(k+v)) (v/(k+v)) v
+    my likelihood dev = sum(y.map saturated)-0.5*dev
+    fit_model "negative_binomial" "log" true exponential false likelihood limit rows y offset base terms
+
+pub negative_binomial_fit limit size rows xs =
+    negative_binomial_offset limit size (zero_offset xs) rows xs
+
+// Positive responses, log link. Inference uses Pearson dispersion.
+// The maximized log likelihood separately profiles the shape parameter.
+my positive_response(y: list float) =
+    for x in y:
+        if not (finite x and x > 0.0): builtin::abort "stats: expected positive responses"
+    ln: mean y
+
+pub gamma_glm limit rows (y: list float) =
+    my base = positive_response y
+    my n = builtin::length y
+    my terms i z =
+        my mu = positive: exponential z
+        my d = y[i]-mu
+        (1.0,d/mu,log_gap_at mu y[i] d)
+    my likelihood dev =
+        my a = gamma_shape: 0.5*dev/n
+        n*gamma_scale(a,a)-0.5*a*dev-sum(y.map ln)
+    fit_model "gamma" "log" true exponential true likelihood limit rows y (zero_offset y) base terms
+
+pub inverse_gaussian_glm limit rows (y: list float) =
+    my base = positive_response y
+    my n = builtin::length y
+    my terms i z =
+        my mu = positive: exponential z
+        my d = (y[i]-mu)/mu
+        (1.0/root(mu),d/root(mu),0.5*square(d)/y[i])
+    my likelihood dev =
+        -0.5*n*(2.8378770664093453+ln(positive dev/n))-1.5*sum(y.map ln)
+    fit_model "inverse_gaussian" "log" true exponential true likelihood limit rows y (zero_offset y) base terms

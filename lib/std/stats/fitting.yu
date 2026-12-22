@@ -131,7 +131,7 @@ my average_gap(m: float, xs: list float, centered: list float) =
     mean: (0..<builtin::length xs).fold []: \ds i -> ds+[term i]
 
 // log(a)-psi(a) is decreasing between its bounds 1/(2a) and 1/a.
-my gamma_shape(gap: float) =
+our gamma_shape(gap: float) =
     my $hi = positive: 1.0/positive gap
     my $lo = 0.5*$hi
     for _ in 0..<54:

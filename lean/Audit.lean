@@ -2883,6 +2883,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Design.baseline
 #print axioms Yulang.Statistics.Design.other
 #print axioms Yulang.Statistics.Design.slopeDifference
+#print axioms Yulang.Statistics.Glm.weightedScore
+#print axioms Yulang.Statistics.Glm.information
+#print axioms Yulang.Statistics.Glm.update
+#print axioms Yulang.Statistics.Glm.groupedScore
+#print axioms Yulang.Statistics.Glm.groupedInformation
+#print axioms Yulang.Statistics.Glm.countScore
+#print axioms Yulang.Statistics.Glm.likelihoodDifference
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

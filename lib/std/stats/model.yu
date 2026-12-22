@@ -120,7 +120,7 @@ our coefficient_vector r (origin: list float) (scale: list float) (j: int) =
         else: 0.0
     transposed_solve r c
 
-my standard_errors(r: list (list float), origin: list float, scale: list float, sigma: float) =
+our standard_errors(r: list (list float), origin: list float, scale: list float, sigma: float) =
     my compute j =
         my u = coefficient_vector r origin scale j
         sigma*root(sum: u.map square)
@@ -148,22 +148,34 @@ pub predict_count fit rows = (predict fit rows).map exponential
 // Convergence refers to the unshortened change in the linear predictor.
 // An iteration limit returns the last iterate with converged = false.
 my irls limit rows y base inverse_link terms =
+    my offset = y.map: \_ -> 0.0
+    my at i z = terms z y[i]
+    my fit = fisher_scoring limit rows offset base at
+    my se = standard_errors fit.r fit.origin fit.scale 1.0
+    {coefficients:fit.coefficients, stderr:se, fitted:fit.linear.map inverse_link,
+     deviance:fit.deviance, iterations:fit.iterations, converged:fit.converged,
+     beta:fit.beta, origin:fit.origin, scale:fit.scale, base:base}
+
+// terms i eta returns sqrt(weight), the standardized response residual,
+// and half the deviance contribution. Offsets are fixed at every trial.
+our fisher_scoring limit rows (offset: list float) (base: float) terms =
     if limit < 1: builtin::abort "stats: need a positive iteration limit"
-    my n = same_length rows y
+    my n = same_length rows offset
+    check_values offset
     my (x,origin,scale) = design rows
     my p = builtin::length scale
     my system beta =
         my row a i =
-            my z = base+score beta x[i]
-            my (w,rhs,_) = terms z y[i]
+            my z = (base+offset[i])+score beta x[i]
+            my (w,rhs,_) = terms i z
             my weighted = x[i].map: \v -> v*w
             a+[weighted+[rhs]]
         my aug = (0..<n).fold empty_rows row
         qr_update(blank_system p,aug)
     my loss beta =
         my step s i =
-            my z = base+score beta x[i]
-            my (_,_,value) = terms z y[i]
+            my z = (base+offset[i])+score beta x[i]
+            my (_,_,value) = terms i z
             s+value
         (0..<n).fold 0.0 step
     my $beta = zeros p
@@ -180,7 +192,10 @@ my irls limit rows y base inverse_link terms =
             my add a j = a+[$beta[j]+$step*delta[j]]
             my trial = (0..<p).fold [] add
             my value = loss trial
-            if finite value and (accept or not (value > old)):
+            // Near the solution the expected decrease can be smaller
+            // than the rounding error of a sum of deviances.
+            my ties = change < 1.0e-6 and value-old < 1.0e-14*(1.0+old)
+            if finite value and (accept or ties or not (value > old)):
                 &beta = trial
                 last
             if attempt == 31: builtin::abort "stats: no decreasing GLM step"
@@ -190,10 +205,10 @@ my irls limit rows y base inverse_link terms =
             &converged = true
             last
     my b = $beta
-    my coefficients = restore_coefficients b origin scale base
-    my fitted = x.map: \row -> inverse_link: base+score b row
-    my se = standard_errors(system b,origin,scale,1.0)
-    {coefficients:coefficients, stderr:se, fitted:fitted, deviance:2.0*loss b,
+    my coefs = restore_coefficients b origin scale base
+    my add a i = a+[(base+offset[i])+score b x[i]]
+    my linear = (0..<n).fold [] add
+    {coefficients:coefs, r:system b, linear:linear, deviance:2.0*loss b,
      iterations:$iterations, converged:$converged, beta:b, origin:origin, scale:scale, base:base}
 
 // Return the square root of the working weight, weighted residual and
@@ -211,7 +226,7 @@ my logistic_terms(z: float, y: float) =
     my extra = if (z < 0.0) == (y == 1.0): a else: 0.0
     (w,rhs,extra+log1p(q*q))
 
-my poisson_terms(z: float, y: float) =
+our poisson_terms(z: float, y: float) =
     my mu = exponential z
     my w = positive: root mu
     my dev =

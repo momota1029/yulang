@@ -30,6 +30,8 @@ mod effects;
 mod features;
 #[path = "script_stats/fitting.rs"]
 mod fitting;
+#[path = "script_stats/glm.rs"]
+mod glm;
 #[path = "script_stats/gof.rs"]
 mod gof;
 #[path = "script_stats/laws.rs"]

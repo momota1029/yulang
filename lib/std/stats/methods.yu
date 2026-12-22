@@ -19,6 +19,7 @@ use std::stats::features::*
 use std::stats::fitting::*
 use std::stats::forecast::*
 use std::stats::frame::*
+use std::stats::glm::*
 use std::stats::gof::*
 use std::stats::group::*
 use std::stats::infer::{*, validate_trials}
@@ -738,3 +739,21 @@ pub role ModelReports 'm:
     pub m.as_fitted y = as_fitted m y
 
 impl ModelReports 'm
+
+pub role GeneralizedRegression 'rows:
+    pub rows.binomial_glm limit hits trials = binomial_glm limit rows hits trials
+    pub rows.binomial_probit limit hits trials = binomial_probit limit rows hits trials
+    pub rows.binomial_cloglog limit hits trials = binomial_cloglog limit rows hits trials
+    pub rows.logit_fit limit y = logit_fit limit rows y
+    pub rows.probit_fit limit y = probit_fit limit rows y
+    pub rows.cloglog_fit limit y = cloglog_fit limit rows y
+    pub rows.poisson_glm limit counts = poisson_glm limit rows counts
+    pub rows.poisson_offset limit offsets counts = poisson_offset limit offsets rows counts
+    pub rows.poisson_exposure limit exposure counts = poisson_exposure limit exposure rows counts
+    pub rows.negative_binomial_fit limit size counts = negative_binomial_fit limit size rows counts
+    pub rows.negative_binomial_offset limit size offsets counts =
+        negative_binomial_offset limit size offsets rows counts
+    pub rows.gamma_glm limit y = gamma_glm limit rows y
+    pub rows.inverse_gaussian_glm limit y = inverse_gaussian_glm limit rows y
+
+impl GeneralizedRegression 'rows

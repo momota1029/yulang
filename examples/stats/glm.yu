@@ -1,0 +1,17 @@
+// A grouped binomial response and Poisson rates at varying exposures.
+use std::stats::methods::*
+
+my x = [[0],[1],[2],[3],[4],[5],[6],[7]]
+my hits = [0,1,0,1,2,4,2,6]
+my totals = [3,3,3,4,5,5,5,7]
+my fit = x.binomial_glm 60 hits totals
+say fit.summary
+say: fit.glm_table 0.95
+say: fit.mean_interval 0.95 [[2.5],[4.5]]
+my time = [1.0,2.0,1.0,1.0,2.0,3.0,1.0,2.0]
+my rate = x.poisson_exposure 60 time hits
+say: rate.predict [[4]]
+say: rate.predict_exposure [1,3] [[4],[4]]
+say: rate.quasi_table 0.95
+my nb = x.negative_binomial_fit 60 2.5 hits
+say (nb.aic, (x.poisson_glm 60 hits).aic)

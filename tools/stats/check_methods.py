@@ -630,6 +630,24 @@ my v = model.as_fitted y
 """
     batches.append((DATA + setup, checks))
 
+    checks = []
+    compare(
+        "rows", "binomial_glm binomial_probit binomial_cloglog", "60", "hits ns", apply=".summary"
+    )
+    compare("rows", "logit_fit probit_fit cloglog_fit", "60", "binary", apply=".summary")
+    compare("rows", "poisson_glm", "60", "hits", apply=".summary")
+    compare("rows", "poisson_offset", "60 offset", "hits", apply=".summary")
+    compare("rows", "poisson_exposure", "60 x", "hits", apply=".summary")
+    compare("rows", "negative_binomial_fit", "60 2.5", "hits", apply=".summary")
+    compare("rows", "negative_binomial_offset", "60 2.5 offset", "hits", apply=".summary")
+    compare("rows", "gamma_glm inverse_gaussian_glm", "80", "x", apply=".summary")
+    setup = """
+my hits = [1,0,3,1,3,2]
+my ns = [2,3,4,4,3,3]
+my offset = [0.0,0.7,0.3,0.4,-0.1,0.6]
+"""
+    batches.append((DATA + setup, checks))
+
     return batches
 
 

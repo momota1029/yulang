@@ -40,6 +40,7 @@ scripts! {
     StatsFitting => "stats/fitting.yu",
     StatsForecast => "stats/forecast.yu",
     StatsFrame => "stats/frame.yu",
+    StatsGlm => "stats/glm.yu",
     StatsGof => "stats/gof.yu",
     StatsGroup => "stats/group.yu",
     StatsInfer => "stats/infer.yu",

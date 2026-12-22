@@ -32,6 +32,7 @@ from check_distributions import (
 from check_effects import comparisons, effects, intervals
 from check_features import features, grouped
 from check_fitting import continuous_fits, precise_fits, r_fits
+from check_glm import glm_checks, r_glm, statsmodels_glm
 from check_gof import empirical, ks_grid
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
 from check_laws import additional_grid, additional_laws
@@ -80,6 +81,7 @@ def main():
     suite = Suite(args.binary.resolve())
     summaries(suite)
     design_matrices(suite)
+    glm_checks(suite)
     partitions(suite)
     conformal(suite)
     if args.sklearn:
@@ -125,6 +127,7 @@ def main():
     correlations(suite)
     if args.statsmodels:
         phreg(suite)
+        statsmodels_glm(suite)
         hotelling(suite)
     diagnostics(suite, args.r, args.statsmodels)
     reports(suite, args.r)
@@ -145,6 +148,7 @@ def main():
     scales(suite)
     if args.r:
         r_design(suite)
+        r_glm(suite, args.r_packages)
         air_quality(suite)
         smoothing(suite)
     if args.r_packages:
