@@ -43,13 +43,13 @@ my beta_shape(a: float, b: float) =
     my sigma = if p < q: -q*v else: p*u
     my adjust = stirling(a+b)-stirling(a)-stirling(b)
     {a:a, b:b, u:u, v:v, base:-0.9189385332046727+adjust, sigma:sigma,
-     first:first, second:second, factor:factor}
+     scaled_a:first, scaled_b:second, rescaling:factor}
 
 my beta_z(d, x: float, y: float) =
     my z =
-        if x < y: beta_coordinate d.first d.second x
-        else: -beta_coordinate d.second d.first y
-    z/root(d.factor)
+        if x < y: beta_coordinate d.scaled_a d.scaled_b x
+        else: -beta_coordinate d.scaled_b d.scaled_a y
+    z/root(d.rescaling)
 
 my gamma_shape(a: float) =
     {a:a,b:0.0,u:1.0/root(a),v:0.0,base:-0.9189385332046727-stirling(a)}
@@ -162,4 +162,4 @@ our small_width_qbeta(a: float, b: float, p: float, guess: float) =
     my target = if p < 0.5: p else: 1.0-p
     my side = if p < 0.5: -1.0 else: 1.0
     my z = invert d guess side target
-    d.first/(d.first+d.second)+d.sigma*z
+    d.scaled_a/(d.scaled_a+d.scaled_b)+d.sigma*z

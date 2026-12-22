@@ -34,3 +34,15 @@ binary64 に丸めた。幅の 42 倍を超える点の小さい方の裾と、6
 
 形状が片方だけ大きいベータ分布にはこの切り替えを適用しない。
 中心付近で分位点同士の差が倍精度の刻みより小さくなる場合もある。
+
+## メソッドを同時に開く場合
+
+独立に `use std::stats::dist::*` で通った後、`use std::stats::methods::*` を加えると
+`beta_z` に `InconsistentTypes` が出た。`.factor` はカテゴリ変換用の既定メソッド名でもある。
+内部レコードの欄を `rescaling`、`scaled_a`、`scaled_b` に分け、縮尺と形状を区別した。
+
+さらに `ContinuousLaw` を実装する自作型の `pub m.cdf x = pbeta m.u m.v x` が
+`Unsupported(OperatorChain)` になった。通常領域を担当する二つの補助関数に
+引数の `float` を明記するとこの例と `beta_prior`、`gamma_prior` の呼び出しが通った。
+コンパイラの挙動は変更していない。上記の `concentrated::` に既定メソッドと
+両方の事前分布を同時に使う回帰を 1 件追加し、3 件通過。

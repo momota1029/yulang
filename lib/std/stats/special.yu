@@ -81,7 +81,7 @@ our gamma_tails(shape: float, x: float) =
     else if concentrated a: small_width_gamma a 1.0 x
     else: ordinary_gamma a x
 
-my ordinary_gamma a x =
+my ordinary_gamma(a: float, x: float) =
     my scale = gamma_scale a x
     if x < a+1.0:
         my $term = 1.0
@@ -139,7 +139,7 @@ our beta_tails(a: float, b: float, x: float, y: float) =
     else if concentrated a and concentrated b: small_width_beta a b x y
     else: ordinary_beta a b x y norm
 
-my ordinary_beta a b x y norm =
+my ordinary_beta(a: float, b: float, x: float, y: float, norm: float) =
     my lx = if x < 0.5: ln x else: log1p: -y
     my ly = if y < 0.5: ln y else: log1p: -x
     my scale = a*lx+b*ly-norm

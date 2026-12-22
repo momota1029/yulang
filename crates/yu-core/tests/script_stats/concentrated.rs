@@ -52,3 +52,38 @@ pbeta 1.0e308 1.0e308 0.5"#,
         ],
     );
 }
+
+#[test]
+fn concentrated_laws_resolve_alongside_default_methods_and_user_implementations() {
+    close(
+        r#"use std::stats::methods::*
+use std::stats::bayes::*
+use std::stats::dist::*
+use std::stats::laws::*
+struct fractions {left:float, right:float} with:
+    impl ContinuousLaw:
+        pub d.pdf x = dbeta d.left d.right x
+        pub d.cdf x = pbeta d.left d.right x
+        pub d.sf x = sbeta d.left d.right x
+        pub d.ppf x = qbeta d.left d.right x
+my model = fractions {left:2,right:3}
+my fitted = beta_prior 1920000002021205.5 480000000505301.375
+my waiting = gamma_prior 1000000 1
+model.cdf 0.5
+model.sf 0.5
+model.ppf 0.6875
+fitted.cdf 0.8
+waiting.cdf 1000000
+waiting.ppf 0.5
+[1,2,3].mean"#,
+        &[
+            0.6875,
+            0.3125,
+            0.5,
+            0.49999999809814344,
+            0.5001329807608725,
+            999999.6666666864,
+            2.0,
+        ],
+    );
+}
