@@ -471,3 +471,28 @@ say "saved""#;
     result.unwrap();
     assert_eq!(out, "saved\n");
 }
+
+#[test]
+fn an_unapplied_function_keeps_local_callbacks_in_its_unvisited_body() {
+    let source = r#"our cost t =
+    my step a i = t*a+i
+    (0..<3).fold 1 step
+my saved = cost
+say 3"#;
+    let (out, result) = compare(source, None, 100);
+    result.unwrap();
+    assert_eq!(out, "3\n");
+}
+
+#[test]
+fn a_local_group_in_an_unvisited_argument_keeps_its_internal_reads() {
+    let source = r#"our cost t =
+    my step a i = t*a+i
+    my first a i = step a i
+    (0..<3).fold 1 first
+our ignore f n = n+1
+say (ignore cost 4)"#;
+    let (out, result) = compare(source, None, 100);
+    result.unwrap();
+    assert_eq!(out, "5\n");
+}

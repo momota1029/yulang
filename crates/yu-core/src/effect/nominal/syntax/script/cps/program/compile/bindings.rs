@@ -827,6 +827,7 @@ impl<'a> Compiler<'a> {
         first: &Node,
         remaining: &mut dyn Iterator<Item = Node>,
         components: &[crate::recursive::graph::Group],
+        visited: bool,
         d: usize,
     ) -> Check<()> {
         let n = components.iter().map(|xs| xs.len()).sum();
@@ -837,7 +838,7 @@ impl<'a> Compiler<'a> {
             defs.push(Definition::read(self, &one(&next, K::BindingStatement)?)?);
         }
         for group in components {
-            if group.iter().all(|&i| self.unused_local(&defs[i])) {
+            if visited && group.iter().all(|&i| self.unused_local(&defs[i])) {
                 for &i in group {
                     self.bind_name(&defs[i].name, Binding::UnusedLocal);
                 }
@@ -892,9 +893,11 @@ impl<'a> Compiler<'a> {
         let mut fixed = self.top;
         while let Some(statement) = remaining.next() {
             self.top = fixed;
-            let step = match self.facts.statements.get(&statement) {
-                Some(step) => step.clone(),
-                None => LocalStep::read(&statement)?,
+            // A function read as a value may have no checked visits. In
+            // its body an absent read says nothing about local liveness.
+            let (step, visited) = match self.facts.statements.get(&statement) {
+                Some(step) => (step.clone(), true),
+                None => (LocalStep::read(&statement)?, false),
             };
             let item = match step {
                 LocalStep::Continue(pattern, rhs, marker) => {
@@ -919,7 +922,7 @@ impl<'a> Compiler<'a> {
                     break;
                 }
                 LocalStep::Functions(item) if self.facts.groups.contains_key(&item) => {
-                    self.local_group(&item, remaining, &self.facts.groups[&item], d + 1)?;
+                    self.local_group(&item, remaining, &self.facts.groups[&item], visited, d + 1)?;
                     fixed = self.top;
                     value = Src::Unit;
                     continue;
@@ -928,7 +931,7 @@ impl<'a> Compiler<'a> {
             };
             if item.kind() == K::BindingStatement {
                 let def = Definition::read(self, &item)?;
-                if !def.params.is_empty() && self.unused_local(&def) {
+                if visited && !def.params.is_empty() && self.unused_local(&def) {
                     self.bind_name(&def.name, Binding::UnusedLocal);
                     value = Src::Unit;
                     continue;
