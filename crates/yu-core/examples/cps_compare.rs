@@ -1,5 +1,6 @@
 //! Compare two checked executions of the same script in the same process.
 //! Pass --compile before SAMPLES to time selection and checks without executing.
+//! --coverage compares checked dispatch across files, including failures.
 //! --data measures two fixed scripts with native file I/O. Other programs
 //! always use the preview host. Check output on every run and exclude warm-up.
 #[path = "../native/allocator.rs"]
@@ -228,13 +229,85 @@ fn data(lib: &Prelude, samples: usize, files: &[String]) {
     }
 }
 
+// Use the non-rendering preview host on both sides. Compare the bytes
+// emitted before a failure as well as the diagnostic and its phase.
+// Ordinary stdout does not include the VM's private root vector.
+fn coverage(lib: &Prelude, paths: impl Iterator<Item = String>) {
+    let mut registers = 0;
+    let mut scripts = 0;
+    let mut rejected = 0;
+    let mut empty = 0;
+    let mut failures = 0;
+    for file in paths {
+        let path = Path::new(&file);
+        let source: Arc<str> = fs::read_to_string(path).unwrap().into();
+        let mut reference = Vec::new();
+        let standard = lib.run_at(
+            source.clone(),
+            Some(path),
+            &mut reference,
+            DEPTH,
+            Host::Preview,
+            &[],
+        );
+        let mut output = Vec::new();
+        let mut selected = None;
+        let result = lib.run_selected(source, Some(path), false, true, |target| match target {
+            RunTarget::Registers(p) => {
+                registers += 1;
+                selected = Some("registers");
+                p.run_to(&mut output, DEPTH)?;
+                Ok(Vec::new())
+            }
+            RunTarget::Script(s, _) => {
+                scripts += 1;
+                selected = Some("script");
+                s.run_with_host(&mut output, DEPTH, Host::Preview)
+            }
+        });
+        let mode = selected.unwrap_or_else(|| {
+            if result.is_ok() {
+                empty += 1;
+                "empty"
+            } else {
+                rejected += 1;
+                "rejected"
+            }
+        });
+        let expected = format!("{:?}", standard.err());
+        let observed = format!("{:?}", result.err());
+        if output != reference || expected != observed {
+            failures += 1;
+            let first = reference
+                .iter()
+                .zip(&output)
+                .take_while(|(x, y)| x == y)
+                .count();
+            eprintln!(
+                "{file}: common prefix {first} bytes, lengths {} and {}, {expected} / {observed}",
+                reference.len(),
+                output.len()
+            );
+        }
+        println!("{mode}\t{file}");
+    }
+    println!(
+        "registers={registers} script={scripts} rejected={rejected} empty={empty} mismatches={failures}"
+    );
+    assert_eq!(failures, 0);
+}
+
 fn main() {
     let mut args = env::args().skip(1).peekable();
+    if args.next_if(|s| s == "--coverage").is_some() {
+        assert!(args.len() > 0, "cps_compare --coverage FILE...");
+        return coverage(&Prelude::standard().unwrap(), args);
+    }
     let datasets = args.next_if(|s| s == "--data").is_some();
     let compile_only = !datasets && args.next_if(|s| s == "--compile").is_some();
     let samples: usize = args
         .next()
-        .expect("cps_compare [--compile] SAMPLES FILE... | --data SAMPLES [GROUPED TRAIN TEST]")
+        .expect("cps_compare [--compile] SAMPLES FILE... | --data SAMPLES [GROUPED TRAIN TEST] | --coverage FILE...")
         .parse()
         .unwrap();
     assert!(samples > 0 && samples % 2 == 1 && (datasets || args.len() > 0));

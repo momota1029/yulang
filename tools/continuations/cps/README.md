@@ -67,6 +67,17 @@ Script と新しい実行器を交互に測る。後者が実際に選択され�
 新しい実行器で割った値。各回の出力を照合し、内部カウンターは別の実行で集める。
 [通常 CLI の比較記録](../../../notes/verification/2026-12-22-cps-runtime.md) に条件と全入力の結果を示す。
 
+対応範囲の照合では `--coverage` にファイルを渡す。各入力をプレビュー用のホストで
+従来の Script と通常の選択経路に一度ずつ通し、失敗までに書いたバイト列とエラーの
+デバッグ表現（処理段階を含む）を照合する。描画、ルート値、ネイティブでの
+副作用は比較しない。各行の分類は実行器を選べたかを表し、実行時に中断した入力も含む。
+
+```sh
+cargo run --release --locked -p yu-core --features cps-experiment --example cps_compare -- \
+  --coverage examples/[0-9]*.yu examples/playground/*.yu examples/effect-hygiene/*.yu \
+  tools/continuations/cps/examples/*.yu tools/continuations/cps/workloads/*.yu
+```
+
 変換費用だけを調べるには、組数の前に `--compile` を置く。
 
 ```sh
