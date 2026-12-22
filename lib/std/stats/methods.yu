@@ -51,6 +51,7 @@ use std::stats::sample::*
 use std::stats::series::*
 use std::stats::sliding::*
 use std::stats::smoothing::*
+use std::stats::splines::*
 use std::stats::survival::*
 use std::stats::table::*
 use std::stats::validation::*
@@ -888,3 +889,17 @@ pub role DistributionGraphics 'data:
     pub data.qq_band level n = qq_band level data n
 
 impl DistributionGraphics 'data
+
+pub role CurveRegression 'data:
+    pub data.orthogonal_poly degree = orthogonal_poly degree data
+    pub data.bspline_basis degree = bspline_basis degree data
+    pub data.bspline_df degree df = bspline_df degree df data
+    pub data.bspline_weights degree breaks = bspline_weights degree breaks data
+    pub data.natural_spline = natural_spline data
+    pub data.natural_spline_df df = natural_spline_df df data
+    pub data.basis_rows xs = basis_rows data xs
+    pub data.basis_derivatives order xs = basis_derivatives order data xs
+    pub data.basis_step = basis_step data
+    pub data.curve_regression xs y = curve_regression data xs y
+
+impl CurveRegression 'data

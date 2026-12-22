@@ -70,6 +70,8 @@ mod preparation;
 mod regression;
 #[path = "script_stats/resampling.rs"]
 mod resampling;
+#[path = "script_stats/splines.rs"]
+mod splines;
 #[path = "script_stats/survival.rs"]
 mod survival;
 #[path = "script_stats/vectors.rs"]

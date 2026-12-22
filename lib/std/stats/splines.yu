@@ -1,0 +1,299 @@
+// A one-dimensional basis is learned once. Re-evaluate the same functions
+// at new predictors, including their derivatives in the original units.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::estimates::*
+use std::stats::features::*
+use std::stats::matrix::{*, inner}
+use std::stats::model::{*, design_row, transposed_solve}
+use std::stats::numeric::*
+use std::stats::order::{*, insertion}
+use std::stats::plot_data::*
+use std::stats::prediction::*
+use std::stats::report::{*, confidence_tail}
+
+pub struct curve_basis {
+    width:int, breaks:list float, evaluate:int -> float -> list float, recover:list float -> float
+}
+
+my assemble width breaks evaluate recover =
+    curve_basis {width:width, breaks:breaks, evaluate:evaluate, recover:recover}
+
+my zeros n = (0..<n).fold []: \a _ -> a+[0.0]
+my indicator i j = if i == j: 1.0 else: 0.0
+
+my evaluation(size: int, order: int, f, x: float) =
+    if order < 0: builtin::abort "stats: negative derivative order"
+    if not finite x: builtin::abort "stats: nonfinite predictor"
+    my coordinates = f order x
+    if not (builtin::length coordinates == size): builtin::abort "stats: wrong basis width"
+    check_values coordinates
+    coordinates
+
+pub basis_derivatives order (basis: curve_basis) (xs: list float) =
+    my size = basis.width
+    if order < 0: builtin::abort "stats: negative derivative order"
+    my row x = evaluation size order basis.evaluate x
+    xs.map row
+
+pub basis_rows basis xs = basis_derivatives 0 basis xs
+
+pub basis_step (b: curve_basis) =
+    my forward(row: list float) = evaluation b.width 0 b.evaluate row[0]
+    my backward(row: list float) = [b.recover row]
+    feature_map 1 b.width forward backward
+
+// Three-term recurrence, orthonormal under the sum over training rows.
+// Omit the normalized constant from the public matrix, as lm adds it.
+pub orthogonal_poly(degree: int, xs: list float) =
+    my n = builtin::length xs
+    if degree < 1 or not (degree < n): builtin::abort "stats: invalid polynomial degree"
+    if not (degree < builtin::length(frequencies xs)):
+        builtin::abort "stats: need more distinct predictors than degree"
+    my origin = xs[0]
+    my shift = xs.map: \x -> x-origin
+    my scale = positive: maximum: shift.map magnitude
+    my z = shift.map: \x -> x/scale
+    my base = 1.0/root(1.0*n)
+    my $previous = zeros n
+    my $column = z.map: \_ -> base
+    my $a: list float = []
+    my $b = [0.0]
+    for k in 0..<degree:
+        my mu = inner z ($column.map square)
+        my compute out i = out+[(z[i]-mu)*$column[i]-$b[k]*$previous[i]]
+        my raw = (0..<n).fold [] compute
+        my norm = root: positive: inner raw raw
+        if norm < 1.0e-13: builtin::abort "stats: ill-conditioned polynomial basis"
+        &previous = $column
+        &column = raw.map: \value -> value/norm
+        &a = $a+[mu]
+        &b = $b+[norm]
+    my alpha = $a
+    my beta = $b
+    my evaluate(order: int, x: float) =
+        if order > degree: zeros degree
+        else:
+            my t = (x-origin)/scale
+            my $prev = zeros (order+1)
+            my $current = [base]+(zeros order)
+            my $values: list float = []
+            for k in 0..<degree:
+                my term a d =
+                    my product = if d == 0: 0.0 else: d*$current[d-1]/scale
+                    my u = (t-alpha[k])*$current[d]-beta[k]*$prev[d]+product
+                    a+[u/beta[k+1]]
+                my next_values = (0..order).fold [] term
+                &prev = $current
+                &current = next_values
+                &values = $values+[next_values[order]]
+            $values
+    my recover(row: list float) = origin+scale*(alpha[0]+beta[1]*row[0]/base)
+    assemble degree [] evaluate recover
+
+my validate_breaks(breaks: list float) =
+    my n = builtin::length breaks
+    if n < 2: builtin::abort "stats: need two boundary knots"
+    check_values breaks
+    for i in 1..<n:
+        if not (breaks[i] > breaks[i-1]): builtin::abort "stats: knots must strictly increase"
+    n
+
+my selected_breaks(spans: int, xs: list float) =
+    if spans < 1: builtin::abort "stats: insufficient basis dimension"
+    if not (spans < builtin::length xs): builtin::abort "stats: too many knot intervals"
+    quantiles (grid_points (spans+1) 0.0 1.0) xs
+
+my segment(breaks: list float, x: float) =
+    my n = builtin::length breaks
+    if x < breaks[0]: 0
+    else if not (x < breaks[n-1]): n-2
+    else: insertion(true,x,breaks)-1
+
+my open_knots(degree: int, breaks: list float) =
+    my n = validate_breaks breaks
+    if degree < 1: builtin::abort "stats: need a positive spline degree"
+    my left = (0..<degree).fold []: \a _ -> a+[breaks[0]]
+    my right = (0..<degree).fold []: \a _ -> a+[breaks[n-1]]
+    left+breaks+right
+
+// Cox-de Boor recurrence. Choose the outermost polynomial piece outside
+// the boundary knots. Differentiate only the last 'order' recurrences.
+my weights(degree: int, breaks: list float, knots: list float, order: int, x: float) =
+    my n = builtin::length knots
+    if order > degree: zeros (n-degree-1)
+    else:
+        my index = degree+segment(breaks,x)
+        my $state = (0..<(n-1)).fold []: \a j -> a+[indicator index j]
+        for k in 1..degree:
+            my compute out j =
+                my left = knots[j+k]-knots[j]
+                my right = knots[j+k+1]-knots[j+1]
+                my u = if k > degree-order: 1.0*k else: x-knots[j]
+                my v = if k > degree-order: -1.0*k else: knots[j+k+1]-x
+                my a = if left == 0.0 or $state[j] == 0.0: 0.0 else: $state[j]*(u/left)
+                my b = if right == 0.0 or $state[j+1] == 0.0: 0.0 else: $state[j+1]*(v/right)
+                out+[a+b]
+            my next_values = (0..<(n-k-1)).fold [] compute
+            &state = next_values
+        $state
+
+// Full weights include the first B-spline and sum to one. For fitting
+// with an intercept use bspline_basis, which drops the first column.
+pub bspline_weights degree (breaks: list float) (xs: list float) =
+    my knots = open_knots degree breaks
+    my row x = weights degree breaks knots 0 x
+    check_values xs
+    my values = xs.map row
+    for entries in values: check_values entries
+    values
+
+pub bspline_basis degree (breaks: list float) =
+    my knots = open_knots degree breaks
+    my width = builtin::length(knots)-degree-2
+    my origin = breaks[0]
+    // Greville abscissas reproduce the original coordinate exactly in
+    // real arithmetic, including continuation by the boundary pieces.
+    my offset j =
+        my average s h = s+(knots[j+h]-origin)/degree
+        (1..degree).fold 0.0 average
+    my offsets = (1..width).fold []: \a j -> a+[offset j]
+    my evaluate order x =
+        my all = weights degree breaks knots order x
+        (1..width).fold []: \a j -> a+[all[j]]
+    my recover row = origin+inner offsets row
+    assemble width breaks evaluate recover
+
+pub bspline_df degree df xs = bspline_basis degree: selected_breaks (df-degree+1) xs
+
+// Natural cubic cardinal functions. Solve the tridiagonal equations for
+// all interior second derivatives in O(k^2) for k knots. Endpoint rows
+// are zero. Column j is one at knot j+1 and zero at the other knots.
+my second_derivatives(knots: list float) =
+    my n = builtin::length knots
+    my zero = zeros (n-1)
+    my $ratio = [0.0]
+    my $rhs = [zero]
+    for i in 1..<(n-1):
+        my left = positive: knots[i]-knots[i-1]
+        my right = positive: knots[i+1]-knots[i]
+        my pivot = positive: 2.0*(left+right)-left*$ratio[i-1]
+        my entry a j =
+            my from_left = (indicator(i,j)-indicator(i-1,j))/left
+            my to_right = (indicator(i+1,j)-indicator(i,j))/right
+            a+[(6.0*(to_right-from_left)-left*$rhs[i-1][j-1])/pivot]
+        my row = (1..<n).fold [] entry
+        check_values row
+        &ratio = $ratio+[right/pivot]
+        &rhs = $rhs+[row]
+    my $solved = [zero]
+    for step in 0..<(n-2):
+        my i = n-2-step
+        my term a j = a+[$rhs[i][j]-$ratio[i]*$solved[0][j]]
+        my row = (0..<(n-1)).fold [] term
+        &solved = [row]+$solved
+    [zero]+$solved
+
+my cubic_terms(order: int, h: float, t: float) =
+    my u = 1.0-t
+    if order == 0:
+        my c = if t < 0.0: 0.0 else if t > 1.0: -u else: u*u*u-u
+        my d = if t < 0.0: -t else if t > 1.0: 0.0 else: t*t*t-t
+        (u,t,c*h*h/6.0,d*h*h/6.0)
+    else if order == 1:
+        my c = if t < 0.0: 0.0 else if t > 1.0: 1.0 else: 1.0-3.0*u*u
+        my d = if t < 0.0: -1.0 else if t > 1.0: 0.0 else: 3.0*t*t-1.0
+        (-1.0/h,1.0/h,c*h/6.0,d*h/6.0)
+    else if t < 0.0 or t > 1.0: (0.0,0.0,0.0,0.0)
+    else if order == 2: (0.0,0.0,u,t)
+    else: (0.0,0.0,-1.0/h,1.0/h)
+
+pub natural_spline(breaks: list float) =
+    my n = validate_breaks breaks
+    my origin = breaks[0]
+    my scale = positive: breaks[n-1]-origin
+    my knots = breaks.map: \x -> (x-origin)/scale
+    my second = second_derivatives knots
+    my evaluate(order: int, x: float) =
+        if order > 3: zeros (n-1)
+        else:
+            my i = segment breaks x
+            my h = knots[i+1]-knots[i]
+            my t = (x-breaks[i])/(breaks[i+1]-breaks[i])
+            my (a,b,c,d) = cubic_terms order h t
+            my entry out j =
+                my linear = a*indicator(i,j)+b*indicator(i+1,j)
+                my value = linear+c*second[i][j-1]+d*second[i+1][j-1]
+                out+[(0..<order).fold value (\v _ -> v/scale)]
+            (1..<n).fold [] entry
+    my offsets = (1..<n).fold []: \a i -> a+[breaks[i]-origin]
+    my recover row = origin+inner offsets row
+    assemble (n-1) breaks evaluate recover
+
+pub natural_spline_df df xs = natural_spline: selected_breaks df xs
+
+// Report an ordinary least squares fit on the learned basis. Point
+// prediction and slope evaluation both reuse the same training QR.
+pub struct curve_model {
+    basis:curve_basis, beta:list float, base:float, origin:list float, scale:list float, r:list (list float),
+    coefficients:list float, stderr:list float, df:int, sigma:float, observed:list float,
+    fitted:list float, residuals:list float
+} with:
+    impl Predictor:
+        pub m.predict_one row =
+            if not (builtin::length row == 1): builtin::abort "stats: curve needs a single predictor"
+            m.evaluate row[0]
+    impl CoefficientModel:
+        pub m.coefficient_count = builtin::length m.coefficients
+        pub m.coefficient_value j = m.coefficients[j]
+        pub m.coefficient_error j = m.stderr[j]
+    impl FittedValues:
+        pub m.fitted_count = builtin::length m.observed
+        pub m.observed_value i = m.observed[i]
+        pub m.fitted_value i = m.fitted[i]
+    pub m.summary = {coefficients:m.coefficients, stderr:m.stderr, df:m.df, sigma:m.sigma}
+    pub m.evaluate x = curve_point m 0 x
+    pub m.slope x = curve_point m 1 x
+    pub m.predict xs = predict_curve m xs
+    pub m.mean_interval level xs = curve_interval level m xs
+    pub m.prediction_interval level xs = curve_prediction_interval level m xs
+    pub m.slope_interval level xs = slope_interval level m xs
+
+pub curve_regression (basis: curve_basis) xs y =
+    my fit = lm (basis_rows basis xs) y
+    curve_model {basis:basis, beta:fit.beta, base:fit.base, origin:fit.origin, scale:fit.scale, r:fit.r,
+                 coefficients:fit.coefficients, stderr:fit.stderr, df:fit.df, sigma:fit.sigma,
+                 observed:y, fitted:fit.fitted, residuals:fit.residuals}
+
+// Derivatives do not include the intercept or the training location.
+my scaled(m: curve_model, order: int, x: float) =
+    my row = evaluation m.basis.width order m.basis.evaluate x
+    if order == 0: design_row m.origin m.scale row
+    else: (0..<m.basis.width).fold [0.0]: \a j -> a+[row[j]/m.scale[j+1]]
+
+my value_at(m: curve_model, order: int, row: list float) =
+    my base = if order == 0: m.base else: 0.0
+    my value = base+inner(m.beta,row)
+    if not finite value: builtin::abort "stats: nonfinite curve value"
+    value
+
+my curve_point m order x = value_at m order (scaled m order x)
+
+pub predict_curve(m: curve_model, xs: list float) = xs.map (curve_point m 0)
+
+my curve_limits level order extra (m: curve_model) (xs: list float) =
+    my critical = -qt (1.0*m.df) (confidence_tail level)
+    my step (values,se,lower,upper) x =
+        my c = scaled m order x
+        my mu = value_at m order c
+        my z = transposed_solve m.r (\j -> c[j])
+        my s = m.sigma*root(extra+inner(z,z))
+        my w = critical*s
+        check_values [s,w,mu-w,mu+w]
+        (values+[mu],se+[s],lower+[mu-w],upper+[mu+w])
+    my (values,se,lo,hi) = xs.fold ([],[],[],[]) step
+    {estimate:values, stderr:se, lower:lo, upper:hi}
+
+pub curve_interval level m xs = curve_limits level 0 0.0 m xs
+pub curve_prediction_interval level m xs = curve_limits level 0 1.0 m xs
+pub slope_interval level m xs = curve_limits level 1 0.0 m xs

@@ -2956,6 +2956,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Figures.orientedWidth
 #print axioms Yulang.Statistics.Figures.bandCenter
 #print axioms Yulang.Statistics.Figures.sharedBoundary
+#print axioms Yulang.Statistics.Splines.adjacentWeights
+#print axioms Yulang.Statistics.Splines.restoreFirst
+#print axioms Yulang.Statistics.Splines.endpoints
+#print axioms Yulang.Statistics.Splines.linearCase
+#print axioms Yulang.Statistics.Splines.naturalContinuation
+#print axioms Yulang.Statistics.Splines.derivativeMatch
+#print axioms Yulang.Statistics.Splines.polyCoordinate
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

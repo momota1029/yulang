@@ -792,6 +792,25 @@ my controls = [[2],[3],[0],[1],[2],[4],[1],[2]]
     compare("law", "qq_band", "0.95", "7")
     batches.append(("use std::stats::laws::*\n" + DATA + "\nmy law = normal 0 1\n", checks))
 
+    checks = []
+    compare("x", "orthogonal_poly", "3", apply=".width")
+    compare("nodes", "bspline_basis", "3", apply=".width")
+    compare("x", "bspline_df", "3 4", apply=".breaks")
+    compare("x", "bspline_weights", "3 nodes")
+    compare("nodes", "natural_spline", apply=".width")
+    compare("x", "natural_spline_df", "4", apply=".breaks")
+    compare("basis", "basis_rows", "", "x")
+    compare("basis", "basis_derivatives", "1", "x")
+    compare("basis", "basis_step", apply=".forward [4.5]")
+    compare("basis", "curve_regression", "", "x y", apply=".summary")
+    setup = """
+my x = [1,2,2,3,4,5,6,8,9,10]
+my y = [2,4,3,5,7,8,4,6,7,9]
+my nodes = [1,3,6,10]
+my basis = natural_spline nodes
+"""
+    batches.append((setup, checks))
+
     return batches
 
 

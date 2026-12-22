@@ -1,0 +1,16 @@
+// Select the knots once on the training sample, and carry the same
+// basis into prediction, slope estimation and feature transformation.
+use std::stats::methods::*
+use std::stats::splines::*
+
+my x = [1,2,2,3,4,5,6,8,9,10]
+my y = [2,4,3,5,7,8,4,6,7,9]
+my basis = x.natural_spline_df 4
+my model = basis.curve_regression x y
+my test = [0,2,5,7,10,12]
+say basis.breaks
+say model.summary
+say: model.mean_interval 0.95 test
+say: model.slope_interval 0.95 test
+say: (x.orthogonal_poly 3).basis_rows test
+say: (bspline_basis 3 [1,3,6,10]).basis_derivatives 1 test

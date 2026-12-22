@@ -270,6 +270,7 @@ import Yulang.StatisticsCausal
 import Yulang.StatisticsIv
 import Yulang.StatisticsPlotData
 import Yulang.StatisticsFigures
+import Yulang.StatisticsSplines
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

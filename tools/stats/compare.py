@@ -58,6 +58,7 @@ from check_resampling import (
     exact_allocations,
     sampling_designs,
 )
+from check_splines import column_bases, r_splines
 from check_survival import concordance_pairs, right_censoring
 from check_vectors import vector_draws, vector_laws
 from check_windows import scales, smoothing, windows
@@ -103,8 +104,10 @@ def main():
     treatment_contrasts(suite)
     instrument_models(suite)
     distribution_graphics(suite)
+    column_bases(suite)
     if args.r:
         r_bandwidth(suite)
+        r_splines(suite)
     if args.linearmodels:
         linearmodels_iv(suite)
     if args.arviz:
