@@ -573,7 +573,7 @@ fn aligned_equation_keeps_one_label_and_native_annotations() {
     assert!(render_latex(yu).contains(r"\underbrace"));
     for bad in [
         tex.replace("aligned}", "aligned}[l]"),
-        tex.replace(r"\xrightarrow", r"\xrightarrow[k]"),
+        tex.replace(r"\xrightarrow", r"\xrightarrow[k"),
         tex.replace(r"\Big)", r"\big)"),
     ] {
         assert!(
@@ -581,6 +581,34 @@ fn aligned_equation_keeps_one_label_and_native_annotations() {
             "{bad}"
         );
     }
+}
+
+#[test]
+fn boxed_and_two_sided_arrows_round_trip_and_keep_both_macro_sites() {
+    let tex = r"\newcommand{\A}{a}
+\newcommand{\B}{b}
+\section{Test}
+\[\boxed{\frac{x}{y}}\xrightarrow[i]{n}z\xleftarrow[j]{m}w\]
+\[x\xrightarrow[\A]{k}y\xrightarrow[i]{\B}z\xrightarrow[\A]{\B}w\]";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(
+        yu.contains("boxed(frac(x,y))")
+            && yu.contains("xrightarrow(n,i)")
+            && yu.contains("xleftarrow(m,j)"),
+        "{yu}"
+    );
+    let uses = d["map"]["math"]["formulas"][1]["uses"].as_array().unwrap();
+    assert_eq!(uses.len(), 4, "{yu}");
+    for (site, name) in uses.iter().zip(["A", "B", "A", "B"]) {
+        assert_eq!(part(tex, site, ""), format!(r"\{name}"));
+        assert_eq!(part(yu, site, "yu_"), format!("texm{name}"));
+    }
+    let latex = render_latex(yu);
+    assert!(
+        latex.contains(r"\boxed{\frac{x}{y}}") && latex.contains(r"\xrightarrow[{i}]{n}"),
+        "{latex}"
+    );
 }
 
 fn render_latex(yu: &str) -> String {

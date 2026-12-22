@@ -104,10 +104,65 @@ impl Formula<'_, '_> {
         self.emit(name);
         self.emit("(");
         self.space();
+        // TeX puts the optional lower note first. Yumark takes the upper
+        // note first. Preserve source order in the map and move the ranges
+        // in the emitted text with their respective arguments.
+        let lower = if matches!(name, "xrightarrow" | "xleftarrow") && self.consume("[") {
+            self.space();
+            if self.consume("]") {
+                None
+            } else {
+                let start = self.out.text.len();
+                let first = self.out.uses.len();
+                self.row(End::ArrowLabel, depth + 1)?;
+                Some((
+                    start,
+                    first..self.out.uses.len(),
+                    self.out.text.split_off(start),
+                ))
+            }
+        } else {
+            None
+        };
+        self.space();
         if !self.consume("{") {
             return Err(format!("invalid argument: \\{name}"));
         }
         self.row(End::Argument, depth + 1)?;
+        if let Some((start, range, text)) = lower {
+            if !range.is_empty() && self.out.uses.len() > range.end {
+                // Two macro call sequences must stay in source order for
+                // map verification. Use an explicit outer lower annotation.
+                let upper = self.out.text.split_off(start);
+                self.out.text.truncate(start - name.len() - 1);
+                self.out.ams.insert("underset");
+                self.emit("underset(");
+                let site = self.out.text.len();
+                for u in &mut self.out.uses[range.clone()] {
+                    u.yu_start = site + (u.yu_start - start);
+                    u.yu_end = site + (u.yu_end - start);
+                }
+                self.out.text.push_str(&text);
+                self.emit(",");
+                self.emit(name);
+                self.emit("(");
+                let delta = self.out.text.len() - start;
+                for u in &mut self.out.uses[range.end..] {
+                    u.yu_start += delta;
+                    u.yu_end += delta;
+                }
+                self.out.text.push_str(&upper);
+                self.emit(")");
+            } else {
+                self.emit(",");
+                let delta = self.out.text.len() - start;
+                for u in &mut self.out.uses[range] {
+                    u.yu_start += delta;
+                    u.yu_end += delta;
+                }
+                self.out.text.push_str(&text);
+            }
+        }
         self.space();
         let marker = match name {
             "underbrace" => "_",

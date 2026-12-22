@@ -67,7 +67,7 @@ fn validate(n: Element<'_>) -> Result<(), String> {
                 ()
             }
             ("mpadded", "data-yu", _) => (),
-            ("menclose", "notation", "updiagonalstrike") => (),
+            ("menclose", "notation", "updiagonalstrike" | "box") => (),
             ("mo", "form", "prefix")
             | ("mo", "movablelimits" | "stretchy", "true" | "false")
             | ("mo", "class", "brace" | "wide")
@@ -154,6 +154,9 @@ fn render(n: Element<'_>) -> Tex {
         }
         "mfrac" => row::fraction(n, "", false),
         "mtable" => row::matrix(n, "matrix", None),
+        "menclose" if n.attribute("notation") == Some("box") => {
+            Ok(format!("\\boxed{{{}}}", row::sequence(&children(n))?))
+        }
         "menclose" if n.attribute("notation") == Some("updiagonalstrike") => {
             Ok(format!("\\not {}", row::sequence(&children(n))?))
         }

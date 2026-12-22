@@ -621,10 +621,10 @@ struct frame {tag:str,level:int,tight:bool,a:box,b:box,c:box,atom:str,mark:str,c
 my start tag level tight = frame {tag:tag,level:level,tight:tight,a:empty,b:empty,c:empty,atom:"",mark:"",cols:0,rows:0}
 my is_arrow(p: frame) = is_annotation p and (p.mark == "→" or p.mark == "←")
 my stacked(p: frame) = p.tag == "mover" and p.mark.len > 6 and (std::text::str::index_range_raw p.mark 0 1) == "@"
-my has_note(p: frame) = p.mark == "note" or is_arrow p or stacked p
+my has_note(p: frame) = p.mark == "note" or p.mark == "brace-note" or is_arrow p or stacked p
 my next_level(p: frame) = {
     my scripted = p.a.id > (-1) and (p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup")
-    if scripted or is_arrow p or ((p.mark == "note" or stacked p) and p.a.id > (-1)): (if p.level < 2: 2 else: 3)
+    if scripted or is_arrow p or (has_note p and p.a.id > (-1)): (if p.level < 2: 2 else: 3)
     else if p.tag == "mfrac" and p.level < 3: p.level + 1
     else: p.level
 }
@@ -687,12 +687,19 @@ my atom_class(s: str) = case s:
     _ -> "ord"
 // AMS and Computer Modern binary operators and relations. Apply atom
 // spacing before the engine's ordinary binary-to-unary correction.
+my integral_count(s: str) = case s:
+    "∫" -> 1
+    "∮" -> 1
+    "∬" -> 2
+    "∭" -> 3
+    "⨌" -> 4
+    _ -> 0
 my tex_atom(s: str) =
     if s.len == 1:
         my (bin,_,_) = builtin::str_partition "∗⊠⊞⊟⊡∓÷∘∪∩∧∨⊗⊕⊖⊘⊙⊎⊓⊔⋆⋄⋉⋊∖≀•◁▷⊲⊳" s
         my (rel,_,_) = builtin::str_partition "≇≁≄≉≮≯⋠⋡⊀⊁∦∤⊴⊵⇝⇜⇓⇑⇕↕↛≒⊄⊅∉≢≶≷∋⊂⊃⊆⊇⊊⊋⊈⊉⊑⊒⊣⊢⊥∥∣≈∼≡≃≅≍∝≺≻≼≽⪯⪰≪≫⩽⩾≲≳≰≱←↔⇔⇐⟶⟵⟷⟺↪↩↠↞⇀⇁↼↽⇌⇆⇄↗↘↖↙" s
         my (large,_,_) = builtin::str_partition "⋂⋃∐⨁⨂⨀⋁⋀⨄⨆" s
-        if bin: "bin" else if rel: "rel" else if large: "limits" else: atom_class s
+        if bin: "bin" else if rel: "rel" else if large: "limits" else if integral_count s > 0: "op" else: atom_class s
     else: atom_class s
 my normalize_atom prev atom =
     if atom == "bin" and (prev == "" or prev == "open" or prev == "rel" or prev == "bin" or prev == "op" or prev == "punct"): "ord"
@@ -773,7 +780,7 @@ my attach(f: metrics, p: frame, sub: box, sup: box) = {
     my size = em_at f p.level
     my slot = p.a.slot
     my italic = if slot < 0: maximum 0 ((-2)-slot)
-        else if f.tex and p.mark == "∫" and p.level == 0: scaled size 444
+        else if f.tex and integral_count p.mark > 0: scaled size (if p.level == 0: 444 else: 194)
         else: signed size data[f.offset+glyph_index(f,slot)+3]
     if p.level == 0 and p.atom == "limits": limits f size italic p.a sub sup
     else: scripts(f, size, em_at f next_level(p), p.level == 0, p.tight, italic, p.a, sub, sup)
@@ -945,13 +952,28 @@ my overprint(p: frame, size, a: box, b: box) =
             my id = pair(a.id, half(w-a.width), 0, note, half(w-b.width), 0-rise)
             box {id:id,width:w,up:rise+b.up,down:a.down,slot:(-1)}
         _ -> builtin::abort "invalid overscript"
+// fontmath.ltx uses four cmex brace tips, a 3pt kern on each side of
+// the mark, and a math operator with limits for the optional note.
+my tex_brace(f: metrics, size, a: box, mark: str) =
+    my width = maximum a.width (scaled size 1800)
+    my b = wide f size mark width
+    my gap = physical f 3000
+    my height = scaled size 120 + 2*gap
+    my above = mark == "⏞"
+    my y = if above: 0-a.up-half(height+b.up-b.down) else: a.down+half(height+b.up-b.down)
+    my id = pair(a.id, half(width-a.width), 0, b.id, half(width-b.width), y)
+    box {id:id,width:width,up:if above: a.up+height else: a.up,down:if above: a.down else: a.down+height,slot:(-1)}
 my finish_annotation(f: metrics, p: frame, size, a: box, b: box) = {
     if stacked p: overprint p size a b
+    else if p.mark == "brace-note" and is_annotation p:
+        if b.id < 0 or p.c.id > (-1): builtin::abort "expected one annotation"
+        if p.tag == "mover": limits f size 0 a empty b else: limits f size 0 a b empty
     else if p.mark == "note" and is_annotation p:
         if b.id < 0 or p.c.id > (-1): builtin::abort "expected one annotation"
         annotated(a, b, scaled size 100, p.tag == "mover")
     else if (p.mark == "⏞" or p.mark == "⏟") and is_annotation p:
-        annotated(a, wide f size p.mark a.width, scaled size 100, p.tag == "mover")
+        if f.tex: tex_brace f size a p.mark
+        else: annotated(a, wide f size p.mark a.width, scaled size 100, p.tag == "mover")
     else: finish_atom f p size a b
 }
 my cancel_mark(f: metrics, size, a: box) = {
@@ -960,11 +982,26 @@ my cancel_mark(f: metrics, size, a: box) = {
     my id = pair a.id 0 0 slash.id dx 0
     box {id:id,width:a.width,up:maximum a.up slash.up,down:maximum a.down slash.down,slot:(-1)}
 }
+// AMS boxed uses the body baseline. The four rules surround a 3pt inset
+// and inherit the current ink. jsclasses scales both lengths with jsc@mpt.
+my frame_rule(f: metrics, a: box) =
+    my js = f.tex and f.alphabet == "" and f.design == 10000
+    my rule = if js: 40 else: maximum 1 (physical f 400)
+    my gap = rule + (if js: 300 else: physical f 3000)
+    my w = a.width + 2*gap
+    my u = a.up + gap
+    my d = a.down + gap
+    my bar = stroke w 0 rule
+    my side = stroke 0 (u+d-2*rule) rule
+    my horizontal = pair(bar, 0, half(rule)-u, bar, 0, d-half(rule))
+    my verticals = pair(side, half(rule), rule-u, side, w-half(rule), rule-u)
+    my id = pair(pair horizontal 0 0 verticals 0 0, 0, 0, a.id, gap, 0)
+    box {id:id,width:w,up:u,down:d,slot:(-1)}
 my finish_atom(f: metrics, p: frame, size, a: box, b: box) = {
     if b.id < 0 and is_annotation p: decorate f size a p.mark
     else if b.id < 0:
         case p.tag:
-            "menclose" -> cancel_mark f size a
+            "menclose" -> if p.mark == "box": frame_rule f a else: cancel_mark f size a
             "msqrt" -> radical(f, size, p.level == 0, a)
             _ -> builtin::abort: "missing child in " + p.tag
     else if p.tag == "mfrac" and p.mark == "stack": stack_box(f, size, p.level == 0, a, b)
@@ -981,8 +1018,13 @@ my finish_atom(f: metrics, p: frame, size, a: box, b: box) = {
 my tex_op(f: metrics, size, level, text, op_box: box) =
     if f.tex and level == 0 and (text == "∑" or text == "∏" or text == "∐"):
         box {id:op_box.id,width:op_box.width,up:scaled size 1050,down:scaled size 550,slot:op_box.slot}
-    else if f.tex and level == 0 and text == "∫":
-        box {id:op_box.id,width:scaled size 1000,up:scaled size 1361,down:scaled size 861,slot:op_box.slot}
+    else if f.tex and integral_count text > 0 and level < 2:
+        // The last integral receives the limits. The other signs overlap,
+        // so their advance differs from a row of separate operators.
+        my extra = integral_count text - 1
+        my width = if level == 0: 1000 + std::int::div(2000*extra+1,3) else: 667+500*extra
+        my up = if level == 0: 1361 else: 806
+        box {id:op_box.id,width:scaled size width,up:scaled size up,down:scaled size (up-500),slot:op_box.slot}
     else: op_box
 // A prose family (italic or sans) can enclose a literal in a formula.
 // Only use an optical face when the host could shape this exact string.
@@ -1086,7 +1128,7 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
     if parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1):
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else:
-        my kind = if is_arrow p or p.tag == "menclose": "rel"
+        my kind = if is_arrow p or (p.tag == "menclose" and not (p.mark == "box")): "rel"
             else if f.tex and p.tag == "mrow" and p.atom == "paired": "paired"
             else if p.tag == "mo" or (f.tex and p.tag == "mi") or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom
             else: "ord"
@@ -1097,7 +1139,7 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
             frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"binom",cols:0,rows:0}
         // A script nucleus still has no left context. Keep its binary
         // class until the complete scripted atom joins the outer row.
-        else if f.tex and (kind == "bin" or p.mark == "∫") and parent.a.id < 0 and (parent.tag == "msub" or parent.tag == "msup" or parent.tag == "msubsup"):
+        else if f.tex and (kind == "bin" or integral_count p.mark > 0) and parent.a.id < 0 and (parent.tag == "msub" or parent.tag == "msup" or parent.tag == "msubsup"):
             frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:kind,mark:p.mark,cols:0,rows:0}
         else: push f parent child kind
 my add_child(f: metrics, parent: frame, p: frame) =
@@ -1115,7 +1157,9 @@ my add_child(f: metrics, parent: frame, p: frame) =
         push(f, start parent.tag parent.level parent.tight, body, kind)
     else: add_script_or_atom f parent p
 my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int) = {
-    if parent.mark == "note" and parent.a.id < 0 and parent.tag == "mover" and p.tag == "mo" and p.a.id < 0:
+    if f.tex and parent.mark == "note" and parent.a.id < 0 and parent.tag == p.tag and (p.mark == "⏟" or p.mark == "⏞"):
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:finish f p,b:empty,c:empty,atom:"ord",mark:"brace-note",cols:0,rows:0}
+    else if parent.mark == "note" and parent.a.id < 0 and parent.tag == "mover" and p.tag == "mo" and p.a.id < 0:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
     else if parent.tag == "munder" and parent.mark == "note" and parent.a.id < 0 and is_arrow p:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
@@ -1213,6 +1257,7 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             "mrow displaystyle='false' scriptlevel='1'" -> "mrow"
             "mrow displaystyle='false' scriptlevel='2'" -> "mrow"
             "menclose notation='updiagonalstrike'" -> "menclose"
+            "menclose notation='box'" -> "menclose"
             "mfrac linethickness='0'" -> "mfrac"
             "mtable columnalign='left'" -> "mtable"
             "mover" -> "msup"
@@ -1238,6 +1283,7 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             "mrow displaystyle='false' scriptlevel='0'" -> 1
             "mrow displaystyle='false' scriptlevel='1'" -> 2
             "mrow displaystyle='false' scriptlevel='2'" -> 3
+            "menclose notation='box'" -> 0
             _ -> next_level p
         my prefix = raw == "mo form='prefix' movablelimits='true'" or raw == "mo form='prefix' movablelimits='false'"
         my fixed = delimiter_size raw
@@ -1254,7 +1300,9 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
         else if tag == "mpadded" or tag == "overprint": highlight_frame p raw text
         else: open_tag f level cramped(p) tag value
-        if raw == "mfrac linethickness='0'":
+        if raw == "menclose notation='box'":
+            frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"box",cols:0,rows:0}
+        else if raw == "mfrac linethickness='0'":
             frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"stack",cols:0,rows:0}
         else if raw == "mtable columnalign='left'":
             frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"cases",cols:0,rows:0}

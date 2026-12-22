@@ -72,6 +72,7 @@ enum End {
     Formula,
     Brace,
     Argument,
+    ArrowLabel,
     Dollar,
     Fence {
         close: &'static str,
@@ -155,6 +156,7 @@ impl<'s> Formula<'s, '_> {
                         || self.rest().starts_with(r"\end{")
                 }
                 End::Argument | End::Brace => self.consume("}"),
+                End::ArrowLabel => self.consume("]"),
                 End::Dollar => self.consume("$"),
                 End::Fence { close, prefix } => self.close_fence(close, prefix, comma)?,
                 End::Array => self.consume(r"\\") || self.consume(r"\end{array}"),
@@ -185,7 +187,7 @@ impl<'s> Formula<'s, '_> {
                 continue;
             }
             if self.consume(",") {
-                if matches!(end, End::Argument | End::Cell) {
+                if matches!(end, End::Argument | End::Cell | End::ArrowLabel) {
                     // A TeX comma in a brace-delimited argument is a
                     // literal atom, not a Yumark argument separator.
                     self.emit("\",\"");
@@ -368,7 +370,7 @@ impl<'s> Formula<'s, '_> {
             "frac" => self.call("frac", 2, depth, command)?,
             "vec" => self.call("arrow", 1, depth, command)?,
             "sqrt" | "overline" | "underline" | "hat" | "tilde" | "widehat" | "widetilde"
-            | "bar" => self.call(name, 1, depth, command)?,
+            | "bar" | "boxed" => self.call(name, 1, depth, command)?,
             "text" => self.text(depth)?,
             "lvert" | "lVert" | "langle" | "lfloor" | "lceil" => {
                 self.fence(command, None, depth)?

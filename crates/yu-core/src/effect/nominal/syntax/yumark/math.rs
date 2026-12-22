@@ -452,8 +452,15 @@ impl Output {
                         self.row(g, b)?;
                         self.push("</mfrac>");
                     }
-                    "cancel" => {
-                        self.push("<menclose notation='updiagonalstrike'>");
+                    "cancel" | "boxed" => {
+                        if inner.is_empty() {
+                            return Err(unsupported(g));
+                        }
+                        self.push(if op == "boxed" {
+                            "<menclose notation='box'>"
+                        } else {
+                            "<menclose notation='updiagonalstrike'>"
+                        });
                         self.row(g, &inner)?;
                         self.push("</menclose>");
                     }
@@ -641,10 +648,10 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
         N(e) if e.kind() == K::YmInlineRef => Ok(Primary::Embed(e)),
         T(t) => match t.text() {
             "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "op" | "limits"
-            | "sqrt" | "cancel" | "frac" | "abs" | "lr" | "big" | "Big" | "bigg" | "Bigg"
-            | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "cases" | "stack" | "scr"
-            | "frak" | "bold" | "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow"
-            | "overline" | "underline" => {
+            | "sqrt" | "cancel" | "boxed" | "frac" | "abs" | "lr" | "big" | "Big" | "bigg"
+            | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "cases" | "stack"
+            | "scr" | "frak" | "bold" | "widehat" | "widetilde" | "bar" | "hat" | "tilde"
+            | "arrow" | "overline" | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };

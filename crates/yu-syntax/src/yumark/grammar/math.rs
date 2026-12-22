@@ -145,6 +145,7 @@ where
                     "frac"
                         | "sqrt"
                         | "cancel"
+                        | "boxed"
                         | "hat"
                         | "widehat"
                         | "widetilde"
