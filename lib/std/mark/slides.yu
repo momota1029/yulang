@@ -13,6 +13,10 @@ our slide_at(size: int, title: _ -> [typography] phrase, body: _ -> [typography]
     my content = fragment body
     rows {items:[edge "slide-start" ""] + heading.items + [edge "slide-title-end" ""] + content.items + [edge "slide-end" ""],}
 
+// A label points to the first page of its frame, including overlays.
+// The number is assigned after all the fragments have been assembled.
+pub slide_label name = rows {items:[edge "slide-label" name],}
+
 // A step boundary carries no visible box. All steps share one layout.
 pub pause() = rows {items:[edge "slide-pause" ""],}
 

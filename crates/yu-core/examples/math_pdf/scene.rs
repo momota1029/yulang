@@ -196,6 +196,11 @@ impl Scene {
         let mut scene = Self::default();
         let mut article =
             super::texts::english_article(commands).then(|| article::Article::new(bodies));
+        let fallback = if article.is_none() && super::texts::extra_latin(commands) {
+            article::Fallback::new(bodies)
+        } else {
+            None
+        };
         let labels = references::Index::read(commands)?;
         let mut tag = None;
         let mut notes = vec![];
@@ -433,7 +438,11 @@ impl Scene {
             } else if let Some(text) = line.strip_prefix("intertext ") {
                 let mut p = Paragraph::default();
                 p.set_ink(ink);
-                p.styled_text(text, face, size);
+                if let Some(ref extra) = fallback {
+                    extra.text(&mut p, text, face, size);
+                } else {
+                    p.styled_text(text, face, size);
+                }
                 p.keep_whole = true;
                 p.keep_next = true;
                 paragraphs.push(p);
@@ -466,6 +475,7 @@ impl Scene {
                 // Map the following runs starting at their actual byte offset.
                 continue;
             } else if line.starts_with("ref-text ")
+                || line.starts_with("slide-anchor ")
                 || line.starts_with("parent-tag ")
                 || line.starts_with("parent-anchor ")
                 || line.starts_with("anchor ")
@@ -575,7 +585,12 @@ impl Scene {
                 note.bottom_at = Some((owner, p.byte_len()));
                 note.block.before = 6;
                 note.set_ink(ink);
-                note.styled_text(&format!("{mark} {text}"), face, Some(pt as f32));
+                let content = format!("{mark} {text}");
+                if let Some(ref extra) = fallback {
+                    extra.text(&mut note, &content, face, Some(pt as f32));
+                } else {
+                    note.styled_text(&content, face, Some(pt as f32));
+                }
                 p.set_ink(ink);
                 p.reference(mark, face, Some(pt as f32), labels.paragraphs + notes.len());
                 notes.push(note);
@@ -621,22 +636,30 @@ impl Scene {
                     .filter(|_| open)
                     .ok_or_else(|| fail("page reference outside paragraph"))?;
                 p.set_ink(ink);
-                let slot = PageSlot {
-                    target: target.paragraph,
-                    sample: if layout.active() && line.starts_with("page ") {
-                        "8".into()
-                    } else {
-                        sample.to_owned()
-                    },
-                    trailing: !line.starts_with("page "),
-                    description: format!("{location}, label {name:?}"),
-                };
-                if line.starts_with("auto-page-end ")
-                    || layout.active() && line.starts_with("page ")
-                {
-                    p.auto_page_reference(slot, face, size);
+                // Beamer's frame number and PDF page number diverge at
+                // the first pause. The complete stream determines both
+                // before layout, so a page slot would display the wrong
+                // (logical) page and leave unnecessary horizontal space.
+                if let Some(first) = target.slide_page {
+                    p.reference(&first.to_string(), face, size, target.paragraph);
                 } else {
-                    p.page_reference(slot, face, size);
+                    let slot = PageSlot {
+                        target: target.paragraph,
+                        sample: if layout.active() && line.starts_with("page ") {
+                            "8".into()
+                        } else {
+                            sample.to_owned()
+                        },
+                        trailing: !line.starts_with("page "),
+                        description: format!("{location}, label {name:?}"),
+                    };
+                    if line.starts_with("auto-page-end ")
+                        || layout.active() && line.starts_with("page ")
+                    {
+                        p.auto_page_reference(slot, face, size);
+                    } else {
+                        p.page_reference(slot, face, size);
+                    }
                 }
             } else if let Some((op, value)) = line.split_once(' ')
                 && matches!(
@@ -678,6 +701,8 @@ impl Scene {
                 p.set_ink(ink);
                 if let Some(class) = &article {
                     class.text(p, text, face, size, None);
+                } else if let Some(ref extra) = fallback {
+                    extra.text(p, text, face, size);
                 } else {
                     p.styled_text(text, face, size);
                 }

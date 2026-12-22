@@ -30,6 +30,27 @@ pub(super) fn assemble(
             "\\begin{{frame}}[plain]\n\\frametitle{{{heading}}}"
         )
         .unwrap();
+        // The layout adapter may insert a marker before the label.
+        // Frame labels belong to the first overlay whatever their position.
+        let content;
+        let body = if body.iter().any(|part| part.kind == "slide-label") {
+            let mut kept = Vec::with_capacity(body.len());
+            for part in body {
+                if part.kind == "slide-label" {
+                    if part.text.is_empty() {
+                        return Err("empty slide label".into());
+                    }
+                    let anchor = paper.index.label(&part.text, "slide", "")?;
+                    writeln!(paper.body, "{anchor}").unwrap();
+                } else {
+                    kept.push(part.clone());
+                }
+            }
+            content = kept;
+            content.as_slice()
+        } else {
+            body
+        };
         render_frame(paper, body, layout)?;
         paper.body.push_str("\\null\n\\end{frame}\n");
         spans = rest;

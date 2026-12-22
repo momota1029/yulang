@@ -117,6 +117,16 @@ pub fn is_letter(c: char) -> bool {
     ) || "々〆〇ー".contains(c)
 }
 
+// The TeX layout and the general line breaker must agree on the
+// alphabet of a Latin word. Fullwidth Latin letters take Japanese cells.
+pub(super) fn western(c: char) -> bool {
+    c.is_ascii_alphanumeric()
+        || (!c.is_ascii()
+            && c.script() == Script::Latin
+            && c.is_alphabetic()
+            && !matches!(c, 'Ａ'..='Ｚ' | 'ａ'..='ｚ'))
+}
+
 fn classify(c: char) -> Class {
     if "「『（［｛〔〈《【〖〘〚".contains(c) {
         Class::Open
@@ -124,11 +134,7 @@ fn classify(c: char) -> Class {
         Class::Close
     } else if is_letter(c) {
         Class::Letter
-    } else if c.is_ascii_digit()
-        || (c.script() == Script::Latin
-            && c.is_alphabetic()
-            && !matches!(c, 'Ａ'..='Ｚ' | 'ａ'..='ｚ'))
-    {
+    } else if western(c) {
         Class::Western
     } else if "・：；！？…‥〜".contains(c) {
         Class::Japanese
@@ -309,4 +315,10 @@ mod tests {
         assert_eq!(distribute(&gaps, 11).0, 6);
         assert_eq!(distribute(&[Tight(1), Quarter(1)], 8), (0, 0));
     }
+}
+
+#[test]
+fn accented_names_take_latin_spacing_but_fullwidth_forms_keep_their_cells() {
+    assert!("ErdősŚwiatÅngströmÆsirĐặngŁódź".chars().all(western));
+    assert!("ＡＢＺａｂｚあ数カ（）".chars().all(|c| !western(c)));
 }

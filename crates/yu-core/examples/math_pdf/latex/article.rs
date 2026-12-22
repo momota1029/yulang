@@ -528,6 +528,21 @@ mod tests {
     );
 
     #[test]
+    fn headings_retain_extended_latin_letters_with_a_japanese_class() {
+        let body = "paragraph 1 layout\nsection\n|\ndivision 1 section\ns\n|García と Łukasz\n";
+        let tex = export(&format!("{BOOK}{body}")).unwrap();
+        assert!(tex.contains(r"\section{García と Łukasz}"));
+        assert!(tex.contains(r"\fontfamily{\sfdefault}"));
+        assert!(!tex.contains("yuHeadSans"));
+        let plain = export(&format!(
+            "{BOOK}{}",
+            body.replace("García と Łukasz", "導入")
+        ))
+        .unwrap();
+        assert!(plain.contains("yuHeadSans"));
+    }
+
+    #[test]
     fn chapters_preserve_title_date_and_distinct_kinds_of_breaks() {
         let body = concat!(
             "paragraph 1 layout\ntitle\n|front\narticle-size 0 \n\n|19\ntext 1 \n\n|幾何学\n",

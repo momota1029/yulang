@@ -4,7 +4,7 @@
 //! glue, not the font's optional proportional kerning. In particular
 //! type 2 (comma) can shrink before a letter; type 4 (full stop) cannot.
 //! Keep the shared shaper's clusters and legal break points.
-use super::super::{Glyphs, typeset};
+use super::super::{Glyphs, spacing::western, typeset};
 use super::{Alignment, Content, Paragraph};
 use std::ops::{Add, Sub};
 use typeset::{Line, Piece};
@@ -32,7 +32,7 @@ pub(super) fn xspace(c: char, before: bool) -> bool {
         '(' | '[' | '`' => before,
         ')' | ']' | '\'' | ',' | '.' | ':' | ';' => !before,
         '+' | '%' => true,
-        _ => c.is_ascii_alphanumeric(),
+        _ => western(c),
     }
 }
 
@@ -55,7 +55,7 @@ fn kind(s: &str) -> Kind {
     } else if matches!(c,'\u{3000}'..='\u{30ff}'|'\u{3400}'..='\u{9fff}'|'\u{f900}'..='\u{faff}'|'\u{ff01}'..='\u{ff60}'|'\u{20000}'..='\u{323af}')
     {
         Ja
-    } else if c.is_ascii_alphanumeric() || matches!(c, '+' | '%' | '(' | ')') {
+    } else if western(c) || matches!(c, '+' | '%' | '(' | ')') {
         Latin
     } else if c == ' ' {
         Space

@@ -7,6 +7,7 @@ pub(crate) struct Label<'a> {
     pub text: &'a str,
     description: &'a str,
     pub paragraph: usize,
+    pub slide_page: Option<usize>,
     pub command: usize,
 }
 
@@ -39,9 +40,37 @@ impl<'a> Index<'a> {
         let mut lines = commands.lines().enumerate().peekable();
         let mut description = None;
         let mut count = 0usize;
+        let mut slide = None;
+        let mut frame_number = 0usize;
+        let mut physical = 0usize;
         while let Some((i, command)) = lines.next() {
             let next = lines.peek().map_or("", |&(_, l)| l);
-            if let Some(value) = command.strip_prefix("ref-text ") {
+            if command == "slide-start" {
+                frame_number += 1;
+                physical += 1;
+                slide = Some((count, physical));
+            } else if command == "slide-pause" {
+                physical += 1;
+            } else if command == "slide-end" {
+                slide = None;
+            } else if let Some(pair) = command.strip_prefix("slide-anchor ") {
+                let (number, name) = key(pair)?;
+                let (paragraph, first) = slide.ok_or("label outside a slide")?;
+                if number.parse::<usize>() != Ok(frame_number) {
+                    return Err("invalid slide number".into());
+                }
+                let label = Label {
+                    family: "slide",
+                    slide_page: Some(first),
+                    text: number,
+                    description: number,
+                    paragraph,
+                    command: i + 1,
+                };
+                if entries.insert(name, label).is_some() {
+                    return Err(format!("duplicate label {name:?}"));
+                }
+            } else if let Some(value) = command.strip_prefix("ref-text ") {
                 if !next.starts_with("anchor ") && !next.starts_with("parent-anchor ") {
                     return Err("reference text without anchor".into());
                 }
@@ -63,6 +92,7 @@ impl<'a> Index<'a> {
                     name,
                     Label {
                         family: "",
+                        slide_page: None,
                         description: text,
                         text,
                         paragraph,
@@ -92,6 +122,7 @@ impl<'a> Index<'a> {
                 };
                 let label = Label {
                     description: description.take().unwrap_or(text),
+                    slide_page: None,
                     family,
                     text,
                     paragraph,
@@ -221,4 +252,22 @@ pub(crate) fn bottom(spec: &str) -> Result<(u32, &str, &str), &'static str> {
         .filter(|s| !s.is_empty())
         .ok_or("missing bottom text")?;
     Ok((size, mark, text))
+}
+
+#[test]
+fn frame_number_and_first_visible_page_are_independent() {
+    let commands = "slide-start\nparagraph\nslide-title-end\nslide-anchor 1 a\nparagraph\nslide-pause\nparagraph\nslide-end\nslide-start\nslide-title-end\nslide-anchor 2 b\nparagraph\nslide-end";
+    let index = Index::read(commands).unwrap();
+    let first = index.named("a").unwrap();
+    let later = index.named("b").unwrap();
+    assert_eq!(
+        (first.paragraph, first.text, first.slide_page),
+        (0, "1", Some(1))
+    );
+    assert_eq!(
+        (later.paragraph, later.text, later.slide_page),
+        (3, "2", Some(3))
+    );
+    assert!(Index::read("slide-anchor 1 a").is_err());
+    assert!(Index::read("slide-start\nslide-anchor 1 a\nslide-anchor 1 a\nslide-end").is_err());
 }

@@ -38,6 +38,7 @@ pub(super) fn export(input: &str) -> Tex {
     }
 }
 
+#[derive(Clone)]
 struct Span<'a> {
     kind: &'a str,
     slide_size: Option<u16>,
@@ -183,6 +184,17 @@ impl Index {
             .references
             .iter()
             .map(|(name, want)| {
+                if let Some(cmd @ ("ref" | "eqref" | "pageref" | "autoref")) =
+                    want.strip_prefix("tex-missing-")
+                {
+                    // An original key can collide with a synthesized
+                    // texrefN. The disjoint prefix cannot be a real key.
+                    let mut id = key(name);
+                    if self.labels.contains_key(name) {
+                        id.insert_str(0, "yu:pending:");
+                    }
+                    return Ok(format!(r"\{cmd}{{{id}}}"));
+                }
                 let (family, title) = self
                     .labels
                     .get(name)
@@ -245,6 +257,22 @@ impl Index {
 fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
     let data = &s.text;
     let body = match s.kind {
+        "text" if s.family.starts_with("tex-missing-") => {
+            if s.name.is_empty()
+                || !matches!(
+                    s.family,
+                    "tex-missing-ref"
+                        | "tex-missing-eqref"
+                        | "tex-missing-pageref"
+                        | "tex-missing-autoref"
+                )
+            {
+                return Err("invalid unresolved reference".into());
+            }
+            let i = index.references.len();
+            index.references.push((s.name.into(), s.family.into()));
+            format!("\0{i}\0")
+        }
         "text" => language::encode(
             data,
             s.english.as_deref(),
@@ -802,7 +830,7 @@ impl Paper {
                 page_fonts = self
                     .page
                     .as_ref()
-                    .map(|p| p.heading_fonts(ja, document.contains(r"\maketitle")))
+                    .map(|p| p.heading_fonts(ja, &document))
                     .unwrap_or_default(),
                 class_name = class.name(),
                 counters = class.preamble(ja, self.page.as_ref()),
@@ -885,6 +913,25 @@ mod tests {
         assert!(
             export("language-start 1 \n\n|en\tfoo}\\input{bar\nlanguage-end 1 \n\n|\n").is_err()
         );
+    }
+
+    #[test]
+    fn unresolved_references_preserve_keys_without_binding_to_unrelated_numbers() {
+        let tex = export(concat!(
+            "text 1 tex-missing-eqref\neq:missing\n|(??)\n",
+            "text 1 tex-missing-ref\ntexref1\n|??\n",
+            "section 1 section\ntexref1\n|Later\n",
+            "text 1 tex-missing-pageref\nother\n|??\n",
+        ))
+        .unwrap();
+        assert!(
+            tex.contains(r"\eqref{eq:missing}\ref{yu:pending:texref1}"),
+            "{tex}"
+        );
+        assert!(tex.contains(r"\pageref{other}"));
+        assert!(export("text 1 tex-missing-input\nname\n|??\n").is_err());
+        let encoded = export("text 1 tex-missing-ref\nx}\\input{a\n|??\n").unwrap();
+        assert!(!encoded.contains(r"\input{"));
     }
 
     #[test]

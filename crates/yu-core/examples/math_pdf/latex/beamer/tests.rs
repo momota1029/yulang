@@ -232,3 +232,29 @@ fn beamer_dimensions_and_margins_govern_flow_and_placements() {
         assert!(document(bad, right).is_err());
     }
 }
+
+#[test]
+fn forward_frame_links_survive_layout_metadata_and_pauses() {
+    let tex = export(concat!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\n",
+        "paragraph 1 \n\n|\nauto-ref 1 \n\n|second\npage 1 \nsecond\n|8888\n",
+        "slide-pause 1 \n\n|\nparagraph 1 \n\n|\ntext 1 \n\n|Step\nslide-end 1 \n\n|\n",
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\n",
+        "statement-end 1 layout\nbeamer-v1 11 c 28346 -\n|\nslide-label 1 \n\n|second\n",
+        "paragraph 1 \n\n|\ntext 1 \n\n|Body\nslide-end 1 \n\n|\n"
+    ))
+    .unwrap();
+    assert!(tex.contains(r"\ref{second}\pageref{second}"), "{tex}");
+    assert!(tex.contains(r"\label{second}"));
+    assert!(
+        convert(&[
+            ("slide-start", ""),
+            ("slide-title-end", ""),
+            ("slide-label", "same"),
+            ("slide-label", "same"),
+            ("text", "Body"),
+            ("slide-end", "")
+        ])
+        .is_err()
+    );
+}

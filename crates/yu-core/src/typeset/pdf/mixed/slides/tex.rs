@@ -246,8 +246,10 @@ impl Paragraph {
                 matches!(font, "bold" | "sans-bold" | "ja-bold" | "ja-latin-bold") || r.face == 1;
             let mut last = None;
             for (offset, c) in self.text[r.start..end].char_indices() {
-                let western =
-                    c.is_ascii_graphic() || c == ' ' || ('\u{a0}'..='\u{ff}').contains(&c);
+                let western = c.is_ascii_graphic()
+                    || c == ' '
+                    || ('\u{a0}'..='\u{ff}').contains(&c)
+                    || super::super::spacing::western(c);
                 let id = if let Some(face) = symbol.filter(|_| r.start + offset == label_start) {
                     face
                 } else if western {

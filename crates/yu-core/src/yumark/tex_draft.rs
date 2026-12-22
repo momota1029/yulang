@@ -8,6 +8,7 @@ use super::tex_map::math::{Formula, Math};
 mod beamer;
 mod formula;
 mod inline;
+mod letters;
 mod macros;
 pub(super) use macros::inner_decl;
 mod math;
@@ -63,13 +64,23 @@ pub(super) fn render(
         .collect();
     // Labels resolve only inside the selected section and never become
     // identifiers. Macro declarations have a separate, restricted alphabet.
-    for (i, block) in blocks.iter().enumerate() {
+    for (i, block) in blocks.iter_mut().enumerate() {
+        let frame = slides && slides::is_frame(block);
+        if frame {
+            block.label = slides::frame_label(block);
+        }
         if let Some(key) = block.label {
             render
                 .labels
                 .entry(key)
                 .and_modify(|v| *v = None)
-                .or_insert_with(|| (!slides && block.numbered).then(|| format!("texref{}", i + 1)));
+                .or_insert_with(|| {
+                    if frame {
+                        Some(format!("texframe{}", i + 1))
+                    } else {
+                        (!slides && block.numbered).then(|| format!("texref{}", i + 1))
+                    }
+                });
         }
     }
     let mut items = Vec::new();
@@ -119,6 +130,17 @@ pub(super) fn render(
         source.push_str("use std::mark::beamer::*\n\nmy tex_fit(n: int, d: _ -> [typography] rows) = with_size(fragment d, n)\n");
     }
     source.push_str("\nmy tex_literal(s: str) = (paper {site:\"\",}).render_inline s\n");
+    if !render.unresolved.is_empty() {
+        // The reference is not a working link. Keep the original key for
+        // repair and show the same question marks as a first TeX pass.
+        source.push_str(r#"my tex_unresolved(kind: str, key: str) =
+    my shown = if kind == "eqref": "(??)" else: "??"
+    phrase {items:[span {font:current(),kind:"text",content:shown,target:cite ("tex-missing-" + kind) key}],}
+"#);
+    }
+    if render.page_links {
+        source.push_str("my tex_page_ref key = page_slot \"8888\" key\n");
+    }
     let definitions = render.catalog.emit(&mut source, &render.formulas);
     if !render.keys.is_empty() {
         source.push_str("my tex_books = [\n");
@@ -159,9 +181,11 @@ pub(super) fn render(
     }
     .finish(source.len());
     source.push_str(&body);
-    Ok(
-        json!({"source":source,"map":{"section":section,"items":items,"citation_keys":render.keys, "math":math}}),
-    )
+    let mut map = json!({"section":section,"items":items,"citation_keys":render.keys,"math":math});
+    if !render.unresolved.is_empty() {
+        map["unresolved_references"] = json!(render.unresolved);
+    }
+    Ok(json!({"source":source,"map":map}))
 }
 
 #[derive(Default)]
@@ -173,6 +197,8 @@ struct Renderer<'a> {
     formulas: Vec<Formula>,
     labels: BTreeMap<&'a str, Option<String>>,
     keys: BTreeSet<String>,
+    unresolved: BTreeSet<String>,
+    page_links: bool,
     review: BTreeSet<&'static str>,
     ams: BTreeSet<&'static str>,
 }
@@ -197,8 +223,8 @@ impl Renderer<'_> {
                 // title as text instead of shifting all later counters.
                 self.review.insert("unnumbered heading");
             }
-            if !b.text.is_empty() && inline::plain(b.text) {
-                out.push_str(b.text);
+            if let Some(title) = self.plain_letters(b.text) {
+                out.push_str(&title);
             } else {
                 out.push_str("TeX\n\n");
                 self.literal_with_math(out, b.text, "heading");

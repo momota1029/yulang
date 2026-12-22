@@ -1824,6 +1824,7 @@ dependencies = [
  "toml",
  "unicode-ident",
  "unicode-linebreak",
+ "unicode-normalization",
  "unicode-script",
  "unicode-segmentation",
  "unicode-width",

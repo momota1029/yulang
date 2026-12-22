@@ -160,6 +160,18 @@ fn japanese_scale(source: &str) -> Option<u16> {
     (600.0..=1400.0).contains(&ratio).then_some(ratio as u16)
 }
 
+// Plain Japanese manuscripts usually need only the first two fonts.
+// Names can contain letters absent from those faces (e.g. Erdős).
+pub(super) fn extra_latin(text: &str) -> bool {
+    use unicode_script::{Script, UnicodeScript};
+    text.chars().any(|c| {
+        !c.is_ascii()
+            && c.is_alphabetic()
+            && !matches!(c, 'Ａ'..='Ｚ' | 'ａ'..='ｚ')
+            && c.script() == Script::Latin
+    })
+}
+
 pub(super) fn english_article(commands: &str) -> bool {
     commands.lines().next() == Some("english-article")
 }

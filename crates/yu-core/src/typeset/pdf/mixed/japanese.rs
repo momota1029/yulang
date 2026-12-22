@@ -1090,7 +1090,10 @@ impl PageStyle {
                     continue;
                 }
                 let western = roman
-                    && (c.is_ascii_graphic() || c == ' ' || self.xe > 0 && c == '§')
+                    && (c.is_ascii_graphic()
+                        || c == ' '
+                        || self.xe > 0 && c == '§'
+                        || super::spacing::western(c))
                     && c != '\\';
                 let bold = matches!(
                     role,

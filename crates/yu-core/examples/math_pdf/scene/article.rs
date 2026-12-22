@@ -9,6 +9,55 @@ use yu_core::typeset::pdf::mixed::{
 
 const PT: f32 = 72. / 72.27;
 
+/// For plain Japanese documents, prefer the configured body pair.
+/// Fall back for an entire Latin word only if a glyph is missing.
+/// Keep byte offsets intact for hit testing and editor selections.
+pub(super) struct Fallback<'a>([(Face<'a>, Face<'a>); 2]);
+
+impl<'a> Fallback<'a> {
+    pub fn new(bodies: &'a [impl AsRef<[u8]>]) -> Option<Self> {
+        if !texts::has_roman(bodies) {
+            return None;
+        }
+        let parse = |i: usize| Face::parse(bodies[i].as_ref(), 0).ok();
+        Some(Self([(parse(0)?, parse(2)?), (parse(1)?, parse(3)?)]))
+    }
+
+    pub fn text(&self, p: &mut Paragraph, text: &str, face: usize, size: Option<f32>) {
+        if face > 1 || !texts::extra_latin(text) {
+            p.styled_text(text, face, size);
+            return;
+        }
+        use unicode_script::{Script, UnicodeScript};
+        let (chosen, roman) = &self.0[face];
+        let mut emitted = 0;
+        let mut word = 0;
+        for (at, c) in text.char_indices().chain([(text.len(), '\0')]) {
+            if c.is_alphabetic()
+                && c.script() == Script::Latin
+                && !matches!(c, 'Ａ'..='Ｚ'|'ａ'..='ｚ')
+            {
+                continue;
+            }
+            let name = &text[word..at];
+            if !name.is_ascii()
+                && name.chars().any(|ch| chosen.glyph_index(ch).is_none())
+                && name.chars().all(|ch| roman.glyph_index(ch).is_some())
+            {
+                if emitted < word {
+                    p.styled_text(&text[emitted..word], face, size);
+                }
+                p.styled_text(name, face + 2, size);
+                emitted = at;
+            }
+            word = at + c.len_utf8();
+        }
+        if emitted < text.len() {
+            p.styled_text(&text[emitted..], face, size);
+        }
+    }
+}
+
 pub(super) struct Article<'a> {
     fonts: Vec<Face<'a>>,
     title: Option<usize>,

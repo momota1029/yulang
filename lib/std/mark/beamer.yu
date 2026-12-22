@@ -1,11 +1,12 @@
 use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::article::*
-use std::mark::slides::{*, place, image, pause, slide_at, presentation_mode}
+use std::mark::slides::{*, place, image, pause, slide_label, slide_at, presentation_mode}
 
 pub use place
 pub use image
 pub use pause
+pub use slide_label
 pub slide(title: _ -> [typography] phrase, body: _ -> [typography] rows) = slide_at 14 title body
 
 // A 160 by 90 mm sheet. Keep the fractional residue outside the integral

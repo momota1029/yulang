@@ -53,7 +53,8 @@ pub(super) fn flow_pdf(
     // entries. Only a two-face set has the extension slots available.
     if bodies.len() == 2
         && (super::texts::english_article(&layout.commands)
-            || super::texts::extended(&layout.commands))
+            || super::texts::extended(&layout.commands)
+            || super::texts::extra_latin(&layout.commands))
         && let Some(roman) = super::fonts::roman(None)
     {
         bodies.extend(roman);

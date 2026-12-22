@@ -2445,12 +2445,20 @@ my article_gaps kind em =
 my boundary kind = case kind:
     "slide-start" -> true
     "slide-title-end" -> true
+    "slide-label" -> true
     "slide-end" -> true
     "slide-pause" -> true
     "slide-image" -> true
     "place-start" -> true
     "place-end" -> true
     _ -> false
+
+my write_boundary(part: span, frame_number: int) =
+    my kind = part.kind
+    if kind == "slide-label": print_command: "slide-anchor " + frame_number.show + " " + field part.content
+    else if kind == "place-start": print_command: "place-start " + field part.content
+    else if kind == "slide-image": write_panel kind part.content
+    else: print_command kind
 
 // Gather final occurrences, including reused fragments and embedded chapters.
 my article_role(part: span, first: span) =
@@ -2487,6 +2495,7 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
     my $after = 0
     my $listing = false
     my $previous_front = ""
+    my $frame_number = 0
     my $tex_metrics = (0,0)
     // Negative indices visit the class defaults first. Keep document indices
     // unchanged for headings and first_item, and compile write_part only once.
@@ -2555,9 +2564,8 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
         else if edge or item or kind == "paragraph":
             if edge:
                 &after = 0
-                if kind == "place-start": print_command: "place-start " + field part.content
-                else if kind == "slide-image": write_panel kind part.content
-                else: print_command kind
+                if kind == "slide-start": &frame_number = $frame_number + 1
+                write_boundary part $frame_number
             else: print_job::line "paragraph"
         else if kind == "enter" or kind == "language-start": print_job::line: kind + " " + field part.content
         else if kind == "leave" or kind == "language-end": print_job::line kind

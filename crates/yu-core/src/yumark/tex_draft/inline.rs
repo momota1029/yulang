@@ -14,7 +14,7 @@ pub(super) fn plain(s: &str) -> bool {
 
 // A citation locator always follows a fullwidth parenthesis or a formula,
 // so neither an opening parenthesis nor a list marker can start a block.
-fn plain_fragment(s: &str) -> bool {
+pub(super) fn plain_fragment(s: &str) -> bool {
     !s.contains(['\\', '$', '{', '}', '[', ']', '#', '/', '%', '*', '\x60'])
         && !s.contains(char::is_control)
 }
@@ -48,25 +48,33 @@ impl Renderer<'_> {
     // Stage the whole locator before emitting anything. If even one command
     // is unknown, keep the original locator with all of its formula spans.
     fn simple_locator(&mut self, out: &mut String, mut text: &str) -> Option<()> {
+        // Keep every formula slice in the original buffer. Normalize
+        // physical newlines only in the surrounding text of a locator.
+        let fold = |s: &str| {
+            let text = s
+                .replace("\r\n", "\n")
+                .replace(['\n', '\t', '\r'], " ")
+                .replace('~', "\u{a0}");
+            plain_fragment(&text).then_some(text)
+        };
         let mut parts = Vec::new();
         while let Some(at) = text.find(['\\', '$']) {
             let (prefix, rest) = text.split_at(at);
             let f = delimited(rest)?;
-            if !plain_fragment(prefix) || f.kind != "inline" {
+            let prefix = fold(prefix)?;
+            if f.kind != "inline" {
                 return None;
             }
             let translated = self.catalog.translate(f.inner).ok()?;
             text = &rest[f.raw.len()..];
             parts.push((prefix, f, translated));
         }
-        if !plain_fragment(text) {
-            return None;
-        }
+        let text = fold(text)?;
         for (prefix, f, translated) in parts {
-            out.push_str(&prefix.replace('~', "\u{a0}"));
+            out.push_str(&prefix);
             self.write_formula(out, f, Ok(translated), "");
         }
-        out.push_str(&text.replace('~', "\u{a0}"));
+        out.push_str(&text);
         Some(())
     }
 
@@ -106,6 +114,22 @@ impl Renderer<'_> {
                 }
                 continue;
             }
+            if matches!(first, '\\' | '{')
+                && let Some((letter, after)) = self.letter(s)
+            {
+                out.push(letter);
+                s = after;
+                continue;
+            }
+            if first == '\\'
+                && let Some(after) = rest
+                    .strip_prefix("\r\n")
+                    .or_else(|| rest.strip_prefix([' ', '\n', '\r', '\t']))
+            {
+                out.push('\u{a0}');
+                s = after;
+                continue;
+            }
             if first == '\\' {
                 let len = rest
                     .find(|c: char| !c.is_ascii_alphabetic())
@@ -113,8 +137,8 @@ impl Renderer<'_> {
                 let (command, tail) = rest.split_at(len);
                 if matches!(command, "textbf" | "emph" | "textit" | "textsf" | "texttt")
                     && let Some((text, after)) = group(tail, '{', '}')
-                    && (plain(text) || depth < 8 && text.contains('$'))
                     && !text.is_empty()
+                    && (self.plain_letters(text).is_some() || depth < 8 && text.contains('$'))
                 {
                     self.review.insert("font style");
                     self.inline_at(out, text, depth + 1);
@@ -158,13 +182,35 @@ impl Renderer<'_> {
                         continue;
                     }
                 }
-                if self.catalog.reference(command)
+                let page = command == "pageref" && !self.catalog.declared(command);
+                if (self.catalog.reference(command) || page)
                     && let Some((key, after)) = group(tail, '{', '}')
-                    && let Some(Some(id)) = self.labels.get(key)
                 {
-                    write!(out, "\\ref:{id};").unwrap();
-                    s = after;
-                    continue;
+                    if let Some(Some(id)) = self.labels.get(key) {
+                        let call = if page {
+                            self.page_links = true;
+                            "tex_page_ref"
+                        } else {
+                            "ref"
+                        };
+                        write!(out, "\\{call}:{id};").unwrap();
+                        s = after;
+                        continue;
+                    }
+                    if matches!(command, "ref" | "eqref" | "pageref" | "autoref")
+                        && !self.catalog.declared(command)
+                        && !key.is_empty()
+                        && key.len() <= 180
+                        && key
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || ":._-+".contains(c))
+                    {
+                        self.review.insert("unresolved label");
+                        self.unresolved.insert(key.to_owned());
+                        write!(out, r#"\tex_unresolved("{command}","{key}")"#).unwrap();
+                        s = after;
+                        continue;
+                    }
                 }
                 let remaining = if len == 0 {
                     &tail[tail.chars().next().map_or(0, char::len_utf8)..]
@@ -181,9 +227,24 @@ impl Renderer<'_> {
                 continue;
             }
             let n = rest.find(['\\', '$', '%']).unwrap_or(rest.len()) + first.len_utf8();
+            // Leave the opening brace of a protected letter, as in
+            // M{\"u}ller, with the control sequence. Always make progress
+            // when the group was already tried at the start of this chunk.
+            let n = if n > 1 && s[..n].ends_with('{') && s[n..].starts_with('\\') {
+                n - 1
+            } else {
+                n
+            };
             let (chunk, tail) = s.split_at(n);
             let simple = chunk.replace(['\n', '\t', '\r'], " ");
-            if plain(&simple) {
+            // A dash following inline math cannot start a list. A
+            // paragraph opening parenthesis cannot continue a command.
+            let after_math = s.len() < text.len() && out.ends_with(" $");
+            let paragraph_start = out.is_empty() || out.ends_with("\n\n");
+            if plain(&simple)
+                || ((after_math || paragraph_start && simple.starts_with('('))
+                    && plain_fragment(&simple))
+            {
                 out.push_str(&simple);
             } else {
                 self.literal(out, &simple);

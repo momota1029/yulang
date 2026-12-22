@@ -6,20 +6,33 @@ use std::fmt::Write;
 impl ArticlePage {
     // Scale only the sans text of headings. Loading fix-cm for the whole
     // document would change math metrics, including the width of diagrams.
-    pub(in super::super) fn heading_fonts(&self, ja: bool, has_title: bool) -> String {
-        if !self.jsclasses() {
+    pub(in super::super) fn heading_fonts(&self, ja: bool, document: &str) -> String {
+        // OT1 cmss drops accented letters silently under XeLaTeX.
+        // Both the TU and T1 preambles provide Latin Modern Sans.
+        let extended = document.lines().any(|line| {
+            let s = line.trim_start();
+            [r"\chapter", r"\section", r"\subsection", r"\subsubsection"]
+                .iter()
+                .any(|cmd| s.starts_with(cmd))
+                && super::super::super::texts::extra_latin(s)
+        });
+        if !self.jsclasses() && !extended {
             return "\\newcommand{\\yuHeadingFont}{\\fontencoding{OT1}\\fontfamily{cmss}\\selectfont}\n".into();
         }
-        let mut out = String::from(
-            r"\DeclareFontFamily{OT1}{yuHeadSans}{}
+        let mut out = if extended {
+            String::from(r"\newcommand{\yuHeadingFont}{\fontfamily{\sfdefault}\selectfont")
+        } else {
+            String::from(
+                r"\DeclareFontFamily{OT1}{yuHeadSans}{}
 \DeclareFontShape{OT1}{yuHeadSans}{m}{n}{<-12>cmss10<12-17>cmss12<17->cmss17}{}
 \newcommand{\yuHeadingFont}{\fontencoding{OT1}\fontfamily{yuHeadSans}\selectfont",
-        );
-        if ja && !self.ipaex {
+            )
+        };
+        if ja && self.jsclasses() && !self.ipaex {
             out.push_str(r"\CJKfamily{\CJKsfdefault}");
         }
         out.push_str("}\n");
-        if self.cover && has_title {
+        if self.cover && document.contains(r"\maketitle") {
             // The base classes use 60pt before the title. In jsclasses this
             // follows the design scale. Patch before hyperref wraps maketitle.
             writeln!(

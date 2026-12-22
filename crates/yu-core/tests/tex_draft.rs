@@ -190,3 +190,135 @@ fn stars_in_prose_do_not_start_emphasis_or_swallow_the_rest_of_a_draft() {
     assert!(draft.contains("# B"));
     assert!(draft.contains(r"\page_setup("));
 }
+
+#[test]
+fn latin_names_in_titles_and_prose_leave_math_and_map_offsets_intact() {
+    let tex = r#"\section{\'{S}wiat i G\"odel}
+M{\"u}ller, \v{C}ech, Erd\H{o}s, \L{}ukasz, Garc\'{\i}a, Fran\c cais,
+\AE{}gir, Dvo\v r\'ak, H\aa kon, \textit{Gro{\ss}e} and $x^2 + y^2$.
+"#;
+    let result = request(tex, None).convert_document().unwrap();
+    let yu = result["source"].as_str().unwrap();
+    assert!(yu.contains("# Świat i Gödel"), "{yu}");
+    assert!(
+        yu.contains("Müller, Čech, Erdős, Łukasz, García, Français,"),
+        "{yu}"
+    );
+    assert!(yu.contains("Ægir, Dvořák, Håkon, Große"), "{yu}");
+    assert!(!yu.contains(r"\tex_literal("));
+    assert_eq!(
+        result["map"]["math"]["formulas"].as_array().unwrap().len(),
+        1
+    );
+    yu_core::yumark::tex_map::verify(&result["map"], tex, yu).unwrap();
+}
+
+#[test]
+fn text_accents_do_not_evaluate_unknown_arguments_or_shadow_a_command() {
+    let tex = r#"\newcommand{\v}[1]{x}
+\begin{document}
+Try \v{c}, \'{abc}, \'{\other}, \iota and \'東京.
+\end{document}"#;
+    let result = request(tex, None).convert_document().unwrap();
+    let yu = result["source"].as_str().unwrap();
+    assert!(!yu.contains('č'));
+    for s in [r"\\v{c}", r"\\'{abc}", r"\\'{\\other}", r"\\iota"] {
+        assert!(yu.contains(s), "{yu}");
+    }
+    yu_core::yumark::tex_map::verify(&result["map"], tex, yu).unwrap();
+}
+
+#[test]
+fn unresolved_references_keep_the_key_and_remain_reviewable() {
+    let tex = r#"\section{Start}
+See \ref{target}, \pageref{target}, \ref{a-b}, \eqref{a-b}, \pageref{終}.
+
+\section{Next}
+\label{target}
+Body.
+"#;
+    let result = request(tex, None).convert_document().unwrap();
+    let yu = result["source"].as_str().unwrap();
+    let map = &result["map"];
+    assert!(yu.contains(r"\ref:texref") && yu.contains(r"\tex_page_ref:texref"));
+    assert!(yu.contains(r#"\tex_unresolved("eqref","a-b")"#));
+    assert!(yu.contains(r#"\tex_unresolved("pageref","終")"#));
+    assert!(!yu.contains(r"\tex_literal("));
+    assert_eq!(
+        map["unresolved_references"],
+        serde_json::json!(["a-b", "終"])
+    );
+    assert_eq!(
+        map["items"][1]["review"],
+        serde_json::json!(["unresolved label"])
+    );
+    yu_core::yumark::tex_map::verify(map, tex, yu).unwrap();
+    let unsafe_keys = request(r#"Never \ref{x\input{a}} or \ref{x"y}"#, None)
+        .convert_document()
+        .unwrap();
+    assert!(unsafe_keys["map"].get("unresolved_references").is_none());
+    assert!(
+        unsafe_keys["source"]
+            .as_str()
+            .unwrap()
+            .contains(r"\tex_literal(")
+    );
+}
+
+#[test]
+fn multiline_locators_and_connectives_remain_editable() {
+    let tex = "(a) Statement $p$- and $q$-bounds, with\\ space.\n\nSee \\cite[Theorem~3,\r\np.~$x$]{book}.";
+    let d = request(tex, None).convert_document().unwrap();
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains("Statement $ p $- and $ q $-bounds"), "{yu}");
+    assert!(yu.contains("（Theorem\u{a0}3, p.\u{a0}$ x $）"), "{yu}");
+    assert!(yu.contains("with\u{a0}space"));
+    assert!(!yu.contains(r"\tex_literal("), "{yu}");
+    yu_core::yumark::tex_map::verify(&d["map"], tex, yu).unwrap();
+}
+
+#[test]
+fn frame_options_and_adjacent_labels_link_both_ways() {
+    let tex = r"\documentclass{beamer}
+\begin{document}
+\begin{frame}{First}\label{a}
+See \ref{b} on \pageref{b}.
+\end{frame}
+\begin{frame}[plain,label=b]{Second}
+See \ref{a}.
+\end{frame}
+\end{document}";
+    let d = request(tex, None).convert_document().unwrap();
+    let yu = d["source"].as_str().unwrap();
+    for expected in [
+        r#"\slide_label("texframe1")"#,
+        r#"\slide_label("texframe2")"#,
+        r"\ref:texframe1;",
+        r"\ref:texframe2;",
+        r"\tex_page_ref:texframe2;",
+    ] {
+        assert!(yu.contains(expected), "{yu}");
+    }
+    assert!(!yu.contains(r"\tex_literal("));
+    assert!(d["map"].get("unresolved_references").is_none());
+    yu_core::yumark::tex_map::verify(&d["map"], tex, yu).unwrap();
+    let dup = request(&tex.replace("label=b", "label=a"), None)
+        .convert_document()
+        .unwrap();
+    assert_eq!(
+        dup["map"]["unresolved_references"],
+        serde_json::json!(["a", "b"])
+    );
+    assert!(!dup["source"].as_str().unwrap().contains(r"\slide_label("));
+}
+
+#[test]
+fn parenthesized_titles_and_control_spaces_across_lines() {
+    let tex = "\\section{(a) and (b)}\nNext;\\\r\npart,\\\nthen $x$.\n";
+    let result = request(tex, None).convert_document().unwrap();
+    let yu = result["source"].as_str().unwrap();
+    assert!(yu.contains("# (a) and (b)"), "{yu}");
+    assert!(yu.contains("Next;\u{a0}part,\u{a0}then $ x $"), "{yu}");
+    assert!(!yu.contains(r"\tex_literal("));
+    yu_core::yumark::tex_map::verify(&result["map"], tex, yu).unwrap();
+}

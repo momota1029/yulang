@@ -26,6 +26,12 @@ bmat(x,arrow(v); 0,frac(a","b,c))
 
 [Fuzukue の変換処理](https://github.com/momota1029/fuzukue/blob/main/docs/experiments/project-dialogue.md) は前文、独自マクロ、書体、段組み、図表、スライドを読み取り、和文記事の `js-v1` とスライドの `slide-v1` を含む原稿を生成する。ここでの組版処理はそれらを読み取る。元の PDF があるときの位置合わせは、対応する原稿と組版にだけ適用する。対応しない構文の確認には元の TeX と対応表を保管する。
 
+欧文の人名に使う `M{\"u}ller`、`Erd\H{o}s`、`Garc\'{\i}a` は本文や見出しで Müller、Erdős、García に変換する。利用者が再定義した命令と数式の中には、この文字変換を適用しない。
+
+原稿内で参照先が一つに決まらない `\ref`、`\eqref`、`\pageref`、`\autoref` は、単純なキーなら元の命令名とキーを `\tex_unresolved("eqref","eq:bound")` のように保持する。組版結果は `??` または `(??)` となる。該当項目に `unresolved label` を記録し、キーの一覧は `map.unresolved_references` にまとめる。参照先を追加した場合は原稿を再変換するか、その箇所を新しい参照に差し替える。生成した識別子と衝突する未解決のキーには LaTeX 出力時に `yu:pending:` を付ける。
+
+Beamer の `[label=key]` またはフレームタイトルに隣接する `\label{key}` は、スライド冒頭の `\slide_label("texframe1")` に対応する。`\ref` はフレーム番号、`\pageref` はそのフレームの最初の PDF ページ番号になる。`\pause()` を増減するとページ番号とリンクの行き先が変わる。
+
 ## 編集後の LaTeX 出力
 
 `js-v1` で取り込んだ記事・報告書・書籍は、編集後にそれぞれ `article`、`report`、`book` として出力する。

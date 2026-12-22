@@ -109,9 +109,10 @@ impl<S: AsRef<str>> Line<S> {
                 s = &s[1..];
                 continue;
             }
-            let latin = first.is_ascii();
+            let latin_run = |c: char| c.is_ascii() || super::super::spacing::western(c);
+            let latin = latin_run(first);
             let end = s
-                .find(|c: char| c.is_ascii() != latin || c == '\u{2003}' || c == '　' || c == ' ')
+                .find(|c: char| latin_run(c) != latin || c == '\u{2003}' || c == '　' || c == ' ')
                 .unwrap_or(s.len());
             let text = &s[..end];
             if let Some(prev) = previous {

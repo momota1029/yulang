@@ -31,33 +31,81 @@ fn frame<'a>(b: &scan::Block<'a>) -> Option<&'a str> {
     (tail.is_empty() || tail.starts_with('%')).then_some(inner)
 }
 
-impl Renderer<'_> {
-    pub(super) fn slide_block(&mut self, out: &mut String, b: &scan::Block<'_>) {
-        let mut title = None;
-        let body = if let Some(inner) = frame(b) {
-            let mut text = inner.trim_start();
-            loop {
-                if let Some((_, tail)) = group(text, '<', '>').or_else(|| group(text, '[', ']')) {
-                    self.review.insert("frame options");
-                    text = tail.trim_start();
-                } else if text.starts_with('%') {
-                    self.review.insert("comment");
-                    text = text.split_once('\n').map_or("", |(_, t)| t.trim_start());
+#[derive(Default)]
+struct Header<'a> {
+    title: Option<&'a str>,
+    label: Option<&'a str>,
+    body: &'a str,
+    review: std::collections::BTreeSet<&'static str>,
+}
+
+// Only a frame option or a label next to the frame title identifies the
+// frame. A label inside a theorem or display belongs to that counter.
+fn header(inner: &str) -> Header<'_> {
+    let mut h = Header::default();
+    let mut text = inner.trim_start();
+    loop {
+        if let Some((key, rest)) = text
+            .strip_prefix(r"\label")
+            .and_then(|s| group(s, '{', '}'))
+            && h.label.is_none()
+        {
+            h.label = Some(key.trim());
+            text = rest.trim_start();
+        } else if text.starts_with('%') {
+            h.review.insert("comment");
+            text = text.split_once('\n').map_or("", |(_, t)| t.trim_start());
+        } else if h.title.is_some() {
+            break;
+        } else if let Some((options, tail)) =
+            group(text, '<', '>').or_else(|| group(text, '[', ']'))
+        {
+            for option in options.split(',') {
+                if let Some(("label", key)) = option.trim().split_once('=')
+                    && text.starts_with('[')
+                    && h.label.is_none()
+                    && !key.is_empty()
+                    && !key.contains(['\\', '{', '}'])
+                {
+                    h.label = Some(key.trim());
                 } else {
-                    break;
+                    h.review.insert("frame options");
                 }
             }
+            text = tail.trim_start();
+        } else {
             let head = text.strip_prefix(r"\frametitle").map_or(text, |s| {
                 group(s, '[', ']').map_or(s, |(_, tail)| {
-                    self.review.insert("short frame title");
+                    h.review.insert("short frame title");
                     tail
                 })
             });
             if let Some((t, rest)) = group(head, '{', '}') {
-                title = Some(t);
-                text = rest;
+                h.title = Some(t);
+                text = rest.trim_start();
+            } else {
+                break;
             }
-            text
+        }
+    }
+    h.body = text;
+    h
+}
+
+pub(super) fn frame_label<'a>(b: &scan::Block<'a>) -> Option<&'a str> {
+    header(frame(b)?).label.filter(|key| !key.is_empty())
+}
+
+impl Renderer<'_> {
+    pub(super) fn slide_block(&mut self, out: &mut String, b: &scan::Block<'_>) {
+        let mut title = None;
+        let mut label = None;
+        let body = if let Some(inner) = frame(b) {
+            let h = header(inner);
+            self.review.extend(h.review);
+            title = h.title;
+            label = h.label.and_then(|k| self.labels.get(k)).cloned().flatten();
+            h.body
         } else {
             self.review.insert("outside frame");
             if b.level > 0 {
@@ -84,6 +132,9 @@ impl Renderer<'_> {
             }
         }
         out.push_str("]{\n\n");
+        if let Some(id) = label {
+            writeln!(out, "\\slide_label(\"{id}\")\n").unwrap();
+        }
         let start = out.len();
         let mut text = body.trim();
         let mut size = self.style.size;
