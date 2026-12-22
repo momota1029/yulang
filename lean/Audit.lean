@@ -801,6 +801,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.DispatchTransport.Models.faithful
 #print axioms Yulang.UnifiedInference.SccProjection.Packed.linear
 #print axioms Yulang.UnifiedInference.SccProjection.Packed.solve_iff
+#print axioms Yulang.UnifiedInference.PackedDispatch.Rust.transposed_visit
 #print axioms Yulang.UnifiedInference.DispatchChain.Machine.total
 #print axioms Yulang.UnifiedInference.DispatchChain.Machine.sound
 #print axioms Yulang.UnifiedInference.DispatchChain.Machine.exact_iff

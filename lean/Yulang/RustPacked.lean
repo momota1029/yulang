@@ -1,4 +1,5 @@
 import Yulang.PackedDispatch
+import Yulang.RustTranspose
 
 /-!
 # Executable update rule for the Rust port table
@@ -112,6 +113,14 @@ theorem visit_iff {g : Graph} {s : Buffer width} {p : Nat} {t : Array (BitVec wi
     · rw [visit,ih]
       exact ⟨fun h => .next h,fun h => by cases h; assumption⟩
 
+/-- Starting from the incoming edges of each port, the transposed
+rows give the same table *and* pop count as the full outgoing lists. -/
+theorem transposed_visit {g : Graph} (ok : SccProjection.Bounded g)
+    {p : Nat} {s : Buffer width} {t : Array (BitVec width)} :
+    visit ((SccProjection.CSR.Rust.run g).decode g.size) p s = some t ↔
+      Run (SccProjection.Kosaraju.reverse g) s p ⟨t, []⟩ := by
+  rw [SccProjection.CSR.Rust.exact ok, visit_iff]
+
 theorem finishes_iff {g : Graph} {s t : Buffer width} {k : Nat} :
     Run g s k t ↔ Finishes g s k t := by
   constructor <;> intro h <;> induction h with
@@ -181,7 +190,7 @@ def source : String :=
   "    }\n" ++
   "}\n\n" ++
   "impl Table {\n" ++
-  "    pub(super) fn propagate(after: &[Vec<Id>], bounds: impl Fn(Id) -> Flags) -> Self {\n" ++
+  "    pub(super) fn propagate(after: &Successors, bounds: impl Fn(Id) -> Flags) -> Self {\n" ++
   "        let mut table = vec![Flags::default(); after.len()];\n" ++
   "        let mut stack = Vec::new();\n" ++
   "        for i in 0..after.len() {\n" ++

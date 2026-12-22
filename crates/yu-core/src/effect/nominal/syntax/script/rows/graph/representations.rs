@@ -29,18 +29,41 @@ pub(super) struct Sites {
 #[derive(Debug)]
 struct Table(Vec<Flags>);
 
-pub(super) fn transpose(g: &Graph) -> Vec<Vec<Id>> {
-    let mut after = vec![Vec::new(); g.ports.len()];
-    for (to, port) in g.ports.iter().enumerate() {
-        for &from in &port.before {
-            after[from].push(to);
-        }
+// CSR.Rust.exact preserves the order and multiplicity of outgoing
+// edges, including empty rows. One sentinel terminates the last row.
+#[derive(Debug)]
+pub(super) struct Successors {
+    offsets: Vec<usize>,
+    edges: Vec<Id>,
+}
+
+impl Successors {
+    pub(super) fn len(&self) -> usize {
+        self.offsets.len() - 1
     }
-    after
+}
+
+impl std::ops::Index<Id> for Successors {
+    type Output = [Id];
+
+    fn index(&self, i: Id) -> &[Id] {
+        &self.edges[self.offsets[i]..self.offsets[i + 1]]
+    }
+}
+
+impl AsRef<[Id]> for Port {
+    fn as_ref(&self) -> &[Id] {
+        &self.before
+    }
+}
+
+pub(super) fn transpose(g: &Graph) -> Successors {
+    let (offsets, edges) = crate::recursive::graph::transpose(&g.ports);
+    Successors { offsets, edges }
 }
 
 impl Table {
-    fn build(g: &Graph, after: &[Vec<Id>]) -> Self {
+    fn build(g: &Graph, after: &Successors) -> Self {
         Self::propagate(after, |i| {
             let cap = g.ports[i].lower;
             let least = g
@@ -189,7 +212,7 @@ impl Graph {
     // A local reference owns one storage layout.
     // Do not choose it from the initializer alone, or from an open result with
     // only one currently visible alternative.
-    fn plan_float_references(&mut self, after: &[Vec<Id>], base: &Table) {
+    fn plan_float_references(&mut self, after: &Successors, base: &Table) {
         let mut blocked = vec![false; self.ports.len()];
         let mut todo = Vec::new();
         let mut forbid = |i| {
@@ -275,7 +298,7 @@ impl Site {
 
 #[derive(Debug)]
 pub(in super::super) struct Cache {
-    after: Vec<Vec<Id>>,
+    after: Successors,
     #[cfg(test)]
     snapshot: Option<String>,
     base: Table,
@@ -487,4 +510,24 @@ fn a_probe_can_add_and_consume_sites_without_changing_the_source_graph() {
     probe.prepare_dispatch(false);
     assert!(probe.dispatch.occurrences.is_empty());
     assert_eq!(g.dispatch.occurrences, [(a, node)]);
+}
+
+#[cfg(test)]
+#[test]
+fn outgoing_port_slices_preserve_empty_parallel_and_self_edges() {
+    let mut g = Graph::default();
+    assert_eq!(transpose(&g).len(), 0);
+    for _ in 0..5 {
+        g.port();
+    }
+    g.ports[0].before.extend([2, 3, 2]);
+    g.ports[1].before.extend([2, 1]);
+    g.ports[4].before.push(3);
+    let after = transpose(&g);
+    assert_eq!(after.len(), 5);
+    assert!(after[0].is_empty());
+    assert_eq!(&after[1], &[1]);
+    assert_eq!(&after[2], &[0, 0, 1]);
+    assert_eq!(&after[3], &[0, 4]);
+    assert!(after[4].is_empty());
 }

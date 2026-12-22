@@ -294,6 +294,26 @@ my tag x=x.f
     }
 }
 
+// These fixtures list destinations in port order. Reconstruct the
+// incoming rows and compare every slice before checking the worklist.
+fn outgoing(rows: &[Vec<Id>]) -> Successors {
+    let mut g = Graph::default();
+    for _ in rows {
+        g.port();
+    }
+    for (i, destinations) in rows.iter().enumerate() {
+        for &j in destinations {
+            g.ports[j].before.push(i);
+        }
+    }
+    let after = transpose(&g);
+    assert_eq!(after.len(), rows.len());
+    for (i, row) in rows.iter().enumerate() {
+        assert_eq!(&after[i], row);
+    }
+    after
+}
+
 // Compare the compiled loop and all selector masks against the path
 // specification. The oracle uses a transitive closure, never a worklist.
 #[test]
@@ -314,7 +334,11 @@ fn packed_matches_paths_on_three_ports() {
             w
         })
         .collect();
-    assert!(Table::propagate(&[], |_| unreachable!()).0.is_empty());
+    assert!(
+        Table::propagate(&outgoing(&[]), |_| unreachable!())
+            .0
+            .is_empty()
+    );
     for graph in 0u16..512 {
         let mut reach = [[false; 3]; 3];
         let mut edges = vec![Vec::new(); 3];
@@ -334,6 +358,7 @@ fn packed_matches_paths_on_three_ports() {
                 }
             }
         }
+        let edges = outgoing(&edges);
         for x in 0..16 {
             // As x varies, each vertex sees every mask once.
             let seed = [words[x], words[(x + 5) & 15], words[15 - x]];
@@ -357,7 +382,7 @@ fn compiled_delivery_keeps_exclusions_and_repeated_ports() {
         let exact = Bound::scalar(b);
         assert_eq!(Flags::concrete(b), Flags::encode(exact, exact));
     }
-    let edges = [vec![], vec![], vec![1]];
+    let edges = outgoing(&[vec![], vec![], vec![1]]);
     let received = Table::receive(
         &edges,
         [(0, Base::Int), (2, Base::Bool)].into_iter(),

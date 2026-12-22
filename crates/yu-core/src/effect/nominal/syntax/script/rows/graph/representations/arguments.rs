@@ -15,7 +15,7 @@ impl Flags {
 
 impl Table {
     pub(super) fn receive(
-        after: &[Vec<Id>],
+        after: &Successors,
         entries: impl Iterator<Item = (Id, Base)>,
         transferred: impl Iterator<Item = (Id, Flags)>,
     ) -> Self {

@@ -97,7 +97,7 @@ def source : String :=
   "}\n\n" ++
   "impl Table {\n" ++
   "    pub(super) fn receive(\n" ++
-  "        after: &[Vec<Id>],\n" ++
+  "        after: &Successors,\n" ++
   "        entries: impl Iterator<Item = (Id, Base)>,\n" ++
   "        transferred: impl Iterator<Item = (Id, Flags)>,\n" ++
   "    ) -> Self {\n" ++

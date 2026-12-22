@@ -31,7 +31,7 @@ impl Flags {
 }
 
 impl Table {
-    pub(super) fn propagate(after: &[Vec<Id>], bounds: impl Fn(Id) -> Flags) -> Self {
+    pub(super) fn propagate(after: &Successors, bounds: impl Fn(Id) -> Flags) -> Self {
         let mut table = vec![Flags::default(); after.len()];
         let mut stack = Vec::new();
         for i in 0..after.len() {
