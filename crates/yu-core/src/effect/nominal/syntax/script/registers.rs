@@ -359,7 +359,9 @@ impl Driver<'_> {
                 let empty = self.empty_columns(to.shape.clone());
                 self.write(target, empty, site)?;
             }
-            (Data::Columns(to), Data::Columns(from)) if to.shape == from.shape => {
+            (Data::Columns(to), Data::Columns(mut from)) => {
+                from.complete(self, &to.shape)
+                    .ok_or_else(|| mismatch(site))?;
                 for (&to, &from) in to.iter().zip(from.iter()) {
                     self.write(&Data::Sequence(to), Data::Sequence(from), site)?;
                 }

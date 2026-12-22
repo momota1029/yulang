@@ -1,0 +1,133 @@
+//! Empty sublists have no values from which to recover a row shape.
+//! Complete only an unpinned literal payload. A row length, zero or
+//! otherwise, is data and must survive this change of representation.
+use super::*;
+
+// Find a candidate layout, then check each differing leaf against its
+// writer. A scalar already containing values is never a wildcard.
+fn combine(left: &RowShape, right: &RowShape) -> Option<RowShape> {
+    use RowShape::*;
+    Some(match (left, right) {
+        (Leaf, x) | (x, Leaf) => x.clone(),
+        (Unit, Unit) => Unit,
+        (List(a), List(b)) => List(Rc::new(combine(a, b)?)),
+        (Tuple(a), Tuple(b)) if a.len() == b.len() => Tuple(
+            a.iter()
+                .zip(b.iter())
+                .map(|(a, b)| combine(a, b))
+                .collect::<Option<_>>()?,
+        ),
+        (Record(a, xs), Record(b, ys)) if a == b && xs.len() == ys.len() => Record(
+            a.clone(),
+            xs.iter()
+                .zip(ys.iter())
+                .map(|((k, x), (l, y))| {
+                    (k == l).then_some(())?;
+                    Some((k.clone(), combine(x, y)?))
+                })
+                .collect::<Option<_>>()?,
+        ),
+        _ => return None,
+    })
+}
+
+fn expand(
+    d: &mut Driver<'_>,
+    source: &RowShape,
+    target: &RowShape,
+    slots: &mut impl Iterator<Item = usize>,
+    out: &mut Vec<usize>,
+) -> Option<()> {
+    use RowShape::*;
+    match (source, target) {
+        (Leaf, Leaf) | (Unit, Unit) => out.push(slots.next()?),
+        (Leaf, _) if d.general_empty(slots.next()?) => {
+            out.extend(
+                (0..target.width()).map(|_| d.emit_list(ListOp::Pack(Vec::new()), center(&[]))),
+            );
+        }
+        (List(x), List(y)) => {
+            out.push(slots.next()?);
+            expand(d, x, y, slots, out)?;
+        }
+        (Tuple(xs), Tuple(ys)) if xs.len() == ys.len() => {
+            for (x, y) in xs.iter().zip(ys.iter()) {
+                expand(d, x, y, slots, out)?;
+            }
+        }
+        (Record(a, xs), Record(b, ys)) if a == b && xs.len() == ys.len() => {
+            for ((k, x), (l, y)) in xs.iter().zip(ys.iter()) {
+                (k == l).then_some(())?;
+                expand(d, x, y, slots, out)?;
+            }
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+impl Columns {
+    pub(in super::super::super) fn complete(
+        &mut self,
+        d: &mut Driver<'_>,
+        target: &RowShape,
+    ) -> Option<()> {
+        if self.shape == *target {
+            return Some(());
+        }
+        let mut out = Vec::with_capacity(target.width());
+        expand(d, &self.shape, target, &mut self.iter().copied(), &mut out)?;
+        self.slots = out.into();
+        self.shape = target.clone();
+        Some(())
+    }
+
+    pub(in super::super::super) fn align(
+        d: &mut Driver<'_>,
+        a: &mut Self,
+        b: &mut Self,
+    ) -> Option<()> {
+        let target = combine(&a.shape, &b.shape)?;
+        a.complete(d, &target)?;
+        b.complete(d, &target)
+    }
+}
+
+fn complete_row(d: &mut Driver<'_>, tree: &RowShape, value: &mut Data) -> Option<()> {
+    match (tree, &mut *value) {
+        (RowShape::List(child), Data::Sequence(i)) if **child != RowShape::Leaf => {
+            d.general_empty(*i).then_some(())?;
+            *value = d.empty_columns((**child).clone());
+        }
+        (RowShape::List(child), Data::Columns(cols)) => cols.complete(d, child)?,
+        (RowShape::Tuple(fields), Data::Tuple(xs)) => {
+            for (field, x) in fields.iter().zip(Rc::make_mut(xs)) {
+                complete_row(d, field, x)?;
+            }
+        }
+        (RowShape::Record(_, fields), Data::Record(_, xs)) => {
+            let xs = Rc::make_mut(xs);
+            for (name, field) in fields.iter() {
+                complete_row(d, field, xs.get_mut(name)?)?;
+            }
+        }
+        _ => (),
+    }
+    Some(())
+}
+
+// Only reached when a row differs from the first row. Avoid inspecting
+// each item twice in the usual homogeneous case.
+pub(super) fn complete_rows(
+    d: &mut Driver<'_>,
+    values: &mut [Data],
+    mut tree: RowShape,
+) -> Option<RowShape> {
+    for row in &values[1..] {
+        tree = combine(&tree, &shape(d, row)?)?;
+    }
+    for row in values {
+        complete_row(d, &tree, row)?;
+    }
+    Some(tree)
+}

@@ -3142,6 +3142,12 @@ run_cmd do
 #print axioms Yulang.ScriptBatches.node_exact
 #print axioms Yulang.ScriptBatches.cons_exact
 #print axioms Yulang.ScriptBatches.column_exact
+#print axioms Yulang.NestedColumns.middle
+#print axioms Yulang.NestedColumns.width
+#print axioms Yulang.NestedColumns.boundaries
+#print axioms Yulang.NestedColumns.segment
+#print axioms Yulang.NestedColumns.nested
+#print axioms Yulang.NestedColumns.replace
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

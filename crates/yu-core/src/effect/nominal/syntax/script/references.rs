@@ -584,13 +584,7 @@ impl Driver<'_> {
                         (Data::Sequence(xs), v) => {
                             self.list_update(xs, i.clone(), v.clone(), site)?
                         }
-                        (Data::Columns(cols), v) => {
-                            let row = cols.flatten(v).ok_or_else(|| mismatch(site))?;
-                            let index = self.slot(i.clone());
-                            for (&xs, v) in cols.iter().zip(row) {
-                                self.list_update(xs, Expr::Read(index + 1), v, site)?;
-                            }
-                        }
+                        (Data::Columns(cols), v) => cols.update(self, i.clone(), v, site)?,
                         _ => return Err(mismatch(site)),
                     }
                     if let Some(id) = branch {

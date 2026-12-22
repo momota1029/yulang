@@ -1,6 +1,8 @@
 //! Keep the product tree across packing, indexed updates and handler
 //! capture. The registers are always ordered by the leaves of that tree.
 use super::*;
+mod empty;
+use crate::recursive::branch::lists::{LengthPath, RowWindow};
 
 #[derive(Clone, PartialEq, Eq)]
 pub(in super::super) struct Columns {
@@ -38,9 +40,7 @@ fn shape(driver: &Driver<'_>, value: &Data) -> Option<RowShape> {
             xs.iter().map(|v| shape(driver, v)).collect::<Option<_>>()?,
         )),
         Data::Sequence(_) => Some(RowShape::List(Rc::new(RowShape::Leaf))),
-        Data::Columns(cols) if cols.shape.flat() => {
-            Some(RowShape::List(Rc::new(cols.shape.clone())))
-        }
+        Data::Columns(cols) => Some(RowShape::List(Rc::new(cols.shape.clone()))),
         Data::Record(Some(owner), fields) => {
             let decl = driver.column_record(owner)?;
             let columns = decl
@@ -81,14 +81,120 @@ fn visit(tree: &RowShape, value: &Data, f: &mut impl FnMut(Data)) -> Option<()> 
     Some(())
 }
 
-impl Columns {
-    pub(in super::super) fn flatten(&self, row: &Data) -> Option<Vec<Data>> {
-        if !self.shape.flat() {
-            return None;
+// A length belongs to the parent coordinate system. Only the columns
+// under that length need to descend through it. Siblings do not inherit
+// each other's lengths, even in products with ragged fields.
+fn visit_slots(
+    tree: &RowShape,
+    slots: &mut impl Iterator<Item = usize>,
+    path: &mut LengthPath,
+    f: &mut impl FnMut(&LengthPath, usize),
+) {
+    match tree {
+        RowShape::Leaf | RowShape::Unit => f(path, slots.next().expect("one register per leaf")),
+        RowShape::Tuple(fields) => {
+            for field in fields.iter() {
+                visit_slots(field, slots, path, f);
+            }
         }
-        let mut leaves = Vec::with_capacity(self.len());
-        visit(&self.shape, row, &mut |v| leaves.push(v))?;
-        Some(leaves)
+        RowShape::Record(_, fields) => {
+            for (_, field) in fields.iter() {
+                visit_slots(field, slots, path, f);
+            }
+        }
+        RowShape::List(inner) => {
+            let lengths = slots.next().expect("one length per list");
+            f(path, lengths);
+            path.push(lengths);
+            visit_slots(inner, slots, path, f);
+            path.pop();
+        }
+    }
+}
+
+fn project(driver: &mut Driver<'_>, path: &LengthPath, window: RowWindow, source: usize) -> usize {
+    let op = match window {
+        RowWindow::Trim(front, back) if path.is_empty() => ListOp::Trim {
+            source,
+            front,
+            back,
+        },
+        RowWindow::Half(right) if path.is_empty() => ListOp::Half { source, right },
+        _ => ListOp::Segment {
+            lengths: path.clone(),
+            window,
+            values: source,
+        },
+    };
+    let init = match window {
+        RowWindow::Replace { with, .. } => center(&[source, with]),
+        _ => Expr::Read(source + 1),
+    };
+    let to = driver.emit_list(op, init);
+    driver.list_links.push((source, to));
+    if let RowWindow::Replace { with, .. } = window {
+        driver.list_links.push((with, to));
+    }
+    to
+}
+
+impl Columns {
+    pub(super) fn window(&self, driver: &mut Driver<'_>, window: RowWindow) -> Data {
+        self.projected(|path, source, _| project(driver, path, window, source))
+    }
+
+    fn projected(&self, mut f: impl FnMut(&LengthPath, usize, usize) -> usize) -> Data {
+        let mut slots = Vec::with_capacity(self.len());
+        visit_slots(
+            &self.shape,
+            &mut self.iter().copied(),
+            &mut LengthPath::new(),
+            &mut |path, source| slots.push(f(path, source, slots.len())),
+        );
+        Data::Columns(Columns {
+            shape: self.shape.clone(),
+            slots: slots.into(),
+        })
+    }
+
+    // Compute all windows in the old coordinate system. A replacement
+    // can change both the number of children and their widths. Publish
+    // the new lengths and payloads only after every read has succeeded.
+    pub(in super::super) fn update(
+        &self,
+        d: &mut Driver<'_>,
+        index: Expr,
+        row: &Data,
+        site: &Node,
+    ) -> Check<()> {
+        if self.shape.flat() {
+            let mut leaves = Vec::with_capacity(self.len());
+            visit(&self.shape, row, &mut |v| leaves.push(v)).ok_or_else(|| mismatch(site))?;
+            let key = d.slot(index);
+            for (&xs, v) in self.iter().zip(leaves) {
+                d.list_update(xs, Expr::Read(key + 1), v, site)?;
+            }
+            return Ok(());
+        }
+        let mut replacement = d
+            .pack_columns(&mut [row.clone()], site)?
+            .ok_or_else(|| mismatch(site))?;
+        replacement
+            .complete(d, &self.shape)
+            .ok_or_else(|| mismatch(site))?;
+        let index = d.slot(index);
+        let result = self.projected(|path, source, i| {
+            project(
+                d,
+                path,
+                RowWindow::Replace {
+                    index,
+                    with: replacement[i],
+                },
+                source,
+            )
+        });
+        d.write(&Data::Columns(self.clone()), result, site)
     }
 
     pub(in super::super) fn read(&self, driver: &mut Driver<'_>, key: usize, walk: bool) -> Data {
@@ -132,28 +238,19 @@ impl Columns {
                     ),
                 ),
                 RowShape::List(inner) => {
-                    let lengths = slot(slots);
-                    let mut segment = || {
-                        let values = slot(slots);
-                        let destination = driver.emit_list(
-                            ListOp::Segment {
-                                lengths,
-                                index: key,
-                                values,
-                            },
-                            Expr::Read(values + 1),
-                        );
-                        driver.list_links.push((values, destination));
-                        destination
-                    };
+                    let mut path = LengthPath::from_slice(&[slot(slots)]);
+                    let window = RowWindow::Item(key);
                     if **inner == RowShape::Leaf {
-                        Data::Sequence(segment())
-                    } else {
-                        Data::Columns(Columns {
-                            shape: (**inner).clone(),
-                            slots: (0..inner.width()).map(|_| segment()).collect(),
-                        })
+                        return Data::Sequence(project(driver, &path, window, slot(slots)));
                     }
+                    let mut result = Vec::with_capacity(inner.width());
+                    visit_slots(inner, slots, &mut path, &mut |path, source| {
+                        result.push(project(driver, path, window, source));
+                    });
+                    Data::Columns(Columns {
+                        shape: (**inner).clone(),
+                        slots: result.into(),
+                    })
                 }
             }
         }
@@ -167,42 +264,36 @@ impl Driver<'_> {
         values: &mut [Data],
         site: &Node,
     ) -> Check<Option<Columns>> {
-        // A bare [] may appear before or after a list of products.
-        // Only the declared shape of a real sibling can supply its width.
-        if let Some(child) = values.iter().find_map(|value| match value {
-            Data::Columns(cols) if cols.shape.flat() => Some(cols.shape.clone()),
-            _ => None,
-        }) {
-            for item in values.iter_mut() {
-                if let Data::Sequence(i) = item
-                    && self.general_empty(*i)
-                {
-                    *item = self.empty_columns(child.clone());
-                }
-            }
-        }
         let Some(tree) = values.first().and_then(|v| shape(self, v)) else {
             return Ok(None);
         };
         if tree == RowShape::Leaf {
             return Ok(None);
         }
-        // Transpose after evaluating the complete row expressions, in order.
-        let mut columns: Vec<Vec<Data>> = Vec::new();
-        for value in values.iter() {
-            let mut i = 0;
-            if visit(&tree, value, &mut |v| {
-                if i == columns.len() {
-                    columns.push(Vec::with_capacity(values.len()));
-                }
-                columns[i].push(v);
-                i += 1;
-            })
-            .is_none()
-            {
-                return Ok(None);
+        // Transpose after evaluating all expressions exactly once.
+        fn transpose(tree: &RowShape, values: &[Data]) -> Option<Vec<Vec<Data>>> {
+            let mut columns = Vec::new();
+            for value in values {
+                let mut i = 0;
+                visit(tree, value, &mut |v| {
+                    if i == columns.len() {
+                        columns.push(Vec::with_capacity(values.len()));
+                    }
+                    columns[i].push(v);
+                    i += 1;
+                })?;
             }
+            Some(columns)
         }
+        let (tree, columns) = if let Some(cols) = transpose(&tree, values) {
+            (tree, cols)
+        } else {
+            let Some(tree) = empty::complete_rows(self, values, tree) else {
+                return Ok(None);
+            };
+            let columns = transpose(&tree, values).ok_or_else(|| mismatch(site))?;
+            (tree, columns)
+        };
         let mut slots = Vec::with_capacity(tree.width());
         for column in columns {
             if !matches!(column.first(), Some(Data::Sequence(_) | Data::Columns(_))) {
@@ -227,6 +318,11 @@ impl Driver<'_> {
             for i in 0..rows[0].len() {
                 slots.push(match rows.as_slice() {
                     [a] => a[i],
+                    _ if self.general_empty(rows[0][i])
+                        && rows[1..].iter().all(|r| self.general_empty(r[i])) =>
+                    {
+                        rows[0][i]
+                    }
                     [a, b] => self.append_list(a[i], b[i]),
                     _ => self.concat_column(rows.iter().map(|r| r[i]).collect()),
                 });
@@ -279,12 +375,10 @@ impl Driver<'_> {
         {
             value = self.empty_columns(shape.clone());
         }
-        let Data::Columns(cols) = value else {
+        let Data::Columns(mut cols) = value else {
             return Err(mismatch(site));
         };
-        if cols.shape != shape {
-            return Err(mismatch(site));
-        }
+        cols.complete(self, &shape).ok_or_else(|| mismatch(site))?;
         let mut result = Vec::with_capacity(cols.len());
         for (&i, ty) in cols.iter().zip(fields) {
             let Some(ty) = ty else {
@@ -330,9 +424,6 @@ fn annotation(
         fields.push(None);
         let arg = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)?;
         let child = annotation(d, &arg, fields, seen)?;
-        if !child.flat() {
-            return Err(unsupported(ty));
-        }
         return Ok(RowShape::List(Rc::new(child)));
     }
     let mut parts = ty.children();

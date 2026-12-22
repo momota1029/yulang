@@ -8,7 +8,7 @@ use std::rc::{Rc, Weak};
 #[derive(Default)]
 pub(in super::super) struct Walks {
     walks: FxHashMap<usize, Cursor>,
-    offsets: FxHashMap<usize, Offsets>,
+    offsets: FxHashMap<(usize, usize), Offsets>,
     seeks: Vec<Seek>,
     vectors: Vec<(Weak<Node>, List)>,
 }
@@ -101,36 +101,43 @@ impl Walks {
         leaf.read(offset)
     }
 
-    // Length columns are immutable. On a jump or a resumed snapshot
-    // with another identity, recompute the prefix from the start.
+    // NestedColumns.boundaries. A forward traversal consumes every
+    // length once per destination and depth. On a backward jump or a
+    // resumed snapshot, validate the source identity before reusing it.
     pub(super) fn segment(
         &mut self,
         slot: usize,
+        depth: usize,
         sizes: &List,
-        pos: usize,
-    ) -> Option<(usize, usize)> {
-        let cursor = self.offsets.entry(slot).or_default();
+        rows: std::ops::Range<usize>,
+    ) -> Option<std::ops::Range<usize>> {
+        if rows.end < rows.start || rows.end > sizes.len() {
+            return None;
+        }
+        if rows.end == 0 {
+            return Some(0..0);
+        }
+        let cursor = self.offsets.entry((slot, depth)).or_default();
         let root = sizes.0.as_ref()?;
-        if cursor.root.as_ptr() != Rc::as_ptr(root) || pos < cursor.next {
+        if cursor.root.as_ptr() != Rc::as_ptr(root) || rows.start < cursor.next {
             *cursor = Offsets {
                 root: Rc::downgrade(root),
                 ..Default::default()
             };
         }
-        let mut start = cursor.start;
-        for (i, size) in sizes.slice().get(cursor.next..=pos)?.iter().enumerate() {
-            let Value::Num(n) = size else {
-                return None;
-            };
-            let end = start.checked_add(usize::try_from(n).ok()?)?;
-            if cursor.next + i == pos {
-                cursor.next = pos + 1;
-                cursor.start = end;
-                return Some((start, end));
+        let mut boundary = |stop| {
+            let mut offset = cursor.start;
+            for size in sizes.slice().get(cursor.next..stop)? {
+                let Value::Num(n) = size else {
+                    return None;
+                };
+                offset = offset.checked_add(usize::try_from(n).ok()?)?;
             }
-            start = end;
-        }
-        None
+            cursor.next = stop;
+            cursor.start = offset;
+            Some(offset)
+        };
+        Some(boundary(rows.start)?..boundary(rows.end)?)
     }
 
     pub(super) fn at(&mut self, slot: usize, xs: &List, i: usize) -> Option<Value> {
@@ -318,7 +325,10 @@ mod tests {
             (&a, 3, (3, 4)),
             (&b, 0, (0, 0)),
         ] {
-            assert_eq!(walks.segment(0, source, index), Some(expected));
+            assert_eq!(
+                walks.segment(0, 0, source, index..index + 1),
+                Some(expected.0..expected.1)
+            );
         }
     }
 

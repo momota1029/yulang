@@ -293,12 +293,12 @@ impl Driver<'_> {
                 continue;
             }
             if !pending.is_empty() {
-                let seq = self.pack(std::mem::take(&mut pending), site)?;
-                result = Some(self.extend_list(result, seq));
+                let part = self.literal_part(std::mem::take(&mut pending), site)?;
+                result = Some(self.extend_literal(result, part, site)?);
             }
             let spread = self.expr(env, &one(&item, K::OperatorChain)?)?;
-            let seq = match self.list_input(spread) {
-                Data::Sequence(i) => i,
+            let part = match self.list_input(spread) {
+                seq @ (Data::Sequence(_) | Data::Columns(_)) => seq,
                 Data::Range(range) => {
                     let flow::Range {
                         start,
@@ -311,40 +311,78 @@ impl Driver<'_> {
                     };
                     let a = self.slot(start);
                     let b = self.slot(end);
-                    self.emit_list(ListOp::Range(a, b), Expr::Read(a + 1))
+                    Data::Sequence(self.emit_list(ListOp::Range(a, b), Expr::Read(a + 1)))
                 }
                 Data::Never(_) => return Ok(Data::Never(None)),
                 _ => return Err(unsupported(&item)),
             };
-            result = Some(self.extend_list(result, seq));
+            result = Some(self.extend_literal(result, part, site)?);
         }
-        if result.is_none()
-            && let Some(cols) = self.pack_columns(&mut pending, site)?
-        {
+        let Some(mut result) = result else {
+            return self.literal_part(pending, site);
+        };
+        if !pending.is_empty() {
+            let part = self.literal_part(pending, site)?;
+            result = self.extend_literal(Some(result), part, site)?;
+        }
+        // Spread materializes a fresh outer array. An inner list still
+        // has the same invariant element type as in the input.
+        let mut flatten = |i| self.emit_list(ListOp::Flatten(i), Expr::Read(i + 1));
+        match result {
+            Data::Sequence(i) => Ok(Data::Sequence(flatten(i))),
+            Data::Columns(cols) => {
+                let slots: Rc<[usize]> = cols.iter().copied().map(flatten).collect();
+                self.list_links
+                    .extend(cols.iter().copied().zip(slots.iter().copied()));
+                Ok(Data::Columns(Columns {
+                    shape: cols.shape,
+                    slots,
+                }))
+            }
+            _ => Err(mismatch(site)),
+        }
+    }
+
+    fn literal_part(&mut self, mut pending: Vec<Data>, site: &Node) -> Check<Data> {
+        if let Some(cols) = self.pack_columns(&mut pending, site)? {
             return Ok(Data::Columns(cols));
         }
-        if result.is_none()
-            && pending.iter().any(|v| {
-                !matches!(
-                    v,
-                    Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Never(_)
-                )
-            })
-        {
+        if pending.iter().any(|v| {
+            !matches!(
+                v,
+                Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Never(_)
+            )
+        }) {
             return Ok(Data::List(Items::new(pending, None)));
         }
-        let spread = result.is_some();
-        if !pending.is_empty() || result.is_none() {
-            let seq = self.pack(pending, site)?;
-            result = Some(self.extend_list(result, seq));
+        self.pack(pending, site).map(Data::Sequence)
+    }
+
+    fn extend_literal(&mut self, left: Option<Data>, mut right: Data, site: &Node) -> Check<Data> {
+        let Some(mut left) = left else {
+            return Ok(right);
+        };
+        self.align_columns(&mut left, &mut right);
+        match (left, right) {
+            (Data::Sequence(a), Data::Sequence(b)) => {
+                // A scalar spread builds a new literal with its own parameter.
+                Ok(Data::Sequence(
+                    self.emit_list(ListOp::Append(a, b), center(&[a, b])),
+                ))
+            }
+            (Data::Columns(a), Data::Columns(b)) if a.shape == b.shape => {
+                let slots = a
+                    .iter()
+                    .zip(b.iter())
+                    .map(|(&x, &y)| self.append_list(x, y))
+                    .collect();
+                Ok(Data::Columns(Columns {
+                    shape: a.shape,
+                    slots,
+                }))
+            }
+            _ => Err(mismatch(site)),
         }
-        let mut result = result.ok_or_else(|| unsupported(site))?;
-        // The fresh array has a distinct invariant center even for [..xs].
-        // A cached flat chunk can still be shared with the source.
-        if spread {
-            result = self.emit_list(ListOp::Flatten(result), Expr::Read(result + 1));
-        }
-        Ok(Data::Sequence(result))
     }
 
     pub(super) fn pack(&mut self, items: Vec<Data>, site: &Node) -> Check<usize> {
@@ -447,14 +485,6 @@ impl Driver<'_> {
         let init = std::mem::replace(&mut self.cells[i], Expr::Read(0));
         self.cells[i] = ascribe(init, writer.cast);
         Ok(i)
-    }
-
-    fn extend_list(&mut self, left: Option<usize>, right: usize) -> usize {
-        match left {
-            None => right,
-            // A spread builds a new literal with its own parameter.
-            Some(i) => self.emit_list(ListOp::Append(i, right), center(&[i, right])),
-        }
     }
 
     pub(super) fn append_list(&mut self, a: usize, b: usize) -> usize {
@@ -583,12 +613,15 @@ impl Driver<'_> {
     // An unpinned literal [] can be instantiated independently at
     // each use. Never expand a computed list that happens to be empty.
     pub(super) fn align_columns(&mut self, a: &mut Data, b: &mut Data) {
-        match (&*a, &*b) {
+        match (&mut *a, &mut *b) {
             (Data::Sequence(i), Data::Columns(xs)) if self.general_empty(*i) => {
                 *a = self.empty_columns(xs.shape.clone());
             }
             (Data::Columns(xs), Data::Sequence(i)) if self.general_empty(*i) => {
                 *b = self.empty_columns(xs.shape.clone());
+            }
+            (Data::Columns(x), Data::Columns(y)) if x.shape != y.shape => {
+                let _ = Columns::align(self, x, y);
             }
             _ => (),
         }

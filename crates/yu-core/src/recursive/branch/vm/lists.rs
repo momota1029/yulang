@@ -38,7 +38,7 @@ pub(crate) struct Instruction {
 }
 
 /// Each leaf has its own sequence in declaration order. A nested list
-/// contributes one length column and its flat element columns. Equal
+/// contributes one length column followed by its child columns. Equal
 /// widths do not imply equal element types or product shapes.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum RowShape {
@@ -135,6 +135,18 @@ impl RowShape {
     }
 }
 
+/// Each step changes units from parent rows to child rows. The common
+/// matrix case needs just one register and no heap allocation.
+pub(crate) type LengthPath = smallvec::SmallVec<[usize; 1]>;
+
+#[derive(Clone, Copy)]
+pub(crate) enum RowWindow {
+    Item(usize),
+    Replace { index: usize, with: usize },
+    Trim(usize, usize),
+    Half(bool),
+}
+
 #[derive(Clone)]
 pub(crate) enum Op {
     Dense(Box<dense::Kernel>),
@@ -172,8 +184,8 @@ pub(crate) enum Op {
     Read(usize, usize),
     Walk(usize, usize),
     Segment {
-        lengths: usize,
-        index: usize,
+        lengths: LengthPath,
+        window: RowWindow,
         values: usize,
     },
     Length(usize),
@@ -253,12 +265,20 @@ impl Instruction {
             _ if !list(self.to) => false,
             Op::Segment {
                 lengths,
-                index,
+                window,
                 values,
             } => {
-                list(*lengths)
-                    && mask(*lengths).is_some_and(|m| m.subset(int))
-                    && input(*index, int)
+                (!lengths.is_empty() || matches!(window, RowWindow::Replace { .. }))
+                    && lengths
+                        .iter()
+                        .all(|&i| list(i) && mask(i).is_some_and(|m| m.subset(int)))
+                    && match *window {
+                        RowWindow::Item(key) => input(key, int),
+                        RowWindow::Replace { index, with } => {
+                            input(index, int) && feeds(with, true)
+                        }
+                        RowWindow::Trim(..) | RowWindow::Half(_) => true,
+                    }
                     && feeds(*values, true)
             }
             Op::Alias(xs) | Op::Trim { source: xs, .. } | Op::Half { source: xs, .. } => {
@@ -460,17 +480,34 @@ impl Instruction {
             }
             Op::Segment {
                 lengths,
-                index,
+                window,
                 values,
             } => {
-                let sizes = list(*lengths)?;
-                let key = number(*index)?;
-                if let Exit::Abort(msg) = fatal::checked_index(sizes, key) {
-                    return Some(Exit::Abort(msg));
+                let rows = list(*lengths.first().unwrap_or(values))?;
+                let mut span = match *window {
+                    RowWindow::Item(index) | RowWindow::Replace { index, .. } => {
+                        let key = number(index)?;
+                        if let Exit::Abort(msg) = fatal::checked_index(rows, key) {
+                            return Some(Exit::Abort(msg));
+                        }
+                        let pos = usize::try_from(key).ok()?;
+                        pos..pos + 1
+                    }
+                    RowWindow::Trim(front, back) => front..rows.len().checked_sub(back)?,
+                    RowWindow::Half(true) => rows.len() / 2..rows.len(),
+                    RowWindow::Half(false) => 0..rows.len() / 2,
+                };
+                for (depth, &sizes) in lengths.iter().enumerate() {
+                    span = walks.segment(self.to, depth, list(sizes)?, span)?;
                 }
-                let pos = usize::try_from(key).ok()?;
-                let (start, end) = walks.segment(self.to, sizes, pos)?;
+                let std::ops::Range { start, end } = span;
                 let source = list(*values)?;
+                if let RowWindow::Replace { with, .. } = *window {
+                    let before = source.trim(0, source.len().checked_sub(start)?)?;
+                    let after = source.trim(end, 0)?;
+                    let updated = before.append(list(with)?)?.append(&after)?;
+                    return Some(Exit::Return(Slot::List(updated)));
+                }
                 if matches!(source.0.as_deref(), Some(Node::Floats(_) | Node::Ints(_))) {
                     return Some(Exit::Return(Slot::List(
                         source.trim(start, source.len().checked_sub(end)?)?,

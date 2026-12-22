@@ -2,6 +2,7 @@
 //! execution. Length-only coverage and checked Boolean partitions share the same widths.
 use super::super::super::branch::decision::pattern::{Atom, alternatives_with_sites, ungroup};
 use super::*;
+use crate::recursive::branch::lists::RowWindow;
 
 pub(in super::super) fn uses_list(block: &Node) -> bool {
     block
@@ -353,10 +354,14 @@ impl Plan {
                 };
                 return match value {
                     Data::Sequence(i) => Ok(Data::Sequence(trim(*i))),
-                    Data::Columns(cols) if cols.shape.flat() => Ok(Data::Columns(Columns {
-                        shape: cols.shape.clone(),
-                        slots: cols.iter().copied().map(trim).collect(),
-                    })),
+                    Data::Columns(cols) => {
+                        let window = if let Projection::Half(right) = position {
+                            RowWindow::Half(*right)
+                        } else {
+                            RowWindow::Trim(self.front, self.back)
+                        };
+                        Ok(cols.window(d, window))
+                    }
                     _ => Err(unsupported(site)),
                 };
             }
