@@ -1798,6 +1798,7 @@ dependencies = [
 name = "yu-core"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "biblatex",
  "cranelift-codegen",
  "cranelift-frontend",

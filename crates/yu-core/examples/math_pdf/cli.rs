@@ -19,6 +19,8 @@ mod painter;
 mod panels;
 #[cfg(not(target_family = "wasm"))]
 mod pptx;
+#[cfg(not(target_family = "wasm"))]
+mod raster;
 #[allow(dead_code)]
 mod scene;
 mod texts;

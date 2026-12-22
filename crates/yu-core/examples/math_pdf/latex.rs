@@ -651,6 +651,14 @@ impl Paper {
                         writeln!(body, r"\markboth{{{text}}}{{}}").unwrap();
                     }
                 }
+                // A TeX heading with an explicit claim number retains its
+                // original lemma target and the normal statement terminator.
+                "caption" if heading == Some("claim") && part.family == "lemma" => {
+                    let page = page.as_ref().ok_or("claim without page settings")?;
+                    page.claim(part, &mut spans, index, body)?;
+                    opened.push("yuClaim".to_owned());
+                    heading = None;
+                }
                 "heading" => {
                     let label = index.label(part.name, part.family, data)?;
                     let env = statements.environment(part);
@@ -898,6 +906,9 @@ impl Paper {
         };
         if let Some(page) = &self.page {
             page.spacing(&mut out, &document);
+            if document.contains(r"\begin{yuClaim}") {
+                page.declare_claim(&mut out);
+            }
             if document.contains(r"\begin{itemize}") || document.contains(r"\begin{enumerate}") {
                 page.lists(&mut out);
             }

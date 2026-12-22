@@ -25,7 +25,8 @@ my on_stock(kind: str, width: float, height: float, w: int, h: int, size: int, l
     my mode = presentation_mode kind path
     my base = change standard {size:size, fonts:faces(heavy=1, 0), paragraph:para {align:"left",indent:0,before:0}}
     if editor_latex or mode == "beamer":
-        latex_source_with manuscript base: size.show + " 14 " + left.show + " " + right.show
+        my stock = " stock " + width.show + " " + height.show + " " + foot.show
+        latex_source_with manuscript base: size.show + " 14 " + left.show + " " + right.show + stock
     else:
         my page = page_format {
             width:width, height:height, inner:left, top:8,

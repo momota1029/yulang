@@ -19,6 +19,8 @@ mod origins;
 mod outline;
 mod painter;
 mod panels;
+#[cfg(not(target_family = "wasm"))]
+mod raster;
 mod scene;
 mod session;
 mod texts;

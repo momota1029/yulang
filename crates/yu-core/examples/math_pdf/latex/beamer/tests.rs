@@ -220,6 +220,14 @@ fn beamer_dimensions_and_margins_govern_flow_and_placements() {
     assert!(custom.contains(r"\begin{textblock*}{397bp}(25bp,8bp)"));
     assert!(custom.contains(r"\yuWindow{29}{255}{0}{278}"));
     assert!(custom.contains(r"\fontsize{13pt}{16pt}"));
+    let stock = "beamer-169\n|11 14 25 25 stock 498.897638 280.629921 4";
+    let wide = document(stock, "0 0 498 280 false").unwrap();
+    assert!(wide.contains(r"\geometry{paperwidth=498.897638bp,paperheight=280.629921bp}"));
+    assert!(wide.contains(r"\def\yuBodyHeight{268bp}"));
+    assert!(wide.contains(r"\begin{textblock*}{448bp}(25bp,8bp)"));
+    assert!(document(stock, "1 0 498 280 false").is_err());
+    let large = document("beamer-169\n|16 14 20 20 stock 500 300 15", right).unwrap();
+    assert!(large.contains(r"\fontsize{16pt}{19.2pt}"));
     for bad in ["304 40 150 215 true", "303 41 150 215 true"] {
         assert!(document("beamer-169", bad).is_err());
     }
@@ -228,6 +236,9 @@ fn beamer_dimensions_and_margins_govern_flow_and_placements() {
         "beamer-169\n|10 14 250 250",
         "beamer-169\n|11 14 28 28 \\input",
         "beamer-169\n|10 14 34",
+        "beamer-169\n|10 14 1 1 stock NaN 255 4",
+        "beamer-169\n|11 14 1 1 stock 453.54 255 247",
+        "beamer-169\n|11 14 1 1 stock 453 255 4 extra",
     ] {
         assert!(document(bad, right).is_err());
     }

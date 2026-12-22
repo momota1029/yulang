@@ -204,6 +204,37 @@ impl Session {
         Ok(r.original.as_ref().unwrap_or(&r.display).pdf()?)
     }
 
+    /// Distinct image names from every slide of the canonical revision.
+    /// These are buffer keys. The editor never opens the paths itself.
+    pub fn pdf_image_names(&self, revision: u64) -> Result<Vec<&str>, Problem> {
+        let r = self.exportable(revision)?;
+        let proof = r.original.as_ref().unwrap_or(&r.display);
+        let mut names: Vec<_> = proof
+            .edition
+            .scene
+            .images()
+            .map(|i| i.name.as_str())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        Ok(names)
+    }
+
+    /// Supply exactly the PNG/JPEG buffers requested by this revision.
+    /// A failed export never seeds the next request with stale image data.
+    pub fn pdf_with_images(
+        &self,
+        revision: u64,
+        images: HashMap<String, Vec<u8>>,
+    ) -> Result<Vec<u8>, Problem> {
+        let r = self.exportable(revision)?;
+        Ok(r.original
+            .as_ref()
+            .unwrap_or(&r.display)
+            .edition
+            .pdf_with_images(images)?)
+    }
+
     /// Re-evaluate the accepted source buffers for a semantic TeX export.
     /// This never runs a TeX engine or writes to a destination.
     pub fn latex(&self, revision: u64) -> Result<String, Problem> {

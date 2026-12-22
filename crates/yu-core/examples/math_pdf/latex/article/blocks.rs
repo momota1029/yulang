@@ -31,6 +31,65 @@ impl Metrics {
 }
 
 impl ArticlePage {
+    pub(in super::super) fn declare_claim(&self, out: &mut String) {
+        let (before, after) = self.sub;
+        let color = self
+            .link_ink
+            .map_or(String::new(), |rgb| format!(r"\color[HTML]{{{rgb:06X}}}"));
+        // Keep hyperref's internal destination unique even if an author
+        // repeats a printed number or starts a manuscript halfway through.
+        writeln!(
+            out,
+            r"\newcounter{{yuClaim}}
+\providecommand{{\theHyuClaim}}{{\arabic{{yuClaim}}}}
+\newenvironment{{yuClaim}}[1]{{%
+  \par\addvspace{{{before:.5}bp}}\noindent\yuHeadingFont{color}%
+  \renewcommand{{\theyuClaim}}{{#1}}\refstepcounter{{yuClaim}}%
+}}{{\par\nobreak\vspace{{{after:.5}bp}}}}"
+        )
+        .unwrap();
+    }
+
+    pub(in super::super) fn claim(
+        &self,
+        caption: &Span,
+        spans: &mut &[Span],
+        index: &mut Index,
+        out: &mut String,
+    ) -> Result<(), String> {
+        let heading = caption.text.trim_end();
+        let title = heading.trim_end_matches(|c: char| c.is_ascii_digit());
+        let number = &heading[title.len()..];
+        if number.is_empty() || title.trim().is_empty() {
+            return Err("missing claim title or number".into());
+        }
+        let label = index.label(caption.name, caption.family, title)?;
+        let title = super::super::escape(title)?;
+        write!(
+            out,
+            r"\begin{{yuClaim}}{{{number}}}{label}{title}\theyuClaim{{}}"
+        )
+        .unwrap();
+        let text = take_text(spans, index)?;
+        // A two-tab lemma has its page link aligned to the right.
+        // Use the same pair of sans-serif quads as the PDF composer.
+        let gap = self.font_metrics().escape("　")?;
+        if let Some((body, link)) = text.strip_prefix(&gap).and_then(|t| t.split_once(&gap))
+            && !link.contains(&gap)
+            && link.contains(r"\pageref{")
+        {
+            write!(
+                out,
+                r"\hspace{{{:.5}bp}}{body}\hfill{{}}{link}",
+                self.em * 2.200012
+            )
+            .unwrap();
+        } else {
+            out.push_str(&text);
+        }
+        Ok(())
+    }
+
     pub(in super::super) fn block(
         &self,
         name: &str,
@@ -114,6 +173,33 @@ mod tests {
         "paper 1 layout\njs-v1 class=article em=10 zw=9.25 cv=16 leading=16 indent=9.25 ",
         "left=50 top=60 width=400 height=630 above=11 below=9 above_short=0 below_short=9\n|595 842\n"
     );
+
+    #[test]
+    fn numbered_claim_is_a_live_lemma_with_a_separate_counter() {
+        let claim = concat!(
+            "paragraph 1 layout\nclaim\n|\ncaption 1 lemma\nlemma:a\n|補題12\n",
+            "text 1 \n\n|　\ntext 1 \n\n|A&B　証明 p.\npage 1 \nnext\n|888\n",
+            "statement-end 1 \n\n|\nparagraph 1 \n\n|\n",
+            "auto-ref 1 tex-number\n\n|lemma:a\nsection 1 section\nnext\n|証明\n"
+        );
+        let page = PAGE.replace("cv=16", "cv=16 blueink=225c8f sub_before=7 sub_after=1");
+        let input = format!("{page}{claim}");
+        let tex = export(&input).unwrap();
+        for part in [
+            r"\newcounter{yuClaim}",
+            r"\refstepcounter{yuClaim}",
+            r"\color[HTML]{225C8F}",
+            r"\begin{yuClaim}{12}\label{lemma:a}補題\theyuClaim{}",
+            r"\hspace{22.00012bp}A\&B\hfill{}証明 p.\pageref{next}",
+            r"\end{yuClaim}",
+            r"\ref{lemma:a}",
+        ] {
+            assert!(tex.contains(part), "{part}: {tex}");
+        }
+        assert!(export(&input.replace("補題12", "補題")).is_err());
+        assert!(export(&input.replace("claim\n|", "other\n|")).is_err());
+        assert!(export(&input.replace("statement-end 1 \n\n|\n", "")).is_err());
+    }
     #[test]
     fn after_math_only_an_explicit_break_starts_a_fresh_paragraph() {
         let line = "display 1 \n\n|<mi>x</mi>\n";

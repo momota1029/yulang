@@ -7,6 +7,8 @@ pub(in super::super) struct Layout {
     pub(super) left: u16,
     right: u16,
     pub(super) top: u16,
+    bottom: u16,
+    stock: Option<(f64, f64)>,
     pub(super) line_band: u16,
     // The original 720 x 405 style specifies both fonts directly in bp.
     beamer: Option<(u16, u16)>,
@@ -18,6 +20,8 @@ impl Layout {
         left: 32,
         right: 32,
         top: 32,
+        bottom: 32,
+        stock: None,
         line_band: 25,
         beamer: None,
     };
@@ -35,18 +39,45 @@ impl Layout {
                 .ok_or("invalid beamer-169 options")
         };
         let (body, title, left, right) = (number()?, number()?, number()?, number()?);
+        // Older print jobs supply only the four integer design choices.
+        // Retain fractional PDF points in the physical media box. Only
+        // the available text area and placement checks use whole points.
+        let (stock, bottom) = match options.next() {
+            None => (None, 8),
+            Some("stock") => {
+                let mut dimension = || {
+                    options
+                        .next()
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .filter(|x| (48.0..=14400.0).contains(x))
+                        .ok_or("invalid Beamer stock size")
+                };
+                let size = (dimension()?, dimension()?);
+                let foot = options
+                    .next()
+                    .and_then(|s| s.parse::<u16>().ok())
+                    .ok_or("invalid Beamer bottom margin")?;
+                (Some(size), foot)
+            }
+            _ => return Err("invalid beamer-169 options".into()),
+        };
+        if !(8..=20).contains(&body) {
+            return Err("invalid Beamer body size".into());
+        }
         let layout = Self {
-            page_width: 453,
-            page_height: 255,
+            page_width: stock.map_or(453, |s| s.0 as u16),
+            page_height: stock.map_or(255, |s| s.1 as u16),
+            stock,
+            bottom,
             left,
             right,
             top: 8,
-            line_band: if body == 10 { 12 } else { 14 },
+            line_band: if body == 11 { 14 } else { (body * 6 + 2) / 5 },
             beamer: Some((body, title)),
         };
         if lines.next().is_some()
             || options.next().is_some()
-            || !matches!(body, 10 | 11)
+            || bottom >= layout.page_height - layout.top
             || title == 0
             || title > layout.page_height
             || left.saturating_add(right) >= layout.page_width
@@ -67,10 +98,29 @@ impl Layout {
                 format!("{title}pt")
             };
             let leading = (title as f32 * 1.25).round();
+            let sheet = match self.stock {
+                Some((w, h))
+                    if (w - 453.543307).abs() > 0.0001 || (h - 255.11811).abs() > 0.0001 =>
+                {
+                    format!("paperwidth={w:.6}bp,paperheight={h:.6}bp")
+                }
+                _ => String::from("paperwidth=160mm,paperheight=90mm"),
+            };
+            let class_size = body.clamp(10, 12);
+            let text = if body == class_size {
+                String::from(r"\normalsize")
+            } else {
+                let pitch = if body < 10 {
+                    f64::from(body + 2)
+                } else {
+                    1.2 * f64::from(body)
+                };
+                format!(r"\fontsize{{{body}pt}}{{{pitch:.1}pt}}\selectfont")
+            };
             format!(
-                r"\documentclass[aspectratio=169,{body}pt,t]{{beamer}}
-\geometry{{paperwidth=160mm,paperheight=90mm}}
-\def\yuTextSize{{\normalsize}}
+                r"\documentclass[aspectratio=169,{class_size}pt,t]{{beamer}}
+\geometry{{{sheet}}}
+\def\yuTextSize{{{text}}}
 \def\yuTitleSize{{\fontsize{{{size}}}{{{leading}pt}}\selectfont\usebeamercolor[fg]{{frametitle}}}}
 \def\yuTitleGap{{6bp}}"
             )
@@ -89,7 +139,7 @@ impl Layout {
 \def\yuBodyHeight{{{}bp}}",
             self.width(),
             self.top,
-            self.page_height - 2 * self.top
+            self.page_height - self.top - self.bottom
         )
     }
 }

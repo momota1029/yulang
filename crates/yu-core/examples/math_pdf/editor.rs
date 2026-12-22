@@ -215,7 +215,46 @@ fn answer(
         }
         Request::Latex { revision } => Ok(json!({"latex":session.latex(revision)?})),
         Request::Pdf { revision } => {
+            let images = session.pdf_image_names(revision)?;
+            if !images.is_empty() {
+                // Keep the error field for older clients. No binary payload
+                // follows this reply, so they stay in sync with the worker.
+                return Ok(
+                    json!({"error":"slide image buffers required", "required_images":images}),
+                );
+            }
             *bytes = session.pdf(revision)?;
+            Ok(json!({"bytes":bytes.len()}))
+        }
+        Request::PdfWithImages {
+            revision,
+            mut images,
+        } => {
+            use base64::{Engine as _, engine::general_purpose::STANDARD};
+            let names = session.pdf_image_names(revision)?;
+            if names.len() != images.len() {
+                return Err("unexpected slide image count".to_owned().into());
+            }
+            let mut budget: usize = 64 << 20;
+            let mut buffers = std::collections::HashMap::new();
+            for name in names {
+                let data = images
+                    .remove(name)
+                    .ok_or_else(|| format!("missing slide image {name:?}"))?;
+                let limit = budget.min(16 << 20);
+                if data.len() > limit.div_ceil(3) * 4 {
+                    return Err("slide image byte limit exceeded".to_owned().into());
+                }
+                let raw = STANDARD
+                    .decode(data)
+                    .map_err(|_| format!("invalid slide image encoding {name:?}"))?;
+                if raw.len() > limit {
+                    return Err("slide image byte limit exceeded".to_owned().into());
+                }
+                budget -= raw.len();
+                buffers.insert(name.to_owned(), raw);
+            }
+            *bytes = session.pdf_with_images(revision, buffers)?;
             Ok(json!({"bytes":bytes.len()}))
         }
     }
@@ -254,6 +293,12 @@ mod tests {
         .unwrap();
         assert!(hello.supports(Feature::Draft));
         assert!(hello.supports(Feature::RequestId));
+        assert!(Hello::current().supports(Feature::PdfImages));
+        assert!(!hello.supports(Feature::PdfImages));
+        let images = json!({"op":"pdf_with_images","revision":7,"images":{"a.png":"AQID"}});
+        let request: Request = serde_json::from_value(images.clone()).unwrap();
+        assert_eq!(request.revision(), Some(7));
+        assert_eq!(json!(request), images);
         assert!(!hello.supports(Feature::Unknown));
         assert!(!hello.supports(Feature::Place));
         hello.version += 1;

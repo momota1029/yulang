@@ -310,6 +310,7 @@ pub(super) struct ArticlePage {
     width: f32,
     skips: Option<[f32; 4]>,
     sub: (f64, f64),
+    link_ink: Option<u32>,
 }
 
 impl ArticlePage {
@@ -513,6 +514,10 @@ impl ArticlePage {
                 length("sub_before").filter(|&n| n < height).unwrap_or(0.),
                 length("sub_after").filter(|&n| n < height).unwrap_or(0.),
             ),
+            link_ink: fields
+                .get("blueink")
+                .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                .and_then(|s| u32::from_str_radix(s, 16).ok()),
             skips: {
                 let skip = |key| length(key).filter(|&v| v <= 120.).map(|v| v as f32);
                 (|| {

@@ -160,10 +160,49 @@ impl Edition {
     pub fn pdf(&self) -> Result<Vec<u8>, String> {
         if let Some(image) = self.scene.images().next() {
             return Err(format!(
-                "slide image {:?} requires PDF export with the native yulang CLI",
+                "slide image {:?} requires image data for PDF export",
                 image.name
             ));
         }
+        self.render_pdf(
+            #[cfg(not(target_family = "wasm"))]
+            None,
+        )
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn pdf_with_images(
+        &self,
+        mut files: std::collections::HashMap<String, Vec<u8>>,
+    ) -> Result<Vec<u8>, String> {
+        let mut budget = super::raster::Budget::default();
+        let mut images = std::collections::BTreeMap::new();
+        for image in self.scene.images() {
+            let name = &image.name;
+            if images.contains_key(name) {
+                continue;
+            }
+            let bytes = files
+                .remove(name)
+                .ok_or_else(|| format!("missing slide image {name:?}"))?;
+            let raster = budget
+                .decode(name, bytes)
+                .and_then(|r| r.pdf())
+                .map_err(|e| format!("slide image {name:?}: {e}"))?;
+            images.insert(name.clone(), raster);
+        }
+        if !files.is_empty() {
+            return Err("unexpected slide image".into());
+        }
+        self.render_pdf(Some(&images))
+    }
+
+    fn render_pdf(
+        &self,
+        #[cfg(not(target_family = "wasm"))] images: Option<
+            &std::collections::BTreeMap<String, krilla::image::Image>,
+        >,
+    ) -> Result<Vec<u8>, String> {
         let math = Font::new(self.fonts.math.clone(), 0).ok_or("invalid math font")?;
         let bodies = self
             .fonts
@@ -173,7 +212,7 @@ impl Edition {
             .collect::<Result<Vec<_>, _>>()?;
         let painter = Painter {
             #[cfg(not(target_family = "wasm"))]
-            images: None,
+            images,
             texts: &self.texts,
             bodies: &bodies,
             fonts: std::slice::from_ref(&math),

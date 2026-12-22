@@ -59,6 +59,7 @@ yu-syntax = { path = "../yu-syntax" }
 
 [dev-dependencies]
 serde_json = "1"
+base64 = "0.22.1"
 
 [[bin]]
 name = "yulang"

@@ -9,6 +9,7 @@ pub const VERSION: u32 = 1;
 #[serde(rename_all = "snake_case")]
 pub enum Feature {
     Latex,
+    PdfImages,
     Reveal,
     Draft,
     Place,
@@ -19,6 +20,7 @@ pub enum Feature {
 
 pub const FEATURES: &[Feature] = &[
     Feature::Latex,
+    Feature::PdfImages,
     Feature::Reveal,
     Feature::Draft,
     Feature::Place,
@@ -95,6 +97,13 @@ pub enum Request {
     Pdf {
         revision: u64,
     },
+    /// Retry a PDF that returned required_images, using standard base64
+    /// for exactly those PNG/JPEG buffers. No filesystem access by name.
+    #[serde(rename = "pdf_with_images")]
+    PdfWithImages {
+        revision: u64,
+        images: HashMap<String, String>,
+    },
 }
 
 fn is_false(value: &bool) -> bool {
@@ -111,7 +120,8 @@ impl Request {
             | Self::Draft { revision, .. }
             | Self::Place { revision, .. }
             | Self::Latex { revision }
-            | Self::Pdf { revision } => Some(revision),
+            | Self::Pdf { revision }
+            | Self::PdfWithImages { revision, .. } => Some(revision),
         }
     }
 

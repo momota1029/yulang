@@ -12,6 +12,8 @@ mod painter;
 mod panels;
 mod print;
 mod proof;
+#[cfg(not(target_family = "wasm"))]
+mod raster;
 #[allow(dead_code)]
 mod scene;
 mod spelling;
