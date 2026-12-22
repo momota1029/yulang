@@ -57,6 +57,7 @@ from check_kalman import state_estimates
 from check_laws import additional_grid, additional_laws
 from check_mcmc import arviz_diagnostics, posterior_chains
 from check_mixed import mixed_models
+from check_model_data import frame_matrices, r_model_frame
 from check_model_tests import break_tests, statsmodels_model_tests
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_normality import log_gaussian, normality, normality_grid
@@ -118,6 +119,7 @@ def main():
     suite = Suite(args.binary.resolve())
     summaries(suite)
     design_matrices(suite)
+    frame_matrices(suite)
     fixed_effects(suite)
     mixed_models(suite, args.r_packages, args.statsmodels)
     state_estimates(suite, args.r, args.statsmodels)
@@ -224,6 +226,7 @@ def main():
     scales(suite)
     if args.r:
         r_design(suite)
+        r_model_frame(suite)
         r_glm(suite, args.r_packages)
         air_quality(suite)
         smoothing(suite)

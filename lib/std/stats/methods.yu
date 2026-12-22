@@ -38,6 +38,7 @@ use std::stats::metrics::*
 use std::stats::missing::*
 use std::stats::mixed::*
 use std::stats::model::*
+use std::stats::model_data::*
 use std::stats::model_tests::*
 use std::stats::multivariate::*
 use std::stats::normality::*
@@ -156,6 +157,10 @@ impl Statistics 'xs
 pub role DataSelection 'data:
     pub data.select mask = select mask data
     pub data.gather indices = gather indices data
+    pub data.column_at index = column_at index data
+    pub data.numeric_column_at index = numeric_column_at index data
+    pub data.required_column_at index = required_column_at index data
+    pub data.restore_column n ids = restore_column n ids data
     pub data.column name = column name data
     pub data.numeric_column name = numeric_column name data
     pub data.required_column name = required_column name data
@@ -415,6 +420,12 @@ impl Evaluation 'truth
 
 pub role TableOperations 't:
     pub t.data_rows = data_rows t
+    pub t.select_columns_at ids = select_columns_at ids t
+    pub t.complete_rows_at ids = complete_rows_at ids t
+    pub t.fit_imputer_at stat ids = fit_imputer_at stat ids t
+    pub t.model_frame response numeric categorical = model_frame response numeric categorical t
+    pub t.contrasted_frame coding response numeric categorical =
+        contrasted_frame coding response numeric categorical t
     pub t.select_columns names = select_columns names t
     pub t.rename_column old name = rename_column old name t
     pub t.with_column name values = with_column name values t
@@ -1031,3 +1042,13 @@ pub role CategoricalRegression 'data:
     pub data.category_change index before after rows = category_change index before after data rows
 
 impl CategoricalRegression 'data
+
+pub role ModelFrames 'data:
+    pub data.add_interaction left right = add_interaction left right data
+    pub data.design_rows table = design_rows data table
+    pub data.table_predictions model table = table_predictions model data table
+    pub data.fit_frame estimator = fit_frame estimator data
+    pub data.frame_partial_anova = frame_partial_anova data
+    pub data.frame_sequential_anova = frame_sequential_anova data
+
+impl ModelFrames 'data

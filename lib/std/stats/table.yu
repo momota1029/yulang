@@ -95,6 +95,21 @@ our column_index(name: str, table: list (list str)) =
     if $pos < 0: builtin::abort "stats: unknown column %{name}"
     $pos
 
+// Positions refer to the original header. Validate the whole table once
+// before keeping the corresponding header cells for subsequent tables.
+our indexed_names(indices: list int, table: list (list str)) =
+    check_table table
+    my width = builtin::length table[0]
+    for i in indices:
+        if i < 0 or not (i < width): builtin::abort "stats: column index out of bounds"
+    my names = indices.map: \i -> table[0][i]
+    check_table [names]
+    names
+
+pub column_at index table = column (indexed_names [index] table)[0] table
+pub numeric_column_at index table = numeric_column (indexed_names [index] table)[0] table
+pub required_column_at index table = required_column (indexed_names [index] table)[0] table
+
 pub column(name: str, table: list (list str)) =
     my pos = column_index name table
     my take a i = a+[table[i][pos]]

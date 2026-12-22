@@ -2,7 +2,7 @@
 // to decide whether a row is observed.
 use std::stats::*
 use std::stats::numeric::*
-use std::stats::table::*
+use std::stats::table::{*, indexed_names}
 
 pub missing_count col =
     my n = same_length col.present col.values
@@ -51,6 +51,10 @@ my interior(present: list bool, values: list float) =
 
 // Keep the source positions so other columns (outcomes, groups, dates)
 // can be aligned without interpreting their contents.
+pub complete_rows_at indices table = complete_rows (indexed_names indices table) table
+
+pub fit_imputer_at stat indices table = fit_imputer stat (indexed_names indices table) table
+
 pub complete_rows names table =
     my block = numeric_block names table
     my mask = complete_cases block.masks

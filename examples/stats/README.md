@@ -99,6 +99,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [数値微分・デルタ法・求根と最適化](optimize.md) ― `calculus`、`optimize`
 - [ランダム切片と傾きの同時推定](random_coefficients.md) ― `random_coefficients`
 - [多項ロジットと順序回帰](categorical.md) ― `categorical`
+- [列位置からモデルを組み立てて予測する](model_data.md) ― `model_data`
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
@@ -186,6 +187,7 @@ target/release/yulang run examples/stats/panel.yu
 target/release/yulang run examples/stats/optimize.yu
 target/release/yulang run examples/stats/random_coefficients.yu
 target/release/yulang run examples/stats/categorical.yu
+target/release/yulang run examples/stats/model_data.yu
 target/release/yulang run examples/stats/regression.yu
 target/release/yulang run examples/stats/prediction.yu
 target/release/yulang run examples/stats/classification.yu
@@ -238,6 +240,7 @@ target/release/yulang run examples/stats/fit.yu
 | [尤度と数値微分](optimize.yu) | プロビットの切片を求根と最適化で推定し、観測情報量とデルタ法で確率の標準誤差を求める。 |
 | [繰り返し測定の個人差](random_coefficients.yu) | 切片と傾きの分散・共分散を推定し、既知の群と新しい群の予測区間を比べる。 |
 | [順序のある回答と選択肢の確率](categorical.yu) | 回答を人数で集計した表に多項ロジットと順序回帰を当てはめ、確率と平均限界効果を比べる。 |
+| [表から回帰と予測まで](model_data.yu) | カテゴリの水準、交互作用と行番号を保ち、列順が違う表に予測を返す。 |
 | [回帰の診断と選択](regression.yu) | Cook 距離を調べ、Ridge の罰則係数を分割評価で選ぶ |
 | [予測モデルの比較](prediction.yu) | 標準化とリッジ回帰を分割ごとに学習し、予測区間と列の重要度を調べる |
 | [分類としきい値](classification.yu) | ガウス・ナイーブベイズと k 近傍法を使い、二値の ROC 曲線から面積を計算する |

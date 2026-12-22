@@ -1,0 +1,186 @@
+// An ordinary table-to-matrix transformation. Retain training headers,
+// factor levels, contrast rows and product indices for prediction. Only
+// the raw table contains text. No strings are parsed as terms or code.
+use std::stats::*
+use std::stats::anova::*
+use std::stats::design::*
+use std::stats::group::*
+use std::stats::model::{*, blank_system, solve_system}
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+use std::stats::prediction::*
+use std::stats::table::{*, indexed_names}
+
+my empty: list (list float) = []
+my int_rows: list (list int) = []
+my numbers n = (0..<n).fold []: \a i -> a+[i]
+
+// One block per numeric column, factor or requested pair. Terms identify
+// source columns in the training table, blocks identify design columns.
+pub struct table_design {
+    names:list str, numeric:int, levels:list (list str), contrasts:list (list float),
+    terms:list (list int), blocks:list (list int), products:list (list int), width:int
+} with:
+    pub d.summary =
+        {names:d.names,levels:d.levels,terms:d.terms,blocks:d.blocks,width:d.width}
+    pub d.transform table = design_rows d table
+    pub d.predict_on model table = table_predictions model d table
+
+pub struct model_sample {
+    design:table_design, total:int, indices:list int, rows:list (list float), y:list float
+} with:
+    pub s.summary =
+        {observations:builtin::length s.indices, total:s.total, design:s.design.summary}
+    pub s.aligned values = restore_column s.total s.indices values
+    pub s.partial_tests = frame_partial_anova s
+    pub s.sequential_tests = frame_sequential_anova s
+    pub s.interact left right = add_interaction left right s
+    pub s.fit estimator = fit_frame estimator s
+    pub s.transform table = design_rows s.design table
+    pub s.predict_on model table = table_predictions model s.design table
+
+my align (names: list str) (numeric: int) table =
+    check_table table
+    my n = (builtin::length table)-1
+    my $keep = (0..<n).fold [] (\a _ -> a+[true])
+    my $columns = empty
+    my $labels: list (list str) = []
+    for i in 0..<builtin::length names:
+        if i < numeric:
+            my col = numeric_column names[i] table
+            &columns = $columns+[col.values]
+            for j in 0..<n:
+                if not col.present[j]: &keep[j] = false
+        else:
+            my keys = column names[i] table
+            &labels = $labels+[keys]
+            for j in 0..<n:
+                if is_missing keys[j]: &keep[j] = false
+    my take a i = if $keep[i]: a+[i] else: a
+    my ids = (0..<n).fold [] take
+    my xs = $columns.map: \v -> gather ids v
+    my labels = $labels.map: \v -> gather ids v
+    {indices:ids,columns:xs,labels:labels}
+
+my selected start width =
+    (0..<width).fold []: \a j -> a+[start+j]
+
+my learn coding names (numeric: list int) (categorical: list int) labels =
+    my count = builtin::length numeric
+    my $width = count
+    my $levels: list (list str) = []
+    my $contrasts = empty
+    my $blocks = (0..<count).fold int_rows: \a j -> a+[[j]]
+    for h in 0..<builtin::length categorical:
+        my levels = (factor labels[h]).levels
+        my k = builtin::length levels
+        if k < 2: builtin::abort "stats: factor needs two observed levels"
+        my matrix = coding categorical[h] k
+        my (n,p) = matrix_dimensions matrix
+        if not (n == k and p == k-1):
+            builtin::abort "stats: contrasts need k rows and k-1 columns"
+        my rows = matrix.map: \row -> [1.0]+row+[0.0]
+        my rank = solve_system: qr_update (blank_system k) rows
+        &contrasts = $contrasts+matrix
+        &levels = $levels+[levels]
+        &blocks = $blocks+[selected $width p]
+        &width = $width+p
+    my terms = (numeric+categorical).map: \i -> [i]
+    table_design {names:names,numeric:count,levels:$levels,contrasts:$contrasts,
+        terms:terms,blocks:$blocks,products:int_rows,width:$width}
+
+my augment (pairs: list (list int)) (row: list float) =
+    my multiply (pair: list int) = row[pair[0]]*row[pair[1]]
+    my extra = pairs.map multiply
+    check_values extra
+    row+extra
+
+my assemble (d: table_design) n (columns: list (list float)) labels =
+    my count = same_length d.levels labels
+    my $codes = int_rows
+    my $offset = 0
+    for i in 0..<count:
+        my codes = label_codes d.levels[i] labels[i]
+        my shifted = codes.map: \j -> $offset+j
+        &codes = $codes+[shifted]
+        &offset = $offset+builtin::length(d.levels[i])
+    my row i =
+        my take (col: list float) = col[i]
+        my add a j = a+d.contrasts[$codes[j][i]]
+        my base = (0..<count).fold (columns.map take) add
+        augment d.products base
+    (numbers n).map row
+
+pub contrasted_frame coding (response: int) (numeric: list int) (categorical: list int) table =
+    my names = indexed_names ([response]+numeric+categorical) table
+    my count = builtin::length numeric
+    my complete = align names (count+1) table
+    my n = builtin::length complete.indices
+    if n == 0: builtin::abort "stats: no complete model rows"
+    my inputs = (1..<builtin::length names).fold []: \a i -> a+[names[i]]
+    my d = learn coding inputs numeric categorical complete.labels
+    my columns = (1..count).fold empty: \a i -> a+[complete.columns[i]]
+    my rows = assemble d n columns complete.labels
+    model_sample {design:d,total:(builtin::length table)-1,indices:complete.indices,rows:rows,y:complete.columns[0]}
+
+pub model_frame response numeric categorical table =
+    contrasted_frame (\_ k -> treatment_contrasts 0 k) response numeric categorical table
+
+pub design_rows (d: table_design) table =
+    my complete = align d.names d.numeric table
+    my rows = assemble d (builtin::length complete.indices) complete.columns complete.labels
+    {indices:complete.indices,rows:rows}
+
+pub fit_frame estimator (sample: model_sample) = estimator sample.rows sample.y
+
+pub table_predictions model (d: table_design) table =
+    my block = design_rows d table
+    {indices:block.indices,values:predict_rows model block.rows}
+
+my block (d: table_design) index =
+    my $where = -1
+    for i in 0..<builtin::length d.names:
+        if d.terms[i][0] == index: &where = i
+    if $where < 0: builtin::abort "stats: interaction needs two selected input columns"
+    d.blocks[$where]
+
+pub add_interaction (left: int) (right: int) (sample: model_sample) =
+    if left == right: builtin::abort "stats: interaction needs distinct columns"
+    my d = sample.design
+    my x = block d left
+    my y = block d right
+    for term in d.terms:
+        if builtin::length term == 2:
+            if (term[0] == left and term[1] == right) or (term[0] == right and term[1] == left):
+                builtin::abort "stats: repeated interaction"
+    my extend a j = x.fold a: \out i -> out+[[i,j]]
+    my pairs = y.fold int_rows extend
+    my size = builtin::length pairs
+    my updated = table_design {names:d.names,numeric:d.numeric,levels:d.levels,contrasts:d.contrasts,
+        terms:d.terms+[[left,right]],blocks:d.blocks+[selected d.width size],
+        products:d.products+pairs,width:d.width+size}
+    model_sample {design:updated,total:sample.total,indices:sample.indices,rows:sample.rows.map (augment pairs),y:sample.y}
+
+my widths (d: table_design) = d.blocks.map: \ids -> builtin::length ids
+
+pub frame_partial_anova (sample: model_sample) =
+    partial_anova (widths sample.design) sample.rows sample.y
+
+pub frame_sequential_anova (sample: model_sample) =
+    sequential_anova (widths sample.design) sample.rows sample.y
+
+// Inverse of selecting distinct rows. A present zero stays distinguishable
+// from an omitted value, including at the beginning or end of a table.
+pub restore_column (n: int) (indices: list int) (values: list float) =
+    if n < 0: builtin::abort "stats: negative column length"
+    my count = same_length indices values
+    check_values values
+    my $out = (0..<n).fold [] (\a _ -> a+[0.0])
+    my $mask = (0..<n).fold [] (\a _ -> a+[false])
+    for j in 0..<count:
+        my i = indices[j]
+        if i < 0 or not (i < n): builtin::abort "stats: row index out of bounds"
+        if $mask[i]: builtin::abort "stats: repeated row index"
+        &mask[i] = true
+        &out[i] = values[j]
+    {values:$out,present:$mask}

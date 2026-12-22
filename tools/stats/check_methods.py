@@ -972,6 +972,31 @@ my m = x.grouped_multinomial 80 levels counts
     compare("m", "category_change", "0 1 2", "rows")
     batches.append((setup, checks))
 
+    checks = []
+    setup = """
+my t = [["y","x","g"],["3","0","A"],["1","0","B"],["5","1","A"],["4","1","B"],
+         ["7","2","A"],["8","2","B"],["11","3","A"],["10","3","B"],["NA","1","C"]]
+my s = model_frame 0 [1] [2] t
+my d = s.design
+my p = as_predictor (s.fit lm)
+my future = [["g","x"],["A","3"],["NA","1"],["B","0"]]
+my coding j k = sum_contrasts k
+my y = [0,2,1]
+"""
+    compare("t", "column_at numeric_column_at", "0")
+    compare("t", "required_column_at", "1")
+    compare("t", "select_columns_at complete_rows_at", "[1,0]")
+    compare("t", "fit_imputer_at", "mean [1,0]")
+    compare("t", "model_frame", "0 [1] [2]", apply=".summary")
+    compare("t", "contrasted_frame", "coding 0 [1] [2]", apply=".rows")
+    compare("s", "add_interaction", "1 2", apply=".rows")
+    compare("s", "frame_partial_anova frame_sequential_anova")
+    compare("s", "fit_frame", "lm", apply=".coefficients")
+    compare("d", "design_rows", after="future")
+    compare("d", "table_predictions", "p", "future")
+    compare("y", "restore_column", "5 [0,2,4]")
+    batches.append((setup, checks))
+
     return batches
 
 

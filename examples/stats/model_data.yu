@@ -1,0 +1,18 @@
+// The response is column 0, a measurement is column 1, the group is column 2.
+use std::stats::methods::*
+use std::stats::model::*
+use std::stats::prediction::*
+use std::stats::table::*
+
+my train = delimited "," "y,x,group\n3,0,A\n1,0,B\n5,1,A\n4,1,B\n7,2,A\n8,2,B\n11,3,A\n10,3,B\n15,NA,A\nNA,2,C"
+my future = delimited "," "group,x\nA,4\nNA,2\nB,1"
+my base = train.model_frame 0 [1] [2]
+my sample = base.interact 1 2
+my fit = sample.fit lm
+say sample.summary
+say fit.coefficients
+say sample.sequential_tests
+say: sample.aligned fit.residuals
+
+my pred = sample.predict_on (as_predictor fit) future
+say: pred.values.restore_column 3 pred.indices

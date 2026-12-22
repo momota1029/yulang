@@ -3032,6 +3032,12 @@ run_cmd do
 #print axioms Yulang.Statistics.Categorical.thresholdDirection
 #print axioms Yulang.Statistics.Categorical.information
 #print axioms Yulang.Statistics.Categorical.orderedMarginal
+#print axioms Yulang.Statistics.ModelData.sameRows
+#print axioms Yulang.Statistics.ModelData.reuse
+#print axioms Yulang.Statistics.ModelData.complete
+#print axioms Yulang.Statistics.ModelData.appendWidth
+#print axioms Yulang.Statistics.ModelData.blockSize
+#print axioms Yulang.Statistics.ModelData.slope
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

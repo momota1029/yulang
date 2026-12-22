@@ -2,12 +2,14 @@
 // values refer to data rows only, with index 0 just after the header.
 use std::stats::*
 use std::stats::numeric::*
-use std::stats::table::*
+use std::stats::table::{*, indexed_names}
 use std::stats::group::*
 
 pub data_rows table =
     check_table table
     body_rows table
+
+pub select_columns_at indices table = select_columns (indexed_names indices table) table
 
 pub select_columns(names: list str, table: list (list str)) =
     check_table table
