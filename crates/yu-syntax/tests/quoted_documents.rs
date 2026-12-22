@@ -839,3 +839,25 @@ fn math_interval_argument_lists_keep_nested_commas_in_groups() {
         .collect();
     assert_eq!(arguments, ["[a,b)", "z"]);
 }
+
+#[test]
+fn executable_listing_keeps_commands_and_dollars_inert() {
+    let file = parse(
+        "...\n\n```listing python first=17\ntext = '$7'; \\danger{...}\n```\n\n$ xmapsto(n,i) $\n",
+    );
+    let root = file.source_root();
+    let tree = root.syntax();
+    assert!(file.structural_recoveries().is_empty(), "{tree:#?}");
+    assert_eq!(
+        tree.descendants()
+            .filter(|n| n.kind() == K::InlineMathExpression)
+            .count(),
+        1
+    );
+    assert_eq!(
+        tree.descendants()
+            .filter(|n| n.kind() == K::MathGroup)
+            .count(),
+        1
+    );
+}

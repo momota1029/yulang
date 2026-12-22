@@ -165,7 +165,7 @@ impl Renderer<'_> {
         }
         // The backend requires a paragraph even on an intentionally blank slide.
         if out[start..].trim().is_empty() {
-            out.push_str("\\tex_literal(\"　\")");
+            out.push_str("\\literal(\"　\")");
         }
         out.push_str("\n}");
     }
@@ -205,7 +205,7 @@ impl Renderer<'_> {
         }
         let start = out.len();
         if size != self.style.size {
-            writeln!(out, "\\tex_fit({size}){{\n").unwrap();
+            writeln!(out, "\\fit({size}){{\n").unwrap();
         }
         let content = out.len();
         if let Some(marker) = bullet.take() {

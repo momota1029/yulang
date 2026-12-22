@@ -471,6 +471,7 @@ fn identifier(node: &Node) -> Result<String, Diagnostic> {
         match tokens(node).next().map(|t| t.kind()) {
             Some(K::YmHeadingMarker) => return Ok("heading".into()),
             Some(K::YmListMarker) => return Ok("list_item".into()),
+            Some(K::YmFenceMarker) => return Ok("code_block".into()),
             Some(K::Colon) => return identifier(&node.parent().ok_or_else(|| unsupported(node))?),
             _ => {}
         }

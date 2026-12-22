@@ -132,13 +132,13 @@ fn grouped_commas_are_atoms_and_malformed_inputs_and_markers_stay_literal() {
 $\frac{a,b}{c}$ and $\frac{a,b}$ and $x^^2$ but $\frac{\frac{x}{y}}{z}$.";
     let d = request(tex, Some(0)).convert().unwrap();
     let yu = d["source"].as_str().unwrap();
-    assert!(yu.contains(r#"\tex_literal("1. Text")"#));
+    assert!(yu.contains(r#"\literal("1. Text")"#));
     // The comma belongs to the numerator. A missing denominator still
     // falls back as a unit and must not consume the next formula.
     assert!(yu.contains(r#"$ frac(a","b,c) $"#));
-    assert!(yu.contains(r#"\tex_literal("$\\frac{a,b}$")"#));
+    assert!(yu.contains(r#"\literal("$\\frac{a,b}$")"#));
     yu_core::yumark::tex_map::verify(&d["map"], tex, yu).unwrap();
-    assert!(yu.contains(r#"\tex_literal("$x^^2$")"#));
+    assert!(yu.contains(r#"\literal("$x^^2$")"#));
     assert!(yu.contains("$ frac(frac(x,y),z) $"));
 }
 
@@ -159,7 +159,9 @@ fn document_resolves_labels_across_sections_and_keeps_the_lead() {
     assert_eq!(map["section"]["start"], tex.find("導入").unwrap());
     assert_eq!(map["section"]["end"], tex.find("\\end").unwrap());
     assert!(yu.contains("導入") && !yu.contains("ignored"));
-    assert_eq!(map["math"]["definitions"][0]["name"], "R");
+    assert_eq!(map["math"]["definitions"], serde_json::json!([]));
+    assert!(yu.contains("$ bb(R) $"));
+    assert_eq!(map["math"]["formulas"][0]["uses"][0]["name"], "R");
     for key in ["first", "second"] {
         let items = map["items"].as_array().unwrap();
         let item = items.iter().find(|v| v["label"] == key).unwrap();
@@ -186,9 +188,9 @@ fn stars_in_prose_do_not_start_emphasis_or_swallow_the_rest_of_a_draft() {
         .convert_document()
         .unwrap();
     let draft = result["source"].as_str().unwrap();
-    assert!(draft.contains(r#"\tex_literal("a*b ")"#) || draft.contains(r#"\tex_literal("a*b")"#));
+    assert!(draft.contains(r#"\literal("a*b ")"#) || draft.contains(r#"\literal("a*b")"#));
     assert!(draft.contains("# B"));
-    assert!(draft.contains(r"\page_setup("));
+    assert!(draft.contains("article(manuscript::get())") && !draft.contains("tex_grid"));
 }
 
 #[test]
@@ -205,7 +207,7 @@ M{\"u}ller, \v{C}ech, Erd\H{o}s, \L{}ukasz, Garc\'{\i}a, Fran\c cais,
         "{yu}"
     );
     assert!(yu.contains("Ægir, Dvořák, Håkon, Große"), "{yu}");
-    assert!(!yu.contains(r"\tex_literal("));
+    assert!(!yu.contains(r"\literal("));
     assert_eq!(
         result["map"]["math"]["formulas"].as_array().unwrap().len(),
         1
@@ -240,10 +242,10 @@ Body.
     let result = request(tex, None).convert_document().unwrap();
     let yu = result["source"].as_str().unwrap();
     let map = &result["map"];
-    assert!(yu.contains(r"\ref:texref") && yu.contains(r"\tex_page_ref:texref"));
-    assert!(yu.contains(r#"\tex_unresolved("eqref","a-b")"#));
-    assert!(yu.contains(r#"\tex_unresolved("pageref","終")"#));
-    assert!(!yu.contains(r"\tex_literal("));
+    assert!(yu.contains(r"\ref:texref") && yu.contains(r"\page_ref:texref"));
+    assert!(yu.contains(r#"\missing("eqref","a-b")"#));
+    assert!(yu.contains(r#"\missing("pageref","終")"#));
+    assert!(!yu.contains(r"\literal("));
     assert_eq!(
         map["unresolved_references"],
         serde_json::json!(["a-b", "終"])
@@ -261,7 +263,7 @@ Body.
         unsafe_keys["source"]
             .as_str()
             .unwrap()
-            .contains(r"\tex_literal(")
+            .contains(r"\literal(")
     );
 }
 
@@ -273,7 +275,7 @@ fn multiline_locators_and_connectives_remain_editable() {
     assert!(yu.contains("Statement $ p $- and $ q $-bounds"), "{yu}");
     assert!(yu.contains("（Theorem\u{a0}3, p.\u{a0}$ x $）"), "{yu}");
     assert!(yu.contains("with\u{a0}space"));
-    assert!(!yu.contains(r"\tex_literal("), "{yu}");
+    assert!(!yu.contains(r"\literal("), "{yu}");
     yu_core::yumark::tex_map::verify(&d["map"], tex, yu).unwrap();
 }
 
@@ -295,11 +297,11 @@ See \ref{a}.
         r#"\slide_label("texframe2")"#,
         r"\ref:texframe1;",
         r"\ref:texframe2;",
-        r"\tex_page_ref:texframe2;",
+        r"\page_ref:texframe2;",
     ] {
         assert!(yu.contains(expected), "{yu}");
     }
-    assert!(!yu.contains(r"\tex_literal("));
+    assert!(!yu.contains(r"\literal("));
     assert!(d["map"].get("unresolved_references").is_none());
     yu_core::yumark::tex_map::verify(&d["map"], tex, yu).unwrap();
     let dup = request(&tex.replace("label=b", "label=a"), None)
@@ -331,9 +333,9 @@ See \ref{intro} and \eqref{eq:first}.
     for s in [
         "$$:texeq1\nx=2",
         "$$:texeq2\ny=2",
-        r"\tex_eq_paren:texeq2;",
-        r"\tex_eq_number:texeq2;",
-        r"\tex_page_ref:texeq2;",
+        r"\paren_ref:texeq2;",
+        r"\number_ref:texeq2;",
+        r"\page_ref:texeq2;",
         r"\ref:texframe1;",
     ] {
         assert!(yu.contains(s), "{s} missing in {yu}");
@@ -366,6 +368,6 @@ fn parenthesized_titles_and_control_spaces_across_lines() {
     let yu = result["source"].as_str().unwrap();
     assert!(yu.contains("# (a) and (b)"), "{yu}");
     assert!(yu.contains("Next;\u{a0}part,\u{a0}then $ x $"), "{yu}");
-    assert!(!yu.contains(r"\tex_literal("));
+    assert!(!yu.contains(r"\literal("));
     yu_core::yumark::tex_map::verify(&result["map"], tex, yu).unwrap();
 }

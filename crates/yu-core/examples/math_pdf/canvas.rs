@@ -182,8 +182,8 @@ impl Page for Sheets<'_> {
             match mark {
                 Mark::Image(img) => self.items.push(Item::Image(Box::new(Raster(
                     -4,
-                    img.x,
-                    img.y,
+                    img.origin(x, y).0.round() as u32,
+                    img.origin(x, y).1.round() as u32,
                     img.width,
                     img.height,
                     img.name.clone(),

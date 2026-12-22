@@ -22,7 +22,7 @@ pub(super) fn plain_fragment(s: &str) -> bool {
 impl Renderer<'_> {
     pub(super) fn literal(&mut self, out: &mut String, text: &str) {
         self.review.insert("literal TeX");
-        out.push_str("\\tex_literal(\"");
+        out.push_str("\\literal(\"");
         Self::escape(out, text);
         out.push_str("\")");
     }
@@ -204,12 +204,11 @@ impl Renderer<'_> {
                 {
                     if let Some(Some(id)) = self.labels.get(key) {
                         let call = if page {
-                            self.page_links = true;
-                            "tex_page_ref"
+                            "page_ref"
                         } else if id.starts_with("texeq") && command == "eqref" {
-                            "tex_eq_paren"
+                            "paren_ref"
                         } else if id.starts_with("texeq") && command == "ref" {
-                            "tex_eq_number"
+                            "number_ref"
                         } else {
                             "ref"
                         };
@@ -227,7 +226,7 @@ impl Renderer<'_> {
                     {
                         self.review.insert("unresolved label");
                         self.unresolved.insert(key.to_owned());
-                        write!(out, r#"\tex_unresolved("{command}","{key}")"#).unwrap();
+                        write!(out, r#"\missing("{command}","{key}")"#).unwrap();
                         s = after;
                         continue;
                     }

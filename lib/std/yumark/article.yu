@@ -83,3 +83,11 @@ my base = body_style layout indent
 my page_defaults = just:with_style setup() base
 pub write_article manuscript =
     article_output output_path() manuscript base article_block page_defaults layout.leading
+
+// A simple manuscript has centered folios and no running title. Keep the
+// text grid here, so an author can change the measure in one place.
+pub article({chars=42,lines=38,leading=17,left = "none",right = "none",position = "center",size=10,indent=10,english=false}, manuscript) =
+    my grid = a4(leading=leading, lines=lines, chars, 1)
+    my style = change base {size:size,paragraph:para {align:"auto",indent:indent,before:0},english:english}
+    my pages() = page_setup(area=measure_grid grid,left=left,right=right,position=position,stock grid {})
+    article_output output_path() manuscript style article_block (just:with_style pages() style) leading

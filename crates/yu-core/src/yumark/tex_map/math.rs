@@ -3,7 +3,7 @@
 use super::digest;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Math {
@@ -37,6 +37,9 @@ pub(crate) struct Usage {
     /// Original declaration when the call was lowered directly to inner(a,b).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inner: Option<[usize; 2]>,
+    /// Literal declaration of a one-letter font alias rendered in place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alphabet: Option<[usize; 2]>,
     pub name: String,
     #[serde(flatten)]
     pub span: Span,
@@ -108,7 +111,14 @@ pub(super) fn verify(
         .map(Span::deserialize)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| "invalid map offset")?;
-    let mut known = BTreeSet::new();
+    let mut known = BTreeMap::new();
+    let mut aliases = super::super::tex_draft::alphabet_declarations(&tex[..blocks[0].start]);
+    // Older maps emitted a function even for an alphabet alias.
+    for d in &data.definitions {
+        if d.yu_name == format!("texm{}", d.name) {
+            aliases.remove(d.name.as_str());
+        }
+    }
     let mut last = 0;
     let mut ranges = Vec::new();
     for d in &data.definitions {
@@ -121,7 +131,8 @@ pub(super) fn verify(
             || d.name.is_empty()
             || !d.name.bytes().all(|b| b.is_ascii_alphabetic())
             || d.arity > 1
-            || d.yu_name != format!("texm{}", d.name)
+            || (d.yu_name != super::super::tex_draft::macro_name(&d.name, d.arity)
+                && d.yu_name != format!("texm{}", d.name))
             || !tex[span.start..span.end]
                 .strip_prefix('\\')
                 .and_then(|s| s.split_once('\\'))
@@ -142,8 +153,11 @@ pub(super) fn verify(
         {
             return Err("invalid math declaration");
         }
-        verify_uses(span, &d.uses, &known, tex, yu, blocks[0].start)?;
-        if !known.insert(d.name.as_str()) {
+        verify_uses(span, &d.uses, &known, &aliases, tex, yu, blocks[0].start)?;
+        if known
+            .insert(d.yu_name.as_str(), (d.name.as_str(), d.arity))
+            .is_some()
+        {
             return Err("duplicate math declaration");
         }
         ranges.push((span.start, span.end));
@@ -193,7 +207,7 @@ pub(super) fn verify(
             {
                 return Err("invalid Yumark formula delimiters");
             }
-            verify_uses(span, &f.uses, &known, tex, yu, blocks[0].start)?;
+            verify_uses(span, &f.uses, &known, &aliases, tex, yu, blocks[0].start)?;
         }
         prev = span.end;
         last = span.yu_end;
@@ -204,7 +218,8 @@ pub(super) fn verify(
 fn verify_uses(
     owner: &Span,
     uses: &[Usage],
-    known: &BTreeSet<&str>,
+    known: &BTreeMap<&str, (&str, u8)>,
+    aliases: &BTreeMap<&str, ([usize; 2], String)>,
     tex: &str,
     yu: &str,
     preamble_end: usize,
@@ -217,50 +232,95 @@ fn verify_uses(
         if ch == '"' {
             quoted = !quoted;
         }
-        if quoted || !matches!(ch, 't' | 'i') || output[..i].ends_with(char::is_alphanumeric) {
+        if quoted || !ch.is_ascii_alphabetic() || output[..i].ends_with(char::is_alphanumeric) {
             return None;
         }
         let rest = &output[i..];
+        let (name, tail) = rest.split_at(rest.bytes().take_while(u8::is_ascii_alphabetic).count());
         (rest.starts_with("inner(")
-            || rest.strip_prefix("texm").is_some_and(|tail| {
-                tail.trim_start_matches(|c: char| c.is_ascii_alphabetic())
-                    .starts_with([';', '('])
+            || known.get(name).is_some_and(|&(_, arity)| {
+                if arity == 0 {
+                    output[..i].ends_with('\\') && tail.starts_with(';')
+                } else {
+                    tail.starts_with('(')
+                }
             }))
         .then_some(owner.yu_start + i)
     });
+    let mut atoms = tex[owner.start..owner.end]
+        .split_inclusive('\n')
+        .scan(owner.start, |line_start, line| {
+            let start = *line_start;
+            *line_start += line.len();
+            let end = line
+                .match_indices('%')
+                .find(|(at, _)| {
+                    line.as_bytes()[..*at]
+                        .iter()
+                        .rev()
+                        .take_while(|&&b| b == b'\\')
+                        .count()
+                        % 2
+                        == 0
+                })
+                .map_or(line.len(), |(at, _)| at);
+            Some((start, &line[..end]))
+        })
+        .flat_map(|(start, line)| {
+            line.match_indices('\\').filter_map(move |(i, _)| {
+                let tail = &line[i + 1..];
+                let name = &tail[..tail.bytes().take_while(u8::is_ascii_alphabetic).count()];
+                (aliases.contains_key(name)
+                    && line[..i].bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 0)
+                    .then_some(start + i)
+            })
+        });
     let mut last = (owner.start, owner.yu_start);
     for u in uses {
         let s = &u.span;
-        let callee = if let Some([start, end]) = u.inner {
+        if !owner.contains(s)
+            || !s.valid(tex, yu)
+            || s.start < last.0
+            || s.yu_start < last.1
+            || tex[s.start..s.end] != format!("\\{}", u.name)
+            || tex[s.end..].starts_with(|c: char| c.is_ascii_alphabetic())
+        {
+            return Err("invalid math usage");
+        }
+        let callee = &yu[s.yu_start..s.yu_end];
+        if let Some(range) = u.alphabet {
+            if u.inner.is_some()
+                || atoms.next() != Some(s.start)
+                || aliases
+                    .get(u.name.as_str())
+                    .is_none_or(|(expected, text)| range != *expected || text != callee.trim())
+            {
+                return Err("invalid math alphabet declaration");
+            }
+        } else if let Some([start, end]) = u.inner {
             if end > preamble_end
+                || callee != "inner"
                 || !tex
                     .get(start..end)
                     .is_some_and(|decl| super::super::tex_draft::inner_decl(decl, &u.name))
             {
                 return Err("invalid inner product declaration");
             }
-            "inner".to_string()
-        } else {
-            if !known.contains(u.name.as_str()) {
-                return Err("invalid math usage");
-            }
-            format!("texm{}", u.name)
-        };
-        if sites.next() != Some(s.yu_start)
-            || !owner.contains(s)
-            || !s.valid(tex, yu)
-            || s.start < last.0
-            || s.yu_start < last.1
-            || tex[s.start..s.end] != format!("\\{}", u.name)
-            || yu[s.yu_start..s.yu_end] != callee
-            || tex[s.end..].starts_with(|c: char| c.is_ascii_alphabetic())
-            || yu[s.yu_end..].starts_with(char::is_alphanumeric)
+        } else if known
+            .get(callee)
+            .is_none_or(|&(original, _)| u.name != original)
+        {
+            return Err("invalid math usage");
+        }
+        if u.alphabet.is_none()
+            && (sites.next() != Some(s.yu_start)
+                || yu[s.yu_end..].starts_with(char::is_alphanumeric))
         {
             return Err("invalid math usage");
         }
         last = (s.end, s.yu_end);
     }
-    if sites.next().is_some() {
+    if sites.next().is_some() || atoms.next().is_some() {
         return Err("missing math usage");
     }
     Ok(())

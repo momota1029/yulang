@@ -110,6 +110,7 @@ fn render_commands(
                 | "align"
                 | "sketch"
                 | "drawing"
+                | "graphic"
                 | "grid"
         );
         let breaks_inline = starts_block || matches!(op, "newline" | "glue");
@@ -145,6 +146,7 @@ fn render_commands(
         };
         let site = sites.last().cloned().unwrap_or_default();
         match op {
+            "column-separator" => {}
             "enter" => {
                 let (_, span, file) =
                     super::origins::site(value, source, files).map_err(|_| fail())?;
@@ -175,6 +177,20 @@ fn render_commands(
                     out.push_str("</tr>");
                 }
                 out.push_str("</table>");
+            }
+            "graphic" => {
+                let g = super::scene::graphic::Graphic::parse(value)?;
+                let width = if g.points > 0. {
+                    format!("{}pt", g.points)
+                } else {
+                    format!("{}%", g.percent)
+                };
+                let height = if g.height > 0. {
+                    format!("max-height:{}pt;", g.height)
+                } else {
+                    String::new()
+                };
+                writeln!(out, "<img{site} alt='' src='{}' style='display:block;margin:auto;max-width:100%;width:{width};{height}object-fit:contain'>",escape(g.name)).unwrap();
             }
             "drawing" => {
                 drawing::write(&mut out, value, &site, &style, font)

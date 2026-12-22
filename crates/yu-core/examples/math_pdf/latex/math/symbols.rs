@@ -5,6 +5,9 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
         return Err("empty MathML token".into());
     }
     if n.attribute("form") == Some("prefix") {
+        if text == "∫" && n.attribute("movablelimits") == Some("true") {
+            return Ok(r"\intop".into());
+        }
         let star = if n.attribute("movablelimits") == Some("true") {
             "*"
         } else {
@@ -164,6 +167,15 @@ pub(super) fn symbol(c: char) -> Tex {
         '⊬' => "nvdash",
         '∄' => "nexists",
         'ℵ' => "aleph",
+        'ℶ' => "beth",
+        'ℷ' => "gimel",
+        'ℸ' => "daleth",
+        '↾' => "upharpoonright",
+        '↿' => "upharpoonleft",
+        '⇂' => "downharpoonright",
+        '⇃' => "downharpoonleft",
+        '⊛' => "circledast",
+        '⨿' => "amalg",
         'ℏ' => "hbar",
         'ı' => "imath",
         'ȷ' => "jmath",
@@ -281,6 +293,7 @@ pub(super) fn symbol(c: char) -> Tex {
         '∨' => "vee",
         '¬' => "neg",
         '→' => "to",
+        '≐' => "doteq",
         '↦' => "mapsto",
         '←' => "leftarrow",
         '↔' => "leftrightarrow",

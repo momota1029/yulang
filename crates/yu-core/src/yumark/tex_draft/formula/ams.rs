@@ -107,7 +107,8 @@ impl Formula<'_, '_> {
         // TeX puts the optional lower note first. Yumark takes the upper
         // note first. Preserve source order in the map and move the ranges
         // in the emitted text with their respective arguments.
-        let lower = if matches!(name, "xrightarrow" | "xleftarrow") && self.consume("[") {
+        let lower = if matches!(name, "xrightarrow" | "xleftarrow" | "xmapsto") && self.consume("[")
+        {
             self.space();
             if self.consume("]") {
                 None

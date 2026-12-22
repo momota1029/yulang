@@ -10,7 +10,7 @@ mod formula;
 mod inline;
 mod letters;
 mod macros;
-pub(super) use macros::inner_decl;
+pub(super) use macros::{alphabet_declarations, inner_decl, macro_name};
 mod math;
 mod scan;
 mod slides;
@@ -169,54 +169,29 @@ pub(super) fn render(
         source.push_str("}\n");
     }
     if slides {
-        source.push_str("use std::mark::beamer::*\n\nmy tex_fit(n: int, d: _ -> [typography] rows) = with_size(fragment d, n)\n");
-        if !render.slide_equations.is_empty() {
-            source.push_str(r#"my tex_eq_ref(kind: str, key: str) = phrase {items:[span {font:current(),kind:"auto-ref",content:key,target:cite kind ""}],}
-my tex_eq_number name = tex_eq_ref "tex-number" name
-my tex_eq_paren name = tex_eq_ref "tex-paren" name
-"#);
-        }
+        source.push_str("use std::mark::beamer::*\n");
     }
-    source.push_str("\nmy tex_literal(s: str) = (paper {site:\"\",}).render_inline s\n");
-    if !render.unresolved.is_empty() {
-        // The reference is not a working link. Keep the original key for
-        // repair and show the same question marks as a first TeX pass.
-        source.push_str(r#"my tex_unresolved(kind: str, key: str) =
-    my shown = if kind == "eqref": "(??)" else: "??"
-    phrase {items:[span {font:current(),kind:"text",content:shown,target:cite ("tex-missing-" + kind) key}],}
-"#);
-    }
-    if render.page_links {
-        source.push_str("my tex_page_ref key = page_slot \"8888\" key\n");
-    }
+    source.push_str("use std::mark::print::*\n\n");
     let definitions = render.catalog.emit(&mut source, &render.formulas);
     if !render.keys.is_empty() {
-        source.push_str("my tex_books = [\n");
+        source.push_str("my references = [\n");
         for key in &render.keys {
             source.push_str(&format!("    entry \"{key}\" \"[TeX] {key}\",\n"));
         }
         source.push_str("]\n");
         if slides {
-            body.push_str("\\slide[References]{\n\\bibliography(tex_books)\n}\n");
+            body.push_str("\\slide[References]{\n\\bibliography(references)\n}\n");
         } else {
-            body.push_str("\\bibliography(tex_books)\n");
+            body.push_str("\\bibliography(references)\n");
         }
-    }
-    if whole && !slides {
-        // A long section title is valid body text but may not fit in a
-        // single running head. Keep the article grid and only print folios.
-        source.push_str("my tex_grid = a4 {} 42 1\n");
     }
     if slides {
         source.push_str(&render.style.writer());
         source.push_str(" manuscript::get()\n\n...\n\n");
+    } else if whole {
+        source.push_str("article(manuscript::get())\n\n...\n\n");
     } else {
         source.push_str("write_article manuscript::get()\n\n...\n\n");
-    }
-    if whole && !slides {
-        source.push_str(
-            "\\page_setup(area=measure_grid tex_grid, position=\"center\", stock tex_grid {})\n\n",
-        );
     }
     for item in &mut items {
         for key in ["yu_start", "yu_end"] {
@@ -248,7 +223,6 @@ struct Renderer<'a> {
     slide_equations: BTreeMap<usize, (Option<&'a str>, String)>,
     keys: BTreeSet<String>,
     unresolved: BTreeSet<String>,
-    page_links: bool,
     review: BTreeSet<&'static str>,
     ams: BTreeSet<&'static str>,
 }

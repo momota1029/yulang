@@ -120,7 +120,7 @@ impl Renderer<'_> {
     // their own positions within the escaped string, even if repeated.
     pub(super) fn literal_with_math(&mut self, out: &mut String, text: &str, why: &str) {
         self.review.insert("literal TeX");
-        out.push_str("\\tex_literal(\"");
+        out.push_str("\\literal(\"");
         let mut last = 0;
         let mut it = text.char_indices().peekable();
         while let Some((i, c)) = it.next() {

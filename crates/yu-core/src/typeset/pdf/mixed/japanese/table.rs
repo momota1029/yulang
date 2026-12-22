@@ -107,6 +107,15 @@ impl Builder {
             }
             _ => (src, None, 0),
         };
+        // New documents carry the original dimensions. The class resolves
+        // its line width and point scale at layout time, so a 30% column
+        // follows changes to the paper or margins.
+        if let Some(text) = src.strip_prefix("measured ") {
+            let mut table = Self::measured(start, text)?;
+            table.spec.long = long;
+            table.spec.head = head;
+            return Ok(table);
+        }
         let mut fields = src.split_ascii_whitespace();
         let mut take = |limit| {
             fields
@@ -187,6 +196,91 @@ impl Builder {
                 }
             }
         }
+        Ok(Self {
+            spec,
+            cols,
+            rows: vec![],
+        })
+    }
+
+    fn measured(start: usize, text: &str) -> Result<Self, &'static str> {
+        let mut fields = text.split_ascii_whitespace();
+        let mut length = |low, high| {
+            fields
+                .next()
+                .and_then(|s| s.parse::<f64>().ok())
+                .filter(|v| (low..=high).contains(v))
+                .ok_or("invalid table dimension")
+        };
+        let line = length(1., 10000.)?;
+        let pt = length(0.05, 10.)?;
+        let size = length(5., 48.)? as u8;
+        let centered = length(0., 1.)? == 1.;
+        let left = length(0., 144.)?;
+        let padding = length(0., 72.)?;
+        let right = length(0., 144.)?;
+        let stroke = length(0., 72.)?;
+        let scale = length(0.2, 4.)?;
+        let stretch = length(0.2, 8.)?;
+        let advance = match fields.next() {
+            Some("grid") => true,
+            Some("overlap") => false,
+            _ => return Err("invalid table grid"),
+        };
+        let mut bars = 0;
+        let mut cols = Vec::new();
+        let bp = |n: f64| ((n * 1000.).round() / 1000.) as f32 * scale as f32;
+        for value in fields.next().ok_or("missing columns")?.split(',') {
+            if cols.len() == 24 {
+                return Err("too many columns");
+            }
+            if value.starts_with('|') {
+                bars |= 1 << cols.len();
+            }
+            if value.ends_with('|') {
+                bars |= 1 << (cols.len() + 1);
+            }
+            let (align, width) = match value.trim_matches('|') {
+                "l" => (Alignment::Left, None),
+                "c" => (Alignment::Center, None),
+                "r" => (Alignment::Right, None),
+                value => {
+                    let (number, factor) = [
+                        ("%", line / 100.),
+                        ("mm", 72. / 25.4),
+                        ("pt", pt),
+                        ("bp", 1.),
+                    ]
+                    .into_iter()
+                    .find_map(|(unit, factor)| value.strip_suffix(unit).map(|s| (s, factor)))
+                    .ok_or("missing table width unit")?;
+                    let width = number.parse::<f64>().map_err(|_| "invalid table width")? * factor;
+                    if !(1.0..=4000.).contains(&width) || bp(width) < 1. {
+                        return Err("invalid column width");
+                    }
+                    (Alignment::Justify, Some(bp(width)))
+                }
+            };
+            cols.push(Col { align, width });
+        }
+        if fields.next().is_some() {
+            return Err("unexpected table option");
+        }
+        let spec = Spec {
+            start,
+            size,
+            centered,
+            long: None,
+            head: 0,
+            bars,
+            advance,
+            left: bp(left * pt),
+            gap: 2. * bp(padding * pt),
+            right: bp(right * pt),
+            stroke: bp(stroke * pt),
+            scale: scale as f32,
+            stretch: stretch as f32,
+        };
         Ok(Self {
             spec,
             cols,

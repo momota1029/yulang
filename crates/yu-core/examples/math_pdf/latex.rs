@@ -157,8 +157,14 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
             languages.push(&text)?;
         } else if kind == "language-end" {
             languages.pop()?;
-        } else if !matches!(kind, "keep" | "enter" | "leave" | "columns")
-            && (kind != "paper" || family == "layout" && name.starts_with("js-v1 "))
+        } else if kind == "statement-end" && family == "heading-option" {
+            // A rich theorem/proof title replaces the standard prefix.
+            // Its content follows this non-printing marker inside the block.
+            continue;
+        } else if !matches!(
+            kind,
+            "keep" | "enter" | "leave" | "columns" | "column-separator"
+        ) && (kind != "paper" || family == "layout" && name.starts_with("js-v1 "))
         {
             if kind == "paragraph" {
                 front_size = if family == "layout" && text == "front" {
@@ -728,7 +734,17 @@ impl Paper {
                 "section" | "division" => {
                     let label = index.label(part.name, part.family, "")?;
                     let (cmd, star) = article::heading(heading.take(), part, page.as_ref())?;
-                    let text = escape(data)?;
+                    // A rich title carries an empty heading marker and its
+                    // inline spans. Keep math and styling inside the TeX
+                    // heading, letting the class choose its own type size.
+                    let text = if data.is_empty() && page.is_some() {
+                        let metrics = index.metrics.take();
+                        let title = take_text(&mut spans, index)?;
+                        index.metrics = metrics;
+                        title
+                    } else {
+                        escape(data)?
+                    };
                     writeln!(body, "\\{cmd}{star}{{{text}}}{label}").unwrap();
                     if cmd == "chapter"
                         && star == "*"
@@ -812,8 +828,26 @@ impl Paper {
                 "drawing" if page.is_some() && part.family == "layout" && part.name == "hrule" => {
                     body.push_str(&panels::hrule(data)?)
                 }
-                "drawing" | "grid" | "sketch" => {
-                    let panel = panels::render(kind, data)?;
+                "drawing" | "grid" | "sketch" | "graphic" => {
+                    let panel = if kind == "graphic" {
+                        let g = super::scene::graphic::Graphic::parse(data)?;
+                        let width = if g.points > 0. {
+                            format!("{}bp", g.points)
+                        } else {
+                            format!(r"{:.6}\linewidth", g.percent / 100.)
+                        };
+                        let height = if g.height > 0. {
+                            format!(",height={}bp", g.height)
+                        } else {
+                            String::new()
+                        };
+                        format!(
+                            r"\includegraphics[width={width}{height},keepaspectratio]{{{}}}",
+                            g.name
+                        )
+                    } else {
+                        panels::render(kind, data)?
+                    };
                     if let [p, c, rest @ ..] = spans
                         && p.kind == "paragraph"
                         && c.kind == "numbered-caption"

@@ -29,9 +29,12 @@ pub(super) struct Layout<'a> {
 pub(super) fn for_formula_text(bodies: &mut Vec<Vec<u8>>, source: &str) {
     if bodies.len() == 2
         && (super::texts::slide_math(source)
-            || source.contains("js-v1 class=")
+            || super::texts::japanese_article(source)
                 && (source.contains(r"\tex_italic[")
                     || source.contains(r"\tex_sans[")
+                    || source.contains(r"\italic[")
+                    || source.contains(r"\textit[")
+                    || source.contains(r"\sans_serif[")
                     || super::texts::needs_roman(source)))
         && let Some(roman) = super::fonts::roman(None)
         && let Some(family) = super::fonts::japanese(None)
@@ -65,6 +68,8 @@ pub(super) fn flow_pdf(
             bodies.extend(family);
         }
     }
+    #[cfg(not(target_family = "wasm"))]
+    let prepared = images::prepare(&mut layout.commands, source.path, source.output)?;
     let texts = &layout.texts;
     let mut sites = origins::Origins::new(entries.is_some(), layout.files.clone());
     let (mut scene, paragraphs, labels) = Scene::flow_observed(
@@ -98,15 +103,18 @@ pub(super) fn flow_pdf(
             .collect::<Result<Vec<_>, _>>()?
     };
     #[cfg(not(target_family = "wasm"))]
-    let images = images::load(&scene, source.path, source.output)?
-        .into_iter()
-        .map(|(name, raster)| {
-            let bitmap = raster
-                .pdf()
-                .map_err(|e| format!("slide image {name}: {e}"))?;
-            Ok::<_, String>((name, bitmap))
-        })
-        .collect::<Result<_, _>>()?;
+    let images = match prepared {
+        Some(images) => images,
+        None => images::load(&scene, source.path, source.output)?,
+    }
+    .into_iter()
+    .map(|(name, raster)| {
+        let bitmap = raster
+            .pdf()
+            .map_err(|e| format!("slide image {name}: {e}"))?;
+        Ok::<_, String>((name, bitmap))
+    })
+    .collect::<Result<_, _>>()?;
     #[cfg(target_family = "wasm")]
     if scene.images().next().is_some() {
         return Err("slide images require native PDF export".into());

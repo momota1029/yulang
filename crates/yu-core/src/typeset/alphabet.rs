@@ -1,10 +1,21 @@
 //! Unicode mathematical alphabets shared by the Yumark front end and TeX output.
 //! A few uppercase Fraktur letters precede the mathematical alphanumeric block.
 pub const SCRIPT: &str = "𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵";
+pub const DOUBLE_STRUCK: &str = "𝔸𝔹ℂ𝔻𝔼𝔽𝔾ℍ𝕀𝕁𝕂𝕃𝕄ℕ𝕆ℙℚℝ𝕊𝕋𝕌𝕍𝕎𝕏𝕐ℤ";
 const FRAKTUR: &str = "𝔄𝔅ℭ𝔇𝔈𝔉𝔊ℌℑ𝔍𝔎𝔏𝔐𝔑𝔒𝔓𝔔ℜ𝔖𝔗𝔘𝔙𝔚𝔛𝔜ℨ";
 
 pub fn styled(name: &str, c: u8) -> Option<char> {
     let (start, base) = match (name, c) {
+        ("bb", b'A'..=b'Z') => return DOUBLE_STRUCK.chars().nth(usize::from(c - b'A')),
+        ("bb", b'a'..=b'z') => (b'a', '𝕒'),
+        ("bb", b'0'..=b'9') => (b'0', '𝟘'),
+        ("cal", b'A'..=b'Z') => return SCRIPT.chars().nth(usize::from(c - b'A')),
+        ("mono", b'A'..=b'Z') => (b'A', '𝙰'),
+        ("mono", b'a'..=b'z') => (b'a', '𝚊'),
+        ("mono", b'0'..=b'9') => (b'0', '𝟶'),
+        ("sans", b'A'..=b'Z') => (b'A', '𝖠'),
+        ("sans", b'a'..=b'z') => (b'a', '𝖺'),
+        ("sans", b'0'..=b'9') => (b'0', '𝟢'),
         ("frak", b'A'..=b'Z') => return FRAKTUR.chars().nth(usize::from(c - b'A')),
         ("frak", b'a'..=b'z') => (b'a', '𝔞'),
         ("bold", b'A'..=b'Z') => (b'A', '𝐀'),
@@ -16,7 +27,13 @@ pub fn styled(name: &str, c: u8) -> Option<char> {
 }
 
 pub fn unstyled(c: char) -> Option<(&'static str, char)> {
+    for (face, family) in [(SCRIPT, "mathcal"), (DOUBLE_STRUCK, "mathbb")] {
+        if let Some(i) = face.chars().position(|x| x == c) {
+            return Some((family, char::from(b'A' + i as u8)));
+        }
+    }
     let (name, first, base) = match c {
+        '𝖠'..='𝖹' => ("mathsf", '𝖠', 'A'),
         '𝙰'..='𝚉' => ("mathtt", '𝙰', 'A'),
         '𝚊'..='𝚣' => ("mathtt", '𝚊', 'a'),
         '𝟶'..='𝟿' => ("mathtt", '𝟶', '0'),
@@ -56,10 +73,17 @@ pub fn unstyled(c: char) -> Option<(&'static str, char)> {
 mod tests {
     #[test]
     fn latin_alphabets_are_invertible() {
-        for (name, tex) in [("bold", "mathbf"), ("frak", "mathfrak")] {
+        for (name, tex) in [
+            ("bold", "mathbf"),
+            ("frak", "mathfrak"),
+            ("bb", "mathbb"),
+            ("cal", "mathcal"),
+            ("mono", "mathtt"),
+            ("sans", "mathsf"),
+        ] {
             for c in (b'A'..=b'Z')
-                .chain(b'a'..=b'z')
-                .chain((b'0'..=b'9').filter(|_| name == "bold"))
+                .chain((b'a'..=b'z').filter(|_| name != "cal"))
+                .chain((b'0'..=b'9').filter(|_| !matches!(name, "frak" | "cal")))
             {
                 let value = super::styled(name, c).unwrap();
                 assert_eq!(super::unstyled(value), Some((tex, char::from(c))));

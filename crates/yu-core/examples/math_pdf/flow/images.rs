@@ -9,10 +9,44 @@ use std::{collections::BTreeMap, fs, io::Read, path::Path};
 pub type Images = BTreeMap<String, Raster>;
 
 pub fn load(scene: &Scene, source: &Path, output: &Path) -> Result<Images, String> {
+    read_images(
+        scene.images().map(|image| image.name.as_str()),
+        source,
+        output,
+    )
+}
+
+/// Load only well-formed graphic records beside this manuscript. A repeated
+/// graphic is decoded once, with the same limits as a slide attachment.
+pub fn prepare(
+    commands: &mut String,
+    source: &Path,
+    output: &Path,
+) -> Result<Option<Images>, String> {
+    use super::super::scene::graphic;
+    if !commands.contains("graphic ") {
+        return Ok(None);
+    }
+    let names = commands.lines().filter_map(|line| {
+        line.strip_prefix("slide-image ").or_else(|| {
+            graphic::Graphic::parse(line.strip_prefix("graphic ")?)
+                .ok()
+                .map(|g| g.name)
+        })
+    });
+    let images = read_images(names, source, output)?;
+    graphic::measure(commands, |name| images.get(name).map(|r| r.size));
+    Ok(Some(images))
+}
+
+fn read_images<'a>(
+    names: impl Iterator<Item = &'a str>,
+    source: &Path,
+    output: &Path,
+) -> Result<Images, String> {
     let mut out = Images::new();
     let mut budget = Budget::default();
-    for image in scene.images() {
-        let name = &image.name;
+    for name in names {
         if !valid_image_name(name) {
             return Err(format!("invalid slide image name {name:?}"));
         }
@@ -41,7 +75,7 @@ pub fn load(scene: &Scene, source: &Path, output: &Path) -> Result<Images, Strin
             budget.decode(name, bytes)
         };
         let raster = read().map_err(|e| format!("slide image {}: {e}", path.display()))?;
-        out.insert(name.clone(), raster);
+        out.insert(name.to_owned(), raster);
     }
     Ok(out)
 }

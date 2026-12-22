@@ -15,16 +15,31 @@ impl Formula<'_, '_> {
         }
         let mut mixed = false;
         loop {
-            let rest = self.rest();
-            let end = rest.find(['$', '}']).ok_or(INVALID)?;
-            let plain = &rest[..end];
-            if plain.contains([
-                '\\', '"', '{', '%', '#', '&', '_', '^', '~', '\u{2028}', '\u{2029}',
-            ]) || plain.contains(char::is_control)
-            {
-                return Err(INVALID.into());
+            // Decode TeX's escaped punctuation only in text. Keep scanning
+            // the original input so nested math still owns its byte spans.
+            let mut plain = String::new();
+            loop {
+                let c = self.rest().chars().next().ok_or(INVALID)?;
+                match c {
+                    '$' | '}' => break,
+                    '\\' => {
+                        let ch = self.rest()[1..].chars().next().ok_or(INVALID)?;
+                        if !"_&%$#{}".contains(ch) {
+                            return Err(INVALID.into());
+                        }
+                        plain.push(ch);
+                        self.at += 2;
+                    }
+                    '"' | '{' | '%' | '#' | '&' | '_' | '^' | '~' | '\u{2028}' | '\u{2029}' => {
+                        return Err(INVALID.into());
+                    }
+                    c if c.is_control() => return Err(INVALID.into()),
+                    _ => {
+                        plain.push(c);
+                        self.at += c.len_utf8();
+                    }
+                }
             }
-            self.at += end;
             let math = self.consume("$");
             if math && !mixed {
                 self.emit("lr(");
@@ -32,7 +47,7 @@ impl Formula<'_, '_> {
             }
             if !plain.is_empty() {
                 self.emit("\"");
-                self.emit(plain);
+                self.emit(&plain);
                 self.emit("\"");
             }
             if math {
@@ -58,6 +73,8 @@ mod tests {
     fn text_preserves_spaces_and_forms_one_math_atom() {
         for (s, expected) in [
             (r"\text{  本文  }", r#""  本文  ""#),
+            (r"\text{a\_b}", r#""a_b""#),
+            (r"\text{50\% \& \$\# \{x\}}", r##""50% & $# {x}""##),
             (r"\text{値は $1$ 以上}_i", r#"lr("値は "1" 以上")_i"#),
             (r"\text{$x$ or $y$}", r#"lr(x" or "y)"#),
             (r"\frac{\text{if $a,b$}}{2}", r#"frac(lr("if "a,b),2)"#),
@@ -80,7 +97,7 @@ mod tests {
             })
         })
         .unwrap();
-        assert_eq!(out.text, r#"μ lr("例 "texmF(\texmA;)" の値 "\texmA;)"#);
+        assert_eq!(out.text, r#"μ lr("例 "FFn(\A;)" の値 "\A;)"#);
         assert_eq!(out.uses.len(), 3);
         for (usage, pos) in
             out.uses
@@ -91,7 +108,11 @@ mod tests {
             assert_eq!(&input[usage.start..usage.end], format!("\\{}", usage.name));
             assert_eq!(
                 &out.text[usage.yu_start..usage.yu_end],
-                format!("texm{}", usage.name)
+                if usage.name == "F" {
+                    "FFn"
+                } else {
+                    &usage.name
+                }
             );
         }
     }
@@ -109,7 +130,7 @@ mod tests {
             r"\text{a%comment}",
             r#"\text{a"b}"#,
             r"\text{\input{other}}",
-            r"\text{\$}",
+            r"\text{\a}",
             r"\text{#1}",
             "x+\\text{a\nb}",
         ] {

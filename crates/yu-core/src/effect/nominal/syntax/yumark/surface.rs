@@ -311,6 +311,44 @@ pub(in super::super) fn list_item(n: GreenNode) -> GreenNode {
     GreenNode::new(n.kind(), item)
 }
 
+/// A fenced listing has two literal operands. Retain all delimiter bytes
+/// as trivia so an edit in the following paragraph still has the right
+/// source range. Never reinterpret code, quotes, or escapes as expressions.
+pub(in super::super) fn code_fence(n: GreenNode) -> GreenNode {
+    let mut parts = Vec::new();
+    let mut has_body = false;
+    let mut markers = 0;
+    for part in n.children() {
+        match part {
+            NodeOrToken::Node(info) if info.kind() == K::YmCodeFenceInfo.into() => {
+                parts.push(text(&info.to_string()));
+            }
+            NodeOrToken::Token(body) if body.kind() == K::YmCodeFenceText.into() => {
+                parts.push(text(body.text()));
+                has_body = true;
+            }
+            NodeOrToken::Token(t) if t.kind() == K::YmFenceMarker.into() => {
+                markers += 1;
+                if markers == 2 && !has_body {
+                    parts.push(text(""));
+                }
+                parts.push(GreenToken::new(K::Whitespace.into(), t.text()).into());
+            }
+            NodeOrToken::Token(t)
+                if t.kind() == K::Newline.into() || t.kind() == K::Whitespace.into() =>
+            {
+                parts.push(part.to_owned());
+            }
+            _ => return n.clone(),
+        }
+    }
+    if markers != 2 {
+        return n;
+    }
+    let call = command(K::YmFenceMarker, parts);
+    GreenNode::new(K::YmCommand.into(), [call.into()])
+}
+
 pub(in super::super) fn heading(n: GreenNode) -> GreenNode {
     let mut parts = Vec::new();
     let mut named = false;
@@ -366,6 +404,7 @@ pub(in super::super) fn command_site(head: &Node) -> Option<rowan::TextRange> {
             .descendants()
             .find(|n| n.kind() == K::IntegerLiteral)
             .map(|n| n.text_range()),
+        K::YmFenceMarker => Some(chain.text_range()),
         _ => None,
     }
 }

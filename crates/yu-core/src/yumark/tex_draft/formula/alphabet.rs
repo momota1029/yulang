@@ -56,17 +56,33 @@ impl Formula<'_, '_> {
             "begin" => self.grid(arg, depth)?,
             "operatorname" => self.emit(&format!("op(\"{arg}\")")),
             "mathrm" => self.emit(&format!("\"{arg}\"")),
+            "mathcal" | "mathbb" | "mathfrak" | "mathbf" | "mathsf" | "mathtt" | "mathscr" => {
+                let family = match name {
+                    "mathcal" => "cal",
+                    "mathbb" => "bb",
+                    "mathfrak" => "frak",
+                    "mathbf" => "bold",
+                    "mathsf" => "sans",
+                    "mathtt" => "mono",
+                    _ => "scr",
+                };
+                for c in arg.bytes() {
+                    if family == "scr" {
+                        if !c.is_ascii_uppercase() {
+                            return Err(invalid());
+                        }
+                    } else {
+                        crate::typeset::alphabet::styled(family, c).ok_or_else(invalid)?;
+                    }
+                }
+                self.emit(&format!("{family}({arg})"));
+            }
             _ => {
                 if arg.len() > 1 {
                     self.emit("lr(");
                 }
                 for c in arg.chars() {
-                    match name {
-                        "mathscr" if c.is_ascii_uppercase() => self.emit(&format!("scr({c})")),
-                        "mathfrak" if c.is_ascii_alphabetic() => self.emit(&format!("frak({c})")),
-                        "mathbf" => self.emit(&format!("bold({c})")),
-                        _ => self.emit(&symbols::letter(name, c).ok_or_else(invalid)?.to_string()),
-                    }
+                    self.emit(&symbols::letter(name, c).ok_or_else(invalid)?.to_string());
                 }
                 if arg.len() > 1 {
                     self.emit(")");

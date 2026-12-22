@@ -121,7 +121,7 @@ impl<'a> Catalog<'a> {
         let mut depth = 0;
         let mut bytes = out.text.len();
         for u in &out.uses {
-            if u.inner.is_some() {
+            if u.inner.is_some() || u.alphabet.is_some() {
                 continue;
             }
             let body = self.cache[&u.name].as_ref().unwrap();
@@ -159,11 +159,19 @@ impl<'a> Catalog<'a> {
             _ => return Err(format!("unsupported macro: \\{name}")),
         };
         let resolved = |t: &Translation| {
-            Some(if t.highlight {
-                Target::Highlight
-            } else {
-                target
-            })
+            Some(
+                if decl.arity == 0
+                    && !decl.operator
+                    && t.uses.is_empty()
+                    && alphabet(decl.body).is_some()
+                {
+                    Target::Alphabet([decl.start, decl.end], t.text.clone())
+                } else if t.highlight {
+                    Target::Highlight
+                } else {
+                    target.clone()
+                },
+            )
         };
         if let Some(result) = self.cache.get(name) {
             return result.as_ref().map(resolved).map_err(Clone::clone);
@@ -205,12 +213,22 @@ impl<'a> Catalog<'a> {
     pub fn emit(&self, out: &mut String, formulas: &[Formula]) -> Vec<Definition> {
         let mut needed: BTreeSet<_> = formulas
             .iter()
-            .flat_map(|f| f.uses.iter().map(|u| u.name.as_str()))
+            .flat_map(|f| {
+                f.uses
+                    .iter()
+                    .filter(|u| u.alphabet.is_none())
+                    .map(|u| u.name.as_str())
+            })
             .collect();
         for name in self.order.iter().rev() {
             if needed.contains(name.as_str()) {
                 let body = self.cache[name].as_ref().unwrap();
-                needed.extend(body.uses.iter().map(|u| u.name.as_str()));
+                needed.extend(
+                    body.uses
+                        .iter()
+                        .filter(|u| u.alphabet.is_none())
+                        .map(|u| u.name.as_str()),
+                );
             }
         }
         let mut defs = vec![];
@@ -221,7 +239,7 @@ impl<'a> Catalog<'a> {
             let body = self.cache[name].as_ref().unwrap();
             let d = self.declarations[name.as_str()].as_ref().unwrap();
             let yu_start = out.len();
-            let yu_name = format!("texm{name}");
+            let yu_name = macro_name(name, d.arity);
             let arg = if d.arity == 1 { " arg" } else { "" };
             out.push_str(&format!("my {yu_name}{arg} = "));
             if !body.highlight {
@@ -256,6 +274,7 @@ pub(super) fn usages(body: &Translation, at: usize, yu: usize) -> Vec<Usage> {
         .map(|u| Usage {
             name: u.name.clone(),
             inner: u.inner,
+            alphabet: u.alphabet,
             span: Span {
                 start: at + u.start,
                 end: at + u.end,
@@ -391,6 +410,139 @@ fn declaration(line: &str, end: usize) -> Option<(&str, Result<Decl<'_>, String>
         })
     };
     Some((name, decl, after))
+}
+
+// Single-letter variables are never calls in Yumark. Retain the author's
+// original names elsewhere unless they collide with syntax, a built-in
+// operator or the parameter 'arg'. Reserve the suffix too, so the renaming
+// stays injective even for simultaneous declarations like \F and \FFn.
+pub(in super::super) fn macro_name(name: &str, arity: u8) -> String {
+    if arity == 1 && name.len() == 1
+        || name.ends_with("Fn")
+        || matches!(
+            name,
+            "my" | "pub"
+                | "our"
+                | "use"
+                | "as"
+                | "type"
+                | "struct"
+                | "enum"
+                | "let"
+                | "if"
+                | "else"
+                | "case"
+                | "while"
+                | "for"
+                | "return"
+                | "true"
+                | "false"
+                | "and"
+                | "or"
+                | "not"
+                | "in"
+                | "fn"
+                | "arg"
+                | "nil"
+                | "just"
+                | "inner"
+                | "lr"
+                | "op"
+                | "sqrt"
+                | "root"
+                | "frac"
+                | "dfrac"
+                | "tfrac"
+                | "binom"
+                | "dbinom"
+                | "tbinom"
+                | "overset"
+                | "underset"
+                | "bold"
+                | "cal"
+                | "bb"
+                | "scr"
+                | "frak"
+                | "sans"
+                | "mono"
+                | "bar"
+                | "hat"
+                | "arrow"
+                | "boxed"
+                | "highlight"
+                | "underline"
+                | "overline"
+                | "widehat"
+                | "widetilde"
+                | "stack"
+                | "mat"
+                | "cases"
+                | "grid"
+                | "paper"
+                | "span"
+                | "rows"
+                | "title"
+                | "author"
+                | "chapter"
+                | "heading"
+                | "link"
+                | "label"
+                | "cite"
+                | "ref"
+                | "table"
+                | "row"
+                | "slide"
+                | "item"
+                | "fragment"
+                | "language"
+        )
+    {
+        format!("{name}Fn")
+    } else {
+        name.to_owned()
+    }
+}
+
+fn alphabet(body: &str) -> Option<String> {
+    let word = body.trim().strip_prefix('\\')?;
+    let (name, arg) = word.split_at(word.bytes().take_while(u8::is_ascii_alphabetic).count());
+    let arg = arg.trim_start();
+    let letter = match group(arg, '{', '}') {
+        Some((value, "")) => value,
+        _ => arg,
+    };
+    if letter.len() != 1 || !letter.as_bytes()[0].is_ascii_alphanumeric() {
+        return None;
+    }
+    let family = match name {
+        "mathbb" => "bb",
+        "mathcal" => "cal",
+        "mathfrak" => "frak",
+        "mathscr" => "scr",
+        "mathbf" => "bold",
+        "mathtt" => "mono",
+        "mathsf" => "sans",
+        _ => return None,
+    };
+    Some(format!("{family}({letter})"))
+}
+
+/// Recover the original aliases independently. Missing uses are detectable
+/// even when no corresponding function declaration is printed in Yumark.
+pub(in super::super) fn alphabet_declarations(tex: &str) -> BTreeMap<&str, ([usize; 2], String)> {
+    Catalog::read(tex)
+        .declarations
+        .into_iter()
+        .filter_map(|(key, d)| {
+            let d = d.ok()?;
+            if d.arity != 0 || d.operator {
+                return None;
+            }
+            let spelling = alphabet(d.body)?;
+            let body = formula::translate(d.body, false, &mut |_| Ok(None)).ok()?;
+            (body.text == spelling).then_some((key, ([d.start, d.end], spelling)))
+        })
+        .collect()
 }
 
 pub(in super::super) fn inner_decl(tex: &str, name: &str) -> bool {

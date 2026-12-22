@@ -547,6 +547,7 @@ my wide(f: metrics, size, mark: str, need) = {
         "⏟" -> 1
         "→" -> 2
         "←" -> 3
+        "↦" -> 6
         _ -> builtin::abort "invalid horizontal mark"
     my r = data[f.offset+directory+k]
     if r == 0: builtin::abort: "missing horizontal construction " + mark
@@ -619,7 +620,7 @@ my stack_box(f: metrics, size, display, a: box, b: box) =
 // Denominators, radicands and subscripts carry cramped style.
 struct frame {tag:str,level:int,tight:bool,a:box,b:box,c:box,atom:str,mark:str,cols:int,rows:int}
 my start tag level tight = frame {tag:tag,level:level,tight:tight,a:empty,b:empty,c:empty,atom:"",mark:"",cols:0,rows:0}
-my is_arrow(p: frame) = is_annotation p and (p.mark == "→" or p.mark == "←")
+my is_arrow(p: frame) = is_annotation p and (p.mark == "→" or p.mark == "←" or p.mark == "↦")
 my stacked(p: frame) = p.tag == "mover" and p.mark.len > 6 and (std::text::str::index_range_raw p.mark 0 1) == "@"
 my has_note(p: frame) = p.mark == "note" or p.mark == "brace-note" or is_arrow p or stacked p
 my next_level(p: frame) = {
@@ -662,6 +663,12 @@ my atom_class(s: str) = case s:
     "±" -> "bin"
     "⋊" -> "bin"
     "⊙" -> "bin"
+    "⨿" -> "bin"
+    "⊛" -> "bin"
+    "↾" -> "rel"
+    "↿" -> "rel"
+    "⇂" -> "rel"
+    "⇃" -> "rel"
     "⋄" -> "bin"
     "=" -> "rel"
     "≠" -> "rel"
@@ -697,7 +704,7 @@ my integral_count(s: str) = case s:
 my tex_atom(s: str) =
     if s.len == 1:
         my (bin,_,_) = builtin::str_partition "∗⊠⊞⊟⊡∓÷∘∪∩∧∨⊗⊕⊖⊘⊙⊎⊓⊔⋆⋄⋉⋊∖≀•◁▷⊲⊳" s
-        my (rel,_,_) = builtin::str_partition "≇≁≄≉≮≯⋠⋡⊀⊁∦∤⊴⊵⇝⇜⇓⇑⇕↕↛≒⊄⊅∉≢≶≷∋⊂⊃⊆⊇⊊⊋⊈⊉⊑⊒⊣⊢⊥∥∣≈∼≡≃≅≍∝≺≻≼≽⪯⪰≪≫⩽⩾≲≳≰≱←↔⇔⇐⟶⟵⟷⟺↪↩↠↞⇀⇁↼↽⇌⇆⇄↗↘↖↙" s
+        my (rel,_,_) = builtin::str_partition "≇≁≄≉≮≯⋠⋡⊀⊁∦∤⊴⊵⇝⇜⇓⇑⇕↕↛≒≐⊄⊅∉≢≶≷∋⊂⊃⊆⊇⊊⊋⊈⊉⊑⊒⊣⊢⊥∥∣≈∼≡≃≅≍∝≺≻≼≽⪯⪰≪≫⩽⩾≲≳≰≱←↔⇔⇐⟶⟵⟷⟺↪↩↠↞⇀⇁↼↽⇌⇆⇄↗↘↖↙" s
         my (large,_,_) = builtin::str_partition "⋂⋃∐⨁⨂⨀⋁⋀⨄⨆" s
         if bin: "bin" else if rel: "rel" else if large: "limits" else if integral_count s > 0: "op" else: atom_class s
     else: atom_class s
@@ -1294,6 +1301,9 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
         else if raw == "mi mathvariant='script'":
             my b = script_capital f level text
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
+        else if raw == "mo form='prefix' movablelimits='true'" and text == "∫":
+            my integral = open_tag f level cramped(p) tag value
+            frame {tag:tag,level:level,tight:cramped p,a:integral.a,b:empty,c:empty,atom:"limits",mark:text,cols:0,rows:0}
         else if prefix:
             my b = operator_box f level text
             my atom = if raw == "mo form='prefix' movablelimits='true'": "limits" else: "op"
@@ -1329,8 +1339,8 @@ my expects_accent(p: frame) = is_annotation p and not (has_note p) and p.a.id > 
 // A combining accent and the preceding '>' form one grapheme.
 // Match the complete token instead of splitting that grapheme.
 my open_child(f: metrics, p: frame, word: str, heavy) =
-    if p.tag == "mover" and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←"):
-        my mark = if word == "mo stretchy='true'>→": "→" else: "←"
+    if p.tag == "mover" and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←" or word == "mo stretchy='true'>↦"):
+        my mark = if word == "mo stretchy='true'>→": "→" else if word == "mo stretchy='true'>↦": "↦" else: "←"
         frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
     else if expects_accent p:
         my mark = case word:
@@ -2473,6 +2483,7 @@ my write_part(english: bool, leading: int, body_em: int, part: span, scales: (in
         "grid" -> print_job::line: "grid " + field part.content
         "sketch" -> write_panel part.kind part.content
         "drawing" -> write_panel part.kind part.content
+        "graphic" -> write_panel part.kind part.content
         "numbered-caption" ->
             my n = numbering::step part.target.family
             print_job::line: "anchor " + key part.target
@@ -2552,7 +2563,7 @@ my first_item(items: list span, start: int) =
 my article_gaps kind em =
     if kind == "division" or kind == "section": (em, scaled em 500)
     else if kind == "heading": (scaled em 400, 0)
-    else if kind == "grid" or kind == "sketch" or kind == "drawing": (scaled em 700, scaled em 600)
+    else if kind == "grid" or kind == "sketch" or kind == "drawing" or kind == "graphic": (scaled em 700, scaled em 600)
     else if kind == "caption" or kind == "numbered-caption": (scaled em 600, scaled em 900)
     else if kind == "display": (scaled em 900, scaled em 700)
     else: (0, 0)
@@ -2622,7 +2633,7 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
         my kind = if initial: "" else: part.kind
         my edge = boundary kind
         my item = is_list_item kind
-        my block = kind == "paragraph" or kind == "display" or kind == "sketch" or kind == "drawing" or kind == "grid"
+        my block = kind == "paragraph" or kind == "display" or kind == "sketch" or kind == "drawing" or kind == "graphic" or kind == "grid"
         // Author-supplied page settings and explicit column starts retain
         // their old position. Only the class default follows the front matter.
         if not ($columns == "") and (item or block or kind == "wide-start" or kind == "auto-outline" or kind == "outline" or kind == "catalogue"):
@@ -2684,7 +2695,7 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
                 write_boundary part $frame_number
             else: print_job::line "paragraph"
         else if kind == "enter" or kind == "language-start": print_job::line: kind + " " + field part.content
-        else if kind == "leave" or kind == "language-end": print_job::line kind
+        else if kind == "leave" or kind == "language-end" or kind == "column-separator": print_job::line kind
         else if kind == "outline" or kind == "auto-outline":
             write_outline part document.items $headings $after
             &previous_front = ""

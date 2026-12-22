@@ -53,31 +53,31 @@ fn generated_functions_are_ordered_and_every_call_maps_to_the_exact_token() {
     let tex = INPUT.replace('\n', "\r\n");
     let d = draft(&tex);
     let yu = d["source"].as_str().unwrap();
-    assert!(yu.contains(r"my texmmetric arg = '$d^(\arg;)_(\texmR;)$"));
+    assert!(yu.contains(r"my metric arg = '$d^(\arg;)_(bb(R))$"));
     let m = &d["map"]["math"];
     let defs = m["definitions"].as_array().unwrap();
     assert_eq!(
         defs.iter()
             .map(|v| v["name"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["R", "metric", "supp"]
+        ["metric", "supp"]
     );
-    assert_eq!(defs[1]["arity"], 1);
+    assert_eq!(defs[0]["arity"], 1);
     assert_eq!(
-        part(&tex, &defs[1], ""),
+        part(&tex, &defs[0], ""),
         r"\newcommand{\metric}[1]{d^{#1}_{\R}}"
     );
-    assert_eq!(defs[1]["uses"][0]["name"], "R");
-    assert!(!yu.contains("texmunused"));
+    assert_eq!(defs[0]["uses"][0]["name"], "R");
+    assert!(!yu.contains("my unused "));
     let f = m["formulas"].as_array().unwrap();
     assert_eq!(f.len(), 7);
     for x in &f[..2] {
         assert_eq!(part(&tex, x, ""), r"$\metric{x}$");
-        assert_eq!(part(yu, x, "yu_"), "$ texmmetric(x) $");
+        assert_eq!(part(yu, x, "yu_"), "$ metric(x) $");
         assert_eq!(x["uses"][0]["name"], "metric");
     }
     assert_eq!(f[2]["reason"], r"unsupported command: \unknown");
-    assert!(part(yu, &f[2], "yu_").starts_with(r"\tex_literal("));
+    assert!(part(yu, &f[2], "yu_").starts_with(r"\literal("));
     for x in &f[3..5] {
         assert!(x.get("reason").is_none());
         assert_eq!(part(&tex, x, ""), "$x$");
@@ -92,7 +92,7 @@ fn generated_functions_are_ordered_and_every_call_maps_to_the_exact_token() {
         for u in entry["uses"].as_array().unwrap() {
             let name = u["name"].as_str().unwrap();
             assert_eq!(part(&tex, u, ""), format!("\\{name}"));
-            assert_eq!(part(yu, u, "yu_"), format!("texm{name}"));
+            assert_eq!(part(yu, u, "yu_"), if name == "R" { "bb(R)" } else { name });
         }
     }
 }
@@ -112,16 +112,16 @@ Also \cite[(補足~\(\R\))]{xyz}.";
         )
     );
     assert!(yu.contains("\\bib(\"abc\")（p.\u{a0}113）"));
-    assert!(yu.contains("\\bib(\"xyz\")（(補足\u{a0}$ \\texmR; $)）"));
+    assert!(yu.contains("\\bib(\"xyz\")（(補足\u{a0}$ bb(R) $)）"));
     let formulas = d["map"]["math"]["formulas"].as_array().unwrap();
     assert_eq!(formulas.len(), 2);
     assert_eq!(part(tex, &formulas[0], ""), r"$\frac12$");
     assert_eq!(part(yu, &formulas[0], "yu_"), "$ frac(1,2) $");
     assert_eq!(part(tex, &formulas[1], ""), r"\(\R\)");
-    assert_eq!(part(yu, &formulas[1], "yu_"), r"$ \texmR; $");
+    assert_eq!(part(yu, &formulas[1], "yu_"), r"$ bb(R) $");
     let u = &formulas[1]["uses"][0];
     assert_eq!(part(tex, u, ""), r"\R");
-    assert_eq!(part(yu, u, "yu_"), "texmR");
+    assert_eq!(part(yu, u, "yu_"), "bb(R)");
 }
 
 #[test]
@@ -133,9 +133,9 @@ See \cite[\unknown{$x$ and $x$}]{abc}.
 Also \cite[$\unused$ and $\unknown$]{abc}, \cite[$$x$$]{abc}.";
     let d = draft(tex);
     let yu = d["source"].as_str().unwrap();
-    assert!(yu.contains(r#"\bib("abc")（\tex_literal("\\unknown{$x$ and $x$}")）"#));
-    assert!(yu.contains(r#"\bib("abc")（\tex_literal("$\\unused$ and $\\unknown$")）"#));
-    assert!(yu.contains(r#"\bib("abc")（\tex_literal("$$x$$")）"#));
+    assert!(yu.contains(r#"\bib("abc")（\literal("\\unknown{$x$ and $x$}")）"#));
+    assert!(yu.contains(r#"\bib("abc")（\literal("$\\unused$ and $\\unknown$")）"#));
+    assert!(yu.contains(r#"\bib("abc")（\literal("$$x$$")）"#));
     assert!(
         d["map"]["math"]["definitions"]
             .as_array()
@@ -212,8 +212,8 @@ fn the_old_index_is_optional_and_corrupt_math_is_rejected_even_when_rehashed() {
     old["math"] = Value::Null;
     assert!(verify(&old, INPUT, yu).is_err());
     for (pointer, value) in [
-        ("/definitions/0/arity", json!(1)),
-        ("/definitions/1/uses", json!([])),
+        ("/definitions/0/arity", json!(0)),
+        ("/definitions/0/uses", json!([])),
         ("/formulas/0/item", json!(0)),
         ("/formulas/0/kind", json!("equation")),
         ("/formulas/0/uses/0/name", json!("R")),
@@ -326,7 +326,7 @@ fn full_frame_import_preserves_styles_and_each_formula_span() {
         yu.contains("write_configured 10 20 23 4 manuscript::get()"),
         "{yu}"
     );
-    assert_eq!(yu.matches(r"\tex_fit(9)").count(), 2, "{yu}");
+    assert_eq!(yu.matches(r"\fit(9)").count(), 2, "{yu}");
     assert_eq!(yu.matches(r"\place(").count(), 2);
     assert!(yu.contains("1． First") && yu.contains("2． Again"));
     let math = d["map"]["math"]["formulas"].as_array().unwrap();
@@ -351,15 +351,15 @@ $\left\|x\right\|$.";
     let d = draft(tex);
     let yu = d["source"].as_str().unwrap();
     assert!(yu.contains("use std::mark::ams::math::{*, binom, dfrac}\n"));
-    assert!(yu.contains("my texmA = '$(dfrac(1,2))$"));
+    assert!(yu.contains("my A = '$(dfrac(1,2))$"));
     let items = &d["map"]["items"];
     assert_eq!(items[1]["review"], json!(["automatic delimiter size"]));
     assert_eq!(items[2]["review"], json!(["literal TeX"]));
     assert!(items[3]["review"].is_null());
     let fs = &d["map"]["math"]["formulas"];
-    assert_eq!(part(yu, &fs[0], "yu_"), r"$ \texmB;+binom(n,k) $");
+    assert_eq!(part(yu, &fs[0], "yu_"), r"$ \B;+binom(n,k) $");
     assert_eq!(part(tex, &fs[0]["uses"][0], ""), r"\B");
-    assert_eq!(part(yu, &fs[0]["uses"][0], "yu_"), "texmB");
+    assert_eq!(part(yu, &fs[0]["uses"][0], "yu_"), "B");
     assert_eq!(fs[1]["reason"], r"unsupported command: \unknown");
     assert_eq!(part(yu, &fs[2], "yu_"), "$ lr(|| x ||) $");
 }
@@ -380,7 +380,7 @@ $\boldsymbol{\alpha}$ $\bigl(x\bigr)$ $\dfrac{y}$ $\|x\|$ $x\,y$";
     let fs = &d["map"]["math"]["formulas"];
     assert_eq!(fs[0]["reason"], r"invalid argument: \boldsymbol");
     assert_eq!(fs[1]["reason"], r"shadowed delimiter: \bigr");
-    assert_eq!(part(yu, &fs[2], "yu_"), "$ texmdfrac(y) $");
+    assert_eq!(part(yu, &fs[2], "yu_"), "$ dfracFn(y) $");
     assert_eq!(fs[3]["reason"], r"unsupported macro: \|");
     assert_eq!(fs[4]["reason"], r"unsupported macro: \,");
 }
@@ -410,9 +410,9 @@ $\hatarg{xy}$ $\fracarg{xy}$ $\grouped{xy}$ $\hatarg{x}$ $\hatarg{\alpha}$";
     let fs = &d["map"]["math"]["formulas"];
     assert_eq!(fs[0]["reason"], r"ambiguous argument: \hatarg");
     assert_eq!(fs[1]["reason"], r"ambiguous argument: \fracarg");
-    assert_eq!(part(yu, &fs[2], "yu_"), "$ texmgrouped(x y) $");
-    assert_eq!(part(yu, &fs[3], "yu_"), "$ texmhatarg(x) $");
-    assert_eq!(part(yu, &fs[4], "yu_"), "$ texmhatarg(α) $");
+    assert_eq!(part(yu, &fs[2], "yu_"), "$ grouped(x y) $");
+    assert_eq!(part(yu, &fs[3], "yu_"), "$ hatarg(x) $");
+    assert_eq!(part(yu, &fs[4], "yu_"), "$ hatarg(α) $");
     assert!(!yu.contains("std::mark::ams::math"));
 }
 
@@ -426,7 +426,7 @@ $\|x\|$ $\downarrow$";
     let yu = d["source"].as_str().unwrap();
     let m = &d["map"]["math"];
     assert_eq!(m["formulas"][0]["reason"], r"unsupported macro: \|");
-    assert_eq!(part(yu, &m["formulas"][1], "yu_"), r"$ \texmdownarrow; $");
+    assert_eq!(part(yu, &m["formulas"][1], "yu_"), r"$ \downarrow; $");
     assert_eq!(
         part(tex, &m["definitions"][0], ""),
         r"\renewcommand{\downarrow}{z}"
@@ -515,7 +515,7 @@ $\spot{\ip hk}\coloneqq a\qquad b\eqqcolon\result{a,b}$";
     assert!(yu.contains("highlight {ink:rgb {red:19, green:71, blue:63}, fill:rgb {red:204, green:255, blue:160}, pad:2500, heavy:true, display:false} arg"),"{yu}");
     assert!(yu.contains("pad:6000, heavy:false, display:true} arg"));
     assert!(
-        yu.contains("texmspot(inner(h,k)):=a wide b=:texmresult(lr(a,b))"),
+        yu.contains("spot(inner(h,k)):=a wide b=:result(lr(a,b))"),
         "{yu}"
     );
     let output = render_latex(yu);
@@ -602,7 +602,7 @@ fn boxed_and_two_sided_arrows_round_trip_and_keep_both_macro_sites() {
     assert_eq!(uses.len(), 4, "{yu}");
     for (site, name) in uses.iter().zip(["A", "B", "A", "B"]) {
         assert_eq!(part(tex, site, ""), format!(r"\{name}"));
-        assert_eq!(part(yu, site, "yu_"), format!("texm{name}"));
+        assert_eq!(part(yu, site, "yu_"), name);
     }
     let latex = render_latex(yu);
     assert!(
@@ -634,7 +634,7 @@ $\arg; \id{x,y}+\dfrac{x,y}{z}+\begin{bmatrix}x&\vec v\\0&\frac{a,b}{c}\end{bmat
     );
     let yu = d["source"].as_str().unwrap();
     assert!(yu.contains(r#"op("arg");"#), "{yu}");
-    assert!(yu.contains(r#"texmid(x","y)"#), "{yu}");
+    assert!(yu.contains(r#"id(x","y)"#), "{yu}");
     assert!(yu.contains(r#"dfrac(x","y,z)"#), "{yu}");
     assert!(yu.contains(r#"bmat(x,arrow(v); 0,frac(a","b,c))"#), "{yu}");
     let export = render_latex(yu);
@@ -723,8 +723,79 @@ fn unnumbered_alignment_keeps_wide_gaps_and_the_original_call_offsets() {
     let display = &d["map"]["math"]["formulas"][0];
     assert_eq!(display["kind"], "display");
     assert_eq!(part(tex, &display["uses"][0], ""), r"\A");
-    assert_eq!(part(yu, &display["uses"][0], "yu_"), "texmA");
+    assert_eq!(part(yu, &display["uses"][0], "yu_"), "A");
     assert!(render_latex(yu).contains(r"\qquad"));
     let bad = draft(&tex.replace(r"\le", r"\unknown"));
     assert!(bad["map"]["math"]["formulas"][0]["reason"].is_string());
+}
+
+#[test]
+fn native_alphabets_and_annotation_keep_the_local_macro_meaning() {
+    for (definition, expected) in [(r"\mathcal{N}", "cal(N)"), (r"\mathbb N", "bb(N)")] {
+        let tex = format!(
+            r"\newcommand{{\N}}{{{definition}}}
+\newcommand{{\R}}{{\mathbb R}}
+\section{{Test}}
+$\N\to\R$ and $x\xmapsto[i]{{n}}y$."
+        );
+        let d = draft(&tex);
+        let yu = d["source"].as_str().unwrap();
+        assert!(
+            yu.contains(expected) && yu.contains("bb(R)") && yu.contains("xmapsto(n,i)"),
+            "{yu}"
+        );
+        assert!(!yu.contains("texm") && !yu.contains(r"\literal("), "{yu}");
+        let latex = render_latex(yu);
+        assert!(latex.contains(r"\xmapsto[{i}]{n}"), "{latex}");
+    }
+}
+
+#[test]
+fn article_with_styled_headings_proof_and_listing_exports_semantic_latex() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+my lemma = newtheorem("Lemma", "common", "section")
+my proof = newproof "Proof"
+ltjsarticle(size=11, margin=23, manuscript::get())
+...
+
+\section_title[Identity $ x=1 $]
+
+\subsection_title(numbered=true, ref="detail")[The \strong[example]]
+
+\lemma(ref="one", title="Value"){This is the claim.}
+
+\proof{\proof_title[Derivation.]We have
+
+$$ A xmapsto(y,i) B $$
+
+}
+
+\graphic(width=60,"sample.png")
+
+\figcaption(ref="fig"){A figure.}
+
+```listing python first=12
+price = "$7", "\example{}"
+```
+"#;
+    let tex = render_latex(yu);
+    for piece in [
+        r"\section*{Identity $ x = 1 $}",
+        r"\subsection{The \textbf{example}}\label{detail}",
+        r"\begin{yuStatement0}",
+        r"\end{yuStatement0}",
+        r"\ensuremath{\square}",
+        r"\xmapsto[{i}]{y}",
+        r"\includegraphics[width=0.600000\linewidth,keepaspectratio]{sample.png}",
+        r"\captionof{figure}{A figure.}\label{fig}",
+        r"12   price",
+        r"\$7",
+        r"\textbackslash{}example",
+    ] {
+        assert!(tex.contains(piece), "missing {piece} in {tex}");
+    }
 }

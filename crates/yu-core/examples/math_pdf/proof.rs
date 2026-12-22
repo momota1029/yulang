@@ -25,6 +25,56 @@ use yu_core::typeset::pdf::{
     mixed::{self, BookTrace, LineCache, book::Book},
 };
 
+// Keep the optional, numeric page guide out of the manuscript grammar.
+// Discard unrelated or malformed input without losing an editable preview.
+fn attach_reference(commands: &mut String, guide: &str) {
+    let Some((digest, rows)) = guide.strip_prefix("g1.").and_then(|s| s.split_once('|')) else {
+        return;
+    };
+    if guide.len() > 768 * 1024
+        || digest.len() != 32
+        || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+        || rows.is_empty()
+        || !rows
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b',' | b'|' | b'~'))
+    {
+        return;
+    }
+    if commands.starts_with("beamer-169\n") {
+        if !commands.contains("\nlayout slide-guide ") {
+            if !commands.ends_with('\n') {
+                commands.push('\n');
+            }
+            commands.push_str("layout slide-guide ");
+            commands.push_str(guide);
+            commands.push('\n');
+        }
+    } else if let Some((at, length)) =
+        commands.match_indices("layout js-v1 ").find_map(|(at, _)| {
+            (at == 0 || commands[..at].ends_with('\n'))
+                .then(|| (at, commands[at..].lines().next().unwrap().len()))
+        })
+    {
+        if !commands[at..at + length].contains(" guides=") {
+            commands.insert_str(at + length, &format!(" guides={guide}"));
+        }
+    }
+}
+
+#[test]
+fn reference_input_is_data_and_cannot_add_layout_commands() {
+    let mut commands = "layout js-v1 class=article\nparagraph\n".to_owned();
+    let guide = "g1.11111111111111111111111111111111|1,2~3";
+    attach_reference(&mut commands, &format!("{guide}\ntext injected"));
+    assert!(!commands.contains("guides="));
+    attach_reference(&mut commands, guide);
+    assert!(commands.contains(&format!(" guides={guide}\nparagraph")));
+    let mut slides = "beamer-169\nslide-start\nslide-end\n".to_owned();
+    attach_reference(&mut slides, guide);
+    assert!(slides.ends_with(&format!("layout slide-guide {guide}\n")));
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct Preview {
     entry: String,
@@ -437,7 +487,7 @@ impl Preview {
             })?;
         let compiled = now();
         let slides = texts::slide_math(source);
-        let bodies = if slides || source.contains("js-v1 class=") {
+        let bodies = if slides || texts::japanese_article(source) {
             &self.fonts.bodies[..]
         } else {
             &self.fonts.bodies[..2]
@@ -479,7 +529,7 @@ impl Preview {
                 _ => Problem::Message(format!("run: {e:?}")),
             })?;
         let ran = now();
-        let commands = self
+        let mut commands = self
             .citations
             .resolve(
                 String::from_utf8(out).map_err(|e| e.to_string())?,
@@ -499,6 +549,17 @@ impl Preview {
                 };
                 diagnostic(&message, path, text, range)
             })?;
+        // Hints are editor inputs for this revision, never author text.
+        // The page builder also checks the digest of the measured rows.
+        if let Some(guide) = files.get(Path::new(".yumark-reference")) {
+            attach_reference(&mut commands, guide);
+        }
+        if let Some(data) = files.get(Path::new(".yumark-media"))
+            && data.len() <= 96 * 1024
+            && let Ok(sizes) = serde_json::from_str::<HashMap<String, (u32, u32)>>(data)
+        {
+            scene::graphic::measure(&mut commands, |name| sizes.get(name).copied());
+        }
         let mut layout = Layout {
             entry: &self.entry,
             fonts: &self.fonts,

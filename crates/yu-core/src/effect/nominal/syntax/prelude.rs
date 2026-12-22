@@ -134,6 +134,8 @@ impl ScriptModule {
         ("std::mark::ams::article", Self::AmsArticle),
         ("std::mark::ams::math", Self::AmsMath),
         ("std::mark::jlreq", Self::Jlreq),
+        ("std::mark::js", Self::JapaneseArticle),
+        ("std::mark::print", Self::Printing),
         ("std::mark::journal", Self::Journal),
         ("std::mark::slides", Self::Slides),
         ("std::mark::beamer", Self::Beamer),

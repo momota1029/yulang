@@ -1,0 +1,136 @@
+//! In-flow raster figures use the current column and share the same
+//! sibling-only file resolver as placed slide images.
+use super::{Image, valid_image_name};
+use std::fmt::Write;
+
+pub(crate) struct Graphic<'a> {
+    pub name: &'a str,
+    pub percent: f32,
+    pub points: f32,
+    pub height: f32,
+    pixels: (u32, u32),
+}
+
+impl<'a> Graphic<'a> {
+    pub fn parse(spec: &'a str) -> Result<Self, &'static str> {
+        let mut parts = spec.splitn(6, ' ');
+        let mut number = |min: f32, max: f32| {
+            parts
+                .next()
+                .and_then(|n| n.parse::<f32>().ok())
+                .filter(|n| (min..=max).contains(n))
+                .ok_or("invalid graphic size")
+        };
+        let percent = number(0.01, 1000.)?;
+        let points = number(0., 10000.)?;
+        let height = number(0., 10000.)?;
+        let mut dim = || {
+            parts
+                .next()
+                .and_then(|n| n.parse::<u32>().ok())
+                .filter(|&n| n <= 8192)
+                .ok_or("invalid graphic dimensions")
+        };
+        let pixels = (dim()?, dim()?);
+        let name = parts
+            .next()
+            .filter(|n| valid_image_name(n))
+            .ok_or("expected a sibling PNG or JPEG filename")?;
+        Ok(Self {
+            name,
+            percent,
+            points,
+            height,
+            pixels,
+        })
+    }
+
+    pub(super) fn fit(&self, (column, page): (f32, f32)) -> Result<Image, &'static str> {
+        if !(1.0..=10000.).contains(&column) || !(1.0..=10000.).contains(&page) {
+            return Err("invalid graphic area");
+        }
+        let bound = if self.points > 0. {
+            self.points
+        } else {
+            column * self.percent / 100.
+        };
+        // Leave space for a caption and the normal vertical skips on a
+        // fresh page. Oversize figures shrink proportionally.
+        let max_height = page * 0.9;
+        let limit = if self.height > 0. {
+            self.height.min(max_height)
+        } else {
+            max_height
+        };
+        let (w, h) = match self.pixels {
+            (0, _) | (_, 0) => (4, 3),
+            v => v,
+        };
+        let scale = (column.min(bound) / w as f32).min(limit / h as f32);
+        Ok(Image {
+            name: self.name.into(),
+            panel: None,
+            x: 0,
+            y: 0,
+            width: ((w as f32 * scale).round() as u32).max(1),
+            height: ((h as f32 * scale).round() as u32).max(1),
+        })
+    }
+}
+
+// Dimensions are a hint for line breaking, never a new image name or a
+// command. The PDF writer validates and budgets the actual image separately.
+pub(crate) fn measure(commands: &mut String, mut lookup: impl FnMut(&str) -> Option<(u32, u32)>) {
+    if !commands.contains("graphic ") {
+        return;
+    }
+    let mut out = String::with_capacity(commands.len());
+    for line in commands.split_inclusive('\n') {
+        if let Some(spec) = line.trim_end_matches('\n').strip_prefix("graphic ")
+            && let Ok(g) = Graphic::parse(spec)
+            && let Some((w @ 1..=8192, h @ 1..=8192)) = lookup(g.name)
+        {
+            write!(
+                out,
+                "graphic {} {} {} {w} {h} {}",
+                g.percent, g.points, g.height, g.name
+            )
+            .unwrap();
+            if line.ends_with('\n') {
+                out.push('\n');
+            }
+        } else {
+            out.push_str(line);
+        }
+    }
+    *commands = out;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn measure_and_move_a_figure_with_its_paragraph() {
+        let mut lines = String::from("paragraph\ngraphic 50 0 0 0 0 two words.png\nparagraph\n");
+        measure(&mut lines, |name| {
+            (name == "two words.png").then_some((600, 200))
+        });
+        let g = Graphic::parse(
+            lines
+                .lines()
+                .nth(1)
+                .unwrap()
+                .strip_prefix("graphic ")
+                .unwrap(),
+        )
+        .unwrap();
+        let img = g.fit((480., 600.)).unwrap();
+        assert_eq!((img.width, img.height), (240, 80));
+        assert_eq!(img.origin(37., 52.), (37., 52.));
+        let img = g.fit((240., 600.)).unwrap();
+        assert_eq!((img.width, img.height), (120, 40));
+        assert!(Graphic::parse("100 0 0 0 0 ../a.png").is_err());
+        assert!(Graphic::parse("NaN 0 0 0 0 a.png").is_err());
+        assert!(Graphic::parse("60 0 0 0 0 a.png\nparagraph").is_err());
+    }
+}

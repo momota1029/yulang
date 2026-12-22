@@ -44,3 +44,47 @@ pub highlight {ink=rgb {red:0, green:0, blue:0}, fill=rgb {red:255, green:246, b
     my weight = if heavy: "1" else: "0"
     my settings = inset pad + " " + channels ink + " " + channels fill + " " + weight
     math {mathml:"<mpadded data-yu='" + settings + "'><mrow" + style + ">" + a.mathml + "</mrow></mpadded>",}
+
+// Each display keeps its original source range and optional number. An
+// incomplete row remains editable and does not invalidate its neighbours.
+my alignment_row(text:str, table:str, header:str, end:str, center:str) =
+    my (has,prefix,tail) = builtin::str_partition text table
+    // A named one-line display with several alignment pairs is
+    // a split in the native syntax. Transfer the group label to
+    // this row and retain all of its right/left cell boundaries.
+    my (named,start,rest) = builtin::str_partition text "<mtable data-split='"
+    my (split,name,cells) = builtin::str_partition rest ("'" + header)
+    if has and prefix == "" and tail.ends_with end:
+        std::text::str::index_range_raw tail 0: tail.len - end.len
+    else if named and start == "" and split and cells.ends_with end:
+        my line = std::text::str::index_range_raw cells 0: cells.len - end.len
+        if name == "": line else: line + "<label>" + name + "</label>"
+    else: center + text + "</mtd>"
+
+pub align(d: _ -> [typography] rows) =
+    my value = fragment d
+    my header = " columnspacing='0em' columnalign='right left'><mtr>"
+    my table = "<mtable" + header
+    my end = "</mtr></mtable>"
+    my center = "<mtd style='text-align:center;padding-inline:0'>"
+    my $parts: list str = []
+    my $sites: list str = []
+    my $site = ""
+    my $ok = true
+    for item in value.items:
+        if item.kind == "display":
+            my row = alignment_row(item.content,table,header,end,center)
+            &parts = $parts + [row]
+            &sites = $sites + [$site]
+        else if item.kind == "enter": &site = item.content
+        else if item.kind == "leave": &site = ""
+        else: &ok = false
+    case value.items:
+        [p,.._] ->
+            if $ok and builtin::length $parts > 0:
+                my s = table + ($parts).join("</mtr><mtr>") + end
+                my anchor = cite "tex-align" (($sites).join "\n")
+                my display = span {font:p.font,kind:"display",content:s,target:anchor}
+                rows {items:[display],}
+            else: value
+        _ -> value

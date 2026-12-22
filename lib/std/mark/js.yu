@@ -1,0 +1,459 @@
+use std::mark::drawing::*
+use std::mark::typeset::*
+use std::mark::article::{*, write_article, list_item, note, contents, title, author, affiliation, abstract, keywords}
+
+pub use list_item
+pub use note
+pub use contents
+pub use title
+pub use author
+pub use affiliation
+pub use abstract
+pub use keywords
+pub date = affiliation
+pub institute = affiliation
+
+// Horizontal Japanese articles and books. Public lengths use millimetres
+// for the paper and margins, and points for type and paragraph spacing.
+// Keep the continuous measurements until the final line grid is requested.
+my mm = 72.0/25.4
+my point = 72.0/72.27
+my whole(x: float) =
+    my $lo = 0
+    my $hi = 65536
+    for _ in 0..<16:
+        my middle = builtin::int_div($lo+$hi,2)
+        if x < 1.0*middle: &hi = middle
+        else: &lo = middle
+    $lo
+my nearest x = if x < 0.0: 0 - whole(0.5-x) else: whole(x+0.5)
+my design size =
+    if size == 8: 0.833
+    else if size == 9: 0.913
+    else if size == 11: 1.095
+    else if size == 14: 1.44
+    else if size == 17: 1.728
+    else if size == 21: 2.074
+    else if size == 25: 2.488
+    else if size == 30: 2.986
+    else if size == 36: 3.583
+    else: 0.1*size
+my sheet_size name =
+    if name == "a3": (297.0*mm,420.0*mm)
+    else if name == "a5": (148.0*mm,210.0*mm)
+    else if name == "a6": (105.0*mm,148.0*mm)
+    else if name == "b4": (257.0*mm,364.0*mm)
+    else if name == "b5": (182.0*mm,257.0*mm)
+    else if name == "b6": (128.0*mm,182.0*mm)
+    else if name == "letter": (612.0,792.0)
+    else if name == "legal": (612.0,1008.0)
+    else: (210.0*mm,297.0*mm)
+
+my structural(tag: str, p: span) =
+    span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" tag}
+my front_matter(line:float, pt:float, thm_gap:int, proof_gap:int, p: span) =
+    if p.kind == "paragraph" and p.content == "front" and not (p.target.family == "layout"): structural p.target.family p
+    else if p.kind == "statement-gap":
+        my gap = if p.content == "proof": proof_gap else: thm_gap
+        span {font:p.font,kind:"glue",content:gap.show+" 0 0 1 0 0 1",target:cite "" ""}
+    else if p.target.family == "layout" and (p.target.name == "proof" or p.target.name == "after-proof"):
+        structural (p.target.name+" "+(nearest(6000.0*pt)).show) p
+    else if p.kind == "statement-end" and p.target.family == "layout":
+        my (found,prefix,spec) = builtin::str_partition p.target.name "tabular "
+        if found and prefix == "": structural ("table measured "+line.show+" "+pt.show+" "+spec) p
+        else: p
+    else: p
+
+// A # heading carries its own level and counter. The class chooses
+// the face, leading and keep without an extra wrapper at the call site.
+pub heading level key title =
+    my tag = if level == 1: "section" else if level == 2: "subsection" else: "subsubsection"
+    my size = if level == 1: 12 else: 10
+    my body = paragraph(with_body(with_size(article_heading level key title,size),1),para {align:"left",indent:0,before:9})
+    case body.items:
+        [p,..rest] -> rows {items:[structural tag p] + rest,}
+        _ -> body
+
+// A single class supplies defaults for the running heads, text measure,
+// baselines, paragraph indent and math display spacing. Override only the
+// dimensions that differ from the class.
+my japanese family engine {
+    size = 10, stock = if engine == "xe": "letter" else: "a4", landscape = false, columns = 1,
+    margin = -1.0, horizontal = margin, vertical = margin,
+    left = horizontal, right = horizontal, top = vertical, bottom = vertical,
+    parskip = 0.0, parindent = -1.0, stretch = 1.0,
+    left_head = "", right_head = "", left_foot = "", foot_links = "",
+    running = if right_head == "": left_head else if left_head == "": "" else: left_head+"　　　"+right_head,
+    folio = "center",
+    english = false, cover = not (family == "article"), twoside = family == "book",
+    opening = if family == "book": 1 else: 0,
+    scale = design size, magnify = engine == "js", fixed = engine == "lua",
+    modern = engine == "lua" or engine == "xe", width = -1.0, height = -1.0,
+    headsep = -1.0, footskip = -1.0, sheetscale = 1.0,
+    japanese_scale = if engine == "js": 0.92469 else if engine == "xe": 1.0 else: 0.924715,
+    ipaex = false, bx_xe = false, sans_tags = false, sheet_width = -1.0, sheet_height = -1.0,
+    custom = false, title_scale = 1.44,
+    rule_before = 0.0, rule_after = 0.0, rule_only = 0.0, sub_before = 0.0, sub_after = 0.0,
+    text_ink = "", muted = "", blueink = "", mint = "", teal = "",
+    gutter = -1.0, column_rule = 0.0, jot = 3.0, section_equations = false,
+    display_above = -1.0, display_below = -1.0, short_above = 0.0, short_below = -1.0
+} manuscript =
+    my magnification = if magnify: scale else: 1.0
+    my pt = point*magnification
+    my em = 10.0*scale*point
+    my zw = japanese_scale*em
+    my xe = engine == "xe"
+    my xe_leading = if size == 11: 13.6 else if size == 12: 14.5 else: 12.0
+    my baseline = if xe: xe_leading*pt else if size == 8 or size == 9: 1.5*em else: 1.6*em
+    my leading = baseline*stretch
+    my book = family == "book"
+    my bx = engine == "bx"
+    my (a,b) = sheet_size stock
+    my (paper_w,paper_h) = if landscape: (b*sheetscale,a*sheetscale) else: (a*sheetscale,b*sheetscale)
+    my pw = if sheet_width > 0.0: sheet_width*mm else: paper_w
+    my ph = if sheet_height > 0.0: sheet_height*mm else: paper_h
+    my skip = if xe: size*pt else if bx: em else: zw*1.38
+    my footer = if footskip > -1.0: footskip*pt else if xe: 30.0*pt else if book: 0.0 else if baseline > 0.03367*ph: baseline else: 0.03367*ph
+    my header = if headsep > -1.0: headsep*pt else if xe: 25.0*pt else if book: 6.0*scale*mm+em-skip else: footer-skip
+    my measure = if book: pw-36.0*scale*mm else: 0.76*pw
+    my quantum = columns*zw
+    my adjust = if bx: 0.005*point else: 0.0
+    my full = whole((measure+adjust)/quantum)*quantum
+    my tex_measure = (if size == 11: 360.0 else if size == 12: 390.0 else: 345.0)*pt
+    my xe_width = if pw-144.0 < tex_measure: pw-144.0 else: tex_measure
+    my book_width = if xe: xe_width else if book and columns == 1 and full > 40.0*zw: 40.0*zw else: full
+    my depth = if xe: whole((ph-252.0)/baseline)*baseline+skip else: whole((0.83*ph-em-header-footer-skip)/baseline)*baseline+skip+(if bx: 0.0 else: em*0.01)
+    my inner = if left > -1.0: left*mm else if xe: (pw-xe_width)*(if twoside: 0.4 else: 0.5) else: (pw-full)*0.5
+    my xe_top = 72.0+whole((ph-144.0-12.0*pt-header-footer-depth)/(2.0*pt))*pt+12.0*pt+header
+    my down = if top > -1.0: top*mm else if xe: xe_top else: (ph-depth-em-header-footer)*0.5+(if bx: em else: 2.0*em)+header
+    my line = if width > 0.0: width*mm else if right > -1.0: pw-inner-right*mm else: book_width
+    my block = if height > 0.0: height*mm else if bottom > -1.0: ph-down-bottom*mm else: depth
+    my even = if twoside: pw-line-inner else: inner
+    my indent = if parindent > -1.0: parindent*pt else if xe: (if size == 11: 17.0 else if size == 12: 18.0 else: 15.0)*pt else: zw
+    my column_gap = if gutter > -1.0: gutter*pt else: 2.0*zw
+    my above = if display_above > -1.0: display_above*pt else if xe: skip else: 1.1*em
+    my below = if display_below > -1.0: display_below*pt else if xe: skip else: 0.9*em
+    my short = if short_below > -1.0: short_below*pt else if xe: (if size == 10: 6.0 else: 6.5)*pt else: 0.9*em
+    my faces = nearest(1000.0*scale/magnification)
+    my title = title_scale*zw
+    my optical = if fixed: 1000 else: faces
+    my equations = if section_equations: " equations=section" else: ""
+    my head_l = if left_head == "": "" else: " left_head="+left_head
+    my head_r = if right_head == "": "" else: " right_head="+right_head
+    my foot_l = if left_foot == "": "" else: " left_foot="+left_foot
+    my links = if foot_links == "": "" else: " links="+foot_links
+    my palette key value = if value == "": "" else: " "+key+"="+value
+    my colors = palette("ink",text_ink)+palette("muted",muted)+palette("blueink",blueink)+palette("mint",mint)+palette("teal",teal)
+    my options = (if xe: " xe="+size.show else: "")+(if ipaex: " ipaex=true" else: "")+(if bx_xe: " bx_xe=true" else: "")+(if sans_tags: " tag=sans" else: "")
+    my sheet = "js-v1 class="+family+" unit=10 em="+em.show+" zw="+zw.show+" cv="+baseline.show+" leading="+leading.show+" top_skip="+skip.show
+    my area = " left="+inner.show+" even="+even.show+" top="+down.show+" width="+line.show+" height="+block.show+" indent="+indent.show+" parskip="+(parskip*pt).show
+    my title_style = " title="+title.show+" rule_before="+(rule_before*pt).show+" rule_only="+(rule_only*pt).show+" rule_after="+(rule_after*pt).show+" sub_before="+(sub_before*pt).show+" sub_after="+(sub_after*pt).show
+    my heads = title_style+" headsep="+header.show+" footskip="+footer.show+" open="+opening.show+" cover="+cover.show+" custom="+custom.show
+    my math = " above="+above.show+" below="+below.show+" above_short="+(short_above*pt).show+" below_short="+short.show+" jot="+(jot*pt).show+equations
+    my font_info = " design_scale="+faces.show+" optical="+optical.show+" modern="+modern.show+" english="+english.show
+    my cols = if columns == 2: " columns=2 gutter="+column_gap.show+" columnrule="+(column_rule*pt).show else: ""
+    my style = sheet+area+heads+math+font_info+cols+head_l+head_r+foot_l+links+colors+options
+    my head = if running == "": "none" else: fixed_head running
+    my w = whole(line+0.999999)
+    my h = nearest block
+    my line_size = nearest zw
+    my page = page_format {width:pw,height:ph,inner:inner,outer:pw-w-inner,top:down,bottom:ph-h-down,leading:nearest leading}
+    write_article: language {} "en": \f ->
+        my setup = page_setup(area=just (line_size,880,w,h,true), left=head, right=head, position=folio, page)
+        my body = paragraph(with_size(f.render manuscript,10), para {align:"auto",indent:nearest indent,before:0})
+        my start = setup.items.map: \p -> structural style p
+        my one = 1.0 * nearest(1000.0*em)
+        my thm_gap = nearest((1000.0 * nearest(5000.0*pt))/one)
+        my proof_gap = if engine == "xe": thm_gap else: nearest((1000.0 * nearest(500.0*zw))/one)
+        my content = body.items.map(front_matter line pt thm_gap proof_gap)
+        rows {items:start+content,}
+
+pub xearticle = japanese "article" "xe"
+pub jsarticle = japanese "article" "js"
+pub jsbook = japanese "book" "js"
+pub jsreport = japanese "report" "js"
+pub ltjsarticle = japanese "article" "lua"
+pub ltjsbook = japanese "book" "lua"
+pub ltjsreport = japanese "report" "lua"
+pub bxjsarticle = japanese "article" "bx"
+pub bxjsbook = japanese "book" "bx"
+pub bxjsreport = japanese "report" "bx"
+
+my cue(name: str) = span {font:standard,kind:"statement-end",content:"",target:cite "layout" name}
+my control = \name -> rows {items:[cue name],}
+pub noindent() = control "noindent"
+pub runin() = control "runin"
+pub newpage() = control "next"
+pub clearpage() = control "clear"
+pub titlepage(d: _ -> [typography] rows) =
+    my body = fragment d
+    rows {items:[cue "clear",cue "thispage empty"] + body.items + [cue "clear"],}
+pub thispagestyle name = control ("thispage " + name)
+pub vspace(millimetres: float) = control ("gap " + (nearest(millimetres*mm*1000.0)).show)
+pub vskip(points: float) = control ("gap " + (nearest(points*1000.0)).show)
+pub body_size(n:int,leading:int) = control ("body " + n.show + " " + leading.show)
+pub next_page(d: _ -> [typography] rows) =
+    my body = fragment d
+    case body.items:
+        [p,..rest] ->
+            my font = change p.font {paragraph:para {align:"left",indent:0,before:842},}
+            rows {items:[span {font:font,kind:p.kind,content:p.content,target:p.target}] + rest,}
+        _ -> body
+
+// A heading with a formula has the same counter and keep as #. Compose the
+// title directly as an inline document, so the manuscript needs no dummy #.
+my rich_heading tag depth {ref = "", numbered = false, page = false} (d: _ -> [typography] phrase) =
+    my head = heading depth ref ""
+    my text = with_size(d(paper {site:"",}),13)
+    case head.items:
+        [p,h,w,k] ->
+            my font = if page: change p.font {paragraph:para {align:"left",indent:0,before:842},} else: p.font
+            my title = if numbered: h else: span {font:h.font,kind:"section",content:"",target:h.target}
+            my name = if numbered: tag else: tag+"-star"
+            my start = span {font:font,kind:p.kind,content:p.content,target:cite "layout" name}
+            rows {items:[start,title] + text.items + [w,k],}
+        _ -> head
+pub section_title = rich_heading "section" 1
+pub subsection_title = rich_heading "subsection" 2
+pub subsubsection_title = rich_heading "subsubsection" 3
+pub chapter_title = rich_heading "chapter" 1
+
+// 'columns' accepts l,c,r, a percentage of the current line, or a length
+// in mm, pt, bp. A vertical bar marks a rule at either edge of a column.
+// The row separator belongs to text only. A math alignment keeps its own &.
+pub table({
+    size=10, centered=true, padding=6.0, left=padding, right=padding,
+    stroke=0.4, scale=1.0, stretch=1.0, grid=false, long = "", repeat=0
+}, layout: _ -> [typography] phrase, d: _ -> [typography] rows) =
+    my line = layout(paper {site:"",})
+    my columns = case line.items:
+        [part] -> part.content
+        [_,part,_] -> part.content
+        _ -> builtin::abort "expected a list of table columns"
+    my body = fragment d
+    my mid = if centered: "1" else: "0"
+    my space = left.show+" "+padding.show+" "+right.show
+    my grid_style = if grid: "grid" else: "overlap"
+    my style = stroke.show+" "+scale.show+" "+stretch.show+" "+grid_style
+    my header = if repeat == 0: "" else: ":"+repeat.show
+    my pages = if long == "": "" else: " long-"+long+header
+    my head = "tabular "+size.show+" "+mid+" "+space+" "+style+" "+columns+pages
+    rows {items:[cue head] + body.items + [cue "endtable"],}
+my row_start(above:str,below:str) = cue ("row "+above+" "+below)
+pub cells({above = "none", below = "none"}, d: _ -> [typography] rows) =
+    my body = fragment d
+    rows {items:[row_start above below] + body.items,}
+my text_slice(p:span, s:str) = span {font:p.font,kind:p.kind,content:s,target:p.target}
+pub row({above = "none", below = "none"}, d: _ -> [typography] phrase) =
+    my body = d(paper {site:"",})
+    my cell = span {font:current(),kind:"paragraph",content:"",target:cite "" ""}
+    my separator = span {font:current(),kind:"column-separator",content:"",target:cite "" ""}
+    my $parts = [row_start above below,cell]
+    for p in body.items:
+        if p.kind == "text":
+            my $rest = p.content
+            for index in 0..<24:
+                my (found,part,tail) = builtin::str_partition $rest " & "
+                if not found:
+                    if not ($rest == ""): &parts = $parts + [text_slice p $rest]
+                    last
+                if index == 23: builtin::abort "too many table columns"
+                if not (part == ""): &parts = $parts + [text_slice p part]
+                &parts = $parts + [separator,cell]
+                &rest = tail
+        else: &parts = $parts+[p]
+    rows {items:$parts,}
+
+// Structured paragraphs. The renderer consumes the style separately from
+// the text and keeps counters, links and source ranges on the original spans.
+pub styled_block(tag: str, body: rows) =
+    my parts = body.items.map: \p ->
+        my rule = tag == "rule" or tag == "hrule"
+        if p.kind == "paragraph" or (p.kind == "drawing" and rule): structural tag p
+        else: p
+    rows {items:parts,}
+pub frontmatter() = control "frontmatter"
+pub mainmatter() = control "mainmatter"
+pub backmatter() = control "backmatter"
+pub new_paragraph() = control "new-par"
+pub end_size n = control ("end-size " + n.show)
+pub cell() = control "cell"
+pub flow = control
+pub group_block(tag: str, d: _ -> [typography] rows) =
+    my body = fragment d
+    my begin = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("group " + tag)}
+    my finish = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "endgroup"}
+    rows {items:[begin] + body.items + [finish],}
+pub index_line(page: int, symbol: int, tail: int, d: _ -> [typography] rows) =
+    styled_block ("index " + page.show + " " + symbol.show + " " + tail.show): fragment d
+pub claim(n: int, d: _ -> [typography] rows) =
+    my body = fragment d
+    my parts = body.items.map: \h ->
+        if h.kind == "heading": span {font:h.font,kind:"caption",content:h.content + n.show,target:h.target}
+        else: h
+    styled_block "claim" (rows {items:parts,})
+my section_span tag star (h:span) =
+    my kind = if star: "section" else: h.kind
+    my target = if star: h.target
+        else if tag == "chapter": cite "chapter" h.target.name
+        else if tag == "section": cite "section" h.target.name
+        else if tag == "subsection": cite_at "section" h.target.name 2
+        else if tag == "subsubsection": cite_at "section" h.target.name 3
+        else: h.target
+    span {font:h.font,kind:kind,content:h.content,target:target}
+pub division(tag: str, d: _ -> [typography] rows) =
+    my body = fragment d
+    my star = tag == "chapter-star" or tag == "section-star" or tag == "subsection-star" or tag == "subsubsection-star" or tag == "sub-star"
+    my parts = body.items.map: \h ->
+        if not (h.kind == "division"): h
+        else: section_span tag star h
+    styled_block tag (rows {items:parts,})
+pub unlisted(name: str, d: _ -> [typography] rows) =
+    my body = fragment d
+    my parts = body.items.map: \h ->
+        if h.kind == "division": span {font:h.font,kind:"section",content:h.content,target:h.target}
+        else: h
+    styled_block ("unit-short " + name) (rows {items:parts,})
+pub marked(name: str, d: _ -> [typography] rows) = styled_block ("unit " + name): fragment d
+pub boxed_text(d: _ -> [typography] rows) = styled_block "box": fragment d
+pub first_page(d: _ -> [typography] rows) = styled_block "unit-first": fragment d
+pub quote(n: int, d: _ -> [typography] rows) = styled_block "quote": paragraph(with_size(fragment d,n),para {align:"auto",indent:0,before:6})
+pub summary_block(kind: str, d: _ -> [typography] rows) = styled_block kind: fragment d
+pub front_line(tag: str, d: _ -> [typography] rows) = styled_block tag: fragment d
+pub subtitle(d: _ -> [typography] rows) = styled_block "subtitle": fragment d
+pub with_title(d: _ -> [typography] rows) =
+    my body = fragment d
+    case body.items:
+        [p,a,h,w,k,b,q,..rest] ->
+            my title = span {font:h.font,kind:h.kind,content:"",target:h.target}
+            if h.kind == "division" and q.kind == "paragraph": rows {items:[p,a,title,b] + rest + [w,k],}
+            else: body
+        _ -> body
+pub items(style: str, left: int, sep: int, start: int, d: _ -> [typography] rows) =
+    my body = fragment d
+    my prefix = style + " " + left.show + " " + sep.show + " " + start.show
+    my parts = body.items.map: \p ->
+        if p.kind == "list-start" or p.kind == "list-item": structural ("list-next " + prefix) p
+        else: p
+    my start_group = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "list-group"}
+    rows {items:[start_group] + parts,}
+pub other_column() = rows {items:[cue "other"],}
+pub pair(spec: str, d: _ -> [typography] rows) =
+    my body = fragment d
+    rows {items:[cue ("pair " + spec)] + body.items + [cue "endpair"],}
+pub diagram_paths(paths: str, d: _ -> [typography] rows) =
+    my body = fragment d
+    rows {items:[cue ("graph " + paths)] + body.items + [cue "endgraph"],}
+pub diagram_node(spec: str, d: _ -> [typography] rows) =
+    my body = fragment d
+    rows {items:[cue ("node " + spec)] + body.items,}
+pub horizontal_rule(w: int, h: int, r: int, g: int, b: int) =
+    my bar = drawing(w,h,{fill(ink(r,g,b),rect(pt(0,0),pt(w,h)))})
+    styled_block "hrule": with_size((paper {site:"",}).render_block bar,2)
+
+pub qed() =
+    my tag name = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("line " + name)}
+    my gap = span {font:current(),kind:"glue",content:"1000 * 1 1 0 0 1 keep",target:cite "" ""}
+    my mark = span {font:current(),kind:"glue",content:"778 0 0 1 0 0 1 keep",target:cite "" ""}
+    phrase {items:[gap,tag "qed 399",mark,tag "end"],}
+
+pub assertion(family: str, name: str, key: str, d: _ -> [typography] rows) =
+    my body = fragment d
+    my face = change current() {fonts:faces(heavy=1,1),}
+    my heading = span {font:face,kind:"heading",content:name,target:cite family key}
+    my end = span {font:face,kind:"statement-end",content:"",target:cite "layout" "after-statement"}
+    case body.items:
+        [p,..rest] ->
+            if p.kind == "paragraph": rows {items:[structural "statement" p,heading] + rest + [end],}
+            else: statement family name key body
+        _ -> body
+
+// Counter scope, punctuation and spacing belong to the document style.
+// Partially applying newtheorem declares a reusable environment. Passing
+// the same series to two declarations makes them share one live counter.
+my head_gap name = span {font:current(),kind:"statement-gap",content:name,target:cite "" ""}
+my head_text s = (paper {site:"",}).render_inline s
+my head_dot() = with_family(head_text ".",faces(heavy=1,1))
+my head_flag name = span {font:standard,kind:"statement-end",content:"",target:cite "heading-option" name}
+my has_head_flag parts name =
+    my $open = true
+    my $matched = false
+    for p in parts:
+        if $open and not (p.kind == "enter" or p.kind == "leave"):
+            &matched = p.target.family == "heading-option" and p.target.name == name
+            &open = false
+    $matched
+pub theorem_note(d: _ -> [typography] phrase) =
+    my title = d(paper {site:"",})
+    phrase {items:[head_flag "theorem-note"] + (head_text " (").items + title.items + (head_text ")").items + head_dot().items + [head_gap "theorem"],}
+pub newtheorem caption series within {ref = "", title = ""} (d: _ -> [typography] rows) =
+    my prefix = if within == "section": "texsec-" else if within == "chapter": "texchap-" else if within == "unnumbered": "texstar-" else: "texdoc-"
+    my name = if within == "unnumbered": caption else: caption+" "
+    my body = fragment d
+    my face = change current() {fonts:faces(heavy=1,1),}
+    my heading = span {font:face,kind:"heading",content:name,target:cite (prefix+series) ref}
+    my extra = if title == "": [] else: (head_text (" ("+title+")")).items
+    my suffix = extra + head_dot().items + [head_gap "theorem"]
+    case body.items:
+        [p,..rest] ->
+            my parts = if has_head_flag rest "theorem-note": rest else: suffix + rest
+            if p.kind == "paragraph": rows {items:[structural "statement" p,heading] + parts + [cue "after-statement"],}
+            else: statement (prefix+series) name ref body
+        _ -> body
+
+my proof_intro(text: phrase) =
+    phrase {items:text.items + [head_gap "proof"],}
+pub proof_title(d: _ -> [typography] phrase) =
+    my title = proof_intro: with_body(d(paper {site:"",}),2)
+    phrase {items:[head_flag "proof-title"] + title.items,}
+pub newproof caption {title = caption, mark = true} (d: _ -> [typography] rows) =
+    my body = fragment d
+    my start = proof_intro: with_body(head_text(title+"."),2)
+    my first = case body.items:
+        [p,..rest] ->
+            if has_head_flag rest "proof-title": body.items
+            else if p.kind == "paragraph": [p] + start.items + rest
+            else: ((paper {site:"",}).render_block start).items + body.items
+        _ -> ((paper {site:"",}).render_block start).items + body.items
+    // A display closes the current paragraph. In vertical mode the
+    // end-of-proof box starts a line of its own at the right margin.
+    my $separate = false
+    for p in first:
+        if p.kind == "paragraph": &separate = false
+        if p.kind == "display" or p.kind == "drawing" or p.kind == "sketch" or p.kind == "graphic" or p.kind == "list-start" or p.kind == "list-item": &separate = true
+    my ending =
+        if not mark: []
+        else if $separate: [cue "qed-row"] + ((paper {site:"",}).render_block(qed())).items
+        else: qed().items
+    rows {items:[cue "proof"] + first + ending + [cue "after-proof"],}
+
+pub figure_caption(family: str, name: str, key: str, d: _ -> [typography] rows) =
+    my body = fragment d
+    my heading = span {font:current(),kind:"heading",content:name,target:cite family key}
+    case body.items:
+        [p,..rest] -> rows {items:[structural "caption" p,heading] + rest,}
+        _ -> body
+
+pub long_caption(family: str, name: str, key: str, d: _ -> [typography] rows) =
+    my body = fragment d
+    my heading = span {font:current(),kind:"heading",content:name,target:cite family key}
+    my sep = span {font:current(),kind:"text",content:": ",target:cite "layout" "long-separator"}
+    case body.items:
+        [p,..rest] -> rows {items:[structural "long-caption" p,heading,sep] + rest,}
+        _ -> body
+
+// The class owns the caption separator and the numbering family.
+my caption_for kind long {ref = "", chapter = false, english = false} (d: _ -> [typography] rows) =
+    my family = (if chapter: "texchap-" else: "texdoc-")+kind
+    my name =
+        if kind == "table": if english: "Table " else: "表"
+        else: if english: "Fig. " else: "図"
+    if long: long_caption family name ref d
+    else:
+        my body = figure_caption family name ref d
+        case body.items:
+            [p,h,..rest] -> rows {items:[p,h]+glue(900).items+rest,}
+            _ -> body
+pub figcaption = caption_for "figure" false
+pub tablecaption = caption_for "table" false
+pub longcaption = caption_for "table" true

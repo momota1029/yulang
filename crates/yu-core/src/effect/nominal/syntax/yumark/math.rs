@@ -280,7 +280,10 @@ impl Output {
                 // Split only the outer row, without revisiting any embedding.
                 if auto
                     && (matches!(left.base, Primary::Symbol(s) if relation(s).is_some())
-                        || matches!(left.base, Primary::Group("xrightarrow" | "xleftarrow", _)))
+                        || matches!(
+                            left.base,
+                            Primary::Group("xrightarrow" | "xleftarrow" | "xmapsto", _)
+                        ))
                 {
                     self.push("</mrow></mtd>");
                     self.push(RIGHT_CELL);
@@ -344,13 +347,17 @@ impl Output {
         if first.is_empty() || second.is_some_and(<[_]>::is_empty) || args.next().is_some() {
             return Err(error(n, Cause::Arity));
         }
-        if matches!(op, "xrightarrow" | "xleftarrow") {
+        if matches!(op, "xrightarrow" | "xleftarrow" | "xmapsto") {
             // Upper note first, even if both notes contain effectful holes.
             if second.is_some() {
                 self.push("<munder accentunder='false'>");
             }
             self.push("<mover accent='false'><mo stretchy='true'>");
-            self.push(if op == "xrightarrow" { "→" } else { "←" });
+            self.push(match op {
+                "xrightarrow" => "→",
+                "xmapsto" => "↦",
+                _ => "←",
+            });
             self.push("</mo>");
             self.row(n, first)?;
             self.push("</mover>");
@@ -401,28 +408,44 @@ impl Output {
             Primary::Group(op, g) => {
                 let inner = items(g);
                 match op {
-                    "scr" | "frak" | "bold" => {
+                    "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" => {
                         // Only literal letters. Never swallow an embedded computation.
-                        let [T(t)] = inner.as_slice() else {
+                        let mut letters = String::new();
+                        for item in inner {
+                            let T(t) = item else {
+                                return Err(unsupported(g));
+                            };
+                            letters.push_str(t.text());
+                        }
+                        if letters.is_empty() {
                             return Err(error(g, Cause::Arity));
-                        };
-                        let [byte] = *t.text().as_bytes() else {
-                            return Err(unsupported(g));
-                        };
-                        if op == "scr" && byte.is_ascii_uppercase() {
-                            self.push("<mi mathvariant='script'>");
-                            self.push(t.text());
-                            self.push("</mi>");
-                        } else {
-                            let glyph = crate::typeset::alphabet::styled(op, byte)
-                                .ok_or_else(|| unsupported(g))?;
-                            self.token("mi", glyph.encode_utf8(&mut [0; 4]));
+                        }
+                        if letters.len() > 1 {
+                            self.push("<mrow>")
+                        }
+                        for byte in letters.bytes() {
+                            if op == "scr" && byte.is_ascii_uppercase() {
+                                self.push("<mi mathvariant='script'>");
+                                self.push(char::from(byte).encode_utf8(&mut [0; 4]));
+                                self.push("</mi>");
+                            } else {
+                                let glyph = crate::typeset::alphabet::styled(op, byte)
+                                    .ok_or_else(|| unsupported(g))?;
+                                self.token("mi", glyph.encode_utf8(&mut [0; 4]));
+                            }
+                        }
+                        if letters.len() > 1 {
+                            self.push("</mrow>")
                         }
                     }
                     "op" | "limits" => {
                         let [T(t)] = inner.as_slice() else {
                             return Err(error(g, Cause::Arity));
                         };
+                        if op == "limits" && t.text() == "integral" {
+                            self.push("<mo form='prefix' movablelimits='true'>∫</mo>");
+                            return Ok(());
+                        }
                         let text = t
                             .text()
                             .strip_prefix('"')
@@ -437,7 +460,7 @@ impl Output {
                         self.escaped(text);
                         self.push("</mo>");
                     }
-                    "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" => {
+                    "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "xmapsto" => {
                         self.annotated(g, op, &inner)?
                     }
                     "frac" => {
@@ -532,7 +555,7 @@ impl Output {
                         self.push(mark);
                         self.push("</mo>");
                     }
-                    "" if strip && arguments(g) => self.row(g, &inner)?,
+                    "" if strip && arguments(g) && !inner.is_empty() => self.row(g, &inner)?,
                     _ => {
                         let (l, r) = match op {
                             "" => delimiters(g).ok_or_else(|| unsupported(g))?,
@@ -546,7 +569,7 @@ impl Output {
                         self.token("mo", l);
                         if matches!(op, "mat" | "bmat" | "vmat" | "Vmat" | "Bmat") {
                             self.table(g, &inner, ";", ",", None)?;
-                        } else {
+                        } else if !op.is_empty() || !inner.is_empty() {
                             self.row(g, &inner)?;
                         }
                         self.token("mo", r);
@@ -647,11 +670,11 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
         N(g) if g.kind() == K::MathGroup => Ok(Primary::Group("", g)),
         N(e) if e.kind() == K::YmInlineRef => Ok(Primary::Embed(e)),
         T(t) => match t.text() {
-            "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "op" | "limits"
-            | "sqrt" | "cancel" | "boxed" | "frac" | "abs" | "lr" | "big" | "Big" | "bigg"
-            | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "cases" | "stack"
-            | "scr" | "frak" | "bold" | "widehat" | "widetilde" | "bar" | "hat" | "tilde"
-            | "arrow" | "overline" | "underline" => {
+            "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "xmapsto" | "op"
+            | "limits" | "sqrt" | "cancel" | "boxed" | "frac" | "abs" | "lr" | "big" | "Big"
+            | "bigg" | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "cases"
+            | "stack" | "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "widehat"
+            | "widetilde" | "bar" | "hat" | "tilde" | "arrow" | "overline" | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };

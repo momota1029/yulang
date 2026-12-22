@@ -164,7 +164,10 @@ impl Page for Slide<'_> {
                     let bitmap = &deck.images[&panel.name];
                     self.pictures.push(panel.name.clone());
                     // The first relationship always points to the slide layout.
-                    object.picture(fit_image(panel, bitmap.size), self.pictures.len() + 1);
+                    object.picture(
+                        fit_image(panel, panel.origin(x, y), bitmap.size),
+                        self.pictures.len() + 1,
+                    );
                     Ok(())
                 }
                 Mark::Label(label) => object.text(

@@ -10,6 +10,8 @@ scripts! {
     AmsArticle => "mark/ams/article.yu",
     AmsMath => "mark/ams/math.yu",
     Jlreq => "mark/jlreq.yu",
+    JapaneseArticle => "mark/js.yu",
+    Printing => "mark/print.yu",
     Journal => "mark/journal.yu",
     Slides => "mark/slides.yu",
     Beamer => "mark/beamer.yu",

@@ -575,6 +575,19 @@ impl Layout {
             }
         }
     }
+    /// Available rectangle before the paper style is installed on the book.
+    pub fn picture_area(&self) -> Option<(f32, f32)> {
+        let js = self.style.as_ref()?;
+        let width = if js.columns {
+            (js.width - js.gutter) / 2.
+        } else {
+            js.width
+        };
+        Some((
+            self.pairs.last().map_or(width, |p| p.current().width),
+            js.height,
+        ))
+    }
     pub fn apply(
         mut self,
         book: Option<&mut Book>,

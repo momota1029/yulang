@@ -206,6 +206,8 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         parent.replace(super::yumark::suspend(current.finish()).into());
                     } else if kind == K::YmListItem.into() {
                         parent.replace(super::yumark::list_item(current.finish()).into());
+                    } else if kind == K::YmCodeFence.into() {
+                        parent.replace(super::yumark::code_fence(current.finish()).into());
                     } else if kind == K::YmHeading.into() {
                         parent.replace(super::yumark::heading(current.finish()).into());
                     } else if kind == K::YmMy.into() {

@@ -74,6 +74,7 @@ fn arrow(n: Element<'_>) -> Option<&'static str> {
         match n.text()? {
             "→" => return Some("xrightarrow"),
             "←" => return Some("xleftarrow"),
+            "↦" => return Some("xmapsto"),
             _ => (),
         }
     }

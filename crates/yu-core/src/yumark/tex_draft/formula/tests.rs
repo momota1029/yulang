@@ -10,7 +10,7 @@ fn translates_math_tokens_without_accidental_names() {
         (r"\arg;", r#"op("arg");"#),
         (r"\frac12=\sqrt{x}", "frac(1,2)=sqrt(x)"),
         ("{x+y}^{i+1}", "lr(x+y)^(i+1)"),
-        (r"\mathcal{TB}", "lr(𝒯 ℬ)"),
+        (r"\mathcal{TB}", "cal(TB)"),
         ("x'_i+y_1z_2", "x^′_i+y_1 z_2"),
         ("x:=y=:z: =w= :v", "x:=y=:z: =w= :v"),
         ("x<=y->z!=>w||x", "x< =y- >z! = >w| |x"),
@@ -21,7 +21,7 @@ fn translates_math_tokens_without_accidental_names() {
             r"\left(\overline{x}_{i+1}^{n}\right)",
             "(overline(x)_(i+1)^(n))",
         ),
-        (r"\mathcal{L}\colon A\to\mathbb R", "ℒ:A→ℝ"),
+        (r"\mathcal{L}\colon A\to\mathbb R", "cal(L):A→bb(R)"),
         (
             r"\sup_{i\in I}\operatorname{op}_1",
             r#"limits("sup")_(i∈I)op("op")_1"#,
@@ -57,19 +57,22 @@ fn usage_ranges_track_control_words_and_identifiers_only() {
         })
     })
     .unwrap();
-    assert_eq!(t.text, r"μ x texmF(\arg;\texmA;)+\texmA;");
+    assert_eq!(t.text, r"μ x FFn(\arg;\A;)+\A;");
     assert_eq!(t.uses.len(), 3);
     for (u, name) in t.uses.iter().zip(["F", "A", "A"]) {
         assert_eq!(u.name, name);
         assert_eq!(&s[u.start..u.end], format!("\\{name}"));
-        assert_eq!(&t.text[u.yu_start..u.yu_end], format!("texm{name}"));
+        assert_eq!(
+            &t.text[u.yu_start..u.yu_end],
+            if name == "F" { "FFn" } else { name }
+        );
     }
     let failure = translate(r"x_{\broken}", false, &mut |_| {
         Err("unsupported syntax".into())
     });
     assert_eq!(failure.unwrap_err(), "unsupported syntax");
     let overridden = translate(r"\mu", false, &mut |_| Ok(Some(super::Target::Value))).unwrap();
-    assert_eq!(overridden.text, r"\texmmu;");
+    assert_eq!(overridden.text, r"\mu;");
     assert_eq!(
         translate(r"\in", false, &mut |_| Err("cycle".into())).unwrap_err(),
         "cycle"
@@ -82,9 +85,9 @@ fn nested_arguments_are_rendered_as_math_and_not_host_expressions() {
     assert_eq!(body.text, r"lr(\arg;)^2");
     let mut lookup = |name: &str| Ok((name == "sq").then_some(super::Target::Unary));
     let call = translate(r"x\sq{\sq{f(a,b)}}", false, &mut lookup).unwrap();
-    assert_eq!(call.text, "x texmsq(texmsq(f(a,b)))");
+    assert_eq!(call.text, "x sq(sq(f(a,b)))");
     let pair = translate(r"\sq{x,y}", false, &mut lookup).unwrap();
-    assert_eq!(pair.text, r#"texmsq(x","y)"#);
+    assert_eq!(pair.text, r#"sq(x","y)"#);
     for invalid in [r"\sq{x,y", r"\sq{x", r"\sq()", r#"\sq{"x"}"#, r"\sq{#1}"] {
         assert!(translate(invalid, false, &mut lookup).is_err());
     }
@@ -213,11 +216,8 @@ fn thin_space_and_paired_norms_keep_scripts_and_delimiter_sizes() {
 fn alphabets_require_literal_letters_or_one_known_greek_symbol() {
     for (tex, expected) in [
         (r"\mathfrak{g}\mathbf{X}_i", "frak(g)bold(X)_i"),
-        (
-            r"\mathbf{a2}+\mathscr{AB}",
-            "lr(bold(a)bold(2))+lr(scr(A)scr(B))",
-        ),
-        (r"\mathsf{Az9}", "lr(𝖠 𝗓 𝟫)"),
+        (r"\mathbf{a2}+\mathscr{AB}", "bold(a2)+scr(AB)"),
+        (r"\mathsf{Az9}", "sans(Az9)"),
         (r"\boldsymbol{\alpha}+\boldsymbol\Gamma", "𝜶+𝜞"),
         (r"\boldsymbol{\epsilon}+\boldsymbol{\varphi}", "𝝐+𝝋"),
         (r"\boldsymbol{Az0}", "lr(𝑨 𝒛 𝟎)"),
@@ -262,7 +262,7 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
             r"\begin{matrix}\begin{pmatrix}a\\b\end{pmatrix}&c\end{matrix}",
             "matrix(mat(a; b),c)",
         ),
-        (r"\vec v\rightsquigarrow\mathtt{X}", "arrow(v)⇝𝚇"),
+        (r"\vec v\rightsquigarrow\mathtt{X}", "arrow(v)⇝mono(X)"),
     ] {
         assert_eq!(simple(tex).as_deref(), Ok(expected), "{tex}");
     }

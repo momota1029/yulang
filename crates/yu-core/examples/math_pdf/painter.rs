@@ -54,7 +54,7 @@ impl Painter<'_> {
                 let Some(bitmap) = self.images.and_then(|m| m.get(&panel.name)) else {
                     return false;
                 };
-                let [x, y, width, height] = fit_image(panel, bitmap.size());
+                let [x, y, width, height] = fit_image(panel, panel.origin(x, y), bitmap.size());
                 let Some(size) = Size::from_wh(width as f32, height as f32) else {
                     return false;
                 };
@@ -125,13 +125,17 @@ impl Painter<'_> {
 // A slide image occupies the entire placement in absolute PDF points.
 // The tiny display used to anchor its step supplies neither origin nor size.
 #[cfg(not(target_family = "wasm"))]
-pub(super) fn fit_image(panel: &super::scene::Image, (width, height): (u32, u32)) -> [f64; 4] {
+pub(super) fn fit_image(
+    panel: &super::scene::Image,
+    (x, y): (f32, f32),
+    (width, height): (u32, u32),
+) -> [f64; 4] {
     let (w, h) = (f64::from(panel.width), f64::from(panel.height));
     let ratio = (w / f64::from(width)).min(h / f64::from(height));
     let (dw, dh) = (f64::from(width) * ratio, f64::from(height) * ratio);
     [
-        f64::from(panel.x) + (w - dw) / 2.,
-        f64::from(panel.y) + (h - dh) / 2.,
+        f64::from(x) + (w - dw) / 2.,
+        f64::from(y) + (h - dh) / 2.,
         dw,
         dh,
     ]

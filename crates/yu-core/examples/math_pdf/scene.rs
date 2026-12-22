@@ -1,5 +1,6 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
 mod article;
+pub(super) mod graphic;
 pub(super) mod language;
 pub(super) mod list;
 mod paper;
@@ -33,14 +34,25 @@ struct Placement {
     y: i32,
 }
 
-// Raster images occupy a whole placed rectangle. Only native output
-// resolves these names against the entry manuscript's directory.
+// A slide image belongs to a placed panel. An article figure takes its
+// position from the paragraph that owns it, after pagination.
 pub struct Image {
     pub name: String,
+    panel: Option<usize>,
     pub x: u32,
     pub y: u32,
     pub width: u32,
     pub height: u32,
+}
+
+impl Image {
+    pub fn origin(&self, x: f32, y: f32) -> (f32, f32) {
+        if self.panel.is_some() {
+            (self.x as f32, self.y as f32)
+        } else {
+            (x, y)
+        }
+    }
 }
 
 pub fn valid_image_name(name: &str) -> bool {
@@ -58,7 +70,7 @@ pub fn valid_image_name(name: &str) -> bool {
 
 enum Item {
     Blank,
-    Image(usize, Box<Image>),
+    Image(Box<Image>),
     Sketch(super::panels::Sketch),
     Drawing {
         up: u32,
@@ -121,7 +133,7 @@ impl Scene {
     #[allow(dead_code)] // Native publication only.
     pub fn images(&self) -> impl Iterator<Item = &Image> {
         self.nodes.iter().filter_map(|node| match &node.item {
-            Item::Image(_, image) => Some(image.as_ref()),
+            Item::Image(image) => Some(image.as_ref()),
             _ => None,
         })
     }
@@ -129,8 +141,8 @@ impl Scene {
     #[allow(dead_code)] // Interactive preview only.
     pub fn move_image(&mut self, panel: usize, x: u32, y: u32) {
         for node in &mut self.nodes {
-            if let Item::Image(id, image) = &mut node.item
-                && *id == panel
+            if let Item::Image(image) = &mut node.item
+                && image.panel == Some(panel)
             {
                 image.x = x;
                 image.y = y;
@@ -245,6 +257,10 @@ impl Scene {
             } else if let Some(spec) = line.strip_prefix("enter ") {
                 if let Some((source, origins)) = &mut mapping {
                     origins.enter(spec, source).map_err(|e| fail(&e))?;
+                }
+            } else if line == "column-separator" {
+                if let Some((source, origins)) = &mut mapping {
+                    origins.column_separator(source).map_err(|e| fail(&e))?;
                 }
             } else if line == "leave" {
                 if let Some((_, origins)) = &mut mapping {
@@ -474,6 +490,38 @@ impl Scene {
                 // Already indexed, including forward references.
             } else if let Some(label) = line.strip_prefix("tag ") {
                 tag = Some(label.to_owned());
+            } else if let Some(spec) = line.strip_prefix("graphic ") {
+                let area = layout
+                    .picture_area()
+                    .or_else(|| {
+                        scene.book.as_ref().map(|book| {
+                            let (_, width, bottom) = book.preview_area();
+                            (width, bottom - book.settings.margin_y)
+                        })
+                    })
+                    .unwrap_or((420., 650.));
+                let image = graphic::Graphic::parse(spec)
+                    .and_then(|g| g.fit(area))
+                    .map_err(fail)?;
+                let object = Object {
+                    id: scene.nodes.len(),
+                    width: image.width * 1000,
+                    up: image.height * 1000,
+                    down: 0,
+                };
+                scene.nodes.push(Node {
+                    leaves: 1,
+                    item: Item::Image(Box::new(image)),
+                });
+                scene.charge(object.id, limit).map_err(fail)?;
+                let mut p = Paragraph::styled_display(object, Some(1.));
+                p.block = block;
+                if auto {
+                    p.block.align = Alignment::Center;
+                }
+                layout.picture(paragraphs.len());
+                paragraphs.push(p);
+                open = false;
             } else if let Some(name) = line.strip_prefix("slide-image ") {
                 if !valid_image_name(name) {
                     return Err(fail("expected a sibling PNG or JPEG filename"));
@@ -481,6 +529,7 @@ impl Scene {
                 let panel = slides.image(paragraphs.len()).map_err(fail)?;
                 let image = Image {
                     name: name.into(),
+                    panel: Some(panel.id),
                     x: panel.x,
                     y: panel.y,
                     width: panel.width,
@@ -496,7 +545,7 @@ impl Scene {
                 };
                 scene.nodes.push(Node {
                     leaves: 1,
-                    item: Item::Image(panel.id, Box::new(image)),
+                    item: Item::Image(Box::new(image)),
                 });
                 scene.charge(object.id, limit).map_err(fail)?;
                 paragraphs.push(Paragraph::styled_display(object, Some(1.)));
@@ -1137,7 +1186,14 @@ impl Scene {
                 Item::Blank => {}
                 Item::Paint(child, color) => stack.push((child, x, y, Some(color))),
                 Item::Leaf(mark) => draw(x as f64, y as f64, mark, ink),
-                Item::Image(_, ref image) => draw(0., 0., Mark::Image(image), None),
+                Item::Image(ref image) => {
+                    let up = if image.panel.is_none() {
+                        image.height * 1000
+                    } else {
+                        0
+                    };
+                    draw(x as f64, y as f64 - f64::from(up), Mark::Image(image), None)
+                }
                 Item::Drawing { up, ref parts } => {
                     let x = x as f64;
                     let top = (y - i64::from(up)) as f64;

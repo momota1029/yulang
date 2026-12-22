@@ -2647,6 +2647,23 @@ where
                         self.quoted_list(limit, outer_close);
                         continue;
                     }
+                    if self.executable && matches!(kind, ChunkKind::RawFence) {
+                        let line = physical_line(rest, self.position);
+                        let info = &self.source[start + 3..line.content_end];
+                        // A manuscript may print a listing as data. Keep the
+                        // Yulang cell spelling out of this path, even when
+                        // the cell is empty or has additional options.
+                        if !is_yulang_fence_info(info)
+                            && (outer_close.is_none()
+                                || info.split_ascii_whitespace().next() == Some("listing"))
+                        {
+                            if self.position < start {
+                                self.emit_token(SyntaxKind::Whitespace, self.position..start);
+                            }
+                            self.parse_fence(line, false);
+                            continue;
+                        }
+                    }
                     self.sink.enter(SyntaxKind::Error);
                     // Even an unsupported block owns its fenced body. A
                     // brace in the raw bytes cannot close the quotation.

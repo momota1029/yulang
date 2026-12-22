@@ -23,7 +23,7 @@ pub const SYMBOLS: &str = concat!(
     // in the unexpanded markup used to build the PDF font tables.
     "§ıȷΑϰ•ℏ℘ℵ↖↗↘↙↛↞↠↩↪↼↽⇀⇁⇄⇆⇌⇜∄∋∐∠∡∤∦∭∮∴∵≀≍≒≪≫≰≱≲≳",
     "≇≁≄≉≮≯⋠⋡⊀⊁⊈⊉⊊⊋⊎⊑⊒⊓⊔⊖⊘⊢⊨⊩⊬⊲⊳⊴⊵⋀⋁⋆⋉⋐⋑▪▷◁◊✓⟷⨀⨁⨂⨄⨌⩽⩾𝜜\\",
-    "⨆⇝⇓⇑⇕↕▲▼◀▶⊄⊅↓△↑⟼⟹⟸⋊⊙⋄⊣&⌞⌟⌜⌝≍",
+    "⨆⇝⇓⇑⇕↕▲▼◀▶⊄⊅↓△↑⟼⟹⟸⋊⊙⋄⊣&⌞⌟⌜⌝≍ℶℷℸ↾↿⇂⇃⊛⨿≐",
     "𝔄𝔅ℭ𝔇𝔈𝔉𝔊ℌℑ𝔍𝔎𝔏𝔐𝔑𝔒𝔓𝔔ℜ𝔖𝔗𝔘𝔙𝔚𝔛𝔜ℨ",
     "𝔞𝔟𝔠𝔡𝔢𝔣𝔤𝔥𝔦𝔧𝔨𝔩𝔪𝔫𝔬𝔭𝔮𝔯𝔰𝔱𝔲𝔳𝔴𝔵𝔶𝔷",
     "𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙𝐚𝐛𝐜𝐝𝐞𝐟𝐠𝐡𝐢𝐣𝐤𝐥𝐦𝐧𝐨𝐩𝐪𝐫𝐬𝐭𝐮𝐯𝐰𝐱𝐲𝐳",
@@ -335,8 +335,8 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
         let horizontal =
             i32::try_from(fraction.len() + extra.len()).map_err(|_| "large MATH table")?;
         let base = extra.len();
-        extra.resize(base + 6, 0);
-        for (k, ch) in ['⏞', '⏟', '→', '←', '\u{302}', '\u{303}']
+        extra.resize(base + 7, 0);
+        for (k, ch) in ['⏞', '⏟', '→', '←', '\u{302}', '\u{303}', '↦']
             .into_iter()
             .enumerate()
         {

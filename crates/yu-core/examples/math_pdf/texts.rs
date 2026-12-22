@@ -52,7 +52,7 @@ impl Texts {
         source: &str,
     ) -> Self {
         let slides = args.first().is_some_and(|mode| mode == "--flow") && slide_math(source);
-        if !slides && (strings.is_empty() || !source.contains("js-v1 class=")) {
+        if !slides && (strings.is_empty() || !japanese_article(source)) {
             return Self::prepare(faces.iter().map(AsRef::as_ref), args, strings);
         }
         let scale = japanese_scale(source).unwrap_or(1000);
@@ -81,14 +81,14 @@ impl Texts {
                 ("rm12".to_owned(), 12),
             ]);
         }
-        if source.contains(r"\tex_italic[")
+        if (source.contains(r"\tex_italic[") || source.contains(r"\textit["))
             && let Some(start) = extended.italic
         {
             for (i, size) in [7, 8, 9, 10, 12].into_iter().enumerate() {
                 slots.push((format!("ti{size}"), start + i));
             }
         }
-        if source.contains(r"\tex_sans[") {
+        if source.contains(r"\tex_sans[") || source.contains(r"\sans_serif[") {
             slots.extend([("ss9".to_owned(), 9), ("ss10".to_owned(), 10)]);
         }
         if slides
@@ -194,7 +194,14 @@ fn japanese(c: char) -> bool {
 
 // The generated js-v1 header contains physical em and zw lengths.
 // bxjsclasses may override the usual 0.92469 Japanese scale.
+pub(super) fn japanese_article(source: &str) -> bool {
+    source.contains("js-v1 class=") || source.contains("use std::mark::js::")
+}
+
 fn japanese_scale(source: &str) -> Option<u16> {
+    if source.contains("use std::mark::js::") {
+        return Some(925);
+    }
     let (_, layout) = source.split_once("js-v1 class=")?;
     let length = |prefix: &str| {
         layout

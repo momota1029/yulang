@@ -187,6 +187,20 @@ impl Origins {
         self.stack.last().map(|s| s.span.clone())
     }
 
+    /// A tabular row is an inline document, so one literal can span
+    /// multiple cells. Account for the delimiter outside both text runs.
+    pub fn column_separator(&mut self, source: &str) -> Result<(), String> {
+        if let Some(last) = self.stack.last_mut().filter(|s| self.collect && s.literal) {
+            let source = last.file.as_ref().map_or(source, SourceFile::text);
+            let input = &source[last.span.start + last.consumed..last.span.end];
+            if !input.starts_with(" & ") {
+                return Err(format!("expected column separator at {:?}", last.span));
+            }
+            last.consumed += " & ".len();
+        }
+        Ok(())
+    }
+
     pub fn leave(&mut self) -> Result<(), String> {
         let last = self.stack.pop().ok_or("unmatched end of source range")?;
         if self.collect && last.literal && last.consumed != last.span.len() {

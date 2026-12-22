@@ -235,6 +235,47 @@ PostfixCall   := '[' InlineDocument ']:' Identifier
 `NameArgument`は行頭でも行内でも同じく、コロンの直後に識別子を要求する。
 `PostfixCall`の右側の角括弧を閉じ忘れた場合はその行で回復する。
 
+### 和文原稿と定理
+
+`std::mark::js` の文書関数は、用紙・文字サイズ・余白の指定を原稿全体に適用する。
+`newtheorem` の引数は表示名、カウンタ名、番号を振り直す単位の順に渡す。
+カウンタ名をそろえた宣言は連番になる。`newproof` は本文末に証明終了記号を置く。
+数式を含む無番号の節には `\section_title[題名]` を使える。
+
+```yu
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+my lemma = newtheorem("補題", "results", "section")
+my proof = newproof "証明"
+ltjsarticle(size=11, margin=23, manuscript::get())
+
+...
+
+# 実数の性質
+
+\lemma(ref="square"){任意の $ x ∈ bb(R) $ に対して $ x^2 ≥ 0 $ となる。}
+
+\proof{二乗は常に非負である。}
+```
+
+`\graphic(width=80, "chart.png")` は同じディレクトリの PNG または JPEG を
+現在の段幅の 80% 以内で配置する。`points` と `height` は PDF ポイントで指定する。
+縦横比を保ち、キャプションは `\figcaption(ref="chart"){図の説明}` と書く。
+
+実行用文書では、情報文字列の先頭が `listing` のフェンスをコードとして組む。
+本文のドル記号やバックスラッシュはそのまま印字する。`first=12` を指定すると
+12 行目から行番号を付ける。
+
+````text
+```listing python first=12
+price = "$7"
+```
+````
+
 ### 数式とコメント
 
 実行用の別行式では、開始行を次の形にすると導出全体が一つの参照対象になる。
@@ -264,7 +305,7 @@ Multline は GroupedDisplayStart に続く式全体として書く。
 
 ```text
 Brace        := ('underbrace' | 'overbrace') '(' Cell (',' 'text' '=' Cell)? ')'
-LongArrow    := ('xrightarrow' | 'xleftarrow') '(' Cell (',' Cell)? ')'
+LongArrow    := ('xrightarrow' | 'xleftarrow' | 'xmapsto') '(' Cell (',' Cell)? ')'
 NamedOp      := ('op' | 'limits') '(' MathString ')'
 SubequationStart := Indent '$$::' Identifier? Horizontal* Newline
 ```

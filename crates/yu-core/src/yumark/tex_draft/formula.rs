@@ -19,17 +19,19 @@ pub(super) struct Translation {
     pub needs_single_token: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Target {
     Highlight,
     Value,
     Unary,
     Inner([usize; 2]),
+    Alphabet([usize; 2], String),
 }
 
 #[derive(Debug)]
 pub(super) struct Usage {
     pub inner: Option<[usize; 2]>,
+    pub alphabet: Option<[usize; 2]>,
     pub name: String,
     pub start: usize,
     pub end: usize,
@@ -162,9 +164,16 @@ impl<'s> Formula<'s, '_> {
                 End::Array => self.consume(r"\\") || self.consume(r"\end{array}"),
             };
             if done {
-                return (self.out.text.len() > start)
-                    .then_some(())
-                    .ok_or_else(|| UNSUPPORTED.into());
+                return (self.out.text.len() > start
+                    || matches!(
+                        end,
+                        End::Fence {
+                            close: ")" | "]",
+                            ..
+                        }
+                    ))
+                .then_some(())
+                .ok_or_else(|| UNSUPPORTED.into());
             }
             if end == End::Aligned && self.consume("&") {
                 self.alignment_point(start)?;
@@ -292,13 +301,15 @@ impl<'s> Formula<'s, '_> {
         if n == 0 {
             let c = s.chars().next().ok_or("incomplete control symbol")?;
             self.at += c.len_utf8();
-            if matches!(c, '{' | '|' | ',' | '#') && (self.lookup)(&s[..1])?.is_some() {
+            if matches!(c, '{' | '|' | ',' | '#' | '&' | '_' | '$')
+                && (self.lookup)(&s[..1])?.is_some()
+            {
                 return Err(format!("unsupported macro: \\{c}"));
             }
             match c {
                 '{' | '|' if !single => return self.fence(&self.s[start..self.at], None, depth),
                 ',' => self.emit("thin"),
-                '#' => self.emit("\"#\""),
+                '#' | '&' | '_' | '$' => self.emit(&format!(r#""{c}""#)),
                 ' ' | '\n' => self.emit("\" \""),
                 '\r' if self.consume("\n") => self.emit("\" \""),
                 _ => return Err(format!("unsupported control symbol: \\{c}")),
@@ -309,10 +320,25 @@ impl<'s> Formula<'s, '_> {
         self.at += n;
         let command = &self.s[start..self.at];
         if let Some(target) = (self.lookup)(name)? {
+            if let Target::Alphabet(span, atom) = target {
+                self.emit(&atom);
+                let yu_end = self.out.text.len();
+                self.out.uses.push(Usage {
+                    name: name.into(),
+                    start,
+                    end: self.at,
+                    yu_start: yu_end - atom.len(),
+                    yu_end,
+                    inner: None,
+                    alphabet: Some(span),
+                });
+                return Ok(());
+            }
             let (callee, arity, inner) = match target {
-                Target::Value => (format!("texm{name}"), 0, None),
-                Target::Unary | Target::Highlight => (format!("texm{name}"), 1, None),
+                Target::Value => (super::macro_name(name, 0), 0, None),
+                Target::Unary | Target::Highlight => (super::macro_name(name, 1), 1, None),
                 Target::Inner(span) => ("inner".into(), 2, Some(span)),
+                Target::Alphabet(..) => unreachable!(),
             };
             if single && arity != 0 {
                 return Err(format!("invalid argument: {command}"));
@@ -332,6 +358,7 @@ impl<'s> Formula<'s, '_> {
                 yu_start: yu_end - callee.len(),
                 yu_end,
                 inner,
+                alphabet: None,
             });
             if arity == 0 {
                 self.emit(";");
@@ -375,7 +402,7 @@ impl<'s> Formula<'s, '_> {
             "lvert" | "lVert" | "langle" | "lfloor" | "lceil" => {
                 self.fence(command, None, depth)?
             }
-            "xrightarrow" | "xleftarrow" | "underbrace" | "overbrace" => {
+            "xrightarrow" | "xleftarrow" | "xmapsto" | "underbrace" | "overbrace" => {
                 self.annotation(name, depth)?
             }
             "left" | "big" | "Big" | "bigg" | "Bigg" | "bigl" | "Bigl" | "biggl" | "Biggl" => {

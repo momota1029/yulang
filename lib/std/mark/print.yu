@@ -1,0 +1,75 @@
+use std::mark::typeset::*
+use std::mark::format::*
+
+// Inline arguments remain editable runs, including formulas and hyperlinks.
+pub in_text(d: _ -> [typography] phrase) = d(paper {site:"",})
+pub size(n: int, d: _ -> [typography] phrase) = with_size(in_text d, n)
+pub tiny = size 6
+pub scriptsize = size 7
+pub footnotesize = size 8
+pub small = size 9
+pub normalsize = size 10
+pub large = size 12
+pub Large = size 14
+pub LARGE = size 17
+pub huge = size 20
+pub Huge = size 22
+pub HUGE = size 30
+pub strong(d: _ -> [typography] phrase) = with_family(in_text d, faces(heavy=1,1))
+pub textit(d: _ -> [typography] phrase) = with_body(in_text d, 2)
+pub sans_serif(d: _ -> [typography] phrase) = with_body(in_text d, 10)
+pub textcolor(r:int,g:int,b:int,d: _ -> [typography] phrase) = color(in_text d,rgb {red:r, green:g, blue:b})
+pub literal(s: str) = (paper {site:"",}).render_inline s
+pub chars = literal
+// A figure in the text follows the current column. The natural aspect
+// ratio comes from the sibling file, including after an image is replaced.
+pub graphic({width=100.0, points=0.0, height=0.0}, name: str) =
+    my spec = width.show+" "+points.show+" "+height.show+" 0 0 "+name
+    rows {items:[span {font:current(),kind:"graphic",content:spec,target:cite "" ""}],}
+pub code({size=9},s: str) = with_size(literal s,size)
+// Fences are inert text, including embedded dollars and control words.
+// The optional first= number is the line number in the original listing.
+pub code_block(info: str, source: str) =
+    my (_,_,number) = builtin::str_partition info "first="
+    my (numbered,first) = builtin::str_decimal number
+    my lines = builtin::str_split source "\n"
+    my last_line = builtin::length lines
+    my $row = 0
+    my $items: list span = []
+    for line in lines:
+        my label = if numbered: (first+$row).show+"   " else: ""
+        &row = $row+1
+        if not ($row == last_line and line == ""):
+            my printed = if line == "": " " else: line
+            my runs = (paper {site:"",}).render_block(code(size=8,label+printed))
+            &items = $items+runs.items
+    rows {items:$items,}
+pub fit(n: int, d: _ -> [typography] rows) = with_size(fragment d,n)
+pub quad() = glue(1000)
+pub center(d: _ -> [typography] rows) =
+    my body = paragraph(fragment d,para {align:"center",indent:0,before:6})
+    my parts = body.items.map: \p ->
+        if p.kind == "paragraph" and not (p.target.family == "layout"):
+            span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" "center"}
+        else: p
+    rows {items:parts,}
+pub missing(kind: str, key: str) =
+    my shown = if kind == "eqref": "(??)" else: "??"
+    phrase {items:[span {font:current(),kind:"text",content:shown,target:cite ("tex-missing-" + kind) key}],}
+pub page_ref name = page_slot "8888" name
+pub anchor(key: str) = phrase {items:[span {font:standard,kind:"caption",content:"",target:cite "texpoint" ("point-" + key)}],}
+pub anchor_page(key: str) = page_slot "8" ("point-" + key)
+pub nocite(names: str) = phrase {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("nocite " + names)}],}
+pub appendix(level: str) = rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "tex-appendix" level}],}
+pub number_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-number" ""}],}
+pub paren_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-paren" ""}],}
+
+// Inline references to author-ordered, manually labelled bibliography entries.
+pub bibitem(key: str, label: str) =
+    my font = current()
+    my mark = span {font:font,kind:"caption",content:label,target:cite "tex-bib" ("bib-"+key)}
+    phrase {items:(literal "[").items+[mark]+(literal "] ").items,}
+pub bibref(key: str) = phrase {items:[span {font:current(),kind:"ref",content:"",target:cite "tex-bib" ("bib-"+key)}],}
+my brackets(text: phrase) = phrase {items:(literal "[").items+text.items+(literal "]").items,}
+pub citation(key: str) = brackets(bibref key)
+pub citations(d: _ -> [typography] phrase) = brackets(in_text d)
