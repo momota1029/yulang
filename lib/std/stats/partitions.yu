@@ -5,7 +5,7 @@ use std::stats::distance::{*, points}
 use std::stats::multivariate::{*, matrix_dimensions}
 use std::stats::numeric::*
 
-my encode(labels: list int) =
+our encode(labels: list int) =
     my n = builtin::length labels
     if n < 1: builtin::abort "stats: empty partition"
     my size = 2*n+1

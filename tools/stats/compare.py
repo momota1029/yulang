@@ -55,6 +55,7 @@ from check_model_tests import break_tests, statsmodels_model_tests
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_normality import log_gaussian, normality, normality_grid
 from check_origin import r_origin, regression_origin
+from check_panel import linearmodels_panel, panel_indicators, statsmodels_panel
 from check_plot_data import distribution_graphics, r_bandwidth
 from check_power import noncentral, noncentral_grid, planning
 from check_prediction import conformal, inspection, regression_pipeline
@@ -118,12 +119,14 @@ def main():
     regression_origin(suite)
     unit_root_checks(suite)
     break_tests(suite)
+    panel_indicators(suite)
     if args.r:
         r_bandwidth(suite)
         r_splines(suite)
         r_origin(suite)
     if args.linearmodels:
         linearmodels_iv(suite)
+        linearmodels_panel(suite)
     if args.arviz:
         arviz_diagnostics(suite)
     repeated(suite, args.r)
@@ -180,6 +183,7 @@ def main():
         statsmodels_anova(suite)
         statsmodels_unit_roots(suite)
         statsmodels_model_tests(suite)
+        statsmodels_panel(suite)
         hotelling(suite)
     diagnostics(suite, args.r, args.statsmodels)
     reports(suite, args.r)

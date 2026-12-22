@@ -1,0 +1,330 @@
+// Fixed effects by projection, for a complete or unbalanced panel.
+// IDs are integers. Their ordering and numeric distances carry no meaning.
+use std::stats::{*, accumulate}
+use std::stats::diagnostics::*
+use std::stats::dist::*
+use std::stats::estimates::*
+use std::stats::fitting::*
+use std::stats::matrix::{*, inner}
+use std::stats::metrics::*
+use std::stats::model::{*, transposed_solve}
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+use std::stats::origin::*
+use std::stats::partitions::{*, encode}
+
+my empty: list (list float) = []
+my zeros n = (0..<n).fold []: \a _ -> a+[0.0]
+my constant xs = xs.map: \_ -> 0
+my max_abs xs = maximum: xs.map magnitude
+
+pub factor_ids(labels: list int) =
+    my g = encode labels
+    my levels = g.first.map: \i -> labels[i]
+    {levels:levels, codes:g.codes, sizes:g.class_sizes, first:g.first}
+
+pub match_ids(reference: list int, queries: list int) =
+    my n = builtin::length reference
+    if builtin::length queries == 0: []
+    else:
+        my all = encode: reference+queries
+        my at out i =
+            my j = all.first[all.codes[n+i]]
+            out+[if j < n: j else: -1]
+        (0..<builtin::length queries).fold [] at
+
+// A forest of observed entity-period pairs determines the absorbed
+// rank. Only pairings inside the same component can be predicted.
+my representative(parents: list int, i: int) =
+    my $j = i
+    for _ in 0..<builtin::length parents:
+        if parents[$j] == $j: last
+        &j = parents[$j]
+    $j
+
+my layout(ids: list int, periods: list int) =
+    my n = same_length ids periods
+    my units = factor_ids ids
+    my times = factor_ids periods
+    my a = builtin::length units.levels
+    my b = builtin::length times.levels
+    my $parents = (0..<(a+b)).fold []: \q j -> q+[j]
+    my $sizes = $parents.map: \_ -> 1
+    my $rank = 0
+    for i in 0..<n:
+        my u = representative $parents units.codes[i]
+        my t = representative $parents (a+times.codes[i])
+        if u == t: next
+        my (small,big) = if $sizes[u] > $sizes[t]: (t,u) else: (u,t)
+        &parents[small] = big
+        &sizes[big] = $sizes[big]+$sizes[small]
+        &rank = $rank+1
+    my parents = $parents
+    my nodes = (0..<(a+b)).fold []: \q j -> q+[representative parents j]
+    {n:n, units:units, times:times, a:a, b:b, nodes:nodes, rank:$rank}
+
+my totals groups (xs: list float) =
+    my n = same_length groups.codes xs
+    my k = builtin::length groups.sizes
+    my $s = zeros k
+    my $c = zeros k
+    for i in 0..<n:
+        my j = groups.codes[i]
+        my (v,w) = accumulate ($s[j],$c[j]) xs[i]
+        &s[j] = v
+        &c[j] = w
+    (0..<k).fold []: \out j -> out+[$s[j]+$c[j]]
+
+my means groups xs =
+    my sums = totals groups xs
+    (0..<builtin::length sums).fold []: \a i -> a+[sums[i]/groups.sizes[i]]
+
+my remove_means groups xs =
+    my avg = means groups xs
+    (0..<builtin::length xs).fold []: \a i -> a+[xs[i]-avg[groups.codes[i]]]
+
+my add_scaled (x: list float) scale (y: list float) =
+    (0..<builtin::length x).fold []: \a i -> a+[x[i]+scale*y[i]]
+
+my weighted_dot(counts: list int, u: list float, v: list float) =
+    my terms = (0..<builtin::length u).fold []: \a i -> a+[counts[i]*u[i]*v[i]]
+    sum terms
+
+// Let A and B denote entity and period indicators, M the projection
+// removing A. Solve B'MB t = B'M y with conjugate gradients, using
+// diag(B'B) as preconditioner. No n-by-n or dummy matrix is formed.
+my solve_times data values =
+    my b = data.b
+    my x = remove_means data.units values
+    my rhs = means data.times x
+    my times = data.times.codes
+    my dot_product = weighted_dot data.times.sizes
+    my apply v = means data.times: remove_means data.units: times.map (\i -> v[i])
+    my $t = zeros b
+    my $err = rhs
+    my $dir = rhs
+    my $rr = dot_product rhs rhs
+    my tolerance = 1.0e-26*data.n
+    for _ in 0..<(4*b+24):
+        if not ($rr > tolerance): last
+        my image = apply $dir
+        my step = $rr/positive(dot_product $dir image)
+        &t = add_scaled $t step $dir
+        &err = add_scaled $err (-step) image
+        my norm = dot_product $err $err
+        &dir = add_scaled $err (norm/$rr) $dir
+        &rr = norm
+    if $rr > tolerance: builtin::abort "stats: panel projection did not converge"
+    $t
+
+// The weighted sum of period effects in each connected component is
+// zero. The shift introduced here belongs to the entity effects.
+my project data (xs: list float) =
+    my n = same_length data.units.codes xs
+    check_values xs
+    // Translate each entity independently, before global scaling. A
+    // common large shift must not conceal small within-entity changes.
+    my initial = data.units.first.map: \i -> xs[i]
+    my centered = (0..<n).fold []: \a i -> a+[xs[i]-initial[data.units.codes[i]]]
+    my top = max_abs centered
+    my scale = if top == 0.0: 1.0 else: top
+    my x = centered.map: \v -> v/scale
+    my times = if data.b == 1: [0.0] else: solve_times data x
+    my net = (0..<n).fold []: \a i -> a+[x[i]-times[data.times.codes[i]]]
+    my units = means data.units net
+    my value a i = a+[net[i]-units[data.units.codes[i]]]
+    my z = (0..<n).fold [] value
+    if max_abs(means data.times z) > 2.0e-11*root(1.0*n):
+        builtin::abort "stats: inaccurate panel projection"
+    my result = z.map: \v -> scale*v
+    my u = (0..<data.a).fold []: \a j -> a+[initial[j]+scale*units[j]]
+    my t = times.map: \v -> scale*v
+    check_values result
+    check_values u
+    check_values t
+    {values:result, units:u, times:t, magnitude:max_abs z}
+
+pub demean ids xs = (project (layout ids (constant ids)) xs).values
+pub two_way_demean ids periods xs = (project (layout ids periods) xs).values
+
+my columns fit data rows =
+    my transform col =
+        my projected = project data col
+        if fit and not (projected.magnitude > 1.0e-11):
+            builtin::abort "stats: predictor absorbed by fixed effects"
+        projected.values
+    transpose: (transpose rows).map transform
+
+pub within_rows ids rows = columns false (layout ids (constant ids)) rows
+pub two_way_within ids periods rows = columns false (layout ids periods) rows
+
+pub struct panel_model {
+    n:int, df:int, absorbed:int, two_way:bool, coefficients:list float, stderr:list float, sigma:float,
+    r:list (list float), scale:list float, design:list (list float), within_response:list float,
+    observed:list float, fitted:list float, residuals:list float,
+    entities:list int, periods:list int, entity_effects:list float, time_effects:list float,
+    components:list int, anchors:list (list float), anchored_effects:list float
+} with:
+    impl CoefficientModel:
+        pub m.coefficient_count = builtin::length m.coefficients
+        pub m.coefficient_value j = m.coefficients[j]
+        pub m.coefficient_error j = m.stderr[j]
+    impl FittedValues:
+        pub m.fitted_count = m.n
+        pub m.observed_value i = m.observed[i]
+        pub m.fitted_value i = m.fitted[i]
+    impl LikelihoodFit:
+        pub m.sample_count = m.n
+        pub m.parameter_count = m.n-m.df+1
+        pub m.maximized_loglik =
+            my log_var = 2.0*ln(positive m.sigma)+ln(1.0*m.df/m.n)
+            -0.5*m.n*(2.8378770664093453+log_var)
+    pub m.predict_fixed ids rows = predict_fixed ids m rows
+    pub m.predict_panel ids periods rows = predict_panel ids periods m rows
+    pub m.vcov = panel_vcov m
+    pub m.hc0 = panel_hc0 m
+    pub m.hc1 = panel_hc1 m
+    pub m.cluster ids = panel_cluster ids m
+    pub m.two_way_cluster first second = panel_two_way_cluster first second m
+    pub m.table level = student_table level (1.0*m.df) m
+    pub m.cluster_table level ids = panel_cluster_table level ids m
+    pub m.two_way_table level first second = panel_two_way_table level first second m
+    pub m.poolability rows = poolability_test m rows
+    pub m.summary =
+        my within = positive: rms m.within_response
+        {n:m.n, df:m.df, coefficients:m.coefficients, stderr:m.stderr,
+         sigma:m.sigma, absorbed:m.absorbed, within_r_squared:1.0-square(rms(m.residuals)/within)}
+
+my fit_panel two_way ids periods rows y =
+    my (n,p) = matrix_dimensions rows
+    my count = same_length ids y
+    my checked = same_length rows y
+    my data = layout ids periods
+    my df = n-p-data.rank
+    if df < 1: builtin::abort "stats: no residual degrees of freedom in panel"
+    my x = columns true data rows
+    my response = (project data y).values
+    my fit = lm_origin x response
+    my correction = root: 1.0*fit.df/df
+    my se = fit.stderr.map: \s -> s*correction
+    my sigma = fit.sigma*correction
+    my anchors = data.units.first.map: \i -> rows[i]
+    my baseline = data.units.first.map: \i -> y[i]
+    my partial out i =
+        my unit = data.units.codes[i]
+        my dx = residuals rows[i] anchors[unit]
+        out+[y[i]-baseline[unit]-inner(dx,fit.coefficients)]
+    my effects = project data ((0..<n).fold [] partial)
+    my levels = add_scaled baseline 1.0 effects.units
+    my intercepts = residuals levels (matvec anchors fit.coefficients)
+    my fitted = residuals y fit.residuals
+    check_values fitted
+    check_values se
+    panel_model {n:n, df:df, absorbed:data.rank, two_way:two_way,
+        coefficients:fit.coefficients, stderr:se, sigma:sigma, r:fit.r, scale:fit.scale,
+        design:x, within_response:response, observed:y, fitted:fitted, residuals:fit.residuals,
+        entities:data.units.levels, periods:data.times.levels, entity_effects:intercepts, anchors:anchors, anchored_effects:levels,
+        time_effects:effects.times, components:data.nodes}
+
+pub fixed_effects ids rows y = fit_panel false ids (constant ids) rows y
+pub two_way_fixed_effects ids periods rows y = fit_panel true ids periods rows y
+
+my predict_at ids periods (m: panel_model) (rows: list (list float)) =
+    my n = same_length ids periods
+    my count = same_length ids rows
+    my a = builtin::length m.entities
+    my u = match_ids m.entities ids
+    my t = match_ids m.periods periods
+    my step out i =
+        if u[i] < 0 or t[i] < 0: builtin::abort "stats: unknown panel ID"
+        if not (m.components[u[i]] == m.components[a+t[i]]):
+            builtin::abort "stats: panel effects in different components"
+        my width = same_length rows[i] m.coefficients
+        my b = inner (residuals rows[i] m.anchors[u[i]]) m.coefficients
+        out+[b+m.anchored_effects[u[i]]+m.time_effects[t[i]]]
+    my values = (0..<n).fold [] step
+    check_values values
+    values
+
+pub predict_fixed ids (m: panel_model) rows =
+    if m.two_way: builtin::abort "stats: two-way panel predictions need periods"
+    predict_at ids (constant ids) m rows
+
+pub predict_panel ids periods (m: panel_model) rows =
+    if not m.two_way: builtin::abort "stats: one-way model has no period effects"
+    predict_at ids periods m rows
+
+// The additional restrictions imposed by pooling leave one intercept.
+pub poolability_test (m: panel_model) rows =
+    my df = m.absorbed-1
+    if df < 1: builtin::abort "stats: only one fixed effect"
+    my pooled = lm rows m.observed
+    my gap = rms: residuals pooled.residuals m.residuals
+    my f = square(gap/positive(m.sigma))*m.n/df
+    {df1:df, df2:m.df, statistic:f, p_value:sf (1.0*df) (1.0*m.df) f}
+
+my coefficient_basis(m: panel_model) =
+    my add out j =
+        my at i = if i == j: 1.0/m.scale[j] else: 0.0
+        out+[transposed_solve m.r at]
+    (0..<builtin::length m.scale).fold empty add
+
+pub panel_vcov(m: panel_model) =
+    my scaled row = row.map: \x -> m.sigma*x
+    tcrossprod: (coefficient_basis m).map scaled
+
+// Rows of the temporary matrix hold one observation's influence on
+// all slopes, using the within design and full-model residuals.
+my contributions(m: panel_model) =
+    my basis = coefficient_basis m
+    my score out i =
+        my q = transposed_solve m.r: \j -> m.design[i][j]/m.scale[j]
+        my term u = m.residuals[i]*inner(u,q)
+        out+[basis.map term]
+    transpose: (0..<m.n).fold empty score
+
+my multiply(factor: float, rows: list (list float)) =
+    my scale row = row.map: \v -> factor*v
+    rows.map scale
+
+pub panel_hc0 m = tcrossprod: contributions m
+pub panel_hc1(m: panel_model) = multiply (1.0*m.n/m.df) (panel_hc0 m)
+
+my clustered (freedom: int) g (values: list (list float)) =
+    my n = builtin::length g.codes
+    my k = builtin::length g.sizes
+    if k < 2: builtin::abort "stats: need at least two clusters"
+    my correction = 1.0*k/(k-1)*(n-1)/freedom
+    my cov = tcrossprod: values.map (totals g)
+    {vcov:multiply correction cov, groups:k, df:k-1}
+
+pub panel_cluster ids (m: panel_model) =
+    clustered m.df (factor_ids ids) (contributions m)
+
+// Inclusion-exclusion. Group-pair codes use compact positions and do
+// not assume unique entity-period pairs. Correct the three terms separately.
+pub panel_two_way_cluster first second (m: panel_model) =
+    my n = same_length first second
+    my g = factor_ids first
+    my h = factor_ids second
+    my width = builtin::length h.levels
+    my key a i = a+[g.codes[i]*width+h.codes[i]]
+    my pairs = factor_ids: (0..<n).fold [] key
+    my scores = contributions m
+    my a = clustered m.df g scores
+    my b = clustered m.df h scores
+    my c = clustered m.df pairs scores
+    my row out j =
+        my combined = add_scaled a.vcov[j] 1.0 b.vcov[j]
+        out+[add_scaled combined (-1.0) c.vcov[j]]
+    my cov = (0..<builtin::length m.coefficients).fold empty row
+    {vcov:cov, df:if a.df < b.df: a.df else: b.df,
+     first:a.groups, second:b.groups, intersections:c.groups}
+
+my panel_table level (m: panel_model) result =
+    my fit = {coefficients:m.coefficients, stderr:m.stderr}
+    covariance_table level result.df fit result.vcov
+
+pub panel_cluster_table level ids m = panel_table level m (panel_cluster ids m)
+pub panel_two_way_table level first second m =
+    panel_table level m (panel_two_way_cluster first second m)

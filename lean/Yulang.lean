@@ -276,6 +276,7 @@ import Yulang.StatisticsOrigin
 import Yulang.StatisticsStationarity
 import Yulang.StatisticsSandwich
 import Yulang.StatisticsModelTests
+import Yulang.StatisticsPanel
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

@@ -40,6 +40,7 @@ use std::stats::model_tests::*
 use std::stats::multivariate::*
 use std::stats::normality::*
 use std::stats::origin::*
+use std::stats::panel::*
 use std::stats::partitions::*
 use std::stats::plot_data::*
 use std::stats::posthoc::*
@@ -965,3 +966,15 @@ pub role ModelTests 'data:
     pub data.goldfeld_quandt end start y = goldfeld_quandt end start data y
 
 impl ModelTests 'data
+
+pub role PanelAnalysis 'data:
+    pub data.factor_ids = factor_ids data
+    pub data.match_ids queries = match_ids data queries
+    pub data.demean ids = demean ids data
+    pub data.two_way_demean ids periods = two_way_demean ids periods data
+    pub data.within_rows ids = within_rows ids data
+    pub data.two_way_within ids periods = two_way_within ids periods data
+    pub data.fixed_effects ids y = fixed_effects ids data y
+    pub data.two_way_fixed_effects ids periods y = two_way_fixed_effects ids periods data y
+
+impl PanelAnalysis 'data

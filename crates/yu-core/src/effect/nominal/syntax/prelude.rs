@@ -192,6 +192,7 @@ impl ScriptModule {
         ("std::stats::numeric", Self::StatsNumeric),
         ("std::stats::order", Self::StatsOrder),
         ("std::stats::origin", Self::StatsOrigin),
+        ("std::stats::panel", Self::StatsPanel),
         ("std::stats::partitions", Self::StatsPartitions),
         ("std::stats::plot_data", Self::StatsPlotData),
         ("std::stats::posthoc", Self::StatsPosthoc),

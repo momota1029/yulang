@@ -884,6 +884,23 @@ my e = (lm rows y).residuals
 """
     batches.append((setup, checks))
 
+    checks = []
+    compare("ids", "factor_ids")
+    compare("ids", "match_ids", after="[2,3,10]")
+    compare("y", "demean", "ids")
+    compare("y", "two_way_demean", "ids t")
+    compare("x", "within_rows", "ids")
+    compare("x", "two_way_within", "ids t")
+    compare("x", "fixed_effects", "ids", "y", apply=".summary")
+    compare("x", "two_way_fixed_effects", "ids t", "y", apply=".summary")
+    setup = """
+my ids = [2,2,2,2,2,3,3,3,4,4,4,4]
+my t = [1,2,3,4,5,1,3,4,2,3,4,5]
+my x = [[0],[1],[2],[3],[5],[0],[3],[1],[1],[3],[2],[0]]
+my y = [0,4,3,5,4,8,10,1,1,1,0,3]
+"""
+    batches.append((setup, checks))
+
     return batches
 
 

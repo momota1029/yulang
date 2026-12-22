@@ -2996,6 +2996,16 @@ run_cmd do
 #print axioms Yulang.Statistics.ModelTests.orthogonalCorrection
 #print axioms Yulang.Statistics.ModelTests.withheldHistory
 #print axioms Yulang.Statistics.ModelTests.splitDegrees
+#print axioms Yulang.Statistics.Panel.groupShift
+#print axioms Yulang.Statistics.Panel.reconstruction
+#print axioms Yulang.Statistics.Panel.normalization
+#print axioms Yulang.Statistics.Panel.twoWayStep
+#print axioms Yulang.Statistics.Panel.update
+#print axioms Yulang.Statistics.Panel.orthogonalStep
+#print axioms Yulang.Statistics.Panel.projectionScale
+#print axioms Yulang.Statistics.Panel.twoWayClusters
+#print axioms Yulang.Statistics.Panel.degrees
+#print axioms Yulang.Statistics.Panel.edges
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect
