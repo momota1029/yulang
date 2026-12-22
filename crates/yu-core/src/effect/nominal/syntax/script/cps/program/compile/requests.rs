@@ -90,7 +90,7 @@ impl Compiler<'_> {
     }
 
     pub(super) fn file_declarations(&mut self) -> Check<()> {
-        let (Some(catalog), Some(root)) = (self.catalog, self.facts.modules.get(FILE)) else {
+        let (Some(catalog), Some(root)) = (self.catalog, self.bundled.loaded.get(FILE)) else {
             return Ok(());
         };
         for n in root.children() {

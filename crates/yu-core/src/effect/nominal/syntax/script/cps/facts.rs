@@ -60,8 +60,6 @@ pub(in super::super) struct Facts {
     pub(super) reference_args: rustc_hash::FxHashSet<Node>,
     pub(super) formulas: FxHashMap<Node, std::rc::Rc<[math::Part]>>,
     pub(super) rules: FxHashMap<Node, Option<Arc<Rule>>>,
-    pub(super) modules: std::collections::HashMap<&'static str, Node>,
-    pub(super) imports: super::super::super::modules::Imports,
     pub(super) representations: FxHashMap<Node, Option<Shape>>,
     pub(super) erased: FxHashMap<Node, u64>,
     pub(super) calls: FxHashMap<Node, Insertion>,
@@ -481,8 +479,6 @@ impl Capture {
             }
         }
         facts.statements = std::mem::take(&mut d.statements);
-        facts.modules = std::mem::take(&mut d.bundled.loaded);
-        facts.imports = std::mem::take(&mut d.bundled.imports);
         facts.types = std::mem::take(&mut d.types);
         facts.float_cells = std::mem::take(&mut d.float_cells);
         for name in d.shapes.keys() {

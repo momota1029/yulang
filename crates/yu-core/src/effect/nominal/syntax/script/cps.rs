@@ -74,9 +74,10 @@ impl Prelude {
         text: Arc<str>,
         file: Option<&std::path::Path>,
     ) -> Result<(Script, Program), Error> {
-        let mut facts = Facts::default();
-        let (script, root) = self.cps_root(text, file, Some(Target::Compare(&mut facts)))?;
-        let program = Program::compile(self, &root, Source::default(), &facts, None)
+        let mut result = None;
+        let (script, _) = self.cps_root(text, file, Some(Target::Compare(&mut result)))?;
+        let program = result
+            .expect("register selection")
             .map_err(Error::OutsideSubset)?;
         Ok((script.expect("comparison image"), program))
     }
@@ -88,9 +89,11 @@ impl Prelude {
         text: Arc<str>,
         file: Option<&std::path::Path>,
     ) -> Result<Program, Error> {
-        let mut facts = Facts::default();
-        let (_, root) = self.cps_root(text, file, Some(Target::Execute(&mut facts)))?;
-        Program::compile(self, &root, Source::default(), &facts, None).map_err(Error::OutsideSubset)
+        let mut result = None;
+        self.cps_root(text, file, Some(Target::Execute(&mut result)))?;
+        result
+            .expect("register selection")
+            .map_err(Error::OutsideSubset)
     }
 
     fn cps_root(
@@ -116,22 +119,28 @@ impl Prelude {
 // At the end of shared checking the ordinary image can still be
 // finalized. No source check, linking or prior execution is repeated.
 pub(super) enum Target<'a> {
-    Compare(&'a mut Facts),
-    Execute(&'a mut Facts),
+    Compare(&'a mut Option<Check<Program>>),
+    Execute(&'a mut Option<Check<Program>>),
     Prefer(&'a mut Option<Program>),
 }
 
-// Borrowed only while selecting the ordinary backend. The explicit
-// comparison and experiment retain their own single-source boundary.
-#[derive(Clone, Copy, Default)]
+// Borrow the checked module index only while lowering. The program
+// does not retain any checker environments or script slots.
+#[derive(Clone, Copy)]
 pub(super) struct Source<'a> {
+    bundled: &'a super::text::Modules,
     items: Option<&'a [Node]>,
     linked: Option<&'a Link>,
 }
 
 impl<'a> Source<'a> {
-    pub(super) fn new(items: Option<&'a [Node]>, link: Option<&'a Link>) -> Self {
+    pub(super) fn new(
+        items: Option<&'a [Node]>,
+        link: Option<&'a Link>,
+        bundled: &'a super::text::Modules,
+    ) -> Self {
         Self {
+            bundled,
             items,
             linked: link.filter(|l| l.nested_scopes()),
         }
@@ -147,14 +156,14 @@ impl Target<'_> {
         facts: Facts,
         catalog: &super::effects::Catalog,
     ) -> bool {
+        let compare = matches!(self, Self::Compare(_));
         match self {
-            Self::Compare(out) => {
-                *out = facts;
-                true
-            }
-            Self::Execute(out) => {
-                *out = facts;
-                false
+            Self::Compare(out) | Self::Execute(out) => {
+                // Both strict paths keep the same single-source boundary
+                // and receive no host capability.
+                let strict = Source::new(None, None, source.bundled);
+                *out = Some(Program::compile(lib, root, strict, &facts, None));
+                compare
             }
             Self::Prefer(out) => {
                 *out = Program::compile(lib, root, source, &facts, catalog.host_catalog()).ok();

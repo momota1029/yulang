@@ -360,7 +360,8 @@ impl Compiler<'_> {
             Some(Selection::Method(body)) => {
                 if !args.is_empty()
                     && identifier(site).ok().as_deref() == Some("map")
-                    && body.ancestors().last().as_ref() == self.facts.modules.get("std::data::list")
+                    && body.ancestors().last().as_ref()
+                        == self.bundled.loaded.get("std::data::list")
                 {
                     return Ok(None);
                 } else if let Some(&id) = self.members.entries.get(body) {

@@ -103,6 +103,24 @@ say c.sections"##,
 }
 
 #[test]
+fn a_private_helper_keeps_its_module_after_the_checker_is_gone() {
+    let source = r#"my read_section c name = 42
+my c = std::text::config::parse "[key]\na=b"
+say c.sections
+say (read_section c "key")"#;
+    let expected =
+        "[section { name: , entries: [] }, section { name: key, entries: [(a, b)] }]\n42\n";
+    let program = {
+        let lib = Prelude::standard().unwrap();
+        diff(&lib, source, None, Some(expected));
+        lib.compile_cps_program_at(source.into(), None).unwrap()
+    };
+    for _ in 0..2 {
+        assert_eq!(program.run(65_536).unwrap(), expected.as_bytes());
+    }
+}
+
+#[test]
 fn an_open_import_does_not_capture_a_private_binding() {
     check(
         r#"use std::text::str::*

@@ -207,7 +207,7 @@ impl Compiler<'_> {
         }
         if !name.contains("::") {
             if !self.library.compiling {
-                if let Some(key) = self.facts.imports.lookup(name, site)?
+                if let Some(key) = self.bundled.imports.lookup(name, site)?
                     && let Some(f) = self.standard_value(key, site)?
                 {
                     return Ok(Some(f));
@@ -243,10 +243,7 @@ impl Compiler<'_> {
         let Some((owner, leaf)) = name.rsplit_once("::") else {
             return Ok(None);
         };
-        let Some(root) = self.facts.modules.get(owner) else {
-            return Ok(None);
-        };
-        if !supported(owner, self.catalog.is_some()) {
+        if !supported(owner, self.catalog.is_some()) || !self.bundled.loaded.contains_key(owner) {
             return Ok(None);
         }
         let id = if let Some(&id) = self.library.functions.get(name) {
@@ -256,13 +253,7 @@ impl Compiler<'_> {
             self.library.functions.insert(name.to_string(), id);
             id
         } else {
-            let Some(n) = root.children().find(|n| {
-                n.kind() == K::BindingStatement
-                    && n.first_child()
-                        .and_then(|p| p.first_child())
-                        .and_then(|p| p.first_child())
-                        .is_some_and(|x| bindings::binding_name(&x).ok().as_deref() == Some(leaf))
-            }) else {
+            let Some(n) = self.bundled.binding_source(owner, leaf) else {
                 return Ok(None);
             };
             self.import_definition(Some(owner), &n, false)?;
@@ -279,8 +270,8 @@ impl Compiler<'_> {
     pub(super) fn bundled_method(&mut self, body: &Node) -> Check<Option<u32>> {
         let root = body.ancestors().last().ok_or_else(|| unsupported(body))?;
         let Some(&owner) = self
-            .facts
-            .modules
+            .bundled
+            .loaded
             .iter()
             .find_map(|(name, source)| (*source == root).then_some(name))
         else {

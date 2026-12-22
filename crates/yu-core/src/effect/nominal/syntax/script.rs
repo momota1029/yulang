@@ -1212,7 +1212,7 @@ impl Prelude {
                     && !target.needs_script(
                         self,
                         &root,
-                        cps::Source::new(items, d.link),
+                        cps::Source::new(items, d.link, &d.bundled),
                         source.resolve(solution.solved_types()),
                         &d.effects.catalog,
                     )
@@ -1232,7 +1232,7 @@ impl Prelude {
             && !target.needs_script(
                 self,
                 &root,
-                cps::Source::new(items, d.link),
+                cps::Source::new(items, d.link, &d.bundled),
                 source.resolve(code.solved_types()),
                 &d.effects.catalog,
             )

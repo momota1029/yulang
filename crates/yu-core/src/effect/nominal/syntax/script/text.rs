@@ -76,10 +76,23 @@ impl Modules {
         }
         let root = site.ancestors().last()?;
         let (&path, _) = self.loaded.iter().find(|(_, node)| **node == root)?;
+        self.member(path, name)
+    }
+
+    fn member(&self, path: &str, name: &str) -> Option<&Data> {
         self.private
             .get(path)
             .and_then(|m| m.get(name))
             .or_else(|| self.qualified(path, name))
+    }
+
+    // Return only the source declaration in this exact checked module.
+    // No alias to a different owner can introduce its lexical environment.
+    pub(super) fn binding_source(&self, path: &str, name: &str) -> Option<Node> {
+        let root = self.loaded.get(path)?;
+        let body = &self.member(path, name)?.row_definition()?.body;
+        let item = body.parent()?.parent()?;
+        (item.kind() == K::BindingStatement && item.parent().as_ref() == Some(root)).then_some(item)
     }
 
     pub(super) fn private_layout(&mut self, name: String, module: Node) {

@@ -9,7 +9,7 @@ use super::*;
 use crate::effect::nominal::syntax::{
     format, list, message,
     operators::Infix,
-    script::{lambda, parameter_pattern},
+    script::{lambda, parameter_pattern, text},
 };
 use rustc_hash::FxHashMap;
 
@@ -47,6 +47,7 @@ pub(super) fn script(
         root,
         facts,
         catalog,
+        bundled: source.bundled,
         at: None,
         terminals: FxHashMap::default(),
         answers: None,
@@ -132,6 +133,7 @@ struct Compiler<'a> {
     root: &'a Node,
     facts: &'a Facts,
     catalog: Option<&'a Catalog>,
+    bundled: &'a text::Modules,
     at: Option<At<'a>>,
     terminals: FxHashMap<usize, usize>,
     answers: Option<Arc<terminal::Answers>>,
