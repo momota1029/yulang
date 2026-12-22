@@ -1,0 +1,123 @@
+// Effects are oriented as first minus second, or first divided by second.
+// Success counts are followed by totals for both samples.
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::special::*
+use std::stats::dist::{*, gamma_upper_quantile}
+use std::stats::infer::{
+    *, anova_sums, confidence_tail, contingency_totals, differences, proportion, rank_dominance, validate_trials
+}
+
+// Exact Hedges correction J(df), evaluated via the beta function to
+// avoid subtracting two large log-gamma values.
+pub hedges_g xs ys =
+    my d = cohens_d xs ys
+    my a = 0.5*(builtin::length xs + builtin::length ys - 2)
+    my j = exponential: 0.5*ln(3.141592653589793/a)-log_beta(a-0.5,0.5)
+    j*d
+
+pub cohens_dz xs ys =
+    my ds = differences xs ys
+    mean ds / positive(sd ds)
+
+pub cliffs_delta xs ys =
+    my (u,m,n,_) = rank_dominance xs ys
+    2.0*u/(1.0*m*n)-1.0
+
+// A negative omega squared is a possible finite-sample estimate.
+pub anova_effects groups =
+    my (k,n,within,between) = anova_sums groups
+    my total = positive: within+between
+    my mse = within/(n-k)
+    {eta_squared:between/total, omega_squared:(between-(k-1)*mse)/(total+mse),
+     between:between, within:within, mse:mse}
+
+pub cramers_v(table: list (list float)) =
+    my test = chi_square table
+    my n = sum: table.map sum
+    my r = builtin::length table
+    my c = builtin::length table[0]
+    my k = if r < c: r-1 else: c-1
+    root: test.statistic/n/k
+
+// Expected counts, ordinary Pearson residuals and residuals standardized
+// by both margins. A table with a zero marginal is undefined.
+pub contingency_residuals table =
+    my (_,nc,columns,n) = contingency_totals table
+    my empty: list (list float) = []
+    my row (expected,residuals,adjusted) xs =
+        my p = sum xs / n
+        my cell (es,rs,zs) i =
+            my e = positive: p*columns[i]
+            my r = (xs[i]-e)/root e
+            my correction = positive: (1.0-p)*(1.0-columns[i]/n)
+            (es+[e],rs+[r],zs+[r/root correction])
+        my (es,rs,zs) = (0..<nc).fold ([],[],[]) cell
+        (expected+[es],residuals+[rs],adjusted+[zs])
+    my (expected,residuals,adjusted) = table.fold (empty,empty,empty) row
+    {expected:expected, residuals:residuals, standardized:adjusted}
+
+// Two one-sided t tests of equivalence. Pass the result of a t procedure
+// so the estimate, standard error and its degrees of freedom stay together.
+pub tost(lower: float, upper: float, result) =
+    if not (finite lower and finite upper and lower < upper):
+        builtin::abort "stats: invalid equivalence bounds"
+    my se = positive result.stderr
+    my left = st(result.df,(result.estimate-lower)/se)
+    my right = st(result.df,(upper-result.estimate)/se)
+    {estimate:result.estimate, p_lower:left, p_upper:right, p_value:if left > right: left else: right}
+
+pub variance_interval level xs =
+    my tail = confidence_tail level
+    my v = variance xs
+    my df = 1.0*(builtin::length xs - 1)
+    my lo = v*df/gamma_upper_quantile(0.5*df,0.5,tail)
+    my hi = v*df/qchisq(df,tail)
+    {estimate:v, lower:lo, upper:hi}
+
+// If X has F(a,b) law, 1/X has F(b,a) law. Both bounds use small tails.
+pub variance_ratio_interval level xs ys =
+    my tail = confidence_tail level
+    my df1 = 1.0*(builtin::length xs - 1)
+    my df2 = 1.0*(builtin::length ys - 1)
+    my v = variance xs / positive(variance ys)
+    {estimate:v, lower:v*qf(df2,df1,tail), upper:v/qf(df1,df2,tail)}
+
+// Garwood limits on an event rate, for a specified positive exposure.
+pub poisson_interval(level: float, count: int, exposure: float) =
+    if count < 0: builtin::abort "stats: negative count"
+    my tail = confidence_tail level
+    my t = positive exposure
+    my lo = if count == 0: 0.0 else: qgamma(1.0*count,1.0,tail)/t
+    my hi = gamma_upper_quantile(1.0+count,1.0,tail)/t
+    {estimate:count/t, lower:lo, upper:hi}
+
+// Newcombe's difference of two independent proportions, using Wilson
+// intervals for the component proportions without continuity correction.
+pub proportion_difference_interval level k1 n1 k2 n2 =
+    my a = proportion k1 n1
+    my b = proportion k2 n2
+    my x = wilson_interval level k1 n1
+    my y = wilson_interval level k2 n2
+    my lo = a-b-root(square(a-x.lower)+square(y.upper-b))
+    my hi = a-b+root(square(x.upper-a)+square(b-y.lower))
+    {estimate:a-b, lower:lo, upper:hi}
+
+my log_interval level estimate variance =
+    my width = -qnorm(0.0,1.0,confidence_tail level)*root variance
+    {estimate:estimate, lower:estimate*exponential(-width), upper:estimate*exponential width}
+
+pub risk_ratio_interval level k1 n1 k2 n2 =
+    my a = positive: proportion k1 n1
+    my b = positive: proportion k2 n2
+    my v = (n1-k1)/(1.0*k1*n1)+(n2-k2)/(1.0*k2*n2)
+    log_interval level (a/b) v
+
+pub odds_ratio_interval level k1 n1 k2 n2 =
+    validate_trials k1 n1
+    validate_trials k2 n2
+    if k1 == 0 or k2 == 0 or k1 == n1 or k2 == n2:
+        builtin::abort "stats: log odds ratio needs positive cells"
+    my estimate = (1.0*k1*(n2-k2))/(1.0*k2*(n1-k1))
+    my v = 1.0/k1+1.0/(n1-k1)+1.0/k2+1.0/(n2-k2)
+    log_interval level estimate v

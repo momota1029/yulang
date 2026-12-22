@@ -6,14 +6,24 @@ pub bonferroni(ps: list float) =
     my n = builtin::length ps
     ps.map: \p -> cap: n*probability p
 
-pub holm(ps: list float) =
+// Keep tiny adjusted probabilities when 1-p would round to one.
+my independent(n: int, p: float) = -expm1: n*log1p(-p)
+
+pub sidak(ps: list float) =
+    my n = builtin::length ps
+    ps.map: \p -> independent n (probability p)
+
+pub holm ps = step_down ps: \n p -> cap: n*p
+pub holm_sidak ps = step_down ps independent
+
+my step_down(ps: list float, factor) =
     my ids = order ps
     my n = builtin::length ps
     my $out = ps
     my $prev = 0.0
     for i in 0..<n:
         my j = ids[i]
-        my q = cap: (n-i)*probability ps[j]
+        my q = factor (n-i) (probability ps[j])
         if q > $prev: &prev = q
         &out[j] = $prev
     $out
@@ -38,4 +48,24 @@ my step_up ps factor =
         my q = factor n i * probability ps[j]
         if q < $prev: &prev = q
         &out[j] = $prev
+    $out
+
+// Hommel's closed testing adjustment. For a subset of size m the
+// largest Simes value is attained on the m largest ordered p-values.
+// For tests outside that suffix replace its first entry by p_i.
+pub hommel(ps: list float) =
+    my ids = order ps
+    my n = builtin::length ps
+    my $out = ps.map probability
+    for start in 0..<(n-1):
+        my m = n-start
+        my $simes = 1.0
+        for j in start..<n:
+            my candidate = m*ps[ids[j]]/(j-start+1)
+            if candidate < $simes: &simes = candidate
+        for i in 0..<n:
+            my j = ids[i]
+            my bound = m*ps[j]
+            my value = if bound < $simes: bound else: $simes
+            if value > $out[j]: &out[j] = value
     $out

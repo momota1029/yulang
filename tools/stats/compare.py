@@ -19,6 +19,7 @@ from check_distributions import (
     distributions,
     frozen_laws,
 )
+from check_effects import comparisons, effects, intervals
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_preparation import imputation, partitions, tables
@@ -53,6 +54,9 @@ def main():
     distributions(suite, args.r)
     frozen_laws(suite)
     inference(suite, args.r)
+    comparisons(suite, args.r, args.statsmodels)
+    effects(suite, args.r, args.statsmodels)
+    intervals(suite, args.r, args.statsmodels)
     exact_tests(suite)
     models(suite, args.r)
     diagnostics(suite, args.r, args.statsmodels)

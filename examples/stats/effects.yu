@@ -1,0 +1,23 @@
+// Multiple comparisons, effect sizes, equivalence and a difference in rates.
+use std::stats::methods::*
+use std::stats::infer::*
+
+my groups = [[3,5,6,5,8],[5,7,7,12,12,15],[15,18,19,21]]
+my results = groups.pairwise welch_t
+say (results.first, results.second, results.estimate)
+say (results.p_value, results.p_value.holm)
+say (groups.dunn_test.p_value.benjamini_hochberg, groups.anova_effects.eta_squared)
+say: groups[0].hedges_g groups[1]
+say: groups[0].cliffs_delta groups[1]
+
+my before = [5,8,7,8,3,6]
+my after = [6,9,6,7,5,5]
+my test = after.paired_t before
+say: test.tost (-2) 2
+say: test.t_interval 0.90
+
+my observed = [true,false,false,true,false,true,true,false]
+my other = counted_trials 7 18
+say: observed.wilson_interval 0.95
+say: observed.proportion_difference_interval 0.95 other
+say: observed.risk_ratio_interval 0.95 other

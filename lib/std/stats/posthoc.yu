@@ -1,0 +1,55 @@
+// All contrasts use group i minus group j for i < j. Raw p-values can
+// be adjusted together, e.g. (pairwise welch_t groups).p_value.holm.
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::infer::{*, anova_sums, group_ranks}
+use std::stats::dist::*
+
+my comparisons k test =
+    if k < 2: builtin::abort "stats: need two groups"
+    my outer state i =
+        my inner (left,right,est,stat,ps) j =
+            my (estimate,statistic,p) = test i j
+            (left+[i],right+[j],est+[estimate],stat+[statistic],ps+[probability p])
+        ((i+1)..<k).fold state inner
+    my (left,right,est,stat,ps) = (0..<k).fold ([],[],[],[],[]) outer
+    {first:left, second:right, estimate:est, statistic:stat, p_value:ps}
+
+pub pairwise test (groups: list (list float)) =
+    my compare i j =
+        my result = test groups[i] groups[j]
+        (result.estimate,result.statistic,result.p_value)
+    comparisons (builtin::length groups) compare
+
+// One shared residual variance across ALL groups, like pairwise.t.test
+// with pool.sd = TRUE. This also permits individual singleton groups.
+pub pairwise_common_t(groups: list (list float)) =
+    my (k,n,within,_) = anova_sums groups
+    my dof = 1.0*(n-k)
+    my spread = positive within / dof
+    my means = groups.map mean
+    my compare i j =
+        my diff = means[i]-means[j]
+        my scale = root: spread*(1.0/builtin::length(groups[i])+1.0/builtin::length(groups[j]))
+        my t = diff/scale
+        (diff,t,2.0*st(dof,magnitude t))
+    comparisons k compare
+
+// Pair-specific ranks. The estimate is Cliff's delta, the statistic U.
+pub pairwise_mann_whitney(groups: list (list float)) =
+    my compare i j =
+        my test = mann_whitney groups[i] groups[j]
+        my n = 1.0*builtin::length(groups[i])*builtin::length(groups[j])
+        (2.0*test.statistic/n-1.0,test.statistic,test.p_value)
+    comparisons (builtin::length groups) compare
+
+// Dunn's comparison uses ranks from the entire sample. Their sample
+// variance is the tie-corrected scale, even with unequal group sizes.
+pub dunn_test(groups: list (list float)) =
+    my (k,_,means,spread) = group_ranks groups
+    my compare i j =
+        my diff = means[i]-means[j]
+        my scale = root: spread*(1.0/builtin::length(groups[i])+1.0/builtin::length(groups[j]))
+        my z = diff/scale
+        (diff,z,2.0*snorm(0.0,1.0,magnitude z))
+    comparisons k compare

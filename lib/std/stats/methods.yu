@@ -4,16 +4,18 @@ use std::stats::*
 use std::stats::adjust::*
 use std::stats::classification::*
 use std::stats::diagnostics::*
+use std::stats::effects::*
 use std::stats::exact::*
 use std::stats::forecast::*
 use std::stats::frame::*
 use std::stats::group::*
-use std::stats::infer::*
+use std::stats::infer::{*, validate_trials}
 use std::stats::learners::*
 use std::stats::metrics::*
 use std::stats::missing::*
 use std::stats::model::*
 use std::stats::multivariate::*
+use std::stats::posthoc::*
 use std::stats::regularized::*
 use std::stats::report::*
 use std::stats::robust::*
@@ -168,6 +170,19 @@ pub role Inference 'xs:
     pub xs.welch_t ys = welch_t xs ys
     pub xs.pooled_t ys = pooled_t xs ys
     pub xs.cohens_d ys = cohens_d xs ys
+    pub xs.cohens_dz ys = cohens_dz xs ys
+    pub xs.hedges_g ys = hedges_g xs ys
+    pub xs.cliffs_delta ys = cliffs_delta xs ys
+    pub xs.tost lower upper = tost lower upper xs
+    pub xs.variance_interval level = variance_interval level xs
+    pub xs.variance_ratio_interval level ys = variance_ratio_interval level xs ys
+    pub xs.anova_effects = anova_effects xs
+    pub xs.cramers_v = cramers_v xs
+    pub xs.contingency_residuals = contingency_residuals xs
+    pub xs.pairwise test = pairwise test xs
+    pub xs.pairwise_common_t = pairwise_common_t xs
+    pub xs.pairwise_mann_whitney = pairwise_mann_whitney xs
+    pub xs.dunn_test = dunn_test xs
     pub xs.t_interval level = t_interval level xs
     pub xs.pearson_test ys = pearson_test xs ys
     pub xs.spearman_test ys = spearman_test xs ys
@@ -190,12 +205,48 @@ pub role Inference 'xs:
     pub xs.jarque_bera = jarque_bera xs
     pub xs.bonferroni = bonferroni xs
     pub xs.holm = holm xs
+    pub xs.sidak = sidak xs
+    pub xs.holm_sidak = holm_sidak xs
+    pub xs.hommel = hommel xs
     pub xs.hochberg = hochberg xs
     pub xs.benjamini_hochberg = benjamini_hochberg xs
     pub xs.benjamini_yekutieli = benjamini_yekutieli xs
     pub xs.kaplan_meier events = kaplan_meier xs events
 
 impl Inference 'xs
+
+// A series of flags and a summary of successes and totals can enter the
+// same one- and two-sample procedures. A custom type can supply its counts.
+pub role TrialCounts 'sample:
+    pub sample.successes: int
+    pub sample.trials: int
+
+impl TrialCounts (list bool):
+    pub flags.successes = flags.fold 0: \a hit -> if hit: a+1 else: a
+    pub flags.trials = builtin::length flags
+
+pub struct trial_sample {hits:int, total:int} with:
+    impl TrialCounts:
+        pub s.successes = s.hits
+        pub s.trials = s.total
+
+pub counted_trials(hits: int, total: int) =
+    validate_trials hits total
+    trial_sample {hits:hits, total:total}
+
+pub role Proportions 'a:
+    pub a.wilson_interval level = wilson_interval level a.successes a.trials
+    pub a.binomial_interval level = binomial_interval level a.successes a.trials
+    pub a.binomial_test p = binomial_test p a.successes a.trials
+    pub a.proportion_test b = proportion_test a.successes a.trials b.successes b.trials
+    pub a.proportion_difference_interval level b =
+        proportion_difference_interval level a.successes a.trials b.successes b.trials
+    pub a.risk_ratio_interval level b =
+        risk_ratio_interval level a.successes a.trials b.successes b.trials
+    pub a.odds_ratio_interval level b =
+        odds_ratio_interval level a.successes a.trials b.successes b.trials
+
+impl Proportions 'a
 
 pub role Fit 'rows:
     pub rows.linear_fit y = linear_fit rows y

@@ -2739,6 +2739,12 @@ run_cmd do
 #print axioms Yulang.Statistics.Classification.partition
 #print axioms Yulang.Statistics.Classification.relabel
 #print axioms Yulang.Statistics.Classification.brier
+#print axioms Yulang.Statistics.Effects.pairCount
+#print axioms Yulang.Statistics.Effects.pairOrder
+#print axioms Yulang.Statistics.Effects.dominance
+#print axioms Yulang.Statistics.Effects.translated
+#print axioms Yulang.Statistics.Effects.risk
+#print axioms Yulang.Statistics.Effects.sidak
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

@@ -252,6 +252,27 @@ my test = [[1.5],[4.25]]
     compare("trained", "decode_predictions", after="ps")
     batches.append((setup, checks))
 
+    checks = []
+    compare("x", "cohens_dz hedges_g cliffs_delta", after="y")
+    compare("test", "tost", "(-3) 3")
+    compare("x", "variance_interval", "0.95")
+    compare("x", "variance_ratio_interval", "0.95", "y")
+    compare("groups", "anova_effects pairwise_common_t pairwise_mann_whitney dunn_test")
+    compare("groups", "pairwise", "welch_t")
+    compare("cells", "cramers_v contingency_residuals")
+    compare("probs", "sidak holm_sidak hommel")
+    checks += [
+        ("successes", "indicators.successes", "4"),
+        ("trials", "indicators.trials", "6"),
+        ("proportion_test", "indicators.proportion_test b", "proportion_test 4 6 7 10"),
+        ("binomial_test", "b.binomial_test 0.6", "binomial_test 0.6 7 10"),
+        ("binomial_interval", "indicators.binomial_interval 0.95", "binomial_interval 0.95 4 6"),
+        ("wilson_interval", "indicators.wilson_interval 0.95", "wilson_interval 0.95 4 6"),
+    ]
+    for name in ("proportion_difference_interval", "odds_ratio_interval", "risk_ratio_interval"):
+        checks.append((name, f"b.{name} 0.95 indicators", f"{name} 0.95 7 10 4 6"))
+    batches.append((DATA + "\nmy b = counted_trials 7 10\nmy test = welch_t x y\n", checks))
+
     return batches
 
 

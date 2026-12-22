@@ -144,6 +144,11 @@ pub pgamma a rate x = gamma_both(a,rate,x).0
 pub sgamma a rate x = gamma_both(a,rate,x).1
 pub qgamma a rate p = quantile_positive(gamma_both a rate,p)
 
+// Upper quantile without rounding a small tail probability away.
+our gamma_upper_quantile a rate p =
+    my u = interior p
+    inverse: \x -> sgamma a rate x > u
+
 pub dchisq(df: float, x: float) = dgamma (df*0.5) 0.5 x
 pub pchisq(df: float, x: float) = pgamma (df*0.5) 0.5 x
 pub schisq(df: float, x: float) = sgamma (df*0.5) 0.5 x

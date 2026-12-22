@@ -34,7 +34,7 @@ my pooled xs ys =
     my ss = (nx-1)*variance xs + (ny-1)*variance ys
     (root(ss/(nx+ny-2)),nx,ny)
 
-my differences(xs: list float, ys: list float) =
+our differences(xs: list float, ys: list float) =
     my n = same_length xs ys
     (0..<n).fold [] (\a i -> a+[xs[i]-ys[i]])
 
@@ -43,13 +43,13 @@ my t_result(estimate: float, null: float, se: float, dof: float) =
     my p = 2.0*st(dof,magnitude t)
     {estimate:estimate, stderr:se, df:dof, statistic:t, p_value:p}
 
-my alpha(level: float) =
+our confidence_tail(level: float) =
     if not (level > 0.0 and level < 1.0): builtin::abort "stats: need 0 < confidence level < 1"
     0.5*(1.0-level)
 
 // Share this interval calculation between all four t procedures.
 pub t_interval level result =
-    my width = -qt(result.df,alpha level) * result.stderr
+    my width = -qt(result.df,confidence_tail level) * result.stderr
     {lower:result.estimate-width, upper:result.estimate+width}
 
 pub pearson_test xs ys =
@@ -69,7 +69,7 @@ pub variance_test xs ys =
     my p = if left < right: 2.0*left else: 2.0*right
     {statistic:ratio, df1:a, df2:b, p_value:p}
 
-pub anova(groups: list (list float)) =
+our anova_sums(groups: list (list float)) =
     my k = builtin::length groups
     if k < 2: builtin::abort "stats: need two groups"
     my values = groups.fold [] (\a xs -> a+xs)
@@ -81,17 +81,24 @@ pub anova(groups: list (list float)) =
         my ss = sum: (center xs).map square
         (within+ss,between+size*square(mean xs - grand))
     my (within,between) = groups.fold (0.0,0.0) step
+    (k,n,within,between)
+
+pub anova groups =
+    my (k,n,within,between) = anova_sums groups
     my f = between/(k-1)/(positive(within)/(n-k))
     my p = sf(1.0*(k-1),1.0*(n-k),f)
     {statistic:f, df1:k-1, df2:n-k, p_value:p}
 
-my proportion(k: int, n: int) =
+our validate_trials(k: int, n: int) =
     if k < 0 or k > n or n < 1: builtin::abort "stats: invalid success or trial count"
+
+our proportion k n =
+    validate_trials k n
     1.0*k/n
 
 pub wilson_interval level successes trials =
     my p = proportion successes trials
-    my z = -qnorm(0.0,1.0,alpha level)
+    my z = -qnorm(0.0,1.0,confidence_tail level)
     my c = z*z/trials
     my m = (p+0.5*c)/(1.0+c)
     my h = z*root((p*(1.0-p)+0.25*c)/trials)/(1.0+c)
@@ -101,7 +108,7 @@ pub wilson_interval level successes trials =
 
 pub binomial_interval level successes trials =
     my p = proportion successes trials
-    my u = alpha level
+    my u = confidence_tail level
     my a = 1.0*successes
     my b = 1.0*(trials-successes)
     my lo = if successes == 0: 0.0 else: qbeta a (1.0+b) u
@@ -170,7 +177,7 @@ pub goodness_of_fit(observed: list float, expected: list float) =
 my chi_result(dof: int, statistic: float) =
     {statistic:statistic, df:dof, p_value:schisq(1.0*dof,statistic)}
 
-pub chi_square(table: list (list float)) =
+our contingency_totals(table: list (list float)) =
     my nr = builtin::length table
     if nr < 2: builtin::abort "stats: need two rows"
     my nc = builtin::length table[0]
@@ -183,21 +190,29 @@ pub chi_square(table: list (list float)) =
             if row[j] < 0.0: builtin::abort "stats: negative count"
             &totals[j] = $totals[j]+row[j]
     my total = positive: sum $totals
+    (nr,nc,$totals,total)
+
+pub chi_square table =
+    my (nr,nc,totals,total) = contingency_totals table
     my add s row =
         my weight = sum row / total
         my term acc j =
-            my expected = positive: weight*$totals[j]
+            my expected = positive: weight*totals[j]
             acc + square(row[j]-expected)/expected
         (0..<nc).fold s term
     chi_result((nr-1)*(nc-1),table.fold 0.0 add)
 
-// Use the actual dispersion of the average ranks to correct ties.
-pub mann_whitney(xs: list float, ys: list float) =
+our rank_dominance(xs: list float, ys: list float) =
     my m = builtin::length xs
     my n = builtin::length ys
     if m == 0 or n == 0: builtin::abort "stats: empty group"
     my ranks = rank: xs+ys
     my u = (0..<m).fold 0.0 (\a i -> a+ranks[i]) - 0.5*m*(m+1)
+    (u,m,n,ranks)
+
+// Use the actual dispersion of the average ranks to correct ties.
+pub mann_whitney xs ys =
+    my (u,m,n,ranks) = rank_dominance xs ys
     my scale = root: positive: m*n*variance ranks / (m+n)
     my z = (u-0.5*m*n)/scale
     {statistic:u, z:z, p_value:2.0*snorm(0.0,1.0,magnitude z)}
@@ -217,19 +232,24 @@ pub signed_rank(xs: list float, ys: list float) =
     my w = if a < b: a else: b
     {statistic:w, z:z, p_value:2.0*snorm(0.0,1.0,magnitude z)}
 
-pub kruskal_wallis(groups: list (list float)) =
+our group_ranks(groups: list (list float)) =
     my k = builtin::length groups
     if k < 2: builtin::abort "stats: need two groups"
     my ranks = rank: groups.fold [] (\a xs -> a+xs)
-    my avg = mean ranks
-    my add (start,ss) xs =
+    my add (start,means) xs =
         my n = builtin::length xs
         if n == 0: builtin::abort "stats: empty group"
         my end = start+n
         my s = (start..<end).fold 0.0 (\a i -> a+ranks[i])
-        (end,ss+n*square(s/n-avg))
-    my (_,between) = groups.fold (0,0.0) add
-    chi_result(k-1,between/positive(variance ranks))
+        (end,means+[s/n])
+    my (_,means) = groups.fold (0,[]) add
+    (k,mean ranks,means,positive(variance ranks))
+
+pub kruskal_wallis groups =
+    my (k,avg,means,spread) = group_ranks groups
+    my add ss i = ss+builtin::length(groups[i])*square(means[i]-avg)
+    my between = (0..<k).fold 0.0 add
+    chi_result(k-1,between/spread)
 
 // Absolute deviations from group medians (Brown-Forsythe variant).
 pub levene(groups: list (list float)) =
@@ -282,7 +302,7 @@ pub pearson_interval level xs ys =
     my n = same_length xs ys
     if n < 4: builtin::abort "stats: need four pairs"
     my r = pearson xs ys
-    my half = -qnorm(0.0,1.0,alpha level)/root(1.0*(n-3))
+    my half = -qnorm(0.0,1.0,confidence_tail level)/root(1.0*(n-3))
     if magnitude r == 1.0:
         {lower:r, upper:r}
     else:
