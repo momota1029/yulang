@@ -628,6 +628,15 @@ impl Paper {
                     index.metrics = page.as_ref().map(ArticlePage::font_metrics);
                 }
                 "paragraph"
+                    if part.family == "layout" && part.name.starts_with("formula-entry ") =>
+                {
+                    body.push_str(&imported_table::formula(
+                        &part.name["formula-entry ".len()..],
+                        &mut spans,
+                        index,
+                    )?);
+                }
+                "paragraph"
                     if part.family == "layout"
                         && matches!(part.name, "caption" | "long-caption") =>
                 {

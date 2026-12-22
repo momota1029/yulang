@@ -252,7 +252,24 @@ In `[body]:f[key]` both arguments are suspended inline documents. The second
 may also be a block document in braces or ordinary arguments in parentheses.
 An unclosed second bracketed argument is diagnosed on its line.
 
+`\graphic(width=80, "chart.png")` places a figure from the manuscript directory
+within 80% of the column width. The native renderer accepts PNG, JPEG and
+single-page PDF files. The `points` and `height` options take PDF points.
+Figures retain their aspect ratio. Use `\figcaption(ref="chart"){Figure description}`
+to add a caption.
+
+With `std::mark::js`, define a formula index entry with `my entry = formula_entry(limit=0.5)`.
+In `\entry[Addition][$ x+y $][Part I]`, the expression moves to the next line
+only if it exceeds half the line width.
+
 ### Formulas and comments
+
+Type `$ cal(F) subset.eq bb(R), alpha * x^* $` to enter symbols by name.
+In math, `*` denotes an operator and `"*"` quotes the character.
+`mathcal(F)` and `mathbb(R)` are aliases for `cal(F)` and `bb(R)`.
+Use `bold(X)` for an upright bold variable and `bold(italic(X))` for a
+bold italic one. Greek forms include `bold(Gamma)` and `bold(theta.alt)`.
+`root(3,x)` takes the index first and the radicand second.
 
 ```text
 GroupedDisplayStart := Indent '$$:' Identifier? Horizontal* Newline

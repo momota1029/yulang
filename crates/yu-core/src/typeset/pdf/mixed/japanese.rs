@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 mod columns;
 pub(super) mod decoration;
 mod folios;
+pub(super) mod formula_index;
 pub(super) use folios::Folios;
 pub(super) mod graph;
 pub(super) mod guide;
@@ -21,6 +22,7 @@ pub use settings::PageStyle;
 // The document writer reads the same bounded numeric format as the PDF
 // compositor. No input field is interpreted as a TeX command.
 pub mod imported {
+    pub use super::formula_index::Columns as FormulaIndex;
     pub use super::graph::{Node, Path, Pen, Position, Tip, diagram};
     pub use super::items::ListSpec;
     pub use super::table::{Col, Rule, Spec, table};
@@ -125,6 +127,8 @@ pub struct BlockStyle {
     parskip: f32,
     size: u8,
     tabs: Option<[u16; 3]>,
+    entry: Option<formula_index::Part>,
+    label_width: Option<f32>,
     number: String,
     mark: Option<String>,
     matter: Option<Matter>,
@@ -213,6 +217,7 @@ impl BlockStyle {
     pub(super) fn column_width(&self) -> Option<f32> {
         self.cell
             .and_then(table::Cell::width)
+            .or(self.label_width)
             .or_else(|| self.pane_width())
     }
     pub(super) fn pane_width(&self) -> Option<f32> {
@@ -459,6 +464,15 @@ impl Layout {
                     .ok_or("invalid paragraph spacing")?;
                 b.body_change = Some((size, gap));
                 return Ok(());
+            }
+            "formula-entry" | "entry-math" | "entry-locator" => {
+                use formula_index::{Columns, Part};
+                b.entry = Some(match name {
+                    "formula-entry" => Part::Name(Columns::read(text)?),
+                    "entry-math" => Part::Math,
+                    _ => Part::Locator,
+                });
+                Role::Index
             }
             "index" => {
                 let mut fields = text.split_ascii_whitespace();
@@ -802,6 +816,16 @@ impl Layout {
             if b.role == Role::Statement {
                 p.block.indent = 0;
                 b.indent = None;
+            }
+            if let Some(formula_index::Part::Name(columns)) = b.entry
+                && columns.label > 0.
+            {
+                let full = b.pane_width().unwrap_or(if js.columns && !p.full_width {
+                    (js.width - js.gutter) / 2.
+                } else {
+                    js.width
+                });
+                b.label_width = Some((columns.label * full).max(5.));
             }
             if b.role == Role::Index {
                 p.block.indent = 0;

@@ -749,6 +749,78 @@ fn math_interval_failure_keeps_the_outer_document_closer() {
 }
 
 #[test]
+fn keyboard_math_names_keep_their_ranges_and_do_not_capture_author_calls() {
+    let source = "'$ell^1 subset.eq.not bb(R) arrow.l.r.double.long x * y <=> p <-> q arrow.rt note(z) root(3,x)$";
+    let file = parse(source);
+    let tree = file.source_root();
+    let root = tree.syntax();
+    assert!(file.structural_recoveries().is_empty(), "{root:#?}");
+    let symbols: Vec<_> = root
+        .descendants_with_tokens()
+        .filter(|t| t.kind() == K::MathSymbol)
+        .map(|t| {
+            let text = &source[std::ops::Range::<usize>::from(t.text_range())];
+            assert_eq!(text, t.to_string());
+            text
+        })
+        .collect();
+    assert_eq!(
+        symbols,
+        [
+            "ell",
+            "^",
+            "1",
+            "subset.eq.not",
+            "bb",
+            "R",
+            "arrow.l.r.double.long",
+            "x",
+            "*",
+            "y",
+            "<=>",
+            "p",
+            "<->",
+            "q",
+            "arrow",
+            ".",
+            "rt",
+            "z",
+            "root",
+            "3",
+            ",",
+            "x"
+        ]
+    );
+    assert!(
+        root.descendants()
+            .any(|n| n.kind() == K::YmInlineRef && n.to_string() == "note(z)")
+    );
+}
+
+#[test]
+fn keyboard_math_keeps_legacy_styled_variables_separate_from_symbol_names() {
+    let src = "'$𝑿in R 𝒗angle.l 𝑿index Xin 𝑿in(x)$";
+    let file = parse(src);
+    let tree = file.source_root();
+    let root = tree.syntax();
+    assert!(file.structural_recoveries().is_empty(), "{root:#?}");
+    assert_eq!(root.to_string(), src);
+    let symbols: Vec<_> = root
+        .descendants_with_tokens()
+        .filter(|t| t.kind() == K::MathSymbol)
+        .map(|t| t.to_string())
+        .collect();
+    assert_eq!(
+        symbols,
+        ["𝑿", "in", "R", "𝒗", "angle.l", "𝑿index", "Xin", "x"]
+    );
+    assert!(
+        root.descendants()
+            .any(|n| n.kind() == K::YmInlineRef && n.to_string() == "𝑿in(x)")
+    );
+}
+
+#[test]
 fn math_interval_named_symbols_end_at_word_boundaries_and_preserve_calls() {
     let src = "'$bracket.l bracket.r brace.l brace.r paren.l paren.r mid quad wide mapsto slash bracket.larger quad(x)$";
     let file = parse(src);

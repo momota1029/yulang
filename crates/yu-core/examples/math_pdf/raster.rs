@@ -1,10 +1,19 @@
 //! One byte and decoded-pixel budget per native PDF or presentation.
 //! The file runner and the in-memory editor supply their own image bytes.
-use krilla::{Data, image::Image};
+use krilla::{
+    Data,
+    geom::Size,
+    image::Image,
+    pdf::{Pdf, PdfDocument},
+    surface::Surface,
+};
 use std::io::Cursor;
+use std::sync::Arc;
 
 const FILE_LIMIT: usize = 16 << 20;
 const PIXEL_LIMIT: u64 = 16_777_216;
+pub(super) const TOTAL_BYTES: usize = 64 << 20;
+pub(super) const TOTAL_PIXELS: u64 = 4 * PIXEL_LIMIT;
 
 pub struct Budget {
     bytes: usize,
@@ -14,8 +23,8 @@ pub struct Budget {
 impl Default for Budget {
     fn default() -> Self {
         Self {
-            bytes: 64 << 20,
-            pixels: 2 * PIXEL_LIMIT,
+            bytes: TOTAL_BYTES,
+            pixels: TOTAL_PIXELS,
         }
     }
 }
@@ -31,12 +40,55 @@ impl Budget {
         }
         let raster = Raster::parse(name, bytes, self.pixels)?;
         self.bytes -= raster.data.as_ref().len();
-        self.pixels -= u64::from(raster.size.0) * u64::from(raster.size.1);
+        if raster.vector.is_none() {
+            self.pixels -= u64::from(raster.size.0) * u64::from(raster.size.1);
+        }
         Ok(raster)
     }
 }
 
+// A single-page PDF is drawn as a form XObject. No rasterization, font
+// substitution, or lookup of external files is needed during PDF export.
+pub enum Figure {
+    Image(Image),
+    Page(PdfDocument, (u32, u32)),
+}
+impl Figure {
+    pub fn size(&self) -> (u32, u32) {
+        match self {
+            Self::Image(image) => image.size(),
+            Self::Page(_, size) => *size,
+        }
+    }
+    pub fn draw(&self, surface: &mut Surface<'_>, size: Size) {
+        match self {
+            Self::Image(image) => surface.draw_image(image.clone(), size),
+            Self::Page(pdf, _) => surface.draw_pdf_page(pdf, size, 0),
+        }
+    }
+}
+
+fn vector(data: &Data) -> Result<(Arc<Pdf>, (u32, u32)), String> {
+    let pdf = Pdf::new(Arc::new(data.clone())).map_err(|_| "invalid PDF figure")?;
+    let [page] = pdf.pages().as_ref() else {
+        return Err("expected a single-page PDF figure".into());
+    };
+    let (width, height) = page.render_dimensions();
+    if ![width, height].iter().all(|v| (1.0..=8192.0).contains(v)) {
+        return Err("invalid PDF figure dimensions".into());
+    }
+    // Normalize to a precise aspect ratio within the same integer range
+    // as PNG/JPEG headers. These are not allocated pixels.
+    let unit = (8192. / width.max(height)).floor().min(16.);
+    let size = (
+        (width * unit).round() as u32,
+        (height * unit).round() as u32,
+    );
+    Ok((Arc::new(pdf), size))
+}
+
 pub struct Raster {
+    pub(super) vector: Option<Arc<Pdf>>,
     pub data: Data,
     pub extension: &'static str,
     pub size: (u32, u32),
@@ -44,6 +96,16 @@ pub struct Raster {
 
 impl Raster {
     fn parse(name: &str, bytes: Vec<u8>, remaining: u64) -> Result<Self, String> {
+        if name.to_ascii_lowercase().ends_with(".pdf") {
+            let data = Data::from(bytes);
+            let (pdf, size) = vector(&data)?;
+            return Ok(Self {
+                vector: Some(pdf),
+                data,
+                extension: "pdf",
+                size,
+            });
+        }
         // Check dimensions before decoding a frame. The PDF writer passes
         // JPEG through, and PPTX embeds both source formats unchanged.
         let check = |w: u32, h: u32| {
@@ -79,17 +141,22 @@ impl Raster {
             ("jpeg", size)
         };
         Ok(Self {
+            vector: None,
             data: bytes.into(),
             extension,
             size,
         })
     }
 
-    pub fn pdf(self) -> Result<Image, String> {
+    pub fn pdf(self) -> Result<Figure, String> {
+        if let Some(page) = self.vector {
+            return Ok(Figure::Page(PdfDocument::new(page), self.size));
+        }
         match self.extension {
             "png" => Image::from_png(self.data, true),
             _ => Image::from_jpeg(self.data, true),
         }
+        .map(Figure::Image)
     }
 }
 

@@ -163,10 +163,7 @@ pub(super) fn file_literals(root: &Node, literal: &mut impl FnMut(&str)) {
             Some(rowan::NodeOrToken::Node(child)) => stack.push(child.children()),
             Some(rowan::NodeOrToken::Token(tok)) => {
                 if tok.kind() == K::MathSymbol.into()
-                    && let Some(s) = tok
-                        .text()
-                        .strip_prefix('"')
-                        .and_then(|s| s.strip_suffix('"'))
+                    && let Some(s) = yumark::math::text_atom(tok.text())
                 {
                     literal(s);
                 }

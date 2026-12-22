@@ -130,20 +130,36 @@ where
                 }
             } else if ch.is_alphabetic() {
                 len = s.find(|c: char| !c.is_alphanumeric()).unwrap_or(s.len());
-                let name = &s[..len];
-                if matches!(
-                    name,
-                    "bracket" | "brace" | "paren" | "angle" | "floor" | "ceil"
-                ) && (s[len..].starts_with(".l") || s[len..].starts_with(".r"))
-                    && !s[len + 2..].starts_with(char::is_alphanumeric)
+                // Early imports joined a styled variable to the name of
+                // the next symbol (𝑿in, 𝒗angle.l). Recover both source
+                // ranges without chopping up ordinary names or calls.
+                if matches!(ch, '\u{1d400}'..='\u{1d7ff}')
+                    && len > ch.len_utf8()
+                    && !s[len..].starts_with('(')
                 {
-                    self.emit_token(K::MathSymbol, start..start + len + 2);
+                    let suffix = &s[ch.len_utf8()..];
+                    let first = len - ch.len_utf8();
+                    if crate::yumark_math_symbol(&suffix[..first]).is_some()
+                        || super::super::math_symbols::dotted(suffix, first).is_some()
+                    {
+                        self.emit_token(K::MathSymbol, start..start + ch.len_utf8());
+                        continue;
+                    }
+                }
+                let name = &s[..len];
+                if let Some(end) = super::super::math_symbols::dotted(s, len) {
+                    self.emit_token(K::MathSymbol, start..start + end);
                     continue;
                 }
                 builtin = matches!(
                     name,
                     "frac"
                         | "sqrt"
+                        | "root"
+                        | "mathcal"
+                        | "mathbb"
+                        | "mathsf"
+                        | "mathtt"
                         | "cancel"
                         | "boxed"
                         | "hat"
@@ -203,6 +219,8 @@ where
                 len = s.bytes().take_while(u8::is_ascii_digit).count();
             } else if ch.is_whitespace() {
                 kind = K::Whitespace;
+            } else if s.starts_with("<->") || s.starts_with("<=>") {
+                len = 3;
             } else if [":=", "=:", "<=", ">=", "!=", "->", "=>", "||", "\\$"]
                 .iter()
                 .any(|op| s.starts_with(op))

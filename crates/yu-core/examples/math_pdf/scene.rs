@@ -63,7 +63,7 @@ pub fn valid_image_name(name: &str) -> bool {
             .chars()
             .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '))
         && name.rsplit_once('.').is_some_and(|(_, ext)| {
-            ["png", "jpg", "jpeg"]
+            ["png", "jpg", "jpeg", "pdf"]
                 .iter()
                 .any(|s| ext.eq_ignore_ascii_case(s))
         })
@@ -550,7 +550,9 @@ impl Scene {
                 open = false;
             } else if let Some(name) = line.strip_prefix("slide-image ") {
                 if !valid_image_name(name) {
-                    return Err(fail("expected a sibling PNG or JPEG filename"));
+                    return Err(fail(
+                        "expected a sibling PNG, JPEG or one-page PDF filename",
+                    ));
                 }
                 let panel = slides.image(paragraphs.len()).map_err(fail)?;
                 let image = Image {

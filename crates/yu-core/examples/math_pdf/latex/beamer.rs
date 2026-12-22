@@ -266,7 +266,7 @@ fn render_step(
         {
             let name = &panel.text;
             if !super::super::scene::valid_image_name(name) {
-                return Err("expected a sibling PNG or JPEG filename".into());
+                return Err("expected a sibling PNG, JPEG or one-page PDF filename".into());
             }
             // Keep the checked basename relative to the TeX build directory.
             // Only the image dimensions are fitted; wrapping uses the whole panel.

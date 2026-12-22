@@ -39,6 +39,46 @@ pub(super) fn before_longtable(body: &mut String, index: &Index) {
     }
 }
 
+/// Consume the three editable paragraphs as one formula index entry.
+/// The generated TeX remeasures the expression at the current line width.
+pub(super) fn formula(settings: &str, spans: &mut &[Span], index: &mut Index) -> Tex {
+    let imported::FormulaIndex {
+        label,
+        column,
+        limit,
+    } = imported::FormulaIndex::read(settings)?;
+    let title = take_text(spans, index)?;
+    let mut field = |name: &str| -> Tex {
+        let (_, tail) = spans
+            .split_first()
+            .filter(|(s, _)| s.kind == "paragraph" && s.family == "layout" && s.name == name)
+            .ok_or("missing formula entry field")?;
+        *spans = tail;
+        take_text(spans, index)
+    };
+    let math = field("entry-math")?;
+    let locator = field("entry-locator")?;
+    let short = if label == 0. {
+        format!(r"\makebox[{column:.6}\linewidth][l]{{{title}}}")
+    } else {
+        format!(
+            r"\parbox[c]{{{label:.6}\linewidth}}{{\raggedright {title}}}\hspace{{{:.6}\linewidth}}",
+            column - label
+        )
+    };
+    Ok(format!(
+        r"
+\par\noindent\begin{{minipage}}{{\linewidth}}%
+\setbox0=\hbox{{{math}}}%
+\ifdim\wd0>{limit:.6}\linewidth
+{title}\hfill {locator}\par\nobreak\noindent\hspace{{1em}}\box0%
+\else
+{short}\box0\hfill {locator}%
+\fi\end{{minipage}}\par
+"
+    ))
+}
+
 pub(super) fn render(
     settings: &str,
     spans: &mut &[Span],

@@ -242,8 +242,38 @@ pub group_block(tag: str, d: _ -> [typography] rows) =
     my begin = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("group " + tag)}
     my finish = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "endgroup"}
     rows {items:[begin] + body.items + [finish],}
+// A formula index has an editable label, inline expression and locator.
+// Fractions are relative to the current line, not to the physical page.
+// A zero label width leaves the label in an unbroken, left-aligned box.
+pub formula_entry({label=0.345,column=0.365,limit=0.568,spacing=6.0},
+    name: _ -> [typography] phrase, expression: _ -> [typography] phrase,
+    locator: _ -> [typography] phrase) =
+    my part tag d =
+        my p = span {font:current(),kind:"paragraph",content:"",target:cite "layout" tag}
+        my s: phrase = fragment d
+        [p] + s.items
+    my tag = "formula-entry "+label.show+" "+column.show+" "+limit.show
+    my body = part tag name + part "entry-math" expression + part "entry-locator" locator
+    rows {items:body + (vskip(spacing*point)).items,}
+
 pub index_line(page: int, symbol: int, tail: int, d: _ -> [typography] rows) =
     styled_block ("index " + page.show + " " + symbol.show + " " + tail.show): fragment d
+// The first two stops are fractions of the text measure. A trailing
+// page number may reserve a fixed number of em. Keep four fields distinct
+// in the manuscript even when the same style is used on hundreds of rows.
+pub index_row({page=0.0,symbol=0.3,tail=0.0},
+    a: _ -> [typography] phrase,b: _ -> [typography] phrase,
+    c: _ -> [typography] phrase,d: _ -> [typography] phrase) =
+    my f = paper {site:"",}
+    my cut = (f.render_inline "　").items
+    my first: phrase = fragment a
+    my second: phrase = fragment b
+    my third: phrase = fragment c
+    my last_part: phrase = fragment d
+    my body = first.items + cut + second.items + cut + third.items + cut + last_part.items
+    my tag = "index " + (nearest(1000.0*page)).show + " " + (nearest(1000.0*symbol)).show + " " + (nearest(1000.0*tail)).show
+    styled_block tag: f.render_block(phrase {items:body,})
+
 pub claim(n: int, d: _ -> [typography] rows) =
     my body = fragment d
     my parts = body.items.map: \h ->

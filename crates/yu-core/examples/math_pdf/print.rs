@@ -206,7 +206,7 @@ impl Edition {
     fn render_pdf(
         &self,
         #[cfg(not(target_family = "wasm"))] images: Option<
-            &std::collections::BTreeMap<String, krilla::image::Image>,
+            &std::collections::BTreeMap<String, super::raster::Figure>,
         >,
     ) -> Result<Vec<u8>, String> {
         let math = Font::new(self.fonts.math.clone(), 0).ok_or("invalid math font")?;

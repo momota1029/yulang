@@ -16,6 +16,7 @@ use yu_core::typeset::pdf::{
     mixed::{BookTarget, Page},
 };
 
+mod figures;
 mod package;
 mod paths;
 mod shapes;
@@ -63,6 +64,7 @@ impl BookTarget for Presentation<'_> {
             return Err(Error::Font);
         }
         self.bodies = fonts.iter().map(BodyFont::read).collect::<Result<_, _>>()?;
+        figures::prepare(&mut self.images, fonts.first())?;
         Ok(())
     }
 
@@ -143,6 +145,14 @@ impl Page for Slide<'_> {
     fn rule(&mut self, x: f32, y: f32, width: f32, height: f32, ink: Ink) -> Result<(), Error> {
         self.shapes.rectangle(x, y, width, height, ink);
         Ok(())
+    }
+
+    fn diagram_path(
+        &mut self,
+        at: Point,
+        path: &yu_core::typeset::pdf::mixed::DiagramPath,
+    ) -> Result<(), Error> {
+        self.shapes.diagram(at, path)
     }
 
     fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: Ink) {

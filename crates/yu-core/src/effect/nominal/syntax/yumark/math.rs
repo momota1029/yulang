@@ -2,6 +2,7 @@
 //! Keep holes in lexical order, including when MathML needs subscripts first.
 use super::super::{Cause, Diagnostic, K, Node, SyntaxToken, error, one, unsupported};
 use rowan::NodeOrToken::{self, Node as N, Token as T};
+use yu_syntax::yumark_math_symbol;
 
 const RIGHT_CELL: &str = "<mtd style='text-align:left;padding-inline:0'>";
 
@@ -58,6 +59,30 @@ impl Output {
             }
         }
     }
+}
+
+// Reserve every run emitted as mtext when preparing the font metrics,
+// including atoms with a keyboard spelling instead of a quoted string.
+pub(in super::super) fn text_atom(name: &str) -> Option<&str> {
+    match name {
+        "diamond.stroked" => Some("◇"),
+        "root" => Some(""),
+        s => s.strip_prefix('"')?.strip_suffix('"'),
+    }
+}
+
+fn bold_greek(name: &str) -> Option<char> {
+    let c = yumark_math_symbol(name).or_else(|| {
+        let mut chars = name.chars();
+        let c = chars.next()?;
+        chars.next().is_none().then_some(c)
+    })?;
+    let (first, base) = match c {
+        'Α'..='Ω' if c != '\u{3a2}' => ('Α', '𝜜'),
+        'α'..='ω' => ('α', '𝜶'),
+        _ => return "𝝐𝝑𝝒𝝓𝝔𝝕".chars().nth("ϵϑϰϕϱϖ".chars().position(|v| v == c)?),
+    };
+    char::from_u32(base as u32 + (c as u32 - first as u32))
 }
 
 fn symbol(x: &Item) -> &str {
@@ -410,7 +435,23 @@ impl Output {
                 match op {
                     "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic"
                     | "normal" => {
-                        // Only literal letters. Never swallow an embedded computation.
+                        // Compose bold and italic on literal letters. Keep
+                        // embedded expressions out of alphabet lookups.
+                        let nested = if op == "bold" {
+                            match inner.as_slice() {
+                                [T(t), N(arg)] if t.text() == "italic" && arguments(arg) => {
+                                    Some(items(arg))
+                                }
+                                _ => None,
+                            }
+                        } else {
+                            None
+                        };
+                        let (op, inner) = if let Some(letters) = nested {
+                            ("bold-italic", letters)
+                        } else {
+                            (op, inner)
+                        };
                         let mut letters = String::new();
                         for item in inner {
                             let T(t) = item else {
@@ -420,6 +461,12 @@ impl Output {
                         }
                         if letters.is_empty() {
                             return Err(error(g, Cause::Arity));
+                        }
+                        if op == "bold"
+                            && let Some(glyph) = bold_greek(&letters)
+                        {
+                            self.token("mi", glyph.encode_utf8(&mut [0; 4]));
+                            return Ok(());
                         }
                         if letters.len() > 1 {
                             self.push("<mrow>")
@@ -464,17 +511,27 @@ impl Output {
                     "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "xmapsto" => {
                         self.annotated(g, op, &inner)?
                     }
-                    "frac" => {
+                    "frac" | "root" => {
                         let mut args = inner.split(|x| symbol(x) == ",");
                         let a = args.next().unwrap();
                         let b = args.next().ok_or_else(|| unsupported(g))?;
                         if a.is_empty() || b.is_empty() || args.next().is_some() {
                             return Err(unsupported(g));
                         }
-                        self.push("<mfrac>");
-                        self.row(g, a)?;
-                        self.row(g, b)?;
-                        self.push("</mfrac>");
+                        if op == "frac" {
+                            self.push("<mfrac>");
+                            self.row(g, a)?;
+                            self.row(g, b)?;
+                            self.push("</mfrac>");
+                        } else {
+                            // Keep the index first, even for a typed expression
+                            // with effects. Its base has zero advance.
+                            self.push("<mrow><msup><mtext></mtext>");
+                            self.row(g, a)?;
+                            self.push("</msup><msqrt>");
+                            self.row(g, b)?;
+                            self.push("</msqrt></mrow>");
+                        }
                     }
                     "cancel" | "boxed" => {
                         if inner.is_empty() {
@@ -603,45 +660,21 @@ impl Output {
             "mapsto" => ("mo", "↦"),
             "slash" => ("mo", "/"),
             "mid" => ("mo", "∣"),
-            "bracket.l" => ("mo", "["),
-            "bracket.r" => ("mo", "]"),
-            "paren.l" => ("mo", "("),
-            "paren.r" => ("mo", ")"),
-            "brace.l" => ("mo", "{"),
-            "brace.r" => ("mo", "}"),
-            "angle.l" => ("mo", "⟨"),
-            "angle.r" => ("mo", "⟩"),
-            "floor.l" => ("mo", "⌊"),
-            "floor.r" => ("mo", "⌋"),
-            "ceil.l" => ("mo", "⌈"),
-            "ceil.r" => ("mo", "⌉"),
-            "alpha" => ("mi", "α"),
-            "beta" => ("mi", "β"),
-            "gamma" => ("mi", "γ"),
-            "delta" => ("mi", "δ"),
-            "epsilon" => ("mi", "ε"),
-            "theta" => ("mi", "θ"),
-            "lambda" => ("mi", "λ"),
-            "mu" => ("mi", "μ"),
-            "pi" => ("mi", "π"),
-            "rho" => ("mi", "ρ"),
-            "sigma" => ("mi", "σ"),
-            "phi" => ("mi", "φ"),
-            "omega" => ("mi", "ω"),
-            "RR" => ("mi", "ℝ"),
-            "NN" => ("mi", "ℕ"),
             "sum" => ("mo", "∑"),
             "product" => ("mo", "∏"),
             "integral" => ("mo", "∫"),
             "infinity" | "oo" => ("mi", "∞"),
-            "times" => ("mo", "×"),
-            "dot" => ("mo", "⋅"),
             "||" => ("mo", "‖"),
             "-" => ("mo", "−"),
             "\\$" => ("mo", "$"),
             "sin" | "cos" | "tan" | "log" | "exp" | "lim" | "min" | "max" => ("mi", s),
-            _ if s.starts_with('"') => ("mtext", &s[1..s.len() - 1]),
+            _ if let Some(text) = text_atom(s) => ("mtext", text),
             _ if s.as_bytes()[0].is_ascii_digit() => ("mn", s),
+            _ if let Some(value) = yumark_math_symbol(s) => {
+                let tag = if value.is_alphabetic() { "mi" } else { "mo" };
+                self.token(tag, value.encode_utf8(&mut [0; 4]));
+                return Ok(());
+            }
             _ if s.chars().count() > 1 => return Err(error(n, Cause::Unknown(s.into()))),
             _ if s.starts_with(char::is_alphabetic) => ("mi", s),
             _ => ("mo", s),
@@ -672,11 +705,12 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
         N(e) if e.kind() == K::YmInlineRef => Ok(Primary::Embed(e)),
         T(t) => match t.text() {
             "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "xmapsto" | "op"
-            | "limits" | "sqrt" | "cancel" | "boxed" | "frac" | "abs" | "lr" | "big" | "Big"
-            | "bigg" | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "cases"
-            | "stack" | "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic"
-            | "normal" | "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow"
-            | "overline" | "underline" => {
+            | "limits" | "sqrt" | "root" | "mathcal" | "mathbb" | "mathtt" | "mathsf"
+            | "cancel" | "boxed" | "frac" | "abs" | "lr" | "big" | "Big" | "bigg" | "Bigg"
+            | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "cases" | "stack" | "scr"
+            | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic" | "normal"
+            | "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow" | "overline"
+            | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };
@@ -684,7 +718,14 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
                     return Err(unsupported(n));
                 }
                 *xs = rest;
-                Ok(Primary::Group(t.text(), g))
+                let name = match t.text() {
+                    "mathcal" => "cal",
+                    "mathbb" => "bb",
+                    "mathtt" => "mono",
+                    "mathsf" => "sans",
+                    op => op,
+                };
+                Ok(Primary::Group(name, g))
             }
             "gather" | "multline" | "^" | "_" | "/" => Err(unsupported(n)),
             s => Ok(Primary::Symbol(s)),

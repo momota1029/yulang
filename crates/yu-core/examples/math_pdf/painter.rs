@@ -14,7 +14,7 @@ use krilla::{
 };
 pub struct Painter<'a> {
     #[cfg(not(target_family = "wasm"))]
-    pub images: Option<&'a std::collections::BTreeMap<String, krilla::image::Image>>,
+    pub images: Option<&'a std::collections::BTreeMap<String, super::raster::Figure>>,
     pub texts: &'a Texts,
     pub bodies: &'a [Font],
     pub fonts: &'a [Font],
@@ -59,7 +59,7 @@ impl Painter<'_> {
                     return false;
                 };
                 surface.push_transform(&Transform::from_translate(x as f32, y as f32));
-                surface.draw_image(bitmap.clone(), size);
+                bitmap.draw(surface, size);
                 surface.pop();
             }
             #[cfg(target_family = "wasm")]

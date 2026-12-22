@@ -35,7 +35,7 @@ impl<'a> Graphic<'a> {
         let name = parts
             .next()
             .filter(|n| valid_image_name(n))
-            .ok_or("expected a sibling PNG or JPEG filename")?;
+            .ok_or("expected a sibling PNG, JPEG or one-page PDF filename")?;
         Ok(Self {
             name,
             percent,

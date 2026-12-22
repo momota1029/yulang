@@ -831,6 +831,7 @@ pub fn layout_book_deferred<T: BookTarget>(
             flow.counts.clone()
         } else {
             if let Some(js) = book.composition.as_ref() {
+                japanese::formula_index::prepare(js, paragraphs, &mut rows, &shaped, geo.scale);
                 japanese::table::prepare(js, paragraphs, &mut rows, &shaped, geo.scale);
                 japanese::graph::prepare(js, paragraphs, &mut rows, &shaped, geo.scale);
             }

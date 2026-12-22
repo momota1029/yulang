@@ -8,7 +8,7 @@ publish = false
 # Strict --experimental-cps and differential tools. Ordinary run selects the register machine with syntax.
 cps-experiment = ["syntax"]
 syntax = ["dep:biblatex", "dep:toml", "dep:yu-syntax", "dep:rowan", "dep:rustc-hash", "dep:mimalloc", "dep:tempfile", "dep:getrandom", "dep:hmac", "dep:postcard", "dep:rustix", "dep:sha2"]
-pdf = ["dep:qrcodegen", "dep:sha2", "dep:yumark-editor", "dep:hypher", "dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:png", "dep:zune-jpeg", "dep:rustybuzz", "dep:http", "dep:unicode-script", "dep:unicode-ident", "dep:unicode-normalization", "dep:zip"]
+pdf = ["dep:qrcodegen", "dep:sha2", "dep:yumark-editor", "dep:hypher", "dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:hayro", "dep:png", "dep:zune-jpeg", "dep:rustybuzz", "dep:http", "dep:unicode-script", "dep:unicode-ident", "dep:unicode-normalization", "dep:zip"]
 # Used only by the Wasm preview example during local packaging.
 preview-cache = []
 jit = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module"]
@@ -45,7 +45,8 @@ serde = { version = "1", features = ["derive", "rc"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 unicode-normalization = { version = "0.1", optional = true }
-krilla = { version = "0.8.2", default-features = false, features = ["raster-images"], optional = true }
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images", "pdf"], optional = true }
+hayro = { version = "0.7.1", optional = true, default-features = false }
 png = { version = "0.18.1", optional = true }
 zune-jpeg = { version = "0.5.5", optional = true }
 zip = { version = "2.4.2", default-features = false, optional = true }

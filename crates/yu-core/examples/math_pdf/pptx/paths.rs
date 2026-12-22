@@ -145,6 +145,35 @@ impl OutlineBuilder for Geometry {
 }
 
 impl Shapes {
+    // The graph fitter returns physical points relative to a shaped node.
+    // Apply its origin once. Scene paths below instead use drawing units.
+    pub(super) fn diagram(
+        &mut self,
+        at: Point,
+        path: &yu_core::typeset::pdf::mixed::DiagramPath,
+    ) -> Result<(), Error> {
+        if path.points.len() < 2 {
+            return Err(Error::Geometry);
+        }
+        let mut shape = Geometry::new(at, 1.);
+        for (i, point) in path.points.iter().enumerate() {
+            let p = shape.point(point.map(f64::from));
+            shape
+                .steps
+                .push(if i == 0 { Step::Move(p) } else { Step::Line(p) });
+        }
+        if path.closed {
+            shape.steps.push(Step::Close);
+        }
+        let pen = (path.width > 0.).then_some(Pen {
+            width: path.width.into(),
+            ink: path.ink,
+            dash: path.dash.map(|dash| dash.map(f64::from)),
+        });
+        shape.path(self, path.fill, pen);
+        Ok(())
+    }
+
     pub(super) fn glyph(
         &mut self,
         at: Point,
@@ -197,6 +226,30 @@ impl Shapes {
         });
         shape.path(self, path.fill, pen);
     }
+}
+
+#[test]
+fn shaped_diagram_keeps_origin_dash_fill_and_closed_path() {
+    let mut shapes = Shapes::default();
+    shapes
+        .diagram(
+            Point::from_xy(45., 20.),
+            &yu_core::typeset::pdf::mixed::DiagramPath {
+                points: vec![[-5., 3.], [15., 3.], [0., -10.]],
+                closed: true,
+                width: 0.5,
+                ink: [0, 17, 0],
+                fill: Some([34, 34, 34]),
+                dash: Some([2., 1.]),
+            },
+        )
+        .unwrap();
+    let xml = shapes.finish();
+    assert!(xml.contains(r#"<a:off x="508000" y="127000"/>"#));
+    assert!(xml.contains(r#"<a:ext cx="254000" cy="165100"/>"#));
+    assert!(xml.contains(r#"<a:ds d="400000" sp="200000"/>"#));
+    assert!(xml.contains(r#"<a:ln w="6350""#));
+    assert!(xml.contains(r#"<a:srgbClr val="222222""#) && xml.contains("<a:close>"));
 }
 
 #[test]

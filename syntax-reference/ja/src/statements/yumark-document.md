@@ -262,9 +262,14 @@ ltjsarticle(size=11, margin=23, manuscript::get())
 \proof{二乗は常に非負である。}
 ```
 
-`\graphic(width=80, "chart.png")` は同じディレクトリの PNG または JPEG を
-現在の段幅の 80% 以内で配置する。`points` と `height` は PDF ポイントで指定する。
-縦横比を保ち、キャプションは `\figcaption(ref="chart"){図の説明}` と書く。
+`\graphic(width=80, "chart.png")` は原稿と同じディレクトリの図を段幅の80%以内で配置する。
+ネイティブ版ではPNGとJPEGのほか、1ページのPDFも使える。
+`points` と `height` はPDFポイントで指定する。
+図は縦横比を保つ。
+キャプションは `\figcaption(ref="chart"){図の説明}` と書く。
+
+`std::mark::js` で数式索引の書式を `my entry = formula_entry(limit=0.5)` と定義できる。
+本文に `\entry[加法][$ x+y $][第一]` と書くと、式の幅が行幅の半分を超えたときだけ次の行に送る。
 
 実行用文書では、情報文字列の先頭が `listing` のフェンスをコードとして組む。
 本文のドル記号やバックスラッシュはそのまま印字する。`first=12` を指定すると
@@ -282,6 +287,12 @@ price = "$7"
 `bold(x)`、`italic(hi)`、`normal(x)` のように指定する。引数は対応する英数字の列で、
 `cal` と `scr` は英大文字、`frak` は英字を取る。`normal` は通常の数式用文字を使う。
 `cancel(x+y)` は式全体に右上がりの取り消し線を引く。
+
+`$ cal(F) subset.eq bb(R), alpha * x^* $` のように記号を名前で入力できる。
+数式内で `*` は演算子、`"*"` は引用した文字である。`mathcal(F)` と `mathbb(R)` は
+`cal(F)` と `bb(R)` の別名である。`bold(X)` は立体、`bold(italic(X))` は斜体の太字を組む。
+ギリシャ文字には `bold(Gamma)` や `bold(theta.alt)` を使える。
+`root(3,x)` は根指数を先に、根号の中身を後に取る。
 
 TeX の移行では、短いラベルを参照できる名前に置き換える。たとえば `\label{eq:height}`
 の付いた式は `$$:eq_height` で始まる。ラベルは宣言になるので、`result` のように

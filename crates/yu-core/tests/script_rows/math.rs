@@ -141,6 +141,30 @@ fn document_binding_shadows_only_after_its_definition() {
 }
 
 #[test]
+fn named_glyphs_and_ascii_shortcuts_match_their_printed_symbols() {
+    let ascii = output(
+        r#"say ('$ell^1 subset.eq bb(R) arrow.l.r.double.long alpha * bold(Gamma) bold(italic(X)) <= x <-> y <=> z perp harpoon.tr ast.op.o$).mathml"#,
+    );
+    let unicode = output(r#"say ('$ℓ^1 ⊆ bb(R) ⟺ α ∗ 𝜞 𝑿 ≤ x ↔ y ⇔ z ⊥ ↾ ⊛$).mathml"#);
+    assert_eq!(ascii, unicode);
+    assert_eq!(
+        output(r#"say ('$𝑿in bb(R) 𝒗angle.l x angle.r$).mathml"#),
+        output(r#"say ('$𝑿 ∈ bb(R) 𝒗 ⟨ x ⟩$).mathml"#)
+    );
+    let named = output(
+        r#"say ('$mathcal(F) mathsf(S) mathbb(C) mathtt(a) bold(theta.alt) x<-1 "ell *" $).mathml"#,
+    );
+    let plain = output(r#"say ('$cal(F) sans(S) bb(C) mono(a) 𝝑 x < -1 "ell *"$).mathml"#);
+    assert_eq!(named, plain);
+    let effects = output(
+        r#"my read s = { say s; '$x$ }
+say ('$root(\read("index"),frac(1,\read("body")))$).mathml"#,
+    );
+    assert!(effects.starts_with("index\nbody\n"));
+    assert!(effects.contains("<msqrt>") && effects.contains("<mfrac>"));
+}
+
+#[test]
 fn math_marks_wrap_one_argument_and_keep_dot_and_explicit_calls() {
     let printed = output(
         r#"my hat n = { say n; '$x$ }

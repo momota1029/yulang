@@ -108,6 +108,57 @@ fn a_presentation_cannot_mix_slide_dimensions() {
 }
 
 #[test]
+fn pdf_attachments_use_one_embedded_preview_across_slide_steps() {
+    use super::super::raster::Budget;
+    use krilla::page::PageSettings;
+    let commands = concat!(
+        "slide-start\nslide-title-end\nplace-start 42 55 240 180 false\n",
+        "slide-image chart.pdf\nplace-end\nslide-end"
+    );
+    let (scene, _) = Scene::flow(commands, &[], 10).unwrap();
+    let mut pdf = krilla::Document::new();
+    pdf.start_page_with(PageSettings::from_wh(100., 50.).unwrap())
+        .finish();
+    let pdf = pdf.finish().unwrap();
+    let mut budget = Budget::default();
+    assert!(budget.decode("broken.pdf", vec![1, 2, 3]).is_err());
+    let image = budget.decode("chart.pdf", pdf).unwrap();
+    let texts = Texts::default();
+    let mut deck = target(
+        &scene,
+        &texts,
+        &[],
+        &[],
+        Images::from([("chart.pdf".into(), image)]),
+    );
+    deck.prepare(&[]).unwrap();
+    for index in 0..2 {
+        deck.page(index, &Settings::default(), |page| {
+            page.object(0, 0., 0., 1., [0; 3]);
+            Ok(())
+        })
+        .unwrap();
+    }
+    let mut archive = ZipArchive::new(Cursor::new(deck.finish().unwrap())).unwrap();
+    assert_eq!(
+        archive
+            .file_names()
+            .filter(|s| s.starts_with("ppt/media/"))
+            .count(),
+        1
+    );
+    let mut png = Vec::new();
+    archive
+        .by_name("ppt/media/image1.png")
+        .unwrap()
+        .read_to_end(&mut png)
+        .unwrap();
+    let mut decoder = png::Decoder::new(Cursor::new(png));
+    let header = decoder.read_header_info().unwrap();
+    assert_eq!((header.width, header.height), (300, 150));
+}
+
+#[test]
 fn slide_images_share_one_attachment_and_use_the_placed_rectangle() {
     use super::super::flow::images;
     use std::fs;
