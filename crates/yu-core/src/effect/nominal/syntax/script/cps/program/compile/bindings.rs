@@ -240,6 +240,8 @@ impl<'a> Compiler<'a> {
         };
         let mut items = Vec::new();
         let mut counts = FxHashMap::default();
+        let mut allow_entry_aliases = linked.is_none()
+            && (!self.facts.floor_calls.is_empty() || !self.facts.methods.is_empty());
         let declarations = partition.into_iter().flatten().cloned().chain(
             partition
                 .is_none()
@@ -280,6 +282,8 @@ impl<'a> Compiler<'a> {
                         def.name = link.at(i).binding_key(&def.name);
                     }
                     if let Some(p) = def.pattern {
+                        // A full pattern can introduce names absent from counts.
+                        allow_entry_aliases = false;
                         items.push(Item::Pattern(p, def.body));
                         continue;
                     }
@@ -339,6 +343,7 @@ impl<'a> Compiler<'a> {
             }
         }
         // Forward references to literal values need no runtime cell.
+        let mut aliases = Vec::new();
         for item in &items {
             match item {
                 // Functions may precede the cell, but initialization
@@ -350,12 +355,22 @@ impl<'a> Compiler<'a> {
                     self.bind(&def.name, Src::Function(*id))
                 }
                 Item::Value(slot, def) if def.name != "_" && counts[&def.name] == 1 => {
-                    let src = if def.ty.is_none() {
-                        self.literal(&def.body)?
-                    } else {
-                        None
+                    let mut src = Src::Global(*slot);
+                    if def.ty.is_none()
+                        && def.body.kind() == K::OperatorChain
+                        && !self.facts.casts.contains_key(&def.body)
+                        && let Some(head) = def.body.first_child()
+                        && head.next_sibling().is_none()
+                    {
+                        if allow_entry_aliases
+                            && def.aliases.is_empty()
+                            && head.kind() == K::IdentifierExpression
+                        {
+                            aliases.push((def.name.as_str(), head));
+                        } else if let Some(value) = self.scalar(&head)? {
+                            src = value;
+                        }
                     }
-                    .unwrap_or(Src::Global(*slot));
                     self.bind(&def.name, src);
                     for name in &def.aliases {
                         if counts[name] != 1 {
@@ -371,7 +386,7 @@ impl<'a> Compiler<'a> {
             }
         }
         self.link_conditions(root, linked.and(partition))?;
-        self.member_bodies(root)?;
+        self.member_bodies(root, &aliases)?;
         let mut fixed = 0;
         for (i, item) in items.into_iter().enumerate() {
             self.at = linked.map(|link| link.at(i));
@@ -440,6 +455,25 @@ impl<'a> Compiler<'a> {
         }
         self.at = None;
         Ok(())
+    }
+
+    // RegisterCalls.entry_alias. Resolve before any user body reads a
+    // global. Preserve the closed entry and select its row at each read.
+    pub(super) fn bind_entry_aliases(&mut self, aliases: &[(&str, Node)]) {
+        if self.dictionaries.required.is_empty() {
+            return;
+        }
+        for (alias, head) in aliases {
+            if let Some(name) = plain_identifier(head)
+                && !matches!(name, "true" | "false")
+                && let Some(Src::Function(id)) =
+                    self.names.get(name).and_then(|xs| xs.last()).map(|b| b.src)
+                && self.dictionaries.required.contains(&id)
+                && let Some(binding) = self.names.get_mut(*alias).and_then(|xs| xs.last_mut())
+            {
+                binding.src = Src::Function(id);
+            }
+        }
     }
 
     pub(super) fn permission(&mut self, names: &[String]) -> usize {

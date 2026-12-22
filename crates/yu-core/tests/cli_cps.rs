@@ -256,6 +256,26 @@ mod ordinary {
     }
 
     #[test]
+    fn a_rebound_function_does_not_replace_an_earlier_alias_or_replay_output() {
+        let src = r#"say "once"
+my f x =
+    my a = if x > 2: 1 else: x
+    (a, a + a, a + a * a)
+my g = f
+my f n = n + 99
+say: g 4
+say: g 4.0
+say: g 7
+say: f 3"#;
+        let out = cli(&["run", "-e", src]);
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        assert_eq!(
+            out.stdout,
+            b"once\n(1, 2, 2)\n(1, 2.0, 2.0)\n(1, 2, 2)\n102\n"
+        );
+    }
+
+    #[test]
     fn errors_keep_committed_output_and_do_not_retry() {
         let source = "my f n = if n < 2: n else: f(n-1)+f(n-2)\nsay \"abc\"\nsay (f 4)";
         let out = cli(&["run", "--depth", "4", "-e", source]);

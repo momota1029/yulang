@@ -167,7 +167,7 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    pub(super) fn member_bodies(&mut self, root: &Node) -> Check<()> {
+    pub(super) fn member_bodies(&mut self, root: &Node, aliases: &[(&str, Node)]) -> Check<()> {
         let facts = self.facts;
         let mut keys = Vec::new();
         let mut bodies = Vec::new();
@@ -257,6 +257,7 @@ impl Compiler<'_> {
             info.comparison = Some(Box::new(TagComparison { function, fields }));
         }
         self.bind_dictionaries()?;
+        self.bind_entry_aliases(aliases);
         for (id, params, body, ty) in pending {
             self.function(id, &params, body, None, ty, 0)?;
         }

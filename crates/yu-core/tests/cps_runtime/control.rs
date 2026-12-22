@@ -624,3 +624,20 @@ say: both (f 7)"#,
     );
     assert_eq!(report.resumes, 6);
 }
+
+#[test]
+fn a_closed_function_alias_uses_the_dictionary_at_each_read() {
+    check(
+        r#"my f x =
+    my a = if x > 2: 1 else: x
+    (a, a + a, a + a * a)
+my relay = f
+my g = relay
+my local g = g + 1
+say: local 7
+say: g 4
+say: g 4.0
+say: g 7"#,
+        "8\n(1, 2, 2)\n(1, 2.0, 2.0)\n(1, 2, 2)\n",
+    );
+}

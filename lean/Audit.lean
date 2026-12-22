@@ -1803,6 +1803,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.sibling_environment
 #print axioms Yulang.RegisterCalls.linked_entries
 #print axioms Yulang.RegisterCalls.linked_read
+#print axioms Yulang.RegisterCalls.entry_alias
 #print axioms Yulang.RegisterCalls.ordered_subset
 #print axioms Yulang.RegisterCalls.selected_once
 #print axioms Yulang.RegisterCalls.select_equivalent

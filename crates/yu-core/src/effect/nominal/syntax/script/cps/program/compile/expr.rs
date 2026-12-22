@@ -491,17 +491,7 @@ impl Compiler<'_> {
         Ok(f)
     }
 
-    pub(super) fn literal(&mut self, chain: &Node) -> Check<Option<Src>> {
-        if chain.kind() != K::OperatorChain || self.facts.casts.contains_key(chain) {
-            return Ok(None);
-        }
-        let Some(n) = chain.first_child().filter(|n| n.next_sibling().is_none()) else {
-            return Ok(None);
-        };
-        self.scalar(&n)
-    }
-
-    fn scalar(&mut self, n: &Node) -> Check<Option<Src>> {
+    pub(super) fn scalar(&mut self, n: &Node) -> Check<Option<Src>> {
         Ok(Some(match n.kind() {
             K::IntegerLiteral => self.constant(Value::Num(expressions::number(n)?)),
             K::FloatLiteral => self.constant(Value::float(list::float(n)?)),

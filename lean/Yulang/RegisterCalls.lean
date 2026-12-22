@@ -888,6 +888,16 @@ variable {Label : Type} [DecidableEq Label]
 def publishValue (table : κ → Option α) (key : κ) (value : α) (i : κ) : Option α :=
   if key = i then some value else table i
 
+-- An immutable bare alias publishes the entry, before the row for a
+-- particular use is supplied. A local binding still takes precedence.
+omit [DecidableEq Label] in
+theorem entry_alias (before : κ → Option α) (name target : κ) (entry : α)
+    (source : before target = some entry) (shadow : Option α)
+    (specialize : α → Label → Option α) (site : Label) :
+    ((shadow.or (publishValue before name entry name)).bind (fun f => specialize f site)) =
+      ((shadow.or (before target)).bind (fun f => specialize f site)) := by
+  simp [publishValue, source]
+
 theorem linked_read (key : κ → Label) (unique : Function.Injective key)
     (bindings : List (κ × α)) (entry : κ) (localValue : Option α)
     (before : κ → Option α) (slots : Label → Option α)
