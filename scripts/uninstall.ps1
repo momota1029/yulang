@@ -102,6 +102,24 @@ function Get-YulangCacheRoot {
     return (Join-Path (Join-Path $HOME ".cache") "yulang")
 }
 
+# YULANG_CACHE_DIR selects the older artifact store. Native Windows
+# programs always put checked source copies under LOCALAPPDATA.
+function Remove-YulangCheckedCache {
+    $base = $env:LOCALAPPDATA
+    if ([string]::IsNullOrWhiteSpace($base) -or $base -notmatch '^(?:[A-Za-z]:[\\/]|\\\\)') {
+        return
+    }
+    $parent = Join-Path $base "yulang"
+    $store = Join-Path $parent "checked"
+    foreach ($path in @($base, $parent, $store)) {
+        $dir = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+        if (-not $dir.PSIsContainer -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            return
+        }
+    }
+    Remove-YulangPath $store
+}
+
 if ($All) {
     Remove-YulangPath $Prefix
 } else {
@@ -124,6 +142,7 @@ if ($All) {
 
 if ($PurgeCache) {
     Remove-YulangPath (Get-YulangCacheRoot)
+    Remove-YulangCheckedCache
 }
 
 Write-Output "Uninstalled yulang from $Prefix"

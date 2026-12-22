@@ -152,7 +152,10 @@ yulang test FILE                              ファイル内のテストを実�
 
 保存済みのソース本文は暗号化せずに記録します。未保存の編集は書き出しません。
 記録の利用を止めるには、CLI とエディターを起動する前に環境変数
-`YULANG_CACHE=off` を設定します。以前の記録は次のディレクトリを削除すると消えます。
+`YULANG_CACHE=off` を設定します。通常のアンインストールでは記録を残します。
+削除する場合はアンインストーラーに `--purge-cache`、PowerShell では `-PurgeCache` を
+指定します。旧版のキャッシュも削除されます。現在の記録だけを消すには、
+次のディレクトリを削除します。
 
 - Linux では `$XDG_CACHE_HOME/yulang/checked`。未設定なら `~/.cache/yulang/checked`
 - macOS では `~/Library/Caches/yulang/checked`

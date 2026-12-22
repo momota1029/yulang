@@ -20,7 +20,7 @@ left by a Yulang2 install:
 
 Options:
   --all          Remove the whole install prefix.
-  --purge-cache  Also remove the user artifact cache.
+  --purge-cache  Also remove checked programs, saved source copies and legacy artifacts.
   --no-modify-path
                  Leave shell profile PATH entries untouched.
 EOF
@@ -112,6 +112,24 @@ cache_root() {
   fi
 }
 
+# The checked program store follows the native CLI's cache root.
+# YULANG_CACHE_DIR selects the older artifact store independently.
+remove_checked_cache() {
+  [ -n "$HOME" ] || return 0
+  case "$(uname -s)" in
+    Darwin) base="$HOME/Library/Caches" ;;
+    *) base="${XDG_CACHE_HOME-$HOME/.cache}" ;;
+  esac
+  case "$base" in
+    /*) ;;
+    *) return 0 ;;
+  esac
+  for dir in "$base" "$base/yulang" "$base/yulang/checked"; do
+    [ -d "$dir" ] && [ ! -L "$dir" ] || return 0
+  done
+  remove_path "$base/yulang/checked"
+}
+
 remove_yulang_path_block() {
   profile="$1"
   [ -f "$profile" ] || return 0
@@ -159,6 +177,7 @@ fi
 
 if [ "$purge_cache" -eq 1 ]; then
   remove_path "$(cache_root)"
+  remove_checked_cache
 fi
 
 remove_path_entries

@@ -183,6 +183,13 @@ LS で開いた後、LS で編集・保存した後に渡す。終了コード�
 * Linux の配布用アーカイブでインストール前後の実行、LS から CLI への引き継ぎ、
   日本語ブログと英語記事の組版、アンインストールが通った。VSIX の内容検査と拡張の
   テスト 6 件が通り、VSIX とアーカイブに含まれる LS もバイト単位で一致した。
+* [削除の検査](../../../scripts/uninstall-smoke.py)では旧版の保存先を別に設定した。
+  当初のアンインストーラーでは削除を指定しても、OS ごとの保存先に新しい記録と鍵が残った。
+  修正後は通常のアンインストールでは記録を保持し、削除を指定したときに旧版の
+  キャッシュと新しい記録を削除した。別の場所へのリンクと同階層のファイルを使って
+  Linux で対象の範囲を確認した。Windows PowerShell 5.1 では一時ディレクトリに
+  模擬した記録と鍵を置き、通常の削除、明示した削除とその再実行、同階層のファイルの
+  保持を確認した。
 * [実行器の比較](dispatch.py) では、1,845 本を各版の従来 VM と照合した。
   標準出力とエラーの相違はどちらの版でも 0 件だった。旧版でレジスタ機械 1,472 本、
   従来 VM 49 本、実行前の拒否 324 本。新版では順に 1,473、48、324 本となり、
@@ -371,4 +378,6 @@ cargo build --locked -p yu-core --features syntax,pdf --bin yulang
 mkdir "$d/other"
 ln -s "$CARGO_TARGET_DIR/debug/yulang" "$d/other/cli"
 timeout 240 python3 -Bu "$q/storage.py" "$new" "$d/other"
+python3 -B scripts/lsp-smoke.py "$new/yulang-lsp" "$new/cli"
+python3 -B scripts/uninstall-smoke.py "$new/cli"
 ```

@@ -166,10 +166,12 @@ Each invocation repeats module selection. A change to the build, a selected
 path or any source text triggers ordinary checking, including unused declarations.
 Initializers and output run every time.
 
-The local cache includes unencrypted copies of saved source text. Unsaved edits stay in
-the editor session. Set `YULANG_CACHE=off` before starting both the CLI and the
-editor to disable sharing. To clear existing entries, delete the cache directory
-for your account.
+The local cache includes unencrypted copies of saved source text. Unsaved
+edits stay in the editor session. Set `YULANG_CACHE=off` before starting both
+the CLI and the editor to disable sharing. To clear existing entries, delete
+the cache directory for your account. Uninstalling keeps the cache unless you
+pass `--purge-cache` to the shell uninstaller or `-PurgeCache` to the PowerShell
+uninstaller. These options also remove legacy Yulang artifacts.
 
 - Linux uses `$XDG_CACHE_HOME/yulang/checked`, defaulting to `~/.cache/yulang/checked`.
 - macOS uses `~/Library/Caches/yulang/checked`.
