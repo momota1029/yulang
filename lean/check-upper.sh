@@ -26,10 +26,13 @@ echo "Structural lower masks $(grep -c '⟩ true \[.*\] = true ' "$file"), exten
 test "$(grep -c '^example : check .* = true := by decide +kernel' "$history")" -eq 7
 test "$(grep -c '^example : checkWithWrites .* = true := by decide +kernel' "$history")" -eq 7
 test "$(grep -c '^example : checkWithWrites .* = false := by decide +kernel' "$history")" -eq 1
-test "$(grep -c ' = false := by decide +kernel' "$history")" -eq 9
+test "$(grep -c '^example : checkOpen .* = true := by decide +kernel' "$history")" -eq 1
+test "$(grep -c '^example : checkOpen .* = false := by decide +kernel' "$history")" -eq 6
+test "$(grep -c ' = false := by decide +kernel' "$history")" -eq 15
 test "$(grep -c '^example : checkpointWithWrites .* = true := by decide +kernel' "$history")" -gt 4
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$history"
 echo "PASS ordered checkpoints $(grep -c '^example : checkpointWithWrites .* = true ' "$history"), 7 public types with checked sweep observations, 9 altered histories, stores or projections"
+echo "PASS two fresh openings of one scalar scheme, six altered openings rejected"
 test "$(grep -c ' = true := by decide +kernel' "$weak")" -eq 17
 test "$(grep -c ' = false := by decide +kernel' "$weak")" -eq 20
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$weak"

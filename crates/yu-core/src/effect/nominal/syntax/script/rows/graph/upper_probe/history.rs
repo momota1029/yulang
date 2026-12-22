@@ -241,23 +241,192 @@ impl Root {
 }
 
 impl Root {
-    fn check_with_writes(&self, actual: &[String]) -> String {
-        let observations = self
-            .sweeps
+    fn observations(&self) -> String {
+        self.sweeps
             .iter()
             .rev()
             .map(SweepObservation::lean)
             .collect::<Vec<_>>()
-            .join(",");
+            .join(",")
+    }
+
+    fn check_with_writes(&self, actual: &[String]) -> String {
         format!(
             "checkWithWrites [{}] #[{}] {} [{}] [{}]",
             history(&self.events),
             self.shapes.join(","),
             self.index,
             actual.join(","),
-            observations,
+            self.observations(),
         )
     }
+}
+
+#[derive(Clone)]
+struct Opening {
+    before: Id,
+    after: Id,
+    inputs: Vec<(Id, Option<Bound>)>,
+    uses: Vec<(Id, Bound)>,
+    output: Id,
+    lower: Bound,
+    incoming: Vec<Id>,
+}
+
+impl Opening {
+    fn read(g: &mut Graph, scheme: &Scheme) -> Self {
+        let before = g.ports.len();
+        let events = g.upper_uses.trace.events.len();
+        let pending = g.pending.len();
+        let mut output = scheme.instantiate(g);
+        let after = g.ports.len();
+        let mut inputs = Vec::new();
+        while let Some(arrow) = g.ports[output].arrow {
+            inputs.push((arrow.input, g.ports[arrow.input].upper));
+            output = arrow.output;
+            assert!(inputs.len() < after - before);
+        }
+        let uses = g.upper_uses.trace.events[events..]
+            .iter()
+            .filter_map(|event| match event {
+                Event::Use(id, b) => Some((*id, *b)),
+                _ => None,
+            })
+            .collect();
+        let incoming = g
+            .pending
+            .iter()
+            .skip(pending)
+            .filter_map(|&(from, to)| (to == output).then_some(from))
+            .collect();
+        Self {
+            before,
+            after,
+            inputs,
+            uses,
+            output,
+            lower: g.ports[output].lower,
+            incoming,
+        }
+    }
+
+    fn lean(&self) -> String {
+        let inputs = self
+            .inputs
+            .iter()
+            .map(|&(i, b)| format!("({i},{})", cap(b)))
+            .collect::<Vec<_>>()
+            .join(",");
+        let uses = self
+            .uses
+            .iter()
+            .map(|&(i, b)| format!("({i},{})", lower(b)))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "⟨{},{},[{inputs}],[{uses}],{},{},{:?}⟩",
+            self.before,
+            self.after,
+            self.output,
+            lower(self.lower),
+            self.incoming,
+        )
+    }
+}
+
+fn reopening(scheme: &Scheme) -> (String, Vec<String>) {
+    let Ty::Arrow(input, _, _) = &scheme.ty else {
+        panic!("arrow expected")
+    };
+    let producer = REPORT.with_borrow(|slot| {
+        let report = slot.as_ref().unwrap();
+        let mut roots = report
+            .roots
+            .iter()
+            .filter(|r| Arc::ptr_eq(&r.identity, input));
+        let root = roots
+            .next()
+            .expect("the emitted scheme has a producer")
+            .clone();
+        assert!(roots.next().is_none());
+        root
+    });
+    let mut public = Vec::new();
+    tokens(&scheme.ty, &mut public);
+    let mut ty = &scheme.ty;
+    let mut names = Vec::new();
+    while let Ty::Arrow(input, _, output) = ty {
+        let Ty::Input(name, _) = input.as_ref() else {
+            panic!("only a flat scalar domain is checked")
+        };
+        names.push(*name);
+        ty = output;
+    }
+    let Ty::Output(result, floor) = ty else {
+        panic!("only a flat scalar result is checked")
+    };
+    let sources: Vec<_> = result
+        .iter()
+        .map(|i| {
+            names
+                .iter()
+                .position(|j| j == i)
+                .expect("result uses a formal")
+        })
+        .collect();
+    assert_eq!(sources, [2]);
+    let mut g = Graph::default();
+    let left = Opening::read(&mut g, scheme);
+    let right = Opening::read(&mut g, scheme);
+    assert_eq!(left.inputs.len(), 3);
+    assert_eq!(right.inputs.len(), 3);
+    for o in [&left, &right] {
+        assert_eq!(o.inputs[0].1, Some(Bound::scalar(Base::Int)));
+        assert_eq!(o.inputs[1].1, Some(Bound::scalar(Base::Bool)));
+        assert_eq!(o.inputs[2].1, None);
+        assert_eq!(o.incoming, [o.inputs[2].0]);
+    }
+    let check = |a: &Opening, b: &Opening| {
+        format!(
+            "checkOpen [{}] #[{}] {} [{}] [{}] {} {sources:?} {} {}",
+            history(&producer.events),
+            producer.shapes.join(","),
+            producer.index,
+            public.join(","),
+            producer.observations(),
+            lower(*floor),
+            a.lean(),
+            b.lean(),
+        )
+    };
+    let mut missing = left.clone();
+    missing.uses.remove(0);
+    let mut changed = left.clone();
+    let cap = Bound::scalar(Base::Bool);
+    changed.inputs[0].1 = Some(cap);
+    changed.uses[0].1 = cap;
+    let mut misplaced = left.clone();
+    misplaced.inputs.swap(0, 1);
+    misplaced.uses.swap(0, 1);
+    let mut shared = right.clone();
+    shared.inputs[2].0 = left.inputs[2].0;
+    shared.incoming = vec![left.inputs[2].0];
+    // Keep the edge count and all upper evidence; alter only its source.
+    let mut rerouted = right.clone();
+    rerouted.incoming = vec![right.inputs[0].0];
+    let mut detached = right.clone();
+    detached.incoming.clear();
+    (
+        check(&left, &right),
+        vec![
+            check(&missing, &right),
+            check(&changed, &right),
+            check(&misplaced, &right),
+            check(&left, &shared),
+            check(&left, &detached),
+            check(&left, &rerouted),
+        ],
+    )
 }
 
 impl Report {
@@ -356,6 +525,13 @@ fn check_upper_history() {
             report.roots.clear();
         });
     }
+    let script = prelude
+        .compile_script("our carry (x:int) y z = if y: z else: z".into())
+        .unwrap();
+    let [(_, scheme)] = script.schemes() else {
+        panic!("one published scalar projection expected")
+    };
+    let (opening, altered_openings) = reopening(scheme);
 
     let mut g = Graph::default();
     let a = g.port();
@@ -396,12 +572,18 @@ fn check_upper_history() {
             .iter()
             .chain(&report.published)
             .chain(&report.observed_publications)
+            .chain([&opening])
         {
             output.push_str(&format!(
                 "example : {expression} = true := by decide +kernel\n"
             ));
         }
-        for expression in report.mutations.into_iter().chain([altered_publication]) {
+        for expression in report
+            .mutations
+            .into_iter()
+            .chain([altered_publication])
+            .chain(altered_openings)
+        {
             output.push_str(&format!(
                 "example : {expression} = false := by decide +kernel\n"
             ));

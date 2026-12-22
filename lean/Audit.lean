@@ -579,6 +579,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.check_iff
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkSweeps_iff
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkWithWrites_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checked_open_ground
 #print axioms Yulang.UnifiedInference.PendingTuple.opened_iff
 #print axioms Yulang.UnifiedInference.PendingTuple.independent
 #print axioms Yulang.UnifiedInference.PendingTuple.Allocation.independent

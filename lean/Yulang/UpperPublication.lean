@@ -274,4 +274,82 @@ theorem checkWithWrites_iff (h : Log) (p : Array Shape) (root : Nat) (xs : List 
       Published h p [(root,true)] xs ∧ ObservedSweeps h observations := by
   simp [checkWithWrites, check_iff, checkSweeps_iff, and_assoc]
 
+/-! The first-order scalar fragment has a second boundary: opening a
+published value for a fresh use. Inspect the arrow ports of both openings
+before either caller adds constraints. This is not a general Scheme
+denotation or a check of the caller, latent rows or dictionaries. -/
+
+def domainPorts (p : Array Shape) : Nat → Nat → Option (List Nat)
+  | 0, _ => none
+  | fuel + 1, i =>
+    match p[i]? with
+    | some (.leaf _) => some []
+    | some (.arrow input output) =>
+      match p[input]? with
+      | some (.leaf _) => (domainPorts p fuel output).map (input :: ·)
+      | _ => none
+    | _ => none
+
+structure Opening where
+  before : Nat
+  after : Nat
+  inputs : List (Nat × Cap)
+  uses : List (Nat × Lower)
+  output : Nat
+  lower : Lower
+  incoming : List Nat
+
+def Opening.check (o : Opening) (caps : List Cap) (lower : Lower) (sources : List Nat) :=
+  let ids := o.inputs.map Prod.fst
+  decide (o.inputs.map Prod.snd = caps) &&
+    decide (o.uses = o.inputs.filterMap (fun (i,c) => c.map (i,·))) &&
+    decide (o.output :: ids).Nodup &&
+    (o.output :: ids).all (fun i => decide (o.before ≤ i ∧ i < o.after)) &&
+    decide (o.lower = lower) &&
+    sources.all (fun i => decide (i < ids.length)) &&
+    decide (o.incoming = sources.filterMap (fun i => ids[i]?))
+
+def checkOpen (h : Log) (p : Array Shape) (root : Nat) (tokens : List Token)
+    (observations : List SweepObservation) (lower : Lower) (sources : List Nat)
+    (left right : Opening) :=
+  checkWithWrites h p root tokens observations &&
+    match replay h, domainPorts p p.size root with
+    | some t, some ports =>
+      left.check (ports.map (get t)) lower sources &&
+      right.check (ports.map (get t)) lower sources &&
+      decide (left.after = right.before)
+    | _, _ => false
+
+/-- For every scalar substitution, the caps read at either fresh opening
+say exactly what the producer's ordered history requires at each formal.
+No execution premise is used. Arbitrary structural arguments still
+require the pointwise `Minimum` condition of `Explains.structural`. -/
+theorem checked_open_ground
+    {p : Array Shape} {root : Nat} {tokens : List Token}
+    {observations : List SweepObservation} {lower : Lower} {sources : List Nat}
+    {left right : Opening}
+    (ok : checkOpen h p root tokens observations lower sources left right = true)
+    (ports : List Nat) (domains : domainPorts p p.size root = some ports)
+    (j : Nat) (index : j < ports.length) (x : Lower) :
+    let cap (o : Opening) := (o.inputs[j]?.map Prod.snd).getD none
+    (Admits (scalar (n := n) x) (cap left) ↔
+      ∀ b, Origin h ports[j] b → Subtype Included (scalar (n := n) x) (scalar b)) ∧
+    (Admits (scalar (n := n) x) (cap right) ↔
+      ∀ b, Origin h ports[j] b → Subtype Included (scalar (n := n) x) (scalar b)) := by
+  dsimp only
+  cases log : replay h with
+  | none => simp [checkOpen, log, domains] at ok
+  | some t =>
+    simp only [checkOpen, log, domains, Bool.and_eq_true] at ok
+    have readback (o : Opening) (pass : o.check (ports.map (get t)) lower sources = true) :
+        (o.inputs[j]?.map Prod.snd).getD none = get t ports[j] := by
+      unfold Opening.check at pass
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at pass
+      have eq := congrArg (fun cs : List Cap => cs[j]?) pass.1.1.1.1.1.1
+      simpa [List.getElem?_map, List.getElem?_eq_getElem index] using
+        congrArg (fun c : Option Cap => c.getD none) eq
+    have ground := ((valid log).explains ports[j] (get t ports[j])).mpr rfl
+    exact ⟨by rw [readback left ok.2.1.1]; exact ground.ground x,
+      by rw [readback right ok.2.1.2]; exact ground.ground x⟩
+
 end Yulang.UnifiedInference.SccProjection.Upper.History
