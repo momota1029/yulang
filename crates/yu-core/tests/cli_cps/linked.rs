@@ -208,6 +208,20 @@ say (area 5 1.0)"#,
 }
 
 #[test]
+fn bundled_programs_preserve_reexports_private_helpers_and_failure_order() {
+    let src = r#"use std::stats::{*, mean as avg}
+my mean x = x
+my compensated xs = 100.0
+say: (mean 17,avg [2,3,4],median [4,1,2,3])
+say: avg [1.0e16,1.0,-1.0e16,0.0]
+say: avg []
+say "unreachable""#;
+    let (out, result) = compare(src, None, 1000);
+    assert!(matches!(result, Err(ScriptError::Runtime(_))));
+    assert_eq!(out, "(17, 3.0, 2.5)\n0.25\n");
+}
+
+#[test]
 fn a_module_named_args_is_resolved_before_an_implicit_host() {
     let source = r#"mod args:
     pub get() = ["local"]

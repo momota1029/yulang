@@ -867,12 +867,12 @@ impl Link {
     }
 
     pub fn value_stream(&self) -> Option<&[Node]> {
+        // Bundled programs have the same declaration keys as user files.
         // Other headers have their own namespace and lowering rules.
         // Only the terminal families with checked sites are available.
         (self.headers.is_empty()
             && self.structures.is_empty()
             && self.type_alias_names.is_empty()
-            && self.programs.is_empty()
             && self
                 .libraries
                 .iter()

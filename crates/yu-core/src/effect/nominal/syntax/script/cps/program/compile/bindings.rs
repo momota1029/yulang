@@ -1,6 +1,7 @@
 //! §2.1. Allocate recursive names before entering any function body.
 //! Values have a separate initialization step, in source order.
 use super::*;
+use crate::effect::nominal::syntax::modules;
 
 pub(super) struct Definition {
     pub(super) name: String,
@@ -270,6 +271,18 @@ impl<'a> Compiler<'a> {
                 | K::ImplDeclaration
                 | K::CastDeclaration => (),
                 K::BindingStatement => {
+                    // RegisterCalls.linked_entries. The checker already
+                    // classified this declaration as a function. Keep its
+                    // position, but skip the entire header if no body was
+                    // opened. Any actual read must still find a bound key.
+                    if linked.is_some()
+                        && modules::function(&n)
+                        && let Some(body) = n.last_child().and_then(|rhs| rhs.first_child())
+                        && !self.facts.open.contains_key(&body)
+                    {
+                        items.push(Item::Inactive);
+                        continue;
+                    }
                     let mut def = Definition::read(self, &n)?;
                     if let Some(link) = linked {
                         if def.pattern.is_some()
@@ -306,11 +319,6 @@ impl<'a> Compiler<'a> {
                         let i = self.p.globals as u32;
                         self.p.globals += 1;
                         items.push(Item::Value(i, def));
-                    } else if linked.is_some() && !self.facts.open.contains_key(&def.body) {
-                        // RegisterCalls.linked_entries. Preserve the declaration
-                        // position but install no entry. A read of this exact
-                        // key (even as a value) will decline in module_value.
-                        items.push(Item::Inactive);
                     } else {
                         let id = self.reserve(&def.params);
                         if let Some(&mask) = self.facts.erased.get(&def.body) {
