@@ -1212,9 +1212,7 @@ impl Prelude {
                     && !target.needs_script(
                         self,
                         &root,
-                        cps::Source::new(items, d.link, &d.bundled, &|name| {
-                            d.globals.get(name).is_some()
-                        }),
+                        cps::Source::new(items, d.link, &d.bundled, &d.globals),
                         source.resolve(solution.solved_types()),
                         &d.effects.catalog,
                     )
@@ -1234,9 +1232,7 @@ impl Prelude {
             && !target.needs_script(
                 self,
                 &root,
-                cps::Source::new(items, d.link, &d.bundled, &|name| {
-                    d.globals.get(name).is_some()
-                }),
+                cps::Source::new(items, d.link, &d.bundled, &d.globals),
                 source.resolve(code.solved_types()),
                 &d.effects.catalog,
             )

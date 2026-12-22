@@ -352,3 +352,18 @@ say (a::choose 4, a::lit, a::true, a::false)"#,
         assert_eq!(out, expected);
     }
 }
+
+#[test]
+fn passing_a_partial_function_keeps_the_declarations_it_reads() {
+    let source = r#"mod ops:
+    my offset = {say "offset"; 3}
+    my right a b = if b == 0: a + offset else: left a (b-1)
+    my left a b = right (a+1) b
+    pub pair n = (left n, right n)
+my offset = 100
+my stored = ops::pair 7
+say "saved""#;
+    let (out, result) = compare(source, None, 100);
+    result.unwrap();
+    assert_eq!(out, "offset\nsaved\n");
+}

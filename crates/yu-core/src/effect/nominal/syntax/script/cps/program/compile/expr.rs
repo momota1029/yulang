@@ -250,7 +250,7 @@ impl Compiler<'_> {
             if matches!(name, "true" | "false") || self.names.contains_key(name) {
                 return Ok(None);
             }
-            let prebound = position.is_none() && (self.prebound)(name);
+            let prebound = position.is_none() && self.declarations.contains(name);
             let Some(key) = link.value_key(position, name, head, prebound)? else {
                 return Ok(None);
             };
@@ -264,10 +264,12 @@ impl Compiler<'_> {
         } else {
             return Ok(None);
         };
-        if !self.names.contains_key(key) {
-            return Err(unsupported(head));
-        }
-        self.read(key, head).map(|src| Some((src, n)))
+        let value = if self.names.contains_key(key) {
+            self.read(key, head)?
+        } else {
+            self.reserve_read(link, key, head)?
+        };
+        Ok(Some((value, n)))
     }
 
     fn operand(&mut self, nodes: &[Node], site: &Node, d: usize) -> Check<Src> {

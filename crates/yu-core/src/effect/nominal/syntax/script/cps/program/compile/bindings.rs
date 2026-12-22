@@ -87,6 +87,18 @@ impl Param {
 }
 
 impl Definition {
+    fn link(&mut self, link: &Link, i: usize, n: &Node) -> Check<()> {
+        if self.pattern.is_some()
+            || !self.aliases.is_empty()
+            || self.name.starts_with(['$', '&'])
+            || self.name == "_"
+        {
+            return Err(unsupported(n));
+        }
+        self.name = link.at(i).binding_key(&self.name);
+        Ok(())
+    }
+
     pub(super) fn read(c: &mut Compiler<'_>, item: &Node) -> Check<Self> {
         Self::header(c, item, false)
     }
@@ -219,6 +231,12 @@ pub(super) fn visible(row: &Node) -> Check<Vec<String>> {
     Ok(names)
 }
 
+#[derive(Default)]
+pub(super) struct Pending {
+    entries: FxHashMap<String, u32>,
+    bodies: Vec<(usize, u32, Definition)>,
+}
+
 enum Item {
     Inactive,
     Pattern(Node, Node),
@@ -229,6 +247,46 @@ enum Item {
 }
 
 impl<'a> Compiler<'a> {
+    fn declared_function(&mut self, def: &Definition) -> u32 {
+        let id = self.reserve(&def.params);
+        if let Some(&mask) = self.facts.erased.get(&def.body) {
+            self.p.functions[id as usize].erased = mask;
+        }
+        id
+    }
+
+    // RegisterCalls.linked_entries. Close the table under actual reads,
+    // including partial applications which never opened the target.
+    // Reserve before emitting any body so a cycle reuses the same entry.
+    pub(super) fn reserve_read(&mut self, link: &Link, key: &str, site: &Node) -> Check<Src> {
+        let id = if let Some(&id) = self.pending.entries.get(key) {
+            id
+        } else {
+            let i = self
+                .declarations
+                .position(key)
+                .ok_or_else(|| unsupported(site))?;
+            let n = link
+                .value_stream()
+                .and_then(|items| items.get(i))
+                .filter(|n| n.kind() == K::BindingStatement && modules::function(n))
+                .ok_or_else(|| unsupported(site))?;
+            let mut def = Definition::read(self, n)?;
+            def.link(link, i, n)?;
+            if def.name != key || def.params.is_empty() || self.facts.open.contains_key(&def.body) {
+                return Err(unsupported(site));
+            }
+            let id = self.declared_function(&def);
+            self.pending
+                .entries
+                .insert(std::mem::take(&mut def.name), id);
+            self.pending.bodies.push((i, id, def));
+            id
+        };
+        self.dependency(id);
+        Ok(self.specialize(id, site))
+    }
+
     pub(super) fn module(&mut self, root: &Node, source: Source<'a>) -> Check<()> {
         let linked = source.linked;
         let partition = if let Some(link) = linked {
@@ -287,7 +345,7 @@ impl<'a> Compiler<'a> {
                     // RegisterCalls.linked_entries. The checker already
                     // classified this declaration as a function. Keep its
                     // position, but skip the entire header if no body was
-                    // opened. Any actual read must still find a bound key.
+                    // opened. A later read can reserve it by position.
                     if linked.is_some()
                         && modules::function(&n)
                         && let Some(body) = n.last_child().and_then(|rhs| rhs.first_child())
@@ -298,14 +356,7 @@ impl<'a> Compiler<'a> {
                     }
                     let mut def = Definition::read(self, &n)?;
                     if let Some(link) = linked {
-                        if def.pattern.is_some()
-                            || !def.aliases.is_empty()
-                            || def.name.starts_with(['$', '&'])
-                            || def.name == "_"
-                        {
-                            return Err(unsupported(&n));
-                        }
-                        def.name = link.at(i).binding_key(&def.name);
+                        def.link(link, i, &n)?;
                     }
                     if let Some(p) = def.pattern {
                         // A full pattern can introduce names absent from counts.
@@ -333,10 +384,7 @@ impl<'a> Compiler<'a> {
                         self.p.globals += 1;
                         items.push(Item::Value(i, def));
                     } else {
-                        let id = self.reserve(&def.params);
-                        if let Some(&mask) = self.facts.erased.get(&def.body) {
-                            self.p.functions[id as usize].erased = mask;
-                        }
+                        let id = self.declared_function(&def);
                         if !self.facts.methods.is_empty()
                             || !self.facts.targets.is_empty()
                             || !self.facts.floor_calls.is_empty()
@@ -473,6 +521,12 @@ impl<'a> Compiler<'a> {
                     self.top = fixed;
                 }
             }
+        }
+        // Emit these bodies outside the referring lexical scopes.
+        while let Some((i, id, def)) = self.pending.bodies.pop() {
+            self.namespace = linked.map(|link| (link, Some(i)));
+            let f = self.function(id, &def.params, &def.body, None, def.ty, 0)?;
+            debug_assert_eq!(f, Src::Function(id));
         }
         self.namespace = None;
         Ok(())

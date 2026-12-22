@@ -124,6 +124,21 @@ pub(super) enum Target<'a> {
     Prefer(&'a mut Option<Program>),
 }
 
+// Only source identity is available to the lowerer. A read of a
+// function as a value need not have instantiated its body.
+#[derive(Clone, Copy)]
+struct Declarations<'a>(&'a super::Env);
+
+impl Declarations<'_> {
+    fn contains(self, key: &str) -> bool {
+        self.0.get(key).is_some()
+    }
+
+    fn position(self, key: &str) -> Option<usize> {
+        self.0.get(key)?.row_definition()?.position
+    }
+}
+
 // Borrow the checked module index only while lowering. The program
 // does not retain any checker environments or script slots.
 #[derive(Clone, Copy)]
@@ -131,7 +146,7 @@ pub(super) struct Source<'a> {
     bundled: &'a super::text::Modules,
     items: Option<&'a [Node]>,
     linked: Option<&'a Link>,
-    prebound: &'a dyn Fn(&str) -> bool,
+    declarations: Declarations<'a>,
 }
 
 impl<'a> Source<'a> {
@@ -139,13 +154,13 @@ impl<'a> Source<'a> {
         items: Option<&'a [Node]>,
         link: Option<&'a Link>,
         bundled: &'a super::text::Modules,
-        prebound: &'a dyn Fn(&str) -> bool,
+        globals: &'a super::Env,
     ) -> Self {
         Self {
             bundled,
             items,
             linked: link.filter(|l| l.nested_scopes()),
-            prebound,
+            declarations: Declarations(globals),
         }
     }
 }
