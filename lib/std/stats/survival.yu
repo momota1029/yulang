@@ -17,16 +17,16 @@ pub kaplan_meier(times: list float, events: list bool) =
     my $survival: list float = []
     my $cumulative: list float = []
     for i in 0..<n:
-        if events[ids[i]]: &deaths = $deaths+1
+        if events[ids[i]]: &deaths += 1
         my t = times[ids[i]]
         if i+1 == n or not (times[ids[i+1]] == t):
-            &at = $at+[t]
-            &sizes = $sizes+[$risk]
-            &observed = $observed+[$deaths]
+            &at += [t]
+            &sizes += [$risk]
+            &observed += [$deaths]
             if $deaths > 0: &s = $s*($risk-$deaths)/$risk
-            &survival = $survival+[$s]
-            &hazard = $hazard+1.0*$deaths/$risk
-            &cumulative = $cumulative+[$hazard]
+            &survival += [$s]
+            &hazard += 1.0*$deaths/$risk
+            &cumulative += [$hazard]
             &risk = n-i-1
             &deaths = 0
     {times:$at, risk:$sizes, events:$observed, survival:$survival, nelson_aalen:$cumulative}
@@ -34,8 +34,7 @@ pub kaplan_meier(times: list float, events: list bool) =
 my sample_length(times: list float, events: list bool) =
     my n = same_length times events
     if n == 0: builtin::abort "stats: empty survival sample"
-    for t in times:
-        if t < 0.0: builtin::abort "stats: negative time"
+    if any times < 0.0: builtin::abort "stats: negative time"
     n
 
 my step_value(times: list float, values: list float, t: float) =
@@ -45,13 +44,7 @@ my step_value(times: list float, values: list float, t: float) =
 
 pub survival_at curve (t: float) = step_value curve.times curve.survival t
 
-pub median_survival curve =
-    my $at = -1
-    for i in 0..<builtin::length curve.times:
-        if not (curve.survival[i] > 0.5):
-            &at = i
-            last
-    if $at < 0: nil else: just curve.times[$at]
+pub median_survival curve = survival_quantile 0.5 curve
 
 // Two-sided log-rank test. Ties use the conditional hypergeometric
 // variance, including zero variance when all remaining subjects fail.
@@ -71,18 +64,18 @@ pub logrank(t1: list float, e1: list bool, t2: list float, e2: list bool) =
     my $variance = 0.0
     for i in 0..<n:
         my j = ids[i]
-        if j < n1: &leaving = $leaving+1
+        if j < n1: &leaving += 1
         if events[j]:
-            &deaths = $deaths+1
-            if j < n1: &observed = $observed+1
+            &deaths += 1
+            if j < n1: &observed += 1
         if i+1 == n or not (times[j] == times[ids[i+1]]):
             my w = 1.0*$first/$risk
-            &expected = $expected+$deaths*w
+            &expected += $deaths*w
             if $risk > 1:
                 my f = 1.0*($risk-$deaths)/($risk-1)
-                &variance = $variance+f*$deaths*w*(1.0-w)
+                &variance += f*$deaths*w*(1.0-w)
             &risk = n-i-1
-            &first = $first-$leaving
+            &first -= $leaving
             &leaving = 0
             &deaths = 0
     my z = ($observed-$expected)/root(positive $variance)
@@ -136,12 +129,11 @@ pub cumulative_hazard_at fit (t: float) =
 
 pub survival_quantile(p: float, fit) =
     if not (p > 0.0 and not (p > 1.0)): builtin::abort "stats: invalid event quantile"
-    my $i = -1
-    for j in 0..<builtin::length fit.times:
-        if not (fit.survival[j] > 1.0-p):
-            &i = j
-            last
-    if $i < 0: nil else: just fit.times[$i]
+    my n = builtin::length fit.times
+    once:
+        my i = each 0..<n
+        guard: not (fit.survival[i] > 1.0-p)
+        fit.times[i]
 
 our normal_cutoff(level: float) =
     if not (level > 0.0 and level < 1.0): builtin::abort "stats: need 0 < confidence level < 1"
@@ -162,17 +154,17 @@ pub survival_interval level fit =
     my $upper: list float = []
     for i in 0..<n:
         my s = fit.survival[i]
-        &g = $g+greenwood fit.risk[i] fit.events[i]
+        &g += greenwood fit.risk[i] fit.events[i]
         my se = root $g
-        &stderr = $stderr+[s*se]
+        &stderr += [s*se]
         if s == 0.0 or s == 1.0:
-            &lower = $lower+[s]
-            &upper = $upper+[s]
+            &lower += [s]
+            &upper += [s]
         else:
             my v = -ln s
             my h = z*se/v
-            &lower = $lower+[exponential(-v*exponential(h))]
-            &upper = $upper+[exponential(-v*exponential(-h))]
+            &lower += [exponential(-v*exponential(h))]
+            &upper += [exponential(-v*exponential(-h))]
     {times:fit.times, survival:fit.survival, stderr:$stderr, lower:$lower, upper:$upper}
 
 // Integrate the right-continuous step function backward. Accumulating
@@ -226,13 +218,13 @@ pub cumulative_incidence(cause: int, times: list float, causes: list int) =
     my $events: list int = []
     for i in 0..<n:
         my id = ids[i]
-        if causes[id] == cause: &observed = $observed+1
+        if causes[id] == cause: &observed += 1
         if i+1 == n or not (times[id] == times[ids[i+1]]):
-            &estimate = $estimate+$previous*$observed/fit.risk[$pos]
-            &events = $events+[$observed]
-            &incidence = $incidence+[$estimate]
+            &estimate += $previous*$observed/fit.risk[$pos]
+            &events += [$observed]
+            &incidence += [$estimate]
             &previous = fit.survival[$pos]
-            &pos = $pos+1
+            &pos += 1
             &observed = 0
     {times:fit.times, risk:fit.risk, events:$events, survival:fit.survival, incidence:$incidence}
 
@@ -243,7 +235,7 @@ my preceding(tree: list int, leaf: int) =
     my $total = 0
     for _ in 0..<leaf:
         if $at == 1: last
-        if builtin::int_mod($at,2) == 1: &total = $total+tree[$at-1]
+        if builtin::int_mod($at,2) == 1: &total += tree[$at-1]
         &at = builtin::int_div($at,2)
     $total
 
@@ -272,7 +264,7 @@ pub concordance(times: list float, events: list bool, scores: list float) =
         my $start = $end-1
         for _ in 0..<$end:
             if $start == 0 or not (times[ids[$start-1]] == t): last
-            &start = $start-1
+            &start -= 1
         for pass in 0..<3:
             for h in $start..<$end:
                 my i = ids[h]
@@ -283,13 +275,13 @@ pub concordance(times: list float, events: list bool, scores: list float) =
                     my tied = $tree[$node]
                     my below = preceding $tree $node
                     my above = $tree[1]-tied-below
-                    &same = $same+below
-                    &ties = $ties+tied
-                    &opposite = $opposite+above
+                    &same += below
+                    &ties += tied
+                    &opposite += above
                     next
                 for _ in 0..<($base+1):
                     if $node == 0: last
-                    &tree[$node] = $tree[$node]+1
+                    &tree[$node] += 1
                     &node = builtin::int_div($node,2)
         &end = $start
     my total = $same+$opposite+$ties

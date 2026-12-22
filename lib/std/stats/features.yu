@@ -69,7 +69,7 @@ pub truncate_pca(k: int, fit) =
     my p = builtin::length fit.means
     if k < 1 or k > builtin::length fit.components:
         builtin::abort "stats: invalid component count"
-    my ids = (0..<k).fold [] (\a i -> a+[i])
+    my ids = [..(0..<k)]
     my means = fit.means
     my axes = gather ids fit.components
     my columns = transpose axes

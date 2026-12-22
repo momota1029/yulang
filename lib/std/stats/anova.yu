@@ -77,7 +77,7 @@ my block_anova(sequential: bool, widths: list int, rows: list (list float), y: l
         my large =
             if not sequential or end == p: full
             else:
-                my ids = (0..<end).fold []: \a j -> a+[j]
+                my ids = [..(0..<end)]
                 lm (rows.map (gather ids)) centered
         &effects = $effects+[extra small large]
         &start = end

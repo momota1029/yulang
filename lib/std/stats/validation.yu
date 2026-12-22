@@ -82,7 +82,7 @@ pub time_splits(k: int, width: int, gap: int, n: int) =
     if k < 1 or width < 1 or gap < 0 or not (start > gap):
         builtin::abort "stats: invalid time split"
     my empty: list (list int) = []
-    my positions lo hi = (lo..<hi).fold [] (\a i -> a+[i])
+    my positions lo hi = [..(lo..<hi)]
     my step (train,test) i =
         my cut = start+i*width
         (train+[positions 0: cut-gap],test+[positions cut: cut+width])

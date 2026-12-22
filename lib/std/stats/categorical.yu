@@ -15,7 +15,6 @@ use std::stats::panel::*
 
 my empty: list (list float) = []
 my zeros n = (0..<n).fold [] (\a _ -> a+[0.0])
-my indices n = (0..<n).fold [] (\a i -> a+[i])
 
 pub role CategoryLevels 'm:
     pub m.category_count: int
@@ -36,7 +35,7 @@ my codes levels y =
     result
 
 pub category_ids model =
-    my levels = (indices model.category_count).map: \j -> model.category_id j
+    my levels = (0..<model.category_count).map: \j -> model.category_id j
     my k = width levels
     levels
 
@@ -50,7 +49,7 @@ pub confusion_counts levels actual predicted =
         my j = y[i]*k+z[i]
         &entries[j] = $entries[j]+1
     my row i = (0..<k).fold []: \a j -> a+[$entries[i*k+j]]
-    (indices k).map row
+    (0..<k).map row
 
 my one_hot levels y =
     my k = width levels
@@ -303,7 +302,7 @@ my initial_logits data =
 my covariance restore information =
     my size = builtin::length information
     my unit j = (0..<size).fold [] (\a h -> a+[if j == h: 1.0 else: 0.0])
-    my columns = (indices size).map: \i -> restore (unit i)
+    my columns = (0..<size).map: \i -> restore (unit i)
     matmul (matmul (transpose columns) (inverse_spd information)) columns
 
 pub struct categorical_model {
@@ -443,7 +442,7 @@ pub category_margins (m: categorical_model) rows =
         my slopes j =
             if j == 0: zeros d
             else: chunk m.coefficients ((j-1)*(d+1)+1) d
-        my b = (indices k).map slopes
+        my b = (0..<k).map slopes
         my avg = matmul ps b
         my change j =
             my effect h =
@@ -451,8 +450,8 @@ pub category_margins (m: categorical_model) rows =
                     my delta = b[j][h]-avg[i][h]
                     out+[ps[i][j]*delta]
                 mean: (0..<builtin::length ps).fold [] add
-            (indices d).map effect
-        (indices k).map change
+            (0..<d).map effect
+        (0..<k).map change
 
 pub category_change (index: int) (before: float) (after: float) (m: categorical_model) rows =
     if index < 0 or not (index < builtin::length m.origin):

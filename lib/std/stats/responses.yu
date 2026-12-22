@@ -164,7 +164,7 @@ pub fit_category_order ids estimator (s: label_sample) =
     estimator ids s.sample.rows s.sample.y
 
 pub fit_labels estimator (s: label_sample) =
-    my ids = (0..<builtin::length s.levels).fold [] (\a i -> a+[i])
+    my ids = [..(0..<builtin::length s.levels)]
     estimator ids s.sample.rows s.sample.y
 
 pub label_predictions (model: categorical_model) (s: label_sample) table =

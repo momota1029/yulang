@@ -196,7 +196,7 @@ my matrix_for m entry (columns: list (list float)) =
             my v = entry $diag[i] $diag[j] c
             &cells[i*p+j] = v
             &cells[j*p+i] = v
-    my ids = (0..<p).fold [] (\a i -> a+[i])
+    my ids = 0..<p
     ids.map: \i -> ids.map: \j -> $cells[i*p+j]
 
 my cov_matrix m divisor columns =

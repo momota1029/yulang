@@ -48,7 +48,7 @@ my layout(ids: list int, periods: list int) =
     my times = factor_ids periods
     my a = builtin::length units.levels
     my b = builtin::length times.levels
-    my $parents = (0..<(a+b)).fold []: \q j -> q+[j]
+    my $parents = [..(0..<(a+b))]
     my $sizes = $parents.map: \_ -> 1
     my $rank = 0
     for i in 0..<n:

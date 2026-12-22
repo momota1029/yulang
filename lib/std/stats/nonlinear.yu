@@ -14,7 +14,6 @@ use std::stats::prediction::*
 use std::stats::report::{*, confidence_tail}
 
 my empty: list (list float) = []
-my indices n = (0..<n).fold [] (\out i -> out+[i])
 my ones xs = (0..<builtin::length xs).fold [] (\a _ -> a+[1.0])
 
 my evaluate data predict beta =
@@ -159,7 +158,7 @@ my coordinate r units j =
     transposed_solve r: \h -> if j == h: 1.0/units[h] else: 0.0
 
 pub nls_vcov(m: nonlinear_model) =
-    my vectors = (indices m.coefficient_count).map: coordinate m.r m.units
+    my vectors = (0..<m.coefficient_count).map: coordinate m.r m.units
     my row u = vectors.map: \v -> square(m.sigma)*inner(u,v)
     vectors.map row
 
@@ -176,7 +175,7 @@ my finish data state weights system steps converged predict gradient =
     my uncertainty j =
         my v = coordinate system.r system.units j
         sigma*root(inner v v)
-    my se = (indices (builtin::length state.beta)).map uncertainty
+    my se = (0..<(builtin::length state.beta)).map uncertainty
     check_values state.beta
     check_values se
     my value row = predict state.beta row

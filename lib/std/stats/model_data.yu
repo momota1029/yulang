@@ -13,7 +13,6 @@ use std::stats::table::{*, indexed_names}
 
 my empty: list (list float) = []
 my int_rows: list (list int) = []
-my numbers n = (0..<n).fold []: \a i -> a+[i]
 
 // One block per numeric column, factor or requested pair. Terms identify
 // source columns in the training table, blocks identify design columns.
@@ -48,12 +47,12 @@ my align_present (mask: list bool) (names: list str) (numeric: int) table =
     for i in 0..<builtin::length names:
         if i < numeric:
             my col = numeric_column names[i] table
-            &columns = $columns+[col.values]
+            &columns += [col.values]
             for j in 0..<n:
                 if not col.present[j]: &keep[j] = false
         else:
             my keys = column names[i] table
-            &labels = $labels+[keys]
+            &labels += [keys]
             for j in 0..<n:
                 if is_missing keys[j]: &keep[j] = false
     my take a i = if $keep[i]: a+[i] else: a
@@ -81,10 +80,10 @@ my learn coding names (numeric: list int) (categorical: list int) labels =
             builtin::abort "stats: contrasts need k rows and k-1 columns"
         my rows = matrix.map: \row -> [1.0]+row+[0.0]
         my rank = solve_system: qr_update (blank_system k) rows
-        &contrasts = $contrasts+matrix
-        &levels = $levels+[levels]
-        &blocks = $blocks+[selected $width p]
-        &width = $width+p
+        &contrasts += matrix
+        &levels += [levels]
+        &blocks += [selected $width p]
+        &width += p
     my terms = (numeric+categorical).map: \i -> [i]
     table_design {names:names,numeric:count,levels:$levels,contrasts:$contrasts,
         terms:terms,blocks:$blocks,products:int_rows,width:$width}
@@ -102,14 +101,14 @@ my assemble (d: table_design) n (columns: list (list float)) labels =
     for i in 0..<count:
         my codes = label_codes d.levels[i] labels[i]
         my shifted = codes.map: \j -> $offset+j
-        &codes = $codes+[shifted]
-        &offset = $offset+builtin::length(d.levels[i])
+        &codes += [shifted]
+        &offset += builtin::length(d.levels[i])
     my row i =
         my take (col: list float) = col[i]
         my add a j = a+d.contrasts[$codes[j][i]]
         my base = (0..<count).fold (columns.map take) add
         augment d.products base
-    (numbers n).map row
+    (0..<n).map row
 
 // Mask the response, exposures and trials before learning the factor
 // levels. All selected cells are still parsed, including incomplete rows.
@@ -140,7 +139,7 @@ our selected_rows present (d: table_design) table =
 pub design_rows (d: table_design) table =
     check_table table
     my n = (builtin::length table)-1
-    selected_rows ((0..<n).fold [] (\a _ -> a+[true])) d table
+    selected_rows ((0..<n).map: \_ -> true) d table
 
 pub fit_frame estimator (sample: model_sample) = estimator sample.rows sample.y
 
@@ -189,7 +188,7 @@ pub restore_column (n: int) (indices: list int) (values: list float) =
     if n < 0: builtin::abort "stats: negative column length"
     my count = same_length indices values
     check_values values
-    my $out = (0..<n).fold [] (\a _ -> a+[0.0])
+    my $out = (0..<n).map: \_ -> 0.0
     my $mask = (0..<n).fold [] (\a _ -> a+[false])
     for j in 0..<count:
         my i = indices[j]

@@ -81,7 +81,7 @@ pub impute_rows fit table =
     my add a j = a+[fill_missing fit.fill[j] block.masks[j] block.columns[j]]
     my columns = (0..<p).fold empty_matrix add
     my n = builtin::length table - 1
-    my ids = (0..<n).fold [] (\a i -> a+[i])
+    my ids = [..(0..<n)]
     assemble ids columns
 
 my empty_matrix: list (list float) = []
@@ -135,7 +135,7 @@ pub pairwise_statistic stat block =
                         &values[j*p+i] = v
                         &present[i*p+j] = true
                         &present[j*p+i] = true
-    my ids = (0..<p).fold [] (\a i -> a+[i])
+    my ids = 0..<p
     my counts i = ids.map: \j -> $counts[i*p+j]
     my estimates i = ids.map: \j -> $values[i*p+j]
     my present i = ids.map: \j -> $present[i*p+j]

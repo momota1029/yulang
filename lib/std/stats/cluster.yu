@@ -43,7 +43,7 @@ my pooled(code: int, x: float, y: float, h: float, a: int, b: int, c: int) =
 // height order. Stable sorting preserves child-before-parent ties.
 my by_height(n: int, left: list int, right: list int, heights: list float, counts: list int) =
     my ids = order heights
-    my $remap = (0..<(2*n-1)).fold [] (\a i -> a+[i])
+    my $remap = [..(0..<(2*n-1))]
     for step in 0..<(n-1): &remap[n+ids[step]] = n+step
     my first i =
         my a = $remap[left[i]]
@@ -60,7 +60,7 @@ my agglomerate(code: int, n: int, distances: list float) =
     if n < 2: builtin::abort "stats: need at least two points"
     my $ds = distances
     my $sizes = (0..<n).fold [] (\a _ -> a+[1])
-    my $node = (0..<n).fold [] (\a i -> a+[i])
+    my $node = [..(0..<n)]
     my $chain = $node
     my $depth = 0
     my $steps = 0
@@ -142,7 +142,7 @@ pub linkage_matrix(t: cluster_tree) =
 pub cut_tree(k: int, t: cluster_tree) =
     my n = t.size
     if k < 1 or k > n: builtin::abort "stats: invalid cluster count"
-    my $roots = (0..<(2*n-1)).fold [] (\a i -> a+[i])
+    my $roots = [..(0..<(2*n-1))]
     for j in 0..<(n-k):
         my i = n-k-1-j
         &roots[t.left[i]] = $roots[n+i]

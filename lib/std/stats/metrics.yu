@@ -43,7 +43,7 @@ pub confusion(threshold: float, y: list float, scores: list float) =
         else if y[i] == 0.0: (tn,fp+1,fn,tp)
         else: (tn,fp,fn,tp+1)
     my (tn,fp,fn,tp) = (0..<n).fold (0,0,0,0) classify
-    {tn:tn, fp:fp, fn:fn, tp:tp}
+    {tn, fp, fn, tp}
 
 my ratio(a: int, b: int) = if b == 0: nil else: just: 1.0*a/b
 
@@ -54,7 +54,7 @@ pub binary_report threshold y scores =
     my recall = ratio c.tp: c.tp+c.fn
     my specificity = ratio c.tn: c.tn+c.fp
     my f1 = ratio(2*c.tp,2*c.tp+c.fp+c.fn)
-    {counts:c, accuracy:accuracy, precision:precision, recall:recall, specificity:specificity, f1:f1}
+    {counts:c, accuracy, precision, recall, specificity, f1}
 
 pub brier_score y ps =
     my n = binary y ps

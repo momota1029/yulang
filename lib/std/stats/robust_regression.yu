@@ -15,7 +15,6 @@ use std::stats::report::*
 
 my empty: list (list float) = []
 my zeros n = (0..<n).fold [] (\a _ -> a+[0.0])
-my indices n = (0..<n).fold [] (\a i -> a+[i])
 
 pub huber_loss cutoff y fitted =
     my c = positive cutoff
@@ -265,7 +264,7 @@ my predictor_corrector data point errors equality =
         my left = point.u[i]/positive(point.s[i])
         my right = point.v[i]/positive(point.t[i])
         1.0/root(left+right)
-    my weights = (indices data.n).map weight
+    my weights = (0..<data.n).map weight
     my zero = zeros data.n
     my start = {u:zero,v:zero,dual:zero}
     my solve = newton_step data point errors equality weights

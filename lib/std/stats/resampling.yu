@@ -253,7 +253,7 @@ pub exact_permutation(limit: int, f, xs: list float, ys: list float) =
     my total = (1..k).fold 1 step
     my observed = f xs ys
     my pool = xs+ys
-    my $selected = (0..<m).fold [] (\a i -> a+[i])
+    my $selected = [..(0..<m)]
     my $counts = (0,0,0)
     for iteration in 0..<total:
         my select_pair (pos,a,b) i =

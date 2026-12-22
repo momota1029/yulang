@@ -68,7 +68,7 @@ pub simulate(seed: int, n: int, inverse: float -> 'a) =
 pub sample_indices(seed: int, n: int, size: int) =
     validate seed n
     if n > size: builtin::abort "stats: sample larger than population"
-    my $pool = (0..<size).fold [] (\a i -> a+[i])
+    my $pool = [..(0..<size)]
     my $state = seed
     my $out: list int = []
     for i in 0..<n:

@@ -3,9 +3,9 @@ use std::stats::numeric::*
 use std::stats::*
 
 pub transpose(rows: list (list float)) =
-    my (n,p) = matrix_dimensions rows
-    my column j = (0..<n).fold [] (\a i -> a+[rows[i][j]])
-    (0..<p).fold matrix_start (\a j -> a+[column j])
+    my (_,p) = matrix_dimensions rows
+    my column j = rows.map: \row -> row[j]
+    (0..<p).map column
 
 my matrix_start: list (list float) = []
 
@@ -23,13 +23,11 @@ pub column_means rows = (transpose rows).map mean
 
 pub covariance_matrix rows =
     my columns = transpose rows
-    my add a x = a+[columns.map: covariance x]
-    columns.fold matrix_start add
+    columns.map: \x -> columns.map: covariance x
 
 pub correlation_matrix rows =
     my columns = transpose rows
-    my add a x = a+[columns.map: pearson x]
-    columns.fold matrix_start add
+    columns.map: \x -> columns.map: pearson x
 
 pub standardizer rows =
     my columns = transpose rows

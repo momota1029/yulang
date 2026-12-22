@@ -10,7 +10,7 @@ pub order(xs: list float) =
 // On ties the left index wins.
 our stable_order xs =
     my n = builtin::length xs
-    my $ids = (0..<n).fold [] (\acc i -> acc+[i])
+    my $ids = [..(0..<n)]
     my $width = 1
     for _ in 0..<n:
         if not ($width < n): last
@@ -30,17 +30,17 @@ our stable_order xs =
                     my right_first = xs[b] < xs[a]
                     not right_first
             if take_left:
-                &out = $out+[$ids[$i]]
-                &i = $i+1
+                &out += [$ids[$i]]
+                &i += 1
             else:
-                &out = $out+[$ids[$j]]
-                &j = $j+1
+                &out += [$ids[$j]]
+                &j += 1
             if $i == mid and $j == end:
                 &left = end
                 &i = end
                 &j = end+$width
         &ids = $out
-        &width = $width*2
+        &width *= 2
     $ids
 
 pub sorted(xs: list float) = (order xs).map: \i -> xs[i]
@@ -126,7 +126,7 @@ pub frequencies(xs: list float) =
     my $out: list (float,int) = []
     for i in 0..<n:
         if i+1 == n or not (values[i] == values[i+1]):
-            &out = $out+[(values[i],i+1-$start)]
+            &out += [(values[i],i+1-$start)]
             &start = i+1
     $out
 
@@ -147,5 +147,5 @@ pub histogram(edges: list float, xs: list float) =
     for x in xs:
         if not (x < edges[0] or x > edges[n]):
             my i = if x == edges[n]: n-1 else: insertion true x edges - 1
-            &bins[i] = $bins[i]+1
+            &bins[i] += 1
     $bins

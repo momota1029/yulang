@@ -28,9 +28,8 @@ pub weighted_lm(weights: list float, rows: list (list float), y: list float) =
     my sigma = root: ss/(n-p)
     my se = standard_errors r origin scale sigma
     my coefficients = restore_coefficients beta origin scale base
-    {coefficients:coefficients, stderr:se, df:n-p, sigma:sigma,
-     fitted:fitted, residuals:errors, weights:weights, r:r,
-     beta:beta, origin:origin, scale:scale, base:base}
+    {coefficients, stderr:se, df:n-p, sigma, fitted, residuals:errors,
+     weights, r, beta, origin, scale, base}
 
 our predict_row fit row =
     my x = design_row fit.origin fit.scale row

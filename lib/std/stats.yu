@@ -22,7 +22,7 @@ pub describe(xs: list float) =
     my n = sample_size xs
     my values = sorted xs
     my q p = quantile_sorted p values
-    my deviation = if n == 1: nil else: just: sd xs
+    my deviation = sd xs if n > 1
     {n:n, mean:mean xs, sd:deviation, min:values[0], q1:q 0.25, median:q 0.5, q3:q 0.75, max:values[n-1]}
 
 my sample_size(xs: list float) =

@@ -17,17 +17,17 @@ pub factor(keys: list str) =
             my id = $slots[$slot]
             if id < 0:
                 &slots[$slot] = builtin::length $levels
-                &levels = $levels+[key]
+                &levels += [key]
                 last
             if $levels[id] == key: last
             &slot = std::int::mod($slot+1,size)
-        &codes = $codes+[$slots[$slot]]
+        &codes += [$slots[$slot]]
     {levels:$levels, codes:$codes}
 
 pub counts keys =
     my f = factor keys
     my $ns = (0..<builtin::length f.levels).fold [] (\a _ -> a+[0])
-    for i in f.codes: &ns[i] = $ns[i]+1
+    for i in f.codes: &ns[i] += 1
     {levels:f.levels, counts:$ns}
 
 pub crosstab(rows: list str, columns: list str) =
@@ -39,7 +39,7 @@ pub crosstab(rows: list str, columns: list str) =
     my $bins = (0..<(width*height)).fold [] (\a _ -> a+[0.0])
     for i in 0..<n:
         my pos = r.codes[i]*width+c.codes[i]
-        &bins[pos] = $bins[pos]+1.0
+        &bins[pos] += 1.0
     my row i = (0..<width).fold [] (\a j -> a+[$bins[i*width+j]])
     my matrix: list (list float) = []
     my cells = (0..<height).fold matrix (\a i -> a+[row i])
@@ -60,7 +60,7 @@ our grouped_codes(k: int, codes: list int) =
         my $out: list int = []
         for _ in 0..<n:
             if $i < 0: last
-            &out = $out+[$i]
+            &out += [$i]
             &i = $links[$i]
         $out
     my matrix: list (list int) = []
@@ -71,8 +71,7 @@ pub group_indices(keys: list str) =
     {levels:f.levels, indices:grouped_codes (builtin::length f.levels) f.codes}
 
 pub split_by(keys: list str, xs: list float) =
-    my g = group_by keys xs
-    {levels:g.levels, groups:g.groups}
+    (group_by keys xs).{levels, groups}
 
 // Preserve within-group order. A scalar summary can be broadcast to
 // all group members. A vector transform must preserve the group size.
@@ -124,9 +123,7 @@ pub transform_by f keys xs = (group_by keys xs).transform f
 pub broadcast_by f keys xs = (group_by keys xs).broadcast f
 
 pub summarize_by(f: list float -> float, keys: list str, xs: list float) =
-    my g = split_by keys xs
-    my add a i = a+[f g.groups[i]]
-    {levels:g.levels, values:(0..<builtin::length g.levels).fold [] add}
+    (group_by keys xs).summarize f
 
 // Carry the Welford state across input chunks. The first observation
 // remains the origin, even when the absolute mean is too large to update.

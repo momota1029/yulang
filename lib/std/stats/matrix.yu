@@ -5,7 +5,7 @@ use std::stats::multivariate::{*, matrix_dimensions}
 use std::stats::numeric::*
 
 my empty: list (list float) = []
-my zeros n = (0..<n).fold [] (\a _ -> a+[0.0])
+my zeros n = (0..<n).map: \_ -> 0.0
 
 our inner(x: list float, y: list float) =
     my s = dot (vec x) (vec y)
