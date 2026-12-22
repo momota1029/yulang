@@ -36,41 +36,65 @@ function loader() {
     const urls = globalThis.yumarkFiles = {};
     const blobs = globalThis.yumarkBlobs = {};
     const jobs = [];
-    let failure;
+    let writer, failure;
+    // A stream can fail before the parser reaches open().
+    const failed = e => { failure ??= e; };
 
-    async function decode(name, type, b64, gzip) {
-        let bytes;
-        if (Uint8Array.fromBase64) bytes = Uint8Array.fromBase64(b64);
-        else {
-            const raw = atob(b64);
-            bytes = new Uint8Array(raw.length);
-            for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-        }
-        let blob = new Blob([bytes], {type});
-        if (gzip) {
-            const stream = blob.stream().pipeThrough(new DecompressionStream("gzip"));
-            // Compile in parallel with font decompression. A fresh worker
-            // can instantiate the same immutable module after a stop.
-            if (type === "application/wasm" && WebAssembly.compileStreaming) {
-                blobs[name] = await WebAssembly.compileStreaming(
-                    new Response(stream, {headers: {"Content-Type": type}}));
-                return;
-            }
-            const decoded = await new Response(stream).blob();
-            blob = decoded.slice(0, decoded.size, type);
-        }
+    function bytes(b64) {
+        if (Uint8Array.fromBase64) return Uint8Array.fromBase64(b64);
+        const raw = atob(b64);
+        const data = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) data[i] = raw.charCodeAt(i);
+        return data;
+    }
+
+    function store(name, blob) {
         blobs[name] = blob;
         urls[name] = URL.createObjectURL(blob);
     }
 
+    async function unpack(name, type, stream) {
+        // A fresh worker can instantiate the same immutable module after a stop.
+        if (type === "application/wasm" && WebAssembly.compileStreaming) {
+            blobs[name] = await WebAssembly.compileStreaming(
+                new Response(stream, {headers: {"Content-Type": type}}));
+        } else {
+            const decoded = await new Response(stream).blob();
+            store(name, decoded.slice(0, decoded.size, type));
+        }
+    }
+
     return {
-        add(name, type, gzip) {
+        add(name, type, gzip, last) {
             const data = document.currentScript.previousElementSibling;
-            // A failure can arrive before the parser reaches open().
-            jobs.push(decode(name, type, data.content.textContent, gzip).catch(e => { failure ??= e; }));
-            data.remove();
+            try {
+                if (failure) return;
+                const part = bytes(data.content.textContent);
+                if (!gzip) return store(name, new Blob([part], {type}));
+                // Parts of one asset are contiguous. Write in parser order
+                // while the browser reads the rest of the standalone file.
+                if (!writer) {
+                    const {readable, writable} = new DecompressionStream("gzip");
+                    writer = writable.getWriter();
+                    jobs.push(unpack(name, type, readable).catch(failed));
+                }
+                jobs.push(writer.write(part).catch(failed));
+                if (last) {
+                    jobs.push(writer.close().catch(failed));
+                    writer = undefined;
+                }
+            } catch (e) {
+                failed(e);
+            } finally {
+                data.remove();
+            }
         },
         async open() {
+            if (writer) {
+                const error = failure ?? Error("Incomplete preview asset");
+                writer.abort(error).catch(failed);
+                throw error;
+            }
             await Promise.all(jobs);
             if (failure) throw failure;
             await import(urls["preview.js"]);
@@ -79,14 +103,20 @@ function loader() {
 }
 
 const scripts = ["<script>const previewAssets = (" + loader.toString() + ")();</script>"];
+// Limit each text node to 512 KiB of base64. Uncompressed assets fit
+// in one part. Even an empty source file must install a blob.
+const partSize = 384 * 1024;
 for (const [name, type] of Object.entries(assets)) {
     const bytes = read(name, null);
     const gzip = bytes.length >= 65536;
     const packed = gzip ? gzipSync(bytes, {level: 9}) : bytes;
-    // Base64 contains no markup. Keep the payload out of JavaScript source.
-    const args = JSON.stringify([name, type, gzip]).replaceAll("<", "\\u003c");
-    scripts.push("<template>" + packed.toString("base64") + "</template>",
-        "<script>previewAssets.add(..." + args + ");</script>");
+    for (let pos = 0; pos < packed.length || pos === 0; pos += partSize) {
+        const part = packed.subarray(pos, pos + partSize);
+        const last = pos + part.length === packed.length;
+        const args = JSON.stringify([name, type, gzip, last]).replaceAll("<", "\\u003c");
+        scripts.push("<template>" + part.toString("base64") + "</template>",
+            "<script>previewAssets.add(..." + args + ");</script>");
+    }
 }
 scripts.push(`<script>previewAssets.open().catch(e => {
     document.getElementById("state").textContent = "起動エラー";

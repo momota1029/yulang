@@ -33,7 +33,7 @@ function locationOf(html) {
 
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
 
-async function open(html, files, reuse) {
+async function open(html, files, reuse, portable = false) {
     const page = await browser.newPage({viewport: {width: 940, height: 780}, locale: "ja-JP"});
     try {
         const errors = [];
@@ -41,6 +41,10 @@ async function open(html, files, reuse) {
         page.setDefaultTimeout(20000);
         const url = locationOf(html);
         if (url.protocol === "file:") await page.context().setOffline(true);
+        if (portable) await page.addInitScript(() => {
+            Uint8Array.fromBase64 = undefined;
+            WebAssembly.compileStreaming = undefined;
+        });
         await page.addInitScript(files => {
             if (files) localStorage.setItem("yumark:draft:1:" + location.pathname,
                 JSON.stringify({format: "yumark", version: 1, active: "main.yu", files}));
@@ -112,6 +116,33 @@ async function open(html, files, reuse) {
     }
 }
 
+// Interrupt a multipart asset after the stream has opened. The editor
+// must report the failure even though the remaining parts still parse.
+async function interrupted(html) {
+    const page = await browser.newPage();
+    try {
+        const errors = [];
+        page.on("pageerror", e => errors.push(String(e)));
+        await page.context().setOffline(true);
+        await page.addInitScript(() => {
+            Uint8Array.fromBase64 = undefined;
+            const decode = window.atob;
+            let n = 0;
+            window.atob = data => {
+                if (++n === 2) throw Error("interrupted asset");
+                return decode(data);
+            };
+        });
+        await page.goto(locationOf(html).href);
+        await page.waitForFunction(() => document.getElementById("state").textContent === "起動エラー");
+        assert.match(await page.locator("#empty").textContent(), /interrupted asset/);
+        assert.ok(await page.locator("#source").isDisabled());
+        assert.deepEqual(errors, []);
+    } finally {
+        await page.context().close();
+    }
+}
+
 // Hold the samples until the worker has replied. On a version mismatch
 // no source may be sent, even if the worker starts before the editor.
 async function bootRace(html, files) {
@@ -167,11 +198,11 @@ async function bootRace(html, files) {
     }
 }
 
-async function pair(files, reuse, reverse) {
+async function pair(files, reuse, reverse, {portable = false} = {}) {
     const outcomes = {};
     for (const key of reverse ? ["after", "before"] : ["before", "after"]) {
         outcomes[key] = await open(key === "before" ? baseline : candidate, files,
-            key === "before" && !bothPrepared && reuse !== null ? false : reuse);
+            key === "before" && !bothPrepared && reuse !== null ? false : reuse, portable && key === "after");
     }
     const {before, after} = outcomes;
     assert.equal(after.count, before.count);
@@ -197,7 +228,13 @@ try {
             "method.yu": article["method.yu"].replace("1^2+", "1^3+")};
         for (const file of ["introduction.yu", "method.yu"]) assert.notEqual(edited[file], article[file]);
         await pair(edited, true);
-        if (options.includes("--boot")) await bootRace(candidate, edited);
+        if (options.includes("--boot")) {
+            await bootRace(candidate, edited);
+            if (locationOf(candidate).protocol === "file:") {
+                await pair(edited, true, false, {portable: true});
+                await interrupted(candidate);
+            }
+        }
         await pair({...edited, "experiment.yu": article["experiment.yu"] + "\nmy extra = 42\n"}, false);
         await pair({...edited, "experiment.yu": article["experiment.yu"] + '\nmy invalid:int = "文字"\n'}, null);
         console.log(browser.version(), "starter, edited draft, module change and diagnostic match");
