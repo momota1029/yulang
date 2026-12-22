@@ -3061,6 +3061,15 @@ run_cmd do
 #print axioms Yulang.Statistics.Quadrature.divide
 #print axioms Yulang.Statistics.Quadrature.rationalMap
 #print axioms Yulang.Statistics.Quadrature.conditional
+#print axioms Yulang.Statistics.Comparisons.contrastShift
+#print axioms Yulang.Statistics.Comparisons.commonError
+#print axioms Yulang.Statistics.Comparisons.balanced
+#print axioms Yulang.Statistics.Comparisons.welchDenominator
+#print axioms Yulang.Statistics.Comparisons.rangeScale
+#print axioms Yulang.Statistics.Comparisons.simultaneousEndpoints
+#print axioms Yulang.Statistics.Comparisons.reverseEndpoints
+#print axioms Yulang.Statistics.Comparisons.doubleTail
+#print axioms Yulang.Statistics.Comparisons.combineTails
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

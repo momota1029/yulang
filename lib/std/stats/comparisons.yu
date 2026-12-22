@@ -1,0 +1,298 @@
+// Studentized range probabilities and simultaneous comparisons. Divide
+// the range of k independent standard normals by sqrt(chi-square/df),
+// where the chi-square variate is independent of the normals.
+use std::stats::*
+use std::stats::dist::{*, observation}
+use std::stats::infer::{*, anova_sums}
+use std::stats::laws::*
+use std::stats::numeric::*
+use std::stats::order::{*, quantile_index}
+
+// Compute (1-x)^n and 1-(1-x)^n together, including when 1-x rounds to 1.
+my tails (n: int) (x: float) =
+    my a = 1.0-x
+    if n == 2: (a*a,x*(2.0-x))
+    else if n == 3: (a*a*a,x*(1.0+a+a*a))
+    else:
+        my $p = a
+        my $q = x
+        my $j = n
+        my $u = 1.0
+        my $v = 0.0
+        for _ in 0..<64:
+            if builtin::int_mod($j,2) == 1:
+                &v = $v+$u*$q
+                &u = $u*$p
+            &j = builtin::int_div($j,2)
+            if $j == 0: last
+            &p = $p*$p
+            &q = $q*(2.0-$q)
+        ($u,$v)
+
+// Condition on the minimum z. Given z, all k-1 other observations exceed
+// it. Their chance of exceeding z+r is S(z+r)/S(z). Evaluate both tails
+// on a uniform grid so all shifted normal probabilities can be shared.
+my range_grid (k: int) (d: int) =
+    my half = 10*d
+    my n = 2*half+1
+    my m = 16*d+7
+    my probs = (0..<(n+m)).fold [] (\a i -> a+[snorm 0 1 ((i-half)*1.0/d)])
+    my weight i =
+        my (p,_) = tails (k-1) probs[2*half-i]
+        (1.0*k/d)*dnorm(0,1,(i-half)*1.0/d)*p
+    my w = (0..<n).fold [] (\a i -> a+[weight i])
+    my mass = sum w
+    if magnitude(mass-1.0) > 1.0e-8: builtin::abort "stats: unresolved normal range density"
+    my point j =
+        my step (lo,hi) i =
+            if w[i] == 0.0: (lo,hi)
+            else:
+                my (p,q) = tails (k-1) (probs[i+j]/probs[i])
+                (lo+w[i]*p,hi+w[i]*q)
+        my (lo,hi) = (0..<n).fold (0.0,0.0) step
+        (lo/mass,hi/mass)
+    my empty: list (float,float) = []
+    (0..<m).fold empty (\a j -> a+[point j])
+
+// Newton polynomials on overlapping 14-point stencils. Continue the
+// lower integral to negative widths by H(-r)=(-1)^(k-1) H(r).
+my polynomial (values: list float) =
+    my step (out,v) j =
+        my change a i = a+[(v[i+1]-v[i])/j]
+        my next = (0..<(14-j)).fold [] change
+        (out+[next[0]],next)
+    my (coeff,_) = (1..<14).fold ([values[0]],values) step
+    coeff
+
+my normal_grid (k: int) =
+    my d = if k < 9: 8 else if k < 40: 10 else if k < 100: 12 else: 16
+    my n = 16*d
+    my grid = range_grid k d
+    // H(r)/r^(k-1) is smooth and even at zero. Its limit follows by
+    // integrating k times the kth power of the normal density.
+    my m = 1.0*(k-1)
+    my at_zero = 0.5*ln(1.0*k)-m*0.9189385332046727
+    my row j =
+        my (p,q) = grid[j]
+        my g = if j == 0 or p == 0.0: at_zero else: ln(p)-m*ln(j*1.0/d)
+        (g,ln(q))
+    my log_values: list (float,float) = []
+    my log_grid = (0..<builtin::length grid).fold log_values (\a j -> a+[row j])
+    my block i =
+        my use_upper = grid[i].1 < 0.5
+        my sample a j =
+            my pos = if i+j < 6: 6-i-j else: i+j-6
+            my (p,q) = log_grid[pos]
+            a+[if use_upper: q else: p]
+        // For large k, probabilities can underflow at the left edge
+        // of the stencil. Do not extrapolate a log through that gap.
+        my first = if i > 7: i-6 else: 1
+        if grid[first].0 == 0.0: (-1.0,[])
+        else: (if use_upper: 0.0 else: m,polynomial: (0..<14).fold [] sample)
+    my empty: list (float,list float) = []
+    (0..<n).fold empty (\a i -> a+[block i])
+
+my nonnegative x = if x < 0.0: 0.0 else: x
+
+my read_grid (grid: list (float,list float)) (r: float) =
+    if r > 16.0 or r == 16.0: (1.0,0.0,0.0)
+    else if r == 0.0: (0.0,1.0,0.0)
+    else:
+        my n = builtin::length grid
+        my (i,t) = quantile_index (r/16.0) (n+1)
+        my (m,c) = grid[i]
+        if m < 0.0: (0.0,1.0,0.0)
+        else:
+            my step (v,g) j =
+                my s = t+(j-6)
+                (v*s+c[12-j],g*s+v)
+            my (v,g) = (0..<13).fold (c[13],0.0) step
+            my derivative = g*(n/16.0)
+            if m == 0.0:
+                my q = exponential v
+                (1.0-q,q,nonnegative(-q*derivative))
+            else:
+                my p = exponential: v+m*ln(r)
+                my density = p*derivative+(p/r)*m
+                (p,1.0-p,nonnegative density)
+
+// Log-scale quadrature. Write s=sqrt(chi^2/df), u=log s and t=sqrt(df)*u.
+// The log weight relative to the mode is df*(u-expm1(2u)/2).
+my chi_weight df u t =
+    my delta =
+        if magnitude(u) < 0.1:
+            my step a i = 1.0+2.0*u*a/(14-i)
+            -t*t*(0..<12).fold 1.0 step
+        else: df*(u-0.5*expm1(2.0*u))
+    exponential delta
+
+my scale_grid k (df: float) =
+    my rt = root df
+    my h = 0.13/(1.0+0.6*ln(k/3.0))
+    my stride = if h*rt < 0.205: h*rt else: 0.205
+    my $s = [1.0]
+    my $w = [1.0]
+    for direction in [-1.0,1.0]:
+        for j in 1..16384:
+            my t = direction*stride*j
+            my u = t/rt
+            my p = chi_weight df u t
+            if p < 1.0e-27: last
+            &s = $s+[exponential u]
+            &w = $w+[p]
+            if j == 16384: builtin::abort "stats: unresolved scale density"
+    my mass = sum $w
+    ($s,$w.map (\v -> v/mass))
+
+my evaluate grid (scales: list float) (weights: list float) (x: float) =
+    observation x
+    if not (x > 0.0): (0.0,1.0,0.0)
+    else:
+        my step (p,q,f) i =
+            my (a,b,d) = read_grid grid (x*scales[i])
+            my w = weights[i]
+            (p+w*a,q+w*b,f+w*scales[i]*d)
+        my (p,q,f) = (0..<builtin::length weights).fold (0.0,0.0,0.0) step
+        if p < q: (p,1.0-p,f) else: (1.0-q,q,f)
+
+my mixture grid k (df: float) =
+    if finite df:
+        my (s,w) = scale_grid k df
+        evaluate grid s w
+    else: evaluate grid [1.0] [1.0]
+
+// Two groups give exactly sqrt(2) times an absolute t variate.
+my two (df: float) (x: float) =
+    observation x
+    if x < 0.0: (0.0,1.0,0.0)
+    else:
+        my z = x/1.4142135623730951
+        my half = if finite df: st df z else: snorm 0.0 1.0 z
+        my h = if finite df: dt df z else: dnorm 0.0 1.0 z
+        my lower =
+            if z > 1.0: 1.0-2.0*half
+            else if finite df:
+                my ratio = z*z/(df+z*z)
+                pbeta 0.5 (0.5*df) ratio
+            else: pchisq 1.0 (z*z)
+        (lower,2.0*half,1.4142135623730951*h)
+
+my distance p (left,right,_) =
+    if p < 0.5: left-p else: (1.0-p)-right
+
+my check_level (p: float) =
+    if not (p > 0.0 and p < 1.0): builtin::abort "stats: need 0 < level < 1"
+
+my critical k f (p: float) =
+    check_level p
+    my small = if p < 0.5: p else: 1.0-p
+    my $lo = 0.0
+    my $hi = 2.0*root(ln(1.0*k))
+    for _ in 0..<100:
+        if not (distance p (f $hi) < 0.0): last
+        &lo = $hi
+        &hi = $hi*2.0
+    my $z = ($lo+$hi)*0.5
+    for _ in 0..<100:
+        my result = f $z
+        my delta = distance p result
+        if magnitude(delta) < 2.0e-13*small: last
+        if delta > 0.0: &hi = $z
+        else: &lo = $z
+        if $hi-$lo < 2.0e-13*$z: last
+        my next_z = if result.2 > 0.0: $z-delta/result.2 else: $hi
+        if next_z > $lo and next_z < $hi: &z = next_z
+        else: &z = 0.5*($lo+$hi)
+    if magnitude(distance p (f $z)) > 1.0e-7*small: builtin::abort "stats: unresolved range quantile"
+    $z
+
+my range_family (k: int) =
+    if k < 2: builtin::abort "stats: need two groups"
+    my empty: list (float,list float) = []
+    my grid = if k == 2: empty else: normal_grid k
+    my law (df: float) =
+        if not (df > 0.0) or df < 1.0: builtin::abort "stats: range needs df at least one"
+        my f = if k == 2: two df else: mixture grid k df
+        continuous (\x -> (f x).2) (\x -> (f x).0) (\x -> (f x).1) (critical k f)
+    law
+
+pub studentized_range k df = range_family k df
+pub dtukey k df x = (studentized_range k df).pdf x
+pub ptukey k df x = (studentized_range k df).cdf x
+pub stukey k df x = (studentized_range k df).sf x
+pub qtukey k df p = (studentized_range k df).ppf p
+
+// i minus j, matching the order and direction used by posthoc.
+my comparisons (k: int) (means: list float) compare =
+    my outer state i =
+        my inner (first,second,e,se,stat,dfs,p,lo,hi) j =
+            my diff = means[i]-means[j]
+            my (error,df,tail,width) = compare i j
+            my q = magnitude(diff)/(error*0.7071067811865476)
+            (first+[i],second+[j],e+[diff],se+[error],stat+[q],dfs+[df],
+             p+[tail],lo+[diff-width],hi+[diff+width])
+        ((i+1)..<k).fold state inner
+    my result = (0..<k).fold ([],[],[],[],[],[],[],[],[]) outer
+    my (first,second,e,se,stat,dfs,p,lo,hi) = result
+    {first:first,second:second,estimate:e,stderr:se,statistic:stat,df:dfs,p_value:p,lower:lo,upper:hi}
+
+my compared law cutoff df variance difference =
+    my se = root: positive variance
+    my scale = se*0.7071067811865476
+    my p = law.sf: magnitude(difference)/scale
+    (se,df,p,cutoff*scale)
+
+pub tukey_hsd level groups =
+    check_level level
+    my (k,n,within,_) = anova_sums groups
+    my df = 1.0*(n-k)
+    my mse = positive within / df
+    my means = groups.map mean
+    my v = groups.map: \g -> mse/builtin::length(g)
+    my law = studentized_range k df
+    my cutoff = law.ppf level
+    my compare i j = compared law cutoff df (v[i]+v[j]) (means[i]-means[j])
+    comparisons k means compare
+
+pub games_howell level (groups: list (list float)) =
+    check_level level
+    my k = builtin::length groups
+    my means = groups.map mean
+    my v = groups.map: \g -> variance(g)/builtin::length(g)
+    my family = range_family k
+    my compare i j =
+        my total = positive: v[i]+v[j]
+        my a = square(v[i]/total)/(builtin::length(groups[i])-1)
+        my b = square(v[j]/total)/(builtin::length(groups[j])-1)
+        my df = 1.0/(a+b)
+        my law = family df
+        compared law (law.ppf level) df total (means[i]-means[j])
+    comparisons k means compare
+
+// A single planned contrast or Scheffé protection for every contrast.
+my contrast simultaneous level (coefficients: list float) groups =
+    check_level level
+    my k = same_length groups coefficients
+    my (_,n,within,_) = anova_sums groups
+    my size = positive: sum (coefficients.map magnitude)
+    if magnitude(sum coefficients) > 1.0e-12*size: builtin::abort "stats: coefficients must sum to zero"
+    my center = mean groups[0]
+    my step (terms,weights) i =
+        my c = coefficients[i]
+        (terms+[c*(mean(groups[i])-center)],weights+[square(c)/builtin::length(groups[i])])
+    my (terms,weights) = (0..<k).fold ([],[]) step
+    my estimate = sum terms
+    my df = 1.0*(n-k)
+    my se = root: positive (within/df*sum(weights))
+    my t = estimate/se
+    my rank = 1.0*(k-1)
+    my (stat,p,critical) =
+        if simultaneous:
+            my f = t*t/rank
+            (f,sf(rank,df,f),root(rank*qf(rank,df,level)))
+        else: (t,2.0*st(df,magnitude t),-qt(df,0.5*(1.0-level)))
+    {estimate:estimate,stderr:se,statistic:stat,df:df,p_value:p,
+     lower:estimate-critical*se,upper:estimate+critical*se}
+
+pub group_contrast level coefficients groups = contrast false level coefficients groups
+pub scheffe_contrast level coefficients groups = contrast true level coefficients groups

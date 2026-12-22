@@ -123,7 +123,10 @@ def rendered(binary, renderer, folder):
         if name == "groups":
             assert len(panels[0].findall("path[@fill='#ffffff']")) == 2
             assert len(panels[1].findall("path[@fill='#006b6f']")) == 3
-            assert len(panels[2].findall("path[@fill='#006b6f']")) == 2
+            # Every pair contributes one mean difference and one interval.
+            assert len(panels[2].findall("path[@fill='#006b6f']")) == 3
+            labels = [t.text for t in panels[2].findall("text")]
+            assert [t for t in labels if "処置" in t] == ["対照−処置1", "対照−処置2", "処置1−処置2"]
         if name == "series":
             assert all(len(p.findall("path[@stroke-dasharray]")) == 2 for p in panels[:2])
             assert len(panels[2].findall("path[@fill='#cfe7e8']")) == 1

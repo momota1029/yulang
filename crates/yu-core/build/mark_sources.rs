@@ -30,6 +30,7 @@ scripts! {
     StatsCausal => "stats/causal.yu",
     StatsClassification => "stats/classification.yu",
     StatsCluster => "stats/cluster.yu",
+    StatsComparisons => "stats/comparisons.yu",
     StatsConcentrated => "stats/concentrated.yu",
     StatsCountFitting => "stats/count_fitting.yu",
     StatsCounts => "stats/counts.yu",

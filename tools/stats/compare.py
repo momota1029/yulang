@@ -24,6 +24,7 @@ from check_causal import statsmodels_treatment, treatment_contrasts
 from check_classification import classifiers, curves, iris
 from check_clusters import cluster_scores, distances, hierarchy
 from check_columns import randomized, resampling, summaries
+from check_comparisons import r_tukey, range_distribution, simultaneous_means
 from check_concentrated import concentrated_quantiles, integrated
 from check_count_fitting import count_fits, precise_count_fits, r_count_fits
 from check_covariance import correlations, hotelling, shrinkage
@@ -131,6 +132,8 @@ def main():
     robust_models(suite)
     nonlinear_models(suite)
     numerical_integration(suite)
+    range_distribution(suite)
+    simultaneous_means(suite)
     fixed_effects(suite)
     mixed_models(suite, args.r_packages, args.statsmodels)
     state_estimates(suite, args.r, args.statsmodels)
@@ -242,6 +245,7 @@ def main():
         r_model_frame(suite)
         r_nonlinear(suite)
         r_quadrature(suite)
+        r_tukey(suite)
         r_glm(suite, args.r_packages)
         air_quality(suite)
         smoothing(suite)

@@ -29,6 +29,8 @@ say: groups.dunn_test.p_value.benjamini_hochberg
 `pairwise` の第 1 引数には 2 列を受け取り `estimate`、`statistic`、`p_value` を
 含むレコードを返す関数を渡せる。対応のある検定では、対象の並びと欠損の除外を全列で揃える。
 
+群平均の差を同時信頼区間とともに求める場合は [Tukey 法と Games–Howell 法](comparisons.md) を参照。
+
 ### 調整方法の追加　`std::stats::adjust`
 
 `sidak` は各 p 値に 1 − (1 − p)ᵐ を適用する。`holm_sidak` は小さい p 値から

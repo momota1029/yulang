@@ -1,0 +1,19 @@
+// Mean differences use first minus second. The comparison intervals
+// already account for the whole family of pairs.
+use std::stats::comparisons::*
+use std::stats::methods::*
+
+my groups = [[3,5,5,8],[7,7,12,15],[15,18,19,21]]
+my pairs = groups.tukey_hsd 0.95
+say (pairs.first, pairs.second, pairs.estimate)
+say (pairs.lower, pairs.upper, pairs.p_value)
+my unequal = groups.games_howell 0.95
+say (unequal.df, unequal.p_value)
+
+my weights = [-1,0.5,0.5]
+say: groups.group_contrast 0.95 weights
+say: groups.scheffe_contrast 0.95 weights
+
+my law = studentized_range 3 9
+say: law.ppf 0.95
+say: law.sf pairs.statistic[0]

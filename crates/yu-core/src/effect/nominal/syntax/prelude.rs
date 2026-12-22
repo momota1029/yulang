@@ -155,6 +155,7 @@ impl ScriptModule {
         ("std::stats::causal", Self::StatsCausal),
         ("std::stats::classification", Self::StatsClassification),
         ("std::stats::cluster", Self::StatsCluster),
+        ("std::stats::comparisons", Self::StatsComparisons),
         ("std::stats::concentrated", Self::StatsConcentrated),
         ("std::stats::count_fitting", Self::StatsCountFitting),
         ("std::stats::counts", Self::StatsCounts),

@@ -1055,6 +1055,14 @@ my h k = 1.0*k
     compare("r", "truncated_count_expectation", "1 8 h")
     batches.append((setup, checks))
 
+    checks = []
+    setup = """
+my samples = [[3,5,5,8],[7,7,12,15],[15,18,19,21]]
+"""
+    compare("samples", "tukey_hsd games_howell", "0.95")
+    compare("samples", "group_contrast scheffe_contrast", "0.95 [-1,0.5,0.5]")
+    batches.append((setup, checks))
+
     return batches
 
 

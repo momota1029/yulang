@@ -22,6 +22,8 @@ mod causal;
 mod classification;
 #[path = "script_stats/clustering.rs"]
 mod clustering;
+#[path = "script_stats/comparisons.rs"]
+mod comparisons;
 #[path = "script_stats/concentrated.rs"]
 mod concentrated;
 #[path = "script_stats/count_fitting.rs"]

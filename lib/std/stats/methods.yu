@@ -11,6 +11,7 @@ use std::stats::categorical::*
 use std::stats::causal::*
 use std::stats::classification::*
 use std::stats::cluster::*
+use std::stats::comparisons::*
 use std::stats::count_fitting::*
 use std::stats::covariance::*
 use std::stats::cox::*
@@ -1101,3 +1102,11 @@ pub role NumericalIntegration 'data:
     pub data.truncated_count_expectation lower upper f = truncated_count_expectation lower upper f data
 
 impl NumericalIntegration 'data
+
+pub role MultipleComparisons 'groups:
+    pub groups.tukey_hsd level = tukey_hsd level groups
+    pub groups.games_howell level = games_howell level groups
+    pub groups.group_contrast level weights = group_contrast level weights groups
+    pub groups.scheffe_contrast level weights = scheffe_contrast level weights groups
+
+impl MultipleComparisons 'groups

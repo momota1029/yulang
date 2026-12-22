@@ -126,6 +126,7 @@ say: sample.aligned fit.fitted
 
 - [群の比較・効果量・同等性・比率の区間](effects.md) ― `posthoc`、`effects`、`adjust`
 - [分散分析・共分散分析・反復測定](anova.md) ― `anova`
+- [群平均の多重比較と同時信頼区間](comparisons.md) ― `comparisons`
 - [ランダム切片とランダム傾き](mixed.md) ― `mixed`
 - [ランダム切片と傾きの同時推定](random_coefficients.md) ― `random_coefficients`
 - [パネル回帰と個体・時点の固定効果](panel.md) ― `panel`
@@ -198,6 +199,7 @@ say: sample.aligned fit.fitted
 | `MASS::rlm` の Huber 回帰 / `QuantReg` の中央値回帰 | `huber_fit 100 rows y` / `quantile_fit 80 0.5 rows y` | [robust_regression](robust_regression.md) |
 | `nls` / `scipy.optimize.curve_fit` | `nls 60 start curve rows y` | [nonlinear](nonlinear.md) |
 | `anova_lm` で二元配置の平方和を比較 | `two_way_anova a b y` | [anova](anova.md) |
+| `TukeyHSD` / `scipy.stats.tukey_hsd` | `tukey_hsd 0.95 groups`。異分散には `games_howell 0.95 groups` | [comparisons](comparisons.md) |
 | `nlme::lme` のランダム切片と傾き | `random_intercept_slope ids x rows y` | [random_coefficients](random_coefficients.md) |
 | `PanelOLS` で個体・時点の効果を除く | `two_way_fixed_effects ids time rows y` | [panel](panel.md) |
 | `IV2SLS` の操作変数推定 | `iv_fit controls endogenous instruments y` | [iv](iv.md) |
@@ -263,6 +265,7 @@ target/release/yulang run examples/stats/model_data.yu
 target/release/yulang run examples/stats/robust_regression.yu
 target/release/yulang run examples/stats/nonlinear.yu
 target/release/yulang run examples/stats/integration.yu
+target/release/yulang run examples/stats/comparisons.yu
 target/release/yulang run examples/stats/regression.yu
 target/release/yulang run examples/stats/prediction.yu
 target/release/yulang run examples/stats/classification.yu
@@ -319,6 +322,7 @@ target/release/yulang run examples/stats/fit.yu
 | [外れ値と条件付き分位点](robust_regression.yu) | Huber 回帰、Tukey の重みを使う回帰、中央値と 2 割点の回帰を比較する。 |
 | [非線形最小二乗法](nonlinear.yu) | 飽和曲線を数値微分と解析的な勾配の両方で推定し、平均の区間と個別の予測区間を求める。 |
 | [数値積分と期待値](integration.yu) | 不等間隔の観測、無限区間、条件付き期待値 |
+| [群平均の多重比較](comparisons.yu) | Tukey、Games–Howell、計画対比、Scheffé の区間を比べる |
 | [回帰の診断と選択](regression.yu) | Cook 距離を調べ、Ridge の罰則係数を分割評価で選ぶ |
 | [予測モデルの比較](prediction.yu) | 標準化とリッジ回帰を分割ごとに学習し、予測区間と列の重要度を調べる |
 | [分類としきい値](classification.yu) | ガウス・ナイーブベイズと k 近傍法を使い、二値の ROC 曲線から面積を計算する |
