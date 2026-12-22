@@ -1,0 +1,145 @@
+// Distances may come from rows, an existing matrix or a custom source.
+// The required operation receives a two-element list [i,j], i < j.
+use std::stats::{*, accumulate}
+use std::stats::numeric::*
+use std::stats::multivariate::{*, matrix_dimensions}
+
+pub role Dissimilarity 'space:
+    pub space.point_count: int
+    pub space.distance_of: list int -> float
+
+pub struct distance_space {size:int, metric:int -> int -> float} with:
+    impl Dissimilarity:
+        pub s.point_count = s.size
+        pub s.distance_of pair = s.metric pair[0] pair[1]
+
+our valid_distance(d: float) =
+    if not (finite d) or d < 0.0: builtin::abort "stats: expected a finite nonnegative distance"
+    d
+
+pub distance(space, i: int, j: int) =
+    my n = space.point_count
+    if i < 0 or j < 0 or not (i < n and j < n): builtin::abort "stats: invalid point index"
+    if i == j: 0.0
+    else if i < j: valid_distance: space.distance_of [i,j]
+    else: valid_distance: space.distance_of [j,i]
+
+my width(x: list float, y: list float) =
+    my p = same_length x y
+    if p == 0: builtin::abort "stats: no columns"
+    check_values x
+    check_values y
+    p
+
+// Rescale on every new maximum to avoid squaring a large or tiny input.
+my l2(x: list float, y: list float) =
+    my step (scale,ss) j =
+        my d = magnitude(x[j]-y[j])
+        if d > scale: (d,1.0+ss*square(scale/d))
+        else if d > 0.0: (scale,ss+square(d/scale))
+        else: (scale,ss)
+    my (scale,ss) = (0..<builtin::length x).fold (0.0,0.0) step
+    valid_distance: scale*root(ss)
+
+pub euclidean(x: list float, y: list float) =
+    my p = width x y
+    l2 x y
+
+pub manhattan(x: list float, y: list float) =
+    my p = width x y
+    my step a j = accumulate a: magnitude(x[j]-y[j])
+    my (s,c) = (0..<p).fold (0.0,0.0) step
+    valid_distance: s+c
+
+pub chebyshev(x: list float, y: list float) =
+    my p = width x y
+    my step m j =
+        my d = magnitude(x[j]-y[j])
+        if d > m: d else: m
+    valid_distance: (0..<p).fold 0.0 step
+
+pub canberra(x: list float, y: list float) =
+    my p = width x y
+    my term a j =
+        my u = x[j]
+        my v = y[j]
+        my s = if magnitude u > magnitude v: magnitude u else: magnitude v
+        if s == 0.0: a
+        else: accumulate a: magnitude(u/s-v/s)/(magnitude(u/s)+magnitude(v/s))
+    my (s,c) = (0..<p).fold (0.0,0.0) term
+    s+c
+
+// 1 - cosine is half the squared Euclidean distance of the unit vectors.
+pub cosine_distance(x: list float, y: list float) =
+    my p = width x y
+    my unit (xs: list float) =
+        my s = positive: maximum: xs.map magnitude
+        my ys = xs.map: \z -> z/s
+        my norm = root: sum: ys.map square
+        ys.map: \z -> z/norm
+    my d = 0.5*square(l2(unit x,unit y))
+    if d > 2.0: 2.0 else: d
+
+pub correlation_distance x y = 1.0-pearson x y
+
+pub hamming_distance(x: list float, y: list float) =
+    my p = width x y
+    my step s j = if x[j] == y[j]: s else: s+1.0
+    (0..<p).fold 0.0 step / p
+
+pub jaccard_distance(x: list bool, y: list bool) =
+    my p = same_length x y
+    my step (diff,union) j =
+        if not (x[j] or y[j]): (diff,union)
+        else if x[j] and y[j]: (diff,union+1)
+        else: (diff+1.0,union+1)
+    my (diff,union) = (0..<p).fold (0.0,0) step
+    if union == 0: 0.0 else: diff/(1.0*union)
+
+pub distances_to(f, x: list (list float), y: list (list float)) =
+    my (_,p) = matrix_dimensions x
+    my (_,q) = matrix_dimensions y
+    if not (p == q): builtin::abort "stats: unequal feature counts"
+    my column (a: list float) (b: list float) = valid_distance: f a b
+    x.map: \a -> y.map: \b -> column a b
+
+pub with_metric(f, rows: list (list float)) =
+    my (n,_) = matrix_dimensions rows
+    distance_space {size:n, metric:\i j -> f rows[i] rows[j]}
+
+our points rows = with_metric l2 rows
+
+pub precomputed(rows: list (list float)) =
+    my (n,p) = matrix_dimensions rows
+    if not (n == p): builtin::abort "stats: expected a square distance matrix"
+    for i in 0..<n:
+        if not ((rows[i])[i] == 0.0): builtin::abort "stats: expected zero diagonal"
+        for j in 0..<i:
+            if (rows[i])[j] < 0.0 or not ((rows[i])[j] == (rows[j])[i]):
+                builtin::abort "stats: expected symmetric nonnegative distances"
+    distance_space {size:n, metric:\i j -> (rows[i])[j]}
+
+// Upper triangle by rows, the order of SciPy pdist and R dist.
+pub condensed_distances space: list float =
+    my n = space.point_count
+    if n < 1: builtin::abort "stats: empty distance space"
+    my $out: list float = []
+    for i in 0..<n:
+        for j in (i+1)..<n: &out = $out+[valid_distance(space.distance_of [i,j])]
+    $out
+
+our slot(n: int, i: int, j: int) =
+    if i < j: builtin::int_div(i*(2*n-i-1),2)+j-i-1
+    else: builtin::int_div(j*(2*n-j-1),2)+i-j-1
+
+pub distance_matrix space =
+    my n = space.point_count
+    my ds = condensed_distances space
+    my at i j = if i == j: 0.0 else: ds[slot n i j]
+    my row i = (0..<n).fold [] (\a j -> a+[at i j])
+    my empty: list (list float) = []
+    (0..<n).fold empty (\a i -> a+[row i])
+
+pub pairwise_distances(rows: list (list float)) =
+    my space = points rows
+    distance_matrix space

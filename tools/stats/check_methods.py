@@ -358,6 +358,41 @@ my ps = [0.2,0.3,0.5]
         )
     )
 
+    checks = []
+    compare(
+        "x",
+        "euclidean manhattan chebyshev canberra cosine_distance correlation_distance hamming_distance",
+        after="y",
+    )
+    compare("indicators", "jaccard_distance", after="[false,true,false,true,false,true]")
+    compare("rows", "distances_to", "manhattan", "[[1],[5]]")
+    compare("rows", "with_metric", "manhattan", apply=".distance 0 1")
+    compare("rows", "pairwise_distances")
+    compare("ds", "precomputed", apply=".distance 0 1")
+    compare("cloud", "distance", after="1 3")
+    compare("cloud", "condensed_distances distance_matrix")
+    batches.append((DATA + "my ds = pairwise_distances rows\nmy cloud = precomputed ds\n", checks))
+
+    checks = []
+    compare("rows", "hclust", '"ward"', apply=".linkage_matrix")
+    compare("cloud", "linkage", '"single"', apply=".cut 2")
+    compare("rows", "dbscan", "1.1 3")
+    compare("cloud", "density_clusters", "1.1 3")
+    compare("cloud", "silhouettes", after="partition")
+    compare(
+        "rows",
+        "silhouette_samples silhouette_score calinski_harabasz davies_bouldin",
+        after="partition",
+    )
+    compare(
+        "partition",
+        "partition_scores rand_score adjusted_rand_score fowlkes_mallows mutual_info_score normalized_mutual_info",
+        after="[1,2,1,2,3,3]",
+    )
+    batches.append(
+        (DATA + "my partition = [3,3,3,7,7,7]\nmy cloud = with_metric manhattan rows\n", checks)
+    )
+
     return batches
 
 

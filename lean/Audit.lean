@@ -2770,6 +2770,12 @@ run_cmd do
 #print axioms Yulang.Statistics.Bayes.precision
 #print axioms Yulang.Statistics.Bayes.completeSquare
 #print axioms Yulang.Statistics.Bayes.predictive
+#print axioms Yulang.Statistics.Clustering.coarsen
+#print axioms Yulang.Statistics.Clustering.pairs
+#print axioms Yulang.Statistics.Clustering.average
+#print axioms Yulang.Statistics.Clustering.ward
+#print axioms Yulang.Statistics.Clustering.relabel
+#print axioms Yulang.Statistics.Clustering.rand
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

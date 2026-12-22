@@ -1,0 +1,166 @@
+// Label values (including negative ones) carry no numeric meaning.
+// Encode just the observed IDs and, for agreement scores, observed pairs.
+use std::stats::*
+use std::stats::distance::{*, points}
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+
+my encode(labels: list int) =
+    my n = builtin::length labels
+    if n < 1: builtin::abort "stats: empty partition"
+    my size = 2*n+1
+    my $entries = (0..<size).fold [] (\a _ -> a+[-1])
+    my $first: list int = []
+    my $counts: list int = []
+    my $codes: list int = []
+    for i in 0..<n:
+        my label = labels[i]
+        my h = builtin::int_mod(label,size)
+        my $pos = if h < 0: h+size else: h
+        for _ in 0..<size:
+            my id = $entries[$pos]
+            if id < 0:
+                &entries[$pos] = builtin::length $first
+                &first = $first+[i]
+                &counts = $counts+[0]
+                last
+            if labels[$first[id]] == label: last
+            &pos = builtin::int_mod($pos+1,size)
+        my code = $entries[$pos]
+        &codes = $codes+[code]
+        &counts[code] = $counts[code]+1
+    {codes:$codes, class_sizes:$counts, first:$first}
+
+my groups(n: int, labels: list int) =
+    if not (n == builtin::length labels): builtin::abort "stats: unequal column lengths"
+    my g = encode labels
+    my k = builtin::length g.class_sizes
+    if k < 2 or k == n: builtin::abort "stats: need 2 to n-1 clusters"
+    g
+
+// Average over all OTHER members of the same cluster. A singleton's
+// silhouette is zero. Keep just one row of group averages at a time.
+pub silhouettes space labels: list float =
+    my n = space.point_count
+    my g = groups n labels
+    my k = builtin::length g.class_sizes
+    my zeros = (0..<k).fold [] (\a _ -> a+[0.0])
+    my one i =
+        my home = g.codes[i]
+        if g.class_sizes[home] == 1: 0.0
+        else:
+            my $avg = zeros
+            for j in 0..<n:
+                if j == i: next
+                my c = g.codes[j]
+                my m = if c == home: g.class_sizes[c]-1 else: g.class_sizes[c]
+                &avg[c] = $avg[c]+distance(space,i,j)/m
+            my a = $avg[home]
+            my start = if home == 0: 1 else: 0
+            my nearer b c = if c == home or $avg[c] > b: b else: $avg[c]
+            my b = (0..<k).fold $avg[start] nearer
+            if a == b: 0.0
+            else if a > b: (b-a)/a
+            else: (b-a)/b
+    (0..<n).fold [] (\out i -> out+[one i])
+
+pub silhouette_samples rows labels: list float = silhouettes (points rows) labels
+pub silhouette_score rows labels = mean: silhouette_samples rows labels
+
+// Mean location and mean radial deviation in each nonempty group.
+my centers_and_radii(rows: list (list float), labels: list int) =
+    my (n,p) = matrix_dimensions rows
+    my g = groups n labels
+    my k = builtin::length g.class_sizes
+    my $means = (0..<(k*p)).fold [] (\a _ -> a+[0.0])
+    my $sizes = g.class_sizes.map: \_ -> 0
+    for i in 0..<n:
+        my c = g.codes[i]
+        &sizes[c] = $sizes[c]+1
+        my weight = 1.0/$sizes[c]
+        for j in 0..<p:
+            my pos = c*p+j
+            &means[pos] = interpolate_value $means[pos] rows[i][j] weight
+    my center c = (0..<p).fold [] (\a j -> a+[$means[c*p+j]])
+    my empty: list (list float) = []
+    my centers = (0..<k).fold empty (\a c -> a+[center c])
+    my radii = (0..<n).fold [] (\a i -> a+[euclidean rows[i] centers[g.codes[i]]])
+    {n:n, k:k, codes:g.codes, sizes:g.class_sizes, centers:centers, radii:radii}
+
+pub calinski_harabasz rows labels =
+    my g = centers_and_radii rows labels
+    my global = column_means rows
+    my distances = g.centers.map: euclidean global
+    my scale = maximum: distances+g.radii
+    if maximum g.radii == 0.0: 1.0
+    else:
+        my term a i = a+g.sizes[i]*square(distances[i]/scale)
+        my between = (0..<g.k).fold 0.0 term
+        my within = sum: g.radii.map: \d -> square(d/scale)
+        between*(g.n-g.k)/(within*(g.k-1))
+
+pub davies_bouldin rows labels =
+    my g = centers_and_radii rows labels
+    my $spread = (0..<g.k).fold [] (\a _ -> a+[0.0])
+    for i in 0..<g.n:
+        my c = g.codes[i]
+        &spread[c] = $spread[c]+g.radii[i]/g.sizes[c]
+    my worst i =
+        my step m j =
+            my d = euclidean g.centers[i] g.centers[j]
+            if d == 0.0: m
+            else:
+                my ratio = $spread[i]/d+$spread[j]/d
+                if ratio > m: ratio else: m
+        (0..<g.k).fold 0.0 step
+    mean: (0..<g.k).fold [] (\a i -> a+[worst i])
+
+// Ordered pair counts avoid a factor 1/2. The all-singleton and
+// all-in-one partitions are identical to any relabelling of themselves.
+my pairs(ns: list int) = ns.fold 0.0: \a n -> a+1.0*n*(n-1)
+
+my uncertainty(n: int, ns: list int) =
+    my step s count =
+        my p = 1.0*count/n
+        s-p*ln(p)
+    ns.fold 0.0 step
+
+pub partition_scores(reference: list int, labels: list int) =
+    my n = same_length reference labels
+    my a = encode reference
+    my b = encode labels
+    my width = builtin::length b.class_sizes
+    my both = encode: (0..<n).fold [] (\xs i -> xs+[a.codes[i]*width+b.codes[i]])
+    my total = 1.0*n*(n-1)
+    my actual = pairs a.class_sizes
+    my called = pairs b.class_sizes
+    my tp = pairs both.class_sizes
+    my fp = called-tp
+    my fn = actual-tp
+    my tn = total-tp-fp-fn
+    my rand = if total == 0.0: 1.0 else: (tp+tn)/total
+    my denom = actual*(total-called)+called*(total-actual)
+    my ari = if denom == 0.0: 1.0 else: 2.0*(tp*tn-fp*fn)/denom
+    my fm = if tp == 0.0: 0.0 else: root: (tp/actual)*(tp/called)
+    my info sum_so_far j =
+        my i = both.first[j]
+        my cell = 1.0*both.class_sizes[j]
+        my col = b.class_sizes[b.codes[i]]
+        my row = a.class_sizes[a.codes[i]]
+        sum_so_far+(cell/n)*ln(cell*n/(1.0*row*col))
+    my raw = (0..<builtin::length both.class_sizes).fold 0.0 info
+    my ha = uncertainty n a.class_sizes
+    my hb = uncertainty n b.class_sizes
+    my limit = if ha < hb: ha else: hb
+    my mi = if raw > limit: limit else if raw < 0.0: 0.0 else: raw
+    my homogeneity = if ha == 0.0: 1.0 else: mi/ha
+    my completeness = if hb == 0.0: 1.0 else: mi/hb
+    my v = if ha+hb == 0.0: 1.0 else: 2.0*mi/(ha+hb)
+    {rand:rand, adjusted_rand:ari, fowlkes_mallows:fm, mutual_info:mi,
+     homogeneity:homogeneity, completeness:completeness, v_measure:v}
+
+pub rand_score reference labels = (partition_scores reference labels).rand
+pub adjusted_rand_score reference labels = (partition_scores reference labels).adjusted_rand
+pub fowlkes_mallows reference labels = (partition_scores reference labels).fowlkes_mallows
+pub mutual_info_score reference labels = (partition_scores reference labels).mutual_info
+pub normalized_mutual_info reference labels = (partition_scores reference labels).v_measure

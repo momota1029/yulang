@@ -1,0 +1,26 @@
+use std::stats::methods::*
+use std::stats::distance::*
+
+my x = [[0,1],[1,2],[8,7],[2,3],[5,8],[0,7]]
+my tree = x.hclust "ward"
+my groups = tree.cut 3
+say tree.linkage_matrix
+say groups
+say (x.silhouette_score groups, x.davies_bouldin groups)
+my density = x.dbscan 1.5 3
+say density
+say: groups.partition_scores density.labels
+
+// Distances between stops on an ordered route.
+struct stations {km:list float} with:
+    impl Dissimilarity:
+        pub s.point_count = builtin::length s.km
+        pub s.distance_of pair = s.km[pair[1]]-s.km[pair[0]]
+
+my stops = stations {km:[0,1,6,8]}
+say: stops.distance 3 0
+say stops.condensed_distances
+my t = stops.linkage "complete"
+say: t.cut 2
+say: stops.silhouettes (t.cut 2)
+say: stops.density_clusters 2 2

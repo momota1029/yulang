@@ -10,6 +10,8 @@ use yu_core::effect::nominal::syntax::{
 mod bayes;
 #[path = "script_stats/classification.rs"]
 mod classification;
+#[path = "script_stats/clustering.rs"]
+mod clustering;
 #[path = "script_stats/effects.rs"]
 mod effects;
 #[path = "script_stats/features.rs"]

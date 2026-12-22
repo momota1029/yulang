@@ -4,7 +4,9 @@ use std::stats::*
 use std::stats::adjust::*
 use std::stats::bayes::*
 use std::stats::classification::*
+use std::stats::cluster::*
 use std::stats::diagnostics::*
+use std::stats::distance::*
 use std::stats::effects::*
 use std::stats::exact::*
 use std::stats::features::*
@@ -17,6 +19,7 @@ use std::stats::metrics::*
 use std::stats::missing::*
 use std::stats::model::*
 use std::stats::multivariate::*
+use std::stats::partitions::*
 use std::stats::posthoc::*
 use std::stats::regularized::*
 use std::stats::report::*
@@ -484,3 +487,45 @@ pub role BayesianInference 'data:
     pub data.rmultinom seed n trials = rmultinom seed n trials data
 
 impl BayesianInference 'data
+
+pub role Distances 'data:
+    pub data.euclidean other = euclidean data other
+    pub data.manhattan other = manhattan data other
+    pub data.chebyshev other = chebyshev data other
+    pub data.canberra other = canberra data other
+    pub data.cosine_distance other = cosine_distance data other
+    pub data.correlation_distance other = correlation_distance data other
+    pub data.hamming_distance other = hamming_distance data other
+    pub data.jaccard_distance other = jaccard_distance data other
+    pub data.distances_to metric other = distances_to metric data other
+    pub data.with_metric metric = with_metric metric data
+    pub data.precomputed = precomputed data
+    pub data.pairwise_distances = pairwise_distances data
+    pub data.distance i j = distance data i j
+    pub data.condensed_distances = condensed_distances data
+    pub data.distance_matrix = distance_matrix data
+
+impl Distances 'data
+
+pub role Clustering 'data:
+    pub data.hclust name = hclust name data
+    pub data.linkage name = linkage name data
+    pub data.dbscan radius min_samples = dbscan radius min_samples data
+    pub data.density_clusters radius min_samples = density_clusters radius min_samples data
+    pub data.silhouettes labels = silhouettes data labels
+    pub data.silhouette_samples labels = silhouette_samples data labels
+    pub data.silhouette_score labels = silhouette_score data labels
+    pub data.calinski_harabasz labels = calinski_harabasz data labels
+    pub data.davies_bouldin labels = davies_bouldin data labels
+
+impl Clustering 'data
+
+pub role PartitionComparison 'truth:
+    pub truth.partition_scores labels = partition_scores truth labels
+    pub truth.rand_score labels = rand_score truth labels
+    pub truth.adjusted_rand_score labels = adjusted_rand_score truth labels
+    pub truth.fowlkes_mallows labels = fowlkes_mallows truth labels
+    pub truth.mutual_info_score labels = mutual_info_score truth labels
+    pub truth.normalized_mutual_info labels = normalized_mutual_info truth labels
+
+impl PartitionComparison 'truth

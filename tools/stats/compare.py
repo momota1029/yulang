@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 from check_bayes import conjugate, vectors
 from check_classification import classifiers, curves, iris
+from check_clusters import cluster_scores, distances, hierarchy
 from check_columns import randomized, resampling, summaries
 from check_distributions import (
     boundaries,
@@ -56,6 +57,7 @@ def main():
         penalties(suite)
         curves(suite)
         classifiers(suite)
+        cluster_scores(suite)
         if args.r:
             iris(suite)
     distributions(suite, args.r)
@@ -76,6 +78,8 @@ def main():
     dispersion_and_signs(suite)
     poisson(suite, args.r)
     clustering(suite)
+    distances(suite)
+    hierarchy(suite, args.r)
     survival(suite)
     boundaries(suite)
     time_series(suite, args.r, args.statsmodels)
