@@ -176,6 +176,7 @@ impl ScriptModule {
         ("std::stats::methods", Self::StatsMethods),
         ("std::stats::metrics", Self::StatsMetrics),
         ("std::stats::missing", Self::StatsMissing),
+        ("std::stats::mixed", Self::StatsMixed),
         ("std::stats::model", Self::StatsModel),
         ("std::stats::multivariate", Self::StatsMultivariate),
         ("std::stats::noncentral", Self::StatsNoncentral),

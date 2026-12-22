@@ -1,0 +1,276 @@
+// A Gaussian linear model with one independent random coefficient per
+// group. A random intercept is the special case with all loadings one.
+use std::stats::*
+use std::stats::dist::*
+use std::stats::estimates::*
+use std::stats::fitting::*
+use std::stats::frame::*
+use std::stats::group::*
+use std::stats::matrix::{*, inner}
+use std::stats::metrics::*
+use std::stats::model::{
+    *, blank_system, scaled_design, solve_system, transposed_solve, restore_coefficients,
+    standard_errors, predict_row, design_row
+}
+use std::stats::multivariate::*
+use std::stats::numeric::*
+use std::stats::prediction::*
+use std::stats::report::{*, confidence_tail}
+
+my empty: list (list float) = []
+
+// Split [X y] into components parallel and perpendicular to the random
+// column of each group. The perpendicular part is independent of lambda.
+// Carry y as a QR column to retain its residual norm in the last pivot.
+my prepare(rows: list (list float), y: list float, groups: list str, loadings: list float) =
+    my n = same_length y rows
+    my ng = same_length groups y
+    my nz = same_length y loadings
+    my (x,origin,scale) = scaled_design 0.0 rows
+    my p = builtin::length scale
+    if n-p < 2: builtin::abort "stats: need two residual degrees of freedom"
+    check_values y
+    check_values loadings
+    my unit = positive: maximum: loadings.map magnitude
+    my z = loadings.map: \v -> v/unit
+    my labels = group_indices groups
+    my k = builtin::length labels.levels
+    if k < 2 or k == n: builtin::abort "stats: need multiple groups with replication"
+    my base = y[0]
+    my $within = empty
+    my $means = empty
+    my $sizes: list float = []
+    for ids in labels.indices:
+        my weights = gather ids z
+        my s = positive: inner weights weights
+        my add out i = out+[x[i]+[y[i]-base]]
+        my block = ids.fold empty add
+        my slope column = inner(weights,column)/s
+        my slopes = (transpose block).map slope
+        my subtract out i =
+            my residual a j = a+[block[i][j]-weights[i]*slopes[j]]
+            out+[(0..p).fold [] residual + [0.0]]
+        &within = (0..<builtin::length ids).fold $within subtract
+        &means = $means+[slopes]
+        &sizes = $sizes+[s]
+    my initial = qr_update (blank_system (p+1)) $within
+    {n:n, p:p, k:k, unit:unit, initial:initial, means:$means, sizes:$sizes,
+     origin:origin, scale:scale, base:base, levels:labels.levels}
+
+// lambda is the variance ratio in scaled loading units. The covariance
+// of each block is I + lambda*z*z'. Its nonunit eigenvalue is 1+lambda*s.
+my profile restricted data (lambda: float) =
+    my p = data.p
+    my k = data.k
+    my df = if restricted: data.n-p else: data.n
+    my weight s = s/(1.0+lambda*s)
+    my weights = data.sizes.map weight
+    my parallel out i =
+        my w = root weights[i]
+        out+[(data.means[i].map (\x -> w*x))+[0.0]]
+    my system = qr_update data.initial ((0..<k).fold empty parallel)
+    my take out i =
+        my row = (0..p).fold []: \a j -> a+[system[i][j]]
+        out+[row]
+    my r = (0..<p).fold empty take
+    my beta = solve_system r
+    my variance = positive: square(system[p][p])/df
+    my logdet = sum: data.sizes.map: \s -> log1p(lambda*s)
+    my correction a j = a+2.0*(ln(r[j][j])+ln(data.scale[j]))
+    my det = if restricted: (0..<p).fold logdet correction else: logdet
+    my ll = -0.5*(df*(2.8378770664093453+ln variance)+det)
+    // Differentiate the profiled negative log likelihood. With REML,
+    // subtract the derivative of log |X' V^-1 X| as well.
+    my contribution (scores,random,errors,trace) i =
+        my row = data.means[i]
+        my w = weights[i]
+        my fitted = (0..<p).fold 0.0: \s j -> s+row[j]*beta[j]
+        my residual = row[p]-fitted
+        my h =
+            if restricted:
+                my u = transposed_solve r: \j -> row[j]
+                w*inner u u
+            else: 0.0
+        my score = w*(1.0-h-w*square(residual)/variance)
+        my b = lambda*w*residual/data.unit
+        my se = root(variance*lambda/(1.0+lambda*data.sizes[i]))/data.unit
+        (scores+[score],random+[b],errors+[se],trace+w*(1.0-h))
+    my (scores,random,errors,trace) = (0..<k).fold ([],[],[],0.0) contribution
+    if restricted and lambda == 0.0 and not (trace > 1.0e-12*sum weights):
+        builtin::abort "stats: fixed effects absorb all random coefficients"
+    my score = sum scores
+    if not (finite score and finite ll): builtin::abort "stats: invalid mixed model profile"
+    {loglik:ll, score:score, lambda:lambda, beta:beta, r:r,
+     sigma:root variance, random:random, errors:errors}
+
+my stationary evaluate (lower: float) (upper: float) =
+    my $lo = lower
+    my $hi = upper
+    for _ in 0..<46:
+        my mid = $lo+0.5*($hi-$lo)
+        if mid == $lo or mid == $hi: last
+        if (evaluate mid).score < 0.0: &lo = mid
+        else: &hi = mid
+    evaluate: $lo+0.5*($hi-$lo)
+
+// Include the exact zero-variance boundary. Scan for separate stationary
+// points rather than assuming a unimodal profile on unbalanced data.
+my optimize_profile restricted data =
+    my evaluate t = profile restricted data t
+    my boundary = evaluate 0.0
+    my $best = boundary
+    my $previous = boundary
+    my $ratio = 0.25/maximum(data.sizes)
+    for _ in 0..<24:
+        my current = evaluate $ratio
+        if $previous.score < 0.0 and not (current.score < 0.0):
+            my candidate = stationary evaluate $previous.lambda $ratio
+            if candidate.loglik > $best.loglik: &best = candidate
+        &previous = current
+        &ratio = 4.0*$ratio
+    if $previous.loglik > $best.loglik+1.0e-9:
+        builtin::abort "stats: no finite variance ratio in mixed model search"
+    if magnitude($previous.loglik-boundary.loglik) < 1.0e-10 and $best.lambda == 0.0:
+        builtin::abort "stats: unidentified variance components"
+    $best
+
+pub struct mixed_model {
+    n:int, restricted:bool, intercept_only:bool,
+    coefficients:list float, stderr:list float, r:list (list float),
+    base:float, beta:list float, origin:list float, scale:list float,
+    levels:list str, random:list float, random_stderr:list float,
+    adjustment:list (list float), sigma:float, random_sd:float, log_likelihood:float,
+    observed:list float, population:list float, fitted:list float
+} with:
+    impl Predictor:
+        pub m.predict_one row = predict_row (fixed_part m) row
+    impl CoefficientModel:
+        pub m.coefficient_count = builtin::length m.coefficients
+        pub m.coefficient_value j = m.coefficients[j]
+        pub m.coefficient_error j = m.stderr[j]
+    impl FittedValues:
+        pub m.fitted_count = m.n
+        pub m.observed_value i = m.observed[i]
+        pub m.fitted_value i = m.fitted[i]
+    impl LikelihoodFit:
+        pub m.sample_count = if m.restricted: m.n-(builtin::length m.coefficients) else: m.n
+        pub m.parameter_count = (builtin::length m.coefficients)+2
+        pub m.maximized_loglik = m.log_likelihood
+    pub m.predict rows = predict_rows m rows
+    pub m.predict_groups groups rows = predict_groups groups m rows
+    pub m.predict_random groups loadings rows = predict_random groups loadings m rows
+    pub m.intraclass_correlation = intraclass_correlation m
+    pub m.vcov = mixed_vcov m
+    pub m.mean_interval level rows = population_interval level m rows
+    pub m.group_interval level groups rows = group_interval level groups m rows
+    pub m.random_interval level groups loadings rows = random_interval level groups loadings m rows
+    pub m.summary =
+        {n:m.n, groups:builtin::length m.levels, restricted:m.restricted,
+         coefficients:m.coefficients, stderr:m.stderr, sigma:m.sigma,
+         random_sd:m.random_sd, boundary:m.random_sd == 0.0, log_likelihood:m.log_likelihood}
+
+my fixed_part(m: mixed_model) = {beta:m.beta, origin:m.origin, scale:m.scale, base:m.base}
+my ones xs = xs.map: \_ -> 1.0
+
+my fit_mixed restricted intercept_only groups loadings rows y =
+    my d = prepare rows y groups loadings
+    my fit = optimize_profile restricted d
+    my coef = restore_coefficients fit.beta d.origin d.scale d.base
+    my errors = standard_errors fit.r d.origin d.scale fit.sigma
+    my sd = root(fit.lambda)*fit.sigma/d.unit
+    my linear = {beta:fit.beta, origin:d.origin, scale:d.scale, base:d.base}
+    my population = predict linear rows
+    my codes = label_codes d.levels groups
+    my add a i = a+[population[i]+loadings[i]*fit.random[codes[i]]]
+    my fitted = (0..<d.n).fold [] add
+    my adjust out i =
+        my s = d.sizes[i]
+        my shrink = (fit.lambda*s)/(1.0+fit.lambda*s)/d.unit
+        my append a j = a+[shrink*d.means[i][j]]
+        out+[(0..<d.p).fold [] append]
+    my adjustment = (0..<d.k).fold empty adjust
+    check_values coef
+    check_values errors
+    check_values fit.errors
+    check_values fitted
+    check_values [sd]
+    mixed_model {n:d.n, restricted:restricted, intercept_only:intercept_only,
+        coefficients:coef, stderr:errors, r:fit.r, base:d.base, beta:fit.beta,
+        origin:d.origin, scale:d.scale, levels:d.levels, random:fit.random,
+        random_stderr:fit.errors, adjustment:adjustment, sigma:fit.sigma, random_sd:sd,
+        log_likelihood:fit.loglik, observed:y, population:population, fitted:fitted}
+
+pub random_intercept groups rows y = fit_mixed true true groups (ones y) rows y
+pub random_intercept_ml groups rows y = fit_mixed false true groups (ones y) rows y
+pub random_slope groups loadings rows y = fit_mixed true false groups loadings rows y
+pub random_slope_ml groups loadings rows y = fit_mixed false false groups loadings rows y
+
+my require_intercept(m: mixed_model) =
+    if not m.intercept_only: builtin::abort "stats: random slope needs explicit loadings"
+
+pub intraclass_correlation(m: mixed_model) =
+    require_intercept m
+    if m.random_sd > m.sigma: 1.0/(1.0+square(m.sigma/m.random_sd))
+    else:
+        my ratio = square(m.random_sd/m.sigma)
+        ratio/(1.0+ratio)
+
+pub mixed_vcov(m: mixed_model) =
+    vcov {coefficients:m.coefficients, origin:m.origin, scale:m.scale, r:m.r, sigma:m.sigma}
+
+// New groups have conditional mean zero and full random-effect variance.
+pub predict_groups groups m rows =
+    require_intercept m
+    predict_random groups (ones groups) m rows
+
+pub predict_random(groups: list str, loadings: list float, m: mixed_model, rows: list (list float)) =
+    my n = same_length groups rows
+    my count = same_length loadings rows
+    check_values loadings
+    my codes = match_keys m.levels groups
+    my fixed = predict_rows m rows
+    my add out i =
+        my code = codes[i]
+        my b = if code < 0: 0.0 else: m.random[code]
+        out+[fixed[i]+loadings[i]*b]
+    my values = (0..<n).fold [] add
+    check_values values
+    values
+
+// Plug-in Gaussian prediction error. For a known group, adjust both
+// the conditional variance and the contrast on the fixed effects.
+my bounds level (estimates: list float) (errors: list float) =
+    my critical = -qnorm 0 1 (confidence_tail level)
+    my endpoint sign i = estimates[i]+sign*critical*errors[i]
+    my ids = (0..<builtin::length estimates).fold []: \a i -> a+[i]
+    my lo = ids.map: endpoint (-1.0)
+    my hi = ids.map: endpoint 1.0
+    check_values lo
+    check_values hi
+    {estimate:estimates, stderr:errors, lower:lo, upper:hi}
+
+my fixed_variance(m: mixed_model, x: list float) =
+    my u = transposed_solve m.r: \j -> x[j]
+    square(m.sigma)*inner u u
+
+pub population_interval level (m: mixed_model) (rows: list (list float)) =
+    my se row = root: fixed_variance m (design_row m.origin m.scale row)
+    bounds level (predict_rows m rows) (rows.map se)
+
+pub group_interval level groups m rows =
+    require_intercept m
+    random_interval level groups (ones groups) m rows
+
+pub random_interval level (groups: list str) (loadings: list float) (m: mixed_model) (rows: list (list float)) =
+    my values = predict_random groups loadings m rows
+    my codes = match_keys m.levels groups
+    my se i =
+        my row = design_row m.origin m.scale rows[i]
+        my z = loadings[i]
+        my code = codes[i]
+        my correction a j = a+[row[j]-z*m.adjustment[code][j]]
+        my x = if code < 0: row else: (0..<builtin::length row).fold [] correction
+        my sd = if code < 0: m.random_sd else: m.random_stderr[code]
+        root: square(m.sigma)+square(z*sd)+fixed_variance m x
+    my errors = (0..<builtin::length rows).fold []: \a i -> a+[se i]
+    bounds level values errors

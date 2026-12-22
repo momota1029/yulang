@@ -40,6 +40,8 @@ mod gof;
 mod laws;
 #[path = "script_stats/methods.rs"]
 mod methods;
+#[path = "script_stats/mixed.rs"]
+mod mixed;
 #[path = "script_stats/normality.rs"]
 mod normality;
 #[path = "script_stats/power.rs"]

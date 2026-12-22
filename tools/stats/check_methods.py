@@ -668,6 +668,17 @@ my scores = [[6,8,10,8],[5,7,8,11],[6,6,8,8],[9,12,10,9],[7,13,14,13],[4,6,6,11]
 """
     batches.append((setup, checks))
 
+    checks = []
+    compare("x", "random_intercept random_intercept_ml", "g", "y", apply=".summary")
+    compare("x", "random_slope random_slope_ml", "g z", "y", apply=".summary")
+    setup = """
+my g = ["a","a","a","b","b","b","c","c","c","d","d","d"]
+my y = [1,3,3,6,6,9,9,11,12,2,2,5]
+my x = [[0],[1],[2],[0],[1],[2],[0],[1],[2],[0],[1],[2]]
+my z = [1,2,3,1,2,3,1,2,3,1,2,3]
+"""
+    batches.append((setup, checks))
+
     return batches
 
 

@@ -51,6 +51,7 @@ scripts! {
     StatsMethods => "stats/methods.yu",
     StatsMetrics => "stats/metrics.yu",
     StatsMissing => "stats/missing.yu",
+    StatsMixed => "stats/mixed.yu",
     StatsModel => "stats/model.yu",
     StatsMultivariate => "stats/multivariate.yu",
     StatsNoncentral => "stats/noncentral.yu",

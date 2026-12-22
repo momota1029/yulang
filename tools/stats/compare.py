@@ -37,6 +37,7 @@ from check_glm import glm_checks, r_glm, statsmodels_glm
 from check_gof import empirical, ks_grid
 from check_inference import dispersion_and_signs, exact_tests, inference, survival
 from check_laws import additional_grid, additional_laws
+from check_mixed import mixed_models
 from check_models import air_quality, clustering, models, poisson, reports, time_series
 from check_normality import log_gaussian, normality, normality_grid
 from check_power import noncentral, noncentral_grid, planning
@@ -60,7 +61,9 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("--r", action="store_true", help="Also compare with Rscript")
     parser.add_argument(
-        "--r-packages", action="store_true", help="Include R with boot, MASS, nortest and survival"
+        "--r-packages",
+        action="store_true",
+        help="Include R with boot, MASS, nortest, nlme and survival",
     )
     parser.add_argument(
         "--grid",
@@ -83,6 +86,7 @@ def main():
     summaries(suite)
     design_matrices(suite)
     fixed_effects(suite)
+    mixed_models(suite, args.r_packages, args.statsmodels)
     repeated(suite, args.r)
     glm_checks(suite)
     partitions(suite)

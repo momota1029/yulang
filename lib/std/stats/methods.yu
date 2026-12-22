@@ -28,6 +28,7 @@ use std::stats::learners::*
 use std::stats::matrix::*
 use std::stats::metrics::*
 use std::stats::missing::*
+use std::stats::mixed::*
 use std::stats::model::*
 use std::stats::multivariate::*
 use std::stats::normality::*
@@ -773,3 +774,11 @@ pub role AnalysisOfVariance 'data:
     pub data.mauchly_test = mauchly_test data
 
 impl AnalysisOfVariance 'data
+
+pub role MixedRegression 'rows:
+    pub rows.random_intercept groups y = random_intercept groups rows y
+    pub rows.random_intercept_ml groups y = random_intercept_ml groups rows y
+    pub rows.random_slope groups loadings y = random_slope groups loadings rows y
+    pub rows.random_slope_ml groups loadings y = random_slope_ml groups loadings rows y
+
+impl MixedRegression 'rows

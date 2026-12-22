@@ -2897,6 +2897,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Anova.twoConditions
 #print axioms Yulang.Statistics.Anova.epsilonScale
 #print axioms Yulang.Statistics.Anova.degrees
+#print axioms Yulang.Statistics.Mixed.decompose
+#print axioms Yulang.Statistics.Mixed.scatterUpdate
+#print axioms Yulang.Statistics.Mixed.precision
+#print axioms Yulang.Statistics.Mixed.shrink
+#print axioms Yulang.Statistics.Mixed.boundary
+#print axioms Yulang.Statistics.Mixed.prediction
+#print axioms Yulang.Statistics.Mixed.scaleScore
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

@@ -1,0 +1,12 @@
+use std::stats::methods::*
+
+my groups = ["a","a","a","b","b","b","c","c","c","d","d","d"]
+my y = [1,3,3,6,6,9,9,11,12,2,2,5]
+my x = [[0],[1],[2],[0],[1],[2],[0],[1],[2],[0],[1],[2]]
+my fit = x.random_intercept groups y
+say fit.summary
+say (fit.levels, fit.random, fit.intraclass_correlation)
+say: fit.predict [[1],[1]]
+say: fit.group_interval 0.95 ["c","new"] [[1],[1]]
+my ml = x.random_intercept_ml groups y
+say (ml.log_likelihood, ml.aic, ml.bic)
