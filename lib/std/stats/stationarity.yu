@@ -1,0 +1,215 @@
+// Complete equally spaced observations. ADF tests a unit root against
+// stationarity; KPSS takes level or trend stationarity as its null.
+use std::stats::{*, accumulate}
+use std::stats::dist::*
+use std::stats::model::*
+use std::stats::numeric::*
+use std::stats::origin::*
+use std::stats::series::*
+
+my empty: list (list float) = []
+
+// MacKinnon (1994), response surfaces for the Dickey-Fuller tau
+// statistic, N=1. The deterministic regressor counts are 0, 1, 2, 3.
+my tau_probability(d: int, x: float) =
+    my (lo,hi,cutoff,a,b,c,u,v,g1,g2) =
+        if d == 0:
+            (-19.04,x,-1.04,0.6344,1.2378,0.032496,0.4797,0.93557,-0.06999,0.033066)
+        else if d == 1:
+            (-18.83,2.74,-1.61,2.1659,1.4412,0.038269,1.7339,0.93202,-0.12745,-0.010368)
+        else if d == 2:
+            (-16.18,0.70,-2.89,3.2512,1.6047,0.049588,2.5261,0.61654,-0.37956,-0.060285)
+        else:
+            (-17.17,0.54,-3.21,4.0003,1.6580,0.048288,3.0778,0.49529,-0.41477,-0.059359)
+    if x < lo: 0.0
+    else if x > hi: 1.0
+    else:
+        my upper = u+x*(v+x*(g1+x*g2))
+        my lower = a+x*(b+x*c)
+        pnorm 0 1 (if x > cutoff: upper else: lower)
+
+// MacKinnon (2010), Tables 2-4, N=1. Inverse sample size uses the
+// number of observations retained by the final difference regression.
+my tau_limits(d: int, n: int) =
+    my q = 1.0/n
+    my at a b c e = a + q * (b + q * (c + q * e))
+    if d == 0:
+        [at (-2.56574) (-2.2358) (-3.627) 0.0,
+         at (-1.94100) (-0.2686) (-3.365) 31.223,
+         at (-1.61682) 0.2656 (-2.714) 25.364]
+    else if d == 1:
+        [at (-3.43035) (-6.5393) (-16.786) (-79.433),
+         at (-2.86154) (-2.8903) (-4.234) (-40.040),
+         at (-2.56677) (-1.5384) (-2.809) 0.0]
+    else if d == 2:
+        [at (-3.95877) (-9.0531) (-28.428) (-134.155),
+         at (-3.41049) (-4.3904) (-9.036) (-45.374),
+         at (-3.12705) (-2.5856) (-3.925) (-22.380)]
+    else:
+        [at (-4.37113) (-11.5882) (-35.819) (-334.047),
+         at (-3.83239) (-5.9057) (-12.490) (-118.284),
+         at (-3.55326) (-3.6596) (-5.293) (-63.559)]
+
+my prepare(d: int, limit: int, xs: list float) =
+    my n = builtin::length xs
+    if limit < 0 or not (n > 2*limit+d+2): builtin::abort "stats: invalid ADF lag or too few observations"
+    check_values xs
+    if maximum xs == minimum xs: builtin::abort "stats: constant ADF sample"
+    my values0 = if d == 0: xs else: center xs
+    my scale = positive: maximum: values0.map magnitude
+    my values = values0.map: \v -> v/scale
+    my changes = (diff 1 xs).map: \v -> v/scale
+    {n:n, scale:scale, values:values, changes:changes}
+
+my adf_regression(d: int, lag: int, start: int, data) =
+    my n = data.n
+    my x = data.values
+    my dx = data.changes
+    my add (rows,response) t =
+        my past = (1..lag).fold [x[t]]: \a j -> a+[dx[t-j]]
+        my i = (1.0+t-start)/(n-start-1)
+        my times = if d < 2: [] else if d == 2: [i] else: [i,i*i]
+        (rows+[past+times],response+[dx[t]])
+    my (rows,response) = (start..<(n-1)).fold (empty,[]) add
+    my (estimate,se,sigma) =
+        if d == 0:
+            my m = lm_origin rows response
+            (m.coefficients[0],m.stderr[0],m.sigma)
+        else:
+            my m = lm rows response
+            (m.coefficients[1],m.stderr[1],m.sigma)
+    my count = n-start-1
+    my p = d+lag+1
+    if not (se > 0.0 and sigma > 1.0e-13*rms(response)):
+        builtin::abort "stats: degenerate ADF regression"
+    my deviance = count*(2.8378770664093453+2.0*(ln(sigma)+ln(data.scale))+ln(1.0*(count-p)/count))
+    {coefficient:estimate, stderr:se, statistic:estimate/se, deviance:deviance, p:p, n:count}
+
+my finish_adf d lag fit criteria common =
+    my tau = fit.statistic
+    my n = fit.n
+    {statistic:tau, p_value:tau_probability d tau, critical:tau_limits d n,
+     lag:lag, n:n, df:n-fit.p, level_coefficient:fit.coefficient, stderr:fit.stderr,
+     comparison_n:common, criteria:criteria}
+
+my fixed_adf d lag xs =
+    my data = prepare d lag xs
+    my fit = adf_regression d lag lag data
+    my none: list float = []
+    finish_adf d lag fit none fit.n
+
+// Select on a common sample. Then restore the observations that the
+// selected, possibly shorter lag order actually permits.
+my select_adf bic d limit xs =
+    my data = prepare d limit xs
+    my n = data.n-limit-1
+    my penalty = if bic: ln(1.0*n) else: 2.0
+    my score out j =
+        my fit = adf_regression d j limit data
+        out+[fit.deviance+penalty*fit.p]
+    my scores = (0..limit).fold [] score
+    my choose k j = if scores[j] < scores[k]: j else: k
+    my lag = (0..limit).fold 0 choose
+    finish_adf d lag (adf_regression d lag lag data) scores n
+
+pub adf_test lag xs = fixed_adf 1 lag xs
+pub adf_trend lag xs = fixed_adf 2 lag xs
+pub adf_quadratic lag xs = fixed_adf 3 lag xs
+pub adf_no_constant lag xs = fixed_adf 0 lag xs
+pub adf_aic limit xs = select_adf false 1 limit xs
+pub adf_bic limit xs = select_adf true 1 limit xs
+pub adf_trend_aic limit xs = select_adf false 2 limit xs
+pub adf_trend_bic limit xs = select_adf true 2 limit xs
+
+// A sum of squared moving sums with zeros at both ends has Bartlett
+// weights: each lag j < width appears in width-j windows.
+my bartlett(lag: int, errors: list float) =
+    my n = builtin::length errors
+    if lag < 0 or not (lag < n): builtin::abort "stats: invalid long-run variance lag"
+    my totals = [0.0]+(cumsum errors)
+    my add a t =
+        my first = if t < lag: 0 else: t-lag
+        my last_index = if t < n: t+1 else: n
+        accumulate a: square(totals[last_index]-totals[first])
+    my (s,c) = (0..<(n+lag)).fold (0.0,0.0) add
+    (s+c)/n/(lag+1)
+
+pub long_run_variance lag xs =
+    my z = center xs
+    my s = maximum: z.map magnitude
+    my scaled = if s == 0.0: z else: z.map (\v -> v/s)
+    my variance = s*bartlett(lag,scaled)*s
+    if not finite variance: builtin::abort "stats: nonfinite long-run variance"
+    variance
+
+my stationary_residuals trend (xs: list float) =
+    my n = builtin::length xs
+    if n < 2 or (trend and n < 3): builtin::abort "stats: too few observations for KPSS"
+    my z = center xs
+    my top = maximum: z.map magnitude
+    if top == 0.0: builtin::abort "stats: constant KPSS sample"
+    my values = z.map: \x -> x/top
+    if not trend: values
+    else:
+        my rows = (0..<n).fold empty: \a i -> a+[[1.0*i]]
+        my errors = (lm rows values).residuals
+        if not (rms errors > 1.0e-13): builtin::abort "stats: deterministic trend without variation"
+        errors
+
+// Largest integer up to limit whose power is no larger than target.
+// Integer comparisons avoid rounding n^(2/9) down at a perfect power.
+my bounded_floor limit power target =
+    my $lo = 0
+    my $hi = limit+1
+    for _ in 0..<limit:
+        if $lo+1 == $hi: last
+        my mid = builtin::int_div($lo+$hi,2)
+        if power mid > target: &hi = mid
+        else: &lo = mid
+    $lo
+
+my bandwidth(errors: list float) =
+    my n = builtin::length errors
+    my ninth i = i*i*i*i*i*i*i*i*i
+    my pilot = bounded_floor (n-1) ninth (n*n)
+    my add (total,weighted) j =
+        my term a i = accumulate a: errors[i]*errors[i-j]
+        my (s,c) = (j..<n).fold (0.0,0.0) term
+        my v = 2.0*(s+c)
+        (total+v,weighted+j*v)
+    my (den,num) = (1..pilot).fold (sum(errors.map square),0.0) add
+    if den == 0.0: builtin::abort "stats: undefined KPSS bandwidth"
+    my target = 1.1447*1.1447*1.1447*n*square(num/den)
+    bounded_floor (n-1) (\i -> 1.0*i*i*i) target
+
+// Table 1 of Kwiatkowski, Phillips, Schmidt and Shin (1992). Report the
+// tabulated endpoint and the whole p-value range outside the table.
+my kpss_result trend lag (errors: list float) =
+    my n = builtin::length errors
+    my variance = positive: bartlett lag errors
+    my statistic = sum((cumsum errors).map square)/n/n/variance
+    my critical = if trend: [0.119,0.146,0.176,0.216] else: [0.347,0.463,0.574,0.739]
+    my ps = [0.10,0.05,0.025,0.01]
+    my c = critical
+    my interpolate i =
+        my a = (statistic-c[i])/(c[i+1]-c[i])
+        ps[i]+a*(ps[i+1]-ps[i])
+    my p =
+        if statistic < c[0]: ps[0]
+        else if statistic < c[1]: interpolate 0
+        else if statistic < c[2]: interpolate 1
+        else if statistic < c[3]: interpolate 2
+        else: ps[3]
+    {statistic:statistic, lag:lag, n:n, critical:critical, p_value:p,
+     p_lower:if statistic > c[3]: 0.0 else: p,
+     p_upper:if statistic < c[0]: 1.0 else: p}
+
+pub kpss_test lag xs = kpss_result false lag: stationary_residuals false xs
+pub kpss_trend lag xs = kpss_result true lag: stationary_residuals true xs
+
+my auto_kpss trend xs =
+    my errors = stationary_residuals trend xs
+    kpss_result trend (bandwidth errors) errors
+
+pub kpss_auto xs = auto_kpss false xs
+pub kpss_trend_auto xs = auto_kpss true xs

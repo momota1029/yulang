@@ -53,6 +53,7 @@ use std::stats::series::*
 use std::stats::sliding::*
 use std::stats::smoothing::*
 use std::stats::splines::*
+use std::stats::stationarity::*
 use std::stats::survival::*
 use std::stats::table::*
 use std::stats::validation::*
@@ -911,3 +912,20 @@ pub role CurveRegression 'data:
     pub data.curve_regression xs y = curve_regression data xs y
 
 impl CurveRegression 'data
+
+pub role StationarityTests 'series:
+    pub series.adf_test lag = adf_test lag series
+    pub series.adf_trend lag = adf_trend lag series
+    pub series.adf_no_constant lag = adf_no_constant lag series
+    pub series.adf_quadratic lag = adf_quadratic lag series
+    pub series.adf_aic limit = adf_aic limit series
+    pub series.adf_bic limit = adf_bic limit series
+    pub series.adf_trend_aic limit = adf_trend_aic limit series
+    pub series.adf_trend_bic limit = adf_trend_bic limit series
+    pub series.long_run_variance lag = long_run_variance lag series
+    pub series.kpss_test lag = kpss_test lag series
+    pub series.kpss_trend lag = kpss_trend lag series
+    pub series.kpss_auto = kpss_auto series
+    pub series.kpss_trend_auto = kpss_trend_auto series
+
+impl StationarityTests 'series

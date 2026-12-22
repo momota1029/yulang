@@ -74,6 +74,8 @@ mod regression;
 mod resampling;
 #[path = "script_stats/splines.rs"]
 mod splines;
+#[path = "script_stats/stationarity.rs"]
+mod stationarity;
 #[path = "script_stats/survival.rs"]
 mod survival;
 #[path = "script_stats/vectors.rs"]

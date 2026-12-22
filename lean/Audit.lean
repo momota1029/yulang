@@ -2975,6 +2975,14 @@ run_cmd do
 #print axioms Yulang.Statistics.Origin.uncenteredTotal
 #print axioms Yulang.Statistics.Origin.noise
 #print axioms Yulang.Statistics.Origin.degrees
+#print axioms Yulang.Statistics.Stationarity.adfEquation
+#print axioms Yulang.Statistics.Stationarity.lagAvailable
+#print axioms Yulang.Statistics.Stationarity.sameRange
+#print axioms Yulang.Statistics.Stationarity.windowOverlap
+#print axioms Yulang.Statistics.Stationarity.windowStep
+#print axioms Yulang.Statistics.Stationarity.varianceScaling
+#print axioms Yulang.Statistics.Stationarity.trendShift
+#print axioms Yulang.Statistics.Stationarity.interpolateEnd
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

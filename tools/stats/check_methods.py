@@ -834,6 +834,16 @@ my w = [3,1,4,2,2]
 """
     batches.append((setup, checks))
 
+    checks = []
+    compare("x", "adf_no_constant adf_test adf_trend adf_quadratic", "1")
+    compare("x", "adf_aic adf_bic adf_trend_aic adf_trend_bic", "3")
+    compare("x", "long_run_variance kpss_test kpss_trend", "2")
+    compare("x", "kpss_auto kpss_trend_auto")
+    setup = """
+my x = [0,4,3,5,4,8,10,1,1,1,0,3,1,4,3,8,2,4,7,9,2,1]
+"""
+    batches.append((setup, checks))
+
     return batches
 
 

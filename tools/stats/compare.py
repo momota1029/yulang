@@ -67,6 +67,7 @@ from check_resampling import (
     sampling_designs,
 )
 from check_splines import column_bases, r_splines
+from check_stationarity import statsmodels_unit_roots, unit_root_checks
 from check_survival import concordance_pairs, right_censoring
 from check_vectors import vector_draws, vector_laws
 from check_windows import scales, smoothing, windows
@@ -114,6 +115,7 @@ def main():
     distribution_graphics(suite)
     column_bases(suite)
     regression_origin(suite)
+    unit_root_checks(suite)
     if args.r:
         r_bandwidth(suite)
         r_splines(suite)
@@ -174,6 +176,7 @@ def main():
         statsmodels_profiled_counts(suite)
         statsmodels_treatment(suite)
         statsmodels_anova(suite)
+        statsmodels_unit_roots(suite)
         hotelling(suite)
     diagnostics(suite, args.r, args.statsmodels)
     reports(suite, args.r)

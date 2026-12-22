@@ -93,6 +93,7 @@ say (x.stream_summary.mean, x.observations.median)
 - [YuMark の統計図と PDF 原稿](../yumark_statistics/README.md) ― `std::mark::stats`
 - [直交多項式、スプラインと傾きの区間](splines.md) ― `splines`
 - [切片なしの最小二乗法と重み付き推定](origin.md) ― `origin`
+- [単位根と定常性の検定](stationarity.md) ― `stationarity`
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
@@ -174,6 +175,7 @@ target/release/yulang run examples/stats/iv.yu
 target/release/yulang run examples/stats/plot_data.yu
 target/release/yulang run examples/stats/splines.yu
 target/release/yulang run examples/stats/origin.yu
+target/release/yulang run examples/stats/stationarity.yu
 target/release/yulang run examples/stats/regression.yu
 target/release/yulang run examples/stats/prediction.yu
 target/release/yulang run examples/stats/classification.yu
@@ -220,6 +222,7 @@ target/release/yulang run examples/stats/fit.yu
 | [分布の描画に使う値](plot_data.yu) | 階級、密度、経験分布、ひげと外れ値、参照線 |
 | [曲線回帰](splines.yu) | 学習した節点を再利用して平均応答と傾きの区間を計算する |
 | [原点を通る校正直線](origin.yu) | 相対精度を指定して校正し、平均応答と新しい観測の区間を比べる |
+| [時系列の定常性](stationarity.yu) | ラグを選択して ADF 検定と KPSS 検定を比較する |
 | [回帰の診断と選択](regression.yu) | Cook 距離を調べ、Ridge の罰則係数を分割評価で選ぶ |
 | [予測モデルの比較](prediction.yu) | 標準化とリッジ回帰を分割ごとに学習し、予測区間と列の重要度を調べる |
 | [分類としきい値](classification.yu) | ガウス・ナイーブベイズと k 近傍法を使い、二値の ROC 曲線から面積を計算する |

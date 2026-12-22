@@ -1,0 +1,13 @@
+// Compare the two null hypotheses. Always keep the sampling order.
+use std::stats::methods::*
+
+my level = [0,4,3,5,4,8,10,1,1,1,0,3,1,4,3,8,2,4,7,9,2,1]
+my selection = level.adf_bic 4
+say (selection.comparison_n, selection.criteria)
+say (selection.lag, selection.n, selection.statistic, selection.p_value)
+say selection.critical
+my stationarity = level.kpss_auto
+say (stationarity.lag, stationarity.statistic)
+say (stationarity.p_lower, stationarity.p_upper)
+say: level.long_run_variance 2
+say: (level.diff 1).adf_test 1
