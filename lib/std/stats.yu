@@ -1,5 +1,6 @@
 // Column summaries. Data comes last for xs | quantile 0.9 and similar uses.
 use std::stats::numeric::*
+use std::stats::weights::{*, exact_weighted_mean, exact_weighted_pvariance}
 use std::stats::order::{
     *, order, sorted, quantile, quantiles, median, iqr, mad,
     ecdf, rank, frequencies, modes, histogram
@@ -162,13 +163,22 @@ pub rms(xs: list float) =
         my squares = xs.map: \x -> square: x/s
         s*root(mean squares)
 
-our normalized_weights(ws: list float) =
+my weight_precision = 1.4901161193847656e-8
+
+// A spread of more than 26 bits in the positive masses can cost half
+// the significand before centering. Check the original masses so a
+// weight that rounded to zero during division is still distinguishable.
+my weight_scale(ws: list float) =
+    my $least = 0.0
     for w in ws:
         if w < 0.0: builtin::abort "stats: negative weight"
+        if w > 0.0 and ($least == 0.0 or w < $least): &least = w
     my scale = positive: maximum ws
     my ratios = ws.map: \w -> w/scale
     my total = sum ratios
-    ratios.map: \w -> w/total
+    {values:ratios.map(\w -> w/total), wide:$least/scale < weight_precision}
+
+our normalized_weights(ws: list float) = (weight_scale ws).values
 
 my products(xs: list float, ys: list float) =
     my n = same_length xs ys
@@ -176,23 +186,39 @@ my products(xs: list float, ys: list float) =
     my (s,c) = (0..<n).fold (0.0,0.0) step
     s+c
 
-pub weighted_mean ws xs =
+pub weighted_mean(ws: list float, xs: list float) =
+    my n = same_length ws xs
     check_values xs
-    products(normalized_weights ws, xs)
+    my info = weight_scale ws
+    if info.wide: exact_weighted_mean ws xs
+    else:
+        my peak m i =
+            if ws[i] > 0.0 and magnitude xs[i] > m: magnitude xs[i] else: m
+        my scale = (0..<n).fold 0.0 peak
+        my result = products info.values xs
+        // Products on the subnormal grid and near cancellation lose
+        // digits before compensated summation can retain them.
+        if scale > 0.0 and (not finite result or scale < 2.2250738585072014e-308 or
+            magnitude result < scale*weight_precision):
+            exact_weighted_mean ws xs
+        else: result
 
 pub weighted_pvariance ws xs =
     my n = same_length ws xs
     check_values xs
-    my weights = normalized_weights ws
-    // Even centering and scaling must ignore zero-weight outliers.
-    my add (mass,values) i =
-        if weights[i] == 0.0: (mass,values)
-        else: (mass+[weights[i]],values+[xs[i]])
-    my (w,values) = (0..<n).fold ([],[]) add
-    my (zs,scale,_) = scaled values
-    my m = products w zs
-    my v = products w: zs.map: \z -> square: z-m
-    scale*(scale*v)
+    my info = weight_scale ws
+    if info.wide: exact_weighted_pvariance ws xs
+    else:
+        my weights = info.values
+        // Even centering and scaling must ignore zero-weight outliers.
+        my add (mass,values) i =
+            if weights[i] == 0.0: (mass,values)
+            else: (mass+[weights[i]],values+[xs[i]])
+        my (w,values) = (0..<n).fold ([],[]) add
+        my (zs,scale,_) = scaled values
+        my m = products w zs
+        my v = products w: zs.map: \z -> square: z-m
+        scale*(scale*v)
 
 pub trimmed_mean(p: float, xs: list float) =
     if not finite p or p < 0.0 or not (p < 0.5): builtin::abort "stats: trim outside [0,0.5)"

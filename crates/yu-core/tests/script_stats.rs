@@ -104,6 +104,8 @@ mod stationarity;
 mod survival;
 #[path = "script_stats/vectors.rs"]
 mod vectors;
+#[path = "script_stats/weights.rs"]
+mod weights;
 #[path = "script_stats/windows.rs"]
 mod windows;
 

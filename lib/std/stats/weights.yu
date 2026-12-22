@@ -1,0 +1,91 @@
+// Sum exact products of the input binary64 values before rounding.
+// In particular, a very small mass may still carry a large observation,
+// and a very small covariance may involve cancelling large products.
+use std::stats::numeric::*
+
+// Every finite binary64 is an integral multiple of 2^-1074. First put
+// its leading bit at 1, then extract at most 53 significant bits.
+my p256 = (0..<8).fold 2 (\a _ -> a*a)
+my p512 = p256*p256
+my unit = p512*p512*(0..<50).fold 1 (\a _ -> 2*a)
+// The repeated 512 step covers negative exponents down to -1074.
+my shifts =
+    my $powers = [2]
+    for i in 0..<9: &powers = [$powers[0]*$powers[0]]+$powers
+    [p512]+$powers
+
+my units(x: float) =
+    if x == 0.0: 0
+    else:
+        my $m = magnitude x
+        my $s = unit
+        if $m < 1.0:
+            for p in shifts:
+                if $m*p < 2.0:
+                    &m = $m*p
+                    &s = builtin::int_div $s p
+        else:
+            for p in shifts:
+                if not ($m < p):
+                    &m = $m/p
+                    &s = $s*p
+        my $v = 0
+        my $d = 1
+        for _ in 0..<53:
+            if $m == 0.0: last
+            my bit = if $m < 1.0: 0 else: 1
+            &v = $v*2+bit
+            &d = $d*2
+            &m = ($m-bit)*2.0
+        my z = $v*builtin::int_div($s*2,$d)
+        if x < 0.0: -z else: z
+
+my ratio(x: int, y: int): float = x/y
+
+my int_sum(xs: list int) = xs.fold 0: \a x -> a+x
+
+my int_dot(xs: list int, ys: list int) =
+    my n = same_length xs ys
+    (0..<n).fold 0: \a i -> a+xs[i]*ys[i]
+
+my mass(weights: list float) =
+    check_values weights
+    for w in weights:
+        if w < 0.0: builtin::abort "stats: negative weight"
+    my ws = weights.map units
+    my total = int_sum ws
+    if total == 0: builtin::abort "stats: expected a positive weight"
+    {values:ws, total:total}
+
+my weighted_column m (xs: list float) =
+    my n = same_length m.values xs
+    check_values xs
+    my $values: list int = []
+    my $weighted: list int = []
+    for i in 0..<n:
+        my w = m.values[i]
+        my x = if w == 0: 0 else: units xs[i]
+        &values = $values+[x]
+        &weighted = $weighted+[w*x]
+    {values:$values, weighted:$weighted, total:int_sum $weighted}
+
+my scatter m x y = m.total*int_dot(x.weighted,y.values)-x.total*y.total
+
+my population m = m.total*m.total
+
+our exact_weighted_mean weights xs =
+    my m = mass weights
+    my n = same_length m.values xs
+    check_values xs
+    my step a i =
+        if m.values[i] == 0: a
+        else: a + m.values[i]*units(xs[i])
+    ratio ((0..<n).fold 0 step) (m.total*unit)
+
+my variance_for m divisor xs =
+    my x = weighted_column m xs
+    ratio (scatter m x x) (divisor*unit*unit)
+
+our exact_weighted_pvariance weights xs =
+    my m = mass weights
+    variance_for m (population m) xs

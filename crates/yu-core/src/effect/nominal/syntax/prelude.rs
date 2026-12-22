@@ -226,6 +226,7 @@ impl ScriptModule {
         ("std::stats::table", Self::StatsTable),
         ("std::stats::validation", Self::StatsValidation),
         ("std::stats::vectors", Self::StatsVectors),
+        ("std::stats::weights", Self::StatsWeights),
     ];
     pub fn resolve(path: &str) -> Option<Self> {
         Self::MODULES

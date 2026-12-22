@@ -98,4 +98,5 @@ scripts! {
     StatsTable => "stats/table.yu",
     StatsValidation => "stats/validation.yu",
     StatsVectors => "stats/vectors.yu",
+    StatsWeights => "stats/weights.yu",
 }

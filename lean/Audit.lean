@@ -3088,6 +3088,17 @@ run_cmd do
 #print axioms Yulang.Statistics.Pairs.aligned
 #print axioms Yulang.Statistics.Pairs.hidden
 #print axioms Yulang.Statistics.Pairs.reflect
+#print axioms Yulang.Statistics.Weights.digit
+#print axioms Yulang.Statistics.Weights.shift
+#print axioms Yulang.Statistics.Weights.offDiagonal
+#print axioms Yulang.Statistics.Weights.unitMass
+#print axioms Yulang.Statistics.Weights.centered
+#print axioms Yulang.Statistics.Weights.grid
+#print axioms Yulang.Statistics.Weights.location
+#print axioms Yulang.Statistics.Weights.repetition
+#print axioms Yulang.Statistics.Weights.frequency
+#print axioms Yulang.Statistics.Weights.zeroMass
+#print axioms Yulang.Statistics.Weights.squareScale
 #print axioms Yulang.Statistics.Categorical.cutCounts
 #print axioms Yulang.Statistics.Categorical.cutTail
 #print axioms Yulang.Statistics.Categorical.rareLast
