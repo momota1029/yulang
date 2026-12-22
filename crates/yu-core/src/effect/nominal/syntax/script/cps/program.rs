@@ -194,6 +194,7 @@ enum Src {
     Function(u32),
     Operation(u32),
     Constructor(u32),
+    Minimum(Base),
     Small(i32),
     Bit(bool),
     Unit,

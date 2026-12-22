@@ -724,6 +724,30 @@ theorem first_actual (step : β → Argument α → β) (callee : β)
         | _ => step callee (.record [])) first) := by
   cases first <;> rfl
 
+-- A use observes the payload's rank after a branch. Its checked
+-- operator may require a greater rank than either selected payload.
+-- A single floor can cover every checked invocation exactly when
+-- it belongs to the intersection of the following intervals.
+theorem use_width (guaranteed required floor : Nat) (h : guaranteed ≤ required) :
+    ((if guaranteed < required then required else 0) ≤ floor ∧ floor ≤ required) ↔
+      ∀ actual, guaranteed ≤ actual → actual ≤ required → max actual floor = required := by
+  constructor
+  · intro bounds actual lo hi
+    split at bounds <;> omega
+  · intro valid
+    have eq := valid guaranteed (Nat.le_refl _) h
+    split <;> omega
+
+theorem use_width_intersect (a b c d floor : Nat) :
+    (max a c ≤ floor ∧ floor ≤ min b d) ↔
+      ((a ≤ floor ∧ floor ≤ b) ∧ (c ≤ floor ∧ floor ≤ d)) := by
+  omega
+
+-- Widening only the left operand is enough for binary dispatch.
+-- No claim is made about the original unconverted payload's rendering.
+theorem widen_left (x y floor : Nat) :
+    max (max x floor) y = max (max x y) floor := by omega
+
 -- §6.1–3. An entry carries the methods selected at its application
 -- site. A suspended callee keeps its dictionary across rebasing.
 -- Two equal selectors can have different entries in two environments.
@@ -738,6 +762,17 @@ theorem relay_dictionary (caller saved : List (List α)) (row : List α)
     (selected : row[slot]? = some entry) :
     ((caller ++ saved)[caller.length + base]?.bind fun env => env[slot]?) = some entry := by
   rw [resume_dictionary caller saved row base slot bound, selected]
+
+-- A dictionary may instead carry the floor for an operation whose
+-- different invocations have no common admissible floor.
+theorem resume_width (caller saved : List (List Nat)) (row : List Nat)
+    (base slot k g r actual : Nat) (bound : saved[base]? = some row)
+    (selected : row[slot]? = some k) (lo : g ≤ actual) (hi : actual ≤ r)
+    (valid : (if g < r then r else 0) ≤ k ∧ k ≤ r) :
+    (((caller ++ saved)[caller.length + base]?.bind fun env => env[slot]?).map
+      (max actual)) = some r := by
+  rw [relay_dictionary caller saved row base slot k bound selected, Option.map_some]
+  exact congrArg some ((use_width g r k (Nat.le_trans lo hi)).mp valid actual lo hi)
 
 -- A wrapper may pass the already bound dictionary as one of its own
 -- slots. Neither offset depends on the registers of the resumer.

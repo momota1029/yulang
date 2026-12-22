@@ -562,6 +562,9 @@ impl Driver<'_> {
         selected: Option<Base>,
         origin: (&Node, u32),
     ) -> Check<Data> {
+        if let Some(c) = &mut self.cps {
+            c.numeric_use(origin, &l, &r, selected);
+        }
         if op == Infix::Eq
             && let Some(c) = &mut self.cps
         {

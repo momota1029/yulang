@@ -223,9 +223,12 @@ impl Body<'_> {
                         .ok()?;
                     (dst, Word::Width(bound, tag))
                 }
-                Instr::Widen(dst, x, slot) => {
-                    let Word::Width(_, tag) = read(slot)? else {
-                        return None;
+                Instr::Widen(dst, x, source) => {
+                    let tag = match read(source)? {
+                        Word::Minimum(Base::Int) => None,
+                        Word::Minimum(b) => Some(b),
+                        Word::Width(_, tag) => tag,
+                        _ => return None,
                     };
                     let v = read(x)?;
                     let x = match (v, tag) {

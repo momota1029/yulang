@@ -24,6 +24,7 @@ pub(super) enum V {
     Float(u64),
     Bit(bool),
     Width(Union, Option<Base>),
+    Minimum(Base),
     Scalar(Rc<Value>),
     Dense(Rc<dense::Array>),
     Tuple(Rc<Components>, bool),

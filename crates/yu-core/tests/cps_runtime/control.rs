@@ -552,3 +552,75 @@ say (only [2,3])"#,
         diff(&lib, source, None, Some(expected));
     }
 }
+
+#[test]
+fn a_numeric_join_changes_the_operation_but_keeps_the_payload() {
+    check(
+        r#"my w x y =
+    my a = if x < y: x / y else: y
+    (a, a + a, a * 2)
+say: w 4 2
+say: w 1 2
+say: w 4.0 2.0
+say: w 8 3"#,
+        "(2, 4/1, 4/1)\n(1/2, 1/1, 1/1)\n(2.0, 4.0, 4.0)\n(3, 6/1, 6/1)\n",
+    );
+}
+
+#[test]
+fn a_float_join_selects_division_before_the_first_zero_divisor() {
+    check(
+        r#"my x = if 3 > 1: 1 else: 2.0
+say x
+say (x / 0)
+say ((x + 9007199254740992) - 9007199254740992)"#,
+        "1\ninf\n0.0\n",
+    );
+}
+
+#[test]
+fn a_dictionary_bound_does_not_widen_an_independent_integer_use() {
+    check(
+        r#"my w x y =
+    my shift v = v + v * x
+    my p = shift (y + x)
+    my a = if p == x: p else: (x / y) * (p - y)
+    (a, p, x - (p - p))
+say: w 0.0 0.5
+say: w (-1) 9"#,
+        "(0.0, 0.5, 0.0)\n(1/1, 0, -1)\n",
+    );
+}
+
+#[test]
+fn a_numeric_floor_follows_the_call_through_two_wrappers() {
+    check(
+        r#"my f x =
+    my a = if x > 2: 1 else: x
+    (a, a.add(a), a + a * a)
+my g n = f n
+my h n = g n
+say: h 4
+say: h 4.0
+say: h 7"#,
+        "(1, 2, 2)\n(1, 2.0, 2.0)\n(1, 2, 2)\n",
+    );
+}
+
+#[test]
+fn each_resumption_keeps_the_numeric_floor_selected_by_its_caller() {
+    let report = check(
+        r#"act ask:
+    our pick: () -> bool
+my both (x: [ask] _) = catch x:
+    ask::pick(), k -> k true + k false
+my f x =
+    my a = if x > 2: 1 else: x
+    if ask::pick(): a + a else: a * a
+say: both (f 4)
+say: both (f 4.0)
+say: both (f 7)"#,
+        "3\n3.0\n3\n",
+    );
+    assert_eq!(report.resumes, 6);
+}

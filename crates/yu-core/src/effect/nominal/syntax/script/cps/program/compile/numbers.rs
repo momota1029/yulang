@@ -1,5 +1,6 @@
 //! §3.1, §6.3. Dictionary slots are local to the function that owns
 //! a solved demand. Thunks relay a slot just like any other free variable.
+use super::super::super::facts::Promotion;
 use super::*;
 use crate::effect::nominal::syntax::script::rows::arithmetic::{Operand, Site};
 
@@ -87,7 +88,19 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    pub(super) fn operand_width(&mut self, x: Src, pos: u32) -> Src {
+    pub(super) fn operand_width(&mut self, x: Src, site: &Node, pos: u32) -> Check<Src> {
+        // RegisterCalls.widen_left. A solved read may be narrower than
+        // the shared dictionary, or wider than the selected branch.
+        let promotion = match self.facts.numeric_floor(site, pos) {
+            Promotion::Fixed(Base::Int) => return Ok(x),
+            Promotion::Fixed(b) => Some(Src::Minimum(b)),
+            Promotion::Dictionary => Some(self.dictionary_floor(site, pos)?),
+            Promotion::Shared => None,
+        };
+        if let Some(slot) = promotion {
+            let dst = self.top;
+            return Ok(self.produce(dst, Instr::Widen(dst, x, slot)));
+        }
         let Some((level, slot)) = self
             .scopes
             .iter()
@@ -95,11 +108,11 @@ impl Compiler<'_> {
             .rev()
             .find_map(|(level, s)| Some((level, *s.numbers.as_ref()?.operations.get(&pos)?)))
         else {
-            return x;
+            return Ok(x);
         };
         let slot = self.capture(slot, level);
         let dst = self.top;
-        self.produce(dst, Instr::Widen(dst, x, slot))
+        Ok(self.produce(dst, Instr::Widen(dst, x, slot)))
     }
 
     // Closed definitions have no lexical environment. A use site may

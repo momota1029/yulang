@@ -99,6 +99,7 @@ impl Body<'_> {
     pub(super) fn captured(&self, owner: Word, stack: &Stack, slot: usize) -> Option<Word> {
         match owner {
             Word::Unit => match self.up.get(slot)? {
+                V::Minimum(b) => Some(Word::Minimum(*b)),
                 V::Width(bound, tag) => Some(Word::Width(*bound, *tag)),
                 V::Unit => Some(Word::Unit),
                 v => Word::number(v),

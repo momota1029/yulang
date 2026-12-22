@@ -100,6 +100,7 @@ impl Builder<'_> {
                 Some(Name::Value(dst))
             }
             Src::Unit => Some(Name::Empty),
+            Src::Minimum(_) => Some(Name::Width),
             _ => None,
         }
     }

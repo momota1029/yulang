@@ -7,6 +7,7 @@ use super::*;
 pub(super) enum Word {
     Int(i64),
     Width(Union, Option<Base>),
+    Minimum(Base),
     Float(u64),
     Bit(bool),
     Unit,
@@ -20,6 +21,7 @@ impl Word {
     pub(super) fn get(regs: &[Self], base: usize, src: Src) -> Option<Self> {
         Some(match src {
             Src::Local(i) | Src::Take(i) => regs[base + i as usize],
+            Src::Minimum(b) => Self::Minimum(b),
             Src::Small(i) => Self::Int(i.into()),
             Src::Bit(b) => Self::Bit(b),
             Src::Unit => Self::Unit,
@@ -74,6 +76,7 @@ impl Word {
     pub(super) fn expand(self) -> V {
         match self {
             Self::Int(n) => V::Small(n),
+            Self::Minimum(b) => V::Minimum(b),
             Self::Width(bound, tag) => V::Width(bound, tag),
             Self::Float(bits) => V::Float(bits),
             Self::Bit(b) => V::Bit(b),

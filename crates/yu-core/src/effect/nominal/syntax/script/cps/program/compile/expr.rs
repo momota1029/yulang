@@ -222,7 +222,7 @@ impl Compiler<'_> {
                     self.dependency(id);
                     return Ok(self.call(dst, Src::Function(id), &[x, y]));
                 }
-                let x = self.operand_width(x, b.start());
+                let x = self.operand_width(x, site, b.start())?;
                 Ok(self.produce(dst, Instr::Binary(dst, op, x, y)))
             }
             _ => Err(unsupported(site)),

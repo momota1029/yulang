@@ -1,5 +1,5 @@
 //! §6.1–3. Keep one code body and pass a vector of resolved entries
-//! in its environment. A slot can be another already bound function.
+//! and numeric floors in its environment. A slot can be another already bound function.
 //! No runtime type test or global coherence.
 use super::*;
 use rustc_hash::FxHashSet;
@@ -9,6 +9,7 @@ pub(super) struct Dictionaries {
     pub definitions: FxHashMap<Node, u32>,
     pub required: FxHashSet<u32>,
     bindings: FxHashMap<Node, Binding>,
+    floors: FxHashMap<(Node, u32), (u32, u32)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,12 +47,20 @@ fn direct_head(tail: &Node) -> Check<Node> {
 
 // One checked invocation. A target may acquire its own environment
 // when a nested prerequisite has been processed.
-type Row = FxHashMap<Node, (u32, Src)>;
+// An expression can contain more than one binary operation. The
+// offset distinguishes their right operands within the same node.
+type Row = FxHashMap<(Node, Option<u32>), Entry>;
+
+#[derive(Clone, Copy)]
+enum Entry {
+    Function(u32, Src),
+    Minimum(Base),
+}
 
 impl Compiler<'_> {
     pub(super) fn bind_dictionaries(&mut self) -> Check<()> {
         let facts = self.facts;
-        if facts.methods.is_empty() {
+        if facts.methods.is_empty() && facts.floor_calls.is_empty() {
             return Ok(());
         }
         let mut rows = FxHashMap::<usize, Row>::default();
@@ -64,7 +73,23 @@ impl Compiler<'_> {
                     .ok_or_else(|| unsupported(site))?;
                 rows.entry(v)
                     .or_default()
-                    .insert(site.clone(), (id, Src::Function(id)));
+                    .insert((site.clone(), None), Entry::Function(id, Src::Function(id)));
+            }
+        }
+        for demand in &facts.floor_calls {
+            let site = &demand.node;
+            let v = demand.visit.ok_or_else(|| unsupported(site))?;
+            let owner = &facts.visits[v].owner;
+            if !site.ancestors().any(|n| &n == owner) {
+                return Err(unsupported(site));
+            }
+            let old = rows
+                .entry(v)
+                .or_default()
+                .entry((site.clone(), Some(demand.pos)))
+                .or_insert(Entry::Minimum(demand.minimum));
+            if !matches!(old, Entry::Minimum(b) if *b == demand.minimum) {
+                return Err(unsupported(site));
             }
         }
         // A unique use can refer directly to a published closure. Only
@@ -91,20 +116,38 @@ impl Compiler<'_> {
                 .ok_or_else(|| unsupported(&visit.owner))?;
             self.dictionaries.required.insert(id);
             let mut keys = row.keys().cloned().collect::<Vec<_>>();
-            keys.sort_by_key(|n| n.text_range().start());
+            keys.sort_by_key(|(n, pos)| (n.text_range().start(), *pos));
             let layout = layouts.entry(id).or_insert_with(|| keys.clone());
             if *layout != keys {
                 return Err(unsupported(&visit.owner));
             }
             let mut entries = Vec::with_capacity(keys.len());
             for (i, key) in keys.iter().enumerate() {
-                self.dictionaries.bind(key, Binding::Slot(id, i as u32))?;
-                let (target, entry) = row[key];
-                if entry == Src::Function(target) {
-                    unbound.push((key.clone(), target));
+                let (node, pos) = key;
+                let slot = i as u32;
+                match (pos, row[key]) {
+                    (None, Entry::Function(target, entry)) => {
+                        self.dictionaries.bind(node, Binding::Slot(id, slot))?;
+                        if entry == Src::Function(target) {
+                            unbound.push((node.clone(), target));
+                        }
+                        self.edges[id as usize].push(target as usize);
+                        entries.push(entry);
+                    }
+                    (Some(pos), Entry::Minimum(b)) => {
+                        let binding = (id, slot);
+                        let old = self
+                            .dictionaries
+                            .floors
+                            .entry((node.clone(), *pos))
+                            .or_insert(binding);
+                        if *old != binding {
+                            return Err(unsupported(node));
+                        }
+                        entries.push(Src::Minimum(b));
+                    }
+                    _ => return Err(unsupported(node)),
                 }
-                self.edges[id as usize].push(target as usize);
-                entries.push(entry);
             }
             let source = *cache
                 .entry((id, entries))
@@ -129,12 +172,15 @@ impl Compiler<'_> {
                 let old = rows
                     .entry(parent)
                     .or_default()
-                    .entry(head.clone())
-                    .or_insert((id, source));
-                if old.0 != id || !(old.1 == Src::Function(id) || old.1 == source) {
+                    .entry((head.clone(), None))
+                    .or_insert(Entry::Function(id, source));
+                let Entry::Function(target, entry) = old else {
+                    return Err(unsupported(&head));
+                };
+                if *target != id || !(*entry == Src::Function(id) || *entry == source) {
                     return Err(unsupported(&head));
                 }
-                old.1 = source;
+                *entry = source;
             } else {
                 self.dictionaries.bind(&head, Binding::Static(id, source))?;
             }
@@ -148,20 +194,31 @@ impl Compiler<'_> {
         Ok(())
     }
 
+    fn dictionary_slot(&mut self, site: &Node, id: u32, slot: u32) -> Check<Src> {
+        let level = self
+            .scopes
+            .iter()
+            .rposition(|s| s.function == Some(id as usize))
+            .ok_or_else(|| unsupported(site))?;
+        Ok(self.capture(Src::Up(slot), level))
+    }
+
+    pub(super) fn dictionary_floor(&mut self, site: &Node, pos: u32) -> Check<Src> {
+        let &(id, slot) = self
+            .dictionaries
+            .floors
+            .get(&(site.clone(), pos))
+            .ok_or_else(|| unsupported(site))?;
+        self.dictionary_slot(site, id, slot)
+    }
+
     pub(super) fn dictionary_entry(&mut self, site: &Node, direct: Option<u32>) -> Check<Src> {
         match self.dictionaries.bindings.get(site) {
             Some(&Binding::Static(id, src)) if direct.is_none_or(|d| d == id) => {
                 self.dependency(id);
                 Ok(src)
             }
-            Some(&Binding::Slot(id, slot)) => {
-                let level = self
-                    .scopes
-                    .iter()
-                    .rposition(|s| s.function == Some(id as usize))
-                    .ok_or_else(|| unsupported(site))?;
-                Ok(self.capture(Src::Up(slot), level))
-            }
+            Some(&Binding::Slot(id, slot)) => self.dictionary_slot(site, id, slot),
             _ => Err(unsupported(site)),
         }
     }

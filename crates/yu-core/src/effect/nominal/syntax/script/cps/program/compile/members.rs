@@ -320,7 +320,7 @@ impl Compiler<'_> {
             }
             Some(Selection::RunReference) => self.reference_run()?,
             Some(Selection::Arithmetic(op)) => {
-                x = self.operand_width(x, site.text_range().start().into());
+                x = self.operand_width(x, site, site.text_range().start().into())?;
                 if let Some(id) = self.operator(site, site.text_range().start().into())? {
                     id
                 } else if let Some(&entry) = self.members.arithmetic.get(op) {

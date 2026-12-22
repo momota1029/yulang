@@ -168,6 +168,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             Src::Operation(key) => V::Operation(key),
             Src::Constructor(key) => V::Constructor(key),
             Src::Small(i) => V::Small(i.into()),
+            Src::Minimum(b) => V::Minimum(b),
             Src::Bit(b) => V::Bit(b),
             Src::Unit => V::Unit,
         })
@@ -496,9 +497,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     self.write(dst, v);
                 }
                 Width(dst, id) => self.write(dst, self.width(&self.p.widths[id as usize])?),
-                Widen(dst, x, slot) => {
-                    let V::Width(_, tag) = self.read(slot)? else {
-                        return Err(Invalid);
+                Widen(dst, x, source) => {
+                    let tag = match self.read(source)? {
+                        V::Minimum(Base::Int) => None,
+                        V::Minimum(b) => Some(b),
+                        V::Width(_, tag) => tag,
+                        _ => return Err(Invalid),
                     };
                     let value = self.read(x)?;
                     let widened = match (tag, &value) {

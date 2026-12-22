@@ -312,7 +312,10 @@ impl<'a> Compiler<'a> {
                         if let Some(&mask) = self.facts.erased.get(&def.body) {
                             self.p.functions[id as usize].erased = mask;
                         }
-                        if !self.facts.methods.is_empty() || !self.facts.targets.is_empty() {
+                        if !self.facts.methods.is_empty()
+                            || !self.facts.targets.is_empty()
+                            || !self.facts.floor_calls.is_empty()
+                        {
                             self.dictionaries.definitions.insert(def.body.clone(), id);
                         }
                         items.push(Item::Function(id, def));

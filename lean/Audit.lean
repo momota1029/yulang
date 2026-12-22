@@ -1833,11 +1833,15 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.project_request
 #print axioms Yulang.RegisterCalls.resume_dictionary
 #print axioms Yulang.RegisterCalls.relay_dictionary
+#print axioms Yulang.RegisterCalls.resume_width
 #print axioms Yulang.RegisterCalls.relay_nested_dictionary
 #print axioms Yulang.RegisterCalls.stage_input
 #print axioms Yulang.RegisterCalls.width_raise
 #print axioms Yulang.RegisterCalls.pass_width
 #print axioms Yulang.RegisterCalls.share_width
+#print axioms Yulang.RegisterCalls.use_width
+#print axioms Yulang.RegisterCalls.use_width_intersect
+#print axioms Yulang.RegisterCalls.widen_left
 #print axioms Yulang.RegisterCalls.first_actual
 #print axioms Yulang.ResumerRegisters.Span.meets_iff
 #print axioms Yulang.ResumerRegisters.lookup_cons

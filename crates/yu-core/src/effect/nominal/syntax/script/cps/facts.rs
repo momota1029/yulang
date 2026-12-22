@@ -8,6 +8,9 @@ use crate::{interval::Base, recursive::branch::recognizer::Rule};
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
+mod precision;
+pub(super) use precision::Promotion;
+
 // During checking only. Discard type variables at the phase boundary.
 #[derive(Default)]
 pub(in super::super) struct Capture {
@@ -15,6 +18,7 @@ pub(in super::super) struct Capture {
     formulas: std::cell::RefCell<FxHashMap<Node, std::rc::Rc<[math::Part]>>>,
     pub(in super::super) active: Option<usize>,
     pub(in super::super) target: Option<Node>,
+    uses: precision::Uses,
     columns: Vec<(Node, usize, Container)>,
     pub(in super::super) pins: FxHashMap<usize, Base>,
 }
@@ -75,6 +79,8 @@ pub(in super::super) struct Facts {
     pub(super) equal_tags: FxHashMap<String, Node>,
     pub(super) error_values: FxHashMap<Node, ErrorValue>,
     pub(super) lifts: FxHashMap<Node, Vec<(String, String)>>,
+    pub(super) floor_calls: Vec<precision::FloorUse>,
+    floors: FxHashMap<(Node, u32), precision::Limits>,
     pub(super) numeric: FxHashMap<Node, Vec<super::super::rows::arithmetic::Demand>>,
     pub(super) float_cells: FxHashMap<Node, bool>,
     pub(super) assignments: FxHashMap<Node, Result<Option<Base>, ()>>,
@@ -495,6 +501,7 @@ impl Capture {
         mut self,
         mask: impl Fn(usize) -> Option<crate::recursive::branch::Union>,
     ) -> Facts {
+        self.uses.resolve(&mask, &mut self.facts);
         for (site, id, kind) in self.columns {
             // A dense kernel needs one common domain. A general list
             // keeps its per-element tags until its parameter is fixed.
