@@ -612,6 +612,24 @@ my flags = [true,false,true,true,false]
 """
     batches.append((setup, checks))
 
+    checks = []
+    compare("g", "encode_factor", '["A","B","C"] (sum_contrasts 3)')
+    compare("[0,1,2]", "contrast_rows", "(helmert_contrasts 3)")
+    compare("rows", "bind_features interaction_block cross_features", "", "z")
+    compare("model", "as_estimates", apply=".estimates")
+    compare("model", "as_fitted", "", "y", apply=".fitted_pairs")
+    compare("b", "estimates")
+    compare("b", "wald_table", "0.95")
+    compare("b", "student_table", "0.95 4")
+    compare("v", "fitted_pairs")
+    setup = """
+my z = g.encode_factor ["A","B","C"] (sum_contrasts 3)
+my model = rows.lm y
+my b = model.as_estimates
+my v = model.as_fitted y
+"""
+    batches.append((DATA + setup, checks))
+
     return batches
 
 

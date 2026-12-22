@@ -18,6 +18,7 @@ from check_concentrated import concentrated_quantiles, integrated
 from check_count_fitting import count_fits, precise_count_fits, r_count_fits
 from check_covariance import correlations, hotelling, shrinkage
 from check_cox import cox_lung, cox_r, matrices, phreg
+from check_design import design_matrices, r_design
 from check_discriminant import discriminants, mass_iris, regularized_discriminants
 from check_distributions import (
     boundaries,
@@ -78,6 +79,7 @@ def main():
         args.r = True
     suite = Suite(args.binary.resolve())
     summaries(suite)
+    design_matrices(suite)
     partitions(suite)
     conformal(suite)
     if args.sklearn:
@@ -142,6 +144,7 @@ def main():
     time_series(suite, args.r, args.statsmodels)
     scales(suite)
     if args.r:
+        r_design(suite)
         air_quality(suite)
         smoothing(suite)
     if args.r_packages:

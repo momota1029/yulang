@@ -258,6 +258,7 @@ import Yulang.StatisticsSpecial
 import Yulang.StatisticsConcentrated
 import Yulang.StatisticsFitting
 import Yulang.StatisticsCountFitting
+import Yulang.StatisticsDesign
 import Yulang.ProfileCluster
 import Yulang.SelectedRows
 import Yulang.StreamingFit

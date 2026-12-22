@@ -20,6 +20,8 @@ mod count_fitting;
 mod covariance;
 #[path = "script_stats/cox.rs"]
 mod cox;
+#[path = "script_stats/design.rs"]
+mod design;
 #[path = "script_stats/discriminant.rs"]
 mod discriminant;
 #[path = "script_stats/effects.rs"]

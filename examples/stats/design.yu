@@ -1,0 +1,15 @@
+// Two slopes. Encode the same contrast even if a level disappears.
+use std::stats::design::*
+use std::stats::methods::*
+
+my x = [[0],[1],[2],[3],[0],[1],[2],[3]]
+my y = [1,2,4,4,2,4,5,9]
+my group = [0,0,0,0,1,1,1,1]
+my coding = treatment_contrasts 0 2
+my rows = x.cross_features (group.contrast_rows coding)
+my fit = rows.lm y
+say: fit.as_estimates.student_table 0.95 (1.0*fit.df)
+say: (fit.as_fitted y).fitted_pairs
+my next_group = [1,1]
+my future = [[4],[5]].cross_features (next_group.contrast_rows coding)
+say: fit.prediction_interval 0.95 future

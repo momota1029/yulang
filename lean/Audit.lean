@@ -2876,6 +2876,13 @@ run_cmd do
 #print axioms Yulang.Statistics.CountFitting.scaledMass
 #print axioms Yulang.Statistics.CountFitting.excess
 #print axioms Yulang.Statistics.CountFitting.multiplier
+#print axioms Yulang.Statistics.Design.dimensions
+#print axioms Yulang.Statistics.Design.zeroBlock
+#print axioms Yulang.Statistics.Design.identityBlock
+#print axioms Yulang.Statistics.Design.rowwise
+#print axioms Yulang.Statistics.Design.baseline
+#print axioms Yulang.Statistics.Design.other
+#print axioms Yulang.Statistics.Design.slopeDifference
 #print axioms Yulang.ProfileCluster.fixed
 #print axioms Yulang.ProfileCluster.cross
 #print axioms Yulang.ProfileCluster.collect

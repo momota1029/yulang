@@ -79,6 +79,7 @@ say (x.stream_summary.mean, x.observations.median)
 
 - [表の結合・縦横変換・欠損補完・交差検証](preparation.md) ― `frame`、`missing`、`validation`
 - [群内の順位と集計・前処理の合成・PCA の復元](features.md) ― `group`、`features`
+- [対比・交互作用と推定結果](design.md) ― `design`、`estimates`
 - [回帰診断・ロバスト標準誤差・正則化回帰](regression.md) ― `diagnostics`、`regularized`
 - [予測モデルと前処理の合成・区間の校正・変数の重要度](prediction.md) ― `prediction`
 - [分類・近傍回帰・しきい値選択・確率の校正](classification.md) ― `learners`、`classification`、`metrics`
@@ -143,6 +144,7 @@ target/release/yulang run examples/stats/gof.yu
 target/release/yulang run examples/stats/normality.yu
 target/release/yulang run examples/stats/small_samples.yu
 target/release/yulang run examples/stats/methods.yu
+target/release/yulang run examples/stats/design.yu
 target/release/yulang run examples/stats/laws.yu
 target/release/yulang run examples/stats/bayes.yu
 target/release/yulang run examples/stats/preparation.yu
@@ -180,6 +182,7 @@ target/release/yulang run examples/stats/fit.yu
 | [事前分布からの更新](bayes.yu) | 観測を順に加えて、母数の信用区間と新しい観測の予測区間を求める |
 | [店舗別の評価](preparation.yu) | 店舗表を結合し、訓練店舗の価格の中央値で欠損を補って別の店舗を予測する |
 | [群の計算と前処理](features.yu) | 群内の順位を元の行へ戻し、頑健な尺度変換と主成分分析を組み合わせる |
+| [群ごとに傾きを変える](design.yu) | 対比と交互作用を学習時と同じ順に並べて予測区間を出す |
 | [回帰の診断と選択](regression.yu) | Cook 距離を調べ、Ridge の罰則係数を分割評価で選ぶ |
 | [予測モデルの比較](prediction.yu) | 標準化とリッジ回帰を分割ごとに学習し、予測区間と列の重要度を調べる |
 | [分類としきい値](classification.yu) | ガウス・ナイーブベイズと k 近傍法を使い、二値の ROC 曲線から面積を計算する |

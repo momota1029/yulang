@@ -1,0 +1,60 @@
+// Each row in a contrast matrix corresponds to a level. Codes, including
+// the treatment baseline, are zero-based. Leave the intercept to lm.
+use std::stats::*
+use std::stats::group::*
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+
+my empty: list (list float) = []
+
+my contrasts(k: int, entry) =
+    if k < 2: builtin::abort "stats: contrasts need at least two levels"
+    my row i = (1..<k).fold []: \a j -> a+[entry i j]
+    (0..<k).fold empty: \a i -> a+[row i]
+
+pub treatment_contrasts(base: int, k: int) =
+    if base < 0 or not (base < k): builtin::abort "stats: invalid reference level"
+    my cell i j =
+        my level = if j > base: j else: j-1
+        if i == level: 1.0 else: 0.0
+    contrasts k cell
+
+pub sum_contrasts(k: int) =
+    my cell i j = if i == k-1: -1.0 else if i == j-1: 1.0 else: 0.0
+    contrasts k cell
+
+pub helmert_contrasts(k: int) =
+    my cell i j = if i < j: -1.0 else if i == j: 1.0*j else: 0.0
+    contrasts k cell
+
+pub contrast_rows matrix codes =
+    my (_,_) = matrix_dimensions matrix
+    gather codes matrix
+
+pub encode_factor levels matrix labels =
+    my n = same_length levels matrix
+    contrast_rows matrix: label_codes levels labels
+
+pub bind_features left right =
+    combine false true left right
+
+// No within-block products. Vary the left index fastest, so changing
+// the coding of one factor only affects its own block and interactions.
+pub interaction_block left right = combine true false left right
+pub cross_features left right = combine true true left right
+
+my combine(interactions: bool, main: bool, left: list (list float), right: list (list float)) =
+    my (n,p) = matrix_dimensions left
+    my (m,q) = matrix_dimensions right
+    if not (n == m): builtin::abort "stats: different numbers of rows"
+    my row i =
+        my x = left[i]
+        my y = right[i]
+        my start = if main: x+y else: []
+        if not interactions: start
+        else:
+            my extend a v = a+(x.map (\u -> u*v))
+            my values = y.fold start extend
+            check_values values
+            values
+    (0..<n).fold empty: \a i -> a+[row i]

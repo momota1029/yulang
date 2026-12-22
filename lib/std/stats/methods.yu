@@ -8,10 +8,12 @@ use std::stats::cluster::*
 use std::stats::count_fitting::*
 use std::stats::covariance::*
 use std::stats::cox::*
+use std::stats::design::*
 use std::stats::diagnostics::*
 use std::stats::discriminant::*
 use std::stats::distance::*
 use std::stats::effects::*
+use std::stats::estimates::*
 use std::stats::exact::*
 use std::stats::features::*
 use std::stats::fitting::*
@@ -717,3 +719,22 @@ pub role InformationCriteria 'm:
     pub m.aicc = aicc m
 
 impl InformationCriteria 'm
+
+pub role DesignMatrices 'data:
+    pub data.encode_factor levels matrix = encode_factor levels matrix data
+    pub data.contrast_rows matrix = contrast_rows matrix data
+    pub data.bind_features right = bind_features data right
+    pub data.interaction_block right = interaction_block data right
+    pub data.cross_features right = cross_features data right
+
+impl DesignMatrices 'data
+
+pub role ModelReports 'm:
+    pub m.estimates = estimates m
+    pub m.wald_table level = wald_table level m
+    pub m.student_table level df = student_table level df m
+    pub m.fitted_pairs = fitted_pairs m
+    pub m.as_estimates = as_estimates m
+    pub m.as_fitted y = as_fitted m y
+
+impl ModelReports 'm

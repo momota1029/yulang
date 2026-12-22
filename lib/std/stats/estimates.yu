@@ -1,0 +1,69 @@
+// Separate coefficient inference from the observed and fitted responses.
+// Indices are zero-based. Neither capability requires a specific solver.
+use std::stats::*
+use std::stats::cox::*
+use std::stats::dist::*
+use std::stats::metrics::*
+use std::stats::numeric::*
+use std::stats::report::{*, confidence_tail, coefficient_estimates}
+
+pub role CoefficientModel 'm:
+    pub m.coefficient_count: int
+    pub m.coefficient_value: int -> float
+    pub m.coefficient_error: int -> float
+
+pub role FittedValues 'm:
+    pub m.fitted_count: int
+    pub m.observed_value: int -> float
+    pub m.fitted_value: int -> float
+
+pub estimates model =
+    my p = model.coefficient_count
+    if p < 0: builtin::abort "stats: negative coefficient count"
+    my b = (0..<p).fold []: \a i -> a+[model.coefficient_value i]
+    my se = (0..<p).fold []: \a i -> a+[model.coefficient_error i]
+    check_values b
+    check_values se
+    for x in se:
+        if x < 0.0: builtin::abort "stats: negative standard error"
+    {estimate:b, stderr:se}
+
+// Choose the reference distribution explicitly. No implicit residual df.
+pub wald_table level model =
+    my e = estimates model
+    coefficient_estimates e.estimate e.stderr (-qnorm 0 1 (confidence_tail level)) (snorm 0 1)
+
+pub student_table level df model =
+    my e = estimates model
+    my nu = positive df
+    coefficient_estimates e.estimate e.stderr (-qt nu (confidence_tail level)) (st nu)
+
+pub fitted_pairs model =
+    my n = model.fitted_count
+    if n < 1: builtin::abort "stats: empty fitted sample"
+    my y = (0..<n).fold []: \a i -> a+[model.observed_value i]
+    my mu = (0..<n).fold []: \a i -> a+[model.fitted_value i]
+    {observed:y, fitted:mu, residuals:residuals y mu}
+
+pub struct regression_estimates {coefficients:list float, stderr:list float} with:
+    impl CoefficientModel:
+        pub m.coefficient_count = same_length m.coefficients m.stderr
+        pub m.coefficient_value i = m.coefficients[i]
+        pub m.coefficient_error i = m.stderr[i]
+
+pub struct regression_values {observed:list float, fitted:list float} with:
+    impl FittedValues:
+        pub m.fitted_count = same_length m.observed m.fitted
+        pub m.observed_value i = m.observed[i]
+        pub m.fitted_value i = m.fitted[i]
+
+// Views for the anonymous records returned by lm, weighted_lm and others.
+pub as_estimates fit = regression_estimates {coefficients:fit.coefficients, stderr:fit.stderr}
+pub as_fitted fit y = regression_values {observed:y, fitted:fit.fitted}
+
+impl CoefficientModel cox_model:
+    pub m.coefficient_count =
+        if not m.converged: builtin::abort "stats: Cox model has not converged"
+        builtin::length m.coefficients
+    pub m.coefficient_value i = m.coefficients[i]
+    pub m.coefficient_error i = m.stderr[i]
