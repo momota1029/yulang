@@ -227,6 +227,11 @@ impl Renderer<'_> {
                         self.review.insert("unresolved label");
                         self.unresolved.insert(key.to_owned());
                         write!(out, r#"\missing("{command}","{key}")"#).unwrap();
+                        // Punctuation such as (a) belongs to the manuscript,
+                        // not to another argument list of the missing link.
+                        if after.starts_with(['(', ';']) {
+                            out.push(';');
+                        }
                         s = after;
                         continue;
                     }
@@ -259,10 +264,9 @@ impl Renderer<'_> {
             // A dash following inline math cannot start a list. A
             // paragraph opening parenthesis cannot continue a command.
             let after_math = s.len() < text.len() && out.ends_with(" $");
-            let paragraph_start = out.is_empty() || out.ends_with("\n\n");
+            let detached = out.is_empty() || out.ends_with("\n\n") || out.ends_with(';');
             if plain(&simple)
-                || ((after_math || paragraph_start && simple.starts_with('('))
-                    && plain_fragment(&simple))
+                || ((after_math || detached && simple.starts_with('(')) && plain_fragment(&simple))
             {
                 out.push_str(&simple);
             } else {

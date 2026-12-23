@@ -233,7 +233,7 @@ Try \v{c}, \'{abc}, \'{\other}, \iota and \'東京.
 #[test]
 fn unresolved_references_keep_the_key_and_remain_reviewable() {
     let tex = r#"\section{Start}
-See \ref{target}, \pageref{target}, \ref{a-b}, \eqref{a-b}, \pageref{終}.
+See \ref{target}, \pageref{target}, \ref{a-b}(a), \eqref{a-b}, \pageref{終}.
 
 \section{Next}
 \label{target}
@@ -243,6 +243,7 @@ Body.
     let yu = result["source"].as_str().unwrap();
     let map = &result["map"];
     assert!(yu.contains(r"\ref:sec_target;") && yu.contains(r"\page_ref:sec_target;"));
+    assert!(yu.contains(r#"\missing("ref","a-b");(a)"#), "{yu}");
     assert!(yu.contains(r#"\missing("eqref","a-b")"#));
     assert!(yu.contains(r#"\missing("pageref","終")"#));
     assert!(!yu.contains(r"\literal("));
