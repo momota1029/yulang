@@ -1828,6 +1828,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.translated_range
 #print axioms Yulang.RegisterCalls.bounded_loop
 #print axioms Yulang.RegisterCalls.carry_fields
+#print axioms Yulang.RegisterCalls.ordered_scans
 #print axioms Yulang.RegisterCalls.checked_all
 #print axioms Yulang.RegisterCalls.checked_prefix
 #print axioms Yulang.RegisterCalls.fold_rows
