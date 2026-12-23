@@ -103,6 +103,23 @@ impl Workspace {
                 }
                 continue;
             }
+            // In one state the transition is the identity. In the
+            // other it takes a precomputed bit. The absorbing state
+            // therefore survives the rest of a successful block.
+            if carried == 1
+                && code.result() == Kind::Bit
+                && let [(d, Expr::Choose(0, yes, no))] = self.state[..]
+                && d == output
+                && (yes == 0) != (no == 0)
+            {
+                let bits = &self.columns[yes.max(no) as usize][..len];
+                acc[0] = if no == 0 {
+                    bits.iter().fold(acc[0], |a, b| a & b)
+                } else {
+                    bits.iter().fold(acc[0], |a, b| a | b)
+                };
+                continue;
+            }
             // A single last binary operation can consume the whole
             // column without an interpreter dispatch for each element.
             if carried == 1

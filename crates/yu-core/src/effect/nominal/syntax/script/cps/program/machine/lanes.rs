@@ -151,12 +151,12 @@ impl<'a> Axis<'a> {
                 lo.checked_add(i64::try_from(len.checked_sub(1)?).ok()?)?;
                 Some((Self::Range(lo), Kind::Int))
             }
-            Source::Words(xs) | Source::Reals(xs) => Some((
+            Source::Words(xs) | Source::Reals(xs) | Source::Bits(xs) => Some((
                 Self::Values(Cow::Borrowed(xs.get(start..start + len)?)),
-                if matches!(source, Source::Reals(_)) {
-                    Kind::Real
-                } else {
-                    Kind::Int
+                match source {
+                    Source::Reals(_) => Kind::Real,
+                    Source::Bits(_) => Kind::Bit,
+                    _ => Kind::Int,
                 },
             )),
             Source::Flat(..) => {

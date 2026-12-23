@@ -53,7 +53,7 @@ impl Kernel {
         for (i, &result) in plan.code.outputs.iter().enumerate() {
             let output = b.get(result)?;
             let kind = b.kind(output);
-            if seeds.get(i).is_some_and(|&k| k != kind) || kind == Kind::Bit {
+            if seeds.get(i).is_some_and(|&k| k != kind) {
                 return None;
             }
             outputs.push(output);

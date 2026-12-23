@@ -27,7 +27,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
         };
         let mapping = matches!(plan.destination, Destination::Map { .. });
-        if matches!(input, Source::Reals(_)) {
+        if matches!(input, Source::Reals(_) | Source::Bits(_)) {
             return self.numeric_columns(plan.destination, len);
         }
         let mut acc = if mapping {
@@ -170,6 +170,7 @@ pub(super) enum Source<'a> {
     Flat(&'a VecDeque<V>, usize),
     Words(&'a [i64]),
     Reals(&'a [i64]),
+    Bits(&'a [i64]),
     Range(i64),
 }
 
@@ -187,6 +188,7 @@ impl<'a> Source<'a> {
                         let source = match base {
                             Base::Int => Self::Words(xs),
                             Base::Float => Self::Reals(xs),
+                            Base::Bool => Self::Bits(xs),
                             _ => return None,
                         };
                         Some((source, xs.len()))
@@ -214,6 +216,7 @@ impl<'a> Source<'a> {
             Self::Flat(xs, skip) => Word::number(&xs[skip + i]),
             Self::Words(xs) => Some(Word::Int(xs[i])),
             Self::Reals(xs) => Some(Word::Float(xs[i] as u64)),
+            Self::Bits(xs) => Some(Word::Bit(xs[i] != 0)),
             Self::Range(first) => Some(Word::Int(first.checked_add(i64::try_from(i).ok()?)?)),
         }
     }
@@ -221,7 +224,7 @@ impl<'a> Source<'a> {
     fn fill(&self, done: usize, target: &mut [i64]) -> Option<()> {
         match self {
             Self::Words(xs) => target.copy_from_slice(&xs[done..done + target.len()]),
-            Self::Reals(_) => return None,
+            Self::Reals(_) | Self::Bits(_) => return None,
             Self::Flat(xs, skip) => {
                 let from = skip + done;
                 let to = from + target.len();

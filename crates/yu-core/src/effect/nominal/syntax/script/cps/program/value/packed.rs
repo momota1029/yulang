@@ -23,7 +23,8 @@ impl V {
         words: Vec<i64>,
         width: Option<NonZeroUsize>,
     ) -> Self {
-        debug_assert!(matches!(base, Base::Int | Base::Float));
+        debug_assert!(matches!(base, Base::Int | Base::Float | Base::Bool));
+        debug_assert!(base != Base::Bool || words.iter().all(|&x| matches!(x, 0 | 1)));
         let storage = if let Some(w) = width {
             debug_assert!(words.len().is_multiple_of(w.get()));
             Storage::Rows(Rc::new(words), w)
@@ -99,6 +100,7 @@ impl Packed {
         match base {
             Base::Float => Ok(V::Float(x as u64)),
             Base::Int => Ok(V::Small(x)),
+            Base::Bool => Ok(V::Bit(x != 0)),
             _ => Err(Invalid),
         }
     }
