@@ -16,6 +16,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return Err(Invalid);
         };
         let dst = self.base + acc as usize;
+        if self.used > self.depth || self.calls.last().is_some_and(|r| r.root == SCALAR) {
+            return Ok(());
+        }
+        if !MAP && let V::Tuple(fields, false) = &self.regs[dst] {
+            let fields = fields.clone();
+            if let Some(result) = self.carry_fields(fun, sequence, &fields) {
+                self.regs[dst] = result;
+                self.pc = exit;
+            }
+            return Ok(());
+        }
         let mut value = if MAP {
             Word::Unit
         } else if let Some(x) = Word::number(&self.regs[dst]) {
@@ -25,9 +36,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         } else {
             return Ok(());
         };
-        if self.used > self.depth || self.calls.last().is_some_and(|r| r.root == SCALAR) {
-            return Ok(());
-        }
         // An empty loop must never force an uninitialized global.
         let Ok(callee) = self.read(fun) else {
             return Ok(());

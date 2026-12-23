@@ -3,6 +3,8 @@ use smallvec::{SmallVec, smallvec};
 
 use value::V;
 mod callbacks;
+mod fields;
+pub(in super::super) use fields::carry;
 mod returns;
 use returns::Exit;
 
@@ -192,6 +194,11 @@ impl<'a> Builder<'a> {
     fn lower(&mut self, mut pc: usize) -> Option<Plan> {
         for _ in 0..LIMIT {
             let op = *self.p.code.get(pc)?;
+            if let Instr::Build(dst, _) = op
+                && !matches!(self.p.code.get(pc + 1), Some(Instr::Return(Src::Local(i))) if *i == dst)
+            {
+                return None;
+            }
             if self.stack.is_empty()
                 && let Some((_, end)) = self.check
                 && (pc >= end || matches!(op, Instr::Return(_) | Instr::Build(..)))
@@ -275,17 +282,25 @@ impl<'a> Builder<'a> {
                         _ => return None,
                     }
                 }
-                Instr::Width(dst, id) if self.up.is_none() => {
+                Instr::Width(dst, id) => {
                     let rule = &self.p.widths[id as usize];
                     if rule.owner != Src::Local(0) {
-                        return None;
+                        // A curried callback may use its first stage
+                        // as the owner. Require an available operand,
+                        // even though the width itself must stay dead.
+                        self.up?;
+                        self.read(rule.owner)?;
                     }
                     for &x in rule.inputs.slice(self.p) {
                         self.read(x)?;
                     }
                     (dst, Name::Width)
                 }
-                Instr::Widen(dst, x, slot) if matches!(self.read(slot)?, Name::Width) => {
+                // In mixed plans an unused width has no effect. Any
+                // actual demand still needs the general word interpreter.
+                Instr::Widen(dst, x, slot)
+                    if self.up.is_none() && matches!(self.read(slot)?, Name::Width) =>
+                {
                     (dst, Name::Value(self.read(x)?.index()?))
                 }
                 Instr::Closure(dst, id, inputs) if self.p.functions[id as usize].numeric => {
