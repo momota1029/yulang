@@ -3349,6 +3349,10 @@ run_cmd do
 #print axioms Yulang.BiocNeighbors.range_membership
 #print axioms Yulang.BiocNeighbors.hit_subjects
 #print axioms Yulang.BiocNeighbors.mutual_membership
+#print axioms Yulang.BiocNeighbors.linked_symm
+#print axioms Yulang.BiocNeighbors.touched_iff
+#print axioms Yulang.BiocNeighbors.rank_count
+#print axioms Yulang.BiocNeighbors.rank_lower_bound
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

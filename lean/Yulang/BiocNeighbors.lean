@@ -76,4 +76,45 @@ theorem mutual_membership (left : List Nat) (forward reverse : Nat → List Nat)
     (i,j) ∈ reciprocalPairs left forward reverse ↔ i ∈ left ∧ j ∈ forward i ∧ i ∈ reverse j := by
   simp [reciprocalPairs]
 
+-- Undirected union keeps a reciprocal edge once in each orientation.
+def linked (rows : Nat → List Nat) (i j : Nat) : Prop :=
+  j ∈ rows i ∨ i ∈ rows j
+
+theorem linked_symm (rows : Nat → List Nat) (i j : Nat) :
+    linked rows i j ↔ linked rows j i := or_comm
+
+-- A row of the incidence relation includes the point itself at rank
+-- zero. Visit only earlier owners of a common neighbor.
+def touched (vertices : List Nat) (closed : Nat → List Nat) (i : Nat) :=
+  (closed i).flatMap fun x =>
+    vertices.filter fun j => decide (j < i) && decide (x ∈ closed j)
+
+theorem touched_iff (vertices : List Nat) (closed : Nat → List Nat) (i j : Nat) :
+    j ∈ touched vertices closed i ↔
+      j ∈ vertices ∧ j < i ∧ ∃ x, x ∈ closed i ∧ x ∈ closed j := by
+  simp only [touched, List.mem_flatMap, List.mem_filter, Bool.and_eq_true, decide_eq_true_eq]
+  constructor
+  · rintro ⟨x, hi, hj, lt, h⟩
+    exact ⟨hj, lt, x, hi, h⟩
+  · rintro ⟨hj, lt, x, hi, h⟩
+    exact ⟨x, hi, hj, lt, h⟩
+
+-- Accumulate one count and the smallest sum of the two ranks per
+-- unordered pair. The first witness initializes the accumulator.
+def addRank (s : Nat × Nat) (rank : Nat) := (s.1 + 1, min s.2 rank)
+
+theorem rank_count (ranks : List Nat) (s : Nat × Nat) :
+    (ranks.foldl addRank s).1 = s.1 + ranks.length := by
+  induction ranks generalizing s with
+  | nil => simp
+  | cons r rs ih =>
+    simp only [List.foldl_cons, ih, addRank, List.length_cons]
+    omega
+
+theorem rank_lower_bound (ranks : List Nat) (s : Nat × Nat) (b : Nat) :
+    b ≤ (ranks.foldl addRank s).2 ↔ b ≤ s.2 ∧ ∀ r ∈ ranks, b ≤ r := by
+  induction ranks generalizing s with
+  | nil => simp
+  | cons r rs ih => simp [ih, addRank, Nat.le_min, and_assoc]
+
 end Yulang.BiocNeighbors

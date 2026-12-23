@@ -49,6 +49,7 @@ scripts! {
     BiocSeries => "bioc/series.yu",
     BiocMissing => "bioc/missing.yu",
     BiocNeighbors => "bioc/neighbors.yu",
+    BiocGraphs => "bioc/graphs.yu",
     BiocMultiAssay => "bioc/multi_assay.yu",
     BiocSingleCell => "bioc/single_cell.yu",
     PcaFigures => "mark/pcatools.yu",

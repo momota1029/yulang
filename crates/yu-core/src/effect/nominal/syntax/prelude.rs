@@ -174,6 +174,7 @@ impl ScriptModule {
         ("std::bioc::series", Self::BiocSeries),
         ("std::bioc::missing", Self::BiocMissing),
         ("std::bioc::neighbors", Self::BiocNeighbors),
+        ("std::bioc::graphs", Self::BiocGraphs),
         ("std::bioc::multi_assay", Self::BiocMultiAssay),
         ("std::bioc::single_cell", Self::BiocSingleCell),
         ("std::mark::pcatools", Self::PcaFigures),

@@ -95,6 +95,61 @@ say: city.count_query_neighbors 2.0 [[3.0,2.0]]
 [1, 0]
 ```
 
+## 近傍をグラフにする
+
+`std::bioc::graphs` は [bluster](https://bioconductor.org/packages/release/bioc/html/bluster.html)
+の近傍グラフを[圧縮列の隣接行列](sparse.md)で表す。行が出発点、列が到着点である。
+全地点の近傍を一度求めておくと、同じ順位表から重みだけを変えてグラフを作れる。
+
+```yulang
+use std::bioc::neighbors::*
+use std::bioc::graphs::*
+use std::bioc::sparse::*
+
+my x = [[0.0],[1.0],[2.0],[7.0]]
+my ids = (x.find_knn 1).index
+say ids
+say ids.directed_knn_graph.col_nonzeros
+say ids.knn_graph.row_sums
+say: (ids.snn_graph_by snn_number).row_sums
+my strong pair = if pair.count > 1: snn_jaccard pair else: 0.0
+say: (ids.snn_graph_by strong).row_sums
+```
+
+```text
+[[1], [0], [1], [2]]
+[1, 2, 1, 0]
+[1.0, 2.0, 2.0, 1.0]
+[3.0, 3.0, 3.0, 1.0]
+[1.0, 1.0, 0.0, 0.0]
+```
+
+`NeighborGraphs` のメソッドに加え、`snn_graph_by snn_number ids` のように関数でも呼べる。
+
+| R の入口 | 座標または索引から | 全地点の近傍の添字から |
+| --- | --- | --- |
+| `makeKNNGraph`、`neighborsToKNNGraph` の有向グラフ | `x.make_directed_knn_graph k` | `ids.directed_knn_graph` |
+| 同じ関数の無向グラフ | `x.make_knn_graph k` | `ids.knn_graph` |
+| `makeSNNGraph`、`neighborsToSNNGraph` の順位による重み | `x.make_snn_graph k` | `ids.snn_graph` |
+| 同じ関数で重みを指定する場合 | `x.make_snn_graph_by weight k` | `ids.snn_graph_by weight` |
+
+各行には自分自身を含めず、異なる点の添字を近い順に入れる。
+無向の近傍グラフは一方からでも選ばれれば両向きに 1 を入れる。互いに選んでも重みは 1。
+有向・無向ともに半径内の点など行ごとに件数が異なる入力も受け取る。
+
+共有近傍グラフでは全行で同じ件数 k が必要である。自分を順位 0、次を順位 1 として、
+共通点を持つ異なる 2 点の組ごとに `shared_neighbors` を重み関数に渡す。
+その `count` は共通点数、`rank_sum` は共通点の両側の順位の和の最小値である。
+重みの戻り値は有限で非負とし、0 の場合は辺を置かない。
+
+- `snn_rank` は k から `rank_sum` の半分を引き、結果が 0 なら 0.000001 を使う。
+- `snn_number` は `count` をそのまま使う。
+- `snn_jaccard` は `count` を和集合の大きさ `2 * (k + 1) - count` で割る。
+
+各点が誰の近傍かを先に調べ、共通点を持つ組だけをたどる。
+人気の点が多くの行に現れると、出力の辺の数自体が点数の二乗に近づく場合がある。
+[比較器](../../tools/bioc/compare_graphs.py)は bluster のグラフを隣接行列に変換して照合する。
+
 ## 計算量と照合範囲
 
 基準の表は空でない有限な行列を使う。配列、リスト、圧縮列、遅延行列を受け取り、

@@ -20,6 +20,8 @@ mod bioc;
 mod bioc_compact;
 #[path = "script_stats/bioc_exchange.rs"]
 mod bioc_exchange;
+#[path = "script_stats/bioc_graphs.rs"]
+mod bioc_graphs;
 #[path = "script_stats/bioc_missing.rs"]
 mod bioc_missing;
 #[path = "script_stats/bioc_neighbors.rs"]

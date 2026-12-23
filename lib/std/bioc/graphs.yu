@@ -1,0 +1,136 @@
+// bluster-style adjacency matrices. The row is the origin and the
+// column is the destination. No dense n by n workspace is needed.
+use std::bioc::{*, check_index}
+use std::bioc::neighbors::*
+use std::bioc::sparse::*
+use std::stats::numeric::*
+use std::stats::table::{*, push_run, join_runs}
+
+pub role NeighborGraphs 'm:
+    pub m.make_directed_knn_graph k = make_directed_knn_graph k m
+    pub m.make_knn_graph k = make_knn_graph k m
+    pub m.make_snn_graph k = make_snn_graph k m
+    pub m.make_snn_graph_by weight k = make_snn_graph_by weight k m
+    pub m.directed_knn_graph = directed_knn_graph m
+    pub m.knn_graph = knn_graph m
+    pub m.snn_graph = snn_graph m
+    pub m.snn_graph_by weight = snn_graph_by weight m
+impl NeighborGraphs 'm
+
+pub make_directed_knn_graph k data = directed_knn_graph (find_knn k data).index
+pub make_knn_graph k data = knn_graph (find_knn k data).index
+pub make_snn_graph k data = snn_graph (find_knn k data).index
+pub make_snn_graph_by weight k data = snn_graph_by weight (find_knn k data).index
+
+// Each position in a row is a rank, so repeats and self links would
+// change the shared counts. The unweighted graphs also accept radius
+// searches with a variable number of neighboring points.
+my checked rectangular (ids:list (list int)) =
+    my n = builtin::length ids
+    my k = if n == 0: 0 else: builtin::length ids[0]
+    my $seen:array int = [..(0..<n).map: \_ -> -1]
+    my $size = 0
+    for i in 0..<n:
+        my row = ids[i]
+        if rectangular and not (builtin::length row == k):
+            builtin::abort "bioc: SNN graph requires equal neighborhood sizes"
+        for j in row:
+            check_index j n
+            if i == j: builtin::abort "bioc: self in neighbor list"
+            if $seen[j] == i: builtin::abort "bioc: repeated neighbor"
+            &seen[j] = i
+            &size += 1
+    {size:$size,n:n,k:k}
+
+pub directed_knn_graph ids = adjacent true ids
+pub knn_graph ids = adjacent false ids
+
+// BiocNeighbors.linked_symm. A mutual link has unit weight in both
+// directions even though its two endpoints each supplied one edge.
+my adjacent directed (ids:list (list int)) =
+    my shape = checked false ids
+    my total = if directed: shape.size else: 2*shape.size
+    my $rows:array int = [..(0..<total)]
+    my $cols:array int = [..(0..<total)]
+    my $slot = 0
+    for i in 0..<shape.n:
+        for j in ids[i]:
+            &rows[$slot] = i
+            &cols[$slot] = j
+            &slot += 1
+            if not directed:
+                &rows[$slot] = j
+                &cols[$slot] = i
+                &slot += 1
+    my a = sparse_matrix shape.n shape.n $rows $cols ((0..<total).map: \_ -> 1.0)
+    if directed: a
+    else:
+        compressed_matrix {rows:a.rows,cols:a.cols,col_ptr:a.col_ptr,row_index:a.row_index,
+                           values:[..a.values.map: \_ -> 1.0]}
+
+pub struct shared_neighbors {k:int, count:int, rank_sum:int}
+
+pub snn_number (pair:shared_neighbors) = 1.0*pair.count
+pub snn_jaccard (pair:shared_neighbors) = 1.0*pair.count/(2*(pair.k+1)-pair.count)
+pub snn_rank (pair:shared_neighbors) =
+    my value = pair.k-0.5*pair.rank_sum
+    if value > 0.0: value else: 1.0e-6
+
+pub snn_graph ids = snn_graph_by snn_rank ids
+
+// For each point, list the owners who include it and the corresponding
+// ranks. Owners are in increasing order; the point itself has rank 0.
+my invert (closed:array (array int)) n width =
+    my $ptr:array int = [..(0..n).map: \_ -> 0]
+    for row in closed:
+        for j in row: &ptr[j+1] += 1
+    for j in 0..<n: &ptr[j+1] += $ptr[j]
+    my $cursor = $ptr
+    my $owner:array int = [..(0..<$ptr[n])]
+    my $rank:array int = [..(0..<$ptr[n])]
+    for i in 0..<n:
+        for r in 0..<width:
+            my j = closed[i][r]
+            my pos = $cursor[j]
+            &owner[pos] = i
+            &rank[pos] = r
+            &cursor[j] += 1
+    {ptr:$ptr,owner:$owner,rank:$rank}
+
+pub snn_graph_by weight (ids:list (list int)) =
+    my shape = checked true ids
+    my n = shape.n
+    my width = shape.k+1
+    my closed:array (array int) = [..(0..<n).map: \i -> [i,..ids[i]]]
+    my lists = invert closed n width
+    my $count:array int = [..(0..<n).map: \_ -> 0]
+    my $best:array int = [..(0..<n)]
+    my $targets:array int = [..(0..<n)]
+    my $out:list (list sparse_entry) = []
+    for i in 0..<n:
+        my $size = 0
+        for r in 0..<width:
+            my v = closed[i][r]
+            for pos in lists.ptr[v]..<lists.ptr[v+1]:
+                // BiocNeighbors.touched_iff. Visit each unordered
+                // pair only from its later endpoint.
+                my j = lists.owner[pos]
+                if not (j < i): last
+                my cost = r+lists.rank[pos]
+                my first = $count[j] == 0
+                if first:
+                    &targets[$size] = j
+                    &size += 1
+                if first or cost < $best[j]: &best[j] = cost
+                &count[j] += 1
+        // BiocNeighbors.rank_count and rank_lower_bound. Reset only
+        // touched positions and call the weight function once per pair.
+        for t in 0..<$size:
+            my j = $targets[t]
+            my w = weight (shared_neighbors {k:shape.k,count:$count[j],rank_sum:$best[j]})
+            if not finite w or w < 0.0: builtin::abort "bioc: invalid graph weight"
+            if w > 0.0:
+                &out = push_run $out (sparse_entry {row:i,col:j,value:w})
+                &out = push_run $out (sparse_entry {row:j,col:i,value:w})
+            &count[j] = 0
+    from_sparse_entries n n (join_runs $out)

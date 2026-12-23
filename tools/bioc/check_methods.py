@@ -353,6 +353,19 @@ my neighbors = idx.query_knn 2 q
 """, checks
 
     checks = []
+    for call in ["a.make_knn_graph 2", "a.make_directed_knn_graph 1",
+                 "idx.make_snn_graph_by snn_jaccard 2", "idx.make_snn_graph 1",
+                 "ids.knn_graph", "ids.directed_knn_graph", "ids.snn_graph",
+                 "ids.snn_graph_by snn_number"]:
+        check("graphs", call, suffix=".realize")
+    yield "graphs", MATRICES + """
+use std::bioc::graphs::*
+use std::bioc::neighbors::*
+my idx = m.build_index
+my ids = (d.find_knn 1).index
+""", checks
+
+    checks = []
     check("files", "train.fold_file_rows [] row")
     check("files", "train.fold_file_blocks 3 [] block")
     check("files", "keyed.fold_feature_rows 0 [] feature")
