@@ -212,4 +212,25 @@ theorem first_bad_header (seen names : List String) :
     · simpa [encodeNames, firstBadCode, firstBadName, empty, List.idxOf_lt_length_iff, used]
         using ih (seen ++ [x])
 
+-- Every feature writes the same number of equally wide pieces.
+-- The local piece number is converted to a row of the temporary table.
+theorem tile_position (before : List (List A)) (xs : List A) (after : List (List A))
+    (blocks b : Nat) (same : ∀ r ∈ before, r.length = blocks) (h : b < xs.length) :
+    (before ++ xs :: after).flatten[before.length * blocks + b]? = xs[b]? := by
+  have width : before.flatten.length = before.length * blocks := by
+    induction before with
+    | nil => simp
+    | cons r rs ih =>
+      obtain ⟨hr,tail⟩ := List.forall_mem_cons.mp same
+      simp [hr, ih tail, Nat.succ_mul, Nat.add_comm]
+  rw [List.flatten_append, List.getElem?_append_right (by omega), width]
+  simp only [Nat.add_sub_cancel_left, List.flatten_cons, List.getElem?_append_left h]
+
+-- Padding is removed before normalization and before QR. Mapping over
+-- those fragments and concatenating gives the original sample order.
+theorem tile_values (parts : List (List A)) (padding : List A → List A) (f : A → B) :
+    (parts.map (fun p => ((p ++ padding p).take p.length).map f)).flatten =
+      parts.flatten.map f := by
+  simp [List.map_flatten]
+
 end Yulang.BiocFiles

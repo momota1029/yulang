@@ -3226,6 +3226,8 @@ run_cmd do
 #print axioms Yulang.BiocFiles.transpose_pairing
 #print axioms Yulang.BiocFiles.total_by_axis
 #print axioms Yulang.BiocFiles.first_bad_header
+#print axioms Yulang.BiocFiles.tile_position
+#print axioms Yulang.BiocFiles.tile_values
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact
