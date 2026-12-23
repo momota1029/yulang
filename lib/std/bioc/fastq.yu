@@ -1,0 +1,162 @@
+// A record excludes the leading @ and +. Keep both titles verbatim.
+// No encoding guess is made when two quality scales overlap.
+use std::stats::table::{*, push_run, join_runs}
+
+pub struct fastq_record {header:str, sequence:str, plus:str, quality:str} with:
+    pub r.fastq_id = fastq_id r
+    pub r.fastq_phred33 = fastq_phred33 r
+    pub r.fastq_phred64 = fastq_phred64 r
+    pub r.format_fastq = format_fastq r
+
+// Each source supplies a fold over complete lines, including the
+// final fragment. A plain file needs only the existing file provider.
+pub role FastqSource 's:
+    pub s.fold_fastq = \z f -> fold_fastq z f s
+    pub s.fold_fastq_blocks size = \z f -> fold_fastq_blocks size z f s
+    pub s.read_fastq = read_fastq s
+    pub s.print_fastq = print_fastq s
+impl FastqSource 's
+
+pub struct fastq_string {text:str} with:
+    our s.fastq_lines = \z f -> s.text.lines.fold z f
+
+pub struct fastq_path {location:std::text::path::path} with:
+    our s.fastq_lines = \z f -> std::io::file::fold_lines s.location z f
+
+pub struct fastq_archive {location:std::text::path::path,sra:bool} with:
+    our s.fastq_lines = \z f ->
+        my id = if s.sra: std::io::read_stream::sra s.location
+                else: std::io::read_stream::gzip s.location
+        fold_stream id z f
+
+pub fastq_text text = fastq_string {text:text}
+pub fastq_file path = fastq_path {location:path}
+pub gzip_fastq path = fastq_archive {location:path,sra:false}
+pub sra_file path = fastq_archive {location:path,sra:true}
+
+my fold_stream id z f =
+    my read handle = (std::io::read_stream::read handle,handle)
+    my answer = std::io::file::fold_chunk_lines id read z f
+    std::io::read_stream::close id
+    answer
+
+my identifier (title:str) =
+    my (space,before,_) = builtin::str_partition title " "
+    my name = if space: before else: title
+    my (tab,prefix,_) = builtin::str_partition name "\t"
+    if tab: prefix else: name
+
+pub fastq_id (r:fastq_record) = identifier r.header
+
+my scores offset (r:fastq_record) =
+    my bytes = std::text::str::to_bytes r.quality
+    my values:array int = [..(0..<bytes.len).map: \i ->
+        my c = std::text::bytes::index_raw bytes i
+        if c < offset or c > 126: builtin::abort "bioc: invalid FASTQ Phred+%{offset} character"
+        c-offset]
+    values
+
+pub fastq_phred33 r = scores 33 r
+pub fastq_phred64 r = scores 64 r
+
+// Only strip the line terminator. Trimming whitespace would mask a
+// missing score or corrupt the last part of a title.
+my contents (raw:str) =
+    my ending = if raw.ends_with "\r\n": "\r\n" else: "\n"
+    my (found,text,_) = builtin::str_partition raw ending
+    if found: text else: raw
+
+my check_header n (title:str) =
+    if identifier title == "" or title.contains "\r" or title.contains "\n" or title.contains "\r\n" or title.contains "\u{0}":
+        builtin::abort "bioc: invalid FASTQ header at record %{n+1}"
+
+my check_plus n title repeated =
+    if not (repeated == "" or repeated == title or repeated == identifier title):
+        builtin::abort "bioc: mismatched FASTQ + header at record %{n+1}"
+
+my width n quality text =
+    my bytes = std::text::str::to_bytes text
+    if bytes.len == 0: builtin::abort "bioc: empty FASTQ line at record %{n+1}"
+    for i in 0..<bytes.len:
+        my c = std::text::bytes::index_raw bytes i
+        if c < 33 or c > 126:
+            builtin::abort "bioc: invalid FASTQ character at record %{n+1}"
+        if not quality and (c == 64 or c == 43):
+            builtin::abort "bioc: invalid FASTQ sequence at record %{n+1}"
+    bytes.len
+
+my write_record (r:fastq_record) =
+    builtin::str_join ["@"+r.header,r.sequence,"+"+r.plus,r.quality,""] "\n"
+
+pub format_fastq (r:fastq_record) =
+    check_header 0 r.header
+    check_plus 0 r.header r.plus
+    if not (width 0 false r.sequence == width 0 true r.quality):
+        builtin::abort "bioc: FASTQ sequence and quality lengths differ"
+    write_record r
+
+my fresh n state =
+    my empty:list (list str) = []
+    (n,state,"","","",0,empty)
+
+// A + line ends the sequence. After it, only the accumulated number
+// of scores determines the record boundary. A quality line can start
+// with either @ or +. Carry equal-sized runs for long wrapped input.
+my accept f (n,state,title,seq,plus,count,runs) (raw:str) =
+    if raw == "": (n,state,title,seq,plus,count,runs)
+    else:
+        my line = contents raw
+        if title == "":
+            if not (line.starts_with "@"): builtin::abort "bioc: expected FASTQ @ at record %{n+1}"
+            my (_,_,name) = builtin::str_partition line "@"
+            check_header n name
+            (n,state,name,seq,plus,0,runs)
+        else if seq == "":
+            if line.starts_with "+":
+                if count == 0: builtin::abort "bioc: missing FASTQ sequence at record %{n+1}"
+                my (_,_,repeated) = builtin::str_partition line "+"
+                check_plus n title repeated
+                my bases = builtin::str_join (join_runs runs) ""
+                (n,state,title,bases,repeated,count,[])
+            else:
+                my len = width n false line
+                (n,state,title,seq,plus,count+len,push_run runs line)
+        else:
+            my remaining = count-width n true line
+            if remaining < 0: builtin::abort "bioc: too many FASTQ scores at record %{n+1}"
+            if remaining > 0: (n,state,title,seq,plus,remaining,push_run runs line)
+            else:
+                my quality = if builtin::length runs == 0: line else: builtin::str_join (join_runs: push_run runs line) ""
+                my r = fastq_record {header:title,sequence:seq,plus:plus,quality:quality}
+                fresh (n+1) (f state n r)
+
+pub fold_fastq initial f source =
+    my step = accept f
+    my lines:list str = []
+    my start = lines.fold (fresh 0 initial) step
+    my (n,state,title,_,_,_,_) = source.fastq_lines start step
+    if not (title == ""): builtin::abort "bioc: incomplete FASTQ record %{n+1}"
+    state
+
+my records runs =
+    my data:array fastq_record = [..join_runs runs]
+    data
+
+pub read_fastq source =
+    my empty:list (list fastq_record) = []
+    records: fold_fastq empty (\runs i r -> push_run runs r) source
+
+pub parse_fastq text = read_fastq: fastq_text text
+
+pub fold_fastq_blocks (size:int) initial f source =
+    if size < 1: builtin::abort "bioc: nonpositive FASTQ block size"
+    my empty:list (list fastq_record) = []
+    my append (a,start,count,runs) i r =
+        my next = push_run runs r
+        if count+1 == size: (f a start (records next),i+1,0,empty)
+        else: (a,start,count+1,next)
+    my (state,start,count,runs) = fold_fastq (initial,0,0,empty) append source
+    if count == 0: state else: f state start (records runs)
+
+pub print_fastq source =
+    fold_fastq () (\a i r -> std::io::console::print: write_record r) source
