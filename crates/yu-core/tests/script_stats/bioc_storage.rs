@@ -292,3 +292,22 @@ say: ((gaps.col_observed_weighted_medians w)[0],spread > 0.0)"#,
         "(129.0, 129.0)\n(0.0, true)\n",
     );
 }
+
+#[test]
+fn paired_columns_share_the_selection_without_copying_each_prefix() {
+    check_storage(
+        r#"use std::stats::*
+my ys = xs.map: \x -> -x
+my pos = xs.map: \_ -> true
+my even = ids.map: \i -> builtin::int_mod(i,2) == 0
+my w = ids.map: \i -> 1.0
+my sparse = even.map: \z -> if z: 0.0 else: 1.0
+my full = complete_pairs pos pos xs ys
+my sub = complete_pairs pos even xs ys
+say: (builtin::length full.x,full.x[255],full.y[0])
+say: (builtin::length sub.x,sub.x[127],sub.y[1])
+say: weighted_pvariance w xs > 5461.0
+say: weighted_pvariance sparse xs"#,
+        "(256, 256.0, -1.0)\n(128, 255.0, -3.0)\ntrue\n5461.0\n",
+    );
+}

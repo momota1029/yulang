@@ -258,6 +258,37 @@ fill_missing 7 a.present a.values"#;
 }
 
 #[test]
+fn complete_pairs_preserve_array_snapshots_with_and_without_gaps() {
+    let source = r#"use std::stats::*
+my $a:array float = [8,7,6]
+my $b:array float = [-5,-4,-3]
+my yes = [true,true,true]
+my all_rows = complete_pairs yes yes $a $b
+my early = complete_pairs yes [true,true,false] $a $b
+my later = complete_pairs [true,false,true] yes $a $b
+&a[0] = 42.0
+&b[2] = 91.0
+say: (all_rows.x,all_rows.y)
+say: (early.x,early.y)
+say: (later.x,later.y)
+say: ($a,$b)
+my none = complete_pairs [] [] [] []
+say: (none.x,none.y)"#;
+    let mut out = Vec::new();
+    execute(source, &mut out).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        concat!(
+            "([8.0, 7.0, 6.0], [-5.0, -4.0, -3.0])\n",
+            "([8.0, 7.0], [-5.0, -4.0])\n",
+            "([8.0, 6.0], [-5.0, -3.0])\n",
+            "([42.0, 7.0, 6.0], [-5.0, -4.0, 91.0])\n",
+            "([], [])\n",
+        )
+    );
+}
+
+#[test]
 fn streaming_groups_use_first_appearance_and_exact_keys() {
     let source = r#"use std::stats::group::*
 my keys = ["", "a", "研", "", "研", "a"]

@@ -175,3 +175,30 @@ xs.frequency_median [0,0,1]
         ],
     );
 }
+
+#[test]
+fn paired_masks_and_zero_weights_select_the_same_positions_in_both_columns() {
+    assert_eq!(
+        super::roots(
+            r#"use std::stats::*
+my a = [true,false,true,true,true]
+my b = [true,true,true,false,true]
+my d = complete_pairs a b [2,7,2,9,6] [1,2,3,4,5]
+d.x
+d.y
+my empty = complete_pairs [false,true] [true,false] [8,9] [2,3]
+empty.x
+empty.y
+weighted_pvariance [0,1,0,3] [1.0e308,2.0,-1.0e308,6.0]
+weighted_pvariance [0,5,0] [1.0e308,1.0,-1.0e308]"#,
+        ),
+        [
+            "[2.0, 2.0, 6.0]",
+            "[1.0, 3.0, 5.0]",
+            "[]",
+            "[]",
+            "3.0",
+            "0.0"
+        ]
+    );
+}

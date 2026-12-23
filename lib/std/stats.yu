@@ -203,6 +203,22 @@ pub weighted_mean(ws: list float, xs: list float) =
             exact_weighted_mean ws xs
         else: result
 
+// BiocMissing.shared_indices and paired. Reuse both columns if all
+// rows match. Otherwise select each position just once, in input order.
+my selected_pair (n:int) keep (xs:list float) (ys:list float) =
+    my $first_gap = n
+    for i in 0..<n:
+        if not (keep i):
+            &first_gap = i
+            last
+    my start = $first_gap
+    if start == n: (xs,ys)
+    else:
+        my add ids i = if keep i: ids+[i] else: ids
+        my prefix = (0..<start).map: \i -> i
+        my active = (start+1..<n).fold prefix add
+        (active.map(\i -> xs[i]),active.map(\i -> ys[i]))
+
 pub weighted_pvariance ws xs =
     my n = same_length ws xs
     check_values xs
@@ -211,10 +227,8 @@ pub weighted_pvariance ws xs =
     else:
         my weights = info.values
         // Even centering and scaling must ignore zero-weight outliers.
-        my add (mass,values) i =
-            if weights[i] == 0.0: (mass,values)
-            else: (mass+[weights[i]],values+[xs[i]])
-        my (w,values) = (0..<n).fold ([],[]) add
+        my keep i = not (weights[i] == 0.0)
+        my (w,values) = selected_pair n keep weights xs
         my (zs,scale,_) = scaled values
         my m = products w zs
         my v = products w: zs.map: \z -> square: z-m
@@ -267,8 +281,8 @@ pub complete_pairs(left: list bool, right: list bool, xs: list float, ys: list f
     my n = same_length xs ys
     my l = same_length left xs
     my r = same_length right ys
-    my add (a,b) i = if left[i] and right[i]: (a+[xs[i]],b+[ys[i]]) else: (a,b)
-    my (x,y) = (0..<n).fold ([],[]) add
+    my keep i = left[i] and right[i]
+    my (x,y) = selected_pair n keep xs ys
     {x:x, y:y}
 
 pub fill_missing(value: float, present: list bool, xs: list float) =
