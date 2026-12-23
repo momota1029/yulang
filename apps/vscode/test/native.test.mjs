@@ -138,6 +138,19 @@ test("the preview selects drawing labels and measures scalable fences and relati
     assert.equal(pdf.subarray(0,5).toString(), "%PDF-");
 });
 
+test("release fonts render Japanese slides with script and calligraphic math",
+    {skip: process.env.YUMARK_BUNDLE_NATIVE_FONTS !== "1"}, async t => {
+        const {request, dispose} = startEngine(dist, "main.yu", assert.fail);
+        t.after(dispose);
+        const file = new URL("../../../scripts/release/portable-slide.yu", import.meta.url);
+        const changes = {"main.yu": normalize(readFileSync(file, "utf8"))};
+        const result = await request({op:"build", revision:1, changes, english:false});
+        assert.ok(!result.error, JSON.stringify(result.error));
+        assert.equal(JSON.parse(result.info).count, 1);
+        const pdf = await request({op:"pdf", revision:1});
+        assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+    });
+
 test("edit slide text and a panel from the native frame in UTF-8 byte positions", async t => {
     const {request, dispose} = startEngine(dist, "main.yu", assert.fail);
     t.after(dispose);

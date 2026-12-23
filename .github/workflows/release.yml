@@ -15,25 +15,26 @@ permissions:
 jobs:
   fonts:
     name: prepare preview fonts
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - name: Extract the preview fonts from TeX Live
-        shell: bash
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Extract preview fonts and redistribution licenses
         run: |
           sudo apt-get update
-          cd "$RUNNER_TEMP"
-          mkdir fonts
-          apt-get download texlive-lang-japanese fonts-lmodern
-          dpkg-deb --fsys-tarfile texlive-lang-japanese_*.deb | tar -x -C fonts --transform='s,.*/,,' \
-            --wildcards '*/haranoaji/HaranoAjiMincho-Regular.otf' '*/haranoaji/HaranoAjiGothic-Medium.otf'
-          dpkg-deb --fsys-tarfile fonts-lmodern_*.deb | tar -x -C fonts --transform='s,.*/,,' \
-            --wildcards '*/lm-math/latinmodern-math.otf' \
-              '*/lm/lmroman10-regular.otf' '*/lm/lmroman10-bold.otf' '*/lm/lmroman8-regular.otf' \
-              '*/lm/lmromancaps10-regular.otf' '*/lm/lmroman7-regular.otf'
+          sudo apt-get install -y --no-install-recommends python3-fonttools
+          mkdir -p packages/share
+          (cd packages && apt-get download texlive-lang-japanese fonts-lmodern fonts-ipaexfont-gothic fonts-ipaexfont-mincho fonts-texgyre fonts-liberation texlive-base)
+          # Noble ships STIX 1. Use a pinned STIX Two package for script capitals.
+          curl -fsSL --retry 3 https://archive.ubuntu.com/ubuntu/pool/universe/f/fonts-stix/fonts-stix_2.13b171+ds-2_all.deb -o packages/stix.deb
+          echo '9e61ffc22b977d094168effebde46d33a7646847e4a85f009e4496e087fbeaed  packages/stix.deb' | sha256sum -c -
+          for archive in packages/*.deb; do dpkg-deb -x "$archive" packages/share; done
+          /usr/bin/python3 -B scripts/release/tex-fonts.py packages/share fonts
       - uses: actions/upload-artifact@v7
         with:
           name: preview-fonts
-          path: ${{ runner.temp }}/fonts/*.otf
+          path: fonts/
           if-no-files-found: error
 
   editor:
@@ -128,6 +129,7 @@ jobs:
         shell: bash
         env:
           CARGO_BUILD_TARGET: ${{ matrix.target }}
+          YUMARK_BUNDLE_NATIVE_FONTS: "1"
           YUMARK_EDITOR_WASM: ${{ github.workspace }}/editor
           YUMARK_FONTS: ${{ github.workspace }}/preview-fonts
         run: |

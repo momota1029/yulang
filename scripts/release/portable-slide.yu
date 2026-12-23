@@ -1,0 +1,13 @@
+use std::mark::*
+use std::mark::print::*
+use std::mark::beamer::theme::*
+
+beamer(classic=true,manuscript::get())
+
+...
+
+\frame[数式と書体]{
+
+$$ scr(F) subset cal(A) $$
+
+}

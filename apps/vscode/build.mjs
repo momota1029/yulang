@@ -1,6 +1,6 @@
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, copyFileSync, rmSync } from "node:fs";
+import { appendFileSync, copyFileSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stageFonts } from "../../web/playground/scripts/yumark-fonts.mjs";
@@ -23,6 +23,14 @@ execFileSync("cargo", ["build","--locked","--release","-p","yu-core","-p","yulan
 
 rmSync("dist", {force:true,recursive:true});
 const roman = stageFonts("dist/fonts");
+// Native PDF output and the preview use the same optical sizes and slide
+// faces as the portable CLI. Local builds can still use the base family.
+if (process.env.YUMARK_BUNDLE_NATIVE_FONTS === "1") {
+    const extra = readFileSync(join(root, "scripts/release/tex-fonts.txt"), "utf8");
+    for (const name of extra.trim().split(/\r?\n/)) {
+        copyFileSync(join(process.env.YUMARK_FONTS, name), join("dist/fonts", name));
+    }
+}
 for (const file of ["yulang-lsp","examples/yumark_canvas"]) {
     copyFileSync(join(release,file+suffix), join("dist",file.split("/").pop()+suffix));
 }

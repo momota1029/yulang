@@ -76,6 +76,8 @@ if [[ "${archive##*/}" == yulang-with-fonts-* ]]; then
   done
   mkdir "$tmp/no-tools"
   check_documents "$tmp/no-tools"
+  PATH="$tmp/no-tools" "$bin" "$repo_root/scripts/release/portable-slide.yu" -o "$tmp/slide.pdf"
+  [[ "$(head -c 5 "$tmp/slide.pdf")" == "%PDF-" ]] || exit 1
   echo "release smoke: portable PDF without TeX ok"
   exit 0
 fi

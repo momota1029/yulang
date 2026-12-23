@@ -7,6 +7,12 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
+## New in 0.3.9
+
+The release packages include STIX Two Math for `scr(A)`, additional Latin
+Modern sizes, and Japanese and slide faces for imported manuscripts. The
+portable CLI uses the same fonts. Keep its `bin` and `share` folders together.
+
 ## New in 0.3.7
 
 Write a slide with `\block[Identity]{...}` or `\alertblock[Warning]{...}` in

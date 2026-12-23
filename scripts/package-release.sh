@@ -36,6 +36,9 @@ if [[ -n "$fonts" ]]; then
     lmromancaps10-regular.otf lmroman7-regular.otf
     LatinModernMath-LICENSE.txt HaranoAji-LICENSE.txt LatinModern-LICENSE.txt
   )
+  while IFS= read -r name; do
+    faces+=("${name%$'\r'}")
+  done < "$repo_root/scripts/release/tex-fonts.txt"
   for f in "${faces[@]}"; do
     if [[ ! -s "$fonts/$f" ]]; then echo "package-release: missing $fonts/$f" >&2; exit 1; fi
   done

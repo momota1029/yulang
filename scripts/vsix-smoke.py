@@ -23,6 +23,9 @@ required = binaries | {"extension.cjs", "panel.js", "panel.css", "fonts/HaranoAj
                        "fonts/HaranoAjiMincho-Regular.otf", "fonts/HaranoAjiGothic-Medium.otf"}
 roman = {"lmroman10-regular.otf", "lmroman10-bold.otf", "lmroman8-regular.otf",
          "lmromancaps10-regular.otf", "lmroman7-regular.otf"}
+if os.environ.get("YUMARK_BUNDLE_NATIVE_FONTS") == "1":
+    names = Path("scripts/release/tex-fonts.txt").read_text().splitlines()
+    required.update("fonts/" + name for name in names)
 source = os.environ.get("YUMARK_FONTS")
 if (source and all((Path(source) / name).is_file() for name in roman)
         or any((Path("apps/vscode/dist/fonts") / name).exists() for name in roman)):
