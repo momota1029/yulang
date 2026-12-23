@@ -344,33 +344,84 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let env = scope.body;
-        let mut part = match callee {
+        // Recursive calls keep this dispatcher live for every argument.
+        // Temporary storage for constructors and reference operations
+        // belongs only to the calls that actually need it.
+        match callee {
+            Data::Function(f) => self.supply_parameter(scope, Partial::new(f), arg, site),
+            Data::Partial(p) => self.supply_parameter(scope, Rc::unwrap_or_clone(p), arg, site),
+            Data::Callback(f) => self.callback(scope, &f, arg, site),
+            Data::Fold(f) => self.fold_arg(env, f, arg, site),
+            Data::Lambda(closure, lambda, index) => {
+                let mut local = Rc::unwrap_or_clone(closure);
+                if local.role_slots.is_some() {
+                    self.decisions.activate_lambda(&lambda, &mut local);
+                }
+                local.visible.enter(&env.visible);
+                let entered = self.effects.crossings;
+                let release = local.visible.returning_to(&env.visible, entered);
+                let mut params = lambda::parameters(&lambda);
+                match params.nth(index).ok_or_else(|| unsupported(&lambda))? {
+                    lambda::Parameter::Name(t) => {
+                        let arg = self.hidden_callback(scope.argument, arg);
+                        if t.text() != "_" {
+                            local.insert(t.text().to_owned(), arg);
+                        }
+                    }
+                    lambda::Parameter::Pattern(pat) => match Param::read(pat) {
+                        Param::Unit => check_unit(&arg, site)?,
+                        Param::Pattern { node, .. } => {
+                            self.parameter(&mut local, scope.argument, &node, arg, site)?;
+                        }
+                    },
+                }
+                local
+                    .visible
+                    .enter_parameters(entered, self.effects.crossings);
+                if params.next().is_some() {
+                    return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
+                }
+                let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
+                self.with_call(&body, |d| d.scoped_expr(local, &body))
+                    .map(release)
+            }
+            other => self.supply_action(scope, other, arg, site),
+        }
+    }
+
+    fn supply_action(
+        &mut self,
+        scope: CallScope<'_>,
+        callee: Data,
+        arg: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let env = scope.body;
+        match callee {
             Data::RuleAction(sequence) => {
                 check_unit(&arg, site)?;
-                return self.parse_sequence(env, &sequence, site);
+                self.parse_sequence(env, &sequence, site)
             }
-            Data::ReferenceRun(reference) => {
-                return self.run_reference(scope, &reference, arg, site);
-            }
+            Data::ReferenceRun(reference) => self.run_reference(scope, &reference, arg, site),
             Data::SelectedRun(choice) => {
-                return self.supply_in(scope, Rc::unwrap_or_clone(choice).callee, arg, site);
+                self.supply_in(scope, Rc::unwrap_or_clone(choice).callee, arg, site)
             }
             Data::CheckedRun(center, run) => {
                 let callback = Data::CheckedUpdate(center, Rc::new(arg));
-                return self.supply_in(scope, Rc::unwrap_or_clone(run), callback, site);
+                self.supply_in(scope, Rc::unwrap_or_clone(run), callback, site)
             }
             Data::CheckedUpdate(center, callback) => {
                 let value = self.reference_center_value(arg, &center, site)?;
                 let next = self.supply_in(scope, Rc::unwrap_or_clone(callback), value, site)?;
-                return self.reference_center_value(next, &center, site);
+                self.reference_center_value(next, &center, site)
             }
             Data::ReadFirst(id) => {
                 if self.labels[id].closed {
                     return Err(error(site, Cause::UnhandledReference));
                 }
-                return self.leave(Some(id), arg, site);
+                self.leave(Some(id), arg, site)
             }
-            Data::Replace(value) => return Ok(Rc::unwrap_or_clone(value)),
+            Data::Replace(value) => Ok(Rc::unwrap_or_clone(value)),
             Data::Patch(pair) => {
                 // Rebuild the current value at each invocation of run.
                 // A missing field cannot turn into an insertion.
@@ -407,29 +458,27 @@ impl Driver<'_> {
                     }
                 }
                 *at = value;
-                return Ok(record);
+                Ok(record)
             }
             Data::Splice(pair) => {
                 let (range, insert) = Rc::unwrap_or_clone(pair);
-                return self.splice_string(arg, range, insert, site);
+                self.splice_string(arg, range, insert, site)
             }
-            Data::Operation(id, ..) => return self.perform(env, id, arg, site),
-            Data::Callback(f) => return self.callback(scope, &f, arg, site),
-            Data::Resume(k) => return self.resume(env, &k, arg, None, site),
-            Data::Closure(slot) => return self.call_closure(slot, scope, arg, site),
+            Data::Operation(id, ..) => self.perform(env, id, arg, site),
+            Data::Resume(k) => self.resume(env, &k, arg, None, site),
+            Data::Closure(slot) => self.call_closure(slot, scope, arg, site),
             Data::Restricted(key, f) => {
-                return self.restricted_call(key, scope, Rc::unwrap_or_clone(f), arg, site);
+                self.restricted_call(key, scope, Rc::unwrap_or_clone(f), arg, site)
             }
             Data::Continuation(closure, pat, stmt) => {
                 let mut local = Rc::unwrap_or_clone(closure);
                 // §3c.7. The binding is the continuation's parameter.
                 self.bind_argument(&mut local, &pat, arg, site)?;
-                return self.statements(local, stmt.next_sibling());
+                self.statements(local, stmt.next_sibling())
             }
-            Data::Fold(f) => return self.fold_arg(env, f, arg, site),
             Data::Keyed(xs, input) => {
                 let value = Rc::unwrap_or_clone(xs);
-                return match input {
+                match input {
                     attached::PendingInput::Index => self.index_value(env, value, arg, site, site),
                     attached::PendingInput::Key(method) => {
                         self.call_dictionary(env, value, &identifier(&method)?, arg, &method, site)
@@ -454,21 +503,19 @@ impl Driver<'_> {
                         &method,
                         site,
                     ),
-                };
+                }
             }
-            Data::Numeric(f) => return self.numeric(f, arg, site),
-            Data::Arithmetic(op, left, evidence) => {
-                return self.source_binary(
-                    (Rc::unwrap_or_clone(left), arg),
-                    op.infix(),
-                    site,
-                    evidence.selected,
-                    (
-                        &evidence.origin,
-                        evidence.origin.text_range().start().into(),
-                    ),
-                );
-            }
+            Data::Numeric(f) => self.numeric(f, arg, site),
+            Data::Arithmetic(op, left, evidence) => self.source_binary(
+                (Rc::unwrap_or_clone(left), arg),
+                op.infix(),
+                site,
+                evidence.selected,
+                (
+                    &evidence.origin,
+                    evidence.origin.text_range().start().into(),
+                ),
+            ),
             Data::Thunk(closure, group, origin) => {
                 check_unit(&arg, site)?;
                 let mut local = Rc::unwrap_or_clone(closure);
@@ -476,55 +523,19 @@ impl Driver<'_> {
                 let release = local
                     .visible
                     .returning_to(&env.visible, self.effects.crossings);
-                return self.group(&mut local, group.as_ref(), &origin).map(release);
+                self.group(&mut local, group.as_ref(), &origin).map(release)
             }
-            Data::Lambda(closure, lambda, index) => {
-                let mut local = Rc::unwrap_or_clone(closure);
-                if local.role_slots.is_some() {
-                    self.decisions.activate_lambda(&lambda, &mut local);
-                }
-                local.visible.enter(&env.visible);
-                let entered = self.effects.crossings;
-                let release = local.visible.returning_to(&env.visible, entered);
-                let mut params = lambda::parameters(&lambda);
-                match params.nth(index).ok_or_else(|| unsupported(&lambda))? {
-                    lambda::Parameter::Name(t) => {
-                        let arg = self.hidden_callback(scope.argument, arg);
-                        if t.text() != "_" {
-                            local.insert(t.text().to_owned(), arg);
-                        }
-                    }
-                    lambda::Parameter::Pattern(pat) => match Param::read(pat) {
-                        Param::Unit => check_unit(&arg, site)?,
-                        Param::Pattern { node, .. } => {
-                            self.parameter(&mut local, scope.argument, &node, arg, site)?;
-                        }
-                    },
-                }
-                local
-                    .visible
-                    .enter_parameters(entered, self.effects.crossings);
-                if params.next().is_some() {
-                    return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
-                }
-                let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
-                return self
-                    .with_call(&body, |d| d.scoped_expr(local, &body))
-                    .map(release);
-            }
-            Data::Function(f) => Partial::new(f),
-            Data::Partial(p) => Rc::unwrap_or_clone(p),
             Data::Symbol(Tag::Enum(key), None) if self.types.view_branch(key) => {
-                return Ok(Data::ViewLeft(key, Rc::new(self.view_input(arg, site)?)));
+                Ok(Data::ViewLeft(key, Rc::new(self.view_input(arg, site)?)))
             }
             Data::ViewLeft(key, left) => {
                 let right = self.view_input(arg, site)?;
                 let pair = Data::Tuple([Rc::unwrap_or_clone(left), right].into());
-                return Ok(Tag::Enum(key).build(pair));
+                Ok(Tag::Enum(key).build(pair))
             }
-            Data::Symbol(Tag::Error(_), None) => return Err(error(site, Cause::Arity)),
+            Data::Symbol(Tag::Error(_), None) => Err(error(site, Cause::Arity)),
             Data::Symbol(Tag::Enum(key), None) if !self.types.unary(key) => {
-                return Err(error(site, Cause::Arity));
+                Err(error(site, Cause::Arity))
             }
             Data::Symbol(tag @ Tag::Enum(_), None) if self.attached.variants.contains_key(&tag) => {
                 let shape = self.shapes[&self.attached.variants[&tag]].clone();
@@ -538,7 +549,7 @@ impl Driver<'_> {
                 let Data::Record(_, fields) = self.construct(key, arg, site)? else {
                     return Err(mismatch(site));
                 };
-                return Ok(tag.build(Data::Record(None, fields)));
+                Ok(tag.build(Data::Record(None, fields)))
             }
             Data::Symbol(tag @ Tag::Enum(key), None)
                 if let Some(fields) = self.types.fixed_types(key) =>
@@ -562,11 +573,21 @@ impl Driver<'_> {
                 if self.lib.standard_entry && self.lib.exports.owner("range") == Some(key.owner) {
                     return self.range_from_bounds(arg, site);
                 }
-                return Ok(tag.build(arg));
+                Ok(tag.build(arg))
             }
-            Data::Symbol(s, None) => return Ok(s.build(arg)),
-            callee => return Err(callee.incompatible(site, "function")),
-        };
+            Data::Symbol(s, None) => Ok(s.build(arg)),
+            callee => Err(callee.incompatible(site, "function")),
+        }
+    }
+
+    fn supply_parameter(
+        &mut self,
+        scope: CallScope<'_>,
+        mut part: Partial,
+        arg: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let env = scope.body;
         if let Some(group) = part.group.take() {
             part.local.peers = Some(Rc::new(Partial::peers(group, &part.local)));
         }

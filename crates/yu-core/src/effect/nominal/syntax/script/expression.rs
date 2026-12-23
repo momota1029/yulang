@@ -210,94 +210,7 @@ impl Driver<'_> {
                         },
                     };
                 }
-                let mut nodes = n.children().collect::<Vec<_>>();
-                let mut reusable = self.depth != 0;
-                let mut local;
-                let env = if let Some(tail) = nodes.pop_if(|t| t.kind() == K::WithBodyTail) {
-                    use bindings::with_scope::Step;
-                    reusable = false;
-                    let plan = self.with_plan(env.position, &tail, &|key| {
-                        !matches!(env.get(key), Some(Data::Computation(_)))
-                    })?;
-                    local = env.clone();
-                    for step in &plan.steps {
-                        match step {
-                            Step::Value(item) => self.statement(&mut local, item)?,
-                            Step::Functions(group) => group.install(&mut local),
-                        }
-                    }
-                    plan.restore(&env.names, &mut local.names);
-                    &mut local
-                } else {
-                    env
-                };
-                if let Some((operand, ty)) = ascription(&nodes)? {
-                    let group = condition::parse(self.lib, operand, n)?;
-                    let value = self.group(env, &group, n)?;
-                    return self.expect(value, &ty, n);
-                }
-                if let Some(name) = labels::retry(n, &nodes) {
-                    reusable = false;
-                    if let Some(Data::Label(labels::Label::Retry(target))) = env.get(&name) {
-                        self.steps.push(Step::Jump(*target));
-                        return Ok(Data::Never(None));
-                    }
-                }
-                if nodes.last().is_some_and(|n| n.kind() == K::AssignmentTail) {
-                    return self.assign(env, n, &nodes);
-                }
-                if let Some((op, rest)) = nodes.split_first()
-                    && op.kind() == K::PrefixOperatorUse
-                    && let Some(mark) = tokens(op)
-                        .next()
-                        .and_then(|t| self.lib.escapes.operations.get(t.text()))
-                {
-                    let (id, rest) = if let [id, arg, ..] = rest
-                        && arg.kind() == K::MlArgument
-                        && let Some(name) = labels::name(id)
-                    {
-                        let Data::Label(labels::Label::Return {
-                            mark: bound,
-                            id: to,
-                        }) = self.lookup(env, &name, id)?
-                        else {
-                            return Err(mismatch(id));
-                        };
-                        if bound != *mark {
-                            return Err(mismatch(id));
-                        }
-                        (to, &rest[1..])
-                    } else {
-                        (
-                            env.visible
-                                .exit(mark)
-                                .ok_or_else(|| error(op, Cause::Unhandled(mark.clone())))?,
-                            rest,
-                        )
-                    };
-                    let g = condition::parse(self.lib, rest, n)?;
-                    let value = self.group(env, &g, n)?;
-                    return self.return_to(id, mark, value, op);
-                }
-                let group = condition::parse(self.lib, &nodes, n)?;
-                if reusable {
-                    if matches!(group, Group::Operand(_)) {
-                        let chain = Rc::new(Chain::Application {
-                            nodes: nodes.into_iter().collect(),
-                            primitive: Default::default(),
-                        });
-                        self.chains.insert(n, chain.clone());
-                        let Chain::Application { nodes, .. } = &*chain else {
-                            unreachable!()
-                        };
-                        return self.apply(env, nodes, n);
-                    }
-                    // Bound the additional stack needed to save a left spine.
-                    if nodes.len() <= 64 {
-                        self.chains.insert(n, Rc::new(Chain::Group(group.save())));
-                    }
-                }
-                self.group(env, &group, n)
+                self.uncached_chain(env, n)
             }
             K::LambdaExpression => {
                 lambda::validate(n)?;
@@ -328,6 +241,99 @@ impl Driver<'_> {
             }
             _ => Err(unsupported(n)),
         }
+    }
+
+    // Resolving a with scope, an escape or an ascription requires
+    // temporary environments. Do not retain them on every cached call.
+    fn uncached_chain(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
+        let mut nodes = n.children().collect::<Vec<_>>();
+        let mut reusable = self.depth != 0;
+        let mut local;
+        let env = if let Some(tail) = nodes.pop_if(|t| t.kind() == K::WithBodyTail) {
+            use bindings::with_scope::Step;
+            reusable = false;
+            let plan = self.with_plan(env.position, &tail, &|key| {
+                !matches!(env.get(key), Some(Data::Computation(_)))
+            })?;
+            local = env.clone();
+            for step in &plan.steps {
+                match step {
+                    Step::Value(item) => self.statement(&mut local, item)?,
+                    Step::Functions(group) => group.install(&mut local),
+                }
+            }
+            plan.restore(&env.names, &mut local.names);
+            &mut local
+        } else {
+            env
+        };
+        if let Some((operand, ty)) = ascription(&nodes)? {
+            let group = condition::parse(self.lib, operand, n)?;
+            let value = self.group(env, &group, n)?;
+            return self.expect(value, &ty, n);
+        }
+        if let Some(name) = labels::retry(n, &nodes) {
+            reusable = false;
+            if let Some(Data::Label(labels::Label::Retry(target))) = env.get(&name) {
+                self.steps.push(Step::Jump(*target));
+                return Ok(Data::Never(None));
+            }
+        }
+        if nodes.last().is_some_and(|n| n.kind() == K::AssignmentTail) {
+            return self.assign(env, n, &nodes);
+        }
+        if let Some((op, rest)) = nodes.split_first()
+            && op.kind() == K::PrefixOperatorUse
+            && let Some(mark) = tokens(op)
+                .next()
+                .and_then(|t| self.lib.escapes.operations.get(t.text()))
+        {
+            let (id, rest) = if let [id, arg, ..] = rest
+                && arg.kind() == K::MlArgument
+                && let Some(name) = labels::name(id)
+            {
+                let Data::Label(labels::Label::Return {
+                    mark: bound,
+                    id: to,
+                }) = self.lookup(env, &name, id)?
+                else {
+                    return Err(mismatch(id));
+                };
+                if bound != *mark {
+                    return Err(mismatch(id));
+                }
+                (to, &rest[1..])
+            } else {
+                (
+                    env.visible
+                        .exit(mark)
+                        .ok_or_else(|| error(op, Cause::Unhandled(mark.clone())))?,
+                    rest,
+                )
+            };
+            let g = condition::parse(self.lib, rest, n)?;
+            let value = self.group(env, &g, n)?;
+            return self.return_to(id, mark, value, op);
+        }
+        let group = condition::parse(self.lib, &nodes, n)?;
+        if reusable {
+            if matches!(group, Group::Operand(_)) {
+                let chain = Rc::new(Chain::Application {
+                    nodes: nodes.into_iter().collect(),
+                    primitive: Default::default(),
+                });
+                self.chains.insert(n, chain.clone());
+                let Chain::Application { nodes, .. } = &*chain else {
+                    unreachable!()
+                };
+                return self.apply(env, nodes, n);
+            }
+            // Bound the additional stack needed to save a left spine.
+            if nodes.len() <= 64 {
+                self.chains.insert(n, Rc::new(Chain::Group(group.save())));
+            }
+        }
+        self.group(env, &group, n)
     }
 
     fn emit_name(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
@@ -967,6 +973,14 @@ impl Driver<'_> {
             }
             let value = self.emit_name(env, first)?;
             let value = self.at_representation(env, first, value);
+            return self.constructor_payload(env, value, &mut &[][..], site);
+        }
+        // A lone operand has no tail, receiver or head arguments.
+        // Nullfix operators can still transfer control to a loop.
+        if let [first] = nodes
+            && !matches!(first.kind(), K::NullfixOperatorUse | K::FieldTail)
+        {
+            let value = self.expr(env, first)?;
             return self.constructor_payload(env, value, &mut &[][..], site);
         }
         self.apply_chain(env, nodes, site)
