@@ -11,6 +11,7 @@ pub(in super::super) fn fields(
     code: &Kernel,
     grid: &Grid,
     mut acc: State,
+    columns: &exact::Columns,
 ) -> Option<(State, Route)> {
     if code.carried() < 2
         || grid.height != 1
@@ -29,7 +30,7 @@ pub(in super::super) fn fields(
             scans::Input::Direct(id) => term(code, grid, id),
             _ => None,
         }) else {
-            return residual::run(code, grid, acc, i);
+            return residual::run(code, grid, acc, i, columns);
         };
         fields.push((op, reverse, values));
     }

@@ -11,15 +11,16 @@ pub(super) fn run(
     initial: Sum,
     left: &[i64],
     right: &[i64],
+    floor: f64,
     term: impl Fn(f64, f64) -> f64 + Copy,
 ) -> (Sum, usize) {
     debug_assert_eq!(left.len(), right.len());
     #[cfg(target_arch = "x86_64")]
     if left.len() >= ROWS && std::is_x86_feature_detected!("avx2") {
         // SAFETY: the feature is available for the duration of this call.
-        return unsafe { wide(initial, left, right, term) };
+        return unsafe { wide(initial, left, right, floor, term) };
     }
-    blocks(initial, left, right, term)
+    blocks(initial, left, right, floor, term)
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -28,9 +29,10 @@ fn wide(
     initial: Sum,
     left: &[i64],
     right: &[i64],
+    floor: f64,
     term: impl Fn(f64, f64) -> f64 + Copy,
 ) -> (Sum, usize) {
-    blocks(initial, left, right, term)
+    blocks(initial, left, right, floor, term)
 }
 
 #[inline(always)]
@@ -38,6 +40,7 @@ fn blocks(
     mut sum: Sum,
     left: &[i64],
     right: &[i64],
+    floor: f64,
     term: impl Fn(f64, f64) -> f64 + Copy,
 ) -> (Sum, usize) {
     let (a, tail_a) = left.as_chunks::<ROWS>();
@@ -48,7 +51,7 @@ fn blocks(
     for (xs, ys) in a.iter().zip(b) {
         if skip != 0 {
             skip -= 1;
-        } else if let Some(next) = attempt(sum, xs, ys, term) {
+        } else if let Some(next) = attempt(sum, xs, ys, floor, term) {
             sum = next;
             accepted += ROWS;
             misses = 0;
@@ -77,6 +80,7 @@ fn attempt(
     Sum(s, c): Sum,
     left: &Block,
     right: &Block,
+    floor: f64,
     term: impl Fn(f64, f64) -> f64,
 ) -> Option<Sum> {
     const { assert!(ROWS <= 256 && ROWS.is_multiple_of(WIDTH)) };
@@ -96,6 +100,26 @@ fn attempt(
         return None;
     }
     let half = scale(53);
+    let (increment, correction, distance) = if floor >= min {
+        deltas::<true>(left, right, term, center, half, min)?
+    } else {
+        deltas::<false>(left, right, term, center, half, min)?
+    };
+    // Nonnegative sums cannot shrink across the margin. Below it all
+    // deltas and partial sums are exact multiples of U. Thus |s| > |x|
+    // throughout and the original error is precisely (s - next) + x.
+    (distance < margin).then(|| Sum(s + increment, c + correction))
+}
+
+#[inline(always)]
+fn deltas<const ONE_SIDED: bool>(
+    left: &Block,
+    right: &Block,
+    term: impl Fn(f64, f64) -> f64,
+    center: f64,
+    half: f64,
+    min: f64,
+) -> Option<(f64, f64, f64)> {
     let mut high = [0.0; WIDTH];
     let mut low = [0.0; WIDTH];
     let mut distance = [0.0; WIDTH];
@@ -113,24 +137,26 @@ fn attempt(
             // Strict: at a midpoint the old sum's parity matters.
             // Inputs and c are multiples of the finer unit. Even the
             // sum of all |error| plus |c| stays strictly below min.
-            let usable = ((x.abs() >= min) | (x == 0.0)) & (error.abs() < half);
+            let usable = (ONE_SIDED | (x.abs() >= min) | (x == 0.0)) & (error.abs() < half);
             invalid[i] |= u64::from(!usable);
             high[i] += delta;
             low[i] += error;
-            distance[i] += delta.abs();
+            if !ONE_SIDED {
+                distance[i] += delta.abs();
+            }
         }
     }
-    // Nonnegative sums cannot shrink across the margin. Below it all
-    // deltas and partial sums are exact multiples of U. Thus |s| > |x|
-    // throughout and the original error is precisely (s - next) + x.
-    if distance.into_iter().sum::<f64>() < margin && invalid == [0; WIDTH] {
-        Some(Sum(
-            s + high.into_iter().sum::<f64>(),
-            c + low.into_iter().sum::<f64>(),
-        ))
-    } else {
-        None
+    if invalid != [0; WIDTH] {
+        return None;
     }
+    let high = high.into_iter().sum::<f64>();
+    // RoundedScans.oneSided. The errors can have either sign.
+    let bound = if ONE_SIDED {
+        high.abs()
+    } else {
+        distance.into_iter().sum()
+    };
+    Some((high, low.into_iter().sum(), bound))
 }
 
 #[cfg(test)]

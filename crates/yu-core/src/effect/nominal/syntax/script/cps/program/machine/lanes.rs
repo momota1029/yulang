@@ -344,7 +344,7 @@ impl Engine {
             return Some((final_state, Route::Certified));
         }
         if code.carried() > 1
-            && let Some(result) = portable::fields(code, grid, start)
+            && let Some(result) = portable::fields(code, grid, start, &self.columns)
         {
             return Some(result);
         }

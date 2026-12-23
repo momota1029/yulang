@@ -12,6 +12,7 @@ pub(super) fn run(
     grid: &Grid,
     mut state: State,
     low: usize,
+    columns: &exact::Columns,
 ) -> Option<(State, Route)> {
     if code.carried() != 2 {
         return None;
@@ -28,14 +29,22 @@ pub(super) fn run(
 
     let initial = Sum(real(state[high]), real(state[low]));
     let (Sum(s, c), rounded) = match term(code, grid, item)? {
-        ordered::Real::Total(xs) => interval::run(initial, xs, xs, |x, _| x),
-        ordered::Real::Pairs { inner, left, right } => match inner {
-            Add => interval::run(initial, left, right, |x, y| x + y),
-            Sub => interval::run(initial, left, right, |x, y| x - y),
-            Mul => interval::run(initial, left, right, |x, y| x * y),
-            Arithmetic::Div => interval::run(initial, left, right, |x, y| x / y),
-            _ => return None,
-        },
+        ordered::Real::Total(xs) => {
+            let floor = columns.one_sided(xs, None).unwrap_or_default();
+            interval::run(initial, xs, xs, floor, |x, _| x)
+        }
+        ordered::Real::Pairs { inner, left, right } => {
+            let floor = columns
+                .one_sided(left, Some((inner, right)))
+                .unwrap_or_default();
+            match inner {
+                Add => interval::run(initial, left, right, floor, |x, y| x + y),
+                Sub => interval::run(initial, left, right, floor, |x, y| x - y),
+                Mul => interval::run(initial, left, right, floor, |x, y| x * y),
+                Arithmetic::Div => interval::run(initial, left, right, floor, |x, y| x / y),
+                _ => return None,
+            }
+        }
         ordered::Real::History { .. } => return None,
     };
     // The grid is nonempty. Both outputs pass through arithmetic on

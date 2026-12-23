@@ -21,9 +21,9 @@ fn bits(Sum(s, c): Sum) -> [u64; 2] {
 fn compare(initial: Sum, xs: &[i64]) -> usize {
     let wanted = bits(reference(initial, xs.iter().map(|&x| real(x))));
     let input = |x, _| x;
-    let (got, n) = run(initial, xs, xs, input);
+    let (got, n) = run(initial, xs, xs, 0.0, input);
     assert_eq!(bits(got), wanted);
-    let (portable, m) = blocks(initial, xs, xs, input);
+    let (portable, m) = blocks(initial, xs, xs, 0.0, input);
     assert_eq!(bits(portable), wanted);
     assert_eq!(m, n);
     n
@@ -102,11 +102,40 @@ fn products_round_once_before_the_update_in_blocks_and_tails() {
     }
     for n in [1, ROWS - 1, ROWS, ROWS + 1, 256, 1023, 8193] {
         let initial = Sum(0.0, 0.0);
-        let (got, accepted) = run(initial, &a[..n], &b[..n], |x, y| x * y);
+        let (got, accepted) = run(initial, &a[..n], &b[..n], 0.0, |x, y| x * y);
         let wanted = reference(initial, (0..n).map(|i| real(a[i]) * real(b[i])));
         assert_eq!(bits(got), bits(wanted));
         if n > 4096 {
             assert!(accepted > 2048 && accepted < n - 9 * ROWS);
         }
+    }
+}
+
+#[test]
+fn either_sign_can_share_the_distance_but_still_checks_midpoints() {
+    for sign in [-1.0, 1.0] {
+        let initial = Sum(1.5f64.next_up(), -0.0);
+        let mut xs = [0; ROWS];
+        for (i, x) in xs.iter_mut().enumerate() {
+            *x = (sign / (1025 + 2 * i) as f64).to_bits() as i64;
+        }
+        let check = |xs: &Block, count| {
+            let wanted = bits(reference(initial, xs.iter().map(|&x| real(x))));
+            let plain = |x, _| x;
+            for floor in [0.0, 2.0f64.powi(-12)] {
+                for (s, n) in [
+                    run(initial, xs, xs, floor, plain),
+                    blocks(initial, xs, xs, floor, plain),
+                ] {
+                    assert_eq!(bits(s), wanted);
+                    assert_eq!(n, count);
+                }
+            }
+        };
+        check(&xs, ROWS);
+        xs[ROWS / 2] = (sign * (0.125 + f64::EPSILON * 0.5)).to_bits() as i64;
+        check(&xs, 0);
+        xs[ROWS / 2] = (sign * 0.5f64).to_bits() as i64;
+        check(&xs, 0);
     }
 }

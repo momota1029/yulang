@@ -64,6 +64,51 @@ private theorem nonnegative (xs : List Term) : 0 ≤ distance xs := by
     change 0 ≤ (x.ticks.natAbs : Int) + distance xs
     omega
 
+-- No second reduction is needed to bound all prefixes of a
+-- one-sided column. The residuals can still have either sign.
+theorem oneSided (u : Int) (hu : 0 < u) (xs : List Term)
+    (terms : ∀ x ∈ xs, Inside u x.input x.ticks)
+    (sign : (∀ x ∈ xs, 0 ≤ x.input) ∨ (∀ x ∈ xs, x.input ≤ 0)) :
+    distance xs = ((xs.map Term.ticks).sum.natAbs : Int) := by
+  have aux : ((∀ x ∈ xs, 0 ≤ x.input) → distance xs = (xs.map Term.ticks).sum) ∧
+      ((∀ x ∈ xs, x.input ≤ 0) → distance xs = -(xs.map Term.ticks).sum) := by
+    clear sign
+    induction xs with
+    | nil => simp [distance]
+    | cons x xs ih =>
+      have h := terms x (by simp)
+      unfold Inside at h
+      specialize ih (fun y hy => terms y (List.mem_cons_of_mem x hy))
+      change ((_ → (x.ticks.natAbs : Int) + distance xs = x.ticks + (xs.map Term.ticks).sum) ∧
+        (_ → (x.ticks.natAbs : Int) + distance xs = -(x.ticks + (xs.map Term.ticks).sum)))
+      constructor
+      · intro pos
+        have hx := pos x (by simp)
+        have rest := ih.1 (fun y hy => pos y (List.mem_cons_of_mem x hy))
+        have : 0 ≤ x.ticks := by
+          apply Classical.byContradiction
+          intro bad
+          have prod := Int.mul_le_mul_of_nonneg_right (show x.ticks ≤ -1 by omega) (Int.le_of_lt hu)
+          rw [Int.neg_mul, Int.one_mul] at prod
+          omega
+        omega
+      · intro neg
+        have hx := neg x (by simp)
+        have rest := ih.2 (fun y hy => neg y (List.mem_cons_of_mem x hy))
+        have : x.ticks ≤ 0 := by
+          apply Classical.byContradiction
+          intro bad
+          have prod := Int.mul_le_mul_of_nonneg_right (show 1 ≤ x.ticks by omega) (Int.le_of_lt hu)
+          rw [Int.one_mul] at prod
+          omega
+        omega
+  have := nonnegative xs
+  rcases sign with h | h
+  · have := aux.1 h
+    omega
+  · have := aux.2 h
+    omega
+
 theorem block (lo hi u : Int) (round : Int → Int) (valid : Valid lo hi u round)
     (xs : List Term) (terms : ∀ x ∈ xs, Inside u x.input x.ticks)
     (s c : Int) (left : lo < s - distance xs) (right : s + distance xs < hi) :

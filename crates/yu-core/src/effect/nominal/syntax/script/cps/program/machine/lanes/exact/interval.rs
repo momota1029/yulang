@@ -16,6 +16,23 @@ pub(super) struct Range {
 struct Span(f64, f64);
 
 impl Columns {
+    // A strictly positive answer bounds the magnitude of every
+    // produced value from below and certifies a common sign.
+    pub(in super::super) fn one_sided(
+        &self,
+        xs: &[i64],
+        rhs: Option<(Arithmetic, &[i64])>,
+    ) -> Option<f64> {
+        let first = self.range(xs)?;
+        let Span(lo, hi) = match rhs {
+            Some((op, ys)) => first
+                .binary(op, self.range(ys)?, std::ptr::eq(xs, ys))?
+                .number()?,
+            None => first.span,
+        };
+        Some(lo.max(-hi).max(0.0))
+    }
+
     pub(super) fn enclose(
         &self,
         code: &Kernel,

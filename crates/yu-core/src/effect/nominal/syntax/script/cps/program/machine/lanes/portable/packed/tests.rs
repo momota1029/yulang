@@ -167,14 +167,28 @@ fn dead_operations_still_guard_packed_fields() {
         Op::Cast(9, 6, Base::Float),
         Op::DivideInt(9, real::IntegerDivision::Quotient, 7, 8),
     ] {
-        assert!(fields(&make(op), &grid, [0; MAX_FIELDS]).is_none());
+        assert!(
+            fields(
+                &make(op),
+                &grid,
+                [0; MAX_FIELDS],
+                &exact::Columns::default()
+            )
+            .is_none()
+        );
     }
     for op in [
         Op::Binary(9, Sub, 6, 7),
         Op::Cast(9, 7, Base::Float),
         Op::DivideInt(9, real::IntegerDivision::Quotient, 6, 7),
     ] {
-        let (s, _) = fields(&make(op), &grid, [0; MAX_FIELDS]).unwrap();
+        let (s, _) = fields(
+            &make(op),
+            &grid,
+            [0; MAX_FIELDS],
+            &exact::Columns::default(),
+        )
+        .unwrap();
         assert_eq!(s[..2], [f64::NAN.to_bits() as i64; 2]);
     }
     let mut code = make(Op::Bit(9, true));
@@ -183,5 +197,5 @@ fn dead_operations_still_guard_packed_fields() {
         op: Expr::Check(last as Slot, false),
         ..code.nodes[last]
     });
-    assert!(fields(&code, &grid, [0; MAX_FIELDS]).is_none());
+    assert!(fields(&code, &grid, [0; MAX_FIELDS], &exact::Columns::default()).is_none());
 }
