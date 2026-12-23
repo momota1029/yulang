@@ -51,6 +51,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 少数の成分を求める近似 SVD と PCA | `std::bioc::randomized`、`std::bioc::pcatools` | [手引き](randomized.md)、[randomized.yu](randomized.yu) |
 | PCAtools 形式の特徴量ファイル、行 ID による予測 | `std::bioc::pcatools_file` | [手引き](files.md#特徴量が行のファイル)、[files/feature_pca.yu](files/feature_pca.yu) |
 | PCAtools 形式の PCA、成分数の選択、後続サンプルの射影 | `std::bioc::pcatools` | [手引き](pcatools.md)、[pcatools.yu](pcatools.yu) |
+| 点・主成分得点の最近傍、半径内の点、相互近傍 | `std::bioc::neighbors` | [手引き](neighbors.md)、[新しい地点の照合](neighbors.yu) |
 | 寄与率、得点と負荷量、相関の作図 | `std::mark::pcatools` | [YuMark 原稿](../yumark_statistics/pcatools.yu) |
 | 区間の重なり、被覆、連長圧縮 | `std::bioc::ranges`、`std::bioc::vectors` | [ranges.yu](ranges.yu) |
 

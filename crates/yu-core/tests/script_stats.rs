@@ -22,6 +22,8 @@ mod bioc_compact;
 mod bioc_exchange;
 #[path = "script_stats/bioc_missing.rs"]
 mod bioc_missing;
+#[path = "script_stats/bioc_neighbors.rs"]
+mod bioc_neighbors;
 #[path = "script_stats/bioc_products.rs"]
 mod bioc_products;
 #[path = "script_stats/bioc_randomized.rs"]

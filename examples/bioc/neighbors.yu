@@ -1,0 +1,17 @@
+use std::bioc::*
+use std::bioc::pcatools::*
+use std::bioc::sparse::*
+use std::bioc::neighbors::*
+
+// Fit once. Match new channels by ID, then compare rows of scores.
+my sensors = [["channel"],["x"],["y"]]
+my sites = [["id"],["North"],["West"],["South"],["East"]]
+my e = experiment sensors sites [[0,0,5,5],[0,3,0,4]]
+my fit = e.assay_pca 0
+my idx = fit.rotated.build_index
+my new_data = sparsify [[0.1,3.6],[0.0,5.0]]
+my scores = fit.project_source ["y","x"] new_data
+my nearest = idx.query_knn 1 scores
+say: nearest.index.map: \ids -> fit.yvars[ids[0]]
+say nearest.neighbor_hits.subject_counts
+say: idx.count_query_neighbors_each [0.2,0.3] scores

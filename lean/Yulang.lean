@@ -308,6 +308,7 @@ import Yulang.BiocExchange
 import Yulang.BiocSummaries
 import Yulang.BiocSeries
 import Yulang.BiocMissing
+import Yulang.BiocNeighbors
 import Yulang.ClosedInitializers
 import Yulang.ShapeQueue
 import Yulang.ShapeProducts

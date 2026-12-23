@@ -1,0 +1,287 @@
+// Exact neighbors of points in rows. A reference can be reused across
+// batches of queries. Equal distances prefer the smaller reference ID.
+use std::bioc::{*, check_index}
+use std::bioc::delayed::{*, checked_value}
+use std::bioc::sparse::{*, lower_bound}
+use std::bioc::vectors::*
+use std::stats::distance::{*, l2, valid_distance}
+use std::stats::numeric::*
+use std::stats::order::{*, stable_order}
+use std::stats::table::{*, push_run, join_runs}
+
+pub role Neighbors 'm:
+    our m.search_index = build_index m
+    pub m.build_index = build_index m
+    pub m.build_index_by metric = build_index_by metric m
+    pub m.cosine_index = cosine_index m
+    pub m.find_knn k = find_knn k m
+    pub m.find_knn_at k ids = find_knn_at k ids m
+    pub m.query_knn k queries = query_knn k queries m
+    pub m.find_distance k = find_distance k m
+    pub m.query_distance k queries = query_distance k queries m
+    pub m.find_neighbors radius = find_neighbors radius m
+    pub m.query_neighbors radius queries = query_neighbors radius queries m
+    pub m.count_neighbors radius = count_neighbors radius m
+    pub m.count_query_neighbors radius queries = count_query_neighbors radius queries m
+    pub m.find_neighbors_each radii = find_neighbors_each radii m
+    pub m.query_neighbors_each radii queries = query_neighbors_each radii queries m
+    pub m.count_neighbors_each radii = count_neighbors_each radii m
+    pub m.count_query_neighbors_each radii queries = count_query_neighbors_each radii queries m
+    pub m.find_mutual_nn k1 k2 other = find_mutual_nn k1 k2 other m
+impl Neighbors 'm
+
+pub struct neighbor_index {
+    points:array (array float), width:int,
+    metric:list float -> list float -> float, normalize:bool
+} with:
+    our m.search_index = m
+
+pub struct neighbor_result {
+    index:array (array int), distance:array (array float), nsubjects:int
+} with:
+    pub r.neighbor_hits = neighbor_hits r
+
+// The default metric gets rectangular, finite rows of positive width
+// from the two readers. Validate a user metric's result at each call.
+pub build_index source = prepare false l2 source.numeric_view
+pub build_index_by metric source = prepare false metric source.numeric_view
+pub cosine_index source = prepare true l2 source.numeric_view
+
+my prepare normalize metric (m:delayed_matrix) =
+    if m.rows == 0 or m.cols == 0: builtin::abort "bioc: empty neighbor reference"
+    my rows:array (array float) = [..(0..<m.rows).map (point normalize m)]
+    neighbor_index {points:rows,width:m.cols,metric:metric,normalize:normalize}
+
+// BiocNeighbors' cosine distance uses Euclidean distance on unit rows.
+// Leave a zero row at the origin. Rescale before summing squares.
+my point normalize (m:delayed_matrix) i =
+    my row:array float = [..(0..<m.cols).map: \j -> checked_value: m.read i j]
+    if not normalize: row
+    else:
+        my $scale = 0.0
+        for x in row:
+            if magnitude x > $scale: &scale = magnitude x
+        if $scale == 0.0: row
+        else:
+            my peak = $scale
+            my size = root: row.fold 0.0: \s x -> s+square(x/peak)
+            my normalized:array float = [..row.map: \x -> (x/peak)/size]
+            normalized
+
+my check_queries (ref:neighbor_index) (queries:delayed_matrix) =
+    if not (ref.width == queries.cols) and not (queries.rows == 0 and queries.cols == 0):
+        builtin::abort "bioc: neighbor dimensions differ"
+
+my against (ref:neighbor_index) (queries:delayed_matrix) f =
+    check_queries ref queries
+    (0..<queries.rows).map: \i -> f (-1) (point ref.normalize queries i)
+
+my within (ref:neighbor_index) f =
+    (0..<builtin::length ref.points).map: \i -> f i ref.points[i]
+
+my result (ref:neighbor_index) (rows:list (array int,array float)) =
+    neighbor_result {index:[..rows.map: \(ids,d) -> ids],
+                     distance:[..rows.map: \(ids,d) -> d],
+                     nsubjects:builtin::length ref.points}
+
+// BiocNeighbors.hit_subjects. Dimensions include points with no hits.
+// For a subset search the query index is its position within the subset.
+pub neighbor_hits (r:neighbor_result) =
+    my n = builtin::length r.index
+    my size = r.index.fold 0: \s ids -> s+(builtin::length ids)
+    my $queries:array int = [..(0..<size)]
+    my $subjects:array int = [..(0..<size)]
+    my $offset = 0
+    for i in 0..<n:
+        for j in r.index[i]:
+            &queries[$offset] = i
+            &subjects[$offset] = j
+            &offset += 1
+    hits {queries:$queries,subjects:$subjects,nqueries:n,nsubjects:r.nsubjects}
+
+my limit (k:int) n =
+    if k < 0: builtin::abort "bioc: negative neighbor count"
+    if k < n: k else: n
+
+pub find_knn k data =
+    my ref = data.search_index
+    my count = limit k ((builtin::length ref.points)-1)
+    result ref: within ref (nearest ref count true)
+
+pub find_knn_at k (ids:list int) data =
+    my ref = data.search_index
+    my n = builtin::length ref.points
+    my count = limit k (n-1)
+    result ref: ids.map: \i ->
+        check_index i n
+        nearest ref count true i ref.points[i]
+
+pub query_knn k queries data =
+    my ref = data.search_index
+    my count = limit k (builtin::length ref.points)
+    result ref: against ref queries.numeric_view (nearest ref count true)
+
+// The root already gives the k-th distance. No sorting or k-column
+// result is needed. Reject a rank that does not exist.
+my rank_size (k:int) n =
+    if k < 1 or k > n: builtin::abort "bioc: neighbor rank out of bounds"
+    k
+
+my kth ref k skip row =
+    my (ids,ds) = nearest ref k false skip row
+    ds[0]
+
+pub find_distance k data =
+    my ref = data.search_index
+    my count = rank_size k ((builtin::length ref.points)-1)
+    within ref (kth ref count)
+
+pub query_distance k queries data =
+    my ref = data.search_index
+    my count = rank_size k (builtin::length ref.points)
+    against ref queries.numeric_view (kth ref count)
+
+my before d i other j = d < other or (d == other and i < j)
+
+// A max heap over (distance, reference ID). Once full, only a key
+// before its root can change the retained set (BiocNeighbors.ignore_worse
+// and replace_worst). Pop the roots into the tail to return sorted rows.
+my nearest (ref:neighbor_index) k sorted skip (row:array float) =
+    my n = builtin::length ref.points
+    my $ids:array int = [..(0..<k)]
+    my $ds:array float = [..(0..<k).map: \_ -> 0.0]
+    my $count = 0
+    my pops = if sorted and k > 0: k-1 else: 0
+    my steps = if k == 0: 0 else: n+pops
+    for i in 0..<steps:
+        if i == skip: next
+        my pop = not (i < n)
+        my (d,id) = if pop:
+            &count -= 1
+            my tail = ($ds[$count],$ids[$count])
+            &ds[$count] = $ds[0]
+            &ids[$count] = $ids[0]
+            tail
+        else: (valid_distance (ref.metric row ref.points[i]),i)
+        if not pop and $count < k:
+            my $at = $count
+            &count += 1
+            for _ in 0..<k:
+                if $at == 0: last
+                my parent = builtin::int_div ($at-1) 2
+                if not (before $ds[parent] $ids[parent] d id): last
+                &ds[$at] = $ds[parent]
+                &ids[$at] = $ids[parent]
+                &at = parent
+            &ds[$at] = d
+            &ids[$at] = id
+        else:
+            if not pop and not (before d id $ds[0] $ids[0]): next
+            my $at = 0
+            for _ in 0..<k:
+                my left = 2*$at+1
+                if not (left < $count): last
+                my right = left+1
+                my child = if right < $count and before $ds[left] $ids[left] $ds[right] $ids[right]:
+                    right
+                else: left
+                if not (before d id $ds[child] $ids[child]): last
+                &ds[$at] = $ds[child]
+                &ids[$at] = $ids[child]
+                &at = child
+            &ds[$at] = d
+            &ids[$at] = id
+    ($ids,$ds)
+
+pub find_neighbors radius data =
+    my ref = data.search_index
+    result ref: within ref (in_range ref (valid_distance radius))
+
+pub query_neighbors radius queries data =
+    my ref = data.search_index
+    result ref: against ref queries.numeric_view (in_range ref (valid_distance radius))
+
+pub count_neighbors radius data =
+    my ref = data.search_index
+    within ref (count_range ref (valid_distance radius))
+
+pub count_query_neighbors radius queries data =
+    my ref = data.search_index
+    against ref queries.numeric_view (count_range ref (valid_distance radius))
+
+my limits n (radii:list float) =
+    if not (builtin::length radii == n): builtin::abort "bioc: wrong number of radii"
+    my values:array float = [..radii.map valid_distance]
+    values
+
+my self_ranges f radii (ref:neighbor_index) =
+    my bounds = limits (builtin::length ref.points) radii
+    within ref: \i row -> f ref bounds[i] i row
+
+my query_ranges f radii (queries:delayed_matrix) (ref:neighbor_index) =
+    check_queries ref queries
+    my bounds = limits queries.rows radii
+    (0..<queries.rows).map: \i ->
+        f ref bounds[i] (-1) (point ref.normalize queries i)
+
+pub find_neighbors_each radii data =
+    my ref = data.search_index
+    result ref: self_ranges in_range radii ref
+
+pub query_neighbors_each radii queries data =
+    my ref = data.search_index
+    result ref: query_ranges in_range radii queries.numeric_view ref
+
+pub count_neighbors_each radii data = self_ranges count_range radii data.search_index
+
+pub count_query_neighbors_each radii queries data =
+    query_ranges count_range radii queries.numeric_view data.search_index
+
+// The radius includes the boundary. Skip a self match by position
+// before evaluating the metric (BiocNeighbors.range_membership).
+my range_fold (ref:neighbor_index) radius skip row initial f =
+    my $state = initial
+    for i in 0..<builtin::length ref.points:
+        if i == skip: next
+        my d = valid_distance: ref.metric row ref.points[i]
+        if not (radius < d): &state = f $state d i
+    $state
+
+my count_range ref radius skip row =
+    range_fold ref radius skip row 0 (\n d i -> n+1)
+
+my in_range ref radius skip row =
+    my empty:list (list (float,int)) = []
+    my pairs = join_runs: range_fold ref radius skip row empty (\s d i -> push_run s (d,i))
+    my values:array float = [..pairs.map: \(d,i) -> d]
+    my ids:array int = [..pairs.map: \(d,i) -> i]
+    my order = stable_order values
+    my sorted_ids:array int = [..order.map: \i -> ids[i]]
+    my sorted_values:array float = [..order.map: \i -> values[i]]
+    (sorted_ids,sorted_values)
+
+// Keep only the reverse membership lists. The forward search processes
+// one row at a time, in input order (BiocNeighbors.mutual_membership).
+pub find_mutual_nn k1 k2 other data =
+    my ref = data.search_index
+    mutual_rows ref k1 k2 other.numeric_view
+
+my mutual_rows (ref:neighbor_index) k1 k2 (other:delayed_matrix) =
+    if not (ref.width == other.cols): builtin::abort "bioc: neighbor dimensions differ"
+    my left = limit k1 (builtin::length ref.points)
+    my right = limit k2 other.rows
+    my second = prepare ref.normalize ref.metric other
+    my back row =
+        my (ids,ds) = nearest ref left false (-1) row
+        my sorted:array int = [..(stable_order ids).map: \i -> ids[i]]
+        sorted
+    my reverse:array (array int) = [..second.points.map back]
+    my $runs:list (list (int,int)) = []
+    for i in 0..<builtin::length ref.points:
+        my (ids,ds) = nearest second right true (-1) ref.points[i]
+        for j in ids:
+            my matches = reverse[j]
+            my p = lower_bound matches 0 left i
+            if p < left and matches[p] == i: &runs = push_run $runs (i,j)
+    my pairs = join_runs $runs
+    {first:pairs.map (\(i,j) -> i),second:pairs.map (\(i,j) -> j)}

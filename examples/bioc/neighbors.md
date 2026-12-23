@@ -1,0 +1,108 @@
+# 近い地点を探す
+
+`std::bioc::neighbors` では **1 行を 1 点、列を座標** とする。
+[PCAtools](pcatools.md) の得点 `fit.rotated` と同じ向きである。
+`find_knn` は同じ表の自分の行を除いて探す。
+`query_knn` は別の表の各点から元の表の全行を探す。
+
+```yulang
+use std::bioc::neighbors::*
+
+my sites = [[0.0],[1.0],[-1.0],[1.0],[4.0]]
+my idx = sites.build_index
+my near = idx.find_knn 2
+say near.index
+say near.distance
+my other = idx.query_knn 1 [[1.0],[3.5]]
+say other.index
+say other.neighbor_hits.subject_counts
+```
+
+```text
+[[1, 2], [3, 0], [0, 1], [1, 0], [1, 3]]
+[[1.0, 1.0], [0.0, 1.0], [1.0, 2.0], [0.0, 1.0], [3.0, 3.0]]
+[[1], [4]]
+[0, 1, 0, 0, 1]
+```
+
+添字は 0 始まり。同じ座標を持つ別の点は候補に残る。
+距離が等しい場合は元の表での行番号の小さい順に返す。
+`neighbor_result` の `index` と `distance` は同じ位置で対応し、
+`nsubjects` は元の表の行数を保持する。`neighbor_hits` はこの対応を
+`std::bioc::vectors` の `hits` に変換する。`query_counts` は探した点ごとの件数、
+`subject_counts` は元の表の点ごとに選ばれた回数を返す。
+
+## 距離と探索範囲
+
+[BiocNeighbors](https://bioconductor.org/packages/release/bioc/html/BiocNeighbors.html)
+のうち、全候補を調べる探索を扱う。
+`Neighbors` のメソッド `x.find_knn 2` と関数 `find_knn 2 x` は同じ計算をする。
+次の `x` は行列または `neighbor_index`、`q` は問い合わせ用行列である。
+
+| R の入口 | Yulang での呼び出し | 結果 |
+| --- | --- | --- |
+| `buildIndex` | `sites.build_index` | 複数回使えるユークリッド距離の索引 |
+| `findKNN` | `x.find_knn k`、`x.find_knn_at k ids` | 全行または `ids` の各行に近い順に最大 k 件 |
+| `queryKNN` | `x.query_knn k q` | q の各行に近い順に最大 k 件 |
+| `findDistance` | `x.find_distance k` | 各行から k 番目に近い行までの距離 |
+| `queryDistance` | `x.query_distance k q` | q の各行から k 番目の行までの距離 |
+| `findNeighbors` | `x.find_neighbors r`、`x.count_neighbors r` | 距離 r 以下の点、またはその件数 |
+| `queryNeighbors` | `x.query_neighbors r q`、`x.count_query_neighbors r q` | q の各行から距離 r 以下の点、またはその件数 |
+| `findMutualNN` | `x.find_mutual_nn k1 k2 q` | 互いの近傍に入る行番号の組 `first` と `second` |
+
+`find_knn_at` は `ids` の順序と重複を保ち、全行から候補を選ぶ。
+0 件の指定では各行とも空になり、候補数を上回る k なら全候補を返す。
+距離だけを求める場合の k は 1 から候補数まで。
+相互近傍では x の各行から q の上位 k2 件、q の各行から x の上位 k1 件を調べ、
+両方に現れる組を返す。`first` は x の添字、`second` は q の添字である。
+
+点ごとに異なる半径を使う場合は `find_neighbors_each`、`count_neighbors_each`、
+`query_neighbors_each`、`count_query_neighbors_each` に、問い合わせ行と同じ長さの列を渡す。
+半径と距離関数の戻り値は有限の非負値で、半径 0 でも座標が同じ点を拾える。
+
+```yulang
+use std::bioc::neighbors::*
+use std::stats::distance::*
+
+my a = [[0.0,0.0],[3.0,4.0],[3.0,0.0]]
+my city = a.build_index_by manhattan
+say: city.find_distance 1
+say: (city.find_neighbors_each [3.0,4.0,2.0]).index
+say: city.count_query_neighbors 2.0 [[3.0,2.0]]
+```
+
+```text
+[3.0, 4.0, 3.0]
+[[2], [2], []]
+[2]
+```
+
+`build_index_by` に渡す関数は、問い合わせ行と候補行を順に受け取る。
+`cosine_index` は両側の各点を単位長に直してユークリッド距離を測り、ゼロベクトルは原点に置く。
+一般統計の `cosine_distance` は 1 から余弦を引く定義で、零ベクトルを受け付けない。
+
+## 新しい測定を射影する
+
+[実行例](neighbors.yu)では 4 地点を使って PCA を当てはめ、測定項目の順が異なる
+新しい 2 地点を同じ軸に射影する。得点から最も近い地点名、各地点が選ばれた回数、
+それぞれ半径 0.2 と 0.3 以内にある地点数を求める。
+
+[実行結果](neighbors.yu)
+
+```text
+[North, East]
+[1, 0, 0, 1]
+[1, 0]
+```
+
+## 計算量と照合範囲
+
+基準の表は空でない有限な行列を使う。配列、リスト、圧縮列、遅延行列を受け取り、
+索引作成時に基準の全行を密な配列にする。問い合わせ側は行ごとに読む。
+相互近傍では両側の索引を作る。高次元の疎な入力では必要なメモリに注意する。
+
+基準の点数が n なら、各点の探索で最大 n 回の距離計算を行う。上位 k 件には
+最大 k 件のヒープを使い、距離表全体を保存しない。件数だけを数える場合は各点の
+近傍リストを作らない。近似探索、木による枝刈り、R の索引の読み書きは扱わない。
+[数値照合](../../tools/bioc/compare_neighbors.py)は BiocNeighbors の
+`ExhaustiveParam` と比較する。同距離の例では別途、添字を含む全件の整列と照合する。

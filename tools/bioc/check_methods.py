@@ -330,6 +330,29 @@ my corr = eigencor [0,1] [2,3] fit
     yield "figures", setup + "\nuse std::stats::infer::*\nuse std::stats::adjust::*\n", checks
 
     checks = []
+    for constructor in ("a.build_index", "d.build_index_by manhattan", "m.cosine_index"):
+        check("neighbors", constructor, suffix=".find_distance 2")
+    for call in ["a.find_knn 2", "d.find_knn_at 1 [1,0]", "idx.query_knn 2 q",
+                 "idx.find_neighbors 6.0", "m.query_neighbors 4.0 q"]:
+        check("neighbors", call, suffix=".index")
+    for call in ["m.find_distance 2", "idx.query_distance 1 q",
+                 "idx.count_neighbors 3.0", "d.count_query_neighbors 5.0 q"]:
+        check("neighbors", call)
+    check("neighbors", "idx.find_mutual_nn 2 1 q")
+    check("neighbors", "idx.find_neighbors_each [5.0,0.0,9.0]", suffix=".index")
+    check("neighbors", "idx.query_neighbors_each [4.0,8.0] q", suffix=".distance")
+    check("neighbors", "a.count_neighbors_each [3.0,0.0,9.0]")
+    check("neighbors", "d.count_query_neighbors_each [4.0,8.0] q")
+    check("neighbors", "neighbors.neighbor_hits", suffix=".subject_counts")
+    yield "neighbors", MATRICES + """
+use std::bioc::neighbors::*
+use std::stats::distance::*
+my idx = a.build_index_by manhattan
+my q = [[3.0,0.0,2.0,4.0],[1.0,6.0,2.0,9.0]]
+my neighbors = idx.query_knn 2 q
+""", checks
+
+    checks = []
     check("files", "train.fold_file_rows [] row")
     check("files", "train.fold_file_blocks 3 [] block")
     check("files", "keyed.fold_feature_rows 0 [] feature")

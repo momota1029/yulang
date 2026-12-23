@@ -3342,6 +3342,13 @@ run_cmd do
 #print axioms Yulang.BiocMissing.enough_observations
 #print axioms Yulang.BiocMissing.implicit_count
 #print axioms Yulang.BiocMissing.zero_block_ranks
+#print axioms Yulang.BiocNeighbors.start
+#print axioms Yulang.BiocNeighbors.ignore_worse
+#print axioms Yulang.BiocNeighbors.replace_worst
+#print axioms Yulang.BiocNeighbors.reorder
+#print axioms Yulang.BiocNeighbors.range_membership
+#print axioms Yulang.BiocNeighbors.hit_subjects
+#print axioms Yulang.BiocNeighbors.mutual_membership
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

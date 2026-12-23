@@ -32,7 +32,7 @@ my width(x: list float, y: list float) =
     p
 
 // Rescale on every new maximum to avoid squaring a large or tiny input.
-my l2(x: list float, y: list float) =
+our l2(x: list float, y: list float) =
     my step (scale,ss) j =
         my d = magnitude(x[j]-y[j])
         if d > scale: (d,1.0+ss*square(scale/d))
