@@ -1385,6 +1385,29 @@ HTTPS リンクは描画済みの段落内の範囲と宛先を別途与える�
 出典　2026-12-21 のユーザー決定（AMS の分割に自由を残す）。核の評価規則は変わらず、
 [一段組のページ分割](../notes/verification/2026-12-21-yumark-page-classes.md)は組版ホストで扱う。
 
+### AMS 原稿と編集可能な図〔確定、2026-12-23〕
+
+- `amsart(manuscript::get())` は `write_article` と同じ版面で、式番号を通し番号で左に置く。
+  `equations="section"` なら節ごとに数え、`tags="right"` なら右に置く。`size` は 8～12 pt、
+  `paper` は `"letter"` または `"a4"`。`margin` に正の値を指定した場合は mm で四辺の余白を取る。
+- `\title(short="…"){…}` と `\author(short="…"){…}` の短い表記を柱に用いる。
+  日付、分類、キーワード、謝辞はタイトルのあるページ下部に、連絡先は本文の後に組む。
+  `\subsection_title(numbered=true, ref="space")[The $ L^2 $ case]` のように、
+  見出しの数式と参照先を分けて書ける。`newtheorem("Claim", "result", "section")` の第二引数は
+  番号列の名前。同名の定理と補題が番号を共有する。
+- `std::mark::ams::math` の `brack(n,k)` は角括弧の二項係数、`infer(P,Q)` は上に前提、
+  下に結論を置く推論規則を表す。`negthin`・`med`・`thick` はそれぞれ −3・4・5 mu の空き。
+- `std::mark::cd` の `\commute` では `\object(行, 列)[…]` の行と列を 1 から数える。
+  `\morphism(始点, 終点)[…]` の端点は対象の記述順で 1 から数える。
+  `std::mark::sketch` の座標は cm で上向きが正。接続線の端点は編集後のラベルを測って決める。
+  `std::mark::page` の `\newpage()` は改ページ、`\vspace` の指定値は mm。
+- `std::mark::bibliography` の `read_bib` の結果は `\bib_field(books, "key", "year")` と
+  `\bibliography(books)` で共有できる。
+
+出典　2026-12-23 の移行要件（AMS の組版と、原稿を直接編集できる数式・図表）。
+[組版と改ページの検査原稿](../notes/verification/yumark-ams-sections-figures.yu)と
+[文献データを差し替える検査](../crates/yu-core/tests/yumark_chapters/packages.rs)を参照。
+
 ## 英語の段落とハイフネーション〔確定、2026-12-19〕
 
 `std::mark::ams::article::write_article` は既定で原稿全体を英語として組む。
