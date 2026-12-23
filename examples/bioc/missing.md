@@ -1,0 +1,148 @@
+# 欠損と数値のゼロを区別する
+
+`std::bioc::missing` の `masked_matrix` は、欠損の位置を値から独立に持つ。
+測定できなかった位置には、欠損の印として使うための特殊な数値を用意する必要がない。
+疎行列で省略された数値の 0 は、欠損位置に指定しない限り観測値に含める。
+
+## 表から数値列を指定する
+
+地点 A の `x` は観測された 0 で、地点 B の `x` は空欄である。
+`x` の平均は (0 + 6 + 3) / 3 = 3 になる。
+最後の行は、各列の観測値の平均でその列の欠損だけを埋める例。
+
+```yulang
+use std::stats::table::*
+use std::bioc::missing::*
+use std::bioc::delayed::*
+
+my table = delimited "," "site,x,y\nA,0,1\nB,,2\nC,6,NA\nD,3,9\n"
+my v = table.masked_table_at [1,2]
+say: v.row_any_missing
+say: v.complete_row_indices
+say: v.col_missing_counts
+say: v.col_observed_means
+say: (v.fill_masked_cols v.col_observed_means).realize
+```
+
+```text
+[false, true, true, false]
+[0, 3]
+[1, 1]
+[3.0, 4.0]
+[[0.0, 1.0], [3.0, 2.0], [6.0, 4.0], [3.0, 9.0]]
+```
+
+`masked_table_at ids table` は [統計表](../stats/README.md)の `numeric_columns_at` と同じく、
+見出しのある表から 0 始まりの列番号を重複なく 1 個以上指定する。
+空欄と `NA` を欠損とし、数値を解釈できない欄では停止する。
+見出しを除いた行番号も 0 から数える。
+
+- `masked_columns block` は `std::stats::missing` の数値ブロックを受け取る。
+  `block.columns` と `block.masks` の外側は列、内側は行である。
+- `as_numeric_columns m` で同じ形式に戻せる。欠損位置には仮の 0 と `false` を置く。
+  全列を実体化するため、大きな行列では先に `masked_subset` で範囲を選ぶ。
+  [列の組ごとの相関](../stats/preparation.md#列の組ごとに欠測を除く)にも使える。
+
+## 行列に欠損位置を付ける
+
+`MissingPositions` のメソッドは関数としても呼べる。
+`a.with_missing rows cols` と `with_missing rows cols a` は同じ結果になる。
+二重リスト、配列、[遅延行列](sources.md)、[圧縮列](sparse.md)に対応する。
+
+| 呼出し | 指定するもの |
+| --- | --- |
+| `a.with_presence flags` | 行列と同じ形の真偽値。`true` が観測済み、`false` が欠損 |
+| `a.with_missing rows cols` | 長さの等しい行番号と列番号の列。対応する位置を欠損とする。同じ座標の重複は 1 件 |
+| `a.with_missing_pattern pattern` | 同じ形の圧縮列。非ゼロ位置を欠損とする。値の符号や大きさは問わない |
+
+```yulang
+use std::bioc::missing::*
+use std::bioc::sparse::*
+use std::bioc::delayed::*
+
+my a = [[0.0,1.0,8.0],[4.0,0.0,2.0]]
+my m = (sparsify a).with_missing [0,0,1] [0,2,2]
+say: m.row_missing_counts
+say: m.col_any_missing
+say: m.row_observed_means
+say: m.complete_col_indices
+say: (m.fill_masked (-1.0)).realize
+```
+
+```text
+[2, 1]
+[true, false, true]
+[1.0, 2.0]
+[1]
+[[-1.0, 1.0, -1.0], [4.0, 0.0, -1.0]]
+```
+
+`missing_at i j` は 1 か所を調べる。`row_any_missing` と `col_any_missing` は欠損を含むか、
+`row_missing_counts` と `col_missing_counts` は欠損の個数を返す。
+`complete_row_indices` と `complete_col_indices` は欠損のない行・列の位置を元の順に返す。
+いずれも測定値を読まない。
+[R の rowAnyNAs と colAnyNAs](https://www.bioconductor.org/packages/release/bioc/manuals/MatrixGenerics/man/MatrixGenerics.pdf#page=5)
+との照合では、R で `NA` を置いた位置に対応するビットを `false` にした。
+マスクにない非有限値は、集計時に読み出すとエラーになる。
+
+## 観測値を集計する
+
+`masked_subset rows cols` は指定順に両軸を選ぶ。同じ位置を何度でも選べる。
+`masked_transpose` は値と欠損位置を一緒に転置する。
+次の例の読み手は対角位置で停止するが、欠損位置を除く集計と変換は最後まで進む。
+
+```yulang
+use std::stats::*
+use std::stats::missing::*
+use std::bioc::delayed::*
+use std::bioc::missing::*
+
+my a = delayed 3 3: \i j ->
+    if i == j: builtin::abort "unavailable" else: 10.0*i+j
+my flags = [[false,true,true],[true,false,true],[true,true,false]]
+my m = a.with_presence flags
+say: m.summarize_observed_rows sum
+say: (m.masked_subset [1,0,1] [0,1]).col_missing_counts
+my block = m.as_numeric_columns
+say: block.masks
+say: block.masked_columns.col_observed_means
+```
+
+```text
+[3.0, 22.0, 41.0]
+[1, 2]
+[[false, true, true], [true, false, true], [true, true, false]]
+[15.0, 11.0, 7.0]
+```
+
+各行・列の中で観測された測定値だけを使う。分散と標準偏差の分母は観測数 − 1。
+観測数が 0 の合計は 0。ほかの計算で必要な最小観測数を満たさない場合は停止する。
+
+| 行 | 列 | 結果 |
+| --- | --- | --- |
+| `row_observed_sums` | `col_observed_sums` | 合計 |
+| `row_observed_means` | `col_observed_means` | 平均 |
+| `row_observed_vars` | `col_observed_vars` | 標本分散 |
+| `row_observed_sds` | `col_observed_sds` | 標本標準偏差 |
+| `row_observed_mins` | `col_observed_mins` | 最小値 |
+| `row_observed_maxs` | `col_observed_maxs` | 最大値 |
+| `row_observed_medians` | `col_observed_medians` | 中央値 |
+| `row_observed_quantiles ps` | `col_observed_quantiles ps` | type 7 の分位点 |
+| `row_observed_iqrs` | `col_observed_iqrs` | 四分位範囲 |
+| `row_observed_mads` | `col_observed_mads` | 絶対偏差の中央値の 1.4826 倍 |
+
+この表の関数は疎行列の値と欠損位置を列ごとに照合し、観測数と残った非ゼロ値から計算する。
+行ごとに計算するときは圧縮列を一度転置する。
+`summarize_observed_rows f` と `summarize_observed_cols f` は任意の集計関数を使うために、
+各行または各列の観測値を 0 も含めて元の順に展開し、`f` に渡す。
+全位置が欠損なら空のリストを渡す。
+
+## 欠損位置を補って数値行列に戻す
+
+`fill_masked value` は一定値、`fill_masked_rows xs` は行ごと、`fill_masked_cols xs` は
+列ごとの有限値で補う。返り値は `delayed_matrix` である。
+読み出しが必要になったときに、その位置に応じて観測値または補う値を返す。
+訓練用と評価用の表がある場合、訓練用の表で求めた補完値を保存して両方に適用できる。
+
+[検査記録](../../notes/verification/2026-12-23-bioc-missing.md)に、
+圧縮した欠損位置と観測列の関係、検査範囲をまとめた。

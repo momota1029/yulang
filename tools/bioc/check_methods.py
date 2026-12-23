@@ -80,6 +80,36 @@ def cases():
 
     checks = []
     setup = MATRICES + """
+use std::bioc::missing::*
+use std::stats::table::*
+use std::stats::missing::*
+my table = [["a","b"],["1",""],["NA","0"]]
+my nums = numeric_columns_at [0,1] table
+my mask = sparse_matrix 3 4 [0,1] [1,0] [2.0,-3.0]
+my flags = [[true,false,true,true],[false,true,true,true],[true,true,true,true]]
+my x = m.with_missing [0,1] [1,0]
+"""
+    for op in ("a.with_presence flags", "d.with_missing [0,1] [1,0]", "m.with_missing_pattern mask",
+               "x.masked_subset [2,0,0] [1,2]", "x.masked_transpose"):
+        check("missing", op, suffix=".row_missing_counts")
+    check("missing", "x.missing_at 0 1")
+    check("missing", "x.as_numeric_columns")
+    check("missing", "table.masked_table_at [1,0]", suffix=".as_numeric_columns")
+    check("missing", "nums.masked_columns", suffix=".as_numeric_columns")
+    for axis in ("row", "col"):
+        for op in ("missing_counts", "any_missing"):
+            check("missing", f"x.{axis}_{op}")
+        check("missing", f"x.complete_{axis}_indices")
+        check("missing", f"x.summarize_observed_{axis}s sum")
+        for op in ("sums", "means", "vars", "sds", "mins", "maxs", "medians", "iqrs", "mads",
+                   "quantiles [0.25,0.75]"):
+            check("missing", f"x.{axis}_observed_{op}")
+    for op in ("fill_masked 3.0", "fill_masked_rows [1,2,3]", "fill_masked_cols [3,1,4,2]"):
+        check("missing", f"x.{op}", suffix=".realize")
+    yield "missing", setup, checks
+
+    checks = []
+    setup = MATRICES + """
 use std::bioc::exchange::*
 use std::bioc::matrix_market::*
 my rows = ["x","y","z"]

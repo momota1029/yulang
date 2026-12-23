@@ -134,11 +134,18 @@ our is_missing(s: str) = s == "" or s == "NA"
 // positions. Malformed values are errors even in partially missing rows.
 pub numeric_column name table =
     my fields = column name table
-    my append (values,present) i =
+    // BiocExchange.fill_exact on each projection. Avoid passing two
+    // growing prefixes through a single accumulator for every field.
+    my n = builtin::length fields
+    my $values:array float = [..((0..<n).map: \_ -> 0.0)]
+    my $present:array bool = [..((0..<n).map: \_ -> false)]
+    for i in 0..<n:
         my s = fields[i]
-        if is_missing s: (values+[0.0],present+[false])
-        else: (values+[parse_number s name i],present+[true])
-    my (xs,mask) = (0..<builtin::length fields).fold ([],[]) append
+        if not is_missing s:
+            &values[i] = parse_number s name i
+            &present[i] = true
+    my xs:list float = $values
+    my mask:list bool = $present
     {values:xs, present:mask}
 
 pub required_column name table =

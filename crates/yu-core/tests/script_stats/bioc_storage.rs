@@ -114,3 +114,28 @@ say: (m.col_sd_diffs 1,m.col_tabulates [0.0,1.0,256.0],(diag.col_prods)[0])"#,
         "(255, 1.0, 510, 256.0, [32896.0])\n([0.0], [[0, 1, 1]], 0.0)\n",
     );
 }
+
+#[test]
+fn numeric_measurements_and_presence_bits_are_filled_without_pair_prefixes() {
+    check_storage(
+        r#"use std::stats::table::*
+my data = (0..<n).map: \i -> if i == 0: ["NA"] else: ["1"]
+my t = [["x"]]+data
+my col = numeric_column_at 0 t
+say: (col.present[0],col.values[0],col.values[255])"#,
+        "(false, 0.0, 1.0)\n",
+    );
+}
+
+#[test]
+fn merging_a_pattern_with_a_numeric_column_avoids_quadratic_copies() {
+    check_storage(
+        r#"use std::bioc::missing::*
+my z = m.with_missing [0,100,200] [0,0,0]
+my s = z.masked_subset [0,1,100,1] [0,0]
+my a = z.masked_transpose
+say: (z.col_observed_sums,z.col_observed_medians,s.col_missing_counts,a.row_missing_counts)
+say: (z.col_observed_means[0] == 32593.0/253,z.col_observed_vars[0] > 5400.0)"#,
+        "([32593.0], [129.0], [2, 2], [3])\n(true, true)\n",
+    );
+}
