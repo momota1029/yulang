@@ -137,25 +137,29 @@ pub(super) struct InfixCall {
     pub result: Id,
 }
 
-// A single solve_with owns these two allocations. Fresh component graphs
+// A single solve_with owns these allocations. Fresh component graphs
 // start at port zero. Even a suspended attempt must drop all predecessors
 // before the next one, and snapshots and nested solves keep their own data.
 #[derive(Default)]
 pub(super) struct Buffers {
     ports: Vec<Port>,
     rows: Vec<Predecessors>,
+    pending: VecDeque<(Id, Id)>,
 }
 
 impl Buffers {
     pub(super) fn use_for<T>(&mut self, mut g: Graph, check: impl FnOnce(&mut Graph) -> T) -> T {
-        debug_assert!(g.ports.is_empty() && g.rows.is_empty());
+        debug_assert!(g.ports.is_empty() && g.rows.is_empty() && g.pending.is_empty());
         g.ports = std::mem::take(&mut self.ports);
         g.rows = std::mem::take(&mut self.rows);
+        g.pending = std::mem::take(&mut self.pending);
         let result = check(&mut g);
         g.ports.clear();
         g.rows.clear();
+        g.pending.clear();
         self.ports = g.ports;
         self.rows = g.rows;
+        self.pending = g.pending;
         result
     }
 }
@@ -317,7 +321,7 @@ pub(super) struct Graph {
     handled: sites::SiteTable<HashMap<Id, Vec<Key>>>,
     // Subgraph of value forwarding. Calling the value releases its
     // latent effects, while passing the value on preserves protection.
-    forwarded: HashMap<Id, Vec<Id>>,
+    forwarded: PortMap<Predecessors>,
     closures: closures::Closures,
     pub(super) simple_value_bindings: Option<Vec<(rowan::TextRange, Id)>>,
     pub grants: HashMap<Id, Grant>,
@@ -700,6 +704,10 @@ impl Graph {
         if from != to {
             self.forwarded.entry(to).or_default().push(from);
         }
+    }
+
+    fn forwarding(&self, to: Id) -> Option<&[Id]> {
+        self.forwarded.get(&to).map(Predecessors::as_slice)
     }
 
     // A conversion emits its target only if the source reaches this
@@ -1542,6 +1550,8 @@ mod alignment_tests {
         assert!(suspended.is_none());
         let ports = buffers.ports.as_ptr();
         let rows = buffers.rows.as_ptr();
+        let queue = buffers.pending.capacity();
+        assert!(queue >= 8 && buffers.pending.is_empty());
         assert!(buffers.ports.is_empty() && buffers.rows.is_empty());
         assert!(buffers.ports.capacity() >= 9 && buffers.rows.capacity() >= 9);
         buffers.use_for(Graph::default(), |g| {
@@ -1549,6 +1559,8 @@ mod alignment_tests {
             assert_eq!(g.row(), 0);
             assert_eq!(g.ports.as_ptr(), ports);
             assert_eq!(g.rows.as_ptr(), rows);
+            assert_eq!(g.pending.capacity(), queue);
+            assert!(g.pending.is_empty());
             assert_eq!(g.ports[0].lower, Bound::default());
             assert!(g.ports[0].before.is_empty() && g.rows[0].is_empty());
         });

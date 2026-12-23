@@ -249,7 +249,7 @@ impl Graph {
             let origins = cache.entry(receiver).or_insert_with(|| {
                 let mut origins = self.sources(
                     receiver,
-                    |i| self.forwarded.get(&i).map(Vec::as_slice),
+                    |i| self.forwarding(i),
                     |i| {
                         #[cfg(test)]
                         if let Some(log) = &mut trace {
@@ -306,7 +306,7 @@ impl Graph {
     pub(super) fn origins(&self, receiver: Id) -> Vec<Id> {
         self.sources(
             receiver,
-            |i| self.forwarded.get(&i).map(Vec::as_slice),
+            |i| self.forwarding(i),
             |i| !self.forwarded.contains_key(&i),
         )
     }
@@ -317,7 +317,7 @@ impl Graph {
         if self.receiver_slots.contains(&receiver) {
             None
         } else {
-            self.forwarded.get(&receiver).map(Vec::as_slice)
+            self.forwarding(receiver)
         }
     }
 
@@ -328,7 +328,7 @@ impl Graph {
         if tails.contains_key(&receiver) {
             self.receiver_links(receiver)
         } else {
-            self.forwarded.get(&receiver).map(Vec::as_slice)
+            self.forwarding(receiver)
         }
     }
 

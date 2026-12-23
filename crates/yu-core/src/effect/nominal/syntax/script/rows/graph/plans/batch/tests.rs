@@ -124,7 +124,7 @@ fn check_correlation(g: &Graph, b: &Boundary) {
         let mut strict = false;
         visit(
             receiver,
-            |i| g.forwarded.get(&i).map_or(&[], Vec::as_slice),
+            |i| g.forwarding(i).unwrap_or_default(),
             |i| {
                 if b.tails.contains_key(&i) {
                     targets.push(i);
@@ -202,7 +202,7 @@ fn relays_distinguish_aliases_strict_alternatives_and_intermediate_tails() {
             for (from, to) in [(0, 2), (2, 3), (3, 4), (4, 2), (3, 5)] {
                 g.include(from, to);
             }
-            g.forwarded.insert(6, alternatives.clone());
+            g.forwarded.insert(6, alternatives.clone().into());
             for (site, receiver) in [(2, 0), (3, 6), (4, 6), (5, 1)] {
                 g.calls.insert(site, (receiver, Permission::Glob));
             }

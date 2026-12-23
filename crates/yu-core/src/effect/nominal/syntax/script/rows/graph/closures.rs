@@ -49,7 +49,7 @@ impl Graph {
         }
         visit(
             latent,
-            |id| self.forwarded.get(&id).map_or(&[], Vec::as_slice),
+            |id| self.forwarding(id).unwrap_or_default(),
             |id| {
                 if let Some((_, scope)) = self.closures.bodies.get(&id) {
                     work.extend(scope.captures.values().copied());
@@ -101,7 +101,7 @@ impl Graph {
                     if i != to && inputs.contains_key(&i) {
                         &[]
                     } else {
-                        self.forwarded.get(&i).map_or(&[], Vec::as_slice)
+                        self.forwarding(i).unwrap_or_default()
                     }
                 },
                 |i| {

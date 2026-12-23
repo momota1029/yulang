@@ -19,7 +19,7 @@ pub(in super::super) struct Evidence {
     group: Option<Rc<str>>,
 }
 
-fn table<K: Ord, V>(map: &HashMap<K, V>) -> Vec<(&K, &V)> {
+fn table<K: Ord, V, S>(map: &HashMap<K, V, S>) -> Vec<(&K, &V)> {
     let mut rows: Vec<_> = map.iter().collect();
     rows.sort_unstable_by_key(|x| x.0);
     rows

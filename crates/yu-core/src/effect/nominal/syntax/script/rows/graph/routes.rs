@@ -64,7 +64,7 @@ impl Graph {
                     if i != to && functions.contains_key(&i) {
                         &[]
                     } else {
-                        self.forwarded.get(&i).map_or(&[], Vec::as_slice)
+                        self.forwarding(i).unwrap_or_default()
                     }
                 },
                 |i| {
@@ -476,7 +476,7 @@ impl Graph {
             let mut kept = false;
             visit(
                 to,
-                |i| self.forwarded.get(&i).map_or(&[], Vec::as_slice),
+                |i| self.forwarding(i).unwrap_or_default(),
                 |i| {
                     #[cfg(test)]
                     evidence.order.push(i);
