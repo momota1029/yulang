@@ -63,8 +63,12 @@ pub Huge = size 22
 pub HUGE = size 30
 pub strong(d: _ -> [typography] phrase) = with_family(in_text d, faces(heavy=1,1))
 pub textit(d: _ -> [typography] phrase) = with_body(in_text d, 2)
+// In an italic theorem body emph switches back to upright, textit does not.
+pub emph(d: _ -> [typography] phrase) =
+    my face = if current().fonts.regular == 2: 0 else: 2
+    with_body(in_text d, face)
 pub sans_serif(d: _ -> [typography] phrase) = with_body(in_text d, 10)
-pub textcolor(r:int,g:int,b:int,d: _ -> [typography] phrase) = color(in_text d,rgb {red:r, green:g, blue:b})
+pub textcolor(r:int,g:int,b:int,d: _ -> [typography] _) = color(fragment d,rgb {red:r, green:g, blue:b})
 pub literal(s: str) = (paper {site:"",}).render_inline s
 pub chars = literal
 // Carry destinations on the actual text and formula spans. Line breaking,

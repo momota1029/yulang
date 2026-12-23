@@ -12,19 +12,25 @@ pub underset(note: math, base: math) =
     math {mathml:"<munder accentunder='false'><mrow>" + base.mathml + "</mrow><mrow>" + note.mathml + "</mrow></munder>",}
 
 // A forced style resets the script depth. Plain binom inherits it.
-my fraction(style: str, choose: bool, a: math, b: math) =
-    my rule = if choose: " linethickness='0'" else: ""
+my fraction(style: str, fences: str, a: math, b: math) =
+    my rule = if not (fences == ""): " linethickness='0'" else: ""
     my body = "<mfrac" + rule + "><mrow>" + a.mathml + "</mrow><mrow>" + b.mathml + "</mrow></mfrac>"
-    my inner = if choose: "<mo>(</mo>" + body + "<mo>)</mo>" else: body
+    my inner = if fences == "()": "<mo>(</mo>" + body + "<mo>)</mo>"
+        else if fences == "[]": "<mo>[</mo>" + body + "<mo>]</mo>"
+        else: body
     math {mathml:"<mrow" + style + ">" + inner + "</mrow>",}
 
 my display_style = " displaystyle='true' scriptlevel='0'"
 my compact = " displaystyle='false' scriptlevel='0'"
-pub dfrac a b = fraction display_style false a b
-pub tfrac a b = fraction compact false a b
-pub binom a b = fraction "" true a b
-pub dbinom a b = fraction display_style true a b
-pub tbinom a b = fraction compact true a b
+pub dfrac a b = fraction display_style "" a b
+// A horizontal rule separates the premises and the conclusion.
+// A premise list is an ordinary matrix with no delimiters.
+pub infer premises conclusion = fraction display_style "" premises conclusion
+pub tfrac a b = fraction compact "" a b
+pub binom a b = fraction "" "()" a b
+pub brack a b = fraction "" "[]" a b
+pub dbinom a b = fraction display_style "()" a b
+pub tbinom a b = fraction compact "()" a b
 
 // Keep both operands as math values so scripts and fractions determine the
 // size of the angle brackets together.
