@@ -25,13 +25,24 @@ fn main() {
                 let line = line.unwrap();
                 let count: usize = line.strip_prefix("0 ").unwrap().parse().unwrap();
                 assert!(count > 0);
-                let start = Instant::now();
-                for _ in 0..count {
-                    let mut out = Vec::new();
-                    program.run_with_args(&mut out, 65_536, Host::Native, &[])?;
-                    assert_eq!(out, expected);
+                #[cfg(not(prepared_columns))]
+                {
+                    let start = Instant::now();
+                    for _ in 0..count {
+                        let mut out = Vec::new();
+                        program.run_with_args(&mut out, 65_536, Host::Native, &[])?;
+                        assert_eq!(out, expected);
+                    }
+                    println!("{}", start.elapsed().as_nanos());
                 }
-                println!("{}", start.elapsed().as_nanos());
+                #[cfg(prepared_columns)]
+                {
+                    assert_eq!(count, 1);
+                    let mut out = Interval::default();
+                    program.run_with_args(&mut out, 65_536, Host::Native, &[])?;
+                    assert_eq!(out.bytes, expected);
+                    println!("{}", out.duration.unwrap().as_nanos());
+                }
             }
             // A binary built without the optional backend would also
             // produce the right numbers. Check the observed path in a
@@ -55,4 +66,36 @@ fn main() {
             Ok(Vec::new())
         })
         .unwrap();
+}
+
+// say writes synchronously to the host. Mark the interval around the
+// calculation, then check all three lines, including the answer.
+#[cfg(prepared_columns)]
+#[derive(Default)]
+struct Interval {
+    bytes: Vec<u8>,
+    start: Option<Instant>,
+    duration: Option<std::time::Duration>,
+}
+
+#[cfg(prepared_columns)]
+impl io::Write for Interval {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if let Some(start) = self.start
+            && self.duration.is_none()
+        {
+            self.duration = Some(start.elapsed());
+            assert_eq!(bytes, b"1\n");
+        }
+        self.bytes.extend_from_slice(bytes);
+        if self.start.is_none() {
+            assert_eq!(bytes, b"0\n");
+            self.start = Some(Instant::now());
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }

@@ -28,7 +28,7 @@ RESULTS = {
 }
 
 
-def prepare(folder, case):
+def prepare(folder, case, prepared=False):
     source = "use std::stats::*\n"
     if case == "reciprocal":
         source += r"my xs = (0..<200000).map: \i -> 1.0/(i+1.0)" + "\n"
@@ -36,36 +36,44 @@ def prepare(folder, case):
         source += r"my xs = (0..<200000).map: \i -> 0.25*i-1024.0" + "\n"
     if case not in ("average", "reciprocal", "variance"):
         source += r"my ws = (0..<200000).map: \i -> if i < 50000: 0.0 else: 1.0+i*0.0625" + "\n"
-    source += {
-        "average": "say: mean xs",
-        "reciprocal": "say: mean xs",
-        "variance": "say: pvariance xs",
-        "dot": r"say: (0..<200000).fold 0.0: \a i -> a+xs[i]*ws[i]",
-        "covariance": "say: pcovariance xs ws",
-        "weighted": "say: weighted_mean ws xs",
-        "wvar": "say: weighted_pvariance ws xs",
-        "pairs": r"""my l = (0..<200000).map: \i -> i > 15999
+    if case == "pairs":
+        source += r"""my l = (0..<200000).map: \i -> i > 15999
 my r = (0..<200000).map: \i -> i < 176000
-my p = complete_pairs l r xs ws
-say (builtin::length p.x, p.x[0], p.y[159999])""",
+"""
+    result = {
+        "average": "mean xs",
+        "reciprocal": "mean xs",
+        "variance": "pvariance xs",
+        "dot": r"(0..<200000).fold 0.0: \a i -> a+xs[i]*ws[i]",
+        "covariance": "pcovariance xs ws",
+        "weighted": "weighted_mean ws xs",
+        "wvar": "weighted_pvariance ws xs",
+        "pairs": "complete_pairs l r xs ws",
     }[case]
+    if prepared:
+        source += "say 0\n"
+    source += "my p = " + result + "\n"
+    if prepared:
+        source += "say 1\n"
+    source += "say (builtin::length p.x, p.x[0], p.y[159999])" if case == "pairs" else "say p"
     src = folder / (case + ".yu")
     src.write_text(source + "\n", encoding="utf-8")
     out = src.with_suffix(".out")
     parts = [str(x) if isinstance(x, int) or x.is_integer()
              else format(Decimal.from_float(x), "f") for x in RESULTS[case]]
     result = parts[0] if len(parts) == 1 else "(" + ", ".join(parts) + ")"
-    out.write_text(result + "\n", encoding="utf-8")
+    out.write_text(("0\n1\n" if prepared else "") + result + "\n", encoding="utf-8")
     return src, out
 
 
-def numpy_case(np, case, inplace):
+def numpy_inputs(np, case, inplace):
+    masks = w = None
     if case == "reciprocal":
         x = np.arange(1, 200001, dtype=np.float64)
-        return (np.mean(np.reciprocal(x, out=x) if inplace else 1.0 / x),)
+        return (np.reciprocal(x, out=x) if inplace else 1.0 / x), w, masks
     i = np.arange(200000, dtype=np.float64)
     if case == "pairs":
-        keep = (i > 15999) & (i < 176000)
+        masks = (i > 15999, i < 176000)
     if case not in ("average", "variance"):
         w = i * 0.0625
         w += 1.0
@@ -76,7 +84,11 @@ def numpy_case(np, case, inplace):
         x -= 1024.0
     else:
         x = 0.25 * i - 1024.0
-    if case == "average":
+    return x, w, masks
+
+
+def numpy_result(np, case, inplace, x, w, masks):
+    if case in ("average", "reciprocal"):
         return (np.mean(x),)
     if case == "variance":
         return (np.var(x),)
@@ -94,13 +106,14 @@ def numpy_case(np, case, inplace):
             return (np.average(x, weights=w),)
         return (np.average((x - mean)**2, weights=w),)
     if case == "pairs":
+        keep = masks[0] & masks[1]
         a, b = x[keep], w[keep]
         return (len(a), a[0], b[159999])
     raise ValueError(case)
 
 
 def measure(np, case, folder, binaries, args):
-    src, out = prepare(folder, case)
+    src, out = prepare(folder, case, args.prepared)
     with ExitStack() as stack:
         programs = {k: worker(stack, [v, src, out]) for k, v in binaries.items()}
         names = [*programs, "NumPy", "NumPy-inplace"]
@@ -110,9 +123,17 @@ def measure(np, case, folder, binaries, args):
                 if name in programs:
                     ns = compare.observe(programs[name], 0, 1)
                 else:
-                    start = time.perf_counter_ns()
-                    result = numpy_case(np, case, name == "NumPy-inplace")
+                    inplace = name == "NumPy-inplace"
+                    if args.prepared:
+                        inputs = numpy_inputs(np, case, inplace)
+                        start = time.perf_counter_ns()
+                        result = numpy_result(np, case, inplace, *inputs)
+                    else:
+                        start = time.perf_counter_ns()
+                        result = numpy_result(np, case, inplace, *numpy_inputs(np, case, inplace))
                     ns = time.perf_counter_ns() - start
+                    if args.prepared:
+                        del inputs
                     tol = 0 if case in ("average", "pairs") else 2e-14
                     for a, b in zip(result, RESULTS[case], strict=True):
                         if not math.isclose(a, b, rel_tol=tol):
@@ -120,7 +141,7 @@ def measure(np, case, folder, binaries, args):
                 if ns <= 0:
                     raise ValueError("invalid timing")
                 print(json.dumps(dict(case=case, build=name, ns=ns, sample=sample,
-                                      cpu=args.cpu)), flush=True)
+                                      cpu=args.cpu, prepared=args.prepared)), flush=True)
                 if sample:
                     times[name].append(ns / 1e6)
     if any(p.returncode for p in programs.values()):
@@ -138,6 +159,7 @@ def main():
     parser.add_argument("--cpu", type=int, default=8)
     parser.add_argument("--case", choices=RESULTS, action="append")
     parser.add_argument("--pairs", type=int, choices=(3, 5), default=3)
+    parser.add_argument("--prepared", action="store_true", help="exclude column generation")
     args = parser.parse_args()
     os.environ.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1",
                       YULANG_CACHE="off")
@@ -151,6 +173,8 @@ def main():
             if lib:
                 programs[name] = folder / name
                 flags = ("verify_native",) if name == "jit" else ()
+                if args.prepared:
+                    flags += ("prepared_columns",)
                 compare.compile_worker(lib, programs[name], "invocations.rs",
                                        externs=("mimalloc",), cfgs=flags)
         os.sched_setaffinity(0, {args.cpu})
