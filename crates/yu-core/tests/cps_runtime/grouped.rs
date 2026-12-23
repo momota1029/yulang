@@ -2,6 +2,20 @@
 use super::*;
 
 #[test]
+fn straight_line_calls_with_real_operands_can_enter_the_mixed_traversal() {
+    let t = check(
+        r#"my add a x = a+x
+my xs = (0..<520).map: \i -> 0.25*i-64.0
+my ys = xs.map: \x -> x*2
+say (xs[1],ys[519])
+say: ys.fold 0.0 add
+say: (0..<520).fold 0.5 add"#,
+        "(-63.75, 131.5)\n910.0\n134940.5\n",
+    );
+    assert!(t.grouped_steps >= 4 * 480);
+}
+
+#[test]
 fn conditional_columns_keep_element_order_and_read_the_current_environment() {
     let mut expected = String::new();
     for k in [7_i64, -3] {
