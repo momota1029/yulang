@@ -26,7 +26,7 @@ make_case <- function(n, p) {
                 if (is.null(dim(y))) unname(as.vector(y)) else unname(as.matrix(y))
             }
             out[[paste0(axis,"AnyNAs")]] <- compute("AnyNAs")
-            for (op in c("Sums2","Means2","Vars","Sds","Mins","Maxs","Medians","IQRs","Mads"))
+            for (op in c("Sums","Means","Sums2","Means2","Vars","Sds","Mins","Maxs","Medians","IQRs","Mads"))
                 out[[paste0(axis,op)]] <- compute(op, na.rm=TRUE)
             out[[paste0(axis,"Quantiles")]] <- compute("Quantiles", probs=c(0,0.25,0.75,1), na.rm=TRUE)
         }
