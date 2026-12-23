@@ -30,9 +30,13 @@ scalar <- function() {
     for (i in 0:499999) s <- step(s, 100)
     s
 }
-both <- function() {
-    x <- matrix(0, 64000, 4)
-    for (j in 1:4) x[(1:16000) + (j-1)*16000, j] <- j
+both <- function(dense) {
+    if (dense) {
+        x <- 1 / outer((1:64000) / 64000, 1:4, "+")
+    } else {
+        x <- matrix(0, 64000, 4)
+        for (j in 1:4) x[(1:16000) + (j-1)*16000, j] <- j
+    }
     c(svd(x, nu=0, nv=0)$d, svd(t(x), nu=0, nv=0)$d)
 }
 run <- function(case) {
@@ -42,7 +46,8 @@ run <- function(case) {
         mapped = vapply(callbacks(affine), mapped, numeric(3)),
         higher_vec = vapply(callbacks(vector_affine), total_vec, numeric(1)),
         mapped_vec = vapply(callbacks(vector_affine), mapped_vec, numeric(3)),
-        wide = both(),
+        wide = both(FALSE),
+        dense = both(TRUE),
         stop("unknown case"))
 }
 
