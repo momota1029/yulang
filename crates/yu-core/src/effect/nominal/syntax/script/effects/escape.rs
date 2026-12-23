@@ -135,6 +135,34 @@ impl Driver<'_> {
         Self::layout_at(None, value, site)
     }
 
+    // Inverse of capture_layout for a data constructor. This recovers
+    // the slots for a nested choice or for Make, without reading them.
+    pub(super) fn choice_template(&self, arm: &Alternative, site: &Node) -> Check<Data> {
+        let Some(Step::Handler(op)) = self.steps.get(arm.tag) else {
+            return Err(unsupported(site));
+        };
+        let Control::Closing(Closing::Recipe { layout } | Closing::Pack { layout, .. }) =
+            op.as_ref()
+        else {
+            return Err(unsupported(site));
+        };
+        let mut body = arm.body.clone();
+        let mut invalid = false;
+        relocate(&mut body, site, &mut |s| {
+            if let Source::Cell(i) = s
+                && let Some(Source::Cell(at)) = layout.get(i)
+            {
+                return *at;
+            }
+            invalid = true;
+            0
+        })?;
+        if invalid {
+            return Err(unsupported(site));
+        }
+        Ok(body)
+    }
+
     fn layout_at(pack: Option<&mut Self>, value: &mut Data, site: &Node) -> Check<Vec<Source>> {
         let mut indices = HashMap::new();
         let mut layout = Vec::new();

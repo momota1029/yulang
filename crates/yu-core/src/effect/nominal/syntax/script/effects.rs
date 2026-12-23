@@ -13,6 +13,7 @@ use crate::{
 };
 use registers::ScalarTag;
 
+mod accumulator;
 mod callback;
 mod method_argument;
 pub(super) use callback::{Callback, Parameter, Visibility};

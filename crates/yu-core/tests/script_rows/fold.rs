@@ -255,3 +255,112 @@ our choose xs = transform xs (\x -> (x,nondet::branch()))";
         ],
     );
 }
+
+#[test]
+fn constructor_accumulators_keep_the_empty_seed_and_visit_each_item_once() {
+    let source = r#"my x:opt int = just 1
+my hold (s:opt int) (y:str) = s
+say: [].fold x hold
+say: ["x"].fold (just 1) (\s x -> s)
+my step s i =
+    say i
+    case s:
+        nil -> just i
+        just j -> if i < 0: nil else: just (j+i)
+my reduce xs = xs.fold nil
+say: reduce [] step
+say: reduce [2,3,-1,4,5] step
+my a:array int = [1,2]
+say: a.fold (just 5) step
+say: (2..4).fold nil step"#;
+    let mut out = Vec::new();
+    compile(source).run(&mut out, 4096).unwrap();
+    assert_eq!(
+        out,
+        b"just 1\njust 1\nnil\n2\n3\n-1\n4\n5\njust 9\n1\n2\njust 8\n2\n3\n4\njust 9\n"
+    );
+}
+
+#[test]
+fn constructor_payloads_and_sibling_slots_are_independent() {
+    let source = r#"my add s i = case s:
+    nil -> just (i,1)
+    just (v,n) -> just (v+i,n+1)
+say: [1,2,3].fold nil add
+my collect s i = case s:
+    nil -> just [[i]]
+    just xss -> just (xss+[[i]])
+say: (1..3).fold nil collect
+my swap (a,b) _ = (b,a)
+say: [1,2,3].fold (nil,just 2) swap
+say: [0].fold (just 1,just 2) swap
+my append s i = {val:just i,total:s.total+i}
+my r = [1,2,3].fold {val:nil,total:0} append
+say: (r.val,r.total)"#;
+    let mut out = Vec::new();
+    compile(source).run(&mut out, 4096).unwrap();
+    assert_eq!(
+        out,
+        b"just (6, 3)\njust [[1], [2], [3]]\n(just 2, nil)\n(just 2, just 1)\n(just 3, 6)\n"
+    );
+}
+
+#[test]
+fn constructor_layout_uses_nominal_identity_and_replays_the_captured_branch() {
+    let source = r#"enum status 'a = disabled | ready 'a | done
+my consume s x = case s:
+    status::disabled -> status::ready x
+    status::ready _ -> status::done
+    status::done -> status::disabled
+say: case [1,2,3,4].fold status::disabled consume:
+    status::disabled -> 0
+    status::ready v -> v
+    status::done -> -1
+my step s x = if nondet::branch(): just x else: s
+my run xs = case xs.fold nil step:
+    nil -> 0
+    just y -> y
+say: (run [1,2,3]).list"#;
+    let mut out = Vec::new();
+    compile(source).run(&mut out, 4096).unwrap();
+    assert_eq!(out, b"4\n[3, 2, 3, 1, 3, 2, 3, 0]\n");
+    let bad = r#"my bad (s:opt int) (x:int) = just "x"
+say: [1,2].fold (just 4) bad"#;
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(bad.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn constructor_snapshots_preserve_reads_across_assignment_and_early_exits() {
+    let source = r#"my $x = just 1
+my saved = $x
+&x = nil
+say saved
+say $x
+&x = just 7
+say $x
+my $s:opt int = nil
+for i in 1..3:
+    &s = case $s:
+        nil -> just i
+        just j -> just (j+i)
+say $s
+my maybe b = sub:
+    if b: return (just 1)
+    nil
+say: maybe true
+say: maybe false
+my state = [1,2].fold (just (just 0)) (\s x -> just (just x))
+say: case state:
+    nil -> 0
+    just x -> case x:
+        nil -> 1
+        just v -> v"#;
+    let mut out = Vec::new();
+    compile(source).run(&mut out, 4096).unwrap();
+    assert_eq!(out, b"just 1\nnil\njust 7\njust 6\njust 1\nnil\n2\n");
+}

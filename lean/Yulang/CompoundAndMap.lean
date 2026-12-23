@@ -38,4 +38,17 @@ theorem map_trace {m : Type → Type} [Monad m] [LawfulMonad m] (f : α → m β
     simp only [List.foldlM, List.mapM_cons, bind_assoc, pure_bind, ih]
     simp
 
+-- A loop may store a tagged snapshot across the back edge. Provided
+-- unpack recovers each stored value, this transformation preserves
+-- the complete monadic traversal, including the empty path.
+theorem fold_snapshot {m : Type → Type} [Monad m] [LawfulMonad m] {γ : Type}
+    (pack : α → γ) (unpack : γ → α) (roundtrip : ∀ x, unpack (pack x) = x)
+    (step : α → β → m α) (xs : List β) (z : α) :
+    xs.foldlM (fun acc x => do pure (pack (← step (unpack acc) x))) (pack z) =
+      (do pure (pack (← xs.foldlM step z))) := by
+  induction xs generalizing z with
+  | nil => simp
+  | cons a xs ih =>
+    simp only [List.foldlM, roundtrip, bind_assoc, pure_bind, ih]
+
 end Yulang.CompoundAndMap

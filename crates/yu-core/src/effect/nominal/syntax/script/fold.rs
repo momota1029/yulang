@@ -71,12 +71,18 @@ impl Driver<'_> {
         }
         let mut source = self.list_input(fold.source);
         let (seed, start) = self.fold_initial(env, &mut source, &arg, seed, site)?;
-        let mut state = self.snapshot(&seed, site)?;
+        let mut state = self.snapshot_for_update(&seed, site)?;
         open_accumulator(&mut state);
         self.traverse_from(source, site, start, |d, item, _| {
             let result = d.fold_step(env, &arg, state.clone(), item, site)?;
             if !matches!(result, Data::Never(_)) {
-                d.update_accumulator(&state, result, site)?;
+                // A callback may swap fields. Freeze the whole product
+                // once before committing any of the new values.
+                let result = match &result {
+                    Data::Tuple(_) | Data::Record(..) => d.snapshot(&result, site)?,
+                    _ => result,
+                };
+                d.write_joined(&state, result, site)?;
             }
             Ok(())
         })?;
@@ -93,7 +99,8 @@ impl Driver<'_> {
         mut seed: Data,
         site: &Node,
     ) -> Check<(Data, usize)> {
-        if !self.unpinned_seed(&seed) {
+        let needs_choice = self.missing_choice_layout(&seed);
+        if !needs_choice && !self.unpinned_seed(&seed) {
             return Ok((seed, 0));
         }
         for (key, closure) in std::iter::once((site, None)).chain(domain(arg)) {
@@ -111,7 +118,7 @@ impl Driver<'_> {
                     &mut open,
                 );
                 self.plan_seed(&mut seed, &shape);
-                if !open {
+                if !open && !needs_choice {
                     return Ok((seed, 0));
                 }
             }
@@ -233,36 +240,6 @@ impl Driver<'_> {
             return Ok(next);
         }
         self.supply(env, next, item, site)
-    }
-
-    // Back edges are also constraints, including through a tuple.
-    // Freeze a tuple before any updates (the callback can swap slots).
-    fn update_accumulator(&mut self, state: &Data, result: Data, site: &Node) -> Check<()> {
-        match (state, result) {
-            (
-                Data::Inferred(Expr::Read(i), _),
-                value @ (Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_)),
-            ) => {
-                // A polymorphic reply can still be awaiting its layout.
-                // Include it in the back edge before checking Step::Set.
-                let (_, e) = self.scalar_input(value, site).scalar(site)?;
-                let from = self.slot(e);
-                self.exit_flow(from, i - 1);
-                self.steps.push(Step::Set { to: i - 1, from });
-                Ok(())
-            }
-            (Data::Tuple(xs), Data::Tuple(ys)) if xs.len() == ys.len() => {
-                let frozen = ys
-                    .iter()
-                    .map(|v| self.snapshot(v, site))
-                    .collect::<Check<Vec<_>>>()?;
-                for (x, y) in xs.iter().zip(frozen) {
-                    self.update_accumulator(x, y, site)?;
-                }
-                Ok(())
-            }
-            (_, v) => self.write(state, v, site),
-        }
     }
 }
 

@@ -291,7 +291,21 @@ impl Driver<'_> {
     }
 
     pub(super) fn snapshot(&mut self, v: &Data, site: &Node) -> Check<Data> {
+        self.snapshot_with(v, site, &mut Self::freeze_choice)
+    }
+
+    pub(super) fn snapshot_for_update(&mut self, v: &Data, site: &Node) -> Check<Data> {
+        self.snapshot_with(v, site, &mut Self::declare_choice)
+    }
+
+    fn snapshot_with(
+        &mut self,
+        v: &Data,
+        site: &Node,
+        choice: &mut impl FnMut(&mut Self, &Data, &Node) -> Check<Data>,
+    ) -> Check<Data> {
         match v {
+            Data::Symbol(..) | Data::Variant(..) => choice(self, v, site),
             Data::Label(_) => Ok(v.clone()),
             Data::Record(owner, fields) => {
                 // Use the same stable order for snapshots and writes, even
@@ -300,7 +314,7 @@ impl Driver<'_> {
                 items.sort_unstable_by_key(|(name, _)| *name);
                 let copy = items
                     .into_iter()
-                    .map(|(k, v)| Ok((k.clone(), self.snapshot(v, site)?)))
+                    .map(|(k, v)| Ok((k.clone(), self.snapshot_with(v, site, choice)?)))
                     .collect::<Check<Fields>>()?;
                 Ok(Data::Record(owner.clone(), Rc::new(copy)))
             }
@@ -324,7 +338,7 @@ impl Driver<'_> {
                 let ys = v
                     .elements()
                     .iter()
-                    .map(|x| self.snapshot(x, site))
+                    .map(|x| self.snapshot_with(x, site, choice))
                     .collect::<Check<Vec<_>>>()?;
                 Ok(if let Data::List(xs) = v {
                     Data::List(xs.rebuild(ys))
@@ -337,7 +351,29 @@ impl Driver<'_> {
     }
 
     pub(super) fn write(&mut self, target: &Data, value: Data, site: &Node) -> Check<()> {
+        self.write_value(target, value, site, false)
+    }
+
+    // Back edges and constructor captures constrain the same scalar
+    // center on every path, including inside a tuple or record.
+    pub(super) fn write_joined(&mut self, target: &Data, value: Data, site: &Node) -> Check<()> {
+        self.write_value(target, value, site, true)
+    }
+
+    fn write_value(&mut self, target: &Data, value: Data, site: &Node, join: bool) -> Check<()> {
         match (target, value) {
+            (
+                Data::Inferred(Expr::Read(i), _),
+                v @ (Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_)),
+            ) if join => {
+                // A polymorphic reply can still be awaiting its layout.
+                // Include it in the back edge before checking Step::Set.
+                let (_, e) = self.scalar_input(v, site).scalar(site)?;
+                let from = self.slot(e);
+                self.exit_flow(from, i - 1);
+                self.steps.push(Step::Set { to: i - 1, from });
+            }
+            (Data::Variant(to, _), v) => self.assign_choice(*to, v, site)?,
             (Data::Pending(to), v) | (Data::Sequence(to), v @ Data::Pending(_)) => {
                 let from = match v {
                     Data::Pending(i) | Data::Sequence(i) => i,
@@ -395,14 +431,14 @@ impl Driver<'_> {
                 items.sort_unstable_by_key(|(name, _)| *name);
                 for (key, dest) in items {
                     let v = ys.get(key).ok_or_else(|| mismatch(site))?;
-                    self.write(dest, v.clone(), site)?;
+                    self.write_value(dest, v.clone(), site, join)?;
                 }
             }
             (Data::List(_), src @ Data::List(_)) | (Data::Tuple(_), src @ Data::Tuple(_))
                 if target.elements().len() == src.elements().len() =>
             {
                 for (dst, v) in target.elements().iter().zip(src.elements()) {
-                    self.write(dst, v.clone(), site)?
+                    self.write_value(dst, v.clone(), site, join)?
                 }
             }
             _ => return Err(mismatch(site)),

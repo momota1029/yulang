@@ -348,7 +348,7 @@ impl Driver<'_> {
                 (_, v) => self.write(&dst, v, site)?,
             }
         } else {
-            self.labels[id].result = Some(self.snapshot(&value, site)?);
+            self.labels[id].result = Some(self.snapshot_for_update(&value, site)?);
         }
         Ok(())
     }

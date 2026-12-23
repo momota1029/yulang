@@ -117,6 +117,45 @@ say: (r.rows,r.cols,r.records,r.state)"#;
     });
 }
 
+#[test]
+fn constructor_accumulators_cross_chunk_boundaries_and_survive_an_empty_file_body() {
+    let body = r#"my file = csv_matrix(columns=just [1],path 0)
+my top state i row = case state:
+    nil -> just (i,row[0])
+    just (at,x) -> if x < row[0]: just (i,row[0]) else: state
+my r = file.fold_file_rows nil top
+my blocks = file.fold_file_blocks 2 nil: \state i rows -> just (i,builtin::length rows)
+say r.state
+say blocks.state"#;
+    with_file(format!("{FILES}{body}"), |image| {
+        let data = format!("id,n\nfirst,3\n{},7\nend,4", "名".repeat(25_000));
+        assert_eq!(
+            run_files(image, &[data.as_bytes()]).unwrap(),
+            "just (1, 7.0)\njust (2, 1)\n"
+        );
+        assert_eq!(run_files(image, &[b"id,n\n"]).unwrap(), "nil\nnil\n");
+    });
+}
+
+#[test]
+fn constructor_state_agrees_for_memory_and_streamed_coordinates() {
+    let body = r#"my step s (e:sparse_entry) = case s:
+    nil -> just e.value
+    just x -> just (x+e.value)
+my r = fold_mtx p nil step
+my m = fold_matrix_market (std::io::file::read_text p) nil step
+say: (r.state,m.state)"#;
+    with_file(format!("{MARKET}{body}"), |image| {
+        for (data, expected) in [
+            ("0 3 0\n", "(nil, nil)\n"),
+            ("2 3 2\n1 1 3\n2 2 -1", "(just 2.0, just 2.0)\n"),
+        ] {
+            let text = format!("%%MatrixMarket matrix coordinate real general\n{data}");
+            assert_eq!(run_files(image, &[text.as_bytes()]).unwrap(), expected);
+        }
+    });
+}
+
 const FILES: &str = r#"use std::bioc::files::*
 my names = args::get()
 my path i = std::text::path::of_bytes: std::text::str::to_bytes names[i]

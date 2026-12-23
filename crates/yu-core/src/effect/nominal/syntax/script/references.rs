@@ -451,8 +451,10 @@ impl Driver<'_> {
         let slots = if let Some(shape) = shape {
             let columns = self.empty_columns(shape);
             self.snapshot(&columns, site)?
-        } else {
+        } else if value.callable() {
             self.cell_snapshot(value, site)?
+        } else {
+            self.snapshot_for_update(value, site)?
         };
         if let Some(ty) = annotation {
             self.arrays.annotation(&slots, ty, site, true);
