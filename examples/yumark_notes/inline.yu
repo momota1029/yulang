@@ -1,0 +1,50 @@
+use std::mark::format::*
+use std::mark::notes::*
+
+my twice f x = f (f x)
+my zero x = 0
+my answer = (twice zero "seed").show
+
+write_notes(left_head="YUMARK",right_head="INLINE CODE",left_foot="YULANG",manuscript::get())
+
+...
+
+# 文の中にコードを置く
+: 同じ一行を、原稿と紙面で見比べる
+
+## 原稿にこう書く
+
+```text
+[1] Apply `zero` twice to `"seed"`.
+```
+
+## 紙面ではこう読める
+
+[1] Apply `zero` twice to `"seed"`.
+
+[1] `"seed"` に `zero` を二度適用する。
+
+角括弧は残り、関数名と文字列は下のプログラムと同じ等幅書体になる。本文の中で変数を指すときも、`x` と `f` がコードのどれに当たるかを目で追える。
+
+## 式を書き、結果を載せる
+
+```yu
+my twice f x = f (f x)
+my zero x = 0
+my answer = (twice zero "seed").show
+```
+
+`twice zero "seed"` の結果を、変数 `answer` に文字列として保存した。
+下の一行は `\result_box(answer)` をバッククォートの外に書いて、実際に組んだ結果だ。
+
+\result_box(answer)
+
+最初に `zero` が受け取るのは文字列、次に受け取るのは整数だ。この違いが [推論編の最初の問い](https://github.com/momota1029/yulang/blob/main/papers/type-theory/yulang-inference-ja.pdf) につながる。
+
+## 記号をそのまま見せる
+
+| 行内コード | 紙面での読み方 |
+| --- | --- |
+| `int | str` | 縦線は型の一部 |
+| `[label](url)` | リンクの書き方 |
+| `\unknown(2)` | 未定義でも載せられる式 |

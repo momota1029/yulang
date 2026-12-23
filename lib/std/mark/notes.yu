@@ -10,29 +10,13 @@ pub use row
 pub use newpage
 pub use link
 
-// A backtick pair changes the face of literal text only. Formula spans,
-// link targets and already styled program text retain their identity.
 my text_part(p:span, face:style, s:str) =
     span {font:face,kind:"text",content:s,target:p.target}
 
-my words(p:span) =
-    my parts = builtin::str_split p.content "`"
-    my n = builtin::length parts
-    if n < 3 or p.font.fonts.regular == 1: [p]
-    else:
-        my mono = change p.font {fonts:single 1,size:9,ink:ink(30,59,122)}
-        nondet::list:
-            my i = each 0..<n
-            my odd = not (std::int::div(i,2)*2 == i)
-            my unclosed = odd and i == n-1
-            my face = if odd and not unclosed: mono else: p.font
-            my part = if unclosed: "`"+parts[i] else: parts[i]
-            text_part p face part
-
-// A pipe table is one text paragraph with a separator row. Reuse the
-// tabular compositor, including its row keeps and cell line breaking.
-my pipe_table(p:span) =
-    my lines = builtin::str_split p.content.trim "\n"
+// Keep inline code as a span, including any literal pipes. A single marker
+// records its position during column splitting. Never read code as markup.
+my pipe_table(p:span, source:str, snippets:list (list span)) =
+    my lines = builtin::str_split source.trim "\n"
     my n = builtin::length lines
     if n < 3: nil
     else:
@@ -55,6 +39,7 @@ my pipe_table(p:span) =
                 width
             my cols = sizes.join ","
             my $body: list span = []
+            my $code = 0
             for i in 0..<n:
                 if not (i == 1):
                     my cells = split lines[i]
@@ -62,7 +47,13 @@ my pipe_table(p:span) =
                     for j in 1..<(count+1):
                         if j > 1: &parts = $parts + (literal " & ").items
                         my face = if i == 0: change p.font {ink:sea,} else: p.font
-                        &parts = $parts + words(text_part p face cells[j].trim)
+                        my pieces = builtin::str_split cells[j].trim "`"
+                        for k in 0..<(builtin::length pieces):
+                            if k > 0:
+                                &parts = $parts + snippets[$code]
+                                &code = $code+1
+                            if not (pieces[k] == ""):
+                                &parts = $parts + [text_part p face pieces[k]]
                     my line = phrase {items:$parts,}
                     my above = if i == 0: "top" else: "none"
                     my below = if i == 0: "mid" else if i == n-1: "bottom" else: "none"
@@ -71,16 +62,45 @@ my pipe_table(p:span) =
             my body = rows {items:$body,}
             just: comparison(\_ -> literal cols,\_ -> body)
 
-my arrange(body:rows) =
-    my items = nondet::list:
-        my p = each body.items
-        if not (p.kind == "text"): p
+my grid_at(items:list span, i:int) =
+    my $source = ""
+    my $code: list (list span) = []
+    my $pending: list span = []
+    my $end = i
+    for j in i..<(builtin::length items):
+        my p = items[j]
+        // Preserve the source sites on both sides of an embedded value.
+        if p.kind == "enter" or p.kind == "leave":
+            &pending = $pending + [p]
+            next
+        if not (p.kind == "text"): last
+        if p.font.fonts.regular == 1:
+            &pending = $pending + [p]
         else:
-            my grid = if p.content.starts_with "|": pipe_table p else: nil
-            case grid:
-                just block -> each block.items
-                nil -> each (words p)
-    rows {items:items,}
+            if builtin::length (builtin::str_split p.content "`") > 1: last
+            if builtin::length $pending > 0:
+                &code = $code + [$pending]
+                &source = $source + "`"
+                &pending = []
+            &source = $source + p.content
+            &end = j+1
+    case pipe_table(items[i],$source,$code):
+        just block -> just (block,$end)
+        nil -> nil
+
+my arrange(body:rows) =
+    my $skip = 0
+    my $items: list span = []
+    for i in 0..<(builtin::length body.items):
+        if not (i < $skip):
+            my p = body.items[i]
+            my start = p.kind == "text" and p.font.fonts.regular == 0 and p.content.starts_with "|"
+            case (if start: grid_at(body.items,i) else: nil):
+                just (block,after) ->
+                    &skip = after
+                    &items = $items + block.items
+                nil -> &items = $items + [p]
+    rows {items:$items,}
 
 // A B5 research note. A 39 em drawing fits the 138 mm measure.
 // Slot 0 is the text face, 1 is code, 2 is Latin running matter.

@@ -467,6 +467,7 @@ fn raw_text_length(source: &str, active_close: Option<ActiveClose>, math: bool) 
                         .chars()
                         .next_back()
                         .is_some_and(char::is_whitespace)
+                || source[length..].starts_with('`')
                 || source[length..].starts_with('$')
                 || source[length..].starts_with("\\$")))
     {

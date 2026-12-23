@@ -317,6 +317,8 @@ pub enum SyntaxKind {
     MathEscape,
     YmSubtitle,
     YmAttribution,
+    YmInlineCode,
+    YmCodeDelimiter,
 }
 
 impl From<SyntaxKind> for RowanSyntaxKind {
@@ -374,6 +376,8 @@ impl YulangLanguage {
             value if value == SyntaxKind::MathEscape as u16 => SyntaxKind::MathEscape,
             value if value == SyntaxKind::YmSubtitle as u16 => SyntaxKind::YmSubtitle,
             value if value == SyntaxKind::YmAttribution as u16 => SyntaxKind::YmAttribution,
+            value if value == SyntaxKind::YmInlineCode as u16 => SyntaxKind::YmInlineCode,
+            value if value == SyntaxKind::YmCodeDelimiter as u16 => SyntaxKind::YmCodeDelimiter,
 
             value if value == SyntaxKind::Manuscript as u16 => SyntaxKind::Manuscript,
             value if value == SyntaxKind::ManuscriptMarker as u16 => SyntaxKind::ManuscriptMarker,

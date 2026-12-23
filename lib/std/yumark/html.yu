@@ -17,3 +17,10 @@ impl RenderBlock html (blocks str):
 impl JoinInline html:
     type effects = []
     our f.join_inline a b = a + b
+
+impl RenderInline html inline_code:
+    type effects = []
+    our f.render_inline c = "<code>" + f.render_inline(c.0) + "</code>"
+impl RenderBlock html inline_code:
+    type effects = []
+    our f.render_block c = f.render_block(f.render_inline c)

@@ -3,6 +3,8 @@
 [一枚の入門原稿](quickstart.yu)（[PDF](quickstart.pdf)）は文書を二度描く例、
 [表紙つきの原稿](main.yu)（[PDF](main.pdf)）は三角数の証明を日本語と英語でひとつずつ載せた例である。
 
+[行内コードの原稿](inline.yu)（[PDF](inline.pdf)）は、記法をそのまま見せる場合と、計算して結果を載せる場合を同じページで比べる。
+
 ## 一枚目を書く
 
 次の内容を `note.yu` に保存する。先頭で組版を選び、`...` の後に本文を書く。
@@ -35,6 +37,7 @@ my total = 1 + 2
 ```sh
 cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang
 target/release/yulang run examples/yumark_notes/quickstart.yu -o quickstart.pdf
+target/release/yulang run examples/yumark_notes/inline.yu -o inline.pdf
 target/release/yulang run examples/yumark_notes/main.yu -o triangles.pdf
 ```
 
@@ -50,13 +53,21 @@ target/release/yulang run examples/yumark_notes/main.yu -o triangles.pdf
 本文の字下げはなく、ページ番号は右下に置く。柱と左下の文字は
 `write_notes(left_head="YUMARK",right_head="NOTES",left_foot="2026",manuscript::get())` で指定できる。
 
-本文中で短い識別子をバッククォートで囲むとコードの書体になる。これはテーマによる文字の装飾であり、
-中にある埋め込みなどの文書構文は有効である。プログラムをそのまま載せるときは上の例のように
+同じ行のバッククォート一対で囲んだ部分が行内コードになる。研究ノートでは等幅書体を使う。
+[入門原稿](quickstart.yu) の `my answer n = n.show` を使って、次の一行を組んでみよう。
+最初の埋め込みは式のまま紙面に残り、二つ目は `3` になる。
+
+```text
+`\answer(1 + 2)` の結果は \answer(1 + 2) になる。
+```
+
+行内コードでは `[名前](url)` や `$x$` もそのまま読める。閉じ忘れた印は本文に残り、
+次の行には影響しない。複数行のプログラムには上の例のように
 `yu` のフェンスを使う。`result` のフェンスは結果を青い縦罫の横に置く。
 実行した値を置くには、[三角数の例](main.yu)の `\result_box((triangle 7).show)` のように書く。
 
 単純な表は段落の前後を空け、外側にも縦線を置く。二行目は各列にハイフンを三本以上書く。
-テーマが一つのテキストとして受け取れる表を等幅の列に組む。式やリンクを含む表、列幅の指定には
+各列は同じ幅になる。行内コードに含まれる `|` は列を区切らない。式やリンクを含む表、列幅の指定には
 `\comparison` と `\row` を使う。
 
 ```text

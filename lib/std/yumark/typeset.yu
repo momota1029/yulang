@@ -1582,6 +1582,13 @@ impl RenderInline paper str:
         my p = plain current() "text" s
         phrase {items:located_one f.site p,}
     }
+impl RenderInline paper inline_code:
+    type effects = [typography]
+    our f.render_inline c = {
+        my face = change current() {fonts:single 1,size:9,ink:rgb {red:30,green:59,blue:122}}
+        my p = plain face "text" c.0
+        phrase {items:located_one f.site p,}
+    }
 impl RenderInline paper math:
     type effects = [typography]
     our f.render_inline m = {
@@ -1603,6 +1610,9 @@ impl RenderBlock paper phrase:
         my p = plain current() "paragraph" ""
         rows {items:[p] + located f.site s.items,}
     }
+impl RenderBlock paper inline_code:
+    type effects = [typography]
+    our f.render_block c = f.render_block(f.render_inline c)
 impl RenderBlock paper (blocks rows):
     type effects = []
     our f.render_block ps = {

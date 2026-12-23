@@ -87,7 +87,7 @@ fn application_name(node: &Node) -> Check<Option<std::borrow::Cow<'_, str>>> {
     }
     if tokens(node)
         .next()
-        .is_some_and(|t| t.kind() == K::Identifier)
+        .is_some_and(|t| matches!(t.kind(), K::Identifier | K::YmInlineCode))
     {
         return identifier(node).map(|s| Some(std::borrow::Cow::Owned(s)));
     }

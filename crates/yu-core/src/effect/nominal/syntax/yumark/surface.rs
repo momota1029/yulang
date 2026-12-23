@@ -312,6 +312,20 @@ pub(in super::super) fn list_item(n: GreenNode) -> GreenNode {
     GreenNode::new(n.kind(), item)
 }
 
+/// Use a literal operand as for a listing. Delimiters retain their
+/// widths in the projection, even when the body is empty.
+pub(in super::super) fn inline_code(n: GreenNode) -> GreenNode {
+    let body = n.children().find_map(|part| {
+        let t = part.into_token()?;
+        (t.kind() == K::YmText.into()).then(|| t.text())
+    });
+    let delimiter = || GreenToken::new(K::Whitespace.into(), "`").into();
+    command(
+        K::YmInlineCode,
+        vec![delimiter(), text(body.unwrap_or("")), delimiter()],
+    )
+}
+
 /// A fenced listing has two literal operands. Retain all delimiter bytes
 /// as trivia so an edit in the following paragraph still has the right
 /// source range. Never reinterpret code, quotes, or escapes as expressions.
@@ -449,9 +463,12 @@ pub(in super::super) fn command_site(head: &Node) -> Option<rowan::TextRange> {
             .descendants()
             .find(|n| n.kind() == K::IntegerLiteral)
             .map(|n| n.text_range()),
-        K::YmFenceMarker | K::YmInlineLink | K::YmSubtitle | K::YmQuoteBlock | K::YmAttribution => {
-            Some(chain.text_range())
-        }
+        K::YmFenceMarker
+        | K::YmInlineCode
+        | K::YmInlineLink
+        | K::YmSubtitle
+        | K::YmQuoteBlock
+        | K::YmAttribution => Some(chain.text_range()),
         _ => None,
     }
 }

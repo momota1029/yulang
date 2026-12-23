@@ -187,3 +187,23 @@ fn notes_typeset_the_manuscript_and_respect_explicit_body_font_paths() {
             .starts_with(b"%PDF-")
     );
 }
+
+#[cfg(feature = "pdf")]
+#[test]
+#[ignore = "requires the Yumark fonts"]
+fn inline_code_in_a_table_keeps_literal_pipes_and_undefined_commands() {
+    let book = Book::new("notes-inline");
+    book.source(include_str!("../../../examples/yumark_notes/inline.yu"));
+    let out = book
+        .cli()
+        .args(["run", "src/main.yu", "-o", "inline.pdf"])
+        .env_remove("YUMARK_BODY_FONTS")
+        .output()
+        .unwrap();
+    assert_eq!(stdout(out), "");
+    let pdf = fs::read(book.0.join("inline.pdf")).unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+    let objects = String::from_utf8_lossy(&pdf);
+    assert!(objects.contains("yulang-inference-ja.pdf)"));
+    assert!(!objects.contains("/URI(url)"));
+}

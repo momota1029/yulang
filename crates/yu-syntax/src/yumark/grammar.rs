@@ -2722,6 +2722,25 @@ where
                 self.emit_token(SyntaxKind::MathEscape, self.position..self.position + 2);
                 continue;
             }
+            // Only a complete pair owns its contents. An unmatched opener
+            // falls through to ordinary text, leaving the newline to its owner.
+            // Line-start fences have already been dispatched above.
+            if self.executable
+                && let Some(body) = rest.strip_prefix('`')
+                && let Some(len) = body.find(['`', '\r', '\n'])
+                && body.as_bytes()[len] == b'`'
+            {
+                let start = self.position;
+                let end = start + 1 + len;
+                self.sink.enter(SyntaxKind::YmInlineCode);
+                self.emit_token(SyntaxKind::YmCodeDelimiter, start..start + 1);
+                if len != 0 {
+                    self.emit_token(SyntaxKind::YmText, start + 1..end);
+                }
+                self.emit_token(SyntaxKind::YmCodeDelimiter, end..end + 1);
+                self.sink.exit();
+                continue;
+            }
             if self.executable && rest.starts_with('$') {
                 self.sink.enter(SyntaxKind::YmInlineRef);
                 self.sink.enter(if rest.starts_with("$$") {

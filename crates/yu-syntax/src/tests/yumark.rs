@@ -624,3 +624,54 @@ fn executable_annotations_bind_only_to_the_immediately_preceding_title_or_quote(
         }
     }
 }
+
+#[test]
+fn executable_inline_code_is_literal_on_one_line_and_yields_to_fences() {
+    use SyntaxKind as K;
+    let body = r#"前`[見出し](url) \missing(2) $x$ * /* ] }`後
+`open $y$
+next`
+> `\name`
+: [`x`](url)
+- `[value]`
+"#;
+    for doc in [
+        format!("...\n{body}\n```text\n`raw`\n```\n"),
+        format!("my q = '{{\n{body}}}"),
+        "my q = '[前`[ ]`後]".to_owned(),
+    ] {
+        for input in [doc.clone(), doc.replace('\n', "\r\n")] {
+            let src: std::sync::Arc<str> = input.as_str().into();
+            let parsed = crate::parse_file(
+                src.clone(),
+                std::sync::Arc::new(crate::scan_header(src)),
+                std::sync::Arc::new(crate::SyntaxEnvironment::empty()),
+            );
+            let root = SyntaxNode::new_root(parsed.green().clone());
+            assert_eq!(root.text().to_string(), input);
+            let count = |k| root.descendants().filter(|n| n.kind() == k).count();
+            assert_eq!(count(K::Error) + count(K::Missing), 0, "{root:#?}");
+            let codes: Vec<_> = root
+                .descendants()
+                .filter(|n| n.kind() == K::YmInlineCode)
+                .map(|n| n.text().to_string())
+                .collect();
+            if input.starts_with("my q = '[") {
+                assert_eq!(codes, ["`[ ]`"]);
+            } else {
+                assert_eq!(
+                    codes,
+                    [
+                        r"`[見出し](url) \missing(2) $x$ * /* ] }`",
+                        r"`\name`",
+                        "`x`",
+                        "`[value]`"
+                    ]
+                );
+                assert_eq!(count(K::InlineMathExpression), 1);
+                assert_eq!(count(K::YmInlineLink), 1);
+                assert_eq!(count(K::YmCodeFence), usize::from(input.starts_with("...")));
+            }
+        }
+    }
+}
