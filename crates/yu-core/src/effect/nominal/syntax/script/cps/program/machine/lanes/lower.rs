@@ -80,19 +80,18 @@ impl Builder {
             return Some(i as Slot);
         }
         let dst = Slot::try_from(self.nodes.len()).ok()?;
-        let state = |i: Slot| self.nodes[i as usize].state;
-        let dependent = match op {
-            Expr::Seed => true,
-            Expr::Binary(_, x, y) => state(x) || state(y),
-            Expr::Choose(c, x, y) => state(c) || state(x) || state(y),
-            Expr::Check(c, _) | Expr::Not(c) | Expr::Float(c) => state(c),
-            _ => false,
+        let mut uses = Uses {
+            row: op == Expr::Row,
+            item: op == Expr::Item,
+            seed: op == Expr::Seed,
         };
-        self.nodes.push(Node {
-            op,
-            kind,
-            state: dependent,
+        op.visit(|i| {
+            let source = self.nodes[i as usize].uses;
+            uses.row |= source.row;
+            uses.item |= source.item;
+            uses.seed |= source.seed;
         });
+        self.nodes.push(Node { op, kind, uses });
         Some(dst)
     }
 

@@ -3,59 +3,89 @@
 use super::*;
 use cranelift_codegen::ir::{condcodes::FloatCC, types::F64};
 
-pub(super) fn element(
-    f: &mut FunctionBuilder,
-    fail: Block,
-    code: &Kernel,
-    env: Reg,
-    seed: Reg,
-    row: Reg,
-    item: Reg,
-) -> Option<Reg> {
-    let mut values = Vec::with_capacity(code.nodes.len());
-    for node in &code.nodes {
-        let val = |i: Slot| values[i as usize];
-        let value = match node.op {
-            Expr::Seed => seed,
-            Expr::Item => item,
-            Expr::Row => row,
-            Expr::Capture(i) if (i as usize) < real::SLOTS => {
-                f.ins()
-                    .load(I64, MemFlagsData::new(), env, i32::from(i) * 8)
+// Emit immutable environment reads once, row expressions at the
+// outer header, then only the remaining operations per element.
+// Every input has already been defined in a dominating block.
+#[derive(Clone, Copy)]
+pub(super) enum Phase {
+    Entry(Reg),
+    Row(Reg),
+    Element { seed: Reg, item: Reg },
+}
+
+impl Phase {
+    pub(super) fn emit(
+        self,
+        f: &mut FunctionBuilder,
+        fail: Block,
+        code: &Kernel,
+        values: &mut [Option<Reg>; 256],
+    ) -> Option<()> {
+        for (i, node) in code.nodes.iter().enumerate() {
+            let body = node.uses.item || node.uses.seed;
+            let active = match self {
+                Self::Entry(_) => !body && !node.uses.row,
+                Self::Row(_) => !body && node.uses.row,
+                Self::Element { .. } => body,
+            };
+            if !active {
+                continue;
             }
-            Expr::Capture(_) => return None,
-            Expr::Fixed(x) => f.ins().iconst(I64, x),
-            Expr::Binary(op, x, y) => {
-                if code.nodes[x as usize].kind == Kind::Real {
-                    float(f, op, val(x), val(y))
-                } else {
-                    integer(f, fail, op, val(x), val(y))?
+            let val = |i: Slot| values[i as usize];
+            let value = match node.op {
+                Expr::Seed | Expr::Item => {
+                    let Self::Element { seed, item } = self else {
+                        return None;
+                    };
+                    if node.op == Expr::Seed { seed } else { item }
                 }
-            }
-            Expr::Choose(c, x, y) => f.ins().select(val(c), val(x), val(y)),
-            Expr::Not(x) => f.ins().bxor_imm_u(val(x), 1),
-            Expr::Float(x) => {
-                // Only signed integers between -2^53 and 2^53 take
-                // this path. The translated interval uses wrapping add.
-                let shifted = f.ins().iadd_imm_s(val(x), 1 << 53);
-                let too_big = f
-                    .ins()
-                    .icmp_imm_u(IntCC::UnsignedGreaterThan, shifted, 1 << 54);
-                reject(f, fail, too_big);
-                let v = f.ins().fcvt_from_sint(F64, val(x));
-                f.ins().bitcast(I64, MemFlagsData::new(), v)
-            }
-            Expr::Check(x, expected) => {
-                let bad = f
-                    .ins()
-                    .icmp_imm_s(IntCC::NotEqual, val(x), i64::from(expected));
-                reject(f, fail, bad);
-                val(x)
-            }
-        };
-        values.push(value);
+                Expr::Row => {
+                    let Self::Row(row) = self else {
+                        return None;
+                    };
+                    row
+                }
+                Expr::Capture(i) if (i as usize) < real::SLOTS => {
+                    let Self::Entry(env) = self else {
+                        return None;
+                    };
+                    f.ins()
+                        .load(I64, MemFlagsData::new(), env, i32::from(i) * 8)
+                }
+                Expr::Capture(_) => return None,
+                Expr::Fixed(x) => f.ins().iconst(I64, x),
+                Expr::Binary(op, x, y) => {
+                    if code.nodes[x as usize].kind == Kind::Real {
+                        float(f, op, val(x)?, val(y)?)
+                    } else {
+                        integer(f, fail, op, val(x)?, val(y)?)?
+                    }
+                }
+                Expr::Choose(c, x, y) => f.ins().select(val(c)?, val(x)?, val(y)?),
+                Expr::Not(x) => f.ins().bxor_imm_u(val(x)?, 1),
+                Expr::Float(x) => {
+                    // Only signed integers between -2^53 and 2^53 take
+                    // this path. The translated interval uses wrapping add.
+                    let shifted = f.ins().iadd_imm_s(val(x)?, 1 << 53);
+                    let too_big = f
+                        .ins()
+                        .icmp_imm_u(IntCC::UnsignedGreaterThan, shifted, 1 << 54);
+                    reject(f, fail, too_big);
+                    let v = f.ins().fcvt_from_sint(F64, val(x)?);
+                    f.ins().bitcast(I64, MemFlagsData::new(), v)
+                }
+                Expr::Check(x, expected) => {
+                    let bad = f
+                        .ins()
+                        .icmp_imm_s(IntCC::NotEqual, val(x)?, i64::from(expected));
+                    reject(f, fail, bad);
+                    val(x)?
+                }
+            };
+            values[i] = Some(value);
+        }
+        Some(())
     }
-    values.get(code.output as usize).copied()
 }
 
 fn reject(f: &mut FunctionBuilder, fail: Block, test: Reg) {

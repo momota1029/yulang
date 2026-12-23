@@ -121,10 +121,8 @@ impl Executable {
         let dst = if self.fold {
             &mut result as *mut i64
         } else {
-            let begin = out.len();
             out.try_reserve(n).ok()?;
-            out.resize(begin.checked_add(n)?, 0);
-            out[begin..].as_mut_ptr()
+            out.spare_capacity_mut().as_mut_ptr().cast::<i64>()
         };
         let ptr = self.module.as_ref()?.get_finalized_function(self.id);
         // SAFETY: compile emits a native C function with nine 64-bit
@@ -146,7 +144,17 @@ impl Executable {
                 dst,
             )
         };
-        (ok == 1).then_some(result)
+        if ok != 1 {
+            return None;
+        }
+        if !self.fold {
+            // SAFETY: try_reserve guaranteed n free slots. The only
+            // success edge follows a store at every r*width+c for
+            // 0 <= r < height and 0 <= c < width. No partial writes
+            // become readable on the failure edge.
+            unsafe { out.set_len(out.len() + n) };
+        }
+        Some(result)
     }
 }
 
@@ -190,18 +198,22 @@ fn compile(module: &mut JITModule, code: &Kernel, slices: [bool; 2]) -> Option<F
         return None;
     };
     let zero = f.ins().iconst(I64, 0);
+    let mut values = [None; 256];
+    emit::Phase::Entry(env).emit(&mut f, fail, code, &mut values)?;
     f.ins().jump(outer, &[zero.into(), seed.into()]);
 
     f.switch_to_block(outer);
     let r = f.block_params(outer)[0];
     let acc = f.block_params(outer)[1];
     let x = axis(&mut f, slices[0], rows, row, r);
+    emit::Phase::Row(x).emit(&mut f, fail, code, &mut values)?;
     f.ins().jump(inner, &[zero.into(), acc.into()]);
     f.switch_to_block(inner);
     let c = f.block_params(inner)[0];
     let old = f.block_params(inner)[1];
     let y = axis(&mut f, slices[1], cols, col, c);
-    let result = emit::element(&mut f, fail, code, env, old, x, y)?;
+    emit::Phase::Element { seed: old, item: y }.emit(&mut f, fail, code, &mut values)?;
+    let result = values[code.output as usize]?;
     let value = if code.seed.is_some() {
         result
     } else {

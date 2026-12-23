@@ -21,6 +21,9 @@ fn map(src: u8, ops: Vec<Op>, item: Kind, input: &[i64]) -> Option<Vec<i64>> {
     let mut output = vec![111, 222];
     let result = executable.run(&grid, &[0; real::SLOTS], 0, &mut output);
     assert_eq!(&output[..2], &[111, 222]);
+    if result.is_none() {
+        assert_eq!(output.len(), 2);
+    }
     let mut portable = vec![];
     let reference =
         portable::Workspace::default().run(&kernel, &grid, &[0; real::SLOTS], 0, &mut portable);
@@ -63,4 +66,63 @@ fn only_exact_conversions_enter_the_machine_loop() {
     for v in [i64::MIN, -edge - 1, edge + 1, i64::MAX] {
         assert!(cast(&[2, 3, v, 4]).is_none());
     }
+}
+
+#[test]
+fn replay_invariant_and_row_work_with_current_arguments_only() {
+    use real::inputs::{Input, Kind::Value, Path};
+    let plan = Guarded {
+        inputs: Box::new([
+            Input {
+                path: Path::Up(0),
+                kind: Value(1),
+            },
+            Input {
+                path: Path::Up(1),
+                kind: Value(2),
+            },
+        ]),
+        code: Plan {
+            ops: Box::new([
+                Op::Integer(3, 1),
+                Op::Binary(4, Arithmetic::Add, 2, 3),
+                Op::Binary(5, Arithmetic::Mul, 1, 4),
+                Op::Binary(6, Arithmetic::Add, 0, 5),
+            ]),
+            outputs: Box::new([6]),
+            tuple: false,
+        },
+    };
+    let kernel = Kernel::lower(
+        &plan,
+        &[Word::Int(0); real::SLOTS],
+        None,
+        Kind::Int,
+        Some(0),
+    )
+    .unwrap();
+    let native = Executable::new(&kernel, [true, true]).unwrap();
+    let mut out = vec![-7];
+    let mut run = |k: i64, last: i64, end: i64, expected: &[i64]| {
+        let rows = [2, last];
+        let cols = [-3, 0, end];
+        let grid = Grid {
+            rows: Axis::Values(Cow::Borrowed(&rows)),
+            cols: Axis::Values(Cow::Borrowed(&cols)),
+            height: rows.len(),
+            width: cols.len(),
+        };
+        let mut env = [0; real::SLOTS];
+        env[2] = k;
+        let result = native.run(&grid, &env, 0, &mut out);
+        assert_eq!(result.is_some(), !expected.is_empty());
+        assert_eq!(out[0], -7);
+        assert_eq!(&out[1..], expected);
+        out.truncate(1);
+    };
+    run(2, 4, 7, &[3, 6, 13, 9, 12, 19]);
+    run(i64::MAX, 4, 7, &[]);
+    run(2, i64::MAX, 7, &[]);
+    run(2, 4, i64::MAX - 9, &[]);
+    run(-3, 3, 5, &[-7, -4, 1, -9, -6, -1]);
 }

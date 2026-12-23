@@ -72,7 +72,16 @@ struct Kernel {
 struct Node {
     op: Expr,
     kind: Kind,
-    state: bool,
+    uses: Uses,
+}
+
+// Data dependencies are shared by portable scheduling and native
+// code motion. The seed changes in the inner loop of each reduction.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Uses {
+    row: bool,
+    item: bool,
+    seed: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -87,6 +96,24 @@ enum Expr {
     Not(Slot),
     Choose(Slot, Slot, Slot),
     Check(Slot, bool),
+}
+
+impl Expr {
+    fn visit(self, mut add: impl FnMut(Slot)) {
+        match self {
+            Self::Binary(_, x, y) => {
+                add(x);
+                add(y)
+            }
+            Self::Choose(c, x, y) => {
+                add(c);
+                add(x);
+                add(y)
+            }
+            Self::Check(c, _) | Self::Float(c) | Self::Not(c) => add(c),
+            _ => (),
+        }
+    }
 }
 
 enum Axis<'a> {
