@@ -615,3 +615,40 @@ fn explicit_touching_return_keeps_its_operand_shape_and_effects() {
     assert_eq!(bare_colon.cause, Cause::Unknown("return".into()));
     assert_eq!(bare_colon.range, 5..11);
 }
+
+#[test]
+fn local_functions_capture_values_whose_spelling_is_a_nullfix_operator() {
+    for name in ["next", "last", "redo"] {
+        let src = format!(
+            r#"my reduce m =
+    my {name} xs _ = xs
+    my summarize xs = (0..<1).fold xs {name}
+    m.map summarize
+my transform m =
+    my {name} xs = xs+2
+    my summarize xs = {name} xs
+    m.map summarize
+my parameter {name} m =
+    my summarize xs = {name} xs
+    m.map summarize
+my offset m =
+    my {name} = 5
+    my summarize xs = {name}+xs
+    m.map summarize
+reduce [1]
+transform [1,2]
+parameter (\x -> x+3) [1]
+offset [1]
+for i in 1..3:
+    if i == 2: next
+    say i"#
+        );
+        let mut out = Vec::new();
+        assert_eq!(
+            compile(&src).run(&mut out, 512).unwrap(),
+            ["[1]", "[3, 4]", "[4]", "[6]", "()"],
+            "{name}"
+        );
+        assert_eq!(out, b"1\n3\n");
+    }
+}

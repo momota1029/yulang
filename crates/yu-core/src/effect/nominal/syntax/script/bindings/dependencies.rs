@@ -134,7 +134,9 @@ impl Reads {
                         scope.reads.references.push(t);
                     }
                 }
-                K::IdentifierExpression | K::PrefixOperatorUse => {
+                // §2.4. A local binding can shadow a nullfix operator
+                // from the prelude. Retain that capture for nested bodies.
+                K::IdentifierExpression | K::NullfixOperatorUse | K::PrefixOperatorUse => {
                     let tail = walk.next_kind();
                     if tail == Some(K::PathTail) {
                         // Qualified paths have their own namespace.
