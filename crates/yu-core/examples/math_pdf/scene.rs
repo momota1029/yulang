@@ -424,6 +424,14 @@ impl Scene {
                     (paragraphs.len(), 0)
                 };
                 layout.line_mark(index, byte, tag).map_err(fail)?;
+            } else if let Some(spec) = line.strip_prefix("layout tabular ") {
+                let book = scene
+                    .book
+                    .as_ref()
+                    .ok_or_else(|| fail("missing tabular sheet"))?;
+                layout
+                    .record_tabular(paragraphs.len(), book, spec)
+                    .map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("layout ") {
                 layout.record(paragraphs.len(), spec).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("paper ") {
@@ -1031,9 +1039,8 @@ impl Scene {
                 if let Some(points) = point_fonts.current() {
                     p.set_display_points(points);
                 }
-                if beamer || layout.active() {
-                    p.display_math = true;
-                }
+                p.display_math = true;
+                p.article_ink = article.is_some();
             }
             if beamer
                 && let Some(p) = paragraphs.last_mut()
@@ -1076,8 +1083,8 @@ impl Scene {
             last.keep_next = false;
         }
         if let Some(class) = article {
-            class.finish(scene.book.as_mut(), &paragraphs);
-            if let Some(last) = paragraphs.last_mut() {
+            class.finish(scene.book.as_mut(), &mut paragraphs);
+            if let Some(last) = paragraphs.iter_mut().rev().find(|p| p.bottom_at.is_none()) {
                 last.keep_next = false;
             }
         }
@@ -1512,6 +1519,7 @@ mod tests {
             format!("{prefix}paragraph\ntext put 0 0 0\ninline 0 1 1 1\ndisplay 0 1 1 1");
         let (scene, paras) = Scene::flow(&commands, &[], 2).unwrap();
         assert_eq!((paras.len(), scene.leaves), (2, 2));
+        assert!(!paras[0].display_math && paras[1].display_math);
     }
 
     #[test]

@@ -317,8 +317,19 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
 }
 
 pub(super) fn extended(commands: &str) -> bool {
+    let article = english_article(commands);
     commands.lines().any(|s| {
-        s.starts_with("layout js-v1 ")
+        (article
+            && (s.starts_with("style 2 ")
+                || s.starts_with("article-part subject ")
+                || matches!(
+                    s,
+                    "article-part subsubsection"
+                        | "article-part date"
+                        | "article-part email"
+                        | "article-part keywords"
+                )))
+            || s.starts_with("layout js-v1 ")
             || s.starts_with("layout slide-v1 ")
             || s.starts_with("layout beamer-v1 ")
     })

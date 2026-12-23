@@ -3,7 +3,7 @@
 use super::super::texts;
 use rustybuzz::ttf_parser::Face;
 use yu_core::typeset::pdf::mixed::{
-    Alignment, Paragraph,
+    Alignment, Flex, Glue, Paragraph,
     book::{Book, Folio, Head},
 };
 
@@ -60,15 +60,20 @@ impl<'a> Fallback<'a> {
 
 pub(super) struct Article<'a> {
     fonts: Vec<Face<'a>>,
+    italic: Option<usize>,
+    left_tags: bool,
     title: Option<usize>,
+    short_title: Option<&'a str>,
+    short_author: Option<&'a str>,
     authors: Vec<usize>,
+    notes: usize,
     role: &'a str,
     next: &'a str,
 }
 
 impl<'a> Article<'a> {
     pub fn new(bodies: &'a [impl AsRef<[u8]>]) -> Self {
-        let fonts = if texts::has_roman(bodies) {
+        let fonts = if bodies.get(..7).is_some_and(texts::has_roman) {
             bodies[2..]
                 .iter()
                 .filter_map(|b| Face::parse(b.as_ref(), 0).ok())
@@ -76,30 +81,56 @@ impl<'a> Article<'a> {
         } else {
             Vec::new()
         };
+        // Slot two denotes italics in the markup. The bundled Roman
+        // family itself starts at two, followed by optional families.
+        let italic = bodies
+            .get(7..)
+            .and_then(texts::extended_fonts)
+            .and_then(|f| f.italic);
         Self {
             fonts,
+            italic,
+            left_tags: false,
             title: None,
+            short_title: None,
+            short_author: None,
             authors: vec![],
+            notes: 0,
             role: "",
             next: "",
         }
     }
 
     pub fn part(&mut self, name: &'a str) {
-        self.next = name;
+        if let Some(short) = name.strip_prefix("short-title ") {
+            self.short_title = Some(short);
+        } else if let Some(short) = name.strip_prefix("short-author ") {
+            self.short_author = Some(short);
+        } else if name == "left-tags" {
+            self.left_tags = true;
+        } else if name == "body" {
+            self.role = "";
+        } else {
+            self.next = name;
+        }
     }
 
     pub fn start(&mut self, index: usize, p: &mut Paragraph) {
         self.role = std::mem::take(&mut self.next);
+        p.article_metrics(self.italic, self.role == "title");
         p.line_pitch = std::num::NonZeroU32::new(match self.role {
-            "title" => 13_948,                // 14 TeX pt
-            "abstract" | "keywords" => 9_963, // 10 TeX pt
+            "title" => 13_948, // 14 TeX pt
+            "abstract" | "keywords" | "thanks" | "date" | "address" | "email" => 9_963,
+            role if role.starts_with("subject ") => 9_963,
             _ => 0,
         });
         match self.role {
             "title" => {
                 if index == 0 {
-                    p.top_space = 31_900;
+                    // AMS raises the first topskip from 10 to 42 TeX
+                    // points. Its letter frame already includes the normal
+                    // first baseline (0.7 of the line interval).
+                    p.first_ascent = (1000. * PT * (32. + 0.7 * 12.)) as u32;
                 }
                 self.title = Some(index);
             }
@@ -108,20 +139,62 @@ impl<'a> Article<'a> {
                 p.side_inset = 36;
                 p.block.align = Alignment::Justify;
                 p.styled_text(
-                    "Abstract.  ",
+                    "Abstract.",
                     if self.fonts.is_empty() { 0 } else { 5 },
                     Some(8. * PT),
                 );
+                // The label is set by the abstract list, with a 5pt separator.
+                fixed_space(p, 625, Some(8. * PT));
             }
-            "keywords" => p.side_inset = 36,
-            "section" | "subsection" => p.keep_whole = true,
+            "date" | "keywords" | "thanks" | "address" | "email" => {
+                self.credit(index, p);
+                return;
+            }
+            role if role.starts_with("subject ") => {
+                self.credit(index, p);
+                return;
+            }
+            "subsection" | "subsubsection" => return,
+            "section" => p.keep_whole = true,
             _ => return,
         }
         p.keep_next = true;
     }
 
-    pub fn finish(self, book: Option<&mut Book>, paragraphs: &[Paragraph]) {
+    fn credit(&mut self, index: usize, p: &mut Paragraph) {
+        p.block.align = Alignment::Justify;
+        p.block.indent = 12;
+        if !matches!(self.role, "address" | "email") && index > 0 {
+            p.bottom_at = Some((self.title.unwrap_or(0), 0));
+            p.block.before = 0;
+            p.article_note(self.notes == 0);
+            self.notes += 1;
+        }
+        let upright = if self.fonts.is_empty() { 0 } else { 4 };
+        let italic = self.italic.map_or(upright, |first| first + 1);
+        let size = Some(8. * PT);
+        match self.role {
+            "date" => p.styled_text("Date: ", italic, size),
+            "email" => p.styled_text("Email address: ", italic, size),
+            "keywords" => {
+                p.styled_text("Key words and phrases.", italic, size);
+                fixed_space(p, 500, size);
+            }
+            role if role.starts_with("subject ") => {
+                p.styled_text(&role[8..], upright, size);
+                p.styled_text(" Mathematics Subject Classification.", italic, size);
+                fixed_space(p, 500, size);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn finish(self, book: Option<&mut Book>, paragraphs: &mut [Paragraph]) {
         let Some(book) = book else { return };
+        let roman = (!self.fonts.is_empty()).then_some((2, book.settings.size * PT));
+        for p in paragraphs.iter_mut().filter(|p| p.end_label.is_some()) {
+            p.article_tag(self.left_tags, roman);
+        }
         if !matches!(book.position, Folio::Running(_)) {
             return;
         }
@@ -129,10 +202,14 @@ impl<'a> Article<'a> {
             book.position = Folio::Running(6);
         }
         let head = |i: usize| paragraphs[i].plain_text().replace(['\n', '\u{fffc}'], " ");
-        if let Some(i) = self.title {
+        if let Some(short) = self.short_title {
+            book.recto = Head::Fixed(short.to_uppercase());
+        } else if let Some(i) = self.title {
             book.recto = Head::Fixed(head(i));
         }
-        if !self.authors.is_empty() {
+        if let Some(short) = self.short_author {
+            book.verso = Head::Fixed(short.to_uppercase());
+        } else if !self.authors.is_empty() {
             book.verso = Head::Fixed(
                 self.authors
                     .into_iter()
@@ -154,13 +231,13 @@ impl<'a> Article<'a> {
         let caps;
         let text = if matches!(self.role, "title" | "author") {
             // Keep the byte length and every source boundary for the editor.
-            caps = text.to_ascii_uppercase();
+            caps = capitals(text);
             &caps[..]
         } else {
             text
         };
         let size = size.map(|n| n * PT);
-        let mut emit = |s: &str, id| {
+        let emit = |p: &mut Paragraph, s: &str, id| {
             if s.is_empty() {
                 return;
             }
@@ -170,21 +247,42 @@ impl<'a> Article<'a> {
                 p.styled_text(s, id, size)
             }
         };
-        if self.fonts.is_empty() || face > 1 {
-            return emit(text, face);
+        if self.fonts.is_empty() || face > 2 {
+            return emit(p, text, if face == 2 { 0 } else { face });
         }
+        let fallback = if face == 2 { 0 } else { face };
         let mut roman = match self.role {
-            "section" => 5,
+            _ if face == 2 || self.role == "subsubsection" => {
+                let pt = size.unwrap_or(10.).round() as i32;
+                self.italic.map_or(2, |start| {
+                    start
+                        + match pt {
+                            ..=7 => 0,
+                            8 => 1,
+                            9 => 2,
+                            10 => 3,
+                            _ => 4,
+                        }
+                })
+            }
+            "section" | "address" => 5,
             "subsection" => 3,
             _ if face == 1 => 3,
             _ if size.is_some_and(|n| n <= 8.) => 4,
             _ => 2,
         };
         let mut body = text;
-        if self.role == "section"
+        if p.byte_len() == 0
+            && target.is_none()
+            && matches!(self.role, "section" | "subsection" | "subsubsection")
             && let Some((n, _)) = text.split_once(". ")
+            && n.bytes()
+                .all(|b| b.is_ascii_digit() || b == b'.' || b.is_ascii_uppercase())
         {
-            emit(&text[..n.len() + 2], 2);
+            // AMS separates the upright counter and the heading by an
+            // unbreakable en space, regardless of the heading typeface.
+            emit(p, &text[..n.len() + 1], 2);
+            fixed_space(p, 500, size);
             body = &text[n.len() + 2..];
         }
         let font = &self.fonts[roman - 2];
@@ -194,14 +292,59 @@ impl<'a> Article<'a> {
             let next = if ch == '\n' || font.glyph_index(ch).is_some() {
                 preferred
             } else {
-                face
+                fallback
             };
             if next != roman {
-                emit(&body[start..index], roman);
+                emit(p, &body[start..index], roman);
                 roman = next;
                 start = index;
             }
         }
-        emit(&body[start..], roman);
+        emit(p, &body[start..], roman);
     }
+}
+
+fn fixed_space(p: &mut Paragraph, width: u32, size: Option<f32>) {
+    let fixed = Flex {
+        order: 0,
+        weight: 1,
+        limit: Some(0),
+    };
+    p.glue(
+        Glue {
+            width,
+            stretch: fixed,
+            shrink: fixed,
+            keep: true,
+        },
+        size,
+    );
+}
+
+// Case changes must not move the source boundaries traced by the editor.
+// For example é and É are both two bytes, but ß expands to two letters.
+fn capitals(text: &str) -> String {
+    text.chars()
+        .map(|ch| {
+            let mut upper = ch.to_uppercase();
+            let first = upper.next().unwrap_or(ch);
+            if first.len_utf8() == ch.len_utf8() && upper.next().is_none() {
+                first
+            } else {
+                ch
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn accented_title_preserves_glyph_source_boundaries() {
+    let text = "Poincaré, Maße, 研究";
+    let upper = capitals(text);
+    assert_eq!(upper, "POINCARÉ, MAßE, 研究");
+    assert!(
+        text.char_indices()
+            .map(|(i, _)| i)
+            .eq(upper.char_indices().map(|(i, _)| i))
+    );
 }

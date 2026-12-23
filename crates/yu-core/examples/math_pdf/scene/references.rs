@@ -177,6 +177,15 @@ impl<'a> Index<'a> {
                 text.strip_prefix('(')
                     .and_then(|s| s.strip_suffix(')'))
                     .unwrap_or(text)
+            } else if matches!(target.family, "section" | "chapter")
+                && let Some((number, _)) = text.split_once(". ")
+                && number
+                    .bytes()
+                    .all(|b| b == b'.' || b.is_ascii_alphanumeric())
+            {
+                // English numbered headings are "1.2. Title". Dots in
+                // either the hierarchy or the title are not delimiters.
+                number
             } else {
                 let brief = text.split_once('　').map_or(text, |(n, _)| n);
                 // Keep all of A.2 or 付録B.1. Dropping everything before
@@ -261,6 +270,17 @@ pub(crate) fn bottom(spec: &str) -> Result<(u32, &str, &str), &'static str> {
         .filter(|s| !s.is_empty())
         .ok_or("missing bottom text")?;
     Ok((size, mark, text))
+}
+
+#[test]
+fn english_sections_offer_short_and_descriptive_links() {
+    let labels = Index::read(
+        "paragraph\nref-text Section A.3\nanchor section here\nheading A.3. Cases 1. and 2.\n",
+    )
+    .unwrap();
+    assert_eq!(labels.link("number-ref", "here").unwrap().0, "A.3");
+    assert_eq!(labels.link("paren-ref", "here").unwrap().0, "(A.3)");
+    assert_eq!(labels.link("auto-ref", "here").unwrap().0, "Section A.3");
 }
 
 #[test]
