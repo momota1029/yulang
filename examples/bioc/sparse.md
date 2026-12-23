@@ -157,6 +157,33 @@ say: (parse_matrix_market text).realize
   対応する注釈表は別に保存する。[R の Matrix 側](https://stat.ethz.ch/R-manual/R-devel/library/Matrix/html/externalFormats.html)
   では `writeMM`、`readMM` で交換できる。
 
+[分割出力](exchange.md#matrix-market-の座標)では列位置を次の断片へ引き継ぎ、
+出力全体を保持せずに書き出せる。[HDF5 の圧縮行列との変換](hdf5.md)も参照。
+
+### 行と列を指定して読み込む
+
+`parse_matrix_market_subset rows cols text`、ファイルでは `read_mtx_subset rows cols path` に
+0 始まりの行位置・列位置を渡す。選択順と重複を保ち、空の選択も許す。
+ファイル内で同じ位置にある値を入力順に足してから、選択した回数だけ並べる。
+
+```yulang
+use std::bioc::sparse::*
+use std::bioc::matrix_market::*
+
+my text = "\u{25}\u{25}MatrixMarket matrix coordinate integer general\n50000 70000 3\n1 7 2\n30 1 3\n1 7 6\n"
+my m = parse_matrix_market_subset [29,0,29] [6,0] text
+say: m.realize
+```
+
+```text
+[[0.0, 3.0], [8.0, 0.0], [0.0, 3.0]]
+```
+
+入力は最後まで読み、選択外を含めて記録数、座標、値、対称形式の三角部分を検査する。
+選択外の値の合計は計算しない。元の列数に比例する列ポインタは不要で、
+選択した軸の位置、対象の座標記録、重複を展開した出力に応じて領域を使う。
+文字列を渡すときは、その文字列を置く領域も要る。
+
 ### ファイルを 1 回読んで集計する
 
 `fold_mtx path z step` は結果を `{rows,cols,records,state}` にまとめる。

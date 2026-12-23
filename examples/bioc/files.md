@@ -133,6 +133,8 @@ say: (scores.names,scores.state)
 同じ表から 3 成分を求めた [YuMark の原稿](../yumark_statistics/pcatools_files.yu)と
 [図の見本](../yumark_statistics/pcatools_files.png)では、付け加えた地点の得点も表示する。
 [PDF と HTML の作り方](../yumark_statistics/README.md#実行する)を参照。
+予測結果を表にするには [得点の CSV 出力](files/score_csv.yu)と
+[保存手順](exchange.md#ファイルに保存する)を使う。
 
 ```sh
 out=${CARGO_TARGET_DIR:-target}
