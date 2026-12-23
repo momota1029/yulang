@@ -3,8 +3,8 @@
 //! available. On a miss the original argument locations are still live.
 use super::*;
 use direct::Word;
+mod callbacks;
 mod calls;
-use calls::Frame;
 pub(super) use calls::Stack;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
@@ -49,11 +49,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         for &x in args.slice(self.p) {
             self.words.push(self.number_operand(x)?);
         }
-        let body = Body {
-            p: self.p,
-            constants: &self.constants,
-            up,
-        };
         self.numeric_stack.begin();
         let result = if let Some(plan) =
             self.numeric_stack
@@ -68,7 +63,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 ResultSlots::One(value(plan.outputs[0]))
             }
         } else {
-            body.run::<TRACE>(&mut self.words, &mut self.numeric_stack, f.pc)?
+            Body::new(self.p, &self.constants, up).run::<TRACE>(
+                &mut self.words,
+                &mut self.numeric_stack,
+                f.pc,
+            )?
         };
         match result {
             ResultSlots::One(x) => self.write(dst, x.expand()),
@@ -99,9 +98,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 }
 
 pub(super) struct Body<'a> {
-    pub(super) p: &'a Program,
-    pub(super) constants: &'a [V],
-    pub(super) up: &'a [V],
+    p: &'a Program,
+    constants: &'a [V],
+    up: &'a [V],
+    borrowed: SmallVec<[&'a V; 16]>,
 }
 
 enum ResultSlots {
@@ -109,9 +109,18 @@ enum ResultSlots {
     Fields(usize),
 }
 
-impl Body<'_> {
+impl<'a> Body<'a> {
+    pub(super) fn new(p: &'a Program, constants: &'a [V], up: &'a [V]) -> Self {
+        Self {
+            p,
+            constants,
+            up,
+            borrowed: SmallVec::new(),
+        }
+    }
+
     pub(super) fn step<const TRACE: bool>(
-        &self,
+        &mut self,
         words: &mut Vec<Word>,
         stack: &mut Stack,
         pc: usize,
@@ -128,34 +137,41 @@ impl Body<'_> {
     }
 
     #[inline(always)]
-    fn read(&self, words: &[Word], stack: &Stack, x: Src) -> Option<Word> {
+    fn read(&mut self, words: &[Word], stack: &Stack, x: Src) -> Option<Word> {
         match x {
             Src::Const(i) => Word::number(&self.constants[i as usize]),
             Src::Up(i) => self.captured(words[0], stack, i as usize),
-            Src::Local(0) | Src::Take(0) | Src::Peer(_) | Src::Function(_) => None,
+            Src::Local(0) | Src::Take(0) | Src::Peer(_) => None,
             _ => Word::get(words, 0, x),
         }
     }
 
     fn run<const TRACE: bool>(
-        &self,
+        &mut self,
         words: &mut Vec<Word>,
         stack: &mut Stack,
         mut pc: usize,
     ) -> Option<ResultSlots> {
+        self.borrowed.clear();
+        let p = self.p;
         let mut base = 0;
         loop {
-            let read = |x| self.read(&words[base..], stack, x);
-            let (dst, word) = match self.p.code[pc] {
+            let mut read = |x| self.read(&words[base..], stack, x);
+            let (dst, word) = match p.code[pc] {
                 Instr::Return(x) => {
-                    let value = read(x)?.result()?;
+                    let value = read(x)?;
                     let Some(frame) = stack.frames.pop() else {
-                        return Some(ResultSlots::One(value));
+                        return Some(ResultSlots::One(value.result()?));
                     };
                     words.truncate(base);
                     words.push(value);
                     base = frame.base;
-                    stack.captures.truncate(frame.keep);
+                    // A returned function may refer to this suffix.
+                    // Keep it until a scalar exits the enclosing call.
+                    if value.result().is_some() {
+                        stack.captures.truncate(frame.keep);
+                        self.borrowed.truncate(frame.borrowed);
+                    }
                     pc = frame.pc;
                     continue;
                 }
@@ -166,22 +182,50 @@ impl Body<'_> {
                     tail,
                     edge: Edge::Ordinary,
                 } => {
-                    let frame = Frame {
-                        base,
-                        pc: pc + 1,
-                        keep: stack.captures.len(),
-                    };
+                    let target = read(function)?;
+                    let frame = self.frame(base, pc, stack);
                     (base, pc) =
-                        self.push::<TRACE>(words, stack, frame, dest, function, args, tail)?;
+                        self.push::<TRACE>(words, stack, frame, dest, target, args, tail)?;
                     continue;
                 }
                 Instr::Closure(dst, id, up) => (dst, self.close(stack, &words[base..], id, up)?),
+                Instr::Project(dst, x, key) => {
+                    let Projection::Named(name) = &p.projections[key as usize] else {
+                        return None;
+                    };
+                    let Word::Borrowed(i) = read(x)? else {
+                        return None;
+                    };
+                    let value = self.borrowed[i as usize].named_field(name).ok()?;
+                    (dst, self.import(value)?)
+                }
+                Instr::Argument(dst, f, x, ready) => {
+                    let target = read(f)?;
+                    if !self.entry(stack, target)?.numeric {
+                        return None;
+                    }
+                    let x = self.read(&words[base..], stack, x)?;
+                    if !ready {
+                        let frame = self.frame(base, pc, stack);
+                        (base, pc) = self.push::<TRACE>(
+                            words,
+                            stack,
+                            frame,
+                            dst,
+                            x,
+                            Args::default(),
+                            false,
+                        )?;
+                        continue;
+                    }
+                    (dst, x)
+                }
                 Instr::Build(_, index) if stack.frames.is_empty() => {
-                    let Product::Tuple(fields) = self.p.products[index as usize] else {
+                    let Product::Tuple(fields) = p.products[index as usize] else {
                         return None;
                     };
                     let start = words.len();
-                    for &src in fields.slice(self.p) {
+                    for &src in fields.slice(p) {
                         words.push(self.read(&words[..start], stack, src)?.result()?);
                     }
                     return Some(ResultSlots::Fields(start));
@@ -202,13 +246,15 @@ impl Body<'_> {
                 }
                 Instr::Binary(dst, op, x, y) => (dst, read(x)?.binary(op, read(y)?)?),
                 Instr::Cast(dst, x, id) => {
-                    let Shape::Number(base) = self.p.conversions[id as usize] else {
-                        return None;
-                    };
-                    (dst, read(x)?.cast(base)?)
+                    let x = read(x)?;
+                    match p.conversions[id as usize] {
+                        Shape::Number(base) => (dst, x.cast(base)?),
+                        Shape::Callback(id) => (dst, self.adapter(stack, id, x)?),
+                        _ => return None,
+                    }
                 }
                 Instr::Width(dst, id) => {
-                    let rule = &self.p.widths[id as usize];
+                    let rule = &p.widths[id as usize];
                     if rule.owner != Src::Local(0) {
                         return None;
                     }
@@ -217,8 +263,10 @@ impl Body<'_> {
                         _ => None,
                     };
                     let (bound, tag) = rule
-                        .choose(self.p, incoming, |x| {
-                            read(x).and_then(Word::bound).ok_or(())
+                        .choose(p, incoming, |x| {
+                            self.read(&words[base..], stack, x)
+                                .and_then(Word::bound)
+                                .ok_or(())
                         })
                         .ok()?;
                     (dst, Word::Width(bound, tag))

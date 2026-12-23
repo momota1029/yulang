@@ -39,11 +39,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let Some((source, length)) = Source::from(&sequence) else {
             return Ok(());
         };
-        let body = Body {
-            p: self.p,
-            constants: &self.constants,
-            up,
-        };
+        let mut body = Body::new(self.p, &self.constants, up);
         let mut done = 0;
         while done < length {
             let Some(item) = source.word(done) else { break };

@@ -83,6 +83,14 @@ impl V {
         }
     }
 
+    pub(in super::super) fn named_field(&self, name: &str) -> Run<&V> {
+        match self {
+            Self::Struct(data, _) => Ok(&data.fields[data.layout.field(name)?]),
+            Self::Record(r, _) => r.get(name).ok_or(Invalid),
+            _ => Err(Invalid),
+        }
+    }
+
     pub(in super::super) fn project(&self, key: &Projection) -> Run<V> {
         match (key, self) {
             (Projection::IsRecord, x) => Ok(Self::Bit(matches!(x, Self::Record(..)))),
@@ -127,13 +135,10 @@ impl V {
                     value.at(index)
                 }
             }
-            (Projection::Named(name), Self::Struct(data, _)) => {
-                Ok(data.fields[data.layout.field(name)?].clone())
-            }
+            (Projection::Named(name), _) => self.named_field(name).cloned(),
             (Projection::Has(name), Self::Struct(data, _)) => {
                 Ok(Self::Bit(data.layout.field(name).is_ok()))
             }
-            (Projection::Named(name), Self::Record(r, _)) => r.get(name).cloned().ok_or(Invalid),
             (Projection::Has(name), Self::Record(r, _)) => Ok(Self::Bit(r.contains_key(name))),
             _ => Err(Invalid),
         }

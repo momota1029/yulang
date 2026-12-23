@@ -599,6 +599,71 @@ theorem compose_adapter {D E F : Type} (f : A → B) (g : B → C)
   funext x
   exact compose_view h j (call (g (f x)))
 
+-- A private value can denote a callable, including an application
+-- waiting for another argument. Only successful observations impose a
+-- condition. In particular a request or a cut cannot count as success.
+section CheckedCallbacks
+
+variable {X Y Z : Type}
+
+def ChecksCallback (input : A → X → Prop) (output : B → Y → Prop)
+    (call : A → Trace n Key Atom B) (check : X → Option Y) : Prop :=
+  ∀ a x y, input a x → check x = some y → ∃ b, call a = done b ∧ output b y
+
+-- Crossing into and out of the call may change the general values.
+-- The action on requests is arbitrary, but a pure return must survive.
+theorem checks_crossing (input : A → X → Prop) (output : B → Y → Prop)
+    (call : A → Trace n Key Atom B) (check : X → Option Y)
+    (enter : A → A) (leave : B → B)
+    (protect : Trace n Key Atom B → Trace n Key Atom B)
+    (hin : ∀ a x, input a x → input (enter a) x)
+    (hout : ∀ b y, output b y → output (leave b) y)
+    (pure : ∀ b, protect (done b) = done b)
+    (valid : ChecksCallback input output call check) :
+    ChecksCallback input output
+      (fun a => onReturn leave (protect (call (enter a)))) check := by
+  intro a x y h ok
+  obtain ⟨b, hit, out⟩ := valid _ _ _ (hin a x h) ok
+  refine ⟨leave b, ?_, hout _ _ out⟩
+  dsimp only
+  rw [hit, pure]
+  rfl
+
+-- Compose two stages only after both arguments have been evaluated.
+-- The intermediate function is related by its calls, never by identity.
+theorem checks_stages (first : A → X → Prop) (second : B → Y → Prop)
+    (result : C → Z → Prop)
+    (call : A → Trace n Key Atom (B → Trace n Key Atom C))
+    (check : X → Option (Y → Option Z))
+    (valid : ChecksCallback first (ChecksCallback second result) call check)
+    (b : B) (y : Y) (arg : second b y) :
+    ChecksCallback first result (fun a => thenDo (call a) (fun k => k b))
+      (fun x => (check x).bind (fun k => k y)) := by
+  intro a x z h ok
+  dsimp only at ok ⊢
+  cases hit : check x with
+  | none => rw [hit] at ok; contradiction
+  | some next =>
+    obtain ⟨k, step, related⟩ := valid _ _ _ h hit
+    rw [hit] at ok
+    rw [step]
+    exact related b y z arg ok
+
+theorem checked_callback (input : A → X → Prop) (call : A → Trace n Key Atom B)
+    (check : X → Option B) (valid : ChecksCallback input Eq call check)
+    (a : A) (x : X) (arg : input a x) (next : B → Trace n Key Atom C) :
+    (match check x with
+     | some b => next b
+     | none => thenDo (call a) next) = thenDo (call a) next := by
+  cases hit : check x with
+  | none => rfl
+  | some b =>
+    obtain ⟨_, step, rfl⟩ := valid _ _ _ arg hit
+    rw [step]
+    rfl
+
+end CheckedCallbacks
+
 -- §3.6. Both spellings of an optional branch can suspend in the
 -- condition. Each reply selects a body independently.
 def optional (test : Trace n Key Atom Bool) (body : Trace n Key Atom A) :=

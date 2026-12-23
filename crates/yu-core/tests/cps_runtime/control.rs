@@ -381,7 +381,18 @@ fn local_closures_keep_their_arity_only_in_the_defining_scope() {
 say: outer 7"#,
         "(12, 16)\n",
     );
-    assert_eq!(t.numeric_calls, 1);
+    // The private window can now keep "once" until its second
+    // argument arrives. Only the two saturated calls enter add.
+    assert_eq!((t.numeric_calls, t.nested_numeric), (3, 2));
+    let out = check(
+        r#"my outer n =
+    my add x y = x+y+n
+    add 4
+my next f = f 5
+say: next (outer 7)"#,
+        "16\n",
+    );
+    assert_eq!(out.numeric_calls, 0);
     check(
         r#"my outer n =
     my f x y = x+y+n

@@ -783,6 +783,9 @@ mod errors;
 #[path = "cps_runtime/control.rs"]
 mod control;
 
+#[path = "cps_runtime/numeric_callbacks.rs"]
+mod numeric_callbacks;
+
 #[path = "cps_runtime/depth.rs"]
 mod depth;
 

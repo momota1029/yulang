@@ -1828,6 +1828,9 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.cut_view
 #print axioms Yulang.RegisterCalls.compose_view
 #print axioms Yulang.RegisterCalls.compose_adapter
+#print axioms Yulang.RegisterCalls.checks_crossing
+#print axioms Yulang.RegisterCalls.checks_stages
+#print axioms Yulang.RegisterCalls.checked_callback
 #print axioms Yulang.RegisterCalls.optional_skip
 #print axioms Yulang.RegisterCalls.optional_body
 #print axioms Yulang.RegisterCalls.optional_request

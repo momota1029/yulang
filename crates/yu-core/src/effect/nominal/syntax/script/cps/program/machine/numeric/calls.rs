@@ -29,6 +29,7 @@ pub(super) struct Frame {
     pub(super) base: usize,
     pub(super) pc: usize,
     pub(super) keep: usize,
+    pub(super) borrowed: usize,
 }
 
 impl Stack {
@@ -70,7 +71,7 @@ impl Body<'_> {
     // called more than once. Only addresses into this private pool are
     // retained, never borrowed pointers into a reallocating vector.
     pub(super) fn close(
-        &self,
+        &mut self,
         stack: &mut Stack,
         locals: &[Word],
         id: u32,
@@ -96,60 +97,51 @@ impl Body<'_> {
 
 impl Body<'_> {
     #[inline]
-    pub(super) fn captured(&self, owner: Word, stack: &Stack, slot: usize) -> Option<Word> {
-        match owner {
-            Word::Unit => match self.up.get(slot)? {
-                V::Minimum(b) => Some(Word::Minimum(*b)),
-                V::Width(bound, tag) => Some(Word::Width(*bound, *tag)),
-                V::Unit => Some(Word::Unit),
-                v => Word::number(v),
-            },
-            Word::Closure(_, env) if slot < env.count as usize => {
-                stack.captures.get(env.first as usize + slot).copied()
-            }
-            _ => None,
+    pub(super) fn frame(&self, base: usize, pc: usize, stack: &Stack) -> Frame {
+        Frame {
+            base,
+            pc: pc + 1,
+            keep: stack.captures.len(),
+            borrowed: self.borrowed.len(),
         }
     }
 
     pub(super) fn push<const TRACE: bool>(
-        &self,
+        &mut self,
         words: &mut Vec<Word>,
         stack: &mut Stack,
         frame: Frame,
         dest: u32,
-        function: Src,
+        target: Word,
         args: Args,
         tail: bool,
     ) -> Option<(usize, usize)> {
         let locals = &words[frame.base..];
-        let target = match function {
-            Src::Function(id) => Word::Function(id),
-            Src::Local(i) if i > 0 => locals[i as usize],
-            _ => return None,
-        };
-        let id = match target {
-            Word::Function(id) | Word::Closure(id, _) => id,
-            _ => return None,
-        };
-        let f = &self.p.functions[id as usize];
-        if !f.numeric
-            || f.arity != args.count as usize
-            || stack.frames.len() >= self.p.functions.len()
-        {
+        let f = self.entry(stack, target)?;
+        if !f.numeric || stack.frames.len() >= self.p.functions.len() {
             return None;
         }
-        // Entry eligibility limits arity. Snapshot arguments before
-        // overwriting any of their slots, as for a normal strict call.
+        // Snapshot the prefix and all new arguments before writing
+        // the destination. Failed attempts never consume the caller.
         let mut actuals = [Word::Unit; 4];
-        for (i, &src) in args.slice(self.p).iter().enumerate() {
-            actuals[i] = self.read(locals, stack, src)?.result()?;
+        let (target, n) = self.prefix(stack, target, &mut actuals)?;
+        let count = n + args.count as usize;
+        if count > f.arity {
+            return None;
+        }
+        for (dst, &src) in actuals[n..count].iter_mut().zip(args.slice(self.p)) {
+            *dst = self.read(locals, stack, src)?.result()?;
         }
         let base = frame.base + dest as usize;
+        words.truncate(base);
+        if count < f.arity {
+            words.push(stack.partial(target, &actuals[..count])?);
+            return Some((frame.base, frame.pc));
+        }
         if TRACE {
             stack.calls += 1;
             stack.tails += usize::from(tail);
         }
-        words.truncate(base);
         if let Some(plan) = stack.real::<TRACE>(self.p, f, &actuals[..f.arity], true) {
             words.push(Word::Float(stack.reals[plan.outputs[0] as usize]));
             return Some((frame.base, frame.pc));

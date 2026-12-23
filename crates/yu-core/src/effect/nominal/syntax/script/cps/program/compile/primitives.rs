@@ -106,17 +106,26 @@ pub(super) fn select(p: &mut Program) {
     scalar_entries(p);
 }
 
-// A backward pass suffices for acyclic scalar regions. Nested function
-// bodies behind a forward jump are independent of the enclosing path.
+// A backward pass suffices for acyclic scalar regions. A dynamic
+// callee is checked at the call, after resolving any partial application.
+// A nullary entry can be the suspended argument of a strict call.
 fn scalar_entries(p: &mut Program) {
+    let eligible = |id: u32, f: &Function| {
+        (f.strict == Some(id)
+            || (f.arity == 0
+                && !f.charged
+                && matches!(f.entry, Entry::Code)
+                && matches!(f.depth, Depth::Closed | Depth::Open(_))))
+            && f.next.is_none()
+    };
     let mut ok = vec![false; p.code.len() + 1];
     for (pc, &op) in p.code.iter().enumerate().rev() {
         ok[pc] = match op {
             Instr::Return(_) => true,
-            Instr::Closure(_, id, _) => p.functions[id as usize].strict == Some(id) && ok[pc + 1],
+            Instr::Closure(_, id, _) => eligible(id, &p.functions[id as usize]) && ok[pc + 1],
             Instr::Call {
                 dest,
-                function: Src::Function(_) | Src::Local(_),
+                function: Src::Function(_) | Src::Local(_) | Src::Up(_),
                 tail,
                 edge: Edge::Ordinary,
                 ..
@@ -126,6 +135,8 @@ fn scalar_entries(p: &mut Program) {
                         || matches!(p.code.get(pc+1), Some(&Instr::Return(Src::Local(i))) if i == dest))
             }
             Instr::Copy(..)
+            | Instr::Project(..)
+            | Instr::Argument(..)
             | Instr::Not(..)
             | Instr::Binary(..)
             | Instr::Widen(..)
@@ -133,6 +144,9 @@ fn scalar_entries(p: &mut Program) {
             | Instr::Cast(..) => ok[pc + 1],
             Instr::Jump(to) => to > pc && ok[to],
             Instr::Unless(_, to) => to > pc && ok[to] && ok[pc + 1],
+            // The private interpreter stops *before* an abort. A
+            // successful arm of the same test can still finish here.
+            Instr::Primitive(_, Builtin::Abort, ..) => true,
             Instr::Build(dst, index) => {
                 matches!(p.products[index as usize], Product::Tuple(_))
                     && matches!(p.code.get(pc+1), Some(&Instr::Return(Src::Local(i))) if i == dst)
@@ -141,6 +155,6 @@ fn scalar_entries(p: &mut Program) {
         };
     }
     for (id, f) in p.functions.iter_mut().enumerate() {
-        f.numeric = f.strict == Some(id as u32) && f.next.is_none() && ok[f.pc];
+        f.numeric = eligible(id as u32, f) && ok[f.pc];
     }
 }

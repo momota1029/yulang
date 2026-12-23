@@ -14,6 +14,8 @@ pub(super) enum Word {
     Function(u32),
     // A non-escaping environment in numeric::Stack only.
     Closure(u32, Args),
+    Partial(Args),
+    Borrowed(u32),
 }
 
 impl Word {
@@ -84,7 +86,9 @@ impl Word {
             Self::Function(id) => V::Function(id),
             // Direct never creates a private closure. Numeric results
             // must pass Word::result before leaving their window.
-            Self::Closure(..) => unreachable!("private numeric capture"),
+            Self::Closure(..) | Self::Partial(_) | Self::Borrowed(_) => {
+                unreachable!("private numeric capture")
+            }
         }
     }
 }
