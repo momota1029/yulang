@@ -277,6 +277,67 @@ theorem unpack_fold (runs : List (List A)) (recent : List A) :
     rw [List.foldl_cons, ih]
     simp [unpack, List.append_assoc]
 
+-- The first component is the history of completed blocks. Only the
+-- other two components need to be present while the reader is running.
+abbrev Pending (A : Type) := List (List A) × Nat × List (List A)
+
+def expand (s : Pending A) : Buffer A := (s.1, unpack s.2.2)
+
+def push (width : Nat) (s : Pending A) (x : A) : Pending A :=
+  let runs := carry [x] s.2.2
+  if s.2.1 + 1 = width then (s.1 ++ [unpack runs], 0, [])
+  else (s.1, s.2.1 + 1, runs)
+
+theorem pending_blocks (width : Nat) (xs : List A) (s : Pending A)
+    (amount : s.2.1 = (expand s).2.length) :
+    expand (xs.foldl (push width) s) = xs.foldl (add width) (expand s) := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons x xs ih =>
+    have equiv : expand (push width s x) = add width (expand s) x := by
+      unfold expand at amount
+      simp only [push, add, expand, carry_order, amount, List.length_append, List.length_cons,
+        List.length_nil, Nat.zero_add]
+      split
+      · simp [unpack]
+      · simp [carry_order]
+    have count : (push width s x).2.1 = (expand (push width s x)).2.length := by
+      unfold expand at amount
+      simp only [push]
+      split
+      · simp [expand, unpack]
+      · simp [expand, carry_order, amount]
+    rw [List.foldl_cons, List.foldl_cons, ih _ count, equiv]
+
+-- The scanner identifies complete byte ranges, including any doubled
+-- quote bytes. Decoding reads the range only once it has been validated.
+theorem field_range (before body after : List A) :
+    ((before ++ body ++ after).drop before.length).take body.length = body := by
+  simp [List.append_assoc]
+
+def doubleQuotes (q : Nat) (xs : List Nat) :=
+  xs.flatMap fun x => if x = q then [q,q] else [x]
+
+def collapseQuotes (q : Nat) : List Nat → List Nat
+  | [] => []
+  | [x] => [x]
+  | x :: y :: xs =>
+      if x = q ∧ y = q then q :: collapseQuotes q xs
+      else x :: collapseQuotes q (y :: xs)
+
+theorem quoted_field (q : Nat) (xs : List Nat) :
+    collapseQuotes q (doubleQuotes q xs) = xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    by_cases h : x = q
+    · simp only [doubleQuotes, List.flatMap_cons] at *
+      simp [h, collapseQuotes, ih]
+    have keep (ys : List Nat) : collapseQuotes q (x :: ys) = x :: collapseQuotes q ys := by
+      cases ys <;> simp [collapseQuotes, h]
+    simp only [doubleQuotes, List.flatMap_cons] at *
+    simp [h, keep, ih]
+
 -- If an input ID maps to its first requested position, later copies
 -- can reuse that position after aggregation. Only matching entries
 -- need to be kept while the whole stream is being validated.

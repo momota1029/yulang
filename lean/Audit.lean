@@ -3226,6 +3226,8 @@ run_cmd do
 #print axioms Yulang.BiocFiles.transpose_pairing
 #print axioms Yulang.BiocFiles.total_by_axis
 #print axioms Yulang.BiocFiles.first_bad_header
+#print axioms Yulang.BiocFiles.level_codes
+#print axioms Yulang.BiocFiles.level_capacity
 #print axioms Yulang.BiocFiles.tile_position
 #print axioms Yulang.BiocFiles.tile_values
 #print axioms Yulang.BiocExchange.pending_bound
@@ -3246,6 +3248,9 @@ run_cmd do
 #print axioms Yulang.BiocExchange.carry_order
 #print axioms Yulang.BiocExchange.collected_order
 #print axioms Yulang.BiocExchange.unpack_fold
+#print axioms Yulang.BiocExchange.pending_blocks
+#print axioms Yulang.BiocExchange.field_range
+#print axioms Yulang.BiocExchange.quoted_field
 #print axioms Yulang.BiocExchange.selected_cell
 #print axioms Yulang.BiocSummaries.one_pass
 #print axioms Yulang.BiocSummaries.stored_moments

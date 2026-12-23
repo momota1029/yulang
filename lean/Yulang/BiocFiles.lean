@@ -212,6 +212,43 @@ theorem first_bad_header (seen names : List String) :
     · simpa [encodeNames, firstBadCode, firstBadName, empty, List.idxOf_lt_length_iff, used]
         using ih (seen ++ [x])
 
+-- A code equal to the number of known levels denotes the first
+-- occurrence of a new key. No later occurrence changes the prefix.
+def extendLevels (seen : List String) (e : String × Nat) :=
+  if e.2 = seen.length then seen ++ [e.1] else seen
+
+theorem level_codes (seen names : List String) :
+    (encodeNames seen names).foldl extendLevels seen =
+      names.foldl (fun acc x => if x ∈ acc then acc else acc ++ [x]) seen := by
+  induction names generalizing seen with
+  | nil => rfl
+  | cons x xs ih =>
+    by_cases used : x ∈ seen
+    · have earlier := List.idxOf_lt_length_of_mem used
+      simp [encodeNames, extendLevels, earlier, Nat.ne_of_lt earlier, used, ih]
+    · simp [encodeNames, extendLevels, List.idxOf_eq_length used, used, ih]
+
+theorem level_capacity (seen names : List String) :
+    let entries := encodeNames seen names
+    entries.length = names.length ∧
+      (entries.foldl extendLevels seen).length ≤ seen.length + names.length := by
+  dsimp only
+  rw [level_codes]
+  constructor
+  · induction names generalizing seen <;> simp_all [encodeNames]
+  · induction names generalizing seen with
+    | nil => simp
+    | cons x xs ih =>
+      simp only [List.foldl_cons, List.length_cons]
+      by_cases used : x ∈ seen
+      · rw [ite_eq_left used]
+        have := ih seen
+        omega
+      · rw [ite_eq_right used]
+        have := ih (seen ++ [x])
+        simp only [List.length_append, List.length_cons, List.length_nil] at this
+        omega
+
 -- Every feature writes the same number of equally wide pieces.
 -- The local piece number is converted to a row of the temporary table.
 theorem tile_position (before : List (List A)) (xs : List A) (after : List (List A))
