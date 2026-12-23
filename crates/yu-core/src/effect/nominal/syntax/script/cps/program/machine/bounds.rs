@@ -13,6 +13,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let Instr::Step(item, seq, _, exit) = self.p.code[self.pc] else {
             return;
         };
+        // Exit propagation can put a Leave in each branch of the
+        // body. They all resume at the handler's normal successor,
+        // just before the increment and back edge.
+        let Instr::Enter(table, _) = self.p.code[self.pc + 1] else {
+            return;
+        };
+        if self.p.handlers[table].normal.checked_add(2) != Some(exit) {
+            return;
+        }
         let Ok(sequence) = self.read(seq) else { return };
         let Some((Source::Range(start), len)) = Source::from(&sequence) else {
             return;
@@ -84,7 +93,9 @@ struct Span(i64, i64);
 
 impl Span {
     fn new(lo: i64, len: usize) -> Option<Self> {
-        if len < 16 || len > u32::MAX as usize {
+        // A singleton has no distinction between a translation and
+        // a constant. Keep it on the ordinary path like an empty input.
+        if len < 2 || len > u32::MAX as usize {
             return None;
         }
         Some(Self(lo, lo.checked_add((len - 1) as i64)?))
@@ -215,7 +226,7 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
             let p = self.vm.p;
             let read = |src| self.read(&frame, src);
             let (dst, value) = match *p.code.get(pc)? {
-                Leave(Src::Unit) if depth == 0 && pc + 3 == end => return Some(Fact::Silent),
+                Leave(Src::Unit) if depth == 0 => return Some(Fact::Silent),
                 Return(src) if depth > 0 => return read(src),
                 Tag(d, _, None) => (d, Fact::Inert),
                 Copy(d, src) => (d, read(src)?),
