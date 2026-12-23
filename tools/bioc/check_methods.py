@@ -104,6 +104,11 @@ my x = m.with_missing [0,1] [1,0]
         for op in ("sums", "means", "vars", "sds", "mins", "maxs", "medians", "iqrs", "mads",
                    "quantiles [0.25,0.75]"):
             check("missing", f"x.{axis}_observed_{op}")
+        weights = "[1,3,0,4]" if axis == "row" else "[4,1,3]"
+        for op in ("means", "vars", "sds", "pvars", "psds", "medians", "mads"):
+            check("missing", f"x.{axis}_observed_weighted_{op} {weights}")
+        for op in ("vars", "sds", "medians", "mads"):
+            check("missing", f"x.{axis}_observed_frequency_{op} {weights}")
     for op in ("fill_masked 3.0", "fill_masked_rows [1,2,3]", "fill_masked_cols [3,1,4,2]"):
         check("missing", f"x.{op}", suffix=".realize")
     yield "missing", setup, checks

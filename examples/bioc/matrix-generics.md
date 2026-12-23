@@ -67,6 +67,8 @@ R の引数、型、欠損の伝播、属性、出力形状の全組合せを網
 `sparseMatrixStats` 1.22.0 の `dgCMatrix` に対する整数の重みでは、
 `row_frequency_medians`、`col_frequency_medians`、`row_frequency_mads`、`col_frequency_mads`
 で照合した。どの格納形式でも補間と反復を明示的に選べる。
+欠損位置を除いて同じ計算をするときは[観測値の重み付き集計](missing.md#重みを付けて観測値を集計する)を使う。
+`row_observed_weighted_means` なら重みを元の列番号に対応させ、観測できた位置だけを平均する。
 [同値の並びによる違い](../../notes/verification/2026-12-23-bioc-summaries.md)も参照。
 
 ## 検査の範囲

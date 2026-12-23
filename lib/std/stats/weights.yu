@@ -69,25 +69,36 @@ my corrected m =
 my population m = m.total*m.total
 my repeated m = m.total*(m.total-1)
 
-// Retain the mass of implicit zeros in the denominator. A sparse
-// caller computes this table once for all columns and only visits
-// stored entries in the numerator. Inputs to the readers are finite.
-our indexed_weighted_mean weights =
-    my m = mass weights
-    my ws:array int = [..m.values]
+// BiocMissing.remaining. The list contains distinct original positions.
+// Prepare integer masses once. For each incomplete column only the
+// omitted weights change the total and, when needed, the squared sum.
+my remaining (ws:array int) (total:int) (skip:list int) =
+    skip.fold total: \s i -> s-ws[i]
+
+my positive (total:int) =
+    if total == 0: builtin::abort "stats: expected a positive weight"
+    total
+
+my mean_from (ws:array int) total =
     my from_indices (start: int) (stop: int) index value =
         my step a i =
             my w = ws[index i]
             if w == 0: a
             else: a+w*units(value i)
-        ratio ((start..<stop).fold 0 step) (m.total*unit)
+        ratio ((start..<stop).fold 0 step) (total*unit)
     from_indices
 
-// BiocSummaries.one_pass and stored_moments. Reuse the weight vector
-// and the full-axis divisor. An absent value contributes neither moment.
-my indexed_spread m divisor deviation =
+our masked_weighted_mean weights =
+    my m = mass weights
     my ws:array int = [..m.values]
-    my total = m.total
+    my prepare skip = mean_from ws (positive: remaining ws m.total skip)
+    prepare
+
+our indexed_weighted_mean weights = masked_weighted_mean weights []
+
+// BiocSummaries.one_pass and stored_moments. Implicit numeric zeros
+// still carry their mass. Only stored observations contribute moments.
+my indexed_spread (ws:array int) total divisor deviation =
     my d = divisor*unit*unit
     my from_indices (start:int) (stop:int) index value =
         my add (s,t) i =
@@ -103,39 +114,63 @@ my indexed_spread m divisor deviation =
         if deviation: sqrt_ratio n d else: ratio n d
     from_indices
 
-our indexed_weighted_spread sample deviation weights =
+our masked_weighted_spread sample deviation weights =
     my m = mass weights
-    my d = if sample: corrected m else: population m
-    indexed_spread m d deviation
+    my ws:array int = [..m.values]
+    my squares = if sample: int_dot ws ws else: 0
+    my prepare skip =
+        my total = positive: remaining ws m.total skip
+        my s = if sample: skip.fold squares (\a i -> a-ws[i]*ws[i]) else: 0
+        my d = total*total-s
+        if d == 0: builtin::abort "stats: need two positive weights"
+        indexed_spread ws total d deviation
+    prepare
 
-our indexed_frequency_spread deviation counts =
-    my m = repetitions counts
-    indexed_spread m (repeated m) deviation
+our masked_frequency_spread deviation counts =
+    my m = frequency_mass counts
+    my ws:array int = [..m.values]
+    my prepare skip =
+        my total = remaining ws m.total skip
+        if total < 2: builtin::abort "stats: need two observations"
+        indexed_spread ws total (total*(total-1)) deviation
+    prepare
+
+our indexed_weighted_spread sample deviation weights =
+    masked_weighted_spread sample deviation weights []
+
+our indexed_frequency_spread deviation counts = masked_frequency_spread deviation counts []
 
 struct weighted_point {pos:int, x:int}
 struct weighted_run {x:int, mass:int, first:int, final:int}
 
-// Stable order matters at the edges of a run of equal values. The
-// run's total mass is enough inside it. Interpolation outside uses
-// the first and last *positive* weight in the original order.
-my median_runs (active:array int) (ws:array int) total baseline entries =
+// BiocMissing.baseline. Entries and holes are disjoint, sorted
+// subsequences of the positive-weight positions, in either direction.
+my baseline_edge reverse (active:array int) (entries:list weighted_point) (holes:list int) =
+    my n = builtin::length entries
+    my m = builtin::length holes
+    my at len i = if reverse: len-1-i else: i
+    my $e = 0
+    my $h = 0
+    my $pos = 0
+    for i in 0..<(n+m+1):
+        &pos = active[at (builtin::length active) i]
+        if $e < n and entries[at n $e].pos == $pos: &e += 1
+        else if $h < m and holes[at m $h] == $pos: &h += 1
+        else: last
+    $pos
+
+// Inside the baseline run only its total mass matters. Interpolation
+// outside it needs the first and last retained weights in input order.
+my median_runs interpolate active (ws:array int) holes total baseline entries =
     my used = entries.fold 0: \s e -> s+ws[e.pos]
     my runs = entries.map: \e ->
         my w = ws[e.pos]
         weighted_run {x:e.x,mass:w,first:w,final:w}
     if used == total: runs
     else:
-        my n = builtin::length entries
-        my last_pos = (builtin::length active)-1
-        my $front = 0
-        my $back = last_pos
-        for i in 0..<n:
-            if not (active[i] == entries[i].pos): last
-            &front += 1
-        for i in 0..<n:
-            if not (active[last_pos-i] == entries[n-1-i].pos): last
-            &back -= 1
-        runs+[weighted_run {x:baseline,mass:total-used,first:ws[active[$front]],final:ws[active[$back]]}]
+        my first = if interpolate: ws[baseline_edge false active entries holes] else: 1
+        my final = if interpolate: ws[baseline_edge true active entries holes] else: 1
+        runs+[weighted_run {x:baseline,mass:total-used,first:first,final:final}]
 
 // Compare twice each center with total mass. Using unit boundary
 // weights gives the median of integer repetitions, including the mean
@@ -165,11 +200,7 @@ my run_median interpolate (total:int) runs =
 
 my int_abs(x:int) = if x < 0: -x else: x
 
-my indexed_middle interpolate deviation m =
-    my ws:array int = [..m.values]
-    my n = builtin::length ws
-    my active:array int = [..((0..<n).fold []: \a i -> if ws[i] > 0: a+[i] else: a)]
-    my total = m.total
+my middle_from interpolate deviation active (ws:array int) holes total =
     my from_indices (start:int) (stop:int) index value =
         my collect a i =
             my pos = index i
@@ -180,7 +211,7 @@ my indexed_middle interpolate deviation m =
                 if x == 0: a else: a+[weighted_point {pos:pos,x:x}]
         my entries = (start..<stop).fold [] collect
         my middle baseline points =
-            run_median interpolate total (median_runs active ws total baseline points)
+            run_median interpolate total (median_runs interpolate active ws holes total baseline points)
         my med = middle 0 entries
         if not deviation: med
         else:
@@ -193,13 +224,31 @@ my indexed_middle interpolate deviation m =
             middle base (entries.fold [] distance)
     from_indices
 
-our indexed_weighted_median interpolate deviation weights =
-    indexed_middle interpolate deviation (mass weights)
+my masked_middle interpolate deviation frequency m =
+    my ws:array int = [..m.values]
+    my n = builtin::length ws
+    my keep a i = if ws[i] > 0: a+[i] else: a
+    my positions = if interpolate: (0..<n).fold [] keep else: []
+    my active:array int = [..positions]
+    my prepare skip =
+        my total = remaining ws m.total skip
+        if total == 0:
+            if frequency: builtin::abort "stats: need one observation"
+            else: builtin::abort "stats: expected a positive weight"
+        my holes = if interpolate: skip.fold [] keep else: []
+        middle_from interpolate deviation active ws holes total
+    prepare
 
-our indexed_frequency_median deviation counts =
-    my m = frequency_mass counts
-    if m.total == 0: builtin::abort "stats: need one observation"
-    indexed_middle false deviation m
+our masked_weighted_median interpolate deviation weights =
+    masked_middle interpolate deviation false (mass weights)
+
+our masked_frequency_median deviation counts =
+    masked_middle false deviation true (frequency_mass counts)
+
+our indexed_weighted_median interpolate deviation weights =
+    masked_weighted_median interpolate deviation weights []
+
+our indexed_frequency_median deviation counts = masked_frequency_median deviation counts []
 
 my dense_indexed weights reduce =
     my column (xs:list float) =
