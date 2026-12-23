@@ -2,9 +2,9 @@
 """Check Bioconductor examples and exports with the bundled CLI alone."""
 
 import argparse
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 GUIDE = Path("examples/bioc")
 MARK = Path("examples/yumark_statistics/pcatools.yu")
@@ -32,8 +32,17 @@ def programs():
     examples = r"```yulang\n(.*?)```(?:\s*```text\n(.*?)```)?"
     for i, (src, expected) in enumerate(re.findall(examples, guide, re.DOTALL)):
         yield f"guide_{i:02}", src, expected or None
+    # A linked example can put its expected output in the guide without
+    # repeating the source file in a second code block.
+    outputs = r"\[実行結果\]\(([\w-]+\.yu)\)\n\n```text\n(.*?)```"
+    expected_by_name = dict(re.findall(outputs, guide, re.DOTALL))
+    if len(expected_by_name) != guide.count("[実行結果]("):
+        raise AssertionError("missing or duplicate example output")
     for path in sorted(GUIDE.glob("*.yu")):
-        yield "example_" + path.stem, path.read_text(encoding="utf-8"), None
+        source = path.read_text(encoding="utf-8")
+        yield "example_" + path.stem, source, expected_by_name.pop(path.name, None)
+    if expected_by_name:
+        raise AssertionError(f"missing example files: {list(expected_by_name)}")
 
     # Playground runs the same Yulang drawing code as the CLI. The host
     # PDF and HTML writers are exercised separately by check_figures.py.
@@ -69,7 +78,12 @@ def main():
         if args.write_yu and portable:
             (args.write_yu / f"{name}.yu").write_text(src, encoding="utf-8")
         result = subprocess.run(
-            [args.cli.resolve(), "run"], input=src, text=True, capture_output=True, timeout=120
+            [args.cli.resolve(), "run"],
+            input=src,
+            text=True,
+            capture_output=True,
+            timeout=120,
+            check=False,
         )
         if result.returncode or not result.stdout or (expected and result.stdout != expected):
             raise AssertionError(f"{name}\n{result.stderr}\n{result.stdout[:300]}")

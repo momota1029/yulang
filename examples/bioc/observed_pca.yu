@@ -1,0 +1,31 @@
+// Learn the replacement values and the PCA on sites A through D only.
+// The two numeric columns arrive in the opposite order at the new sites.
+use std::stats::*
+use std::stats::table::*
+use std::stats::frame::*
+use std::bioc::missing::*
+use std::bioc::delayed::*
+use std::bioc::pcatools::*
+
+my training = delimited "," "site,level,drift\nA,0,\nB,2,4\nC,1,2\nD,,6\n"
+my future = delimited "," "site,drift,level\nE,9,4\nF,,2\nG,3,\n"
+my channels = [1,2]
+my ids = gather channels training[0]
+my readings = training.masked_table_at channels
+my means = readings.col_observed_means
+my complete = readings.fill_masked_cols means
+
+// PCAtools expects one feature per row, one site per column.
+my features = [["channel"]]+(ids.map: \id -> [id])
+my sites = [["site"]]+((column_at 0 training).map: \id -> [id])
+my fit = annotated_pca(rank=just 2,features,sites,complete.delayed_transpose)
+
+// Match before filling. Projection uses the fitted centers and loadings.
+my incoming = gather channels future[0]
+my replacements = gather (match_keys ids incoming) means
+my held = (future.masked_table_at channels).fill_masked_cols replacements
+my scores = fit.project_source incoming held.delayed_transpose
+say means
+say fit.variance
+say: column_at 0 future
+say scores
