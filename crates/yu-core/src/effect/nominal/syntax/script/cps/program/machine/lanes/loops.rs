@@ -40,7 +40,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let engine = self.lanes.get_or_insert_with(Default::default);
         let mut done = 0;
         let mut width = if action == Action::First { 4096 } else { len };
-        let (mut native, mut calls, mut tails) = (0, 0, 0);
+        let mut delta = Report::default();
         while done < len {
             let n = width.min(len - done);
             let block = engine.aligned(&bound, source, done..done + n, seed.as_slice(), None)?;
@@ -56,11 +56,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 n
             };
             if TRACE {
-                if block.native {
-                    native += committed;
-                }
-                calls += block.calls / n * committed;
-                tails += block.tails / n * committed;
+                block.route.count(&mut delta, committed);
+                delta.calls += block.calls / n * committed;
+                delta.tails += block.tails / n * committed;
             }
             done += committed;
             if let Some(i) = slot {
@@ -81,10 +79,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if TRACE {
             self.report.grouped_steps += done;
             self.report.checked_steps += done;
-            self.report.native_steps += native;
-            self.report.calls += calls;
-            self.report.numeric_calls += calls;
-            self.report.tails += tails;
+            self.report.native_steps += delta.native_steps;
+            self.report.certified_steps += delta.certified_steps;
+            self.report.calls += delta.calls;
+            self.report.numeric_calls += delta.calls;
+            self.report.tails += delta.tails;
         }
         Some(())
     }

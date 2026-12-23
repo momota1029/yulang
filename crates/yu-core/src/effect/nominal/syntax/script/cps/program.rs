@@ -142,6 +142,8 @@ pub struct Report {
     pub grouped_steps: usize,
     /// Grouped steps executed by the optional native back end.
     pub native_steps: usize,
+    /// Grouped steps covered by exact expressions for all prefixes.
+    pub certified_steps: usize,
     /// List elements represented by the start and length of a translated range.
     pub range_elements: usize,
     /// Iterations returning silently throughout a checked integer interval.

@@ -291,12 +291,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             data.try_reserve_exact(n).ok()?;
             0
         };
-        let (acc, native) = engine.run(&code, &grid, &env, scalar(init), &mut data)?;
+        let (acc, route) = engine.run(&code, &grid, &env, scalar(init), &mut data)?;
         if TRACE {
             self.report.grouped_steps += n;
-            if native {
-                self.report.native_steps += n;
-            }
+            route.count(&mut self.report, n);
             let calls = n * code.counts.0;
             self.report.calls += height + n + calls;
             self.report.nested_numeric += calls;

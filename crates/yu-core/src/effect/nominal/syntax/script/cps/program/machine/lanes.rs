@@ -5,6 +5,7 @@ use batch::Source;
 use direct::Word;
 use std::borrow::Cow;
 
+mod exact;
 mod gather;
 mod loops;
 mod lower;
@@ -209,6 +210,7 @@ impl Kernel {
 pub(super) struct Engine {
     templates: Vec<nested::Template>,
     portable: portable::Workspace,
+    columns: exact::Columns,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     native: native::Cache,
 }
@@ -217,7 +219,26 @@ pub(super) struct Completed {
     pub result: V,
     pub calls: usize,
     pub tails: usize,
-    pub native: bool,
+    pub route: Route,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Route {
+    Portable,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    Native,
+    Certified,
+}
+
+impl Route {
+    pub(super) fn count(self, report: &mut Report, n: usize) {
+        match self {
+            Self::Portable => (),
+            #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+            Self::Native => report.native_steps += n,
+            Self::Certified => report.certified_steps += n,
+        }
+    }
 }
 
 impl Engine {
@@ -268,17 +289,19 @@ impl Engine {
         } else {
             0
         };
-        let (acc, native) = self.run(&code, &grid, &env, scalar(start), &mut output)?;
+        let (acc, route) = self.run(&code, &grid, &env, scalar(start), &mut output)?;
         let result = if init.is_some() {
             code.result().unpack(acc[0]).expand()
         } else {
-            V::packed(code.result().base(), output, None)
+            let list = V::packed(code.result().base(), output, None);
+            let _ = self.columns.record(&code, &grid, &env, &list, done);
+            list
         };
         Some(Completed {
             result,
             calls: code.counts.0.checked_mul(remaining)?,
             tails: code.counts.1.checked_mul(remaining)?,
-            native,
+            route,
         })
     }
 
@@ -289,11 +312,17 @@ impl Engine {
         env: &[i64; real::SLOTS],
         start: State,
         output: &mut Vec<i64>,
-    ) -> Option<(State, bool)> {
+    ) -> Option<(State, Route)> {
+        if let Some(final_state) = self.columns.fold(code, grid, env, start) {
+            return Some((final_state, Route::Certified));
+        }
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         if let Some(native) = self.native.get(code, grid) {
-            return Some((native.run(grid, env, start, output)?, true));
+            return Some((native.run(grid, env, start, output)?, Route::Native));
         }
-        Some((self.portable.run(code, grid, env, start, output)?, false))
+        Some((
+            self.portable.run(code, grid, env, start, output)?,
+            Route::Portable,
+        ))
     }
 }

@@ -18,8 +18,11 @@ say: mean xs"#;
             assert_eq!(bytes, b"3351.0\n");
             assert_eq!(t.checked_steps, 35001);
             assert!(t.reduced >= 35001 && t.grouped_steps > 3 * 34950);
+            // The map materializes the column. Its finite check and
+            // both carried fields are exact on every prefix.
+            assert_eq!(t.certified_steps, 2 * 35001, "{t:?}");
             #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-            assert!(t.native_steps > 3 * 34950);
+            assert!(t.native_steps > 34950 && t.native_steps + t.certified_steps > 3 * 34950);
             Ok(Vec::new())
         })
         .unwrap();

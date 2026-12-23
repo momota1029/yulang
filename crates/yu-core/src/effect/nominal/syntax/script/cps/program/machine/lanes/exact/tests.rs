@@ -1,0 +1,142 @@
+use super::*;
+use real::{Guarded, Op, Plan};
+
+fn plan(ops: Vec<Op>, seed: Option<Kind>, output: Slot) -> Kernel {
+    Kernel::lower(
+        &Guarded {
+            code: Plan {
+                ops: ops.into_boxed_slice(),
+                outputs: Box::new([output]),
+                tuple: false,
+            },
+            inputs: Box::new([]),
+        },
+        &[Word::Unit; real::SLOTS],
+        seed,
+        Kind::Int,
+        None,
+    )
+    .unwrap()
+}
+
+fn axis(first: i64, width: usize) -> Grid<'static> {
+    Grid {
+        cols: Axis::Range(first),
+        rows: Axis::Range(0),
+        columns: SmallVec::new(),
+        width,
+        height: 1,
+    }
+}
+
+#[test]
+fn integer_moments_match_each_value_in_a_shifted_window() {
+    for first in [-129, -3, 0, 1, 150] {
+        let x = Form::index(first);
+        let q = x
+            .mul(x)
+            .unwrap()
+            .add(x, true)
+            .unwrap()
+            .mul(Form::real(0.0625f64.to_bits() as i64).unwrap())
+            .unwrap();
+        for n in [1, 2, 10, 129, 513, 2001] {
+            for start in [0, n / 2, n - 1] {
+                let value = q.total(start, n).unwrap().bits().unwrap();
+                let mut expected = 0.0f64;
+                for i in start..n {
+                    let j = (first + i as i64) as f64;
+                    expected += (j * j - j) * 0.0625;
+                }
+                assert_eq!(value, expected.to_bits() as i64);
+                assert_eq!(
+                    q.offset(start).unwrap().total(0, n - start).unwrap(),
+                    q.total(start, n).unwrap()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn accepted_steps_have_the_same_bits_as_each_ordered_update() {
+    let columns = Columns::default();
+    let mut workspace = portable::Workspace::default();
+    let env = [0; real::SLOTS];
+    for factor in [
+        f64::from_bits(1),
+        f64::MIN_POSITIVE,
+        -0.5,
+        0.0,
+        13.0,
+        0.1,
+        1.0e300,
+        f64::INFINITY,
+        f64::NAN,
+    ] {
+        let code = plan(
+            vec![
+                Op::Cast(2, 1, Base::Float),
+                Op::Literal(3, factor.to_bits()),
+                Op::Binary(4, Arithmetic::Mul, 2, 3),
+                Op::Binary(5, Arithmetic::Add, 0, 4),
+            ],
+            Some(Kind::Real),
+            5,
+        );
+        for first in [-301, -1, 0, 1, 202, (1 << 53) - 2] {
+            for n in [1, 27, 128, 529] {
+                let grid = axis(first, n);
+                for seed in [0.0f64, -0.0, -8.0, (1_u64 << 53) as f64, 1.0e30] {
+                    let init = scalar(seed.to_bits() as i64);
+                    let result = columns.fold(&code, &grid, &env, init);
+                    if seed.to_bits() == 0
+                        && first == -1
+                        && (factor == -0.5 || factor == f64::from_bits(1))
+                    {
+                        assert!(result.is_some(), "{factor} {first} {n} {seed}");
+                    }
+                    if seed.to_bits() == (-0.0f64).to_bits() || !factor.is_finite() {
+                        assert!(result.is_none());
+                    }
+                    if let Some(fast) = result {
+                        let ordered = workspace
+                            .run(&code, &grid, &env, init, &mut Vec::new())
+                            .unwrap();
+                        assert_eq!(fast, ordered, "{factor} {first} {n} {seed}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fact_is_owned_by_one_live_column_and_checks_the_scalar_prefix() {
+    let mut columns = Columns::default();
+    let code = plan(vec![Op::Cast(1, 0, Base::Float)], None, 1);
+    let grid = axis(-3, 523);
+    let env = [0; real::SLOTS];
+    let values = (-20..520)
+        .map(|i| (i as f64).to_bits() as i64)
+        .collect::<Vec<_>>();
+    let list = V::packed(Base::Float, values.clone(), None);
+    columns.record(&code, &grid, &env, &list, 17).unwrap();
+    let (Source::Reals(xs), _) = Source::from(&list).unwrap() else {
+        panic!()
+    };
+    let mut end = 300;
+    assert_eq!(
+        columns.read(&xs[41..], 0, 5, &mut end),
+        Some(Form::index(21))
+    );
+    assert_eq!(columns.read(&values, 0, 5, &mut end), None);
+    drop(list);
+    assert!(columns.0[0].owner.upgrade().is_none());
+    let mut wrong = values;
+    wrong[16] = 3.0f64.to_bits() as i64;
+    assert_eq!(
+        columns.record(&code, &grid, &env, &V::packed(Base::Float, wrong, None), 17),
+        None
+    );
+}

@@ -66,9 +66,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let block = engine.aligned(&bound, source, 0..len, seeds, prefix)?;
         if TRACE {
             self.report.grouped_steps += len;
-            if block.native {
-                self.report.native_steps += len;
-            }
+            block.route.count(&mut self.report, len);
             self.report.nested_numeric += block.calls;
             self.report.numeric_calls += len + block.calls;
             self.report.calls +=
@@ -154,7 +152,7 @@ impl Engine {
             }
             return Some(Completed {
                 result: V::packed(code.result().base(), data, None),
-                native: false,
+                route: Route::Portable,
                 calls: code.counts.0.checked_mul(len)?,
                 tails: code.counts.1.checked_mul(len)?,
             });
@@ -186,9 +184,15 @@ impl Engine {
                 }
             }
         }
-        let (acc, native) = self.run(&code, &grid, &env, start, &mut out)?;
+        let (acc, route) = self.run(&code, &grid, &env, start, &mut out)?;
         let result = match initial.len() {
-            0 => V::packed(code.result().base(), out, None),
+            0 => {
+                let list = V::packed(code.result().base(), out, None);
+                if prefix.is_none() {
+                    let _ = self.columns.record(&code, &grid, &env, &list, 0);
+                }
+                list
+            }
             1 => code.result().unpack(acc[0]).expand(),
             _ => V::components(
                 seeds
@@ -200,7 +204,7 @@ impl Engine {
         };
         Some(Completed {
             result,
-            native,
+            route,
             calls: code.counts.0.checked_mul(len)?,
             tails: code.counts.1.checked_mul(len)?,
         })

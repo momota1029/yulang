@@ -788,6 +788,8 @@ mod numeric_callbacks;
 
 #[path = "cps_runtime/columns.rs"]
 mod columns;
+#[path = "cps_runtime/exact_columns.rs"]
+mod exact_columns;
 #[path = "cps_runtime/grouped.rs"]
 mod grouped;
 
