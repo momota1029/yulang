@@ -82,19 +82,7 @@ impl Driver<'_> {
     }
 
     pub(super) fn standard_str_annotation(&self, ty: &Node) -> bool {
-        if !self.lib.standard_entry
-            || self.link.is_some_and(|link| link.shadows_standard_type(ty))
-            || identifier(ty).as_deref() != Ok("std")
-        {
-            return false;
-        }
-        let mut parts = ty.children().peekable();
-        parts.next_if(|node| node.kind() == K::BracketRow);
-        ["text", "str", "str"].into_iter().all(|name| {
-            parts.next().is_some_and(|node| {
-                node.kind() == K::TypePathTail && identifier(&node).as_deref() == Ok(name)
-            })
-        }) && parts.next().is_none()
+        self.standard_type_path(ty, ["text", "str", "str"], false)
     }
 
     pub(super) fn reference_annotation(&self, ty: &Node) -> Option<(Option<String>, Base)> {
@@ -164,6 +152,20 @@ impl Driver<'_> {
         ty: &Node,
         after_result_row: bool,
     ) -> Option<(Node, Node)> {
+        // Regardless of qualification or an initial effect row, a
+        // reference needs exactly these last two arguments. Reject a
+        // missing one before repeating the name and import lookups.
+        if !ty
+            .green()
+            .children()
+            .rev()
+            .filter_map(rowan::NodeOrToken::into_node)
+            .take(2)
+            .map(|n| n.kind())
+            .eq([K::TypeApplyArgument.into(); 2])
+        {
+            return None;
+        }
         let name = identifier(ty).ok()?;
         let mut parts = ty.children().peekable();
         if after_result_row {

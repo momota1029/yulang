@@ -696,23 +696,26 @@ impl Link {
         {
             return Ok((None, false));
         }
-        let Ok(name) = identifier(ty) else {
+        // The selected occurrence is a TypeExpression. Unlike expression
+        // names it never uses a synthetic spelling from a parent node.
+        let green = ty.green();
+        let Some(name) = super::identifier_token(&green, ty.kind()) else {
             return Ok((None, false));
         };
         let bare = !qualified
             && !in_row
             && parts.peek().is_none()
-            && tokens(ty).map(|t| t.kind()).eq([K::Identifier]);
-        if bare && self.type_aliases.contains_at(ty, &name) {
+            && super::has_tokens(ty, [K::Identifier]);
+        if bare && self.type_aliases.contains_at(ty, name) {
             // The nearer transparent declaration hides an outer
             // nominal declaration. It owns no constructor slot.
             return Ok((None, false));
         }
         let hidden_alias = bare
-            && self.type_alias_names.contains(&name)
-            && !lib.exports.declared_type(&name)
+            && self.type_alias_names.contains(name)
+            && !lib.exports.declared_type(name)
             && !matches!(
-                name.as_str(),
+                name,
                 "_" | "any"
                     | "never"
                     | "unit"
@@ -728,7 +731,7 @@ impl Link {
             // into an unreported open type. Other unknown spellings
             // retain the existing linked inference behavior.
             if hidden_alias {
-                let mut issue = error(ty, Cause::Unknown(name.clone()));
+                let mut issue = error(ty, Cause::Unknown(name.to_owned()));
                 if super::yumark::command_site(ty).is_none()
                     && let Some(token) = tokens(ty).next()
                 {
@@ -742,12 +745,12 @@ impl Link {
         let at = self.at(i);
         let path_key;
         let key = if !qualified {
-            let Some(key) = at.lookup(&name, ty)? else {
+            let Some(key) = at.lookup(name, ty)? else {
                 return missing();
             };
             key
         } else {
-            if !at.has_module(&name) {
+            if !at.has_module(name) {
                 return Ok((None, false));
             }
             // Keep the existing row conversion when it could resolve

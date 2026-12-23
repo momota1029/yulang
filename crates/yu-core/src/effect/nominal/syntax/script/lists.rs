@@ -185,20 +185,7 @@ impl Driver<'_> {
         {
             return tokens(ty).map(|t| t.kind()).eq([K::Identifier]);
         }
-        if name != "std"
-            || !self.lib.standard_entry
-            || self.link.is_some_and(|l| l.shadows_standard_type(ty))
-        {
-            return false;
-        }
-        let mut parts = ty.children().peekable();
-        parts.next_if(|p| p.kind() == K::BracketRow);
-        let mut tails = parts.take_while(|p| p.kind() == K::TypePathTail);
-        ["data", "list", "list"].into_iter().all(|word| {
-            tails
-                .next()
-                .is_some_and(|node| identifier(&node).as_deref() == Ok(word))
-        }) && tails.next().is_none()
+        name == "std" && self.standard_type_path(ty, ["data", "list", "list"], true)
     }
 
     pub(super) fn annotation_list_argument(&self, ty: &Node) -> Check<Node> {

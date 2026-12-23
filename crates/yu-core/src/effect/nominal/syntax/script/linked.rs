@@ -216,19 +216,33 @@ impl Driver<'_> {
     // The exact installed companion path names the Prelude enum, not a
     // separately declared type. Lexical std and custom preludes stay local.
     pub(super) fn qualified_opt_annotation(&self, ty: &Node) -> bool {
+        self.standard_type_path(ty, ["data", "opt", "opt"], true)
+    }
+
+    // Inspect the written path without allocating owned identifiers or
+    // creating a cursor for each part. Only the path itself is compared
+    // here when a caller will process the type arguments separately.
+    pub(super) fn standard_type_path(&self, ty: &Node, path: [&str; 3], applied: bool) -> bool {
+        let green = ty.green();
         if !self.lib.standard_entry
+            || identifier_token(&green, ty.kind()) != Some("std")
             || self.link.is_some_and(|l| l.shadows_standard_type(ty))
-            || identifier(ty).as_deref() != Ok("std")
         {
             return false;
         }
-        let mut args = ty.children().peekable();
-        args.next_if(|node| node.kind() == K::BracketRow);
-        let mut path = args.take_while(|node| node.kind() == K::TypePathTail);
-        ["data", "opt", "opt"].into_iter().all(|name| {
-            path.next()
-                .is_some_and(|node| identifier(&node).as_deref() == Ok(name))
-        }) && path.next().is_none()
+        let mut parts = green
+            .children()
+            .filter_map(rowan::NodeOrToken::into_node)
+            .peekable();
+        parts.next_if(|part| part.kind() == K::BracketRow.into());
+        path.into_iter().all(|word| {
+            parts.next().is_some_and(|part| {
+                part.kind() == K::TypePathTail.into()
+                    && identifier_token(part, K::TypePathTail) == Some(word)
+            })
+        }) && parts
+            .next()
+            .is_none_or(|part| applied && part.kind() != K::TypePathTail.into())
     }
 
     pub(super) fn linked_headers(
