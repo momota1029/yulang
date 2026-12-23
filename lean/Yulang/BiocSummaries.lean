@@ -121,4 +121,28 @@ theorem picks {A : Type} (rows : List Nat) (select : Nat → Nat) (read : Nat �
     (rows.map fun i => (i, select i)).map (fun e => read e.1 e.2) =
       rows.map fun i => read i (select i) := by simp [Function.comp_def]
 
+-- On a long axis, multiplying in Nat before division avoids rounding the
+-- logical length. A nonzero remainder always has a right-hand neighbor.
+theorem type7_bounds (last p d : Nat) (hd : 0 < d) (hp : p ≤ d) :
+    let h := last*p
+    h/d ≤ last ∧ h % d < d ∧ h/d*d + h % d = h ∧
+      (h % d ≠ 0 → h/d + 1 ≤ last) := by
+  dsimp
+  have bound := Nat.mul_le_mul_left last hp
+  have divBound : last*p/d ≤ last := by
+    apply Nat.le_of_lt_succ
+    rw [Nat.div_lt_iff_lt_mul hd, Nat.succ_mul]
+    omega
+  have split : last*p/d*d + last*p % d = last*p := by
+    rw [Nat.mul_comm _ d, Nat.div_add_mod]
+  refine ⟨divBound, Nat.mod_lt _ hd, split, ?_⟩
+  intro nonzero
+  by_cases eq : last*p/d = last
+  · rw [eq] at split
+    omega
+  · omega
+
+theorem type7_blend (left right d r : Int) :
+    (d-r)*left + r*right = d*left + r*(right-left) := by grind
+
 end Yulang.BiocSummaries
