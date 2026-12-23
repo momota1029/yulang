@@ -36,20 +36,31 @@ impl Step {
                 reverse,
             } => (field, out, input, op, reverse),
         };
+        let kind = code.nodes[field as usize].kind;
+        let seed = &mut acc[field as usize];
+        if field as usize + 1 == code.carried() {
+            // No downstream field consumes this scan's history.
+            *seed = reduce(kind, op, reverse, *seed, &columns[input as usize][..len])?;
+            return Some(());
+        }
         let (before, after) = columns.split_at_mut(out as usize);
         let after = &mut after[0][..len];
         if input != out {
             after.copy_from_slice(&before[input as usize][..len]);
         }
-        let kind = code.nodes[field as usize].kind;
-        let mut a = acc[field as usize];
-        for (old, value) in before[field as usize].iter_mut().zip(after) {
+        let old = &mut before[field as usize][..len];
+        if kind == Kind::Real {
+            *seed = ordered::Real::History { old, data: after }.run(op, reverse, *seed)?;
+            return Some(());
+        }
+        let mut a = *seed;
+        for (old, value) in old.iter_mut().zip(after) {
             *old = a;
             let (x, y) = if reverse { (*value, a) } else { (a, *value) };
             a = apply(kind, op, x, y)?;
             *value = a;
         }
-        acc[field as usize] = a;
+        *seed = a;
         Some(())
     }
 }

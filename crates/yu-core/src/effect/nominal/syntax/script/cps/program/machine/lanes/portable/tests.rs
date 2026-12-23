@@ -141,3 +141,52 @@ fn ordered_comparisons_select_original_bits_in_both_operand_orders() {
         }
     }
 }
+
+#[test]
+fn ordered_real_edges_keep_every_exposed_bit() {
+    use Arithmetic::*;
+    let values = [
+        -0.,
+        0.,
+        f64::from_bits(1),
+        -1.,
+        1.,
+        4.,
+        f64::MAX,
+        -f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::from_bits(0xfff8_1234_5678_9abc),
+        f64::from_bits(0x7ff0_0000_0000_0042),
+    ]
+    .map(|x| x.to_bits() as i64);
+    for op in [Add, Sub, Mul, Div] {
+        for reverse in [true, false] {
+            for seed in values {
+                assert_eq!(ordered::Real::Total(&[]).run(op, reverse, seed), Some(seed));
+                for start in 0..values.len() {
+                    let xs = &values[start..];
+                    let mut old = [0; 12];
+                    let mut data = xs.to_vec();
+                    let out = ordered::Real::History {
+                        old: &mut old,
+                        data: &mut data,
+                    }
+                    .run(op, reverse, seed);
+                    let mut a = seed;
+                    for (i, &x) in xs.iter().enumerate() {
+                        assert_eq!(old[i], a);
+                        a = if reverse {
+                            real_word(op, x, a)
+                        } else {
+                            real_word(op, a, x)
+                        };
+                        assert_eq!(data[i], a);
+                    }
+                    assert_eq!(out, Some(a));
+                    assert_eq!(ordered::Real::Total(xs).run(op, reverse, seed), Some(a));
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,53 @@
+//! Choose the operation and operand order once. Only +, -, * and /
+//! occur on this edge. All propagate NaN. Keep the running value in a
+//! floating-point register and canonicalize every exposed result.
+//! Comparisons and selections still read the original operand bits.
+use super::*;
+use crate::recursive::branch::dense::canonical;
+
+pub(super) enum Real<'a> {
+    Total(&'a [i64]),
+    History {
+        old: &'a mut [i64],
+        data: &'a mut [i64],
+    },
+}
+
+impl Real<'_> {
+    #[inline]
+    pub(super) fn run(self, op: Arithmetic, reverse: bool, seed: i64) -> Option<i64> {
+        use Arithmetic::*;
+        Some(match (op, reverse) {
+            (Add, false) => self.apply(seed, |a, b| a + b),
+            (Sub, false) => self.apply(seed, |a, b| a - b),
+            (Mul, false) => self.apply(seed, |a, b| a * b),
+            (Div, false) => self.apply(seed, |a, b| a / b),
+            (Add, true) => self.apply(seed, |a, b| b + a),
+            (Sub, true) => self.apply(seed, |a, b| b - a),
+            (Mul, true) => self.apply(seed, |a, b| b * a),
+            (Div, true) => self.apply(seed, |a, b| b / a),
+            _ => return None,
+        })
+    }
+
+    #[inline]
+    fn apply(self, seed: i64, op: impl Fn(f64, f64) -> f64) -> i64 {
+        let real = |x: i64| f64::from_bits(x as u64);
+        let word = |x| canonical(x).to_bits() as i64;
+        let mut a = real(seed);
+        match self {
+            Self::Total([]) => seed,
+            Self::Total(xs) => word(xs.iter().fold(a, |s, &x| op(s, real(x)))),
+            Self::History { old, data } => {
+                let mut bits = seed;
+                for (previous, x) in old.iter_mut().zip(data) {
+                    *previous = bits;
+                    a = op(a, real(*x));
+                    bits = word(a);
+                    *x = bits;
+                }
+                bits
+            }
+        }
+    }
+}

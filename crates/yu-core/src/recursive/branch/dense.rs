@@ -50,7 +50,7 @@ pub(crate) fn inner<'a>(
 
 // Binary64 operations in row-major order. Keep sums in source order.
 #[inline]
-fn canonical(x: f64) -> f64 {
+pub(crate) fn canonical(x: f64) -> f64 {
     if x.is_nan() { f64::NAN } else { x }
 }
 

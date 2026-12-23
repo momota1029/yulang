@@ -2,6 +2,7 @@
 //! loop-carried value have to run in the original scalar order.
 use super::*;
 mod binary;
+mod ordered;
 mod scans;
 use binary::{binary, real_word};
 
@@ -254,6 +255,9 @@ fn apply(kind: Kind, op: Arithmetic, x: i64, y: i64) -> Option<i64> {
 }
 
 fn reduce(kind: Kind, op: Arithmetic, reverse: bool, seed: i64, xs: &[i64]) -> Option<i64> {
+    if kind == Kind::Real {
+        return ordered::Real::Total(xs).run(op, reverse, seed);
+    }
     let step = |a, x| {
         if reverse {
             apply(kind, op, x, a)
