@@ -1516,6 +1516,7 @@ pub(super) fn solve_body(
                         })
                     })
                     && d.shapes.contains_key(owner)
+                    && d.attached.display_for(owner).is_none()
                     && d.bundled.defining_scope(owner, &dot.node)
                     && (name == "show"
                         || (d.methods.get("", name).is_some_and(|f| {

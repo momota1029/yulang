@@ -4348,6 +4348,7 @@ run_cmd do
 #print axioms Yulang.Methods.resolve_missing_iff
 #print axioms Yulang.Methods.resolve_ambiguous_iff
 #print axioms Yulang.Methods.select_ext
+#print axioms Yulang.Methods.record_targets
 #print axioms Yulang.Methods.resolve_perm
 #print axioms Yulang.Variants.partition
 #print axioms Yulang.Variants.residual_greatest

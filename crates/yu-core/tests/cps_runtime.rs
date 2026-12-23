@@ -35,6 +35,24 @@ fn check(src: &str, expected: &str) -> Report {
 }
 
 #[test]
+fn explicit_display_reaches_the_two_console_calls_and_interpolation() {
+    let source = r#"struct counter {n:int} with:
+    impl Display:
+        pub c.show = "n=%{c.n}"
+struct label {k:int}
+impl Display label:
+    pub x.show = "k=%{x.k}"
+my x = counter {n:5,}
+my y = label {k:9,}
+say x
+y.say
+say: x.show
+say: "%{y}!"
+say 7"#;
+    check(source, "n=5\nk=9\nn=5\nk=9!\n7\n");
+}
+
+#[test]
 fn every_graph_example_also_runs_on_the_register_machine() {
     let lib = Prelude::standard().unwrap();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/continuations/cps/examples");

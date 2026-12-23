@@ -14,10 +14,18 @@ pub(super) struct Members {
     arithmetic: FxHashMap<crate::effect::nominal::syntax::script::Arithmetic, u32>,
     keys: FxHashMap<String, u32>,
     applied: FxHashSet<Node>,
+    displayed: FxHashSet<Node>,
 }
 
 impl Members {
     pub(super) fn validate(&self, root: &Node, facts: &Facts) -> Check<()> {
+        // Never emit a structural rendering if the source checker
+        // chose an explicit method, even through a higher-order caller.
+        for (site, s) in &facts.displays {
+            if !matches!(s, Selection::Other) && !self.displayed.contains(site) {
+                return Err(unsupported(site));
+            }
+        }
         for site in facts.casts.keys() {
             if !self.applied.contains(site) && site.ancestors().last().as_ref() == Some(root) {
                 return Err(unsupported(site));
@@ -195,6 +203,10 @@ impl<'a> Compiler<'a> {
                 _ => (),
             }
         }
+        bodies.extend(facts.displays.values().filter_map(|s| match s {
+            Selection::Method(body) => Some(body),
+            _ => None,
+        }));
         bodies.extend(facts.casts.values().flatten());
         bodies.extend(facts.methods.values().flat_map(|m| m.calls.values()));
         // Derived bodies are checked syntax trees with their own root.
@@ -289,6 +301,24 @@ impl<'a> Compiler<'a> {
         }
         self.namespace = None;
         Ok(())
+    }
+
+    pub(super) fn display_value(&mut self, site: &Node, dst: u32, x: Src) -> Check<Src> {
+        let body = match self.facts.displays.get(site) {
+            None | Some(Selection::Other) => return Ok(x),
+            Some(Selection::Method(body)) => body,
+            _ => return Err(unsupported(site)),
+        };
+        let id = self
+            .members
+            .entries
+            .get(body)
+            .copied()
+            .filter(|id| !self.dictionaries.required.contains(id))
+            .ok_or_else(|| unsupported(site))?;
+        self.members.displayed.insert(site.clone());
+        self.dependency(id);
+        Ok(self.call(dst, Src::Function(id), &[x]))
     }
 
     pub(super) fn convert(&mut self, site: &Node, dst: u32, x: Src) -> Check<Src> {

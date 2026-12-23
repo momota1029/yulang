@@ -135,6 +135,36 @@ theorem select_perm [DecidableEq α] {left right : List α} (permutation : left.
     select left = select right :=
   select_ext (fun _ => permutation.mem_iff)
 
+-- After role selection, the register compiler records a target for
+-- each visit to one call site. In particular, Option Body distinguishes
+-- built-in rendering from a call to a particular Display implementation.
+def recordTarget [DecidableEq α] : Selection α → α → Selection α
+  | .missing, x => .unique x
+  | .unique y, x => if x = y then .unique y else .ambiguous
+  | .ambiguous, _ => .ambiguous
+
+private theorem record_next [DecidableEq α] (xs : List α) (x : α) :
+    recordTarget (select xs) x = select (xs ++ [x]) := by
+  cases xs with
+  | nil => simp [recordTarget, select, AllEqual]
+  | cons y ys =>
+    rw [List.cons_append]
+    simp only [select, AllEqual, List.all_append, List.all_cons, List.all_nil, Bool.and_true]
+    by_cases same : ys.all (fun z => decide (z = y)) = true <;>
+      by_cases h : x = y <;> simp only [same, h] <;> simp [recordTarget, h]
+
+theorem record_targets [DecidableEq α] (visits : List α) :
+    visits.foldl recordTarget .missing = select visits := by
+  suffices ∀ seen : List α,
+      visits.foldl recordTarget (select seen) = select (seen ++ visits) by
+    simpa [select] using this []
+  induction visits with
+  | nil => simp
+  | cons x xs ih =>
+    intro seen
+    rw [List.foldl_cons, record_next, ih]
+    simp
+
 def candidates (hasMethod : α → Bool) (members : List α) : List α :=
   members.filter hasMethod
 

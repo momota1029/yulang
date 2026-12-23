@@ -54,6 +54,68 @@ our println x=9
 }
 
 #[test]
+fn explicit_display_uses_the_role_even_when_the_struct_has_a_show_field() {
+    let source = r#"struct counter {show:int} with:
+    impl Display:
+        pub c.show = "count=%{c.show}"
+struct label {name:str}
+impl Display label:
+    pub l.show = "label=%{l.name}"
+my x = counter {show:7,}
+my y = label {name:"q",}
+my emit a = say a
+emit x
+emit y
+emit 4
+x.say
+say: "%{x}"
+say: x.show
+say: y.show
+say: {show:1,}"#;
+    outputs(
+        source,
+        &["()", "()", "()", "()", "()", "()", "()", "()"],
+        "count=7\nlabel=q\n4\ncount=7\ncount=7\n7\nlabel=q\n{show: 1}\n",
+    );
+}
+
+#[test]
+fn a_shared_say_site_never_reuses_one_of_several_different_displays() {
+    let src = r#"struct counter {n:int} with:
+    impl Display:
+        pub c.show = "count=%{c.n}"
+my emit x = say x
+emit 7
+emit: counter {n:8,}
+emit "last""#;
+    let result = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .args(["run", "-e", src])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"7\ncount=8\nlast\n");
+}
+
+#[test]
+fn explicit_display_checks_purity_result_and_receiver_identity() {
+    let p = Prelude::standard().unwrap();
+    for src in [
+        "struct x {i:int} with:\n    impl Display:\n        pub a.show = a.i\nsay: x {i:1,}",
+        "struct x {i:int} with:\n    impl Display:\n        pub a.show =\n            say a.i\n            \"x\"\nsay: x {i:1,}",
+        "struct x {i:int}\nimpl Display x:\n    pub a.show = \"x\"\nimpl Display x:\n    pub a.show = \"y\"\nsay: x {i:1,}",
+        "struct x {i:int}\nimpl Display x:\n    pub a.show = \"x\"\nstruct y {i:int}\nsay: y {i:1,}",
+        "struct y {i:int} with:\n    pub a.show = \"y\"\nsay: y {i:1,}",
+        "role Other 'a:\n    pub a.show: str\nstruct x {i:int}\nimpl Other x:\n    pub a.show = \"x\"\nsay: x {i:1,}",
+    ] {
+        assert!(p.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn unused_named_record_display_checks_the_direct_receiver() {
     let p = Prelude::standard().unwrap();
     for name in ["show", "say"] {

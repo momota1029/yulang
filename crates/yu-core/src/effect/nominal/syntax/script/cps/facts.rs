@@ -88,6 +88,7 @@ pub(in super::super) struct Facts {
     pub(super) operators: FxHashMap<(Node, u32), Selection>,
     pub(super) signatures: FxHashMap<Node, Signature>,
     pub(super) selections: FxHashMap<Node, Selection>,
+    pub(super) displays: FxHashMap<Node, Selection>,
     pub(super) casts: FxHashMap<Node, Option<Node>>,
     pub(super) types: declarations::Scope,
     pub(super) equal_tags: FxHashMap<String, Node>,
@@ -455,8 +456,42 @@ impl Capture {
     }
 
     pub(in super::super) fn method(&mut self, site: &Node, body: &super::super::attached::Body) {
-        use super::super::attached::{Column, Output};
         self.select(site, Selection::Method(body.expr.clone()));
+        self.method_signature(body);
+    }
+
+    // The default say is lowered at its caller. Its private .show node
+    // is shared by every call, including calls on unrelated receivers.
+    // Methods.record_targets applies to each caller independently.
+    pub(in super::super) fn display(
+        &mut self,
+        site: &Node,
+        console: bool,
+        body: Option<&super::super::attached::Body>,
+    ) {
+        let selected = if let Some(body) = body {
+            self.method_signature(body);
+            Selection::Method(body.expr.clone())
+        } else {
+            Selection::Other
+        };
+        let caller = if console && let Some(i) = self.active {
+            &self.facts.visits[i].call
+        } else {
+            site
+        };
+        let old = self
+            .facts
+            .displays
+            .entry(caller.clone())
+            .or_insert_with(|| selected.clone());
+        if *old != selected {
+            *old = Selection::Mixed;
+        }
+    }
+
+    fn method_signature(&mut self, body: &super::super::attached::Body) {
+        use super::super::attached::{Column, Output};
         self.facts
             .signatures
             .entry(body.expr.clone())

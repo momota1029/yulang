@@ -595,6 +595,18 @@ impl Driver<'_> {
     }
 
     pub(super) fn render(&mut self, value: &Data, site: &Node, mode: Rendering) -> Check<Expr> {
+        if mode == Rendering::Display
+            && let Data::Record(Some(owner), _) = value
+            && let Some(signature) = self.attached.display_for(owner).cloned()
+        {
+            return self.display_record(value, signature, site);
+        }
+        if mode == Rendering::Display
+            && self.attached.standard_display
+            && let Some(facts) = &mut self.cps
+        {
+            facts.display(site, self.bundled.in_console(site), None);
+        }
         if let Some(record) = self.quoted_record(value, site, mode)? {
             return match record {
                 QuotedRecord::Via(field) => self.render(field, site, mode),

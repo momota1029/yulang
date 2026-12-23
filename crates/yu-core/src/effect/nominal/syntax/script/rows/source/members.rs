@@ -401,7 +401,10 @@ fn check(
     // Display may remain a residual on an open function. It has no
     // fallback on closures or on user structs without their own method.
     if g.displays.iter().any(|&(id, mode)| {
-        mode == Formatting::Display && (g.is_arrow(id) || g.declared_owner(id).is_some())
+        mode == Formatting::Display
+            && (g.is_arrow(id)
+                || g.declared_owner(id)
+                    .is_some_and(|owner| d.attached.display_for(owner).is_none()))
     }) {
         return None;
     }

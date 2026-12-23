@@ -160,6 +160,7 @@ impl Catalog {
             (head, None, clauses, block)
         };
         let role = identifier(&head)?;
+        self.open_display(&role);
         if self.type_roles.contains(&role) {
             let ty = match receiver {
                 Some(ty) if head.first_child().is_none() => ty,
@@ -187,6 +188,9 @@ impl Catalog {
                 ty = one(&group, K::TypeExpression)?;
             }
             let owner = identifier(&ty)?;
+            if self.standard_display && role == "Display" && !shapes.contains_key(&owner) {
+                return Err(unsupported(&ty));
+            }
             let (key, vars) = if let Some(fields) = shapes.get(&owner) {
                 let layout = &self.layouts[&owner];
                 (
@@ -269,6 +273,7 @@ impl Catalog {
     ) -> Check<()> {
         let (head, clauses, block) = conditions::parts(node)?;
         let name = identifier(&head)?;
+        self.open_display(&name);
         if self.type_roles.contains(&name) {
             if !clauses.is_empty() || head.first_child().is_some() {
                 return Err(unsupported(&head));

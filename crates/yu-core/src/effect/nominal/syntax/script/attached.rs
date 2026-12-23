@@ -64,6 +64,7 @@ pub(super) struct Catalog {
     // None records a collision, to be diagnosed at the method use.
     methods: HashMap<String, Option<String>>,
     fold: bool,
+    pub standard_display: bool,
     pub index: bool,
     num: bool,
     cmp: bool,
@@ -311,6 +312,53 @@ struct Role {
 }
 
 impl Catalog {
+    // The console prefix checks std::core::fmt::Display.show : str and
+    // installs its default say. Keep explicit dictionaries out of the
+    // spelling table: the standard fallback must still work for scalars,
+    // and an unrelated role's show must never satisfy a Display demand.
+    fn open_display(&mut self, name: &str) {
+        if name != "Display" || self.roles.contains_key(name) || self.type_roles.contains(name) {
+            return;
+        }
+        let signature = Arc::new(Signature {
+            id: INDEX + 1 + self.roles.len() as u64,
+            name: name.into(),
+            output: None,
+            projection: None,
+            rows: Vec::new(),
+            unary: Some(UnaryTable::default()),
+        });
+        let show = Contract {
+            value: Some(Base::Str),
+            ..Default::default()
+        };
+        self.roles.insert(
+            name.into(),
+            Role {
+                parents: Default::default(),
+                signature,
+                instances: Vec::new(),
+                default: None,
+                methods: HashMap::from([("show".into(), show)]),
+            },
+        );
+        self.standard_display = true;
+    }
+
+    pub fn display_for(&self, owner: &str) -> Option<&Arc<Signature>> {
+        if !self.standard_display {
+            return None;
+        }
+        let signature = &self.roles.get("Display")?.signature;
+        // A colliding key is still a demand. The ordinary unary selector
+        // reports its ambiguity with the source span at the call.
+        self.layouts
+            .get(owner)?
+            .entries
+            .contains_key(&(signature.id, InputKey::Unary))
+            .then_some(signature)
+    }
+
     pub fn signature(&self, method: &str) -> Option<(&Arc<Signature>, &Contract)> {
         let role = self.roles.get(self.methods.get(method)?.as_ref()?)?;
         Some((&role.signature, role.methods.get(method)?))

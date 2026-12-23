@@ -450,6 +450,7 @@ impl Compiler<'_> {
                     return Err(unsupported(arg));
                 };
                 let x = self.expr(x, d)?;
+                let x = self.display_value(arg, dst, x)?;
                 self.emit(Instr::Write(x, name != "print"));
                 self.top = dst;
                 return Ok(Src::Unit);
@@ -579,6 +580,7 @@ impl Compiler<'_> {
                 message::Part::Value((expr, spec)) => {
                     let at = self.top;
                     let value = self.expr(&expr, d)?;
+                    let value = self.display_value(&expr, at, value)?;
                     let fmt = spec.map(|f| {
                         self.p.formats.push(f);
                         self.p.formats.len() as u32 - 1

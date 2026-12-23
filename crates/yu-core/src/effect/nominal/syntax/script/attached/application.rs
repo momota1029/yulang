@@ -225,12 +225,49 @@ impl Driver<'_> {
         site: &Node,
         call_end: &Node,
     ) -> Check<Data> {
-        let env = scope.body;
-        let value = self.fixed_input(site, value);
         let (signature, _) = self
             .attached
             .signature(method)
             .ok_or_else(|| unsupported(site))?;
+        self.selected_unary(
+            scope,
+            value,
+            (signature.clone(), method),
+            args,
+            site,
+            call_end,
+        )
+    }
+
+    pub(in super::super) fn display_record(
+        &mut self,
+        value: &Data,
+        signature: Arc<Signature>,
+        site: &Node,
+    ) -> Check<Expr> {
+        let env = Env::default();
+        let text = self.selected_unary(
+            apply::CallScope::direct(&env),
+            value.clone(),
+            (signature, "show"),
+            UnaryArgs::None,
+            site,
+            site,
+        )?;
+        text.require(Base::Str, site)
+    }
+
+    fn selected_unary(
+        &mut self,
+        scope: apply::CallScope<'_>,
+        value: Data,
+        (signature, method): (Arc<Signature>, &str),
+        args: UnaryArgs,
+        site: &Node,
+        call_end: &Node,
+    ) -> Check<Data> {
+        let env = scope.body;
+        let value = self.fixed_input(site, value);
         let input = match &value {
             Data::Record(Some(owner), _) => {
                 let layout = self
@@ -270,7 +307,11 @@ impl Driver<'_> {
             .ok_or_else(|| unsupported(site))?;
         let body = self.attached.bodies[*id].clone();
         if let Some(facts) = &mut self.cps {
-            facts.method(site, &body);
+            if self.attached.standard_display && signature.name == "Display" {
+                facts.display(site, self.bundled.in_console(site), Some(&body));
+            } else {
+                facts.method(site, &body);
+            }
         }
         let height = if body.needs.is_empty() {
             0
