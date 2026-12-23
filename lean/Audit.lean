@@ -1833,6 +1833,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.carry_fields
 #print axioms Yulang.RegisterCalls.ordered_scans
 #print axioms Yulang.RegisterCalls.certified_prefix
+#print axioms Yulang.RegisterCalls.invariant_segment
 #print axioms Yulang.RegisterCalls.final_invariant
 #print axioms Yulang.RegisterCalls.lane_sum
 #print axioms Yulang.RegisterCalls.index_sum

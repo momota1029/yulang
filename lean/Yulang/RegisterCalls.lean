@@ -573,6 +573,25 @@ theorem certified_prefix (input : Nat → α) (next : β → α → β)
       ih (fun i h => step i (Nat.lt_succ_of_lt h))]
     exact step n (Nat.lt_succ_self n)
 
+-- A first step can establish a narrower enclosure for the rest of
+-- a nonempty segment. Its result is available to the next segment
+-- without assuming that all intermediate states are identical.
+theorem invariant_segment (step : β → α → Option β) (P : β → Prop)
+    (init : β) (first : α) (rest : List α)
+    (enter : ∃ s, step init first = some s ∧ P s)
+    (closed : ∀ x ∈ rest, ∀ s, P s → ∃ t, step s x = some t ∧ P t) :
+    ∃ t, (first :: rest).foldlM step init = some t ∧ P t := by
+  obtain ⟨s, eq, hs⟩ := enter
+  simp only [List.foldlM_cons, eq]
+  change ∃ t, rest.foldlM step s = some t ∧ P t
+  clear eq
+  induction rest generalizing s with
+  | nil => exact ⟨s, rfl, hs⟩
+  | cons x xs ih =>
+    obtain ⟨t, h, ht⟩ := closed x (by simp) s hs
+    simp only [List.foldlM_cons, h]
+    exact ih (fun y hy => closed y (List.mem_cons_of_mem x hy)) t ht
+
 -- A checked transition stays inside an enclosure for every prefix.
 -- If the actual last row forces one value throughout that enclosure,
 -- every execution starting inside it finishes with that value.
