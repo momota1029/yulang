@@ -336,6 +336,25 @@ impl Catalog {
         if qualified == "std::io::hdf5" {
             return self.hdf5(parent, types, node);
         }
+        if qualified == "std::io::read_stream" && ops.len() == 4 {
+            use ReadStreamOp::*;
+            let path = Ty::Path(types.path_layout.ok_or_else(|| unsupported(node))?);
+            let int = Ty::Scalar(Base::Int);
+            for (name, op, arg, result) in [
+                ("gzip", Gzip, path, int),
+                ("sra", Sra, path, int),
+                ("read", Read, int, Ty::Scalar(Base::Str)),
+                ("close", Close, int, Ty::Unit),
+            ] {
+                let &id = ops.get(name).ok_or_else(|| unsupported(node))?;
+                let sig = &self.ops[id];
+                if (sig.input, sig.output) != (arg, result) {
+                    return Err(unsupported(node));
+                }
+                self.hosts.insert(id, HostOp::ReadStream(op));
+            }
+            return Ok(());
+        }
         if qualified == "std::io::float_rows" && ops.len() == 4 {
             let int = Ty::Scalar(Base::Int);
             let row = Ty::List(Base::Float);

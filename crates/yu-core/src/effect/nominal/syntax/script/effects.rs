@@ -7,7 +7,8 @@ use crate::{
     recursive::branch::{
         Rational,
         handlers::{
-            After, Clause, Code, FileOp, Hdf5Op, HostOp, Intervening, Op as Control, RowOp, Send,
+            After, Clause, Code, FileOp, Hdf5Op, HostOp, Intervening, Op as Control, ReadStreamOp,
+            RowOp, Send,
         },
     },
 };
@@ -565,6 +566,7 @@ impl Driver<'_> {
                 HostOp::Arguments(_)
                     | HostOp::Rows(_)
                     | HostOp::Hdf5(..)
+                    | HostOp::ReadStream(_)
                     | HostOp::Resource
                     | HostOp::Clock
                     | HostOp::File(..)

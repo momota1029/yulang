@@ -16,7 +16,7 @@ struct Input {
     declarations: Vec<(usize, Spelling)>,
     functions: Vec<(usize, Node)>,
     sources: Vec<(Node, syntax::SourceFile)>,
-    features: [bool; 12],
+    features: [bool; 13],
 }
 
 impl Revision {
@@ -63,6 +63,7 @@ impl Revision {
             args,
             float_rows,
             hdf5,
+            read_stream,
             time,
             files,
             net,
@@ -109,6 +110,7 @@ impl Revision {
                 *args,
                 *float_rows,
                 *hdf5,
+                *read_stream,
                 *time,
                 *files,
                 *net,

@@ -46,6 +46,7 @@ fn registers(surface: &super::super::surface::Surface) -> bool {
     !surface.net
         && !surface.float_rows
         && !surface.hdf5
+        && !surface.read_stream
         && !surface.testing
         && surface.sites.embeds.is_empty()
 }

@@ -300,6 +300,7 @@ struct Dependencies {
     args: bool,
     float_rows: bool,
     hdf5: bool,
+    read_stream: bool,
     math: bool,
     libraries: std::collections::BTreeSet<&'static str>,
 }
@@ -324,7 +325,7 @@ enum Shape {
     EndQuote,
 }
 
-type Flags = [bool; 12];
+type Flags = [bool; 13];
 
 impl Key {
     fn flags(surface: &Surface) -> Flags {
@@ -334,6 +335,7 @@ impl Key {
             surface.args,
             surface.float_rows,
             surface.hdf5,
+            surface.read_stream,
             surface.time,
             surface.files,
             surface.net,
@@ -368,6 +370,7 @@ impl Key {
                 args: link.args,
                 float_rows: link.float_rows,
                 hdf5: link.hdf5,
+                read_stream: link.read_stream,
                 math: link.math,
                 libraries: link.libraries.clone(),
             }))

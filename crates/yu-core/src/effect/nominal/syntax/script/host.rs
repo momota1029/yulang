@@ -10,6 +10,8 @@ mod chunk;
 mod float_rows;
 #[cfg(all(feature = "hdf5-system", not(target_family = "wasm")))]
 mod hdf5;
+#[cfg(all(feature = "read-streams", not(target_family = "wasm")))]
+mod read_stream;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Host {
@@ -89,6 +91,15 @@ impl Host {
                 #[cfg(not(all(feature = "hdf5-system", not(target_family = "wasm"))))]
                 let _ = op;
                 Err(unavailable("std::io::hdf5", site))
+            }
+            RequestKind::ReadStream(op) => {
+                #[cfg(all(feature = "read-streams", not(target_family = "wasm")))]
+                if self == Host::Native {
+                    return files.streams.serve(op).map(Response::ReadStream);
+                }
+                #[cfg(not(all(feature = "read-streams", not(target_family = "wasm"))))]
+                let _ = op;
+                Err(unavailable("std::io::read_stream", site))
             }
             RequestKind::Metadata(_)
             | RequestKind::ReadChunk { .. }
@@ -356,6 +367,8 @@ fn metadata(path: &[Value]) -> Response {
 pub(super) struct Files {
     #[cfg(all(feature = "hdf5-system", not(target_family = "wasm")))]
     hdf5: hdf5::Tables,
+    #[cfg(all(feature = "read-streams", not(target_family = "wasm")))]
+    streams: read_stream::Inputs,
     #[cfg(not(target_family = "wasm"))]
     rows: float_rows::Tables,
     #[cfg(not(target_arch = "wasm32"))]

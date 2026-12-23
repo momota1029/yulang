@@ -2503,6 +2503,7 @@ dependencies = [
  "cranelift-frontend",
  "cranelift-jit",
  "cranelift-module",
+ "flate2",
  "getrandom",
  "hayro",
  "hmac",

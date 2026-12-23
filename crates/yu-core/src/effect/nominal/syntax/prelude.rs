@@ -120,6 +120,7 @@ pub(super) struct Library {
     pub args: bool,
     pub float_rows: bool,
     pub hdf5: bool,
+    pub read_stream: bool,
     pub math: bool,
 }
 
@@ -284,6 +285,7 @@ impl ScriptModule {
             args: surface.args,
             float_rows: surface.float_rows,
             hdf5: surface.hdf5,
+            read_stream: surface.read_stream,
             math: surface.math || surface.math_type,
         }))
     }

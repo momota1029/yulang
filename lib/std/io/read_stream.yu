@@ -1,0 +1,8 @@
+// Local text sources, read sequentially. The empty string is a
+// successful end of input. Reading to the end checks the source's
+// final status. Closing earlier abandons the unread suffix.
+pub host act read_stream:
+    pub gzip: path -> int
+    pub sra: path -> int
+    pub read: int -> str
+    pub close: int -> unit
