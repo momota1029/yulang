@@ -1,7 +1,56 @@
-//! All edges between operations carry 64-bit words. Binary64 results
-//! are canonicalized at each operation, as in Arithmetic::real.
+//! Keep binary64 values in floating-point registers, including the
+//! loop edges. The public call still takes and returns untyped words.
 use super::*;
-use cranelift_codegen::ir::{condcodes::FloatCC, types::F64};
+use cranelift_codegen::ir::{Type, condcodes::FloatCC, immediates::Ieee64, types::F64};
+
+impl Kind {
+    pub(super) fn ty(self) -> Type {
+        if self == Kind::Real { F64 } else { I64 }
+    }
+}
+
+pub(super) struct Values {
+    pub(super) slots: [Option<Reg>; 256],
+    pub(super) at_exit: bool,
+}
+
+impl Values {
+    pub(super) fn new(code: &Kernel) -> Self {
+        // No comparison or arithmetic operation can observe a NaN's
+        // sign or payload. If every real result comes from arithmetic,
+        // canonicalize once at the store. A branch or carried field
+        // that can return original bits requires the stricter path.
+        // In that case even intermediate arithmetic uses canonical
+        // NaNs, while an unmodified input keeps its original bits.
+        let mut arithmetic = [false; 256];
+        for (i, node) in code.nodes.iter().enumerate() {
+            arithmetic[i] = match node.op {
+                Expr::Binary(..) | Expr::Float(_) => true,
+                Expr::Choose(_, a, b) => arithmetic[a as usize] && arithmetic[b as usize],
+                _ => false,
+            };
+        }
+        let at_exit = code
+            .outputs
+            .iter()
+            .all(|&id| code.nodes[id as usize].kind != Kind::Real || arithmetic[id as usize]);
+        Self {
+            slots: [None; 256],
+            at_exit,
+        }
+    }
+
+    pub(super) fn result(&self, f: &mut FunctionBuilder, code: &Kernel, id: Slot) -> Option<Reg> {
+        let v = self.slots[id as usize]?;
+        Some(
+            if self.at_exit && code.nodes[id as usize].kind == Kind::Real {
+                canonical(f, v)
+            } else {
+                v
+            },
+        )
+    }
+}
 
 // Emit immutable environment reads once, row expressions at the
 // outer header, then only the remaining operations per element.
@@ -19,7 +68,7 @@ impl Phase {
         f: &mut FunctionBuilder,
         fail: Block,
         code: &Kernel,
-        values: &mut [Option<Reg>; 256],
+        values: &mut Values,
     ) -> Option<()> {
         for (i, node) in code.nodes.iter().enumerate() {
             let body = node.uses.item || node.uses.seed;
@@ -31,7 +80,7 @@ impl Phase {
             if !active {
                 continue;
             }
-            let val = |i: Slot| values[i as usize];
+            let val = |i: Slot| values.slots[i as usize];
             let value = match node.op {
                 Expr::Seed(_) | Expr::Item => {
                     let Self::Element { header, item } = self else {
@@ -39,6 +88,8 @@ impl Phase {
                     };
                     if let Expr::Seed(k) = node.op {
                         *f.block_params(header).get(k as usize + 1)?
+                    } else if node.kind == Kind::Real {
+                        f.ins().bitcast(F64, MemFlagsData::new(), item)
                     } else {
                         item
                     }
@@ -54,13 +105,16 @@ impl Phase {
                         return None;
                     };
                     f.ins()
-                        .load(I64, MemFlagsData::new(), env, i32::from(i) * 8)
+                        .load(node.kind.ty(), MemFlagsData::new(), env, i32::from(i) * 8)
                 }
                 Expr::Capture(_) => return None,
+                Expr::Fixed(x) if node.kind == Kind::Real => {
+                    f.ins().f64const(Ieee64::with_bits(x as u64))
+                }
                 Expr::Fixed(x) => f.ins().iconst(I64, x),
                 Expr::Binary(op, x, y) => {
                     if code.nodes[x as usize].kind == Kind::Real {
-                        float(f, op, val(x)?, val(y)?)
+                        float(f, op, val(x)?, val(y)?, values.at_exit)
                     } else {
                         integer(f, fail, op, val(x)?, val(y)?)?
                     }
@@ -75,8 +129,7 @@ impl Phase {
                         .ins()
                         .icmp_imm_u(IntCC::UnsignedGreaterThan, shifted, 1 << 54);
                     reject(f, fail, too_big);
-                    let v = f.ins().fcvt_from_sint(F64, val(x)?);
-                    f.ins().bitcast(I64, MemFlagsData::new(), v)
+                    f.ins().fcvt_from_sint(F64, val(x)?)
                 }
                 Expr::Check(x, expected) => {
                     let bad = f
@@ -86,7 +139,7 @@ impl Phase {
                     val(x)?
                 }
             };
-            values[i] = Some(value);
+            values.slots[i] = Some(value);
         }
         Some(())
     }
@@ -119,10 +172,8 @@ fn integer(f: &mut FunctionBuilder, fail: Block, op: Arithmetic, x: Reg, y: Reg)
     Some(z)
 }
 
-fn float(f: &mut FunctionBuilder, op: Arithmetic, x: Reg, y: Reg) -> Reg {
+fn float(f: &mut FunctionBuilder, op: Arithmetic, x: Reg, y: Reg, at_exit: bool) -> Reg {
     use Arithmetic::*;
-    let x = f.ins().bitcast(F64, MemFlagsData::new(), x);
-    let y = f.ins().bitcast(F64, MemFlagsData::new(), y);
     let z = match op {
         Add => f.ins().fadd(x, y),
         Sub => f.ins().fsub(x, y),
@@ -138,8 +189,11 @@ fn float(f: &mut FunctionBuilder, op: Arithmetic, x: Reg, y: Reg) -> Reg {
             return f.ins().uextend(I64, b);
         }
     };
+    if at_exit { z } else { canonical(f, z) }
+}
+
+fn canonical(f: &mut FunctionBuilder, z: Reg) -> Reg {
     let unordered = f.ins().fcmp(FloatCC::Unordered, z, z);
-    let bits = f.ins().bitcast(I64, MemFlagsData::new(), z);
-    let nan = f.ins().iconst(I64, f64::NAN.to_bits() as i64);
-    f.ins().select(unordered, nan, bits)
+    let nan = f.ins().f64const(Ieee64::with_bits(f64::NAN.to_bits()));
+    f.ins().select(unordered, nan, z)
 }

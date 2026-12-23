@@ -190,8 +190,9 @@ fn compile(module: &mut JITModule, code: &Kernel, slices: [bool; 2]) -> Option<F
     let fail = f.create_block();
     f.append_block_params_for_function_params(entry);
     for block in [outer, inner] {
-        for _ in 0..=carried {
-            f.append_block_param(block, I64);
+        f.append_block_param(block, I64);
+        for node in &code.nodes[..carried] {
+            f.append_block_param(block, node.kind.ty());
         }
     }
     f.switch_to_block(entry);
@@ -199,11 +200,16 @@ fn compile(module: &mut JITModule, code: &Kernel, slices: [bool; 2]) -> Option<F
         return None;
     };
     let zero = f.ins().iconst(I64, 0);
-    let mut values = [None; 256];
+    let mut values = emit::Values::new(code);
     emit::Phase::Entry(env).emit(&mut f, fail, code, &mut values)?;
     let mut args: SmallVec<[BlockArg; MAX_FIELDS + 1]> = smallvec::smallvec![zero.into()];
     for i in 0..carried {
-        let field = f.ins().load(I64, MemFlagsData::new(), dst, (8 * i) as i32);
+        let field = f.ins().load(
+            code.nodes[i].kind.ty(),
+            MemFlagsData::new(),
+            dst,
+            (8 * i) as i32,
+        );
         args.push(field.into());
     }
     f.ins().jump(outer, &args);
@@ -226,10 +232,10 @@ fn compile(module: &mut JITModule, code: &Kernel, slices: [bool; 2]) -> Option<F
     .emit(&mut f, fail, code, &mut values)?;
     if code.fold {
         for (arg, &id) in args[1..].iter_mut().zip(&code.outputs) {
-            *arg = values[id as usize]?.into();
+            *arg = values.slots[id as usize]?.into();
         }
     } else {
-        let result = values[code.outputs[0] as usize]?;
+        let result = values.result(&mut f, code, code.outputs[0])?;
         let base = f.ins().imul(r, width);
         let pos = f.ins().iadd(base, c);
         let ptr = address(&mut f, dst, pos);
@@ -247,12 +253,9 @@ fn compile(module: &mut JITModule, code: &Kernel, slices: [bool; 2]) -> Option<F
     f.switch_to_block(done);
     if code.fold {
         for (i, &id) in code.outputs.iter().enumerate() {
-            f.ins().store(
-                MemFlagsData::new(),
-                values[id as usize]?,
-                dst,
-                (8 * i) as i32,
-            );
+            let result = values.result(&mut f, code, id)?;
+            f.ins()
+                .store(MemFlagsData::new(), result, dst, (8 * i) as i32);
         }
     }
     let one = f.ins().iconst(I64, 1);

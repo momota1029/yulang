@@ -178,3 +178,85 @@ fn replay_invariant_and_row_work_with_current_arguments_only() {
     run(2, 4, i64::MAX - 9, &[]);
     run(-3, 3, 5, &[-7, -4, 1, -9, -6, -1]);
 }
+
+#[test]
+fn a_selected_input_keeps_its_nan_and_a_computed_result_does_not() {
+    // x == x ? x - x : x. In particular Inf - Inf must be canonical
+    // and an unselected invalid operation cannot change the input bits.
+    let inputs = [
+        f64::from_bits(0xfff8_0000_0000_2143),
+        f64::from_bits(0x7ff0_0000_0000_5678),
+        f64::INFINITY,
+        -0.,
+    ]
+    .map(|x| x.to_bits() as i64);
+    let ops = vec![
+        Op::Binary(1, Arithmetic::Eq, 0, 0),
+        Op::Unless(1, 5),
+        Op::Binary(2, Arithmetic::Sub, 0, 0),
+        Op::Copy(3, 2),
+        Op::Jump(6),
+        Op::Copy(3, 0),
+    ];
+    assert_eq!(
+        map(3, ops, Kind::Real, &inputs).unwrap(),
+        [inputs[0], inputs[1], f64::NAN.to_bits() as i64, 0]
+    );
+}
+
+#[test]
+fn both_kinds_of_loop_edge_match_each_individual_real_operation() {
+    let words = [
+        -0.,
+        0.,
+        1.,
+        f64::from_bits(1),
+        -3.,
+        f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::from_bits(0xfff8_1234_1234_1234),
+    ]
+    .map(|x| x.to_bits() as i64);
+    let env = [0; real::SLOTS];
+    for first in [0, 3] {
+        let plan = Guarded {
+            code: Plan {
+                ops: Box::new([
+                    Op::Binary(3, Arithmetic::Sub, 0, 2),
+                    Op::Binary(4, Arithmetic::Div, 3, 1),
+                ]),
+                outputs: Box::new([first, 4]),
+                tuple: true,
+            },
+            inputs: Box::new([]),
+        };
+        let kernel = Kernel::lower_fields(
+            &plan,
+            &[Word::Unit; real::SLOTS],
+            &[Kind::Real; 2],
+            Kind::Real,
+            None,
+        )
+        .unwrap();
+        assert_eq!(emit::Values::new(&kernel).at_exit, first == 3);
+        let exe = Executable::new(&kernel, [false, true]).unwrap();
+        let mut vm = portable::Workspace::default();
+        for &x in &words {
+            for &y in &words {
+                let seed = [x, y, 0, 0];
+                for n in 1..=words.len() {
+                    let grid = Grid {
+                        rows: Axis::Range(0),
+                        cols: Axis::Values(Cow::Borrowed(&words[..n])),
+                        height: 2,
+                        width: n,
+                    };
+                    let mut buffer = Vec::new();
+                    let expected = vm.run(&kernel, &grid, &env, seed, &mut buffer).unwrap();
+                    assert_eq!(exe.run(&grid, &env, seed, &mut buffer), Some(expected));
+                }
+            }
+        }
+    }
+}
