@@ -28,7 +28,7 @@ if (args[2] == "write") {
     copied <- as.matrix(HDF5Array("host-copy.h5", "matrix"))
     stopifnot(identical(copied, special), identical(is.nan(copied), is.nan(special)),
               1 / copied[2,2] == -Inf)
-} else if (args[2] == "read") {
+} else if (args[2] %in% c("read", "read-host")) {
     special_back <- as.matrix(HDF5Array("special-back.h5", "matrix"))
     stopifnot(identical(special_back, special), identical(is.nan(special_back), is.nan(special)),
               1 / special_back[2,2] == -Inf)
@@ -53,6 +53,10 @@ if (args[2] == "write") {
     }
     y <- as.matrix(HDF5Array("scores-r.h5", "matrix"))
     stopifnot(identical(dimnames(scores), dimnames(y)), max(abs(scores-y)) < 1e-12)
+    if (args[2] == "read-host") {
+        direct <- as.matrix(HDF5Array("host-scores.h5", "matrix"))
+        stopifnot(identical(dimnames(scores), dimnames(direct)), max(abs(scores-direct)) < 1e-12)
+    }
     cat("HDF5Array", as.character(packageVersion("HDF5Array")), "and rhdf5",
         as.character(packageVersion("rhdf5")), "matched both axes, values and prcomp projections\n")
 } else if (args[2] == "sparse") {
@@ -68,5 +72,5 @@ if (args[2] == "write") {
     }
     cat("H5SparseMatrix matched Matrix::readMM and the transpose of four attribute layouts\n")
 } else {
-    stop("expected read, write, host or sparse")
+    stop("expected read, read-host, write, host or sparse")
 }

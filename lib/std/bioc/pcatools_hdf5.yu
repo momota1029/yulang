@@ -1,0 +1,57 @@
+// Reuse the PCAtools feature solver without copying an HDF5 matrix to
+// temporary rows. The caller owns the table before and after the fit.
+use std::bioc::{*, unique_ids}
+use std::bioc::hdf5::*
+use std::bioc::pcatools::{*, spread, sampling}
+use std::bioc::pcatools_file::{*, storage_shape, feature_filter, fit_stored_features, project_stored_features}
+
+pub role H5FeaturePCA 'm:
+    pub m.pca_h5 = pca_h5(m)
+    pub m.random_h5_pca k = random_h5_pca(k,m)
+    pub m.project_h5 file = project_h5 file m
+impl H5FeaturePCA 'm
+
+pub pca_h5({center=true,scale=false,rank=nil,remove_var=nil,block_size=64}, file) =
+    fit_h5 center scale rank remove_var block_size nil nil file
+
+pub annotated_h5_pca({center=true,scale=false,rank=nil,remove_var=nil,block_size=64},
+                     feature_data, metadata, file) =
+    fit_h5 center scale rank remove_var block_size (just (feature_data,metadata)) nil file
+
+pub random_h5_pca({center=true,scale=false,remove_var=nil,oversample=5,iterations=2,seed=1}, k, file) =
+    my sample = sampling k oversample iterations seed
+    fit_h5 center scale (just k) remove_var 64 nil sample file
+
+pub annotated_random_h5_pca({center=true,scale=false,remove_var=nil,oversample=5,iterations=2,seed=1},
+                            k, feature_data, metadata, file) =
+    my sample = sampling k oversample iterations seed
+    fit_h5 center scale (just k) remove_var 64 (just (feature_data,metadata)) sample file
+
+my fit_h5 centered scaled limit fraction size labels sample file =
+    my filter = feature_filter limit fraction size
+    my info = h5_features centered filter size file
+    fit_stored_features centered scaled limit fraction size labels sample info
+
+pub project_h5 (file:h5_table) (fit:pca_result) =
+    project_stored_features (h5_features false false 0 file) fit
+
+my h5_features centered filter size (file:h5_table) =
+    if file.rows < 1: builtin::abort "bioc: no features"
+    if file.cols < 1: builtin::abort "bioc: no samples"
+    my features = unique_ids: file.h5_row_ids 0 file.rows
+    my samples = unique_ids: file.h5_col_ids 0 file.cols
+    my shape = storage_shape file.id file.cols size
+    my fetch i j end =
+        my b = file.read_h5_block i (i+1) j end
+        my _ = b.h5_complete
+        my xs:list float = b.values
+        xs
+    my read i = fetch i 0 file.cols
+    my piece i b =
+        my j = b*shape.width
+        my end = if file.cols-j < shape.width: file.cols else: j+shape.width
+        fetch i j end
+    my widths = if filter: (0..<file.rows).map: \i -> spread centered (read i)
+        else: []
+    {n:file.cols,p:file.rows,features:features,samples:samples,widths:widths,
+     store:{blocks:shape.blocks,read:read,piece:piece}}

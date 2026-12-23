@@ -77,6 +77,25 @@ my full = h5_from_source [[2.0,4.0],[5.0,6.0]]
 """, checks
 
     checks = []
+    check("pcatools_hdf5", "file.pca_h5", "pca_h5(file)", suffix=".variance", handler="mock: ")
+    check("pcatools_hdf5", "file.random_h5_pca 1", "random_h5_pca(1,file)", suffix=".variance", handler="mock: ")
+    check("pcatools_hdf5", "fit.project_h5 file", suffix=".rotated", handler="mock: ")
+    yield "pcatools_hdf5", r"""
+use std::bioc::hdf5::*
+use std::bioc::pcatools_hdf5::*
+my mock (x:[hdf5] _) = catch x:
+    hdf5::row_ids (id,i,j), k -> mock (k ["a","b","c"])
+    hdf5::col_ids (id,i,j), k -> mock (k ["x","y","z","w","t"])
+    hdf5::read (id,i,stop,j,end), k ->
+        my a = [[1.0,2.0,3.0,4.0,5.0],[1.0,2.0,2.0,1.0,9.0],[2.0,-2.0,0.0,0.0,1.0]]
+        my row = (j..<end).map: \p -> a[i][p]
+        mock (k (row,[],[]))
+    v -> v
+my file = h5_table {id:1,rows:3,cols:5}
+my fit = mock: pca_h5(rank=just 2,block_size=2,file)
+""", checks
+
+    checks = []
     for module, source in [("matrix", "a"), ("delayed", "d"), ("sparse", "m")]:
         for axis, weights in [("row", "[1.0,3.0,0.0,4.0]"), ("col", "[4.0,1.0,3.0]")]:
             check(module, f"{source}.summarize_{axis}s sum", f"summarize_{axis}s sum a")

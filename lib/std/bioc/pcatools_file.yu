@@ -38,7 +38,7 @@ pub annotated_random_feature_pca({center=true,scale=false,remove_var=nil,id_colu
 
 // Each feature is stored as consecutive equal-width pieces. Balance
 // their widths so fewer than one value per piece is padding on average.
-my storage_shape handle n size =
+our storage_shape handle n size =
     my blocks = if size < 1 or not (n > size): 1 else: builtin::int_div(n+size-1,size)
     my width = builtin::int_div(n+blocks-1,blocks)
     {handle:handle,n:n,width:width,blocks:blocks}
@@ -80,20 +80,31 @@ my capture handle key centered filter size file =
     my (store,labels,widths) = data.state
     if data.rows < 1: builtin::abort "bioc: no features"
     {n:data.cols,p:data.rows,features:unique_ids(join_runs labels),
-     samples:data.names,widths:join_runs widths,store:store}
+     samples:data.names,widths:join_runs widths,
+     store:{blocks:store.blocks,read:read_feature store,piece:read_piece store}}
 
-my fit_features centered scaled limit fraction key size labels sample file =
+our feature_filter limit fraction size =
     if size < 1: builtin::abort "bioc: nonpositive block size"
     case limit:
         nil -> ()
         just k -> if k < 1: builtin::abort "bioc: invalid decomposition rank"
-    my filter = case fraction:
+    case fraction:
         nil -> false
         just p ->
             my _ = probability p
             true
+
+my fit_features centered scaled limit fraction key size labels sample file =
+    my filter = feature_filter limit fraction size
     my table = std::io::float_rows::create()
     my info = capture table key centered filter size file
+    my fit = fit_stored_features centered scaled limit fraction size labels sample info
+    std::io::float_rows::close table
+    fit
+
+// A reader supplies a whole feature and one bounded slice of it.
+// BiocFiles.selected_read needs only the rows retained by the fit.
+our fit_stored_features centered scaled limit fraction size labels sample info =
     if info.n < 2: builtin::abort "bioc: PCA requires at least two samples"
     my kept = case fraction:
         nil -> positions info.p
@@ -111,12 +122,11 @@ my fit_features centered scaled limit fraction key size labels sample file =
             if width < count and width < info.n:
                 partial_features centered scaled info.store [..kept] info.n k width iterations seed
             else: compute_exact()
-    std::io::float_rows::close table
     finish_source (features,samples,info.features,info.samples) kept result
 
 my feature_parameters centered scaled table (kept:array int) =
     my summaries = kept.map: \i ->
-        series_summary centered scaled (read_feature table i)
+        series_summary centered scaled (table.read i)
     my params = column_parameters summaries
     if params.peak == 0.0: builtin::abort "bioc: no variation for PCA"
     params
@@ -128,7 +138,7 @@ my normalize_feature (t:column_scaling) peak i (raw:list float) =
     raw.map: \x -> (standardized x a b s)/peak
 
 my feature_row table (ids:list int) t peak i =
-    normalize_feature t peak i (read_feature table ids[i])
+    normalize_feature t peak i (table.read ids[i])
 
 // BiocFiles.gram_action and dual_scores. The smaller dimension sets
 // the square size. Only one input block is transposed at a time.
@@ -147,7 +157,7 @@ my exact_features centered scaled size k table (kept:array int) n =
             (first..<stop).map: \i -> feature_row table kept t params.peak i
         else:
             my piece i =
-                normalize_feature t params.peak i (read_piece table kept[i] b)
+                normalize_feature t params.peak i (table.piece kept[i] b)
             transpose: (0..<count).map piece
     my triangle = (0..<blocks).fold (zero_triangle width): \r b -> qr_update r (read b)
     my parts = reduced_axes k (transpose triangle)
@@ -217,9 +227,13 @@ my sample_products read n (loadings:list (list float)) =
 pub project_feature_file({id_column=0}, file, fit:pca_result) =
     my table = std::io::float_rows::create()
     my info = capture table id_column false false 0 file
+    my projected = project_stored_features info fit
+    std::io::float_rows::close table
+    projected
+
+our project_stored_features info (fit:pca_result) =
     my ids = locate_ids fit.xvars info.features
     my t = column_scaling {origins:[..fit.origins],offsets:[..fit.offsets],scales:[..fit.scales]}
     my read = feature_row info.store ids t 1.0
     my scores = sample_products read info.n fit.loadings
-    std::io::float_rows::close table
     {yvars:info.samples,components:fit.components,rotated:scores}

@@ -1,0 +1,23 @@
+// Feature rows, sample columns. Fit on one HDF5Array and project the
+// other by the retained feature IDs. No temporary text table is needed.
+use std::bioc::hdf5::*
+use std::bioc::pcatools_hdf5::*
+use std::bioc::delayed::*
+
+my path name = std::text::path::of_bytes: std::text::str::to_bytes name
+my paths = case args::get():
+    [a,b,c] -> [a,b,c]
+    _ -> builtin::abort "expected training, prediction and new result HDF5 paths"
+
+my training = open_h5(dataset = "/measurements",hdf5array=true,path paths[0])
+my fit = pca_h5(remove_var=just 0.2,rank=just 2,block_size=2,training)
+training.close_h5
+
+my future = open_h5(dataset = "/measurements",hdf5array=true,path paths[1])
+my scores = fit.project_h5 future
+future.close_h5
+
+my target = create_h5(hdf5array=true,path paths[2],scores.yvars,scores.components)
+my matrix = delayed target.rows target.cols: \i j -> scores.rotated[i][j]
+target.write_h5_block 0 0 (h5_from_source matrix)
+target.save_h5

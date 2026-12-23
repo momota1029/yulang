@@ -108,6 +108,77 @@ say values.h5_complete.row_sums
 [6.0, 11.0]
 ```
 
+## HDF5 から主成分を求める
+
+[`std::bioc::pcatools_hdf5`](../../lib/std/bioc/pcatools_hdf5.yu) では特徴量を行、
+サンプルを列に置く。[実行例](hdf5/score_hdf5.yu)は最初に変動が小さい 1 行を除き、
+訓練時に残した特徴量を ID で対応付けて、別の 2 地点の得点を保存する。
+上の `hdf5` 付き CLI と変換コマンドを使う。
+
+```sh
+dir=$(mktemp -d)
+yulang_matrix_hdf5 from-text examples/bioc/files/channels.csv "$dir/train.h5" \
+    --dataset /measurements --hdf5array
+yulang_matrix_hdf5 from-text examples/bioc/files/held_out.tsv "$dir/query.h5" \
+    --dataset /measurements --hdf5array --tsv
+"$cli" run examples/bioc/hdf5/score_hdf5.yu -- "$dir/train.h5" "$dir/query.h5" "$dir/scores.h5"
+yulang_matrix_hdf5 to-text "$dir/scores.h5" - --hdf5array
+```
+
+- `pca_h5(rank=just 2,block_size=2,training)` は通常法で先頭 2 成分を求める。
+  [CSV・TSV 版](files.md#特徴量が行のファイル)と同じ計算を使い、
+  HDF5 の表を直接読み直す。中間の数値表を別ファイルにコピーしない。
+  特徴量ごとの集計には 1 行を読み、分解には小さい方の軸の正方行列と
+  `block_size` までの行または列のまとまりを使う。結果の得点と負荷量はメモリに残る。
+- `random_h5_pca(k,training)` は[乱択法](randomized.md)。
+  `annotated_h5_pca` と `annotated_random_h5_pca` は注釈の先頭列を ID として照合する。
+  いずれも [PCAtools](pcatools.md) の `pca_result` を返す。
+- `project_h5 future fit` は学習時の中心と尺度を使って予測する。行の順番は任意で、
+  使わない行の値は読まない。必要な値に欠損があると中止する。
+  開いた表は呼び出し側で `close_h5` を呼んで閉じる。
+- `H5FeaturePCA` は `training.pca_h5`、`training.random_h5_pca k`、
+  `fit.project_h5 future` を提供する。
+
+### 注釈の順と表の順が違うとき
+
+3 行 5 列の表をハンドラで用意する。読み出しが複数回あるため
+[再開ごとに同じハンドラで包む](../../spec/05-effects.md)。
+`block_size=2` の最後の区間は 1 列だけになる。
+
+```yulang
+use std::bioc::hdf5::*
+use std::bioc::pcatools_hdf5::*
+my mock (x:[hdf5] _) = catch x:
+    hdf5::row_ids (id,i,j), k -> mock (k ["a","b","c"])
+    hdf5::col_ids (id,i,j), k -> mock (k ["x","y","z","w","t"])
+    hdf5::read (id,i,stop,j,end), k ->
+        my a = [[1.0,2.0,3.0,4.0,5.0],[1.0,2.0,2.0,1.0,9.0],[2.0,-2.0,0.0,0.0,1.0]]
+        my row = (j..<end).map: \p -> a[i][p]
+        mock (k (row,[],[]))
+    v -> v
+my file = h5_table {id:1,rows:3,cols:5}
+my f = [["id","units"],["c","u"],["b","v"],["a","u"]]
+my s = [["id","day"],["t","5"],["z","3"],["x","1"],["w","4"],["y","2"]]
+my fit = mock: annotated_h5_pca(block_size=2,rank=just 2,f,s,file)
+my sampled = mock: annotated_random_h5_pca(oversample=0,iterations=3,1,f,s,file)
+my held = mock: fit.project_h5 file
+say: (fit.xvars,sampled.yvars)
+say fit.feature_data
+say sampled.metadata
+say: (held.components,sampled.components)
+say: fit.variance[0] > 79.8 and fit.variance[0] < 79.9
+say: sampled.variance[0] > 79.8 and sampled.variance[0] < 79.9
+```
+
+```text
+([a, b, c], [x, y, z, w, t])
+[[id, units], [a, u], [b, v], [c, u]]
+[[id, day], [x, 1], [y, 2], [z, 3], [w, 4], [t, 5]]
+([PC1, PC2], [PC1])
+true
+true
+```
+
 ## ID 付きの表
 
 [5 個の測定器、4 地点の表](files/channels.csv)を R の HDF5Array の向きで保存し、

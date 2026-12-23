@@ -170,6 +170,7 @@ impl ScriptModule {
         ("std::bioc::hdf5", Self::BiocHdf5),
         ("std::bioc::file_pca", Self::BiocFilePca),
         ("std::bioc::pcatools_file", Self::BiocPcatoolsFile),
+        ("std::bioc::pcatools_hdf5", Self::BiocPcatoolsHdf5),
         ("std::bioc::exchange", Self::BiocExchange),
         ("std::bioc::matrix_market", Self::BiocMatrixMarket),
         ("std::bioc::matrix", Self::BiocMatrix),

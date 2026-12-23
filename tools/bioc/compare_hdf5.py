@@ -226,6 +226,29 @@ def direct_blocks(cli, root, rscript, convert):
     print("Native HDF5 blocks matched IDs, values and missing categories with explicit save")
 
 
+def direct_projection(cli, root, rscript, convert):
+    program = EXAMPLE.parents[1] / "hdf5/score_hdf5.yu"
+    train, future = root / "train-r.h5", root / "future-r.h5"
+    if not rscript:
+        opts = ["--hdf5array", "--dataset", "/measurements"]
+        convert("from-text", root / "train.csv", train, *opts)
+        convert("from-text", root / "future.tsv", future, *opts, "--tsv")
+        # A column belonging to an unused feature is never requested.
+        with h5py.File(future, "r+") as h:
+            h["measurements"][:, NEW_CHANNELS.index("extra")] = np.nan
+    output = root / "host-scores.h5"
+    run(cli, "run", program, "--", train, future, output)
+    equal_table(convert("to-text", output, "-", "--hdf5array"), NEW_SITES,
+                ["PC1", "PC2"], projected(), approx=True)
+    if not rscript:
+        with h5py.File(future, "r+") as h:
+            h["measurements"][0, NEW_CHANNELS.index("level")] = np.nan
+        other = root / "unsaved-scores.h5"
+        run(cli, "run", program, "--", train, future, other, error="incomplete HDF5")
+        assert not other.exists()
+    print("HDF5 PCAtools projections matched both retained features and held-out sample labels")
+
+
 def projection(cli, root, rscript, convert, host):
     if rscript:
         ref = [rscript, "--vanilla", HERE / "reference_hdf5.R", root]
@@ -264,6 +287,8 @@ def projection(cli, root, rscript, convert, host):
     convert("from-text", "-", scores, "--block-rows", "1", *layout, stdin=output)
     restored = convert("to-text", scores, "-", *layout)
     equal_table(restored, NEW_SITES, ["PC1", "PC2"], projected(), approx=True)
+    if host:
+        direct_projection(cli, root, rscript, convert)
     if rscript:
         convert("from-text", train, root / "train-back.h5", "--dataset", "/data/sites", *layout)
         # A literal "NA" is a valid label, unlike rhdf5's marked missing ID.
@@ -274,7 +299,7 @@ def projection(cli, root, rscript, convert, host):
             *layout,
             stdin=',NA,港\nNA,1,-0.0\n"next\nrow",3,4\n'.encode(),
         )
-        print(run(*ref, "read").decode().strip())
+        print(run(*ref, "read-host" if host else "read").decode().strip())
     print(f"{'HDF5Array' if rscript else 'h5py'} → Yulang → HDF5 scores matched NumPy SVD")
 
 

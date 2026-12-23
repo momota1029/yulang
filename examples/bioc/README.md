@@ -81,6 +81,7 @@ done
 | 実験 `e` の最初の測定 | 特徴量 | `assay_pca(0,e)` | `random_assay_pca(k,0,e)` |
 | [CSV・TSV](files.md) `file` | サンプル | `fit_file_pca(file)` | — |
 | [ID 列付き CSV・TSV](files.md#特徴量が行のファイル) `file` | 特徴量 | `pca_feature_file(file)` | `random_feature_pca(k,file)` |
+| [開いた HDF5 の表](hdf5.md#hdf5-から主成分を求める) `file` | 特徴量 | `pca_h5(file)` | `random_h5_pca(k,file)` |
 
 サンプルを行に置くと、学習時と同じ順の変数を `predict_rows` に渡せる。
 `fit_file_pca` では得点を必要なときに `fold_score_blocks` で集計する。

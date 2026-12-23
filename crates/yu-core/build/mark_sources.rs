@@ -44,6 +44,7 @@ scripts! {
     BiocHdf5 => "bioc/hdf5.yu",
     BiocFilePca => "bioc/file_pca.yu",
     BiocPcatoolsFile => "bioc/pcatools_file.yu",
+    BiocPcatoolsHdf5 => "bioc/pcatools_hdf5.yu",
     BiocExchange => "bioc/exchange.yu",
     BiocMatrixMarket => "bioc/matrix_market.yu",
     BiocMatrix => "bioc/matrix.yu",
