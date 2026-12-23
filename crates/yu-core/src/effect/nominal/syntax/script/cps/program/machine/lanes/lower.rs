@@ -66,6 +66,19 @@ impl Builder {
     }
 
     fn push(&mut self, kind: Kind, op: Expr) -> Option<Slot> {
+        // Forward joins often duplicate the operands of both arms.
+        // All inputs are immutable within a step. Keep the lookup
+        // bounded even for plans close to the numbering limit.
+        if let Some((i, _)) = self
+            .nodes
+            .iter()
+            .enumerate()
+            .rev()
+            .take(16)
+            .find(|(_, n)| n.kind == kind && n.op == op)
+        {
+            return Some(i as Slot);
+        }
         let dst = Slot::try_from(self.nodes.len()).ok()?;
         let state = |i: Slot| self.nodes[i as usize].state;
         let dependent = match op {

@@ -53,6 +53,55 @@ struct Inner<'a> {
     cast: Option<Base>,
 }
 
+// Cache the proof obligations and typed operations only. A changed
+// callee, partial application or representation must satisfy all of
+// them again before we can run any code with the new captures.
+pub(super) struct Template {
+    function: u32,
+    row: Option<u32>,
+    item: Kind,
+    plan: real::Guarded,
+    code: Rc<Kernel>,
+}
+
+impl Engine {
+    fn bind<const TRACE: bool>(
+        &mut self,
+        p: &Program,
+        inner: &Inner,
+        seed: Option<Kind>,
+        item: Kind,
+    ) -> Option<(Rc<Kernel>, [i64; real::SLOTS])> {
+        let mut words = [Word::Unit; real::SLOTS];
+        for entry in &self.templates {
+            if entry.function == inner.function
+                && entry.row == inner.row
+                && entry.item == item
+                && entry.code.seed == seed
+                && entry.plan.bind(p, &inner.captures, &mut words).is_some()
+                && let Some(args) = entry.code.arguments(&words)
+            {
+                return Some((entry.code.clone(), args));
+            }
+        }
+        let body = &p.functions[inner.function as usize];
+        let plan = real::specialize::<TRACE>(p, body, &inner.captures)?;
+        plan.bind(p, &inner.captures, &mut words)?;
+        let code = Rc::new(Kernel::lower(&plan, &words, seed, item, inner.row)?);
+        let args = code.arguments(&words)?;
+        if self.templates.len() < 8 {
+            self.templates.push(Template {
+                function: inner.function,
+                row: inner.row,
+                item,
+                plan,
+                code: code.clone(),
+            });
+        }
+        Some((code, args))
+    }
+}
+
 fn project<'a, const MAP: bool>(
     p: &Program,
     f: &Function,
@@ -229,15 +278,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             width: inner.width,
         };
         let seed = if MAP { None } else { Some(Kind::of(value)?) };
-        let body = &self.p.functions[inner.function as usize];
-        let plan = real::specialize::<TRACE>(self.p, body, &inner.captures)?;
-        let mut words = [Word::Unit; real::SLOTS];
-        plan.bind(self.p, &inner.captures, &mut words)?;
-        let code = Kernel::lower(&plan, &words, seed, item, inner.row)?;
+        let engine = self.lanes.get_or_insert_with(Default::default);
+        let (code, env) = engine.bind::<TRACE>(self.p, &inner, seed, item)?;
         if inner.cast.is_some_and(|t| t != code.result().base()) {
             return None;
         }
-        let env = code.arguments(&words)?;
         let mut data = Vec::new();
         let init = if let Some(k) = seed {
             k.pack(value)?
@@ -245,7 +290,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             data.try_reserve_exact(n).ok()?;
             0
         };
-        let engine = self.lanes.get_or_insert_with(Default::default);
         let (acc, native) = engine.run(&code, &grid, &env, init, &mut data)?;
         if TRACE {
             self.report.grouped_steps += n;

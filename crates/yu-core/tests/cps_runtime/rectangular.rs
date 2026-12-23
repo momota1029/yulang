@@ -4,6 +4,46 @@ use super::*;
 use yu_core::effect::nominal::syntax::script::RunError;
 
 #[test]
+fn each_grid_rebinds_columns_coefficients_and_callback_id() {
+    let src = r#"my run n f =
+    my grid = (0..<43).map: \i -> (0..<n).map: \j -> f i j
+    say (grid[0][n-1],grid[35][0],grid[42][n-1])
+    say: (0..<43).fold 0: \s i -> (0..<n).fold s: \a j ->
+        my x = f i j
+        if a<x: x else: a
+my offset k = \i j -> k*i+(j+1)*(j+1)
+my another i j = i-j
+run 3 (offset 7)
+run 9 another
+run 128 (offset 2)
+run 129 another"#;
+    let t = check(
+        src,
+        "(9, 246, 303)\n303\n(-8, 35, 34)\n42\n(16384, 71, 16468)\n16468\n(-128, 35, -86)\n42\n",
+    );
+    assert_eq!(t.grouped_steps, 2 * 43 * (3 + 9 + 128 + 129));
+}
+
+#[test]
+fn an_effectful_callback_cannot_inherit_a_numeric_template() {
+    let src = r#"my run f =
+    my grid = (0..<41).map: \i -> (0..<4).map: \j -> f i j
+    say grid[40]
+my silent i j = i+j
+my loud i j =
+    if i==7 and j==2: say 777
+    i-j
+run silent
+run loud
+run silent"#;
+    let t = check(
+        src,
+        "[40, 41, 42, 43]\n777\n[40, 39, 38, 37]\n[40, 41, 42, 43]\n",
+    );
+    assert_eq!(t.grouped_steps, 2 * 41 * 4);
+}
+
+#[test]
 fn packed_blocks_feed_qr_without_changing_the_input() {
     let src = r#"my rows = (0..<41).map: \i -> (0..<5).map: \j ->
     if i*j<49: 1.0*(i-j) else: (1.0+j)/(i+1.0)
