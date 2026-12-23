@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""Compare Bioc method calls with public functions or fixture values, including role overrides."""
+
+import argparse
+from collections import Counter
+from pathlib import Path
+import re
+import subprocess
+
+from check_guide import GUIDE, MARK, STD
+
+MATRICES = """
+use std::bioc::*
+use std::bioc::matrix::*
+use std::bioc::delayed::*
+use std::bioc::sparse::*
+use std::stats::*
+my xs = [[1.0,0.0,3.0,4.0],[0.0,6.0,3.0,0.0],[2.0,8.0,1.0,5.0]]
+my a = assay_array xs
+my d = delayed_array a
+my m = sparsify_array a
+"""
+
+EXPERIMENTS = """
+use std::bioc::views::*
+my features = [["id"],["x"],["y"],["z"]]
+my sites = [["site"],["a"],["b"],["c"],["d"]]
+my e = experiment features sites xs
+my v = source_experiment features sites m
+my extra = experiment [["id"],["w"]] sites [[4.0,3.0,2.0,1.0]]
+my next = experiment features [["site"],["f"]] [[4.0],[1.0],[9.0]]
+"""
+
+
+def declarations():
+    modules = [STD / "bioc.yu", *sorted((STD / "bioc").glob("*.yu")), STD / "mark/pcatools.yu"]
+    counts = Counter()
+    for path in modules:
+        module = "graphics" if path.parent.name == "mark" else path.stem
+        # Count concrete definitions, not the MatrixSource signatures.
+        for name in re.findall(r"^[ \t]+pub \w+\.(\w+)[^\n]* =", path.read_text("utf-8"), re.M):
+            counts[module, name] += 1
+    return counts
+
+
+def cases():
+    def check(module, call, reference=None, suffix=""):
+        method, _, args = call.partition(" ")
+        receiver, name = method.split(".")
+        if reference is None:
+            reference = f"{name} {args} {receiver}" if args else f"{name} {receiver}"
+        checks.append(((module, name), f"({call}){suffix}", f"({reference}){suffix}"))
+
+    checks = []
+    for module, source in [("matrix", "a"), ("delayed", "d"), ("sparse", "m")]:
+        for axis, weights in [("row", "[1.0,3.0,0.0,4.0]"), ("col", "[4.0,1.0,3.0]")]:
+            check(module, f"{source}.summarize_{axis}s sum", f"summarize_{axis}s sum a")
+            reducers = "sums means vars sds medians mins maxs ranges iqrs mads ranks log_sum_exps"
+            calls = [*reducers.split(), "quantiles [0.25,0.75]", f"weighted_means {weights}", "counts 0.0"]
+            for reducer in calls:
+                call = f"{axis}_{reducer}"
+                ref = f"sparse_{call} m" if source == "m" else f"{call} a"
+                check(module, f"{source}.{call}", ref)
+    yield "summaries", MATRICES, checks
+
+    checks = []
+    setup = MATRICES + """
+struct custom {values:array (array float)} with:
+    impl MatrixSource:
+        pub x.matrix_rows = 3
+        pub x.matrix_cols = 4
+        pub x.matrix_value ij = x.values[ij[0]][ij[1]]
+my c = custom {values:a}
+my inc x = x+1.0
+my diff x y = x-y
+my part i rows = (i,rows.row_sums)
+my collect state i rows = state+[part i rows]
+"""
+    check("delayed", "c.as_delayed", "d", ".realize")
+    check("delayed", "d.as_delayed", "d", ".realize")
+    check("sparse", "m.as_delayed", "d", ".realize")
+    check("sparse", "m.delayed_sparse", "d", ".realize")
+    for module, source in [("delayed", "d"), ("sparse", "m")]:
+        check(module, f"{source}.matrix_rows", "3")
+        check(module, f"{source}.matrix_cols", "4")
+        check(module, f"{source}.matrix_value [1,2]", "3.0")
+        check(module, f"{source}.block [1,2] [3,1]", "matrix_block [1,2] [3,1] d")
+        check(module, f"{source}.realize", "xs")
+        for axis in ["row", "col"]:
+            check(module, f"{source}.map_{axis}_blocks 2 part")
+            check(module, f"{source}.fold_{axis}_blocks 2 [] collect")
+    check("delayed", "d.delayed_map inc", suffix=".realize")
+    check("delayed", "d.delayed_zip diff (d.delayed_map inc)",
+          "delayed_zip diff d (delayed_map inc d)", ".realize")
+    for name in ["delayed_cbind", "delayed_rbind"]:
+        check("delayed", f"d.{name} (d.delayed_map inc)", f"{name} d (delayed_map inc d)", ".realize")
+    check("delayed", "d.delayed_transpose", suffix=".realize")
+    check("delayed", "d.delayed_subset [2,0] [1]", suffix=".realize")
+    yield "readers", setup, checks
+
+    checks = []
+    for name in ["nonempty_rows", "nonempty_cols", "compact_sparse"]:
+        check("compact", f"m.{name}")
+    for call in ["nnzero", "sparse_entries", "sparse_value 1 2", "sparse_take_rows [2,1]",
+                 "sparse_take_cols [3,1]", "sparse_subset [1] [1,2]", "sparse_transpose"]:
+        check("sparse", f"m.{call}")
+    for name in ["row_nonzeros", "col_nonzeros", "matvec ws", "crossprod vs"]:
+        check("sparse", f"m.{name}", f"sparse_{name} m")
+    check("sparse", "m.sparse_product mt", "sparse_product m mt")
+    for name in ["sparse_cbind", "sparse_rbind", "sparse_add"]:
+        check("sparse", f"m.{name} other", f"{name} m other")
+    setup = MATRICES + """
+use std::bioc::compact::*
+use std::bioc::scaled::*
+use std::bioc::products::*
+my mt = sparse_transpose m
+my other = sparse_matrix 3 4 [1] [2] [8.0]
+my ws = [1.0,2.0,3.0,4.0]
+my vs = [3.0,1.0,7.0]
+my t = column_scale [1.0,2.0,3.0,4.0] [4.0,2.0,3.0,1.0]
+my op = column_products t m
+my z = apply_columns t m
+"""
+    check("scaled", "t.centers", "ws")
+    check("scaled", "t.apply_columns m", "z", ".realize")
+    check("scaled", "t.restore_columns z", "restore_columns t z", ".realize")
+    check("products", "m.column_products t", "op", ".matvec ws")
+    check("products", "op.matvec ws", "operator_matvec ws op")
+    check("products", "op.crossprod vs", "operator_crossprod vs op")
+    yield "sparse", setup, checks
+
+    checks = []
+    for module, src in [("bioc", "e"), ("views", "v")]:
+        check(module, f"{src}.as_experiment", "e")
+        for call in ["row_ids", "col_ids", "experiment_size", "assay_array_at 0"]:
+            check(module, f"{src}.{call}")
+        for call in ["with_row_data features", "with_col_data sites", "add_assay xs",
+                     "with_assay_at 0 xs", "select_assays [0]", "subset_experiment [1,0] [3,1]",
+                     "take_features [1]", "take_samples [2,0]",
+                     "align_features fids", "align_samples sids"]:
+            name, args = call.split(" ", 1)
+            check(module, f"{src}.{call}", f"{name} {args} e", ".as_experiment")
+        for name, arg in [("combine_features", "extra"), ("combine_samples", "next")]:
+            right = arg if src == "e" else f"{arg}.as_view"
+            check(module, f"{src}.{name} {right}", f"{name} e {arg}", ".as_experiment")
+        check("views", f"{src}.as_view", "v", ".as_experiment")
+        check("views", f"{src}.add_source m", "add_source m v", ".as_experiment")
+    check("bioc", "e.assay_at 0")
+    check("delayed", "e.delayed_assay 0", "delayed_assay 0 e", ".realize")
+    check("views", "v.delayed_assay 0", "delayed_assay 0 e", ".realize")
+    check("views", "v.with_source_at 0 d", suffix=".as_experiment")
+    yield "annotations", MATRICES + EXPERIMENTS + """
+my fids = ["y","z","x"]
+my sids = ["d","a","b","c"]
+""", checks
+
+    checks = []
+    check("single_cell", "s.as_experiment", "e")
+    for call in ["reduced_dim_at 0", "alt_exp_at 0", "swap_alt_exp 0", "select_cells [2,1]",
+                 "select_main_features [2,0]", "subset_cells [0] [2,3]"]:
+        check("single_cell", f"s.{call}")
+    for call in ["add_pca fit", "add_alt_exp extra", "add_reduced_dim fit.yvars fit.rotated"]:
+        check("single_cell", f"base.{call}")
+    yield "reductions", MATRICES + EXPERIMENTS + """
+use std::bioc::single_cell::*
+use std::bioc::pcatools::*
+my base = single_cell e
+my fit = assay_pca(rank=just 2,0,e)
+my s = add_alt_exp extra (add_pca fit base)
+""", checks
+
+    checks = []
+    for call in ["primary_ids", "experiment_at 1", "primary_data_at 0", "primary_groups_at 1",
+                 "primary_counts", "complete_primaries", "replicated_primaries", "select_primaries [2,1]",
+                 "select_experiments [1,0]", "intersect_columns",
+                 "merge_replicates", "merge_replicates_by maximum"]:
+        check("multi_assay", f"m.{call}")
+    setup = (GUIDE / "multi_assay.yu").read_text("utf-8").split("\nsay ", 1)[0]
+    yield "multiple", setup, checks
+
+    checks = []
+    for call in ["range_ends", "take_ranges [2,0]", "shift_ranges 1", "reduce_ranges", "disjoin_ranges",
+                 "gaps 1 15", "coverage", "coverage_window 1 15", "weighted_coverage 1 15 [1,3,4]"]:
+        check("ranges", f"x.{call}")
+    for name in ["range_union", "intersect_ranges", "setdiff_ranges", "find_overlaps",
+                 "count_overlaps", "overlaps_any"]:
+        check("ranges", f"x.{name} y", f"{name} x y")
+    for call in ["run_id 2", "run_at 1", "window_runs 1 3", "decode_runs", "sum_runs"]:
+        check("vectors", f"r.{call}")
+    check("vectors", "h.query_counts", "count_overlaps x y")
+    check("vectors", "h.subject_counts", "count_overlaps y x")
+    # The fixture has the same traversal order from both sides.
+    check("vectors", "h.reverse_hits", "find_overlaps y x")
+    yield "ranges", """
+use std::bioc::ranges::*
+use std::bioc::vectors::*
+my x = iranges [1,5,10] [3,2,4]
+my y = iranges [2,9,13,15] [4,3,1,2]
+my h = find_overlaps x y
+my r = rle [3,3,5,1,1,0]
+""", checks
+
+    checks = []
+    for name in ["run_svd", "singular_values", "run_pca"]:
+        check("singular", f"m.{name}", f"{name}(m)")
+    check("singular", "svd.reconstruct", "reconstruct_svd svd")
+    check("singular", "p.predict_rows d", "project_pca_rows p d")
+    for name in ["run_random_svd", "random_singular_values", "run_random_pca"]:
+        check("randomized", f"large.{name} 2", f"{name}(2,large)")
+    yield "decompositions", MATRICES + """
+use std::bioc::singular::*
+use std::bioc::randomized::*
+my svd = run_svd(m)
+my p = run_pca(m)
+my large = sparse_matrix 9 8 [0,1,2,4,6,8] [1,2,3,5,6,7] [9.0,7.0,4.0,3.0,2.0,1.0]
+""", checks
+
+    checks = []
+    check("pcatools", "xs.pca_tools", "pca_tools(xs)")
+    check("pcatools", "m.pca_source", "pca_source(m)")
+    check("pcatools", "e.assay_pca 0", "assay_pca(0,e)")
+    check("pcatools", "m.random_pca_source 1", "random_pca_source(1,m)")
+    check("pcatools", "e.random_assay_pca 1 0", "random_assay_pca(1,0,e)")
+    yield "pca_inputs", MATRICES + EXPERIMENTS + "\nuse std::bioc::pcatools::*\n", checks
+
+    checks = []
+    for call in ["get_components [1,0]", "get_vars [1,0]", "get_loadings [1,0]", "get_scores [1,0]",
+                 "project_assay 0 e", "project_source e.row_ids src", "cumulative_variance", "scree_data",
+                 "choose_marchenko_pastur 0.1", "choose_gavish_donoho 0.1", "top_loadings 1 3",
+                 "eigencor [0,1] [2,3]", "eigencor_by spearman_test benjamini_hochberg [1] [2]",
+                 "biplot_data 0 1 3", "pairs_data [0,2]"]:
+        check("pcatools", f"fit.{call}")
+    check("pcatools", "fit.reconstruct", "reconstruct_pca fit")
+    check("pcatools", "fit.eigenvalues", "fit.sdev.map (\\x -> x*x)")
+    check("pcatools", "fit.elbow", "find_elbow_point fit.variance")
+    check("pcatools", "corr.estimate 0 0", "just corr.estimates[0][0]")
+    setup = MARK.read_text("utf-8").split("\nmy scree =", 1)[0]
+    yield "pca_results", setup + """
+use std::stats::infer::*
+use std::stats::adjust::*
+use std::bioc::sparse::*
+my src = sparsify rows
+my corr = eigencor [0,1] [2,3] fit
+""", checks
+
+    checks = []
+    for call in ["screeplot", "plot_loadings 0 4", "biplot 0 1 3", "biplot_by 1 0 1 3",
+                 "biplot_encircled 1 0 1 3", "pairsplot [0,1,2]", "eigencorplot [0,1] [2,3]"]:
+        check("graphics", f"fit.{call}")
+    yield "figures", setup, checks
+
+    checks = []
+    check("files", "train.fold_file_rows [] row")
+    check("files", "train.fold_file_blocks 3 [] block")
+    check("files", "keyed.fold_feature_rows 0 [] feature")
+    check("file_pca", "train.file_singular_values", "file_singular_values(train)")
+    check("file_pca", "train.fit_file_pca", "fit_file_pca(train)")
+    check("file_pca", "model.predict_rows src", "predict_file_pca model src")
+    check("file_pca", "model.fold_score_blocks 2 [] block held")
+    check("pcatools_file", "keyed.pca_feature_file", "pca_feature_file(keyed)")
+    check("pcatools_file", "keyed.random_feature_pca 2", "random_feature_pca(2,keyed)")
+    check("pcatools_file", "fit.project_feature_file future", "project_feature_file(future,fit)")
+    yield "files", """
+use std::bioc::files::*
+use std::bioc::file_pca::*
+use std::bioc::pcatools_file::*
+use std::bioc::sparse::*
+my path name = std::text::path::of_bytes: std::text::str::to_bytes ("examples/bioc/files/"+name)
+my train = csv_matrix(columns=just [1,2],path "readings.csv")
+my held = tsv_matrix(path "next.tsv")
+my keyed = csv_matrix(path "channels.csv")
+my future = tsv_matrix(path "held_out.tsv")
+my model = fit_file_pca(train)
+my fit = pca_feature_file(remove_var=just 0.2,keyed)
+my src = sparsify [[10.0,2.0],[12.0,3.0]]
+my row s i xs = s+[(i,xs)]
+my block s i xs = s+[(i,xs)]
+my feature s i id xs = s+[(i,id,xs)]
+""", checks
+
+
+def verify(cli, write_yu=None):
+    tested = Counter()
+    for group, setup, checks in cases():
+        for start in range(0, len(checks), 16):
+            batch = checks[start : start + 16]
+            name = f"{group}_{start:02}"
+            # A record gives the same structural rendering to arrays, nested
+            # experiment tables and pictures with embedded line breaks.
+            commands = "".join(
+                f"say: {{value:{expr}}}\n" for _, call, ref in batch for expr in (call, ref)
+            )
+            source = setup + "\n" + commands
+            if write_yu is not None and group != "files":
+                write_yu.mkdir(parents=True, exist_ok=True)
+                (write_yu / f"{name}.yu").write_text(source, encoding="utf-8")
+            result = subprocess.run([cli, "run"], input=source, text=True, capture_output=True, timeout=120)
+            output = result.stdout.splitlines()
+            if result.returncode or len(output) != 2 * len(batch):
+                raise AssertionError(f"{name}\n{result.stderr}\n{commands}\n{result.stdout[:180]}")
+            for i, (key, call, ref) in enumerate(batch):
+                a, b = output[2 * i : 2 * i + 2]
+                if a != b:
+                    raise AssertionError(f"{name}\n{call} = {a[:300]}\n{ref} = {b[:300]}")
+                tested[key] += 1
+            print(name, "passed")
+    expected = declarations()
+    if expected != tested:
+        raise AssertionError(f"missing {expected - tested}, unexpected {tested - expected}")
+    names = {name for _, name in tested}
+    print(f"{sum(tested.values())} Bioc method checks matched ({len(names)} distinct names)")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cli", type=Path)
+    parser.add_argument("--write-yu", type=Path, help="save host-independent inputs for Wasm replay")
+    args = parser.parse_args()
+    verify(args.cli.resolve(), args.write_yu)

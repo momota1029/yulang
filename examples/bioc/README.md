@@ -274,6 +274,21 @@ say: profile.window_runs(2,5).decode_runs
 
 ## 照合範囲
 
+[メソッドの検査](../../tools/bioc/check_methods.py)では同じ入力に対し、
+メソッドでの呼び出しと関数での呼び出し、または小さな表から直接求めた結果を比較する。
+配列・疎行列・遅延行列の同名メソッド、任意の `MatrixSource` で使える既定の実装、
+ファイルの読み出しと作図も含む。標準ライブラリを同梱した CLI でリポジトリのルートから実行する。
+
+```sh
+out=${CARGO_TARGET_DIR:-target}
+python3 -B tools/bioc/check_methods.py "$out/release/yulang"
+```
+
+構造体を直接表示すると `Unsupported(FieldTail)` になる例がある。
+小さい実験 `e` や圧縮行列 `m` の内部も見たいときは、`say: {value:e}` や
+`say: {value:m}` の形でレコードの一部として表示できる。
+大きな行列なら `e.experiment_size` や `m.block [0] [0]` のように範囲を決めて調べる。
+
 [検査記録](../../notes/verification/2026-12-23-bioc-pcatools.md)に、比較に使った R パッケージと
 数値の許容誤差、配列の計測条件、Lean で検査した性質を記した。
 [空リストと疎行列の検査](../../notes/verification/2026-12-23-fold-sparse-bioc.md)には追加の照合方法を記した。
