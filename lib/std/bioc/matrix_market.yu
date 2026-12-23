@@ -1,6 +1,7 @@
 // Matrix Market coordinate files have one-based indices. Keep the
 // protocol tokens here and hand zero-based triples to the CSC builder.
 use std::bioc::sparse::*
+use std::bioc::exchange::{*, start_records, add_record, finish_records, real_text, write_block}
 use std::stats::numeric::*
 use std::stats::table::{*, parse_number}
 
@@ -117,38 +118,29 @@ pub parse_matrix_market(text: str) =
 pub read_mtx(path: std::text::path::path) =
     build: fold_mtx path ([],[],[]) collect
 
-// Yulang prints the exact decimal value of a float. Keep at most 19
-// significant digits so even a subnormal fits on one short line. The
-// discarded suffix is smaller than half an ulp of the original binary64.
-my real_text(x: float) =
-    my raw = "%{x}"
-    if raw.len < 25: raw
-    else:
-        my sign = if x < 0.0: "-" else: ""
-        my body = std::text::str::index_range_raw raw sign.len raw.len
-        my (integer,fraction) = case body.split_once ".":
-            nil -> (body,"")
-            just pair -> pair
-        my digits = integer+fraction
-        my bytes = std::text::str::to_bytes digits
-        my $start = 0
-        for i in 0..<digits.len:
-            if not (std::text::bytes::index_raw bytes i == 48): last
-            &start = i+1
-        my stop = if $start+19 < digits.len: $start+19 else: digits.len
-        my leading = std::text::str::index_range_raw digits $start stop
-        my power = integer.len-stop
-        "%{sign}%{leading}e%{power}"
+// Emit each entry once in CSC order. The initial header contains the
+// dimensions and count, even if there are no coordinate records.
+pub fold_mtx_chunks size initial send (m:compressed_matrix) =
+    my title = "\u{25}\u{25}MatrixMarket matrix coordinate real general\n"
+    my dims = "%{m.rows} %{m.cols} %{nnzero m}\n"
+    my start = start_records size initial send (title+dims)
+    my column state j =
+        my entry buffer k =
+            my x = real_text m.values[k]
+            add_record size send buffer "%{m.row_index[k]+1} %{j+1} %{x}\n"
+        (m.col_ptr[j]..<m.col_ptr[j+1]).fold state entry
+    finish_records send: (0..<m.cols).fold start column
 
 pub matrix_market(m: compressed_matrix) =
-    my title = "\u{25}\u{25}MatrixMarket matrix coordinate real general"
-    my dims = "%{m.rows} %{m.cols} %{nnzero m}"
-    my $lines = [title,dims]
-    for j in 0..<m.cols:
-        for k in m.col_ptr[j]..<m.col_ptr[j+1]:
-            my x = real_text m.values[k]
-            &lines = $lines+["%{m.row_index[k]+1} %{j+1} %{x}"]
-    ($lines.join "\n")+"\n"
+    my chunks = fold_mtx_chunks 512 [] (\a text -> a+[text]) m
+    builtin::str_join chunks ""
+
+pub print_mtx({block_size=512}, m) = fold_mtx_chunks block_size () write_block m
 
 pub write_mtx(path: std::text::path::path, m: compressed_matrix) =
     std::io::file::write_text path (matrix_market m)
+
+pub role MatrixMarket 'm:
+    pub m.matrix_market = matrix_market m
+    pub m.fold_mtx_chunks size = \z f -> fold_mtx_chunks size z f m
+impl MatrixMarket 'm
