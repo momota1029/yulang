@@ -24,6 +24,57 @@ pub(super) struct Run {
     pub content: Content,
 }
 
+impl Paragraph {
+    /// Apply font fallback after the class has selected its final faces.
+    /// Keep each grapheme together, retain byte-based links and colors, and
+    /// update the run numbers used for page and deferred text reservations.
+    pub fn fallback_faces(&mut self, mut choose: impl FnMut(usize, &str) -> usize) {
+        use unicode_segmentation::UnicodeSegmentation;
+        let mut changes = Vec::new();
+        for (i, run) in self.runs.iter().enumerate() {
+            if !matches!(run.content, Content::Text) {
+                continue;
+            }
+            let end = self.runs.get(i + 1).map_or(self.text.len(), |r| r.start);
+            let text = &self.text[run.start..end];
+            if text.is_ascii() {
+                continue;
+            }
+            let mut current = run.face;
+            for (offset, cluster) in text.grapheme_indices(true) {
+                let face = if cluster.is_ascii() {
+                    run.face
+                } else {
+                    choose(run.face, cluster)
+                };
+                if face != current {
+                    changes.push((i, run.start + offset, face));
+                    current = face;
+                }
+            }
+        }
+        if changes.is_empty() {
+            return;
+        }
+        let old = std::mem::take(&mut self.runs);
+        self.runs.reserve(old.len() + changes.len());
+        let mut changes = changes.into_iter().peekable();
+        for (i, run) in old.into_iter().enumerate() {
+            if let Content::Page(slot) = run.content {
+                self.slots[slot].run = self.runs.len();
+            }
+            self.runs.push(run);
+            while let Some((_, start, face)) = changes.next_if(|c| c.0 == i) {
+                if start == run.start {
+                    self.runs.last_mut().unwrap().face = face;
+                } else {
+                    self.runs.push(Run { start, face, ..run });
+                }
+            }
+        }
+    }
+}
+
 pub(super) struct Shaped {
     // First left and last right edge, in body ems. A display follows
     // the actual broken line, even for an indented paragraph.

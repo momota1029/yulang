@@ -1,7 +1,7 @@
 use std::mark::cd::{*, diagram_paths, diagram_node}
 pub use diagram_paths
 pub use diagram_node
-use std::mark::tabular::{*, table, row, cells, cell}
+use std::mark::tabular::{*, table, row, cells, cell, shortstack}
 use std::mark::drawing::*
 use std::mark::typeset::*
 use std::mark::article::{*, write_article, list_item, note, contents, title, author, affiliation, abstract, keywords}
@@ -10,6 +10,7 @@ pub use table
 pub use row
 pub use cells
 pub use cell
+pub use shortstack
 pub use list_item
 pub use note
 pub use contents
@@ -59,8 +60,16 @@ my sheet_size name =
 
 my structural(tag: str, p: span) =
     span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" tag}
+my rule_picture w h r g b = drawing(w,h,{fill(ink(r,g,b),rect(pt(0,0),pt(w,h)))})
+my line_rule(p:span) = p.kind == "drawing" and p.target.family == "layout" and p.target.name == "line-rule"
 my front_matter(line:float, pt:float, thm_gap:int, proof_gap:int, p: span) =
-    if p.kind == "paragraph" and p.content == "front" and not (p.target.family == "layout"): structural p.target.family p
+    if line_rule p:
+        my w = line * p.target.level / 20.0
+        my h = 200.0 * pt
+        my bar = rule_picture w h 0 0 0
+        my data = bar.width.show + " " + bar.height.show + "\t" + bar.contents
+        span {font:p.font,kind:p.kind,content:data,target:cite "layout" "hrule"}
+    else if p.kind == "paragraph" and p.content == "front" and not (p.target.family == "layout"): structural p.target.family p
     else if p.kind == "statement-gap":
         my gap = if p.content == "proof": proof_gap else: thm_gap
         span {font:p.font,kind:"glue",content:gap.show+" 0 0 1 0 0 1",target:cite "" ""}
@@ -209,6 +218,10 @@ pub smallskip() = vskip(3.0*point)
 pub medskip() = vskip(6.0*point)
 pub bigskip() = vskip(12.0*point)
 pub body_size(n:int,leading:int) = control ("body " + n.show + " " + leading.show)
+// Text size in points. Omit parskip to restore the class spacing.
+pub body_font({parskip=(-1.0)}, size:int) =
+    my gap = if parskip < 0.0: 0 else: nearest(1000.0*parskip)+1
+    body_size(size,gap)
 pub next_page(d: _ -> [typography] rows) =
     my body = fragment d
     case body.items:
@@ -341,8 +354,33 @@ pub other_column() = rows {items:[cue "other"],}
 pub pair(spec: str, d: _ -> [typography] rows) =
     my body = fragment d
     rows {items:[cue ("pair " + spec)] + body.items + [cue "endpair"],}
+// Keep the rule proportional to the local line until the sheet is known.
+// Each minipage contributes its own fraction, including nested pairs.
+pub hrule() =
+    my bar = span {font:standard,kind:"drawing",content:"",target:cite_at "layout" "line-rule" 10000}
+    with_size(rows {items:[bar],},2)
+my pane_items width (d: _ -> [typography] rows) =
+    my body = fragment d
+    body.items.map: \p ->
+        if line_rule p:
+            my target = cite_at "layout" "line-rule" (nearest(width*p.target.level))
+            span {font:p.font,kind:p.kind,content:p.content,target:target}
+        else: p
+pub minipages({widths=(0.5,0.5), align = "top", divider=false, full_height=false}, left: _ -> [typography] rows, right: _ -> [typography] rows) =
+    my (a,b) = widths
+    if not (a > 0.0 and b > 0.0) or a+b > 1.000001: builtin::abort "invalid minipage widths"
+    my position = case align:
+        "top" -> "t"
+        "center" -> "c"
+        "bottom" -> "b"
+        _ -> builtin::abort "invalid minipage alignment"
+    my flag value = if value: " 1" else: " 0"
+    my spec = position+" "+(nearest(a*10000.0)).show+" "+(nearest(b*10000.0)).show+flag(divider)+flag(full_height)
+    my first = pane_items a left
+    my second = pane_items b right
+    rows {items:[cue ("pair "+spec)]+first+[cue "other"]+second+[cue "endpair"],}
 pub horizontal_rule(w: int, h: int, r: int, g: int, b: int) =
-    my bar = drawing(w,h,{fill(ink(r,g,b),rect(pt(0,0),pt(w,h)))})
+    my bar = rule_picture w h r g b
     styled_block "hrule": with_size((paper {site:"",}).render_block bar,2)
 
 pub qed() =

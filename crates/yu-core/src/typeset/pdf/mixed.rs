@@ -794,6 +794,8 @@ pub fn layout_book_deferred<T: BookTarget>(
             &geo
         }
     };
+    let columns = japanese::table::fit_columns(paragraphs, data, geometry, max_pieces)?;
+    let paragraphs = columns.as_deref().unwrap_or(paragraphs);
     // Ordinary articles also know the exact measure of a display,
     // including its equation number. Keep pictures and inline objects
     // outside the Japanese layout on the strict path.
@@ -829,6 +831,8 @@ pub fn layout_book_deferred<T: BookTarget>(
     let mut slides = slides::Flow::new(paragraphs, book, min_gap)?;
     let guide = if slides.is_some() {
         book.slide_guide.as_deref()
+    } else if book.style == book::PageStyle::AmsArticle {
+        book.article_guide.as_deref()
     } else {
         book.composition.as_ref().and_then(|s| s.guides.as_deref())
     };
@@ -1044,6 +1048,8 @@ pub fn layout_book_deferred<T: BookTarget>(
             &mut layout,
             &geo,
             &mut layers,
+            &shapers,
+            &folios,
         );
         if guided {
             // A measured guide contains only non-empty glyph ranges. Frame

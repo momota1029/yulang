@@ -3,6 +3,8 @@ use std::mark::typeset::*
 
 my cue(name: str) = span {font:standard,kind:"statement-end",content:"",target:cite "layout" name}
 pub cell() = rows {items:[cue "cell"],}
+// The final line shares its baseline with the other cells in this row.
+pub shortstack(side:str) = rows {items:[cue ("cell stack "+side)],}
 
 // 'columns' accepts l,c,r, a percentage of the current line, or a length
 // in mm, pt, bp. A vertical bar marks a rule at either edge of a column.

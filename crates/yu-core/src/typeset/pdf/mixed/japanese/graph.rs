@@ -59,6 +59,7 @@ pub enum Path {
 #[derive(PartialEq)]
 struct Plan {
     start: usize,
+    left_aligned: bool,
     nodes: Vec<Node>,
     paths: Vec<Path>,
 }
@@ -133,6 +134,8 @@ pub fn diagram(paths: &str, labels: &[&str]) -> Parsed<(Vec<Path>, Vec<Node>)> {
 
 impl Builder {
     pub fn read(start: usize, text: &str) -> Parsed<Self> {
+        let left = text.strip_prefix("left|");
+        let text = left.unwrap_or(text);
         let mut paths = vec![];
         for part in text.split('|') {
             if paths.len() == 96 {
@@ -228,6 +231,7 @@ impl Builder {
         }
         Ok(Self(Plan {
             start,
+            left_aligned: left.is_some(),
             nodes: vec![],
             paths,
         }))
@@ -1165,7 +1169,9 @@ fn draw(
     let origin = first.rect.c[1] + first.baselines[0];
     // An overfull fixed frame can extend beyond a narrow column. Keep
     // its paths and labels together instead of silently dropping the paths.
-    let dx = if declared {
+    let dx = if plan.left_aligned {
+        -bounds.low()[0] * fit
+    } else if declared {
         (width * 0.5 - bounds.c[0] * fit).max(0.)
     } else {
         width * 0.5 - bounds.c[0] * fit
@@ -1229,7 +1235,10 @@ pub(in super::super) fn prepare(
         {
             end += 1;
         }
-        let width = if js.columns && !ps[rows[i].paragraph].full_width {
+        let p = &ps[rows[i].paragraph];
+        let width = if let Some(width) = p.composition.pane_width() {
+            width
+        } else if js.columns && !p.full_width {
             (js.width - js.gutter) / 2.
         } else {
             js.width

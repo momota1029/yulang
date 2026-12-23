@@ -289,6 +289,94 @@ publish manuscript::get()
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn measured_ams_article_keeps_title_notes_and_drops_stale_measurements() {
+    use yu_core::typeset::pdf::mixed::measurement;
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+use std::mark::print::*
+
+amsart(manuscript::get())
+
+...
+
+\title{Two short proofs}
+
+\author: A. Writer
+
+\keywords: proofs
+
+This proof uses the second lemma on page \page_ref:proof;.
+
+#:proof The proof
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let source = (PathBuf::from("main.yu"), Some(Arc::from(SOURCE)));
+            let raw =
+                measurement::capture(|| session.build(1, [source], false, None).map(drop)).unwrap();
+            assert_eq!(raw["movable"], true);
+            assert_eq!(raw["pages"], 1);
+            let lines = raw["lines"].as_array().unwrap();
+            let credit = lines.iter().find(|line| line["bottom"] == true).unwrap();
+            let mut body = Vec::new();
+            for line in lines.iter().filter(|line| line["bottom"] == false) {
+                let n = line["glyphs"].as_array().unwrap().len();
+                if n > 0 {
+                    body.push(format!(
+                        "{}.{}.{}.{}.{}.5000~{n}",
+                        line["p"], line["a"], line["b"], line["y"], line["x"]
+                    ));
+                }
+            }
+            let key = raw["key"].as_str().unwrap();
+            let guide = |data: String| (PathBuf::from(".yumark-reference"), Some(Arc::from(data)));
+            // Moving the title away from its credits must abort the entire guide.
+            let wrong_page = guide(format!("{key}||{}", body.join(",")));
+            let rejected =
+                measurement::capture(|| session.build(2, [wrong_page], false, None).map(drop))
+                    .unwrap();
+            assert_eq!(rejected["guided"], false);
+            assert_eq!(rejected["pages"], 1);
+            let paragraph = body.pop().unwrap();
+            let edit = guide(format!("{key}|{}|{paragraph}", body.join(",")));
+            let measured =
+                measurement::capture(|| session.build(3, [edit], false, None).map(drop)).unwrap();
+            assert_eq!(measured["guided"], true);
+            assert_eq!(measured["pages"], 2);
+            assert!(measured["lines"].as_array().unwrap().contains(credit));
+            let view = session
+                .canvas(3, 0..2, None, &mut Default::default())
+                .unwrap();
+            assert!(
+                view["links"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|link| { link["page"] == 0 && link["to"] == 1 })
+            );
+            assert!(session.pdf(3).unwrap().starts_with(b"%PDF"));
+            let changed = (
+                PathBuf::from("main.yu"),
+                Some(Arc::from(SOURCE.replace("second", "third"))),
+            );
+            let edited =
+                measurement::capture(|| session.build(4, [changed], false, None).map(drop))
+                    .unwrap();
+            assert_eq!(edited["guided"], false);
+            assert_eq!(edited["pages"], 1);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn measured_slides_keep_the_destination_of_a_link_to_an_empty_frame_anchor() {
     use yu_core::typeset::pdf::mixed::measurement;
     const SOURCE: &str = r#"use std::mark::format::*

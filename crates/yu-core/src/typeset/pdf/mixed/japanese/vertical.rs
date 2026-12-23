@@ -608,8 +608,13 @@ impl PageStyle {
                     } else {
                         0.
                     };
-                    after_figure = topsep + part;
-                    if !heading {
+                    // A diagram directly inside a minipage is an ordinary
+                    // line box. A surrounding center/list supplies its own
+                    // skips. Adding another topsep on both sides can force
+                    // the opposite pane onto an entirely different page.
+                    let inline = p.composition.pane_width().is_some() && !p.composition.float_start;
+                    after_figure = if inline { 0. } else { topsep + part };
+                    if !heading && !inline {
                         v = v.max(topsep + parskip);
                     }
                     step = extent + mp(PT);

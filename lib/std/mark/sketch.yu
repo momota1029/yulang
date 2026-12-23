@@ -191,7 +191,7 @@ pub vertical_at({size=10,step=1.0,height=0.0,side = "below",align = "center"},p:
         &i = $i+1
     rows {items:$out,}
 
-pub sketch({x=1.0,y=1.0,unit = "cm",scale=1.0,canvas=(0.0,0.0),top=(-1.0)},d: _ -> [typography,axes] rows) =
+pub sketch({x=1.0,y=1.0,unit = "cm",scale=1.0,canvas=(0.0,0.0),top=(-1.0),align = "center"},d: _ -> [typography,axes] rows) =
     if x < 0.000001 or y < 0.000001 or scale < 0.000001: builtin::abort "sketch units must be positive"
     my factor = case unit:
         "cm" -> 1.0
@@ -214,4 +214,8 @@ pub sketch({x=1.0,y=1.0,unit = "cm",scale=1.0,canvas=(0.0,0.0),top=(-1.0)},d: _ 
             &paths = $paths+join+p.target.name
         else: &content = $content+[p]
     if $paths == "": builtin::abort "a sketch needs a path"
-    rows {items:[cue ("graph "+$paths)]+$content+[cue "endgraph"],}
+    my position = case align:
+        "center" -> ""
+        "left" -> "left|"
+        _ -> builtin::abort "invalid sketch alignment"
+    rows {items:[cue ("graph "+position+$paths)]+$content+[cue "endgraph"],}

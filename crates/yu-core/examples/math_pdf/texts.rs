@@ -60,6 +60,25 @@ impl Texts {
         source: &str,
     ) -> Self {
         let slides = args.first().is_some_and(|mode| mode == "--flow") && slide_math(source);
+        // English articles use numeric body slots in formula literals. A
+        // styled change can include punctuation, brackets and operator
+        // names. Measure the actual sans face without shaping every literal
+        // in every optional display family.
+        if !slides
+            && !japanese_article(source)
+            && sans_text(source)
+            && faces.get(..7).is_some_and(has_roman)
+            && extended_fonts(&faces[7..]).is_some()
+        {
+            return Self::measure(
+                [0, 1, 2, 10]
+                    .into_iter()
+                    .map(|i| (i.to_string(), i, faces[i].as_ref())),
+                args,
+                strings,
+                1000,
+            );
+        }
         if !slides && (strings.is_empty() || !japanese_article(source)) {
             return Self::prepare(faces.iter().map(AsRef::as_ref), args, strings);
         }
@@ -195,6 +214,10 @@ pub(super) fn needs_roman(source: &str) -> bool {
     source.contains("op(\"") || source.contains("limits(\"")
 }
 
+pub(super) fn sans_text(source: &str) -> bool {
+    source.contains("sans_serif") || source.contains(r"\tex_sans[")
+}
+
 fn japanese(c: char) -> bool {
     matches!(c, '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
         | '\u{ff01}'..='\u{ff60}' | '\u{20000}'..='\u{323af}')
@@ -289,7 +312,14 @@ pub(super) const ITALIC: [(&str, &str); 5] = [
     ("lmroman10-italic.otf", "LMRoman10-Italic"),
     ("lmroman12-italic.otf", "LMRoman12-Italic"),
 ];
-pub(super) const OPTIONAL: [&[(&str, &str)]; 5] = [&IPA, &SLIDES, &LIBERATION, &SYMBOLS, &ITALIC];
+// These two fonts are also useful for literal math characters in prose.
+// Append them last so all existing class slots retain their indices.
+const MATH_TEXT: [(&str, &str); 2] = [
+    ("latinmodern-math.otf", "LatinModernMath-Regular"),
+    ("STIXTwoMath-Regular.otf", "STIXTwoMath-Regular"),
+];
+pub(super) const OPTIONAL: [&[(&str, &str)]; 6] =
+    [&IPA, &SLIDES, &LIBERATION, &SYMBOLS, &ITALIC, &MATH_TEXT];
 use yu_core::typeset::pdf::mixed::SlideFonts;
 
 pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
@@ -297,7 +327,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         return None;
     }
     let mut index = JAPANESE.len();
-    let [ipa, heros, liberation, symbols, italic] = OPTIONAL.map(|family| {
+    let [ipa, heros, liberation, symbols, italic, _math] = OPTIONAL.map(|family| {
         let fonts = faces.get(index..index + family.len())?;
         if !matches_family(fonts, family) {
             return None;
@@ -321,6 +351,7 @@ pub(super) fn extended(commands: &str) -> bool {
     commands.lines().any(|s| {
         (article
             && (s.starts_with("style 2 ")
+                || s.starts_with("style 10 ")
                 || s.starts_with("article-part subject ")
                 || matches!(
                     s,

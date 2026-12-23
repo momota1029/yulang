@@ -33,6 +33,7 @@ pub enum PageStyle {
 pub struct Book {
     pub composition: Option<super::japanese::PageStyle>,
     pub slide_guide: Option<String>,
+    pub article_guide: Option<String>,
     pub style: PageStyle,
     pub frame: Option<TextFrame>,
     pub columns: Option<Columns>,
@@ -85,6 +86,7 @@ impl Book {
         Self {
             composition: None,
             slide_guide: None,
+            article_guide: None,
             style: PageStyle::Standard,
             frame: None,
             columns: None,

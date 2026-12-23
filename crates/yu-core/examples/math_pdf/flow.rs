@@ -29,12 +29,11 @@ pub(super) struct Layout<'a> {
 pub(super) fn for_formula_text(bodies: &mut Vec<Vec<u8>>, source: &str) {
     if bodies.len() == 2
         && (super::texts::slide_math(source)
+            || super::texts::sans_text(source)
             || super::texts::japanese_article(source)
                 && (source.contains(r"\tex_italic[")
-                    || source.contains(r"\tex_sans[")
                     || source.contains(r"\italic[")
                     || source.contains(r"\textit[")
-                    || source.contains(r"\sans_serif[")
                     || super::texts::needs_roman(source)))
         && let Some(roman) = super::fonts::roman(None)
         && let Some(family) = super::fonts::japanese(None)

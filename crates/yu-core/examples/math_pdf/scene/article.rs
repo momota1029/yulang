@@ -14,6 +14,28 @@ const PT: f32 = 72. / 72.27;
 /// Keep byte offsets intact for hit testing and editor selections.
 pub(super) struct Fallback<'a>([(Face<'a>, Face<'a>); 2]);
 
+/// A literal math symbol, accent or script in prose may be absent from
+/// the face selected by the article or slide class. Use the bundled faces
+/// in their stable order. If none covers it, keep the diagnostic intact.
+pub(super) fn complete_runs(bodies: &[impl AsRef<[u8]>], paragraphs: &mut [Paragraph]) {
+    let faces: Vec<_> = bodies
+        .iter()
+        .map(|b| Face::parse(b.as_ref(), 0).ok())
+        .collect();
+    for paragraph in paragraphs {
+        paragraph.fallback_faces(|id, cluster| {
+            let supports = |f: &Face<'_>| cluster.chars().all(|c| f.glyph_index(c).is_some());
+            if faces.get(id).and_then(Option::as_ref).is_none_or(supports) {
+                return id;
+            }
+            faces
+                .iter()
+                .position(|f| f.as_ref().is_some_and(supports))
+                .unwrap_or(id)
+        });
+    }
+}
+
 impl<'a> Fallback<'a> {
     pub fn new(bodies: &'a [impl AsRef<[u8]>]) -> Option<Self> {
         if !texts::has_roman(bodies) {
@@ -254,11 +276,15 @@ impl<'a> Article<'a> {
                 p.styled_text(s, id, size)
             }
         };
-        if self.fonts.is_empty() || face > 2 {
+        if face == 10 && self.fonts.len() < 9 {
+            return emit(p, text, 0);
+        }
+        if self.fonts.is_empty() || (face > 2 && face != 10) {
             return emit(p, text, if face == 2 { 0 } else { face });
         }
-        let fallback = if face == 2 { 0 } else { face };
+        let fallback = if matches!(face, 2 | 10) { 0 } else { face };
         let mut roman = match self.role {
+            _ if face == 10 => 10,
             _ if face == 2 || self.role == "subsubsection" => {
                 let pt = size.unwrap_or(10.).round() as i32;
                 self.italic.map_or(2, |start| {
@@ -275,6 +301,7 @@ impl<'a> Article<'a> {
             "section" | "address" => 5,
             "subsection" => 3,
             _ if face == 1 => 3,
+            _ if size.is_some_and(|n| n <= 7.) => 6,
             _ if size.is_some_and(|n| n <= 8.) => 4,
             _ => 2,
         };

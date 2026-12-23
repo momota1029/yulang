@@ -396,6 +396,16 @@ impl Scene {
                     _ => return Err(fail("invalid slide label face")),
                 };
                 drawing_face = Some((frame, slot));
+            } else if let Some(spec) = line.strip_prefix("layout article-guide ") {
+                let book = scene
+                    .book
+                    .as_mut()
+                    .filter(|b| b.style == PageStyle::AmsArticle)
+                    .ok_or_else(|| fail("expected AMS article sheet"))?;
+                if spec.len() > 786432 || book.article_guide.is_some() {
+                    return Err(fail("invalid AMS article guide"));
+                }
+                book.article_guide = Some(spec.to_owned());
             } else if let Some(spec) = line.strip_prefix("layout slide-guide ") {
                 let book = scene
                     .book
@@ -1132,6 +1142,9 @@ impl Scene {
             scene.columns = book.columns;
         }
         paragraphs.extend(notes);
+        if fonts.extra {
+            article::complete_runs(bodies, &mut paragraphs);
+        }
         Ok((scene, paragraphs, labels))
     }
 

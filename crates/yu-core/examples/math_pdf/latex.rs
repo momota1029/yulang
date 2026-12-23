@@ -619,7 +619,10 @@ impl Paper {
                     close_lists(&mut lists, 0, body);
                     // A standalone picture is a centered display. An in-text
                     // float gets its vertical space from the surrounding group.
-                    if groups.is_empty() {
+                    let left = spec.starts_with("left|");
+                    if left {
+                        body.push_str("\n\\par\\noindent ");
+                    } else if groups.is_empty() {
                         body.push_str("\n\\begin{center}");
                     }
                     body.push_str(&imported_diagram::render(
@@ -628,7 +631,9 @@ impl Paper {
                         index,
                         ArticlePage::metrics(page.as_ref()),
                     )?);
-                    if groups.is_empty() {
+                    if left {
+                        body.push_str("\\par\n");
+                    } else if groups.is_empty() {
                         body.push_str("\\end{center}\n");
                     }
                     continue;
@@ -1128,6 +1133,9 @@ impl Paper {
         }
         if document.contains(r"\begin{longtable}") {
             out.push_str("\\usepackage{longtable}\n");
+        }
+        if document.contains(r"\begin{tabularx}") {
+            out.push_str("\\usepackage{tabularx}\n");
         }
         if document.contains("\\begin{tikzpicture}[x=1bp,y=-1bp]") {
             out.push_str(

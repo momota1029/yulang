@@ -1,7 +1,7 @@
 //! Tabular cells are ordinary paragraphs. Shape fixed-width columns first,
 //! measure natural columns from their actual glyphs, then align baselines.
 //! No strings or formula outlines are copied into the rule decoration.
-use super::super::{Page, runs::Shaped};
+use super::super::{Data, Geometry, Page, Shaper, runs, runs::Shaped};
 use super::{Alignment, BlockStyle, Error, PT, PanelMetrics, Paragraph, Role, Row};
 use std::collections::BTreeMap;
 
@@ -72,6 +72,7 @@ pub struct Spec {
 pub struct Col {
     pub width: Option<f32>,
     pub align: Alignment,
+    pub flexible: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -80,6 +81,7 @@ pub(super) struct Cell {
     row: usize,
     column: usize,
     col: Col,
+    stack: Option<Alignment>,
     before: Rule,
     after: Rule,
     extra: f32,
@@ -90,7 +92,7 @@ struct RowSpec {
     before: Rule,
     after: Rule,
     extra: f32,
-    cells: Vec<usize>,
+    cells: Vec<(usize, Option<Alignment>)>,
 }
 
 pub(super) struct Builder {
@@ -191,7 +193,11 @@ impl Builder {
                     (Alignment::Justify, Some(pt as f32 / 1000.))
                 }
             };
-            cols.push(Col { align, width });
+            cols.push(Col {
+                align,
+                width,
+                flexible: false,
+            });
         }
         if let Some(tag) = fields.next() {
             spec.advance = match tag {
@@ -233,7 +239,7 @@ impl Builder {
         })
     }
 
-    fn measured(start: usize, text: &str, flexible: bool) -> Result<Self, &'static str> {
+    fn measured(start: usize, text: &str, slide: bool) -> Result<Self, &'static str> {
         let mut fields = text.split_ascii_whitespace();
         let mut length = |low, high| {
             fields
@@ -270,8 +276,13 @@ impl Builder {
             if value.ends_with('|') {
                 bars |= 1 << (cols.len() + 1);
             }
-            let (align, width) = match value.trim_matches('|') {
-                "X" if flexible => (Alignment::Justify, None),
+            let token = value.trim_matches('|');
+            let flexible = matches!(token, "X" | "l:X" | "r:X" | "c:X");
+            let (align, width) = match token {
+                "X" => (Alignment::Justify, None),
+                "l:X" if !slide => (Alignment::Left, None),
+                "r:X" if !slide => (Alignment::Right, None),
+                "c:X" if !slide => (Alignment::Center, None),
                 "l" => (Alignment::Left, None),
                 "c" => (Alignment::Center, None),
                 "r" => (Alignment::Right, None),
@@ -300,7 +311,11 @@ impl Builder {
                     (align, Some(bp(width)))
                 }
             };
-            cols.push(Col { align, width });
+            cols.push(Col {
+                align,
+                width,
+                flexible,
+            });
         }
         if fields.next().is_some() {
             return Err("unexpected table option");
@@ -338,10 +353,18 @@ impl Builder {
         });
         Ok(())
     }
-    pub fn cell(&mut self, index: usize) {
+    pub fn cell(&mut self, index: usize, text: &str) -> Result<(), &'static str> {
+        let stack = match text {
+            "" => None,
+            "stack left" => Some(Alignment::Left),
+            "stack center" => Some(Alignment::Center),
+            "stack right" => Some(Alignment::Right),
+            _ => return Err("invalid shortstack alignment"),
+        };
         if let Some(row) = self.rows.last_mut() {
-            row.cells.push(index);
+            row.cells.push((index, stack));
         }
+        Ok(())
     }
     pub fn finish(mut self, end: usize, blocks: &mut BTreeMap<usize, BlockStyle>) {
         // An unfinished row during interactive editing reverts to ordinary
@@ -367,12 +390,12 @@ impl Builder {
                 if stop - *start != self.cols.len() {
                     return;
                 }
-                cells.extend(*start..stop);
+                cells.extend((*start..stop).map(|i| (i, None)));
             }
-            cells.push(stop);
+            cells.push((stop, None));
             if cells.len() != self.cols.len() + 1
-                || cells[0] != *start
-                || cells.windows(2).any(|p| p[0] >= p[1])
+                || cells[0].0 != *start
+                || cells.windows(2).any(|p| p[0].0 >= p[1].0)
             {
                 return;
             }
@@ -390,7 +413,8 @@ impl Builder {
         ) in self.rows.into_iter().enumerate()
         {
             for (column, &col) in self.cols.iter().enumerate() {
-                for index in cells[column]..cells[column + 1] {
+                let (start, stack) = cells[column];
+                for index in start..cells[column + 1].0 {
                     let b = blocks.entry(index).or_default();
                     b.role = Role::Cell;
                     b.cell = Some(Cell {
@@ -398,6 +422,7 @@ impl Builder {
                         row,
                         column,
                         col,
+                        stack,
                         before,
                         after,
                         extra,
@@ -492,6 +517,96 @@ impl Placement {
     }
 }
 
+// Measure each natural column once before wrapping the X columns. The
+// probe uses a separate shaper so its unwrapped lines cannot leak into
+// the editor's paragraph cache. Documents without X have no extra pass.
+pub(in super::super) fn fit_columns<'a, 'b: 'a>(
+    ps: &[Paragraph],
+    data: &[Data],
+    geometry: impl Fn(usize) -> &'a Geometry<'b>,
+    mut budget: usize,
+) -> Result<Option<Vec<Paragraph>>, Error> {
+    if !ps
+        .iter()
+        .any(|p| p.composition.cell.is_some_and(|c| c.col.flexible))
+    {
+        return Ok(None);
+    }
+    let mut shapers = data
+        .iter()
+        .map(|d| Shaper::new(d.as_ref()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut fitted = ps.to_vec();
+    let mut rows = Vec::new();
+    let mut i = 0;
+    while i < ps.len() {
+        let Some(first) = ps[i].composition.cell else {
+            i += 1;
+            continue;
+        };
+        let start = i;
+        let spec = first.spec;
+        let mut count = 0;
+        let mut flex = 0_u32;
+        while let Some(c) = ps
+            .get(i)
+            .and_then(|p| p.composition.cell)
+            .filter(|c| c.spec.start == spec.start)
+        {
+            count = count.max(c.column + 1);
+            if c.col.flexible {
+                flex |= 1 << c.column;
+            }
+            i += 1;
+        }
+        if flex == 0 {
+            continue;
+        }
+        let g = geometry(start);
+        let available = ps[start]
+            .composition
+            .pane_width()
+            .unwrap_or(g.width.get() as f32 * g.scale);
+        let mut widths = vec![0_f32; count];
+        for (n, p) in ps.iter().enumerate().take(i).skip(start) {
+            let c = p.composition.cell.unwrap();
+            if c.col.flexible {
+                continue;
+            }
+            if let Some(w) = c.col.width {
+                widths[c.column] = w;
+                continue;
+            }
+            rows.clear();
+            let (shaped, _) = runs::prepare(p, n, &mut shapers, g, None, &mut budget, &mut rows)?;
+            for r in &rows {
+                let glyphs = &shaped.glyphs;
+                let width = glyphs.position(r.glyphs.end) - glyphs.position(r.glyphs.start);
+                widths[c.column] = widths[c.column].max(width as f32 * g.scale);
+            }
+        }
+        let bars = if spec.advance {
+            spec.stroke * spec.bars.count_ones() as f32
+        } else {
+            0.
+        };
+        let fixed = widths.iter().sum::<f32>()
+            + spec.left
+            + spec.right
+            + bars
+            + (count - 1) as f32 * spec.gap;
+        let share = (available - fixed) / flex.count_ones() as f32;
+        if share >= 1. {
+            for p in &mut fitted[start..i] {
+                if let Some(c) = p.composition.cell.as_mut().filter(|c| c.col.flexible) {
+                    c.col.width = Some(share);
+                }
+            }
+        }
+    }
+    Ok(Some(fitted))
+}
+
 fn mp(x: f32) -> u64 {
     (x * 1000.).round() as u64
 }
@@ -530,7 +645,7 @@ pub(in super::super) fn prepare(
         }
         let advance = if spec.advance { spec.stroke } else { 0. };
         let offset = (advance - spec.stroke) / 2.;
-        let width = spec.left
+        let mut width = spec.left
             + spec.right
             + widths.iter().sum::<f32>()
             + spec.gap * (widths.len() - 1) as f32
@@ -544,6 +659,17 @@ pub(in super::super) fn prepare(
             } else {
                 js.width
             });
+        // Slight differences in shaped advances can push an otherwise
+        // valid table just past the measure. Use at most half of each
+        // intercolumn gap, preserving the outer padding and all the ink.
+        let mut gap = spec.gap;
+        if width > available && widths.len() > 1 {
+            let cut = (width - available) / (widths.len() - 1) as f32;
+            if cut <= gap * 0.5 {
+                gap -= cut;
+                width = available;
+            }
+        }
         if width > available + 0.1 {
             a = b;
             continue;
@@ -573,12 +699,12 @@ pub(in super::super) fn prepare(
                 bars.push(x + offset);
                 x += advance;
             }
-            x += if i == 0 { spec.left } else { spec.gap / 2. };
+            x += if i == 0 { spec.left } else { gap / 2. };
             positions.push(x);
             x += w + if i + 1 == widths.len() {
                 spec.right
             } else {
-                spec.gap / 2.
+                gap / 2.
             };
         }
         if spec.bars & (1 << widths.len()) != 0 {
@@ -601,6 +727,19 @@ pub(in super::super) fn prepare(
             while stop < b && cell(&rows[stop]).unwrap().row == first.row {
                 stop += 1;
             }
+            // A LaTeX shortstack uses a vbox, \baselineskip=-1pt and
+            // \lineskip=3pt. Measure from the last line upwards, retaining
+            // each line's own math extents. The guide and editor want all
+            // positions relative to the first physical baseline in the row.
+            let mut above = vec![0; stop - first_line];
+            for j in (0..above.len() - 1).rev() {
+                let pair = &rows[first_line + j..][..2];
+                let c = cell(&pair[0]).unwrap();
+                if c.stack.is_some() && c.column == cell(&pair[1]).unwrap().column {
+                    above[j] = above[j + 1] + pair[0].down + mp(3. * PT * spec.scale) + pair[1].up;
+                }
+            }
+            let origin = above[0];
             let mut up = 0;
             let mut down = 0;
             let mut prev = None;
@@ -611,7 +750,7 @@ pub(in super::super) fn prepare(
                 let w = widths[c.column];
                 let slack = (w - length(r)).max(0.);
                 let inset = positions[c.column]
-                    + match c.col.align {
+                    + match c.stack.unwrap_or(c.col.align) {
                         Alignment::Right => slack,
                         Alignment::Center => 0.5 * slack,
                         _ => 0.,
@@ -619,7 +758,13 @@ pub(in super::super) fn prepare(
                 r.inset = inset / scale;
                 let pitch = u64::from(ps[r.paragraph].line_pitch.map_or(1, |v| v.get()));
                 let strut = (pitch as f32 * spec.stretch).round() as u64;
-                if prev != Some(c.column) {
+                if c.stack.is_some() {
+                    up = up.max((r.up + above[j]).max(strut * 7 / 10));
+                    down = down.max(
+                        (strut * 3 / 10 + mp(c.extra.max(0.))).max(r.down.saturating_sub(above[j])),
+                    );
+                    offset = 0;
+                } else if prev != Some(c.column) {
                     up = up.max(r.up.max(strut * 7 / 10));
                     // A positive \\[length] extends the strut once. It
                     // does not add a skip to a taller multiline cell.
@@ -642,13 +787,16 @@ pub(in super::super) fn prepare(
                     repeat,
                     first: first_line == a,
                     last: stop == b,
-                    offset: offset as i64,
+                    offset: (offset + origin) as i64 - above[j] as i64,
+                    label: (j > 0).then_some((r.up, r.down)),
                     ..Placement::default()
                 }));
                 if j > 0 || (spec.head > 0 && (1..=spec.head).contains(&first.row)) {
                     r.locked = true;
                 }
             }
+            up -= origin;
+            down += origin;
             let (a1, h1, b1) = first.before.dimensions(js.em * spec.scale, spec.stroke);
             let (a2, h2, b2) = first.after.dimensions(js.em * spec.scale, spec.stroke);
             // \LT@hline puts matching strokes on either side of a legal

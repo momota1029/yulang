@@ -38,7 +38,7 @@ fn metric(face: usize, n: u8) -> Option<[i32; 3]> {
 // slots so IPA, Beamer and symbol fonts never pick up a cmti metric.
 fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {
     let last = if p.article_ink { 6 } else { 16 };
-    if (2..=last).contains(&slot) {
+    if (2..=last).contains(&slot) || slot == 10 {
         return Some(slot);
     }
     let index = slot.checked_sub(p.composition.italic?)?;

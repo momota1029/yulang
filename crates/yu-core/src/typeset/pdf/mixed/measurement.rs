@@ -199,5 +199,5 @@ pub(super) fn observe(
         .into_iter()
         .map(|r| r.len())
         .collect::<Vec<_>>();
-    REPORT.set(Some(json!({"steps":steps,"key":signature,"guided":guided,"movable":super::japanese::guide::movable(ps),"top":pt(book.settings.margin_y),"left":pt(book.settings.margin_x),"measure":pt(book.width()as f32),"depth":pt(book.height()as f32),"em":pt(book.settings.size),"width":pt(book.settings.width),"height":pt(book.settings.height),"pages":pages.len(),"lines":lines})));
+    REPORT.set(Some(json!({"steps":steps,"key":signature,"guided":guided,"movable":super::japanese::guide::movable(book,ps),"top":pt(book.settings.margin_y),"left":pt(book.settings.margin_x),"measure":pt(book.width()as f32),"depth":pt(book.height()as f32),"em":pt(book.settings.size),"width":pt(book.settings.width),"height":pt(book.settings.height),"pages":pages.len(),"lines":lines})));
 }

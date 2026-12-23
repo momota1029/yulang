@@ -87,6 +87,10 @@ pub(super) fn render(
     caption: Option<(&str, &str, &str)>,
 ) -> Tex {
     let (spec, columns) = imported::table(settings)?;
+    let flexible = columns.iter().any(|c| c.flexible);
+    if flexible && spec.long.is_some() {
+        return Err("X columns need a single tabularx".into());
+    }
     let mut preamble = String::new();
     for i in 0..=columns.len() {
         let space = |n: f32| format!("@{{\\hspace{{{n:.5}bp}}}}");
@@ -106,7 +110,7 @@ pub(super) fn render(
             preamble.push_str(&space(l + r));
         }
         if let Some(col) = columns.get(i) {
-            if let Some(width) = col.width {
+            if col.width.is_some() || col.flexible {
                 // A modifier on p{...} changes alignment, not the column width.
                 preamble.push_str(match col.align {
                     Alignment::Left => r">{\raggedright\arraybackslash}",
@@ -114,7 +118,11 @@ pub(super) fn render(
                     Alignment::Right => r">{\raggedleft\arraybackslash}",
                     Alignment::Justify => "",
                 });
-                write!(preamble, "p{{{width:.4}bp}}").unwrap();
+                if let Some(width) = col.width {
+                    write!(preamble, "p{{{width:.4}bp}}").unwrap();
+                } else {
+                    preamble.push('X');
+                }
             } else {
                 preamble.push(match col.align {
                     Alignment::Left => 'l',
@@ -171,10 +179,14 @@ pub(super) fn render(
             return Err("longtable caption before ordinary tabular".into());
         }
         out.push_str(r"\noindent");
-        if spec.centered {
+        if flexible {
+            writeln!(out, "\\begin{{tabularx}}{{\\linewidth}}{{{preamble}}}").unwrap();
+        } else if spec.centered {
             out.push_str(r"\makebox[\linewidth][c]{");
         }
-        writeln!(out, "\\begin{{tabular}}{{{preamble}}}").unwrap();
+        if !flexible {
+            writeln!(out, "\\begin{{tabular}}{{{preamble}}}").unwrap();
+        }
     }
     let header_start = out.len();
     let mut rows = 0;
@@ -193,9 +205,18 @@ pub(super) fn render(
             .and_then(|s| s.split_once(' '))
             .ok_or("invalid table row")?;
         let mut cells: Vec<Vec<String>> = vec![];
-        let explicit = spans.first().and_then(signal) == Some("cell");
+        let cell = |span: &Span| match signal(span)? {
+            "cell" => Some(None),
+            "cell stack left" => Some(Some('l')),
+            "cell stack center" => Some(Some('c')),
+            "cell stack right" => Some(Some('r')),
+            _ => None,
+        };
+        let explicit = spans.first().and_then(cell).is_some();
+        let mut stacks = vec![];
         while let Some((first, rest)) = spans.split_first() {
-            if explicit && signal(first) == Some("cell") {
+            if explicit && let Some(side) = cell(first) {
+                stacks.push(side);
                 cells.push(Vec::new());
                 *spans = rest;
             } else if first.kind == "paragraph" {
@@ -223,7 +244,9 @@ pub(super) fn render(
             if i > 0 {
                 out.push_str(" & ");
             }
-            if lines.len() > 1 && columns[i].width.is_none() {
+            if let Some(side) = stacks.get(i).copied().flatten() {
+                write!(out, "\\shortstack[{side}]{{{}}}", lines.join(r" \\ ")).unwrap();
+            } else if lines.len() > 1 && columns[i].width.is_none() && !columns[i].flexible {
                 write!(out, "\\shortstack{{{}}}", lines.join(r" \\ ")).unwrap();
             } else {
                 write!(out, "{{{}}}", lines.join(r"\par ")).unwrap();
@@ -250,6 +273,8 @@ pub(super) fn render(
     }
     if spec.long.is_some() {
         out.push_str(r"\end{longtable}");
+    } else if flexible {
+        out.push_str(r"\end{tabularx}");
     } else {
         out.push_str(r"\end{tabular}");
         if spec.centered {

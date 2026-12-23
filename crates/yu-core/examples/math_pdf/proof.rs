@@ -41,12 +41,19 @@ fn attach_reference(commands: &mut String, guide: &str) {
     {
         return;
     }
-    if commands.starts_with("beamer-169\n") {
-        if !commands.contains("\nlayout slide-guide ") {
+    let kind = if commands.starts_with("beamer-169\n") {
+        Some("layout slide-guide ")
+    } else if texts::english_article(commands) {
+        Some("layout article-guide ")
+    } else {
+        None
+    };
+    if let Some(prefix) = kind {
+        if !commands.lines().any(|line| line.starts_with(prefix)) {
             if !commands.ends_with('\n') {
                 commands.push('\n');
             }
-            commands.push_str("layout slide-guide ");
+            commands.push_str(prefix);
             commands.push_str(guide);
             commands.push('\n');
         }
@@ -73,6 +80,13 @@ fn reference_input_is_data_and_cannot_add_layout_commands() {
     let mut slides = "beamer-169\nslide-start\nslide-end\n".to_owned();
     attach_reference(&mut slides, guide);
     assert!(slides.ends_with(&format!("layout slide-guide {guide}\n")));
+    let mut article = "english-article\nlanguage-start en\nlanguage-end\n".to_owned();
+    attach_reference(&mut article, &format!("{guide}\ntext injected"));
+    assert!(!article.contains("guide"));
+    attach_reference(&mut article, guide);
+    attach_reference(&mut article, guide);
+    assert_eq!(article.matches("layout article-guide ").count(), 1);
+    assert!(article.ends_with(&format!("layout article-guide {guide}\n")));
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
@@ -487,7 +501,7 @@ impl Preview {
             })?;
         let compiled = now();
         let slides = texts::slide_math(source);
-        let bodies = if slides || texts::japanese_article(source) {
+        let bodies = if slides || texts::japanese_article(source) || texts::sans_text(source) {
             &self.fonts.bodies[..]
         } else {
             &self.fonts.bodies[..2]

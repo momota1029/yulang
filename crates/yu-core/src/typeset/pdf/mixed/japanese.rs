@@ -497,7 +497,7 @@ impl Layout {
             }
             "cell" => {
                 if let Some(t) = self.table.as_mut() {
-                    t.cell(index);
+                    t.cell(index, text)?;
                 }
                 return Ok(());
             }
