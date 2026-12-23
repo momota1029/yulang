@@ -12,21 +12,42 @@ import sys
 import tempfile
 import time
 from contextlib import ExitStack
+from decimal import Decimal
 
 import compare
 
 HERE = Path(__file__).resolve()
 INPUTS = HERE.parents[2] / "notes/verification/2026-12-23-bioc-callbacks/inputs.py"
-CASES = ("higher", "mapped", "scalar", "wide")
+MATRICES = ("wide", "dense")
+CASES = ("higher", "mapped", "scalar", *MATRICES)
+
+
+def prepare(folder):
+    runpy.run_path(str(INPUTS))["prepare"](folder)
+    (folder / "dense.yu").write_text(r"""use std::bioc::singular::*
+use std::bioc::delayed::*
+my a = delayed 64000 4: \i j -> 1.0 / (1.0*(j+1) + (1.0*(i+1))/64000.0)
+say: singular_values(block_size=63,a)
+say: singular_values(block_size=127,a.delayed_transpose)
+""", encoding="utf-8")
+    # Binary64 values of the prescribed sequential calculation at f9a739a794.
+    values = [225.98329067974262, 11.445433791195835, 0.2727096359953394,
+              0.003305383629023015]
+    row = ", ".join(format(Decimal.from_float(x), "f") for x in values)
+    (folder / "dense.out").write_text(f"[{row}]\n" * 2, encoding="utf-8")
 
 
 def python_case(case, vector):
     import numpy as np
 
-    if case == "wide":
-        x = np.zeros((64000, 4), order="F")
-        for j in range(4):
-            x[j*16000:(j+1)*16000, j] = j + 1
+    if case in MATRICES:
+        if case == "wide":
+            x = np.zeros((64000, 4), order="F")
+            for j in range(4):
+                x[j*16000:(j+1)*16000, j] = j + 1
+        else:
+            x = 1.0 / (np.arange(1, 5)[:, None] + np.arange(1, 64001) / 64000.0)
+            x = x.T
         return (*np.linalg.svd(x, compute_uv=False), *np.linalg.svd(x.T, compute_uv=False))
 
     if case == "scalar":
@@ -58,8 +79,9 @@ def check(case, answer, expected):
         expected = [k * math.sqrt(16000) for k in (4, 3, 2, 1)] * 2
     if len(answer) != len(expected):
         raise ValueError(f"{case}: wrong result length")
+    tolerance = {"wide": 3e-11, "dense": 1e-10}.get(case, 0)
     for x, y in zip(answer, expected):
-        if not math.isclose(x, y, rel_tol=3e-11 if case == "wide" else 0):
+        if not math.isclose(x, y, rel_tol=tolerance):
             raise ValueError(f"{case}: expected {y}, got {x}")
 
 
@@ -67,7 +89,7 @@ def observe(name, case, programs, r, expected):
     if name in programs:
         return compare.observe(programs[name], 0, 1)
     if name in ("R", "R-vector"):
-        suffix = "_vec" if name == "R-vector" and case != "wide" else ""
+        suffix = "_vec" if name == "R-vector" and case not in MATRICES else ""
         print(case + suffix, file=r.stdin, flush=True)
         ns, *fields = r.stdout.readline().split()
         ns, answer = int(ns), list(map(float, fields))
@@ -104,7 +126,7 @@ def collect(case, folder, binaries, r, pairs):
     with ExitStack() as stack:
         programs = {k: worker(stack, [v, path, out]) for k, v in binaries.items()}
         order = list(programs)
-        if case != "wide":
+        if case not in MATRICES:
             order.extend(("Python", "R"))
         if case != "scalar":
             order.extend(("NumPy", "R-vector"))
@@ -140,7 +162,7 @@ def main():
     print("Python", sys.version.split()[0], "NumPy", np.__version__, file=sys.stderr)
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / "inputs"
-        runpy.run_path(str(INPUTS))["prepare"](folder)
+        prepare(folder)
         binaries = {}
         for name, lib in (("baseline", args.baseline), ("candidate", args.candidate),
                           ("jit", args.jit)):
