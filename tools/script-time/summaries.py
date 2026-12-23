@@ -146,9 +146,15 @@ def numpy_result(np, case, inplace, x, w, masks):
         return (np.average((x - mean)**2, weights=w),)
     if case == "pairs":
         keep = masks[0] & masks[1]
-        a, b = x[keep], w[keep]
-        return (len(a), a[0], b[-1])
+        return x[keep], w[keep]
     raise ValueError(case)
+
+
+def answer(case, result):
+    if case.removeprefix("permuted_") == "pairs":
+        a, b = result
+        return (len(a), a[0], b[-1])
+    return result
 
 
 def measure(np, case, folder, binaries, args):
@@ -169,9 +175,13 @@ def measure(np, case, folder, binaries, args):
                         result = numpy_result(np, case, inplace, *inputs)
                     else:
                         start = time.perf_counter_ns()
-                        result = numpy_result(np, case, inplace, *numpy_inputs(np, case, inplace))
+                        result = answer(case, numpy_result(np, case, inplace,
+                                                          *numpy_inputs(np, case, inplace)))
                     ns = time.perf_counter_ns() - start
                     if args.prepared:
+                        # Match the Yulang marker placed before inspecting
+                        # (and releasing) the two selected columns.
+                        result = answer(case, result)
                         del inputs
                     tol = 0 if case in ("average", "pairs") or case.startswith("permuted_") else 2e-14
                     for a, b in zip(result, RESULTS[case], strict=True):
