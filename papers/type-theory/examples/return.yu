@@ -1,0 +1,11 @@
+pub visit(amount: int, check: int -> _) = sub:
+    if amount == 0: return "skip"
+    check amount
+    "ok"
+
+pub export amount = sub:
+    visit amount \n -> if n < 0: return "cancelled"
+    "continue"
+
+say: export 0
+say: export (-1)

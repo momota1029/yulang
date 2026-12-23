@@ -1,0 +1,52 @@
+use std::mark::format::*
+use std::mark::notes::*
+
+write_notes(left_head="YULANG",right_head="TYPE SPECIMEN",left_foot="YUMARK / NOTES",manuscript::get())
+
+...
+
+# Yumark で組む研究ノート
+: 型推論の例で、本文・コード・数式を見比べる
+
+\key[原ノ味明朝] で問いを書き、短い識別子には本文と同じ行で `IBM Plex Mono` を使う。たとえば、次の `twice` に渡す初期値と、最後に返る値は、同じ型でなければならないだろうか。
+
+```yu
+pub twice f x = f (f x)
+pub zero x = 0
+
+pub mixed() = twice zero "seed"
+```
+
+```result
+mixed: () -> int
+```
+
+## 式の中で、一度目と二度目を区別する
+
+$f$ の型を $D → B$ とする。一度目は初期値の型 $X$ が、二度目は一度目の結果の型 $B$ が、それぞれ入力型 $D$ に収まればよい。二つの条件を一つの式にまとめられる。
+
+$$ X ≤ D quad ∧ quad B ≤ D quad ⇔ quad X ∨ B ≤ D $$
+
+\comparison[110pt,132pt,126pt]{
+\labels[呼び出し & 渡す値 & 要求される関係]
+
+\row[一度目 & `seed` という文字列 & $X ≤ D$]
+
+\final_row[二度目 & 整数の `0` & $B ≤ D$]
+}
+
+この例で `zero` は何を受け取っても整数を返す。初期値が文字列でも、二度目の結果は整数だ。式には Latin Modern Math を使い、表の中でもプログラムと区別する。
+
+## 等幅の字送りを見比べる
+
+細い字と幅の広い字を四つずつ並べる。どちらも同じだけ進んだ位置に、朱色の縦棒が立つ。
+
+\comparison[180pt,196pt]{
+\labels[細い字を四つ & 幅の広い字を四つ]
+
+\final_row[\sample("iiii")\sample_accent("|")\sample(" 0123") & \sample("WWWW")\sample_accent("|")\sample(" 0123")]
+}
+
+冒頭の灰色の欄は入力、青い縦罫の横は推論結果。白黒で印刷しても、地色と罫線の違いで二つを見分けられる。
+
+\foot[B5 判　　左右の余白 22 mm　　柱とノンブルは IBM Plex Sans Medium]

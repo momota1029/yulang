@@ -1,0 +1,14 @@
+act flip:
+    our coin: () -> bool
+
+pub bit() = if flip::coin(): 1 else: 0
+pub collect(body: [flip] _) = catch body:
+    flip::coin(), k -> collect(k true) + collect(k false)
+    x -> [x]
+
+pub inside(f: () -> int) = collect:
+    my x = bit()
+    x + f()
+
+pub nested() = collect: inside bit
+say: nested()

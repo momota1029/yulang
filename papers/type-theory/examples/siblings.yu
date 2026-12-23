@@ -1,0 +1,17 @@
+act box:
+    our get: () -> int
+    our peek: () -> int
+
+pub on_get(f: () -> [box] _) = catch f():
+    box::get(), k -> 1
+    x -> x
+
+pub on_peek(f: () -> [box] _) = catch f():
+    box::peek(), k -> 1
+    x -> x
+
+pub read() = box::get()
+pub hit() = on_get read
+pub miss() = on_peek read
+say: hit()
+say: on_get miss

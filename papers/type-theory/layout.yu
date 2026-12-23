@@ -1,0 +1,191 @@
+// Source files, citations and cover illustrations for this series.
+pub essay(subject:str, manuscript) =
+    write_notes(left_head="YULANG",right_head=subject,left_foot="YUMARK / NOTES",manuscript)
+
+pub example(name: str) =
+    my path prefix = std::text::path::of_bytes: std::text::str::to_bytes: prefix + "examples/" + name
+    my root = path "papers/type-theory/"
+    std::io::file::read_text: if std::io::file::is_file root: root else: path ""
+
+pub excerpt(source: str, first: int, last: int) =
+    my lines = builtin::str_split source "\n"
+    my selected = nondet::list:
+        my i = each first..<(last+1)
+        lines[i-1]
+    selected.join "\n"
+
+pub src(path: str, d: _ -> [typography] phrase) =
+    link("https://github.com/momota1029/yulang/blob/b0f1736ce215fb5b00562d8b2a70663fecbcc985/" + path, d)
+
+my blue = ink 37 74 166
+my vermilion = ink 215 76 40
+my white = ink 255 255 255
+my at_left(x,y,size,c,s) = text_at(align="start",size=size,ink=c,pt(x,y),s)
+
+my dot(x,y,c) =
+    fill white: circle(pt(x,y),745)
+    fill c: circle(pt(x,y),498)
+
+pub inference_plate() =
+    for i in 0..<27:
+        my t = i/26.0
+        my c = if i < 19: blue else: vermilion
+        paint pen(width=63,c): bezier(pt(2860,7090),
+            pt(13200,2940-2200*t),pt(20900,790+24920*t),pt(36140,7090))
+        paint pen(width=63,c): bezier(pt(2860,20910),
+            pt(18100,26800-13200*t),pt(24500,800+t*14600),pt(36140,7090))
+        paint pen(width=63,c): bezier(pt(2860,20910),
+            pt(15700,24230-22100*t),pt(23700,27200-3950*t),pt(36140,20910))
+    for x in [2860,36140]:
+        dot(x,7090,blue)
+        dot(x,20910,vermilion)
+    at_left(2380,4970,1380,dark,"X")
+    at_left(2380,22950,1380,dark,"B")
+    at_left(35600,4970,1380,dark,"D")
+    at_left(35600,22950,1380,dark,"R")
+
+pub tree_plate() =
+    my $count = 1
+    for n in 0..<6:
+        my step = 36200.0/$count
+        my y = 2800+3650*n
+        for i in 0..<$count:
+            my x = 1400+step*(i+0.5)
+            for s in [-1,1]:
+                my next = x+s*step*0.25
+                my c = if s < 0: blue else: vermilion
+                paint pen(width=270-36*n,c): bezier(pt(x,y),pt(x,y+1920),pt(next,y+1450),pt(next,y+3650))
+                if n==5: fill c:circle(pt(next,y+3680),190)
+            if n < 3: dot(x,y,dark)
+        &count = $count * 2
+
+pub print_plate() =
+    for j in 0..<3:
+        for i in 0..<21:
+            my y = 7850+j*5750+i*130
+            my k = if j == 1: -13100+380*i else: 10200-320*i
+            my c = if j == 1: vermilion else: blue
+            paint pen(width=65,c): bezier(pt(2050,y),pt(14400,y+k),pt(22400,y-k*0.65),pt(36950,y))
+    fill white:circle(pt(19350,13900),2200)
+    fill vermilion:circle(pt(19350,13900),1590)
+
+// Program traces use the same monospaced face as the source listings.
+my trace_block(pic:picture) =
+    with_body((paper {site:"",}).render_block pic,1)
+
+my trace_text(x,y,size,c,s) = text_at(size=size,ink=c,pt(x,y),s)
+my sky = ink 238 243 253
+my peach = ink 255 240 231
+my arrow(x1,y,x2,c) =
+    paint pen(width=84,c): line(pt(x1,y),pt(x2-450,y))
+    fill c: polygon [pt(x2,y),pt(x2-615,y-325),pt(x2-615,y+325)]
+
+pub twice_path() = trace_block: drawing 39000 6380:
+    my value(x,v,t,shade,c) = {
+        fill shade: rect(pt(x-4150,240),pt(x+4150,6050))
+        trace_text(x,2270,1600,c,v)
+        trace_text(x,4530,1100,c,t)
+    }
+    my apply(x) = {
+        trace_text(x,1730,1150,dark,"zero")
+        arrow(x-2900,3170,x+2900,slate)
+    }
+    value(4150,"\u{22}seed\u{22}","str",peach,orange)
+    apply(11830)
+    value(19500,"0","int",sky,sea)
+    apply(27170)
+    value(34850,"0","int",sky,sea)
+
+// In the left column the second addend must repeat the first.
+// In the right column the two mixed paths are distinct observations.
+pub sum_paths() = trace_block: drawing 39000 9610:
+    my pair(x,y,a,b,c,v) = {
+        trace_text(x-2560,y,1210,dark,a)
+        trace_text(x-1080,y,1160,slate,"+")
+        trace_text(x+400,y,1210,dark,b)
+        paint pen(width=64,c): line(pt(x-3100,y+1240),pt(x+1110,y+1240))
+        trace_text(x-1000,y+2730,1560,c,v)
+    }
+    fill sky: rect(pt(0,0),pt(19100,9550))
+    fill peach: rect(pt(19530,0),pt(39000,9550))
+    trace_text(9420,1570,1130,sea,"both")
+    trace_text(29260,1570,1130,orange,"fresh only")
+    pair(5020,4470,"1","1",sea,"2")
+    pair(15020,4470,"0","0",sea,"0")
+    pair(24890,4470,"1","0",orange,"1")
+    pair(34040,4470,"0","1",orange,"1")
+
+// The output of the callback is the single character that moves.
+pub dot_route() = trace_block: drawing 39000 9560:
+    my output_row(y,inside) = {
+        fill (if inside: peach else: sky): rect(pt(0,y-1840),pt(39000,y+1840))
+        my c = if inside: orange else: sea
+        at_left(1150,y,1150,c,if inside: "() -> [out] _" else: "() -> _")
+        arrow(12200,y,16500,c)
+        if not inside: trace_text(20300,y,1850,orange,".")
+        trace_text(30050,y,1600,dark,"total,")
+        if inside: trace_text(33410,y,1600,orange,".")
+        at_left(if inside: 33890 else: 32930,y,1600,dark,"42")
+    }
+    at_left(1150,710,970,slate,"progress")
+    trace_text(20300,710,970,slate,"screen")
+    trace_text(31500,710,970,slate,"CSV")
+    output_row(3490,false)
+    output_row(7620,true)
+
+// Each line points from a lower bound to an upper bound.
+pub bounds() = drawing 38000 9170:
+    my box_at(x,y,t,label) = {
+        fill pale: rect(pt(x-4300,y-1300),pt(x+4300,y+1300))
+        text_at(size=1310,ink=sea,pt(x-2740,y),t)
+        text_at(size=898,ink=dark,pt(x+845,y),label)
+    }
+    my edge(y,v) = {
+        my tip = pt(26030,v)
+        my base = pt(24900,v+(y-v)*0.078)
+        paint pen(width=85,slate): line(pt(11600,y),base)
+        fill slate: polygon [tip,offset(base,0,-340),offset(base,0,340)]
+    }
+    edge(2120,2120)
+    edge(6520,2600)
+    edge(7000,7000)
+    box_at(6820,2120,"X","初期値")
+    box_at(6820,7000,"B","毎回の結果")
+    box_at(31000,2120,"D","引数の型")
+    box_at(31000,7000,"R","最終要求")
+    text_at(size=870,ink=slate,pt(18300,1260),"一回目")
+    text_at(size=870,ink=slate,pt(17200,3800),"二回目")
+    text_at(size=870,ink=slate,pt(18300,7890),"返却")
+
+// A question branches left on true and right on false.
+pub trees() = drawing 38000 13200:
+    my edge(x,y,u,v) = paint pen(width=80,slate): line(pt(x,y),pt(u,v))
+    my fork_at(x,y) = {
+        fill sea: circle(pt(x,y),951)
+        text_at(size=1300,ink=ink(255,255,255),pt(x,y),"?")
+    }
+    my leaf_at(x,y,n) = {
+        fill pale:circle(pt(x,y),990)
+        text_at(ink=dark,size=1400,pt(x,y),n.show)
+    }
+    my children(x,y,delta) = {
+        edge(x,y,x-delta,y+3550)
+        edge(x,y,x+delta,y+3550)
+        text_at(size=855,ink=sea,align="end",pt(x-0.5*delta-465,y+1200),"true")
+        text_at(size=855,ink=orange,align="start",pt(x+0.5*delta+465,y+1200),"false")
+    }
+    paint pen(width=48,ink(183,205,201)):line(pt(15200,500),pt(15200,12600))
+    text_at(ink=sea,size=1120,pt(7150,970),"S　共有する")
+    text_at(ink=sea,size=1120,pt(26900,970),"F　毎回尋ねる")
+    children(7150,3460,4000)
+    fork_at(7150,3460)
+    leaf_at(3150,7010,2)
+    leaf_at(11150,7010,0)
+    children(26900,3460,5450)
+    fork_at(26900,3460)
+    for i in 0..<2:
+        my x = 21450+10900*i
+        children(x,7010,2670)
+        fork_at(x,7010)
+        leaf_at(x-2670,10560,2-i)
+        leaf_at(x+2670,10560,1-i)

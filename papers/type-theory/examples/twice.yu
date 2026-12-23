@@ -1,0 +1,10 @@
+pub twice f x = f (f x)
+pub zero x = 0
+
+pub direct() = zero (zero "seed")
+pub same() = twice zero 1
+pub mixed() = twice zero "seed"
+
+say: direct()
+say: same()
+say: mixed()

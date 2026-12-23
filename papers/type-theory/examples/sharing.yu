@@ -1,0 +1,21 @@
+act state 'a:
+    our put: 'a -> ()
+    our get: () -> 'a
+
+pub work x =
+    state::put x
+    my v: int = state::get()
+    v
+
+pub fixed(a: [state _] _) = catch a:
+    state::put v, k -> fixed(k())
+    state::get(), k -> fixed(k 1)
+
+pub saved n (a: [state _] _) = catch a:
+    state::put v, k -> saved v (k())
+    state::get(), k -> saved n (k n)
+
+pub ignore_write x = fixed(work x)
+pub read_back x = saved 0 (work x)
+say: ignore_write "ok"
+say: read_back 42

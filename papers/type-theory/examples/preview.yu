@@ -1,0 +1,22 @@
+act price:
+    our get: () -> int
+
+pub both(body: [price] _) = catch body:
+    price::get(), k -> both(k 42) + both(k 50)
+    x -> [x]
+
+pub capture(body: [out] _) = catch body:
+    out::write s, k -> s + capture(k ())
+    _ -> ""
+
+pub write_cell row = print row.amount.show
+pub tick() = print "."
+
+pub report(progress: () -> _) = capture:
+    print "total,"
+    progress()
+    write_cell {amount: price::get(), currency: "JPY"}
+
+pub preview() = both: report tick
+my rows = preview()
+for row in rows: println: " | " + row

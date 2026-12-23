@@ -51,6 +51,11 @@ say paths
 all_paths: 'a [flip, 'r] -> ['r] list 'a
 ```
 
+なぜ同じ関数を二度呼ぶだけで、型推論の差が見えるのでしょうか。
+[研究ノート三冊](papers/type-theory/)では、[Koka と比較する型推論](papers/type-theory/yulang-inference-ja.pdf)、
+[計算の木から導くハンドラー](papers/type-theory/yulang-effects-ja.pdf)、
+[進捗の点が CSV の金額を変える例](papers/type-theory/yulang-type-theory-ja.pdf)を、動かせる作例とともに解説します。
+
 ## Yumark で論文を書く
 
 Yumark は Yulang で文書を書くためのマークアップ記法です。論文の本文も数式も、図を描くコードも一つの `.yu` ファイルに書けます。
@@ -93,7 +98,7 @@ $$ r = cos(k theta) quad (k = 3, 4, 5) $$
 
 </details>
 
-[論文の見本](examples/yumark_article/main.yu) · [発表スライド](examples/yumark_slides/) · [数式を HTML に出力](examples/yumark_math.yu) · [その他の作例](examples/README.md#図形接続グラフを組版する) · [Yumark の仕様](spec/yumark.md)
+[一枚の研究ノート](examples/yumark_notes/) · [論文の見本](examples/yumark_article/main.yu) · [発表スライド](examples/yumark_slides/) · [数式を HTML に出力](examples/yumark_math.yu) · [その他の作例](examples/README.md#図形接続グラフを組版する) · [Yumark の仕様](spec/yumark.md)
 
 ## 現状
 

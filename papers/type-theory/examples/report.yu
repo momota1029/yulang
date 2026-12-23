@@ -1,0 +1,14 @@
+pub capture(body: [out] _) = catch body:
+    out::write s, k -> s + capture(k ())
+    _ -> ""
+
+pub report(progress: () -> _) = capture:
+    print "total,"
+    progress()
+    print "42"
+
+pub tick() = print "."
+pub build() = report tick
+
+my csv = build()
+println: " | " + csv

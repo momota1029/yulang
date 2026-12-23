@@ -1,0 +1,8 @@
+pub keep x y = y
+
+pub two() =
+    my p = keep 1
+    my a: int = p 42
+    my b: str = p "seed"
+    (a, b)
+say: two()

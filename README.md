@@ -55,6 +55,13 @@ that may raise `flip`, and leaves only the remaining effects `'r`:
 all_paths: 'a [flip, 'r] -> ['r] list 'a
 ```
 
+What can a type checker infer from two calls to the same function?
+[Three research notes in Japanese](papers/type-theory/) explore
+[type inference in Yulang and Koka](papers/type-theory/yulang-inference-ja.pdf),
+[handlers through computation trees](papers/type-theory/yulang-effects-ja.pdf), and
+[a progress dot that changes an amount in a CSV file](papers/type-theory/yulang-type-theory-ja.pdf).
+Each note includes runnable examples.
+
 ## Typeset a paper with Yumark
 
 Yumark is Yulang's markup notation. You can write the text of a paper, its
@@ -101,7 +108,7 @@ Change `samples 360 0 360` to `samples 24 0 360` and watch the petals turn angul
 
 </details>
 
-[Sample paper](examples/yumark_article/en/main.yu) · [Slides](examples/yumark_slides/) · [Math in HTML](examples/yumark_math.yu) · [More examples](examples/README.md#図形接続グラフを組版する) · [Yumark specification](spec/yumark.md) (Japanese)
+[Bilingual research note](examples/yumark_notes/main.yu) · [Sample paper](examples/yumark_article/en/main.yu) · [Slides](examples/yumark_slides/) · [Math in HTML](examples/yumark_math.yu) · [More examples](examples/README.md#図形接続グラフを組版する) · [Yumark specification](spec/yumark.md) (Japanese)
 
 ## Status
 

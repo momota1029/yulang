@@ -1,0 +1,384 @@
+use std::mark::format::*
+use std::mark::notes::*
+use std::mark::typeset::*
+use std::mark::drawing::*
+mod layout;
+use layout::*
+
+my effects = "spec/05-effects.md"
+my core = "spec/10-inference-core.md"
+my report = example "report.yu"
+my cell_source = example "cell.yu"
+my preview = example "preview.yu"
+my redirect = example "redirect.py"
+my early = example "return.yu"
+my limit_example = example "limit.yu"
+
+my prefix_print = (excerpt report 6 6).trim
+my amount_print = (excerpt report 8 8).trim
+my progress_print = "print \u{22}.\u{22}"
+my bad_csv = " | total,.42"
+my good_csv = ". | total,42"
+my explicit_writer =
+    my simple s = (s.trim).replace_once "end=\u{22}\u{22})" "end=\u{22}\u{22}, file=buf)"
+    my fields = [5,7,8,9,10]
+    (fields.map: \n -> simple(excerpt redirect n n)).join "\n"
+my csv_text = "\u{22}total,42\u{22}"
+my callback = "\\n -> …"
+my direct_report = "pub report(progress: () -> _) =\n    progress()\n    " + csv_text
+
+my cover() =
+    notes_cover(name="YULANG",series="研究ノート",subject="TYPES IN PRACTICE",issue="01",
+        edition="Yulang  0.2.0-preview",imprint="日本語版　　　Yumark",
+        entries=[("01","出力先の取り違え"), ("03","計算とエフェクト"), ("05","操作の保護と部分型"), ("07","継続と早期リターン")],
+        "Yulang の型は何を守るのか","進捗の点が小数点に変わるとき",print_plate())
+
+essay("TYPES IN PRACTICE", manuscript::get())
+
+...
+
+\cover()
+
+# 進捗の点が小数点に変わるとき
+: 金額 42 が 0.42 になる。違いは点を一つ出す先だけだ。
+
+帳票の合計を CSV に書き出す間、進捗を知らせるために画面に点を打つ。出来上がった二つの帳票を見比べてほしい。
+
+\comparison[180pt,196pt]{
+\labels[意図した行 & \accent[進捗まで取り込んだ行]]
+
+\final_row[\sample("total,42") & \sample("total,")\sample_accent(".")\sample("42")]
+}
+
+どちらも二列あり、金額も数値として読める。列数の検査にも数値への変換にも引っかからない。
+
+印字した順序は \term(prefix_print)、\term(progress_print)、\term(amount_print)。真ん中の一回だけが、利用者の関数 `progress` による出力だ。
+
+## どの出力まで帳票に含めるか
+
+Yulang では、関数を受け取る側の型に選択が現れる。上は既定の書き方。下は `[out]` を足し、ライブラリーが進捗の出力も引き受けると明記した場合だ。
+
+\dot_route()
+
+既定では点が画面に届き、CSV には整数の 42 が残る。下の行では点まで CSV に入る。変えたのは、関数を受け取る側の型だけだ。
+
+帳票を作る関数の型も、上は `() -> [out] str`、下は `() -> str` になる。`()` は空の組、`str` は文字列。上の型には、文字列を返すまでに外に出力を求めうるという情報が残る。
+
+\foot[出力の捕捉　2～4 頁　　型の仕組み　5～6 頁　　再開と中止　7～8 頁　　比較と限界　9～10 頁]
+
+\newpage()
+
+# 出力先を引数で渡せば十分か
+: 印字する場所が二か所なら、どちらにも出力先を書けば直せる。
+
+Python の `StringIO` に出力を集める。`progress` は利用者が渡す関数だ。縦棒の左に画面の出力、右に返された CSV を示す。
+
+\listing(redirect)
+
+\result_box(bad_csv)
+
+`redirect_stdout` が差し替えた `sys.stdout` に、`tick` も書き込む。縦棒の左は空で、点は金額の先頭にある。
+
+## 帳票の二か所にだけ出力先を書く
+
+\listing(explicit_writer)
+
+\result_box(good_csv)
+
+点が縦棒の左に戻った。印字を別の関数に任せるなら、その関数まで出力先を渡す経路も必要になる。
+
+\foot[Python 標準ライブラリー　[contextlib.redirect_stdout](https://docs.python.org/3/library/contextlib.html#contextlib.redirect_stdout)　[print の file 引数](https://docs.python.org/3/library/functions.html#print)]
+
+\newpage()
+
+# 二つの出力をどう振り分けるか
+: 帳票の文字を集めながら、利用者の点だけを画面へ通す。
+
+Yulang の `print` は `out::write` という操作を呼ぶ。計算の途中で外に処理を求める働きを\key[エフェクト]と呼ぶ。要求を受け取り、その場で何をするか決めるのが\key[ハンドラー]だ。
+
+\listing(report)
+
+\foot[`pub` は公開する定義に付ける。型の `_` は推論に任せる。`report tick` は `report` に関数 `tick` を渡す。]
+
+`capture` は計算 `body` を実行する。書き込みが届くと、`s` には文字列、`k` にはその先の計算（\key[継続]）が入る。`k ()` で再開した先でも書き込みを集めるために、続きをもう一度 `capture` で包む。最後に空文字列を返すと、二つの文字列がつながり \term(csv_text) になる。
+
+## 関数の型に残る出力
+
+`yulang check --types` で推論結果を見てみよう。
+
+```result
+capture: any [out, 'r] -> ['r] str
+build: () -> [out] str
+```
+
+角括弧はエフェクトをまとめた\key[行]で、空なら表示を省く。`capture` は結果の型を問わず（`any`）、捕捉できる `out` を文字列にする。残りを表す行変数 `'r` には、利用者から来た `out` も入りうる。
+
+画面には\term(". | total,42")と出る。最後の `println` を消しても、`build` を呼べば点は出る。だから `build` 自体の型に `[out]` が残る。
+
+\foot[\src("lib/std/io/console.yu")[標準出力の定義]　\src(effects)[仕様§ 5.1c、5.2～5.4]　\src("spec/07-display.md")[§ 7.2]]
+
+\newpage()
+
+# 点も帳票に入れたいときは
+: 引数の型に `[out]` を足すと、捕捉できる範囲が変わる。
+
+`tick` はそのままにして、`report` の一行目だけを変える。
+
+```yu
+pub report(progress: () -> [out] _) = capture:
+```
+
+\comparison[115pt,128pt,125pt]{
+\labels[`progress` の注釈 & `build` の推論型 & 画面の出力と返り値]
+
+\row[`() -> _` & `() -> [out] str` & \term(". | total,42")]
+
+\final_row[`() -> [out] _` & `() -> str` & \term("  | total,.42")]
+}
+
+上段は渡された関数の `out` を内側の `capture` から守る。これを\key[ハンドラーの衛生性]と呼ぶ。下段では捕捉を許す。出力も捕捉も必須にはならない。
+
+```result
+report: (() -> ['e] any) -> ['e] str
+report: (() -> ['e[out]] any) -> ['e] str
+```
+
+下段の `'e[out]` が許可を表す。右端の `['e]` は外に残る行の上限だ。
+
+## 型検査でどこまで気づけるか
+
+外への書き込みを禁じたい箇所で、`build` の戻り値に空の行を指定する。
+
+```yu
+pub build(): [] str = report tick
+```
+
+既定の版では `out` が外に残り、`InconsistentTypes` になる。捕捉を許した版は検査を通るが、CSV に点が入る。
+\key[外に書き込まないことを確かめても、金額の正しさまでは分からない。]
+
+今度は `[]` を汎用の `report` に移す。検査の時点に注意しよう。
+
+```yu
+pub report(progress: () -> _): [] str = capture:
+```
+
+通常の関数の戻り値注釈は、その時点で具体的に見えるエフェクトを検査する。ここで `progress` の行はまだ変数だ。後で `tick` を渡しても検査し直さない。この版の `build` の推論型には `[out]` が残る。
+
+\foot[引数からの捕捉と戻り値の検査　\src(effects)[仕様§ 5.4、5.5、5.5b]　\src("spec/07-display.md")[行の表示§ 7.3]]
+
+\newpage()
+
+# 同じ操作の行き先をどう区別するか
+: 境界を越えるたびに重みを動かし、捕捉できる位置を記録する。
+
+`report tick` の実行中には、書き込みの要求が3回起きる。操作名の集合から `out` を引くと、真ん中の点まで消えてしまう。
+
+型理論の核では、式$e$が返す値の型$A$と、外に出しうる要求の行$ρ$を分けて書く。
+
+$$Γ ⊢ e : A thin ! thin ρ quad quad Γ ⊢ "build()" : "str" thin ! thin ["out"]$$
+
+$Γ$は変数にどんな型を仮定したかを表す。右は3ページの `build()` に当てはめた例だ。行には、同じ操作でも保護の違う要求を区別して残す。
+
+各要求は境界ごとに整数の\key[重み]を持つ。`report` へ関数を渡す境界 $b$ の重み $w_b$ を追おう。ほかの境界ではすべて 0 とする。
+
+\comparison[109pt,73pt,73pt,105pt]{
+\labels[文字を出した場所 & 重み & 捕捉 & 最終的な行き先]
+
+\row[帳票の `total,` & 0 & できる & 文字列の先頭]
+
+\row[`tick` の点 & +1 & できない & 外側の標準出力]
+
+\final_row[帳票の 42 & 0 & できる & 文字列の末尾]
+}
+
+重みは初め 0 だ。利用者が捕捉を許していない要求だけに 1 を足す。捕捉できるのは、操作が一致し、全境界の重みが 0 の要求だ。
+
+`tick` の点は重み 1 で内側を通り抜け、対応する境界で 1 を引くと 0 に戻る。ここで外側が受け取れる。`[out]` を明記すると初めから 1 を足さない。
+
+## なぜ負の数も使うのか
+
+例えば、利用者から受け取った関数に、ライブラリーが別の関数を渡す。この引数は逆向きに境界を通るため、保護より先に解除が起きる場合がある。0のときに解除を無視すると、戻り道で保護だけが残る。
+
+\comparison[183pt,193pt]{
+\labels[0 で打ち切る場合 & 符号を残す場合]
+
+\final_row[0 → 0 → 1 & 0 → −1 → 0]
+}
+
+負でも捕捉はできない。また、別の境界の$+1$と$-1$は相殺しない。同じ境界、同じ許可で往復したときに元に戻ることと、途中で捕捉されないことは別の条件だ。初めから$-1$なら、1を足したところで0になる。
+
+\foot[\src("spec/07-display.md")[仕様§ 7.3]　\src(core)[核の構成案§ 10.2、10.3]　\src("lean/Yulang/DirectedHigherOrder.lean")[Lean での往復の定理 transport_opposite]]
+
+\newpage()
+
+# 金額を印字するのに、通貨は要るか
+: 必要なのは金額を取り出せることと、その値を表示できることだ。
+
+今度は\term(amount_print)を、レコードから金額を取り出して印字する関数に置き換える。金額をどう表すかは、値の型に応じて決めたい。
+
+\listing(excerpt(cell_source, 1, 1) + "\n" + excerpt(cell_source, 5, 5))
+
+```result
+write_cell: {amount: 'a} -> [out] () where 'a: Display
+```
+
+\comparison[95pt,281pt]{
+\labels[推論の手掛かり & 使う側が知りたいこと]
+
+\row[`row.amount` & `amount` があれば `currency` も持つ値を渡せる。]
+
+\row[`.show` & 金額の型には `Display` の実装が要る。]
+
+\final_row[`print` & `out` を起こしうる。返す値は空の組 ()。]
+}
+
+`currency` を持つこのレコードは、`amount` だけを求める関数にも渡せる。これを\key[幅の部分型付け]と呼ぶ。`Display` のように、型ごとに必要な振る舞いを定めるのが\key[ロール]だ。両方を使えば、帳票すべてに共通するレコード型を決めずに済む。
+
+## 分岐した値を整数として使うとき
+
+金額が未確定なら、セルに疑問符を入れたい。
+
+\listing(excerpt(cell_source, 2, 3))
+
+```result
+cell: bool -> {amount: 'a} -> ('a | str)
+sample: bool -> int | str
+```
+
+$A ≤ B$を「$B$が必要な場所で$A$を使える」と読む。`sample` の結果の型$T$には、整数の枝から$"int" ≤ T$、文字列の枝から$"str" ≤ T$という条件が付く。この二条件を満たす最小の型が、\key[合併型]の\term("int | str")だ。
+
+`sample` の戻り値に `int` を指定すると、さらに$T ≤ "int"$が必要になる。この条件を満たせず、型検査は `str is not int` と報告する。金額を計算に使う前に、疑問符が混じる可能性に気づける。
+
+\foot[\src("spec/04-types.md")[仕様§ 4.1、4.3]　\src("spec/06-roles.md")[ロールと制約§ 6.1～6.3]　\src(core)[核の構成案§ 10.2]]
+
+\newpage()
+
+# 価格を尋ねたところで計算を分ける
+: 問い合わせの前は一度、再開した先は二度。点を出す位置が効く。
+
+価格が 42 と 50 の場合を、帳票を最初から作り直さずに試したい。
+
+\listing(excerpt(preview, 1, 6))
+
+`price::get` を受けた `both` は、同じ継続 `k` に 42 と 50 を渡す。それぞれの結果を一件のリストにし、`+` でつなぐ。
+
+帳票側の問い合わせの位置に注目しよう。
+
+\listing(excerpt(preview, 15, 20))
+
+```result
+both: 'a [price, 'r] -> ['r] list 'a
+report: (() -> ['e] any) -> ['e, price] str
+preview: () -> [out] list str
+```
+
+`report` には進捗の関数から来る行 `'e` と、帳票が求める `price` が残る。`tick` の場合、`both` が `price` を引き受けた後、外に残るのは `out` だ。
+
+## 点の数は型から決まらない
+
+\comparison[125pt,93pt,150pt]{
+\labels[`progress()` の位置 & 画面の点 & 返る 2 件の文字列]
+
+\row[問い合わせの前 & `.`　 1 回 & `total,42` と `total,50`]
+
+\final_row[問い合わせの後 & `..`　2 回 & `total,42` と `total,50`]
+}
+
+表示を問い合わせの後に移すと、表示も2回走る。`preview` の型は同じだ。一度だけ実行したい処理は、どこから再開するかも考えて配置する。
+
+\foot[継続を複数回呼ぶ規則と再開後の捕捉　\src(effects)[仕様§ 5.2、5.3]]
+
+\newpage()
+
+# 一行を飛ばすか、帳票全体を止めるか
+: 同じ早期リターンでも、戻る先はその処理を書いた側で決まる。
+
+出力先を分けるだけなら、専用の印字関数を用意してもよい。同じ問題は、途中で処理をやめるときにも起きる。金額が0ならその行を飛ばし、負なら帳票全体を中止したい。
+
+Yulangで `return` を受け取るのは、早期リターンの範囲を作る `sub:` だ。関数を定義しても、自動でこの範囲はできない。以下の\term(callback)は金額 `n` を受け取る関数で、`say` は値を表示する。
+
+\listing(early)
+
+```result
+visit: int -> (int -> ['e] any) -> ['e] str
+export: int -> str
+```
+
+\comparison[86pt,197pt,85pt]{
+\labels[呼び出し & どこで `return` を受け取るか & 画面の出力]
+
+\row[`export 0` & `visit` 内の `sub:` が `skip` を受け取る。 & `continue`]
+
+\final_row[`export (-1)` & `export` 内の `sub:` で中止する。 & `cancelled`]
+}
+
+`visit` は `check` の戻り値を捨てる。それでも、`check` のエフェクトは `'e` として外に伝わる。もし引数を `check: int -> [_] _` と書き、この境界ですべての捕捉を許すと、内側の `sub:` が中止の要求も受け取る。この版では負の金額でも `continue` と出る。
+
+## 中止を値として渡す方法
+
+Rust には、`ControlFlow` で中止と続行を表し、途中の関数で `?` を使って中止を伝える方法がある。型を見れば、どの関数が中止を取り次ぐか分かる。Yulangでは、中止の理由を知らない `visit` が、出力でも早期リターンでも同じ行変数で取り次げる。
+
+\foot[\src("spec/03c-control.md")[仕様§ 3c.4]　\src(effects)[§ 5.4、5.5]　\src("lib/std/prelude.yu")[subの定義]　[Rust標準ライブラリーのControlFlowと木の走査例](https://doc.rust-lang.org/std/ops/enum.ControlFlow.html)]
+
+\newpage()
+
+# どんな変更が楽になるのか
+: 出力を引き受ける範囲を変えたとき、レビューで見る場所を比べる。
+
+> 高階の callback 境界では、注釈なしは「何も取らない」。
+: [Yulang 言語仕様　引数の捕捉許可](https://github.com/momota1029/yulang/blob/b0f1736ce215fb5b00562d8b2a70663fecbcc985/spec/05-effects.md#L216)
+
+3 ページの `report` が、以前は文字列を直接返していたとする。
+
+\listing(direct_report)
+
+印字関数を `capture` で囲む版に替えた。変更の前後で `report` の型は `(() -> ['e] any) -> ['e] str` のまま、出力も\term(". | total,42")のままだ。利用者の `tick` には手を入れていない。
+
+| 選んだ方法 | 印字する関数の変更 | 利用者の点の扱い |
+| --- | --- | --- |
+| 出力先を引数で渡す | 出力先を受け取る | 帳票にだけ渡せる |
+| 標準出力を差し替える | そのまま使える | 同じ出力先なら混ざる |
+| Yulang の `capture` | そのまま使える | 既定で外に届く |
+
+進捗を標準エラー出力に送れるなら、それでよい。両者が同じ印字関数を使うとき、Yulang なら帳票を集める側だけを変更できる。
+
+## 先行研究との接点
+
+[LeijenのKokaの論文（2014年）](https://arxiv.org/abs/1406.2061)も、エフェクトを行で表し、残りを変数にする。同じラベルを重ねられるのが特徴だ。[ZhangとMyers（2019年）](https://www.cs.cornell.edu/andru/papers/tunnel-eff/)も、コールバック由来の操作を、途中の関数に意図せず捕まえられないようにする仕組みを示した。
+
+部分型を扱う推論法には、[ParreauxのSimple-sub（2020年）](https://cse.hkust.edu.hk/~parreaux/publication/icfp20/)がある。Yulang の統合設計案も、値が供給する下限と、使う側が課す上限を伝える形で推論を組み立てている。
+
+## レビューで見る場所が変わる
+
+`write_cell` に印字を足しても、進捗の点は画面に届く。点が帳票に入るのは、`report` の引数に `[out]` を足したときだ。\key[呼び出し元の操作をどこまで引き受けるか]が型の差分に残る。
+
+\foot[設計案　\src("notes/design/2026-12-15-unified-inference.md")[型と符号付きeffect行を一つの制約グラフで解く　§ 1～3（草案）]]
+
+\newpage()
+
+# 証明と実行例は、何を保証するか
+: 核で検査した性質と、プレビュー版で観察した結果を分けて読む。
+
+型に `[out]` が残るという主張と、実装が実際に点を一つ出したという観察には、別々の根拠がある。
+
+## Lean で検査した二つの定理
+
+\src("lean/Yulang/DirectedHigherOrder.lean")[`DirectedHigherOrder.transport_opposite`]は、関数を含む有限の型の形と、その形を持つ任意の値を扱う。同じ境界と同じ許可で、ある向きに変換してから逆向きに変換すると、元の値に戻る。5ページの重みの計算を、関数を渡す場合にも使える理由だ。
+
+\src("lean/Yulang/Assured.lean")[`Certified.sound`]の対象は、名前や変数の位置を解決した核のプログラムだ。ロールの実装を渡すための辞書の宣言が妥当で、推論が成功したとする。推論した制約を満たす任意の具体化と、それに合う呼び出し環境について、任意の有限の深さまで実行を観察できる。
+
+正常に返った値は結果の型に属し、外に出た要求は重みも含めて結果の行に属する。許された応答で再開する先にも、残りの深さで保証が及ぶ。この定理は、計算の停止や、制約を満たす具体化の存在までは保証しない。3ページのプログラムが必ず\term(csv_text)を返すという主張もこの定理からは出てこない。
+
+## プレビュー版の限界
+
+ソース全体を核へ移す処理と、Rust の実行系全体との対応には未証明の部分がある。次の短い例は今回の版で型検査を通る。しかし、実行すると `42` を出した後、`invalid code image` で止まった。
+
+\listing(limit_example)
+
+最後の式の\term("{amount: 0}")に注意したい。\src("spec/03-expressions.md")[仕様§ 3.1]では、これは `amount 0` という呼び出しを含むブロックだ。1欄のレコードは末尾にコンマを付けて\term("{amount: 0,}")と書く。実際、コンマを足した版は `42` と `0` を続けて出力した。
+
+コンマのない版が検査を通って実行時に止まる原因は未確定だ。本稿では、推論された型と実行時の出力を別々に確かめた。
+
+\foot[検証した版　\src("README.ja.md")[Yulang 0.2.0-preview　b0f1736ce2]　　\src("lean/ASSURANCE.md")[保証の範囲]　　\src("lean/Yulang/AssuredPrefix.lean")[有限の観察の定義]]
+
+\foot[同じディレクトリーの README に検証手順を掲載した。作例は `python3 check.py` で照合できる。]

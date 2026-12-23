@@ -1,0 +1,33 @@
+act flip:
+    our coin: () -> bool
+
+pub bit() = if flip::coin(): 1 else: 0
+
+pub shared() =
+    my x = bit()
+    x + x
+
+pub fresh() = bit() + bit()
+
+pub collect(body: [flip] _) = catch body:
+    flip::coin(), k -> collect(k true) + collect(k false)
+    x -> [x]
+
+say: collect: shared()
+say: collect: fresh()
+
+pub once_true(body: [flip] _) = catch body:
+    flip::coin(), k -> k true
+    x -> x
+
+pub remaining() = once_true: fresh()
+say: collect: remaining()
+
+// Same list of leaves, different first branch (page 10).
+pub left_deep() = if flip::coin(): 1 + bit() else: 0
+pub right_deep() = if flip::coin(): 2 else: bit()
+
+say: collect: left_deep()
+say: collect: right_deep()
+say: collect: once_true: left_deep()
+say: collect: once_true: right_deep()

@@ -1,0 +1,17 @@
+act ask:
+    our get: () -> int
+
+pub compose f g x = f (g x)
+pub exposed f (g: _ -> [ask] _) x = f (g x)
+pub take(body: [ask] _) = catch body:
+    ask::get(), k -> 0
+    v -> v
+pub query() = ask::get()
+
+pub shielded() = compose take query ()
+pub handled() = exposed take query ()
+pub ambient(body: [ask] _) = catch body:
+    ask::get(), k -> 9
+    v -> v
+say: ambient: shielded()
+say: ambient: handled()

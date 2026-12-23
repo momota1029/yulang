@@ -1,0 +1,4 @@
+pub amount row = row.amount
+pub write_cell row = print row.amount.show
+write_cell {amount: 42, currency: "JPY"}
+write_cell {amount: 0}

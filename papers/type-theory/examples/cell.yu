@@ -1,0 +1,5 @@
+pub write_cell row = print row.amount.show
+pub cell known row = if known: row.amount else: "?"
+pub sample known = cell known {amount: 42, currency: "JPY"}
+
+write_cell {amount: 42, currency: "JPY"}

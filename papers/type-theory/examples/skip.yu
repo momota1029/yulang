@@ -1,0 +1,10 @@
+pub twice f x = f (f x)
+pub thrice f x = f (f (f x))
+pub optional c f x = if c: f (f x) else: x
+pub zero x = 0
+
+pub run_three() = thrice zero "seed"
+pub run_some c = optional c zero "seed"
+say: run_three()
+say: run_some true
+say: run_some false

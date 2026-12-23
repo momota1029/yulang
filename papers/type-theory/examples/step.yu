@@ -1,0 +1,6 @@
+pub twice f x = f (f x)
+pub next r =
+    say r.n
+    {n: r.n + 1,}
+pub demo() = twice next {n: 3, label: "start"}
+say: demo().n
