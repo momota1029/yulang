@@ -125,7 +125,9 @@ fn a_fact_is_owned_by_one_live_column_and_checks_the_scalar_prefix() {
     let mut materialized = values[..17].to_vec();
     series.fill(&mut materialized).unwrap();
     assert_eq!(materialized, values);
-    columns.record(&list, series).unwrap();
+    columns
+        .record(&list, Some(series), &code, &grid, &env)
+        .unwrap();
     let (Source::Reals(xs), _) = Source::from(&list).unwrap() else {
         panic!()
     };

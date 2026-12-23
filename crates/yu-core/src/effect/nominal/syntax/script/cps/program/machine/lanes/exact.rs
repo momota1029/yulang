@@ -4,6 +4,7 @@
 use super::*;
 mod algebra;
 mod evaluate;
+mod interval;
 use algebra::{Bound, Form};
 use std::{collections::VecDeque, rc::Weak};
 
@@ -12,7 +13,12 @@ pub(super) struct Columns(VecDeque<Entry>);
 
 struct Entry {
     owner: Weak<value::Sequence>,
-    pieces: Vec<Piece>,
+    summary: Summary,
+}
+
+enum Summary {
+    Exact(Series),
+    Finite(interval::Span),
 }
 
 #[derive(Clone, Copy)]
@@ -28,7 +34,7 @@ const LIMIT: usize = 8;
 const ZERO: [Bound; MAX_FIELDS] = [Bound::ZERO; MAX_FIELDS];
 
 impl Columns {
-    /// Only exact real maps can produce a fact. The map's actual
+    /// Try to describe the entire output exactly. The actual
     /// result, including the already completed prefix, stays in use.
     pub(super) fn describe(
         &self,
@@ -58,7 +64,6 @@ impl Columns {
             }
             let mut end = len;
             let facts = self.evaluate(code, grid, env, prefix, start, &mut end)?;
-            facts.validate(end, &ZERO)?;
             let value = facts.number(code.outputs[0])?;
             if !value.independent() {
                 return None;
@@ -81,23 +86,38 @@ impl Columns {
         Some(Series(pieces))
     }
 
-    pub(super) fn record(&mut self, result: &V, Series(pieces): Series) -> Option<()> {
+    pub(super) fn record(
+        &mut self,
+        result: &V,
+        series: Option<Series>,
+        code: &Kernel,
+        grid: &Grid,
+        env: &[i64; real::SLOTS],
+    ) -> Option<()> {
         let V::List(0, owner) = result else {
             return None;
         };
-        let (Source::Reals(_), len) = Source::from(result)? else {
+        let (Source::Reals(xs), len) = Source::from(result)? else {
             return None;
         };
-        if pieces.last()?.end != len {
-            return None;
-        }
+        let summary = match series {
+            Some(s) if s.0.last()?.end == len => Summary::Exact(s),
+            None if code.mask().is_none() && len <= MAX_CELLS => {
+                let prefix = len.checked_sub(grid.width)?;
+                if prefix > real::SLOTS {
+                    return None;
+                }
+                Summary::Finite(self.enclose(code, grid, env, &xs[..prefix])?)
+            }
+            _ => return None,
+        };
         self.0.retain(|e| e.owner.strong_count() != 0);
         if self.0.len() == LIMIT {
             self.0.pop_front();
         }
         self.0.push_back(Entry {
             owner: Rc::downgrade(owner),
-            pieces,
+            summary,
         });
         Some(())
     }
@@ -110,6 +130,18 @@ impl Columns {
         mut state: State,
     ) -> Option<State> {
         if !code.fold || grid.height != 1 || !(1..=MAX_CELLS).contains(&grid.width) {
+            return None;
+        }
+        // A bounds check can succeed on an inexact column. It can
+        // never supply a new accumulator or a numerical answer.
+        if code.outputs.as_slice() == [0] && code.nodes[0].kind == Kind::Int && state[0] == 0 {
+            self.enclose(code, grid, env, &[])?;
+            return Some(state);
+        }
+        if code.nodes[..code.carried()]
+            .iter()
+            .any(|n| n.kind != Kind::Real)
+        {
             return None;
         }
         let mut start = 0;
@@ -129,6 +161,16 @@ impl Columns {
     // Retaining a Weak also prevents an in-place change of ownership
     // from making an old description look current.
     fn read(&self, xs: &[i64], prefix: usize, row: usize, end: &mut usize) -> Option<Form> {
+        let (offset, Summary::Exact(series)) = self.lookup(xs)? else {
+            return None;
+        };
+        let by = offset.checked_sub(prefix)?;
+        let piece = series.0.iter().find(|p| row + by < p.end)?;
+        *end = (*end).min(piece.end - by);
+        piece.value.offset(by)
+    }
+
+    fn lookup(&self, xs: &[i64]) -> Option<(usize, &Summary)> {
         for entry in self.0.iter().rev() {
             let Some(owner) = entry.owner.upgrade() else {
                 continue;
@@ -150,10 +192,7 @@ impl Columns {
             {
                 continue;
             }
-            let by = offset.checked_sub(prefix)?;
-            let piece = entry.pieces.iter().find(|p| row + by < p.end)?;
-            *end = (*end).min(piece.end - by);
-            return piece.value.offset(by);
+            return Some((offset, &entry.summary));
         }
         None
     }

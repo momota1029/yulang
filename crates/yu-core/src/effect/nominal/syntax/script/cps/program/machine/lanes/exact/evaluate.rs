@@ -84,8 +84,6 @@ impl Facts {
         for (k, &out) in code.outputs.iter().enumerate() {
             let seed = match code.nodes[k].kind {
                 Kind::Real if state[k] != i64::MIN => Form::real(state[k])?,
-                // A check loop deliberately returns an unchanged word.
-                Kind::Int if out as usize == k && state[k] == 0 => Form::default(),
                 _ => return None,
             };
             let Fact::Number(result, positive_zero) = self.0[out as usize] else {
@@ -110,7 +108,7 @@ impl Facts {
         Some(state)
     }
 
-    pub(super) fn validate(&self, end: usize, old: &[Bound; MAX_FIELDS]) -> Option<()> {
+    fn validate(&self, end: usize, old: &[Bound; MAX_FIELDS]) -> Option<()> {
         for &fact in &self.0 {
             if let Fact::Number(f, _) = fact {
                 f.bound(end, old)?;

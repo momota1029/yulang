@@ -295,6 +295,13 @@ pub(super) struct Bound {
 impl Bound {
     pub const ZERO: Self = Self { size: 0, scale: 0 };
 
+    pub fn magnitude(self) -> Option<f64> {
+        let mut f = Form::default();
+        f.terms[0] = self.size;
+        f.scale = self.scale;
+        f.real_term(0)
+    }
+
     pub fn small_integer(self) -> bool {
         (0..=53).contains(&self.scale) && self.size <= 1_i64 << (53 - self.scale)
     }

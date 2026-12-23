@@ -2,28 +2,32 @@
 use super::*;
 
 #[test]
-fn rounded_mean_still_checks_and_reduces_the_entire_column() {
-    let src = r#"use std::stats::*
-my xs = (0..<35001).map: \i -> 1.0/(i+1.0)
+fn rounded_mean_can_prove_only_the_check_and_still_reduces_in_order() {
+    let template = r#"use std::stats::*
+my xs = (0..<35001).map: \i -> 1.0/(DENOM)
 say: mean xs > 0.0"#;
     use yu_core::effect::nominal::syntax::script::{RunInput, RunTarget};
-    RunInput::standard(&src.into(), None, true, true)
-        .unwrap()
-        .execute(|target| {
-            let RunTarget::Registers(p) = target else {
-                panic!("mean must use the register machine")
-            };
-            let (out, t) = p.observe(65536).unwrap();
-            assert_eq!(out, b"true\n");
-            assert_eq!(out, p.run(65536).unwrap());
-            assert_eq!(t.certified_steps, 0);
-            assert_eq!(t.checked_steps, 35001);
-            assert!(t.reduced >= 35001 && t.grouped_steps > 3 * 34950);
-            #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-            assert!(t.native_steps > 3 * 34950);
-            Ok(Vec::new())
-        })
-        .unwrap();
+    // Both series are finite. Only the first denominator interval excludes zero.
+    for (denom, certified) in [("i+1.0", 35001), ("i-17499.5", 0)] {
+        let src = template.replace("DENOM", denom);
+        RunInput::standard(&src.into(), None, true, true)
+            .unwrap()
+            .execute(|target| {
+                let RunTarget::Registers(p) = target else {
+                    panic!("mean must use the register machine")
+                };
+                let (out, t) = p.observe(65536).unwrap();
+                assert_eq!(out, b"true\n");
+                assert_eq!(out, p.run(65536).unwrap());
+                assert_eq!(t.certified_steps, certified, "{denom} {t:?}");
+                assert_eq!(t.checked_steps, 35001);
+                assert!(t.reduced >= 35001 && t.grouped_steps > 3 * 34950);
+                #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                assert!(t.native_steps + certified > 3 * 34950);
+                Ok(Vec::new())
+            })
+            .unwrap();
+    }
 }
 
 #[test]

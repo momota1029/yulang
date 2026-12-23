@@ -305,9 +305,7 @@ impl Engine {
         let result = match code.carried() {
             0 => {
                 let list = V::packed(code.result().base(), output, None);
-                if let Some(series) = series {
-                    let _ = self.columns.record(&list, series);
-                }
+                let _ = self.columns.record(&list, series, code, grid, env);
                 list
             }
             1 => code.result().unpack(acc[0]).expand(),
