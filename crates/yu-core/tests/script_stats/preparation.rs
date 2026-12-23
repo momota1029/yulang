@@ -129,3 +129,32 @@ fn invalid_data_do_not_change_alignment_or_combine_pivot_cells() {
         );
     }
 }
+
+#[test]
+fn wide_headers_preserve_first_error_order_even_when_names_share_a_slot() {
+    // With 128 names the current factor table has 257 slots. The
+    // shared last byte gives all of these distinct keys the same slot.
+    let source = r#"use std::stats::table::*
+my ids = (0..<128).map: \i -> "観測%{i}q"
+my t = delimited "," (builtin::str_join ids ",")
+(builtin::length t[0],t[0][0],t[0][127])"#;
+    assert_eq!(roots(source), [r#"(128, "観測0q", "観測127q")"#]);
+    for (width, start, message) in [
+        (16, "x,x,,", "duplicate column name"),
+        (17, "x,x,,", "duplicate column name"),
+        (17, "x,,x,", "empty column name"),
+        (128, "観測124q,y,z,", "duplicate column name"),
+    ] {
+        let source = format!(
+            r#"use std::stats::table::*
+my rest = (0..<{count}).map: \i -> "観測%{{i}}q"
+delimited "," ("{start}"+builtin::str_join rest ",")"#,
+            count = width - 3
+        );
+        let result = execute(&source, &mut Vec::new());
+        assert!(
+            matches!(&result, Err(RunError::Abort(m)) if m.contains(message)),
+            "{source}\n{result:?}"
+        );
+    }
+}
