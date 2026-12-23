@@ -85,6 +85,9 @@ struct Node {
     op: Expr,
     kind: Kind,
     uses: Uses,
+    // Can binary64 bits from this node reach a result via selections
+    // alone? Arithmetic and comparisons never observe a NaN payload.
+    exposed: bool,
 }
 
 // Data dependencies are shared by portable scheduling and native

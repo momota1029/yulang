@@ -163,7 +163,14 @@ fn compute(
         Expr::Row => grid.fill(i, dest, true),
         Expr::Binary(op, x, y) => {
             let kind = code.nodes[x as usize].kind;
-            binary(&before[x as usize], &before[y as usize], dest, kind, op)?;
+            binary(
+                &before[x as usize],
+                &before[y as usize],
+                dest,
+                kind,
+                op,
+                code.nodes[dst as usize].exposed,
+            )?;
         }
         Expr::Choose(test, x, y) => {
             let (c, a, b) = (
@@ -192,8 +199,15 @@ fn compute(
             }
         }
         Expr::Float(x) => {
+            // A speculative conversion never escapes if any operand
+            // was outside the exact interval.
+            let mut inexact = false;
             for (v, &a) in dest.iter_mut().zip(&before[x as usize]) {
-                *v = convert(a)?;
+                inexact |= a.unsigned_abs() > 1 << 53;
+                *v = (a as f64).to_bits() as i64;
+            }
+            if inexact {
+                return None;
             }
         }
         _ => return None,

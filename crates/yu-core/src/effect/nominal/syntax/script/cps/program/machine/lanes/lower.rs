@@ -58,6 +58,21 @@ impl Kernel {
             }
             outputs.push(output);
         }
+        // A carried field is itself an output. Starting from all of
+        // them covers both the last store and the next iteration's
+        // seeds. Each operand has a smaller index than its user.
+        for &out in &outputs {
+            let node = &mut b.nodes[out as usize];
+            node.exposed = node.kind == Kind::Real;
+        }
+        for i in (0..b.nodes.len()).rev() {
+            if b.nodes[i].exposed
+                && let Expr::Choose(_, x, y) = b.nodes[i].op
+            {
+                b.nodes[x as usize].exposed = true;
+                b.nodes[y as usize].exposed = true;
+            }
+        }
         Some(Self {
             nodes: b.nodes,
             outputs,
@@ -108,7 +123,12 @@ impl Builder {
             uses.item |= source.item;
             uses.seed |= source.seed;
         });
-        self.nodes.push(Node { op, kind, uses });
+        self.nodes.push(Node {
+            op,
+            kind,
+            uses,
+            exposed: false,
+        });
         Some(dst)
     }
 

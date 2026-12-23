@@ -8,9 +8,14 @@ pub(super) fn binary(
     dest: &mut [i64],
     kind: Kind,
     op: Arithmetic,
+    exposed: bool,
 ) -> Option<()> {
     use Arithmetic::*;
     match (kind, op) {
+        (Kind::Real, Add) if !exposed => raw(a, b, dest, |x, y| x + y),
+        (Kind::Real, Sub) if !exposed => raw(a, b, dest, |x, y| x - y),
+        (Kind::Real, Mul) if !exposed => raw(a, b, dest, |x, y| x * y),
+        (Kind::Real, Div) if !exposed => raw(a, b, dest, |x, y| x / y),
         (Kind::Real, Add) => pairs(a, b, dest, |x, y| real_word(Add, x, y)),
         (Kind::Real, Sub) => pairs(a, b, dest, |x, y| real_word(Sub, x, y)),
         (Kind::Real, Mul) => pairs(a, b, dest, |x, y| real_word(Mul, x, y)),
@@ -36,6 +41,13 @@ pub(super) fn real_word(op: Arithmetic, x: i64, y: i64) -> i64 {
         Value::Bit(b) => i64::from(b),
         _ => unreachable!("binary64 arithmetic returns a float or comparison"),
     }
+}
+
+#[inline]
+fn raw(a: &Column, b: &Column, dest: &mut [i64], op: impl Fn(f64, f64) -> f64) {
+    pairs(a, b, dest, |x, y| {
+        op(f64::from_bits(x as u64), f64::from_bits(y as u64)).to_bits() as i64
+    });
 }
 
 #[inline]

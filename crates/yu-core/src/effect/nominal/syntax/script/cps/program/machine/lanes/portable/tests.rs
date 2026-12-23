@@ -98,7 +98,7 @@ fn columns_match_individual_steps_including_partial_blocks() {
                         .map(|i| apply(kind, op, a[i], b[i]))
                         .collect::<Option<Vec<_>>>();
                     let mut out = [-78; WIDTH];
-                    let result = binary(&a, &b, &mut out[..len], kind, op);
+                    let result = binary(&a, &b, &mut out[..len], kind, op, true);
                     assert_eq!(result.map(|_| &out[..len]), want.as_deref());
                     assert!(out[len..].iter().all(|&x| x == -78));
                 }
@@ -188,5 +188,116 @@ fn ordered_real_edges_keep_every_exposed_bit() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn only_arithmetic_visible_through_nested_selections_changes_nan_bits() {
+    use Arithmetic::*;
+    use real::{Guarded, Op, Plan};
+    // x>0 ? ((x-x)+x == x ? x : x-x) : x
+    // The input NaN gets forwarded, Inf-Inf must be canonical, and a
+    // second intermediate result is observable only by a comparison.
+    let plan = Guarded {
+        code: Plan {
+            ops: Box::new([
+                Op::Literal(1, 0),
+                Op::Binary(2, Greater, 0, 1),
+                Op::Unless(2, 12),
+                Op::Binary(3, Sub, 0, 0),
+                Op::Binary(4, Add, 3, 0),
+                Op::Binary(5, Eq, 4, 0),
+                Op::Unless(5, 9),
+                Op::Copy(6, 0),
+                Op::Jump(10),
+                Op::Copy(6, 3),
+                Op::Copy(7, 6),
+                Op::Jump(13),
+                Op::Copy(7, 0),
+            ]),
+            outputs: Box::new([7]),
+            tuple: false,
+        },
+        inputs: Box::new([]),
+    };
+    let code = Kernel::lower(&plan, &[Word::Unit; real::SLOTS], None, Kind::Real, None).unwrap();
+    let exposed = |op| {
+        code.nodes
+            .iter()
+            .find(|n| matches!(n.op, Expr::Binary(o,..) if o == op))
+            .unwrap()
+            .exposed
+    };
+    assert!(exposed(Sub));
+    assert!(!exposed(Add));
+    let data = [
+        0xfff8_0000_0000_0042_u64,
+        0x7ff0_0000_0000_4321,
+        f64::INFINITY.to_bits(),
+        0,
+        (-0.0_f64).to_bits(),
+        1,
+        1.5_f64.to_bits(),
+    ]
+    .map(|n| n as i64);
+    let input = data.repeat(41);
+    let mut expected = data;
+    expected[2] = f64::NAN.to_bits() as i64;
+    let mut out = Vec::new();
+    let grid = Grid {
+        rows: Axis::Range(0),
+        cols: Axis::Values(Cow::Borrowed(&input)),
+        height: 1,
+        width: input.len(),
+    };
+    Workspace::default()
+        .run(&code, &grid, &[0; real::SLOTS], scalar(0), &mut out)
+        .unwrap();
+    assert_eq!(out, expected.repeat(41));
+}
+
+#[test]
+fn conversions_reject_inexact_words_anywhere_in_a_partial_column() {
+    use real::{Guarded, Op, Plan};
+    let plan = Guarded {
+        code: Plan {
+            ops: Box::new([Op::Cast(1, 0, Base::Float)]),
+            outputs: Box::new([1]),
+            tuple: false,
+        },
+        inputs: Box::new([]),
+    };
+    let code = Kernel::lower(&plan, &[Word::Unit; real::SLOTS], None, Kind::Int, None).unwrap();
+    let mut data = [0; WIDTH * 2 + 3];
+    let run = |data: &[i64]| {
+        let mut out = Vec::new();
+        let grid = Grid {
+            rows: Axis::Range(0),
+            cols: Axis::Values(Cow::Borrowed(data)),
+            height: 1,
+            width: data.len(),
+        };
+        Workspace::default().run(&code, &grid, &[0; real::SLOTS], scalar(0), &mut out)?;
+        Some(out)
+    };
+    for i in [0, WIDTH - 1, WIDTH, WIDTH * 2 + 2] {
+        for n in [
+            i64::MIN,
+            -(1 << 53) - 1,
+            -(1 << 53),
+            1 << 53,
+            (1 << 53) + 1,
+            i64::MAX,
+        ] {
+            data[i] = n;
+            assert_eq!(
+                run(&data),
+                data.iter()
+                    .copied()
+                    .map(convert)
+                    .collect::<Option<Vec<_>>>()
+            );
+        }
+        data[i] = 0;
     }
 }

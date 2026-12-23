@@ -20,20 +20,9 @@ impl Values {
         // sign or payload. If every real result comes from arithmetic,
         // canonicalize once at the store. A branch or carried field
         // that can return original bits requires the stricter path.
-        // In that case even intermediate arithmetic uses canonical
-        // NaNs, while an unmodified input keeps its original bits.
-        let mut arithmetic = [false; 256];
-        for (i, node) in code.nodes.iter().enumerate() {
-            arithmetic[i] = match node.op {
-                Expr::Binary(..) | Expr::Float(_) => true,
-                Expr::Choose(_, a, b) => arithmetic[a as usize] && arithmetic[b as usize],
-                _ => false,
-            };
-        }
-        let at_exit = code
-            .outputs
-            .iter()
-            .all(|&id| code.nodes[id as usize].kind != Kind::Real || arithmetic[id as usize]);
+        let at_exit = code.nodes.iter().all(|n| {
+            !n.exposed || matches!(n.op, Expr::Binary(..) | Expr::Float(_) | Expr::Choose(..))
+        });
         Self {
             slots: [None; 256],
             at_exit,
@@ -114,7 +103,7 @@ impl Phase {
                 Expr::Fixed(x) => f.ins().iconst(I64, x),
                 Expr::Binary(op, x, y) => {
                     if code.nodes[x as usize].kind == Kind::Real {
-                        float(f, op, val(x)?, val(y)?, values.at_exit)
+                        float(f, op, val(x)?, val(y)?, node.exposed && !values.at_exit)
                     } else {
                         integer(f, fail, op, val(x)?, val(y)?)?
                     }
@@ -172,7 +161,7 @@ fn integer(f: &mut FunctionBuilder, fail: Block, op: Arithmetic, x: Reg, y: Reg)
     Some(z)
 }
 
-fn float(f: &mut FunctionBuilder, op: Arithmetic, x: Reg, y: Reg, at_exit: bool) -> Reg {
+fn float(f: &mut FunctionBuilder, op: Arithmetic, x: Reg, y: Reg, normalize: bool) -> Reg {
     use Arithmetic::*;
     let z = match op {
         Add => f.ins().fadd(x, y),
@@ -189,7 +178,7 @@ fn float(f: &mut FunctionBuilder, op: Arithmetic, x: Reg, y: Reg, at_exit: bool)
             return f.ins().uextend(I64, b);
         }
     };
-    if at_exit { z } else { canonical(f, z) }
+    if normalize { canonical(f, z) } else { z }
 }
 
 fn canonical(f: &mut FunctionBuilder, z: Reg) -> Reg {
