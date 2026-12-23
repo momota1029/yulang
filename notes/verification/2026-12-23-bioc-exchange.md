@@ -193,3 +193,30 @@ python3 -B tools/bioc/compare_hdf5.py "$out/release/yulang" --r
   2 成分に射影した。向きと名前を合わせ、絶対値が最大の負荷量を正にそろえて NumPy の
   SVD と比較した。R から読み戻したときも行名・列名が一致し、
   `prcomp` と `predict` から計算した値との差の絶対値は 1e-12 未満だった。
+
+## 未確定の行数と列の符号化
+
+[配列](../../spec/04b-arrays.md)と[繰返し](../../spec/03c-control.md)の既存の演算を使う。
+`850f5d178c` で [1 チャンクで応答する例](../../examples/bioc/files.md#playground-で分割読み出しを試す)
+に従い、リストのコピー数を調べた。1 列 256 行の CSV で `fold_file_rows` は 10、
+`fold_file_blocks 256` は 32,650。各行を既存のブロックに連結するたびに接頭部を複製していた。
+`factor` のコード列と水準、引用符を含む表の欄・行も同様に、ループの複数の状態に
+成長するリストを保持していた。
+
+- [BiocFiles](../../lean/Yulang/BiocFiles.lean) の `level_codes` は最初に現れたキーの番号が
+  現在の水準数に一致することを利用し、そのときだけ水準を追加する畳み込みと、
+  既出かを検査し未出の値を追加する畳み込みの一致を扱う。`level_capacity` は入力個数と
+  符号数が等しく、水準数の増加は入力個数以下であることを示す。
+  実装の配列から使った部分を読む操作には `fill_used` を使う。
+- [BiocExchange](../../lean/Yulang/BiocExchange.lean) の `pending_blocks` は
+  まだ渡していない件数と部分列を持ち、同じ長さの列を古い順にまとめる計算を扱う。
+  部分列を復元した長さと件数が初めに等しければ、一件ずつ加える `add` と
+  完了したブロック列・残りの列が等しい。完了分は証明上の履歴であり実行中には保持しない。
+- `field_range` は区切り位置が既知のとき欄の内容を取り出す等式。
+  `quoted_field` は各引用符を 2 個にした列を先頭から順に対ごとに戻せることを示す。
+
+`lake build --wfail Yulang.BiocExchange Yulang.BiocFiles` と `lake env lean --trust=0`
+で検査した。[公理監査](../../lean/Audit.lean)では最初の 2 件が
+`propext`、`Classical.choice`、`Quot.sound`、残りの 3 件が `propext` に依存する。
+ハッシュ衝突の解決、CSV の字句検査と UTF-8 の復号、ホストへの入出力、
+配列の複製や時間計算量はこれらの主張に含まない。
