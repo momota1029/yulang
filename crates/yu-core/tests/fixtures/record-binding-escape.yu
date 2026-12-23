@@ -1,0 +1,18 @@
+our sample() = sub {
+    my {x={say 11; 1}} = {say 3; return 7}
+    say 8
+    9
+}
+say: sample()
+say: sub {my {field: {y}, ..whole}=return 13; (y,whole)}
+say: sub {my {value: (a,b)}=return 17; 0}
+say: sub {my {x}={x:19,}; x}
+say: sub {my {x={say 23;29}}={}; x}
+my record_choice(flag:bool) = sub:
+    my {x} = if flag: return 31 else: return 37
+    x
+my tuple_choice(flag:bool) = sub:
+    my (x,y) = if flag: return 31 else: return 37
+    (x,y)
+say: (record_choice true, record_choice false)
+say: (tuple_choice true, tuple_choice false)

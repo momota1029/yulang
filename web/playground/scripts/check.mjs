@@ -2777,6 +2777,10 @@ const restListParameter = run(read("../../../crates/yu-core/tests/fixtures/rest-
 assert.equal(restListParameter.error, null);
 assert.deepEqual(restListParameter.types.find(([name]) => name === "keep"), ["keep", "list int -> list int"]);
 assert.equal(restListParameter.stdout, "[]\n[1, 2]\n[3, 4]\n19\n7\n17\n42\n");
+const escapedRecordBinding = run(read("../../../crates/yu-core/tests/fixtures/record-binding-escape.yu").toString("utf8"));
+assert.equal(escapedRecordBinding.error, null);
+assert.deepEqual(escapedRecordBinding.types.find(([name]) => name === "sample"), ["sample", "() -> [out] int"]);
+assert.equal(escapedRecordBinding.stdout, "3\n7\n13\n17\n19\n23\n29\n(31, 37)\n(31, 37)\n");
 const nestedListBindings = run(read("../../../crates/yu-core/tests/fixtures/nested-list-bindings.yu").toString("utf8"));
 assert.equal(nestedListBindings.error, null);
 assert.deepEqual(nestedListBindings.types.find(([name]) => name === "keep"), ["keep", "(list 'a, 'b) -> (list 'a, 'b)"]);

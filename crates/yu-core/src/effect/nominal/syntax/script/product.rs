@@ -968,8 +968,10 @@ impl Driver<'_> {
                 }
             }
             K::RecordPattern => {
-                let Data::Record(None, fields) = &arg else {
-                    return Err(mismatch(site));
+                let fields = match &arg {
+                    Data::Record(None, fields) => Some(fields),
+                    Data::Never(_) if context != BindingSite::MatchProjection => None,
+                    _ => return Err(mismatch(site)),
                 };
                 for field in first.children() {
                     if field.kind() == K::RecordPatternSpreadItem {
@@ -992,9 +994,15 @@ impl Driver<'_> {
                     if parts.next().is_some() {
                         return Err(unsupported(&field));
                     }
-                    let value = self
-                        .field_or(env, fields.get(&name), default.as_ref(), &field)?
-                        .ok_or_else(|| mismatch(&field))?;
+                    let value = if let Some(fields) = fields {
+                        self.field_or(env, fields.get(&name), default.as_ref(), &field)?
+                            .ok_or_else(|| mismatch(&field))?
+                    } else {
+                        // A non-returning RHS has no fields, not even absent
+                        // ones. Check the remaining bindings with the original
+                        // bottom witness; do not enter an initializer.
+                        arg.clone()
+                    };
                     if matches!(value, Data::Optional(_)) {
                         return Err(mismatch(&field));
                     }

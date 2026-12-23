@@ -670,3 +670,27 @@ fn guarded_boolean_case_returns_from_each_arm_inside_strict_products() {
         assert_eq!(got.cause, cause);
     }
 }
+
+#[test]
+fn record_binding_after_an_escape_has_no_absent_fields() {
+    let lib = Prelude::standard().unwrap();
+    let src = include_str!("fixtures/record-binding-escape.yu");
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(types, [("sample".into(), Some("() -> [out] int".into()))]);
+    let mut out = Vec::new();
+    script.run(&mut out, 128).unwrap();
+    assert_eq!(out, b"3\n7\n13\n17\n19\n23\n29\n(31, 37)\n(31, 37)\n");
+    for bad in [
+        "say: sub {my {x}={y:2,}; x}",
+        "say: sub {my {x}=2; x}",
+        "say: sub {my {x=unknown}=return 7; 9}",
+        "say: sub {my {x=true+1}=return 7; 9}",
+        "say: sub {my {x}=return 7; true+1}",
+        "say: sub {my {x:a,y:a}=return 7; 9}",
+        "our bad() = sub {my {x=unknown}=return 7;0}\nsay 3",
+        "our bad() = sub {my {x={my z:int=false; z}}=return 7;0}\nsay 3",
+        "our bad() = sub {my {x}=return 7; my z:int=false; z}\nsay 3",
+    ] {
+        assert!(lib.compile_script(bad.into()).is_err(), "{bad}");
+    }
+}

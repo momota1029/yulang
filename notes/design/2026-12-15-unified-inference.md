@@ -1039,6 +1039,21 @@ Rust のラベル再帰との対応を証明したものではない。
 これは解決済みの束縛の説明であり、Rust がソースから list の要求を導く過程や、
 一般の list パターンの仮引数への対応を証明するものではない。
 
+[§4.1](../../spec/04-types.md) の `never` は全ての型の部分型なので、
+`my {x = fallback()} = return 7` の右辺も record の要求を満たす。
+ここでは「返ってきた record に `x` がない」のではなく、「record が返ってこない」。
+前者なら既定値を実行するが、後者は `return` で脱出し、フィールドも既定値も読まない。
+静的な検査では通常の値束縛の各フィールドと spread に同じ `never` を渡し、既定値や後続の式の検査は省かない。
+参照の束縛 `{x:&r}` には別の参照型検査があり、右辺が `never` の場合はまだ扱えない。
+明示 CPS で複合パターン全体に付けた任意の `as` 別名を扱う変更でもない。
+
+[CaseValues.Ty.never](../../lean/Yulang/CaseValues.lean) は値を一つも含まず、
+[CasePatterns.Typing.narrow](../../lean/Yulang/CasePatterns.lean) は既に型の付いたパターンの入力を
+部分型に狭める。[ScopedCasePatterns.run](../../lean/Yulang/ScopedCasePatterns.lean) が
+フィールドの有無を調べるのは値が与えられたときだけである。脱出後へ進まないことを扱う
+[StrictExitPrefix.Cut](../../lean/Yulang/StrictExitPrefix.lean) の適用範囲は後述の通りで、
+このソース変換全体と Rust の対応を証明したという意味ではない。
+
 ### 名前付き構造体の入力幅
 
 [持ち主の決定](../questions/nominal-constructor-extra-fields.md) は、名前付き構造体の

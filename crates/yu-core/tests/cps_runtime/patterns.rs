@@ -341,3 +341,11 @@ fn nested_rest_binding_preserves_the_projected_list() {
         "([], 1)\n([2, 3], 4)\n([5, 6], 7)\n17\n42\n19\n([8, 9], [8, 9])\n",
     );
 }
+
+#[test]
+fn record_binding_after_an_escape_agrees_on_every_dispatch() {
+    check(
+        include_str!("../fixtures/record-binding-escape.yu"),
+        "3\n7\n13\n17\n19\n23\n29\n(31, 37)\n(31, 37)\n",
+    );
+}
