@@ -51,4 +51,19 @@ theorem fold_snapshot {m : Type → Type} [Monad m] [LawfulMonad m] {γ : Type}
   | cons a xs ih =>
     simp only [List.foldlM, roundtrip, bind_assoc, pure_bind, ih]
 
+-- A specialized prefix can end at any offset, even beyond the last
+-- element. Only the remaining traversal needs packed accumulator slots.
+theorem fold_prefix_snapshot {m : Type → Type} [Monad m] [LawfulMonad m] {γ : Type}
+    (pack : α → γ) (unpack : γ → α) (roundtrip : ∀ x, unpack (pack x) = x)
+    (step : α → β → m α) (xs : List β) (z : α) (n : Nat) :
+    (do
+      let a ← (xs.take n).foldlM step z
+      (xs.drop n).foldlM (fun acc x => do pure (pack (← step (unpack acc) x))) (pack a)) =
+      (do pure (pack (← xs.foldlM step z))) := by
+  simp only [fold_snapshot pack unpack roundtrip]
+  have join : xs.foldlM step z =
+      ((xs.take n).foldlM step z >>= fun a => (xs.drop n).foldlM step a) := by
+    rw [← List.foldlM_append, List.take_append_drop]
+  rw [join, bind_assoc]
+
 end Yulang.CompoundAndMap

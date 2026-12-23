@@ -99,8 +99,8 @@ impl Driver<'_> {
         mut seed: Data,
         site: &Node,
     ) -> Check<(Data, usize)> {
-        let needs_choice = self.missing_choice_layout(&seed);
-        if !needs_choice && !self.unpinned_seed(&seed) {
+        let mut missing = self.missing_choice_layouts(&seed);
+        if missing == 0 && !self.unpinned_seed(&seed) {
             return Ok((seed, 0));
         }
         for (key, closure) in std::iter::once((site, None)).chain(domain(arg)) {
@@ -118,42 +118,55 @@ impl Driver<'_> {
                     &mut open,
                 );
                 self.plan_seed(&mut seed, &shape);
-                if !open && !needs_choice {
+                if !open && missing == 0 {
                     return Ok((seed, 0));
                 }
             }
         }
-        // The item or a captured parameter can still determine a leaf's
-        // representation at application. Specialize the first real step.
-        // No callback is evaluated to discover a type on the empty path.
-        let Some((branch, item)) = self.fold_head(source, site)? else {
-            return Ok((seed, 0));
-        };
-        let first = self.fold_step(env, arg, seed.clone(), item, site)?;
-        let result = if let Some(branch) = branch {
-            self.patch(branch);
-            self.merge(branch, first, seed, site)?
-        } else {
-            first
-        };
-        Ok((result, 1))
+        // Specialize real steps only. Each extra prefix step requires
+        // strictly fewer unknown constructor layouts. This also covers
+        // an empty list filled only after a sibling changes from nil to
+        // just. Never execute a probe callback on the empty path.
+        let mut start = 0;
+        while let Some((branch, item)) = self.fold_head(source, start, site)? {
+            let next = self.fold_step(env, arg, seed.clone(), item, site)?;
+            seed = if let Some(branch) = branch {
+                self.patch(branch);
+                self.merge(branch, next, seed, site)?
+            } else {
+                next
+            };
+            start += 1;
+            if missing == 0 {
+                break;
+            }
+            let now = self.missing_choice_layouts(&seed);
+            if now >= missing || (now == 0 && !self.unpinned_seed(&seed)) {
+                break;
+            }
+            missing = now;
+        }
+        Ok((seed, start))
     }
 
-    // Finish emitting all indexing temporaries before entering a
-    // possibly deeply nested callback. A range resumes at the next
-    // integer, a sequence or projected dictionary skips one position.
+    // Finish emitting indexing temporaries before entering the callback.
+    // The loop and the prefix use offsets on exactly the same source.
     fn fold_head(
         &mut self,
         source: &mut Data,
+        offset: usize,
         site: &Node,
     ) -> Check<Option<(Option<usize>, Data)>> {
         let first = match source {
             Data::Range(range) => {
                 // Save both bounds before entering the first callback.
-                let range = Rc::make_mut(range);
-                range.start = self.push(range.start.clone(), Event::Private);
-                range.end = range.end.take().map(|v| self.push(v, Event::Private));
-                let branch = if let Some(past) = range.past(range.start.clone()) {
+                if offset == 0 {
+                    let range = Rc::make_mut(range);
+                    range.start = self.push(range.start.clone(), Event::Private);
+                    range.end = range.end.take().map(|v| self.push(v, Event::Private));
+                }
+                let index = range.at_offset(offset);
+                let branch = if let Some(past) = range.past(index.clone()) {
                     let take = Expr::Branch(
                         Box::new(past),
                         Box::new(Expr::Literal(Value::Bit(false))),
@@ -163,11 +176,11 @@ impl Driver<'_> {
                 } else {
                     None
                 };
-                (branch, Data::Scalar(Base::Int, range.start.clone()))
+                (branch, Data::Scalar(Base::Int, index))
             }
             Data::Record(Some(name), fields) => {
                 let order = self.attached.projections(name, site)?;
-                let Some(first) = order.first() else {
+                let Some(first) = order.get(offset) else {
                     return Ok(None);
                 };
                 let item = fields.get(first).ok_or_else(|| mismatch(site))?;
@@ -179,18 +192,18 @@ impl Driver<'_> {
                     Data::Columns(cols) => cols[0],
                     _ => return Err(unsupported(site)),
                 };
-                let zero = Expr::Literal(Value::Num(0.into()));
+                let index = Expr::Literal(Value::Num(offset.into()));
                 let test = Expr::Binary(
                     Op::Greater,
                     Box::new(self.list_length(xs)),
-                    Box::new(zero.clone()),
+                    Box::new(index.clone()),
                 );
                 let branch = self.unless(Data::Scalar(Base::Bool, test), site)?;
                 let item = if let Data::Columns(cols) = source {
-                    let head = self.slot(zero);
+                    let head = self.slot(index);
                     cols.read(self, head, true)
                 } else {
-                    self.list_step(xs, zero)
+                    self.list_step(xs, index)
                 };
                 (Some(branch), item)
             }

@@ -16,27 +16,34 @@ impl Driver<'_> {
     }
 
     // A nullary seed carries no representation for a type parameter.
-    // As with an empty list, the first real step can supply that layout.
-    pub(in super::super) fn missing_choice_layout(&self, value: &Data) -> bool {
+    // Count unknown payloads across independent product fields. Once
+    // a step exposes a new constructor, a sibling may acquire a layout
+    // from a callback that runs only in that constructor's case arm.
+    pub(in super::super) fn missing_choice_layouts(&self, value: &Data) -> usize {
         match value {
-            Data::Tuple(xs) => xs.iter().any(|x| self.missing_choice_layout(x)),
-            Data::Record(_, fields) => fields.values().any(|x| self.missing_choice_layout(x)),
+            Data::Tuple(xs) => xs.iter().map(|x| self.missing_choice_layouts(x)).sum(),
+            Data::Record(_, fields) => fields
+                .values()
+                .map(|x| self.missing_choice_layouts(x))
+                .sum(),
             Data::Symbol(..) | Data::Variant(..) => {
                 let Some(Data::Symbol(Tag::Enum(k), _)) = self.enum_cases(value).next() else {
-                    return false;
+                    return 0;
                 };
-                (0..self.types.count(k.owner)).any(|tag| {
-                    let key = Key {
-                        owner: k.owner,
-                        tag,
-                    };
-                    self.types.unary(key)
-                        && !self
-                            .enum_cases(value)
-                            .any(|x| matches!(x, Data::Symbol(Tag::Enum(i), Some(_)) if *i == key))
-                })
+                (0..self.types.count(k.owner))
+                    .filter(|&tag| {
+                        let key = Key {
+                            owner: k.owner,
+                            tag,
+                        };
+                        self.types.unary(key)
+                            && !self.enum_cases(value).any(
+                                |x| matches!(x, Data::Symbol(Tag::Enum(i), Some(_)) if *i == key),
+                            )
+                    })
+                    .count()
             }
-            _ => false,
+            _ => 0,
         }
     }
 

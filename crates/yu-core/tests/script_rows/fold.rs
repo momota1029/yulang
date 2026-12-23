@@ -282,6 +282,53 @@ say: (2..4).fold nil step"#;
 }
 
 #[test]
+fn constructor_transitions_can_reveal_the_type_of_another_empty_field() {
+    let src = r#"my step emit (a,b,rows) i =
+    say i
+    case a:
+        nil -> (just {first:i,},b,rows)
+        just x -> case b:
+            nil -> (a,just i,rows)
+            just y -> (a,b,emit rows (x.first+y+i))
+my collect z f xs = xs.fold (nil,nil,z) (step f)
+my add rows x = rows+[(x,[x])]
+my go xs = collect [] add xs
+say: go []
+say: go [1]
+say: go [1,2]
+say: go [1,2,3,4]
+my $calls = 0
+my bound i =
+    &calls = $calls+1
+    i
+say: go ((bound 1)..(bound 4))
+say $calls"#;
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 512).unwrap();
+    let early =
+        "(nil, nil, [])\n1\n(just {first: 1}, nil, [])\n1\n2\n(just {first: 1}, just 2, [])\n";
+    let full = "1\n2\n3\n4\n(just {first: 1}, just 2, [(6, [6]), (7, [7])])\n";
+    assert_eq!(out, format!("{early}{full}{full}2\n").as_bytes());
+}
+
+#[test]
+fn constructor_prefix_keeps_the_instance_projection_order() {
+    let src = r#"struct duo 'a {left:'a,right:'a} with:
+    impl Fold:
+        type item = 'a
+        our p.fold z f = f (f (f z p.right) p.left) p.right
+my f step (s,a) i = case s:
+    nil -> (just {rows:i,},a)
+    just dims -> (s,step a i)
+my collect z step xs = xs.fold (nil,z) (f step)
+my add a x = a+[(x,x)]
+say: collect [] add (duo {left:5,right:8})"#;
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 128).unwrap();
+    assert_eq!(out, b"(just {rows: 8}, [(5, 5), (8, 8)])\n");
+}
+
+#[test]
 fn constructor_payloads_and_sibling_slots_are_independent() {
     let source = r#"my add s i = case s:
     nil -> just (i,1)

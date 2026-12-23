@@ -2718,6 +2718,7 @@ run_cmd do
 #print axioms Yulang.CompoundAndMap.read_before_rhs
 #print axioms Yulang.CompoundAndMap.map_trace
 #print axioms Yulang.CompoundAndMap.fold_snapshot
+#print axioms Yulang.CompoundAndMap.fold_prefix_snapshot
 #print axioms Yulang.ColumnSum.pack_eq
 #print axioms Yulang.ColumnSum.replace_eq
 #print axioms Yulang.ColumnSum.add_eq

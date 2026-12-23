@@ -100,6 +100,17 @@ pub(super) struct Range {
 }
 
 impl Range {
+    pub(super) fn at_offset(&self, offset: usize) -> Expr {
+        if offset == 0 {
+            return self.start.clone();
+        }
+        Expr::Binary(
+            Op::Add,
+            Box::new(self.start.clone()),
+            Box::new(Expr::Literal(Value::Num(offset.into()))),
+        )
+    }
+
     pub(super) fn past(&self, index: Expr) -> Option<Expr> {
         let past = Expr::Binary(Op::Greater, Box::new(index), Box::new(self.end.clone()?));
         Some(if let Some(test) = &self.bounded {
@@ -551,7 +562,7 @@ impl Driver<'_> {
         self.traverse_from(source, site, 0, step)
     }
 
-    // A fold that consumed a leading row resumes on the same columns,
+    // A fold that consumed a prefix resumes on the same columns,
     // without slicing each child column or evaluating its source again.
     pub(super) fn traverse_from(
         &mut self,
@@ -560,7 +571,6 @@ impl Driver<'_> {
         start: usize,
         mut step: impl FnMut(&mut Self, Data, usize) -> Check<()>,
     ) -> Check<Data> {
-        debug_assert!(start <= 1);
         let label = self.open();
         if let Data::Record(Some(name), fields) = &source {
             let order = self.attached.projections(name, site)?;
@@ -592,8 +602,8 @@ impl Driver<'_> {
             _ => return Err(unsupported(site)),
         };
         // The range expressions run once. An unbounded range emits no test.
-        let first = if start == 1 && sequence.is_none() {
-            increment(range.start.clone())
+        let first = if sequence.is_none() {
+            range.at_offset(start)
         } else {
             range.start.clone()
         };
