@@ -3228,6 +3228,14 @@ run_cmd do
 #print axioms Yulang.BiocFiles.first_bad_header
 #print axioms Yulang.BiocFiles.tile_position
 #print axioms Yulang.BiocFiles.tile_values
+#print axioms Yulang.BiocExchange.pending_bound
+#print axioms Yulang.BiocExchange.buffer_order
+#print axioms Yulang.BiocExchange.column_order
+#print axioms Yulang.BiocExchange.block_bounds
+#print axioms Yulang.BiocExchange.transpose_rectangle
+#print axioms Yulang.BiocExchange.block_rectangle
+#print axioms Yulang.BiocExchange.scan_offsets
+#print axioms Yulang.BiocExchange.offset_at
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact
