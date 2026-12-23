@@ -123,6 +123,46 @@ def compare(cli, directory, case):
     same("prediction", test, y @ v)
 
 
+def compare_spilled_features(cli, directory):
+    # 1,024 rows of 8 doubles fill the host's 64 KiB block. Use the
+    # unflushed last row as well as rows near both ends of the first block.
+    rng = np.random.default_rng(511)
+    x = np.zeros((1031, 8), dtype=int)
+    for i in [0, 12, 42, 50, 73, 155, 542, 803, 1023, 1030]:
+        x[i] = rng.integers(-30, 30, size=8)
+    with (directory / "features.csv").open("w", encoding="utf-8", newline="") as f:
+        table = csv.writer(f)
+        table.writerow(["key", *range(x.shape[1])])
+        for i, row in enumerate(x):
+            table.writerow([f"v{i}", *row])
+    program = """use std::bioc::files::*
+use std::bioc::pcatools::*
+use std::bioc::pcatools_file::*
+my path = std::text::path::of_bytes: std::text::str::to_bytes "features.csv"
+my file = csv_matrix(path)
+my fit = pca_feature_file(remove_var=just 0.99,scale=true,rank=just 3,block_size=4,file)
+say fit.kept
+say fit.sdev
+say fit.variance
+say fit.loadings
+say fit.rotated
+say: (fit.project_feature_file file).rotated
+"""
+    result = subprocess.run([cli, "run"], cwd=directory, input=program, text=True,
+                            capture_output=True, timeout=180)
+    if result.returncode:
+        raise RuntimeError(result.stderr)
+    ids, sd, pct, v, scores, pred = map(json.loads, result.stdout.splitlines())
+    expected = np.argsort(-x.std(axis=1), kind="stable")[:10]
+    np.testing.assert_array_equal(ids, expected)
+    raw = x[expected].T
+    z = (raw - raw.mean(axis=0)) / raw.std(axis=0, ddof=1)
+    d = np.linalg.svd(z, compute_uv=False)
+    for actual, want in [(sd, d[:3] / np.sqrt(len(z) - 1)),
+                         (pct, 100 * d[:3]**2 / (d @ d)), (scores, z @ v), (pred, z @ v)]:
+        np.testing.assert_allclose(actual, want, rtol=2e-10, atol=2e-10, equal_nan=False)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
@@ -131,6 +171,8 @@ def main():
         for case in cases():
             compare(args.cli.resolve(), Path(name), case)
             print(case.name, "passed")
+        compare_spilled_features(args.cli.resolve(), Path(name))
+        print("spilled_features passed")
 
 
 if __name__ == "__main__":

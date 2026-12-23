@@ -138,7 +138,7 @@ my select_sparse centered fraction count transposed (source: compressed_matrix) 
             my kept = by_spread count widths
             (kept,sparse_take_cols kept m)
 
-my finish_source axes kept (fit: pca_decomposition) =
+our finish_source axes kept (fit: pca_decomposition) =
     my (feature_data,metadata,row_names,col_names) = axes
     my names = (positions: builtin::length fit.sdev).map: \j -> "PC%{j+1}"
     pca_result {rotated:fit.x, loadings:fit.rotation, variance:fit.variance, sdev:fit.sdev,
@@ -227,13 +227,13 @@ my keep_features centered fraction (rows: list (list float)) =
         nil -> positions f
         just p -> by_spread (keep_count p f): rows.map: spread centered
 
-my keep_count p f =
+our keep_count p f =
     my (count,_) = quantile_index (1.0-probability p) (f+1)
     if count < 1: 1 else: count
 
-my spread centered row = if centered: sd row else: rms row
+our spread centered row = if centered: sd row else: rms row
 
-my by_spread count spreads =
+our by_spread count spreads =
     my ids = order: spreads.map: \x -> -x
     gather (positions count) ids
 

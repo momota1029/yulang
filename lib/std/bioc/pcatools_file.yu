@@ -1,0 +1,114 @@
+// PCAtools orientation. Each feature has a text key and one value per
+// sample. Only the temporary numeric table has to store all the values.
+use std::bioc::{*, positions, id_table, unique_ids, align_table, locate_ids}
+use std::bioc::files::*
+use std::bioc::delayed::*
+use std::bioc::scaled::{*, series_summary, column_parameters, standardized}
+use std::bioc::singular::{*, checked_rank, zero_triangle, reduced_axes, recover_axes, finish_pca}
+use std::bioc::pcatools::{*, keep_count, spread, by_spread, finish_source}
+use std::stats::{*, accumulate}
+use std::stats::numeric::*
+use std::stats::multivariate::*
+use std::stats::matrix::{*, inner}
+
+pub role FeatureFilePCA 'm:
+    pub m.pca_feature_file = pca_feature_file(m)
+    pub m.project_feature_file file = project_feature_file(file,m)
+impl FeatureFilePCA 'm
+
+pub pca_feature_file({center=true,scale=false,rank=nil,remove_var=nil,id_column=0,block_size=64}, file) =
+    fit_features center scale rank remove_var id_column block_size nil file
+
+pub annotated_feature_pca({center=true,scale=false,rank=nil,remove_var=nil,id_column=0,block_size=64},
+                          feature_data, metadata, file) =
+    fit_features center scale rank remove_var id_column block_size (just (feature_data,metadata)) file
+
+// BiocFiles.selected_read. Keep the file order until each selection
+// has its original position, including any ties in the spread.
+my capture table key centered filter file =
+    my add (labels,spreads) i id row =
+        std::io::float_rows::push (table,row)
+        my widths = if filter: spreads+[spread centered row] else: spreads
+        (labels+[id],widths)
+    my data = fold_feature_rows key ([],[]) add file
+    my (labels,widths) = data.state
+    if data.rows < 1: builtin::abort "bioc: no features"
+    {n:data.cols,p:data.rows,features:unique_ids labels,samples:data.names,widths:widths}
+
+my fit_features centered scaled limit fraction key size labels file =
+    if size < 1: builtin::abort "bioc: nonpositive block size"
+    my filter = case fraction:
+        nil -> false
+        just _ -> true
+    my table = std::io::float_rows::create()
+    my info = capture table key centered filter file
+    if info.n < 2: builtin::abort "bioc: PCA requires at least two samples"
+    my kept = case fraction:
+        nil -> positions info.p
+        just p -> by_spread (keep_count p info.p) info.widths
+    my count = builtin::length kept
+    my k = checked_rank limit size info.n count
+    my (features,samples) = case labels:
+        nil -> (id_table info.features,id_table info.samples)
+        just (xs,ys) -> (align_table info.features xs,align_table info.samples ys)
+    my result =
+        if info.n > count:
+            // Do not build a sample-sized square for a wide input.
+            my rows = kept.map: \i -> std::io::float_rows::get (table,i)
+            my source = delayed_transpose: delayed_rows rows
+            run_pca(center=centered,scale=scaled,rank=just k,block_size=size,source)
+        else: reduce_features centered scaled size k table [..kept] info.n
+    std::io::float_rows::close table
+    finish_source (features,samples,info.features,info.samples) kept result
+
+// BiocFiles.gram_action and dual_scores. Fit a sample-sized triangle.
+// Each pass reads one stored row at a time, in the fitted order.
+my reduce_features centered scaled size k table (kept:array int) n =
+    my count = builtin::length kept
+    my summaries = kept.map: \i ->
+        series_summary centered scaled (std::io::float_rows::get (table,i))
+    my params = column_parameters summaries
+    if params.peak == 0.0: builtin::abort "bioc: no variation for PCA"
+    my t = params.transform
+    my read i =
+        my raw = std::io::float_rows::get (table,kept[i])
+        my a = t.origins[i]
+        my b = t.offsets[i]
+        my s = t.scales[i]
+        raw.map: \x -> (standardized x a b s)/params.peak
+    my blocks = builtin::int_div(count+size-1,size)
+    my triangle = (0..<blocks).fold (zero_triangle n): \r j ->
+        my first = size*j
+        my stop = if count-first < size: count else: first+size
+        qr_update r ((first..<stop).map read)
+    my parts = reduced_axes k (transpose triangle)
+    my projected = (0..<count).map: \i ->
+        my row = read i
+        parts.small.map: \axis -> inner row axis
+    finish_pca n params (recover_axes true count parts projected)
+
+// BiocFiles.score_fold. Read the matched rows in model order, so the
+// accumulation order is independent of input order and extra features.
+pub project_feature_file({id_column=0}, file, fit:pca_result) =
+    my table = std::io::float_rows::create()
+    my info = capture table id_column false false file
+    my ids = locate_ids fit.xvars info.features
+    my k = builtin::length fit.components
+    my $sums = [..(0..<info.n*k).map: \_ -> (0.0,0.0)]
+    for j in 0..<builtin::length ids:
+        my row = std::io::float_rows::get (table,ids[j])
+        my weights = fit.loadings[j]
+        for i in 0..<info.n:
+            my x = standardized row[i] fit.origins[j] fit.offsets[j] fit.scales[j]
+            for c in 0..<k:
+                my pos = i*k+c
+                &sums[pos] = accumulate $sums[pos] (x*weights[c])
+    std::io::float_rows::close table
+    my row i =
+        my values = (0..<k).map: \c ->
+            my (s,e) = $sums[i*k+c]
+            s+e
+        check_values values
+        [..values]
+    my scores:array (list float) = [..(0..<info.n).map row]
+    {yvars:info.samples,components:fit.components,rotated:scores}

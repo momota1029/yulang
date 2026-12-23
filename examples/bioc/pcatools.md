@@ -28,6 +28,7 @@ say fit.loadings
 | サンプルが行の数値行列 | `pca_tools(transposed=true, m)` |
 | `array (array float)` | `pca_array(m)` |
 | [疎行列](sparse.md)、[遅延行列](sources.md)、自作の `MatrixSource` | `pca_source(m)` または `m.pca_source` |
+| [特徴量の ID を含むファイル](files.md#特徴量が行のファイル) | `pca_feature_file(file)`、`annotated_feature_pca(rows,cols,file)` |
 | 同じ入力に行と列の注釈を付ける場合 | `annotated_pca(rows,cols,m)` |
 | [実験](README.md)の測定行列 | `e.assay_pca 0` または `assay_pca(scale=true, 0, e)` |
 

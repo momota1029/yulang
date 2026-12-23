@@ -1,0 +1,17 @@
+// Input and prediction have different feature orders. "reference" is
+// a constant and can be omitted after selection. "extra" is ignored.
+use std::bioc::files::*
+use std::bioc::pcatools::*
+use std::bioc::pcatools_file::*
+
+my path name = std::text::path::of_bytes: std::text::str::to_bytes ("examples/bioc/files/"+name)
+my features = csv_matrix(path "channels.csv")
+my fit = pca_feature_file(remove_var=just 0.2,rank=just 2,block_size=2,features)
+say: (fit.xvars,fit.yvars,fit.kept)
+say fit.variance
+say: (fit.top_loadings 0 2).names
+
+my next_file = tsv_matrix(path "held_out.tsv")
+my scores = fit.project_feature_file next_file
+say: (scores.yvars,scores.components)
+say scores.rotated

@@ -2,10 +2,12 @@
 """Run synthetic Bioconductor comparisons with the bundled Yulang CLI."""
 
 import argparse
+import csv
 import json
 import math
 from pathlib import Path
 import subprocess
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 RTOL = 2e-10
@@ -32,11 +34,12 @@ def literal(x):
     return json.dumps(x, allow_nan=False, separators=(",", ":"))
 
 
-def run(args, name, program):
-    if args.write_yu:
+def run(args, name, program, cwd=None):
+    if args.write_yu and cwd is None:
         args.write_yu.mkdir(exist_ok=True, parents=True)
         (args.write_yu / f"{name}.yu").write_text(program, encoding="utf-8")
-    result = subprocess.run([args.cli, "run"], input=program, text=True, capture_output=True)
+    cli = Path(args.cli).resolve() if cwd and Path(args.cli).is_file() else args.cli
+    result = subprocess.run([cli, "run"], input=program, text=True, capture_output=True, cwd=cwd)
     if result.returncode:
         raise RuntimeError(f"{name}\n{result.stderr}")
     return [json.loads(line) for line in result.stdout.splitlines()]
@@ -83,7 +86,57 @@ say fit.loadings
 say: {project}
 say: fit.reconstruct.assay_at 0
 """
-    kept, sdev, variance, scores, loadings, projected, reconstruction = run(args, tag, src)
+    return compare_fit(tag, data, case, run(args, tag, src))
+
+
+def check_feature_files(args, cases):
+    # Use real files only for the native comparisons. The browser
+    # replay directory intentionally contains host-independent programs.
+    with tempfile.TemporaryDirectory(prefix="yu-feature-pca-") as name:
+        root = Path(name)
+        for i, case in enumerate(cases):
+            data = transpose(case["input"]) if case["transposed"][0] else case["input"]
+            keys = [f"feature, {j}" for j in range(len(data))]
+            samples = [f"s{j}" for j in range(len(data[0]))]
+            with (root / "input.csv").open("w", encoding="utf-8", newline="") as f:
+                writer = csv.writer(f)
+                writer.writerow([""] + samples)
+                writer.writerows([key] + row for key, row in zip(keys, data, strict=True))
+            with (root / "new.tsv").open("w", encoding="utf-8", newline="") as f:
+                writer = csv.writer(f, delimiter="\t")
+                writer.writerow(["id"] + samples)
+                writer.writerow(["extra"] + [0] * len(samples))
+                for j in reversed(case["kept"]):
+                    writer.writerow([keys[j]] + data[j])
+            options = [f"{key}={literal(case[key][0])}" for key in ("center", "scale")]
+            options.append(f"block_size={(1, 3, 64)[i % 3]}")
+            if case["rank"] is not None:
+                options.append(f"rank=just {case['rank'][0]}")
+            if case["remove"] is not None:
+                options.append(f"remove_var=just {float(case['remove'][0])}")
+            src = f"""use std::bioc::*
+use std::bioc::files::*
+use std::bioc::pcatools::*
+use std::bioc::pcatools_file::*
+my path s = std::text::path::of_bytes: std::text::str::to_bytes s
+my m = csv_matrix(path "input.csv")
+my fit = pca_feature_file({', '.join(options)},m)
+my projected = fit.project_feature_file: tsv_matrix(path "new.tsv")
+say fit.kept
+say fit.sdev
+say fit.variance
+say fit.rotated
+say fit.loadings
+say projected.rotated
+say: fit.reconstruct.assay_at 0
+"""
+            tag = f"feature_file_{i:02}"
+            raw = run(args, tag, src, cwd=root)
+            compare_fit(tag, data, case, raw)
+
+
+def compare_fit(tag, data, case, raw):
+    kept, sdev, variance, scores, loadings, projected, reconstruction = raw
     close(tag + " kept", kept, case["kept"])
     close(tag + " sdev", sdev, case["sdev"])
     close(tag + " percent", variance, case["variance"])
@@ -331,6 +384,8 @@ def main():
     for i, case in enumerate(refs["cases"]):
         check_fit(args, i, case, block_size=(1, 3, 64)[i % 3])
     print(f"{len(signs)} blockwise sparse PCA fits matched the same PCAtools references")
+    check_feature_files(args, refs["cases"])
+    print(f"{len(signs)} native feature files matched PCAtools and projected reordered rows")
     check_selection(args, refs, signs[0])
     print("Component selection, permutations and annotation tests matched")
     check_experiments(args, refs)

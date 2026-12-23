@@ -157,25 +157,33 @@ my factors size k peak (input: delayed_matrix) =
     my flip = input.cols > input.rows
     my z = normalized peak input
     my triangular = reduce_qr size z
-    my kernel = jacobi_columns: transpose triangular
+    my axes = reduced_axes k (transpose triangular)
+    recover_axes flip z.rows axes (project_rows axes.small z)
+
+// The same triangular state can be produced from a file or a delayed
+// matrix. Both paths recover loadings via the normalized projections.
+our reduced_axes k columns =
+    my kernel = jacobi_columns columns
+    my n = builtin::length columns
     my ids = (positions k).map: \j -> kernel.indices[j]
-    my columns = positions z.cols
-    my eigenvector j = columns.map: \i -> kernel.rotated[(2*j+1)*z.cols+i]
-    my small = ids.map eigenvector
+    my eigenvector j = (positions n).map: \i -> kernel.rotated[(2*j+1)*n+i]
     my lengths = ids.map: \j -> kernel.scale*kernel.lengths[j]
     my total = sum kernel.squares
     my percent = ids.map: \j -> 100.0*(kernel.squares[j]/total)
-    my raw = transpose: project_rows small z
-    my rows = positions z.rows
+    my tiny = ids.map: \j -> kernel.squares[j] < 1.0e-28
+    {small:ids.map eigenvector,lengths:lengths,percent:percent,tiny:tiny}
+
+our recover_axes flip height parts projections =
+    my raw = transpose projections
+    my rows = positions height
     my axis axes t =
-        my j = ids[t]
         my xs =
-            if kernel.squares[j] < 1.0e-28: small_axis rows axes raw[t]
+            if parts.tiny[t]: small_axis rows axes raw[t]
             else: normalize_against axes raw[t]
         axes+[xs]
-    my large = (0..<k).fold [] axis
-    my (left,right) = if flip: (small,large) else: (large,small)
-    signed_axes left right lengths percent
+    my large = (0..<builtin::length parts.small).fold [] axis
+    my (left,right) = if flip: (parts.small,large) else: (large,parts.small)
+    signed_axes left right parts.lengths parts.percent
 
 our signed_axes left right lengths percent =
     my signs = right.map direction

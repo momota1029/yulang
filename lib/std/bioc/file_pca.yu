@@ -4,10 +4,10 @@ use std::bioc::{*, positions, paired_map}
 use std::bioc::files::{*, fold_named_blocks}
 use std::bioc::scaled::{*, rms_rows}
 use std::bioc::delayed::*
-use std::bioc::singular::{*, checked_rank, zero_triangle, array_rows, project_columns, direction}
+use std::bioc::singular::{*, checked_rank, zero_triangle, array_rows, project_columns, direction, reduced_axes}
 use std::stats::*
 use std::stats::numeric::*
-use std::stats::multivariate::{*, jacobi_columns, jacobi_spectrum}
+use std::stats::multivariate::{*, jacobi_spectrum}
 
 pub struct file_pca_model {
     rows:int, names:list str, rotation:array (list float), sdev:array float,
@@ -33,20 +33,15 @@ pub file_singular_values({center=false,scale=false,rank=nil,block_size=64}, file
 pub fit_file_pca({center=true,scale=false,rank=nil,block_size=64}, file) =
     my data = reduce_file true center scale rank block_size file
     if data.peak == 0.0: builtin::abort "bioc: no variation for PCA"
-    my kernel = jacobi_columns data.columns
-    my p = builtin::length data.names
-    my ids = (positions data.k).map: \j -> kernel.indices[j]
-    my axis j =
-        my v = (0..<p).map: \i -> kernel.rotated[(2*j+1)*p+i]
+    my axes = reduced_axes data.k data.columns
+    my orient v =
         my sign = direction v
         v.map: \x -> x*sign
-    my total = sum kernel.squares
-    my variance = ids.map: \j -> 100.0*(kernel.squares[j]/total)
     my divisor = root(1.0*(data.n-1))
-    my sd = ids.map: \j -> data.peak*((kernel.scale*kernel.lengths[j])/divisor)
+    my sd = axes.lengths.map: \s -> data.peak*(s/divisor)
     check_values sd
-    file_pca_model {rows:data.n,names:data.names,rotation:array_rows (ids.map axis),
-                    sdev:[..sd],variance:[..variance],transform:data.transform}
+    file_pca_model {rows:data.n,names:data.names,rotation:array_rows (axes.small.map orient),
+                    sdev:[..sd],variance:[..axes.percent],transform:data.transform}
 
 pub predict_file_pca(model:file_pca_model, source) =
     project_columns model.transform (transpose model.rotation) source
