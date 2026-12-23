@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Check explicit presence against MatrixGenerics, including implicit zeros and unreadable cells."""
+"""Check missing-value summaries against MatrixGenerics and held-out projections against R."""
 
 import argparse
 import json
 import subprocess
+from itertools import permutations
 from pathlib import Path
 
 from compare import HERE, close, literal, run, transpose
@@ -99,6 +100,57 @@ def verify(args, i, case, source, expected):
     return len(pairs), len(targets) - len(pairs)
 
 
+def verify_projection(args, case, scaled):
+    """Fit once on the training sites, then impute and project in every column order."""
+    tag = "scaled" if scaled else "centered"
+    ref = case[tag]
+    orders = list(permutations((1, 2, 3)))
+    src = f"""use std::stats::*
+use std::stats::frame::*
+use std::stats::table::*
+use std::bioc::missing::*
+use std::bioc::delayed::*
+use std::bioc::pcatools::*
+my training = {literal(case["training"])}
+my channels = [1,2,3]
+my ids = gather channels training[0]
+my readings = training.masked_table_at channels
+my means = readings.col_observed_means
+my complete = readings.fill_masked_cols means
+my features = [["channel"]]+(ids.map: \\id -> [id])
+my sites = [["site"]]+((column_at 0 training).map: \\id -> [id])
+my fit = annotated_pca(scale={literal(scaled)},block_size=2,rank=just 2,features,sites,complete.delayed_transpose)
+say means
+say fit.variance
+say fit.loadings
+my project future =
+    my incoming = gather channels future[0]
+    my replacements = gather (match_keys ids incoming) means
+    my held = (future.masked_table_at channels).fill_masked_cols replacements
+    say replacements
+    say: fit.project_source incoming held.delayed_transpose
+"""
+    for order in orders:
+        rows = [[row[j] for j in (0, *order)] for row in case["future"]]
+        src += f"project {literal(rows)}\n"
+    means, variance, loadings, *predictions = run(args, f"missing_{tag}", src)
+    close(tag + " training means", means, case["means"])
+    close(tag + " variance", variance, ref["variance"])
+    # The two retained components have distinct nonzero variances.
+    # Use the same sign for a loading vector and all its predictions.
+    signs = []
+    for axis, target in zip(transpose(loadings), transpose(ref["loadings"]), strict=True):
+        sign = 1 if sum(a * b for a, b in zip(axis, target, strict=True)) >= 0 else -1
+        close(tag + " loading", axis, [sign * x for x in target])
+        signs.append(sign)
+    expected = [[v * s for v, s in zip(row, signs, strict=True)] for row in ref["scores"]]
+    for order, replacements, scores in zip(orders, predictions[::2], predictions[1::2], strict=True):
+        label = f"{tag} {order}"
+        close(label + " replacements", replacements, [case["means"][j - 1] for j in order])
+        close(label + " scores", scores, expected)
+    return len(orders)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
@@ -106,15 +158,17 @@ def main():
     parser.add_argument("--write-yu", type=Path)
     args = parser.parse_args()
     ref = [args.rscript, "--vanilla", HERE / "reference_missing.R"]
-    cases = json.loads(subprocess.check_output(ref, timeout=180))
+    reference = json.loads(subprocess.check_output(ref, timeout=180))
     reductions = selections = 0
-    for i, case in enumerate(cases):
+    for i, case in enumerate(reference["cases"]):
         for source, expected in case["results"].items():
             a, b = verify(args, i, case, source, expected)
             reductions += a
             selections += b
     print(f"{reductions} observed summaries matched MatrixGenerics")
     print(f"{selections} mask counts, selections and replacements matched Python")
+    count = sum(verify_projection(args, reference["projection"], scaled) for scaled in (False, True))
+    print(f"{count} projections after training-only imputation matched R prcomp and predict")
 
 
 if __name__ == "__main__":

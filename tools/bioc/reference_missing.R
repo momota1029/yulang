@@ -48,5 +48,32 @@ make_case <- function(n, p, unique=FALSE) {
     inputs <- list(a=z, d=DelayedArray::DelayedArray(z), m=as(z,"dgCMatrix"))
     list(values=values, present=!missing, unique=unique, results=lapply(inputs,summarize))
 }
+
+# A three-cycle distinguishes the direction of the permutation. One
+# new site has no readings at all and should project to the origin.
+projection_case <- function() {
+    x <- rbind(c(0,2,1), c(1,-2,NA), c(NA,3,15), c(5,NA,4),
+               c(-2,3,8), c(3,-8,-6), c(1,3,7))
+    y <- rbind(c(10,1,-7), c(6,NA,8), c(2,-1,NA), c(NA,3,11), c(NA,NA,NA))
+    colnames(y) <- colnames(x) <- c("level","drift","noise")
+    rownames(x) <- LETTERS[1:7]
+    rownames(y) <- LETTERS[8:12]
+    means <- colMeans(x, na.rm=TRUE)
+    fill <- function(m) {
+        for (j in colnames(m)) m[is.na(m[,j]),j] <- means[j]
+        m
+    }
+    model <- function(scale) {
+        f <- prcomp(fill(x), center=TRUE, scale.=scale, rank.=2L)
+        pred <- predict(f, newdata=fill(y[,c("drift","noise","level")]))
+        list(variance=100 * (f$sdev^2/sum(f$sdev^2))[1:2],
+             loadings=unname(f$rotation), scores=unname(pred))
+    }
+    cells <- function(m)
+        unname(rbind(c("site",colnames(m)), cbind(rownames(m),ifelse(is.na(m),"",m))))
+    list(training=cells(x), future=cells(y), means=unname(means),
+         centered=model(FALSE), scaled=model(TRUE))
+}
+
 out <- list(make_case(6L,7L), make_case(9L,5L), make_case(4L,4L), make_case(5L,6L,TRUE))
-cat(jsonlite::toJSON(out, digits=NA, na="string"))
+cat(jsonlite::toJSON(list(cases=out, projection=projection_case()), digits=NA, na="string"))
