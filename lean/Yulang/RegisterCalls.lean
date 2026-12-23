@@ -573,6 +573,23 @@ theorem certified_prefix (input : Nat → α) (next : β → α → β)
       ih (fun i h => step i (Nat.lt_succ_of_lt h))]
     exact step n (Nat.lt_succ_self n)
 
+-- Work in integer multiples of one binary unit. Rotate the lane
+-- that receives the next contribution. No monotonicity of the input
+-- is needed. Exact representation of each partial sum is separate.
+def addLane : List Int → Int → List Int
+  | [], x => [x]
+  | a :: rest, x => rest ++ [a + x]
+
+theorem lane_sum (xs lanes : List Int) :
+    (xs.foldl addLane lanes).sum = xs.foldl (· + ·) lanes.sum := by
+  induction xs generalizing lanes with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.foldl_cons, List.foldl_cons, ih]
+    have step : (addLane lanes x).sum = lanes.sum + x := by
+      cases lanes <;> simp [addLane, List.sum_append] <;> omega
+    rw [step]
+
 -- Integer moment identities before division by the fixed denominator.
 -- Subtracting two such prefix values covers any consecutive window.
 theorem index_sum (n : Nat) :
