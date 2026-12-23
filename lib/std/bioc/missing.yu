@@ -1,0 +1,237 @@
+// Explicit absence. The sparse pattern is independent of the numeric
+// values, including implicit zeros. A present bit means observed.
+use std::bioc::delayed::{*, checked_value, selected_view, transpose_view}
+use std::bioc::sparse::{*, compress, total, average, sample_variance, sample_sd,
+    low, high, middle, quartile_range, median_deviation, percentiles}
+use std::stats::numeric::{*, check_values}
+use std::stats::missing::*
+
+pub role MissingPositions 'm:
+    pub m.masked_columns = masked_columns m
+    pub m.masked_table_at ids = masked_table_at ids m
+    pub m.with_missing rows cols = with_missing rows cols m
+    pub m.with_presence (present:list (list bool)) = with_presence present m
+    pub m.with_missing_pattern pattern = with_missing_pattern pattern m
+impl MissingPositions 'm
+
+// A masked matrix requires an explicit choice of reduction, selection
+// or replacement before a dense numeric reader can be used.
+pub struct masked_matrix {
+    view:delayed_matrix, holes:compressed_matrix, stored:opt compressed_matrix
+} with:
+    pub m.missing_at i j = missing_at i j m
+    pub m.as_numeric_columns = as_numeric_columns m
+    pub m.masked_subset rows cols = masked_subset rows cols m
+    pub m.masked_transpose = masked_transpose m
+    pub m.row_missing_counts = row_missing_counts m
+    pub m.col_missing_counts = col_missing_counts m
+    pub m.row_any_missing = row_any_missing m
+    pub m.col_any_missing = col_any_missing m
+    pub m.complete_row_indices = complete_row_indices m
+    pub m.complete_col_indices = complete_col_indices m
+    pub m.summarize_observed_rows f = summarize_observed_rows f m
+    pub m.summarize_observed_cols f = summarize_observed_cols f m
+    pub m.row_observed_sums = row_observed_sums m
+    pub m.row_observed_means = row_observed_means m
+    pub m.row_observed_vars = row_observed_vars m
+    pub m.row_observed_sds = row_observed_sds m
+    pub m.row_observed_mins = row_observed_mins m
+    pub m.row_observed_maxs = row_observed_maxs m
+    pub m.row_observed_medians = row_observed_medians m
+    pub m.row_observed_iqrs = row_observed_iqrs m
+    pub m.row_observed_mads = row_observed_mads m
+    pub m.col_observed_sums = col_observed_sums m
+    pub m.col_observed_means = col_observed_means m
+    pub m.col_observed_vars = col_observed_vars m
+    pub m.col_observed_sds = col_observed_sds m
+    pub m.col_observed_mins = col_observed_mins m
+    pub m.col_observed_maxs = col_observed_maxs m
+    pub m.col_observed_medians = col_observed_medians m
+    pub m.col_observed_iqrs = col_observed_iqrs m
+    pub m.col_observed_mads = col_observed_mads m
+    pub m.row_observed_quantiles ps = row_observed_quantiles ps m
+    pub m.col_observed_quantiles ps = col_observed_quantiles ps m
+    pub m.fill_masked x = fill_masked x m
+    pub m.fill_masked_rows xs = fill_masked_rows xs m
+    pub m.fill_masked_cols xs = fill_masked_cols xs m
+
+// Numeric blocks from std::stats::missing are column-major. Borrow
+// their columns and only collect positions whose presence bit is false.
+pub masked_columns block =
+    my columns = block.columns
+    my masks = block.masks
+    my p = builtin::length columns
+    if not (builtin::length masks == p): builtin::abort "bioc: presence column count"
+    my n = if p == 0: 0 else: builtin::length columns[0]
+    for j in 0..<p:
+        if not (builtin::length columns[j] == n and builtin::length masks[j] == n):
+            builtin::abort "bioc: inconsistent numeric column length"
+    my a = delayed n p: \i j -> columns[j][i]
+    my pattern = compress n p: \i j -> if masks[j][i]: 0.0 else: 1.0
+    with_missing_pattern pattern a
+
+pub masked_table_at ids table = masked_columns (numeric_columns_at ids table)
+
+// This explicit conversion materializes dense columns and masks, including
+// a zero placeholder wherever the corresponding presence bit is false.
+pub as_numeric_columns (m:masked_matrix) =
+    my h = m.holes
+    my present j =
+        my $bits:array bool = [..((0..<h.rows).map: \_ -> true)]
+        for k in h.col_ptr[j]..<h.col_ptr[j+1]:
+            &bits[h.row_index[k]] = false
+        my result:list bool = $bits
+        result
+    my masks = (0..<h.cols).map present
+    my columns = (0..<h.cols).map: \j ->
+        (0..<h.rows).map: \i ->
+            if masks[j][i]: checked_value: m.view.read i j
+            else: 0.0
+    {columns:columns,masks:masks}
+
+// A coordinate can occur repeatedly. Its positive unit contributions
+// occupy a single nonzero location after sparse assembly.
+pub with_missing (rows:list int) (cols:list int) source =
+    my a = source.numeric_view
+    my holes = sparse_matrix a.rows a.cols rows cols (rows.map: \_ -> 1.0)
+    masked_matrix {view:a,holes:holes,stored:source.compressed_source}
+
+pub with_presence (present:list (list bool)) source =
+    my a = source.numeric_view
+    if not (builtin::length present == a.rows): builtin::abort "bioc: presence row count"
+    for row in present:
+        if not (builtin::length row == a.cols): builtin::abort "bioc: presence column count"
+    my flags:array (array bool) = [..present.map: \row -> [..row]]
+    my holes = compress a.rows a.cols: \i j -> if flags[i][j]: 0.0 else: 1.0
+    masked_matrix {view:a,holes:holes,stored:source.compressed_source}
+
+pub with_missing_pattern (pattern:compressed_matrix) source =
+    my a = source.numeric_view
+    if not (pattern.rows == a.rows and pattern.cols == a.cols):
+        builtin::abort "bioc: missing pattern shape"
+    masked_matrix {view:a,holes:pattern,stored:source.compressed_source}
+
+pub missing_at i j (m:masked_matrix) = not (sparse_value i j m.holes == 0.0)
+
+my stored_mask holes a =
+    masked_matrix {view:delayed_sparse a,holes:holes,stored:just a}
+
+my reader_mask holes view =
+    masked_matrix {view:view,holes:holes,stored:nil}
+
+pub masked_subset (rows:list int) (cols:list int) (m:masked_matrix) =
+    my holes = sparse_subset rows cols m.holes
+    case m.stored:
+        just a -> stored_mask holes (sparse_subset rows cols a)
+        nil -> reader_mask holes (selected_view rows cols m.view)
+
+pub masked_transpose (m:masked_matrix) =
+    my holes = sparse_transpose m.holes
+    case m.stored:
+        just a -> stored_mask holes (sparse_transpose a)
+        nil -> reader_mask holes (transpose_view m.view)
+
+pub row_missing_counts (m:masked_matrix) = sparse_row_nonzeros m.holes
+pub col_missing_counts (m:masked_matrix) = sparse_col_nonzeros m.holes
+pub row_any_missing m = (row_missing_counts m).map: \n -> n > 0
+pub col_any_missing m = (col_missing_counts m).map: \n -> n > 0
+
+my complete (counts:list int) =
+    (0..<builtin::length counts).fold []: \a i -> if counts[i] == 0: a+[i] else: a
+
+pub complete_row_indices m = complete (row_missing_counts m)
+pub complete_col_indices m = complete (col_missing_counts m)
+
+// BiocMissing.visible and length_split. The numeric reader is reached
+// only after passing the mask. No placeholder is needed for a hole.
+my column (holes:compressed_matrix) (view:delayed_matrix) j =
+    my start = holes.col_ptr[j]
+    my stop = holes.col_ptr[j+1]
+    my n = holes.rows-(stop-start)
+    my $values:array float = [..((0..<n).map: \_ -> 0.0)]
+    my $h = start
+    for i in 0..<holes.rows:
+        if $h < stop and holes.row_index[$h] == i: &h += 1
+        else: &values[i-($h-start)] = checked_value: view.read i j
+    my result:list float = $values
+    result
+
+my by_reader f (holes:compressed_matrix) view =
+    (0..<holes.cols).map: \j -> f: column holes view j
+
+pub summarize_observed_rows f (m:masked_matrix) =
+    by_reader f (sparse_transpose m.holes) (transpose_view m.view)
+
+pub summarize_observed_cols f (m:masked_matrix) = by_reader f m.holes m.view
+
+// Sweep the two ordered supports once. A hole removes a position even
+// if the numeric matrix stored no entry there. The reducer gets the
+// number of observed positions and only the retained nonzero values.
+my by_storage f (holes:compressed_matrix) (a:compressed_matrix) =
+    (0..<a.cols).map: \j ->
+        my start = holes.col_ptr[j]
+        my stop = holes.col_ptr[j+1]
+        my n = holes.rows-(stop-start)
+        my $h = start
+        my keep out k =
+            my i = a.row_index[k]
+            for t in $h..<stop:
+                if not (holes.row_index[t] < i): last
+                &h += 1
+            if $h < stop and holes.row_index[$h] == i: out
+            else: out+[a.values[k]]
+        my xs = (a.col_ptr[j]..<a.col_ptr[j+1]).fold [] keep
+        f n xs
+
+my summarize rows f (m:masked_matrix) =
+    case m.stored:
+        just a ->
+            if rows: by_storage f (sparse_transpose m.holes) (sparse_transpose a)
+            else: by_storage f m.holes a
+        nil ->
+            my apply xs = f (builtin::length xs) xs
+            if rows: summarize_observed_rows apply m
+            else: summarize_observed_cols apply m
+
+pub row_observed_sums m = summarize true total m
+pub row_observed_means m = summarize true average m
+pub row_observed_vars m = summarize true sample_variance m
+pub row_observed_sds m = summarize true sample_sd m
+pub row_observed_mins m = summarize true low m
+pub row_observed_maxs m = summarize true high m
+pub row_observed_medians m = summarize true middle m
+pub row_observed_iqrs m = summarize true quartile_range m
+pub row_observed_mads m = summarize true median_deviation m
+pub col_observed_sums m = summarize false total m
+pub col_observed_means m = summarize false average m
+pub col_observed_vars m = summarize false sample_variance m
+pub col_observed_sds m = summarize false sample_sd m
+pub col_observed_mins m = summarize false low m
+pub col_observed_maxs m = summarize false high m
+pub col_observed_medians m = summarize false middle m
+pub col_observed_iqrs m = summarize false quartile_range m
+pub col_observed_mads m = summarize false median_deviation m
+
+pub row_observed_quantiles ps m = summarize true (percentiles ps) m
+pub col_observed_quantiles ps m = summarize false (percentiles ps) m
+
+// Filling produces a lazy reader. In particular, a missing measurement
+// is not evaluated just to discard its value.
+my fill replace (m:masked_matrix) =
+    delayed m.holes.rows m.holes.cols: \i j ->
+        if missing_at i j m: replace i j
+        else: checked_value: m.view.read i j
+
+pub fill_masked (x:float) m =
+    my value = checked_value x
+    fill (\i j -> value) m
+
+pub fill_masked_rows (xs:list float) (m:masked_matrix) =
+    if not (builtin::length xs == m.holes.rows): builtin::abort "bioc: replacement row count"
+    check_values xs
+    fill (\i j -> xs[i]) m
+
+pub fill_masked_cols (xs:list float) (m:masked_matrix) =
+    if not (builtin::length xs == m.holes.cols): builtin::abort "bioc: replacement column count"
+    check_values xs
+    fill (\i j -> xs[j]) m

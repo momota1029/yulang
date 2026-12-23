@@ -10,7 +10,6 @@ use std::stats::order::{*, insertion}
 use std::stats::series::*
 
 pub role MatrixSeries 'm:
-    our m.series_view = delayed_array [..m]
     // Pass the already checked view through the dispatch. A CSC source
     // applies the compressed reducer directly to its stored columns.
     our m.series_apply rows view f compressed =
@@ -60,7 +59,7 @@ my rows_from_columns n p (cols:array (list float)) =
     (0..<n).map: \i -> (0..<p).map: \j -> cols[j][i]
 
 my scan rows f source =
-    my m = source.series_view
+    my m = source.numeric_view
     if rows: summarize_source_rows f m
     else: rows_from_columns m.rows m.cols [..summarize_source_cols f m]
 
@@ -70,7 +69,7 @@ pub row_set_means (groups:list (list int)) m = group_means true groups m
 pub col_set_means (groups:list (list int)) m = group_means false groups m
 
 my group_means rows (groups:list (list int)) source =
-    my m = source.series_view
+    my m = source.numeric_view
     my width = if rows: m.cols else: m.rows
     for ids in groups:
         if builtin::length ids == 0: builtin::abort "bioc: empty index group"
@@ -103,7 +102,7 @@ my tabulate rows (targets:list float) source =
         slots.map: \i -> $totals[i]
     per_axis rows count source
 
-my per_axis rows f source = source.series_apply rows source.series_view f (reduce_cols f)
+my per_axis rows f source = source.series_apply rows source.numeric_view f (reduce_cols f)
 
 // Normalize both factors by powers of two before multiplying. This
 // keeps a final finite product after intermediate overflow/underflow.
@@ -154,12 +153,12 @@ my shifted_length (n:int) (lag:int) =
     if lag < n: n-lag else: 0
 
 pub row_diffs lag source =
-    my m = source.series_view
+    my m = source.numeric_view
     my _ = shifted_length m.cols lag
     summarize_source_rows (diff lag) m
 
 pub col_diffs lag source =
-    my m = source.series_view
+    my m = source.numeric_view
     my n = shifted_length m.rows lag
     rows_from_columns n m.cols [..summarize_source_cols (diff lag) m]
 
@@ -253,7 +252,7 @@ my lift_columns (m:compressed_matrix) (small:array bool) =
 // normalized standard deviation to avoid intermediate variance overflow.
 my differences rows (order:int) dense sparse source =
     if order < 0: builtin::abort "bioc: negative difference order"
-    my start = source.series_view
+    my start = source.numeric_view
     my width = if rows: start.cols else: start.rows
     if not (order < width): builtin::abort "bioc: no remaining differences"
     my bits = builtin::int_div(order,2)

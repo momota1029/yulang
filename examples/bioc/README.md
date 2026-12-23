@@ -37,6 +37,7 @@ say: sub.assay_array_at(0).row_means
 | 次元削減の座標、別の特徴量を持つ行列 | `std::bioc::single_cell` | [experiments.yu](experiments.yu) |
 | 測定ごとに列が異なる場合の対応、反復測定 | `std::bioc::multi_assay` | [multi_assay.yu](multi_assay.yu) |
 | 行・列ごとの集計、必要な部分だけ読み出す計算 | `std::bioc::matrix`、`std::bioc::delayed` | [matrix.yu](matrix.yu) |
+| 欠損位置の指定、観測値の集計、補完 | `std::bioc::missing` | [手引き](missing.md) |
 | 累積値、差分、度数表、グループ平均 | `std::bioc::series` | [手引き](series.md) |
 | 行列の分割読み出し、標準化、元の単位への復元、変換後の積 | `std::bioc::delayed`、`std::bioc::scaled`、`std::bioc::products` | [手引き](sources.md)、[sources.yu](sources.yu) |
 | 疎行列の圧縮・空の軸の選択・Matrix Market 形式の入出力 | `std::bioc::sparse`、`std::bioc::compact`、`std::bioc::matrix_market` | [手引き](sparse.md)、[sparse.yu](sparse.yu) |

@@ -18,6 +18,7 @@ pub role MatrixSource 'source:
 // adapter once, before further transformations compose their readers.
 pub role MatrixView 'm:
     our m.compressed_source = nil
+    our m.numeric_view = delayed_array [..m]
     pub m.as_delayed = delayed m.matrix_rows m.matrix_cols: \i j ->
         m.matrix_value [i,j]
     pub m.block rows cols = matrix_block rows cols m
@@ -35,7 +36,7 @@ pub role MatrixView 'm:
 impl MatrixView 'm
 
 pub struct delayed_matrix {rows:int, cols:int, read:int -> int -> float} with:
-    our m.series_view = m
+    our m.numeric_view = m
     pub m.as_delayed = m
     impl MatrixSource:
         pub m.matrix_rows = m.rows
@@ -156,13 +157,17 @@ pub delayed_rbind left right =
     delayed (a.rows+b.rows) a.cols: \i j ->
         if i < a.rows: a.read i j else: b.read (i-a.rows) j
 
-pub delayed_transpose source =
-    my m = as_delayed source
+pub delayed_transpose source = transpose_view (as_delayed source)
+
+our transpose_view (m:delayed_matrix) =
     delayed m.cols m.rows: \i j -> m.read j i
 
 pub delayed_subset(rows: list int, cols: list int, source) =
     validate_selection rows cols source
-    my m = as_delayed source
+    selected_view rows cols (as_delayed source)
+
+// The calling selection has already checked each position.
+our selected_view (rows:list int) (cols:list int) (m:delayed_matrix) =
     my r:array int = [..rows]
     my c:array int = [..cols]
     delayed (builtin::length r) (builtin::length c): \i j -> m.read r[i] c[j]

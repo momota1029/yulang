@@ -20,3 +20,46 @@
 [監査対象](../../lean/Audit.lean)の 11 件を検査した。依存公理の和集合は `propext` と `Quot.sound`。
 これらは純粋な列、座標と関数に関する命題である。圧縮列の構築や調査、読取りの効果と回数、
 浮動小数点計算、Rust と Yulang の実行が式に従うことは対象に含めていない。
+
+## 読み出しと照合
+
+[使い方](../../examples/bioc/missing.md)の `with_presence` は
+[統計表](../../lib/std/stats/table.yu)の `present` と同じく、`true` を観測済みとする。
+欠損のある位置だけを列ごとに圧縮する。`with_missing` は対になった行・列番号の集合、
+`with_missing_pattern` は圧縮列の非ゼロ位置を使う。両方とも同じ位置を二度数えない。
+値が疎な場合、観測数は軸の長さから欠損数を引く。値と欠損の位置を順に照合し、
+観測された非ゼロ値と観測数を[圧縮列の集計関数](../../lib/std/bioc/sparse.yu)に渡す。
+この差が観測済みの 0 の個数となる。独自の関数に観測列を渡す場合は 0 も含む列を作る。
+
+[数値照合](../../tools/bioc/compare_missing.py)と
+[R の参照計算](../../tools/bioc/reference_missing.R)は、6×7、9×5、4×4 の整数値を使う。
+`MatrixGenerics` 1.22.0 で `matrix`、`DelayedMatrix`、`dgCMatrix` を比べた。
+両軸の欠損の有無と `na.rm=TRUE` の合計、平均、分散、標準偏差、最小・最大、中央値、
+四分位範囲、絶対偏差の中央値の 1.4826 倍、分位点の 198 結果が一致。
+各行列について 7 件ずつ、欠損の個数、完全な行・列の番号、行・列別の補完、
+重複した選択と転置を経た補完の計 63 結果も Python と一致した。
+数値の許容誤差は[共通の比較関数](../../tools/bioc/compare.py)を使う。
+遅延読取りは欠損位置を渡されると停止する関数にした。
+[回帰検査](../../crates/yu-core/tests/script_stats/bioc_missing.rs)には全位置が欠損の軸、
+空の軸、2^53 より大きな添字、欠損を持つ数値ブロックの復元と列の組ごとの観測数も含める。
+
+## 列の組み立てとコピー
+
+`numeric_column` は入力の長さと同じ長さの配列を 2 個用意し、値と観測ビットを同じ位置に書く。
+各出力の長さと順番の根拠は [BiocExchange.fill_exact](../../lean/Yulang/BiocExchange.lean)。
+空欄と `NA` の初期値は 0 と `false` である。返り値は従来の 2 本のリスト。
+`02f461298e` の列の組み立てと変更後を、
+[リストのコピー数](2026-12-23-bioc-exchange.md#リスト連結時のコピー)で照合した。
+次の入力で `copied_items` が 65,291 から 11 になり、出力は両者とも `(false, 0.0, 1.0)`。
+
+```yulang
+use std::stats::table::*
+my rows = (0..<256).map: \i -> if i == 0: ["NA"] else: ["1"]
+my t = [["x"]]+rows
+my col = numeric_column_at 0 t
+say: (col.present[0],col.values[0],col.values[255])
+```
+
+[回帰検査](../../crates/yu-core/tests/script_stats/bioc_storage.rs)は同じ長さの列について
+数値の復元と、値・欠損位置の併合にリスト先頭部分の繰り返しコピーがないことを検査する。
+配列の複製回数と所要時間の測定は含めない。
