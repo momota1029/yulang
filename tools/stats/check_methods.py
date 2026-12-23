@@ -1149,11 +1149,14 @@ my counts = [1,2,1,0]
     return batches
 
 
-def run(binary, program, checks):
+def run(binary, program, checks, destination=None):
     lines = "".join(f"say: {method}\nsay: {function}\n" for _, method, function in checks)
+    source = program + lines
+    if destination is not None:
+        destination.write_text(source, encoding="utf-8")
     proc = subprocess.run(
         [binary, "run"],
-        input=program + lines,
+        input=source,
         check=False,
         text=True,
         capture_output=True,
@@ -1168,7 +1171,7 @@ def run(binary, program, checks):
             raise AssertionError(f"{method}: {a}\n{function}: {b}")
 
 
-def verify(binary):
+def verify(binary, write_yu=None):
     source = METHODS.read_text(encoding="utf-8")
     declarations = re.findall(r"^    pub \w+\.(\w+)[^:\n]* =", source, re.MULTILINE)
     expected = set(declarations)
@@ -1179,13 +1182,18 @@ def verify(binary):
     imports = (
         "".join(re.findall(r"^use .*\n", source, re.MULTILINE)) + "use std::stats::methods::*\n"
     )
-    for setup, checks in batches:
+    if write_yu is not None:
+        write_yu.mkdir(parents=True, exist_ok=True)
+    for group, (setup, checks) in enumerate(batches):
         for start in range(0, len(checks), 24):
-            run(binary, imports + setup, checks[start : start + 24])
+            path = None if write_yu is None else write_yu / f"stats_methods_{group:03}_{start:03}.yu"
+            run(binary, imports + setup, checks[start : start + 24], path)
     print(f"{len(tested)} statistics methods matched their functions")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    verify(parser.parse_args().binary.resolve())
+    parser.add_argument("--write-yu", type=Path, help="save inputs for Wasm or JIT replay")
+    args = parser.parse_args()
+    verify(args.binary.resolve(), args.write_yu)

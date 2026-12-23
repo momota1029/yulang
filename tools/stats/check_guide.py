@@ -9,7 +9,7 @@ GUIDE = Path("examples/stats/README.md")
 ROOT = Path("lib/std/stats.yu")
 
 
-def verify(binary):
+def verify(binary, write_yu=None):
     guide = "\n".join(p.read_text(encoding="utf-8") for p in sorted(GUIDE.parent.glob("*.md")))
     sources = [ROOT, *sorted(ROOT.with_suffix("").glob("*.yu"))]
     names = []
@@ -31,9 +31,13 @@ def verify(binary):
     imports = "".join(f"use {module}::*\n" for module in modules)
     bindings = "".join(f"my exported_{name} = {name}\n" for name in names)
     probe = "say: exported_mean [2,3,4]\nsay: exported_median [1,2,7]\n"
+    public_api = imports + bindings + probe
+    if write_yu is not None:
+        write_yu.mkdir(parents=True, exist_ok=True)
+        (write_yu / "stats_public_api.yu").write_text(public_api, encoding="utf-8")
     result = subprocess.run(
         [binary, "run"],
-        input=imports + bindings + probe,
+        input=public_api,
         text=True,
         stdout=subprocess.PIPE,
         check=True,
@@ -45,6 +49,8 @@ def verify(binary):
     if not snippets:
         raise AssertionError("no Yulang examples")
     for index, snippet in enumerate(snippets, 1):
+        if write_yu is not None:
+            (write_yu / f"stats_guide_{index:03}.yu").write_text(snippet, encoding="utf-8")
         result = subprocess.run(
             [binary, "run"],
             input=snippet,
@@ -63,4 +69,6 @@ def verify(binary):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    verify(parser.parse_args().binary.resolve())
+    parser.add_argument("--write-yu", type=Path, help="save inputs for Wasm or JIT replay")
+    args = parser.parse_args()
+    verify(args.binary.resolve(), args.write_yu)
