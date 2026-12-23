@@ -151,6 +151,12 @@ pub fn web_address(address: &str) -> bool {
 #[derive(Clone, Default, PartialEq)]
 pub struct Paragraph {
     pub english: Option<std::sync::Arc<English>>,
+    /// Measure Latin lines by their glyphs, with the top skip supplied
+    /// by the article at page breaks.
+    pub article_ink: bool,
+    article_title: bool,
+    // None for body and ordinary marked footnotes, true at the first credit.
+    article_note: Option<bool>,
     text: String,
     item: Option<Box<list::Item>>,
     runs: Vec<Run>,
@@ -168,14 +174,18 @@ pub struct Paragraph {
     pub display_math: bool,
     pub composition: japanese::BlockStyle,
     inline_cuts: Vec<japanese::InlineSpace>,
-    /// Right-aligned text for a single display, in the base text face.
+    /// A display tag, right-aligned unless the class selects the left margin.
     pub end_label: Option<String>,
+    left_label: bool,
     pub heading: Option<Heading>,
     pub block: Block,
     /// Inset on each side, in PDF points. It also applies on continuation lines.
     pub side_inset: u32,
     /// Space retained above the first line even at a page start, in millipoints.
     pub top_space: u32,
+    /// A minimum first-line ascent (millipoints), e.g. the class's title
+    /// topskip. A taller formula still reserves its full natural height.
+    pub first_ascent: u32,
     /// Baseline distance between lines of this paragraph, in millipoints.
     /// Ink clearance and taller inline objects may increase this distance.
     pub line_pitch: Option<NonZeroU32>,
@@ -222,6 +232,19 @@ impl FontPoints {
 }
 
 impl Paragraph {
+    /// Use the article's Latin font metrics, including the optional
+    /// italic family. AMS titles set wider interword glue in capitals.
+    pub fn article_metrics(&mut self, italic: Option<usize>, title: bool) {
+        self.article_ink = true;
+        self.article_title = title;
+        self.composition.italic = italic;
+    }
+
+    /// Group first-page credit lines under the AMS footnote rule.
+    pub fn article_note(&mut self, first: bool) {
+        self.article_note = Some(first);
+    }
+
     /// Apply a declared size to the assembled display, including all
     /// pieces of a wrapped or multi-line formula.
     pub fn set_display_points(&mut self, points: FontPoints) {
@@ -758,11 +781,15 @@ pub fn layout_book_deferred<T: BookTarget>(
             &geo
         }
     };
-    let fitted = if book.composition.is_some() {
-        japanese::horizontal::fit_objects(paragraphs, &shapers, geometry)?
-    } else {
-        None
-    };
+    // Ordinary articles also know the exact measure of a display,
+    // including its equation number. Keep pictures and inline objects
+    // outside the Japanese layout on the strict path.
+    let fitted = japanese::horizontal::fit_objects(
+        paragraphs,
+        &shapers,
+        geometry,
+        book.composition.is_some(),
+    )?;
     let paragraphs = fitted.as_deref().unwrap_or(paragraphs);
     let left = |index, row: &Row| {
         if let Some((x, _)) = row.area {
@@ -869,6 +896,7 @@ pub fn layout_book_deferred<T: BookTarget>(
     let mut destinations = vec![None; paragraphs.len()];
     let mut boxes = deferred::Boxes::default();
     let mut unplaced = Vec::new();
+    let panels = japanese::PanelMetrics::for_book(book, paragraphs);
     let mut folios = japanese::Folios::new(book);
     let mut layout = loop {
         // Placement can reorder footnotes and change row heights. Keep only
@@ -882,8 +910,10 @@ pub fn layout_book_deferred<T: BookTarget>(
         } else {
             if let Some(js) = book.composition.as_ref() {
                 japanese::formula_index::prepare(js, paragraphs, &mut rows, &shaped, geo.scale);
-                japanese::table::prepare(js, paragraphs, &mut rows, &shaped, geo.scale);
-                japanese::graph::prepare(js, paragraphs, &mut rows, &shaped, geo.scale);
+            }
+            if let Some(frame) = &panels {
+                japanese::table::prepare(frame, paragraphs, &mut rows, &shaped, geo.scale);
+                japanese::graph::prepare(frame, paragraphs, &mut rows, &shaped, geo.scale);
             }
             cuts::place(
                 paragraphs, &shaped, &ranges, &mut rows, &lengths, metrics, book, budget,
@@ -1085,6 +1115,19 @@ pub fn layout_book_deferred<T: BookTarget>(
             if slides.is_some() {
                 slides::paint(canvas, lines, paragraphs, step, &layers)?;
             }
+            // Paint every rule and arrow before the labels. Japanese
+            // layouts also paint list labels and running heads in decorate.
+            if book.composition.is_none() && panels.is_some() {
+                for row in lines {
+                    if let Some(cell) = row.table.as_deref() {
+                        cell.paint(
+                            canvas,
+                            left(index, row),
+                            s.margin_y + row.baseline as f32 / 1000.,
+                        )?;
+                    }
+                }
+            }
             let running = if let Some(js) = &book.composition {
                 js.decorate(
                     canvas,
@@ -1099,6 +1142,11 @@ pub fn layout_book_deferred<T: BookTarget>(
                     },
                     &marks,
                 )?;
+                true
+            } else if lines
+                .iter()
+                .any(|r| paragraphs[r.paragraph].composition.hide_furniture())
+            {
                 true
             } else if let book::Folio::Running(face) = book.position {
                 let width = book.width() as f32;
@@ -1172,6 +1220,11 @@ pub fn layout_book_deferred<T: BookTarget>(
                 let origin = left(index, row);
                 let start = g.position(row.glyphs.start);
                 let inset = row.inset;
+                let diagram_scale = row
+                    .table
+                    .as_ref()
+                    .and_then(|c| c.diagram_scale)
+                    .unwrap_or(1.);
                 // An outline has a separate right-hand page field. Slide
                 // only its reserved box; the heading stays at its own inset.
                 let end = row.glyphs.end;
@@ -1187,7 +1240,9 @@ pub fn layout_book_deferred<T: BookTarget>(
                 };
                 let x = |i| {
                     let extra = if i + 1 >= end { shift } else { 0. };
-                    origin + ((g.position(i) - start) as f32 + inset + extra) * geo.scale
+                    origin
+                        + (((g.position(i) - start) as f32 + extra) * diagram_scale + inset)
+                            * geo.scale
                 };
                 let edge = Point::from_xy(origin + row_width as f32 * geo.scale, y);
                 if let Some(format) = p.slide_format
@@ -1265,10 +1320,22 @@ pub fn layout_book_deferred<T: BookTarget>(
                         },
                     );
                 }
+                if p.article_note == Some(true) && row.glyphs.start == 0 {
+                    // A 5pc separator precedes the first footnote by 11.5pt.
+                    let pt = 72. / 72.27;
+                    canvas.rule(left(index, row), y - 11.7 * pt, 60. * pt, 0.4 * pt, [0; 3])?;
+                }
                 p.composition
                     .draw_lines(canvas, row, runs, x, edge, s.size)?;
                 // Source mapping and paint use exactly the same row origins.
                 let lines = runs.wrapped.as_ref().map_or(&p.multline, |w| &w.rows);
+                let tag_left = |width: u64| {
+                    if p.left_label {
+                        origin
+                    } else {
+                        origin + (row_width as u64 - width) as f32 * geo.scale
+                    }
+                };
                 let derivation = || {
                     let size = p.runs[0].size.unwrap_or(s.size);
                     let width = row_width as f32 * geo.scale;
@@ -1281,7 +1348,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                         let dx = if i == 0 {
                             inset * geo.scale
                         } else if i + 1 == lines.len() {
-                            slack - reserve
+                            if p.left_label { slack } else { slack - reserve }
                         } else {
                             (slack + inset * geo.scale) / 2.
                         };
@@ -1345,8 +1412,8 @@ pub fn layout_book_deferred<T: BookTarget>(
                         i = end;
                     }
                     if let Some((_, width)) = &runs.label {
-                        let left = origin + (row_width as u64 - width) as f32 * geo.scale;
-                        cluster(0..p.byte_len(), left, origin + row_width as f32 * geo.scale);
+                        let left = tag_left(*width);
+                        cluster(0..p.byte_len(), left, left + *width as f32 * geo.scale);
                     }
                 }
                 let skip = runs
@@ -1391,8 +1458,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                     );
                 }
                 if let Some((label, width)) = &runs.label {
-                    let left = origin + (row_width as u64 - width) as f32 * geo.scale;
-                    label.draw(canvas, left, y);
+                    label.draw(canvas, tag_left(*width), y);
                 }
                 if let Some((cx, cy, angle)) = turn {
                     canvas.rotate_row(Point::from_xy(cx, cy), angle);
@@ -1406,7 +1472,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                     let color = runs.colors[..stop].last().map_or([0; 3], |&(_, c)| c);
                     let k = runs.owners[a];
                     let run = p.runs[k];
-                    let size = run.size.unwrap_or(s.size);
+                    let size = run.size.unwrap_or(s.size) * diagram_scale;
                     if let Content::Glue(_) = run.content {
                         a += 1;
                     } else if let Content::Object(obj) = run.content {
@@ -1669,7 +1735,7 @@ mod tests {
     fn ams_end_glue_does_not_balance_the_last_page_or_hide_an_overflow() {
         use book::PageStyle;
         let test = |style| {
-            let mut rows = vec![row(10, 5); 7];
+            let mut rows = vec![row(13, 2); 7];
             // Four lines fit (15 + 3 * 19 = 72), except with a note.
             rows[6].extra = 1;
             cuts::pages(&mut rows, &[n(1); 7], n(72), n(19), 2, style).unwrap()
@@ -1678,7 +1744,7 @@ mod tests {
         assert_eq!(ams.lines, [4, 3]);
         assert_eq!(ams.squared_slack, 0);
         assert_eq!(test(PageStyle::Standard).squared_slack, 18 * 18);
-        let mut rows = vec![row(10, 5); 6];
+        let mut rows = vec![row(13, 2); 6];
         let standard =
             cuts::pages(&mut rows, &[n(1); 6], n(72), n(19), 2, PageStyle::Standard).unwrap();
         assert_eq!(standard.lines, [3, 3]);
@@ -1692,6 +1758,29 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ams.lines, [4, 2]);
+    }
+
+    #[test]
+    fn ams_top_skip_reserves_the_first_baseline_for_short_lines_only() {
+        let fit = |up, height| {
+            let mut rows = vec![row(10, 5); 4];
+            rows[0] = row(up, 5);
+            cuts::pages(
+                &mut rows,
+                &[n(1); 4],
+                n(height),
+                n(19),
+                2,
+                book::PageStyle::AmsArticle,
+            )
+            .unwrap()
+            .lines
+        };
+        // max(13, up) + 3 * 19 + 5. A tall first box provides its own top skip.
+        assert_eq!(fit(10, 75), [4]);
+        assert_eq!(fit(10, 74), [3, 1]);
+        assert_eq!(fit(14, 76), [4]);
+        assert_eq!(fit(14, 75), [3, 1]);
     }
 
     #[test]

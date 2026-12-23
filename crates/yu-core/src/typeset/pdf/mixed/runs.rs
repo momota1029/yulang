@@ -25,6 +25,9 @@ pub(super) struct Run {
 }
 
 pub(super) struct Shaped {
+    // First left and last right edge, in body ems. A display follows
+    // the actual broken line, even for an indented paragraph.
+    pub edges: [f32; 2],
     pub hyphens: Vec<(usize, std::sync::Arc<KrillaGlyph>)>,
     pub wrapped: Option<Box<super::equations::Wrapped>>,
     pub glyphs: Glyphs,
@@ -165,10 +168,11 @@ pub(super) fn reflow<'a>(
             shapers.get(run.face).ok_or(Error::Font)?;
             // JFM cells apply to Japanese text. For a Latin run TeX
             // measures the glyph, not a full-width ideographic cell.
-            if p.composition.enabled
-                && (p.composition.ink_metrics
-                    || run.face >= 2
-                    || p.composition.separator(run.start))
+            if p.article_ink
+                || p.composition.enabled
+                    && (p.composition.ink_metrics
+                        || run.face >= 2
+                        || p.composition.separator(run.start))
             {
                 (0., 0.)
             } else {
@@ -211,6 +215,7 @@ pub(super) fn reflow<'a>(
         ));
     }
     let mut shaped = Shaped {
+        edges: [0.; 2],
         hyphens: vec![],
         wrapped: None,
         grid,
@@ -323,7 +328,7 @@ pub(super) fn reflow<'a>(
                 }
                 let first_in_run = shaped.glyphs.items.len();
                 shaped.append(run, &mut shapers[run.face], i, at..stop, &p.text, dims[k].0)?;
-                if p.composition.enabled
+                if (p.composition.enabled || p.article_ink)
                     && matches!(run.content, Content::Text)
                     && (!p.composition.xe
                         || p.slide_format.is_some_and(|s| s.symbol)
@@ -358,7 +363,10 @@ pub(super) fn reflow<'a>(
             }))
         },
     )?;
-    if p.composition.enabled && !p.display_math && p.slide.is_none() {
+    if (p.composition.enabled || p.composition.column_width().is_some())
+        && !p.display_math
+        && p.slide.is_none()
+    {
         super::japanese::horizontal::emergency(
             p,
             &shaped.glyphs,
@@ -472,7 +480,7 @@ pub(super) fn reflow<'a>(
     let mut height = |g: &Glyphs, a: usize, b: usize, first: bool| {
         let (mut up, mut down) = match geo.frame.map(|f| f.ascent) {
             // A custom pitch uses the runs' own cells, including small type.
-            Some(_) if p.line_pitch.is_some() => (0, 0),
+            Some(_) if p.line_pitch.is_some() || p.article_ink => (0, 0),
             Some(ascent) => {
                 let (u, d) = cell(geo.settings.size, ascent);
                 (u.ceil() as u64, d.ceil() as u64)
@@ -513,7 +521,7 @@ pub(super) fn reflow<'a>(
                     // this line. A local size affects its own line only.
                     let (a, d) = cell(size, 880);
                     Some((a.round() as u64, d.round() as u64))
-                } else if p.composition.enabled && !p.composition.xe {
+                } else if (p.composition.enabled || p.article_ink) && !p.composition.xe {
                     super::latin::dimensions(p, run.face, size, text)
                 } else {
                     None
@@ -524,7 +532,7 @@ pub(super) fn reflow<'a>(
             }
         }
         if first {
-            up = up.max(title_ascent) + u64::from(p.top_space);
+            up = up.max(title_ascent).max(u64::from(p.first_ascent)) + u64::from(p.top_space);
         }
         (up, down)
     };
@@ -618,7 +626,8 @@ pub(super) fn reflow<'a>(
                             index + 1
                         ))
                     })?;
-                (slack / 2.).min(remaining as f32)
+                let start = (slack / 2.).min(remaining as f32);
+                if p.left_label { slack - start } else { start }
             } else {
                 match p.block.align {
                     Alignment::Justify | Alignment::Left => 0.,
@@ -626,6 +635,10 @@ pub(super) fn reflow<'a>(
                     Alignment::Right => slack,
                 }
             };
+        if line_no == 0 {
+            shaped.edges[0] = inset / base as f32;
+        }
+        shaped.edges[1] = (inset + line.columns as f32) / base as f32;
         let a = g.boundary(line.source.start).ok_or(Error::Geometry)?;
         let b = g.boundary(line.visible_end).ok_or(Error::Geometry)?;
         let (up, down) = height(g, a, b, line_no == 0);
@@ -646,8 +659,10 @@ pub(super) fn reflow<'a>(
             area: band.map(|b| (b.left, b.units)),
             pitch: if line_no > 0 { p.line_pitch } else { None },
             before: if line_no == 0 {
-                area.as_ref()
-                    .map_or_else(|| 1000 * u64::from(p.block.before), |a| a.pending_skip())
+                area.as_ref().map_or_else(
+                    || p.composition.plain_skip(1000 * u64::from(p.block.before)),
+                    |a| a.pending_skip(),
+                )
             } else {
                 0
             },

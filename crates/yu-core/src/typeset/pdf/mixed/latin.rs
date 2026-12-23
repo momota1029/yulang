@@ -1,5 +1,5 @@
-//! TeX text metrics for the Latin Modern optical faces used by jsclasses
-//! and Beamer. Shaping still owns clusters, ligatures, fallback and IDs.
+//! TeX text metrics for the Latin Modern optical faces used by jsclasses,
+//! Beamer and AMS articles. Shaping still owns clusters, ligatures, fallback and IDs.
 //! A glyph's ink often extends a little below its TeX baseline. Using its
 //! bounding box as the line depth moves a vertically centred frame.
 use super::{Error, Glyphs, Paragraph};
@@ -34,7 +34,8 @@ fn metric(face: usize, n: u8) -> Option<[i32; 3]> {
 // Optional font families may be omitted independently. Translate only known
 // slots so IPA, Beamer and symbol fonts never pick up a cmti metric.
 fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {
-    if (2..=16).contains(&slot) {
+    let last = if p.article_ink { 6 } else { 16 };
+    if (2..=last).contains(&slot) {
         return Some(slot);
     }
     let index = slot.checked_sub(p.composition.italic?)?;
@@ -143,7 +144,10 @@ pub(super) fn advances(
                 0
             };
             advance = f64::from(width + kern + italic) / EM;
-            if text == " "
+            if text == " " && p.article_title {
+                // amsart's \@upprep sets \spaceskip to 1.3\fontdimen2.
+                advance *= 1.3;
+            } else if text == " "
                 && let Some([_, _, extra]) = space(p, slot, &p.text[..range.start])
             {
                 advance += extra;

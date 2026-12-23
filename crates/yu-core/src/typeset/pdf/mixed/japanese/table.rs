@@ -2,7 +2,7 @@
 //! measure natural columns from their actual glyphs, then align baselines.
 //! No strings or formula outlines are copied into the rule decoration.
 use super::super::{Page, runs::Shaped};
-use super::{Alignment, BlockStyle, Error, PT, PageStyle, Paragraph, Role, Row};
+use super::{Alignment, BlockStyle, Error, PT, PanelMetrics, Paragraph, Role, Row};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -276,12 +276,12 @@ impl Builder {
                 "c" => (Alignment::Center, None),
                 "r" => (Alignment::Right, None),
                 value => {
-                    // On slides a paragraph column may carry the alignment
+                    // A paragraph column may carry the alignment
                     // of an array modifier, e.g. r:24mm. It still wraps.
                     let (value, align) = match value.split_once(':') {
-                        Some(("r", w)) if flexible => (w, Alignment::Right),
-                        Some(("c", w)) if flexible => (w, Alignment::Center),
-                        Some(("l", w)) if flexible => (w, Alignment::Left),
+                        Some(("r", w)) => (w, Alignment::Right),
+                        Some(("c", w)) => (w, Alignment::Center),
+                        Some(("l", w)) => (w, Alignment::Left),
                         _ => (value, Alignment::Justify),
                     };
                     let (number, factor) = [
@@ -413,7 +413,7 @@ impl Cell {
         b.size = self.spec.size;
         b.parskip = 0.;
         p.block.indent = 0;
-        p.block.align = if self.col.width.is_some() {
+        p.block.align = if self.col.align == Alignment::Justify {
             Alignment::Justify
         } else {
             Alignment::Left
@@ -437,6 +437,7 @@ pub(in super::super) struct Placement {
     pub last: bool,
     pub offset: i64,
     pub turn: Option<(f32, f32, f32)>,
+    pub diagram_scale: Option<f32>,
     pub label: Option<(u64, u64)>,
     pub paths: Option<std::sync::Arc<[super::super::DiagramPath]>>,
     pub(super) height: u64,
@@ -496,7 +497,7 @@ fn mp(x: f32) -> u64 {
 }
 
 pub(in super::super) fn prepare(
-    js: &PageStyle,
+    js: &PanelMetrics,
     ps: &[Paragraph],
     rows: &mut [Row],
     shaped: &[Shaped],

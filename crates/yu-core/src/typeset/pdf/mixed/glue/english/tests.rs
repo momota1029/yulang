@@ -20,6 +20,33 @@ fn glyph(id: u32, range: Range<usize>) -> KrillaGlyph {
 }
 
 #[test]
+fn a_centered_title_balances_both_sides_of_the_final_line() {
+    let pieces = [
+        part(1, 0..300, false),
+        part(2, 300..600, false),
+        part(3, 600..900, false),
+        part(4, 900..1200, true),
+    ];
+    let mut plan = EnglishLines {
+        ends: (0..4)
+            .map(|_| End {
+                dash: None,
+                before: Size::default(),
+                after: Size::default(),
+                keep: false,
+            })
+            .collect(),
+        justify: false,
+        centered: false,
+        em: 100,
+    };
+    let first = |p: &EnglishLines| p.wrap(&pieces, 0, |_| 1000).unwrap().lines[0].visible_end;
+    assert_eq!(first(&plan), 3);
+    plan.centered = true;
+    assert_eq!(first(&plan), 2);
+}
+
+#[test]
 fn discretionary_width_error_names_the_fragment_that_cannot_fit() {
     let mut pieces = [
         part(2, 0..2, false),
@@ -41,6 +68,7 @@ fn discretionary_width_error_names_the_fragment_that_cannot_fit() {
     let plan = EnglishLines {
         ends,
         justify: true,
+        centered: false,
         em: 10,
     };
     let failure = |pieces: &[Piece]| {
@@ -152,6 +180,7 @@ fn two_perfect_but_hyphenated_lines_lose_to_a_balanced_paragraph() {
             })
             .collect(),
         justify: true,
+        centered: false,
         em: 1000,
     };
     let breaks = |plan: &EnglishLines| {
@@ -187,6 +216,7 @@ fn a_last_line_can_only_shrink_as_far_as_its_spaces_allow() {
             })
             .collect(),
         justify: true,
+        centered: false,
         em: 1000,
     };
     assert_eq!(plan.wrap(&pieces, 0, |_| 1007).unwrap().lines.len(), 1);

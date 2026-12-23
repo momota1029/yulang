@@ -14,7 +14,10 @@ struct Choice {
 
 impl EnglishLines {
     fn badness(&self, room: u64, natural: u64, shrink: u64, stretch: u64, last: bool) -> u128 {
-        if natural <= room && last {
+        // A centered title distributes the unused measure on *both*
+        // sides of every line, including the last. Giving its final line
+        // free slack leaves a single orphaned word in many AMS titles.
+        if natural <= room && last && !self.centered {
             return 0;
         }
         let delta = u128::from(natural.abs_diff(room));

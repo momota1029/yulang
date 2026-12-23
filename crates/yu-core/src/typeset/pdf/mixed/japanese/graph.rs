@@ -3,7 +3,7 @@
 //! Coordinates are PDF points, positive down. The metadata uses integer
 //! millipoints, including signed coordinates and interline adjustments.
 use super::super::{DiagramPath, runs::Shaped};
-use super::{BlockStyle, PT, PageStyle, Paragraph, Role, Row, table::Placement};
+use super::{BlockStyle, PT, PanelMetrics, Paragraph, Role, Row, table::Placement};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -18,7 +18,7 @@ pub enum Position {
     At(P, f32),
     Baseline(P),
     Pin(P, P, f32),
-    Relative(usize, P, f32),
+    Relative(usize, P, P),
     OnEdge(usize, f32),
     Matrix(usize, usize, P, f32),
     Along(usize, f32),
@@ -30,6 +30,8 @@ pub struct Node {
     pub lines: Vec<(u8, f32)>,
     pub pad: Option<f32>,
     pub min: P,
+    pub wrap: Option<f32>,
+    pub dashed: bool,
     pub pen: Pen,
 }
 #[derive(PartialEq, Clone, Copy)]
@@ -46,8 +48,12 @@ pub enum Path {
     Canvas(P),
     Segment(P, P, bool, Pen),
     Quadratic(P, P, P, Pen),
+    Cubic(P, P, P, P, f32, Pen),
+    Plot(Vec<P>, usize, bool, bool, Pen),
+    Oval(P, P, Pen),
     Circle(P, f32, Pen),
     Trace(P, P, f32, u8, Pen),
+    Join(usize, P, P, bool, f32, u8, Pen),
     Brace(P, P, f32, f32, Pen),
 }
 #[derive(PartialEq)]
@@ -61,6 +67,7 @@ struct Plan {
 pub(super) struct Label {
     plan: Arc<Plan>,
     pub size: u8,
+    pub wrap: Option<f32>,
 }
 pub(super) struct Builder(Plan);
 
@@ -110,6 +117,11 @@ pub fn diagram(paths: &str, labels: &[&str]) -> Parsed<(Vec<Path>, Vec<Node>)> {
     }
     let Plan { paths, nodes, .. } = builder.0;
     for path in &paths {
+        if let Path::Join(n, ..) = *path
+            && n >= nodes.len()
+        {
+            return Err(INVALID);
+        }
         if let Path::Edge(a, b, ..) | Path::Arrow(a, b, ..) = *path
             && (a >= nodes.len() || b >= nodes.len())
         {
@@ -131,7 +143,7 @@ impl Builder {
                 shape @ ("line" | "stealth") => Path::Edge(
                     s.index()?,
                     s.index()?,
-                    s.number(0, 7)? as u8,
+                    s.number(0, 23)? as u8,
                     (s.number(-75000, 75000)? as f32 * 0.001).to_radians(),
                     s.pen()?,
                     if shape == "stealth" {
@@ -149,11 +161,20 @@ impl Builder {
                     s.point()?,
                     s.pen()?,
                 ),
+                "join" => Path::Join(
+                    s.index()?,
+                    [s.number(-1, 1)? as f32, s.number(-1, 1)? as f32],
+                    s.point()?,
+                    s.number(0, 1)? != 0,
+                    s.number(0, 144000)? as f32 * 0.001,
+                    s.number(0, 4)? as u8,
+                    s.pen()?,
+                ),
                 "trace" => Path::Trace(
                     s.point()?,
                     s.point()?,
                     s.number(0, 144000)? as f32 * 0.001,
-                    s.number(0, 3)? as u8,
+                    s.number(0, 4)? as u8,
                     s.pen()?,
                 ),
                 "brace" => Path::Brace(
@@ -170,6 +191,32 @@ impl Builder {
                 ]),
                 "segment" => Path::Segment(s.point()?, s.point()?, s.number(0, 1)? != 0, s.pen()?),
                 "quadratic" => Path::Quadratic(s.point()?, s.point()?, s.point()?, s.pen()?),
+                "cubic" => Path::Cubic(
+                    s.point()?,
+                    s.point()?,
+                    s.point()?,
+                    s.point()?,
+                    s.number(0, 144000)? as f32 * 0.001,
+                    s.pen()?,
+                ),
+                "oval" => {
+                    let center = s.point()?;
+                    let radii = s.point()?;
+                    if radii.iter().any(|&n| n <= 0.) {
+                        return Err(INVALID);
+                    }
+                    Path::Oval(center, radii, s.pen()?)
+                }
+                "plot" => {
+                    let flags = s.number(0, 3)?;
+                    let split = s.number(0, 510)? as usize;
+                    let count = s.number(2, 512)? as usize;
+                    if split > 0 && (split < 2 || split + 2 > count || flags & 2 == 0) {
+                        return Err(INVALID);
+                    }
+                    let points = (0..count).map(|_| s.point()).collect::<Parsed<Vec<_>>>()?;
+                    Path::Plot(points, split, flags & 1 == 1, flags & 2 == 2, s.pen()?)
+                }
                 "circle" => {
                     Path::Circle(s.point()?, s.number(1, 1_000_000)? as f32 * 0.001, s.pen()?)
                 }
@@ -188,7 +235,7 @@ impl Builder {
     pub fn node(&mut self, first: usize, text: &str) -> Parsed<()> {
         let mut s = Input(text.split_ascii_whitespace());
         let plan = &mut self.0;
-        if plan.nodes.len() == 64 {
+        if plan.nodes.len() == 96 {
             return Err(INVALID);
         }
         let mode = s.word()?;
@@ -234,14 +281,29 @@ impl Builder {
                     "above" => [0., -1.],
                     _ => [0., 1.],
                 };
-                Position::Relative(index, dir, s.dim()?)
+                Position::Relative(index, dir, [s.dim()?; 2])
             }
-            "labelabove" | "labelbelow" => {
+            "relative" => {
+                let index = s.index()?;
+                if index >= plan.nodes.len() {
+                    return Err(INVALID);
+                }
+                let dir = [s.number(-1, 1)? as f32, s.number(-1, 1)? as f32];
+                Position::Relative(index, dir, s.point()?)
+            }
+            "labelabove" | "labelbelow" | "labelcenter" => {
                 let index = s.index()?;
                 if !matches!(plan.paths.get(index), Some(Path::Edge(..))) || s.dim()? != 0. {
                     return Err(INVALID);
                 }
-                Position::OnEdge(index, if mode == "labelabove" { -1. } else { 1. })
+                Position::OnEdge(
+                    index,
+                    match mode {
+                        "labelabove" => -1.,
+                        "labelbelow" => 1.,
+                        _ => 0.,
+                    },
+                )
             }
             _ => return Err(INVALID),
         };
@@ -249,6 +311,16 @@ impl Builder {
         let pad = s.number(-1, 144000)?;
         let pad = (pad >= 0).then_some(pad as f32 * 0.001);
         let pen = s.pen()?;
+        let mut dashed = false;
+        let mut wrap = None;
+        if s.0.clone().next() == Some("frame") {
+            s.word()?;
+            dashed = s.number(0, 1)? == 1;
+            let w = s.number(0, 2_000_000)?;
+            if w > 0 {
+                wrap = Some((w as f32 * 0.001).max(1.));
+            }
+        }
         let mut lines = vec![];
         while s.0.clone().next().is_some() {
             if lines.len() >= 12 {
@@ -269,6 +341,8 @@ impl Builder {
             pad,
             min,
             pen,
+            dashed,
+            wrap,
         });
         Ok(())
     }
@@ -297,6 +371,7 @@ impl Builder {
                 b.label = Some(Label {
                     plan: plan.clone(),
                     size,
+                    wrap: node.wrap,
                 });
             }
         }
@@ -641,6 +716,37 @@ fn edge(
     if flags & 2 != 0 {
         points[0] = tip_end(out, a, u);
     }
+    // A snake decoration is sampled along the line of centres. Reserve
+    // the last 2 mm for the arrow and end at a zero crossing.
+    if flags & 16 != 0 && bend == 0. {
+        let start = points[0];
+        let stop = points[1];
+        let [dx, dy] = sub(stop, start);
+        let mm = 72. / 25.4;
+        let run = dx.hypot(dy) - 2. * mm;
+        if run > mm {
+            let cycles = (run / (3. * mm)).round().clamp(1., 256.);
+            let n = (cycles as usize) * 16;
+            let angle = dy.atan2(dx);
+            points = (0..=n)
+                .map(|i| {
+                    let t = i as f32 / n as f32;
+                    add(
+                        start,
+                        rotate(
+                            [
+                                run * t,
+                                (0.6 * mm).min(run * 0.25)
+                                    * (std::f32::consts::TAU * cycles * t).sin(),
+                            ],
+                            angle,
+                        ),
+                    )
+                })
+                .collect();
+            points.push(stop);
+        }
+    }
     let mut path = pen.path(points, false);
     if flags & 4 != 0 {
         path.dash = Some([3. * PT, 3. * PT]);
@@ -655,9 +761,60 @@ fn edge(
     pos(0.5)
 }
 
+// Sample cubic segments more densely as the control polygon turns.
+// Adjacent segments share their endpoint. The smoothing factor is the
+// PGF default tension (0.5) times the plotting library's 0.2775.
+fn bezier(points: &mut Vec<P>, a: P, u: P, v: P, b: P) {
+    let curvature = |x, y, z| {
+        let [dx, dy] = sub(add(x, z), mul(y, 2.));
+        dx.hypot(dy)
+    };
+    let n = ((16. * curvature(a, u, v).max(curvature(u, v, b)))
+        .sqrt()
+        .ceil() as usize)
+        .clamp(4, 128);
+    for i in 1..=n {
+        let t = i as f32 / n as f32;
+        let r = 1. - t;
+        points.push(add(
+            add(mul(a, r * r * r), mul(u, 3. * t * r * r)),
+            add(mul(v, 3. * r * t * t), mul(b, t * t * t)),
+        ));
+    }
+}
+
+fn plot(points: &mut Vec<P>, samples: &[P], smooth: bool) {
+    if !smooth || samples.len() < 3 {
+        points.extend_from_slice(samples);
+        return;
+    }
+    let tangent = |i: usize| {
+        if i == 0 || i + 1 == samples.len() {
+            [0., 0.]
+        } else {
+            mul(sub(samples[i + 1], samples[i - 1]), 0.13875)
+        }
+    };
+    points.push(samples[0]);
+    for i in 1..samples.len() {
+        let (a, b) = (samples[i - 1], samples[i]);
+        bezier(points, a, add(a, tangent(i - 1)), sub(b, tangent(i)), b);
+    }
+}
+
+impl Node {
+    fn panel(&self, rect: Rect, out: &mut Vec<DiagramPath>) {
+        let n = out.len();
+        self.pen.panel(rect, out);
+        if self.dashed && out.len() > n {
+            out[n].dash = Some([3. * PT, 3. * PT]);
+        }
+    }
+}
+
 fn draw(
     plan: &Plan,
-    js: &PageStyle,
+    js: &PanelMetrics,
     rows: &mut [Row],
     shaped: &[Shaped],
     scale: f32,
@@ -671,42 +828,64 @@ fn draw(
     let mut paths = vec![];
     let mut bounds: Option<Rect> = None;
     let mut include = |r: Rect| bounds = Some(bounds.map_or(r, |a| a.union(r)));
+    let mut cursor = 0;
     for node in &plan.nodes {
-        let start = node.first - plan.start;
-        let lines = rows.get(start..start + node.lines.len())?;
+        let start = cursor;
+        let end = node.first + node.lines.len();
+        for p in node.first..end {
+            if rows.get(cursor)?.paragraph != p {
+                return None;
+            }
+            while rows.get(cursor).is_some_and(|r| r.paragraph == p) {
+                cursor += 1;
+            }
+        }
+        let lines = rows.get(start..cursor)?;
         let mut baselines = vec![];
         let mut max_width = 0f32;
         let mut y = 0.;
         let mut depth = 0.;
-        // A TikZ node uses one alignment box. Local size changes in
-        // braces affect the glyph metrics but not the interline pitch.
+        // The node's font sets the alignment box's normal baseline
+        // distance. Explicit size changes within one line do not.
+        let first = node.lines.first()?.0;
+        let size = if node.lines.iter().all(|&(s, _)| s == first) {
+            first
+        } else {
+            10
+        };
+        let (_, pitch) = super::imported::dimensions(size, js.em, js.leading);
         for (i, r) in lines.iter().enumerate() {
-            if r.paragraph != node.first + i {
-                return None;
-            }
+            let line = r.paragraph - node.first;
+            let extra = if i > 0 && lines[i - 1].paragraph != r.paragraph {
+                node.lines[line].1
+            } else {
+                0.
+            };
             let rise = r.up as f32 * 0.001;
-            let step = if depth + rise > js.leading {
+            let step = if depth + rise > pitch {
                 depth + rise + PT
             } else {
-                js.leading
+                pitch
             };
             y += if i == 0 {
                 rise
             } else {
-                (step + node.lines[i].1).max(depth + rise)
+                (step + extra).max(depth + rise)
             };
             depth = r.down as f32 * 0.001;
             max_width = max_width.max(length(r));
             baselines.push(y);
         }
         let height = y + depth;
+        // TikZ resolves the default inner sep against the surrounding
+        // em. A size declaration inside the label changes only its ink.
         let pad = node.pad.unwrap_or(js.em / 3.);
         let pad_y = match node.pos {
             Position::Matrix(_, _, _, h) => h,
             _ => pad,
         };
         let half = [
-            (0.5 * max_width + pad).max(node.min[0] * 0.5),
+            (0.5 * max_width.max(node.wrap.unwrap_or(0.)) + pad).max(node.min[0] * 0.5),
             (height * 0.5 + pad_y).max(node.min[1] * 0.5),
         ];
         for v in &mut baselines {
@@ -732,7 +911,7 @@ fn draw(
                     .get(index)?
                     .rect
                     .outer(plan.nodes[index].pen.width * 0.5);
-                let delta = add(add(base.half, half), [gap + d, gap + d]);
+                let delta = add(add(base.half, half), add(gap, [d, d]));
                 add(base.c, [dir[0] * delta[0], dir[1] * delta[1]])
             }
             Position::OnEdge(..) | Position::Along(..) | Position::Matrix(..) => [0.; 2],
@@ -784,13 +963,24 @@ fn draw(
                 include(rect.outer(pen.width * 0.5));
                 pen.panel(rect, &mut paths);
             }
-            Path::Trace(a, b, head, pattern, pen) => {
+            Path::Trace(_, _, head, pattern, pen) | Path::Join(_, _, _, _, head, pattern, pen) => {
+                let (a, b) = match *path {
+                    Path::Join(n, dir, p, reverse, ..) => {
+                        let node = items.get(n)?;
+                        let r = node.rect.outer(node.pad);
+                        let q = add(r.c, [r.half[0] * dir[0], r.half[1] * dir[1]]);
+                        if reverse { (p, q) } else { (q, p) }
+                    }
+                    Path::Trace(a, b, ..) => (a, b),
+                    _ => unreachable!(),
+                };
                 let end = latex_tip(&mut paths, a, b, head, pen);
                 let mut path = pen.path(vec![a, end], false);
                 path.dash = match pattern {
                     1 => Some([3. * PT, 3. * PT]),
                     2 => Some([3. * PT, 2. * PT]),
                     3 => Some([3. * PT, 6. * PT]),
+                    4 => Some([pen.width.max(0.2), PT]),
                     _ => None,
                 };
                 paths.push(path);
@@ -801,6 +991,29 @@ fn draw(
                 if arrow {
                     tip(&mut paths, b, a, pen);
                 }
+            }
+            Path::Plot(ref samples, split, smooth, closed, pen) => {
+                let mut points = Vec::new();
+                let (a, b) = samples.split_at(split);
+                plot(&mut points, a, smooth);
+                plot(&mut points, b, smooth);
+                paths.push(pen.path(points, closed));
+            }
+            Path::Cubic(a, u, v, b, head, pen) => {
+                let end = latex_tip(&mut paths, v, b, head, pen);
+                let mut points = vec![a];
+                bezier(&mut points, a, u, v, end);
+                paths.push(pen.path(points, false));
+            }
+            Path::Oval(c, [rx, ry], pen) => {
+                let n = ((rx.max(ry) * 100.).sqrt().ceil() as usize).clamp(32, 512);
+                let points = (0..n)
+                    .map(|i| {
+                        let [x, y] = angle(std::f32::consts::TAU * i as f32 / n as f32);
+                        add(c, [x * rx, y * ry])
+                    })
+                    .collect();
+                paths.push(pen.path(points, true));
             }
             Path::Circle(c, radius, pen) => {
                 let steps = ((radius * 100.).sqrt().ceil() as usize).clamp(24, 256);
@@ -842,7 +1055,7 @@ fn draw(
     for (item, node) in items.iter().zip(&plan.nodes) {
         if !matches!(node.pos, Position::OnEdge(..) | Position::Along(..)) {
             let start = paths.len();
-            node.pen.panel(item.rect, &mut paths);
+            node.panel(item.rect, &mut paths);
             let theta = node.pos.rotation();
             if theta != 0. {
                 for path in &mut paths[start..] {
@@ -904,7 +1117,7 @@ fn draw(
                     }
                     item.rect.c = pos;
                     include(item.rect.outer(item.pad));
-                    spec.pen.panel(item.rect, &mut paths);
+                    spec.panel(item.rect, &mut paths);
                 }
             }
         }
@@ -915,9 +1128,14 @@ fn draw(
                 if let Position::OnEdge(k, sign) = spec.pos
                     && index == k
                 {
-                    item.rect.c = add(mid, [0., sign * (item.rect.half[1] + item.pad)]);
+                    let sep = if item.pad > 0. {
+                        item.pad
+                    } else {
+                        pen.width * 0.5
+                    };
+                    item.rect.c = add(mid, [0., sign * (item.rect.half[1] + sep)]);
                     include(item.rect.outer(item.pad));
-                    spec.pen.panel(item.rect, &mut paths);
+                    spec.panel(item.rect, &mut paths);
                 }
             }
         }
@@ -931,8 +1149,15 @@ fn draw(
         bounds?
     };
     let declared = matches!(plan.paths.first(), Some(Path::Canvas(_)));
-    if (!declared && 2. * bounds.half[0] > width + 0.2) || 2. * bounds.half[1] > js.height {
-        return None;
+    // The same transform must be used for live text, formula objects,
+    // hit boxes and strokes. Returning here on overflow left the reader
+    // with a series of disconnected paragraphs and no drawing.
+    let mut fit = 1_f32;
+    if !declared && 2. * bounds.half[0] > width + 0.2 {
+        fit = width / (2. * bounds.half[0]);
+    }
+    if 2. * bounds.half[1] * fit > js.height {
+        fit = js.height / (2. * bounds.half[1]);
     }
     // All labels on the same diagram share a page and reserve a single
     // block in the vertical list. The first baseline is the reference.
@@ -941,29 +1166,37 @@ fn draw(
     // An overfull fixed frame can extend beyond a narrow column. Keep
     // its paths and labels together instead of silently dropping the paths.
     let dx = if declared {
-        (width * 0.5 - bounds.c[0]).max(0.)
+        (width * 0.5 - bounds.c[0] * fit).max(0.)
     } else {
-        width * 0.5 - bounds.c[0]
+        width * 0.5 - bounds.c[0] * fit
     };
-    let up = ((origin - bounds.low()[1]) * 1000.).round() as u64;
-    let down = ((bounds.high()[1] - origin) * 1000.).round() as u64;
+    let up = ((origin - bounds.low()[1]) * fit * 1000.).round() as u64;
+    let down = ((bounds.high()[1] - origin) * fit * 1000.).round() as u64;
     for path in &mut paths {
         for pt in &mut path.points {
-            *pt = add(*pt, [dx, -origin]);
+            *pt = add(mul(*pt, fit), [dx, -origin * fit]);
+        }
+        path.width *= fit;
+        if let Some(dash) = &mut path.dash {
+            *dash = mul(*dash, fit);
         }
     }
+    let mut cursor = 0;
     for (item, node) in items.iter().zip(&plan.nodes) {
-        for (i, baseline) in item.baselines.iter().enumerate() {
-            let row = &mut rows[node.first - plan.start + i];
-            row.inset = (dx + item.rect.c[0] - 0.5 * length(row)) / scale;
-            let offset = ((item.rect.c[1] + baseline - origin) * 1000.).round() as i64;
-            let continuation = row.paragraph != plan.start;
+        for baseline in &item.baselines {
+            let row = &mut rows[cursor];
+            cursor += 1;
+            row.inset = (dx + (item.rect.c[0] - 0.5 * length(row)) * fit) / scale;
+            let offset = ((item.rect.c[1] + baseline - origin) * fit * 1000.).round() as i64;
+            let continuation = cursor != 1;
             let mut cell = Placement::graph(continuation, offset);
             let theta = node.pos.rotation();
             if theta != 0. {
-                cell.turn = Some((0.5 * length(row), -*baseline, theta));
+                cell.turn = Some((0.5 * length(row) * fit, -*baseline * fit, theta));
             }
-            cell.label = Some((row.up, row.down));
+            cell.diagram_scale = Some(fit);
+            let scaled = |n: u64| (n as f64 * f64::from(fit)).round() as u64;
+            cell.label = Some((scaled(row.up), scaled(row.down)));
             row.up = up;
             row.down = down;
             row.table = Some(Box::new(cell));
@@ -977,7 +1210,7 @@ fn draw(
 }
 
 pub(in super::super) fn prepare(
-    js: &PageStyle,
+    js: &PanelMetrics,
     ps: &[Paragraph],
     rows: &mut [Row],
     shaped: &[Shaped],

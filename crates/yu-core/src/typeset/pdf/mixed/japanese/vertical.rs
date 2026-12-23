@@ -63,6 +63,17 @@ impl PageStyle {
     pub(super) fn top_line(&self, r: &Row, ps: &[Paragraph], end: &Row) -> u64 {
         let p = &ps[r.paragraph];
         let em = self.em;
+        if p.composition.cover && p.composition.role == Body {
+            let pitch = p
+                .line_pitch
+                .map_or(mp(self.leading), |n| u64::from(n.get()));
+            let leading = mp(self.leading);
+            let skip = mp(self.top_skip).saturating_add_signed(i64::from(p.composition.gap));
+            return skip
+                .saturating_sub(leading)
+                .saturating_add(pitch.max(r.up + mp(PT)))
+                .max(r.up);
+        }
         if p.composition.role == LongCaption {
             return r.up;
         }
@@ -903,6 +914,34 @@ impl PageStyle {
                     return Err(typeset::Error::NoPagination.into());
                 }
                 let need = used(last).saturating_sub(capacity);
+                let mut first_fill = 0;
+                let fills = (start..last)
+                    .filter(|&i| {
+                        ps[rows[i].paragraph].composition.fill_before
+                            && (i == start || rows[i].paragraph != rows[i - 1].paragraph)
+                    })
+                    .count();
+                if fills > 0 {
+                    let end = &rows[last - 1];
+                    let occupied = first
+                        + (end.baseline - a.baseline)
+                        + end.down
+                        + ps[end.paragraph].composition.bottom_gap
+                        + (end.extra - super::super::cuts::prefix(rows, start));
+                    let rest = capacity.saturating_sub(occupied);
+                    let mut n = 0u64;
+                    if ps[rows[start].paragraph].composition.fill_before {
+                        first_fill = rest / fills as u64;
+                    }
+                    let mut prior = None;
+                    for r in &mut rows[start..last] {
+                        if prior != Some(r.paragraph) && ps[r.paragraph].composition.fill_before {
+                            n += 1;
+                        }
+                        prior = Some(r.paragraph);
+                        r.baseline += rest * n / fills as u64;
+                    }
+                }
                 if need > 0 {
                     let elastic = spare[..last - start].iter().sum::<u64>();
                     if need > elastic {
@@ -915,7 +954,7 @@ impl PageStyle {
                             (u128::from(need) * u128::from(sum) / u128::from(elastic)) as u64;
                     }
                 }
-                rows[start].up = first;
+                rows[start].up = first + first_fill;
                 lines.push(Region {
                     end: last,
                     top: 0,

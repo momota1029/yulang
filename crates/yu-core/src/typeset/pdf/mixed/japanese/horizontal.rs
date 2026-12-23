@@ -893,13 +893,19 @@ pub(in super::super) fn fit_objects<'a, 'b>(
     ps: &[Paragraph],
     shapers: &[Shaper<'_, '_>],
     geometry: impl Fn(usize) -> &'a Geometry<'b>,
+    all_objects: bool,
 ) -> Result<Option<Vec<Paragraph>>, Error>
 where
     'b: 'a,
 {
     let mut fitted: Option<Vec<Paragraph>> = None;
     for (i, p) in ps.iter().enumerate() {
-        if p.slide.is_some() {
+        if p.slide.is_some()
+            || (!all_objects
+                && !p.display_math
+                && p.composition.cell.is_none()
+                && p.composition.label.is_none())
+        {
             continue;
         }
         let g = geometry(i);

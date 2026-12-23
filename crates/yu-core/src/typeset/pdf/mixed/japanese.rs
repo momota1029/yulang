@@ -19,6 +19,43 @@ pub(super) mod table;
 mod vertical;
 pub use settings::PageStyle;
 
+// Vector diagrams and tables have their own geometry. A manuscript can
+// use either without selecting Japanese fonts, line breaks or folios.
+pub(super) struct PanelMetrics {
+    width: f32,
+    height: f32,
+    leading: f32,
+    em: f32,
+    columns: bool,
+    gutter: f32,
+}
+
+impl PanelMetrics {
+    pub(super) fn for_book(book: &Book, paragraphs: &[Paragraph]) -> Option<Self> {
+        if let Some(js) = &book.composition {
+            return Some(Self {
+                width: js.width,
+                height: js.height,
+                leading: js.leading,
+                em: js.em,
+                columns: js.columns,
+                gutter: js.gutter,
+            });
+        }
+        paragraphs
+            .iter()
+            .any(|p| p.composition.cell.is_some() || p.composition.label.is_some())
+            .then(|| Self {
+                width: book.width() as f32,
+                height: book.height() as f32,
+                leading: book.settings.leading,
+                em: book.settings.size,
+                columns: book.columns.is_some(),
+                gutter: book.columns.map_or(0., |c| c.gutter),
+            })
+    }
+}
+
 // The document writer reads the same bounded numeric format as the PDF
 // compositor. No input field is interpreted as a TeX command.
 pub mod imported {
@@ -147,6 +184,10 @@ pub struct BlockStyle {
     bare_rule: bool,
     first_unit: bool,
     gap: i32,
+    cover: bool,
+    cover_center: bool,
+    fill_before: bool,
+    bottom_gap: u64,
     page_style: Option<LocalStyle>,
     pub(super) side: Option<f32>,
     pub(super) left_only: bool,
@@ -169,6 +210,16 @@ pub(super) struct InlineSpace {
 }
 
 impl Paragraph {
+    /// Set the side and the optional Roman text face for an article tag.
+    /// Math uses its own font regardless of this choice.
+    pub fn article_tag(&mut self, left: bool, roman: Option<(usize, f32)>) {
+        self.left_label = left;
+        if let Some((face, size)) = roman {
+            self.composition.tag = Some((face, size, [0; 3]));
+            self.composition.tag_zw = 1.;
+        }
+    }
+
     /// Inline pieces use the same drawing leaves as the original formula.
     /// Keep the normal box when the engine does not supply a complete split.
     pub fn breakable_inline(
@@ -214,12 +265,26 @@ impl Paragraph {
 }
 
 impl BlockStyle {
+    pub(super) fn starts_page(&self) -> bool {
+        self.new_page
+    }
+    pub(super) fn hide_furniture(&self) -> bool {
+        self.page_style == Some(LocalStyle::Empty)
+    }
+    pub(super) fn plain_skip(&self, usual: u64) -> u64 {
+        if self.enabled {
+            usual
+        } else {
+            usual.saturating_add_signed(i64::from(self.gap))
+        }
+    }
     pub(super) fn separator(&self, start: usize) -> bool {
         !self.number.is_empty() && self.number.len() == start
     }
     pub(super) fn column_width(&self) -> Option<f32> {
         self.cell
             .and_then(table::Cell::width)
+            .or_else(|| self.label.as_ref().and_then(|n| n.wrap))
             .or(self.label_width)
             .or_else(|| self.pane_width())
     }
@@ -239,6 +304,7 @@ pub struct Layout {
     style: Option<PageStyle>,
     table: Option<table::Builder>,
     graph: Option<graph::Builder>,
+    cover_start: Option<(usize, bool)>,
     pairs: Vec<parallel::Pair>,
     groups: Vec<(usize, bool, bool)>,
     blocks: BTreeMap<usize, BlockStyle>,
@@ -255,6 +321,19 @@ impl Layout {
     pub fn active(&self) -> bool {
         self.style.is_some()
     }
+    pub fn record_tabular(
+        &mut self,
+        index: usize,
+        book: &Book,
+        spec: &str,
+    ) -> Result<(), &'static str> {
+        let width = book.columns.filter(|c| index >= c.start).map_or_else(
+            || book.width(),
+            |c| (book.width() - f64::from(c.gutter)) / 2.,
+        );
+        self.record(index, &format!("table measured {width} {PT} {spec}"))
+    }
+
     pub fn record(&mut self, index: usize, data: &str) -> Result<(), &'static str> {
         if let Some(s) = data.strip_prefix("js-v1 ") {
             if index != 0 || self.active() {
@@ -263,11 +342,65 @@ impl Layout {
             self.style = Some(PageStyle::read(s)?);
             return Ok(());
         }
-        if !self.active() {
+        let (name, text) = data.split_once(' ').unwrap_or((data, ""));
+        // A plain article shares these controls, without activating the
+        // Japanese line breaker, font substitutions or page dimensions.
+        if !self.active()
+            && !matches!(
+                name,
+                "gap"
+                    | "thispage"
+                    | "next"
+                    | "clear"
+                    | "center"
+                    | "noindent"
+                    | "graph"
+                    | "node"
+                    | "endgraph"
+                    | "table"
+                    | "row"
+                    | "cell"
+                    | "endtable"
+            )
+        {
             return Ok(());
         }
-        let (name, text) = data.split_once(' ').unwrap_or((data, ""));
+        let index = if !self.active() && name == "thispage" {
+            index.saturating_sub(1)
+        } else {
+            index
+        };
         match name {
+            "begin-cover" => {
+                if self.cover_start.is_some() || !matches!(text, "left" | "center") {
+                    return Err("invalid title page");
+                }
+                self.cover_start = Some((index, text == "center"));
+                return Ok(());
+            }
+            "end-cover" => {
+                let (start, center) = self.cover_start.take().ok_or("unmatched title page")?;
+                if start < index {
+                    let gap = self
+                        .blocks
+                        .get_mut(&index)
+                        .map_or(0, |b| std::mem::take(&mut b.gap));
+                    self.blocks.entry(index - 1).or_default().bottom_gap = gap.max(0) as u64;
+                    for k in start..index {
+                        let b = self.blocks.entry(k).or_default();
+                        b.cover = true;
+                        if center && b.role == Role::Body {
+                            b.noindent = true;
+                            b.cover_center = true;
+                        }
+                    }
+                }
+                return Ok(());
+            }
+            "vfill" => {
+                self.blocks.entry(index).or_default().fill_before = true;
+                return Ok(());
+            }
             "end-size" => {
                 if let Some(prev) = index.checked_sub(1) {
                     let size = text
@@ -614,9 +747,40 @@ impl Layout {
         lookup: impl Fn(&str) -> Option<usize>,
     ) -> Result<(), String> {
         let Some(mut js) = self.style.take() else {
+            for (at, mut style) in self.blocks {
+                if let Some(p) = paragraphs.get_mut(at) {
+                    if style.role == Role::Center {
+                        p.block.align = Alignment::Center;
+                        p.block.indent = 0;
+                    }
+                    if style.noindent {
+                        p.block.indent = 0;
+                    }
+                    if style.label.is_some() {
+                        p.block.indent = 0;
+                        p.block.align = Alignment::Left;
+                    }
+                    if let Some(cell) = style.cell {
+                        cell.apply(p, &mut style);
+                        let normal = book.as_ref().map_or(10., |b| b.settings.size);
+                        for r in &mut p.runs {
+                            let size = r.size.unwrap_or(normal);
+                            let size = if (size - normal).abs() < 0.05 {
+                                f32::from(style.size) * PT
+                            } else {
+                                size
+                            };
+                            r.size = Some(size * cell.scale());
+                        }
+                        let pitch = (f32::from(style.size) + 2.) * PT * cell.scale();
+                        p.line_pitch = NonZeroU32::new((pitch * 1000.).round() as u32);
+                    }
+                    p.composition = style;
+                }
+            }
             return Ok(());
         };
-        if !self.open_lines.is_empty() || !self.pairs.is_empty() {
+        if !self.open_lines.is_empty() || !self.pairs.is_empty() || self.cover_start.is_some() {
             return Err("unclosed layout span".into());
         }
         js.roman = roman;
@@ -862,6 +1026,24 @@ impl Layout {
                     Role::Title | Role::Subtitle | Role::Author | Role::Date | Role::Headline
                 ) {
                     p.block.align = Alignment::Left;
+                }
+            }
+            if b.cover && b.role == Role::Body {
+                if b.cover_center {
+                    // A centred cover uses ragged edges. Avoid inserting
+                    // discretionary hyphens to fill the entire measure.
+                    p.english = None;
+                    p.block.align = Alignment::Center;
+                    b.indent = None;
+                    p.block.indent = 0;
+                }
+                if let Some(size) = p
+                    .runs
+                    .first()
+                    .and_then(|run| run.size)
+                    .filter(|n| *n >= 5. && *n <= 48.)
+                {
+                    b.end_size = Some(size as u8);
                 }
             }
             p.composition = b;
@@ -1260,6 +1442,12 @@ impl PageStyle {
                                 }
                             }
                             _ if ratio < 0.8 => 6,
+                            _ if bold
+                                && design >= 11.5
+                                && (p.composition.cover || role == Node) =>
+                            {
+                                15
+                            }
                             _ if bold => 3,
                             _ if ratio < 0.9 => 4,
                             _ if self.xe > 0 && pt >= 9.5 && pt < 11.5 => 2,

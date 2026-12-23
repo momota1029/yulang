@@ -94,20 +94,19 @@ pub(super) fn render(
                     point(p)
                 )
             }
-            Position::Relative(k, [dx, dy], gap) => {
+            Position::Relative(k, [dx, dy], [gx, gy]) => {
                 if matches!(nodes[k].pos, Position::Along(..) | Position::OnEdge(..)) {
                     return Err("relative node depends on an edge label".into());
                 }
-                let dir = if dx > 0. {
-                    "right"
-                } else if dx < 0. {
-                    "left"
-                } else if dy > 0. {
-                    "below"
+                let x = if dx > 0. { "right" } else { "left" };
+                let y = if dy > 0. { "below" } else { "above" };
+                if dx == 0. {
+                    format!("[{y}={gy:.4}bp of yn{k}]")
+                } else if dy == 0. {
+                    format!("[{x}={gx:.4}bp of yn{k}]")
                 } else {
-                    "above"
-                };
-                format!("[{dir}={gap:.4}bp of yn{k}]")
+                    format!("[{y} {x}={gy:.4}bp and {gx:.4}bp of yn{k}]")
+                }
             }
             Position::Matrix(..) | Position::Along(..) | Position::OnEdge(..) => continue,
         };
@@ -151,6 +150,12 @@ fn pen(style: Pen) -> String {
 
 fn style(node: &Node) -> String {
     let mut style = pen(node.pen);
+    if node.dashed {
+        style.push_str(",dashed");
+    }
+    if let Some(w) = node.wrap {
+        write!(style, ",text width={w:.4}bp").unwrap();
+    }
     write!(
         style,
         ",align=center,minimum width={:.4}bp,minimum height={:.4}bp",
@@ -195,6 +200,40 @@ fn shape(out: &mut String, path: &Path) {
                 point(b)
             )
         }
+        Path::Oval(c, [x, y], p) => writeln!(
+            out,
+            r"\path[{}] {} ellipse[x radius={x:.4}bp,y radius={y:.4}bp];",
+            pen(p),
+            point(c)
+        ),
+        Path::Plot(ref samples, split, smooth, closed, p) => {
+            let points =
+                |pts: &[Point]| pts.iter().copied().map(point).collect::<Vec<_>>().join(" ");
+            let style = if smooth { "[smooth]" } else { "" };
+            let plot = |pts: &[Point]| format!("plot{style} coordinates {{{}}}", points(pts));
+            let (a, b) = samples.split_at(split);
+            let first = if a.is_empty() {
+                String::new()
+            } else {
+                format!("{} -- ", plot(a))
+            };
+            let end = if closed { " -- cycle" } else { "" };
+            writeln!(out, r"\path[{}] {first}{}{end};", pen(p), plot(b))
+        }
+        Path::Cubic(a, u, v, b, head, p) => {
+            let mut opts = pen(p);
+            if head > 0. {
+                write!(opts, ",-{{Latex[length={head:.4}bp]}}").unwrap();
+            }
+            writeln!(
+                out,
+                r"\path[{opts}] {} .. controls {} and {} .. {};",
+                point(a),
+                point(u),
+                point(v),
+                point(b)
+            )
+        }
         Path::Circle(c, r, p) => writeln!(
             out,
             r"\path[{}] {} circle[radius={r:.4}bp];",
@@ -223,6 +262,7 @@ fn shape(out: &mut String, path: &Path) {
                 1 => ",dashed",
                 2 => ",densely dashed",
                 3 => ",loosely dashed",
+                4 => ",densely dotted",
                 _ => "",
             });
             writeln!(out, r"\path[{options}] {} -- {};", point(a), point(b))
@@ -234,7 +274,7 @@ fn shape(out: &mut String, path: &Path) {
             point(a),
             point(b)
         ),
-        Path::Arrow(..) | Path::Edge(..) => return,
+        Path::Arrow(..) | Path::Edge(..) | Path::Join(..) => return,
     };
     result.unwrap();
 }
@@ -290,6 +330,38 @@ fn edge(
     text: &[String],
     em: f32,
 ) -> Result<(), String> {
+    if let Path::Join(n, [x, y], p, reverse, head, dash, stroke) = *path {
+        let mut options = pen(stroke);
+        if head > 0. {
+            write!(options, ",-{{Latex[length={head:.4}bp]}}").unwrap();
+        }
+        options.push_str(match dash {
+            1 => ",dashed",
+            2 => ",densely dashed",
+            3 => ",loosely dashed",
+            4 => ",densely dotted",
+            _ => "",
+        });
+        let compass = match (x as i8, y as i8) {
+            (-1, -1) => "north west",
+            (0, -1) => "north",
+            (1, -1) => "north east",
+            (-1, 0) => "west",
+            (1, 0) => "east",
+            (-1, 1) => "south west",
+            (0, 1) => "south",
+            (1, 1) => "south east",
+            _ => "center",
+        };
+        let q = format!("(yn{n}.{compass})");
+        let (a, b) = if reverse {
+            (point(p), q)
+        } else {
+            (q, point(p))
+        };
+        writeln!(out, r"\path[{options}] {a} -- {b};").unwrap();
+        return Ok(());
+    }
     let (a, b, flags, bend, stroke, tip, shift, [mut dx, mut dy]) = match *path {
         Path::Edge(a, b, f, t, p, tip) => (a, b, f, t, p, tip, 0., [0., 0.]),
         Path::Arrow(a, b, f, t, shift, delta, p) => {
@@ -323,6 +395,11 @@ fn edge(
     } else {
         pen(stroke)
     };
+    if flags & 16 != 0 {
+        options.push_str(
+            ",decorate,decoration={snake,amplitude=0.6mm,segment length=3mm,post length=2mm}",
+        );
+    }
     if flags & 4 != 0 {
         options.push_str(",dashed");
     }
@@ -391,8 +468,10 @@ fn edge(
             Position::OnEdge(n, s) if n == i => {
                 if s < 0. {
                     "above"
-                } else {
+                } else if s > 0. {
                     "below"
+                } else {
+                    "anchor=center"
                 }
             }
             _ => continue,

@@ -199,6 +199,10 @@ pub(super) fn layout_marker(
     match name {
         "next" => out.push_str("\n\\newpage\n"),
         "clear" => out.push_str("\n\\clearpage\n"),
+        "begin-cover center" => out.push_str("\n\\begingroup\\centering\n"),
+        "begin-cover left" => out.push_str("\n\\begingroup\n"),
+        "end-cover" => out.push_str("\n\\par\\endgroup\n"),
+        "vfill" => out.push_str("\n\\par\\vfill\n"),
         "frontmatter" | "mainmatter" | "backmatter" if page.class == Class::Book => {
             writeln!(out, "\n\\{name}").unwrap();
         }

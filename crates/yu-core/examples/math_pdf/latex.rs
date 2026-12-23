@@ -1131,7 +1131,7 @@ impl Paper {
         }
         if document.contains("\\begin{tikzpicture}[x=1bp,y=-1bp]") {
             out.push_str(
-                "\\usetikzlibrary{arrows.meta,decorations.pathreplacing,matrix,positioning}\n",
+                "\\usetikzlibrary{arrows.meta,decorations.pathreplacing,decorations.pathmorphing,matrix,positioning}\n",
             );
         }
         if document.contains("\\captionof{") {

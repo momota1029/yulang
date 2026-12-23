@@ -36,11 +36,16 @@ pub(super) fn place(
     }
     for i in 1..body {
         let first = &mut rows[ranges[i].start];
-        first.locked = paragraphs[i - 1].keep_next
-            || (first.locked && first.table.as_ref().is_some_and(|t| t.long));
+        first.locked = (paragraphs[i - 1].keep_next && !paragraphs[i].composition.starts_page())
+            || (first.locked
+                && first
+                    .table
+                    .as_ref()
+                    .is_some_and(|t| t.long || book.composition.is_none()));
     }
     let n = ranges[body - 1].end;
     let mut attached = vec![Vec::new(); if n == rows.len() { 0 } else { n }];
+    let mut previous_credit_depth = 0;
     for i in body..paragraphs.len() {
         let (parent, byte) = paragraphs[i].bottom_at.ok_or(Error::Geometry)?;
         if parent >= body {
@@ -62,8 +67,17 @@ pub(super) fn place(
         chain(part, height, leading, gap)?;
         let first = &part[0];
         let last = part.last().ok_or(Error::Geometry)?;
-        let space = first.before.max(u64::from(gap));
-        let extent = space + first.up + last.baseline + last.down;
+        let mut space = first.before.max(u64::from(gap));
+        let mut depth = last.down;
+        if let Some(initial) = paragraphs[i].article_note {
+            // 7pt before the rule, 11pt below it, then one footnote
+            // baseline per credit. A tall formula still clears its neighbour.
+            let skip = if initial { 18_330u64 } else { 9_963 };
+            space = space.max(skip.saturating_sub(previous_credit_depth + first.up));
+            depth = depth.max(1_550);
+            previous_credit_depth = depth;
+        }
+        let extent = space + first.up + last.baseline + depth;
         let shift = prior + space + first.up;
         rows[r].extra = rows[r].extra.checked_add(extent).ok_or(Error::Overflow)?;
         attached[r].push((i, shift));
@@ -79,7 +93,17 @@ pub(super) fn place(
             super::columns::plan(&mut rows[..n], metrics, front, space)?
         }
     } else {
-        let layout = pages(&mut rows[..n], lengths, height, leading, gap, book.style)?;
+        let starts: Vec<_> = paragraphs[..body]
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|(_, p)| p.composition.starts_page())
+            .map(|(i, _)| ranges[i].start)
+            .collect();
+        if book.style == PageStyle::AmsArticle {
+            display_skips(paragraphs, shaped, ranges, &mut rows[..n], body, leading);
+        }
+        let layout = with_starts(&mut rows[..n], lengths, metrics, book.style, &starts)?;
         let mut end = 0;
         layout
             .lines
@@ -123,7 +147,7 @@ pub(super) fn place(
             .checked_add(u32::try_from(b - a).map_err(|_| Error::Overflow)?)
             .ok_or(Error::Overflow)?;
         let base = rows[a].baseline;
-        let y = region.top + rows[a].up;
+        let mut y = region.top + top_skip(&rows[a], book.style, leading);
         if let Some(h) = rows[a].table.as_ref().and_then(|t| t.repeat) {
             // top_line reserved this height when choosing the page break.
             // Duplicate the placed header rows, reusing their shaped text
@@ -139,7 +163,11 @@ pub(super) fn place(
                 out.push(copy);
                 *count = count.checked_add(1).ok_or(Error::Overflow)?;
             }
-            rows[a].up = rows[a].up.checked_sub(h.height).ok_or(Error::Geometry)?;
+            if book.composition.is_some() {
+                rows[a].up = rows[a].up.checked_sub(h.height).ok_or(Error::Geometry)?;
+            } else {
+                y = y.checked_add(h.height).ok_or(Error::Overflow)?;
+            }
         }
         for row in &mut rows[a..b] {
             row.baseline = y + (row.baseline - base);
@@ -188,6 +216,51 @@ pub(super) fn place(
     Ok(counts)
 }
 
+fn top_skip(row: &Row, style: PageStyle, leading: NonZeroU32) -> u64 {
+    if style == PageStyle::AmsArticle {
+        row.up.max(7 * u64::from(leading.get()) / 10)
+    } else {
+        row.up
+    }
+}
+
+// amsart's medium skip is half the big skip (.7 baselines). TeX
+// permits a short skip when the preceding line plus two quads ends
+// before the formula starts. The inter-row jot of an alignment has
+// already been included by the math layout.
+fn display_skips(
+    paragraphs: &[Paragraph],
+    shaped: &[Shaped],
+    ranges: &[Range<usize>],
+    rows: &mut [Row],
+    body: usize,
+    leading: NonZeroU32,
+) {
+    let medium = u64::from(leading.get()) * 7 / 20;
+    for i in 0..body {
+        if !paragraphs[i].display_math {
+            continue;
+        }
+        let start = ranges[i].start;
+        let after_display = i > 0 && paragraphs[i - 1].display_math;
+        let aligned =
+            i + 1 < body && paragraphs[i + 1].display_math && rows[ranges[i + 1].start].before > 0;
+        let short = !aligned
+            && i > 0
+            && !after_display
+            && !paragraphs[i - 1].keep_next
+            && rows[start - 1].table.is_none()
+            && shaped[i - 1].edges[1] + 2. <= shaped[i].edges[0];
+        if !short && !(after_display && rows[start].before > 0) {
+            rows[start].before = rows[start].before.max(medium);
+        }
+        if i + 1 < body && !paragraphs[i + 1].display_math {
+            let after = &mut rows[ranges[i + 1].start];
+            after.before = after.before.max(if short { medium / 2 } else { medium });
+        }
+    }
+}
+
 pub(super) fn prefix(rows: &[Row], i: usize) -> u64 {
     if i == 0 { 0 } else { rows[i - 1].extra }
 }
@@ -204,6 +277,24 @@ pub(super) fn chain(
             return Err(typeset::Error::NoPagination.into());
         }
         if let Some(prev) = previous {
+            if let Some(cell) = row.table.as_ref() {
+                if cell.continuation {
+                    // The first cell carries the ascent and depth of the
+                    // whole row. Position labels relative to its baseline.
+                    row.baseline = prev.baseline;
+                    previous = Some(row);
+                    continue;
+                }
+                if !cell.first && cell.paths.is_none() {
+                    row.baseline = prev
+                        .baseline
+                        .checked_add(prev.down)
+                        .and_then(|v| v.checked_add(row.up))
+                        .ok_or(Error::Overflow)?;
+                    previous = Some(row);
+                    continue;
+                }
+            }
             let step = u64::from(row.pitch.unwrap_or(leading).get())
                 .max(prev.down + u64::from(gap) + row.up);
             row.baseline = prev
@@ -217,6 +308,7 @@ pub(super) fn chain(
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn pages(
     rows: &mut [Row],
     lengths: &[NonZeroU32],
@@ -225,6 +317,33 @@ pub(super) fn pages(
     gap: u32,
     style: PageStyle,
 ) -> Result<pagination::Layout, Error> {
+    with_starts(
+        rows,
+        lengths,
+        Metrics {
+            height,
+            leading,
+            gap,
+        },
+        style,
+        &[],
+    )
+}
+
+// A manual break is a boundary between two paragraphs. Retain one global
+// prefix sum for footnotes and one set of row offsets for PDF destinations.
+fn with_starts(
+    rows: &mut [Row],
+    lengths: &[NonZeroU32],
+    metrics: Metrics,
+    style: PageStyle,
+    starts: &[usize],
+) -> Result<pagination::Layout, Error> {
+    let Metrics {
+        height,
+        leading,
+        gap,
+    } = metrics;
     chain(rows, height, leading, gap)?;
     let mut total = 0u64;
     for row in rows.iter_mut() {
@@ -239,16 +358,70 @@ pub(super) fn pages(
         if a.locked || (j < rows.len() && rows[j].locked) {
             return u64::MAX;
         }
-        let used = a.up + (b.baseline - a.baseline) + b.down + (b.extra - prefix(rows, i));
+        let next = starts.get(starts.partition_point(|&k| k <= i)).copied();
+        if next.is_some_and(|k| k < j) {
+            return u64::MAX;
+        }
+        let repeat = a
+            .table
+            .as_ref()
+            .and_then(|cell| cell.repeat)
+            .map_or(0, |h| h.height);
+        let used = top_skip(a, style, leading)
+            + (b.baseline - a.baseline)
+            + b.down
+            + (b.extra - prefix(rows, i))
+            + repeat;
         // An AMS article ends with infinitely stretchable vertical space.
         // This absorbs the last page's slack only after the actual text
         // and its footnotes have been measured. Never hide an overflow.
-        if style == PageStyle::AmsArticle && j == rows.len() {
+        if next == Some(j) || style == PageStyle::AmsArticle && j == rows.len() {
             used.max(u64::from(height.get()))
         } else {
             used
         }
     };
+    if rows.iter().any(|r| r.table.is_some()) {
+        // Count a diagram or a table row only once. Otherwise an
+        // arbitrarily wide row could exceed the page's line limit even
+        // though its height fits. Preserve all prose widow/orphan rules.
+        let mut boundaries = Vec::new();
+        let mut groups = Vec::new();
+        let mut previous = None;
+        let mut first = 0;
+        let mut limit = 1;
+        for (at, row) in rows.iter().enumerate() {
+            if row.table.as_ref().is_some_and(|c| c.continuation) {
+                continue;
+            }
+            if previous != Some(row.paragraph) {
+                groups.push(NonZeroU32::MIN);
+            } else if let Some(n) = groups.last_mut() {
+                *n = n.checked_add(1).ok_or(Error::Overflow)?;
+            }
+            previous = Some(row.paragraph);
+            boundaries.push(at);
+            while row.baseline - rows[boundaries[first]].baseline > u64::from(height.get()) {
+                first += 1;
+            }
+            limit = limit.max(boundaries.len() - first);
+        }
+        boundaries.push(rows.len());
+        let limit = u32::try_from(limit).map_err(|_| Error::Overflow)?;
+        let mut layout = pagination::paginate_by(height, &groups, rows.len(), limit, |i, j| {
+            used(boundaries[i], boundaries[j])
+        })
+        .map_err(typeset::Error::Resource)?
+        .ok_or(typeset::Error::NoPagination)?;
+        let mut start = 0;
+        for count in &mut layout.lines {
+            let end = start + *count as usize;
+            *count =
+                u32::try_from(boundaries[end] - boundaries[start]).map_err(|_| Error::Overflow)?;
+            start = end;
+        }
+        return Ok(layout);
+    }
     let shortest = rows
         .iter()
         .filter_map(|row| row.pitch)

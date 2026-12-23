@@ -106,16 +106,22 @@ pub(super) fn render(
             preamble.push_str(&space(l + r));
         }
         if let Some(col) = columns.get(i) {
-            match col.align {
-                Alignment::Left => preamble.push('l'),
-                Alignment::Center => preamble.push('c'),
-                Alignment::Right => preamble.push('r'),
-                Alignment::Justify => write!(
-                    preamble,
-                    "p{{{:.4}bp}}",
-                    col.width.ok_or("missing column width")?
-                )
-                .unwrap(),
+            if let Some(width) = col.width {
+                // A modifier on p{...} changes alignment, not the column width.
+                preamble.push_str(match col.align {
+                    Alignment::Left => r">{\raggedright\arraybackslash}",
+                    Alignment::Center => r">{\centering\arraybackslash}",
+                    Alignment::Right => r">{\raggedleft\arraybackslash}",
+                    Alignment::Justify => "",
+                });
+                write!(preamble, "p{{{width:.4}bp}}").unwrap();
+            } else {
+                preamble.push(match col.align {
+                    Alignment::Left => 'l',
+                    Alignment::Center => 'c',
+                    Alignment::Right => 'r',
+                    Alignment::Justify => return Err("missing column width".into()),
+                });
             }
         }
     }
@@ -276,6 +282,13 @@ mod tests {
             assert!(!tex.contains(r"\captionof{"));
         }
         assert!(export(&input.replace("long-c\n", "long-v\n")).is_err());
+        let measured = input.replace(
+            "10 0 4000 8000 4000 l,r",
+            "measured 400 1 10 0 4 4 4 0.4 1 1 grid l:30%,r:80bp",
+        );
+        let tex = export(&measured).unwrap();
+        assert!(tex.contains(r">{\raggedright\arraybackslash}p{120.0000bp}"));
+        assert!(tex.contains(r">{\raggedleft\arraybackslash}p{80.0000bp}"));
         let article = concat!(
             "paper 1 layout\njs-v1 class=article unit=10 em=10 zw=9.25 left=40 top=50 ",
             "width=430 height=620 leading=16 indent=10\n|550 800\n",

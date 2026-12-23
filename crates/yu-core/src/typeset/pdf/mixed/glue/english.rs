@@ -41,6 +41,7 @@ pub(in super::super) struct EnglishLines {
     // One entry per possible line end, including the forced ones.
     ends: Vec<End>,
     justify: bool,
+    centered: bool,
     em: u64,
 }
 
@@ -201,6 +202,7 @@ impl EnglishLines {
         Ok(Self {
             ends,
             justify,
+            centered: p.article_ink && p.block.align == Alignment::Center,
             em: (base as u64).max(1),
         })
     }
