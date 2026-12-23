@@ -3,6 +3,7 @@
 use super::*;
 mod binary;
 mod choice;
+mod compact;
 mod ordered;
 mod packed;
 mod scans;
@@ -10,6 +11,9 @@ use binary::{binary, real_word};
 
 const WIDTH: usize = 128;
 type Column = [i64; WIDTH];
+
+// Row i of a truth table gives variable k the value of bit k of i.
+const VARIABLES: [u8; 3] = [0xaa, 0xcc, 0xf0];
 
 #[derive(Default)]
 pub(super) struct Workspace {
@@ -29,6 +33,9 @@ impl Workspace {
         mut acc: State,
         out: &mut Vec<i64>,
     ) -> Option<State> {
+        if code.mask().is_some() && compact::run(code, grid, env, out).is_some() {
+            return Some(acc);
+        }
         if let Some(result) = packed::run(code, grid, env, acc, out) {
             return Some(result);
         }

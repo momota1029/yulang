@@ -112,6 +112,13 @@ impl Engine {
             match input.kind {
                 inputs::Kind::Value(k) => words[k as usize] = Word::number(v)?,
                 inputs::Kind::Column(k) if item == Kind::Int => {
+                    // Prove the progression once for all aligned reads.
+                    if grid.columns.is_empty()
+                        && let Axis::Values(xs) = &grid.cols
+                        && let Some(first) = consecutive(xs)
+                    {
+                        grid.cols = Axis::Range(first);
+                    }
                     let (first, xs) = align(v, &grid.cols, len, &mut budget)?;
                     words[k as usize] = first;
                     grid.columns.push(xs);
@@ -188,6 +195,21 @@ impl Engine {
     }
 }
 
+// A selected list of positions can still be a contiguous slice.
+// The endpoint is only a cheap rejection. Compare every position,
+// including duplicates, before using it as an arithmetic range.
+fn consecutive(xs: &[i64]) -> Option<i64> {
+    let first = *xs.first()?;
+    if first.checked_add(i64::try_from(xs.len() - 1).ok()?)? != *xs.last()? {
+        return None;
+    }
+    let mismatch = xs
+        .iter()
+        .enumerate()
+        .fold(0, |bits, (i, &x)| bits | (first.wrapping_add(i as i64) ^ x));
+    (mismatch == 0).then_some(first)
+}
+
 fn align<'a>(
     column: &'a V,
     indices: &Axis,
@@ -228,4 +250,18 @@ fn align<'a>(
         }
     }
     Some((sample, Cow::Owned(data)))
+}
+
+#[test]
+fn matching_endpoints_do_not_imply_contiguous_indices() {
+    for first in [i64::MIN, -100, 0, i64::MAX - 520] {
+        let mut xs = (0..521).map(|i| first + i).collect::<Vec<_>>();
+        assert_eq!(consecutive(&xs), Some(first));
+        xs.swap(10, 499);
+        assert_eq!(consecutive(&xs), None);
+        xs[10] = xs[11];
+        assert_eq!(consecutive(&xs), None);
+    }
+    assert_eq!(consecutive(&[i64::MAX, i64::MIN]), None);
+    assert_eq!(consecutive(&[]), None);
 }

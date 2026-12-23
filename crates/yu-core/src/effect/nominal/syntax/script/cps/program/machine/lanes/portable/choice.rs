@@ -104,7 +104,7 @@ impl Builder {
             return Some(self.answers[slot as usize]);
         }
         if n.kind == Kind::Bit {
-            return (*self.gate.get_or_insert(slot) == slot).then_some(0xf0);
+            return (*self.gate.get_or_insert(slot) == slot).then_some(VARIABLES[2]);
         }
         (*self.candidate.get_or_insert(slot) == slot).then_some(0xff)
     }
@@ -122,9 +122,9 @@ impl Builder {
             return None;
         }
         if let Some(i) = self.tests.iter().position(|&q| q == pair) {
-            return Some([0xaa, 0xcc][i]);
+            return Some(VARIABLES[i]);
         }
-        let column = *[0xaa, 0xcc].get(self.tests.len())?;
+        let column = *VARIABLES[..2].get(self.tests.len())?;
         self.tests.push(pair);
         Some(column)
     }

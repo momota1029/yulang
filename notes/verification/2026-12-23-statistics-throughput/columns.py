@@ -84,6 +84,11 @@ say (l,r)
 my ids = (0..<35001).map: \i -> if i < 529: 128 else: 35000-i
 say: ids.map: \i -> a[i]
 say: ids.fold 0.25: \s i -> a[i]-s
+my reordered = (0..<35001).map: \i ->
+    if i == 4097: 34870 else if i == 34870: 4097 else: i
+my dup = (0..<35001).map: \i -> if i == 34567: i-1 else: i
+say: reordered.map: \i -> a[i]
+say: dup.map: \i -> a[i]
 say a
 """, None
     yield "subnormal", r"""use std::stats::*

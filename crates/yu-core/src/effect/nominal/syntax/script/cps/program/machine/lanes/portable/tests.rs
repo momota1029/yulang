@@ -380,3 +380,88 @@ fn a_choice_of_words_uses_real_comparisons_even_for_unordered_inputs() {
         assert!(choice::Choice::prepare(&code, &state).is_none());
     }
 }
+
+#[test]
+fn streaming_a_predicate_preserves_the_prefix_and_each_selected_word() {
+    use Expr::*;
+    let node = |op| Node {
+        kind: Kind::Bit,
+        op,
+        exposed: false,
+        uses: Uses {
+            seed: false,
+            row: false,
+            item: true,
+        },
+    };
+    let n = 4 * WIDTH + 17;
+    let bits = |k| {
+        (0..n)
+            .map(|i| ((i >> k) & 1usize) as i64)
+            .collect::<Vec<_>>()
+    };
+    let words = (0..n).map(|i| i64::MIN + i as i64).collect::<Vec<_>>();
+    let mut code = Kernel {
+        nodes: vec![
+            Node {
+                kind: Kind::Int,
+                ..node(Item)
+            },
+            node(Column(0)),
+        ],
+        outputs: smallvec::smallvec![0, 1],
+        fold: false,
+        counts: (0, 0),
+    };
+    let mut grid = Grid {
+        cols: Axis::Range(-17),
+        rows: Axis::Range(0),
+        columns: smallvec::smallvec![
+            Cow::Owned(bits(0)),
+            Cow::Owned(bits(1)),
+            Cow::Owned(bits(2))
+        ],
+        height: 1,
+        width: n,
+    };
+    let mut out = vec![87, -54];
+    let mut expected = out.clone();
+    let mut env = [0; real::SLOTS];
+    compact::run(&code, &grid, &env, &mut out).unwrap();
+    expected.extend((0..n).filter(|i| i & 1 != 0).map(|i| (i as i64) - 17));
+    assert_eq!(out, expected);
+
+    // If input zero is true take the inverse of input one;
+    // otherwise compare input two with the current capture.
+    code.nodes.extend(
+        [
+            Column(1),
+            Column(2),
+            Capture(0),
+            Not(2),
+            Binary(Arithmetic::Eq, 3, 4),
+            Choose(1, 5, 6),
+        ]
+        .map(node),
+    );
+    code.outputs[1] = 7;
+    grid.cols = Axis::Values(Cow::Borrowed(&words));
+    for b in [0, 1] {
+        env[0] = b;
+        compact::run(&code, &grid, &env, &mut out).unwrap();
+        for (i, &word) in words.iter().enumerate() {
+            let keep = if i & 1 != 0 {
+                i & 2 == 0
+            } else {
+                ((i >> 2) & 1) as i64 == b
+            };
+            if keep {
+                expected.push(word);
+            }
+        }
+        assert_eq!(out, expected);
+    }
+    code.nodes.push(node(Check(1, true)));
+    assert!(compact::run(&code, &grid, &env, &mut out).is_none());
+    assert_eq!(out, expected);
+}
