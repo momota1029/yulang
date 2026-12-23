@@ -48,19 +48,17 @@ my repetitions counts =
     if m.total < 2: builtin::abort "stats: need two observations"
     m
 
+struct mass_column {values: list int, weighted: list int, total: int}
+
 my weighted_column m (xs: list float) =
     my n = same_length m.values xs
     check_values xs
-    my $values: list int = []
-    my $weighted: list int = []
-    for i in 0..<n:
-        my w = m.values[i]
-        my x = if w == 0: 0 else: units xs[i]
-        &values = $values+[x]
-        &weighted = $weighted+[w*x]
-    {values:$values, weighted:$weighted, total:int_sum $weighted}
+    my values = (0..<n).map: \i ->
+        if m.values[i] == 0: 0 else: units xs[i]
+    my weighted = (0..<n).map: \i -> m.values[i]*values[i]
+    mass_column {values:values, weighted:weighted, total:int_sum weighted}
 
-my scatter m x y = m.total*int_dot(x.weighted,y.values)-x.total*y.total
+my scatter m (x:mass_column) (y:mass_column) = m.total*int_dot(x.weighted,y.values)-x.total*y.total
 
 // These denominators exclude the common squared scale of observations.
 my corrected m =
@@ -289,23 +287,14 @@ pub frequency_covariance counts xs ys =
 
 // Prepare each column once, including its diagonal entry for correlation.
 my matrix_for m entry (columns: list (list float)) =
-    my $values: list (list int) = []
-    my $weighted: list (list int) = []
-    my $sums: list int = []
-    my $diag: list int = []
-    for xs in columns:
-        my col = weighted_column m xs
-        &values = $values+[col.values]
-        &weighted = $weighted+[col.weighted]
-        &sums = $sums+[col.total]
-        &diag = $diag+[scatter m col col]
-    my axis i = {values:$values[i], weighted:$weighted[i], total:$sums[i]}
+    my prepared = columns.map: \xs -> weighted_column m xs
+    my diag = prepared.map: \col -> scatter m col col
     my p = builtin::length columns
-    my $cells = (0..<(p*p)).fold [] (\a i -> a+[0.0])
+    my $cells = (0..<(p*p)).map: \_ -> 0.0
     for i in 0..<p:
         for j in 0..i:
-            my c = if i == j: $diag[i] else: scatter m (axis i) (axis j)
-            my v = entry $diag[i] $diag[j] c
+            my c = if i == j: diag[i] else: scatter m prepared[i] prepared[j]
+            my v = entry diag[i] diag[j] c
             &cells[i*p+j] = v
             &cells[j*p+i] = v
     my ids = 0..<p

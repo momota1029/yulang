@@ -262,3 +262,17 @@ say: (merged.starts[255],split.starts[255],h.subjects[255],runs.decode_runs[255]
         "(511, 511, 256, 1)\n(511, 511, 255, 255)\n",
     );
 }
+
+#[test]
+fn weighted_covariance_builds_columns_and_products_once() {
+    check_storage(
+        r#"use std::stats::weights::*
+use std::stats::covariance::*
+my w = ids.map: \_ -> 1.0
+my rows = xs.map: \x -> [x,2.0*x]
+my tall = weighted_covariance_matrix w rows
+my wide = weighted_covariance_matrix [1.0,1.0] [xs, xs.map(\x -> 2.0*x)]
+say: (tall[0][0] == weighted_variance w xs,tall[0][1] == 2.0*tall[0][0],wide[0][255])"#,
+        "(true, true, 128.0)\n",
+    );
+}
