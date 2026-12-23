@@ -38,6 +38,8 @@ scripts! {
     BiocCompact => "bioc/compact.yu",
     BiocProducts => "bioc/products.yu",
     BiocRandomized => "bioc/randomized.yu",
+    BiocFiles => "bioc/files.yu",
+    BiocFilePca => "bioc/file_pca.yu",
     BiocMatrixMarket => "bioc/matrix_market.yu",
     BiocMatrix => "bioc/matrix.yu",
     BiocMultiAssay => "bioc/multi_assay.yu",

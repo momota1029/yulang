@@ -76,7 +76,7 @@ our rms(xs: list float) = rms_rows (builtin::length xs) xs
 
 our sparse_rms m = reduce_cols rms_rows m
 
-my rms_rows n (xs: list float) =
+our rms_rows n (xs: list float) =
     my size = if builtin::length xs == 0: 0.0 else: maximum: xs.map magnitude
     if size == 0.0: 0.0
     else:

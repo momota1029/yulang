@@ -4,15 +4,18 @@ use std::stats::numeric::*
 pub delimited(separator: str, text: str) =
     if separator == "" or separator.contains "\n" or separator.contains "\r" or separator.contains "\"":
         builtin::abort "stats: invalid field separator"
-    my bom = builtin::bytes_to_utf8_lossy [239,187,191]
-    my body =
-        if text.starts_with bom: std::text::str::index_range_raw text 1 text.len
-        else: text
-    my table =
-        if body.contains "\"": quoted_rows separator body
-        else: simple_rows separator body
+    my table = delimited_rows separator (strip_bom text)
     check_table table
     table
+
+our strip_bom(text: str) =
+    my bom = builtin::bytes_to_utf8_lossy [239,187,191]
+    if text.starts_with bom: std::text::str::index_range_raw text 1 text.len
+    else: text
+
+our delimited_rows separator (body: str) =
+    if body.contains "\"": quoted_rows separator body
+    else: simple_rows separator body
 
 our check_table(table: list (list str)) =
     my n = builtin::length table

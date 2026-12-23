@@ -116,3 +116,182 @@ say: (r.rows,r.cols,r.records,r.state)"#;
         );
     });
 }
+
+const FILES: &str = r#"use std::bioc::files::*
+my names = args::get()
+my path i = std::text::path::of_bytes: std::text::str::to_bytes names[i]
+"#;
+
+#[test]
+fn csv_blocks_skip_labels_and_preserve_logical_row_numbers_across_quoted_newlines() {
+    let body = r#"my file = csv_matrix(columns=just [2,1],path 0)
+my r = file.fold_file_rows []: \a i row -> a+[(i,row[0],row[1])]
+say: (r.rows,r.cols,r.names,r.state)
+my blocks = file.fold_file_blocks 2 []: \a i rows -> a+[(i,builtin::length rows,rows[0][1])]
+say blocks.state
+my total = fold_file_rows 0.0 (\a i row -> a+row[0]) file
+say total.state"#;
+    with_file(format!("{FILES}{body}"), |image| {
+        let rows = format!(
+            "\u{feff}station,\"v\",\"w\",unused\r\n\"blue, north\",1,-2,abc\r\n\"{}\r\n and \"\"south\"\"\",3,2,def\n\nc,4,1.2e2,ghi",
+            "緑".repeat(25_000)
+        );
+        let got = run_files(image, &[rows.as_bytes()]).unwrap();
+        assert_eq!(
+            got,
+            "(3, 2, [w, v], [(0, -2.0, 1.0), (1, 2.0, 3.0), (2, 120.0, 4.0)])\n[(0, 2, 1.0), (2, 1, 4.0)]\n120.0\n"
+        );
+    });
+}
+
+#[test]
+fn tsv_reports_original_positions_with_no_header_and_keeps_zero_observations() {
+    let body = r#"my a = tsv_matrix(header=false,columns=just [1,0],path 0)
+my b = tsv_matrix(path 1)
+my collect z i rows = z+[(i,builtin::length rows,rows[0][1])]
+my obs = fold_file_blocks 2 [] collect a
+my empty = fold_file_blocks 2 [] collect b
+say: (obs.names, obs.state)
+say: (empty.rows,empty.names,empty.state)"#;
+    with_file(format!("{FILES}{body}"), |image| {
+        let x = b"2.0\t-4\tID\n1.0\t0\tG\n7\t0.5\tX\n8\t0.0\tA\n";
+        let y = b"u\tv\n";
+        assert_eq!(
+            run_files(image, &[x, y]).unwrap(),
+            "([1, 0], [(0, 2, 2.0), (2, 2, 7.0)])\n(0, [u, v], [])\n"
+        );
+    });
+}
+
+#[test]
+fn file_rows_validate_width_and_numbers_without_treating_bad_tokens_as_zero() {
+    let body = r#"my file = csv_matrix(columns=just [1],path 0)
+say: (file.fold_file_rows 0.0 (\a i row -> a+row[0])).state"#;
+    with_file(format!("{FILES}{body}"), |image| {
+        for (input, msg) in [
+            ("", "empty matrix file"),
+            ("id,id\n1,2", "duplicate column name"),
+            ("x\n1", "column index out of bounds"),
+            ("id,x\na,2\nb", "ragged matrix at data row 2"),
+            ("id,x\na,2\nb,", "invalid number in x at row 2"),
+            ("id,x\na,NaN", "invalid number in x at row 1"),
+            ("id,x\n\"a,2", "unterminated quoted field"),
+        ] {
+            let err = run_files(image, &[input.as_bytes()]);
+            assert!(
+                matches!(&err, Err(RunError::Abort(m)) if m.contains(msg)),
+                "{input:?}: {err:?}"
+            );
+        }
+    });
+}
+
+fn check_numbers(out: &str, want: &[f64]) {
+    let got = out
+        .lines()
+        .map(|line| line.parse::<f64>().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(got.len(), want.len(), "{out}");
+    for (x, y) in got.iter().zip(want) {
+        assert!((x - y).abs() < 2e-11 * y.abs().max(1.0), "{x} != {y}");
+    }
+}
+
+#[test]
+fn file_pca_labels_components_and_matches_held_out_columns_across_formats() {
+    let body = r#"use std::bioc::file_pca::*
+use std::bioc::sparse::*
+my train = csv_matrix(columns=just [1,2],path 0)
+my new = tsv_matrix(path 1)
+my p = fit_file_pca(rank=just 1,block_size=2,train)
+my take z i scores = z+[(i,builtin::length scores,scores[0][0])]
+my r = p.fold_score_blocks 2 [] take new
+say: (p.rows,p.names,r.rows,r.cols,r.names)
+say: r.state.map: \(i,n,v) -> (i,n)
+for (i,n,v) in r.state: say v
+my rows = p.predict_rows: sparsify [[2.0,5.0],[3.0,-1.0]]
+say rows[0][0]
+say rows[1][0]
+say p.variance[0]
+say p.sdev[0]
+for x in train.file_singular_values: say x"#;
+    with_file(format!("{FILES}{body}"), |image| {
+        let train = b",u,v\na,-1,0\nb,1,0\nc,0,-2\nd,0,2\n";
+        let new = b"\tv\tlabel\tu\na\t5\tA\t2\nb\t3\tB\t1\nc\t-1\tC\t3\n";
+        let out = run_files(image, &[train, new]).unwrap();
+        let numbers = out
+            .strip_prefix("(4, [u, v], 3, 1, [PC1])\n[(0, 2), (2, 1)]\n")
+            .unwrap();
+        check_numbers(
+            numbers,
+            &[
+                5.0,
+                -1.0,
+                5.0,
+                -1.0,
+                80.0,
+                (8.0_f64 / 3.0).sqrt(),
+                8.0_f64.sqrt(),
+                2.0_f64.sqrt(),
+            ],
+        );
+        let missing = run_files(image, &[train, b"v\tw\n1\t2"]);
+        assert!(matches!(missing, Err(RunError::Abort(m)) if m.contains("unknown identifier")));
+    });
+}
+
+#[test]
+fn file_pca_scaled_fit_keeps_extreme_magnitudes_in_range() {
+    let body = r#"use std::bioc::file_pca::*
+my f = csv_matrix(path 0)
+my p = fit_file_pca(scale=true,block_size=1,f)
+say p.sdev[0]
+say p.variance[0]
+my s = fold_score_blocks 3 [] (\a i block -> a+block) f p
+for row in s.state: say row[0]
+say: (file_singular_values(center=true,scale=true,f))[0]"#;
+    with_file(format!("{FILES}{body}"), |image| {
+        for magnitude in ["1.4e308", "1.4e-300", "1.4"] {
+            let input = format!("x\n{magnitude}\n-{magnitude}\n-{magnitude}\n-{magnitude}");
+            let out = run_files(image, &[input.as_bytes()]).unwrap();
+            check_numbers(&out, &[1.0, 100.0, 1.5, -0.5, -0.5, -0.5, 3.0_f64.sqrt()]);
+        }
+    });
+}
+
+#[test]
+fn file_decompositions_validate_shapes_and_distinguish_zero_rank_from_no_variation() {
+    let body = r#"use std::bioc::file_pca::*
+my f = csv_matrix(path 0)
+say: (file_singular_values(center=true,f))[0]
+say f.fit_file_pca.sdev"#;
+    with_file(format!("{FILES}{body}"), |image| {
+        for (input, msg) in [
+            ("x,y\n", "empty decomposition input"),
+            ("x\n1", "at least two samples"),
+            ("x\n3\n3\n3", "no variation"),
+            (",v\na,2\nb,3", "empty column name"),
+        ] {
+            let err = run_files(image, &[input.as_bytes()]);
+            assert!(
+                matches!(&err, Err(RunError::Abort(m)) if m.contains(msg)),
+                "{input:?}: {err:?}"
+            );
+        }
+    });
+    let body = r#"use std::bioc::file_pca::*
+my f = csv_matrix(path 0)
+say: (fit_file_pca(rank=just 2,scale=true,f)).sdev"#;
+    with_file(format!("{FILES}{body}"), |image| {
+        for (input, msg) in [
+            ("x\n1\n2", "invalid decomposition rank"),
+            ("x,y\n1,2\n3,2", "cannot scale a constant"),
+        ] {
+            let err = run_files(image, &[input.as_bytes()]);
+            assert!(
+                matches!(&err, Err(RunError::Abort(m)) if m.contains(msg)),
+                "{input:?}: {err:?}"
+            );
+        }
+    });
+}
