@@ -126,3 +126,44 @@ fn shape_failures_are_checked_before_scatter_and_between_fitted_steps() {
         );
     }
 }
+
+#[test]
+fn factor_wraps_collisions_and_preserves_summary_levels_and_group_order() {
+    // With five keys the initial slots of A, L and W are all 10 modulo 11.
+    let source = r#"use std::stats::group::*
+my keys = ["A","L","A","W","L"]
+my f = factor keys
+f.levels
+f.codes
+my g = group_by keys [5.0,10.0,1.0,3.0,2.0]
+g.indices
+my d = g.summary
+d.mean
+d.psd
+d.min
+d.q1
+d.median
+d.q3
+d.max
+(factor ["","港","港",""]).codes
+(factor []).levels
+(group_indices []).indices"#;
+    assert_eq!(
+        roots(source),
+        [
+            r#"["A", "L", "W"]"#,
+            "[0, 1, 0, 2, 1]",
+            "[[0, 2], [1, 4], [3]]",
+            "[3.0, 6.0, 3.0]",
+            "[2.0, 4.0, 0.0]",
+            "[1.0, 2.0, 3.0]",
+            "[2.0, 4.0, 3.0]",
+            "[3.0, 6.0, 3.0]",
+            "[4.0, 8.0, 3.0]",
+            "[5.0, 10.0, 3.0]",
+            "[0, 1, 1, 0]",
+            "[]",
+            "[]"
+        ]
+    );
+}
