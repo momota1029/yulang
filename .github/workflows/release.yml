@@ -145,17 +145,22 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
             version="dev-${GITHUB_SHA::12}"
           fi
-          scripts/package-release.sh \
-            --version "$version" \
-            --target "${{ matrix.target }}" \
-            --binary "target/${{ matrix.target }}/release/yulang${{ matrix.exe }}" \
+          args=(
+            --version "$version"
+            --target "${{ matrix.target }}"
+            --binary "target/${{ matrix.target }}/release/yulang${{ matrix.exe }}"
             --out dist
+          )
+          scripts/package-release.sh "${args[@]}"
+          scripts/package-release.sh "${args[@]}" --fonts apps/vscode/dist/fonts
 
       - name: Check archive and shell installer
         env:
           YUMARK_FONTS: ${{ github.workspace }}/preview-fonts
         shell: bash
-        run: scripts/release-smoke.sh "dist/yulang-${{ matrix.target }}.${{ matrix.archive }}"
+        run: |
+          scripts/release-smoke.sh "dist/yulang-${{ matrix.target }}.${{ matrix.archive }}"
+          scripts/release-smoke.sh "dist/yulang-with-fonts-${{ matrix.target }}.${{ matrix.archive }}"
 
       - name: Check PowerShell installer
         if: matrix.archive == 'zip'
@@ -193,6 +198,7 @@ jobs:
           path: |
             dist/*.vsix
             dist/yulang-${{ matrix.target }}.${{ matrix.archive }}
+            dist/yulang-with-fonts-${{ matrix.target }}.${{ matrix.archive }}
           if-no-files-found: error
 
   publish:

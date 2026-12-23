@@ -45,6 +45,18 @@ check_binary() {
   (cd "$repo_root" && "$python_bin" -B scripts/lsp-smoke.py "$lsp" "$bin")
 }
 
+check_documents() {
+  local search="$1" sample out
+  for sample in yumark_blog yumark_article/en; do
+    out="$tmp/${sample##*/}.pdf"
+    PATH="$search" "$bin" "$repo_root/examples/$sample/main.yu" -o "$out"
+    [[ "$(head -c 5 "$out")" == "%PDF-" ]] || {
+      echo "release smoke: missing or invalid PDF for $sample" >&2
+      exit 1
+    }
+  done
+}
+
 mkdir -p "$tmp/unpack"
 case "$archive" in
   *.tar.gz) tar -xzf "$archive" -C "$tmp/unpack" ;;
@@ -55,16 +67,22 @@ bin="$(find "$tmp/unpack" -type f \( -name yulang -o -name yulang.exe \) -path '
 [[ -n "$bin" ]] || { echo "release smoke: yulang binary not found in archive" >&2; exit 1; }
 [[ "$bin" == *.exe ]] || chmod 755 "$bin"
 check_binary "$bin"
+if [[ "${archive##*/}" == yulang-with-fonts-* ]]; then
+  # The portable archive must work without the workflow's TeX installation.
+  unset YUMARK_FONTS
+  fonts="$(dirname "$bin")/../share/yulang/fonts"
+  for notice in LatinModernMath HaranoAji LatinModern; do
+    test -s "$fonts/$notice-LICENSE.txt"
+  done
+  mkdir "$tmp/no-tools"
+  check_documents "$tmp/no-tools"
+  echo "release smoke: portable PDF without TeX ok"
+  exit 0
+fi
 "$python_bin" -B "$repo_root/scripts/install-smoke.py" "$archive"
 "$python_bin" -B "$repo_root/scripts/uninstall-smoke.py" "$bin"
 if [[ -n "${YUMARK_FONTS:-}" ]]; then
-  for sample in yumark_blog yumark_article/en; do
-    "$bin" "$repo_root/examples/$sample/main.yu" -o "$tmp/${sample##*/}.pdf"
-    [[ "$(head -c 5 "$tmp/${sample##*/}.pdf")" == "%PDF-" ]] || {
-      echo "release smoke: missing or invalid PDF for $sample" >&2
-      exit 1
-    }
-  done
+  check_documents "$PATH"
 fi
 echo "release smoke: archive ok"
 

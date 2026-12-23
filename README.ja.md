@@ -180,7 +180,11 @@ yulang run examples/yumark_article/main.yu -o paper.pdf
 最初の例は原稿の隣に `main.pdf` を、次の例は作業ディレクトリに `paper.pdf` を作ります。
 `-o` は原稿に渡す出力先の候補です。通常のプログラムの標準出力や `--` 以降の引数は変わりません。
 
-CLI の書体は別途用意します。`latinmodern-math.otf`、`HaranoAjiMincho-Regular.otf`、
+TeX を入れずに PDF やスライドを出力するには、[リリース](https://github.com/momota1029/yulang/releases)から
+使用環境に合う `yulang-with-fonts` を選びます。展開したフォルダの `bin` と `share` は
+一緒に置いてください。VS Code のプレビューと同じ書体とライセンスが含まれています。
+小さい CLI アーカイブやインストールスクリプトを使う場合、書体は別途用意します。
+`latinmodern-math.otf`、`HaranoAjiMincho-Regular.otf`、
 `HaranoAjiGothic-Medium.otf` のあるディレクトリを `YUMARK_FONTS` に指定できます。
 未指定時は `bin/yulang` と同じインストール先の `share/yulang/fonts` を探し、
 見つからない書体を `kpsewhich` で探します。[検証手順](notes/verification/yumark-latin-modern.md)も参照してください。

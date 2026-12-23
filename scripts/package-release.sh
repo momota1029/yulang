@@ -3,20 +3,22 @@
 #   yulang-<version>-<target>/bin/{yulang,yulang-lsp}[.exe], README.md, README.ja.md,
 #   LICENSE-APACHE, LICENSE-MIT
 # as dist/yulang-<target>.tar.gz (or .zip for Windows).
+# --fonts creates a separate portable archive with the VSIX fonts and notices.
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/package-release.sh --version <version> --target <target> --binary <path> [--lsp <path>] [--out <dir>]" >&2
+  echo "usage: scripts/package-release.sh --version <version> --target <target> --binary <path> [--lsp <path>] [--fonts <dir>] [--out <dir>]" >&2
 }
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-version="" target="" binary="" lsp="" out_dir="$repo_root/dist"
+version="" target="" binary="" lsp="" fonts="" out_dir="$repo_root/dist"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --version) version="${2:-}"; shift 2 ;;
     --target) target="${2:-}"; shift 2 ;;
     --binary) binary="${2:-}"; shift 2 ;;
     --lsp) lsp="$2"; shift 2 ;;
+    --fonts) fonts="$2"; shift 2 ;;
     --out) out_dir="${2:-}"; shift 2 ;;
     -h | --help) usage; exit 0 ;;
     *) echo "package-release: unknown argument: $1" >&2; usage; exit 1 ;;
@@ -25,13 +27,26 @@ done
 if [[ -z "$version" || -z "$target" || -z "$binary" ]]; then usage; exit 1; fi
 if [[ ! -f "$binary" ]]; then echo "package-release: binary not found: $binary" >&2; exit 1; fi
 
-package="yulang-${version}-${target}"
+edition=yulang
+if [[ -n "$fonts" ]]; then
+  edition=yulang-with-fonts
+  faces=(
+    latinmodern-math.otf HaranoAjiMincho-Regular.otf HaranoAjiGothic-Medium.otf
+    lmroman10-regular.otf lmroman10-bold.otf lmroman8-regular.otf
+    lmromancaps10-regular.otf lmroman7-regular.otf
+    LatinModernMath-LICENSE.txt HaranoAji-LICENSE.txt LatinModern-LICENSE.txt
+  )
+  for f in "${faces[@]}"; do
+    if [[ ! -s "$fonts/$f" ]]; then echo "package-release: missing $fonts/$f" >&2; exit 1; fi
+  done
+fi
+package="${edition}-${version}-${target}"
 stage="$out_dir/$package"
 bin_name="yulang"
-archive="$out_dir/yulang-${target}.tar.gz"
+archive="$out_dir/${edition}-${target}.tar.gz"
 if [[ "$target" == *windows* ]]; then
   bin_name="yulang.exe"
-  archive="$out_dir/yulang-${target}.zip"
+  archive="$out_dir/${edition}-${target}.zip"
 fi
 
 lsp_name="yulang-lsp${bin_name#yulang}"
@@ -44,6 +59,10 @@ cp "$binary" "$stage/bin/$bin_name"
 cp "$lsp" "$stage/bin/$lsp_name"
 [[ "$target" == *windows* ]] || chmod 755 "$stage/bin/$bin_name" "$stage/bin/$lsp_name"
 for f in README.md README.ja.md LICENSE-APACHE LICENSE-MIT; do cp "$repo_root/$f" "$stage/$f"; done
+if [[ -n "$fonts" ]]; then
+  mkdir -p "$stage/share/yulang/fonts"
+  for f in "${faces[@]}"; do cp "$fonts/$f" "$stage/share/yulang/fonts/$f"; done
+fi
 
 if [[ "$target" == *windows* ]]; then
   if command -v 7z >/dev/null 2>&1; then

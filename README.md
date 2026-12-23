@@ -197,7 +197,12 @@ the first command creates `main.pdf` next to the source. The second creates
 `paper.pdf` in the working directory. The program can ignore the suggested
 output path. Standard output and arguments after `--` are unchanged.
 
-The CLI uses separate fonts. Set `YUMARK_FONTS` to a directory containing
+For PDF and slide output without TeX, download the `yulang-with-fonts` archive
+for your platform from [Releases](https://github.com/momota1029/yulang/releases).
+Extract the whole directory and keep `bin` and `share` together. The portable
+archive includes the fonts used in the VS Code preview and their licenses.
+The smaller CLI archive and command-line installers use separate fonts.
+To select your own fonts, set `YUMARK_FONTS` to a directory containing
 `latinmodern-math.otf`, `HaranoAjiMincho-Regular.otf` and `HaranoAjiGothic-Medium.otf`.
 When unset, the CLI looks in `share/yulang/fonts` under the same installation
 prefix as `bin/yulang`, then asks `kpsewhich` for any missing files.
