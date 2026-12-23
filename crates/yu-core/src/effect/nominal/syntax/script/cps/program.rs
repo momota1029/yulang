@@ -138,6 +138,8 @@ pub struct Report {
     pub callback_plans: usize,
     /// Elements that reused the same validated callback environment.
     pub repeated_steps: usize,
+    /// Elements committed together from a guarded numeric callback.
+    pub grouped_steps: usize,
     /// Sequential fold elements evaluated as unboxed transitions.
     pub reduced: usize,
     /// Sequential map elements appended after checked scalar calls.

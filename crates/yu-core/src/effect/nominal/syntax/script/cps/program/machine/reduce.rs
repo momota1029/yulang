@@ -58,6 +58,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         let mut body = Body::new(self.p, &self.constants, id, up);
         let mut done = 0;
+        let mut attempted = false;
+        let mut grouped = None;
         while done < length {
             let Some(item) = source.word(done) else { break };
             let result = if MAP {
@@ -85,6 +87,36 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 value = next;
             }
             done += 1;
+            // One private attempt per traversal. If it fails, the
+            // scalar loop still owns exactly the committed prefix.
+            let remaining = length - done;
+            if !attempted
+                && remaining >= 256
+                && let Some((plan, words)) = self.numeric_stack.verified(id)
+            {
+                attempted = true;
+                if let Some(block) = self.lanes.get_or_insert_with(Default::default).traverse(
+                    plan,
+                    words,
+                    &source,
+                    done,
+                    remaining,
+                    (!MAP).then_some(value),
+                    output.as_ref().map(|(xs, _)| &**xs),
+                ) {
+                    if TRACE {
+                        self.report.grouped_steps += remaining;
+                        self.report.nested_numeric += block.calls;
+                        self.report.callback_plans += remaining;
+                        self.report.repeated_steps += remaining;
+                        self.report.numeric_calls += block.calls;
+                        self.report.calls += block.calls;
+                        self.report.tails += block.tails;
+                    }
+                    grouped = Some(block.result);
+                    done = length;
+                }
+            }
         }
         if TRACE {
             if MAP {
@@ -98,7 +130,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // RegisterCalls.reduce_checked and map_checked. Leave the
         // first uncommitted element and the whole suffix to Step.
         if done != 0 {
-            if !MAP {
+            if let Some(result) = grouped {
+                self.regs[dst] = result;
+            } else if !MAP {
                 self.regs[dst] = value.expand();
             }
             if done == length {

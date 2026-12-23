@@ -1,0 +1,208 @@
+//! Assign one representation to each operand of a guarded plan. The
+//! captures are parameters, not literals, even in the native code.
+use super::*;
+use real::{Guarded, Op, inputs};
+
+impl Kernel {
+    pub(super) fn lower(
+        plan: &Guarded,
+        captures: &[Word; real::SLOTS],
+        seed: Option<Kind>,
+        item: Kind,
+        row: Option<u32>,
+    ) -> Option<Self> {
+        let mut b = Builder {
+            names: [None; real::SLOTS],
+            nodes: Vec::with_capacity(plan.code.ops.len() + plan.inputs.len() + 2),
+            counts: (0, 0),
+        };
+        if let Some(k) = seed {
+            b.names[0] = Some(b.push(k, Expr::Seed)?);
+        }
+        b.names[usize::from(seed.is_some())] = Some(b.push(item, Expr::Item)?);
+        for input in &plan.inputs {
+            let inputs::Kind::Value(pos) = input.kind else {
+                continue;
+            };
+            let kind = Kind::of(captures[pos as usize])?;
+            let op = if matches!(input.path, inputs::Path::Up(i) if Some(i) == row) {
+                if kind != Kind::Int {
+                    return None;
+                }
+                Expr::Row
+            } else {
+                Expr::Capture(pos)
+            };
+            b.names[pos as usize] = Some(b.push(kind, op)?);
+        }
+        b.sequence(&plan.code.ops, 0, plan.code.ops.len())?;
+        let output = b.get(plan.code.outputs[0])?;
+        let kind = b.kind(output);
+        if seed.is_some_and(|k| k != kind) || kind == Kind::Bit {
+            return None;
+        }
+        Some(Self {
+            nodes: b.nodes,
+            output,
+            seed,
+            counts: b.counts,
+        })
+    }
+}
+
+struct Builder {
+    names: [Option<Slot>; real::SLOTS],
+    nodes: Vec<Node>,
+    counts: (usize, usize),
+}
+
+impl Builder {
+    fn get(&self, index: u8) -> Option<Slot> {
+        self.names[index as usize]
+    }
+
+    fn kind(&self, id: Slot) -> Kind {
+        self.nodes[id as usize].kind
+    }
+
+    fn push(&mut self, kind: Kind, op: Expr) -> Option<Slot> {
+        let dst = Slot::try_from(self.nodes.len()).ok()?;
+        let state = |i: Slot| self.nodes[i as usize].state;
+        let dependent = match op {
+            Expr::Seed => true,
+            Expr::Binary(_, x, y) => state(x) || state(y),
+            Expr::Choose(c, x, y) => state(c) || state(x) || state(y),
+            Expr::Check(c, _) | Expr::Not(c) | Expr::Float(c) => state(c),
+            _ => false,
+        };
+        self.nodes.push(Node {
+            op,
+            kind,
+            state: dependent,
+        });
+        Some(dst)
+    }
+
+    fn real(&mut self, x: Slot) -> Option<Slot> {
+        match self.kind(x) {
+            Kind::Real => Some(x),
+            Kind::Int => self.push(Kind::Real, Expr::Float(x)),
+            Kind::Bit => None,
+        }
+    }
+
+    fn binary(&mut self, op: Arithmetic, x: Slot, y: Slot) -> Option<Slot> {
+        use Arithmetic::*;
+        let (x, y) = match (self.kind(x), self.kind(y)) {
+            (Kind::Int, Kind::Int) if op != Div => (x, y),
+            (Kind::Bit, Kind::Bit) if op == Eq => (x, y),
+            (Kind::Real, _) | (_, Kind::Real) => (self.real(x)?, self.real(y)?),
+            _ => return None,
+        };
+        let kind = if matches!(op, Less | Eq | Greater) {
+            Kind::Bit
+        } else {
+            self.kind(x)
+        };
+        self.push(kind, Expr::Binary(op, x, y))
+    }
+
+    fn sequence(&mut self, ops: &[Op], mut pc: usize, end: usize) -> Option<()> {
+        while pc < end {
+            let (dst, id) = match ops[pc] {
+                Op::Literal(d, bits) => (d, self.push(Kind::Real, Expr::Fixed(bits as i64))?),
+                Op::Bit(d, b) => (d, self.push(Kind::Bit, Expr::Fixed(i64::from(b)))?),
+                Op::Integer(d, n) => (d, self.push(Kind::Int, Expr::Fixed(n))?),
+                Op::Binary(d, op, x, y) => (d, self.binary(op, self.get(x)?, self.get(y)?)?),
+                Op::Not(d, x) => {
+                    let x = self.get(x)?;
+                    if self.kind(x) != Kind::Bit {
+                        return None;
+                    }
+                    (d, self.push(Kind::Bit, Expr::Not(x))?)
+                }
+                Op::Cast(d, x, to) => {
+                    let x = self.get(x)?;
+                    let y = match (self.kind(x), to) {
+                        (_, Base::Float) => self.real(x)?,
+                        (Kind::Int, Base::Int) | (Kind::Bit, Base::Bool) => x,
+                        _ => return None,
+                    };
+                    (d, y)
+                }
+                Op::Unless(test, other) => {
+                    pc = self.branch(ops, self.get(test)?, pc + 1, other as usize, end)?;
+                    continue;
+                }
+                Op::Call(tail) => {
+                    self.counts.0 += 1;
+                    self.counts.1 += usize::from(tail);
+                    pc += 1;
+                    continue;
+                }
+                // Only the structured joins emitted by real::lower
+                // can copy a value or leave the current control flow.
+                Op::Stop | Op::Copy(..) | Op::Jump(_) => return None,
+            };
+            self.names[dst as usize] = Some(id);
+            pc += 1;
+        }
+        Some(())
+    }
+
+    // A branch in a scalar plan writes one fresh join slot. Number
+    // both pure arms before selecting. A failed speculative operation
+    // discards the tentative block even when its arm was not taken.
+    fn branch(
+        &mut self,
+        ops: &[Op],
+        test: Slot,
+        first: usize,
+        other: usize,
+        end: usize,
+    ) -> Option<usize> {
+        if self.kind(test) != Kind::Bit || other < first + 2 || other >= end {
+            return None;
+        }
+        let Op::Jump(after) = ops[other - 1] else {
+            return None;
+        };
+        let after = after as usize;
+        if after <= other || after > end {
+            return None;
+        }
+        let (Op::Copy(dst, left), Op::Copy(join, right)) = (ops[other - 2], ops[after - 1]) else {
+            return None;
+        };
+        if dst != join {
+            return None;
+        }
+        let id = match (&ops[first..other - 2], &ops[other..after - 1]) {
+            ([Op::Stop], _) => {
+                self.push(Kind::Bit, Expr::Check(test, false))?;
+                self.sequence(ops, other, after - 1)?;
+                self.get(right)?
+            }
+            (_, [Op::Stop]) => {
+                self.push(Kind::Bit, Expr::Check(test, true))?;
+                self.sequence(ops, first, other - 2)?;
+                self.get(left)?
+            }
+            _ => {
+                let before = self.counts;
+                self.sequence(ops, first, other - 2)?;
+                let a = self.get(left)?;
+                let counts = std::mem::replace(&mut self.counts, before);
+                self.sequence(ops, other, after - 1)?;
+                let b = self.get(right)?;
+                // Call markers are emitted only in observation mode.
+                if self.kind(a) != self.kind(b) || counts != self.counts {
+                    return None;
+                }
+                self.push(self.kind(a), Expr::Choose(test, a, b))?
+            }
+        };
+        self.names[dst as usize] = Some(id);
+        Some(after)
+    }
+}
