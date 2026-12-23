@@ -384,3 +384,26 @@ my b = sparse_matrix 1 3 [0,0] [1,1] [2.0,-2.0]
         ]
     );
 }
+
+#[test]
+fn long_axes_keep_fractional_rank_information_above_the_binary64_integer_limit() {
+    // (n-1) * (1-2^-53) = 2^53 - 2^-53. Rounding n-1 first
+    // would put this at the third largest observation instead of near 5.
+    let src = r#"use std::bioc::missing::*
+my n = 9007199254740994
+my ps = [0.0,0.5,0.9999999999999999,1.0]
+my a = sparse_matrix n 1 [0,1,n-1] [0,0,0] [3.0,5.0,7.0]
+my b = sparse_matrix (n+2) 1 [0,1,2,n-1] [0,0,0,0] [3.0,5.0,6.0,7.0]
+a.col_quantiles ps
+(b.with_missing [2,n] [0,0]).col_observed_quantiles ps
+my c = sparse_matrix 18014398509481985 1 [0,1,2] [0,0,0] [-4.0,-2.0,5.0]
+c.col_quantiles [2.7755575615628914e-17,0.5,1.0]"#;
+    assert_eq!(
+        roots(&format!("{SPARSE}{src}")),
+        [
+            "[[0.0, 0.0, 5.0, 7.0]]",
+            "[[0.0, 0.0, 5.0, 7.0]]",
+            "[[-3.0, 0.0, 5.0]]",
+        ]
+    );
+}

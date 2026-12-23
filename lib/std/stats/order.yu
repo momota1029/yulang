@@ -1,4 +1,4 @@
-use std::stats::numeric::*
+use std::stats::numeric::{*, unit, units, ratio}
 
 // Stable, zero-based permutation. Merge indices so that ties, ranks and
 // aligned columns all use the same ordering, even for repeated values.
@@ -68,9 +68,9 @@ our insertion(right: bool, x: float, xs: list float) =
         else: &hi = mid
     $lo
 
-// Type 7 in R. Find the lower index without a float-to-int cast.
-our quantile_index(p: float, n: int) =
-    my h = (n-1)*probability p
+// Type 7. Find the lower index without a float-to-int cast.
+my short_position(p: float, n: int) =
+    my h = (n-1)*p
     my $lo = 0
     my $hi = n
     for _ in 0..<n:
@@ -80,11 +80,38 @@ our quantile_index(p: float, n: int) =
         else: &lo = mid
     ($lo,h-$lo)
 
+// Beyond the contiguous integer range of binary64, rounding the logical
+// length can move a quantile by entire observations. Keep both the index
+// and remainder exact (BiocSummaries.type7_bounds).
+my long_position(p: float, n: int) =
+    my h = (n-1)*units p
+    my k = builtin::int_div h unit
+    (k,h-k*unit)
+
+our quantile_index(p: float, n: int) =
+    my q = probability p
+    if n > 9007199254740992:
+        my (k,r) = long_position q n
+        (k,ratio r unit)
+    else: short_position q n
+
+our quantile_at(p: float, n: int, at) =
+    my q = probability p
+    if n > 9007199254740992:
+        my (k,r) = long_position q n
+        my a = at k
+        if r == 0: a
+        else:
+            my b = at (k+1)
+            ratio ((unit-r)*units(a)+r*units(b)) (unit*unit)
+    else:
+        my (k,t) = short_position q n
+        my a = at k
+        if t == 0.0: a
+        else: interpolate_value a (at (k+1)) t
+
 our quantile_sorted(p: float, xs: list float) =
-    my (lo,t) = quantile_index p (nonempty xs)
-    my a = xs[lo]
-    if t == 0.0: a
-    else: interpolate_value a xs[lo+1] t
+    quantile_at p (nonempty xs) (\i -> xs[i])
 
 pub quantile p xs = quantile_sorted p: sorted xs
 pub quantiles(ps: list float, xs: list float) =

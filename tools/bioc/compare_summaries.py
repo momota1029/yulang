@@ -153,6 +153,49 @@ def verify(args, name, rows, weights, counts):
     return len(checks) * len(rows)
 
 
+def long_quantile(n, stored, p):
+    """Compute type 7 on a conceptual axis using only exact fractions."""
+    negative = sorted(x for x in stored if x < 0)
+    positive = sorted(x for x in stored if x > 0)
+
+    def value(k):
+        if k < len(negative):
+            return Q(negative[k])
+        if k >= n - len(positive):
+            return Q(positive[k - n])
+        return Q(0)
+
+    h = (n - 1) * Q(p)
+    k = int(h)
+    r = h - k
+    return float(value(k) if not r else (1 - r) * value(k) + r * value(k + 1))
+
+
+def check_long_axes(args):
+    sizes = (2**53 + 4, 2**53 + 5, 2**54 + 1, 2**60 + 3, 2**127 + 1, 2**1074 + 1)
+    code = ["use std::bioc::sparse::*", "use std::bioc::missing::*"]
+    references = []
+    stored = [-1e308, -3.0, -2.0, -1e-307, 3.0, 5.0, 7.0]
+    for i, n in enumerate(sizes):
+        ps = {0.0, 0.5, 1.0}
+        for k in range(5):
+            edge = float(Q(k, n - 1))
+            ps.update([edge, math.nextafter(edge, 1.0), 1.0 - edge, math.nextafter(1.0 - edge, 0.0)])
+        ps = sorted(ps)
+        ids = literal(list(range(len(stored))))
+        cols = literal([0] * len(stored))
+        code.append(f"my s{i} = sparse_matrix {n} 1 {ids} {cols} {literal(stored)}")
+        code.append(f"say: s{i}.col_quantiles {literal(ps)}")
+        code.append(f"say: (s{i}.with_missing [1,9] [0,0]).col_observed_quantiles {literal(ps)}")
+        for count, xs in ((n, stored), (n - 2, stored[:1] + stored[2:])):
+            references.append([long_quantile(count, xs, p) for p in ps])
+    results = run(args, "summaries_long_quantiles", "\n".join(code) + "\n")
+    for i, (result, expected) in enumerate(zip(results, references, strict=True)):
+        if result != [expected]:
+            raise AssertionError(f"long quantiles case {i}: {result} vs {[expected]}")
+    return sum(map(len, references))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
@@ -163,6 +206,7 @@ def main():
         total += verify(args, *case)
         print(case[0], "passed")
     print(f"{total} cells matched exact references across both axes of dense, delayed and sparse inputs")
+    print(f"{check_long_axes(args)} long-axis quantiles matched exact fractions")
 
 
 if __name__ == "__main__":
