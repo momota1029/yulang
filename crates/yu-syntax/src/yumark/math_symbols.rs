@@ -2,6 +2,71 @@
 //! Only a listed dotted token is atomic. Keep unknown suffixes, punctuation
 //! and the ranges of every source token available for editing.
 
+/// A name followed by parentheses stays in math notation instead of
+/// invoking a user function. Importers must avoid shadowing these names.
+pub fn yumark_math_builtin(name: &str) -> bool {
+    matches!(
+        name,
+        "frac"
+            | "sqrt"
+            | "root"
+            | "mathcal"
+            | "mathbb"
+            | "mathsf"
+            | "mathtt"
+            | "cancel"
+            | "boxed"
+            | "hat"
+            | "widehat"
+            | "widetilde"
+            | "bar"
+            | "scr"
+            | "frak"
+            | "bb"
+            | "cal"
+            | "mono"
+            | "sans"
+            | "italic"
+            | "normal"
+            | "bold"
+            | "tilde"
+            | "arrow"
+            | "overline"
+            | "underline"
+            | "abs"
+            | "lr"
+            | "big"
+            | "Big"
+            | "bigg"
+            | "Bigg"
+            | "mat"
+            | "bmat"
+            | "Bmat"
+            | "vmat"
+            | "Vmat"
+            | "matrix"
+            | "cases"
+            | "stack"
+            | "multline"
+            | "gather"
+            | "underbrace"
+            | "overbrace"
+            | "xrightarrow"
+            | "xleftarrow"
+            | "xmapsto"
+            | "op"
+            | "limits"
+            | "sin"
+            | "cos"
+            | "tan"
+            | "log"
+            | "lim"
+            | "exp"
+            | "max"
+            | "min"
+    )
+}
+
 /// Look up a native Yumark math symbol. Function calls and author-provided
 /// values have their own typed syntax.
 pub fn yumark_math_symbol(name: &str) -> Option<char> {

@@ -10,7 +10,7 @@ mod formula;
 mod inline;
 mod letters;
 mod macros;
-pub(super) use macros::{alphabet_declarations, inner_decl, macro_name};
+pub(super) use macros::{Alias, direct_declarations, inner_decl, macro_name, previous_macro_name};
 mod math;
 mod scan;
 mod slides;

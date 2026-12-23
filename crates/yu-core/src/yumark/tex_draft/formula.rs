@@ -26,12 +26,14 @@ pub(super) enum Target {
     Unary,
     Inner([usize; 2]),
     Alphabet([usize; 2], String),
+    Native([usize; 2], String),
 }
 
 #[derive(Debug)]
 pub(super) struct Usage {
     pub inner: Option<[usize; 2]>,
     pub alphabet: Option<[usize; 2]>,
+    pub native: Option<[usize; 2]>,
     pub name: String,
     pub start: usize,
     pub end: usize,
@@ -331,10 +333,16 @@ impl<'s> Formula<'s, '_> {
                     yu_end,
                     inner: None,
                     alphabet: Some(span),
+                    native: None,
                 });
                 return Ok(());
             }
+            let mut native = None;
             let (callee, arity, inner) = match target {
+                Target::Native(span, ref name) => {
+                    native = Some(span);
+                    (name.clone(), 1, None)
+                }
                 Target::Value => (super::macro_name(name, 0), 0, None),
                 Target::Unary | Target::Highlight => (super::macro_name(name, 1), 1, None),
                 Target::Inner(span) => ("inner".into(), 2, Some(span)),
@@ -359,6 +367,7 @@ impl<'s> Formula<'s, '_> {
                 yu_end,
                 inner,
                 alphabet: None,
+                native,
             });
             if arity == 0 {
                 self.emit(";");

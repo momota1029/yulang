@@ -822,3 +822,47 @@ price = "$7", "\example{}"
         assert!(tex.contains(piece), "missing {piece} in {tex}");
     }
 }
+
+#[test]
+fn macro_calls_do_not_shadow_native_delimiters_or_matrices() {
+    let tex = r"\newcommand{\abs}[1]{d(#1)}
+\newcommand{\vmat}[1]{b(#1)}
+\newcommand{\absFn}[1]{x(#1)}
+\section{Test}
+$\left|\abs{p}\right|+\absFn{z}+\vmat{x}$";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains("abs(absFn(p))+absFnFn(z)+vmatFn(x)"), "{yu}");
+    let u = d["map"]["math"]["formulas"][0]["uses"].as_array().unwrap();
+    assert_eq!(u.len(), 3);
+    assert_eq!(part(yu, &u[0], "yu_"), "absFn");
+}
+
+#[test]
+fn native_aliases_and_literal_fences_share_spelling_but_keep_distinct_origins() {
+    let tex = r"\newcommand{\abs}[1]{\lvert#1\rvert}
+\newcommand{\mag}[1]{\left|#1\right|}
+\section{Test}
+$\left|\abs{p}\right|+\mag{q}$";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(
+        yu.contains("abs(abs(p))+mag(q)") && !yu.contains("my abs") && yu.contains("my mag"),
+        "{yu}"
+    );
+    let u = d["map"]["math"]["formulas"][0]["uses"].as_array().unwrap();
+    assert_eq!(u.len(), 2);
+    assert_eq!(part(yu, &u[0], "yu_"), "abs");
+    assert_eq!(u[0]["yu_start"], yu.find("abs(p)").unwrap());
+    assert_eq!(u[0]["native"], json!([0, tex.find('\n').unwrap()]));
+    assert_eq!(part(tex, &u[1], ""), r"\mag");
+    for replacement in [json!([]), json!([u[1], u[0]])] {
+        let mut map = d["map"].clone();
+        let m = &mut map["math"];
+        m["formulas"][0]["uses"] = replacement;
+        m.as_object_mut().unwrap().remove("revision");
+        m.sort_all_objects();
+        m["revision"] = json!(format!("{:x}", Sha256::digest(m.to_string().as_bytes())));
+        assert!(verify(&map, tex, yu).is_err());
+    }
+}

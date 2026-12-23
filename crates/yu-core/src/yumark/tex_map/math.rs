@@ -40,6 +40,9 @@ pub(crate) struct Usage {
     /// Literal declaration of a one-letter font alias rendered in place.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alphabet: Option<[usize; 2]>,
+    /// A direct call to a native function, e.g. a wrapper for absolute value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native: Option<[usize; 2]>,
     pub name: String,
     #[serde(flatten)]
     pub span: Span,
@@ -112,10 +115,12 @@ pub(super) fn verify(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| "invalid map offset")?;
     let mut known = BTreeMap::new();
-    let mut aliases = super::super::tex_draft::alphabet_declarations(&tex[..blocks[0].start]);
-    // Older maps emitted a function even for an alphabet alias.
+    let mut aliases = super::super::tex_draft::direct_declarations(&tex[..blocks[0].start]);
+    // Older maps emitted a function even for direct aliases.
     for d in &data.definitions {
-        if d.yu_name == format!("texm{}", d.name) {
+        if d.yu_name == format!("texm{}", d.name)
+            || aliases.get(d.name.as_str()).is_some_and(|alias| alias.call)
+        {
             aliases.remove(d.name.as_str());
         }
     }
@@ -132,6 +137,7 @@ pub(super) fn verify(
             || !d.name.bytes().all(|b| b.is_ascii_alphabetic())
             || d.arity > 1
             || (d.yu_name != super::super::tex_draft::macro_name(&d.name, d.arity)
+                && d.yu_name != super::super::tex_draft::previous_macro_name(&d.name, d.arity)
                 && d.yu_name != format!("texm{}", d.name))
             || !tex[span.start..span.end]
                 .strip_prefix('\\')
@@ -219,7 +225,7 @@ fn verify_uses(
     owner: &Span,
     uses: &[Usage],
     known: &BTreeMap<&str, (&str, u8)>,
-    aliases: &BTreeMap<&str, ([usize; 2], String)>,
+    aliases: &BTreeMap<&str, super::super::tex_draft::Alias>,
     tex: &str,
     yu: &str,
     preamble_end: usize,
@@ -288,14 +294,22 @@ fn verify_uses(
             return Err("invalid math usage");
         }
         let callee = &yu[s.yu_start..s.yu_end];
-        if let Some(range) = u.alphabet {
+        if let Some(range) = u.alphabet.or(u.native) {
+            let call = u.native.is_some();
             if u.inner.is_some()
+                || (call && (u.alphabet.is_some() || !yu[s.yu_end..].starts_with('(')))
                 || atoms.next() != Some(s.start)
-                || aliases
-                    .get(u.name.as_str())
-                    .is_none_or(|(expected, text)| range != *expected || text != callee.trim())
+                || aliases.get(u.name.as_str()).is_none_or(|alias| {
+                    range != alias.declaration
+                        || call != alias.call
+                        || alias.spelling != callee.trim()
+                })
             {
-                return Err("invalid math alphabet declaration");
+                return Err(if call {
+                    "invalid native math declaration"
+                } else {
+                    "invalid math alphabet declaration"
+                });
             }
         } else if let Some([start, end]) = u.inner {
             if end > preamble_end
@@ -313,6 +327,7 @@ fn verify_uses(
             return Err("invalid math usage");
         }
         if u.alphabet.is_none()
+            && u.native.is_none()
             && (sites.next() != Some(s.yu_start)
                 || yu[s.yu_end..].starts_with(char::is_alphanumeric))
         {

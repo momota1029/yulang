@@ -50,7 +50,7 @@ pub use syntax_environment::{
     SyntaxEnvironmentBuildError, SyntaxEnvironmentKey,
 };
 pub use syntax_kind::{SyntaxKind, SyntaxNode, SyntaxToken, YulangLanguage};
-pub use yumark::math_symbols::yumark_math_symbol;
+pub use yumark::math_symbols::{yumark_math_builtin, yumark_math_symbol};
 pub use yumark::{is_yumark_identifier, yumark_comment};
 
 /// Source text consumed by syntax phase entrypoints.

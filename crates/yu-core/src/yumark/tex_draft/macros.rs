@@ -166,6 +166,8 @@ impl<'a> Catalog<'a> {
                     && alphabet(decl.body).is_some()
                 {
                     Target::Alphabet([decl.start, decl.end], t.text.clone())
+                } else if let Some(head) = native_wrapper(name, &decl, t) {
+                    Target::Native([decl.start, decl.end], head.to_owned())
                 } else if t.highlight {
                     Target::Highlight
                 } else {
@@ -216,7 +218,7 @@ impl<'a> Catalog<'a> {
             .flat_map(|f| {
                 f.uses
                     .iter()
-                    .filter(|u| u.alphabet.is_none())
+                    .filter(|u| u.alphabet.is_none() && u.native.is_none())
                     .map(|u| u.name.as_str())
             })
             .collect();
@@ -226,7 +228,7 @@ impl<'a> Catalog<'a> {
                 needed.extend(
                     body.uses
                         .iter()
-                        .filter(|u| u.alphabet.is_none())
+                        .filter(|u| u.alphabet.is_none() && u.native.is_none())
                         .map(|u| u.name.as_str()),
                 );
             }
@@ -275,6 +277,7 @@ pub(super) fn usages(body: &Translation, at: usize, yu: usize) -> Vec<Usage> {
             name: u.name.clone(),
             inner: u.inner,
             alphabet: u.alphabet,
+            native: u.native,
             span: Span {
                 start: at + u.start,
                 end: at + u.end,
@@ -417,6 +420,14 @@ fn declaration(line: &str, end: usize) -> Option<(&str, Result<Decl<'_>, String>
 // operator or the parameter 'arg'. Reserve the suffix too, so the renaming
 // stays injective even for simultaneous declarations like \F and \FFn.
 pub(in super::super) fn macro_name(name: &str, arity: u8) -> String {
+    if arity == 1 && yu_syntax::yumark_math_builtin(name) {
+        return format!("{name}Fn");
+    }
+    previous_macro_name(name, arity)
+}
+
+// Maps created before all native function names were reserved are still readable.
+pub(in super::super) fn previous_macro_name(name: &str, arity: u8) -> String {
     if arity == 1 && name.len() == 1
         || name.ends_with("Fn")
         || matches!(
@@ -537,20 +548,62 @@ fn alphabet(body: &str) -> Option<String> {
     Some(format!("{family}({letter})"))
 }
 
-/// Recover the original aliases independently. Missing uses are detectable
-/// even when no corresponding function declaration is printed in Yumark.
-pub(in super::super) fn alphabet_declarations(tex: &str) -> BTreeMap<&str, ([usize; 2], String)> {
-    Catalog::read(tex)
+// A one-argument declaration whose entire body is a native call needs
+// no generated function when the author's name already matches that call.
+// Other aliases retain the name the author chose.
+fn native_wrapper<'a>(name: &str, decl: &Decl<'_>, body: &'a Translation) -> Option<&'a str> {
+    if decl.arity != 1
+        || decl.operator
+        || !body.uses.is_empty()
+        || body.needs_single_token
+        || !body.ams.is_empty()
+    {
+        return None;
+    }
+    let head = body.text.strip_suffix(r"(\arg;)")?;
+    (name == head && yu_syntax::yumark_math_builtin(head)).then_some(head)
+}
+
+pub(in super::super) struct Alias {
+    pub declaration: [usize; 2],
+    pub spelling: String,
+    pub call: bool,
+}
+
+/// Recover aliases independently so deleting a use is detectable even
+/// when the draft contains no generated declaration.
+pub(in super::super) fn direct_declarations(tex: &str) -> BTreeMap<&str, Alias> {
+    let catalog = Catalog::read(tex);
+    catalog
         .declarations
-        .into_iter()
-        .filter_map(|(key, d)| {
-            let d = d.ok()?;
-            if d.arity != 0 || d.operator {
+        .iter()
+        .filter_map(|(&key, d)| {
+            let d = d.as_ref().ok()?;
+            if d.arity > 1 || d.operator || (d.arity == 0 && alphabet(d.body).is_none()) {
                 return None;
             }
-            let spelling = alphabet(d.body)?;
-            let body = formula::translate(d.body, false, &mut |_| Ok(None)).ok()?;
-            (body.text == spelling).then_some((key, ([d.start, d.end], spelling)))
+            let body = formula::translate(d.body, d.arity == 1, &mut |name| {
+                if catalog.declared(name) {
+                    Err(String::new())
+                } else {
+                    Ok(None)
+                }
+            })
+            .ok()?;
+            let spelling = if d.arity == 0 {
+                let atom = alphabet(d.body)?;
+                (body.text == atom).then_some(atom)?
+            } else {
+                native_wrapper(key, d, &body)?.to_owned()
+            };
+            Some((
+                key,
+                Alias {
+                    declaration: [d.start, d.end],
+                    spelling,
+                    call: d.arity == 1,
+                },
+            ))
         })
         .collect()
 }
