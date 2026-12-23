@@ -854,12 +854,24 @@ impl Driver<'_> {
                     // A written argument group has a single binder path.
                     // Separate stages retain lexical shadowing.
                     for pat in part.children() {
-                        binders::extend_with_defaults(&pat, &mut stage, |rhs, earlier| {
+                        let param = Param::read(pat.clone());
+                        // Single-pattern groups and annotations contribute
+                        // no binders. Start at their already opened head.
+                        // Keep every alias on its original binder path.
+                        let binder = match &param {
+                            Param::Pattern {
+                                effective: Some(shape),
+                                ..
+                            } if pat.kind() == K::Pattern && shape.aliases.is_empty() => {
+                                &shape.head
+                            }
+                            _ => &pat,
+                        };
+                        binders::extend_with_defaults(binder, &mut stage, |rhs, earlier| {
                             reads.scan(rhs, &name, &|key| {
                                 bound.contains(key) || earlier.contains(key)
                             });
                         })?;
-                        let param = Param::read(pat);
                         if let Param::Pattern {
                             effective: Some(shape),
                             ..
@@ -1170,6 +1182,9 @@ pub(super) fn local_binding(item: &Node) -> Check<(Node, Node, Option<Node>)> {
     let [head, body] = children(item, [K::BindingHeader, K::BindingBody])?;
     let pat = one(&head, K::Pattern)?;
     let rhs = single(&body)?;
+    if !may_contain_marker(&rhs.green()) {
+        return Ok((pat, rhs, None));
+    }
     let mark = rhs
         .children()
         .filter(|n| {
@@ -1184,6 +1199,29 @@ pub(super) fn local_binding(item: &Node) -> Check<(Node, Node, Option<Node>)> {
         binders::distinct(&pat)?;
     }
     Ok((pat, rhs, mark))
+}
+
+// Both lookups require a literal token "do". Check the immutable
+// children once, without opening a cursor for every argument twice.
+// Nested bindings have their own RHS. Stop at those boundaries so
+// nested blocks do not repeatedly scan each other's statements.
+fn may_contain_marker(rhs: &rowan::GreenNodeData) -> bool {
+    use rowan::NodeOrToken;
+    let mut stack = smallvec::SmallVec::<[rowan::Children<'_>; 8]>::new();
+    stack.push(rhs.children());
+    while let Some(iter) = stack.last_mut() {
+        match iter.next() {
+            Some(NodeOrToken::Token(t)) if t.text() == "do" => return true,
+            Some(NodeOrToken::Node(n)) if n.kind() != K::BindingStatement.into() => {
+                stack.push(n.children());
+            }
+            Some(_) => {}
+            None => {
+                stack.pop();
+            }
+        }
+    }
+    false
 }
 
 // Preserve established call-spine lookup. In ordinary list elements, only a
