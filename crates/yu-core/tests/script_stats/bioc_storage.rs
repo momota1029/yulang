@@ -244,3 +244,21 @@ say: (builtin::length trial.original.loadings,trial.original.variance[0],trial.o
         "(0.0, 256.0, 443356148, 1, 0.0)\n(256, 100.0, 255)\n",
     );
 }
+
+#[test]
+fn intervals_and_run_lengths_do_not_recopy_the_previous_segments() {
+    check_storage(
+        r#"use std::bioc::ranges::*
+use std::bioc::vectors::*
+my starts = ids.map: \i -> 2*i+1
+my a = iranges starts (ids.map: \_ -> 1)
+my cov = a.coverage
+my merged = a.reduce_ranges
+my split = a.disjoin_ranges
+my h = a.find_overlaps a
+my runs = rle ids
+say: (cov.size,builtin::length cov.values,cov.sum_runs,cov.decode_runs[510])
+say: (merged.starts[255],split.starts[255],h.subjects[255],runs.decode_runs[255])"#,
+        "(511, 511, 256, 1)\n(511, 511, 255, 255)\n",
+    );
+}
