@@ -3,6 +3,7 @@
 use super::book::{Book, PageStyle};
 use super::{Error, NonZeroU32, Paragraph, Row, pagination, runs::Shaped, typeset};
 use std::ops::Range;
+pub(super) mod ams;
 
 #[derive(Clone, Copy)]
 pub(super) struct Metrics {
@@ -82,6 +83,7 @@ pub(super) fn place(
         rows[r].extra = rows[r].extra.checked_add(extent).ok_or(Error::Overflow)?;
         attached[r].push((i, shift));
     }
+    let mut glue = ams::Skips::default();
     let regions = if let Some(style) = &book.composition {
         style.paginate(&mut rows[..n], paragraphs, shaped, height)?
     } else if let Some(c) = columns {
@@ -102,8 +104,9 @@ pub(super) fn place(
             .collect();
         if book.style == PageStyle::AmsArticle {
             display_skips(paragraphs, shaped, ranges, &mut rows[..n], body, leading);
+            glue = ams::Skips::measure(paragraphs, &mut rows[..n], leading);
         }
-        let layout = with_starts(&mut rows[..n], lengths, metrics, book.style, &starts)?;
+        let layout = with_starts(&mut rows[..n], lengths, metrics, book.style, &starts, &glue)?;
         let mut end = 0;
         layout
             .lines
@@ -168,6 +171,11 @@ pub(super) fn place(
             } else {
                 y = y.checked_add(h.height).ok_or(Error::Overflow)?;
             }
+        }
+        if !glue.is_empty() {
+            let forced = b == n || paragraphs[rows[b].paragraph].composition.starts_page();
+            let bottom = region.bottom - (rows[b - 1].extra - prefix(rows, a));
+            glue.fit(&mut rows[a..b], a, bottom - y, forced);
         }
         for row in &mut rows[a..b] {
             row.baseline = y + (row.baseline - base);
@@ -327,6 +335,7 @@ pub(super) fn pages(
         },
         style,
         &[],
+        &ams::Skips::default(),
     )
 }
 
@@ -338,6 +347,7 @@ fn with_starts(
     metrics: Metrics,
     style: PageStyle,
     starts: &[usize],
+    glue: &ams::Skips,
 ) -> Result<pagination::Layout, Error> {
     let Metrics {
         height,
@@ -375,7 +385,15 @@ fn with_starts(
         // An AMS article ends with infinitely stretchable vertical space.
         // This absorbs the last page's slack only after the actual text
         // and its footnotes have been measured. Never hide an overflow.
-        if next == Some(j) || style == PageStyle::AmsArticle && j == rows.len() {
+        if !glue.is_empty() {
+            glue.cost(
+                i,
+                j,
+                used,
+                u64::from(height.get()),
+                next == Some(j) || j == rows.len(),
+            )
+        } else if next == Some(j) || style == PageStyle::AmsArticle && j == rows.len() {
             used.max(u64::from(height.get()))
         } else {
             used

@@ -148,12 +148,25 @@ pub fn web_address(address: &str) -> bool {
         })
 }
 
+/// The class skip before an AMS block. Explicit paragraph spacing, title
+/// material and the interior of a multi-line formula remain fixed.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum ArticleSkip {
+    #[default]
+    Fixed,
+    Section,
+    Minor,
+    Theorem,
+    Proof,
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Paragraph {
     pub english: Option<std::sync::Arc<English>>,
     /// Measure Latin lines by their glyphs, with the top skip supplied
     /// by the article at page breaks.
     pub article_ink: bool,
+    pub article_skip: ArticleSkip,
     article_title: bool,
     // None for body and ordinary marked footnotes, true at the first credit.
     article_note: Option<bool>,
@@ -1729,6 +1742,51 @@ mod tests {
         rows[1].extra = 17;
         let layout = pages(&mut rows, &[n(1); 3], n(50), n(19), 2).unwrap();
         assert_eq!(layout.lines, [1, 1, 1]);
+    }
+
+    #[test]
+    fn ams_page_glue_respects_the_cut_class_limits_and_footnote_reservation() {
+        use cuts::ams::Skips;
+        let ps = [
+            ArticleSkip::Section,
+            ArticleSkip::Theorem,
+            ArticleSkip::Theorem,
+            ArticleSkip::Fixed,
+        ]
+        .map(|article_skip| Paragraph {
+            article_skip,
+            ..Paragraph::default()
+        });
+        let mut rows = [row(1, 2), row(1, 2), row(1, 2), row(1, 2)];
+        for (i, r) in rows.iter_mut().enumerate() {
+            r.paragraph = i;
+            r.before = [8_000, 6_000, 6_000, 6_000][i];
+        }
+        let glue = Skips::measure(&ps, &mut rows, n(12_000));
+        cuts::chain(&mut rows, n(60_000), n(12_000), 0).unwrap();
+        let natural = rows[3].baseline + rows[3].down;
+        assert_eq!(natural, 54_002);
+        let mut page = rows.clone();
+        glue.fit(&mut page, 0, natural + 4_000, false);
+        // The section skip at the top is discarded. The fixed gap above
+        // the last paragraph does not receive a share.
+        assert_eq!(page.map(|r| r.baseline), [0, 20_000, 40_000, 58_000]);
+        // On a continuation page the first theorem's skip belongs to
+        // neither page. Only the second one can shrink or stretch.
+        let mut continuation = rows.clone();
+        glue.fit(&mut continuation[1..], 1, 36_002 + 2_000, false);
+        assert_eq!(
+            continuation.map(|r| r.baseline),
+            [0, 18_000, 38_000, 56_000]
+        );
+        assert_eq!(glue.cost(1, 4, 36_002, 33_601, true), u64::MAX);
+        let mut last = rows.clone();
+        glue.fit(&mut last, 0, natural + 4_000, true);
+        assert_eq!(last[3].baseline, 54_000);
+        assert_eq!(glue.cost(0, 4, natural, natural - 4_801, false), u64::MAX);
+        assert!(glue.cost(0, 4, natural, natural - 4_800, false) <= natural - 4_800);
+        glue.fit(&mut rows, 0, natural - 4_800, true);
+        assert_eq!(rows.map(|r| r.baseline), [0, 15_600, 31_200, 49_200]);
     }
 
     #[test]

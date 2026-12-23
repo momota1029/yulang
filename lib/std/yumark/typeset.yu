@@ -2778,6 +2778,7 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
     my $after = 0
     my $listing = false
     my $previous_front = ""
+    my $after_statement = false
     my $after_display = false
     my $continuation = -1
     my $minor_heading = false
@@ -2819,6 +2820,7 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
         if kind == "statement-end" and part.target.family == "" and english and print_article:
             &after_display = false
             &after = maximum $after (scaled leading 500)
+            &after_statement = true
         if kind == "statement-end" and part.target.family == "section-series":
             numbering::interlude (field part.content)
         if kind == "statement-end" and part.target.family == "tex-appendix":
@@ -2852,7 +2854,12 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
             else: write_para: opening p gap
             if ams:
                 &previous_front = if front: part.target.family else: ""
-                article_role part first
+                if part.content == "proof": print_job::line "article-part proof"
+                else if first.kind == "heading": print_job::line "article-part theorem"
+                else if $after_statement and not (division or front) and $after > 0:
+                    print_job::line "article-part theorem"
+                else: article_role part first
+            &after_statement = false
             &after_display = ams and first.kind == "display"
             &after = closing
             if web and (first.kind == "section" or first.kind == "division"):

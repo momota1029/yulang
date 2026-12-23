@@ -3,7 +3,7 @@
 use super::super::texts;
 use rustybuzz::ttf_parser::Face;
 use yu_core::typeset::pdf::mixed::{
-    Alignment, Flex, Glue, Paragraph,
+    Alignment, ArticleSkip, Flex, Glue, Paragraph,
     book::{Book, Folio, Head},
 };
 
@@ -118,6 +118,13 @@ impl<'a> Article<'a> {
     pub fn start(&mut self, index: usize, p: &mut Paragraph) {
         self.role = std::mem::take(&mut self.next);
         p.article_metrics(self.italic, self.role == "title");
+        p.article_skip = match self.role {
+            "section" => ArticleSkip::Section,
+            "subsection" | "subsubsection" => ArticleSkip::Minor,
+            "theorem" => ArticleSkip::Theorem,
+            "proof" => ArticleSkip::Proof,
+            _ => ArticleSkip::Fixed,
+        };
         p.line_pitch = std::num::NonZeroU32::new(match self.role {
             "title" => 13_948, // 14 TeX pt
             "abstract" | "keywords" | "thanks" | "date" | "address" | "email" => 9_963,
