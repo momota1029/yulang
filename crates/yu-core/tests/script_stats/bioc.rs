@@ -328,6 +328,35 @@ my z = iranges [] []
 }
 
 #[test]
+fn run_cursors_skip_zero_lengths_and_preserve_negative_interval_boundaries() {
+    let src = r#"use std::bioc::ranges::*
+use std::bioc::vectors::*
+my v = runs [8,-1,5,-1,0,7] [0,2,0,1,1,0]
+(v.values,v.lengths,v.ends,v.decode_runs)
+my empty = runs [9,-1,0] [0,0,0]
+(empty.size,empty.ends,empty.decode_runs)
+my x = iranges [-3,-5,-2,-3,-5] [2,4,0,0,0]
+my queries = iranges [-3,-5,-4,-2,-6] [0,0,1,0,2]
+my h = queries.find_overlaps x
+(h.queries,h.subjects,h.query_counts)
+queries.count_overlaps x
+my w = x.weighted_coverage (-7) 8 [2,-1,91,30,10]
+(w.values,w.lengths,w.sum_runs)
+(x.coverage_window (-3) 0).decode_runs"#;
+    assert_eq!(
+        roots(src),
+        [
+            "([-1, 0], [3, 1], [3, 4], [-1, -1, -1, 0])",
+            "(0, [], [])",
+            "([0, 2, 3, 3, 4, 4], [1, 1, 0, 1, 1, 4], [1, 0, 1, 2, 2])",
+            "[1, 0, 1, 2, 2]",
+            "([0, -1, 1, 0], [2, 2, 2, 2], 0)",
+            "[]",
+        ]
+    );
+}
+
+#[test]
 fn coverage_and_run_windows_keep_exact_positions_beyond_binary64() {
     let src = r#"use std::bioc::ranges::*
 use std::bioc::vectors::*

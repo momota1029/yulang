@@ -62,21 +62,26 @@ pub find_overlaps(query: integer_ranges, subject: integer_ranges) =
     my ids = stable_order subject.starts
     my starts = gather ids subject.starts
     my ends = gather ids (stops subject)
-    my prefix_max (top,out) b =
-        my new_top = if builtin::length out == 0: b else: larger top b
-        (new_top,out+[new_top])
-    my (_,high) = ends.fold (0,[]) prefix_max
-    my append (queries,subjects) i =
+    my $top = 0
+    my high = (0..<builtin::length ends).map: \j ->
+        &top = if j == 0: ends[j] else: larger $top ends[j]
+        $top
+    my append pairs i =
         my a = query.starts[i]
         my b = a+query.widths[i]
         my lo = integer_bound true a high
         my hi = integer_bound false b starts
         my keep out j = if ends[j] > a: out+[ids[j]] else: out
         my matches = integer_sort: (lo..<hi).fold [] keep
-        (queries+matches.map(\_ -> i),subjects+matches)
-    my (q,s) = (0..<builtin::length query.starts).fold ([],[]) append
+        pairs+(matches.map: \j -> (i,j))
+    my pairs = (0..<builtin::length query.starts).fold [] append
+    my q = pairs.map: \(i,_) -> i
+    my s = pairs.map: \(_,j) -> j
     hits {queries:[..q], subjects:[..s], nqueries:builtin::length query.starts,
           nsubjects:builtin::length subject.starts}
+
+// Accumulate one sequence of pairs so the append can reuse its prefix.
+my spans pairs = iranges (pairs.map: \(a,_) -> a) (pairs.map: \(_,w) -> w)
 
 // Merge overlaps and adjacent intervals. Isolated empty ranges survive
 // reduction but do not contribute any points to set operations.
@@ -85,18 +90,21 @@ pub reduce_ranges(x: integer_ranges) =
     my n = builtin::length ids
     if n == 0: iranges [] []
     else:
-        my $starts: list int = []
-        my $widths: list int = []
         my $a = x.starts[ids[0]]
         my $b = $a
-        for i in ids:
+        my emit out i =
             my start = x.starts[i]
+            my stop = start+x.widths[i]
             if start > $b:
-                &starts = $starts+[$a]
-                &widths = $widths+[$b-$a]
+                my span = ($a,$b-$a)
                 &a = start
-            &b = larger $b (start+x.widths[i])
-        iranges ($starts+[$a]) ($widths+[$b-$a])
+                &b = stop
+                out+[span]
+            else:
+                &b = larger $b stop
+                out
+        my merged = ids.fold [] emit
+        spans (merged+[($a,$b-$a)])
 
 my join_ranges(x: integer_ranges, y: integer_ranges) =
     iranges (x.starts+y.starts) (x.widths+y.widths)
@@ -109,28 +117,28 @@ pub range_union x y = reduce_ranges: nonempty_ranges: join_ranges x y
 
 // Visit every nonempty segment once. A start adds its weight and the
 // exclusive stop subtracts it. Coincident endpoints take effect together.
-my sweep f init (x: integer_ranges) (weights: list int) =
+my sweep keep output (x: integer_ranges) (weights: list int) =
     my n = same_length x.starts weights
     my events = [..x.starts,..stops x]
     my ids = stable_order events
-    my step (state,previous,total) i =
-        my p = events[i]
-        my out = if p > previous: f state previous p total else: state
-        my delta = if i < n: weights[i] else: -weights[i-n]
-        (out,p,total+delta)
-    if n == 0: init
+    if n == 0: []
     else:
-        my (out,_,_) = ids.fold (init,events[ids[0]],0) step
-        out
+        my $previous = events[ids[0]]
+        my $total = 0
+        my step out i =
+            my p = events[i]
+            my a = $previous
+            my value = $total
+            &previous = p
+            &total += if i < n: weights[i] else: -weights[i-n]
+            if p > a and keep a p value: out+[(output a value,p-a)]
+            else: out
+        ids.fold [] step
 
 my weights_for(x: integer_ranges, w: int) = x.starts.map: \_ -> w
 
 my parts accept x weights =
-    my add (starts,widths) a b value =
-        if accept value: (starts+[a],widths+[b-a])
-        else: (starts,widths)
-    my (starts,widths) = sweep add ([],[]) x weights
-    iranges starts widths
+    spans: sweep (\_ _ v -> accept v) (\a _ -> a) x weights
 
 pub disjoin_ranges x = parts (\v -> v > 0) x (weights_for x 1)
 
@@ -157,8 +165,6 @@ pub coverage_window lo width x = weighted_coverage lo width (weights_for x 1) x
 
 pub weighted_coverage(lo: int, width: int, weights: list int, x: integer_ranges) =
     my window = iranges [lo] [width]
-    my add (values,lengths) a b total =
-        if a < lo or b > lo+width: (values,lengths)
-        else: (values+[total],lengths+[b-a])
-    my (values,lengths) = sweep add ([],[]) (join_ranges x window) (weights+[0])
-    runs values lengths
+    my inside a b _ = not (a < lo or b > lo+width)
+    my pairs = sweep inside (\_ v -> v) (join_ranges x window) (weights+[0])
+    runs (pairs.map: \(v,_) -> v) (pairs.map: \(_,k) -> k)
