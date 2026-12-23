@@ -336,3 +336,19 @@ wasm-bindgen --target web --out-dir "$checks/pkg" \
 node tools/stats/compare-wasm.mjs "$cli" "$checks/pkg" "$checks"/guide/*.yu "$checks"/programs/*.yu
 node tools/stats/compare-wasm.mjs "$cli" "$checks/pkg"
 ```
+
+### 公開先の変更との統合
+
+上記の費用を調べた時点の A、B、ラムダの走査を共有した版に対応する変更は、
+`a3ae82b3f7` からの履歴では順に `2e4bb4a2c0`、`aeff3bfedd`、`bbff950678` になる。
+土台が異なるため、上表の時間は統合前の記録として扱う。
+
+`c3f3d76c02` の名前付きハンドラと型注釈付きセルの修正を合わせた。
+ハンドラの各適用で得たセルの参照先と列配置を、その適用の外に残さない。
+`460c3f412f` の回帰では、別々の `nondet::list` から同じ `fold []` を呼び、
+空の入力、タプルの列、入れ子のリストの結果を照合した。
+
+統合後に上記の整形、依存関係、ワークスペースの検査と同じ 34 ターゲットの Rust 検査を実行した。
+`script_nested_columns` は上流の 1 件とこの回帰を含めて 30 件、`script_stats` は 288 件。
+全対象で重複を除き 2,093 件が成功し、`paired_edits` は引き続き対象外とした。
+両方の手引き、PDF と SVG、64,000 行 4 列とその転置の照合も再実行した。
