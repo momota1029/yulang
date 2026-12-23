@@ -2249,3 +2249,20 @@ flags::explicit()
 flags::implicit()"#;
     assert_eq!(run(source), ["2", "1"]);
 }
+
+#[test]
+fn private_reference_keys_survive_module_linking_and_shadowing() {
+    let src = r#"mod a:
+    my $value = 1
+    my &buf = &value
+    &buf += 4
+    pub seen = $value
+mod b:
+    my $value = 2
+    for i in 1..<4:
+        &value += i
+    pub seen = $value
+my $value = 9
+(a::seen,b::seen,$value)"#;
+    assert_eq!(run(src), ["()", "()", "(5, 8, 9)"]);
+}

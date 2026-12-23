@@ -25,6 +25,13 @@ pub(super) fn distinct(pat: &Node) -> Result<(), Diagnostic> {
     names(pat).map(drop)
 }
 
+pub(super) fn spelling(node: &Node) -> Result<String, Diagnostic> {
+    match spellings(&node.green()).next() {
+        Some((K::SigilIdentifier, text)) => Ok(text.to_owned()),
+        _ => identifier(node),
+    }
+}
+
 pub(super) fn names(pat: &Node) -> Result<HashSet<String>, Diagnostic> {
     with_defaults(pat, |_, _| {})
 }
@@ -123,10 +130,7 @@ fn collect<const ARM: bool>(
             if let Some(sub) = node.children().find(|n| n.kind() == K::Pattern) {
                 return collect::<ARM>(&sub, seen, default);
             }
-            let name = match spellings(&node.green()).next() {
-                Some((K::SigilIdentifier, text)) => text.to_owned(),
-                _ => identifier(node)?,
-            };
+            let name = spelling(node)?;
             if name != "_" && !seen.insert(name.clone()) {
                 return Err(error(node, Cause::Duplicate(name)));
             }

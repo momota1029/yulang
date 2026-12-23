@@ -173,6 +173,15 @@ struct Local {
 }
 
 impl Local {
+    // §3c.6. Reading a cell and passing its reference use one lexical
+    // key in both flat files and files with imported modules.
+    fn key_name(mut name: String) -> String {
+        if name.starts_with('&') {
+            name.replace_range(..1, "$");
+        }
+        name
+    }
+
     fn new(position: usize, flat_name: Option<&str>) -> Self {
         let key = match flat_name {
             Some(name) => format!("@{position}:{name}"),
@@ -300,10 +309,8 @@ impl Link {
             }
             let head = item.first_child().ok_or_else(|| unsupported(item))?;
             let pattern = one(&head, K::Pattern)?;
-            for mut name in super::binders::names(&pattern)? {
-                if name.starts_with('&') {
-                    name.replace_range(..1, "$");
-                }
+            for name in super::binders::names(&pattern)? {
+                let name = Local::key_name(name);
                 let slot = Local::new(position, Some(&name));
                 local
                     .entry(name)
@@ -1373,7 +1380,11 @@ impl Loader<'_> {
                     let public = tokens(&head).any(|t| matches!(t.kind(), K::PubKw | K::OurKw));
                     let scope = &mut self.link.scopes[id];
                     for binder in names {
-                        let name = identifier(&binder)?;
+                        let name = if !public && binder.kind() == K::IdentifierPattern {
+                            Local::key_name(super::binders::spelling(&binder)?)
+                        } else {
+                            identifier(&binder)?
+                        };
                         if binder.kind() == K::PatternAliasTail && name == "_" {
                             continue;
                         }
@@ -1407,7 +1418,7 @@ impl Loader<'_> {
                     self.link.chapters.children |= parent.is_some();
                     self.link.scopes[id].manuscript = Some(self.link.items.len());
                 }
-                K::OperatorChain | K::PostfixIfExpression => {}
+                K::OperatorChain | K::PostfixIfExpression | K::ForStatement => {}
                 _ => return Err(unsupported(&node)),
             }
             self.link.owners.push(id);
