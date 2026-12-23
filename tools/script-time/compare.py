@@ -15,9 +15,11 @@ COMPILE_CASES = ("independent", "constant-cycle", "forward-cycle")
 RUNS = 3
 
 
-def compile_worker(lib, dest, source, *, externs=()):
+def compile_worker(lib, dest, source, *, externs=(), cfgs=()):
     # Cargo may place dependencies under deps or build/<crate>/<hash>/out.
     args = ["rustc", "--edition", "2024", "-O", Path(__file__).with_name(source)]
+    for cfg in cfgs:
+        args.extend(["--cfg", cfg])
     dirs = [lib / "deps", *sorted(lib.glob("build/*/*/out"))]
     for directory in dirs:
         if directory.is_dir():

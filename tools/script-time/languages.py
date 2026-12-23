@@ -164,7 +164,9 @@ def main():
                           ("jit", args.jit)):
             if lib:
                 binaries[name] = Path(tmp) / name
-                compare.compile_worker(lib, binaries[name], "invocations.rs", externs=("mimalloc",))
+                cfgs = ("verify_native",) if name == "jit" else ()
+                compare.compile_worker(lib, binaries[name], "invocations.rs",
+                                       externs=("mimalloc",), cfgs=cfgs)
         os.sched_setaffinity(0, {args.cpu})
         start = time.monotonic()
         with ExitStack() as stack:

@@ -33,6 +33,25 @@ fn main() {
                 }
                 println!("{}", start.elapsed().as_nanos());
             }
+            // A binary built without the optional backend would also
+            // produce the right numbers. Check the observed path in a
+            // separate VM after the last timed sample.
+            #[cfg(verify_native)]
+            {
+                let (bytes, report) = program.observe(65_536).unwrap();
+                assert_eq!(bytes, expected);
+                assert!(
+                    report.native_steps > 0 && report.native_steps <= report.grouped_steps,
+                    "no native execution for {} (check --jit and its target)",
+                    path.display()
+                );
+                eprintln!(
+                    "{} observed {} native steps of {} grouped",
+                    path.file_name().unwrap().to_string_lossy(),
+                    report.native_steps,
+                    report.grouped_steps
+                );
+            }
             Ok(Vec::new())
         })
         .unwrap();
