@@ -142,6 +142,10 @@ pub struct Report {
     pub grouped_steps: usize,
     /// Grouped steps executed by the optional native back end.
     pub native_steps: usize,
+    /// List elements represented by the start and length of a translated range.
+    pub range_elements: usize,
+    /// Iterations returning silently throughout a checked integer interval.
+    pub silent_steps: usize,
     /// Sequential fold elements evaluated as unboxed transitions.
     pub reduced: usize,
     /// Sequential map elements appended after checked scalar calls.
@@ -512,6 +516,7 @@ enum Instr {
     Range(u32, Src, Src, bool),
     OpenRange(u32, Src, bool),
     Batch(u32),
+    Bounds,
     Reduce(Src, u32),
     Map(Src, u32),
     Step(u32, Src, Src, usize),

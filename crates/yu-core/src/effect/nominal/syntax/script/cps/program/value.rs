@@ -329,6 +329,9 @@ impl V {
                 if let Self::List(_, data) = &self
                     && match &**data {
                         Sequence::Packed(xs) => xs.matches(item),
+                        Sequence::Range { .. } => {
+                            matches!(item.as_ref(), Shape::Number(Base::Int))
+                        }
                         Sequence::Flat(_, Elements::Numbers(t)) => {
                             matches!(item.as_ref(),Shape::Number(to) if to==t)
                         }

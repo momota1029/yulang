@@ -7,6 +7,7 @@ use std::rc::Rc;
 use value::{Partial, Transport, V};
 
 mod batch;
+mod bounds;
 mod calls;
 mod direct;
 mod evidence;
@@ -588,6 +589,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 Reduce(fun, acc) => self.traverse_numeric::<false>(fun, acc)?,
                 Map(fun, acc) => self.traverse_numeric::<true>(fun, acc)?,
                 Batch(id) => self.batch(&self.p.plans[id as usize])?,
+                Bounds => self.skip_silent_loop(),
                 Step(dst, seq, i, end) => {
                     let V::Small(i) = self.read(i)? else {
                         return Err(Invalid);

@@ -53,6 +53,9 @@ pub(super) fn select(p: &mut Program, sites: Vec<(usize, Loop)>) {
             } else {
                 Instr::Reduce(fun, acc)
             };
+        } else if matches!(p.code[pc + 2], Instr::Enter(..)) {
+            // A for body returning no state can still perform checks.
+            p.code[pc] = Instr::Bounds;
         }
     }
 }

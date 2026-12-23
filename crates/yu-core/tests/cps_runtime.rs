@@ -792,6 +792,9 @@ mod grouped;
 #[path = "cps_runtime/rectangular.rs"]
 mod rectangular;
 
+#[path = "cps_runtime/bounds.rs"]
+mod bounds;
+
 #[path = "cps_runtime/depth.rs"]
 mod depth;
 
