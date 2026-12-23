@@ -10,15 +10,17 @@ pub order(xs: list float) =
 // On ties the left index wins.
 our stable_order xs =
     my n = builtin::length xs
-    my $ids = [..(0..<n)]
+    // A merge writes exactly n indices. Reuse two indexed buffers so
+    // no pass repeatedly copies the already merged prefix.
+    my $ids: array int = [..(0..<n)]
+    my $out: array int = [..(0..<n)]
     my $width = 1
     for _ in 0..<n:
         if not ($width < n): last
-        my $out: list int = []
         my $left = 0
         my $i = 0
         my $j = $width
-        for _ in 0..<n:
+        for k in 0..<n:
             my mid = $left+$width
             my end = mid+$width
             my take_left =
@@ -30,18 +32,21 @@ our stable_order xs =
                     my right_first = xs[b] < xs[a]
                     not right_first
             if take_left:
-                &out += [$ids[$i]]
+                &out[k] = $ids[$i]
                 &i += 1
             else:
-                &out += [$ids[$j]]
+                &out[k] = $ids[$j]
                 &j += 1
             if $i == mid and $j == end:
                 &left = end
                 &i = end
                 &j = end+$width
+        my previous = $ids
         &ids = $out
+        &out = previous
         &width *= 2
-    $ids
+    my result:list int = $ids
+    result
 
 pub sorted(xs: list float) = (order xs).map: \i -> xs[i]
 
