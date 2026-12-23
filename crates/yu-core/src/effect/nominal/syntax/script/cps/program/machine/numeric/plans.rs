@@ -60,19 +60,17 @@ impl Cache {
         Some(result)
     }
 
-    // Only the fold that just validated this plan may continue here.
+    // Only the traversal that just validated this plan may continue here.
     // Every capture has its own operand number, disjoint from the
-    // two arguments and from all results, including branch joins.
-    pub(super) fn repeat<const TRACE: bool>(
+    // arguments and from all results, including branch joins.
+    pub(super) fn repeat<const TRACE: bool, const N: usize>(
         &mut self,
         id: u32,
-        acc: Word,
-        item: Word,
+        args: [Word; N],
     ) -> Option<(Word, usize, usize)> {
         let plan = self.entries.get(id as usize)?.recent.as_deref()?;
         let values = self.values.as_deref_mut()?;
-        values[0] = acc;
-        values[1] = item;
+        values[..N].copy_from_slice(&args);
         plan.evaluate::<TRACE>(values)
     }
 }

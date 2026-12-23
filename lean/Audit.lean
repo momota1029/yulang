@@ -1824,6 +1824,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.column_map
 #print axioms Yulang.RegisterCalls.column_fold
 #print axioms Yulang.RegisterCalls.reduce_checked
+#print axioms Yulang.RegisterCalls.map_checked
 #print axioms Yulang.RegisterCalls.block_resume
 #print axioms Yulang.RegisterCalls.resume_view
 #print axioms Yulang.RegisterCalls.cut_view

@@ -2,6 +2,75 @@
 use super::*;
 
 #[test]
+fn mapped_words_keep_their_prefix_on_big_integer_fallback() {
+    let t = check(
+        r#"my scale k = [1,2,5,3].map: \x -> x*k
+say: scale 2000000000000000000"#,
+        "[2000000000000000000, 4000000000000000000, 10000000000000000000, 6000000000000000000]\n",
+    );
+    assert_eq!(t.mapped, 2);
+}
+
+#[test]
+fn a_repeated_map_can_leave_at_the_first_overflow() {
+    let t = check(
+        r#"my translate x = if x==24: 9223372036854775807 else: 3*x
+my apply f =
+    my xs = (0..<48).map: \i -> 1+f i
+    say (xs[0], xs[23], xs[24], xs[25], xs[47])
+apply translate"#,
+        "(1, 70, 9223372036854775808, 76, 142)\n",
+    );
+    assert_eq!(t.mapped, 24);
+    assert!(t.repeated_steps > 0);
+}
+
+#[test]
+fn a_real_map_only_appends_single_results_from_the_numeric_window() {
+    let t = check(
+        r#"my one (x:float) = x*x + 1.0
+my two (x:float) = (x, x+1.0)
+say: [2.0,3.0].map one
+say: [2.0,3.0].map two"#,
+        "[5.0, 10.0]\n[(2.0, 3.0), (3.0, 4.0)]\n",
+    );
+    assert_eq!(t.mapped, 2);
+    assert_eq!(t.real_plans, 4);
+}
+
+#[test]
+fn mapping_rechecks_captures_at_each_traversal() {
+    let t = check(
+        r#"my apply f =
+    my ys = (0..<48).map: \i -> f (i+1)
+    say (ys[0], ys[17], ys[47])
+my offset k = \x -> x+k
+my scale k x = x*k
+apply (offset 1)
+apply (scale 3)
+apply (offset 8)"#,
+        "(2, 19, 49)\n(3, 54, 144)\n(9, 26, 56)\n",
+    );
+    assert_eq!(t.mapped, 144);
+    assert!(t.repeated_steps > 96);
+}
+
+#[test]
+fn a_callback_can_suspend_after_a_checked_map_prefix() {
+    let t = check(
+        r#"act bit:
+    our coin: () -> bool
+my both(action: [bit] _) = catch action:
+    bit::coin(), k -> both(k true) + both(k false)
+my choose x = if bit::coin(): x else: 10
+my apply (f:int -> [bit] int) = [1,2,3].map: \x -> if x==2: f x else: x
+say: both: apply choose"#,
+        "[1, 2, 3, 1, 10, 3]\n",
+    );
+    assert_eq!((t.mapped, t.requests, t.resumes), (1, 1, 2));
+}
+
+#[test]
 fn a_stored_arrow_applies_its_result_conversion_after_the_second_argument() {
     let t = check(
         r#"struct reader { f: int -> int -> float }

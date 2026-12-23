@@ -126,17 +126,17 @@ impl<'a> Body<'a> {
         }
     }
 
-    pub(super) fn step<const TRACE: bool>(
+    #[inline]
+    pub(super) fn step<const TRACE: bool, const N: usize>(
         &mut self,
         words: &mut Vec<Word>,
         stack: &mut Stack,
-        acc: Word,
-        item: Word,
+        args: [Word; N],
     ) -> Option<(Word, bool)> {
         // The body and its immutable captures live for exactly one
-        // reduction. No general call can run between successful steps.
+        // traversal. No general call can run between successful steps.
         if self.repeated
-            && let Some((value, calls, tails)) = stack.cache.repeat::<TRACE>(self.id, acc, item)
+            && let Some((value, calls, tails)) = stack.cache.repeat::<TRACE, N>(self.id, args)
         {
             if TRACE {
                 stack.calls = calls;
@@ -144,9 +144,17 @@ impl<'a> Body<'a> {
             }
             return Some((value, true));
         }
-        words.clear();
-        words.extend([Word::Unit, acc, item]);
         stack.begin();
+        if N == 1
+            && let Some(plan) =
+                stack.real::<TRACE>(self.p, &self.p.functions[self.id as usize], &args, true)
+        {
+            self.repeated = false;
+            return Some((Word::Float(stack.reals[plan.outputs[0] as usize]), false));
+        }
+        words.clear();
+        words.push(Word::Unit);
+        words.extend(args);
         let ResultSlots::One(x) = self.run::<TRACE>(words, stack, true)? else {
             return None;
         };
@@ -168,12 +176,12 @@ impl<'a> Body<'a> {
         &mut self,
         words: &mut Vec<Word>,
         stack: &mut Stack,
-        in_fold: bool,
+        traversal: bool,
     ) -> Option<ResultSlots> {
         self.borrowed.clear();
         let p = self.p;
         let id = self.id;
-        if (in_fold || !self.up.is_empty())
+        if (traversal || !self.up.is_empty())
             && let Some((value, calls, tails)) =
                 stack.cache.run::<TRACE>(p, id, self.up, &words[1..])
         {
@@ -193,7 +201,7 @@ impl<'a> Body<'a> {
                     let value = read(x)?;
                     let Some(frame) = stack.frames.pop() else {
                         let value = value.result()?;
-                        if in_fold || !self.borrowed.is_empty() {
+                        if traversal || !self.borrowed.is_empty() {
                             stack.cache.observe::<TRACE>(p, id, self.up);
                         }
                         return Some(ResultSlots::One(value));

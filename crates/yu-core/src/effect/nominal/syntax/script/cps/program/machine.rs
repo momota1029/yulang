@@ -582,7 +582,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     has.add(&v, items.is_empty());
                     items.push_back(v);
                 }
-                Reduce(fun, acc) => self.reduce(fun, acc)?,
+                Reduce(fun, acc) => self.traverse_numeric::<false>(fun, acc)?,
+                Map(fun, acc) => self.traverse_numeric::<true>(fun, acc)?,
                 Batch(id) => self.batch(&self.p.plans[id as usize])?,
                 Step(dst, seq, i, end) => {
                     let V::Small(i) = self.read(i)? else {

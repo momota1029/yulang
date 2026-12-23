@@ -1,4 +1,4 @@
-//! Sequential, checked recurrence over unboxed words. No partial
+//! Sequential, checked maps and folds over unboxed words. No partial
 //! application, register window or closure allocation per element.
 //! The complete Step loop is the continuation for every other case.
 use super::*;
@@ -11,12 +11,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     // The callback is tested after all argument expressions have run.
     // A computing stage, a protected call, a user operation or a
     // recursive dependency always keeps the original control flow.
-    pub(super) fn reduce(&mut self, fun: Src, acc: u32) -> Run<()> {
+    pub(super) fn traverse_numeric<const MAP: bool>(&mut self, fun: Src, acc: u32) -> Run<()> {
         let Instr::Step(_, sequence, Src::Local(position), exit) = self.p.code[self.pc] else {
             return Err(Invalid);
         };
         let dst = self.base + acc as usize;
-        let Some(mut value) = Word::number(&self.regs[dst]) else {
+        let mut value = if MAP {
+            Word::Unit
+        } else if let Some(x) = Word::number(&self.regs[dst]) {
+            x
+        } else {
             return Ok(());
         };
         if self.used > self.depth || self.calls.last().is_some_and(|r| r.root == SCALAR) {
@@ -32,20 +36,36 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             _ => return Ok(()),
         };
         let f = &self.p.functions[id as usize];
-        if f.arity != 2 || !f.numeric {
+        if !f.numeric || f.arity != (if MAP { 1 } else { 2 }) {
             return Ok(());
         }
         let sequence = self.read(sequence)?;
         let Some((source, length)) = Source::from(&sequence) else {
             return Ok(());
         };
+        // Use the original Push buffer. It belongs to this invocation,
+        // and an ordinary Step may still capture it after a partial run.
+        let mut output = if MAP {
+            let V::List(0, xs) = &mut self.regs[dst] else {
+                return Ok(());
+            };
+            let value::Sequence::Flat(xs, has) = Rc::make_mut(xs) else {
+                return Ok(());
+            };
+            Some((xs, has))
+        } else {
+            None
+        };
         let mut body = Body::new(self.p, &self.constants, id, up);
         let mut done = 0;
         while done < length {
             let Some(item) = source.word(done) else { break };
-            let Some((next, repeated)) =
-                body.step::<TRACE>(&mut self.words, &mut self.numeric_stack, value, item)
-            else {
+            let result = if MAP {
+                body.step::<TRACE, 1>(&mut self.words, &mut self.numeric_stack, [item])
+            } else {
+                body.step::<TRACE, 2>(&mut self.words, &mut self.numeric_stack, [value, item])
+            };
+            let Some((next, repeated)) = result else {
                 break;
             };
             if TRACE {
@@ -57,17 +77,30 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 self.report.calls += self.numeric_stack.calls;
                 self.report.tails += self.numeric_stack.tails;
             }
-            value = next;
+            if let Some((xs, has)) = &mut output {
+                let v = next.expand();
+                has.add(&v, xs.is_empty());
+                xs.push_back(v);
+            } else {
+                value = next;
+            }
             done += 1;
         }
         if TRACE {
-            self.report.reduced += done;
+            if MAP {
+                self.report.mapped += done;
+                self.report.numeric_calls += done;
+            } else {
+                self.report.reduced += done;
+            }
             self.report.calls += done;
         }
-        // RegisterCalls.reduce_checked. Commit only the prefix whose
-        // transitions fit, and leave the next element to Step.
+        // RegisterCalls.reduce_checked and map_checked. Leave the
+        // first uncommitted element and the whole suffix to Step.
         if done != 0 {
-            self.regs[dst] = value.expand();
+            if !MAP {
+                self.regs[dst] = value.expand();
+            }
             if done == length {
                 self.pc = exit;
             } else {

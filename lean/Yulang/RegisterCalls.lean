@@ -570,6 +570,29 @@ theorem reduce_checked (tryStep : γ → α → Option γ) (step : β → α →
     | none => rfl
     | some b => simp only [ih, valid _ _ _ h, List.foldl_cons]
 
+-- The first unrepresentable element is still part of the ordinary
+-- traversal. The completed prefix is immutable, including when the
+-- remaining callback suspends and its continuation is used again.
+def mapChecked {M : Type → Type} [Monad M] (attempt : α → Option γ)
+    (apply : α → M β) (expand : γ → β) : List α → M (List β)
+  | [] => pure []
+  | x :: xs =>
+    match attempt x with
+    | some v => do pure (expand v :: (← mapChecked attempt apply expand xs))
+    | none => (x :: xs).mapM apply
+
+theorem map_checked {M : Type → Type} [Monad M] [LawfulMonad M]
+    (attempt : α → Option γ) (apply : α → M β) (expand : γ → β) (xs : List α)
+    (valid : ∀ x v, attempt x = some v → apply x = pure (expand v)) :
+    mapChecked attempt apply expand xs = xs.mapM apply := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [mapChecked]
+    cases h : attempt x with
+    | none => rfl
+    | some v => simp only [ih, List.mapM_cons, valid _ _ h, pure_bind]
+
 end Blocks
 
 section Callbacks

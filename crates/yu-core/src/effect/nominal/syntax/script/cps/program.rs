@@ -134,12 +134,14 @@ pub struct Report {
     pub nested_numeric: usize,
     /// Binary64 entries using numbered operands.
     pub real_plans: usize,
-    /// Checked numeric plans, including repeated steps of a pure fold.
+    /// Checked numeric plans, including repeated steps of a pure traversal.
     pub callback_plans: usize,
     /// Elements that reused the same validated callback environment.
     pub repeated_steps: usize,
     /// Sequential fold elements evaluated as unboxed transitions.
     pub reduced: usize,
+    /// Sequential map elements appended after checked scalar calls.
+    pub mapped: usize,
     /// Transfers at the first instruction requiring general values.
     pub expansions: usize,
     pub tails: usize,
@@ -507,6 +509,7 @@ enum Instr {
     OpenRange(u32, Src, bool),
     Batch(u32),
     Reduce(Src, u32),
+    Map(Src, u32),
     Step(u32, Src, Src, usize),
     Replace(u32, Src),
     Push(u32, Src),

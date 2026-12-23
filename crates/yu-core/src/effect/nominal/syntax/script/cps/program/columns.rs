@@ -47,13 +47,12 @@ pub(super) fn select(p: &mut Program, sites: Vec<(usize, Loop)>) {
             let id = p.plans.len() as u32;
             p.plans.push(plan);
             p.code[pc] = Instr::Batch(id);
-        } else if let Loop::Apply {
-            fun,
-            acc,
-            mapping: false,
-        } = kind
-        {
-            p.code[pc] = Instr::Reduce(fun, acc);
+        } else if let Loop::Apply { fun, acc, mapping } = kind {
+            p.code[pc] = if mapping {
+                Instr::Map(fun, acc)
+            } else {
+                Instr::Reduce(fun, acc)
+            };
         }
     }
 }
