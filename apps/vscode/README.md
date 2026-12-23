@@ -7,6 +7,17 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
+## New in 0.3.12
+
+Edit an [AMS article with a diagram](https://github.com/momota1029/yulang/blob/v0.2.0-preview.8/notes/verification/yumark-ams-sections-figures.yu).
+Change the title, a theorem or a diagram label and check the live preview.
+The editor recalculates the running heads, numbering and connector positions.
+The default `amsart` layout numbers equations continuously on the left.
+Set `equations="section"` or `tags="right"` to follow a different convention.
+
+Choose the matching [VSIX or portable CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.8)
+for your platform.
+
 ## New in 0.3.11
 
 Preview and export figures in articles and presentations. Keep each PNG, JPEG
@@ -17,9 +28,6 @@ export keeps the original PDF page. If a figure is missing, restore it and
 retry **Export PDF**. Each image is limited to 16 MiB and the complete PDF
 export accepts up to 64 MiB of input images. Save the output under a different
 name from any input figure.
-
-Choose the matching [VSIX or portable CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.7)
-for your platform. Larger manuscripts now have more time to build and export.
 
 ## New in 0.3.9
 
