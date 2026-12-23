@@ -7,6 +7,17 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
+## New in 0.3.14
+
+With `std::mark::js`, use `\minipages(widths=(0.46, 0.47), divider=true){Left}{Right}`
+for two text blocks and `\hrule()` for a rule as wide as the current column.
+Tables can share the remaining width between `X` columns and keep stacked
+lines together in a cell. The PDF preview also covers more subscript letters
+in ordinary text.
+
+[Download the matching VSIX or CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.10)
+for your extension host.
+
 ## New in 0.3.13
 
 The preview and PDF export now adjust space around headings, theorems and
