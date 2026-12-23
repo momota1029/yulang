@@ -1,0 +1,58 @@
+// Coordinate maps retain the original row and column order. The
+// QR input below uses the same maps without copying matrix entries.
+use std::bioc::delayed::*
+use std::bioc::sparse::*
+use std::stats::numeric::*
+use std::stats::order::{*, stable_order}
+
+pub role SparseAxes 'm:
+    pub m.nonempty_rows = nonempty_rows m
+    pub m.nonempty_cols = nonempty_cols m
+    pub m.compact_sparse = compact_sparse m
+impl SparseAxes 'm
+
+pub compact_sparse(m: compressed_matrix) =
+    my rows = nonempty_rows m
+    my cols = nonempty_cols m
+    {rows:rows,cols:cols,data:sparse_subset rows cols m}
+
+pub nonempty_cols(m: compressed_matrix) =
+    my keep a j =
+        if m.col_ptr[j] == m.col_ptr[j+1]: a else: a+[j]
+    [..(0..<m.cols).fold [] keep]
+
+// Bound scratch storage by the entry count. On a very long axis
+// sorting integer indices keeps adjacent positions above 2^53 distinct.
+pub nonempty_rows(m: compressed_matrix) =
+    if m.rows > nnzero m: unique_rows m
+    else:
+        my $seen:array bool = [..(0..<m.rows).map: \_ -> false]
+        for i in m.row_index: &seen[i] = true
+        my rows = (0..<m.rows).fold []: \a i -> if $seen[i]: a+[i] else: a
+        [..rows]
+
+my unique_rows(m: compressed_matrix) =
+    my order = stable_order m.row_index
+    my push (prev,ids) k =
+        my i = m.row_index[k]
+        if i == prev: (prev,ids) else: (i,ids+[i])
+    my (_,rows) = order.fold (-1,[]) push
+    [..rows]
+
+// BiocSparse.gram_collapse. All absent rows are identical after
+// centering. Scale their common vector by the square root of their
+// count. Divide by the overall peak before applying this weight.
+our compact_source centered (m: compressed_matrix) params =
+    my rows = nonempty_rows m
+    my cols = nonempty_cols m
+    my n = builtin::length rows
+    my extra = centered and n < m.rows
+    my weight = if extra: root(1.0*(m.rows-n)) else: 0.0
+    my s = params.transform
+    my read i j =
+        my col = cols[j]
+        my x = if i == n: 0.0 else: sparse_value rows[i] col m
+        my z = ((x-s.origins[col])-s.offsets[col])/s.scales[col]
+        if i == n: (z/params.peak)*weight else: z/params.peak
+    my data = delayed (if extra: n+1 else: n) (builtin::length cols) read
+    {data:data,rows:rows,cols:cols,weight:weight}

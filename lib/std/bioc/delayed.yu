@@ -14,6 +14,7 @@ pub role MatrixSource 'source:
 // A delayed reader is already a view. Concrete sources acquire this
 // adapter once, before further transformations compose their readers.
 pub role MatrixView 'm:
+    our m.compressed_source = nil
     pub m.as_delayed = delayed m.matrix_rows m.matrix_cols: \i j ->
         m.matrix_value [i,j]
     pub m.block rows cols = matrix_block rows cols m

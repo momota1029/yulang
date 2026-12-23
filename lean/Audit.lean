@@ -3195,6 +3195,10 @@ run_cmd do
 #print axioms Yulang.BiocSparse.zero_offsets
 #print axioms Yulang.BiocSparse.rotate
 #print axioms Yulang.BiocSparse.gram_append
+#print axioms Yulang.BiocSparse.gram_permutation
+#print axioms Yulang.BiocSparse.gram_repeat
+#print axioms Yulang.BiocSparse.gram_collapse
+#print axioms Yulang.BiocSparse.expand_repeat
 #print axioms Yulang.BiocSparse.gram_reduce
 #print axioms Yulang.BiocSparse.gram_blocks
 #print axioms Yulang.BiocSparse.projection

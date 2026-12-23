@@ -72,6 +72,7 @@ pub struct compressed_matrix {
     pub m.crossprod x = sparse_crossprod x m
     pub m.block rows cols = matrix_block rows cols m
     pub m.realize = realize_matrix m
+    our m.compressed_source = just m
     pub m.as_delayed = delayed_sparse m
     pub m.delayed_sparse = delayed_sparse m
 
@@ -223,14 +224,14 @@ pub sparse_matvec(x: list float, m: compressed_matrix) =
 
 // Rows may be much longer than the stored values. A reducer receives
 // their logical size and the nonzero values, in original order.
-my reduce_cols f (m: compressed_matrix) =
+our reduce_cols f (m: compressed_matrix) =
     (0..<m.cols).fold []: \a j ->
         my xs = (m.col_ptr[j]..<m.col_ptr[j+1]).fold []: \out k -> out+[m.values[k]]
         a+[f m.rows xs]
 
 my total n (xs: list float) = sum xs
 
-my average(n: int, xs: list float) =
+our average(n: int, xs: list float) =
     if n == 0: builtin::abort "bioc: empty sample"
     my s = sum xs
     if finite s: s/n

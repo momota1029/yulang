@@ -72,6 +72,9 @@ say: fit.project_source ["v","u"] next
 [[5.0], [-1.0]]
 ```
 
+学習時に `compressed_matrix` を直接渡すと、`remove_var` の順位は暗黙のゼロを含む列集計で決め、
+選んだ特徴量を圧縮したまま[分解](decomposition.md)へ渡す。空のサンプルも観測数に含める。
+
 `project_source ids source fit` は入力行の ID を学習済みの `fit.xvars` と照合する。
 余分な特徴量があってもよく、必要な行だけを読み出す。必要な ID の欠落、重複、空の ID はエラーになる。
 `fit.project_source` と `fit.project_assay` は、どの入口で作った `pca_result` にも使える。
