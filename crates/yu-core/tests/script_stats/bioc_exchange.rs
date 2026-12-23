@@ -168,3 +168,31 @@ my cols = ["a","b"]
         assert_eq!(String::from_utf8(out).unwrap(), prefix, "{call}");
     }
 }
+
+#[test]
+fn selected_market_cells_include_mirrors_and_expand_repeats_after_aggregation() {
+    let src = r#"my text = "\u{25}\u{25}MatrixMarket matrix coordinate integer symmetric\n4 4 4\n1 1 10\n3 1 5\n3 1 -2\n4 2 7\n"
+my select rows cols = parse_matrix_market_subset rows cols text
+my compare rows cols =
+    my direct = select rows cols
+    my via_full = (parse_matrix_market text).sparse_subset rows cols
+    direct.matrix_market == via_full.matrix_market
+(select [2,0,0,1] [0,2,3,2]).realize
+compare [2,0,0,1] [0,2,3,2]
+compare [2,0,1] [0,2,3]
+compare [] [0,2]
+compare [1,1] []
+my skew = "\u{25}\u{25}MatrixMarket matrix coordinate pattern skew-symmetric\n3 3 2\n3 1\n2 1\n"
+(parse_matrix_market_subset [0,2] [2,0] skew).realize"#;
+    assert_eq!(
+        roots(&format!("{IMPORTS}{src}")),
+        [
+            "[[3.0, 0.0, 0.0, 0.0], [10.0, 3.0, 0.0, 3.0], [10.0, 3.0, 0.0, 3.0], [0.0, 0.0, 7.0, 0.0]]",
+            "true",
+            "true",
+            "true",
+            "true",
+            "[[-1.0, 0.0], [0.0, 1.0]]",
+        ]
+    );
+}
