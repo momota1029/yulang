@@ -199,4 +199,82 @@ theorem fields_in_order {I J : Type} (entries : List (I × J × A))
   | nil => simp
   | cons e es ih => simp [projectEntry, ih]
 
+-- A block can also be formed directly from its known input span.
+def pieces (width : Nat) : Nat → List A → List (List A)
+  | 0, _ => []
+  | n+1, xs => xs.take width :: pieces width n (xs.drop width)
+
+theorem pieces_join (width n : Nat) (xs : List A) (enough : xs.length ≤ n*width) :
+    (pieces width n xs).flatten = xs := by
+  induction n generalizing xs with
+  | zero =>
+    simp at enough
+    simp [pieces, enough]
+  | succ n ih =>
+    rw [Nat.succ_mul] at enough
+    have rest : (xs.drop width).length ≤ n * width := by
+      rw [List.length_drop]
+      omega
+    simp [pieces, ih _ rest]
+
+theorem piece_at (width n i : Nat) (xs : List A) (inside : i < n) :
+    (pieces width n xs)[i]? = some ((xs.drop (i*width)).take width) := by
+  induction n generalizing i xs with
+  | zero => omega
+  | succ n ih =>
+    cases i with
+    | zero => simp [pieces]
+    | succ i =>
+      simp [pieces, ih i _ (Nat.lt_of_succ_lt_succ inside), List.drop_drop,
+        Nat.succ_mul, Nat.add_comm]
+
+theorem block_count (width len : Nat) (positive : 0 < width) :
+    let n := (len+width-1)/width
+    len ≤ n*width ∧ (∀ i, i < n → i*width < len) := by
+  dsimp only
+  have rem := Nat.mod_lt (len+width-1) positive
+  have sum := Nat.div_add_mod (len+width-1) width
+  rw [Nat.mul_comm width] at sum
+  refine ⟨by omega, ?_⟩
+  intro i inside
+  have bound := Nat.mul_le_mul_right width (Nat.succ_le_iff.mpr inside)
+  rw [Nat.succ_mul] at bound
+  omega
+
+-- The parser does not trust the file's advertised count for allocation.
+-- Runs are newest first. Merging two runs preserves the original order
+-- inside them, even when a coordinate occurs many times.
+def carry (batch : List A) : List (List A) → List (List A)
+  | [] => [batch]
+  | older :: tail =>
+    if older.length = batch.length then carry (older ++ batch) tail
+    else batch :: older :: tail
+
+def unpack (runs : List (List A)) := runs.reverse.flatten
+
+theorem carry_order (runs : List (List A)) (batch : List A) :
+    unpack (carry batch runs) = unpack runs ++ batch := by
+  induction runs generalizing batch with
+  | nil => simp [unpack, carry]
+  | cons older tail ih =>
+    rw [carry]
+    split
+    · rw [ih]
+      simp [unpack, List.append_assoc]
+    · simp [unpack, List.append_assoc]
+
+theorem collected_order (xs : List A) (runs : List (List A)) :
+    unpack (xs.foldl (fun rs x => carry [x] rs) runs) = unpack runs ++ xs := by
+  induction xs generalizing runs with
+  | nil => simp
+  | cons x xs ih => simp [ih, carry_order]
+
+theorem unpack_fold (runs : List (List A)) (recent : List A) :
+    runs.foldl (fun acc older => older ++ acc) recent = unpack runs ++ recent := by
+  induction runs generalizing recent with
+  | nil => simp [unpack]
+  | cons older tail ih =>
+    rw [List.foldl_cons, ih]
+    simp [unpack, List.append_assoc]
+
 end Yulang.BiocExchange
