@@ -1,0 +1,55 @@
+# Synthetic site measurements. The Python harness owns this temporary directory.
+suppressPackageStartupMessages(library(HDF5Array))
+args <- commandArgs(trailingOnly = TRUE)
+stopifnot(length(args) == if (args[2] == "sparse") 3 else 2)
+setwd(args[1])
+
+train <- rbind(c(42,42,42,42), c(9,11,10,10), c(0,0,-2,2), c(-2,-2,2,2), c(-5,5,0,0))
+dimnames(train) <- list(c("ref","level","気圧","drift,1",'offset"x'), c("north","south","east","west"))
+future <- rbind(c(2,0), c(0,1), c(2,4), c(1,-2), c(12,10))
+dimnames(future) <- list(c("drift,1",'offset"x',"extra","気圧","level"), c("海岸","plain"))
+write_array <- function(x, stem) {
+    invisible(writeHDF5Array(x, paste0(stem, ".h5"), "measurements", with.dimnames = TRUE))
+}
+
+if (args[2] == "write") {
+    write_array(train, "train-r")
+    write_array(future, "future-r")
+    m <- matrix(c(1L, NA_integer_, 3L, 4L), 2, dimnames = list(c("a","b"), c("x","y")))
+    write_array(m, "missing-r")
+    dimnames(m) <- list(c("a", NA_character_), c("x","y"))
+    write_array(m, "missing-id-r")
+} else if (args[2] == "read") {
+    x <- as.matrix(HDF5Array("train-back.h5", "data/sites"))
+    stopifnot(identical(x, train))
+    labels <- as.matrix(HDF5Array("labels-r.h5", "matrix"))
+    stopifnot(identical(rownames(labels), c("NA", "next\nrow")),
+              identical(colnames(labels), c("NA", "港")),
+              1 / labels[1, 2] == -Inf)
+    # Sign convention in signed_axes: the largest absolute loading is positive.
+    keep <- rownames(train)[-1]
+    model <- prcomp(t(train[keep,]), rank. = 2)
+    scores <- predict(model, t(future[keep,]))
+    for (j in seq_len(ncol(scores))) {
+        v <- model$rotation[, j]
+        if (v[which.max(abs(v))] < 0) scores[, j] <- -scores[, j]
+    }
+    y <- as.matrix(HDF5Array("scores-r.h5", "matrix"))
+    stopifnot(identical(dimnames(scores), dimnames(y)), max(abs(scores-y)) < 1e-12)
+    cat("HDF5Array", as.character(packageVersion("HDF5Array")), "and rhdf5",
+        as.character(packageVersion("rhdf5")), "matched both axes, values and prcomp projections\n")
+} else if (args[2] == "sparse") {
+    expected <- as.matrix(Matrix::readMM(args[3]))
+    sites <- as.matrix(H5SparseMatrix("sparse.h5", "/matrix"))
+    stopifnot(identical(sites, expected))
+    for (prefix in c("encoded", "h5sparse")) {
+        for (order in c("csc", "csr")) {
+            group <- paste0("/", prefix, "_", order)
+            x <- as.matrix(H5SparseMatrix("formats.h5", group))
+            stopifnot(identical(x, t(expected)))
+        }
+    }
+    cat("H5SparseMatrix matched Matrix::readMM and the transpose of four attribute layouts\n")
+} else {
+    stop("expected read, write or sparse")
+}
