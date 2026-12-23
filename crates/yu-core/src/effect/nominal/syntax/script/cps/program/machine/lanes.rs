@@ -148,6 +148,7 @@ impl Kernel {
 
 #[derive(Default)]
 pub(super) struct Engine {
+    templates: Vec<nested::Template>,
     portable: portable::Workspace,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     native: native::Cache,

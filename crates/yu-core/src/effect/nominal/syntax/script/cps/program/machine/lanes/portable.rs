@@ -25,7 +25,22 @@ impl Workspace {
         self.state.clear();
         self.work.clear();
         self.inputs.clear();
-        self.columns.resize(code.nodes.len(), [0; WIDTH]);
+        if self.columns.len() < code.nodes.len() {
+            self.columns.resize(code.nodes.len(), [0; WIDTH]);
+        }
+        let size = grid.height.checked_mul(grid.width)?;
+        if size == 0 {
+            return None;
+        }
+        // When whole rows fit, the column indices and all expressions
+        // depending only on those indices repeat exactly in each block.
+        let whole = grid.width <= WIDTH;
+        let block = if whole {
+            WIDTH / grid.width * grid.width
+        } else {
+            WIDTH
+        };
+        let mut varying = [false; 256];
         let mut seed = None;
         for (i, n) in code.nodes.iter().enumerate() {
             let id = i as Slot;
@@ -41,7 +56,16 @@ impl Workspace {
                         }
                     });
                 }
-                expr => self.work.push((id, expr)),
+                expr => {
+                    let mut changes = expr == Expr::Row || (expr == Expr::Item && !whole);
+                    expr.visit(|k| changes |= varying[k as usize]);
+                    varying[i] = changes;
+                    if changes {
+                        self.work.push((id, expr));
+                    } else {
+                        compute(&mut self.columns, code, grid, id, expr, 0, block.min(size))?;
+                    }
+                }
             }
         }
         // A guard may read the accumulator while the returned value
@@ -53,49 +77,10 @@ impl Workspace {
             self.inputs.push(code.output);
         }
         let mut scalars = [0; 256];
-        let size = grid.height.checked_mul(grid.width)?;
-        for i in (0..size).step_by(WIDTH) {
-            let len = (size - i).min(WIDTH);
+        for i in (0..size).step_by(block) {
+            let len = (size - i).min(block);
             for &(dst, expr) in &self.work {
-                let (before, dest) = self.columns.split_at_mut(dst as usize);
-                let dest = &mut dest[0][..len];
-                match expr {
-                    Expr::Item => grid.fill(i, dest, false),
-                    Expr::Row => grid.fill(i, dest, true),
-                    Expr::Binary(op, x, y) => {
-                        let kind = code.nodes[x as usize].kind;
-                        binary(&before[x as usize], &before[y as usize], dest, kind, op)?;
-                    }
-                    Expr::Choose(test, x, y) => {
-                        let (c, a, b) = (
-                            &before[test as usize],
-                            &before[x as usize],
-                            &before[y as usize],
-                        );
-                        for (j, v) in dest.iter_mut().enumerate() {
-                            *v = if c[j] != 0 { a[j] } else { b[j] };
-                        }
-                    }
-                    Expr::Check(x, expect) => {
-                        if before[x as usize][..len]
-                            .iter()
-                            .any(|&v| (v != 0) != expect)
-                        {
-                            return None;
-                        }
-                    }
-                    Expr::Not(x) => {
-                        for (v, &a) in dest.iter_mut().zip(&before[x as usize]) {
-                            *v = a ^ 1;
-                        }
-                    }
-                    Expr::Float(x) => {
-                        for (v, &a) in dest.iter_mut().zip(&before[x as usize]) {
-                            *v = convert(a)?;
-                        }
-                    }
-                    _ => return None,
-                }
+                compute(&mut self.columns, code, grid, dst, expr, i, len)?;
             }
             let output = code.output as usize;
             let Some(seed) = seed else {
@@ -119,6 +104,19 @@ impl Workspace {
                 acc = reduce(code.seed?, op, reverse, acc, vals)?;
                 continue;
             }
+            // Compare and select in left-to-right order. The chosen
+            // operand's bits survive even for equal zeros and NaNs.
+            if let [(test, Expr::Binary(op, x, y)), (d, Expr::Choose(c, a, b))] = self.state[..]
+                && test == c
+                && d == code.output
+                && (x as usize == seed) != (y as usize == seed)
+                && ((x, y) == (a, b) || (x, y) == (b, a))
+            {
+                let reverse = y as usize == seed;
+                let vals = &self.columns[if reverse { x } else { y } as usize][..len];
+                acc = select(code.seed?, op, reverse, a as usize == seed, acc, vals)?;
+                continue;
+            }
             for j in 0..len {
                 scalars[seed] = acc;
                 for &id in &self.inputs {
@@ -132,6 +130,75 @@ impl Workspace {
         }
         Some(acc)
     }
+}
+
+#[inline]
+fn compute(
+    columns: &mut [Column],
+    code: &Kernel,
+    grid: &Grid,
+    dst: Slot,
+    expr: Expr,
+    i: usize,
+    len: usize,
+) -> Option<()> {
+    let (before, dest) = columns.split_at_mut(dst as usize);
+    let dest = &mut dest[0][..len];
+    match expr {
+        Expr::Item => grid.fill(i, dest, false),
+        Expr::Row => grid.fill(i, dest, true),
+        Expr::Binary(op, x, y) => {
+            let kind = code.nodes[x as usize].kind;
+            binary(&before[x as usize], &before[y as usize], dest, kind, op)?;
+        }
+        Expr::Choose(test, x, y) => {
+            let (c, a, b) = (
+                &before[test as usize],
+                &before[x as usize],
+                &before[y as usize],
+            );
+            for (j, v) in dest.iter_mut().enumerate() {
+                *v = if c[j] != 0 { a[j] } else { b[j] };
+            }
+        }
+        Expr::Check(x, expect) => {
+            if before[x as usize][..len]
+                .iter()
+                .any(|&v| (v != 0) != expect)
+            {
+                return None;
+            }
+        }
+        Expr::Not(x) => {
+            for (v, &a) in dest.iter_mut().zip(&before[x as usize]) {
+                *v = a ^ 1;
+            }
+        }
+        Expr::Float(x) => {
+            for (v, &a) in dest.iter_mut().zip(&before[x as usize]) {
+                *v = convert(a)?;
+            }
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+fn select(
+    kind: Kind,
+    op: Arithmetic,
+    reverse: bool,
+    keep: bool,
+    mut acc: i64,
+    values: &[i64],
+) -> Option<i64> {
+    for &v in values {
+        let (x, y) = if reverse { (v, acc) } else { (acc, v) };
+        if (apply(kind, op, x, y)? != 0) != keep {
+            acc = v;
+        }
+    }
+    Some(acc)
 }
 
 impl Expr {
