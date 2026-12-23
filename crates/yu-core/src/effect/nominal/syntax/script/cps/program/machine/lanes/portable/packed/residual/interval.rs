@@ -11,7 +11,7 @@ pub(super) fn run(
     initial: Sum,
     left: &[i64],
     right: &[i64],
-    floor: f64,
+    floor: Option<f64>,
     term: impl Fn(f64, f64) -> f64 + Copy,
 ) -> (Sum, usize) {
     debug_assert_eq!(left.len(), right.len());
@@ -29,7 +29,7 @@ fn wide(
     initial: Sum,
     left: &[i64],
     right: &[i64],
-    floor: f64,
+    floor: Option<f64>,
     term: impl Fn(f64, f64) -> f64 + Copy,
 ) -> (Sum, usize) {
     blocks(initial, left, right, floor, term)
@@ -40,7 +40,7 @@ fn blocks(
     mut sum: Sum,
     left: &[i64],
     right: &[i64],
-    floor: f64,
+    floor: Option<f64>,
     term: impl Fn(f64, f64) -> f64 + Copy,
 ) -> (Sum, usize) {
     let (a, tail_a) = left.as_chunks::<ROWS>();
@@ -51,6 +51,12 @@ fn blocks(
     for (xs, ys) in a.iter().zip(b) {
         if skip != 0 {
             skip -= 1;
+        } else if sum.0.to_bits() == 0 && all_zero(xs, ys, term) {
+            // From +0 either signed zero leaves +0 and contributes
+            // +0. One such addition suffices, even if c started at -0.
+            sum.1 += 0.0;
+            misses = 0;
+            continue;
         } else if let Some(next) = attempt(sum, xs, ys, floor, term) {
             sum = next;
             accepted += ROWS;
@@ -72,6 +78,14 @@ fn blocks(
     (sum, accepted)
 }
 
+#[inline(always)]
+fn all_zero(xs: &Block, ys: &Block, term: impl Fn(f64, f64) -> f64) -> bool {
+    let bits = xs.iter().zip(ys).fold(0u64, |bits, (&x, &y)| {
+        bits | term(real(x), real(y)).to_bits()
+    });
+    bits << 1 == 0 // ignore only the sign bit
+}
+
 // B is the lower edge of the current magnitude interval. Its spacing
 // U = B * 2^-52 is constant strictly between B and 2B. Work far enough
 // from the subnormal range to use a normal finer spacing.
@@ -80,7 +94,7 @@ fn attempt(
     Sum(s, c): Sum,
     left: &Block,
     right: &Block,
-    floor: f64,
+    floor: Option<f64>,
     term: impl Fn(f64, f64) -> f64,
 ) -> Option<Sum> {
     const { assert!(ROWS <= 256 && ROWS.is_multiple_of(WIDTH)) };
@@ -109,10 +123,10 @@ fn attempt(
     if margin == 0.0 {
         return None;
     }
-    let (increment, correction, distance) = if floor >= min {
-        deltas::<true>(left, right, term, center, half, min)?
-    } else {
-        deltas::<false>(left, right, term, center, half, min)?
+    let (increment, correction, distance) = match floor {
+        Some(lo) if lo >= min => deltas::<true, true>(left, right, term, center, half, min)?,
+        Some(_) => deltas::<true, false>(left, right, term, center, half, min)?,
+        None => deltas::<false, false>(left, right, term, center, half, min)?,
     };
     // Nonnegative sums cannot shrink across the margin. Below it all
     // deltas and partial sums are exact multiples of U. Thus |s| > |x|
@@ -121,7 +135,7 @@ fn attempt(
 }
 
 #[inline(always)]
-fn deltas<const ONE_SIDED: bool>(
+fn deltas<const ONE_SIDED: bool, const ABOVE_MIN: bool>(
     left: &Block,
     right: &Block,
     term: impl Fn(f64, f64) -> f64,
@@ -146,7 +160,7 @@ fn deltas<const ONE_SIDED: bool>(
             // Strict: at a midpoint the old sum's parity matters.
             // Inputs and c are multiples of the finer unit. Even the
             // sum of all |error| plus |c| stays strictly below 2*min.
-            let usable = (ONE_SIDED | (x.abs() >= min) | (x == 0.0)) & (error.abs() < half);
+            let usable = (ABOVE_MIN | (x.abs() >= min) | (x == 0.0)) & (error.abs() < half);
             invalid[i] |= u64::from(!usable);
             high[i] += delta;
             low[i] += error;

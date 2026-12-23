@@ -21,9 +21,9 @@ fn bits(Sum(s, c): Sum) -> [u64; 2] {
 fn compare(initial: Sum, xs: &[i64]) -> usize {
     let wanted = bits(reference(initial, xs.iter().map(|&x| real(x))));
     let input = |x, _| x;
-    let (got, n) = run(initial, xs, xs, 0.0, input);
+    let (got, n) = run(initial, xs, xs, None, input);
     assert_eq!(bits(got), wanted);
-    let (portable, m) = blocks(initial, xs, xs, 0.0, input);
+    let (portable, m) = blocks(initial, xs, xs, None, input);
     assert_eq!(bits(portable), wanted);
     assert_eq!(m, n);
     n
@@ -125,12 +125,48 @@ fn products_round_once_before_the_update_in_blocks_and_tails() {
     }
     for n in [1, ROWS - 1, ROWS, ROWS + 1, 256, 1023, 8193] {
         let initial = Sum(0.0, 0.0);
-        let (got, accepted) = run(initial, &a[..n], &b[..n], 0.0, |x, y| x * y);
+        let (got, accepted) = run(initial, &a[..n], &b[..n], None, |x, y| x * y);
         let wanted = reference(initial, (0..n).map(|i| real(a[i]) * real(b[i])));
         assert_eq!(bits(got), bits(wanted));
         if n > 4096 {
             assert!(accepted > 2048 && accepted < n - 9 * ROWS);
         }
+    }
+}
+
+#[test]
+fn a_zero_run_preserves_both_signs_and_checks_every_term() {
+    let mut xs: Block = std::array::from_fn(|i| if i % 3 == 0 { 0 } else { i64::MIN });
+    for high in [0.0, -0.0] {
+        for low in [0.0, -0.0, -1.0, f64::from_bits(1), f64::INFINITY, f64::NAN] {
+            compare(Sum(high, low), &xs);
+        }
+    }
+    for last in [1.0, -1.0, f64::from_bits(1), f64::INFINITY, f64::NAN] {
+        xs[ROWS - 1] = last.to_bits() as i64;
+        compare(Sum(0.0, -0.0), &xs);
+    }
+    // A zero factor does not prove a zero product.
+    let zeros = [0; ROWS];
+    let (got, _) = run(Sum(0.0, -0.0), &xs, &zeros, None, |x, y| x * y);
+    assert!(got.0.is_nan() && got.1.is_nan());
+}
+
+#[test]
+fn a_shared_sign_with_zeros_still_requires_a_representable_correction() {
+    let initial = Sum(1.5, 0.0);
+    let mut xs = [0; ROWS];
+    for x in xs.iter_mut().step_by(2) {
+        *x = (1.0f64 / 2001.0).to_bits() as i64;
+    }
+    for (value, rows) in [(0.0, ROWS), (f64::from_bits(1), 0)] {
+        xs[0] = value.to_bits() as i64;
+        let (got, n) = run(initial, &xs, &xs, Some(0.0), |x, _| x);
+        assert_eq!(
+            bits(got),
+            bits(reference(initial, xs.into_iter().map(real)))
+        );
+        assert_eq!(n, rows);
     }
 }
 
@@ -145,7 +181,7 @@ fn either_sign_can_share_the_distance_but_still_checks_midpoints() {
         let check = |xs: &Block, count| {
             let wanted = bits(reference(initial, xs.iter().map(|&x| real(x))));
             let plain = |x, _| x;
-            for floor in [0.0, 2.0f64.powi(-12)] {
+            for floor in [None, Some(0.0), Some(2.0f64.powi(-12))] {
                 for (s, n) in [
                     run(initial, xs, xs, floor, plain),
                     blocks(initial, xs, xs, floor, plain),

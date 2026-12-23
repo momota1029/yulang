@@ -30,13 +30,11 @@ pub(super) fn run(
     let initial = Sum(real(state[high]), real(state[low]));
     let (Sum(s, c), rounded) = match term(code, grid, item)? {
         ordered::Real::Total(xs) => {
-            let floor = columns.one_sided(xs, None).unwrap_or_default();
+            let floor = columns.one_sided(xs, None);
             interval::run(initial, xs, xs, floor, |x, _| x)
         }
         ordered::Real::Pairs { inner, left, right } => {
-            let floor = columns
-                .one_sided(left, Some((inner, right)))
-                .unwrap_or_default();
+            let floor = columns.one_sided(left, Some((inner, right)));
             match inner {
                 Add => interval::run(initial, left, right, floor, |x, y| x + y),
                 Sub => interval::run(initial, left, right, floor, |x, y| x - y),

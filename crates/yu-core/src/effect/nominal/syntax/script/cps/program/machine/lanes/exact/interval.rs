@@ -16,8 +16,8 @@ pub(super) struct Range {
 struct Span(f64, f64);
 
 impl Columns {
-    // A strictly positive answer bounds the magnitude of every
-    // produced value from below and certifies a common sign.
+    // A column may stay on one side of zero and touch it. Retain
+    // that fact even when there is no positive magnitude bound.
     pub(in super::super) fn one_sided(
         &self,
         xs: &[i64],
@@ -30,7 +30,7 @@ impl Columns {
                 .number()?,
             None => first.span,
         };
-        Some(lo.max(-hi).max(0.0))
+        (lo >= 0.0 || hi <= 0.0).then(|| lo.max(-hi))
     }
 
     pub(super) fn enclose(
