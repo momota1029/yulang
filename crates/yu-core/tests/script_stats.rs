@@ -30,6 +30,8 @@ mod bioc_singular;
 mod bioc_sources;
 #[path = "script_stats/bioc_sparse.rs"]
 mod bioc_sparse;
+#[path = "script_stats/bioc_storage.rs"]
+mod bioc_storage;
 #[path = "script_stats/bioc_views.rs"]
 mod bioc_views;
 #[path = "script_stats/categorical.rs"]
