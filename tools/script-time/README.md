@@ -30,6 +30,15 @@ python3 -B tools/script-time/pipeline.py "$old" "$new" example.yu expected.txt -
 `ns` は標準出力の照合を含めた `count` 回分の合計時間で、集計は 1 回あたりの
 マイクロ秒。通常の区間別測定のミリ秒と区別する。
 
+HDF5 の範囲入出力を比べるときは、両版を `--features hdf5,pdf --lib` で用意する。
+[ブロックのコピー](hdf5.py)では NumPy と h5py で 4096 行 1024 列の数値表を作り、
+512 行ずつ別の表に書いて末尾を読む。出力は保存せずに閉じる。予熱 1 組と計測 3 組で、
+実行側の起動以降の最大常駐量も Linux の `VmHWM` から取得する。
+
+```sh
+python3 -B tools/script-time/hdf5.py "$old" "$new" --cpu 8
+```
+
 同じビルドで疎行列の先頭 2 成分を求める場合は
 `python3 -B tools/script-time/sparse_pca.py "$new" --cpu 8` を使う。
 通常の QR 法と近似法を別のプロセスで交互に実行し、各寄与率を事前に求めた値と照合する。
