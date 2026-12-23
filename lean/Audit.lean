@@ -3279,6 +3279,9 @@ run_cmd do
 #print axioms Yulang.BiocSummaries.run_bounds
 #print axioms Yulang.BiocSummaries.constant_segment
 #print axioms Yulang.BiocSummaries.shift_interpolation
+#print axioms Yulang.BiocSummaries.ordered_sample
+#print axioms Yulang.BiocSummaries.exchange_edge
+#print axioms Yulang.BiocSummaries.upper_blend
 #print axioms Yulang.BiocSummaries.repeated_interval
 #print axioms Yulang.BiocSummaries.half_mass
 #print axioms Yulang.BiocSummaries.virtual_order

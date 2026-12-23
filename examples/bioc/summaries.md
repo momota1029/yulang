@@ -51,6 +51,8 @@ say: m.row_all 2.0
 | `row_frequency_sds ns` | `col_frequency_sds ns` | 反復した列の標準偏差 |
 | `row_weighted_medians ws` | `col_weighted_medians ws` | 重みの区間の中心間を線形補間した中央値 |
 | `row_weighted_mads ws` | `col_weighted_mads ws` | 上と同じ補間で求めた MAD の 1.4826 倍 |
+| `row_weighted_medians_r ws` | `col_weighted_medians_r ws` | R 4.5.3 と matrixStats 1.6.0 の順で補間した中央値 |
+| `row_weighted_mads_r ws` | `col_weighted_mads_r ws` | R と同じ順で絶対偏差も並べ替えた MAD の 1.4826 倍 |
 | `row_frequency_medians ns` | `col_frequency_medians ns` | 反復した列の中央値 |
 | `row_frequency_mads ns` | `col_frequency_mads ns` | 反復した列の MAD の 1.4826 倍 |
 | `row_any x` | `col_any x` | 値が一つでも `x` に等しいか |
@@ -88,6 +90,8 @@ say: m.row_all 2.0
 | `sparse_row_frequency_sds` | `sparse_col_frequency_sds` |
 | `sparse_row_weighted_medians` | `sparse_col_weighted_medians` |
 | `sparse_row_weighted_mads` | `sparse_col_weighted_mads` |
+| `sparse_row_weighted_medians_r` | `sparse_col_weighted_medians_r` |
+| `sparse_row_weighted_mads_r` | `sparse_col_weighted_mads_r` |
 | `sparse_row_frequency_medians` | `sparse_col_frequency_medians` |
 | `sparse_row_frequency_mads` | `sparse_col_frequency_mads` |
 | `sparse_row_any` | `sparse_col_any` |
@@ -95,9 +99,13 @@ say: m.row_all 2.0
 | `sparse_row_order_stats` | `sparse_col_order_stats` |
 | `sparse_row_collapse` | `sparse_col_collapse` |
 
-重み付き中央値では、値がゼロの区間も計算に入る。正の重みの合計と区間の両端の重みを使い、
+既定の重み付き中央値では、値がゼロの区間も計算に入る。正の重みの合計と区間の両端の重みを使い、
 各列にゼロの並びを作る処理を省く。絶対偏差を求めるときは、ゼロに対応する偏差と同じ値になった
 測定点もこの区間に含める。
+
+`_r` を付けた関数だけは、重みが正の位置について暗黙のゼロを復元し、
+一行または一列ずつ並べ替える。同値の順序が列全体の配置に依存するためである。
+転置とは別に、並べ替えに使う配列の長さは集計する軸の長さに比例する。
 
 複数の値についてまとめて数える方法と、指定した位置の組ごとに平均を取る例は
 [度数表とグループ平均](series.md#値ごとの個数と指定した位置の平均)を参照。
@@ -112,7 +120,8 @@ say: m.row_all 2.0
 - [`rowWeightedVars`](https://search.r-project.org/CRAN/refmans/matrixStats/html/weightedVar.html)
   の分母は `W − 1`。非負の整数で正の重みが 2 個以上ある場合は `row_frequency_vars` と照合した。
 - `matrixStats` 1.6.0 の [`weightedMedian`](https://search.r-project.org/CRAN/refmans/matrixStats/html/weightedMedian.html)
-  の既定の補間には `row_weighted_medians` を使う。Yulang は同じ値を元の位置順に扱う。
-  同値の重みが異なる場合、並べ替えの違いで補間結果が異なることがある。
+  を R 4.5.3 で実行した結果と照合するには `row_weighted_medians_r` を使う。
+  `row_weighted_medians` は同じ値を元の位置順に扱う。
+  [異なる重みを付けた例](../stats/covariance.md#同値の順序を-r-の-matrixstats-に合わせる)で両者を比較できる。
   `sparseMatrixStats` 1.22.0 で照合した整数の重みには `row_frequency_medians` を使った。
   Yulang では保存形式によって補間規則を切り替えない。

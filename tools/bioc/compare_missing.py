@@ -29,6 +29,8 @@ def checks(n, p, source, unique):
             yield axis + op, f"x.{axis}_observed_{op.lower().removesuffix('2')}"
         yield axis + "Quantiles", f"x.{axis}_observed_quantiles [0.0,0.25,0.75,1.0]"
         weights = literal(list(range(1, 1 + (p if axis == "row" else n))))
+        for op in ("Medians", "Mads"):
+            yield axis + "Weighted" + op + "R", f"x.{axis}_observed_weighted_{op.lower()}_r {weights}"
         for op in ("Means", "Vars", "Sds", "Medians", "Mads"):
             repeat = op in ("Vars", "Sds") or (source == "m" and op in ("Medians", "Mads"))
             method = "frequency" if repeat else "weighted"

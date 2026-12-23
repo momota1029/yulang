@@ -118,6 +118,11 @@ fn weights_validate_support_lengths_and_denominators() {
         ("weighted_median([0,0],[4,5])", "positive weight"),
         ("weighted_mad([4,-2],[1,2])", "negative weight"),
         ("weighted_median([0,2],[0.0/0.0,1.0])", "finite"),
+        ("weighted_median_r [0,0] [2,3]", "positive weight"),
+        ("weighted_mad_r [1,-2] [2,3]", "negative weight"),
+        ("weighted_median_r [1,0] [1.0,0.0/0.0]", "finite"),
+        ("weighted_mad_r [1.0/0.0] [1]", "finite"),
+        ("weighted_median_r [1] [1,2]", "unequal"),
         ("frequency_median [0,0] [2,3]", "one observation"),
         ("frequency_mad [0,1,1] [4,5]", "unequal"),
         ("frequency_covariance [1,0] [4,5] [3,2]", "two observations"),
@@ -173,6 +178,55 @@ xs.frequency_median [0,0,1]
             1.0e-292,
             f64::from_bits(1),
         ],
+    );
+}
+
+#[test]
+fn matrix_stats_order_is_opt_in_and_recomputed_for_deviations() {
+    // In the first sample the two zeros exchange places. In the
+    // second, only the order of their absolute deviations changes.
+    close(
+        r#"use std::stats::methods::*
+use std::stats::weights::*
+my x = [3.0,42.0,0.0,1.0,-4.0,0.0,-2.0]
+my w = [1.0,0.0,3.0,4.0,5.0,6.0,7.0]
+x.weighted_median w
+x.weighted_median_r w
+weighted_median_r [1,0,6,4,5,3,7] x
+weighted_mad_r w x
+my y = [0.0,0.0,10.0]
+my v = [1.0,2.0,5.0]
+y.weighted_median_r v
+y.weighted_mad v
+y.weighted_mad_r v
+weighted_median_r [1,2,3,4,1] [2,-3,-2,1,0]
+weighted_mad_r [1,2,3,4,1] [2,-3,-2,1,0]"#,
+        &[
+            -0.2,
+            -8.0 / 13.0,
+            -0.2,
+            201.0 / 143.0,
+            40.0 / 7.0,
+            5.0,
+            240.0 / 49.0,
+            // R's rounded center splits the tie between distances to ±2.
+            f64::EPSILON,
+            2.0,
+        ],
+    );
+}
+
+#[test]
+fn r_order_survives_overflow_in_the_total_span_or_deviations() {
+    close(
+        r#"use std::stats::weights::*
+weighted_median_r [1.0e307,3.0e307,4.0e307,5.0e307,6.0e307,7.0e307] [3,0,1,-4,0,-2]
+weighted_median_r [1,1] [-1.0e308,1.0e308]
+weighted_mad_r [1.0e308,1.0e308] [-1.0e308,1.0e308]
+weighted_mad_r [1,6,2] [-1.0e308,1.0e308,1.0e308]
+weighted_median_r [0,1,0] [7.0,5.0e-324,8.0]
+weighted_mad_r [0,1,0] [7.0,5.0e-324,8.0]"#,
+        &[-8.0 / 13.0, 0.0, 1.0e308, 0.0, f64::from_bits(1), 0.0],
     );
 }
 

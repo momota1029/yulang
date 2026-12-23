@@ -169,6 +169,8 @@ say: x.row_observed_frequency_medians [1,99,3,4]
 | `row_observed_frequency_sds counts` | `col_observed_frequency_sds counts` | 同じ標本の標準偏差 |
 | `row_observed_weighted_medians w` | `col_observed_weighted_medians w` | 重みの中心間で補間した中央値 |
 | `row_observed_weighted_mads w` | `col_observed_weighted_mads w` | 同じ補間で求めた MAD の 1.4826 倍 |
+| `row_observed_weighted_medians_r w` | `col_observed_weighted_medians_r w` | 観測値を R と同じ順で補間した中央値 |
+| `row_observed_weighted_mads_r w` | `col_observed_weighted_mads_r w` | 同じ順序規則で求めた MAD の 1.4826 倍 |
 | `row_observed_frequency_medians counts` | `col_observed_frequency_medians counts` | 整数回繰り返した標本の中央値 |
 | `row_observed_frequency_mads counts` | `col_observed_frequency_mads counts` | 同じ標本の MAD の 1.4826 倍 |
 
@@ -178,10 +180,31 @@ say: x.row_observed_frequency_medians [1,99,3,4]
 反復回数の分散と標準偏差は、観測分の回数の合計が 2 以上必要である。
 条件を満たさない行や列が一つでもあれば停止する。
 
-圧縮列では重みを一度準備し、列ごとに欠損位置の寄与を差し引く。
-観測された 0 の個数に比例する中間列を列ごとに作らない。中央値の補間では
-同値を元の順に扱う。重みと値の対応を保ったまま欠損を除き、絶対偏差の中央値を
-求めるときも同じ位置順を使う。[R との違い](matrix-generics.md#重みの解釈)も参照。
+通常の圧縮列の集計では重みを一度準備し、列ごとに欠損位置の寄与を差し引く。
+中央値の補間では同値を元の順に扱い、観測された 0 の個数に比例する中間列を作らない。
+
+`_r` を付けると、欠損位置と重み 0 の位置を除いてから、暗黙の 0 も含めた
+観測値を一行または一列ずつ並べ替える。欠損位置の値は読み出さない。
+次の例では 9 を除外し、残る二つの 0 に重み 1 と 3 を対応させる。
+
+```yulang
+use std::bioc::sparse::*
+use std::bioc::missing::*
+
+my m = sparsify [[0.0,9.0,0.0,-35.0]]
+my observed = m.with_missing [0] [1]
+my w = [1.0,6.0,3.0,4.0]
+say: observed.row_observed_weighted_medians w
+say: observed.row_observed_weighted_medians_r w
+```
+
+```text
+[-7.0]
+[-15.0]
+```
+
+[R で使う関数の選び方](matrix-generics.md#重みの解釈)と
+[同値の順序による差](../stats/covariance.md#同値の順序を-r-の-matrixstats-に合わせる)も参照。
 
 ## 欠損位置を補って数値行列に戻す
 

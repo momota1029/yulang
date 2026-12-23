@@ -146,6 +146,40 @@ say: (x.frequency_median n,x.frequency_mad n)
 `interpolate=false` を指定できる。ベクトルの `mad` と同様に倍率は掛けない。
 行・列別の倍率と [MatrixGenerics との対応](../bioc/summaries.md)も参照。
 
+### 同値の順序を R の matrixStats に合わせる
+
+`weighted_median_r w x` と `weighted_mad_r w x` は R 4.5.3 と
+[matrixStats 1.6.0 の補間](https://github.com/cran/matrixStats/blob/1.6.0/src/weightedMedian_lowlevel_template.h)
+に合わせて、正の重みがある位置を並べ替える。Yulang だけで実行できる。
+同じ値に異なる重みを付けると、補間に使う隣同士の重みが変わることがある。
+
+```yulang
+use std::stats::weights::*
+use std::stats::methods::*
+
+my x = [0.0,0.0,-35.0]
+my y = [0.0,0.0,98.0]
+my w = [1.0,3.0,4.0]
+my v = [1.0,2.0,5.0]
+say: (x.weighted_median w,weighted_median_r w x)
+say: (y.weighted_mad v,y.weighted_mad_r v)
+```
+
+```text
+(-7.0, -15.0)
+(49.0, 48.0)
+```
+
+`x` では、`-35` の隣に来る 0 の重みが、入力順なら 1、R の順なら 3 になる。
+`y` では最初の中央値はどちらも 56 だが、絶対偏差 `[56,56,42]` を改めて
+並べる段階で差が出る。`weighted_mad_r` の倍率は 1 で、R の
+`weightedMad(x, w, constant=1)` に対応する。
+
+R の [quick ソート](https://stat.ethz.ch/R-manual/R-devel/library/base/html/sort.html)
+は同値の順序を保証しない。`_r` は上記の版を対象に、正規化と補間の計算順も合わせる。
+重みや値の桁が大きく異なるときは、整数で重みの区間を扱う既定の関数が適している。
+計算の範囲と例外は[照合記録](../../notes/verification/2026-12-23-weighted-median.md)を参照。
+
 ### 複数列をまとめる
 
 [表の度数をそのまま使う実行例](weights.yu)では、行を複製せずに集計する。

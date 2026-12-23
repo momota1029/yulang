@@ -78,6 +78,30 @@ theorem shift_interpolation (lo hi a b x u : K)
     (hi-lo)*(scale*x+offset) =
     (hi-a)*(scale*b+offset) + (a-lo)*(scale*u+offset) := by grind
 
+-- A choice of order moves whole observations. Recompute the keys for
+-- a second pass (e.g. absolute deviations) on the same retained indices.
+theorem ordered_sample {I A : Type} {source ordered : List I}
+    (perm : ordered.Perm source) (key : I → A) (mass : I → Nat) :
+    (ordered.map fun i => (key i, mass i)).Perm
+      (source.map fun i => (key i, mass i)) ∧
+    (ordered.map mass).sum = (source.map mass).sum :=
+  ⟨perm.map _, (perm.map mass).sum_nat⟩
+
+-- Suppose the target lies between a lower center lo and the first
+-- center of a tied run. Its latter center is twice the preceding mass
+-- (base) plus the first weight. Cross-multiply the two interpolants to
+-- expose precisely the effect of exchanging that weight.
+theorem exchange_edge (lo base target u v a b : K) :
+    let num := fun w => (base+w-target)*a + (target-lo)*b
+    num u*(base+v-lo) - num v*(base+u-lo) = (target-lo)*(b-a)*(v-u) := by
+  dsimp
+  grind
+
+-- Interpolating back from the upper endpoint is the same affine map
+-- in exact arithmetic. Binary64 evaluation order matters for the next pass.
+theorem upper_blend (lo hi target delta a b : K) (h : (hi-lo)*delta = target-hi) :
+    (hi-lo)*(b + delta*(b-a)) = (hi-target)*a + (target-lo)*b := by grind
+
 -- Treating integer masses as repetitions puts adjacent unit centers
 -- exactly one unit on either side of a tied half mass.
 theorem repeated_interval (a w target : Int) :

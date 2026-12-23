@@ -7,7 +7,7 @@ use std::stats::numeric::{*, check_values}
 use std::stats::missing::*
 use std::bioc::matrix::{*, scale_mads}
 use std::stats::weights::{*, masked_weighted_mean, masked_weighted_spread,
-    masked_frequency_spread, masked_weighted_median, masked_frequency_median}
+    masked_frequency_spread, masked_weighted_median, masked_frequency_median, masked_r_median}
 
 pub role MissingPositions 'm:
     pub m.masked_columns = masked_columns m
@@ -72,6 +72,10 @@ pub struct masked_matrix {
     pub m.col_observed_weighted_medians ws = col_observed_weighted_medians ws m
     pub m.row_observed_weighted_mads ws = row_observed_weighted_mads ws m
     pub m.col_observed_weighted_mads ws = col_observed_weighted_mads ws m
+    pub m.row_observed_weighted_medians_r ws = row_observed_weighted_medians_r ws m
+    pub m.col_observed_weighted_medians_r ws = col_observed_weighted_medians_r ws m
+    pub m.row_observed_weighted_mads_r ws = row_observed_weighted_mads_r ws m
+    pub m.col_observed_weighted_mads_r ws = col_observed_weighted_mads_r ws m
     pub m.row_observed_frequency_medians counts = row_observed_frequency_medians counts m
     pub m.col_observed_frequency_medians counts = col_observed_frequency_medians counts m
     pub m.row_observed_frequency_mads counts = row_observed_frequency_mads counts m
@@ -301,6 +305,10 @@ pub row_observed_weighted_medians ws m = weighted_axis true (masked_weighted_med
 pub col_observed_weighted_medians ws m = weighted_axis false (masked_weighted_median true false) ws m
 pub row_observed_weighted_mads ws m = scale_mads: weighted_axis true (masked_weighted_median true true) ws m
 pub col_observed_weighted_mads ws m = scale_mads: weighted_axis false (masked_weighted_median true true) ws m
+pub row_observed_weighted_medians_r ws m = weighted_axis true (masked_r_median false) ws m
+pub col_observed_weighted_medians_r ws m = weighted_axis false (masked_r_median false) ws m
+pub row_observed_weighted_mads_r ws m = scale_mads: weighted_axis true (masked_r_median true) ws m
+pub col_observed_weighted_mads_r ws m = scale_mads: weighted_axis false (masked_r_median true) ws m
 pub row_observed_frequency_medians counts m = weighted_axis true (masked_frequency_median false) counts m
 pub col_observed_frequency_medians counts m = weighted_axis false (masked_frequency_median false) counts m
 pub row_observed_frequency_mads counts m = scale_mads: weighted_axis true (masked_frequency_median true) counts m

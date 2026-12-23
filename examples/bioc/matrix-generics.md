@@ -51,9 +51,9 @@ R の引数、型、欠損の伝播、属性、出力形状の全組合せを網
 | `rowTabulates` | `colTabulates` | `row_tabulates` | `col_tabulates` | 指定値の順に度数を求める |
 | `rowVarDiffs` | `colVarDiffs` | `row_var_diffs` | `col_var_diffs` | 隣接差分を繰り返して調整した分散 |
 | `rowVars` | `colVars` | `row_vars` | `col_vars` | 標本分散 |
-| `rowWeightedMads` | `colWeightedMads` | `row_weighted_mads` | `col_weighted_mads` | 重みの中心間で補間。反復回数の場合は下記を参照 |
+| `rowWeightedMads` | `colWeightedMads` | `row_weighted_mads_r` | `col_weighted_mads_r` | matrixStats の補間で求めた MAD の 1.4826 倍 |
 | `rowWeightedMeans` | `colWeightedMeans` | `row_weighted_means` | `col_weighted_means` | 非負の重み付き平均 |
-| `rowWeightedMedians` | `colWeightedMedians` | `row_weighted_medians` | `col_weighted_medians` | 重みの中心間で補間。反復回数の場合は下記を参照 |
+| `rowWeightedMedians` | `colWeightedMedians` | `row_weighted_medians_r` | `col_weighted_medians_r` | matrixStats の補間。反復回数の場合は下記を参照 |
 | `rowWeightedSds` | `colWeightedSds` | `row_frequency_sds` | `col_frequency_sds` | 整数の重みを反復回数とした標準偏差 |
 | `rowWeightedVars` | `colWeightedVars` | `row_frequency_vars` | `col_frequency_vars` | 整数の重みを反復回数とした分散 |
 
@@ -63,13 +63,17 @@ R の引数、型、欠損の伝播、属性、出力形状の全組合せを網
 正の整数の重みを使った。相対重みの補正 `W − Σwᵢ²/W` なら `row_weighted_vars` など、
 母分散なら `row_weighted_pvars` などを選ぶ。`W` は重みの合計。
 
-`WeightedMedians` と `WeightedMads` の欄には、密行列・遅延行列で照合した補間ありの関数を示した。
+`WeightedMedians` と `WeightedMads` の欄は R 4.5.3 と matrixStats 1.6.0 に合わせた。
+中央値からの絶対偏差にも同じ並べ替え規則を適用する。
+同値を元の位置順に保つ場合は `row_weighted_medians`、`col_weighted_medians`、
+`row_weighted_mads`、`col_weighted_mads` を使う。
+[同値の順序と補間の照合](../../notes/verification/2026-12-23-weighted-median.md)を参照。
+
 `sparseMatrixStats` 1.22.0 の `dgCMatrix` に対する整数の重みでは、
 `row_frequency_medians`、`col_frequency_medians`、`row_frequency_mads`、`col_frequency_mads`
 で照合した。どの格納形式でも補間と反復を明示的に選べる。
 欠損位置を除いて同じ計算をするときは[観測値の重み付き集計](missing.md#重みを付けて観測値を集計する)を使う。
 `row_observed_weighted_means` なら重みを元の列番号に対応させ、観測できた位置だけを平均する。
-[同値の並びによる違い](../../notes/verification/2026-12-23-bioc-summaries.md)も参照。
 
 ## 検査の範囲
 

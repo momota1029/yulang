@@ -36,9 +36,17 @@ make_case <- function(n, p, unique=FALSE) {
             w <- seq_len(if (axis == "row") ncol(m) else nrow(m))
             for (op in c("WeightedMeans","WeightedVars","WeightedSds"))
                 out[[paste0(axis,op)]] <- compute(op, w=w, na.rm=TRUE)
-            # With ties, matrixStats can reorder different weights within
-            # a run. Compare equal weights there. The Python reference
-            # checks the stable order for unequal weights separately.
+            # Check the permutation used by R on ties with unequal weights.
+            # Dispatch CSC through the dense method here because the
+            # sparseMatrixStats method uses integer repetition counts.
+            for (op in c("WeightedMedians","WeightedMads")) {
+                key <- paste0(axis,op)
+                fn <- getExportedValue("MatrixGenerics", key)
+                input <- if (is(m,"dgCMatrix")) z else m
+                out[[paste0(key,"R")]] <- unname(fn(input, w=w, na.rm=TRUE))
+            }
+            # Retain the separate checks of stable order with equal
+            # weights and of the sparse repetition rule.
             if (!unique && !is(m,"dgCMatrix")) w[] <- 1L
             for (op in c("WeightedMedians","WeightedMads"))
                 out[[paste0(axis,op)]] <- compute(op, w=w, na.rm=TRUE)

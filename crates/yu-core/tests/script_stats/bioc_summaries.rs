@@ -64,6 +64,29 @@ my tiny = sparsify [[0.0],[1.0e300]]
 }
 
 #[test]
+fn matrix_stats_order_agrees_across_directions_and_array_readers() {
+    let src = r#"use std::bioc::*
+my a = assay_array [[0.0,0.0,10.0],[0.0,0.0,-10.0]]
+my w:array float = [..[1.0,2.0,5.0]]
+my m = sparsify_array a
+my t = m.sparse_transpose
+my d = delayed_array a
+(row_weighted_medians_r w a)[0]
+(a.row_weighted_mads_r w)[0]
+(d.row_weighted_medians_r w)[1]
+(m.row_weighted_mads_r w)[1]
+(t.col_weighted_medians_r w)[1]
+(t.col_weighted_mads_r w)[0]
+(a.row_weighted_medians w)[1]"#;
+    let med = 40.0 / 7.0;
+    let mad = 1.4826 * (240.0 / 49.0);
+    close(
+        &format!("{IMPORTS}{src}"),
+        &[med, mad, -med, mad, -med, mad, -5.0],
+    );
+}
+
+#[test]
 fn median_interpolation_retains_both_boundaries_of_an_implicit_run() {
     let src = r#"my xs = [[0.0,0.0,10.0],[0.0,0.0,-10.0],[0.0,0.0,0.0]]
 my w = [1.0,2.0,5.0]

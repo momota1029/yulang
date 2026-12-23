@@ -267,6 +267,31 @@ my t = m.masked_transpose
 }
 
 #[test]
+fn matrix_stats_permutation_excludes_holes_and_keeps_each_implicit_zero() {
+    let src = r#"my w:array float = [..[1.0,2.0,3.0,4.0,5.0,6.0,7.0]]
+my a = [[3.0,47.0,0.0,1.0,-4.0,0.0,-2.0]]
+my d = delayed 1 7: \i j ->
+    if j == 1: builtin::abort "masked measurement read"
+    a[i][j]
+my b = a.with_missing [0] [1]
+my m = (sparsify a).with_missing [0] [1]
+my t = (d.with_missing [0] [1]).masked_transpose
+(b.row_observed_weighted_medians w)[0]
+(b.row_observed_weighted_medians_r w)[0]
+(m.row_observed_weighted_medians_r w)[0]
+(t.col_observed_weighted_medians_r w)[0]
+(m.row_observed_weighted_mads_r w)[0]
+(t.col_observed_weighted_mads_r w)[0]
+w[1]"#;
+    let med = -8.0 / 13.0;
+    let mad = 1.4826 * (201.0 / 143.0);
+    close(
+        &format!("{IMPORTS}{src}"),
+        &[-0.2, med, med, med, mad, mad, 2.0],
+    );
+}
+
+#[test]
 fn observed_weight_support_is_checked_after_masking_and_on_empty_axes() {
     let src = r#"my a = (sparse_matrix 0 3 [] [] []).with_missing [] []
 a.row_observed_weighted_means [1.0,2.0,3.0]
@@ -289,6 +314,12 @@ b.row_observed_frequency_medians [0,1]"#;
             "one observation",
         ),
         ("x.row_observed_weighted_mads [2,-1,1]", "negative weight"),
+        ("x.row_observed_weighted_mads_r [0,2,0]", "positive weight"),
+        (
+            "x.row_observed_weighted_medians_r [2,-1,1]",
+            "negative weight",
+        ),
+        ("x.row_observed_weighted_medians_r [1,2]", "weight length"),
         (
             "x.row_observed_frequency_vars [2,-1,1]",
             "negative frequency",

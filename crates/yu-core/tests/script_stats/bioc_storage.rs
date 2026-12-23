@@ -92,6 +92,20 @@ say: (med[0],mad[0] == 1.4826*64.0,sparse[255],(diag.col_collapse ids)[255])"#,
 }
 
 #[test]
+fn indexed_quicksort_does_not_copy_a_growing_prefix_per_swap() {
+    check_storage(
+        r#"use std::bioc::missing::*
+my unit = xs.map: \_ -> 1.0
+my even = (0..<128).map: \k -> 2*k
+my gaps = (sparse_matrix n 1 [] [] []).with_missing even (even.map: \_ -> 0)
+my med = (m.col_weighted_medians_r unit)[0]
+my mad = (m.col_weighted_mads_r unit)[0]
+say: (med,mad == 1.4826*64.0,(gaps.col_observed_weighted_medians_r xs)[0])"#,
+        "(128.5, true, 0.0)\n",
+    );
+}
+
+#[test]
 fn a_scan_on_a_single_long_axis_does_not_copy_every_completed_prefix() {
     check_storage(
         r#"use std::stats::series::*

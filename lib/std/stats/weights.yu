@@ -2,7 +2,7 @@
 // In particular, a very small mass may still carry a large observation,
 // and a very small covariance may involve cancelling large products.
 use std::stats::numeric::{*, p256, p512, unit, units, ratio}
-use std::stats::order::{*, stable_order}
+use std::stats::order::{*, stable_order, r_quick_order}
 
 // Scale by exact squares to avoid materializing a squared deviation or
 // correlation outside binary64. Beyond five shifts the root itself is
@@ -29,10 +29,13 @@ my int_dot(xs: list int, ys: list int) =
     my n = same_length xs ys
     (0..<n).fold 0: \a i -> a+xs[i]*ys[i]
 
-my weight_units(weights: list float) =
+my check_weights(weights: list float) =
     check_values weights
     for w in weights:
         if w < 0.0: builtin::abort "stats: negative weight"
+
+my weight_units(weights: list float) =
+    check_weights weights
     my ws = weights.map units
     {values:ws, total:int_sum ws}
 
@@ -188,8 +191,7 @@ my median_runs interpolate active (ws:array int) holes total baseline entries =
 // Compare twice each center with total mass. Using unit boundary
 // weights gives the median of integer repetitions, including the mean
 // of the two adjacent observations in a tie. Never expand the counts.
-my run_median interpolate (total:int) runs =
-    my order = stable_order (runs.map: \r -> r.x)
+my ordered_median interpolate (total:int) runs order =
     my $prior = 0
     my $right = 0
     my $value = 0
@@ -210,6 +212,9 @@ my run_median interpolate (total:int) runs =
         &right = hi
         &value = r.x
     $result
+
+my run_median interpolate total runs =
+    ordered_median interpolate total runs (stable_order (runs.map: \r -> r.x))
 
 my int_abs(x:int) = if x < 0: -x else: x
 
@@ -263,6 +268,94 @@ our indexed_weighted_median interpolate deviation weights =
 
 our indexed_frequency_median deviation counts = masked_frequency_median deviation counts []
 
+// matrixStats 1.6.0, interpolated weightedMedian on finite inputs.
+// Keep the permutation even when a total, span or distance overflows
+// binary64. In that case use the same exact centers as the stable path.
+my r_wide_median (ws:array float) (xs:array int) =
+    my runs = (0..<builtin::length xs).map: \i ->
+        my w = units ws[i]
+        weighted_run {x:xs[i],mass:w,first:w,final:w}
+    my total = runs.fold 0: \s r -> s+r.mass
+    ordered_median true total runs (r_quick_order xs)
+
+my r_middle (ws:array float) (total:float) (xs:array float) =
+    my $sum = 0.0
+    my $lo = 0.0
+    my $hi = 0.0
+    my $a = 0.0
+    my $b = 0.0
+    if finite total:
+        my order = r_quick_order xs
+        &b = xs[order[0]]
+        for i in order:
+            my p = ws[i]/total
+            &sum += p
+            &lo = $hi
+            &hi = $sum-p/2.0
+            &a = $b
+            &b = xs[i]
+            if not ($hi < 0.5): last
+    // BiocSummaries.upper_blend. Use R's evaluation order from the upper
+    // endpoint because one ulp in the center can split a tie in the MAD.
+    if $hi < 0.5 or not finite($b-$a):
+        r_wide_median ws [..(0..<builtin::length xs).map: \i -> units xs[i]]
+    else: $b+((0.5-$hi)/($hi-$lo))*($b-$a)
+
+my r_location deviation ws total (xs:array float) =
+    my med = r_middle ws total xs
+    if not deviation: med
+    else:
+        // Preserve input order for the second permutation.
+        my n = builtin::length xs
+        my $ds:array float = [..xs]
+        my $wide = false
+        for i in 0..<n:
+            my d = magnitude(xs[i]-med)
+            if not finite d:
+                &wide = true
+                last
+            &ds[i] = d
+        if not $wide: r_middle ws total $ds
+        else:
+            my center = units med
+            r_wide_median ws [..(0..<n).map: \i -> int_abs(units(xs[i])-center)]
+
+// The R permutation depends on every retained position, including
+// implicit zeros. Compact the weights once per mask, then scatter only
+// stored values into the current axis. No matrix is materialized.
+our masked_r_median deviation (weights:list float) =
+    check_weights weights
+    my n = builtin::length weights
+    my prepare (skip:list int) =
+        my $slots:array int = [..(0..<n)]
+        for i in skip: &slots[i] = -1
+        my $ws:array float = [..weights]
+        my $count = 0
+        my $total = 0.0
+        for i in 0..<n:
+            my w = $ws[i]
+            if $slots[i] < 0 or w == 0.0: &slots[i] = -1
+            else:
+                &slots[i] = $count
+                &ws[$count] = w
+                &count += 1
+                &total += w
+        if $count == 0: builtin::abort "stats: expected a positive weight"
+        my slots = $slots
+        my count = $count
+        my reduce = r_location deviation $ws $total
+        my from_indices start stop index value =
+            my $xs:array float = [..(0..<count).map: \_ -> 0.0]
+            for k in start..<stop:
+                my dest = slots[index k]
+                my x = value k
+                if not (dest < 0): &xs[dest] = x
+            reduce $xs
+        from_indices
+    prepare
+
+our indexed_r_median deviation weights = masked_r_median deviation weights []
+
 my dense_indexed weights reduce =
     my column (xs:list float) =
         my n = same_length weights xs
@@ -275,6 +368,12 @@ pub weighted_median({interpolate=true}, weights, xs) =
 
 pub weighted_mad({interpolate=true}, weights, xs) =
     dense_indexed weights (indexed_weighted_median interpolate true weights) xs
+
+pub weighted_median_r weights xs =
+    dense_indexed weights (indexed_r_median false weights) xs
+
+pub weighted_mad_r weights xs =
+    dense_indexed weights (indexed_r_median true weights) xs
 
 pub frequency_median counts xs =
     dense_indexed counts (indexed_frequency_median false counts) xs

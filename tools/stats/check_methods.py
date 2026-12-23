@@ -1134,6 +1134,7 @@ my counts = [1,2,1,0]
     compare("x", "weighted_covariance weighted_pcovariance weighted_pearson", "weights", "y")
     for name in ("weighted_median", "weighted_mad"):
         checks.append((name, f"x.{name} weights", f"{name}(weights,x)"))
+    compare("x", "weighted_median_r weighted_mad_r", "weights")
     compare("x", "frequency_variance frequency_sd frequency_median frequency_mad", "counts")
     compare("x", "frequency_covariance", "counts", "y")
     compare(

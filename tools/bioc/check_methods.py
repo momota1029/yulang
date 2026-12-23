@@ -61,7 +61,7 @@ def cases():
             picks = "[3,0,2]" if axis == "row" else "[2,0,1,2]"
             calls += ["any 0.0", "all 0.0", "order_stats 1", "collapse " + picks]
             calls += [f"weighted_{stat} {weights}" for stat in
-                      ("vars", "sds", "pvars", "psds", "medians", "mads")]
+                      ("vars", "sds", "pvars", "psds", "medians", "mads", "medians_r", "mads_r")]
             calls += [f"frequency_{stat} {counts}" for stat in ("vars", "sds", "medians", "mads")]
             for reducer in calls:
                 call = f"{axis}_{reducer}"
@@ -105,7 +105,7 @@ my x = m.with_missing [0,1] [1,0]
                    "quantiles [0.25,0.75]"):
             check("missing", f"x.{axis}_observed_{op}")
         weights = "[1,3,0,4]" if axis == "row" else "[4,1,3]"
-        for op in ("means", "vars", "sds", "pvars", "psds", "medians", "mads"):
+        for op in ("means", "vars", "sds", "pvars", "psds", "medians", "mads", "medians_r", "mads_r"):
             check("missing", f"x.{axis}_observed_weighted_{op} {weights}")
         for op in ("vars", "sds", "medians", "mads"):
             check("missing", f"x.{axis}_observed_frequency_{op} {weights}")

@@ -4,7 +4,7 @@
 use std::stats::*
 use std::stats::numeric::*
 use std::stats::weights::{*, reader_weighted_mean, indexed_weighted_spread, indexed_frequency_spread,
-    indexed_weighted_median, indexed_frequency_median}
+    indexed_weighted_median, indexed_frequency_median, indexed_r_median}
 use std::stats::multivariate::{*, matrix_dimensions}
 
 pub summarize_rows f values =
@@ -94,6 +94,10 @@ pub row_weighted_medians ws values = dense_axis true (indexed_weighted_median tr
 pub col_weighted_medians ws values = dense_axis false (indexed_weighted_median true false) ws values
 pub row_weighted_mads ws values = scale_mads: dense_axis true (indexed_weighted_median true true) ws values
 pub col_weighted_mads ws values = scale_mads: dense_axis false (indexed_weighted_median true true) ws values
+pub row_weighted_medians_r ws values = dense_axis true (indexed_r_median false) ws values
+pub col_weighted_medians_r ws values = dense_axis false (indexed_r_median false) ws values
+pub row_weighted_mads_r ws values = scale_mads: dense_axis true (indexed_r_median true) ws values
+pub col_weighted_mads_r ws values = scale_mads: dense_axis false (indexed_r_median true) ws values
 pub row_frequency_medians counts values = dense_axis true (indexed_frequency_median false) counts values
 pub col_frequency_medians counts values = dense_axis false (indexed_frequency_median false) counts values
 pub row_frequency_mads counts values = scale_mads: dense_axis true (indexed_frequency_median true) counts values
@@ -187,6 +191,10 @@ pub role MatrixSummaries 'm:
     pub m.col_weighted_medians ws = col_weighted_medians ws m
     pub m.row_weighted_mads ws = row_weighted_mads ws m
     pub m.col_weighted_mads ws = col_weighted_mads ws m
+    pub m.row_weighted_medians_r ws = row_weighted_medians_r ws m
+    pub m.col_weighted_medians_r ws = col_weighted_medians_r ws m
+    pub m.row_weighted_mads_r ws = row_weighted_mads_r ws m
+    pub m.col_weighted_mads_r ws = col_weighted_mads_r ws m
     pub m.row_frequency_medians counts = row_frequency_medians counts m
     pub m.col_frequency_medians counts = col_frequency_medians counts m
     pub m.row_frequency_mads counts = row_frequency_mads counts m
