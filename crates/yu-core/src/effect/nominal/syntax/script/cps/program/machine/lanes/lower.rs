@@ -112,6 +112,7 @@ impl Builder {
     }
 
     fn push(&mut self, kind: Kind, op: Expr) -> Option<Slot> {
+        let op = self.constant(op).map_or(op, Expr::Fixed);
         // Forward joins often duplicate the operands of both arms.
         // All inputs are immutable within a step. Keep the lookup
         // bounded even for plans close to the numbering limit.
@@ -144,6 +145,27 @@ impl Builder {
             exposed: false,
         });
         Some(dst)
+    }
+
+    // A literal subexpression can be part of the step itself, e.g.
+    // the integer coefficient of a real multiplication. Keep the
+    // original instruction on a failed check, even on a dead arm.
+    // Captures are arguments to the native code, never constants.
+    fn constant(&self, op: Expr) -> Option<i64> {
+        let read = |i: Slot| match self.nodes[i as usize].op {
+            Expr::Fixed(v) => Some(v),
+            _ => None,
+        };
+        match op {
+            Expr::Float(i) => {
+                let n = read(i)?;
+                (n.unsigned_abs() <= 1 << 53).then(|| (n as f64).to_bits() as i64)
+            }
+            Expr::Binary(op, x, y) => portable::apply(self.kind(x), op, read(x)?, read(y)?),
+            Expr::DivideInt(op, x, y) => op.checked(read(x)?, read(y)?),
+            Expr::Not(i) => Some(1 - read(i)?),
+            _ => None,
+        }
     }
 
     fn real(&mut self, x: Slot) -> Option<Slot> {

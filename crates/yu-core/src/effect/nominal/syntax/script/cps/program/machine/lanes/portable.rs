@@ -8,6 +8,7 @@ mod ordered;
 mod packed;
 mod scans;
 use binary::{binary, real_word};
+pub(super) use packed::fields;
 
 const WIDTH: usize = 128;
 type Column = [i64; WIDTH];
@@ -327,7 +328,7 @@ fn convert(n: i64) -> Option<i64> {
 }
 
 #[inline(always)]
-fn apply(kind: Kind, op: Arithmetic, x: i64, y: i64) -> Option<i64> {
+pub(super) fn apply(kind: Kind, op: Arithmetic, x: i64, y: i64) -> Option<i64> {
     use Arithmetic::*;
     if kind == Kind::Real {
         return Some(real_word(op, x, y));

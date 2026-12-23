@@ -144,6 +144,10 @@ pub struct Report {
     pub native_steps: usize,
     /// Grouped steps covered by exact sums or proven bounds.
     pub certified_steps: usize,
+    /// Grouped steps reading packed operands without intermediate columns.
+    pub streamed_steps: usize,
+    /// Streamed steps sharing a checked rounding interval.
+    pub rounded_steps: usize,
     /// List elements represented by the start and length of a translated range.
     pub range_elements: usize,
     /// Iterations returning silently throughout a checked integer interval.

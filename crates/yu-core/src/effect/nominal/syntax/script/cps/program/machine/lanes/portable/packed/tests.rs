@@ -124,3 +124,64 @@ fn packed_results_keep_operation_order_and_canonical_nan_bits() {
         }
     }
 }
+
+#[test]
+fn dead_operations_still_guard_packed_fields() {
+    use Arithmetic::*;
+    let make = |extra: Op| {
+        let plan = Guarded {
+            code: Plan {
+                ops: Box::new([
+                    Op::Binary(3, Add, 0, 2),
+                    Op::Binary(4, Mul, 2, 2),
+                    Op::Binary(5, Sub, 1, 4),
+                    Op::Integer(6, i64::MAX),
+                    Op::Integer(7, 1),
+                    Op::Integer(8, 0),
+                    extra,
+                ]),
+                outputs: Box::new([3, 5]),
+                tuple: true,
+            },
+            inputs: Box::new([]),
+        };
+        Kernel::lower_fields(
+            &plan,
+            &[Word::Unit; real::SLOTS],
+            &[Kind::Real; 2],
+            Kind::Real,
+            None,
+        )
+        .unwrap()
+    };
+    let xs = [(-0.0f64).to_bits() as i64, 0, 1, f64::NAN.to_bits() as i64];
+    let grid = Grid {
+        columns: SmallVec::new(),
+        rows: Axis::Range(0),
+        cols: Axis::Values(Cow::Borrowed(&xs)),
+        height: 1,
+        width: xs.len(),
+    };
+    for op in [
+        Op::Binary(9, Add, 6, 7),
+        Op::Cast(9, 6, Base::Float),
+        Op::DivideInt(9, real::IntegerDivision::Quotient, 7, 8),
+    ] {
+        assert!(fields(&make(op), &grid, [0; MAX_FIELDS]).is_none());
+    }
+    for op in [
+        Op::Binary(9, Sub, 6, 7),
+        Op::Cast(9, 7, Base::Float),
+        Op::DivideInt(9, real::IntegerDivision::Quotient, 6, 7),
+    ] {
+        let (s, _) = fields(&make(op), &grid, [0; MAX_FIELDS]).unwrap();
+        assert_eq!(s[..2], [f64::NAN.to_bits() as i64; 2]);
+    }
+    let mut code = make(Op::Bit(9, true));
+    let last = code.nodes.len() - 1;
+    code.nodes.push(Node {
+        op: Expr::Check(last as Slot, false),
+        ..code.nodes[last]
+    });
+    assert!(fields(&code, &grid, [0; MAX_FIELDS]).is_none());
+}

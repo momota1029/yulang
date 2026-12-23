@@ -81,6 +81,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.report.checked_steps += done;
             self.report.native_steps += delta.native_steps;
             self.report.certified_steps += delta.certified_steps;
+            self.report.streamed_steps += delta.streamed_steps;
+            self.report.rounded_steps += delta.rounded_steps;
             self.report.calls += delta.calls;
             self.report.numeric_calls += delta.calls;
             self.report.tails += delta.tails;

@@ -26,8 +26,18 @@ say: mean xs > 0.0"#;
                 assert_eq!(t.certified_steps, certified, "{denom} {t:?}");
                 assert_eq!(t.checked_steps, 35001);
                 assert!(t.reduced >= 35001 && t.grouped_steps > 3 * 34950);
+                // Both engines now read a rounded sum and its residual
+                // in one stream. Only the finite check can be certified
+                // before touching the data. At least the seeded block
+                // and the final incomplete block are still sequential.
+                assert_eq!(t.streamed_steps, 35001, "{denom} {t:?}");
+                assert!((128..35001).contains(&t.rounded_steps), "{denom} {t:?}");
+                assert_eq!(t.rounded_steps % 128, 0);
                 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-                assert!(t.native_steps + certified > 3 * 34950);
+                assert_eq!(
+                    t.native_steps + certified + t.streamed_steps,
+                    t.grouped_steps
+                );
                 Ok(Vec::new())
             })
             .unwrap();

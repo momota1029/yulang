@@ -1,0 +1,112 @@
+use super::super::canonical;
+use super::*;
+
+fn reference(initial: Sum, xs: impl Iterator<Item = f64>) -> Sum {
+    xs.fold(initial, |Sum(s, c), x| {
+        let next = s + x;
+        let mag = |v: f64| if v < 0.0 { -v } else { v };
+        let error = if mag(s) > mag(x) {
+            (s - next) + x
+        } else {
+            (x - next) + s
+        };
+        Sum(canonical(next), canonical(c + error))
+    })
+}
+
+fn bits(Sum(s, c): Sum) -> [u64; 2] {
+    [s, c].map(|v| canonical(v).to_bits())
+}
+
+fn compare(initial: Sum, xs: &[i64]) -> usize {
+    let wanted = bits(reference(initial, xs.iter().map(|&x| real(x))));
+    let input = |x, _| x;
+    let (got, n) = run(initial, xs, xs, input);
+    assert_eq!(bits(got), wanted);
+    let (portable, m) = blocks(initial, xs, xs, input);
+    assert_eq!(bits(portable), wanted);
+    assert_eq!(m, n);
+    n
+}
+
+#[test]
+fn strict_cells_agree_on_both_signs_across_the_supported_exponents() {
+    let mut word = 2147483647u64;
+    let mut accepted = 0;
+    for exponent in 89..2046u64 {
+        let base = f64::from_bits(exponent << 52);
+        let mut xs = [0; ROWS];
+        for x in &mut xs {
+            word = word.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let exp = exponent - 12 - word % 25;
+            *x = ((word & 0x800f_ffff_ffff_ffff) | (exp << 52)) as i64;
+        }
+        for sign in [1.0, -1.0] {
+            let initial = Sum(sign * (base * 1.5).next_up(), -base * f64::EPSILON);
+            accepted += compare(initial, &xs);
+        }
+    }
+    assert!(accepted > 3800 * ROWS);
+}
+
+#[test]
+fn ties_grid_changes_and_inexact_corrections_replay_from_the_original_seed() {
+    let start = Sum(1.5f64.next_up(), -0.0);
+    let mut xs = [0; ROWS];
+    xs[0] = 0.125f64.to_bits() as i64;
+    assert_eq!(compare(start, &xs), ROWS);
+    let tie = 0.125 + f64::EPSILON * 0.5;
+    for value in [
+        tie.next_up(),
+        tie.next_down(),
+        -tie.next_up(),
+        -tie.next_down(),
+    ] {
+        xs[0] = value.to_bits() as i64;
+        assert_eq!(compare(start, &xs), ROWS);
+    }
+    for value in [
+        tie,
+        -tie,
+        0.5,
+        -0.5,
+        f64::from_bits(1),
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::MAX,
+        f64::from_bits(0xfff0_0000_0000_0012),
+    ] {
+        xs[0] = value.to_bits() as i64;
+        assert_eq!(compare(start, &xs), 0);
+    }
+    xs.fill((-0.0f64).to_bits() as i64);
+    assert_eq!(compare(start, &xs), ROWS);
+    for s in [0.0, -0.0, 2.0, f64::MIN_POSITIVE, f64::MAX, f64::NAN] {
+        assert_eq!(compare(Sum(s, -0.0), &xs), 0);
+    }
+    for c in [f64::from_bits(1), -1.0, f64::INFINITY, f64::NAN] {
+        assert_eq!(compare(Sum(-1.25, c), &xs), 0);
+    }
+}
+
+#[test]
+fn products_round_once_before_the_update_in_blocks_and_tails() {
+    let a = (1..=8193)
+        .map(|i| (1.0 / i as f64).to_bits() as i64)
+        .collect::<Vec<_>>();
+    let mut b = (1..=8193)
+        .map(|i| ((i + 1) as f64 / i as f64).to_bits() as i64)
+        .collect::<Vec<_>>();
+    for i in (3 * ROWS..12 * ROWS).step_by(ROWS) {
+        b[i] = 1.0e-180f64.to_bits() as i64;
+    }
+    for n in [1, ROWS - 1, ROWS, ROWS + 1, 256, 1023, 8193] {
+        let initial = Sum(0.0, 0.0);
+        let (got, accepted) = run(initial, &a[..n], &b[..n], |x, y| x * y);
+        let wanted = reference(initial, (0..n).map(|i| real(a[i]) * real(b[i])));
+        assert_eq!(bits(got), bits(wanted));
+        if n > 4096 {
+            assert!(accepted > 2048 && accepted < n - 9 * ROWS);
+        }
+    }
+}

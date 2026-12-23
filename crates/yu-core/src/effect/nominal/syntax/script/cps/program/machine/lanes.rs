@@ -226,6 +226,7 @@ pub(super) struct Completed {
 #[derive(Clone, Copy)]
 pub(super) enum Route {
     Portable,
+    Streamed(usize),
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     Native,
     Certified,
@@ -235,6 +236,10 @@ impl Route {
     pub(super) fn count(self, report: &mut Report, n: usize) {
         match self {
             Self::Portable => (),
+            Self::Streamed(parallel) => {
+                report.streamed_steps += n;
+                report.rounded_steps += parallel;
+            }
             #[cfg(all(feature = "jit", target_pointer_width = "64"))]
             Self::Native => report.native_steps += n,
             Self::Certified => report.certified_steps += n,
@@ -337,6 +342,11 @@ impl Engine {
     ) -> Option<(State, Route)> {
         if let Some(final_state) = self.columns.fold(code, grid, env, start) {
             return Some((final_state, Route::Certified));
+        }
+        if code.carried() > 1
+            && let Some(result) = portable::fields(code, grid, start)
+        {
+            return Some(result);
         }
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         if let Some(native) = self.native.get(code, grid) {

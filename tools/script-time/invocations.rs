@@ -59,9 +59,13 @@ fn main() {
                 );
                 #[cfg(column_counts)]
                 {
-                    assert!(report.native_steps + report.certified_steps <= report.grouped_steps);
+                    assert!(
+                        report.native_steps + report.certified_steps + report.streamed_steps
+                            <= report.grouped_steps
+                    );
+                    assert!(report.rounded_steps <= report.streamed_steps);
                     eprintln!(
-                        "{} {} grouped={} certified={} native={}",
+                        "{} {} grouped={} certified={} native={} streamed={} rounded={}",
                         path.file_name().unwrap().to_string_lossy(),
                         if cfg!(verify_native) {
                             "jit"
@@ -71,6 +75,8 @@ fn main() {
                         report.grouped_steps,
                         report.certified_steps,
                         report.native_steps,
+                        report.streamed_steps,
+                        report.rounded_steps,
                     );
                 }
                 #[cfg(not(column_counts))]

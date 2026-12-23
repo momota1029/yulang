@@ -1,0 +1,110 @@
+//! For an addition with a second field accumulating its rounding
+//! error, keep both endpoints of the first scan in registers. Only
+//! the arithmetic data flow matters, including the choice on a tie.
+use super::*;
+use crate::recursive::branch::dense::canonical;
+use Arithmetic::{Add, Greater, Less, Mul, Sub};
+
+mod interval;
+
+pub(super) fn run(
+    code: &Kernel,
+    grid: &Grid,
+    mut state: State,
+    low: usize,
+) -> Option<(State, Route)> {
+    if code.carried() != 2 {
+        return None;
+    }
+    let high = 1 - low;
+    let next = code.outputs[high];
+    let (Add, false, scans::Input::Direct(item)) = code.update(high as Slot, next)? else {
+        return None;
+    };
+    let (Add, false, correction) = code.update(low as Slot, code.outputs[low])? else {
+        return None;
+    };
+    verify(code, high as Slot, item, next, correction)?;
+
+    let initial = Sum(real(state[high]), real(state[low]));
+    let (Sum(s, c), rounded) = match term(code, grid, item)? {
+        ordered::Real::Total(xs) => interval::run(initial, xs, xs, |x, _| x),
+        ordered::Real::Pairs { inner, left, right } => match inner {
+            Add => interval::run(initial, left, right, |x, y| x + y),
+            Sub => interval::run(initial, left, right, |x, y| x - y),
+            Mul => interval::run(initial, left, right, |x, y| x * y),
+            Arithmetic::Div => interval::run(initial, left, right, |x, y| x / y),
+            _ => return None,
+        },
+        ordered::Real::History { .. } => return None,
+    };
+    // The grid is nonempty. Both outputs pass through arithmetic on
+    // every row, so no original NaN payload escapes via a selection.
+    state[high] = canonical(s).to_bits() as i64;
+    state[low] = canonical(c).to_bits() as i64;
+    Some((state, Route::Streamed(rounded)))
+}
+
+fn verify(code: &Kernel, old: Slot, x: Slot, next: Slot, correction: scans::Input) -> Option<()> {
+    let expr = |i: Slot| code.nodes[i as usize].op;
+    let (test, yes, no) = match correction {
+        scans::Input::Select(test, yes, no) => (test, yes, no),
+        scans::Input::Direct(v) => {
+            let Expr::Choose(t, a, b) = expr(v) else {
+                return None;
+            };
+            (t, a, b)
+        }
+    };
+    let (a, b) = match expr(test) {
+        Expr::Binary(Greater, a, b) | Expr::Binary(Less, b, a) => (a, b),
+        _ => return None,
+    };
+    let error = |id, first, last| {
+        matches!(expr(id), Expr::Binary(Add, d, y)
+            if y == last && expr(d) == Expr::Binary(Sub, first, next))
+    };
+    (error(yes, old, x) && error(no, x, old) && magnitude(code, a, old) && magnitude(code, b, x))
+        .then_some(())
+}
+
+// This equivalence is for comparisons only. In particular the source
+// expression can return the original negative zero or a signed NaN.
+fn magnitude(code: &Kernel, value: Slot, x: Slot) -> bool {
+    let expr = |i: Slot| code.nodes[i as usize].op;
+    let Expr::Choose(test, neg, same) = expr(value) else {
+        return false;
+    };
+    let zero = match expr(test) {
+        Expr::Binary(Less, a, b) | Expr::Binary(Greater, b, a) if a == x => b,
+        _ => return false,
+    };
+    if same != x || expr(zero) != Expr::Fixed(0) {
+        return false;
+    }
+    let scale = match expr(neg) {
+        Expr::Binary(Mul, a, b) if b == x => a,
+        Expr::Binary(Mul, a, b) if a == x => b,
+        _ => return false,
+    };
+    expr(scale) == Expr::Fixed((-1.0f64).to_bits() as i64)
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Sum(f64, f64);
+
+#[inline]
+fn real(x: i64) -> f64 {
+    f64::from_bits(x as u64)
+}
+
+impl Sum {
+    #[inline]
+    fn step(&mut self, x: f64) {
+        let s = self.0;
+        let t = s + x;
+        let (large, small) = if s.abs() > x.abs() { (s, x) } else { (x, s) };
+        self.1 += (large - t) + small;
+        self.0 = t;
+    }
+}

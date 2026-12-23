@@ -94,15 +94,23 @@ struct Builder<'a> {
     ready: [bool; 256],
 }
 
-impl Builder<'_> {
-    fn field(&mut self, field: Slot, out: Slot) -> Option<()> {
-        let expr = |id: Slot| self.code.nodes[id as usize].op;
+// Separate the read of the old field from the rest of its update.
+// Both the stream and column schedules consume the same decomposition.
+#[derive(Clone, Copy)]
+pub(super) enum Input {
+    Direct(Slot),
+    Select(Slot, Slot, Slot),
+}
+
+impl Kernel {
+    pub(super) fn update(&self, field: Slot, out: Slot) -> Option<(Arithmetic, bool, Input)> {
+        let expr = |id: Slot| self.nodes[id as usize].op;
         let split = |id| match expr(id) {
             Expr::Binary(op, a, b) if a == field && b != field => Some((op, false, b)),
             Expr::Binary(op, a, b) if b == field && a != field => Some((op, true, a)),
             _ => None,
         };
-        let (op, reverse, input) = if let Expr::Choose(test, yes, no) = expr(out) {
+        if let Expr::Choose(test, yes, no) = expr(out) {
             let (op, rev, x) = split(yes)?;
             let (other, direction, y) = split(no)?;
             if op != other || rev != direction {
@@ -110,15 +118,29 @@ impl Builder<'_> {
             }
             // Both arms combine the old field with a value on the
             // same side. Select that value first, without reassociation.
-            self.column(test)?;
-            self.column(x)?;
-            self.column(y)?;
-            self.steps.push(Step::Column(out, Expr::Choose(test, x, y)));
-            (op, rev, out)
+            Some((op, rev, Input::Select(test, x, y)))
         } else {
             let (op, rev, x) = split(out)?;
-            self.column(x)?;
-            (op, rev, x)
+            Some((op, rev, Input::Direct(x)))
+        }
+    }
+}
+
+impl Builder<'_> {
+    fn field(&mut self, field: Slot, out: Slot) -> Option<()> {
+        let (op, reverse, source) = self.code.update(field, out)?;
+        let input = match source {
+            Input::Direct(x) => {
+                self.column(x)?;
+                x
+            }
+            Input::Select(test, x, y) => {
+                self.column(test)?;
+                self.column(x)?;
+                self.column(y)?;
+                self.steps.push(Step::Column(out, Expr::Choose(test, x, y)));
+                out
+            }
         };
         self.steps.push(Step::Scan {
             field,

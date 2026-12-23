@@ -80,6 +80,45 @@ say (s,c,s+c)"#,
     );
     assert_eq!(t.reduced, 521);
     assert!(t.grouped_steps >= 1000);
+    assert_eq!(t.streamed_steps, 521);
+    assert_eq!(t.rounded_steps, 0);
+}
+
+#[test]
+fn independent_fields_stream_distinct_orders_without_a_history() {
+    let src = r#"my xs = (0..<521).map: \i -> 1.0/(i+1.0)
+my ys = (0..<521).map: \i -> 0.25*i-37.0
+my step (s,t,z) i = (s+xs[i],ys[i]-t,z-xs[i]*ys[i])
+say: (0..<521).fold (0.0,1.0,-2.0) step"#;
+    let t = diff(&Prelude::standard().unwrap(), src, None, None);
+    assert_eq!(t.streamed_steps, 521, "{t:?}");
+    assert_eq!(t.rounded_steps, 0);
+}
+
+#[test]
+fn residuals_use_the_selected_old_field_and_both_columns() {
+    let lib = Prelude::standard().unwrap();
+    let src = r#"my size(x:float) = if x<0.0: -x else: x
+my xs = (0..<1025).map: \i -> 1.0/(i+1.0)
+my ys = (0..<1025).map: \i -> (i+3.0)/(i+2.0)
+my advance (lo,hi) i =
+    my v = xs[i]*ys[i]
+    my z = hi+v
+    my correction = if size v < size hi: (hi-z)+v else: (v-z)+hi
+    (lo+correction,z)
+say: (0..<1025).fold (0.0,1.25) advance"#;
+    let t = diff(&lib, src, None, None);
+    assert_eq!(t.streamed_steps, 1025, "{t:?}");
+    assert!(t.rounded_steps > 0 && t.rounded_steps < t.streamed_steps);
+    for other in [
+        src.replace("size v < size hi", "size v > size hi"),
+        src.replace("(hi-z)+v", "(hi-z)-v"),
+        src.replace("if x<0.0", "if x<0.25"),
+        src.replace("hi+v", "hi+xs[i]"),
+    ] {
+        let t = diff(&lib, &other, None, None);
+        assert_eq!(t.streamed_steps, 0, "{other} {t:?}");
+    }
 }
 
 #[test]

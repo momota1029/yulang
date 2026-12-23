@@ -2,6 +2,42 @@
 //! for a block of intermediate words. A reduction still consumes
 //! every result in order, with a rounding between the two operations.
 use super::*;
+mod residual;
+
+// Finish the plan for all fields before reading any elements. An
+// independent field can stream through the original operands alone.
+// A dependent one needs the earlier field's old and new values.
+pub(in super::super) fn fields(
+    code: &Kernel,
+    grid: &Grid,
+    mut acc: State,
+) -> Option<(State, Route)> {
+    if code.carried() < 2
+        || grid.height != 1
+        || grid.width == 0
+        || !code.nodes[..code.carried()]
+            .iter()
+            .all(|n| n.kind == Kind::Real)
+    {
+        return None;
+    }
+    total(code)?;
+    let mut fields = SmallVec::<[_; MAX_FIELDS]>::new();
+    for (i, &out) in code.outputs.iter().enumerate() {
+        let (op, reverse, input) = code.update(i as Slot, out)?;
+        let Some(values) = (match input {
+            scans::Input::Direct(id) => term(code, grid, id),
+            _ => None,
+        }) else {
+            return residual::run(code, grid, acc, i);
+        };
+        fields.push((op, reverse, values));
+    }
+    for (seed, (op, reverse, values)) in acc.iter_mut().zip(fields) {
+        *seed = values.run(op, reverse, *seed)?;
+    }
+    Some((acc, Route::Streamed(0)))
+}
 
 pub(super) fn run(
     code: &Kernel,
@@ -14,70 +50,35 @@ pub(super) fn run(
     {
         return None;
     }
-    // Retain *all* guards and fallible instructions, including those
-    // whose value is dead. Only real arithmetic is total on this edge.
-    if !code.nodes.iter().all(|node| match node.op {
-        Expr::Seed(_) | Expr::Column(_) | Expr::Item | Expr::Capture(_) | Expr::Fixed(_) => true,
-        Expr::Binary(..) => node.kind == Kind::Real,
-        _ => false,
-    }) {
-        return None;
+    total(code)?;
+    if code.fold {
+        let (op, reverse, scans::Input::Direct(x)) = code.update(0, code.outputs[0])? else {
+            return None;
+        };
+        acc[0] = term(code, grid, x)?.run(op, reverse, acc[0])?;
+        return Some(acc);
     }
-    let get = |i: Slot| code.nodes[i as usize].op;
-    let read = |i| {
+    let Expr::Binary(op, x, y) = code.nodes[code.outputs[0] as usize].op else {
+        return None;
+    };
+    let read = |i: Slot| {
         let n = &code.nodes[i as usize];
         if n.kind != Kind::Real {
             return None;
         }
-        let xs = match n.op {
-            Expr::Column(k) => grid.columns.get(k as usize)?.as_ref(),
-            Expr::Item => {
-                let Axis::Values(xs) = &grid.cols else {
-                    return None;
-                };
-                xs.as_ref()
-            }
-            Expr::Fixed(x) => return Some(Input::One(x)),
-            Expr::Capture(k) => return Some(Input::One(env[k as usize])),
-            _ => return None,
-        };
-        (xs.len() == grid.width).then_some(Input::Many(xs))
+        Some(match n.op {
+            Expr::Fixed(x) => Input::One(x),
+            Expr::Capture(k) => Input::One(env[k as usize]),
+            _ => Input::Many(column(code, grid, i)?),
+        })
     };
-    let Expr::Binary(op, x, y) = get(code.outputs[0]) else {
-        return None;
-    };
-    if code.fold {
-        let reverse = y == 0;
-        if (x == 0) == reverse {
-            return None;
-        }
-        let term = if reverse { x } else { y };
-        let data = match get(term) {
-            Expr::Binary(inner, a, b) => {
-                let (Input::Many(left), Input::Many(right)) = (read(a)?, read(b)?) else {
-                    return None;
-                };
-                ordered::Real::Pairs { inner, left, right }
-            }
-            _ => {
-                let Input::Many(xs) = read(term)? else {
-                    return None;
-                };
-                ordered::Real::Total(xs)
-            }
-        };
-        acc[0] = data.run(op, reverse, acc[0])?;
-    } else {
-        let pair = (read(x)?, read(y)?);
-        out.try_reserve_exact(grid.width).ok()?;
-        match pair {
-            (Input::Many(a), Input::Many(b)) => {
-                map(op, a.iter().copied().zip(b.iter().copied()), out)
-            }
-            (Input::One(a), Input::Many(b)) => map(op, b.iter().map(|&y| (a, y)), out),
-            (Input::Many(a), Input::One(b)) => map(op, a.iter().map(|&x| (x, b)), out),
-            _ => return None,
-        }
+    let pair = (read(x)?, read(y)?);
+    out.try_reserve_exact(grid.width).ok()?;
+    match pair {
+        (Input::Many(a), Input::Many(b)) => map(op, a.iter().copied().zip(b.iter().copied()), out),
+        (Input::One(a), Input::Many(b)) => map(op, b.iter().map(|&y| (a, y)), out),
+        (Input::Many(a), Input::One(b)) => map(op, a.iter().map(|&x| (x, b)), out),
+        _ => return None,
     }
     Some(acc)
 }
@@ -85,6 +86,54 @@ pub(super) fn run(
 enum Input<'a> {
     One(i64),
     Many(&'a [i64]),
+}
+
+// No unselected or dead instruction may carry a guard, integer
+// overflow or a conversion that could force scalar replay.
+fn total(code: &Kernel) -> Option<()> {
+    for node in &code.nodes {
+        match node.op {
+            Expr::Seed(_)
+            | Expr::Column(_)
+            | Expr::Item
+            | Expr::Capture(_)
+            | Expr::Fixed(_)
+            | Expr::Choose(..)
+            | Expr::Not(_) => (),
+            Expr::Binary(_, x, _) if code.nodes[x as usize].kind == Kind::Real => (),
+            _ => return None,
+        }
+    }
+    Some(())
+}
+
+fn column<'a>(code: &Kernel, grid: &'a Grid, i: Slot) -> Option<&'a [i64]> {
+    let node = code.nodes[i as usize];
+    if node.kind != Kind::Real {
+        return None;
+    }
+    let xs = match node.op {
+        Expr::Column(k) => grid.columns.get(k as usize)?,
+        Expr::Item => {
+            let Axis::Values(xs) = &grid.cols else {
+                return None;
+            };
+            xs
+        }
+        _ => return None,
+    };
+    (xs.len() == grid.width).then_some(xs.as_ref())
+}
+
+fn term<'a>(code: &Kernel, grid: &'a Grid, id: Slot) -> Option<ordered::Real<'a>> {
+    Some(match code.nodes[id as usize].op {
+        Expr::Binary(inner, a, b) => ordered::Real::Pairs {
+            inner,
+            left: column(code, grid, a)?,
+            right: column(code, grid, b)?,
+        },
+        _ => ordered::Real::Total(column(code, grid, id)?),
+    })
 }
 
 #[inline]
