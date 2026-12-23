@@ -79,7 +79,7 @@ pub random_assay_pca({center=true, scale=false, remove_var=nil,
     my sample = sampling k oversample iterations seed
     fit_source center scale (just k) remove_var false 64 sample (just e.pca_tables) (delayed_assay index e)
 
-my sampling k oversample iterations seed =
+our sampling k oversample iterations seed =
     check_options oversample iterations seed
     just (k,oversample,iterations,seed)
 

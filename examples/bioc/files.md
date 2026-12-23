@@ -136,3 +136,29 @@ say: (fit.top_loadings 0 2).names
 特徴量は分割して処理し、指定した成分の得点と負荷量、列変換と注釈を保持する。
 `n > p` なら選んだ `p × n` の値をメモリに取り出して `p × p` の三角行列で計算する。
 サンプル数が特に多いときは、サンプルを行に置いて `fit_file_pca` を使うとよい。
+
+### 特徴量ファイルで先頭の数成分を近似する
+
+`std::bioc::pcatools_file` には、[近似法](randomized.md)を選ぶ入口もある。
+`random_feature_pca(k,file)` または `file.random_feature_pca k` を使う。
+注釈を合わせる場合は `annotated_random_feature_pca(k,features,samples,file)`。
+どちらも `pca_result` を返し、同じ `project_feature_file` を使える。
+
+```yu
+use std::bioc::files::*
+use std::bioc::pcatools::*
+use std::bioc::pcatools_file::*
+my path s = std::text::path::of_bytes: std::text::str::to_bytes s
+my f = csv_matrix(path "examples/bioc/files/channels.csv")
+my m = random_feature_pca(remove_var=just 0.2,oversample=1,iterations=2,seed=42,2,f)
+say m.variance
+```
+
+`k` は返す成分数。`oversample` の既定値は 5、`iterations` は 2、`seed` は 1。
+`center`、`scale`、`remove_var`、`id_column` は通常法と共通。
+候補の本数 `w = k + oversample` がサンプル数と選択後の特徴量数のどちらかに
+届けば通常法を使う。そうでなければ数値行を一時表から 1 行ずつ読み、
+候補の全方向に対する積を同じ走査で計算する。
+射影に使う作業領域は `O((n+p)w + w²)`。反復を 1 回増やすと一時表の
+選択行を 2 回多く読む。寄与率の分母は選択後の全成分に対応する二乗和。
+近い特異値の順序や向きは変わり得る。精度が必要なら通常法でも比較する。

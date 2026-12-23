@@ -3,13 +3,15 @@
 
 import argparse
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path
 import subprocess
 import tempfile
 
 import numpy as np
+
+from compare_randomized import cases as randomized_cases, reference
 
 
 @dataclass
@@ -123,6 +125,57 @@ def compare(cli, directory, case):
     same("prediction", test, y @ v)
 
 
+def compare_partial_features(cli, directory, c):
+    # generate features by samples, then change the feature order for
+    # prediction. Use dense reference draws even where values are zero.
+    x = c.x
+    n, p = x.shape
+    unseen = np.arange(3*p, dtype=float).reshape(3, p) / 7 - 1
+    for name, values, order in [("fit", x, range(p)), ("holdout", unseen, reversed(range(p)))]:
+        with (directory / f"{name}.csv").open("w", encoding="utf-8", newline="") as f:
+            table = csv.writer(f)
+            table.writerow(["id", *range(len(values))])
+            for j in order:
+                table.writerow([f"v{j}", *values[:, j]])
+    center, scale = str(c.center).lower(), str(c.scale).lower()
+    program = f"""use std::bioc::files::*
+use std::bioc::pcatools::*
+use std::bioc::pcatools_file::*
+my path name = std::text::path::of_bytes: std::text::str::to_bytes name
+my input = csv_matrix(path "fit.csv")
+my new = csv_matrix(path "holdout.csv")
+my fit = random_feature_pca(center={center},scale={scale},oversample={c.extra},iterations={c.iterations},seed={c.seed},{c.k},input)
+say fit.sdev
+say fit.variance
+say fit.loadings
+say fit.rotated
+say: (fit.project_feature_file input).rotated
+say: (fit.project_feature_file new).rotated
+"""
+    result = subprocess.run([cli, "run"], cwd=directory, input=program, text=True,
+                            capture_output=True, timeout=180)
+    if result.returncode:
+        raise RuntimeError(f"{c.name}\n{result.stderr}")
+    sd, pct, v, scores, train, pred = (np.asarray(json.loads(line), dtype=float)
+                                      for line in result.stdout.splitlines())
+    shift = x.mean(axis=0) if c.center else np.zeros(p)
+    unit = np.linalg.norm(x - shift, axis=0) / np.sqrt(n - 1) if c.scale else np.ones(p)
+    z = (x - shift) / unit
+    expected, axes = reference(replace(c, sparse=False), z)
+
+    def same(label, actual, want):
+        np.testing.assert_allclose(actual, want, rtol=2e-9, atol=2e-10, equal_nan=False,
+                                   err_msg=f"{c.name} {label}")
+
+    same("sdev", sd, expected / np.sqrt(n - 1))
+    same("variance", pct, 100 * expected**2 / np.sum(z*z))
+    same("basis", v.T @ v, np.eye(c.k))
+    same("projection", scores @ v.T, (z @ axes) @ axes.T)
+    same("training", scores, z @ v)
+    same("replay", train, scores)
+    same("reordered features", pred, ((unseen - shift) / unit) @ v)
+
+
 def compare_spilled_features(cli, directory):
     # 1,024 rows of 8 doubles fill the host's 64 KiB block. Use the
     # unflushed last row as well as rows near both ends of the first block.
@@ -173,6 +226,9 @@ def main():
             print(case.name, "passed")
         compare_spilled_features(args.cli.resolve(), Path(name))
         print("spilled_features passed")
+        for case in randomized_cases():
+            compare_partial_features(args.cli.resolve(), Path(name), case)
+            print("sampled_" + case.name, "passed")
 
 
 if __name__ == "__main__":

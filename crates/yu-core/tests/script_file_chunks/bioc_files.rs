@@ -388,3 +388,56 @@ say: (fold_feature_rows 1 0 (\z i key row -> z+1) f).state"#;
         }
     });
 }
+
+#[test]
+fn sampled_features_share_filter_order_denominator_and_prediction_with_the_exact_model() {
+    // Three sampled directions span all centered columns in four samples.
+    let body = r#"my train = csv_matrix(path 0)
+my data = [["sensor","unit"],["gain","u"],["offset","u"],["balance","v"],["constant","m"],["mirror","v"]]
+my meta = [["site","value"],["c","3"],["a","1"],["d","4"],["b","2"]]
+my p = annotated_random_feature_pca(remove_var=just 0.2,iterations=1,oversample=1,seed=42,2,data,meta,train)
+my q = train.random_feature_pca 2
+say: (p.kept,p.xvars,p.yvars)
+say: (p.top_loadings 0 2).names
+for x in p.variance: say x
+for x in q.variance: say x
+my scores = p.project_feature_file train
+say p.rotated[0][0]
+say scores.rotated[0][0]
+say scores.rotated[0][1]"#;
+    with_file(format!("{FILES}{FEATURES}{body}"), |image| {
+        let train = b"sensor,a,b,c,d\nconstant,42,42,42,42\noffset,9,11,10,10\ngain,0,0,-2,2\nmirror,-2,-2,2,2\nbalance,-5,5,0,0\n";
+        let out = run_files(image, &[train]).unwrap();
+        let numbers = out
+            .strip_prefix("([4, 3, 2, 1], [balance, mirror, gain, offset], [a, b, c, d])\n[balance, offset]\n")
+            .unwrap();
+        let a = 5200.0 / 76.0;
+        let b = 1600.0 / 76.0;
+        let score = -26.0_f64.sqrt();
+        check_numbers(numbers, &[a, b, a, b, score, score, -2.0]);
+    });
+}
+
+#[test]
+fn feature_file_settings_fail_before_reading_an_invalid_input() {
+    let body = r#"my m = csv_matrix(path 0)
+my n = builtin::length names
+my k = if n == 1: 0 else: 1
+my seed = if n == 2: 0 else: 1
+my fraction = if n == 3: 1.1 else: 0.0
+my fit = random_feature_pca(seed=seed,remove_var=just fraction,k,m)
+say fit.variance"#;
+    with_file(format!("{FILES}{FEATURES}{body}"), |image| {
+        for (n, msg) in [
+            (1, "invalid decomposition rank"),
+            (2, "seed outside"),
+            (3, "probability outside"),
+        ] {
+            let err = run_files(image, &vec![&b""[..]; n]);
+            assert!(
+                matches!(&err, Err(RunError::Abort(m)) if m.contains(msg)),
+                "{n}: {err:?}"
+            );
+        }
+    });
+}

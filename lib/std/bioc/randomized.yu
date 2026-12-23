@@ -128,26 +128,31 @@ my sketch energy plan params source =
     // Reduce the tall sketch once. Subsequent Jacobi sweeps now
     // traverse only the small square factor.
     my tall = transpose: right.map op.forward
-    my columns = transpose: qr_update (zero_triangle plan.width) tall
-    {columns:columns,tall:tall,basis:right,rows:rows,total:work.total}
+    reduce_sketch plan.width right tall rows work.total
+
+our reduce_sketch width right tall rows total =
+    my columns = transpose: qr_update (zero_triangle width) tall
+    {columns:columns,tall:tall,basis:right,rows:rows,total:total}
 
 // Rotate both the observations and the sampled right basis using the
 // same small rotation (BiocSparse.sketch_scores).
 my vectors plan work =
-    my n = plan.width
+    my (short,right,lengths,percent) = rotate_sketch plan.k plan.width work
+    my left = case plan.compact:
+        nil -> short
+        just r -> expand_axes plan.n r.ids r.weight plan.k short
+    signed_axes left right lengths percent
+
+our rotate_sketch k n work =
     my stride = 2*n
     my core = jacobi_columns work.columns
-    my ids = (positions plan.k).map: \i -> core.indices[i]
+    my ids = (positions k).map: \i -> core.indices[i]
     my lengths = ids.map: \j -> core.scale*core.lengths[j]
     my percent = lengths.map: \x -> if work.total == 0.0: 0.0 else: 100.0*(square(x)/work.total)
-    my reduced j = (0..<plan.width).map: \i -> core.rotated[j*stride+n+i]
+    my reduced j = (0..<n).map: \i -> core.rotated[j*stride+n+i]
     my rotation = ids.map reduced
     my right = matmul rotation work.basis
     my axis axes v =
         my raw = work.tall.map: \row -> inner row v
         axes+[small_axis work.rows axes raw]
-    my short = rotation.fold [] axis
-    my left = case plan.compact:
-        nil -> short
-        just r -> expand_axes plan.n r.ids r.weight plan.k short
-    signed_axes left right lengths percent
+    (rotation.fold [] axis,right,lengths,percent)
