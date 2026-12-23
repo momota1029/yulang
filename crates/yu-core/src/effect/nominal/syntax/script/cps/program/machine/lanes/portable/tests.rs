@@ -304,3 +304,79 @@ fn conversions_reject_inexact_words_anywhere_in_a_partial_column() {
         data[i] = 0;
     }
 }
+
+#[test]
+fn a_choice_of_words_uses_real_comparisons_even_for_unordered_inputs() {
+    use Arithmetic::{Eq, Greater, Less};
+    use Expr::*;
+    let real = Kind::Real;
+    let bit = Kind::Bit;
+    let words = [
+        0.0f64,
+        -0.0,
+        1.5,
+        -2.0,
+        f64::INFINITY,
+        f64::from_bits(0xfff8_0000_0000_0071),
+    ];
+    let bits = |x: f64| x.to_bits() as i64;
+    // Tests on the old value can use a different column than the
+    // replacement. Both comparisons and the gate affect the outcome.
+    for op in [Eq, Less, Greater] {
+        let nodes = [
+            (real, Seed(0), true),
+            (real, Item, false),
+            (bit, Column(0), false),
+            (real, Column(1), false),
+            (bit, Binary(op, 3, 0), true),
+            (bit, Binary(Less, 0, 1), true),
+            (real, Choose(4, 1, 0), true),
+            (real, Choose(5, 0, 1), true),
+            (real, Choose(2, 6, 7), true),
+        ];
+        let mut code = Kernel {
+            nodes: nodes
+                .into_iter()
+                .map(|(kind, op, seed)| Node {
+                    kind,
+                    op,
+                    uses: Uses {
+                        seed,
+                        item: !matches!(op, Seed(_)),
+                        row: false,
+                    },
+                    exposed: true,
+                })
+                .collect(),
+            outputs: [8].into_iter().collect(),
+            fold: true,
+            counts: (0, 0),
+        };
+        let mut state: Vec<_> = (4..=8).map(|i| (i as u8, nodes[i].1)).collect();
+        let plan = choice::Choice::prepare(&code, &state).unwrap();
+        let mut columns = [[0; WIDTH]; 4];
+        for old in words {
+            for v in words {
+                for x in words {
+                    for gate in [false, true] {
+                        columns[1][0] = bits(v);
+                        columns[2][0] = i64::from(gate);
+                        columns[3][0] = bits(x);
+                        let test = match op {
+                            Eq => x == old,
+                            Less => x < old,
+                            _ => x > old,
+                        };
+                        let replace = if gate { test } else { !(old < v) };
+                        let expected = if replace { bits(v) } else { bits(old) };
+                        assert_eq!(plan.run(real, &columns, bits(old), 1), expected);
+                    }
+                }
+            }
+        }
+        // A state-dependent guard has an observable failure.
+        state.push((9, Check(4, false)));
+        code.nodes.push(code.nodes[4]);
+        assert!(choice::Choice::prepare(&code, &state).is_none());
+    }
+}

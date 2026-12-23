@@ -2,6 +2,7 @@
 //! loop-carried value have to run in the original scalar order.
 use super::*;
 mod binary;
+mod choice;
 mod ordered;
 mod scans;
 use binary::{binary, real_word};
@@ -81,6 +82,7 @@ impl Workspace {
                 }
             }
         }
+        let choice = choice::Choice::prepare(code, &self.state);
         let mut scalars = [0; 256];
         for i in (0..size).step_by(block) {
             let len = (size - i).min(block);
@@ -153,6 +155,10 @@ impl Workspace {
                 let reverse = y == 0;
                 let vals = &self.columns[if reverse { x } else { y } as usize][..len];
                 acc[0] = select(code.result(), op, reverse, a == 0, acc[0], vals)?;
+                continue;
+            }
+            if let Some(choice) = &choice {
+                acc[0] = choice.run(code.result(), &self.columns, acc[0], len);
                 continue;
             }
             for j in 0..len {
@@ -253,6 +259,27 @@ fn select(
     mut acc: i64,
     values: &[i64],
 ) -> Option<i64> {
+    if kind == Kind::Real {
+        // Dispatch once. Reversing the operands exchanges < and >
+        // without complementing any comparison on NaN.
+        let ordered = |test: fn(f64, f64) -> bool| {
+            let real = |x| f64::from_bits(x as u64);
+            values.iter().fold(acc, |word, &v| {
+                if test(real(word), real(v)) == keep {
+                    word
+                } else {
+                    v
+                }
+            })
+        };
+        use Arithmetic::*;
+        return Some(match (op, reverse) {
+            (Less, false) | (Greater, true) => ordered(|a, b| a < b),
+            (Greater, false) | (Less, true) => ordered(|a, b| a > b),
+            (Eq, _) => ordered(|a, b| a == b),
+            _ => return None,
+        });
+    }
     for &v in values {
         let (x, y) = if reverse { (v, acc) } else { (acc, v) };
         if (apply(kind, op, x, y)? != 0) != keep {
