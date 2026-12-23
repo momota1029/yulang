@@ -74,6 +74,7 @@ struct Formula<'s, 'f> {
 #[derive(PartialEq)]
 enum End {
     Formula,
+    Group,
     Brace,
     Argument,
     ArrowLabel,
@@ -148,6 +149,8 @@ impl<'s> Formula<'s, '_> {
 
     fn row(&mut self, end: End, depth: usize) -> Result<(), String> {
         let start = self.out.text.len();
+        let first_use = self.out.uses.len();
+        let mut denominator = None;
         let mut comma = false;
         loop {
             self.space();
@@ -159,13 +162,22 @@ impl<'s> Formula<'s, '_> {
                         || self.rest().starts_with(r"\\")
                         || self.rest().starts_with(r"\end{")
                 }
-                End::Argument | End::Brace => self.consume("}"),
+                End::Argument | End::Brace | End::Group => self.consume("}"),
                 End::ArrowLabel => self.consume("]"),
                 End::Dollar => self.consume("$"),
                 End::Fence { close, prefix } => self.close_fence(close, prefix, comma)?,
                 End::Array => self.consume(r"\\") || self.consume(r"\end{array}"),
             };
             if done {
+                if let Some(at) = denominator {
+                    if self.out.text.len() == at {
+                        return Err("empty denominator".into());
+                    }
+                    if end != End::Group {
+                        self.emit(")");
+                    }
+                    return Ok(());
+                }
                 return (self.out.text.len() > start
                     || matches!(
                         end,
@@ -176,6 +188,37 @@ impl<'s> Formula<'s, '_> {
                     ))
                 .then_some(())
                 .ok_or_else(|| UNSUPPORTED.into());
+            }
+            // TeX's infix fraction consumes the entire enclosing math list.
+            // Insert the function before the numerator already translated.
+            // Source spans stay in order, only the output offsets move.
+            if !matches!(end, End::Fence { .. } | End::Aligned)
+                && (self.rest().starts_with(r"\over") || self.rest().starts_with(r"\choose"))
+            {
+                let op = if self.take_command("over")? {
+                    Some("frac(")
+                } else if self.take_command("choose")? {
+                    self.out.ams.insert("binom");
+                    Some("binom(")
+                } else {
+                    None
+                };
+                if let Some(op) = op {
+                    if denominator.is_some() || self.out.text.len() == start || comma {
+                        return Err("ambiguous infix fraction".into());
+                    }
+                    // A standalone braced group starts with lr(. Its closing
+                    // parenthesis can close the fraction directly.
+                    let skip = if end == End::Group { 3 } else { 0 };
+                    self.out.text.replace_range(start - skip..start, op);
+                    for usage in &mut self.out.uses[first_use..] {
+                        usage.yu_start += op.len() - skip;
+                        usage.yu_end += op.len() - skip;
+                    }
+                    self.emit(",");
+                    denominator = Some(self.out.text.len());
+                    continue;
+                }
             }
             if end == End::Aligned && self.consume("&") {
                 self.alignment_point(start)?;
@@ -198,7 +241,9 @@ impl<'s> Formula<'s, '_> {
                 continue;
             }
             if self.consume(",") {
-                if matches!(end, End::Argument | End::Cell | End::ArrowLabel) {
+                if denominator.is_some()
+                    || matches!(end, End::Argument | End::Cell | End::ArrowLabel)
+                {
                     // A TeX comma in a brace-delimited argument is a
                     // literal atom, not a Yumark argument separator.
                     self.emit("\",\"");
@@ -215,8 +260,12 @@ impl<'s> Formula<'s, '_> {
             let (mut lower, mut upper) = (false, false);
             loop {
                 self.space();
-                if !upper && self.consume("'") {
+                if !upper && (self.consume("'") || self.consume("′")) {
                     self.emit("^′");
+                    upper = true;
+                } else if !lower && self.digit_script(false) {
+                    lower = true;
+                } else if !upper && self.digit_script(true) {
                     upper = true;
                 } else if !lower && self.consume("_") {
                     self.argument(depth + 1, true, "_")?;
@@ -229,6 +278,27 @@ impl<'s> Formula<'s, '_> {
                 }
             }
         }
+    }
+
+    fn digit_script(&mut self, upper: bool) -> bool {
+        let digits = if upper {
+            "⁰¹²³⁴⁵⁶⁷⁸⁹"
+        } else {
+            "₀₁₂₃₄₅₆₇₈₉"
+        };
+        let mut n = 0;
+        while let Some(c) = self.rest().chars().next().filter(|c| !c.is_ascii()) {
+            let Some(index) = digits.chars().position(|d| c == d) else {
+                break;
+            };
+            if n == 0 {
+                self.emit(if upper { "^" } else { "_" });
+            }
+            self.out.text.push(char::from(b'0' + index as u8));
+            self.at += c.len_utf8();
+            n += 1;
+        }
+        n != 0
     }
 
     fn argument(&mut self, depth: usize, script: bool, owner: &str) -> Result<(), String> {
@@ -274,7 +344,7 @@ impl<'s> Formula<'s, '_> {
             '(' | '[' if !single => return self.fence(&s[..1], None, depth),
             '{' if !single => {
                 self.emit("lr(");
-                self.row(End::Brace, depth + 1)?;
+                self.row(End::Group, depth + 1)?;
                 self.emit(")");
             }
             ':' if !single && self.consume("=") => self.emit(":="),
@@ -290,6 +360,49 @@ impl<'s> Formula<'s, '_> {
             }
             '*' => self.emit("∗"),
             '/' => self.emit("slash"),
+            '−' => self.emit("-"),
+            'α'..='ω'
+            | 'Α'..='Ρ'
+            | 'Σ'..='Ω'
+            | 'ϵ'
+            | 'ϕ'
+            | 'ϑ'
+            | 'ϱ'
+            | 'ϰ'
+            | 'ϖ'
+            | '≤'
+            | '≥'
+            | '≠'
+            | '≡'
+            | '→'
+            | '←'
+            | '↔'
+            | '⇒'
+            | '⇐'
+            | '⇔'
+            | '∞'
+            | '∈'
+            | '∉'
+            | '∂'
+            | '×'
+            | '±'
+            | '…'
+            | '⋯'
+            | '⋅'
+            | '∇'
+            | '⊂'
+            | '⊆'
+            | '⊃'
+            | '⊇'
+            | '∪'
+            | '∩'
+            | '∅'
+            | '∃'
+            | '∀'
+            | '≈'
+            | '∼'
+            | '∘'
+            | '∗' => self.emit(&s[..c.len_utf8()]),
             '，' => self.emit("\"，\""),
             _ => return Err(format!("unsupported syntax: {c}")),
         }
@@ -311,6 +424,7 @@ impl<'s> Formula<'s, '_> {
                 return Err(format!("unsupported macro: \\{c}"));
             }
             match c {
+                '|' if !single && self.infix_bar(start) => self.emit("‖"),
                 '{' | '|' if !single => return self.fence(&self.s[start..self.at], None, depth),
                 ',' => self.emit("thin"),
                 ':' | '>' => self.emit("med"),
@@ -408,6 +522,23 @@ impl<'s> Formula<'s, '_> {
             return self.call(import, 2, depth, command);
         }
         match name {
+            "not" => {
+                self.space();
+                let symbol = if self.take_command("Rightarrow")? {
+                    "⇏"
+                } else if self.take_command("Leftarrow")? {
+                    "⇍"
+                } else if self.take_command("Leftrightarrow")? {
+                    "⇎"
+                } else if self.take_command("in")? {
+                    "∉"
+                } else if self.consume("=") {
+                    "≠"
+                } else {
+                    return Err("unsupported negated relation".into());
+                };
+                self.emit(symbol);
+            }
             "frac" => self.call("frac", 2, depth, command)?,
             "vec" => self.call("arrow", 1, depth, command)?,
             "sqrt" | "overline" | "underline" | "hat" | "tilde" | "widehat" | "widetilde"

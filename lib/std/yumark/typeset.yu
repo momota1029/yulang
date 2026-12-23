@@ -705,7 +705,7 @@ my integral_count(s: str) = case s:
 my tex_atom(s: str) =
     if s.len == 1:
         my (bin,_,_) = builtin::str_partition "∗⊠⊞⊟⊡∓÷∘∪∩∧∨⊗⊕⊖⊘⊙⊎⊓⊔⋆⋄⋉⋊∖≀•◁▷⊲⊳" s
-        my (rel,_,_) = builtin::str_partition "≇≁≄≉≮≯⋠⋡⊀⊁∦∤⊴⊵⇝⇜⇓⇑⇕↕↛≒≐⊄⊅∉≢≶≷∋⊂⊃⊆⊇⊊⊋⊈⊉⊑⊒⊣⊢⊥∥∣≈∼≡≃≅≍∝≺≻≼≽⪯⪰≪≫⩽⩾≲≳≰≱←↔⇔⇐⟶⟵⟷⟺↪↩↠↞⇀⇁↼↽⇌⇆⇄↗↘↖↙" s
+        my (rel,_,_) = builtin::str_partition "≇≁≄≉≮≯⋠⋡⊀⊁∦∤⊴⊵⇝⇜⇓⇑⇕↕↛≒≐⊄⊅∉≢≶≷∋⊂⊃⊆⊇⊊⊋⊈⊉⊑⊒⊣⊢⊥∥∣≈∼≡≃≅≍∝≺≻≼≽⪯⪰≪≫⩽⩾≲≳≰≱←↔⇔⇐⟶⟵⟷⟺↪↩↠↞⇀⇁↼↽⇌⇆⇄⇇⇉⇍⇏⇎↗↘↖↙" s
         my (large,_,_) = builtin::str_partition "⋂⋃∐⨁⨂⨀⋁⋀⨄⨆" s
         if bin: "bin" else if rel: "rel" else if large: "limits" else if integral_count s > 0: "op" else: atom_class s
     else: atom_class s

@@ -1,6 +1,44 @@
 use super::{End, Formula};
 
 impl Formula<'_, '_> {
+    /// A single \| between two terms (e.g. D(P\|Q)) is a double bar.
+    /// The next norm outside these parentheses is not its closing fence.
+    /// Prefer a paired norm wherever both interpretations are possible.
+    pub(super) fn infix_bar(&self, start: usize) -> bool {
+        let left = self.s[..start].trim_end();
+        let signed_index = ["_+", "_-", "^+", "^-", "_*", "^*"]
+            .iter()
+            .any(|tail| left.ends_with(tail));
+        if !signed_index
+            && !left.ends_with(|c: char| {
+                c.is_alphanumeric() || matches!(c, ')' | ']' | '}' | '\'' | '′')
+            })
+        {
+            return false;
+        }
+        let rest = self.rest().trim_start();
+        if rest.is_empty() || rest.starts_with([')', ']', '}', ',', ';', '=', '&', '^', '_']) {
+            return false;
+        }
+        let mut depth = 0;
+        let mut chars = rest.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => match chars.next() {
+                    Some('|') if depth == 0 => return false,
+                    Some('\\') if depth == 0 => break,
+                    _ => (),
+                },
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' if depth == 0 => break,
+                ')' | ']' | '}' => depth -= 1,
+                '&' if depth == 0 => break,
+                _ => (),
+            }
+        }
+        true
+    }
+
     // The target derives fence sizes from the contents. Match both the
     // TeX size and delimiter before recording that normalization.
     pub(super) fn sized_fence(&mut self, name: &str, depth: usize) -> Result<(), String> {

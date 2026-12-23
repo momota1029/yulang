@@ -125,11 +125,7 @@ impl Formula<'_, '_> {
         } else {
             None
         };
-        self.space();
-        if !self.consume("{") {
-            return Err(format!("invalid argument: \\{name}"));
-        }
-        self.row(End::Argument, depth + 1)?;
+        self.argument(depth + 1, false, &format!("\\{name}"))?;
         if let Some((start, range, text)) = lower {
             if !range.is_empty() && self.out.uses.len() > range.end {
                 // Two macro call sequences must stay in source order for

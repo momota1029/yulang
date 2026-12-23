@@ -5,6 +5,59 @@ fn simple(tex: &str) -> Result<String, String> {
 }
 
 #[test]
+fn infix_fraction_moves_the_whole_group_and_each_macro_range() {
+    for (tex, yu) in [
+        (r"1+x\over 1-y", "frac(1+x,1-y)"),
+        (r"{1\over2}+z", "frac(1,2)+z"),
+        (r"x^{a\over b}", "x^(frac(a,b))"),
+        (r"\frac{a\over b}{c}", "frac(frac(a,b),c)"),
+        (r"{n\choose k}", "binom(n,k)"),
+        (r"x{\overline a\over b}", "x frac(overline(a),b)"),
+    ] {
+        assert_eq!(simple(tex).unwrap(), yu, "{tex}");
+    }
+    for bad in [
+        r"\over y",
+        r"x\over",
+        r"a\over b\over c",
+        r"x\choose y\over z",
+    ] {
+        assert!(simple(bad).is_err(), "{bad}");
+    }
+    let s = r"\A+{λ{\A\over\A}\over\A}";
+    let t = translate(s, false, &mut |name| {
+        Ok((name == "A").then_some(Target::Value))
+    })
+    .unwrap();
+    assert_eq!(t.text, r"\A;+frac(λ frac(\A;,\A;),\A;)");
+    assert_eq!(t.uses.len(), 4);
+    for u in t.uses {
+        assert_eq!(&s[u.start..u.end], r"\A");
+        assert_eq!(&t.text[u.yu_start..u.yu_end], "A");
+    }
+}
+
+#[test]
+fn double_bars_letters_and_arrow_labels_keep_their_roles() {
+    for (tex, yu) in [
+        (r"D(P\|Q)+\|x\|", "D(P‖Q)+lr(|| x ||)"),
+        (r"D(s_*\|\pi)", "D(s_∗‖π)"),
+        (r"D(P_i\|Q_j)+D(P\|\gamma)", "D(P_i‖Q_j)+D(P‖γ)"),
+        (r"a\|f(x)\|^2", "a lr(|| f(x) ||)^2"),
+        (r"\xrightarrow P0", "xrightarrow(P)0"),
+        (r"Q\xrightarrow[i]\mu P", "Q xrightarrow(μ,i)P"),
+        (r"\Bbbk\gets A\rightrightarrows B", "bb(k)←A⇉B"),
+        (r"x\not\Rightarrow y", "x⇏y"),
+        ("L²+λ₀−α²³≤∞", "L^2+λ_0-α^23≤∞"),
+    ] {
+        assert_eq!(simple(tex).unwrap(), yu, "{tex}");
+    }
+    for tex in [r"\|a", r"\xrightarrow", r"x\not\unknown y", "x²^3"] {
+        assert!(simple(tex).is_err(), "{tex}");
+    }
+}
+
+#[test]
 fn translates_math_tokens_without_accidental_names() {
     for (tex, yu) in [
         (r"\arg;", r#"op("arg");"#),
