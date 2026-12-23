@@ -1,14 +1,33 @@
 # HDF5 との行列の受け渡し
 
-[変換ツール](../../tools/bioc/hdf5_io.py)で数値の表を CSV・TSV に、
-圧縮した座標を Matrix Market に変換する。逆方向は Yulang からの
-[分割出力](exchange.md)を使える。HDF5 は CLI の外で扱う。
-Yulang の VM や Playground に HDF5 のファイル操作は加えていない。
+数値の表を CSV・TSV に、圧縮した座標を Matrix Market に変換する。
+逆方向は Yulang の[分割出力](exchange.md)を使える。
+HDF5 を開くのは独立したコマンドで、VM や Playground には依存関係を追加しない。
 
-必要なのは Python 3.10 以降、NumPy、h5py。R は最後の照合例でだけ使う。
-以下はリポジトリのルートから順に実行する。出力先は新しいファイル名にする。
-ツールは同じディレクトリ内の一時ファイルを閉じてから、ハードリンクで完成したファイルを置く。
-そのためハードリンクに対応する場所を使う。テキスト側だけ、ファイル名 `-` で
+## 変換ツールを選ぶ
+
+[Rust 版](../../tools/bioc/yu-hdf5/Cargo.toml)は Cargo、C コンパイラ、CMake で
+ビルドする。既定では HDF5 本体とその高水準 API をビルドし、gzip 圧縮にも対応する。
+変換の実行に Python や R は不要。リポジトリのルートで次を実行する。
+
+```sh
+out=${CARGO_TARGET_DIR:-target}
+cargo build --locked --release --manifest-path tools/bioc/yu-hdf5/Cargo.toml --target-dir "$out"
+yulang_matrix_hdf5() { "$out/release/yu-hdf5" "$@"; }
+```
+
+既存の HDF5 ライブラリを使う場合は高水準 API を含む開発環境を用意し、
+上のビルドに `--no-default-features` を付ける。
+[Python 版](../../tools/bioc/hdf5_io.py)を使う場合は Python 3.10 以降、NumPy、h5py を用意し、
+代わりに次を実行する。
+
+```sh
+yulang_matrix_hdf5() { python3 -B tools/bioc/hdf5_io.py "$@"; }
+```
+
+以下はどちらも同じ呼び方になる。出力先は新しいファイル名にする。
+ツールは同じディレクトリ内の一時ファイルを閉じてから、既存のファイルを置き換えずに公開する。
+Python 版にはハードリンクに対応する場所が必要。テキスト側だけ、ファイル名 `-` で
 標準入力・標準出力を選べる。標準出力やシェルの `>` は途中で止まると一部だけ残る。
 
 ## ID 付きの表
@@ -19,16 +38,15 @@ Yulang の VM や Playground に HDF5 のファイル操作は加えていない
 
 ```sh
 cli=${CARGO_TARGET_DIR:-target}/release/yulang
-tool=tools/bioc/hdf5_io.py
 dir=$(mktemp -d)
-python3 -B "$tool" from-text examples/bioc/files/channels.csv "$dir/train.h5" \
+yulang_matrix_hdf5 from-text examples/bioc/files/channels.csv "$dir/train.h5" \
     --hdf5array --dataset /readings
-python3 -B "$tool" to-text "$dir/train.h5" "$dir/train.csv" \
+yulang_matrix_hdf5 to-text "$dir/train.h5" "$dir/train.csv" \
     --hdf5array --dataset /readings --block-rows 2
 "$cli" run examples/bioc/files/score_csv.yu -- \
     "$dir/train.csv" examples/bioc/files/held_out.tsv > "$dir/scores.csv"
-python3 -B "$tool" from-text "$dir/scores.csv" "$dir/scores.h5" --hdf5array
-python3 -B "$tool" to-text "$dir/scores.h5" - --hdf5array
+yulang_matrix_hdf5 from-text "$dir/scores.csv" "$dir/scores.h5" --hdf5array
+yulang_matrix_hdf5 to-text "$dir/scores.h5" - --hdf5array
 ```
 
 ### 読み出す向きと範囲
@@ -53,7 +71,7 @@ python3 -B "$tool" to-text "$dir/scores.h5" - --hdf5array
 次は転置した後で先頭 2 地点と測定器 `level`、`change` を取り出す。
 
 ```sh
-python3 -B "$tool" to-text "$dir/train.h5" - --dataset /readings \
+yulang_matrix_hdf5 to-text "$dir/train.h5" - --dataset /readings \
     --hdf5array --transpose --rows 0 2 --cols 1 3 --tsv
 ```
 
@@ -76,10 +94,10 @@ python3 -B "$tool" to-text "$dir/train.h5" - --dataset /readings \
 ```sh
 "$cli" run examples/bioc/files/normalize_mtx.yu -- \
     examples/bioc/files/sites.mtx > "$dir/ordered.mtx"
-python3 -B "$tool" from-mtx "$dir/ordered.mtx" "$dir/sparse.h5" --block-entries 2
-python3 -B "$tool" to-mtx "$dir/sparse.h5" "$dir/back.mtx" --block-entries 1
+yulang_matrix_hdf5 from-mtx "$dir/ordered.mtx" "$dir/sparse.h5" --block-entries 2
+yulang_matrix_hdf5 to-mtx "$dir/sparse.h5" "$dir/back.mtx" --block-entries 1
 cmp "$dir/ordered.mtx" "$dir/back.mtx"
-python3 -B "$tool" to-mtx "$dir/sparse.h5" - --rows 0 3 --cols 1 4
+yulang_matrix_hdf5 to-mtx "$dir/sparse.h5" - --rows 0 3 --cols 1 4
 ```
 
 - `from-mtx` は `print_mtx` が出す `coordinate real general` を受け取る。

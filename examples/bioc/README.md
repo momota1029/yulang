@@ -2,7 +2,8 @@
 
 `std::bioc` は [Bioconductor](https://bioconductor.org/) のデータ構造と計算のうち、
 行列・注釈・観測の対応、主成分分析、整数区間などを扱う。以下の例では架空の地点と測定器を使う。
-Yulang の実行例は標準ライブラリだけで動く。HDF5 の変換ツールには別に Python、h5py、NumPy を使う。
+Yulang の実行例は標準ライブラリだけで動く。[HDF5 の変換](hdf5.md)は独立した
+Rust 製コマンドか、h5py と NumPy を使う Python 版を選べる。
 R のオブジェクトや S4 の継承関係は移植しない。
 
 実験と PCAtools では **行が特徴量、列がサンプル**。行・列・測定行列の位置は 0 から数える。

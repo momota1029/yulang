@@ -7,6 +7,7 @@ import io
 import subprocess
 import sys
 import tempfile
+from functools import partial
 from pathlib import Path
 
 import h5py
@@ -33,10 +34,6 @@ def run(*args, stdin=None, error=None):
     elif p.returncode:
         raise AssertionError((args, msg[:500]))
     return p.stdout
-
-
-def convert(*args, **kwargs):
-    return run(sys.executable, "-B", HERE / "hdf5_io.py", *args, **kwargs)
 
 
 def equal_table(text, rows, cols, values, tsv=False, approx=False):
@@ -67,7 +64,7 @@ def projected():
     return (query - x.mean(axis=0)) @ axes
 
 
-def projection(cli, root, rscript):
+def projection(cli, root, rscript, convert):
     if rscript:
         ref = [rscript, "--vanilla", HERE / "reference_hdf5.R", root]
         run(*ref, "write")
@@ -116,7 +113,7 @@ def projection(cli, root, rscript):
     print(f"{'HDF5Array' if rscript else 'h5py'} → Yulang → HDF5 scores matched NumPy SVD")
 
 
-def rectangles(root):
+def rectangles(root, native):
     values = np.arange(45, dtype=float).reshape(5, 9)
     values[2, 3] = np.nextafter(0.0, 1.0)
     values[3, 4] = -0.0
@@ -130,10 +127,22 @@ def rectangles(root):
         writer.writerow([name, *row.tolist()])
 
     for layout in [False, True]:
-        with h5py.File(root / f"array-{layout}.h5", "w") as handle:
+        source = root / f"array-{layout}.h5"
+        options = ["--hdf5array"] if layout else []
+        expected = values.T if layout else values
+        if native:
+            dest = root / f"native-{layout}.h5"
+            native("from-text", "-", dest, "--block-rows", "3", *options, stdin=text.getvalue().encode())
+            with h5py.File(dest, "r") as handle:
+                data = handle["matrix"]
+                np.testing.assert_array_equal(data[...].view("u8"), expected.view("u8"))
+                buf = io.StringIO(newline="")
+                to_text(data, buf, hdf5array=layout)
+                equal_table(buf.getvalue().encode(), rows, cols, values)
+        with h5py.File(source, "w") as handle:
             from_text(io.StringIO(text.getvalue(), newline=""), handle, hdf5array=layout, block_rows=3)
+        with h5py.File(source, "r") as handle:
             data = handle["matrix"]
-            expected = values.T if layout else values
             np.testing.assert_array_equal(data[...].view("u8"), expected.view("u8"))
             for transposed in [False, True]:
                 x, r, c = (values.T, cols, rows) if transposed else (values, rows, cols)
@@ -152,6 +161,13 @@ def rectangles(root):
                             tsv=True,
                         )
                         equal_table(buf.getvalue().encode(), r[a:b], c[j:k], x[a:b, j:k], tsv=True)
+                        if native:
+                            flags = [*options, "--tsv"] + (["--transpose"] if transposed else [])
+                            result = native(
+                                "to-text", source, "-", *flags, "--block-rows", str(size),
+                                "--rows", str(a), str(b), "--cols", str(j), str(k),
+                            )
+                            equal_table(result, r[a:b], c[j:k], x[a:b, j:k], tsv=True)
 
     with h5py.File(root / "region.h5", "w") as handle:
         # Only the requested rectangle is finite. Record the exact numeric
@@ -199,7 +215,7 @@ def rejects(reason, action, *args, **options):
         raise AssertionError(f"expected {reason}")
 
 
-def rejection(root):
+def rejection(root, convert):
     empty = root / "empty.h5"
     convert("from-text", "-", empty, stdin=b"\xef\xbb\xbfkey,x,y\n")
     equal_table(convert("to-text", empty, "-"), [], ["x", "y"], np.empty((0, 2)))
@@ -276,7 +292,7 @@ def rejection(root):
     )
 
 
-def multiline(cli, root):
+def multiline(cli, root, convert):
     ids = ["a,\n", '"q\r\n' + "港" * 21848, "last"]
     cols = ["c1", "more\r\nthan", "tab\t", 'quoted"', "end"]
     values = np.tile([0.1, -0.0, np.nextafter(0.0, 1.0), np.finfo(float).max, 1.0 + 2**-52], (3, 1))
@@ -346,7 +362,7 @@ def equal_market(text, matrix):
     np.testing.assert_array_equal(reconstructed, matrix)
 
 
-def sparse_exchange(cli, root, rscript):
+def sparse_exchange(cli, root, rscript, convert, native):
     x = np.zeros((5, 7))
     x[:, 1] = [1.5, -4.0, 5.0, 1.0, 3.0]
     x[4, 3], x[0, 5], x[2, 5] = 7, -3, 8.5
@@ -367,16 +383,15 @@ def sparse_exchange(cli, root, rscript):
 
     count = 0
     others = root / "formats.h5"
+    formats = [("native", "csc"), ("encoded", "csr"), ("encoded", "csc"),
+               ("h5sparse", "csr"), ("h5sparse", "csc")]
     with h5py.File(others, "w") as handle:
-        for convention, order in [
-            ("native", "csc"),
-            ("encoded", "csr"),
-            ("encoded", "csc"),
-            ("h5sparse", "csr"),
-            ("h5sparse", "csc"),
-        ]:
+        for convention, order in formats:
             group = handle.create_group(f"{convention}_{order}")
             compressed(group, x, order, convention)
+    with h5py.File(others, "r") as handle:
+        for convention, order in formats:
+            group = handle[f"{convention}_{order}"]
             for transpose in [True, False]:
                 matrix = x.T if transpose else x
                 n, p = matrix.shape
@@ -387,6 +402,14 @@ def sparse_exchange(cli, root, rscript):
                             group, text, transpose=transpose, block_entries=size, rows=(a, b), cols=(c, d)
                         )
                         equal_market(text.getvalue(), matrix[a:b, c:d])
+                        if native:
+                            options = ["--transpose"] if transpose else []
+                            result = native(
+                                "to-mtx", others, "-", "--group", group.name, *options,
+                                "--block-entries", str(size), "--rows", str(a), str(b),
+                                "--cols", str(c), str(d),
+                            )
+                            equal_market(result.decode(), matrix[a:b, c:d])
                         count += 1
     path = root / "row-order.mtx"
     convert("to-mtx", others, path, "--group", "encoded_csr", "--block-entries", "3")
@@ -479,25 +502,76 @@ def sparse_edges(root):
     )
 
 
+def native_layouts(root, convert):
+    """Exercise native numeric conversions and selections with independent h5py writers."""
+    path = root / "typed.h5"
+    types = ["i1", "u1", ">i2", "u2", ">i4", "u4", "i8", ">u8", "f2", "f4", ">f8"]
+    a = np.array([[1, 2, 7], [0, 3, 4]])
+    huge = 2**53 + 3
+    with h5py.File(path, "w") as h:
+        h["r"] = [s.encode() for s in ("北", "南")]
+        h["c"] = ["x", "y", "z"]
+        for i, dtype in enumerate(types):
+            h.create_dataset(f"typed{i}", data=a.astype(dtype), compression="gzip", chunks=(1, 2))
+        h.create_dataset("enum", data=a, dtype=h5py.enum_dtype({"one": 1, "two": 2}, basetype="i2"))
+        h["ints"] = np.array([[2**53, 2**53 + 1, 2**63]], dtype="u8")
+        ambiguous = h.create_dataset("ambiguous", data=a)
+        for name in ("r1", "r2"):
+            ds = h.create_dataset(name, data=[b"a", b"b"])
+            ds.make_scale(name)
+            ambiguous.dims[0].attach_scale(ds)
+        for name, kind in (("good", "f8"), ("bad", "u8")):
+            m = h.create_group(name)
+            m.attrs["encoding-type"] = np.array([b"csc_matrix"])
+            m.attrs["encoding-version"] = [b"0.1.0"]
+            m.attrs["shape"] = np.array([huge, 1], dtype="u8")
+            m["indptr"] = np.array([0, 3], dtype="u8")
+            m["indices"] = np.array([0, huge - 2, huge - 1], dtype="u8")
+            m["data"] = np.array([np.nan if name == "good" else 2**64 - 1, 1, 2], dtype=kind)
+    for i, _ in enumerate(types):
+        result = convert("to-text", path, "-", "--dataset", f"typed{i}", "--row-ids", "r",
+                         "--col-ids", "c", "--block-rows", "1", "--transpose")
+        equal_table(result, ["x", "y", "z"], ["北", "南"], a.T.astype(float))
+    out = root / "rejected.csv"
+    for name, reason in (("enum", "real or integer"), ("ints", "exactly"),
+                         ("ambiguous", "multiple dimension scales")):
+        convert("to-text", path, out, "--dataset", name, error=reason)
+        assert not out.exists()
+    result = convert("to-text", path, "-", "--dataset", "ints", "--cols", "2", "3")
+    equal_table(result, ["0"], ["2"], np.array([[float(2**63)]]))
+    for name, reason in (("good", "nonfinite"), ("bad", "exactly")):
+        opts = ["--group", name, "--block-entries", "2"]
+        convert("to-mtx", path, out, *opts, error=reason)
+        assert not out.exists()
+        part = convert("to-mtx", path, "-", *opts, "--rows", str(huge - 2), str(huge))
+        equal_market(part.decode(), np.array([[1.0], [2.0]]))
+    print(f"Native converter matched {len(types)} gzip-compressed numeric types and sparse indices above 2^53")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
+    parser.add_argument("--native", type=Path, help="run command-line checks with the Rust yu-hdf5 executable")
     parser.add_argument("--r", action="store_true", help="also check with R HDF5Array and prcomp")
     parser.add_argument("--rscript", default="Rscript")
     args = parser.parse_args()
     cli = args.cli.resolve()
+    native = partial(run, args.native.resolve()) if args.native else None
+    convert = native or partial(run, sys.executable, "-B", HERE / "hdf5_io.py")
     print(f"h5py {h5py.__version__}, HDF5 {h5py.version.hdf5_version}, NumPy {np.__version__}")
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        rectangles(root)
-        rejection(root)
+        rectangles(root, native)
+        rejection(root, convert)
         sparse_edges(root)
-        sparse_exchange(cli, root, args.rscript if args.r else None)
-        multiline(cli, root)
-        projection(cli, root, None)
+        if native:
+            native_layouts(root, native)
+        sparse_exchange(cli, root, args.rscript if args.r else None, convert, native)
+        multiline(cli, root, convert)
+        projection(cli, root, None, convert)
         if args.r:
             with tempfile.TemporaryDirectory() as rdir:
-                projection(cli, Path(rdir), args.rscript)
+                projection(cli, Path(rdir), args.rscript, convert)
 
 
 if __name__ == "__main__":
