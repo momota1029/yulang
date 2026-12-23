@@ -129,3 +129,37 @@ fn invalid_designs_and_undefined_corrections_are_explicit() {
         );
     }
 }
+
+#[test]
+fn partial_and_wrapped_blocks_and_ordered_complements_keep_their_positions() {
+    let source = r#"use std::stats::sample::*
+use std::stats::resampling::*
+my a = block_indices 5 3 7 false
+my b = block_indices 5 7 7 true
+a.values
+a.seed
+b.values
+b.seed
+my ordered xs = (1..<builtin::length xs).fold true: \ok i -> ok and xs[i-1] < xs[i]
+my delta x y =
+    if not (ordered x and ordered y): builtin::abort "unordered allocation"
+    x[0]-y[0]
+(exact_permutation 35 delta [1,2,3] [4,5,6,7]).allocations
+(exact_permutation 35 delta [1,2,3,4] [5,6,7]).allocations
+my empty = bootstrap_pairs 5 0 delta [1] [2]
+(empty.seed,empty.values)
+(resample 5 0 []).values"#;
+    assert_eq!(
+        roots(source),
+        [
+            "[4, 5, 6, 4, 5, 6, 3]",
+            "1670799424",
+            "[6, 0, 1, 2, 3, 4, 5]",
+            "84035",
+            "35",
+            "35",
+            "(5, [])",
+            "[]",
+        ]
+    );
+}
