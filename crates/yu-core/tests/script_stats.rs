@@ -193,6 +193,22 @@ frequencies []"#;
 }
 
 #[test]
+fn stable_merges_preserve_ties_across_complete_and_partial_runs() {
+    let mut source = String::from("use std::stats::*\n");
+    let mut expected = Vec::new();
+    for n in [0_usize, 1, 2, 3, 5, 8, 9, 15, 16, 17, 31, 32, 33, 65, 97] {
+        let values: Vec<f64> = (0..n).map(|i| ((n - i) * 13 % 7) as f64 - 3.0).collect();
+        let mut ids: Vec<_> = (0..n).collect();
+        ids.sort_by(|&i, &j| values[i].total_cmp(&values[j]));
+        source.push_str(&format!(
+            "my v{n}:array float = {values:?}\norder v{n}\nv{n}\n"
+        ));
+        expected.extend([format!("{ids:?}"), format!("{values:?}")]);
+    }
+    assert_eq!(roots(&source), expected);
+}
+
+#[test]
 fn binary64_compensation_centering_and_scaling() {
     close(
         r#"use std::stats::*
