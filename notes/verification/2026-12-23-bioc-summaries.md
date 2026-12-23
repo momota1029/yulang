@@ -196,3 +196,24 @@ say: reduce [1]
 も同じ版で再実行した。空リストと組は型注釈なしで `[x]` と `(true, 1)` を返した。
 `just 1` では `Unsupported(MlArgument)`、初期値とコールバックに `opt int` を明記した
 `[].fold x hold` でも同じ診断。`hold` と同じ型の関数を直接呼ぶと `just 1` を返した。
+
+## 状態の受け渡しと出力先
+
+[map の順序](../../spec/03c-control.md)と配列の更新を使う。
+[BiocSeries](../../lean/Yulang/BiocSeries.lean) の `emitSteps` は、1 回の更新ごとに次の状態と
+出力を 1 個ずつ受け取る。更新の内部で必要な乱数の個数は一定と仮定しない。
+
+- `emit_order` は、状態とこれまでの出力列を一緒に畳み込む場合との最終状態・出力順の一致。
+- `emit_blocks` は、途中で分割して第 1 部の最終状態を第 2 部に渡した場合の同じ一致。
+- `emit_position` は、入力と同じ長さのバッファへ順に出力した結果。
+- `paired_positions` は、一つの添字列を二つの測定列に使ったときの位置の対応。
+
+[整数区間](../../lean/Yulang/BiocIntervals.lean) の `run_capacity` は、長さが 0 の記録を飛ばし、
+最後の値と同じ値をまとめるとき、直前の値と個数だけから計算した必要な格納数と、
+実際の格納内容の長さが一致することを示す。`run_decode` は展開後の列の一致、
+`run_end` は最後の区間を追加した後の排他的な終了位置を扱う。
+
+`lake build --wfail Yulang.BiocSeries Yulang.BiocIntervals` と `lake env lean --trust=0` で
+[7 件を監査](../../lean/Audit.lean)した。`run_end` が `propext` と `Quot.sound`、
+残り 6 件は `propext` に依存する。乱数生成器の分布、更新の内部の計算、
+レジスタ実行時の最適化、近似誤差の性質は主張に含めない。

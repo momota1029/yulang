@@ -69,4 +69,53 @@ theorem coalesce (a : A) (n m : Nat) (xs : List (A × Nat)) :
     decode ((a,n) :: (a,m) :: xs) = decode ((a,n+m) :: xs) := by
   simp [decode, ← List.append_assoc]
 
+-- Nonempty runs in reverse order. A zero width does not break
+-- adjacency. The cursor needs only the last value and the run count.
+def prependRun [DecidableEq A] (rs : List (A × Nat)) (e : A × Nat) :=
+  if e.2 = 0 then rs else
+  match rs with
+  | [] => [e]
+  | r :: tail => if r.1 = e.1 then (r.1, r.2+e.2) :: tail else e :: rs
+
+def cursor (rs : List (A × Nat)) := (rs.head?.map Prod.fst, rs.length)
+
+def advance [DecidableEq A] (c : Option A × Nat) (e : A × Nat) :=
+  if e.2 = 0 then c
+  else if c.1 = some e.1 then c else (some e.1, c.2+1)
+
+theorem run_capacity [DecidableEq A] (rs xs : List (A × Nat)) :
+    xs.foldl advance (cursor rs) = cursor (xs.foldl prependRun rs) := by
+  induction xs generalizing rs with
+  | nil => rfl
+  | cons e xs ih =>
+    have eq : advance (cursor rs) e = cursor (prependRun rs e) := by
+      cases rs with
+      | nil => simp [advance, prependRun, cursor]; split <;> rfl
+      | cons r tail =>
+        by_cases empty : e.2 = 0
+        · simp [advance, prependRun, empty]
+        by_cases same : r.1 = e.1 <;> simp [advance, cursor, prependRun, empty, same]
+    rw [List.foldl_cons, List.foldl_cons, eq, ih]
+
+theorem run_decode [DecidableEq A] (rs xs : List (A × Nat)) :
+    decode (xs.foldl prependRun rs).reverse = decode rs.reverse ++ decode xs := by
+  induction xs generalizing rs with
+  | nil => simp [decode]
+  | cons e xs ih =>
+    have eq : decode (prependRun rs e).reverse =
+        decode rs.reverse ++ List.replicate e.2 e.1 := by
+      by_cases empty : e.2 = 0
+      · simp [prependRun, empty]
+      cases rs with
+      | nil => simp [decode, prependRun, empty]
+      | cons r tail =>
+        by_cases same : r.1 = e.1 <;>
+          simp [decode, prependRun, empty, same, List.append_assoc]
+    rw [List.foldl_cons, ih, eq, List.append_assoc]
+    simp [decode]
+
+theorem run_end (before : List (A × Nat)) (r : A × Nat) :
+    (decode (before ++ [r])).length = (decode before).length + r.2 := by
+  simp [decodeLength]
+
 end Yulang.Bioc.Intervals

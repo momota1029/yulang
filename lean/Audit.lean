@@ -3128,6 +3128,9 @@ run_cmd do
 #print axioms Yulang.Bioc.Intervals.weightedCoverage
 #print axioms Yulang.Bioc.Intervals.decodeLength
 #print axioms Yulang.Bioc.Intervals.coalesce
+#print axioms Yulang.Bioc.Intervals.run_capacity
+#print axioms Yulang.Bioc.Intervals.run_decode
+#print axioms Yulang.Bioc.Intervals.run_end
 #print axioms Yulang.Statistics.Categorical.cutCounts
 #print axioms Yulang.Statistics.Categorical.cutTail
 #print axioms Yulang.Statistics.Categorical.rareLast
@@ -3271,6 +3274,10 @@ run_cmd do
 #print axioms Yulang.BiocSeries.scan_length
 #print axioms Yulang.BiocSeries.scan_at
 #print axioms Yulang.BiocSeries.scan_fill
+#print axioms Yulang.BiocSeries.emit_order
+#print axioms Yulang.BiocSeries.emit_blocks
+#print axioms Yulang.BiocSeries.emit_position
+#print axioms Yulang.BiocSeries.paired_positions
 #print axioms Yulang.BiocSeries.lag_bounds
 #print axioms Yulang.BiocSeries.lag_target
 #print axioms Yulang.BiocSeries.outside
