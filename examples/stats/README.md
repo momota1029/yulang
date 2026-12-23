@@ -439,6 +439,8 @@ say (paired.x, paired.y)  // ([0.0, 2.5], [4.0, 120.0])
 - `complete_cases [mask1,mask2,...]` は全列に値がある行のマスクを作る。
 - `std::stats` の `select mask xs` は true の行を保ち、`fill_missing value mask xs` は false の行を埋める。
   `complete_pairs left right xs ys` は両方に値がある行を入力順に残す。
+  片方だけに値がある行をその列の集計に使う場合は、[行列の欠損位置](../bioc/missing.md)を保持して
+  `col_observed_means` などを使う。[補完と予測の例](../bioc/observed_pca.yu)も参照。
 - `gather ids xs` は 0 始まりの添字列に沿って抽出し、同じ添字の繰り返しも保つ。
   `select` と `gather` は数値、文字列、行列の行などに同じマスクや添字を適用できる。
 
