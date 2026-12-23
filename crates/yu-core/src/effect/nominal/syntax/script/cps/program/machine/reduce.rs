@@ -20,6 +20,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             Word::Unit
         } else if let Some(x) = Word::number(&self.regs[dst]) {
             x
+        } else if self.regs[dst].is_list() && self.regs[dst].len()? == 0 {
+            Word::Unit
         } else {
             return Ok(());
         };
@@ -38,6 +40,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let f = &self.p.functions[id as usize];
         if f.arity != (if MAP { 1 } else { 2 }) {
             return Ok(());
+        }
+        if matches!(value, Word::Unit) {
+            if let Some(result) = self.translate_range::<MAP>(id, up, sequence) {
+                self.regs[dst] = result;
+                self.pc = exit;
+                return Ok(());
+            }
+            if !MAP {
+                return Ok(());
+            }
         }
         if !f.numeric {
             if let Some(result) = self.nested::<MAP>(id, up, sequence, value) {
