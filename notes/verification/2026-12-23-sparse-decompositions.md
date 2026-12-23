@@ -61,3 +61,57 @@ say m.singular_values
 オーバーフローする `1e308` の例を検査した。上記 `compare_sources.py` に R の
 `%*%` と `crossprod` との照合を加えた。学習に使わない入力にも全ゼロの行と列を設け、
 同じ SVD 23 件、PCA 21 件の範囲で各方向の積と疎行列の予測を追加照合した。
+
+## 少数の成分を求める反復法
+
+[BiocSingular の分解の選択肢](https://bioconductor.org/packages/release/bioc/vignettes/BiocSingular/inst/doc/decomposition.html)、
+[Halko, Martinsson, Tropp の部分空間反復](https://arxiv.org/abs/0909.4061)を参照した。
+ここでは列ごとに変換した行列を共通の最大絶対値で割って `Z` とし、右側の直交基底
+`Q = orth(ZᵀΩ)` を生成する。正規乱数は `std::stats::sample` の系列を使う。
+各反復で `orth(ZQ)`、その左から `Zᵀ` を掛けた結果の直交化を行う。
+最後に `B = ZQ` の各列と単位行列を同じ回転で更新する。
+`B = U D Vᵀ` に対して元の変数の負荷量は `Q V`、得点は `U D` に共通の倍率を戻す。
+
+`BiocSparse.action_add` と `sketch_scores` は座標の有限なリストについて、
+`Z(Qv) = (ZQ)v` の各行での等式を示す。`orthogonal_energy` は近似と残差の内積が
+ゼロという条件下で、元の二乗和が近似と残差の二乗和の和になることを示す。
+そこで分散の分母には、抽出した成分以外も含む `Z` 全体の二乗和を使う。
+これら 3 定理の単体監査で現れた公理は `propext, Classical.choice, Quot.sound`。
+直交性、近似誤差の確率的な上限、乱数の性質、実装との対応までは主張しない。
+
+最後の `B` を [QR](../../spec/04b-arrays.md#4b3-逐次-qr-分解確定2026-12-20) で一度三角化し、
+その小さい行列の Jacobi 回転を `B` と `Q` の両方に反映する。
+`BiocSparse.gram_blocks` の仮定の下で保存されるのは列間の内積である。
+`B` と `Q` の格納領域は探索幅に比例し、三角行列は探索幅の二乗になる。
+
+### 反復法の再現と照合
+
+`python3 -B tools/bioc/compare_randomized.py "$cli"` を NumPy 2.3.5 で実行した。
+標準正規乱数の生成を Python で再現し、直交化は NumPy の QR、最後の回転は
+LAPACK の SVD で独立に計算した。15 組で特異値、左右の直交性、部分空間を通じた復元、
+特異値だけの結果、寄与率、学習時と学習外の得点、二乗和の分解を照合した。
+`rtol=2e-9`、`atol=2e-10` はこの独立実装との照合に使う値で、近似自体の誤差の上限ではない。
+以下は `||Z − Z_k||_F / ||Z||_F` の例。最適値は全 SVD の末尾の特異値から求めた。
+各行で前処理、成分数、種などが異なる。行間で一つの設定の効果を測る表ではない。
+
+| 入力 | 近似の相対残差 | 同じ成分数での最適値 |
+| --- | ---: | ---: |
+| `tall` | 0.746119 | 0.742873 |
+| `raw`（余分な列と反復は 0） | 0.868067 | 0.748235 |
+| `empty_rows` | 0.567772 | 0.559857 |
+| `tied` | 0.333333 | 0.333333 |
+
+[回帰試験](../../crates/yu-core/tests/script_stats/bioc_randomized.rs)は 6 件。桁の極端な入力、
+必要な測定行列だけの読み出し、注釈と特徴量の絞り込み、事前の検査も含む。
+下記の例では 4 個の格納値に対応する行と、中心化するときの集約行だけが
+乱数生成の対象となる。中心化の有無にかかわらず、先頭 2 個は 8 と 6 に絶対誤差 `1e-7` 以内で一致した。
+
+```yulang
+use std::bioc::sparse::*
+use std::bioc::randomized::*
+
+my n = 9007199254741001
+my m = sparse_matrix n 4 [1,9007199254741000,9007199254740999,25] [0,1,2,3] [8.0,6.0,5.0,1.0]
+say: random_singular_values(oversample=1,iterations=3,seed=17,2,m)
+say: random_singular_values(center=true,oversample=1,iterations=3,seed=17,2,m)
+```

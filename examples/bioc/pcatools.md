@@ -46,6 +46,9 @@ say fit.loadings
 - 有限値の長方形行列、1 特徴量以上、2 サンプル以上を使う。前処理後の全成分の分散和は正である必要がある。
   欠測した測定値は[欠測処理](../stats/preparation.md)で先に扱う。
 
+先頭の少数成分でよく、近似を許す場合は [`random_pca_source`、`annotated_random_pca`、
+`random_assay_pca`](randomized.md) も同じ `pca_result` を返す。
+
 ## 疎行列での学習と ID による射影
 
 [分割読み出し](decomposition.md)でも `pca_tools` と同じ `center`、`scale`、`rank`、

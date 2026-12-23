@@ -3204,6 +3204,9 @@ run_cmd do
 #print axioms Yulang.BiocSparse.projection
 #print axioms Yulang.BiocSparse.affine_dot
 #print axioms Yulang.BiocSparse.repeated_baseline
+#print axioms Yulang.BiocSparse.action_add
+#print axioms Yulang.BiocSparse.sketch_scores
+#print axioms Yulang.BiocSparse.orthogonal_energy
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

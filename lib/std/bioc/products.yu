@@ -14,7 +14,7 @@ pub struct matrix_operator {
     pub op.matvec x = operator_matvec x op
     pub op.crossprod x = operator_crossprod x op
 
-my make_operator n p f g = matrix_operator {rows:n,cols:p,forward:f,adjoint:g}
+our make_operator n p f g = matrix_operator {rows:n,cols:p,forward:f,adjoint:g}
 
 pub role ColumnProducts 'm:
     pub m.column_products s = column_products s m

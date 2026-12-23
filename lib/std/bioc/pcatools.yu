@@ -5,6 +5,7 @@ use std::bioc::delayed::*
 use std::bioc::singular::{*, small_axis, array_rows, project_columns, checked_rank}
 use std::bioc::scaled::{*, rms, prepare_series, sparse_rms}
 use std::bioc::sparse::*
+use std::bioc::randomized::{*, check_options}
 use std::stats::*
 use std::stats::frame::*
 use std::stats::table::{*, indexed_names}
@@ -57,53 +58,78 @@ pub assay_pca({center=true, scale=false, rank=nil, remove_var=nil}, index: int, 
 // run_pca consumes observations by variables, so transpose the reader.
 pub pca_source({center=true, scale=false, rank=nil, remove_var=nil, transposed=false,
                 block_size=64}, source) =
-    my view = as_delayed source
-    my m = if transposed: delayed_transpose view else: view
-    my count = check_source rank remove_var block_size m
-    my row_names = axis_ids m.rows
-    my col_names = axis_ids m.cols
-    my axes = (id_table row_names,id_table col_names,row_names,col_names)
-    fit_source center scale rank remove_var block_size count axes m source.compressed_source transposed
+    fit_source center scale rank remove_var transposed block_size nil nil source
 
 pub annotated_pca({center=true, scale=false, rank=nil, remove_var=nil, block_size=64},
                    feature_data, metadata, source) =
-    my m = as_delayed source
-    my count = check_source rank remove_var block_size m
-    my rows = annotation_ids feature_data
-    my cols = annotation_ids metadata
-    if not (builtin::length rows == m.rows): builtin::abort "bioc: wrong feature count"
-    if not (builtin::length cols == m.cols): builtin::abort "bioc: wrong sample count"
-    my axes = (feature_data,metadata,rows,cols)
-    fit_source center scale rank remove_var block_size count axes m source.compressed_source false
+    fit_source center scale rank remove_var false block_size nil (just (feature_data,metadata)) source
 
-my check_source limit fraction size (m: delayed_matrix) =
+pub random_pca_source({center=true, scale=false, remove_var=nil, transposed=false,
+                       oversample=5, iterations=2, seed=1}, k, source) =
+    my sample = sampling k oversample iterations seed
+    fit_source center scale (just k) remove_var transposed 64 sample nil source
+
+pub annotated_random_pca({center=true, scale=false, remove_var=nil,
+                          oversample=5, iterations=2, seed=1}, k, feature_data, metadata, source) =
+    my sample = sampling k oversample iterations seed
+    fit_source center scale (just k) remove_var false 64 sample (just (feature_data,metadata)) source
+
+pub random_assay_pca({center=true, scale=false, remove_var=nil,
+                      oversample=5, iterations=2, seed=1}, k, index: int, e) =
+    my sample = sampling k oversample iterations seed
+    fit_source center scale (just k) remove_var false 64 sample (just e.pca_tables) (delayed_assay index e)
+
+my sampling k oversample iterations seed =
+    check_options oversample iterations seed
+    just (k,oversample,iterations,seed)
+
+my source_labels labels (m: delayed_matrix) =
+    case labels:
+        nil ->
+            my rows = axis_ids m.rows
+            my cols = axis_ids m.cols
+            (id_table rows,id_table cols,rows,cols)
+        just (features,samples) ->
+            my rows = annotation_ids features
+            my cols = annotation_ids samples
+            if not (builtin::length rows == m.rows): builtin::abort "bioc: wrong feature count"
+            if not (builtin::length cols == m.cols): builtin::abort "bioc: wrong sample count"
+            (features,samples,rows,cols)
+
+my fit_source centered scaled limit fraction transposed size sample labels source =
+    my view = as_delayed source
+    my m = if transposed: delayed_transpose view else: view
     if m.rows < 1: builtin::abort "bioc: no features"
     if m.cols < 2: builtin::abort "bioc: PCA requires at least two samples"
     my count = case fraction:
         nil -> m.rows
         just p -> keep_count p m.rows
     my k = checked_rank limit size m.cols count
-    count
-
-my fit_source centered scaled limit fraction size count axes m stored transposed =
-    case stored:
+    my axes = source_labels labels m
+    case source.compressed_source:
         nil ->
             my (kept,data) = select_source centered fraction count m
-            finish_source axes kept: run_pca(center=centered,scale=scaled,rank=limit,block_size=size,data)
+            finish_source axes kept: decompose centered scaled limit size sample data
         just a ->
             my (kept,data) = select_sparse centered fraction count transposed a
-            finish_source axes kept: run_pca(center=centered,scale=scaled,rank=limit,block_size=size,data)
+            finish_source axes kept: decompose centered scaled limit size sample data
+
+my decompose centered scaled limit size sample data =
+    case sample:
+        nil -> run_pca(center=centered,scale=scaled,rank=limit,block_size=size,data)
+        just (k,extra,it,seed) ->
+            run_random_pca(center=centered,scale=scaled,oversample=extra,iterations=it,seed=seed,k,data)
 
 // Both selections return observations by variables. The sparse path
 // copies only the selected CSC slices and retains the original IDs.
-our select_source centered fraction count (m: delayed_matrix) =
+my select_source centered fraction count (m: delayed_matrix) =
     case fraction:
         nil -> (positions count,delayed_transpose m)
         just _ ->
             my kept = by_spread count: summarize_source_rows (spread centered) m
             (kept,delayed_transpose: delayed_subset kept (positions m.cols) m)
 
-our select_sparse centered fraction count transposed (source: compressed_matrix) =
+my select_sparse centered fraction count transposed (source: compressed_matrix) =
     my m = if transposed: source else: sparse_transpose source
     case fraction:
         nil -> (positions count,m)
@@ -112,7 +138,7 @@ our select_sparse centered fraction count transposed (source: compressed_matrix)
             my kept = by_spread count widths
             (kept,sparse_take_cols kept m)
 
-our finish_source axes kept (fit: pca_decomposition) =
+my finish_source axes kept (fit: pca_decomposition) =
     my (feature_data,metadata,row_names,col_names) = axes
     my names = (positions: builtin::length fit.sdev).map: \j -> "PC%{j+1}"
     pca_result {rotated:fit.x, loadings:fit.rotation, variance:fit.variance, sdev:fit.sdev,
@@ -121,6 +147,9 @@ our finish_source axes kept (fit: pca_decomposition) =
         origins:fit.transform.origins, offsets:fit.transform.offsets, scales:fit.transform.scales}
 
 pub role PrincipalComponents 'e:
+    our e.pca_tables =
+        my x = e.as_experiment
+        (x.row_data,x.col_data)
     our e.permutation_input index = (index,e.as_experiment)
     our e.fit_assay_at options index =
         my (center,scale,rank,remove_var) = options
@@ -128,6 +157,8 @@ pub role PrincipalComponents 'e:
     pub e.assay_pca index = assay_pca(index,e)
     pub e.pca_tools = pca_tools(e)
     pub e.pca_source = pca_source(e)
+    pub e.random_pca_source k = random_pca_source(k,e)
+    pub e.random_assay_pca k index = random_assay_pca(k,index,e)
 impl PrincipalComponents 'e
 
 pub get_components ids (fit: pca_result) = gather ids fit.components

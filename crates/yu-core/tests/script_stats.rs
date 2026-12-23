@@ -20,6 +20,8 @@ mod bioc;
 mod bioc_compact;
 #[path = "script_stats/bioc_products.rs"]
 mod bioc_products;
+#[path = "script_stats/bioc_randomized.rs"]
+mod bioc_randomized;
 #[path = "script_stats/bioc_singular.rs"]
 mod bioc_singular;
 #[path = "script_stats/bioc_sources.rs"]

@@ -1,0 +1,153 @@
+// A right subspace keeps Z times the returned loadings equal to the
+// fitted scores. The exact entry points never opt into this algorithm.
+use std::bioc::{*, positions}
+use std::bioc::delayed::*
+use std::bioc::sparse::{*, lower_bound}
+use std::bioc::compact::*
+use std::bioc::scaled::{*, fit_transform}
+use std::bioc::products::{*, normalized_products, make_operator}
+use std::bioc::singular::{*, checked_rank, zero_svd, zero_triangle, finish_svd, finish_pca, signed_axes, small_axis, expand_axes}
+use std::stats::*
+use std::stats::sample::{*, validate}
+use std::stats::numeric::*
+use std::stats::matrix::{*, inner}
+use std::stats::multivariate::{*, jacobi_columns, jacobi_spectrum}
+
+pub role RandomDecompositions 'm:
+    pub m.run_random_svd k = run_random_svd(k,m)
+    pub m.random_singular_values k = random_singular_values(k,m)
+    pub m.run_random_pca k = run_random_pca(k,m)
+impl RandomDecompositions 'm
+
+pub run_random_svd({center=false, scale=false, oversample=5, iterations=2, seed=1}, k, source) =
+    my plan = settings center k oversample iterations seed source
+    if plan.full: run_svd(center=center,scale=scale,rank=just k,source)
+    else:
+        my params = fit_transform center scale source
+        if params.peak == 0.0: zero_svd plan.n plan.p k
+        else:
+            my work = sketch false plan params source
+            finish_svd params.peak: vectors plan work
+
+pub random_singular_values({center=false, scale=false, oversample=5, iterations=2, seed=1}, k, source) =
+    my plan = settings center k oversample iterations seed source
+    if plan.full: singular_values(center=center,scale=scale,rank=just k,source)
+    else:
+        my params = fit_transform center scale source
+        if params.peak == 0.0: [..(0..<k).map: \_ -> 0.0]
+        else:
+            my work = sketch false plan params source
+            my result = jacobi_spectrum work.columns
+            my d = (0..<k).map: \t -> params.peak*(result.scale*result.lengths[result.indices[t]])
+            check_values d
+            [..d]
+
+pub run_random_pca({center=true, scale=false, oversample=5, iterations=2, seed=1}, k, source) =
+    if source.matrix_rows < 2: builtin::abort "bioc: PCA requires at least two samples"
+    my plan = settings center k oversample iterations seed source
+    if plan.full: run_pca(center=center,scale=scale,rank=just k,source)
+    else:
+        my params = fit_transform center scale source
+        if params.peak == 0.0: builtin::abort "bioc: no variation for PCA"
+        my work = sketch true plan params source
+        finish_pca plan.n params: vectors plan work
+
+our check_options (oversample: int) (iterations: int) seed =
+    if oversample < 0: builtin::abort "bioc: negative oversampling"
+    if iterations < 0: builtin::abort "bioc: negative iteration count"
+    validate seed 0
+
+my settings centered rank oversample iterations seed source =
+    my n = source.matrix_rows
+    my p = source.matrix_cols
+    my k = checked_rank (just rank) 1 n p
+    check_options oversample iterations seed
+    my q = if n < p: n else: p
+    my width = if oversample < q-k: k+oversample else: q
+    my compact = case source.compressed_source:
+        nil -> nil
+        just a ->
+            if width < q and n > nnzero a: just: row_map centered a
+            else: nil
+    my full = case compact:
+        nil -> width == q
+        just r -> not (width < r.rows)
+    {k:k,n:n,p:p,width:width,iterations:iterations,seed:seed,full:full,compact:compact}
+
+// Avoid one random variate per original row on a very long sparse axis.
+// Only the row indices change. The last row represents all missing rows.
+my row_map centered (m: compressed_matrix) =
+    my ids = nonempty_rows m
+    my n = builtin::length ids
+    my weight = if centered: root(1.0*(m.rows-n)) else: 0.0
+    {ids:ids,rows:if centered: n+1 else: n,weight:weight,source:m}
+
+// BiocSparse.gram_collapse. Let D multiply the final coordinate by
+// the weight. The two products are D(Zv) and Zᵀ(Dw).
+my row_products energy r params =
+    my m = r.source
+    my n = builtin::length r.ids
+    my index = m.row_index.map: \i -> lower_bound r.ids 0 n i
+    my small = compressed_matrix {rows:r.rows,cols:m.cols,col_ptr:m.col_ptr,
+                                   row_index:[..index],values:m.values}
+    my t = params.transform
+    my work = normalized_products energy params.peak t small
+    if r.weight == 0.0: work
+    else:
+        my stretch (v: list float) =
+            my $out:array float = [..v]
+            &out[n] = v[n]*r.weight
+            $out
+        my times v = stretch: work.op.forward v
+        my trans w = work.op.adjoint (stretch w)
+        my op = make_operator r.rows m.cols times trans
+        my mass j = square: (((0.0-t.origins[j])-t.offsets[j])/t.scales[j])/params.peak
+        my extra = if energy: (m.rows-r.rows)*sum((positions m.cols).map mass) else: 0.0
+        {op:op,total:work.total+extra}
+
+// Each multiplication is followed by two passes of orthogonalization.
+// Sampling one vector at a time keeps the Gaussian matrix out of memory.
+my sketch energy plan params source =
+    my work = case plan.compact:
+        nil -> normalized_products energy params.peak params.transform source
+        just r -> row_products energy r params
+    my op = work.op
+    my rows = positions op.rows
+    my cols = positions op.cols
+    my draw (state,axes) _ =
+        my noise = rnorm state op.rows
+        my v = op.adjoint noise.values
+        (noise.seed,axes+[small_axis cols axes v])
+    my (_,initial) = (0..<plan.width).fold (plan.seed,[]) draw
+    my apply_basis ids multiply axes =
+        axes.fold []: \basis v -> basis+[small_axis ids basis (multiply v)]
+    my step basis _ =
+        my left = apply_basis rows op.forward basis
+        apply_basis cols op.adjoint left
+    my right = (0..<plan.iterations).fold initial step
+    // Reduce the tall sketch once. Subsequent Jacobi sweeps now
+    // traverse only the small square factor.
+    my tall = transpose: right.map op.forward
+    my columns = transpose: qr_update (zero_triangle plan.width) tall
+    {columns:columns,tall:tall,basis:right,rows:rows,total:work.total}
+
+// Rotate both the observations and the sampled right basis using the
+// same small rotation (BiocSparse.sketch_scores).
+my vectors plan work =
+    my n = plan.width
+    my stride = 2*n
+    my core = jacobi_columns work.columns
+    my ids = (positions plan.k).map: \i -> core.indices[i]
+    my lengths = ids.map: \j -> core.scale*core.lengths[j]
+    my percent = lengths.map: \x -> if work.total == 0.0: 0.0 else: 100.0*(square(x)/work.total)
+    my reduced j = (0..<plan.width).map: \i -> core.rotated[j*stride+n+i]
+    my rotation = ids.map reduced
+    my right = matmul rotation work.basis
+    my axis axes v =
+        my raw = work.tall.map: \row -> inner row v
+        axes+[small_axis work.rows axes raw]
+    my short = rotation.fold [] axis
+    my left = case plan.compact:
+        nil -> short
+        just r -> expand_axes plan.n r.ids r.weight plan.k short
+    signed_axes left right lengths percent
