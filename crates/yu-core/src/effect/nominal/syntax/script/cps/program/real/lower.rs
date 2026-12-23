@@ -3,8 +3,8 @@ use smallvec::{SmallVec, smallvec};
 
 use value::V;
 mod callbacks;
-pub(in super::super) mod traversal;
 mod returns;
+pub(in super::super) mod traversal;
 use returns::Exit;
 
 pub(super) fn plan(p: &Program, f: &Function) -> Option<Plan> {
@@ -101,6 +101,9 @@ enum Name {
     Environment(u32, Args),
     Partial(Args),
     Fields(Args),
+    Prefix,
+    Singleton(u8),
+    Appended(u8),
     Borrowed(u8),
     Width,
     Empty,
@@ -197,6 +200,21 @@ impl<'a> Builder<'a> {
     fn lower(&mut self, mut pc: usize) -> Option<Plan> {
         for _ in 0..LIMIT {
             let op = *self.p.code.get(pc)?;
+            if let Instr::Build(dst, product) = op
+                && self.selecting()
+            {
+                let Product::List(parts) = &self.p.products[product as usize] else {
+                    return None;
+                };
+                let &[(x, false)] = parts.as_slice() else {
+                    return None;
+                };
+                let value = self.read(x)?.index()?;
+                self.locals.truncate(self.base + dst as usize);
+                self.locals.push(Name::Singleton(value));
+                pc += 1;
+                continue;
+            }
             if let Instr::Build(dst, _) = op
                 && !matches!(self.p.code.get(pc + 1), Some(Instr::Return(Src::Local(i))) if *i == dst)
             {
@@ -248,8 +266,16 @@ impl<'a> Builder<'a> {
                     continue;
                 }
                 Instr::Binary(dst, op, x, y) => {
-                    let a = self.read(x)?.index()?;
-                    let b = self.read(y)?.index()?;
+                    let (left, right) = (self.read(x)?, self.read(y)?);
+                    if let (Name::Prefix, Arithmetic::Add, Name::Singleton(slot)) =
+                        (left, op, right)
+                    {
+                        self.locals.truncate(self.base + dst as usize);
+                        self.locals.push(Name::Appended(slot));
+                        pc += 1;
+                        continue;
+                    }
+                    let (a, b) = (left.index()?, right.index()?);
                     let pos = self.slot()?;
                     self.ops.push(Op::Binary(pos, op, a, b));
                     let name = match op {

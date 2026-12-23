@@ -77,6 +77,7 @@ pub(super) struct Executable {
     slices: [bool; 2],
     fold: bool,
     columns: usize,
+    compact: bool,
 }
 
 impl Executable {
@@ -107,6 +108,7 @@ impl Executable {
             slices,
             fold: code.fold,
             columns,
+            compact: code.mask().is_some(),
         })
     }
 
@@ -150,7 +152,7 @@ impl Executable {
         // arguments. It reads env and nonempty slices of the checked
         // lengths above. A range is never loaded. A fold reads and
         // writes at most MAX_FIELDS initialized words of result. A map
-        // never reads dst and writes just the n private results.
+        // never reads dst and writes at most n private results.
         // The table contains exactly one live pointer per imported
         // column. Code uses only a static table offset and the inner
         // counter in 0..width, never an unchecked user index.
@@ -169,15 +171,23 @@ impl Executable {
                 pointers.as_ptr(),
             )
         };
-        if ok != 1 {
+        let written = if self.compact {
+            // Zero is the common failure result. Empty success is one.
+            usize::try_from(ok)
+                .ok()?
+                .checked_sub(1)
+                .filter(|k| *k <= n)?
+        } else if ok == 1 {
+            n
+        } else {
             return None;
-        }
+        };
         if !self.fold {
-            // SAFETY: try_reserve guaranteed n free slots. The only
-            // success edge follows a store at every r*width+c for
-            // 0 <= r < height and 0 <= c < width. No partial writes
-            // become readable on the failure edge.
-            unsafe { out.set_len(out.len() + n) };
+            // SAFETY: try_reserve guaranteed n free slots. Unmasked
+            // stores cover 0..n. A masked loop starts its cursor at
+            // zero and stores before advancing by zero or one. Only
+            // the contiguous initialized prefix escapes on success.
+            unsafe { out.set_len(out.len() + written) };
         }
         Some(result)
     }
@@ -222,6 +232,9 @@ fn compile(
     f.append_block_params_for_function_params(entry);
     for block in [outer, inner] {
         f.append_block_param(block, I64);
+        if code.mask().is_some() {
+            f.append_block_param(block, I64);
+        }
         for node in &code.nodes[..carried] {
             f.append_block_param(block, node.kind.ty());
         }
@@ -240,6 +253,9 @@ fn compile(
     }
     emit::Phase::Entry(env).emit(&mut f, fail, code, &mut values)?;
     let mut args: SmallVec<[BlockArg; MAX_FIELDS + 1]> = smallvec::smallvec![zero.into()];
+    if code.mask().is_some() {
+        args.push(zero.into());
+    }
     for i in 0..carried {
         let field = f.ins().load(
             code.nodes[i].kind.ty(),
@@ -267,14 +283,30 @@ fn compile(
         item: y,
     }
     .emit(&mut f, fail, code, &mut values)?;
+    let mut count = None;
     if code.fold {
         for (arg, &id) in args[1..].iter_mut().zip(&code.outputs) {
             *arg = values.slots[id as usize]?.into();
         }
     } else {
         let result = values.result(&mut f, code, code.outputs[0])?;
-        let base = f.ins().imul(r, width);
-        let pos = f.ins().iadd(base, c);
+        let pos = if let Some(mask) = code.mask() {
+            // At the start of iteration j the cursor is at most j.
+            // Normalize in machine code to preserve this memory bound
+            // independently of how a bit was produced.
+            let pos = f.block_params(inner)[1];
+            let keep = f
+                .ins()
+                .icmp_imm_s(IntCC::NotEqual, values.slots[mask as usize]?, 0);
+            let bit = f.ins().uextend(I64, keep);
+            let next = f.ins().iadd(pos, bit);
+            args[1] = next.into();
+            count = Some(next);
+            pos
+        } else {
+            let base = f.ins().imul(r, width);
+            f.ins().iadd(base, c)
+        };
         let ptr = address(&mut f, dst, pos);
         f.ins().store(MemFlagsData::new(), result, ptr, 0);
     }
@@ -295,8 +327,11 @@ fn compile(
                 .store(MemFlagsData::new(), result, dst, (8 * i) as i32);
         }
     }
-    let one = f.ins().iconst(I64, 1);
-    f.ins().return_(&[one]);
+    let success = match count {
+        Some(n) => f.ins().iadd_imm_s(n, 1),
+        None => f.ins().iconst(I64, 1),
+    };
+    f.ins().return_(&[success]);
     f.switch_to_block(fail);
     f.ins().return_(&[zero]);
     f.seal_all_blocks();

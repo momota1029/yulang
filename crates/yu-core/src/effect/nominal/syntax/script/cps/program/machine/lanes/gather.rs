@@ -19,7 +19,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let (source, len) = Source::from(&sequence)?;
         let seeds: SmallVec<[Word; MAX_FIELDS]> =
             fields.iter().map(Word::number).collect::<Option<_>>()?;
-        self.with_columns(id, up, &source, len, &seeds)
+        self.with_columns(id, up, &source, len, &seeds, None)
     }
 
     pub(in super::super) fn indexed<const MAP: bool>(
@@ -32,23 +32,38 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let sequence = self.read(sequence).ok()?;
         let (source, len) = Source::from(&sequence)?;
         let seeds = (!MAP).then_some(seed);
-        self.with_columns(id, up, &source, len, seeds.as_slice())
+        self.with_columns(id, up, &source, len, seeds.as_slice(), None)
     }
 
-    pub(super) fn with_columns(
+    pub(in super::super) fn select_rows(
+        &mut self,
+        id: u32,
+        up: &[V],
+        seq: Src,
+        dst: usize,
+    ) -> Option<V> {
+        let sequence = self.read(seq).ok()?;
+        let (source, len) = Source::from(&sequence)?;
+        let prefix = self.regs.get(dst)?.clone();
+        self.with_columns(id, up, &source, len, &[], Some(&prefix))
+    }
+
+    fn with_columns(
         &mut self,
         id: u32,
         up: &[V],
         source: &Source,
         len: usize,
         seeds: &[Word],
+        prefix: Option<&V>,
     ) -> Option<V> {
         if !(256..=MAX_CELLS).contains(&len) {
             return None;
         }
-        let bound = traversal::bind::<TRACE>(self.p, id, up, &self.globals, seeds.len())?;
+        let bound =
+            traversal::bind::<TRACE>(self.p, id, up, &self.globals, seeds.len(), prefix.is_some())?;
         let engine = self.lanes.get_or_insert_with(Default::default);
-        let block = engine.aligned(&bound, source, len, seeds)?;
+        let block = engine.aligned(&bound, source, len, seeds, prefix)?;
         if TRACE {
             self.report.grouped_steps += len;
             if block.native {
@@ -59,7 +74,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.report.calls +=
                 len * (1 + usize::from(self.p.functions[id as usize].next.is_some())) + block.calls;
             self.report.tails += block.tails;
-            if seeds.is_empty() {
+            if seeds.is_empty() && prefix.is_none() {
                 self.report.mapped += len;
             } else {
                 self.report.reduced += len;
@@ -76,6 +91,7 @@ impl Engine {
         source: &Source,
         len: usize,
         initial: &[Word],
+        prefix: Option<&V>,
     ) -> Option<Completed> {
         let (cols, item) = Axis::prepare(source, 0, len)?;
         let mut grid = Grid {
@@ -116,7 +132,29 @@ impl Engine {
         let env = code.arguments(&words)?;
         let mut out = Vec::new();
         if initial.is_empty() {
-            out.try_reserve_exact(len).ok()?;
+            let previous = if let Some(xs) = prefix {
+                xs.len().ok()?
+            } else {
+                0
+            };
+            if previous > budget {
+                return None;
+            }
+            out.try_reserve_exact(len.checked_add(previous)?).ok()?;
+            if let Some(xs) = prefix
+                && previous != 0
+            {
+                if previous == 1 {
+                    out.push(code.result().pack(Word::number(&xs.at(0).ok()?)?)?);
+                } else {
+                    // A prefix can be a translated range. Reconstruct
+                    // its words without allocating an integer per item.
+                    let (data, count) = Source::from(xs)?;
+                    for i in 0..count {
+                        out.push(code.result().pack(data.word(i)?)?);
+                    }
+                }
+            }
         }
         let (acc, native) = self.run(&code, &grid, &env, start, &mut out)?;
         let result = match initial.len() {

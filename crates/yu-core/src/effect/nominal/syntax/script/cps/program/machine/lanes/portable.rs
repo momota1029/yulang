@@ -88,7 +88,16 @@ impl Workspace {
                 compute(&mut self.columns, code, grid, dst, expr, i, len)?;
             }
             if carried == 0 {
-                out.extend_from_slice(&self.columns[output as usize][..len]);
+                let data = &self.columns[output as usize][..len];
+                if let Some(mask) = code.mask() {
+                    for (&v, &bit) in data.iter().zip(&self.columns[mask as usize]) {
+                        if bit != 0 {
+                            out.push(v);
+                        }
+                    }
+                } else {
+                    out.extend_from_slice(data);
+                }
                 continue;
             }
             if staged {

@@ -175,6 +175,16 @@ impl<'a> Axis<'a> {
 }
 
 impl Kernel {
+    // A map's optional second output is a write-enable bit. A fold's
+    // outputs are all carried fields.
+    fn mask(&self) -> Option<Slot> {
+        if self.fold {
+            None
+        } else {
+            self.outputs.get(1).copied()
+        }
+    }
+
     fn carried(&self) -> usize {
         if self.fold { self.outputs.len() } else { 0 }
     }

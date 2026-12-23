@@ -11,6 +11,7 @@ pub(super) struct Context<'a> {
     pub globals: &'a [Option<V>],
     item: u8,
     second: Option<u32>,
+    select: bool,
 }
 
 pub(in super::super::super) fn bind<'a, const TRACE: bool>(
@@ -19,13 +20,14 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
     up: &'a [V],
     globals: &'a [Option<V>],
     seeds: usize,
+    select: bool,
 ) -> Option<Bound<'a>> {
     let f = p.functions.get(id as usize)?;
     if !strict(f, id) || seeds >= SLOTS {
         return None;
     }
     let curried = f.next.is_some();
-    if (curried && seeds < 2) || f.arity != 1 + usize::from(seeds != 0 && !curried) {
+    if (curried && seeds < 2) || f.arity != 1 + usize::from((select || seeds != 0) && !curried) {
         return None;
     }
     let mut b = Builder::new(p, seeds + 1, Some(up), TRACE);
@@ -33,7 +35,14 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
         globals,
         item: seeds as u8,
         second: f.next,
+        select,
     });
+    if select {
+        if seeds != 0 {
+            return None;
+        }
+        b.locals.insert(1, Name::Prefix);
+    }
     if seeds > 1 {
         let values: SmallVec<[Name; 4]> = (0..seeds as u8).map(Name::Value).collect();
         let tuple = b.fields(&values)?;
@@ -45,8 +54,8 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
     }
     let code = b.lower(f.pc)?;
     if b.traversal.as_ref()?.second.is_some()
-        || code.tuple != (seeds > 1)
-        || code.outputs.len() != seeds.max(1)
+        || code.tuple != (seeds > 1 || select)
+        || code.outputs.len() != (if select { 2 } else { seeds.max(1) })
     {
         return None;
     }
@@ -64,6 +73,26 @@ fn strict(f: &Function, id: u32) -> bool {
 }
 
 impl Builder<'_> {
+    pub(super) fn selecting(&self) -> bool {
+        self.stack.is_empty() && self.traversal.as_ref().is_some_and(|t| t.select)
+    }
+
+    // The incoming list is opaque. Only an unchanged prefix or one
+    // appended value can escape. A false bit discards the placeholder.
+    pub(super) fn selection(&mut self, value: Name) -> Option<Output> {
+        let (payload, keep) = match value {
+            Name::Prefix => (self.traversal.as_ref()?.item, false),
+            Name::Appended(i) => (i, true),
+            _ => return None,
+        };
+        let mask = self.slot()?;
+        self.ops.push(Op::Bit(mask, keep));
+        Some(Output {
+            tuple: true,
+            positions: smallvec![payload, mask],
+        })
+    }
+
     // A destructuring stage can return the closure that consumes
     // the item. Both stages must lower under one instruction budget.
     pub(super) fn second_stage(&mut self, name: Name) -> Option<usize> {

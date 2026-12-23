@@ -21,7 +21,9 @@ impl Kernel {
         item: Kind,
         row: Option<u32>,
     ) -> Option<Self> {
-        if seeds.len() > MAX_FIELDS || plan.code.outputs.len() != seeds.len().max(1) {
+        let selecting = seeds.is_empty() && plan.code.tuple;
+        let outputs = if selecting { 2 } else { seeds.len().max(1) };
+        if seeds.len() > MAX_FIELDS || plan.code.outputs.len() != outputs {
             return None;
         }
         let mut b = Builder {
@@ -63,7 +65,9 @@ impl Kernel {
         for (i, &result) in plan.code.outputs.iter().enumerate() {
             let output = b.get(result)?;
             let kind = b.kind(output);
-            if seeds.get(i).is_some_and(|&k| k != kind) {
+            if seeds.get(i).is_some_and(|&k| k != kind)
+                || (selecting && i == 1 && kind != Kind::Bit)
+            {
                 return None;
             }
             outputs.push(output);

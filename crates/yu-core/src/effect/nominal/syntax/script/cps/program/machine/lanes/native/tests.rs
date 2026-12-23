@@ -307,3 +307,41 @@ fn imported_columns_are_checked_and_reloaded_on_each_entry() {
     run(&grid, &mut out).unwrap();
     assert_eq!(out, [91, 6, 2, -4, -6, -2, 4]);
 }
+
+#[test]
+fn a_mask_commits_only_the_selected_prefix_across_row_boundaries() {
+    // Each row visits the same range, including a final partial
+    // block. The final input word can remain unselected.
+    let plan = Guarded {
+        code: Plan {
+            ops: Box::new([Op::Integer(1, 2), Op::Binary(2, Arithmetic::Less, 0, 1)]),
+            outputs: Box::new([0, 2]),
+            tuple: true,
+        },
+        inputs: Box::new([]),
+    };
+    let code = Kernel::lower(&plan, &[Word::Unit; real::SLOTS], None, Kind::Int, None).unwrap();
+    let exe = Executable::new(&code, [false, false]).unwrap();
+    for base in [-516, -2, 1, 2, 75] {
+        let grid = Grid {
+            rows: Axis::Range(0),
+            cols: Axis::Range(base),
+            height: 5,
+            width: 259,
+            columns: SmallVec::new(),
+        };
+        let expected = [11, -7]
+            .into_iter()
+            .chain((0..5).flat_map(|_| (base..base + 259).filter(|&i| i < 2)))
+            .collect::<Vec<_>>();
+        let mut a = vec![11, -7];
+        let mut b = a.clone();
+        exe.run(&grid, &[0; real::SLOTS], scalar(0), &mut a)
+            .unwrap();
+        portable::Workspace::default()
+            .run(&code, &grid, &[0; real::SLOTS], scalar(0), &mut b)
+            .unwrap();
+        assert_eq!(a, expected);
+        assert_eq!(b, expected);
+    }
+}

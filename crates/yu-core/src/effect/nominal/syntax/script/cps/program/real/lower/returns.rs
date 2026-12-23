@@ -16,6 +16,10 @@ impl Builder<'_> {
             },
             Instr::Return(x) => {
                 let value = self.read(x)?;
+                if self.selecting() {
+                    let pair = self.selection(value)?;
+                    return self.leave(pair);
+                }
                 if let Name::Fields(fields) = value {
                     let start = fields.first as usize;
                     let mut positions = SmallVec::new();

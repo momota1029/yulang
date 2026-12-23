@@ -104,3 +104,46 @@ say: (0..<521).fold (0,0) step"#,
     assert_eq!(t.reduced, 521);
     assert!(t.grouped_steps >= 521);
 }
+
+#[test]
+fn selection_keeps_the_prefix_and_the_order_of_transformed_items() {
+    let expected = [9, 8]
+        .into_iter()
+        .chain((0..523).filter(|&i| i < 2 || i > 509).map(|i| 2 * i + 1))
+        .collect::<Vec<_>>();
+    let t = check(
+        r#"my bits = (0..<523).map: \i -> i<2 or i>509
+my pick ids i = if bits[i]: ids+[2*i+1] else: ids
+my start = [9,8]
+say: (0..<523).fold start pick
+say start
+my none ids i = if i<0: ids+[i] else: ids
+say: (0..<523).fold [] none"#,
+        &format!("{expected:?}\n[9, 8]\n[]\n"),
+    );
+    assert_eq!(t.reduced, 1046);
+}
+
+#[test]
+fn selection_discards_the_partial_result_on_overflow() {
+    let t = check(
+        r#"my pick ids i =
+    if i<519: ids
+    else: ids+[i+9223372036854775807]
+say: (0..<521).fold [2] pick"#,
+        "[2, 9223372036854776326, 9223372036854776327]\n",
+    );
+    assert_eq!(t.reduced, 0);
+}
+
+#[test]
+fn an_append_that_observes_a_prior_append_keeps_its_list() {
+    let t = check(
+        r#"my step ids i =
+    if builtin::length ids < 4: ids+[i]
+    else: ids
+say: (0..<521).fold [43] step"#,
+        "[43, 0, 1, 2]\n",
+    );
+    assert_eq!(t.reduced, 0);
+}

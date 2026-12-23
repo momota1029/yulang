@@ -40,7 +40,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             Word::Unit
         } else if let Some(x) = Word::number(&self.regs[dst]) {
             x
-        } else if self.regs[dst].is_list() && self.regs[dst].len()? == 0 {
+        } else if self.regs[dst].is_list() {
             Word::Unit
         } else {
             return Ok(());
@@ -50,12 +50,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return Ok(());
         }
         if matches!(value, Word::Unit) {
-            if let Some(result) = self.translate_range::<MAP>(id, up, sequence) {
+            if (MAP || self.regs[dst].len()? == 0)
+                && let Some(result) = self.translate_range::<MAP>(id, up, sequence)
+            {
                 self.regs[dst] = result;
                 self.pc = exit;
                 return Ok(());
             }
             if !MAP {
+                if let Some(result) = self.select_rows(id, up, sequence, dst) {
+                    self.regs[dst] = result;
+                    self.pc = exit;
+                }
                 return Ok(());
             }
         }
