@@ -3,7 +3,7 @@
 use std::bioc::{*, positions}
 use std::bioc::delayed::*
 use std::bioc::sparse::{*, lower_bound}
-use std::bioc::scaled::{*, check_width}
+use std::bioc::scaled::{*, check_width, standardized}
 use std::stats::{*, accumulate}
 use std::stats::numeric::*
 use std::stats::matrix::{*, inner}
@@ -53,7 +53,7 @@ our normalized_products energy peak s source =
 
 my sparse_products energy peak (s: column_scaling) (m: compressed_matrix) =
     check_width s m.cols
-    my z j x = (((x-s.origins[j])-s.offsets[j])/s.scales[j])/peak
+    my z j x = (standardized x s.origins[j] s.offsets[j] s.scales[j])/peak
     my $values:array float = [..m.values]
     my $base:array float = [..(0..<m.cols).map: \_ -> 0.0]
     my $ss = (0.0,0.0)

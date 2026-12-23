@@ -3,7 +3,7 @@
 use std::bioc::{*, positions, locate_ids, check_index, paired_map, axis_ids, id_table, annotation_ids, unique_ids}
 use std::bioc::delayed::*
 use std::bioc::singular::{*, small_axis, array_rows, project_columns, checked_rank}
-use std::bioc::scaled::{*, rms, prepare_series, sparse_rms}
+use std::bioc::scaled::{*, rms, prepare_series, sparse_rms, unscale}
 use std::bioc::sparse::*
 use std::bioc::randomized::{*, check_options}
 use std::stats::*
@@ -196,7 +196,7 @@ pub project_source(row_names: list str, source, fit: pca_result) =
 
 pub reconstruct_pca(fit: pca_result) =
     my rows = matmul fit.loadings (transpose fit.rotated)
-    my undo i = rows[i].map: \x -> fit.origins[i]+(fit.offsets[i]+fit.scales[i]*x)
+    my undo i = rows[i].map: \x -> unscale x fit.origins[i] fit.offsets[i] fit.scales[i]
     my values = (positions: builtin::length rows).map undo
     experiment fit.feature_data fit.metadata values
 

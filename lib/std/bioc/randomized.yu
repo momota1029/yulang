@@ -4,7 +4,7 @@ use std::bioc::{*, positions}
 use std::bioc::delayed::*
 use std::bioc::sparse::{*, lower_bound}
 use std::bioc::compact::*
-use std::bioc::scaled::{*, fit_transform}
+use std::bioc::scaled::{*, fit_transform, standardized}
 use std::bioc::products::{*, normalized_products, make_operator}
 use std::bioc::singular::{*, checked_rank, zero_svd, zero_triangle, finish_svd, finish_pca, signed_axes, small_axis, expand_axes}
 use std::stats::*
@@ -101,7 +101,7 @@ my row_products energy r params =
         my times v = stretch: work.op.forward v
         my trans w = work.op.adjoint (stretch w)
         my op = make_operator r.rows m.cols times trans
-        my mass j = square: (((0.0-t.origins[j])-t.offsets[j])/t.scales[j])/params.peak
+        my mass j = square: (standardized 0.0 t.origins[j] t.offsets[j] t.scales[j])/params.peak
         my extra = if energy: (m.rows-r.rows)*sum((positions m.cols).map mass) else: 0.0
         {op:op,total:work.total+extra}
 

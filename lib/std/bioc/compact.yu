@@ -2,6 +2,7 @@
 // QR input below uses the same maps without copying matrix entries.
 use std::bioc::delayed::*
 use std::bioc::sparse::*
+use std::bioc::scaled::{*, standardized}
 use std::stats::numeric::*
 use std::stats::order::{*, stable_order}
 
@@ -52,7 +53,7 @@ our compact_source centered (m: compressed_matrix) params =
     my read i j =
         my col = cols[j]
         my x = if i == n: 0.0 else: sparse_value rows[i] col m
-        my z = ((x-s.origins[col])-s.offsets[col])/s.scales[col]
+        my z = standardized x s.origins[col] s.offsets[col] s.scales[col]
         if i == n: (z/params.peak)*weight else: z/params.peak
     my data = delayed (if extra: n+1 else: n) (builtin::length cols) read
     {data:data,rows:rows,cols:cols,weight:weight}

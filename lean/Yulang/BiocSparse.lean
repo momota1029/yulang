@@ -259,4 +259,18 @@ theorem expanded_fold {S : Type} (step : S → A → S) (init : S)
       obtain ⟨x,tail⟩ := pair
       cases tail <;> rfl
 
+-- Scale the three terms together when a finite quotient would be
+-- hidden by overflow in an intermediate sum or difference.
+theorem scaled_difference (x a b m s y : K) (h : x - a - b = s * y) :
+    m*x - m*a - m*b = s * (m*y) := by grind
+
+theorem scaled_restore (a b s y m : K) :
+    m*(a + (b + s*y)) = m*a + (m*b + (m*s)*y) := by grind
+
+theorem scaled_energy (xs : List K) (m : K) :
+    (xs.map (fun x => (m*x)*(m*x))).sum = m*m*(xs.map (fun x => x*x)).sum := by
+  induction xs with
+  | nil => simp only [List.map_nil, List.sum_nil]; grind
+  | cons x xs ih => simp only [List.map_cons, List.sum_cons, ih]; grind
+
 end Yulang.BiocSparse
