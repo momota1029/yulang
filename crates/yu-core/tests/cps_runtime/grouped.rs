@@ -105,6 +105,15 @@ say: run read"#;
     }
     assert_eq!(old, b"7\n");
     assert_eq!(actual, old);
+    // A materialized output of this size would exhaust ordinary heaps.
+    let huge = src.replace("0..<513", "0..<1000000000");
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(huge.into(), None)
+        .unwrap();
+    let mut output = Vec::new();
+    assert!(matches!(p.run_to(&mut output, 64), Err(RunError::Abort(m)) if m.as_ref()=="first"));
+    assert_eq!(output, old);
 }
 
 #[test]

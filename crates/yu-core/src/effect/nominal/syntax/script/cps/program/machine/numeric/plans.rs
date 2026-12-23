@@ -95,6 +95,16 @@ impl Guarded {
         up: &[V],
         values: &mut [Word; real::SLOTS],
     ) -> Option<(Word, usize, usize)> {
+        self.bind(p, up, values)?;
+        self.evaluate::<TRACE>(values)
+    }
+
+    pub(in super::super) fn bind(
+        &self,
+        p: &Program,
+        up: &[V],
+        values: &mut [Word; real::SLOTS],
+    ) -> Option<()> {
         let mut borrowed = [&V::Unit; real::inputs::LIMIT];
         for (i, input) in self.inputs.iter().enumerate() {
             let v = input.path.read(p, up, &borrowed[..i])?;
@@ -109,7 +119,7 @@ impl Guarded {
             }
             borrowed[i] = v;
         }
-        self.evaluate::<TRACE>(values)
+        Some(())
     }
 
     fn evaluate<const TRACE: bool>(

@@ -36,7 +36,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             _ => return Ok(()),
         };
         let f = &self.p.functions[id as usize];
-        if !f.numeric || f.arity != (if MAP { 1 } else { 2 }) {
+        if f.arity != (if MAP { 1 } else { 2 }) {
+            return Ok(());
+        }
+        if !f.numeric {
+            if let Some(result) = self.nested::<MAP>(id, up, sequence, value) {
+                self.regs[dst] = result;
+                self.pc = exit;
+            }
             return Ok(());
         }
         let sequence = self.read(sequence)?;

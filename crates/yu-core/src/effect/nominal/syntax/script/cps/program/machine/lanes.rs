@@ -8,9 +8,14 @@ use std::borrow::Cow;
 mod lower;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod native;
+mod nested;
 mod portable;
 
 type Slot = u8;
+
+// An early exit may make even a very large source cheap. Limit each
+// speculative materialization to 32 MiB, including the private output.
+const MAX_CELLS: usize = 1 << 22;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -20,6 +25,14 @@ enum Kind {
 }
 
 impl Kind {
+    fn base(self) -> Base {
+        match self {
+            Self::Int => Base::Int,
+            Self::Real => Base::Float,
+            Self::Bit => Base::Bool,
+        }
+    }
+
     fn of(value: Word) -> Option<Self> {
         match value {
             Word::Int(_) => Some(Self::Int),
@@ -96,9 +109,13 @@ impl<'a> Axis<'a> {
                 lo.checked_add(i64::try_from(len.checked_sub(1)?).ok()?)?;
                 Some((Self::Range(lo), Kind::Int))
             }
-            Source::Words(xs) => Some((
+            Source::Words(xs) | Source::Reals(xs) => Some((
                 Self::Values(Cow::Borrowed(xs.get(start..start + len)?)),
-                Kind::Int,
+                if matches!(source, Source::Reals(_)) {
+                    Kind::Real
+                } else {
+                    Kind::Int
+                },
             )),
             Source::Flat(..) => {
                 let kind = Kind::of(source.word(start)?)?;
@@ -154,6 +171,11 @@ impl Engine {
         seed: Option<Word>,
         prefix: Option<&std::collections::VecDeque<V>>,
     ) -> Option<Completed> {
+        if (prefix.is_some() || matches!(source, Source::Flat(..)))
+            && done.checked_add(remaining)? > MAX_CELLS
+        {
+            return None;
+        }
         let (cols, item) = Axis::prepare(source, done, remaining)?;
         let grid = Grid {
             rows: Axis::Range(0),
@@ -189,20 +211,12 @@ impl Engine {
         let result = if init.is_some() {
             code.result().unpack(acc).expand()
         } else {
-            use value::Sequence;
-            match code.result() {
-                Kind::Int => V::List(0, Rc::new(Sequence::Words(output))),
-                Kind::Real => V::list(
-                    output.into_iter().map(|x| V::Float(x as u64)).collect(),
-                    value::Elements::Numbers(Base::Float),
-                ),
-                Kind::Bit => return None,
-            }
+            V::packed(code.result().base(), output, None)
         };
         Some(Completed {
             result,
-            calls: code.counts.0 * remaining,
-            tails: code.counts.1 * remaining,
+            calls: code.counts.0.checked_mul(remaining)?,
+            tails: code.counts.1.checked_mul(remaining)?,
             native,
         })
     }

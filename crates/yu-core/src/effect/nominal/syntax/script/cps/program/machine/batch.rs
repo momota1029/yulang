@@ -55,7 +55,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.regs[dst] = if !mapping {
                 V::Small(acc)
             } else if done == len {
-                V::List(0, Rc::new(Sequence::Words(mapped)))
+                V::packed(Base::Int, mapped, None)
             } else {
                 V::flat(mapped.into_iter().map(V::Small).collect())
             };
@@ -145,6 +145,7 @@ fn reduce(xs: &[i64], init: i64, op: impl Fn(i64, i64) -> Option<i64>) -> Option
 pub(super) enum Source<'a> {
     Flat(&'a VecDeque<V>, usize),
     Words(&'a [i64]),
+    Reals(&'a [i64]),
     Range(i64),
 }
 
@@ -156,7 +157,16 @@ impl<'a> Source<'a> {
                 let skip = *offset as usize;
                 match &**seq {
                     Sequence::One(..) | Sequence::Block(..) => None,
-                    Sequence::Words(xs) => Some((Self::Words(&xs[skip..]), xs.len() - skip)),
+                    Sequence::Packed(v) => {
+                        let (base, words) = v.vector()?;
+                        let xs = words.get(skip..)?;
+                        let source = match base {
+                            Base::Int => Self::Words(xs),
+                            Base::Float => Self::Reals(xs),
+                            _ => return None,
+                        };
+                        Some((source, xs.len()))
+                    }
                     Sequence::Flat(xs, _) => Some((Self::Flat(xs, skip), xs.len() - skip)),
                     Sequence::Range { first, len } => {
                         let start = i64::try_from(first).ok()?.checked_add(i64::from(*offset))?;
@@ -179,6 +189,7 @@ impl<'a> Source<'a> {
         match self {
             Self::Flat(xs, skip) => Word::number(&xs[skip + i]),
             Self::Words(xs) => Some(Word::Int(xs[i])),
+            Self::Reals(xs) => Some(Word::Float(xs[i] as u64)),
             Self::Range(first) => Some(Word::Int(first.checked_add(i64::try_from(i).ok()?)?)),
         }
     }
@@ -186,6 +197,7 @@ impl<'a> Source<'a> {
     fn fill(&self, done: usize, target: &mut [i64]) -> Option<()> {
         match self {
             Self::Words(xs) => target.copy_from_slice(&xs[done..done + target.len()]),
+            Self::Reals(_) => return None,
             Self::Flat(xs, skip) => {
                 let from = skip + done;
                 let to = from + target.len();
