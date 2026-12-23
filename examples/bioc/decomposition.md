@@ -61,6 +61,7 @@ say: p.predict_rows (delayed_rows [[3.0,5.0],[0.0,-1.0]])
 `p.variance` は全成分の分散和を分母とした百分率。`p.sdev` は特異値を
 √(観測数 − 1) で割った値。`project_pca_rows p source` または `p.predict_rows source` は
 学習時の[変換](sources.md) `p.transform` を再利用する。列は学習時と同じ順に並べる。
+疎行列の予測には[中心と尺度を適用した積](sources.md)を使う。
 
 ## 分割幅と保持するデータ
 

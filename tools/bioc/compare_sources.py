@@ -42,9 +42,13 @@ def program(case, size):
 use std::bioc::sparse::*
 use std::bioc::scaled::*
 use std::bioc::singular::*
+use std::bioc::products::*
 my m = sparsify {literal(case['input'])}
 my z = scaled_matrix({flags}, m)
 say z.realize
+my op = m.column_products (fit_column_scale({flags}, m))
+say: op.matvec {literal(case['right'])}
+say: op.crossprod {literal(case['left'])}
 my s = run_svd({options}, m)
 say s.d
 say s.u
@@ -63,13 +67,16 @@ say p.transform.scales
 say: p.predict_rows m
 say: p.predict_rows (delayed_rows {literal(case['pca']['holdout'])})
 say: (p.transform.restore_columns z).realize
+say: p.predict_rows (sparsify {literal(case['pca']['unseen'])})
 """
     return src
 
 
 def check_case(args, i, case, size):
     name = f"decomposition_{i:02}_{size}"
-    z, d, u, v, back, values, *pca = run(args, name, program(case, size))
+    z, zv, ztw, d, u, v, back, values, *pca = run(args, name, program(case, size))
+    close(name + " Z v", zv, case["zv"])
+    close(name + " t(Z) w", ztw, case["ztw"])
     close(name + " transformed", z, case["transformed"])
     close(name + " singular values", d, case["d"])
     close(name + " values only", values, case["d"])
@@ -88,7 +95,7 @@ def check_case(args, i, case, size):
         return
 
     ref = case["pca"]
-    rotation, scores, sdev, variance, center, scale, fitted, prediction, restored = pca
+    rotation, scores, sdev, variance, center, scale, fitted, prediction, restored, sparse_pred = pca
     for key, actual in [("sdev", sdev), ("variance", variance), ("origin", center), ("divisor", scale)]:
         close(name + " " + key, actual, ref[key])
     close(name + " train", fitted, scores)
@@ -97,7 +104,10 @@ def check_case(args, i, case, size):
     # Even a null direction must be applied consistently to new observations.
     holdout = [[(x-a)/b for x,a,b in zip(row, center, scale, strict=True)] for row in ref["holdout"]]
     close(name + " prediction", prediction, contributions(holdout, transpose(rotation), range(len(v))))
+    unseen = [[(x-a)/b for x,a,b in zip(row, center, scale, strict=True)] for row in ref["unseen"]]
+    close(name + " sparse prediction", sparse_pred, contributions(unseen, transpose(rotation), range(len(v))))
     for g in groups(ref["sdev"]):
+        check_subspace(name + " sparse holdout", sparse_pred, rotation, ref["sparse_pred"], ref["rotation"], g)
         check_subspace(name + " rotation", rotation, rotation, ref["rotation"], ref["rotation"], g)
         check_subspace(name + " scores", scores, rotation, ref["scores"], ref["rotation"], g)
         check_subspace(name + " holdout", prediction, rotation, ref["projected"], ref["rotation"], g)

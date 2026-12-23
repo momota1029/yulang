@@ -5,6 +5,7 @@ use std::bioc::{*, positions, paired_map}
 use std::bioc::delayed::{*, source_peak}
 use std::bioc::scaled::{*, fit_columns, fit_sparse}
 use std::bioc::compact::{*, compact_source}
+use std::bioc::products::*
 use std::stats::*
 use std::stats::numeric::*
 use std::stats::multivariate::{*, matrix_dimensions, jacobi_columns, jacobi_spectrum}
@@ -109,8 +110,15 @@ our finish_pca n params f =
                        variance:[..f.percent],transform:params.transform}
 
 pub project_pca_rows(fit: pca_decomposition, source) =
-    my input = apply_columns fit.transform source
-    project_rows (transpose fit.rotation) input
+    project_columns fit.transform (transpose fit.rotation) source
+
+our project_columns t axes source =
+    case source.compressed_source:
+        nil -> project_rows axes (apply_columns t source)
+        just m ->
+            my op = column_products t m
+            if op.rows == 0: []
+            else: transpose: axes.map: \v -> op.matvec v
 
 our checked_rank limit (size: int) (rows: int) (cols: int) =
     if size < 1: builtin::abort "bioc: nonpositive block size"
@@ -137,7 +145,7 @@ my reduce_qr size (m: delayed_matrix) =
     my step state start block = qr_update state block
     fold_row_blocks size initial step m
 
-our project_rows axes source =
+my project_rows axes source =
     summarize_source_rows (\row -> axes.map: \axis -> inner row axis) source
 
 // Divide before applying rotations. Reduce only the smaller square

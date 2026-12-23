@@ -99,7 +99,7 @@ pub sparse_columns(n: int, p: int, ptr: list int, rows: list int, xs: list float
 
 pub nnzero(m: compressed_matrix) = builtin::length m.values
 
-my lower_bound(xs: array int, lo: int, hi: int, key: int) =
+our lower_bound(xs: array int, lo: int, hi: int, key: int) =
     my $a = lo
     my $b = hi
     for _ in 0..<(hi-lo):

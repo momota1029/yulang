@@ -9,7 +9,10 @@ case <- function(a, k=min(dim(a)), center=FALSE, scale=FALSE, pca=TRUE) {
     m <- DelayedArray(a)
     z <- ScaledMatrix(m, center=if (center) TRUE else NULL, scale=if (scale) TRUE else NULL)
     s <- runSVD(m, k=k, center=center, scale=scale, BSPARAM=ExactParam())
+    right <- (seq_len(ncol(a)) %% 5L) - 2
+    left <- (seq_len(nrow(a)) %% 7L) - 3
     out <- list(input=dense(m), transformed=dense(z), center=center, scale=scale, k=k,
+                right=right, left=left, zv=drop(dense(z) %*% right), ztw=drop(crossprod(dense(z), left)),
                 u=dense(s$u), v=dense(s$v), d=unname(s$d))
     if (pca) {
         f <- runPCA(m, rank=k, center=center, scale=scale, BSPARAM=ExactParam())
@@ -18,7 +21,10 @@ case <- function(a, k=min(dim(a)), center=FALSE, scale=FALSE, pca=TRUE) {
         divisor <- if (scale) attr(x, "scaled:scale") else rep(1, ncol(a))
         holdout <- matrix(seq_len(3L*ncol(a)) / 7 - 0.5, nrow=3)
         pred <- base::scale(holdout, center=origin, scale=divisor) %*% f$rotation
-        out$pca <- list(scores=dense(f$x), rotation=dense(f$rotation), sdev=unname(f$sdev),
+        unseen <- holdout
+        unseen[row(unseen) == 2L | col(unseen) %% 3L == 0L] <- 0
+        sparse_pred <- base::scale(unseen, center=origin, scale=divisor) %*% f$rotation
+        out$pca <- list(unseen=dense(unseen), sparse_pred=dense(sparse_pred), scores=dense(f$x), rotation=dense(f$rotation), sdev=unname(f$sdev),
                         variance=unname(100*f$sdev^2*(nrow(m)-1)/sum(x*x)),
                         origin=unname(origin), divisor=unname(divisor),
                         holdout=dense(holdout), projected=dense(pred))

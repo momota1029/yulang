@@ -2,7 +2,7 @@
 // sample scores by component and retained features by component.
 use std::bioc::{*, positions, locate_ids, check_index, paired_map, axis_ids, id_table, annotation_ids, unique_ids}
 use std::bioc::delayed::*
-use std::bioc::singular::{*, small_axis, array_rows, project_rows, checked_rank}
+use std::bioc::singular::{*, small_axis, array_rows, project_columns, checked_rank}
 use std::bioc::scaled::{*, rms, prepare_series, sparse_rms}
 use std::bioc::sparse::*
 use std::stats::*
@@ -157,9 +157,11 @@ pub project_source(row_names: list str, source, fit: pca_result) =
     my m = as_delayed source
     if not (builtin::length row_names == m.rows): builtin::abort "bioc: wrong feature count"
     my ids = locate_ids fit.xvars (unique_ids row_names)
-    my samples = delayed_transpose: delayed_subset ids (positions m.cols) m
     my t = column_scaling {origins:[..fit.origins],offsets:[..fit.offsets],scales:[..fit.scales]}
-    project_rows (transpose fit.loadings) (apply_columns t samples)
+    my axes = transpose fit.loadings
+    case source.compressed_source:
+        nil -> project_columns t axes: delayed_transpose: delayed_subset ids (positions m.cols) m
+        just a -> project_columns t axes: sparse_take_cols ids (sparse_transpose a)
 
 pub reconstruct_pca(fit: pca_result) =
     my rows = matmul fit.loadings (transpose fit.rotated)

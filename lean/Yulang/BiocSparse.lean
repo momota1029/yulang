@@ -161,4 +161,36 @@ theorem projection (x base delta scale weight m : K)
     (h : x - base - delta = scale * m) :
     (x - (base + delta))*weight = scale * (m*weight) := by grind
 
+-- The transformed value of an absent entry is b. In a column product
+-- the same b occurs in every term. In a row product it may vary by term.
+def specified : List (K × K × Option K) → K
+  | [] => 0
+  | (w,b,x) :: xs => w * x.getD b + specified xs
+
+def baseline : List (K × K × Option K) → K
+  | [] => 0
+  | (w,b,_) :: xs => w*b + baseline xs
+
+def correction : List (K × K × Option K) → K
+  | [] => 0
+  | (_,_,none) :: xs => correction xs
+  | (w,b,some x) :: xs => w*x - w*b + correction xs
+
+theorem affine_dot (xs : List (K × K × Option K)) :
+    specified xs = baseline xs + correction xs := by
+  induction xs with
+  | nil => simp only [specified, baseline, correction]; grind
+  | cons x xs ih =>
+    obtain ⟨w,b,x⟩ := x
+    cases x <;> simp only [specified, Option.getD, baseline, correction, ih] <;> grind
+
+-- A transpose product can share the sum of weights across columns.
+theorem repeated_baseline (b : K) (xs : List (K × Option K)) :
+    baseline (xs.map (fun x => (x.1,b,x.2))) = (xs.map Prod.fst).sum * b := by
+  induction xs with
+  | nil => simp only [List.map_nil, List.sum_nil, baseline]; grind
+  | cons x xs ih =>
+    simp only [List.map_cons, List.sum_cons, baseline, ih]
+    grind
+
 end Yulang.BiocSparse
