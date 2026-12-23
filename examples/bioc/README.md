@@ -2,7 +2,8 @@
 
 `std::bioc` は [Bioconductor](https://bioconductor.org/) のデータ構造と計算のうち、
 行列・注釈・観測の対応、主成分分析、整数区間などを扱う。以下の例では架空の地点と測定器を使う。
-実行には標準ライブラリを同梱した Yulang だけが必要。R のオブジェクトや S4 の継承関係は移植しない。
+Yulang の実行例は標準ライブラリだけで動く。HDF5 の変換ツールには別に Python、h5py、NumPy を使う。
+R のオブジェクトや S4 の継承関係は移植しない。
 
 実験と PCAtools では **行が特徴量、列がサンプル**。行・列・測定行列の位置は 0 から数える。
 以下は地点 `c` と `a` をこの順に取り、各測定値と地点の注釈を一緒に表示する例。
@@ -39,6 +40,7 @@ say: sub.assay_array_at(0).row_means
 | 行列の分割読み出し、標準化、元の単位への復元、変換後の積 | `std::bioc::delayed`、`std::bioc::scaled`、`std::bioc::products` | [手引き](sources.md)、[sources.yu](sources.yu) |
 | 疎行列の圧縮・空の軸の選択・Matrix Market 形式の入出力 | `std::bioc::sparse`、`std::bioc::compact`、`std::bioc::matrix_market` | [手引き](sparse.md)、[sparse.yu](sparse.yu) |
 | CSV と TSV の行を順に処理する PCA、別ファイルへの射影 | `std::bioc::files`、`std::bioc::file_pca` | [手引き](files.md)、[files/pca.yu](files/pca.yu) |
+| ID 付き CSV・TSV と座標の分割出力、HDF5 との交換 | `std::bioc::exchange`、`std::bioc::matrix_market` | [手引き](exchange.md)、[exchange.yu](exchange.yu)、[HDF5](hdf5.md) |
 | 分割して計算する SVD と PCA | `std::bioc::singular` | [手引き](decomposition.md)、[decomposition.yu](decomposition.yu) |
 | 少数の成分を求める近似 SVD と PCA | `std::bioc::randomized`、`std::bioc::pcatools` | [手引き](randomized.md)、[randomized.yu](randomized.yu) |
 | PCAtools 形式の特徴量ファイル、行 ID による予測 | `std::bioc::pcatools_file` | [手引き](files.md#特徴量が行のファイル)、[files/feature_pca.yu](files/feature_pca.yu) |
@@ -289,6 +291,7 @@ python3 -B tools/bioc/check_methods.py "$out/release/yulang"
 `say: {value:m}` の形でレコードの一部として表示できる。
 大きな行列なら `e.experiment_size` や `m.block [0] [0]` のように範囲を決めて調べる。
 
+[行列入出力の検査](../../notes/verification/2026-12-23-bioc-exchange.md)に、部分行列、分割出力、コピーと外部形式の照合をまとめた。
 [統合検査](../../notes/verification/2026-12-23-bioc-integrated.md)には、ビルド、数値照合、Playground と Lean の検査の実行方法と範囲をまとめた。
 [最初の検査記録](../../notes/verification/2026-12-23-bioc-pcatools.md)に、比較に使った R パッケージと
 数値の許容誤差、配列の計測条件、Lean で検査した性質を記した。

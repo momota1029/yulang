@@ -1,0 +1,123 @@
+# HDF5 との行列の受け渡し
+
+[変換ツール](../../tools/bioc/hdf5_io.py)で数値の表を CSV・TSV に、
+圧縮した座標を Matrix Market に変換する。逆方向は Yulang からの
+[分割出力](exchange.md)を使える。HDF5 は CLI の外で扱う。
+Yulang の VM や Playground に HDF5 のファイル操作は加えていない。
+
+必要なのは Python 3.10 以降、NumPy、h5py。R は最後の照合例でだけ使う。
+以下はリポジトリのルートから順に実行する。出力先は新しいファイル名にする。
+ツールは同じディレクトリ内の一時ファイルを閉じてから、ハードリンクで完成したファイルを置く。
+そのためハードリンクに対応する場所を使う。テキスト側だけ、ファイル名 `-` で
+標準入力・標準出力を選べる。標準出力やシェルの `>` は途中で止まると一部だけ残る。
+
+## ID 付きの表
+
+[5 個の測定器、4 地点の表](files/channels.csv)を R の HDF5Array の向きで保存し、
+読み戻した表から[別の 2 地点](files/held_out.tsv)を予測する。
+得点にも地点名と主成分名を付けて保存する。
+
+```sh
+cli=${CARGO_TARGET_DIR:-target}/release/yulang
+tool=tools/bioc/hdf5_io.py
+dir=$(mktemp -d)
+python3 -B "$tool" from-text examples/bioc/files/channels.csv "$dir/train.h5" \
+    --hdf5array --dataset /readings
+python3 -B "$tool" to-text "$dir/train.h5" "$dir/train.csv" \
+    --hdf5array --dataset /readings --block-rows 2
+"$cli" run examples/bioc/files/score_csv.yu -- \
+    "$dir/train.csv" examples/bioc/files/held_out.tsv > "$dir/scores.csv"
+python3 -B "$tool" from-text "$dir/scores.csv" "$dir/scores.h5" --hdf5array
+python3 -B "$tool" to-text "$dir/scores.h5" - --hdf5array
+```
+
+### 読み出す向きと範囲
+
+`to-text` は次の順に処理する。
+
+1. `--dataset` で選んだ 2 次元の実数・整数のデータセットを開く。既定は `/matrix`。
+   通常は h5py の第 0 軸が行、第 1 軸が列。
+   [HDF5Array](https://www.bioconductor.org/packages/release/bioc/manuals/HDF5Array/man/HDF5Array.pdf#page=5)
+   の `writeHDF5Array` が作った表には `--hdf5array` を付ける。
+   [rhdf5 の配列の向き](https://bioconductor.org/packages/release/bioc/vignettes/rhdf5/inst/doc/rhdf5.html)
+   に合わせて値の軸を逆にし、名前には R の行・列順を使う。
+2. 行と列の名前は `--row-ids` と `--col-ids` で **転置前の論理軸** に対する
+   1 次元 UTF-8 文字列のデータセットを指定する。省略した軸では
+   [dimension scale](https://docs.h5py.org/en/stable/high/dims.html) が一つあれば使い、
+   なければ元の位置を 0 始まりの文字列にする。複数ある場合は明示的に選ぶ。
+3. `--transpose` で行と列を交換できる。`--rows START STOP` と `--cols START STOP` は
+   **出力の向き** での 0 始まり、終端を含まない範囲。省略した軸は全体を取る。
+4. [指定域を分割して読み](https://docs.h5py.org/en/stable/high/dataset.html#reading-writing-data)、
+   左端が行 ID、先頭行が列 ID の CSV にする。`--tsv` を付けると TSV になる。
+
+次は転置した後で先頭 2 地点と測定器 `level`、`change` を取り出す。
+
+```sh
+python3 -B "$tool" to-text "$dir/train.h5" - --dataset /readings \
+    --hdf5array --transpose --rows 0 2 --cols 1 3 --tsv
+```
+
+`from-text` は最初の欄を読み飛ばし、ID を
+[UTF-8 の文字列](https://docs.h5py.org/en/stable/strings.html)で各軸に取り付ける。
+`--dataset /matrix` なら `/.matrix_dimnames/1` と `/.matrix_dimnames/2` に置く。
+両方向で `--block-rows` は一度に扱う行数、既定は 64。数値ブロックのほかに、
+対象となる行と列の ID を保持する。0 行は扱えるが、少なくとも 1 列が必要。
+
+- 各軸の ID は一意で空でないものに限る。NUL と欠測の ID は扱わない。
+- 値は有限な binary64 に変換する。空欄や `NA` の補完はしない。
+  HDF5 の整数や、符号と数字だけで書いたテキストの整数は、正確に表現できない場合に拒否する。
+  小数点や指数付きの十進表記は binary64 に丸める。
+
+## 圧縮した座標
+
+行・列の ID は座標に含まれない。行列の位置と別表の対応は手元に残す。
+[座標の例](files/sites.mtx)を Yulang で読み、重複をまとめてゼロを除いた後に変換する。
+
+```sh
+"$cli" run examples/bioc/files/normalize_mtx.yu -- \
+    examples/bioc/files/sites.mtx > "$dir/ordered.mtx"
+python3 -B "$tool" from-mtx "$dir/ordered.mtx" "$dir/sparse.h5" --block-entries 2
+python3 -B "$tool" to-mtx "$dir/sparse.h5" "$dir/back.mtx" --block-entries 1
+cmp "$dir/ordered.mtx" "$dir/back.mtx"
+python3 -B "$tool" to-mtx "$dir/sparse.h5" - --rows 0 3 --cols 1 4
+```
+
+- `from-mtx` は `print_mtx` が出す `coordinate real general` を受け取る。
+  列順かつ列内は行番号の昇順で、同じ座標やゼロを含めない。その他の順序や対称形式は
+  [normalize_mtx.yu](files/normalize_mtx.yu)で先に整える。
+  `--group`（既定 `/matrix`）に `shape`、`indptr`、`indices`、`data` を持つ
+  圧縮列（CSC）を作る。列ポインタの長さは列数 + 1。
+- `to-mtx` は次の形式から保存順に書く。明示的なゼロや重複はそのまま残る場合がある。
+  `--transpose`、`--rows`、`--cols` の順序は `to-text` と同じ。
+  `--block-entries` は両方向で既定 4096。圧縮列で行の範囲を絞るとき、
+  圧縮行（CSR）で列の範囲を絞るときは、先に対象の添字を読んで出力件数を数える。
+  入力全体の検査には、範囲を絞らずに読み出す。
+
+| グループ内で次元を示すもの | 圧縮方向 | `to-mtx` の向き |
+| --- | --- | --- |
+| `shape` データセット | CSC | `H5SparseMatrix` と同じ |
+| [`shape` 属性、`encoding-version` が `0.1.0`](https://anndata.scverse.org/en/stable/fileformat-prose.html#sparse-array-specification-v0-1-0) | `encoding-type` が `csr_matrix` または `csc_matrix` | 属性の順 |
+| [`h5sparse_shape` 属性](https://github.com/appier/h5sparse/blob/master/h5sparse/h5sparse.py) | `h5sparse_format` が `csr` または `csc` | 属性の順 |
+
+[照合した HDF5Array 1.38.0](../../notes/verification/2026-12-23-bioc-exchange.md) では、
+下の 2 形式を `H5SparseMatrix` に渡すと属性の順から転置された。
+この R 側の向きに合わせる場合は `to-mtx` に `--transpose` を付ける。
+扱う単位は一つの数値行列で、同じファイル内の他のオブジェクトは変換しない。
+
+## R から結果を読む
+
+上で `--hdf5array` を付けて保存した得点と、`from-mtx` で作った圧縮列を読み出す。
+R に HDF5Array と Matrix が入っている環境で実行する。
+
+```sh
+Rscript --vanilla - "$dir" <<'RS'
+suppressPackageStartupMessages(library(HDF5Array))
+setwd(commandArgs(trailingOnly = TRUE)[1])
+scores <- as.matrix(HDF5Array("scores.h5", "matrix"))
+stopifnot(identical(rownames(scores), c("coast", "plain")),
+          identical(colnames(scores), c("PC1", "PC2")))
+sparse <- as.matrix(H5SparseMatrix("sparse.h5", "/matrix"))
+stopifnot(identical(sparse, as.matrix(Matrix::readMM("ordered.mtx"))))
+print(scores)
+RS
+```
