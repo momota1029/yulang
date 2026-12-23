@@ -228,3 +228,19 @@ say: (reps.seed,groups.seed,builtin::length groups.values)"#,
         "(64, 2, 1169081659, 1)\n(1761125363, 1761125363, 256)\n",
     );
 }
+
+#[test]
+fn column_parameters_and_parallel_pca_do_not_copy_each_feature_prefix() {
+    check_storage(
+        r#"use std::bioc::pcatools::*
+use std::bioc::scaled::*
+use std::bioc::delayed::*
+my rows = xs.map: \x -> [x,0.0,-x]
+my table = [xs,xs.map(\x -> 0.0),xs.map(\x -> -x)]
+my scale = fit_column_scale(delayed_rows table)
+my trial = parallel_pca(rank=just 1,42,2,rows)
+say: (scale.centers[255],scale.scales[255],trial.seed,trial.n,trial.proportions[0])
+say: (builtin::length trial.original.loadings,trial.original.variance[0],trial.original.kept[255])"#,
+        "(0.0, 256.0, 443356148, 1, 0.0)\n(256, 100.0, 255)\n",
+    );
+}
