@@ -1,4 +1,4 @@
-"""Compare checked invocations with two one-thread NumPy implementations."""
+"""Compare checked invocations with one-thread NumPy and optionally base R."""
 import argparse
 from contextlib import ExitStack
 from decimal import Decimal
@@ -157,16 +157,23 @@ def answer(case, result):
     return result
 
 
-def measure(np, case, folder, binaries, args):
+def measure(np, case, folder, binaries, args, r):
     src, out = prepare(folder, case, args.prepared)
     with ExitStack() as stack:
         programs = {k: worker(stack, [v, src, out]) for k, v in binaries.items()}
         names = [*programs, "NumPy", "NumPy-inplace"]
+        if r:
+            names.append("R")
         times = {key: [] for key in names}
         for sample in range(args.pairs + 1):
             for name in names if sample % 2 == 0 else reversed(names):
                 if name in programs:
                     ns = compare.observe(programs[name], 0, 1)
+                elif name == "R":
+                    print(case, file=r.stdin, flush=True)
+                    stamp, *values = r.stdout.readline().split()
+                    ns = int(stamp)
+                    result = tuple(map(float, values))
                 else:
                     inplace = name == "NumPy-inplace"
                     if args.prepared:
@@ -183,6 +190,7 @@ def measure(np, case, folder, binaries, args):
                         # (and releasing) the two selected columns.
                         result = answer(case, result)
                         del inputs
+                if name not in programs:
                     tol = 0 if case in ("average", "pairs") or case.startswith("permuted_") else 2e-14
                     for a, b in zip(result, RESULTS[case], strict=True):
                         if not math.isclose(a, b, rel_tol=tol):
@@ -204,11 +212,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path, help="directory containing release rlibs")
     parser.add_argument("candidate", type=Path, nargs="?")
+    parser.add_argument("--baseline-jit", type=Path, help="also time the previous JIT build")
     parser.add_argument("--jit", type=Path)
     parser.add_argument("--cpu", type=int, default=8)
     parser.add_argument("--case", choices=RESULTS, action="append")
     parser.add_argument("--pairs", type=int, choices=(3, 5), default=3)
     parser.add_argument("--prepared", action="store_true", help="exclude column generation")
+    parser.add_argument("--r", action="store_true", help="also run a warmed Rscript process")
     parser.add_argument("--counts", action="store_true",
                         help="observe candidate and JIT steps separately after timing")
     args = parser.parse_args()
@@ -219,21 +229,28 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         programs = {}
-        for name in ("baseline", "candidate", "jit"):
+        for name in ("baseline", "candidate", "baseline_jit", "jit"):
             lib = getattr(args, name)
             if lib:
                 programs[name] = folder / name
-                flags = ("verify_native",) if name == "jit" else ()
+                flags = ("verify_native",) if name in ("baseline_jit", "jit") else ()
                 if args.prepared:
                     flags += ("prepared_columns",)
-                if args.counts and name != "baseline":
+                if args.counts and name in ("candidate", "jit"):
                     flags += ("column_counts",)
                 compare.compile_worker(lib, programs[name], "invocations.rs",
                                        externs=("mimalloc",), cfgs=flags)
         os.sched_setaffinity(0, {args.cpu})
         start = time.monotonic()
-        for case in args.case or RESULTS:
-            measure(np, case, folder, programs, args)
+        with ExitStack() as stack:
+            r = None
+            if args.r:
+                mode = "prepared" if args.prepared else "full"
+                r = worker(stack, ["Rscript", "--vanilla", Path(__file__).with_suffix(".R"), mode])
+            for case in args.case or RESULTS:
+                measure(np, case, folder, programs, args, r)
+        if r and r.returncode:
+            raise RuntimeError("R worker failed")
         print(f"{time.monotonic() - start:.3f} s wall time", file=sys.stderr)
 
 
