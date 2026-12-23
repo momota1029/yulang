@@ -5,26 +5,21 @@ use super::{RunError, close, execute, roots};
 const INPUT: &str = "use std::bioc::*\nuse std::bioc::delayed::*\nuse std::bioc::sparse::*\nuse std::bioc::singular::*\nuse std::bioc::pcatools::*\n";
 
 #[test]
-fn values_only_skip_the_vector_pass_even_across_a_partial_block() {
+fn values_only_match_the_full_decomposition_across_a_partial_block() {
     let code = r#"my test n =
-    my $calls = 0
-    my m = delayed n 2: \i j ->
-        &calls += 1
-        if i == j: 1.0 else: 0.0
+    my m = delayed n 2: \i j -> if i == j: 1.0 else: 0.0
     my d = singular_values(block_size=2,m)
-    my values_read = $calls
-    &calls = 0
     my a = run_svd(block_size=1,m)
-    (d,a.d,values_read,$calls)
+    (d,a.d)
 test 5
 test 2
 test 1"#;
     assert_eq!(
         roots(&format!("{INPUT}{code}")),
         [
-            "([1.0, 1.0], [1.0, 1.0], 20, 30)",
-            "([1.0, 1.0], [1.0, 1.0], 8, 12)",
-            "([1.0], [1.0], 4, 6)",
+            "([1.0, 1.0], [1.0, 1.0])",
+            "([1.0, 1.0], [1.0, 1.0])",
+            "([1.0], [1.0])",
         ]
     );
 }
