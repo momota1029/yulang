@@ -34,6 +34,8 @@ say: p.predict_rows (sparsify [[6.0,0.0,0.0,0.0]])
 | `annotated_random_pca(k,rows,cols,m)` | 関数のみ | 特徴量 × サンプルと注釈から `pca_result` |
 | `random_assay_pca(k,index,e)` | `e.random_assay_pca k index` | 実験の第 `index` 測定行列から `pca_result`。位置は 0 始まり |
 
+CSV や TSV から直接学習する場合は、[特徴量ファイルの近似法](files.md#特徴量ファイルで先頭の数成分を近似する)を参照。
+
 表の `m` に[疎行列](sparse.md)、[遅延行列](sources.md)、自作の `MatrixSource` を渡せる。
 通常の行リストは `delayed_rows`、二重配列は `delayed_array` で包む。
 圧縮列から直接計算するときは、`compressed_matrix` をそのまま渡す。

@@ -133,4 +133,48 @@ theorem score_fold (xs : List Nat) (x w : Nat → K) (a : K) :
   | nil => simp only [List.foldl_nil, action]; grind
   | cons j js ih => rw [List.foldl_cons, ih, action]; grind
 
+-- A pass over stored feature rows can accumulate all samples or
+-- contract each feature against the same sample vector.
+theorem action_swap (is : List Nat) (x v : Nat → K) :
+    action x v is = action v x is := by
+  induction is with
+  | nil => rfl
+  | cons i is ih => rw [action, action, ih]; grind
+
+theorem transpose_pairing (is js : List Nat) (x : Nat → Nat → K) (u v : Nat → K) :
+    action (fun i => action (x i) v js) u is =
+      action (fun j => action (fun i => x i j) u is) v js := by
+  induction is with
+  | nil =>
+    induction js with
+    | nil => rfl
+    | cons j js ih => simp only [action] at *; grind
+  | cons i is ih =>
+    rw [action, ih, action_swap js _ v, action_swap js _ v]
+    simp only [action]
+    have h := action_add js v (x i) (fun j => action (fun i => x i j) u is) (u i)
+    have eq : (fun j => x i j * u i + action (fun i => x i j) u is) =
+              (fun j => u i * x i j + action (fun i => x i j) u is) := by
+      funext j
+      grind
+    rw [eq, action_swap js _ v, h]
+    grind
+
+-- The denominator for a truncated PCA includes every feature and
+-- sample, independently of the side visited in the outer loop.
+theorem total_by_axis (is js : List Nat) (x : Nat → Nat → K) :
+    (is.map fun i => action (x i) (x i) js).sum =
+      (js.map fun j => action (fun i => x i j) (fun i => x i j) is).sum := by
+  induction is with
+  | nil =>
+    induction js with
+    | nil => rfl
+    | cons j js ih => simp only [List.map_cons, List.sum_cons, action] at *; grind
+  | cons i is ih =>
+    rw [List.map_cons, List.sum_cons, ih]
+    clear ih
+    induction js with
+    | nil => simp only [action, List.map_nil, List.sum_nil]; grind
+    | cons j js ih => simp only [List.map_cons, List.sum_cons, action] at ih ⊢; grind
+
 end Yulang.BiocFiles
