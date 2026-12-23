@@ -8,6 +8,24 @@ const EXAMPLE: &str = r#"my m = sparse_matrix 4 3 [2,0,0,3,2] [0,2,1,2,0] [1.0,3
 "#;
 
 #[test]
+fn bioc_display_summarizes_storage_and_the_selected_pca_dimensions() {
+    let src = r#"use std::bioc::sparse::*
+use std::bioc::pcatools::*
+my a = sparsify [[1.0,2.0],[0.0,5.0]]
+my p = pca_source(rank=just 1,a)
+say a
+say p
+a.say
+say: "%{p}"
+say: a.show
+say: p.show"#;
+    let mut out = Vec::new();
+    execute(src, &mut out).unwrap();
+    let pair = "compressed_matrix(2 x 2, nnz=3)\npca_result(samples=2, kept=2, components=1)\n";
+    assert_eq!(out, pair.repeat(3).as_bytes());
+}
+
+#[test]
 fn column_pointers_address_canonical_rows_and_keep_empty_columns() {
     let src = r#"my m = sparse_matrix 4 5 [2,2,1,0,2,1,1,3,1] [2,0,3,2,0,0,3,4,0] [8.0,1.0,4.0,5.0,2.0,-2.0,-4.0,0.0,1.0]
 my p:array int = m.col_ptr

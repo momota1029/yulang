@@ -15,6 +15,8 @@ pub struct sparse_entry {row:int, col:int, value:float}
 pub struct compressed_matrix {
     rows:int, cols:int, col_ptr:array int, row_index:array int, values:array float
 } with:
+    impl Display:
+        pub m.show = "compressed_matrix(%{m.rows} x %{m.cols}, nnz=%{builtin::length m.values})"
     impl MatrixSource:
         pub m.matrix_rows = m.rows
         pub m.matrix_cols = m.cols

@@ -226,6 +226,7 @@ my collect state i rows = state+[part i rows]
         check("sparse", f"m.{call}")
     for name in ["row_nonzeros", "col_nonzeros", "matvec ws", "crossprod vs"]:
         check("sparse", f"m.{name}", f"sparse_{name} m")
+    check("sparse", "m.show", '"compressed_matrix(3 x 4, nnz=9)"')
     check("sparse", "m.sparse_product mt", "sparse_product m mt")
     for name in ["sparse_cbind", "sparse_rbind", "sparse_add"]:
         check("sparse", f"m.{name} other", f"{name} m other")
@@ -367,6 +368,7 @@ my large = sparse_matrix 9 8 [0,1,2,4,6,8] [1,2,3,5,6,7] [9.0,7.0,4.0,3.0,2.0,1.
                  "biplot_data 0 1 3", "pairs_data [0,2]"]:
         check("pcatools", f"fit.{call}")
     check("pcatools", "fit.reconstruct", "reconstruct_pca fit")
+    check("pcatools", "fit.show", '"pca_result(samples=8, kept=7, components=7)"')
     check("pcatools", "fit.eigenvalues", "fit.sdev.map (\\x -> x*x)")
     check("pcatools", "fit.elbow", "find_elbow_point fit.variance")
     check("pcatools", "corr.estimate 0 0", "just corr.estimates[0][0]")

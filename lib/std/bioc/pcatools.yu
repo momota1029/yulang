@@ -24,6 +24,8 @@ pub struct pca_result {
     feature_data:list (list str), metadata:list (list str),
     origins:list float, offsets:list float, scales:list float
 } with:
+    impl Display:
+        pub fit.show = "pca_result(samples=%{builtin::length fit.rotated}, kept=%{builtin::length fit.kept}, components=%{builtin::length fit.components})"
     pub fit.get_components ids = get_components ids fit
     pub fit.get_vars ids = get_vars ids fit
     pub fit.get_loadings ids = get_loadings ids fit

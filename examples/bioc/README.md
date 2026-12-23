@@ -89,6 +89,24 @@ done
 [作図](pcatools.md#図を-yumark-に置く)を使える。`project_source` と
 `project_feature_file` は、予測用の行を特徴量 ID で学習時の順番に合わせる。
 
+圧縮行列と PCA の結果は `say` で大きさを確認できる。`nnz` は保存した非ゼロの個数、
+`kept` は解析に残した特徴量の個数を表す。同じ要約を文字列として使うときは
+`m.show`、`fit.show` を使う。得点は `fit.rotated`、負荷量は `fit.loadings` から取り出せる。
+
+```yulang
+use std::bioc::sparse::*
+use std::bioc::pcatools::*
+my m = sparsify [[1.0,2.0],[0.0,5.0]]
+my fit = pca_source(rank=just 1,m)
+say m
+say fit
+```
+
+```text
+compressed_matrix(2 x 2, nnz=3)
+pca_result(samples=2, kept=2, components=1)
+```
+
 ## 測定行列と注釈を結び付ける
 
 [SummarizedExperiment](https://bioconductor.org/packages/release/bioc/vignettes/SummarizedExperiment/inst/doc/SummarizedExperiment.html)
@@ -308,7 +326,8 @@ out=${CARGO_TARGET_DIR:-target}
 python3 -B tools/bioc/check_methods.py "$out/release/yulang"
 ```
 
-構造体を直接表示すると `Unsupported(FieldTail)` になる例がある。
+`compressed_matrix` と `pca_result` の要約には各型の `impl Display` を使う。
+標準表示を持たない構造体は必要な項目を選んで表示する。
 小さい実験 `e` や圧縮行列 `m` の内部も見たいときは、`say: {value:e}` や
 `say: {value:m}` の形でレコードの一部として表示できる。
 大きな行列なら `e.experiment_size` や `m.block [0] [0]` のように範囲を決めて調べる。
@@ -322,6 +341,6 @@ python3 -B tools/bioc/check_methods.py "$out/release/yulang"
 [疎行列の分解・積・近似法](../../notes/verification/2026-12-23-sparse-decompositions.md)には
 寄与率の誤差を調べた入力と処理時間の比較がある。
 [ファイル入力の検査](../../notes/verification/2026-12-23-streaming-bioc.md)には、
-分割幅、注釈と ID、再予測、数値行の一時保存、`fold` の制約をまとめた。
+分割幅、注釈と ID、再予測、数値行の一時保存と当時の `fold` の制約をまとめた。
 [実装](../../lib/std/bioc.yu)は公開の構築関数で形状や ID を検査する。
 構造体を直接作る場合、その検査は働かない。
