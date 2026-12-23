@@ -47,6 +47,12 @@ impl Builder<'_> {
                 return None;
             }
             let value = match path {
+                Path::Local(i) => self
+                    .traversal
+                    .as_ref()?
+                    .outer
+                    .get(i as usize)?
+                    .numeric_view()?,
                 Path::Global(i) => self
                     .traversal
                     .as_ref()?

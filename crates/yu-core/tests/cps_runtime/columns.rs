@@ -147,3 +147,71 @@ say: (0..<521).fold [43] step"#,
     );
     assert_eq!(t.reduced, 0);
 }
+
+#[test]
+fn a_final_write_carries_the_cell_through_both_arms() {
+    let t = check(
+        r#"my run xs =
+    my $best = 0.0
+    for x in xs:
+        if x < 0.0: builtin::abort "negative"
+        if x > 0.0 and ($best == 0.0 or x < $best): &best = x
+    say $best
+run: (0..<521).map: \i -> if i<6: 0.0 else: 521.0-i"#,
+        "1.0\n",
+    );
+    assert_eq!(t.checked_steps, 521);
+}
+
+#[test]
+fn the_first_write_returns_to_the_same_item_even_in_a_later_window() {
+    let t = check(
+        r#"my run n keep =
+    my $found = n
+    for i in 0..<n:
+        if not (keep i):
+            &found = i
+            last
+    say $found
+my flags = (0..<4401).map: \i -> i<4123
+run 4401: \i -> flags[i]
+run 521: \i -> flags[i]
+run 521: \i -> i>0"#,
+        "4123\n521\n0\n",
+    );
+    assert_eq!(t.checked_steps, 4123 + 521);
+}
+
+#[test]
+fn failed_search_and_failed_fold_keep_state_and_order() {
+    let t = check(
+        r#"my run xs =
+    my $found = 0
+    for i in 0..<521:
+        if xs[i] > 490:
+            &found = i
+            last
+    my $total = 9223372036854775805
+    for i in 0..<521:
+        if i>516: &total = $total + 1
+    say ($found,$total)
+run: (0..<500).map: \i -> i+1"#,
+        "(490, 9223372036854775809)\n",
+    );
+    assert_eq!(t.checked_steps, 0);
+}
+
+#[test]
+fn an_intermediate_store_can_change_a_later_read() {
+    check(
+        r#"my run n =
+    my $s = 0
+    my $t = 0
+    for i in 0..<n:
+        &s = $s + 1
+        &t = $t + $s
+    say ($s,$t)
+run 521"#,
+        "(521, 135981)\n",
+    );
+}

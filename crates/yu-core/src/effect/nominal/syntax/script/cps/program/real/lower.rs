@@ -3,6 +3,7 @@ use smallvec::{SmallVec, smallvec};
 
 use value::V;
 mod callbacks;
+pub(in super::super) mod loops;
 mod returns;
 pub(in super::super) mod traversal;
 use returns::Exit;
@@ -27,34 +28,6 @@ pub(in super::super) fn specialize<const TRACE: bool>(
     })
 }
 
-// Treat successful Leave as returning a private, unchanged accumulator.
-// The caller has checked the handler's normal destination. An abort
-// can only reject a speculative block, never publish a diagnostic.
-pub(in super::super) fn check_loop<const TRACE: bool>(
-    p: &Program,
-    pc: usize,
-    item: u32,
-    end: usize,
-) -> Option<Guarded> {
-    let first = item as usize;
-    if !(1..=SLOTS).contains(&first) {
-        return None;
-    }
-    let mut b = Builder::new(p, 2, Some(&[]), TRACE);
-    b.locals.clear();
-    b.locals.resize(first, Name::Empty);
-    b.locals.push(Name::Value(1));
-    b.check = Some((first, end));
-    let code = b.lower(pc)?;
-    if !b.inputs.is_empty() || code.tuple {
-        return None;
-    }
-    Some(Guarded {
-        code,
-        inputs: Box::new([]),
-    })
-}
-
 // Bound duplicated suffixes, nested identity calls, and the work
 // spent trying an entry that will use the general word interpreter.
 const LIMIT: usize = 128;
@@ -68,7 +41,7 @@ struct Builder<'a> {
     borrowed: Vec<&'a V>,
     inputs: Vec<inputs::Input>,
     count_calls: bool,
-    check: Option<(usize, usize)>,
+    check: Option<loops::Site>,
     ops: Vec<Op>,
     next: usize,
     locals: Vec<Name>,
@@ -153,10 +126,9 @@ impl<'a> Builder<'a> {
     fn read(&mut self, x: Src) -> Option<Name> {
         match x {
             Src::Local(i) | Src::Take(i) if i != 0 => {
-                if self.stack.is_empty()
-                    && self.check.is_some_and(|(first, _)| (i as usize) < first)
+                if self.stack.is_empty() && self.check.is_some_and(|site| (i as usize) < site.first)
                 {
-                    return None;
+                    return self.input(inputs::Path::Local(i));
                 }
                 self.locals.get(self.base + i as usize).copied()
             }
@@ -221,8 +193,8 @@ impl<'a> Builder<'a> {
                 return None;
             }
             if self.stack.is_empty()
-                && let Some((_, end)) = self.check
-                && (pc >= end || matches!(op, Instr::Return(_) | Instr::Build(..)))
+                && let Some(site) = self.check
+                && (pc >= site.end || matches!(op, Instr::Return(_) | Instr::Build(..)))
             {
                 return None;
             }
@@ -232,6 +204,12 @@ impl<'a> Builder<'a> {
                     continue;
                 }
                 Instr::Copy(dst, x) => (dst, self.read(x)?),
+                Instr::Load(dst, r) if self.stack.is_empty() => (dst, self.load_cell(r)?),
+                // An unused nullary tag can be left behind by a
+                // guarded statement. No numeric consumer accepts it.
+                Instr::Tag(dst, _, None) if self.check.is_some() && self.stack.is_empty() => {
+                    (dst, Name::Empty)
+                }
                 Instr::Index(dst, x, i) => (dst, self.column(x, i)?),
                 Instr::Unpack(dst, x, len) if self.traversal.is_some() => {
                     let Name::Fields(fields) = self.read(x)? else {
@@ -408,7 +386,9 @@ impl<'a> Builder<'a> {
                 op @ (Instr::Return(_)
                 | Instr::Build(..)
                 | Instr::Leave(Src::Unit)
-                | Instr::Primitive(_, Builtin::Abort, ..)) => match self.finish(op)? {
+                | Instr::Store(..)
+                | Instr::Send(..)
+                | Instr::Primitive(_, Builtin::Abort, ..)) => match self.finish(pc, op)? {
                     Exit::Next(next) => {
                         pc = next;
                         continue;

@@ -10,7 +10,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if self.used > self.depth || self.calls.last().is_some_and(|r| r.root == SCALAR) {
             return;
         }
-        let Instr::Step(item, seq, _, exit) = self.p.code[self.pc] else {
+        let Instr::Step(item, seq, Src::Local(position), exit) = self.p.code[self.pc] else {
             return;
         };
         // Exit propagation can put a Leave in each branch of the
@@ -35,29 +35,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 self.report.silent_steps += len;
             }
             self.pc = exit;
-        } else if (256..=lanes::MAX_CELLS).contains(&len)
-            && let Some(plan) = real::check_loop::<TRACE>(self.p, self.pc + 2, item, exit)
-            && let Some(done) = self.lanes.get_or_insert_with(Default::default).traverse(
-                &plan,
-                &[direct::Word::Unit; real::SLOTS],
-                &source,
-                0,
-                len,
-                Some(direct::Word::Int(0)),
-                None,
-            )
-        {
-            if TRACE {
-                self.report.grouped_steps += len;
-                self.report.checked_steps += len;
-                if done.native {
-                    self.report.native_steps += len;
-                }
-                self.report.calls += done.calls;
-                self.report.numeric_calls += done.calls;
-                self.report.tails += done.tails;
-            }
-            self.pc = exit;
+        } else if (256..=lanes::MAX_CELLS).contains(&len) && position.checked_add(1) == Some(item) {
+            let _ = self.checked_loop(&source, len, item, position, exit);
         }
     }
 

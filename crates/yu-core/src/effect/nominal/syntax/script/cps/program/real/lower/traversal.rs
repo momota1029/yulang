@@ -9,9 +9,10 @@ pub(in super::super::super) struct Bound<'a> {
 
 pub(super) struct Context<'a> {
     pub globals: &'a [Option<V>],
-    item: u8,
-    second: Option<u32>,
-    select: bool,
+    pub outer: &'a [V],
+    pub item: u8,
+    pub second: Option<u32>,
+    pub select: bool,
 }
 
 pub(in super::super::super) fn bind<'a, const TRACE: bool>(
@@ -33,6 +34,7 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
     let mut b = Builder::new(p, seeds + 1, Some(up), TRACE);
     b.traversal = Some(Context {
         globals,
+        outer: &[],
         item: seeds as u8,
         second: f.next,
         select,

@@ -63,7 +63,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let bound =
             traversal::bind::<TRACE>(self.p, id, up, &self.globals, seeds.len(), prefix.is_some())?;
         let engine = self.lanes.get_or_insert_with(Default::default);
-        let block = engine.aligned(&bound, source, len, seeds, prefix)?;
+        let block = engine.aligned(&bound, source, 0..len, seeds, prefix)?;
         if TRACE {
             self.report.grouped_steps += len;
             if block.native {
@@ -85,15 +85,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 }
 
 impl Engine {
-    fn aligned(
+    pub(super) fn aligned(
         &mut self,
         bound: &traversal::Bound,
         source: &Source,
-        len: usize,
+        window: std::ops::Range<usize>,
         initial: &[Word],
         prefix: Option<&V>,
     ) -> Option<Completed> {
-        let (cols, item) = Axis::prepare(source, 0, len)?;
+        let len = window.len();
+        let (cols, item) = Axis::prepare(source, window.start, len)?;
         let mut grid = Grid {
             rows: Axis::Range(0),
             cols,

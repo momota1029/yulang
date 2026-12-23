@@ -8,6 +8,7 @@ pub(in super::super) const LIMIT: usize = 32;
 pub(in super::super) enum Path {
     Up(u32),
     Global(u32),
+    Local(u32),
     Captured(u8, u32),
     Field(u8, u32),
     Callee(u8),
@@ -42,7 +43,7 @@ impl Path {
         let value = match self {
             // Only a traversal built against the current call may read
             // globals. A reusable scalar plan cannot bind this input.
-            Self::Global(_) => return None,
+            Self::Global(_) | Self::Local(_) => return None,
             Self::Up(i) => up.get(i as usize)?,
             Self::Callee(parent) => {
                 let V::Partial(part) = earlier[parent as usize] else {
