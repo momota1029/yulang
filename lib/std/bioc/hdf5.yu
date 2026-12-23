@@ -10,8 +10,13 @@ pub struct h5_table {id:int, rows:int, cols:int} with:
     pub h.h5_col_ids start stop = h5_col_ids start stop h
     pub h.read_h5_block i stop j end = read_h5_block i stop j end h
     pub h.read_h5_rows start stop = read_h5_rows start stop h
+    pub h.read_h5_cols start stop = read_h5_cols start stop h
     pub h.fold_h5_blocks size = \z f -> fold_h5_blocks size z f h
+    pub h.fold_h5_col_blocks size = \z f -> fold_h5_col_blocks size z f h
+    pub h.fold_h5_tiles height width = \z f -> fold_h5_tiles height width z f h
     pub h.write_h5_block i j block = write_h5_block i j block h
+    pub h.write_h5_rows i block = write_h5_rows i block h
+    pub h.write_h5_cols j block = write_h5_cols j block h
     pub h.save_h5 = save_h5 h
     pub h.close_h5 = close_h5 h
 
@@ -42,13 +47,38 @@ pub read_h5_block i stop j end (h:h5_table) =
 pub read_h5_rows start stop (h:h5_table) =
     read_h5_block start stop 0 h.cols h
 
+pub read_h5_cols start stop (h:h5_table) =
+    read_h5_block 0 h.rows start stop h
+
 pub fold_h5_blocks (size:int) initial f (h:h5_table) =
     if size < 1: builtin::abort "bioc: nonpositive HDF5 block size"
     fold_spans size h.rows initial: \s first stop ->
         f s first (read_h5_rows first stop h)
 
+pub fold_h5_col_blocks (size:int) initial f (h:h5_table) =
+    if size < 1: builtin::abort "bioc: nonpositive HDF5 block size"
+    fold_spans size h.cols initial: \s first stop ->
+        f s first (read_h5_cols first stop h)
+
+// BiocExchange.pieces_join and block_count on each axis. The inner
+// fold starts a new series of column spans at every row boundary.
+pub fold_h5_tiles (height:int) (width:int) initial f (h:h5_table) =
+    if height < 1 or width < 1: builtin::abort "bioc: nonpositive HDF5 tile size"
+    my rows = if h.cols == 0: 0 else: h.rows
+    fold_spans height rows initial: \state i stop ->
+        fold_spans width h.cols state: \s j end ->
+            f s i j (read_h5_block i stop j end h)
+
 pub write_h5_block i j (b:h5_block) (h:h5_table) =
     std::io::hdf5::write (h.id,i,i+b.rows,j,j+b.cols,b.values,b.na,b.nan)
+
+pub write_h5_rows i (b:h5_block) (h:h5_table) =
+    if not (b.cols == h.cols): builtin::abort "bioc: HDF5 row width mismatch"
+    write_h5_block i 0 b h
+
+pub write_h5_cols j (b:h5_block) (h:h5_table) =
+    if not (b.rows == h.rows): builtin::abort "bioc: HDF5 column height mismatch"
+    write_h5_block 0 j b h
 
 // The payload at absent cells is storage only. No ordinary matrix view
 // can accidentally include those zeros in an unmasked statistic.

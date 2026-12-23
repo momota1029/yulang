@@ -145,6 +145,47 @@ fn invalid_blocks_are_rejected_before_statistics_run() {
     }
 }
 
+#[test]
+fn tiles_skip_empty_axes_and_reject_bad_sizes_before_any_request() {
+    let lib = Prelude::standard().unwrap();
+    let src = format!(
+        r#"{BLOCKS}
+my narrow = h5_table {{id:0,rows:3,cols:0}}
+my short = h5_table {{id:0,rows:0,cols:2}}
+my add s i j b = s+b.rows*b.cols
+narrow.fold_h5_tiles 2 3 17 add
+short.fold_h5_tiles 2 3 29 add
+short.fold_h5_blocks 3 7 (\n i b -> n+b.rows)
+narrow.fold_h5_col_blocks 2 5 (\n j b -> n+b.cols)
+"#
+    );
+    let script = lib.compile_script(src.as_str().into()).unwrap();
+    assert_eq!(
+        script
+            .run_with_host(&mut Vec::new(), 4096, Host::Preview)
+            .unwrap(),
+        ["17", "29", "7", "5"]
+    );
+    for (call, error) in [
+        ("short.fold_h5_tiles 0 2 1 add", "nonpositive HDF5 tile"),
+        ("narrow.fold_h5_tiles 1 (-2) 1 add", "nonpositive HDF5 tile"),
+        (
+            r"short.fold_h5_col_blocks 0 1 (\s j b -> s+b.cols)",
+            "nonpositive HDF5 block",
+        ),
+        ("short.write_h5_rows 0 one", "HDF5 row width mismatch"),
+        ("narrow.write_h5_cols 0 one", "HDF5 column height mismatch"),
+    ] {
+        let input = format!("{src}my one = h5_from_source [[1.0]]\n{call}");
+        let script = lib.compile_script(input.as_str().into()).unwrap();
+        let got = script.run_with_host(&mut Vec::new(), 4096, Host::Preview);
+        assert!(
+            matches!(got,Err(RunError::Abort(ref e)) if e.contains(error)),
+            "{call}\n{got:?}"
+        );
+    }
+}
+
 #[cfg(all(feature = "hdf5-system", not(target_family = "wasm")))]
 mod native {
     use super::*;
@@ -205,6 +246,46 @@ hdf5::save id"#
             "([one, two], [海, c], ([-0.0, 1.0, 0.0, 0.0, 0.0, 4.0], [2], [4]))\n"
         );
         run(dir.path(), &src, Some("already exists"));
+    }
+
+    #[test]
+    fn tile_order_short_edges_and_missing_positions_follow_logical_axes() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = format!(
+            r#"{BLOCKS}
+my path = std::text::path::of_bytes: std::text::str::to_bytes "tiles.h5"
+my dest = create_h5(hdf5array=true,path,["a","b","c"],["x","y","z"])
+dest.write_h5_cols 0 (h5_from_source [[1.0,2.0],[4.0,5.0],[7.0,8.0]])
+dest.write_h5_cols 2 (h5_block {{rows:3,cols:1,values:[3.0,6.0,0.0],na:[],nan:[2]}})
+dest.write_h5_rows 0 (h5_block {{rows:1,cols:3,values:[0.0,2.0,3.0],na:[0],nan:[]}})
+dest.save_h5
+my source = open_h5(hdf5array=true,path)
+my tile n i j block =
+    say: (i,j,block.rows,block.cols,block.values,block.na,block.nan)
+    n+block.rows*block.cols
+say: source.fold_h5_tiles 2 2 0 tile
+my column n j block =
+    say: (j,block.values,block.na,block.nan)
+    n+block.cols
+say: source.fold_h5_col_blocks 2 0 column
+my last = source.read_h5_cols 2 3
+source.close_h5
+say last.values"#
+        );
+        assert_eq!(
+            run(dir.path(), &src, None),
+            concat!(
+                "(0, 0, 2, 2, [0.0, 2.0, 4.0, 5.0], [0], [])\n",
+                "(0, 2, 2, 1, [3.0, 6.0], [], [])\n",
+                "(2, 0, 1, 2, [7.0, 8.0], [], [])\n",
+                "(2, 2, 1, 1, [0.0], [], [0])\n",
+                "9\n",
+                "(0, [0.0, 2.0, 4.0, 5.0, 7.0, 8.0], [0], [])\n",
+                "(2, [3.0, 6.0, 0.0], [], [2])\n",
+                "3\n",
+                "[3.0, 6.0, 0.0]\n",
+            )
+        );
     }
 
     #[test]

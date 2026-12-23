@@ -54,8 +54,11 @@ def cases():
 
     checks = []
     for call in ("file.h5_row_ids 0 2", "file.h5_col_ids 0 3", "file.read_h5_rows 0 2",
-                 "file.read_h5_block 0 2 0 3", "file.fold_h5_blocks 2 0 count",
-                 "file.write_h5_block 0 0 slab", "file.save_h5", "file.close_h5"):
+                 "file.read_h5_cols 0 3", "file.read_h5_block 0 2 0 3",
+                 "file.fold_h5_blocks 2 0 count", "file.fold_h5_col_blocks 3 0 count",
+                 "file.fold_h5_tiles 2 3 0 cells", "file.write_h5_block 0 0 slab",
+                 "file.write_h5_rows 0 slab", "file.write_h5_cols 0 slab",
+                 "file.save_h5", "file.close_h5"):
         check("hdf5", call, handler="mock: ")
     check("hdf5", "slab.h5_masked", suffix=".row_nobs")
     check("hdf5", "full.h5_complete", suffix=".row_sums")
@@ -73,6 +76,7 @@ my mock (x:[hdf5] _) = catch x:
 my file = h5_table {id:3,rows:2,cols:3}
 my slab = mock: file.read_h5_rows 0 2
 my count n i block = n+block.rows
+my cells n i j block = n+block.rows*block.cols
 my full = h5_from_source [[2.0,4.0],[5.0,6.0]]
 """, checks
 

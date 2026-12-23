@@ -68,7 +68,14 @@ yulang_matrix_hdf5 to-text "$dir/new.h5" - --hdf5array --distinguish-missing
 - `h.read_h5_block i stop j end` は行 `[i,stop)`、列 `[j,end)` を 0 始まりで読む。
   `h.read_h5_rows i stop` は全列。`h.fold_h5_blocks size initial step` は最大
   `size` 行ずつ読み、`step state first block` が返した値を次の状態にする。
-  `first` は先頭行の位置。空の表では `initial` を返す。
+  `first` は先頭行の位置。行がなければ `initial` を返す。
+- `h.read_h5_cols j end` は全行の列 `[j,end)` を読む。
+  `h.fold_h5_col_blocks size initial step` は最大 `size` 列ずつ同じ形で集計する。
+  `first` は先頭列の位置。列がなければ `initial` を返す。
+- `h.fold_h5_tiles height width initial step` は最大 `height` 行 `width` 列ずつ
+  左から右へ進み、次の行のまとまりの左端に戻る。`step state i j block` の
+  `i` と `j` は表全体での左上の位置。どちらかの軸が空なら読み取らずに
+  `initial` を返す。どの集計でも区切りの大きさには正の整数を渡す。
 - `h5_block` は読み出した時点の値を持つ。`values` は行順の `array float` で、
   `na` と `nan` はブロック内の位置 `i*cols+j` を別々に記録する。
   その位置の 0 は計算に使わない。`h5_complete` は欠損があれば中止し、なければ
@@ -76,6 +83,8 @@ yulang_matrix_hdf5 to-text "$dir/new.h5" - --hdf5array --distinguish-missing
 - `h5_from_source` は数値行列から、`h5_from_masked` は欠損位置をすべて `NA` として
   ブロックを作る。区別を保つときは読み出したブロックをそのまま
   `h.write_h5_block i j block` に渡す。左上は行 `i`、列 `j`。
+  `h.write_h5_rows i block` は列数が表と同じときに、`h.write_h5_cols j block`
+  は行数が表と同じときに使う。
 - 書き込み先は新規の表に限る。全セルを埋めた後、`save_h5` で保存し表を閉じる。
   `close_h5` は保存せずに閉じる。実行が終わると開いた表も閉じ、未保存の出力を破棄する。
   範囲外の読み書き、未記入の範囲の読み出し、既存のファイルへの保存などは実行を中止する。
@@ -106,6 +115,30 @@ say values.h5_complete.row_sums
 [2, 2]
 [1, 1, 2]
 [6.0, 11.0]
+```
+
+次の例では指定された長方形を 1 で埋めて返す。3 行 5 列の表を分割すると、
+右端と下端でブロックが小さくなる。続いて、列ごとの分割で全要素を数える。
+
+```yulang
+use std::bioc::hdf5::*
+
+my mock (x:[hdf5] _) = catch x:
+    hdf5::read (id,i,stop,j,end), k ->
+        my values = (0..<(stop-i)*(end-j)).map: \p -> 1.0
+        mock (k (values,[],[]))
+    v -> v
+my table = h5_table {id:1,rows:3,cols:5}
+my visit acc i j (block:h5_block) =
+    acc+[(i,j,block.rows,block.cols)]
+say: mock: table.fold_h5_tiles 2 3 [] visit
+my count seen j block = seen + builtin::length block.values
+say: mock: table.fold_h5_col_blocks 2 0 count
+```
+
+```text
+[(0, 0, 2, 3), (0, 3, 2, 2), (2, 0, 1, 3), (2, 3, 1, 2)]
+15
 ```
 
 ## HDF5 から主成分を求める

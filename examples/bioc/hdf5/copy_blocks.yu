@@ -15,7 +15,7 @@ my target = create_h5(hdf5array=true,path paths[1],rows,cols)
 
 my copy (present,na,nan) first block =
     my seen = block.h5_masked.row_nobs.fold present: \a n -> a+n
-    target.write_h5_block first 0 block
+    target.write_h5_rows first block
     (seen,na+builtin::length block.na,nan+builtin::length block.nan)
 
 my counts = source.fold_h5_blocks 2 (0,0,0) copy
