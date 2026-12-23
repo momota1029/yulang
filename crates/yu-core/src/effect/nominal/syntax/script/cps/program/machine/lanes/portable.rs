@@ -42,7 +42,6 @@ impl Workspace {
         } else {
             WIDTH
         };
-        let mut varying = [false; 256];
         let mut seed = None;
         for (i, n) in code.nodes.iter().enumerate() {
             let id = i as Slot;
@@ -50,19 +49,16 @@ impl Workspace {
                 Expr::Fixed(x) => self.columns[i].fill(x),
                 Expr::Capture(k) => self.columns[i].fill(env[k as usize]),
                 Expr::Seed => seed = Some(i),
-                expr if n.state => {
+                expr if n.uses.seed => {
                     self.state.push((id, expr));
                     expr.visit(|k| {
-                        if !code.nodes[k as usize].state && !self.inputs.contains(&k) {
+                        if !code.nodes[k as usize].uses.seed && !self.inputs.contains(&k) {
                             self.inputs.push(k);
                         }
                     });
                 }
                 expr => {
-                    let mut changes = expr == Expr::Row || (expr == Expr::Item && !whole);
-                    expr.visit(|k| changes |= varying[k as usize]);
-                    varying[i] = changes;
-                    if changes {
+                    if n.uses.row || (n.uses.item && !whole) {
                         self.work.push((id, expr));
                     } else {
                         compute(&mut self.columns, code, grid, id, expr, 0, block.min(size))?;
@@ -73,7 +69,7 @@ impl Workspace {
         // A guard may read the accumulator while the returned value
         // comes from an independent column.
         if !self.state.is_empty()
-            && !code.nodes[code.output as usize].state
+            && !code.nodes[code.output as usize].uses.seed
             && !self.inputs.contains(&code.output)
         {
             self.inputs.push(code.output);
@@ -207,22 +203,6 @@ fn select(
 }
 
 impl Expr {
-    fn visit(self, mut add: impl FnMut(Slot)) {
-        match self {
-            Self::Binary(_, x, y) => {
-                add(x);
-                add(y)
-            }
-            Self::Choose(c, x, y) => {
-                add(c);
-                add(x);
-                add(y)
-            }
-            Self::Check(c, _) | Self::Float(c) | Self::Not(c) => add(c),
-            _ => (),
-        }
-    }
-
     #[inline]
     fn step(self, code: &Kernel, scalars: &[i64; 256]) -> Option<i64> {
         let get = |i: Slot| scalars[i as usize];
