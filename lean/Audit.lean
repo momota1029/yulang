@@ -3305,6 +3305,7 @@ run_cmd do
 #print axioms Yulang.BiocSeries.select_groups
 #print axioms Yulang.BiocSeries.table_zeros
 #print axioms Yulang.BiocMissing.visible
+#print axioms Yulang.BiocMissing.shared_indices
 #print axioms Yulang.BiocMissing.length_split
 #print axioms Yulang.BiocMissing.complete
 #print axioms Yulang.BiocMissing.ignored

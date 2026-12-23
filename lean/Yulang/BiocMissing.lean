@@ -20,6 +20,17 @@ theorem visible (skip : I → Bool) (read : I → A) (is : List I) :
   | nil => rfl
   | cons i is ih => cases h : skip i <;> simp [observed, h, ih]
 
+-- The initial run satisfying the selection needs no index buffer until
+-- a gap occurs. Both columns may then use the very same list of indices.
+theorem shared_indices (skip : I → Bool) (read : I → A) (front tail : List I)
+    (kept : front.any skip = false) :
+    observed skip read (front ++ tail) =
+      (front ++ tail.filter (fun i => !(skip i))).map read := by
+  have same : front.filter (fun i => !(skip i)) = front := by
+    apply List.filter_eq_self.mpr
+    simpa using kept
+  rw [visible, List.filter_append, same]
+
 theorem length_split (skip : I → Bool) (read : I → A) (is : List I) :
     (observed skip read is).length + is.countP skip = is.length := by
   induction is with
