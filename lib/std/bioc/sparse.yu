@@ -102,6 +102,8 @@ pub struct compressed_matrix {
     pub m.crossprod x = sparse_crossprod x m
     pub m.block rows cols = matrix_block rows cols m
     pub m.realize = realize_matrix m
+    our m.series_view = delayed_sparse m
+    our m.series_apply rows view f compressed = compressed (if rows: sparse_transpose m else: m)
     our m.compressed_source = just m
     pub m.as_delayed = delayed_sparse m
     pub m.delayed_sparse = delayed_sparse m
@@ -330,11 +332,6 @@ my sample_sd n xs =
         my (s,v) = sparse_spread n xs
         s*(root v)
 
-my count_equal(x: float, n: int, xs: list float) =
-    if not finite x: builtin::abort "bioc: nonfinite comparison"
-    if x == 0.0: n-(builtin::length xs)
-    else: xs.fold 0: \a y -> if x == y: a+1 else: a
-
 my include_zero n xs = if n > builtin::length xs: xs+[0.0] else: xs
 my low n xs = minimum: include_zero n xs
 my high n xs = maximum: include_zero n xs
@@ -397,8 +394,29 @@ pub sparse_col_mads m = reduce_cols median_deviation m
 pub sparse_row_mads m = sparse_col_mads: sparse_transpose m
 pub sparse_col_quantiles ps m = reduce_cols (percentiles ps) m
 pub sparse_row_quantiles ps m = sparse_col_quantiles ps: sparse_transpose m
-pub sparse_col_counts x m = reduce_cols (count_equal x) m
-pub sparse_row_counts x m = sparse_col_counts x: sparse_transpose m
+// The column lengths count all stored (nonzero) values. Count along
+// rows in one scatter, without building the transpose or copying values.
+pub sparse_col_counts(x:float, m:compressed_matrix) =
+    if m.cols > 0 and not finite x: builtin::abort "bioc: nonfinite comparison"
+    (0..<m.cols).map: \j ->
+        my start = m.col_ptr[j]
+        my stop = m.col_ptr[j+1]
+        if x == 0.0: m.rows-(stop-start)
+        else: (start..<stop).fold 0: \a k -> if x == m.values[k]: a+1 else: a
+
+pub sparse_row_counts(x:float, m:compressed_matrix) =
+    if m.rows > 0 and not finite x: builtin::abort "bioc: nonfinite comparison"
+    my zero = x == 0.0
+    my init = if zero: m.cols else: 0
+    my $counts:array int = [..((0..<m.rows).map: \_ -> init)]
+    for k in 0..<nnzero m:
+        my i = m.row_index[k]
+        &counts[i] =
+            if zero: $counts[i]-1
+            else if x == m.values[k]: $counts[i]+1
+            else: $counts[i]
+    my result:list int = $counts
+    result
 
 my log_total n xs =
     my peak = high n xs
@@ -450,9 +468,9 @@ my kth k n xs =
 pub sparse_col_order_stats k m = reduce_cols (kth k) m
 pub sparse_row_order_stats k m = sparse_col_order_stats k (sparse_transpose m)
 pub sparse_col_any x m = (sparse_col_counts x m).map: \k -> k > 0
-pub sparse_row_any x m = sparse_col_any x (sparse_transpose m)
+pub sparse_row_any x m = (sparse_row_counts x m).map: \k -> k > 0
 pub sparse_col_all x m = (sparse_col_counts x m).map: \k -> k == m.rows
-pub sparse_row_all x m = sparse_col_all x (sparse_transpose m)
+pub sparse_row_all x m = (sparse_row_counts x m).map: \k -> k == m.cols
 pub sparse_row_collapse ids (m:compressed_matrix) =
     picks true m.rows m.cols ids: \i j -> sparse_value i j m
 
@@ -485,7 +503,7 @@ pub sparse_col_ranks(m: compressed_matrix) =
 
 // If column lengths are available, size the destination arrays once
 // and fill each half-open slice without appending to the output.
-my gather_columns (n:int) (p:int) width read =
+our gather_columns (n:int) (p:int) width read =
     my $ptr:array int = [..((0..p).map: \_ -> 0)]
     for j in 0..<p:
         &ptr[j+1] = $ptr[j]+(width j)

@@ -1,0 +1,286 @@
+// Cumulative operations preserve the input orientation. Explicit
+// sparse differences and reductions of differences keep CSC storage.
+use std::bioc::{*, check_index}
+use std::bioc::delayed::{*, checked_value}
+use std::bioc::sparse::{*, lower_bound, gather_columns, reduce_cols}
+use std::bioc::matrix::{*, scaled_mad}
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::order::{*, insertion}
+use std::stats::series::*
+
+pub role MatrixSeries 'm:
+    our m.series_view = delayed_array [..m]
+    // Pass the already checked view through the dispatch. A CSC source
+    // applies the compressed reducer directly to its stored columns.
+    our m.series_apply rows view f compressed =
+        if rows: summarize_source_rows (f view.cols) view
+        else: summarize_source_cols (f view.rows) view
+    pub m.row_cumsums = row_cumsums m
+    pub m.col_cumsums = col_cumsums m
+    pub m.row_cumprods = row_cumprods m
+    pub m.col_cumprods = col_cumprods m
+    pub m.row_cummins = row_cummins m
+    pub m.col_cummins = col_cummins m
+    pub m.row_cummaxs = row_cummaxs m
+    pub m.col_cummaxs = col_cummaxs m
+    pub m.row_prods = row_prods m
+    pub m.col_prods = col_prods m
+    pub m.row_diffs lag = row_diffs lag m
+    pub m.col_diffs lag = col_diffs lag m
+    pub m.row_var_diffs order = row_var_diffs order m
+    pub m.col_var_diffs order = col_var_diffs order m
+    pub m.row_sd_diffs order = row_sd_diffs order m
+    pub m.col_sd_diffs order = col_sd_diffs order m
+    pub m.row_iqr_diffs order = row_iqr_diffs order m
+    pub m.col_iqr_diffs order = col_iqr_diffs order m
+    pub m.row_mad_diffs order = row_mad_diffs order m
+    pub m.col_mad_diffs order = col_mad_diffs order m
+    pub m.row_tabulates targets = row_tabulates targets m
+    pub m.col_tabulates targets = col_tabulates targets m
+    pub m.row_set_means (groups:list (list int)) = row_set_means groups m
+    pub m.col_set_means (groups:list (list int)) = col_set_means groups m
+impl MatrixSeries 'm
+
+pub role SparseDifferences 'm:
+    pub m.sparse_row_diffs lag = sparse_row_diffs lag m
+    pub m.sparse_col_diffs lag = sparse_col_diffs lag m
+impl SparseDifferences 'm
+
+pub row_cumsums m = scan true cumsum m
+pub col_cumsums m = scan false cumsum m
+pub row_cumprods m = scan true cumprod m
+pub col_cumprods m = scan false cumprod m
+pub row_cummins m = scan true cummin m
+pub col_cummins m = scan false cummin m
+pub row_cummaxs m = scan true cummax m
+pub col_cummaxs m = scan false cummax m
+
+my rows_from_columns n p (cols:array (list float)) =
+    (0..<n).map: \i -> (0..<p).map: \j -> cols[j][i]
+
+my scan rows f source =
+    my m = source.series_view
+    if rows: summarize_source_rows f m
+    else: rows_from_columns m.rows m.cols [..summarize_source_cols f m]
+
+// Group boundaries are supplied by the caller. No other observations
+// are needed, including when the underlying source is a delayed reader.
+pub row_set_means (groups:list (list int)) m = group_means true groups m
+pub col_set_means (groups:list (list int)) m = group_means false groups m
+
+my group_means rows (groups:list (list int)) source =
+    my m = source.series_view
+    my width = if rows: m.cols else: m.rows
+    for ids in groups:
+        if builtin::length ids == 0: builtin::abort "bioc: empty index group"
+        for i in ids: check_index i width
+    my cell i j = checked_value: m.read i j
+    if rows:
+        (0..<m.rows).map: \i ->
+            groups.map: \ids -> mean: ids.map (cell i)
+    else:
+        groups.map: \ids ->
+            (0..<m.cols).map: \j -> mean: ids.map: \i -> cell i j
+
+// Tabulation is indexed by target position. If a level is requested
+// twice its count is repeated in the output, not counted twice.
+pub row_tabulates targets m = tabulate true targets m
+pub col_tabulates targets m = tabulate false targets m
+
+my tabulate rows (targets:list float) source =
+    my keys = sorted targets
+    my size = builtin::length keys
+    my find x = insertion false x keys
+    my slots = targets.map find
+    my zero = find 0.0
+    my count n (xs:list float) =
+        my $totals:array int = [..((0..<size).map: \_ -> 0)]
+        if zero < size and keys[zero] == 0.0: &totals[zero] = n-(builtin::length xs)
+        for x in xs:
+            my i = find x
+            if i < size and keys[i] == x: &totals[i] = $totals[i]+1
+        slots.map: \i -> $totals[i]
+    per_axis rows count source
+
+my per_axis rows f source = source.series_apply rows source.series_view f (reduce_cols f)
+
+// Normalize both factors by powers of two before multiplying. This
+// keeps a final finite product after intermediate overflow/underflow.
+my shift = (0..<8).fold 2.0: \p _ -> p*p
+
+my normalize (x:float) (power:int) =
+    my $a = x
+    my $k = power
+    for _ in 0..<5:
+        if magnitude $a > shift:
+            &a = $a/shift
+            &k += 1
+        else if magnitude $a < 1.0/shift:
+            &a = $a*shift
+            &k = $k-1
+        else: last
+    ($a,$k)
+
+my restore (x:float) (power:int) =
+    my $a = x
+    my $k = power
+    for _ in 0..<6:
+        if $k > 0:
+            &a = $a*shift
+            &k = $k-1
+        else if $k < 0:
+            &a = $a/shift
+            &k += 1
+        else: last
+    $a
+
+my product n (xs:list float) =
+    if (builtin::length xs) < n: 0.0
+    else:
+        my step (p,k) x =
+            if p == 0.0 or x == 0.0: (0.0,0)
+            else:
+                my (m,e) = normalize x k
+                normalize (p*m) e
+        my (v,e) = xs.fold (1.0,0) step
+        restore v e
+
+pub row_prods m = per_axis true product m
+pub col_prods m = per_axis false product m
+
+my shifted_length (n:int) (lag:int) =
+    if lag < 1: builtin::abort "bioc: nonpositive lag"
+    if lag < n: n-lag else: 0
+
+pub row_diffs lag source =
+    my m = source.series_view
+    my _ = shifted_length m.cols lag
+    summarize_source_rows (diff lag) m
+
+pub col_diffs lag source =
+    my m = source.series_view
+    my n = shifted_length m.rows lag
+    rows_from_columns n m.cols [..summarize_source_cols (diff lag) m]
+
+// Taking half-differences keeps both extreme signs finite. Subtract
+// first whenever possible to retain cancellation and tiny values.
+my delta half (a:float) (b:float) =
+    my d = b-a
+    if half:
+        if finite d: d*0.5 else: b*0.5-a*0.5
+    else if finite d: d
+    else: builtin::abort "bioc: nonfinite difference"
+
+// The two streams contributing to a column have strictly increasing
+// row indices. A position can occur once on either side or once on both.
+my merge_column half (m:compressed_matrix) n left right skip stop =
+    my $a = m.col_ptr[left]
+    my $b = lower_bound m.row_index m.col_ptr[right] m.col_ptr[right+1] skip
+    my limit = m.col_ptr[right+1]
+    my bound = (stop-$a)+(limit-$b)
+    my capacity = if bound < n: bound else: n
+    my $out:array (int,float) = [..((0..<capacity).map: \_ -> (0,0.0))]
+    my $size = 0
+    for _ in 0..<capacity:
+        my i = if $a < stop: m.row_index[$a] else: n
+        my j = if $b < limit: m.row_index[$b]-skip else: n
+        my row = if i < j: i else: j
+        if row == n: last
+        my first = if row == i: m.values[$a] else: 0.0
+        my second = if row == j: m.values[$b] else: 0.0
+        my x = delta half first second
+        if not (x == 0.0):
+            &out[$size] = (row,x)
+            &size += 1
+        if i == row: &a += 1
+        if j == row: &b += 1
+    ($size,$out)
+
+my gather_differences n p columns =
+    my width j =
+        my (size,_) = columns[j]
+        size
+    my read j k =
+        my (_,pairs) = columns[j]
+        pairs[k]
+    gather_columns n p width read
+
+pub sparse_row_diffs lag (m:compressed_matrix) =
+    my p = shifted_length m.cols lag
+    my cols = (0..<p).map: \j ->
+        merge_column false m m.rows j (j+lag) 0 m.col_ptr[j+1]
+    gather_differences m.rows p cols
+
+pub sparse_col_diffs lag m = column_differences false lag m
+
+my column_differences half lag (m:compressed_matrix) =
+    my n = shifted_length m.rows lag
+    my cols = (0..<m.cols).map: \j ->
+        my stop = lower_bound m.row_index m.col_ptr[j] m.col_ptr[j+1] n
+        merge_column half m n j j lag stop
+    gather_differences n m.cols cols
+
+my half_differences (xs:list float) =
+    (1..<builtin::length xs).map: \i -> delta true xs[i-1] xs[i]
+
+// Half of the smallest subnormal would underflow before the next
+// subtraction. Move a very small axis up by an exact power of two.
+// One column may require this even when a neighboring column is huge.
+my lift = shift*shift*shift
+my tiny_axis start stop value =
+    my $small = false
+    for k in start..<stop:
+        my x = magnitude(value k)
+        if x > 1.0/shift:
+            &small = false
+            last
+        if x > 0.0: &small = true
+    $small
+
+my lift_columns (m:compressed_matrix) (small:array bool) =
+    if not (small.fold false: \a b -> a or b): m
+    else:
+        my $xs:array float = [..m.values]
+        for j in 0..<m.cols:
+            if small[j]:
+                for i in m.col_ptr[j]..<m.col_ptr[j+1]:
+                    &xs[i] = m.values[i]*lift
+        compressed_matrix {rows:m.rows, cols:m.cols, col_ptr:m.col_ptr, row_index:m.row_index, values:$xs}
+
+// The order is the number of adjacent differences. Each step divides
+// by 2, so multiply the final scale by sqrt(2^order). Square only the
+// normalized standard deviation to avoid intermediate variance overflow.
+my differences rows (order:int) dense sparse source =
+    if order < 0: builtin::abort "bioc: negative difference order"
+    my start = source.series_view
+    my width = if rows: start.cols else: start.rows
+    if not (order < width): builtin::abort "bioc: no remaining differences"
+    my bits = builtin::int_div(order,2)
+    my chunks = builtin::int_div(bits,256)
+    my extra = if 2*bits == order: 1.0 else: root 2.0
+    my factor = (0..<(bits-256*chunks)).fold extra: \p _ -> 2.0*p
+    my finish small x = restore (x*factor) (if small: chunks-3 else: chunks)
+    my by_column a =
+        my tiny j = tiny_axis a.col_ptr[j] a.col_ptr[j+1] (\i -> a.values[i])
+        my small:array bool = [..(0..<a.cols).map tiny]
+        my z = lift_columns a small
+        my values = sparse: (0..<order).fold z: \b _ -> column_differences true 1 b
+        (0..<a.cols).map: \j -> finish small[j] values[j]
+    my summarize n xs =
+        my small = tiny_axis 0 n (\i -> xs[i])
+        my z = if small: xs.map (\x -> x*lift) else: xs
+        my v = dense: (0..<order).fold z: \ys _ -> half_differences ys
+        finish small v
+    source.series_apply rows start summarize by_column
+
+pub row_var_diffs order m =
+    if order == 0: m.row_vars else: (row_sd_diffs order m).map square
+pub col_var_diffs order m =
+    if order == 0: m.col_vars else: (col_sd_diffs order m).map square
+pub row_sd_diffs order m = differences true order sd sparse_col_sds m
+pub col_sd_diffs order m = differences false order sd sparse_col_sds m
+pub row_iqr_diffs order m = differences true order iqr sparse_col_iqrs m
+pub col_iqr_diffs order m = differences false order iqr sparse_col_iqrs m
+pub row_mad_diffs order m = differences true order scaled_mad sparse_col_mads m
+pub col_mad_diffs order m = differences false order scaled_mad sparse_col_mads m
