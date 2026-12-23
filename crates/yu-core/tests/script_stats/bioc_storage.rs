@@ -192,3 +192,39 @@ say blocks.state"#,
         "[(0, 256, 0.0, 9.0)]\n",
     );
 }
+
+#[test]
+fn fixed_seed_draws_and_paired_samples_do_not_rebuild_earlier_values() {
+    check_storage(
+        r#"use std::stats::sample::*
+use std::stats::resampling::*
+my u = runif 42 n
+my v = rnorm 42 n
+my shuffled = sample_indices 42 n n
+my replacement = resample 42 n xs
+my diff a b = a[0]-b[0]
+my pairs = bootstrap_pairs 42 1 diff xs xs
+my blocks = block_indices 42 1 n false
+say: (u.seed,v.seed,shuffled.seed,replacement.seed)
+say: (shuffled.values[0],replacement.values[0],pairs.seed,pairs.values[0],blocks.values[0])"#,
+        "(1169081659, 1808852459, 1169081659, 1169081659)\n(101, 102.0, 1169081659, 0.0, 101)\n",
+    );
+}
+
+#[test]
+fn permutation_groups_and_replicate_outputs_do_not_rebuild_both_prefixes() {
+    check_storage(
+        r#"use std::stats::*
+use std::stats::sample::*
+use std::stats::resampling::*
+my one a b = a[0]-b[0]
+my sample = (0..<63).map: \i -> 1.0*i
+my p = exact_permutation 64 one [63.0] sample
+my swaps = permutation_swaps 42 1 one xs xs
+my reps = bootstrap 42 n mean [1.0,3.0,5.0]
+my groups = stratified_bootstrap 42 n ["a","b","b"] mean [2.0,3.0,5.0]
+say: (p.allocations,p.extreme,swaps.seed,swaps.extreme)
+say: (reps.seed,groups.seed,builtin::length groups.values)"#,
+        "(64, 2, 1169081659, 1)\n(1761125363, 1761125363, 256)\n",
+    );
+}

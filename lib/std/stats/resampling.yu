@@ -5,7 +5,7 @@ use std::stats::dist::*
 use std::stats::group::*
 use std::stats::laws::*
 use std::stats::numeric::*
-use std::stats::sample::{*, draw, validate, monte_carlo}
+use std::stats::sample::{*, draw, draw_sequence, validate, monte_carlo}
 
 my tail_mass(level: float) =
     if not (level > 0.0 and level < 1.0): builtin::abort "stats: need 0 < confidence level < 1"
@@ -114,22 +114,20 @@ pub bootstrap_two(seed: int, repetitions: int, f, xs: list float, ys: list float
     my n = builtin::length xs
     my m = builtin::length ys
     if n < 1 or m < 1: builtin::abort "stats: empty group"
-    my step (s,a) _ =
+    my step s _ =
         my x = resample s n xs
         my y = resample x.seed m ys
-        (y.seed,a+[f x.values y.values])
-    my (s,values) = (0..<repetitions).fold (seed,[]) step
-    {seed:s, values:values}
+        (y.seed,f x.values y.values)
+    draw_sequence seed repetitions step
 
 // Share the same mechanism for indices sampled by stratum, weight or
 // time block. The callback sees the observations in the generated order.
 my repeat_indices(seed: int, repetitions: int, choose, f: list float -> float, xs: list float) =
     validate seed repetitions
-    my step (s,a) _ =
+    my step s _ =
         my (state,ids) = choose s
-        (state,a+[f: gather ids xs])
-    my (s,values) = (0..<repetitions).fold (seed,[]) step
-    {seed:s, values:values}
+        (state,f: gather ids xs)
+    draw_sequence seed repetitions step
 
 pub weighted_resample(seed: int, n: int, weights: list float, xs: list 'a) =
     my size = same_length weights xs
@@ -167,13 +165,11 @@ my block_range(wrap: bool, width: int, n: int) =
 
 my blocks(starts: int, width: int, n: int, seed: int) =
     my count = 1+builtin::int_div(n-1,width)
-    my step (s,ids) block =
-        my (next_seed,i) = draw s starts
-        my left = n-width*block
-        my size = if left < width: left else: width
-        my add a j = a+[builtin::int_mod(i+j,n)]
-        (next_seed,(0..<size).fold ids add)
-    (0..<count).fold (seed,[]) step
+    my batch = draw_sequence seed count: \s _ -> draw s starts
+    my choose i =
+        my b = builtin::int_div(i,width)
+        builtin::int_mod(batch.values[b]+i-b*width,n)
+    (batch.seed,(0..<n).map choose)
 
 pub block_indices(seed: int, width: int, n: int, wrap: bool) =
     validate seed n
@@ -197,13 +193,14 @@ pub permutation_swaps(seed: int, repetitions: int, f, xs: list float, ys: list f
     my n = same_length xs ys
     if n == 0: builtin::abort "stats: need a pair"
     my generate s =
-        my step (state,a,b) i =
-            my (next_seed,bit) = draw state 2
-            if bit == 0: (next_seed,a+[xs[i]],b+[ys[i]])
-            else: (next_seed,a+[ys[i]],b+[xs[i]])
-        my (state,x,y) = (0..<n).fold (s,[],[]) step
-        (state,f x y)
+        my batch = draw_sequence s n: \state _ -> draw state 2
+        (batch.seed,swap_columns f xs ys batch.values)
     monte_carlo seed repetitions (f xs ys) generate
+
+my swap_columns f xs ys bits =
+    my select a b =
+        (0..<builtin::length bits).map: \i -> if bits[i] == 0: a[i] else: b[i]
+    f (select xs ys) (select ys xs)
 
 // Count all allocations, including the observed allocation and all
 // repetitions due to ties. Report both two-sided conventions.
@@ -234,12 +231,9 @@ pub exact_swaps(limit: int, f, xs: list float, ys: list float) =
     my total = (0..<n).fold 1 (\k _ -> check_limit limit (2*k))
     my observed = f xs ys
     my step counts mask =
-        my swap (bits,a,b) i =
-            my rest = builtin::int_div(bits,2)
-            if builtin::int_mod(bits,2) == 0: (rest,a+[xs[i]],b+[ys[i]])
-            else: (rest,a+[ys[i]],b+[xs[i]])
-        my (_,a,b) = (0..<n).fold (mask,[],[]) swap
-        tally observed (f a b) counts
+        my bits = draw_sequence mask n: \k _ ->
+            (builtin::int_div(k,2),builtin::int_mod(k,2))
+        tally observed (swap_columns f xs ys bits.values) counts
     exact_result observed total: (0..<total).fold (0,0,0) step
 
 // Enumerate subsets in lexicographic order. The statistic should be
@@ -256,10 +250,16 @@ pub exact_permutation(limit: int, f, xs: list float, ys: list float) =
     my $selected = [..(0..<m)]
     my $counts = (0,0,0)
     for iteration in 0..<total:
-        my select_pair (pos,a,b) i =
-            if pos < m and $selected[pos] == i: (pos+1,a+[pool[i]],b)
-            else: (pos,a,b+[pool[i]])
-        my (_,a,b) = (0..<(m+n)).fold (0,[],[]) select_pair
+        // The selected positions are sorted. Walk the complementary
+        // positions once and retain the original order in both groups.
+        my a = $selected.map: \i -> pool[i]
+        my $pos = 0
+        my keep rest i =
+            if $pos < m and $selected[$pos] == i:
+                &pos += 1
+                rest
+            else: rest+[pool[i]]
+        my b = (0..<(m+n)).fold [] keep
         &counts = tally observed (f a b) $counts
         if iteration+1 == total: last
         for j in 0..<m:

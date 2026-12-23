@@ -3,13 +3,23 @@
 use std::stats::numeric::*
 use std::stats::*
 
+// BiocSeries.emit_order. Keep the state between draws, leaving the
+// result to map in its defined left-to-right traversal order.
+our draw_sequence (seed:int) (n:int) generate =
+    my $state = seed
+    my step i =
+        my (s,value) = generate $state i
+        &state = s
+        value
+    my values = (0..<n).map step
+    {seed:$state, values:values}
+
 pub runif(seed: int, n: int) =
     validate seed n
-    my step (state,values) _ =
+    my step state _ =
         my s = advance state
-        (s,values+[unit_value s])
-    my (s,values) = (0..<n).fold (seed,[]) step
-    {seed:s, values:values}
+        (s,unit_value s)
+    draw_sequence seed n step
 
 our validate(seed: int, n: int) =
     if seed < 1 or seed > 2147483646: builtin::abort "stats: seed outside 1..2147483646"
@@ -22,9 +32,9 @@ my unit_value(s: int) = 1.0*s/2147483647
 // odd-sized batch uses exactly the same stream as one large request.
 pub rnorm(seed: int, n: int) =
     validate seed n
-    my $s = seed
-    my $out: list float = []
-    for _ in 0..<n:
+    my step state _ =
+        my $s = state
+        my $value = 0.0
         for j in 0..<1000:
             &s = advance $s
             my x = 2.0*unit_value($s)-1.0
@@ -33,10 +43,11 @@ pub rnorm(seed: int, n: int) =
             my r = x*x+y*y
             if r < 1.0 and r > 0.0:
                 my scale = root: -2.0*ln(r)/r
-                &out = $out+[x*scale]
+                &value = x*scale
                 last
             if j == 999: builtin::abort "stats: polar sampler exhausted"
-    {seed:$s, values:$out}
+        ($s,$value)
+    draw_sequence seed n step
 
 // Rejection avoids modulo bias when n does not divide the state count.
 our draw(seed: int, n: int) =
@@ -52,11 +63,10 @@ our draw(seed: int, n: int) =
 pub resample(seed: int, n: int, xs: list float) =
     validate seed n
     my size = builtin::length xs
-    my step (state,values) _ =
+    my step state _ =
         my (s,i) = draw state size
-        (s,values+[xs[i]])
-    my (s,values) = (0..<n).fold (seed,[]) step
-    {seed:s, values:values}
+        (s,xs[i])
+    draw_sequence seed n step
 
 // Draw by inverse CDF. The result type follows the chosen quantile
 // function, e.g. float for qgamma and int for qbinom.
@@ -69,14 +79,12 @@ pub sample_indices(seed: int, n: int, size: int) =
     validate seed n
     if n > size: builtin::abort "stats: sample larger than population"
     my $pool = [..(0..<size)]
-    my $state = seed
-    my $out: list int = []
-    for i in 0..<n:
-        my (s,j) = draw $state: size-i
-        &out = $out+[$pool[j]]
+    my step state i =
+        my (s,j) = draw state: size-i
+        my selected = $pool[j]
         &pool[j] = $pool[size-i-1]
-        &state = s
-    {seed:$state, values:$out}
+        (s,selected)
+    draw_sequence seed n step
 
 pub sample(seed: int, n: int, xs: list float) =
     my s = sample_indices seed n: builtin::length xs
@@ -95,11 +103,10 @@ pub bootstrap(seed: int, repetitions: int, f: list float -> float, xs: list floa
     validate seed repetitions
     my n = builtin::length xs
     if n == 0: builtin::abort "stats: empty sample"
-    my step (s,a) _ =
+    my step s _ =
         my batch = resample s n xs
-        (batch.seed,a+[f batch.values])
-    my (s,estimates) = (0..<repetitions).fold (seed,[]) step
-    {seed:s, values:estimates}
+        (batch.seed,f batch.values)
+    draw_sequence seed repetitions step
 
 pub percentile_interval(level: float, estimates: list float) =
     if not (level > 0.0 and level < 1.0): builtin::abort "stats: need 0 < confidence level < 1"
@@ -123,14 +130,10 @@ pub bootstrap_pairs(seed: int, repetitions: int, f,
     validate seed repetitions
     my n = same_length xs ys
     if n == 0: builtin::abort "stats: empty sample"
-    my step (s,a) _ =
-        my pair (state,x,y) _ =
-            my (next_seed,i) = draw state n
-            (next_seed,x+[xs[i]],y+[ys[i]])
-        my (state,x,y) = (0..<n).fold (s,[],[]) pair
-        (state,a+[f x y])
-    my (s,estimates) = (0..<repetitions).fold (seed,[]) step
-    {seed:s, values:estimates}
+    my step s _ =
+        my ids = draw_sequence s n: \state _ -> draw state n
+        (ids.seed,f (gather ids.values xs) (gather ids.values ys))
+    draw_sequence seed repetitions step
 
 pub basic_interval(level: float, estimate: float, estimates: list float) =
     if not finite estimate: builtin::abort "stats: invalid estimate"
