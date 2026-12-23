@@ -73,6 +73,9 @@ impl Guarded {
             let v = input.path.read(p, up, &borrowed[..i])?;
             match input.kind {
                 Kind::Callable(id) if v.function() == Some(id) => (),
+                Kind::Prefix(n) if matches!(v, V::Partial(part) if part.args.len() == n as usize) => {
+                    ()
+                }
                 Kind::Product if matches!(v, V::Record(..) | V::Struct(..)) => (),
                 Kind::Value(dst) => values[dst as usize] = Word::number(v)?,
                 _ => return None,

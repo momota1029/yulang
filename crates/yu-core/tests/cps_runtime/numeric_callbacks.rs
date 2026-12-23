@@ -111,6 +111,61 @@ say: apply double"#,
 }
 
 #[test]
+fn a_prefix_built_by_the_caller_reloads_each_saved_argument() {
+    let t = check(
+        r#"my total f = (0..<64).fold 0: \s i -> s+f i
+my plus n x = x+n
+my times n x = x*n
+say: total (plus 3)
+say: total (times 7)
+say: total (plus 5)"#,
+        "2208\n14112\n2336\n",
+    );
+    assert_eq!(t.reduced, 192);
+    assert!(t.callback_plans > 128);
+}
+
+#[test]
+fn a_callback_can_alternate_between_one_and_three_saved_arguments() {
+    let t = check(
+        r#"my total f = (0..<40).fold 0: \s i -> s + f i
+my eval a b c x = a*b+c-x
+my plus a b = a+b
+say: total (eval 3 4 5)
+say: total (plus 7)
+say: total (eval 7 3 8)"#,
+        "-100\n1060\n380\n",
+    );
+    assert!(t.callback_plans > 80);
+}
+
+#[test]
+fn a_recursive_replacement_still_charges_depth_after_warmup() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let source = r#"my total f = (0..<32).fold 0: \s i -> s+f i
+my inc i = i+1
+my down i = if i==0: 0 else: down (i-1)
+say: total inc
+say: total down"#;
+    let (script, p) = Prelude::standard()
+        .unwrap()
+        .compile_cps_at(source.into(), None)
+        .unwrap();
+    let mut old = Vec::new();
+    let mut fast = Vec::new();
+    assert!(matches!(
+        script.run_with_host(&mut old, 8, Host::Preview),
+        Err(RunError::Timeout)
+    ));
+    assert!(matches!(p.run_to(&mut fast, 8), Err(RunError::Timeout)));
+    assert_eq!(old, b"528\n");
+    assert_eq!(fast, old);
+    let (full, t) = p.observe(64).unwrap();
+    assert_eq!(full, b"528\n0\n");
+    assert!(t.callback_plans > 0);
+}
+
+#[test]
 fn an_effectful_replacement_uses_the_original_calling_convention() {
     let t = check(
         r#"my total f = (0..<32).fold 0: \s i -> s + f i

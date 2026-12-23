@@ -6,6 +6,39 @@ use inputs::{Input, Kind, Path};
 
 impl Builder<'_> {
     pub(super) fn input(&mut self, path: Path) -> Option<Name> {
+        let i = self.bind(path)?;
+        Some(match self.inputs[i as usize].kind {
+            Kind::Value(pos) => Name::Value(pos),
+            Kind::Prefix(n) => self.prefix(i, n)?,
+            _ => Name::Borrowed(i),
+        })
+    }
+
+    // Like Body::prefix, import the saved *values* in argument order.
+    // The same partial application can be recreated with new operands.
+    fn prefix(&mut self, owner: u8, n: u8) -> Option<Name> {
+        let callee = Name::Borrowed(self.bind(Path::Callee(owner))?);
+        let id = self.target(callee)?;
+        if n as usize >= self.p.functions[id as usize].arity {
+            return None;
+        }
+        let mut values = [Name::Empty; 4];
+        values[0] = callee;
+        for j in 0..n {
+            let i = self.bind(Path::Argument(owner, j))?;
+            let Kind::Value(pos) = self.inputs[i as usize].kind else {
+                return None;
+            };
+            values[1 + j as usize] = Name::Value(pos);
+        }
+        let first = self.save(&values[..=n as usize])?;
+        Some(Name::Partial(Args {
+            first,
+            count: n.into(),
+        }))
+    }
+
+    fn bind(&mut self, path: Path) -> Option<u8> {
         let slot = if let Some(i) = self.inputs.iter().position(|x| x.path == path) {
             i
         } else {
@@ -18,16 +51,14 @@ impl Builder<'_> {
                 V::Float(_) | V::Small(_) | V::Bit(_) => Kind::Value(self.slot()?),
                 V::Struct(..) | V::Record(..) => Kind::Product,
                 V::Function(id) | V::Closure(id, _) => Kind::Callable(*id),
+                V::Partial(part) => Kind::Prefix(u8::try_from(part.args.len()).ok()?),
                 _ => return None,
             };
             self.inputs.push(Input { path, kind });
             self.borrowed.push(value);
             i
         };
-        Some(match self.inputs[slot].kind {
-            Kind::Value(pos) => Name::Value(pos),
-            _ => Name::Borrowed(slot as u8),
-        })
+        Some(slot as u8)
     }
 
     pub(super) fn environment(&mut self, id: u32, values: &[Name]) -> Option<Name> {

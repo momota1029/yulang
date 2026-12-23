@@ -9,12 +9,15 @@ pub(in super::super) enum Path {
     Up(u32),
     Captured(u8, u32),
     Field(u8, u32),
+    Callee(u8),
+    Argument(u8, u8),
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(in super::super) enum Kind {
     Value(u8),
     Callable(u32),
+    Prefix(u8),
     Product,
 }
 
@@ -35,6 +38,18 @@ impl Path {
     ) -> Option<&'a V> {
         let value = match self {
             Self::Up(i) => up.get(i as usize)?,
+            Self::Callee(parent) => {
+                let V::Partial(part) = earlier[parent as usize] else {
+                    return None;
+                };
+                &part.callee
+            }
+            Self::Argument(parent, i) => {
+                let V::Partial(part) = earlier[parent as usize] else {
+                    return None;
+                };
+                part.args.get(i as usize)?
+            }
             Self::Captured(parent, i) => {
                 let V::Closure(_, f) = earlier[parent as usize] else {
                     return None;
