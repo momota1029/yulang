@@ -145,30 +145,31 @@ pub(in super::super) fn map(
     values: impl ExactSizeIterator<Item = (i64, i64)>,
     out: &mut Vec<i64>,
 ) {
+    use Arithmetic::*;
+    match op {
+        Add => append(values.map(|(x, y)| real_word(Add, x, y)), out),
+        Sub => append(values.map(|(x, y)| real_word(Sub, x, y)), out),
+        Mul => append(values.map(|(x, y)| real_word(Mul, x, y)), out),
+        Div => append(values.map(|(x, y)| real_word(Div, x, y)), out),
+        _ => unreachable!("a comparison returns a bit"),
+    }
+}
+
+// Select the vector width at the point where independent results are
+// written. The producer supplies the original arithmetic and rounding.
+pub(in super::super) fn append(values: impl ExactSizeIterator<Item = i64>, out: &mut Vec<i64>) {
     #[cfg(target_arch = "x86_64")]
     if values.len() >= WIDTH && std::is_x86_feature_detected!("avx2") {
         // SAFETY: this CPU supports every instruction emitted in wide.
-        return unsafe { wide(op, values, out) };
+        return unsafe { wide(values, out) };
     }
-    extend(op, values, out)
+    out.extend(values)
 }
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-fn wide(op: Arithmetic, values: impl Iterator<Item = (i64, i64)>, out: &mut Vec<i64>) {
-    extend(op, values, out)
-}
-
-#[inline(always)]
-fn extend(op: Arithmetic, values: impl Iterator<Item = (i64, i64)>, out: &mut Vec<i64>) {
-    use Arithmetic::*;
-    match op {
-        Add => out.extend(values.map(|(x, y)| real_word(Add, x, y))),
-        Sub => out.extend(values.map(|(x, y)| real_word(Sub, x, y))),
-        Mul => out.extend(values.map(|(x, y)| real_word(Mul, x, y))),
-        Div => out.extend(values.map(|(x, y)| real_word(Div, x, y))),
-        _ => unreachable!("a comparison returns a bit"),
-    }
+fn wide(values: impl Iterator<Item = i64>, out: &mut Vec<i64>) {
+    out.extend(values)
 }
 
 #[cfg(test)]

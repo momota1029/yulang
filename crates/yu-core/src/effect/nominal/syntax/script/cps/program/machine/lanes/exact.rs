@@ -274,7 +274,8 @@ impl Series {
             if b == 0.0 {
                 out.resize(end as usize, a.to_bits() as i64);
             } else {
-                out.extend((from..end).map(|i| (a + b * f64::from(i)).to_bits() as i64));
+                let words = (from..end).map(move |i| (a + b * f64::from(i)).to_bits() as i64);
+                portable::append(words, out);
             }
         }
         Some(())
