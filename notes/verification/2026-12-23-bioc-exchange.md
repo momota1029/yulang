@@ -144,3 +144,15 @@ python3 -B tools/script-time/pipeline.py "$old" "$new" \
 256 件で 32,640 要素になる。上限はこれを検出し、少量の連結や座標の併合は許す。
 整列、列位置、行と値の格納方法をさらに変更した後の速度は再計測していない。
 上の時間測定は `0f5cc3cf6c` 時点の直接格納経路についてのもの。
+
+## 読込み中の座標選択
+
+`read_mtx_subset` と `parse_matrix_market_subset` は、指定された各軸の位置を
+最初の出現位置へ写す。行・列とも選択に入る座標だけを保持し、同位置の値を入力順に
+集計してから、選択で繰り返された位置を複製する。既存の整数比較、任意値、配列、畳み込みで表す。
+[BiocExchange.selected_cell](../../lean/Yulang/BiocExchange.lean) は、入力位置が対象の
+代表位置に写ることとその位置が対象であることが同値、という仮定の下で、
+射影後の代表位置に来る値の列が元の当該位置の値の列と一致することを示す。
+安定整列や二分探索の実装、対象外の座標の和は主張に含まない。
+`lake build --wfail Yulang.BiocExchange`、`lake env lean --trust=0` に成功し、
+公理の依存は `propext` と `Quot.sound`。
