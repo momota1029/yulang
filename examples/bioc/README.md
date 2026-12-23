@@ -311,6 +311,10 @@ say: profile.window_runs(2,5).decode_runs
 
 ## 照合範囲
 
+[HDF5 の直接入出力と処理系の検査](../../notes/verification/2026-12-24-native-hdf5.md)には、
+HDF5 からの PCA と R・NumPy との照合、ブロックのコピーにかかった時間、
+`fold` の初期値と `Display` の検査を記した。
+
 [欠損のある表から近傍探索までの検査](../../notes/verification/2026-12-24-bioc-observed.md)に、
 R・Python との照合、k-d 木と全探索の速度、HDF5 の変換、処理系ごとの結果をまとめた。
 [一連の実行例](files.md#欠損のある地点を主成分得点で照合する)では、列の順序が違う
