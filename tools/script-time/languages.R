@@ -42,6 +42,8 @@ both <- function(dense) {
 run <- function(case) {
     switch(case,
         scalar = scalar(),
+        average = mean(vapply(0:199999, function(x) 0.25*x-1024, numeric(1))),
+        average_vec = mean(0.25*(0:199999)-1024),
         higher = vapply(callbacks(affine), total, numeric(1)),
         mapped = vapply(callbacks(affine), mapped, numeric(3)),
         higher_vec = vapply(callbacks(vector_affine), total_vec, numeric(1)),
@@ -51,6 +53,11 @@ run <- function(case) {
         stop("unknown case"))
 }
 
+args <- commandArgs(trailingOnly=TRUE)
+if (length(args) == 1L) {
+    cat(sprintf("%.17g", run(args[[1]])), "\n")
+    quit(save="no")
+}
 input <- file("stdin", "r")
 cat("ready", as.character(getRversion()), "\n")
 flush(stdout())
