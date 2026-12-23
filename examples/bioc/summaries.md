@@ -42,6 +42,7 @@ say: m.row_all 2.0
 
 | 行ごと | 列ごと | 返す値 |
 | --- | --- | --- |
+| `row_weighted_means ws` | `col_weighted_means ws` | 重み付き平均。積和を整数で計算して `W` で割る |
 | `row_weighted_vars ws` | `col_weighted_vars ws` | 相対重みで補正した分散。分母は `W − Σwᵢ²/W` |
 | `row_weighted_sds ws` | `col_weighted_sds ws` | 同じ補正の標準偏差 |
 | `row_weighted_pvars ws` | `col_weighted_pvars ws` | 分母を `W` とする母分散 |
@@ -60,6 +61,8 @@ say: m.row_all 2.0
 補正を伴う相対重みの分散と標準偏差は正の重みが 2 個以上、
 反復回数による分散と標準偏差は総和が 2 以上必要。母分散、母標準偏差、中央値と MAD は
 総和が正なら計算できる。重みが 0 の位置でも入力値は有限なものを使う。
+平均は重みを先に 1 に正規化すると、丸めによって表の格納形式ごとに差が出ることがある。
+ここでの行列の平均は共通の単位で積と和を計算し、最後の比を浮動小数点数で返す。
 [ベクトルの関数と分母の説明](../stats/covariance.md#重み付き中央値と-mad)も参照。
 
 `row_collapse ids` は各行で読む **列位置** を行数だけ渡す。
@@ -76,6 +79,7 @@ say: m.row_all 2.0
 
 | 行ごと | 列ごと |
 | --- | --- |
+| `sparse_row_weighted_means` | `sparse_col_weighted_means` |
 | `sparse_row_weighted_vars` | `sparse_col_weighted_vars` |
 | `sparse_row_weighted_sds` | `sparse_col_weighted_sds` |
 | `sparse_row_weighted_pvars` | `sparse_col_weighted_pvars` |

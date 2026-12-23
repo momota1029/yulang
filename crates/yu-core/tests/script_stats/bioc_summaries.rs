@@ -162,6 +162,16 @@ my d = delayed_rows xs
 my m = sparsify xs
 "#;
     for (expr, reason) in [
+        ("xs.row_weighted_means [1]", "unequal column lengths"),
+        ("d.col_weighted_means [0,0]", "finite positive parameter"),
+        (
+            "(delayed 2 0 (\\i j -> 0.0)).row_weighted_means []",
+            "empty sample",
+        ),
+        (
+            "(delayed_rows [[0.0/0.0,1.0]]).row_weighted_means [0,1]",
+            "nonfinite",
+        ),
         ("d.row_weighted_vars [1.0,0.0]", "two positive"),
         ("m.col_frequency_sds [0,1]", "two observations"),
         ("xs.row_weighted_mads [0,0]", "positive weight"),
@@ -188,4 +198,38 @@ my m = sparsify xs
             "{expr}: {result:?}"
         );
     }
+}
+
+#[test]
+fn weighted_means_round_after_the_sum_for_every_storage_and_axis() {
+    let src = r#"use std::bioc::missing::*
+my w = [1.0,2.0]
+my x = [[1.0,-5.0],[7.0,1.0]]
+my d = delayed_rows x
+my m = sparsify x
+x.row_weighted_means w
+d.row_weighted_means w
+m.row_weighted_means w
+(x.with_missing [] []).row_observed_weighted_means w
+x.col_weighted_means w
+d.col_weighted_means w
+m.col_weighted_means w
+(m.with_missing [] []).col_observed_weighted_means w
+(delayed 0 2 (\i j -> 0.0)).row_weighted_means [1]"#;
+    // The exact means are integers. Multiplying by rounded thirds
+    // before summing used to give -2.9999999999999996 for the first.
+    assert_eq!(
+        roots(&format!("{IMPORTS}{src}")),
+        [
+            "[-3.0, 3.0]",
+            "[-3.0, 3.0]",
+            "[-3.0, 3.0]",
+            "[-3.0, 3.0]",
+            "[5.0, -1.0]",
+            "[5.0, -1.0]",
+            "[5.0, -1.0]",
+            "[5.0, -1.0]",
+            "[]",
+        ]
+    );
 }

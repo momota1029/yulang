@@ -29,14 +29,17 @@ my int_dot(xs: list int, ys: list int) =
     my n = same_length xs ys
     (0..<n).fold 0: \a i -> a+xs[i]*ys[i]
 
-my mass(weights: list float) =
+my weight_units(weights: list float) =
     check_values weights
     for w in weights:
         if w < 0.0: builtin::abort "stats: negative weight"
     my ws = weights.map units
-    my total = int_sum ws
-    if total == 0: builtin::abort "stats: expected a positive weight"
-    {values:ws, total:total}
+    {values:ws, total:int_sum ws}
+
+my mass weights =
+    my m = weight_units weights
+    if m.total == 0: builtin::abort "stats: expected a positive weight"
+    m
 
 my frequency_mass(counts: list int) =
     for k in counts:
@@ -83,10 +86,20 @@ my mean_from (ws:array int) total =
     my from_indices (start: int) (stop: int) index value =
         my step a i =
             my w = ws[index i]
+            // The caller checks every observed value, even at zero weight.
+            my raw = value i
             if w == 0: a
-            else: a+w*units(value i)
+            else: a+w*units raw
         ratio ((start..<stop).fold 0 step) (total*unit)
     from_indices
+
+// Keep the former dense and delayed validation errors. Prepare the
+// same exact products as for a compressed or masked matrix.
+our reader_weighted_mean weights =
+    my m = weight_units weights
+    if builtin::length weights == 0: builtin::abort "stats: empty sample"
+    if m.total == 0: builtin::abort "stats: expected a finite positive parameter"
+    mean_from [..m.values] m.total
 
 our masked_weighted_mean weights =
     my m = mass weights

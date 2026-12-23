@@ -2,7 +2,7 @@
 // operations compose readers. Only the requested blocks are evaluated.
 use std::bioc::{*, positions, check_index}
 use std::bioc::matrix::{*, endpoints, scaled_mad, equal_count, log_sum_exp,
-    has_value, all_values, order_stat, picks, indexed_axis, scale_mads}
+    has_value, all_values, order_stat, picks, indexed_axis, axis_means, scale_mads}
 use std::stats::weights::{*, indexed_weighted_spread, indexed_frequency_spread,
     indexed_weighted_median, indexed_frequency_median}
 use std::stats::*
@@ -71,8 +71,8 @@ pub struct delayed_matrix {rows:int, cols:int, read:int -> int -> float} with:
         if m.rows == 0: []
         else if m.cols == 0: (positions m.rows).map: \_ -> []
         else: transpose: summarize_source_cols rank m
-    pub m.row_weighted_means ws = summarize_source_rows (weighted_mean ws) m
-    pub m.col_weighted_means ws = summarize_source_cols (weighted_mean ws) m
+    pub m.row_weighted_means ws = axis_means true m.rows m.cols (read_cell m) ws
+    pub m.col_weighted_means ws = axis_means false m.rows m.cols (read_cell m) ws
     pub m.row_weighted_vars ws = delayed_axis true (indexed_weighted_spread true false) ws m
     pub m.col_weighted_vars ws = delayed_axis false (indexed_weighted_spread true false) ws m
     pub m.row_weighted_sds ws = delayed_axis true (indexed_weighted_spread true true) ws m

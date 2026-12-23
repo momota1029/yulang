@@ -3,7 +3,7 @@
 // follow exactly the same rules as the scalar statistics library.
 use std::stats::*
 use std::stats::numeric::*
-use std::stats::weights::{*, indexed_weighted_spread, indexed_frequency_spread,
+use std::stats::weights::{*, reader_weighted_mean, indexed_weighted_spread, indexed_frequency_spread,
     indexed_weighted_median, indexed_frequency_median}
 use std::stats::multivariate::{*, matrix_dimensions}
 
@@ -37,8 +37,6 @@ pub row_quantiles ps values = summarize_rows (quantiles ps) values
 pub col_quantiles ps values = summarize_cols (quantiles ps) values
 pub row_ranks values = summarize_rows rank values
 pub col_ranks values = transpose: summarize_cols rank values
-pub row_weighted_means ws values = summarize_rows (weighted_mean ws) values
-pub col_weighted_means ws values = summarize_cols (weighted_mean ws) values
 pub row_counts x values = summarize_rows (equal_count x) values
 pub col_counts x values = summarize_cols (equal_count x) values
 pub row_log_sum_exps values = summarize_rows log_sum_exp values
@@ -46,15 +44,33 @@ pub col_log_sum_exps values = summarize_cols log_sum_exp values
 
 // One weight table per reduction. Column summaries read their axis
 // directly, without a transposed matrix.
+my reduce_axes by_row width count read reduce =
+    (0..<count).map: \i ->
+        reduce 0 width (\j -> j): \j -> if by_row: read i j else: read j i
+
 our indexed_axis by_row n p read prepare weights =
     my width = if by_row: p else: n
     my count = if by_row: n else: p
     if not (builtin::length weights == width): builtin::abort "bioc: incompatible weight length"
     if count == 0: []
+    else: reduce_axes by_row width count read (prepare weights)
+
+// Means historically accepted an empty output without inspecting
+// the weights. Preserve that case and the column-length diagnostic.
+our axis_means by_row n p read weights =
+    my width = if by_row: p else: n
+    my count = if by_row: n else: p
+    if count == 0: []
     else:
-        my reduce = prepare weights
-        (0..<count).map: \i ->
-            reduce 0 width (\j -> j): \j -> if by_row: read i j else: read j i
+        if not (builtin::length weights == width): builtin::abort "stats: unequal column lengths"
+        reduce_axes by_row width count read (reader_weighted_mean weights)
+
+my dense_means by_row weights values =
+    my (n,p) = matrix_dimensions [..values]
+    axis_means by_row n p (\i j -> values[i][j]) weights
+
+pub row_weighted_means ws values = dense_means true ws values
+pub col_weighted_means ws values = dense_means false ws values
 
 my dense_axis by_row prepare weights values =
     my (n,p) = matrix_dimensions [..values]

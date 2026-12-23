@@ -295,6 +295,10 @@ b.row_observed_frequency_medians [0,1]"#;
         ),
         ("x.row_observed_weighted_means [1,2]", "weight length"),
         ("x.col_observed_weighted_sds [1,2]", "weight length"),
+        (
+            "((delayed_rows [[0.0/0.0,1.0]]).with_missing [] []).row_observed_weighted_means [0,1]",
+            "nonfinite",
+        ),
     ] {
         let result = execute(&format!("{setup}{call}"), &mut Vec::new());
         assert!(

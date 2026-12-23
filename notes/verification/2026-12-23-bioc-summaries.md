@@ -234,3 +234,30 @@ say: reduce [1]
 [3 件を監査](../../lean/Audit.lean)した。依存する公理は `propext` と `Quot.sound`。
 表の衝突処理、乱数から位置を決める処理や確率分布はこの主張に含めない。
 実装では検査済みの整数、配列、局所状態と既存の `draw_sequence` だけを使う。
+
+## 行列の重み付き平均を一度だけ丸める
+
+`f23d0506e0` の数値照合に平均を加えたところ、`gaps` の第 3 行で
+密行列と分数の参照値の差が 12 ULP になった。次の短い入力でも差を再現できる。
+
+```yulang
+use std::bioc::matrix::*
+use std::bioc::sparse::*
+use std::bioc::delayed::*
+use std::bioc::missing::*
+my a = [[1.0,-5.0]]
+my w = [1.0,2.0]
+say: a.row_weighted_means w
+say: (delayed_rows a).row_weighted_means w
+say: (sparsify a).row_weighted_means w
+say: (a.with_missing [] []).row_observed_weighted_means w
+```
+
+正確な値は (1 − 10) / 3 = −3。先頭 2 件で 1/3 と 2/3 を先に丸めると
+約 −2.9999999999999996 になる。後の 2 件では −3 になる。
+[StatisticsWeights.location](../../lean/Yulang/StatisticsWeights.lean) は
+重みを共通に `q` 倍、値を共通に `u` 倍してから加算した分子と元の平均の関係を表す。
+[BiocSummaries.one_pass](../../lean/Yulang/BiocSummaries.lean) の第 1 成分と
+`stored_moments` に従い、行列では圧縮列で既に使っていた整数の積和を共有し、最後に比を求める。
+観測済みの位置は重みが 0 でも有限性を検査する。欠損位置は読まない。
+整数から binary64 への丸めはこれらの Lean の命題には含まない。
