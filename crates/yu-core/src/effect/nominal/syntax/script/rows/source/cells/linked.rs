@@ -53,38 +53,40 @@ impl Driver<'_> {
     fn cell_region(&self, at: At<'_>, head: &Node, limit: usize, end: &mut usize) -> Option<Plans> {
         let mut roots = rustc_hash::FxHashSet::default();
         roots.insert(head.clone());
-        let (mut g, _) = self.probe(&Env::at(Some(at.position)), |s, mut now| {
-            s.g.linked_cells = Some(Box::default());
-            let mut env = HashMap::new();
-            let empty = s.g.empty_literal();
-            s.g.bind_value(empty);
-            s.reference_binding(&mut env, head, empty, &mut now)?;
-            for (i, item) in at.scope_tail().take_while(|(i, _)| *i < limit) {
-                s.position = Some(i);
-                match item.kind() {
-                    // Function headers are already in the linked scope.
-                    K::BindingStatement if modules::function(item) => (),
-                    K::BindingStatement => {
-                        let before = s.g.reference_centers.len();
-                        s.local_value(&mut env, item, &mut now)?;
-                        if s.g.reference_centers.len() > before {
-                            roots.insert(item.first_child()?.first_child()?.first_child()?);
+        let (mut g, _) = at.link.without_test_reads(|| {
+            self.probe(&Env::at(Some(at.position)), |s, mut now| {
+                s.g.linked_cells = Some(Box::default());
+                let mut env = HashMap::new();
+                let empty = s.g.empty_literal();
+                s.g.bind_value(empty);
+                s.reference_binding(&mut env, head, empty, &mut now)?;
+                for (i, item) in at.scope_tail().take_while(|(i, _)| *i < limit) {
+                    s.position = Some(i);
+                    match item.kind() {
+                        // Function headers are already in the linked scope.
+                        K::BindingStatement if modules::function(item) => (),
+                        K::BindingStatement => {
+                            let before = s.g.reference_centers.len();
+                            s.local_value(&mut env, item, &mut now)?;
+                            if s.g.reference_centers.len() > before {
+                                roots.insert(item.first_child()?.first_child()?.first_child()?);
+                            }
                         }
+                        K::OperatorChain | K::ForStatement | K::PostfixIfExpression => {
+                            s.scoped(&env).ordered(now, |s, r| s.expr(item, r))?;
+                        }
+                        _ => break,
                     }
-                    K::OperatorChain | K::ForStatement | K::PostfixIfExpression => {
-                        s.scoped(&env).ordered(now, |s, r| s.expr(item, r))?;
+                    if s.schedule.waiting
+                        || s.schedule.missing.is_some()
+                        || s.schedule.invalid.is_some()
+                    {
+                        return None;
                     }
-                    _ => break,
+                    *end = i + 1;
                 }
-                if s.schedule.waiting
-                    || s.schedule.missing.is_some()
-                    || s.schedule.invalid.is_some()
-                {
-                    return None;
-                }
-                *end = i + 1;
-            }
-            Some(empty)
+                Some(empty)
+            })
         })?;
         if g.selection_error.is_some() {
             return None;

@@ -81,6 +81,7 @@ mod weak;
 mod word_tests;
 
 enum Inspection<'a> {
+    CellLayouts(&'a std::cell::RefCell<references::Layouts>),
     Cps(cps::Target<'a>),
     Public(&'a mut Types),
     Editor(
@@ -573,8 +574,8 @@ impl Prelude {
             None => (None, None, None, None),
         };
         let super::surface::Surface {
-            root,
-            sites,
+            ref root,
+            ref sites,
             handlers,
             flow,
             args,
@@ -587,6 +588,7 @@ impl Prelude {
             math,
             math_type,
         } = surface;
+        let root = root.clone();
         let (aliases, record_sources) = match link {
             Some(link) => (link.type_aliases.clone(), link.alias_records.clone()),
             None => super::aliases::Aliases::collect_script(&root)?,
@@ -601,7 +603,12 @@ impl Prelude {
                         && super::declarations::glob(&item).as_deref() == Ok(path)
                 })
         };
+        let demand = self.cell_layout_query(&surface, link, entry, test);
         let mut d = self.script_driver(imports)?;
+        d.cell_planning = Some(match report.as_ref() {
+            Some(Inspection::CellLayouts(found)) => references::Planning::Collect(found),
+            _ => references::Planning::Apply(&demand),
+        });
         d.interfaces = text::Lookup::new(self);
         if let Some(Inspection::Cps(target) | Inspection::Editor(_, _, Some(target))) =
             report.as_ref()
@@ -1171,6 +1178,7 @@ impl Prelude {
         d.stored.finish(&root, &public, &d.attached)?;
         let mut captured = None;
         let report = match report {
+            Some(Inspection::CellLayouts(_)) => return Ok(None),
             Some(Inspection::Completion(_)) => None,
             Some(Inspection::Editor(index, members, target)) => {
                 if let Some(index) = index {
@@ -1433,6 +1441,7 @@ struct Driver<'a> {
     depth: usize,
     region: Rc<()>,
     next_cell: usize,
+    cell_planning: Option<references::Planning<'a>>,
     weak: weak::Groups,
     stored: rows::Store,
     effects: effects::Effects,

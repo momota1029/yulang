@@ -40,6 +40,7 @@ impl Prelude {
             depth: 0,
             region: Rc::new(()),
             next_cell: 0,
+            cell_planning: None,
             weak: Default::default(),
             stored: Default::default(),
             effects: Default::default(),

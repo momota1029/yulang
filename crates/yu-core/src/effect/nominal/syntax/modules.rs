@@ -150,6 +150,7 @@ enum StructureAnnotation {
 }
 
 struct TestReads {
+    active: std::cell::Cell<bool>,
     positions: HashMap<String, usize>,
     edges: std::cell::RefCell<Vec<Vec<usize>>>,
 }
@@ -832,11 +833,24 @@ impl Link {
     // qualified access or an alias may refer to a shadowed declaration.
     pub fn trace_tests(&mut self) {
         self.test_reads = Some(Box::new(TestReads {
+            active: std::cell::Cell::new(true),
             positions: (0..self.items.len())
                 .map(|i| (self.at(i).key(), i))
                 .collect(),
             edges: std::cell::RefCell::new(vec![Vec::new(); self.items.len()]),
         }));
+    }
+
+    // A private shape query can look up additional names. Only the
+    // actual check contributes dependencies to the test runner.
+    pub fn without_test_reads<T>(&self, f: impl FnOnce() -> T) -> T {
+        let Some(reads) = &self.test_reads else {
+            return f();
+        };
+        let prior = reads.active.replace(false);
+        let result = f();
+        reads.active.set(prior);
+        result
     }
 
     pub fn test_edges(&self) -> Vec<Vec<usize>> {
@@ -1158,6 +1172,7 @@ impl<'a> At<'a> {
 
     fn resolved<S: AsRef<str>>(self, key: S) -> S {
         if let Some(reads) = &self.link.test_reads
+            && reads.active.get()
             && let Some(&id) = reads.positions.get(key.as_ref())
         {
             reads.edges.borrow_mut()[self.position].push(id);

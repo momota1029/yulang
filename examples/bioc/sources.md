@@ -39,6 +39,24 @@ say: b.row_ranks
 `map_row_blocks`、`fold_row_blocks` とも、分割する軸の長さが 0 ならコールバックは呼ばない。
 `size` は正の整数を指定する。
 
+空のリストから始めるときも、集計関数が返す要素の形が一つに決まれば、初期値の型注釈を省ける。
+次の例では、開始位置と列和の組を保存する。最後のブロックに残った 1 列も同じ関数で扱える。
+
+```yulang
+use std::bioc::delayed::*
+use std::bioc::matrix::*
+struct summary {start:int, totals:list float}
+my a = delayed 3 5: \i j -> 1.0*(i*10+j)
+my collect xs i rows = xs+[summary {start:i,totals:rows.col_sums}]
+my $parts = []
+&parts = a.fold_col_blocks 2 $parts collect
+say: $parts.map (\x -> (x.start,x.totals))
+```
+
+```text
+[(0, [30.0, 33.0]), (2, [36.0, 39.0]), (4, [42.0])]
+```
+
 ## 二つの行列を組み合わせる
 
 `delayed_zip f a b` または `a.delayed_zip f b` は同じ形の行列から同じ位置を読み、

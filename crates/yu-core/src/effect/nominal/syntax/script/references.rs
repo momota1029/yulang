@@ -3,6 +3,8 @@
 //! The selected identity is a scalar VM value, fixed before any update.
 use super::*;
 use std::{collections::BTreeMap, rc::Weak};
+mod columns;
+pub(super) use columns::{Layouts, Planning};
 
 /// Runtime representation promised at a checked reference boundary.
 #[derive(Clone, PartialEq, Eq)]
@@ -110,6 +112,7 @@ impl Reference {
 struct Location {
     owner: Weak<()>,
     slots: Data,
+    pending: Option<Box<columns::Pending>>,
     initializer: Node,
     annotation: Option<Node>,
     // A written numeric center is a representation promise, unlike the
@@ -444,14 +447,8 @@ impl Driver<'_> {
         };
         // Allocate the solved row width before the first read, even
         // when no iteration executes. A computed list keeps its slots.
-        let slots = if let Data::Sequence(i) = value
-            && self.general_empty(*i)
-            && let Some(shape) = self
-                .decisions
-                .column_plans
-                .get(site)
-                .and_then(rows::ColumnPlan::item)
-        {
+        let (shape, pending) = self.cell_columns(site, value, annotation);
+        let slots = if let Some(shape) = shape {
             let columns = self.empty_columns(shape);
             self.snapshot(&columns, site)?
         } else {
@@ -481,6 +478,7 @@ impl Driver<'_> {
                 id,
                 Rc::new(Location {
                     owner,
+                    pending,
                     slots,
                     numeric_center,
                     initializer: initializer.clone(),
@@ -544,10 +542,10 @@ impl Driver<'_> {
     pub(super) fn read_cell(&mut self, place: &Reference, site: &Node) -> Check<Data> {
         let mut slots = place.targets.iter();
         let (_, first) = slots.next().expect("a reference has a target");
-        let mut result = self.cell_snapshot(first.get(site)?, site)?;
+        let mut result = self.read_location(first, site)?;
         for (&key, loc) in slots {
             let branch = self.selected(place, key, site)?;
-            let value = self.cell_snapshot(loc.get(site)?, site)?;
+            let value = self.read_location(loc, site)?;
             self.patch(branch);
             result = self.merge(branch, value, result, site)?;
         }
@@ -586,6 +584,9 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<()> {
         for (&key, loc) in &place.targets {
+            if loc.pending.is_some() {
+                self.first_write(loc, &rhs, index.is_none(), site)?;
+            }
             let mut dst = loc.get(site)?;
             if let Some(i) = &index {
                 if let seq @ (Data::Sequence(_) | Data::Columns(_)) = self.list_input(dst.clone()) {
@@ -648,6 +649,10 @@ impl Location {
         self.owner
             .upgrade()
             .ok_or_else(|| error(site, Cause::UnhandledReference))?;
-        Ok(&self.slots)
+        Ok(self
+            .pending
+            .as_ref()
+            .and_then(|p| p.slots())
+            .unwrap_or(&self.slots))
     }
 }

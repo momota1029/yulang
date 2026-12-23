@@ -174,3 +174,87 @@ fn block_and_scale_errors_are_detected_before_unnecessary_reads() {
         );
     }
 }
+
+#[test]
+fn empty_cells_acquire_block_layouts_without_replaying_effects() {
+    let src = r#"use std::bioc::delayed::*
+use std::bioc::matrix::*
+struct summary {start:int, totals:list float}
+my a = delayed 3 5: \i j -> 1.0*(i*10+j)
+my $parts = []
+my &buf = &parts
+my before = $parts
+my $calls = 0
+&buf = a.fold_col_blocks 2 $buf: \out i block ->
+    &calls += 1
+    out+[summary {start:i,totals:block.col_sums}]
+($calls,builtin::length before)
+$parts.map (\x -> (x.start,x.totals))"#;
+    assert_eq!(
+        roots(src),
+        [
+            "()",
+            "(3, 0)",
+            "[(0, [30.0, 33.0]), (2, [36.0, 39.0]), (4, [42.0])]"
+        ]
+    );
+    assert_eq!(
+        roots(&src.replace("delayed 3 5", "delayed 3 0")),
+        ["()", "(0, 0)", "[]"]
+    );
+}
+
+#[test]
+fn a_local_block_accumulator_can_be_specialized_more_than_once() {
+    let src = r#"use std::bioc::delayed::*
+use std::bioc::matrix::*
+my a = delayed 2 3: \i j -> 1.0*(10*i+j)
+my build f =
+    my $parts = []
+    &parts = a.fold_col_blocks 2 $parts: \out i rows -> out+[f i rows]
+    $parts
+build (\i rows -> i)
+build (\i rows -> (i,rows.col_sums))
+build (\i rows -> [rows])
+build (\i rows -> i+10)"#;
+    assert_eq!(
+        roots(src),
+        [
+            "[0, 2]",
+            "[(0, [10.0, 12.0]), (2, [14.0])]",
+            "[[[[0.0, 1.0], [10.0, 11.0]]], [[[2.0], [12.0]]]]",
+            "[10, 12]"
+        ]
+    );
+}
+
+#[test]
+fn an_opaque_call_cannot_widen_an_earlier_annotated_read() {
+    let src = r#"use std::bioc::delayed::*
+use std::bioc::matrix::*
+struct summary {start:int, totals:list float}
+my a = delayed 3 5: \i j -> 1.0*(i*10+j)
+my collect xs i rows = xs+[summary {start:i,totals:rows.col_sums}]
+my $parts = []
+&parts = []
+&parts = a.fold_col_blocks 2 $parts collect
+$parts[0].totals"#;
+    // Exercise the checker and the VM on the default test stack.
+    let lib = super::Prelude::standard().unwrap();
+    let program = lib.compile_script(src.into()).unwrap();
+    assert_eq!(
+        program.run(&mut Vec::new(), 64).unwrap(),
+        ["()", "()", "[30.0, 33.0]"]
+    );
+    for bad in [
+        src.replace("my $parts = []", "my $parts: list int = []"),
+        src.replace(
+            "my $parts = []",
+            "my $parts = []\nmy earlier: list int = $parts",
+        ),
+        src.replace("my $parts = []", "my $parts = []\nmy old = $parts")
+            .replace("$parts[0].totals", "my wrong:list int = old"),
+    ] {
+        assert!(lib.compile_script(bad.into()).is_err());
+    }
+}

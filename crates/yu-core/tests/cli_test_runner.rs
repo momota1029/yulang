@@ -156,3 +156,22 @@ fn success_is_quiet_and_compile_errors_precede_the_summary() {
     assert!(out.stdout.is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown_name"));
 }
+
+#[test]
+fn inferring_empty_cell_storage_keeps_test_initializers_isolated() {
+    let out = cli(r#"my store x =
+    my $xs = []
+    &xs = (0..<2).fold $xs: \a i -> a+[(i,x)]
+    $xs
+my unrelated = {println "OUTSIDE"; assert false}
+mod test group:
+    my done = assert ((store [true])[0].1[0])
+"#);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, b"test result: 1 passed; 0 failed\n");
+    assert!(out.stderr.is_empty());
+}

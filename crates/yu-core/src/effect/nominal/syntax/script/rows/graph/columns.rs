@@ -15,9 +15,16 @@ pub(in super::super::super) enum ColumnPlan {
 
 impl ColumnPlan {
     pub fn item(&self) -> Option<RowShape> {
+        self.closed_item().filter(|shape| *shape != RowShape::Leaf)
+    }
+
+    // A known product can still contain a free field. Keep the entire
+    // allocation open until the field has a concrete representation.
+    pub fn closed_item(&self) -> Option<RowShape> {
         let Self::List(row) = self else { return None };
-        let shape = row.resolve(None, &|_| None, &mut false);
-        (shape != RowShape::Leaf).then_some(shape)
+        let mut open = false;
+        let shape = row.resolve(None, &|_| None, &mut open);
+        (!open).then_some(shape)
     }
 
     pub fn resolve(
@@ -238,17 +245,28 @@ impl Graph {
     }
 
     pub fn resolve_column_plans(&mut self, d: &Driver<'_>) {
-        for (node, id) in std::mem::take(&mut self.reference_centers) {
-            self.column_site(&node, id, None, None);
-        }
-        let sites = std::mem::take(&mut self.column_sites);
+        let cells = std::mem::take(&mut self.reference_centers)
+            .into_iter()
+            .map(|(node, input)| Site {
+                node,
+                input,
+                item: None,
+                bindings: None,
+            });
+        let sites = std::mem::take(&mut self.column_sites)
+            .into_iter()
+            .map(|site| (site, false))
+            .chain(cells.map(|site| (site, true)));
         let edges = std::cell::OnceCell::new();
-        for Site {
-            node: site,
-            input: id,
-            item,
-            bindings,
-        } in sites
+        for (
+            Site {
+                node: site,
+                input: id,
+                item,
+                bindings,
+            },
+            cell,
+        ) in sites
         {
             if !self.lists.contains_key(&id)
                 && !self.products.get(&id).is_some_and(|xs| product::tuple(xs))
@@ -285,7 +303,9 @@ impl Graph {
             }
             if let ColumnPlan::List(row) = &plan
                 && (matches!(**row, ColumnPlan::Open)
-                    || item.is_none() && matches!(**row, ColumnPlan::Fixed(RowShape::Leaf)))
+                    // A known scalar cell already has its layout. Do not
+                    // ask the emitter to rediscover it on its first write.
+                    || !cell && item.is_none() && matches!(**row, ColumnPlan::Fixed(RowShape::Leaf)))
             {
                 continue;
             }

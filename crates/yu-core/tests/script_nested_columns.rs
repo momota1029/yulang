@@ -601,3 +601,37 @@ my &buf = &xs
         assert!(lib.compile_script(bad.into()).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn a_partly_known_row_keeps_the_actual_type_of_the_captured_field() {
+    let src = r#"my store x =
+    my $xs = []
+    &xs = (0..<2).fold $xs: \a i -> a+[(i,x)]
+    $xs
+store 7
+store [true]
+store (2,3)
+store [[5]]"#;
+    assert_eq!(
+        run(src),
+        [
+            "[(0, 7), (1, 7)]",
+            "[(0, [true]), (1, [true])]",
+            "[(0, (2, 3)), (1, (2, 3))]",
+            "[(0, [[5]]), (1, [[5]])]"
+        ]
+    );
+}
+
+#[test]
+fn cell_names_stay_local_across_module_boundaries() {
+    let src = r#"my $xs = []
+mod a:
+    my $xs = []
+    pub seen =
+        &xs += [[2]]
+        $xs
+&xs += [(1,3)]
+(a::seen,$xs)"#;
+    assert_eq!(run(src), ["()", "([[2]], [(1, 3)])"]);
+}
