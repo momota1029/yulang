@@ -47,15 +47,33 @@ fn main() {
             // A binary built without the optional backend would also
             // produce the right numbers. Check the observed path in a
             // separate VM after the last timed sample.
-            #[cfg(verify_native)]
+            #[cfg(any(verify_native, column_counts))]
             {
                 let (bytes, report) = program.observe(65_536).unwrap();
                 assert_eq!(bytes, expected);
+                #[cfg(verify_native)]
                 assert!(
                     report.native_steps > 0 && report.native_steps <= report.grouped_steps,
                     "no native execution for {} (check --jit and its target)",
                     path.display()
                 );
+                #[cfg(column_counts)]
+                {
+                    assert!(report.native_steps + report.certified_steps <= report.grouped_steps);
+                    eprintln!(
+                        "{} {} grouped={} certified={} native={}",
+                        path.file_name().unwrap().to_string_lossy(),
+                        if cfg!(verify_native) {
+                            "jit"
+                        } else {
+                            "candidate"
+                        },
+                        report.grouped_steps,
+                        report.certified_steps,
+                        report.native_steps,
+                    );
+                }
+                #[cfg(not(column_counts))]
                 eprintln!(
                     "{} observed {} native steps of {} grouped",
                     path.file_name().unwrap().to_string_lossy(),

@@ -209,6 +209,8 @@ def main():
     parser.add_argument("--case", choices=RESULTS, action="append")
     parser.add_argument("--pairs", type=int, choices=(3, 5), default=3)
     parser.add_argument("--prepared", action="store_true", help="exclude column generation")
+    parser.add_argument("--counts", action="store_true",
+                        help="observe candidate and JIT steps separately after timing")
     args = parser.parse_args()
     os.environ.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1",
                       YULANG_CACHE="off")
@@ -224,6 +226,8 @@ def main():
                 flags = ("verify_native",) if name == "jit" else ()
                 if args.prepared:
                     flags += ("prepared_columns",)
+                if args.counts and name != "baseline":
+                    flags += ("column_counts",)
                 compare.compile_worker(lib, programs[name], "invocations.rs",
                                        externs=("mimalloc",), cfgs=flags)
         os.sched_setaffinity(0, {args.cpu})
