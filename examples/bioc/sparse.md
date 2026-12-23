@@ -148,10 +148,38 @@ say: (parse_matrix_market text).realize
 ```
 
 - CLI でファイルを扱う場合、`read_mtx path` と `write_mtx path m` が `std::text::path::path` を受ける。
-  入出力時はテキスト全体をメモリに置く。圧縮ファイルの展開は行わない。
+  `read_mtx` はテキストを分割して読み、座標をそろえてから列を圧縮する。
+  `write_mtx` はテキスト全体をメモリに置く。圧縮ファイルの展開は行わない。
 - `real`・`integer`・`pattern` を読み、値を `float` にする。`pattern` は各記録を 1 とする。
   `general`、下三角の `symmetric`、対角を除いた下三角の `skew-symmetric` を扱う。
   複素数、`hermitian`、密な `array` 形式には対応しない。
 - 座標は整数で読み、値を `float` の精度に丸める。ファイルに行・列の名前や注釈は含まれない。
   対応する注釈表は別に保存する。[R の Matrix 側](https://stat.ethz.ch/R-manual/R-devel/library/Matrix/html/externalFormats.html)
   では `writeMM`、`readMM` で交換できる。
+
+### ファイルを 1 回読んで集計する
+
+`fold_mtx path z step` は結果を `{rows,cols,records,state}` にまとめる。
+`records` は見出しで指定された記録数で、対称成分を補う前の数。`state` は初期値 `z` から
+`step 状態 座標` を順に適用した結果。`fold_matrix_market text z step` は同じ処理を文字列に使う。
+
+```yulang
+use std::bioc::sparse::*
+use std::bioc::matrix_market::*
+
+my text = "\u{25}\u{25}MatrixMarket matrix coordinate integer symmetric\n3 3 2\n2 1 5\n3 3 2\n"
+my add (count,total) (e: sparse_entry) = (count+1,total+e.value)
+my r = fold_matrix_market text (0,0.0) add
+say: (r.rows,r.cols,r.records,r.state)
+```
+
+```text
+(3, 3, 2, (3, 12.0))
+```
+
+`sparse_entry` の `row` と `col` は 0 始まり。明示的なゼロや重複を含め、記録順に値を渡す。
+対称・反対称の対角外成分は、その直後に転置位置も渡す。反対称の転置位置では符号を反転する。
+重複をまとめた後の非ゼロ数が要る場合は `(read_mtx path).nnzero` を使う。
+
+`fold_mtx` が保持する入力は読み込み中の断片と未完の行で、ほかに集計状態の領域が要る。
+途中で終了すると残りの行の検査も行われない。入力エラーより前に実行した処理の効果は残る。
