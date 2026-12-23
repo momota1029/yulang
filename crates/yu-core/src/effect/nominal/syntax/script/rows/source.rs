@@ -746,12 +746,24 @@ fn bind_parameter(
                     if annotation(ty).is_some() {
                         return None;
                     }
-                    annotate_value(d, g, id, ty, true)?;
+                    if head.kind() == K::ListPattern && d.annotation_open_list(ty).is_some() {
+                        if let Err(e) = annotate_parameter(d, g, id, ty, variables)? {
+                            return Some(Err(e));
+                        }
+                    } else if head.kind() == K::ListPattern && primitive(d, ty).is_some() {
+                        return Some(Err(super::super::mismatch(ty)));
+                    } else {
+                        annotate_value(d, g, id, ty, true)?;
+                    }
                 }
                 if *optional_record {
                     g.automatic.insert(id);
                 }
-                products::bind_parameter_head(d, g, params, &head, id, stage, defaults)?;
+                if let Err(e) =
+                    products::bind_parameter_head(d, g, params, &head, id, stage, defaults)?
+                {
+                    return Some(Err(e));
+                }
                 products::bind_aliases(g, params, aliases, id, None);
                 return Some(Ok(id));
             }

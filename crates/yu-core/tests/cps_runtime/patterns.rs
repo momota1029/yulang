@@ -314,3 +314,30 @@ fn grouped_tag_arms_bind_the_same_payload() {
         "7\n()\n42\n",
     );
 }
+
+#[test]
+fn sole_rest_parameter_binds_the_entire_list() {
+    check(
+        include_str!("../fixtures/rest-list-parameter.yu"),
+        "[]\n[1, 2]\n[3, 4]\n19\n7\n17\n42\n",
+    );
+}
+
+#[test]
+fn ignored_rest_parameter_still_rejects_a_scalar_before_cps_lowering() {
+    use yu_core::effect::nominal::syntax::script::cps::Error;
+    let lib = Prelude::standard().unwrap();
+    let src = "our f ([.._]) = 1\nsay: f 8";
+    assert!(matches!(
+        lib.compile_cps_program_at(src.into(), None),
+        Err(Error::Script(_))
+    ));
+}
+
+#[test]
+fn nested_rest_binding_preserves_the_projected_list() {
+    check(
+        include_str!("../fixtures/nested-list-bindings.yu"),
+        "([], 1)\n([2, 3], 4)\n([5, 6], 7)\n17\n42\n19\n([8, 9], [8, 9])\n",
+    );
+}

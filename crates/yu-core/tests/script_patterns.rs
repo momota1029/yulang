@@ -1088,3 +1088,57 @@ fn a_labeled_structural_case_stays_with_its_existing_checker() {
         Cause::Unsupported(_)
     ));
 }
+
+#[test]
+fn sole_rest_parameter_requires_a_list_without_a_length_test() {
+    let program = include_str!("fixtures/rest-list-parameter.yu");
+    assert_eq!(run(program).1, "[]\n[1, 2]\n[3, 4]\n19\n7\n17\n42\n");
+
+    for src in [
+        "our f ([..]) = 1\nsay: f 8",
+        "our f ([.._]) = 1\nsay: f false",
+        "my f = \\([..items]) -> items\nsay: f 4",
+        "our f ([..xs]:list int) = xs\nsay: f [false]",
+        "our f ([first,..xs]) = xs\nsay: f [1,2]",
+        "our f ([..xs,last]) = xs\nsay: f [1,2]",
+        "our f ([..xs,..ys]) = 1\nsay: f []",
+        "our f ([..nil]) = 1\nsay: f []",
+        "our f ([..true]) = 1\nsay: f []",
+        "enum color = red | blue\nuse color::*\nour f ([..red]) = 1\nsay: f []",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn sole_rest_parameter_open_annotations_match_plain_arguments() {
+    for pat in ["xs", "[..xs]"] {
+        let source = format!("our keep ({pat}:list 'a) (x:'a)=(xs,x)\nsay: keep [1,2] false");
+        assert_eq!(run(&source).1, "([1, 2], false)\n");
+        let source = format!("our keep ({pat}:list _)=xs\nsay: keep []\nsay: keep [1,2]");
+        assert_eq!(run(&source).1, "[]\n[1, 2]\n");
+    }
+}
+
+#[test]
+fn nested_rest_binding_retains_the_input_and_checks_every_projection() {
+    let program = include_str!("fixtures/nested-list-bindings.yu");
+    assert_eq!(
+        run(program).1,
+        "([], 1)\n([2, 3], 4)\n([5, 6], 7)\n17\n42\n19\n([8, 9], [8, 9])\n"
+    );
+    for src in [
+        "our f (([..], x)) = x\nsay: f (false, 7)",
+        "our f ({items: [.._]}) = 1\nsay: f {items: 8,}",
+        "our f (([x,..ys], z)) = z\nsay: f ([2],3)",
+        "our f (([..x], x)) = x\nsay: f ([2],3)",
+        "our f (([..xs]:list int, y)) = y\nsay: f ([false],7)",
+        "our f (([..xs], y)) = xs\nsay: f (1,7)",
+        "my [..xs] = 42\nsay: xs",
+        "my [x,..xs] = [1,2]\nsay: xs",
+        "our bad () = {my [x] = [1]; x}\nsay 7",
+        "our bad () = {my [.._] = 3; 1}\nsay 7",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+}

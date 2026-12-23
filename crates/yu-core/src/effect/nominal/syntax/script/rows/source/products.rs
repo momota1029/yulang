@@ -507,6 +507,9 @@ fn bind_value(
     let mut actual = actual;
     if let Some(ty) = annotation {
         let (d, _) = declaration?;
+        if head.kind() == K::ListPattern && primitive(d, &ty).is_some() {
+            return None;
+        }
         let declared = g.port();
         annotate_value(d, g, declared, &ty, false)?;
         g.note_strict_binding_view(declared, &ty);
@@ -544,6 +547,49 @@ pub(super) fn bind_aliases(
     }
 }
 
+// Unsupported layouts may fall back to body specialization. That must not hide
+// a refutable list binding in a different field of an uncalled declaration.
+// Visit only binding positions: a default expression can contain a genuine case.
+fn check_list_leaves(d: &Driver<'_>, pattern: &Node) -> Check<()> {
+    let mut todo = vec![pattern.clone()];
+    while let Some(p) = todo.pop() {
+        match p.kind() {
+            K::Pattern | K::RecordPatternField | K::RecordPatternSpreadItem => {
+                todo.extend(
+                    p.first_child()
+                        .filter(|n| p.kind() == K::Pattern || n.kind() == K::Pattern),
+                );
+            }
+            K::ParenthesizedPattern | K::RecordPattern => todo.extend(p.children()),
+            K::ListPattern => {
+                d.whole_list_binding_name(&p)?;
+                // An annotation on mere grouping still checks this list;
+                // one on a surrounding product checks the product instead.
+                let mut head = p;
+                while let Some(pattern) = head.parent().filter(|n| n.kind() == K::Pattern) {
+                    if let Some(ty) = pattern
+                        .children()
+                        .find(|n| n.kind() == K::PatternTypeAnnotation)
+                        .and_then(|ann| one(&ann, K::TypeExpression).ok())
+                        && primitive(d, &ty).is_some()
+                    {
+                        return Err(super::super::super::mismatch(&ty));
+                    }
+                    let Some(group) = pattern
+                        .parent()
+                        .filter(|n| n.kind() == K::ParenthesizedPattern && !syntax::comma(n))
+                    else {
+                        break;
+                    };
+                    head = group;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn bind_parameter_head(
     d: &Driver<'_>,
     g: &mut Graph,
@@ -552,8 +598,8 @@ pub(super) fn bind_parameter_head(
     value: Id,
     stage: Id,
     defaults: &mut Vec<Fallback>,
-) -> Option<()> {
-    bind_head(
+) -> Option<Check<()>> {
+    match bind_head(
         g,
         names,
         head,
@@ -563,7 +609,10 @@ pub(super) fn bind_parameter_head(
         None,
         Some((d, false)),
         None,
-    )
+    ) {
+        Some(()) => Some(Ok(())),
+        None => check_list_leaves(d, head).err().map(Err),
+    }
 }
 
 fn bind_head(
@@ -585,6 +634,18 @@ fn bind_head(
                 return None;
             }
             if name != "_" {
+                g.name_projection(value, actual);
+                names.insert(name, value);
+            }
+            return Some(());
+        }
+        K::ListPattern => {
+            let (d, _) = declaration?;
+            let name = d.whole_list_binding_name(head).ok()?;
+            let item = g.port();
+            let list = g.list(item, false);
+            g.flow(value, list);
+            if let Some(name) = name {
                 g.name_projection(value, actual);
                 names.insert(name, value);
             }
@@ -775,7 +836,7 @@ impl Source<'_, '_> {
     ) -> Option<()> {
         let view = (!self.g.result_record_views.is_empty())
             .then(|| Rc::new(defaults::BindingPath::Value(value)));
-        bind_value(
+        let bound = bind_value(
             self.g,
             names,
             pat,
@@ -785,7 +846,13 @@ impl Source<'_, '_> {
             actual,
             Some((self.d, true)),
             view,
-        )
+        );
+        if bound.is_none()
+            && let Err(e) = check_list_leaves(self.d, pat)
+        {
+            self.schedule.invalid = Some(self.d.locate(pat, e));
+        }
+        bound
     }
 
     pub(super) fn defaults(&mut self, defaults: &[Fallback]) -> Option<()> {

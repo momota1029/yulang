@@ -48,6 +48,15 @@ impl Param {
         let head = ns.next().ok_or_else(|| unsupported(&pat))?;
         let mut param = match head.kind() {
             K::IdentifierPattern => Self::name(&binding_name(&head)?),
+            K::ListPattern => {
+                use crate::effect::nominal::syntax::script::bindings::whole_list_binding;
+                // The ordinary checker has demanded a list and resolved
+                // the binder. No range test or copy belongs in this path.
+                match whole_list_binding(&head)? {
+                    Some(id) => Self::name(&identifier(&id)?),
+                    None => Self::name("_"),
+                }
+            }
             K::ParenthesizedPattern | K::RecordPattern => {
                 let mut p = Self::name("_");
                 p.pattern = Some(head);
@@ -105,13 +114,14 @@ impl Definition {
 
     pub(super) fn header(c: &mut Compiler<'_>, item: &Node, method: bool) -> Check<Self> {
         let [header, rhs] = children(item, [K::BindingHeader, K::BindingBody])?;
-        let pattern = one(&header, K::Pattern)?;
-        let mut parts = pattern.children();
-        let id = parts.next().ok_or_else(|| unsupported(&pattern))?;
+        let pat = one(&header, K::Pattern)?;
+        let mut parts = pat.children();
+        let id = parts.next().ok_or_else(|| unsupported(&pat))?;
         let (name, pattern) = match id.kind() {
             K::IdentifierPattern => (binding_name(&id)?, None),
             K::ParenthesizedPattern if let Ok(name) = binding_name(&id) => (name, None),
             K::ParenthesizedPattern | K::RecordPattern => ("_".to_string(), Some(id.clone())),
+            K::ListPattern => ("_".to_string(), Some(pat.clone())),
             _ => return Err(unsupported(&id)),
         };
         let mut ty = if c.facts.float_cells.get(&id) == Some(&true) {
@@ -145,6 +155,9 @@ impl Definition {
                         }
                     }
                 }
+                // The entire list pattern, including its annotation and aliases,
+                // is checked against the same RHS by destructure.
+                K::PatternAliasTail | K::PatternTypeAnnotation if id.kind() == K::ListPattern => (),
                 K::PatternAliasTail if pattern.is_none() && !name.starts_with(['$', '&']) => {
                     aliases.push(identifier(&part)?)
                 }

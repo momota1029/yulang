@@ -210,6 +210,35 @@ impl BindingShape {
     }
 }
 
+/// §3b.3. With no front or back elements a single spread binds the
+/// original list. Any other length or subpattern needs a matching arm.
+pub(super) fn whole_list_binding(head: &Node) -> Check<Option<Node>> {
+    let spread = one(head, K::ListPatternSpreadItem)?;
+    if spread.first_child().is_none() {
+        return Ok(None);
+    }
+    let id = one(&one(&spread, K::Pattern)?, K::IdentifierPattern)?;
+    match plain_identifier(&id) {
+        Some("_") => Ok(None),
+        Some("true" | "false") | None => Err(unsupported(&id)),
+        Some(_) => Ok(Some(id)),
+    }
+}
+
+impl Driver<'_> {
+    pub(super) fn whole_list_binding_name(&self, head: &Node) -> Check<Option<String>> {
+        let Some(id) = whole_list_binding(head)? else {
+            return Ok(None);
+        };
+        if self.types_at(&id).resolve(&id, None)?.is_some()
+            || self.lib.exports.resolve(&id, None)?.is_some()
+        {
+            return Err(unsupported(&id));
+        }
+        Ok(Some(identifier(&id)?))
+    }
+}
+
 pub(super) fn scalar_initializer_alias(pat: &Node) -> Option<BindingShape> {
     let shape = super::scalar_alias_shape(pat)?;
     // A grouped annotation checks only its subpattern. Flattening that
@@ -638,15 +667,17 @@ impl Driver<'_> {
             self.stored.bind_projections(node, env);
             return Ok(());
         }
-        if pat
-            .first_child()
-            .is_some_and(|x| matches!(x.kind(), K::ParenthesizedPattern | K::RecordPattern))
-        {
+        if pat.first_child().is_some_and(|x| {
+            matches!(
+                x.kind(),
+                K::ParenthesizedPattern | K::RecordPattern | K::ListPattern
+            )
+        }) {
             binders::distinct(&pat)?;
             // Evaluate the complete RHS in the old scope. Only defaults
             // may observe the bindings to their left within this pattern.
             let value = self.expr(env, &single(&body)?)?;
-            self.bind(env, &pat, value, &body)?;
+            self.bind_value_pattern(env, &pat, value, &body)?;
             self.stored.bind_projections(node, env);
             return Ok(());
         }

@@ -1,0 +1,10 @@
+our keep ([..items]:list int) = items
+my local = \([..items]) -> items
+our ignore ([..]) = 7
+say: keep []
+say: keep [1,2]
+say: local [3,4]
+say: ignore {say 19; []}
+my callback() = {say 17; 42}
+my callbacks = local [callback]
+say: case callbacks: [f] -> f(), _ -> 0

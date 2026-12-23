@@ -1,0 +1,10 @@
+our keep (([..xs], y)) = (xs, y)
+my local = \(({items: [..ys] as ys_too:list int}, z)) -> (ys_too, z)
+say: keep ([], 1)
+say: keep ([2, 3], 4)
+say: local ({items: [5, 6],}, 7)
+my callback() = {say 17; 42}
+my {items: [..callbacks]} = {items: [callback],}
+say: case callbacks: [f] -> f(), _ -> 0
+my [..values] as whole:list int = {say 19; [8, 9]}
+say: (values, whole)

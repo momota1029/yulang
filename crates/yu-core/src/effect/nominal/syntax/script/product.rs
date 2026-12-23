@@ -2,6 +2,15 @@
 //! only the leaves. Record patterns evaluate missing defaults left to right.
 use super::*;
 
+#[derive(Clone, Copy, PartialEq)]
+enum BindingSite {
+    // Only the outermost formal can introduce an annotation variable.
+    Formal,
+    Value,
+    // Other consumers (for, queue and case) have separate matching rules.
+    MatchProjection,
+}
+
 enum NameSource<'a> {
     // The early path has not yet checked transparent record aliases.
     Bare(&'a Node),
@@ -815,7 +824,17 @@ impl Driver<'_> {
     }
 
     pub(super) fn bind(&mut self, env: &mut Env, pat: &Node, arg: Data, site: &Node) -> Check<()> {
-        self.bind_pattern(env, pat, arg, site, false)
+        self.bind_pattern(env, pat, arg, site, BindingSite::MatchProjection)
+    }
+
+    pub(super) fn bind_value_pattern(
+        &mut self,
+        env: &mut Env,
+        pat: &Node,
+        arg: Data,
+        site: &Node,
+    ) -> Check<()> {
+        self.bind_pattern(env, pat, arg, site, BindingSite::Value)
     }
 
     pub(super) fn bind_argument(
@@ -825,7 +844,7 @@ impl Driver<'_> {
         arg: Data,
         site: &Node,
     ) -> Check<()> {
-        self.bind_pattern(env, pat, arg, site, true)
+        self.bind_pattern(env, pat, arg, site, BindingSite::Formal)
     }
 
     pub(super) fn binding_name(&self, first: &Node) -> Check<String> {
@@ -848,8 +867,14 @@ impl Driver<'_> {
         pat: &Node,
         mut arg: Data,
         site: &Node,
-        parameter: bool,
+        context: BindingSite,
     ) -> Check<()> {
+        let parameter = context == BindingSite::Formal;
+        let child_site = if parameter {
+            BindingSite::Value
+        } else {
+            context
+        };
         let bindings::BindingShape {
             head: first,
             annotation,
@@ -859,7 +884,7 @@ impl Driver<'_> {
             // An opened parameter variable already has its type from
             // the arrow. A value binding cannot introduce this binder.
             if parameter
-                && first.kind() == K::IdentifierPattern
+                && matches!(first.kind(), K::IdentifierPattern | K::ListPattern)
                 && self.annotation_open_list(&ty).is_some()
             {
                 // The list head is known even when its element center remains
@@ -868,7 +893,8 @@ impl Driver<'_> {
                 if !matches!(
                     arg,
                     Data::Sequence(_) | Data::List(_) | Data::Columns(_) | Data::Never(_)
-                ) {
+                ) && !(first.kind() == K::ListPattern && matches!(arg, Data::Packed(_)))
+                {
                     return Err(mismatch(site));
                 }
             } else if parameter
@@ -901,16 +927,33 @@ impl Driver<'_> {
                     }
                 }
             }
+            K::ListPattern if context != BindingSite::MatchProjection => {
+                let name = self.whole_list_binding_name(&first)?;
+                let list = self.list_input(arg);
+                if !matches!(
+                    list,
+                    Data::List(_)
+                        | Data::Packed(_)
+                        | Data::Sequence(_)
+                        | Data::Columns(_)
+                        | Data::Never(_)
+                ) {
+                    return Err(list.incompatible(site, "list"));
+                }
+                if let Some(name) = name {
+                    env.insert(name, list);
+                }
+            }
             K::ParenthesizedPattern => {
                 if !comma(&first)
                     && let Ok(inner) = one(&first, K::Pattern)
                 {
-                    self.bind(env, &inner, arg, site)?;
+                    self.bind_pattern(env, &inner, arg, site, child_site)?;
                 } else if matches!(arg, Data::Never(_)) {
                     // A non-returning RHS is below every tuple type. Keep
                     // checking the suffix with bottom at each projection.
                     for child in first.children() {
-                        self.bind(env, &child, arg.clone(), site)?;
+                        self.bind_pattern(env, &child, arg.clone(), site, child_site)?;
                     }
                 } else {
                     let Data::Tuple(items) = arg else {
@@ -920,7 +963,7 @@ impl Driver<'_> {
                         return Err(error(site, Cause::Arity));
                     }
                     for (child, item) in first.children().zip(items.iter()) {
-                        self.bind(env, &child, item.clone(), site)?;
+                        self.bind_pattern(env, &child, item.clone(), site, child_site)?;
                     }
                 }
             }
@@ -930,7 +973,13 @@ impl Driver<'_> {
                 };
                 for field in first.children() {
                     if field.kind() == K::RecordPatternSpreadItem {
-                        self.bind(env, &one(&field, K::Pattern)?, arg.clone(), site)?;
+                        self.bind_pattern(
+                            env,
+                            &one(&field, K::Pattern)?,
+                            arg.clone(),
+                            site,
+                            child_site,
+                        )?;
                         continue;
                     }
                     if field.kind() != K::RecordPatternField {
@@ -950,7 +999,7 @@ impl Driver<'_> {
                         return Err(mismatch(&field));
                     }
                     if let Some(child) = child {
-                        self.bind(env, &child, value, site)?;
+                        self.bind_pattern(env, &child, value, site, child_site)?;
                     } else if name != "_" {
                         env.insert(name, value);
                     }

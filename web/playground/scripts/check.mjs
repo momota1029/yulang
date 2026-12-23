@@ -2773,6 +2773,21 @@ result()`;
         assert.equal(invalid.stdout, "", source);
     }
 }
+const restListParameter = run(read("../../../crates/yu-core/tests/fixtures/rest-list-parameter.yu").toString("utf8"));
+assert.equal(restListParameter.error, null);
+assert.deepEqual(restListParameter.types.find(([name]) => name === "keep"), ["keep", "list int -> list int"]);
+assert.equal(restListParameter.stdout, "[]\n[1, 2]\n[3, 4]\n19\n7\n17\n42\n");
+const nestedListBindings = run(read("../../../crates/yu-core/tests/fixtures/nested-list-bindings.yu").toString("utf8"));
+assert.equal(nestedListBindings.error, null);
+assert.deepEqual(nestedListBindings.types.find(([name]) => name === "keep"), ["keep", "(list 'a, 'b) -> (list 'a, 'b)"]);
+assert.equal(nestedListBindings.stdout, "([], 1)\n([2, 3], 4)\n([5, 6], 7)\n17\n42\n19\n([8, 9], [8, 9])\n");
+const refutableNestedParameter = run("our bad (([x],y))=1\nsay 7");
+assert.ok(refutableNestedParameter.error);
+assert.equal(refutableNestedParameter.stdout, "");
+const wrongRestArgument = run("our f ([..]) = 1\nsay: f 8");
+assert.ok(wrongRestArgument.error);
+assert.equal(wrongRestArgument.stdout, "");
+
 const sigilSubjects = run(read("../../../crates/yu-core/tests/fixtures/sigil-scrutinees.yu").toString("utf8"));
 assert.equal(sigilSubjects.error, null);
 assert.equal(sigilSubjects.stdout, "42\n42\n42\n42\n1\n7\n");

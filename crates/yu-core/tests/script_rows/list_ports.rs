@@ -205,3 +205,58 @@ work (copy [3])";
     reject("our copy (xs:list float):list int = [..xs]");
     reject("our copy xs = [..xs]\nour go () = copy true");
 }
+
+#[test]
+fn sole_rest_parameter_retains_its_list_port() {
+    check(
+        "our keep ([..items]:list int) = items",
+        &[("keep", "list int -> list int")],
+    );
+}
+
+#[test]
+fn sole_rest_parameter_preserves_open_annotation_centers() {
+    for pat in ["xs", "[..xs]"] {
+        let src = format!("our keep ({pat}:list 'a) (x:'a)=(xs,x)");
+        check(&src, &[("keep", "list 'a -> 'a -> (list 'a, 'a)")]);
+        let src = format!("our keep ({pat}:list _)=xs");
+        check(&src, &[("keep", "list 'a -> list 'a")]);
+    }
+    reject("our bad ([.._]:int)=0");
+}
+
+#[test]
+fn nested_rest_binding_demands_a_list_before_the_first_call() {
+    check(
+        "our keep (([..xs], y))=(xs,y)",
+        &[("keep", "(list 'a, 'b) -> (list 'a, 'b)")],
+    );
+    check(
+        "our get (([..xs]:list int,)) = xs",
+        &[("get", "(list int,) -> list int")],
+    );
+    let lib = Prelude::standard().unwrap();
+    for (top, nested) in [
+        ("[x]", "(([x],y))"),
+        ("[x]", "((z:(_ -> _),[x]))"),
+        ("[]", "(([],y))"),
+        ("[..true]", "(([..true],y))"),
+        ("[..xs]: int", "(([..xs]: int,y))"),
+        ("[..xs]: int", "((z:(_ -> _),([..xs]):int))"),
+        ("[first,..xs]", "({items:[first,..xs]})"),
+    ] {
+        let plain = format!("our invalid ({top})=1\nsay 7");
+        let source = format!("our invalid {nested}=1\nsay 7");
+        let expected = lib.inspect_script(plain.into()).err().unwrap().cause;
+        for error in [
+            lib.inspect_script(source.clone().into()).err(),
+            lib.compile_script(source.clone().into()).err(),
+        ] {
+            assert_eq!(
+                error.unwrap_or_else(|| panic!("{source}")).cause,
+                expected,
+                "{source}"
+            );
+        }
+    }
+}

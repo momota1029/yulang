@@ -2,6 +2,7 @@
 //! test branches directly to the next arm. Bindings and guards cannot
 //! leak across that branch.
 use super::*;
+use crate::effect::nominal::syntax::script::bindings::BindingShape;
 use crate::effect::nominal::syntax::{
     branch::decision::pattern::{Atom, alternatives},
     script::product,
@@ -139,6 +140,24 @@ impl Compiler<'_> {
         }
         match p.kind() {
             K::Pattern => {
+                if fail.irrefutable && p.first_child().is_some_and(|n| n.kind() == K::ListPattern) {
+                    let BindingShape {
+                        head,
+                        annotation,
+                        aliases,
+                    } = BindingShape::read(p)?;
+                    let checked = if let Some(ty) = annotation {
+                        let tag = self.argument_shape(&ty, 0)?;
+                        self.cast(x, tag)
+                    } else {
+                        x
+                    };
+                    self.list_pattern(&head, checked, fail, d)?;
+                    for (name, _) in aliases {
+                        self.bind(&name, checked);
+                    }
+                    return Ok(());
+                }
                 if self.variant_pattern(p, x, fail, d)? {
                     return Ok(());
                 }
@@ -205,6 +224,16 @@ impl Compiler<'_> {
     }
 
     fn list_pattern(&mut self, p: &Node, x: Src, fail: &mut Miss, d: usize) -> Check<()> {
+        if fail.irrefutable {
+            // The ordinary checker already required a list at this exact
+            // projection. A whole-list binding needs neither length nor slice.
+            if let Some(id) =
+                crate::effect::nominal::syntax::script::bindings::whole_list_binding(p)?
+            {
+                self.bind(&identifier(&id)?, x);
+            }
+            return Ok(());
+        }
         let parts = p.children().collect::<Vec<_>>();
         let spread = parts
             .iter()
