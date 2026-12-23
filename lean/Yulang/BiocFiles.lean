@@ -177,4 +177,39 @@ theorem total_by_axis (is js : List Nat) (x : Nat → Nat → K) :
     | nil => simp only [action, List.map_nil, List.sum_nil]; grind
     | cons j js ih => simp only [List.map_cons, List.sum_cons, action] at ih ⊢; grind
 
+-- Model factor codes in first-seen order. String hashing and collision
+-- resolution are separate from the contract of the encoder.
+def encodeNames (levels : List String) : List String → List (String × Nat)
+  | [] => []
+  | x :: xs =>
+    let i := levels.idxOf x
+    (x,i) :: encodeNames (if i < levels.length then levels else levels ++ [x]) xs
+
+-- true marks an empty header, false marks a repeated one.
+def firstBadName (seen : List String) : List String → Option (Nat × Bool)
+  | [] => none
+  | x :: xs =>
+    if x = "" then some (seen.length,true)
+    else if x ∈ seen then some (seen.length,false)
+    else firstBadName (seen ++ [x]) xs
+
+def firstBadCode (i : Nat) : List (String × Nat) → Option (Nat × Bool)
+  | [] => none
+  | (x,c) :: xs =>
+    if x = "" then some (i,true)
+    else if c < i then some (i,false)
+    else firstBadCode (i+1) xs
+
+theorem first_bad_header (seen names : List String) :
+    firstBadCode seen.length (encodeNames seen names) = firstBadName seen names := by
+  induction names generalizing seen with
+  | nil => rfl
+  | cons x xs ih =>
+    by_cases empty : x = ""
+    · simp only [encodeNames, firstBadCode, firstBadName, empty, ite_true]
+    by_cases used : x ∈ seen
+    · simp [encodeNames, firstBadCode, firstBadName, empty, List.idxOf_lt_length_iff, used]
+    · simpa [encodeNames, firstBadCode, firstBadName, empty, List.idxOf_lt_length_iff, used]
+        using ih (seen ++ [x])
+
 end Yulang.BiocFiles

@@ -1,5 +1,6 @@
 // Keep raw cells until the caller selects numeric columns and a missing policy.
 use std::stats::numeric::*
+use std::stats::group::*
 
 pub delimited(separator: str, text: str) =
     if separator == "" or separator.contains "\n" or separator.contains "\r" or separator.contains "\"":
@@ -23,10 +24,19 @@ our check_table(table: list (list str)) =
     my names = table[0]
     my width = builtin::length names
     if width == 0: builtin::abort "stats: missing column names"
-    for i in 0..<width:
-        if names[i] == "": builtin::abort "stats: empty column name"
-        for j in 0..<i:
-            if names[i] == names[j]: builtin::abort "stats: duplicate column name"
+    // Keep very short headers allocation-free. Beyond 16 names use
+    // first-seen codes, preserving the first error in source order
+    // (BiocFiles.first_bad_header).
+    if width > 16:
+        my codes = (factor names).codes
+        for i in 0..<width:
+            if names[i] == "": builtin::abort "stats: empty column name"
+            if codes[i] < i: builtin::abort "stats: duplicate column name"
+    else:
+        for i in 0..<width:
+            if names[i] == "": builtin::abort "stats: empty column name"
+            for j in 0..<i:
+                if names[i] == names[j]: builtin::abort "stats: duplicate column name"
     for i in 1..<n:
         if not (builtin::length table[i] == width): builtin::abort "stats: ragged table at row %{i}"
 
