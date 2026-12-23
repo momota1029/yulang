@@ -189,6 +189,9 @@ say: common.experiment_at(0).assay_at 0
 | `row_weighted_means ws` | `col_weighted_means ws` | それぞれ列数、行数に合う重みを使う |
 | `row_counts x`、`row_log_sum_exps` | `col_counts x`、`col_log_sum_exps` | 値 `x` の個数、指数和の対数 |
 
+[重み付き集計と行・列の選択](summaries.md)では、相対重みと反復回数の使い分け、
+中央値の補間、各行から一つずつ値を取り出す方法を扱う。
+
 [DelayedArray](https://bioconductor.org/packages/release/bioc/html/DelayedArray.html)
 のように必要な要素を読み出す場合、`delayed n p read` で `delayed_matrix` を作る。
 `delayed_assay 0 e` は既存の配列を基にする。

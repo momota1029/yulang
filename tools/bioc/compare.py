@@ -306,7 +306,14 @@ def check_matrix(args, refs):
     delayed = []
     for axis, length in (("row", len(rows[0])), ("col", len(rows))):
         weights = literal([float(i+1) for i in range(length)])
-        methods = dict(calls, WeightedMeans="weighted_means " + weights)
+        counts = literal(list(range(1, length + 1)))
+        size = len(rows) if axis == "row" else len(rows[0])
+        indices = literal([(i+1) % length for i in range(size)])
+        methods = dict(calls, WeightedMeans="weighted_means " + weights,
+                       OrderStats="order_stats 1", Anys="any 7.0", Alls="all 7.0",
+                       Collapse="collapse " + indices, WeightedVars="frequency_vars " + counts,
+                       WeightedSds="frequency_sds " + counts,
+                       WeightedMedians="weighted_medians " + weights, WeightedMads="weighted_mads " + weights)
         for suffix, method in methods.items():
             src.append(f"say: m.{axis}_{method}")
             expected.append(refs["matrix"][axis+suffix])
@@ -393,7 +400,7 @@ def main():
     check_views(args, refs)
     print("Mixed sparse and delayed assays matched after selection and joins")
     check_matrix(args, refs)
-    print("30 dense and 30 delayed summaries, subsets and two block directions matched")
+    print("46 dense and 46 delayed summaries, subsets and two block directions matched")
     check_intervals(args, refs)
     print(f"{len(refs['intervals'])} interval comparisons and integer runs matched")
 

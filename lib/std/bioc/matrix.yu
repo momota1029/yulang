@@ -3,6 +3,8 @@
 // follow exactly the same rules as the scalar statistics library.
 use std::stats::*
 use std::stats::numeric::*
+use std::stats::weights::{*, indexed_weighted_spread, indexed_frequency_spread,
+    indexed_weighted_median, indexed_frequency_median}
 use std::stats::multivariate::{*, matrix_dimensions}
 
 pub summarize_rows f values =
@@ -41,6 +43,76 @@ pub row_counts x values = summarize_rows (equal_count x) values
 pub col_counts x values = summarize_cols (equal_count x) values
 pub row_log_sum_exps values = summarize_rows log_sum_exp values
 pub col_log_sum_exps values = summarize_cols log_sum_exp values
+
+// One weight table per reduction. Column summaries read their axis
+// directly, without a transposed matrix.
+our indexed_axis by_row n p read prepare weights =
+    my width = if by_row: p else: n
+    my count = if by_row: n else: p
+    if not (builtin::length weights == width): builtin::abort "bioc: incompatible weight length"
+    if count == 0: []
+    else:
+        my reduce = prepare weights
+        (0..<count).map: \i ->
+            reduce 0 width (\j -> j): \j -> if by_row: read i j else: read j i
+
+my dense_axis by_row prepare weights values =
+    my (n,p) = matrix_dimensions [..values]
+    indexed_axis by_row n p (\i j -> values[i][j]) prepare weights
+
+our scale_mads xs = xs.map: \x -> 1.4826*x
+
+pub row_weighted_vars ws values = dense_axis true (indexed_weighted_spread true false) ws values
+pub col_weighted_vars ws values = dense_axis false (indexed_weighted_spread true false) ws values
+pub row_weighted_sds ws values = dense_axis true (indexed_weighted_spread true true) ws values
+pub col_weighted_sds ws values = dense_axis false (indexed_weighted_spread true true) ws values
+pub row_weighted_pvars ws values = dense_axis true (indexed_weighted_spread false false) ws values
+pub col_weighted_pvars ws values = dense_axis false (indexed_weighted_spread false false) ws values
+pub row_weighted_psds ws values = dense_axis true (indexed_weighted_spread false true) ws values
+pub col_weighted_psds ws values = dense_axis false (indexed_weighted_spread false true) ws values
+pub row_frequency_vars counts values = dense_axis true (indexed_frequency_spread false) counts values
+pub col_frequency_vars counts values = dense_axis false (indexed_frequency_spread false) counts values
+pub row_frequency_sds counts values = dense_axis true (indexed_frequency_spread true) counts values
+pub col_frequency_sds counts values = dense_axis false (indexed_frequency_spread true) counts values
+pub row_weighted_medians ws values = dense_axis true (indexed_weighted_median true false) ws values
+pub col_weighted_medians ws values = dense_axis false (indexed_weighted_median true false) ws values
+pub row_weighted_mads ws values = scale_mads: dense_axis true (indexed_weighted_median true true) ws values
+pub col_weighted_mads ws values = scale_mads: dense_axis false (indexed_weighted_median true true) ws values
+pub row_frequency_medians counts values = dense_axis true (indexed_frequency_median false) counts values
+pub col_frequency_medians counts values = dense_axis false (indexed_frequency_median false) counts values
+pub row_frequency_mads counts values = scale_mads: dense_axis true (indexed_frequency_median true) counts values
+pub col_frequency_mads counts values = scale_mads: dense_axis false (indexed_frequency_median true) counts values
+
+pub row_any x values = summarize_rows (has_value x) values
+pub col_any x values = summarize_cols (has_value x) values
+pub row_all x values = summarize_rows (all_values x) values
+pub col_all x values = summarize_cols (all_values x) values
+pub row_order_stats k values = summarize_rows (order_stat k) values
+pub col_order_stats k values = summarize_cols (order_stat k) values
+pub row_collapse ids values = dense_picks true ids values
+pub col_collapse ids values = dense_picks false ids values
+
+our has_value x xs = (equal_count x xs) > 0
+our all_values x xs = (equal_count x xs) == builtin::length xs
+
+our check_rank (k:int) n =
+    if k < 0 or not (k < n): builtin::abort "bioc: order statistic out of bounds"
+
+our order_stat k xs =
+    check_rank k (builtin::length xs)
+    (sorted xs)[k]
+
+our picks by_row n p (ids:list int) read =
+    my count = if by_row: n else: p
+    my width = if by_row: p else: n
+    if not (builtin::length ids == count): builtin::abort "bioc: wrong number of selections"
+    for j in ids:
+        if j < 0 or not (j < width): builtin::abort "bioc: index out of bounds"
+    (0..<count).map: \i -> if by_row: read i ids[i] else: read ids[i] i
+
+my dense_picks by_row ids values =
+    my (n,p) = matrix_dimensions [..values]
+    picks by_row n p ids: \i j -> values[i][j]
 
 our endpoints xs = [minimum xs,maximum xs]
 our scaled_mad xs = 1.4826*mad xs
@@ -83,6 +155,34 @@ pub role MatrixSummaries 'm:
     pub m.col_ranks = col_ranks m
     pub m.row_weighted_means ws = row_weighted_means ws m
     pub m.col_weighted_means ws = col_weighted_means ws m
+    pub m.row_weighted_vars ws = row_weighted_vars ws m
+    pub m.col_weighted_vars ws = col_weighted_vars ws m
+    pub m.row_weighted_sds ws = row_weighted_sds ws m
+    pub m.col_weighted_sds ws = col_weighted_sds ws m
+    pub m.row_weighted_pvars ws = row_weighted_pvars ws m
+    pub m.col_weighted_pvars ws = col_weighted_pvars ws m
+    pub m.row_weighted_psds ws = row_weighted_psds ws m
+    pub m.col_weighted_psds ws = col_weighted_psds ws m
+    pub m.row_frequency_vars counts = row_frequency_vars counts m
+    pub m.col_frequency_vars counts = col_frequency_vars counts m
+    pub m.row_frequency_sds counts = row_frequency_sds counts m
+    pub m.col_frequency_sds counts = col_frequency_sds counts m
+    pub m.row_weighted_medians ws = row_weighted_medians ws m
+    pub m.col_weighted_medians ws = col_weighted_medians ws m
+    pub m.row_weighted_mads ws = row_weighted_mads ws m
+    pub m.col_weighted_mads ws = col_weighted_mads ws m
+    pub m.row_frequency_medians counts = row_frequency_medians counts m
+    pub m.col_frequency_medians counts = col_frequency_medians counts m
+    pub m.row_frequency_mads counts = row_frequency_mads counts m
+    pub m.col_frequency_mads counts = col_frequency_mads counts m
+    pub m.row_any x = row_any x m
+    pub m.col_any x = col_any x m
+    pub m.row_all x = row_all x m
+    pub m.col_all x = col_all x m
+    pub m.row_order_stats k = row_order_stats k m
+    pub m.col_order_stats k = col_order_stats k m
+    pub m.row_collapse ids = row_collapse ids m
+    pub m.col_collapse ids = col_collapse ids m
     pub m.row_counts x = row_counts x m
     pub m.col_counts x = col_counts x m
     pub m.row_log_sum_exps = row_log_sum_exps m

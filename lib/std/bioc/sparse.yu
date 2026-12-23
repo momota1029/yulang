@@ -4,7 +4,9 @@ use std::bioc::{*, positions, check_index}
 use std::bioc::delayed::*
 use std::stats::*
 use std::stats::numeric::*
-use std::stats::weights::{*, indexed_weighted_mean}
+use std::stats::weights::{*, indexed_weighted_mean, indexed_weighted_spread, indexed_frequency_spread,
+    indexed_weighted_median, indexed_frequency_median}
+use std::bioc::matrix::{*, scale_mads, check_rank, picks}
 use std::stats::multivariate::*
 use std::stats::order::{*, stable_order, insertion, quantile_index}
 
@@ -49,6 +51,34 @@ pub struct compressed_matrix {
     pub m.col_mads = sparse_col_mads m
     pub m.row_quantiles ps = sparse_row_quantiles ps m
     pub m.col_quantiles ps = sparse_col_quantiles ps m
+    pub m.row_weighted_vars ws = sparse_row_weighted_vars ws m
+    pub m.col_weighted_vars ws = sparse_col_weighted_vars ws m
+    pub m.row_weighted_sds ws = sparse_row_weighted_sds ws m
+    pub m.col_weighted_sds ws = sparse_col_weighted_sds ws m
+    pub m.row_weighted_pvars ws = sparse_row_weighted_pvars ws m
+    pub m.col_weighted_pvars ws = sparse_col_weighted_pvars ws m
+    pub m.row_weighted_psds ws = sparse_row_weighted_psds ws m
+    pub m.col_weighted_psds ws = sparse_col_weighted_psds ws m
+    pub m.row_frequency_vars counts = sparse_row_frequency_vars counts m
+    pub m.col_frequency_vars counts = sparse_col_frequency_vars counts m
+    pub m.row_frequency_sds counts = sparse_row_frequency_sds counts m
+    pub m.col_frequency_sds counts = sparse_col_frequency_sds counts m
+    pub m.row_weighted_medians ws = sparse_row_weighted_medians ws m
+    pub m.col_weighted_medians ws = sparse_col_weighted_medians ws m
+    pub m.row_weighted_mads ws = sparse_row_weighted_mads ws m
+    pub m.col_weighted_mads ws = sparse_col_weighted_mads ws m
+    pub m.row_frequency_medians counts = sparse_row_frequency_medians counts m
+    pub m.col_frequency_medians counts = sparse_col_frequency_medians counts m
+    pub m.row_frequency_mads counts = sparse_row_frequency_mads counts m
+    pub m.col_frequency_mads counts = sparse_col_frequency_mads counts m
+    pub m.row_any x = sparse_row_any x m
+    pub m.col_any x = sparse_col_any x m
+    pub m.row_all x = sparse_row_all x m
+    pub m.col_all x = sparse_col_all x m
+    pub m.row_order_stats k = sparse_row_order_stats k m
+    pub m.col_order_stats k = sparse_col_order_stats k m
+    pub m.row_collapse ids = sparse_row_collapse ids m
+    pub m.col_collapse ids = sparse_col_collapse ids m
     pub m.row_counts x = sparse_row_counts x m
     pub m.col_counts x = sparse_col_counts x m
     pub m.row_nonzeros = sparse_row_nonzeros m
@@ -312,7 +342,7 @@ my limits n xs = [low n xs, high n xs]
 
 // Type 7 interpolation. Insert the repeated value as a virtual run.
 // After taking absolute deviations the run moves to |median|.
-my with_repeats(ps: list float, value: float, n: int, xs: list float) =
+my with_run(value: float, n: int, xs: list float) =
     if n == 0: builtin::abort "bioc: empty sample"
     my ys = sorted xs
     my start = insertion false value ys
@@ -321,6 +351,10 @@ my with_repeats(ps: list float, value: float, n: int, xs: list float) =
         if k < start: ys[k]
         else if k < start+count: value
         else: ys[k-count]
+    at
+
+my with_repeats ps value n xs =
+    my at = with_run value n xs
     ps.map: \p ->
         my (k,t) = quantile_index p n
         if k == n-1 or t == 0.0: at k
@@ -376,16 +410,54 @@ my log_total n xs =
 pub sparse_col_log_sum_exps m = reduce_cols log_total m
 pub sparse_row_log_sum_exps m = sparse_col_log_sum_exps: sparse_transpose m
 
-pub sparse_col_weighted_means(ws: list float, m: compressed_matrix) =
+my indexed_columns prepare ws (m:compressed_matrix) =
     if not (builtin::length ws == m.rows): builtin::abort "bioc: incompatible weight length"
     if m.cols == 0: []
     else:
-        my weighted = indexed_weighted_mean ws
+        my weighted = prepare ws
         my index k = m.row_index[k]
         my value k = m.values[k]
         (0..<m.cols).map: \j -> weighted m.col_ptr[j] m.col_ptr[j+1] index value
 
+pub sparse_col_weighted_means ws m = indexed_columns indexed_weighted_mean ws m
 pub sparse_row_weighted_means ws m = sparse_col_weighted_means ws (sparse_transpose m)
+
+pub sparse_row_weighted_vars ws m = sparse_col_weighted_vars ws (sparse_transpose m)
+pub sparse_col_weighted_vars ws m = indexed_columns (indexed_weighted_spread true false) ws m
+pub sparse_row_weighted_sds ws m = sparse_col_weighted_sds ws (sparse_transpose m)
+pub sparse_col_weighted_sds ws m = indexed_columns (indexed_weighted_spread true true) ws m
+pub sparse_row_weighted_pvars ws m = sparse_col_weighted_pvars ws (sparse_transpose m)
+pub sparse_col_weighted_pvars ws m = indexed_columns (indexed_weighted_spread false false) ws m
+pub sparse_row_weighted_psds ws m = sparse_col_weighted_psds ws (sparse_transpose m)
+pub sparse_col_weighted_psds ws m = indexed_columns (indexed_weighted_spread false true) ws m
+pub sparse_row_frequency_vars counts m = sparse_col_frequency_vars counts (sparse_transpose m)
+pub sparse_col_frequency_vars counts m = indexed_columns (indexed_frequency_spread false) counts m
+pub sparse_row_frequency_sds counts m = sparse_col_frequency_sds counts (sparse_transpose m)
+pub sparse_col_frequency_sds counts m = indexed_columns (indexed_frequency_spread true) counts m
+pub sparse_row_weighted_medians ws m = sparse_col_weighted_medians ws (sparse_transpose m)
+pub sparse_col_weighted_medians ws m = indexed_columns (indexed_weighted_median true false) ws m
+pub sparse_row_weighted_mads ws m = sparse_col_weighted_mads ws (sparse_transpose m)
+pub sparse_col_weighted_mads ws m = scale_mads: indexed_columns (indexed_weighted_median true true) ws m
+pub sparse_row_frequency_medians counts m = sparse_col_frequency_medians counts (sparse_transpose m)
+pub sparse_col_frequency_medians counts m = indexed_columns (indexed_frequency_median false) counts m
+pub sparse_row_frequency_mads counts m = sparse_col_frequency_mads counts (sparse_transpose m)
+pub sparse_col_frequency_mads counts m = scale_mads: indexed_columns (indexed_frequency_median true) counts m
+
+my kth k n xs =
+    check_rank k n
+    with_run 0.0 n xs k
+
+pub sparse_col_order_stats k m = reduce_cols (kth k) m
+pub sparse_row_order_stats k m = sparse_col_order_stats k (sparse_transpose m)
+pub sparse_col_any x m = (sparse_col_counts x m).map: \k -> k > 0
+pub sparse_row_any x m = sparse_col_any x (sparse_transpose m)
+pub sparse_col_all x m = (sparse_col_counts x m).map: \k -> k == m.rows
+pub sparse_row_all x m = sparse_col_all x (sparse_transpose m)
+pub sparse_row_collapse ids (m:compressed_matrix) =
+    picks true m.rows m.cols ids: \i j -> sparse_value i j m
+
+pub sparse_col_collapse ids (m:compressed_matrix) =
+    picks false m.rows m.cols ids: \i j -> sparse_value i j m
 
 // All missing positions have the same midrank. Only positive stored
 // entries have their rank shifted by the width of this group.

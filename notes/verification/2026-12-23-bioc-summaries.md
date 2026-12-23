@@ -31,3 +31,41 @@
 `propext`、`Classical.choice`、`Quot.sound`。
 個々の等式と前提を対象とし、整列・探索の実装、binary64 への変換と丸め、
 外部パッケージとの一致、Yulang の実行全体はこれらの主張に含めない。
+
+## 補間と分母を選ぶ
+
+[ベクトル](../../examples/stats/covariance.md)では `weighted_median` と `weighted_mad` に
+`interpolate=false` を指定できる。重みの合計の半分で区間が分かれるときに限り、
+前後の平均を返す。反復回数は非負の整数として扱い、この規則と同じ境界を使う。
+
+[行・列の集計](../../examples/bioc/summaries.md)では保存形式を切り替えても規則をそろえる。
+重みを各位置で binary64 の単位 `2⁻¹⁰⁷⁴` の整数倍にし、反復回数は整数のまま保持する。
+正の重みの位置と分母を軸間で共有する。中央値が決まった後の絶対偏差は
+その中央値を binary64 に丸めた値からの距離として計算する。
+行・列の MAD には `1.4826` を掛ける。ベクトルでは倍率を掛けない。
+
+`x = (0,0,10)`、`w = (1,2,5)` では、補間する中央値が `40/7`、反復回数の中央値が `10`。
+R 4.5.3 で各行が `x` の表を調べたところ、MatrixGenerics 1.22.0 の
+`rowWeightedMedians` は通常の行列と DelayedArray では前者、`dgCMatrix` と
+sparseMatrixStats 1.22.0 では後者になった。R との比較ではそれぞれに対応する関数を選んだ。
+
+同値の順序にも注意が要る。次の例は補間の際の違いを分離する。
+
+```r
+x <- c(0,0,10)
+w <- c(1,2,5)
+d <- abs(x - matrixStats::weightedMedian(x,w))
+matrixStats::weightedMedian(d,w)
+i <- order(d, method="radix")
+matrixStats::weightedMedian(d[i],w[i])
+```
+
+matrixStats 1.6.0 の結果は約 4.897959、5 の順。
+Yulang は同値について入力順を保ち、どちらも 5 になる。
+[weightedMedian の補間](https://search.r-project.org/CRAN/refmans/matrixStats/html/weightedMedian.html)
+に合わせた計算だが、同値の内部順による差があり、全入力の一致は主張しない。
+
+[`weightedVar`](https://search.r-project.org/CRAN/refmans/matrixStats/html/weightedVar.html)
+との照合では正の整数の重みを使った。反復回数は分母が `W − 1`。
+相対重みの補正は `W − Σwᵢ²/W`、母分散は `W` とする。
+負の重みと非有限値は拒否する。

@@ -57,6 +57,12 @@ def cases():
             check(module, f"{source}.summarize_{axis}s sum", f"summarize_{axis}s sum a")
             reducers = "sums means vars sds medians mins maxs ranges iqrs mads ranks log_sum_exps"
             calls = [*reducers.split(), "quantiles [0.25,0.75]", f"weighted_means {weights}", "counts 0.0"]
+            counts = "[1,3,0,4]" if axis == "row" else "[4,1,3]"
+            picks = "[3,0,2]" if axis == "row" else "[2,0,1,2]"
+            calls += ["any 0.0", "all 0.0", "order_stats 1", "collapse " + picks]
+            calls += [f"weighted_{stat} {weights}" for stat in
+                      ("vars", "sds", "pvars", "psds", "medians", "mads")]
+            calls += [f"frequency_{stat} {counts}" for stat in ("vars", "sds", "medians", "mads")]
             for reducer in calls:
                 call = f"{axis}_{reducer}"
                 ref = f"sparse_{call} m" if source == "m" else f"{call} a"
