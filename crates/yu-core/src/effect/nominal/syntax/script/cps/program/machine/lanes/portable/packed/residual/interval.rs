@@ -3,11 +3,11 @@
 //! the spacing, replay the original recurrence from the block seed.
 use super::{Sum, real};
 
-const ROWS: usize = 128;
+pub(super) const ROWS: usize = 128;
 const WIDTH: usize = 4;
 type Block = [i64; ROWS];
 
-pub(super) fn run(
+pub(super) fn run<const COMPENSATE: bool>(
     initial: Sum,
     left: &[i64],
     right: &[i64],
@@ -18,25 +18,25 @@ pub(super) fn run(
     #[cfg(target_arch = "x86_64")]
     if left.len() >= ROWS && std::is_x86_feature_detected!("avx2") {
         // SAFETY: the feature is available for the duration of this call.
-        return unsafe { wide(initial, left, right, floor, term) };
+        return unsafe { wide::<COMPENSATE>(initial, left, right, floor, term) };
     }
-    blocks(initial, left, right, floor, term)
+    blocks::<COMPENSATE>(initial, left, right, floor, term)
 }
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-fn wide(
+fn wide<const COMPENSATE: bool>(
     initial: Sum,
     left: &[i64],
     right: &[i64],
     floor: Option<f64>,
     term: impl Fn(f64, f64) -> f64 + Copy,
 ) -> (Sum, usize) {
-    blocks(initial, left, right, floor, term)
+    blocks::<COMPENSATE>(initial, left, right, floor, term)
 }
 
 #[inline(always)]
-fn blocks(
+fn blocks<const COMPENSATE: bool>(
     mut sum: Sum,
     left: &[i64],
     right: &[i64],
@@ -54,10 +54,12 @@ fn blocks(
         } else if sum.0.to_bits() == 0 && all_zero(xs, ys, term) {
             // From +0 either signed zero leaves +0 and contributes
             // +0. One such addition suffices, even if c started at -0.
-            sum.1 += 0.0;
+            if COMPENSATE {
+                sum.1 += 0.0;
+            }
             misses = 0;
             continue;
-        } else if let Some(next) = attempt(sum, xs, ys, floor, term) {
+        } else if let Some(next) = attempt::<COMPENSATE>(sum, xs, ys, floor, term) {
             sum = next;
             accepted += ROWS;
             misses = 0;
@@ -69,11 +71,11 @@ fn blocks(
             skip = (1 << (misses / 2)) - 1;
         }
         for (&x, &y) in xs.iter().zip(ys) {
-            sum.step(term(real(x), real(y)));
+            sum.step::<COMPENSATE>(term(real(x), real(y)));
         }
     }
     for (&x, &y) in tail_a.iter().zip(tail_b) {
-        sum.step(term(real(x), real(y)));
+        sum.step::<COMPENSATE>(term(real(x), real(y)));
     }
     (sum, accepted)
 }
@@ -90,7 +92,7 @@ fn all_zero(xs: &Block, ys: &Block, term: impl Fn(f64, f64) -> f64) -> bool {
 // U = B * 2^-52 is constant strictly between B and 2B. Work far enough
 // from the subnormal range to use a normal finer spacing.
 #[inline(always)]
-fn attempt(
+fn attempt<const COMPENSATE: bool>(
     Sum(s, c): Sum,
     left: &Block,
     right: &Block,
@@ -105,28 +107,35 @@ fn attempt(
     }
     let scale = |shift: u64| f64::from_bits(bits - (shift << 52));
     let half = scale(53);
-    // RoundedScans.lowFits. Find the spacing for the largest
-    // possible partial correction. Even the unrounded bound is
-    // below 2*min, since that endpoint is itself representable.
-    let bound = c.abs() + half * ROWS as f64;
-    if !bound.is_finite() || bound >= scale(0) {
-        return None;
-    }
-    // Clamp the exponent so min * 2^-52 stays normal. A smaller c
-    // also needs to be an exact multiple of this spacing.
-    let min = f64::from_bits((bound.to_bits() & EXPONENT).max(53 << 52));
-    if c.abs() < min && (min + c.abs()) - min != c.abs() {
-        return None;
-    }
+    let min = if COMPENSATE {
+        // RoundedScans.lowFits. Find the spacing for the largest
+        // possible partial correction. Even the unrounded bound is
+        // below 2*min, since that endpoint is itself representable.
+        let bound = c.abs() + half * ROWS as f64;
+        if !bound.is_finite() || bound >= scale(0) {
+            return None;
+        }
+        // Clamp the exponent so min * 2^-52 stays normal. A smaller c
+        // also needs to be an exact multiple of this spacing.
+        let min = f64::from_bits((bound.to_bits() & EXPONENT).max(53 << 52));
+        if c.abs() < min && (min + c.abs()) - min != c.abs() {
+            return None;
+        }
+        min
+    } else {
+        0.0
+    };
     let center = scale(0) * 1.5;
     let margin = scale(1) - (s.abs() - center).abs();
     if margin == 0.0 {
         return None;
     }
     let (increment, correction, distance) = match floor {
-        Some(lo) if lo >= min => deltas::<true, true>(left, right, term, center, half, min)?,
-        Some(_) => deltas::<true, false>(left, right, term, center, half, min)?,
-        None => deltas::<false, false>(left, right, term, center, half, min)?,
+        Some(lo) if lo >= min => {
+            deltas::<COMPENSATE, true, true>(left, right, term, center, half, min)?
+        }
+        Some(_) => deltas::<COMPENSATE, true, false>(left, right, term, center, half, min)?,
+        None => deltas::<COMPENSATE, false, false>(left, right, term, center, half, min)?,
     };
     // Nonnegative sums cannot shrink across the margin. Below it all
     // deltas and partial sums are exact multiples of U. Thus |s| > |x|
@@ -135,7 +144,7 @@ fn attempt(
 }
 
 #[inline(always)]
-fn deltas<const ONE_SIDED: bool, const ABOVE_MIN: bool>(
+fn deltas<const COMPENSATE: bool, const ONE_SIDED: bool, const ABOVE_MIN: bool>(
     left: &Block,
     right: &Block,
     term: impl Fn(f64, f64) -> f64,
@@ -160,10 +169,13 @@ fn deltas<const ONE_SIDED: bool, const ABOVE_MIN: bool>(
             // Strict: at a midpoint the old sum's parity matters.
             // Inputs and c are multiples of the finer unit. Even the
             // sum of all |error| plus |c| stays strictly below 2*min.
-            let usable = (ABOVE_MIN | (x.abs() >= min) | (x == 0.0)) & (error.abs() < half);
+            let usable =
+                (!COMPENSATE | ABOVE_MIN | (x.abs() >= min) | (x == 0.0)) & (error.abs() < half);
             invalid[i] |= u64::from(!usable);
             high[i] += delta;
-            low[i] += error;
+            if COMPENSATE {
+                low[i] += error;
+            }
             if !ONE_SIDED {
                 distance[i] += delta.abs();
             }

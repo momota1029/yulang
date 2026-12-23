@@ -1,11 +1,30 @@
-//! For an addition with a second field accumulating its rounding
-//! error, keep both endpoints of the first scan in registers. Only
-//! the arithmetic data flow matters, including the choice on a tie.
+//! Ordered additions, optionally with a second field accumulating
+//! the rounding error. Only the arithmetic data flow matters,
+//! including the choice on a tie.
 use super::*;
 use crate::recursive::branch::dense::canonical;
 use Arithmetic::{Add, Greater, Less, Mul, Sub};
 
 mod interval;
+
+pub(super) fn plain(
+    code: &Kernel,
+    grid: &Grid,
+    mut state: State,
+    columns: &exact::Columns,
+) -> Option<(State, Route)> {
+    if grid.width < interval::ROWS {
+        return None;
+    }
+    let (Add, false, scans::Input::Direct(x)) = code.update(0, code.outputs[0])? else {
+        return None;
+    };
+    let input = term(code, grid, x)?;
+    total(code)?;
+    let (Sum(s, _), rounded) = add::<false>(Sum(real(state[0]), 0.0), input, columns)?;
+    state[0] = canonical(s).to_bits() as i64;
+    Some((state, Route::Streamed(rounded)))
+}
 
 pub(super) fn run(
     code: &Kernel,
@@ -28,28 +47,38 @@ pub(super) fn run(
     verify(code, high as Slot, item, next, correction)?;
 
     let initial = Sum(real(state[high]), real(state[low]));
-    let (Sum(s, c), rounded) = match term(code, grid, item)? {
-        ordered::Real::Total(xs) => {
-            let floor = columns.one_sided(xs, None);
-            interval::run(initial, xs, xs, floor, |x, _| x)
-        }
-        ordered::Real::Pairs { inner, left, right } => {
-            let floor = columns.one_sided(left, Some((inner, right)));
-            match inner {
-                Add => interval::run(initial, left, right, floor, |x, y| x + y),
-                Sub => interval::run(initial, left, right, floor, |x, y| x - y),
-                Mul => interval::run(initial, left, right, floor, |x, y| x * y),
-                Arithmetic::Div => interval::run(initial, left, right, floor, |x, y| x / y),
-                _ => return None,
-            }
-        }
-        ordered::Real::History { .. } => return None,
-    };
+    let (Sum(s, c), rounded) = add::<true>(initial, term(code, grid, item)?, columns)?;
     // The grid is nonempty. Both outputs pass through arithmetic on
     // every row, so no original NaN payload escapes via a selection.
     state[high] = canonical(s).to_bits() as i64;
     state[low] = canonical(c).to_bits() as i64;
     Some((state, Route::Streamed(rounded)))
+}
+
+fn add<const COMPENSATE: bool>(
+    initial: Sum,
+    input: ordered::Real<'_>,
+    columns: &exact::Columns,
+) -> Option<(Sum, usize)> {
+    Some(match input {
+        ordered::Real::Total(xs) => {
+            let floor = columns.one_sided(xs, None);
+            interval::run::<COMPENSATE>(initial, xs, xs, floor, |x, _| x)
+        }
+        ordered::Real::Pairs { inner, left, right } => {
+            let floor = columns.one_sided(left, Some((inner, right)));
+            match inner {
+                Add => interval::run::<COMPENSATE>(initial, left, right, floor, |x, y| x + y),
+                Sub => interval::run::<COMPENSATE>(initial, left, right, floor, |x, y| x - y),
+                Mul => interval::run::<COMPENSATE>(initial, left, right, floor, |x, y| x * y),
+                Arithmetic::Div => {
+                    interval::run::<COMPENSATE>(initial, left, right, floor, |x, y| x / y)
+                }
+                _ => return None,
+            }
+        }
+        ordered::Real::History { .. } => return None,
+    })
 }
 
 fn verify(code: &Kernel, old: Slot, x: Slot, next: Slot, correction: scans::Input) -> Option<()> {
@@ -107,11 +136,13 @@ fn real(x: i64) -> f64 {
 
 impl Sum {
     #[inline]
-    fn step(&mut self, x: f64) {
+    fn step<const COMPENSATE: bool>(&mut self, x: f64) {
         let s = self.0;
         let t = s + x;
-        let (large, small) = if s.abs() > x.abs() { (s, x) } else { (x, s) };
-        self.1 += (large - t) + small;
+        if COMPENSATE {
+            let (large, small) = if s.abs() > x.abs() { (s, x) } else { (x, s) };
+            self.1 += (large - t) + small;
+        }
         self.0 = t;
     }
 }

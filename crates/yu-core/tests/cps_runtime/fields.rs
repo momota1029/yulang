@@ -96,6 +96,17 @@ say: (0..<521).fold (0.0,1.0,-2.0) step"#;
 }
 
 #[test]
+fn a_dot_product_can_share_rounding_intervals_without_accumulating_the_error() {
+    let src = r#"my xs = (0..<2051).map: \i -> 1.0/(i+1.0)
+my ys = (0..<2051).map: \i -> if i<256: 0.0 else: 1.0+0.0625*i
+my step s i = s+xs[i]*ys[i]
+say: (0..<2051).fold 1.25 step"#;
+    let t = diff(&Prelude::standard().unwrap(), src, None, None);
+    assert_eq!(t.streamed_steps, 2051, "{t:?}");
+    assert!((128..2051).contains(&t.rounded_steps), "{t:?}");
+}
+
+#[test]
 fn residuals_use_the_selected_old_field_and_both_columns() {
     let lib = Prelude::standard().unwrap();
     let src = r#"my size(x:float) = if x<0.0: -x else: x

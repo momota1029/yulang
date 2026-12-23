@@ -13,7 +13,7 @@ pub(in super::super) fn fields(
     mut acc: State,
     columns: &exact::Columns,
 ) -> Option<(State, Route)> {
-    if code.carried() < 2
+    if code.carried() == 0
         || grid.height != 1
         || grid.width == 0
         || !code.nodes[..code.carried()]
@@ -21,6 +21,9 @@ pub(in super::super) fn fields(
             .all(|n| n.kind == Kind::Real)
     {
         return None;
+    }
+    if code.carried() == 1 {
+        return residual::plain(code, grid, acc, columns);
     }
     total(code)?;
     let mut fields = SmallVec::<[_; MAX_FIELDS]>::new();

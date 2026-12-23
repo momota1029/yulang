@@ -21,11 +21,19 @@ fn bits(Sum(s, c): Sum) -> [u64; 2] {
 fn compare(initial: Sum, xs: &[i64]) -> usize {
     let wanted = bits(reference(initial, xs.iter().map(|&x| real(x))));
     let input = |x, _| x;
-    let (got, n) = run(initial, xs, xs, None, input);
+    let (got, n) = run::<true>(initial, xs, xs, None, input);
     assert_eq!(bits(got), wanted);
-    let (portable, m) = blocks(initial, xs, xs, None, input);
+    let (portable, m) = blocks::<true>(initial, xs, xs, None, input);
     assert_eq!(bits(portable), wanted);
     assert_eq!(m, n);
+    // An ordinary fold only observes the high component. It may
+    // accept blocks where it could not also reconstruct the low one.
+    for (plain, _) in [
+        run::<false>(initial, xs, xs, None, input),
+        blocks::<false>(initial, xs, xs, None, input),
+    ] {
+        assert_eq!(bits(plain)[0], wanted[0]);
+    }
     n
 }
 
@@ -125,7 +133,7 @@ fn products_round_once_before_the_update_in_blocks_and_tails() {
     }
     for n in [1, ROWS - 1, ROWS, ROWS + 1, 256, 1023, 8193] {
         let initial = Sum(0.0, 0.0);
-        let (got, accepted) = run(initial, &a[..n], &b[..n], None, |x, y| x * y);
+        let (got, accepted) = run::<true>(initial, &a[..n], &b[..n], None, |x, y| x * y);
         let wanted = reference(initial, (0..n).map(|i| real(a[i]) * real(b[i])));
         assert_eq!(bits(got), bits(wanted));
         if n > 4096 {
@@ -148,7 +156,7 @@ fn a_zero_run_preserves_both_signs_and_checks_every_term() {
     }
     // A zero factor does not prove a zero product.
     let zeros = [0; ROWS];
-    let (got, _) = run(Sum(0.0, -0.0), &xs, &zeros, None, |x, y| x * y);
+    let (got, _) = run::<true>(Sum(0.0, -0.0), &xs, &zeros, None, |x, y| x * y);
     assert!(got.0.is_nan() && got.1.is_nan());
 }
 
@@ -161,7 +169,7 @@ fn a_shared_sign_with_zeros_still_requires_a_representable_correction() {
     }
     for (value, rows) in [(0.0, ROWS), (f64::from_bits(1), 0)] {
         xs[0] = value.to_bits() as i64;
-        let (got, n) = run(initial, &xs, &xs, Some(0.0), |x, _| x);
+        let (got, n) = run::<true>(initial, &xs, &xs, Some(0.0), |x, _| x);
         assert_eq!(
             bits(got),
             bits(reference(initial, xs.into_iter().map(real)))
@@ -183,8 +191,8 @@ fn either_sign_can_share_the_distance_but_still_checks_midpoints() {
             let plain = |x, _| x;
             for floor in [None, Some(0.0), Some(2.0f64.powi(-12))] {
                 for (s, n) in [
-                    run(initial, xs, xs, floor, plain),
-                    blocks(initial, xs, xs, floor, plain),
+                    run::<true>(initial, xs, xs, floor, plain),
+                    blocks::<true>(initial, xs, xs, floor, plain),
                 ] {
                     assert_eq!(bits(s), wanted);
                     assert_eq!(n, count);

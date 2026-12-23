@@ -343,7 +343,7 @@ impl Engine {
         if let Some(final_state) = self.columns.fold(code, grid, env, start) {
             return Some((final_state, Route::Certified));
         }
-        if code.carried() > 1
+        if code.fold
             && let Some(result) = portable::fields(code, grid, start, &self.columns)
         {
             return Some(result);
