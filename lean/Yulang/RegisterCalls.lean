@@ -584,6 +584,24 @@ theorem append_each (xs : List α) (f : α → β) (init : List β) :
   | nil => simp
   | cons a xs ih => simp [ih]
 
+-- A fold may only inspect the current item and conditionally extend
+-- its prefix. The prefix can already contain earlier selected rows.
+theorem append_selected (xs : List α) (keep : α → Bool) (f : α → β) (init : List β) :
+    xs.foldl (fun acc x => if keep x then acc ++ [f x] else acc) init =
+      init ++ (xs.filter keep).map f := by
+  induction xs generalizing init with
+  | nil => simp
+  | cons a xs ih => cases h : keep a <;> simp [h, ih]
+
+-- An exit that records one item and leaves the loop can be implemented
+-- by reading a pure mask up to its first true bit.
+theorem first_marked (test : α → Bool) (xs : List α) :
+    ((xs.map test).zip xs).findSome? (fun (b, x) => if b then some x else none) =
+      xs.find? test := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => cases h : test x <;> simp [h, ih]
+
 -- A consecutive list is represented by its start and length. Require
 -- the end-to-end translation for every index, not only the endpoints.
 theorem translated_range (first next : Int) (n : Nat) (f : Int → Int)
@@ -606,6 +624,33 @@ theorem column_choice (test : α → Bool) (yes no : α → β) (xs : List α) :
 
 section Commit
 variable {M : Type → Type} [Monad M] [LawfulMonad M]
+
+-- One row can combine reads from several immutable columns. A checked
+-- gather need not visit adjacent or distinct indices. The step must
+-- be pure for each successful read, including on a repeated index.
+theorem gathered_fold (read : α → Option β) (step : γ → α → M γ)
+    (update : γ → α × β → γ)
+    (valid : ∀ s i row, read i = some row → step s i = pure (update s (i, row)))
+    (indices : List α) (rows : List β) (init : γ)
+    (ok : indices.mapM read = some rows) :
+    indices.foldlM step init = pure ((indices.zip rows).foldl update init) := by
+  induction indices generalizing rows init with
+  | nil =>
+    change some [] = some rows at ok
+    cases ok
+    rfl
+  | cons i is ih =>
+    rw [List.mapM_cons] at ok
+    cases h : read i with
+    | none => simp [h] at ok
+    | some row =>
+      cases hs : is.mapM read with
+      | none => simp [h, hs] at ok
+      | some tail =>
+        simp [h, hs] at ok
+        subst rows
+        rw [List.foldlM_cons, valid _ _ _ h, pure_bind]
+        exact ih tail _ hs
 
 -- The state can be a running sum or a private output prefix. An
 -- implementation may decline to commit even a representable block.
