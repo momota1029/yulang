@@ -305,6 +305,7 @@ import Yulang.FoldColumns
 import Yulang.BiocSparse
 import Yulang.BiocFiles
 import Yulang.BiocExchange
+import Yulang.BiocSummaries
 import Yulang.ClosedInitializers
 import Yulang.ShapeQueue
 import Yulang.ShapeProducts
