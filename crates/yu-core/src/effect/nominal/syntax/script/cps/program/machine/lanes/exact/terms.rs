@@ -55,16 +55,15 @@ impl Term<'_> {
     /// absolute increments in a single exact unit, so also every
     /// partial sum regardless of how the terms are distributed.
     pub(super) fn add_to(self, seed: i64, rows: std::ops::Range<usize>) -> Option<i64> {
-        let n = rows.len();
         let real = |x: i64| f64::from_bits(x as u64);
         let sum = match self {
             Self::Column(xs) => {
                 let xs = xs.get(rows)?;
-                total(n, |i| real(xs[i]))
+                total(xs, xs, |x, _| real(x))
             }
             Self::Product(xs, ys) => {
                 let (xs, ys) = (xs.get(rows.clone())?, ys.get(rows)?);
-                total(n, |i| real(xs[i]) * real(ys[i]))
+                total(xs, ys, |x, y| real(x) * real(y))
             }
         };
         Some((real(seed) + sum).to_bits() as i64)
@@ -72,17 +71,21 @@ impl Term<'_> {
 }
 
 #[inline]
-fn total(len: usize, element: impl Fn(usize) -> f64) -> f64 {
+fn total(xs: &[i64], ys: &[i64], element: impl Fn(i64, i64) -> f64) -> f64 {
     const LANES: usize = 8;
+    // Both slices cover the same checked rows. Fixed-size chunks let
+    // the compiler vectorize all lanes without a check at each load.
+    debug_assert_eq!(xs.len(), ys.len());
+    let (left, rest_x) = xs.as_chunks::<LANES>();
+    let (right, rest_y) = ys.as_chunks::<LANES>();
     let mut lanes = [0.0; LANES];
-    let stop = len / LANES * LANES;
-    for chunk in (0..stop).step_by(LANES) {
-        for (k, lane) in lanes.iter_mut().enumerate() {
-            *lane += element(chunk + k);
+    for (a, b) in left.iter().zip(right) {
+        for k in 0..LANES {
+            lanes[k] += element(a[k], b[k]);
         }
     }
-    for (k, lane) in lanes.iter_mut().take(len - stop).enumerate() {
-        *lane += element(stop + k);
+    for (lane, (&x, &y)) in lanes.iter_mut().zip(rest_x.iter().zip(rest_y)) {
+        *lane += element(x, y);
     }
     lanes.iter().sum()
 }
