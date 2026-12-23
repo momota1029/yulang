@@ -541,6 +541,54 @@ theorem column_fold (f : α → β) (step : γ → β → γ) (init : γ) (xs : 
   | nil => rfl
   | cons a xs ih => simp [ih]
 
+-- A conditional can be evaluated as three columns when all three
+-- computations are pure and representable. No such requirement is
+-- imposed on the continuation after an unsuccessful block.
+theorem column_choice (test : α → Bool) (yes no : α → β) (xs : List α) :
+    List.zipWith (fun b (v : β × β) => if b then v.1 else v.2) (xs.map test)
+      ((xs.map yes).zip (xs.map no)) =
+    xs.map (fun x => if test x then yes x else no x) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [ih]
+
+section Commit
+variable {M : Type → Type} [Monad M] [LawfulMonad M]
+
+-- The state can be a running sum or a private output prefix. An
+-- implementation may decline to commit even a representable block.
+theorem checked_prefix (attempt : γ → α → Option γ) (step : β → α → M β)
+    (expand : γ → β)
+    (valid : ∀ a x b, attempt a x = some b → step (expand a) x = pure (expand b))
+    (committed rest : List α) (start finish : γ)
+    (ok : committed.foldlM attempt start = some finish) :
+    (committed ++ rest).foldlM step (expand start) = rest.foldlM step (expand finish) := by
+  induction committed generalizing start with
+  | nil =>
+    change some start = some finish at ok
+    cases ok
+    rfl
+  | cons x xs ih =>
+    rw [List.foldlM_cons] at ok
+    cases h : attempt start x with
+    | none => simp [h] at ok
+    | some next =>
+      simp only [h, Option.bind_eq_bind, Option.bind_some] at ok
+      rw [List.cons_append, List.foldlM_cons, valid _ _ _ h, pure_bind]
+      exact ih next ok
+
+-- Grouping by row preserves the order of cells, including the first
+-- failure. This does not require an associative reduction.
+theorem fold_rows (step : β → α → M β) (init : β) (rows : List (List α)) :
+    rows.foldlM (fun state row => row.foldlM step state) init =
+    rows.flatten.foldlM step init := by
+  induction rows generalizing init with
+  | nil => rfl
+  | cons row rest ih =>
+    simp only [List.foldlM_cons, List.flatten_cons, List.foldlM_append, ih]
+
+end Commit
+
 -- On failure only a complete prefix has been committed. Continue the
 -- scalar loop on the suffix, starting with the actual accumulator.
 theorem block_resume (step : β → α → β) (init acc : β) (xs : List α) (done : Nat)
