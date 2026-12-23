@@ -1,0 +1,10 @@
+// Accept any supported coordinate order, combine duplicate positions and
+// emit strictly column-ordered nonzero entries suitable for HDF5 import.
+use std::bioc::matrix_market::*
+
+my name = case args::get():
+    [] -> "examples/bioc/files/sites.mtx"
+    [path] -> path
+    _ -> builtin::abort "expected one Matrix Market file"
+my input = std::text::path::of_bytes: std::text::str::to_bytes name
+print_mtx(block_size=3,read_mtx input)

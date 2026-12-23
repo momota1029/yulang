@@ -1,0 +1,17 @@
+// Read channels by site and project a second table by channel ID.
+// Keep stdout for the resulting CSV, including the component names.
+use std::bioc::files::*
+use std::bioc::pcatools_file::*
+use std::bioc::delayed::*
+use std::bioc::exchange::*
+
+my paths = case args::get():
+    [] -> ["examples/bioc/files/channels.csv","examples/bioc/files/held_out.tsv"]
+    [a,b] -> [a,b]
+    _ -> builtin::abort "expected training CSV and prediction TSV paths"
+
+my path name = std::text::path::of_bytes: std::text::str::to_bytes name
+my fit = pca_feature_file(remove_var=just 0.2,rank=just 2,block_size=2,csv_matrix(path paths[0]))
+my scores = fit.project_feature_file: tsv_matrix(path paths[1])
+my values = delayed (builtin::length scores.yvars) (builtin::length scores.components): \i j -> scores.rotated[i][j]
+print_csv(block_size=1,scores.yvars,scores.components,values)
