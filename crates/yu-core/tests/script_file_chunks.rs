@@ -73,6 +73,10 @@ mock: std::io::file::fold_lines p [] (\xs t -> xs + [t])"#;
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "script_file_chunks/bioc_files.rs"]
+mod bioc_files;
+
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "script_file_chunks/streaming_fit.rs"]
 mod streaming_fit;
 

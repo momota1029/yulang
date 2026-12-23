@@ -234,4 +234,29 @@ theorem orthogonal_energy (xs : List (Nat → K)) (f r : Nat)
   | nil => simp only [List.map_nil, List.sum_nil, gram]; grind
   | cons x xs ih => simp only [List.map_cons, List.sum_cons, gram, ih]; grind
 
+-- An already validated physical line contributes zero entries
+-- (header or comment), one entry, or the entry followed by its mirror.
+def entries : Option (A × Option A) → List A
+  | none => []
+  | some (e,none) => [e]
+  | some (e,some mirror) => [e,mirror]
+
+def consume {S : Type} (step : S → A → S) (s : S) : Option (A × Option A) → S
+  | none => s
+  | some (e,none) => step s e
+  | some (e,some mirror) => step (step s e) mirror
+
+theorem expanded_fold {S : Type} (step : S → A → S) (init : S)
+    (lines : List (Option (A × Option A))) :
+    lines.foldl (consume step) init = (lines.flatMap entries).foldl step init := by
+  induction lines generalizing init with
+  | nil => rfl
+  | cons a lines ih =>
+    rw [List.foldl_cons, ih, List.flatMap_cons, List.foldl_append]
+    cases a with
+    | none => rfl
+    | some pair =>
+      obtain ⟨x,tail⟩ := pair
+      cases tail <;> rfl
+
 end Yulang.BiocSparse
