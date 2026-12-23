@@ -37,9 +37,13 @@ impl Columns {
                 Capture(k) => ValueRange::literal(n.kind, env[k as usize])?,
                 Fixed(x) => ValueRange::literal(n.kind, x)?,
                 Float(x) => get(x),
-                Binary(op, x, y) if n.kind != Kind::Int => {
-                    get(x).number()?.binary(op, get(y).number()?, x == y)?
+                DivideInt(op, x, y) => {
+                    ValueRange::Number(get(x).number()?.division(op, get(y).number()?)?)
                 }
+                Binary(op, x, y) if n.kind == Kind::Int => {
+                    ValueRange::Number(get(x).number()?.integers(op, get(y).number()?)?)
+                }
+                Binary(op, x, y) => get(x).number()?.binary(op, get(y).number()?, x == y)?,
                 Not(x) => ValueRange::Truth(get(x).truth()?.map(|b| !b)),
                 Choose(c, x, y) => match get(c).truth()? {
                     Some(true) => get(x),
@@ -105,6 +109,39 @@ impl Span {
         Self(self.0.min(b.0), self.1.max(b.1))
     }
 
+    // Integer endpoints stay within the exact conversion interval.
+    // Perform these operations in i64 first: a rounded double at
+    // the boundary could otherwise hide a step beyond 2^53.
+    fn integers(self, op: Arithmetic, b: Self) -> Option<Self> {
+        self.corners(b, |x, y| {
+            let (x, y) = (x as i64, y as i64);
+            integer(match op {
+                Arithmetic::Add => x.checked_add(y)?,
+                Arithmetic::Sub => x.checked_sub(y)?,
+                Arithmetic::Mul => x.checked_mul(y)?,
+                _ => return None,
+            })
+        })
+    }
+
+    fn division(self, op: real::IntegerDivision, b: Self) -> Option<Self> {
+        if b.0 <= 0.0 && b.1 >= 0.0 {
+            return None;
+        }
+        match op {
+            real::IntegerDivision::Quotient => {
+                self.corners(b, |x, y| integer(op.checked(x as i64, y as i64)?))
+            }
+            real::IntegerDivision::Remainder => {
+                // Interior remainders can exceed both endpoint
+                // remainders. Only use the dividend's sign and the
+                // bound on the magnitude of the divisor.
+                let max = b.0.abs().max(b.1.abs()) - 1.0;
+                Some(Self(self.0.min(0.0).max(-max), self.1.max(0.0).min(max)))
+            }
+        }
+    }
+
     fn binary(self, op: Arithmetic, b: Self, same: bool) -> Option<ValueRange> {
         use Arithmetic::*;
         use ValueRange::*;
@@ -122,23 +159,31 @@ impl Span {
             Div if b.0 <= 0.0 && b.1 >= 0.0 => return None,
             _ => (),
         }
-        // On a rectangle avoiding zero divisors, extrema of these
-        // operations occur at corners. Rounding is monotone.
-        let mut span = Self(f64::INFINITY, f64::NEG_INFINITY);
-        for (a, b) in [(lo, b.0), (lo, b.1), (hi, b.0), (hi, b.1)] {
-            let x = match op {
+        self.corners(b, |a, b| {
+            Some(match op {
                 Add => a + b,
                 Sub => a - b,
                 Mul => a * b,
                 Div => a / b,
                 _ => return None,
-            };
+            })
+        })
+        .map(Number)
+    }
+
+    // Only for operations attaining both extrema at corners of
+    // this rectangle. Rounding and truncation are monotone.
+    fn corners(self, b: Self, apply: impl Fn(f64, f64) -> Option<f64>) -> Option<Self> {
+        let Self(lo, hi) = self;
+        let mut span = Self(f64::INFINITY, f64::NEG_INFINITY);
+        for (a, b) in [(lo, b.0), (lo, b.1), (hi, b.0), (hi, b.1)] {
+            let x = apply(a, b)?;
             if !x.is_finite() {
                 return None;
             }
             span = span.join(Self(x, x));
         }
-        Some(Number(span))
+        Some(span)
     }
 }
 
@@ -229,6 +274,30 @@ mod tests {
         assert_eq!(x.binary(Eq, x, true).unwrap().truth(), Some(Some(true)));
         let Span(lo, hi) = x.binary(Sub, x, true).unwrap().number().unwrap();
         assert_eq!((lo, hi), (0.0, 0.0));
+    }
+
+    #[test]
+    fn integer_intervals_keep_interior_remainders_and_exact_endpoints() {
+        use real::IntegerDivision::{Quotient, Remainder};
+        for (x, y) in [(-20, 20), (0, 20), (-34, -8), (15, 64)] {
+            let a = Span(x as f64, y as f64);
+            for (lo, hi) in [(-11, -5), (1, 16), (7, 7)] {
+                let b = Span(lo as f64, hi as f64);
+                for op in [Quotient, Remainder] {
+                    let span = a.division(op, b).unwrap();
+                    for n in x..=y {
+                        for d in lo..=hi {
+                            let v = op.checked(n, d).unwrap() as f64;
+                            assert!(span.0 <= v && v <= span.1);
+                        }
+                    }
+                }
+            }
+        }
+        let a = Span(0.0, (1i64 << 53) as f64);
+        assert!(a.integers(Add, Span(1.0, 1.0)).is_none());
+        assert!(a.integers(Mul, a).is_none());
+        assert!(a.division(Remainder, Span(-2.0, 1.0)).is_none());
     }
 
     #[test]

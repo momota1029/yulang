@@ -7,8 +7,12 @@ fn rounded_mean_can_prove_only_the_check_and_still_reduces_in_order() {
 my xs = (0..<35001).map: \i -> 1.0/(DENOM)
 say: mean xs > 0.0"#;
     use yu_core::effect::nominal::syntax::script::{RunInput, RunTarget};
-    // Both series are finite. Only the first denominator interval excludes zero.
-    for (denom, certified) in [("i+1.0", 35001), ("i-17499.5", 0)] {
+    // All series are finite. The last denominator interval contains zero.
+    for (denom, certified) in [
+        ("i+1.0", 35001),
+        ("std::int::mod(7919*i,16381)+1.0", 35001),
+        ("i-17499.5", 0),
+    ] {
         let src = template.replace("DENOM", denom);
         RunInput::standard(&src.into(), None, true, true)
             .unwrap()
