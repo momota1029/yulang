@@ -1,0 +1,14 @@
+// Rows and columns are half-open intervals in logical order. The
+// triplet carries row-major measurements and the two sets of offsets
+// within that rectangle (R NA, other NaN). Its lists are immutable.
+pub host act hdf5:
+    pub open: (path, str, bool) -> int
+    pub create: (path, str, bool, list str, list str) -> int
+    pub rows: int -> int
+    pub cols: int -> int
+    pub row_ids: (int, int, int) -> list str
+    pub col_ids: (int, int, int) -> list str
+    pub read: (int, int, int, int, int) -> (list float, list int, list int)
+    pub write: (int, int, int, int, int, list float, list int, list int) -> unit
+    pub save: int -> unit
+    pub close: int -> unit

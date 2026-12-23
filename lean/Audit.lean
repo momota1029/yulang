@@ -3286,6 +3286,11 @@ run_cmd do
 #print axioms Yulang.BiocExchange.field_range
 #print axioms Yulang.BiocExchange.quoted_field
 #print axioms Yulang.BiocExchange.selected_cell
+#print axioms Yulang.Hdf5Tables.roundtrip
+#print axioms Yulang.Hdf5Tables.read_written
+#print axioms Yulang.Hdf5Tables.read_outside
+#print axioms Yulang.Hdf5Tables.keep_existing
+#print axioms Yulang.Hdf5Tables.publish_iff
 #print axioms Yulang.BiocSummaries.one_pass
 #print axioms Yulang.BiocSummaries.stored_moments
 #print axioms Yulang.BiocSummaries.missing_mass

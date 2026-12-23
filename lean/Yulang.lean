@@ -305,6 +305,7 @@ import Yulang.FoldColumns
 import Yulang.BiocSparse
 import Yulang.BiocFiles
 import Yulang.BiocExchange
+import Yulang.Hdf5Tables
 import Yulang.BiocSummaries
 import Yulang.BiocSeries
 import Yulang.BiocMissing
