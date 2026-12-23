@@ -97,6 +97,7 @@ pub struct Raster {
 impl Raster {
     /// Render one embedded page for bitmap-only consumers. PDF export always
     /// uses the original through Figure::Page.
+    #[allow(dead_code)] // Editor and PowerPoint only. The standalone PDF example keeps vectors.
     pub fn rasterize_pdf(
         &mut self,
         settings: &hayro::hayro_interpret::InterpreterSettings,

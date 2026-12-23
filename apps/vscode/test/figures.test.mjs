@@ -74,3 +74,23 @@ test("do not follow a linked figure", {skip:process.platform === "win32"}, async
     symlinkSync(file,join(dir,"link.png"));
     await assert.rejects(previewBytes(dist,dir,"link.png",signal(),t),/link.png/);
 });
+
+test("pass original JPEG bytes through to the webview and exported PDF", async tc => {
+    const {dir,dispose} = manuscript();
+    tc.after(dispose);
+    const engine = startEngine(dist,"main.yu",assert.fail);
+    tc.after(engine.dispose);
+    // Solid, 3 by 2 pixels, without EXIF.
+    const jpeg = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAACAAMDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAABv/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAVAQEBAAAAAAAAAAAAAAAAAAAFCP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AAhNKj//2Q==","base64");
+    const name = "chart.JPEG";
+    const path = join(dir,name);
+    const changes = {"main.yu":slide.replace("図 1.png",name)};
+    assert.equal((await engine.request({op:"build",revision:1,english:true,changes})).error,undefined);
+    writeFileSync(path,teal);
+    await assert.rejects(previewBytes(dist,dir,name,signal(),t),/chart.JPEG/);
+    await assert.rejects(pdfBytes(engine,1,dir,()=>{},t));
+    writeFileSync(path,jpeg);
+    assert.deepEqual(await previewBytes(dist,dir,name,signal(),t),jpeg);
+    const pdf = await pdfBytes(engine,1,dir,()=>{},t);
+    assert(pdf.includes(jpeg));
+});
