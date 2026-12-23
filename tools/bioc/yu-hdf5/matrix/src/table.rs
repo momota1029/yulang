@@ -9,7 +9,7 @@ use hdf5::{Dataset, File};
 use ndarray::ArrayView2;
 
 use crate::coverage::Coverage;
-use crate::numbers::{Missing, Numeric, R_NA};
+use crate::numbers::{Missing, Numeric, R_NA, Values};
 use crate::{Output, labels};
 
 pub struct Table {
@@ -132,6 +132,13 @@ impl Table {
             (rows, cols)
         };
         let source = self.numeric.read(&self.data, range)?;
+        // Even in R order a single row or column is already contiguous
+        // in the requested order. Keep the allocation from read_slice.
+        if (!self.r_order || height == 1 || width == 1)
+            && let Values::Real(values) = source
+        {
+            return Block::from_ordered(values);
+        }
         let mut block = Block {
             values: Vec::with_capacity(n),
             ..Default::default()
@@ -144,10 +151,7 @@ impl Table {
                     i * width + j
                 };
                 let value = if let Some(kind) = source.missing(k) {
-                    match kind {
-                        Missing::Na => block.na.push(block.values.len()),
-                        Missing::Nan => block.nan.push(block.values.len()),
-                    }
+                    block.mark(block.values.len(), kind);
                     0.0
                 } else {
                     source.at(k)?
@@ -209,6 +213,25 @@ impl Table {
 }
 
 impl Block {
+    fn mark(&mut self, offset: usize, kind: Missing) {
+        match kind {
+            Missing::Na => self.na.push(offset),
+            Missing::Nan => self.nan.push(offset),
+        }
+    }
+
+    fn from_ordered(mut values: Vec<f64>) -> Result<Self> {
+        let mut block = Self::default();
+        for (offset, x) in values.iter_mut().enumerate() {
+            if !x.is_finite() {
+                block.mark(offset, Missing::real(*x).context("nonfinite matrix entry")?);
+                *x = 0.0;
+            }
+        }
+        block.values = values;
+        Ok(block)
+    }
+
     fn encode(self) -> Result<Vec<f64>> {
         let mut values = self.values;
         ensure!(
@@ -249,4 +272,25 @@ fn spans(
     whole
         .into_iter()
         .chain(parts.map(move |i| i * width + cols.start..i * width + cols.end))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordered_floats_keep_the_source_buffer_and_mask_both_kinds_of_absence() {
+        let quiet_na = f64::from_bits(R_NA.to_bits() | (1 << 51));
+        let input = vec![-0.0, quiet_na, f64::NAN, 1.25, R_NA];
+        let before = input.as_ptr();
+        let block = Block::from_ordered(input).unwrap();
+        assert_eq!(block.values.as_ptr(), before);
+        assert!(block.values[0].is_sign_negative());
+        assert_eq!(block.values, [-0.0, 0.0, 0.0, 1.25, 0.0]);
+        assert_eq!(block.na, [1, 4]);
+        assert_eq!(block.nan, [2]);
+        for x in [f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(Block::from_ordered(vec![0.0, x]).is_err());
+        }
+    }
 }

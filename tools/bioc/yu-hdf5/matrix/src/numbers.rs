@@ -20,6 +20,18 @@ pub enum Missing {
     Nan,
 }
 
+impl Missing {
+    pub(crate) fn real(x: f64) -> Option<Self> {
+        if !x.is_nan() {
+            None
+        } else if x.to_bits() as u32 == 1954 {
+            Some(Self::Na)
+        } else {
+            Some(Self::Nan)
+        }
+    }
+}
+
 pub fn number(text: &str) -> Result<f64> {
     let text = text.trim();
     let x: f64 = text.parse().context("expected a decimal number")?;
@@ -91,11 +103,7 @@ impl Numeric {
 impl Values {
     pub fn missing(&self, index: usize) -> Option<Missing> {
         match self {
-            Self::Real(xs) if xs[index].is_nan() => Some(if xs[index].to_bits() as u32 == 1954 {
-                Missing::Na
-            } else {
-                Missing::Nan
-            }),
+            Self::Real(xs) => Missing::real(xs[index]),
             Self::Signed(xs, true) if xs[index] == i64::from(i32::MIN) => Some(Missing::Na),
             _ => None,
         }
