@@ -541,6 +541,25 @@ theorem column_fold (f : α → β) (step : γ → β → γ) (init : γ) (xs : 
   | nil => rfl
   | cons a xs ih => simp [ih]
 
+-- A later component may read both sides of an earlier update.
+-- Preserve each pair of inputs, including the seed at index zero.
+def beforeAfter (first : β → α → β) : β → List α → List (β × α × β)
+  | _, [] => []
+  | s, x :: xs =>
+    let next := first s x
+    (s, x, next) :: beforeAfter first next xs
+
+theorem ordered_scans (first : β → α → β) (second : γ → β → α → β → γ)
+    (s : β) (t : γ) (xs : List α) :
+    xs.foldl (fun (a, b) x => (first a x, second b a x (first a x))) (s, t) =
+    (xs.foldl first s,
+      (beforeAfter first s xs).foldl (fun z (a, x, next) => second z a x next) t) := by
+  induction xs generalizing s t with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.foldl_cons, beforeAfter]
+    exact ih _ _
+
 theorem append_each (xs : List α) (f : α → β) (init : List β) :
     xs.foldl (fun acc x => acc ++ [f x]) init = init ++ xs.map f := by
   induction xs generalizing init with
