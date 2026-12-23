@@ -1,4 +1,4 @@
-//! Integer interval analysis at a loop entry. The fuel is shared by
+//! Checking for loops and integer intervals. The fuel is shared by
 //! the outer body and all callees. A partial result never changes the
 //! machine, including the next Step and its control handler.
 use super::*;
@@ -23,12 +23,45 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return;
         }
         let Ok(sequence) = self.read(seq) else { return };
-        let Some((Source::Range(start), len)) = Source::from(&sequence) else {
+        let Some((source, len)) = Source::from(&sequence) else {
             return;
         };
-        let Some(span) = Span::new(start, len) else {
-            return;
-        };
+        if let Source::Range(start) = source
+            && let Some(span) = Span::new(start, len)
+            && let Some(calls) = self.silent_interval(item, exit, span)
+        {
+            if TRACE {
+                self.report.calls += calls * len;
+                self.report.silent_steps += len;
+            }
+            self.pc = exit;
+        } else if (256..=lanes::MAX_CELLS).contains(&len)
+            && let Some(plan) = real::check_loop::<TRACE>(self.p, self.pc + 2, item, exit)
+            && let Some(done) = self.lanes.get_or_insert_with(Default::default).traverse(
+                &plan,
+                &[direct::Word::Unit; real::SLOTS],
+                &source,
+                0,
+                len,
+                Some(direct::Word::Int(0)),
+                None,
+            )
+        {
+            if TRACE {
+                self.report.grouped_steps += len;
+                self.report.checked_steps += len;
+                if done.native {
+                    self.report.native_steps += len;
+                }
+                self.report.calls += done.calls;
+                self.report.numeric_calls += done.calls;
+                self.report.tails += done.tails;
+            }
+            self.pc = exit;
+        }
+    }
+
+    fn silent_interval(&self, item: u32, exit: usize, span: Span) -> Option<usize> {
         let body = Frame {
             start: item,
             slots: smallvec![Fact::Number(span)],
@@ -37,13 +70,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let mut analysis = Analysis::new(self);
         // Only placed before a Step whose next instruction enters the
         // handler of a for loop. A successful path has to reach Leave.
-        if let Some(Fact::Silent) = analysis.run(body, self.pc + 2, 0, exit) {
-            if TRACE {
-                self.report.calls += analysis.calls * len;
-                self.report.silent_steps += len;
-            }
-            self.pc = exit;
-        }
+        let Fact::Silent = analysis.run(body, self.pc + 2, 0, exit)? else {
+            return None;
+        };
+        Some(analysis.calls)
     }
 
     pub(super) fn translate_range<const MAP: bool>(

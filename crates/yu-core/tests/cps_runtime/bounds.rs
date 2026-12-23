@@ -3,6 +3,49 @@
 use super::*;
 
 #[test]
+fn numeric_checks_can_use_every_value_without_dropping_effects() {
+    let t = check(
+        r#"my finite(x: float) = x-x == 0.0
+my xs = (0..<513).map: \i -> 0.125*i
+for x in xs:
+    if not finite x: builtin::abort "not finite"
+for x in xs:
+    if x==3.0: say x
+say xs[512]"#,
+        "3.0\n64.0\n",
+    );
+    assert_eq!(t.checked_steps, 513);
+}
+
+#[test]
+fn failed_numeric_checks_keep_the_first_diagnostic_and_the_prefix() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let src = r#"my xs = (0..<520).map: \i -> if i==269: 0.0/0.0 else: 1.0*i
+say 8
+for x in xs:
+    if not (x-x==0.0): builtin::abort "not finite"
+    if x>410.0: builtin::abort "late"
+say 9"#;
+    let (script, p) = Prelude::standard()
+        .unwrap()
+        .compile_cps_at(src.into(), None)
+        .unwrap();
+    let (mut reference, mut actual) = (Vec::new(), Vec::new());
+    for result in [
+        script
+            .run_with_host(&mut reference, 128, Host::Preview)
+            .map(drop),
+        p.run_to(&mut actual, 128),
+    ] {
+        assert!(
+            matches!(result, Err(RunError::Abort(message)) if message.as_ref() == "not finite")
+        );
+    }
+    assert_eq!(reference, b"8\n");
+    assert_eq!(actual, reference);
+}
+
+#[test]
 fn short_axes_keep_their_exact_length() {
     let t = check(
         r#"my axis n =

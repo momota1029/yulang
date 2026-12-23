@@ -146,6 +146,8 @@ pub struct Report {
     pub range_elements: usize,
     /// Iterations returning silently throughout a checked integer interval.
     pub silent_steps: usize,
+    /// Numeric predicates checked on every item before committing a for loop.
+    pub checked_steps: usize,
     /// Sequential fold elements evaluated as unboxed transitions.
     pub reduced: usize,
     /// Sequential map elements appended after checked scalar calls.
