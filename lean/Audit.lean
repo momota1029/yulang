@@ -3298,6 +3298,12 @@ run_cmd do
 #print axioms Yulang.Hdf5Tables.read_outside
 #print axioms Yulang.Hdf5Tables.keep_existing
 #print axioms Yulang.Hdf5Tables.publish_iff
+#print axioms Yulang.ReadStreams.after_close
+#print axioms Yulang.ReadStreams.frame
+#print axioms Yulang.ReadStreams.eof_only
+#print axioms Yulang.ReadStreams.complete
+#print axioms Yulang.ReadStreams.drain_order
+#print axioms Yulang.ReadStreams.late_failure
 #print axioms Yulang.BiocSummaries.one_pass
 #print axioms Yulang.BiocSummaries.stored_moments
 #print axioms Yulang.BiocSummaries.missing_mass
