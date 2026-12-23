@@ -6,18 +6,25 @@ use std::ops::Range;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
-use hdf5::{Dataset, File};
+use hdf5::{Dataset, File, LocationType};
 use ndarray::ArrayView2;
 
+use crate::compressed::Compressed;
 use crate::coverage::Coverage;
 use crate::numbers::{Missing, Numeric, R_NA, Values};
 use crate::{Output, labels};
 
+const SPARSE_WINDOW: usize = 4096;
+
+enum Storage {
+    Dense(Dataset, Numeric),
+    Sparse(Compressed),
+}
+
 pub struct Table {
-    data: Dataset,
+    storage: Storage,
     file: File,
     staging: Option<(Output, Coverage)>,
-    numeric: Numeric,
     shape: [usize; 2],
     r_order: bool,
 }
@@ -34,23 +41,32 @@ pub struct Block {
 impl Table {
     pub fn open(path: &Path, dataset: &str, r_order: bool) -> Result<Self> {
         let file = File::open(path)?;
-        let data = file.dataset(dataset)?;
-        let numeric = Numeric::of(&data)?;
-        let mut shape: [usize; 2] = data
-            .shape()
-            .try_into()
-            .ok()
-            .context("expected a two-dimensional dataset")?;
-        if r_order {
+        let (storage, mut shape, transpose) =
+            if file.loc_type_by_name(dataset)? == LocationType::Group {
+                let source = Compressed::open(&file.group(dataset)?)?;
+                source.validate_unique(SPARSE_WINDOW)?;
+                let shape = source.shape();
+                let transpose = r_order && source.r_transpose();
+                (Storage::Sparse(source), shape, transpose)
+            } else {
+                let data = file.dataset(dataset)?;
+                let numeric = Numeric::of(&data)?;
+                let shape = data
+                    .shape()
+                    .try_into()
+                    .ok()
+                    .context("expected a two-dimensional dataset")?;
+                (Storage::Dense(data, numeric), shape, r_order)
+            };
+        if transpose {
             shape.reverse();
         }
         Ok(Self {
-            data,
+            storage,
             file,
             staging: None,
-            numeric,
             shape,
-            r_order,
+            r_order: transpose,
         })
     }
 
@@ -95,10 +111,9 @@ impl Table {
         labels::attach(&names, &data, 0, rows, r_order)?;
         labels::attach(&names, &data, 1, cols, r_order)?;
         Ok(Self {
-            data,
+            storage: Storage::Dense(data, Numeric::Real),
             file,
             staging: Some((output, Coverage::default())),
-            numeric: Numeric::Real,
             shape,
             r_order,
         })
@@ -111,7 +126,12 @@ impl Table {
     pub fn ids(&self, axis: usize, range: Range<usize>) -> Result<Vec<String>> {
         let &extent = self.shape.get(axis).context("invalid table axis")?;
         check_range(&range, extent)?;
-        labels::read(&self.data, axis as u32, None, extent, range, self.r_order)
+        match &self.storage {
+            Storage::Dense(data, _) => {
+                labels::read(data, axis as u32, None, extent, range, self.r_order)
+            }
+            Storage::Sparse(_) => Ok(range.map(|k| k.to_string()).collect()),
+        }
     }
 
     pub fn read(&self, rows: Range<usize>, cols: Range<usize>) -> Result<Block> {
@@ -125,6 +145,12 @@ impl Table {
                 "unwritten cells in requested rectangle"
             );
         }
+        let (data, numeric) = match &self.storage {
+            Storage::Dense(data, numeric) => (data, numeric),
+            Storage::Sparse(source) => {
+                return Block::from_sparse(source, rows, cols, self.r_order, n);
+            }
+        };
         let height = rows.len();
         let width = cols.len();
         let range = if self.r_order {
@@ -132,7 +158,7 @@ impl Table {
         } else {
             (rows, cols)
         };
-        let source = self.numeric.read(&self.data, range)?;
+        let source = numeric.read(data, range)?;
         // Even in R order a single row or column is already contiguous
         // in the requested order. Keep the allocation from read_slice.
         if (!self.r_order || height == 1 || width == 1)
@@ -178,6 +204,9 @@ impl Table {
         nan: &[usize],
     ) -> Result<()> {
         let n = self.count(&rows, &cols)?;
+        let Storage::Dense(data, _) = &self.storage else {
+            anyhow::bail!("read-only table");
+        };
         let (_, covered) = self.staging.as_mut().context("read-only table")?;
         ensure!(values.len() == n, "wrong number of values in rectangle");
         let storage = encode(values, na, nan)?;
@@ -186,12 +215,12 @@ impl Table {
         }
         let a = ArrayView2::from_shape((rows.len(), cols.len()), &storage)?;
         if self.r_order {
-            self.data.write_slice(
+            data.write_slice(
                 a.t().as_standard_layout().view(),
                 (cols.clone(), rows.clone()),
             )?;
         } else {
-            self.data.write_slice(a, (rows.clone(), cols.clone()))?;
+            data.write_slice(a, (rows.clone(), cols.clone()))?;
         }
         for part in spans(&rows, &cols, self.shape[1]) {
             covered.insert(part);
@@ -205,7 +234,7 @@ impl Table {
             covered.contains(0..self.shape[0] * self.shape[1]),
             "cannot save an incomplete table"
         );
-        drop(self.data);
+        drop(self.storage);
         self.file.flush()?;
         self.file.close()?;
         self.staging.context("read-only table")?.0.publish()
@@ -229,6 +258,36 @@ impl Block {
             Missing::Na => self.na.push(offset),
             Missing::Nan => self.nan.push(offset),
         }
+    }
+
+    // Hdf5Tables.sparse_implicit and sparse_stored. Materialize only
+    // the requested rectangle. A stored -0.0 must survive as such.
+    fn from_sparse(
+        source: &Compressed,
+        rows: Range<usize>,
+        cols: Range<usize>,
+        transpose: bool,
+        n: usize,
+    ) -> Result<Self> {
+        let width = cols.len();
+        let mut block = Self {
+            values: vec![0.0; n],
+            ..Default::default()
+        };
+        source
+            .rectangle(rows, cols, transpose)?
+            .visit(SPARSE_WINDOW, |i, j, xs, k| {
+                let offset = i * width + j;
+                if let Some(kind) = xs.missing(k) {
+                    block.mark(offset, kind);
+                } else {
+                    block.values[offset] = xs.at(k)?;
+                }
+                Ok(())
+            })?;
+        block.na.sort_unstable();
+        block.nan.sort_unstable();
+        Ok(block)
     }
 
     fn from_ordered(mut values: Vec<f64>) -> Result<Self> {

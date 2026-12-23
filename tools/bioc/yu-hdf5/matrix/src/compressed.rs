@@ -1,6 +1,7 @@
 //! Sparse reads for the native host and the Matrix Market converter.
 //! A file records consecutive columns (CSC) or rows (CSR). The major
 //! coordinate is chosen by pointers, and the minor one by indices.
+use std::collections::HashSet;
 use std::ops::Range;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -149,6 +150,44 @@ impl Compressed {
     /// transposes the attribute-based formats.
     pub fn r_transpose(&self) -> bool {
         self.layout.r_transpose
+    }
+
+    /// Hdf5Tables.sparse_duplicate. Validate the entire index on open
+    /// before consulting data or returning any part of a direct table.
+    /// An ordered segment needs only its preceding index. On the first
+    /// inversion, replay that segment's prefix into a set, then check
+    /// the rest of the segment against it. No allocation by axis length.
+    pub(crate) fn validate_unique(&self, block: usize) -> Result<()> {
+        let [rows, cols] = self.shape();
+        let mut current = None;
+        let mut first = 0;
+        let mut last = 0;
+        let mut seen = None;
+        self.rectangle(0..rows, 0..cols, false)?
+            .coordinates(block, |major, minor, k| {
+                if current != Some(major) {
+                    current = Some(major);
+                    first = k;
+                    seen = None;
+                } else {
+                    ensure!(minor != last, "duplicate sparse coordinate at entry {k}");
+                    if minor < last && seen.is_none() {
+                        let mut prefix = HashSet::new();
+                        for span in spans(first..k, block) {
+                            prefix.extend(self.indices(span)?);
+                        }
+                        seen = Some(prefix);
+                    }
+                    if let Some(set) = &mut seen {
+                        ensure!(
+                            set.insert(minor),
+                            "duplicate sparse coordinate at entry {k}"
+                        );
+                    }
+                }
+                last = minor;
+                Ok(())
+            })
     }
 
     fn indices(&self, span: Range<usize>) -> Result<Vec<usize>> {
