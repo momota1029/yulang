@@ -5,6 +5,7 @@ use batch::Source;
 use direct::Word;
 use std::borrow::Cow;
 
+mod fields;
 mod lower;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod native;

@@ -4,7 +4,7 @@
 use super::*;
 pub(super) mod inputs;
 mod lower;
-pub(super) use lower::{check_loop, specialize};
+pub(super) use lower::{carry, check_loop, specialize};
 
 /// Only the execution-local numeric stack owns capture-dependent plans.
 pub(super) struct Guarded {

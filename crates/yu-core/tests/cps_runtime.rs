@@ -800,3 +800,6 @@ mod depth;
 
 #[path = "cps_runtime/references.rs"]
 mod references;
+
+#[path = "cps_runtime/fields.rs"]
+mod fields;

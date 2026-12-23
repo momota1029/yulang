@@ -1,0 +1,104 @@
+//! All components are read from the old tuple, even across a branch.
+use super::*;
+
+#[test]
+fn linked_mean_checks_and_reduces_the_whole_numeric_column() {
+    use yu_core::effect::nominal::syntax::script::{RunInput, RunTarget};
+
+    let src = r#"use std::stats::*
+my xs = (0..<35001).map: \i -> 0.25*i-1024.0
+say: mean xs"#;
+    RunInput::standard(&src.into(), None, true, true)
+        .unwrap()
+        .execute(|target| {
+            let RunTarget::Registers(p) = target else {
+                panic!("mean must use the register machine")
+            };
+            let (bytes, t) = p.observe(65536).unwrap();
+            assert_eq!(bytes, b"3351.0\n");
+            assert_eq!(t.checked_steps, 35001);
+            assert!(t.reduced >= 35001 && t.grouped_steps > 3 * 34950);
+            #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+            assert!(t.native_steps > 3 * 34950);
+            Ok(Vec::new())
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_captured_scale_and_a_shared_tuple_survive_repeated_folds() {
+    let t = check(
+        r#"my run k =
+    my move (s,n) x = (s+k*x,n+1)
+    my initial = (5.0,2)
+    say: (0..<521).fold initial move
+    say initial
+run 0.5
+run (-1.0)"#,
+        "(67735.0, 523)\n(5.0, 2)\n(-135455.0, 523)\n(5.0, 2)\n",
+    );
+    assert_eq!(t.grouped_steps, 1042);
+}
+
+#[test]
+fn each_item_receives_the_previous_tuple() {
+    let t = check(
+        r#"my turn (a,b) i = (b,a+i)
+my reverse (a,b,c) i = if i<200: (c,a,b) else: (a,c,b)
+say: (0..<521).fold (1,2) turn
+say: (0..<521).fold (1,2,3) reverse"#,
+        &format!(
+            "{:?}\n{:?}\n",
+            (0..521).fold((1, 2), |(a, b), i| (b, a + i)),
+            (0..521).fold((1, 2, 3), |(a, b, c), i| if i < 200 {
+                (c, a, b)
+            } else {
+                (a, c, b)
+            })
+        ),
+    );
+    assert_eq!(t.grouped_steps, 1042);
+    assert_eq!(t.reduced, 1042);
+}
+
+#[test]
+fn a_compensated_sum_keeps_the_low_part() {
+    let t = check(
+        r#"my magnitude(x: float) = if x<0.0: -1*x else: x
+my accumulate (s,c) (x: float) =
+    my t = s+x
+    my e = if magnitude s > magnitude x: (s-t)+x else: (x-t)+s
+    (t,c+e)
+my xs = (0..<521).map: \i ->
+    if i==0: 1.0e20 else if i==520: -1.0e20 else: 1.0
+my (s,c) = xs.fold (0.0,0.0) accumulate
+say (s,c,s+c)"#,
+        "(0.0, 519.0, 519.0)\n",
+    );
+    assert_eq!(t.reduced, 521);
+    assert!(t.grouped_steps >= 1000);
+}
+
+#[test]
+fn a_late_overflow_keeps_the_initial_tuple_and_all_digits() {
+    let t = check(
+        r#"my add (s,k) x = (s+1,k+x)
+my start = (9223372036854775400,0)
+say: (0..<521).fold start add
+say start"#,
+        "(9223372036854775921, 135460)\n(9223372036854775400, 0)\n",
+    );
+    assert_eq!(t.grouped_steps, 0);
+}
+
+#[test]
+fn an_observable_first_stage_is_still_called_once_per_element() {
+    let t = check(
+        r#"my step (s,k) =
+    if k==473: say k
+    \x -> (s+x,k+1)
+say: (0..<521).fold (1,0) step"#,
+        "473\n(135461, 521)\n",
+    );
+    assert_eq!(t.grouped_steps, 0);
+}

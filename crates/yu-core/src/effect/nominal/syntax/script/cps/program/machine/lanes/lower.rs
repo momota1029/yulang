@@ -179,7 +179,7 @@ impl Builder {
         Some(())
     }
 
-    // A branch in a scalar plan writes one fresh join slot. Number
+    // Each arm copies its results to the same fresh join slots. Number
     // both pure arms before selecting. A failed speculative operation
     // discards the tentative block even when its arm was not taken.
     fn branch(
@@ -200,38 +200,60 @@ impl Builder {
         if after <= other || after > end {
             return None;
         }
-        let (Op::Copy(dst, left), Op::Copy(join, right)) = (ops[other - 2], ops[after - 1]) else {
-            return None;
-        };
-        if dst != join {
+        let (mut yes, mut no) = (other - 1, after);
+        let mut joins = SmallVec::<[(_, _, _); 2]>::new();
+        while yes > first && no > other {
+            let (Op::Copy(dst, a), Op::Copy(join, b)) = (ops[yes - 1], ops[no - 1]) else {
+                break;
+            };
+            if dst != join {
+                break;
+            }
+            joins.push((dst, a, b));
+            yes -= 1;
+            no -= 1;
+        }
+        if joins.is_empty() {
             return None;
         }
-        let id = match (&ops[first..other - 2], &ops[other..after - 1]) {
+        match (&ops[first..yes], &ops[other..no]) {
             ([Op::Stop], _) => {
                 self.push(Kind::Bit, Expr::Check(test, false))?;
-                self.sequence(ops, other, after - 1)?;
-                self.get(right)?
+                self.sequence(ops, other, no)?;
+                for (dst, _, b) in joins {
+                    self.names[dst as usize] = Some(self.get(b)?);
+                }
             }
             (_, [Op::Stop]) => {
                 self.push(Kind::Bit, Expr::Check(test, true))?;
-                self.sequence(ops, first, other - 2)?;
-                self.get(left)?
+                self.sequence(ops, first, yes)?;
+                for (dst, a, _) in joins {
+                    self.names[dst as usize] = Some(self.get(a)?);
+                }
             }
             _ => {
                 let before = self.counts;
-                self.sequence(ops, first, other - 2)?;
-                let a = self.get(left)?;
+                self.sequence(ops, first, yes)?;
                 let counts = std::mem::replace(&mut self.counts, before);
-                self.sequence(ops, other, after - 1)?;
-                let b = self.get(right)?;
+                self.sequence(ops, other, no)?;
                 // Call markers are emitted only in observation mode.
-                if self.kind(a) != self.kind(b) || counts != self.counts {
+                if counts != self.counts {
                     return None;
                 }
-                self.push(self.kind(a), Expr::Choose(test, a, b))?
+                for (dst, left, right) in joins {
+                    let (a, b) = (self.get(left)?, self.get(right)?);
+                    if self.kind(a) != self.kind(b) {
+                        return None;
+                    }
+                    let out = if a == b {
+                        a
+                    } else {
+                        self.push(self.kind(a), Expr::Choose(test, a, b))?
+                    };
+                    self.names[dst as usize] = Some(out);
+                }
             }
-        };
-        self.names[dst as usize] = Some(id);
+        }
         Some(after)
     }
 }
