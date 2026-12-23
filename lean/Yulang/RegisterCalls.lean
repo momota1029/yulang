@@ -649,6 +649,27 @@ theorem checks_stages (first : A → X → Prop) (second : B → Y → Prop)
     rw [step]
     exact related b y z arg ok
 
+-- The arguments and the current captures are part of the same input.
+-- On a miss, the next check receives that input intact. The order
+-- may change between calls as long as each alternative is valid.
+theorem checks_fallback (input : A → X → Prop) (output : B → Y → Prop)
+    (call : A → Trace n Key Atom B) (first second : X → Option Y)
+    (left : ChecksCallback input output call first)
+    (right : ChecksCallback input output call second) :
+    ChecksCallback input output call (fun x =>
+      match first x with
+      | some y => some y
+      | none => second x) := by
+  intro a x y related ok
+  dsimp only at ok
+  cases hit : first x with
+  | none =>
+    rw [hit] at ok
+    exact right a x y related ok
+  | some z =>
+    rw [hit] at ok
+    exact left a x y related (hit.trans ok)
+
 theorem checked_callback (input : A → X → Prop) (call : A → Trace n Key Atom B)
     (check : X → Option B) (valid : ChecksCallback input Eq call check)
     (a : A) (x : X) (arg : input a x) (next : B → Trace n Key Atom C) :

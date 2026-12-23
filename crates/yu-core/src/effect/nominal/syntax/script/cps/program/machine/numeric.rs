@@ -5,6 +5,7 @@ use super::*;
 use direct::Word;
 mod callbacks;
 mod calls;
+mod plans;
 pub(super) use calls::Stack;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
@@ -34,7 +35,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn numeric(
         &mut self,
         dst: u32,
-        f: &Function,
+        id: u32,
         up: &[V],
         args: Args,
         tail: bool,
@@ -50,6 +51,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.words.push(self.number_operand(x)?);
         }
         self.numeric_stack.begin();
+        let f = &self.p.functions[id as usize];
         let result = if let Some(plan) =
             self.numeric_stack
                 .real::<TRACE>(self.p, f, &self.words[1..], false)
@@ -66,7 +68,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             Body::new(self.p, &self.constants, up).run::<TRACE>(
                 &mut self.words,
                 &mut self.numeric_stack,
-                f.pc,
+                id,
             )?
         };
         match result {
@@ -91,6 +93,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.report.numeric_calls += 1 + self.numeric_stack.calls;
             self.report.nested_numeric += self.numeric_stack.calls;
             self.report.real_plans += self.numeric_stack.plans;
+            self.report.callback_plans += usize::from(self.numeric_stack.specialized);
             self.report.tails += usize::from(tail) + self.numeric_stack.tails;
         }
         Some(())
@@ -123,14 +126,14 @@ impl<'a> Body<'a> {
         &mut self,
         words: &mut Vec<Word>,
         stack: &mut Stack,
-        pc: usize,
+        id: u32,
         acc: Word,
         item: Word,
     ) -> Option<Word> {
         words.clear();
         words.extend([Word::Unit, acc, item]);
         stack.begin();
-        match self.run::<TRACE>(words, stack, pc)? {
+        match self.run::<TRACE>(words, stack, id)? {
             ResultSlots::One(x) => Some(x),
             ResultSlots::Fields(_) => None,
         }
@@ -150,10 +153,22 @@ impl<'a> Body<'a> {
         &mut self,
         words: &mut Vec<Word>,
         stack: &mut Stack,
-        mut pc: usize,
+        id: u32,
     ) -> Option<ResultSlots> {
         self.borrowed.clear();
         let p = self.p;
+        if !self.up.is_empty()
+            && let Some((value, calls, tails)) =
+                stack.cache.run::<TRACE>(p, id, self.up, &words[1..])
+        {
+            if TRACE {
+                stack.specialized = true;
+                stack.calls = calls;
+                stack.tails = tails;
+            }
+            return Some(ResultSlots::One(value));
+        }
+        let mut pc = p.functions[id as usize].pc;
         let mut base = 0;
         loop {
             let mut read = |x| self.read(&words[base..], stack, x);
@@ -161,7 +176,11 @@ impl<'a> Body<'a> {
                 Instr::Return(x) => {
                     let value = read(x)?;
                     let Some(frame) = stack.frames.pop() else {
-                        return Some(ResultSlots::One(value.result()?));
+                        let value = value.result()?;
+                        if !self.borrowed.is_empty() {
+                            stack.cache.observe::<TRACE>(p, id, self.up);
+                        }
+                        return Some(ResultSlots::One(value));
                     };
                     words.truncate(base);
                     words.push(value);

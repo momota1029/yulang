@@ -1,21 +1,29 @@
 use super::*;
 use smallvec::{SmallVec, smallvec};
 
+use value::V;
+mod callbacks;
+mod returns;
+use returns::Exit;
+
 pub(super) fn plan(p: &Program, f: &Function) -> Option<Plan> {
-    let locals = std::iter::once(Name::Empty)
-        .chain((0..f.arity).map(|i| Name::Value(i as u8)))
-        .collect();
-    Builder {
-        p,
-        ops: Vec::new(),
-        next: f.arity,
-        locals,
-        captures: Vec::new(),
-        base: 0,
-        stack: Vec::new(),
-        branches: Vec::new(),
+    Builder::new(p, f, None, true).lower(f)
+}
+
+pub(in super::super) fn specialize<const TRACE: bool>(
+    p: &Program,
+    f: &Function,
+    up: &[V],
+) -> Option<Guarded> {
+    let mut builder = Builder::new(p, f, Some(up), TRACE);
+    let code = builder.lower(f)?;
+    if code.tuple || builder.inputs.is_empty() {
+        return None;
     }
-    .lower(f)
+    Some(Guarded {
+        code,
+        inputs: builder.inputs.into_boxed_slice(),
+    })
 }
 
 // Bound duplicated suffixes, nested identity calls, and the work
@@ -24,6 +32,12 @@ const LIMIT: usize = 128;
 
 struct Builder<'a> {
     p: &'a Program,
+    // None builds the closed f64-only plan shared by a Program.
+    // Some allows checked mixed operations and guarded capture paths.
+    up: Option<&'a [V]>,
+    borrowed: Vec<&'a V>,
+    inputs: Vec<inputs::Input>,
+    count_calls: bool,
     ops: Vec<Op>,
     next: usize,
     locals: Vec<Name>,
@@ -54,6 +68,8 @@ enum Name {
     Value(u8),
     Test(u8),
     Environment(u32, Args),
+    Partial(Args),
+    Borrowed(u8),
     Width,
     Empty,
 }
@@ -68,7 +84,27 @@ impl Name {
     }
 }
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
+    fn new(p: &'a Program, f: &Function, up: Option<&'a [V]>, count_calls: bool) -> Self {
+        let locals = std::iter::once(Name::Empty)
+            .chain((0..f.arity).map(|i| Name::Value(i as u8)))
+            .collect();
+        Self {
+            p,
+            up,
+            borrowed: Vec::new(),
+            inputs: Vec::new(),
+            count_calls,
+            ops: Vec::new(),
+            next: f.arity,
+            locals,
+            captures: Vec::new(),
+            base: 0,
+            stack: Vec::new(),
+            branches: Vec::new(),
+        }
+    }
+
     fn slot(&mut self) -> Option<u8> {
         if self.next >= SLOTS {
             return None;
@@ -82,30 +118,43 @@ impl Builder<'_> {
             Src::Local(i) | Src::Take(i) if i != 0 => {
                 self.locals.get(self.base + i as usize).copied()
             }
-            Src::Up(i) => {
-                let Name::Environment(_, up) = self.locals[self.base] else {
-                    return None;
-                };
-                if i >= up.count {
-                    return None;
+            Src::Up(i) => match self.locals[self.base] {
+                Name::Environment(_, up) if i < up.count => {
+                    self.captures.get(up.first as usize + i as usize).copied()
                 }
-                self.captures.get(up.first as usize + i as usize).copied()
+                Name::Borrowed(parent) => self.input(inputs::Path::Captured(parent, i)),
+                Name::Empty if self.base == 0 => self.input(inputs::Path::Up(i)),
+                _ => None,
+            },
+            Src::Function(id) => Some(Name::Environment(id, Args::default())),
+            Src::Small(n) if self.up.is_some() => {
+                let dst = self.slot()?;
+                self.ops.push(Op::Integer(dst, n.into()));
+                Some(Name::Value(dst))
+            }
+            Src::Bit(b) if self.up.is_some() => {
+                let dst = self.slot()?;
+                self.ops.push(Op::Bit(dst, b));
+                Some(Name::Value(dst))
             }
             Src::Const(i) => {
-                let Value::Float(bits) = self.p.constants[i as usize] else {
-                    return None;
-                };
                 let dst = self.slot()?;
-                self.ops.push(Op::Literal(dst, bits));
+                let op = match &self.p.constants[i as usize] {
+                    Value::Float(bits) => Op::Literal(dst, *bits),
+                    Value::Num(n) if self.up.is_some() => Op::Integer(dst, i64::try_from(n).ok()?),
+                    Value::Bit(b) if self.up.is_some() => Op::Bit(dst, *b),
+                    _ => return None,
+                };
+                self.ops.push(op);
                 Some(Name::Value(dst))
             }
             Src::Unit => Some(Name::Empty),
-            Src::Minimum(_) => Some(Name::Width),
+            Src::Minimum(_) if self.up.is_none() => Some(Name::Width),
             _ => None,
         }
     }
 
-    fn lower(mut self, f: &Function) -> Option<Plan> {
+    fn lower(&mut self, f: &Function) -> Option<Plan> {
         let mut pc = f.pc;
         for _ in 0..LIMIT {
             let (dst, name) = match self.p.code[pc] {
@@ -115,8 +164,10 @@ impl Builder<'_> {
                 }
                 Instr::Copy(dst, x) => (dst, self.read(x)?),
                 Instr::Unless(x, to) if to > pc => {
-                    let Name::Test(cond) = self.read(x)? else {
-                        return None;
+                    let cond = match self.read(x)? {
+                        Name::Test(i) => i,
+                        Name::Value(i) if self.up.is_some() => i,
+                        _ => return None,
                     };
                     self.branches.push(Branch {
                         depth: self.stack.len(),
@@ -136,19 +187,54 @@ impl Builder<'_> {
                     let pos = self.slot()?;
                     self.ops.push(Op::Binary(pos, op, a, b));
                     let name = match op {
-                        Arithmetic::Less | Arithmetic::Eq | Arithmetic::Greater => Name::Test(pos),
-                        Arithmetic::Add | Arithmetic::Sub | Arithmetic::Mul | Arithmetic::Div => {
-                            Name::Value(pos)
+                        Arithmetic::Less | Arithmetic::Eq | Arithmetic::Greater
+                            if self.up.is_none() =>
+                        {
+                            Name::Test(pos)
                         }
+                        _ => Name::Value(pos),
                     };
                     (dst, name)
                 }
-                Instr::Cast(dst, x, id)
-                    if matches!(self.p.conversions[id as usize], Shape::Number(Base::Float)) =>
-                {
-                    (dst, Name::Value(self.read(x)?.index()?))
+                Instr::Not(dst, x) if self.up.is_some() => {
+                    let i = self.read(x)?.index()?;
+                    let pos = self.slot()?;
+                    self.ops.push(Op::Not(pos, i));
+                    (dst, Name::Value(pos))
                 }
-                Instr::Width(dst, id) => {
+                Instr::Project(dst, x, index) if self.up.is_some() => {
+                    let Name::Borrowed(parent) = self.read(x)? else {
+                        return None;
+                    };
+                    (dst, self.input(inputs::Path::Field(parent, index))?)
+                }
+                Instr::Argument(dst, f, x, ready) if self.up.is_some() => {
+                    let callee = self.read(f)?;
+                    self.target(callee)?;
+                    let actual = self.read(x)?;
+                    if !ready {
+                        pc = self.call(pc, dst, actual, Args::default(), false)?;
+                        continue;
+                    }
+                    (dst, actual)
+                }
+                Instr::Cast(dst, x, id) => {
+                    let input = self.read(x)?;
+                    match &self.p.conversions[id as usize] {
+                        Shape::Number(base) if self.up.is_some() => {
+                            let pos = self.slot()?;
+                            self.ops.push(Op::Cast(pos, input.index()?, *base));
+                            (dst, Name::Value(pos))
+                        }
+                        Shape::Number(Base::Float) => (dst, Name::Value(input.index()?)),
+                        Shape::Callback(id) if self.up.is_some() => {
+                            self.target(input)?;
+                            (dst, self.environment(*id, &[input])?)
+                        }
+                        _ => return None,
+                    }
+                }
+                Instr::Width(dst, id) if self.up.is_none() => {
                     let rule = &self.p.widths[id as usize];
                     if rule.owner != Src::Local(0) {
                         return None;
@@ -188,72 +274,19 @@ impl Builder<'_> {
                     tail,
                     edge: Edge::Ordinary,
                 } => {
-                    let env = match function {
-                        Src::Function(id) => Name::Environment(id, Args::default()),
-                        Src::Local(_) => self.read(function)?,
-                        _ => return None,
-                    };
-                    let Name::Environment(id, _) = env else {
-                        return None;
-                    };
-                    let target = &self.p.functions[id as usize];
-                    if !target.numeric || target.arity != args.count as usize {
-                        return None;
-                    }
-                    let mut actuals = [Name::Empty; 4];
-                    for (i, &x) in args.slice(self.p).iter().enumerate() {
-                        actuals[i] = Name::Value(self.read(x)?.index()?);
-                    }
-                    self.stack.push((self.base, pc + 1));
-                    self.ops.push(Op::Call(tail));
-                    self.base += dest as usize;
-                    self.locals.truncate(self.base);
-                    self.locals.push(env);
-                    self.locals.extend_from_slice(&actuals[..target.arity]);
-                    pc = target.pc;
+                    let f = self.read(function)?;
+                    pc = self.call(pc, dest, f, args, tail)?;
                     continue;
                 }
-                op @ (Instr::Return(_) | Instr::Build(..)) => {
-                    let result = match op {
-                        Instr::Return(x) => Output {
-                            tuple: false,
-                            positions: smallvec![self.read(x)?.index()?],
-                        },
-                        Instr::Build(_, product) if self.stack.is_empty() => {
-                            let Product::Tuple(fields) = self.p.products[product as usize] else {
-                                return None;
-                            };
-                            if fields.count as usize > SLOTS {
-                                return None;
-                            }
-                            let mut positions = SmallVec::new();
-                            for &src in fields.slice(self.p) {
-                                positions.push(self.read(src)?.index()?);
-                            }
-                            Output {
-                                tuple: true,
-                                positions,
-                            }
-                        }
-                        _ => return None,
-                    };
-                    match self.leave(result)? {
-                        Exit::Next(next) => {
-                            pc = next;
-                            continue;
-                        }
-                        Exit::Done(Output { tuple, positions }) => {
-                            if self.ops.is_empty() {
-                                return None;
-                            }
-                            return Some(Plan {
-                                ops: self.ops.into_boxed_slice(),
-                                outputs: positions.into_boxed_slice(),
-                                tuple,
-                            });
-                        }
+                op @ (Instr::Return(_)
+                | Instr::Build(..)
+                | Instr::Primitive(_, Builtin::Abort, ..)) => match self.finish(op)? {
+                    Exit::Next(next) => {
+                        pc = next;
+                        continue;
                     }
-                }
+                    Exit::Done(plan) => return Some(plan),
+                },
                 _ => return None,
             };
             self.locals.truncate(self.base + dst as usize);
@@ -262,65 +295,4 @@ impl Builder<'_> {
         }
         None
     }
-
-    // Finish an arm, or an entire inlined call. A branch owns the
-    // return of its own entry only, never a nested call's return.
-    // Patching jumps after both exits keeps every edge forward.
-    fn leave(&mut self, mut out: Output) -> Option<Exit> {
-        while self
-            .branches
-            .last()
-            .is_some_and(|b| b.depth == self.stack.len())
-        {
-            let Branch { depth, patch, arm } = self.branches.pop()?;
-            match arm {
-                Arm::First { saved, other } => {
-                    // The common slots are disjoint from both arms,
-                    // even if the result swaps or repeats operands.
-                    for pos in &mut out.positions {
-                        let dst = self.slot()?;
-                        self.ops.push(Op::Copy(dst, *pos));
-                        *pos = dst;
-                    }
-                    let end = self.ops.len();
-                    self.ops.push(Op::Jump(0));
-                    let to = u16::try_from(self.ops.len()).ok()?;
-                    let Op::Unless(_, target) = &mut self.ops[patch] else {
-                        return None;
-                    };
-                    *target = to;
-                    self.branches.push(Branch {
-                        depth,
-                        patch: end,
-                        arm: Arm::Second(out),
-                    });
-                    self.locals.truncate(self.base);
-                    self.locals.extend(saved);
-                    return Some(Exit::Next(other));
-                }
-                Arm::Second(common) => {
-                    if common.tuple != out.tuple || common.positions.len() != out.positions.len() {
-                        return None;
-                    }
-                    for (&dst, &src) in common.positions.iter().zip(&out.positions) {
-                        self.ops.push(Op::Copy(dst, src));
-                    }
-                    self.ops[patch] = Op::Jump(u16::try_from(self.ops.len()).ok()?);
-                    out = common;
-                }
-            }
-        }
-        let Some((parent, next)) = self.stack.pop() else {
-            return Some(Exit::Done(out));
-        };
-        self.locals.truncate(self.base);
-        self.locals.push(Name::Value(out.positions[0]));
-        self.base = parent;
-        Some(Exit::Next(next))
-    }
-}
-
-enum Exit {
-    Next(usize),
-    Done(Output),
 }

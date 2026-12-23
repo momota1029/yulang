@@ -44,13 +44,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         while done < length {
             let Some(item) = source.word(done) else { break };
             let Some(next) =
-                body.step::<TRACE>(&mut self.words, &mut self.numeric_stack, f.pc, value, item)
+                body.step::<TRACE>(&mut self.words, &mut self.numeric_stack, id, value, item)
             else {
                 break;
             };
             if TRACE {
                 self.report.nested_numeric += self.numeric_stack.calls;
                 self.report.real_plans += self.numeric_stack.plans;
+                self.report.callback_plans += usize::from(self.numeric_stack.specialized);
                 self.report.numeric_calls += self.numeric_stack.calls;
                 self.report.calls += self.numeric_stack.calls;
                 self.report.tails += self.numeric_stack.tails;

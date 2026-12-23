@@ -203,6 +203,16 @@ impl V {
         }
     }
 
+    // A checked block cannot observe crossings (RegisterCalls.checks_crossing).
+    // Keep guarded suspensions in the general interpreter.
+    pub(super) fn numeric_view(&self) -> Option<&Self> {
+        let mut v = self;
+        while let Self::Crossed(pair, _) = v {
+            v = &pair.1;
+        }
+        (!matches!(v, Self::Closure(_, f) if f.guard.is_some())).then_some(v)
+    }
+
     pub fn delayed(&self, p: &Program) -> bool {
         let mut f = self;
         let mut seen = 0;

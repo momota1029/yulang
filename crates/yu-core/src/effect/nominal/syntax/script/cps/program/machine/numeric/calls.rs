@@ -4,6 +4,8 @@
 use super::*;
 
 pub(in super::super) struct Stack {
+    pub(super) cache: plans::Cache,
+    pub(in super::super) specialized: bool,
     pub(super) reals: real::Slots,
     pub(in super::super) plans: usize,
     pub(super) frames: Vec<Frame>,
@@ -15,6 +17,8 @@ pub(in super::super) struct Stack {
 impl Default for Stack {
     fn default() -> Self {
         Self {
+            cache: Default::default(),
+            specialized: false,
             reals: [0; real::SLOTS],
             plans: 0,
             frames: Vec::new(),
@@ -39,6 +43,7 @@ impl Stack {
         self.calls = 0;
         self.tails = 0;
         self.plans = 0;
+        self.specialized = false;
     }
 
     pub(super) fn real<'a, const TRACE: bool>(

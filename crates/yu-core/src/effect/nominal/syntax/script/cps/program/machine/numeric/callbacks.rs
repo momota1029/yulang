@@ -4,19 +4,15 @@
 use super::*;
 
 impl<'a> Body<'a> {
-    pub(super) fn import(&mut self, mut v: &'a V) -> Option<Word> {
-        // A crossing does not change a number. A function behind one
-        // may be observed only by a call that itself passes the check.
-        while let V::Crossed(pair, _) = v {
-            v = &pair.1;
-        }
+    pub(super) fn import(&mut self, v: &'a V) -> Option<Word> {
+        let v = v.numeric_view()?;
         Some(match v {
             V::Minimum(b) => Word::Minimum(*b),
             V::Width(bound, tag) => Word::Width(*bound, *tag),
             V::Unit => Word::Unit,
-            V::Function(id) => Word::Function(*id),
-            V::Closure(_, f) if f.guard.is_some() => return None,
-            V::Closure(..) | V::Partial(_) | V::Struct(..) | V::Record(..) => {
+            // A capture can select a different function at the next
+            // invocation, even when its environment is empty.
+            V::Function(_) | V::Closure(..) | V::Partial(_) | V::Struct(..) | V::Record(..) => {
                 let i = u32::try_from(self.borrowed.len()).ok()?;
                 self.borrowed.push(v);
                 Word::Borrowed(i)

@@ -2,23 +2,37 @@
 //! results once, including joins and the results of inlined calls.
 //! An entry that needs more space keeps the general word interpreter.
 use super::*;
+pub(super) mod inputs;
 mod lower;
+pub(super) use lower::specialize;
+
+/// Only the execution-local numeric stack owns capture-dependent plans.
+pub(super) struct Guarded {
+    pub inputs: Box<[inputs::Input]>,
+    pub code: Plan,
+}
 
 #[derive(Debug)]
 pub(super) struct Plan {
-    ops: Box<[Op]>,
+    pub ops: Box<[Op]>,
     pub outputs: Box<[u8]>,
     pub tuple: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
-enum Op {
+pub(super) enum Op {
     Literal(u8, u64),
     Binary(u8, Arithmetic, u8, u8),
     Unless(u8, u16),
     Jump(u16),
     Copy(u8, u8),
     Call(bool),
+    // Only emitted by the checked interpreter's mixed numeric plans.
+    Integer(u8, i64),
+    Bit(u8, bool),
+    Not(u8, u8),
+    Cast(u8, u8, Base),
+    Stop,
 }
 
 // A single scratch area per machine. Slots never escape to closures,
@@ -56,6 +70,9 @@ impl Plan {
                 }
                 Op::Jump(to) => pc = to as usize,
                 Op::Copy(dst, src) => values[dst as usize] = values[src as usize],
+                Op::Integer(..) | Op::Bit(..) | Op::Not(..) | Op::Cast(..) | Op::Stop => {
+                    unreachable!("mixed plan in binary64 evaluation")
+                }
                 Op::Call(tail) => {
                     if TRACE {
                         calls += 1;

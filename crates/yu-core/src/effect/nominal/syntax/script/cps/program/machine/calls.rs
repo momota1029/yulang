@@ -157,7 +157,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && args.count as usize == fun.arity
             && self.used <= self.depth
             && self.calls.last().is_none_or(|r| r.root != SCALAR)
-            && self.numeric(dest, fun, up, args, tail).is_some()
+            && self.numeric(dest, id, up, args, tail).is_some()
         {
             return Ok(());
         }

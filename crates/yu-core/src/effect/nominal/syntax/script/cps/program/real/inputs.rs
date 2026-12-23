@@ -1,0 +1,53 @@
+//! Number the inputs of a repeatedly called closure. Retain paths and
+//! expected entry ids. The entire environment belongs to the current call.
+use super::{Projection, value::V};
+
+pub(in super::super) const LIMIT: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in super::super) enum Path {
+    Up(u32),
+    Captured(u8, u32),
+    Field(u8, u32),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(in super::super) enum Kind {
+    Value(u8),
+    Callable(u32),
+    Product,
+}
+
+#[derive(Debug)]
+pub(in super::super) struct Input {
+    pub path: Path,
+    pub kind: Kind,
+}
+
+impl Path {
+    // The builder and every use follow the same path. A changed
+    // receiver layout must go through the normal field lookup.
+    pub(in super::super) fn read<'a>(
+        self,
+        p: &super::Program,
+        up: &'a [V],
+        earlier: &[&'a V],
+    ) -> Option<&'a V> {
+        let value = match self {
+            Self::Up(i) => up.get(i as usize)?,
+            Self::Captured(parent, i) => {
+                let V::Closure(_, f) = earlier[parent as usize] else {
+                    return None;
+                };
+                f.captures.get(i as usize)?
+            }
+            Self::Field(parent, index) => {
+                let Projection::Named(name) = &p.projections[index as usize] else {
+                    return None;
+                };
+                earlier[parent as usize].named_field(name).ok()?
+            }
+        };
+        value.numeric_view()
+    }
+}

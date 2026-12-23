@@ -77,11 +77,82 @@ say: total (scaled 1000000000000000000)"#,
 }
 
 #[test]
+fn a_prepared_call_rechecks_its_target_and_reads_the_current_captures() {
+    let t = check(
+        r#"struct reader { f: int -> int -> float }
+my total (r:reader) bias =
+    (0..<32).fold 0.0: \s i -> s+r.f i bias
+my offset n = reader { f: \a b -> a+b+n }
+my mul n = reader { f: \a b -> a*b-n }
+say: total (offset 1) 3
+say: total (offset 3) 2
+say: total (mul 2) 4
+say: total (offset 5) 1"#,
+        "624.0\n656.0\n1920.0\n688.0\n",
+    );
+    assert_eq!(t.reduced, 128);
+    assert!(t.callback_plans > 0);
+}
+
+#[test]
+fn two_alternating_callbacks_can_reuse_the_same_fold_entry() {
+    // No single target can cover more than 96 elements.
+    let t = check(
+        r#"my apply f = (0..<48).fold 0: \s i -> s+f i
+my inc i = i+1
+my double i = i*2
+say: apply inc
+say: apply double
+say: apply inc
+say: apply double"#,
+        "1176\n2256\n1176\n2256\n",
+    );
+    assert!(t.callback_plans > 96);
+}
+
+#[test]
+fn an_effectful_replacement_uses_the_original_calling_convention() {
+    let t = check(
+        r#"my total f = (0..<32).fold 0: \s i -> s + f i
+my plain i = i+1
+my display i =
+    if i==30: say 42
+    i
+say: total plain
+say: total display
+say: total plain"#,
+        "528\n42\n496\n528\n",
+    );
+    assert_eq!(t.reduced, 64);
+    assert!(t.callback_plans > 32);
+}
+
+#[test]
+fn prepared_branches_and_failed_arithmetic_use_the_current_element() {
+    let t = check(
+        r#"my total f = (0..<40).fold 0: \a i -> a + f i
+my scale n = \x -> if x < n: 2*x else: x-n
+say: total (scale 30)
+say: total (scale 10)"#,
+        "915\n525\n",
+    );
+    assert!(t.callback_plans > 0);
+    let t = check(
+        r#"my sum f = (0..<24).fold 0: \a i -> a + f i
+my run(x:int) = if x == 20: 9223372036854775807 else: 1
+say: sum run"#,
+        "9223372036854775830\n",
+    );
+    assert!(t.callback_plans > 0);
+    assert_eq!(t.reduced, 20);
+}
+
+#[test]
 fn the_first_abort_of_a_callback_preserves_prior_output() {
     use yu_core::effect::nominal::syntax::script::RunError;
-    let source = r#"my total f = [1,2,3].fold 0: \a i -> a + f i
+    let source = r#"my total f = (0..<42).fold 0: \a i -> a + f i
 my g i =
-    if i==2: builtin::abort "hit"
+    if i==24: builtin::abort "hit"
     i+1
 say 4
 say: total g"#;
