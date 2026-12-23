@@ -90,3 +90,14 @@ say: (med[0],mad[0] == 1.4826*64.0,sparse[255],(diag.col_collapse ids)[255])"#,
         "(128.5, true, 0.0, 256.0)\n",
     );
 }
+
+#[test]
+fn a_scan_on_a_single_long_axis_does_not_copy_every_completed_prefix() {
+    check_storage(
+        r#"use std::stats::series::*
+my unit = ids.map: \_ -> 1.0
+say: ((cumsum unit)[255],(cumprod unit)[255],(cummin xs)[255],(cummax xs)[255])
+say: ((ewma 0.5 unit)[255],(rolling_sum 3 xs)[253],(rolling_mean 3 xs)[0])"#,
+        "(256.0, 1.0, 1.0, 256.0)\n(1.0, 765.0, 2.0)\n",
+    );
+}

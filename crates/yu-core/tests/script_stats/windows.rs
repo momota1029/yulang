@@ -122,3 +122,40 @@ fn degenerate_windows_and_invalid_seasons_fail_clearly() {
         );
     }
 }
+
+#[test]
+fn fixed_length_scans_keep_the_input_and_the_order_of_compensated_updates() {
+    let src = r#"use std::stats::series::*
+my xs = [3.0,-2.0,-2.0,4.0]
+cumsum xs
+cummin xs
+cummax xs
+cumprod xs
+ewma 0.5 xs
+rolling_sum 1 xs
+rolling_sum 4 xs
+rolling_sum 5 xs
+rolling_mean 2 xs
+xs
+(cumsum [],cumprod [],cummin [],cummax [],ewma 0.5 [],rolling_sum 1 [])
+(cumsum [1e20,1.0,-1e20])[2]
+rolling_sum 3 [1e20,1.0,-1e20,1e20]"#;
+    assert_eq!(
+        roots(src),
+        [
+            "[3.0, 1.0, -1.0, 3.0]",
+            "[3.0, -2.0, -2.0, -2.0]",
+            "[3.0, 3.0, 3.0, 4.0]",
+            "[3.0, -6.0, 12.0, 48.0]",
+            "[3.0, 0.5, -0.75, 1.625]",
+            "[3.0, -2.0, -2.0, 4.0]",
+            "[3.0]",
+            "[]",
+            "[0.5, -2.0, 1.0]",
+            "[3.0, -2.0, -2.0, 4.0]",
+            "([], [], [], [], [], [])",
+            "1.0",
+            "[1.0, 1.0]",
+        ],
+    );
+}
