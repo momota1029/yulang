@@ -47,7 +47,7 @@ pub restore_columns(s: column_scaling, source) =
         my x = m.read i j
         s.origins[j]+(s.offsets[j]+s.scales[j]*x)
 
-my check_width (s: column_scaling) p =
+our check_width (s: column_scaling) p =
     if not (builtin::length s.scales == p):
         builtin::abort "bioc: incompatible number of columns"
 

@@ -40,3 +40,24 @@ say m.singular_values
 - `python3 tools/bioc/check_guide.py "$cli"` で公開名と実行例を含む 31 本が通った。
 - `lake build --wfail Yulang.BiocSparse` と `lake env lean --trust=0 --stdin` で
   上記 4 定理の `#print axioms` はいずれも `propext, Classical.choice, Quot.sound`。
+
+## 変換を含む行列とベクトルの積
+
+列ごとの変換を `f_j` とし、`Z[i,j] = f_j(X[i,j])` とする。
+未格納の位置がある列では `b[j] = f_j(0)`、ない列では `b[j] = 0` と置く。
+各行の `Zv` は共通の `Σ b[j]v[j]` に、格納された位置だけ
+`Z[i,j]v[j] − b[j]v[j]` を加えたものになる。
+`Zᵀw` の第 j 成分は、未格納の位置の重みの和に `b[j]` を掛け、
+格納された位置の `Z[i,j]w[i]` を足す。未格納分の重みは全体の和から格納分を引く。
+予測時の桁落ちを抑えるため、格納分は元の値から変換し、ゼロの変換との差を格納しない。
+
+`BiocSparse.affine_dot` は各座標を「重み、基準値、格納された値の有無と値」で表し、
+この加減算が展開した内積に等しいことを可換環上で示す。`repeated_baseline` は基準値が
+一定のときの積のくくり出しを扱う。両方とも単体の公理監査で
+`propext, Classical.choice, Quot.sound`。数値誤差や CSC と座標列の変換は対象外。
+
+[積と射影の回帰試験](../../crates/yu-core/tests/script_stats/bioc_products.rs) 6 件で
+空の軸、入力の不変性、寸法の事前検査、列の順序、`1e16` 付近の差と、共通部分だけが
+オーバーフローする `1e308` の例を検査した。上記 `compare_sources.py` に R の
+`%*%` と `crossprod` との照合を加えた。学習に使わない入力にも全ゼロの行と列を設け、
+同じ SVD 23 件、PCA 21 件の範囲で各方向の積と疎行列の予測を追加照合した。

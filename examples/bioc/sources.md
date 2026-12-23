@@ -124,3 +124,35 @@ say: (params.restore_columns z).realize
 `params.centers` は表示用に基準値と差を足した値で、丸めが起こり得る。
 `fit_column_scale` は各列を 1 回読み、変換は行列の読み出し時に適用する。再度呼ぶときも同じ
 位置から同じ値を読み出せる入力を使う。
+
+## 中心と尺度を適用したままベクトルを掛ける
+
+`std::bioc::products` の `column_products t m` は、変換後の行列を `Z` とすると、
+`Zv` と `Zᵀw` を繰り返し計算できる `matrix_operator` を返す。
+`ColumnProducts` を使えば `m.column_products t` とも書ける。行数は `op.rows`、列数は `op.cols`。
+
+```yulang
+use std::bioc::sparse::*
+use std::bioc::scaled::*
+use std::bioc::products::*
+
+my m = sparse_matrix 4 2 [1,3,0,1] [0,0,1,1] [2.0,6.0,-4.0,8.0]
+my t = column_scale [2.0,1.0] [2.0,0.5]
+my op = m.column_products t
+say: op.matvec [1.0,0.25]
+say: op.crossprod [1.0,-2.0,3.0,0.0]
+```
+
+```text
+[-3.5, 3.5, -1.5, 1.5]
+[-4.0, -44.0]
+```
+
+関数では `operator_matvec v op` と `operator_crossprod w op` を使う。
+`v` は列数、`w` は行数と同じ長さの有限なベクトルを渡す。
+
+疎行列なら、格納した値を変換した配列と、ゼロを変換した列ごとの値を保持する。
+各積は、通常は行数・列数・非ゼロ数の和に比例する回数で要素をたどる。
+共通部分の計算でオーバーフローした場合は、影響した出力だけ各位置を参照して計算し直す。
+遅延行列なら、掛けるたびに 1 行または 1 列ずつ全要素を読む。
+[学習後の射影](decomposition.md)も、疎行列を直接渡すとこの積を使う。
