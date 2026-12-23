@@ -121,6 +121,7 @@ fn prepare(lib: &Prelude, group: Group) -> Check<Exports> {
                     Interface {
                         functions: HashMap::new(),
                         methods: driver.interface_methods(ty),
+                        columns: Box::default(),
                     },
                 );
             }

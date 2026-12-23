@@ -500,6 +500,63 @@ project [([5],0),([2],1)]"#;
 }
 
 #[test]
+fn fold_callbacks_use_each_actual_capture_and_keep_shadowed_inputs_open() {
+    let src = r#"struct obs {i:int,values:list int}
+my collect xs f = xs.fold []: \acc x -> acc+[f x]
+my by_index data ids = collect ids: \i -> data[i]
+my shadow data xs = collect xs: \data -> data
+my rows = [obs {i:0,values:[1,2]},obs {i:1,values:[]}]
+by_index [10,20] [1,0]
+by_index [[10],[20,30]] [0,1,1]
+my result = by_index rows [1,0]
+result[1].values
+by_index rows []
+shadow 4 [[[1]],[]]
+shadow [[2]] [1,2]
+by_index [30,40] [0]"#;
+    assert_eq!(
+        run(src),
+        [
+            "[20, 10]",
+            "[[10], [20, 30], [20, 30]]",
+            "[1, 2]",
+            "[]",
+            "[[[1]], []]",
+            "[1, 2]",
+            "[30]",
+        ]
+    );
+}
+
+#[test]
+fn the_second_map_callback_can_exit_the_enclosing_loop() {
+    for call in ["xs.map", "std::data::list::map xs"] {
+        let src = format!(
+            r#"my xs = [1,2,3]
+my $count = 0
+for i in 0..<2:
+    my a = {call}: \x ->
+        &count += 1
+        if x == 2: last
+        x
+    &count += builtin::length a
+$count"#
+        );
+        assert_eq!(run(&src), ["()", "2"]);
+    }
+}
+
+#[test]
+fn mapped_resumptions_keep_their_prefix_and_each_distinct_suffix() {
+    let src = r#"use std::control::nondet::*
+nondet::list: [1,2].map: \x -> if nondet::branch(): [x] else: [-x]"#;
+    assert_eq!(
+        run(src),
+        ["[[[1], [2]], [[1], [-2]], [[-1], [2]], [[-1], [-2]]]"]
+    );
+}
+
+#[test]
 fn fold_map_and_unannotated_folds_can_exchange_nested_products() {
     let src = r#"struct measurement {index:int, values:list int}
 my visit n =

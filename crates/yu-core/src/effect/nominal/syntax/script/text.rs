@@ -168,15 +168,21 @@ pub(super) fn opaque(name: &str) -> Option<&'static str> {
 }
 
 // Infer the actual Yulang wrappers in the defining environment. Only
-// schemes cross images. A missing scheme still reserves its method
-// name on a known receiver, so that it cannot become a record constraint.
+// schemes and portable layout dependencies cross images. A missing
+// scheme still reserves its method name on a known receiver, so that
+// it cannot become a record constraint.
 mod interfaces;
 pub(in super::super) use interfaces::Interfaces;
 pub(super) use interfaces::Lookup;
 
+type ColumnSite = rowan::ast::SyntaxNodePtr<yu_syntax::YulangLanguage>;
+
 pub(in super::super) struct Interface {
     pub(super) functions: HashMap<String, Arc<Scheme>>,
     pub(super) methods: HashMap<String, Option<Arc<Scheme>>>,
+    // Kind and range in the same immutable source, never a rowan
+    // cursor or a solved product owned by another driver.
+    columns: Box<[(ColumnSite, rows::PortableColumns)]>,
 }
 
 impl Prelude {
@@ -243,9 +249,20 @@ impl Driver<'_> {
                 Some((name.clone(), v.row_definition()?.inferred.get()?.clone()))
             })
             .collect();
+        let columns = self
+            .decisions
+            .column_plans
+            .iter()
+            .filter_map(|(node, plan)| {
+                let column = plan.portable()?;
+                (node.ancestors().last().as_ref() == Some(&self.bundled.loaded[path]))
+                    .then(|| (ColumnSite::new(node), column))
+            })
+            .collect();
         Ok(Interface {
             functions,
             methods: self.interface_methods(owner),
+            columns,
         })
     }
 
@@ -295,6 +312,13 @@ impl Driver<'_> {
         let config = matches!(module, Module::Config);
         let root = self.lib.bundled(module)?;
         let interface = self.interfaces.as_ref().and_then(|all| all.get(path));
+        if let Some(exports) = interface {
+            for (site, plan) in &exports.columns {
+                if let Some(node) = site.try_to_node(&root) {
+                    self.decisions.column_plans.insert(node, plan.bind());
+                }
+            }
+        }
         self.bundled.loaded.insert(path, root.clone());
         let mut scope = super::super::declarations::Scope::default();
         if config {

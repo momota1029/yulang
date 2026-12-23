@@ -1437,7 +1437,7 @@ mod exposure;
 mod families;
 mod folds;
 mod joins;
-pub(in super::super) use columns::ColumnPlan;
+pub(in super::super) use columns::{ColumnPlan, PortableColumns};
 mod lists;
 mod local;
 mod operators;

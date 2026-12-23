@@ -30,6 +30,30 @@ fn domain(function: &Data) -> Option<(&Node, Option<&Env>)> {
 }
 
 impl Driver<'_> {
+    fn callback_row(&self, f: &Data) -> Option<lists::RowShape> {
+        match f {
+            Data::Callback(c) => self.callback_row(&c.callee),
+            Data::Restricted(_, f) => self.callback_row(f),
+            Data::Lambda(env, n, 0) => {
+                let plan = self.decisions.column_plans.get(n)?;
+                plan.callback_row(&|name| {
+                    let v = env.get(name)?;
+                    if self.unpinned_seed(v) {
+                        return None;
+                    }
+                    lists::row_shape(self, v)
+                })
+            }
+            _ => {
+                let (def, start) = f.definition()?;
+                if def.params.len() != start + 1 || def.receiver.is_some() {
+                    return None;
+                }
+                def.inferred.get()?.callback_row(def.params.len())
+            }
+        }
+    }
+
     pub(super) fn fold_arg(
         &mut self,
         env: &Env,
@@ -83,6 +107,7 @@ impl Driver<'_> {
                 let shape = plan.resolve(
                     item,
                     &|name| lists::row_shape(self, closure?.get(name)?),
+                    &|name| self.callback_row(closure?.get(name)?),
                     &mut open,
                 );
                 self.plan_seed(&mut seed, &shape);
@@ -250,5 +275,93 @@ fn open_accumulator(v: &mut Data) {
             }
         }
         _ => (),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Count copies of the effect in the program as well as observing
+    // its dynamic trace. Two copies could still print the right output.
+    fn writes(script: &Script) -> usize {
+        script
+            .publish
+            .iter()
+            .filter(|e| matches!(e, Event::Write))
+            .count()
+    }
+
+    #[test]
+    fn closed_callback_results_need_only_one_loop_body() {
+        let lib = Prelude::load_standard().unwrap();
+        for collect in [
+            r"xs.fold []: \out x -> out+[f x]",
+            "xs.map f",
+            "std::data::list::map xs f",
+        ] {
+            let src = format!(
+                r#"my collect (xs:list int) f = {collect}
+my visit xs = collect xs: \i ->
+    say i
+    (true,[i,2])
+visit []
+visit [1,2,1]"#
+            );
+            let code = lib.compile_script(src.clone().into()).unwrap();
+            let mut out = Vec::new();
+            let result = code.run(&mut out, 128).unwrap();
+            assert_eq!(out, b"1\n2\n1\n");
+            assert_eq!(
+                result,
+                ["[]", "[(true, [1, 2]), (true, [2, 2]), (true, [1, 2])]"]
+            );
+            assert_eq!(writes(&code), 2, "{src}");
+        }
+    }
+
+    #[test]
+    fn supplied_functions_use_their_own_results_after_partial_application() {
+        let src = r#"my collect xs f = xs.fold []: \out x -> out+[f x]
+my tag (i:int) =
+    say i
+    false
+my pair (k:int) (i:int) =
+    say i
+    (true,[k,i])
+my xs = [1,3]
+collect xs tag
+collect xs (pair 5)"#;
+        let program = Prelude::standard()
+            .unwrap()
+            .compile_script(src.into())
+            .unwrap();
+        let mut out = Vec::new();
+        assert_eq!(
+            program.run(&mut out, 64).unwrap(),
+            ["[false, false]", "[(true, [5, 1]), (true, [5, 3])]"]
+        );
+        assert_eq!(out, b"1\n3\n1\n3\n");
+        assert_eq!(writes(&program), 2);
+    }
+
+    #[test]
+    fn nesting_maps_does_not_duplicate_the_innermost_effect() {
+        let src = r#"[1,2].map: \a ->
+    [1,2].map: \b ->
+        [1,2].map: \c ->
+            say 1
+            42"#;
+        let lib = Prelude::load_standard().unwrap();
+        for _ in 0..2 {
+            let script = lib.compile_script(src.into()).unwrap();
+            let mut out = Vec::new();
+            assert_eq!(
+                script.run(&mut out, 64).unwrap(),
+                ["[[[42, 42], [42, 42]], [[42, 42], [42, 42]]]"]
+            );
+            assert_eq!(out, b"1\n".repeat(8));
+            assert_eq!(writes(&script), 1);
+        }
     }
 }

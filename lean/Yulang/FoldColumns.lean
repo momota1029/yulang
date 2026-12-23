@@ -1,4 +1,5 @@
 import Yulang.NestedColumns
+import Yulang.CompoundAndMap
 
 /-!
 Column allocation after the element type has been resolved (§4b.1).
@@ -121,5 +122,19 @@ theorem fold_encoded {M : Type → Type} [Monad M] [LawfulMonad M]
   | nil => simp
   | cons x xs ih =>
     simp only [List.foldlM_cons, commutes, bind_map_left, ih, map_bind]
+
+-- A resolved callback result supplies t before we see the first item.
+-- The encoded traversal evaluates f once per position, in the instance's
+-- order, including duplicates. Empty inputs just return blank columns.
+theorem map_from_result {M : Type → Type} [Monad M] [LawfulMonad M]
+    {X : Type} (t : Layout) (f : X → M (t.Row α)) (xs : List X) :
+    xs.foldlM (fun acc x => do pure (join t acc (pack t [← f x]))) (blank t) =
+      (pack t <$> xs.mapM f) := by
+  have step := fold_encoded (pack t)
+    (fun acc x => do pure (acc ++ [← f x]))
+    (fun acc x => do pure (join t acc (pack t [← f x])))
+    (by intro s x; simp [pack_append]) xs []
+  rw [pack_nil, CompoundAndMap.map_trace] at step
+  simpa using step
 
 end Yulang.FoldColumns

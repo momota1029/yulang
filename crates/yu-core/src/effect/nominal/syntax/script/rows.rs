@@ -48,7 +48,7 @@ pub use signed::Activation;
 pub(super) use source::{Arm, Clause, Handler, Queue, annotation};
 pub(super) use stored::Store;
 
-pub(super) use graph::ColumnPlan;
+pub(super) use graph::{ColumnPlan, PortableColumns};
 
 // Site decisions of the source solver. They belong to this image's
 // declaration roots and to the corresponding immutable schemes.

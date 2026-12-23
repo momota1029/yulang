@@ -1,5 +1,5 @@
 pub type list 'a with:
-    pub xs.map f = std::data::list::map xs f
+    pub xs.map f = std::data::list::map_fold xs f
     pub xs.join sep = builtin::str_join xs sep
     pub xs.first = std::data::list::first xs
     pub xs.last = std::data::list::last xs
@@ -13,19 +13,7 @@ pub last xs =
 // Keep the instance's order, including repeated projections.
 pub map_fold xs f = xs.fold []: \out x -> out + [f x]
 
-pub map xs f =
-    my count = builtin::length xs
-    if count == 0:
-        []
-    else:
-        my $out = [f xs[0]]
-        my $first = true
-        for x in xs:
-            if $first:
-                &first = false
-            else:
-                &out = $out + [f x]
-        $out
+pub map (xs: list 'a) f = std::data::list::map_fold xs f
 
 pub enum list_view 'a = empty | leaf 'a | node(list 'a, list 'a)
 

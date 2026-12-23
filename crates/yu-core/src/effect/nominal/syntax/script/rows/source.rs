@@ -1461,7 +1461,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         site.lambda_inputs.push(scope.clone());
                     }
                 }
-                self.g.column_lambda(n, &params, env);
+                self.g.column_lambda(n, &params, output, env);
                 for (input, row) in params.into_iter().rev() {
                     output = self.g.arrow(input, output, row);
                     self.g.lambda_parameter(output);

@@ -13,7 +13,43 @@ pub(in super::super::super) enum ColumnPlan {
     Tuple(Rc<[ColumnPlan]>),
 }
 
+// Only this subset can cross standard-library images. A binding name
+// belongs to the immutable body. Its actual callback and any nominal
+// identity in the returned row always belong to the importing driver.
+pub(in super::super::super) enum PortableColumns {
+    ScalarList,
+    CallbackList(String),
+    ScalarReply,
+    UnitReply,
+}
+
+impl PortableColumns {
+    pub fn bind(&self) -> ColumnPlan {
+        use ColumnPlan::*;
+        match self {
+            Self::ScalarList => List(Rc::new(Fixed(RowShape::Leaf))),
+            Self::CallbackList(name) => List(Rc::new(Source(Origin::Reply(name.clone())))),
+            Self::ScalarReply => Fixed(RowShape::Leaf),
+            Self::UnitReply => Fixed(RowShape::Unit),
+        }
+    }
+}
+
 impl ColumnPlan {
+    pub fn portable(&self) -> Option<PortableColumns> {
+        use PortableColumns::*;
+        match self {
+            Self::List(row) => match &**row {
+                Self::Fixed(RowShape::Leaf) => Some(ScalarList),
+                Self::Source(Origin::Reply(name)) => Some(CallbackList(name.clone())),
+                _ => None,
+            },
+            Self::Fixed(RowShape::Leaf) => Some(ScalarReply),
+            Self::Fixed(RowShape::Unit) => Some(UnitReply),
+            _ => None,
+        }
+    }
+
     pub fn item(&self) -> Option<RowShape> {
         self.closed_item().filter(|shape| *shape != RowShape::Leaf)
     }
@@ -22,27 +58,43 @@ impl ColumnPlan {
     // allocation open until the field has a concrete representation.
     pub fn closed_item(&self) -> Option<RowShape> {
         let Self::List(row) = self else { return None };
+        row.closed()
+    }
+
+    fn closed(&self) -> Option<RowShape> {
         let mut open = false;
-        let shape = row.resolve(None, &|_| None, &mut open);
+        let shape = self.resolve(None, &|_| None, &|_| None, &mut open);
         (!open).then_some(shape)
+    }
+
+    // A unary site carries a solved result or a projection from its
+    // captures. A two-stage site carries the accumulator List or Tuple
+    // instead, which cannot be used as evidence for a returned value.
+    pub fn callback_row(&self, capture: &dyn Fn(&str) -> Option<RowShape>) -> Option<RowShape> {
+        match self {
+            Self::Fixed(row) => Some(row.clone()),
+            Self::Source(origin) => origin.resolve(None, capture, &|_| None),
+            _ => None,
+        }
     }
 
     pub fn resolve(
         &self,
         item: Option<&RowShape>,
         capture: &dyn Fn(&str) -> Option<RowShape>,
+        reply: &dyn Fn(&str) -> Option<RowShape>,
         open: &mut bool,
     ) -> RowShape {
         match self {
             Self::Fixed(shape) => shape.clone(),
-            Self::List(row) => RowShape::List(Rc::new(row.resolve(item, capture, open))),
+            Self::List(row) => RowShape::List(Rc::new(row.resolve(item, capture, reply, open))),
             Self::Tuple(fields) => RowShape::Tuple(
                 fields
                     .iter()
-                    .map(|x| x.resolve(item, capture, open))
+                    .map(|x| x.resolve(item, capture, reply, open))
                     .collect(),
             ),
-            Self::Source(origin) => origin.resolve(item, capture).unwrap_or_else(|| {
+            Self::Source(origin) => origin.resolve(item, capture, reply).unwrap_or_else(|| {
                 *open = true;
                 RowShape::Leaf
             }),
@@ -61,6 +113,7 @@ impl ColumnPlan {
 pub(in super::super::super) enum Origin {
     Item,
     Binding(String),
+    Reply(String),
     Element(Rc<Origin>),
     Field(Rc<Origin>, usize),
 }
@@ -70,18 +123,20 @@ impl Origin {
         &self,
         item: Option<&RowShape>,
         capture: &dyn Fn(&str) -> Option<RowShape>,
+        reply: &dyn Fn(&str) -> Option<RowShape>,
     ) -> Option<RowShape> {
         match self {
             Self::Item => item.cloned(),
             Self::Binding(name) => capture(name),
+            Self::Reply(name) => reply(name),
             Self::Element(parent) => {
-                let RowShape::List(x) = parent.resolve(item, capture)? else {
+                let RowShape::List(x) = parent.resolve(item, capture, reply)? else {
                     return None;
                 };
                 Some((*x).clone())
             }
             Self::Field(parent, i) => {
-                let RowShape::Tuple(fields) = parent.resolve(item, capture)? else {
+                let RowShape::Tuple(fields) = parent.resolve(item, capture, reply)? else {
                     return None;
                 };
                 fields.get(*i).cloned()
@@ -131,6 +186,10 @@ impl Inputs<'_> {
             for (i, &field) in fields.values().enumerate() {
                 self.add(g, field, Origin::Field(parent.clone(), i), depth + 1);
             }
+        } else if let Some(arrow) = g.ports[id].arrow {
+            if let Origin::Binding(name) = source {
+                self.add(g, arrow.output, Origin::Reply(name), depth + 1);
+            }
         } else if g.leaf(id) {
             let root = g.value_root(id);
             if let Some(outputs) = self.edges.get_or_init(|| projections(g)).get(&root) {
@@ -154,21 +213,27 @@ fn unbind(env: &mut HashMap<String, Id>, pattern: &Node) {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Value,
+    Cell,
+    Reply,
+}
+
 #[derive(Clone)]
 pub(in super::super) struct Site {
     node: Node,
     input: Id,
     item: Option<Id>,
     bindings: Option<Rc<HashMap<String, Id>>>,
+    target: Target,
 }
 
 impl Graph {
     pub(in super::super) fn discard_empty_sites(&mut self, value: Id) {
-        while self
-            .column_sites
-            .last()
-            .is_some_and(|site| site.input == value && site.item.is_none())
-        {
+        while self.column_sites.last().is_some_and(|site| {
+            site.input == value && site.item.is_none() && site.target == Target::Value
+        }) {
             self.column_sites.pop();
         }
     }
@@ -185,6 +250,7 @@ impl Graph {
             input,
             item,
             bindings,
+            target: Target::Value,
         });
     }
 
@@ -224,11 +290,17 @@ impl Graph {
         }
     }
 
-    pub fn column_lambda(&mut self, n: &Node, params: &[(Id, Id)], mut env: HashMap<String, Id>) {
-        let [earlier @ .., (input, _), (item, _)] = params else {
-            return;
-        };
-        for p in lambda::parameters(n).skip(earlier.len()) {
+    pub fn column_lambda(
+        &mut self,
+        n: &Node,
+        params: &[(Id, Id)],
+        output: Id,
+        mut env: HashMap<String, Id>,
+    ) {
+        // The call to a captured function need not pass it the fold
+        // item. An unresolved unary parameter must stay open, even if
+        // it shadows a capture that would have supplied a closed shape.
+        for p in lambda::parameters(n).skip(params.len().saturating_sub(2)) {
             match p {
                 lambda::Parameter::Name(t) => {
                     env.remove(t.text());
@@ -236,12 +308,18 @@ impl Graph {
                 lambda::Parameter::Pattern(pat) => unbind(&mut env, &pat),
             }
         }
-        self.column_site(
-            n,
-            *input,
-            Some(*item),
-            (!env.is_empty()).then(|| Rc::new(env)),
-        );
+        let bindings = (!env.is_empty()).then(|| Rc::new(env));
+        match params {
+            [_] => self.column_sites.push(Site {
+                node: n.clone(),
+                input: output,
+                item: None,
+                bindings,
+                target: Target::Reply,
+            }),
+            [.., (input, _), (item, _)] => self.column_site(n, *input, Some(*item), bindings),
+            [] => (),
+        }
     }
 
     pub fn resolve_column_plans(&mut self, d: &Driver<'_>) {
@@ -252,23 +330,22 @@ impl Graph {
                 input,
                 item: None,
                 bindings: None,
+                target: Target::Cell,
             });
         let sites = std::mem::take(&mut self.column_sites)
             .into_iter()
-            .map(|site| (site, false))
-            .chain(cells.map(|site| (site, true)));
+            .chain(cells);
         let edges = std::cell::OnceCell::new();
-        for (
-            Site {
-                node: site,
-                input: id,
-                item,
-                bindings,
-            },
-            cell,
-        ) in sites
+        for Site {
+            node: site,
+            input: id,
+            item,
+            bindings,
+            target,
+        } in sites
         {
-            if !self.lists.contains_key(&id)
+            if target != Target::Reply
+                && !self.lists.contains_key(&id)
                 && !self.products.get(&id).is_some_and(|xs| product::tuple(xs))
             {
                 continue;
@@ -294,10 +371,24 @@ impl Graph {
                 site: &site,
                 budget: TREE_LIMIT,
                 lists: false,
+                target,
             };
             let Some(plan) = layout.plan(self, id, 0) else {
                 continue;
             };
+            if target == Target::Reply {
+                if let Some(shape) = plan.closed() {
+                    self.column_plans.push((site, ColumnPlan::Fixed(shape)));
+                } else if matches!(
+                    plan,
+                    ColumnPlan::Source(
+                        Origin::Binding(_) | Origin::Element(_) | Origin::Field(_, _)
+                    )
+                ) {
+                    self.column_plans.push((site, plan));
+                }
+                continue;
+            }
             if !layout.lists {
                 continue;
             }
@@ -305,12 +396,57 @@ impl Graph {
                 && (matches!(**row, ColumnPlan::Open)
                     // A known scalar cell already has its layout. Do not
                     // ask the emitter to rediscover it on its first write.
-                    || !cell && item.is_none() && matches!(**row, ColumnPlan::Fixed(RowShape::Leaf)))
+                    || target == Target::Value && item.is_none() && matches!(**row, ColumnPlan::Fixed(RowShape::Leaf)))
             {
                 continue;
             }
             self.column_plans.push((site, plan));
         }
+    }
+}
+
+fn scalar_row(bound: Bound) -> Option<RowShape> {
+    if bound == Bound::UNIT {
+        Some(RowShape::Unit)
+    } else if !bound.range && !bound.unit && bound != Bound::NEVER {
+        Some(RowShape::Leaf)
+    } else {
+        None
+    }
+}
+
+impl Scheme {
+    // Named functions can be imported or supplied after partial
+    // application. Read the exported result only when each position
+    // already has a concrete representation, independent of arguments.
+    pub(in super::super::super) fn callback_row(&self, arity: usize) -> Option<RowShape> {
+        fn closed(ty: &Ty, depth: usize, left: &mut usize) -> Option<RowShape> {
+            if depth > 128 || *left == 0 {
+                return None;
+            }
+            *left -= 1;
+            Some(match ty {
+                Ty::List(_, item, _, _) => RowShape::List(Rc::new(closed(item, depth + 1, left)?)),
+                Ty::Product(fields, layout) if product::tuple(fields) && !layout.open => {
+                    let rows = fields
+                        .values()
+                        .map(|ty| closed(ty, depth + 1, left))
+                        .collect::<Option<_>>()?;
+                    RowShape::Tuple(rows)
+                }
+                Ty::Output(vars, b) if vars.is_empty() => scalar_row(*b)?,
+                _ => return None,
+            })
+        }
+        let mut ty = &self.ty;
+        for _ in 0..arity {
+            let Ty::Arrow(_, _, result) = ty else {
+                return None;
+            };
+            ty = result;
+        }
+        let mut left = TREE_LIMIT;
+        closed(ty, 0, &mut left)
     }
 }
 
@@ -320,6 +456,7 @@ struct Layout<'a, 'd> {
     inputs: PortMap<Origin>,
     budget: usize,
     lists: bool,
+    target: Target,
 }
 
 impl Layout<'_, '_> {
@@ -368,6 +505,9 @@ impl Layout<'_, '_> {
             }
         });
         let upper = g.ports[id].upper;
+        if self.target == Target::Reply && (lower != Bound::NEVER || upper.is_some()) {
+            return scalar_row(if lower == Bound::NEVER { upper? } else { lower }).map(Fixed);
+        }
         Some(if lower == Bound::UNIT || upper == Some(Bound::UNIT) {
             Fixed(RowShape::Unit)
         } else if lower != Bound::NEVER || upper.is_some() {

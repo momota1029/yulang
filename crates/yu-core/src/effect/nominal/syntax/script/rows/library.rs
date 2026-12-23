@@ -32,7 +32,7 @@ struct Site {
     index: usize,
     display: bool,
     float: Option<bool>,
-    scalar_list: bool,
+    columns: Option<PortableColumns>,
 }
 
 impl Driver<'_> {
@@ -58,11 +58,8 @@ impl Driver<'_> {
                     if let Some(float) = site.float {
                         self.decisions.float_cells.insert(node.clone(), float);
                     }
-                    if site.scalar_list {
-                        let row = ColumnPlan::Fixed(lists::RowShape::Leaf);
-                        self.decisions
-                            .column_plans
-                            .insert(node, ColumnPlan::List(Rc::new(row)));
+                    if let Some(plan) = &site.columns {
+                        self.decisions.column_plans.insert(node, plan.bind());
                     }
                 }
             }
@@ -88,20 +85,20 @@ impl Driver<'_> {
                 for (index, node) in f.body.descendants().enumerate() {
                     let display = self.decisions.display_plans.contains(&node);
                     let float = self.decisions.float_cells.get(&node).copied();
-                    let scalar_list = matches!(
-                        self.decisions.column_plans.get(&node),
-                        Some(ColumnPlan::List(item))
-                            if matches!(**item, ColumnPlan::Fixed(lists::RowShape::Leaf))
-                    );
-                    if display || float.is_some() || scalar_list {
+                    let columns = self
+                        .decisions
+                        .column_plans
+                        .get(&node)
+                        .and_then(ColumnPlan::portable);
+                    if display || float.is_some() || columns.is_some() {
                         displays += usize::from(display);
                         floats += usize::from(float.is_some());
-                        lists += usize::from(scalar_list);
+                        lists += usize::from(columns.is_some());
                         sites.push(Site {
                             index,
                             display,
                             float,
-                            scalar_list,
+                            columns,
                         });
                     }
                 }

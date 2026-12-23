@@ -3185,6 +3185,7 @@ run_cmd do
 #print axioms Yulang.FoldColumns.unpack_pack
 #print axioms Yulang.FoldColumns.read_updates
 #print axioms Yulang.FoldColumns.fold_encoded
+#print axioms Yulang.FoldColumns.map_from_result
 #print axioms Yulang.BiocSparse.endpoints
 #print axioms Yulang.BiocSparse.slice
 #print axioms Yulang.BiocSparse.drop_zero
