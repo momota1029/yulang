@@ -19,8 +19,8 @@ pub(super) struct Plan {
 #[derive(Clone, Copy)]
 #[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) enum Destination {
-    Map(u32),
-    Fold(u32),
+    Map { acc: u32, function: u32 },
+    Fold { acc: u32, function: u32 },
     State(Src),
 }
 
@@ -76,13 +76,16 @@ fn plan(p: &Program, pc: usize, kind: Loop) -> Option<Plan> {
             fun: Src::Function(id),
             acc,
             mapping,
-        } if mapping => (Destination::Map(acc), b.apply(id, smallvec![lane])?),
+        } if mapping => (
+            Destination::Map { acc, function: id },
+            b.apply(id, smallvec![lane])?,
+        ),
         Loop::Apply {
             fun: Src::Function(id),
             acc,
             ..
         } => (
-            Destination::Fold(acc),
+            Destination::Fold { acc, function: id },
             b.apply(id, smallvec![Input::Acc, lane])?,
         ),
         Loop::For => {

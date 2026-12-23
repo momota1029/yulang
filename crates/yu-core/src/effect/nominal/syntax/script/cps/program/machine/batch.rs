@@ -18,19 +18,24 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return Ok(());
         }
         let dst = match plan.destination {
-            Destination::Map(i) | Destination::Fold(i) => self.base + i as usize,
+            Destination::Map { acc, .. } | Destination::Fold { acc, .. } => {
+                self.base + acc as usize
+            }
             Destination::State(r) => {
                 let Ok(idx) = self.cell(r) else { return Ok(()) };
                 idx
             }
         };
-        let mapping = matches!(plan.destination, Destination::Map(_));
+        let mapping = matches!(plan.destination, Destination::Map { .. });
+        if matches!(input, Source::Reals(_)) {
+            return self.numeric_columns(plan.destination, len);
+        }
         let mut acc = if mapping {
             0
         } else if let V::Small(x) = self.regs[dst] {
             x
         } else {
-            return Ok(());
+            return self.numeric_columns(plan.destination, len);
         };
         let mut mapped = Vec::new();
         let mut blocks = vec![[0; WIDTH]; plan.ops.len() + 1];
@@ -51,15 +56,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.report.batch_fallbacks += usize::from(done < len);
             self.report.calls += done * plan.calls;
         }
-        if done != 0 {
-            self.regs[dst] = if !mapping {
-                V::Small(acc)
-            } else if done == len {
-                V::packed(Base::Int, mapped, None)
-            } else {
-                V::flat(mapped.into_iter().map(V::Small).collect())
-            };
+        if done == 0 {
+            return self.numeric_columns(plan.destination, len);
         }
+        self.regs[dst] = if !mapping {
+            V::Small(acc)
+        } else if done == len {
+            V::packed(Base::Int, mapped, None)
+        } else {
+            V::flat(mapped.into_iter().map(V::Small).collect())
+        };
         if done == len {
             self.pc = plan.exit;
         } else {
@@ -67,6 +73,24 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 V::Small(i64::try_from(done).map_err(|_| Invalid)?);
         }
         Ok(())
+    }
+
+    // A straight-line plan may first encounter a float in the source,
+    // the initial value or a uniform operand. Only an untouched loop
+    // can enter the general numeric traversal from its first item.
+    fn numeric_columns(&mut self, dest: Destination, len: usize) -> Run<()> {
+        if len < WIDTH {
+            return Ok(());
+        }
+        match dest {
+            Destination::Map { acc, function } => {
+                self.traverse_numeric::<true>(Src::Function(function), acc)
+            }
+            Destination::Fold { acc, function } => {
+                self.traverse_numeric::<false>(Src::Function(function), acc)
+            }
+            Destination::State(_) => Ok(()),
+        }
     }
 
     fn calculate(
@@ -100,7 +124,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 Arithmetic::Sub => reduce(vals, acc, i64::checked_sub),
                 _ => None,
             }
-        } else if matches!(plan.destination, Destination::Map(_)) {
+        } else if matches!(plan.destination, Destination::Map { .. }) {
             mapped.extend_from_slice(vals);
             Some(acc)
         } else {
