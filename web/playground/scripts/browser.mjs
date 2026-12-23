@@ -75,6 +75,16 @@ try {
     assert.equal(rejected.size, 0);
     await page.locator('[data-language-choice="ja"]').click();
     await page.locator('[data-theme-choice="dark"]').click();
+    await page.locator("#example-search").fill("PCAtools");
+    assert.deepEqual(await examples.allTextContents(), ["欠損補完と主成分分析"]);
+    await examples.first().click();
+    await ready();
+    assert.equal(await result.textContent(), [
+        "[1.0, 4.0]",
+        "[80.0, 20.0]",
+        "[E, F, G]",
+        "[[5.0, 3.0], [0.0, 1.0], [-1.0, 0.0]]",
+    ].join("\n"));
     await page.locator("#example-search").fill("名前付き");
     assert.equal(await examples.count(), 1);
     await examples.first().click();

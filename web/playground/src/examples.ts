@@ -2,6 +2,7 @@ import tour from "../../../examples/showcase.yu?raw";
 import stringMatch from "../../../examples/playground/string-match.yu?raw";
 import config from "../../../examples/playground/config.yu?raw";
 import dataMethods from "../../../examples/playground/data-methods.yu?raw";
+import observedPca from "../../../examples/bioc/observed_pca.yu?raw";
 import yulang2NamedDefaults from "../examples/yulang2-named-defaults.yu?raw";
 import yulang2Button from "../examples/yulang2-button.yu?raw";
 import localChange from "../../../examples/playground/local-change.yu?raw";
@@ -40,6 +41,7 @@ export const examples: Example[] = [
     { label: { ja: "文字列マッチ", en: "String Match" }, category: "control", source: stringMatch },
     { label: { ja: "設定ファイル", en: "Config" }, category: "io", source: config },
     { label: { ja: "データとメソッド", en: "Data & Methods" }, category: "data", source: dataMethods },
+    { label: { ja: "欠損補完と主成分分析", en: "PCAtools with Missing Data" }, category: "data", source: observedPca },
     { label: { ja: "名前付き既定値", en: "Named Defaults" }, category: "data", source: yulang2NamedDefaults },
     { label: { ja: "ボタン", en: "Button" }, category: "io", source: yulang2Button },
     { label: { ja: "局所的な変更", en: "Local Change" }, category: "data", source: localChange },

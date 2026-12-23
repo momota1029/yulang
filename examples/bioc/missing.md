@@ -192,6 +192,9 @@ say: x.row_observed_frequency_medians [1,99,3,4]
 
 ## 訓練時の補完値で別の地点を射影する
 
+[Playground](../../web/playground/README.md) の「データ」から「欠損補完と主成分分析」を選ぶ。
+例の検索欄に `PCAtools` と入力しても見つかる。
+
 [実行例](observed_pca.yu)は地点 A〜D の 2 項目 `level` と `drift` を集計し、
 それぞれの観測値の平均 1 と 4 で欠損を補う。`annotated_pca` に渡すときに転置し、
 測定項目を行、地点を列にする。中心化後の各項目の二乗和は 2 と 8、内積は 0 なので、

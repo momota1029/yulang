@@ -25,7 +25,7 @@ my incoming = gather channels future[0]
 my replacements = gather (match_keys ids incoming) means
 my held = (future.masked_table_at channels).fill_masked_cols replacements
 my scores = fit.project_source incoming held.delayed_transpose
-say means
-say fit.variance
+say means         // Training means in level, drift order.
+say fit.variance  // Percent explained by each component.
 say: column_at 0 future
-say scores
+say scores        // One [PC1, PC2] pair per new site, in that order.
