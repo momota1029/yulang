@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, ensure};
 use tempfile::{NamedTempFile, TempPath};
 
+pub mod compressed;
 mod coverage;
 pub mod labels;
 pub mod numbers;
