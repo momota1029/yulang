@@ -10,6 +10,8 @@ use yu_core::effect::nominal::syntax::{
 mod deferred;
 #[path = "yumark_chapters/mark.rs"]
 mod mark;
+#[path = "yumark_chapters/notes.rs"]
+mod notes;
 #[path = "yumark_chapters/references.rs"]
 mod references;
 

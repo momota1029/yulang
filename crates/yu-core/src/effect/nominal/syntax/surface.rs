@@ -204,6 +204,21 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         || kind == K::BlockDocumentExpression.into()
                     {
                         parent.replace(super::yumark::suspend(current.finish()).into());
+                    } else if kind == K::YmDoc.into()
+                        && parent.node.kind() != K::YmInlineGroup.into()
+                        && current
+                            .node
+                            .children()
+                            .any(|c| c.kind() == K::YmInlineGroup.into())
+                    {
+                        parent.replace(bracket_text(current.finish()).into());
+                    } else if kind == K::YmInlineLink.into() {
+                        parent.replace(super::yumark::inline_link(current.finish()).into());
+                    } else if kind == K::YmQuoteBlock.into()
+                        || kind == K::YmSubtitle.into()
+                        || kind == K::YmAttribution.into()
+                    {
+                        parent.replace(super::yumark::block_call(current.finish()).into());
                     } else if kind == K::YmListItem.into() {
                         parent.replace(super::yumark::list_item(current.finish()).into());
                     } else if kind == K::YmCodeFence.into() {
@@ -295,6 +310,33 @@ fn case_function(case: GreenNode) -> GreenNode {
             body.into(),
         ],
     )
+}
+
+// Bare [text] groups have visible delimiters. Splice their contents into
+// the enclosing document before packing, so embedded references still have
+// one flat sequence of ordinals. Stop at calls, links and their arguments.
+fn bracket_text(doc: GreenNode) -> GreenNode {
+    let mut stack = vec![doc.children()];
+    let mut pieces = Vec::new();
+    while let Some(children) = stack.last_mut() {
+        match children.next() {
+            None => {
+                stack.pop();
+            }
+            Some(NodeOrToken::Node(n))
+                if n.kind() == K::YmInlineGroup.into() || n.kind() == K::YmDoc.into() =>
+            {
+                stack.push(n.children());
+            }
+            Some(NodeOrToken::Token(t))
+                if t.kind() == K::LBracket.into() || t.kind() == K::RBracket.into() =>
+            {
+                pieces.push(GreenToken::new(K::YmText.into(), t.text()).into());
+            }
+            Some(part) => pieces.push(part.to_owned()),
+        }
+    }
+    GreenNode::new(doc.kind(), pieces)
 }
 
 // Only the immediate manuscript declares names. Stop at the first

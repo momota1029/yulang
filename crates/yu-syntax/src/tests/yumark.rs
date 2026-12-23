@@ -591,3 +591,36 @@ fn executable_list_siblings_own_wrapped_text_and_nested_items() {
         }
     }
 }
+
+#[test]
+fn executable_annotations_bind_only_to_the_immediately_preceding_title_or_quote() {
+    use SyntaxKind as K;
+    let text = "#:name 題\n: 副 $x$\n## 節\n: literal\n  > 一\n  > 二 $y$\n  : [出典](url)\n> 三\n\n: 本文\n# 題\n\n: 本文\n[角括弧]";
+    for doc in [format!("...\n{text}"), format!("my q = '{{\n{text}}}")] {
+        for input in [doc.clone(), doc.replace('\n', "\r\n")] {
+            let src: std::sync::Arc<str> = input.as_str().into();
+            let parsed = crate::parse_file(
+                src.clone(),
+                std::sync::Arc::new(crate::scan_header(src)),
+                std::sync::Arc::new(crate::SyntaxEnvironment::empty()),
+            );
+            let root = SyntaxNode::new_root(parsed.green().clone());
+            assert_eq!(root.text().to_string(), input);
+            let count = |k| root.descendants().filter(|n| n.kind() == k).count();
+            assert_eq!(count(K::Error) + count(K::Missing), 0, "{root:#?}");
+            assert_eq!(count(K::YmHeading), 3);
+            assert_eq!(count(K::YmSubtitle), 1);
+            assert_eq!(count(K::YmQuoteBlock), 2);
+            assert_eq!(count(K::YmAttribution), 1);
+            assert_eq!(count(K::InlineMathExpression), 2);
+            assert_eq!(count(K::YmInlineLink), 1);
+            assert_eq!(count(K::YmInlineGroup), 1);
+            let quotes: Vec<_> = root
+                .descendants()
+                .filter(|n| n.kind() == K::YmQuoteBlock)
+                .map(|n| n.text().to_string().replace("\r\n", "\n"))
+                .collect();
+            assert_eq!(quotes, ["  > 一\n  > 二 $y$\n  : [出典](url)", "> 三"]);
+        }
+    }
+}

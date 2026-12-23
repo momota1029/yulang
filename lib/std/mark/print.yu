@@ -80,6 +80,7 @@ my linked(family:str,address:str,p:span) =
 my hyperlink(family:str,address:str,body:phrase) =
     phrase {items:body.items.map (linked family address),}
 pub link(address:str,d: _ -> [typography] phrase) = hyperlink "web-url" address (in_text d)
+pub inline_link(d: _ -> [typography] phrase,address:str) = link address d
 pub url(address:str) = hyperlink "web-url" address (literal address)
 pub jump(key:str,d: _ -> [typography] phrase) = hyperlink "text-link" ("point-"+key) (in_text d)
 // A slide_label already has a name in the document's reference table.

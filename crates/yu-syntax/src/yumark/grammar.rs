@@ -7,6 +7,7 @@ use std::ops::Range;
 mod comment;
 mod list;
 mod math;
+mod quotation;
 pub use comment::yumark_comment;
 
 use unicode_ident::{is_xid_continue, is_xid_start};
@@ -2616,6 +2617,9 @@ where
                         end = start + i;
                     }
                     self.quoted_heading(start, start + depth, end);
+                    if depth == 1 {
+                        self.annotation(SyntaxKind::YmSubtitle, limit, outer_close);
+                    }
                     continue;
                 }
                 if content.starts_with("\\my")
@@ -2645,6 +2649,14 @@ where
                         && matches!(kind, ChunkKind::OrderedList | ChunkKind::UnorderedList)
                     {
                         self.quoted_list(limit, outer_close);
+                        continue;
+                    }
+                    if self.executable
+                        && matches!(kind, ChunkKind::PrefixQuote { depth: 1 })
+                        && content.starts_with("> ")
+                        && !raw_fence_opener(&content[2..], start + 2)
+                    {
+                        self.quotation(limit, outer_close);
                         continue;
                     }
                     if self.executable && matches!(kind, ChunkKind::RawFence) {

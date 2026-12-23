@@ -315,6 +315,8 @@ pub enum SyntaxKind {
     MathSymbol,
     MathGroup,
     MathEscape,
+    YmSubtitle,
+    YmAttribution,
 }
 
 impl From<SyntaxKind> for RowanSyntaxKind {
@@ -334,7 +336,7 @@ impl Language for YulangLanguage {
     fn kind_from_raw(raw: RowanSyntaxKind) -> Self::Kind {
         // Every CST traversal decodes tags. Evaluate the sparse mapping
         // once at build time, including its holes and unknown tags.
-        const LEN: usize = SyntaxKind::MathEscape as usize + 1;
+        const LEN: usize = SyntaxKind::YmAttribution as usize + 1;
         const KINDS: [SyntaxKind; LEN] = {
             let mut table = [SyntaxKind::Unknown; LEN];
             let mut i = 0;
@@ -370,6 +372,8 @@ impl YulangLanguage {
             value if value == SyntaxKind::MathSymbol as u16 => SyntaxKind::MathSymbol,
             value if value == SyntaxKind::MathGroup as u16 => SyntaxKind::MathGroup,
             value if value == SyntaxKind::MathEscape as u16 => SyntaxKind::MathEscape,
+            value if value == SyntaxKind::YmSubtitle as u16 => SyntaxKind::YmSubtitle,
+            value if value == SyntaxKind::YmAttribution as u16 => SyntaxKind::YmAttribution,
 
             value if value == SyntaxKind::Manuscript as u16 => SyntaxKind::Manuscript,
             value if value == SyntaxKind::ManuscriptMarker as u16 => SyntaxKind::ManuscriptMarker,

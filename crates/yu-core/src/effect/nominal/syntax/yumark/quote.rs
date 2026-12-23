@@ -171,7 +171,10 @@ fn scan(
             NodeOrToken::Node(n) => return Err(unsupported(&n)),
             NodeOrToken::Token(t) => {
                 piece += 1;
-                if matches!(t.kind(), K::LineComment | K::BlockComment | K::Whitespace) {
+                if matches!(
+                    t.kind(),
+                    K::LineComment | K::BlockComment | K::Whitespace | K::YmQuotePrefix
+                ) {
                     continue;
                 }
                 // Retain the physical terminator in the CST, but not in the last leaf.

@@ -13,6 +13,7 @@ pub(in super::super) fn suspend(n: GreenNode) -> GreenNode {
         // A trailing block starts directly with the opening brace.
         if child.kind() == K::Apostrophe.into()
             || child.kind() == K::LBrace.into()
+            || child.kind() == K::YmQuotePrefix.into()
             || child.kind() == K::LBracket.into()
             || child.kind() == K::Colon.into()
         {
@@ -349,6 +350,50 @@ pub(in super::super) fn code_fence(n: GreenNode) -> GreenNode {
     GreenNode::new(K::YmCommand.into(), [call.into()])
 }
 
+// The parser has already delimited the argument and suspend has bound
+// its format. Keep the indentation outside that argument.
+pub(in super::super) fn block_call(n: GreenNode) -> GreenNode {
+    let args = n
+        .children()
+        .map(|part| match part {
+            NodeOrToken::Node(body) => arg(body.to_owned()),
+            _ => part.to_owned(),
+        })
+        .collect();
+    let marker = <yu_syntax::YulangLanguage as rowan::Language>::kind_from_raw(n.kind());
+    GreenNode::new(K::YmCommand.into(), [command(marker, args).into()])
+}
+
+// [label](destination) keeps the label first, so nested expressions retain
+// their original byte positions. A destination is always a literal string.
+pub(in super::super) fn inline_link(n: GreenNode) -> GreenNode {
+    let mut parts = n.children();
+    let mut label = Vec::new();
+    for part in parts.by_ref() {
+        label.push(part.to_owned());
+        if part.kind() == K::RBracket.into() {
+            break;
+        }
+    }
+    let inline = GreenNode::new(K::InlineDocumentExpression.into(), label);
+    let mut args = vec![arg(suspend(inline))];
+    let mut address = false;
+    for part in parts {
+        if let NodeOrToken::Token(t) = part
+            && t.kind() == K::YmText.into()
+        {
+            address = true;
+            args.push(text(t.text()));
+        } else {
+            if !address && part.kind() == K::RParen.into() {
+                args.push(text(""));
+            }
+            args.push(GreenToken::new(K::Whitespace.into(), &part.to_string()).into());
+        }
+    }
+    command(K::YmInlineLink, args)
+}
+
 pub(in super::super) fn heading(n: GreenNode) -> GreenNode {
     let mut parts = Vec::new();
     let mut named = false;
@@ -404,7 +449,9 @@ pub(in super::super) fn command_site(head: &Node) -> Option<rowan::TextRange> {
             .descendants()
             .find(|n| n.kind() == K::IntegerLiteral)
             .map(|n| n.text_range()),
-        K::YmFenceMarker => Some(chain.text_range()),
+        K::YmFenceMarker | K::YmInlineLink | K::YmSubtitle | K::YmQuoteBlock | K::YmAttribution => {
+            Some(chain.text_range())
+        }
         _ => None,
     }
 }
