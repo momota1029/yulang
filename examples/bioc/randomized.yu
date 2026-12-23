@@ -1,0 +1,18 @@
+// Eight stations, four measured variables. The empty rows are observations.
+use std::bioc::sparse::*
+use std::bioc::randomized::*
+use std::bioc::pcatools::*
+
+my m = sparse_matrix 8 4 [0,1,3,7,3,1] [0,1,2,3,1,2] [6.0,5.0,3.0,0.3,3.0,-2.0]
+my p = run_random_pca(oversample=1,iterations=1,seed=42,2,m)
+say p.variance
+say p.sdev
+
+// Keep labels and reuse the result with features in a different order.
+my features = [["variable"],["height"],["rain"],["wind"],["sun"]]
+my sites = [["site"],["a"],["b"],["c"],["d"],["e"],["f"],["g"],["h"]]
+my a = annotated_random_pca(oversample=1,iterations=1,seed=42,2,features,sites,m.sparse_transpose)
+my new_sites = sparsify [[0.0,0.1],[6.0,0.0],[0.0,1.0],[0.0,3.0]]
+say a.components
+say: a.project_source ["sun","height","wind","rain"] new_sites
+say: a.top_loadings 0 2

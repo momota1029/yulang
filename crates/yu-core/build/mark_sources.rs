@@ -34,6 +34,7 @@ scripts! {
     BiocSparse => "bioc/sparse.yu",
     BiocCompact => "bioc/compact.yu",
     BiocProducts => "bioc/products.yu",
+    BiocRandomized => "bioc/randomized.yu",
     BiocMatrixMarket => "bioc/matrix_market.yu",
     BiocMatrix => "bioc/matrix.yu",
     BiocMultiAssay => "bioc/multi_assay.yu",

@@ -22,16 +22,15 @@ pub column_scale(centers: list float, scales: list float) =
     column_scaling {origins:[..centers],offsets:[..((positions p).map: \_ -> 0.0)],scales:[..scales]}
 
 pub fit_column_scale({center=true, scale=true}, source) =
-    case source.compressed_source:
-        nil -> (fit_columns center scale source).transform
-        just a -> (fit_sparse center scale a).transform
+    (fit_transform center scale source).transform
 
 pub scaled_matrix({center=true, scale=true}, source) =
-    my view = as_delayed source
-    my t = case source.compressed_source:
-        nil -> (fit_columns center scale view).transform
-        just a -> (fit_sparse center scale a).transform
-    apply_columns t view
+    apply_columns (fit_transform center scale source).transform source
+
+our fit_transform centered scaled source =
+    case source.compressed_source:
+        nil -> fit_columns centered scaled source
+        just a -> fit_sparse centered scaled a
 
 pub apply_columns(s: column_scaling, source) =
     my m = as_delayed source

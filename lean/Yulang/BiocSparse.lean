@@ -193,4 +193,45 @@ theorem repeated_baseline (b : K) (xs : List (K × Option K)) :
     simp only [List.map_cons, List.sum_cons, baseline, ih]
     grind
 
+-- Score of a linear combination of right directions. Matrix entries
+-- and basis vectors are functions of the same finite set of indices.
+def action (x v : Nat → K) : List Nat → K
+  | [] => 0
+  | j :: js => x j * v j + action x v js
+
+def blend : List (K × (Nat → K)) → Nat → K
+  | [] => fun _ => 0
+  | (w,v) :: ws => fun i => w*v i + blend ws i
+
+theorem action_add (js : List Nat) (x u v : Nat → K) (w : K) :
+    action x (fun i => w*u i + v i) js = w*action x u js + action x v js := by
+  induction js with
+  | nil => simp only [action]; grind
+  | cons j js ih => simp only [action, ih]; grind
+
+theorem sketch_scores (js : List Nat) (x : Nat → K) (ws : List (K × (Nat → K))) :
+    action x (blend ws) js = (ws.map fun a => a.1 * action x a.2 js).sum := by
+  induction ws with
+  | nil =>
+    induction js with
+    | nil => rfl
+    | cons j js ih => simp only [action, blend, List.map_nil, List.sum_nil] at *; grind
+  | cons pair ws ih =>
+    obtain ⟨w,v⟩ := pair
+    rw [blend, action_add, ih, List.map_cons, List.sum_cons]
+
+-- Treat each pair as (fitted contribution, residual). Unexplained
+-- energy is still part of the denominator of a truncated PCA.
+theorem orthogonal_energy (xs : List (Nat → K)) (f r : Nat)
+    (h : gram f r xs = 0) :
+    (xs.map (fun x => (x f + x r) * (x f + x r))).sum = gram f f xs + gram r r xs := by
+  suffices ext : (xs.map (fun x => (x f + x r) * (x f + x r))).sum =
+      gram f f xs + gram r r xs + (1+1)*gram f r xs by
+    rw [ext, h]
+    grind
+  clear h
+  induction xs with
+  | nil => simp only [List.map_nil, List.sum_nil, gram]; grind
+  | cons x xs ih => simp only [List.map_cons, List.sum_cons, gram, ih]; grind
+
 end Yulang.BiocSparse

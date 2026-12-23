@@ -138,12 +138,14 @@ my unit_axes n ids =
     my row i = ids.map: \j -> if i == j: 1.0 else: 0.0
     [..(positions n).map row]
 
-my reduce_qr size (m: delayed_matrix) =
-    my ids = positions m.cols
+our zero_triangle width =
+    my ids = positions width
     my zero = ids.map: \_ -> 0.0
-    my initial = ids.map: \_ -> zero
+    ids.map: \_ -> zero
+
+my reduce_qr size (m: delayed_matrix) =
     my step state start block = qr_update state block
-    fold_row_blocks size initial step m
+    fold_row_blocks size (zero_triangle m.cols) step m
 
 my project_rows axes source =
     summarize_source_rows (\row -> axes.map: \axis -> inner row axis) source
@@ -173,6 +175,9 @@ my factors size k peak (input: delayed_matrix) =
         axes+[xs]
     my large = (0..<k).fold [] axis
     my (left,right) = if flip: (small,large) else: (large,small)
+    signed_axes left right lengths percent
+
+our signed_axes left right lengths percent =
     my signs = right.map direction
     my orient col s = col.map: \x -> x*s
     {left:paired_map orient left signs,right:paired_map orient right signs,
@@ -194,7 +199,7 @@ my sparse_factors size k centered m params =
 // The empty rows shared one coordinate. Distribute it uniformly;
 // empty columns have zero loading on every retained direction.
 // Complete the basis only if the requested rank exceeds the compact size.
-my expand_axes(n: int, ids: array int, weight: float, k: int, axes: list (list float)) =
+our expand_axes(n: int, ids: array int, weight: float, k: int, axes: list (list float)) =
     my count = builtin::length ids
     my expand axis =
         my fill = if weight > 0.0: axis[count]/weight else: 0.0

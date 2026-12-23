@@ -36,6 +36,7 @@ pub struct experiment_view {
     pub v.align_samples ids = v.take_samples (permutation_to ids v.col_ids)
     pub v.with_row_data table = view (align_table v.row_ids table) v.col_data v.count v.read
     pub v.with_col_data table = view v.row_data (align_table v.col_ids table) v.count v.read
+    our v.pca_tables = (v.row_data,v.col_data)
     // Permutations shuffle the selected matrix in memory. Keep the
     // observed and permuted data on the same numerical path.
     our v.permutation_input k = (0,realize_experiment: select_sources [k] v)
