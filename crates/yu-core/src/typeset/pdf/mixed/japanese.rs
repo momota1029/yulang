@@ -354,6 +354,7 @@ impl Layout {
                     | "clear"
                     | "center"
                     | "noindent"
+                    | "qed-line"
                     | "graph"
                     | "node"
                     | "endgraph"
@@ -749,6 +750,9 @@ impl Layout {
         let Some(mut js) = self.style.take() else {
             for (at, mut style) in self.blocks {
                 if let Some(p) = paragraphs.get_mut(at) {
+                    if style.qed.is_some() {
+                        style.quad = book.as_ref().map_or(10., |b| b.settings.size);
+                    }
                     if style.role == Role::Center {
                         p.block.align = Alignment::Center;
                         p.block.indent = 0;
@@ -893,7 +897,8 @@ impl Layout {
             if matches!(b.role, Role::Body | Role::SummaryColumn) && p.block.indent > 0 {
                 let flush = !b.new_par
                     && b.after_proof.is_none()
-                    && matches!(last, Some(Role::Display | Role::Entry | Role::Summary))
+                    && (matches!(last, Some(Role::Display | Role::Entry))
+                        || js.xe == 0 && last == Some(Role::Summary))
                     || (js.xe > 0 || js.english)
                         && matches!(
                             last,
@@ -918,8 +923,16 @@ impl Layout {
             }
             if b.role == Role::Summary {
                 b.size = 9;
-                b.side = Some((if js.columns { 2. } else { 3. } * js.zw).min(js.width * 0.2));
-                b.indent = Some(0.9 * js.zw);
+                if js.xe > 0 {
+                    // article.cls uses a \small quotation with \leftmargini
+                    // on both sides and a 1.5em first-line indent.
+                    b.side = Some((2.5 * js.em).min(js.width * 0.2));
+                    let quad = if js.xe == 10 { 1.027771 } else { 1. };
+                    b.indent = Some(1.5 * js.em * js.article_size(9) * quad);
+                } else {
+                    b.side = Some((if js.columns { 2. } else { 3. } * js.zw).min(js.width * 0.2));
+                    b.indent = Some(0.9 * js.zw);
+                }
             }
             if b.role == Role::SummaryTitle {
                 b.size = 9;
@@ -1099,6 +1112,13 @@ impl PageStyle {
     fn article_size(&self, n: u32) -> f32 {
         imported::article_design(self.xe, n).map_or(n as f32 / self.unit, |size| size / self.em)
     }
+    fn article_quad(&self) -> f32 {
+        // The 12pt Roman design has a quad of 11.75 TeX points.
+        self.em * if self.xe == 12 { 0.9791565 } else { 1. }
+    }
+    fn small_pitch(&self) -> f32 {
+        PT * [11., 12., 13.6][usize::from(self.xe - 10)]
+    }
     fn article_pitch(&self, role: Role) -> f32 {
         use Role::*;
         PT * match role {
@@ -1186,8 +1206,8 @@ impl PageStyle {
                 _ => factor,
             }
         };
-        let pitch = if self.xe > 0 && role == Cell && n == 9 {
-            PT * [11., 12., 13.6][usize::from(self.xe - 10)]
+        let pitch = if self.xe > 0 && matches!(role, Cell | Summary | SummaryTitle) && n == 9 {
+            self.small_pitch()
         } else if self.xe > 0 {
             self.article_pitch(role)
         } else if let Some((_, line)) = front {
@@ -1402,7 +1422,7 @@ impl PageStyle {
                         | Claim
                         | Unit
                         | Headline
-                ) || (role != Title && r.face == 1);
+                ) || r.face == 1;
                 let id = if western {
                     if self.extra {
                         match role {
@@ -1444,7 +1464,8 @@ impl PageStyle {
                             _ if ratio < 0.8 => 6,
                             _ if bold
                                 && design >= 11.5
-                                && (p.composition.cover || role == Node) =>
+                                && (p.composition.cover
+                                    || matches!(role, Node | Title | Subtitle)) =>
                             {
                                 15
                             }

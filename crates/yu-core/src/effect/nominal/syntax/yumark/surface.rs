@@ -429,7 +429,9 @@ pub(in super::super) fn heading(n: GreenNode) -> GreenNode {
             if !named {
                 parts.push(text(""));
             }
-            parts.push(text(t.text()));
+            // Keep the original title token and byte width until evaluation.
+            // A heading's identifier remains an ordinary literal.
+            parts.push(arg(GreenNode::new(K::StringLiteral.into(), [c.to_owned()])));
             titled = true;
         } else {
             parts.push(c.to_owned());

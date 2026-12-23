@@ -50,8 +50,31 @@ fn fixed_spaces_and_mapsto_use_delimited_tex_commands() {
 fn function_arguments_do_not_acquire_an_inner_atom_gap() {
     let group = "<mrow><mo>(</mo><mi>x</mi><mo>)</mo></mrow>";
     let call = format!("<mrow><mi>f</mi>{group}</mrow>");
-    assert_eq!(formula(&call).unwrap(), r"f \mathopen{}\left( x \right)");
-    assert_eq!(formula(group).unwrap(), r"\left( x \right)");
+    assert_eq!(formula(&call).unwrap(), "f(x)");
+    assert_eq!(formula(group).unwrap(), "(x)");
+    let tall = call.replace("<mi>x</mi>", "<mfrac><mi>x</mi><mi>y</mi></mfrac>");
+    assert_eq!(
+        formula(&tall).unwrap(),
+        r"f \mathopen{}\left( \frac{x}{y} \right)"
+    );
+}
+
+#[test]
+fn ordinary_fences_allow_line_breaks_and_terminate_control_words() {
+    let set = "<mo>{</mo><mi>x</mi><mo>∈</mo><mi>X</mi><mo>}</mo>";
+    assert_eq!(formula(set).unwrap(), r"\{x \in X\}");
+    assert_eq!(
+        formula("<mo>⟨</mo><mi>x</mi><mo>⟩</mo>").unwrap(),
+        r"\langle x\rangle"
+    );
+    assert_eq!(
+        formula("<mo>‖</mo><mi>x</mi><mo>‖</mo>").unwrap(),
+        r"\lVert x\rVert"
+    );
+    assert_eq!(
+        formula("<mo form='prefix'>Lip</mo>").unwrap(),
+        r"\operatorname{Lip}"
+    );
 }
 
 #[test]
@@ -59,10 +82,7 @@ fn half_open_intervals_keep_both_fences() {
     for (left, right) in [("[", ")"), ("(", "]")] {
         let row =
             format!("<mrow><mo>{left}</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>{right}</mo></mrow>");
-        assert_eq!(
-            formula(&row).unwrap(),
-            format!(r"\left{left} 0 , 1 \right{right}")
-        );
+        assert_eq!(formula(&row).unwrap(), format!(r"{left}0 , 1{right}"));
     }
 }
 
@@ -72,10 +92,7 @@ fn named_limits_and_upper_first_scripts_share_the_same_base() {
     let upper = format!("<munder><mover>{op}<mi>n</mi></mover><mi>i</mi></munder>");
     let both = format!("<munderover>{op}<mi>i</mi><mi>n</mi></munderover>");
     assert_eq!(formula(&upper), formula(&both));
-    assert_eq!(
-        formula(&upper).unwrap(),
-        r"\operatorname*{\text{max}}_{i}^{n}"
-    );
+    assert_eq!(formula(&upper).unwrap(), r"\max_{i}^{n}");
     assert_eq!(
         formula("<msub><msup><mo>∑</mo><mi>k</mi></msup><mn>0</mn></msub>").unwrap(),
         r"\sum_{0}^{k}"
@@ -144,6 +161,10 @@ fn left_aligned_stack_exports_as_an_array_and_only_a_bare_table_forms_cases() {
     let stack = format!("<mrow>{table}</mrow>");
     let array = r"\begin{array}{l}{a} \\ {b}\end{array}";
     assert_eq!(formula(&stack).unwrap(), array);
+    assert_eq!(
+        formula(&stack.replace("'left'", "'center'")).unwrap(),
+        r"\begin{gathered}{a} \\ {b}\end{gathered}"
+    );
     assert_eq!(
         formula(&format!("<mrow><mo>{{</mo>{stack}</mrow>")).unwrap(),
         format!(r"\{{ {array}")

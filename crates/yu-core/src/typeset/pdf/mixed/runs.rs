@@ -42,7 +42,10 @@ impl Paragraph {
             }
             let mut current = run.face;
             for (offset, cluster) in text.grapheme_indices(true) {
-                let face = if cluster.is_ascii() {
+                let face = if cluster.is_ascii()
+                    || self.slide_format.is_some_and(|s| s.label.is_some())
+                        && cluster.chars().all(|c| ('₀'..='₉').contains(&c))
+                {
                     run.face
                 } else {
                     choose(run.face, cluster)
@@ -364,6 +367,7 @@ pub(super) fn reflow<'a>(
             text_width
         },
         *budget,
+        !p.slide_format.is_some_and(|f| f.label.is_some()),
         &mut |i, start, text| {
             let first = shaped.glyphs.items.len();
             let mut at = start;
@@ -378,7 +382,20 @@ pub(super) fn reflow<'a>(
                     run.content = Content::Object(layout.envelope);
                 }
                 let first_in_run = shaped.glyphs.items.len();
-                shaped.append(run, &mut shapers[run.face], i, at..stop, &p.text, dims[k].0)?;
+                if p.slide_format.is_some_and(|f| f.label.is_some())
+                    && matches!(run.content, Content::Text)
+                {
+                    super::slides::append_label(
+                        &mut shaped.glyphs,
+                        &p.text,
+                        at..stop,
+                        &shapers[run.face],
+                        dims[k].0,
+                        run.size.ok_or(Error::Geometry)?,
+                    )?;
+                } else {
+                    shaped.append(run, &mut shapers[run.face], i, at..stop, &p.text, dims[k].0)?;
+                }
                 if (p.composition.enabled || p.article_ink)
                     && matches!(run.content, Content::Text)
                     && (!p.composition.xe
@@ -394,6 +411,9 @@ pub(super) fn reflow<'a>(
             let width = usize::try_from(g.position(g.items.len()) - g.position(first))
                 .map_err(|_| Error::Overflow)?;
             Ok::<_, Error>(spacing::measure(g, &p.text, first, width, |a, b, math| {
+                if p.slide_format.is_some_and(|s| s.label.is_some()) {
+                    return 0;
+                }
                 let left = dims[shaped.owners[a]].0;
                 let right = dims[shaped.owners[b]].0;
                 if math {

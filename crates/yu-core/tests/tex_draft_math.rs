@@ -98,6 +98,23 @@ fn generated_functions_are_ordered_and_every_call_maps_to_the_exact_token() {
 }
 
 #[test]
+fn article_locators_remain_editable_arguments() {
+    let tex = r"\documentclass[11pt]{article}
+\begin{document}
+\section{Test}
+See \cite[Thm.~2--3]{abc} and \cite[$x$]{abc}.
+\end{document}";
+    let d = draft(tex);
+    let source = d["source"].as_str().unwrap();
+    assert!(
+        source.contains("\\bib_at(\"abc\", \"Thm.\u{a0}2–3\")"),
+        "{source}"
+    );
+    assert!(source.contains(r#"\bib("abc") ($ x $)"#), "{source}");
+    assert_eq!(d["map"]["math"]["formulas"].as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn locators_render_only_plain_text_and_inline_formulas() {
     let tex = r"\newcommand{\R}{\mathbb{R}}
 \begin{document}
@@ -681,7 +698,7 @@ $\arg; \id{x,y}+\dfrac{x,y}{z}+\begin{bmatrix}x&\vec v\\0&\frac{a,b}{c}\end{bmat
         export.contains(r"\begin{bmatrix}") && export.contains(r"\end{bmatrix}"),
         "{export}"
     );
-    assert!(export.contains(r"\operatorname{\text{arg}}"), "{export}");
+    assert!(export.contains(r"\arg"), "{export}");
 }
 
 #[test]
@@ -875,6 +892,194 @@ a\thinspace()b\medspace()c\thickspace()d\enspace()e\quad()f\qquad()g
 }
 
 #[test]
+fn ams_export_preserves_structure_and_current_text() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::theorem::*
+use std::mark::ams::article::*
+use std::mark::print::*
+
+my thm = newtheorem("Theorem", "thm", "section")
+my lem = newtheorem("Lemma", "thm", "section")
+my ex = newtheorem(style="definition", "Example", "thm", "section")
+my rem = newtheorem(style="remark", "Remark", "rem", "unnumbered")
+amsart(paper="a4", size=11, tags="right", equations="section", manuscript::get())
+...
+
+\title(short="Notes"){Intervals 1--5}
+
+\author(short="AA"){An Author}
+
+\email{aa@example.org}
+
+\keywords{Classification}
+
+\abstract{A summary.
+
+$$ x=y $$
+
+After the equation.}
+
+#:intro Background--examples
+
+\section_title[Special case $ x = 1 $]
+
+\subsection_title(numbered=true, ref="detail")[A refinement]
+
+\lem(ref="base", title="Base case"){First.}
+
+\thm(ref="main"){\theorem_note[Case $ x = 2 $]The edited statement.}
+
+\proof{First use \number_ref:base;.
+
+$$ x=y $$
+
+Now we are done.}
+
+\ex{Example body.}
+
+\rem{A remark.}
+"#;
+    let tex = render_latex(yu);
+    for piece in [
+        r"\documentclass[11pt,a4paper,reqno]{amsart}",
+        r"\numberwithin{equation}{section}",
+        r"\title[Notes]{Intervals 1--5}",
+        r"\author[AA]{An Author}",
+        r"\email{aa@example.org}",
+        r"\keywords{Classification}",
+        r"\section{Background--examples}\label{intro}",
+        r"\section*{Special case $ x = 1 $}",
+        r"\subsection{A refinement}\label{detail}",
+        r"\newtheorem{theorem}{Theorem}[section]",
+        r"\newtheorem{lemma}[theorem]{Lemma}",
+        r"\theoremstyle{definition}",
+        r"\newtheorem{example}[theorem]{Example}",
+        r"\theoremstyle{remark}",
+        r"\newtheorem*{remark}{Remark}",
+        r"\begin{lemma}[Base case]\label{base}",
+        r"\begin{theorem}[Case $ x = 2 $]\label{main}",
+        r"The edited statement.",
+        r"\end{theorem}",
+        r"\ref{base}",
+    ] {
+        assert!(tex.contains(piece), "missing {piece}\n{tex}");
+    }
+    for absent in [
+        r"\renewcommand{\section}",
+        r"\yuHead",
+        "yuStatement",
+        r"\square",
+        "Proof.",
+    ] {
+        assert!(!tex.contains(absent), "unexpected {absent}\n{tex}");
+    }
+    let mut body = tex.as_str();
+    for piece in [
+        r"\begin{abstract}",
+        r"\begin{equation*}",
+        "After the equation.",
+        r"\end{abstract}",
+        r"\maketitle",
+        r"\begin{proof}",
+        r"\begin{equation*}",
+        "Now we are done.",
+        r"\end{proof}",
+        r"\begin{example}",
+    ] {
+        body = body
+            .split_once(piece)
+            .unwrap_or_else(|| panic!("missing {piece}\n{tex}"))
+            .1;
+    }
+}
+
+#[test]
+fn optional_proof_title_preserves_references_and_the_position_of_the_end_mark() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::theorem::*
+use std::mark::ams::article::*
+use std::mark::print::*
+
+amsart(manuscript::get())
+
+...
+
+# Notes
+
+\lemma(ref="identity"){An equality.}
+
+\proof{\proof_heading[Proof of Lemma \number_ref:identity; for $x = 0$.] Use
+
+$$ x^2 = 0 $$
+
+\qed_here()
+
+}
+
+\proof(title="Second proof"){An interval 3--5 and `--keep`.}
+"#;
+    let tex = render_latex(yu);
+    assert_eq!(tex.matches(r"\begin{proof}").count(), 2, "{tex}");
+    assert_eq!(tex.matches(r"\end{proof}").count(), 2);
+    assert!(
+        tex.contains(r"\begin{proof}[Proof of Lemma \ref{identity} for $ x = 0 $]"),
+        "{tex}"
+    );
+    assert!(tex.contains(r"\begin{proof}[Second proof]"));
+    assert!(tex.contains(r"\texttt{-{}-keep}"), "{tex}");
+    assert!(tex.contains("\\qedhere\n\\end{equation*}"), "{tex}");
+    assert_eq!(tex.matches(r"\qedhere").count(), 1);
+}
+
+#[test]
+fn picture_slide_emits_an_editable_label_clipped_image_and_detached_note() {
+    let source = r#"use std::mark::beamer::theme::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::beamer::*
+use std::mark::print::*
+
+beamer(size=10,classic=true,manuscript::get())
+
+...
+
+\frame(plain=true)[]{
+
+\rect_at(0, 0, 160, 90, ink(250,250,250))
+
+\text_box(align="center", bold=true, 5, 10, 40, 3.5, ink(0,30,90))[Panel A--B]
+
+\image_at(trim=crop(0.1,0.2,0.1,0), 10, 20, 40, 30, "panel.png")
+
+\speaker_notes{Outside the page.}
+
+}
+"#;
+    let tex = render_latex(source);
+    for part in [
+        r"\begin{frame}[plain]",
+        r"\SlideText{14.173}{28.346}",
+        "Panel A–B",
+        "panel.png",
+        r"\clipbox",
+        r"\note{",
+        "Outside the page.",
+        r"\end{frame}",
+    ] {
+        assert!(tex.contains(part), "missing {part}\n{tex}");
+    }
+    assert_eq!(tex.matches("Outside the page.").count(), 1);
+    assert!(!tex.contains(r"\yuStart"));
+    let changed = render_latex(&source.replace("Panel A--B", "Revised label"));
+    assert!(changed.contains("Revised label") && !changed.contains("Panel A–B"));
+}
+
+#[test]
 fn article_with_styled_headings_proof_and_listing_exports_semantic_latex() {
     let yu = r#"use std::mark::format::*
 use std::mark::typeset::*
@@ -910,9 +1115,11 @@ price = "$7", "\example{}"
     for piece in [
         r"\section*{Identity $ x = 1 $}",
         r"\subsection{The \textbf{example}}\label{detail}",
-        r"\begin{yuStatement0}",
-        r"\end{yuStatement0}",
-        r"\ensuremath{\square}",
+        r"\newtheorem{lemma}{Lemma}[section]",
+        r"\begin{lemma}[Value]\label{one}",
+        r"\end{lemma}",
+        r"\begin{proof}[Derivation]",
+        r"\end{proof}",
         r"\xmapsto[{i}]{y}",
         r"\includegraphics[width=0.600000\linewidth,keepaspectratio]{sample.png}",
         r"\captionof{figure}{A figure.}\label{fig}",

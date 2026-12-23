@@ -1,0 +1,13 @@
+% A single editable line, measured before it is reduced to the column width.
+% x, centre y, maximum width (bp), alignment, type size (pt), text.
+\newsavebox{\SlideTextBox}
+\newcommand{\SlideText}[6]{%
+  \begin{textblock*}{#3bp}(#1bp,#2bp)%
+  \sbox{\SlideTextBox}{\SlideFamily\fontsize{#5pt}{#5pt}\selectfont#6}%
+  \nointerlineskip\hbox{\makebox[#3bp][#4]{%
+    \raisebox{\dimexpr(\dp\SlideTextBox-\ht\SlideTextBox)/2\relax}[0pt][0pt]{%
+      \ifdim\wd\SlideTextBox>#3bp
+        \resizebox{#3bp}{!}{\usebox{\SlideTextBox}}%
+      \else\usebox{\SlideTextBox}\fi}}}%
+  \end{textblock*}%
+}

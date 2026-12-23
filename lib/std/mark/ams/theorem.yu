@@ -5,7 +5,10 @@ use std::mark::*
 // statements of every family together in the order they reach the page.
 pub named_statement(family, title, ref, d: _ -> [typography, label] _) =
     my (caption, name, body) = labelled d(paper {site:"",}) title ref
-    statement family caption name body
+    if editor_latex:
+        my style = if family == "remark": "remark" else if family == "definition" or family == "example" or family == "exercise": "definition" else: "plain"
+        latex_statement family caption name style "" body
+    else: statement family caption name body
 
 my caption ja en = if current().english: en else: ja
 
@@ -28,13 +31,34 @@ pub theorem_ref name = cite "theorem" name
 pub lemma_ref name = cite "lemma" name
 pub definition_ref name = cite "definition" name
 
+// Optional titles may themselves contain math and references.
+pub proof_heading(d: _ -> [typography] phrase) =
+    my p = paper {site:"",}
+    my title = d(p)
+    if editor_latex: latex_note title
+    else:
+        my flag = span {font:standard,kind:"statement-end",content:"",target:cite "heading-option" "proof"}
+        my prefix = if current().english: with_body(title,2) else: title
+        phrase {items:[flag] + prefix.items + (p.render_inline " ").items,}
+
+// Attach the end mark to the preceding display.
+pub qed_here() =
+    rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" "qed-line 399"}],}
+
 // Render the body once, outside the styles of both marks.
-pub proof({ink = current().ink, heading_font = (if current().english: single 2 else: current().fonts)}, d: _ -> [typography] _) =
+pub proof({title = (if current().english: "Proof" else: "証明"), ink = current().ink, heading_font = (if current().english: single 2 else: current().fonts)}, d: _ -> [typography] _) =
     my body = fragment d
     my p = paper {site:"",}
-    my start = color(with_family(p.render_inline caption("証明　", "Proof. "), heading_font), ink)
+    my $rich = false
+    my $automatic = true
+    for part in body.items:
+        if part.target.family == "heading-option" and part.target.name == "proof": &rich = true
+        if part.target.family == "layout" and part.target.name == "qed-line 399": &automatic = false
+    my intro = if $rich: "" else if current().english: title+". " else: title+"　"
+    my start = color(with_family(p.render_inline intro, heading_font), ink)
     my marked = case body.items:
-        [first,..rest] -> if first.kind == "paragraph": [first] + start.items + rest
+        [first,..rest] -> if $rich: body.items
+            else if first.kind == "paragraph": [first] + start.items + rest
             else: (p.render_block start).items + body.items
         _ -> (p.render_block start).items
     // Source ranges can close after the last display. A display cannot
@@ -47,8 +71,9 @@ pub proof({ink = current().ink, heading_font = (if current().english: single 2 e
     my space = span {font:current(),kind:"glue",content:gap,target:cite "" ""}
     my mark = color(p.render_inline "□", ink)
     my end = phrase {items:[space] + mark.items,}
-    my tail = if $inline: end.items else: (p.render_block end).items
-    if current().english:
+    my tail = if not $automatic: [] else if $inline: end.items else: (p.render_block end).items
+    if editor_latex: latex_proof title true body
+    else if current().english:
         my end = span {font:standard,kind:"statement-end",content:"",target:cite "" ""}
         case marked:
             [first,..rest] ->

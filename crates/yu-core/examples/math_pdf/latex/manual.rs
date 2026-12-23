@@ -1,0 +1,185 @@
+//! Author-ordered lists. Only a reference_list or reference_section makes
+//! a bibliography. A standalone bibitem stays an ordinary inline target.
+use super::{ArticlePage, Class, Index, Span, escape, key};
+use std::fmt::Write;
+
+pub(super) fn id(name: &str) -> String {
+    key(name.strip_prefix("bib-").unwrap_or(name))
+}
+
+#[derive(Default)]
+pub(super) struct List {
+    active: bool,
+    next: usize,
+}
+
+fn entry(part: &Span<'_>) -> bool {
+    part.kind == "caption" && part.family == "tex-bib"
+}
+
+fn text(part: &Span<'_>, value: &str) -> bool {
+    part.kind == "text" && part.text == value
+}
+
+impl List {
+    pub(super) fn collect(spans: &[Span], index: &mut Index) -> Result<Self, String> {
+        let mut inside = false;
+        for s in spans {
+            match s.kind {
+                "references-start" if !inside => inside = true,
+                "references-end" if inside => inside = false,
+                "references-start" | "references-end" => {
+                    return Err("invalid bibliography nesting".into());
+                }
+                _ if inside && entry(s) => {
+                    if s.name.is_empty()
+                        || s.name == "bib-"
+                        || !index.manual.insert(s.name.to_owned())
+                    {
+                        return Err("invalid or repeated manual bibliography key".into());
+                    }
+                }
+                _ => (),
+            }
+        }
+        if inside {
+            return Err("unclosed bibliography".into());
+        }
+        Ok(Self::default())
+    }
+
+    pub(super) fn write(
+        &mut self,
+        part: &Span,
+        rest: &mut &[Span],
+        page: Option<&ArticlePage>,
+        index: &mut Index,
+        out: &mut String,
+    ) -> Result<bool, String> {
+        match part.kind {
+            "references-start" => {
+                self.active = true;
+                self.next = 1;
+                let widest = rest
+                    .iter()
+                    .take_while(|s| s.kind != "references-end")
+                    .filter(|s| entry(s))
+                    .max_by_key(|s| s.text.chars().count())
+                    .ok_or("empty manual bibliography")?;
+                let heading = if page.is_some_and(|p| p.class != Class::Article) {
+                    "bibname"
+                } else {
+                    "refname"
+                };
+                writeln!(out, "\n\\begingroup").unwrap();
+                if !part.text.is_empty() {
+                    writeln!(
+                        out,
+                        r"\renewcommand{{\{heading}}}{{{}}}",
+                        escape(&part.text)?
+                    )
+                    .unwrap();
+                }
+                writeln!(
+                    out,
+                    r"\begin{{thebibliography}}{{{}}}",
+                    escape(&widest.text)?
+                )
+                .unwrap();
+                return Ok(true);
+            }
+            "references-end" => {
+                self.active = false;
+                out.push_str("\n\\end{thebibliography}\n\\endgroup\n");
+                return Ok(true);
+            }
+            _ => (),
+        }
+        if self.active && entry(part) {
+            return Err("invalid bibliography item".into());
+        }
+        if index.manual.is_empty() || !text(part, "[") {
+            return Ok(false);
+        }
+        // bibitem emits the same three spans in every output mode.
+        if self.active
+            && let [item, close, tail @ ..] = *rest
+            && entry(item)
+            && text(close, "] ")
+        {
+            let label = item.text.trim();
+            index.label(item.name, item.family, label)?;
+            let option = if self.next.to_string() == label {
+                self.next += 1;
+                String::new()
+            } else {
+                let label = escape(label)?;
+                if label.contains(']') {
+                    format!("[{{{label}}}]")
+                } else {
+                    format!("[{label}]")
+                }
+            };
+            writeln!(out, r"\bibitem{option}{{{}}}", id(item.name)).unwrap();
+            *rest = tail;
+            return Ok(true);
+        }
+        // Only consume a complete, bracketed list of known keys. Other
+        // punctuation, locators and standalone bibrefs stay inline.
+        let mut names = Vec::new();
+        let mut cursor = *rest;
+        while let [target, after, tail @ ..] = cursor {
+            if target.kind != "ref"
+                || target.family != "tex-bib"
+                || !index.manual.contains(target.name)
+            {
+                break;
+            }
+            names.push(id(target.name));
+            if text(after, "]") {
+                write!(out, r"\cite{{{}}}", names.join(",")).unwrap();
+                *rest = tail;
+                return Ok(true);
+            }
+            if !text(after, ", ") {
+                break;
+            }
+            cursor = tail;
+        }
+        Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::export;
+    #[test]
+    fn the_class_numbers_and_links_an_ordered_list() {
+        let input = concat!(
+            "text 1 \n\n|[\nref 1 tex-bib\nbib-first\n|\ntext 1 \n\n|, \nref 1 tex-bib\nbib-other\n|\ntext 1 \n\n|]\n",
+            "references-start 1 \n\n|References\nparagraph 1 \n\n|\n",
+            "text 1 \n\n|[\ncaption 1 tex-bib\nbib-other\n|1\ntext 1 \n\n|] \ntext 1 \n\n|Other.\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|[\ncaption 1 tex-bib\nbib-first\n|A&B\ntext 1 \n\n|] \ntext 1 \n\n|First.\n",
+            "references-end 1 \n\n|References\n"
+        );
+        let out = export(input).unwrap();
+        assert!(out.contains(r"\cite{first,other}"), "{out}");
+        assert!(out.contains(r"\begin{thebibliography}{A\&B}"));
+        assert!(out.contains(r"\bibitem{other}"));
+        assert!(out.contains(r"\bibitem[A\&B]{first}"));
+        let listed = export(&input.replacen(
+            "references-start 1 ",
+            "list-start 1 \n\n|0 -\ntext 1 \n\n|Example\nreferences-start 1 ",
+            1,
+        ))
+        .unwrap();
+        assert!(
+            listed.find(r"\end{itemize}").unwrap()
+                < listed.find(r"\begin{thebibliography}").unwrap(),
+            "{listed}"
+        );
+        assert!(!out.contains(r"\phantomsection"));
+        assert!(export(input.split_once("references-end").unwrap().0).is_err());
+        assert!(export(&input.replace("bib-first", "bib-other")).is_err());
+    }
+}

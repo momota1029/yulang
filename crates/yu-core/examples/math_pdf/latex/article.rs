@@ -1,8 +1,34 @@
 //! Rebuild LaTeX page settings from checked, editable js-v1 spans.
 mod blocks;
 pub(super) mod lists;
+mod running;
 mod spacing;
 use super::Span;
+
+/// An unnumbered chapter can have its own section and exercise series.
+/// Keep the chapter counter untouched until the next real chapter.
+pub(super) fn interlude(out: &mut String, label: &str) -> Result<(), String> {
+    let label = label.trim();
+    if label.is_empty() || !label.chars().all(char::is_alphanumeric) {
+        return Err("invalid section series".into());
+    }
+    writeln!(
+        out,
+        r"
+\begingroup
+\setcounter{{section}}{{0}}
+\renewcommand{{\thesection}}{{{label}.\arabic{{section}}}}
+\renewcommand{{\theHsection}}{{interlude{label}.\arabic{{section}}}}
+\ifcsname c@exercise\endcsname
+  \setcounter{{exercise}}{{0}}
+  \renewcommand{{\theexercise}}{{{label}.\arabic{{exercise}}}}
+  \providecommand{{\theHexercise}}{{}}
+  \renewcommand{{\theHexercise}}{{interlude{label}.\arabic{{exercise}}}}
+\fi"
+    )
+    .unwrap();
+    Ok(())
+}
 use std::{collections::BTreeMap, fmt::Write};
 use yu_core::typeset::pdf::mixed::japanese::imported;
 
@@ -314,7 +340,7 @@ pub(super) struct ArticlePage {
     cover: bool,
     open_left: bool,
     section_equations: bool,
-    english: bool,
+    pub(super) english: bool,
     xe: Option<u8>,
     parskip: f32,
     spread: f32,
@@ -517,6 +543,7 @@ impl ArticlePage {
             }
             writeln!(geometry, r"\setlength{{\columnsep}}{{{gutter:.6}bp}}\setlength{{\columnseprule}}{{{rule:.6}bp}}").unwrap();
         }
+        running::write(&mut geometry, &fields, leading)?;
         Some(Self {
             design,
             em: em as f32,

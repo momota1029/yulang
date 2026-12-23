@@ -12,7 +12,7 @@ pub(super) fn plain(s: &str) -> bool {
     plain_fragment(s) && !start.starts_with("- ") && !s.starts_with('(')
 }
 
-// A citation locator always follows a fullwidth parenthesis or a formula,
+// A citation locator always follows a parenthesis or a formula,
 // so neither an opening parenthesis nor a list marker can start a block.
 pub(super) fn plain_fragment(s: &str) -> bool {
     !s.contains(['\\', '$', '{', '}', '[', ']', '#', '%', '*', '\x60'])
@@ -23,6 +23,10 @@ pub(super) fn plain_fragment(s: &str) -> bool {
 // Only decode complete TeX quote pairs within one text run. An unmatched
 // backtick remains protected so it cannot absorb an adjacent math span.
 pub(super) fn prose(s: String) -> String {
+    let s = match crate::effect::nominal::syntax::yumark::prose(&s) {
+        std::borrow::Cow::Borrowed(_) => s,
+        std::borrow::Cow::Owned(text) => text,
+    };
     if !s.contains("``") {
         return s;
     }
@@ -214,16 +218,37 @@ impl Renderer<'_> {
                                     .all(|b| b.is_ascii_alphanumeric() || b".:/_-+".contains(&b))
                         })
                     {
-                        for key in keys.split(',').map(str::trim) {
+                        // A plain locator is part of the citation, so it can
+                        // travel with the key through editing and re-export.
+                        // Math and cross-references still need their own spans.
+                        let mut locator = locator;
+                        if self.english
+                            && !keys.contains(',')
+                            && let Some(extra) =
+                                locator.filter(|s| !s.trim().is_empty() && plain_fragment(s))
+                        {
+                            let key = keys.trim();
+                            let note = prose(extra.trim().replace('~', "\u{a0}"));
                             self.keys.insert(key.to_owned());
-                            write!(out, "\\bib(\"{key}\")").unwrap();
+                            write!(
+                                out,
+                                "\\bib_at(\"{key}\", {})",
+                                serde_json::Value::String(note)
+                            )
+                            .unwrap();
+                            locator = None;
+                        } else {
+                            for key in keys.split(',').map(str::trim) {
+                                self.keys.insert(key.to_owned());
+                                write!(out, "\\bib(\"{key}\")").unwrap();
+                            }
                         }
                         if let Some(extra) = locator {
-                            out.push('（');
+                            out.push_str(if self.english { " (" } else { "（" });
                             if self.simple_locator(out, extra).is_none() {
                                 self.literal_with_math(out, extra, "citation locator");
                             }
-                            out.push('）');
+                            out.push(if self.english { ')' } else { '）' });
                         }
                         self.review.insert("bibliography placeholder");
                         s = after;

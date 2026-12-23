@@ -33,13 +33,14 @@ struct Run {
 impl Run {
     fn append(&mut self, start: usize, text: &str) {
         let end = start + text.len();
+        let text = super::prose(text);
         if let Some(Leaf::Text { value, span }) = self.leaves.last_mut() {
             debug_assert!(span.end <= start);
-            value.push_str(text);
+            value.push_str(&text);
             span.end = end;
         } else {
             self.leaves.push(Leaf::Text {
-                value: text.into(),
+                value: text.into_owned(),
                 span: start..end,
             });
         }

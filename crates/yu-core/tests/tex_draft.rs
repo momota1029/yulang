@@ -13,6 +13,18 @@ fn request(tex: &str, section: Option<usize>) -> Request {
 }
 
 #[test]
+fn prose_dashes_do_not_change_map_offsets_or_inline_math() {
+    let tex = r"\section{A--B}
+頁 12--34. X---Y. A-B. $a-b$. \textendash{} and \textemdash{}.";
+    let draft = request(tex, Some(0)).convert().unwrap();
+    let yu = draft["source"].as_str().unwrap();
+    assert!(yu.contains("A–B"), "{yu}");
+    assert!(yu.contains("頁 12–34. X—Y. A-B."), "{yu}");
+    assert!(yu.contains("– and —."), "{yu}");
+    yu_core::yumark::tex_map::verify(&draft["map"], tex, yu).unwrap();
+}
+
+#[test]
 fn ranges_round_trip_the_exact_section() {
     let tex = "% \\section{hidden}\r\n\\begin{document}\r\n\\section{導入}\r\n\\label{sec:test}\r\n\r\nab\r\n\\subsection{Details}\r\ncd\r\n\\section{Second}\r\nx\r\n\\end{document}\r\n";
     let list = request(tex, None).convert().unwrap();

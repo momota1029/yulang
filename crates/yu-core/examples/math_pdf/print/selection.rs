@@ -95,7 +95,10 @@ impl Edition {
                                 &label.run.glyphs,
                                 &label.text,
                             ),
-                            Mark::Stroke(..) | Mark::Path(_) | Mark::Image(_) => {}
+                            Mark::Stroke(..)
+                            | Mark::Path(_)
+                            | Mark::Image(_)
+                            | Mark::Rectangle(..) => {}
                         });
                 }
                 Draw::Turn(at, angle) => {

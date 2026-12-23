@@ -796,6 +796,8 @@ pub fn layout_book_deferred<T: BookTarget>(
     };
     let columns = japanese::table::fit_columns(paragraphs, data, geometry, max_pieces)?;
     let paragraphs = columns.as_deref().unwrap_or(paragraphs);
+    let labels = slides::fit_labels(paragraphs, &mut shapers)?;
+    let paragraphs = labels.as_deref().unwrap_or(paragraphs);
     // Ordinary articles also know the exact measure of a display,
     // including its equation number. Keep pictures and inline objects
     // outside the Japanese layout on the strict path.

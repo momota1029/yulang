@@ -1268,6 +1268,7 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             "menclose notation='box'" -> "menclose"
             "mfrac linethickness='0'" -> "mfrac"
             "mtable columnalign='left'" -> "mtable"
+            "mtable columnalign='center'" -> "mtable"
             "mover" -> "msup"
             "munder" -> "msub"
             "munderover" -> "msubsup"
@@ -1586,7 +1587,8 @@ impl RenderInline paper inline_code:
     type effects = [typography]
     our f.render_inline c = {
         my face = change current() {fonts:single 1,size:9,ink:rgb {red:30,green:59,blue:122}}
-        my p = plain face "text" c.0
+        my p = if editor_latex: span {font:face,kind:"text",content:c.0,target:cite "literal" ""}
+            else: plain face "text" c.0
         phrase {items:located_one f.site p,}
     }
 impl RenderInline paper math:
@@ -1854,6 +1856,18 @@ impl RenderInline paper citation:
         phrase {items:located_one f.site p,}
     }
 
+// Keep semantic boundaries until the LaTeX writer. Typeset prose,
+// punctuation and a square at the end are not proof delimiters.
+our latex_proof title mark (body: rows) =
+    my head = span {font:standard,kind:"proof-start",content:title,target:cite (if mark: "auto" else: "manual") ""}
+    rows {items:[head] + body.items + [plain standard "proof-end" ""],}
+our latex_statement family caption ref style title (body: rows) =
+    my head = span {font:standard,kind:"theorem-start",content:caption,target:cite family ref}
+    my note = span {font:standard,kind:"theorem-info",content:title,target:cite style ""}
+    rows {items:[head,note] + body.items + [plain standard "theorem-end" ""],}
+our latex_note (note: phrase) =
+    phrase {items:[plain standard "note-start" ""] + note.items + [plain standard "note-end" ""],}
+
 // Supply an ordinary, already rendered block. The heading has its own
 // style, independent of the body, and also supplies the reference text.
 pub statement(family: str, title: str, name: str, body: rows) = {
@@ -2009,6 +2023,8 @@ my column(s: str) = {
     field s
 }
 pub bib(name: str) = phrase {items:[plain current() "citation" column(name)],}
+pub bib_at(name: str, note: str) =
+    phrase {items:[plain current() "citation" (column(name)+"\t"+column(note))],}
 my catalogue_rows mark format books = {
     my s = current()
     my $out = [plain s "catalogue" ""]
@@ -2130,11 +2146,11 @@ pub bib_field(books:reference_list, key:str, name:str) =
     my register = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("nocite " + column(key))}
     my shown = if $value == "": key else: $value
     phrase {items:[register, plain current() "text" shown],}
-my print_references(books: reference_list) = {
-    my format item = if books.raw: reference_text:reference_record item.text else: item.text
-    catalogue_rows work_mark format books.items
+my print_references(format, books: reference_list) = {
+    my render item = if books.raw: format:reference_record item.text else: item.text
+    catalogue_rows work_mark render books.items
 }
-pub bibliography books = print_references books.catalogue
+pub bibliography({format=reference_text}, books) = print_references format books.catalogue
 
 my take_label(source: str) = case source.split "<label>":
     [plain] -> (plain,"")
@@ -2691,6 +2707,8 @@ my boundary kind = case kind:
     "slide-end" -> true
     "slide-pause" -> true
     "slide-image" -> true
+    "slide-picture" -> true
+    "slide-rect" -> true
     "place-start" -> true
     "place-end" -> true
     _ -> false
@@ -2699,7 +2717,7 @@ my write_boundary(part: span, frame_number: int) =
     my kind = part.kind
     if kind == "slide-label": print_command: "slide-anchor " + frame_number.show + " " + field part.content
     else if kind == "place-start": print_command: "place-start " + field part.content
-    else if kind == "slide-image": write_panel kind part.content
+    else if kind == "slide-image" or kind == "slide-picture" or kind == "slide-rect": write_panel kind part.content
     else: print_command kind
 
 // Gather final occurrences, including reused fragments and embedded chapters.
@@ -2992,7 +3010,7 @@ our article_tail slot (body:rows) =
     if flow and not editor_latex:
         rows {items:[plain standard "tail-start" slot] + body.items + [plain standard "tail-stop" ""],}
     else: body
-our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool) =
+our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str) =
     my latex = editor_latex or kind == "beamer"
     my beamer = kind == "beamer-pdf" or kind == "beamer-pptx"
     if latex: latex_header ""
@@ -3003,7 +3021,12 @@ our article_output_with(kind: str, path: str, manuscript, base: style, format_bl
         if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
     // The header precedes manuscript effects in both output formats.
     my doc = with_style((paper {site:"",}).render manuscript, base)
-    if latex: latex_rows doc ""
+    if latex:
+        if not (ams == ""):
+            print_job::line "amsart 1 "
+            print_job::line ""
+            print_job::line: "|" + field ams
+        latex_rows doc ""
     else:
         my english = kind == "english-article" and (flow or web)
         if english and flow:
@@ -3013,7 +3036,7 @@ our article_output_with(kind: str, path: str, manuscript, base: style, format_bl
         draw_boxes(compose_math(if flow or web: numbered(article english beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous) else: sheet doc), 0)
         if english: print_job::line "language-end" else: ()
 our article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
-    article_output_with kind path manuscript base format_block defaults leading false false
+    article_output_with kind path manuscript base format_block defaults leading false false ""
 our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_as "pdf" path manuscript base format_block defaults leading
 pub output_with_defaults manuscript base format_block defaults =

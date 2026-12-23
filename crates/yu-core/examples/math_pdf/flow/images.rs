@@ -28,11 +28,17 @@ pub fn prepare(
         return Ok(None);
     }
     let names = commands.lines().filter_map(|line| {
-        line.strip_prefix("slide-image ").or_else(|| {
-            graphic::Graphic::parse(line.strip_prefix("graphic ")?)
-                .ok()
-                .map(|g| g.name)
-        })
+        line.strip_prefix("slide-image ")
+            .or_else(|| {
+                super::super::scene::viewport::Viewport::parse(line.strip_prefix("slide-picture ")?)
+                    .ok()
+                    .map(|(_, name)| name)
+            })
+            .or_else(|| {
+                graphic::Graphic::parse(line.strip_prefix("graphic ")?)
+                    .ok()
+                    .map(|g| g.name)
+            })
     });
     let images = read_images(names, source, output)?;
     graphic::measure(commands, |name| images.get(name).map(|r| r.size));

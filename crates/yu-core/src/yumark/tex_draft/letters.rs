@@ -13,7 +13,7 @@ impl Renderer<'_> {
         }
         let plain = |s: &str| inline::plain(s) || s.starts_with('(') && inline::plain_fragment(s);
         if plain(text) {
-            return Some(Cow::Borrowed(text));
+            return Some(crate::effect::nominal::syntax::yumark::prose(text));
         }
         let mut rest = text;
         let mut out = String::new();
@@ -106,6 +106,8 @@ fn mark(cmd: &str) -> Option<char> {
 
 fn latin(cmd: &str) -> Option<char> {
     Some(match cmd {
+        "textendash" => '–',
+        "textemdash" => '—',
         "aa" => 'å',
         "AA" => 'Å',
         "ae" => 'æ',

@@ -81,6 +81,8 @@ impl<'a> Fallback<'a> {
 }
 
 pub(super) struct Article<'a> {
+    normal: u32,
+    optical: bool,
     fonts: Vec<Face<'a>>,
     italic: Option<usize>,
     left_tags: bool,
@@ -105,11 +107,12 @@ impl<'a> Article<'a> {
         };
         // Slot two denotes italics in the markup. The bundled Roman
         // family itself starts at two, followed by optional families.
-        let italic = bodies
-            .get(7..)
-            .and_then(texts::extended_fonts)
-            .and_then(|f| f.italic);
+        let extended = bodies.get(7..).and_then(texts::extended_fonts);
+        let optical = extended.is_some();
+        let italic = extended.and_then(|f| f.italic);
         Self {
+            normal: 10,
+            optical,
             fonts,
             italic,
             left_tags: false,
@@ -120,6 +123,35 @@ impl<'a> Article<'a> {
             notes: 0,
             role: "",
             next: "",
+        }
+    }
+
+    pub fn set_size(&mut self, normal: f32) {
+        if (8.0..=12.0).contains(&normal) {
+            self.normal = normal.round() as u32;
+        }
+    }
+
+    fn notes_size(&self) -> f32 {
+        (self.normal - 2) as f32 * PT
+    }
+
+    fn notes_pitch(&self) -> u32 {
+        let pitch = match self.normal {
+            8 => 7,
+            9 => 8,
+            n => n,
+        };
+        (pitch as f32 * 1000. * PT).round() as u32
+    }
+
+    fn roman(&self, size: f32) -> usize {
+        match (size / PT).round() as i32 {
+            ..=7 => 6,
+            8 => 4,
+            9 if self.optical => 13,
+            12 if self.optical => 12,
+            _ => 2,
         }
     }
 
@@ -149,8 +181,10 @@ impl<'a> Article<'a> {
         };
         p.line_pitch = std::num::NonZeroU32::new(match self.role {
             "title" => 13_948, // 14 TeX pt
-            "abstract" | "keywords" | "thanks" | "date" | "address" | "email" => 9_963,
-            role if role.starts_with("subject ") => 9_963,
+            "abstract" | "author" | "keywords" | "thanks" | "date" | "address" | "email" => {
+                self.notes_pitch()
+            }
+            role if role.starts_with("subject ") => self.notes_pitch(),
             _ => 0,
         });
         match self.role {
@@ -159,7 +193,8 @@ impl<'a> Article<'a> {
                     // AMS raises the first topskip from 10 to 42 TeX
                     // points. Its letter frame already includes the normal
                     // first baseline (0.7 of the line interval).
-                    p.first_ascent = (1000. * PT * (32. + 0.7 * 12.)) as u32;
+                    p.first_ascent =
+                        (1000. * PT * (32. + 0.7 * (self.normal + 2) as f32)).round() as u32;
                 }
                 self.title = Some(index);
             }
@@ -170,10 +205,10 @@ impl<'a> Article<'a> {
                 p.styled_text(
                     "Abstract.",
                     if self.fonts.is_empty() { 0 } else { 5 },
-                    Some(8. * PT),
+                    Some(self.notes_size()),
                 );
                 // The label is set by the abstract list, with a 5pt separator.
-                fixed_space(p, 625, Some(8. * PT));
+                fixed_space(p, 5000 / (self.normal - 2), Some(self.notes_size()));
             }
             "date" | "keywords" | "thanks" | "address" | "email" => {
                 self.credit(index, p);
@@ -199,9 +234,15 @@ impl<'a> Article<'a> {
             p.article_note(self.notes == 0);
             self.notes += 1;
         }
-        let upright = if self.fonts.is_empty() { 0 } else { 4 };
-        let italic = self.italic.map_or(upright, |first| first + 1);
-        let size = Some(8. * PT);
+        let upright = if self.fonts.is_empty() {
+            0
+        } else {
+            self.roman(self.notes_size())
+        };
+        let italic = self.italic.map_or(upright, |first| {
+            first + self.normal.saturating_sub(9) as usize
+        });
+        let size = Some(self.notes_size());
         match self.role {
             "date" => p.styled_text("Date: ", italic, size),
             "email" => p.styled_text("Email address: ", italic, size),
@@ -265,7 +306,8 @@ impl<'a> Article<'a> {
         } else {
             text
         };
-        let size = size.map(|n| n * PT);
+        // LaTeX's nominal 11pt class selects \@xipt = 10.95pt.
+        let size = size.map(|n| if n == 11. { 10.95 * PT } else { n * PT });
         let emit = |p: &mut Paragraph, s: &str, id| {
             if s.is_empty() {
                 return;
@@ -300,10 +342,9 @@ impl<'a> Article<'a> {
             }
             "section" | "address" => 5,
             "subsection" => 3,
+            _ if face == 1 && self.optical && size.is_some_and(|n| (n / PT).round() == 12.) => 15,
             _ if face == 1 => 3,
-            _ if size.is_some_and(|n| n <= 7.) => 6,
-            _ if size.is_some_and(|n| n <= 8.) => 4,
-            _ => 2,
+            _ => self.roman(size.unwrap_or(10. * PT)),
         };
         let mut body = text;
         if p.byte_len() == 0

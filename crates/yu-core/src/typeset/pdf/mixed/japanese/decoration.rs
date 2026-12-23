@@ -325,7 +325,12 @@ impl PageStyle {
             .find_map(|r| ps[r.paragraph].composition.page_style);
         let cover = local == Some(LocalStyle::Empty)
             || self.cover && ps[first.paragraph].composition.role == Role::Title;
-        let plain = local == Some(LocalStyle::Plain);
+        // \maketitle applies \thispagestyle{plain}. A later explicit
+        // thispagestyle on this page still takes precedence.
+        let plain = local == Some(LocalStyle::Plain)
+            || local.is_none()
+                && self.xe > 0
+                && ps[first.paragraph].composition.role == Role::Title;
         let origin = book.left(index);
         if self.columns
             && self.column_rule > 0.
@@ -344,8 +349,19 @@ impl PageStyle {
         }
         let bottom = self.top + self.height + self.footskip;
         let small = Face {
-            em: self.em * 0.9,
-            latin: if self.extra { 9 } else { 2 },
+            em: self.em
+                * if self.xe > 0 {
+                    self.article_size(9)
+                } else {
+                    0.9
+                },
+            latin: if self.xe > 0 {
+                if self.extra && self.xe == 10 { 13 } else { 2 }
+            } else if self.extra {
+                9
+            } else {
+                2
+            },
             japanese: 1,
             color: self.muted,
         };
@@ -412,7 +428,23 @@ impl PageStyle {
             && !plain
             && (!self.left_head.is_empty() || !self.right_head.is_empty() || self.custom)
         {
-            let y = self.top - self.headsep - 0.39 * self.em;
+            let depth = if self.xe > 0 {
+                0.30 * self.small_pitch()
+            } else {
+                0.39 * self.em
+            };
+            let y = self.top - self.headsep - depth;
+            // fancyhdr places the top of the rule at the lower edge of the
+            // header box. Its thickness does not move the text below.
+            if self.head_rule > 0. && self.top >= self.headsep {
+                canvas.rule(
+                    origin,
+                    self.top - self.headsep,
+                    self.width,
+                    self.head_rule,
+                    self.ink,
+                )?;
+            }
             let a = self.label(&self.left_head, small, shapers)?;
             let b = self.label(
                 if self.right_head.is_empty() {

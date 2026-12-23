@@ -147,6 +147,8 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
                 }
             }
         } else if let Some(key) = command.strip_prefix("citation ") {
+            // A location belongs to the individual citation, not the work.
+            let key = key.split_once('\t').map_or(key, |(key, _)| key);
             let site = sites.last().copied();
             observer.citation(key, site);
             if seen.insert(key) {
@@ -203,6 +205,17 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn citation_location_is_part_of_the_mark_only() {
+        let result = resolve(
+            "citation x\tp. 3\ncitation x\tp. 2\ncatalogue\nwork x\t[1]\tOne\n".into(),
+            &mut (),
+        )
+        .unwrap();
+        assert_eq!(result.matches("work-anchor x").count(), 1);
+        assert!(result.contains("citation x\tp. 3"));
+    }
 
     #[test]
     fn nocite_is_invisible_and_preserves_citation_and_database_order() {

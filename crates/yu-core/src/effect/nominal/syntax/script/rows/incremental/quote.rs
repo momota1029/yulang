@@ -113,7 +113,8 @@ impl Revision<'_> {
                     patch = Some((
                         i,
                         Leaf::Text {
-                            value: token.text().to_owned(),
+                            value: crate::effect::nominal::syntax::yumark::prose(token.text())
+                                .into_owned(),
                             span: token.text_range().into(),
                         },
                     ));

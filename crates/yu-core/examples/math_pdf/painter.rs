@@ -48,6 +48,19 @@ impl Painter<'_> {
             );
         };
         match mark {
+            Mark::Rectangle([x, y, w, h], color) => {
+                let Some(rect) = krilla::geom::Rect::from_xywh(x, y, w, h) else {
+                    return false;
+                };
+                let mut path = PathBuilder::new();
+                path.push_rect(rect);
+                let Some(path) = path.finish() else {
+                    return false;
+                };
+                surface.set_stroke(None);
+                surface.set_fill(Some(fill(color)));
+                surface.draw_path(&path);
+            }
             #[cfg(not(target_family = "wasm"))]
             Mark::Image(panel) => {
                 use krilla::geom::{Size, Transform};
@@ -55,12 +68,37 @@ impl Painter<'_> {
                     return false;
                 };
                 let [x, y, width, height] = fit_image(panel, panel.origin(x, y), bitmap.size());
-                let Some(size) = Size::from_wh(width as f32, height as f32) else {
+                let [l, t, r, b] = panel.viewport.map_or([0.; 4], |v| v.trim).map(f64::from);
+                let (w, h) = (width / (1. - l - r), height / (1. - t - b));
+                let Some(size) = Size::from_wh(w as f32, h as f32) else {
                     return false;
                 };
-                surface.push_transform(&Transform::from_translate(x as f32, y as f32));
+                let clipped = l + t + r + b > 0.;
+                if clipped {
+                    let Some(rect) = krilla::geom::Rect::from_xywh(
+                        x as f32,
+                        y as f32,
+                        width as f32,
+                        height as f32,
+                    ) else {
+                        return false;
+                    };
+                    let mut path = PathBuilder::new();
+                    path.push_rect(rect);
+                    let Some(path) = path.finish() else {
+                        return false;
+                    };
+                    surface.push_clip_path(&path, &krilla::paint::FillRule::NonZero);
+                }
+                surface.push_transform(&Transform::from_translate(
+                    (x - l * w) as f32,
+                    (y - t * h) as f32,
+                ));
                 bitmap.draw(surface, size);
                 surface.pop();
+                if clipped {
+                    surface.pop();
+                }
             }
             #[cfg(target_family = "wasm")]
             Mark::Image(_) => return false,
@@ -130,6 +168,9 @@ pub(super) fn fit_image(
     (x, y): (f32, f32),
     (width, height): (u32, u32),
 ) -> [f64; 4] {
+    if let Some(v) = panel.viewport {
+        return v.destination((width, height));
+    }
     let (w, h) = (f64::from(panel.width), f64::from(panel.height));
     let ratio = (w / f64::from(width)).min(h / f64::from(height));
     let (dw, dh) = (f64::from(width) * ratio, f64::from(height) * ratio);

@@ -444,11 +444,19 @@ fn fixed_spaces_and_left_aligned_stack_keep_their_role_in_sets() {
     assert!(out.contains("<mo>}</mo>"));
     assert!(out.contains("<mspace width='1em'/><mfrac>"));
     assert!(out.contains("</mfrac><mspace width='2em'/>"));
+    let out = output(r#"say ('$gathered(a,b; c,d)$).mathml"#);
+    assert!(out.contains("<mtable columnalign='center'>"), "{out}");
+    assert_eq!(out.matches("<mtr><mtd>").count(), 2);
+    assert_eq!(out.matches("<mtd>").count(), 2);
+    assert_eq!(out.matches("<mo>,</mo>").count(), 2);
     let lib = Prelude::standard().unwrap();
     for body in [
         "stack()",
         "stack(x;;y)",
         "stack(a&b;c)",
+        "gathered()",
+        "gathered(a;b;)",
+        "gathered(a&b;c)",
         "frac[a,b]",
         "frac(a,b]",
         "frac (a,b]",

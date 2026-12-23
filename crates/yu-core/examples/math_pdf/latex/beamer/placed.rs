@@ -76,11 +76,11 @@ impl Style {
             .ok()
             .filter(|e| (1000..=72000).contains(e))?;
         let _pitch = f.next()?.parse::<u32>().ok()?;
-        let dx = f
-            .next()?
-            .parse::<i32>()
-            .ok()
-            .filter(|x| (-1000..=120000).contains(x))?;
+        let dx = f.next()?.parse::<i32>().ok().filter(|x| {
+            (-1000..=120000).contains(x)
+                || (span.slide_tag().is_some_and(|s| s.contains(" label "))
+                    && (0..=2_000_000).contains(x))
+        })?;
         let baseline = f.next()?.parse::<u32>().ok().filter(|y| *y <= 2_000_000)?;
         let align = match f.next().unwrap_or("left") {
             "left" => "l",
@@ -278,6 +278,59 @@ pub(super) fn write(
     let Some(style) = Style::read(head) else {
         return Ok(false);
     };
+    if let Some(spec) = head
+        .slide_tag()
+        .and_then(|s| s.split_once(" label ").map(|v| v.1))
+    {
+        let width = spec
+            .parse::<u32>()
+            .ok()
+            .filter(|v| (1..=2_000_000).contains(v))
+            .ok_or("invalid label width")? as f32
+            / 1000.;
+        let mut text = String::new();
+        for part in parts {
+            // A coordinate deck uses Unicode fonts and preserves ideographic
+            // spaces and symbols in the same face as the surrounding text.
+            if part.kind == "text" && part.family.is_empty() {
+                let mut s = String::new();
+                let mut chars = part.text.chars().peekable();
+                while let Some(c) = chars.next() {
+                    if ('₀'..='₉').contains(&c) {
+                        s.push_str(r"\textsubscript{");
+                        s.push(char::from(b'0' + (u32::from(c) - 0x2080) as u8));
+                        while let Some(d) = chars.next_if(|d| ('₀'..='₉').contains(d)) {
+                            s.push(char::from(b'0' + (u32::from(d) - 0x2080) as u8));
+                        }
+                        s.push('}');
+                    } else if c.is_ascii() || c == '\u{a0}' {
+                        s.push_str(&super::super::escape(&c.to_string())?);
+                    } else {
+                        s.push(c)
+                    }
+                }
+                if let Some((_, [r, g, b])) = part.slide_style {
+                    write!(text, r"{{\color[RGB]{{{r},{g},{b}}}{s}}}").unwrap();
+                } else {
+                    text.push_str(&s)
+                }
+            } else if let Some(tex) = super::super::inline(part, &mut paper.index)? {
+                text.push_str(&tex);
+            } else {
+                return Err("expected slide label text".into());
+            }
+        }
+        if style.bold {
+            text = format!(r"\textbf{{{text}}}")
+        }
+        writeln!(
+            out,
+            r"\SlideText{{{:.3}}}{{{:.3}}}{{{width:.3}}}{{{}}}{{{:.3}}}{{{text}}}",
+            style.dx, style.baseline, style.align, style.em
+        )
+        .unwrap();
+        return Ok(true);
+    }
     let fallback;
     let mut align = "l";
     let lines = if !head.lines.is_empty() {

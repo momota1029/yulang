@@ -1,5 +1,7 @@
 //! Parse checked quotes into suspended leaves and fold each inline run in source order.
 pub(super) mod math;
+mod prose;
+pub(crate) use prose::prose;
 mod quote;
 pub(super) use quote::{Plan, RunPlan, Step, indexed_run, plan};
 mod surface;

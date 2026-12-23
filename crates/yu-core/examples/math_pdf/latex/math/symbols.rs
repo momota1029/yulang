@@ -13,6 +13,45 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
         } else {
             ""
         };
+        if text.bytes().all(|b| b.is_ascii_alphabetic()) {
+            let standard = if star.is_empty() {
+                matches!(
+                    text,
+                    "sin"
+                        | "cos"
+                        | "tan"
+                        | "arcsin"
+                        | "arccos"
+                        | "arctan"
+                        | "sinh"
+                        | "cosh"
+                        | "tanh"
+                        | "cot"
+                        | "coth"
+                        | "csc"
+                        | "sec"
+                        | "exp"
+                        | "log"
+                        | "ln"
+                        | "lg"
+                        | "arg"
+                        | "deg"
+                        | "dim"
+                        | "hom"
+                        | "ker"
+                )
+            } else {
+                matches!(
+                    text,
+                    "lim" | "min" | "max" | "sup" | "inf" | "det" | "gcd" | "Pr"
+                )
+            };
+            return Ok(if standard {
+                format!("\\{text}")
+            } else {
+                format!("\\operatorname{star}{{{text}}}")
+            });
+        }
         return Ok(format!(
             "\\operatorname{star}{{\\text{{{}}}}}",
             human_text(text)?
@@ -83,8 +122,8 @@ pub(super) fn symbol(c: char) -> Tex {
         '≰' => "nleq",
         '≇' => "ncong",
         '≁' => "nsim",
-        '≄' => "nsimeq",
-        '≉' => "napprox",
+        '≄' => r"not\simeq",
+        '≉' => r"not\approx",
         '≮' => "nless",
         '≯' => "ngtr",
         '⋠' => "npreceq",
@@ -100,7 +139,7 @@ pub(super) fn symbol(c: char) -> Tex {
         '⊞' => "boxplus",
         '⊟' => "boxminus",
         '⊡' => "boxdot",
-        '≢' => "nequiv",
+        '≢' => r"not\equiv",
         '≶' => "lessgtr",
         '≷' => "gtrless",
         '⋆' => "star",
@@ -115,7 +154,7 @@ pub(super) fn symbol(c: char) -> Tex {
         '⊑' => "sqsubseteq",
         '⊒' => "sqsupseteq",
         '⇝' => "rightsquigarrow",
-        '⇜' => "leftsquigarrow",
+        '⇜' => r"mathrel{\reflectbox{$\rightsquigarrow$}}",
         '⇓' => "Downarrow",
         '⇑' => "Uparrow",
         '⇕' => "Updownarrow",

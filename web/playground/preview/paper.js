@@ -124,14 +124,18 @@ export function draw(container, frame, {width, height, total, active}, figures) 
                 if ((y + radius) * sy < top - 2 || (y - radius) * sy > bottom + 2) continue;
             }
             if (key === -4) {
-                const [, , , w, h, name] = item;
+                const [, , , w, h, name, viewport] = item;
                 const figure = figures?.get(name);
                 ctx.save();
                 ctx.setTransform(sx, 0, 0, sy, sx * x, sy * y);
-                if (figure) {
+                if (figure && viewport && !viewport[1]) {
+                    const [l, t, r, b] = viewport[0];
+                    const {width, height} = figure;
+                    ctx.drawImage(figure, width*l, height*t, width*(1-l-r), height*(1-t-b), 0, 0, w, h);
+                } else if (figure) {
                     const scale = Math.min(w / figure.width, h / figure.height);
                     const dw = figure.width * scale, dh = figure.height * scale;
-                    ctx.drawImage(figure, (w - dw) / 2, (h - dh) / 2, dw, dh);
+                    ctx.drawImage(figure, (w - dw) / 2, viewport?.[1] ? h - dh : (h - dh) / 2, dw, dh);
                 } else {
                     ctx.strokeStyle = "#81949a";
                     ctx.lineWidth = 1 / sx;

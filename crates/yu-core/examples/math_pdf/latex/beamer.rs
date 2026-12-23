@@ -56,7 +56,29 @@ pub(super) fn assemble(
         } else {
             body
         };
+        let content;
+        let mut notes = String::new();
+        let body = if body.iter().any(|p| p.kind == "notes-start") {
+            let mut kept = Vec::new();
+            let mut spans = body;
+            while let Some((part, tail)) = spans.split_first() {
+                if part.kind == "notes-start" {
+                    let (lines, rest) = split(tail, "notes-end")?;
+                    let text = block(paper, lines)?;
+                    writeln!(notes, r"\note{{{}}}", text.trim()).unwrap();
+                    spans = rest;
+                } else {
+                    kept.push(part.clone());
+                    spans = tail;
+                }
+            }
+            content = kept;
+            content.as_slice()
+        } else {
+            body
+        };
         render_frame(paper, body, layout, placed_title, heading.trim().is_empty())?;
+        paper.body.push_str(&notes);
         paper.body.push_str("\\null\n\\end{frame}\n");
         spans = rest;
     }
@@ -152,6 +174,12 @@ fn render_frame(
     let mut layout = layout;
     // A font-free export has panel coordinates but no measured body rows.
     // Respect the head band supplied by the imported frame in this case.
+    if flow.trim().is_empty() && title.is_none() && empty_heading && layers.contains(r"\SlideText{")
+    {
+        paper.body.push_str(&layers);
+        paper.body.push_str(&running);
+        return Ok(());
+    }
     let inset = spans.iter().filter_map(Span::slide_tag).find_map(|tag| {
         let mut f = tag.split_once(" flow ")?.1.split_ascii_whitespace();
         let first = f.next()?;
@@ -252,6 +280,43 @@ fn render_step(
         } else {
             &mut *layers
         };
+        if let [shape] = content {
+            use super::super::scene::viewport;
+            if shape.kind == "slide-rect" {
+                let ([x, y, w, h], [r, g, b]) = viewport::rectangle(&shape.text)?;
+                writeln!(
+                    out,
+                    r"\yuBand{{{x:.3}}}{{{y:.3}}}{{{w:.3}}}{{{h:.3}}}{{{r},{g},{b}}}"
+                )
+                .unwrap();
+                spans = rest;
+                continue;
+            }
+            if shape.kind == "slide-picture" {
+                let (v, name) = viewport::Viewport::parse(&shape.text)?;
+                let [x, y, w, h] = v.rect;
+                writeln!(out, r"\begin{{textblock*}}{{{w:.3}bp}}({x:.3}bp,{y:.3}bp)%").unwrap();
+                let figure = if v.bottom {
+                    format!(
+                        r"\vbox to {h:.3}bp{{\vss\hbox to {w:.3}bp{{\hss\includegraphics[width={w:.3}bp,height={h:.3}bp,keepaspectratio]{{{name}}}\hss}}}}"
+                    )
+                } else if v.trim == [0.; 4] {
+                    format!(r"\includegraphics[width={w:.3}bp,height={h:.3}bp]{{{name}}}")
+                } else {
+                    let [l, t, r, b] = v.trim.map(|n| 100. * n);
+                    format!(
+                        r"\resizebox{{{w:.3}bp}}{{{h:.3}bp}}{{\clipbox{{{l:.4}bp {b:.4}bp {r:.4}bp {t:.4}bp}}{{\includegraphics[width=100bp,height=100bp]{{{name}}}}}}}"
+                    )
+                };
+                writeln!(
+                    out,
+                    "\\nointerlineskip\\hbox{{{figure}}}%\n\\end{{textblock*}}"
+                )
+                .unwrap();
+                spans = rest;
+                continue;
+            }
+        }
         if placed::write(paper, content, Some(rect), out)? {
             positions.push(rect);
             spans = rest;
@@ -385,6 +450,48 @@ fn block(paper: &mut Paper, spans: &[Span]) -> Tex {
 
 pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> String {
     let positioned = body.contains(r"\yuAt{");
+    let labels = body.contains(r"\SlideText{");
+    if labels
+        && !positioned
+        && !body.contains(r"\yuStart")
+        && !body.contains(r"\yuFont")
+        && !body.contains(r"\yuPlace{")
+    {
+        // A deck of picture frames needs neither the flow compositor nor
+        // article macros. Match the LuaTeX-ja font and glue model directly.
+        let stock = layout
+            .setup()
+            .lines()
+            .take(2)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let clip = if body.contains(r"\clipbox{") {
+            r"\usepackage{trimclip}"
+        } else {
+            ""
+        };
+        return format!(
+            "% !TeX program = lualatex\n{stock}\n{clip}\n{}\n{}\n",
+            include_str!("beamer/picture.tex"),
+            include_str!("beamer/label.tex")
+        );
+    }
+    let font = if ja {
+        r#"\IfFontExistsTF{TeX Gyre Heros}
+  {\newfontfamily\SlideSans[Ligatures=TeX]{TeX Gyre Heros}}
+  {\let\SlideSans\sffamily}
+\newCJKfontfamily\SlideJapanese[Scale=0.962216,BoldFont=HaranoAjiGothic-Bold.otf]{HaranoAjiGothic-Regular.otf}
+\xeCJKDeclareCharClass{CJK}{"2460 -> "2473}
+\newcommand{\SlideFamily}{\SlideSans\SlideJapanese\xeCJKsetup{CJKglue={},CJKecglue={},CJKspace=true,PunctStyle=plain}}"#
+    } else {
+        r"\IfFileExists{tgheros.sty}{\usepackage{tgheros}}{}
+\let\SlideFamily\sffamily"
+    };
+    let helpers = if labels {
+        format!("{font}\n{}", include_str!("beamer/label.tex"))
+    } else {
+        String::new()
+    };
     let fonts = if ja {
         r"\usepackage{lmodern}
 \usepackage{xeCJK}
@@ -407,6 +514,11 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}"
     };
+    let clip = if body.contains(r"\clipbox{") {
+        r"\usepackage{trimclip}"
+    } else {
+        ""
+    };
     let placed = if !positioned {
         ""
     } else if ja {
@@ -415,7 +527,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
         r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily\let\yuMincho\sffamily\let\yuLatinMincho\sffamily"
     };
     format!(
-        "% !TeX program = {engine}\n{}\n{fonts}\n{}\n{placed}\n{}\n",
+        "% !TeX program = {engine}\n{}\n{fonts}\n{clip}\n{}\n{placed}\n{helpers}\n{}\n",
         layout.setup(),
         include_str!("beamer/layout.tex"),
         layout.math_setup(ja)

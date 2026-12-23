@@ -7,8 +7,10 @@ use article::{ArticlePage, Class};
 mod display;
 mod imported_diagram;
 mod imported_table;
+mod manual;
 mod math;
 mod panels;
+mod structured;
 mod text;
 use self::text::{escape, key};
 use super::scene::language;
@@ -228,6 +230,7 @@ struct Index {
     books: BTreeMap<String, String>,
     citations: Vec<String>,
     cited: BTreeSet<String>,
+    manual: BTreeSet<String>,
     document_captions: BTreeSet<&'static str>,
 }
 impl Index {
@@ -308,6 +311,14 @@ impl Index {
                     .ok_or_else(|| format!("unknown label {name:?}"))?;
                 if !want.is_empty() && family != want {
                     return Err(format!("expected {want} for {name:?}, got {family}"));
+                }
+                if family == "tex-bib" && self.manual.contains(name) {
+                    // A bare bibref is a label without the brackets of \cite.
+                    return Ok(format!(
+                        r"\hyperlink{{cite.{}}}{{{}}}",
+                        manual::id(name),
+                        escape(title)?
+                    ));
                 }
                 if matches!(family.as_str(), "tex-bib" | "texpoint") {
                     return Ok(format!(r"\hyperref[{}]{{{}}}", key(name), escape(title)?));
@@ -391,6 +402,7 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
             index.references.push((s.name.into(), s.family.into()));
             format!("\0{i}\0")
         }
+        "text" if s.family == "literal" => text::code(data)?,
         "text" => language::encode(
             data,
             s.english.as_deref(),
@@ -436,10 +448,22 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
             format!(r"\phantomsection{label}{}", escape(shown)?)
         }
         "citation" => {
-            if index.cited.insert(data.clone()) {
-                index.citations.push(data.clone())
+            let (name, note) = match data.split_once('\t') {
+                Some((name, note)) => {
+                    let note = escape(note)?;
+                    let option = if note.contains(']') {
+                        format!("[{{{note}}}]")
+                    } else {
+                        format!("[{note}]")
+                    };
+                    (name, option)
+                }
+                None => (data.as_str(), String::new()),
+            };
+            if index.cited.insert(name.to_owned()) {
+                index.citations.push(name.to_owned())
             }
-            format!(r"\cite{{{}}}", key(data))
+            format!(r"\cite{note}{{{}}}", key(name))
         }
         "defer" => return Err("defer needs page layout and cannot be exported to LaTeX".into()),
         _ => return Ok(None),
@@ -454,7 +478,12 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
                 .replace('%', r"\%")
                 .replace('#', r"\#")
                 .replace('&', r"\&");
-            format!(r"\href{{{uri}}}{{{body}}}")
+            if s.kind == "text" && s.name == data {
+                // Keep the verbatim URL breakpoints used by hyperref.
+                format!(r"\url{{{uri}}}")
+            } else {
+                format!(r"\href{{{uri}}}{{{body}}}")
+            }
         }
         ("text" | "inline", "text-link") => format!(r"\hyperref[{}]{{{body}}}", key(s.name)),
         ("text" | "inline", "tex-italic") => format!(r"\textit{{{body}}}"),
@@ -530,6 +559,7 @@ fn close_lists(lists: &mut Vec<&str>, depth: usize, body: &mut String) {
 #[derive(Default)]
 struct Paper {
     page: Option<ArticlePage>,
+    structure: structured::Structure,
     index: Index,
     title: String,
     date: String,
@@ -549,10 +579,15 @@ impl Paper {
         let mut noindent = false;
         let mut after_display = false;
         let mut in_proof = false;
+        let mut claim_number = None;
+        let mut environments = Vec::new();
+        let mut interlude = false;
+        let mut abstract_start = None;
         let mut front_skip = None;
         let mut groups = Vec::new();
         let Self {
             page,
+            structure,
             index,
             title,
             date,
@@ -562,6 +597,7 @@ impl Paper {
             statements,
             catalogue,
         } = self;
+        let mut works = manual::List::collect(spans, index)?;
         while let Some((part, tail)) = spans.split_first() {
             spans = tail;
             let data = &part.text;
@@ -665,7 +701,86 @@ impl Paper {
                 close_lists(&mut lists, 0, body);
                 list_style = None;
             }
+            // A bibliography starts its own LaTeX list. End any preceding
+            // manuscript list before opening or closing that environment.
+            if works.write(part, &mut spans, page.as_ref(), index, body)? {
+                continue;
+            }
             match kind {
+                "amsart" if structure.ams.is_none() && page.is_none() => {
+                    structure.ams = Some(structured::Ams::parse(data)?);
+                }
+                "abstract-start" if abstract_start.is_none() => {
+                    abstract_start = Some(body.len());
+                }
+                "abstract-end" => {
+                    let start = abstract_start.take().ok_or("unexpected end of abstract")?;
+                    let text = body.split_off(start);
+                    writeln!(
+                        front,
+                        "\\begin{{abstract}}\n{}\n\\end{{abstract}}",
+                        text.trim()
+                    )
+                    .unwrap();
+                }
+                "claim-number" => claim_number = Some(data),
+                "theorem-start" => {
+                    let [info, rest @ ..] = spans else {
+                        return Err("missing theorem details".into());
+                    };
+                    if info.kind != "theorem-info" {
+                        return Err("expected theorem details".into());
+                    }
+                    spans = rest;
+                    let claim = claim_number.take();
+                    let env = structure.environment(part, info.family, claim.is_some());
+                    let label = index.label(part.name, part.family, data)?;
+                    let note = structured::note(&mut spans, index, &info.text, false)?;
+                    if let Some(n) = claim {
+                        structure.claim(n, &env, body)?;
+                    }
+                    writeln!(body, "\n\\begin{{{env}}}{note}{label}").unwrap();
+                    if claim.is_some()
+                        && let Some(page) = &page
+                    {
+                        let text = take_text(&mut spans, index)?;
+                        let gap = page.font_metrics().escape("　")?;
+                        if let Some((before, link)) = text.rsplit_once(&gap)
+                            && link.contains(r"\pageref{")
+                        {
+                            write!(body, r"{before}\hfill{{}}{link}").unwrap();
+                        } else {
+                            body.push_str(&text);
+                        }
+                    }
+                    environments.push(env);
+                }
+                "proof-start" => {
+                    let note = structured::note(&mut spans, index, data, true)?;
+                    writeln!(body, "\n\\begin{{proof}}{note}").unwrap();
+                    if part.family == "manual"
+                        && !spans
+                            .iter()
+                            .take_while(|s| s.kind != "proof-end")
+                            .any(|s| s.family == "layout" && s.name.starts_with("qed-line "))
+                    {
+                        body.push_str("\\renewcommand{\\qedsymbol}{}\n");
+                    }
+                    environments.push("proof".to_owned());
+                    in_proof = true;
+                }
+                "proof-end" | "theorem-end" => {
+                    let env = environments.pop().ok_or("unmatched end of environment")?;
+                    if (env == "proof") != (kind == "proof-end") {
+                        return Err("mismatched environment".into());
+                    }
+                    if !body.ends_with('\n') {
+                        body.push('\n');
+                    }
+                    writeln!(body, "\\end{{{env}}}").unwrap();
+                    in_proof = environments.iter().any(|s| s == "proof");
+                }
+                "statement-end" if part.family == "paragraph-start" => body.push_str("\n\n"),
                 "paper" => {
                     *page = ArticlePage::from_span(part);
                     index.metrics = page.as_ref().map(ArticlePage::font_metrics);
@@ -747,7 +862,12 @@ impl Paper {
                     .unwrap();
                 }
                 "paragraph" if data == "front" => {
-                    let text = take_text(&mut spans, index)?;
+                    let text = structured::front_text(&mut spans, index)?;
+                    if let Some(ams) = &mut structure.ams
+                        && ams.credit(part, &text)?
+                    {
+                        continue;
+                    }
                     let role = if part.family == "layout" {
                         part.name.split_ascii_whitespace().next().unwrap_or("")
                     } else {
@@ -791,7 +911,17 @@ impl Paper {
                         body.push_str(r"\noindent ");
                     }
                 }
+                "statement-end" if part.family == "section-series" => {
+                    if interlude {
+                        body.push_str("\n\\endgroup\n");
+                    }
+                    article::interlude(body, data)?;
+                    interlude = true;
+                }
                 "statement-end" if part.family == "tex-appendix" => {
+                    if std::mem::take(&mut interlude) {
+                        body.push_str("\n\\endgroup\n");
+                    }
                     body.push_str("\n\\appendix\n");
                     if part.name == "ja" && page.as_ref().is_some_and(|p| p.class == Class::Article)
                     {
@@ -806,11 +936,18 @@ impl Paper {
                 }
                 "section" | "division" => {
                     let label = index.label(part.name, part.family, "")?;
-                    let (cmd, star) = article::heading(heading.take(), part, page.as_ref())?;
+                    let role = heading.take();
+                    let (cmd, mut star) = article::heading(role, part, page.as_ref())?;
+                    if cmd == "chapter" && std::mem::take(&mut interlude) {
+                        body.push_str("\n\\endgroup\n");
+                    }
+                    if role.is_none() && kind == "section" && data.is_empty() {
+                        star = "*";
+                    }
                     // A rich title carries an empty heading marker and its
                     // inline spans. Keep math and styling inside the TeX
                     // heading, letting the class choose its own type size.
-                    let text = if data.is_empty() && page.is_some() {
+                    let text = if data.is_empty() {
                         let metrics = index.metrics.take();
                         let title = take_text(&mut spans, index)?;
                         index.metrics = metrics;
@@ -902,7 +1039,15 @@ impl Paper {
                     } else {
                         close_lists(&mut lists, depth + 1, body);
                     }
-                    writeln!(body, "\\item {}", take_text(&mut spans, index)?).unwrap();
+                    let text = take_text(&mut spans, index)?;
+                    // A citation or literal bracket at the start of the text must
+                    // not be consumed as \item's optional label.
+                    let guard = if text.trim_start().starts_with('[') {
+                        "{}"
+                    } else {
+                        ""
+                    };
+                    writeln!(body, "\\item {guard}{text}").unwrap();
                 }
                 "wide-start" if !wide => wide = true,
                 "wide-end" if wide => wide = false,
@@ -952,7 +1097,7 @@ impl Paper {
                     let tex = display::render(data, index)?;
                     // Let amsthm place the mark on the equation line, including
                     // when a tag already occupies the right margin.
-                    if page.is_some()
+                    if (page.is_some() || in_proof)
                         && let Some((end, rest)) = spans.split_first()
                         && end.kind == "statement-end"
                         && end.family == "layout"
@@ -962,8 +1107,12 @@ impl Paper {
                         && let Some(pos) = tex.rfind("\n\\end{")
                     {
                         let (start, finish) = tex.split_at(pos);
-                        writeln!(body, "\n\\pushQED{{\\qed}}{start}\\qedhere{finish}\\popQED")
-                            .unwrap();
+                        if in_proof && !environments.is_empty() {
+                            writeln!(body, "\n{start}\\qedhere{finish}").unwrap();
+                        } else {
+                            writeln!(body, "\n\\pushQED{{\\qed}}{start}\\qedhere{finish}\\popQED")
+                                .unwrap();
+                        }
                         spans = rest;
                     } else {
                         writeln!(body, "\n{tex}").unwrap();
@@ -997,6 +1146,9 @@ impl Paper {
         if !groups.is_empty() {
             return Err("unclosed paragraph group".into());
         }
+        if !environments.is_empty() || abstract_start.is_some() {
+            return Err("unclosed article environment".into());
+        }
         if !opened.is_empty() {
             return Err("missing end of statement".into());
         }
@@ -1004,6 +1156,9 @@ impl Paper {
             return Err("missing end of wide panel".into());
         }
         close_lists(&mut lists, 0, body);
+        if interlude {
+            body.push_str("\n\\endgroup\n");
+        }
         Ok(())
     }
 
@@ -1015,7 +1170,9 @@ impl Paper {
             .body
             .replace(r"\YumarkBibliography{}", &self.index.bibliography()?);
         let mut document = String::new();
-        if !self.title.is_empty() || !self.authors.is_empty() || !self.date.is_empty() {
+        if let Some(ams) = &self.structure.ams {
+            ams.front(&self.front, &mut document);
+        } else if !self.title.is_empty() || !self.authors.is_empty() || !self.date.is_empty() {
             writeln!(
                 document,
                 "\\title{{{}}}\n\\author{{{}}}\n\\date{{{}}}",
@@ -1030,9 +1187,12 @@ impl Paper {
                 document.push_str("\\maketitle\n");
             }
         }
-        document.push_str(&self.front);
+        if self.structure.ams.is_none() {
+            document.push_str(&self.front);
+        }
         document.push_str(&body);
-        let ja = document.chars().chain(self.statements.titles()).any(
+        let ja = document.chars().chain(self.statements.titles()).chain(self.structure.titles())
+            .chain(self.page.iter().flat_map(|p| p.geometry.chars())).any(
             |c| matches!(c,'\u{3000}'..='\u{30ff}'|'\u{3400}'..='\u{9fff}'|'\u{ff00}'..='\u{ffef}'),
         );
         let (design, geometry, scale, emergency) = match &self.page {
@@ -1058,7 +1218,7 @@ impl Paper {
             );
             if self.page.as_ref().is_some_and(|p| p.ipaex) {
                 face = format!(
-                    r"\IfFontExistsTF{{IPAexMincho}}{{\setCJKmainfont{{IPAexMincho}}[AutoFakeBold=3]}}%
+                    r"\IfFontExistsTF{{IPAexMincho}}{{\setCJKmainfont{{IPAexMincho}}[AutoFakeBold=3,ItalicFont=IPAexMincho,BoldItalicFont=IPAexMincho,BoldItalicFeatures={{FakeBold=3}}]}}%
 {{{face}}}"
                 );
             }
@@ -1070,17 +1230,20 @@ impl Paper {
                     write!(face,"\n\\setCJKsansfont[{scale}BoldFont=HaranoAjiGothic-Medium.otf]{{HaranoAjiGothic-Medium.otf}}").unwrap();
                 }
             }
-            format!(
-                r"\usepackage{{xeCJK}}
-{face}
-\providecommand{{\abstractname}}{{}}
-\renewcommand{{\abstractname}}{{概要}}
-\renewcommand{{\contentsname}}{{目次}}
-\renewcommand{{\figurename}}{{図}}
-\renewcommand{{\tablename}}{{表}}
-\providecommand{{\refname}}{{}}
-\renewcommand{{\refname}}{{参考文献}}"
-            )
+            let names =
+                if self.structure.ams.is_some() || self.page.as_ref().is_some_and(|p| p.english) {
+                    ""
+                } else {
+                    r"
+\providecommand{\abstractname}{}
+\renewcommand{\abstractname}{概要}
+\renewcommand{\contentsname}{目次}
+\renewcommand{\figurename}{図}
+\renewcommand{\tablename}{表}
+\providecommand{\refname}{}
+\renewcommand{\refname}{参考文献}"
+                };
+            format!("\\usepackage{{xeCJK}}\n{face}{names}")
         } else {
             r"\usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -1090,6 +1253,8 @@ impl Paper {
         let engine = if ja { "xelatex" } else { "pdflatex" };
         let mut out = if let Some(layout) = slides {
             beamer::preamble(ja, engine, layout, &self.body)
+        } else if let Some(ams) = &self.structure.ams {
+            ams.preamble(engine, &fonts, &document)
         } else {
             format!(
                 r"% !TeX program = {engine}
@@ -1119,7 +1284,7 @@ impl Paper {
             out.push_str("\\tolerance=1000\n");
         }
         if let Some(page) = &self.page {
-            page.spacing(&mut out, &document);
+            page.spacing(&mut out);
             if document.contains(r"\begin{yuClaim}") {
                 page.declare_claim(&mut out);
             }
@@ -1128,6 +1293,7 @@ impl Paper {
             }
         }
         self.statements.declare(&mut out, class)?;
+        self.structure.declare(&mut out, class)?;
         if document.contains("\\setlength{\\tabcolsep}{0pt}") {
             out.push_str("\\usepackage{array}\n");
         }
@@ -1163,7 +1329,12 @@ impl Paper {
                 .unwrap();
             }
         }
-        for env in &self.index.document_captions {
+        for env in self
+            .index
+            .document_captions
+            .iter()
+            .filter(|_| self.structure.ams.is_none())
+        {
             writeln!(out, r"\counterwithout{{{env}}}{{{scope}}}").unwrap();
         }
         if document.contains("\\stackon[") {
@@ -1269,6 +1440,54 @@ mod tests {
     }
 
     #[test]
+    fn a_citation_at_the_start_of_a_proof_is_not_a_title() {
+        let tex = export("proof-start 1 \n\n|Proof\nparagraph 1 \n\n|\ntext 1 \n\n|[Ref] First.\nproof-end 1 \n\n|\n").unwrap();
+        assert!(
+            tex.contains("\\begin{proof}{}\n[Ref] First.\n\\end{proof}"),
+            "{tex}"
+        );
+    }
+
+    #[test]
+    fn an_author_keeps_notes_as_thanks_without_expanding_them_into_the_name() {
+        let input = concat!(
+            "paragraph 1 title\n\n|front\ntext 1 \n\n|Title\n",
+            "paragraph 1 author\n\n|front\ntext 1 \n\n|Name\nthanks-start 1 \n\n|\n",
+            "text 1 \n\n|A&B\nthanks-end 1 \n\n|\n",
+            "paragraph 1 author\n\n|front\ntext 1 \n\n|Other\n",
+        );
+        let out = export(input).unwrap();
+        assert!(
+            out.contains(r"\author{Name\thanks{A\&B} \and Other}"),
+            "{out}"
+        );
+        assert!(export(&input.replace("thanks-end", "broken")).is_err());
+    }
+
+    #[test]
+    fn leading_brackets_are_list_content() {
+        let out = export("list-start 1 \n\n|0 -\ntext 1 \n\n|[A] cited\n").unwrap();
+        assert!(out.contains(r"\item {}[A] cited"));
+    }
+
+    #[test]
+    fn plain_text_and_math_use_available_ams_commands() {
+        let out = super::escape("ℓ∈A ⇒ B ― ≉≢≄⇜").unwrap();
+        for cmd in [
+            r"\ell",
+            r"\in",
+            r"\Rightarrow",
+            r"\textemdash{}",
+            r"\not\approx",
+            r"\not\equiv",
+            r"\not\simeq",
+            r"\reflectbox",
+        ] {
+            assert!(out.contains(cmd), "{cmd} missing in {out}");
+        }
+    }
+
+    #[test]
     fn citations_follow_first_use_without_needing_bibtex() {
         let out = export(concat!(
             "citation 1 \n\n|y\ncitation 1 \n\n|x\ncitation 1 \n\n|y\n",
@@ -1277,6 +1496,16 @@ mod tests {
         .unwrap();
         assert_eq!(out.matches("\\bibitem").count(), 2);
         assert!(out.find("\\bibitem{y}").unwrap() < out.find("\\bibitem{x}").unwrap());
+        let located = export(concat!(
+            "citation 1 \n\n|x\tThm. 2\ncitation 1 \n\n|x\t[A] & B\n",
+            "catalogue 1 \n\n|\nwork 1 \n\n|x\t[1]\tOne\n"
+        ))
+        .unwrap();
+        assert!(
+            located.contains(r"\cite[Thm. 2]{x}\cite[{[A] \& B}]{x}"),
+            "{located}"
+        );
+        assert_eq!(located.matches(r"\bibitem{x}").count(), 1);
         assert!(export("citation 1 \n\n|x\ncatalogue 1 \n\n|\n").is_err());
     }
 

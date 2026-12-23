@@ -219,6 +219,15 @@ pub(super) fn render(
                 stacks.push(side);
                 cells.push(Vec::new());
                 *spans = rest;
+            } else if explicit && first.kind == "display" {
+                // A cell can contain several formula-only lines. A display
+                // environment cannot be nested in a tabular or shortstack.
+                let math = super::math::formula(&first.text)?;
+                cells
+                    .last_mut()
+                    .ok_or("missing cell marker")?
+                    .push(format!(r"$\displaystyle {math}$"));
+                *spans = rest;
             } else if first.kind == "paragraph" {
                 if !explicit {
                     cells.push(Vec::new());
@@ -288,6 +297,23 @@ pub(super) fn render(
 #[cfg(test)]
 mod tests {
     use super::super::export;
+    #[test]
+    fn formula_only_lines_stay_inside_their_explicit_cell() {
+        let input = concat!(
+            "statement-end 1 layout\ntable 10 0 4000 8000 4000 l,r\n|\n",
+            "statement-end 1 layout\nrow line line\n|\n",
+            "statement-end 1 layout\ncell\n|\n",
+            "display 1 \n\n|<mi>x</mi>\ndisplay 1 \n\n|<mi>y</mi>\n",
+            "statement-end 1 layout\ncell\n|\nparagraph 1 \n\n|\ntext 1 \n\n|Right\n",
+            "statement-end 1 layout\nendtable\n|\n",
+        );
+        let tex = export(input).unwrap();
+        assert!(
+            tex.contains(r"\shortstack{$\displaystyle x$ \\ $\displaystyle y$} & {Right}"),
+            "{tex}"
+        );
+    }
+
     #[test]
     fn longtable_keeps_its_own_caption_counter_and_placement() {
         let input = concat!(

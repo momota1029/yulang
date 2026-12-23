@@ -31,7 +31,15 @@ pub enum Item {
 
 /// Tag, rectangle in slide points and sibling filename.
 #[derive(PartialEq, Serialize)]
-pub struct Raster(i8, u32, u32, u32, u32, String);
+pub struct Raster(
+    i8,
+    f32,
+    f32,
+    f32,
+    f32,
+    String,
+    #[serde(skip_serializing_if = "Option::is_none")] Option<([f32; 4], bool)>,
+);
 
 // Keep the large, uncommon path record out of every glyph's allocation.
 // The fourth operand is the conversion from local drawing units to points.
@@ -183,14 +191,25 @@ impl Page for Sheets<'_> {
         self.scene.visit_placed(id, [x, y], s, |x, y, mark, tint| {
             let ink = tint.map(color).unwrap_or(ink);
             match mark {
-                Mark::Image(img) => self.items.push(Item::Image(Box::new(Raster(
-                    -4,
-                    img.origin(x, y).0.round() as u32,
-                    img.origin(x, y).1.round() as u32,
-                    img.width,
-                    img.height,
-                    img.name.clone(),
-                )))),
+                Mark::Rectangle([x, y, w, h], c) => {
+                    self.items.push(Item::Rule(-2, x, y, w, h, color(c)))
+                }
+                Mark::Image(img) => {
+                    let (ox, oy) = img.origin(x, y);
+                    let [x, y, w, h] = img.viewport.map_or(
+                        [ox.round(), oy.round(), img.width as f32, img.height as f32],
+                        |v| v.rect,
+                    );
+                    self.items.push(Item::Image(Box::new(Raster(
+                        -4,
+                        x,
+                        y,
+                        w,
+                        h,
+                        img.name.clone(),
+                        img.viewport.map(|v| (v.trim, v.bottom)),
+                    ))));
+                }
                 Mark::Path(path) => {
                     let [dash, gap] = path.dash.unwrap_or_default();
                     self.items.push(Item::Path(Box::new(Vector(

@@ -166,7 +166,17 @@ impl<'a> Index<'a> {
                 let label = self.lookup(pair)?;
                 return Ok((format!("{prefix}{}", label.text), label));
             }
-            "citation" => self.work(value)?,
+            "citation" => {
+                if let Some((key, note)) = value.split_once('\t') {
+                    let work = self.work(key)?;
+                    let text = match work.text.strip_suffix(']') {
+                        Some(mark) if mark.starts_with('[') => format!("{mark}, {note}]"),
+                        _ => format!("{} ({note})", work.text),
+                    };
+                    return Ok((text, work));
+                }
+                self.work(value)?
+            }
             "ref" => self.lookup(value)?,
             "named" | "auto-ref" | "number-ref" | "paren-ref" => self.named(value)?,
             _ => return Err("unknown link".into()),

@@ -160,6 +160,10 @@ raw *not emphasis*
 ブロック引用と`...`に続く末尾原稿では、行頭に見出しや箇条書きを書ける。
 半角空白やタブで字下げしてもよい。
 
+本文や見出しの題名では、`12--34` を「12–34」、`A---B` を「A—B」と組む。
+単独のハイフンは残る。2本のハイフンをそのまま見せるには行内コードを使う。
+数式、コード、文字列、リンク先、URL、見出しのIDは変わらない。
+
 ### 見出し
 
 ```text
@@ -281,6 +285,18 @@ ltjsarticle(size=11, margin=23, manuscript::get())
 その後の図や本文はその段の中で中央に寄る。
 `slide_font(japanese="mincho")` は和文を明朝に、`slide_font(japanese="medium")` はゴシックの Medium に固定する。
 
+同じテーマの `\rect_at(0, 0, 160, 90, ink(240,240,240))` と
+`\image_at(trim=crop(0.1,0,0,0), 8, 18, 72, 50, "figure.png")` は、
+左、上、幅、高さを mm で指定する。`crop` は左・上・右・下を切り取る割合を受け取る。
+`\text_box(align="center", 8, 6, 72, 4, ink(0,0,0))[題]` の4番目の寸法は文字サイズ。
+`\speaker_notes{…}` は投影面に出さない。
+
+`std::mark::ams::theorem` で参照や数式を含む証明の見出しには、証明の冒頭で
+`\proof_heading[Proof for $x = 0$.]` を使う。`\qed_here()` は直前の別行式に証明の終端記号を置く。
+`std::mark::bibliography` の `\bib_at("key", "p. 15")` はその引用だけにページを添える。
+`\bibliography(books, format=english_reference)` で英語の項目書式を指定できる。
+手入力の `\bibitem` は `\reference_list("References"){…}` または `\reference_section("参考文献"){…}` にまとめる。
+
 `std::mark::js` では、宣言部に `my step = step_heading("Step", "proof")` と書き、
 本文で `\step:first[（準備）]まず $ x $ を選ぶ。` と呼び出す。
 番号と見出しは本文と同じ段落に置かれる。`\number_ref:first;` はその番号を参照する。
@@ -355,7 +371,11 @@ SubequationStart の後は通常の別行式と同じ行区切りと行別ラベ
 
 ```text
 Gather := 'gather(' Cell (',' Cell)* ')'
+GroupedRows := ('stack(' | 'gathered(') Cell (';' Cell)* ')'
 ```
+
+`stack` は左揃え、`gathered` は中央揃えで式の中に一列を置く。`gathered(a,b; c,d)` は
+コンマを残して2行になる。空の行や直下の `&` は書けない。各行に番号は付かない。
 
 Gather は通常の別行式、全体で一番号の別行式、枝番号の別行式の全体に書く。
 直下のコンマで行を区切り、直下に `&` と行区切りの `\` は書かない。

@@ -185,7 +185,7 @@ impl Renderer {
                 }
                 let (x, y) = (x as f32, y as f32);
                 match mark {
-                    Mark::Path(_) | Mark::Label(_) | Mark::Image(_) => unreachable!("formula boxes have no drawings"),
+                    Mark::Path(_) | Mark::Label(_) | Mark::Image(_) | Mark::Rectangle(..) => unreachable!("formula boxes have no drawings"),
                     Mark::Glyph(_, slot, size) => {
                         image.glyph(&faces, if self.table.script_at(slot).is_some(){script_face}else{0}, self.table.glyphs[slot].id, size, x, y);
                     }

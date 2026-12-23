@@ -91,7 +91,11 @@ pub slide_link(key:str,d: _ -> [typography] phrase) = hyperlink "text-link" key 
 pub graphic({width=100.0, points=0.0, height=0.0}, name: str) =
     my spec = width.show+" "+points.show+" "+height.show+" 0 0 "+name
     rows {items:[span {font:current(),kind:"graphic",content:spec,target:cite "" ""}],}
-pub code({size=9},s: str) = with_size(literal s,size)
+pub code({size=9},s: str) =
+    if editor_latex:
+        my face = change current() {size:size,}
+        phrase {items:[span {font:face,kind:"text",content:s,target:cite "literal" ""}],}
+    else: with_size(literal s,size)
 // Fences are inert text, including embedded dollars and control words.
 // The optional first= number is the line number in the original listing.
 pub code_block(info: str, source: str) =
@@ -138,6 +142,16 @@ pub number_ref name = phrase {items:[span {font:current(),kind:"auto-ref",conten
 pub paren_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-paren" ""}],}
 
 // Inline references to author-ordered, manually labelled bibliography entries.
+// Keep the complete list together for the LaTeX writer, where the class
+// supplies its own heading, label widths and indentation.
+our reference_rows(title: str, intro: rows, list: rows) =
+    if editor_latex:
+        my boundary kind = span {font:standard,kind:kind,content:title,target:cite "" ""}
+        rows {items:[boundary "references-start"]+list.items+[boundary "references-end"],}
+    else: rows {items:intro.items+list.items,}
+pub reference_list(title: str, d: _ -> [typography] rows) =
+    my f = paper {site:"",}
+    reference_rows title (f.render_block(literal title)) (fragment d)
 pub bibitem(key: str, label: str) =
     my font = current()
     my mark = span {font:font,kind:"caption",content:label,target:cite "tex-bib" ("bib-"+key)}

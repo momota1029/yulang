@@ -40,8 +40,15 @@ pub fn literal(text: &str, site: &Range<usize>) -> Option<Range<usize>> {
         }
         ("\\bib:", key)
     } else {
-        let prefix = "\\bib(\"";
-        let key = command.strip_prefix(prefix)?.strip_suffix("\")")?;
+        let (prefix, key) = if let Some(args) = command.strip_prefix("\\bib_at(\"") {
+            let (name, _) = args.strip_suffix("\")")?.split_once("\", \"")?;
+            ("\\bib_at(\"", name)
+        } else {
+            (
+                "\\bib(\"",
+                command.strip_prefix("\\bib(\"")?.strip_suffix("\")")?,
+            )
+        };
         if key.contains(['"', '\\', '%', '\n', '\r']) {
             return None;
         }

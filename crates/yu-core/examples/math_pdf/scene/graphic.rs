@@ -70,6 +70,7 @@ impl<'a> Graphic<'a> {
         Ok(Image {
             name: self.name.into(),
             panel: None,
+            viewport: None,
             x: 0,
             y: 0,
             width: ((w as f32 * scale).round() as u32).max(1),

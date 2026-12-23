@@ -1,0 +1,358 @@
+//! Structures carried by the article writers before any PDF styling.
+use super::{Class, Index, Span, Tex, escape, take_text};
+use std::{collections::BTreeMap, fmt::Write};
+
+#[derive(Default)]
+pub(super) struct Structure {
+    pub ams: Option<Ams>,
+    statements: Vec<Statement>,
+    last_claim: u32,
+}
+
+pub(super) struct Ams {
+    options: Vec<String>,
+    margin: f64,
+    sections: bool,
+    maketitle: bool,
+    credits: String,
+}
+
+impl Ams {
+    pub(super) fn parse(data: &str) -> Result<Self, String> {
+        let fields: Vec<_> = data.split_ascii_whitespace().collect();
+        let [size, paper, margin, scope, tags] = fields.as_slice() else {
+            return Err("expected AMS article options".into());
+        };
+        let size = size
+            .parse::<u8>()
+            .ok()
+            .filter(|n| (8..=12).contains(n))
+            .ok_or("invalid AMS type size")?;
+        let margin = margin
+            .parse::<f64>()
+            .ok()
+            .filter(|n| (0.0..=80.).contains(n))
+            .ok_or("invalid AMS margin")?;
+        let mut options = Vec::new();
+        if size != 10 {
+            options.push(format!("{size}pt"));
+        }
+        match *paper {
+            "a4" => options.push("a4paper".to_owned()),
+            "letter" => (),
+            _ => return Err("invalid AMS paper".into()),
+        }
+        match *tags {
+            "right" => options.push("reqno".to_owned()),
+            "left" => (),
+            _ => return Err("invalid AMS tag position".into()),
+        }
+        let sections = match *scope {
+            "section" => true,
+            "document" => false,
+            _ => return Err("invalid equation numbering".into()),
+        };
+        Ok(Self {
+            options,
+            margin,
+            sections,
+            maketitle: false,
+            credits: String::new(),
+        })
+    }
+
+    pub(super) fn preamble(&self, engine: &str, fonts: &str, document: &str) -> String {
+        let options = if self.options.is_empty() {
+            String::new()
+        } else {
+            format!("[{}]", self.options.join(","))
+        };
+        let mut out = format!("% !TeX program = {engine}\n\\documentclass{options}{{amsart}}\n");
+        // amsart initializes its math fonts before xeCJK loads fontspec.
+        // A second initialization can leave the abstract without operators.
+        if engine == "xelatex" {
+            out.push_str("\\usepackage[no-math]{fontspec}\n");
+        }
+        out.push_str(fonts);
+        out.push('\n');
+        if self.margin > 0. {
+            writeln!(out, "\\usepackage[margin={}mm]{{geometry}}", self.margin).unwrap();
+        }
+        // amsart loads amsmath and supplies the theorem and proof machinery.
+        out.push_str("\\usepackage{amssymb,mathtools,bm}\n");
+        for (package, markers) in [
+            (
+                "graphicx",
+                &[
+                    r"\includegraphics",
+                    r"\resizebox",
+                    r"\scalebox",
+                    r"\rotatebox",
+                    r"\reflectbox",
+                ][..],
+            ),
+            ("tikz", &[r"\begin{tikzpicture}", r"\tikz"][..]),
+            (
+                "booktabs",
+                &[r"\toprule", r"\midrule", r"\bottomrule", r"\cmidrule"][..],
+            ),
+            ("xcolor", &[r"\textcolor", r"\color"][..]),
+        ] {
+            if markers.iter().any(|s| document.contains(s)) {
+                writeln!(out, "\\usepackage{{{package}}}").unwrap();
+            }
+        }
+        out.push_str("\\usepackage[hidelinks]{hyperref}\n");
+        // Only the last pass of the TeX paragraph breaker uses this glue.
+        // A long inline expression can then move to the following line.
+        out.push_str("\\setlength{\\emergencystretch}{2em}\n");
+        if self.sections {
+            out.push_str("\\numberwithin{equation}{section}\n");
+        }
+        out
+    }
+
+    pub(super) fn credit(&mut self, part: &Span, text: &str) -> Result<bool, String> {
+        let command = match part.family {
+            "title" | "author" => {
+                self.maketitle = true;
+                let short = optional(&escape(part.name)?);
+                format!("{}{short}", part.family)
+            }
+            "affiliation" | "address" => "address".into(),
+            "email" | "date" | "thanks" | "keywords" => part.family.to_owned(),
+            role if role.starts_with("subject ") => {
+                let year = role[8..]
+                    .parse::<u16>()
+                    .map_err(|_| "invalid subject year")?;
+                format!("subjclass[{year}]")
+            }
+            _ => return Ok(false),
+        };
+        writeln!(self.credits, "\\{command}{{{}}}", text.trim()).unwrap();
+        Ok(true)
+    }
+
+    pub(super) fn front(&self, front: &str, out: &mut String) {
+        out.push_str(&self.credits);
+        out.push_str(front);
+        if self.maketitle {
+            out.push_str("\\maketitle\n");
+        }
+    }
+}
+
+struct Statement {
+    family: String,
+    title: String,
+    style: &'static str,
+    name: String,
+}
+
+// Never interpolate user-supplied commands as environment names. A
+// declaration's printed title and counter identity remain independent.
+fn environment(title: &str) -> &'static str {
+    match title.to_ascii_lowercase().as_str() {
+        "theorem" | "定理" => "theorem",
+        "lemma" | "補題" => "lemma",
+        "proposition" | "命題" => "proposition",
+        "corollary" | "系" => "corollary",
+        "definition" | "定義" => "definition",
+        "remark" | "注意" | "注" => "remark",
+        "example" | "例" => "example",
+        "exercise" | "演習" | "演習問題" | "練習問題" => "exercise",
+        "problem" | "問題" => "problem",
+        "claim" | "主張" => "claim",
+        "assumption" | "仮定" => "assumption",
+        "conjecture" | "予想" => "conjecture",
+        "notation" | "記法" => "notation",
+        "question" | "問" => "question",
+        "fact" | "事実" => "fact",
+        "observation" | "観察" => "observation",
+        "note" | "注記" => "note",
+        "property" | "性質" => "property",
+        "axiom" | "公理" => "axiom",
+        _ => "statement",
+    }
+}
+
+impl Structure {
+    pub(super) fn titles(&self) -> impl Iterator<Item = char> + '_ {
+        self.statements.iter().flat_map(|s| s.title.chars())
+    }
+
+    pub(super) fn environment(&mut self, part: &Span, style: &str, claim: bool) -> String {
+        let title = part.text.trim();
+        let family = if claim {
+            "claim"
+        } else {
+            match part.family.split_once('-') {
+                Some(("texstar" | "texdoc" | "texsec" | "texchap" | "texalpha", _)) => part.family,
+                _ => "",
+            }
+        };
+        let style = match style {
+            "definition" => "definition",
+            "remark" => "remark",
+            _ => "plain",
+        };
+        if let Some(s) = self
+            .statements
+            .iter()
+            .find(|s| s.family == family && s.title == title && s.style == style)
+        {
+            return s.name.clone();
+        }
+        let stem = environment(title);
+        let mut name = stem.to_owned();
+        let mut n = 1;
+        while self.statements.iter().any(|s| s.name == name) {
+            n += 1;
+            name = format!("{stem}{n}");
+        }
+        self.statements.push(Statement {
+            family: family.into(),
+            title: title.into(),
+            style,
+            name: name.clone(),
+        });
+        name
+    }
+
+    pub(super) fn claim(
+        &mut self,
+        number: &str,
+        env: &str,
+        out: &mut String,
+    ) -> Result<(), String> {
+        let number = number
+            .parse::<u32>()
+            .ok()
+            .filter(|n| *n < i32::MAX as u32)
+            .ok_or("invalid lemma number")?;
+        if number != self.last_claim + 1 {
+            writeln!(out, "\\setcounter{{{env}}}{{{}}}", number as i32 - 1).unwrap();
+        }
+        self.last_claim = number;
+        Ok(())
+    }
+
+    pub(super) fn declare(&self, out: &mut String, class: Class) -> Result<(), String> {
+        let mut counters = BTreeMap::new();
+        let mut style = "plain";
+        // Prefer a theorem as the owner even if a lemma appears first.
+        let mut ordered: Vec<_> = self.statements.iter().collect();
+        ordered.sort_by_key(|s| !s.name.starts_with("theorem"));
+        for s in ordered {
+            let name = &s.name;
+            let title = escape(&s.title)?;
+            let family = &s.family;
+            if style != s.style {
+                style = s.style;
+                writeln!(out, "\\theoremstyle{{{style}}}").unwrap();
+            }
+            if family.starts_with("texstar-") {
+                writeln!(out, "\\newtheorem*{{{name}}}{{{title}}}").unwrap();
+            } else if let Some(owner) = counters.get(family) {
+                writeln!(out, "\\newtheorem{{{name}}}[{owner}]{{{title}}}").unwrap();
+            } else {
+                counters.insert(family, name);
+                let within = if family.starts_with("texsec-")
+                    || family.is_empty() && class == Class::Article
+                {
+                    "[section]"
+                } else if (family.is_empty() || family.starts_with("texchap-"))
+                    && class != Class::Article
+                {
+                    "[chapter]"
+                } else {
+                    ""
+                };
+                writeln!(out, "\\newtheorem{{{name}}}{{{title}}}{within}").unwrap();
+                if family.starts_with("texalpha-") {
+                    writeln!(out, "\\renewcommand{{\\the{name}}}{{\\Alph{{{name}}}}}").unwrap();
+                }
+            }
+        }
+        if style != "plain" {
+            out.push_str("\\theoremstyle{plain}\n");
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn front_text(spans: &mut &[Span], index: &mut Index) -> Tex {
+    let mut text = take_text(spans, index)?;
+    while let [start, rest @ ..] = *spans
+        && start.kind == "thanks-start"
+    {
+        *spans = rest;
+        // \thanks uses the class's own footnote size and line spacing.
+        let metrics = index.metrics.take();
+        let note = take_text(spans, index)?;
+        index.metrics = metrics;
+        let [end, rest @ ..] = *spans else {
+            return Err("unclosed title note".into());
+        };
+        if end.kind != "thanks-end" {
+            return Err("expected an inline title note".into());
+        }
+        *spans = rest;
+        write!(text, r"\thanks{{{note}}}").unwrap();
+        text.push_str(&take_text(spans, index)?);
+    }
+    Ok(text)
+}
+
+// Group a closing bracket inside an optional argument. escape() has
+// already protected TeX control characters in strings.
+fn optional(title: &str) -> String {
+    match title {
+        "" => String::new(),
+        t if t.contains(']') => format!("[{{{t}}}]"),
+        t => format!("[{t}]"),
+    }
+}
+
+pub(super) fn note(spans: &mut &[Span], index: &mut Index, title: &str, proof: bool) -> Tex {
+    // The first body paragraph is already begun by the environment.
+    if let [p, tail @ ..] = *spans
+        && p.kind == "paragraph"
+        && p.family.is_empty()
+    {
+        *spans = tail;
+    }
+    let mut title = if let [start, tail @ ..] = *spans
+        && start.kind == "note-start"
+    {
+        *spans = tail;
+        let text = take_text(spans, index)?;
+        let [end, tail @ ..] = *spans else {
+            return Err("unclosed environment title".into());
+        };
+        if end.kind != "note-end" {
+            return Err("expected inline environment title".into());
+        }
+        *spans = tail;
+        text
+    } else {
+        escape(title.trim())?
+    };
+    if proof {
+        if title.ends_with('.') {
+            title.pop();
+        }
+        if title == "Proof" {
+            title.clear();
+        }
+    }
+    // An opening citation is part of the proof, never its optional title.
+    if title.is_empty()
+        && spans.first().is_some_and(|s| {
+            s.kind == "text" && s.text.trim_start().starts_with('[') || s.kind == "citation"
+        })
+    {
+        return Ok("{}".to_owned());
+    }
+    Ok(optional(&title))
+}

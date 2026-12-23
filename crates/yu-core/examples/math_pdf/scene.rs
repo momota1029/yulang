@@ -6,6 +6,7 @@ pub(super) mod list;
 mod paper;
 pub(super) mod references;
 pub(super) mod slides;
+pub(super) mod viewport;
 use super::{
     measure::Table,
     origins::Origins,
@@ -48,6 +49,7 @@ impl FontSizes {
 #[derive(Clone, Copy)]
 pub enum Mark<'a> {
     Image(&'a Image),
+    Rectangle([f32; 4], [u8; 3]),
     Path(&'a Path),
     Label(&'a PlacedLabel),
     Glyph(usize, usize, u16),
@@ -65,6 +67,7 @@ struct Placement {
 // A slide image belongs to a placed panel. An article figure takes its
 // position from the paragraph that owns it, after pagination.
 pub struct Image {
+    pub viewport: Option<viewport::Viewport>,
     pub name: String,
     panel: Option<usize>,
     pub x: u32,
@@ -449,7 +452,8 @@ impl Scene {
                     return Err(fail("multiple paper settings"));
                 }
                 let mut book = paper::read(spec).map_err(fail)?;
-                if article.is_some() {
+                if let Some(class) = &mut article {
+                    class.set_size(book.settings.size);
                     book.style = PageStyle::AmsArticle;
                 } else if beamer {
                     book.style = PageStyle::Beamer;
@@ -626,20 +630,34 @@ impl Scene {
                 layout.picture(paragraphs.len());
                 paragraphs.push(p);
                 open = false;
-            } else if let Some(name) = line.strip_prefix("slide-image ") {
-                if !valid_image_name(name) {
-                    return Err(fail(
-                        "expected a sibling PNG, JPEG or one-page PDF filename",
-                    ));
-                }
+            } else if let Some((kind @ ("slide-image" | "slide-rect" | "slide-picture"), spec)) =
+                line.split_once(' ')
+            {
                 let panel = slides.image(paragraphs.len()).map_err(fail)?;
-                let image = Image {
-                    name: name.into(),
-                    panel: Some(panel.id),
-                    x: panel.x,
-                    y: panel.y,
-                    width: panel.width,
-                    height: panel.height,
+                let item = if kind == "slide-rect" {
+                    let (rect, color) = viewport::rectangle(spec).map_err(fail)?;
+                    Item::Leaf(Mark::Rectangle(rect, color))
+                } else {
+                    let (viewport, name) = if kind == "slide-picture" {
+                        let (v, name) = viewport::Viewport::parse(spec).map_err(fail)?;
+                        (Some(v), name)
+                    } else {
+                        if !valid_image_name(spec) {
+                            return Err(fail(
+                                "expected a sibling PNG, JPEG or one-page PDF filename",
+                            ));
+                        }
+                        (None, spec)
+                    };
+                    Item::Image(Box::new(Image {
+                        viewport,
+                        name: name.into(),
+                        panel: Some(panel.id),
+                        x: panel.x,
+                        y: panel.y,
+                        width: panel.width,
+                        height: panel.height,
+                    }))
                 };
                 // The panel reserves the entire rectangle, including any
                 // letterboxing. A small display anchors its page and step.
@@ -649,10 +667,7 @@ impl Scene {
                     up: 1,
                     down: 0,
                 };
-                scene.nodes.push(Node {
-                    leaves: 1,
-                    item: Item::Image(Box::new(image)),
-                });
+                scene.nodes.push(Node { leaves: 1, item });
                 scene.charge(object.id, limit).map_err(fail)?;
                 paragraphs.push(Paragraph::styled_display(object, Some(1.)));
                 open = false;

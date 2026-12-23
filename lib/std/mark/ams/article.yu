@@ -22,20 +22,27 @@ my running(short:str, body:rows) = case body.items:
         my head = span {font:first.font,kind:first.kind,content:first.content,target:cite first.target.family short}
         rows {items:[head] + rest,}
     _ -> body
-pub title({short = ""}, d: _ -> [typography] _) = running short: with_body(center "title" d 10 0, 1)
-pub author({short = ""}, d: _ -> [typography] _) = running short: center "author" d 8 18
-pub affiliation(d: _ -> [typography] _) = center "affiliation" d 8 2
-pub abstract(d: _ -> [typography] _) = article_summary "abstract" d 8 15
+// amsart sets titles in the normal size, authors, the abstract and
+// administrative notes in the fourth (footnotesize) entry of @typesizes.
+my notes_size(size: int) = if size < 8 or size > 12: 8 else: size-2
+pub title({short = ""}, d: _ -> [typography] _) = running short: with_body(center "title" d current().size 0, 1)
+pub author({short = ""}, d: _ -> [typography] _) = running short: center "author" d (notes_size current().size) 18
+pub affiliation(d: _ -> [typography] _) = center "affiliation" d (notes_size current().size) 2
+pub abstract(d: _ -> [typography] _) =
+    if editor_latex:
+        my tag what = span {font:standard,kind:what,content:"",target:cite "" ""}
+        rows {items:[tag "abstract-start"] + fragment(d).items + [tag "abstract-end"],}
+    else: article_summary "abstract" d (notes_size current().size) 15
 // Keep the source next to the title. In the printed article these four
 // blocks share the first-page footnote area. Contact details follow the text.
 my credit role (d: _ -> [typography] _) =
-    article_tail "note" (article_summary role d 8 0)
+    article_tail "note" (article_summary role d (notes_size current().size) 0)
 pub date(d: _ -> [typography] _) = credit "date" d
 pub subject({year=2020}, d: _ -> [typography] _) = credit ("subject " + year.show) d
 pub keywords(d: _ -> [typography] _) = credit "keywords" d
 pub thanks(d: _ -> [typography] _) = credit "thanks" d
-pub address(d: _ -> [typography] _) = article_tail "contact" (article_summary "address" d 8 12)
-pub email(d: _ -> [typography] _) = article_tail "contact" (article_summary "email" d 8 0)
+pub address(d: _ -> [typography] _) = article_tail "contact" (article_summary "address" d (notes_size current().size) 12)
+pub email(d: _ -> [typography] _) = article_tail "contact" (article_summary "email" d (notes_size current().size) 0)
 pub heading level key title =
     my align = if level == 1: "center" else: "left"
     paragraph(article_heading level key title, para {align:align,indent:0,before:0})
@@ -69,7 +76,6 @@ pub amsart({size = 10, paper = "letter", margin = 0.0, equations = "document", t
     if not (paper == "letter" or paper == "a4"): builtin::abort "amsart paper must be letter or a4"
     if margin < 0.0 or margin > 80.0: builtin::abort "amsart margin outside 0..80 mm"
     // Keep a single Render constraint for any manuscript, including language().
-    my standard_letter = size == 10 and paper == "letter" and margin == 0.0
     my mm = 72.0/25.4
     my pt = 72.0/72.27
     my a4 = paper == "a4"
@@ -79,13 +85,16 @@ pub amsart({size = 10, paper = "letter", margin = 0.0, equations = "document", t
     my depth = if margin > 0.0: height-2.0*margin*mm else: (if a4: 632.0 else: 584.0)*pt
     my cols = nearest measure
     my rows = nearest depth
-    my left = (width-cols)/2.0
-    my top = if standard_letter: 117.6 else: (height-depth)/2.0 + (if margin > 0.0: 0.0 else: 11.0*pt)
-    my base = change standard {english:true,size:size,paragraph:para {align:"auto",indent:12,before:0}}
+    my left = (width-measure)/2.0
+    // calclayout centres the entire header + body. The first baseline
+    // is topskip (10pt) down from the body, or 42pt for the title.
     my leading = size+2
-    my sheet = page_format {width:width,height:height,inner:left,outer:left,top:top,bottom:height-top-rows,leading:if standard_letter: 11.955 else: pt*leading}
+    my top = (height-depth)/2.0 + ((if margin > 0.0: 0.0 else: 11.0)+10.0-0.7*leading)*pt
+    my base = change standard {english:true,size:size,paragraph:para {align:"auto",indent:12,before:0}}
+    my sheet = page_format {width:width,height:height,inner:left,outer:left,top:top,bottom:height-top-depth,leading:pt*leading}
     my pages() = page_setup(
         area=just (size,840,cols,rows,false),position = "running", hide_head=true, sheet
     )
-    article_output_with("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,leading,continuous,left_tags)
+    my options = if editor_latex: size.show+" "+paper+" "+margin.show+" "+equations+" "+tags else: ""
+    article_output_with("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,leading,continuous,left_tags,options)
 pub write_article manuscript = amsart {} manuscript

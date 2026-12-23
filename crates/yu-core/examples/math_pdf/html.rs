@@ -712,6 +712,7 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mtext"
                 | "mtable"
                 | "mtable columnalign='left'"
+                | "mtable columnalign='center'"
                 | "mtr"
                 | "mtd"
         ) || tag

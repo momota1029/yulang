@@ -17,23 +17,36 @@ pub(super) fn escape(text: &str) -> Tex {
             '□' => out.push_str(r"\ensuremath{\square}"),
             '■' => out.push_str(r"\ensuremath{\blacksquare}"),
             '▶' => out.push_str(r"\ensuremath{\blacktriangleright}"),
+            '▷' => out.push_str(r"\ensuremath{\triangleright}"),
+            '○' => out.push_str(r"\ensuremath{\bigcirc}"),
+            '△' => out.push_str(r"\ensuremath{\triangle}"),
             // A flattened table uses a box-drawing separator. Latin
             // Modern lacks U+2502, including under XeLaTeX.
             '│' => out.push_str(r"\makebox[1em]{\rule[-.2em]{.04em}{1em}}"),
             '–' => out.push_str("--"),
             '—' => out.push_str("---"),
+            '―' => out.push_str(r"\textemdash{}"),
             '−' => out.push_str(r"\ensuremath{-}"),
             '°' => out.push_str(r"\ensuremath{^\circ}"),
             '×' => out.push_str(r"\ensuremath{\times}"),
+            '₀'..='₉' => write!(out, r"\textsubscript{{{}}}", u32::from(c) - 0x2080).unwrap(),
             '²' => out.push_str(r"\textsuperscript{2}"),
             '³' => out.push_str(r"\textsuperscript{3}"),
-            'α'..='ω' | 'Γ' | 'Δ' | 'Σ' | 'Ω' | 'ℝ' | '≤' | '≥' | '→' | '∞' | '±' => {
-                write!(
-                    out,
-                    r"\ensuremath{{{}}}",
-                    math::formula(&format!("<mi>{c}</mi>"))?
-                )
-                .unwrap()
+            // Labels, headings and table cells can contain unmarked symbols.
+            // XeLaTeX's Latin text fonts do not include most of them.
+            'Α'..='ω'
+            | 'ϐ'..='Ͽ'
+            | '±'
+            | '÷'
+            | '℀'..='⋿'
+            | '⟀'..='⟿'
+            | '⤀'..='⫿'
+            | '\u{1d400}'..='\u{1d7ff}' => {
+                if let Ok(symbol) = math::text_symbol(c) {
+                    write!(out, r"\ensuremath{{{symbol}}}").unwrap()
+                } else {
+                    out.push(c)
+                }
             }
             _ if c.is_control() => {
                 return Err(format!("unsupported character U+{:04X}", u32::from(c)));
@@ -42,6 +55,49 @@ pub(super) fn escape(text: &str) -> Tex {
         }
     }
     Ok(out)
+}
+
+// TeX normally has no usable hyphenation points inside typewriter text.
+// Allow breaks within long paths and revision identifiers without adding
+// visible hyphens, or interpreting consecutive hyphens as a dash.
+pub(super) fn code(text: &str) -> Tex {
+    let mut out = String::from(r"\texttt{");
+    for word in text.split_inclusive(char::is_whitespace) {
+        let long = word.len() >= 32 && word.is_ascii();
+        let mut start = 0;
+        for (i, c) in word.char_indices() {
+            let at = i + c.len_utf8();
+            let dash = c == '-' && word[at..].starts_with('-');
+            let split = long
+                && word.len() - at >= 4
+                && (matches!(c, '/' | '-' | '_' | '.') || at - start >= 16);
+            if !dash && !split {
+                continue;
+            }
+            out.push_str(&escape(&word[start..at])?);
+            if split {
+                out.push_str(r"\allowbreak{}")
+            } else {
+                out.push_str("{}")
+            }
+            start = at;
+        }
+        out.push_str(&escape(&word[start..])?);
+    }
+    out.push('}');
+    Ok(out)
+}
+
+#[test]
+fn code_may_wrap_without_changing_the_text() {
+    assert_eq!(code("--help & a_b").unwrap(), r"\texttt{-{}-help \& a\_b}");
+    let id = "f6a60342201604ee53d6ef623c893e5d31af638c";
+    let output = code(id).unwrap();
+    assert!(output.contains(r"\allowbreak{}"));
+    assert_eq!(
+        output.replace(r"\allowbreak{}", ""),
+        format!(r"\texttt{{{id}}}")
+    );
 }
 
 // Reserve a disjoint spelling for labels containing punctuation or

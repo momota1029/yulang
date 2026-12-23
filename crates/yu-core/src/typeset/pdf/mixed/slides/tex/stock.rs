@@ -162,6 +162,7 @@ impl Paragraph {
                 flow: None,
                 liberation: false,
                 width_delta: 0,
+                label: None,
                 cell_width: None,
                 symbol: false,
             };

@@ -170,6 +170,10 @@ impl Page for Slide<'_> {
             }
             let at = Point::from_xy(x, y);
             let result = match mark {
+                Mark::Rectangle([x, y, w, h], c) => {
+                    object.rectangle(x, y, w, h, c);
+                    Ok(())
+                }
                 Mark::Image(panel) => {
                     let bitmap = &deck.images[&panel.name];
                     self.pictures.push(panel.name.clone());
@@ -177,6 +181,7 @@ impl Page for Slide<'_> {
                     object.picture(
                         fit_image(panel, panel.origin(x, y), bitmap.size),
                         self.pictures.len() + 1,
+                        panel.viewport.map_or([0.; 4], |v| v.trim),
                     );
                     Ok(())
                 }

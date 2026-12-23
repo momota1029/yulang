@@ -12,7 +12,7 @@ use super::{
 use std::{num::NonZeroU32, ops::Range};
 pub(super) use tex::Cell;
 pub use tex::SlideFonts;
-pub(super) use tex::{Format, fit, paint};
+pub(super) use tex::{Format, append_label, fit, fit_labels, paint};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Panel {

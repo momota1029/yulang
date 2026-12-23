@@ -4,7 +4,8 @@ pub use diagram_node
 use std::mark::tabular::{*, table, row, cells, cell, shortstack}
 use std::mark::drawing::*
 use std::mark::typeset::*
-use std::mark::article::{*, write_article, list_item, note, contents, title, author, affiliation, abstract, keywords}
+use std::mark::print::{*, reference_rows}
+use std::mark::article::{*, write_article, list_item, note, contents, center, author, affiliation, keywords}
 
 pub use table
 pub use row
@@ -13,11 +14,24 @@ pub use cell
 pub use shortstack
 pub use list_item
 pub use note
+// The TeX author field retains inline formatting such as an email address.
+// The direct page renderer places the same text in its bottom note area.
+pub thanks(d: _ -> [typography] phrase) =
+    my body: phrase = d(paper {site:"",})
+    if editor_latex:
+        my tag what = span {font:standard,kind:what,content:"",target:cite "" ""}
+        phrase {items:[tag "thanks-start"] + body.items + [tag "thanks-end"],}
+    else:
+        my $text = ""
+        for p in body.items:
+            if p.kind == "text": &text = $text + p.content
+        bottom_text(8,"＊",$text)
 pub use contents
-pub use title
+// Standard titles use the document face. An explicit strong run inside a
+// title chooses bold, without painting all title text in the sample ink.
+pub title(d: _ -> [typography] _) = center "title" d 19 0
 pub use author
 pub use affiliation
-pub use abstract
 pub use keywords
 pub date = affiliation
 pub institute = affiliation
@@ -99,7 +113,7 @@ my japanese family engine {
     margin = -1.0, horizontal = margin, vertical = margin,
     left = horizontal, right = horizontal, top = vertical, bottom = vertical,
     parskip = 0.0, parindent = -1.0, stretch = 1.0,
-    left_head = "", right_head = "", left_foot = "", foot_links = "",
+    left_head = "", right_head = "", left_foot = "", foot_links = "", head_rule = 0.0,
     running = if right_head == "": left_head else if left_head == "": "" else: left_head+"　　　"+right_head,
     folio = "center",
     english = false, cover = not (family == "article"), twoside = family == "book",
@@ -165,7 +179,8 @@ my japanese family engine {
     my sheet = "js-v1 class="+family+" unit=10 em="+em.show+" zw="+zw.show+" cv="+baseline.show+" leading="+leading.show+" top_skip="+skip.show
     my area = " left="+inner.show+" even="+even.show+" top="+down.show+" width="+line.show+" height="+block.show+" indent="+indent.show+" parskip="+(parskip*pt).show
     my title_style = " title="+title.show+" rule_before="+(rule_before*pt).show+" rule_only="+(rule_only*pt).show+" rule_after="+(rule_after*pt).show+" sub_before="+(sub_before*pt).show+" sub_after="+(sub_after*pt).show
-    my heads = title_style+" headsep="+header.show+" footskip="+footer.show+" open="+opening.show+" cover="+cover.show+" custom="+custom.show
+    my furniture = if left_head == "" and right_head == "" and left_foot == "": "" else: " head_rule="+(head_rule*pt).show+" folio="+folio
+    my heads = title_style+" headsep="+header.show+" footskip="+footer.show+" open="+opening.show+" cover="+cover.show+" custom="+custom.show+furniture
     my math = " above="+above.show+" below="+below.show+" above_short="+(short_above*pt).show+" below_short="+short.show+" jot="+(jot*pt).show+equations
     my font_info = " design_scale="+faces.show+" optical="+optical.show+" modern="+modern.show+" english="+english.show
     my cols = if columns == 2: " columns=2 gutter="+column_gap.show+" columnrule="+(column_rule*pt).show else: ""
@@ -301,10 +316,14 @@ pub index_row({page=0.0,symbol=0.3,tail=0.0},
 
 pub claim(n: int, d: _ -> [typography] rows) =
     my body = fragment d
-    my parts = body.items.map: \h ->
-        if h.kind == "heading": span {font:h.font,kind:"caption",content:h.content + n.show,target:h.target}
-        else: h
-    styled_block "claim" (rows {items:parts,})
+    if editor_latex:
+        my marker = span {font:standard,kind:"claim-number",content:n.show,target:cite "" ""}
+        rows {items:[marker]+body.items,}
+    else:
+        my parts = body.items.map: \h ->
+            if h.kind == "heading": span {font:h.font,kind:"caption",content:h.content + n.show,target:h.target}
+            else: h
+        styled_block "claim" (rows {items:parts,})
 my section_span tag star (h:span) =
     my kind = if star: "section" else: h.kind
     my target = if star: h.target
@@ -321,6 +340,13 @@ pub division(tag: str, d: _ -> [typography] rows) =
         if not (h.kind == "division"): h
         else: section_span tag star h
     styled_block tag (rows {items:parts,})
+pub reference_section({compact=false}, title: str, d: _ -> [typography] rows) =
+    my tag = if compact: "sub-star" else: "section-star"
+    my head = heading 1 "" title
+    my parts = head.items.map: \h ->
+        if h.kind == "division": section_span tag true h
+        else: h
+    reference_rows title (styled_block tag (rows {items:parts,})) (fragment d)
 pub unlisted(name: str, d: _ -> [typography] rows) =
     my body = fragment d
     my parts = body.items.map: \h ->
@@ -332,7 +358,29 @@ pub boxed_text(d: _ -> [typography] rows) = styled_block "box": fragment d
 pub first_page(d: _ -> [typography] rows) = styled_block "unit-first": fragment d
 pub quote(n: int, d: _ -> [typography] rows) = styled_block "quote": paragraph(with_size(fragment d,n),para {align:"auto",indent:0,before:6})
 pub summary_block(kind: str, d: _ -> [typography] rows) = styled_block kind: fragment d
+pub abstract({name = "Abstract"}, d: _ -> [typography] _) =
+    if editor_latex:
+        my tag what = span {font:standard,kind:what,content:"",target:cite "" ""}
+        rows {items:[tag "abstract-start"]+fragment(d).items+[tag "abstract-end"],}
+    else:
+        my heading = paragraph((paper {site:"",}).render_block(literal name),para {align:"center",indent:0,before:0})
+        my text = paragraph(fragment d,para {align:"auto",indent:0,before:0})
+        my title = styled_block "summary-title" heading
+        my body = styled_block "summary" text
+        rows {items:title.items+body.items,}
 pub front_line(tag: str, d: _ -> [typography] rows) = styled_block tag: fragment d
+pub authors(d: _ -> [typography] rows) =
+    my body = fragment d
+    if editor_latex: body
+    else: case body.items:
+        [head,..tail] ->
+            my $parts = [head]
+            for p in tail:
+                if p.kind == "paragraph":
+                    &parts = $parts + [span {font:head.font,kind:"text",content:"　",target:cite "" ""}]
+                else: &parts = $parts + [p]
+            styled_block "author 12 12 and" (rows {items:$parts,})
+        _ -> body
 pub subtitle(d: _ -> [typography] rows) = styled_block "subtitle": fragment d
 pub with_title(d: _ -> [typography] rows) =
     my body = fragment d
@@ -417,7 +465,8 @@ my has_head_flag parts name =
     $matched
 pub theorem_note(d: _ -> [typography] phrase) =
     my title = d(paper {site:"",})
-    phrase {items:[head_flag "theorem-note"] + (head_text " (").items + title.items + (head_text ")").items + head_dot().items + [head_gap "theorem"],}
+    if editor_latex: latex_note title
+    else: phrase {items:[head_flag "theorem-note"] + (head_text " (").items + title.items + (head_text ")").items + head_dot().items + [head_gap "theorem"],}
 // A run-in heading is part of the following paragraph. Its counter,
 // title and optional reference all survive reflow of the following text.
 pub step_heading {within = "document", ink = (0,0,0), gap = true} caption series ref (d: _ -> [typography] phrase) =
@@ -452,7 +501,8 @@ pub newtheorem caption series within {ref = "", title = ""} (d: _ -> [typography
     my heading = span {font:face,kind:"heading",content:name,target:cite (prefix+series) ref}
     my extra = if title == "": [] else: (head_text (" ("+title+")")).items
     my suffix = extra + head_dot().items + [head_gap "theorem"]
-    case body.items:
+    if editor_latex: latex_statement (prefix+series) caption ref "plain" title body
+    else: case body.items:
         [p,..rest] ->
             my parts = if has_head_flag rest "theorem-note": rest else: suffix + rest
             if p.kind == "paragraph": rows {items:[structural "statement" p,heading] + parts + [cue "after-statement"],}
@@ -466,8 +516,10 @@ pub newtheorem caption series within {ref = "", title = ""} (d: _ -> [typography
 my proof_intro(text: phrase) =
     phrase {items:text.items + [head_gap "proof"],}
 pub proof_title(d: _ -> [typography] phrase) =
-    my title = proof_intro: with_body(d(paper {site:"",}),2)
-    phrase {items:[head_flag "proof-title"] + title.items,}
+    if editor_latex: latex_note: d(paper {site:"",})
+    else:
+        my title = proof_intro: with_body(d(paper {site:"",}),2)
+        phrase {items:[head_flag "proof-title"] + title.items,}
 pub newproof caption {title = caption, mark = true} (d: _ -> [typography] rows) =
     my body = fragment d
     my start = proof_intro: with_body(head_text(title+"."),2)
@@ -487,7 +539,8 @@ pub newproof caption {title = caption, mark = true} (d: _ -> [typography] rows) 
         if not mark: []
         else if $separate: [cue "qed-row"] + ((paper {site:"",}).render_block(qed())).items
         else: qed().items
-    rows {items:[cue "proof"] + first + ending + [cue "after-proof"],}
+    if editor_latex: latex_proof title mark body
+    else: rows {items:[cue "proof"] + first + ending + [cue "after-proof"],}
 
 pub figure_caption(family: str, name: str, key: str, d: _ -> [typography] rows) =
     my body = caption_body(fragment d)

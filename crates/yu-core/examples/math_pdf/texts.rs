@@ -318,8 +318,16 @@ const MATH_TEXT: [(&str, &str); 2] = [
     ("latinmodern-math.otf", "LatinModernMath-Regular"),
     ("STIXTwoMath-Regular.otf", "STIXTwoMath-Regular"),
 ];
-pub(super) const OPTIONAL: [&[(&str, &str)]; 6] =
-    [&IPA, &SLIDES, &LIBERATION, &SYMBOLS, &ITALIC, &MATH_TEXT];
+const REGULAR: [(&str, &str); 1] = [("HaranoAjiGothic-Regular.otf", "HaranoAjiGothic-Regular")];
+pub(super) const OPTIONAL: [&[(&str, &str)]; 7] = [
+    &IPA,
+    &SLIDES,
+    &LIBERATION,
+    &SYMBOLS,
+    &ITALIC,
+    &REGULAR,
+    &MATH_TEXT,
+];
 use yu_core::typeset::pdf::mixed::SlideFonts;
 
 pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
@@ -327,7 +335,15 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         return None;
     }
     let mut index = JAPANESE.len();
-    let [ipa, heros, liberation, symbols, italic, _math] = OPTIONAL.map(|family| {
+    let [
+        ipa,
+        heros,
+        liberation,
+        symbols,
+        italic,
+        gothic_regular,
+        _math,
+    ] = OPTIONAL.map(|family| {
         let fonts = faces.get(index..index + family.len())?;
         if !matches_family(fonts, family) {
             return None;
@@ -340,6 +356,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         extra: true,
         ipa: ipa.is_some(),
         heros,
+        gothic_regular,
         liberation,
         symbols,
         italic,

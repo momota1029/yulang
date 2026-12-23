@@ -42,7 +42,9 @@ struct Run {
     paragraph: usize,
     bytes: Range<usize>,
     sites: Vec<Site>,
-    omitted: Vec<usize>,
+    // After a glyph with a different source width, track both byte
+    // boundaries. The source count excludes the gaps tracked below.
+    widths: Vec<(usize, usize)>,
     // (visible byte boundary, cumulative bytes of comments and indentation).
     // These gaps belong to neither adjacent glyph.
     gaps: Vec<(usize, usize)>,
@@ -223,15 +225,15 @@ impl Origins {
             return Err(format!("no origin in paragraph {}", paragraph + 1));
         }
         let mut sites = self.stack.clone();
-        let mut omitted = Vec::new();
+        let mut widths = Vec::new();
         let mut gaps = Vec::new();
         if let Some(last) = self.stack.last_mut().filter(|s| s.literal) {
             let source = last.file.as_ref().map_or(source, SourceFile::text);
             let input = &source[last.span.start + last.consumed..last.span.end];
             let value = text.ok_or("expected text for literal origin")?;
             let mut at = 0;
-            // Map a printed dollar onto both bytes of the escape. Keep
-            // offsets at the start of each run for cluster projection.
+            // Keep the full spelling of each escape or typographic dash
+            // selectable, even if its UTF-8 representation grew shorter.
             let base = last.span.start + last.consumed;
             let mut skipped = 0;
             for (index, ch) in value.char_indices() {
@@ -255,18 +257,19 @@ impl Origins {
                     at = end - base;
                     gaps.push((index, skipped));
                 }
-                if ch == '$' && input[at..].starts_with(r"\$") {
-                    omitted.push(index);
-                    at += 1;
+                let rest = &input[at..];
+                let width = match ch {
+                    '$' if rest.starts_with(r"\$") => 2,
+                    '\n' if rest.starts_with("\r\n") => 2,
+                    '–' if rest.starts_with("--") => 2,
+                    '—' if rest.starts_with("---") => 3,
+                    _ if rest.starts_with(ch) => ch.len_utf8(),
+                    _ => return Err(format!("literal differs from source at {:?}", last.span)),
+                };
+                at += width;
+                if width != ch.len_utf8() {
+                    widths.push((index + ch.len_utf8(), at - skipped));
                 }
-                if ch == '\n' && input[at..].starts_with("\r\n") {
-                    omitted.push(index);
-                    at += 1;
-                }
-                if !input[at..].starts_with(ch) {
-                    return Err(format!("literal differs from source at {:?}", last.span));
-                }
-                at += ch.len_utf8();
             }
             last.consumed += at;
             let site = sites.last_mut().unwrap();
@@ -277,7 +280,7 @@ impl Origins {
             paragraph,
             bytes,
             sites,
-            omitted,
+            widths,
             gaps,
         });
         Ok(())
@@ -314,7 +317,15 @@ impl Origins {
                     let a = bytes.start.max(r.bytes.start) - r.bytes.start;
                     let b = bytes.end.min(r.bytes.end) - r.bytes.start;
                     let start = site.span.start;
-                    let offset = |byte| start + byte + r.omitted.partition_point(|at| *at < byte);
+                    let offset = |byte| {
+                        let i = r.widths.partition_point(|&(end, _)| end <= byte);
+                        if i == 0 {
+                            start + byte
+                        } else {
+                            let (visible, original) = r.widths[i - 1];
+                            start + original + (byte - visible)
+                        }
+                    };
                     let gap = |byte, after| {
                         let count = r
                             .gaps
@@ -337,6 +348,43 @@ impl Origins {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn dashes_and_escapes_project_to_complete_original_spellings() {
+    let source = "頁--A---\\$\r\n--後–";
+    let visible = "頁–A—$\n–後–";
+    let mut sites = Origins::new(true, Vec::new());
+    sites
+        .enter(&format!("text:0:{}", source.len()), source)
+        .unwrap();
+    sites
+        .record(0, 0..visible.len(), Some(visible), source)
+        .unwrap();
+    sites.leave().unwrap();
+    let mut entries = Vec::new();
+    for (at, c) in visible.char_indices() {
+        sites.project(
+            Placement {
+                paragraph: 0,
+                bytes: at..at + c.len_utf8(),
+                page: 0,
+                row: 0,
+                left: 0.,
+                right: 1.,
+                top: 0.,
+                bottom: 1.,
+            },
+            None,
+            &mut entries,
+        );
+    }
+    let parts: Vec<_> = entries.iter().map(|e| &source[e.source.clone()]).collect();
+    assert_eq!(
+        parts,
+        ["頁", "--", "A", "---", "\\$", "\r\n", "--", "後", "–"]
+    );
 }
 
 #[cfg(test)]

@@ -57,18 +57,15 @@ pub(super) fn fraction(n: Element<'_>, style: &str, choose: bool) -> Tex {
 pub(super) fn sequence(items: &[Element<'_>]) -> Tex {
     let mut out = String::new();
     for (i, &item) in items.iter().enumerate() {
-        if !out.is_empty() {
+        let value = render(item)?;
+        let argument = i > 0 && items[i - 1].has_tag_name("mi") && item.has_tag_name("mrow");
+        if !out.is_empty() && !(argument && value.starts_with('(')) {
             out.push(' ');
         }
-        let value = render(item)?;
         // A \left ... \right pair is Inner. At a function call this
         // inserts a thin space that was absent in f(x). Keep the original
         // scaling and the following scripts on the pair itself.
-        if i > 0
-            && items[i - 1].has_tag_name("mi")
-            && item.has_tag_name("mrow")
-            && value.starts_with(r"\left(")
-        {
+        if argument && value.starts_with(r"\left(") {
             out.push_str(r"\mathopen{}");
         }
         out.push_str(&value);
@@ -82,6 +79,44 @@ fn fence(n: Element<'_>) -> &str {
     } else {
         ""
     }
+}
+
+// \left ... \right makes the entire expression unbreakable in inline
+// math. Keep normal fence atoms for ordinary function calls and sets.
+// Explicit sizes, fractions, vertical stacks and large operators still
+// require scalable delimiters, including when nested in a subexpression.
+fn needs_height(n: Element<'_>) -> bool {
+    n.descendants()
+        .filter(Element::is_element)
+        .any(|part| match part.tag_name().name() {
+            "mtable" | "mroot" | "msqrt" | "mfrac" | "munder" | "mover" | "munderover"
+            | "menclose" => true,
+            "mo" => {
+                part.has_attribute("minsize")
+                    || part.attribute("stretchy") == Some("true")
+                    || matches!(
+                        part.text().unwrap_or(""),
+                        "∫" | "∬"
+                            | "∭"
+                            | "∮"
+                            | "∯"
+                            | "∰"
+                            | "∑"
+                            | "∏"
+                            | "∐"
+                            | "⋀"
+                            | "⋁"
+                            | "⋂"
+                            | "⋃"
+                            | "⨀"
+                            | "⨁"
+                            | "⨂"
+                            | "⨄"
+                            | "⨆"
+                    )
+            }
+            _ => false,
+        })
 }
 
 fn fenced(items: &[Element<'_>]) -> Tex {
@@ -115,7 +150,27 @@ fn fenced(items: &[Element<'_>]) -> Tex {
     {
         return matrix(*table, env, Some((l, r)));
     }
-    Ok(format!("\\left{l} {} \\right{r}", sequence(middle)?))
+    let body = sequence(middle)?;
+    if [*left, *right]
+        .into_iter()
+        .any(|n| n.attribute("stretchy") == Some("true"))
+        || middle.iter().copied().any(needs_height)
+    {
+        return Ok(format!("\\left{l} {body} \\right{r}"));
+    }
+    let (l, r) = match l {
+        "|" => (r"\lvert", r"\rvert"),
+        "\\Vert" => (r"\lVert", r"\rVert"),
+        _ => (l, r),
+    };
+    let gap = if l.ends_with(|c: char| c.is_ascii_alphabetic())
+        && body.starts_with(|c: char| c.is_ascii_alphabetic())
+    {
+        " "
+    } else {
+        ""
+    };
+    Ok(format!("{l}{gap}{body}{r}"))
 }
 
 pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) -> Tex {
@@ -145,6 +200,11 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
         if width > 2 {
             return Err("cases requires one or two columns".into());
         }
+    } else if n.attribute("columnalign") == Some("center") {
+        if width != 1 {
+            return Err("gathered requires a single column".into());
+        }
+        return Ok(format!("\\begin{{gathered}}{body}\\end{{gathered}}"));
     } else if n.has_attribute("columnalign") {
         return Ok(format!(
             "\\begin{{array}}{{{}}}{body}\\end{{array}}",

@@ -5,6 +5,14 @@ use crate::recursive::branch::format::{Align, Format, Kind};
 pub(super) type Chunk = super::message::Part<(Node, Option<Format>)>;
 
 pub(super) fn parts(n: &Node) -> Result<Vec<Chunk>, Node> {
+    // Projected heading titles use their own token to keep byte positions
+    // while the identifier, code spans and link addresses stay literal.
+    if let Some(title) = n.first_child_or_token().and_then(|p| p.into_token())
+        && title.kind() == yu_syntax::SyntaxKind::YmText
+    {
+        let value = super::yumark::prose(title.text());
+        return Ok(vec![Chunk::Text(value.as_ref().into())]);
+    }
     super::message::with_escapes(n, field, escape)
 }
 

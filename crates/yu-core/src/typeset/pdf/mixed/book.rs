@@ -125,7 +125,15 @@ impl Book {
                     - f64::from(self.settings.margin_x)
                     - f64::from(self.outside)
             },
-            |f| f64::from(f.width),
+            |f| {
+                if self.style == PageStyle::AmsArticle {
+                    f64::from(self.settings.width)
+                        - f64::from(self.settings.margin_x)
+                        - f64::from(self.outside)
+                } else {
+                    f64::from(f.width)
+                }
+            },
         )
     }
 
@@ -135,7 +143,13 @@ impl Book {
         }
         self.frame.map_or_else(
             || self.settings.height - (self.settings.margin_y + self.bottom),
-            |f| f.height as f32,
+            |f| {
+                if self.style == PageStyle::AmsArticle {
+                    self.settings.height - (self.settings.margin_y + self.bottom)
+                } else {
+                    f.height as f32
+                }
+            },
         )
     }
 
@@ -146,7 +160,14 @@ impl Book {
             let s = &self.settings;
             // Margins travel through the PDF backend as single precision points.
             let fits = |paper: f32, near: f32, body: u32, far: f32| {
-                (near + body as f32 + far - paper).abs() <= 0.002
+                // The AMS frame stores the nearest whole-point grid;
+                // its margins carry the exact TeX measure in PDF points.
+                let tolerance = if self.style == PageStyle::AmsArticle {
+                    0.501
+                } else {
+                    0.002
+                };
+                (near + body as f32 + far - paper).abs() <= tolerance
             };
             if !(1..1000).contains(&f.ascent)
                 || !fits(s.width, s.margin_x, f.width, self.outside)

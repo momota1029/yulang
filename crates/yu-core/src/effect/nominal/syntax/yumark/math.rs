@@ -249,7 +249,8 @@ impl Output {
         Ok(())
     }
 
-    fn left_aligned(&mut self, n: &Node, xs: &[Item], cases: bool) -> Check<()> {
+    fn grouped_rows(&mut self, n: &Node, xs: &[Item], op: &str) -> Check<()> {
+        let cases = op == "cases";
         let xs = match xs {
             [rest @ .., t] if cases && symbol(t) == "," => rest,
             _ => xs,
@@ -262,7 +263,11 @@ impl Output {
         if cases {
             self.push("<mo>{</mo>");
         }
-        self.push("<mtable columnalign='left'>");
+        self.push(if op == "gathered" {
+            "<mtable columnalign='center'>"
+        } else {
+            "<mtable columnalign='left'>"
+        });
         let separator = if cases { "," } else { ";" };
         for line in xs.split(|x| symbol(x) == separator) {
             let mut cells = line.split(|x| symbol(x) == "&");
@@ -574,7 +579,7 @@ impl Output {
                         });
                         self.push(if below { "</munder>" } else { "</mover>" });
                     }
-                    "cases" | "stack" => self.left_aligned(g, &inner, op == "cases")?,
+                    "cases" | "stack" | "gathered" => self.grouped_rows(g, &inner, op)?,
                     "matrix" => self.table(g, &inner, ";", ",", None)?,
                     "lr" => self.row(g, &inner)?,
                     "big" | "Big" | "bigg" | "Bigg" => {
@@ -712,10 +717,10 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
             "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "xmapsto" | "op"
             | "limits" | "sqrt" | "root" | "mathcal" | "mathbb" | "mathtt" | "mathsf"
             | "cancel" | "boxed" | "frac" | "abs" | "lr" | "big" | "Big" | "bigg" | "Bigg"
-            | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "cases" | "stack" | "scr"
-            | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic" | "normal"
-            | "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow" | "overline"
-            | "underline" => {
+            | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "cases" | "stack"
+            | "gathered" | "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic"
+            | "normal" | "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow"
+            | "overline" | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };

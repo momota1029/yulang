@@ -91,8 +91,31 @@ pub(super) fn render(
         return Err("empty section");
     }
     let slides = whole && blocks.iter().any(slides::is_frame);
+    let english = preamble
+        .lines()
+        .find_map(|line| {
+            let tail = line.trim_start().strip_prefix(r"\documentclass")?;
+            let (options, rest) = scan::group(tail, '[', ']').unwrap_or(("", tail));
+            let (class, _) = scan::group(rest, '{', '}')?;
+            Some(
+                matches!(
+                    class.trim(),
+                    "article"
+                        | "book"
+                        | "report"
+                        | "amsart"
+                        | "amsbook"
+                        | "IEEEtran"
+                        | "revtex4"
+                        | "revtex4-1"
+                        | "revtex4-2"
+                ) || options.split(',').any(|s| s.trim() == "english"),
+            )
+        })
+        .unwrap_or(false);
     let renderer = || Renderer {
         tex,
+        english,
         catalog: macros::Catalog::read(preamble),
         style: beamer::Style::read(preamble),
         presentation: slides,
@@ -276,6 +299,7 @@ pub(super) fn render(
 #[derive(Default)]
 struct Renderer<'a> {
     tex: &'a str,
+    english: bool,
     catalog: macros::Catalog<'a>,
     style: beamer::Style,
     item: usize,

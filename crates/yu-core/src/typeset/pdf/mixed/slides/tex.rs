@@ -4,6 +4,8 @@
 use super::super::{Alignment, Content, Paragraph, Row, Run};
 use std::num::NonZeroU32;
 mod flow;
+mod label;
+pub(in super::super) use label::{append_label, fit_labels};
 mod stack;
 mod table;
 pub(in super::super) use table::Cell;
@@ -17,6 +19,7 @@ pub struct SlideFonts {
     pub extra: bool,
     pub ipa: bool,
     pub heros: Option<usize>,
+    pub gothic_regular: Option<usize>,
     pub liberation: Option<usize>,
     pub symbols: Option<usize>,
     pub italic: Option<usize>,
@@ -30,6 +33,7 @@ pub(in super::super) struct Format {
     pub(in super::super) hang: f32,
     pub(in super::super) liberation: bool,
     pub(in super::super) width_delta: i32,
+    pub(in super::super) label: Option<u32>,
     cell_width: Option<u32>,
     dx: i32,
     baseline: u32,
@@ -102,10 +106,22 @@ impl Paragraph {
         let align = fields.next().unwrap_or("left");
         let name = fields.next().unwrap_or("");
         let mut width_delta = 0;
+        let mut label = None;
         let (zone, flow) = if name == "flow" {
             let mut settings = flow::Setting::read(&mut fields, em, sheet)?;
             settings.cm_sans = matches!(font, "ja" | "ja-bold");
             (Zone::Fixed, Some(settings))
+        } else if name == "label" {
+            let w = fields
+                .next()
+                .and_then(|n| n.parse::<u32>().ok())
+                .filter(|&v| v > 0 && v <= 2_000_000)
+                .ok_or("invalid label width")?;
+            if dx < 0 || dx as f32 + w as f32 > sheet.0 * 1000. + 2. {
+                return Err("label outside slide".into());
+            }
+            label = Some(w);
+            (Zone::Fixed, None)
         } else if name == "strip" {
             width_delta = fields
                 .next()
@@ -133,7 +149,9 @@ impl Paragraph {
             || !matches!(align, "left" | "right" | "center")
             || !(1000..=72000).contains(&em)
             || !(1000..=144000).contains(&pitch)
-            || dx.unsigned_abs() > 1000 && !(name == "strip" && (0..=120000).contains(&dx))
+            || label.is_none()
+                && dx.unsigned_abs() > 1000
+                && !(name == "strip" && (0..=120000).contains(&dx))
             || !(0..=2_000_000).contains(&baseline)
         {
             return Err("invalid slide typography".into());
@@ -185,6 +203,7 @@ impl Paragraph {
             layer: None,
             hang: 0.,
             width_delta,
+            label,
             cell_width: None,
             liberation: fonts.liberation.is_some()
                 && matches!(font, "ipa" | "ja-latin" | "ja-latin-bold"),
@@ -225,7 +244,7 @@ impl Paragraph {
         let numbered = label
             .strip_suffix('.')
             .is_some_and(|s| s.parse::<u16>().is_ok());
-        let item = bullet || numbered;
+        let item = (bullet || numbered) && style.label.is_none();
         let marker_len = marker.len();
         let symbol = fonts
             .symbols
@@ -274,7 +293,7 @@ impl Paragraph {
             .explicit_pitch()
             .map_or(if title { 12000. } else { pitch as f32 }, |v| v * 1000.);
         self.line_pitch = NonZeroU32::new((pitch * PT).round() as u32);
-        self.composition.enabled = true;
+        self.composition.enabled = style.label.is_none();
         // The JFM strut belongs to the displayed font. In particular,
         // a source line set wholly in an explicit size has no hidden
         // normalsize glyph. A scoped note inside a line keeps its body em.
@@ -327,6 +346,7 @@ impl Paragraph {
             let mut last = None;
             for (offset, c) in self.text[r.start..end].char_indices() {
                 let western = c.is_ascii_graphic()
+                    || (style.label.is_some() && matches!(c, '\u{2080}'..='\u{2089}' | '\u{2003}'))
                     || c == ' '
                     || ('\u{a0}'..='\u{ff}').contains(&c)
                     || super::super::spacing::western(c);
@@ -370,18 +390,23 @@ impl Paragraph {
                     18
                 } else if bold {
                     heros.unwrap_or(1)
+                } else if style.label.is_some() {
+                    fonts.gothic_regular.unwrap_or(1)
                 } else if font == "roman" {
                     0
                 } else {
                     1
                 };
                 let mark = bullet && r.start + offset == label_start && symbol.is_none();
-                if last != Some((id, western, mark)) {
+                let sub = style.label.is_some() && ('₀'..='₉').contains(&c);
+                if last != Some((id, western, mark, sub)) {
                     self.runs.push(Run {
                         start: r.start + offset,
                         face: id,
                         size: Some(if mark {
                             5. * PT
+                        } else if sub {
+                            pt * 0.7
                         } else if western || symbol == Some(id) {
                             pt
                         } else {
@@ -389,7 +414,7 @@ impl Paragraph {
                         }),
                         ..*r
                     });
-                    last = Some((id, western, mark));
+                    last = Some((id, western, mark, sub));
                 }
             }
         }

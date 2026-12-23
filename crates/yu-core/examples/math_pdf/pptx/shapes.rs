@@ -166,10 +166,16 @@ impl Shapes {
         &mut self.xml
     }
 
-    pub(super) fn picture(&mut self, [x, y, w, h]: [f64; 4], relationship: usize) {
+    pub(super) fn picture(&mut self, [x, y, w, h]: [f64; 4], relationship: usize, trim: [f32; 4]) {
+        let [l, t, r, b] = trim.map(|v| (v * 100000.).round() as i32);
+        let crop = if trim == [0.; 4] {
+            String::new()
+        } else {
+            format!(r#"<a:srcRect l="{l}" t="{t}" r="{r}" b="{b}"/>"#)
+        };
         let area = Bounds::new(emu(x), emu(y), emu(w), emu(h));
         let id = self.reserve(area);
-        write!(self.xml, r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="Image {id}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId{relationship}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>"#).unwrap();
+        write!(self.xml, r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="Image {id}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId{relationship}"/>{crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>"#).unwrap();
         area.transform(&mut self.xml, false);
         self.xml
             .push_str(r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#);

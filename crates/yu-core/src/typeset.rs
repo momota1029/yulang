@@ -155,6 +155,7 @@ fn layout_by<'a, E: From<Error>>(
             index,
             columns.get(),
             remaining,
+            true,
             &mut advance,
         )?;
         remaining -= pieces.len();
@@ -246,6 +247,7 @@ fn measure<'a, E: From<Error>>(
     paragraph: usize,
     width: u32,
     budget: usize,
+    soft_breaks: bool,
     advance: &mut impl FnMut(usize, usize, &'a str) -> Result<Advance, E>,
 ) -> Result<Vec<Piece>, E> {
     let mut pieces = Vec::new();
@@ -260,6 +262,11 @@ fn measure<'a, E: From<Error>>(
     // The Unicode iterator has no break for the empty string.
     let empty = text.is_empty().then_some((0, BreakOpportunity::Mandatory));
     for (end, kind) in linebreaks(text).chain(empty) {
+        // A label is one box. Shaping at an optional line boundary would
+        // lose kerning across it, e.g. in a hyphen followed by a capital.
+        if !soft_breaks && kind != BreakOpportunity::Mandatory {
+            continue;
+        }
         while boundaries.next_if(|&i| i < end).is_some() {}
         if boundaries.peek() != Some(&end) {
             continue;

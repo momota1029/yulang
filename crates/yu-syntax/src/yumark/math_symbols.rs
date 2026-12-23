@@ -47,6 +47,7 @@ pub fn yumark_math_builtin(name: &str) -> bool {
             | "matrix"
             | "cases"
             | "stack"
+            | "gathered"
             | "multline"
             | "gather"
             | "underbrace"

@@ -74,7 +74,7 @@ impl Origins {
                             paragraph,
                             bytes: r.bytes.start..new_end,
                             sites: vec![site],
-                            omitted: Vec::new(),
+                            widths: Vec::new(),
                             gaps: Vec::new(),
                             spelling: true,
                         });

@@ -48,16 +48,12 @@ impl ArticlePage {
         out
     }
 
-    pub(in super::super) fn spacing(&self, out: &mut String, body: &str) {
+    pub(in super::super) fn spacing(&self, out: &mut String) {
         if self.xe.is_some() {
             return;
         }
-        if ["\\section", "\\subsection", "\\subsubsection"]
-            .iter()
-            .any(|cmd| body.contains(cmd))
-        {
-            self.sections(out);
-        }
+        // Use the class's own sectioning commands. The PDF renderer
+        // independently handles precise heading metrics and pagination.
         // Keep any existing display hooks installed by amsmath. The three
         // narrow sizes have separate display baselines in jsclasses.
         if let Some([above, below, short, tail]) = self.skips {
@@ -131,43 +127,5 @@ impl ArticlePage {
 \makeatother"
         )
         .unwrap();
-    }
-
-    // A jsclasses section starts with a zero-height box. This retains
-    // the first heading's vertical space after a page break. Consecutive
-    // headings share the previous heading's skip. The standard section
-    // primitive still handles numbering, stars, marks and PDF destinations.
-    fn sections(&self, out: &mut String) {
-        out.push_str(
-            r"\makeatletter
-\newcommand{\yuHead}[6]{%
-  \if@noskipsec\leavevmode\fi\par
-  \if@nobreak\else
-    \addpenalty{\@secpenalty}%
-    \ifdim#3>0pt\null\nobreak\vskip\dimexpr#3-\baselineskip\relax\nobreak\fi
-  \fi
-  \@startsection{#1}{#2}{\z@}{\z@}{#4}{%
-    \normalfont\linespread{1}\fontsize{#5}{#6}\selectfont\yuHeadingFont\raggedright}}
-",
-        );
-        let cv = self.cv;
-        let settings = if self.columns {
-            [(12, 0.6 * cv, 0.4 * cv), (10, 0., 0.), (10, 0., 0.)]
-        } else {
-            [(14, cv, 0.5 * cv), (12, cv, 0.5 * cv), (10, cv, 0.)]
-        };
-        for (i, (cmd, (n, before, after))) in ["section", "subsection", "subsubsection"]
-            .into_iter()
-            .zip(settings)
-            .enumerate()
-        {
-            let level = i + 1;
-            let (size, pitch) = imported::dimensions(n, self.em, self.leading);
-            let pitch = if self.columns { self.leading } else { pitch };
-            // Exactly zero afterskip means a run-in heading in article.cls.
-            let after = after.max(0.0001);
-            writeln!(out, r"\renewcommand{{\{cmd}}}{{\yuHead{{{cmd}}}{{{level}}}{{{before:.5}bp}}{{{after:.5}bp}}{{{size:.5}bp}}{{{pitch:.5}bp}}}}").unwrap();
-        }
-        out.push_str("\\makeatother\n");
     }
 }

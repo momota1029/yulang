@@ -136,7 +136,9 @@ impl PageStyle {
             Body if self.xe == 0 && p.composition.runin && r.glyphs.start == 0 => {
                 self.top_skip + self.cv * 0.5
             }
-            Title if self.xe > 0 => self.top_skip + 2. * em + self.article_pitch(Title),
+            Title if self.xe > 0 => {
+                self.top_skip + 2. * self.article_quad() + self.article_pitch(Title)
+            }
             Title if self.columns => 4.5 * em,
             Title => self.top_skip + 4.5 * em,
             // In the double-column float no initial topskip precedes
@@ -509,31 +511,66 @@ impl PageStyle {
                     let ex = 0.431 * em;
                     let par = parskip;
                     let front = matches!(before, Title | Subtitle | Author | Date);
+                    let quad = self.article_quad();
+                    // The center around the title contributes a normal
+                    // \topsep + \partopsep. An empty author tabular still
+                    // has a baseline. A missing date contributes no line.
+                    let center = PT
+                        * match self.xe {
+                            11 => 12.,
+                            12 => 13.,
+                            _ => 10.,
+                        };
+                    let author = if matches!(before, Title | Subtitle) {
+                        1.5 * quad + self.article_pitch(Author) + par
+                    } else {
+                        0.
+                    };
+                    if front && matches!(role, SummaryTitle | Body) {
+                        v = author + center + 1.5 * quad + par;
+                    } else if before == SummaryTitle && role == Summary {
+                        // \vspace{-.5em} is measured in the bold face of
+                        // the abstract label, before the quotation starts.
+                        let bold_quad = if self.xe == 10 { 1.18333 } else { 1.15 };
+                        v = center - 0.5 * em * self.article_size(9) * bold_quad;
+                    } else if before == Summary && role == Body {
+                        v = PT
+                            * match self.xe {
+                                11 => 9.,
+                                12 => 12.,
+                                _ => 6.,
+                            };
+                    }
                     if role == Author && matches!(before, Title | Subtitle) {
-                        v += par;
+                        v = 1.5 * quad + par;
                     }
                     if role == Date && !self.cover {
                         if matches!(before, Title | Subtitle) {
                             // An empty author still has a tabular baseline.
-                            v = 2.5 * em + 2. * par + self.cv;
+                            v = author + quad + par;
+                            step = mp(self.cv);
                         } else if before == Author {
-                            step = mp(self.article_pitch(Date).max(
-                                0.30 * self.article_pitch(Author)
-                                    + PT
-                                    + 0.833 * em * self.article_size(12),
-                            ));
-                            v = em + par;
+                            // \@date is large but the paragraph closes in
+                            // normalsize. Use lineskip only for tall lines.
+                            let ascent = if p.text.is_ascii() { 0.688873 } else { 0.833 };
+                            let extent = 0.30 * self.article_pitch(Author)
+                                + ascent * em * self.article_size(12);
+                            step = mp(if extent > self.cv {
+                                extent + PT
+                            } else {
+                                self.cv
+                            });
+                            v = quad + par;
                         }
                     }
                     if matches!(role, Section | Subsection | SmallSection) {
                         let head = if role == Section { 3.5 * ex } else { 3.25 * ex };
-                        let ft = PT
-                            * match self.xe {
-                                11 => 12.,
-                                12 => 13.,
-                                _ => 10.,
+                        v = par
+                            + if front {
+                                author + center + head.max(1.5 * quad)
+                            } else {
+                                head
                             };
-                        v = par + if front { ft + head.max(1.5 * em) } else { head };
                         step = pitch.max(clearance);
                     }
                     if matches!(before, Section | Subsection | SmallSection) {

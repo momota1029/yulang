@@ -28,6 +28,19 @@ fn document(src: &str) -> Document {
 }
 
 #[test]
+fn prose_dashes_keep_original_spans() {
+    let src = "'[頁 12--34, X---Y / A-B, https://example.org/x--y 末]";
+    let Document::Inline(items) = document(src) else {
+        panic!()
+    };
+    let [Leaf::Text { value, span }] = items.as_slice() else {
+        panic!("{items:?}")
+    };
+    assert_eq!(value, "頁 12–34, X—Y / A-B, https://example.org/x--y 末");
+    assert_eq!(&src[span.clone()], &src[2..src.len() - 1]);
+}
+
+#[test]
 fn inline_runs_keep_original_spans() {
     let src = "my doc = '[前 後\n文\\eq;。]";
     let Document::Inline(items) = document(src) else {

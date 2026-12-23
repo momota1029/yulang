@@ -2,10 +2,11 @@ use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::beamer::{*, write_screen}
 use std::mark::slides::{*, slide_rows, panel_rows}
-use std::mark::drawing::*
+use std::mark::drawing::{*, ink}
 use std::mark::tabular::{*, table as tabular_grid, row, cells}
 
 pub use row
+pub use ink
 pub use cells
 
 // A deck is evaluated after the fragments have been assembled. Keep the
@@ -87,7 +88,40 @@ my placed_line(spec:str,left:int,width:int,height:int,text:phrase) =
             span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" ("slide-v1 "+spec)}
         else: p
     my result = rows {items:parts,}
-    (panel_rows left 0 width height false result).items
+    if height == 0:
+        [deck_event "label-start" ""]+parts+[deck_event "place-end" ""]
+    else: (panel_rows left 0 width height false result).items
+
+// Millimetres from the top left, including the em of a single-line label.
+// The unrounded width and centre are kept until glyphs have been measured.
+pub text_box({align = "left",bold = false},x:float,y:float,width:float,size:float,c:rgb,d: _ -> [typography] phrase) =
+    my face = if bold: "bold" else: "heros"
+    my start = x*mm_unit
+    my w = width*mm_unit
+    my em = mp(size*mm_unit/pt_unit)
+    my spec = face+" "+em+" "+em+" "+mp(start)+" "+mp(y*mm_unit)+" "+align+" label "+mp(w)
+    rows {items:placed_line spec 0 0 0 (color(fragment d,c)),}
+
+my region(x:float,y:float,w:float,h:float) =
+    mp(x*mm_unit)+" "+mp(y*mm_unit)+" "+mp(w*mm_unit)+" "+mp(h*mm_unit)
+my canvas_item(kind:str,s:str) =
+    panel_rows 0 0 12 12 false (rows {items:[deck_event kind s],})
+pub rect_at(x:float,y:float,width:float,height:float,c:rgb) =
+    canvas_item "slide-rect" (region(x,y,width,height)+" "+color_values(c))
+
+// Margins are fractions of the original image. Never rewrite image bytes.
+struct margins {left:float,top:float,right:float,bottom:float}
+pub crop(left:float,top:float,right:float,bottom:float) =
+    margins {left:left,top:top,right:right,bottom:bottom}
+pub image_at({trim = crop(0,0,0,0),fit = "stretch"},x:float,y:float,width:float,height:float,name:str) =
+    my edges = mp(1000.0*trim.left)+" "+mp(1000.0*trim.top)+" "+mp(1000.0*trim.right)+" "+mp(1000.0*trim.bottom)
+    canvas_item "slide-picture" (region(x,y,width,height)+" "+fit+" "+edges+" "+name)
+
+// Notes remain attached to their frame, outside the printable page.
+pub speaker_notes(d: _ -> [typography] rows) =
+    if editor_latex: rows {items:[deck_event "notes-start" ""]+(fragment d).items+[deck_event "notes-end" ""],}
+    else: rows {items:[],}
+
 my with_phases(t:design) = not (t.steps.first == "" and t.steps.second == "")
 my phase_visible(t:design,s:frame_state) = with_phases(t) and s.phase > 0 and s.phase < 3
 my phase_height(p:phase_style) = p.stripe+p.above+p.size*0.962216*pt_unit+p.below+p.bar
@@ -235,7 +269,9 @@ my place_columns(page:stock,body:rows,classic:bool) = {
     my $parts:list span = []
     my $out:list span = []
     for p in body.items:
-        if p.kind == "column-group":
+        if p.kind == "label-start":
+            &out = $out+[deck_event "place-start" ("0 0 "+page.w.show+" "+page.h.show+" false")]
+        else if p.kind == "column-group":
             &active = true
             &settings = p
             &count = $count+1
@@ -675,6 +711,9 @@ my classic_frame(t:design,s:frame_state,title:phrase,body:rows) =
     my $out:list span = []
     my $cols = "-"
     my $edges = ""
+    my $absolute = false
+    for item in body.items:
+        if item.kind == "label-start" or item.kind == "slide-rect" or item.kind == "slide-picture": &absolute = true
     for p in (place_columns page body true).items:
         if p.kind == "column": &cols = p.content
         else if p.kind == "column-edge": &edges = $edges+" "+p.content
@@ -695,7 +734,8 @@ my classic_frame(t:design,s:frame_state,title:phrase,body:rows) =
         my paint = inked p style.ink 14 standard.ink
         span {font:change paint.font {heavy:true,},content:p.content,kind:p.kind,target:p.target}
     my heading = with_style(paper_style.render_block(phrase {items:parts,}),style)
-    slide_rows heading (rows {items:[start]+$out,})
+    my head = if $absolute: [] else: [start]
+    slide_rows heading (rows {items:head+$out,})
 
 // The outer theme puts a footnote-sized strut on either side of
 // the subtitle. A Japanese glyph can exceed that strut's height.

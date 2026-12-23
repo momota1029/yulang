@@ -9,6 +9,7 @@ lmsans10-regular.otf
 lmsans12-regular.otf
 lmsans17-regular.otf
 HaranoAjiGothic-Bold.otf
+HaranoAjiGothic-Regular.otf
 texgyreheros-regular.otf
 texgyreheros-bold.otf
 texgyreheros-italic.otf

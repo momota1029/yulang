@@ -151,6 +151,10 @@ raw *not emphasis*
 ---
 ````
 
+In prose and heading titles, `12--34` prints as “12–34” and `A---B` prints as
+“A—B”. Single hyphens stay unchanged. Use inline code for two literal hyphens.
+Math, code, strings, link targets, URLs and heading IDs retain the input characters.
+
 The `YumarkDocument` rule in section 2 applies to the line and block forms
 of a [doc-comment declaration](doc-comment-declaration.md). See also the
 [syntax content model](../conventions/syntax-content-model.md) and
@@ -271,6 +275,21 @@ Inside `\column(0.45){...}`, place `\centering()` on its own paragraph
 to center subsequent drawings and text in that column.
 Use `slide_font(japanese="mincho")` for Japanese Mincho or `slide_font(japanese="medium")` for a fixed medium Gothic weight. Latin text can still use bold.
 
+The same theme supports `\rect_at(0, 0, 160, 90, ink(240,240,240))` and
+`\image_at(trim=crop(0.1,0,0,0), 8, 18, 72, 50, "figure.png")`.
+Their dimensions give the left edge, top edge, width and height in millimetres.
+The arguments of `crop` are the fractions to trim from the left, top, right and bottom.
+In `\text_box(align="center", 8, 6, 72, 4, ink(0,0,0))[Title]`, the fourth dimension
+is the font size in millimetres. Use `\speaker_notes{…}` for notes hidden on screen.
+
+With `std::mark::ams::theorem`, start a proof with `\proof_heading[Proof for $x = 0$.]`
+to use math or references in its heading. Write `\qed_here()` immediately after a
+display to place the end-of-proof symbol on the display.
+With `std::mark::bibliography`, `\bib_at("key", "p. 15")` adds a page to one citation
+and `\bibliography(books, format=english_reference)` selects English formatting.
+Group manual `\bibitem` entries in `\reference_list("References"){…}` or
+`\reference_section("参考文献"){…}`.
+
 With `std::mark::js`, declare `my step = step_heading("Step", "proof")` and
 write `\step:first[. Preparation.]Choose $ x $.` in the manuscript. The number
 and title start the paragraph. Use `\number_ref:first;` to refer to the number.
@@ -332,7 +351,12 @@ targets the first row.
 
 ```text
 Gather := 'gather(' Cell (',' Cell)* ')'
+GroupedRows := ('stack(' | 'gathered(') Cell (';' Cell)* ')'
 ```
+
+`stack` and `gathered` set a single column within an expression, aligned left
+or centred respectively. `gathered(a,b; c,d)` keeps the commas and produces two
+rows. Rows cannot be empty or contain a top-level `&`. They carry no numbers.
 
 Gather occupies an entire ordinary, grouped or subnumbered display.
 Only top-level commas separate its rows. Top-level `&` and `\` are invalid.

@@ -1,0 +1,25 @@
+\usepackage{graphicx,amsmath,amssymb}
+\usepackage[absolute,overlay]{textpos}
+\usefonttheme{professionalfonts}
+\usepackage{iftex}
+\ifLuaTeX
+  \usepackage[haranoaji,deluxe]{luatexja-preset}
+  \setsansfont{TeX Gyre Heros}
+  \renewcommand{\kanjifamilydefault}{\gtdefault}
+  \newcommand{\SlideFamily}{\sffamily\ltjsetparameter{autospacing=false,autoxspacing=false}}
+\else
+  \RequireXeTeX
+  \usepackage{xeCJK}
+  \setsansfont[Ligatures=TeX]{TeX Gyre Heros}
+  \setCJKsansfont[Scale=0.962216,BoldFont=HaranoAjiGothic-Bold.otf]{HaranoAjiGothic-Regular.otf}
+  \xeCJKDeclareCharClass{CJK}{"2460 -> "2473, "2190 -> "21FF}
+  \newcommand{\SlideFamily}{\sffamily\xeCJKsetup{CJKglue={},CJKecglue={},CJKspace=true,PunctStyle=plain}}
+\fi
+\setbeamertemplate{background canvas}{}
+\setbeamertemplate{navigation symbols}{}
+\textblockorigin{0bp}{0bp}
+\newcommand{\yuBand}[5]{%
+  \begin{textblock*}{#3bp}(#1bp,#2bp)%
+  \nointerlineskip\hbox{\color[RGB]{#5}\rule{#3bp}{#4bp}}%
+  \end{textblock*}%
+}

@@ -10,6 +10,10 @@ use roxmltree::{Document, Node};
 type Element<'a> = Node<'a, 'a>;
 type Tex = Result<String, String>;
 
+pub(super) fn text_symbol(c: char) -> Tex {
+    symbols::symbol(c)
+}
+
 pub(super) fn formula(xml: &str) -> Result<String, String> {
     let wrapped = format!("<formula>{xml}</formula>");
     let doc = Document::parse(&wrapped).map_err(|e| format!("invalid MathML: {e}"))?;
@@ -81,7 +85,7 @@ fn validate(n: Element<'_>) -> Result<(), String> {
             | ("mrow", "displaystyle", "true" | "false")
             | ("mrow", "scriptlevel", "0")
             | ("mfrac", "linethickness", "0")
-            | ("mtable", "columnalign", "left") => (),
+            | ("mtable", "columnalign", "left" | "center") => (),
             _ => {
                 return Err(format!(
                     "unsupported MathML attribute {} on <{tag}>",
