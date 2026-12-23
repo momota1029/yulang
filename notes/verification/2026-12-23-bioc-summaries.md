@@ -132,3 +132,67 @@ say: a.col_quantiles [0.9999999999999999,1.0]
 [Python の Fraction との比較](../../tools/bioc/compare_summaries.py)で調べた。
 長さが `2^53+4` から `2^1074+1` までの 6 列と、各列で 2 個の欠損を取り除いた場合の
 両端に近い分位点など、168 個が最終的な binary64 の値まで一致した。
+
+## 行・列での照合
+
+[重みの検査](../../tools/bioc/compare_summaries.py)は同じ入力を横と縦でそれぞれ
+配列、遅延行列、圧縮列に渡し、5 組の入力で計 5,160 個の値を照合した。
+同値の順序、途中のゼロ、近接する値、`5e-324` から `1e300` までの重み、
+`2^53` を超える反復回数を含む。分散は Python の `Fraction`、標準偏差は高精度の平方根、
+中央値と MAD は各位置の重みか反復回数から計算した。合計回数が 1,000 未満なら
+実際に展開した列の標本分散とも比較した。参照値の `math.ulp` を単位として、
+標準偏差は 4、ほかは 1 以内だった。
+
+[累積値・差分などの検査](../../tools/bioc/compare_series.py)では
+[R で生成した](../../tools/bioc/reference_series.R) 7×9、8×5、4×4 の整数の表を
+`matrix`、`DelayedMatrix`、`dgCMatrix` として調べた。
+行・列の累積和、累積積、累積最小値・最大値、積、指定値の度数、グループごとの平均、
+幅 1・2 の差、および隣接差分を 0・1・2 回取った後のばらつきについて
+MatrixGenerics 1.22.0 と 390 結果が一致した。グループの平均には
+`FUN=rowMeans2` または `FUN=colMeans2` を指定した。
+比較は[共通の条件](../../tools/bioc/compare.py)で、数値の許容誤差は絶対 2e-12 または相対 2e-10。
+
+`sparse_row_diffs` と `sparse_col_diffs` では 0 行や 0 列、軸長以上の幅、
+差がゼロになる位置も含む 8 形状、計 66 結果を別に検査した。
+Python で小さな整数の表から直接引き算し、寸法、格納数、列ポインタ、行番号、値まで一致。
+[回帰検査](../../crates/yu-core/tests/script_stats/bioc_series.rs)では、
+途中の積や差が有限範囲を外れる入力、最小正数を含む別の行、
+指定した列以外を読むと失敗する遅延行列なども検査した。
+
+256 行 1 列に 256 から 1 までを順に格納した圧縮列 `m` に対し、
+`say: (m.sparse_col_diffs 1).nnzero` は 255 を返す。
+上のリスト連結のカウンタは結果を順に連結する試作時の 32,395 から、
+配列を用意して書き込む `758de8ef71` では 10 になった。
+試作はコミット前の比較である。現行の[コピー数の検査](../../crates/yu-core/tests/script_stats/bioc_storage.rs)は
+昇順の列と対角行列で値と上限を検査する。
+
+## 局所関数名と初期値を分けた再現例
+
+`a3f6df9fe4` の release CLI で `YULANG_CACHE=off` とし、次の 2 本を個別に実行した。
+
+```yulang
+my reduce m =
+    my next xs _ = xs
+    my summarize xs = (0..<1).fold xs next
+    m.map summarize
+say: reduce [1]
+```
+
+```yulang
+my reduce m =
+    my next xs = xs
+    my summarize xs = next xs
+    m.map summarize
+say: reduce [1]
+```
+
+両方とも `m.map summarize` の `summarize` で `InconsistentTypes`
+（上は `89..98`、下は `74..83`）。それぞれ 2 か所の `next` を `step` にすると `[1]` になった。
+下で `summarize` の定義を除き `m.map next` と直接渡す場合も `[1]`。
+[制御構文](../../spec/03c-control.md)にも `next` が現れるが、ここで観測した名前による差の
+原因や、本来どの名前をどう解決すべきかは確定していない。
+
+これとは別に、[初期値の比較例](2026-12-23-streaming-bioc.md#初期値の型を決める位置)
+も同じ版で再実行した。空リストと組は型注釈なしで `[x]` と `(true, 1)` を返した。
+`just 1` では `Unsupported(MlArgument)`、初期値とコールバックに `opt int` を明記した
+`[].fold x hold` でも同じ診断。`hold` と同じ型の関数を直接呼ぶと `just 1` を返した。

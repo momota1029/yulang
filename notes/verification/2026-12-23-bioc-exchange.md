@@ -156,3 +156,40 @@ python3 -B tools/script-time/pipeline.py "$old" "$new" \
 安定整列や二分探索の実装、対象外の座標の和は主張に含まない。
 `lake build --wfail Yulang.BiocExchange`、`lake env lean --trust=0` に成功し、
 公理の依存は `propext` と `Quot.sound`。
+
+## HDF5 との受け渡し
+
+[変換例](../../examples/bioc/hdf5.md)は CLI の外で
+[Python の変換ツール](../../tools/bioc/hdf5_io.py)を使う。
+表は CSV・TSV、圧縮列は Matrix Market を通して
+[Yulang の分割出力](../../examples/bioc/exchange.md)とつなぐ。
+HDF5 のライブラリ呼び出しは Yulang の核にも VM にも追加していない。
+
+Python 3.14.4、h5py 3.16.0、HDF5 2.0.0、NumPy 2.3.5、
+R 4.5.3、HDF5Array 1.38.0、rhdf5 2.54.1、Matrix 1.7.6 で
+[往復の検査](../../tools/bioc/compare_hdf5.py)と
+[R の参照計算](../../tools/bioc/reference_hdf5.R)を実行した。
+
+```sh
+out=${CARGO_TARGET_DIR:-target}
+python3 -B tools/bioc/compare_hdf5.py "$out/release/yulang" --r
+```
+
+- 密行列 36 通りで軸の向き、範囲、ブロック長を変えて照合した。
+  別に 4,700×6,300 の配列のうち 5×9 だけを有限値にし、転置して 9×5 を読んだ。
+  数値データへの添字を記録し、指定範囲を 4、4、1 行に分けた 3 回の読出しと一致した。
+  記録したのは h5py への要求であり、ディスクの実読込量は測定していない。
+- UTF-8 で 64 KiB を超える ID、引用符、改行、タブを含む表を
+  HDF5 → CSV → Yulang → TSV → HDF5 の順で変換した。両軸の名前に加え、
+  負のゼロ、最小正数、最大有限値を含む binary64 のビット列が一致した。
+- 疎行列 120 通りで転置と矩形の選択を照合した。空の軸、列内でのブロックの切れ目、
+  CSR から Yulang を通して CSC へ変換する場合も検査した。
+  `H5SparseMatrix` で出力を読み `Matrix::readMM` と比較した。
+  別の二つの属性規約で CSR と CSC の計 4 通りを読むと参照値の転置に一致した。
+- `2^53` を超える添字、符号なし整数、正方行列の向き、壊れた列ポインタ、非有限値、
+  欠落レコードを検査した。不正な入力を後半で検出した場合の出力先と、
+  既存のファイルを上書きしないことも確認した。標準出力は途中まで出る場合がある。
+- h5py と `writeHDF5Array` で測定器と地点の表をそれぞれ用意し、別の地点を
+  2 成分に射影した。向きと名前を合わせ、絶対値が最大の負荷量を正にそろえて NumPy の
+  SVD と比較した。R から読み戻したときも行名・列名が一致し、
+  `prcomp` と `predict` から計算した値との差の絶対値は 1e-12 未満だった。
