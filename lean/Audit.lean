@@ -3290,6 +3290,10 @@ run_cmd do
 #print axioms Yulang.BiocExchange.quoted_field
 #print axioms Yulang.BiocExchange.selected_cell
 #print axioms Yulang.Hdf5Tables.roundtrip
+#print axioms Yulang.Hdf5Tables.sparse_ok
+#print axioms Yulang.Hdf5Tables.sparse_duplicate
+#print axioms Yulang.Hdf5Tables.sparse_stored
+#print axioms Yulang.Hdf5Tables.sparse_implicit
 #print axioms Yulang.Hdf5Tables.read_written
 #print axioms Yulang.Hdf5Tables.read_outside
 #print axioms Yulang.Hdf5Tables.keep_existing

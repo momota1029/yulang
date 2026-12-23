@@ -29,6 +29,47 @@ theorem roundtrip (zero : A) (xs : List (Cell A)) :
   | nil => rfl
   | cons x xs ih => cases x <;> simp [pack, unpack, ih]
 
+-- Work with logical coordinates after interpreting the stored axes.
+-- A sparse source has an observed zero at every unmentioned position.
+abbrev Entry (A : Type) := (Nat × Nat) × Cell A
+
+def sparse (zero : A) (xs : List (Entry A)) : Option (Nat → Nat → Cell A) :=
+  if (xs.map Prod.fst).Nodup then
+    some fun i j => (xs.lookup (i,j)).getD (.value zero)
+  else none
+
+theorem sparse_ok (zero : A) (xs : List (Entry A)) :
+    (sparse zero xs).isSome ↔ (xs.map Prod.fst).Nodup := by
+  unfold sparse
+  split <;> simp_all
+
+theorem sparse_duplicate (zero : A) (a b c : List (Entry A)) (p : Nat × Nat)
+    (x y : Cell A) : sparse zero (a ++ (p,x) :: (b ++ (p,y) :: c)) = none := by
+  have repeated : ¬ ((a ++ (p,x) :: (b ++ (p,y) :: c)).map Prod.fst).Nodup := by
+    intro distinct
+    rw [List.map_append, List.nodup_append, List.map_cons, List.nodup_cons] at distinct
+    exact distinct.2.1.1 (by simp)
+  simp only [sparse, repeated, ↓reduceIte]
+
+theorem sparse_stored (zero : A) (xs : List (Entry A)) (i j : Nat) (x : Cell A)
+    (ok : (xs.map Prod.fst).Nodup) (mem : ((i,j),x) ∈ xs) :
+    (sparse zero xs).map (fun f => f i j) = some x := by
+  have found : xs.lookup (i,j) = some x := by
+    obtain ⟨before, after, eq⟩ := List.mem_iff_append.mp mem
+    rw [eq, List.map_append, List.map_cons, List.nodup_append] at ok
+    refine List.lookup_eq_some_iff.mpr ⟨before, after, eq, ?_⟩
+    intro entry he
+    exact bne_iff_ne.mpr fun same =>
+      ok.2.2 (i,j) (List.mem_map.mpr ⟨entry, he, same.symm⟩) (i,j) (by simp) rfl
+  simp [sparse, ok, found]
+
+theorem sparse_implicit (zero : A) (xs : List (Entry A)) (i j : Nat)
+    (ok : (xs.map Prod.fst).Nodup) (absent : (i,j) ∉ xs.map Prod.fst) :
+    (sparse zero xs).map (fun f => f i j) = some (.value zero) := by
+  have missing : xs.lookup (i,j) = none := List.lookup_eq_none_iff.mpr fun entry he =>
+    bne_iff_ne.mpr fun same => absent (List.mem_map.mpr ⟨entry, he, same.symm⟩)
+  simp [sparse, ok, missing]
+
 abbrev Table (A : Type) := Nat → Nat → Option (Cell A)
 
 structure Area where
