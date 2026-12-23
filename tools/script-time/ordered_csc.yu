@@ -1,0 +1,11 @@
+// 128 populated columns of 128 entries each, with empty columns on
+// both sides and between runs. The input already has strict CSC order.
+use std::bioc::sparse::*
+my count = 16384
+my ids = (0..<count).map: \k -> k
+my rows = ids.map: \k -> 7000*builtin::int_mod(k,128)
+my cols = ids.map: \k -> 1+2*builtin::int_div(k,128)
+my xs = ids.map: \k -> 1.0+k
+my m = sparse_matrix 1000000 260 rows cols xs
+say: (m.nnzero,m.col_ptr[1],m.col_ptr[2],m.col_ptr[3],m.col_ptr[255],m.col_ptr[256],m.col_ptr[260])
+say: (m.row_index[0],m.row_index[count-1],m.values[0],m.values[count-1])
