@@ -5,33 +5,39 @@ use real::{Guarded, Op, inputs::Kind};
 
 #[derive(Default)]
 pub(super) struct Cache {
+    unplanned: Vec<u8>,
     entries: Vec<State>,
     values: Option<Box<[Word; real::SLOTS]>>,
 }
 
 #[derive(Default)]
 struct State {
-    unplanned: u8,
     recent: Option<Box<Guarded>>,
     other: Option<Box<Guarded>>,
 }
 
 impl Cache {
     pub(super) fn observe<const TRACE: bool>(&mut self, p: &Program, id: u32, up: &[V]) {
-        if self.entries.is_empty() {
-            self.entries.resize_with(p.functions.len(), State::default);
+        // A short traversal in a large imported module needs counters
+        // only. Allocate plan slots on the first successful lowering.
+        if self.unplanned.is_empty() {
+            self.unplanned = vec![0; p.functions.len()];
         }
-        let state = &mut self.entries[id as usize];
+        let count = &mut self.unplanned[id as usize];
         // Do not spend the cost of numbering two arms on cold calls
         // or retry indefinitely on unsupported and changing inputs.
         const WARM: u8 = 16;
-        if state.unplanned == 2 * WARM {
+        if *count == 2 * WARM {
             return;
         }
-        state.unplanned += 1;
-        if state.unplanned.is_multiple_of(WARM)
+        *count += 1;
+        if count.is_multiple_of(WARM)
             && let Some(plan) = real::specialize::<TRACE>(p, &p.functions[id as usize], up)
         {
+            if self.entries.is_empty() {
+                self.entries.resize_with(p.functions.len(), State::default);
+            }
+            let state = &mut self.entries[id as usize];
             state.other = state.recent.replace(Box::new(plan));
             self.values
                 .get_or_insert_with(|| Box::new([Word::Unit; real::SLOTS]));
