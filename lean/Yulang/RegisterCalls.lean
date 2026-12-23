@@ -541,6 +541,24 @@ theorem column_fold (f : α → β) (step : γ → β → γ) (init : γ) (xs : 
   | nil => rfl
   | cons a xs ih => simp [ih]
 
+-- A nonempty traversal can postpone normalization until its final
+-- store if the next step cannot observe the difference. In particular,
+-- never normalize an untouched seed on an empty traversal.
+theorem deferred_normalization (normal : β → β) (ordinary raw : β → α → β)
+    (result : ∀ a x, ordinary a x = normal (raw a x))
+    (hidden : ∀ a x, normal (raw (normal a) x) = normal (raw a x))
+    (seed : β) (first : α) (rest : List α) :
+    (first :: rest).foldl ordinary seed = normal ((first :: rest).foldl raw seed) := by
+  have suffix : ∀ a, rest.foldl ordinary (normal a) = normal (rest.foldl raw a) := by
+    induction rest with
+    | nil =>
+      intro a
+      rfl
+    | cons x xs ih =>
+      intro a
+      rw [List.foldl_cons, List.foldl_cons, result, hidden, ih]
+  rw [List.foldl_cons, List.foldl_cons, result, suffix]
+
 -- A later component may read both sides of an earlier update.
 -- Preserve each pair of inputs, including the seed at index zero.
 def beforeAfter (first : β → α → β) : β → List α → List (β × α × β)
