@@ -86,10 +86,29 @@ say: (scores.names,scores.state)
   UTF-8 の先頭の BOM は読み飛ばす。選んだ値はすべて有限の数値が必要。
   空欄、`NA` などの非数値や列数の違う行はエラー。
 
-初期値は数値、空リスト `[]`、組などを使える。現行の CLI で `opt` を
-累積値にすると、型を明記しても `Unsupported(MlArgument)` になる場合がある。
-値が一度でも現れたかを集計する場合には、`(false,0.0)` のように
-真偽値と数値を組にできる。[再現例と範囲](../../notes/verification/2026-12-23-streaming-bioc.md#初期値の型を決める位置)
+### 観測がなければ `nil` を返す
+
+初期値には数値、空リスト `[]`、組のほか、`opt` も使える。次の例は
+`level` が最大の行番号と値だけを保つ。同じ最大値なら最初の行を残す。
+見出しだけの入力では `next` が呼ばれず、結果は `nil` になる。
+
+```yu
+use std::bioc::files::*
+
+my highest file =
+    my next state i row = case state:
+        nil -> just (i,row[0])
+        just (_,x) -> if x < row[0]: just (i,row[0]) else: state
+    my scan f = f.fold_file_rows nil next
+    (scan file).state
+
+my path = std::text::path::of_bytes: std::text::str::to_bytes "examples/bioc/files/readings.csv"
+say: highest (csv_matrix(columns=just [1],path))
+```
+
+```text
+just (1, 11.0)
+```
 
 ## 欠損位置を保って集計する
 

@@ -74,25 +74,28 @@ my emit f state kind shape line text =
 // off-diagonal entry gives the callback two coordinates in sequence.
 my initial_state z =
     my kind = {pattern:false,integer:false,mirrored:false,skew:false}
-    my shape = {rows:0,cols:0,records:0}
-    (0,kind,false,shape,0,z)
+    (0,kind,nil,0,z)
 
-my consume f (line,kind,ready,shape,seen,state) (raw: str) =
-    if line == 0: (line+1,header raw,false,shape,0,state)
+my consume f (line,kind,dims,seen,state) (raw: str) =
+    if line == 0: (line+1,header raw,nil,0,state)
     else:
         my text = raw.trim
-        if text == "" or text.starts_with "\u{25}": (line+1,kind,ready,shape,seen,state)
-        else if not ready: (line+1,kind,true,dimensions kind text,seen,state)
+        if text == "" or text.starts_with "\u{25}": (line+1,kind,dims,seen,state)
         else:
-            if not (seen < shape.records): builtin::abort "bioc: Matrix Market entry count mismatch"
-            my result = emit f state kind shape line text
-            (line+1,kind,true,shape,seen+1,result)
+            case dims:
+                nil -> (line+1,kind,just (dimensions kind text),seen,state)
+                just shape ->
+                    if not (seen < shape.records): builtin::abort "bioc: Matrix Market entry count mismatch"
+                    my result = emit f state kind shape line text
+                    (line+1,kind,dims,seen+1,result)
 
-my finish (line,_,ready,shape,seen,state) =
+my finish (line,_,dims,seen,state) =
     if line == 0: builtin::abort "bioc: missing Matrix Market header"
-    if not ready: builtin::abort "bioc: missing Matrix Market dimensions"
-    if not (seen == shape.records): builtin::abort "bioc: Matrix Market entry count mismatch"
-    {rows:shape.rows,cols:shape.cols,records:seen,state:state}
+    case dims:
+        nil -> builtin::abort "bioc: missing Matrix Market dimensions"
+        just shape ->
+            if not (seen == shape.records): builtin::abort "bioc: Matrix Market entry count mismatch"
+            {rows:shape.rows,cols:shape.cols,records:seen,state:state}
 
 my consume_lines (lines: list str) initial step =
     lines.fold (initial_state initial) (consume step)
