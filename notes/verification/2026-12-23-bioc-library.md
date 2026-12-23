@@ -1,0 +1,290 @@
+# 統計ライブラリと行列計算の検査
+
+基点は `899307b756`。行列の重み付き平均を直した版が `7a82097c15`、実行例とその検査は
+`99eb27bab2`。さらに `da2d858e96` と `c1de0b0115` で 2 列の位置選択を共有した。
+[以前の統合検査](2026-12-23-bioc-integrated.md)の後に増えた重み付き集計、欠損、差分、
+行列の分割入出力、行・列の選択、標本抽出も含む。
+`f9a739a794` 以降の 57 件を載せ直し、`git range-diff` で全件のパッチの一致を確認。
+載せ直した時点の `f23d0506e0` のツリーは `68dddeb0e0` と `899307b756` の `git merge-tree --write-tree` の結果とも一致した。
+以下では照合対象を区別するため、個別の比較に当時のコミットも記した。
+
+## ビルドと回帰検査
+
+`7a82097c15` では Linux x86_64、rustc 1.100.1 で[ビルドと回帰の手順](2026-12-23-bioc-integrated.md#ビルドと回帰)を実行した。
+`cargo fmt --check`、`cargo xtask check-graph`、`cargo check --locked --workspace`、
+CLI とライブラリ、`math_pdf` の release ビルドが成功した。
+`tools/script-time/ordered_csc.yu` の標準出力も `ordered_csc.txt` と一致した。
+
+| release テスト | 成功 |
+| --- | ---: |
+| `script_stats` | 367 |
+| `script_arrays` | 29 |
+| `script_nested_columns` | 33 |
+| `script_file_chunks` | 51 |
+| `script_float_rows` | 7 |
+| 計 | 487 |
+
+いずれも失敗・除外は 0。Rust の全ターゲットのテストは実行していない。
+
+`da2d858e96` では Lean 4.35.0 を使い、`lean/` で `lake build --wfail`（2,701 ジョブ）、
+`lake env lean --trust=0 Audit.lean`、[Lean CI](../../.github/workflows/lean.yml)の
+実行例 24 本を `lake env lean --trust=0 --run` で検査した。
+基点から[監査対象](../../lean/Audit.lean)に追加した 110 名を照合し、
+表示された公理は `propext`、`Classical.choice`、`Quot.sound` の範囲だった。
+主張は個別の命題の前提と結論の範囲に限る。Rust の実装と核の対応や、
+浮動小数点を含む計算全体の正しさはこの監査の対象外である。
+
+## 入力を変えた数値照合
+
+[照合のコマンド](2026-12-23-bioc-integrated.md#ライブラリとの照合)と同じく、
+リポジトリのルートから `7a82097c15` の release 版を使った。`checks` には空の作業ディレクトリを指定する。
+入出力の比較と表の作図にはローカルファイルを使う。
+
+```sh
+out=${CARGO_TARGET_DIR:-target}
+cli="$out/release/yulang"
+checks=$(mktemp -d)
+export YULANG_CACHE=off
+python3 -B tools/bioc/check_exports.py
+for check in check_guide check_methods compare compare_randomized compare_sources \
+    compare_sparse compare_series compare_summaries compare_missing compare_intervals
+do
+    python3 -B "tools/bioc/$check.py" "$cli" --write-yu "$checks/$check"
+done
+python3 -B tools/bioc/compare_files.py "$cli" --shapes
+python3 -B tools/bioc/compare_hdf5.py "$cli" --r
+python3 -B tools/stats/check_guide.py "$cli"
+python3 -B tools/stats/check_methods.py "$cli"
+python3 -B tools/stats/check_figures.py "$cli" --math-pdf "$out/release/examples/math_pdf"
+python3 -B tools/stats/compare.py "$cli" --r --r-packages --sklearn --arviz \
+    --statsmodels --linearmodels --grid --mpmath
+```
+
+R 4.5.3、Python 3.14.4、NumPy 2.3.5、SciPy 1.18.1、pandas 3.0.6、
+scikit-learn 1.10.0、statsmodels 0.15.0、linearmodels 7.1、arviz-stats 1.4.0、
+mpmath 1.4.1、pypdf 6.9.2 を使用した。
+
+| 照合対象 | 結果 |
+| --- | --- |
+| [公開名](../../tools/bioc/check_exports.py) | MatrixGenerics 1.22.0 の行・列関数 76 名を 72 メソッドに対応付けた。平均と合計には別名がある。PCAtools 2.22.4 は 13 名 |
+| [Bioc ガイド](../../examples/bioc/README.md) | 23 モジュールの 410 関数、38 型・role、57 入力。メソッドは 304 名で 460 件 |
+| [PCAtools](../../tools/bioc/compare.py) | 19 条件を密行列・圧縮列のブロック計算・特徴量ファイルで照合。再射影、直交性、成分の順序と単独選択、注釈も検査 |
+| MatrixGenerics と区間 | 密行列と遅延行列で集計各 46 件、区間と連長圧縮で 9 件。別に [120 組の整数区間](../../tools/bioc/compare_intervals.py)で点集合・重なり・重み付きの被覆を照合 |
+| [BiocSingular 1.26.1](../../tools/bioc/compare_sources.py) | DelayedArray 0.36.1、ScaledMatrix 1.18.0 で SVD 23 件、予測を含む PCA 21 件 |
+| [近似法](../../tools/bioc/compare_randomized.py) | 15 条件で投影、部分空間、残差を検査。乱数で近似する場合に最適解との一致は仮定しない |
+| [疎行列](../../tools/bioc/compare_sparse.py) | Matrix 1.7.6、sparseMatrixStats 1.22.0、SparseArray 1.10.10 で選択・積・結合と集計 46 件、Matrix Market |
+| [累積値と差分](../../tools/bioc/compare_series.py) | R の累積値・差分・度数・グループ平均など 390 件。別に圧縮列の差分 66 件で値と格納位置を照合 |
+| [欠損位置](../../tools/bioc/compare_missing.py) | MatrixGenerics と観測値の集計 432 件、Python と個数・選択・補完 84 件 |
+| [ファイル PCA](../../tools/bioc/compare_files.py) | 両向きの入力、一時保存、近似法を含む 137 件 |
+| [HDF5](../../tools/bioc/compare_hdf5.py) | 密行列 36 区画、疎行列 120 区画。h5py 3.16.0、HDF5 2.0.0、HDF5Array 1.38.0、rhdf5 2.54.1。HDF5 の変換は Python 側で実行 |
+| [統計ガイド](../../examples/stats/README.md) | 76 モジュールの公開値 1,109、型・role 133、例 131 本。メソッド 804 件 |
+| [統計の数値照合](../../tools/stats/compare.py) | R の追加パッケージと Python の各ライブラリ、格子点と高精度計算を含む 12,760 件 |
+| [作図](../../tools/stats/check_figures.py) | 25 件と 7 件の作図メソッドの寸法と描画命令、原稿 5 本の PDF 計 6 ページと SVG 計 17 面 |
+
+`statsmodels` の診断計算で、計画行列の階数が足りず推定係数が一意に定まらないという
+`SingularMatrixWarning` が 1 件出た。比較から除外した項目はない。
+R の公開名の対応だけから、引数の全組合せ、欠損値の表現、数値の完全一致は判断できない。
+特に同じ値に異なる重みを与えた中央値では[元の順を保つ補間と R の違い](2026-12-23-bioc-missing.md#重み付きの数値照合と同値の順序)がある。
+
+## 重み付き平均の再現と修正後の照合
+
+[行・列の集計と重み](2026-12-23-bioc-summaries.md#行列の重み付き平均を一度だけ丸める)の
+例に加え、[分数との比較](../../tools/bioc/compare_summaries.py)で平均にも同じ検査を適用した。
+`f23d0506e0` の `gaps` の 3 行目は配列で 0.09883154819863696、
+分数から丸めた値は 0.0988315481986368 で 11 ULP の差があった。
+`7a82097c15` で各項の重みを個別に正規化せず、整数の積和を最後に割る形にそろえた。
+既存の許容差は変更していない。
+
+- 欠損なしの 5 組 86 行では、従来の 10 種に重み付き平均を加え、11 種 × 86 行 × 6 通りで 5,676 個を比較した。
+  6 通りは配列・遅延行列・圧縮列の行方向と、転置した行列での列方向。
+- [欠損を含む例](2026-12-23-bioc-missing.md#重み付きの数値照合と同値の順序)でも
+  別々に抽出した値と重みから計算した 9,108 個を照合した。欠損位置を読み出すと停止する遅延行列を含む。
+  どちらも参照値の `math.ulp` を単位として標準偏差は 4、ほかは 1 以内だった。
+- [長い軸の分位点](2026-12-23-bioc-summaries.md#仮想的に長い軸の分位点)は
+  `2^1074 + 1` までの長さで 168 個を照合し、厳密な分数から変換した binary64 の値と等しかった。
+
+## 分割幅と別の観測の射影
+
+[ファイルの比較](../../tools/bioc/compare_files.py)に加え、行数と列数が
+1×256、256×2、3×127、127×3 の特徴量ファイルを別に作った。
+位置 `(i,j)` の値を `(i+1)*(j+1)` とし、中心化あり、標準化なし、ランク 1 で
+`block_size` を 1 と 64 に変えた。8 例とも `compare(..., features=True)` で
+標準偏差、寄与率、負荷量の直交性と部分空間、訓練時の得点、再射影、行を逆順にした別の観測の予測を
+NumPy と照合した。許容差は絶対・相対ともに 2e-10。
+
+[補完と射影の例](../../examples/bioc/observed_pca.yu)では、平均の計算を A〜D に限定した。
+`check_guide.py` で[表示結果](../../examples/bioc/missing.md#訓練時の補完値で別の地点を射影する)と比較した。
+別に R で `colMeans(..., na.rm=TRUE)` と `prcomp` を使い、`predict` の入力は列名を保ち逆順にした。
+負荷量の絶対値が最大の項を正としたとき、平均、寄与率、E〜G の得点が絶対誤差 1e-12 以内で一致した。
+
+## 標本の順序と乱数状態
+
+[標本抽出の検査](../../tools/stats/check_columns.py)に加え、以下を単独でも比較した。
+シードと添字は整数のまま照合した。
+
+- `sample_indices` には 6 通りのシード（1、42、2147483646、15631、3934、138）を使った。
+  標本数 `n` は 0、1、2、3、4、8、11、16、29、63、100、256。
+  母集団の大きさは `n`、`n + 1`、`4*n + 1`、`4*n + 2`、`4*n + 3`、
+  `6*n + 1`、`12*n + 42`、1024、8097 の重複を除いた値。
+  計 630 組で、配列全体を作った Python の部分 Fisher–Yates 法と照合した。
+  置換表を導入する前に保存した出力とも一致した。
+- ほかに `2^30 + 5`、`2^31 − 3`、`2^31 − 2` で 0〜256 個を抽出した。
+  シードは 1234567888。各回の置換を記録し、選択位置をそれ以前の置換に対して
+  逆順にたどることで参照値を求めた。大きさ `10^32` から 0 件の例も含め、追加 25 組で一致。
+  大きさ `2^31 − 1` と `10^21` から各 1 件を求めると `invalid population size` で停止した。
+- `a3f6df9fe4` と比べた標準出力の検査では、4 シードの乱数と抽出、ブロックなど 12 通りの
+  再標本化、4 形状の平行分析を合わせた 9 本が一致した。平行分析は 4×9、12×5、119×5、3×83 で
+  `(3*i*j + j + j*j + 2*i) mod 37 − 11` を浮動小数点に変換した。
+  `rank=just 2`、`remove_var=just 0.1`、シード 42 で 5 回並べ替えた。
+- 表の読取りでは、Python の `csv` で作った 52×7 の表を 4 枚比較した。
+  コンマとタブ、引用を全欄と必要な欄だけにする場合を組み合わせ、行末に CRLF・LF・CR が混在する。
+  シード 511193 で二重引用符、改行、Unicode を含む文字列を作り、計 1,456 欄が一致した。
+
+## 型注釈の有無を分けて検査する
+
+[初期値の例](2026-12-23-streaming-bioc.md#初期値の型を決める位置)と
+[局所関数名の例](2026-12-23-bioc-summaries.md#局所関数名と初期値を分けた再現例)を
+それぞれ単独で実行した。空リストと組では注釈なしで `[x]` と `(true, 1)` を得た。
+`just 1` では `Unsupported(MlArgument)`。初期値・関数に `opt int` を明記した
+`[].fold x hold` でも同じ診断、直接呼び出しは `just 1` だった。
+`next` という局所名を使う 2 例では `InconsistentTypes`、`step` に変えるとともに `[1]` になった。
+
+[ファイルからの読み出し](../../lib/std/bioc/pcatools_file.yu)では
+`fold_feature_rows key (start,[],[]) add file` を使い、文字列と数値を
+蓄える補助関数 `push_name` と `push_spread` で型を指定した。
+この検査では処理系の型推論規則は変更していない。
+
+## 2 列で同じ位置を残す
+
+[BiocMissing.visible、shared_indices、paired](../../lean/Yulang/BiocMissing.lean) で
+`skip` を「左右のどちらかが欠けている」、または「正規化した重みが 0」と置く。
+条件を満たす添字列を一度作ってから左右を別に読むと、
+各位置で対を作ってから同じ条件で残すのと順序・対応が一致する。
+最初に除く要素より前の位置はすべて残るため、以降の位置だけを選べばよい。
+全件が有効なら、左右とも元の列をそのまま使える。
+[Statistics.Weights.zeroMass](../../lean/Yulang/StatisticsWeights.lean) は
+重み 0 の項が積和に寄与しないことを表す。実際の分散では中心化や
+尺度の決定にも重み 0 の値を使わない。正規化と丸めの誤差はこの主張に含めない。
+
+[対応する処理](../../lib/std/stats.yu)は `complete_pairs` と `weighted_pvariance` で共通の
+`selected_pair` を使う。後者のうち重みの桁が大きく離れたときは従来どおり
+整数の積を使う。以下の単独検査は `7a82097c15` の出力を保存して `c1de0b0115` と比べた。
+
+- 3 行の左右の有無をそれぞれ 8 通り、計 64 通り変えて両列の値を確認した。
+  列は `[2,-1,2]` と `[7,11,19]`。Python で両方とも有効な位置を選んだ 128 列と一致した。
+- 3 つの重みを 0、0.5、2、5 から選び、すべてが 0 の場合を除いた。
+  元の値は `[2,-4,12]` と、各項に `1e16` を加えた列。重み 0 の値を大きさ `1e308` の
+  外れ値に置き換え、計 126 個の母分散を有理数での計算と相対誤差 3e-14 以内で照合した。
+- 上の出力は両版でバイト単位でも一致した。[元の配列を更新する例](../../crates/yu-core/tests/script_stats.rs)
+  も実行し、全行を選んだ場合、最終行または中央の行を除いた場合について、更新前の値が保たれた。
+  空列の対からも空列の対が得られた。
+- 長さ 0、1、2、257、513 の列で、最初の欠損が先頭・中央・末尾付近にある場合と
+  欠損がない場合を合わせて 20 例検査した。左の欠損を位置 `g`、右を `2*g` とし、
+  その位置が列の範囲外なら全件を残した。2 件以上の入力では、左の欠損だけを重み 0、
+  残りを 1 とした母分散も Python の `statistics.pvariance` と相対誤差 1e-14 以内で一致した。
+
+[コピー数の回帰](../../crates/yu-core/tests/script_stats/bioc_storage.rs)に追加した
+`paired_columns_share_the_selection_without_copying_each_prefix` は、変更前の release 版では
+出力が一致し、コピー数 163,082 で上限を超えた。全件を選ぶ場合と半数を選ぶ場合が
+両関数に 1 例ずつある。変更後は 11 となり、同じ上限の検査が通った。
+変更前の PDF 込みのデバッグビルドは 520 秒で打ち切ったため、この比較には使っていない。
+
+`c1de0b0115` では `cargo fmt --check`、`cargo xtask check-graph` と
+`cargo check --locked --workspace` が通った。先に対象を絞って実行したのは次の 2 本。
+それぞれ 7 件と 4 件が成功し、コピー数の検査は両方に含まれる。
+
+```sh
+cargo test -j 2 --locked -p yu-core --features syntax --test script_stats -- \
+    paired_columns_share_the_selection paired_masks_and_zero_weights weights::
+cargo test -j 2 --locked -p yu-core --features syntax --test script_stats -- \
+    complete_pairs_preserve_array_snapshots missing_columns_stay_aligned \
+    binary64_compensation_centering_and_scaling paired_columns_share_the_selection --test-threads=2
+```
+
+## リストを連結するときのコピー
+
+[カウンタの定義と注意点](2026-12-23-bioc-exchange.md#リスト連結時のコピー)を参照。
+`RunInput::standard` を通したレジスタ実行で `Program.observe(65536)` の
+`copied_items` を調べた。左側のリストを使い回せなかった連結について左側の長さを足した値で、
+各行は別のスクリプト 1 本分。定義などを含めた最小の例でも 10 になる。
+総メモリ、配列の全コピー、処理時間はこのカウンタでは分からない。
+ネイティブの `float_rows` を使うファイル PCA では、[実行先の選択](../../crates/yu-core/src/effect/nominal/syntax/script/demand.rs)により
+このカウンタは使われない。そちらの[リスト連結](../../crates/yu-core/src/recursive/branch/vm/lists.rs)は
+左右のリストへの参照を持つ `Link` を作る。
+変更後の件数を統合後の release ビルドでも照合した。
+
+各例で `i` は 0 以上 256 未満。CSV のファイル入力は [読取りを 1 チャンクで置き換える例](../../examples/bioc/files.md#playground-で分割読み出しを試す) と同じ形を使った。
+[回帰検査](../../crates/yu-core/tests/script_stats/bioc_storage.rs)では複数の関数をまとめ、
+標準出力とコピーの上限を検査する。表の数値自体は固定していない。
+
+| 内容 | 比較元 | 変更後 |
+| --- | ---: | ---: |
+| `factor`、整数を 10 進表記した 256 水準 | 65,290 | 10 |
+| `factor`、すべて `"a"` | 32,650 | 10 |
+| `group_by` 後の `summary`、256 水準 | 228,490 | 10 |
+| 1 列 256 行の CSV、`fold_file_rows` | 10 | 10 |
+| 同じ CSV、`fold_file_blocks 256` | 32,650 | 1,034 |
+| ID と 256 数値列、`fold_feature_rows` | 131,082 | 10 |
+| 引用した 256 欄を横に並べた `delimited` | 98,488 | 1,034 |
+| 同じ欄を縦に並べた `delimited` | 33,208 | 1,034 |
+| 引用符内の ID に `a` と LF の組を 256 回 | 163,723 | 1,291 |
+| 引用符内の ID に `a` を 256 回 | 32,651 | 11 |
+| `runif`、`rnorm`、`resample`、`sample_indices`、各 256 件 | 各 32,650 | 各 10 |
+| `bootstrap_pairs`、長さ 256 の対から 1 標本 | 65,290 | 10 |
+| `block_indices`、長さ 1 のブロックで 256 件 | 32,650 | 10 |
+| `[1,3,5]` の平均を 256 回 `bootstrap` | 33,418 | 10 |
+| `exact_permutation`、1 件と 63 件の 64 通り | 125,003 | 11 |
+| `pca_tools`、256 特徴量で 1 成分 | 132,118 | 1,558 |
+| `parallel_pca`、同じ行列で 2 回の並べ替え | 460,055 | 1,558 |
+| `fit_column_scale`、転置した遅延行列 | 97,930 | 10 |
+| `coverage`、1 点ずつ離れた 256 区間 | 652,303 | 778 |
+| `find_overlaps`、同じ区間どうし | 97,930 | 10 |
+| `reduce_ranges` と `disjoin_ranges` | 各 65,290 | 265 と 10 |
+| 整数 256 個の `rle` | 97,930 | 10 |
+| 整数 256 個の `rle` から `decode_runs` まで | 130,570 | 10 |
+| `complete_pairs`、両列とも全件を選択 | 65,290 | 10 |
+| `weighted_pvariance`、重みがすべて 1 | 65,290 | 10 |
+| `weighted_pvariance`、重みが 0、1 の繰り返し | 16,266 | 10 |
+| `weighted_variance`、重みがすべて 1 | 65,290 | 10 |
+| `weighted_covariance_matrix`、256 行 2 列 | 130,574 | 10 |
+| 同じ計算、2 行 256 列 | 131,082 | 10 |
+
+- 群別と CSV は `850f5d178c` から `359155da1f`。数値部分を 1、ID 列は先頭とし、
+  表の欄を横と縦に並べる例では各整数の 10 進表記を二重引用符で囲った。
+- 乱数・再標本化は `0a6d40af48` から `cc0bc76e72`。シードは 42、値は `i` を浮動小数点数にしたもの。
+  `bootstrap_pairs` と `exact_permutation` の統計量は 2 群の先頭の差。
+- PCA と標準化は `0a6d40af48` から `164d0e5bac`。第 `i` 行は
+  `[i+1.0,0.0,-(i+1.0)]`。平行分析の最終シードは 443356148。
+- 区間は `164d0e5bac` から `407257e456`。開始位置は `2*i+1`、幅は 1。
+  `rle` に渡した整数は `i`。被覆は展開せずに位置数、走数、合計だけを表示した。
+- `complete_pairs` と `weighted_pvariance` は `7a82097c15` から `c1de0b0115`。
+  値は `i + 1.0` で、対の右側はその符号を変えたもの。
+- 分散と共分散は `f42e022ff0` から `7643b5e3b1`。`x = i+1.0` について
+  `[x,2.0*x]` を行または列に持つ表を使い、重みはすべて 1 とした。
+
+[疎行列の構築時間](2026-12-23-bioc-exchange.md#既に列順に並んだ座標の構築)は
+`08a98fc686` と `0f5cc3cf6c` の比較。今回の系列ではそれぞれ `26510a7322` と
+`a174c4080e` に相当する。最終版や PCA 全体の実行時間はこの数値からは求められない。
+
+## 検査対象を特定するための対応
+
+個別の記録のコミットは実際に検査や比較をした当時の版を指す。
+今回の履歴で同じ変更を探すには右の列を使う。共通の先祖や処理系が異なるため、
+右の版をビルドした時間と左の版で計測した時間を同一視しない。
+
+| 対象 | 個別の記録 | 今回の履歴 |
+| --- | --- | --- |
+| 非標準化 SVD の最大値 | `0648ec3317`、`b267214e76` | `6722197bb3` |
+| 近似 SVD と PCA | `dc208f519d`、`f01f504930` | `99b8aa913c` |
+| 近似法の比較 | `fc9b0a93d9`、`90a77b8b54` | `c061973035` |
+| 特徴量ファイルの分割 | `2087e8ec9d` | `505c1081cc` |
+| ファイル入力のガイドとメソッド検査 | `9af7823dc8`、`c957086535` | `ef84a9faff`、`a949d39e1e` |
+| 予測図と両向きのファイル検査 | `11d18fd0f1`、`e5106bb83b` | `f731c7315d`、`2e8a7ae549` |
+| 圧縮列の組立てと選択 | `32b386b8a1`、`a4210bd98e`、`b23ebf706a` | `6c2fddc4ba`、`529ff6714b`、`76944595fa` |
+| 重み付き集計と差分 | `08c2abdbd0`、`758de8ef71` | `8c8cec1f85`、`1f7533836d` |
+| 欠損の核と実装 | `02f461298e`、`d95e2bdf1a` | `5df1b9720a`、`8abc15f732` |
+| 分位点と検査記録 | `a3f6df9fe4`、`850f5d178c` | `5981b45008`、`6cd7a86dc0` |
+| 入力中の表とファイル | `359155da1f` | `44c90fa113` |
+| 乱数と標本の順序 | `0a6d40af48`、`cc0bc76e72` | `db949761c0`、`b3b465eb59` |
+| PCA の特徴量と整数区間 | `164d0e5bac`、`407257e456` | `a4cca4a215`、`841f31724e` |
+| 重みと共分散の列 | `f42e022ff0`、`7643b5e3b1` | `633cda800b`、`125a77814f` |

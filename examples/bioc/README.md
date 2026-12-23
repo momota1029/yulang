@@ -39,7 +39,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 次元削減の座標、別の特徴量を持つ行列 | `std::bioc::single_cell` | [experiments.yu](experiments.yu) |
 | 測定ごとに列が異なる場合の対応、反復測定 | `std::bioc::multi_assay` | [multi_assay.yu](multi_assay.yu) |
 | 行・列ごとの集計、必要な部分だけ読み出す計算 | `std::bioc::matrix`、`std::bioc::delayed` | [matrix.yu](matrix.yu) |
-| 欠損位置の指定、観測値の集計、補完 | `std::bioc::missing` | [手引き](missing.md) |
+| 欠損位置の指定、観測値の集計、補完 | `std::bioc::missing` | [手引き](missing.md)、[補完と別の地点への射影](observed_pca.yu) |
 | 累積値、差分、度数表、グループ平均 | `std::bioc::series` | [手引き](series.md) |
 | 行列の分割読み出し、標準化、元の単位への復元、変換後の積 | `std::bioc::delayed`、`std::bioc::scaled`、`std::bioc::products` | [手引き](sources.md)、[sources.yu](sources.yu) |
 | 疎行列の圧縮・空の軸の選択・Matrix Market 形式の入出力 | `std::bioc::sparse`、`std::bioc::compact`、`std::bioc::matrix_market` | [手引き](sparse.md)、[sparse.yu](sparse.yu) |
@@ -300,7 +300,8 @@ python3 -B tools/bioc/check_methods.py "$out/release/yulang"
 大きな行列なら `e.experiment_size` や `m.block [0] [0]` のように範囲を決めて調べる。
 
 [行列入出力の検査](../../notes/verification/2026-12-23-bioc-exchange.md)に、部分行列、分割出力、コピーと外部形式の照合をまとめた。
-[統合検査](../../notes/verification/2026-12-23-bioc-integrated.md)には、ビルド、数値照合、Playground と Lean の検査の実行方法と範囲をまとめた。
+[統計ライブラリ全体の照合](../../notes/verification/2026-12-23-bioc-library.md)には、重みと欠損、整数区間、標本抽出を含めた検査とコピー数を記した。
+[ファイル PCA の統合検査](../../notes/verification/2026-12-23-bioc-integrated.md)には、前の版でのビルド、数値照合、Playground と Lean の検査の実行方法と範囲をまとめた。
 [最初の検査記録](../../notes/verification/2026-12-23-bioc-pcatools.md)に、比較に使った R パッケージと
 数値の許容誤差、配列の計測条件、Lean で検査した性質を記した。
 [空リストと疎行列の検査](../../notes/verification/2026-12-23-fold-sparse-bioc.md)には追加の照合方法を記した。
