@@ -583,3 +583,18 @@ say: go(3, \() -> 7)";
     let shifted = format!("// Shift the same definition without editing its body.\n{source}");
     assert_eq!(compare(&mut session, &shifted).1, "3\n2\n1\n7432\n");
 }
+
+#[test]
+fn changing_only_a_later_write_recomputes_the_empty_cells_layout() {
+    let mut session = Incremental::default();
+    for (row, expected) in [
+        ("(i,i+1)", "[(0, 1), (1, 2)]\n"),
+        ("[[i],[]]", "[[[0], []], [[1], []]]\n"),
+        ("i", "[0, 1]\n"),
+        ("(i,i+1)", "[(0, 1), (1, 2)]\n"),
+    ] {
+        let src = format!("my $xs = []\n&xs = (0..<2).fold $xs (\\a i -> a+[{row}])\nsay $xs");
+        let (_, printed) = compare(&mut session, &src);
+        assert_eq!(printed, expected);
+    }
+}

@@ -41,6 +41,8 @@ pub(in super::super) struct Store {
     pub(in super::super) constant_hits: usize,
     bindings: HashMap<usize, Arc<Scheme>>,
     pub(in super::super) values: HashMap<String, Arc<Scheme>>,
+    // The next unvisited root of the linked cell layout pass.
+    pub(super) cells_until: usize,
     pending: Option<(Node, Vec<String>, Arc<Scheme>)>,
     slots: Option<dictionaries::Pending>,
     prefixes: HashMap<partial::PrefixKey, partial::CachedPrefix>,

@@ -2,6 +2,7 @@
 //! contents and the latent row of run. Applying a reference as if it
 //! were an arrow is not a valid elimination.
 use super::*;
+mod linked;
 
 fn reference_head() -> Head {
     Head {
@@ -116,21 +117,7 @@ impl Source<'_, '_> {
             center
         };
         members::local(self.d, self.g, head, center);
-        // Catalog parents count up from zero. Local handlers use the
-        // opposite end of the space, keyed by the binder, not its name.
-        let parent = {
-            let mut keys = self.d.decisions.reference_keys.borrow_mut();
-            let fresh = u64::MAX - keys.len() as u64;
-            *keys.entry(head.clone()).or_insert(fresh)
-        };
-        let effect = self.g.row();
-        let operation = Operation {
-            parent,
-            op: 0,
-            name: format!("&{name}").into(),
-        };
-        self.g.emit(operation, effect);
-        let reference = self.g.reference_shape(center, effect, true);
+        let (parent, reference) = self.local_reference(head, name, center);
         let written = if head.next_sibling().is_some() {
             center
         } else {
@@ -148,6 +135,44 @@ impl Source<'_, '_> {
         self.g.residual(body, vec![(parent, 0)], *now);
         *now = body;
         Some(())
+    }
+
+    fn local_reference(&mut self, head: &Node, name: &str, center: Id) -> (u64, Id) {
+        // Catalog parents count up from zero. Local handlers use the
+        // opposite end of the space, keyed by the binder, not its name.
+        let parent = {
+            let mut keys = self.d.decisions.reference_keys.borrow_mut();
+            let fresh = u64::MAX - keys.len() as u64;
+            *keys.entry(head.clone()).or_insert(fresh)
+        };
+        let effect = self.g.row();
+        let operation = Operation {
+            parent,
+            op: 0,
+            name: format!("&{name}").into(),
+        };
+        self.g.emit(operation, effect);
+        let reference = self.g.reference_shape(center, effect, true);
+        (parent, reference)
+    }
+
+    // A previous top-level cell has already been allocated. A private
+    // layout query can use a single live location with a known payload.
+    // All aliases share one port. Never open a custom or selected run.
+    fn captured_cell(&mut self, value: &Data, key: &str, site: &Node) -> Option<Id> {
+        let cells = self.g.linked_cells.as_ref()?;
+        let Data::Cell(cell) = value else { return None };
+        let (id, origin, slots) = cell.single_storage(site)?;
+        if let Some(&reference) = cells.get(&id) {
+            return Some(reference);
+        }
+        let center = self
+            .g
+            .constant(slots)
+            .or_else(|| Some(self.g.literal(Bound::scalar(slots.upper_tag()?))))?;
+        let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
+        self.g.linked_cells.as_mut()?.insert(id, reference);
+        Some(reference)
     }
 
     pub(super) fn reference_use(&mut self, head: &Node, now: Id) -> Option<Id> {
@@ -172,7 +197,7 @@ impl Source<'_, '_> {
         // A registered global capture can still require the executable
         // path. Diagnose only genuinely missing reference bindings.
         match self.d.global_at(self.position, key, site) {
-            Ok(Some(_)) => (),
+            Ok(Some(value)) => return self.captured_cell(value, key, site),
             Ok(None) => {
                 let missing = self.d.locate(site, error(site, Cause::Unknown(key.into())));
                 self.schedule.missing.get_or_insert(missing);

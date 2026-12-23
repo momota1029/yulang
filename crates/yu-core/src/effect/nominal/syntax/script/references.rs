@@ -97,6 +97,16 @@ pub(super) struct Reference {
     targets: BTreeMap<usize, Rc<Location>>,
 }
 
+impl Reference {
+    pub(super) fn single_storage(&self, site: &Node) -> Option<(usize, &Node, &Data)> {
+        if self.targets.len() != 1 {
+            return None;
+        }
+        let (&id, loc) = self.targets.first_key_value()?;
+        Some((id, &loc.initializer, loc.get(site).ok()?))
+    }
+}
+
 struct Location {
     owner: Weak<()>,
     slots: Data,

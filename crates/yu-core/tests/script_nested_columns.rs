@@ -510,3 +510,94 @@ my table = build 4
         ]
     );
 }
+
+#[test]
+fn linked_cells_keep_the_fold_layout_through_aliases_and_empty_visits() {
+    let src = r#"struct obs {id:int,values:list int}
+my push acc i = acc+[obs {id:i,values:[i,i+1]}]
+my $count = 0
+my &seen = &count
+my $xs = []
+my &buf = &xs
+my before = $xs
+&buf = (0..<0).fold $buf push
+builtin::length $xs
+&buf = (0..<3).fold $buf: \acc i ->
+    &seen += 1
+    push acc i
+&xs = (3..<4).fold $xs push
+($count,builtin::length before,$buf[1].values,$xs[3].id)"#;
+    assert_eq!(run(src), ["()", "0", "()", "()", "(3, 0, [1, 2], 3)"]);
+}
+
+#[test]
+fn independent_linked_cells_and_shadowed_names_keep_their_own_columns() {
+    let src = r#"struct obs {id:int,values:list int}
+my push acc i = acc+[obs {id:i,values:[i,i+1]}]
+my initial = []
+my $xs = initial
+my $ys = []
+my rows = (0..<3).fold [] push
+&xs = rows
+&ys += [(1,$xs[1].values)]
+my old = $xs
+my $xs = []
+&xs = $xs + [(true,[[3],[]])]
+(old[2].values,$ys,$xs)"#;
+    assert_eq!(
+        run(src),
+        [
+            "()",
+            "()",
+            "()",
+            "([2, 3], [(1, [1, 2])], [(true, [[3], []])])"
+        ]
+    );
+}
+
+#[test]
+fn linked_cells_have_a_layout_before_later_captures_are_ready() {
+    let src = r#"struct obs {id:int,values:list int}
+my push acc i = acc+[obs {id:i,values:[i,i+1]}]
+my $xs = []
+&xs = (0..<3).fold $xs push
+my $counter = 0
+my next () =
+    &counter += 1
+    $counter
+next ()
+($xs[1].values,$counter)"#;
+    assert_eq!(run(src), ["()", "1", "([1, 2], 1)"]);
+}
+
+#[test]
+fn a_linked_cell_can_grow_nested_rows_in_a_for_loop() {
+    let src = r#"my $xs = []
+for i in 0..<3:
+    &xs += [(i,[i])]
+$xs"#;
+    assert_eq!(run(src), ["()", "[(0, [0]), (1, [1]), (2, [2])]"]);
+}
+
+#[test]
+fn later_writes_cannot_change_the_invariant_type_of_a_linked_cell() {
+    use yu_core::effect::nominal::syntax::Cause;
+    let lib = Prelude::standard().unwrap();
+    let src = r#"struct obs {id:int,values:list int}
+my push acc i = acc+[obs {id:i,values:[i,i+1]}]
+my $xs = []
+my &buf = &xs
+&xs = (0..<3).fold $xs push
+&buf = [[]]"#;
+    let err = lib.compile_script(src.into()).err().unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+    assert_eq!(&src[err.range], "&buf = [[]]");
+    for bad in [
+        "my $xs:list int = []\n&xs = (0..<3).fold $xs (\\a i -> a+[(i,i)])",
+        "my $xs=[]\nmy &buf = &xs\n&buf = [(1,2)]\n&xs += [(3,4,5)]",
+        "my a:list (int,list int) = [(1,[1])]\nmy b:list (int,list bool) = [(1,[true])]\nmy $xs = []\n&xs = a\n&xs = b",
+        "struct a {id:int}\nstruct b {id:int}\nmy $xs=[]\n&xs=[a {id:1}]\n&xs=[b {id:2}]",
+    ] {
+        assert!(lib.compile_script(bad.into()).is_err(), "{bad}");
+    }
+}

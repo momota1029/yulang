@@ -693,6 +693,12 @@ impl Driver<'_> {
                         return Err(mismatch(&id));
                     }
                 } else if name.starts_with('$') {
+                    if result.is_none()
+                        && let Data::Sequence(i) = &v
+                        && self.general_empty(*i)
+                    {
+                        self.plan_linked_cells(env.position, node, &id);
+                    }
                     v = self.cell(&v, &id, &body, result.as_ref())?;
                 } else if let Some(ty) = result.as_ref()
                     && self.is_list_annotation(ty)

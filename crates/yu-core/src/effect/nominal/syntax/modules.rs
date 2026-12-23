@@ -1088,6 +1088,16 @@ impl Link {
 }
 
 impl<'a> At<'a> {
+    // Only a contiguous stretch of the same lexical module can share
+    // a local environment. Keep the actual linked index for each use.
+    pub fn scope_tail(self) -> impl Iterator<Item = (usize, &'a Node)> {
+        let start = self.position + 1;
+        let owner = self.link.owners[self.position];
+        (start..)
+            .zip(&self.link.items[start..])
+            .take_while(move |&(i, _)| self.link.owners[i] == owner)
+    }
+
     pub fn is_declaration(self, site: &Node) -> bool {
         self.link.items.get(self.position) == Some(site)
     }

@@ -50,6 +50,37 @@ def join : (t : Layout) → t.Columns α → t.Columns α → t.Columns α
   | .named _ f, a, b => ⟨join f a.fields b.fields⟩
   | .rows t, a, b => (a.1 ++ b.1, join t a.2 b.2)
 
+-- Read the contents of an initialized cell. At a list boundary even
+-- zero lengths consume a position in the parent. The statements below
+-- concern columns produced by pack, not arbitrary malformed buffers.
+private def splitRows {β : Type} : List Nat → List β → List (List β)
+  | [], _ => []
+  | n :: ns, xs => xs.take n :: splitRows ns (xs.drop n)
+
+private theorem splitRows_flatten {β : Type} (rows : List (List β)) :
+    splitRows (rows.map List.length) rows.flatten = rows := by
+  induction rows with
+  | nil => rfl
+  | cons row rows ih => simp only [List.map_cons, List.flatten_cons, splitRows,
+      List.take_left, List.drop_left, ih]
+
+def unpack : (t : Layout) → t.Columns α → List (t.Row α)
+  | .leaf, xs => xs
+  | .pair a b, c => (unpack a c.1).zip (unpack b c.2)
+  | .named _ f, c => (unpack f c.fields).map Named.mk
+  | .rows a, c => splitRows c.1 (unpack a c.2)
+
+theorem unpack_pack (t : Layout) (xs : List (t.Row α)) : unpack t (pack t xs) = xs := by
+  induction t with
+  | leaf => rfl
+  | pair a b ha hb =>
+    simp only [pack, unpack, ha, hb]
+    induction xs with
+    | nil => rfl
+    | cons x xs ih => rw [List.map_cons, List.map_cons, List.zip_cons_cons, ih]
+  | named k f ih => simp [pack, unpack, ih, Function.comp_def]
+  | rows a ih => simp only [pack, unpack, ih, splitRows_flatten]
+
 theorem pack_nil (t : Layout) : pack (α := α) t [] = blank t := by
   induction t <;> simp_all [pack, blank]
 
@@ -70,6 +101,13 @@ theorem pack_fold (t : Layout) (blocks : List (List (t.Row α))) :
     intro init
     rw [List.foldl_cons, ← pack_append, ih]
     simp
+
+-- The next statement can read the result of any number of previous
+-- updates, including none. No row is required to choose the layout.
+theorem read_updates (t : Layout) (blocks : List (List (t.Row α))) :
+    unpack t (blocks.foldl (fun acc xs => join t acc (pack t xs)) (blank t)) =
+      blocks.flatten := by
+  rw [pack_fold, unpack_pack]
 
 -- Covers arbitrary callbacks, including effects and simultaneous updates
 -- of tuple components, provided each lowered step commutes with encoding.

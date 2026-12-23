@@ -233,6 +233,8 @@ pub(super) struct Graph {
     // Invariant contents of the reference, index, replacement.
     pub indexed_writes: Vec<(Id, Id, Id, Option<Id>)>,
     pub reference_centers: Vec<(Node, Id)>,
+    // Only present while preparing columns across linked statements.
+    pub linked_cells: Option<Box<PortMap<Id>>>,
     // Empty list uses and callbacks with a list input can acquire
     // their concrete row shape only after value flow has been solved.
     pub(super) column_sites: Vec<columns::Site>,
