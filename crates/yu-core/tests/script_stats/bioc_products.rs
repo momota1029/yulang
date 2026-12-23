@@ -93,3 +93,48 @@ fn reject_invalid_dimensions_before_accessing_delayed_input() {
         );
     }
 }
+
+#[test]
+fn center_and_restore_when_only_the_unscaled_difference_would_overflow() {
+    let src = r#"use std::bioc::singular::*
+my x = [[1.4e308],[-1.4e308],[-1.4e308],[-1.4e308]]
+my m = delayed_rows x
+my t = fit_column_scale(m)
+my z = t.apply_columns m
+my y = t.restore_columns z
+t.centers[0]
+t.scales[0]
+z.read 0 0
+z.read 1 0
+y.read 0 0
+y.read 1 0
+(run_pca(scale=true,m)).sdev[0]
+(run_pca(scale=true,sparsify x)).sdev[0]"#;
+    close(
+        &format!("{INPUT}{src}"),
+        &[-7.0e307, 1.4e308, 1.5, -0.5, 1.4e308, -1.4e308, 1.0, 1.0],
+    );
+}
+
+#[test]
+fn sparse_scale_counts_missing_zeros_in_the_same_units_as_huge_residuals() {
+    let src = r#"use std::bioc::singular::*
+my m = sparse_matrix 5 1 [0,1,2,3] [0,0,0,0] [1.4e308,-1.4e308,-1.4e308,-1.4e308]
+my t = fit_column_scale(m)
+my op = column_products t m
+my y = op.matvec [1.0]
+t.centers[0]
+t.scales[0]
+y[0]
+y[1]
+y[4]
+(op.crossprod y)[0]
+(run_pca(scale=true,m)).sdev[0]"#;
+    // After dividing the input by 1.4e308 the mean is -0.4 and the
+    // centered sum of squares is 3.2, with four degrees of freedom.
+    let s = 0.8_f64.sqrt();
+    close(
+        &format!("{INPUT}{src}"),
+        &[-5.6e307, 1.4e308 * s, 1.4 / s, -0.6 / s, 0.4 / s, 4.0, 1.0],
+    );
+}

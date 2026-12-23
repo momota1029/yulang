@@ -147,3 +147,17 @@ python3 -B tools/script-time/sparse_pca.py "${CARGO_TARGET_DIR:-target}/release"
 全試行で、各寄与率が NumPy の通常の SVD と 0.0001 ポイント以内で一致することを検査した。
 この誤差を許し、先頭に大きな成分があるこの例では近似法を選ぶ根拠になる。
 異なる入力規模、特異値の分布、疎密、実行環境での速度や近似誤差はこの測定から分からない。
+
+## 最後の割り算で有限になる列
+
+`BiocSparse.scaled_difference` は、基準と平均の増分を引いて尺度で割る式で、
+分子を共通の倍数にしたときの等式を、割り算を払った形で示す。
+`scaled_restore` は逆変換、`scaled_energy` は列の二乗和に対する対応を与える。
+二項の差は 1/2、三項の差と逆変換は 1/4 に縮めてから計算し、
+二乗和の平方根や商、和の後で倍率を戻せる。通常の計算が有限なら縮めない。
+これらは可換環での等式であり、binary64 の丸め、極小値の消失や、
+そもそも表せない標準偏差・得点の回復は保証しない。
+3 定理を `lake build --wfail Yulang.BiocSparse` と `lake env lean --trust=0 --stdin` で
+検査した。依存公理は `propext, Classical.choice, Quot.sound`。
+`bioc_products` の 8 件で、先頭だけが正の ±1.4e308 の 4 行の列、
+同じ列に暗黙のゼロを加えた 5 行の列の標準化、得点の二乗和や復元を確認した。

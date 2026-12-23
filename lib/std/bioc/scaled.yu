@@ -37,14 +37,34 @@ pub apply_columns(s: column_scaling, source) =
     check_width s m.cols
     delayed m.rows m.cols: \i j ->
         my x = m.read i j
-        ((x-s.origins[j])-s.offsets[j])/s.scales[j]
+        standardized x s.origins[j] s.offsets[j] s.scales[j]
 
 pub restore_columns(s: column_scaling, source) =
     my m = as_delayed source
     check_width s m.cols
     delayed m.rows m.cols: \i j ->
         my x = m.read i j
-        s.origins[j]+(s.offsets[j]+s.scales[j]*x)
+        unscale x s.origins[j] s.offsets[j] s.scales[j]
+
+// BiocSparse.scaled_difference and scaled_restore. A centered value
+// or a product can overflow before the remaining operations cancel it.
+our standardized x a b s =
+    my d = (x-a)-b
+    if finite d: d/s
+    else: 4.0*(((0.25*x-0.25*a)-0.25*b)/s)
+
+our unscale y a b s =
+    my x = a+(b+s*y)
+    if finite x: x
+    else: 4.0*(0.25*a+(0.25*b+(0.25*s)*y))
+
+// BiocSparse.scaled_energy. Keep the multiplier outside the norm.
+my differences (xs:list float) offset =
+    if offset == 0.0: (xs,1.0)
+    else:
+        my ds = xs.map: \x -> x-offset
+        if ds.fold true (\ok x -> ok and finite x): (ds,1.0)
+        else: (xs.map(\x -> 0.5*x-0.5*offset),2.0)
 
 our check_width (s: column_scaling) p =
     if not (builtin::length s.scales == p):
@@ -74,11 +94,11 @@ our prepare_series centered scaled (row: list float) =
     my origin = if ok: base else: 0.0
     my ds = if ok: delta else: row
     my offset = if centered: mean ds else: 0.0
-    my xs = ds.map: \x -> x-offset
-    my s = if scaled: rms xs else: 1.0
+    my (xs,mult) = differences ds offset
+    my s = if scaled: mult*rms(xs) else: 1.0
     if s == 0.0: builtin::abort "bioc: cannot scale a constant feature"
     check_values [s]
-    my zs = xs.map: \x -> x/s
+    my zs = xs.map: \x -> mult*(x/s)
     check_values zs
     {origin:origin,offset:offset,scale:s,values:zs}
 
@@ -115,15 +135,16 @@ my sparse_series centered scaled n (xs: list float) =
         (r.origin,r.offset,r.scale,maximum: r.values.map magnitude)
     else:
         my mean_x = if centered: average n xs else: 0.0
-        my ds = xs.map: \x -> x-mean_x
-        check_values ds
-        my peak = ds.fold (magnitude mean_x): \a x -> if magnitude x > a: magnitude x else: a
+        my (ds,mult) = differences xs mean_x
+        my baseline = mean_x/mult
+        my peak = ds.fold (magnitude baseline): \a x -> if magnitude x > a: magnitude x else: a
         my s =
             if not scaled: 1.0
             else:
                 if peak == 0.0: builtin::abort "bioc: cannot scale a constant feature"
                 my ss = sum: ds.map: \x -> square: x/peak
-                peak*root((ss+zeros*square(mean_x/peak))/(n-1))
+                mult*(peak*root((ss+zeros*square(baseline/peak))/(n-1)))
         if s == 0.0: builtin::abort "bioc: cannot scale a constant feature"
-        check_values [s,peak/s]
-        (0.0,mean_x,s,peak/s)
+        my bound = mult*(peak/s)
+        check_values [s,bound]
+        (0.0,mean_x,s,bound)
