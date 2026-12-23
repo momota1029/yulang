@@ -217,3 +217,20 @@ say: reduce [1]
 [7 件を監査](../../lean/Audit.lean)した。`run_end` が `propext` と `Quot.sound`、
 残り 6 件は `propext` に依存する。乱数生成器の分布、更新の内部の計算、
 レジスタ実行時の最適化、近似誤差の性質は主張に含めない。
+
+## 小さい標本の非復元抽出
+
+[StatisticsResampling](../../lean/Yulang/StatisticsResampling.lean) の `PartialShuffle` は
+残りの個数を `n`、選択位置を `j` として、`j` の値を読み、そこへ `n-1` の値を置いた後、
+有効範囲を 1 縮める。全位置を初期化する方法を位置から値への関数で表し、変更履歴を持つ方法は
+ある位置への最後の代入を読み、代入がなければ位置自体を返す。
+
+- `same_picks` は、同じ初期状態と同じ位置の列に対する出力の一致と、履歴に追加する件数が
+  抽出数に等しいことを示す。同じ位置を上書きする表なら必要なキーはこれ以下になる。
+- `distinct` は、有効範囲の値が互いに異なり、毎回その範囲から位置を選ぶときの重複の排除。
+- `without_replacement` は、初期履歴を空とした場合の同じ性質。
+
+`lake build --wfail Yulang.StatisticsResampling` と `lake env lean --trust=0` で
+[3 件を監査](../../lean/Audit.lean)した。依存する公理は `propext` と `Quot.sound`。
+表の衝突処理、乱数から位置を決める処理や確率分布はこの主張に含めない。
+実装では検査済みの整数、配列、局所状態と既存の `draw_sequence` だけを使う。

@@ -2796,6 +2796,9 @@ run_cmd do
 #print axioms Yulang.Statistics.Resampling.reflect
 #print axioms Yulang.Statistics.Resampling.corrected
 #print axioms Yulang.Statistics.Resampling.unadjusted
+#print axioms Yulang.Statistics.Resampling.PartialShuffle.same_picks
+#print axioms Yulang.Statistics.Resampling.PartialShuffle.distinct
+#print axioms Yulang.Statistics.Resampling.PartialShuffle.without_replacement
 #print axioms Yulang.Statistics.Survival.risk
 #print axioms Yulang.Statistics.Survival.comparable
 #print axioms Yulang.Statistics.Survival.updateCounts
