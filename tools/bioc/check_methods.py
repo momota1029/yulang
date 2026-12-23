@@ -345,7 +345,8 @@ my corr = eigencor [0,1] [2,3] fit
     yield "figures", setup + "\nuse std::stats::infer::*\nuse std::stats::adjust::*\n", checks
 
     checks = []
-    for constructor in ("a.build_index", "d.build_index_by manhattan", "m.cosine_index"):
+    for constructor in ("a.build_index", "d.build_index_by manhattan", "m.cosine_index",
+                        "m.kd_index", "d.cosine_kd_index"):
         check("neighbors", constructor, suffix=".find_distance 2")
     for call in ["a.find_knn 2", "d.find_knn_at 1 [1,0]", "idx.query_knn 2 q",
                  "idx.find_neighbors 6.0", "m.query_neighbors 4.0 q"]:

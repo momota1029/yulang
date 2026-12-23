@@ -3348,6 +3348,8 @@ run_cmd do
 #print axioms Yulang.BiocNeighbors.ignore_worse
 #print axioms Yulang.BiocNeighbors.replace_worst
 #print axioms Yulang.BiocNeighbors.reorder
+#print axioms Yulang.BiocNeighbors.split_bound
+#print axioms Yulang.BiocNeighbors.prune_subtree
 #print axioms Yulang.BiocNeighbors.range_membership
 #print axioms Yulang.BiocNeighbors.hit_subjects
 #print axioms Yulang.BiocNeighbors.mutual_membership

@@ -124,6 +124,39 @@ my f q ref = chebyshev q ref
 }
 
 #[test]
+fn kd_search_revisits_the_opposite_side_for_tied_distances_and_closed_radii() {
+    // The pivot and the first visited half have larger row IDs. Pruning
+    // at equality would lose both the first IDs and exact boundary hits.
+    let source = r#"my a = (0..<9).map: \i -> [0.0,0.0]
+my idx = a.kd_index
+my q = [[0.0,0.0],[1.0,0.0]]
+(idx.query_knn 2 q).index
+(idx.find_knn_at 2 [0,7,0]).index
+(idx.query_neighbors 1.0 q).index
+idx.count_query_neighbors_each [0.0,1.0] q
+idx.find_distance 8
+idx.count_neighbors 0.0
+my pairs = idx.find_mutual_nn 2 1 q
+pairs.first
+pairs.second
+((sparsify a).cosine_kd_index.query_knn 1 q).distance"#;
+    assert_eq!(
+        roots(&format!("{USE}{source}")),
+        [
+            "[[0, 1], [0, 1]]",
+            "[[1, 2], [0, 1], [1, 2]]",
+            "[[0, 1, 2, 3, 4, 5, 6, 7, 8], [0, 1, 2, 3, 4, 5, 6, 7, 8]]",
+            "[9, 9]",
+            "[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]",
+            "[8, 8, 8, 8, 8, 8, 8, 8, 8]",
+            "[0, 1]",
+            "[0, 0]",
+            "[[0.0], [1.0]]",
+        ]
+    );
+}
+
+#[test]
 fn invalid_dimensions_indices_ranks_or_metrics_stop_before_selection() {
     let setup = format!("{USE}my a = [[0.0],[1.0]]\n");
     for (expr, reason) in [

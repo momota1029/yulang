@@ -49,6 +49,29 @@ theorem reorder {kept sorted discarded : List A}
   exact ⟨perm.length_eq.symm.trans best.1,
     fun a ha => best.2 a (perm.mem_iff.mpr ha)⟩
 
+-- Split planes give a lower bound on the opposite side. This instance
+-- uses integral coordinates. Floating point evaluation is not modeled.
+theorem split_bound (q plane x : Int)
+    (opposite : (q ≤ plane ∧ plane ≤ x) ∨ (x ≤ plane ∧ plane ≤ q)) :
+    (q - plane).natAbs ≤ (q - x).natAbs := by
+  omega
+
+-- Once the heap is full only a *strictly* larger bound lets us skip
+-- a whole subtree. Equal distances could still improve the row ID.
+theorem prune_subtree (distance : A → Nat) (limit gap : Nat)
+    {kept discarded subtree : List A}
+    (earlier : ∀ a b, distance a < distance b → precedes a b)
+    (best : Best precedes k kept discarded)
+    (full : ∀ a ∈ kept, distance a ≤ limit)
+    (lower : ∀ a ∈ subtree, gap ≤ distance a)
+    (far : limit < gap) :
+    Best precedes k kept (subtree ++ discarded) := by
+  refine ⟨best.1, ?_⟩
+  intro a ha b hb
+  rcases List.mem_append.mp hb with h | h
+  · exact earlier _ _ (Nat.lt_of_le_of_lt (full a ha) (Nat.lt_of_lt_of_le far (lower b h)))
+  · exact best.2 a ha b h
+
 -- Exclude a row by position, never by equality of its coordinates.
 def inRange (skip : Option Nat) (within : Nat → Bool) (ids : List Nat) :=
   ids.filter (fun i => some i != skip && within i)

@@ -14,6 +14,8 @@ pub role Neighbors 'm:
     pub m.build_index = build_index m
     pub m.build_index_by metric = build_index_by metric m
     pub m.cosine_index = cosine_index m
+    pub m.kd_index = kd_index m
+    pub m.cosine_kd_index = cosine_kd_index m
     pub m.find_knn k = find_knn k m
     pub m.find_knn_at k ids = find_knn_at k ids m
     pub m.query_knn k queries = query_knn k queries m
@@ -32,7 +34,7 @@ impl Neighbors 'm
 
 pub struct neighbor_index {
     points:array (array float), width:int,
-    metric:list float -> list float -> float, normalize:bool
+    metric:list float -> list float -> float, normalize:bool, tree:array int
 } with:
     our m.search_index = m
 
@@ -41,16 +43,49 @@ pub struct neighbor_result {
 } with:
     pub r.neighbor_hits = neighbor_hits r
 
-// The default metric gets rectangular, finite rows of positive width
-// from the two readers. Validate a user metric's result at each call.
-pub build_index source = prepare false l2 source.numeric_view
-pub build_index_by metric source = prepare false metric source.numeric_view
-pub cosine_index source = prepare true l2 source.numeric_view
+// The readers guarantee finite rows of equal positive width. Each
+// metric validates its result once, including l2 in stats::distance.
+pub build_index source = prepare false false l2 source.numeric_view
+pub build_index_by metric source = prepare false false (checked_metric metric) source.numeric_view
+pub cosine_index source = prepare false true l2 source.numeric_view
+pub kd_index source = prepare true false l2 source.numeric_view
+pub cosine_kd_index source = prepare true true l2 source.numeric_view
 
-my prepare normalize metric (m:delayed_matrix) =
+my checked_metric f x y = valid_distance: f x y
+
+my prepare spatial normalize metric (m:delayed_matrix) =
     if m.rows == 0 or m.cols == 0: builtin::abort "bioc: empty neighbor reference"
     my rows:array (array float) = [..(0..<m.rows).map (point normalize m)]
-    neighbor_index {points:rows,width:m.cols,metric:metric,normalize:normalize}
+    my order:array int = if spatial: split_points rows m.cols else: []
+    indexed rows m.cols metric normalize order
+
+my indexed rows width metric normalize order =
+    neighbor_index {points:rows,width:width,metric:metric,normalize:normalize,tree:order}
+
+// A subtree is a half-open segment of the ID permutation. Keep its
+// median in the middle while subdividing the two remaining pieces.
+// Small leaves are scanned as a block, without any further sorting.
+my leaf lo hi = hi-lo < 9
+my middle lo hi = lo+builtin::int_div (hi-lo) 2
+
+my split_points (points:array (array float)) width =
+    my n = builtin::length points
+    my $ids:array int = [..(0..<n)]
+    my $work = [(0,n,0)]
+    for _ in 0..<n:
+        my (lo,hi,axis,rest) = case $work:
+            [(a,b,c),..tail] -> (a,b,c,tail)
+            [] -> last
+        &work = rest
+        if leaf lo hi: next
+        my segment:array int = [..(lo..<hi).map: \i -> $ids[i]]
+        my coordinates:array float = [..segment.map: \i -> points[i][axis]]
+        my order:array int = [..stable_order coordinates]
+        for i in 0..<(hi-lo): &ids[lo+i] = segment[order[i]]
+        my mid = middle lo hi
+        my child = builtin::int_mod (axis+1) width
+        &work = [(lo,mid,child),(mid+1,hi,child)]+rest
+    $ids
 
 // BiocNeighbors' cosine distance uses Euclidean distance on unit rows.
 // Leave a zero row at the origin. Rescale before summing squares.
@@ -143,54 +178,87 @@ pub query_distance k queries data =
 
 my before d i other j = d < other or (d == other and i < j)
 
+// A split plane bounds every distance on the far side. Compare that
+// bound when *popping* the far subtree, after searching the near side
+// (BiocNeighbors.split_bound, prune_subtree). Keep equality for ties.
+// Hand the collector a whole contiguous interval at a time. For an
+// exhaustive search this is one call per query, regardless of n.
+my search (ref:neighbor_index) (row:array float) touches visit =
+    my n = builtin::length ref.points
+    if builtin::length ref.tree == 0: visit 0 n
+    else:
+        my $work = [(0,n,0,0.0)]
+        for _ in 0..<n:
+            my (lo,hi,axis,gap,rest) = case $work:
+                [(a,b,c,d),..tail] -> (a,b,c,d,tail)
+                [] -> last
+            &work = rest
+            if not (touches gap): next
+            if leaf lo hi: visit lo hi
+            else:
+                my mid = middle lo hi
+                my i = ref.tree[mid]
+                visit mid (mid+1)
+                my delta = row[axis]-ref.points[i][axis]
+                my child = builtin::int_mod (axis+1) ref.width
+                my d = magnitude delta
+                if delta < 0.0:
+                    &work = [(lo,mid,child,0.0),(mid+1,hi,child,d)]+rest
+                else:
+                    &work = [(mid+1,hi,child,0.0),(lo,mid,child,d)]+rest
+
 // A max heap over (distance, reference ID). Once full, only a key
 // before its root can change the retained set (BiocNeighbors.ignore_worse
 // and replace_worst). Pop the roots into the tail to return sorted rows.
 my nearest (ref:neighbor_index) k sorted skip (row:array float) =
-    my n = builtin::length ref.points
     my $ids:array int = [..(0..<k)]
     my $ds:array float = [..(0..<k).map: \_ -> 0.0]
     my $count = 0
-    my pops = if sorted and k > 0: k-1 else: 0
-    my steps = if k == 0: 0 else: n+pops
-    for i in 0..<steps:
-        if i == skip: next
-        my pop = not (i < n)
-        my (d,id) = if pop:
+    my touches gap = $count < k or not ($ds[0] < gap)
+    my sink d id =
+        my $at = 0
+        for _ in 0..<k:
+            my left = 2*$at+1
+            if not (left < $count): last
+            my right = left+1
+            my child = if right < $count and before $ds[left] $ids[left] $ds[right] $ids[right]:
+                right
+            else: left
+            if not (before d id $ds[child] $ids[child]): last
+            &ds[$at] = $ds[child]
+            &ids[$at] = $ids[child]
+            &at = child
+        &ds[$at] = d
+        &ids[$at] = id
+    my spatial = builtin::length ref.tree > 0
+    my visit lo hi =
+        for pos in lo..<hi:
+            my id = if spatial: ref.tree[pos] else: pos
+            if id == skip: next
+            my d = ref.metric row ref.points[id]
+            if $count < k:
+                my $at = $count
+                &count += 1
+                for _ in 0..<k:
+                    if $at == 0: last
+                    my parent = builtin::int_div ($at-1) 2
+                    if not (before $ds[parent] $ids[parent] d id): last
+                    &ds[$at] = $ds[parent]
+                    &ids[$at] = $ids[parent]
+                    &at = parent
+                &ds[$at] = d
+                &ids[$at] = id
+            else if before d id $ds[0] $ids[0]: sink d id
+            else: ()
+    if k > 0: search ref row touches visit
+    if sorted and k > 1:
+        for _ in 1..<k:
             &count -= 1
-            my tail = ($ds[$count],$ids[$count])
+            my d = $ds[$count]
+            my id = $ids[$count]
             &ds[$count] = $ds[0]
             &ids[$count] = $ids[0]
-            tail
-        else: (valid_distance (ref.metric row ref.points[i]),i)
-        if not pop and $count < k:
-            my $at = $count
-            &count += 1
-            for _ in 0..<k:
-                if $at == 0: last
-                my parent = builtin::int_div ($at-1) 2
-                if not (before $ds[parent] $ids[parent] d id): last
-                &ds[$at] = $ds[parent]
-                &ids[$at] = $ids[parent]
-                &at = parent
-            &ds[$at] = d
-            &ids[$at] = id
-        else:
-            if not pop and not (before d id $ds[0] $ids[0]): next
-            my $at = 0
-            for _ in 0..<k:
-                my left = 2*$at+1
-                if not (left < $count): last
-                my right = left+1
-                my child = if right < $count and before $ds[left] $ids[left] $ds[right] $ids[right]:
-                    right
-                else: left
-                if not (before d id $ds[child] $ids[child]): last
-                &ds[$at] = $ds[child]
-                &ids[$at] = $ids[child]
-                &at = child
-            &ds[$at] = d
-            &ids[$at] = id
+            sink d id
     ($ids,$ds)
 
 pub find_neighbors radius data =
@@ -241,10 +309,15 @@ pub count_query_neighbors_each radii queries data =
 // before evaluating the metric (BiocNeighbors.range_membership).
 my range_fold (ref:neighbor_index) radius skip row initial f =
     my $state = initial
-    for i in 0..<builtin::length ref.points:
-        if i == skip: next
-        my d = valid_distance: ref.metric row ref.points[i]
-        if not (radius < d): &state = f $state d i
+    my touches gap = not (radius < gap)
+    my spatial = builtin::length ref.tree > 0
+    my visit lo hi =
+        for pos in lo..<hi:
+            my i = if spatial: ref.tree[pos] else: pos
+            if i == skip: next
+            my d = ref.metric row ref.points[i]
+            if touches d: &state = f $state d i
+    search ref row touches visit
     $state
 
 my count_range ref radius skip row =
@@ -255,7 +328,13 @@ my in_range ref radius skip row =
     my pairs = join_runs: range_fold ref radius skip row empty (\s d i -> push_run s (d,i))
     my values:array float = [..pairs.map: \(d,i) -> d]
     my ids:array int = [..pairs.map: \(d,i) -> i]
-    my order = stable_order values
+    // Exhaustive visits already arrive in row order. Restore that tie
+    // order before a stable distance sort when visiting by split plane.
+    my order = if builtin::length ref.tree == 0: stable_order values
+    else:
+        my by_id:array int = [..stable_order ids]
+        my distances:array float = [..by_id.map: \i -> values[i]]
+        (stable_order distances).map: \i -> by_id[i]
     my sorted_ids:array int = [..order.map: \i -> ids[i]]
     my sorted_values:array float = [..order.map: \i -> values[i]]
     (sorted_ids,sorted_values)
@@ -270,7 +349,7 @@ my mutual_rows (ref:neighbor_index) k1 k2 (other:delayed_matrix) =
     if not (ref.width == other.cols): builtin::abort "bioc: neighbor dimensions differ"
     my left = limit k1 (builtin::length ref.points)
     my right = limit k2 other.rows
-    my second = prepare ref.normalize ref.metric other
+    my second = prepare (builtin::length ref.tree > 0) ref.normalize ref.metric other
     my back row =
         my (ids,ds) = nearest ref left false (-1) row
         my sorted:array int = [..(stable_order ids).map: \i -> ids[i]]

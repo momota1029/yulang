@@ -16,13 +16,15 @@ use std::stats::distance::*
 """
 
 
-def reference_case(args, number, case):
-    name = f"neighbors_{number:02}"
+def reference_case(args, number, case, spatial=False):
+    name = f"neighbors_{number:02}" + ("_kd" if spatial else "")
     metric = case["algorithm"][0]
     constructor = {
         "Euclidean": "build_index", "Manhattan": "build_index_by manhattan",
         "Cosine": "cosine_index",
     }[metric]
+    if spatial:
+        constructor = {"Euclidean": "kd_index", "Cosine": "cosine_kd_index"}[metric]
     k, radius = case["k"][0], case["radius"][0]
     x, q = case["input"], case["queries"]
     if case["pcs"][0]:
@@ -105,6 +107,43 @@ my ref = build_index_by squared {literal(x)}
     return sum(map(len, (row for group in expected for row in group)))
 
 
+def tree_case(args, n, p, normalize):
+    """Compare replay-order-sensitive results, including tied cuts and split planes."""
+    rng = random.Random(776 + n)
+
+    def row():
+        return [rng.randint(-3, 3) for _ in range(p)]
+
+    x = [row() for _ in range(n)]
+    x[::3] = [[0] * p for _ in x[::3]]
+    q = [x[0], x[-1], *[row() for _ in range(15)]]
+    prefix = "cosine_" if normalize else ""
+    code = IMPORTS + f"""my x = {literal(x)}
+my q = {literal(q)}
+my a = x.{"cosine_index" if normalize else "build_index"}
+my b = x.{prefix}kd_index
+"""
+    queries = ["find_knn 0", "find_knn 5", f"find_knn {n}", "query_knn 3 q",
+               "query_knn 12 q", "find_neighbors 0.0", "find_neighbors 1.0",
+               "query_neighbors 1.0 q", "query_neighbors 2.0 q"]
+    # Exact numeric agreement includes the order of all tied rows. Both
+    # searches compute the norm in the same coordinate order.
+    for call in queries:
+        for receiver in "ab":
+            code += f"say: ({receiver}.{call}).index\nsay: ({receiver}.{call}).distance\n"
+    for receiver in "ab":
+        code += (f"my {receiver}p = {receiver}.find_mutual_nn 7 3 q\n"
+                 f"say {receiver}p.first\nsay {receiver}p.second\n")
+    name = f"neighbors_{prefix}tree_{n}_{p}"
+    actual = run(args, name, code)
+    if len(actual) != (len(queries) + 1) * 4:
+        raise AssertionError(f"{name} missing output")
+    for i, label in enumerate([*queries, "mutual pairs"]):
+        if actual[4*i:4*i+2] != actual[4*i+2:4*i+4]:
+            raise AssertionError(f"{name} {label}")
+    return len(queries) + 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
@@ -116,8 +155,14 @@ def main():
     ))
     fields, pairs = zip(*(reference_case(args, i, case) for i, case in enumerate(data["cases"])))
     print(f"{sum(fields)} fields and {sum(pairs)} mutual pairs matched BiocNeighbors {data['version'][0]}")
+    fields, pairs = zip(*(reference_case(args, i, case, True)
+                          for i, case in enumerate(data["cases"]) if case["algorithm"][0] != "Manhattan"))
+    print(f"KD searches matched {sum(fields)} fields and {sum(pairs)} mutual pairs from BiocNeighbors")
     count = sum(tied_case(args, 71+n, n, p) for n, p in [(1, 1), (8, 1), (17, 3), (31, 5)])
     print(f"{count} tied-grid neighbor indices matched full sorts")
+    checks = sum(tree_case(args, n, p, normalized)
+                 for n, p in [(9, 1), (32, 2), (67, 5)] for normalized in [False, True])
+    print(f"{checks} KD searches, including split-plane ties, matched exhaustive search")
 
 
 if __name__ == "__main__":
