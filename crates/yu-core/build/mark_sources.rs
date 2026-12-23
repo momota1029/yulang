@@ -41,6 +41,7 @@ scripts! {
     BiocFiles => "bioc/files.yu",
     BiocFilePca => "bioc/file_pca.yu",
     BiocPcatoolsFile => "bioc/pcatools_file.yu",
+    BiocExchange => "bioc/exchange.yu",
     BiocMatrixMarket => "bioc/matrix_market.yu",
     BiocMatrix => "bioc/matrix.yu",
     BiocMultiAssay => "bioc/multi_assay.yu",

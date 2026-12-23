@@ -65,6 +65,20 @@ def cases():
 
     checks = []
     setup = MATRICES + """
+use std::bioc::exchange::*
+use std::bioc::matrix_market::*
+my rows = ["x","y","z"]
+my cols = ["a","b","c","d"]
+my keep chunks text = chunks+[text]
+"""
+    check("matrix_market", "m.matrix_market")
+    check("matrix_market", "m.fold_mtx_chunks 3 [] keep")
+    check("exchange", "d.fold_csv_chunks 2 [] keep rows cols")
+    check("exchange", "m.fold_tsv_chunks 1 [] keep rows cols")
+    yield "exchange", setup, checks
+
+    checks = []
+    setup = MATRICES + """
 struct custom {values:array (array float)} with:
     impl MatrixSource:
         pub x.matrix_rows = 3

@@ -1,0 +1,87 @@
+// Emit a numeric matrix with row and column IDs. Keep a CSV record
+// intact even when a quoted field contains tabs, quotes or newlines.
+use std::bioc::{*, unique_ids}
+use std::bioc::delayed::*
+use std::stats::numeric::*
+
+pub fold_csv_chunks size initial send rows cols source =
+    fold_table "," size initial send rows cols source
+
+pub fold_tsv_chunks size initial send rows cols source =
+    fold_table "\t" size initial send rows cols source
+
+pub print_csv({block_size=64}, rows, cols, source) =
+    fold_csv_chunks block_size () write_block rows cols source
+
+pub print_tsv({block_size=64}, rows, cols, source) =
+    fold_tsv_chunks block_size () write_block rows cols source
+
+pub role MatrixText 'm:
+    pub m.fold_csv_chunks size = \z f rows cols -> fold_csv_chunks size z f rows cols m
+    pub m.fold_tsv_chunks size = \z f rows cols -> fold_tsv_chunks size z f rows cols m
+impl MatrixText 'm
+
+my quoted (id:str) =
+    my quote = "\u{22}"
+    quote+((id.split quote).join (quote+quote))+quote
+
+my fold_table sep size initial send (rows:list str) (cols:list str) source =
+    my m = as_delayed source
+    if not (builtin::length rows == m.rows and builtin::length cols == m.cols):
+        builtin::abort "bioc: matrix labels do not match dimensions"
+    if m.cols == 0: builtin::abort "bioc: no file columns"
+    my ids = unique_ids rows
+    my names = unique_ids cols
+    my header = sep+(builtin::str_join (names.map quoted) sep)+"\n"
+    my start = start_records size initial send header
+    my add_row state i =
+        my field j =
+            my x = m.read i j
+            if not finite x: builtin::abort "bioc: nonfinite matrix entry"
+            real_text x
+        my values = builtin::str_join ((0..<m.cols).map field) sep
+        add_record size send state ((quoted ids[i])+sep+values+"\n")
+    finish_records send: (0..<m.rows).fold start add_row
+
+// BiocExchange.buffer_order and block_bounds. Emit the header before
+// reading any values. The body buffer spans column or tile boundaries.
+our start_records (size:int) initial send header =
+    if size < 1: builtin::abort "bioc: nonpositive block size"
+    my lines:list str = []
+    (send initial header,lines)
+
+our add_record size send (state,lines) (line:str) =
+    my block = lines+[line]
+    if builtin::length block == size: (send state (builtin::str_join block ""),[])
+    else: (state,block)
+
+our finish_records send (state,lines) =
+    if builtin::length lines == 0: state
+    else: send state (builtin::str_join lines "")
+
+our write_block state text =
+    std::io::console::print text
+    state
+
+// Yulang prints the exact decimal value of a float. Keep at most 19
+// significant digits so even a subnormal fits on one short line. The
+// discarded suffix is smaller than half an ulp of the original binary64.
+our real_text(x: float) =
+    my raw = "%{x}"
+    if raw.len < 25: raw
+    else:
+        my sign = if x < 0.0: "-" else: ""
+        my body = std::text::str::index_range_raw raw sign.len raw.len
+        my (integer,fraction) = case body.split_once ".":
+            nil -> (body,"")
+            just pair -> pair
+        my digits = integer+fraction
+        my bytes = std::text::str::to_bytes digits
+        my $start = 0
+        for i in 0..<digits.len:
+            if not (std::text::bytes::index_raw bytes i == 48): last
+            &start = i+1
+        my stop = if $start+19 < digits.len: $start+19 else: digits.len
+        my leading = std::text::str::index_range_raw digits $start stop
+        my power = integer.len-stop
+        "%{sign}%{leading}e%{power}"
