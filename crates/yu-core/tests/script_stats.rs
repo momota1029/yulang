@@ -16,12 +16,12 @@ mod bayes;
 mod bayes_lm;
 #[path = "script_stats/bioc.rs"]
 mod bioc;
-#[path = "script_stats/bioc_sparse.rs"]
-mod bioc_sparse;
-#[path = "script_stats/bioc_sources.rs"]
-mod bioc_sources;
 #[path = "script_stats/bioc_singular.rs"]
 mod bioc_singular;
+#[path = "script_stats/bioc_sources.rs"]
+mod bioc_sources;
+#[path = "script_stats/bioc_sparse.rs"]
+mod bioc_sparse;
 #[path = "script_stats/bioc_views.rs"]
 mod bioc_views;
 #[path = "script_stats/categorical.rs"]
