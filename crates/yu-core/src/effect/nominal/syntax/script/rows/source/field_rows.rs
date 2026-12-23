@@ -138,6 +138,7 @@ impl Source<'_, '_> {
         let effects = &self.d.effects;
         while let Some((value, target)) = pending.pop() {
             left = left.checked_sub(1)?;
+            let lambda;
             let (env, names) = match value {
                 Data::Closure(slot) => {
                     let id = if let Some(&id) = slots.get(slot) {
@@ -159,14 +160,11 @@ impl Source<'_, '_> {
                     self.g.flow(id, target);
                     continue;
                 }
-                Data::Partial(p) => (
-                    &p.local,
-                    std::borrow::Cow::Borrowed(p.target().references.as_slice()),
-                ),
-                Data::Lambda(env, n, _) => (
-                    env.as_ref(),
-                    std::borrow::Cow::Owned(bindings::free_references(n)),
-                ),
+                Data::Partial(p) => (&p.local, p.target().references.as_slice()),
+                Data::Lambda(env, n, _) => {
+                    lambda = self.d.lambda_references.get(n);
+                    (env.as_ref(), lambda.as_ref())
+                }
                 _ => return None,
             };
             self.position = env.position;

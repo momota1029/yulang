@@ -84,7 +84,7 @@ impl Source<'_, '_> {
             &mut g,
             &mut scope,
             self.params,
-            &bindings::free_references(node),
+            &self.d.lambda_references.get(node),
         )?;
         let mut dots = Vec::new();
         let locals = &scope.enclosing;

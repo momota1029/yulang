@@ -8,6 +8,25 @@ mod local;
 pub(super) mod with_scope;
 pub(super) use local::{Group, local_name};
 
+// Only syntax belongs here. The same lambda can be specialized with
+// different bindings, rows and numeric representations. Keep its free
+// tokens once per driver, indexed by the immutable declaration node.
+#[derive(Default)]
+pub(super) struct LambdaReferences(
+    std::cell::RefCell<rustc_hash::FxHashMap<Node, Rc<[yu_syntax::SyntaxToken]>>>,
+);
+
+impl LambdaReferences {
+    pub fn get(&self, node: &Node) -> Rc<[yu_syntax::SyntaxToken]> {
+        debug_assert_eq!(node.kind(), K::LambdaExpression);
+        self.0
+            .borrow_mut()
+            .entry(node.clone())
+            .or_insert_with(|| free_references(node).into())
+            .clone()
+    }
+}
+
 pub(super) fn free_references(node: &Node) -> Vec<yu_syntax::SyntaxToken> {
     let mut reads = dependencies::Reads::default();
     reads.scan(node, "", &|_| false);

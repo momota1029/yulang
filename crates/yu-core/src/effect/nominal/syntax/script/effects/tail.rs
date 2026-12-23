@@ -503,12 +503,15 @@ impl Driver<'_> {
         if nested.next().is_some() {
             return None;
         }
+        let lambda;
+        let group;
         let (captures, local_binding) = match wrapper.kind() {
             K::LambdaExpression if one(&arg, K::LambdaExpression).ok()? == wrapper => {
                 if !apply::ordinary_lambda(&wrapper) {
                     return None;
                 }
-                (super::super::bindings::free_references(&wrapper), None)
+                lambda = self.lambda_references.get(&wrapper);
+                (lambda.as_ref(), None)
             }
             K::BindingStatement => {
                 use super::super::bindings::Group;
@@ -523,7 +526,7 @@ impl Driver<'_> {
                 if !next.text_range().contains_range(call.text_range()) {
                     return None;
                 }
-                let group = Group::read(self, local.position, &wrapper).ok()?;
+                group = Group::read(self, local.position, &wrapper).ok()?;
                 let [(name, Data::Function(inner))] = group.functions.as_slice() else {
                     return None;
                 };
@@ -536,7 +539,7 @@ impl Driver<'_> {
                 {
                     return None;
                 }
-                (inner.references.clone(), Some(name.clone()))
+                (inner.references.as_slice(), Some(name.clone()))
             }
             _ => return None,
         };

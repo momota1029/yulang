@@ -178,3 +178,27 @@ trial ()"#
         }
     }
 }
+
+#[test]
+fn the_same_lambda_can_capture_different_functions_on_successive_calls() {
+    let lib = Prelude::standard().unwrap();
+    let source = format!(
+        r#"{READER}my wrap f = store (\i j -> f (i+j))
+my good k = 1.0*k
+my bad k = {{println "side"; 1.0*k}}
+my trial () =
+    my a = wrap good
+    my b = wrap good
+    (get a,get b)
+trial ()"#
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 64).unwrap(),
+        ["(0.0, 0.0)"]
+    );
+    for key in ["a", "b"] {
+        let bad = source.replace(&format!("{key} = wrap good"), &format!("{key} = wrap bad"));
+        let issue = lib.compile_script(bad.into()).err().unwrap();
+        assert_eq!(issue.cause, Cause::InconsistentTypes);
+    }
+}

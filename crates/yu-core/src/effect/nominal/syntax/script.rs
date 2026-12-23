@@ -1432,6 +1432,7 @@ struct Driver<'a> {
     chains: expression::Chains,
     strings: rustc_hash::FxHashMap<Node, Rc<[super::format::Chunk]>>,
     statements: rustc_hash::FxHashMap<Node, bindings::LocalStep>,
+    lambda_references: bindings::LambdaReferences,
     evidence: Option<Rc<rows::Evidence>>,
     shapes: HashMap<String, Rc<attached::Shape>>,
     attached: attached::Catalog,

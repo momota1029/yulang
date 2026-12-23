@@ -30,6 +30,7 @@ impl Prelude {
             chains: Default::default(),
             strings: Default::default(),
             statements: Default::default(),
+            lambda_references: Default::default(),
             evidence: None,
             render_code: None,
             shapes: HashMap::new(),
