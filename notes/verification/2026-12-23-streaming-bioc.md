@@ -43,6 +43,42 @@
 say: ["x"].fold (just 1) (\s x -> s)
 ```
 
+処理系の変更 `b0f1736ce2` を含む `2087e8ec9d` の release CLI でも、
+`YULANG_CACHE=off` で再現した。次の二つを別々に実行すると、上は `just 1`、
+下は最終引数 `hold` の位置で `Unsupported(MlArgument)` になる。
+
+```yulang
+my f (s:opt int) (x:str) = s
+say: f (just 1) "x"
+```
+
+```yulang
+my x:opt int = just 1
+my hold (s:opt int) (y:str) = s
+say: [].fold x hold
+```
+
+リスト、配列、範囲と、初期値 `nil`、`just 1`、`(1,just 1)` の例で同じ診断を観測した。
+`fold_file_rows`、`fold_file_blocks`、`fold_matrix_market` の内部にも同じ制約がある。
+`[].fold` の例では要素を処理する前に問題がある。実装上の確認箇所は
+[fold_arg](../../crates/yu-core/src/effect/nominal/syntax/script/fold.rs#L50) の
+初期状態の保存と、[snapshot と write](../../crates/yu-core/src/effect/nominal/syntax/script/registers.rs#L293)。
+`snapshot` は組・列などをたどるが、`Optional` や列挙値の状態を保存する分岐がなく、
+対象外の値では受け取った位置に `unsupported` を返す。`write` での更新も併せて扱う必要がある。
+型推論だけに原因を限定できない。ここでは処理系を変更していない。
+
+一方、次の二つは同じ CLI で初期値や引数に型を明記せず実行できた。
+
+```yulang
+say: ["x"].fold [] (\s x -> s+[x])
+say: ["x"].fold (false,0) (\a v -> (true,1))
+```
+
+```text
+[x]
+(true, 1)
+```
+
 ## 行番号付きの数値ブロック
 
 [BiocFiles](../../lean/Yulang/BiocFiles.lean) の `next_index` は、先頭位置が `i` のブロックを

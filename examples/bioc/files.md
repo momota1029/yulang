@@ -28,6 +28,42 @@ say: (fit.variance,result.names,result.state)
 この例の第 1 成分は `change` の軸で寄与率は 80%。ブロックの先頭位置は 0 と 2、
 得点は丸めると 5、−1、2 になる。上の式で保持する集計値は件数の 3 だけ。
 
+## Playground で分割読み出しを試す
+
+次の例では、`read_chunk` に対する応答を Yulang の `catch` で用意する。
+`body` は短い CSV のデータ。読み出し開始位置が 0 のときだけ全体を返し、
+それ以降は末尾を伝える。小さな表で、学習時の分割幅 2 と得点計算時の分割幅 3 を試せる。
+
+```yulang
+use std::bioc::files::*
+use std::bioc::file_pca::*
+
+my body = "level,change\n9,0\n11,0\n10,-2\n10,2\n"
+my total = (std::text::str::to_bytes body).len
+my provide (x: [_] _) = catch x:
+    std::io::file::file::read_chunk (path,start,size), k ->
+        if total > size: builtin::abort "sample exceeds one chunk"
+        if start == 0: provide: k (result::ok (body,total))
+        else: provide: k (result::ok ("",start))
+    v -> v
+
+my input = csv_matrix(std::text::path::of_bytes: std::text::str::to_bytes "readings.csv")
+my fit = provide: fit_file_pca(rank=just 1,block_size=2,input)
+say: (fit.names,fit.variance)
+my count a i rows = a+[(i,builtin::length rows)]
+my scores = provide: fit.fold_score_blocks 3 [] count input
+say: (scores.names,scores.state)
+```
+
+```text
+([level, change], [80.0])
+([PC1], [(0, 3), (3, 1)])
+```
+
+最後の行の組はそれぞれブロックの先頭位置と観測数。入力が 1 回の読み出し要求に収まる
+この例に限り、端末のファイルを開かずに CLI と Playground の両方で実行できる。
+大きなファイルや数値行の一時保存を使う例は CLI で実行する。
+
 ## 読み出し
 
 `std::bioc::files` の `csv_matrix` と `tsv_matrix` は
@@ -49,6 +85,11 @@ say: (fit.variance,result.names,result.state)
 - 区切り、二重引用符、引用符内の改行は `std::stats::table` の規則に従う。
   UTF-8 の先頭の BOM は読み飛ばす。選んだ値はすべて有限の数値が必要。
   空欄、`NA` などの非数値や列数の違う行はエラー。
+
+初期値は数値、空リスト `[]`、組などを使える。現行の CLI で `opt` を
+累積値にすると、型を明記しても `Unsupported(MlArgument)` になる場合がある。
+値が一度でも現れたかを集計する場合には、`(false,0.0)` のように
+真偽値と数値を組にできる。[再現例と範囲](../../notes/verification/2026-12-23-streaming-bioc.md#初期値の型を決める位置)
 
 ## 分解と予測
 
