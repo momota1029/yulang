@@ -1,12 +1,14 @@
-// Two passes over tall files fit the right singular directions without
-// storing observation scores. Read scores separately, in bounded blocks.
+// Two passes, with a square factor on the smaller axis. Tall files
+// stream by row. Wide files retain one array of rows for the transpose.
 use std::bioc::{*, positions, paired_map}
 use std::bioc::files::{*, fold_named_blocks}
 use std::bioc::scaled::{*, rms_rows}
 use std::bioc::delayed::*
-use std::bioc::singular::{*, checked_rank, zero_triangle, array_rows, project_columns, direction, reduced_axes}
+use std::bioc::singular::{*, checked_rank, zero_triangle, array_rows,
+    project_columns, direction, reduced_axes, recover_axes}
 use std::stats::*
 use std::stats::numeric::*
+use std::stats::matrix::{*, inner}
 use std::stats::multivariate::{*, jacobi_spectrum}
 
 pub struct file_pca_model {
@@ -37,10 +39,18 @@ pub fit_file_pca({center=true,scale=false,rank=nil,block_size=64}, file) =
     my orient v =
         my sign = direction v
         v.map: \x -> x*sign
+    // On a wide table the small axes are sample directions. Recover
+    // loadings from the normalized feature rows (BiocFiles.dual_scores).
+    my loadings =
+        if builtin::length data.features == 0: axes.small.map orient
+        else:
+            my project row = axes.small.map: \v -> inner row v
+            my projections = data.features.map project
+            (recover_axes true (builtin::length projections) axes projections).right
     my divisor = root(1.0*(data.n-1))
     my sd = axes.lengths.map: \s -> data.peak*(s/divisor)
     check_values sd
-    file_pca_model {rows:data.n,names:data.names,rotation:array_rows (axes.small.map orient),
+    file_pca_model {rows:data.n,names:data.names,rotation:array_rows loadings,
                     sdev:[..sd],variance:[..axes.percent],transform:data.transform}
 
 pub predict_file_pca(model:file_pca_model, source) =
@@ -90,6 +100,30 @@ my reduce_file pca centered scaled limit (size:int) file =
     if pca and info.n < 2: builtin::abort "bioc: PCA requires at least two samples"
     my k = checked_rank limit size info.n info.p
     if scaled and info.n < 2: builtin::abort "bioc: insufficient observations"
+    my prepared =
+        if info.n < info.p: wide_columns info centered file
+        else: tall_columns info centered size file
+    finish_file info k scaled size pca prepared
+
+// BiocFiles.wide_column. The first pass has established n < p. Buffer
+// only the n rows in the second pass, in the same order as at training.
+// Work in units of each column's largest difference before centering.
+my wide_columns info centered file =
+    my empty:array (list float) = []
+    my table = fold_named_blocks info.names info.n empty (\_ _ rows -> rows) file
+    if not (table.rows == info.n): builtin::abort "bioc: file row count changed"
+    my column j =
+        my u = info.units[j]
+        my a = info.origins[j]
+        my xs = table.state.map: \row -> ratio (row[j]-a) u
+        if not centered: (xs,0.0)
+        else:
+            my m = mean xs
+            (xs.map(\x -> x-m),u*m)
+    my cols = (positions info.p).map column
+    (cols.map(\(xs,d) -> xs),cols.map(\(xs,d) -> d))
+
+my tall_columns info centered size file =
     my skip = if centered: 1 else: 0
     my ids = positions info.p
     my convert row =
@@ -99,17 +133,28 @@ my reduce_file pca centered scaled limit (size:int) file =
     my initial = zero_triangle (info.p+skip)
     my reduced = fold_named_blocks info.names size initial step file
     if not (reduced.rows == info.n): builtin::abort "bioc: file row count changed"
-    finish_file info k skip centered scaled reduced.state
-
-// BiocFiles.intercept_mean and remove_intercept. Removing the first
-// row and column leaves exactly the cross-products of centered data.
-my finish_file info k skip centered scaled (r:list (list float)) =
-    my n = info.n
-    my ids = positions info.p
+    // BiocFiles.intercept_mean and remove_intercept. Drop the row
+    // and column of the intercept only after the last block.
+    my r = reduced.state
     my column j = ids.map: \i -> r[skip+i][skip+j]
     my raw = ids.map column
     my offset j = if centered: info.units[j]*(r[0][j+1]/r[0][0]) else: 0.0
-    my offsets = ids.map offset
+    (raw,ids.map offset)
+
+// Reduce feature rows by reference, without copying each numeric row
+// just to assemble a block. The final block can be shorter than size.
+my wide_factor n size (features:array (list float)) =
+    my p = builtin::length features
+    my blocks = builtin::int_div(p+size-1,size)
+    my step r b =
+        my first = size*b
+        my stop = if first+size < p: first+size else: p
+        qr_update r ((first..<stop).map: \j -> features[j])
+    transpose: (0..<blocks).fold (zero_triangle n) step
+
+my finish_file info k scaled size pca (raw,offsets) =
+    my n = info.n
+    my ids = positions info.p
     my scale j =
         if not scaled: 1.0
         else:
@@ -125,4 +170,11 @@ my finish_file info k skip centered scaled (r:list (list float)) =
         my d = if scaled: scales[j] else: peak
         my factor = ratio info.units[j] d
         raw[j].map: \x -> x*factor
-    {n:n,names:info.names,k:k,transform:transform,peak:peak,columns:ids.map normalized}
+    my values = ids.map normalized
+    my empty:array (list float) = []
+    my (columns,features) =
+        if n < info.p:
+            my rows = [..values]
+            (wide_factor n size rows,if pca: rows else: empty)
+        else: (values,empty)
+    {n:n,names:info.names,k:k,transform:transform,peak:peak,columns:columns,features:features}

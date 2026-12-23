@@ -58,6 +58,13 @@ def shape_cases():
             elif scale:
                 x *= 10.0**rng.integers(-230, 230, p)
             yield Case(f"shape_{n}x{p}_{j}", x, block, center, scale, rank)
+    # A short file with many columns should reduce on the sample side.
+    # The last feature block is partial, and scales span both extremes.
+    x = rng.integers(-30, 31, size=(9, 129)).astype(float)
+    i, j = np.indices(x.shape)
+    x[(i + 2*j) % 7 == 0] = 0
+    x = np.ldexp(x, np.linspace(-920, 920, 129, dtype=int))
+    yield Case("wide_columns", x, 17, center=True, scale=True, rank=3)
 
 
 def write_inputs(directory, x, new):

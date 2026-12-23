@@ -260,6 +260,93 @@ say: (file_singular_values(center=true,scale=true,f))[0]"#;
 }
 
 #[test]
+fn wide_file_pca_recovers_loadings_and_projects_reordered_columns() {
+    let body = r#"use std::bioc::file_pca::*
+my f = csv_matrix(path 0)
+my p = fit_file_pca(rank=just 1,block_size=4,f)
+my z = p.fold_score_blocks 2 [] (\a i rows -> a+rows) (csv_matrix(path 1))
+say p.sdev[0]
+say p.variance[0]
+say p.rotation[0][0]
+say p.rotation[16][0]
+say z.state[0][0]
+for d in file_singular_values(center=true,block_size=1,f): say d"#;
+    with_file(format!("{FILES}{body}"), |image| {
+        // Each centered observation is a multiple of (1, 2, ..., 17).
+        // Keep the two-unit steps visible at the large common origin.
+        let table = |steps: &[i64], reverse: bool| {
+            let mut ids = (1..=17).collect::<Vec<i64>>();
+            if reverse {
+                ids.reverse();
+            }
+            let mut lines = vec![
+                ids.iter()
+                    .map(|j| format!("x{j}"))
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ];
+            for step in steps {
+                let row = ids
+                    .iter()
+                    .map(|j| (10_000_000_000_000_000 + 2 * step * j).to_string());
+                lines.push(row.collect::<Vec<_>>().join(","));
+            }
+            lines.join("\n")
+        };
+        let train = table(&[-1, 0, 1], false);
+        let held = table(&[2], true);
+        let out = run_files(image, &[train.as_bytes(), held.as_bytes()]).unwrap();
+        let norm = 1785.0_f64.sqrt();
+        check_numbers(
+            &out,
+            &[
+                2.0 * norm,
+                100.0,
+                1.0 / norm,
+                17.0 / norm,
+                4.0 * norm,
+                2.0 * norm * 2.0_f64.sqrt(),
+                0.0,
+                0.0,
+            ],
+        );
+    });
+}
+
+#[test]
+fn wide_file_scale_handles_extreme_units_before_the_transpose() {
+    let body = r#"use std::bioc::file_pca::*
+my f = csv_matrix(path 0)
+my p = fit_file_pca(scale=true,rank=just 1,block_size=2,f)
+say p.sdev[0]
+say p.variance[0]
+my z = p.fold_score_blocks 3 [] (\a i rows -> a+rows) f
+for row in z.state: say row[0]
+say: (file_singular_values(center=true,scale=true,f))[0]"#;
+    with_file(format!("{FILES}{body}"), |image| {
+        for unit in ["1.4e308", "1.4e-300"] {
+            let high = [unit; 9].join(",");
+            let low = vec![format!("-{unit}"); 9].join(",");
+            let data = format!("a,b,c,d,e,f,g,h,i\n{high}\n{low}\n{low}\n{low}");
+            let out = run_files(image, &[data.as_bytes()]).unwrap();
+            check_numbers(&out, &[3.0, 100.0, 4.5, -1.5, -1.5, -1.5, 27.0_f64.sqrt()]);
+        }
+    });
+}
+
+#[test]
+fn wide_file_spectrum_allows_a_single_row_and_no_variation() {
+    let body = r#"use std::bioc::file_pca::*
+my f = csv_matrix(path 0)
+say: (file_singular_values(block_size=1000,f))[0]
+say: (file_singular_values(center=true,f))[0]"#;
+    with_file(format!("{FILES}{body}"), |image| {
+        let out = run_files(image, &[b"a,b,c\n3,4,0"]).unwrap();
+        check_numbers(&out, &[5.0, 0.0]);
+    });
+}
+
+#[test]
 fn file_decompositions_validate_shapes_and_distinguish_zero_rank_from_no_variation() {
     let body = r#"use std::bioc::file_pca::*
 my f = csv_matrix(path 0)
@@ -270,6 +357,7 @@ say f.fit_file_pca.sdev"#;
             ("x,y\n", "empty decomposition input"),
             ("x\n1", "at least two samples"),
             ("x\n3\n3\n3", "no variation"),
+            ("x,y,z\n1,2,3\n1,2,3", "no variation"),
             (",v\na,2\nb,3", "empty column name"),
         ] {
             let err = run_files(image, &[input.as_bytes()]);
@@ -286,6 +374,7 @@ say: (fit_file_pca(rank=just 2,scale=true,f)).sdev"#;
         for (input, msg) in [
             ("x\n1\n2", "invalid decomposition rank"),
             ("x,y\n1,2\n3,2", "cannot scale a constant"),
+            ("x,y,z\n1,2,3\n3,2,5", "cannot scale a constant"),
         ] {
             let err = run_files(image, &[input.as_bytes()]);
             assert!(
