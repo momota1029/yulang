@@ -4,9 +4,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, ensure};
 use tempfile::{NamedTempFile, TempPath};
 
+mod coverage;
 pub mod labels;
 pub mod numbers;
 mod scales;
+mod table;
+pub use table::{Block, Table};
 
 /// Own the temporary name until all handles have been closed. Dropping
 /// the object abandons the file, including when a later operation fails.
