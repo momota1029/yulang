@@ -108,6 +108,16 @@ impl Phase {
                         integer(f, fail, op, val(x)?, val(y)?)?
                     }
                 }
+                // On x86-64, Cranelift lowers scalar float selects to
+                // a branch. Select the bits with an integer conditional
+                // move instead. Both arms are already available here.
+                #[cfg(target_arch = "x86_64")]
+                Expr::Choose(c, x, y) if node.kind == Kind::Real => {
+                    let x = f.ins().bitcast(I64, MemFlagsData::new(), val(x)?);
+                    let y = f.ins().bitcast(I64, MemFlagsData::new(), val(y)?);
+                    let bits = f.ins().select(val(c)?, x, y);
+                    f.ins().bitcast(F64, MemFlagsData::new(), bits)
+                }
                 Expr::Choose(c, x, y) => f.ins().select(val(c)?, val(x)?, val(y)?),
                 Expr::Not(x) => f.ins().bxor_imm_u(val(x)?, 1),
                 Expr::Float(x) => {
