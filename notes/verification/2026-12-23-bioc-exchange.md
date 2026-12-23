@@ -34,3 +34,13 @@ HDF5 の矩形を読む場合、指定する区間は表示する行列の座標
 `#print axioms` によると `transpose_rectangle` は公理なし、`buffer_order`、`block_rectangle`、
 `offset_at` は `propext`、`pending_bound`、`column_order`、`block_bounds` は
 `propext` と `Quot.sound`、`scan_offsets` はさらに `Classical.choice` に依存する。
+
+## 10 進表記の符号
+
+[統計表の数値変換](../../lib/std/stats/table.yu)では、先に係数を整数として符号付きにすると
+`-0.0`、`-.0e-18`、`-0e+18` の符号が失われた。符号、非負の係数、指数、倍率を
+分けて返し、浮動小数点では換算後に符号を与える。整数列では従来どおり整数の符号と
+割り切れるかどうかを先に扱う。いずれも既存の数値計算と分岐のみ。
+[浮動小数点の等値](../../spec/03b-patterns.md)では二つのゼロを区別できないため、
+文字列での出力と外部のビット列で検査する。疎行列では従来どおり両方のゼロを省く。
+バイナリ表現と 10 進表記の対応は Lean の主張に含めない。

@@ -169,31 +169,35 @@ my decimal_parts(s: str, name: str, index: int) =
         nil -> bad()
         just k -> k
     if power > 1024 or power < -1024: bad()
-    my signed = body.starts_with "+" or body.starts_with "-"
+    my negative = body.starts_with "-"
+    my signed = negative or body.starts_with "+"
     my digits = if signed: std::text::str::index_range_raw body 1 body.len else: body
     my (whole,fraction) = case digits.split_once ".":
         nil -> (digits,"")
         just pair -> pair
     my combined = whole+fraction
     if combined.starts_with "+" or combined.starts_with "-": bad()
-    my coefficient = case combined.to_int:
+    my significand = case combined.to_int:
         nil -> bad()
-        just m -> if body.starts_with "-": -m else: m
+        just m -> m
     my e = power-fraction.len
     my count = if e < 0: -e else: e
     my scale = (0..<count).fold 1 (\a _ -> a*10)
-    (coefficient,e,scale)
+    (negative,significand,e,scale)
 
+// Keep the sign separate until the conversion to binary64. Negating an
+// integer significand would collapse both zero spellings to the same 0.
 our parse_number s name index =
-    my (coefficient,e,scale) = decimal_parts s name index
-    my value: float = if e < 0: coefficient/scale else: coefficient*scale
+    my (negative,significand,e,scale) = decimal_parts s name index
+    my value: float = if e < 0: significand/scale else: significand*scale
     if not finite value: builtin::abort "stats: invalid number in %{name} at row %{index+1}"
-    value
+    if negative: -value else: value
 
 // Test divisibility on the original integer ratio, before binary64
 // rounding could hide a fractional count or change a large identifier.
 my parse_integer s name index =
-    my (coefficient,e,scale) = decimal_parts s name index
+    my (negative,significand,e,scale) = decimal_parts s name index
+    my coefficient = if negative: -significand else: significand
     if e < 0:
         if not (builtin::int_mod(coefficient,scale) == 0):
             builtin::abort "stats: noninteger value in %{name} at row %{index+1}"
