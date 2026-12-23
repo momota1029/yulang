@@ -203,6 +203,7 @@ impl Driver<'_> {
             Data::Sequence(i) => self.general_empty(*i),
             Data::Columns(xs) => xs.iter().all(|&i| self.general_empty(i)),
             Data::Tuple(items) => items.iter().any(|v| self.unpinned_seed(v)),
+            Data::Record(_, fields) => fields.values().any(|v| self.unpinned_seed(v)),
             _ => false,
         }
     }
@@ -221,6 +222,16 @@ impl Driver<'_> {
             (Data::Tuple(values), RowShape::Tuple(fields)) if values.len() == fields.len() => {
                 for (item, field) in Rc::make_mut(values).iter_mut().zip(fields.iter()) {
                     self.plan_seed(item, field);
+                }
+            }
+            (Data::Record(name, values), RowShape::Record(owner, fields))
+                if name == owner && values.len() == fields.len() =>
+            {
+                let values = Rc::make_mut(values);
+                for (key, field) in fields.iter() {
+                    if let Some(value) = values.get_mut(key) {
+                        self.plan_seed(value, field);
+                    }
                 }
             }
             _ => (),
@@ -248,6 +259,11 @@ fn open_accumulator(v: &mut Data) {
         Data::Scalar(_, e) => *v = Data::Inferred(e.clone(), None),
         Data::Tuple(items) => {
             for item in Rc::make_mut(items) {
+                open_accumulator(item);
+            }
+        }
+        Data::Record(None, fields) => {
+            for item in Rc::make_mut(fields).values_mut() {
                 open_accumulator(item);
             }
         }
@@ -295,6 +311,25 @@ visit [1,2,1]"#
             );
             assert_eq!(writes(&code), 2, "{src}");
         }
+    }
+
+    #[test]
+    fn a_closed_anonymous_row_plans_one_body_for_empty_and_nonempty_inputs() {
+        let src = r#"my visit (xs:list int) =
+    xs.map: \i ->
+        say i
+        {v:[i],ok:true}
+visit []
+visit [3,4]"#;
+        let code = Prelude::standard()
+            .unwrap()
+            .compile_script(src.into())
+            .unwrap();
+        let mut out = Vec::new();
+        let result = code.run(&mut out, 128).unwrap();
+        assert_eq!(out, b"3\n4\n");
+        assert_eq!(result, ["[]", "[{ok: true, v: [3]}, {ok: true, v: [4]}]"]);
+        assert_eq!(writes(&code), 2);
     }
 
     #[test]

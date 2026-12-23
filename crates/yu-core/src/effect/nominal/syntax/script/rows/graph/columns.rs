@@ -11,6 +11,7 @@ pub(in super::super::super) enum ColumnPlan {
     Source(Origin),
     List(Rc<ColumnPlan>),
     Tuple(Rc<[ColumnPlan]>),
+    Record(Rc<[(String, ColumnPlan)]>),
 }
 
 // Only this subset can cross standard-library images. A binding name
@@ -68,7 +69,7 @@ impl ColumnPlan {
     }
 
     // A unary site carries a solved result or a projection from its
-    // captures. A two-stage site carries the accumulator List or Tuple
+    // captures. A two-stage site carries the accumulator layout
     // instead, which cannot be used as evidence for a returned value.
     pub fn callback_row(&self, capture: &dyn Fn(&str) -> Option<RowShape>) -> Option<RowShape> {
         match self {
@@ -94,6 +95,13 @@ impl ColumnPlan {
                     .map(|x| x.resolve(item, capture, reply, open))
                     .collect(),
             ),
+            Self::Record(fields) => RowShape::Record(
+                None,
+                fields
+                    .iter()
+                    .map(|(key, x)| (key.clone(), x.resolve(item, capture, reply, open)))
+                    .collect(),
+            ),
             Self::Source(origin) => origin.resolve(item, capture, reply).unwrap_or_else(|| {
                 *open = true;
                 RowShape::Leaf
@@ -108,14 +116,14 @@ impl ColumnPlan {
 
 // Follow the layout of an actual argument without reading a value, even
 // when the collection being indexed is empty. The graph has already
-// distinguished an element projection from a tuple field.
+// distinguished an element projection from a product field.
 #[derive(Clone)]
 pub(in super::super::super) enum Origin {
     Item,
     Binding(String),
     Reply(String),
     Element(Rc<Origin>),
-    Field(Rc<Origin>, usize),
+    Field(Rc<Origin>, product::Field),
 }
 
 impl Origin {
@@ -135,12 +143,14 @@ impl Origin {
                 };
                 Some((*x).clone())
             }
-            Self::Field(parent, i) => {
-                let RowShape::Tuple(fields) = parent.resolve(item, capture, reply)? else {
-                    return None;
-                };
-                fields.get(*i).cloned()
-            }
+            Self::Field(parent, key) => match (key, parent.resolve(item, capture, reply)?) {
+                (product::Field::Index(i), RowShape::Tuple(fields)) => fields.get(*i).cloned(),
+                (product::Field::Name(name), RowShape::Record(None, fields)) => fields
+                    .iter()
+                    .find(|(k, _)| k == name)
+                    .map(|(_, shape)| shape.clone()),
+                _ => None,
+            },
         }
     }
 }
@@ -181,10 +191,15 @@ impl Inputs<'_> {
         }
         if let Some(&element) = g.lists.get(&id) {
             self.add(g, element, Origin::Element(Rc::new(source)), depth + 1);
-        } else if let Some(fields) = g.products.get(&id).filter(|xs| product::tuple(xs)) {
+        } else if let Some(fields) = g.products.get(&id) {
             let parent = Rc::new(source);
-            for (i, &field) in fields.values().enumerate() {
-                self.add(g, field, Origin::Field(parent.clone(), i), depth + 1);
+            for (key, &field) in fields {
+                self.add(
+                    g,
+                    field,
+                    Origin::Field(parent.clone(), key.clone()),
+                    depth + 1,
+                );
             }
         } else if let Some(arrow) = g.ports[id].arrow {
             if let Origin::Binding(name) = source {
@@ -347,7 +362,7 @@ impl Graph {
         {
             if target != Target::Reply
                 && !self.lists.contains_key(&id)
-                && !self.products.get(&id).is_some_and(|xs| product::tuple(xs))
+                && !self.products.contains_key(&id)
             {
                 continue;
             }
@@ -435,6 +450,23 @@ impl Scheme {
                         .collect::<Option<_>>()?;
                     RowShape::Tuple(rows)
                 }
+                Ty::Product(fields, layout)
+                    if !fields.is_empty()
+                        && !layout.open
+                        && layout.optional.is_empty()
+                        && layout.spread.is_none() =>
+                {
+                    let rows = fields
+                        .iter()
+                        .map(|(key, ty)| {
+                            let product::Field::Name(name) = key else {
+                                return None;
+                            };
+                            Some((name.clone(), closed(ty, depth + 1, left)?))
+                        })
+                        .collect::<Option<_>>()?;
+                    RowShape::Record(None, rows)
+                }
                 Ty::Output(vars, b) if vars.is_empty() => scalar_row(*b)?,
                 _ => return None,
             })
@@ -473,7 +505,19 @@ impl Layout<'_, '_> {
         }
         if let Some(fields) = g.products.get(&id) {
             if !product::tuple(fields) {
-                return None;
+                if fields.is_empty() || !g.closed_product(id) {
+                    return None;
+                }
+                let slots = fields
+                    .iter()
+                    .map(|(key, &child)| {
+                        let product::Field::Name(name) = key else {
+                            return None;
+                        };
+                        Some((name.clone(), self.plan(g, child, depth + 1)?))
+                    })
+                    .collect::<Option<_>>()?;
+                return Some(Record(slots));
             }
             let slots = fields
                 .values()

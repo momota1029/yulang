@@ -48,7 +48,18 @@ pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data) -> Option<RowSh
                 .iter()
                 .map(|(k, _)| Some((k.clone(), shape(driver, fields.get(k)?)?)))
                 .collect::<Option<_>>()?;
-            Some(RowShape::Record(owner.clone(), columns))
+            Some(RowShape::Record(Some(owner.clone()), columns))
+        }
+        Data::Record(None, fields) if !fields.is_empty() => {
+            // The written order is not part of a structural type. A
+            // partial field (Optional) has no column of ordinary values.
+            let mut keys: Vec<_> = fields.keys().collect();
+            keys.sort_unstable();
+            let columns = keys
+                .into_iter()
+                .map(|k| Some((k.clone(), shape(driver, &fields[k])?)))
+                .collect::<Option<_>>()?;
+            Some(RowShape::Record(None, columns))
         }
         _ => None,
     }
@@ -67,7 +78,9 @@ fn visit(tree: &RowShape, value: &Data, f: &mut impl FnMut(Data)) -> Option<()> 
                 visit(field, item, f)?;
             }
         }
-        (RowShape::Record(owner, fields), Data::Record(Some(name), items)) if name == owner => {
+        (RowShape::Record(owner, fields), Data::Record(name, items))
+            if name == owner && items.len() == fields.len() =>
+        {
             for (key, field) in fields.iter() {
                 visit(field, items.get(key)?, f)?;
             }
@@ -229,7 +242,7 @@ impl Columns {
                         .collect(),
                 ),
                 RowShape::Record(name, fields) => Data::Record(
-                    Some(name.clone()),
+                    name.clone(),
                     Rc::new(
                         fields
                             .iter()
@@ -463,6 +476,19 @@ fn annotation(
             .collect::<Check<_>>()?;
         return Ok(RowShape::Tuple(items));
     }
+    if let Ok(record) = one(ty, K::NamedRecordType) {
+        return anonymous_shape(d, &record, fields, seen);
+    }
+    if let Some(record) = d.types_at(ty).aliases.record(ty, false) {
+        let name = identifier(ty)?;
+        if seen.contains(&name) {
+            return Err(unsupported(ty));
+        }
+        seen.push(name);
+        let result = anonymous_shape(d, &record, fields, seen);
+        seen.pop();
+        return result;
+    }
     let label = identifier(ty)?;
     if label == "list" || label == "array" {
         fields.push(None);
@@ -487,6 +513,51 @@ fn annotation(
     Ok(RowShape::Leaf)
 }
 
+// Compute the complete key order before collecting the scalar leaves.
+// NestedColumns.field_at then uses the same position on every row.
+fn anonymous_shape(
+    d: &Driver<'_>,
+    record: &Node,
+    fields: &mut Leaves<'_>,
+    seen: &mut Vec<String>,
+) -> Check<RowShape> {
+    let mut by_name = std::collections::BTreeMap::new();
+    let mut parts = record.children().collect::<Vec<_>>();
+    if parts
+        .pop()
+        .is_none_or(|n| n.kind() != K::NamedRecordTypeClose)
+    {
+        return Err(unsupported(record));
+    }
+    for field in parts {
+        if field.kind() != K::TypeRecordField
+            || !tokens(&field)
+                .map(|t| t.kind())
+                .eq([K::Identifier, K::Colon])
+        {
+            return Err(unsupported(&field));
+        }
+        let (name, optional) = product::field_name(&field)?;
+        if optional {
+            return Err(unsupported(&field));
+        }
+        if by_name
+            .insert(name.clone(), one(&field, K::TypeExpression)?)
+            .is_some()
+        {
+            return Err(error(&field, Cause::Duplicate(name)));
+        }
+    }
+    if by_name.is_empty() {
+        return Err(unsupported(record));
+    }
+    let items = by_name
+        .into_iter()
+        .map(|(key, ty)| Ok((key, annotation(d, &ty, fields, seen)?)))
+        .collect::<Check<_>>()?;
+    Ok(RowShape::Record(None, items))
+}
+
 fn record_shape(
     d: &Driver<'_>,
     ty: &Node,
@@ -508,5 +579,5 @@ fn record_shape(
         })
         .collect::<Check<_>>()?;
     seen.pop();
-    Ok(RowShape::Record(name, items))
+    Ok(RowShape::Record(Some(name), items))
 }

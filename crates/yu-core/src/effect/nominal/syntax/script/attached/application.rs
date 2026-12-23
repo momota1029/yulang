@@ -41,7 +41,7 @@ impl Driver<'_> {
                 .fixed_list(*i)
                 .or_else(|| self.list_tags.get(i).copied())
                 .map(Upper::Scalar),
-            Data::Columns(cols) if let lists::RowShape::Record(name, _) = &cols.shape => {
+            Data::Columns(cols) if let lists::RowShape::Record(Some(name), _) = &cols.shape => {
                 Some(Upper::Nominal(self.attached.layouts.get(name)?.id))
             }
             _ => None,

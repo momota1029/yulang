@@ -37,7 +37,8 @@ pub(crate) struct Instruction {
     pub op: Op,
 }
 
-/// Each leaf has its own sequence in declaration order. A nested list
+/// Each leaf has its own sequence, in declaration order for named
+/// records and key order for anonymous records. A nested list
 /// contributes one length column followed by its child columns. Equal
 /// widths do not imply equal element types or product shapes.
 #[derive(Clone, PartialEq, Eq)]
@@ -47,7 +48,7 @@ pub(crate) enum RowShape {
     // even when a product has no scalar leaves.
     Unit,
     Tuple(Rc<[RowShape]>),
-    Record(String, Rc<[(String, RowShape)]>),
+    Record(Option<String>, Rc<[(String, RowShape)]>),
     // One length per outer row followed by concatenated child columns.
     List(Rc<RowShape>),
 }
@@ -102,17 +103,23 @@ impl RowShape {
                 Some(())
             }
             Self::Record(owner, fields) => {
-                write!(out, "{} {{ ", owner.rsplit("::").next()?).ok()?;
+                if let Some(owner) = owner {
+                    write!(out, "{} {{ ", owner.rsplit("::").next()?).ok()?;
+                } else {
+                    out.push('{');
+                }
                 for (i, (key, x)) in fields.iter().enumerate() {
                     if i > 0 {
                         out.push_str(", ");
                     }
                     write!(out, "{key}: ").ok()?;
                     let (field, rest) = row.split_at_mut_checked(x.width())?;
-                    x.show(out, field, debug)?;
+                    // Anonymous fields use the quoted argument form,
+                    // even when the surrounding list uses Display.
+                    x.show(out, field, debug || owner.is_none())?;
                     row = rest;
                 }
-                out.push_str(" }");
+                out.push_str(if owner.is_some() { " }" } else { "}" });
                 Some(())
             }
             Self::Tuple(xs) => {

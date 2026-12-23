@@ -61,6 +61,109 @@ five[2][0][0]"#;
 }
 
 #[test]
+fn anonymous_rows_use_keys_at_every_depth_in_lists_and_arrays() {
+    let src = r#"my row = {values:[1.0],present:[true]}
+my out = [row,{present:[],values:[]}]
+(out[0].values,out[0].present[0],out[1].values)
+my rows:array {values:list (list int),meta:{ok:bool,name:str}} =
+    [{meta:{name:"z",ok:true},values:[[],[1,3]]},{values:[],meta:{ok:false,name:"x"}}]
+my take (xs:list {meta:{name:str,ok:bool},values:list (list int)}) i = xs[i]
+((take rows 0).meta.name,rows[0].values[1],(take rows 1).meta.ok)
+my single = [{v:[1],},{v:[2],}]
+single[1].v"#;
+    assert_eq!(
+        run(src),
+        ["([1.0], true, [])", r#"("z", [1, 3], false)"#, "[2]"]
+    );
+}
+
+#[test]
+fn anonymous_row_updates_preserve_aliases_and_quote_nested_strings() {
+    let src = r#"type observation = {values:list int,id:str}
+my empty:array observation = []
+my $a:array observation = [{id:"q",values:[5,6]},{values:[4],id:"x"}]
+my old = $a
+&a[0] = {values:[7],id:"r"}
+say: (empty,$a[0],$a[1].values,old[0].values)
+say: [{z:"x",v:["abc"]},{v:[],z:"y"}]
+say: [{a:1,b:2},{a:3,}]"#;
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 64).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        r#"([], {id: "r", values: [7]}, [4], [5, 6])
+[{v: ["abc"], z: "x"}, {v: [], z: "y"}]
+[{a: 1, b: 2}, {a: 3}]
+"#
+    );
+}
+
+#[test]
+fn anonymous_rows_in_maps_and_accumulators_do_not_replay_steps() {
+    for (src, expected) in [
+        (
+            r#"my collect xs =
+    xs.map: \x ->
+        say x
+        {name:"label",key:x,inner:{xs:[x],}}
+say: collect []
+my ans = collect [1,2]
+say: ans[1].inner.xs[0]
+say: ans[0]"#,
+            "[]\n1\n2\n2\n{inner: {xs: [1]}, key: 1, name: \"label\"}\n",
+        ),
+        (
+            r#"my step acc n =
+    say n
+    {data:acc.data+[{id:n,values:[n]}],total:acc.total+n}
+my collect xs = xs.fold {data:[],total:0} step
+say: collect []
+my a = collect [2,3]
+say: (a.data[1].values,a.total)"#,
+            "{data: [], total: 0}\n2\n3\n([3], 5)\n",
+        ),
+        (
+            r#"my accum ys =
+    my step s x =
+        say x
+        {id:x.i, rows:s.rows+[x.v]}
+    ys.fold {id:0,rows:[]} step
+my a = accum [{v:[1],i:1},{v:[2,3],i:2}]
+say: a.rows[1]"#,
+            "{i: 1, v: [1]}\n{i: 2, v: [2, 3]}\n[2, 3]\n",
+        ),
+    ] {
+        let mut out = Vec::new();
+        compile(src).run(&mut out, 128).unwrap();
+        assert_eq!(out, expected.as_bytes(), "{src}");
+    }
+}
+
+#[test]
+fn anonymous_columns_keep_field_names_scalar_types_and_nominal_boundaries() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        r#"my a:list {x:int,y:str} = [{x:"str",y:3}]"#,
+        r#"my a:list {x:int,y:str} = [{z:"str",x:3}]"#,
+        "my a = [{x:1,},{x:2,}]\na[0].missing",
+        "my $a = [{x:1,y:[2]}]\n&a[0] = {x:4,z:[5]}",
+        "struct row {x:int,y:list int}\nmy a:list row = [{x:4,y:[5]}]",
+        "struct row {x:int,y:list int}\nmy a:list {x:int,y:list int} = [row {x:4,y:[5]}]",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+    for src in ["[{v:[1],}][1].v", "[{v:[1],}][0].v[1]"] {
+        assert!(
+            matches!(
+                compile(src).run(&mut Vec::new(), 64),
+                Err(RunError::Abort(_))
+            ),
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn annotations_and_siblings_complete_unpinned_empty_leaves_only() {
     let src = r#"my xs:list (list (list int)) = [[],[]]
 my ys:array (array (array float)) = [[]]

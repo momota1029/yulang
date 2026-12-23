@@ -11,6 +11,15 @@ namespace Yulang.NestedColumns
 
 variable {α : Type}
 
+-- Indexing the column for a key selects exactly that field of the
+-- original row. The key order can be chosen independently of the
+-- order of evaluation of the fields. Out-of-range indices stay absent.
+theorem field_at {Key : Type} (keys : List Key) (rows : List (Key → α)) (i j : Nat) :
+    ((keys.map (fun k => rows.map (fun row => row k)))[j]?).bind (fun col => col[i]?) =
+      rows[i]?.bind (fun row => keys[j]?.map row) := by
+  simp only [List.getElem?_map]
+  cases keys[j]? <;> cases hr : rows[i]? <;> simp [List.getElem?_map, hr]
+
 def window (start count : Nat) (xs : List α) : List α :=
   (xs.drop start).take count
 
