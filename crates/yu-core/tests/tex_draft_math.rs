@@ -813,6 +813,46 @@ $\N\to\R$ and $x\xmapsto[i]{{n}}y$."
 }
 
 #[test]
+fn slide_links_share_the_label_even_with_an_intervening_pause() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::slides::*
+use std::mark::print::*
+write_beamer manuscript::get()
+
+...
+
+\slide[Start]{
+
+\slide_link("destination")[Proof]
+
+\pause()
+
+Details.
+
+}
+
+\slide[Result]{
+
+\slide_label("destination")
+
+Done.
+
+}
+"#;
+    let latex = render_latex(yu);
+    let (key, tail) = latex
+        .split_once(r"\hyperref[")
+        .unwrap_or_else(|| panic!("{latex}"))
+        .1
+        .split_once(']')
+        .unwrap();
+    assert!(tail.contains(&format!(r"\label{{{key}}}")), "{latex}");
+    assert!(tail.contains("Proof"), "{latex}");
+}
+
+#[test]
 fn word_ties_are_distinct_from_fixed_spaces_and_literal_tildes() {
     let yu = r#"use std::mark::format::*
 use std::mark::typeset::*

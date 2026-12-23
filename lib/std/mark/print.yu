@@ -82,6 +82,9 @@ my hyperlink(family:str,address:str,body:phrase) =
 pub link(address:str,d: _ -> [typography] phrase) = hyperlink "web-url" address (in_text d)
 pub url(address:str) = hyperlink "web-url" address (literal address)
 pub jump(key:str,d: _ -> [typography] phrase) = hyperlink "text-link" ("point-"+key) (in_text d)
+// A slide_label already has a name in the document's reference table.
+// It points to the first physical page even if earlier slides have pauses.
+pub slide_link(key:str,d: _ -> [typography] phrase) = hyperlink "text-link" key (in_text d)
 // A figure in the text follows the current column. The natural aspect
 // ratio comes from the sibling file, including after an image is replaced.
 pub graphic({width=100.0, points=0.0, height=0.0}, name: str) =
