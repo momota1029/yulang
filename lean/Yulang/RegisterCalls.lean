@@ -573,6 +573,21 @@ theorem certified_prefix (input : Nat → α) (next : β → α → β)
       ih (fun i h => step i (Nat.lt_succ_of_lt h))]
     exact step n (Nat.lt_succ_self n)
 
+-- A checked transition stays inside an enclosure for every prefix.
+-- If the actual last row forces one value throughout that enclosure,
+-- every execution starting inside it finishes with that value.
+theorem final_invariant (step : β → α → Option β) (P : β → Prop)
+    (init final : β) (front : List α) (last : α) (initial : P init)
+    (closed : ∀ x ∈ front, ∀ s, P s → ∃ t, step s x = some t ∧ P t)
+    (finish : ∀ s, P s → step s last = some final) :
+    (front ++ [last]).foldlM step init = some final := by
+  induction front generalizing init with
+  | nil => simp [finish init initial]
+  | cons x xs ih =>
+    obtain ⟨t, eq, ht⟩ := closed x (by simp) init initial
+    simp only [List.cons_append, List.foldlM_cons, eq]
+    exact ih t ht (fun y h => closed y (List.mem_cons_of_mem x h))
+
 -- Work in integer multiples of one binary unit. Rotate the lane
 -- that receives the next contribution. No monotonicity of the input
 -- is needed. Exact representation of each partial sum is separate.
