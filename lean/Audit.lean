@@ -1832,6 +1832,10 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.bounded_loop
 #print axioms Yulang.RegisterCalls.carry_fields
 #print axioms Yulang.RegisterCalls.ordered_scans
+#print axioms Yulang.RoundedScans.unique
+#print axioms Yulang.RoundedScans.translate
+#print axioms Yulang.RoundedScans.block
+#print axioms Yulang.RoundedScans.lanes
 #print axioms Yulang.RegisterCalls.certified_prefix
 #print axioms Yulang.RegisterCalls.invariant_segment
 #print axioms Yulang.RegisterCalls.final_invariant

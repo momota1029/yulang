@@ -6,6 +6,7 @@ Navigation aid. Each document is authoritative only for its own text and scope; 
 - [ライブラリを含む全宣言の型推論費用](2026-12-22-inference-cost.md) — Draft。初期化と型の発行を保ったまま再検査を減らす条件。
 
 - [直接変換する実行器の呼出規約](2026-12-22-cps-runtime.md) — Draft。選択的 CPS、操作ごとの候補列、再帰、再開時のレジスタ位置を扱う。
+- [丸めを含む順序付き加算](2026-12-24-ordered-addition.md) — Draft。組の更新を一つの走査で実行し、丸めが一致する区間を判定する条件。
 
 - [人間と AI が共同で作り、操作する Yulang アプリ](2026-12-19-yumark-app.md) — Draft。Yumark の画面、effect によるイベント、MCP、fuzukue と Toryo の分担。
 
