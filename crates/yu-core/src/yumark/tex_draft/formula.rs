@@ -303,14 +303,19 @@ impl<'s> Formula<'s, '_> {
         if n == 0 {
             let c = s.chars().next().ok_or("incomplete control symbol")?;
             self.at += c.len_utf8();
-            if matches!(c, '{' | '|' | ',' | '#' | '&' | '_' | '$')
-                && (self.lookup)(&s[..1])?.is_some()
+            if matches!(
+                c,
+                '{' | '|' | ',' | ':' | '>' | ';' | '!' | '#' | '&' | '_' | '$'
+            ) && (self.lookup)(&s[..1])?.is_some()
             {
                 return Err(format!("unsupported macro: \\{c}"));
             }
             match c {
                 '{' | '|' if !single => return self.fence(&self.s[start..self.at], None, depth),
                 ',' => self.emit("thin"),
+                ':' | '>' => self.emit("med"),
+                ';' => self.emit("thick"),
+                '!' => self.emit("negthin"),
                 '#' | '&' | '_' | '$' => self.emit(&format!(r#""{c}""#)),
                 ' ' | '\n' => self.emit("\" \""),
                 '\r' if self.consume("\n") => self.emit("\" \""),

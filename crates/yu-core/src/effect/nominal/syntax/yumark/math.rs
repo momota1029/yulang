@@ -645,8 +645,13 @@ impl Output {
             return Ok(());
         }
         let (tag, value) = match s {
-            "thin" => {
-                self.push("<mspace width='0.166667em'/>");
+            "thin" | "med" | "thick" | "negthin" => {
+                self.push(match s {
+                    "thin" => "<mspace width='0.166667em'/>",
+                    "med" => "<mspace width='0.222222em'/>",
+                    "thick" => "<mspace width='0.277778em'/>",
+                    _ => "<mspace width='-0.166667em'/>",
+                });
                 return Ok(());
             }
             "quad" | "wide" => {

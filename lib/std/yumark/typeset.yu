@@ -1328,7 +1328,13 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
 my add_space(f: metrics, p: frame, units: int) =
     if p.tag == "mtable": builtin::abort "expected matrix row"
     if p.tag == "mtr": builtin::abort "expected matrix cell"
-    my width = std::int::div(units * em_at(f, next_level p) + 3, 6)
+    // Math spaces are expressed in eighteenth-em units (mu). A bare
+    // negative kern must not turn a complete box into a negative width.
+    my em = em_at(f, next_level p)
+    my width = if units < 0:
+        if p.tag == "mrow": maximum(0 - p.a.width, 0 - std::int::div(3 * em + 9, 18))
+        else: 0
+    else: std::int::div(units * em + 9, 18)
     my id = drawing::store "blank"
     my b = box {id:id,width:width,up:0,down:0,slot:(-1)}
     if p.tag == "mrow":
@@ -1429,20 +1435,22 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         if skip or word.len == 0: next
         my parent = $top
         my units = case word:
-            "mspace width='0em'/>" -> 0-1
-            "mspace width='0.166667em'/>" -> 1
-            "mspace width='1em'/>" -> 6
-            "mspace width='2em'/>" -> 12
+            "mspace width='0.166667em'/>" -> 3
+            "mspace width='0.222222em'/>" -> 4
+            "mspace width='0.277778em'/>" -> 5
+            "mspace width='-0.166667em'/>" -> 0-3
+            "mspace width='1em'/>" -> 18
+            "mspace width='2em'/>" -> 36
             _ -> 0
-        if units < 0:
+        if word == "mspace width='0em'/>":
             my id = drawing::store "blank"
             my zero = box {id:id,width:0,up:0,down:0,slot:(-1)}
             &top = push f parent zero "ord"
             next
-        if units > 0 and not (expects_accent parent):
+        if not (units == 0) and not (expects_accent parent):
             // A wide gap belongs to the following part. Leading, trailing
             // and nested spaces stay inside their original box.
-            if units == 12 and can_break(parent, wrap, $parents, $implicit) and i+1 < count and not closes_next(parent.tag, words, i, count):
+            if units == 36 and can_break(parent, wrap, $parents, $implicit) and i+1 < count and not closes_next(parent.tag, words, i, count):
                 &whole = prefix_box $whole $space parent
                 &parts = $parts + break_info height parent "wide" 2000
                 &space = 2000

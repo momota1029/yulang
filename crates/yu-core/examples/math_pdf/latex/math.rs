@@ -36,9 +36,12 @@ pub(super) fn formula(xml: &str) -> Result<String, String> {
 fn space(n: Element<'_>) -> Result<&'static str, String> {
     match (n.attribute("width"), n.attributes().len(), n.has_children()) {
         (Some("0.166667em"), 1, false) => Ok(r"\,"),
+        (Some("0.222222em"), 1, false) => Ok(r"\:"),
+        (Some("0.277778em"), 1, false) => Ok(r"\;"),
+        (Some("-0.166667em"), 1, false) => Ok(r"\!"),
         (Some("1em"), 1, false) => Ok(r"\quad"),
         (Some("2em"), 1, false) => Ok(r"\qquad"),
-        _ => Err("expected an empty <mspace> of width 0.166667em, 1em or 2em".into()),
+        _ => Err("expected a supported empty <mspace>".into()),
     }
 }
 

@@ -648,11 +648,16 @@ fn validate(fragment: &str) -> Result<(), String> {
     // Only nested math tables remain after splitting display alignment rows.
     let mut tables = Vec::<(Option<usize>, usize)>::new();
     for part in fragment.split('<').skip(1) {
-        // The two fixed spaces are empty elements. Consume their complete
+        // The fixed math spaces are empty elements. Consume their complete
         // spelling so no extra attributes or text enter the fragment.
         if matches!(
             part,
-            "mspace width='0.166667em'/>" | "mspace width='1em'/>" | "mspace width='2em'/>"
+            "mspace width='0.166667em'/>"
+                | "mspace width='0.222222em'/>"
+                | "mspace width='0.277778em'/>"
+                | "mspace width='-0.166667em'/>"
+                | "mspace width='1em'/>"
+                | "mspace width='2em'/>"
         ) {
             if matches!(
                 stack.last().copied(),
@@ -740,8 +745,7 @@ fn validate(fragment: &str) -> Result<(), String> {
 
 #[test]
 fn only_fixed_empty_math_spaces_cross_into_html() {
-    let content =
-        "<mrow><mi>x</mi><mspace width='1em'/><mo>↦</mo><mspace width='2em'/><mi>y</mi></mrow>";
+    let content = "<mrow><mi>x</mi><mspace width='1em'/><mo>↦</mo><mspace width='2em'/><mi>y</mi><mspace width='0.222222em'/><mspace width='0.277778em'/><mspace width='-0.166667em'/></mrow>";
     let mut cells = Formulas::default();
     let mut page = String::new();
     cells

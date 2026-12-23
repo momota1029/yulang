@@ -205,8 +205,16 @@ fn thin_space_and_paired_norms_keep_scripts_and_delimiter_sizes() {
         assert!(simple(invalid).is_err(), "{invalid}");
     }
     assert_eq!(
-        simple(r"\!x").unwrap_err(),
-        r"unsupported control symbol: \!"
+        simple(r"x\,a\:b\;c\!d\>e").unwrap(),
+        "x thin a med b thick c negthin d med e"
+    );
+    assert_eq!(
+        simple(r"\thinspace\medspace\thickspace\negthinspace").unwrap(),
+        "thin med thick negthin"
+    );
+    assert_eq!(
+        simple(r"\?x").unwrap_err(),
+        r"unsupported control symbol: \?"
     );
     assert_eq!(simple(r"\|x").unwrap_err(), r"missing delimiter: \|");
     assert_eq!(simple("x^^2").unwrap_err(), "invalid argument: ^");

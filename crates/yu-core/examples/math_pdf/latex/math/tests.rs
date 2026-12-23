@@ -23,6 +23,18 @@ fn fixed_spaces_and_mapsto_use_delimited_tex_commands() {
     let row =
         "<mrow><mi>x</mi><mspace width='1em'/><mo>↦</mo><mspace width='2em'/><mi>y</mi></mrow>";
     assert_eq!(formula(row).unwrap(), r"x \quad \mapsto \qquad y");
+    for (em, control) in [
+        ("0.222222", r"\:"),
+        ("0.277778", r"\;"),
+        ("-0.166667", r"\!"),
+    ] {
+        assert_eq!(
+            formula(&format!("<mspace width='{em}em'/>"))
+                .unwrap()
+                .trim(),
+            control
+        );
+    }
     for bad in [
         "<mspace/>",
         "<mspace width='3em'/>",

@@ -427,6 +427,13 @@ say ('$lr(paren.l c,d bracket.r)$).mathml"#,
 
 #[test]
 fn fixed_spaces_and_left_aligned_stack_keep_their_role_in_sets() {
+    let spaces = output("say ('$x med y thick z negthin a$).mathml");
+    for em in ["0.222222", "0.277778", "-0.166667"] {
+        assert!(
+            spaces.contains(&format!("<mspace width='{em}em'/>")),
+            "{spaces}"
+        );
+    }
     let out = output(
         r#"say ('$lr(brace.l x mid stack(x mapsto x slash 2,; x in RR) brace.r) quad a/b wide y$).mathml"#,
     );
