@@ -80,3 +80,17 @@ python3 -B tools/script-time/pipeline.py "$old" "$new" \
 
 この入力では実行区間の差が 3 組のばらつきより大きい。コンパイル時間の範囲は重なる。
 他の作業と並行して測定した。割り当てたバイト数と各命令の寄与は測定していない。
+
+## 書込みと列への分離
+
+既存の [添字と配列](../../spec/04b-arrays.md)、[代入とループ](../../spec/03c-control.md)
+で実装する。前から `k` 個書き込んだ後の配列は、確定した長さ `k` の接頭辞に
+元の配列の残りを連結したものとみなす。
+[BiocExchange](../../lean/Yulang/BiocExchange.lean) の `fill_prefix` は、書込み先の
+長さを超えない仮定の下で、`List.set` を繰り返した結果がこの形になることを示す。
+各段で全位置を書き換える安定整列では `fill_exact`、座標の重複やゼロを省いて
+使用した分だけ読む場合は `fill_used` を使う。`fields_in_order` は各項の三つの成分を
+独立に集めた結果と、項を順に集めてから成分別に写した結果の一致を扱う。
+`lake build --wfail Yulang.BiocExchange` と `lake env lean --trust=0` で 4 件を確認。
+いずれも `#print axioms` の依存先は `propext`。整列アルゴリズムの比較順、
+配列の実行時の共有・複製、個別の Yulang プログラムとの対応は主張に含めない。

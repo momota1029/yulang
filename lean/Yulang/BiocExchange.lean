@@ -155,4 +155,48 @@ theorem offset_at (before after : List (List A)) (offset : Nat) :
   | cons col rest ih =>
     simp [offsets, ih, Nat.add_assoc]
 
+-- A preallocated destination can be filled by index instead of appending.
+-- Nothing depends on the unused portion of the buffer.
+def put (s : Nat × List A) (x : A) : Nat × List A :=
+  (s.1+1, s.2.set s.1 x)
+
+theorem fill_prefix (prior xs buf : List A) (fits : xs.length ≤ buf.length) :
+    xs.foldl put (prior.length, prior ++ buf) =
+      ((prior ++ xs).length, prior ++ xs ++ buf.drop xs.length) := by
+  induction xs generalizing prior buf with
+  | nil => simp
+  | cons x xs ih =>
+    cases buf with
+    | nil => simp at fits
+    | cons v vs =>
+      rw [List.foldl_cons]
+      simp only [put, List.set_append_right _ _ (Nat.le_refl _), Nat.sub_self, List.set_cons_zero]
+      have h : xs.length ≤ vs.length := by simpa using fits
+      simpa [List.append_assoc, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using
+        ih (prior ++ [x]) vs h
+
+theorem fill_exact (xs buf : List A) (same : xs.length = buf.length) :
+    xs.foldl put (0, buf) = (xs.length, xs) := by
+  simpa [same] using fill_prefix [] xs buf (Nat.le_of_eq same)
+
+theorem fill_used (xs buf : List A) (fits : xs.length ≤ buf.length) :
+    let result := xs.foldl put (0, buf)
+    result.2.take result.1 = xs := by
+  have h := fill_prefix [] xs buf fits
+  simp only [List.length_nil, List.nil_append] at h
+  simp [h]
+
+-- Accumulating intact entries and projecting the fields once preserves
+-- the order of every coordinate, including repeated observations.
+def projectEntry {I J : Type} (s : List I × List J × List A) (e : I × J × A) :=
+  (s.1 ++ [e.1], s.2.1 ++ [e.2.1], s.2.2 ++ [e.2.2])
+
+theorem fields_in_order {I J : Type} (entries : List (I × J × A))
+    (rows : List I) (cols : List J) (xs : List A) :
+    entries.foldl projectEntry (rows, cols, xs) =
+      (rows ++ entries.map (·.1), cols ++ entries.map (·.2.1), xs ++ entries.map (·.2.2)) := by
+  induction entries generalizing rows cols xs with
+  | nil => simp
+  | cons e es ih => simp [projectEntry, ih]
+
 end Yulang.BiocExchange
