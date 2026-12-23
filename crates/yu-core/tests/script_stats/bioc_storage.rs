@@ -276,3 +276,19 @@ say: (tall[0][0] == weighted_variance w xs,tall[0][1] == 2.0*tall[0][0],wide[0][
         "(true, true, 128.0)\n",
     );
 }
+
+#[test]
+fn masked_weighted_summaries_keep_the_original_positions_without_repeated_copies() {
+    check_storage(
+        r#"use std::bioc::missing::*
+my even = (0..<128).map: \k -> 2*k
+my cols = even.map: \_ -> 0
+my w = xs.map: \_ -> 1.0
+my x = m.with_missing even cols
+my gaps = (sparse_matrix n 1 [] [] []).with_missing even cols
+my spread = (x.col_observed_weighted_vars w)[0]
+say: ((x.col_observed_weighted_means w)[0],(x.col_observed_weighted_medians w)[0])
+say: ((gaps.col_observed_weighted_medians w)[0],spread > 0.0)"#,
+        "(129.0, 129.0)\n(0.0, true)\n",
+    );
+}

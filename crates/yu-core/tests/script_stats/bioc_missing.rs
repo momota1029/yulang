@@ -223,3 +223,83 @@ my m = (sparsify x).with_missing [0,0] [0,1]
         );
     }
 }
+
+#[test]
+fn observed_weights_follow_original_positions_past_holes_and_implicit_zeros() {
+    let src = r#"my w = [1.0e308,1.0,2.0,3.0,5.0,1.0e308]
+my counts = [1000,1,3,0,4,2]
+my a = [[37.0,0.0,0.0,0.0,10.0,-7.0]]
+my lookup i j =
+    if j == 0 or j == 3 or j == 5: builtin::abort "masked measurement read"
+    a[i][j]
+my h = [0,0,0,0]
+my k = [3,0,5,0]
+my d = (delayed 1 6 lookup).with_missing h k
+my m = (sparsify a).with_missing h k
+my t = m.masked_transpose
+(m.row_observed_weighted_means w)[0]
+(d.row_observed_weighted_vars w)[0]
+(t.col_observed_weighted_sds w)[0]
+(m.row_observed_weighted_pvars w)[0]
+(d.row_observed_weighted_psds w)[0]
+(m.row_observed_weighted_medians w)[0]
+(d.row_observed_weighted_mads w)[0]
+(t.col_observed_frequency_medians counts)[0]
+(m.row_observed_frequency_mads counts)[0]
+(d.row_observed_frequency_vars counts)[0]
+(t.col_observed_frequency_sds counts)[0]"#;
+    close(
+        &format!("{IMPORTS}{src}"),
+        &[
+            6.25,
+            1500.0 / 34.0,
+            (1500.0_f64 / 34.0).sqrt(),
+            23.4375,
+            23.4375_f64.sqrt(),
+            40.0 / 7.0,
+            5.0 * 1.4826,
+            5.0,
+            5.0 * 1.4826,
+            200.0 / 7.0,
+            (200.0_f64 / 7.0).sqrt(),
+        ],
+    );
+}
+
+#[test]
+fn observed_weight_support_is_checked_after_masking_and_on_empty_axes() {
+    let src = r#"my a = (sparse_matrix 0 3 [] [] []).with_missing [] []
+a.row_observed_weighted_means [1.0,2.0,3.0]
+a.masked_transpose.col_observed_frequency_vars [1,0,1]
+my b = [[1.0,6.0]].with_missing [0] [0]
+b.row_observed_weighted_pvars [1.0,2.0]
+b.row_observed_frequency_vars [0,2]
+b.row_observed_frequency_medians [0,1]"#;
+    assert_eq!(
+        roots(&format!("{IMPORTS}{src}")),
+        ["[]", "[]", "[0.0]", "[0.0]", "[6.0]"]
+    );
+    let setup = format!("{IMPORTS}my x = [[0.0,3.0,5.0]].with_missing [0] [1]\n");
+    for (call, reason) in [
+        ("x.row_observed_weighted_means [0,2,0]", "positive weight"),
+        ("x.row_observed_weighted_vars [0,5,7]", "two positive"),
+        ("x.row_observed_frequency_sds [1,2,0]", "two observations"),
+        (
+            "x.row_observed_frequency_medians [0,2,0]",
+            "one observation",
+        ),
+        ("x.row_observed_weighted_mads [2,-1,1]", "negative weight"),
+        (
+            "x.row_observed_frequency_vars [2,-1,1]",
+            "negative frequency",
+        ),
+        ("x.row_observed_weighted_means [1,2]", "weight length"),
+        ("x.col_observed_weighted_sds [1,2]", "weight length"),
+    ] {
+        let result = execute(&format!("{setup}{call}"), &mut Vec::new());
+        assert!(
+            matches!(&result, Err(RunError::Abort(s)) if s.contains(reason)),
+            "{call}: {result:?}"
+        );
+    }
+}

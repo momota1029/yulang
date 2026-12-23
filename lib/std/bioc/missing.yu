@@ -5,6 +5,9 @@ use std::bioc::sparse::{*, compress, total, average, sample_variance, sample_sd,
     low, high, middle, quartile_range, median_deviation, percentiles}
 use std::stats::numeric::{*, check_values}
 use std::stats::missing::*
+use std::bioc::matrix::{*, scale_mads}
+use std::stats::weights::{*, masked_weighted_mean, masked_weighted_spread,
+    masked_frequency_spread, masked_weighted_median, masked_frequency_median}
 
 pub role MissingPositions 'm:
     pub m.masked_columns = masked_columns m
@@ -51,6 +54,28 @@ pub struct masked_matrix {
     pub m.col_observed_mads = col_observed_mads m
     pub m.row_observed_quantiles ps = row_observed_quantiles ps m
     pub m.col_observed_quantiles ps = col_observed_quantiles ps m
+    pub m.row_observed_weighted_means ws = row_observed_weighted_means ws m
+    pub m.col_observed_weighted_means ws = col_observed_weighted_means ws m
+    pub m.row_observed_weighted_vars ws = row_observed_weighted_vars ws m
+    pub m.col_observed_weighted_vars ws = col_observed_weighted_vars ws m
+    pub m.row_observed_weighted_sds ws = row_observed_weighted_sds ws m
+    pub m.col_observed_weighted_sds ws = col_observed_weighted_sds ws m
+    pub m.row_observed_weighted_pvars ws = row_observed_weighted_pvars ws m
+    pub m.col_observed_weighted_pvars ws = col_observed_weighted_pvars ws m
+    pub m.row_observed_weighted_psds ws = row_observed_weighted_psds ws m
+    pub m.col_observed_weighted_psds ws = col_observed_weighted_psds ws m
+    pub m.row_observed_frequency_vars counts = row_observed_frequency_vars counts m
+    pub m.col_observed_frequency_vars counts = col_observed_frequency_vars counts m
+    pub m.row_observed_frequency_sds counts = row_observed_frequency_sds counts m
+    pub m.col_observed_frequency_sds counts = col_observed_frequency_sds counts m
+    pub m.row_observed_weighted_medians ws = row_observed_weighted_medians ws m
+    pub m.col_observed_weighted_medians ws = col_observed_weighted_medians ws m
+    pub m.row_observed_weighted_mads ws = row_observed_weighted_mads ws m
+    pub m.col_observed_weighted_mads ws = col_observed_weighted_mads ws m
+    pub m.row_observed_frequency_medians counts = row_observed_frequency_medians counts m
+    pub m.col_observed_frequency_medians counts = col_observed_frequency_medians counts m
+    pub m.row_observed_frequency_mads counts = row_observed_frequency_mads counts m
+    pub m.col_observed_frequency_mads counts = col_observed_frequency_mads counts m
     pub m.fill_masked x = fill_masked x m
     pub m.fill_masked_rows xs = fill_masked_rows xs m
     pub m.fill_masked_cols xs = fill_masked_cols xs m
@@ -214,6 +239,72 @@ pub col_observed_mads m = summarize false median_deviation m
 
 pub row_observed_quantiles ps m = summarize true (percentiles ps) m
 pub col_observed_quantiles ps m = summarize false (percentiles ps) m
+
+// BiocMissing.paired. Filter entry indices before evaluating any
+// values. The weight lookup still uses the original axis position.
+my observed_entries (skip:list int) start stop index =
+    my count = builtin::length skip
+    my $h = 0
+    my keep out k =
+        my pos = index k
+        for _ in $h..<count:
+            if not (skip[$h] < pos): last
+            &h += 1
+        if $h < count and skip[$h] == pos: out
+        else: out+[k]
+    (start..<stop).fold [] keep
+
+my weighted_columns prepare weights (m:masked_matrix) =
+    my holes = m.holes
+    my reduce = prepare weights
+    my full = reduce []
+    my column_at j start stop index value =
+        my lo = holes.col_ptr[j]
+        my hi = holes.col_ptr[j+1]
+        if lo == hi: full start stop index value
+        else:
+            my skip = (lo..<hi).map: \k -> holes.row_index[k]
+            my selected = observed_entries skip start stop index
+            reduce skip 0 (builtin::length selected) (\k -> index selected[k]) (\k -> value selected[k])
+    case m.stored:
+        just a ->
+            my index k = a.row_index[k]
+            my value k = a.values[k]
+            (0..<a.cols).map: \j -> column_at j a.col_ptr[j] a.col_ptr[j+1] index value
+        nil ->
+            (0..<holes.cols).map: \j ->
+                column_at j 0 holes.rows (\i -> i): \i -> checked_value: m.view.read i j
+
+my weighted_axis rows prepare weights (m:masked_matrix) =
+    my width = if rows: m.holes.cols else: m.holes.rows
+    my count = if rows: m.holes.rows else: m.holes.cols
+    if not (builtin::length weights == width): builtin::abort "bioc: incompatible weight length"
+    if count == 0: []
+    else if rows: weighted_columns prepare weights (masked_transpose m)
+    else: weighted_columns prepare weights m
+
+pub row_observed_weighted_means ws m = weighted_axis true masked_weighted_mean ws m
+pub col_observed_weighted_means ws m = weighted_axis false masked_weighted_mean ws m
+pub row_observed_weighted_vars ws m = weighted_axis true (masked_weighted_spread true false) ws m
+pub col_observed_weighted_vars ws m = weighted_axis false (masked_weighted_spread true false) ws m
+pub row_observed_weighted_sds ws m = weighted_axis true (masked_weighted_spread true true) ws m
+pub col_observed_weighted_sds ws m = weighted_axis false (masked_weighted_spread true true) ws m
+pub row_observed_weighted_pvars ws m = weighted_axis true (masked_weighted_spread false false) ws m
+pub col_observed_weighted_pvars ws m = weighted_axis false (masked_weighted_spread false false) ws m
+pub row_observed_weighted_psds ws m = weighted_axis true (masked_weighted_spread false true) ws m
+pub col_observed_weighted_psds ws m = weighted_axis false (masked_weighted_spread false true) ws m
+pub row_observed_frequency_vars counts m = weighted_axis true (masked_frequency_spread false) counts m
+pub col_observed_frequency_vars counts m = weighted_axis false (masked_frequency_spread false) counts m
+pub row_observed_frequency_sds counts m = weighted_axis true (masked_frequency_spread true) counts m
+pub col_observed_frequency_sds counts m = weighted_axis false (masked_frequency_spread true) counts m
+pub row_observed_weighted_medians ws m = weighted_axis true (masked_weighted_median true false) ws m
+pub col_observed_weighted_medians ws m = weighted_axis false (masked_weighted_median true false) ws m
+pub row_observed_weighted_mads ws m = scale_mads: weighted_axis true (masked_weighted_median true true) ws m
+pub col_observed_weighted_mads ws m = scale_mads: weighted_axis false (masked_weighted_median true true) ws m
+pub row_observed_frequency_medians counts m = weighted_axis true (masked_frequency_median false) counts m
+pub col_observed_frequency_medians counts m = weighted_axis false (masked_frequency_median false) counts m
+pub row_observed_frequency_mads counts m = scale_mads: weighted_axis true (masked_frequency_median true) counts m
+pub col_observed_frequency_mads counts m = scale_mads: weighted_axis false (masked_frequency_median true) counts m
 
 // Filling produces a lazy reader. In particular, a missing measurement
 // is not evaluated just to discard its value.

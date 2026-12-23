@@ -72,6 +72,7 @@ def reference(row, weights, counts):
     mad = interpolated([abs(x - Q(med)) for x in xs], ws)
     fmad = repeated([abs(x - Q(fmed)) for x in xs], counts)
     return {
+        "weighted_means": float(sum(x * w for x, w in zip(xs, ws, strict=True)) / total),
         "weighted_vars": float(var),
         "weighted_sds": root(var),
         "weighted_pvars": float(pop),
@@ -118,8 +119,48 @@ def cases():
     )
 
 
-def verify(args, name, rows, weights, counts):
-    expected = [reference(row, weights, counts) for row in rows]
+def masked_cases():
+    # Try all admissible masks with hidden stored values, hidden
+    # implicit zeros and holes at zero-weight positions.
+    values = [0.0, 4.0, 0.0, -2.0, 1.0, 0.0]
+    weights = [3.0, 5.0, 7.0, 0.0, 1.0, 2.0]
+    counts = [1, 3, 0, 4, 1, 3]
+    masks = [
+        mask
+        for mask in product((True, False), repeat=len(weights))
+        if sum(w > 0 for w, ok in zip(weights, mask, strict=True) if ok) >= 2
+        and sum(c for c, ok in zip(counts, mask, strict=True) if ok) >= 2
+    ]
+    yield "boundaries", [values] * len(masks), weights, counts, masks
+    yield (
+        "unequal_ties",
+        [[3.0, -2.0, 0.0, 1.0, -4.0, 0.0, -2.0]] * 2,
+        [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+        [1, 2, 3, 4, 5, 6, 7],
+        [[True, False, True, True, True, True, True], [True] * 7],
+    )
+    for name, rows, weights, counts in cases():
+        # Deleting the enormous masses must recover tiny ones, even
+        # when subtracting two rounded float sums would give zero.
+        k = len(weights) // 2
+        mask = [False] + [True] * k + [False] + [True] * (len(weights) - k) + [False]
+        values = [[0.0] + row[:k] + [11.0] + row[k:] + [0.0] for row in rows]
+        w = [1e308] + weights[:k] + [1e308] + weights[k:] + [1e300]
+        c = [10**60] + counts[:k] + [0] + counts[k:] + [10**90]
+        yield name, values, w, c, [mask] * len(rows)
+
+
+def verify(args, name, rows, weights, counts, masks=None):
+    def observed(values, mask):
+        return [v for v, ok in zip(values, mask, strict=True) if ok]
+
+    if masks is None:
+        expected = [reference(row, weights, counts) for row in rows]
+    else:
+        expected = [
+            reference(observed(row, bits), observed(weights, bits), observed(counts, bits))
+            for row, bits in zip(rows, masks, strict=True)
+        ]
     prog = [
         "use std::bioc::*",
         "use std::bioc::matrix::*",
@@ -134,12 +175,30 @@ def verify(args, name, rows, weights, counts):
         "my dt = d.delayed_transpose",
         "my mt = m.sparse_transpose",
     ]
+    prefix = ""
+    sources = ("a", "d", "m", "at", "dt", "mt")
+    if masks is not None:
+        name = f"masked_{name}"
+        prefix = "observed_"
+        prog += [
+            "use std::bioc::missing::*",
+            f"my present = {literal(masks)}",
+            f"my guard = delayed {len(rows)} {len(weights)}: \\i j ->",
+            '    if present[i][j]: a[i][j] else: builtin::abort "masked observation read"',
+            "my x = a.with_presence present",
+            "my y = guard.with_presence present",
+            "my z = m.with_presence present",
+            "my xt = x.masked_transpose",
+            "my yt = y.masked_transpose",
+            "my zt = z.masked_transpose",
+        ]
+        sources = ("x", "y", "z", "xt", "yt", "zt")
     checks = []
-    for source in ("a", "d", "m", "at", "dt", "mt"):
+    for source in sources:
         axis = "col" if source.endswith("t") else "row"
         for op in expected[0]:
             key = "c" if op.startswith("frequency_") else "w"
-            prog.append(f"say: {source}.{axis}_{op} {key}")
+            prog.append(f"say: {source}.{axis}_{prefix}{op} {key}")
             checks.append((source, op))
     results = run(args, f"summaries_{name}", "\n".join(prog) + "\n")
     for (source, op), values in zip(checks, results, strict=True):
@@ -206,6 +265,8 @@ def main():
         total += verify(args, *case)
         print(case[0], "passed")
     print(f"{total} cells matched exact references across both axes of dense, delayed and sparse inputs")
+    masked = sum(verify(args, *case) for case in masked_cases())
+    print(f"{masked} masked cells matched separately filtered values and weights")
     print(f"{check_long_axes(args)} long-axis quantiles matched exact fractions")
 
 

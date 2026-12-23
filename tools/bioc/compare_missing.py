@@ -9,7 +9,7 @@ from pathlib import Path
 from compare import HERE, close, literal, run, transpose
 
 
-def checks():
+def checks(n, p, source, unique):
     for axis in ("row", "col"):
         yield axis + "AnyNAs", f"x.{axis}_any_missing"
         for op in (
@@ -27,6 +27,13 @@ def checks():
         ):
             yield axis + op, f"x.{axis}_observed_{op.lower().removesuffix('2')}"
         yield axis + "Quantiles", f"x.{axis}_observed_quantiles [0.0,0.25,0.75,1.0]"
+        weights = literal(list(range(1, 1 + (p if axis == "row" else n))))
+        for op in ("Means", "Vars", "Sds", "Medians", "Mads"):
+            repeat = op in ("Vars", "Sds") or (source == "m" and op in ("Medians", "Mads"))
+            method = "frequency" if repeat else "weighted"
+            if op in ("Medians", "Mads") and not repeat and not unique:
+                weights = literal([1] * (p if axis == "row" else n))
+            yield axis + "Weighted" + op, f"x.{axis}_observed_{method}_{op.lower()} {weights}"
 
 
 def verify(args, i, case, source, expected):
@@ -62,7 +69,7 @@ def verify(args, i, case, source, expected):
         ]
     else:
         raise ValueError(source)
-    pairs = list(checks())
+    pairs = list(checks(n, p, source, case["unique"][0]))
     if set(expected) != {key for key, _ in pairs}:
         raise AssertionError("matrix reference and call sets differ")
     targets = [(call, expected[key]) for key, call in pairs]

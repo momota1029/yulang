@@ -137,6 +137,52 @@ say: block.masked_columns.col_observed_means
 各行または各列の観測値を 0 も含めて元の順に展開し、`f` に渡す。
 全位置が欠損なら空のリストを渡す。
 
+## 重みを付けて観測値を集計する
+
+重みは欠損を取り除く前の軸に合わせる。行ごとの集計には列数分、列ごとの集計には行数分を渡す。
+各位置の値が欠損ならその位置の重みも飛ばす。次の例では 2 列目の 100 は欠損で、
+最初と 3 列目の 0 はどちらも観測値。平均は (1×0 + 2×0 + 5×10) / (1+2+5) になる。
+
+```yulang
+use std::bioc::sparse::*
+use std::bioc::missing::*
+
+my a = sparsify [[0.0,100.0,0.0,10.0]]
+my x = a.with_missing [0] [1]
+say: x.row_observed_weighted_means [1.0,99.0,2.0,5.0]
+say: x.row_observed_frequency_medians [1,99,3,4]
+```
+
+```text
+[6.25]
+[5.0]
+```
+
+| 行 | 列 | 結果 |
+| --- | --- | --- |
+| `row_observed_weighted_means w` | `col_observed_weighted_means w` | 重み付き平均 |
+| `row_observed_weighted_vars w` | `col_observed_weighted_vars w` | 相対重みの補正分散 |
+| `row_observed_weighted_sds w` | `col_observed_weighted_sds w` | 補正分散の平方根 |
+| `row_observed_weighted_pvars w` | `col_observed_weighted_pvars w` | 重み付き母分散 |
+| `row_observed_weighted_psds w` | `col_observed_weighted_psds w` | 重み付き母標準偏差 |
+| `row_observed_frequency_vars counts` | `col_observed_frequency_vars counts` | 整数回繰り返した標本の分散 |
+| `row_observed_frequency_sds counts` | `col_observed_frequency_sds counts` | 同じ標本の標準偏差 |
+| `row_observed_weighted_medians w` | `col_observed_weighted_medians w` | 重みの中心間で補間した中央値 |
+| `row_observed_weighted_mads w` | `col_observed_weighted_mads w` | 同じ補間で求めた MAD の 1.4826 倍 |
+| `row_observed_frequency_medians counts` | `col_observed_frequency_medians counts` | 整数回繰り返した標本の中央値 |
+| `row_observed_frequency_mads counts` | `col_observed_frequency_mads counts` | 同じ標本の MAD の 1.4826 倍 |
+
+分母と補間規則は[欠損のない行列](summaries.md)と同じ。重みはすべて非負で有限、
+反復回数は非負の整数を使う。欠損位置に付けた重みもこの条件を満たす必要がある。
+観測分の重みの合計は正、補正分散とその平方根では正の重みが 2 個以上必要。
+反復回数の分散と標準偏差は、観測分の回数の合計が 2 以上必要である。
+条件を満たさない行や列が一つでもあれば停止する。
+
+圧縮列では重みを一度準備し、列ごとに欠損位置の寄与を差し引く。
+観測された 0 の個数に比例する中間列を列ごとに作らない。中央値の補間では
+同値を元の順に扱う。重みと値の対応を保ったまま欠損を除き、絶対偏差の中央値を
+求めるときも同じ位置順を使う。[R との違い](matrix-generics.md#重みの解釈)も参照。
+
 ## 欠損位置を補って数値行列に戻す
 
 `fill_masked value` は一定値、`fill_masked_rows xs` は行ごと、`fill_masked_cols xs` は
