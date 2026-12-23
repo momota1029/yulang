@@ -114,7 +114,8 @@ fn language_scopes_the_manuscript_and_nested_paragraphs_in_render_order() {
 use std::mark::typeset::*
 use std::mark::ams::*
 
-write_article: language("en", exceptions=["Yu-Mark", "Yulang"], \p -> p.render manuscript::get())
+my document = manuscript::get()
+write_article: language("en", exceptions=["Yu-Mark", "Yulang"], \p -> p.render document)
 
 ...
 

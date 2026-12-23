@@ -1390,13 +1390,16 @@ HTTPS リンクは描画済みの段落内の範囲と宛先を別途与える�
 `std::mark::ams::article::write_article` は既定で原稿全体を英語として組む。
 `std::mark::typeset` の `\language("en"){…}` は一つ以上の段落に英語の組版を指定する。
 他のクラスでも使える。次の例は原稿全体に例外を指定し、途中の一段落だけ別の設定で組む。
+先に `manuscript::get()` で本文を取得する。`language` に渡す関数内で使える効果は
+`typography` であり、原稿の取得はこの関数の外で済ませる。
 
 ```yu
 use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::ams::*
 
-write_article: language("en", exceptions=["Yu-mark", "Yulang"], \p -> p.render manuscript::get())
+my document = manuscript::get()
+write_article: language("en", exceptions=["Yu-mark", "Yulang"], \p -> p.render document)
 
 ...
 

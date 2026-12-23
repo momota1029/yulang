@@ -1737,7 +1737,8 @@ impl Render paper prepared_document:
     our f.render d = d.body f
 
 // Keep a paragraph group suspended until the document's style is in scope.
-// For a whole manuscript pass \p -> p.render manuscript::get() as the body.
+// Capture manuscript::get() before creating this typography-only closure.
+// Render the resulting value inside the scope with \p -> p.render document.
 struct localized {settings:str, body:paper -> [typography] rows}
 my language_field(s: str) =
     my (tab,_,_) = builtin::str_partition s "\t"
