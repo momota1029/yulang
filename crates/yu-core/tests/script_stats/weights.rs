@@ -115,6 +115,11 @@ fn weights_validate_support_lengths_and_denominators() {
         ),
         ("weighted_covariance_matrix [1,1] [[2,3],[1]]", "ragged"),
         ("frequency_sd [2,-1] [0,1]", "negative"),
+        ("weighted_median([0,0],[4,5])", "positive weight"),
+        ("weighted_mad([4,-2],[1,2])", "negative weight"),
+        ("weighted_median([0,2],[0.0/0.0,1.0])", "finite"),
+        ("frequency_median [0,0] [2,3]", "one observation"),
+        ("frequency_mad [0,1,1] [4,5]", "unequal"),
         ("frequency_covariance [1,0] [4,5] [3,2]", "two observations"),
         ("frequency_covariance_matrix [1,1] [[2]]", "unequal"),
     ] {
@@ -125,4 +130,48 @@ fn weights_validate_support_lengths_and_denominators() {
             "{expr}: {res:?}"
         );
     }
+}
+
+#[test]
+fn weighted_middle_interpolates_at_mass_centers_and_preserves_tie_order() {
+    close(
+        r#"use std::stats::methods::*
+use std::stats::weights::*
+my xs = [0.0,0.0,10.0]
+my w = [1.0,2.0,5.0]
+xs.weighted_median w
+xs.weighted_mad w
+xs.weighted_median [2.0,1.0,5.0]
+weighted_median(interpolate=false,w,xs)
+weighted_mad(interpolate=false,w,xs)
+xs.frequency_median [1,2,5]
+xs.frequency_mad [1,2,5]
+xs.frequency_median [1,3,4]
+xs.frequency_mad [1,3,4]
+xs.frequency_median [0,0,1]
+[1.0,0.0].frequency_median [9007199254740993,9007199254740992]
+[1.0,0.0].frequency_median [9007199254740992,9007199254740993]
+[1.0e308,-1.0e308].weighted_median [1.0e308,1.0e308]
+[1.0e308,-1.0e308].weighted_mad [1.0e308,1.0e308]
+[1.0e308,0.0].weighted_median [1.0e-300,1.0e300]
+[5.0e-324,1.0e308].weighted_median [1.0,0.0]"#,
+        &[
+            40.0 / 7.0,
+            5.0,
+            5.0,
+            10.0,
+            0.0,
+            10.0,
+            0.0,
+            5.0,
+            5.0,
+            10.0,
+            1.0,
+            0.0,
+            0.0,
+            1.0e308,
+            1.0e-292,
+            f64::from_bits(1),
+        ],
+    );
 }

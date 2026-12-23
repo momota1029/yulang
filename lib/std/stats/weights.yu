@@ -2,6 +2,7 @@
 // In particular, a very small mass may still carry a large observation,
 // and a very small covariance may involve cancelling large products.
 use std::stats::numeric::*
+use std::stats::order::{*, stable_order}
 
 // Every finite binary64 is an integral multiple of 2^-1074. First put
 // its leading bit at 1, then extract at most 53 significant bits.
@@ -76,12 +77,15 @@ my mass(weights: list float) =
     if total == 0: builtin::abort "stats: expected a positive weight"
     {values:ws, total:total}
 
-my repetitions(counts: list int) =
+my frequency_mass(counts: list int) =
     for k in counts:
         if k < 0: builtin::abort "stats: negative frequency"
-    my total = int_sum counts
-    if total < 2: builtin::abort "stats: need two observations"
-    {values:counts, total:total}
+    {values:counts, total:int_sum counts}
+
+my repetitions counts =
+    my m = frequency_mass counts
+    if m.total < 2: builtin::abort "stats: need two observations"
+    m
 
 my weighted_column m (xs: list float) =
     my n = same_length m.values xs
@@ -119,6 +123,143 @@ our indexed_weighted_mean weights =
             else: a+w*units(value i)
         ratio ((start..<stop).fold 0 step) (m.total*unit)
     from_indices
+
+// BiocSummaries.one_pass and stored_moments. Reuse the weight vector
+// and the full-axis divisor. An absent value contributes neither moment.
+my indexed_spread m divisor deviation =
+    my ws:array int = [..m.values]
+    my total = m.total
+    my d = divisor*unit*unit
+    my from_indices (start:int) (stop:int) index value =
+        my add (s,t) i =
+            my w = ws[index i]
+            my raw = value i
+            if w == 0: (s,t)
+            else:
+                my x = units raw
+                my wx = w*x
+                (s+wx,t+wx*x)
+        my (s,t) = (start..<stop).fold (0,0) add
+        my n = total*t-s*s
+        if deviation: sqrt_ratio n d else: ratio n d
+    from_indices
+
+our indexed_weighted_spread sample deviation weights =
+    my m = mass weights
+    my d = if sample: corrected m else: population m
+    indexed_spread m d deviation
+
+our indexed_frequency_spread deviation counts =
+    my m = repetitions counts
+    indexed_spread m (repeated m) deviation
+
+struct weighted_point {pos:int, x:int}
+struct weighted_run {x:int, mass:int, first:int, final:int}
+
+// Stable order matters at the edges of a run of equal values. The
+// run's total mass is enough inside it. Interpolation outside uses
+// the first and last *positive* weight in the original order.
+my median_runs (active:array int) (ws:array int) total baseline entries =
+    my used = entries.fold 0: \s e -> s+ws[e.pos]
+    my runs = entries.map: \e ->
+        my w = ws[e.pos]
+        weighted_run {x:e.x,mass:w,first:w,final:w}
+    if used == total: runs
+    else:
+        my n = builtin::length entries
+        my last_pos = (builtin::length active)-1
+        my $front = 0
+        my $back = last_pos
+        for i in 0..<n:
+            if not (active[i] == entries[i].pos): last
+            &front += 1
+        for i in 0..<n:
+            if not (active[last_pos-i] == entries[n-1-i].pos): last
+            &back -= 1
+        runs+[weighted_run {x:baseline,mass:total-used,first:ws[active[$front]],final:ws[active[$back]]}]
+
+// Compare twice each center with total mass. Using unit boundary
+// weights gives the median of integer repetitions, including the mean
+// of the two adjacent observations in a tie. Never expand the counts.
+my run_median interpolate (total:int) runs =
+    my order = stable_order (runs.map: \r -> r.x)
+    my $prior = 0
+    my $right = 0
+    my $value = 0
+    my $result = 0.0
+    for i in order:
+        my r = runs[i]
+        my lo = 2*$prior+(if interpolate: r.first else: 1)
+        my end = $prior+r.mass
+        my hi = 2*end-(if interpolate: r.final else: 1)
+        if total < lo:
+            my numerator = (lo-total)*$value+(total-$right)*r.x
+            &result = ratio numerator ((lo-$right)*unit)
+            last
+        if not (hi < total):
+            &result = ratio r.x unit
+            last
+        &prior = end
+        &right = hi
+        &value = r.x
+    $result
+
+my int_abs(x:int) = if x < 0: -x else: x
+
+my indexed_middle interpolate deviation m =
+    my ws:array int = [..m.values]
+    my n = builtin::length ws
+    my active:array int = [..((0..<n).fold []: \a i -> if ws[i] > 0: a+[i] else: a)]
+    my total = m.total
+    my from_indices (start:int) (stop:int) index value =
+        my collect a i =
+            my pos = index i
+            my raw = value i
+            if ws[pos] == 0: a
+            else:
+                my x = units raw
+                if x == 0: a else: a+[weighted_point {pos:pos,x:x}]
+        my entries = (start..<stop).fold [] collect
+        my middle baseline points =
+            run_median interpolate total (median_runs active ws total baseline points)
+        my med = middle 0 entries
+        if not deviation: med
+        else:
+            my center = units med
+            my base = int_abs center
+            // A stored value twice the center also belongs to this run.
+            my distance a e =
+                my d = int_abs(e.x-center)
+                if d == base: a else: a+[weighted_point {pos:e.pos,x:d}]
+            middle base (entries.fold [] distance)
+    from_indices
+
+our indexed_weighted_median interpolate deviation weights =
+    indexed_middle interpolate deviation (mass weights)
+
+our indexed_frequency_median deviation counts =
+    my m = frequency_mass counts
+    if m.total == 0: builtin::abort "stats: need one observation"
+    indexed_middle false deviation m
+
+my dense_indexed weights reduce =
+    my column (xs:list float) =
+        my n = same_length weights xs
+        check_values xs
+        reduce 0 n (\i -> i) (\i -> xs[i])
+    column
+
+pub weighted_median({interpolate=true}, weights, xs) =
+    dense_indexed weights (indexed_weighted_median interpolate false weights) xs
+
+pub weighted_mad({interpolate=true}, weights, xs) =
+    dense_indexed weights (indexed_weighted_median interpolate true weights) xs
+
+pub frequency_median counts xs =
+    dense_indexed counts (indexed_frequency_median false counts) xs
+
+pub frequency_mad counts xs =
+    dense_indexed counts (indexed_frequency_median true counts) xs
 
 our exact_weighted_mean weights xs =
     my n = same_length weights xs
