@@ -158,3 +158,18 @@ delimited "," ("{start}"+builtin::str_join rest ",")"#,
         );
     }
 }
+
+#[test]
+fn apply_the_decimal_sign_after_conversion_to_binary64_including_zero() {
+    let source = r#"use std::stats::table::*
+my readings = [["x"],["0"],["-0"],["-0.0"],["-0e+18"],["-.0e-18"],["-1e-400"],["1e-400"],["+0"]]
+required_column "x" readings
+required_integer_column_at 0 [["x"],["-0.0"],["-12.0"],["+3e2"]]"#;
+    assert_eq!(
+        roots(source),
+        [
+            "[0.0, -0.0, -0.0, -0.0, -0.0, -0.0, 0.0, 0.0]",
+            "[0, -12, 300]"
+        ]
+    );
+}
