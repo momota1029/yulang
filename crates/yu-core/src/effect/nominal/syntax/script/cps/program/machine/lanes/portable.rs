@@ -1,6 +1,8 @@
 //! A fixed-width column per operand. Only instructions that read a
 //! loop-carried value have to run in the original scalar order.
 use super::*;
+mod binary;
+use binary::{binary, real_word};
 
 const WIDTH: usize = 128;
 type Column = [i64; WIDTH];
@@ -158,14 +160,17 @@ fn compute(
                 &before[y as usize],
             );
             for (j, v) in dest.iter_mut().enumerate() {
-                *v = if c[j] != 0 { a[j] } else { b[j] };
+                // Bit columns contain only 0 and 1. Select the exact
+                // word, including the sign and payload of float data.
+                let mask = -c[j];
+                *v = (a[j] & mask) | (b[j] & !mask);
             }
         }
         Expr::Check(x, expect) => {
-            if before[x as usize][..len]
+            let diff = before[x as usize][..len]
                 .iter()
-                .any(|&v| (v != 0) != expect)
-            {
+                .fold(0, |m, &bit| m | (bit ^ i64::from(expect)));
+            if diff != 0 {
                 return None;
             }
         }
@@ -240,11 +245,7 @@ fn convert(n: i64) -> Option<i64> {
 fn apply(kind: Kind, op: Arithmetic, x: i64, y: i64) -> Option<i64> {
     use Arithmetic::*;
     if kind == Kind::Real {
-        return match op.real(f64::from_bits(x as u64), f64::from_bits(y as u64)) {
-            Value::Float(bits) => Some(bits as i64),
-            Value::Bit(b) => Some(i64::from(b)),
-            _ => None,
-        };
+        return Some(real_word(op, x, y));
     }
     match op {
         Add => x.checked_add(y),
@@ -266,13 +267,6 @@ fn reduce(kind: Kind, op: Arithmetic, reverse: bool, seed: i64, xs: &[i64]) -> O
         }
     };
     xs.iter().copied().try_fold(seed, step)
-}
-
-fn binary(a: &Column, b: &Column, dest: &mut [i64], kind: Kind, op: Arithmetic) -> Option<()> {
-    for (j, d) in dest.iter_mut().enumerate() {
-        *d = apply(kind, op, a[j], b[j])?;
-    }
-    Some(())
 }
 
 impl Grid<'_> {
@@ -305,3 +299,6 @@ impl Grid<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

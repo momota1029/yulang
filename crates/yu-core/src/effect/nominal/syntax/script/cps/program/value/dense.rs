@@ -243,16 +243,9 @@ impl Array {
         };
         let mut factor = flatten(state, p)?;
         kernel::update(&mut factor, w, Cow::Owned(flatten(rows, m)?));
-        let result = factor
-            .chunks_exact(w)
-            .map(|row| {
-                V::list(
-                    row.iter().map(|&x| V::pack(Value::float(x))).collect(),
-                    Elements::Numbers(Base::Float),
-                )
-            })
-            .collect();
-        Ok(V::list(result, Elements::Plain))
+        let width = std::num::NonZeroUsize::new(w).ok_or(Invalid)?;
+        let words = factor.into_iter().map(|x| x.to_bits() as i64).collect();
+        Ok(V::packed(Base::Float, words, Some(width)))
     }
 
     pub(super) fn render(&self, out: &mut String) -> Run<()> {
