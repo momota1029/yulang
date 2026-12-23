@@ -110,6 +110,7 @@ enum Expr {
     Capture(u8),
     Fixed(i64),
     Binary(Arithmetic, Slot, Slot),
+    DivideInt(real::IntegerDivision, Slot, Slot),
     Float(Slot),
     Not(Slot),
     Choose(Slot, Slot, Slot),
@@ -119,7 +120,7 @@ enum Expr {
 impl Expr {
     fn visit(self, mut add: impl FnMut(Slot)) {
         match self {
-            Self::Binary(_, x, y) => {
+            Self::Binary(_, x, y) | Self::DivideInt(_, x, y) => {
                 add(x);
                 add(y)
             }

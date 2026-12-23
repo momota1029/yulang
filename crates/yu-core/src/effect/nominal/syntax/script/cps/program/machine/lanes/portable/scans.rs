@@ -67,7 +67,14 @@ impl Step {
 
 pub(super) fn plan(code: &Kernel, steps: &mut Vec<Step>) -> Option<()> {
     steps.clear();
-    if code.carried() < 2 || code.nodes.iter().any(|n| matches!(n.op, Expr::Check(..))) {
+    // Only dependencies of the outputs are scheduled below. A
+    // division using old state can fail even if its result is dead.
+    // Independent divisions always run in the column workspace.
+    if code.carried() < 2
+        || code.nodes.iter().any(|n| {
+            matches!(n.op, Expr::Check(..)) || n.uses.seed && matches!(n.op, Expr::DivideInt(..))
+        })
+    {
         return None;
     }
     let mut b = Builder {

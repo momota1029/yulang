@@ -201,6 +201,12 @@ fn compute(
             dest.copy_from_slice(values.get(i..i + len)?);
         }
         Expr::Row => grid.fill(i, dest, true),
+        Expr::DivideInt(op, x, y) => {
+            let (a, b) = (&before[x as usize], &before[y as usize]);
+            for (j, v) in dest.iter_mut().enumerate() {
+                *v = op.checked(a[j], b[j])?;
+            }
+        }
         Expr::Binary(op, x, y) => {
             let kind = code.nodes[x as usize].kind;
             binary(
@@ -299,6 +305,7 @@ impl Expr {
         let get = |i: Slot| scalars[i as usize];
         match self {
             Self::Binary(op, x, y) => apply(code.nodes[x as usize].kind, op, get(x), get(y)),
+            Self::DivideInt(op, x, y) => op.checked(get(x), get(y)),
             Self::Choose(c, x, y) => Some(if get(c) != 0 { get(x) } else { get(y) }),
             Self::Float(c) => convert(get(c)),
             Self::Not(c) => Some(get(c) ^ 1),

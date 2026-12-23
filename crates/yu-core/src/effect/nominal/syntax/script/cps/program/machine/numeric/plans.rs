@@ -166,7 +166,8 @@ impl Guarded {
                     }
                     continue;
                 }
-                Op::Stop => return None,
+                // Integer primitives are admitted only in a checked traversal.
+                Op::DivideInt(..) | Op::Stop => return None,
             };
             values[dst as usize] = value;
         }

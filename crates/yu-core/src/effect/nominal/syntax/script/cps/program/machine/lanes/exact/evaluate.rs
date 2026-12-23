@@ -32,7 +32,7 @@ impl Columns {
                     self.read(grid.columns.get(k as usize)?, prefix, row, end)?,
                     false,
                 ),
-                Column(_) | Row => return None,
+                Column(_) | Row | DivideInt(..) => return None,
                 Fixed(x) => Fact::literal(node.kind, x)?,
                 Capture(k) => Fact::literal(node.kind, env[k as usize])?,
                 Float(x) => Fact::Number(facts.number(x)?, true),

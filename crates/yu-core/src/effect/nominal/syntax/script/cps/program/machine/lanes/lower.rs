@@ -177,6 +177,13 @@ impl Builder {
                 Op::Bit(d, b) => (d, self.push(Kind::Bit, Expr::Fixed(i64::from(b)))?),
                 Op::Integer(d, n) => (d, self.push(Kind::Int, Expr::Fixed(n))?),
                 Op::Binary(d, op, x, y) => (d, self.binary(op, self.get(x)?, self.get(y)?)?),
+                Op::DivideInt(d, op, x, y) => {
+                    let (x, y) = (self.get(x)?, self.get(y)?);
+                    if self.kind(x) != Kind::Int || self.kind(y) != Kind::Int {
+                        return None;
+                    }
+                    (d, self.push(Kind::Int, Expr::DivideInt(op, x, y))?)
+                }
                 Op::Not(d, x) => {
                     let x = self.get(x)?;
                     if self.kind(x) != Kind::Bit {

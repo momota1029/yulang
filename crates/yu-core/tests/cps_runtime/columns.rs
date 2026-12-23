@@ -227,3 +227,57 @@ say (ys[3],ys[520])"#,
     );
     assert!(t.grouped_steps > 2 * 480);
 }
+
+#[test]
+fn signed_integer_quotients_and_remainders_can_build_irregular_columns() {
+    let mut expected = String::new();
+    for d in [-131_i64, 41] {
+        let mut total = 0;
+        for i in -17_500..17_501 {
+            total += (i * 79 % d) * (i / d);
+        }
+        expected.push_str(&format!("{total}.0\n"));
+    }
+    let lib = Prelude::standard().unwrap();
+    let src = r#"my run d =
+    my xs = ((-17500)..<17501).map: \i -> std::int::mod(79*i,d)*1.0
+    my ys = ((-17500)..<17501).map: \i -> builtin::int_div(i,d)
+    say: (0..<35001).fold 0.0: \a i -> a+xs[i]*ys[i]
+run (-131)
+run 41"#;
+    let p = lib.compile_cps_program_at(src.into(), None).unwrap();
+    let (out, t) = p.observe(65536).unwrap();
+    assert_eq!(out, expected.as_bytes());
+    assert_eq!(p.run(65536).unwrap(), out);
+    assert!(t.grouped_steps >= 6 * 34950, "{t:?}");
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    assert!(t.native_steps >= 6 * 34950, "{t:?}");
+}
+
+#[test]
+fn division_guards_replay_only_the_selected_integer_operation() {
+    check(
+        r#"my run i =
+    if i == 487: 71
+    else: std::int::mod(17,i-487)
+my xs = (0..<521).map run
+say (xs[487],xs[481],xs[493])
+my q = (0..<521).map: \i ->
+    builtin::int_div(if i==511: -9223372036854775808 else: i, -1)
+say (q[510],q[511],q[512])"#,
+        "(71, 5, 5)\n(-510, 9223372036854775808, -512)\n",
+    );
+    let lib = Prelude::standard().unwrap();
+    let src = r#"say: (0..<521).map: \i -> builtin::int_div(i+1, i-502)"#;
+    let unused = r#"my step (s,c) i =
+    my discarded = std::int::mod(i+1,s-502)
+    (s+1,c+i)
+say: (0..<521).fold (0,0) step"#;
+    for program in [src, unused] {
+        let p = lib.compile_cps_program_at(program.into(), None).unwrap();
+        assert_eq!(
+            p.run(64),
+            Err(RuntimeError::Abort("division by zero".into()))
+        );
+    }
+}

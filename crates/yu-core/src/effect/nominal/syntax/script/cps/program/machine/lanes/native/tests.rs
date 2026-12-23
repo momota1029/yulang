@@ -345,3 +345,37 @@ fn a_mask_commits_only_the_selected_prefix_across_row_boundaries() {
         assert_eq!(b, expected);
     }
 }
+
+#[test]
+fn signed_quotients_and_remainders_guard_traps_inside_the_machine_loop() {
+    use real::IntegerDivision::{Quotient, Remainder};
+    // A late failure must also leave the existing prefix untouched.
+    for op in [Quotient, Remainder] {
+        let by = |d, nums: &[i64]| {
+            map(
+                2,
+                vec![Op::Integer(1, d), Op::DivideInt(2, op, 0, 1)],
+                Kind::Int,
+                nums,
+            )
+        };
+        for d in [-37, -1, 1, 37] {
+            let nums = [i64::MIN + 1, -88, -1, 0, 1, 93, i64::MAX];
+            let expected = nums.map(|x| match op {
+                Quotient => x / d,
+                Remainder => x % d,
+            });
+            assert_eq!(by(d, &nums).unwrap(), expected);
+        }
+        assert!(by(-1, &[9, 7, i64::MIN, 4]).is_none());
+        assert!(
+            map(
+                2,
+                vec![Op::Integer(1, 55), Op::DivideInt(2, op, 1, 0)],
+                Kind::Int,
+                &[9, 7, 0, 4]
+            )
+            .is_none()
+        );
+    }
+}

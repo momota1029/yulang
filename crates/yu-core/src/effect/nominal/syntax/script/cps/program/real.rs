@@ -32,7 +32,24 @@ pub(super) enum Op {
     Bit(u8, bool),
     Not(u8, u8),
     Cast(u8, u8, Base),
+    DivideInt(u8, IntegerDivision, u8, u8),
     Stop,
+}
+
+// Saturated integer primitives. Ordinary / may construct a rational.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum IntegerDivision {
+    Quotient,
+    Remainder,
+}
+
+impl IntegerDivision {
+    pub(super) fn checked(self, x: i64, y: i64) -> Option<i64> {
+        match self {
+            Self::Quotient => x.checked_div(y),
+            Self::Remainder => x.checked_rem(y),
+        }
+    }
 }
 
 // A single scratch area per machine. Slots never escape to closures,
@@ -70,7 +87,12 @@ impl Plan {
                 }
                 Op::Jump(to) => pc = to as usize,
                 Op::Copy(dst, src) => values[dst as usize] = values[src as usize],
-                Op::Integer(..) | Op::Bit(..) | Op::Not(..) | Op::Cast(..) | Op::Stop => {
+                Op::Integer(..)
+                | Op::Bit(..)
+                | Op::Not(..)
+                | Op::Cast(..)
+                | Op::DivideInt(..)
+                | Op::Stop => {
                     unreachable!("mixed plan in binary64 evaluation")
                 }
                 Op::Call(tail) => {
