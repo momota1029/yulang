@@ -19,6 +19,9 @@ pub role MatrixView 'm:
     pub m.block rows cols = matrix_block rows cols m
     pub m.realize = realize_matrix m
     pub m.delayed_map f = delayed_map f m
+    pub m.delayed_zip f other = delayed_zip f m other
+    pub m.delayed_cbind other = delayed_cbind m other
+    pub m.delayed_rbind other = delayed_rbind m other
     pub m.delayed_transpose = delayed_transpose m
     pub m.delayed_subset rows cols = delayed_subset rows cols m
     pub m.map_col_blocks size f = map_col_blocks size f m
@@ -84,16 +87,41 @@ pub delayed_array(a: array (array float)) =
 
 pub delayed_rows(values: list (list float)) = delayed_array: assay_array values
 
-pub delayed_assay index e =
-    my a = assay_array_at index e
-    my size = experiment_size e
-    delayed size.features size.samples: \i j -> a[i][j]
+pub role AssayViews 'e:
+    pub e.delayed_assay index =
+        my a = assay_array_at index e
+        my size = experiment_size e
+        delayed size.features size.samples: \i j -> a[i][j]
+impl AssayViews 'e
+
+pub delayed_assay index e = e.delayed_assay index
 
 pub as_delayed source = source.as_delayed
 
 pub delayed_map(f: float -> float, source) =
     my m = as_delayed source
     delayed m.rows m.cols: \i j -> f: m.read i j
+
+pub delayed_zip f left right =
+    my a = as_delayed left
+    my b = as_delayed right
+    if not (a.rows == b.rows and a.cols == b.cols):
+        builtin::abort "bioc: different matrix shapes"
+    delayed a.rows a.cols: \i j -> f (a.read i j) (b.read i j)
+
+pub delayed_cbind left right =
+    my a = as_delayed left
+    my b = as_delayed right
+    if not (a.rows == b.rows): builtin::abort "bioc: incompatible row counts"
+    delayed a.rows (a.cols+b.cols): \i j ->
+        if j < a.cols: a.read i j else: b.read i (j-a.cols)
+
+pub delayed_rbind left right =
+    my a = as_delayed left
+    my b = as_delayed right
+    if not (a.cols == b.cols): builtin::abort "bioc: incompatible column counts"
+    delayed (a.rows+b.rows) a.cols: \i j ->
+        if i < a.rows: a.read i j else: b.read (i-a.rows) j
 
 pub delayed_transpose source =
     my m = as_delayed source

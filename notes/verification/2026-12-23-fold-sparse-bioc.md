@@ -108,7 +108,7 @@ python3 -B tools/bioc/compare_sources.py "$out/debug/yulang"
   [分解の回帰](../../crates/yu-core/tests/script_stats/bioc_singular.rs) 7 件を実行した。
   前者では `fold_col_blocks 2 [] collect` と `fold_row_blocks 2 [] collect` に
   リストを持つ構造体を集める。空の行・列、複数の遅延操作、学習時の中心の保持、
-  列数不一致や不正な尺度も検査した。後者では値だけの場合の読み出し回数、ゼロ行列、
+  列数不一致や不正な尺度も検査した。後者では特異値だけの場合とベクトルも求めた場合の一致、ゼロ行列、
   打ち切り、ID での射影、フィルター後の成分数を事前検査する場合などを扱った。
 - [比較プログラム](../../tools/bioc/compare_sources.py) と
   [参照計算](../../tools/bioc/reference_sources.R) は BiocSingular 1.22.0、ScaledMatrix 1.14.0、
@@ -129,10 +129,27 @@ python3 -B tools/bioc/compare_sources.py "$out/debug/yulang"
   復元の最大絶対誤差を入力の最大絶対値と 1 の大きい方で割った値、特異値に対する
   同様の誤差、左右の直交性のずれ、分割幅 1 と 3 の特異値のずれの最大は `4.11e-15` 以下だった。
 
+## 注釈と複数の読み出し元
+
+[BiocAlignment](../../lean/Yulang/BiocAlignment.lean) の `collect` は
+測定・行・列の順で、選んだ位置だけを読む。位置の列は空や置換を含む。
+`collect_reindex` は選択を各読み出しの引数へ移せること、
+`collect_congr` は選択した位置で二つの読み出し関数が同じ計算をするなら
+全体でも同じ計算になることを述べる。いずれも添字が既に解決された後で、
+モナド則を満たす効果についての主張である。ID の照合、範囲の検査、任意のコールバックの
+評価器の正しさまでは含まない。Yulang では既存の関数、構造体、メソッドでこの読み出しを組み立てる。
+
+[公開モジュールの回帰](../../crates/yu-core/tests/script_stats/bioc_views.rs)では
+範囲外の読み出しや未選択の測定にエラーを置き、ID や形の参照、選択、結合、PCA の各操作を検査した。
+測定番号と二つの座標から値を作る例で、三軸を並べ替えた結果も検査した。
+読み出し関数の型は[§4 の関数フィールド](../../spec/04-types.md)に従って純粋な行としている。
+外の可変変数を更新するコールバックが一部の呼び出しで通る現象を観察したが、
+その振る舞いを前提とする検査や API は採用していない。
+
 ## Lean の検査
 
 `lean/` で `lake build --wfail`、`lake env lean --trust=0 Audit.lean` と
 [CI の実行例](../../.github/workflows/lean.yml) 24 件を実行した。
-`FoldColumns` の 4 件と `BiocSparse` の 11 件に表示された依存公理は
+`FoldColumns` の 4 件、`BiocSparse` の 11 件、`BiocAlignment` の追加 2 件に表示された依存公理は
 `propext`・`Classical.choice`・`Quot.sound` の範囲内だった。
 上で明示した解決済みの表現、ブロック更新の仮定と厳密な演算の範囲に限る。

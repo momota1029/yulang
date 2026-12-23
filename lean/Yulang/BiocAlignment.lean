@@ -105,4 +105,43 @@ theorem prefixValid (components : List I) (accept : I → Bool) :
     cases h : accept i <;> simp [List.takeWhile, h]
     exact ih
 
+-- The reader can inspect a different backing store for each assay.
+-- Moving a selection into the reader preserves evaluation order even
+-- for effectful reads, provided the index maps are already resolved.
+section Views
+
+variable {m : Type → Type} [Monad m] {X Y Z : Type}
+
+def collect (ks : List K) (rs : List I) (cs : List J) (read : K → I → J → m A) :
+    m (List (List (List A))) :=
+  ks.mapM fun k => rs.mapM fun i => cs.mapM (read k i)
+
+variable [LawfulMonad m]
+
+theorem collect_reindex (ks : List K) (rs : List I) (cs : List J)
+    (layer : K → X) (row : I → Y) (col : J → Z) (read : X → Y → Z → m A) :
+    collect (ks.map layer) (rs.map row) (cs.map col) read =
+    collect ks rs cs (fun k i j => read (layer k) (row i) (col j)) := by
+  simp only [collect, List.mapM_map, Function.comp_def]
+
+private theorem agree (keys : List I) (f g : I → m A) (h : ∀ i ∈ keys, f i = g i) :
+    keys.mapM f = keys.mapM g := by
+  induction keys with
+  | nil => rfl
+  | cons i rest ih =>
+    rw [List.mapM_cons, List.mapM_cons, h i (by simp), ih (fun j hj => h j (by simp [hj]))]
+
+-- Changing any unselected assay, row or column cannot affect a read.
+theorem collect_congr (ks : List K) (rs : List I) (cs : List J)
+    (f g : K → I → J → m A)
+    (h : ∀ k ∈ ks, ∀ i ∈ rs, ∀ j ∈ cs, f k i j = g k i j) :
+    collect ks rs cs f = collect ks rs cs g := by
+  apply agree
+  intro k hk
+  apply agree
+  intro i hi
+  exact agree cs _ _ (h k hk i hi)
+
+end Views
+
 end Yulang.Bioc

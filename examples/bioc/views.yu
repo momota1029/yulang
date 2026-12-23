@@ -1,0 +1,18 @@
+use std::bioc::*
+use std::bioc::delayed::*
+use std::bioc::sparse::*
+use std::bioc::views::*
+use std::bioc::pcatools::*
+
+my features = [["code","unit"],["u","m"],["v","s"]]
+my sites = [["site","group"],["N","a"],["S","a"],["E","b"],["W","b"]]
+my first = sparsify [[-1.0,1.0,0.0,0.0],[0.0,0.0,-2.0,2.0]]
+my second = first.delayed_map (\x -> 2.0*x)
+my all_sites = (source_experiment features sites first).add_source second
+my sub = all_sites.subset_experiment [1,0] [3,0]
+say sub.col_data
+say: (sub.delayed_assay 1).row_means
+say: sub.assay_at 0
+my p = assay_pca(rank=just 1,1,all_sites)
+say p.variance
+say: p.project_assay 1 sub

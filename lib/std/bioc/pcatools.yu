@@ -50,7 +50,7 @@ pub pca_array({center=true, scale=false, rank=nil, remove_var=nil}, values: arra
     fit_assay center scale rank remove_var 0: array_experiment values
 
 pub assay_pca({center=true, scale=false, rank=nil, remove_var=nil}, index: int, e) =
-    fit_assay center scale rank remove_var index e.as_experiment
+    e.fit_assay_at (center,scale,rank,remove_var) index
 
 // Keep PCAtools' features-by-samples convention. BiocSingular-style
 // run_pca consumes observations by variables, so transpose the reader.
@@ -99,6 +99,10 @@ my fit_source centered scaled limit fraction size count axes (m: delayed_matrix)
         origins:fit.transform.origins, offsets:fit.transform.offsets, scales:fit.transform.scales}
 
 pub role PrincipalComponents 'e:
+    our e.permutation_input index = (index,e.as_experiment)
+    our e.fit_assay_at options index =
+        my (center,scale,rank,remove_var) = options
+        fit_assay center scale rank remove_var index e.as_experiment
     pub e.assay_pca index = assay_pca(index,e)
     pub e.pca_tools = pca_tools(e)
     pub e.pca_source = pca_source(e)
@@ -308,11 +312,12 @@ pub parallel_pca({center=true, scale=false, rank=nil, remove_var=nil, threshold=
 
 pub parallel_assay_pca({center=true, scale=false, rank=nil, remove_var=nil, threshold=0.1},
                        seed: int, iterations: int, index: int, e) =
-    run_parallel_pca center scale rank remove_var threshold seed iterations index e.as_experiment
+    run_parallel_pca center scale rank remove_var threshold seed iterations index e
 
-my run_parallel_pca centered scaled rank_limit fraction threshold seed iterations index e =
+my run_parallel_pca centered scaled rank_limit fraction threshold seed iterations slot input =
     if iterations < 1: builtin::abort "bioc: need positive iteration count"
     my cutoff = probability threshold
+    my (index,e) = input.permutation_input slot
     my original = fit_assay centered scaled rank_limit fraction index e
     my k = builtin::length original.components
     my rows = assay_at index e

@@ -39,6 +39,27 @@ say: b.row_ranks
 `map_row_blocks`、`fold_row_blocks` とも、分割する軸の長さが 0 ならコールバックは呼ばない。
 `size` は正の整数を指定する。
 
+## 二つの行列を組み合わせる
+
+`delayed_zip f a b` または `a.delayed_zip f b` は同じ形の行列から同じ位置を読み、
+`f` に二つの値を渡す。`delayed_cbind a b` は同じ行数の行列を左右に、
+`delayed_rbind a b` は同じ列数の行列を上下につなぐ。選ばれた側の値だけを読む。
+ID に従って順番を合わせる場合は[複数の測定と注釈](views.md)を使う。
+
+```yulang
+use std::bioc::delayed::*
+
+my a = delayed_rows [[1.0,2.0],[3.0,4.0]]
+my b = a.delayed_transpose
+say: (a.delayed_zip (\x y -> x-y) b).realize
+say: (a.delayed_cbind b).block [1] [0,2]
+```
+
+```text
+[[0.0, -1.0], [1.0, 0.0]]
+[[3.0, 2.0]]
+```
+
 ## 学習した中心と尺度を使い回す
 
 [ScaledMatrix](https://bioconductor.org/packages/release/bioc/html/ScaledMatrix.html)

@@ -213,6 +213,31 @@ say: merged.experiment_at(1).assay_at 0
     close("experiments", run(args, "experiments", src), expected)
 
 
+def check_views(args, refs):
+    matrix = literal(refs["cases"][0]["input"])
+    src = f"""use std::bioc::*
+use std::bioc::delayed::*
+use std::bioc::views::*
+use std::bioc::sparse::*
+use std::stats::table::*
+my m = delayed_rows {matrix}
+my b = compress_matrix: m.delayed_map (\\x -> if x < 7.0: 0.0 else: x)
+my rd = [["id","code"],["0","1"],["1","2"],["2","3"],["3","4"],["4","5"]]
+my cd = [["id","temp"],["0","1.5"],["1","-8"],["2","4"],["3","2.3"]]
+my layers = (source_experiment rd cd b).add_source (m.delayed_map (\\x -> 2.0*x))
+my selected = subset_experiment [4,2,0] [3,1] layers
+say selected.as_experiment.assays
+say: required_column_at 1 selected.row_data
+say: required_column_at 1 selected.col_data
+my right = layers.subset_experiment [3,1,2,4,0] [2,3]
+my down = layers.subset_experiment [2,3,4] [2,1,0,3]
+say: (combine_samples (layers.take_samples [0,1]) right).as_experiment.assays
+say: (combine_features (layers.take_features [0,1]) down).as_experiment.assays
+"""
+    names = ("selected", "features", "samples", "columns", "rows")
+    close("assay views", run(args, "assay_views", src), [refs["views"][k] for k in names])
+
+
 def check_matrix(args, refs):
     rows = refs["cases"][0]["input"]
     calls = {
@@ -310,6 +335,8 @@ def main():
     print("Component selection, permutations and annotation tests matched")
     check_experiments(args, refs)
     print("Experiment subsetting, reductions and many-to-one maps matched")
+    check_views(args, refs)
+    print("Mixed sparse and delayed assays matched after selection and joins")
     check_matrix(args, refs)
     print("30 dense and 30 delayed summaries, subsets and two block directions matched")
     check_intervals(args, refs)

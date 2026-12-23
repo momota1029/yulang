@@ -1,0 +1,131 @@
+// An assay slot is another argument to a reader. Combining different
+// backing stores keeps a single typed table of features and samples.
+use std::bioc::{
+    *, positions, check_index, align_table, annotation_ids, permutation_to,
+    check_shared, flatten, append_tables
+}
+use std::bioc::delayed::*
+use std::bioc::pcatools::*
+use std::stats::table::*
+use std::stats::frame::*
+
+pub struct experiment_view {
+    row_data:list (list str), col_data:list (list str), count:int,
+    read:int -> int -> int -> float
+} with:
+    pub v.row_ids = column_at 0 v.row_data
+    pub v.col_ids = column_at 0 v.col_data
+    pub v.experiment_size =
+        {features:(builtin::length v.row_data)-1, samples:(builtin::length v.col_data)-1,
+         assays:v.count}
+    pub v.assay_array_at index = assay_array: realize_matrix: read_assay index v
+    pub v.delayed_assay index = read_assay index v
+    pub v.as_experiment = realize_experiment v
+    pub v.as_view = v
+    pub v.combine_samples other = join_samples v other
+    pub v.combine_features other = join_features v other
+    pub v.add_assay values = add_source (delayed_rows values) v
+    pub v.with_assay_at i values = with_source_at i (delayed_rows values) v
+    pub v.add_source source = add_source source v
+    pub v.with_source_at index source = with_source_at index source v
+    pub v.select_assays ids = select_sources ids v
+    pub v.subset_experiment rows cols = subset_view rows cols v
+    pub v.take_features rows = subset_view rows (positions v.experiment_size.samples) v
+    pub v.take_samples cols = subset_view (positions v.experiment_size.features) cols v
+    pub v.align_features ids = v.take_features (permutation_to ids v.row_ids)
+    pub v.align_samples ids = v.take_samples (permutation_to ids v.col_ids)
+    pub v.with_row_data table = view (align_table v.row_ids table) v.col_data v.count v.read
+    pub v.with_col_data table = view v.row_data (align_table v.col_ids table) v.count v.read
+    // Permutations shuffle the selected matrix in memory. Keep the
+    // observed and permuted data on the same numerical path.
+    our v.permutation_input k = (0,realize_experiment: select_sources [k] v)
+    our v.fit_assay_at options index =
+        my (center,scale,rank,fraction) = options
+        annotated_pca(center=center,scale=scale,rank=rank,remove_var=fraction,
+                      v.row_data,v.col_data,read_assay index v)
+
+my view rows cols count read =
+    experiment_view {row_data:rows,col_data:cols,count:count,read:read}
+
+my check_size n p (m: delayed_matrix) =
+    if not (n == m.rows): builtin::abort "bioc: wrong feature count"
+    if not (p == m.cols): builtin::abort "bioc: wrong sample count"
+
+pub source_experiment row_data col_data source =
+    my m = as_delayed source
+    my n = builtin::length: annotation_ids row_data
+    my p = builtin::length: annotation_ids col_data
+    check_size n p m
+    view row_data col_data 1: \k i j -> m.read i j
+
+pub role ExperimentViews 'e:
+    pub e.as_view = from_dense e.as_experiment
+    pub e.add_source source = add_source source e.as_view
+impl ExperimentViews 'e
+
+pub view_experiment e = e.as_view
+
+my from_dense(x: summarized_experiment) =
+    view x.row_data x.col_data (builtin::length x.assays): \k i j -> x.assays[k][i][j]
+
+my read_assay(index: int, v: experiment_view) =
+    check_index index v.count
+    my size = v.experiment_size
+    delayed size.features size.samples: \i j -> v.read index i j
+
+pub realize_experiment(v: experiment_view) =
+    my layers = (0..<v.count).map: \k -> v.assay_array_at k
+    experiment_assays v.row_data v.col_data [..layers]
+
+my install index count source (v: experiment_view) =
+    my m = as_delayed source
+    my size = v.experiment_size
+    check_size size.features size.samples m
+    view v.row_data v.col_data count: \k i j ->
+        if k == index: m.read i j else: v.read k i j
+
+pub add_source source (v: experiment_view) = install v.count (v.count+1) source v
+
+pub with_source_at(index: int, source, v: experiment_view) =
+    check_index index v.count
+    install index v.count source v
+
+pub select_sources(ids: list int, v: experiment_view) =
+    my n = builtin::length ids
+    if n == 0: builtin::abort "bioc: missing assay"
+    for k in ids: check_index k v.count
+    my selected:array int = [..ids]
+    view v.row_data v.col_data n: \k i j -> v.read selected[k] i j
+
+pub subset_view(rows: list int, cols: list int, v: experiment_view) =
+    my rd = take_rows rows v.row_data
+    my cd = take_rows cols v.col_data
+    my features = annotation_ids rd
+    my samples = annotation_ids cd
+    my r:array int = [..rows]
+    my c:array int = [..cols]
+    view rd cd v.count: \k i j -> v.read k r[i] c[j]
+
+// The shared axis is aligned once, including the attached table.
+// Dispatch on the joined coordinate before invoking either reader.
+my join_samples(left: experiment_view, right: experiment_view) =
+    if not (left.count == right.count): builtin::abort "bioc: different assay counts"
+    my other = right.align_features left.row_ids
+    check_shared (flatten left.row_data) (flatten other.row_data)
+    my labels = append_tables left.col_data other.col_data
+    my ids = annotation_ids labels
+    my n = left.experiment_size.samples
+    view left.row_data labels left.count: \k i j ->
+        if j < n: left.read k i j
+        else: other.read k i (j-n)
+
+my join_features(left: experiment_view, right: experiment_view) =
+    if not (left.count == right.count): builtin::abort "bioc: different assay counts"
+    my other = right.align_samples left.col_ids
+    check_shared (flatten left.col_data) (flatten other.col_data)
+    my labels = append_tables left.row_data other.row_data
+    my ids = annotation_ids labels
+    my n = left.experiment_size.features
+    view labels left.col_data left.count: \k i j ->
+        if i < n: left.read k i j
+        else: other.read k (i-n) j

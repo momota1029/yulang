@@ -30,6 +30,7 @@ scripts! {
     BiocDelayed => "bioc/delayed.yu",
     BiocScaled => "bioc/scaled.yu",
     BiocSingular => "bioc/singular.yu",
+    BiocViews => "bioc/views.yu",
     BiocSparse => "bioc/sparse.yu",
     BiocMatrixMarket => "bioc/matrix_market.yu",
     BiocMatrix => "bioc/matrix.yu",

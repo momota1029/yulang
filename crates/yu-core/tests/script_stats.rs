@@ -22,6 +22,8 @@ mod bioc_sparse;
 mod bioc_sources;
 #[path = "script_stats/bioc_singular.rs"]
 mod bioc_singular;
+#[path = "script_stats/bioc_views.rs"]
+mod bioc_views;
 #[path = "script_stats/categorical.rs"]
 mod categorical;
 #[path = "script_stats/causal.rs"]

@@ -32,6 +32,7 @@ say: sub.assay_array_at(0).row_means
 | 目的 | モジュール | 実行例 |
 | --- | --- | --- |
 | 同じ行・列を持つ複数の行列、注釈の整列 | `std::bioc` | [experiments.yu](experiments.yu) |
+| 疎行列・遅延行列を注釈とまとめて選択、結合 | `std::bioc::views` | [手引き](views.md)、[views.yu](views.yu) |
 | 次元削減の座標、別の特徴量を持つ行列 | `std::bioc::single_cell` | [experiments.yu](experiments.yu) |
 | 測定ごとに列が異なる場合の対応、反復測定 | `std::bioc::multi_assay` | [multi_assay.yu](multi_assay.yu) |
 | 行・列ごとの集計、必要な部分だけ読み出す計算 | `std::bioc::matrix`、`std::bioc::delayed` | [matrix.yu](matrix.yu) |

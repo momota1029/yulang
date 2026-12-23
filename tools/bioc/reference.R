@@ -113,6 +113,19 @@ subset <- list(first=matrix_only(assay(sub,1)), second=matrix_only(assay(sub,2))
                features=rowData(sub)$code, samples=colData(sub)$temp,
                view=matrix_only(reducedDim(subset_sce,1)),
                alternative=matrix_only(assay(altExp(subset_sce,1))))
+# Different backing stores with the same orientation and metadata.
+nonzero <- x
+nonzero[nonzero < 7] <- 0
+layers <- SummarizedExperiment(
+    assays=list(sparse=as(nonzero, "dgCMatrix"), delayed=DelayedArray(x) * 2),
+    rowData=rowData(se), colData=colData(se))
+narrow <- layers[c(5,3,1), c(4,2)]
+columns <- cbind(layers[,1:2], layers[,3:4])
+rows <- rbind(layers[1:2,], layers[3:5,])
+all_layers <- function(e) unname(lapply(assays(e), matrix_only))
+view_data <- list(selected=all_layers(narrow), features=rowData(narrow)$code,
+                  samples=colData(narrow)$temp, columns=all_layers(columns),
+                  rows=all_layers(rows))
 a <- matrix(1:8,2,dimnames=list(c("x","y"),letters[1:4]))
 b <- matrix(1:6,2,dimnames=list(c("x","y"),letters[5:7]))
 primary <- DataFrame(score=c(5,3,4,9),row.names=paste0("p",0:3))
@@ -188,5 +201,5 @@ packages <- c("PCAtools","BiocSingular","SummarizedExperiment","SingleCellExperi
 versions <- setNames(lapply(packages,function(name) as.character(packageVersion(name))),packages)
 cat(jsonlite::toJSON(list(cases=cases, scree=scree, parallel=parallel, correlations=correlations,
                           subset=subset, multi=multi_data, matrix=matrix_data, block=block, blocks=blocks,
-                          delayed=delayed_data, column_blocks=column_blocks,
+                          views=view_data, delayed=delayed_data, column_blocks=column_blocks,
                           intervals=intervals, encoded=encoded, versions=versions), digits=NA, null="null", na="null"))
