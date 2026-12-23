@@ -74,7 +74,7 @@ fn blocks(
 
 // B is the lower edge of the current magnitude interval. Its spacing
 // U = B * 2^-52 is constant strictly between B and 2B. Work far enough
-// from the subnormal range that the finer spacing U * 2^-36 is normal.
+// from the subnormal range to use a normal finer spacing.
 #[inline(always)]
 fn attempt(
     Sum(s, c): Sum,
@@ -84,14 +84,24 @@ fn attempt(
     term: impl Fn(f64, f64) -> f64,
 ) -> Option<Sum> {
     const { assert!(ROWS <= 256 && ROWS.is_multiple_of(WIDTH)) };
-    let bits = s.to_bits() & 0x7ff0_0000_0000_0000;
+    const EXPONENT: u64 = 0x7ff0_0000_0000_0000;
+    let bits = s.to_bits() & EXPONENT;
     if !(89..2046).contains(&(bits >> 52)) {
         return None;
     }
     let scale = |shift: u64| f64::from_bits(bits - (shift << 52));
-    let min = scale(36);
-    let anchor = min * 1.5;
-    if !(c.abs() < min * 0.25 && (anchor + c) - anchor == c) {
+    let half = scale(53);
+    // RoundedScans.lowFits. Find the spacing for the largest
+    // possible partial correction. Even the unrounded bound is
+    // below 2*min, since that endpoint is itself representable.
+    let bound = c.abs() + half * ROWS as f64;
+    if !bound.is_finite() || bound >= scale(0) {
+        return None;
+    }
+    // Clamp the exponent so min * 2^-52 stays normal. A smaller c
+    // also needs to be an exact multiple of this spacing.
+    let min = f64::from_bits((bound.to_bits() & EXPONENT).max(53 << 52));
+    if c.abs() < min && (min + c.abs()) - min != c.abs() {
         return None;
     }
     let center = scale(0) * 1.5;
@@ -99,7 +109,6 @@ fn attempt(
     if margin == 0.0 {
         return None;
     }
-    let half = scale(53);
     let (increment, correction, distance) = if floor >= min {
         deltas::<true>(left, right, term, center, half, min)?
     } else {
@@ -136,7 +145,7 @@ fn deltas<const ONE_SIDED: bool>(
             let error = x - delta;
             // Strict: at a midpoint the old sum's parity matters.
             // Inputs and c are multiples of the finer unit. Even the
-            // sum of all |error| plus |c| stays strictly below min.
+            // sum of all |error| plus |c| stays strictly below 2*min.
             let usable = (ONE_SIDED | (x.abs() >= min) | (x == 0.0)) & (error.abs() < half);
             invalid[i] |= u64::from(!usable);
             high[i] += delta;

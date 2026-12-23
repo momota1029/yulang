@@ -50,6 +50,29 @@ fn strict_cells_agree_on_both_signs_across_the_supported_exponents() {
 }
 
 #[test]
+fn the_low_grid_tracks_partial_sums_across_a_power_of_two() {
+    for exponent in [99u64, 212, 728, 1023, 1440, 1980, 2045] {
+        let base = f64::from_bits(exponent << 52);
+        let unit = base * f64::EPSILON;
+        let seed = 64.0 * unit;
+        // The bound is now exactly 128 units. One increment at the
+        // seed is half a tick on that new grid, two are a full tick.
+        for sign in [-1.0, 1.0] {
+            let xs = std::array::from_fn::<_, ROWS, _>(|i| {
+                let x = sign * (128.25 + (i % 23) as f64) * unit;
+                x.next_up().to_bits() as i64
+            });
+            let check = |c: f64| compare(Sum(sign * 1.5 * base, sign * c), &xs);
+            assert_eq!(check(seed), ROWS);
+            assert_eq!(check(seed.next_up()), 0);
+            assert_eq!(check(seed.next_up().next_up()), ROWS);
+            assert_eq!(check((2.0 * seed).next_up()), ROWS);
+            assert_eq!(check(3.0 * seed), 0); // input smaller than the new grid's lower edge
+        }
+    }
+}
+
+#[test]
 fn ties_grid_changes_and_inexact_corrections_replay_from_the_original_seed() {
     let start = Sum(1.5f64.next_up(), -0.0);
     let mut xs = [0; ROWS];
