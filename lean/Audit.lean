@@ -3236,6 +3236,10 @@ run_cmd do
 #print axioms Yulang.BiocExchange.block_rectangle
 #print axioms Yulang.BiocExchange.scan_offsets
 #print axioms Yulang.BiocExchange.offset_at
+#print axioms Yulang.BiocExchange.fill_prefix
+#print axioms Yulang.BiocExchange.fill_exact
+#print axioms Yulang.BiocExchange.fill_used
+#print axioms Yulang.BiocExchange.fields_in_order
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact
