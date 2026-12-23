@@ -1046,7 +1046,15 @@ pub fn layout_book_deferred<T: BookTarget>(
             &mut layers,
         );
         if guided {
-            destinations.fill(None);
+            // A measured guide contains only non-empty glyph ranges. Frame
+            // anchors have no glyphs, but still identify the first overlay.
+            // Slide guides cannot move a paragraph to another slide, so
+            // these destinations stay valid at the original frame origin.
+            for (i, target) in destinations.iter_mut().enumerate() {
+                if paragraphs[i].slide.is_none() || !shaped[i].glyphs.items.is_empty() {
+                    *target = None;
+                }
+            }
             let mut first = 0;
             for (page, &count) in layout.iter().enumerate() {
                 for row in &rows[first..first + count as usize] {

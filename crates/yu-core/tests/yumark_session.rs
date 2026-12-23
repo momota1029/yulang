@@ -286,3 +286,75 @@ publish manuscript::get()
         .join()
         .unwrap();
 }
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn measured_slides_keep_the_destination_of_a_link_to_an_empty_frame_anchor() {
+    use yu_core::typeset::pdf::mixed::measurement;
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+beamer(manuscript::get())
+
+...
+
+\frame[Start]{
+
+\slide_link("goal")[Proof]
+
+}
+
+\frame[Goal]{
+
+\slide_label("goal")
+
+Done.
+
+}
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let source = (PathBuf::from("main.yu"), Some(Arc::from(SOURCE)));
+            let raw =
+                measurement::capture(|| session.build(1, [source], false, None).map(drop)).unwrap();
+
+            // Guides describe visible glyph spans only. Reuse the measured
+            // origins, giving each glyph a fixed width of five points.
+            let mut pages = [Vec::new(), Vec::new()];
+            for line in raw["lines"].as_array().unwrap() {
+                let n = line["glyphs"].as_array().unwrap().len();
+                if n != 0 {
+                    pages[line["page"].as_u64().unwrap() as usize].push(format!(
+                        "{}.{}.{}.{}.{}.5000~{n}",
+                        line["p"], line["a"], line["b"], line["y"], line["x"]
+                    ));
+                }
+            }
+            let guide = format!(
+                "{}|{}|{}",
+                raw["key"].as_str().unwrap(),
+                pages[0].join(","),
+                pages[1].join(",")
+            );
+            let edit = (PathBuf::from(".yumark-reference"), Some(Arc::from(guide)));
+            let measured =
+                measurement::capture(|| session.build(2, [edit], false, None).map(drop)).unwrap();
+            assert_eq!(measured["guided"], true);
+            let view = session
+                .canvas(2, 0..2, None, &mut Default::default())
+                .unwrap();
+            assert_eq!(view["links"][0]["page"], 0);
+            assert_eq!(view["links"][0]["to"], 1);
+            assert!(session.pdf(2).unwrap().starts_with(b"%PDF"));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
