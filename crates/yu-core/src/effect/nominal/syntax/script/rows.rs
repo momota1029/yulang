@@ -1228,10 +1228,9 @@ impl Driver<'_> {
             group
                 .iter()
                 .map(|f| {
-                    f.references
-                        .iter()
-                        .filter_map(|token| {
-                            let target = self.dependency(f, token)?.row_definition()?;
+                    self.declaration_reads(f)
+                        .filter_map(|(_, value)| {
+                            let target = value?.row_definition()?;
                             ids.get(&Rc::as_ptr(target)).copied()
                         })
                         .collect()

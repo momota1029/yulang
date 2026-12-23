@@ -95,7 +95,7 @@ impl Definition {
     pub(in super::super) fn lexical_names(&self) -> impl Iterator<Item = &str> {
         self.references
             .iter()
-            .filter(|t| local_name(t))
+            .filter(|t| !self.has_qualified_reads || local_name(t))
             .map(|token| token.text())
     }
 }

@@ -8,6 +8,28 @@ use yu_syntax::SyntaxToken;
 mod walk;
 
 impl Driver<'_> {
+    // The dependency walk already checked the next sibling of each
+    // recorded word. Keep one negative answer for the entire declaration,
+    // including defaults. Resolutions still belong to the current scope.
+    pub(in super::super) fn declaration_reads<'a>(
+        &'a self,
+        f: &'a Definition,
+    ) -> impl Iterator<Item = (&'a SyntaxToken, Option<&'a Data>)> {
+        f.references.iter().map(move |token| {
+            let value = if f.has_qualified_reads {
+                self.dependency(f, token)
+            } else {
+                token.parent().and_then(|site| {
+                    debug_assert!(path_tail(&site).is_none());
+                    self.global_at(f.position, token.text(), &site)
+                        .ok()
+                        .flatten()
+                })
+            };
+            (token, value)
+        })
+    }
+
     // Both the row solver and the shared-code scheduler must use the
     // declaration's scope. A path head alone is not a reference to a
     // similarly named global. Missing targets are still just hints.
@@ -47,6 +69,7 @@ impl Driver<'_> {
 #[derive(Default)]
 pub(super) struct Reads {
     pub references: Vec<SyntaxToken>,
+    pub qualified: bool,
     pub recursive: bool,
     pub case_choices: Option<CaseChoices>,
 }
@@ -125,12 +148,14 @@ impl Reads {
                         .first_child()
                         .is_none_or(|part| part.kind() != K::RuleCapture) =>
                 {
-                    if let Some(t) = tokens(walk.node()).next()
+                    let token = tokens(walk.node()).next();
+                    if let Some(t) = token
                         && t.kind() == K::Identifier
                         && !bound(t.text())
                         && !scope.local_at(t.text(), t.text_range().start().into())
                     {
                         scope.reads.recursive |= t.text() == name;
+                        scope.reads.qualified |= walk.next_kind() == Some(K::PathTail);
                         scope.reads.references.push(t);
                     }
                 }
@@ -141,6 +166,7 @@ impl Reads {
                     if tail == Some(K::PathTail) {
                         // Qualified paths have their own namespace.
                         if let Some(t) = tokens(walk.node()).next() {
+                            scope.reads.qualified = true;
                             scope.reads.references.push(t);
                         }
                     } else if let Some((word, start)) = walk.word()

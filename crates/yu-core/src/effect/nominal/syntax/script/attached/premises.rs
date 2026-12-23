@@ -136,8 +136,8 @@ impl Driver<'_> {
         while cursor < helpers.len() {
             let f = helpers[cursor].clone();
             cursor += 1;
-            for token in &f.references {
-                if let Some(child) = self.dependency(&f, token).and_then(Data::row_definition)
+            for (_, value) in self.declaration_reads(&f) {
+                if let Some(child) = value.and_then(Data::row_definition)
                     && child.inferred.get().is_none()
                     && seen.insert(Rc::as_ptr(child))
                 {

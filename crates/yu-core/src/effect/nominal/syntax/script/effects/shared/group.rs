@@ -78,8 +78,8 @@ impl Driver<'_> {
         // each caller or enumerating paths through curried applications.
         while let Some(f) = nodes.get(edges.len()).cloned() {
             let mut outgoing = Vec::new();
-            for token in &f.references {
-                let Some(mut value) = self.dependency(&f, token) else {
+            for (_, value) in self.declaration_reads(&f) {
+                let Some(mut value) = value else {
                     continue;
                 };
                 while let Data::Restricted(_, underlying) = value {

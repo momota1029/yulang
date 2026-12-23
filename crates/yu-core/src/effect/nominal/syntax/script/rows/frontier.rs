@@ -55,8 +55,8 @@ impl Driver<'_> {
         let mut graph = vec![Vec::new(); pending.len()];
         let mut need = vec![0; pending.len()];
         for (i, &f) in pending.iter().enumerate() {
-            for token in &f.references {
-                if let Some(v) = self.dependency(f, token) {
+            for (token, value) in self.declaration_reads(f) {
+                if let Some(v) = value {
                     if let Some(j) = v
                         .row_definition()
                         .and_then(|target| ids.get(&Rc::as_ptr(target)))
