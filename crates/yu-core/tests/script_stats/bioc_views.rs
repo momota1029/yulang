@@ -204,3 +204,40 @@ my replacement = with_assay_at 0 [[3,2,1,0],[3,2,1,0],[3,2,1,0]] more
         ]
     );
 }
+
+#[test]
+fn a_delayed_reader_cannot_hide_a_write_or_output_behind_a_view() {
+    use yu_core::effect::nominal::syntax::Cause;
+    let lib = super::Prelude::standard().unwrap();
+    let source = r#"use std::bioc::*
+use std::bioc::delayed::*
+use std::bioc::views::*
+my table = [["id"],["a"],["b"]]
+my trial () =
+    my $a = 0
+    my m = delayed 2 2 (\i j -> 1.0*(i+j))
+    my x = READER
+    (source_experiment table table x).as_experiment.assays
+trial ()"#;
+    for reader in [
+        r#"delayed 2 2 (\i j -> {&a += 1; 1.0})"#,
+        r#"m.delayed_map (\x -> {println "side";x})"#,
+        r#"delayed_zip (\x y -> {println "side";x+y}) m m"#,
+    ] {
+        let issue = lib
+            .compile_script(source.replace("READER", reader).into())
+            .err()
+            .unwrap();
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{reader}");
+    }
+    let writing_list = source
+        .replace("my $a = 0", "my $a = []")
+        .replace("READER", r#"delayed 2 2 (\i j -> {&a = $a+[(i,j)]; 1.0})"#);
+    let issue = lib.compile_script(writing_list.into()).err().unwrap();
+    assert_eq!(issue.cause, Cause::InconsistentTypes);
+    let local = source.replace(
+        "READER",
+        r#"delayed 2 2 (\i j -> {my $x=0; &x+=1; 1.0*$x})"#,
+    );
+    assert_eq!(roots(&local), ["[[[1.0, 1.0], [1.0, 1.0]]]"]);
+}

@@ -80,3 +80,101 @@ our walk(b: 'b, n: node): [mark] str =
         )],
     );
 }
+
+const READER: &str = "struct reader {read: int -> int -> float}
+my store read = reader {read:read}
+my get m = m.read 0 0
+";
+
+#[test]
+fn a_generic_consumer_cannot_hide_a_stored_operation() {
+    let lib = Prelude::standard().unwrap();
+    for update in ["println \"side\"", "&a += 1"] {
+        for row in ["int -> int -> float", "int -> [] int -> [] float"] {
+            let source = format!(
+                "{}my trial () =
+    my $a = 0
+    my observe k i j =
+        {update}
+        1.0*(k+i+j)
+    my r = store (observe 1)
+    get r
+trial ()",
+                READER.replace("int -> int -> float", row)
+            );
+            let issue = lib.compile_script(source.clone().into()).err().unwrap();
+            assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}");
+        }
+    }
+}
+
+#[test]
+fn only_the_remaining_stages_must_be_pure() {
+    let source = format!(
+        r#"{READER}my observe k = {{println "once"; \i j -> 1.0*(k+i+j)}}
+my trial () =
+    my r = store (observe 1)
+    my s = store: \i j -> {{my $x=1; &x+=1; 1.0*$x}}
+    (get r,get s,get r)
+trial ()"#
+    );
+    let mut log = Vec::new();
+    let values = compile(&source).run(&mut log, 64).unwrap();
+    assert_eq!(values, ["(1.0, 2.0, 1.0)"]);
+    assert_eq!(log, b"once\n");
+}
+
+#[test]
+fn a_named_field_effect_is_permitted_only_at_its_declared_stage() {
+    let source = r#"act ask:
+    our get: () -> float
+struct reader {read:int -> int -> [ask] float}
+my store read = reader {read:read}
+my fetch m = m.read 0 0
+my observe k i j = 1.0*(i+j) + ask::get()
+my trial () =
+    my r = store (observe 1)
+    fetch r
+catch trial (): ask::get(), k -> k 4.0"#;
+    assert_eq!(compile(source).run(&mut Vec::new(), 64).unwrap(), ["4.0"]);
+    let wrong = source.replace("int -> [ask] float", "[ask] int -> float");
+    let issue = Prelude::standard()
+        .unwrap()
+        .compile_script(wrong.into())
+        .err()
+        .unwrap();
+    assert_eq!(issue.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn a_curried_callback_contributes_only_when_applied_by_the_reader() {
+    let lib = Prelude::standard().unwrap();
+    for (function, reads) in [
+        ("feed", true),
+        ("ignored", false),
+        (r"(\f i j -> f (i+j))", true),
+        (r"(\f i j -> 1.0*(i+j))", false),
+    ] {
+        let source = format!(
+            r#"{READER}my feed f i j = f (i+j)
+my ignored f i j = 1.0*(i+j)
+my bad x = {{println "side"; 1.0*x}}
+my trial () =
+    my r = store ({function} bad)
+    get r
+trial ()"#
+        );
+        let result = lib.compile_script(source.clone().into());
+        if reads {
+            assert_eq!(
+                result.err().unwrap().cause,
+                Cause::InconsistentTypes,
+                "{source}"
+            );
+        } else {
+            let mut log = Vec::new();
+            assert_eq!(result.unwrap().run(&mut log, 64).unwrap(), ["0.0"]);
+            assert!(log.is_empty());
+        }
+    }
+}

@@ -15,6 +15,7 @@ mod data_fields;
 mod enums;
 mod equality;
 mod errors;
+mod field_rows;
 mod flow;
 mod handler;
 mod local;

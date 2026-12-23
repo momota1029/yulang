@@ -12,6 +12,22 @@ pub(super) struct Alternative {
     pub(super) body: Data,
 }
 
+impl Effects {
+    // Static alternatives of the stored function. No dispatch or
+    // loading of the frozen slots is needed for a latent row check.
+    pub(in super::super) fn closure_bodies(
+        &self,
+        slot: usize,
+    ) -> Option<impl Iterator<Item = &Data>> {
+        Some(
+            self.closures
+                .get(&self.origin(slot))?
+                .iter()
+                .map(|case| &case.body),
+        )
+    }
+}
+
 impl Driver<'_> {
     // The merge point can also be inside a tuple or a chain of case
     // guards. Only the selected branch has initialized its payload.

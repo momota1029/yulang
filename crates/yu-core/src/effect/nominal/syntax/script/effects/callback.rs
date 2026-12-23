@@ -1241,6 +1241,9 @@ impl Driver<'_> {
             return Err(mismatch(site));
         }
         let result = one(&arrow, K::TypeExpression)?;
+        if checked && self.conflicting_field_row(&value, &result, shape, site) {
+            return Err(mismatch(site));
+        }
         let (mut sig, field_mask) = if checked {
             // Nested arrows were checked recursively in the SCC. Only
             // first-order endpoints have a concrete runtime conversion.

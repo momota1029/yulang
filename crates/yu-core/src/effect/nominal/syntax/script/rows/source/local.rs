@@ -369,3 +369,27 @@ impl Graph {
             .extend(source.prerequisite_reports);
     }
 }
+
+impl Source<'_, '_> {
+    pub(super) fn field_definition(&mut self, f: &Rc<Definition>) -> Option<Id> {
+        if let Some(scheme) = f.inferred.get() {
+            return Some(scheme.instantiate(self.g));
+        }
+        if f.recursive.get() || f.receiver.is_some() || f.module_binding {
+            return None;
+        }
+        let mut g = Graph::with_casts(self.d);
+        let mut scope = Scope::new(self.owner);
+        self.capture_references(&mut g, &mut scope, self.params, &f.references)?;
+        let Component::Exported(mut schemes) =
+            solve_component(self.d, &[f], self.schedule, &mut g, Some(&scope))?.ok()?
+        else {
+            return None;
+        };
+        let template = scope.template(
+            Arc::new(schemes.pop()?),
+            bindings::values::value_prefix(&f.params),
+        );
+        Some(template.instantiate(self.g))
+    }
+}

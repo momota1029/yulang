@@ -8,6 +8,8 @@
 `std::bioc::delayed` を開くと、`MatrixSource` を実装した型に `MatrixView` のメソッドが使える。
 `as_delayed m` で読み出し関数を持つ値に変換し、`m.delayed_subset`、`m.delayed_map`、
 `m.delayed_transpose` をつなげられる。`m.block` は位置を指定した範囲、`m.realize` は全要素を読む。
+読み出しと `delayed_map`、`delayed_zip` の変換には、同じ位置なら何度でも同じ値を返す純粋な関数を使う。
+集計途中の値を残したいときは `fold_col_blocks` や `fold_row_blocks` の状態として渡す。
 
 ```yulang
 use std::bioc::delayed::*

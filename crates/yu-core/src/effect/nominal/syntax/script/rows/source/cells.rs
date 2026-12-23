@@ -156,20 +156,27 @@ impl Source<'_, '_> {
         (parent, reference)
     }
 
-    // A previous top-level cell has already been allocated. A private
-    // layout query can use a single live location with a known payload.
-    // All aliases share one port. Never open a custom or selected run.
-    fn captured_cell(&mut self, value: &Data, key: &str, site: &Node) -> Option<Id> {
+    // A private layout or effect query can inspect a previously
+    // allocated location. A column store is known to be a list, even
+    // when its element type has no scalar tag. All aliases share one
+    // port. Never open a custom or selected run.
+    pub(super) fn captured_cell(&mut self, value: &Data, key: &str, site: &Node) -> Option<Id> {
         let cells = self.g.linked_cells.as_ref()?;
         let Data::Cell(cell) = value else { return None };
         let (id, origin, slots) = cell.single_storage(site)?;
         if let Some(&reference) = cells.get(&id) {
             return Some(reference);
         }
-        let center = self
-            .g
-            .constant(slots)
-            .or_else(|| Some(self.g.literal(Bound::scalar(slots.upper_tag()?))))?;
+        let center = match slots {
+            Data::List(_) | Data::Sequence(_) | Data::Columns(_) => {
+                let item = self.g.port();
+                self.g.list(item, true)
+            }
+            _ => self
+                .g
+                .constant(slots)
+                .or_else(|| Some(self.g.literal(Bound::scalar(slots.upper_tag()?))))?,
+        };
         let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
         self.g.linked_cells.as_mut()?.insert(id, reference);
         Some(reference)
