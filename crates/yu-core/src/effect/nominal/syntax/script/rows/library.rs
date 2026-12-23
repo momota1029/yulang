@@ -22,7 +22,17 @@ pub(in super::super) struct LibraryCache(OnceLock<Box<[Export]>>);
 struct Export {
     scheme: Arc<Scheme>,
     recursive: bool,
-    display: Box<[rowan::TextRange]>,
+    sites: Box<[Site]>,
+}
+
+// Positions in the immutable body are stable across syntax trees. A cell
+// can have both a scalar representation and a list layout. Never retain a
+// syntax node, a capture, or a driver-local layout in the shared prelude.
+struct Site {
+    index: usize,
+    display: bool,
+    float: Option<bool>,
+    scalar_list: bool,
 }
 
 impl Driver<'_> {
@@ -39,24 +49,32 @@ impl Driver<'_> {
             for (f, export) in group.iter().zip(exports) {
                 f.recursive.set(export.recursive);
                 let _ = f.inferred.set(export.scheme.clone());
-                for &range in &export.display {
-                    let site = f
-                        .body
-                        .covering_element(range)
-                        .into_node()
-                        .expect("display site");
-                    self.decisions.display_plans.insert(site);
+                let mut nodes = f.body.descendants().enumerate();
+                for site in &export.sites {
+                    let (_, node) = nodes.find(|(i, _)| *i == site.index).expect("library site");
+                    if site.display {
+                        self.decisions.display_plans.insert(node.clone());
+                    }
+                    if let Some(float) = site.float {
+                        self.decisions.float_cells.insert(node.clone(), float);
+                    }
+                    if site.scalar_list {
+                        let row = ColumnPlan::Fixed(lists::RowShape::Leaf);
+                        self.decisions
+                            .column_plans
+                            .insert(node, ColumnPlan::List(Rc::new(row)));
+                    }
                 }
             }
             return Ok(());
         }
 
-        let before = self.local_plan_count();
-        let displays = self.decisions.display_plans.len();
+        let local = self.local_plan_count();
+        let mut displays = self.decisions.display_plans.len();
+        let mut floats = self.decisions.float_cells.len();
+        let mut lists = self.decisions.column_plans.len();
         self.solve_groups(group, &mut Schedule::default())?;
-        // If a library gains an image-local plan we cannot yet relocate,
-        // leave its cache empty. Its normal SCC result is already installed.
-        if before != self.local_plan_count() {
+        if local != self.local_plan_count() {
             return Ok(());
         }
         let exports = group
@@ -66,22 +84,40 @@ impl Driver<'_> {
                 if scheme.captures.is_some() || scheme.stored.is_some() {
                     return None;
                 }
-                let display = f
-                    .body
-                    .descendants()
-                    .filter(|site| self.decisions.display_plans.contains(site))
-                    .map(|site| site.text_range())
-                    .collect();
+                let mut sites = Vec::new();
+                for (index, node) in f.body.descendants().enumerate() {
+                    let display = self.decisions.display_plans.contains(&node);
+                    let float = self.decisions.float_cells.get(&node).copied();
+                    let scalar_list = matches!(
+                        self.decisions.column_plans.get(&node),
+                        Some(ColumnPlan::List(item))
+                            if matches!(**item, ColumnPlan::Fixed(lists::RowShape::Leaf))
+                    );
+                    if display || float.is_some() || scalar_list {
+                        displays += usize::from(display);
+                        floats += usize::from(float.is_some());
+                        lists += usize::from(scalar_list);
+                        sites.push(Site {
+                            index,
+                            display,
+                            float,
+                            scalar_list,
+                        });
+                    }
+                }
                 Some(Export {
                     scheme: scheme.clone(),
                     recursive: f.recursive.get(),
-                    display,
+                    sites: sites.into_boxed_slice(),
                 })
             })
             .collect::<Option<Box<[_]>>>();
+        // Every new decision must be relocatable. A captured, nested or
+        // open layout still uses normal inference on the next build.
         if let Some(exports) = exports
-            && exports.iter().map(|e| e.display.len()).sum::<usize>()
-                == self.decisions.display_plans.len() - displays
+            && displays == self.decisions.display_plans.len()
+            && floats == self.decisions.float_cells.len()
+            && lists == self.decisions.column_plans.len()
         {
             let _ = cache.0.set(exports);
         }
@@ -89,7 +125,9 @@ impl Driver<'_> {
     }
 
     pub(super) fn plan_count(&self) -> usize {
-        self.local_plan_count() + self.decisions.display_plans.len()
+        self.local_plan_count()
+            + self.decisions.display_plans.len()
+            + self.decisions.column_plans.len()
     }
 
     fn local_plan_count(&self) -> usize {
@@ -97,7 +135,6 @@ impl Driver<'_> {
             + self.decisions.call_plans.len()
             + self.decisions.field_checks.len()
             + self.decisions.reference_checks.len()
-            + self.decisions.column_plans.len()
             + self.decisions.buffered_plans.len()
             + self.decisions.method_plans.len()
             + self.decisions.representations.len()
@@ -179,4 +216,37 @@ fn closed_host_interfaces_do_not_reuse_a_different_layout_prefix() {
         lib.compile_script("our leak p = (std::text::config::parse p).entries".into())
             .is_err()
     );
+}
+
+#[test]
+fn cached_library_cells_use_the_current_file_and_config_trees() {
+    let lib = Prelude::load_standard().unwrap();
+    // Populate the prelude via the public inspection path. Inspect the
+    // rebound decisions before code generation consumes the new driver.
+    lib.inspect_script("our read p = std::text::config::load p".into())
+        .unwrap();
+    assert!(lib.schemes().file.0.get().is_some());
+    assert!(lib.schemes().config.0.get().is_some());
+
+    let mut d = lib.driver().unwrap();
+    d.load_library("std::text::config").unwrap();
+    d.effects.catalog.link_errors().unwrap();
+    d.infer_host_wrappers(true).unwrap();
+    for (path, name) in [
+        ("std::io::file", "$pending"),
+        ("std::text::config", "$names"),
+    ] {
+        let (node, plan) = d
+            .decisions
+            .column_plans
+            .iter()
+            .find(|(node, _)| node.text() == name)
+            .expect("cached scalar list");
+        assert_eq!(
+            node.ancestors().last().as_ref(),
+            Some(&d.bundled.loaded[path])
+        );
+        assert_eq!(d.decisions.float_cells.get(node), Some(&false));
+        assert!(matches!(plan.closed_item(), Some(lists::RowShape::Leaf)));
+    }
 }
