@@ -3261,6 +3261,8 @@ run_cmd do
 #print axioms Yulang.BiocSummaries.any_hit
 #print axioms Yulang.BiocSummaries.all_hit
 #print axioms Yulang.BiocSummaries.picks
+#print axioms Yulang.BiocSummaries.type7_bounds
+#print axioms Yulang.BiocSummaries.type7_blend
 #print axioms Yulang.BiocSeries.scan_length
 #print axioms Yulang.BiocSeries.scan_at
 #print axioms Yulang.BiocSeries.scan_fill
