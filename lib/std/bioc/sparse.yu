@@ -5,7 +5,7 @@ use std::bioc::delayed::*
 use std::stats::*
 use std::stats::numeric::*
 use std::stats::weights::{*, indexed_weighted_mean, indexed_weighted_spread, indexed_frequency_spread,
-    indexed_weighted_median, indexed_frequency_median, indexed_r_median}
+    indexed_weighted_median, indexed_frequency_median, indexed_r_median, indexed_median_with}
 use std::bioc::matrix::{*, scale_mads, check_rank, picks}
 use std::stats::multivariate::*
 use std::stats::order::{*, stable_order, insertion, quantile_at}
@@ -69,6 +69,8 @@ pub struct compressed_matrix {
     pub m.col_weighted_mads ws = sparse_col_weighted_mads ws m
     pub m.row_weighted_medians_r ws = sparse_row_weighted_medians_r ws m
     pub m.col_weighted_medians_r ws = sparse_col_weighted_medians_r ws m
+    pub m.row_weighted_medians_with rule ws = sparse_row_weighted_medians_with rule ws m
+    pub m.col_weighted_medians_with rule ws = sparse_col_weighted_medians_with rule ws m
     pub m.row_weighted_mads_r ws = sparse_row_weighted_mads_r ws m
     pub m.col_weighted_mads_r ws = sparse_col_weighted_mads_r ws m
     pub m.row_frequency_medians counts = sparse_row_frequency_medians counts m
@@ -464,6 +466,8 @@ pub sparse_row_weighted_mads ws m = sparse_col_weighted_mads ws (sparse_transpos
 pub sparse_col_weighted_mads ws m = scale_mads: indexed_columns (indexed_weighted_median true true) ws m
 pub sparse_row_weighted_medians_r ws m = sparse_col_weighted_medians_r ws (sparse_transpose m)
 pub sparse_col_weighted_medians_r ws m = indexed_columns (indexed_r_median false) ws m
+pub sparse_row_weighted_medians_with rule ws m = sparse_col_weighted_medians_with rule ws (sparse_transpose m)
+pub sparse_col_weighted_medians_with rule ws m = indexed_columns (indexed_median_with rule) ws m
 pub sparse_row_weighted_mads_r ws m = sparse_col_weighted_mads_r ws (sparse_transpose m)
 pub sparse_col_weighted_mads_r ws m = scale_mads: indexed_columns (indexed_r_median true) ws m
 pub sparse_row_frequency_medians counts m = sparse_col_frequency_medians counts (sparse_transpose m)

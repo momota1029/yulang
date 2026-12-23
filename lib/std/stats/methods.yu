@@ -165,6 +165,7 @@ pub role WeightedStatistics 'xs:
     pub xs.weighted_median weights = weighted_median(weights,xs)
     pub xs.weighted_mad weights = weighted_mad(weights,xs)
     pub xs.weighted_median_r weights = weighted_median_r weights xs
+    pub xs.weighted_median_with rule weights = weighted_median_with rule weights xs
     pub xs.weighted_mad_r weights = weighted_mad_r weights xs
     pub xs.frequency_median counts = frequency_median counts xs
     pub xs.frequency_mad counts = frequency_mad counts xs

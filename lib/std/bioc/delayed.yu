@@ -4,7 +4,7 @@ use std::bioc::{*, positions, check_index}
 use std::bioc::matrix::{*, endpoints, scaled_mad, equal_count, log_sum_exp,
     has_value, all_values, order_stat, picks, indexed_axis, axis_means, scale_mads}
 use std::stats::weights::{*, indexed_weighted_spread, indexed_frequency_spread,
-    indexed_weighted_median, indexed_frequency_median, indexed_r_median}
+    indexed_weighted_median, indexed_frequency_median, indexed_r_median, indexed_median_with}
 use std::stats::*
 use std::stats::multivariate::*
 use std::stats::numeric::*
@@ -91,6 +91,8 @@ pub struct delayed_matrix {rows:int, cols:int, read:int -> int -> float} with:
     pub m.col_weighted_mads ws = scale_mads: delayed_axis false (indexed_weighted_median true true) ws m
     pub m.row_weighted_medians_r ws = delayed_axis true (indexed_r_median false) ws m
     pub m.col_weighted_medians_r ws = delayed_axis false (indexed_r_median false) ws m
+    pub m.row_weighted_medians_with rule ws = delayed_axis true (indexed_median_with rule) ws m
+    pub m.col_weighted_medians_with rule ws = delayed_axis false (indexed_median_with rule) ws m
     pub m.row_weighted_mads_r ws = scale_mads: delayed_axis true (indexed_r_median true) ws m
     pub m.col_weighted_mads_r ws = scale_mads: delayed_axis false (indexed_r_median true) ws m
     pub m.row_frequency_medians counts = delayed_axis true (indexed_frequency_median false) counts m

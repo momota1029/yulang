@@ -15,6 +15,7 @@ use std::bioc::matrix::*
 use std::bioc::delayed::*
 use std::bioc::sparse::*
 use std::stats::*
+use std::stats::weights::*
 my xs = [[1.0,0.0,3.0,4.0],[0.0,6.0,3.0,0.0],[2.0,8.0,1.0,5.0]]
 my a = assay_array xs
 my d = delayed_array a
@@ -63,6 +64,7 @@ def cases():
             calls += [f"weighted_{stat} {weights}" for stat in
                       ("vars", "sds", "pvars", "psds", "medians", "mads", "medians_r", "mads_r")]
             calls += [f"frequency_{stat} {counts}" for stat in ("vars", "sds", "medians", "mads")]
+            calls.append(f"weighted_medians_with tie_min {weights}")
             for reducer in calls:
                 call = f"{axis}_{reducer}"
                 ref = f"sparse_{call} m" if source == "m" else f"{call} a"
@@ -109,6 +111,7 @@ my x = m.with_missing [0,1] [1,0]
             check("missing", f"x.{axis}_observed_weighted_{op} {weights}")
         for op in ("vars", "sds", "medians", "mads"):
             check("missing", f"x.{axis}_observed_frequency_{op} {weights}")
+        check("missing", f"x.{axis}_observed_weighted_medians_with tie_max {weights}")
     for op in ("fill_masked 3.0", "fill_masked_rows [1,2,3]", "fill_masked_cols [3,1,4,2]"):
         check("missing", f"x.{op}", suffix=".realize")
     yield "missing", setup, checks

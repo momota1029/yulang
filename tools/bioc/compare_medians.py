@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare tie permutations and both interpolations directly with R and matrixStats."""
+"""Compare permutations, interpolation and discrete cuts with R and matrixStats."""
 
 import argparse
 from itertools import product
@@ -8,6 +8,8 @@ import random
 import subprocess
 
 from compare import literal, run
+
+TIES = ("min", "max", "mean", "weighted")
 
 REFERENCE = r"""
 suppressPackageStartupMessages(library(matrixStats))
@@ -20,7 +22,9 @@ for (pair in data) {
     ids <- sort.int(x, method="quick", index.return=TRUE)$ix
     med <- weightedMedian(x, w)
     mad <- weightedMad(x, w, constant=1)
-    cat(sprintf("%.17g %.17g", med, mad), ids - 1L, "\n")
+    cuts <- vapply(c("min","max","mean","weighted"),
+                   function(t) weightedMedian(x, w, ties=t), numeric(1))
+    cat(sprintf("%.17g", c(med, mad, cuts)), ids - 1L, "\n")
 }
 """
 
@@ -29,6 +33,11 @@ def samples():
     yield [3, 0, 1, -4, 0, -2], [1, 3, 4, 5, 6, 7]
     yield [0, 0, 10], [1, 2, 5]
     yield [2, -3, -2, 1, 0], [1, 2, 3, 4, 1]
+    # A rounded complement can equal 1/2 even when the prefix is smaller.
+    for gap in (0.0, 2**-54, 2**-53, 2**-52):
+        yield [-1.0, 1.0], [0.5 - gap, 0.5]
+    yield [9, -2, 1, 4, 5], [1, 1, 0, 0, 0]
+    yield [1, 4, 10, 16], [1, 2, 3, 0]
     rng = random.Random(2298)
 
     def weights(n):
@@ -94,8 +103,12 @@ def check_axes(args, seed, n, p):
     for (z in list(a$data, replace(a$data, !a$mask, NA_real_))) {
         emit(rowWeightedMedians(z, w=a$rw, na.rm=TRUE))
         emit(rowWeightedMads(z, w=a$rw, na.rm=TRUE))
+        for (t in c("min","max","mean","weighted"))
+            emit(rowWeightedMedians(z, w=a$rw, na.rm=TRUE, ties=t))
         emit(colWeightedMedians(z, w=a$cw, na.rm=TRUE))
         emit(colWeightedMads(z, w=a$cw, na.rm=TRUE))
+        for (t in c("min","max","mean","weighted"))
+            emit(colWeightedMedians(z, w=a$cw, na.rm=TRUE, ties=t))
     }
     """
     ref = subprocess.check_output(
@@ -107,6 +120,7 @@ use std::bioc::matrix::*
 use std::bioc::delayed::*
 use std::bioc::missing::*
 use std::bioc::sparse::*
+use std::stats::weights::*
 my a = assay_array {literal(data)}
 my mask = {literal(mask)}
 my d = delayed_array a
@@ -121,6 +135,8 @@ my cw = {literal(cw)}
             for axis, weight in (("row", "rw"), ("col", "cw")):
                 for op in ("medians", "mads"):
                     calls.append(f"{source}.{axis}_{kind}weighted_{op}_r {weight}")
+                for t in TIES:
+                    calls.append(f"{source}.{axis}_{kind}weighted_medians_with tie_{t} {weight}")
     program = setup + "".join(f"say: {call}\n" for call in calls)
     got = run(args, f"axis_{n}_{p}", program)
     for call, actual, want in zip(calls, got, expected * 3, strict=True):
@@ -141,25 +157,29 @@ def main():
     ).splitlines()
     if len(ref) != len(cases):
         raise AssertionError("reference length")
+    cuts = ",".join(f"weighted_median_with tie_{t} w x" for t in TIES)
     for start, stop in batches(cases):
         data = ",".join(f"({literal(x)},{literal(w)})" for x, w in cases[start:stop])
         program = f"""use std::stats::order::{{*,r_quick_order}}
 use std::stats::weights::*
 for (x,w) in [{data}]:
     say: r_quick_order x
-    say [weighted_median_r w x,weighted_mad_r w x]
+    say [weighted_median_r w x,weighted_mad_r w x,{cuts}]
 """
         out = iter(run(args, f"medians_{start:04}", program))
         for i, (order, results, line) in enumerate(
             zip(out, out, ref[start:stop], strict=True), start
         ):
-            med, mad, *ids = line.split()
+            fields = line.split()
+            split = 2 + len(TIES)
+            expected = list(map(float, fields[:split]))
+            ids = fields[split:]
             if order != list(map(int, ids)):
                 raise AssertionError(f"case {i}: order differs")
-            if results != [float(med), float(mad)]:
-                raise AssertionError(f"case {i}: {results} vs {med} {mad}")
+            if results != expected:
+                raise AssertionError(f"case {i}: {results} vs {expected}")
     print(f"{len(cases)} permutations ({sum(len(x) for x, _ in cases)} indices) matched R")
-    print(f"{2 * len(cases)} medians and raw MADs matched matrixStats")
+    print(f"{(2 + len(TIES)) * len(cases)} medians and raw MADs matched matrixStats")
     shapes = [(13, 17), (29, 23), (33, 51), (62, 17)]
     count = sum(check_axes(args, 312905 + i, n, p) for i, (n, p) in enumerate(shapes))
     print(f"{count} row/column medians and scaled MADs matched matrixStats")

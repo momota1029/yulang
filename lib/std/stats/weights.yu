@@ -4,6 +4,18 @@
 use std::stats::numeric::{*, p256, p512, unit, units, ratio}
 use std::stats::order::{*, stable_order, r_quick_order}
 
+// Only a cut between adjacent observations invokes a tie rule. Weights
+// refer to the two sides of the cut, not the individual observations.
+pub struct median_cut {lower:float, upper:float, lower_weight:float, upper_weight:float}
+
+pub tie_min(cut:median_cut) = cut.lower
+pub tie_max(cut:median_cut) = cut.upper
+pub tie_mean(cut:median_cut) =
+    my s = cut.lower+cut.upper
+    if finite s: s/2.0 else: cut.lower/2.0+cut.upper/2.0
+pub tie_weighted(cut:median_cut) =
+    cut.lower_weight*cut.lower+cut.upper_weight*cut.upper
+
 // Scale by exact squares to avoid materializing a squared deviation or
 // correlation outside binary64. Beyond five shifts the root itself is
 // already outside the finite positive range.
@@ -320,10 +332,49 @@ my r_location deviation ws total (xs:array float) =
             my center = units med
             r_wide_median ws [..(0..<n).map: \i -> int_abs(units(xs[i])-center)]
 
+// matrixStats 1.6.0, weightedMedian(interpolate=FALSE). Use the first
+// strict crossing and the rounded complement of the preceding mass.
+// Even 1 - (0.5 - 2^-54) can round to 0.5.
+my resolve_cut(rule:median_cut -> float, a:float, b:float, low:float) =
+    my high = 1.0-low
+    if high > 0.5: b
+    else: rule: median_cut {lower:a, upper:b, lower_weight:low, upper_weight:high}
+
+// BiocSummaries.median_cut. Only the active prefix of ws belongs to
+// this mask. If its sum overflowed, compare exact integer masses.
+my wide_cut rule (ws:array float) (xs:array float) order =
+    my masses = order.map: \i -> units ws[i]
+    my total = int_sum masses
+    my $prior = 0
+    my $k = 0
+    for w in masses:
+        if 2*($prior+w) > total: last
+        &prior += w
+        &k += 1
+    my b = xs[order[$k]]
+    if 2*$prior == total: resolve_cut rule xs[order[$k-1]] b 0.5
+    else: b
+
+my discrete_median rule (ws:array float) (total:float) (xs:array float) =
+    my order = r_quick_order xs
+    my $prior = 0.0
+    my $sum = 0.0
+    my $a = xs[order[0]]
+    my $b = $a
+    if finite total:
+        for i in order:
+            &prior = $sum
+            &sum += ws[i]/total
+            &a = $b
+            &b = xs[i]
+            if $sum > 0.5: last
+    if $sum > 0.5: resolve_cut rule $a $b $prior
+    else: wide_cut rule ws xs order
+
 // The R permutation depends on every retained position, including
 // implicit zeros. Compact the weights once per mask, then scatter only
 // stored values into the current axis. No matrix is materialized.
-our masked_r_median deviation (weights:list float) =
+my masked_r_location location (weights:list float) =
     check_weights weights
     my n = builtin::length weights
     my prepare (skip:list int) =
@@ -343,7 +394,7 @@ our masked_r_median deviation (weights:list float) =
         if $count == 0: builtin::abort "stats: expected a positive weight"
         my slots = $slots
         my count = $count
-        my reduce = r_location deviation $ws $total
+        my reduce = location $ws $total
         my from_indices start stop index value =
             my $xs:array float = [..(0..<count).map: \_ -> 0.0]
             for k in start..<stop:
@@ -354,7 +405,10 @@ our masked_r_median deviation (weights:list float) =
         from_indices
     prepare
 
+our masked_r_median deviation weights = masked_r_location (r_location deviation) weights
 our indexed_r_median deviation weights = masked_r_median deviation weights []
+our masked_median_with rule weights = masked_r_location (discrete_median rule) weights
+our indexed_median_with rule weights = masked_median_with rule weights []
 
 my dense_indexed weights reduce =
     my column (xs:list float) =
@@ -371,6 +425,9 @@ pub weighted_mad({interpolate=true}, weights, xs) =
 
 pub weighted_median_r weights xs =
     dense_indexed weights (indexed_r_median false weights) xs
+
+pub weighted_median_with rule weights xs =
+    dense_indexed weights (indexed_median_with rule weights) xs
 
 pub weighted_mad_r weights xs =
     dense_indexed weights (indexed_r_median true weights) xs

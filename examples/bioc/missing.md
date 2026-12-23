@@ -170,6 +170,7 @@ say: x.row_observed_frequency_medians [1,99,3,4]
 | `row_observed_weighted_medians w` | `col_observed_weighted_medians w` | 重みの中心間で補間した中央値 |
 | `row_observed_weighted_mads w` | `col_observed_weighted_mads w` | 同じ補間で求めた MAD の 1.4826 倍 |
 | `row_observed_weighted_medians_r w` | `col_observed_weighted_medians_r w` | 観測値を R と同じ順で補間した中央値 |
+| `row_observed_weighted_medians_with rule w` | `col_observed_weighted_medians_with rule w` | 観測値の重みが半分で分かれるときに `rule` で選ぶ中央値 |
 | `row_observed_weighted_mads_r w` | `col_observed_weighted_mads_r w` | 同じ順序規則で求めた MAD の 1.4826 倍 |
 | `row_observed_frequency_medians counts` | `col_observed_frequency_medians counts` | 整数回繰り返した標本の中央値 |
 | `row_observed_frequency_mads counts` | `col_observed_frequency_mads counts` | 同じ標本の MAD の 1.4826 倍 |
@@ -190,17 +191,22 @@ say: x.row_observed_frequency_medians [1,99,3,4]
 ```yulang
 use std::bioc::sparse::*
 use std::bioc::missing::*
+use std::stats::weights::*
 
 my m = sparsify [[0.0,9.0,0.0,-35.0]]
 my observed = m.with_missing [0] [1]
 my w = [1.0,6.0,3.0,4.0]
 say: observed.row_observed_weighted_medians w
 say: observed.row_observed_weighted_medians_r w
+say: observed.row_observed_weighted_medians_with tie_min w
+say: observed.row_observed_weighted_medians_with tie_max w
 ```
 
 ```text
 [-7.0]
 [-15.0]
+[-35.0]
+[0.0]
 ```
 
 [R で使う関数の選び方](matrix-generics.md#重みの解釈)と

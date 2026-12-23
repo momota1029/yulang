@@ -123,6 +123,19 @@ fn weights_validate_support_lengths_and_denominators() {
         ("weighted_median_r [1,0] [1.0,0.0/0.0]", "finite"),
         ("weighted_mad_r [1.0/0.0] [1]", "finite"),
         ("weighted_median_r [1] [1,2]", "unequal"),
+        ("weighted_median_with tie_min [1] [1,2]", "unequal"),
+        (
+            "weighted_median_with tie_mean [0,0] [1,2]",
+            "positive weight",
+        ),
+        (
+            "weighted_median_with tie_max [-1,1] [1,2]",
+            "negative weight",
+        ),
+        (
+            "weighted_median_with tie_weighted [1,0] [1,0.0/0.0]",
+            "finite",
+        ),
         ("frequency_median [0,0] [2,3]", "one observation"),
         ("frequency_mad [0,1,1] [4,5]", "unequal"),
         ("frequency_covariance [1,0] [4,5] [3,2]", "two observations"),
@@ -212,6 +225,47 @@ weighted_mad_r [1,2,3,4,1] [2,-3,-2,1,0]"#,
             // R's rounded center splits the tie between distances to ±2.
             f64::EPSILON,
             2.0,
+        ],
+    );
+}
+
+#[test]
+fn discrete_median_uses_both_sides_of_the_cut_and_only_calls_the_rule_on_ties() {
+    close(
+        r#"use std::stats::weights::*
+use std::stats::methods::*
+my xs = [0.0,1.0,10.0,11.0]
+my w = [2.0,1.0,2.0,1.0]
+xs.weighted_median_with tie_min w
+weighted_median_with tie_max w xs
+xs.weighted_median_with tie_mean w
+weighted_median_with tie_weighted w xs
+my lower_quartile cut = 0.75*cut.lower+0.25*cut.upper
+weighted_median_with lower_quartile w xs
+my reject cut = builtin::abort "no tie expected"
+weighted_median_with reject [1,2,0] [9,4,1]
+weighted_median_with reject [0,3,0] [7,8,4]
+weighted_median_with tie_min [1.0e308,1.0e308,0] [9,4,1]
+weighted_median_with tie_max [1.0e308,1.0e308,0] [9,4,1]
+weighted_median_with tie_mean [1,1] [1.0e308,1.0e308]
+weighted_median_with tie_mean [1.0e308,1.0e308] [-1.0e308,1.0e308]
+my v = [0.49999999999999994,0.5]
+weighted_median_with tie_mean v [-1,1]
+weighted_median_with tie_weighted v [-1,1]"#,
+        &[
+            1.0,
+            10.0,
+            5.5,
+            5.5,
+            3.25,
+            4.0,
+            8.0,
+            4.0,
+            9.0,
+            1.0e308,
+            0.0,
+            0.0,
+            f64::EPSILON / 4.0,
         ],
     );
 }

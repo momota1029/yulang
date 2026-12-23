@@ -214,3 +214,33 @@ for path in sys.argv[3:]:
     assert outputs(sys.argv[1], source) == outputs(sys.argv[2], source), path
 PY
 ```
+
+## 補間を切ったときの 4 通りの境界処理
+
+基点は `cfdd4ff418`。[境界の指定](../../examples/stats/covariance.md#補間せずに境界の選び方を指定する)
+は既存の関数適用と構造体で表す。`weighted_median_with` は正の重みのある観測値を
+`weighted_median_r` と同じ順に並べ、正規化した重みの累積が初めて 0.5 を超えたところで止まる。
+直前の累積値を 1 から引いて 0.5 を超えないときだけ、二つの値と左右の質量を
+`median_cut` として受け取る関数を実行する。補間や MAD の既存の呼び出し方は変えていない。
+
+[matrixStats 1.6.0 の実装](https://github.com/cran/matrixStats/blob/1.6.0/src/weightedMedian_lowlevel_template.h)
+に合わせた判定では、値 `[-1,1]`、重み `[0.49999999999999994,0.5]` のとき、
+重みの和が 1 に、右の質量が 0.5 に丸められる。`tie_mean` は 0、
+`tie_weighted` は 2 の −54 乗を返す。重みの総和が溢れた場合は、
+マスクを通過した位置だけで整数の累積を取り直す。平均の和が溢れる場合は各項を先に半分にする。
+この二つの極端な場合の一致は R 側に求めず、個別に回帰検査した。
+
+[BiocSummaries](../../lean/Yulang/BiocSummaries.lean) の `median_cut` は
+境界前後の質量の不等式と等分の条件を自然数で扱う。`tied_average` は質量が等しいときの
+二つの平均の関係を分母を払った形で示す。`lake build --wfail Yulang.BiocMissing` と
+`lake env lean --trust=0 --stdin` で両方を調べ、公理は `propext`、`Classical.choice`、
+`Quot.sound`。浮動小数点の丸めやソースとの対応はこの主張に含まれない。
+
+Linux x86_64、R 4.5.3、matrixStats 1.6.0、jsonlite 2.1.0、`YULANG_CACHE=off`。
+上の [compare_medians.py](../../tools/bioc/compare_medians.py) を拡張して実行した。
+3,978 列で添字 73,367 個、補間・生の MAD・4 種の境界処理を合わせて 23,868 個、
+行列の同じ 4 形状で行・列、3 表現、欠損の有無を含めて 8,820 個の数値が一致した。
+比較には有効数字 17 桁を使い、数値の許容誤差は設けていない。正負の 0 は等しい。
+追加の [列の検査](../../crates/yu-core/tests/script_stats/weights.rs)では独自の関数、
+候補が一つのときの非実行、[行列の検査](../../crates/yu-core/tests/script_stats/bioc_missing.rs)
+では欠損を読み出すと停止する入力と、呼び出し元の重み配列の保持も確認した。

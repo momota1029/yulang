@@ -82,6 +82,32 @@ s.col_missing_counts
 }
 
 #[test]
+fn observed_discrete_medians_keep_implicit_zeros_and_skip_unreadable_positions() {
+    let src = r#"use std::stats::weights::*
+my a = [[0.0,9.0,0.0,12.0],[8.0,9.0,8.0,0.0]]
+my d = delayed 2 4: \i j ->
+    if j == 1: builtin::abort "read a hole" else: a[i][j]
+my m = d.with_missing [0,1] [1,1]
+my c = (sparsify a).with_missing [0,1] [1,1]
+my w:array float = [1.0,6.0,3.0,4.0]
+m.row_observed_weighted_medians_with tie_min w
+c.row_observed_weighted_medians_with tie_max w
+m.masked_transpose.col_observed_weighted_medians_with tie_mean w
+c.masked_transpose.col_observed_weighted_medians_with tie_weighted w
+w"#;
+    assert_eq!(
+        roots(&format!("{IMPORTS}{src}")),
+        [
+            "[0.0, 0.0]",
+            "[12.0, 8.0]",
+            "[6.0, 4.0]",
+            "[6.0, 4.0]",
+            "[1.0, 6.0, 3.0, 4.0]",
+        ]
+    );
+}
+
+#[test]
 fn absent_implicit_zeros_and_stored_values_both_change_divisors() {
     let src = r#"my a = [[0.0,6.0,2.0,4.0,0.0],[2.0,0.0,2.0,0.0,4.0]]
 my m = (sparsify a).with_missing [0,0,0,1,1] [0,1,1,3,4]

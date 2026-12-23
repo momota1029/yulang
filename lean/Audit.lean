@@ -3293,6 +3293,8 @@ run_cmd do
 #print axioms Yulang.BiocSummaries.upper_blend
 #print axioms Yulang.BiocSummaries.repeated_interval
 #print axioms Yulang.BiocSummaries.half_mass
+#print axioms Yulang.BiocSummaries.median_cut
+#print axioms Yulang.BiocSummaries.tied_average
 #print axioms Yulang.BiocSummaries.virtual_order
 #print axioms Yulang.BiocSummaries.any_hit
 #print axioms Yulang.BiocSummaries.all_hit

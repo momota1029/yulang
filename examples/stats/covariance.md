@@ -180,6 +180,45 @@ R の [quick ソート](https://stat.ethz.ch/R-manual/R-devel/library/base/html/
 重みや値の桁が大きく異なるときは、整数で重みの区間を扱う既定の関数が適している。
 計算の範囲と例外は[照合記録](../../notes/verification/2026-12-23-weighted-median.md)を参照。
 
+### 補間せずに境界の選び方を指定する
+
+`weighted_median_with rule w xs` は、累積重みが半分を超える最初の値を使う。
+ちょうど半分で切れる場合は境界の両側が候補になる。下の例では 0 と 1 の重みの和も、
+10 と 11 の重みの和も 3 なので、候補は 1 と 10。
+
+```yulang
+use std::stats::weights::*
+use std::stats::methods::*
+
+my xs = [0.0,1.0,10.0,11.0]
+my w = [2.0,1.0,2.0,1.0]
+say: weighted_median_with tie_min w xs
+say: xs.weighted_median_with tie_max w
+say: xs.weighted_median_with tie_mean w
+say: xs.weighted_median_with tie_weighted w
+```
+
+```text
+1.0
+10.0
+5.5
+5.5
+```
+
+| [matrixStats の `ties`](https://github.com/cran/matrixStats/blob/1.6.0/R/weightedMedian.R) | 渡す関数 | 選び方 |
+| --- | --- | --- |
+| `min` | `tie_min` | 小さい方 |
+| `max` | `tie_max` | 大きい方 |
+| `mean` | `tie_mean` | 二つの算術平均 |
+| `weighted` | `tie_weighted` | 境界の左右の合計重みで加重平均 |
+
+自分で選ぶ場合は `median_cut` から `float` を返す関数を渡す。`lower` と `upper` が候補値、
+`lower_weight` と `upper_weight` が左右の合計重みの比率である。候補が一つなら関数を呼ばない。
+R 4.5.3 と matrixStats 1.6.0 に合わせ、重みを正規化してから加算し、直前の累積値を
+1 から引いて境界を判定する。丸めにより二つの平均が異なることがある。
+重みの総和が溢れる場合は整数単位で判定する。`tie_mean` は和が溢れる場合だけ各値を先に半分にする。
+常に整数単位で判定して平均を取るには `weighted_median(interpolate=false,w,xs)` を使う。
+
 ### 複数列をまとめる
 
 [表の度数をそのまま使う実行例](weights.yu)では、行を複製せずに集計する。

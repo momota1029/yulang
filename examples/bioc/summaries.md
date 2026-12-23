@@ -52,6 +52,7 @@ say: m.row_all 2.0
 | `row_weighted_medians ws` | `col_weighted_medians ws` | 重みの区間の中心間を線形補間した中央値 |
 | `row_weighted_mads ws` | `col_weighted_mads ws` | 上と同じ補間で求めた MAD の 1.4826 倍 |
 | `row_weighted_medians_r ws` | `col_weighted_medians_r ws` | R 4.5.3 と matrixStats 1.6.0 の順で補間した中央値 |
+| `row_weighted_medians_with rule ws` | `col_weighted_medians_with rule ws` | 補間を行わず、境界にある 2 値を `rule` で処理した中央値 |
 | `row_weighted_mads_r ws` | `col_weighted_mads_r ws` | R と同じ順で絶対偏差も並べ替えた MAD の 1.4826 倍 |
 | `row_frequency_medians ns` | `col_frequency_medians ns` | 反復した列の中央値 |
 | `row_frequency_mads ns` | `col_frequency_mads ns` | 反復した列の MAD の 1.4826 倍 |
@@ -91,6 +92,7 @@ say: m.row_all 2.0
 | `sparse_row_weighted_medians` | `sparse_col_weighted_medians` |
 | `sparse_row_weighted_mads` | `sparse_col_weighted_mads` |
 | `sparse_row_weighted_medians_r` | `sparse_col_weighted_medians_r` |
+| `sparse_row_weighted_medians_with` | `sparse_col_weighted_medians_with` |
 | `sparse_row_weighted_mads_r` | `sparse_col_weighted_mads_r` |
 | `sparse_row_frequency_medians` | `sparse_col_frequency_medians` |
 | `sparse_row_frequency_mads` | `sparse_col_frequency_mads` |
@@ -125,3 +127,6 @@ say: m.row_all 2.0
   [異なる重みを付けた例](../stats/covariance.md#同値の順序を-r-の-matrixstats-に合わせる)で両者を比較できる。
   `sparseMatrixStats` 1.22.0 で照合した整数の重みには `row_frequency_medians` を使った。
   Yulang では保存形式によって補間規則を切り替えない。
+- `ties` を指定する場合は `use std::stats::weights::*` で[境界の選び方](../stats/covariance.md#補間せずに境界の選び方を指定する)
+  を読み込む。例えば `m.row_weighted_medians_with tie_max ws` は大きい方を選ぶ。
+  `_r` と `_with` は疎行列の暗黙の 0 にも位置を割り当て、一度に 1 行または 1 列を並べ替える。

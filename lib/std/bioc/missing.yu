@@ -7,7 +7,8 @@ use std::stats::numeric::{*, check_values}
 use std::stats::missing::*
 use std::bioc::matrix::{*, scale_mads}
 use std::stats::weights::{*, masked_weighted_mean, masked_weighted_spread,
-    masked_frequency_spread, masked_weighted_median, masked_frequency_median, masked_r_median}
+    masked_frequency_spread, masked_weighted_median, masked_frequency_median, masked_r_median,
+    masked_median_with}
 
 pub role MissingPositions 'm:
     pub m.masked_columns = masked_columns m
@@ -74,6 +75,8 @@ pub struct masked_matrix {
     pub m.col_observed_weighted_mads ws = col_observed_weighted_mads ws m
     pub m.row_observed_weighted_medians_r ws = row_observed_weighted_medians_r ws m
     pub m.col_observed_weighted_medians_r ws = col_observed_weighted_medians_r ws m
+    pub m.row_observed_weighted_medians_with rule ws = row_observed_weighted_medians_with rule ws m
+    pub m.col_observed_weighted_medians_with rule ws = col_observed_weighted_medians_with rule ws m
     pub m.row_observed_weighted_mads_r ws = row_observed_weighted_mads_r ws m
     pub m.col_observed_weighted_mads_r ws = col_observed_weighted_mads_r ws m
     pub m.row_observed_frequency_medians counts = row_observed_frequency_medians counts m
@@ -307,6 +310,8 @@ pub row_observed_weighted_mads ws m = scale_mads: weighted_axis true (masked_wei
 pub col_observed_weighted_mads ws m = scale_mads: weighted_axis false (masked_weighted_median true true) ws m
 pub row_observed_weighted_medians_r ws m = weighted_axis true (masked_r_median false) ws m
 pub col_observed_weighted_medians_r ws m = weighted_axis false (masked_r_median false) ws m
+pub row_observed_weighted_medians_with rule ws m = weighted_axis true (masked_median_with rule) ws m
+pub col_observed_weighted_medians_with rule ws m = weighted_axis false (masked_median_with rule) ws m
 pub row_observed_weighted_mads_r ws m = scale_mads: weighted_axis true (masked_r_median true) ws m
 pub col_observed_weighted_mads_r ws m = scale_mads: weighted_axis false (masked_r_median true) ws m
 pub row_observed_frequency_medians counts m = weighted_axis true (masked_frequency_median false) counts m

@@ -111,6 +111,23 @@ theorem repeated_interval (a w target : Int) :
 theorem half_mass (x y a : K) :
     ((2*a+1)-2*a)*x + (2*a-(2*a-1))*y = x+y := by grind
 
+-- At the first strict crossing, the observation to the right of the
+-- cut is admissible. The left neighbor is admissible exactly when the
+-- two sides carry equal mass. Here "after" excludes the crossing item.
+theorem median_cut (prior weight after : Nat)
+    (left : 2 * prior ≤ prior + weight + after)
+    (right : prior + weight + after < 2 * (prior + weight)) :
+    2 * after < prior + weight + after ∧
+    (2 * (weight + after) ≤ prior + weight + after ↔ prior = weight + after) := by
+  omega
+
+-- In exact arithmetic the two averaging rules agree on a tied cut.
+-- Summing normalized binary64 weights may move a cut in either direction.
+theorem tied_average (a b x y : K) (tie : a = b) :
+    2 * (a*x + b*y) = (a+b)*(x+y) := by
+  subst b
+  grind
+
 -- A rank inside the virtual run is independent of its allocated size.
 theorem virtual_order {A : Type} (xs ys : List A) (z : A) (n i : Nat) :
     (xs ++ List.replicate n z ++ ys)[i]? =
