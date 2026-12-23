@@ -37,6 +37,9 @@ python3 -B tools/script-time/pipeline.py "$old" "$new" example.yu expected.txt -
 
 ## 同じ数値計算を R と Python で比べる
 
+[高階関数・平均・特異値の検証記録](../../notes/verification/2026-12-23-numeric-traversals/README.md)
+には、読み込み後の実行、新しいプロセスの起動、検査済みイメージの再利用を分けて掲載した。
+
 [比較側](languages.py)は上と同じ release ディレクトリと
 [高階関数・遅延行列の入力](../../notes/verification/2026-12-23-bioc-callbacks/inputs.py)を使う。
 NumPy と [Rscript](languages.R) を実行できる Linux 環境で、リポジトリのルートから実行する。
