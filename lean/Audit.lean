@@ -3167,6 +3167,8 @@ run_cmd do
 #print axioms Yulang.BlockQR.update_eq
 #print axioms Yulang.BlockQR.fold_eq
 #print axioms Yulang.BlockQR.blocks_eq
+#print axioms Yulang.BlockQR.independent
+#print axioms Yulang.BlockQR.schedule_eq
 #print axioms Yulang.FieldBoundary.first_eq
 #print axioms Yulang.FieldBoundary.all_eq
 #print axioms Yulang.FieldBoundary.trim_eq
