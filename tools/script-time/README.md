@@ -35,6 +35,30 @@ python3 -B tools/script-time/pipeline.py "$old" "$new" example.yu expected.txt -
 通常の QR 法と近似法を別のプロセスで交互に実行し、各寄与率を事前に求めた値と照合する。
 [入力と測定結果](../../notes/verification/2026-12-23-sparse-decompositions.md)に条件と限界を記した。
 
+## 統計の列演算を NumPy と比べる
+
+```sh
+python3 -B tools/script-time/summaries.py "$old" "$new" --jit "$native" --cpu 8
+```
+
+[列演算の計測器](summaries.py) は Linux 上で 20 万件の入力を毎回生成する。
+Yulang は読み込みとコンパイルを済ませ、毎回新しい VM で実行する。
+機械語の生成、出力と期待値の照合も実行時間に含む。
+NumPy は読み込みを済ませ、返された数値を計測直後に照合する。
+式から配列を作る場合と、連番用の配列を上書きする場合を分ける。
+重みは両方とも同じ連番から生成し、先頭 5 万件をゼロにする。
+各入力で予熱 1 回の後に順序を交替して 3 組を測る。`--pairs 5` で 5 組に変更できる。
+
+第 2 引数と `--jit` は省略できる。`--case` で入力を繰り返し指定できる。
+指定しないと、等間隔の列と逆数の列の平均（`average`、`reciprocal`）、
+母分散（`variance`）、内積（`dot`）、母共分散（`covariance`）、
+重み付き平均と重み付き母分散（`weighted`、`wvar`）、
+両方の列に値がある行の選択（`pairs`）を測る。
+`pairs` は選択後の行数と各列から 1 要素ずつを照合する。
+Yulang の期待値は `0ce3198da6` の出力で固定し、全バイトを比較する。
+NumPy の `average` と `pairs` は数値の一致、ほかは相対誤差 2 × 10⁻¹⁴ 以内を要求する。
+加算順や丸めの違いがあるため、この許容範囲は二つの実装の一般的な誤差上限を意味しない。
+
 ## 同じ数値計算を R と Python で比べる
 
 [高階関数・平均・特異値の検証記録](../../notes/verification/2026-12-23-numeric-traversals/README.md)
