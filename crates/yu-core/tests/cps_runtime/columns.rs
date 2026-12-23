@@ -215,3 +215,15 @@ run 521"#,
         "(521, 135981)\n",
     );
 }
+
+#[test]
+fn a_closed_numeric_map_does_not_wait_for_a_mixed_callback() {
+    let t = check(
+        r#"my square (x:float) = x*x
+my xs = (0..<521).map: \i -> 0.5*i
+my ys = xs.map square
+say (ys[3],ys[520])"#,
+        "(2.25, 67600.0)\n",
+    );
+    assert!(t.grouped_steps > 2 * 480);
+}

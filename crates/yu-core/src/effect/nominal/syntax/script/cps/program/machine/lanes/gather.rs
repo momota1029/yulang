@@ -48,7 +48,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         self.with_columns(id, up, &source, len, &[], Some(&prefix))
     }
 
-    fn with_columns(
+    pub(in super::super) fn with_columns(
         &mut self,
         id: u32,
         up: &[V],
@@ -130,6 +130,35 @@ impl Engine {
             seeds.push(kind);
         }
         let code = Kernel::lower_fields(&bound.plan, &words, &seeds, item, None)?;
+        // A projection is already materialized by the gather. Do not
+        // elide a branch guard or checked arithmetic with an unused
+        // result, even when the returned value is a bare column.
+        if initial.is_empty()
+            && prefix.is_none()
+            && code.mask().is_none()
+            && let Expr::Column(i) = code.nodes[code.outputs[0] as usize].op
+            && code.nodes.iter().all(|n| {
+                matches!(
+                    n.op,
+                    Expr::Item | Expr::Column(_) | Expr::Capture(_) | Expr::Fixed(_)
+                )
+            })
+        {
+            let mut data = Vec::new();
+            match grid.columns.swap_remove(i as usize) {
+                Cow::Borrowed(values) => {
+                    data.try_reserve_exact(len).ok()?;
+                    data.extend_from_slice(values);
+                }
+                Cow::Owned(values) => data = values,
+            }
+            return Some(Completed {
+                result: V::packed(code.result().base(), data, None),
+                native: false,
+                calls: code.counts.0.checked_mul(len)?,
+                tails: code.counts.1.checked_mul(len)?,
+            });
+        }
         let env = code.arguments(&words)?;
         let mut out = Vec::new();
         if initial.is_empty() {
@@ -206,8 +235,16 @@ fn align<'a>(
     let kind = Kind::of(sample)?;
     let mut data = Vec::new();
     data.try_reserve_exact(n).ok()?;
-    for i in 0..n {
-        data.push(kind.pack(source.word(index(i)?)?)?);
+    if let Axis::Values(ids) = indices
+        && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = source
+    {
+        for &i in ids.get(..n)? {
+            data.push(*xs.get(usize::try_from(i).ok()?)?);
+        }
+    } else {
+        for i in 0..n {
+            data.push(kind.pack(source.word(index(i)?)?)?);
+        }
     }
     Some((sample, Cow::Owned(data)))
 }

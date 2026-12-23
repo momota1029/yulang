@@ -79,6 +79,19 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let Some((source, length)) = Source::from(&sequence) else {
             return Ok(());
         };
+        // A closed real map can keep succeeding in the scalar plan
+        // without ever warming the mixed callback cache below. Try
+        // its guarded traversal once, using the same checked body.
+        if MAP
+            && (256..=lanes::MAX_CELLS).contains(&length)
+            && matches!(source.word(0), Some(Word::Float(_)))
+            && real::Plan::get(self.p, f).is_some_and(|plan| !plan.tuple)
+            && let Some(result) = self.with_columns(id, up, &source, length, &[], None)
+        {
+            self.regs[dst] = result;
+            self.pc = exit;
+            return Ok(());
+        }
         // Use the original Push buffer. It belongs to this invocation,
         // and an ordinary Step may still capture it after a partial run.
         let mut output = if MAP {
