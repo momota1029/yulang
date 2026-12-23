@@ -60,4 +60,4 @@ say: p.predict_rows (sparsify [[6.0,0.0,0.0,0.0]])
 
 [BiocSingular の分解](https://bioconductor.org/packages/release/bioc/vignettes/BiocSingular/inst/doc/decomposition.html)と
 [部分空間反復の論文](https://arxiv.org/abs/0909.4061)を参照した。
-[照合記録](../../notes/verification/2026-12-23-sparse-decompositions.md)に、NumPy の QR・SVD を使った独立計算と復元誤差を記した。
+[照合記録](../../notes/verification/2026-12-23-sparse-decompositions.md)に、NumPy の QR・SVD を使った独立計算、復元誤差と 144 行 48 列の疎行列での速度比較を記した。
