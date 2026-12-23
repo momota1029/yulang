@@ -541,6 +541,21 @@ theorem column_fold (f : α → β) (step : γ → β → γ) (init : γ) (xs : 
   | nil => rfl
   | cons a xs ih => simp [ih]
 
+theorem append_each (xs : List α) (f : α → β) (init : List β) :
+    xs.foldl (fun acc x => acc ++ [f x]) init = init ++ xs.map f := by
+  induction xs generalizing init with
+  | nil => simp
+  | cons a xs ih => simp [ih]
+
+-- A consecutive list is represented by its start and length. Require
+-- the end-to-end translation for every index, not only the endpoints.
+theorem translated_range (first next : Int) (n : Nat) (f : Int → Int)
+    (translated : ∀ i : Nat, i < n → f (first + i) = next + i) :
+    ((List.range n).map (fun i : Nat => first + i)).map f =
+      (List.range n).map (fun i : Nat => next + i) := by
+  rw [List.map_map]
+  exact List.map_congr_left fun i h => translated i (List.mem_range.mp h)
+
 -- A conditional can be evaluated as three columns when all three
 -- computations are pure and representable. No such requirement is
 -- imposed on the continuation after an unsuccessful block.
@@ -586,6 +601,19 @@ theorem fold_rows (step : β → α → M β) (init : β) (rows : List (List α)
   | nil => rfl
   | cons row rest ih =>
     simp only [List.foldlM_cons, List.flatten_cons, List.foldlM_append, ih]
+
+-- Cover every input by an interval on which the body succeeds without
+-- altering the state. A branch of the body outside it may still abort.
+theorem bounded_loop (xs : List Int) (lo hi : Int) (step : β → Int → M β) (s : β)
+    (bounds : ∀ x ∈ xs, lo ≤ x ∧ x ≤ hi)
+    (silent : ∀ x, lo ≤ x → x ≤ hi → step s x = pure s) :
+    xs.foldlM step s = pure s := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    have h := bounds x (by simp)
+    rw [List.foldlM_cons, silent x h.1 h.2, pure_bind]
+    exact ih fun y hy => bounds y (List.mem_cons_of_mem _ hy)
 
 end Commit
 
