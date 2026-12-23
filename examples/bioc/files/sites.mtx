@@ -1,0 +1,14 @@
+%%MatrixMarket matrix coordinate real general
+% Five channels at seven sites. Channels and sites may have no records.
+5 7 11
+1 2 2
+5 4 7
+1 2 -0.5
+1 6 -3
+4 4 2
+3 2 5
+4 4 -2
+3 6 8.5
+5 2 3
+4 2 1
+2 2 -4
