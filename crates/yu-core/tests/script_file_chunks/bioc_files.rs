@@ -441,3 +441,43 @@ say fit.variance"#;
         }
     });
 }
+
+#[test]
+fn split_feature_rows_drop_padding_before_both_scaling_and_sample_projection() {
+    let body = r#"my f = csv_matrix(path 0)
+my p = pca_feature_file(rank=just 2,block_size=3,f)
+say p.origins[0]+p.offsets[0]
+say p.origins[1]+p.offsets[1]
+for v in p.variance: say v
+for x in p.sdev: say x
+say: builtin::length p.rotated
+say p.rotated[5][0]
+say p.rotated[6][0]
+say p.rotated[0][1]
+my t = pca_feature_file(scale=true,block_size=3,f)
+for x in t.sdev: say x"#;
+    with_file(format!("{FILES}{FEATURES}{body}"), |image| {
+        // Blocks of three cover seven samples. Treating the final two
+        // padding values as observations would change both large centers.
+        let x = b"channel,a,b,c,d,e,f,g\nu,9,11,10,10,10,10,10\nv,20,20,20,20,20,17,23\n";
+        let got = run_files(image, &[x]).unwrap();
+        let root = 3.0_f64.sqrt();
+        check_numbers(
+            &got,
+            &[
+                10.0,
+                20.0,
+                90.0,
+                10.0,
+                root,
+                1.0 / root,
+                7.0,
+                -3.0,
+                3.0,
+                -1.0,
+                1.0,
+                1.0,
+            ],
+        );
+    });
+}

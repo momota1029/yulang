@@ -11,7 +11,7 @@ import tempfile
 
 import numpy as np
 
-from compare_randomized import cases as randomized_cases, reference
+from compare_randomized import Case as RandomCase, cases as randomized_cases, reference
 
 
 @dataclass
@@ -176,6 +176,52 @@ say: (fit.project_feature_file new).rotated
     same("reordered features", pred, ((unseen - shift) / unit) @ v)
 
 
+def compare_spilled_samples(cli, directory):
+    # Eight long feature rows span a file-backed block and an in-memory
+    # tail. A nonzero common baseline makes retained padding observable.
+    n, p = 1027, 8
+    rng = np.random.default_rng(509)
+    x = rng.integers(-25, 25, (n, p)) + 1_000_000
+    with (directory / "long.csv").open("w", encoding="utf-8", newline="") as f:
+        table = csv.writer(f)
+        table.writerow(["id", *range(n)])
+        for i, row in enumerate(x.T):
+            table.writerow([f"v{i}", *row])
+    ids = [0, 36, 37, 1025, 1026]
+    program = f"""use std::bioc::files::*
+use std::bioc::pcatools::*
+use std::bioc::pcatools_file::*
+use std::stats::*
+my path = std::text::path::of_bytes: std::text::str::to_bytes "long.csv"
+my f = csv_matrix(path)
+my report (p:pca_result) =
+    say: builtin::length p.rotated
+    say p.sdev
+    say p.variance
+    say p.loadings
+    say: gather {ids} p.rotated
+report: pca_feature_file(scale=true,rank=just 3,block_size=37,f)
+report: random_feature_pca(scale=true,oversample=1,seed=77,iterations=1,3,f)
+"""
+    result = subprocess.run([cli, "run"], cwd=directory, input=program, text=True,
+                            capture_output=True, timeout=180)
+    if result.returncode:
+        raise RuntimeError(result.stderr)
+    raw = list(map(json.loads, result.stdout.splitlines()))
+    z = (x - x.mean(axis=0)) / x.std(axis=0, ddof=1)
+    for i in range(2):
+        rows, sd, pct, v, scores = raw[5*i:5*i+5]
+        if rows != n:
+            raise AssertionError(f"{rows} vs {n} samples")
+        options = RandomCase("long", x, k=3, extra=1, seed=77, iterations=1,
+                             sparse=False, scale=True, exact=i == 0)
+        d, axes = reference(options, z)
+        v = np.asarray(v)
+        for actual, expected in [(sd, d / np.sqrt(n-1)), (pct, 100*d**2 / np.sum(z*z)),
+                                 (v @ v.T, axes @ axes.T), (scores, z[ids] @ v)]:
+            np.testing.assert_allclose(actual, expected, rtol=2e-9, atol=2e-10, equal_nan=False)
+
+
 def compare_spilled_features(cli, directory):
     # 1,024 rows of 8 doubles fill the host's 64 KiB block. Use the
     # unflushed last row as well as rows near both ends of the first block.
@@ -226,6 +272,8 @@ def main():
             print(case.name, "passed")
         compare_spilled_features(args.cli.resolve(), Path(name))
         print("spilled_features passed")
+        compare_spilled_samples(args.cli.resolve(), Path(name))
+        print("spilled_samples passed")
         for case in randomized_cases():
             compare_partial_features(args.cli.resolve(), Path(name), case)
             print("sampled_" + case.name, "passed")
