@@ -68,6 +68,9 @@ struct Table {
     /// Translate NaN or a marked R integer NA to an empty field. Read blank and NA as NaN.
     #[arg(long)]
     allow_missing: bool,
+    /// Exchange R missing values as NA and other NaNs as NaN. Blanks read as NA.
+    #[arg(long, conflicts_with = "allow_missing")]
+    distinguish_missing: bool,
     #[arg(long, default_value = "64")]
     block_rows: NonZeroUsize,
     #[arg(long)]

@@ -2,9 +2,30 @@
 
 import math
 import re
+import struct
 
 import h5py
 import numpy as np
+
+# R's arithmetic.c checks the low word only, including quieted NA values.
+R_NA = struct.unpack(">d", struct.pack(">Q", 0x7FF0000000000000 | 1954))[0]
+
+
+def missing_token(x):
+    if not math.isnan(x):
+        return x
+    return "NA" if struct.unpack(">Q", struct.pack(">d", x))[0] & 0xFFFFFFFF == 1954 else "NaN"
+
+
+def field_value(text, allow_missing, distinguish_missing):
+    if distinguish_missing:
+        if text in ("", "NA"):
+            return R_NA
+        if text == "NaN":
+            return np.nan
+    if allow_missing and text in ("", "NA"):
+        return np.nan
+    return number(text)
 
 
 def dataset_at(handle, name):
@@ -38,7 +59,7 @@ def numeric_block(block, int_na, *, allow_missing=False):
             raise ValueError("integer cannot be represented exactly as binary64")
     values = block.astype(np.float64, copy=False)
     if int_na and allow_missing:
-        values[missing] = np.nan
+        values[missing] = R_NA
     if np.any(np.isinf(values)) or (not allow_missing and np.any(np.isnan(values))):
         raise ValueError("nonfinite matrix entry")
     return values

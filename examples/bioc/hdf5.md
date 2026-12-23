@@ -107,6 +107,29 @@ yulang_matrix_hdf5 from-text "$dir/gaps.tsv" "$dir/gaps-r.h5" --allow-missing --
 - ID の検査と無限大の拒否は変わらない。疎行列の省略された座標は数値の 0 で、
   Matrix Market との変換にはこのオプションを使わない。
 
+### R の欠損値と NaN を区別する
+
+区別を保つには、読み書きの両方で `--distinguish-missing` を選ぶ。
+`--allow-missing` と同時には指定できない。次の表では `NA` と `NaN` は行名でもある。
+
+```sh
+printf ',x,y\nNA,NA,0.0\nNaN,NaN,-0.0\n' |
+  yulang_matrix_hdf5 from-text - "$dir/types.h5" --hdf5array --distinguish-missing
+yulang_matrix_hdf5 to-text "$dir/types.h5" - --hdf5array --distinguish-missing
+```
+
+```text
+"","x","y"
+"NA","NA",0.0
+"NaN","NaN",-0.0
+```
+
+数値欄の空欄と `NA` は R の `NA_real_`、`NaN` は通常の NaN として書く。
+読み出しでは、[R の判定](https://github.com/wch/r-source/blob/trunk/src/main/arithmetic.c)
+に合わせ、NaN の下位 32 ビットが 1954 なら `NA` を出す。上で述べた属性付きの
+欠損整数も `NA` になる。その他の NaN は `NaN` になり、個々のビット列は保存しない。
+この区別を失った CSV や、観測の有無だけを持つ表から元の種類は復元できない。
+
 ### 距離が求まらない地点も保存する
 
 先ほどの `gaps.csv` を基準に、[別の 4 地点](files/new_sites.tsv)を

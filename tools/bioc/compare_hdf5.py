@@ -64,7 +64,35 @@ def projected():
     return (query - x.mean(axis=0)) @ axes
 
 
+def distinct_cells(root, rscript, convert):
+    opts = ["--distinguish-missing", "--block-rows", "1", "--hdf5array"]
+    path = root / "special-r.h5"
+    if rscript:
+        data = convert("to-text", root / "missing-r.h5", "-", "--dataset", "measurements", *opts)
+        assert list(csv.reader(io.StringIO(data.decode())))[2] == ["b", "NA", "4.0"]
+    else:
+        rows = b",x,y,z\nNA,,0,1\nNaN,NaN,-0.0,2\n"
+        convert("from-text", "-", path, "--dataset", "measurements", *opts, stdin=rows)
+        with h5py.File(root / "quiet.h5", "w") as handle:
+            bits = [[0x7ff80000000007a2, 0x7ff80000000007a3, 0xfff80000000007a2]]
+            handle["matrix"] = np.array(bits, dtype="u8").view("f8")
+        data = convert("to-text", root / "quiet.h5", "-", "--distinguish-missing")
+        assert list(csv.reader(io.StringIO(data.decode())))[1] == ["0", "NA", "NaN", "NA"]
+    data = convert("to-text", path, "-", "--dataset", "measurements", *opts)
+    assert list(csv.reader(io.StringIO(data.decode()))) == [
+        ["", "x", "y", "z"], ["NA", "NA", "0.0", "1.0"], ["NaN", "NaN", "-0.0", "2.0"]
+    ]
+    restored = root / "special-back.h5"
+    convert("from-text", "-", restored, *opts, stdin=data)
+    with h5py.File(restored) as h:
+        x = h["matrix"][...].T
+        assert x[0, 0].view("u8") == 0x7ff00000000007a2 and np.isnan(x[1, 0])
+        assert x[0, 0].view("u8") != x[1, 0].view("u8") and np.signbit(x[1, 1])
+    print("R NA and NaN retained separately, including labels and negative zero")
+
+
 def masked_tables(cli, root, rscript, convert):
+    distinct_cells(root, rscript, convert)
     layout = ["--hdf5array"] if rscript else []
     opts = ["--allow-missing", "--block-rows", "1", *layout]
     if rscript:

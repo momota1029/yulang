@@ -8,7 +8,7 @@ use anyhow::{Context, Result, ensure};
 use hdf5::{Dataset, File};
 use ndarray::ArrayView2;
 
-use crate::numbers::{Numeric, number};
+use crate::numbers::{Missing, Numeric, R_NA, number};
 use crate::{Selection, Table, labels};
 
 mod records;
@@ -81,10 +81,13 @@ pub fn export(
                 } else {
                     i * cols.len() + j
                 };
-                if args.allow_missing && block.missing(k) {
-                    write!(out, "{sep}")?;
-                } else {
-                    write!(out, "{sep}{:?}", block.at(k)?)?;
+                match block.missing(k) {
+                    Some(_) if args.allow_missing => write!(out, "{sep}")?,
+                    Some(kind) if args.distinguish_missing => {
+                        let token = if kind == Missing::Na { "NA" } else { "NaN" };
+                        write!(out, "{sep}\"{token}\"")?;
+                    }
+                    _ => write!(out, "{sep}{:?}", block.at(k)?)?,
                 }
             }
             writeln!(out)?;
@@ -121,6 +124,11 @@ pub fn ingest(input: &mut dyn BufRead, file: &File, args: &Table) -> Result<()> 
         builder.shape((0.., width)).chunk((chunk_rows, chunk_cols))
     };
     let data = builder.create(args.dataset.as_str())?;
+    if args.distinguish_missing {
+        data.new_attr::<i32>()
+            .create("rhdf5-NA.OK")?
+            .write_scalar(&1)?;
+    }
     let name = data.name();
     let (parent, base) = name.rsplit_once('/').context("expected a dataset path")?;
     let group = file.create_group(&format!("{parent}/.{base}_dimnames"))?;
@@ -137,11 +145,12 @@ pub fn ingest(input: &mut dyn BufRead, file: &File, args: &Table) -> Result<()> 
         labels::check(&record[0], &mut seen)?;
         names.push(record[0].to_owned());
         for s in record.iter().skip(1) {
-            let value = if args.allow_missing && matches!(s, "" | "NA") {
-                f64::NAN
-            } else {
-                number(s)
-                    .with_context(|| format!("data record {index} contains an invalid value"))?
+            let value = match s {
+                "" | "NA" if args.distinguish_missing => R_NA,
+                "NaN" if args.distinguish_missing => f64::NAN,
+                "" | "NA" if args.allow_missing => f64::NAN,
+                _ => number(s)
+                    .with_context(|| format!("data record {index} contains an invalid value"))?,
             };
             block.push(value);
         }

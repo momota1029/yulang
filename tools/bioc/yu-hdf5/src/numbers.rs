@@ -10,6 +10,16 @@ use num_bigint::BigInt;
 
 const INEXACT: &str = "integer cannot be represented exactly as binary64";
 
+// R's arithmetic.c, R_ValueOfNA and R_IsNA. The quiet bit can change
+// during transport, so inspect the low word only after checking NaN.
+pub const R_NA: f64 = f64::from_bits(0x7ff0_0000_0000_0000 | 1954);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Missing {
+    Na,
+    Nan,
+}
+
 pub fn number(text: &str) -> Result<f64> {
     let text = text.trim();
     let x: f64 = text.parse().context("expected a decimal number")?;
@@ -79,11 +89,15 @@ impl Numeric {
 }
 
 impl Values {
-    pub fn missing(&self, index: usize) -> bool {
+    pub fn missing(&self, index: usize) -> Option<Missing> {
         match self {
-            Self::Real(xs) => xs[index].is_nan(),
-            Self::Signed(xs, true) => xs[index] == i64::from(i32::MIN),
-            _ => false,
+            Self::Real(xs) if xs[index].is_nan() => Some(if xs[index].to_bits() as u32 == 1954 {
+                Missing::Na
+            } else {
+                Missing::Nan
+            }),
+            Self::Signed(xs, true) if xs[index] == i64::from(i32::MIN) => Some(Missing::Na),
+            _ => None,
         }
     }
 

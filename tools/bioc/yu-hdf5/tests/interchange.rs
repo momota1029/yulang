@@ -106,6 +106,42 @@ fn missing_values_are_opt_in_and_keep_signed_zero() {
 }
 
 #[test]
+fn r_na_and_nan_can_be_exchanged_separately_without_reinterpreting_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let flag = "--distinguish-missing";
+    let input = b",a,b,c\nNA,NA,NaN,-0.0\nNaN,,1.0,0.0\n";
+    run(root, &["from-text", "-", "cells.h5", flag], input, None);
+    let values = hdf5::File::open(root.join("cells.h5"))
+        .unwrap()
+        .dataset("matrix")
+        .unwrap()
+        .read_raw::<f64>()
+        .unwrap();
+    assert_eq!(values[0].to_bits(), 0x7ff0_0000_0000_07a2);
+    assert_eq!(values[3].to_bits(), values[0].to_bits());
+    assert!(values[1].is_nan() && values[1].to_bits() as u32 != 1954);
+    let data = run(root, &["to-text", "cells.h5", "-", flag], b"", None);
+    assert_eq!(
+        data,
+        b"\"\",\"a\",\"b\",\"c\"\n\"NA\",\"NA\",\"NaN\",-0.0\n\"NaN\",\"NA\",1.0,0.0\n"
+    );
+    run(
+        root,
+        &["to-text", "cells.h5", "-", flag, "--allow-missing"],
+        b"",
+        Some("cannot be used"),
+    );
+    run(
+        root,
+        &["from-text", "-", "out.h5", flag],
+        b",a\nb,Inf\n",
+        Some("nonfinite"),
+    );
+    assert!(!root.join("out.h5").exists());
+}
+
+#[test]
 fn malformed_inputs_never_publish_and_existing_files_survive() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

@@ -12,7 +12,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 from hdf5_sparse import from_mtx, to_mtx
-from hdf5_values import dataset_at, flag, interval, number, numeric_block
+from hdf5_values import dataset_at, field_value, flag, interval, missing_token, numeric_block
 
 
 def check_id(key, seen):
@@ -59,6 +59,7 @@ def to_text(
     col_ids=None,
     block_rows=64,
     allow_missing=False,
+    distinguish_missing=False,
 ):
     """Select logical rows and columns *after* the optional transpose."""
     kind = data.dtype
@@ -92,10 +93,12 @@ def to_text(
     for i in range(r.start, r.stop, block_rows):
         part = slice(i, min(i + block_rows, r.stop))
         block = data[c, part].T if hdf5array != transpose else data[part, c]
-        checked = numeric_block(block, int_na, allow_missing=allow_missing)
+        checked = numeric_block(block, int_na, allow_missing=allow_missing or distinguish_missing)
         for k, values in enumerate(checked, start=i - r.start):
             row = values.tolist()
-            if allow_missing:
+            if distinguish_missing:
+                row = [missing_token(x) for x in row]
+            elif allow_missing:
                 row = [None if x != x else x for x in row]
             writer.writerow([names[k], *row])
 
@@ -107,7 +110,7 @@ def axis_dataset(group, data, axis, names, hdf5array):
 
 
 def from_text(stream, handle, *, dataset="/matrix", tsv=False, hdf5array=False, block_rows=64,
-              allow_missing=False):
+              allow_missing=False, distinguish_missing=False):
     """Read a header, then extend the dataset in complete row batches."""
     if block_rows < 1:
         raise ValueError("block_rows must be positive")
@@ -121,6 +124,8 @@ def from_text(stream, handle, *, dataset="/matrix", tsv=False, hdf5array=False, 
     shape = (width, 0) if hdf5array else (0, width)
     limit = (width, None) if hdf5array else (None, width)
     data = handle.create_dataset(dataset, shape=shape, maxshape=limit, dtype="f8")
+    if distinguish_missing:
+        data.attrs["rhdf5-NA.OK"] = np.int32(1)
     group = data.parent.create_group("." + data.name.rsplit("/", 1)[1] + "_dimnames")
     axis_dataset(group, data, 1, columns, hdf5array)
 
@@ -143,7 +148,7 @@ def from_text(stream, handle, *, dataset="/matrix", tsv=False, hdf5array=False, 
             raise ValueError(f"wrong field count in data record {index}")
         names.append(check_id(record[0], seen))
         try:
-            batch.append([np.nan if allow_missing and s in ("", "NA") else number(s)
+            batch.append([field_value(s, allow_missing, distinguish_missing)
                           for s in record[1:]])
         except ValueError as exc:
             raise ValueError(f"data record {index} contains an invalid value ({exc})") from exc
@@ -173,6 +178,7 @@ def write_hdf5(args, stream, handle):
             handle,
             dataset=args.dataset,
             allow_missing=args.allow_missing,
+            distinguish_missing=args.distinguish_missing,
             tsv=args.tsv,
             hdf5array=args.hdf5array,
             block_rows=args.block_rows,
@@ -188,6 +194,7 @@ def read_hdf5(args, handle, stream):
             dataset_at(handle, args.dataset),
             stream,
             allow_missing=args.allow_missing,
+            distinguish_missing=args.distinguish_missing,
             tsv=args.tsv,
             hdf5array=args.hdf5array,
             block_rows=args.block_rows,
@@ -244,8 +251,11 @@ def main():
         )
         cmd.add_argument("--block-rows", type=int, default=64, help="rows per batch (default 64)")
         cmd.add_argument("--tsv", action="store_true", help="use TSV instead of CSV")
-        cmd.add_argument("--allow-missing", action="store_true",
-                         help="exchange NaN or marked R integer NA with missing numeric fields")
+        modes = cmd.add_mutually_exclusive_group()
+        modes.add_argument("--allow-missing", action="store_true",
+                           help="exchange NaN or marked R integer NA with missing numeric fields")
+        modes.add_argument("--distinguish-missing", action="store_true",
+                           help="use NA for R missing values and NaN for other NaNs, blanks read as NA")
     for cmd in (coordinates, columns):
         cmd.add_argument("--group", default="/matrix", help="sparse group path (default /matrix)")
         cmd.add_argument(

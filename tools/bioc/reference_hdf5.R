@@ -10,6 +10,7 @@ future <- rbind(c(2,0), c(0,1), c(2,4), c(1,-2), c(12,10))
 dimnames(future) <- list(c("drift,1",'offset"x',"extra","気圧","level"), c("海岸","plain"))
 gaps <- rbind(c(0,NA,4), c(NA,0,NA), c(NA,NA,NA), c(-0.0,6,3))
 dimnames(gaps) <- list(c("北,一","東","南\n2","下"), c("x","風","z"))
+special <- matrix(c(NA_real_,NaN,0,-0.0,1,2), 2, dimnames = list(c("NA","NaN"),c("x","y","z")))
 write_array <- function(x, stem) {
     invisible(writeHDF5Array(x, paste0(stem, ".h5"), "measurements", with.dimnames = TRUE))
 }
@@ -18,11 +19,15 @@ if (args[2] == "write") {
     write_array(train, "train-r")
     write_array(future, "future-r")
     write_array(gaps, "gaps-r")
+    write_array(special, "special-r")
     m <- matrix(c(1L, NA_integer_, 3L, 4L), 2, dimnames = list(c("a","b"), c("x","y")))
     write_array(m, "missing-r")
     dimnames(m) <- list(c("a", NA_character_), c("x","y"))
     write_array(m, "missing-id-r")
 } else if (args[2] == "read") {
+    special_back <- as.matrix(HDF5Array("special-back.h5", "matrix"))
+    stopifnot(identical(special_back, special), identical(is.nan(special_back), is.nan(special)),
+              1 / special_back[2,2] == -Inf)
     x <- as.matrix(HDF5Array("train-back.h5", "data/sites"))
     stopifnot(identical(x, train))
     restored <- as.matrix(HDF5Array("masked-back.h5", "matrix"))
