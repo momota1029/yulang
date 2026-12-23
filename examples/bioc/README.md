@@ -30,6 +30,8 @@ say: sub.assay_array_at(0).row_means
 
 ## 目的別の入口
 
+R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応表](matrix-generics.md)から探せる。
+
 | 目的 | モジュール | 実行例 |
 | --- | --- | --- |
 | 同じ行・列を持つ複数の行列、注釈の整列 | `std::bioc` | [experiments.yu](experiments.yu) |

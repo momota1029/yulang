@@ -12,7 +12,19 @@ from compare import HERE, close, literal, run, transpose
 def checks():
     for axis in ("row", "col"):
         yield axis + "AnyNAs", f"x.{axis}_any_missing"
-        for op in ("Sums2", "Means2", "Vars", "Sds", "Mins", "Maxs", "Medians", "IQRs", "Mads"):
+        for op in (
+            "Sums",
+            "Means",
+            "Sums2",
+            "Means2",
+            "Vars",
+            "Sds",
+            "Mins",
+            "Maxs",
+            "Medians",
+            "IQRs",
+            "Mads",
+        ):
             yield axis + op, f"x.{axis}_observed_{op.lower().removesuffix('2')}"
         yield axis + "Quantiles", f"x.{axis}_observed_quantiles [0.0,0.25,0.75,1.0]"
 

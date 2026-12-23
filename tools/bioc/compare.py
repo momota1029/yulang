@@ -180,6 +180,30 @@ def compare_fit(tag, data, case, raw):
     return signs
 
 
+def check_accessors(args, refs, signs):
+    # Include reordered components and a single column. The Yulang CLI
+    # prints bare strings, so check the length and each label in Yulang.
+    src = ["use std::bioc::pcatools::*", f"my fit = pca_tools({literal(refs['cases'][0]['input'])})"]
+    expected = []
+    for i, sample in enumerate(refs["accessors"]):
+        ids, labels = sample["ids"], sample["labels"]
+        checks = [f"names{i}[{j}] == {literal(label)}" for j, label in enumerate(labels)]
+        src += [
+            f"my names{i} = fit.get_components {literal(ids)}",
+            f"say: builtin::length names{i}",
+            f"say: [{','.join(checks)}]",
+            f"say: fit.get_vars {literal(ids)}",
+            f"say: fit.get_loadings {literal(ids)}",
+        ]
+        expected += [
+            len(labels),
+            [True] * len(labels),
+            sample["variance"],
+            [[v * signs[i] for v, i in zip(row, ids, strict=True)] for row in sample["loadings"]],
+        ]
+    close("component accessors", run(args, "pca_accessors", "\n".join(src) + "\n"), expected)
+
+
 def check_selection(args, refs, signs):
     scree, pa, corr = refs["scree"], refs["parallel"], refs["correlations"]
     matrix = literal(refs["cases"][0]["input"])
@@ -393,6 +417,8 @@ def main():
     print(f"{len(signs)} blockwise sparse PCA fits matched the same PCAtools references")
     check_feature_files(args, refs["cases"])
     print(f"{len(signs)} native feature files matched PCAtools and projected reordered rows")
+    check_accessors(args, refs, signs[0])
+    print("Reordered and single-component names, percentages and loadings matched")
     check_selection(args, refs, signs[0])
     print("Component selection, permutations and annotation tests matched")
     check_experiments(args, refs)

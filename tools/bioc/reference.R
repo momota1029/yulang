@@ -46,6 +46,11 @@ cases <- list(case(x), case(x, scale=TRUE), case(x, center=FALSE),
               case(numbered(rbind(c(-1,1,0,0), c(0,0,-1,1)))),
               case(numbered(rbind(c(-1,1,0,0), c(0,0,-1,1), c(2,2,-2,-2)))))
 fit <- PCAtools::pca(x)
+accessors <- lapply(list(c(3L,1L,2L),2L), function(ids) {
+    list(ids=ids-1L, labels=unname(PCAtools::getComponents(fit,ids)),
+         variance=unname(PCAtools::getVars(fit,ids)),
+         loadings=matrix_only(PCAtools::getLoadings(fit,ids)))
+})
 cut <- function(f, m=x, p=fit) {
     z <- f(m, var.explained=p$sdev^2, noise=2.5)
     c(as.integer(z), unname(attr(z, "limit")))
@@ -206,7 +211,7 @@ packages <- c("PCAtools","BiocSingular","SummarizedExperiment","SingleCellExperi
               "MultiAssayExperiment","MatrixGenerics","matrixStats","DelayedArray","DelayedMatrixStats","RMTstat",
               "IRanges","S4Vectors")
 versions <- setNames(lapply(packages,function(name) as.character(packageVersion(name))),packages)
-cat(jsonlite::toJSON(list(cases=cases, scree=scree, parallel=parallel, correlations=correlations,
+cat(jsonlite::toJSON(list(cases=cases, accessors=accessors, scree=scree, parallel=parallel, correlations=correlations,
                           subset=subset, multi=multi_data, matrix=matrix_data, block=block, blocks=blocks,
                           views=view_data, delayed=delayed_data, column_blocks=column_blocks,
                           intervals=intervals, encoded=encoded, versions=versions), digits=NA, null="null", na="null"))

@@ -20,6 +20,32 @@ say fit.loadings
 この例の寄与率は `[80.0]`。1 成分だけ返した場合も、分母はフィルターを通った行列の全成分の分散和になる。
 得点 `rotated` は **4 サンプル × 1 成分**、負荷量 `loadings` は **2 特徴量 × 1 成分**。
 
+## R の関数名から探す
+
+[PCAtools のマニュアル](https://bioconductor.org/packages/release/bioc/manuals/PCAtools/man/PCAtools.pdf)
+と、手元で照合した 2.22.4 の公開名に対応する入口を示す。
+行列の格納形式に合わせて `pca_array`、`pca_source`、`assay_pca` も使える。
+作図は `std::mark::pcatools` の `picture` を使う。R の全引数、描画テーマ、乱数列の再現は範囲に含めない。
+
+| R の公開関数 | Yulang の関数 | 計算・表示の範囲 |
+| --- | --- | --- |
+| `pca` | `pca_tools` | 特徴量が行の行列で学習する |
+| `getComponents` | `get_components` | 指定した順の成分名 |
+| `getVars` | `get_vars` | 指定した成分の寄与率 |
+| `getLoadings` | `get_loadings` | 指定した成分の負荷量 |
+| `findElbowPoint` | `find_elbow_point` | 寄与率の折れ曲がり |
+| `chooseMarchenkoPastur` | `choose_marchenko_pastur` | 雑音分散を指定したしきい値と成分数 |
+| `chooseGavishDonoho` | `choose_gavish_donoho` | 雑音分散を指定したしきい値と成分数 |
+| `parallelPCA` | `parallel_pca` | 特徴量ごとの並べ替えによる平行分析 |
+| `screeplot` | `screeplot` | 寄与率と累積寄与率 |
+| `plotloadings` | `plot_loadings` | 絶対負荷量の上位 |
+| `biplot` | `biplot` | 得点と負荷量の矢印 |
+| `pairsplot` | `pairsplot` | 指定した成分の組ごとの表示 |
+| `eigencorplot` | `eigencorplot` | 成分と注釈の相関 |
+
+[公開名の照合](../../tools/bioc/check_exports.py)と
+[数値の比較](../../tools/bioc/compare.py)は別々に実行できる。
+
 ## 入力と前処理
 
 | 入力 | 呼び出し |
