@@ -324,3 +324,43 @@ d.col_log_sum_exps[0]"#;
         );
     }
 }
+
+#[test]
+fn ordered_coordinates_copy_the_rows_and_repeat_pointers_over_empty_runs() {
+    let source = r#"my n = 9007199254741111
+my a = sparse_matrix n 8 [4,n-1,0,1,n-2] [1,1,4,4,5] [-0.5,1.0,2.0,-3.0,4.0]
+my b = sparse_matrix n 8 [n-1,4,0,n-2,1] [1,1,4,5,4] [1.0,-0.5,2.0,4.0,-3.0]
+my c = sparse_matrix n 8 [4,n-1,0,0,1,0,n-2] [1,1,4,4,4,5,5] [-0.5,1.0,-2.0,4.0,-3.0,-0.0,4.0]
+my d = sparse_matrix n 8 [4,n-1,0,1,n-2,n-2] [1,1,4,4,5,5] [-0.5,1.0,2.0,-3.0,0.5,3.5]
+my view (m:compressed_matrix) = (m.col_ptr,m.row_index,m.values)
+view a
+view b
+view c
+view d
+(sparse_matrix 0 4 [] [] []).col_ptr"#;
+    let want = "([0, 0, 2, 2, 2, 4, 5, 5, 5], [4, 9007199254741110, 0, 1, 9007199254741109], [-0.5, 1.0, 2.0, -3.0, 4.0])";
+    assert_eq!(
+        roots(&format!("{SPARSE}{source}")),
+        [want, want, want, want, "[0, 0, 0, 0, 0]"]
+    );
+}
+
+#[test]
+fn validate_the_entire_input_before_combining_duplicate_entries() {
+    for (call, reason) in [
+        (
+            "sparse_matrix 2 2 [1,0,2] [0,0,1] [1.0,1.0,1.0]",
+            "index out of bounds",
+        ),
+        (
+            "sparse_matrix 2 2 [0,1,1] [0,0,2] [0.0,1.0,1.0]",
+            "index out of bounds",
+        ),
+        (
+            "sparse_matrix 2 2 [0,0,1] [0,0,1] [1.0e308,1.0e308,1.0/0.0]",
+            "nonfinite matrix entry",
+        ),
+    ] {
+        aborts(&format!("{SPARSE}{call}"), reason);
+    }
+}

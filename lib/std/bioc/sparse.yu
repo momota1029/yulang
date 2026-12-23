@@ -120,20 +120,47 @@ pub sparse_value(i: int, j: int, m: compressed_matrix) =
 pub delayed_sparse(m: compressed_matrix) =
     delayed m.rows m.cols: \i j -> sparse_value i j m
 
-// A single stable integer order groups duplicates without rounding
-// indices to binary64. Sum a group before deciding whether to omit it.
+// Classify the order while validating every coordinate, even after a
+// duplicate, explicit zero or inversion makes a direct copy impossible.
 pub sparse_matrix(n: int, p: int, rows: list int, cols: list int, xs: list float) =
     extents n p
     my count = same_length rows cols
     same_length rows xs
-    my key a k =
-        check_index rows[k] n
-        check_index cols[k] p
-        if not finite xs[k]: builtin::abort "bioc: nonfinite matrix entry"
-        a+[cols[k]*n+rows[k]]
-    my keys:array int = [..((0..<count).fold [] key)]
-    my sorted = (1..<count).fold true: \a k -> a and not (keys[k] < keys[k-1])
-    my perm:array int = [..(if sorted: positions count else: stable_order keys)]
+    my classify (sorted,direct) k =
+        my i = rows[k]
+        my j = cols[k]
+        check_index i n
+        check_index j p
+        my x = xs[k]
+        if not finite x: builtin::abort "bioc: nonfinite matrix entry"
+        my keep = direct and not (x == 0.0)
+        if not sorted: (false,false)
+        else if k == 0 or cols[k-1] < j: (true,keep)
+        else if j < cols[k-1] or i < rows[k-1]: (false,false)
+        else: (true,keep and rows[k-1] < i)
+    my (sorted,direct) = (0..<count).fold (true,true) classify
+    if sorted and direct:
+        // BiocExchange.scan_offsets. Each run advances the cursor once
+        // per entry, repeating the same position for empty columns.
+        my $ptr = [0]
+        my $start = 0
+        for j in 0..<p:
+            for k in $start..<count:
+                if not (cols[k] == j): last
+                &start = k+1
+            &ptr = $ptr+[$start]
+        compressed_matrix {rows:n,cols:p,col_ptr:[..($ptr)],row_index:[..rows],values:[..xs]}
+    else: merge_coordinates n p rows cols xs count sorted
+
+// Stable integer keys avoid rounding large coordinates to binary64.
+// Sum each group in source order before deciding whether to omit it.
+my merge_coordinates n p rows cols xs count sorted =
+    my order =
+        if sorted: positions count
+        else:
+            my keys:array int = [..((0..<count).map: \k -> cols[k]*n+rows[k])]
+            stable_order keys
+    my perm:array int = [..order]
     my $ptr = [0]
     my $out: list int = []
     my $values: list float = []
@@ -144,7 +171,8 @@ pub sparse_matrix(n: int, p: int, rows: list int, cols: list int, xs: list float
             my first = perm[$start]
             my $end = $start+1
             for _ in $end..<count:
-                if not (keys[perm[$end]] == keys[first]): last
+                my k = perm[$end]
+                if not (cols[k] == j and rows[k] == rows[first]): last
                 &end = $end+1
             my x =
                 if $end == $start+1: xs[first]
