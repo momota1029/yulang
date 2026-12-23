@@ -4,6 +4,8 @@ use std::bioc::{*, positions, check_index}
 use std::bioc::delayed::*
 use std::stats::*
 use std::stats::numeric::*
+use std::stats::weights::{*, indexed_weighted_mean}
+use std::stats::multivariate::*
 use std::stats::order::{*, stable_order, insertion, quantile_index}
 
 pub struct sparse_entry {row:int, col:int, value:float}
@@ -17,6 +19,14 @@ pub struct compressed_matrix {
         pub m.matrix_value index =
             if not (builtin::length index == 2): builtin::abort "bioc: two indices required"
             sparse_value index[0] index[1] m
+    pub m.summarize_rows f = summarize_source_rows f m
+    pub m.summarize_cols f = summarize_source_cols f m
+    pub m.row_ranks = sparse_row_ranks m
+    pub m.col_ranks = sparse_col_ranks m
+    pub m.row_weighted_means ws = sparse_row_weighted_means ws m
+    pub m.col_weighted_means ws = sparse_col_weighted_means ws m
+    pub m.row_log_sum_exps = sparse_row_log_sum_exps m
+    pub m.col_log_sum_exps = sparse_col_log_sum_exps m
     pub m.row_sums = sparse_row_sums m
     pub m.col_sums = sparse_col_sums m
     pub m.row_means = sparse_row_means m
@@ -315,6 +325,51 @@ pub sparse_col_quantiles ps m = reduce_cols (percentiles ps) m
 pub sparse_row_quantiles ps m = sparse_col_quantiles ps: sparse_transpose m
 pub sparse_col_counts x m = reduce_cols (count_equal x) m
 pub sparse_row_counts x m = sparse_col_counts x: sparse_transpose m
+
+my log_total n xs =
+    my peak = high n xs
+    my count = n-(builtin::length xs)
+    my zeros = if count == 0: 0.0 else: count*exponential(-peak)
+    my terms = xs.map: \x -> exponential(x-peak)
+    peak+ln(sum (terms+[zeros]))
+
+pub sparse_col_log_sum_exps m = reduce_cols log_total m
+pub sparse_row_log_sum_exps m = sparse_col_log_sum_exps: sparse_transpose m
+
+pub sparse_col_weighted_means(ws: list float, m: compressed_matrix) =
+    if not (builtin::length ws == m.rows): builtin::abort "bioc: incompatible weight length"
+    if m.cols == 0: []
+    else:
+        my weighted = indexed_weighted_mean ws
+        my index k = m.row_index[k]
+        my value k = m.values[k]
+        (0..<m.cols).map: \j -> weighted m.col_ptr[j] m.col_ptr[j+1] index value
+
+pub sparse_row_weighted_means ws m = sparse_col_weighted_means ws (sparse_transpose m)
+
+// All missing positions have the same midrank. Only positive stored
+// entries have their rank shifted by the width of this group.
+my rank_columns(m: compressed_matrix): list (list float) =
+    my column(j: int): list float =
+        my lo = m.col_ptr[j]
+        my hi = m.col_ptr[j+1]
+        my count = m.rows-(hi-lo)
+        my values = (lo..<hi).map: \k -> m.values[k]
+        my lower = values.fold 0: \n x -> if x < 0.0: n+1 else: n
+        my zero = lower+0.5*(count+1)
+        my ranks = rank values
+        my $out:array float = [..(0..<m.rows).map: \_ -> zero]
+        for k in lo..<hi:
+            my r = ranks[k-lo]
+            &out[m.row_index[k]] = if m.values[k] < 0.0: r else: r+count
+        $out
+    (0..<m.cols).map column
+
+pub sparse_row_ranks m = rank_columns: sparse_transpose m
+pub sparse_col_ranks(m: compressed_matrix) =
+    if m.rows == 0: []
+    else if m.cols == 0: (positions m.rows).map: \_ -> []
+    else: transpose: rank_columns m
 
 // Convert rectangular rows or a reader by visiting each cell once. The
 // shape of a reader can distinguish 0 x p from 0 x 0.

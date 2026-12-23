@@ -83,9 +83,17 @@ Yulang 内の位置はすべて **0 始まり**。`compressed_matrix` は列ご�
 | `sparse_row_medians`、`sparse_row_iqrs` | `sparse_col_medians`、`sparse_col_iqrs` | 中央値、四分位範囲 |
 | `sparse_row_mads` | `sparse_col_mads` | 絶対偏差の中央値の 1.4826 倍 |
 | `sparse_row_quantiles ps` | `sparse_col_quantiles ps` | R の type 7 の分位点 |
+| `sparse_row_ranks` | `sparse_col_ranks` | 平均順位。すべての位置を含む密な行列を返す |
+| `sparse_row_weighted_means ws` | `sparse_col_weighted_means ws` | 非負の重みによる平均 |
+| `sparse_row_log_sum_exps` | `sparse_col_log_sum_exps` | 最大値を基準にした指数和の対数 |
 
 ゼロの並びを順位の計算に含める。分散と標準偏差には 2 個以上、平均・範囲・分位点には 1 個以上の
 観測値が必要。すべてゼロでも、軸の長さが正なら観測値は存在する。
+重み付き平均は、行方向なら列数、列方向なら行数と同じ長さの重みを受け取る。
+ゼロの位置も重みの合計に含め、少なくとも一つの正の重みを必要とする。
+指数和ではゼロの個数を使ってその寄与を加える。
+自作の関数を適用する `m.summarize_rows f` と `m.summarize_cols f` には
+それぞれ 1 行または 1 列を展開して渡す。
 
 ## Matrix Market と交換する
 

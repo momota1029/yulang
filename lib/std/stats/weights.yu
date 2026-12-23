@@ -106,14 +106,24 @@ my corrected m =
 my population m = m.total*m.total
 my repeated m = m.total*(m.total-1)
 
-our exact_weighted_mean weights xs =
+// Retain the mass of implicit zeros in the denominator. A sparse
+// caller computes this table once for all columns and only visits
+// stored entries in the numerator. Inputs to the readers are finite.
+our indexed_weighted_mean weights =
     my m = mass weights
-    my n = same_length m.values xs
+    my ws:array int = [..m.values]
+    my from_indices (start: int) (stop: int) index value =
+        my step a i =
+            my w = ws[index i]
+            if w == 0: a
+            else: a+w*units(value i)
+        ratio ((start..<stop).fold 0 step) (m.total*unit)
+    from_indices
+
+our exact_weighted_mean weights xs =
+    my n = same_length weights xs
     check_values xs
-    my step a i =
-        if m.values[i] == 0: a
-        else: a + m.values[i]*units(xs[i])
-    ratio ((0..<n).fold 0 step) (m.total*unit)
+    indexed_weighted_mean weights 0 n (\i -> i) (\i -> xs[i])
 
 my variance_for m divisor xs =
     my x = weighted_column m xs

@@ -81,13 +81,13 @@ out=${CARGO_TARGET_DIR:-target}
 python3 -B tools/bioc/compare_sparse.py "$out/debug/yulang"
 ```
 
-- [公開 API のテスト](../../crates/yu-core/tests/script_stats/bioc_sparse.rs) 10 件。空の軸、行の繰り返し、
+- [公開 API のテスト](../../crates/yu-core/tests/script_stats/bioc_sparse.rs) 12 件。空の軸、行の繰り返し、
   非正規のポインタ、非有限値、三角部分の向き、桁落ち、浮動小数点数の両端を含む。
   9,007,199,254,741,001 行の例は非ゼロ要素 3 個に対する照合であり、その行数の密行列を扱う計測ではない。
 - [照合用プログラム](../../tools/bioc/compare_sparse.py) と [参照計算](../../tools/bioc/reference_sparse.R)
   を R 4.5.2、Matrix 1.7.4、SparseArray 1.6.2、sparseMatrixStats 1.18.0 で実行した。
   11 × 8 の合成データでポインタ・行位置・非ゼロ値、位置の選択、転置、非ゼロ数、積・和・連結、
-  行・列の集計 24 通りを比較した。整数は一致、数値は相対 `2e-10` または絶対 `2e-12` 以内。
+  行・列の集計 30 通りを比較した。整数は一致、数値は相対 `2e-10` または絶対 `2e-12` 以内。
 - Matrix の `writeMM` で実際に書いた通常の数値・対称・位置のみ・空の 4 ファイルを Yulang が読み、
   転置して保存し、`readMM` で戻した行列の形と全要素が R の転置結果に一致した。
   最小の正の非正規化数、最大の有限値、1 の近傍の隣接する 2 数などでも R 側の一致を確認した。

@@ -40,12 +40,14 @@ say: (m.sparse_rbind m).realize
         "Ranges": "ranges", "Vars": "vars", "Sds": "sds", "Medians": "medians",
         "IQRs": "iqrs", "Mads": "mads", "Counts": "counts 0.0",
         "Quantiles": "quantiles [0.0,0.15,0.5,0.9,1.0]",
+        "Ranks": "ranks", "LogSumExps": "log_sum_exps",
     }
     program = ["use std::bioc::matrix::*", "use std::bioc::sparse::*",
                f"my m = sparsify {literal(data)}"]
     names = []
-    for axis in ("row", "col"):
-        for key, method in methods.items():
+    for axis, size in (("row", len(data[0])), ("col", len(data))):
+        weights = literal(list(range(1, size+1)))
+        for key, method in dict(methods, WeightedMeans="weighted_means " + weights).items():
             program.append(f"say: m.{axis}_{method}")
             names.append(axis + key)
     actual = run(args, "sparse_summaries", "\n".join(program) + "\n")

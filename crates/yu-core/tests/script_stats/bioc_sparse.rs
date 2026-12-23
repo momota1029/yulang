@@ -254,3 +254,73 @@ fn matrix_market_never_silently_guesses_a_file_layout_or_coordinate() {
         aborts(&format!("{MARKET}{prefix}{text}\""), reason)
     }
 }
+
+#[test]
+fn sparse_midranks_include_the_whole_zero_run_and_keep_shape() {
+    let src = r#"use std::bioc::sparse::*
+use std::bioc::matrix::*
+use std::stats::*
+my a = sparsify [[-2.0,0.0,1.0,0.0],[0.0,0.0,0.0,0.0],[4.0,0.0,-1.0,4.0]]
+a.row_ranks
+a.col_ranks
+a.row_weighted_means [1.0,1.0,2.0,0.0]
+a.col_weighted_means [1.0,3.0,0.0]
+a.summarize_rows sum
+a.summarize_cols median
+my b = sparse_matrix 4 0 [] [] []
+b.row_ranks
+b.col_ranks
+my c = sparse_matrix 0 4 [] [] []
+c.row_ranks
+c.col_ranks"#;
+    assert_eq!(
+        roots(src),
+        [
+            "[[1.0, 2.5, 4.0, 2.5], [2.5, 2.5, 2.5, 2.5], [3.5, 2.0, 1.0, 3.5]]",
+            "[[1.0, 2.0, 3.0, 1.5], [2.0, 2.0, 2.0, 1.5], [3.0, 2.0, 1.0, 3.0]]",
+            "[0.0, 0.0, 0.5]",
+            "[-0.5, 0.0, 0.25, 0.0]",
+            "[-1.0, 0.0, 7.0]",
+            "[0.0, 0.0, 0.0, 0.0]",
+            "[[], [], [], []]",
+            "[[], [], [], []]",
+            "[]",
+            "[]",
+        ]
+    );
+}
+
+#[test]
+fn sparse_summaries_retain_extreme_weights_and_implicit_mass() {
+    let src = r#"my a = sparsify [[1.0e300,1.0,-1.0e300,0.0]]
+(a.row_weighted_means [1.0,1.0,1.0,1.0])[0]
+my b = sparse_matrix 2 1 [0] [0] [1.0e300]
+(b.col_weighted_means [1.0e-300,1.0e300])[0]/1.0e-300
+my c = sparsify [[-1000.0,-1000.0,1000.0],[0.0,0.0,0.0],[-1000.0,-1000.0,-1000.0]]
+c.row_log_sum_exps[0]
+c.row_log_sum_exps[1]
+c.row_log_sum_exps[2]
+my d = sparse_matrix 9007199254741001 1 [10] [0] [-1.0e300]
+d.col_log_sum_exps[0]"#;
+    close(
+        &format!("{SPARSE}{src}"),
+        &[
+            0.25,
+            1.0,
+            1000.0,
+            3.0_f64.ln(),
+            3.0_f64.ln() - 1000.0,
+            9007199254741000.0_f64.ln(),
+        ],
+    );
+    for (weights, error) in [
+        ("[1.0]", "incompatible weight length"),
+        ("[0.0,0.0,0.0]", "positive weight"),
+        ("[0.0,1.0,-1.0]", "negative weight"),
+    ] {
+        aborts(
+            &format!("{SPARSE}{EXAMPLE}m.row_weighted_means {weights}"),
+            error,
+        );
+    }
+}
