@@ -2,7 +2,7 @@
 // input columns are variables. One sweep of the larger axis fits a
 // triangular state. A second sweep recovers the requested vectors.
 use std::bioc::{*, positions, paired_map}
-use std::bioc::delayed::*
+use std::bioc::delayed::{*, source_peak}
 use std::bioc::scaled::{*, fit_columns}
 use std::stats::*
 use std::stats::numeric::*
@@ -27,7 +27,7 @@ impl MatrixDecompositions 'm
 pub run_svd({center=false, scale=false, rank=nil, block_size=64}, source) =
     my m = as_delayed source
     my k = checked_rank rank block_size m.rows m.cols
-    with_scale center scale block_size m: \z peak ->
+    with_scale center scale m: \z peak ->
         if peak == 0.0:
             my ids = positions k
             svd_result {u:unit_axes m.rows ids,v:unit_axes m.cols ids,d:zero_values ids}
@@ -43,7 +43,7 @@ pub singular_values({center=false, scale=false, rank=nil, block_size=64}, source
     my m = as_delayed source
     my k = checked_rank rank block_size m.rows m.cols
     my ids = positions k
-    with_scale center scale block_size m: \z peak ->
+    with_scale center scale m: \z peak ->
         if peak == 0.0: zero_values ids
         else:
             my a = normalized peak z
@@ -55,15 +55,12 @@ pub singular_values({center=false, scale=false, rank=nil, block_size=64}, source
 
 my zero_values ids = [..(ids.map: \_ -> 0.0)]
 
-my with_scale centered scaled size m f =
+my with_scale centered scaled m f =
     if centered or scaled:
         my params = fit_columns centered scaled m
         f (apply_columns params.transform m) params.peak
     else:
-        my peak a x = if magnitude x > a: magnitude x else: a
-        my step current start block = block.fold current: \a row -> row.fold a peak
-        my scale = fold_row_blocks size 0.0 step (tall m)
-        f m scale
+        f m: source_peak: tall m
 
 pub reconstruct_svd(fit: svd_result) =
     my scores = fit.u.map: \row -> paired_map (\a b -> a*b) row fit.d

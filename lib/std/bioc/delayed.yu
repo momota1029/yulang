@@ -143,6 +143,14 @@ my checked_value x =
     if not finite x: builtin::abort "bioc: nonfinite matrix entry"
     x
 
+// The scale pass needs only a running maximum. Read in the same
+// order as fold_row_blocks and fail at the first nonfinite entry.
+our source_peak(m: delayed_matrix) =
+    (0..<m.rows).fold 0.0: \peak i ->
+        (0..<m.cols).fold peak: \best j ->
+            my x = magnitude: checked_value: m.read i j
+            if x > best: x else: best
+
 pub realize_matrix source =
     matrix_block (positions source.matrix_rows) (positions source.matrix_cols) source
 

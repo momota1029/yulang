@@ -5,6 +5,31 @@ use super::{RunError, close, execute, roots};
 const INPUT: &str = "use std::bioc::*\nuse std::bioc::delayed::*\nuse std::bioc::sparse::*\nuse std::bioc::singular::*\nuse std::bioc::pcatools::*\n";
 
 #[test]
+fn unscaled_svd_checks_entries_in_the_order_of_the_long_axis() {
+    // The second entry of the first logical row is nonfinite. The
+    // first entry of the next row must not be requested first.
+    let source = r#"my read i j =
+    if i == 0 and j == 1: 1.0/0.0
+    else if i == 1 and j == 0: builtin::abort "later entry"
+    else: 0.0
+my m = delayed 5 2 read
+"#;
+    for expr in [
+        "run_svd(block_size=1,m)",
+        "singular_values(block_size=3,m)",
+        "run_svd(block_size=4,m.delayed_transpose)",
+        "singular_values(block_size=9,m.delayed_transpose)",
+    ] {
+        let code = format!("{INPUT}{source}{expr}");
+        let result = execute(&code, &mut Vec::new());
+        assert!(
+            matches!(&result, Err(RunError::Abort(reason)) if reason.contains("nonfinite matrix entry")),
+            "{expr}\n{result:?}"
+        );
+    }
+}
+
+#[test]
 fn values_only_match_the_full_decomposition_across_a_partial_block() {
     let code = r#"my test n =
     my m = delayed n 2: \i j -> if i == j: 1.0 else: 0.0
