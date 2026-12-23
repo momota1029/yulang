@@ -109,6 +109,28 @@ theorem oneSided (u : Int) (hu : 0 < u) (xs : List Term)
   · have := aux.2 h
     omega
 
+-- Apply to each sequential prefix or to any selection of at most n
+-- remainders in a lane. The bound is measured in the chosen low unit.
+theorem lowFits (u limit c : Int) (n : Nat) (hu : 0 < u)
+    (room : 2 * (c.natAbs : Int) + n * u < 2 * limit)
+    (xs : List Term) (len : xs.length ≤ n)
+    (terms : ∀ x ∈ xs, Inside u x.input x.ticks) :
+    ((c + (xs.map (remainder u)).sum).natAbs : Int) < limit := by
+  have upper := Int.mul_le_mul_of_nonneg_right
+    (show (xs.length : Int) ≤ n by omega) (Int.le_of_lt hu)
+  have bound : 2 * ((xs.map (remainder u)).sum.natAbs : Int) ≤ xs.length * u := by
+    clear len upper
+    induction xs with
+    | nil => simp
+    | cons x xs ih =>
+      have h := terms x (by simp)
+      specialize ih (fun y hy => terms y (List.mem_cons_of_mem x hy))
+      simp only [List.map_cons, List.sum_cons, List.length_cons, Int.natCast_succ, Int.add_mul,
+        Int.one_mul]
+      have : -u < 2 * remainder u x ∧ 2 * remainder u x < u := h
+      omega
+  omega
+
 theorem block (lo hi u : Int) (round : Int → Int) (valid : Valid lo hi u round)
     (xs : List Term) (terms : ∀ x ∈ xs, Inside u x.input x.ticks)
     (s c : Int) (left : lo < s - distance xs) (right : s + distance xs < hi) :
