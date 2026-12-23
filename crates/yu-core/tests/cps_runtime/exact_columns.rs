@@ -135,3 +135,66 @@ say: t-9007199254740992.0"#;
     let t = check(src, "(260.0, 0.0)\n0.0\n");
     assert_eq!(t.certified_steps, 0);
 }
+
+#[test]
+fn whole_column_bounds_and_the_last_row_can_determine_a_choice() {
+    let xs = r#"my x = (0..<521).map: \i -> i*0.25-25.0
+my y = (0..<521).map: \i -> if i == 258: 199.0 else: i*0.25-25.0
+my high a v = if v>a: v else: a
+my low a v = if a<v: a else: v
+my ok a v = a and (v-v == 0.0)
+say (x.fold 0.0 high,x.fold 0.0 low,x.fold true ok)"#;
+    let t = check(xs, "(105.0, -25.0, true)\n");
+    assert!(t.certified_steps >= 3 * 500, "{t:?}");
+    let interior = xs.replace("x.fold", "y.fold");
+    let t = check(&interior, "(199.0, -25.0, true)\n");
+    assert!(
+        t.certified_steps >= 2 * 500 && t.certified_steps <= 2 * 521,
+        "{t:?}"
+    );
+}
+
+#[test]
+fn a_false_interior_predicate_and_a_zero_sign_need_the_actual_rows() {
+    let t = check(
+        r#"my a = (0..<521).map: \i -> if i == 258: 900.0 else: i*1.0
+my z = a.map: \v -> if v == 900.0: -0.0 else: 0.0
+my last_if s x = if x == 0.0: x else: s
+my leq s x = s and x<600.0
+my low s x = if x<s: x else: s
+say (a.fold true leq,1.0/(z.fold (-0.0) low),1.0/(z.fold (-0.0) last_if))"#,
+        "(false, -inf, inf)\n",
+    );
+    assert_eq!(t.certified_steps, 0);
+}
+
+#[test]
+fn the_first_transition_must_cover_every_reachable_old_value() {
+    let t = check(
+        r#"my xs = (0..<521).map: \i -> i*0.0+1.0
+my update s x = if s<200.0: s+x else: s
+say: xs.fold 0.0 update"#,
+        "200.0\n",
+    );
+    assert_eq!(t.certified_steps, 0);
+}
+
+#[test]
+fn a_contiguous_projection_rebases_a_piecewise_column() {
+    let s = (193..904).fold(0.0, |s, i| {
+        s + if i < 359 {
+            0.125 * i as f64
+        } else {
+            4.0 - i as f64
+        }
+    });
+    let out = format!("{s:?}\n");
+    let t = check(
+        r#"my xs = (0..<1335).map: \i -> if i<359: i*0.125 else: 4.0-i
+my ids = (193..<904).map: \i -> i
+my ys = ids.map: \i -> xs[i]
+say: ys.fold 0.0: \s x -> s+x"#,
+        &out,
+    );
+    assert!(t.certified_steps >= 690, "{t:?}");
+}

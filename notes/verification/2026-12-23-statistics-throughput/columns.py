@@ -118,8 +118,30 @@ my ws = (0..<35001).map: \i -> 1.0+std::int::mod(1601*i,8191)*0.0625
 my l = (0..<35001).map: \i -> xs[i]>0.0
 my r = (0..<35001).map: \i -> ws[i]<401.0
 say: mean xs
+say: (9..<34333).fold 0.25: \s i -> s+xs[i]*ws[i]
 say: complete_pairs l r xs ws
 """, None
+    yield "selection-bounds", r"""my run n =
+    my a = (0..<35001).map: \i -> if i==n: 35555.0 else: i*0.125
+    my b = (17..<34869).map: \i -> a[i]
+    my top s x = if s<x: x else: s
+    my low s x = if x<s: x else: s
+    my valid s x = s and x<4999.0
+    say (a.fold (-1.0) top,b.fold 120.0 low,b.fold true valid)
+run 0
+run 17
+run 33000
+run 34868
+run 35000
+""", None
+    yield "interior-guard", r"""my a = (0..<35001).map: \i -> if i==34561: -1.0 else: i*1.0
+my $peak = 0.0
+say 28
+for x in a:
+    if x<0.0: builtin::abort "negative input"
+    if $peak<x: &peak = x
+say $peak
+""", b"negative input"
     yield "unselected-trap", r"""say: (0..<35001).map: \i ->
     if i==34565: 5 else: builtin::int_mod(i, i-34565)
 say: (0..<35001).map: \i ->

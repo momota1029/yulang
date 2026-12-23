@@ -135,6 +135,7 @@ impl Engine {
             seeds.push(kind);
         }
         let code = Kernel::lower_fields(&bound.plan, &words, &seeds, item, None)?;
+        let env = code.arguments(&words)?;
         // A projection is already materialized by the gather. Do not
         // elide a branch guard or checked arithmetic with an unused
         // result, even when the returned value is a bare column.
@@ -149,22 +150,33 @@ impl Engine {
                 )
             })
         {
-            let mut data = Vec::new();
-            match grid.columns.swap_remove(i as usize) {
-                Cow::Borrowed(values) => {
-                    data.try_reserve_exact(len).ok()?;
-                    data.extend_from_slice(values);
+            let base = code.result().base();
+            let result = if let Cow::Borrowed(values) = &grid.columns[i as usize] {
+                let mut data = Vec::new();
+                data.try_reserve_exact(len).ok()?;
+                data.extend_from_slice(values);
+                let result = V::packed(base, data, None);
+                // Keep the input grid intact for the same slice and
+                // lifetime checks as an ordinary real map.
+                if code.result() == Kind::Real {
+                    let series = self.columns.describe(&code, &grid, &env, &[]);
+                    let _ = self.columns.record(&result, series, &code, &grid, &env);
                 }
-                Cow::Owned(values) => data = values,
-            }
+                result
+            } else {
+                V::packed(
+                    base,
+                    grid.columns.swap_remove(i as usize).into_owned(),
+                    None,
+                )
+            };
             return Some(Completed {
-                result: V::packed(code.result().base(), data, None),
+                result,
                 route: Route::Portable,
                 calls: code.counts.0.checked_mul(len)?,
                 tails: code.counts.1.checked_mul(len)?,
             });
         }
-        let env = code.arguments(&words)?;
         let mut out = Vec::new();
         if initial.is_empty() {
             let previous = if let Some(xs) = prefix {

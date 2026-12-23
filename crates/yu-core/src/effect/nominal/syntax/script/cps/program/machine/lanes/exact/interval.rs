@@ -4,6 +4,7 @@
 //! Separately track a common binary unit only while every value
 //! is an exact multiple with a known bound on its coefficient.
 use super::*;
+mod invariant;
 
 #[derive(Clone, Copy)]
 pub(super) struct Range {
@@ -22,25 +23,46 @@ impl Columns {
         env: &[i64; real::SLOTS],
         prefix: &[i64],
     ) -> Option<Range> {
+        let mut range = self.step(code, grid, env, None, false)?.range()?;
+        for &bits in prefix {
+            range = range.join(Range::real(bits)?);
+        }
+        Some(range)
+    }
+
+    fn step(
+        &self,
+        code: &Kernel,
+        grid: &Grid,
+        env: &[i64; real::SLOTS],
+        seed: Option<ValueRange>,
+        last: bool,
+    ) -> Option<ValueRange> {
         use Expr::*;
+        let read = |xs: &[i64]| {
+            if last {
+                Range::real(*xs.get(grid.width.checked_sub(1)?)?)
+            } else {
+                self.range(xs)
+            }
+        };
         let mut slots = SmallVec::<[ValueRange; 16]>::new();
         for n in &code.nodes {
             let get = |k: Slot| slots[k as usize];
             let result = match n.op {
-                // The sole caller for folds has proved that the output
-                // is the unchanged dummy seed of a guard.
-                Seed(0) => ValueRange::Number(Range::integers(Span(0.0, 0.0))),
+                Seed(0) => seed?,
                 Item => ValueRange::Number(match &grid.cols {
                     Axis::Range(first) => {
                         let end =
                             first.checked_add(i64::try_from(grid.width.checked_sub(1)?).ok()?)?;
-                        Range::integers(Span(integer(*first)?, integer(end)?))
+                        let lo = if last { end } else { *first };
+                        Range::integers(Span(integer(lo)?, integer(end)?))
                     }
-                    Axis::Values(xs) if n.kind == Kind::Real => self.range(xs)?,
+                    Axis::Values(xs) if n.kind == Kind::Real => read(xs)?,
                     _ => return None,
                 }),
                 Column(k) if n.kind == Kind::Real => {
-                    ValueRange::Number(self.range(grid.columns.get(k as usize)?)?)
+                    ValueRange::Number(read(grid.columns.get(k as usize)?)?)
                 }
                 Capture(k) => ValueRange::literal(n.kind, env[k as usize])?,
                 Fixed(x) => ValueRange::literal(n.kind, x)?,
@@ -58,7 +80,13 @@ impl Columns {
                 Choose(c, x, y) => match get(c).truth()? {
                     Some(true) => get(x),
                     Some(false) => get(y),
-                    None => get(x).join(get(y))?,
+                    None => {
+                        let mut either = get(x).join(get(y))?;
+                        if seed.is_some() {
+                            either.refine(code.nodes[c as usize].op, (x, y), get(x), get(y));
+                        }
+                        either
+                    }
                 },
                 Check(c, expect) if get(c).truth()? == Some(expect) => {
                     ValueRange::Truth(Some(false))
@@ -67,11 +95,7 @@ impl Columns {
             };
             slots.push(result);
         }
-        let mut range = slots[code.outputs[0] as usize].range()?;
-        for &bits in prefix {
-            range = range.join(Range::real(bits)?);
-        }
-        Some(range)
+        Some(slots[code.outputs[0] as usize])
     }
 
     fn range(&self, xs: &[i64]) -> Option<Range> {

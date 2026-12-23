@@ -134,10 +134,10 @@ impl Columns {
         if !code.fold || grid.height != 1 || !(1..=MAX_CELLS).contains(&grid.width) {
             return None;
         }
-        // A bounds check can succeed on an inexact column. It can
-        // never supply a new accumulator or a numerical answer.
-        if code.outputs.as_slice() == [0] && code.nodes[0].kind == Kind::Int && state[0] == 0 {
-            self.enclose(code, grid, env, &[])?;
+        if code.carried() == 1
+            && let Some(word) = self.invariant(code, grid, env, state[0])
+        {
+            state[0] = word;
             return Some(state);
         }
         if code.nodes[..code.carried()]
