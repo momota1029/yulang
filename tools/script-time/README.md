@@ -30,6 +30,11 @@ python3 -B tools/script-time/pipeline.py "$old" "$new" example.yu expected.txt -
 `ns` は標準出力の照合を含めた `count` 回分の合計時間で、集計は 1 回あたりの
 マイクロ秒。通常の区間別測定のミリ秒と区別する。
 
+同じビルドで疎行列の先頭 2 成分を求める場合は
+`python3 -B tools/script-time/sparse_pca.py "$new" --cpu 8` を使う。
+通常の QR 法と近似法を別のプロセスで交互に実行し、各寄与率を事前に求めた値と照合する。
+[入力と測定結果](../../notes/verification/2026-12-23-sparse-decompositions.md)に条件と限界を記した。
+
 ## ファイルから 16 列で学習する
 
 ```sh
