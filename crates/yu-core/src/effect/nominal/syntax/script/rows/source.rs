@@ -2321,6 +2321,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             for (slot, &(carrier, _, _)) in self.g.operators[before..].iter().enumerate() {
                 self.g
                     .operator_sites
+                    .edit()
                     .entry(carrier)
                     .or_default()
                     .push(arithmetic::Site::Call(offset, slot));

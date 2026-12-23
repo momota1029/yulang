@@ -93,7 +93,7 @@ impl Graph {
         tests.dedup();
         for key in tests {
             for row in self.closed_gates(&gates, Some(key)) {
-                self.handled.entry(row).or_default().push(key);
+                self.handled.edit().entry(row).or_default().push(key);
             }
         }
         self.preserve_callbacks(&gates, &resolved);

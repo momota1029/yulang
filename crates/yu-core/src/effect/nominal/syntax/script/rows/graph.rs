@@ -260,7 +260,7 @@ pub(super) struct Graph {
     pub locals: HashMap<Id, Rc<stored::Local>>,
     early_results: Vec<(Id, Id)>,
     pub operators: Vec<(Id, Id, Arithmetic)>,
-    pub operator_sites: HashMap<Id, Vec<arithmetic::Site>>,
+    pub operator_sites: sites::SiteTable<HashMap<Id, Vec<arithmetic::Site>>>,
     pub products: PortMap<product::FieldPorts>,
     /// A writable projection also feeds its new value back into the selected slot.
     pub field_writes: PortSet,
@@ -314,7 +314,7 @@ pub(super) struct Graph {
     conversions: HashMap<(Id, Key), (Id, Operation)>,
     families: Option<Box<families::Routes>>,
     visible: Vec<Vec<Operation>>,
-    handled: HashMap<Id, Vec<Key>>,
+    handled: sites::SiteTable<HashMap<Id, Vec<Key>>>,
     // Subgraph of value forwarding. Calling the value releases its
     // latent effects, while passing the value on preserves protection.
     forwarded: HashMap<Id, Vec<Id>>,
@@ -342,7 +342,7 @@ pub(super) struct Graph {
     pub projections: Vec<Id>,
     pub initializer: Option<Id>,
     pub boundaries: Vec<Id>,
-    parameters: Vec<routes::Parameter>,
+    parameters: sites::SiteTable<Vec<routes::Parameter>>,
     exits: HashMap<Id, routes::Exit>,
     #[cfg(test)]
     replay: Option<Box<routes::observations::Replay>>,
@@ -564,6 +564,7 @@ impl Graph {
             carrier
         };
         self.operator_sites
+            .edit()
             .insert(carrier, vec![arithmetic::Site::Operation(site)]);
         self.dense_ops.push((a, b, carrier, op));
         self.request(carrier, out, op);
@@ -724,7 +725,7 @@ impl Graph {
 
     pub fn residual(&mut self, action: Id, handled: Vec<(u64, u64)>, to: Id) -> Id {
         let r = self.row();
-        self.handled.insert(r, handled);
+        self.handled.edit().insert(r, handled);
         self.include(action, r);
         self.include(r, to);
         r
@@ -902,8 +903,10 @@ impl Graph {
     // Resolving a pending call or method can itself supply the first
     // list witness. Check the obligation on the final graph only.
     pub fn probe(&mut self) -> Self {
+        // The cut for a speculative solve has no pending operators.
+        let operators = std::mem::take(&mut self.operators);
         let mut snapshot = self.snapshot();
-        snapshot.operators.clear();
+        self.operators = operators;
         snapshot.probing = true;
         snapshot
     }

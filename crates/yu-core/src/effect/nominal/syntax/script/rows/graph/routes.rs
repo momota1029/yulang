@@ -220,7 +220,7 @@ impl Graph {
             visited.push(root);
             let known = self.ports[a.input].arrow.is_some();
             if (!lambda && known) || !self.computations.contains_key(&a.input) {
-                self.parameters.push(Parameter {
+                self.parameters.edit().push(Parameter {
                     arrow: a,
                     direct: lambda || !known,
                     declared: self.rows.len(),

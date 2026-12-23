@@ -12,7 +12,7 @@ impl Graph {
         let mut trace = observations::callbacks::Trace::begin(self);
         for &Parameter {
             arrow: a, declared, ..
-        } in &self.parameters
+        } in self.parameters.iter()
         {
             // Determine *which* functions arrive only once the shapes
             // have settled. For a polymorphic identity the entire input

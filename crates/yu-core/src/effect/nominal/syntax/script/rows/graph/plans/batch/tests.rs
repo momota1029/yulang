@@ -105,9 +105,9 @@ fn intermediate_origins_and_subtractions_keep_individual_paths() {
     }
     b.correlate(&g);
     assert!(b.batch_plans(&g, 3, &[0, 1], vec![2]).is_some());
-    g.handled.insert(3, vec![(2, 3)]);
+    g.handled.edit().insert(3, vec![(2, 3)]);
     assert!(b.batch_plans(&g, 3, &[0, 1], vec![2]).is_none());
-    g.handled.clear();
+    g.handled.edit().clear();
     g.include(0, 1);
     assert!(b.batch_plans(&g, 3, &[0, 1], vec![2]).is_none());
 }
@@ -226,7 +226,7 @@ fn consecutive_projections_forget_labels_but_keep_cycles() {
         g.include(from, to);
     }
     g.calls.insert(2, (0, Permission::Glob));
-    g.handled.insert(3, vec![(7, 1)]);
+    g.handled.edit().insert(3, vec![(7, 1)]);
     let mut walk = Walk::default();
     let dynamic = |i| (i == 2).then_some(0);
     let plan = g
@@ -501,7 +501,7 @@ fn fixed_operation_marks_match_individual_source_walks() {
                 g.include(from, to);
             }
         }
-        g.handled.insert(3, vec![(1, 0)]);
+        g.handled.edit().insert(3, vec![(1, 0)]);
         let op = Operation {
             parent: 1,
             op: 0,
