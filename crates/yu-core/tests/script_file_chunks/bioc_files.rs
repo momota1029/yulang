@@ -335,6 +335,30 @@ say: (file_singular_values(center=true,scale=true,f))[0]"#;
 }
 
 #[test]
+fn wide_file_keeps_the_smallest_nonzero_axis_and_its_loading() {
+    let body = r#"use std::bioc::file_pca::*
+my f = csv_matrix(path 0)
+my p = fit_file_pca(center=false,block_size=2,f)
+my scores = p.fold_score_blocks 2 [] (\a i rows -> a+rows) f
+say: (file_singular_values(block_size=2,f))[1]
+say p.sdev[1]
+say scores.state[0][1]
+say p.rotation[4][1]"#;
+    with_file(format!("{FILES}{body}"), |image| {
+        // Orthogonal rows, with the tiny direction in the last partial block.
+        // Its square rounds to zero. An absolute tolerance would miss a lost axis.
+        let input = b"a,b,c,d,e\n0,0,0,0,5e-324\n0,1,0,0,0";
+        let out = run_files(image, &[input]).unwrap();
+        let got = out
+            .lines()
+            .map(|line| line.parse::<f64>().unwrap())
+            .collect::<Vec<_>>();
+        let tiny = f64::from_bits(1);
+        assert_eq!(got, [tiny, tiny, tiny, 1.0]);
+    });
+}
+
+#[test]
 fn wide_file_spectrum_allows_a_single_row_and_no_variation() {
     let body = r#"use std::bioc::file_pca::*
 my f = csv_matrix(path 0)
