@@ -1,0 +1,156 @@
+//! Align immutable columns at the traversal boundary. Every index
+//! belongs to the original list, after any offset from pattern matching.
+//! A rejected gather has no observable evaluation, even on a dead arm.
+use super::*;
+use real::{inputs, traversal};
+
+impl<const TRACE: bool> Machine<'_, TRACE> {
+    pub(in super::super) fn indexed<const MAP: bool>(
+        &mut self,
+        id: u32,
+        up: &[V],
+        sequence: Src,
+        seed: Word,
+    ) -> Option<V> {
+        let sequence = self.read(sequence).ok()?;
+        let (source, len) = Source::from(&sequence)?;
+        let seeds = (!MAP).then_some(seed);
+        self.with_columns(id, up, &source, len, seeds.as_slice())
+    }
+
+    pub(super) fn with_columns(
+        &mut self,
+        id: u32,
+        up: &[V],
+        source: &Source,
+        len: usize,
+        seeds: &[Word],
+    ) -> Option<V> {
+        if !(256..=MAX_CELLS).contains(&len) {
+            return None;
+        }
+        let bound = traversal::bind::<TRACE>(self.p, id, up, &self.globals, seeds.len())?;
+        let engine = self.lanes.get_or_insert_with(Default::default);
+        let block = engine.aligned(&bound, source, len, seeds)?;
+        if TRACE {
+            self.report.grouped_steps += len;
+            if block.native {
+                self.report.native_steps += len;
+            }
+            self.report.nested_numeric += block.calls;
+            self.report.numeric_calls += len + block.calls;
+            self.report.calls += len + block.calls;
+            self.report.tails += block.tails;
+            if seeds.is_empty() {
+                self.report.mapped += len;
+            } else {
+                self.report.reduced += len;
+            }
+        }
+        Some(block.result)
+    }
+}
+
+impl Engine {
+    fn aligned(
+        &mut self,
+        bound: &traversal::Bound,
+        source: &Source,
+        len: usize,
+        initial: &[Word],
+    ) -> Option<Completed> {
+        let (cols, item) = Axis::prepare(source, 0, len)?;
+        let mut grid = Grid {
+            rows: Axis::Range(0),
+            cols,
+            columns: SmallVec::new(),
+            height: 1,
+            width: len,
+        };
+        let mut budget = MAX_CELLS;
+        if initial.is_empty() {
+            budget = budget.checked_sub(len)?;
+        }
+        if matches!(grid.cols, Axis::Values(Cow::Owned(_))) {
+            budget = budget.checked_sub(len)?;
+        }
+        let mut words = [Word::Unit; real::SLOTS];
+        for (input, &v) in bound.plan.inputs.iter().zip(&bound.values) {
+            match input.kind {
+                inputs::Kind::Value(k) => words[k as usize] = Word::number(v)?,
+                inputs::Kind::Column(k) if item == Kind::Int => {
+                    let (first, xs) = align(v, &grid.cols, len, &mut budget)?;
+                    words[k as usize] = first;
+                    grid.columns.push(xs);
+                }
+                inputs::Kind::Column(_) => return None,
+                _ => (),
+            }
+        }
+        let mut start = [0; MAX_FIELDS];
+        let mut seeds = SmallVec::<[Kind; MAX_FIELDS]>::new();
+        for (i, &v) in initial.iter().enumerate() {
+            let kind = Kind::of(v)?;
+            *start.get_mut(i)? = kind.pack(v)?;
+            seeds.push(kind);
+        }
+        let code = Kernel::lower_fields(&bound.plan, &words, &seeds, item, None)?;
+        let env = code.arguments(&words)?;
+        let mut out = Vec::new();
+        if initial.is_empty() {
+            out.try_reserve_exact(len).ok()?;
+        }
+        let (acc, native) = self.run(&code, &grid, &env, start, &mut out)?;
+        let result = match initial.len() {
+            0 => V::packed(code.result().base(), out, None),
+            1 => code.result().unpack(acc[0]).expand(),
+            _ => V::components(
+                seeds
+                    .into_iter()
+                    .zip(acc)
+                    .map(|(k, x)| k.unpack(x).expand())
+                    .collect(),
+            ),
+        };
+        Some(Completed {
+            result,
+            native,
+            calls: code.counts.0.checked_mul(len)?,
+            tails: code.counts.1.checked_mul(len)?,
+        })
+    }
+}
+
+fn align<'a>(
+    column: &'a V,
+    indices: &Axis,
+    n: usize,
+    budget: &mut usize,
+) -> Option<(Word, Cow<'a, [i64]>)> {
+    let (source, len) = Source::from(column)?;
+    // Source::word requires a proven in-bounds index. In particular
+    // never use a signed-to-unsigned cast to subslice a packed row.
+    let index = |i: usize| {
+        let x = match indices {
+            Axis::Range(lo) => lo.checked_add(i as i64)?,
+            Axis::Values(xs) => *xs.get(i)?,
+        };
+        let k = usize::try_from(x).ok()?;
+        (k < len).then_some(k)
+    };
+    let start = index(0)?;
+    let sample = source.word(start)?;
+    if matches!(indices, Axis::Range(_))
+        && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = source
+    {
+        return Some((sample, Cow::Borrowed(xs.get(start..start.checked_add(n)?)?)));
+    }
+    *budget = budget.checked_sub(n)?;
+    let kind = Kind::of(sample)?;
+    let mut data = Vec::new();
+    data.try_reserve_exact(n).ok()?;
+    for i in 0..n {
+        data.push(kind.pack(source.word(index(i)?)?)?);
+    }
+    Some((sample, Cow::Owned(data)))
+}

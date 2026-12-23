@@ -28,6 +28,7 @@ fn carried_fields_read_the_old_values_across_both_loop_edges() {
     for n in [1, 7, 127, 128, 129] {
         let data = (0..n).map(i64::from).collect::<Vec<_>>();
         let grid = Grid {
+            columns: SmallVec::new(),
             rows: Axis::Range(0),
             cols: Axis::Values(Cow::Borrowed(&data)),
             height: 5,
@@ -59,6 +60,7 @@ fn map(src: u8, ops: Vec<Op>, item: Kind, input: &[i64]) -> Option<Vec<i64>> {
     };
     let kernel = Kernel::lower(&plan, &[Word::Unit; real::SLOTS], None, item, None).unwrap();
     let grid = Grid {
+        columns: SmallVec::new(),
         rows: Axis::Range(0),
         cols: Axis::Values(Cow::Borrowed(input)),
         height: 1,
@@ -159,6 +161,7 @@ fn replay_invariant_and_row_work_with_current_arguments_only() {
         let rows = [2, last];
         let cols = [-3, 0, end];
         let grid = Grid {
+            columns: SmallVec::new(),
             rows: Axis::Values(Cow::Borrowed(&rows)),
             cols: Axis::Values(Cow::Borrowed(&cols)),
             height: rows.len(),
@@ -247,6 +250,7 @@ fn both_kinds_of_loop_edge_match_each_individual_real_operation() {
                 let seed = [x, y, 0, 0];
                 for n in 1..=words.len() {
                     let grid = Grid {
+                        columns: SmallVec::new(),
                         rows: Axis::Range(0),
                         cols: Axis::Values(Cow::Borrowed(&words[..n])),
                         height: 2,
@@ -259,4 +263,47 @@ fn both_kinds_of_loop_edge_match_each_individual_real_operation() {
             }
         }
     }
+}
+
+#[test]
+fn imported_columns_are_checked_and_reloaded_on_each_entry() {
+    use real::inputs::{Input, Kind as Binding, Path};
+    let plan = Guarded {
+        code: Plan {
+            ops: Box::new([Op::Binary(3, Arithmetic::Sub, 1, 2)]),
+            outputs: Box::new([3]),
+            tuple: false,
+        },
+        inputs: Box::new([
+            Input {
+                path: Path::Global(0),
+                kind: Binding::Column(1),
+            },
+            Input {
+                path: Path::Up(0),
+                kind: Binding::Column(2),
+            },
+        ]),
+    };
+    let kernel = Kernel::lower(&plan, &[Word::Int(0); real::SLOTS], None, Kind::Int, None).unwrap();
+    let exe = Executable::new(&kernel, [false; 2]).unwrap();
+    let mut out = vec![91];
+    let mut grid = Grid {
+        rows: Axis::Range(0),
+        cols: Axis::Range(-5),
+        height: 1,
+        width: 3,
+        columns: SmallVec::new(),
+    };
+    let run = |g: &Grid, data: &mut Vec<i64>| exe.run(g, &[0; real::SLOTS], scalar(0), data);
+    assert!(run(&grid, &mut out).is_none());
+    grid.columns.push(Cow::Borrowed(&[7, 4, -1]));
+    grid.columns.push(Cow::Borrowed(&[9, 1]));
+    assert!(run(&grid, &mut out).is_none());
+    assert_eq!(out, [91]);
+    grid.columns[1] = Cow::Borrowed(&[1, 2, 3]);
+    run(&grid, &mut out).unwrap();
+    grid.columns.swap(0, 1);
+    run(&grid, &mut out).unwrap();
+    assert_eq!(out, [91, 6, 2, -4, -6, -2, 4]);
 }

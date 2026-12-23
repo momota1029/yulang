@@ -272,6 +272,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         let (cols, item) = Axis::prepare(&inner.columns, 0, inner.width)?;
         let grid = Grid {
+            columns: SmallVec::new(),
             rows,
             cols,
             height,

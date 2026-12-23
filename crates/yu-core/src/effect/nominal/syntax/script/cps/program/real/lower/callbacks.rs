@@ -46,9 +46,20 @@ impl Builder<'_> {
             if i == inputs::LIMIT {
                 return None;
             }
-            let value = path.read(self.p, self.up?, &self.borrowed)?;
+            let value = match path {
+                Path::Global(i) => self
+                    .traversal
+                    .as_ref()?
+                    .globals
+                    .get(i as usize)?
+                    .as_ref()?
+                    .numeric_view()?,
+                _ => path.read(self.p, self.up?, &self.borrowed)?,
+            };
             let kind = match value {
                 V::Float(_) | V::Small(_) | V::Bit(_) => Kind::Value(self.slot()?),
+                V::List(..) if self.traversal.is_some() => Kind::Column(self.slot()?),
+                V::Width(_, tag) => Kind::Width(*tag),
                 V::Struct(..) | V::Record(..) => Kind::Product,
                 V::Function(id) | V::Closure(id, _) => Kind::Callable(*id),
                 V::Partial(part) => Kind::Prefix(u8::try_from(part.args.len()).ok()?),
@@ -72,7 +83,7 @@ impl Builder<'_> {
         ))
     }
 
-    fn save(&mut self, values: &[Name]) -> Option<u32> {
+    pub(super) fn save(&mut self, values: &[Name]) -> Option<u32> {
         let first = self.captures.len();
         if first + values.len() > LIMIT {
             return None;
@@ -90,7 +101,7 @@ impl Builder<'_> {
             Name::Borrowed(i) => self.borrowed[i as usize].function()?,
             _ => return None,
         };
-        self.p.functions[id as usize].numeric.then_some(id)
+        self.eligible(id).then_some(id)
     }
 
     pub(super) fn call(
@@ -101,6 +112,11 @@ impl Builder<'_> {
         args: Args,
         tail: bool,
     ) -> Option<usize> {
+        if tail
+            && !matches!(self.p.code.get(pc + 1), Some(Instr::Return(Src::Local(i))) if *i == dest)
+        {
+            return None;
+        }
         let id = self.target(f)?;
         let target = &self.p.functions[id as usize];
         let mut locals = [Name::Empty; 5];
@@ -117,7 +133,10 @@ impl Builder<'_> {
             return None;
         }
         for (i, &src) in args.slice(self.p).iter().enumerate() {
-            locals[n + 1 + i] = Name::Value(self.read(src)?.index()?);
+            locals[n + 1 + i] = match self.read(src)? {
+                fields @ Name::Fields(_) if self.traversal.is_some() => fields,
+                x => Name::Value(x.index()?),
+            };
         }
         let base = self.base + dest as usize;
         self.locals.truncate(base);

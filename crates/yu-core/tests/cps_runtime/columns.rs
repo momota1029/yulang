@@ -27,3 +27,68 @@ say: (0..<521).fold true: \ok i -> ok and test i"#,
         "false\n",
     );
 }
+
+#[test]
+fn captured_columns_are_rebound_for_each_invocation_and_each_shape() {
+    let mut expected = String::new();
+    for k in [2_i64, -3] {
+        let dot = (7..35001).map(|i| (k * i) * (i + 1)).sum::<i64>();
+        expected.push_str(&format!("{dot}.0\n"));
+    }
+    let src = r#"my run k =
+    my xs = (0..<35001).map: \i -> 1.0*i*k
+    my ys = (0..<35001).map: \i -> i+1
+    say: (7..<35001).fold 0.0: \s i -> s+xs[i]*ys[i]
+run 2
+run (-3)"#;
+    let lib = Prelude::standard().unwrap();
+    let p = lib.compile_cps_program_at(src.into(), None).unwrap();
+    let (out, t) = p.observe(65536).unwrap();
+    assert_eq!(out, expected.as_bytes());
+    assert_eq!(p.run(65536).unwrap(), out);
+    assert_eq!(t.reduced, 2 * 34994);
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    assert!(t.native_steps >= 2 * (34994 + 34950), "{t:?}");
+}
+
+#[test]
+fn global_columns_and_nonmonotone_indices_keep_repeated_reads() {
+    let mut expected = String::new();
+    let ys = (0..523)
+        .map(|i| if i < 301 { 51 } else { 522 - i })
+        .map(|i| i * 7 - 15)
+        .collect::<Vec<_>>();
+    expected.push_str(&format!("{ys:?}\n{}\n", ys.iter().fold(2, |a, x| x - a)));
+    let t = check(
+        r#"my data = (0..<523).map: \i -> i*7-15
+my ids = (0..<523).map: \i -> if i<301: 51 else: 522-i
+say: ids.map: \i -> data[i]
+say: ids.fold 2: \a i -> data[i]-a"#,
+        &expected,
+    );
+    assert_eq!(t.reduced, 523);
+    assert!(t.mapped >= 523 * 2);
+}
+
+#[test]
+fn a_checked_inner_tuple_can_receive_indexed_terms() {
+    let t = check(
+        r#"my move (s,t) (x:float) = (s+x,t+s)
+my xs = (0..<521).map: \i -> 0.25*i
+my ys = (0..<521).map: \i -> 4.0+i*0.0
+my step a i = move a: xs[i]*ys[i]
+say: (0..<521).fold (0.0,0.0) step"#,
+        "(135460.0, 23434580.0)\n",
+    );
+    assert_eq!(t.reduced, 521);
+}
+
+#[test]
+fn a_bad_index_on_an_unselected_arm_is_silent() {
+    let t = check(
+        r#"my xs = (0..<518).map: \i -> i*2
+say: ((-4)..<521).fold 0: \s i -> if i < 0 or i > 517: s else: s+xs[i]"#,
+        "267806\n",
+    );
+    assert_eq!(t.reduced, 0);
+}

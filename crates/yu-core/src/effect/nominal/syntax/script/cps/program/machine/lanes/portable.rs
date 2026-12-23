@@ -177,6 +177,10 @@ fn compute(
     let dest = &mut dest[0][..len];
     match expr {
         Expr::Item => grid.fill(i, dest, false),
+        Expr::Column(slot) => {
+            let values = grid.columns.get(slot as usize)?;
+            dest.copy_from_slice(values.get(i..i + len)?);
+        }
         Expr::Row => grid.fill(i, dest, true),
         Expr::Binary(op, x, y) => {
             let kind = code.nodes[x as usize].kind;

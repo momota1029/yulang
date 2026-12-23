@@ -6,6 +6,7 @@ use direct::Word;
 use std::borrow::Cow;
 
 mod fields;
+mod gather;
 mod lower;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod native;
@@ -104,6 +105,7 @@ enum Expr {
     Seed(Slot),
     Item,
     Row,
+    Column(u8),
     Capture(u8),
     Fixed(i64),
     Binary(Arithmetic, Slot, Slot),
@@ -139,6 +141,7 @@ enum Axis<'a> {
 struct Grid<'a> {
     rows: Axis<'a>,
     cols: Axis<'a>,
+    columns: SmallVec<[Cow<'a, [i64]>; 2]>,
     height: usize,
     width: usize,
 }
@@ -225,6 +228,7 @@ impl Engine {
         }
         let (cols, item) = Axis::prepare(source, done, remaining)?;
         let grid = Grid {
+            columns: SmallVec::new(),
             rows: Axis::Range(0),
             cols,
             height: 1,

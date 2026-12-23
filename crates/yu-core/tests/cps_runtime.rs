@@ -786,10 +786,10 @@ mod control;
 #[path = "cps_runtime/numeric_callbacks.rs"]
 mod numeric_callbacks;
 
-#[path = "cps_runtime/grouped.rs"]
-mod grouped;
 #[path = "cps_runtime/columns.rs"]
 mod columns;
+#[path = "cps_runtime/grouped.rs"]
+mod grouped;
 
 #[path = "cps_runtime/rectangular.rs"]
 mod rectangular;

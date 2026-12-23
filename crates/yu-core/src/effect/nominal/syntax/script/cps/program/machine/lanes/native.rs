@@ -68,6 +68,7 @@ type RunKernel = unsafe extern "C" fn(
     i64,
     usize,
     *mut i64,
+    *const *const i64,
 ) -> i64;
 
 pub(super) struct Executable {
@@ -75,6 +76,7 @@ pub(super) struct Executable {
     id: FuncId,
     slices: [bool; 2],
     fold: bool,
+    columns: usize,
 }
 
 impl Executable {
@@ -85,7 +87,16 @@ impl Executable {
         )
         .ok()?;
         let mut module = JITModule::new(builder);
-        let Some(id) = compile(&mut module, code, slices) else {
+        let columns = code
+            .nodes
+            .iter()
+            .filter_map(|n| match n.op {
+                Expr::Column(i) => Some(usize::from(i) + 1),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        let Some(id) = compile(&mut module, code, slices, columns) else {
             // SAFETY: no compiled function escaped the failed build.
             unsafe { module.free_memory() };
             return None;
@@ -95,6 +106,7 @@ impl Executable {
             id,
             slices,
             fold: code.fold,
+            columns,
         })
     }
 
@@ -116,6 +128,16 @@ impl Executable {
         }
         let (rows, row) = axis(&grid.rows, grid.height, self.slices[0])?;
         let (cols, col) = axis(&grid.cols, grid.width, self.slices[1])?;
+        if grid.columns.len() != self.columns {
+            return None;
+        }
+        let mut pointers = SmallVec::<[*const i64; 4]>::new();
+        for values in &grid.columns {
+            if values.len() != grid.width {
+                return None;
+            }
+            pointers.push(values.as_ptr());
+        }
         let mut result = seed;
         let dst = if self.fold {
             result.as_mut_ptr()
@@ -124,11 +146,14 @@ impl Executable {
             out.spare_capacity_mut().as_mut_ptr().cast::<i64>()
         };
         let ptr = self.module.as_ref()?.get_finalized_function(self.id);
-        // SAFETY: compile emits a native C function with eight 64-bit
+        // SAFETY: compile emits a native C function with nine 64-bit
         // arguments. It reads env and nonempty slices of the checked
         // lengths above. A range is never loaded. A fold reads and
         // writes at most MAX_FIELDS initialized words of result. A map
         // never reads dst and writes just the n private results.
+        // The table contains exactly one live pointer per imported
+        // column. Code uses only a static table offset and the inner
+        // counter in 0..width, never an unchecked user index.
         // A failed call discards all these writes with the scratch data.
         let run = unsafe { std::mem::transmute::<*const u8, RunKernel>(ptr) };
         let ok = unsafe {
@@ -141,6 +166,7 @@ impl Executable {
                 col,
                 grid.width,
                 dst,
+                pointers.as_ptr(),
             )
         };
         if ok != 1 {
@@ -166,7 +192,12 @@ impl Drop for Executable {
     }
 }
 
-fn compile(module: &mut JITModule, code: &Kernel, slices: [bool; 2]) -> Option<FuncId> {
+fn compile(
+    module: &mut JITModule,
+    code: &Kernel,
+    slices: [bool; 2],
+    columns: usize,
+) -> Option<FuncId> {
     let target = module.target_config();
     let carried = code.carried();
     if target.pointer_type() != I64 || carried > MAX_FIELDS || code.outputs.is_empty() {
@@ -174,7 +205,7 @@ fn compile(module: &mut JITModule, code: &Kernel, slices: [bool; 2]) -> Option<F
     }
     let mut ctx = module.make_context();
     let sig = &mut ctx.func.signature;
-    sig.params.extend([I64; 8].map(AbiParam::new));
+    sig.params.extend([I64; 9].map(AbiParam::new));
     sig.returns.push(AbiParam::new(I64));
     let id = module
         .declare_function("yu_traverse", Linkage::Local, sig)
@@ -196,11 +227,17 @@ fn compile(module: &mut JITModule, code: &Kernel, slices: [bool; 2]) -> Option<F
         }
     }
     f.switch_to_block(entry);
-    let &[env, rows, row, height, cols, col, width, dst] = f.block_params(entry) else {
+    let &[env, rows, row, height, cols, col, width, dst, table] = f.block_params(entry) else {
         return None;
     };
     let zero = f.ins().iconst(I64, 0);
     let mut values = emit::Values::new(code);
+    for i in 0..columns {
+        values.columns.push(
+            f.ins()
+                .load(I64, MemFlagsData::new(), table, (8 * i) as i32),
+        );
+    }
     emit::Phase::Entry(env).emit(&mut f, fail, code, &mut values)?;
     let mut args: SmallVec<[BlockArg; MAX_FIELDS + 1]> = smallvec::smallvec![zero.into()];
     for i in 0..carried {

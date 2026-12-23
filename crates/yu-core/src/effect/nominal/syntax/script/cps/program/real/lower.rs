@@ -4,6 +4,7 @@ use smallvec::{SmallVec, smallvec};
 use value::V;
 mod callbacks;
 mod fields;
+pub(in super::super) mod traversal;
 pub(in super::super) use fields::carry;
 mod returns;
 use returns::Exit;
@@ -65,6 +66,7 @@ struct Builder<'a> {
     // None builds the closed f64-only plan shared by a Program.
     // Some allows checked mixed operations and guarded capture paths.
     up: Option<&'a [V]>,
+    traversal: Option<traversal::Context<'a>>,
     borrowed: Vec<&'a V>,
     inputs: Vec<inputs::Input>,
     count_calls: bool,
@@ -100,6 +102,7 @@ enum Name {
     Test(u8),
     Environment(u32, Args),
     Partial(Args),
+    Fields(Args),
     Borrowed(u8),
     Width,
     Empty,
@@ -123,6 +126,7 @@ impl<'a> Builder<'a> {
         Self {
             p,
             up,
+            traversal: None,
             borrowed: Vec::new(),
             inputs: Vec::new(),
             count_calls,
@@ -164,6 +168,7 @@ impl<'a> Builder<'a> {
                 _ => None,
             },
             Src::Function(id) => Some(Name::Environment(id, Args::default())),
+            Src::Global(i) if self.traversal.is_some() => self.input(inputs::Path::Global(i)),
             Src::Small(n) if self.up.is_some() => {
                 let dst = self.slot()?;
                 self.ops.push(Op::Integer(dst, n.into()));
@@ -211,6 +216,21 @@ impl<'a> Builder<'a> {
                     continue;
                 }
                 Instr::Copy(dst, x) => (dst, self.read(x)?),
+                Instr::Index(dst, x, i) => (dst, self.column(x, i)?),
+                Instr::Unpack(dst, x, len) if self.traversal.is_some() => {
+                    let Name::Fields(fields) = self.read(x)? else {
+                        return None;
+                    };
+                    if fields.count != len {
+                        return None;
+                    }
+                    self.locals.truncate(self.base + dst as usize);
+                    let start = fields.first as usize;
+                    self.locals
+                        .extend_from_slice(&self.captures[start..start + len as usize]);
+                    pc += 1;
+                    continue;
+                }
                 Instr::Unless(x, to) if to > pc => {
                     let cond = match self.read(x)? {
                         Name::Test(i) => i,
@@ -303,13 +323,40 @@ impl<'a> Builder<'a> {
                 {
                     (dst, Name::Value(self.read(x)?.index()?))
                 }
-                Instr::Closure(dst, id, inputs) if self.p.functions[id as usize].numeric => {
+                // The caller has already chosen this width. Recheck
+                // its tag on every binding, including a cache hit.
+                Instr::Widen(dst, x, slot) if self.up.is_some() => {
+                    let Name::Borrowed(owner) = self.read(slot)? else {
+                        return None;
+                    };
+                    let inputs::Kind::Width(tag) = self.inputs[owner as usize].kind else {
+                        return None;
+                    };
+                    let value = self.read(x)?.index()?;
+                    let result = match tag {
+                        None | Some(Base::Int) => value,
+                        Some(Base::Float) => {
+                            let pos = self.slot()?;
+                            self.ops.push(Op::Cast(pos, value, Base::Float));
+                            pos
+                        }
+                        _ => return None,
+                    };
+                    (dst, Name::Value(result))
+                }
+                Instr::Closure(dst, id, inputs) if self.eligible(id) => {
                     if self.captures.len() + inputs.count as usize > LIMIT {
                         return None;
                     }
                     let first = u32::try_from(self.captures.len()).ok()?;
                     for &x in inputs.slice(self.p) {
-                        let value = self.read(x)?;
+                        let value = if self.traversal.is_some() && x == Src::Local(0) {
+                            // Unused self may be saved by a curried stage.
+                            // It cannot become an operand or a callee.
+                            Name::Empty
+                        } else {
+                            self.read(x)?
+                        };
                         self.captures.push(value);
                     }
                     (

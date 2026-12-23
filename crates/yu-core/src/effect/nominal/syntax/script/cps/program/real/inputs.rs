@@ -1,12 +1,13 @@
 //! Number the inputs of a repeatedly called closure. Retain paths and
 //! expected entry ids. The entire environment belongs to the current call.
-use super::{Projection, value::V};
+use super::{Base, Projection, value::V};
 
 pub(in super::super) const LIMIT: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in super::super) enum Path {
     Up(u32),
+    Global(u32),
     Captured(u8, u32),
     Field(u8, u32),
     Callee(u8),
@@ -16,6 +17,8 @@ pub(in super::super) enum Path {
 #[derive(Clone, Copy, Debug)]
 pub(in super::super) enum Kind {
     Value(u8),
+    Column(u8),
+    Width(Option<Base>),
     Callable(u32),
     Prefix(u8),
     Product,
@@ -37,6 +40,9 @@ impl Path {
         earlier: &[&'a V],
     ) -> Option<&'a V> {
         let value = match self {
+            // Only a traversal built against the current call may read
+            // globals. A reusable scalar plan cannot bind this input.
+            Self::Global(_) => return None,
             Self::Up(i) => up.get(i as usize)?,
             Self::Callee(parent) => {
                 let V::Partial(part) = earlier[parent as usize] else {

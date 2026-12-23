@@ -38,6 +38,7 @@ fn scan_edges_keep_both_old_and_new_values_and_operand_order() {
         for n in [127, 128, 129, 257] {
             let data = (0..n).map(|i| i as i64 % 5 - 2).collect::<Vec<_>>();
             let grid = Grid {
+                columns: SmallVec::new(),
                 rows: Axis::Range(0),
                 cols: Axis::Values(Cow::Borrowed(&data)),
                 height: 1,
@@ -245,6 +246,7 @@ fn only_arithmetic_visible_through_nested_selections_changes_nan_bits() {
     expected[2] = f64::NAN.to_bits() as i64;
     let mut out = Vec::new();
     let grid = Grid {
+        columns: SmallVec::new(),
         rows: Axis::Range(0),
         cols: Axis::Values(Cow::Borrowed(&input)),
         height: 1,
@@ -272,6 +274,7 @@ fn conversions_reject_inexact_words_anywhere_in_a_partial_column() {
     let run = |data: &[i64]| {
         let mut out = Vec::new();
         let grid = Grid {
+            columns: SmallVec::new(),
             rows: Axis::Range(0),
             cols: Axis::Values(Cow::Borrowed(data)),
             height: 1,

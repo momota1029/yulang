@@ -33,7 +33,17 @@ impl Kernel {
             b.names[i] = Some(b.push(kind, Expr::Seed(i as Slot))?);
         }
         b.names[seeds.len()] = Some(b.push(item, Expr::Item)?);
+        let mut column = 0;
         for input in &plan.inputs {
+            if let inputs::Kind::Column(pos) = input.kind {
+                if item != Kind::Int {
+                    return None;
+                }
+                let kind = Kind::of(captures[pos as usize])?;
+                b.names[pos as usize] = Some(b.push(kind, Expr::Column(column))?);
+                column += 1;
+                continue;
+            }
             let inputs::Kind::Value(pos) = input.kind else {
                 continue;
             };
@@ -114,7 +124,7 @@ impl Builder {
         let dst = Slot::try_from(self.nodes.len()).ok()?;
         let mut uses = Uses {
             row: op == Expr::Row,
-            item: op == Expr::Item,
+            item: matches!(op, Expr::Item | Expr::Column(_)),
             seed: matches!(op, Expr::Seed(_)),
         };
         op.visit(|i| {

@@ -11,6 +11,7 @@ impl Kind {
 
 pub(super) struct Values {
     pub(super) slots: [Option<Reg>; 256],
+    pub(super) columns: SmallVec<[Reg; 4]>,
     pub(super) at_exit: bool,
 }
 
@@ -25,6 +26,7 @@ impl Values {
         });
         Self {
             slots: [None; 256],
+            columns: SmallVec::new(),
             at_exit,
         }
     }
@@ -82,6 +84,14 @@ impl Phase {
                     } else {
                         item
                     }
+                }
+                Expr::Column(i) => {
+                    let Self::Element { header, .. } = self else {
+                        return None;
+                    };
+                    let offset = f.block_params(header)[0];
+                    let ptr = address(f, *values.columns.get(i as usize)?, offset);
+                    f.ins().load(node.kind.ty(), MemFlagsData::new(), ptr, 0)
                 }
                 Expr::Row => {
                     let Self::Row(row) = self else {

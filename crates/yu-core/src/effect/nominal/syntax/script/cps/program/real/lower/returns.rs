@@ -16,6 +16,17 @@ impl Builder<'_> {
             },
             Instr::Return(x) => {
                 let value = self.read(x)?;
+                if let Name::Fields(fields) = value {
+                    let start = fields.first as usize;
+                    let mut positions = SmallVec::new();
+                    for v in &self.captures[start..start + fields.count as usize] {
+                        positions.push(v.index()?);
+                    }
+                    return self.leave(Output {
+                        tuple: true,
+                        positions,
+                    });
+                }
                 if let Some(i) = value.index() {
                     Output {
                         tuple: false,
@@ -36,7 +47,7 @@ impl Builder<'_> {
                     positions: smallvec![self.slot()?],
                 }
             }
-            Instr::Build(_, product) if self.stack.is_empty() => {
+            Instr::Build(_, product) if self.stack.is_empty() || self.traversal.is_some() => {
                 let Product::Tuple(fields) = self.p.products[product as usize] else {
                     return None;
                 };
@@ -105,7 +116,7 @@ impl Builder<'_> {
             }
         }
         let Some((parent, next)) = self.stack.pop() else {
-            if self.ops.is_empty() {
+            if self.ops.is_empty() && self.traversal.is_none() {
                 return None;
             }
             return Some(Exit::Done(Plan {
@@ -115,7 +126,14 @@ impl Builder<'_> {
             }));
         };
         self.locals.truncate(self.base);
-        self.locals.push(Name::Value(out.positions[0]));
+        let value = if out.tuple {
+            let fields: SmallVec<[Name; 4]> =
+                out.positions.iter().copied().map(Name::Value).collect();
+            self.fields(&fields)?
+        } else {
+            Name::Value(out.positions[0])
+        };
+        self.locals.push(value);
         self.base = parent;
         Some(Exit::Next(next))
     }

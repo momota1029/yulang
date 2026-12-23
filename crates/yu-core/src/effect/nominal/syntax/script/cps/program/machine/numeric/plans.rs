@@ -115,6 +115,7 @@ impl Guarded {
                 }
                 Kind::Product if matches!(v, V::Record(..) | V::Struct(..)) => (),
                 Kind::Value(dst) => values[dst as usize] = Word::number(v)?,
+                Kind::Width(tag) if matches!(v, V::Width(_, current) if *current == tag) => (),
                 _ => return None,
             }
             borrowed[i] = v;

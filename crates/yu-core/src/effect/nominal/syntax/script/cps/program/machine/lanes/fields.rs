@@ -27,12 +27,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             start[i] = kind.pack(word)?;
             seeds.push(kind);
         }
-        let plan = real::carry::<TRACE>(self.p, id, up, fields.len())?;
+        let Some(plan) = real::carry::<TRACE>(self.p, id, up, fields.len()) else {
+            let seeds: SmallVec<[Word; MAX_FIELDS]> =
+                fields.iter().map(Word::number).collect::<Option<_>>()?;
+            return self.with_columns(id, up, &source, len, &seeds);
+        };
         let mut words = [Word::Unit; real::SLOTS];
         plan.bind(self.p, up, &mut words)?;
         let (cols, item) = Axis::prepare(&source, 0, len)?;
         let code = Kernel::lower_fields(&plan, &words, &seeds, item, None)?;
         let grid = Grid {
+            columns: SmallVec::new(),
             rows: Axis::Range(0),
             cols,
             height: 1,
