@@ -156,7 +156,11 @@ fn deltas<const ONE_SIDED: bool>(
     } else {
         distance.into_iter().sum()
     };
-    Some((high, low.into_iter().sum(), bound))
+    // The low additions are exact on an accepted block. Reduce
+    // opposite lanes first so the vectorizer can keep the two sums
+    // in separate registers throughout the hot loop.
+    let [a, b, c, d] = low;
+    Some((high, (a + c) + (b + d), bound))
 }
 
 #[cfg(test)]
