@@ -92,6 +92,23 @@ say: total (offset 5) 1"#,
     );
     assert_eq!(t.reduced, 128);
     assert!(t.callback_plans > 0);
+    assert!(t.repeated_steps > 0);
+    // Even two successive calls of the same closure body can have
+    // distinct environments. Each fold must start with a fresh check.
+    assert_eq!(t.callback_plans - t.repeated_steps, 4);
+}
+
+#[test]
+fn a_closed_step_may_combine_an_integer_cursor_with_real_arguments() {
+    let t = check(
+        r#"my f x y = if x < y: x+1.0 else: x-1.0
+my total n = (0..<n).fold 0.0: \s i -> f s 100.0
+say: total 201
+say: total 200"#,
+        "99.0\n100.0\n",
+    );
+    assert_eq!(t.reduced, 401);
+    assert!(t.repeated_steps > 350);
 }
 
 #[test]

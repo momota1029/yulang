@@ -59,6 +59,22 @@ impl Cache {
         std::mem::swap(&mut state.recent, &mut state.other);
         Some(result)
     }
+
+    // Only the fold that just validated this plan may continue here.
+    // Every capture has its own operand number, disjoint from the
+    // two arguments and from all results, including branch joins.
+    pub(super) fn repeat<const TRACE: bool>(
+        &mut self,
+        id: u32,
+        acc: Word,
+        item: Word,
+    ) -> Option<(Word, usize, usize)> {
+        let plan = self.entries.get(id as usize)?.recent.as_deref()?;
+        let values = self.values.as_deref_mut()?;
+        values[0] = acc;
+        values[1] = item;
+        plan.evaluate::<TRACE>(values)
+    }
 }
 
 impl Guarded {
@@ -82,6 +98,13 @@ impl Guarded {
             }
             borrowed[i] = v;
         }
+        self.evaluate::<TRACE>(values)
+    }
+
+    fn evaluate<const TRACE: bool>(
+        &self,
+        values: &mut [Word; real::SLOTS],
+    ) -> Option<(Word, usize, usize)> {
         let (mut calls, mut tails) = (0, 0);
         let mut pc = 0;
         while let Some(&op) = self.code.ops.get(pc) {

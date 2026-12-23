@@ -481,6 +481,19 @@ theorem consume (registers : List α) (slot read : Nat) (empty : α)
     (registers.set slot empty)[read]? = registers[read]? := by
   simp [other]
 
+-- A checked fold can refresh its two arguments and all intermediate
+-- results without reloading the captures. The writes may include any
+-- number of iterations and either side of every branch.
+theorem retained_operand (registers : List α) (writes : List (Nat × α)) (read : Nat)
+    (disjoint : ∀ w ∈ writes, w.1 ≠ read) :
+    (writes.foldl (fun slots w => slots.set w.1 w.2) registers)[read]? =
+      registers[read]? := by
+  induction writes generalizing registers with
+  | nil => rfl
+  | cons w rest ih =>
+    rw [List.foldl_cons, ih _ (fun v h => disjoint v (List.mem_cons_of_mem w h))]
+    exact consume registers w.1 read w.2 (disjoint w List.mem_cons_self)
+
 -- Immutable list views have an offset and a bound. Advancing past a
 -- matched head changes neither the backing list nor a sibling view.
 theorem view (xs : List α) (start len i : Nat) (h : i < len) :

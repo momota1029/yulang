@@ -39,12 +39,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let Some((source, length)) = Source::from(&sequence) else {
             return Ok(());
         };
-        let mut body = Body::new(self.p, &self.constants, up);
+        let mut body = Body::new(self.p, &self.constants, id, up);
         let mut done = 0;
         while done < length {
             let Some(item) = source.word(done) else { break };
-            let Some(next) =
-                body.step::<TRACE>(&mut self.words, &mut self.numeric_stack, id, value, item)
+            let Some((next, repeated)) =
+                body.step::<TRACE>(&mut self.words, &mut self.numeric_stack, value, item)
             else {
                 break;
             };
@@ -52,6 +52,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 self.report.nested_numeric += self.numeric_stack.calls;
                 self.report.real_plans += self.numeric_stack.plans;
                 self.report.callback_plans += usize::from(self.numeric_stack.specialized);
+                self.report.repeated_steps += usize::from(repeated);
                 self.report.numeric_calls += self.numeric_stack.calls;
                 self.report.calls += self.numeric_stack.calls;
                 self.report.tails += self.numeric_stack.tails;

@@ -17,7 +17,7 @@ pub(in super::super) fn specialize<const TRACE: bool>(
 ) -> Option<Guarded> {
     let mut builder = Builder::new(p, f, Some(up), TRACE);
     let code = builder.lower(f)?;
-    if code.tuple || builder.inputs.is_empty() {
+    if code.tuple {
         return None;
     }
     Some(Guarded {

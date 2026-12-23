@@ -65,10 +65,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 ResultSlots::One(value(plan.outputs[0]))
             }
         } else {
-            Body::new(self.p, &self.constants, up).run::<TRACE>(
+            Body::new(self.p, &self.constants, id, up).run::<TRACE>(
                 &mut self.words,
                 &mut self.numeric_stack,
-                id,
+                false,
             )?
         };
         match result {
@@ -103,7 +103,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 pub(super) struct Body<'a> {
     p: &'a Program,
     constants: &'a [V],
+    id: u32,
     up: &'a [V],
+    repeated: bool,
     borrowed: SmallVec<[&'a V; 16]>,
 }
 
@@ -113,11 +115,13 @@ enum ResultSlots {
 }
 
 impl<'a> Body<'a> {
-    pub(super) fn new(p: &'a Program, constants: &'a [V], up: &'a [V]) -> Self {
+    pub(super) fn new(p: &'a Program, constants: &'a [V], id: u32, up: &'a [V]) -> Self {
         Self {
             p,
             constants,
+            id,
             up,
+            repeated: false,
             borrowed: SmallVec::new(),
         }
     }
@@ -126,17 +130,28 @@ impl<'a> Body<'a> {
         &mut self,
         words: &mut Vec<Word>,
         stack: &mut Stack,
-        id: u32,
         acc: Word,
         item: Word,
-    ) -> Option<Word> {
+    ) -> Option<(Word, bool)> {
+        // The body and its immutable captures live for exactly one
+        // reduction. No general call can run between successful steps.
+        if self.repeated
+            && let Some((value, calls, tails)) = stack.cache.repeat::<TRACE>(self.id, acc, item)
+        {
+            if TRACE {
+                stack.calls = calls;
+                stack.tails = tails;
+            }
+            return Some((value, true));
+        }
         words.clear();
         words.extend([Word::Unit, acc, item]);
         stack.begin();
-        match self.run::<TRACE>(words, stack, id)? {
-            ResultSlots::One(x) => Some(x),
-            ResultSlots::Fields(_) => None,
-        }
+        let ResultSlots::One(x) = self.run::<TRACE>(words, stack, true)? else {
+            return None;
+        };
+        self.repeated = stack.specialized;
+        Some((x, false))
     }
 
     #[inline(always)]
@@ -153,16 +168,17 @@ impl<'a> Body<'a> {
         &mut self,
         words: &mut Vec<Word>,
         stack: &mut Stack,
-        id: u32,
+        in_fold: bool,
     ) -> Option<ResultSlots> {
         self.borrowed.clear();
         let p = self.p;
-        if !self.up.is_empty()
+        let id = self.id;
+        if (in_fold || !self.up.is_empty())
             && let Some((value, calls, tails)) =
                 stack.cache.run::<TRACE>(p, id, self.up, &words[1..])
         {
+            stack.specialized = true;
             if TRACE {
-                stack.specialized = true;
                 stack.calls = calls;
                 stack.tails = tails;
             }
@@ -177,7 +193,7 @@ impl<'a> Body<'a> {
                     let value = read(x)?;
                     let Some(frame) = stack.frames.pop() else {
                         let value = value.result()?;
-                        if !self.borrowed.is_empty() {
+                        if in_fold || !self.borrowed.is_empty() {
                             stack.cache.observe::<TRACE>(p, id, self.up);
                         }
                         return Some(ResultSlots::One(value));

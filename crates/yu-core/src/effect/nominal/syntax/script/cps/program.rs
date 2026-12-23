@@ -134,8 +134,10 @@ pub struct Report {
     pub nested_numeric: usize,
     /// Binary64 entries using numbered operands.
     pub real_plans: usize,
-    /// Checked numeric plans with freshly validated callback inputs.
+    /// Checked numeric plans, including repeated steps of a pure fold.
     pub callback_plans: usize,
+    /// Elements that reused the same validated callback environment.
+    pub repeated_steps: usize,
     /// Sequential fold elements evaluated as unboxed transitions.
     pub reduced: usize,
     /// Transfers at the first instruction requiring general values.

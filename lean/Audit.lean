@@ -1816,6 +1816,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.remaining
 #print axioms Yulang.RegisterCalls.expand_window
 #print axioms Yulang.RegisterCalls.consume
+#print axioms Yulang.RegisterCalls.retained_operand
 #print axioms Yulang.RegisterCalls.view
 #print axioms Yulang.RegisterCalls.rest
 #print axioms Yulang.RegisterCalls.inner_state

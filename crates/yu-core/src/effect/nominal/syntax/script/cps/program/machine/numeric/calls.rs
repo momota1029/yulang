@@ -111,6 +111,7 @@ impl Body<'_> {
         }
     }
 
+    #[inline]
     pub(super) fn push<const TRACE: bool>(
         &mut self,
         words: &mut Vec<Word>,
