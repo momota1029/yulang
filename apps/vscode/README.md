@@ -7,6 +7,20 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
+## New in 0.3.13
+
+The preview and PDF export now adjust space around headings, theorems and
+displays as an AMS article flows across pages. A nonbreaking space keeps
+the width of a normal word space in the current font. With
+`use std::mark::print::*` you can also write `A\thinspace()B` for a
+narrow fixed space or `\qquad()` for a two-em gap.
+
+A PDF link such as `\slide_link("result")[See the result]` points to
+the first stage of the slide marked `\slide_label("result")`.
+
+Choose the matching [VSIX or portable CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.9)
+for your platform.
+
 ## New in 0.3.12
 
 Edit an [AMS article with a diagram](https://github.com/momota1029/yulang/blob/v0.2.0-preview.8/notes/verification/yumark-ams-sections-figures.yu).
@@ -14,9 +28,6 @@ Change the title, a theorem or a diagram label and check the live preview.
 The editor recalculates the running heads, numbering and connector positions.
 The default `amsart` layout numbers equations continuously on the left.
 Set `equations="section"` or `tags="right"` to follow a different convention.
-
-Choose the matching [VSIX or portable CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.8)
-for your platform.
 
 ## New in 0.3.11
 
