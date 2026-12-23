@@ -415,7 +415,11 @@ pub newtheorem caption series within {ref = "", title = ""} (d: _ -> [typography
         [p,..rest] ->
             my parts = if has_head_flag rest "theorem-note": rest else: suffix + rest
             if p.kind == "paragraph": rows {items:[structural "statement" p,heading] + parts + [cue "after-statement"],}
-            else: statement (prefix+series) name ref body
+            else:
+                // A display or list starts on a fresh line. Its heading still
+                // owns the usual title, punctuation and reference destination.
+                my intro = span {font:current(),kind:"paragraph",content:"",target:cite "layout" "statement"}
+                rows {items:[intro,heading] + extra + head_dot().items + body.items + [cue "after-statement"],}
         _ -> body
 
 my proof_intro(text: phrase) =

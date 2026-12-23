@@ -905,3 +905,24 @@ $\left|\abs{p}\right|+\mag{q}$";
         assert!(verify(&map, tex, yu).is_err());
     }
 }
+
+#[test]
+fn statement_title_precedes_a_display_when_there_is_no_opening_paragraph() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+my lemma = newtheorem("Lemma", "shared", "document")
+jsarticle(manuscript::get())
+...
+
+\lemma(ref="test", title="Identity"){
+
+$$ a=b $$
+
+}
+"#;
+    let tex = render_latex(yu);
+    assert!(tex.contains("Identity") && tex.contains("a = b"), "{tex}");
+}
