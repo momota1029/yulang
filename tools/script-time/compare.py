@@ -15,12 +15,18 @@ COMPILE_CASES = ("independent", "constant-cycle", "forward-cycle")
 RUNS = 3
 
 
-def compile_worker(lib, dest, source):
+def compile_worker(lib, dest, source, *, externs=()):
     # Cargo may place dependencies under deps or build/<crate>/<hash>/out.
     args = ["rustc", "--edition", "2024", "-O", Path(__file__).with_name(source)]
-    for directory in [lib / "deps", *sorted(lib.glob("build/*/*/out"))]:
+    dirs = [lib / "deps", *sorted(lib.glob("build/*/*/out"))]
+    for directory in dirs:
         if directory.is_dir():
             args.extend(["-L", f"dependency={directory}"])
+    for name in externs:
+        paths = [p for d in dirs for p in d.glob(f"lib{name}-*.rlib")]
+        if len(paths) != 1:
+            raise ValueError(f"expected one {name} rlib under {lib}, found {len(paths)}")
+        args.extend(["--extern", f"{name}={paths[0]}"])
     args.extend(["--extern", f"yu_core={lib / 'libyu_core.rlib'}", "-o", dest])
     subprocess.run(args, check=True)
 
@@ -30,7 +36,7 @@ def observe(worker, case, count):
     return int(worker.stdout.readline())
 
 
-def collect(binaries, cpu, cases, count, args=(), *, peak_rss=False):
+def collect(binaries, cpu, cases, count, args=(), *, peak_rss=False, measure=None):
     os.sched_setaffinity(0, {cpu})
     records = []
     start = time.monotonic()
@@ -51,9 +57,12 @@ def collect(binaries, cpu, cases, count, args=(), *, peak_rss=False):
                 if (sample + case) % 2:
                     order.reverse()
                 for name in order:
-                    ns = observe(workers[name], case, count)
+                    if measure is None:
+                        fields = dict(ns=observe(workers[name], case, count))
+                    else:
+                        fields = measure(workers[name], case, count)
                     record = dict(sample=sample, case=cases[case], build=name,
-                                  count=count, ns=ns, cpu=cpu)
+                                  count=count, **fields, cpu=cpu)
                     if peak_rss:
                         # High water mark since process startup, including compilation.
                         status = Path(f"/proc/{workers[name].pid}/status").read_text()

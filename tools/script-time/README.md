@@ -5,6 +5,24 @@
 呼び出し深さの予算は 65536。各組で標準出力が空であることも確かめる。
 起動、コンパイル、型推論、通信は計測区間に含めない。
 
+## 一つの入力をコンパイルと VM 実行に分けて測る
+
+[計測器](pipeline.py)に比較する二つの release ディレクトリ、Yulang の入力ファイルと
+期待する標準出力のファイルを渡す。Linux と Python 3.10 以上を使い、`--cpu` には利用可能な
+論理 CPU 番号を指定する。両版とも `cargo build --locked --release -p yu-core --features syntax,pdf --lib`
+で用意する。CLI と同じアロケータを選ぶため、各ディレクトリには対応する `mimalloc` の
+rlib が一つだけあることを確かめる。
+
+```sh
+python3 -B tools/script-time/pipeline.py "$old" "$new" example.yu expected.txt --cpu 8
+```
+
+[実行側](pipeline.rs)は標準出力の改行まで照合する。標準出力に答えを表示し、外部を変更しない
+非描画の例を使う。結果は JSON Lines で返り、`engine` は `script` または `registers`、
+`ns` は 1 回の合計ナノ秒。`sample=0` の予熱後、先行する版を交替して 3 組を測る。
+入力の読込みは計測外で、毎回ソースからコンパイルする。区間の定義と使用例は
+[行列の選択と分解の比較](../../notes/verification/2026-12-23-bioc-phases.md)を参照。
+
 ## ファイルから 16 列で学習する
 
 ```sh
