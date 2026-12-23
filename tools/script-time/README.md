@@ -47,6 +47,9 @@ NumPy と [Rscript](languages.R) を実行できる Linux 環境で、リポジ�
 python3 -B tools/script-time/languages.py "$old" "$new" --jit "$native" --cpu 8
 ```
 
+過去の版も同じ組で比較するときは `--reference "$earlier"` を加える。
+全ての版が同じ入力に対して同じバイト列を出力し、レジスタ実行器を選ぶ必要がある。
+
 入力は `--case higher`（畳み込み）、`--case mapped`（リストの生成と添字での取得）、
 `--case scalar`（前の値で分岐）、`--case average`（標本平均）、
 `--case wide`（直交する列の特異値）、

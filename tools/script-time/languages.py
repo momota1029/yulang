@@ -143,6 +143,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path, help="Yulang release directory")
     parser.add_argument("candidate", type=Path, nargs="?")
+    parser.add_argument("--reference", type=Path, help="earlier Yulang release for a direct comparison")
     parser.add_argument("--jit", type=Path, help="candidate built with the jit feature")
     parser.add_argument("--cpu", type=int, default=8)
     parser.add_argument("--pairs", type=int, choices=(3, 5), default=3)
@@ -160,8 +161,8 @@ def main():
         folder = Path(tmp) / "inputs"
         prepare(folder, args.block_size)
         binaries = {}
-        for name, lib in (("baseline", args.baseline), ("candidate", args.candidate),
-                          ("jit", args.jit)):
+        for name, lib in (("reference", args.reference), ("baseline", args.baseline),
+                          ("candidate", args.candidate), ("jit", args.jit)):
             if lib:
                 binaries[name] = Path(tmp) / name
                 cfgs = ("verify_native",) if name == "jit" else ()
