@@ -109,6 +109,38 @@ say (x.frequency_variance counts, [1,3,3,5].variance)
   `weighted_mean` は大きな打ち消しにも同じ手順を使う。`std::stats::weights` の補正や相関も
   整数で積を集計する。最終結果は `float` で、分散が表現範囲を超えても標準偏差を求められる場合がある。
 
+### 重み付き中央値と MAD
+
+`weighted_median(w,x)` は重みが 0 の項を除き、値の昇順で累積重みを求める。
+重みの区間の中心を通る折れ線を、総重量の半分で読む。
+値が同じなら元の順を保つので、重みが異なるときは同値の並べ方も補間に影響する。
+`weighted_median(interpolate=false,w,x)` は累積重みが半分を超える値を使い、
+ちょうど半分なら両側の平均を取る。反復回数なら `frequency_median counts x` が
+繰り返して並べた列と同じ中央値を、列を展開せずに返す。
+
+```yulang
+use std::stats::weights::*
+use std::stats::methods::*
+
+my x = [0.0,0.0,10.0]
+my w = [2.0,1.0,5.0]
+my n = [2,1,5]
+say: x.weighted_median w
+say: weighted_median(interpolate=false,w,x)
+say: (x.frequency_median n,x.frequency_mad n)
+```
+
+```text
+5.0
+10.0
+(10.0, 0.0)
+```
+
+`weighted_mad(w,x)` と `frequency_mad counts x` は、それぞれの中央値から測った
+絶対偏差について、同じ計算方法でもう一度中央値を取る。`weighted_mad` も
+`interpolate=false` を指定できる。ベクトルの `mad` と同様に倍率は掛けない。
+行・列別の倍率と [MatrixGenerics との対応](../bioc/summaries.md)も参照。
+
 ### 複数列をまとめる
 
 [表の度数をそのまま使う実行例](weights.yu)では、行を複製せずに集計する。
