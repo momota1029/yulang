@@ -3275,6 +3275,17 @@ run_cmd do
 #print axioms Yulang.BiocSeries.carried_product
 #print axioms Yulang.BiocSeries.select_groups
 #print axioms Yulang.BiocSeries.table_zeros
+#print axioms Yulang.BiocMissing.visible
+#print axioms Yulang.BiocMissing.length_split
+#print axioms Yulang.BiocMissing.complete
+#print axioms Yulang.BiocMissing.ignored
+#print axioms Yulang.BiocMissing.observed_fill
+#print axioms Yulang.BiocMissing.fill_at
+#print axioms Yulang.BiocMissing.fold_observed
+#print axioms Yulang.BiocMissing.selected
+#print axioms Yulang.BiocMissing.transposed
+#print axioms Yulang.BiocMissing.duplicate
+#print axioms Yulang.BiocMissing.union
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact
