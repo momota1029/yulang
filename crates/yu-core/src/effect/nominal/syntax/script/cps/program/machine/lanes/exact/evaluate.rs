@@ -6,7 +6,8 @@ use super::*;
 impl Columns {
     pub(super) fn evaluate<'a>(
         &self,
-        code: &Kernel,
+        nodes: &[Node],
+        carried: usize,
         grid: &'a Grid,
         env: &[i64; real::SLOTS],
         prefix: usize,
@@ -16,9 +17,9 @@ impl Columns {
         use Expr::*;
         let mut facts = Facts {
             nodes: SmallVec::new(),
-            terms: Terms::new(code.carried()),
+            terms: Terms::new(carried),
         };
-        for node in &code.nodes {
+        for node in nodes {
             let get = |id: Slot| facts.nodes[id as usize];
             let value = match node.op {
                 Seed(k) => Fact::Number(Form::seed(k as usize), true),

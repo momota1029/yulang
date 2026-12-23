@@ -8,7 +8,7 @@ mod ordered;
 mod packed;
 mod scans;
 use binary::{binary, real_word};
-pub(super) use packed::fields;
+pub(super) use packed::{fields, map};
 
 const WIDTH: usize = 128;
 type Column = [i64; WIDTH];

@@ -357,6 +357,11 @@ impl Engine {
         {
             return Some((start, Route::Portable));
         }
+        if let Some((op, inputs)) = self.columns.operands(code, grid, env) {
+            output.try_reserve_exact(grid.width).ok()?;
+            portable::map(op, inputs, output);
+            return Some((start, Route::Portable));
+        }
         Some((
             self.portable.run(code, grid, env, start, output)?,
             Route::Portable,

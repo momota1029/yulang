@@ -137,8 +137,27 @@ fn term<'a>(code: &Kernel, grid: &'a Grid, id: Slot) -> Option<ordered::Real<'a>
     })
 }
 
-#[inline]
-fn map(op: Arithmetic, values: impl Iterator<Item = (i64, i64)>, out: &mut Vec<i64>) {
+pub(in super::super) fn map(
+    op: Arithmetic,
+    values: impl ExactSizeIterator<Item = (i64, i64)>,
+    out: &mut Vec<i64>,
+) {
+    #[cfg(target_arch = "x86_64")]
+    if values.len() >= WIDTH && std::is_x86_feature_detected!("avx2") {
+        // SAFETY: this CPU supports every instruction emitted in wide.
+        return unsafe { wide(op, values, out) };
+    }
+    extend(op, values, out)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+fn wide(op: Arithmetic, values: impl Iterator<Item = (i64, i64)>, out: &mut Vec<i64>) {
+    extend(op, values, out)
+}
+
+#[inline(always)]
+fn extend(op: Arithmetic, values: impl Iterator<Item = (i64, i64)>, out: &mut Vec<i64>) {
     use Arithmetic::*;
     match op {
         Add => out.extend(values.map(|(x, y)| real_word(Add, x, y))),

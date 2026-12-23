@@ -228,3 +228,62 @@ fn lane_boundaries_preserve_every_tail_and_negative_subnormal() {
         }
     }
 }
+
+#[test]
+fn rounded_map_checks_both_affine_operands_before_writing_the_suffix() {
+    use Arithmetic::*;
+    let columns = Columns::default();
+    let env = [0; real::SLOTS];
+    let code = |op, scale: f64| {
+        plan(
+            vec![
+                Op::Cast(1, 0, Base::Float),
+                Op::Literal(2, 1.0f64.to_bits()),
+                Op::Binary(3, Add, 1, 2),
+                Op::Literal(4, scale.to_bits()),
+                Op::Binary(5, op, 4, 3),
+            ],
+            None,
+            5,
+        )
+    };
+    for op in [Add, Sub, Mul, Div] {
+        for a in [0.0, 1.0, -1.25, f64::from_bits(3), 1.0e300] {
+            let code = code(op, a);
+            for n in [1, 127, 128, 135, 517] {
+                let grid = axis(-3, n);
+                let mut expected = vec![99, 21];
+                let mut got = expected.clone();
+                portable::Workspace::default()
+                    .run(&code, &grid, &env, scalar(0), &mut expected)
+                    .unwrap();
+                let (op, inputs) = columns.operands(&code, &grid, &env).unwrap();
+                portable::map(op, inputs, &mut got);
+                assert_eq!(got, expected);
+            }
+        }
+    }
+    // A possible negative zero cannot be reconstructed from a polynomial.
+    assert!(
+        columns
+            .operands(&code(Div, -0.0), &axis(-3, 8), &env)
+            .is_none()
+    );
+    // Nor may an inexact conversion be cancelled out symbolically.
+    assert!(
+        columns
+            .operands(&code(Div, 1.0), &axis(1 << 53, 8), &env)
+            .is_none()
+    );
+    let dead = plan(
+        vec![
+            Op::Integer(2, i64::MAX),
+            Op::Binary(3, Add, 0, 2),
+            Op::Cast(4, 0, Base::Float),
+            Op::Binary(5, Div, 4, 4),
+        ],
+        None,
+        5,
+    );
+    assert!(columns.operands(&dead, &axis(1, 8), &env).is_none());
+}

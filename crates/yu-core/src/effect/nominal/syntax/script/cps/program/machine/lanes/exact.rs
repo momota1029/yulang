@@ -65,7 +65,7 @@ impl Columns {
                 return None;
             }
             let mut end = len;
-            let facts = self.evaluate(code, grid, env, prefix, start, &mut end)?;
+            let facts = self.evaluate(&code.nodes, 0, grid, env, prefix, start, &mut end)?;
             let value = facts.number(code.outputs[0])?;
             if !value.independent() {
                 return None;
@@ -86,6 +86,47 @@ impl Columns {
             start = end;
         }
         Some(Series(pieces))
+    }
+
+    // The final primitive may round, even if both of its inputs are
+    // affine and all preceding instructions are exact on the full grid.
+    // Use indices relative to the unprocessed suffix, never its prefix.
+    pub(super) fn operands(
+        &self,
+        code: &Kernel,
+        grid: &Grid,
+        env: &[i64; real::SLOTS],
+    ) -> Option<(Arithmetic, impl ExactSizeIterator<Item = (i64, i64)>)> {
+        if code.fold
+            || code.mask().is_some()
+            || code.result() != Kind::Real
+            || grid.height != 1
+            || !(1..=MAX_CELLS).contains(&grid.width)
+            || !matches!(grid.cols, Axis::Range(_))
+            || !grid.columns.is_empty()
+        {
+            return None;
+        }
+        let (last, earlier) = code.nodes.split_last()?;
+        let Expr::Binary(op, x, y) = last.op else {
+            return None;
+        };
+        if code.outputs[0] as usize != earlier.len() {
+            return None;
+        }
+        let mut end = grid.width;
+        let facts = self.evaluate(earlier, 0, grid, env, 0, 0, &mut end)?;
+        if end != grid.width {
+            return None;
+        }
+        let line = |i| facts.number(i)?.line(0, end, facts.positive_zero(i));
+        let (a, b) = line(x)?;
+        let (c, d) = line(y)?;
+        let inputs = (0..i32::try_from(end).ok()?).map(move |i| {
+            let i = f64::from(i);
+            ((a + b * i).to_bits() as i64, (c + d * i).to_bits() as i64)
+        });
+        Some((op, inputs))
     }
 
     pub(super) fn record(
@@ -149,7 +190,8 @@ impl Columns {
         let mut start = 0;
         for _ in 0..LIMIT {
             let mut end = grid.width;
-            let facts = self.evaluate(code, grid, env, 0, start, &mut end)?;
+            let facts =
+                self.evaluate(&code.nodes, code.carried(), grid, env, 0, start, &mut end)?;
             state = facts.advance(code, state, start, end)?;
             if end == grid.width {
                 return Some(state);
