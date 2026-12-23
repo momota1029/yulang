@@ -81,6 +81,21 @@ theorem scale_columns (xs : List (Nat → K)) (i j : Nat) (f : Nat → K) :
   | nil => simp only [List.map_nil, gram]; grind
   | cons x xs ih => simp only [List.map_cons, gram, ih]; grind
 
+-- When the file has fewer rows than columns, reduce its transpose.
+-- Each row of the transpose holds the centered, rescaled values of
+-- one input column, in sample order. The identity also covers a
+-- zero unit without requiring division in the model.
+theorem wide_column (xs : List K) (raw : K → K) (origin unit offset factor divisor : K)
+    (value : ∀ x ∈ xs, x - origin = unit * raw x) (scale : factor * divisor = unit) :
+    (((xs.map raw).map (fun x => x - offset)).map (fun x => x * factor)).map
+        (fun x => x * divisor) =
+      xs.map (fun x => (x - origin) - unit * offset) := by
+  simp only [List.map_map, Function.comp_def]
+  apply List.map_congr_left
+  intro x hx
+  have h := value x hx
+  grind
+
 -- The temporary table supplies exactly the rows at the chosen positions.
 -- All ordering and filtering has already been decided by selected.
 theorem selected_read (selected : List Nat) (read original : Nat → A) (f : Nat → A → B)

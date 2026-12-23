@@ -3236,6 +3236,7 @@ run_cmd do
 #print axioms Yulang.BiocFiles.intercept_mean
 #print axioms Yulang.BiocFiles.remove_intercept
 #print axioms Yulang.BiocFiles.scale_columns
+#print axioms Yulang.BiocFiles.wide_column
 #print axioms Yulang.BiocFiles.selected_read
 #print axioms Yulang.BiocFiles.gram_action
 #print axioms Yulang.BiocFiles.dual_scores
