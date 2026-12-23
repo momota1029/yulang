@@ -114,3 +114,33 @@ python3 -B tools/script-time/pipeline.py "$old" "$new" \
 `lake build --wfail Yulang.BiocExchange` と `lake env lean --trust=0` で確認。
 `pieces_join` と `block_count` の公理は `propext`、`Quot.sound`、`piece_at` はさらに
 `Classical.choice`。残り 3 件の依存先は `propext`。
+
+## リスト連結時のコピー
+
+配列化を広げる前に [Program.observe](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program.rs)
+で 256 件の入力を検査した。[count_append](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine.rs)
+の `copied_items` は、左側を再利用できないリスト連結についてその長さを累計する。
+文字列のバイト数、配列更新時の複製、ヒープ全体、実行時間は表さない。
+
+`ids` は 0 から 255、`xs` は 1.0 から 256.0、`zero` は 0 が 256 個の列。
+`m = sparse_matrix 256 1 ids zero xs` を各検査で使う。各行は独立したスクリプトの合計。
+`RunInput::standard` で標準ライブラリと結び、レジスタ実行側の計数を有効にした。
+`32b386b8a1` を整列と組立ての変更前、`a4210bd98e` を列選択などの変更前とした。
+
+| 対象 | 変更前の版 | 変更前 | `b23ebf706a` |
+| --- | --- | ---: | ---: |
+| 行番号を逆にした 1 列の構築 | `32b386b8a1` | 326,411 | 10 |
+| 0 行 256 列の構築 | `32b386b8a1` | 32,906 | 10 |
+| 非ゼロ 256 件の 1 列を `sparsify` | `32b386b8a1` | 65,291 | 10 |
+| `parse_matrix_market (matrix_market m)` | `32b386b8a1` | 130,572 | 1,035 |
+| `m.sparse_subset ids [0]` | `a4210bd98e` | 97,930 | 10 |
+| `m.sparse_take_cols [0,0]` | `a4210bd98e` | 261,645 | 10 |
+| `m.sparse_rbind m` | `a4210bd98e` | 261,643 | 10 |
+| `m.sparse_add m` | `a4210bd98e` | 326,923 | 522 |
+| `m` と 1 行 1 列の単位行列の積 | `a4210bd98e` | 130,571 | 10 |
+
+[回帰検査](../../crates/yu-core/tests/script_stats/bioc_storage.rs)は、同じ入力を
+組み合わせて出力とコピー数の上限を検査する。1 件ずつ追加して常に既存部分を複製すると
+256 件で 32,640 要素になる。上限はこれを検出し、少量の連結や座標の併合は許す。
+整列、列位置、行と値の格納方法をさらに変更した後の速度は再計測していない。
+上の時間測定は `0f5cc3cf6c` 時点の直接格納経路についてのもの。

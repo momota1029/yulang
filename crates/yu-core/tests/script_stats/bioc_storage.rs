@@ -1,0 +1,79 @@
+//! Count copies of list prefixes independently of timings and of the output fixture.
+use std::sync::Arc;
+use yu_core::effect::nominal::syntax::script::{RunInput, RunTarget};
+
+fn check_storage(body: &str, expected: &str) {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(8 << 20)
+            .spawn_scoped(scope, || {
+                let source: Arc<str> = format!(
+                    r#"use std::bioc::sparse::*
+use std::bioc::matrix_market::*
+my n = 256
+my ids = (0..<n).map: \k -> k
+my xs = ids.map: \k -> k+1.0
+my zero = ids.map: \k -> 0
+my m = sparse_matrix n 1 ids zero xs
+{body}"#
+                )
+                .into();
+                let input = RunInput::standard(&source, None, true, true).unwrap();
+                input
+                    .execute(|target| {
+                        let RunTarget::Registers(program) = target else {
+                            panic!("this test needs the register interpreter's list counters")
+                        };
+                        let (bytes, stats) = program.observe(65536).unwrap();
+                        assert_eq!(bytes, expected.as_bytes());
+                        // A single quadratic append of 256 elements copies 32,640.
+                        // Allow linear materialization, including the log-sized
+                        // stack of coordinate runs and appends during merges.
+                        assert!(stats.copied_items < 8192, "{body}: {stats:?}");
+                        Ok(Vec::new())
+                    })
+                    .unwrap();
+            })
+            .unwrap()
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e))
+    });
+}
+
+#[test]
+fn sparse_assembly_avoids_recopied_prefixes_across_both_shapes() {
+    check_storage(
+        r#"my rev = sparse_matrix n 1 (ids.map: \i -> n-1-i) zero xs
+my empty = sparse_matrix 0 n [] [] []
+my dense = sparsify (xs.map: \x -> [x])
+my reduced = sparse_matrix n 1 (ids.map: \i -> builtin::int_div(i,2)) zero xs
+say: (rev.values[0],rev.values[255],empty.col_ptr[256],dense.nnzero,reduced.nnzero)
+my sub = m.sparse_subset ids [0]
+my wide = m.sparse_transpose.sparse_subset [0] ids
+my reps = m.sparse_subset (ids+ids) [0]
+say: (sub.nnzero,wide.nnzero,reps.nnzero,reps.values[511])"#,
+        "(256.0, 1.0, 0, 256, 128)\n(256, 256, 512, 256.0)\n",
+    );
+}
+
+#[test]
+fn sparse_joins_and_column_products_have_no_quadratic_list_prefix() {
+    check_storage(
+        r#"my joined = m.sparse_rbind m
+my picked = m.sparse_take_cols [0,0]
+my doubled = m.sparse_add m
+my inner = m.sparse_transpose.sparse_product m
+my scaled = m.sparse_product (sparse_matrix 1 1 [0] [0] [2.0])
+say: (joined.row_index[511],picked.col_ptr[2],doubled.values[1],inner.values[0],scaled.values[255])"#,
+        "(511, 512, 4.0, 5625216.0, 512.0)\n",
+    );
+}
+
+#[test]
+fn market_roundtrip_does_not_recopy_all_earlier_records() {
+    check_storage(
+        r#"my copy = parse_matrix_market (matrix_market m)
+say: (copy.nnzero,copy.col_ptr[1],copy.values[0],copy.values[255])"#,
+        "(256, 256, 1.0, 256.0)\n",
+    );
+}
