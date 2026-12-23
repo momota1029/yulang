@@ -6,6 +6,8 @@ use direct::Word;
 use std::borrow::Cow;
 
 mod lower;
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+mod native;
 mod portable;
 
 type Slot = u8;
@@ -45,7 +47,7 @@ impl Kind {
     }
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Kernel {
     nodes: Vec<Node>,
     output: Slot,
@@ -130,12 +132,15 @@ impl Kernel {
 #[derive(Default)]
 pub(super) struct Engine {
     portable: portable::Workspace,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    native: native::Cache,
 }
 
 pub(super) struct Completed {
     pub result: V,
     pub calls: usize,
     pub tails: usize,
+    pub native: bool,
 }
 
 impl Engine {
@@ -180,7 +185,7 @@ impl Engine {
         } else {
             0
         };
-        let acc = self.portable.run(&code, &grid, &env, start, &mut output)?;
+        let (acc, native) = self.run(&code, &grid, &env, start, &mut output)?;
         let result = if init.is_some() {
             code.result().unpack(acc).expand()
         } else {
@@ -198,6 +203,22 @@ impl Engine {
             result,
             calls: code.counts.0 * remaining,
             tails: code.counts.1 * remaining,
+            native,
         })
+    }
+
+    fn run(
+        &mut self,
+        code: &Kernel,
+        grid: &Grid,
+        env: &[i64; real::SLOTS],
+        start: i64,
+        output: &mut Vec<i64>,
+    ) -> Option<(i64, bool)> {
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        if let Some(native) = self.native.get(code, grid) {
+            return Some((native.run(grid, env, start, output)?, true));
+        }
+        Some((self.portable.run(code, grid, env, start, output)?, false))
     }
 }
