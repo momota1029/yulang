@@ -4,7 +4,7 @@
 行列・注釈・観測の対応、主成分分析、整数区間などを扱う。以下の例では架空の地点と測定器を使う。
 実行には標準ライブラリを同梱した Yulang だけが必要。R のオブジェクトや S4 の継承関係は移植しない。
 
-**行が特徴量、列がサンプル**。行・列・測定行列の位置は 0 から数える。
+実験と PCAtools では **行が特徴量、列がサンプル**。行・列・測定行列の位置は 0 から数える。
 以下は地点 `c` と `a` をこの順に取り、各測定値と地点の注釈を一緒に表示する例。
 
 ```yulang
@@ -55,6 +55,25 @@ for src in examples/bioc/*.yu; do
   "$out/release/yulang" run "$src"
 done
 ```
+
+## 主成分分析の入口を選ぶ
+
+`k` は必要な成分数。通常法で先頭だけ欲しいときは `rank=just k` を指定する。
+[近似法](randomized.md)は、少数の成分でよく、近似による差を許容できる場合に選ぶ。
+
+| 入力 | 行の意味 | 通常法 | 近似法 |
+| --- | --- | --- | --- |
+| [疎行列・遅延行列](decomposition.md) `m` | サンプル | `run_pca(m)` | `run_random_pca(k,m)` |
+| 同じ入力を [PCAtools](pcatools.md) の向きで使う | 特徴量 | `pca_source(m)` | `random_pca_source(k,m)` |
+| 実験 `e` の最初の測定 | 特徴量 | `assay_pca(0,e)` | `random_assay_pca(k,0,e)` |
+| [CSV・TSV](files.md) `file` | サンプル | `fit_file_pca(file)` | — |
+| [ID 列付き CSV・TSV](files.md#特徴量が行のファイル) `file` | 特徴量 | `pca_feature_file(file)` | `random_feature_pca(k,file)` |
+
+サンプルを行に置くと、学習時と同じ順の変数を `predict_rows` に渡せる。
+`fit_file_pca` では得点を必要なときに `fold_score_blocks` で集計する。
+特徴量を行に置くと、`pca_result` の `top_loadings`、`scree_data` や
+[作図](pcatools.md#図を-yumark-に置く)を使える。`project_source` と
+`project_feature_file` は、予測用の行を特徴量 ID で学習時の順番に合わせる。
 
 ## 測定行列と注釈を結び付ける
 
@@ -258,5 +277,9 @@ say: profile.window_runs(2,5).decode_runs
 [検査記録](../../notes/verification/2026-12-23-bioc-pcatools.md)に、比較に使った R パッケージと
 数値の許容誤差、配列の計測条件、Lean で検査した性質を記した。
 [空リストと疎行列の検査](../../notes/verification/2026-12-23-fold-sparse-bioc.md)には追加の照合方法を記した。
+[疎行列の分解・積・近似法](../../notes/verification/2026-12-23-sparse-decompositions.md)には
+寄与率の誤差を調べた入力と処理時間の比較がある。
+[ファイル入力の検査](../../notes/verification/2026-12-23-streaming-bioc.md)には、
+分割幅、注釈と ID、再予測、数値行の一時保存、`fold` の制約をまとめた。
 [実装](../../lib/std/bioc.yu)は公開の構築関数で形状や ID を検査する。
 構造体を直接作る場合、その検査は働かない。
