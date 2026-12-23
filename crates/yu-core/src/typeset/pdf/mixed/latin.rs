@@ -8,6 +8,9 @@ const EM: f64 = 1_048_576.;
 
 fn code(text: &str) -> Option<u8> {
     match text.as_bytes() {
+        // A nonbreaking word space has the same natural width as an
+        // ordinary space. Its UTF-8 range and line-break class stay intact.
+        [0xc2, 0xa0] => Some(b' '),
         b"ff" => Some(11),
         b"fi" => Some(12),
         b"fl" => Some(13),
@@ -144,7 +147,7 @@ pub(super) fn advances(
                 0
             };
             advance = f64::from(width + kern + italic) / EM;
-            if text == " " && p.article_title {
+            if c == b' ' && p.article_title {
                 // amsart's \@upprep sets \spaceskip to 1.3\fontdimen2.
                 advance *= 1.3;
             } else if text == " "

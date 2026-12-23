@@ -1387,7 +1387,7 @@ impl PageStyle {
                 }
                 let western = roman
                     && (c.is_ascii_graphic()
-                        || c == ' '
+                        || matches!(c, ' ' | '\u{a0}')
                         || self.xe > 0 && c == '§'
                         || super::spacing::western(c))
                     && c != '\\';

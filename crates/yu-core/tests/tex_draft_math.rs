@@ -813,6 +813,28 @@ $\N\to\R$ and $x\xmapsto[i]{{n}}y$."
 }
 
 #[test]
+fn word_ties_are_distinct_from_fixed_spaces_and_literal_tildes() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::print::*
+use std::mark::ams::article::*
+amsart(manuscript::get())
+...
+
+A B and A B and A~B
+
+a\thinspace()b\medspace()c\thickspace()d\enspace()e\quad()f\qquad()g
+"#;
+    let latex = render_latex(yu);
+    assert!(latex.contains("A~B and A B and A"), "{latex}");
+    assert_eq!(latex.matches("A~B").count(), 1, "{latex}");
+    for width in ["0.167", "0.222", "0.278", "0.5", "1", "2"] {
+        assert!(latex.contains(&format!("\\hspace{{{width}em}}")), "{latex}");
+    }
+}
+
+#[test]
 fn article_with_styled_headings_proof_and_listing_exports_semantic_latex() {
     let yu = r#"use std::mark::format::*
 use std::mark::typeset::*

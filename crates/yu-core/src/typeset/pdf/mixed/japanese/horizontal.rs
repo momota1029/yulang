@@ -60,7 +60,7 @@ fn kind(s: &str) -> Kind {
         Ja
     } else if western(c) || matches!(c, '+' | '%' | '(' | ')') {
         Latin
-    } else if c == ' ' {
+    } else if matches!(c, ' ' | '\u{a0}') {
         Space
     } else {
         Other
@@ -512,7 +512,7 @@ pub(in super::super) fn layout(
                     };
                 // A single endline immediately following a display may
                 // arrive as ASCII whitespace. TeX ignores it in vertical mode.
-                if k == Space {
+                if k == Space && text == " " {
                     if i == 0 {
                         after.width = 0.;
                     } else if let Some([stretch, shrink, _]) =

@@ -106,7 +106,14 @@ pub code_block(info: str, source: str) =
             &items = $items+runs.items
     rows {items:$items,}
 pub fit(n: int, d: _ -> [typography] rows) = size n d
+// Fixed spaces inherit the surrounding face size. A nonbreaking *word*
+// space is ordinary U+00A0 in the source and uses the font's space width.
+pub thinspace() = glue(167)
+pub medspace() = glue(222)
+pub thickspace() = glue(278)
+pub enspace() = glue(500)
 pub quad() = glue(1000)
+pub qquad() = glue(2000)
 pub center(d: _ -> [typography] rows) =
     my body = paragraph(fragment d,para {align:"center",indent:0,before:6})
     my parts = body.items.map: \p ->

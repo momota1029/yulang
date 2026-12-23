@@ -12,6 +12,7 @@ pub(super) fn escape(text: &str) -> Tex {
             '^' => out.push_str(r"\textasciicircum{}"),
             '~' => out.push_str(r"\textasciitilde{}"),
             '\t' | '\n' | '\r' | '\u{3000}' => out.push(' '),
+            '\u{a0}' => out.push('~'),
             '\u{2009}' => out.push_str(r"\,"),
             '□' => out.push_str(r"\ensuremath{\square}"),
             '■' => out.push_str(r"\ensuremath{\blacksquare}"),
