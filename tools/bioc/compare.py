@@ -5,6 +5,7 @@ import argparse
 import csv
 import json
 import math
+from itertools import accumulate
 from pathlib import Path
 import subprocess
 import tempfile
@@ -73,6 +74,7 @@ def check_fit(args, i, case, block_size=None):
         fit = f"pca_source({', '.join(options)}, block_size={block_size}, sparsify m)"
         new_data = f"sparsify {literal([data[i] for i in order])}"
         project = f"fit.project_source {literal([str(i) for i in order])} new_data"
+    targets = [0.0, 50.0, 80.0, 95.0, 99.99]
     src = f"""use std::bioc::*
 use std::bioc::pcatools::*
 {inputs}
@@ -85,8 +87,16 @@ say fit.rotated
 say fit.loadings
 say: {project}
 say: fit.reconstruct.assay_at 0
+my count p = case fit.components_for_variance p:
+    nil -> -1
+    just n -> n
+say: {literal(targets)}.map count
 """
-    return compare_fit(tag, data, case, run(args, tag, src))
+    *raw, counts = run(args, tag, src)
+    cumulative = list(accumulate(case["variance"], initial=0.0))
+    expected = [next((k for k, v in enumerate(cumulative) if v >= p), -1) for p in targets]
+    close(tag + " component counts", counts, expected)
+    return compare_fit(tag, data, case, raw)
 
 
 def check_feature_files(args, cases):

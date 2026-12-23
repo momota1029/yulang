@@ -1,0 +1,57 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::pcatools::*
+use std::bioc::*
+use std::bioc::pcatools::*
+
+// Eighteen synthetic measurements. Zone and shift are annotations,
+// not numeric columns for the PCA.
+my features = [["channel"],["gain"],["range"],["delay"],["angle"],["pulse"],["noise"]]
+my samples = [
+    ["id","zone","shift","distance","hour","wind","level"],["S01","Quay","Dawn","4","7","3","9"],
+    ["S02","Quay","Dawn","5","8","6","4"],["S03","Quay","Noon","5","15","2","11"],
+    ["S04","Quay","Noon","5","11","5","1"],["S05","Quay","Dusk","6","17","2","0"],
+    ["S06","Quay","Dusk","6","17","6","2"],["S07","Park","Dawn","15","7","2","0"],
+    ["S08","Park","Dawn","15","5","5","0"],["S09","Park","Noon","13","12","2","0"],
+    ["S10","Park","Noon","16","12","6","7"],["S11","Park","Dusk","14","17","3","6"],
+    ["S12","Park","Dusk","17","17","5","2"],["S13","Hill","Dawn","27","8","4","12"],
+    ["S14","Hill","Dawn","22","7","6","5"],["S15","Hill","Noon","27","13","2","2"],
+    ["S16","Hill","Noon","24","11","5","5"],["S17","Hill","Dusk","23","15","3","3"],
+    ["S18","Hill","Dusk","25","18","6","2"]]
+my rows = [
+    [3.5,3.9,3.3,3.2,2.9,3.1,7.9,7.4,5.9,6.7,6.1,6.5,11.2,8.9,10.7,9.3,8.5,8.3],
+    [2.2,3.4,4.0,3.6,4.6,4.8,5.9,5.2,5.8,5.9,6.8,8.1,9.2,7.9,9.6,8.2,8.7,10.2],
+    [7.5,9.3,8.9,9.1,7.7,9.4,5.1,6.1,6.2,6.9,6.8,7.0,3.0,5.1,4.0,5.5,4.3,6.2],
+    [4.0,2.9,7.8,5.1,8.9,8.9,4.1,2.9,7.0,6.2,9.1,8.7,5.4,4.9,8.4,6.0,9.1,8.7],
+    [4.4,6.0,7.3,7.2,9.3,10.1,3.4,2.9,6.5,6.9,9.6,8.7,3.9,4.3,5.3,6.5,6.7,10.5],
+    [6.4,7.7,5.5,7.5,4.6,7.4,4.9,8.3,5.1,8.1,4.6,7.1,7.4,8.2,5.9,8.2,5.5,8.1]]
+my e = experiment features samples rows
+my fit = assay_pca(scale=true, 0, e)
+my keep = case fit.components_for_variance 80.0:
+    just n -> n
+    nil -> builtin::abort "retained spectrum does not reach 80 percent"
+my scree = fit.screeplot_marked keep
+my scores = fit.biplot_shaped 1 2 0 1 0
+my pairs = fit.pairsplot_shaped 1 2 [0,1,2]
+my tests = fit.eigencor [0,1,2] [3,4,5,6]
+my tiles = eigen_heatmap_stars tests
+
+write_japanese(running="地点と時間帯の主成分分析", lines=42, manuscript::get())
+
+...
+
+\title: 地点と時間帯の違いを見分ける
+\abstract: 岸壁、公園、丘の 3 地点で、朝、昼、夕方にそれぞれ 2 回ずつ記録した架空の例を使う。測定器の 6 項目を標準化し、地点と時間帯を伏せて主成分を求めた。
+
+\figure:keepaxis[濃い棒は累積寄与率が 80% に達するまでの 2 成分。折れ線は累積寄与率]{\scree;}
+
+\figure:twokeys[色で地点を、丸、四角、三角で時間帯を示す。横軸は第 1 主成分、縦軸は第 2 主成分]{\scores;}
+
+\twokeys;で、点の色に注目すると地点ごとの差が横方向に見える。今度は同じ色の中で形を比べると、時間帯ごとの差が主に縦方向に現れる。
+
+\figure:threeaxes[横軸は列、縦軸は行に対応する。対角には観測数を地点別に積み上げた]{\pairs;}
+
+\figure:weather[得点と距離、時刻、風速、水位の相関。星は 12 組の補正後の p 値に対応する]{\tiles;}
+
+\threeaxes;で第 3 主成分を見ると、同じ地点と時間帯でも離れた点がある。\weather;で観測条件と照らすと、この成分は風速との相関が最も強い。

@@ -24,9 +24,23 @@ my accent = pen(width=76, orange)
 my pct x = tick_text (lower_index: 10.0*x+0.5) (-1) + "\u{25}"
 my axis_name name x = name+"  ("+pct(x)+")"
 
-pub screeplot(fit: pca_result) =
+pub screeplot fit = scree_panel nil fit
+
+pub screeplot_marked (keep:int) fit = scree_panel (just keep) fit
+
+my scree_panel selected (fit: pca_result) =
     my data = scree_data fit
     my k = builtin::length data.components
+    my keep = case selected:
+        nil -> k
+        just n ->
+            if n < 0 or n > k: builtin::abort "plot: retained component count out of bounds"
+            n
+    my legend = case selected:
+        nil -> "Elbow   PC%{data.elbow}"
+        just n ->
+            my explained = if n == 0: 0.0 else: data.cumulative[n-1]
+            "Keep  %{n}   /   "+pct(explained)
     my g = plot_area (pt 3250 1900) (pt 37100 11950) (pt 0.5 0) (pt (k+0.5) 107)
     my points = nondet::list:
         my i = each 0..<k
@@ -38,36 +52,53 @@ pub screeplot(fit: pca_result) =
         paint accent: line (pt 13200 728) (pt 14400 728)
         fill orange: circle (pt 13800 728) 140
         text_at(size=800, align="start", ink=navy, pt 14700 735, "Cumulative  (\u{25})")
-        text_at(size=800, align="end", ink=navy, pt 37000 735, "Elbow   PC%{data.elbow}")
-        variance_bars g k data.percent
+        text_at(size=800, align="end", ink=navy, pt 37000 735, legend)
+        variance_bars g k keep data.percent
+        if keep > 0 and keep < k:
+            my divider = pen(width=52, dash=197, gap=135, navy)
+            paint divider: line (at_data g (keep+0.5) 0) (at_data g (keep+0.5) 104)
         if k > 1: paint accent: polyline points
         for dot in points: fill orange: circle dot 163
 
-my variance_bars g k values =
+my variance_bars g k keep values =
     for i in 0..<k:
         my x = i+1
         my peak = values[i]
         if peak > 0.0:
             my start = at_data g (x-0.32) 0
             my stop = at_data g (x+0.32) peak
-            fill teal: rect start stop
+            fill (if i < keep: teal else: mist): rect start stop
         if k < 13 and peak > 14.0:
             my label = at_data g x (peak*0.5)
-            text_at(size=730, ink=white, label, pct peak)
+            my tone = if i < keep: white else: navy
+            text_at(size=730, ink=tone, label, pct peak)
 
 pub plot_loadings index n fit =
     my chosen = top_loadings index n fit
     bar_plot chosen.names chosen.values
 
-pub biplot x y n (fit: pca_result) =
-    score_panel(biplot_data x y n fit, fit.yvars.map(\_ -> 0), [], false)
+// Bioc.scoreMarkers. Both factor codes follow the rows of the
+// metadata, independently of the order selected for the axes.
+my channels hue symbol (fit:pca_result) =
+    my field index = case index:
+        nil -> {name:"",levels:[],codes:fit.yvars.map(\_ -> 0)}
+        just j ->
+            my f = factor: column_at j fit.metadata
+            {name:fit.metadata[0][j],levels:f.levels,codes:f.codes}
+    my a = field hue
+    my b = field symbol
+    {hue:a.name, symbol:b.name, groups:a.levels, codes:a.codes, labels:b.levels, shapes:b.codes}
 
-pub biplot_by field x y n fit = grouped_panel false field x y n fit
-pub biplot_encircled field x y n fit = grouped_panel true field x y n fit
+pub biplot x y n fit = score_panel (biplot_data x y n fit) (channels nil nil fit) false
 
-my grouped_panel(outlines: bool, field: int, x: int, y: int, n: int, fit: pca_result) =
-    my groups = factor: column_at field fit.metadata
-    score_panel (biplot_data x y n fit) groups.codes groups.levels outlines
+pub biplot_by field x y n fit =
+    score_panel (biplot_data x y n fit) (channels (just field) nil fit) false
+
+pub biplot_encircled field x y n fit =
+    score_panel (biplot_data x y n fit) (channels (just field) nil fit) true
+
+pub biplot_shaped hue symbol x y n fit =
+    score_panel (biplot_data x y n fit) (channels (just hue) (just symbol) fit) false
 
 // Intersect consecutive support lines of the point cloud expanded by
 // a disk in drawing units. Fixed directions keep the work linear and
@@ -103,10 +134,51 @@ my color i =
         my channel angle = lower_index: 115.0+83.0*cos_deg(137.5*i+angle)
         ink (channel 0) (channel 120) (channel 240)
 
-my score_panel(data, codes: list int, groups: list str, outlines: bool) =
-    my k = builtin::length groups
-    my n = same_length data.x codes
-    my h = 1250.0*builtin::int_div(k+3,4)
+my symbol_at index p r =
+    my vertex x y = offset p (r*x) (r*y)
+    if index == 0: circle p r
+    else if index == 1: rect (vertex (-0.92) (-0.92)) (vertex 0.92 0.92)
+    else if index == 2: polygon [vertex 0 (-1.36),vertex 1.22 0.8,vertex (-1.22) 0.8]
+    else if index == 3: polygon [vertex 0 (-1.3),vertex 1.3 0,vertex 0 1.3,vertex (-1.3) 0]
+    else if index == 4: polygon [vertex 0 1.36,vertex 1.22 (-0.8),vertex (-1.22) (-0.8)]
+    else:
+        polygon [vertex (-0.4) (-1.25),vertex 0.4 (-1.25),vertex 0.4 (-0.4),vertex 1.25 (-0.4),
+                 vertex 1.25 0.4,vertex 0.4 0.4,vertex 0.4 1.25,vertex (-0.4) 1.25,
+                 vertex (-0.4) 0.4,vertex (-1.25) 0.4,vertex (-1.25) (-0.4),vertex (-0.4) (-0.4)]
+
+my marker symbol tone p r =
+    if symbol < 6:
+        paint pen(width=0.17*r,fill=just tone,white): symbol_at symbol p r
+    else:
+        // A numbered mark keeps further levels distinct.
+        text_at(size=2.6*r, ink=tone, p, (symbol+1).show)
+
+my key_slots key = if builtin::length key.labels > 0: 3 else: 4
+my key_height slots levels = 1250.0*builtin::int_div((builtin::length levels)+slots-1,slots)
+my legend_height key =
+    my height = key_height: key_slots key
+    height(key.groups)+height(key.labels)
+
+my legend_row symbols slots name y0 levels =
+    if slots == 3:
+        text_at(size=caption_size(7140,name), ink=muted, align="start", pt 3620 (y0+610), name)
+    for i in 0..<builtin::length levels:
+        my x = 3900.0+8230.0*(4-slots+builtin::int_mod(i,slots))
+        my y = y0+610.0+1250.0*builtin::int_div(i,slots)
+        if symbols: marker i navy (pt x y) 282.0
+        else: fill (color i): circle (pt x y) 255
+        my label = if levels[i] == "": "NA" else: levels[i]
+        text_at(size=caption_size(6740,label), ink=navy, align="start", pt (x+463) y, label)
+
+my legend_keys key =
+    my slots = key_slots key
+    legend_row false slots key.hue 0.0 key.groups
+    legend_row true slots key.symbol (key_height slots key.groups) key.labels
+
+my score_panel(data, key, outlines: bool) =
+    my k = builtin::length key.groups
+    my n = same_length data.x key.codes
+    my h = legend_height key
     // Use the same scale in both directions. One common multiplier
     // for the loadings preserves their relative lengths and angles.
     my x_max = maximum: data.x.map magnitude
@@ -120,16 +192,11 @@ my score_panel(data, codes: list int, groups: list str, outlines: bool) =
     my longest = maximum: [0.0]+sizes
     my position i = at_data g data.x[i] data.y[i]
     drawing width (h+22000.0):
-        for i in 0..<k:
-            my x = 3900.0+8230.0*builtin::int_mod(i,4)
-            my y = 610.0+1250.0*builtin::int_div(i,4)
-            fill (color i): circle (pt x y) 218
-            my label = if groups[i] == "": "NA" else: groups[i]
-            text_at(size=caption_size(6740,label), ink=navy, align="start", pt (x+463) y, label)
+        legend_keys key
         axis_grid g
         paint guide: line (pt g.origin.x origin.y) (pt g.corner.x origin.y)
         paint guide: line (pt origin.x g.origin.y) (pt origin.x g.corner.y)
-        if outlines: draw_clusters k codes position
+        if outlines: draw_clusters k key.codes position
         my x_label = axis_name data.components[0] data.percent[0]
         my y_label = axis_name data.components[1] data.percent[1]
         text_at(size=833, ink=navy, pt 20200 (h+21320), x_label)
@@ -138,11 +205,10 @@ my score_panel(data, codes: list int, groups: list str, outlines: bool) =
             for i in 0..<builtin::length data.arrows:
                 my arrow = data.arrows[i]
                 loading_arrow origin (arrow[0]/longest) (-arrow[1]/longest) data.features[i]
-        my radius = if n > 100: 119.0 else: 225.0
+        my radius = if n > 100: 119.0 else if builtin::length key.labels > 0: 284.0 else: 225.0
         for i in 0..<n:
             my p = position i
-            my dot = pen(width=38,fill=just(color codes[i]),white)
-            paint dot: circle p radius
+            marker key.shapes[i] (color key.codes[i]) p radius
             if n < 13:
                 my label = data.samples[i]
                 my size = caption_size 2550 label
@@ -171,20 +237,29 @@ my loading_arrow origin dx dy name =
         my align = if x < -0.4: "end" else if x > 0.4: "start" else: "center"
         text_at(size=caption_size(3150,name), ink=orange, align=align, at, name)
 
-pub pairsplot ids fit =
+pub pairsplot ids fit = pairs_grid ids (channels nil nil fit) fit
+pub pairsplot_by field ids fit = pairs_grid ids (channels (just field) nil fit) fit
+pub pairsplot_shaped hue symbol ids fit =
+    pairs_grid ids (channels (just hue) (just symbol) fit) fit
+
+my pairs_grid ids key fit =
     my data = pairs_data ids fit
     my k = builtin::length ids
+    my n = builtin::length key.groups
+    my clusters = if n == 0: [] else: grouped_codes n key.codes
+    my h = legend_height key
     my side = minimum [11000.0,34200.0/k]
     my left = (width-k*side)*0.5
-    my radius = minimum [164.0,0.018*side]
-    my height = side*k+370.0
+    my radius = if n == 0: minimum [164.0,0.018*side] else: minimum [202.0,0.022*side]
+    my height = h+side*k+370.0
     drawing width height:
+        legend_keys key
         for i in 0..<k:
             for j in 0..<k:
-                my corner = pt (left+side*j) (160.0+side*i)
-                pairs_panel corner side radius i j data
+                my corner = pt (left+side*j) (h+160.0+side*i)
+                pairs_panel corner side radius i j data key clusters
 
-my pairs_panel corner side radius i j data =
+my pairs_panel corner side radius i j data key clusters =
     my pad = side*0.022
     my top_left = offset corner pad pad
     my right = side-pad
@@ -194,7 +269,7 @@ my pairs_panel corner side radius i j data =
         my font = minimum [862.0,0.097*side]
         my label = axis_name data.components[i] data.percent[i]
         text_at(size=font,ink=navy,offset(corner,0.5*side,0.24*side),label)
-        diagonal_bars corner side data.columns[i]
+        diagonal_bars corner side data.columns[i] clusters
     else:
         paint pen(width=23,rule): rect top_left bottom_right
         my x = data.columns[j]
@@ -206,31 +281,49 @@ my pairs_panel corner side radius i j data =
         my points = plot_area(a, b, pt (spread_low low.x high.x) (spread_low low.y high.y),
                                pt (spread_high low.x high.x) (spread_high low.y high.y))
         for t in 0..<builtin::length x:
-            fill teal: circle (at_data points x[t] y[t]) radius
+            my p = at_data points x[t] y[t]
+            if builtin::length key.groups == 0: fill teal: circle p radius
+            else: marker key.shapes[t] (color key.codes[t]) p radius
 
 my spread_low a b = if a < b: a else: a-0.5
 my spread_high a b = if a < b: b else: b+0.5
 
-my diagonal_bars corner side xs =
-    my bins = histogram (equal_breaks 6 xs) xs
+// Use one set of bin boundaries and one scale for all groups in a
+// panel. The height of a stack is the ungrouped count.
+my diagonal_bars corner side xs clusters =
+    my edges = equal_breaks 6 xs
+    my bins = histogram edges xs
+    my segments = if builtin::length clusters == 0: [bins]
+        else: clusters.map: \ids -> histogram edges (gather ids xs)
     my gap = 0.134*side
     my peak = maximum: bins.map: \i -> 1.0*i
     for i in 0..<6:
-        if bins[i] > 0:
-            my x = 0.1*side+i*gap
-            my a = offset corner x (0.846*side)
-            my dy = -0.42*side*bins[i]/peak
-            fill teal: rect a (offset a (0.9*gap) dy)
+        my x = 0.1*side+i*gap
+        my $base = 0
+        for j in 0..<builtin::length segments:
+            my n = segments[j][i]
+            if n > 0:
+                my a = offset corner x (side*(0.846-0.42*$base/peak))
+                my dy = -0.42*side*n/peak
+                fill (color j): rect a (offset a (0.9*gap) dy)
+                &base += n
 
 pub eigencorplot components fields fit = eigen_heatmap: eigencor components fields fit
+pub eigencorplot_by test adjust components fields fit =
+    eigen_heatmap: eigencor_by test adjust components fields fit
 
-pub eigen_heatmap(table: eigen_correlations) =
+pub eigen_heatmap table = heatmap false table
+pub eigen_heatmap_stars table = heatmap true table
+
+my heatmap graded (table: eigen_correlations) =
     my p = builtin::length table.fields
     my k = builtin::length table.components
     my cell = minimum [7280.0,30100.0/p]
     my left = 0.5*(width-p*cell+4470.0)
     my step = minimum [2810.0,0.75*cell]
-    my font = minimum [892.0,step*0.34]
+    my font = minimum [892.0,step*0.34,cell/(if graded: 6.1 else: 4.8)]
+    my key = if graded: "Adjusted p    * < 0.05    ** < 0.01    *** < 0.001"
+        else: "*  adjusted p < 0.05"
     drawing width (2380.0+k*step):
         for j in 0..<p:
             my x = left+(j+0.5)*cell
@@ -240,16 +333,22 @@ pub eigen_heatmap(table: eigen_correlations) =
             my y = 1350.0+i*step
             text_at(size=font, align="end", ink=navy, pt (left-452) (y+0.5*step), table.components[i])
             for j in 0..<p:
-                heat_cell (left+j*cell) y cell step font i j table
-        text_at(size=730, ink=muted, align="end", pt (left+p*cell) (1910+k*step), "*  adjusted p < 0.05")
+                heat_cell (left+j*cell) y cell step font i j graded table
+        text_at(size=730, ink=muted, align="end", pt (left+p*cell) (1910+k*step), key)
 
-my heat_cell x y cell step font i j (table: eigen_correlations) =
+my stars graded p =
+    if graded and p < 0.001: " ***"
+    else if graded and p < 0.01: " **"
+    else if p < 0.05: " *"
+    else: ""
+
+my heat_cell x y cell step font i j graded (table: eigen_correlations) =
     my p = pt (x+0.5*cell) (y+0.5*step)
     my pad = 0.018*step
     my body = rect (pt (x+pad) (y+pad)) (pt (x+cell-pad) (y+step-pad))
     if table.present[i][j]:
         my v = table.estimates[i][j]
-        my mark = if table.adjusted[i][j] < 0.05: " *" else: ""
+        my mark = stars graded table.adjusted[i][j]
         fill (cell_color v) body
         my color = if magnitude v < 0.6: navy else: white
         text_at(size=font, ink=color, p, cell_label(v)+mark)
@@ -259,10 +358,15 @@ my heat_cell x y cell step font i j (table: eigen_correlations) =
 
 pub role PcaGraphics 'fit:
     pub fit.screeplot = screeplot fit
+    pub fit.screeplot_marked keep = screeplot_marked keep fit
     pub fit.plot_loadings index n = plot_loadings index n fit
     pub fit.biplot x y n = biplot x y n fit
     pub fit.biplot_by field x y n = biplot_by field x y n fit
     pub fit.biplot_encircled field x y n = biplot_encircled field x y n fit
+    pub fit.biplot_shaped hue symbol x y n = biplot_shaped hue symbol x y n fit
     pub fit.pairsplot ids = pairsplot ids fit
+    pub fit.pairsplot_by field ids = pairsplot_by field ids fit
+    pub fit.pairsplot_shaped hue symbol ids = pairsplot_shaped hue symbol ids fit
     pub fit.eigencorplot components fields = eigencorplot components fields fit
+    pub fit.eigencorplot_by test adjust components fields = eigencorplot_by test adjust components fields fit
 impl PcaGraphics 'fit

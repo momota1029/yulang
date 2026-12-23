@@ -62,6 +62,38 @@ theorem sampleCoordinates (cs : List J) (dims : List K)
     cs.map (fun j => (assayRow j, dims.map (coord j))) :=
   paired cs assayRow (fun j => dims.map (coord j))
 
+-- Colour and shape belong to the same sample as the two coordinates,
+-- including under a reordered choice of axes or repeated observations.
+theorem scoreMarkers (samples : List I) (colour : I → A) (shape : I → B)
+    (score : I → J → C) (x y : J) :
+    ((samples.map colour).zip (samples.map shape)).zip
+      ((samples.map (fun s => score s x)).zip (samples.map (fun s => score s y))) =
+    samples.map (fun s => ((colour s, shape s), (score s x, score s y))) := by
+  rw [paired, paired, paired]
+
+-- The cumulative values are given. Failing to reach the requested
+-- percentage in a truncated spectrum must not select the last axis.
+def firstCount (reached : A → Bool) : List A → Option Nat
+  | [] => none
+  | a :: rest => if reached a then some 1 else (firstCount reached rest).map Nat.succ
+
+theorem firstCount_hit (reached : A → Bool) (before after : List A) (a : A)
+    (skip : ∀ x ∈ before, reached x = false) (hit : reached a = true) :
+    firstCount reached (before ++ a :: after) = some (before.length + 1) := by
+  induction before with
+  | nil => simp [firstCount, hit]
+  | cons x xs ih =>
+    simp only [List.mem_cons, forall_eq_or_imp] at skip
+    simp [firstCount, skip.1, ih skip.2]
+
+theorem firstCount_miss (reached : A → Bool) (values : List A)
+    (skip : ∀ x ∈ values, reached x = false) : firstCount reached values = none := by
+  induction values with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.mem_cons, forall_eq_or_imp] at skip
+    simp [firstCount, skip.1, ih skip.2]
+
 -- A sample map may be many-to-one. A primary selection does not
 -- deduplicate repeated measurements, or synthesize missing ones.
 theorem primaryFilter (cols : List J) (primary : J → I) (keep : I → Bool) :

@@ -151,6 +151,10 @@ say: fit.reconstruct.assay_at 0
 
 - `find_elbow_point fit.variance`、`fit.elbow` は寄与率の減り方の折れ曲がりを調べる。
   `scree_data` は寄与率・累積値・固有値・折れ曲がりをまとめる。
+- `fit.components_for_variance 80.0` は、累積寄与率が 80% 以上になる最小の個数を
+  `just n` で返す。指定範囲は 0 から 100 まで。0 なら `just 0` を返す。
+  `rank` を絞った場合も全分散を分母に使い、保存した成分だけでは届かなければ
+  `nil` を返す。図の丸めた表示を使わず、累積値そのものと比較する。
 - `fit.choose_marchenko_pastur noise` と `fit.choose_gavish_donoho noise` の
   `noise` は前処理後の単位での雑音分散。`limit` は分散のしきい値、`n` はこれを超えた成分数（最低 1）。
 - `parallel_pca(threshold=0.1, 33, 100, m)` は種 33、反復 100 回の平行分析。
@@ -197,13 +201,25 @@ say: s.estimate 0 0
 | メソッド | 表示 |
 | --- | --- |
 | `fit.screeplot` | 寄与率の棒と累積寄与率の線 |
+| `fit.screeplot_marked 2` | 先頭 2 成分を強調し、個数と累積寄与率を表示 |
 | `fit.plot_loadings 0 5` | PC1 の絶対負荷量上位 5 項目を符号付きで表示 |
 | `fit.biplot 0 1 3` | PC1 と PC2 の得点。平面上で長い 3 本の負荷量を同じ倍率で表示 |
 | `fit.biplot_by 1 0 1 3` | 注釈の第 1 列で色分け |
 | `fit.biplot_encircled 1 0 1 3` | 同じ色分けにグループごとの囲み線を追加 |
+| `fit.biplot_shaped 1 2 0 1 0` | 注釈の第 1 列で色、第 2 列で形を分けた得点。最後の 0 は矢印なし |
 | `fit.pairsplot [0,1,2]` | 各 2 成分の散布図。対角には得点の分布 |
+| `fit.pairsplot_by 1 [0,1,2]` | 第 1 列で色分け。対角の棒は各区間の件数を色別に積み上げる |
+| `fit.pairsplot_shaped 1 2 [0,1,2]` | 色と形を散布図行列の全パネルで共通にする |
 | `fit.eigencorplot [0,1,2] [2,3]` | 注釈との相関と補正後の p 値が 0.05 未満の印 |
+| `fit.eigencorplot_by spearman_test holm [0,1] [2,3]` | 検定関数と補正関数を指定して描画 |
 
-`eigen_heatmap r` で自分で選んだ検定の結果も描ける。`encircle padding points` は描画座標で
+[地点と時間帯を重ねる例](../yumark_statistics/pcatools_groups.yu)では、色と形をそれぞれ
+注釈に初めて現れた順に割り当てる。形は丸、四角、三角、ひし形、逆三角、十字の順で、
+7 番目からは番号を使う。色と形は成分の順序を変えても同じ観測に対応する。
+
+`eigen_heatmap r` で自分で選んだ検定の結果も描ける。`eigen_heatmap_stars r` は補正後の
+p 値が 0.05、0.01、0.001 未満のとき、最も厳しい条件に合わせて星を 1、2、3 個付ける。
+どちらも計算できなかったセルには横線を表示する。
+`encircle padding points` は描画座標で
 24 方向から点群を囲む多角形 `shape` を返す。囲みはグループの範囲を示す。信頼領域としては扱わない。
 数値だけ欲しい場合は描画モジュールを開かず、`biplot_data` と `pairs_data` を使える。

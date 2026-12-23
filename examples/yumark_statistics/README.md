@@ -7,6 +7,7 @@
 [水位の予測](series.yu)では 98 年分の観測から推定したモデルで 12 年先までの予測区間を描く。
 [観測地点の主成分分析](pcatools.yu)は架空の 8 地点で測った 7 項目から、
 寄与率、得点と負荷量、主成分の組ごとの散布図、注釈との相関を 2 ページにまとめる。
+[地点と時間帯の比較](pcatools_groups.yu)では点の色と形に異なる注釈を割り当てる。
 [新しい地点の射影](pcatools_files.yu)では CSV で学習し、列数も行の順番も違う TSV の地点を加える。
 
 <img src="stopping.png" width="540" alt="停止距離の回帰結果。速度とともに停止距離が伸び、残差の正規 Q–Q 図では右端の 2 点が基準線の上方に離れている。">
@@ -24,7 +25,7 @@
 ```sh
 cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
 out=${CARGO_TARGET_DIR:-target}
-for file in main groups series pcatools pcatools_files; do
+for file in main groups series pcatools pcatools_groups pcatools_files; do
   src="examples/yumark_statistics/$file.yu"
   "$out/release/yulang" -o "$out/$file.pdf" "$src"
   "$out/release/examples/math_pdf" --html "$src" "$out/$file.html"
@@ -53,6 +54,16 @@ done
 `score_plot(group=1, x=0, y=1, top=3, fit)` と書いている。
 色分けのほかに囲みを描くときは `fit.biplot_encircled 1 0 1 3`、色分けが不要なら `fit.biplot 0 1 3` を使う。
 見本は `pdftoppm -scale-to 1360 -png "$out/pcatools.pdf" examples/yumark_statistics/pcatools` で作成できる。
+
+## 地点と時間帯を同時に読む
+
+[原稿](pcatools_groups.yu)では `fit.components_for_variance 80.0` で得た個数を
+`fit.screeplot_marked` に渡す。`fit.biplot_shaped 1 2 0 1 0` と
+`fit.pairsplot_shaped 1 2 [0,1,2]` では地点の色と時間帯の形が共通になる。
+対角の棒は各区間の観測数を地点別に積み上げたもの。
+
+<img src="pcatools_groups-1.png" width="410" alt="第1、第2主成分で分散の81.6%を説明する。岸壁、公園、丘を色分けし、朝、昼、夕方は点の形で区別した。">
+<img src="pcatools_groups-2.png" width="410" alt="散布図行列の対角には地点ごとの観測数。最初の3成分と距離、時刻、風速との相関が順に強い。">
 
 ## 別のファイルの地点を同じ軸に置く
 

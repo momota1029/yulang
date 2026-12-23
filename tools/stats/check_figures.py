@@ -64,6 +64,8 @@ PCA_SETUP = r"""
 use std::bioc::*
 use std::bioc::pcatools::*
 use std::mark::pcatools::*
+use std::stats::infer::*
+use std::stats::adjust::*
 
 my samples = [["id","group","temp"],["A1","A","12"],["B1","B","21"],
                ["A2","A","13"],["B2","B","20"],["C","C","15"]]
@@ -72,12 +74,17 @@ my fit = e.assay_pca 0
 """
 PCA_CASES = {
     "screeplot": ("fit", "", ""),
+    "screeplot_marked": ("fit", "2", ""),
     "plot_loadings": ("fit", "0 3", ""),
     "biplot": ("fit", "0 1 3", ""),
     "biplot_by": ("fit", "1 0 1 3", ""),
     "biplot_encircled": ("fit", "1 0 1 3", ""),
+    "biplot_shaped": ("fit", "1 2 0 1 0", ""),
     "pairsplot": ("fit", "[1,0,2]", ""),
+    "pairsplot_by": ("fit", "1 [2,0,1]", ""),
+    "pairsplot_shaped": ("fit", "1 2 [1,0]", ""),
     "eigencorplot": ("fit", "[0,1] [2]", ""),
+    "eigencorplot_by": ("fit", "spearman_test benjamini_hochberg [0,1] [2]", ""),
 }
 
 
@@ -142,6 +149,40 @@ def projected_sites(panels):
                 assert abs(center - expected) < 1e-7, (center, expected)
 
 
+def grouped_sites(panels):
+    labels = [[t.text for t in plot.findall("text")] for plot in panels]
+    assert "Keep  2   /   81.6%" in labels[0]
+    assert len(panels[0].findall("path[@stroke-dasharray]")) == 1
+    assert len(panels[0].findall("path[@fill='#e1efef']")) == 4
+    keys = ["zone", "Quay", "Park", "Hill", "shift", "Dawn", "Noon", "Dusk"]
+    palette = ["#026b70", "#535faa", "#ab507a"]
+    # The same eighteen sites must have the same encoding on all six
+    # off-diagonal panels, irrespective of the pair of axes displayed.
+    expected = [(hue, shape) for hue in palette for shape in ("circle", "square", "triangle") for _ in range(2)]
+    for i, repeats in ((1, 1), (2, 6)):
+        assert labels[i][:8] == keys
+        markers = []
+        for path in panels[i].findall("path[@stroke='#ffffff']"):
+            if path.get("fill") in palette:
+                d = path.get("d")
+                shape = "circle" if "C" in d else {3: "square", 2: "triangle"}[d.count("L")]
+                markers.append((path.get("fill"), shape))
+        assert markers == repeats * expected
+    # Every zone contributes six observations to each histogram. Check
+    # that its total height is equal to one third of the full stack.
+    totals = [[0.0] * 3 for _ in range(3)]
+    for path in panels[2].findall("path"):
+        if path.get("fill") not in palette or path.get("stroke") is not None:
+            continue
+        xy = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", path.get("d"))]
+        if min(xy[1::2]) > 2500:  # skip both keys
+            panel = int((xy[0] - 2500) // 11000)
+            totals[panel][palette.index(path.get("fill"))] += max(xy[1::2]) - min(xy[1::2])
+    for heights in totals:
+        assert min(heights) > 0 and max(heights) - min(heights) < 1e-7, heights
+    assert [t for t in labels[3] if t.endswith(" ***")] == ["0.96 ***", "0.95 ***", "0.92 ***"]
+
+
 def rendered(binary, renderer, folder):
     from pypdf import PdfReader
 
@@ -150,13 +191,14 @@ def rendered(binary, renderer, folder):
         ("groups", "植物の乾燥重量を比べる"),
         ("series", "ヒューロン湖の水位を予測する"),
         ("pcatools", "七つの測定値から地点の違いを読む"),
+        ("pcatools_groups", "地点と時間帯の違いを見分ける"),
         ("pcatools_files", "第 3 主成分で見分ける二つの地点"),
     ]:
         src = EXAMPLES / f"{name}.yu"
         pdf = folder / f"{name}.pdf"
         subprocess.run([binary, "-o", pdf, src], check=True, timeout=120)
         pages = PdfReader(pdf).pages
-        npages, nfigures = (2, 5) if name == "pcatools" else (1, 3)
+        npages, nfigures = {"pcatools": (2, 5), "pcatools_groups": (2, 4)}.get(name, (1, 3))
         assert len(pages) == npages, (name, len(pages))
         text = "\n".join(page.extract_text() for page in pages)
         assert title in text and all(f"図 {i}" in text for i in range(1, nfigures + 1)), text
@@ -190,6 +232,8 @@ def rendered(binary, renderer, folder):
             assert "1" in labels and "0" not in labels, labels
         if name == "pcatools_files":
             projected_sites(panels)
+        if name == "pcatools_groups":
+            grouped_sites(panels)
         if name == "pcatools":
             labels = [[t.text for t in g.findall("text")] for g in panels]
             assert "Cumulative  (%)" in labels[0] and "44.7%" in labels[0]

@@ -32,6 +32,7 @@ pub struct pca_result {
     pub fit.project_source ids source = project_source ids source fit
     pub fit.reconstruct = reconstruct_pca fit
     pub fit.cumulative_variance = cumulative_variance fit
+    pub fit.components_for_variance percent = components_for_variance percent fit
     pub fit.eigenvalues = fit.sdev.map square
     pub fit.scree_data = scree_data fit
     pub fit.elbow = find_elbow_point fit.variance
@@ -171,6 +172,21 @@ pub cumulative_variance(fit: pca_result) =
     fit.variance.map: \v ->
         &total += v
         $total
+
+// Bioc.firstCount_hit, Bioc.firstCount_miss. Percentages refer to
+// the total variance, even when only part of the spectrum was fitted.
+pub components_for_variance (percent:float) (fit:pca_result) =
+    check_values [percent]
+    if percent < 0.0 or percent > 100.0: builtin::abort "bioc: percentage outside [0,100]"
+    if percent == 0.0: just 0
+    else:
+        my cumulative = cumulative_variance fit
+        my k = builtin::length cumulative
+        my $seen = 0
+        for i in 0..<k:
+            if not (cumulative[i] < percent): last
+            &seen += 1
+        if $seen == k: nil else: just ($seen+1)
 
 pub top_loadings(component: int, n: int, fit: pca_result) =
     check_index component: builtin::length fit.components

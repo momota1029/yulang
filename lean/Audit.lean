@@ -3137,6 +3137,9 @@ run_cmd do
 #print axioms Yulang.Bioc.collect_reindex
 #print axioms Yulang.Bioc.collect_congr
 #print axioms Yulang.Bioc.sampleCoordinates
+#print axioms Yulang.Bioc.scoreMarkers
+#print axioms Yulang.Bioc.firstCount_hit
+#print axioms Yulang.Bioc.firstCount_miss
 #print axioms Yulang.Bioc.primaryFilter
 #print axioms Yulang.Bioc.primaryGroups
 #print axioms Yulang.Bioc.shares

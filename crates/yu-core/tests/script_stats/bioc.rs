@@ -186,6 +186,10 @@ my retained:array float = f.variance
 f.project_assay 0 (e.take_samples [])
 (f.kept,f.get_components [0],f.variance)
 (full.get_vars [1,0],full.cumulative_variance)
+my count p fit = case fit.components_for_variance p:
+    nil -> -1
+    just n -> n
+[count 0.0 f,count 80.0 f,count 80.01 f,count 80.01 full,count 100.0 full]
 (full.get_loadings [0],full.get_scores [1])
 my new_data = summarized ["1","extra","0"] ["s"] [[4],[999],[7]]
 f.project_assay 0 new_data
@@ -201,6 +205,7 @@ my m = e.assay_at 0
             "[]",
             r#"([0, 1], ["PC1"], [80.0])"#,
             "([20.0, 80.0], [80.0, 100.0])",
+            "[0, 1, -1, 2, 2]",
             "([[0.0], [1.0]], [[-1.0], [1.0], [0.0], [0.0]])",
             "[[4.0]]",
             "[[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, -2.0, 2.0]]",
@@ -213,6 +218,8 @@ my m = e.assay_at 0
         "(f.biplot_data 0 0 1).indices",
         "two distinct components",
     );
+    reject(src, "count 101.0 full", "percentage outside");
+    reject(src, "count (-0.01) full", "percentage outside");
 }
 
 #[test]
@@ -407,6 +414,57 @@ enclosed.contents.len > fit.biplot_by(1,0,1,2).contents.len
 fit.pairsplot([1,0]).contents.contains "PC1"
 fit.eigencorplot([0,1],[2]).contents.contains "time""#;
     assert_eq!(roots(src), ["true"; 7]);
+}
+
+#[test]
+fn pca_group_keys_match_the_selected_annotations_and_probability_cutoffs() {
+    let src = r#"use std::bioc::*
+use std::bioc::pcatools::*
+use std::mark::pcatools::*
+use std::stats::infer::*
+use std::stats::adjust::*
+my meta = [["id","zone","shift","time"],["a","left","day","1"],["b","right","day","3"],
+            ["c","left","night","2"],["d","right","night","6"]]
+my e = experiment [["id"],["width"],["delay"]] meta [[1,3,1,2],[4,2,9,3]]
+my fit = e.assay_pca 0
+my figure = fit.biplot_shaped 1 2 1 0 0
+my pairs = fit.pairsplot_shaped 1 2 [1,0]
+my labels = ["zone","left","right","shift","day","night","PC2","PC1"]
+labels.map: \s -> figure.contents.contains s and pairs.contents.contains s
+fit.screeplot_marked(0).contents.contains "Keep  0   /   0\u{25}"
+fit.screeplot_marked(2).contents.contains "100.0\u{25}"
+fit.pairsplot_by(1,[0,1]).contents.contains "right"
+my tests = fit.eigencor_by spearman_test holm [0,1] [3]
+fit.eigencorplot_by(spearman_test,holm,[0,1],[3]).contents == (eigen_heatmap tests).contents
+my r = eigen_correlations {
+    components:["PC"],fields:["a","b","c","d","e"],n:[[4,4,4,4,0]],
+    present:[[true,true,true,true,false]],estimates:[[0.1,0.2,0.3,0.4,0.5]],
+    p_values:[[0.0,0.0,0.0,0.0,0.0]],adjusted:[[0.05,0.01,0.001,0.0009,0.0]]}
+my content = (eigen_heatmap_stars r).contents
+content.contains "0.20 *"
+content.contains "0.30 **"
+content.contains "0.40 ***"
+not (content.contains "0.10 *")
+content.contains "—""#;
+    assert_eq!(
+        roots(src),
+        [
+            "[true, true, true, true, true, true, true, true]",
+            "true",
+            "true",
+            "true",
+            "true",
+            "true",
+            "true",
+            "true",
+            "true",
+            "true",
+        ]
+    );
+    let base = src.split("my figure =").next().unwrap();
+    reject(base, "fit.screeplot_marked 3", "out of bounds");
+    reject(base, "fit.screeplot_marked (-1)", "out of bounds");
+    reject(base, "fit.pairsplot_shaped 1 2 [0,0]", "repeated component");
 }
 
 #[test]
