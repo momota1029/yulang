@@ -45,18 +45,25 @@ impl Weight {
 }
 
 impl Scale {
-    // ScaleMap.seeded_eq. The seed need not equal the first product.
+    // ScaleMap.tail_eq from the empty array, or ScaleMap.seeded_eq.
+    // A separately evaluated seed need not equal the first product.
     // No writes are visible to the VM until the complete result is ready.
-    pub(super) fn collect(&self, input: Column<'_>, seed: &Value, cells: &[Slot]) -> Option<List> {
+    pub(super) fn collect(
+        &self,
+        input: Column<'_>,
+        seed: Option<&Value>,
+        cells: &[Slot],
+    ) -> Option<List> {
         let Column::Float(xs) = input else {
             return None;
         };
-        let (_, tail) = xs.split_first()?;
         let k = self.weight.read(cells)?;
         let mut out = Vec::new();
         out.try_reserve_exact(xs.len()).ok()?;
-        out.push(f64::literal(seed)?);
-        for &x in tail {
+        if let Some(seed) = seed {
+            out.push(f64::literal(seed)?);
+        }
+        for &x in xs.get(out.len()..)? {
             let (a, b) = if self.left { (k, x) } else { (x, k) };
             out.push(f64::apply(Binary::Mul, a, b)?);
         }
@@ -104,20 +111,28 @@ mod tests {
                     weight: Weight::Literal(k.to_bits()),
                     left,
                 };
-                let out = plan
-                    .collect(Column::Float(&values), &Value::float(-0.0), &[])
-                    .unwrap();
-                let actual = out.as_floats().unwrap();
-                assert_eq!(actual.len(), values.len());
-                assert_eq!(actual[0].to_bits(), (-0.0_f64).to_bits());
-                for (&x, &y) in values[1..].iter().zip(&actual[1..]) {
-                    let (a, b) = if left { (k, x) } else { (x, k) };
-                    let Some(Exit::Return(Value::Float(bits))) =
-                        Op::Real(Arithmetic::Mul).borrowed(&Value::float(a), &Value::float(b))
-                    else {
-                        panic!("scalar product")
-                    };
-                    assert_eq!(y.to_bits(), bits);
+                for seed in [None, Some(Value::float(-0.0))] {
+                    let out = plan
+                        .collect(Column::Float(&values), seed.as_ref(), &[])
+                        .unwrap();
+                    let actual = out.as_floats().unwrap();
+                    assert_eq!(actual.len(), values.len());
+                    if seed.is_some() {
+                        assert_eq!(actual[0].to_bits(), (-0.0_f64).to_bits());
+                    }
+                    for (&x, &y) in values
+                        .iter()
+                        .zip(actual.iter())
+                        .skip(usize::from(seed.is_some()))
+                    {
+                        let (a, b) = if left { (k, x) } else { (x, k) };
+                        let Some(Exit::Return(Value::Float(bits))) =
+                            Op::Real(Arithmetic::Mul).borrowed(&Value::float(a), &Value::float(b))
+                        else {
+                            panic!("scalar product")
+                        };
+                        assert_eq!(y.to_bits(), bits);
+                    }
                 }
             }
         }

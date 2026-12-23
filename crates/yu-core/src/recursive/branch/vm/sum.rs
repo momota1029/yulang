@@ -75,7 +75,10 @@ impl Sum {
         let Value::Num(i) = &cells.get(self.index)?.atom()?.value else {
             return None;
         };
-        if !i.is_zero() {
+        // An open fold may have already run its first callback to
+        // specialize the output layout. The plan also checks its state.
+        let staged = !i.is_zero();
+        if staged && !(matches!(self.reduction, Reduction::Map(_)) && i.is_one()) {
             return Some(());
         }
         let Some(mut end) = self.bound.last(cells) else {
@@ -109,7 +112,7 @@ impl Sum {
                 end = count;
             }
             Reduction::Map(plan) => {
-                if !plan.run(cells, choices, end)? {
+                if !plan.run(cells, choices, end, staged)? {
                     return Some(());
                 }
                 end += 1;

@@ -1,8 +1,9 @@
 import Std
 
-/-! The loop in std::data::list::map starts after the first call.
-    Each pair below records the coefficient the scalar body would read
-    and the current element. The operator may round and need not commute. -/
+/-! The list fold starts with an empty output (`tail_eq` with `#[]`).
+    A loop with a separately computed seed skips its first row (`seeded_eq`).
+    Each pair records the coefficient the scalar body would read and
+    the current element. The operator may round and need not commute. -/
 namespace Yulang.ScaleMap
 
 variable {A B : Type}

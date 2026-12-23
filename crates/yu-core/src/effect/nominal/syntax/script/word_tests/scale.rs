@@ -38,6 +38,16 @@ case [99.0,4.0,6.0]:
 }
 
 #[test]
+fn direct_folds_start_at_zero_only_for_empty_output() {
+    let src = r#"my multiply (xs:list float) (k:float) =
+    xs.fold []: \out x -> out+[x*k]
+multiply [2.0,3.0,4.0] 1.5"#;
+    assert_eq!(compare_scale(src, 1).1, ["[3.0, 4.5, 6.0]"]);
+    let nonempty = src.replace("fold []", "fold [99.0]");
+    assert_eq!(compare_scale(&nonempty, 0).1, ["[99.0, 3.0, 4.5, 6.0]"]);
+}
+
+#[test]
 fn scale_effects_and_changes_stay_in_the_original_loop() {
     let src = r#"my $w=1.0
 my next x =

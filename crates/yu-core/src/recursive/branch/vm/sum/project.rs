@@ -1,5 +1,5 @@
-//! A list-producing loop over one packed column. Keep the already
-//! evaluated seed of list.map, including any effects that produced it.
+//! A list-producing loop over one packed column. Start with an empty
+//! output or preserve a separately computed seed, including its effects.
 use super::*;
 use lists::{List, Op as L, sum::Column};
 use row::{Element, Expr};
@@ -7,12 +7,12 @@ use row::{Element, Expr};
 #[derive(Clone)]
 pub(super) struct Map {
     column: usize,
-    first: usize,
+    first: Option<usize>,
     out: usize,
     body: Body,
 }
 
-// Only a map has an already evaluated seed and a verified write set.
+// Only a map has a verified write set including the accumulator.
 // A nondeterministic collector still accepts row-only projections.
 #[derive(Clone)]
 enum Body {
@@ -38,13 +38,7 @@ impl Check<'_> {
     ) -> Option<Map> {
         let [(item, column)] = *row else { return None };
         let [
-            Step::Eval(flag),
-            Step::Unless { test, target },
-            Step::Eval(clear),
-            Step::Set { to: first, from },
-            Step::Jump(join),
-            Step::List(old),
-            expr @ ..,
+            prefix @ ..,
             Step::List(pack),
             Step::List(append),
             Step::Set {
@@ -55,49 +49,70 @@ impl Check<'_> {
         else {
             return None;
         };
-        if *target != pc + 5
-            || *join != pc + steps.len()
-            || test != flag
-            || from != clear
-            || !matches!(self.code(*flag)?, [I::Capture(i),I::Return] if i==first)
-            || !matches!(self.code(*clear)?, [I::Push(Value::Bit(false)), I::Return])
-            || !(self.private)(*flag)
-            || !(self.private)(*clear)
-            || ![first, flag, clear]
-                .iter()
-                .all(|i| self.typed(**i, Base::Bool))
-            || !matches!(old.op,L::Alias(i) if i==*out)
-            || !matches!(append.op,L::Append(a,b) if a==old.to && b==pack.to)
+        let L::Append(previous, singleton_slot) = append.op else {
+            return None;
+        };
+        if singleton_slot != pack.to
             || append.to != *output
-            || old.cast.is_some()
             || append.cast.is_some()
             || *out >= index
-            || *first >= index
-            || *first == *out
             || column == *out
-            || bound.depends_on(*first)
             || bound.depends_on(*out)
-            || !(item < *flag
-                && flag < clear
-                && *clear < old.to
-                && old.to < pack.to
-                && pack.to < append.to
-                && append.to < next)
+            || !(item < pack.to && pack.to < append.to && append.to < next)
         {
             return None;
         }
+        // A fold appends to its state directly. An explicit seeded loop
+        // must also check and clear the first-row flag, then read an alias.
+        let (first, lower, expr) = if previous == *out {
+            (None, item, prefix)
+        } else {
+            let [
+                Step::Eval(flag),
+                Step::Unless { test, target },
+                Step::Eval(clear),
+                Step::Set { to: first, from },
+                Step::Jump(join),
+                Step::List(old),
+                expr @ ..,
+            ] = prefix
+            else {
+                return None;
+            };
+            if *target != pc + 5
+                || *join != pc + steps.len()
+                || test != flag
+                || from != clear
+                || !matches!(self.code(*flag)?, [I::Capture(i),I::Return] if i==first)
+                || !matches!(self.code(*clear)?, [I::Push(Value::Bit(false)), I::Return])
+                || !(self.private)(*flag)
+                || !(self.private)(*clear)
+                || ![first, flag, clear]
+                    .iter()
+                    .all(|i| self.typed(**i, Base::Bool))
+                || !matches!(old.op,L::Alias(i) if i==*out)
+                || old.cast.is_some()
+                || previous != old.to
+                || *first >= index
+                || *first == *out
+                || bound.depends_on(*first)
+                || !(item < *flag && flag < clear && *clear < old.to && old.to < pack.to)
+            {
+                return None;
+            }
+            (Some(*first), old.to, expr)
+        };
         let result = singleton(&pack.op)?;
-        // Only first and out are written below the loop index. No
-        // additional expression, alias read or effect may be skipped.
-        // Packing a Float product as Float already has the desired representation.
+        // All remaining steps must be private computations. Packing
+        // a Float product as Float already has the desired representation.
         let (body, base) = if let [Step::Eval(id)] = expr
             && matches!(pack.cast, None | Some(Base::Float))
             && *id == result
-            && old.to < result
+            && lower < result
             && result < pack.to
             && (self.private)(result)
             && let Some(scale) = self.scale(result, item, index)
-            && !matches!(scale.weight, scale::Weight::Cell(i) if [*first, *out, column].contains(&i))
+            && !matches!(scale.weight, scale::Weight::Cell(i) if first == Some(i) || [*out, column].contains(&i))
             && [column, item, result]
                 .iter()
                 .all(|&i| self.typed(i, Base::Float))
@@ -107,11 +122,11 @@ impl Check<'_> {
             if pack.cast.is_some() {
                 return None;
             }
-            let body = self.projection(expr, item, column, result, old.to, pack.to)?;
+            let body = self.projection(expr, item, column, result, lower, pack.to)?;
             let base = body.base();
             (Body::Row(body), base)
         };
-        if ![old.to, pack.to, append.to, *out]
+        if ![previous, pack.to, append.to, *out]
             .iter()
             .all(|&i| self.typed(i, base))
         {
@@ -119,7 +134,7 @@ impl Check<'_> {
         }
         Some(Map {
             column,
-            first: *first,
+            first,
             out: *out,
             body,
         })
@@ -183,29 +198,38 @@ impl Map {
         cells: &mut [Slot],
         choices: &mut Choices,
         end: usize,
+        staged: bool,
     ) -> Option<bool> {
         let (Slot::List(xs), Slot::List(out)) = (&cells[self.column], &cells[self.out]) else {
             return Some(false);
         };
-        if xs.len().checked_sub(1) != Some(end)
-            || out.len() != 1
-            || !matches!(cells[self.first].atom()?.value, Value::Bit(true))
-        {
+        if xs.len().checked_sub(1) != Some(end) {
             return Some(false);
         }
+        let seed = match (self.first, staged) {
+            (Some(first), false)
+                if out.len() == 1 && matches!(cells[first].atom()?.value, Value::Bit(true)) =>
+            {
+                Some(&out.slice()[0])
+            }
+            (None, false) if out.len() == 0 => None,
+            (None, true) if out.len() == 1 => Some(&out.slice()[0]),
+            _ => return Some(false),
+        };
         let Some(input) = xs.column(end) else {
             return Some(false);
         };
-        let seed = &out.slice()[0];
         let result = match &self.body {
-            Body::Row(body) => body.collect(input, Some(seed), None),
+            Body::Row(body) => body.collect(input, seed, None),
             Body::Scale(scale) => scale.collect(input, seed, cells),
         };
         let Some(result) = result else {
             return Some(false);
         };
         *choices.destination(cells, self.out)? = Slot::List(result);
-        *choices.destination(cells, self.first)? = Slot::scalar(Value::Bit(false));
+        if let Some(first) = self.first {
+            *choices.destination(cells, first)? = Slot::scalar(Value::Bit(false));
+        }
         Some(true)
     }
 }
