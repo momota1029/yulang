@@ -1,0 +1,19 @@
+use std::mark::typeset::*
+
+// Physical page controls are independent of the language of the text.
+my control name = rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" name}],}
+pub newpage() = control "next"
+pub clearpage() = control "clear"
+pub thispagestyle name = control ("thispage " + name)
+my millipoints(x: float) =
+    my $lo = 0
+    my $hi = 524288
+    for _ in 0..<19:
+        my mid = builtin::int_div($lo+$hi,2)
+        if x*1000.0+0.5 < 1.0*mid: &hi = mid
+        else: &lo = mid
+    $lo
+pub vskip(points:float) =
+    my n = if points < 0.0: 0 - millipoints(0.0-points) else: millipoints points
+    control ("gap " + n.show)
+pub vspace(millimetres:float) = vskip(millimetres*72.0/25.4)

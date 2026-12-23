@@ -1,0 +1,96 @@
+use std::mark::typeset::*
+
+// Read and edit the matrix in manuscript order. Rows, columns and
+// endpoints count from one. Labels are ordinary inline text and math.
+// The renderer resolves the actual boundaries after measuring them.
+my mark(kind:str, value:str) = span {font:standard,kind:kind,content:"",target:cite "layout" value}
+my cue value = mark "statement-end" value
+my point = 72.0/72.27
+my nearest(n:float) =
+    my $lo = 0
+    my $hi = 1048576
+    my x = if n < 0.0: 0.5-n else: n+0.5
+    if x > 1048576.0: builtin::abort "diagram dimension too large"
+    for _ in 0..<20:
+        my mid = builtin::int_div($lo+$hi,2)
+        if x < 1.0*mid: &hi = mid
+        else: &lo = mid
+    if n < 0.0: 0-$lo else: $lo
+my mp(x:float) = (nearest(1000.0*x)).show
+my index(n:int) =
+    if n < 1 or n > 96: builtin::abort "diagram index outside 1..96"
+    (n-1).show
+my label n (d: _ -> [typography] phrase) =
+    my body = with_size(fragment d, n)
+    my p = span {font:current(),kind:"paragraph",content:"",target:cite "" ""}
+    [p]+body.items
+
+pub object(r:int,c:int,d: _ -> [typography] phrase) =
+    my pos = index(r)+" "+index(c)
+    rows {items:[mark "cd-object" pos]+label(10,d),}
+
+my route a b tip dashed bend shift dx dy em =
+    if a == b: builtin::abort "diagram arrow needs two objects"
+    my head = if tip == "right": 1 else if tip == "left": 2 else if tip == "both": 3 else if tip == "none": 0 else if tip == "hidden": 8 else: builtin::abort "invalid arrow tip"
+    my flags = if dashed: head+4 else: head
+    my ex = 0.43055556*em*point
+    my ends = index(a)+" "+index(b)+" "+flags.show
+    my offset = mp(shift*ex)+" "+mp(dx*ex)+" "+mp(dy*ex)
+    my path = "arrow "+ends+" "+mp(bend)+" "+offset+" 0 "+mp(0.4*point)+" 0 -1"
+    my last_object = if a > b: a else: b
+    span {font:standard,kind:"cd-edge",content:"",target:cite_at "layout" path last_object}
+
+// Shift along the normal and offsets right and down use ex. Positive
+// bend angles turn clockwise. The default places a label on the left.
+pub edge({tip = "right",dashed=false,bend=0.0,shift=0.0,dx=0.0,dy=0.0,em=10.0},a:int,b:int) =
+    rows {items:[route a b tip dashed bend shift dx dy em],}
+pub arrow_label({side = "left",padding=0.5,fill = -1,size=7,em=10.0},d: _ -> [typography] phrase) =
+    my pos = if side == "left": "1" else if side == "right": "-1" else if side == "center": "0" else: builtin::abort "invalid arrow label side"
+    my pad = mp(padding*0.43055556*em*point)
+    my spec = pos+" 0 0 "+pad+" 0 0 0 "+fill.show+" "+size.show+" 0"
+    rows {items:[mark "cd-label" spec]+label(size,d),}
+pub morphism({tip = "right",dashed=false,bend=0.0,shift=0.0,dx=0.0,dy=0.0,em=10.0,side = "left",padding=0.5,fill = -1},a:int,b:int,d: _ -> [typography] phrase) =
+    my path = route a b tip dashed bend shift dx dy em
+    my caption = arrow_label(side=side,padding=padding,fill=fill,em=em,d)
+    rows {items:[path]+caption.items,}
+pub between({padding=0.0,fill = -1,em=10.0},a:int,b:int,d: _ -> [typography] phrase) =
+    my path = route a b "hidden" false 0.0 0.0 0.0 0.0 em
+    my caption = arrow_label(side = "center",padding=padding,fill=fill,size=10,em=em,d)
+    rows {items:[path]+caption.items,}
+
+// Gaps are in em and object padding in ex. The numeric scene description
+// is private to the writer, so changing a label never involves coordinates.
+pub commute({column_gap=2.4,row_gap=1.8,padding=1.0,vertical=0.85,em=10.0},d: _ -> [typography] rows) =
+    my body = fragment d
+    my unit = em*point
+    my ex = 0.43055556*unit
+    my grid = mp(column_gap*unit)+" "+mp(row_gap*unit)+" "+mp(vertical*ex)
+    my box = grid+" 0 0 "+mp(padding*ex)+" 0 0 0 -1 10 0"
+    my $paths = ""
+    my $edges = 0
+    my $nodes = 0
+    my $out: list span = []
+    for p in body.items:
+        if p.kind == "cd-object":
+            if $edges > 0: builtin::abort "place the objects before their arrows"
+            &nodes = $nodes+1
+            if $nodes > 64: builtin::abort "too many diagram objects"
+            &out = $out+[cue ("node matrix "+p.target.name+" "+box)]
+        else if p.kind == "cd-edge":
+            if p.target.level > $nodes: builtin::abort "missing diagram endpoint"
+            my join = if $edges == 0: "" else: "|"
+            &paths = $paths+join+p.target.name
+            &edges = $edges+1
+        else if p.kind == "cd-label":
+            &out = $out+[cue ("node along "+index($edges)+" "+p.target.name)]
+        else: &out = $out+[p]
+    if $nodes < 2 or $edges == 0: builtin::abort "a diagram needs objects and arrows"
+    rows {items:[cue ("graph "+$paths)]+$out+[cue "endgraph"],}
+
+// Lower-level measured scenes for existing drawings.
+pub diagram_paths(paths: str, d: _ -> [typography] rows) =
+    my body = fragment d
+    rows {items:[cue ("graph " + paths)] + body.items + [cue "endgraph"],}
+pub diagram_node(spec: str, d: _ -> [typography] rows) =
+    my body = fragment d
+    rows {items:[cue ("node " + spec)] + body.items,}

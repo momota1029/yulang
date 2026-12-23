@@ -1,3 +1,6 @@
+use std::mark::cd::{*, diagram_paths, diagram_node}
+pub use diagram_paths
+pub use diagram_node
 use std::mark::tabular::{*, table, row, cells, cell}
 use std::mark::drawing::*
 use std::mark::typeset::*
@@ -25,8 +28,8 @@ my mm = 72.0/25.4
 my point = 72.0/72.27
 my whole(x: float) =
     my $lo = 0
-    my $hi = 65536
-    for _ in 0..<16:
+    my $hi = 1048576
+    for _ in 0..<20:
         my middle = builtin::int_div($lo+$hi,2)
         if x < 1.0*middle: &hi = middle
         else: &lo = middle
@@ -332,12 +335,6 @@ pub other_column() = rows {items:[cue "other"],}
 pub pair(spec: str, d: _ -> [typography] rows) =
     my body = fragment d
     rows {items:[cue ("pair " + spec)] + body.items + [cue "endpair"],}
-pub diagram_paths(paths: str, d: _ -> [typography] rows) =
-    my body = fragment d
-    rows {items:[cue ("graph " + paths)] + body.items + [cue "endgraph"],}
-pub diagram_node(spec: str, d: _ -> [typography] rows) =
-    my body = fragment d
-    rows {items:[cue ("node " + spec)] + body.items,}
 pub horizontal_rule(w: int, h: int, r: int, g: int, b: int) =
     my bar = drawing(w,h,{fill(ink(r,g,b),rect(pt(0,0),pt(w,h)))})
     styled_block "hrule": with_size((paper {site:"",}).render_block bar,2)
