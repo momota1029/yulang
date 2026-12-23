@@ -853,8 +853,12 @@ impl<'a> Compiler<'a> {
     }
 
     pub(super) fn lambda(&mut self, node: &Node, d: usize) -> Check<Src> {
+        self.lambda_from(node, 0, d)
+    }
+
+    pub(super) fn lambda_from(&mut self, node: &Node, supplied: usize, d: usize) -> Check<Src> {
         let mut params = Vec::new();
-        for param in lambda::parameters(node) {
+        for param in lambda::parameters(node).skip(supplied) {
             params.push(match param {
                 lambda::Parameter::Name(token) => Param::name(token.text()),
                 lambda::Parameter::Pattern(n) => Param::read(self, n)?,

@@ -14,24 +14,57 @@ pub(in super::super::super) struct Pattern {
 // Keep tuple components intact; distributing their choices would
 // generate a Cartesian product even before checking a guard.
 pub fn alternatives(pat: &Node) -> Result<Vec<(Node, Vec<String>)>, Diagnostic> {
-    alternatives_by(pat, |name, _| name)
+    alternatives_by(
+        pat,
+        false,
+        |name, _| name,
+        |head, _, aliases| (head, aliases),
+    )
 }
 
 pub(crate) type SpannedAlternatives = Vec<(Node, Vec<(String, Node)>)>;
 
 pub fn alternatives_with_sites(pat: &Node) -> Result<SpannedAlternatives, Diagnostic> {
-    alternatives_by(pat, |name, site| (name, site))
+    alternatives_by(
+        pat,
+        false,
+        |name, site| (name, site),
+        |head, _, aliases| (head, aliases),
+    )
 }
 
-fn alternatives_by<T: Clone>(
+pub(crate) type BindingAlternative = (Node, Option<Node>, Vec<(String, Node)>);
+
+// Name checking sees the same disjunction and as-pattern scope as scalar
+// matching, but may descend through a structural tag to its payload.
+pub(crate) fn binding_alternatives(pat: &Node) -> Result<Vec<BindingAlternative>, Diagnostic> {
+    alternatives_by(
+        pat,
+        true,
+        |name, site| (name, site),
+        |head, payload, aliases| (head, payload, aliases),
+    )
+}
+
+fn alternatives_by<T: Clone, R>(
     pat: &Node,
+    structural: bool,
     alias: impl Fn(String, Node) -> T,
-) -> Result<Vec<(Node, Vec<T>)>, Diagnostic> {
+    build: impl Fn(Node, Option<Node>, Vec<T>) -> R,
+) -> Result<Vec<R>, Diagnostic> {
     let mut todo = vec![(pat.clone(), Vec::new())];
     let mut out = Vec::new();
     while let Some((part, mut names)) = todo.pop() {
         let mut nodes = part.children().peekable();
         let head = nodes.next().ok_or_else(|| unsupported(&part))?;
+        let payload = if structural && head.kind() == K::SymbolPattern {
+            nodes
+                .next_if(|n| matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail))
+                .map(|tail| one(&tail, K::Pattern))
+                .transpose()?
+        } else {
+            None
+        };
         let right = nodes.next_if(|n| n.kind() == K::PatternAlternationTail);
         for tail in nodes {
             if tail.kind() != K::PatternAliasTail {
@@ -48,7 +81,7 @@ fn alternatives_by<T: Clone>(
         if let Some(inner) = grouped_inner(&head) {
             todo.push((inner, names));
         } else {
-            out.push((head, names));
+            out.push(build(head, payload, names));
         }
     }
     Ok(out)

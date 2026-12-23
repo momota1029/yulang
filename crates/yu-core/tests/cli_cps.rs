@@ -11,6 +11,22 @@ fn cli(args: &[&str]) -> Output {
 }
 
 #[test]
+fn non_label_sigils_start_case_and_catch_subjects() {
+    let src = include_str!("fixtures/sigil-scrutinees.yu");
+    let out = cli(&["run", "-e", src]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"42\n42\n42\n42\n1\n7\n");
+}
+
+#[test]
+fn named_unit_arm_is_not_an_outer_value() {
+    let src = include_str!("fixtures/labeled-unit-binding.yu");
+    let out = cli(&["run", "--print-roots", "-e", src]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"()\n()\nrun roots [(), (42, 41)]\n");
+}
+
+#[test]
 fn ordinary_execution_and_script_arguments_do_not_select_cps() {
     let out = cli(&[
         "run",

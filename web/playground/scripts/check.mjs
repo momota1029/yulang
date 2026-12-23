@@ -2740,10 +2740,84 @@ for (const [source, type, stdout] of [
     assert.equal(result.stdout, stdout, source);
     assert.deepEqual(result.roots, ["7"], source);
 }
+// A foreign tag still has to give its guard and body a valid binding scope.
+const duplicateTagPayload = 'case (:other 9): :pt (x,x) -> x, :other y -> y';
+const invalidTagBindings = run(duplicateTagPayload);
+assert.equal(invalidTagBindings.error.message, 'Duplicate("x")');
+assert.equal(invalidTagBindings.error.start, duplicateTagPayload.indexOf(",x") + 1);
+assert.equal(invalidTagBindings.error.end, invalidTagBindings.error.start + 1);
+assert.equal(invalidTagBindings.stdout, "");
+const freshTagBindings = run(duplicateTagPayload.replace("(x,x)", "(x,y)"));
+assert.equal(freshTagBindings.error, null);
+assert.deepEqual(freshTagBindings.roots, ["9"]);
+
 const badLiteralCase = run(literalSymbolCase.replace("{say 98; 5}", "{my v: int = true; v}"));
 assert.ok(badLiteralCase.error);
 assert.match(badLiteralCase.error.message, /InconsistentTypes|bool is not int/);
 assert.equal(badLiteralCase.stdout, "");
+
+for (const tag of [":ready", ":ready ()"]) {
+    for (const pattern of [":ready", ":ready ()", ":ready item"]) {
+        const source = `our result() = case (${tag}):
+    :ready item if {say item; false} -> 9
+    ${pattern} -> 7
+    _ -> 2
+result()`;
+        const result = run(source);
+        assert.equal(result.error, null, source);
+        assert.deepEqual(result.types, [["result", "() -> [out] int"]], source);
+        assert.deepEqual(result.roots, ["7"], source);
+        assert.equal(result.stdout, "()\n", source);
+        const invalid = run(source.replace("_ -> 2", "_ -> {my bad: int = true; bad}"));
+        assert.ok(invalid.error, source);
+        assert.equal(invalid.stdout, "", source);
+    }
+}
+const sigilSubjects = run(read("../../../crates/yu-core/tests/fixtures/sigil-scrutinees.yu").toString("utf8"));
+assert.equal(sigilSubjects.error, null);
+assert.equal(sigilSubjects.stdout, "42\n42\n42\n42\n1\n7\n");
+
+const curriedSub = run(read("../../../crates/yu-core/tests/fixtures/curried-sub-receiver.yu").toString("utf8"));
+assert.equal(curriedSub.error, null);
+assert.deepEqual(curriedSub.types.find(([name]) => name === "make"), ["make", "() -> int -> int -> [out] int"]);
+assert.equal(curriedSub.stdout, "10\n20\n30\n19\n7\n19\n8\n");
+const escapedSub = run(String.raw`my f = sub \'old x -> 'old.return x
+say: sub 'old: f 42`);
+assert.ok(escapedSub.error);
+assert.equal(escapedSub.stdout, "");
+
+const namedUnitSource = read("../../../crates/yu-core/tests/fixtures/labeled-unit-binding.yu").toString("utf8");
+const namedUnit = run(namedUnitSource);
+assert.equal(namedUnit.error, null);
+assert.deepEqual(namedUnit.types.find(([name]) => name === "identity"), ["identity", "() -> ()"]);
+assert.deepEqual(namedUnit.roots, ["()", "(42, 41)"]);
+assert.equal(namedUnit.stdout, "()\n()\n");
+const wrongNamedUnit = run("case 'c (): item -> {my bad:int=item; bad}");
+assert.ok(wrongNamedUnit.error);
+assert.equal(wrongNamedUnit.stdout, "");
+
+const labeledUnitSource = read("../../../crates/yu-core/tests/fixtures/labeled-unit-case.yu").toString("utf8");
+const labeledUnitCase = run(labeledUnitSource);
+assert.equal(labeledUnitCase.error, null);
+assert.deepEqual(labeledUnitCase.types, [["result", "() -> [out] int"]]);
+assert.deepEqual(labeledUnitCase.roots, ["42"]);
+assert.equal(labeledUnitCase.stdout, "1\n2\n");
+
+const groupedTagCase = run(`our f() = case (:ready):
+    (:other) if {say 99; true} -> 0
+    ((:ready x)) if {say x; false} -> 1
+    (:ready ()) -> 42
+f()
+case (:some 7): ((:some x)) -> x, _ -> 0`);
+assert.equal(groupedTagCase.error, null);
+assert.deepEqual(groupedTagCase.types, [["f", "() -> [out] int"]]);
+assert.deepEqual(groupedTagCase.roots, ["42", "7"]);
+assert.equal(groupedTagCase.stdout, "()\n");
+
+const computedSymbolUnit = run("my f() = case (:ready {say 31; ()}):\n    :ready -> 7\nf()");
+assert.equal(computedSymbolUnit.error, null);
+assert.deepEqual(computedSymbolUnit.roots, ["7"]);
+assert.equal(computedSymbolUnit.stdout, "31\n");
 
 // The callbacks still see their original outer handler after transfer.
 const callbackOuter = `act ask:
@@ -3215,4 +3289,18 @@ for (const cached of [false, true]) {
     assert.equal(output.stdout, "42\n");
     assert.equal(output.error.message, "division by zero");
 }
+// A known missing record field affects selection, not guard/body checking.
+const missingCaseField = "our pick()=case {}: {x:_} -> {say 9; 7}, _ -> 0\npick()";
+const missedRecord = run(missingCaseField);
+assert.equal(missedRecord.error, null);
+assert.deepEqual(missedRecord.types, [["pick", "() -> [out] int"]]);
+assert.deepEqual(missedRecord.roots, ["0"]);
+assert.equal(missedRecord.stdout, "");
+const missedBody = missingCaseField.indexOf("say 9");
+const badMissedField = edit(missedBody, missedBody + 5, "absent_body");
+const coldMissedField = JSON.parse(new Playground().run(missingCaseField.replace("say 9", "absent_body")));
+assert.deepEqual(badMissedField.error, coldMissedField.error);
+assert.equal(badMissedField.error.message, 'Unknown("absent_body")');
+assert.equal(badMissedField.stdout, "");
+
 console.log("Wasm prelude, nesting, recovery, UTF-8 ranges, replay and fresh execution passed.");

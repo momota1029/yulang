@@ -53,6 +53,139 @@ result()"#;
 }
 
 #[test]
+fn structural_symbol_cases_share_the_implicit_unit_payload() {
+    let prelude = Prelude::standard().unwrap();
+    for tag in [":ready", ":ready ()"] {
+        for pattern in [":ready", ":ready ()", ":ready item"] {
+            let src = format!(
+                "our result() = case ({tag}):\n    :ready item if {{say item; false}} -> 9\n    {pattern} -> 7\n    _ -> 2\nresult()"
+            );
+            let (code, types) = prelude.inspect_script(src.clone().into()).unwrap();
+            assert_eq!(types, [("result".into(), Some("() -> [out] int".into()))]);
+            let mut out = Vec::new();
+            assert_eq!(code.run(&mut out, 100).unwrap(), ["7"]);
+            assert_eq!(out, b"()\n");
+            let invalid = src.replace("_ -> 2", "_ -> {my bad: int = true; bad}");
+            assert_eq!(
+                compile(&invalid).err().unwrap().cause,
+                Cause::InconsistentTypes
+            );
+        }
+    }
+    assert_eq!(
+        run("my f x = case x:\n    :ready item -> item\n(f (:ready), f (:ready ()))").0,
+        ["((), ())"]
+    );
+    assert_eq!(
+        run("my f() = case (:ready {say 31; ()}):\n    :ready -> 7\nf()"),
+        (vec!["7".into()], "31\n".into())
+    );
+    let dormant =
+        "our f() = case (:ready):\n    :foreign item -> {say 99; 2}\n    :ready () -> 7\nf()";
+    let (code, types) = prelude.inspect_script(dormant.into()).unwrap();
+    assert_eq!(types, [("f".into(), Some("() -> [out] int".into()))]);
+    let mut out = Vec::new();
+    assert_eq!(code.run(&mut out, 100).unwrap(), ["7"]);
+    assert!(out.is_empty());
+    assert_eq!(
+        compile(&dormant.replace("say 99; 2", "my bad: int = true; bad"))
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+    assert_eq!(
+        run("my f()=case (:ready 3):\n    :ready x -> x\n    :ready () -> 7\nf()").0,
+        ["3"]
+    );
+    for src in [
+        "say: case (:ready 3):\n    :ready -> 7",
+        "say: case (:ready 3):\n    :ready () -> 7",
+        "say: case nil:\n    nil x -> 7",
+        "say: case (:ready):\n    :ready () if true -> 7",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn grouped_tag_patterns_keep_their_payload_and_arm_order() {
+    let src = "our f() = case (:ready):\n    (:other) if {say 99; true} -> 0\n    ((:ready x)) if {say x; false} -> 1\n    (:ready ()) -> 42\nf()";
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(types, [("f".into(), Some("() -> [out] int".into()))]);
+    let mut out = Vec::new();
+    assert_eq!(code.run(&mut out, 100).unwrap(), ["42"]);
+    assert_eq!(out, b"()\n");
+    assert_eq!(run("case (:some 7): ((:some x)) -> x, _ -> 0").0, ["7"]);
+    assert!(compile("case (:ready): (:ready,) -> 42, _ -> 0").is_err());
+    assert_eq!(
+        compile(&src.replace("say 99; true", "my bad: int = true; true"))
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn a_dormant_tag_keeps_its_unit_payload_across_arms() {
+    let prelude = Prelude::standard().unwrap();
+    for tag in [":other", ":other ()"] {
+        let observe = format!("{tag} if false -> 0");
+        let use_payload = ":other x -> x+1";
+        for arms in [
+            format!("{observe}\n    {use_payload}"),
+            format!("{use_payload}\n    {observe}"),
+        ] {
+            let src = format!("our f() = case (:ready):\n    {arms}\n    :ready -> 7\nf()");
+            // §6.3 keeps even a literal-only Add obligation until a concrete
+            // use. Its lower bound must include the other tag's Unit payload.
+            let unused = src.replace("\nf()", "\nsay 7");
+            let (_, types) = prelude.inspect_script(unused.clone().into()).unwrap();
+            assert_eq!(
+                types,
+                [(
+                    "f".into(),
+                    Some("() -> ('a | (int | ())) where ('a | (int | ())): Add".into())
+                )],
+                "{unused}"
+            );
+            // Calling the function needs that missing dictionary. A direct
+            // type annotation is incompatible even in an uncalled declaration.
+            for program in [
+                src.clone(),
+                src.replace("x+1", "{my y: int = x; y}"),
+                unused.replace("x+1", "{my y: int = x; y}"),
+            ] {
+                assert_eq!(
+                    compile(&program).err().expect(&program).cause,
+                    Cause::InconsistentTypes,
+                    "{program}"
+                );
+            }
+            for valid in [
+                src.replace("x+1", "{say x; 2}"),
+                src.replace(":other x ->", ":unrelated x ->"),
+            ] {
+                let (code, types) = prelude.inspect_script(valid.clone().into()).unwrap();
+                let expected = if valid.contains("say x") {
+                    "() -> [out] int"
+                } else {
+                    "() -> int"
+                };
+                assert_eq!(types, [("f".into(), Some(expected.into()))], "{valid}");
+                let mut out = Vec::new();
+                assert_eq!(code.run(&mut out, 100).unwrap(), ["7"]);
+                assert!(out.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
 fn pipe_passes_the_left_computation_to_the_last_argument() {
     assert_eq!(run("my inc x = x+1\n41 | inc").0, ["42"]);
     assert_eq!(run("my add x y = x+y\n1+1 | add 20 | add 20").0, ["42"]);
@@ -898,5 +1031,41 @@ fn repeated_arm_reference_keeps_its_identity_and_branch_effects() {
     assert_eq!(
         run(src),
         (vec!["(7, 7, 7)".into()], "1\n10\n2\n10\n3\n10\n".into())
+    );
+}
+
+#[test]
+fn labeled_sub_consumes_only_the_first_receiver_parameter() {
+    let fixture = include_str!("fixtures/curried-sub-receiver.yu");
+    let prelude = Prelude::standard().unwrap();
+    for receiver in [
+        r"sub \'done (x:int) (y:int) ->",
+        r"sub 'done: \(x:int) (y:int) ->",
+        r"sub::sub \'done (x:int) (y:int) ->",
+    ] {
+        let source = fixture.replace(r"sub \'done (x:int) (y:int) ->", receiver);
+        let (script, types) = prelude.inspect_script(source.into()).unwrap();
+        assert!(types.contains(&("make".into(), Some("() -> int -> int -> [out] int".into()))));
+        let mut stdout = Vec::new();
+        script.run(&mut stdout, 500).unwrap();
+        assert_eq!(stdout, b"10\n20\n30\n19\n7\n19\n8\n");
+    }
+    let escaped = r"my f = sub \'old x -> 'old.return x
+say: sub 'old: f 42";
+    assert!(matches!(
+        compile(escaped).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+    assert_eq!(
+        run(r"my f = sub \x 'later -> {say 81; x}
+say 1")
+        .1,
+        "1\n"
+    );
+    assert_eq!(
+        run(r"my f = sub \'d x x -> x
+say: f 1 42")
+        .1,
+        "42\n"
     );
 }

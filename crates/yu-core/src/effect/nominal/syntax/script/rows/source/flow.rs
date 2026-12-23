@@ -68,12 +68,26 @@ impl Source<'_, '_> {
         let args: Vec<_> = parts.collect();
         args.first()?;
         let (label, body, used) = labels::receiver(&args).ok()?;
-        if label.is_some() {
-            return None;
+        if let Some(label) = label {
+            // A residual lambda is a value, so its latent row is not part
+            // of the handled computation. The same applies when the source
+            // spells that residual lambda explicitly.
+            let (lambda, supplied) = match &body {
+                labels::Receiver::Curried(n) => (n.clone(), 1),
+                labels::Receiver::Body(n) => {
+                    let call = bindings::values::Application::read(n)?;
+                    if call.head.kind() != K::LambdaExpression || !call.arguments.is_empty() {
+                        return None;
+                    }
+                    (call.head, 0)
+                }
+            };
+            let value = self.lambda_from(&lambda, supplied, Some(&label))?;
+            return self.arguments(value, args.into_iter().skip(used), now);
         }
         let result = self.g.port();
         let action = self.g.row();
-        let (normal, exit) = self.completed_expression(&body, action)?;
+        let (normal, exit) = self.completed_expression(body.site(), action)?;
         if exit != Some(key) {
             self.g.flow(normal, result);
         }

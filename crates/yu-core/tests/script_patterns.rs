@@ -1039,3 +1039,52 @@ fn tuple_or_joins_heterogeneous_binders_before_a_guard_or_body() {
 0";
     assert_eq!(compile(dead).err().unwrap().cause, Cause::InconsistentTypes);
 }
+
+#[test]
+fn structural_tag_payloads_have_one_binding_per_name_on_each_path() {
+    for source in [
+        "case (:pt (1,2)): :pt (x,x) -> x",
+        "case (:pt (1,(2,3))): :pt (x,(y,x)) -> x",
+        "case (:pt (1,(2,3,4))): :pt (x,(x,y,y)) -> x",
+        "case (:pt {a:1,b:2}): :pt {a:x,b:x} -> x",
+        "case (:pt (1,2)): _ -> 0, :pt (x,x) -> x",
+        "case (:other 9): :outer (:pt (x,x)) -> x, :other y -> y",
+        "case (:other 9): :pt (x,x) if false -> x, :other y -> y",
+        "our unused() = case (:pt (1,2)): :pt (x,x) -> x\n3",
+    ] {
+        let error = compile(source).err().expect(source);
+        assert_eq!(error.cause, Cause::Duplicate("x".into()), "{source}");
+        let second = source.match_indices('x').nth(1).unwrap().0;
+        assert_eq!(error.range, second..second + 1, "{source}");
+    }
+    let alias = "case (:pt (1,2)): :pt ((x,y) as x) -> x";
+    let error = compile(alias).err().unwrap();
+    assert_eq!(error.cause, Cause::Duplicate("x".into()));
+    assert_eq!(alias[error.range].trim(), "as x");
+
+    let mismatch = "case (:other 9): :pt ((x,_) | (_,y)) -> 1, :other y -> y";
+    assert_eq!(
+        compile(mismatch).err().unwrap().cause,
+        Cause::AlternativeBindings
+    );
+    assert_eq!(run(&mismatch.replace("(_,y)", "(_,x)")).0, ["9"]);
+    assert_eq!(
+        run("case (:other 9): :pt (true,true) -> 1, :other y -> y").0,
+        ["9"]
+    );
+    assert_eq!(
+        run("my x=100\ncase (:pt (1,2)): :pt (x,y) if {say x; false} -> x, :pt (x,y) -> y\nx"),
+        (vec!["2".into(), "100".into()], "1\n".into())
+    );
+}
+
+#[test]
+fn a_labeled_structural_case_stays_with_its_existing_checker() {
+    // A declaration can enter alias prechecking before the live case. The
+    // new ordinary structural-payload pass must not intercept a labeled one.
+    let source = "our keep() = case 'go (:pt (1,2)): :pt (a,a) as row -> a\nkeep()";
+    assert!(matches!(
+        compile(source).err().unwrap().cause,
+        Cause::Unsupported(_)
+    ));
+}

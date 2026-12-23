@@ -1,0 +1,11 @@
+our identity() = case 'same (): item -> item
+our result() = {
+    my item = 41
+    my $n=0
+    my answer = case 'retry (): item -> catch ({&n = $n+1; say item; $n == 2}):
+        false -> 'retry.again ()
+        true -> 42
+    (answer, item)
+}
+identity()
+result()

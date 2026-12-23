@@ -23,6 +23,24 @@ struct ConsoleScope {
 }
 
 impl Modules {
+    // Imported bodies retain their defining type environment. In
+    // particular a caller's enum glob cannot capture a library pattern.
+    pub(super) fn types_at<'a>(
+        &'a self,
+        site: &Node,
+        local: &'a super::super::declarations::Scope,
+        prelude: &'a super::super::declarations::Scope,
+    ) -> &'a super::super::declarations::Scope {
+        if !self.loaded.is_empty()
+            && let Some(root) = site.ancestors().last()
+            && let Some((path, _)) = self.loaded.iter().find(|(_, n)| **n == root)
+        {
+            self.enum_scopes.get(path).unwrap_or(prelude)
+        } else {
+            local
+        }
+    }
+
     // The standard prefix only exports console and control names.
     // Imports, private declarations and host modules belong to one image.
     pub(super) fn standard_exports(&self) -> Self {
@@ -274,20 +292,8 @@ impl Driver<'_> {
             .collect()
     }
 
-    // Imported bodies retain their defining type environment. In
-    // particular a caller's enum glob cannot capture a library pattern.
     pub(super) fn types_at(&self, site: &Node) -> &super::super::declarations::Scope {
-        if !self.bundled.loaded.is_empty()
-            && let Some(root) = site.ancestors().last()
-            && let Some((path, _)) = self.bundled.loaded.iter().find(|(_, n)| **n == root)
-        {
-            self.bundled
-                .enum_scopes
-                .get(path)
-                .unwrap_or(&self.lib.exports)
-        } else {
-            &self.types
-        }
+        self.bundled.types_at(site, &self.types, &self.lib.exports)
     }
 
     pub(super) fn load_library(&mut self, path: &str) -> Check<()> {

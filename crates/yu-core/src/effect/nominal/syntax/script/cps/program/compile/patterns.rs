@@ -19,12 +19,24 @@ impl Compiler<'_> {
     pub(super) fn case(&mut self, n: &Node, d: usize) -> Check<Src> {
         use crate::effect::nominal::syntax::{branch::decision::Case, script::labels};
         let case = Case::read(n)?;
-        if let Some((name, body)) = labels::unit_arm(&case) {
+        if case.label.is_some()
+            && let Some(arm) = labels::unit_arm(
+                &case,
+                self.bundled
+                    .types_at(n, &self.facts.types, &self.lib.exports),
+                &self.lib.exports,
+            )
+        {
+            let old = self.bound.len();
+            if let Some(name) = arm.binding {
+                self.bind(&name, Src::Unit);
+            }
             self.retries
-                .push((name, self.scopes.len(), self.p.code.len()));
-            let value = self.expr(&body, d + 1)?;
+                .push((arm.label, self.scopes.len(), self.p.code.len()));
+            let value = self.expr(&arm.body, d + 1);
             self.retries.pop();
-            return Ok(value);
+            self.close(old);
+            return value;
         }
         let dst = self.top;
         let x = self.expr(&case.subject, d)?;

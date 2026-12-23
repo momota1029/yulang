@@ -1,0 +1,8 @@
+my x = 99
+my unused = sub \'done x -> {say 81; x}
+our make() = sub \'done (x:int) (y:int) -> {say 19; x + y}
+my f = make()
+my next = f {say 10; 3}
+say 20
+say: next {say 30; 4}
+say: next 5

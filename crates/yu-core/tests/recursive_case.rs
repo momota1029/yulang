@@ -29,6 +29,45 @@ fn integer(src: &str, n: i32) {
 }
 
 #[test]
+fn named_labeled_unit_arm_binds_unit_only_in_its_body() {
+    let src = include_str!("fixtures/labeled-unit-binding.yu");
+    let (script, types) = lib().inspect_script(src.into()).unwrap();
+    assert_eq!(types[0], ("identity".into(), Some("() -> ()".into())));
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 100).unwrap(), ["()", "(42, 41)"]);
+    assert_eq!(out, b"()\n()\n");
+    for source in [
+        "case 'c (): item -> {my value:int=item; value}",
+        "case 'c (): item if false -> item",
+        "case 'c (): true -> 7",
+        "case 'c (): nil -> 7",
+        "enum color = red | blue\nuse color::*\ncase 'c (): red -> 7",
+    ] {
+        assert!(lib().compile_script(source.into()).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn labeled_unit_case_keeps_captures_on_restart() {
+    let literal = include_str!("fixtures/labeled-unit-case.yu");
+    for source in [literal.to_owned(), literal.replace("(): () ->", "(): _ ->")] {
+        let (script, types) = lib().inspect_script(source.into()).unwrap();
+        assert_eq!(types, [("result".into(), Some("() -> [out] int".into()))]);
+        let mut out = Vec::new();
+        assert_eq!(script.run(&mut out, 100).unwrap(), ["42"]);
+        assert_eq!(out, b"1\n2\n");
+    }
+    for source in [
+        "case 'c (): () if false -> 9",
+        "case 'c (): ((),) -> 9",
+        "case 'c 7: () -> 9",
+        "case 'c (): () -> 'c.again 7",
+    ] {
+        assert!(lib().compile_script(source.into()).is_err(), "{source}");
+    }
+}
+
+#[test]
 fn named_collection_is_callable_in_tail_and_non_tail_positions() {
     let src =
         "my result = case 'count 3:\n    0 -> \"done\"\n    n -> 'count.again (n - 1)\nsay result";

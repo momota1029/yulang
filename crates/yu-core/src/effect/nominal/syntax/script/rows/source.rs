@@ -1355,6 +1355,90 @@ impl<'a, 'lib> Source<'a, 'lib> {
         Some(id)
     }
 
+    fn lambda_from(&mut self, n: &Node, supplied: usize, label: Option<&str>) -> Option<Id> {
+        if let Err(e) = lambda::validate_from(n, supplied) {
+            self.schedule.invalid = Some(self.d.locate(n, e));
+            return None;
+        }
+        let body = n.last_child()?;
+        let track = self.in_arm && self.g.begin_lambda();
+        let mut env = self.params.clone();
+        // This graph has no value port for an addressed delimiter. Hide any
+        // outer namesake; explicit reads must use the identity-aware checker.
+        if let Some(label) = label {
+            env.remove(label);
+        }
+        let mut params = Vec::new();
+        let mut defaults = Vec::new();
+        let mut variables = HashMap::new();
+        for param in lambda::parameters(n).skip(supplied) {
+            let stage = self.g.row();
+            let input = match param {
+                lambda::Parameter::Name(t) => {
+                    if let Some(name) = t.text().strip_prefix('&') {
+                        let input = self.g.reference_parameter();
+                        env.insert(format!("${name}"), input);
+                        input
+                    } else {
+                        let input = self.g.port();
+                        if t.text() != "_" {
+                            env.insert(t.text().to_owned(), input);
+                        }
+                        input
+                    }
+                }
+                lambda::Parameter::Pattern(pat) => {
+                    match bind_parameter(
+                        self.d,
+                        self.g,
+                        &mut env,
+                        &mut defaults,
+                        &Param::read(pat),
+                        stage,
+                        (true, &mut variables, || false),
+                    )? {
+                        Ok(id) => id,
+                        Err(e) => {
+                            self.schedule.invalid = Some(self.d.locate(n, e));
+                            return None;
+                        }
+                    }
+                }
+            };
+            params.push((input, stage));
+        }
+        // Defaults run at their own arrow. The body starts only
+        // after the final argument has been supplied.
+        let latent = params.last()?.1;
+        let first_default = self.g.binding_defaults.len();
+        let mut closure = self.scoped(&env);
+        closure.defaults(&defaults)?;
+        let mut output = closure.expr(&body, latent)?;
+        if let Some(defaults) = self
+            .g
+            .binding_defaults
+            .get_mut(first_default..)
+            .filter(|defaults| !defaults.is_empty())
+        {
+            let scope = Rc::new(defaults::LambdaBinding {
+                inputs: params.iter().map(|&(input, _)| input).collect(),
+                origin: n.clone(),
+            });
+            for site in defaults {
+                site.lambda_inputs.push(scope.clone());
+            }
+        }
+        self.g.column_lambda(n, supplied, &params, output, env);
+        for (input, row) in params.into_iter().rev() {
+            output = self.g.arrow(input, output, row);
+            self.g.lambda_parameter(output);
+        }
+        if track {
+            self.g.end_lambda(output, n);
+        }
+        Some(output)
+    }
+
     fn expression(&mut self, n: &Node, now: Id) -> Option<Id> {
         match n.kind() {
             K::InlineMathExpression | K::BlockMathExpression => self.formula(n, now),
@@ -1393,84 +1477,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 self.note_strict_exit(id, n, exit);
                 Some(id)
             }
-            K::LambdaExpression => {
-                if let Err(e) = lambda::validate(n) {
-                    self.schedule.invalid = Some(self.d.locate(n, e));
-                    return None;
-                }
-                let body = n.last_child()?;
-                let track = self.in_arm && self.g.begin_lambda();
-                let mut env = self.params.clone();
-                let mut params = Vec::new();
-                let mut defaults = Vec::new();
-                let mut variables = HashMap::new();
-                for param in lambda::parameters(n) {
-                    let stage = self.g.row();
-                    let input = match param {
-                        lambda::Parameter::Name(t) => {
-                            if let Some(name) = t.text().strip_prefix('&') {
-                                let input = self.g.reference_parameter();
-                                env.insert(format!("${name}"), input);
-                                input
-                            } else {
-                                let input = self.g.port();
-                                if t.text() != "_" {
-                                    env.insert(t.text().to_owned(), input);
-                                }
-                                input
-                            }
-                        }
-                        lambda::Parameter::Pattern(pat) => {
-                            match bind_parameter(
-                                self.d,
-                                self.g,
-                                &mut env,
-                                &mut defaults,
-                                &Param::read(pat),
-                                stage,
-                                (true, &mut variables, || false),
-                            )? {
-                                Ok(id) => id,
-                                Err(e) => {
-                                    self.schedule.invalid = Some(self.d.locate(n, e));
-                                    return None;
-                                }
-                            }
-                        }
-                    };
-                    params.push((input, stage));
-                }
-                // Defaults run at their own arrow. The body starts only
-                // after the final argument has been supplied.
-                let latent = params.last()?.1;
-                let first_default = self.g.binding_defaults.len();
-                let mut closure = self.scoped(&env);
-                closure.defaults(&defaults)?;
-                let mut output = closure.expr(&body, latent)?;
-                if let Some(defaults) = self
-                    .g
-                    .binding_defaults
-                    .get_mut(first_default..)
-                    .filter(|defaults| !defaults.is_empty())
-                {
-                    let scope = Rc::new(defaults::LambdaBinding {
-                        inputs: params.iter().map(|&(input, _)| input).collect(),
-                        origin: n.clone(),
-                    });
-                    for site in defaults {
-                        site.lambda_inputs.push(scope.clone());
-                    }
-                }
-                self.g.column_lambda(n, &params, output, env);
-                for (input, row) in params.into_iter().rev() {
-                    output = self.g.arrow(input, output, row);
-                    self.g.lambda_parameter(output);
-                }
-                if track {
-                    self.g.end_lambda(output, n);
-                }
-                Some(output)
-            }
+            K::LambdaExpression => self.lambda_from(n, 0, None),
             K::MlArgument => self.expr(&single(n).ok()?, now),
             K::YmListMarker => self.g.constant(&super::super::render::list_info(n)?),
             K::IntegerLiteral => Some(self.g.literal(Bound::scalar(Base::Int))),

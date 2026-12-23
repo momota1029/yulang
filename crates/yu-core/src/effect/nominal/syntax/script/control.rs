@@ -161,10 +161,33 @@ impl Driver<'_> {
     pub(super) fn case(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         use super::super::branch::decision::{Case, Dispatch, Import};
         let case = Case::read(n)?;
-        if let Some((name, body)) = labels::unit_arm(&case) {
+        if case.label.is_none() {
+            for pat in case
+                .block
+                .children()
+                .filter(|a| a.kind() == K::CaseArm)
+                .filter_map(|a| a.first_child())
+            {
+                if pat.descendants().any(|n| {
+                    n.kind() == K::SymbolPattern
+                        && patterns::choice_pattern_of(&n).as_ref() == Some(&pat)
+                }) {
+                    self.check_ordinary_choice(&pat)?;
+                }
+            }
+        }
+        if case.label.is_some()
+            && let Some(arm) = labels::unit_arm(&case, self.types_at(n), &self.lib.exports)
+        {
             let mut local = env.clone();
-            local.insert(name, Data::Label(labels::Label::Retry(self.steps.len())));
-            return self.scoped_expr(local, &body);
+            local.insert(
+                arm.label,
+                Data::Label(labels::Label::Retry(self.steps.len())),
+            );
+            if let Some(name) = arm.binding {
+                local.insert(name, Data::unit());
+            }
+            return self.scoped_expr(local, &arm.body);
         }
         let subject = self.expr(env, &case.subject)?;
         if case.label.is_none() && lists::pattern::uses_list(&case.block) {
@@ -327,9 +350,13 @@ impl Driver<'_> {
         let Tag::Symbol(label) = label else {
             return self.nominal_case(env, label, payload, arms, site);
         };
+        // A structural tag without a payload denotes a tagged Unit. Keep
+        // the constructor representation intact until this elimination site.
+        let payload = payload.unwrap_or_else(|| Rc::new(Data::unit()));
         let mut guarded = Vec::new();
         for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
             let (pat, guard, body) = case_arm(&arm)?;
+            let pat = super::super::branch::decision::pattern::ungroup(&pat);
             let mut fields = pat.children();
             let tag = fields.next().ok_or_else(|| unsupported(&pat))?;
             let arg = if tag.kind() == K::IdentifierPattern && identifier(&tag)? == "_" {
@@ -341,9 +368,17 @@ impl Driver<'_> {
             } else {
                 let arg = fields
                     .next()
-                    .map(|field| one(&field, K::Pattern))
+                    .map(|field| {
+                        if !matches!(
+                            field.kind(),
+                            K::PatternMlApplicationTail | K::PatternCallTail
+                        ) {
+                            return Err(unsupported(&field));
+                        }
+                        one(&field, K::Pattern)
+                    })
                     .transpose()?;
-                if payload.is_some() != arg.is_some() {
+                if arg.is_none() && !matches!(&*payload, Data::Tuple(items) if items.is_empty()) {
                     return Err(error(&pat, Cause::Arity));
                 }
                 arg
@@ -354,7 +389,7 @@ impl Driver<'_> {
             if let Some(test) = guard {
                 guarded.push((arg, test, body));
             } else {
-                return self.tag_arms(env, payload, guarded, (arg, body), site);
+                return self.tag_arms(env, Some(payload), guarded, (arg, body), site);
             }
         }
         if guarded.is_empty() {

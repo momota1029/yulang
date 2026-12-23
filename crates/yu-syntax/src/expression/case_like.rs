@@ -160,6 +160,10 @@ fn case_like_head_normalized(
         );
     }
     if item.payload_view().token_kind() == Some(TokenKind::SigilIdentifier)
+        && item
+            .payload_view()
+            .spelling()
+            .is_some_and(|s| s.starts_with('\''))
         && !crate::lexical::stops::lambda_recovery_boundary(
             scrutinee_stops,
             baseline,

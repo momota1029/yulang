@@ -1,0 +1,11 @@
+act ask:
+    our get: () -> int
+my $r = 42
+say: case $r: n -> n
+say: catch $r: n -> n
+say: case &r.get(): n -> n
+say: catch &r.get(): n -> n
+my $read = ask::get
+say: catch $read():
+    ask::get(), k -> {say 1; k 7}
+    v -> v

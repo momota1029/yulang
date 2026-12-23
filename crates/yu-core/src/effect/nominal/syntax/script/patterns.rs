@@ -3,7 +3,7 @@
 use super::*;
 
 use super::super::branch::decision::pattern::{
-    Atom, Pattern, alternatives, case_annotation, ungroup,
+    Atom, Pattern, alternatives, binding_alternatives, case_annotation, ungroup,
 };
 use lists::pattern::{Coverage, Plan};
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,23 +51,43 @@ impl Match {
 #[derive(Default)]
 struct ChoiceNames {
     names: BTreeSet<String>,
+    // Retain the individual binder location when a tagged payload is
+    // assembled from nested products. Ordinary patterns keep their existing spans.
+    sites: BTreeMap<String, Node>,
     issue: Option<Diagnostic>,
 }
 
 impl ChoiceNames {
-    fn bind(&mut self, name: String, site: &Node) {
-        if name != "_" && !name.is_empty() && !self.names.insert(name.clone()) {
-            self.issue
-                .get_or_insert_with(|| error(site, Cause::Duplicate(name)));
+    fn bind(&mut self, name: String, site: &Node, precise: bool) {
+        if name == "_" || name.is_empty() {
+            return;
+        }
+        if self.names.insert(name.clone()) {
+            if precise {
+                self.sites.insert(name, site.clone());
+            }
+        } else {
+            self.note(error(site, Cause::Duplicate(name)), precise);
+        }
+    }
+
+    fn note(&mut self, issue: Diagnostic, precise: bool) {
+        if self
+            .issue
+            .as_ref()
+            .is_none_or(|old| precise && issue.range.start < old.range.start)
+        {
+            self.issue = Some(issue);
         }
     }
 
     fn include(&mut self, other: Self, site: &Node) {
-        if self.issue.is_none() {
-            self.issue = other.issue;
+        if let Some(issue) = other.issue {
+            self.note(issue, !other.sites.is_empty());
         }
         for name in other.names {
-            self.bind(name, site);
+            let exact = other.sites.get(&name);
+            self.bind(name, exact.unwrap_or(site), exact.is_some());
         }
     }
 }
@@ -98,6 +118,41 @@ impl RecordField {
     }
 }
 
+// Return the enclosing ordinary arm only along pattern edges. Source text in
+// defaults, guards, lambda bodies or DSL fields is not part of this pattern.
+pub(super) fn choice_pattern_of(site: &Node) -> Option<Node> {
+    let tagged = site.kind() == K::SymbolPattern;
+    let mut pattern = None;
+    for node in site.ancestors().skip(1).take(128) {
+        match node.kind() {
+            K::Pattern => pattern = Some(node),
+            K::PatternAlternationTail
+            | K::ParenthesizedPattern
+            | K::RecordPattern
+            | K::RecordPatternField
+            | K::ListPattern
+            | K::ListPatternSpreadItem => (),
+            K::PatternMlApplicationTail | K::PatternCallTail
+                if tagged
+                    && node
+                        .parent()
+                        .and_then(|p| p.first_child())
+                        .is_some_and(|h| h.kind() == K::SymbolPattern) =>
+            {
+                ()
+            }
+            K::CaseArm => {
+                if tagged && node.parent()?.parent()?.first_child()?.kind() == K::CaseLabel {
+                    return None;
+                }
+                return pattern.filter(|p| node.first_child().as_ref() == Some(p));
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
 const CHOICE_CHECK_DEPTH: usize = 128;
 
 impl Driver<'_> {
@@ -110,7 +165,7 @@ impl Driver<'_> {
             };
             return self.check_list_choices(pat, &plans);
         } else {
-            self.ordinary_choice_names(pat, CHOICE_CHECK_DEPTH)
+            self.ordinary_choice_names(pat, CHOICE_CHECK_DEPTH, false)
         };
         names.and_then(|names| names.issue).map_or(Ok(()), Err)
     }
@@ -122,12 +177,12 @@ impl Driver<'_> {
         let mut names = ChoiceNames::default();
         for (_, part) in &plan.parts {
             names.include(
-                self.ordinary_choice_names(part, CHOICE_CHECK_DEPTH - 1)?,
+                self.ordinary_choice_names(part, CHOICE_CHECK_DEPTH - 1, false)?,
                 part,
             );
         }
         for (alias, site) in &plan.aliases {
-            names.bind(alias.clone(), site);
+            names.bind(alias.clone(), site, false);
         }
         Some(names)
     }
@@ -153,14 +208,36 @@ impl Driver<'_> {
     // particular this path does not guess bindings for constructors,
     // parser captures or spread patterns. The expression supplying a record
     // default is not part of the containing arm’s binder interface.
-    fn ordinary_choice_names(&self, pat: &Node, depth: usize) -> Option<ChoiceNames> {
+    fn ordinary_choice_names(&self, pat: &Node, depth: usize, in_tag: bool) -> Option<ChoiceNames> {
         let at_arm_root = depth == CHOICE_CHECK_DEPTH;
         let depth = depth.checked_sub(1)?;
         let mut first: Option<ChoiceNames> = None;
-        for (head, aliases) in alternatives(pat).ok()? {
-            let mut current = self.ordinary_head_names(&head, depth)?;
-            for alias in aliases {
-                current.bind(alias, &head);
+        for (head, payload, aliases) in binding_alternatives(pat).ok()? {
+            let mut current = if head.kind() == K::SymbolPattern {
+                // An alias/or tail in a labeled case may have reached this
+                // checker through declaration prechecking. Do not opt it in.
+                choice_pattern_of(&head)?;
+                // A tag introduces no name. The binding paths are precisely
+                // its payload's paths; an omitted Unit binds nothing.
+                match payload {
+                    Some(child) => self.ordinary_choice_names(&child, depth, true)?,
+                    None => ChoiceNames::default(),
+                }
+            } else {
+                self.ordinary_head_names(&head, depth, in_tag)?
+            };
+            // Grouping can expose inner aliases after outer ones.
+            let mut aliases = aliases;
+            let tagged_alias = in_tag || head.kind() == K::SymbolPattern;
+            if tagged_alias {
+                aliases.sort_by_key(|(_, site)| site.text_range().start());
+            }
+            for (alias, site) in aliases {
+                current.bind(
+                    alias,
+                    if tagged_alias { &site } else { &head },
+                    tagged_alias,
+                );
             }
             if let Some(first) = &mut first {
                 if first.issue.is_none() {
@@ -184,24 +261,29 @@ impl Driver<'_> {
         first
     }
 
-    fn ordinary_head_names(&self, head: &Node, depth: usize) -> Option<ChoiceNames> {
+    fn ordinary_head_names(&self, head: &Node, depth: usize, in_tag: bool) -> Option<ChoiceNames> {
         let mut names = ChoiceNames::default();
         match head.kind() {
+            K::StringLiteral
+                if in_tag && !head.children().any(|n| n.kind() == K::StringInterpolation) =>
+            {
+                ()
+            }
             K::ParenthesizedPattern => {
                 for part in head.children() {
                     if part.kind() != K::Pattern {
                         return None;
                     }
-                    names.include(self.ordinary_choice_names(&part, depth)?, &part);
+                    names.include(self.ordinary_choice_names(&part, depth, in_tag)?, &part);
                 }
             }
             K::RecordPattern => {
                 for field in head.children() {
                     let field_parts = RecordField::read(&field).ok()?;
                     if let Some(part) = field_parts.pattern {
-                        names.include(self.ordinary_choice_names(&part, depth)?, &part);
+                        names.include(self.ordinary_choice_names(&part, depth, in_tag)?, &part);
                     } else {
-                        names.bind(field_parts.name, &field);
+                        names.bind(field_parts.name, &field, in_tag);
                     }
                 }
             }
@@ -211,7 +293,7 @@ impl Driver<'_> {
                 let atom = Atom::read(self.types_at(head), head).ok()?;
                 match (atom, Atom::read(&self.lib.exports, head).ok()?) {
                     (Atom::Bind(name), Atom::Bind(other)) if name == other => {
-                        names.bind(name, head)
+                        names.bind(name, head, in_tag)
                     }
                     (Atom::Bit(_), Atom::Bit(_)) | (Atom::Int { .. }, Atom::Int { .. }) => (),
                     _ => return None,

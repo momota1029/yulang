@@ -1,7 +1,7 @@
 //! §5.1–5.2. A send must supply the declared fields. The handler
 //! sees exactly those fields, in the declaration's order, even if no
 //! request reaches it. See Fresh.Effect.Packet and ScriptRows.Clauses.
-use super::super::super::super::branch::decision::pattern::{Pattern, alternatives};
+use super::super::super::super::branch::decision::pattern::{Pattern, alternatives, ungroup};
 use super::super::super::patterns::{Missing, Optional};
 use super::*;
 
@@ -22,6 +22,7 @@ pub(super) struct Frame {
     mode: Mode,
     packet_may_miss: bool,
     pub impossible: bool,
+    pub check_missed_record: bool,
     pub optional: Optional,
     pub open: Vec<(Id, Field, u32)>,
 }
@@ -36,6 +37,7 @@ impl Frame {
             mode,
             packet_may_miss: false,
             impossible: false,
+            check_missed_record: false,
             optional: Vec::new(),
             open: Vec::new(),
         }
@@ -158,6 +160,9 @@ impl Source<'_, '_> {
     // Only immediate value arms of an ordinary case opt in, not
     // constructor fields inside another pattern or operation packets.
     pub(super) fn case_part(&mut self, pat: &Node, id: Id, frame: &mut Frame) -> Option<bool> {
+        frame.check_missed_record = self.g.closed_product(id)
+            && !self.g.opened_products.contains_key(&id)
+            && one(&ungroup(pat), K::RecordPattern).is_ok();
         self.part_with_case_annotation(pat, id, id, frame, true)
     }
 
@@ -522,9 +527,19 @@ impl Source<'_, '_> {
                             || !self.g.products[&input].contains_key(&key)))
             };
             if known && present.is_none() && fallback.is_none() {
-                frame.impossible = true;
-                return Some(false);
+                if !frame.check_missed_record {
+                    frame.impossible = true;
+                    return Some(false);
+                }
+                if !frame.impossible {
+                    // The rest of this pattern cannot run. Keep its bindings
+                    // for guard/body typing, but not its default effects.
+                    frame.now = self.g.row();
+                    frame.impossible = true;
+                }
             }
+            // No input field or runtime value is synthesized on a miss.
+            // The fresh type port is constrained only by this arm's uses.
             let item = present.unwrap_or_else(|| self.g.port());
             if !known {
                 if fields.insert(key.clone(), item).is_some() {
@@ -618,7 +633,7 @@ impl Source<'_, '_> {
             } else {
                 self.bind_payload(frame, name, value, &field)?;
             }
-            if frame.impossible {
+            if frame.impossible && !frame.check_missed_record {
                 return Some(false);
             }
         }

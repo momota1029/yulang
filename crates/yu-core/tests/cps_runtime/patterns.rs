@@ -295,3 +295,22 @@ say: using twice 11"##,
         "6\n4\n22\n",
     );
 }
+
+#[test]
+fn structural_symbol_payload_projects_unit_with_either_spelling() {
+    check(
+        r#"my f x = case x:
+    :ready item -> item
+say (f (:ready),f (:ready ()))
+say: case (:ready): :ready () -> 7"#,
+        "((), ())\n7\n",
+    );
+}
+
+#[test]
+fn grouped_tag_arms_bind_the_same_payload() {
+    check(
+        "say: case (:some 7): ((:some x)) -> x, _ -> 0\nsay: case (:ready): (:other) if {say 99; true} -> 0, (:ready x) if {say x; false} -> 1, ((:ready ())) -> 42",
+        "7\n()\n42\n",
+    );
+}

@@ -489,7 +489,13 @@ impl Compiler<'_> {
         self.tails(dst, f, tails, d)
     }
 
-    fn tails(&mut self, dst: u32, mut f: Src, mut tails: &[Node], d: usize) -> Check<Src> {
+    pub(super) fn tails(
+        &mut self,
+        dst: u32,
+        mut f: Src,
+        mut tails: &[Node],
+        d: usize,
+    ) -> Check<Src> {
         while let Some((tail, rest)) = tails.split_first() {
             if tail.kind() == K::IndexTail {
                 let method = self.selected(dst, f, tail, &[], d)?;

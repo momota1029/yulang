@@ -379,9 +379,14 @@ impl Driver<'_> {
         env: &Env,
         mark: crate::effect::Mark,
         binder: Option<String>,
-        body: &Node,
+        body: &labels::Receiver,
     ) -> Check<Data> {
-        self.handle(env, mark, binder, body, true, |d, e| d.expr(e, body))
+        self.handle(env, mark, binder, body.site(), true, |d, e| match body {
+            labels::Receiver::Body(node) => d.expr(e, node),
+            labels::Receiver::Curried(node) => {
+                Ok(Data::Lambda(Rc::new(e.clone()), node.clone(), 1))
+            }
+        })
     }
 
     pub(super) fn handle(
@@ -441,6 +446,15 @@ impl Driver<'_> {
             #[cfg(test)]
             strict_exit_replay::observe_cut(self, entry, label, &_safe);
             return Ok(self.finish_label(label));
+        }
+        if check_completion
+            && self.labels[label].exits.is_empty()
+            && matches!(value, Data::Lambda(..))
+        {
+            // With a single fallthrough there are no incoming values to join.
+            // Keep the closure and invalidate its captured delimiter identity.
+            self.labels[label].closed = true;
+            return Ok(value);
         }
         self.close(label, value, site)
     }

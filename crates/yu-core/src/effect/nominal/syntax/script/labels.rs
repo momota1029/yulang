@@ -10,21 +10,50 @@ pub(super) enum Label {
     Retry(usize),
 }
 
-// §3c.5. A labelled case with constant unit input and a single wildcard
-// arm has no arguments to move on a tail call. Keep the arm in the caller
-// so external effects and lexical captures survive a restart.
-pub(super) fn unit_arm(case: &super::super::branch::decision::Case) -> Option<(String, Node)> {
-    let name = name(case.label.as_ref()?)?;
+// A single irrefutable Unit arm stays in its caller so that a restart
+// retains captures. An identifier binds only after ordinary name resolution.
+pub(super) struct UnitArm {
+    pub label: String,
+    pub binding: Option<String>,
+    pub body: Node,
+}
+
+pub(super) fn unit_arm(
+    case: &super::super::branch::decision::Case,
+    types: &super::super::declarations::Scope,
+    exports: &super::super::declarations::Scope,
+) -> Option<UnitArm> {
+    use super::super::branch::decision::pattern::Atom;
+    let label = name(case.label.as_ref()?)?;
     let unit = one(&case.subject, K::ParenthesizedExpression).ok()?;
-    if unit.first_child().is_some() {
-        return None;
-    }
+    super::super::acts::empty_call(&unit).ok()?;
     let arm = one(&case.block, K::CaseArm).ok()?;
     let pat = arm.first_child()?;
     let body = pat.next_sibling()?;
-    (body.next_sibling().is_none()
-        && identifier(&one(&pat, K::IdentifierPattern).ok()?).ok()? == "_")
-        .then_some((name, body))
+    if body.next_sibling().is_some() {
+        return None;
+    }
+    let binding = if let Ok(head) = one(&pat, K::IdentifierPattern) {
+        if identifier(&head).ok()?.as_str() == "_" {
+            None
+        } else {
+            plain_identifier(&head)?;
+            match (Atom::read(types, &head), Atom::read(exports, &head)) {
+                (Ok(Atom::Bind(source)), Ok(Atom::Bind(runtime))) if source == runtime => {
+                    Some(source)
+                }
+                _ => return None,
+            }
+        }
+    } else {
+        super::super::acts::empty_call(&one(&pat, K::ParenthesizedPattern).ok()?).ok()?;
+        None
+    };
+    Some(UnitArm {
+        label,
+        binding,
+        body,
+    })
 }
 
 pub(super) fn retry(chain: &Node, nodes: &[Node]) -> Option<String> {
@@ -70,32 +99,47 @@ pub(super) struct Loop {
 
 pub(super) use super::super::label_name as name;
 
-pub(super) fn receiver(rest: &[Node]) -> Check<(Option<String>, Node, usize)> {
+/// The delimiter supplies only the leading label. A second arrow remains
+/// a value built in that lexical scope, not part of the handled computation.
+pub(super) enum Receiver {
+    Body(Node),
+    Curried(Node),
+}
+
+impl Receiver {
+    pub(super) fn site(&self) -> &Node {
+        match self {
+            Self::Body(n) | Self::Curried(n) => n,
+        }
+    }
+}
+
+pub(super) fn receiver(rest: &[Node]) -> Check<(Option<String>, Receiver, usize)> {
     let first = single(&rest[0])?;
     if let [_, tail, ..] = rest
         && tail.kind() == K::ColonApplicationTail
         && let Ok(id) = one(&first, K::IdentifierExpression)
         && let Some(l) = name(&id)
     {
-        return Ok((Some(l), single(tail)?, 2));
+        return Ok((Some(l), Receiver::Body(single(tail)?), 2));
     }
-    if let Ok(lambda) = one(&first, K::LambdaExpression)
-        && let Some(pat) = lambda.first_child().filter(|n| n.kind() == K::Pattern)
-    {
-        let pat = if let Ok(group) = one(&pat, K::ParenthesizedPattern) {
-            one(&group, K::Pattern)?
-        } else {
-            pat
-        };
-        if let Some(id) = name(&one(&pat, K::IdentifierPattern)?) {
-            let body = lambda
-                .last_child()
-                .filter(|n| n.kind() != K::Pattern)
-                .ok_or_else(|| unsupported(&lambda))?;
-            return Ok((Some(id), body, 1));
+    if let Ok(lambda) = one(&first, K::LambdaExpression) {
+        let mut params = lambda::parameters(&lambda);
+        if let Some(lambda::Parameter::Pattern(pat)) = params.next()
+            && let Some(pat) = bindings::parameter_pattern(pat)
+            && let Ok(id) = one(&pat, K::IdentifierPattern)
+            && let Some(label) = name(&id)
+        {
+            let body = if params.next().is_some() {
+                lambda::validate_from(&lambda, 1)?;
+                Receiver::Curried(lambda)
+            } else {
+                Receiver::Body(lambda.last_child().ok_or_else(|| unsupported(&lambda))?)
+            };
+            return Ok((Some(label), body, 1));
         }
     }
-    Ok((None, first, 1))
+    Ok((None, Receiver::Body(first), 1))
 }
 
 impl Driver<'_> {

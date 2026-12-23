@@ -92,31 +92,11 @@ impl Compiler<'_> {
         d: usize,
     ) -> Check<Src> {
         let dst = self.top;
-        let (binder, arg) = if name == "sub" && !tails.is_empty() {
-            let (name, body, used) = labels::receiver(tails)?;
-            if used != tails.len() {
+        if name == "sub" {
+            if tails.is_empty() {
                 return Err(unsupported(site));
             }
-            (name, Some(body))
-        } else {
-            (
-                None,
-                match tails {
-                    [] if name != "sub" => None,
-                    [t] if t.kind() == K::CallTail && acts::empty_call(t).is_ok() => None,
-                    [t] => {
-                        let args = expr::arguments(t)?;
-                        let [x] = args.as_slice() else {
-                            return Err(unsupported(t));
-                        };
-                        Some(x.clone())
-                    }
-                    _ => return Err(unsupported(site)),
-                },
-            )
-        };
-        if name == "sub" {
-            let arg = arg.ok_or_else(|| unsupported(site))?;
+            let (binder, arg, used) = labels::receiver(tails)?;
             let table = self.p.handlers.len();
             self.p.handlers.push(Handler::default());
             self.emit(Instr::Enter(table, dst));
@@ -124,7 +104,10 @@ impl Compiler<'_> {
             if let Some(name) = binder {
                 self.bind_label(&name);
             }
-            let result = self.expr(&arg, d)?;
+            let result = match arg {
+                labels::Receiver::Body(node) => self.expr(&node, d)?,
+                labels::Receiver::Curried(node) => self.lambda_from(&node, 1, d)?,
+            };
             self.close(old);
             self.emit(Instr::Leave(result));
             let pc = self.p.code.len();
@@ -140,8 +123,20 @@ impl Compiler<'_> {
                 }],
             };
             self.top = dst + 1;
-            return Ok(Src::Local(dst));
+            return self.tails(dst, Src::Local(dst), &tails[used..], d);
         }
+        let arg = match tails {
+            [] => None,
+            [t] if t.kind() == K::CallTail && acts::empty_call(t).is_ok() => None,
+            [t] => {
+                let args = expr::arguments(t)?;
+                let [x] = args.as_slice() else {
+                    return Err(unsupported(t));
+                };
+                Some(x.clone())
+            }
+            _ => return Err(unsupported(site)),
+        };
         let operation = self.control_key(match name {
             "return" => Control::Return,
             "last" => Control::Last,

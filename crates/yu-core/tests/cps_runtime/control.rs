@@ -3,6 +3,23 @@
 use super::*;
 
 #[test]
+fn non_label_sigils_start_case_and_catch_subjects() {
+    check(
+        include_str!("../fixtures/sigil-scrutinees.yu"),
+        "42\n42\n42\n42\n1\n7\n",
+    );
+}
+
+#[test]
+fn named_unit_is_scoped_across_a_labeled_restart() {
+    let src = include_str!("../fixtures/labeled-unit-binding.yu");
+    check(
+        &src.replace("\nidentity()\nresult()", "\nsay: identity()\nsay: result()"),
+        "()\n()\n()\n(42, 41)\n",
+    );
+}
+
+#[test]
 fn restoring_a_cut_keeps_the_address_of_the_outer_sub() {
     let t = check(
         r#"act ask:
@@ -146,6 +163,15 @@ fn a_catch_inside_a_for_can_intercept_last() {
         loop::last(), _ -> say 9
         _ -> say i"##,
         "1\n9\n3\n4\n",
+    );
+}
+
+#[test]
+fn a_labeled_unit_arm_reuses_the_captured_reference_on_restart() {
+    let source = include_str!("../fixtures/labeled-unit-case.yu");
+    check(
+        &source.replace("\nresult()", "\nsay: result()"),
+        "1\n2\n42\n",
     );
 }
 
@@ -650,5 +676,19 @@ say: g 4
 say: g 4.0
 say: g 7"#,
         "8\n(1, 2, 2)\n(1, 2.0, 2.0)\n(1, 2, 2)\n",
+    );
+}
+
+#[test]
+fn applying_a_labeled_receiver_leaves_later_stages_latent() {
+    check(
+        include_str!("../fixtures/curried-sub-receiver.yu"),
+        "10\n20\n30\n19\n7\n19\n8\n",
+    );
+    check(r"say: sub(\'done x -> x)(42)", "42\n");
+    check(
+        r"my f = sub \'d x x -> x
+say: f 1 42",
+        "42\n",
     );
 }

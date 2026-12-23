@@ -286,3 +286,62 @@ our read x = case x:
         .unwrap();
     assert_eq!(e.cause, Cause::Arity);
 }
+
+#[test]
+fn closed_record_miss_checks_each_guard_and_body_without_running_it() {
+    let prelude = Prelude::standard().unwrap();
+    for (arm, name) in [
+        ("{x:_} -> absent_body", "absent_body"),
+        ("{x:_} if absent_guard -> 7", "absent_guard"),
+        ("{x} if true -> missing", "missing"),
+    ] {
+        let src = format!("pub f()=case {{}}: {arm}, _ -> 0\nf()");
+        let err = prelude.compile_script(src.clone().into()).err().unwrap();
+        assert_eq!(err.cause, Cause::Unknown(name.into()), "{src}");
+        assert_eq!(&src[err.range], name);
+    }
+    for arm in [
+        "{x:_} if 3 -> 7",
+        "{x:_} -> {my n:int=true; n}",
+        // Even after a missing field, present fields keep their actual types.
+        "{x, y:n} -> {my k:int=n; k}",
+    ] {
+        let src = format!("pub f()=case {{y:true,}}: {arm}, _ -> 0\nf()");
+        assert!(prelude.compile_script(src.clone().into()).is_err(), "{src}");
+    }
+    for arm in ["{x:_} -> {say 99; 7}", "{x:_} if {say 99;true} -> 7"] {
+        let src = format!("pub f()=case {{}}: {arm}, _ -> 0\nf()");
+        check(&src, &[("f", "() -> [out] int")]);
+        let mut out = Vec::new();
+        assert_eq!(compile(&src).run(&mut out, 128).unwrap(), ["0"]);
+        assert!(out.is_empty());
+    }
+}
+
+#[test]
+fn closed_record_miss_keeps_bindings_local_and_defaults_in_order() {
+    // The absent x shadows the Boolean parameter only inside its own arm.
+    // The following arm uses that parameter and can see the original record.
+    let src = r#"pub f(x:bool)=case {y:4,}:
+    {x, y:n} if x + n == 5 -> {say n; 7}
+    {y:n} if x -> n
+    _ -> 0
+(f true, f false)"#;
+    check(src, &[("f", "bool -> [out] int")]);
+    let mut out = Vec::new();
+    assert_eq!(compile(src).run(&mut out, 128).unwrap(), ["(4, 0)"]);
+    assert!(out.is_empty());
+    // The same default is reached only if it precedes the missing x.
+    for (fields, scheme, expected_out) in [
+        ("x, y = {say 9; 3}", "() -> int", ""),
+        ("y = {say 9; 3}, x", "() -> [out] int", "9\n"),
+    ] {
+        let src = format!("pub f()=case {{}}: {{{fields}}} -> x + y, _ -> 4\nf()");
+        check(&src, &[("f", scheme)]);
+        let mut out = Vec::new();
+        assert_eq!(compile(&src).run(&mut out, 128).unwrap(), ["4"]);
+        assert_eq!(out, expected_out.as_bytes());
+    }
+    // A row that misses still cannot cover the empty input.
+    gap("pub f()=case {}: {x:_} -> 7");
+}

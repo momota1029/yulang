@@ -1,0 +1,7 @@
+our result() = {
+    my $n=0
+    case 'c (): () -> catch ({&n = $n+1; say $n; $n == 2}):
+        false -> 'c.again ()
+        true -> 42
+}
+result()

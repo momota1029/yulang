@@ -293,6 +293,7 @@ impl Graph {
     pub fn column_lambda(
         &mut self,
         n: &Node,
+        supplied: usize,
         params: &[(Id, Id)],
         output: Id,
         mut env: HashMap<String, Id>,
@@ -300,7 +301,7 @@ impl Graph {
         // The call to a captured function need not pass it the fold
         // item. An unresolved unary parameter must stay open, even if
         // it shadows a capture that would have supplied a closed shape.
-        for p in lambda::parameters(n).skip(params.len().saturating_sub(2)) {
+        for p in lambda::parameters(n).skip(supplied + params.len().saturating_sub(2)) {
             match p {
                 lambda::Parameter::Name(t) => {
                     env.remove(t.text());

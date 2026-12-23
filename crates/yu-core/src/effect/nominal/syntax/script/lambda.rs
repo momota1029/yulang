@@ -23,11 +23,15 @@ pub(super) fn parameters(lambda: &Node) -> impl Iterator<Item = Parameter> + use
 }
 
 pub(super) fn validate(lambda: &Node) -> Check<()> {
-    match distinct_parameters(lambda) {
+    validate_from(lambda, 0)
+}
+
+pub(super) fn validate_from(lambda: &Node, supplied: usize) -> Check<()> {
+    match distinct_parameters(lambda, supplied) {
         Err(issue)
             if matches!(issue.cause, Cause::Duplicate(_))
                 && lambda.kind() == K::LambdaExpression
-                && parameters(lambda).all(ordinary_scalar_stage) =>
+                && parameters(lambda).skip(supplied).all(ordinary_scalar_stage) =>
         {
             // §3.4. These independent stages are nested lambdas:
             // a later scalar binder may shadow an earlier one.
@@ -73,9 +77,9 @@ fn ordinary_scalar_stage(param: Parameter) -> bool {
     }
 }
 
-fn distinct_parameters(lambda: &Node) -> Check<()> {
+fn distinct_parameters(lambda: &Node, supplied: usize) -> Check<()> {
     let mut bound = HashSet::new();
-    let mut params = parameters(lambda).peekable();
+    let mut params = parameters(lambda).skip(supplied).peekable();
     if params.peek().is_none() {
         return Err(unsupported(lambda));
     }
