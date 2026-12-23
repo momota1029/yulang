@@ -37,6 +37,7 @@ say: sub.assay_array_at(0).row_means
 | 次元削減の座標、別の特徴量を持つ行列 | `std::bioc::single_cell` | [experiments.yu](experiments.yu) |
 | 測定ごとに列が異なる場合の対応、反復測定 | `std::bioc::multi_assay` | [multi_assay.yu](multi_assay.yu) |
 | 行・列ごとの集計、必要な部分だけ読み出す計算 | `std::bioc::matrix`、`std::bioc::delayed` | [matrix.yu](matrix.yu) |
+| 累積値、差分、度数表、グループ平均 | `std::bioc::series` | [手引き](series.md) |
 | 行列の分割読み出し、標準化、元の単位への復元、変換後の積 | `std::bioc::delayed`、`std::bioc::scaled`、`std::bioc::products` | [手引き](sources.md)、[sources.yu](sources.yu) |
 | 疎行列の圧縮・空の軸の選択・Matrix Market 形式の入出力 | `std::bioc::sparse`、`std::bioc::compact`、`std::bioc::matrix_market` | [手引き](sparse.md)、[sparse.yu](sparse.yu) |
 | CSV と TSV の行を順に処理する PCA、別ファイルへの射影 | `std::bioc::files`、`std::bioc::file_pca` | [手引き](files.md)、[files/pca.yu](files/pca.yu) |
@@ -191,6 +192,7 @@ say: common.experiment_at(0).assay_at 0
 
 [重み付き集計と行・列の選択](summaries.md)では、相対重みと反復回数の使い分け、
 中央値の補間、各行から一つずつ値を取り出す方法を扱う。
+[累積値と差分](series.md)では、離れた 2 点の差と、隣接差分を繰り返した後のばらつきを区別する。
 
 [DelayedArray](https://bioconductor.org/packages/release/bioc/html/DelayedArray.html)
 のように必要な要素を読み出す場合、`delayed n p read` で `delayed_matrix` を作る。

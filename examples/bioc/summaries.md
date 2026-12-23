@@ -95,6 +95,9 @@ say: m.row_all 2.0
 各列にゼロの並びを作る処理を省く。絶対偏差を求めるときは、ゼロに対応する偏差と同じ値になった
 測定点もこの区間に含める。
 
+複数の値についてまとめて数える方法と、指定した位置の組ごとに平均を取る例は
+[度数表とグループ平均](series.md#値ごとの個数と指定した位置の平均)を参照。
+
 ## R と照合するとき
 
 [MatrixGenerics](https://www.bioconductor.org/packages/release/bioc/manuals/MatrixGenerics/man/MatrixGenerics.pdf)

@@ -70,6 +70,15 @@ def cases():
     yield "summaries", MATRICES, checks
 
     checks = []
+    for axis in ("row", "col"):
+        for op in ("cumsums", "cumprods", "cummins", "cummaxs", "prods", "diffs 1",
+                   "sd_diffs 1", "var_diffs 1", "mad_diffs 1", "iqr_diffs 1",
+                   "tabulates [0.0,3.0]", "set_means [[2,1],[0]]"):
+            check("series", f"a.{axis}_{op}")
+        check("series", f"m.sparse_{axis}_diffs 1", suffix=".realize")
+    yield "series", MATRICES + "use std::bioc::series::*\n", checks
+
+    checks = []
     setup = MATRICES + """
 use std::bioc::exchange::*
 use std::bioc::matrix_market::*

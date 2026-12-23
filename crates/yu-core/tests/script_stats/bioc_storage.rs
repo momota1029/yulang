@@ -101,3 +101,16 @@ say: ((ewma 0.5 unit)[255],(rolling_sum 3 xs)[253],(rolling_mean 3 xs)[0])"#,
         "(256.0, 1.0, 1.0, 256.0)\n(1.0, 765.0, 2.0)\n",
     );
 }
+
+#[test]
+fn sparse_differences_do_not_copy_the_column_prefix() {
+    check_storage(
+        r#"use std::bioc::series::*
+my diag = sparse_matrix n n ids ids xs
+my a = m.sparse_col_diffs 1
+my b = diag.sparse_row_diffs 1
+say: (a.nnzero,a.values[254],b.nnzero,b.values[509],(m.col_cumsums)[255])
+say: (m.col_sd_diffs 1,m.col_tabulates [0.0,1.0,256.0],(diag.col_prods)[0])"#,
+        "(255, 1.0, 510, 256.0, [32896.0])\n([0.0], [[0, 1, 1]], 0.0)\n",
+    );
+}

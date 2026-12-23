@@ -24,6 +24,8 @@ mod bioc_exchange;
 mod bioc_products;
 #[path = "script_stats/bioc_randomized.rs"]
 mod bioc_randomized;
+#[path = "script_stats/bioc_series.rs"]
+mod bioc_series;
 #[path = "script_stats/bioc_singular.rs"]
 mod bioc_singular;
 #[path = "script_stats/bioc_sources.rs"]
