@@ -21,6 +21,7 @@ RESULTS = {
     "reciprocal": (6.391645405214811e-05,),
     "variance": (208333333.328125,),
     "dot": (39819870712890.625,),
+    "mixed_dot": (9376.299643932241,),
     "covariance": (58598291.01464844,),
     "weighted": (33975.41005748621,),
     "wvar": (103128486.84747359,),
@@ -30,7 +31,7 @@ RESULTS = {
 
 def prepare(folder, case, prepared=False):
     source = "use std::stats::*\n"
-    if case == "reciprocal":
+    if case in ("reciprocal", "mixed_dot"):
         source += r"my xs = (0..<200000).map: \i -> 1.0/(i+1.0)" + "\n"
     else:
         source += r"my xs = (0..<200000).map: \i -> 0.25*i-1024.0" + "\n"
@@ -49,7 +50,7 @@ my r = (0..<200000).map: \i -> i < 176000
         "weighted": "weighted_mean ws xs",
         "wvar": "weighted_pvariance ws xs",
         "pairs": "complete_pairs l r xs ws",
-    }[case]
+    }["dot" if case == "mixed_dot" else case]
     if prepared:
         source += "say 0\n"
     source += "my p = " + result + "\n"
@@ -78,6 +79,9 @@ def numpy_inputs(np, case, inplace):
         w = i * 0.0625
         w += 1.0
         w[:50000] = 0.0
+    if case == "mixed_dot":
+        i += 1.0
+        return (np.reciprocal(i, out=i) if inplace else 1.0 / i), w, masks
     if inplace:
         x = i
         x *= 0.25
@@ -92,7 +96,7 @@ def numpy_result(np, case, inplace, x, w, masks):
         return (np.mean(x),)
     if case == "variance":
         return (np.var(x),)
-    if case == "dot":
+    if case in ("dot", "mixed_dot"):
         return (np.dot(x, w),)
     if case == "covariance":
         return (np.cov(x, w, ddof=0)[0, 1],)
