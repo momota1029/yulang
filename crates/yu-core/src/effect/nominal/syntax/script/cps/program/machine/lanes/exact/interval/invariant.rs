@@ -18,8 +18,8 @@ impl Columns {
             return None;
         }
         let initial = ValueRange::literal(kind, word)?;
-        let apply = |state, last| self.step(code, grid, env, Some(state), last);
-        let first = apply(initial, false)?;
+        let apply = |state, rows| self.step(code, grid, env, Some(state), rows);
+        let first = apply(initial, 0..grid.width)?;
         if output == 0 {
             // A silent check returns the unchanged, possibly signed seed.
             return Some(word);
@@ -31,10 +31,38 @@ impl Columns {
             return Some(word);
         }
         let enclosure = initial.join(first)?;
-        if !enclosure.contains(apply(enclosure, false)?) {
-            return None;
+        if enclosure.contains(apply(enclosure, 0..grid.width)?)
+            && let Some(word) = apply(enclosure, grid.width - 1..grid.width)?.unique()
+        {
+            return Some(word);
         }
-        apply(enclosure, true)?.unique()
+        // RegisterCalls.invariant_segment. The first input provides
+        // at most LIMIT boundaries. All other inputs are checked on
+        // the exact same rows, even if their own boundaries differ.
+        let xs = match &grid.cols {
+            Axis::Values(xs) => xs,
+            Axis::Range(_) => grid.columns.first()?,
+        };
+        let (offset, Summary::Exact(series)) = self.lookup(xs)? else {
+            return None;
+        };
+        let mut start = 0;
+        let mut state = initial;
+        for piece in &series.0 {
+            let end = piece.end.saturating_sub(offset).min(grid.width);
+            if end <= start {
+                continue;
+            }
+            state = apply(state, start..start + 1)?;
+            if start + 1 < end && !state.contains(apply(state, start + 1..end)?) {
+                return None;
+            }
+            if end == grid.width {
+                return state.unique();
+            }
+            start = end;
+        }
+        None
     }
 }
 

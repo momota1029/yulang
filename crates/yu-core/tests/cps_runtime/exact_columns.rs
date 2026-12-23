@@ -156,15 +156,26 @@ say (x.fold 0.0 high,x.fold 0.0 low,x.fold true ok)"#;
 
 #[test]
 fn a_false_interior_predicate_and_a_zero_sign_need_the_actual_rows() {
-    let t = check(
-        r#"my a = (0..<521).map: \i -> if i == 258: 900.0 else: i*1.0
+    let src = r#"my a = (0..<521).map: \i -> if i == 258: 900.0 else: i*1.0
 my z = a.map: \v -> if v == 900.0: -0.0 else: 0.0
 my last_if s x = if x == 0.0: x else: s
 my leq s x = s and x<600.0
 my low s x = if x<s: x else: s
-say (a.fold true leq,1.0/(z.fold (-0.0) low),1.0/(z.fold (-0.0) last_if))"#,
-        "(false, -inf, inf)\n",
+say (a.fold true leq,1.0/(z.fold (-0.0) low),1.0/(z.fold (-0.0) last_if))"#;
+    let out = "(false, -inf, inf)\n";
+    // The exceptional row is a singleton segment. Reading that row
+    // establishes false for the rest. Neither signed zero is unique.
+    let t = check(src, out);
+    assert!((500..=521).contains(&t.certified_steps), "{t:?}");
+    let t = check(&src.replace("a.fold true leq", "false"), out);
+    assert_eq!(t.certified_steps, 0);
+    // A quadratic has the same interior peak without a segment
+    // boundary there. The first and last values are insufficient.
+    let hidden = src.replace(
+        "if i == 258: 900.0 else: i*1.0",
+        "900.0-(i-258.0)*(i-258.0)",
     );
+    let t = check(&hidden, out);
     assert_eq!(t.certified_steps, 0);
 }
 
@@ -176,6 +187,40 @@ my update s x = if s<200.0: s+x else: s
 say: xs.fold 0.0 update"#,
         "200.0\n",
     );
+    assert_eq!(t.certified_steps, 0);
+}
+
+#[test]
+fn a_first_nonzero_item_can_bound_the_rest_of_a_segment() {
+    let src = r#"my run xs =
+    my $best = 0.0
+    for x in xs:
+        if x < 0.0: builtin::abort "negative"
+        if x > 0.0 and ($best == 0.0 or x < $best): &best = x
+    say $best
+run: (0..<521).map: \i -> if i<137: 0.0 else: 0.125*i"#;
+    let t = check(src, "17.125\n");
+    assert_eq!(t.certified_steps, 521, "{t:?}");
+    let bad = src.replace("0.125*i", "if i==398: -3.0 else: 0.125*i");
+    let lib = Prelude::standard().unwrap();
+    let p = lib.compile_cps_program_at(bad.into(), None).unwrap();
+    assert_eq!(p.run(64), Err(RuntimeError::Abort("negative".into())));
+}
+
+#[test]
+fn segment_bounds_follow_the_offset_and_all_secondary_columns() {
+    let src = r#"my xs = (0..<900).map: \i -> if i<203: 0.0 else: 1.0*i
+my ys = (0..<900).map: \i -> if i==559: -400.0 else: 1.0
+my low s i =
+    my v = xs[i]+ys[i]
+    if v<s: v else: s
+say: (123..<703).fold 800.0 low"#;
+    // The initial 1.0 is smaller than every sum on the second segment.
+    let t = check(&src.replace("i==559", "i==759"), "1.0\n");
+    assert!(t.certified_steps >= 550, "{t:?}");
+    // A different boundary on ys must affect the result in the interior.
+    let other = src.replace("-400.0", "-590.0");
+    let t = check(&other, "-31.0\n");
     assert_eq!(t.certified_steps, 0);
 }
 

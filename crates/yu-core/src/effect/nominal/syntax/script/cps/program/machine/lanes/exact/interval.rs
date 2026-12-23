@@ -23,7 +23,7 @@ impl Columns {
         env: &[i64; real::SLOTS],
         prefix: &[i64],
     ) -> Option<Range> {
-        let mut range = self.step(code, grid, env, None, false)?.range()?;
+        let mut range = self.step(code, grid, env, None, 0..grid.width)?.range()?;
         for &bits in prefix {
             range = range.join(Range::real(bits)?);
         }
@@ -36,16 +36,13 @@ impl Columns {
         grid: &Grid,
         env: &[i64; real::SLOTS],
         seed: Option<ValueRange>,
-        last: bool,
+        rows: std::ops::Range<usize>,
     ) -> Option<ValueRange> {
         use Expr::*;
-        let read = |xs: &[i64]| {
-            if last {
-                Range::real(*xs.get(grid.width.checked_sub(1)?)?)
-            } else {
-                self.range(xs)
-            }
-        };
+        if rows.is_empty() || rows.end > grid.width {
+            return None;
+        }
+        let read = |xs: &[i64]| self.range(xs.get(rows.clone())?);
         let mut slots = SmallVec::<[ValueRange; 16]>::new();
         for n in &code.nodes {
             let get = |k: Slot| slots[k as usize];
@@ -53,10 +50,8 @@ impl Columns {
                 Seed(0) => seed?,
                 Item => ValueRange::Number(match &grid.cols {
                     Axis::Range(first) => {
-                        let end =
-                            first.checked_add(i64::try_from(grid.width.checked_sub(1)?).ok()?)?;
-                        let lo = if last { end } else { *first };
-                        Range::integers(Span(integer(lo)?, integer(end)?))
+                        let at = |i| integer(first.checked_add(i64::try_from(i).ok()?)?);
+                        Range::integers(Span(at(rows.start)?, at(rows.end - 1)?))
                     }
                     Axis::Values(xs) if n.kind == Kind::Real => read(xs)?,
                     _ => return None,
@@ -99,22 +94,34 @@ impl Columns {
     }
 
     fn range(&self, xs: &[i64]) -> Option<Range> {
-        match self.lookup(xs)?.1 {
+        if let &[only] = xs {
+            return Range::real(only);
+        }
+        let (offset, summary) = self.lookup(xs)?;
+        match summary {
             Summary::Finite(span) => Some(*span),
             Summary::Exact(series) => {
-                // A bound for the owner also bounds every borrowed
-                // slice. It need not be tight for a proper subrange.
-                let mut start = 0;
+                // Polynomials use the owner's row numbers even when
+                // evaluating a proper subrange of a borrowed slice.
+                let mut start = offset;
+                let stop = start.checked_add(xs.len())?;
                 let mut range: Option<Range> = None;
                 for piece in &series.0 {
+                    if piece.end <= start {
+                        continue;
+                    }
+                    let end = piece.end.min(stop);
                     let part = Range {
-                        span: piece.value.span(start, piece.end)?,
-                        grid: piece.value.bound(piece.end, &ZERO),
+                        span: piece.value.span(start, end)?,
+                        grid: piece.value.bound(end, &ZERO),
                     };
                     range = Some(range.map_or(part, |s| s.join(part)));
-                    start = piece.end;
+                    if end == stop {
+                        return range;
+                    }
+                    start = end;
                 }
-                range
+                None
             }
         }
     }
