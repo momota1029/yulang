@@ -1,7 +1,8 @@
 //! The CST keeps an operator chain flat. Group the Boolean conditions
 //! of both ordinary expressions and handler arms using imported fixities.
-use super::super::{SyntaxToken, operators::Infix, tokens, trivia};
+use super::super::{SyntaxToken, operators::Infix, tokens, trivia_kind};
 use super::{Diagnostic, K, Node, Prelude, unsupported};
+use rowan::Direction::{self, Next, Prev};
 
 // §3.5–6. A block containing one expression has that expression's
 // value and introduces no bindings. Preserve every other block for the
@@ -123,8 +124,37 @@ struct Power<'a> {
     declared: &'a [i8],
 }
 
-fn adjacent(token: Option<SyntaxToken>) -> bool {
-    token.is_some_and(|t| !trivia(&t))
+// Follow the same edge as Rowan's prev_token / next_token. Use the
+// parents we already hold, then inspect the neighbouring green subtree
+// without opening a cursor for each level of the operand. An empty edge
+// has no token, even if there are more siblings beyond it.
+fn adjacent(token: &SyntaxToken, direction: Direction) -> bool {
+    use rowan::{Language, NodeOrToken};
+    let mut index = token.index();
+    for parent in token.parent_ancestors() {
+        let green = parent.green();
+        let mut edge = match direction {
+            Next => green.children().nth(index + 1),
+            Prev => index.checked_sub(1).and_then(|j| green.children().nth(j)),
+        };
+        if edge.is_none() {
+            index = parent.index();
+            continue;
+        }
+        while let Some(part) = edge {
+            edge = match part {
+                NodeOrToken::Token(t) => {
+                    return !trivia_kind(yu_syntax::YulangLanguage::kind_from_raw(t.kind()));
+                }
+                NodeOrToken::Node(node) => match direction {
+                    Next => node.children().next(),
+                    Prev => node.children().next_back(),
+                },
+            };
+        }
+        return false;
+    }
+    false
 }
 
 // Absent trailing components are zero, including with signed components.
@@ -162,13 +192,12 @@ fn group<'a>(
         return Err(unsupported(site));
     };
     let mut lhs = if head.kind() == K::PrefixOperatorUse
-        && tokens(head).next().is_some_and(|t| {
-            lib.not.contains(t.text())
-                || lib.lazy.prefix(t.text())
-                || lib.projections.contains_key(t.text())
-                || lib.is_negation(t.text())
-        }) {
-        let t = tokens(head).next().ok_or_else(|| unsupported(head))?;
+        && let Some(t) = tokens(head).next()
+        && (lib.not.contains(t.text())
+            || lib.lazy.prefix(t.text())
+            || lib.projections.contains_key(t.text())
+            || lib.is_negation(t.text()))
+    {
         let table = lib.syntax.operators();
         let op = table
             .definition(t.text())
@@ -178,7 +207,7 @@ fn group<'a>(
             .ok_or_else(|| unsupported(head))?;
         *rest = tail;
         let right = Power {
-            tight: adjacent(t.next_token()),
+            tight: adjacent(&t, Next),
             declared: right,
         };
         let argument = Box::new(group(lib, rest, Some(right), head)?);
@@ -212,7 +241,7 @@ fn group<'a>(
         let (left, right) = def
             .infix_binding_powers()
             .ok_or_else(|| unsupported(site))?;
-        let tight = adjacent(token.prev_token()) && adjacent(token.next_token());
+        let tight = adjacent(&token, Prev) && adjacent(&token, Next);
         let left = Power {
             tight,
             declared: left,
@@ -238,6 +267,37 @@ fn group<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn operator_neighbours_match_rowan_across_trivia_nesting_and_empty_edges() {
+        let check = |root: &Node| {
+            for t in root
+                .descendants_with_tokens()
+                .filter_map(rowan::NodeOrToken::into_token)
+            {
+                for (dir, neighbour) in [(Prev, t.prev_token()), (Next, t.next_token())] {
+                    let tight = neighbour.is_some_and(|n| !trivia_kind(n.kind()));
+                    assert_eq!(adjacent(&t, dir), tight, "{t:?} {dir:?}");
+                }
+            }
+        };
+        let lib = Prelude::standard().unwrap();
+        for text in ["a+b * (-c+d)", "1..2 + 1..2", "f(x, y)// note\n"] {
+            check(&lib.parse(text.into()).unwrap());
+        }
+        let mut b = rowan::GreenNodeBuilder::new();
+        b.start_node(K::Root.into());
+        b.token(K::Identifier.into(), "x");
+        b.start_node(K::OperatorChain.into());
+        b.start_node(K::IdentifierExpression.into());
+        b.finish_node();
+        b.token(K::Identifier.into(), "y");
+        b.finish_node();
+        b.token(K::Whitespace.into(), " ");
+        b.token(K::Identifier.into(), "z");
+        b.finish_node();
+        check(&Node::new_root(b.finish()));
+    }
 
     #[test]
     fn separated_addition_has_two_range_operands_before_type_checking() {
