@@ -1,0 +1,105 @@
+//! Number lists and rectangular lists of number lists. A row is a
+//! shared view, so extracting it or capturing it in a continuation
+//! never depends on the lifetime of the traversal's scratch space.
+use super::*;
+use std::num::NonZeroUsize;
+
+#[derive(Clone)]
+pub(in super::super) struct Packed {
+    base: Base,
+    storage: Storage,
+}
+
+#[derive(Clone)]
+enum Storage {
+    Vector(Vec<i64>),
+    Rows(Rc<Vec<i64>>, NonZeroUsize),
+    Row(Rc<Vec<i64>>, usize, usize),
+}
+
+impl V {
+    pub(in super::super) fn packed(
+        base: Base,
+        words: Vec<i64>,
+        width: Option<NonZeroUsize>,
+    ) -> Self {
+        debug_assert!(matches!(base, Base::Int | Base::Float));
+        let storage = if let Some(w) = width {
+            debug_assert!(words.len().is_multiple_of(w.get()));
+            Storage::Rows(Rc::new(words), w)
+        } else {
+            Storage::Vector(words)
+        };
+        Self::List(0, Rc::new(Sequence::Packed(Packed { base, storage })))
+    }
+
+    pub(super) fn real_rows(&self) -> Option<(usize, &[i64])> {
+        let Self::List(skip, sequence) = self else {
+            return None;
+        };
+        let Sequence::Packed(Packed {
+            base: Base::Float,
+            storage: Storage::Rows(data, width),
+        }) = &**sequence
+        else {
+            return None;
+        };
+        Some((width.get(), &data[*skip as usize * width.get()..]))
+    }
+}
+
+impl Packed {
+    pub(in super::super) fn vector(&self) -> Option<(Base, &[i64])> {
+        let xs = match &self.storage {
+            Storage::Vector(xs) => xs.as_slice(),
+            Storage::Row(xs, start, end) => &xs[*start..*end],
+            Storage::Rows(..) => return None,
+        };
+        Some((self.base, xs))
+    }
+
+    pub(super) fn matches(&self, item: &Shape) -> bool {
+        match self.storage {
+            Storage::Rows(..) => {
+                matches!(item, Shape::List(row) if matches!(row.as_ref(), Shape::Number(t) if *t == self.base))
+            }
+            _ => matches!(item, Shape::Number(t) if *t == self.base),
+        }
+    }
+
+    pub(super) fn kind(&self) -> Elements {
+        match self.storage {
+            Storage::Rows(..) => Elements::Plain,
+            _ => Elements::Numbers(self.base),
+        }
+    }
+
+    pub(super) fn len(&self) -> usize {
+        match &self.storage {
+            Storage::Vector(data) => data.len(),
+            Storage::Rows(data, width) => data.len() / width.get(),
+            Storage::Row(_, start, end) => end - start,
+        }
+    }
+
+    pub(super) fn get(&self, i: usize) -> Run<V> {
+        if let Storage::Rows(data, width) = &self.storage {
+            if i >= self.len() {
+                return Err(Invalid);
+            }
+            let start = i * width.get();
+            let row = Self {
+                base: self.base,
+                storage: Storage::Row(data.clone(), start, start + width.get()),
+            };
+            return Ok(V::List(0, Rc::new(Sequence::Packed(row))));
+        }
+        let (base, data) = self.vector().ok_or(Invalid)?;
+        let x = *data.get(i).ok_or(Invalid)?;
+        match base {
+            Base::Float => Ok(V::Float(x as u64)),
+            Base::Int => Ok(V::Small(x)),
+            _ => Err(Invalid),
+        }
+    }
+}

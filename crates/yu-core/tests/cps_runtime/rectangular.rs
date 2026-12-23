@@ -1,0 +1,156 @@
+//! A rectangular traversal is one computation in row order. Slicing
+//! and resuming keep the same logically immutable list of rows.
+use super::*;
+use yu_core::effect::nominal::syntax::script::RunError;
+
+#[test]
+fn packed_blocks_feed_qr_without_changing_the_input() {
+    let src = r#"my rows = (0..<41).map: \i -> (0..<5).map: \j ->
+    if i*j<49: 1.0*(i-j) else: (1.0+j)/(i+1.0)
+my r = [[0.0,0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0,0.0]]
+say: qr_update r rows
+say rows[32]
+say r"#;
+    let t = diff(&Prelude::standard().unwrap(), src, None, None);
+    assert!(t.grouped_steps >= 205);
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn delayed_matrix_and_its_transpose_use_both_scans() {
+    use yu_core::effect::nominal::syntax::script::{RunInput, RunTarget};
+    let src = r#"use std::bioc::singular::*
+use std::bioc::delayed::*
+my a = delayed 144 4: \i j ->
+    if not (i < j*36) and (i < (j+1)*36): 1.0*(j+1)
+    else: 0.0
+say: singular_values(block_size=48,a)
+say: singular_values(block_size=72,a.delayed_transpose)"#;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("svd.yu");
+    fs::write(&path, src).unwrap();
+    RunInput::standard(&src.into(), Some(&path), true, true)
+        .unwrap()
+        .execute(|target| {
+            let RunTarget::Registers(program) = target else {
+                panic!("expected register execution");
+            };
+            let (out, t) = program.observe(65536).unwrap();
+            assert_eq!(t.grouped_steps, 2 * 2 * 144 * 4);
+            let text = String::from_utf8(out).unwrap();
+            let lines = text.lines().collect::<Vec<_>>();
+            assert_eq!(lines.len(), 2);
+            assert_eq!(lines[0], lines[1]);
+            let xs = lines[0]
+                .trim_matches(['[', ']'])
+                .split(", ")
+                .collect::<Vec<_>>();
+            assert_eq!(xs.len(), 4);
+            for (x, expected) in xs.iter().zip([24., 18., 12., 6.]) {
+                assert!((x.parse::<f64>().unwrap() - expected).abs() < 1e-10);
+            }
+            Ok(Vec::new())
+        })
+        .unwrap();
+}
+
+#[test]
+fn flattening_is_in_row_order_and_keeps_repeated_indices() {
+    let mut expected = String::new();
+    for k in [3, 7] {
+        let mut seed = 5;
+        let mut rows = vec![];
+        for i in -23..44 {
+            let mut row = vec![];
+            for j in [3, 0, 3, 7, 1] {
+                let value = i * k - j;
+                row.push(value);
+                seed = value - seed;
+            }
+            rows.push(row);
+        }
+        expected.push_str(&format!("{rows:?}\n{seed}\n"));
+    }
+    let t = check(
+        r#"my run k =
+    my cols = [3,0,3,7,1]
+    my rows = ((-23)..<44).map: \i -> cols.map: \j -> i*k-j
+    say rows
+    say: ((-23)..<44).fold 5: \s i -> cols.fold s: \a j -> (i*k-j)-a
+run 3
+run 7"#,
+        &expected,
+    );
+    assert!(t.grouped_steps >= 4 * 335);
+}
+
+#[test]
+fn packed_numbers_survive_row_selection_concatenation_and_two_resumptions() {
+    let t = check(
+        r#"act bit:
+    our coin: () -> bool
+my both(action: [bit] _) = catch action:
+    bit::coin(), k -> both(k true) + both(k false)
+my xs = (0..<65).map: \i -> (0..<4).map: \j -> 1.0*(i+j)
+my saved = xs[63]
+say: both:
+    my r = if bit::coin(): xs[10] else: xs[11]
+    r + saved
+say saved
+say xs[0]"#,
+        "[10.0, 11.0, 12.0, 13.0, 63.0, 64.0, 65.0, 66.0, 11.0, 12.0, 13.0, 14.0, 63.0, 64.0, 65.0, 66.0]\n[63.0, 64.0, 65.0, 66.0]\n[0.0, 1.0, 2.0, 3.0]\n",
+    );
+    assert!(t.grouped_steps >= 260);
+    assert_eq!(t.resumes, 2);
+}
+
+#[test]
+fn a_ragged_source_and_empty_axes_keep_their_lengths() {
+    let t = check(
+        r#"my empty n = (0..<n).map: \i -> (0..<0).map: \j -> i+j
+my jagged n = (0..<n).map: \i -> (0..<i).map: \j -> i-j
+my xs = jagged 20
+say (builtin::length (empty 99), xs[0], xs[3], xs[19][18])"#,
+        "(99, [], [3, 2, 1], 1)\n",
+    );
+    assert_eq!(t.grouped_steps, 0);
+}
+
+#[test]
+fn row_overflow_retries_with_arbitrary_precision() {
+    let t = check(
+        r#"my xs = (0..<81).map: \i -> (0..<4).map: \j ->
+    if i==69 and j==3: i+9223372036854775807
+    else: i+j
+say (xs[68],xs[69],xs[70])"#,
+        "([68, 69, 70, 71], [69, 70, 71, 9223372036854775876], [70, 71, 72, 73])\n",
+    );
+    assert_eq!(t.grouped_steps, 0);
+}
+
+#[test]
+fn the_first_aborting_cell_is_the_same_after_retry() {
+    let src = r#"my run f = (0..<120).fold 0: \s i ->
+    (0..<5).fold s: \a j -> a + f i j
+my read i j =
+    if i==53 and j==4: builtin::abort "first row"
+    if i==54 and j==0: builtin::abort "first column"
+    i+j
+say 11
+say: run read"#;
+    let (script, p) = Prelude::standard()
+        .unwrap()
+        .compile_cps_at(src.into(), None)
+        .unwrap();
+    let (mut first, mut next) = (Vec::new(), Vec::new());
+    for result in [
+        script
+            .run_with_host(&mut first, 32, Host::Preview)
+            .map(drop),
+        p.run_to(&mut next, 32),
+    ] {
+        assert!(matches!(result, Err(RunError::Abort(m)) if m.as_ref()=="first row"));
+    }
+    assert_eq!(first, b"11\n");
+    assert_eq!(first, next);
+}

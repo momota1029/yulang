@@ -789,6 +789,9 @@ mod numeric_callbacks;
 #[path = "cps_runtime/grouped.rs"]
 mod grouped;
 
+#[path = "cps_runtime/rectangular.rs"]
+mod rectangular;
+
 #[path = "cps_runtime/depth.rs"]
 mod depth;
 

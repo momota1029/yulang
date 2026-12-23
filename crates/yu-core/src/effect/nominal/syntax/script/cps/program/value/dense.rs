@@ -32,6 +32,11 @@ fn dimensions() -> RuntimeError {
 }
 
 fn rect(x: &V, message: &'static str) -> Run<(usize, usize)> {
+    if let Some((width, words)) = x.real_rows()
+        && !words.is_empty()
+    {
+        return Ok((words.len() / width, width));
+    }
     let rows = x.len()?;
     let width = if rows == 0 { 0 } else { x.at(0)?.len()? };
     for i in 1..rows {
@@ -224,6 +229,10 @@ impl Array {
         }
         let flatten = |a: &V, len: usize| -> Run<Vec<f64>> {
             let mut values = buffer(len, w)?;
+            if let Some((_, words)) = a.real_rows() {
+                values.extend(words.iter().map(|&bits| f64::from_bits(bits as u64)));
+                return Ok(values);
+            }
             for i in 0..len {
                 let row = a.at(i)?;
                 for j in 0..w {

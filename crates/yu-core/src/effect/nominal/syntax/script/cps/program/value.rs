@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
 pub(super) mod dense;
+mod packed;
 mod products;
 mod render;
 use crate::effect::nominal::syntax::script::product::Rendering;
@@ -53,7 +54,7 @@ pub(super) enum V {
 pub(super) enum Sequence {
     One(V, Elements),
     Flat(VecDeque<V>, Elements),
-    Words(Vec<i64>),
+    Packed(packed::Packed),
     Block(crate::recursive::branch::lists::TextBlock),
     Range { first: BigInt, len: usize },
 }
@@ -326,8 +327,13 @@ impl V {
             }
             Some(Shape::List(item)) => {
                 if let Self::List(_, data) = &self
-                    && let Sequence::Flat(_, Elements::Numbers(t)) = &**data
-                    && matches!(item.as_ref(),Shape::Number(to) if to==t)
+                    && match &**data {
+                        Sequence::Packed(xs) => xs.matches(item),
+                        Sequence::Flat(_, Elements::Numbers(t)) => {
+                            matches!(item.as_ref(),Shape::Number(to) if to==t)
+                        }
+                        _ => false,
+                    }
                 {
                     return Ok(self);
                 }
@@ -507,7 +513,7 @@ impl V {
                         *kind = Elements::Mixed;
                         step(v);
                     }
-                    Sequence::Block(_) | Sequence::Words(_) | Sequence::Range { .. } => {
+                    Sequence::Block(_) | Sequence::Packed(_) | Sequence::Range { .. } => {
                         unreachable!("non-mobile sequence")
                     }
                 }
