@@ -295,3 +295,96 @@ say: (fit_file_pca(rank=just 2,scale=true,f)).sdev"#;
         }
     });
 }
+
+const FEATURES: &str = "use std::bioc::pcatools::*\nuse std::bioc::pcatools_file::*\n";
+
+#[test]
+fn feature_files_align_annotations_before_filtering_and_project_by_retained_ids() {
+    let body = r#"my train = csv_matrix(path 0)
+my test = tsv_matrix(columns=just [3,1],path 1)
+my header = test.fold_feature_rows 2 []: \a i id row -> a+[(id,row[0])]
+say header.state
+my data = [["sensor","unit"],["gain","u"],["offset","u"],["balance","v"],["constant","m"],["mirror","v"]]
+my meta = [["site","value"],["c","3"],["a","1"],["d","4"],["b","2"]]
+my fit = annotated_feature_pca(remove_var=just 0.2,block_size=2,rank=just 2,data,meta,train)
+say: (fit.xvars,fit.yvars,fit.kept)
+say fit.feature_data
+say fit.metadata
+my pred = project_feature_file(id_column=2,test,fit)
+say: (pred.yvars,pred.components)
+for v in fit.variance: say v
+for row in pred.rotated:
+    for x in row: say x"#;
+    with_file(format!("{FILES}{FEATURES}{body}"), |image| {
+        let train = b"sensor,a,b,c,d\nconstant,42,42,42,42\noffset,9,11,10,10\ngain,0,0,-2,2\nmirror,-2,-2,2,2\nbalance,-5,5,0,0\n";
+        let new = b"ref\tstation_2\tid\tstation_1\nA\t0\tmirror\t2\nB\t1\tbalance\t0\nC\t4\tother\t2\nD\t-2\tgain\t1\nE\t10\toffset\t12\n";
+        let out = run_files(image, &[train, new]).unwrap();
+        let numbers = out
+            .strip_prefix(concat!(
+                "[(mirror, 2.0), (balance, 0.0), (other, 2.0), (gain, 1.0), (offset, 12.0)]\n",
+                "([balance, mirror, gain, offset], [a, b, c, d], [4, 3, 2, 1])\n",
+                "[[sensor, unit], [balance, v], [mirror, v], [gain, u], [offset, u]]\n",
+                "[[site, value], [a, 1], [b, 2], [c, 3], [d, 4]]\n",
+                "([station_1, station_2], [PC1, PC2])\n",
+            ))
+            .unwrap();
+        let norm = 26.0_f64.sqrt();
+        check_numbers(
+            numbers,
+            &[
+                5200.0 / 76.0,
+                1600.0 / 76.0,
+                2.0 / norm,
+                2.0,
+                5.0 / norm,
+                0.0,
+            ],
+        );
+    });
+}
+
+#[test]
+fn feature_file_projection_needs_distinct_keys_and_only_retained_features() {
+    let body = r#"my m = csv_matrix(path 0)
+my fit = pca_feature_file(remove_var=just 0.5,scale=true,m)
+my result = fit.project_feature_file: csv_matrix(path 1)
+say: (fit.xvars,result.yvars)
+say result.rotated[0][0]"#;
+    with_file(format!("{FILES}{FEATURES}{body}"), |image| {
+        let train = "id,a,b,c\nflat,2,2,2\nlevel,1,2,3";
+        let new = "id,z\nlevel,6";
+        let out = run_files(image, &[train.as_bytes(), new.as_bytes()]).unwrap();
+        check_numbers(out.strip_prefix("([level], [z])\n").unwrap(), &[4.0]);
+        for (x, y, msg) in [
+            ("id,a,b", new, "no features"),
+            ("id,a,b\n,1,2", new, "empty identifier"),
+            ("id,a,b\nx,1,2\nx,3,4", new, "duplicate identifier"),
+            (train, "id,z\nmissing,2", "unknown identifier"),
+            (train, "id,z\nlevel,6\nlevel,3", "duplicate identifier"),
+        ] {
+            let err = run_files(image, &[x.as_bytes(), y.as_bytes()]);
+            assert!(
+                matches!(&err, Err(RunError::Abort(m)) if m.contains(msg)),
+                "{x:?} {y:?}: {err:?}"
+            );
+        }
+    });
+}
+
+#[test]
+fn feature_id_is_never_silently_used_as_an_observation() {
+    let body = r#"my f = csv_matrix(columns=just [1,0],path 0)
+say: (fold_feature_rows 1 0 (\z i key row -> z+1) f).state"#;
+    with_file(format!("{FILES}{body}"), |image| {
+        for (input, msg) in [
+            ("x\n1\n2", "feature column out of bounds"),
+            ("u,v\n1,2\n3,4", "feature ID selected as a sample"),
+        ] {
+            let err = run_files(image, &[input.as_bytes()]);
+            assert!(
+                matches!(&err, Err(RunError::Abort(m)) if m.contains(msg)),
+                "{input:?}: {err:?}"
+            );
+        }
+    });
+}

@@ -81,4 +81,56 @@ theorem scale_columns (xs : List (Nat → K)) (i j : Nat) (f : Nat → K) :
   | nil => simp only [List.map_nil, gram]; grind
   | cons x xs ih => simp only [List.map_cons, gram, ih]; grind
 
+-- The temporary table supplies exactly the rows at the chosen positions.
+-- All ordering and filtering has already been decided by selected.
+theorem selected_read (selected : List Nat) (read original : Nat → A) (f : Nat → A → B)
+    (h : ∀ i ∈ selected, read i = original i) :
+    selected.map (fun i => f i (read i)) = selected.map (fun i => f i (original i)) := by
+  apply List.map_congr_left
+  intro i hi
+  rw [h i hi]
+
+-- D has feature rows and sample columns. Applying Dᵀ D to a vector
+-- can be evaluated one feature at a time, with no explicit transpose.
+theorem gram_action (rows : List (Nat → K)) (ids : List Nat) (v : Nat → K) (i : Nat) :
+    action (fun j => gram i j rows) v ids =
+      (rows.map fun r => r i * action r v ids).sum := by
+  induction rows with
+  | nil =>
+    induction ids with
+    | nil => rfl
+    | cons j js ih => simp only [action, gram, List.map_nil, List.sum_nil] at *; grind
+  | cons r rs ih =>
+    rw [List.map_cons, List.sum_cons, ← ih]
+    clear ih
+    induction ids with
+    | nil => simp only [action]; grind
+    | cons j js ih => simp only [action, gram] at ih ⊢; grind
+
+-- From D v = d u and the eigenvector equation, the scores Dᵀ u
+-- equal d v. Cancellation is only required for a non-null component.
+theorem dual_scores (rows : List (Nat → K)) (ids : List Nat) (v : Nat → K)
+    (u : (Nat → K) → K) (i : Nat) (d : K)
+    (cancel : ∀ a b, d*a = d*b → a = b)
+    (project : ∀ r ∈ rows, action r v ids = d * u r)
+    (eig : action (fun j => gram i j rows) v ids = d * (d * v i)) :
+    (rows.map fun r => r i * u r).sum = d * v i := by
+  apply cancel
+  rw [← eig, gram_action]
+  clear eig
+  induction rows with
+  | nil => simp only [List.map_nil, List.sum_nil]; grind
+  | cons r rs ih =>
+    obtain ⟨h,tail⟩ := List.forall_mem_cons.mp project
+    simp only [List.map_cons, List.sum_cons, h]
+    have := ih tail
+    grind
+
+-- Consumer of a projected sample, in the fitted feature order.
+theorem score_fold (xs : List Nat) (x w : Nat → K) (a : K) :
+    xs.foldl (fun z j => z + x j * w j) a = a + action x w xs := by
+  induction xs generalizing a with
+  | nil => simp only [List.foldl_nil, action]; grind
+  | cons j js ih => rw [List.foldl_cons, ih, action]; grind
+
 end Yulang.BiocFiles

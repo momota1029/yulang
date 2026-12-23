@@ -40,6 +40,7 @@ scripts! {
     BiocRandomized => "bioc/randomized.yu",
     BiocFiles => "bioc/files.yu",
     BiocFilePca => "bioc/file_pca.yu",
+    BiocPcatoolsFile => "bioc/pcatools_file.yu",
     BiocMatrixMarket => "bioc/matrix_market.yu",
     BiocMatrix => "bioc/matrix.yu",
     BiocMultiAssay => "bioc/multi_assay.yu",

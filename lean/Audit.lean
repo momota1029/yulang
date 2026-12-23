@@ -3218,6 +3218,10 @@ run_cmd do
 #print axioms Yulang.BiocFiles.intercept_mean
 #print axioms Yulang.BiocFiles.remove_intercept
 #print axioms Yulang.BiocFiles.scale_columns
+#print axioms Yulang.BiocFiles.selected_read
+#print axioms Yulang.BiocFiles.gram_action
+#print axioms Yulang.BiocFiles.dual_scores
+#print axioms Yulang.BiocFiles.score_fold
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

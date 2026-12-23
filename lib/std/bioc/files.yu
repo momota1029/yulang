@@ -9,6 +9,7 @@ pub struct matrix_file {
 } with:
     pub file.fold_file_rows = \z f -> fold_file_rows z f file
     pub file.fold_file_blocks size = \z f -> fold_file_blocks size z f file
+    pub file.fold_feature_rows key = \z f -> fold_feature_rows key z f file
 
 pub csv_matrix({header=true,columns=nil}, path: std::text::path::path) =
     source_file false header columns path
@@ -24,7 +25,7 @@ my source_file tab header columns path =
             selected
     matrix_file {location:path,tab:tab,header:header,columns:[..ids]}
 
-my labels (file:matrix_file) (wanted:list str) fields =
+my labels (file:matrix_file) (wanted:list str) key fields =
     my width = builtin::length fields
     my names = if file.header: fields else: axis_ids width
     // A row-label column exported with a blank leading header may be
@@ -32,26 +33,30 @@ my labels (file:matrix_file) (wanted:list str) fields =
     my skip = if names[0] == "" and width > 1: 1 else: 0
     my columns = (skip..<width).map: \i -> names[i]
     my matching = builtin::length wanted > 0
+    if not (key < width): builtin::abort "bioc: feature column out of bounds"
     my ids = if builtin::length file.columns > 0: file.columns
+        else if not (key < 0): (0..<width).fold []: \a i -> if i == key: a else: a+[i]
         else if matching: (skip..<width).map: \i -> i
         else: positions width
-    if skip > 0:
-        for i in ids:
-            if i == 0: builtin::abort "stats: empty column name"
+    if builtin::length ids == 0: builtin::abort "bioc: no file columns"
+    for i in ids:
+        if not (key < 0) and i == key: builtin::abort "bioc: feature ID selected as a sample"
+        if skip > 0 and i == 0: builtin::abort "stats: empty column name"
     my selected = indexed_names (ids.map: \i -> i-skip) [columns]
     my order = if matching: locate_ids wanted selected else: positions (builtin::length ids)
     {width:width,names:gather order selected,indices:gather order ids}
 
-my read_record file wanted f (info,count,state) fields =
+my read_record file wanted key f (info,count,state) fields =
     my first = info.width == 0
-    my data = if first: labels file wanted fields else: info
+    my data = if first: labels file wanted key fields else: info
     if first and file.header: (data,count,state)
     else:
         if not (builtin::length fields == data.width):
             builtin::abort "bioc: ragged matrix at data row %{count+1}"
         my value k = parse_number fields[data.indices[k]] data.names[k] count
         my row:list float = [..(0..<builtin::length data.names).map value]
-        (data,count+1,f state count row)
+        my id = if key < 0: "" else: fields[key]
+        (data,count+1,f state count id row)
 
 // An odd number of quotes flips the inside/outside state. Escaped
 // pairs do not flip it. Let the shared parser validate complete records.
@@ -65,14 +70,21 @@ my consume separator step (first,pending,state) (raw:str) =
         my rows = delimited_rows separator body
         (false,[],rows.fold state step)
 
-pub fold_file_rows initial f file = fold_rows [] initial f file
+pub fold_file_rows initial f file = fold_numeric_rows [] initial f file
 
-my fold_rows wanted initial f (file:matrix_file) =
+pub fold_feature_rows (key:int) initial f file =
+    if key < 0: builtin::abort "bioc: feature column out of bounds"
+    fold_rows [] key initial f file
+
+my fold_numeric_rows wanted initial f file =
+    fold_rows wanted (-1) initial (\a i id row -> f a i row) file
+
+my fold_rows wanted key initial f (file:matrix_file) =
     my separator = if file.tab: "\t" else: ","
     my labels:list str = []
     my indices:list int = []
     my info = {width:0,names:labels,indices:indices}
-    my step = consume separator (read_record file wanted f)
+    my step = consume separator (read_record file wanted key f)
     my lines:list str = []
     my prefix = lines.fold (true,lines,(info,0,initial)) step
     my (_,pending,(schema,n,state)) = std::io::file::fold_lines file.location prefix step
@@ -89,7 +101,7 @@ our fold_named_blocks wanted (size:int) initial f file =
         my rows = block+[row]
         if builtin::length rows == size: (f value (i+1-size) [..rows],empty)
         else: (value,rows)
-    my result = fold_rows wanted (initial,empty) add file
+    my result = fold_numeric_rows wanted (initial,empty) add file
     my (value,last_rows) = result.state
     my len = builtin::length last_rows
     my state = if len == 0: value else: f value (result.rows-len) [..last_rows]

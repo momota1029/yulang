@@ -47,6 +47,17 @@ def programs():
     yield "figures", src, None
 
 
+def checks():
+    for name, src, expected in programs():
+        yield name, src, expected, True
+    # Local paths require the native CLI. Keep them out of Wasm replay.
+    files = (GUIDE / "files.md").read_text(encoding="utf-8")
+    for i, src in enumerate(re.findall(r"```yu\n(.*?)```", files, re.DOTALL)):
+        yield f"native_guide_{i:02}", src, None, False
+    for path in sorted((GUIDE / "files").glob("*.yu")):
+        yield "native_" + path.stem, path.read_text(encoding="utf-8"), None, False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
@@ -54,8 +65,8 @@ def main():
     args = parser.parse_args()
     if args.write_yu:
         args.write_yu.mkdir(parents=True, exist_ok=True)
-    for name, src, expected in programs():
-        if args.write_yu:
+    for name, src, expected, portable in checks():
+        if args.write_yu and portable:
             (args.write_yu / f"{name}.yu").write_text(src, encoding="utf-8")
         result = subprocess.run(
             [args.cli.resolve(), "run"], input=src, text=True, capture_output=True, timeout=120

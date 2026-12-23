@@ -83,3 +83,56 @@ say: (fit.variance,result.names,result.state)
 `O(p² + bp)`。入力の最長レコードや利用者が集計状態に残すデータは別に必要になる。
 縦に長い表に向く。`rank` を小さくしても三角行列の幅は変わらない。
 列が多く非ゼロが少ないときは[疎行列](sparse.md)と[近似分解](randomized.md)も参照。
+
+## 特徴量が行のファイル
+
+[PCAtools](pcatools.md) の向きでは、1 行が 1 特徴量でサンプルが列に並ぶ。
+[測定器の出力](files/channels.csv) をこの向きのまま読み、
+[別の地点の TSV](files/held_out.tsv) を予測する[実行例](files/feature_pca.yu)。
+
+```sh
+out=${CARGO_TARGET_DIR:-target}
+"$out/release/yulang" run examples/bioc/files/feature_pca.yu
+```
+
+```yu
+use std::bioc::files::*
+use std::bioc::pcatools::*
+use std::bioc::pcatools_file::*
+
+my path s = std::text::path::of_bytes: std::text::str::to_bytes s
+my f = csv_matrix(path "examples/bioc/files/channels.csv")
+my fit = pca_feature_file(remove_var=just 0.2,rank=just 2,f)
+say: (fit.xvars,fit.kept)
+say: (fit.top_loadings 0 2).names
+```
+
+`reference` は一定のため、ばらつきが小さい方から 20% を除くと外れる。
+残る 4 行は `offset`、`drift`、`change`、`level` の順で、元の位置は
+`[4,3,2,1]`。第 1 成分の負荷量の絶対値が大きい 2 行は `offset` と `level`。
+
+| 操作 | 結果 |
+| --- | --- |
+| `fold_feature_rows key z f file`、`file.fold_feature_rows key z f` | `f 状態 行番号 特徴量ID 数値行` で集計。戻り値の列名はサンプル名 |
+| `pca_feature_file(file)`、`file.pca_feature_file` | [pca_result](pcatools.md) に選んだ特徴量と負荷量、サンプルの得点を格納 |
+| `annotated_feature_pca(feature_data,metadata,file)` | 注釈表の第 0 列の ID で各表を入力に合わせてから特徴量を選ぶ |
+| `project_feature_file(file,fit)`、`fit.project_feature_file file` | 学習時の ID で特徴量を探し、予測先のサンプル名 `yvars`、成分名 `components` と得点 `rotated` を返す |
+
+`fold_feature_rows` は `std::bioc::files` から、他の 3 関数と
+メソッドを提供する `FeatureFilePCA` は `std::bioc::pcatools_file` から読み込む。
+`key` または名前付き引数 `id_column`（既定値 0）が特徴量 ID の元の列位置。
+`columns` を省略すると、ID 列以外がすべてサンプルになる。
+明示したときに ID 列を含めるとエラー。位置指定の前後とも見出しは一意にする。
+
+学習には `center`、`scale`、`rank`、`remove_var`、`block_size` を指定でき、
+[PCAtools 形式のメモリ上の入力](pcatools.md)と選択規則は共通。
+注釈表には選択前のすべての ID が一つずつ必要。予測には残った特徴量が一つずつ必要で、
+余分な特徴量の行も数値として読んだ後で計算から外す。ID は空欄と重複を許さない。
+
+テキストは 1 回読み、`std::io::float_rows` に数値行を一時保存する。
+ホストは大きな表を一時ファイルに退避するため、元の行数 × サンプル数 × 8 バイト程度の
+空き容量が必要になる。モデルは一時表を閉じた後も使える。
+サンプル数 `n` が選択後の特徴量数 `p` 以下なら、分解に使う三角行列は `n × n`。
+特徴量は分割して処理し、指定した成分の得点と負荷量、列変換と注釈を保持する。
+`n > p` なら選んだ `p × n` の値をメモリに取り出して `p × p` の三角行列で計算する。
+サンプル数が特に多いときは、サンプルを行に置いて `fit_file_pca` を使うとよい。

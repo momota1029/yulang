@@ -105,10 +105,13 @@ our prepare_series centered scaled (row: list float) =
 // The largest transformed magnitude supplies the common scale for QR.
 // Only the four summaries survive the processing of a column.
 our fit_columns centered scaled source =
-    my summarize col =
-        my r = prepare_series centered scaled col
-        (r.origin,r.offset,r.scale,maximum: r.values.map magnitude)
-    my columns = summarize_source_cols summarize source
+    column_parameters: summarize_source_cols (series_summary centered scaled) source
+
+our series_summary centered scaled col =
+    my r = prepare_series centered scaled col
+    (r.origin,r.offset,r.scale,maximum: r.values.map magnitude)
+
+our column_parameters columns =
     my add (origins,offsets,scales,peak) (a,b,s,x) =
         (origins+[a],offsets+[b],scales+[s],if x > peak: x else: peak)
     my (a,b,s,peak) = columns.fold ([],[],[],0.0) add

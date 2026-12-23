@@ -1,0 +1,6 @@
+channel,north,south,east,west
+reference,42,42,42,42
+level,9,11,10,10
+change,0,0,-2,2
+drift,-2,-2,2,2
+offset,-5,5,0,0
