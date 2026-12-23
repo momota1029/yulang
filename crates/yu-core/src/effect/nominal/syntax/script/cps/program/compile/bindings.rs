@@ -522,7 +522,7 @@ impl<'a> Compiler<'a> {
                             && head.kind() == K::IdentifierExpression
                             && let Some(name) = plain_identifier(&head)
                             && !matches!(name, "true" | "false")
-                            && let Some(key) = link.value_key(Some(i), name, &head, false)?
+                            && let Some(key) = link.value_key(Some(i), name, &head, || false)?
                         {
                             if let Some(&binding @ Binding::LinkedAlias(_)) =
                                 self.names.get(key).and_then(|xs| xs.last())

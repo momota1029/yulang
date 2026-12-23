@@ -92,14 +92,14 @@ impl Driver<'_> {
     ) -> Option<String> {
         let name = token.text();
         let site = token.parent()?;
-        if let Some(head) = site.next_sibling().filter(|n| n.kind() == K::PathTail) {
+        if let Some(head) = path_tail(&site) {
             let at = self.module_path(position, name, &site)?;
             let path: Vec<_> = std::iter::successors(Some(head), Node::next_sibling)
                 .take_while(|n| n.kind() == K::PathTail)
                 .collect();
             return at.path(&site, &path).ok();
         }
-        link.value_key(position, name, &site, self.globals.get(name).is_some())
+        link.value_key(position, name, &site, || self.globals.get(name).is_some())
             .ok()?
             .map(str::to_owned)
     }

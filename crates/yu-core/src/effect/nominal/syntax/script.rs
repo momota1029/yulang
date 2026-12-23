@@ -1606,7 +1606,7 @@ impl Driver<'_> {
         }
         if let Some(link) = self.link
             && let Some(key) =
-                link.value_key(position, name, site, self.globals.get(name).is_some())?
+                link.value_key(position, name, site, || self.globals.get(name).is_some())?
         {
             return self
                 .linked_value(key)
@@ -1673,6 +1673,23 @@ fn missing_projection(site: &Node, name: &str, scalar: Option<Base>) -> Diagnost
 
 fn mismatch(site: &Node) -> Diagnostic {
     error(site, Cause::InconsistentTypes)
+}
+
+// The next node after a name is often an argument. A dependency
+// only needs its cursor for a qualified path. Skip intervening tokens
+// exactly as next_sibling does, including at a zero-width occurrence.
+fn path_tail(site: &Node) -> Option<Node> {
+    let parent = site.parent()?;
+    let green = parent.green();
+    let next = green
+        .children()
+        .skip(site.index() + 1)
+        .find_map(rowan::NodeOrToken::into_node)?;
+    if next.kind() == K::PathTail.into() {
+        site.next_sibling()
+    } else {
+        None
+    }
 }
 
 fn single(n: &Node) -> Check<Node> {

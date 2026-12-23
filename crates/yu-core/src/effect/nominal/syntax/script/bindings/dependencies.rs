@@ -26,7 +26,7 @@ impl Driver<'_> {
     ) -> Option<&Data> {
         let name = token.text();
         let site = token.parent()?;
-        if let Some(first) = site.next_sibling().filter(|n| n.kind() == K::PathTail) {
+        if let Some(first) = path_tail(&site) {
             let tails = std::iter::successors(first.next_sibling(), Node::next_sibling)
                 .take_while(|n| n.kind() == K::PathTail);
             if let Some(at) = self.module_path(position, name, &site) {

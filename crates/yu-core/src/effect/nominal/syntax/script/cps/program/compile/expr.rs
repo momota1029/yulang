@@ -271,7 +271,7 @@ impl Compiler<'_> {
             if matches!(name, "true" | "false") || self.names.contains_key(name) {
                 return Ok(None);
             }
-            let prebound = position.is_none() && self.declarations.contains(name);
+            let prebound = || position.is_none() && self.declarations.contains(name);
             let Some(key) = link.value_key(position, name, head, prebound)? else {
                 return Ok(None);
             };

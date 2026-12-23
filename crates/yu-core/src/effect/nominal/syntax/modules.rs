@@ -579,7 +579,7 @@ impl Link {
         if !self.imported_reference {
             return Ok(false);
         }
-        Ok(self.value_key(position, name, site, false)? == Some(super::prelude::REFERENCE_KEY))
+        Ok(self.value_key(position, name, site, || false)? == Some(super::prelude::REFERENCE_KEY))
     }
 
     fn impl_scope(&self, site: &Node) -> Option<usize> {
@@ -986,12 +986,13 @@ impl Link {
 
     // A companion body can fall between two initializer positions.
     // Its lexical predecessor is not the binding being initialized.
+    // Only a forward lookup in this scope can need the ambient binding.
     pub fn value_key(
         &self,
         position: Option<usize>,
         name: &str,
         site: &Node,
-        prebound: bool,
+        prebound: impl FnOnce() -> bool,
     ) -> Result<Option<&str>, Diagnostic> {
         let mut owner = 0;
         if !self.flat {
@@ -1031,11 +1032,11 @@ impl Link {
         ids: &'a [Local],
         k: usize,
         current: Option<usize>,
-        prebound: bool,
+        prebound: impl FnOnce() -> bool,
     ) -> Option<&'a str> {
         // §2.1, §2.4. A local function header outranks a prelude glob
         // even before its body. Existing value bindings stay lexical.
-        if k == 0 && prebound && !function(&self.items[ids[0].position]) {
+        if k == 0 && prebound() && !function(&self.items[ids[0].position]) {
             return None;
         }
         let mut local = &ids[k.saturating_sub(1)];
@@ -1201,7 +1202,7 @@ impl<'a> At<'a> {
             let frame = &self.link.scopes[i];
             if let Some(ids) = frame.local.get(name) {
                 let k = ids.partition_point(|local| local.position <= self.position);
-                if let Some(key) = self.link.local_key(ids, k, Some(self.position), false) {
+                if let Some(key) = self.link.local_key(ids, k, Some(self.position), || false) {
                     return Ok(Some(self.resolved(key)));
                 }
             }
