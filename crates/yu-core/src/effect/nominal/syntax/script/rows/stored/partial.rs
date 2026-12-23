@@ -28,10 +28,13 @@ pub(in super::super) struct Prefix {
     name: String,
     key: PrefixKey,
     tail: Option<Node>,
+    producers: smallvec::SmallVec<[Node; 1]>,
 }
 
 pub(super) struct CachedPrefix {
     scheme: Arc<Scheme>,
+    // Only closed layouts of the same literal producers in this driver.
+    replies: Box<[(usize, lists::RowShape)]>,
     // A solved positional call may have recorded that no {} is inserted.
     keep_positional: bool,
 }
@@ -92,6 +95,7 @@ impl Driver<'_> {
         let (callee, value) = input(&head, true)?;
         let prefix = self.remaining_prefix(value)?;
         let mut ids = vec![Input::Global(callee)];
+        let mut producers = smallvec::SmallVec::new();
         let mut argument = |mut arg: Node| {
             if arg.kind() == K::OperatorChain {
                 arg = single(&arg).ok()?;
@@ -101,7 +105,9 @@ impl Driver<'_> {
             {
                 Input::Global(input(&arg, false)?.0)
             } else {
-                Input::Constant(Box::new(constant::Constant::read(self, slot, &arg)?))
+                let (input, producer) = constant::Constant::read(self, slot, arg)?;
+                producers.extend(producer);
+                Input::Constant(Box::new(input))
             };
             ids.push(key);
             Some(())
@@ -140,6 +146,7 @@ impl Driver<'_> {
                 inputs: ids,
             },
             tail,
+            producers,
         })
     }
 
@@ -149,11 +156,24 @@ impl Driver<'_> {
         };
         // Rebuild the decision at this call's own site. The cache never
         // retains a syntax node from a preceding use.
+        if cached
+            .replies
+            .iter()
+            .any(|(i, _)| *i >= prefix.producers.len())
+        {
+            return false;
+        }
         if cached.keep_positional {
             let Some(tail) = &prefix.tail else {
                 return false;
             };
             self.decisions.call_plans.insert(tail.clone(), false);
+        }
+        for (i, shape) in &cached.replies {
+            self.decisions.column_plans.insert(
+                prefix.producers[*i].clone(),
+                ColumnPlan::Fixed(shape.clone()),
+            );
         }
         #[cfg(test)]
         if prefix.key.has_constant() {
@@ -176,7 +196,7 @@ impl Store {
             && binder == &prefix.name
             && s.captures.is_none()
             && s.stored.is_none()
-            && graph.independent_prefix()
+            && let Some(replies) = graph.prefix_replies(&prefix)
         {
             let keep_positional = match graph.plans.as_slice() {
                 [] => false,
@@ -192,6 +212,7 @@ impl Store {
                 prefix.key,
                 CachedPrefix {
                     scheme: s.clone(),
+                    replies,
                     keep_positional,
                 },
             );
@@ -200,10 +221,9 @@ impl Store {
 }
 
 impl Graph {
-    fn independent_prefix(&self) -> bool {
-        self.shared.is_empty()
+    fn prefix_replies(&self, prefix: &Prefix) -> Option<Box<[(usize, lists::RowShape)]>> {
+        if !(self.shared.is_empty()
             && self.float_cells.is_empty()
-            && self.column_plans.is_empty()
             && self.reference_centers.is_empty()
             && self.column_sites.is_empty()
             && self.operator_sites.is_empty()
@@ -214,6 +234,21 @@ impl Graph {
             && self.display_sites.is_empty()
             && self.keyed_sites.is_empty()
             && self.settled_buffers.is_empty()
-            && self.buffered.is_empty()
+            && self.buffered.is_empty())
+        {
+            return None;
+        }
+        // The prefix is positional. Decline an out-of-order site in one pass.
+        let mut producers = prefix.producers.iter().enumerate();
+        self.column_plans
+            .iter()
+            .map(|(site, plan)| {
+                let ColumnPlan::Fixed(shape) = plan else {
+                    return None;
+                };
+                let (index, _) = producers.find(|(_, n)| *n == site)?;
+                Some((index, shape.clone()))
+            })
+            .collect()
     }
 }

@@ -321,6 +321,30 @@ visit [1,2,1]"#
     }
 
     #[test]
+    fn a_reused_literal_prefix_rebinds_each_result_to_its_new_lambda() {
+        let code = Prelude::standard()
+            .unwrap()
+            .compile_script(
+                r#"my collect f _ =
+    my ys = [1,2].fold []: \out x ->
+        say x
+        out+[f x]
+    ys[1]
+my a = collect (\_ -> 11)
+my b = collect (\_ -> 22)
+a()
+b()"#
+                    .into(),
+            )
+            .unwrap();
+        let mut out = Vec::new();
+        assert_eq!(code.constant_hits, 1);
+        assert_eq!(code.run(&mut out, 64).unwrap(), ["11", "22"]);
+        assert_eq!(out, b"1\n2\n1\n2\n");
+        assert_eq!(writes(&code), 2);
+    }
+
+    #[test]
     fn supplied_functions_use_their_own_results_after_partial_application() {
         let src = r#"my collect xs f = xs.fold []: \out x -> out+[f x]
 my tag (i:int) =

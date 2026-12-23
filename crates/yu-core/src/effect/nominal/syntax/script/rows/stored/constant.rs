@@ -33,18 +33,23 @@ fn scalar(node: &Node) -> Option<Base> {
 }
 
 impl Constant {
-    pub(super) fn read(d: &Driver<'_>, position: usize, arg: &Node) -> Option<Self> {
+    // Keep the actual unary producer outside the key so a cache hit
+    // can attach its result layout to the current source occurrence.
+    pub(super) fn read(d: &Driver<'_>, position: usize, arg: Node) -> Option<(Self, Option<Node>)> {
         let node = match arg.kind() {
-            K::ParenthesizedExpression if !records::comma(arg) => {
-                single(&one(arg, K::OperatorChain).ok()?).ok()?
+            K::ParenthesizedExpression if !records::comma(&arg) => {
+                single(&one(&arg, K::OperatorChain).ok()?).ok()?
             }
-            _ => arg.clone(),
+            _ => arg,
         };
         if node.kind() != K::LambdaExpression {
-            return Some(Self::Scalar {
-                arity: 0,
-                base: scalar(&node)?,
-            });
+            return Some((
+                Self::Scalar {
+                    arity: 0,
+                    base: scalar(&node)?,
+                },
+                None,
+            ));
         }
         // No pattern, annotation, default or local name can influence
         // resolution in the body of an all-wildcard lambda.
@@ -62,11 +67,15 @@ impl Constant {
         let chain = strip(&body).ok()?;
         let mut parts = chain.children();
         let head = parts.next()?;
+        let producer = (arity == 1).then_some(node);
         let Some(arg) = parts.next() else {
-            return Some(Self::Scalar {
-                arity,
-                base: scalar(&head)?,
-            });
+            return Some((
+                Self::Scalar {
+                    arity,
+                    base: scalar(&head)?,
+                },
+                producer,
+            ));
         };
         if head.kind() != K::IdentifierExpression
             || arg.kind() != K::MlArgument
@@ -107,11 +116,14 @@ impl Constant {
             let literal = single(&strip(&rhs).ok()?).ok()?;
             fields.push((key?, scalar(&literal)?));
         }
-        Some(Self::Construct {
-            arity,
-            owner: owner.to_owned(),
-            fields,
-        })
+        Some((
+            Self::Construct {
+                arity,
+                owner: owner.to_owned(),
+                fields,
+            },
+            producer,
+        ))
     }
 }
 
