@@ -77,3 +77,16 @@ say: (copy.nnzero,copy.col_ptr[1],copy.values[0],copy.values[255])"#,
         "(256, 256, 1.0, 256.0)\n",
     );
 }
+
+#[test]
+fn weighted_summaries_do_not_copy_every_earlier_observation() {
+    check_storage(
+        r#"my unit = ids.map: \_ -> 1.0
+my diag = sparse_matrix n n ids ids xs
+my med = m.col_weighted_medians unit
+my mad = m.col_frequency_mads (ids.map: \_ -> 1)
+my sparse = diag.col_weighted_medians xs
+say: (med[0],mad[0] == 1.4826*64.0,sparse[255],(diag.col_collapse ids)[255])"#,
+        "(128.5, true, 0.0, 256.0)\n",
+    );
+}

@@ -149,14 +149,21 @@ multi_data <- list(complete=unname(complete.cases(multi)),
 delayed <- DelayedArray(x)
 matrix_data <- delayed_data <- list()
 for (axis in c("row","col")) {
+    width <- if (axis == "row") ncol(x) else nrow(x)
+    size <- if (axis == "row") nrow(x) else ncol(x)
     for (suffix in c("Sums2","Means2","Vars","Sds","Medians","Mins","Maxs","Ranges",
-                     "IQRs","Mads","Quantiles","Ranks","WeightedMeans","Counts","LogSumExps")) {
+                     "IQRs","Mads","Quantiles","Ranks","WeightedMeans","Counts","LogSumExps",
+                  "OrderStats","Anys","Alls","Collapse","WeightedVars","WeightedSds",
+                  "WeightedMedians","WeightedMads")) {
         fun <- getExportedValue("MatrixGenerics",paste0(axis,suffix))
         args <- switch(suffix,
             Quantiles=list(probs=c(0.1,0.5,0.9)),
             Ranks=list(ties.method="average",preserveShape=TRUE),
-            WeightedMeans=list(w=seq_len(if (axis=="row") ncol(x) else nrow(x))),
-            Counts=list(value=7), list())
+            OrderStats=list(which=2L),
+            Collapse=list(idxs=(seq_len(size) %% width)+1L),
+            WeightedVars=, WeightedSds=, WeightedMedians=, WeightedMads=,
+            WeightedMeans=list(w=seq_len(width)),
+            Anys=, Alls=, Counts=list(value=7), list())
         matrix_data[[paste0(axis,suffix)]] <- unname(do.call(fun,c(list(x),args)))
         delayed_data[[paste0(axis,suffix)]] <- unname(do.call(fun,c(list(delayed * 2),args)))
     }

@@ -47,7 +47,14 @@ say: (m.sparse_rbind m).realize
     names = []
     for axis, size in (("row", len(data[0])), ("col", len(data))):
         weights = literal(list(range(1, size+1)))
-        for key, method in dict(methods, WeightedMeans="weighted_means " + weights).items():
+        length = len(data) if axis == "row" else len(data[0])
+        indices = literal([(i+1) % size for i in range(length)])
+        # sparseMatrixStats uses the discrete median for integer weights.
+        checks = dict(methods, WeightedMeans="weighted_means " + weights, OrderStats="order_stats 1",
+                      Anys="any 0.0", Alls="all 0.0", Collapse="collapse " + indices,
+                      WeightedVars="frequency_vars " + weights, WeightedSds="frequency_sds " + weights,
+                      WeightedMedians="frequency_medians " + weights, WeightedMads="frequency_mads " + weights)
+        for key, method in checks.items():
             program.append(f"say: m.{axis}_{method}")
             names.append(axis + key)
     actual = run(args, "sparse_summaries", "\n".join(program) + "\n")

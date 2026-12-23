@@ -37,14 +37,21 @@ jj <- c(1L,6L,6L,4L,7L,2L)
 entries <- summary(x)
 means <- list()
 for (axis in c("row","col")) {
+    width <- if (axis == "row") ncol(x) else nrow(x)
+    size <- if (axis == "row") nrow(x) else ncol(x)
     for (kind in c("Sums2","Means2","Mins","Maxs","Ranges","Vars","Sds",
-                   "Medians","Mads","IQRs","Counts","Quantiles","Ranks","WeightedMeans","LogSumExps")) {
+                   "Medians","Mads","IQRs","Counts","Quantiles","Ranks","WeightedMeans","LogSumExps",
+                  "OrderStats","Anys","Alls","Collapse","WeightedVars","WeightedSds",
+                  "WeightedMedians","WeightedMads")) {
         name <- paste0(axis,kind)
         fn <- getExportedValue("MatrixGenerics",name)
         opts <- switch(kind, Quantiles=list(probs=c(0,.15,.5,.9,1)),
                        Ranks=list(ties.method="average", preserveShape=TRUE),
-                       WeightedMeans=list(w=seq_len(if (axis=="row") ncol(x) else nrow(x))),
-                       Counts=list(value=0), list())
+                       OrderStats=list(which=2L),
+                       Collapse=list(idxs=(seq_len(size) %% width)+1L),
+                       WeightedVars=, WeightedSds=, WeightedMedians=, WeightedMads=,
+                       WeightedMeans=list(w=seq_len(width)),
+                       Anys=, Alls=, Counts=list(value=0), list())
         means[[name]] <- unname(do.call(fn,c(list(x),opts)))
     }
 }
