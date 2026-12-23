@@ -62,6 +62,7 @@ pub struct compressed_matrix {
     pub m.crossprod x = sparse_crossprod x m
     pub m.block rows cols = matrix_block rows cols m
     pub m.realize = realize_matrix m
+    pub m.as_delayed = delayed_sparse m
     pub m.delayed_sparse = delayed_sparse m
 
 my extents(n: int, p: int) =

@@ -27,9 +27,11 @@ say fit.loadings
 | 通常の数値行列 | `pca_tools(m)` または `m.pca_tools` |
 | サンプルが行の数値行列 | `pca_tools(transposed=true, m)` |
 | `array (array float)` | `pca_array(m)` |
+| [疎行列](sparse.md)、[遅延行列](sources.md)、自作の `MatrixSource` | `pca_source(m)` または `m.pca_source` |
+| 同じ入力に行と列の注釈を付ける場合 | `annotated_pca(rows,cols,m)` |
 | [実験](README.md)の測定行列 | `e.assay_pca 0` または `assay_pca(scale=true, 0, e)` |
 
-`PrincipalComponents` が `pca_tools` と `assay_pca` のメソッドを提供する。
+`PrincipalComponents` が `pca_tools`、`pca_source`、`assay_pca` のメソッドを提供する。
 オプションを変えるときは関数を呼ぶ。既存の [`std::stats::multivariate`](../stats/README.md)
 の `pca` は行が観測で、`explained_ratio` は 1 を全体とする比率。こちらの `variance` は百分率。
 
@@ -43,6 +45,36 @@ say fit.loadings
   数値的に分散 0 の成分も含み得る。
 - 有限値の長方形行列、1 特徴量以上、2 サンプル以上を使う。前処理後の全成分の分散和は正である必要がある。
   欠測した測定値は[欠測処理](../stats/preparation.md)で先に扱う。
+
+## 疎行列での学習と ID による射影
+
+[分割読み出し](decomposition.md)でも `pca_tools` と同じ `center`、`scale`、`rank`、
+`remove_var` を使える。注釈を省略した `pca_source` は行と列に 0 始まりの位置を文字列で付ける。
+`transposed=true` なら行をサンプルとして読む。
+`annotated_pca` は行の注釈、列の注釈、行列の順に受け取る。
+各表には見出しがあり、先頭列に空でない一意な ID を並べる。
+
+```yulang
+use std::bioc::pcatools::*
+use std::bioc::sparse::*
+
+my m = sparsify [[-1.0,1.0,0.0,0.0],[0.0,0.0,-2.0,2.0]]
+my rows = [["code","unit"],["u","m"],["v","s"]]
+my cols = [["id"],["N"],["S"],["E"],["W"]]
+my fit = annotated_pca(rank=just 1,block_size=2,rows,cols,m)
+my next = sparsify [[5.0,-1.0],[3.0,0.0]]
+say fit.variance
+say: fit.project_source ["v","u"] next
+```
+
+```text
+[80.0]
+[[5.0], [-1.0]]
+```
+
+`project_source ids source fit` は入力行の ID を学習済みの `fit.xvars` と照合する。
+余分な特徴量があってもよく、必要な行だけを読み出す。必要な ID の欠落、重複、空の ID はエラーになる。
+`fit.project_source` と `fit.project_assay` は、どの入口で作った `pca_result` にも使える。
 
 ## 結果を取り出す
 

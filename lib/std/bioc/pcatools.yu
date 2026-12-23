@@ -1,6 +1,8 @@
 // PCAtools convention: features by samples, percentages of total variance,
 // sample scores by component and retained features by component.
-use std::bioc::{*, positions, locate_ids, check_index, paired_map}
+use std::bioc::{*, positions, locate_ids, check_index, paired_map, axis_ids, id_table, annotation_ids, unique_ids}
+use std::bioc::delayed::*
+use std::bioc::singular::{*, small_axis, array_rows, project_rows, checked_rank}
 use std::bioc::scaled::{*, rms, prepare_series}
 use std::stats::*
 use std::stats::frame::*
@@ -25,6 +27,7 @@ pub struct pca_result {
     pub fit.get_loadings ids = get_loadings ids fit
     pub fit.get_scores ids = get_scores ids fit
     pub fit.project_assay index e = project_assay index e fit
+    pub fit.project_source ids source = project_source ids source fit
     pub fit.reconstruct = reconstruct_pca fit
     pub fit.cumulative_variance = cumulative_variance fit
     pub fit.eigenvalues = fit.sdev.map square
@@ -49,9 +52,56 @@ pub pca_array({center=true, scale=false, rank=nil, remove_var=nil}, values: arra
 pub assay_pca({center=true, scale=false, rank=nil, remove_var=nil}, index: int, e) =
     fit_assay center scale rank remove_var index e.as_experiment
 
+// Keep PCAtools' features-by-samples convention. BiocSingular-style
+// run_pca consumes observations by variables, so transpose the reader.
+pub pca_source({center=true, scale=false, rank=nil, remove_var=nil, transposed=false,
+                block_size=64}, source) =
+    my view = as_delayed source
+    my m = if transposed: delayed_transpose view else: view
+    my count = check_source rank remove_var block_size m
+    my row_names = axis_ids m.rows
+    my col_names = axis_ids m.cols
+    my axes = (id_table row_names,id_table col_names,row_names,col_names)
+    fit_source center scale rank remove_var block_size count axes m
+
+pub annotated_pca({center=true, scale=false, rank=nil, remove_var=nil, block_size=64},
+                   feature_data, metadata, source) =
+    my m = as_delayed source
+    my count = check_source rank remove_var block_size m
+    my rows = annotation_ids feature_data
+    my cols = annotation_ids metadata
+    if not (builtin::length rows == m.rows): builtin::abort "bioc: wrong feature count"
+    if not (builtin::length cols == m.cols): builtin::abort "bioc: wrong sample count"
+    fit_source center scale rank remove_var block_size count (feature_data,metadata,rows,cols) m
+
+my check_source limit fraction size (m: delayed_matrix) =
+    if m.rows < 1: builtin::abort "bioc: no features"
+    if m.cols < 2: builtin::abort "bioc: PCA requires at least two samples"
+    my count = case fraction:
+        nil -> m.rows
+        just p -> keep_count p m.rows
+    my k = checked_rank limit size m.cols count
+    count
+
+my fit_source centered scaled limit fraction size count axes (m: delayed_matrix) =
+    my (feature_data,metadata,row_names,col_names) = axes
+    my kept = case fraction:
+        nil -> positions count
+        just _ -> by_spread count: summarize_source_rows (spread centered) m
+    my data = case fraction:
+        nil -> m
+        just _ -> delayed_subset kept (positions m.cols) m
+    my fit = run_pca(center=centered,scale=scaled,rank=limit,block_size=size,delayed_transpose data)
+    my names = (positions: builtin::length fit.sdev).map: \j -> "PC%{j+1}"
+    pca_result {rotated:fit.x, loadings:fit.rotation, variance:fit.variance, sdev:fit.sdev,
+        kept:kept, xvars:gather kept row_names, yvars:col_names, components:names,
+        feature_data:take_rows kept feature_data, metadata:metadata,
+        origins:fit.transform.origins, offsets:fit.transform.offsets, scales:fit.transform.scales}
+
 pub role PrincipalComponents 'e:
     pub e.assay_pca index = assay_pca(index,e)
     pub e.pca_tools = pca_tools(e)
+    pub e.pca_source = pca_source(e)
 impl PrincipalComponents 'e
 
 pub get_components ids (fit: pca_result) = gather ids fit.components
@@ -75,13 +125,15 @@ pub top_loadings(component: int, n: int, fit: pca_result) =
 // New columns may arrive with features reordered, or with extra rows.
 // Only the fitted origins, offsets, scales and loadings are used.
 pub project_assay index e (fit: pca_result) =
-    my ids = locate_ids fit.xvars (row_ids e)
-    my rows = gather ids (assay_at index e)
-    my apply i =
-        rows[i].map: \x -> ((x-fit.origins[i])-fit.offsets[i])/fit.scales[i]
-    my standardized = (positions: builtin::length ids).map apply
-    if (experiment_size e).samples == 0: []
-    else: matmul (transpose standardized) fit.loadings
+    project_source (row_ids e) (delayed_assay index e) fit
+
+pub project_source(row_names: list str, source, fit: pca_result) =
+    my m = as_delayed source
+    if not (builtin::length row_names == m.rows): builtin::abort "bioc: wrong feature count"
+    my ids = locate_ids fit.xvars (unique_ids row_names)
+    my samples = delayed_transpose: delayed_subset ids (positions m.cols) m
+    my t = column_scaling {origins:[..fit.origins],offsets:[..fit.offsets],scales:[..fit.scales]}
+    project_rows (transpose fit.loadings) (apply_columns t samples)
 
 pub reconstruct_pca(fit: pca_result) =
     my rows = matmul fit.loadings (transpose fit.rotated)
@@ -114,12 +166,17 @@ my keep_features centered fraction (rows: list (list float)) =
     my f = builtin::length rows
     case fraction:
         nil -> positions f
-        just p ->
-            my (count,_) = quantile_index (1.0-probability p) (f+1)
-            my k = if count < 1: 1 else: count
-            my spread row = if centered: sd row else: rms row
-            my ids = order: rows.map: \row -> -spread row
-            gather (positions k) ids
+        just p -> by_spread (keep_count p f): rows.map: spread centered
+
+my keep_count p f =
+    my (count,_) = quantile_index (1.0-probability p) (f+1)
+    if count < 1: 1 else: count
+
+my spread centered row = if centered: sd row else: rms row
+
+my by_spread count spreads =
+    my ids = order: spreads.map: \x -> -x
+    gather (positions count) ids
 
 my prepare centered scaled (rows: list (list float)) =
     my add (origins,offsets,scales,values) row =
@@ -138,7 +195,7 @@ my principal_axes(k: int, rows: list (list float)) =
     my svd = jacobi_columns columns
     my ids = gather (positions k) svd.indices
     my percent = variance_shares ids svd.squares
-    my sdev = ids.map: \j -> svd.scale*root(svd.squares[j]/(n-1))
+    my sdev = ids.map: \j -> svd.scale*(svd.lengths[j]/root(1.0*(n-1)))
     check_values sdev
     my features = positions p
     my samples = positions n
@@ -146,11 +203,11 @@ my principal_axes(k: int, rows: list (list float)) =
     // was smaller, both factors are available after the same sweep.
     my axis (axes,coordinates) j =
         my base = (n+p)*j
-        my norm = root svd.squares[j]
+        my norm = svd.lengths[j]
         my null_axis = svd.squares[j] < 1.0e-28
         my raw =
             if not by_sample: features.map: \i -> svd.rotated[base+n+i]
-            else if null_axis: complement features axes
+            else if null_axis: small_axis features axes (features.map: \i -> svd.rotated[base+i])
             else: features.map: \i -> svd.rotated[base+i]/norm
         my pivot a x = if magnitude x > magnitude a: x else: a
         my sign = if raw.fold 0.0 pivot < 0.0: -1.0 else: 1.0
@@ -165,32 +222,9 @@ my principal_axes(k: int, rows: list (list float)) =
     my (axes,coords) = ids.fold ([],[]) axis
     {scores:array_rows coords, loadings:array_rows axes, percent:percent, sdev:sdev}
 
-// Keep the outer array and expose each materialized row through its
-// list view so that std::stats accepts the whole matrix directly.
-my array_rows(columns: list (list float)): array (list float) =
-    my (_,n) = matrix_dimensions columns
-    my row i = [..columns.map: \col -> col[i]]
-    [..(positions n).map row]
-
 my variance_shares ids squares =
     my total = sum squares
     ids.map: \j -> 100.0*(squares[j]/total)
-
-// A zero singular value cannot define a loading by division. Project
-// the least represented coordinate twice to complete an orthonormal basis.
-my complement(ids: list int, axes: list (list float)) =
-    my represented i = axes.fold 0.0: \s axis -> s+square(axis[i])
-    my least (best,mass) i =
-        my s = represented i
-        if s < mass: (i,s) else: (best,mass)
-    my (j,_) = ids.fold (0,2.0) least
-    my unit = ids.map: \i -> if i == j: 1.0 else: 0.0
-    my remove v axis =
-        my t = inner v axis
-        paired_map (\x y -> x-t*y) v axis
-    my residual = axes.fold (axes.fold unit remove) remove
-    my norm = root: positive: inner residual residual
-    residual.map: \x -> x/norm
 
 // Preserve the denominator for truncated fits. Component selectors
 // are zero-based, but rules that answer "how many?" return counts.

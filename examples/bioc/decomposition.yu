@@ -1,0 +1,20 @@
+use std::bioc::*
+use std::bioc::delayed::*
+use std::bioc::sparse::*
+use std::bioc::singular::*
+use std::bioc::pcatools::*
+
+// Each row is an observation here.
+my obs = sparse_matrix 4 2 [0,1,2,3] [0,0,1,1] [-1.0,1.0,-2.0,2.0]
+say: singular_values(block_size=2,obs)
+my p = run_pca(rank=just 1,block_size=3,obs)
+say p.variance
+say: p.predict_rows (delayed_rows [[3.0,5.0],[0.0,-1.0]])
+
+// PCAtools reads features down the rows and preserves both tables.
+my features = [["code","unit"],["u","m"],["v","s"]]
+my sites = [["id","group"],["N","1"],["S","1"],["E","2"],["W","2"]]
+my fit = annotated_pca(rank=just 1,block_size=2,features,sites,obs.delayed_transpose)
+say fit.components
+say fit.feature_data
+say: fit.project_source ["v","u"] (sparsify [[5.0,-1.0],[3.0,0.0]])

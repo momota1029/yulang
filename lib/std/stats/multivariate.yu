@@ -85,7 +85,7 @@ our jacobi_columns columns = jacobi true columns
 // identity block and rotate just the observations on that path.
 our jacobi_spectrum columns =
     my result = jacobi false columns
-    {squares:result.squares, indices:result.indices}
+    {squares:result.squares, indices:result.indices, scale:result.scale, lengths:result.lengths}
 
 my jacobi(vectors: bool, columns: list (list float)) =
     my p = builtin::length columns
@@ -106,8 +106,50 @@ my jacobi(vectors: bool, columns: list (list float)) =
         my add s i = s+square(result[offset+i])
         a+[(0..<n).fold 0.0 add]
     my ss = (0..<p).fold [] mass
-    my ids = order: ss.map: \x -> -x
-    {squares:ss, scale:scale, indices:ids, rotated:result}
+    my lengths = (0..<p).map: \j -> column_norm n (j*stride) result ss[j]
+    my ids = order: lengths.map: \x -> -x
+    {squares:ss, scale:scale, indices:ids, lengths:lengths, rotated:result}
+
+// Column norms are needed independently of their squares. A nonzero
+// singular value can be representable even when its square underflows.
+my column_norm n offset xs ss =
+    if ss > 1.0e-280: root ss
+    else:
+        my peak a i =
+            my x = magnitude xs[offset+i]
+            if a < x: x else: a
+        my scale = (0..<n).fold 0.0 peak
+        if scale == 0.0: 0.0
+        else:
+            my add s i = s+square(xs[offset+i]/scale)
+            scale*root((0..<n).fold 0.0 add)
+
+// When the column sizes are very different, work with the correlation
+// and a ratio in [0,1]. The angle is invariant under a common rescaling.
+// Write z = d/h in t = sign(z)/(abs(z)+sqrt(1+z*z)) to avoid squaring z.
+my small_rotation n a b xs xx yy =
+    my u = column_norm n a xs xx
+    my v = column_norm n b xs yy
+    if u == 0.0 or v == 0.0: (1.0,0.0)
+    else:
+        my add s i = s+(xs[a+i]/u)*(xs[b+i]/v)
+        my corr = (0..<n).fold 0.0 add
+        my r = if u < v: u/v else: v/u
+        my h = 2.0*corr*r
+        // At the subnormal grid, rounding one update in each row
+        // can be larger than the projection being removed. Repeating
+        // such a rotation may only alternate the sign of that column.
+        my smaller = if u < v: u else: v
+        my on_grid = smaller < 2.2250738585072014e-308 and
+            smaller*(magnitude corr) < 5.0e-324*(1.0+root(1.0*n))
+        if magnitude corr < 1.0e-14 or h == 0.0 or on_grid:
+            (1.0,0.0)
+        else:
+            my d = (1.0-r)*(1.0+r)
+            my sign = if v < u: -1.0 else: 1.0
+            my t = if d == 0.0: 1.0 else: sign*h/(d+root(d*d+h*h))
+            my c = 1.0/root(1.0+t*t)
+            (c,t*c)
 
 my rotation(n: int, a: int, b: int, xs: list float) =
     my step (xx,xy,yy) i =
@@ -115,8 +157,8 @@ my rotation(n: int, a: int, b: int, xs: list float) =
         my y = xs[b+i]
         (xx+x*x,xy+x*y,yy+y*y)
     my (xx,xy,yy) = (0..<n).fold (0.0,0.0,0.0) step
-    // Treat axes below rounding noise as null directions.
-    if xx < 1.0e-28 or yy < 1.0e-28 or not (magnitude xy > 1.0e-14*root(xx*yy)):
+    if xx < 1.0e-28 or yy < 1.0e-28: small_rotation n a b xs xx yy
+    else if not (magnitude xy > 1.0e-14*root(xx*yy)):
         (1.0,0.0)
     else:
         my z = (yy-xx)/(2.0*xy)

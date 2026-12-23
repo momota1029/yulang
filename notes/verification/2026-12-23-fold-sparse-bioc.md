@@ -92,6 +92,43 @@ python3 -B tools/bioc/compare_sparse.py "$out/debug/yulang"
   転置して保存し、`readMM` で戻した行列の形と全要素が R の転置結果に一致した。
   最小の正の非正規化数、最大の有限値、1 の近傍の隣接する 2 数などでも R 側の一致を確認した。
 
+## 遅延行列と分解の照合
+
+[行列の分割と変換](../../examples/bioc/sources.md)、[分解](../../examples/bioc/decomposition.md)、
+[PCAtools 形式の入力](../../examples/bioc/pcatools.md)を追加した。実行時に R は使わない。
+
+```sh
+out=${CARGO_TARGET_DIR:-target}
+cargo build --locked -p yu-core --features syntax --bin yulang
+python3 -B tools/bioc/compare.py "$out/debug/yulang"
+python3 -B tools/bioc/compare_sources.py "$out/debug/yulang"
+```
+
+- [読み出しの回帰](../../crates/yu-core/tests/script_stats/bioc_sources.rs) 6 件と
+  [分解の回帰](../../crates/yu-core/tests/script_stats/bioc_singular.rs) 7 件を実行した。
+  前者では `fold_col_blocks 2 [] collect` と `fold_row_blocks 2 [] collect` に
+  リストを持つ構造体を集める。空の行・列、複数の遅延操作、学習時の中心の保持、
+  列数不一致や不正な尺度も検査した。後者では値だけの場合の読み出し回数、ゼロ行列、
+  打ち切り、ID での射影、フィルター後の成分数を事前検査する場合などを扱った。
+- [比較プログラム](../../tools/bioc/compare_sources.py) と
+  [参照計算](../../tools/bioc/reference_sources.R) は BiocSingular 1.22.0、ScaledMatrix 1.14.0、
+  DelayedArray 0.32.0 の合成データ 10 組を使う。うち 3 組は幅を 1、3、64 に変えた。
+  SVD 16 件で特異値、値のみの経路、左右の直交性、成分の寄与と復元を調べた。
+  PCA 14 件で標準偏差、全体に対する百分率、負荷量、得点、学習に使わない 3 行の射影を調べた。
+  同じ特異値を持つ部分はまとめて射影行列を比較した。零空間は任意の基底を許す。
+  有限な数値について相対 `2e-10` または絶対 `2e-12` 以内を確認した。
+- 二乗がゼロに丸まる小さい列では、列の最大絶対値で割ってから長さを求める。
+  微小な列と別の列との回転には長さの比と正規化した内積を使う。
+  元の列に比べて独立な方向が残っているときは、その向きを保つ。
+  非正規化数の刻みで符号だけが反転した階数 1 の例を回帰に残した。
+  これらは具体例での確認で、すべての行列の収束や相対精度を保証するものではない。
+  入力の全要素に同じ係数を掛けるときに表現可能な範囲から外れる成分は失われ得る。
+- 追加で NumPy 2.3.5 の `linalg.svd` と合成行列 50 組を比較した。
+  乱数の種は 13410。縦長・横長・正方の整数行列、外積、階数 2 以下の積、
+  列ごとの尺度の違い、対角行列、二乗が非正規化数の範囲を下回る列を含めた。
+  復元の最大絶対誤差を入力の最大絶対値と 1 の大きい方で割った値、特異値に対する
+  同様の誤差、左右の直交性のずれ、分割幅 1 と 3 の特異値のずれの最大は `4.11e-15` 以下だった。
+
 ## Lean の検査
 
 `lean/` で `lake build --wfail`、`lake env lean --trust=0 Audit.lean` と

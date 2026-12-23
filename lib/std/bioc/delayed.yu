@@ -73,6 +73,17 @@ pub delayed(rows: int, cols: int, read) =
     if rows < 0 or cols < 0: builtin::abort "bioc: negative matrix extent"
     delayed_matrix {rows:rows, cols:cols, read:read}
 
+// Borrow the rectangular array as the backing store. A list of rows
+// gets a single indexed copy. Values are checked when read.
+pub delayed_array(a: array (array float)) =
+    my n = builtin::length a
+    my p = if n == 0: 0 else: builtin::length a[0]
+    for row in a:
+        if not (builtin::length row == p): builtin::abort "bioc: ragged matrix"
+    delayed n p: \i j -> a[i][j]
+
+pub delayed_rows(values: list (list float)) = delayed_array: assay_array values
+
 pub delayed_assay index e =
     my a = assay_array_at index e
     my size = experiment_size e
@@ -97,7 +108,8 @@ pub delayed_subset(rows: list int, cols: list int, source) =
 
 pub matrix_block(rows: list int, cols: list int, source): list (list float) =
     validate_selection rows cols source
-    rows.map: \i -> cols.map: \j -> checked_value: source.matrix_value [i,j]
+    my m = as_delayed source
+    rows.map: \i -> cols.map: \j -> checked_value: m.read i j
 
 my checked_value x =
     if not finite x: builtin::abort "bioc: nonfinite matrix entry"
@@ -112,8 +124,9 @@ pub summarize_source_rows f source =
     my (n,p) = source_shape source
     if n == 0: []
     else:
+        my m = as_delayed source
         my js = positions p
-        (positions n).map: \i -> f: js.map: \j -> checked_value: source.matrix_value [i,j]
+        (positions n).map: \i -> f: js.map: \j -> checked_value: m.read i j
 
 pub summarize_source_cols f source =
     summarize_source_rows f (delayed_transpose source)

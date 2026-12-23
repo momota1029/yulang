@@ -5,6 +5,7 @@ suppressPackageStartupMessages({
     library(MultiAssayExperiment)
     library(MatrixGenerics)
     library(DelayedArray)
+    library(DelayedMatrixStats)
     library(IRanges)
     library(S4Vectors)
 })
@@ -132,7 +133,8 @@ multi_data <- list(complete=unname(complete.cases(multi)),
                    first=matrix_only(assays(ordered)[[1]]), second=matrix_only(assays(ordered)[[2]]),
                    merged_a=collapsed(1), merged_b=collapsed(2))
 
-matrix_data <- list()
+delayed <- DelayedArray(x)
+matrix_data <- delayed_data <- list()
 for (axis in c("row","col")) {
     for (suffix in c("Sums2","Means2","Vars","Sds","Medians","Mins","Maxs","Ranges",
                      "IQRs","Mads","Quantiles","Ranks","WeightedMeans","Counts","LogSumExps")) {
@@ -143,11 +145,12 @@ for (axis in c("row","col")) {
             WeightedMeans=list(w=seq_len(if (axis=="row") ncol(x) else nrow(x))),
             Counts=list(value=7), list())
         matrix_data[[paste0(axis,suffix)]] <- unname(do.call(fun,c(list(x),args)))
+        delayed_data[[paste0(axis,suffix)]] <- unname(do.call(fun,c(list(delayed * 2),args)))
     }
 }
-delayed <- DelayedArray(x)
 block <- matrix_only(t(delayed[c(5,2),c(3,1,3)] * 2))
 blocks <- blockApply(delayed, function(b) unname(rowSums(b)), grid=rowAutoGrid(delayed, nrow=2))
+column_blocks <- blockApply(delayed, function(b) unname(rowSums(b)), grid=colAutoGrid(delayed, ncol=3))
 
 coordinates <- function(x) list(unname(start(x)),unname(width(x)))
 run_data <- function(r) list(unname(runValue(r)),unname(runLength(r)))
@@ -180,9 +183,10 @@ encoded <- list(full=run_data(runs), window=run_data(window(runs,start=2L,width=
                 decoded=as.integer(runs), total=as.integer(sum(runs)))
 
 packages <- c("PCAtools","BiocSingular","SummarizedExperiment","SingleCellExperiment",
-              "MultiAssayExperiment","MatrixGenerics","matrixStats","DelayedArray","RMTstat",
+              "MultiAssayExperiment","MatrixGenerics","matrixStats","DelayedArray","DelayedMatrixStats","RMTstat",
               "IRanges","S4Vectors")
 versions <- setNames(lapply(packages,function(name) as.character(packageVersion(name))),packages)
 cat(jsonlite::toJSON(list(cases=cases, scree=scree, parallel=parallel, correlations=correlations,
                           subset=subset, multi=multi_data, matrix=matrix_data, block=block, blocks=blocks,
+                          delayed=delayed_data, column_blocks=column_blocks,
                           intervals=intervals, encoded=encoded, versions=versions), digits=NA, null="null", na="null"))

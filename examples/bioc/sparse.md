@@ -59,7 +59,8 @@ Yulang 内の位置はすべて **0 始まり**。`compressed_matrix` は列ご�
 | 行方向、列方向の連結 | `a.sparse_rbind b`、`a.sparse_cbind b` |
 | 和と行列積 | `a.sparse_add b`、`a.sparse_product b` |
 | ベクトルとの積と転置積 | `m.matvec x`（`sparse_matvec x m`）、`m.crossprod x`（`sparse_crossprod x m`） |
-| 遅延計算、ブロック処理 | `m.delayed_sparse`、`m.map_row_blocks`、`m.fold_row_blocks` |
+| 遅延計算、ブロック処理 | `m.delayed_sparse`、`m.map_row_blocks`、`m.fold_row_blocks`、`m.map_col_blocks`、`m.fold_col_blocks` |
+| [分割して計算する SVD と PCA](decomposition.md) | `run_svd(m)`、`run_pca(m)`、[PCAtools 形式](pcatools.md)の `pca_source(m)` |
 
 転置は元の**行数**に比例するポインタを作る。行ごとの集計と `matvec` も転置を使う。
 行数が極端に大きいときは、必要な行を先に絞る。行列積では出力 1 列分の積を集めてから

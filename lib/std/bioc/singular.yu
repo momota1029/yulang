@@ -1,0 +1,194 @@
+// Exact reduction on the smaller axis. Input rows are observations,
+// input columns are variables. One sweep of the larger axis fits a
+// triangular state. A second sweep recovers the requested vectors.
+use std::bioc::{*, positions, paired_map}
+use std::bioc::delayed::*
+use std::bioc::scaled::{*, fit_columns}
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::multivariate::{*, matrix_dimensions, jacobi_columns, jacobi_spectrum}
+use std::stats::matrix::{*, inner}
+
+pub struct svd_result {u:array (list float), d:array float, v:array (list float)} with:
+    pub fit.reconstruct = reconstruct_svd fit
+
+pub struct pca_decomposition {
+    rotation:array (list float), x:array (list float), sdev:array float,
+    variance:array float, transform:column_scaling
+} with:
+    pub fit.predict_rows source = project_pca_rows fit source
+
+pub role MatrixDecompositions 'm:
+    pub m.run_svd = run_svd(m)
+    pub m.singular_values = singular_values(m)
+    pub m.run_pca = run_pca(m)
+impl MatrixDecompositions 'm
+
+pub run_svd({center=false, scale=false, rank=nil, block_size=64}, source) =
+    my m = as_delayed source
+    my k = checked_rank rank block_size m.rows m.cols
+    with_scale center scale block_size m: \z peak ->
+        if peak == 0.0:
+            my ids = positions k
+            svd_result {u:unit_axes m.rows ids,v:unit_axes m.cols ids,d:zero_values ids}
+        else:
+            my f = factors block_size k peak z
+            my d = f.lengths.map: \s -> peak*s
+            check_values d
+            svd_result {u:array_rows f.left,v:array_rows f.right,d:[..d]}
+
+// Skip the identity block, both sets of vectors and the final pass
+// over the input when only singular values are wanted.
+pub singular_values({center=false, scale=false, rank=nil, block_size=64}, source) =
+    my m = as_delayed source
+    my k = checked_rank rank block_size m.rows m.cols
+    my ids = positions k
+    with_scale center scale block_size m: \z peak ->
+        if peak == 0.0: zero_values ids
+        else:
+            my a = normalized peak z
+            my triangular = reduce_qr block_size a
+            my spectrum = jacobi_spectrum: transpose triangular
+            my d = ids.map: \j -> peak*(spectrum.scale*spectrum.lengths[spectrum.indices[j]])
+            check_values d
+            [..d]
+
+my zero_values ids = [..(ids.map: \_ -> 0.0)]
+
+my with_scale centered scaled size m f =
+    if centered or scaled:
+        my params = fit_columns centered scaled m
+        f (apply_columns params.transform m) params.peak
+    else:
+        my peak a x = if magnitude x > a: magnitude x else: a
+        my step current start block = block.fold current: \a row -> row.fold a peak
+        my scale = fold_row_blocks size 0.0 step (tall m)
+        f m scale
+
+pub reconstruct_svd(fit: svd_result) =
+    my scores = fit.u.map: \row -> paired_map (\a b -> a*b) row fit.d
+    matmul scores (transpose fit.v)
+
+pub run_pca({center=true, scale=false, rank=nil, block_size=64}, source) =
+    my m = as_delayed source
+    if m.rows < 2: builtin::abort "bioc: PCA requires at least two samples"
+    my k = checked_rank rank block_size m.rows m.cols
+    my params = fit_columns center scale m
+    my peak = params.peak
+    if peak == 0.0: builtin::abort "bioc: no variation for PCA"
+    my z = apply_columns params.transform m
+    my f = factors block_size k peak z
+    my divisor = root(1.0*(m.rows-1))
+    my sdev = f.lengths.map: \s -> peak*(s/divisor)
+    check_values sdev
+    my scores = paired_map (\col s -> col.map: \x -> peak*(s*x)) f.left f.lengths
+    pca_decomposition {rotation:array_rows f.right, x:array_rows scores, sdev:[..sdev],
+                       variance:[..f.percent],transform:params.transform}
+
+pub project_pca_rows(fit: pca_decomposition, source) =
+    my input = apply_columns fit.transform source
+    project_rows (transpose fit.rotation) input
+
+our checked_rank limit (size: int) (rows: int) (cols: int) =
+    if size < 1: builtin::abort "bioc: nonpositive block size"
+    if rows < 1 or cols < 1: builtin::abort "bioc: empty decomposition input"
+    my q = if rows < cols: rows else: cols
+    my k = case limit:
+        nil -> q
+        just count -> count
+    if k < 1 or k > q: builtin::abort "bioc: invalid decomposition rank"
+    k
+
+my tall (m: delayed_matrix) = if m.cols > m.rows: delayed_transpose m else: m
+
+my normalized peak m = delayed_map (\x -> x/peak) (tall m)
+
+my unit_axes n ids =
+    my row i = ids.map: \j -> if i == j: 1.0 else: 0.0
+    [..(positions n).map row]
+
+my reduce_qr size (m: delayed_matrix) =
+    my ids = positions m.cols
+    my zero = ids.map: \_ -> 0.0
+    my initial = ids.map: \_ -> zero
+    my step state start block = qr_update state block
+    fold_row_blocks size initial step m
+
+our project_rows axes source =
+    summarize_source_rows (\row -> axes.map: \axis -> inner row axis) source
+
+// Divide before applying rotations. Reduce only the smaller square
+// factor, never the cross product. Rotate both members of a pair by
+// the sign of the largest loading for reproducible presentation.
+my factors size k peak (input: delayed_matrix) =
+    my flip = input.cols > input.rows
+    my z = normalized peak input
+    my triangular = reduce_qr size z
+    my kernel = jacobi_columns: transpose triangular
+    my ids = (positions k).map: \j -> kernel.indices[j]
+    my columns = positions z.cols
+    my eigenvector j = columns.map: \i -> kernel.rotated[(2*j+1)*z.cols+i]
+    my small = ids.map eigenvector
+    my lengths = ids.map: \j -> kernel.scale*kernel.lengths[j]
+    my total = sum kernel.squares
+    my percent = ids.map: \j -> 100.0*(kernel.squares[j]/total)
+    my raw = transpose: project_rows small z
+    my rows = positions z.rows
+    my axis axes t =
+        my j = ids[t]
+        my xs =
+            if kernel.squares[j] < 1.0e-28: small_axis rows axes raw[t]
+            else: normalize_against axes raw[t]
+        axes+[xs]
+    my large = (0..<k).fold [] axis
+    my (left,right) = if flip: (small,large) else: (large,small)
+    my signs = right.map direction
+    my orient col s = col.map: \x -> x*s
+    {left:paired_map orient left signs,right:paired_map orient right signs,
+     lengths:lengths,percent:percent}
+
+my direction(xs: list float) =
+    my pivot a x = if magnitude x > magnitude a: x else: a
+    if xs.fold 0.0 pivot < 0.0: -1.0 else: 1.0
+
+// Project twice to remove round-off along earlier directions, including
+// when a null direction must be completed from a coordinate vector.
+my residual_against (axes: list (list float)) (xs: list float) =
+    my remove v axis =
+        my t = inner v axis
+        paired_map (\x y -> x-t*y) v axis
+    axes.fold (axes.fold xs remove) remove
+
+my normalize_against axes xs =
+    my residual = residual_against axes xs
+    my norm = root: positive: inner residual residual
+    residual.map: \x -> x/norm
+
+// Measure independence relative to this projection, not to the
+// largest singular value. A tiny, independent column still has a direction.
+our small_axis ids axes xs =
+    my scale = maximum: xs.map magnitude
+    if scale == 0.0: complement ids axes
+    else:
+        my residual = residual_against axes (xs.map: \x -> x/scale)
+        my mass = inner residual residual
+        if mass < 1.0e-28: complement ids axes
+        else:
+            my norm = root mass
+            residual.map: \x -> x/norm
+
+my complement(ids: list int, axes: list (list float)) =
+    my represented i = axes.fold 0.0: \s axis -> s+square(axis[i])
+    my least (best,mass) i =
+        my s = represented i
+        if s < mass: (i,s) else: (best,mass)
+    my (j,_) = ids.fold (0,2.0) least
+    my unit = ids.map: \i -> if i == j: 1.0 else: 0.0
+    normalize_against axes unit
+
+// Keep the outer array and expose each materialized row through its
+// list view so that std::stats accepts the whole matrix directly.
+our array_rows(columns: list (list float)): array (list float) =
+    my (_,n) = matrix_dimensions columns
+    my row i = [..columns.map: \col -> col[i]]
+    [..(positions n).map row]

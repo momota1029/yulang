@@ -50,7 +50,7 @@ def contributions(left, right, group):
     return [[math.fsum(u[i]*v[i] for i in group) for v in right] for u in left]
 
 
-def check_fit(args, i, case):
+def check_fit(args, i, case, block_size=None):
     options = [f"{key}={literal(case[key][0])}" for key in ("center", "scale", "transposed")]
     if case["rank"] is not None:
         options.append(f"rank=just {case['rank'][0]}")
@@ -58,17 +58,29 @@ def check_fit(args, i, case):
         options.append(f"remove_var=just {float(case['remove'][0])}")
     data = transpose(case["input"]) if case["transposed"][0] else case["input"]
     tag = f"pca_{i:02}"
+    order = list(reversed(range(len(data))))
+    inputs = f"my m = {literal(case['input'])}"
+    if block_size is None:
+        fit = f"pca_tools({', '.join(options)}, m)"
+        new_data = f"matrix_experiment {literal(data)}"
+        project = f"fit.project_assay 0 (new_data.take_features {literal(order)})"
+    else:
+        tag = f"source_{tag}"
+        inputs = "use std::bioc::sparse::*\n" + inputs
+        fit = f"pca_source({', '.join(options)}, block_size={block_size}, sparsify m)"
+        new_data = f"sparsify {literal([data[i] for i in order])}"
+        project = f"fit.project_source {literal([str(i) for i in order])} new_data"
     src = f"""use std::bioc::*
 use std::bioc::pcatools::*
-my m = {literal(case['input'])}
-my fit = pca_tools({', '.join(options)}, m)
-my new_data = matrix_experiment {literal(data)}
+{inputs}
+my fit = {fit}
+my new_data = {new_data}
 say fit.kept
 say fit.sdev
 say fit.variance
 say fit.rotated
 say fit.loadings
-say: fit.project_assay 0 (new_data.take_features {literal(list(reversed(range(len(data)))))})
+say: {project}
 say: fit.reconstruct.assay_at 0
 """
     kept, sdev, variance, scores, loadings, projected, reconstruction = run(args, tag, src)
@@ -212,19 +224,27 @@ def check_matrix(args, refs):
     src = ["use std::bioc::*", "use std::bioc::matrix::*", "use std::bioc::delayed::*",
            f"my e = matrix_experiment {literal(rows)}", "my m = e.assay_array_at 0"]
     expected = []
+    lazy = [*src[:-1], r"my m = (delayed_assay 0 e).delayed_map (\x -> x*2.0)"]
+    delayed = []
     for axis, length in (("row", len(rows[0])), ("col", len(rows))):
         weights = literal([float(i+1) for i in range(length)])
         methods = dict(calls, WeightedMeans="weighted_means " + weights)
         for suffix, method in methods.items():
             src.append(f"say: m.{axis}_{method}")
             expected.append(refs["matrix"][axis+suffix])
+            lazy.append(src[-1])
+            delayed.append(refs["delayed"][axis+suffix])
     src.extend(["my lazy = (delayed_assay 0 e).delayed_map (\\x -> x*2.0)",
                 "my block = lazy.delayed_subset [4,1] [2,0,2]",
                 "say block.delayed_transpose.realize",
                 "my reader = delayed_assay 0 e",
                 r"say: reader.map_row_blocks 2: \i rows -> rows.row_sums",
-                r"say: reader.fold_row_blocks 2 []: \a i rows -> a+[rows.row_sums]"])
+                r"say: reader.fold_row_blocks 2 []: \a i rows -> a+[rows.row_sums]",
+                r"say: reader.map_col_blocks 3: \i rows -> rows.row_sums",
+                r"say: reader.fold_col_blocks 3 []: \a i rows -> a+[rows.row_sums]"])
     expected += [refs["block"], refs["blocks"], refs["blocks"]]
+    expected += [refs["column_blocks"], refs["column_blocks"]]
+    close("delayed summaries", run(args, "delayed", "\n".join(lazy)+"\n"), delayed)
     close("matrix summaries", run(args, "matrix", "\n".join(src)+"\n"), expected)
 
 
@@ -283,12 +303,15 @@ def main():
     print(", ".join(f"{k} {v[0]}" for k, v in refs["versions"].items()))
     signs = [check_fit(args, i, case) for i, case in enumerate(refs["cases"])]
     print(f"{len(signs)} PCA fits matched, including projection and orthogonality")
+    for i, case in enumerate(refs["cases"]):
+        check_fit(args, i, case, block_size=(1, 3, 64)[i % 3])
+    print(f"{len(signs)} blockwise sparse PCA fits matched the same PCAtools references")
     check_selection(args, refs, signs[0])
     print("Component selection, permutations and annotation tests matched")
     check_experiments(args, refs)
     print("Experiment subsetting, reductions and many-to-one maps matched")
     check_matrix(args, refs)
-    print("30 matrix summaries, delayed subsets and block operations matched")
+    print("30 dense and 30 delayed summaries, subsets and two block directions matched")
     check_intervals(args, refs)
     print(f"{len(refs['intervals'])} interval comparisons and integer runs matched")
 
