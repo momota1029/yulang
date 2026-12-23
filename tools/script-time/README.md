@@ -37,6 +37,9 @@ python3 -B tools/script-time/pipeline.py "$old" "$new" example.yu expected.txt -
 
 ## 統計の列演算を NumPy と比べる
 
+[12 入力の測定結果と検査の手順](../../notes/verification/2026-12-23-statistics-throughput/README.md)
+では、列を作る時間を含めた実行と用意済みの列の集計を分け、通常版と JIT 版を比較した。
+
 ```sh
 python3 -B tools/script-time/summaries.py "$old" "$new" --jit "$native" --cpu 8
 ```
@@ -70,11 +73,12 @@ Yulang では集計の前後に目印を 1 行ずつ出力し、ホストへの�
 この区間の計算が同じで、入力の作り方とメモリ配置に違いがある。
 
 `--counts` は比較先の通常版と JIT 版を各入力の計測後に 1 回ずつ別の VM で観測する。
-`grouped` はまとめて処理した要素数、そのうち `certified` は区間の条件から
-結果を確定した要素数、`native` は JIT の機械語で計算した要素数である。
-どちらも列の生成を含む実行全体が対象になる。観測を有効にすると通る命令が
-変わる場合がある。過去の版には `certified_steps` がないため、第 1 引数には
-このオプションを適用しない。
+`grouped` はまとめて処理した要素数、そのうち `certified` は範囲や刻みを確認して
+集計や検査を行った要素数、`native` は JIT の機械語で計算した要素数である。
+いずれも列の生成を含む実行全体が対象になる。同じ刻みの整数倍が不規則に並ぶ列では
+`certified` に数えた要素も実際に読む。観測時は分岐ごとの呼び出し回数も数えるため、
+通る命令が変わる場合がある。過去の版には `certified_steps` がないため、
+第 1 引数にはこのオプションを適用しない。
 
 ## 同じ数値計算を R と Python で比べる
 
