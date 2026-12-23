@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Make an optional Unicode CFF companion from the local AMS Type 1 font.
+"""Make an optional Unicode CFF companion for TeX symbols and text indices.
 
-This script only handles an installed font from TeX Live. It does not parse
-fonts supplied by the manuscript. The font is renamed and the source
+This script uses the distribution fonts, never fonts supplied by the
+manuscript. The font is renamed and the source
 copyright and Open Font License are kept in the output directory.
 """
 import argparse
@@ -33,7 +33,38 @@ def license_text(font, explicit=None):
     raise FileNotFoundError("install the amsfonts documentation or pass --license")
 
 
-def build(out, license_file=None, font=None):
+def add_subscripts(directory, mapping, outlines, metrics):
+    """Complete the text subscript alphabet at the size of the existing x."""
+    from fontTools.pens.boundsPen import BoundsPen
+    from fontTools.pens.t2CharStringPen import T2CharStringPen
+    from fontTools.pens.transformPen import TransformPen
+    from fontTools.ttLib import TTFont
+
+    license = (directory / "Liberation-LICENSE.txt").read_text(encoding="utf-8")
+    if "SIL-OFL-1.1" not in license:
+        raise ValueError("expected the Liberation Fonts Open Font License")
+    with TTFont(directory / "LiberationSans-Regular.ttf") as source:
+        cmap = source.getBestCmap()
+        glyphs = source.getGlyphSet()
+        unit = 1000 / source["head"].unitsPerEm
+        x, small = [source["glyf"][cmap[ord(c)]] for c in "xₓ"]
+        scale = (small.yMax - small.yMin) / (x.yMax - x.yMin) * unit
+        shift = small.yMin * unit - x.yMin * scale
+        for index, letter in zip("ₕⱼₖₗₘₙₚₛₜ", "hjklmnpst"):
+            name = f"uni{ord(index):04X}"
+            mapping[ord(index)] = name
+            glyph = glyphs[cmap[ord(letter)]]
+            advance = round(glyph.width * scale)
+            pen = T2CharStringPen(advance, glyphs)
+            bounds = BoundsPen(glyphs)
+            for target in (pen, bounds):
+                glyph.draw(TransformPen(target, (scale, 0, 0, scale, 0, shift)))
+            metrics[name] = (advance, round(bounds.bounds[0]))
+            outlines[name] = pen.getCharString()
+    return license
+
+
+def build(out, license_file=None, font=None, subscripts=False):
     from fontTools.fontBuilder import FontBuilder
     from fontTools.pens.boundsPen import BoundsPen
     from fontTools.pens.t2CharStringPen import T2CharStringPen
@@ -51,8 +82,6 @@ def build(out, license_file=None, font=None):
     mapping = {ord(c): name for c, name in GLYPHS.items()}
     names = [".notdef", *mapping.values()]
     builder = FontBuilder(1000, isTTF=False)
-    builder.setupGlyphOrder(names)
-    builder.setupCharacterMap(mapping)
     metrics = {}
     outlines = {}
     for name in names:
@@ -64,6 +93,11 @@ def build(out, license_file=None, font=None):
         glyph.draw(pen)
         metrics[name] = (advance, round(bounds.bounds[0]) if bounds.bounds else 0)
         outlines[name] = pen.getCharString()
+    if subscripts:
+        notice = add_subscripts(out, mapping, outlines, metrics)
+        license += "\n\nAdditional subscript letters derived from Liberation Sans Regular.\n" + notice
+    builder.setupGlyphOrder(list(outlines))
+    builder.setupCharacterMap(mapping)
     family = "Fuzukue Symbols"
     ps_name = "FuzukueSymbols-Regular"
     builder.setupCFF(ps_name, {"FullName": family, "FamilyName": family, "Weight": "Regular"},
@@ -72,7 +106,7 @@ def build(out, license_file=None, font=None):
     builder.setupHorizontalHeader(ascent=850, descent=-250)
     builder.setupNameTable({
         "familyName": family, "styleName": "Regular", "psName": ps_name,
-        "fullName": family, "uniqueFontIdentifier": "1.000;" + ps_name, "version": "Version 1.000",
+        "fullName": family, "uniqueFontIdentifier": "1.001;" + ps_name, "version": "Version 1.001",
         "copyright": license.splitlines()[0], "licenseDescription": license,
     })
     builder.setupOS2(sTypoAscender=850, sTypoDescender=-250,
@@ -90,5 +124,7 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("--license", type=Path)
     parser.add_argument("--font", type=Path, help="TeX Live msam10.pfb")
+    parser.add_argument("--subscripts", action="store_true",
+                        help="use the bundled Liberation Sans regular font and license in directory")
     options = parser.parse_args()
-    build(options.directory, options.license, options.font)
+    build(options.directory, options.license, options.font, options.subscripts)

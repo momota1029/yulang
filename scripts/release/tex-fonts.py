@@ -43,6 +43,7 @@ def collect(root, dest):
     subprocess.run([
         sys.executable, "-B", HERE.parents[1] / "tools/tex-layout/ams_symbols.py", dest,
         "--font", sources["msam10.pfb"], "--license", docs / "texlive-doc/fonts/amsfonts/OFL.txt.gz",
+        "--subscripts",
     ], check=True)
     for name in (*BASE, *EXTRA):
         if not (dest / name).stat().st_size:

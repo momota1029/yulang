@@ -75,3 +75,5 @@ done
 ```
 
 `ams_symbols.py` は任意の補助書体を生成する。Python の fontTools、TeX Live の `msam10.pfb`、配布元のライセンス文が必要となる。生成した書体を配布するときは同時に出力される `FuzukueSymbols-OFL.txt` を添付する。
+
+配布版の `ams_symbols.py --subscripts` は、配布用フォルダの `LiberationSans-Regular.ttf` から下付き文字も取り込む。同じフォルダに `Liberation-LICENSE.txt` が必要となる。生成した補助書体と一緒に、両書体のライセンスを収録した `FuzukueSymbols-OFL.txt` を配布する。
