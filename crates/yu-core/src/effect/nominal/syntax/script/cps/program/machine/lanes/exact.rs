@@ -5,8 +5,10 @@ use super::*;
 mod algebra;
 mod evaluate;
 mod interval;
+mod terms;
 use algebra::{Bound, Form};
 use std::{collections::VecDeque, rc::Weak};
+use terms::{Term, Terms};
 
 #[derive(Default)]
 pub(super) struct Columns(VecDeque<Entry>);
@@ -18,7 +20,7 @@ struct Entry {
 
 enum Summary {
     Exact(Series),
-    Finite(interval::Span),
+    Finite(interval::Range),
 }
 
 #[derive(Clone, Copy)]
@@ -160,9 +162,21 @@ impl Columns {
     // A slice of a live allocation can reuse a shifted polynomial.
     // Retaining a Weak also prevents an in-place change of ownership
     // from making an old description look current.
-    fn read(&self, xs: &[i64], prefix: usize, row: usize, end: &mut usize) -> Option<Form> {
-        let (offset, Summary::Exact(series)) = self.lookup(xs)? else {
-            return None;
+    fn read<'a>(
+        &self,
+        xs: &'a [i64],
+        prefix: usize,
+        row: usize,
+        end: &mut usize,
+        terms: &mut Terms<'a>,
+    ) -> Option<Form> {
+        let (offset, summary) = self.lookup(xs)?;
+        let series = match summary {
+            Summary::Exact(series) => series,
+            Summary::Finite(range) if prefix == 0 => {
+                return terms.bind(Term::Column(xs), range.grid?);
+            }
+            _ => return None,
         };
         let by = offset.checked_sub(prefix)?;
         let piece = series.0.iter().find(|p| row + by < p.end)?;

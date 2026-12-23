@@ -133,10 +133,13 @@ fn a_fact_is_owned_by_one_live_column_and_checks_the_scalar_prefix() {
     };
     let mut end = 300;
     assert_eq!(
-        columns.read(&xs[41..], 0, 5, &mut end),
+        columns.read(&xs[41..], 0, 5, &mut end, &mut Terms::new(0)),
         Some(Form::index(21))
     );
-    assert_eq!(columns.read(&values, 0, 5, &mut end), None);
+    assert_eq!(
+        columns.read(&values, 0, 5, &mut end, &mut Terms::new(0)),
+        None
+    );
     drop(list);
     assert!(columns.0[0].owner.upgrade().is_none());
     let mut wrong = values;
@@ -189,6 +192,38 @@ fn affine_materialization_preserves_extreme_exponents_and_reversed_axes() {
             for (i, &v) in out.iter().enumerate() {
                 let expected = 0.0 + (first + i as i64) as f64 * delta;
                 assert_eq!(v, expected.to_bits() as i64);
+            }
+        }
+    }
+}
+
+#[test]
+fn lane_boundaries_preserve_every_tail_and_negative_subnormal() {
+    for unit in [0.125, f64::from_bits(1), -f64::MIN_POSITIVE, -1.0] {
+        let xs = (0..543)
+            .map(|i| (f64::from(i * 113 % 29 - 11) * unit).to_bits() as i64)
+            .collect::<Vec<_>>();
+        let ys = (0..543)
+            .map(|i| f64::from(i % 7 - 4).to_bits() as i64)
+            .collect::<Vec<_>>();
+        let apply = |bits: i64| f64::from_bits(bits as u64);
+        for start in [0, 1, 7, 9, 21] {
+            for len in (0..18).chain(123..140).chain(501..522) {
+                let rows = start..start + len;
+                let seed = 7.0 * unit;
+                let expected = rows.clone().fold(seed, |v, i| v + apply(xs[i]));
+                let weighted = rows
+                    .clone()
+                    .fold(seed, |v, i| v + apply(xs[i]) * apply(ys[i]));
+                let seed = seed.to_bits() as i64;
+                assert_eq!(
+                    Term::Column(&xs).add_to(seed, rows.clone()),
+                    Some(expected.to_bits() as i64)
+                );
+                assert_eq!(
+                    Term::Product(&xs, &ys).add_to(seed, rows),
+                    Some(weighted.to_bits() as i64)
+                );
             }
         }
     }

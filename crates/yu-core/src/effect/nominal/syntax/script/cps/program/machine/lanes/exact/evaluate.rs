@@ -4,19 +4,22 @@
 use super::*;
 
 impl Columns {
-    pub(super) fn evaluate(
+    pub(super) fn evaluate<'a>(
         &self,
         code: &Kernel,
-        grid: &Grid,
+        grid: &'a Grid,
         env: &[i64; real::SLOTS],
         prefix: usize,
         row: usize,
         end: &mut usize,
-    ) -> Option<Facts> {
+    ) -> Option<Facts<'a>> {
         use Expr::*;
-        let mut facts = Facts(SmallVec::new());
+        let mut facts = Facts {
+            nodes: SmallVec::new(),
+            terms: Terms::new(code.carried()),
+        };
         for node in &code.nodes {
-            let get = |id: Slot| facts.0[id as usize];
+            let get = |id: Slot| facts.nodes[id as usize];
             let value = match node.op {
                 Seed(k) => Fact::Number(Form::seed(k as usize), true),
                 Item => match &grid.cols {
@@ -24,19 +27,25 @@ impl Columns {
                         Fact::Number(Form::index(first.checked_sub(prefix as i64)?), true)
                     }
                     Axis::Values(xs) if node.kind == Kind::Real => {
-                        Fact::Number(self.read(xs, prefix, row, end)?, false)
+                        Fact::Number(self.read(xs, prefix, row, end, &mut facts.terms)?, false)
                     }
                     _ => return None,
                 },
                 Column(k) if node.kind == Kind::Real => Fact::Number(
-                    self.read(grid.columns.get(k as usize)?, prefix, row, end)?,
+                    self.read(
+                        grid.columns.get(k as usize)?,
+                        prefix,
+                        row,
+                        end,
+                        &mut facts.terms,
+                    )?,
                     false,
                 ),
                 Column(_) | Row | DivideInt(..) => return None,
                 Fixed(x) => Fact::literal(node.kind, x)?,
                 Capture(k) => Fact::literal(node.kind, env[k as usize])?,
                 Float(x) => Fact::Number(facts.number(x)?, true),
-                Binary(op, x, y) => get(x).binary(op, get(y), row, end)?,
+                Binary(op, x, y) => get(x).binary(op, get(y), row, end, &mut facts.terms)?,
                 Not(x) => match get(x) {
                     Fact::Truth(b) => Fact::Truth(!b),
                     _ => Fact::Unknown,
@@ -61,15 +70,18 @@ impl Columns {
                     return None;
                 }
             }
-            facts.0.push(value);
+            facts.nodes.push(value);
         }
         Some(facts)
     }
 }
 
-pub(super) struct Facts(SmallVec<[Fact; 24]>);
+pub(super) struct Facts<'a> {
+    nodes: SmallVec<[Fact; 24]>,
+    terms: Terms<'a>,
+}
 
-impl Facts {
+impl Facts<'_> {
     /// RegisterCalls.certified_prefix. Each field must be a translation
     /// of itself. Validation is simultaneous, so old fields can cancel
     /// in intermediate terms, including a compensated sum's residual.
@@ -80,36 +92,43 @@ impl Facts {
         start: usize,
         end: usize,
     ) -> Option<State> {
-        let mut bounds = ZERO;
+        let mut bounds = self.terms.bounds;
+        let mut pending = [None; MAX_FIELDS];
         for (k, &out) in code.outputs.iter().enumerate() {
             let seed = match code.nodes[k].kind {
                 Kind::Real if state[k] != i64::MIN => Form::real(state[k])?,
                 _ => return None,
             };
-            let Fact::Number(result, positive_zero) = self.0[out as usize] else {
+            let Fact::Number(result, positive_zero) = self.nodes[out as usize] else {
                 return None;
             };
-            let change = result.add(Form::seed(k), true)?;
-            if !change.independent() {
+            if out as usize != k && !positive_zero {
                 return None;
             }
-            bounds[k] = seed
-                .bound(end, &ZERO)?
-                .plus(change.bound(end, &ZERO)?.repeated(end - start)?)?;
-            if out as usize != k {
-                let bits = seed.add(change.total(start, end)?, false)?.bits()?;
-                if !positive_zero {
-                    return None;
-                }
-                state[k] = bits;
+            let change = result.add(Form::seed(k), true)?;
+            bounds[k] = seed.bound(end, &ZERO)?.plus(
+                change
+                    .bound(end, &self.terms.bounds)?
+                    .repeated(end - start)?,
+            )?;
+            if !change.independent() {
+                // Only a genuine input symbol, never an old field.
+                pending[k] = Some(self.terms.get(change)?.0);
+            } else if out as usize != k {
+                state[k] = seed.add(change.total(start, end)?, false)?.bits()?;
             }
         }
         self.validate(end, &bounds)?;
+        for (s, term) in state.iter_mut().zip(pending) {
+            if let Some(t) = term {
+                *s = t.add_to(*s, start..end)?;
+            }
+        }
         Some(state)
     }
 
     fn validate(&self, end: usize, old: &[Bound; MAX_FIELDS]) -> Option<()> {
-        for &fact in &self.0 {
+        for &fact in &self.nodes {
             if let Fact::Number(f, _) = fact {
                 f.bound(end, old)?;
             }
@@ -118,14 +137,14 @@ impl Facts {
     }
 
     pub(super) fn number(&self, id: Slot) -> Option<Form> {
-        match self.0[id as usize] {
+        match self.nodes[id as usize] {
             Fact::Number(f, _) => Some(f),
             _ => None,
         }
     }
 
     pub(super) fn positive_zero(&self, id: Slot) -> bool {
-        matches!(self.0[id as usize], Fact::Number(_, true))
+        matches!(self.nodes[id as usize], Fact::Number(_, true))
     }
 }
 
@@ -155,7 +174,14 @@ impl Fact {
         }
     }
 
-    fn binary(self, op: Arithmetic, rhs: Self, row: usize, end: &mut usize) -> Option<Self> {
+    fn binary(
+        self,
+        op: Arithmetic,
+        rhs: Self,
+        row: usize,
+        end: &mut usize,
+        terms: &mut Terms,
+    ) -> Option<Self> {
         use Arithmetic::*;
         let (Self::Number(a, x), Self::Number(b, y)) = (self, rhs) else {
             // An unresolved comparison can still choose between two
@@ -165,7 +191,7 @@ impl Fact {
         Some(match op {
             Add => Self::Number(a.add(b, false)?, x || y),
             Sub => Self::Number(a.add(b, true)?, x || b.nonzero_constant()),
-            Mul => Self::Number(a.mul(b)?, false),
+            Mul => Self::Number(a.mul(b).or_else(|| terms.product(a, b))?, false),
             Div => return None,
             Less | Greater | Eq => a
                 .add(b, true)

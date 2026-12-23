@@ -1,10 +1,18 @@
 //! Prove a silent guard for a whole column even if the individual
 //! values required rounding. Bounds use the same rounded operations
 //! as the kernel. Neither an infinity nor a NaN can be an endpoint.
+//! Separately track a common binary unit only while every value
+//! is an exact multiple with a known bound on its coefficient.
 use super::*;
 
 #[derive(Clone, Copy)]
-pub(super) struct Span(f64, f64);
+pub(super) struct Range {
+    span: Span,
+    pub(super) grid: Option<Bound>,
+}
+
+#[derive(Clone, Copy)]
+struct Span(f64, f64);
 
 impl Columns {
     pub(super) fn enclose(
@@ -13,7 +21,7 @@ impl Columns {
         grid: &Grid,
         env: &[i64; real::SLOTS],
         prefix: &[i64],
-    ) -> Option<Span> {
+    ) -> Option<Range> {
         use Expr::*;
         let mut slots = SmallVec::<[ValueRange; 16]>::new();
         for n in &code.nodes {
@@ -21,12 +29,12 @@ impl Columns {
             let result = match n.op {
                 // The sole caller for folds has proved that the output
                 // is the unchanged dummy seed of a guard.
-                Seed(0) => ValueRange::Number(Span(0.0, 0.0)),
+                Seed(0) => ValueRange::Number(Range::integers(Span(0.0, 0.0))),
                 Item => ValueRange::Number(match &grid.cols {
                     Axis::Range(first) => {
                         let end =
                             first.checked_add(i64::try_from(grid.width.checked_sub(1)?).ok()?)?;
-                        Span(integer(*first)?, integer(end)?)
+                        Range::integers(Span(integer(*first)?, integer(end)?))
                     }
                     Axis::Values(xs) if n.kind == Kind::Real => self.range(xs)?,
                     _ => return None,
@@ -38,12 +46,14 @@ impl Columns {
                 Fixed(x) => ValueRange::literal(n.kind, x)?,
                 Float(x) => get(x),
                 DivideInt(op, x, y) => {
-                    ValueRange::Number(get(x).number()?.division(op, get(y).number()?)?)
+                    let span = get(x).number()?.division(op, get(y).number()?)?;
+                    ValueRange::Number(Range::integers(span))
                 }
                 Binary(op, x, y) if n.kind == Kind::Int => {
-                    ValueRange::Number(get(x).number()?.integers(op, get(y).number()?)?)
+                    let span = get(x).number()?.integers(op, get(y).number()?)?;
+                    ValueRange::Number(Range::integers(span))
                 }
-                Binary(op, x, y) => get(x).number()?.binary(op, get(y).number()?, x == y)?,
+                Binary(op, x, y) => get(x).range()?.binary(op, get(y).range()?, x == y)?,
                 Not(x) => ValueRange::Truth(get(x).truth()?.map(|b| !b)),
                 Choose(c, x, y) => match get(c).truth()? {
                     Some(true) => get(x),
@@ -57,24 +67,27 @@ impl Columns {
             };
             slots.push(result);
         }
-        let mut span = slots[code.outputs[0] as usize].number()?;
+        let mut range = slots[code.outputs[0] as usize].range()?;
         for &bits in prefix {
-            span = span.join(Span::real(bits)?);
+            range = range.join(Range::real(bits)?);
         }
-        Some(span)
+        Some(range)
     }
 
-    fn range(&self, xs: &[i64]) -> Option<Span> {
+    fn range(&self, xs: &[i64]) -> Option<Range> {
         match self.lookup(xs)?.1 {
             Summary::Finite(span) => Some(*span),
             Summary::Exact(series) => {
                 // A bound for the owner also bounds every borrowed
                 // slice. It need not be tight for a proper subrange.
                 let mut start = 0;
-                let mut range: Option<Span> = None;
+                let mut range: Option<Range> = None;
                 for piece in &series.0 {
-                    let span = piece.value.span(start, piece.end)?;
-                    range = Some(range.map_or(span, |s| s.join(span)));
+                    let part = Range {
+                        span: piece.value.span(start, piece.end)?,
+                        grid: piece.value.bound(piece.end, &ZERO),
+                    };
+                    range = Some(range.map_or(part, |s| s.join(part)));
                     start = piece.end;
                 }
                 range
@@ -142,35 +155,6 @@ impl Span {
         }
     }
 
-    fn binary(self, op: Arithmetic, b: Self, same: bool) -> Option<ValueRange> {
-        use Arithmetic::*;
-        use ValueRange::*;
-        let Self(lo, hi) = self;
-        // Only the same *operand* establishes a correlation. Equal
-        // intervals can represent completely different sequences.
-        match op {
-            Sub if same => return Some(Number(Self(0.0, 0.0))),
-            Eq if same => return Some(Truth(Some(true))),
-            Eq if lo == hi && b.0 == b.1 => return Some(Truth(Some(lo == b.0))),
-            Eq => return Some(Truth((hi < b.0 || lo > b.1).then_some(false))),
-            Greater => return b.binary(Less, self, same),
-            Less if same || lo >= b.1 => return Some(Truth(Some(false))),
-            Less => return Some(Truth((hi < b.0).then_some(true))),
-            Div if b.0 <= 0.0 && b.1 >= 0.0 => return None,
-            _ => (),
-        }
-        self.corners(b, |a, b| {
-            Some(match op {
-                Add => a + b,
-                Sub => a - b,
-                Mul => a * b,
-                Div => a / b,
-                _ => return None,
-            })
-        })
-        .map(Number)
-    }
-
     // Only for operations attaining both extrema at corners of
     // this rectangle. Rounding and truncation are monotone.
     fn corners(self, b: Self, apply: impl Fn(f64, f64) -> Option<f64>) -> Option<Self> {
@@ -187,9 +171,67 @@ impl Span {
     }
 }
 
+impl Range {
+    fn real(bits: i64) -> Option<Self> {
+        Some(Self {
+            span: Span::real(bits)?,
+            grid: Form::real(bits)?.bound(1, &ZERO),
+        })
+    }
+
+    fn integers(span: Span) -> Self {
+        Self {
+            span,
+            grid: Bound::integer(span.0.abs().max(span.1.abs()) as i64),
+        }
+    }
+
+    fn join(self, b: Self) -> Self {
+        Self {
+            span: self.span.join(b.span),
+            grid: self.grid.zip(b.grid).and_then(|(x, y)| x.cover(y)),
+        }
+    }
+
+    fn binary(self, op: Arithmetic, b: Self, same: bool) -> Option<ValueRange> {
+        use Arithmetic::*;
+        use ValueRange::*;
+        let Span(lo, hi) = self.span;
+        let Span(first, last) = b.span;
+        // Only the same *operand* establishes a correlation. Equal
+        // intervals can represent completely different sequences.
+        match op {
+            Sub if same => return Some(Number(Self::integers(Span(0.0, 0.0)))),
+            Eq if same => return Some(Truth(Some(true))),
+            Eq if lo == hi && first == last => return Some(Truth(Some(lo == first))),
+            Eq => return Some(Truth((hi < first || lo > last).then_some(false))),
+            Greater => return b.binary(Less, self, same),
+            Less if same || lo >= last => return Some(Truth(Some(false))),
+            Less => return Some(Truth((hi < first).then_some(true))),
+            Div if first <= 0.0 && last >= 0.0 => return None,
+            _ => (),
+        }
+        let span = self.span.corners(b.span, |a, b| {
+            Some(match op {
+                Add => a + b,
+                Sub => a - b,
+                Mul => a * b,
+                Div => a / b,
+                _ => return None,
+            })
+        })?;
+        let grid = self.grid.zip(b.grid).and_then(|(x, y)| match op {
+            Add | Sub => x.plus(y),
+            Mul => x.times(y),
+            _ => None,
+        });
+        Some(Number(Self { span, grid }))
+    }
+}
+
 #[derive(Clone, Copy)]
 enum ValueRange {
-    Number(Span),
+    Number(Range),
     Truth(Option<bool>),
 }
 
@@ -197,17 +239,21 @@ impl ValueRange {
     fn literal(kind: Kind, bits: i64) -> Option<Self> {
         Some(match kind {
             Kind::Bit => Self::Truth(Some(bits != 0)),
-            Kind::Real => Self::Number(Span::real(bits)?),
+            Kind::Real => Self::Number(Range::real(bits)?),
             Kind::Int => {
                 let n = integer(bits)?;
-                Self::Number(Span(n, n))
+                Self::Number(Range::integers(Span(n, n)))
             }
         })
     }
 
     fn number(self) -> Option<Span> {
+        Some(self.range()?.span)
+    }
+
+    fn range(self) -> Option<Range> {
         match self {
-            Self::Number(span) => Some(span),
+            Self::Number(range) => Some(range),
             _ => None,
         }
     }
@@ -229,87 +275,4 @@ impl ValueRange {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use Arithmetic::*;
-
-    #[test]
-    fn bounds_include_rounded_values_on_both_sides_of_zero() {
-        for (a, b) in [
-            ([-3.0, -0.0, 1.3, 14.0], [0.2, 0.8, 3.5]),
-            ([-2.0, 0.1, 0.7, 1.0], [-7.5, -0.5, -0.3]),
-            (
-                [0.0, f64::from_bits(1), f64::MIN_POSITIVE, 1.0],
-                [2.0, 5.0, 11.0],
-            ),
-        ] {
-            for op in [Add, Sub, Mul, Div] {
-                let Span(low, high) = Span(a[0], a[3])
-                    .binary(op, Span(b[0], b[2]), false)
-                    .unwrap()
-                    .number()
-                    .unwrap();
-                for x in a {
-                    for y in b {
-                        let v = match op {
-                            Add => x + y,
-                            Sub => x - y,
-                            Mul => x * y,
-                            Div => x / y,
-                            _ => unreachable!(),
-                        };
-                        assert!(low <= v && v <= high);
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn matching_intervals_do_not_establish_equality() {
-        let x = Span(-1.0, 2.0);
-        let Span(lo, hi) = x.binary(Sub, x, false).unwrap().number().unwrap();
-        assert_eq!((lo, hi), (-3.0, 3.0));
-        assert_eq!(x.binary(Eq, x, false).unwrap().truth(), Some(None));
-        assert_eq!(x.binary(Eq, x, true).unwrap().truth(), Some(Some(true)));
-        let Span(lo, hi) = x.binary(Sub, x, true).unwrap().number().unwrap();
-        assert_eq!((lo, hi), (0.0, 0.0));
-    }
-
-    #[test]
-    fn integer_intervals_keep_interior_remainders_and_exact_endpoints() {
-        use real::IntegerDivision::{Quotient, Remainder};
-        for (x, y) in [(-20, 20), (0, 20), (-34, -8), (15, 64)] {
-            let a = Span(x as f64, y as f64);
-            for (lo, hi) in [(-11, -5), (1, 16), (7, 7)] {
-                let b = Span(lo as f64, hi as f64);
-                for op in [Quotient, Remainder] {
-                    let span = a.division(op, b).unwrap();
-                    for n in x..=y {
-                        for d in lo..=hi {
-                            let v = op.checked(n, d).unwrap() as f64;
-                            assert!(span.0 <= v && v <= span.1);
-                        }
-                    }
-                }
-            }
-        }
-        let a = Span(0.0, (1i64 << 53) as f64);
-        assert!(a.integers(Add, Span(1.0, 1.0)).is_none());
-        assert!(a.integers(Mul, a).is_none());
-        assert!(a.division(Remainder, Span(-2.0, 1.0)).is_none());
-    }
-
-    #[test]
-    fn nonfinite_or_unbounded_inputs_decline_the_check() {
-        let x = Span(-1.0, 2.0);
-        for d in [x, Span(-1.0, -0.0), Span(0.0, 1.0), Span(-0.0, 0.0)] {
-            assert!(x.binary(Div, d, false).is_none());
-        }
-        assert!(x.binary(Mul, Span(0.0, f64::MAX), false).is_none());
-        for v in [f64::NAN, f64::NEG_INFINITY, f64::INFINITY] {
-            assert!(Span::real(v.to_bits() as i64).is_none());
-        }
-        assert!(integer((1 << 53) + 1).is_none());
-    }
-}
+mod tests;

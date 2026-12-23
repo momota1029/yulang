@@ -305,6 +305,11 @@ impl Bound {
     pub fn small_integer(self) -> bool {
         (0..=53).contains(&self.scale) && self.size <= 1_i64 << (53 - self.scale)
     }
+
+    pub fn integer(max: i64) -> Option<Self> {
+        Self::new(i128::from(max), 0)
+    }
+
     fn new(size: i128, scale: i32) -> Option<Self> {
         if size == 0 {
             return Some(Self::default());
@@ -319,6 +324,14 @@ impl Bound {
     }
 
     pub fn plus(self, rhs: Self) -> Option<Self> {
+        self.combine(rhs, |a, b| a + b)
+    }
+
+    pub fn cover(self, rhs: Self) -> Option<Self> {
+        self.combine(rhs, i128::max)
+    }
+
+    fn combine(self, rhs: Self, size: fn(i128, i128) -> i128) -> Option<Self> {
         if self.size == 0 {
             return Some(rhs);
         }
@@ -328,7 +341,14 @@ impl Bound {
         let scale = self.scale.min(rhs.scale);
         let a = align(self.size, self.scale - scale)?;
         let b = align(rhs.size, rhs.scale - scale)?;
-        Self::new(i128::from(a) + i128::from(b), scale)
+        Self::new(size(i128::from(a), i128::from(b)), scale)
+    }
+
+    pub fn times(self, rhs: Self) -> Option<Self> {
+        Self::new(
+            i128::from(self.size) * i128::from(rhs.size),
+            self.scale + rhs.scale,
+        )
     }
 
     pub fn repeated(self, n: usize) -> Option<Self> {

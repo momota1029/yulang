@@ -99,3 +99,39 @@ say (1.0/a,1.0/b)"#,
     );
     assert_eq!(t.certified_steps, 0);
 }
+
+#[test]
+fn non_monotone_increments_and_products_use_their_actual_rows() {
+    let src = r#"my xs = ((-515)..<520).map: \i -> 0.25*std::int::mod(79*i,101)
+my ys = (0..<1035).map: \i -> 3.0-0.5*std::int::mod(31*i,113)
+my step (s,c) x = (s+x,c+((s-(s+x))+x))
+say: xs.fold (2.0,-3.0) step
+say: (5..<1028).fold 1.0: \s i -> s+xs[i]*ys[i]"#;
+    let xs = |i: i32| 0.25 * ((i - 515) * 79 % 101) as f64;
+    let ys = |i: i32| 3.0 - 0.5 * (31 * i % 113) as f64;
+    let sum = (0..1035).fold(2.0, |s, i| s + xs(i));
+    let dot = (5..1028).fold(1.0, |s, i| s + xs(i) * ys(i));
+    let t = check(src, &format!("({sum:?}, -3.0)\n{dot:?}\n"));
+    assert_eq!(t.certified_steps, 1035 + 1023, "{t:?}");
+}
+
+#[test]
+fn a_free_input_slot_cannot_stand_for_another_old_field() {
+    let src = r#"my xs = (0..<521).map: \i -> 1.0*std::int::mod(i,2)
+my step (s,c) x = (s+c,c+x)
+say: xs.fold (0.0,1.0) step"#;
+    let (s, c) = (0..521).fold((0, 1), |(s, c), i| (s + c, c + i % 2));
+    let t = check(src, &format!("({s}.0, {c}.0)\n"));
+    assert_eq!(t.certified_steps, 0);
+}
+
+#[test]
+fn irregular_grid_declines_rounding_before_cancellation_and_a_rounded_seed() {
+    let src = r#"my xs = (0..<521).map: \i -> std::int::mod(i,2)*1.0
+my step (s,c) x = (s+x, c+((9007199254740992.0+x)-9007199254740992.0))
+say: xs.fold (0.0,0.0) step
+my t = xs.fold 9007199254740992.0: \s x -> s+x
+say: t-9007199254740992.0"#;
+    let t = check(src, "(260.0, 0.0)\n0.0\n");
+    assert_eq!(t.certified_steps, 0);
+}
