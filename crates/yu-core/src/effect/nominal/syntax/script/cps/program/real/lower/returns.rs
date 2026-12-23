@@ -10,6 +10,10 @@ pub(super) enum Exit {
 impl Builder<'_> {
     pub(super) fn finish(&mut self, op: Instr) -> Option<Exit> {
         let result = match op {
+            Instr::Leave(Src::Unit) if self.check.is_some() && self.stack.is_empty() => Output {
+                tuple: false,
+                positions: smallvec![0],
+            },
             Instr::Return(x) => {
                 let value = self.read(x)?;
                 if let Some(i) = value.index() {

@@ -7,7 +7,7 @@ mod returns;
 use returns::Exit;
 
 pub(super) fn plan(p: &Program, f: &Function) -> Option<Plan> {
-    Builder::new(p, f, None, true).lower(f)
+    Builder::new(p, f.arity, None, true).lower(f.pc)
 }
 
 pub(in super::super) fn specialize<const TRACE: bool>(
@@ -15,14 +15,42 @@ pub(in super::super) fn specialize<const TRACE: bool>(
     f: &Function,
     up: &[V],
 ) -> Option<Guarded> {
-    let mut builder = Builder::new(p, f, Some(up), TRACE);
-    let code = builder.lower(f)?;
+    let mut builder = Builder::new(p, f.arity, Some(up), TRACE);
+    let code = builder.lower(f.pc)?;
     if code.tuple {
         return None;
     }
     Some(Guarded {
         code,
         inputs: builder.inputs.into_boxed_slice(),
+    })
+}
+
+// Treat successful Leave as returning a private, unchanged accumulator.
+// The caller has checked the handler's normal destination. An abort
+// can only reject a speculative block, never publish a diagnostic.
+pub(in super::super) fn check_loop<const TRACE: bool>(
+    p: &Program,
+    pc: usize,
+    item: u32,
+    end: usize,
+) -> Option<Guarded> {
+    let first = item as usize;
+    if !(1..=SLOTS).contains(&first) {
+        return None;
+    }
+    let mut b = Builder::new(p, 2, Some(&[]), TRACE);
+    b.locals.clear();
+    b.locals.resize(first, Name::Empty);
+    b.locals.push(Name::Value(1));
+    b.check = Some((first, end));
+    let code = b.lower(pc)?;
+    if !b.inputs.is_empty() || code.tuple {
+        return None;
+    }
+    Some(Guarded {
+        code,
+        inputs: Box::new([]),
     })
 }
 
@@ -38,6 +66,7 @@ struct Builder<'a> {
     borrowed: Vec<&'a V>,
     inputs: Vec<inputs::Input>,
     count_calls: bool,
+    check: Option<(usize, usize)>,
     ops: Vec<Op>,
     next: usize,
     locals: Vec<Name>,
@@ -85,9 +114,9 @@ impl Name {
 }
 
 impl<'a> Builder<'a> {
-    fn new(p: &'a Program, f: &Function, up: Option<&'a [V]>, count_calls: bool) -> Self {
+    fn new(p: &'a Program, arity: usize, up: Option<&'a [V]>, count_calls: bool) -> Self {
         let locals = std::iter::once(Name::Empty)
-            .chain((0..f.arity).map(|i| Name::Value(i as u8)))
+            .chain((0..arity).map(|i| Name::Value(i as u8)))
             .collect();
         Self {
             p,
@@ -95,8 +124,9 @@ impl<'a> Builder<'a> {
             borrowed: Vec::new(),
             inputs: Vec::new(),
             count_calls,
+            check: None,
             ops: Vec::new(),
-            next: f.arity,
+            next: arity,
             locals,
             captures: Vec::new(),
             base: 0,
@@ -116,6 +146,11 @@ impl<'a> Builder<'a> {
     fn read(&mut self, x: Src) -> Option<Name> {
         match x {
             Src::Local(i) | Src::Take(i) if i != 0 => {
+                if self.stack.is_empty()
+                    && self.check.is_some_and(|(first, _)| (i as usize) < first)
+                {
+                    return None;
+                }
                 self.locals.get(self.base + i as usize).copied()
             }
             Src::Up(i) => match self.locals[self.base] {
@@ -154,10 +189,16 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn lower(&mut self, f: &Function) -> Option<Plan> {
-        let mut pc = f.pc;
+    fn lower(&mut self, mut pc: usize) -> Option<Plan> {
         for _ in 0..LIMIT {
-            let (dst, name) = match self.p.code[pc] {
+            let op = *self.p.code.get(pc)?;
+            if self.stack.is_empty()
+                && let Some((_, end)) = self.check
+                && (pc >= end || matches!(op, Instr::Return(_) | Instr::Build(..)))
+            {
+                return None;
+            }
+            let (dst, name) = match op {
                 Instr::Jump(to) if to > pc => {
                     pc = to;
                     continue;
@@ -280,6 +321,7 @@ impl<'a> Builder<'a> {
                 }
                 op @ (Instr::Return(_)
                 | Instr::Build(..)
+                | Instr::Leave(Src::Unit)
                 | Instr::Primitive(_, Builtin::Abort, ..)) => match self.finish(op)? {
                     Exit::Next(next) => {
                         pc = next;

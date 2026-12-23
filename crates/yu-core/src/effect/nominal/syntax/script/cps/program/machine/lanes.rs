@@ -15,7 +15,7 @@ type Slot = u8;
 
 // An early exit may make even a very large source cheap. Limit each
 // speculative materialization to 32 MiB, including the private output.
-const MAX_CELLS: usize = 1 << 22;
+pub(super) const MAX_CELLS: usize = 1 << 22;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
