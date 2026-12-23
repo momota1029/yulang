@@ -13,6 +13,17 @@ mod portable;
 
 type Slot = u8;
 
+// Carried fields are the first nodes in a fold. Compute all outputs
+// from the old fields before exposing any of them to the next item.
+const MAX_FIELDS: usize = 4;
+type State = [i64; MAX_FIELDS];
+
+fn scalar(value: i64) -> State {
+    let mut state = [0; MAX_FIELDS];
+    state[0] = value;
+    state
+}
+
 // An early exit may make even a very large source cheap. Limit each
 // speculative materialization to 32 MiB, including the private output.
 pub(super) const MAX_CELLS: usize = 1 << 22;
@@ -63,8 +74,8 @@ impl Kind {
 #[derive(Clone, PartialEq, Eq)]
 struct Kernel {
     nodes: Vec<Node>,
-    output: Slot,
-    seed: Option<Kind>,
+    outputs: SmallVec<[Slot; 2]>,
+    fold: bool,
     counts: (usize, usize),
 }
 
@@ -86,7 +97,7 @@ struct Uses {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Expr {
-    Seed,
+    Seed(Slot),
     Item,
     Row,
     Capture(u8),
@@ -158,8 +169,12 @@ impl<'a> Axis<'a> {
 }
 
 impl Kernel {
+    fn carried(&self) -> usize {
+        if self.fold { self.outputs.len() } else { 0 }
+    }
+
     fn result(&self) -> Kind {
-        self.nodes[self.output as usize].kind
+        self.nodes[self.outputs[0] as usize].kind
     }
 
     fn arguments(&self, words: &[Word; real::SLOTS]) -> Option<[i64; real::SLOTS]> {
@@ -235,9 +250,9 @@ impl Engine {
         } else {
             0
         };
-        let (acc, native) = self.run(&code, &grid, &env, start, &mut output)?;
+        let (acc, native) = self.run(&code, &grid, &env, scalar(start), &mut output)?;
         let result = if init.is_some() {
-            code.result().unpack(acc).expand()
+            code.result().unpack(acc[0]).expand()
         } else {
             V::packed(code.result().base(), output, None)
         };
@@ -254,9 +269,9 @@ impl Engine {
         code: &Kernel,
         grid: &Grid,
         env: &[i64; real::SLOTS],
-        start: i64,
+        start: State,
         output: &mut Vec<i64>,
-    ) -> Option<(i64, bool)> {
+    ) -> Option<(State, bool)> {
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         if let Some(native) = self.native.get(code, grid) {
             return Some((native.run(grid, env, start, output)?, true));

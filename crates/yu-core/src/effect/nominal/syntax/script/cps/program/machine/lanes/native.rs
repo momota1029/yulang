@@ -2,8 +2,8 @@
 //! A kernel never holds a pointer to its arguments or to a VM value.
 use super::*;
 use cranelift_codegen::ir::{
-    AbiParam, Block, InstBuilder, MemFlagsData, UserFuncName, Value as Reg, condcodes::IntCC,
-    types::I64,
+    AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg,
+    condcodes::IntCC, types::I64,
 };
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::{JITBuilder, JITModule};
@@ -67,7 +67,6 @@ type RunKernel = unsafe extern "C" fn(
     *const i64,
     i64,
     usize,
-    i64,
     *mut i64,
 ) -> i64;
 
@@ -95,7 +94,7 @@ impl Executable {
             module: Some(module),
             id,
             slices,
-            fold: code.seed.is_some(),
+            fold: code.fold,
         })
     }
 
@@ -103,9 +102,9 @@ impl Executable {
         &self,
         grid: &Grid,
         env: &[i64; real::SLOTS],
-        seed: i64,
+        seed: State,
         out: &mut Vec<i64>,
-    ) -> Option<i64> {
+    ) -> Option<State> {
         let axis = |a: &Axis, n: usize, slice: bool| match a {
             Axis::Range(lo) if !slice => Some((std::ptr::null(), *lo)),
             Axis::Values(xs) if slice && xs.len() == n => Some((xs.as_ptr(), 0)),
@@ -119,16 +118,17 @@ impl Executable {
         let (cols, col) = axis(&grid.cols, grid.width, self.slices[1])?;
         let mut result = seed;
         let dst = if self.fold {
-            &mut result as *mut i64
+            result.as_mut_ptr()
         } else {
             out.try_reserve(n).ok()?;
             out.spare_capacity_mut().as_mut_ptr().cast::<i64>()
         };
         let ptr = self.module.as_ref()?.get_finalized_function(self.id);
-        // SAFETY: compile emits a native C function with nine 64-bit
-        // arguments. It loads only slots within env and nonempty slices
-        // of exactly the checked lengths above. A range is never loaded.
-        // It writes just the exclusive scalar or the n private results.
+        // SAFETY: compile emits a native C function with eight 64-bit
+        // arguments. It reads env and nonempty slices of the checked
+        // lengths above. A range is never loaded. A fold reads and
+        // writes at most MAX_FIELDS initialized words of result. A map
+        // never reads dst and writes just the n private results.
         // A failed call discards all these writes with the scratch data.
         let run = unsafe { std::mem::transmute::<*const u8, RunKernel>(ptr) };
         let ok = unsafe {
@@ -140,7 +140,6 @@ impl Executable {
                 cols,
                 col,
                 grid.width,
-                seed,
                 dst,
             )
         };
@@ -169,12 +168,13 @@ impl Drop for Executable {
 
 fn compile(module: &mut JITModule, code: &Kernel, slices: [bool; 2]) -> Option<FuncId> {
     let target = module.target_config();
-    if target.pointer_type() != I64 {
+    let carried = code.carried();
+    if target.pointer_type() != I64 || carried > MAX_FIELDS || code.outputs.is_empty() {
         return None;
     }
     let mut ctx = module.make_context();
     let sig = &mut ctx.func.signature;
-    sig.params.extend([I64; 9].map(AbiParam::new));
+    sig.params.extend([I64; 8].map(AbiParam::new));
     sig.returns.push(AbiParam::new(I64));
     let id = module
         .declare_function("yu_traverse", Linkage::Local, sig)
@@ -190,51 +190,70 @@ fn compile(module: &mut JITModule, code: &Kernel, slices: [bool; 2]) -> Option<F
     let fail = f.create_block();
     f.append_block_params_for_function_params(entry);
     for block in [outer, inner] {
-        f.append_block_param(block, I64);
-        f.append_block_param(block, I64);
+        for _ in 0..=carried {
+            f.append_block_param(block, I64);
+        }
     }
     f.switch_to_block(entry);
-    let &[env, rows, row, height, cols, col, width, seed, dst] = f.block_params(entry) else {
+    let &[env, rows, row, height, cols, col, width, dst] = f.block_params(entry) else {
         return None;
     };
     let zero = f.ins().iconst(I64, 0);
     let mut values = [None; 256];
     emit::Phase::Entry(env).emit(&mut f, fail, code, &mut values)?;
-    f.ins().jump(outer, &[zero.into(), seed.into()]);
+    let mut args: SmallVec<[BlockArg; MAX_FIELDS + 1]> = smallvec::smallvec![zero.into()];
+    for i in 0..carried {
+        let field = f.ins().load(I64, MemFlagsData::new(), dst, (8 * i) as i32);
+        args.push(field.into());
+    }
+    f.ins().jump(outer, &args);
 
     f.switch_to_block(outer);
     let r = f.block_params(outer)[0];
-    let acc = f.block_params(outer)[1];
+    for (arg, &field) in args[1..].iter_mut().zip(&f.block_params(outer)[1..]) {
+        *arg = field.into();
+    }
     let x = axis(&mut f, slices[0], rows, row, r);
     emit::Phase::Row(x).emit(&mut f, fail, code, &mut values)?;
-    f.ins().jump(inner, &[zero.into(), acc.into()]);
+    f.ins().jump(inner, &args);
     f.switch_to_block(inner);
     let c = f.block_params(inner)[0];
-    let old = f.block_params(inner)[1];
     let y = axis(&mut f, slices[1], cols, col, c);
-    emit::Phase::Element { seed: old, item: y }.emit(&mut f, fail, code, &mut values)?;
-    let result = values[code.output as usize]?;
-    let value = if code.seed.is_some() {
-        result
+    emit::Phase::Element {
+        header: inner,
+        item: y,
+    }
+    .emit(&mut f, fail, code, &mut values)?;
+    if code.fold {
+        for (arg, &id) in args[1..].iter_mut().zip(&code.outputs) {
+            *arg = values[id as usize]?.into();
+        }
     } else {
+        let result = values[code.outputs[0] as usize]?;
         let base = f.ins().imul(r, width);
         let pos = f.ins().iadd(base, c);
         let ptr = address(&mut f, dst, pos);
         f.ins().store(MemFlagsData::new(), result, ptr, 0);
-        old
-    };
+    }
     let next = f.ins().iadd_imm_s(c, 1);
     let more = f.ins().icmp(IntCC::UnsignedLessThan, next, width);
-    f.ins()
-        .brif(more, inner, &[next.into(), value.into()], next_row, &[]);
+    args[0] = next.into();
+    f.ins().brif(more, inner, &args, next_row, &[]);
     f.switch_to_block(next_row);
     let next = f.ins().iadd_imm_s(r, 1);
     let more = f.ins().icmp(IntCC::UnsignedLessThan, next, height);
-    f.ins()
-        .brif(more, outer, &[next.into(), value.into()], done, &[]);
+    args[0] = next.into();
+    f.ins().brif(more, outer, &args, done, &[]);
     f.switch_to_block(done);
-    if code.seed.is_some() {
-        f.ins().store(MemFlagsData::new(), value, dst, 0);
+    if code.fold {
+        for (i, &id) in code.outputs.iter().enumerate() {
+            f.ins().store(
+                MemFlagsData::new(),
+                values[id as usize]?,
+                dst,
+                (8 * i) as i32,
+            );
+        }
     }
     let one = f.ins().iconst(I64, 1);
     f.ins().return_(&[one]);

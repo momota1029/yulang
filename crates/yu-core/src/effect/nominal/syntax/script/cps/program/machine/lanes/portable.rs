@@ -21,9 +21,9 @@ impl Workspace {
         code: &Kernel,
         grid: &Grid,
         env: &[i64; real::SLOTS],
-        mut acc: i64,
+        mut acc: State,
         out: &mut Vec<i64>,
-    ) -> Option<i64> {
+    ) -> Option<State> {
         self.state.clear();
         self.work.clear();
         self.inputs.clear();
@@ -42,13 +42,14 @@ impl Workspace {
         } else {
             WIDTH
         };
-        let mut seed = None;
+        let carried = code.carried();
+        let output = code.outputs[0];
         for (i, n) in code.nodes.iter().enumerate() {
             let id = i as Slot;
             match n.op {
                 Expr::Fixed(x) => self.columns[i].fill(x),
                 Expr::Capture(k) => self.columns[i].fill(env[k as usize]),
-                Expr::Seed => seed = Some(i),
+                Expr::Seed(_) => (),
                 expr if n.uses.seed => {
                     self.state.push((id, expr));
                     expr.visit(|k| {
@@ -68,11 +69,12 @@ impl Workspace {
         }
         // A guard may read the accumulator while the returned value
         // comes from an independent column.
-        if !self.state.is_empty()
-            && !code.nodes[code.output as usize].uses.seed
-            && !self.inputs.contains(&code.output)
-        {
-            self.inputs.push(code.output);
+        if !self.state.is_empty() || carried > 1 {
+            for &id in &code.outputs {
+                if !code.nodes[id as usize].uses.seed && !self.inputs.contains(&id) {
+                    self.inputs.push(id);
+                }
+            }
         }
         let mut scalars = [0; 256];
         for i in (0..size).step_by(block) {
@@ -80,50 +82,53 @@ impl Workspace {
             for &(dst, expr) in &self.work {
                 compute(&mut self.columns, code, grid, dst, expr, i, len)?;
             }
-            let output = code.output as usize;
-            let Some(seed) = seed else {
-                out.extend_from_slice(&self.columns[output][..len]);
+            if carried == 0 {
+                out.extend_from_slice(&self.columns[output as usize][..len]);
                 continue;
-            };
-            if self.state.is_empty() {
-                if output != seed {
-                    acc = self.columns[output][len - 1];
+            }
+            if carried == 1 && self.state.is_empty() {
+                if output != 0 {
+                    acc[0] = self.columns[output as usize][len - 1];
                 }
                 continue;
             }
             // A single last binary operation can consume the whole
             // column without an interpreter dispatch for each element.
-            if let [(d, Expr::Binary(op, x, y))] = self.state[..]
-                && d == code.output
-                && (x as usize == seed) != (y as usize == seed)
+            if carried == 1
+                && let [(d, Expr::Binary(op, x, y))] = self.state[..]
+                && d == output
+                && (x == 0) != (y == 0)
             {
-                let reverse = y as usize == seed;
+                let reverse = y == 0;
                 let vals = &self.columns[if reverse { x } else { y } as usize][..len];
-                acc = reduce(code.seed?, op, reverse, acc, vals)?;
+                acc[0] = reduce(code.result(), op, reverse, acc[0], vals)?;
                 continue;
             }
             // Compare and select in left-to-right order. The chosen
             // operand's bits survive even for equal zeros and NaNs.
-            if let [(test, Expr::Binary(op, x, y)), (d, Expr::Choose(c, a, b))] = self.state[..]
+            if carried == 1
+                && let [(test, Expr::Binary(op, x, y)), (d, Expr::Choose(c, a, b))] = self.state[..]
                 && test == c
-                && d == code.output
-                && (x as usize == seed) != (y as usize == seed)
+                && d == output
+                && (x == 0) != (y == 0)
                 && ((x, y) == (a, b) || (x, y) == (b, a))
             {
-                let reverse = y as usize == seed;
+                let reverse = y == 0;
                 let vals = &self.columns[if reverse { x } else { y } as usize][..len];
-                acc = select(code.seed?, op, reverse, a as usize == seed, acc, vals)?;
+                acc[0] = select(code.result(), op, reverse, a == 0, acc[0], vals)?;
                 continue;
             }
             for j in 0..len {
-                scalars[seed] = acc;
+                scalars[..carried].copy_from_slice(&acc[..carried]);
                 for &id in &self.inputs {
                     scalars[id as usize] = self.columns[id as usize][j];
                 }
                 for &(d, expr) in &self.state {
                     scalars[d as usize] = expr.step(code, &scalars)?;
                 }
-                acc = scalars[output];
+                for (slot, &id) in acc.iter_mut().zip(&code.outputs) {
+                    *slot = scalars[id as usize];
+                }
             }
         }
         Some(acc)

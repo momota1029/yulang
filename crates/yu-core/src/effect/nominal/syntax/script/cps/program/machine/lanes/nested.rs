@@ -77,7 +77,7 @@ impl Engine {
             if entry.function == inner.function
                 && entry.row == inner.row
                 && entry.item == item
-                && entry.code.seed == seed
+                && entry.code.fold.then(|| entry.code.result()) == seed
                 && entry.plan.bind(p, &inner.captures, &mut words).is_some()
                 && let Some(args) = entry.code.arguments(&words)
             {
@@ -290,7 +290,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             data.try_reserve_exact(n).ok()?;
             0
         };
-        let (acc, native) = engine.run(&code, &grid, &env, init, &mut data)?;
+        let (acc, native) = engine.run(&code, &grid, &env, scalar(init), &mut data)?;
         if TRACE {
             self.report.grouped_steps += n;
             if native {
@@ -313,7 +313,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         Some(if MAP {
             V::packed(code.result().base(), data, Some(width))
         } else {
-            code.result().unpack(acc).expand()
+            code.result().unpack(acc[0]).expand()
         })
     }
 }
