@@ -268,6 +268,22 @@ my nested = nondet::list:
 }
 
 #[test]
+fn empty_folds_in_distinct_handler_calls_keep_their_own_columns() {
+    let src = r#"use std::control::nondet::*
+my collect xs = xs.fold [] (\acc x -> acc+[x])
+my pairs = nondet::list:
+    my x = each [0,1,2]
+    guard (x < 2)
+    collect ((0..<x).map (\i -> (x,[i])))
+my nested = nondet::list:
+    my x = each [0,1,2]
+    guard (x > 0)
+    collect [[x],[]]
+(pairs,nested)"#;
+    assert_eq!(run(src), ["([[], [(1, [0])]], [[[1], []], [[2], []]])"]);
+}
+
+#[test]
 fn a_fold_recovers_the_declared_record_and_its_nested_columns() {
     let src = r#"struct obs { id:int, values:list int }
 my push acc i = acc+[obs {id:i,values:[i,i+1]}]
