@@ -6,23 +6,33 @@ use std::stats::numeric::*
 pub factor(keys: list str) =
     my n = builtin::length keys
     my size = 2*n+1
-    my $slots = (0..<size).fold [] (\a _ -> a+[-1])
-    my $levels: list str = []
-    my $codes: list int = []
-    for key in keys:
+    // A slot points to the first position of its key. Codes at earlier
+    // positions are final and can be reused on a hit.
+    my $slots:array int = [..((0..<size).map: \_ -> -1)]
+    my $codes:array int = [..((0..<n).map: \_ -> 0)]
+    my $count = 0
+    for i in 0..<n:
+        my key = keys[i]
         my bytes = std::text::str::to_bytes key
-        my mix h i = std::int::mod(257*h+std::text::bytes::index_raw bytes i,size)
+        my mix h j = std::int::mod(257*h+std::text::bytes::index_raw bytes j,size)
         my $slot = (0..<bytes.len).fold 0 mix
         for _ in 0..<size:
-            my id = $slots[$slot]
-            if id < 0:
-                &slots[$slot] = builtin::length $levels
-                &levels += [key]
+            my first = $slots[$slot]
+            if first < 0:
+                &slots[$slot] = i
+                &codes[i] = $count
+                &count += 1
                 last
-            if $levels[id] == key: last
+            if keys[first] == key:
+                &codes[i] = $codes[first]
+                last
             &slot = std::int::mod($slot+1,size)
-        &codes += [$slots[$slot]]
-    {levels:$levels, codes:$codes}
+    // BiocFiles.level_codes. With all distinct names the input itself
+    // already contains the levels, in the correct order.
+    my codes:list int = [..($codes)]
+    my add a i = if codes[i] == builtin::length a: a+[keys[i]] else: a
+    my levels = if $count == n: keys else: (0..<n).fold [] add
+    {levels:levels, codes:codes}
 
 pub counts keys =
     my f = factor keys
@@ -48,23 +58,25 @@ pub crosstab(rows: list str, columns: list str) =
 our grouped_codes(k: int, codes: list int) =
     my n = builtin::length codes
     // Thread indices backwards so traversal restores the input order.
-    my $heads = (0..<k).fold [] (\a _ -> a+[-1])
-    my $links = codes
+    my $heads:array int = [..((0..<k).map: \_ -> -1)]
+    my $sizes:array int = [..((0..<k).map: \_ -> 0)]
+    my $links:array int = [..codes]
     for j in 0..<n:
         my i = n-j-1
         my code = codes[i]
         &links[i] = $heads[code]
         &heads[code] = i
+        &sizes[code] += 1
     my collect code =
         my $i = $heads[code]
-        my $out: list int = []
-        for _ in 0..<n:
-            if $i < 0: last
-            &out += [$i]
+        my size = $sizes[code]
+        my $out:array int = [..((0..<size).map: \_ -> 0)]
+        for j in 0..<size:
+            &out[j] = $i
             &i = $links[$i]
-        $out
-    my matrix: list (list int) = []
-    (0..<k).fold matrix (\a j -> a+[collect j])
+        my ids:list int = [..($out)]
+        ids
+    (0..<k).map collect
 
 pub group_indices(keys: list str) =
     my f = factor keys
@@ -81,12 +93,15 @@ pub struct grouped_column {
     pub g.sizes = g.indices.map: \ids -> builtin::length ids
     pub g.summarize(f: list float -> float) = {levels:g.levels, values:g.groups.map f}
     pub g.summary =
-        my one (lo,q1,mid,q3,hi) xs =
+        // Compute each summary once, then project the columns in group order.
+        my row xs =
             my d = describe xs
-            (lo+[d.min],q1+[d.q1],mid+[d.median],q3+[d.q3],hi+[d.max])
-        my (lo,q1,mid,q3,hi) = g.groups.fold ([],[],[],[],[]) one
-        {levels:g.levels, n:g.sizes, mean:g.groups.map mean, psd:g.groups.map psd,
-         min:lo, q1:q1, median:mid, q3:q3, max:hi}
+            (d.mean,d.min,d.q1,d.median,d.q3,d.max)
+        my stats = g.groups.map row
+        {levels:g.levels, n:g.sizes, mean:stats.map(\(m,_,_,_,_,_) -> m), psd:g.groups.map psd,
+         min:stats.map(\(_,lo,_,_,_,_) -> lo), q1:stats.map(\(_,_,q,_,_,_) -> q),
+         median:stats.map(\(_,_,_,mid,_,_) -> mid), q3:stats.map(\(_,_,_,_,q,_) -> q),
+         max:stats.map(\(_,_,_,_,_,hi) -> hi)}
     pub g.mean = g.summarize mean
     pub g.median = g.summarize median
     pub g.sd = g.summarize sd

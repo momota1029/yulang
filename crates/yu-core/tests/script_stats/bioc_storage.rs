@@ -139,3 +139,19 @@ say: (z.col_observed_means[0] == 32593.0/253,z.col_observed_vars[0] > 5400.0)"#,
         "([32593.0], [129.0], [2, 2], [3])\n(true, true)\n",
     );
 }
+
+#[test]
+fn wide_headers_and_large_or_many_groups_do_not_copy_every_earlier_key() {
+    check_storage(
+        r#"use std::stats::group::*
+use std::stats::table::*
+my keys = ids.map: \i -> "s%{i}"
+my data = ids.map: \i -> "%{i}"
+my col = numeric_column_at 255 [keys,data]
+my same = group_indices (ids.map: \_ -> "same")
+my mixed = factor (ids.map: \i -> if i == 255: "s0" else: keys[i])
+my d = (group_by keys xs).summary
+say: (col.values[0],same.indices[0][255],mixed.codes[255],builtin::length mixed.levels,d.max[255])"#,
+        "(255.0, 255, 0, 255, 256.0)\n",
+    );
+}
