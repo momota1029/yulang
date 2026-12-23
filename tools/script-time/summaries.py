@@ -216,7 +216,7 @@ def main():
     parser.add_argument("--jit", type=Path)
     parser.add_argument("--cpu", type=int, default=8)
     parser.add_argument("--case", choices=RESULTS, action="append")
-    parser.add_argument("--pairs", type=int, choices=(3, 5), default=3)
+    parser.add_argument("--pairs", type=int, choices=(3, 5, 15), default=3)
     parser.add_argument("--prepared", action="store_true", help="exclude column generation")
     parser.add_argument("--r", action="store_true", help="also run a warmed Rscript process")
     parser.add_argument("--counts", action="store_true",
