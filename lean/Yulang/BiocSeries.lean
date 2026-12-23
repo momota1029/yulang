@@ -34,6 +34,50 @@ theorem scan_fill (step : S → A → S) (emit : S → B) (s : S)
     (scan step emit s xs).foldl BiocExchange.put (0, buf) = (xs.length, scan step emit s xs) := by
   rw [BiocExchange.fill_exact _ _ ((scan_length step emit s xs).trans h), scan_length]
 
+-- A step may consume more than one draw. It passes its final state to
+-- the next input, and emits exactly one value at the current position.
+def emitSteps (step : S → A → S × B) (s : S) : List A → S × List B
+  | [] => (s, [])
+  | x :: xs =>
+      let y := step s x
+      let more := emitSteps step y.1 xs
+      (more.1, y.2 :: more.2)
+
+def appendStep (step : S → A → S × B) (p : S × List B) (x : A) :=
+  let y := step p.1 x
+  (y.1, p.2 ++ [y.2])
+
+theorem emit_order (step : S → A → S × B) (s : S) (xs : List A) (prior : List B) :
+    xs.foldl (appendStep step) (s,prior) =
+      ((emitSteps step s xs).1, prior ++ (emitSteps step s xs).2) := by
+  induction xs generalizing s prior with
+  | nil => simp [emitSteps]
+  | cons x xs ih => simp [appendStep, emitSteps, ih, List.append_assoc]
+
+theorem emit_blocks (step : S → A → S × B) (s : S) (xs ys : List A) :
+    let left := emitSteps step s xs
+    let right := emitSteps step left.1 ys
+    emitSteps step s (xs ++ ys) = (right.1, left.2 ++ right.2) := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons x xs ih => simp [emitSteps, ih]
+
+theorem emit_position (step : S → A → S × B) (s : S) (xs : List A) (buf : List B)
+    (h : xs.length = buf.length) :
+    (emitSteps step s xs).2.foldl BiocExchange.put (0, buf) =
+      (xs.length, (emitSteps step s xs).2) := by
+  have count : ∀ a : S, (emitSteps step a xs).2.length = xs.length := by
+    clear h
+    induction xs with
+    | nil => intro; rfl
+    | cons x xs ih => intro; simp [emitSteps, ih]
+  rw [BiocExchange.fill_exact _ _ ((count s).trans h), count]
+
+-- Each paired observation comes from the very same draw.
+theorem paired_positions (ids : List Nat) (x : Nat → A) (y : Nat → B) :
+    (ids.map x).zip (ids.map y) = ids.map (fun i => (x i, y i)) := by
+  induction ids <;> simp_all
+
 theorem lag_bounds (n lag i : Nat) :
     i < n - lag ↔ i + lag < n := by omega
 
