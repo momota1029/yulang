@@ -29,7 +29,7 @@ pub lemma_ref name = cite "lemma" name
 pub definition_ref name = cite "definition" name
 
 // Render the body once, outside the styles of both marks.
-pub proof({ink = current().ink, heading_font = current().fonts}, d: _ -> [typography] _) =
+pub proof({ink = current().ink, heading_font = (if current().english: single 2 else: current().fonts)}, d: _ -> [typography] _) =
     my body = fragment d
     my p = paper {site:"",}
     my start = color(with_family(p.render_inline caption("証明　", "Proof. "), heading_font), ink)
@@ -48,4 +48,11 @@ pub proof({ink = current().ink, heading_font = current().fonts}, d: _ -> [typogr
     my mark = color(p.render_inline "□", ink)
     my end = phrase {items:[space] + mark.items,}
     my tail = if $inline: end.items else: (p.render_block end).items
-    rows {items:marked + tail,}
+    if current().english:
+        my end = span {font:standard,kind:"statement-end",content:"",target:cite "" ""}
+        case marked:
+            [first,..rest] ->
+                my intro = span {font:first.font,kind:first.kind,content:"proof",target:first.target}
+                rows {items:[intro] + rest + tail + [end],}
+            _ -> rows {items:tail,}
+    else: rows {items:marked + tail,}

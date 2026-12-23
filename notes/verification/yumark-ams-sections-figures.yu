@@ -1,0 +1,85 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::math::{*, brack, infer}
+use std::mark::ams::article::*
+use std::mark::ams::theorem::*
+use std::mark::cd::{*, commute, object, morphism}
+use std::mark::sketch::{*, sketch, panel, segment, pin, next_to, connector, pin_line}
+use std::mark::print::*
+
+my claim = newtheorem("Claim", "result", "section")
+my note = newtheorem(style="remark", "Note", "result", "section")
+amsart(equations="section", tags="left", manuscript::get())
+
+...
+
+\title(short="Poincaré"){A Poincaré inequality}
+
+\author: Alice Example and Bob Sample
+
+\date: December 2026.
+
+\subject(year=2010){Primary 46E35.}
+
+\keywords: A norm in $ L^2 $.
+
+\thanks: A short note.
+
+\address: Mathematics Department
+
+\email: example@example.org
+
+#:start Tests
+
+\subsection_title(numbered=true, ref="space")[The $ L^2 $ case]
+
+This \emph[text] follows the title.
+
+\claim(ref="proof_one"){See \number_ref:space; for an \emph[example].}
+
+\note{The second item.}
+
+$$:rule
+infer(P, Q) = brack(n,k)
+$$
+
+\commute{
+
+\object(1, 1)[$ X $]
+
+\object(1, 2)[$ Y $]
+
+\morphism(1, 2)[$ f $]
+
+}
+
+\figcaption(ref="first"){$ f: X arrow.r Y $}
+
+\newpage()
+
+\section_title(numbered=true)[Maps $ f $]
+
+See \number_ref:first; and \paren_ref:rule;.
+
+\sketch(scale=1.095){
+
+\panel(corner=2, (-1, -1), (5, 1))
+
+\segment((0, -0.5), (3, -0.5))
+
+\connector(arrow="end", 1, 2)
+
+\pin((0, 0))[$ A $]
+
+\next_to(gap=1, 1){
+
+\pin_line[$ B $]
+
+}
+
+}
+
+\vspace(3)
+
+\textcolor(40, 80, 120)[End.]

@@ -37,6 +37,56 @@ write_screen 498.897638 280.629921 498 280 11 25 25 4 manuscript::get()
 "#;
 
 #[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn ams_diagrams_and_run_in_titles_survive_an_edit_and_a_page_break() {
+    const INPUT: &str = include_str!("../../../notes/verification/yumark-ams-sections-figures.yu");
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let read = |name| fs::read(folder.join(name)).unwrap();
+            let fonts = Fonts {
+                math: read("latinmodern-math.otf"),
+                regular: read("HaranoAjiMincho-Regular.otf"),
+                bold: read("HaranoAjiGothic-Medium.otf"),
+            };
+            let mut session = Session::new("article.yu", fonts, "").unwrap();
+            let delta = |text: &str| [(PathBuf::from("article.yu"), Some(Arc::<str>::from(text)))];
+            assert_eq!(
+                session.build(0, delta(INPUT), false, None).unwrap().count,
+                2
+            );
+            for i in 0..2 {
+                let page = session.page(0, i).unwrap();
+                assert!(page.items.iter().any(|item| matches!(item, Item::Path(_))));
+                assert!(
+                    page.items
+                        .iter()
+                        .any(|item| matches!(item, Item::Glyph(..)))
+                );
+            }
+            let pdf = session.pdf(0).unwrap();
+            let edit = INPUT
+                .replace(r"\newpage()", "")
+                .replace("L^2", "L^3")
+                .replace("tags=\"left\"", "tags=\"right\"");
+            assert_eq!(
+                session.build(1, delta(&edit), false, None).unwrap().count,
+                1
+            );
+            assert_ne!(session.pdf(1).unwrap(), pdf);
+            assert_eq!(
+                session.build(2, delta(INPUT), false, None).unwrap().count,
+                2
+            );
+            assert_eq!(session.pdf(2).unwrap(), pdf);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn export_from_a_buffer_without_installing_fonts() {
     std::thread::Builder::new()
         .stack_size(32 << 20)

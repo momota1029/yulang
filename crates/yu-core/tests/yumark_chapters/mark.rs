@@ -590,6 +590,27 @@ after"#;
 }
 
 #[test]
+fn ams_inline_titles_counters_and_math_stay_semantic() {
+    const SRC: &str = include_str!("../../../../notes/verification/yumark-ams-sections-figures.yu");
+    let text = commands(SRC, "ams-live-divisions");
+    for piece in [
+        "ref-text Section 1.1\nanchor section space\n",
+        "heading Claim 1.1",
+        "heading Note 1.2",
+        "number-ref space",
+        "paren-ref rule",
+        "tag (1.1)",
+        "heading Figure 1",
+        "heading 2. ",
+        "<mo>[</mo><mfrac linethickness='0'>",
+        "<mo>]</mo>",
+        "<mfrac>",
+    ] {
+        assert!(text.contains(piece), "missing {piece:?} in {text}");
+    }
+}
+
+#[test]
 fn ams_article_localizes_statements_references_and_proofs() {
     let text = commands(
         r#"use std::mark::format::*

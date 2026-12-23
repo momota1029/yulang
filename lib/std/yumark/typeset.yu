@@ -1630,6 +1630,7 @@ act numbering:
     our nested: int -> str
     our statement: str -> str
     our book: str -> ()
+    our interlude: str -> ()
 my number_all = false
 // Bijective base 26, shared by appendix prefixes and subequations.
 my letter_of(letters: str, i: int): str = {
@@ -1643,19 +1644,21 @@ my ordinal(n: int, alpha: bool) =
     else: n.show
 my appendix_section appendix =
     appendix == "appendix-section" or appendix == "appendix-ja"
-my section_number ch sec appendix book =
-    my c = if ch > 0 or not (book == ""): ordinal ch (appendix == "appendix-chapter") + "." else: ""
+my section_number ch sec appendix book series =
+    my c = if not (series == ""): series + "."
+        else if ch > 0 or not (book == ""): ordinal ch (appendix == "appendix-chapter") + "." else: ""
     my prefix = if appendix == "appendix-ja": "付録" else: ""
     c + prefix + ordinal sec (appendix_section appendix)
-my hierarchy chapter section appendix book = {
-    if section > 0: section_number chapter section appendix book + "."
+my hierarchy chapter section appendix book series = {
+    if section > 0: section_number chapter section appendix book series + "."
+    else if not (series == ""): series + "."
     else if chapter > 0: ordinal chapter (appendix == "appendix-chapter") + "." else: ""
 }
 // Components below the section belong only to headings. Keep missing
 // levels at zero and forget descendants when a sibling starts.
-my nested_number(ch, sec, path: list int, level: int, appendix, book) =
-    my $label = if book == "": hierarchy ch 0 appendix book + ordinal sec (appendix_section appendix)
-        else: section_number ch sec appendix book
+my nested_number(ch, sec, path: list int, level: int, appendix, book, series) =
+    my $label = if book == "" and series == "": hierarchy ch 0 appendix book series + ordinal sec (appendix_section appendix)
+        else: section_number ch sec appendix book series
     my $next = []
     for depth in 2..level:
         my old = if depth-2 < builtin::length path: path[depth-2] else: 0
@@ -1667,14 +1670,14 @@ my nested_number(ch, sec, path: list int, level: int, appendix, book) =
 // TeX theorem environments may share a counter or own one. Keep
 // these counters in the composition pass, so editing a converted
 // manuscript also updates labels and forward references.
-my tex_statement_count(kind: str, ch, sec, th, names: list str, nums: list int, appendix, book) = {
+my tex_statement_count(kind: str, ch, sec, th, names: list str, nums: list int, appendix, book, series) = {
     my (tagged,scope,_) = builtin::str_partition kind "-"
     if tagged and scope == "texstar": ("", th, names, nums)
-    else if tagged and (scope == "texdoc" or scope == "texsec" or scope == "texchap"):
-        my prefix = if scope == "texsec" and not (book == ""): section_number ch sec appendix book + "."
-            else if scope == "texsec": hierarchy ch sec appendix book
-            else if scope == "texchap" and not (book == "") and ch == 0: "0."
-            else if scope == "texchap": hierarchy ch 0 appendix book
+    else if tagged and (scope == "texdoc" or scope == "texsec" or scope == "texchap" or scope == "texalpha"):
+        my prefix = if scope == "texsec" and not (book == ""): section_number ch sec appendix book series + "."
+            else if scope == "texsec": hierarchy ch sec appendix book series
+            else if scope == "texchap" and series == "" and not (book == "") and ch == 0: "0."
+            else if scope == "texchap": hierarchy ch 0 appendix book series
             else: ""
         my key = prefix + kind
         my $number = 1
@@ -1685,40 +1688,45 @@ my tex_statement_count(kind: str, ch, sec, th, names: list str, nums: list int, 
             else:
                 &next = $next + [nums[i]]
                 &keys = $keys + [names[i]]
-        (prefix + ($number).show, th, $keys + [key], $next + [$number])
-    else: (hierarchy ch sec appendix book + th.show, th+1, names, nums)
+        (prefix + ordinal $number (scope == "texalpha"), th, $keys + [key], $next + [$number])
+    else: (hierarchy ch sec appendix book series + th.show, th+1, names, nums)
 }
-my numbered(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, names: list str, nums: list int, appendix: str, book: str) = catch a:
+my numbered(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, names: list str, nums: list int, appendix: str, book: str, series: str, continuous: bool) = catch a:
     numbering::book scope, k ->
-        numbered k() ch sec eq th fig tab path names nums appendix scope
+        numbered k() ch sec eq th fig tab path names nums appendix scope series continuous
+    numbering::interlude label, k ->
+        // Unnumbered interludes have a local section series. Keep the
+        // containing chapter so the next numbered chapter still advances.
+        numbered k() ch 0 1 1 1 1 [] names nums appendix book label continuous
     numbering::step family, k ->
         // jsbook and jsreport have section 0.1 before chapter one.
         // Equations normally restart with the chapter, not each section.
-        my p = if book == "chapter": hierarchy ch 0 appendix book
-            else if book == "section": section_number ch sec appendix book + "."
-            else: hierarchy ch sec appendix book
+        my p = if book == "chapter": hierarchy ch 0 appendix book series
+            else if book == "section": section_number ch sec appendix book series + "."
+            else: hierarchy ch sec appendix book series
         // Keep a single tail resume. No counter needs the suspended
         // article again once its label and next state have been chosen.
         my (label,c,s,e,t,f,b) = case family:
             "appendix-ja" -> ("",0,0,1,1,1,1)
-            "appendix-section" -> ("",0,0,1,1,1,1)
+            "appendix-section" -> ("",0,0,if continuous: eq else: 1,1,1,1)
             "appendix-chapter" -> ("",0,0,1,1,1,1)
             "chapter" -> (ordinal (ch+1) (appendix == "appendix-chapter"),ch+1,0,1,1,1,1)
-            "section" -> (section_number ch (sec+1) appendix book,ch,sec+1,if book == "chapter": eq else: 1,1,1,1)
-            "equation" -> (p + eq.show,ch,sec,eq+1,th,fig,tab)
+            "section" -> (section_number ch (sec+1) appendix book series,ch,sec+1,if continuous or book == "chapter": eq else: 1,1,1,1)
+            "equation" -> ((if continuous: "" else: p) + eq.show,ch,sec,eq+1,th,fig,tab)
             "figure" -> (p + fig.show,ch,sec,eq,th,fig+1,tab)
             "table" -> (p + tab.show,ch,sec,eq,th,fig,tab+1)
             _ -> builtin::abort "unknown numbering counter"
         my reset = appendix_section family or family == "appendix-chapter"
         my prefix = if reset: family else: appendix
         my next = if reset or family == "section" or family == "chapter": [] else: path
-        numbered k(label) c s e t f b next names nums prefix book
+        my local = if reset or family == "chapter": "" else: series
+        numbered k(label) c s e t f b next names nums prefix book local continuous
     numbering::nested level, k ->
-        my (label, next) = nested_number ch sec path level appendix book
-        numbered k(label) ch sec eq th fig tab next names nums appendix book
+        my (label, next) = nested_number ch sec path level appendix book series
+        numbered k(label) ch sec eq th fig tab next names nums appendix book series continuous
     numbering::statement family, k ->
-        my (label,t,keys,next) = tex_statement_count family ch sec th names nums appendix book
-        numbered k(label) ch sec eq t fig tab path keys next appendix book
+        my (label,t,keys,next) = tex_statement_count family ch sec th names nums appendix book series
+        numbered k(label) ch sec eq t fig tab path keys next appendix book series continuous
     v -> v
 
 my field(s: str) = {
@@ -1871,6 +1879,32 @@ my division family level name title =
 pub chapter name title = division "chapter" 1 name title
 pub subsection name title = division "section" 1 name title
 our article_heading level name title = division "section" level name title
+// A caption containing only a formula arrives as a display block.
+// Give it a paragraph and convert its first formula to inline math,
+// without losing any surrounding source locations.
+our caption_body(body: rows) =
+    case body.items:
+        [p,..rest] ->
+            if p.kind == "paragraph": body
+            else:
+                my intro = plain current() "paragraph" ""
+                my formula part = span {font:part.font,kind:"inline",content:part.content,target:part.target}
+                if p.kind == "display": rows {items:[intro,formula p]+rest,}
+                else: case rest:
+                    [q,..tail] ->
+                        if p.kind == "enter" and q.kind == "display": rows {items:[intro,p,formula q]+tail,}
+                        else: rows {items:[intro]+body.items,}
+                    _ -> rows {items:[intro]+body.items,}
+        _ -> body
+
+// A heading may contain an arbitrary inline phrase. Its numbering and
+// keep-with-next controls surround the whole phrase, including equations.
+our composed_heading(head: rows, numbered: bool, text: phrase) =
+    case head.items:
+        [p,h,w,k] ->
+            my title = if numbered: h else: span {font:h.font,kind:"section",content:"",target:h.target}
+            rows {items:[p,title] + text.items + [w,k],}
+        _ -> head
 pub auto_outline() = rows {items:[plain current() "auto-outline" "8"],}
 pub outline(sample: str) = rows {items:[plain current() "outline" sample],}
 my panel kind data = rows {items:[plain current() kind data],}
@@ -2507,10 +2541,14 @@ my write_heading(part: span) = {
 
 my write_part(english: bool, leading: int, body_em: int, part: span, scales: (int,int,str)) = {
     my (scale,optical,alphabet) = scales
-    my font = part.font
+    my formula = part.kind == "inline" or part.kind == "display"
+    // An italic theorem changes the prose face. Its math operators
+    // and literal text use the same upright metrics as ordinary math.
+    my font = if english and formula and part.font.fonts.regular == 2:
+        change part.font {fonts:single 0,}
+    else: part.font
     my tex = scale > 0
     write_ink font
-    my formula = part.kind == "inline" or part.kind == "display"
     my slot = if formula:
         my (with_text,_,_) = builtin::str_partition part.content "<mtext>"
         my (prefix,_,_) = builtin::str_partition part.content "<mo form='prefix'"
@@ -2538,8 +2576,8 @@ my write_part(english: bool, leading: int, body_em: int, part: span, scales: (in
             if web or leading == 0: write_para font.paragraph else: ()
         "work" -> print_job::line: "work " + field part.content
         "auto-ref" ->
-            my command = if tex and part.target.family == "tex-number": "number-ref "
-                else if tex and part.target.family == "tex-paren": "paren-ref "
+            my command = if part.target.family == "tex-number": "number-ref "
+                else if part.target.family == "tex-paren": "paren-ref "
                 else: "auto-ref "
             print_job::line: command + field part.content
         "defer" -> print_job::line: "defer " + part.target.name + " " + field part.content
@@ -2657,13 +2695,64 @@ my write_boundary(part: span, frame_number: int) =
 // Gather final occurrences, including reused fragments and embedded chapters.
 my article_role(part: span, first: span) =
     if part.kind == "paragraph" and part.content == "front":
+        if part.target.family == any ["title","author"] and not (part.target.name == ""):
+            print_job::line: "article-part short-" + part.target.family + " " + field part.target.name
         print_job::line: "article-part " + part.target.family
-    else if first.kind == "division":
-        my name = if first.target.level == 1: "section" else: "subsection"
+    else if first.kind == "division" or first.kind == "section":
+        my name = if first.target.level < 2: "section" else if first.target.level == 2: "subsection" else: "subsubsection"
         print_job::line: "article-part " + name
     else: ()
 
-my article(english: bool, beamer: bool, document: rows, format_block, defaults: opt rows, leading: int, em: int) = {
+// AMS subsections run into a following ordinary paragraph. Leave displays,
+// lists, theorems and explicit page or paragraph breaks independent.
+// The source boundaries remain intact across the removed paragraph break.
+my run_in(items: list span, start: int) =
+    my $found = -1
+    my $finished = false
+    for i in (start+1)..<(builtin::length items):
+        my p = items[i]
+        if $finished and not (p.kind == "leave" or p.kind == "enter"):
+            if p.kind == "paragraph" and p.target.family == "" and p.content == "":
+                my next = first_item items i
+                if next.kind == any ["text","inline","auto-ref","number-ref","paren-ref","citation","ref","font-size"]: &found = i
+            last
+        if p.kind == "keep": &finished = true
+        if p.kind == "paragraph" or p.kind == "display": last
+    $found
+
+my order_credits(document:rows) =
+    my $found = false
+    for i in 0..<(builtin::length document.items):
+        if document.items[i].kind == "tail-start":
+            &found = true
+            last
+    if not $found: document
+    else:
+        my $main = []
+        my $contact = []
+        my $notes = []
+        my $slot = ""
+        my $capture = []
+        my $site = ""
+        for i in 0..<(builtin::length document.items):
+            my p = document.items[i]
+            if p.kind == "tail-start":
+                if not ($slot == ""): builtin::abort "nested article credit"
+                &slot = p.content
+            else if p.kind == "tail-stop":
+                my value = located $site $capture
+                if $slot == "note": &notes = $notes + value
+                else: &contact = $contact + value
+                &capture = []
+                &slot = ""
+            else if $slot == "":
+                &site = if p.kind == "enter": p.content else: ""
+                &main = $main + [p]
+            else: &capture = $capture + [p]
+        rows {items:$main + $contact + $notes,}
+
+my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults: opt rows, leading: int, em: int) = {
+    my document = if english and flow: order_credits input_rows else: input_rows
     my $has_paper = false
     my $has_columns = false
     my $headings = []
@@ -2689,6 +2778,10 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
     my $after = 0
     my $listing = false
     my $previous_front = ""
+    my $after_display = false
+    my $continuation = -1
+    my $minor_heading = false
+    my $final_dot = false
     my $frame_number = 0
     my $tex_metrics = (0,0,"")
     // Negative indices visit the class defaults first. Keep document indices
@@ -2721,29 +2814,46 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
                 if book or report:
                     my (section,_,_) = builtin::str_partition part.target.name " equations=section "
                     numbering::book (if section: "section" else: "chapter")
+        if kind == "statement-end" and part.target.family == "paragraph-start":
+            &after_display = false
+        if kind == "statement-end" and part.target.family == "" and english and print_article:
+            &after_display = false
+            &after = maximum $after (scaled leading 500)
+        if kind == "statement-end" and part.target.family == "section-series":
+            numbering::interlude (field part.content)
         if kind == "statement-end" and part.target.family == "tex-appendix":
             my family = "appendix-" + part.target.name
             if not (numbering::step family == ""): builtin::abort "invalid appendix prefix"
-        if block or item:
+        my joining = not initial and i == $continuation
+        if (block or item) and not joining:
             my first = if kind == "paragraph": first_item document.items i else: part
             my ams = english and print_article
-            my division = first.kind == "division"
+            my division = first.kind == "division" or first.kind == "section"
+            my minor = ams and division and first.target.level > 1
+            if minor:
+                &minor_heading = true
+                &final_dot = false
+                &continuation = run_in document.items i
             my front = kind == "paragraph" and part.content == "front"
             my start_body = ams and not front and not ($previous_front == "")
             // Beamer measures the preceding line before selecting a display skip.
-            my (before, closing) = if ams and division: (8, 6)
-                else if beamer and first.kind == "display": (0, 0)
+            my statement = ams and (first.kind == "heading" or part.content == "proof")
+            my (before, closing) = if minor: (scaled leading 500, 0)
+                else if ams and division: (scaled leading 700, scaled leading 500)
+                else if statement: (scaled leading 500, 0)
+                else if (beamer or ams) and first.kind == "display": (0, 0)
                 else if print_article: article_gaps first.kind part.font.size else: (0, 0)
             my gap = if start_body:
                 if $previous_front == "abstract": if division: 34 else: 25
                 else: if division: 32 else: 24
             else: maximum $after before
             my p: para = format_block part
-            if first.kind == "step-heading" or (start_body and not division): write_para: para {align:p.align,indent:0,before:gap}
+            if statement or ($after_display and kind == "paragraph" and not division) or first.kind == "step-heading": write_para: para {align:p.align,indent:0,before:gap}
             else: write_para: opening p gap
             if ams:
                 &previous_front = if front: part.target.family else: ""
                 article_role part first
+            &after_display = ams and first.kind == "display"
             &after = closing
             if web and (first.kind == "section" or first.kind == "division"):
                 print_job::line: "section-level " + first.target.level.show
@@ -2753,7 +2863,20 @@ my article(english: bool, beamer: bool, document: rows, format_block, defaults: 
         if print_article and kind == "work":
             write_para: opening part.font.paragraph $after
             &after = 0
-        if initial and part.kind == "columns":
+        if $minor_heading and (kind == "division" or kind == "text" or kind == "inline"):
+            my s = part.content
+            my end = builtin::str_len s
+            if end > 0: &final_dot = kind == "inline" or not (builtin::str_index_range_raw(s,end-1,end) == any [".","?","!","。","？","！"])
+        if joining: &continuation = -1
+        else if $minor_heading and kind == "whole":
+            if $final_dot: print_job::line "text ."
+            if $continuation > i:
+                print_job::line "article-part body"
+                print_job::line "glue 500 0 0 1 0 0 1"
+            else: print_job::line "whole"
+            &minor_heading = false
+        else if kind == "keep" and $continuation > i and not initial: ()
+        else if initial and part.kind == "columns":
             &columns = if $has_columns: "" else: part.content
         else if edge or item or kind == "paragraph":
             if edge:
@@ -2845,7 +2968,14 @@ our latex_source_with manuscript base metadata =
     my doc = with_style((paper {site:"",}).render manuscript, base)
     latex_rows doc metadata
 our latex_source manuscript = latex_source_with manuscript standard ""
-our article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
+// Source sites travel with the credit, so a selection in a footnote
+// still points to its argument in the title block. Do not reorder text
+// in HTML or the editable LaTeX export.
+our article_tail slot (body:rows) =
+    if flow and not editor_latex:
+        rows {items:[plain standard "tail-start" slot] + body.items + [plain standard "tail-stop" ""],}
+    else: body
+our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool) =
     my latex = editor_latex or kind == "beamer"
     my beamer = kind == "beamer-pdf" or kind == "beamer-pptx"
     if latex: latex_header ""
@@ -2859,10 +2989,14 @@ our article_output_as(kind: str, path: str, manuscript, base: style, format_bloc
     if latex: latex_rows doc ""
     else:
         my english = kind == "english-article" and (flow or web)
-        if english and flow: print_job::line "english-article"
+        if english and flow:
+            print_job::line "english-article"
+            if left: print_job::line "article-part left-tags"
         if english: print_job::line "language-start en"
-        draw_boxes(compose_math(if flow or web: numbered(article english beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "") else: sheet doc), 0)
+        draw_boxes(compose_math(if flow or web: numbered(article english beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous) else: sheet doc), 0)
         if english: print_job::line "language-end" else: ()
+our article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
+    article_output_with kind path manuscript base format_block defaults leading false false
 our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_as "pdf" path manuscript base format_block defaults leading
 pub output_with_defaults manuscript base format_block defaults =

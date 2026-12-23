@@ -83,6 +83,12 @@ my base = body_style layout indent
 my page_defaults = just:with_style setup() base
 pub write_article manuscript =
     article_output output_path() manuscript base article_block page_defaults layout.leading
+my rich_heading depth {ref = "", numbered = false} (d: _ -> [typography] phrase) =
+    my head = heading depth ref ""
+    composed_heading(head,numbered,d(paper {site:"",}))
+pub section_title = rich_heading 1
+pub subsection_title = rich_heading 2
+pub subsubsection_title = rich_heading 3
 
 // A simple manuscript has centered folios and no running title. Keep the
 // text grid here, so an author can change the measure in one place.
@@ -91,3 +97,50 @@ pub article({chars=42,lines=38,leading=17,left = "none",right = "none",position 
     my style = change base {size:size,paragraph:para {align:"auto",indent:indent,before:0},english:english}
     my pages() = page_setup(area=measure_grid grid,left=left,right=right,position=position,stock grid {})
     article_output output_path() manuscript style article_block (just:with_style pages() style) leading
+
+// The label belongs to the caption. Inserting a figure or moving a table
+// therefore updates forward references independently of theorem numbering.
+my float_caption kind name {ref = ""} (d: _ -> [typography] rows) =
+    my body = caption_body(fragment d)
+    my head = span {font:current(),kind:"heading",content:name,target:cite ("texdoc-"+kind) ref}
+    my sep = (paper {site:"",}).render_inline ": "
+    case body.items:
+        [p,..rest] -> rows {items:[p,head] + sep.items + rest,}
+        _ -> body
+pub figcaption = float_caption "figure" "Figure "
+pub tablecaption = float_caption "table" "Table "
+
+// Keep the title and the counter owner independent. A lemma can step the
+// theorem counter, and an introductory theorem may use its own A, B, ... .
+
+my words s = (paper {site:"",}).render_inline s
+my flag = span {font:standard,kind:"statement-end",content:"",target:cite "heading-option" "title"}
+pub theorem_note(d: _ -> [typography] phrase) =
+    my title = if current().english: with_body(d(paper {site:"",}), 0) else: d(paper {site:"",})
+    my opening = if current().english: with_body(words " (", 0) else: words " ("
+    my closing = if current().english: with_body(words "). ", 0) else: words "). "
+    phrase {items:[flag] + opening.items + title.items + closing.items,}
+my has_title parts =
+    my $open = true
+    my $found = false
+    for p in parts:
+        if $open and not (p.kind == "enter" or p.kind == "leave"):
+            &found = p.target.family == "heading-option" and p.target.name == "title"
+            &open = false
+    $found
+pub newtheorem {style = "plain"} caption series within {ref = "",title = ""} (d: _ -> [typography] rows) =
+    my prefix = if within == "section": "texsec-" else if within == "chapter": "texchap-" else if within == "unnumbered": "texstar-" else if within == "Alph": "texalpha-" else: "texdoc-"
+    my name = if within == "unnumbered": caption else: caption+" "
+    my ams = current().english
+    my body = if ams and style == "plain": with_body(fragment d, 2) else: fragment d
+    my face = if ams: change current() {fonts:single(if style == "remark": 2 else: 1),} else: current()
+    my head = span {font:face,kind:"heading",content:name,target:cite (prefix+series) ref}
+    my suffix = (words (if title == "": ". " else: " ("+title+"). ")).items
+    my end = span {font:standard,kind:"statement-end",content:"",target:cite "" ""}
+    my intro = span {font:current(),kind:"paragraph",content:"",target:cite "" ""}
+    case body.items:
+        [p,..rest] ->
+            my after = if has_title rest: rest else: suffix + rest
+            if p.kind == "paragraph": rows {items:[p,head]+after+[end],}
+            else: rows {items:[intro,head]+suffix+body.items+[end],}
+        _ -> rows {items:[intro,head]+suffix+[end],}

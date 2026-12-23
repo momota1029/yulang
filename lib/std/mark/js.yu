@@ -191,11 +191,17 @@ my cue(name: str) = span {font:standard,kind:"statement-end",content:"",target:c
 my control = \name -> rows {items:[cue name],}
 pub noindent() = control "noindent"
 pub runin() = control "runin"
+// Start a separately lettered series without stepping the chapter.
+pub interlude(label:str) =
+    rows {items:[span {font:standard,kind:"statement-end",content:label,target:cite "section-series" ""}],}
 pub newpage() = control "next"
 pub clearpage() = control "clear"
-pub titlepage(d: _ -> [typography] rows) =
+// Stretchable space belongs to the sheet containing it. A final
+// vspace is the bottom margin of this sheet, never the next one.
+pub titlepage({align = "left"},d: _ -> [typography] rows) =
     my body = fragment d
-    rows {items:[cue "clear",cue "thispage empty"] + body.items + [cue "clear"],}
+    rows {items:[cue "clear",cue "thispage empty",cue ("begin-cover "+align)] + body.items + [cue "end-cover",cue "clear"],}
+pub vfill() = control "vfill"
 pub thispagestyle name = control ("thispage " + name)
 pub vspace(millimetres: float) = control ("gap " + (nearest(millimetres*mm*1000.0)).show)
 pub vskip(points: float) = control ("gap " + (nearest(points*1000.0)).show)
@@ -401,7 +407,7 @@ pub newstep caption series within {ref = ""} (d: _ -> [typography] rows) =
         _ -> ((paper {site:"",}).render_block(phrase {items:[heading],}))
 
 pub newtheorem caption series within {ref = "", title = ""} (d: _ -> [typography] rows) =
-    my prefix = if within == "section": "texsec-" else if within == "chapter": "texchap-" else if within == "unnumbered": "texstar-" else: "texdoc-"
+    my prefix = if within == "section": "texsec-" else if within == "chapter": "texchap-" else if within == "unnumbered": "texstar-" else if within == "Alph": "texalpha-" else: "texdoc-"
     my name = if within == "unnumbered": caption else: caption+" "
     my body = fragment d
     my face = change current() {fonts:faces(heavy=1,1),}
@@ -446,14 +452,14 @@ pub newproof caption {title = caption, mark = true} (d: _ -> [typography] rows) 
     rows {items:[cue "proof"] + first + ending + [cue "after-proof"],}
 
 pub figure_caption(family: str, name: str, key: str, d: _ -> [typography] rows) =
-    my body = fragment d
+    my body = caption_body(fragment d)
     my heading = span {font:current(),kind:"heading",content:name,target:cite family key}
     case body.items:
         [p,..rest] -> rows {items:[structural "caption" p,heading] + rest,}
         _ -> body
 
 pub long_caption(family: str, name: str, key: str, d: _ -> [typography] rows) =
-    my body = fragment d
+    my body = caption_body(fragment d)
     my heading = span {font:current(),kind:"heading",content:name,target:cite family key}
     my sep = span {font:current(),kind:"text",content:": ",target:cite "layout" "long-separator"}
     case body.items:

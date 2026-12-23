@@ -1,27 +1,91 @@
 use std::mark::typeset::*
-use std::mark::article::{*, center, article_summary, article_block, list_item, note, contents}
+use std::mark::article::{*, center, article_summary, article_block, list_item, note, contents, figcaption, tablecaption, theorem_note, newtheorem}
+use std::mark::page::{*, newpage, clearpage, thispagestyle, vspace, vskip}
 
 pub use list_item
 pub use note
 pub use contents
+pub use figcaption
+pub use tablecaption
+pub use theorem_note
+pub use newtheorem
+pub use newpage
+pub use clearpage
+pub use thispagestyle
+pub use vspace
+pub use vskip
 
 // Keep the same front-matter tags for the semantic exporters. Display
 // capitals and the abstract label belong to the print rendering.
-pub title(d: _ -> [typography] _) = with_body(center "title" d 10 0, 1)
-pub author(d: _ -> [typography] _) = center "author" d 8 18
+my running(short:str, body:rows) = case body.items:
+    [first,..rest] ->
+        my head = span {font:first.font,kind:first.kind,content:first.content,target:cite first.target.family short}
+        rows {items:[head] + rest,}
+    _ -> body
+pub title({short = ""}, d: _ -> [typography] _) = running short: with_body(center "title" d 10 0, 1)
+pub author({short = ""}, d: _ -> [typography] _) = running short: center "author" d 8 18
 pub affiliation(d: _ -> [typography] _) = center "affiliation" d 8 2
 pub abstract(d: _ -> [typography] _) = article_summary "abstract" d 8 15
-pub keywords(d: _ -> [typography] _) = article_summary "keywords" d 8 4
+// Keep the source next to the title. In the printed article these four
+// blocks share the first-page footnote area. Contact details follow the text.
+my credit role (d: _ -> [typography] _) =
+    article_tail "note" (article_summary role d 8 0)
+pub date(d: _ -> [typography] _) = credit "date" d
+pub subject({year=2020}, d: _ -> [typography] _) = credit ("subject " + year.show) d
+pub keywords(d: _ -> [typography] _) = credit "keywords" d
+pub thanks(d: _ -> [typography] _) = credit "thanks" d
+pub address(d: _ -> [typography] _) = article_tail "contact" (article_summary "address" d 8 12)
+pub email(d: _ -> [typography] _) = article_tail "contact" (article_summary "email" d 8 0)
 pub heading level key title =
     my align = if level == 1: "center" else: "left"
     paragraph(article_heading level key title, para {align:align,indent:0,before:0})
+my rich_heading depth {ref = "", numbered = false} (d: _ -> [typography] phrase) =
+    my head = heading depth ref ""
+    composed_heading(head,numbered,d(paper {site:"",}))
+pub section_title = rich_heading 1
+pub subsection_title = rich_heading 2
+pub subsubsection_title = rich_heading 3
 
-// US Letter. The integral print grid approximates the 360 x 584 TeX pt
-// text area. Its first baseline includes the topskip.
-pub write_article manuscript =
-    my base = change standard {english:true,size:10,paragraph:para {align:"auto",indent:12,before:0}}
-    my sheet = page_format {width:612.0,height:792.0,inner:126.5,outer:126.5,top:117.6,bottom:92.4,leading:11.955}
+// An explicit paragraph break after a display restores indentation.
+pub new_paragraph() = rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "paragraph-start" ""}],}
+
+// AMS classes use a 30-pica measure and count the running header and
+// its separation in the initial page height. A geometry margin, in
+// millimetres, instead measures the body directly from each paper edge.
+my nearest(x: float) =
+    my $lo = 0
+    my $hi = 4096
+    for _ in 0..<12:
+        my mid = builtin::int_div($lo+$hi,2)
+        if x+0.5 < 1.0*mid: &hi = mid
+        else: &lo = mid
+    $lo
+pub amsart({size = 10, paper = "letter", margin = 0.0, equations = "document", tags = "left"}, manuscript) =
+    if not (equations == "document" or equations == "section"): builtin::abort "amsart equations must be document or section"
+    if not (tags == "left" or tags == "right"): builtin::abort "amsart tags must be left or right"
+    my continuous = equations == "document"
+    my left_tags = tags == "left"
+    if size < 8 or size > 12: builtin::abort "amsart size outside 8..12"
+    if not (paper == "letter" or paper == "a4"): builtin::abort "amsart paper must be letter or a4"
+    if margin < 0.0 or margin > 80.0: builtin::abort "amsart margin outside 0..80 mm"
+    // Keep a single Render constraint for any manuscript, including language().
+    my standard_letter = size == 10 and paper == "letter" and margin == 0.0
+    my mm = 72.0/25.4
+    my pt = 72.0/72.27
+    my a4 = paper == "a4"
+    my width = if a4: 210.0*mm else: 612.0
+    my height = if a4: 297.0*mm else: 792.0
+    my measure = if margin > 0.0: width-2.0*margin*mm else: 360.0*pt
+    my depth = if margin > 0.0: height-2.0*margin*mm else: (if a4: 632.0 else: 584.0)*pt
+    my cols = nearest measure
+    my rows = nearest depth
+    my left = (width-cols)/2.0
+    my top = if standard_letter: 117.6 else: (height-depth)/2.0 + (if margin > 0.0: 0.0 else: 11.0*pt)
+    my base = change standard {english:true,size:size,paragraph:para {align:"auto",indent:12,before:0}}
+    my leading = size+2
+    my sheet = page_format {width:width,height:height,inner:left,outer:left,top:top,bottom:height-top-rows,leading:if standard_letter: 11.955 else: pt*leading}
     my pages() = page_setup(
-        area=just (10,840,359,582,false), position="running", hide_head=true, sheet
+        area=just (size,840,cols,rows,false),position = "running", hide_head=true, sheet
     )
-    article_output_as("english-article", output_path(), manuscript, base, article_block, just:with_style pages() base, 12)
+    article_output_with("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,leading,continuous,left_tags)
+pub write_article manuscript = amsart {} manuscript
