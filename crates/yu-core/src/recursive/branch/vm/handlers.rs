@@ -9,6 +9,7 @@ use crate::{
 use std::{ops::Range, rc::Rc, sync::Arc};
 
 pub(crate) use closure::float_rows::{RowOp, RowReply, RowRequest};
+pub(crate) use closure::hdf5::{Hdf5Op, Hdf5Reply, Hdf5Request};
 mod arguments;
 pub(crate) use arguments::Arguments;
 mod call;
@@ -111,6 +112,7 @@ pub(crate) enum HostOp {
     Resource,
     Arguments(ArgSource),
     Rows(RowOp),
+    Hdf5(Hdf5Op, Option<usize>),
     Clock,
     Listen([usize; 7]),
     Port,
@@ -177,6 +179,7 @@ pub(crate) fn file_error(error: std::io::Error) -> (usize, Option<Arc<str>>) {
 
 pub(crate) enum RequestKind<'a> {
     Rows(RowRequest<'a>),
+    Hdf5(Hdf5Request<'a>),
     Resource(&'a str),
     Arguments(ArgSource),
     Clock,
@@ -204,6 +207,11 @@ pub(crate) enum RequestKind<'a> {
 pub(crate) enum Response {
     #[cfg_attr(target_family = "wasm", expect(dead_code))]
     Rows(RowReply),
+    #[cfg_attr(
+        not(all(feature = "hdf5-system", not(target_family = "wasm"))),
+        expect(dead_code)
+    )]
+    Hdf5(Hdf5Reply),
     Resource(Arc<str>),
     Arguments(Arguments),
     Clock(num_bigint::BigInt),
@@ -473,6 +481,7 @@ impl Op {
                             q.payload.is_some_and(text) && q.reply.is_some_and(text)
                         }
                         Some(HostOp::Rows(op)) => op.valid(q, mask, kind),
+                        Some(HostOp::Hdf5(op, tag)) => op.valid(q, tag, pc, steps, mask, kind),
                         Some(HostOp::Arguments(_)) => {
                             q.payload.is_none()
                                 && q.reply.is_some_and(|i| {
@@ -1128,6 +1137,12 @@ impl<'a> Runtime<'a> {
                     }
                     HostOp::Rows(op) => {
                         let answer = op.reply(request.payload.as_ref(), |kind| {
+                            (self.provider)(request.send, kind)
+                        })?;
+                        put(q.reply, answer, cells, choices)?;
+                    }
+                    HostOp::Hdf5(op, tag) => {
+                        let answer = op.reply(tag, request.payload.as_ref()?, |kind| {
                             (self.provider)(request.send, kind)
                         })?;
                         put(q.reply, answer, cells, choices)?;

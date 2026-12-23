@@ -119,6 +119,7 @@ pub(super) struct Library {
     pub control_names: bool,
     pub args: bool,
     pub float_rows: bool,
+    pub hdf5: bool,
     pub math: bool,
 }
 
@@ -280,6 +281,7 @@ impl ScriptModule {
             control_names: surface.sites.control_names,
             args: surface.args,
             float_rows: surface.float_rows,
+            hdf5: surface.hdf5,
             math: surface.math || surface.math_type,
         }))
     }

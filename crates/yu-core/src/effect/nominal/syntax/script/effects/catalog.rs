@@ -4,6 +4,8 @@ use super::super::super::{acts, branch::condition, children, expressions::strip}
 use super::*;
 use crate::effect::call::Permission;
 
+mod hdf5;
+
 #[derive(Clone, Default)]
 pub(in super::super) struct Catalog {
     pub(super) functions: Vec<(u64, Node, Option<usize>)>,
@@ -330,6 +332,9 @@ impl Catalog {
         }
         if qualified == "std::io::file::file" && ops.len() == 9 {
             return Ok(());
+        }
+        if qualified == "std::io::hdf5" {
+            return self.hdf5(parent, types, node);
         }
         if qualified == "std::io::float_rows" && ops.len() == 4 {
             let int = Ty::Scalar(Base::Int);

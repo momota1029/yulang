@@ -299,6 +299,7 @@ struct Dependencies {
     files: Vec<(PathBuf, FilePlan)>,
     args: bool,
     float_rows: bool,
+    hdf5: bool,
     math: bool,
     libraries: std::collections::BTreeSet<&'static str>,
 }
@@ -323,7 +324,7 @@ enum Shape {
     EndQuote,
 }
 
-type Flags = [bool; 11];
+type Flags = [bool; 12];
 
 impl Key {
     fn flags(surface: &Surface) -> Flags {
@@ -332,6 +333,7 @@ impl Key {
             surface.flow,
             surface.args,
             surface.float_rows,
+            surface.hdf5,
             surface.time,
             surface.files,
             surface.net,
@@ -365,6 +367,7 @@ impl Key {
                 files,
                 args: link.args,
                 float_rows: link.float_rows,
+                hdf5: link.hdf5,
                 math: link.math,
                 libraries: link.libraries.clone(),
             }))

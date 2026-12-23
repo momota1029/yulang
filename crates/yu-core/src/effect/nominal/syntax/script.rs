@@ -580,6 +580,7 @@ impl Prelude {
             flow,
             args,
             float_rows,
+            hdf5,
             time,
             files,
             net,
@@ -644,6 +645,7 @@ impl Prelude {
                 && !flow
                 && !args
                 && !float_rows
+                && !hdf5
                 && !files
                 && !net
                 && !config
@@ -690,6 +692,26 @@ impl Prelude {
         // Row annotations and handler patterns need the same nominal
         // declarations as expressions, before the first group is solved.
         use super::prelude::Module;
+        if self.standard_entry && (hdf5 || link.as_ref().is_some_and(|l| l.hdf5)) {
+            d.load_library("std::text::bytes")?;
+            d.load_library("std::text::path")?;
+            let module = self.bundled(Module::Hdf5)?;
+            let mut scope = super::declarations::Scope::default();
+            scope.path_layout = Some(
+                d.attached
+                    .layouts
+                    .get(text::PATH)
+                    .ok_or_else(|| unsupported(&module))?
+                    .id,
+            );
+            d.effects.catalog.host_act(
+                &one(&module, K::ActDeclaration)?,
+                &scope,
+                self.exports.acts.len(),
+                "std::io",
+                &d.attached,
+            )?;
+        }
         for (requested, kind) in [
             (args || link.as_ref().is_some_and(|l| l.args), Module::Args),
             (

@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["tools/bioc/yu-hdf5"]
 members = [
     "apps/yu-playground",
     "apps/yumark-app",

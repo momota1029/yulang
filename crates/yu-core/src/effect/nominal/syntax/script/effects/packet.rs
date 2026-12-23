@@ -181,10 +181,13 @@ impl Payload {
         ))
     }
 
+    pub(super) fn flat_tuple(&self, types: &[Ty]) -> bool {
+        matches!(self, Self::Tuple(cols) if cols.len() == types.len()
+            && cols.iter().zip(types).all(|(col,ty)| matches!(col.ty, ColumnType::Leaf(t) if t == *ty)))
+    }
+
     pub(super) fn row_pair(&self, second: Ty) -> bool {
-        matches!(self, Self::Tuple(cols) if matches!(cols.as_ref(), [id, arg]
-            if matches!(id.ty, ColumnType::Leaf(Ty::Scalar(Base::Int)))
-            && matches!(arg.ty, ColumnType::Leaf(t) if t == second)))
+        self.flat_tuple(&[Ty::Scalar(Base::Int), second])
     }
 
     pub(super) fn path_chunk(&self, path: Ty) -> bool {
@@ -434,21 +437,24 @@ impl Driver<'_> {
 
     pub(super) fn packet(&mut self, id: usize, arg: Data, site: &Node) -> Check<Port> {
         let mut value = self.checked_payload(id, arg, site)?;
-        if let Some(HostOp::Rows(op @ (RowOp::Push | RowOp::Get))) =
+        if let Some(HostOp::Rows(RowOp::Push | RowOp::Get) | HostOp::Hdf5(..)) =
             self.effects.catalog.terminal(id)
         {
-            // Literal IDs and indices need packet slots too.
+            // Freeze literals and lists in declaration order. Path values
+            // already have a byte-list slot from Column::check.
             let Data::Tuple(items) = &mut value else {
                 return Err(mismatch(site));
             };
-            let int = Ty::Scalar(Base::Int);
-            let second = if op == RowOp::Push {
-                Ty::List(Base::Float)
-            } else {
-                int
+            let Payload::Tuple(cols) = self.effects.catalog.signature(id).clone() else {
+                return Err(mismatch(site));
             };
-            for (item, ty) in Rc::make_mut(items).iter_mut().zip([int, second]) {
-                *item = self.typed_port(item.clone(), ty, site)?.data(Some(ty));
+            for (item, col) in Rc::make_mut(items).iter_mut().zip(cols.iter()) {
+                let ColumnType::Leaf(ty) = col.ty else {
+                    return Err(unsupported(site));
+                };
+                if !matches!(ty, Ty::Path(_)) {
+                    *item = self.typed_port(item.clone(), ty, site)?.data(Some(ty));
+                }
             }
         } else if matches!(
             self.effects.catalog.terminal(id),

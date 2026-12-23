@@ -43,7 +43,11 @@ enum Input<'a> {
 }
 
 fn registers(surface: &super::super::surface::Surface) -> bool {
-    !surface.net && !surface.float_rows && !surface.testing && surface.sites.embeds.is_empty()
+    !surface.net
+        && !surface.float_rows
+        && !surface.hdf5
+        && !surface.testing
+        && surface.sites.embeds.is_empty()
 }
 
 #[cfg(not(target_family = "wasm"))]

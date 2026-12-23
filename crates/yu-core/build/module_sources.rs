@@ -7,6 +7,7 @@ scripts! {
     Resource => "yumark/resource.yu",
     Layout => "yumark/layout.yu",
     FloatRows => "io/float_rows.yu",
+    Hdf5 => "io/hdf5.yu",
     Args => "io/args.yu",
     Console => "io/console.yu",
     Format => "core/fmt.yu",

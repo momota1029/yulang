@@ -63,6 +63,7 @@ pub(super) struct Link {
     pub control_names: bool,
     pub args: bool,
     pub float_rows: bool,
+    pub hdf5: bool,
     pub math: bool,
     chapters: chapters::Chapters,
     pub libraries: std::collections::BTreeSet<&'static str>,
@@ -912,6 +913,7 @@ impl Link {
                 .all(|&p| matches!(p, "std::io::file" | "std::time"))
             && !self.imported_reference
             && !self.float_rows
+            && !self.hdf5
             && !self.math)
             .then_some(&self.items)
     }
@@ -1517,6 +1519,7 @@ impl Loader<'_> {
         .map_err(locate)?;
         self.link.args |= source.args;
         self.link.float_rows |= source.float_rows;
+        self.link.hdf5 |= source.hdf5;
         self.link.math |= source.math;
         if source.net {
             self.link.libraries.insert("std::io::net");

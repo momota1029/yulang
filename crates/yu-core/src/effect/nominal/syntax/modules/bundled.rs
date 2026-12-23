@@ -78,6 +78,7 @@ impl Loader<'_> {
         self.link.control_names |= program.control_names;
         self.link.args |= program.args;
         self.link.float_rows |= program.float_rows;
+        self.link.hdf5 |= program.hdf5;
         self.link.math |= program.math;
         let root = Node::new_root(program.root.clone());
         let id = self.link.scopes.len();

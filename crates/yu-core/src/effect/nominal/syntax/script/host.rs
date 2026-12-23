@@ -8,6 +8,8 @@ use num_bigint::BigInt;
 mod chunk;
 #[cfg(not(target_family = "wasm"))]
 mod float_rows;
+#[cfg(all(feature = "hdf5-system", not(target_family = "wasm")))]
+mod hdf5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Host {
@@ -78,6 +80,15 @@ impl Host {
                 #[cfg(target_family = "wasm")]
                 let _ = op;
                 Err(unavailable("std::io::float_rows", site))
+            }
+            RequestKind::Hdf5(op) => {
+                #[cfg(all(feature = "hdf5-system", not(target_family = "wasm")))]
+                if self == Host::Native {
+                    return files.hdf5.serve(op).map(Response::Hdf5);
+                }
+                #[cfg(not(all(feature = "hdf5-system", not(target_family = "wasm"))))]
+                let _ = op;
+                Err(unavailable("std::io::hdf5", site))
             }
             RequestKind::Metadata(_)
             | RequestKind::ReadChunk { .. }
@@ -343,6 +354,8 @@ fn metadata(path: &[Value]) -> Response {
 // buffers. Each run starts empty and only normal completion writes back.
 #[derive(Default)]
 pub(super) struct Files {
+    #[cfg(all(feature = "hdf5-system", not(target_family = "wasm")))]
+    hdf5: hdf5::Tables,
     #[cfg(not(target_family = "wasm"))]
     rows: float_rows::Tables,
     #[cfg(not(target_arch = "wasm32"))]

@@ -74,10 +74,11 @@ fn bundled_mark_trees_match_standard_parse() {
         let cached = module.load(lib).unwrap();
         assert!(cached.root == normal.root.green().into_owned(), "{path}");
         assert_eq!(
-            (cached.args, cached.float_rows, cached.math),
+            (cached.args, cached.float_rows, cached.hdf5, cached.math),
             (
                 normal.args,
                 normal.float_rows,
+                normal.hdf5,
                 normal.math || normal.math_type
             ),
             "{path}"

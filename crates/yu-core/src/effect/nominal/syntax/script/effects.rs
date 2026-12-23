@@ -6,7 +6,9 @@ use crate::{
     effect::{Mark, call::Permission},
     recursive::branch::{
         Rational,
-        handlers::{After, Clause, Code, FileOp, HostOp, Intervening, Op as Control, RowOp, Send},
+        handlers::{
+            After, Clause, Code, FileOp, Hdf5Op, HostOp, Intervening, Op as Control, RowOp, Send,
+        },
     },
 };
 use registers::ScalarTag;
@@ -496,6 +498,23 @@ impl Driver<'_> {
             Ty::NominalReply(id) => self.product_reply(ReplyProduct::Nominal(id), site)?,
             _ => self.fresh_port(output),
         };
+        // Use the very same recipe for a read fulfilled by the terminal
+        // provider as for a read resumed by an ordinary source handler.
+        let host = if let Some(HostOp::Hdf5(Hdf5Op::Read, _)) = host {
+            let Port::Product(slot) = reply else {
+                return Err(unsupported(site));
+            };
+            let tag = self
+                .effects
+                .closures
+                .get(&slot)
+                .and_then(|cases| cases.first())
+                .ok_or_else(|| unsupported(site))?
+                .tag;
+            Some(HostOp::Hdf5(Hdf5Op::Read, Some(tag)))
+        } else {
+            host
+        };
         // A delimiter can capture a continuation even when it handles
         // another family. Record its visibility for this occurrence now:
         // a later resumer can introduce handlers of any family.
@@ -544,6 +563,7 @@ impl Driver<'_> {
             Some(
                 HostOp::Arguments(_)
                     | HostOp::Rows(_)
+                    | HostOp::Hdf5(..)
                     | HostOp::Resource
                     | HostOp::Clock
                     | HostOp::File(..)
