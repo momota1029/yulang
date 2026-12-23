@@ -559,6 +559,43 @@ theorem deferred_normalization (normal : β → β) (ordinary raw : β → α �
       rw [List.foldl_cons, List.foldl_cons, result, hidden, ih]
   rw [List.foldl_cons, List.foldl_cons, result, suffix]
 
+-- A closed form describes the reachable prefixes, including every
+-- component of a tuple. The step hypothesis must hold for the actual
+-- rounded transition, not just for the corresponding real expression.
+theorem certified_prefix (input : Nat → α) (next : β → α → β)
+    (value : Nat → β) (n : Nat)
+    (step : ∀ i, i < n → next (value i) (input i) = value (i+1)) :
+    ((List.range n).map input).foldl next (value 0) = value n := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.range_succ, List.map_append, List.foldl_append,
+      ih (fun i h => step i (Nat.lt_succ_of_lt h))]
+    exact step n (Nat.lt_succ_self n)
+
+-- Integer moment identities before division by the fixed denominator.
+-- Subtracting two such prefix values covers any consecutive window.
+theorem index_sum (n : Nat) :
+    2 * ((List.range n).map (fun i : Nat => (i : Int))).sum = (n : Int) * (n - 1 : Int) := by
+  induction n with
+  | zero => decide
+  | succ n ih =>
+    rw [List.range_succ, List.map_append, List.sum_append]
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+      Int.add_zero, Int.natCast_succ]
+    grind
+
+theorem index_square_sum (n : Nat) :
+    6 * ((List.range n).map (fun i : Nat => (i : Int) * i)).sum =
+      (n : Int) * (n - 1 : Int) * (2 * n - 1 : Int) := by
+  induction n with
+  | zero => decide
+  | succ n ih =>
+    rw [List.range_succ, List.map_append, List.sum_append]
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+      Int.add_zero, Int.natCast_succ]
+    grind
+
 -- A later component may read both sides of an earlier update.
 -- Preserve each pair of inputs, including the seed at index zero.
 def beforeAfter (first : β → α → β) : β → List α → List (β × α × β)

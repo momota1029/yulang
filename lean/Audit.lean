@@ -1832,6 +1832,9 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.bounded_loop
 #print axioms Yulang.RegisterCalls.carry_fields
 #print axioms Yulang.RegisterCalls.ordered_scans
+#print axioms Yulang.RegisterCalls.certified_prefix
+#print axioms Yulang.RegisterCalls.index_sum
+#print axioms Yulang.RegisterCalls.index_square_sum
 #print axioms Yulang.RegisterCalls.deferred_normalization
 #print axioms Yulang.RegisterCalls.checked_all
 #print axioms Yulang.RegisterCalls.checked_prefix
