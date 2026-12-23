@@ -103,3 +103,6 @@ python3 -B tools/script-time/pipeline.py "$published" "$stream" "$tmp/wide-and-t
 計測後に [比較側](../../tools/script-time/pipeline.py)を既存の計測ツールと共通化した。
 新旧の実行側をビルドし、採取した 16 レコードの再生で組の順序、区間の合計と集計を検査した。
 共通化後の再計測は行っていない。
+
+この走査改善を基準にした[高階関数と畳み込みの追加検証](2026-12-23-bioc-callbacks/README.md)では、
+同じ行列を使い、処理系の変更に伴う変換時間と実行時間を比較した。
