@@ -2,6 +2,9 @@
 //! The execution engines own shape checks, storage and control flow.
 use super::{Arithmetic, Base, Op as Scalar, Value};
 use crate::fatal::Exit;
+mod panel;
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Linear {
@@ -102,48 +105,77 @@ pub(crate) fn update(factor: &mut [f64], w: usize, input: std::borrow::Cow<'_, [
     // scratch space. An existing packed slice may still have live aliases.
     match input {
         std::borrow::Cow::Owned(mut values) => {
-            for row in values.chunks_exact_mut(w) {
-                insert(factor, row);
+            // Keep the private rows close when several panels traverse
+            // them. Bound the working set without another allocation.
+            let words = (32768 / w).max(1) * w;
+            for block in values.chunks_mut(words) {
+                panel::update(factor, w, block);
             }
         }
         std::borrow::Cow::Borrowed(values) => {
             let mut scratch = vec![0.0; w];
             for row in values.chunks_exact(w) {
                 scratch.copy_from_slice(row);
-                insert(factor, &mut scratch);
+                insert(factor, &mut scratch, 0);
             }
         }
     }
 }
 
-fn insert(factor: &mut [f64], row: &mut [f64]) {
-    for (i, pivot) in factor.chunks_exact_mut(row.len()).enumerate() {
-        let (c, s) = rotation(pivot[i], row[i]);
-        // BlockQR.update_eq. Only the pivot's top result remains live.
-        pivot[i] = canonical(c * pivot[i] + s * row[i]);
-        for (x, y) in pivot[i + 1..].iter_mut().zip(&mut row[i + 1..]) {
-            let (a, b) = (*x, *y);
-            *x = canonical(c * a + s * b);
-            *y = canonical(c * b - s * a);
-        }
+fn insert(factor: &mut [f64], row: &mut [f64], start: usize) {
+    for (i, pivot) in factor.chunks_exact_mut(row.len()).enumerate().skip(start) {
+        mix(i, pivot, row, rotation(pivot[i], row[i]));
     }
 }
 
-pub(crate) fn rotation(x: f64, y: f64) -> (f64, f64) {
-    // Keep the comparisons, six Newton steps and rounded operations
-    // of the scalar script. In particular, max and hypot differ on NaNs.
+#[inline]
+fn mix(i: usize, pivot: &mut [f64], row: &mut [f64], (c, s): (f64, f64)) {
+    // BlockQR.update_eq. Only the pivot's top result remains live.
+    pivot[i] = canonical(c * pivot[i] + s * row[i]);
+    for (x, y) in pivot[i + 1..].iter_mut().zip(&mut row[i + 1..]) {
+        let (a, b) = (*x, *y);
+        *x = canonical(c * a + s * b);
+        *y = canonical(c * b - s * a);
+    }
+}
+
+#[inline]
+fn scale(x: f64, y: f64) -> f64 {
+    // In particular, max and hypot differ on NaNs.
     let magnitude = |a: f64| if a < 0.0 { 0.0 - a } else { a };
     let (ax, ay) = (magnitude(x), magnitude(y));
-    let scale = if ax > ay { ax } else { ay };
-    if scale == 0.0 {
-        return (1.0, 0.0);
+    if ax > ay { ax } else { ay }
+}
+
+// Six ordered Newton steps per lane. All scales must be nonzero.
+#[inline]
+fn rotations<const N: usize>(x: [f64; N], y: [f64; N], m: [f64; N]) -> [(f64, f64); N] {
+    let mut t = [0.0; N];
+    let mut h = [1.5; N];
+    for i in 0..N {
+        let (a, b) = (x[i] / m[i], y[i] / m[i]);
+        t[i] = a * a + b * b;
     }
-    let (a, b) = (x / scale, y / scale);
-    let t = a * a + b * b;
-    let mut h = 1.5;
     for _ in 0..6 {
-        h = (h + t / h) * 0.5;
+        for i in 0..N {
+            h[i] = (h[i] + t[i] / h[i]) * 0.5;
+        }
     }
-    let r = scale * h;
-    if r == 0.0 { (1.0, 0.0) } else { (x / r, y / r) }
+    std::array::from_fn(|i| {
+        let r = m[i] * h[i];
+        if r == 0.0 {
+            (1.0, 0.0)
+        } else {
+            (x[i] / r, y[i] / r)
+        }
+    })
+}
+
+pub(crate) fn rotation(x: f64, y: f64) -> (f64, f64) {
+    let m = scale(x, y);
+    if m == 0.0 {
+        (1.0, 0.0)
+    } else {
+        rotations([x], [y], [m])[0]
+    }
 }
