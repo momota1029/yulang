@@ -42,6 +42,24 @@ def cases():
     yield Case("many_blocks", rng.normal(size=(139, 4)), 9, rank=2)
 
 
+def shape_cases():
+    # Exercise both QR orientations, singletons, square and partial tiles.
+    rng = np.random.default_rng(1807)
+    sizes = [(2, 1), (3, 2), (3, 7), (4, 4), (7, 2), (11, 7),
+             (17, 18), (19, 5), (32, 9), (67, 4), (2, 35), (12, 10)]
+    for i, (n, p) in enumerate(sizes):
+        for j, (center, scale) in enumerate([(False, False), (False, True), (True, False), (True, True)]):
+            block = int(rng.integers(1, max(n, p) + 1))
+            rank = min(n, p) if (4 * i + j) % 3 else 1
+            x = rng.integers(-31, 32, size=(n, p)).astype(float)
+            x[1] += x[0] == x[1]  # avoid a constant column even at n=2
+            if center:
+                x = x * 2 + 1e16
+            elif scale:
+                x *= 10.0**rng.integers(-230, 230, p)
+            yield Case(f"shape_{n}x{p}_{j}", x, block, center, scale, rank)
+
+
 def write_inputs(directory, x, new):
     ids = [f"channel {i}" for i in range(x.shape[1])]
     ids[0] = 'α, "north"'
@@ -94,18 +112,21 @@ def transform(case, new):
     return x, y
 
 
-def compare(cli, directory, case):
-    # Reverse columns on disk. The file reader aligns the predictions
-    # by header, including the quoted non-ASCII name.
+def compare(cli, directory, case, *, features=False):
+    # Hold out an additional midpoint. Reverse the order of its inputs
+    # on disk, by column name in one layout and by row ID in the other.
     new = case.x[[1, 0, -1]].copy()
     new[-1] = case.x[0] / 2 + case.x[-1] / 2
-    write_inputs(directory, case.x, new)
-    result = subprocess.run([cli, "run"], cwd=directory, input=program(case),
-                            text=True, capture_output=True, timeout=120)
-    if result.returncode:
-        raise RuntimeError(f"{case.name}\n{result.stderr}")
-    d, sd, pct, v, scores, test = (np.asarray(json.loads(line), dtype=float)
-                                    for line in result.stdout.splitlines())
+    if features:
+        sd, pct, v, scores, replay, test = feature_fit(cli, directory, case, new)
+    else:
+        write_inputs(directory, case.x, new)
+        result = subprocess.run([cli, "run"], cwd=directory, input=program(case),
+                                text=True, capture_output=True, timeout=120)
+        if result.returncode:
+            raise RuntimeError(f"{case.name}\n{result.stderr}")
+        d, sd, pct, v, scores, test = (np.asarray(json.loads(line), dtype=float)
+                                        for line in result.stdout.splitlines())
     z, y = transform(case, new)
     ref = np.linalg.svd(z, compute_uv=False)
     k = case.rank or len(ref)
@@ -114,7 +135,10 @@ def compare(cli, directory, case):
         np.testing.assert_allclose(actual, expected, rtol=2e-10, atol=2e-10,
                                    equal_nan=False, err_msg=f"{case.name} {label}")
 
-    same("all singular values", d, ref)
+    if features:
+        same("training replay", replay, z @ v)
+    else:
+        same("all singular values", d, ref)
     same("sdev", sd, ref[:k] / np.sqrt(len(z) - 1))
     same("full denominator", pct, 100 * ref[:k]**2 / (ref @ ref))
     same("orthonormal rotation", v.T @ v, np.eye(k))
@@ -125,26 +149,29 @@ def compare(cli, directory, case):
     same("prediction", test, y @ v)
 
 
-def compare_partial_features(cli, directory, c):
-    # generate features by samples, then change the feature order for
-    # prediction. Use dense reference draws even where values are zero.
+def feature_fit(cli, directory, c, unseen):
     x = c.x
-    n, p = x.shape
-    unseen = np.arange(3*p, dtype=float).reshape(3, p) / 7 - 1
+    p = x.shape[1]
     for name, values, order in [("fit", x, range(p)), ("holdout", unseen, reversed(range(p)))]:
         with (directory / f"{name}.csv").open("w", encoding="utf-8", newline="") as f:
             table = csv.writer(f)
             table.writerow(["id", *range(len(values))])
             for j in order:
                 table.writerow([f"v{j}", *values[:, j]])
-    center, scale = str(c.center).lower(), str(c.scale).lower()
+    options = f"center={str(c.center).lower()},scale={str(c.scale).lower()}"
+    if isinstance(c, RandomCase):
+        fit = (f"random_feature_pca({options},oversample={c.extra},iterations={c.iterations},"
+               f"seed={c.seed},{c.k},input)")
+    else:
+        rank = f"just {c.rank}" if c.rank else "nil"
+        fit = f"pca_feature_file({options},block_size={c.block},rank={rank},input)"
     program = f"""use std::bioc::files::*
 use std::bioc::pcatools::*
 use std::bioc::pcatools_file::*
 my path name = std::text::path::of_bytes: std::text::str::to_bytes name
 my input = csv_matrix(path "fit.csv")
 my new = csv_matrix(path "holdout.csv")
-my fit = random_feature_pca(center={center},scale={scale},oversample={c.extra},iterations={c.iterations},seed={c.seed},{c.k},input)
+my fit = {fit}
 say fit.sdev
 say fit.variance
 say fit.loadings
@@ -156,8 +183,15 @@ say: (fit.project_feature_file new).rotated
                             capture_output=True, timeout=180)
     if result.returncode:
         raise RuntimeError(f"{c.name}\n{result.stderr}")
-    sd, pct, v, scores, train, pred = (np.asarray(json.loads(line), dtype=float)
-                                      for line in result.stdout.splitlines())
+    return [np.asarray(json.loads(line), dtype=float) for line in result.stdout.splitlines()]
+
+
+def compare_partial_features(cli, directory, c):
+    # Use dense reference draws even where values are zero.
+    x = c.x
+    n, p = x.shape
+    unseen = np.arange(3*p, dtype=float).reshape(3, p) / 7 - 1
+    sd, pct, v, scores, train, pred = feature_fit(cli, directory, c, unseen)
     shift = x.mean(axis=0) if c.center else np.zeros(p)
     unit = np.linalg.norm(x - shift, axis=0) / np.sqrt(n - 1) if c.scale else np.ones(p)
     z = (x - shift) / unit
@@ -265,11 +299,14 @@ say: (fit.project_feature_file file).rotated
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
+    parser.add_argument("--shapes", action="store_true", help="also vary dimensions, rank, units and block size")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="yu-bioc-files-") as name:
-        for case in cases():
-            compare(args.cli.resolve(), Path(name), case)
-            print(case.name, "passed")
+        inputs = [*cases(), *shape_cases()] if args.shapes else cases()
+        for case in inputs:
+            for features in (False, True):
+                compare(args.cli.resolve(), Path(name), case, features=features)
+                print("features" if features else "samples", case.name, "passed")
         compare_spilled_features(args.cli.resolve(), Path(name))
         print("spilled_features passed")
         compare_spilled_samples(args.cli.resolve(), Path(name))
