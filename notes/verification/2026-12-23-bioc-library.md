@@ -6,6 +6,7 @@
 行列の分割入出力、行・列の選択、標本抽出も含む。
 `f9a739a794` 以降の 57 件を載せ直し、`git range-diff` で全件のパッチの一致を確認。
 載せ直した時点の `f23d0506e0` のツリーは `68dddeb0e0` と `899307b756` の `git merge-tree --write-tree` の結果とも一致した。
+[数値走査と QR 更新後の検査](#数値走査と-qr-更新後の検査)が直近の結果である。
 以下では照合対象を区別するため、個別の比較に当時のコミットも記した。
 
 ## 共有の変更を取り込んだ版
@@ -132,6 +133,61 @@ Chromium で内蔵の 27 例と検索・診断・中断・再実行・補完な�
 ビルド後はこの例、疎行列、2 列の選択、重み付き平均、標本抽出、横長の 129 列の計 6 本で
 ボタンと Ctrl+Enter の出力が CLI と一致した。重みの数が違う例の診断後にも、
 修正して再実行すると母分散 0.25 が得られた。ブラウザで外部ファイルの読み書きは試していない。
+
+## 数値走査と QR 更新後の検査
+
+[走査と QR の更新](2026-12-23-numeric-traversals/verification.md)を含む `c0a2a9f884` に
+`ed495d0a30..21a040941f` を載せ、
+`git range-diff` で `c0a2a9f884..0432768ea1` と 13 件のパッチが一致した。
+`0432768ea1` のツリーは `76fe06fd8a` で、`git merge-tree --write-tree c0a2a9f884 21a040941f` の
+結果とも一致した。以下の検査では処理時間を比較していない。
+
+- `cargo fmt --check`、`cargo xtask check-graph`、`cargo check --locked --workspace`、
+  [通常版の release ビルド](2026-12-23-bioc-integrated.md#ビルドと回帰)と `ordered_csc.yu` の出力比較が成功した。
+  先に[ファイル分解](../../crates/yu-core/tests/script_file_chunks/bioc_files.rs)の 7 件を実行した。
+  続いて `script_stats` 370、`script_arrays` 29、`script_nested_columns` 33、
+  `script_file_chunks` 55、`script_float_rows` 7 の計 494 件が成功した。失敗・除外は 0。
+  `cps_runtime` は[上の 4 グループ](#横長のファイルと処理系の更新を合わせた検査)で 32 件が成功した。
+- [両向きの表](#観測数より列数が多いとき)は 18 例すべてで、入力と標準出力が
+  `530ca5143e` とバイト単位で一致した。追加 21 例と[特異値の 24 例](#ゼロに丸められる平方と残る特異値)、
+  読み出しの間に行数が変わる 2 例も再検査した。`copied_items` は 37 本とも同じ値だった。
+- `lake build --wfail`、`lake env lean --trust=0 Audit.lean` と [Lean CI](../../.github/workflows/lean.yml) の
+  実行例 24 本が成功した。前節で調べた 111 名の集合は変わらず、依存する公理も同じ範囲だった。
+  `RegisterCalls.deferred_normalization` は公理に依存していない。
+- 通常版で[数値照合](#入力を変えた数値照合)とブラウザの検査を再実行した。
+  [直前の版](#ライブラリと-playground)と同じ件数が成功した。Wasm は 334 入力で
+  `run` と `rerun` の両方が通常版と一致した。
+
+### 通常版と JIT 版での再現手順
+
+`old` は `530ca5143e` の通常版、`cli` と `jit` は `0432768ea1` で作った。
+それぞれビルド後に `yulang` を退避し、3 変数に異なる絶対パスを指定した。
+通常版は `--features syntax,pdf`。JIT 版のビルドと検査は次のとおり。
+
+```sh
+cargo build -j 2 --locked --release -p yu-core --features syntax,pdf,jit --bin yulang
+YULANG_CACHE=off RUST_MIN_STACK=33554432 cargo test -j 2 --locked --release -p yu-core \
+    --features syntax,pdf,jit --lib -- '::lanes::' 'branch::dense::' '::vm::sum::' 'vm::lists::dense::' --test-threads=2
+python3 -B notes/verification/2026-12-23-numeric-traversals/equivalence.py "$old" "$cli" "$jit" --examples
+```
+
+- JIT を有効にしたライブラリの対象テストは 22 件が成功し、643 件をフィルタで除いた。
+  JIT 版も `ordered_csc.yu` の出力が一致し、[統計の数値照合](#入力を変えた数値照合)は
+  同じオプションで 12,760 件が成功した。通常版と同じ箇所で `SingularMatrixWarning` が 1 件出た。
+- [出力と診断の比較器](2026-12-23-numeric-traversals/equivalence.py)で、キャッシュの共有と書き換え、
+  統計の例 58 本、Bioc の例 12 本とファイルの 4 本、ガイド 131 本、メソッドの組 67 本、
+  公開名の一括参照 1 本、走査やエラーの 15 例を検査した。3 版で比較した入力の
+  終了コード・標準出力・標準エラー出力が一致した。
+- [Playground との照合](#ライブラリと-playground)に使った 334 入力を JIT 版に渡した。
+  標準出力は 3 版でバイト単位で一致した。JIT を有効にしても全演算が機械語に変換されるとは限らない。
+  個別のループでの機械語の使用や速度は今回の検査では調べていない。
+- 3 版とも[両向きの表](#観測数より列数が多いとき)の 18 例で出力の全バイトが一致した。
+  JIT 版でも `compare_files.py` の `--shapes` を含む 139 件と、小さい特異値を含む 24 例を照合した。
+  `compare_summaries.py` の 5,676 個、9,108 個、168 個もそれぞれ成功した。
+- 3 版で[初期値と局所名](#型注釈の有無を分けて検査する)の 8 例、重みと 2 列の長さ・負の重み・
+  非有限値の 4 例、母集団の大きさの上限を超える 2 例、項目の順と未登録名の 2 例、
+  欠損を示す列数が異なる 1 例を同じ標準入力で調べた。正常終了 5 件とエラー 12 件で
+  終了コード・標準出力・標準エラー出力が一致した。エラー前の出力や診断の位置も含めた。
 
 ## ビルドと回帰検査
 
@@ -437,7 +493,11 @@ cargo test -j 2 --locked -p yu-core --features syntax --test script_stats -- \
 | 乱数と標本の順序 | `0a6d40af48`、`cc0bc76e72` | `db949761c0`、`b3b465eb59` |
 | PCA の特徴量と整数区間 | `164d0e5bac`、`407257e456` | `a4cca4a215`、`841f31724e` |
 | 重みと共分散の列 | `f42e022ff0`、`7643b5e3b1` | `633cda800b`、`125a77814f` |
-| 行列の重み付き平均 | `7a82097c15` | `5965e20934` |
-| 補完と射影の例 | `99eb27bab2` | `1e5bb5c375` |
-| 位置を共有する補題と実装 | `da2d858e96`、`c1de0b0115` | `2156a98a84`、`c63ebd21a1` |
-| 統計のガイドと検査記録 | `177b74eac4`、`b4006e3284` | `85d78b85f1`、`ecca335ab8` |
+| 行列の重み付き平均 | `7a82097c15`、`5965e20934` | `3e669fb6af` |
+| 補完と射影の例 | `99eb27bab2`、`1e5bb5c375` | `96629f808d` |
+| 位置を共有する補題と実装 | `da2d858e96`、`c1de0b0115` | `b0b6475764`、`9752bc5583` |
+| 統計のガイドと検査記録 | `177b74eac4`、`b4006e3284` | `1653d66c8a`、`30d819f6ca` |
+| Playground と補完後の予測の照合 | `731f3d5852`、`3c843a569b` | `23234b00d5`、`8a3cc8a852` |
+| 3 列の予測の検査記録 | `28430b4ee2` | `d14870ef05` |
+| 横長のファイルの補題と分解 | `36154eb22f`、`530ca5143e` | `2403315055`、`37b0d21e50` |
+| 小さい特異値の回帰と検査記録 | `d556e762d5`、`21a040941f` | `0c408ad3e7`、`0432768ea1` |
