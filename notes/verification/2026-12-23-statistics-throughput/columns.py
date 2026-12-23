@@ -134,6 +134,35 @@ run 33000
 run 34868
 run 35000
 """, None
+    yield "segment-slices", r"""my run first pivot spike =
+    my a = (0..<35009).map: \i -> if i<pivot: 0.0 else: i*0.125+1.0
+    my b = (0..<35009).map: \i -> if i==spike: -4200.0 else: 0.5
+    my low s i =
+        my v = a[i]+b[i]
+        if v<s: v else: s
+    my $best = 0.0
+    for x in a:
+        if x<0.0: builtin::abort "negative"
+        if x>0.0 and ($best==0.0 or x<$best): &best = x
+    say ($best,(first..<35001).fold 8192.0 low)
+run 0 17 35008
+run 16 17 16
+run 17 17 16
+run 18 17 35000
+run 121 32768 32769
+run 121 35008 35001
+run 121 35009 121
+""", None
+    yield "segment-peak", r"""my run offset =
+    my a = (0..<35001).map: \i -> 0.5-(i-offset)*(i-offset)
+    my high s v = if v>s: v else: s
+    my ok s v = s and v<0.0
+    say (a.fold (-1.0) high,a.fold true ok)
+run 0.0
+run 17332.125
+run 35000.0
+run 35001.0
+""", None
     yield "interior-guard", r"""my a = (0..<35001).map: \i -> if i==34561: -1.0 else: i*1.0
 my $peak = 0.0
 say 28
