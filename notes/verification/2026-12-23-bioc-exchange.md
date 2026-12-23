@@ -94,3 +94,23 @@ python3 -B tools/script-time/pipeline.py "$old" "$new" \
 `lake build --wfail Yulang.BiocExchange` と `lake env lean --trust=0` で 4 件を確認。
 いずれも `#print axioms` の依存先は `propext`。整列アルゴリズムの比較順、
 配列の実行時の共有・複製、個別の Yulang プログラムとの対応は主張に含めない。
+
+## ブロックの直接構築と座標の集約
+
+全体の件数 `n` が既知なら、末尾に 1 行ずつ追加する代わりに出力区間を直接切り出せる。
+`block_count` は正の幅 `b` でのブロック数 `(n+b-1)/b`（整数除算）が十分で、
+各区間の先頭が `n` より小さいことを示す。`piece_at` は第 `i` 区間と
+`drop (i*b)` に続く `take b` の一致、`pieces_join` は連結結果の一致を扱う。
+列の途中でも区間を切り、圧縮列の番号だけを次の区間に渡す。
+
+逆に入力の Matrix Market ヘッダーの件数は検査が終わっていないので、配列の長さには使わない。
+検査済み座標の連続する部分列を新しい順に積む。一番新しい部分列と同じ長さの部分列を
+追加するときは、古い側を左にして連結し、長さが倍になった部分列をもう一度積む。
+`carry_order`、`collected_order`、`unpack_fold` は順に、1 回の操作、全座標の操作、
+最後の畳み込みで得る列の順序を扱う。重複の加算順も変わらない。
+部分列の長さは 1 から始まり、同じ長さ同士だけを併合する。各座標を併合する回数は
+座標数の対数で抑えられる。この計算量は手順からの見積もりであり、Lean で扱うのは順序だけである。
+
+`lake build --wfail Yulang.BiocExchange` と `lake env lean --trust=0` で確認。
+`pieces_join` と `block_count` の公理は `propext`、`Quot.sound`、`piece_at` はさらに
+`Classical.choice`。残り 3 件の依存先は `propext`。
