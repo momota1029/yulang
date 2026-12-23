@@ -8,7 +8,7 @@ use std::stats::weights::{*, indexed_weighted_mean, indexed_weighted_spread, ind
     indexed_weighted_median, indexed_frequency_median}
 use std::bioc::matrix::{*, scale_mads, check_rank, picks}
 use std::stats::multivariate::*
-use std::stats::order::{*, stable_order, insertion, quantile_index}
+use std::stats::order::{*, stable_order, insertion, quantile_at}
 
 pub struct sparse_entry {row:int, col:int, value:float}
 
@@ -352,10 +352,7 @@ my with_run(value: float, n: int, xs: list float) =
 
 my with_repeats ps value n xs =
     my at = with_run value n xs
-    ps.map: \p ->
-        my (k,t) = quantile_index p n
-        if k == n-1 or t == 0.0: at k
-        else: interpolate_value (at k) (at(k+1)) t
+    ps.map: \p -> quantile_at p n at
 
 our percentiles ps n xs = with_repeats ps 0.0 n xs
 our middle n xs = (percentiles [0.5] n xs)[0]

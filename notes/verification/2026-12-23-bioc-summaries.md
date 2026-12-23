@@ -102,3 +102,33 @@ Rust と Yulang の実行に関する主張は含めない。
 `rolling_sum 3` と `rolling_mean 3` はそれぞれ 32,141 要素。配列への変更後は各 10 要素。
 [回帰検査](../../crates/yu-core/tests/script_stats/bioc_storage.rs)は関数をまとめ、
 結果とリストのコピー数の上限を検査する。配列の複製、総メモリや時間の比較は含まない。
+
+## 仮想的に長い軸の分位点
+
+`d95e2bdf1a` では次の出力が `[[3.0, 7.0]]` になった。
+行位置を整数で保持しても、type 7 の位置 `(n−1)p` の乗算時に
+`n−1 = 2^53+1` が binary64 で `2^53` に丸められたためである。
+
+```yulang
+use std::bioc::sparse::*
+my n = 9007199254740994
+my a = sparse_matrix n 1 [0,1,n-1] [0,0,0] [3.0,5.0,7.0]
+say: a.col_quantiles [0.9999999999999999,1.0]
+```
+
+ここで `p = 1−2^-53` なら正確な位置は `2^53−2^-53`。3 と 5 の間で
+5 に極めて近い位置となり、binary64 の結果は `[[5.0, 7.0]]` となる。
+[順序統計](../../lib/std/stats/order.yu)では `n > 2^53` で
+[共通の整数換算](../../lib/std/stats/numeric.yu)により `p = P/D`、`D = 2^1074` とおく。
+`(n−1)P` を `D` で割った商と余りを求め、補間する 2 値も同じ単位に換算する。
+補間してから `float` に一度だけ丸める。`n ≤ 2^53` では従来の binary64 の位置計算を使う。
+
+[BiocSummaries](../../lean/Yulang/BiocSummaries.lean) に追加した `type7_bounds` は
+分母が正、分子が 0 以上分母以下のときの商と余りの範囲、商と余りからの復元、
+余りが 0 でないときの右端の添字を扱う。`type7_blend` は整数上の補間式の対応。
+`lake build --wfail Yulang.BiocSummaries` と `lake env lean --trust=0` で検査した。
+前者は `propext` と `Quot.sound`、後者はさらに `Classical.choice` に依存する。
+これらは整数計算の性質であり、整数への換算と丸めについては
+[Python の Fraction との比較](../../tools/bioc/compare_summaries.py)で調べた。
+長さが `2^53+4` から `2^1074+1` までの 6 列と、各列で 2 個の欠損を取り除いた場合の
+両端に近い分位点など、168 個が最終的な binary64 の値まで一致した。

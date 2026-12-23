@@ -111,3 +111,44 @@ our interpolate_value(a: float, b: float, t: float) =
     else if t == 1.0: b
     else if (a < 0.0 and b > 0.0) or (a > 0.0 and b < 0.0): (1.0-t)*a+t*b
     else: a+t*(b-a)
+
+// Every finite binary64 is an integral multiple of 2^-1074. First put
+// its leading bit at 1, then extract at most 53 significant bits.
+our p256 = (0..<8).fold 2 (\a _ -> a*a)
+our p512 = p256*p256
+our unit = p512*p512*(0..<50).fold 1 (\a _ -> 2*a)
+// The repeated 512 step covers negative exponents down to -1074.
+my shifts =
+    my $powers = [2]
+    for i in 0..<9: &powers = [$powers[0]*$powers[0]]+$powers
+    [p512]+$powers
+
+our units(x: float) =
+    if x == 0.0: 0
+    else:
+        my $m = magnitude x
+        my $s = unit
+        if $m < 1.0:
+            for p in shifts:
+                if $m*p < 2.0:
+                    &m = $m*p
+                    &s = builtin::int_div $s p
+        else:
+            for p in shifts:
+                if not ($m < p):
+                    &m = $m/p
+                    &s = $s*p
+        my $v = 0
+        my $d = 1
+        for _ in 0..<53:
+            if $m == 0.0: last
+            my bit = if $m < 1.0: 0 else: 1
+            &v = $v*2+bit
+            &d = $d*2
+            &m = ($m-bit)*2.0
+        my z = $v*builtin::int_div($s*2,$d)
+        if x < 0.0: -z else: z
+
+// A bare integer quotient is rational. The annotated result marks
+// the one explicit rounding to binary64.
+our ratio(x: int, y: int): float = x/y
