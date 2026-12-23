@@ -35,6 +35,30 @@ python3 -B tools/script-time/pipeline.py "$old" "$new" example.yu expected.txt -
 通常の QR 法と近似法を別のプロセスで交互に実行し、各寄与率を事前に求めた値と照合する。
 [入力と測定結果](../../notes/verification/2026-12-23-sparse-decompositions.md)に条件と限界を記した。
 
+## 同じ数値計算を R と Python で比べる
+
+[比較側](languages.py)は上と同じ release ディレクトリと
+[高階関数・遅延行列の入力](../../notes/verification/2026-12-23-bioc-callbacks/inputs.py)を使う。
+NumPy と [Rscript](languages.R) を実行できる Linux 環境で、リポジトリのルートから実行する。
+第 2 引数の比較先と `--jit` のビルドは省略できる。別の出力先で `syntax,pdf,jit` を
+有効にしてビルドした場合は次のように指定する。
+
+```sh
+python3 -B tools/script-time/languages.py "$old" "$new" --jit "$native" --cpu 8
+```
+
+入力は `--case higher`（畳み込み）、`--case mapped`（リストの生成と添字での取得）、
+`--case scalar`（前の値で分岐）、`--case wide`（縦長と横長の特異値）のうち
+必要なものを複数指定できる。既定は全入力。各処理の予熱 1 回の後、順序を交替して 3 組を測る。
+各組の経過時間は標準出力にナノ秒の JSON Lines、中央値と範囲は標準エラーにミリ秒で出力する。
+
+起動、ライブラリ読込み、ソースのコンパイル、プロセス間通信を除く。
+Yulang は毎回新しい VM で走り、実行中の機械語生成、出力と期待値の照合を含む。
+R と Python は値が返るまでを測り、直後に照合する。高階関数は通常の関数呼び出しと
+ベクトル演算を区別する。SVD は入力を毎回用意し、R と NumPy は密行列に対する
+標準の分解、Yulang は遅延行列に対する逐次 QR を使う。異なる計算法で同じ特異値を
+求める比較で、同一の QR 手順の比較ではない。
+
 ## ファイルから 16 列で学習する
 
 ```sh
