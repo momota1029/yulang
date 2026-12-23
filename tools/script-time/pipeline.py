@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from compare import collect, compile_worker
+import compare
 
 PHASES = ("setup_ns", "compile_ns", "run_ns", "finish_ns", "ns")
 
@@ -43,18 +43,28 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("expected", type=Path, help="exact standard output, including newlines")
     parser.add_argument("--cpu", type=int, required=True)
+    parser.add_argument("--pairs", type=int, default=compare.RUNS, help="measured pairs after warm-up")
+    parser.add_argument("--register-runs", type=int, help="compile once and time N fresh calls per sample")
     args = parser.parse_args()
+    if args.pairs < 1 or (args.register_runs is not None and args.register_runs < 1):
+        parser.error("pair and run counts must be positive")
     os.environ["YULANG_CACHE"] = "off"
+    worker = "invocations.rs" if args.register_runs else "pipeline.rs"
+    cases = [args.source.name]
     with tempfile.TemporaryDirectory() as directory:
         workers = {}
         for key in ("baseline", "candidate"):
             workers[key] = Path(directory) / key
-            compile_worker(getattr(args, key), workers[key], "pipeline.rs", externs=["mimalloc"])
-        records = collect(workers, args.cpu, [args.source.name], 1,
-                          [args.source, args.expected], measure=observe)
+            compare.compile_worker(getattr(args, key), workers[key], worker, externs=["mimalloc"])
+        records = compare.collect(workers, args.cpu, cases, args.register_runs or 1,
+                                  [args.source, args.expected], pairs=args.pairs,
+                                  measure=None if args.register_runs else observe)
     for record in records:
         print(json.dumps(record))
-    summarize(records)
+    if args.register_runs:
+        compare.summarize(records, cases)
+    else:
+        summarize(records)
 
 
 if __name__ == "__main__":

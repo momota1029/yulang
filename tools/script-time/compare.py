@@ -36,7 +36,7 @@ def observe(worker, case, count):
     return int(worker.stdout.readline())
 
 
-def collect(binaries, cpu, cases, count, args=(), *, peak_rss=False, measure=None):
+def collect(binaries, cpu, cases, count, args=(), *, peak_rss=False, measure=None, pairs=None):
     os.sched_setaffinity(0, {cpu})
     records = []
     start = time.monotonic()
@@ -50,7 +50,8 @@ def collect(binaries, cpu, cases, count, args=(), *, peak_rss=False, measure=Non
             if worker.stdout.readline().strip() != "ready":
                 raise RuntimeError(f"{name} failed to initialize")
             workers[name] = worker
-        for sample in range(RUNS + 1):
+        repeats = RUNS if pairs is None else pairs
+        for sample in range(repeats + 1):
             for offset in range(len(cases)):
                 case = (sample + offset) % len(cases)
                 order = list(workers)
