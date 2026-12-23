@@ -7,6 +7,11 @@ use crate::recursive::branch::dense::canonical;
 
 pub(super) enum Real<'a> {
     Total(&'a [i64]),
+    Pairs {
+        inner: Arithmetic,
+        left: &'a [i64],
+        right: &'a [i64],
+    },
     History {
         old: &'a mut [i64],
         data: &'a mut [i64],
@@ -38,6 +43,17 @@ impl Real<'_> {
         match self {
             Self::Total([]) => seed,
             Self::Total(xs) => word(xs.iter().fold(a, |s, &x| op(s, real(x)))),
+            Self::Pairs { inner, left, right } => {
+                let pairs = left.iter().zip(right).map(|(&x, &y)| (real(x), real(y)));
+                use Arithmetic::*;
+                word(match inner {
+                    Add => pairs.fold(a, |s, (x, y)| op(s, x + y)),
+                    Sub => pairs.fold(a, |s, (x, y)| op(s, x - y)),
+                    Mul => pairs.fold(a, |s, (x, y)| op(s, x * y)),
+                    Div => pairs.fold(a, |s, (x, y)| op(s, x / y)),
+                    _ => unreachable!("a comparison returns a bit"),
+                })
+            }
             Self::History { old, data } => {
                 let mut bits = seed;
                 for (previous, x) in old.iter_mut().zip(data) {

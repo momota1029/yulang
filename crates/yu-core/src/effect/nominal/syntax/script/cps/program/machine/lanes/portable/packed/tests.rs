@@ -1,0 +1,126 @@
+use super::*;
+use real::{
+    Guarded, Op, Plan,
+    inputs::{Input as Binding, Kind as Bound, Path},
+};
+
+fn kernel(inner: Arithmetic, outer: Option<(Arithmetic, bool)>) -> Kernel {
+    let mut ops = vec![Op::Binary(4, inner, 2, 3)];
+    if let Some((op, reverse)) = outer {
+        let (x, y) = if reverse { (4, 0) } else { (0, 4) };
+        ops.push(Op::Binary(5, op, x, y));
+    }
+    let plan = Guarded {
+        code: Plan {
+            ops: ops.into_boxed_slice(),
+            outputs: Box::new([if outer.is_some() { 5 } else { 4 }]),
+            tuple: false,
+        },
+        inputs: Box::new([
+            Binding {
+                path: Path::Global(0),
+                kind: Bound::Column(2),
+            },
+            Binding {
+                path: Path::Global(1),
+                kind: Bound::Column(3),
+            },
+        ]),
+    };
+    Kernel::lower(
+        &plan,
+        &[Word::Float(0); real::SLOTS],
+        outer.map(|_| Kind::Real),
+        Kind::Int,
+        None,
+    )
+    .unwrap()
+}
+
+fn grid<'a>(left: &'a [i64], right: &'a [i64]) -> Grid<'a> {
+    Grid {
+        rows: Axis::Range(0),
+        cols: Axis::Range(0),
+        height: 1,
+        width: left.len(),
+        columns: [Cow::Borrowed(left), Cow::Borrowed(right)]
+            .into_iter()
+            .collect(),
+    }
+}
+
+#[test]
+fn a_product_rounds_before_adding_the_old_value() {
+    let code = kernel(Arithmetic::Mul, Some((Arithmetic::Add, false)));
+    let d = 2.0_f64.powi(-27);
+    let left = [(1.0 + d).to_bits() as i64];
+    let right = [(1.0 - d).to_bits() as i64];
+    let seed = scalar((-1.0f64).to_bits() as i64);
+    let result = run(
+        &code,
+        &grid(&left, &right),
+        &[0; real::SLOTS],
+        seed,
+        &mut Vec::new(),
+    );
+    assert_ne!((1.0 + d).mul_add(1.0 - d, -1.0), 0.0);
+    assert_eq!(result, Some(scalar(0)));
+}
+
+#[test]
+fn packed_results_keep_operation_order_and_canonical_nan_bits() {
+    use Arithmetic::*;
+    let xs = [
+        1.0f64,
+        -0.0,
+        0.25,
+        5.0,
+        -7.75,
+        f64::INFINITY,
+        f64::from_bits(0xfff8_0000_0000_002a),
+    ]
+    .map(|x| x.to_bits() as i64);
+    let ys = [0.5f64, -7.5, 1.5, -1.0, -0.0, -1.0, 0.0].map(|x| x.to_bits() as i64);
+    let env = [0; real::SLOTS];
+    let seed = scalar((0.75f64).to_bits() as i64);
+    for inner in [Add, Sub, Mul, Div] {
+        let values: Vec<_> = xs
+            .iter()
+            .zip(ys)
+            .map(|(&x, y)| real_word(inner, x, y))
+            .collect();
+        let code = kernel(inner, None);
+        let mut output = vec![23, 12];
+        run(&code, &grid(&xs, &ys), &env, seed, &mut output).unwrap();
+        assert_eq!(&output[2..], &values);
+        let mut previous = vec![61];
+        assert!(run(&code, &grid(&xs, &ys[..4]), &env, seed, &mut previous).is_none());
+        assert_eq!(previous, [61]);
+
+        for outer in [Add, Sub, Mul, Div] {
+            for reverse in [false, true] {
+                let code = kernel(inner, Some((outer, reverse)));
+                let mut expected = seed[0];
+                for n in 1..=xs.len() {
+                    let next = values[n - 1];
+                    let (x, y) = if reverse {
+                        (next, expected)
+                    } else {
+                        (expected, next)
+                    };
+                    expected = real_word(outer, x, y);
+                    assert_eq!(
+                        run(
+                            &code,
+                            &grid(&xs[..n], &ys[..n]),
+                            &env,
+                            seed,
+                            &mut Vec::new()
+                        ),
+                        Some(scalar(expected))
+                    );
+                }
+            }
+        }
+    }
+}

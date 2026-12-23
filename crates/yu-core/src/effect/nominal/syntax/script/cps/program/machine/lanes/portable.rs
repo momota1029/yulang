@@ -4,6 +4,7 @@ use super::*;
 mod binary;
 mod choice;
 mod ordered;
+mod packed;
 mod scans;
 use binary::{binary, real_word};
 
@@ -28,6 +29,9 @@ impl Workspace {
         mut acc: State,
         out: &mut Vec<i64>,
     ) -> Option<State> {
+        if let Some(result) = packed::run(code, grid, env, acc, out) {
+            return Some(result);
+        }
         self.state.clear();
         self.work.clear();
         self.inputs.clear();
