@@ -3246,6 +3246,7 @@ run_cmd do
 #print axioms Yulang.BiocExchange.carry_order
 #print axioms Yulang.BiocExchange.collected_order
 #print axioms Yulang.BiocExchange.unpack_fold
+#print axioms Yulang.BiocExchange.selected_cell
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

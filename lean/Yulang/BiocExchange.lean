@@ -277,4 +277,32 @@ theorem unpack_fold (runs : List (List A)) (recent : List A) :
     rw [List.foldl_cons, ih]
     simp [unpack, List.append_assoc]
 
+-- If an input ID maps to its first requested position, later copies
+-- can reuse that position after aggregation. Only matching entries
+-- need to be kept while the whole stream is being validated.
+def atCell (i j : Nat) (e : Nat × Nat × A) : Option A :=
+  if e.1 = i ∧ e.2.1 = j then some e.2.2 else none
+
+def project (rows cols : Nat → Option Nat) (e : Nat × Nat × A) :
+    Option (Nat × Nat × A) := do
+  let i ← rows e.1
+  let j ← cols e.2.1
+  return (i, j, e.2.2)
+
+theorem selected_cell (rows cols : Nat → Option Nat) (i j r c : Nat)
+    (row : ∀ x, rows x = some r ↔ x = i)
+    (col : ∀ x, cols x = some c ↔ x = j)
+    (xs : List (Nat × Nat × A)) :
+    (xs.filterMap (project rows cols)).filterMap (atCell r c) =
+      xs.filterMap (atCell i j) := by
+  have step (e : Nat × Nat × A) :
+      (project rows cols e).bind (atCell r c) = atCell i j e := by
+    have ri := row e.1
+    have cj := col e.2.1
+    cases hr : rows e.1 <;> cases hc : cols e.2.1 <;>
+      simp [hr, hc] at ri cj <;>
+      simp [project, atCell, hr, hc, ri, cj]
+  rw [List.filterMap_filterMap]
+  simp [step]
+
 end Yulang.BiocExchange
