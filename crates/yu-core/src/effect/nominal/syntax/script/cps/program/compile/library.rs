@@ -34,7 +34,7 @@ impl Compiler<'_> {
         Ok(Src::Function(id))
     }
 
-    pub(super) fn link_conditions(&mut self, root: &Node, linked: Option<&[Node]>) -> Check<()> {
+    pub(super) fn link_conditions(&mut self, root: &Node, linked: Option<&Link>) -> Check<()> {
         // Demand.candidate_search. The linker combines this negative
         // test across every file, including uncalled definitions.
         if !self.facts.control_names {
@@ -42,8 +42,9 @@ impl Compiler<'_> {
         }
         let sites = || {
             linked
-                .unwrap_or_else(|| std::slice::from_ref(root))
-                .iter()
+                .into_iter()
+                .flat_map(Link::control_items)
+                .chain(linked.is_none().then_some(root))
                 .flat_map(Node::descendants)
         };
         // Explicit uses and catch patterns share the same operations

@@ -199,6 +199,8 @@ type Locals = HashMap<String, Vec<Local>>;
 #[derive(Default)]
 struct Scope {
     type_scope_root: Option<Node>,
+    // The enclosing file's projection, also for its inline modules.
+    control_names: bool,
     parent: Option<usize>,
     segment: Option<(String, bool)>,
     manuscript: Option<usize>,
@@ -900,6 +902,15 @@ impl Link {
         self.scopes.len() > 1
     }
 
+    // A declaration in a candidate file still needs the ordinary lexical
+    // check. Keep declaration order, including interleaved child modules.
+    pub fn control_items(&self) -> impl Iterator<Item = &Node> {
+        self.items
+            .iter()
+            .zip(&self.owners)
+            .filter_map(|(item, &id)| self.scopes[id].control_names.then_some(item))
+    }
+
     pub fn value_stream(&self) -> Option<&[Node]> {
         // Bundled programs have the same declaration keys as user files.
         // Nominal layouts must have an unqualified owner in the entry
@@ -1298,6 +1309,7 @@ impl Loader<'_> {
         self.link.scopes.push(Scope {
             parent,
             type_scope_root: Some(root.clone()),
+            control_names: sites.control_names,
             ..Default::default()
         });
         // Inline modules are covered by their enclosing file's projection.
@@ -1333,7 +1345,11 @@ impl Loader<'_> {
                         .find(|n| n.kind() == K::IndentedStatementBlock)
                     {
                         let next = folder.map(|base| base.inline(name.as_deref().unwrap_or("")));
-                        self.collect(Some(id), &block, next.as_ref(), &Sites::default())?
+                        let inline = Sites {
+                            control_names: sites.control_names,
+                            ..Default::default()
+                        };
+                        self.collect(Some(id), &block, next.as_ref(), &inline)?
                     } else if let Some(name) = &name {
                         self.file(id, folder, name, &node)?
                     } else {

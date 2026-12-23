@@ -568,7 +568,7 @@ impl<'a> Compiler<'a> {
                 _ => (),
             }
         }
-        self.link_conditions(root, linked.and(partition))?;
+        self.link_conditions(root, linked)?;
         self.member_bodies(root, &aliases, linked)?;
         let mut fixed = 0;
         for (i, item) in items.into_iter().enumerate() {

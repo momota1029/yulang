@@ -692,3 +692,28 @@ say: f 1 42",
         "42\n",
     );
 }
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn junction_search_inherits_candidates_in_an_external_inline_module() {
+    use yu_core::effect::nominal::syntax::script::{RunInput, RunTarget};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("entry.yu");
+    let src = "use mod selection::*\nsay: take [1,3]\nsay: take [1,2]";
+    fs::write(&path, src).unwrap();
+    fs::write(
+        dir.path().join("selection.yu"),
+        "mod quant:\n    our choose xs = if any xs > 2: 1 else: 0\nour take xs = quant::choose xs",
+    )
+    .unwrap();
+    RunInput::standard(&src.into(), Some(&path), true, true)
+        .unwrap()
+        .execute(|target| {
+            let RunTarget::Registers(program) = target else {
+                panic!("expected register execution");
+            };
+            assert_eq!(program.run(65536).unwrap(), b"1\n0\n");
+            Ok(Vec::new())
+        })
+        .unwrap();
+}
