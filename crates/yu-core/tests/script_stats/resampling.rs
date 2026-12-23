@@ -106,6 +106,9 @@ swaps.p_doubled
 #[test]
 fn invalid_designs_and_undefined_corrections_are_explicit() {
     for (call, reason) in [
+        ("sample_indices 0 0 3", "seed outside"),
+        ("sample_indices 42 (-1) 5", "negative draw"),
+        ("sample_indices 42 6 5", "larger than population"),
         ("exact_swaps 7 delta [1,2,3] [5,8,6]", "exceeds limit"),
         ("exact_permutation 9 delta [1,2,3] [5,8]", "exceeds limit"),
         ("block_indices 99 6 5 false", "block length"),
@@ -120,7 +123,7 @@ fn invalid_designs_and_undefined_corrections_are_explicit() {
         ("studentized_interval 0.9 3 2 [1,2] [0,1]", "positive"),
     ] {
         let source = format!(
-            "use std::stats::*\nuse std::stats::resampling::*\nmy delta a b = mean a - mean b\n{call}"
+            "use std::stats::*\nuse std::stats::resampling::*\nuse std::stats::sample::*\nmy delta a b = mean a - mean b\n{call}"
         );
         let r = execute(&source, &mut Vec::new());
         assert!(
@@ -160,6 +163,35 @@ my empty = bootstrap_pairs 5 0 delta [1] [2]
             "35",
             "(5, [])",
             "[]",
+        ]
+    );
+}
+
+#[test]
+fn partial_shuffle_follows_replaced_tails_and_colliding_keys_in_draw_order() {
+    // The fourth and sixth draws at seed 143 read positions already used.
+    // At seed 33, positions 5 and 28, then 1 and 24, share a slot.
+    let source = r#"use std::stats::sample::*
+my sample_at seed n size =
+    my v = sample_indices seed n size
+    (v.seed,v.values)
+sample_at 42 0 0
+sample_at 42 0 1000000
+sample_at 42 11 46
+sample_at 42 11 47
+sample_at 143 6 27
+sample_at 33 11 47
+(sample 143 6 ((0..<27).map: \i -> i+0.5)).values"#;
+    assert_eq!(
+        roots(source),
+        [
+            "(42, [])",
+            "(42, [])",
+            "(229968128, [23, 27, 12, 18, 19, 10, 0, 1, 13, 33, 41])",
+            "(229968128, [0, 14, 43, 34, 42, 32, 20, 39, 7, 12, 29])",
+            "(668218839, [22, 14, 12, 26, 1, 24])",
+            "(1407822756, [30, 40, 5, 28, 1, 22, 41, 19, 45, 20, 24])",
+            "[22.5, 14.5, 12.5, 26.5, 1.5, 24.5]",
         ]
     );
 }

@@ -165,7 +165,34 @@ def uniform_indices(seed, size, count, replace):
     return seed, np.array(ids)
 
 
+def partial_shuffles(suite):
+    # Check both sides of the storage crossover against the full array.
+    checks = []
+    for seed in (1, 33, 143, 2147483646):
+        for n in (0, 1, 6, 11, 30, 127):
+            for size in (4 * n + 2, 4 * n + 3, 8097):
+                final, ids = uniform_indices(seed, size, n, False)
+                checks.append((f"state_and_indices {seed} {n} {size}", [final, *ids.tolist()]))
+    # Fixed small outputs at the size limit and with multiple rejected draws.
+    checks.extend(
+        [
+            ("state_and_indices 42 4 2147483646", [565444343, 705893, 1126542222, 1579310008, 565444342]),
+            (
+                "state_and_indices 42 7 1073741829",
+                [1751246343, 705893, 565444342, 807934825, 421520600, 552121544, 229968127, 677504519],
+            ),
+        ]
+    )
+    setup = """my state_and_indices seed n size =
+    my x = sample_indices seed n size
+    [x.seed]+x.values
+"""
+    suite.run(["::sample"], setup, checks, atol=0, rtol=0)
+
+
 def randomized(suite):
+    partial_shuffles(suite)
+
     def delta(x, y):
         return x.mean() - y.mean()
 

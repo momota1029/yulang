@@ -49,9 +49,12 @@ pub rnorm(seed: int, n: int) =
         ($s,$value)
     draw_sequence seed n step
 
+my check_population(n: int) =
+    if n < 1 or n > 2147483646: builtin::abort "stats: invalid population size"
+
 // Rejection avoids modulo bias when n does not divide the state count.
 our draw(seed: int, n: int) =
-    if n < 1 or n > 2147483646: builtin::abort "stats: invalid population size"
+    check_population n
     my limit = 2147483646-builtin::int_mod(2147483646,n)
     my $s = advance seed
     for _ in 0..<1000:
@@ -78,11 +81,49 @@ pub simulate(seed: int, n: int, inverse: float -> 'a) =
 pub sample_indices(seed: int, n: int, size: int) =
     validate seed n
     if n > size: builtin::abort "stats: sample larger than population"
+    if n == 0:
+        {seed:seed, values:[]}
+    else:
+        check_population size
+        // Two tables of 2*n+1 integers cost less than a full pool here.
+        if size > 4*n+2: sparse_indices seed n size
+        else: dense_indices seed n size
+
+my dense_indices seed n size =
     my $pool = [..(0..<size)]
     my step state i =
         my (s,j) = draw state: size-i
         my selected = $pool[j]
         &pool[j] = $pool[size-i-1]
+        (s,selected)
+    draw_sequence seed n step
+
+// An unmodified position holds its own index. Replace only the
+// selected position with the value at the current tail. Inactive
+// positions never return to the pool, so keys need no deletion.
+my sparse_indices seed n size =
+    my width = 2*n+1
+    my empty:array int = [..((0..<width).map: \_ -> -1)]
+    my $keys = empty
+    my $values = empty
+    my locate key =
+        my $slot = builtin::int_mod(key,width)
+        // At most n positions have ever been written.
+        for _ in 0..<width:
+            my stored = $keys[$slot]
+            if stored < 0 or stored == key: last
+            &slot = builtin::int_mod($slot+1,width)
+        $slot
+    my read_at key slot = if $keys[slot] < 0: key else: $values[slot]
+    my step state i =
+        my remaining = size-i
+        my (s,j) = draw state remaining
+        my slot = locate j
+        my selected = read_at j slot
+        my tail = remaining-1
+        my replacement = read_at tail (locate tail)
+        &keys[slot] = j
+        &values[slot] = replacement
         (s,selected)
     draw_sequence seed n step
 

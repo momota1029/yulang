@@ -825,6 +825,12 @@ say: percentile_interval 0.95 boot.values
 | `bootstrap_pairs seed repetitions f x y`、`basic_interval level estimate estimates` | 対を保って復元抽出し 2 列の関数を評価する。基本ブートストラップ区間は分位点を元の推定値のまわりで反転する |
 | `jackknife f xs` | 1 件ずつ除いたときの `values`、バイアス推定値 `bias`、標準誤差 `stderr` |
 
+`sample_indices 42 4 1000000000` は 10 億件から 4 件を選び、`values` に
+`[705893, 126542223, 579310010, 565444342]`、`seed` に `565444343` を返す。
+少数の位置だけを選ぶときは入れ替えた位置を記録し、母集団の長さの配列を作らない。
+全件を並べ替える場合と同じシードなら、その先頭から同じ順で選ばれる。
+1 件以上選ぶ場合の `size` の上限は 2,147,483,646。0 件ならシードを消費しない。
+
 ### 並べ替え検定
 
 [小標本の例](small_samples.yu)では、同じ 2 列でも問いに応じて取り出し方を変えている。
