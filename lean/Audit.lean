@@ -3156,6 +3156,8 @@ run_cmd do
 #print axioms Yulang.Bioc.Intervals.run_capacity
 #print axioms Yulang.Bioc.Intervals.run_decode
 #print axioms Yulang.Bioc.Intervals.run_end
+#print axioms Yulang.Bioc.Intervals.common_fragment
+#print axioms Yulang.Bioc.Intervals.decode_selection
 #print axioms Yulang.Statistics.Categorical.cutCounts
 #print axioms Yulang.Statistics.Categorical.cutTail
 #print axioms Yulang.Statistics.Categorical.rareLast

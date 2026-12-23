@@ -118,4 +118,33 @@ theorem run_end (before : List (A × Nat)) (r : A × Nat) :
     (decode (before ++ [r])).length = (decode before).length + r.2 := by
   simp [decodeLength]
 
+-- Align two runs for exactly as many positions as both have left.
+-- The longer run's residual prefix stays in front of its own tail.
+theorem common_fragment {B : Type} (a : A) (b : B) (n m : Nat)
+    (xs : List A) (ys : List B) :
+    let k := min n m
+    (List.replicate n a ++ xs).zip (List.replicate m b ++ ys) =
+      List.replicate k (a,b) ++ (List.replicate (n-k) a ++ xs).zip
+        (List.replicate (m-k) b ++ ys) := by
+  dsimp only
+  induction n generalizing m with
+  | zero => simp
+  | succ n ih =>
+    cases m with
+    | zero => simp
+    | succ m =>
+      rw [show min (n+1) (m+1) = min n m + 1 by omega]
+      simp [List.replicate_succ, ih]
+
+def selectedRuns (blocks : List ((A × Bool) × Nat)) : List (A × Nat) :=
+  blocks.filterMap fun ((a,keep),n) => if keep then some (a,n) else none
+
+theorem decode_selection (blocks : List ((A × Bool) × Nat)) :
+    decode (selectedRuns blocks) = ((decode blocks).filter Prod.snd).map Prod.fst := by
+  induction blocks with
+  | nil => rfl
+  | cons x xs ih =>
+    rcases x with ⟨⟨a,b⟩,n⟩
+    cases b <;> simp [decode, selectedRuns] at ih ⊢ <;> simp [ih]
+
 end Yulang.Bioc.Intervals

@@ -55,6 +55,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 近傍グラフ・共有近傍グラフの疎な隣接行列 | `std::bioc::graphs` | [手引き](neighbors.md#近傍をグラフにする) |
 | 寄与率、得点と負荷量、相関の作図 | `std::mark::pcatools` | [YuMark 原稿](../yumark_statistics/pcatools.yu) |
 | 区間の重なり、被覆、連長圧縮 | `std::bioc::ranges`、`std::bioc::vectors` | [ranges.yu](ranges.yu) |
+| 連続する測定値・ラベルの圧縮、マスクでの選択と集計 | `std::bioc::vectors` | [手引き](vectors.md) |
 
 リポジトリのルートから実行する。
 
@@ -285,6 +286,7 @@ say: profile.window_runs(2,5).decode_runs
 - `rle values` で整数列を圧縮する。`runs values lengths` は長さ 0 を除き、隣り合う同じ値をまとめる。
   `run_id` は走の番号、`run_at` は値、`window_runs` は指定部分、`sum_runs` は総和を返す。
   `decode_runs` は全体を展開する。非常に長い列では先に窓を選ぶ。
+  [数値列、真偽値、ラベルの圧縮](vectors.md)では長さが同じ複数の列を区間単位で扱える。
 
 ## 照合範囲
 

@@ -1,32 +1,106 @@
-// Integer run-length encoding. Store exclusive run ends for binary
+// Run-length encoding. Store exclusive run ends for binary
 // search. Decoding is always explicit, even for very long constant runs.
 use std::bioc::{*, check_index, positions}
 use std::stats::*
-use std::stats::numeric::*
+use std::stats::numeric::{*, unit, units, ratio}
+use std::stats::table::{*, push_run, join_runs}
+use std::stats::weights::*
 
 pub struct integer_rle {
     values:array int, lengths:array int, ends:array int, size:int
 } with:
+    our x.locate_run i = locate x.size x.ends i
+    our x.repack ids lengths = runs (gather ids x.values) lengths
+    our x.run_sum = fold_runs 0 (\s v n -> s+v*n) x
     pub x.run_id i = run_id i x
     pub x.run_at i = run_at i x
     pub x.window_runs start width = window_runs start width x
     pub x.decode_runs = decode_runs x
     pub x.sum_runs = sum_runs x
 
+pub struct numeric_rle {
+    values:array float, lengths:array int, ends:array int, size:int
+} with:
+    our x.locate_run i = locate x.size x.ends i
+    our x.repack ids lengths = numeric_runs (gather ids x.values) lengths
+    our x.run_sum = ratio (mass x) unit
+    pub x.sum_runs = sum_runs x
+    pub x.mean_runs = mean_runs x
+    pub x.variance_runs = variance_runs x
+    pub x.sd_runs = sd_runs x
+    pub x.median_runs = median_runs x
+    pub x.mad_runs = mad_runs x
+
+pub struct logical_rle {
+    values:array bool, lengths:array int, ends:array int, size:int
+} with:
+    our x.locate_run i = locate x.size x.ends i
+    our x.repack ids lengths = logical_runs (gather ids x.values) lengths
+    our x.run_sum = fold_runs 0 (\s v n -> if v: s+n else: s) x
+    pub x.sum_runs = sum_runs x
+
+pub struct label_rle {
+    values:array str, lengths:array int, ends:array int, size:int
+} with:
+    our x.locate_run i = locate x.size x.ends i
+    our x.repack ids lengths = label_runs (gather ids x.values) lengths
+
+pub role RunColumns 'x:
+    pub x.run_id i = run_id i x
+    pub x.run_at i = run_at i x
+    pub x.window_runs start width = window_runs start width x
+    pub x.decode_runs = decode_runs x
+    pub x.take_run_values ids = take_run_values ids x
+    pub x.fold_runs = \z f -> fold_runs z f x
+    pub x.fold_run_pairs y = \z f -> fold_run_pairs y z f x
+    pub x.keep_runs mask = keep_runs mask x
+impl RunColumns 'x
+
 pub rle(values: list int) = encode values (builtin::length values) (\_ -> 1)
 
 pub runs(values: list int, lengths: list int) =
     encode values (same_length values lengths) (\i -> lengths[i])
 
+my encode (values:list int) n length_at =
+    layout n length_at (\i j -> values[i] == values[j]) (\i -> values[i])
+
+pub rle_numeric (values:list float) = numbers values (builtin::length values) (\_ -> 1)
+pub numeric_runs (values:list float) (lengths:list int) =
+    numbers values (same_length values lengths) (\i -> lengths[i])
+
+my numbers (values:list float) n length_at =
+    check_values values
+    my r = layout n length_at (\i j -> values[i] == values[j]) (\i -> i)
+    numeric_rle {values:[..gather r.values values],lengths:r.lengths,ends:r.ends,size:r.size}
+
+pub rle_logical (values:list bool) = flags values (builtin::length values) (\_ -> 1)
+pub logical_runs (values:list bool) (lengths:list int) =
+    flags values (same_length values lengths) (\i -> lengths[i])
+
+my flags (values:list bool) n length_at =
+    my equal i j = if values[i]: values[j] else: not values[j]
+    my r = layout n length_at equal (\i -> i)
+    logical_rle {values:[..gather r.values values],lengths:r.lengths,ends:r.ends,size:r.size}
+
+pub rle_labels (values:list str) = labels values (builtin::length values) (\_ -> 1)
+pub label_runs (values:list str) (lengths:list int) =
+    labels values (same_length values lengths) (\i -> lengths[i])
+
+my labels (values:list str) n length_at =
+    my r = layout n length_at (\i j -> values[i] == values[j]) (\i -> i)
+    label_rle {values:[..gather r.values values],lengths:r.lengths,ends:r.ends,size:r.size}
+
 // A zero length never interrupts a run. Count just the surviving runs
 // before allocating their flat arrays, even for very long constant input.
-my encode (values: list int) n length_at =
+// Bioc.Intervals.run_capacity and run_decode. Integer runs store values
+// directly. Other types gather only the first position of each run.
+my layout n length_at equal value_at =
     my $previous = -1
     my $count = 0
     for i in 0..<n:
         my k = length_at i
         if k < 0: builtin::abort "bioc: negative run length"
-        if k > 0 and ($previous < 0 or not (values[$previous] == values[i])):
+        if k > 0 and ($previous < 0 or not (equal $previous i)):
             &count += 1
             &previous = i
     my width = $count
@@ -36,12 +110,14 @@ my encode (values: list int) n length_at =
     my $ends = zeros
     my $slot = -1
     my $size = 0
+    &previous = -1
     for i in 0..<n:
         my k = length_at i
         if k > 0:
-            if $slot < 0 or not ($vs[$slot] == values[i]):
+            if $slot < 0 or not (equal $previous i):
                 &slot += 1
-                &vs[$slot] = values[i]
+                &previous = i
+                &vs[$slot] = value_at i
             &ls[$slot] += k
             &size += k
             &ends[$slot] = $size
@@ -59,16 +135,20 @@ our integer_bound(upper: bool, key: int, sorted: list int) =
         else: &hi = mid
     $lo
 
-pub run_id(i: int, x: integer_rle) =
-    check_index i x.size
-    integer_bound true i x.ends
+my locate size ends i =
+    check_index i size
+    integer_bound true i ends
 
-pub run_at i (x: integer_rle) = x.values[run_id i x]
+pub run_id(i: int, x) = x.locate_run i
 
-pub window_runs(start: int, width: int, x: integer_rle) =
+pub run_at i x = x.values[run_id i x]
+
+pub take_run_values (ids:list int) x = ids.map: \i -> run_at i x
+
+pub window_runs(start: int, width: int, x) =
     my stop = start+width
     if start < 0 or width < 0 or stop > x.size: builtin::abort "bioc: invalid run window"
-    if width == 0: runs [] []
+    if width == 0: x.repack [] []
     else:
         my left = run_id start x
         my right = run_id (stop-1) x
@@ -77,16 +157,57 @@ pub window_runs(start: int, width: int, x: integer_rle) =
             my lo = if i == left: start else: x.ends[i-1]
             my hi = if i == right: stop else: x.ends[i]
             hi-lo
-        runs (gather ids x.values) (ids.map clip)
+        x.repack ids (ids.map clip)
 
-pub decode_runs(x: integer_rle) =
+pub decode_runs x =
     my $slot = 0
     (0..<x.size).map: \i ->
         if i == x.ends[$slot]: &slot += 1
         x.values[$slot]
 
-pub sum_runs(x: integer_rle) =
-    (0..<builtin::length x.values).fold 0: \acc i -> acc+x.values[i]*x.lengths[i]
+pub fold_runs initial f x =
+    (0..<builtin::length x.values).fold initial: \acc i -> f acc x.values[i] x.lengths[i]
+
+// Bioc.Intervals.common_fragment. Move one or both cursors on each
+// step. The iteration bound depends on runs, never on decoded length.
+my aligned x y initial f =
+    if not (x.size == y.size): builtin::abort "bioc: unequal run vector lengths"
+    my steps = (builtin::length x.ends)+(builtin::length y.ends)
+    my step (state,i,j,start) _ =
+        if start == x.size: (state,i,j,start)
+        else:
+            my a = x.ends[i]
+            my b = y.ends[j]
+            my stop = if a < b: a else: b
+            my p = if a == stop: i+1 else: i
+            my q = if b == stop: j+1 else: j
+            (f state i j (stop-start),p,q,stop)
+    my (out,i,j,end) = (0..<steps).fold (initial,0,0,0) step
+    out
+
+pub fold_run_pairs y initial f x =
+    aligned x y initial: \s i j n -> f s x.values[i] y.values[j] n
+
+// Bioc.Intervals.decode_selection. Adjacent equal values can become
+// neighbors after selection, so coalesce while rebuilding the output.
+pub keep_runs (mask:logical_rle) x =
+    my empty:list (list (int,int)) = []
+    my take acc i j n = if mask.values[j]: push_run acc (i,n) else: acc
+    my kept = join_runs: aligned x mask empty take
+    x.repack (kept.map: \(i,n) -> i) (kept.map: \(i,n) -> n)
+
+pub sum_runs x = x.run_sum
+
+// Sum exact binary64 units before rounding. In particular, keep
+// lengths as integers across both cancellation and median selection.
+my mass (x:numeric_rle) = fold_runs 0 (\s v n -> s+n*units(v)) x
+pub mean_runs (x:numeric_rle) =
+    if x.size == 0: builtin::abort "bioc: empty run vector"
+    ratio (mass x) (unit*x.size)
+pub variance_runs (x:numeric_rle) = frequency_variance x.lengths x.values
+pub sd_runs (x:numeric_rle) = frequency_sd x.lengths x.values
+pub median_runs (x:numeric_rle) = frequency_median x.lengths x.values
+pub mad_runs (x:numeric_rle) = frequency_mad x.lengths x.values
 
 // Each hit is a pair of zero-based positions. The source dimensions also
 // retain queries or subjects without any match.

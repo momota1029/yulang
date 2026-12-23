@@ -278,6 +278,21 @@ my r = rle [3,3,5,1,1,0]
 """, checks
 
     checks = []
+    for call in ["v.run_id 3", "names.run_at 1", "mask.window_runs 1 3",
+                 "v.decode_runs", "v.sum_runs", "mask.sum_runs", "names.take_run_values [2,0,2]",
+                 "v.mean_runs", "v.variance_runs", "v.sd_runs", "v.median_runs", "v.mad_runs",
+                 "v.fold_runs [] pairs", "names.fold_run_pairs mask [] combine", "v.keep_runs mask"]:
+        check("vectors", call)
+    yield "runs", """
+use std::bioc::vectors::*
+my v = numeric_runs [3.5,1.0,3.5] [1,2,2]
+my names = rle_labels ["x","x","y","x","x"]
+my mask = logical_runs [true,false,true] [1,2,2]
+my pairs a v n = a+[(v,n)]
+my combine s v b n = s+[(v,b,n)]
+""", checks
+
+    checks = []
     for name in ["run_svd", "singular_values", "run_pca"]:
         check("singular", f"m.{name}", f"{name}(m)")
     check("singular", "svd.reconstruct", "reconstruct_svd svd")
