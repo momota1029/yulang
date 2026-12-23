@@ -34,30 +34,29 @@ my fold_table sep size initial send (rows:list str) (cols:list str) source =
     my names = unique_ids cols
     my header = sep+(builtin::str_join (names.map quoted) sep)+"\n"
     my start = start_records size initial send header
-    my add_row state i =
+    my record i =
         my field j =
             my x = m.read i j
             if not finite x: builtin::abort "bioc: nonfinite matrix entry"
             real_text x
         my values = builtin::str_join ((0..<m.cols).map field) sep
-        add_record size send state ((quoted ids[i])+sep+values+"\n")
-    finish_records send: (0..<m.rows).fold start add_row
+        (quoted ids[i])+sep+values+"\n"
+    fold_spans size m.rows start: \state first stop ->
+        send state (builtin::str_join ((first..<stop).map record) "")
 
-// BiocExchange.buffer_order and block_bounds. Emit the header before
-// reading any values. The body buffer spans column or tile boundaries.
+// Validate the positive width and emit the header before reading any values.
 our start_records (size:int) initial send header =
     if size < 1: builtin::abort "bioc: nonpositive block size"
-    my lines:list str = []
-    (send initial header,lines)
+    send initial header
 
-our add_record size send (state,lines) (line:str) =
-    my block = lines+[line]
-    if builtin::length block == size: (send state (builtin::str_join block ""),[])
-    else: (state,block)
-
-our finish_records send (state,lines) =
-    if builtin::length lines == 0: state
-    else: send state (builtin::str_join lines "")
+// BiocExchange.pieces_join and block_count. Build whole spans without
+// growing an aliased prefix inside the callback state.
+our fold_spans (size:int) (count:int) initial block =
+    my n = builtin::int_div(count+size-1,size)
+    (0..<n).fold initial: \state i ->
+        my start = i*size
+        my stop = if start+size < count: start+size else: count
+        block state start stop
 
 our write_block state text =
     std::io::console::print text

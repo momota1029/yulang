@@ -481,3 +481,24 @@ for x in t.sdev: say x"#;
         );
     });
 }
+
+#[test]
+fn market_runs_and_output_spans_can_cross_a_long_column_and_empty_columns() {
+    let source = r#"my m = read_mtx p
+print_mtx(block_size=128,m)"#;
+    with_file(format!("{MARKET}{source}"), |image| {
+        use std::fmt::Write;
+        let header = "%%MatrixMarket matrix coordinate real general\n";
+        let mut input = format!("{header}%{}\n1031 7 1034\n", "界".repeat(21_846));
+        let mut expected = format!("{header}1031 7 1032\n");
+        for i in 1..=1031 {
+            writeln!(input, "{i} 2 {i}").unwrap();
+            writeln!(expected, "{i} 2 {i}.0").unwrap();
+        }
+        // The last three records straddle runs of unequal length.
+        input.push_str("1 6 1e20\n1 6 3\n1 6 -1e20");
+        expected.push_str("1 6 3.0\n");
+        let output = run_files(image, &[input.as_bytes()]).unwrap();
+        assert_eq!(output, expected);
+    });
+}

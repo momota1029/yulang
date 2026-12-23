@@ -1,7 +1,7 @@
 // Matrix Market coordinate files have one-based indices. Keep the
 // protocol tokens here and hand zero-based triples to the CSC builder.
 use std::bioc::sparse::*
-use std::bioc::exchange::{*, start_records, add_record, finish_records, real_text, write_block}
+use std::bioc::exchange::{*, start_records, fold_spans, real_text, write_block}
 use std::stats::numeric::*
 use std::stats::table::{*, parse_number}
 
@@ -105,31 +105,47 @@ pub fold_mtx (path: std::text::path::path) initial step =
     my start = consume_lines [] initial step
     finish: std::io::file::fold_lines path start (consume step)
 
-my collect (rows,cols,values) (e: sparse_entry) =
-    (rows+[e.row],cols+[e.col],values+[e.value])
+// A declared record count is untrusted. Store only decoded entries,
+// merging equal-sized runs as in BiocExchange.collected_order.
+my collect (runs:list (list sparse_entry)) (e:sparse_entry) =
+    my $chunk:list sparse_entry = [e]
+    my $start = 0
+    for older in runs:
+        if not (builtin::length older == builtin::length $chunk): last
+        &chunk = older+$chunk
+        &start += 1
+    my keep = ($start..<builtin::length runs).map: \i -> runs[i]
+    [$chunk,..keep]
 
 my build result =
-    my (rows,cols,values) = result.state
-    sparse_matrix result.rows result.cols rows cols values
+    my entries = result.state.fold []: \recent older -> older+recent
+    from_sparse_entries result.rows result.cols entries
 
 pub parse_matrix_market(text: str) =
-    build: fold_matrix_market text ([],[],[]) collect
+    build: fold_matrix_market text [] collect
 
 pub read_mtx(path: std::text::path::path) =
-    build: fold_mtx path ([],[],[]) collect
+    build: fold_mtx path [] collect
 
-// Emit each entry once in CSC order. The initial header contains the
-// dimensions and count, even if there are no coordinate records.
+// Keep the column cursor between blocks, including when a single column
+// straddles several blocks. Skip empty runs without forming coordinate triples.
 pub fold_mtx_chunks size initial send (m:compressed_matrix) =
     my title = "\u{25}\u{25}MatrixMarket matrix coordinate real general\n"
-    my dims = "%{m.rows} %{m.cols} %{nnzero m}\n"
+    my count = nnzero m
+    my dims = "%{m.rows} %{m.cols} %{count}\n"
     my start = start_records size initial send (title+dims)
-    my column state j =
-        my entry buffer k =
+    my block (state,col) first stop =
+        my $j = col
+        my $lines:array str = [..((first..<stop).map: \_ -> "")]
+        for k in first..<stop:
+            for _ in $j..<m.cols:
+                if k < m.col_ptr[$j+1]: last
+                &j += 1
             my x = real_text m.values[k]
-            add_record size send buffer "%{m.row_index[k]+1} %{j+1} %{x}\n"
-        (m.col_ptr[j]..<m.col_ptr[j+1]).fold state entry
-    finish_records send: (0..<m.cols).fold start column
+            &lines[k-first] = "%{m.row_index[k]+1} %{$j+1} %{x}\n"
+        (send state (builtin::str_join $lines ""),$j)
+    my (result,_) = fold_spans size count (start,0) block
+    result
 
 pub matrix_market(m: compressed_matrix) =
     my chunks = fold_mtx_chunks 512 [] (\a text -> a+[text]) m
