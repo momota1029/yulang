@@ -69,3 +69,23 @@ Yulang は同値について入力順を保ち、どちらも 5 になる。
 との照合では正の整数の重みを使った。反復回数は分母が `W − 1`。
 相対重みの補正は `W − Σwᵢ²/W`、母分散は `W` とする。
 負の重みと非有限値は拒否する。
+
+## 累積値・差分・選択の核
+
+[BiocSeries](../../lean/Yulang/BiocSeries.lean) も通常の関数、添字、畳み込みで表す。
+
+- `scan_length`、`scan_at` は状態の更新ごとに値を 1 個取り出すと、
+  長さは入力と等しく、位置 `i` が先頭 `i+1` 個を畳み込んだ状態に対応することを扱う。
+  `scan_fill` はこの列を長さの等しいバッファへ順に書いた結果を示す。
+- `lag_bounds`、`lag_target` は幅 `k` で差を取れる範囲と、後ろの項の位置から新しい位置への写像。
+  `outside`、`combine`、`columns` は元の列の非ゼロ位置とそれをずらした位置から
+  差を作る式と行・列の向きの対応を扱う。`difference_order`、`second_difference` は
+  差分を繰り返したときの合成と 2 階差分の式を扱う。
+- `rescale_square` と `carried_product` は倍率を分けたときの平方と積。
+  `select_groups` は指定順に選んでからの集計、`table_zeros` は同じ値を補うときの個数。
+  後者は反復列を末尾に連結した場合についての等式。
+
+`lake build --wfail Yulang.BiocSeries` と `lake env lean --trust=0` で
+[監査対象](../../lean/Audit.lean)の 14 件を確認した。依存公理の和集合は
+`propext`、`Classical.choice`、`Quot.sound`。有限精度の誤差、圧縮列の併合ループ、
+Rust と Yulang の実行に関する主張は含めない。
