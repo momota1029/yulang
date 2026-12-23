@@ -66,6 +66,33 @@ Yulang 内の位置はすべて **0 始まり**。`compressed_matrix` は列ご�
 行数が極端に大きいときは、必要な行を先に絞る。行列積では出力 1 列分の積を集めてから
 重複をまとめるので、入力が疎でも出力や途中の項が多くなる場合がある。
 
+## 非ゼロ要素がある行と列だけを取り出す
+
+`std::bioc::compact` の `SparseAxes` は、元の位置を昇順で返す。
+`nonempty_rows m`、`nonempty_cols m` は片方だけ、`compact_sparse m` は両方の位置と切り出した疎行列を返す。
+同じ座標に加えた値が相殺したときは、その座標を数えない。
+
+```yulang
+use std::bioc::sparse::*
+use std::bioc::compact::*
+
+my m = sparse_matrix 6 4 [4,1,0,0] [0,3,2,2] [3.0,2.0,-1.0,1.0]
+my a = m.compact_sparse
+say a.rows
+say a.cols
+say a.data.realize
+```
+
+```text
+[1, 4]
+[0, 3]
+[[0.0, 2.0], [3.0, 0.0]]
+```
+
+`a.data` の位置 `(i,j)` は元の `(a.rows[i],a.cols[j])` に当たる。全要素がゼロなら 0 行 0 列になる。
+空行も 1 観測に数えるときは、[分解](decomposition.md)に元の `m` をそのまま渡す。
+`a.data` から中心を求めると観測数が変わり、別の結果になる。
+
 ## ゼロを含めて集計する
 
 [sparseMatrixStats](https://bioconductor.org/packages/release/bioc/html/sparseMatrixStats.html)

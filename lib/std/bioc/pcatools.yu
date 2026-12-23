@@ -3,7 +3,8 @@
 use std::bioc::{*, positions, locate_ids, check_index, paired_map, axis_ids, id_table, annotation_ids, unique_ids}
 use std::bioc::delayed::*
 use std::bioc::singular::{*, small_axis, array_rows, project_rows, checked_rank}
-use std::bioc::scaled::{*, rms, prepare_series}
+use std::bioc::scaled::{*, rms, prepare_series, sparse_rms}
+use std::bioc::sparse::*
 use std::stats::*
 use std::stats::frame::*
 use std::stats::table::{*, indexed_names}
@@ -62,7 +63,7 @@ pub pca_source({center=true, scale=false, rank=nil, remove_var=nil, transposed=f
     my row_names = axis_ids m.rows
     my col_names = axis_ids m.cols
     my axes = (id_table row_names,id_table col_names,row_names,col_names)
-    fit_source center scale rank remove_var block_size count axes m
+    fit_source center scale rank remove_var block_size count axes m source.compressed_source transposed
 
 pub annotated_pca({center=true, scale=false, rank=nil, remove_var=nil, block_size=64},
                    feature_data, metadata, source) =
@@ -72,7 +73,8 @@ pub annotated_pca({center=true, scale=false, rank=nil, remove_var=nil, block_siz
     my cols = annotation_ids metadata
     if not (builtin::length rows == m.rows): builtin::abort "bioc: wrong feature count"
     if not (builtin::length cols == m.cols): builtin::abort "bioc: wrong sample count"
-    fit_source center scale rank remove_var block_size count (feature_data,metadata,rows,cols) m
+    my axes = (feature_data,metadata,rows,cols)
+    fit_source center scale rank remove_var block_size count axes m source.compressed_source false
 
 my check_source limit fraction size (m: delayed_matrix) =
     if m.rows < 1: builtin::abort "bioc: no features"
@@ -83,15 +85,35 @@ my check_source limit fraction size (m: delayed_matrix) =
     my k = checked_rank limit size m.cols count
     count
 
-my fit_source centered scaled limit fraction size count axes (m: delayed_matrix) =
+my fit_source centered scaled limit fraction size count axes m stored transposed =
+    case stored:
+        nil ->
+            my (kept,data) = select_source centered fraction count m
+            finish_source axes kept: run_pca(center=centered,scale=scaled,rank=limit,block_size=size,data)
+        just a ->
+            my (kept,data) = select_sparse centered fraction count transposed a
+            finish_source axes kept: run_pca(center=centered,scale=scaled,rank=limit,block_size=size,data)
+
+// Both selections return observations by variables. The sparse path
+// copies only the selected CSC slices and retains the original IDs.
+our select_source centered fraction count (m: delayed_matrix) =
+    case fraction:
+        nil -> (positions count,delayed_transpose m)
+        just _ ->
+            my kept = by_spread count: summarize_source_rows (spread centered) m
+            (kept,delayed_transpose: delayed_subset kept (positions m.cols) m)
+
+our select_sparse centered fraction count transposed (source: compressed_matrix) =
+    my m = if transposed: source else: sparse_transpose source
+    case fraction:
+        nil -> (positions count,m)
+        just _ ->
+            my widths = if centered: sparse_col_sds m else: sparse_rms m
+            my kept = by_spread count widths
+            (kept,sparse_take_cols kept m)
+
+our finish_source axes kept (fit: pca_decomposition) =
     my (feature_data,metadata,row_names,col_names) = axes
-    my kept = case fraction:
-        nil -> positions count
-        just _ -> by_spread count: summarize_source_rows (spread centered) m
-    my data = case fraction:
-        nil -> m
-        just _ -> delayed_subset kept (positions m.cols) m
-    my fit = run_pca(center=centered,scale=scaled,rank=limit,block_size=size,delayed_transpose data)
     my names = (positions: builtin::length fit.sdev).map: \j -> "PC%{j+1}"
     pca_result {rotated:fit.x, loadings:fit.rotation, variance:fit.variance, sdev:fit.sdev,
         kept:kept, xvars:gather kept row_names, yvars:col_names, components:names,

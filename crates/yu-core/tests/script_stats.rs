@@ -16,6 +16,8 @@ mod bayes;
 mod bayes_lm;
 #[path = "script_stats/bioc.rs"]
 mod bioc;
+#[path = "script_stats/bioc_compact.rs"]
+mod bioc_compact;
 #[path = "script_stats/bioc_singular.rs"]
 mod bioc_singular;
 #[path = "script_stats/bioc_sources.rs"]

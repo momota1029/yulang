@@ -3,7 +3,8 @@
 // triangular state. A second sweep recovers the requested vectors.
 use std::bioc::{*, positions, paired_map}
 use std::bioc::delayed::{*, source_peak}
-use std::bioc::scaled::{*, fit_columns}
+use std::bioc::scaled::{*, fit_columns, fit_sparse}
+use std::bioc::compact::{*, compact_source}
 use std::stats::*
 use std::stats::numeric::*
 use std::stats::multivariate::{*, matrix_dimensions, jacobi_columns, jacobi_spectrum}
@@ -27,31 +28,48 @@ impl MatrixDecompositions 'm
 pub run_svd({center=false, scale=false, rank=nil, block_size=64}, source) =
     my m = as_delayed source
     my k = checked_rank rank block_size m.rows m.cols
-    with_scale center scale m: \z peak ->
-        if peak == 0.0:
-            my ids = positions k
-            svd_result {u:unit_axes m.rows ids,v:unit_axes m.cols ids,d:zero_values ids}
-        else:
-            my f = factors block_size k peak z
-            my d = f.lengths.map: \s -> peak*s
-            check_values d
-            svd_result {u:array_rows f.left,v:array_rows f.right,d:[..d]}
+    case source.compressed_source:
+        nil -> with_scale center scale m: \z peak ->
+            if peak == 0.0: zero_svd m.rows m.cols k
+            else: finish_svd peak: factors block_size k peak z
+        just a ->
+            my params = fit_sparse center scale a
+            if params.peak == 0.0: zero_svd m.rows m.cols k
+            else: finish_svd params.peak: sparse_factors block_size k center a params
+
+our zero_svd n p k =
+    my ids = positions k
+    svd_result {u:unit_axes n ids,v:unit_axes p ids,d:zero_values ids}
+
+our finish_svd peak f =
+    my d = f.lengths.map: \s -> peak*s
+    check_values d
+    svd_result {u:array_rows f.left,v:array_rows f.right,d:[..d]}
 
 // Skip the identity block, both sets of vectors and the final pass
 // over the input when only singular values are wanted.
 pub singular_values({center=false, scale=false, rank=nil, block_size=64}, source) =
     my m = as_delayed source
     my k = checked_rank rank block_size m.rows m.cols
-    my ids = positions k
-    with_scale center scale m: \z peak ->
-        if peak == 0.0: zero_values ids
-        else:
-            my a = normalized peak z
-            my triangular = reduce_qr block_size a
-            my spectrum = jacobi_spectrum: transpose triangular
-            my d = ids.map: \j -> peak*(spectrum.scale*spectrum.lengths[spectrum.indices[j]])
-            check_values d
-            [..d]
+    case source.compressed_source:
+        nil -> with_scale center scale m: \z peak ->
+            if peak == 0.0: zero_values: positions k
+            else: spectrum block_size k peak: normalized peak z
+        just a ->
+            my params = fit_sparse center scale a
+            if params.peak == 0.0: zero_values: positions k
+            else:
+                my work = compact_source center a params
+                spectrum block_size k params.peak: tall work.data
+
+my spectrum size k peak (m: delayed_matrix) =
+    my triangular = reduce_qr size m
+    my result = jacobi_spectrum: transpose triangular
+    my d = (0..<k).map: \j ->
+        if j < m.cols: peak*(result.scale*result.lengths[result.indices[j]])
+        else: 0.0
+    check_values d
+    [..d]
 
 my zero_values ids = [..(ids.map: \_ -> 0.0)]
 
@@ -70,12 +88,20 @@ pub run_pca({center=true, scale=false, rank=nil, block_size=64}, source) =
     my m = as_delayed source
     if m.rows < 2: builtin::abort "bioc: PCA requires at least two samples"
     my k = checked_rank rank block_size m.rows m.cols
-    my params = fit_columns center scale m
+    case source.compressed_source:
+        nil ->
+            my params = fit_columns center scale m
+            if params.peak == 0.0: builtin::abort "bioc: no variation for PCA"
+            my z = apply_columns params.transform m
+            finish_pca m.rows params: factors block_size k params.peak z
+        just a ->
+            my params = fit_sparse center scale a
+            if params.peak == 0.0: builtin::abort "bioc: no variation for PCA"
+            finish_pca m.rows params: sparse_factors block_size k center a params
+
+our finish_pca n params f =
     my peak = params.peak
-    if peak == 0.0: builtin::abort "bioc: no variation for PCA"
-    my z = apply_columns params.transform m
-    my f = factors block_size k peak z
-    my divisor = root(1.0*(m.rows-1))
+    my divisor = root(1.0*(n-1))
     my sdev = f.lengths.map: \s -> peak*(s/divisor)
     check_values sdev
     my scores = paired_map (\col s -> col.map: \x -> peak*(s*x)) f.left f.lengths
@@ -143,6 +169,36 @@ my factors size k peak (input: delayed_matrix) =
     my orient col s = col.map: \x -> x*s
     {left:paired_map orient left signs,right:paired_map orient right signs,
      lengths:lengths,percent:percent}
+
+// The compact input is already divided by the common peak. Only
+// requested vector outputs need space along the original large axis.
+my sparse_factors size k centered m params =
+    my work = compact_source centered m params
+    my data = work.data
+    my q = if data.rows < data.cols: data.rows else: data.cols
+    my keep = if q < k: q else: k
+    my f = factors size keep 1.0 data
+    my pad = (keep..<k).map: \_ -> 0.0
+    my left = expand_axes m.rows work.rows work.weight k f.left
+    my right = expand_axes m.cols work.cols 0.0 k f.right
+    {left:left,right:right,lengths:f.lengths+pad,percent:f.percent+pad}
+
+// The empty rows shared one coordinate. Distribute it uniformly;
+// empty columns have zero loading on every retained direction.
+// Complete the basis only if the requested rank exceeds the compact size.
+my expand_axes(n: int, ids: array int, weight: float, k: int, axes: list (list float)) =
+    my count = builtin::length ids
+    my expand axis =
+        my fill = if weight > 0.0: axis[count]/weight else: 0.0
+        my $out:array float = [..(0..<n).map: \_ -> fill]
+        for i in 0..<count: &out[ids[i]] = axis[i]
+        $out
+    my expanded = if n == count: axes else: axes.map expand
+    my used = builtin::length axes
+    if k == used: expanded
+    else:
+        my rows = positions n
+        (used..<k).fold expanded: \basis _ -> basis+[complement rows basis]
 
 my direction(xs: list float) =
     my pivot a x = if magnitude x > magnitude a: x else: a

@@ -90,6 +90,39 @@ theorem gram_append (i j : Nat) (a b : List (Nat → K)) :
   | nil => simp [gram]; grind
   | cons r rs ih => simp only [List.cons_append, gram, ih]; grind
 
+-- Once centered, each originally empty row has the same value, which
+-- need not be zero. Replacing all these rows by one weighted row
+-- preserves each entry of the cross product, including off-diagonals.
+theorem gram_permutation (i j : Nat) {a b : List (Nat → K)} (h : a.Perm b) :
+    gram i j a = gram i j b := by
+  induction h with
+  | nil => rfl
+  | cons x _ ih => simp only [gram, ih]
+  | swap u v es => simp only [gram]; grind
+  | trans _ _ ab bc => exact ab.trans bc
+
+attribute [local instance] Lean.Grind.Semiring.natCast
+
+theorem gram_repeat (i j n : Nat) (row : Nat → K) :
+    gram i j (List.replicate n row) = (n : K) * row i * row j := by
+  induction n with
+  | zero => simp only [List.replicate_zero, gram]; grind
+  | succ n ih => rw [List.replicate_succ, gram, ih, Lean.Grind.Semiring.natCast_succ]; grind
+
+theorem gram_collapse (i j n : Nat) (row : Nat → K) (w : K)
+    (whole kept : List (Nat → K)) (split : whole.Perm (kept ++ List.replicate n row))
+    (weight : w * w = (n : K)) :
+    gram i j whole = gram i j (kept ++ [fun k => w * row k]) := by
+  rw [gram_permutation i j split, gram_append, gram_repeat, gram_append]
+  simp only [gram]
+  grind
+
+-- A repeated coordinate is recovered by dividing its one compact
+-- coefficient by w. This is the inner-product part of that expansion.
+theorem expand_repeat (n : Nat) (a b u v w : K)
+    (weight : w*w = (n : K)) (left : w*u = a) (right : w*v = b) :
+    (n : K)*u*v = a*b := by grind
+
 inductive Reduce : List (Nat → K) → List (Nat → K) → Prop where
   | keep (rows) : Reduce rows rows
   | swap (a b rows) : Reduce (a :: b :: rows) (b :: a :: rows)
