@@ -50,6 +50,24 @@ def transpose(rows):
     return [list(row) for row in zip(*rows, strict=True)]
 
 
+def h5_input(path, rows, cols, values, *, r_order):
+    """External PCA input. Import optional packages only for --hdf5."""
+    import h5py
+    import numpy as np
+
+    x = np.asarray(values, dtype="f8")
+    if x.shape != (len(rows), len(cols)):
+        raise ValueError(f"unexpected feature input {x.shape}")
+    with h5py.File(path, "w") as handle:
+        data = handle.create_dataset("matrix", data=x.T if r_order else x, compression="gzip")
+        # HDF5Array reverses the stored data axes and keeps dimension
+        # scales in logical order, even on rectangular inputs.
+        for axis, names in enumerate((rows, cols)):
+            ids = handle.create_dataset(f"names/{axis}", data=names, dtype=h5py.string_dtype("utf-8"))
+            ids.make_scale("dimnames" if r_order else ("row_ids", "col_ids")[axis])
+            data.dims[axis].attach_scale(ids)
+
+
 def contributions(left, right, group):
     return [[math.fsum(u[i]*v[i] for i in group) for v in right] for u in left]
 
@@ -102,6 +120,14 @@ say: {literal(targets)}.map count
 def check_feature_files(args, cases):
     # Use real files only for the native comparisons. The browser
     # replay directory intentionally contains host-independent programs.
+    report = """say fit.kept
+say fit.sdev
+say fit.variance
+say fit.rotated
+say fit.loadings
+say projected.rotated
+say: fit.reconstruct.assay_at 0
+"""
     with tempfile.TemporaryDirectory(prefix="yu-feature-pca-") as name:
         root = Path(name)
         for i, case in enumerate(cases):
@@ -132,17 +158,31 @@ my path s = std::text::path::of_bytes: std::text::str::to_bytes s
 my m = csv_matrix(path "input.csv")
 my fit = pca_feature_file({', '.join(options)},m)
 my projected = fit.project_feature_file: tsv_matrix(path "new.tsv")
-say fit.kept
-say fit.sdev
-say fit.variance
-say fit.rotated
-say fit.loadings
-say projected.rotated
-say: fit.reconstruct.assay_at 0
-"""
+""" + report
             tag = f"feature_file_{i:02}"
             raw = run(args, tag, src, cwd=root)
             compare_fit(tag, data, case, raw)
+            if args.hdf5:
+                # Exercise both logical orientations. A missing extra
+                # feature must not be fetched during model projection.
+                order = list(reversed(case["kept"]))
+                h5_input(root / "fit.h5", keys, samples, data, r_order=True)
+                h5_input(root / "new.h5", ["extra"] + [keys[j] for j in order], samples,
+                         [[math.nan] * len(samples)] + [data[j] for j in order], r_order=False)
+                source = f"""use std::bioc::*
+use std::bioc::hdf5::*
+use std::bioc::pcatools::*
+use std::bioc::pcatools_hdf5::*
+my path s = std::text::path::of_bytes: std::text::str::to_bytes s
+my train = open_h5(hdf5array=true,path "fit.h5")
+my future = open_h5(path "new.h5")
+my fit = pca_h5({', '.join(options)},train)
+train.close_h5
+my projected = fit.project_h5 future
+future.close_h5
+""" + report
+                label = f"hdf5_{i:02}"
+                compare_fit(label, data, case, run(args, label, source, cwd=root))
 
 
 def compare_fit(tag, data, case, raw):
@@ -416,6 +456,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", help="path to the yulang binary")
     parser.add_argument("--rscript", default="Rscript")
+    parser.add_argument("--hdf5", action="store_true", help="also check native HDF5 fits with h5py and NumPy")
     parser.add_argument("--write-yu", type=Path, help="keep generated programs for Wasm replay")
     args = parser.parse_args()
     refs = json.loads(subprocess.check_output([args.rscript, "--vanilla", HERE / "reference.R"]))
@@ -427,6 +468,8 @@ def main():
     print(f"{len(signs)} blockwise sparse PCA fits matched the same PCAtools references")
     check_feature_files(args, refs["cases"])
     print(f"{len(signs)} native feature files matched PCAtools and projected reordered rows")
+    if args.hdf5:
+        print(f"{len(signs)} HDF5 fits matched PCAtools and projected reordered rows")
     check_accessors(args, refs, signs[0])
     print("Reordered and single-component names, percentages and loadings matched")
     check_selection(args, refs, signs[0])

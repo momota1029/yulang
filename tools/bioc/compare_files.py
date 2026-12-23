@@ -11,6 +11,7 @@ import tempfile
 
 import numpy as np
 
+from compare import h5_input
 from compare_randomized import Case as RandomCase, cases as randomized_cases, reference
 
 
@@ -119,13 +120,13 @@ def transform(case, new):
     return x, y
 
 
-def compare(cli, directory, case, *, features=False):
+def compare(cli, directory, case, *, features=False, hdf5=False):
     # Hold out an additional midpoint. Reverse the order of its inputs
     # on disk, by column name in one layout and by row ID in the other.
     new = case.x[[1, 0, -1]].copy()
     new[-1] = case.x[0] / 2 + case.x[-1] / 2
     if features:
-        sd, pct, v, scores, replay, test = feature_fit(cli, directory, case, new)
+        sd, pct, v, scores, replay, test = feature_fit(cli, directory, case, new, hdf5=hdf5)
     else:
         write_inputs(directory, case.x, new)
         result = subprocess.run([cli, "run"], cwd=directory, input=program(case),
@@ -156,10 +157,15 @@ def compare(cli, directory, case, *, features=False):
     same("prediction", test, y @ v)
 
 
-def feature_fit(cli, directory, c, unseen):
+def feature_fit(cli, directory, c, unseen, *, hdf5=False):
     x = c.x
     p = x.shape[1]
     for name, values, order in [("fit", x, range(p)), ("holdout", unseen, reversed(range(p)))]:
+        if hdf5:
+            selected = list(order)
+            h5_input(directory / f"{name}.h5", [f"v{j}" for j in selected],
+                     [str(i) for i in range(len(values))], values[:, selected].T, r_order=name == "holdout")
+            continue
         with (directory / f"{name}.csv").open("w", encoding="utf-8", newline="") as f:
             table = csv.writer(f)
             table.writerow(["id", *range(len(values))])
@@ -167,25 +173,38 @@ def feature_fit(cli, directory, c, unseen):
                 table.writerow([f"v{j}", *values[:, j]])
     options = f"center={str(c.center).lower()},scale={str(c.scale).lower()}"
     if isinstance(c, RandomCase):
-        fit = (f"random_feature_pca({options},oversample={c.extra},iterations={c.iterations},"
+        method = "random_h5_pca" if hdf5 else "random_feature_pca"
+        fit = (f"{method}({options},oversample={c.extra},iterations={c.iterations},"
                f"seed={c.seed},{c.k},input)")
     else:
         rank = f"just {c.rank}" if c.rank else "nil"
-        fit = f"pca_feature_file({options},block_size={c.block},rank={rank},input)"
-    program = f"""use std::bioc::files::*
+        method = "pca_h5" if hdf5 else "pca_feature_file"
+        fit = f"{method}({options},block_size={c.block},rank={rank},input)"
+    if hdf5:
+        imports = "use std::bioc::hdf5::*\nuse std::bioc::pcatools_hdf5::*"
+        train = 'open_h5(path "fit.h5")'
+        future = 'open_h5(hdf5array=true,path "holdout.h5")'
+        project = "project_h5"
+    else:
+        imports = "use std::bioc::files::*\nuse std::bioc::pcatools_file::*"
+        train = 'csv_matrix(path "fit.csv")'
+        future = 'csv_matrix(path "holdout.csv")'
+        project = "project_feature_file"
+    program = f"""{imports}
 use std::bioc::pcatools::*
-use std::bioc::pcatools_file::*
 my path name = std::text::path::of_bytes: std::text::str::to_bytes name
-my input = csv_matrix(path "fit.csv")
-my new = csv_matrix(path "holdout.csv")
+my input = {train}
+my new = {future}
 my fit = {fit}
 say fit.sdev
 say fit.variance
 say fit.loadings
 say fit.rotated
-say: (fit.project_feature_file input).rotated
-say: (fit.project_feature_file new).rotated
+say: (fit.{project} input).rotated
+say: (fit.{project} new).rotated
 """
+    if hdf5:
+        program += "input.close_h5\nnew.close_h5\n"
     result = subprocess.run([cli, "run"], cwd=directory, input=program, text=True,
                             capture_output=True, timeout=180)
     if result.returncode:
@@ -193,12 +212,12 @@ say: (fit.project_feature_file new).rotated
     return [np.asarray(json.loads(line), dtype=float) for line in result.stdout.splitlines()]
 
 
-def compare_partial_features(cli, directory, c):
+def compare_partial_features(cli, directory, c, *, hdf5=False):
     # Use dense reference draws even where values are zero.
     x = c.x
     n, p = x.shape
     unseen = np.arange(3*p, dtype=float).reshape(3, p) / 7 - 1
-    sd, pct, v, scores, train, pred = feature_fit(cli, directory, c, unseen)
+    sd, pct, v, scores, train, pred = feature_fit(cli, directory, c, unseen, hdf5=hdf5)
     shift = x.mean(axis=0) if c.center else np.zeros(p)
     unit = np.linalg.norm(x - shift, axis=0) / np.sqrt(n - 1) if c.scale else np.ones(p)
     z = (x - shift) / unit
@@ -307,6 +326,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
     parser.add_argument("--shapes", action="store_true", help="also vary dimensions, rank, units and block size")
+    parser.add_argument("--hdf5", action="store_true", help="also check HDF5 feature matrices (requires h5py)")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="yu-bioc-files-") as name:
         inputs = [*cases(), *shape_cases()] if args.shapes else cases()
@@ -314,6 +334,9 @@ def main():
             for features in (False, True):
                 compare(args.cli.resolve(), Path(name), case, features=features)
                 print("features" if features else "samples", case.name, "passed")
+            if args.hdf5:
+                compare(args.cli.resolve(), Path(name), case, features=True, hdf5=True)
+                print("hdf5", case.name, "passed")
         compare_spilled_features(args.cli.resolve(), Path(name))
         print("spilled_features passed")
         compare_spilled_samples(args.cli.resolve(), Path(name))
@@ -321,6 +344,9 @@ def main():
         for case in randomized_cases():
             compare_partial_features(args.cli.resolve(), Path(name), case)
             print("sampled_" + case.name, "passed")
+            if args.hdf5:
+                compare_partial_features(args.cli.resolve(), Path(name), case, hdf5=True)
+                print("hdf5_sampled_" + case.name, "passed")
 
 
 if __name__ == "__main__":
