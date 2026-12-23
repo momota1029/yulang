@@ -17,6 +17,13 @@ struct State {
 }
 
 impl Cache {
+    pub(super) fn verified(&self, id: u32) -> Option<(&Guarded, &[Word; real::SLOTS])> {
+        Some((
+            self.entries.get(id as usize)?.recent.as_deref()?,
+            self.values.as_deref()?,
+        ))
+    }
+
     pub(super) fn observe<const TRACE: bool>(&mut self, p: &Program, id: u32, up: &[V]) {
         // A short traversal in a large imported module needs counters
         // only. Allocate plan slots on the first successful lowering.

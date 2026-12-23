@@ -10,6 +10,7 @@ mod batch;
 mod calls;
 mod direct;
 mod evidence;
+mod lanes;
 mod numbers;
 mod numeric;
 mod products;
@@ -91,6 +92,7 @@ struct Machine<'a, const TRACE: bool> {
     spare: Option<Rc<Packet>>,
     words: Vec<direct::Word>,
     numeric_stack: numeric::Stack,
+    lanes: Option<Box<lanes::Engine>>,
     base: usize,
     calls: Vec<Return>,
     used: usize,
@@ -128,6 +130,7 @@ pub(super) fn execute<'a, const TRACE: bool>(
         spare: None,
         words: Vec::new(),
         numeric_stack: numeric::Stack::default(),
+        lanes: None,
         base: 0,
         calls: Vec::new(),
         used: 1,

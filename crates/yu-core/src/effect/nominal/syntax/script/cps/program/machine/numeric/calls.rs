@@ -37,6 +37,15 @@ pub(super) struct Frame {
 }
 
 impl Stack {
+    // The traversal has not been interrupted since this successful
+    // step. Only the input slots of the verified environment are read.
+    pub(in super::super) fn verified(
+        &self,
+        id: u32,
+    ) -> Option<(&real::Guarded, &[Word; real::SLOTS])> {
+        self.specialized.then(|| self.cache.verified(id))?
+    }
+
     pub(super) fn begin(&mut self) {
         self.frames.clear();
         self.captures.clear();

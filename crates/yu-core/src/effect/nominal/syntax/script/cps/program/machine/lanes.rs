@@ -1,0 +1,203 @@
+//! Repeated numeric calls over a rectangular iteration space. This
+//! path has no access to the VM or to a continuation while it runs.
+use super::*;
+use batch::Source;
+use direct::Word;
+use std::borrow::Cow;
+
+mod lower;
+mod portable;
+
+type Slot = u8;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Int,
+    Real,
+    Bit,
+}
+
+impl Kind {
+    fn of(value: Word) -> Option<Self> {
+        match value {
+            Word::Int(_) => Some(Self::Int),
+            Word::Float(_) => Some(Self::Real),
+            Word::Bit(_) => Some(Self::Bit),
+            _ => None,
+        }
+    }
+
+    fn unpack(self, x: i64) -> Word {
+        match self {
+            Self::Int => Word::Int(x),
+            Self::Real => Word::Float(x as u64),
+            Self::Bit => Word::Bit(x != 0),
+        }
+    }
+
+    fn pack(self, v: Word) -> Option<i64> {
+        match (self, v) {
+            (Self::Int, Word::Int(x)) => Some(x),
+            (Self::Real, Word::Float(x)) => Some(x as i64),
+            (Self::Bit, Word::Bit(x)) => Some(i64::from(x)),
+            _ => None,
+        }
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct Kernel {
+    nodes: Vec<Node>,
+    output: Slot,
+    seed: Option<Kind>,
+    counts: (usize, usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Node {
+    op: Expr,
+    kind: Kind,
+    state: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Expr {
+    Seed,
+    Item,
+    Row,
+    Capture(u8),
+    Fixed(i64),
+    Binary(Arithmetic, Slot, Slot),
+    Float(Slot),
+    Not(Slot),
+    Choose(Slot, Slot, Slot),
+    Check(Slot, bool),
+}
+
+enum Axis<'a> {
+    Range(i64),
+    Values(Cow<'a, [i64]>),
+}
+
+struct Grid<'a> {
+    rows: Axis<'a>,
+    cols: Axis<'a>,
+    height: usize,
+    width: usize,
+}
+
+impl<'a> Axis<'a> {
+    fn prepare(source: &Source<'a>, start: usize, len: usize) -> Option<(Self, Kind)> {
+        match source {
+            Source::Range(first) => {
+                let lo = first.checked_add(i64::try_from(start).ok()?)?;
+                lo.checked_add(i64::try_from(len.checked_sub(1)?).ok()?)?;
+                Some((Self::Range(lo), Kind::Int))
+            }
+            Source::Words(xs) => Some((
+                Self::Values(Cow::Borrowed(xs.get(start..start + len)?)),
+                Kind::Int,
+            )),
+            Source::Flat(..) => {
+                let kind = Kind::of(source.word(start)?)?;
+                let mut values = Vec::new();
+                values.try_reserve_exact(len).ok()?;
+                for i in start..start + len {
+                    values.push(kind.pack(source.word(i)?)?);
+                }
+                Some((Self::Values(Cow::Owned(values)), kind))
+            }
+        }
+    }
+}
+
+impl Kernel {
+    fn result(&self) -> Kind {
+        self.nodes[self.output as usize].kind
+    }
+
+    fn arguments(&self, words: &[Word; real::SLOTS]) -> Option<[i64; real::SLOTS]> {
+        let mut env = [0; real::SLOTS];
+        for node in &self.nodes {
+            if let Expr::Capture(i) = node.op {
+                env[i as usize] = node.kind.pack(words[i as usize])?;
+            }
+        }
+        Some(env)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Engine {
+    portable: portable::Workspace,
+}
+
+pub(super) struct Completed {
+    pub result: V,
+    pub calls: usize,
+    pub tails: usize,
+}
+
+impl Engine {
+    pub(super) fn traverse(
+        &mut self,
+        plan: &real::Guarded,
+        words: &[Word; real::SLOTS],
+        source: &Source,
+        done: usize,
+        remaining: usize,
+        seed: Option<Word>,
+        prefix: Option<&std::collections::VecDeque<V>>,
+    ) -> Option<Completed> {
+        let (cols, item) = Axis::prepare(source, done, remaining)?;
+        let grid = Grid {
+            rows: Axis::Range(0),
+            cols,
+            height: 1,
+            width: remaining,
+        };
+        let init = match seed {
+            Some(v) => Some(Kind::of(v)?),
+            None => None,
+        };
+        let code = Kernel::lower(plan, words, init, item, None)?;
+        let mut output = Vec::new();
+        if let Some(xs) = prefix {
+            if xs.len() != done {
+                return None;
+            }
+            let kind = code.result();
+            output
+                .try_reserve_exact(done.checked_add(remaining)?)
+                .ok()?;
+            for x in xs {
+                output.push(kind.pack(Word::number(x)?)?);
+            }
+        }
+        let env = code.arguments(words)?;
+        let start = if let Some(k) = init {
+            k.pack(seed?)?
+        } else {
+            0
+        };
+        let acc = self.portable.run(&code, &grid, &env, start, &mut output)?;
+        let result = if init.is_some() {
+            code.result().unpack(acc).expand()
+        } else {
+            use value::Sequence;
+            match code.result() {
+                Kind::Int => V::List(0, Rc::new(Sequence::Words(output))),
+                Kind::Real => V::list(
+                    output.into_iter().map(|x| V::Float(x as u64)).collect(),
+                    value::Elements::Numbers(Base::Float),
+                ),
+                Kind::Bit => return None,
+            }
+        };
+        Some(Completed {
+            result,
+            calls: code.counts.0 * remaining,
+            tails: code.counts.1 * remaining,
+        })
+    }
+}
