@@ -546,3 +546,31 @@ fn selection_validates_dimensions_counts_and_records_even_outside_the_requested_
         },
     );
 }
+
+#[test]
+fn csv_blocks_keep_all_records_in_order_when_the_block_exceeds_the_row_count() {
+    let src = r#"my input = csv_matrix(columns=just [1],path 0)
+my part state i rows =
+    my add acc j =
+        if not (rows[j][0] == 1.0*(i+j)): builtin::abort "changed order"
+        acc+1
+    my k = (0..<builtin::length rows).fold 0 add
+    state+[(i,k)]
+my many = input.fold_file_blocks 17 [] part
+my single = input.fold_file_blocks 1000000000000000000000 [] part
+say many.state
+say single.state
+my key z i id row = if i == 0: id else: z
+my found = input.fold_feature_rows 0 "" key
+say: found.state == "先頭"+("\r\n港".repeat 67)+"末尾""#;
+    with_file(format!("{FILES}{src}"), |image| {
+        let mut text = format!("id,x\n\"先頭{}末尾\",0", "\r\n港".repeat(67));
+        for row in 1..59 {
+            text.push_str(&format!("\r\nr{row},{row}"));
+        }
+        assert_eq!(
+            run_files(image, &[text.as_bytes()]).unwrap(),
+            "[(0, 17), (17, 17), (34, 17), (51, 8)]\n[(0, 59)]\ntrue\n"
+        );
+    });
+}

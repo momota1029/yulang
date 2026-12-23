@@ -4,7 +4,7 @@ use std::bioc::{*, check_index}
 use std::bioc::sparse::{*, lower_bound, selection_index}
 use std::bioc::exchange::{*, start_records, fold_spans, real_text, write_block}
 use std::stats::numeric::*
-use std::stats::table::{*, parse_number}
+use std::stats::table::{*, parse_number, push_run, join_runs}
 
 my fields(line: str) =
     my pieces = ((line.trim.split "\t").join " ").split " "
@@ -108,18 +108,10 @@ pub fold_mtx (path: std::text::path::path) initial step =
 
 // A declared record count is untrusted. Store only decoded entries,
 // merging equal-sized runs as in BiocExchange.collected_order.
-my collect (runs:list (list sparse_entry)) (e:sparse_entry) =
-    my $chunk:list sparse_entry = [e]
-    my $start = 0
-    for older in runs:
-        if not (builtin::length older == builtin::length $chunk): last
-        &chunk = older+$chunk
-        &start += 1
-    my keep = ($start..<builtin::length runs).map: \i -> runs[i]
-    [$chunk,..keep]
+my collect (runs:list (list sparse_entry)) (e:sparse_entry) = push_run runs e
 
 my build result =
-    my entries = result.state.fold []: \recent older -> older+recent
+    my entries:list sparse_entry = join_runs result.state
     from_sparse_entries result.rows result.cols entries
 
 pub parse_matrix_market(text: str) =
