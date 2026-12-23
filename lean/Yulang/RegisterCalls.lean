@@ -592,6 +592,46 @@ theorem checked_prefix (attempt : γ → α → Option γ) (step : β → α →
       rw [List.cons_append, List.foldlM_cons, valid _ _ _ h, pure_bind]
       exact ih next ok
 
+-- All fields see the same incoming tuple. A successful step can
+-- permute them or use any field more than once. There is no claim
+-- that writing a field in place before reading the others is valid.
+omit [DecidableEq κ] in
+theorem carry_fields (read : β → κ → γ) (step : β → α → M β)
+    (update : (κ → γ) → α → Option (κ → γ))
+    (valid : ∀ state x fields, update (read state) x = some fields →
+      ∃ next, step state x = pure next ∧ ∀ i, read next i = fields i)
+    (xs : List α) (init : β) (last : κ → γ)
+    (ok : xs.foldlM update (read init) = some last) :
+    ∃ out, xs.foldlM step init = pure out ∧ read out = last := by
+  induction xs generalizing init with
+  | nil =>
+    change some (read init) = some last at ok
+    exact ⟨init, rfl, Option.some.inj ok⟩
+  | cons x xs ih =>
+    rw [List.foldlM_cons] at ok
+    cases h : update (read init) x with
+    | none => simp [h] at ok
+    | some fields =>
+      simp only [h, Option.bind_eq_bind, Option.bind_some] at ok
+      obtain ⟨next, done, same⟩ := valid init x fields h
+      rw [List.foldlM_cons, done, pure_bind]
+      exact ih next (by rw [funext same, ok])
+
+-- Any failed test sends the whole uncommitted loop to the original
+-- step, which retains the order and the first observable failure.
+theorem checked_all (test : α → Bool) (step : β → α → M β) (s : β)
+    (silent : ∀ x, test x = true → step s x = pure s) (xs : List α) :
+    (if xs.all test then pure s else xs.foldlM step s) = xs.foldlM step s := by
+  split
+  · rename_i ok
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      simp only [List.all_cons, Bool.and_eq_true] at ok
+      rw [List.foldlM_cons, silent x ok.1, pure_bind]
+      exact ih ok.2
+  · rfl
+
 -- Grouping by row preserves the order of cells, including the first
 -- failure. This does not require an associative reduction.
 theorem fold_rows (step : β → α → M β) (init : β) (rows : List (List α)) :
