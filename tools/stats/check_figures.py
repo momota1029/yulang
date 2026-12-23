@@ -156,7 +156,7 @@ def grouped_sites(panels):
     assert len(panels[0].findall("path[@fill='#e1efef']")) == 4
     keys = ["zone", "Quay", "Park", "Hill", "shift", "Dawn", "Noon", "Dusk"]
     palette = ["#026b70", "#535faa", "#ab507a"]
-    # The same eighteen sites must have the same encoding on all six
+    # The same eighteen measurements must have the same encoding on all six
     # off-diagonal panels, irrespective of the pair of axes displayed.
     expected = [(hue, shape) for hue in palette for shape in ("circle", "square", "triangle") for _ in range(2)]
     for i, repeats in ((1, 1), (2, 6)):

@@ -46,14 +46,19 @@ def programs():
 
     # Playground runs the same Yulang drawing code as the CLI. The host
     # PDF and HTML writers are exercised separately by check_figures.py.
-    setup, writer, _ = MARK.read_text(encoding="utf-8").partition("write_japanese(")
-    if not writer:
-        raise AssertionError("missing YuMark article")
-    figures = ["scree", "scatter", "loading", "pairs", "tiles", "outline"]
-    src = setup + "my outline = fit.biplot_encircled 1 0 1 3\n"
-    for field in ("width", "height", "contents.len"):
-        src += "say [" + ",".join(f"{name}.{field}" for name in figures) + "]\n"
-    yield "figures", src, None
+    for label, article, figures, extra in [
+        ("figures", MARK, ["scree", "scatter", "loading", "pairs", "tiles", "outline"],
+         "my outline = fit.biplot_encircled 1 0 1 3\n"),
+        ("group_figures", MARK.with_name("pcatools_groups.yu"),
+         ["scree", "scores", "pairs", "tiles"], "say keep\n"),
+    ]:
+        setup, writer, _ = article.read_text(encoding="utf-8").partition("write_japanese(")
+        if not writer:
+            raise AssertionError(f"missing YuMark article in {article}")
+        src = setup + extra
+        for field in ("width", "height", "contents.len"):
+            src += "say [" + ",".join(f"{name}.{field}" for name in figures) + "]\n"
+        yield label, src, None
 
 
 def checks():
