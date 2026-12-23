@@ -1,5 +1,6 @@
 //! Fixed-size logical tables with an explicit publication boundary.
 //! Dataset and file must drop before the temporary name (also on abort).
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::path::Path;
@@ -163,13 +164,23 @@ impl Table {
     }
 
     pub fn write(&mut self, rows: Range<usize>, cols: Range<usize>, block: Block) -> Result<()> {
+        self.write_values(rows, cols, Cow::Owned(block.values), &block.na, &block.nan)
+    }
+
+    /// A host can lend its snapshot for a synchronous write. Only
+    /// replacing a missing entry needs a mutable copy of borrowed data.
+    pub fn write_values(
+        &mut self,
+        rows: Range<usize>,
+        cols: Range<usize>,
+        values: Cow<'_, [f64]>,
+        na: &[usize],
+        nan: &[usize],
+    ) -> Result<()> {
         let n = self.count(&rows, &cols)?;
         let (_, covered) = self.staging.as_mut().context("read-only table")?;
-        ensure!(
-            block.values.len() == n,
-            "wrong number of values in rectangle"
-        );
-        let storage = block.encode()?;
+        ensure!(values.len() == n, "wrong number of values in rectangle");
+        let storage = encode(values, na, nan)?;
         if n == 0 {
             return Ok(());
         }
@@ -231,22 +242,22 @@ impl Block {
         block.values = values;
         Ok(block)
     }
+}
 
-    fn encode(self) -> Result<Vec<f64>> {
-        let mut values = self.values;
-        ensure!(
-            values.iter().all(|x| x.is_finite()),
-            "nonfinite matrix entry"
-        );
-        for (positions, replacement) in [(self.na, R_NA), (self.nan, f64::NAN)] {
-            for i in positions {
-                let x = values.get_mut(i).context("missing offset out of range")?;
-                ensure!(!x.is_nan(), "duplicate missing offset");
-                *x = replacement;
-            }
+fn encode<'a>(mut values: Cow<'a, [f64]>, na: &[usize], nan: &[usize]) -> Result<Cow<'a, [f64]>> {
+    ensure!(
+        values.iter().all(|x| x.is_finite()),
+        "nonfinite matrix entry"
+    );
+    for (positions, replacement) in [(na, R_NA), (nan, f64::NAN)] {
+        for &i in positions {
+            ensure!(i < values.len(), "missing offset out of range");
+            let x = &mut values.to_mut()[i];
+            ensure!(!x.is_nan(), "duplicate missing offset");
+            *x = replacement;
         }
-        Ok(values)
     }
+    Ok(values)
 }
 
 fn check_range(span: &Range<usize>, extent: usize) -> Result<()> {
@@ -277,6 +288,26 @@ fn spans(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn borrow_complete_writes_and_only_change_private_storage_for_missing_values() {
+        let xs = [1.25, -0.0, 3.5];
+        let complete = encode(Cow::Borrowed(&xs), &[], &[]).unwrap();
+        assert!(matches!(complete, Cow::Borrowed(_)));
+        assert_eq!(complete.as_ptr(), xs.as_ptr());
+        let masked = encode(Cow::Borrowed(&xs), &[0], &[2]).unwrap();
+        assert_eq!(xs, [1.25, -0.0, 3.5]);
+        assert_eq!(masked[0].to_bits(), R_NA.to_bits());
+        assert_eq!(masked[1].to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(Missing::real(masked[2]), Some(Missing::Nan));
+        let owned = xs.to_vec();
+        let ptr = owned.as_ptr();
+        let masked = encode(Cow::Owned(owned), &[2], &[]).unwrap();
+        assert_eq!(masked.as_ptr(), ptr);
+        assert!(encode(Cow::Borrowed(&xs), &[2], &[2]).is_err());
+        assert!(encode(Cow::Borrowed(&xs), &[], &[3]).is_err());
+        assert!(encode(Cow::Borrowed(&[f64::INFINITY]), &[0], &[]).is_err());
+    }
 
     #[test]
     fn ordered_floats_keep_the_source_buffer_and_mask_both_kinds_of_absence() {

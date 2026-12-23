@@ -3,7 +3,7 @@
 //! or abort, and dropping the last staging handle removes its file.
 use super::{BigInt, HashMap, RunError, Value, native_path};
 use crate::recursive::branch::handlers::{Hdf5Reply as Reply, Hdf5Request as Request};
-use yu_hdf5_matrix::{Block, Table};
+use yu_hdf5_matrix::Table;
 
 #[derive(Default)]
 pub(super) struct Tables {
@@ -40,14 +40,12 @@ impl Tables {
             }
             Request::Write(id, [a, b, c, d], values, na, nan) => {
                 self.lookup(id)?
-                    .write(
+                    .write_values(
                         index(a)?..index(b)?,
                         index(c)?..index(d)?,
-                        Block {
-                            values: values.to_vec(),
-                            na: indices(na)?,
-                            nan: indices(nan)?,
-                        },
+                        values.into(),
+                        &indices(na)?,
+                        &indices(nan)?,
                     )
                     .map_err(invalid)?;
                 Ok(Reply::Unit)
