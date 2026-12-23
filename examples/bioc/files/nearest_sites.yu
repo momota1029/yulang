@@ -1,0 +1,42 @@
+// Fit the imputation means and PCA on the reference table only.
+// A new site with no matching measurement keeps its ID and count.
+use std::stats::*
+use std::stats::frame::*
+use std::bioc::files::*
+use std::bioc::masked_files::*
+use std::bioc::missing::*
+use std::bioc::delayed::*
+use std::bioc::singular::*
+use std::bioc::neighbors::*
+
+my paths = case args::get():
+    [] -> ["examples/bioc/files/gaps.csv","examples/bioc/files/new_sites.tsv"]
+    [a,b] -> [a,b]
+    _ -> builtin::abort "expected reference CSV and new site TSV paths"
+my path name = std::text::path::of_bytes: std::text::str::to_bytes name
+my training = (csv_matrix(path paths[0])).read_masked_features 0
+my incoming = (tsv_matrix(path paths[1])).read_masked_features 0
+
+my positions_of xs = [..(0..<builtin::length xs)]
+my keep = select (training.matrix.row_nobs.map: \n -> n > 0) (positions_of training.row_ids)
+my readings = training.matrix.masked_subset keep (positions_of training.col_ids)
+my means = readings.col_observed_means
+my fit = run_pca(rank=just 2,readings.fill_masked_cols means)
+my index = fit.x.kd_index
+
+// Align before counting or replacing, so extra columns have no effect.
+my cols = match_keys incoming.col_ids training.col_ids
+for j in cols:
+    if j < 0: builtin::abort "missing a reference column"
+my rows = positions_of incoming.row_ids
+my query = incoming.matrix.masked_subset rows cols
+my counts:array int = [..query.row_nobs]
+my empty = select (counts.map: \n -> n == 0) rows
+my scores = fit.predict_rows (query.fill_masked_cols means)
+
+// The masked writer never calls the distance reader for an empty row.
+my values = delayed (builtin::length rows) 2: \i j ->
+    if j == 0: 1.0*counts[i]
+    else: (index.query_distance 1 [scores[i]])[0]
+my report = with_missing empty (empty.map: \i -> 1) values
+print_masked_csv(incoming.row_ids,["observed","distance"],report)

@@ -107,6 +107,20 @@ yulang_matrix_hdf5 from-text "$dir/gaps.tsv" "$dir/gaps-r.h5" --allow-missing --
 - ID の検査と無限大の拒否は変わらない。疎行列の省略された座標は数値の 0 で、
   Matrix Market との変換にはこのオプションを使わない。
 
+### 距離が求まらない地点も保存する
+
+先ほどの `gaps.csv` を基準に、[別の 4 地点](files/new_sites.tsv)を
+[主成分の平面に射影する](files.md#欠損のある地点を主成分得点で照合する)。
+距離を計算できない Hill の観測数は 0、距離は欠損のまま記録する。
+読み戻すと観測数の列と距離の列を地点 ID とともに確認できる。
+
+```sh
+"$cli" run examples/bioc/files/nearest_sites.yu -- \
+    "$dir/gaps.csv" examples/bioc/files/new_sites.tsv > "$dir/distances.csv"
+yulang_matrix_hdf5 from-text "$dir/distances.csv" "$dir/distances.h5" --allow-missing --hdf5array
+yulang_matrix_hdf5 to-text "$dir/distances.h5" - --allow-missing --hdf5array
+```
+
 ## 圧縮した座標
 
 行・列の ID は座標に含まれない。行列の位置と別表の対応は手元に残す。
@@ -151,6 +165,8 @@ R に HDF5Array と Matrix が入っている環境で実行する。
 ```sh
 Rscript --vanilla - "$dir" <<'RS'
 suppressPackageStartupMessages(library(HDF5Array))
+incoming <- read.delim("examples/bioc/files/new_sites.tsv", row.names=1,
+                       check.names=FALSE, na.strings=c("", "NA"))
 setwd(commandArgs(trailingOnly = TRUE)[1])
 scores <- as.matrix(HDF5Array("scores.h5", "matrix"))
 stopifnot(identical(rownames(scores), c("coast", "plain")),
@@ -160,6 +176,24 @@ stopifnot(identical(rownames(gaps), c("North", "West", "South", "East")),
           identical(colnames(gaps), c("x", "y", "z")),
           identical(unname(rowSums(!is.na(gaps))), c(2, 1, 0, 3)),
           gaps["North", "x"] == 0, gaps["West", "y"] == 0)
+training <- gaps[rowSums(!is.na(gaps)) > 0, ]
+q <- as.matrix(incoming[, colnames(training)])
+observed <- rowSums(!is.na(q))
+for (j in seq_len(ncol(training))) {
+    m <- mean(training[, j], na.rm=TRUE)
+    training[is.na(training[, j]), j] <- m
+    q[is.na(q[, j]), j] <- m
+}
+fit <- prcomp(training, rank.=2)
+d <- apply(predict(fit, q), 1, function(point) {
+    min(sqrt(rowSums(sweep(fit$x, 2, point)^2)))
+})
+d[observed == 0] <- NA_real_
+distances <- as.matrix(HDF5Array("distances.h5", "matrix"))
+stopifnot(identical(rownames(distances), rownames(q)),
+          identical(colnames(distances), c("observed", "distance")),
+          all(distances[, "observed"] == observed),
+          isTRUE(all.equal(distances[, "distance"], d, tolerance=1e-12)))
 sparse <- as.matrix(H5SparseMatrix("sparse.h5", "/matrix"))
 stopifnot(identical(sparse, as.matrix(Matrix::readMM("ordered.mtx"))))
 print(scores)

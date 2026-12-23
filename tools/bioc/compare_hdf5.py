@@ -103,6 +103,65 @@ def masked_tables(cli, root, rscript, convert):
     print("Masked HDF5 → CSV → Yulang → TSV → HDF5 preserved IDs, signed zeros and missing positions")
 
 
+def nearest_sites(cli, root, convert):
+    """Independently align, impute, project and search an incomplete table."""
+    rng = np.random.default_rng(24122026)
+    train = rng.integers(-15, 16, size=(19, 4)).astype(float)
+    train[::4, 0] = np.nan
+    train[1::3, 2] = np.nan
+    train[5] = np.nan
+    new = rng.integers(-12, 13, size=(7, 4)).astype(float)
+    new[::3, 3] = np.nan
+    new[2] = np.nan
+    new[4] = train[1]
+    labels = ['風,速', 'x', 'level', 'y']
+    ids = [f"地点 {i}" for i in range(len(new))]
+    ids[2] = 'no "data"\n2'
+    extra = np.full(len(new), 500.0)
+    order = [3, 1, 0, 2]
+
+    def write_table(stem, row_ids, cols, values, tsv):
+        text = io.StringIO()
+        writer = csv.writer(text)
+        writer.writerow(['site', *cols])
+        for name, row in zip(row_ids, values, strict=True):
+            writer.writerow([name, *('NA' if np.isnan(v) else v for v in row)])
+        path = root / (stem + ".h5")
+        table = root / (stem + (".tsv" if tsv else ".csv"))
+        opts = ["--hdf5array", "--allow-missing", "--block-rows", "3"]
+        convert("from-text", "-", path, *opts, stdin=text.getvalue().encode())
+        convert("to-text", path, table, *opts, *(["--tsv"] if tsv else []))
+        return table
+
+    x = write_table("reference", [str(i) for i in range(len(train))], labels, train, False)
+    q = write_table("unseen", ids, ["extra", *(labels[i] for i in order)],
+                    np.column_stack([extra, new[:, order]]), True)
+    example = EXAMPLE.with_name("nearest_sites.yu")
+    report = run(cli, "run", example, "--", x, q)
+    result = root / "distances.h5"
+    convert("from-text", "-", result, "--hdf5array", "--allow-missing", stdin=report)
+    table = convert("to-text", result, "-", "--hdf5array", "--allow-missing")
+    rows = list(csv.reader(io.StringIO(table.decode(), newline=""), strict=True))
+    assert rows[0] == ["", "observed", "distance"]
+    assert [row[0] for row in rows[1:]] == ids
+    nobs = np.isfinite(new).sum(axis=1)
+    np.testing.assert_array_equal([float(row[1]) for row in rows[1:]], nobs)
+    assert [row[2] == "" for row in rows[1:]] == list(nobs == 0)
+
+    train = train[np.isfinite(train).any(axis=1)]
+    means = np.nanmean(train, axis=0)
+    ref = np.where(np.isnan(train), means, train)
+    queries = np.where(np.isnan(new), means, new)[nobs > 0]
+    axes = np.linalg.svd(ref - ref.mean(axis=0), full_matrices=False)[2][:2]
+    differences = (queries[:, None, :] - ref) @ axes.T
+    distances = np.linalg.norm(differences, axis=2).min(axis=1)
+    np.testing.assert_allclose([float(row[2]) for row in rows[1:] if row[2]], distances,
+                               rtol=2e-10, atol=2e-12)
+    q.write_text("site\tx\ty\tlevel\nA\t1\t2\t3\n", encoding="utf-8")
+    run(cli, "run", example, "--", x, q, error="missing a reference column")
+    print("Masked tables through HDF5, PCA and KD search matched NumPy, including empty sites")
+
+
 def projection(cli, root, rscript, convert):
     if rscript:
         ref = [rscript, "--vanilla", HERE / "reference_hdf5.R", root]
@@ -608,6 +667,7 @@ def main():
             native_layouts(root, native)
         sparse_exchange(cli, root, args.rscript if args.r else None, convert, native)
         multiline(cli, root, convert)
+        nearest_sites(cli, root, convert)
         projection(cli, root, None, convert)
         if args.r:
             with tempfile.TemporaryDirectory() as rdir:

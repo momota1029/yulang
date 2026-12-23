@@ -141,6 +141,32 @@ say: (summary.names,summary.state)
 幅の異なる行はエラーになる。分解や予測には、[補完または部分選択](missing.md)で
 入力を確定した後の数値を使う。
 
+### 欠損のある地点を主成分得点で照合する
+
+[実行例](files/nearest_sites.yu)は [基準の CSV](files/gaps.csv) で全項目が欠けた
+South を除き、残りの地点から列平均と主成分を求める。
+[新しい地点の TSV](files/new_sites.tsv) では、列名を基準表の順に合わせ、
+基準表の平均で欠損を補う。新しい地点は平均や主成分の学習に含めない。
+第 1、第 2 主成分の平面で、[一番近い基準地点までの距離](neighbors.md)を求める。
+
+```sh
+out=${CARGO_TARGET_DIR:-target}
+"$out/release/yulang" run examples/bioc/files/nearest_sites.yu
+```
+
+| 地点 | 観測できた項目数 | 距離（小数第 3 位まで） |
+| --- | ---: | ---: |
+| Coast | 2 | 0.000 |
+| Plain | 2 | 2.357 |
+| Hill | 0 | 空欄 |
+| Bay | 3 | 1.803 |
+
+出力は先頭列を地点 ID とする CSV。Hill は基準表にない `other` にだけ値を持つ。
+これを観測数に含めず、距離も計算しない。基準表にある列が予測用の表に一つでも
+なければ停止する。学習用の各列に少なくとも一つの観測値が必要である。
+入力の表をメモリに読み込む例で、`--` の後に別の CSV と TSV のパスを順に渡せる。
+[HDF5 と交換する例](hdf5.md#距離が求まらない地点も保存する)も参照。
+
 ## 分解と予測
 
 `std::bioc::file_pca` の `FileDecompositions` は既定の指定なら
