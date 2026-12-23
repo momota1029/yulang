@@ -7,6 +7,7 @@
 [水位の予測](series.yu)では 98 年分の観測から推定したモデルで 12 年先までの予測区間を描く。
 [観測地点の主成分分析](pcatools.yu)は架空の 8 地点で測った 7 項目から、
 寄与率、得点と負荷量、主成分の組ごとの散布図、注釈との相関を 2 ページにまとめる。
+[新しい地点の射影](pcatools_files.yu)では CSV で学習し、列数も行の順番も違う TSV の地点を加える。
 
 <img src="stopping.png" width="540" alt="停止距離の回帰結果。速度とともに停止距離が伸び、残差の正規 Q–Q 図では右端の 2 点が基準線の上方に離れている。">
 
@@ -23,7 +24,7 @@
 ```sh
 cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
 out=${CARGO_TARGET_DIR:-target}
-for file in main groups series pcatools; do
+for file in main groups series pcatools pcatools_files; do
   src="examples/yumark_statistics/$file.yu"
   "$out/release/yulang" -o "$out/$file.pdf" "$src"
   "$out/release/examples/math_pdf" --html "$src" "$out/$file.html"
@@ -52,6 +53,21 @@ done
 `score_plot(group=1, x=0, y=1, top=3, fit)` と書いている。
 色分けのほかに囲みを描くときは `fit.biplot_encircled 1 0 1 3`、色分けが不要なら `fit.biplot 0 1 3` を使う。
 見本は `pdftoppm -scale-to 1360 -png "$out/pcatools.pdf" examples/yumark_statistics/pcatools` で作成できる。
+
+## 別のファイルの地点を同じ軸に置く
+
+[原稿](pcatools_files.yu)は [4 地点の CSV](../bioc/files/channels.csv) を読み、
+一定の基準値を除いた 4 項目で 3 成分を求める。[2 地点の TSV](../bioc/files/held_out.tsv) では
+項目の順番を変え、学習に使わなかった行も含めた。`fit.project_feature_file` が
+[ID で対応付け](../bioc/files.md#特徴量が行のファイル)、同じ中心と負荷量で得点を計算する。
+
+<img src="pcatools_files.png" width="540" alt="第1成分を横軸に、縦軸を第2成分から第3成分に替えると、重なっていた東と西の得点が−2と2に分かれる。新しい地点では平野が−2、海岸が1。">
+
+図では学習時の 4 地点を丸、予測先の 2 地点を四角で区別した。
+縦軸の選択だけを変えて比較できるように、描画範囲と縮尺はどちらも共通にした。
+この原稿の範囲とラベルの配置は同梱データ用。別の表を試す場合は
+`plot_area` の上下限、点のラベル位置、原稿中の解釈を見直す。
+見本は `pdftoppm -singlefile -scale-to 1360 -png "$out/pcatools_files.pdf" examples/yumark_statistics/pcatools_files` で作成できる。
 
 ## 図を選ぶ
 

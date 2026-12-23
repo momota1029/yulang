@@ -1,0 +1,63 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::drawing::*
+use std::mark::plot::*
+use std::mark::pcatools::*
+use std::bioc::files::*
+use std::bioc::pcatools::*
+use std::bioc::pcatools_file::*
+
+// Run from the repository root. Learn the axes from four sites only.
+// The two new sites have a different feature order and an extra channel.
+my path name = std::text::path::of_bytes: std::text::str::to_bytes ("examples/bioc/files/"+name)
+my original = csv_matrix(path "channels.csv")
+my new_sites = tsv_matrix(path "held_out.tsv")
+my fit = pca_feature_file(remove_var=just 0.2,rank=just 3,block_size=2,original)
+my added = fit.project_feature_file new_sites
+my scree = fit.screeplot
+
+// All three axes use 2500 drawing units per score unit.
+my g = plot_area(pt 3000 500, pt 35500 13000, pt (-6.5) (-2.5), pt 6.5 2.5)
+my navy = ink 30 54 77
+my teal = ink 2 107 112
+my orange = ink 184 69 29
+my score axis (row:list float) = at_data g row[0] row[axis]
+my score_map axis = drawing 38000 14500:
+    grid_lines(g, [-6.0,-4,-2,0,2,4,6], [-2.0,-1,0,1,2])
+    axes g
+    for x in [-6,-4,-2,0,2,4,6]:
+        text_at(size=780, ink=navy, at_data g (x*1.0) (-2.8), "%{x}")
+    for y in [-2,-1,0,1,2]:
+        text_at(size=780, ink=navy, align="end", at_data g (-6.75) (y*1.0), "%{y}")
+    text_at(size=850, ink=navy, pt 1450 500, fit.components[axis])
+    text_at(size=850, ink=navy, pt 36900 13750, "PC1")
+    for i in 0..<builtin::length fit.yvars:
+        my p = score axis fit.rotated[i]
+        fill teal: circle p 285
+        my side = if p.x < 15000: "start" else: "end"
+        my dx = if p.x < 15000: 500.0 else: -500.0
+        // East and west coincide in the first panel. Label both.
+        my dy = if axis == 1 and i == 3: 660.0 else: -660.0
+        text_at(size=960, ink=teal, align=side, offset p dx dy, fit.yvars[i])
+    for i in 0..<builtin::length added.yvars:
+        my p = score axis added.rotated[i]
+        fill orange: rect (offset p (-252) (-252)) (offset p 252 252)
+        text_at(size=960, ink=orange, align="start", offset p 520 (-610), added.yvars[i])
+
+write_japanese(running = "別の地点を同じ軸に置く", lines=49, leading=15, manuscript::get())
+
+...
+
+\title: 第 3 主成分で見分ける二つの地点
+\abstract: 架空の 4 地点の測定値で主成分を求め、海岸と平野の 2 地点を同じ軸に置いた。学習時に一定だった基準値は外し、残る 4 項目は中心化して元の尺度で使った。
+
+\figure:explained[棒は各成分の寄与率、折れ線は累積寄与率]{\scree;}
+
+\explained;では、最初の 2 成分で全体の約 89.5% を説明できる。ところが、東と西はこの 2 成分の得点が等しい。両地点で異なるのは変化量だけで、その違いが第 3 成分に現れる。
+
+\figure:overlap[第 1・第 2 成分。青緑の丸は学習に使った地点、橙の四角は後から加えた地点]{\score_map(1)}
+
+\figure:locations[縦軸を第 3 成分に替えた。横軸と縮尺は\overlap;と同じ]{\score_map(2)}
+
+\locations;の縦軸で東の得点は −2、西は 2。新しい測定値は項目の ID を照合してから射影した。平野は東と同じ −2 になり、海岸は 1 で西に近い。

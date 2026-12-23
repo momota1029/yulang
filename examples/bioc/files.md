@@ -130,6 +130,9 @@ say: (scores.names,scores.state)
 [PCAtools](pcatools.md) の向きでは、1 行が 1 特徴量でサンプルが列に並ぶ。
 [測定器の出力](files/channels.csv) をこの向きのまま読み、
 [別の地点の TSV](files/held_out.tsv) を予測する[実行例](files/feature_pca.yu)。
+同じ表から 3 成分を求めた [YuMark の原稿](../yumark_statistics/pcatools_files.yu)と
+[図の見本](../yumark_statistics/pcatools_files.png)では、付け加えた地点の得点も表示する。
+[PDF と HTML の作り方](../yumark_statistics/README.md#実行する)を参照。
 
 ```sh
 out=${CARGO_TARGET_DIR:-target}

@@ -1,6 +1,7 @@
 """Compare statistical picture methods and render the YuMark examples."""
 
 import argparse
+import math
 import re
 import subprocess
 import tempfile
@@ -120,6 +121,27 @@ def pictures(renderer, src, folder):
     return [ET.fromstring(s) for s in re.findall(r"<svg .*?</svg>", dest.read_text(), re.DOTALL)]
 
 
+def projected_sites(panels):
+    labels = [[t.text for t in panel.findall("text")] for panel in panels]
+    assert {"68.4%", "21.1%"} <= set(labels[0])
+    # PC1 follows (5*offset + level - 10)/sqrt(26). PC2 and PC3
+    # are drift and change. Check marker centers, including the points
+    # which overlap in the first view but separate in the second.
+    first = [-math.sqrt(26), math.sqrt(26), 0, 0, 2 / math.sqrt(26), 5 / math.sqrt(26)]
+    vertical = [[-2, -2, 2, 2, 2, 0], [0, 0, -2, 2, 1, -2]]
+    for i, ys in enumerate(vertical, start=1):
+        assert {"PC1", f"PC{i + 1}", "north", "south", "east", "west", "coast", "plain"} <= set(labels[i])
+        circles = panels[i].findall("path[@fill='#026b70']")
+        squares = panels[i].findall("path[@fill='#b8451d']")
+        assert len(circles) == 4 and len(squares) == 2
+        for marker, x, y in zip(circles + squares, first, ys):
+            values = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", marker.get("d"))]
+            for axis, expected in enumerate((19250 + 2500 * x, 6750 - 2500 * y)):
+                coords = values[axis::2]
+                center = (min(coords) + max(coords)) / 2
+                assert abs(center - expected) < 1e-7, (center, expected)
+
+
 def rendered(binary, renderer, folder):
     from pypdf import PdfReader
 
@@ -128,6 +150,7 @@ def rendered(binary, renderer, folder):
         ("groups", "植物の乾燥重量を比べる"),
         ("series", "ヒューロン湖の水位を予測する"),
         ("pcatools", "七つの測定値から地点の違いを読む"),
+        ("pcatools_files", "第 3 主成分で見分ける二つの地点"),
     ]:
         src = EXAMPLES / f"{name}.yu"
         pdf = folder / f"{name}.pdf"
@@ -146,7 +169,7 @@ def rendered(binary, renderer, folder):
             for label in graph.findall("text"):
                 assert 0 <= float(label.get("x")) <= w
                 assert 0 <= float(label.get("y")) <= h
-                if name != "pcatools":
+                if not name.startswith("pcatools"):
                     assert len(label.text) <= 8, label.text
         if name == "main":
             for panel in panels:
@@ -165,6 +188,8 @@ def rendered(binary, renderer, folder):
             assert len(panels[2].findall("path[@fill='#cfe7e8']")) == 1
             labels = [t.text for t in panels[2].findall("text")]
             assert "1" in labels and "0" not in labels, labels
+        if name == "pcatools_files":
+            projected_sites(panels)
         if name == "pcatools":
             labels = [[t.text for t in g.findall("text")] for g in panels]
             assert "Cumulative  (%)" in labels[0] and "44.7%" in labels[0]
