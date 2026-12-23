@@ -278,6 +278,40 @@ say: (merged.starts[255],split.starts[255],h.subjects[255],runs.decode_runs[255]
 }
 
 #[test]
+fn kd_splits_do_not_recopy_the_entire_reference_prefix() {
+    check_storage(
+        r#"use std::bioc::neighbors::*
+my index = m.kd_index
+my near = index.find_knn_at 2 [0,127,255]
+say near.index
+say: index.count_query_neighbors 1.0 [[128.0]]"#,
+        "[[1, 2], [126, 128], [254, 253]]\n[3]\n",
+    );
+}
+
+#[test]
+fn paired_neighborhoods_do_not_recopy_the_edge_prefix() {
+    check_storage(
+        r#"use std::bioc::graphs::*
+my pairs = ids.map: \i -> if builtin::int_mod i 2 == 0: [i+1] else: [i-1]
+my g = pairs.snn_graph_by snn_number
+say: (g.nnzero,g.sparse_value 255 254,g.sparse_value 0 255)"#,
+        "(256, 2.0, 0.0)\n",
+    );
+}
+
+#[test]
+fn adjacent_numeric_and_logical_runs_do_not_recopy_the_retained_prefix() {
+    check_storage(
+        r#"use std::bioc::vectors::*
+my flags = rle_logical (ids.map: \i -> builtin::int_mod(i,2) == 0)
+my kept = (rle_numeric xs).keep_runs flags
+say: (kept.size,kept.mean_runs,kept.take_run_values [127,0])"#,
+        "(128, 128.0, [255.0, 1.0])\n",
+    );
+}
+
+#[test]
 fn weighted_covariance_builds_columns_and_products_once() {
     check_storage(
         r#"use std::stats::weights::*
