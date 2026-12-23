@@ -1,0 +1,114 @@
+// CSV and TSV with explicit missing positions. Read one logical record
+// at a time, including when a quoted ID crosses a physical line.
+use std::bioc::{*, axis_ids, unique_ids}
+use std::bioc::delayed::*
+use std::bioc::files::{*, fold_decoded_rows}
+use std::bioc::missing::*
+use std::bioc::exchange::{*, fold_cells, checked_text, write_block}
+use std::stats::table::{*, is_missing, parse_number, push_run, join_runs}
+
+pub role MaskedFileRows 'file:
+    pub file.read_masked_matrix = read_masked_matrix file
+    pub file.read_masked_features key = read_masked_features key file
+    pub file.fold_masked_rows = \z f -> fold_masked_rows z f file
+    pub file.fold_masked_feature_rows key = \z f -> fold_masked_feature_rows key z f file
+    pub file.fold_masked_blocks size = \z f -> fold_masked_blocks size z f file
+    pub file.fold_masked_feature_blocks key size = \z f -> fold_masked_feature_blocks key size z f file
+impl MaskedFileRows 'file
+
+// Name the element type so the row itself can be collected in a list
+// or an array, as well as passed to std::stats::missing.
+pub struct masked_row {values:array float, present:array bool}
+pub struct masked_table {row_ids:list str, col_ids:list str, matrix:masked_matrix}
+
+my parse_masked_row indices names index fields =
+    my width = builtin::length names
+    my $values:array float = [..(0..<width).map: \_ -> 0.0]
+    my $present:array bool = [..(0..<width).map: \_ -> false]
+    for j in 0..<width:
+        my s = fields[indices[j]]
+        if not is_missing s:
+            &values[j] = parse_number s names[j] index
+            &present[j] = true
+    masked_row {values:$values,present:$present}
+
+pub read_masked_matrix file = read_table (-1) file
+
+pub read_masked_features (key:int) file =
+    if key < 0: builtin::abort "bioc: feature column out of bounds"
+    read_table key file
+
+// Materialization is explicit. Preserve column IDs and width even
+// when a table ends at the header.
+my read_table key file =
+    my empty:list (list (str,masked_row)) = []
+    my collect runs i id row = push_run runs (id,row)
+    my result = fold_decoded_rows parse_masked_row [] key empty collect file
+    my rows = join_runs result.state
+    my ids = if key < 0: axis_ids result.rows
+        else: unique_ids: rows.map: \(id,row) -> id
+    my matrix = if result.rows > 0: as_block rows
+        else: with_missing [] [] (delayed 0 result.cols (\i j -> 0.0))
+    masked_table {row_ids:ids,col_ids:result.names,matrix:matrix}
+
+my as_block (rows:list (str,masked_row)) =
+    my values:array (array float) = [..rows.map: \(id,row) -> row.values]
+    my masks = rows.map: \(id,row) -> row.present
+    with_presence masks values
+
+pub fold_masked_rows initial f file =
+    fold_decoded_rows parse_masked_row [] (-1) initial (\a i id row -> f a i row) file
+
+pub fold_masked_feature_rows (key:int) initial f file =
+    if key < 0: builtin::abort "bioc: feature column out of bounds"
+    fold_decoded_rows parse_masked_row [] key initial f file
+
+pub fold_masked_blocks size initial f file =
+    masked_blocks (-1) size initial (\a i ids block -> f a i block) file
+
+pub fold_masked_feature_blocks (key:int) size initial f file =
+    if key < 0: builtin::abort "bioc: feature column out of bounds"
+    masked_blocks key size initial f file
+
+// Gather only existing records. An upper bound larger than the whole
+// file must not allocate a buffer of that length.
+my masked_blocks key (size:int) initial f file =
+    if size < 1: builtin::abort "bioc: nonpositive block size"
+    my empty:list (list (str,masked_row)) = []
+    my flush state first runs =
+        my rows = join_runs runs
+        my ids = rows.map: \(id,row) -> id
+        f state first ids (as_block rows)
+    my add (state,len,runs) i id row =
+        my block = push_run runs (id,row)
+        if len+1 == size: (flush state (i+1-size) block,0,empty)
+        else: (state,len+1,block)
+    my result = fold_decoded_rows parse_masked_row [] key (initial,0,empty) add file
+    my (value,len,pending) = result.state
+    my state = if len == 0: value else: flush value (result.rows-len) pending
+    {rows:result.rows,cols:result.cols,names:result.names,state:state}
+
+pub role MaskedText 'm:
+    pub m.fold_masked_csv_chunks size = \z f rows cols -> fold_masked_csv_chunks size z f rows cols m
+    pub m.fold_masked_tsv_chunks size = \z f rows cols -> fold_masked_tsv_chunks size z f rows cols m
+impl MaskedText 'm
+
+pub fold_masked_csv_chunks size initial send rows cols m =
+    masked_cells "," size initial send rows cols m
+
+pub fold_masked_tsv_chunks size initial send rows cols m =
+    masked_cells "\t" size initial send rows cols m
+
+pub print_masked_csv({block_size=64}, rows, cols, m) =
+    fold_masked_csv_chunks block_size () write_block rows cols m
+
+pub print_masked_tsv({block_size=64}, rows, cols, m) =
+    fold_masked_tsv_chunks block_size () write_block rows cols m
+
+// BiocExchange.masked_roundtrip. Missingness is encoded by a blank
+// field. Check the mask before asking a delayed reader for a value.
+my masked_cells sep size initial send rows cols (m:masked_matrix) =
+    my field i j =
+        if missing_at i j m: ""
+        else: checked_text: m.view.read i j
+    fold_cells sep size initial send rows cols m.view.rows m.view.cols field

@@ -64,6 +64,45 @@ def projected():
     return (query - x.mean(axis=0)) @ axes
 
 
+def masked_tables(cli, root, rscript, convert):
+    layout = ["--hdf5array"] if rscript else []
+    opts = ["--allow-missing", "--block-rows", "1", *layout]
+    if rscript:
+        source = root / "gaps-r.h5"
+        data = convert("to-text", root / "missing-r.h5", "-", "--dataset", "measurements", *opts)
+        rows = list(csv.reader(io.StringIO(data.decode())))
+        assert rows == [["", "x", "y"], ["a", "1.0", "3.0"], ["b", "", "4.0"]], rows
+        convert("to-text", root / "missing-id-r.h5", "-", "--dataset", "measurements", *opts,
+                error="missing identifier")
+    else:
+        source = root / "gaps.h5"
+        records = ',x,風,z\n"北,一",0,NA,4\n東,,0,\n"南\n2",NA,,NA\n下,-0.0,6,3\n'
+        convert("from-text", "-", source, "--dataset", "measurements", *opts, stdin=records.encode())
+        with h5py.File(root / "extra.h5", "w") as h:
+            h["plain"] = np.array([[-2**31]], dtype="i4")
+            h["infinite"] = [[np.inf]]
+        v = convert("to-text", root / "extra.h5", "-", "--dataset", "plain", *opts)
+        equal_table(v, ["0"], ["0"], np.array([[-(2.0**31)]]))
+        convert("to-text", root / "extra.h5", "-", "--dataset", "infinite", *opts, error="nonfinite")
+    convert("to-text", source, "-", "--dataset", "measurements", *layout, error="nonfinite")
+    csv_path = root / "masked.csv"
+    convert("to-text", source, csv_path, "--dataset", "measurements", *opts)
+    output = run(cli, "run", EXAMPLE.with_name("masked_tsv.yu"), "--", csv_path)
+    table = list(csv.reader(io.StringIO(output.decode()), delimiter="\t"))
+    assert table[0] == ["", "x", "風", "z"]
+    assert [r[0] for r in table[1:]] == ["北,一", "東", "南\n2", "下"]
+    target = root / "masked-back.h5"
+    convert("from-text", "-", target, "--tsv", *opts, stdin=output)
+    expected = np.array([[0, np.nan, 4], [np.nan, 0, np.nan], [np.nan]*3, [-0.0, 6, 3]])
+    with h5py.File(target, "r") as h:
+        x = h["matrix"][...]
+        if rscript:
+            x = x.T
+        np.testing.assert_array_equal(x, expected)
+        assert np.signbit(x[3, 0]) and not np.signbit(x[0, 0])
+    print("Masked HDF5 → CSV → Yulang → TSV → HDF5 preserved IDs, signed zeros and missing positions")
+
+
 def projection(cli, root, rscript, convert):
     if rscript:
         ref = [rscript, "--vanilla", HERE / "reference_hdf5.R", root]
@@ -87,6 +126,7 @@ def projection(cli, root, rscript, convert):
             "--transpose",
         ]
         suffix = ""
+    masked_tables(cli, root, rscript, convert)
     train, future = root / "train.csv", root / "future.tsv"
     convert("to-text", root / f"train{suffix}.h5", train, *opts, "--block-rows", "2")
     convert("to-text", root / f"future{suffix}.h5", future, *opts, "--tsv", "--block-rows", "1")

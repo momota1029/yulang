@@ -46,15 +46,19 @@ my labels (file:matrix_file) (wanted:list str) key fields =
     my order = if matching: locate_ids wanted selected else: positions (builtin::length ids)
     {width:width,names:gather order selected,indices:gather order ids}
 
-my read_record file wanted key f (info,count,state) fields =
+my strict_row indices names count fields =
+    my value k = parse_number fields[indices[k]] names[k] count
+    my row:list float = [..(0..<builtin::length names).map value]
+    row
+
+my read_record decode file wanted key f (info,count,state) fields =
     my first = info.width == 0
     my data = if first: labels file wanted key fields else: info
     if first and file.header: (data,count,state)
     else:
         if not (builtin::length fields == data.width):
             builtin::abort "bioc: ragged matrix at data row %{count+1}"
-        my value k = parse_number fields[data.indices[k]] data.names[k] count
-        my row:list float = [..(0..<builtin::length data.names).map value]
+        my row = decode data.indices data.names count fields
         my id = if key < 0: "" else: fields[key]
         (data,count+1,f state count id row)
 
@@ -79,12 +83,17 @@ pub fold_feature_rows (key:int) initial f file =
 my fold_numeric_rows wanted initial f file =
     fold_rows wanted (-1) initial (\a i id row -> f a i row) file
 
-my fold_rows wanted key initial f (file:matrix_file) =
+my fold_rows wanted key initial f file =
+    fold_decoded_rows strict_row wanted key initial f file
+
+// Share the record scanner, header projection and raw key between
+// strict and masked readers. Only selected numeric fields are decoded.
+our fold_decoded_rows decode wanted key initial f (file:matrix_file) =
     my separator = if file.tab: "\t" else: ","
     my labels:list str = []
     my indices:list int = []
     my info = {width:0,names:labels,indices:indices}
-    my step = consume separator (read_record file wanted key f)
+    my step = consume separator (read_record decode file wanted key f)
     my lines:list str = []
     my empty:list (list str) = []
     my prefix = lines.fold (true,empty,(info,0,initial)) step

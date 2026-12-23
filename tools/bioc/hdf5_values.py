@@ -26,8 +26,9 @@ def flag(ds, name):
     return values.size == 1 and values.item() == 1
 
 
-def numeric_block(block, int_na):
-    if int_na and np.any(block == -(2**31)):
+def numeric_block(block, int_na, *, allow_missing=False):
+    missing = block == -(2**31) if int_na else None
+    if int_na and not allow_missing and np.any(missing):
         raise ValueError("missing R integer")
     if block.dtype.kind in "iu" and block.dtype.itemsize == 8:
         large = block > 2**53
@@ -36,7 +37,9 @@ def numeric_block(block, int_na):
         if any(int(x) != int(float(x)) for x in block[large]):
             raise ValueError("integer cannot be represented exactly as binary64")
     values = block.astype(np.float64, copy=False)
-    if not np.all(np.isfinite(values)):
+    if int_na and allow_missing:
+        values[missing] = np.nan
+    if np.any(np.isinf(values)) or (not allow_missing and np.any(np.isnan(values))):
         raise ValueError("nonfinite matrix entry")
     return values
 

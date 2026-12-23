@@ -81,7 +81,11 @@ pub fn export(
                 } else {
                     i * cols.len() + j
                 };
-                write!(out, "{sep}{:?}", block.at(k)?)?;
+                if args.allow_missing && block.missing(k) {
+                    write!(out, "{sep}")?;
+                } else {
+                    write!(out, "{sep}{:?}", block.at(k)?)?;
+                }
             }
             writeln!(out)?;
         }
@@ -133,10 +137,13 @@ pub fn ingest(input: &mut dyn BufRead, file: &File, args: &Table) -> Result<()> 
         labels::check(&record[0], &mut seen)?;
         names.push(record[0].to_owned());
         for s in record.iter().skip(1) {
-            block.push(
+            let value = if args.allow_missing && matches!(s, "" | "NA") {
+                f64::NAN
+            } else {
                 number(s)
-                    .with_context(|| format!("data record {index} contains an invalid value"))?,
-            );
+                    .with_context(|| format!("data record {index} contains an invalid value"))?
+            };
+            block.push(value);
         }
         if names.len() - start == args.block_rows.get() {
             append(&data, start..names.len(), width, &block, args.hdf5array)?;

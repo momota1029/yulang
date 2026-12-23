@@ -25,23 +25,27 @@ my quoted (id:str) =
     my quote = "\u{22}"
     quote+((id.split quote).join (quote+quote))+quote
 
-my fold_table sep size initial send (rows:list str) (cols:list str) source =
+my fold_table sep size initial send rows cols source =
     my m = as_delayed source
-    if not (builtin::length rows == m.rows and builtin::length cols == m.cols):
+    my field i j = checked_text: m.read i j
+    fold_cells sep size initial send rows cols m.rows m.cols field
+
+our checked_text x =
+    if not finite x: builtin::abort "bioc: nonfinite matrix entry"
+    real_text x
+
+our fold_cells sep size initial send (rows:list str) (cols:list str) n p field =
+    if not (builtin::length rows == n and builtin::length cols == p):
         builtin::abort "bioc: matrix labels do not match dimensions"
-    if m.cols == 0: builtin::abort "bioc: no file columns"
+    if p == 0: builtin::abort "bioc: no file columns"
     my ids = unique_ids rows
     my names = unique_ids cols
     my header = sep+(builtin::str_join (names.map quoted) sep)+"\n"
     my start = start_records size initial send header
     my record i =
-        my field j =
-            my x = m.read i j
-            if not finite x: builtin::abort "bioc: nonfinite matrix entry"
-            real_text x
-        my values = builtin::str_join ((0..<m.cols).map field) sep
+        my values = builtin::str_join ((0..<p).map (field i)) sep
         (quoted ids[i])+sep+values+"\n"
-    fold_spans size m.rows start: \state first stop ->
+    fold_spans size n start: \state first stop ->
         send state (builtin::str_join ((first..<stop).map record) "")
 
 // Validate the positive width and emit the header before reading any values.

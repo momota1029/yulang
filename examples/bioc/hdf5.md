@@ -86,6 +86,27 @@ yulang_matrix_hdf5 to-text "$dir/train.h5" - --dataset /readings \
   HDF5 の整数や、符号と数字だけで書いたテキストの整数は、正確に表現できない場合に拒否する。
   小数点や指数付きの十進表記は binary64 に丸める。
 
+## 欠損を含む密行列
+
+既定では値が欠けていると変換を止める。密行列を変換するときに限り
+`--allow-missing` を両方向に指定できる。下の例では読み出した CSV を
+[Yulang の読み手](files.md)で確認し、欠損位置を保ったまま TSV へ書き出す。
+
+```sh
+yulang_matrix_hdf5 from-text examples/bioc/files/gaps.csv "$dir/gaps.h5" --allow-missing
+yulang_matrix_hdf5 to-text "$dir/gaps.h5" "$dir/gaps.csv" --allow-missing
+"$cli" run examples/bioc/files/masked_tsv.yu -- "$dir/gaps.csv" > "$dir/gaps.tsv"
+yulang_matrix_hdf5 from-text "$dir/gaps.tsv" "$dir/gaps-r.h5" --allow-missing --hdf5array --tsv
+```
+
+- テキストからは、空欄と `NA` を浮動小数の NaN として保存する。
+  文字列 `NaN`、無限大、壊れた数値は受け取らない。
+- 読み出しでは、浮動小数の NaN と、`rhdf5-NA.OK` 属性が 1 の符号付き 32 ビット整数に
+  記録された R の欠損値を空欄にする。R の `NA_real_` と `NaN` の区別は失われる。
+  属性のない整数の最小値、観測した 0、負の 0 は数値として残る。
+- ID の検査と無限大の拒否は変わらない。疎行列の省略された座標は数値の 0 で、
+  Matrix Market との変換にはこのオプションを使わない。
+
 ## 圧縮した座標
 
 行・列の ID は座標に含まれない。行列の位置と別表の対応は手元に残す。
@@ -124,7 +145,7 @@ yulang_matrix_hdf5 to-mtx "$dir/sparse.h5" - --rows 0 3 --cols 1 4
 
 ## R から結果を読む
 
-上で `--hdf5array` を付けて保存した得点と、`from-mtx` で作った圧縮列を読み出す。
+上で `--hdf5array` を付けて保存した得点と欠損を含む表、`from-mtx` で作った圧縮列を読み出す。
 R に HDF5Array と Matrix が入っている環境で実行する。
 
 ```sh
@@ -134,6 +155,11 @@ setwd(commandArgs(trailingOnly = TRUE)[1])
 scores <- as.matrix(HDF5Array("scores.h5", "matrix"))
 stopifnot(identical(rownames(scores), c("coast", "plain")),
           identical(colnames(scores), c("PC1", "PC2")))
+gaps <- as.matrix(HDF5Array("gaps-r.h5", "matrix"))
+stopifnot(identical(rownames(gaps), c("North", "West", "South", "East")),
+          identical(colnames(gaps), c("x", "y", "z")),
+          identical(unname(rowSums(!is.na(gaps))), c(2, 1, 0, 3)),
+          gaps["North", "x"] == 0, gaps["West", "y"] == 0)
 sparse <- as.matrix(H5SparseMatrix("sparse.h5", "/matrix"))
 stopifnot(identical(sparse, as.matrix(Matrix::readMM("ordered.mtx"))))
 print(scores)

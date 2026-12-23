@@ -1,0 +1,11 @@
+// Keep the logical row IDs, column order and every missing position.
+use std::bioc::files::*
+use std::bioc::masked_files::*
+
+my file = case args::get():
+    [] -> "examples/bioc/files/gaps.csv"
+    [name] -> name
+    _ -> builtin::abort "expected a keyed CSV path"
+my path = std::text::path::of_bytes: std::text::str::to_bytes file
+my table = (csv_matrix(path)).read_masked_features 0
+print_masked_tsv(block_size=2,table.row_ids,table.col_ids,table.matrix)

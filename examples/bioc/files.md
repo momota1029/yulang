@@ -91,6 +91,56 @@ say: (scores.names,scores.state)
 値が一度でも現れたかを集計する場合には、`(false,0.0)` のように
 真偽値と数値を組にできる。[再現例と範囲](../../notes/verification/2026-12-23-streaming-bioc.md#初期値の型を決める位置)
 
+## 欠損位置を保って集計する
+
+[測定値の表](files/gaps.csv)の空欄と `NA` は未観測で、0 は観測値である。
+`std::bioc::masked_files` の `MaskedFileRows` を開くと、同じ `csv_matrix`、
+`tsv_matrix` に対して以下の読み方を選べる。行や列は 0 始まり。
+
+| メソッド | 内容 |
+| --- | --- |
+| `file.read_masked_matrix` | 選んだ列を読み込み、行番号を文字列の ID にする |
+| `file.read_masked_features key` | 第 key 列を一意で空でない行 ID に使い、残りの選択列を読み込む |
+| `file.fold_masked_rows z f` | 1 行ずつ `f state i row` を呼ぶ |
+| `file.fold_masked_feature_rows key z f` | 1 行ずつ `f state i id row` を呼ぶ |
+| `file.fold_masked_blocks size z f` | 最大 size 行ずつ `f state first matrix` を呼ぶ |
+| `file.fold_masked_feature_blocks key size z f` | 最大 size 行ずつ `f state first ids matrix` を呼ぶ |
+
+最初の 2 つは全行を保持する `masked_table` を返す。`row_ids`、`col_ids`、`matrix` を
+持ち、ヘッダーだけの表でも列数は残る。後の 4 つは `fold_file_rows` と同じく
+`rows`、`cols`、`names`、`state` を返す。ストリーム処理で受け取る ID は元の値であり、
+ファイル全体での一意性は調べない。ID 列を数値列に重ねて指定することはできない。
+
+1 行の `masked_row` には `values` と `present` の 2 本の配列がある。
+`std::stats::missing` の `observed` に渡すと観測値だけを取り出せる。
+ブロックは[欠損位置を持つ行列](missing.md)で、`first` は先頭行のファイル中の位置。
+次の例は各ブロックから観測数と平均だけを取り出す。全欠損の行も ID と一緒に残る。
+
+```yu
+use std::bioc::files::*
+use std::bioc::masked_files::*
+use std::bioc::missing::*
+
+my path = std::text::path::of_bytes: std::text::str::to_bytes "examples/bioc/files/gaps.csv"
+my file = csv_matrix(path)
+my emit state first ids m =
+    my means = m.row_mean_estimates
+    say: (first,ids,m.row_nobs,means.values,means.present)
+    state+(builtin::length ids)
+my summary = file.fold_masked_feature_blocks 0 2 0 emit
+say: (summary.names,summary.state)
+```
+
+```text
+(0, [North, West], [2, 1], [2.0, 0.0], [true, true])
+(2, [South, East], [0, 3], [0.0, 5.0], [false, true])
+([x, y, z], 4)
+```
+
+通常の読み出しは欠損を許さない。どちらを選んでも、数値として読めない選択列や
+幅の異なる行はエラーになる。分解や予測には、[補完または部分選択](missing.md)で
+入力を確定した後の数値を使う。
+
 ## 分解と予測
 
 `std::bioc::file_pca` の `FileDecompositions` は既定の指定なら

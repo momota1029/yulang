@@ -40,6 +40,7 @@ scripts! {
     BiocProducts => "bioc/products.yu",
     BiocRandomized => "bioc/randomized.yu",
     BiocFiles => "bioc/files.yu",
+    BiocMaskedFiles => "bioc/masked_files.yu",
     BiocFilePca => "bioc/file_pca.yu",
     BiocPcatoolsFile => "bioc/pcatools_file.yu",
     BiocExchange => "bioc/exchange.yu",

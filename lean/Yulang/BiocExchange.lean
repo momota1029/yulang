@@ -37,6 +37,24 @@ theorem buffer_order (width : Nat) (s : Buffer A) (xs : List A) :
     simp only [add]
     split <;> simp [List.append_assoc]
 
+-- A column's placeholder need never be serialized. Conditional on the
+-- scalar codecs, block boundaries preserve both presence and cell order.
+def emitCell {B : Type} (blank : B) (encode : A → B) : Option A → B
+  | none => blank
+  | some value => encode value
+
+theorem masked_roundtrip {B : Type} (blank : B) (encode : A → B)
+    (decode : B → Option A) (empty : decode blank = none)
+    (valid : ∀ x, decode (encode x) = some x) (width : Nat) (xs : List (Option A)) :
+    let fields := xs.map (emitCell blank encode)
+    (finish (fields.foldl (add width) ([], []))).flatten.map decode = xs := by
+  dsimp only
+  rw [buffer_order]
+  have leftInverse : decode ∘ emitCell blank encode = id := by
+    funext x
+    cases x <;> simp [emitCell, empty, valid]
+  simp [List.map_map, leftInverse]
+
 theorem column_order (width : Nat) (header : List A) (columns : List (List A)) :
     let out := columns.foldl (fun s col => col.foldl (add width) s) ([header], [])
     (finish out).flatten = header ++ columns.flatten := by

@@ -46,6 +46,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 疎行列の圧縮・空の軸の選択・Matrix Market 形式の入出力 | `std::bioc::sparse`、`std::bioc::compact`、`std::bioc::matrix_market` | [手引き](sparse.md)、[sparse.yu](sparse.yu) |
 | CSV と TSV の行を順に処理する PCA、別ファイルへの射影 | `std::bioc::files`、`std::bioc::file_pca` | [手引き](files.md)、[files/pca.yu](files/pca.yu) |
 | ID 付き CSV・TSV と座標の分割出力、HDF5 との交換 | `std::bioc::exchange`、`std::bioc::matrix_market` | [手引き](exchange.md)、[exchange.yu](exchange.yu)、[HDF5](hdf5.md) |
+| 欠損を保った行・ブロック単位の読み出しと書き出し | `std::bioc::masked_files` | [入力](files.md)、[出力](exchange.md)、[TSV への変換](files/masked_tsv.yu) |
 | 分割して計算する SVD と PCA | `std::bioc::singular` | [手引き](decomposition.md)、[decomposition.yu](decomposition.yu) |
 | 少数の成分を求める近似 SVD と PCA | `std::bioc::randomized`、`std::bioc::pcatools` | [手引き](randomized.md)、[randomized.yu](randomized.yu) |
 | PCAtools 形式の特徴量ファイル、行 ID による予測 | `std::bioc::pcatools_file` | [手引き](files.md#特徴量が行のファイル)、[files/feature_pca.yu](files/feature_pca.yu) |

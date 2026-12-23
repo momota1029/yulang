@@ -123,6 +123,75 @@ my path i = std::text::path::of_bytes: std::text::str::to_bytes names[i]
 "#;
 
 #[test]
+fn masked_feature_blocks_preserve_ids_and_present_zeros_after_projection() {
+    let src = r#"use std::bioc::masked_files::*
+use std::bioc::missing::*
+use std::stats::missing::*
+my f = csv_matrix(columns=just [3,1],path 0)
+my table = f.read_masked_features 0
+say: (table.col_ids,table.matrix.row_nobs,table.matrix.row_mean_estimates.present)
+my saved = f.fold_masked_rows []: \a i row -> a+[row]
+say: saved.state.map observed
+my step a i ids m = a+[(i,ids,m.row_nobs,m.row_mean_estimates.present)]
+my groups = fold_masked_feature_blocks 0 2 [] step f
+say: groups.state
+my single = f.fold_masked_blocks 9007199254740993 []: \a i m -> a+[(i,m.col_nobs)]
+say: single.state
+my flat = f.fold_masked_feature_rows 0 []: \a i id r -> a+[(i,id,observed r)]
+say: flat.state
+my anonymous = f.read_masked_matrix
+say: anonymous.row_ids
+print_masked_csv(block_size=2,table.row_ids,table.col_ids,table.matrix)"#;
+    with_file(format!("{FILES}{src}"), |image| {
+        let long = "緑".repeat(23_000);
+        let data = format!("\u{feff}id,x,skip,y\r\nA,0,bad,4\r\n\"{long}\nB\",,a,0\nC,NA,x,");
+        let got = run_files(image, &[data.as_bytes()]).unwrap();
+        let want = format!(
+            "([y, x], [2, 1, 0], [true, true, false])\n[[4.0, 0.0], [0.0], []]\n\
+             [(0, [A, {long}\nB], [2, 1], [true, true]), (2, [C], [0], [false])]\n\
+             [(0, [2, 1])]\n[(0, A, [4.0, 0.0]), (1, {long}\nB, [0.0]), (2, C, [])]\n\
+             [0, 1, 2]\n,\"y\",\"x\"\n\"A\",4.0,0.0\n\"{long}\nB\",0.0,\n\"C\",,\n"
+        );
+        assert_eq!(got.len(), want.len());
+        assert!(
+            got == want,
+            "masked records differ across the file chunk cut"
+        );
+    });
+}
+
+#[test]
+fn masked_header_only_files_keep_their_width_and_invalid_cells_still_abort() {
+    let src = r#"use std::bioc::masked_files::*
+use std::bioc::missing::*
+my file = tsv_matrix(path 0)
+my table = file.read_masked_features 0
+say: (table.col_ids,table.matrix.col_nobs)
+my r = file.fold_masked_feature_blocks 0 3 0: \n i ids m -> n+1
+say: (r.rows,r.cols,r.state)
+print_masked_tsv(table.row_ids,table.col_ids,table.matrix)"#;
+    with_file(format!("{FILES}{src}"), |image| {
+        assert_eq!(
+            run_files(image, &[b"id\tx\ty\n"]).unwrap(),
+            "([x, y], [0, 0])\n(0, 2, 0)\n\t\"x\"\t\"y\"\n"
+        );
+        for (data, reason) in [
+            ("id\tx\na\tNA\na\t2", "duplicate identifier"),
+            ("id\tx\n\t1", "empty identifier"),
+            ("id\tx\na\tNA\nb\tNaN", "invalid number in x at row 2"),
+            ("id\tx\na\t1\nb", "ragged matrix"),
+            ("id\tx\na\tNA\nb\t\"1", "unterminated quoted field"),
+        ] {
+            let got = run_files(image, &[data.as_bytes()]);
+            assert!(
+                matches!(&got, Err(RunError::Abort(m)) if m.contains(reason)),
+                "{data:?}: {got:?}"
+            );
+        }
+    });
+}
+
+#[test]
 fn csv_blocks_skip_labels_and_preserve_logical_row_numbers_across_quoted_newlines() {
     let body = r#"my file = csv_matrix(columns=just [2,1],path 0)
 my r = file.fold_file_rows []: \a i row -> a+[(i,row[0],row[1])]

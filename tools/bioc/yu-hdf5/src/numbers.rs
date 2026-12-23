@@ -79,6 +79,14 @@ impl Numeric {
 }
 
 impl Values {
+    pub fn missing(&self, index: usize) -> bool {
+        match self {
+            Self::Real(xs) => xs[index].is_nan(),
+            Self::Signed(xs, true) => xs[index] == i64::from(i32::MIN),
+            _ => false,
+        }
+    }
+
     pub fn at(&self, index: usize) -> Result<f64> {
         let x = match self {
             Self::Real(xs) => xs[index],

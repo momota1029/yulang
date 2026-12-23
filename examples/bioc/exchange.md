@@ -110,4 +110,35 @@ dir=$(mktemp -d)
 
 途中でエラーになっても、それまでの出力は残る。既存のファイルを更新する場合は別の場所に出力し、
 正常終了を確認してから差し替える。`write_mtx` を同じパスに繰り返しても追記にはならない。
+
+## 欠損と観測された 0 を別々に保存する
+
+`std::bioc::masked_files` の `MaskedText` は、観測済みの 0 を `0.0` と書き、
+未観測の位置は空欄にする。欠損位置では元の値を読まない。
+次の例は 2 行目が丸ごと欠損した表を出力する。
+
+```yulang
+use std::bioc::masked_files::*
+use std::bioc::missing::*
+use std::bioc::delayed::*
+
+my a = delayed 2 2: \i j ->
+    if i == 0 and j == 1: 0.0 else: builtin::abort "read a missing value"
+my m = a.with_presence [[false,true],[false,false]]
+my send acc chunk = acc+chunk
+my csv = m.fold_masked_csv_chunks 1 "" send ["A","B"] ["x","y"]
+print csv
+```
+
+```text
+,"x","y"
+"A",,0.0
+"B",,
+```
+
+`fold_masked_tsv_chunks` はタブ区切りで同じ順に渡す。
+標準出力には `print_masked_csv(block_size=64,rows,cols,m)` または
+`print_masked_tsv(block_size=64,rows,cols,m)` を使う。
+[変換例](files/masked_tsv.yu)は [CSV を読み](files.md)、行名と列名を保って TSV に変換する。
+
 [HDF5 との変換](hdf5.md)には Rust 製の `yu-hdf5` と Python の補助ツールが使える。

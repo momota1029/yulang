@@ -67,6 +67,45 @@ fn labels_strides_and_partial_final_blocks() {
 }
 
 #[test]
+fn missing_values_are_opt_in_and_keep_signed_zero() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let write = [
+        "from-text",
+        "-",
+        "gaps.h5",
+        "--block-rows",
+        "1",
+        "--allow-missing",
+    ];
+    for invalid in ["Inf", "-Inf", "NaN"] {
+        let data = format!(",x,y\nA,,0\nB,-0.0,{invalid}\n");
+        run(root, &write, data.as_bytes(), Some("nonfinite"));
+        assert!(!root.join("gaps.h5").exists());
+    }
+    run(root, &write, b",x,y\nA,,0\nB,-0.0,NA\nNA,,\n", None);
+    run(
+        root,
+        &["to-text", "gaps.h5", "strict.csv"],
+        b"",
+        Some("nonfinite"),
+    );
+    assert!(!root.join("strict.csv").exists());
+    let read = [
+        "to-text",
+        "gaps.h5",
+        "-",
+        "--allow-missing",
+        "--block-rows",
+        "2",
+    ];
+    assert_eq!(
+        run(root, &read, b"", None),
+        b"\"\",\"x\",\"y\"\n\"A\",,0.0\n\"B\",-0.0,\n\"NA\",,\n"
+    );
+}
+
+#[test]
 fn malformed_inputs_never_publish_and_existing_files_survive() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

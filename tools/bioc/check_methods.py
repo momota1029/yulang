@@ -83,6 +83,7 @@ def cases():
     checks = []
     setup = MATRICES + """
 use std::bioc::missing::*
+use std::bioc::masked_files::*
 use std::stats::table::*
 use std::stats::missing::*
 my table = [["a","b"],["1",""],["NA","0"]]
@@ -90,6 +91,9 @@ my nums = numeric_columns_at [0,1] table
 my mask = sparse_matrix 3 4 [0,1] [1,0] [2.0,-3.0]
 my flags = [[true,false,true,true],[false,true,true,true],[true,true,true,true]]
 my x = m.with_missing [0,1] [1,0]
+my join a s = a+s
+my rows = ["r1","r2","r3"]
+my cols = ["x","y","z","w"]
 """
     for op in ("a.with_presence flags", "d.with_missing [0,1] [1,0]", "m.with_missing_pattern mask",
                "x.masked_subset [2,0,0] [1,2]", "x.masked_transpose"):
@@ -118,6 +122,8 @@ my x = m.with_missing [0,1] [1,0]
         check("missing", f"x.{axis}_observed_weighted_medians_with tie_max {weights}")
     for op in ("fill_masked 3.0", "fill_masked_rows [1,2,3]", "fill_masked_cols [3,1,4,2]"):
         check("missing", f"x.{op}", suffix=".realize")
+    for kind in ("csv", "tsv"):
+        check("masked_files", f'x.fold_masked_{kind}_chunks 2 "" join rows cols')
     yield "missing", setup, checks
 
     checks = []
@@ -327,6 +333,12 @@ my corr = eigencor [0,1] [2,3] fit
     check("files", "train.fold_file_rows [] row")
     check("files", "train.fold_file_blocks 3 [] block")
     check("files", "keyed.fold_feature_rows 0 [] feature")
+    check("masked_files", "train.read_masked_matrix", suffix=".matrix.as_numeric_columns")
+    check("masked_files", "missing.read_masked_features 0", suffix=".matrix.as_numeric_columns")
+    check("masked_files", "train.fold_masked_rows [] masks")
+    check("masked_files", "missing.fold_masked_feature_rows 0 [] named_masks")
+    check("masked_files", "train.fold_masked_blocks 3 [] sizes")
+    check("masked_files", "missing.fold_masked_feature_blocks 0 2 [] named_sizes")
     check("file_pca", "train.file_singular_values", "file_singular_values(train)")
     check("file_pca", "train.fit_file_pca", "fit_file_pca(train)")
     check("file_pca", "model.predict_rows src", "predict_file_pca model src")
@@ -336,6 +348,8 @@ my corr = eigencor [0,1] [2,3] fit
     check("pcatools_file", "fit.project_feature_file future", "project_feature_file(future,fit)")
     yield "files", """
 use std::bioc::files::*
+use std::bioc::masked_files::*
+use std::bioc::missing::*
 use std::bioc::file_pca::*
 use std::bioc::pcatools_file::*
 use std::bioc::sparse::*
@@ -343,6 +357,11 @@ my path name = std::text::path::of_bytes: std::text::str::to_bytes ("examples/bi
 my train = csv_matrix(columns=just [1,2],path "readings.csv")
 my held = tsv_matrix(path "next.tsv")
 my keyed = csv_matrix(path "channels.csv")
+my missing = csv_matrix(path "gaps.csv")
+my masks a i r = a+[(i,r.present)]
+my named_masks a i id r = a+[(i,id,r.present)]
+my sizes a i b = a+[(i,b.row_nobs)]
+my named_sizes a i ids b = a+[(i,ids,b.row_nobs)]
 my future = tsv_matrix(path "held_out.tsv")
 my model = fit_file_pca(train)
 my fit = pca_feature_file(remove_var=just 0.2,keyed)

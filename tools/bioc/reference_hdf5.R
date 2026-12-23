@@ -8,6 +8,8 @@ train <- rbind(c(42,42,42,42), c(9,11,10,10), c(0,0,-2,2), c(-2,-2,2,2), c(-5,5,
 dimnames(train) <- list(c("ref","level","気圧","drift,1",'offset"x'), c("north","south","east","west"))
 future <- rbind(c(2,0), c(0,1), c(2,4), c(1,-2), c(12,10))
 dimnames(future) <- list(c("drift,1",'offset"x',"extra","気圧","level"), c("海岸","plain"))
+gaps <- rbind(c(0,NA,4), c(NA,0,NA), c(NA,NA,NA), c(-0.0,6,3))
+dimnames(gaps) <- list(c("北,一","東","南\n2","下"), c("x","風","z"))
 write_array <- function(x, stem) {
     invisible(writeHDF5Array(x, paste0(stem, ".h5"), "measurements", with.dimnames = TRUE))
 }
@@ -15,6 +17,7 @@ write_array <- function(x, stem) {
 if (args[2] == "write") {
     write_array(train, "train-r")
     write_array(future, "future-r")
+    write_array(gaps, "gaps-r")
     m <- matrix(c(1L, NA_integer_, 3L, 4L), 2, dimnames = list(c("a","b"), c("x","y")))
     write_array(m, "missing-r")
     dimnames(m) <- list(c("a", NA_character_), c("x","y"))
@@ -22,6 +25,11 @@ if (args[2] == "write") {
 } else if (args[2] == "read") {
     x <- as.matrix(HDF5Array("train-back.h5", "data/sites"))
     stopifnot(identical(x, train))
+    restored <- as.matrix(HDF5Array("masked-back.h5", "matrix"))
+    stopifnot(identical(dimnames(restored), dimnames(gaps)),
+              identical(is.na(restored), is.na(gaps)),
+              identical(restored[!is.na(restored)], gaps[!is.na(gaps)]),
+              1 / restored[4,1] == -Inf)
     labels <- as.matrix(HDF5Array("labels-r.h5", "matrix"))
     stopifnot(identical(rownames(labels), c("NA", "next\nrow")),
               identical(colnames(labels), c("NA", "港")),

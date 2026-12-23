@@ -58,6 +58,7 @@ def to_text(
     row_ids=None,
     col_ids=None,
     block_rows=64,
+    allow_missing=False,
 ):
     """Select logical rows and columns *after* the optional transpose."""
     kind = data.dtype
@@ -91,8 +92,12 @@ def to_text(
     for i in range(r.start, r.stop, block_rows):
         part = slice(i, min(i + block_rows, r.stop))
         block = data[c, part].T if hdf5array != transpose else data[part, c]
-        for k, values in enumerate(numeric_block(block, int_na), start=i - r.start):
-            writer.writerow([names[k], *values.tolist()])
+        checked = numeric_block(block, int_na, allow_missing=allow_missing)
+        for k, values in enumerate(checked, start=i - r.start):
+            row = values.tolist()
+            if allow_missing:
+                row = [None if x != x else x for x in row]
+            writer.writerow([names[k], *row])
 
 
 def axis_dataset(group, data, axis, names, hdf5array):
@@ -101,7 +106,8 @@ def axis_dataset(group, data, axis, names, hdf5array):
     data.dims[axis].attach_scale(ids)
 
 
-def from_text(stream, handle, *, dataset="/matrix", tsv=False, hdf5array=False, block_rows=64):
+def from_text(stream, handle, *, dataset="/matrix", tsv=False, hdf5array=False, block_rows=64,
+              allow_missing=False):
     """Read a header, then extend the dataset in complete row batches."""
     if block_rows < 1:
         raise ValueError("block_rows must be positive")
@@ -137,7 +143,8 @@ def from_text(stream, handle, *, dataset="/matrix", tsv=False, hdf5array=False, 
             raise ValueError(f"wrong field count in data record {index}")
         names.append(check_id(record[0], seen))
         try:
-            batch.append([number(s) for s in record[1:]])
+            batch.append([np.nan if allow_missing and s in ("", "NA") else number(s)
+                          for s in record[1:]])
         except ValueError as exc:
             raise ValueError(f"data record {index} contains an invalid value ({exc})") from exc
         if len(batch) == block_rows:
@@ -165,6 +172,7 @@ def write_hdf5(args, stream, handle):
             stream,
             handle,
             dataset=args.dataset,
+            allow_missing=args.allow_missing,
             tsv=args.tsv,
             hdf5array=args.hdf5array,
             block_rows=args.block_rows,
@@ -179,6 +187,7 @@ def read_hdf5(args, handle, stream):
         to_text(
             dataset_at(handle, args.dataset),
             stream,
+            allow_missing=args.allow_missing,
             tsv=args.tsv,
             hdf5array=args.hdf5array,
             block_rows=args.block_rows,
@@ -235,6 +244,8 @@ def main():
         )
         cmd.add_argument("--block-rows", type=int, default=64, help="rows per batch (default 64)")
         cmd.add_argument("--tsv", action="store_true", help="use TSV instead of CSV")
+        cmd.add_argument("--allow-missing", action="store_true",
+                         help="exchange NaN or marked R integer NA with missing numeric fields")
     for cmd in (coordinates, columns):
         cmd.add_argument("--group", default="/matrix", help="sparse group path (default /matrix)")
         cmd.add_argument(
