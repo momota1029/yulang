@@ -10,6 +10,7 @@ pub(in super::super::super) struct Bound<'a> {
 pub(super) struct Context<'a> {
     pub globals: &'a [Option<V>],
     item: u8,
+    second: Option<u32>,
 }
 
 pub(in super::super::super) fn bind<'a, const TRACE: bool>(
@@ -20,27 +21,33 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
     seeds: usize,
 ) -> Option<Bound<'a>> {
     let f = p.functions.get(id as usize)?;
-    if !strict(f, id)
-        || f.next.is_some()
-        || f.arity != 1 + usize::from(seeds != 0)
-        || seeds >= SLOTS
-    {
+    if !strict(f, id) || seeds >= SLOTS {
+        return None;
+    }
+    let curried = f.next.is_some();
+    if (curried && seeds < 2) || f.arity != 1 + usize::from(seeds != 0 && !curried) {
         return None;
     }
     let mut b = Builder::new(p, seeds + 1, Some(up), TRACE);
     b.traversal = Some(Context {
         globals,
         item: seeds as u8,
+        second: f.next,
     });
     if seeds > 1 {
         let values: SmallVec<[Name; 4]> = (0..seeds as u8).map(Name::Value).collect();
         let tuple = b.fields(&values)?;
         b.locals.clear();
-        b.locals
-            .extend([Name::Empty, tuple, Name::Value(seeds as u8)]);
+        b.locals.extend([Name::Empty, tuple]);
+        if !curried {
+            b.locals.push(Name::Value(seeds as u8));
+        }
     }
     let code = b.lower(f.pc)?;
-    if code.tuple != (seeds > 1) || code.outputs.len() != seeds.max(1) {
+    if b.traversal.as_ref()?.second.is_some()
+        || code.tuple != (seeds > 1)
+        || code.outputs.len() != seeds.max(1)
+    {
         return None;
     }
     Some(Bound {
@@ -57,6 +64,22 @@ fn strict(f: &Function, id: u32) -> bool {
 }
 
 impl Builder<'_> {
+    // A destructuring stage can return the closure that consumes
+    // the item. Both stages must lower under one instruction budget.
+    pub(super) fn second_stage(&mut self, name: Name) -> Option<usize> {
+        let Name::Environment(id, _) = name else {
+            return None;
+        };
+        let context = self.traversal.as_mut()?;
+        let f = self.p.functions.get(id as usize)?;
+        if context.second.take()? != id || !strict(f, id) || f.arity != 1 || f.next.is_some() {
+            return None;
+        }
+        self.locals.clear();
+        self.locals.extend([name, Name::Value(context.item)]);
+        Some(f.pc)
+    }
+
     pub(super) fn eligible(&self, id: u32) -> bool {
         let f = &self.p.functions[id as usize];
         // The full body must lower within the shared instruction

@@ -3,9 +3,7 @@ use smallvec::{SmallVec, smallvec};
 
 use value::V;
 mod callbacks;
-mod fields;
 pub(in super::super) mod traversal;
-pub(in super::super) use fields::carry;
 mod returns;
 use returns::Exit;
 

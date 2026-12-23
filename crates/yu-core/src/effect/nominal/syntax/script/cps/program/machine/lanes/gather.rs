@@ -5,6 +5,23 @@ use super::*;
 use real::{inputs, traversal};
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
+    pub(in super::super) fn carry_fields(
+        &mut self,
+        id: u32,
+        up: &[V],
+        seq: Src,
+        fields: &[V],
+    ) -> Option<V> {
+        if !(2..=MAX_FIELDS).contains(&fields.len()) {
+            return None;
+        }
+        let sequence = self.read(seq).ok()?;
+        let (source, len) = Source::from(&sequence)?;
+        let seeds: SmallVec<[Word; MAX_FIELDS]> =
+            fields.iter().map(Word::number).collect::<Option<_>>()?;
+        self.with_columns(id, up, &source, len, &seeds)
+    }
+
     pub(in super::super) fn indexed<const MAP: bool>(
         &mut self,
         id: u32,
@@ -39,7 +56,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
             self.report.nested_numeric += block.calls;
             self.report.numeric_calls += len + block.calls;
-            self.report.calls += len + block.calls;
+            self.report.calls +=
+                len * (1 + usize::from(self.p.functions[id as usize].next.is_some())) + block.calls;
             self.report.tails += block.tails;
             if seeds.is_empty() {
                 self.report.mapped += len;

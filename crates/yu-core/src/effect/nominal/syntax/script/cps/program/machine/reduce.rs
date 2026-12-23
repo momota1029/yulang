@@ -19,9 +19,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if self.used > self.depth || self.calls.last().is_some_and(|r| r.root == SCALAR) {
             return Ok(());
         }
+        // An empty loop must never force an uninitialized global.
+        let Ok(callee) = self.read(fun) else {
+            return Ok(());
+        };
+        let (id, up) = match &callee {
+            V::Function(id) => (*id, &[][..]),
+            V::Closure(id, c) if c.guard.is_none() => (*id, c.captures.as_slice()),
+            _ => return Ok(()),
+        };
         if !MAP && let V::Tuple(fields, false) = &self.regs[dst] {
             let fields = fields.clone();
-            if let Some(result) = self.carry_fields(fun, sequence, &fields) {
+            if let Some(result) = self.carry_fields(id, up, sequence, &fields) {
                 self.regs[dst] = result;
                 self.pc = exit;
             }
@@ -35,15 +44,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             Word::Unit
         } else {
             return Ok(());
-        };
-        // An empty loop must never force an uninitialized global.
-        let Ok(callee) = self.read(fun) else {
-            return Ok(());
-        };
-        let (id, up) = match &callee {
-            V::Function(id) => (*id, &[][..]),
-            V::Closure(id, c) if c.guard.is_none() => (*id, c.captures.as_slice()),
-            _ => return Ok(()),
         };
         let f = &self.p.functions[id as usize];
         if f.arity != (if MAP { 1 } else { 2 }) {

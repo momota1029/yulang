@@ -92,3 +92,15 @@ say: ((-4)..<521).fold 0: \s i -> if i < 0 or i > 517: s else: s+xs[i]"#,
     );
     assert_eq!(t.reduced, 0);
 }
+
+#[test]
+fn a_curried_tuple_stage_can_read_a_column_after_destructuring() {
+    let t = check(
+        r#"my xs = (0..<521).map: \i -> i+1
+my step (s,n) i = (s+xs[i],n+1)
+say: (0..<521).fold (0,0) step"#,
+        "(135981, 521)\n",
+    );
+    assert_eq!(t.reduced, 521);
+    assert!(t.grouped_steps >= 521);
+}

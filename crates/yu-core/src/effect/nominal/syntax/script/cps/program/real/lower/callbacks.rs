@@ -168,6 +168,9 @@ impl Builder<'_> {
         {
             return None;
         }
+        if self.stack.is_empty() {
+            return self.second_stage(name);
+        }
         let (parent, next) = self.stack.pop()?;
         self.locals.truncate(self.base);
         self.locals.push(name);
