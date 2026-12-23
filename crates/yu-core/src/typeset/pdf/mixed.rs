@@ -1020,6 +1020,14 @@ pub fn layout_book_deferred<T: BookTarget>(
             }
         }
     }
+    if let Some(provider) = &deferred {
+        measurement::references(provider.labels, |paragraph| {
+            destinations
+                .get(paragraph)?
+                .as_ref()
+                .map(|(page, _)| folios.label(*page))
+        });
+    }
     measurement::observe(
         book,
         paragraphs,

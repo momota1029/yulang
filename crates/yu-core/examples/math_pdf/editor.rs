@@ -54,7 +54,8 @@ fn serve() -> Result<(), String> {
             .map_err(|e| e.to_string());
     }
     let measure = name == "--measure-layout";
-    let name = if measure {
+    let references = name == "--reference-index";
+    let name = if measure || references {
         args.next().ok_or("missing entry file")?
     } else {
         name
@@ -109,15 +110,21 @@ fn serve() -> Result<(), String> {
     for line in io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
         let mut bytes = Vec::new();
-        let response = if measure {
-            yu_core::typeset::pdf::mixed::measurement::capture(|| {
+        let response = if measure || references {
+            use yu_core::typeset::pdf::mixed::measurement;
+            let build = || {
                 let reply = connection.reply(&mut session, &line, &mut bytes);
                 if reply.get("error").is_some() {
                     Err(reply.to_string())
                 } else {
                     Ok(())
                 }
-            })?
+            };
+            if references {
+                measurement::capture_references(build)?
+            } else {
+                measurement::capture(build)?
+            }
         } else {
             connection.reply(&mut session, &line, &mut bytes)
         };

@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 
 thread_local! {
+    static REFERENCES: RefCell<Option<Value>> = const {RefCell::new(None)};
     static REPORT: RefCell<Option<Value>> = const {RefCell::new(None)};
 }
 
@@ -14,6 +15,82 @@ pub fn capture<E>(run: impl FnOnce() -> Result<(), E>) -> Result<Value, E> {
     let result = run();
     let measured = REPORT.replace(old);
     result.map(|_| measured.unwrap_or_default())
+}
+
+/// Collect destinations from the final pass only. Unlike glyph-level
+/// measurement this stays small for books with hundreds of pages.
+pub fn capture_references<E>(run: impl FnOnce() -> Result<(), E>) -> Result<Value, E> {
+    let old = REFERENCES.replace(Some(Value::Null));
+    let result = run();
+    let index = REFERENCES.replace(old);
+    result.map(|_| index.unwrap_or_default())
+}
+
+pub(super) fn references(labels: &dyn super::Labels, page: impl Fn(usize) -> Option<String>) {
+    REFERENCES.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        let Some(index) = guard.as_mut() else {
+            return;
+        };
+        let mut rows = serde_json::Map::new();
+        let mut remaining = 4usize << 20;
+        labels.visit_labels(&mut |key, number, paragraph| {
+            let Some(charge) = key
+                .len()
+                .checked_add(number.len())
+                .and_then(|n| n.checked_add(48))
+            else {
+                return;
+            };
+            if charge <= remaining
+                && let Some(folio) = page(paragraph)
+            {
+                remaining -= charge;
+                rows.insert(key.to_owned(), json!({"number":number,"page":folio}));
+            }
+        });
+        *index = json!({"version":1,"labels":rows});
+    });
+}
+
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+    struct Index;
+    impl super::super::Labels for Index {
+        fn lookup_label(&self, _: &str) -> Result<(&str, usize), String> {
+            unreachable!()
+        }
+        fn visit_labels(&self, visit: &mut dyn FnMut(&str, &str, usize)) {
+            visit("intro", "I", 0);
+            visit("thm_a", "A.2", 1);
+            visit("absent", "x", 2);
+        }
+    }
+    #[test]
+    fn index_uses_final_folios_without_retaining_a_failed_or_prior_layout() {
+        let report = capture_references(|| {
+            references(&Index, |_| Some("stale".into()));
+            references(&Index, |i| ["iv", "3"].get(i).map(|s| s.to_string()));
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        assert_eq!(
+            report,
+            json!({"version":1,"labels":{
+                "intro":{"number":"I","page":"iv"},
+                "thm_a":{"number":"A.2","page":"3"}
+            }})
+        );
+        assert!(
+            capture_references(|| {
+                references(&Index, |_| Some("old".into()));
+                Err(())
+            })
+            .is_err()
+        );
+        assert_eq!(capture_references(|| Ok::<_, ()>(())).unwrap(), Value::Null);
+    }
 }
 
 fn pt(v: f32) -> i32 {

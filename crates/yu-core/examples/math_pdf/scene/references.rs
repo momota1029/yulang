@@ -231,6 +231,14 @@ impl<'a> Index<'a> {
 }
 
 impl yu_core::typeset::pdf::mixed::Labels for Index<'_> {
+    fn visit_labels(&self, visit: &mut dyn FnMut(&str, &str, usize)) {
+        for (&name, label) in &self.entries {
+            if label.slide_page.is_none() {
+                visit(name, label.text, label.paragraph);
+            }
+        }
+    }
+
     fn lookup_label(&self, name: &str) -> Result<(&str, usize), String> {
         let label = self.named(name)?;
         Ok((label.description, label.paragraph))

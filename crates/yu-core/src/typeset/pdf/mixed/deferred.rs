@@ -14,6 +14,11 @@ pub trait Labels {
     /// The printed description and the zero-based destination paragraph.
     /// The mapping must remain fixed throughout a layout.
     fn lookup_label(&self, name: &str) -> Result<(&str, usize), String>;
+
+    /// Visit document names, printed numbers and destination paragraphs
+    /// only for an explicit reference-index export. Lookup-only providers
+    /// do not need to retain an enumerable table.
+    fn visit_labels(&self, _visit: &mut dyn FnMut(&str, &str, usize)) {}
 }
 
 pub struct Deferred<'a> {
