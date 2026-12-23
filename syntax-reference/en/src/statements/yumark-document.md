@@ -286,7 +286,7 @@ With `std::mark::ams::theorem`, start a proof with `\proof_heading[Proof for $x 
 to use math or references in its heading. Write `\qed_here()` immediately after a
 display to place the end-of-proof symbol on the display.
 With `std::mark::bibliography`, `\bib_at("key", "p. 15")` adds a page to one citation
-and `\bibliography(books, format=english_reference)` selects English formatting.
+and `\bibliography_as(english_reference, books)` selects English formatting.
 Group manual `\bibitem` entries in `\reference_list("References"){…}` or
 `\reference_section("参考文献"){…}`.
 

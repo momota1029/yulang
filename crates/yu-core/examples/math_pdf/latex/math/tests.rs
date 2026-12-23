@@ -52,6 +52,18 @@ fn function_arguments_do_not_acquire_an_inner_atom_gap() {
     let call = format!("<mrow><mi>f</mi>{group}</mrow>");
     assert_eq!(formula(&call).unwrap(), "f(x)");
     assert_eq!(formula(group).unwrap(), "(x)");
+    let hat =
+        "<mover accent='true'><mrow><mi>f</mi></mrow><mo stretchy='true'>\u{302}</mo></mover>";
+    assert_eq!(
+        formula(&format!("<mo>{{</mo>{hat}<mo>}}</mo>")).unwrap(),
+        r"\{\widehat{f}\}"
+    );
+    let fraction = hat.replace("<mi>f</mi>", "<mfrac><mi>x</mi><mi>y</mi></mfrac>");
+    assert!(
+        formula(&format!("<mo>{{</mo>{fraction}<mo>}}</mo>"))
+            .unwrap()
+            .contains(r"\left\{")
+    );
     let tall = call.replace("<mi>x</mi>", "<mfrac><mi>x</mi><mi>y</mi></mfrac>");
     assert_eq!(
         formula(&tall).unwrap(),

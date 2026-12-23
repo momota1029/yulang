@@ -1309,6 +1309,13 @@ pub fn layout_book_deferred<T: BookTarget>(
                         })
                         .map(|i| (g.items[i].text_range.start, x(i) - left))
                         .collect();
+                    // Discarded leading spaces don't have a glyph on the
+                    // first line. It still owns the formula and label ranges
+                    // for this paragraph, as well as its panel decorations.
+                    let first = row.glyphs.start == 0
+                        || p.text[..g.items[row.glyphs.start].text_range.start]
+                            .trim()
+                            .is_empty();
                     canvas.slide_line(
                         row.paragraph,
                         SlideLine {
@@ -1325,22 +1332,22 @@ pub fn layout_book_deferred<T: BookTarget>(
                                 row_width as f32 * geo.scale,
                             ]),
                             anchors,
-                            references: if row.glyphs.start == 0 {
+                            references: if first {
                                 p.references.iter().map(|(r, _)| r.clone()).collect()
                             } else {
                                 Vec::new()
                             },
-                            inline_cuts: if row.glyphs.start == 0 {
+                            inline_cuts: if first {
                                 p.inline_cuts.iter().map(|s| s.byte).collect()
                             } else {
                                 Vec::new()
                             },
-                            layer: if row.glyphs.start == 0 {
+                            layer: if first {
                                 p.slide_layer(layers.get(&row.paragraph))
                             } else {
                                 None
                             },
-                            rules: if row.glyphs.start == 0 {
+                            rules: if first {
                                 p.slide_rules().to_vec()
                             } else {
                                 Vec::new()

@@ -2150,7 +2150,10 @@ my print_references(format, books: reference_list) = {
     my render item = if books.raw: format:reference_record item.text else: item.text
     catalogue_rows work_mark render books.items
 }
-pub bibliography({format=reference_text}, books) = print_references format books.catalogue
+// Keep the ordinary unary function usable in expressions such as
+// "bibliography [a,b]" and when passing the renderer as an argument.
+pub bibliography books = print_references reference_text books.catalogue
+pub bibliography_as format books = print_references format books.catalogue
 
 my take_label(source: str) = case source.split "<label>":
     [plain] -> (plain,"")

@@ -198,6 +198,54 @@ fn piece<'a>(part: &Span<'a>, text: &str) -> Span<'a> {
     }
 }
 
+// An isolated relation or binary operator has one slot of its own
+// between the slots for its operands. A reference PDF can break on
+// either side. Only split at complete top-level MathML nodes and only
+// when the entire sequence agrees with the measured number of slots.
+fn inline_piece(xml: &str, bytes: usize, start: usize, end: usize) -> Option<String> {
+    let step = '\u{fffc}'.len_utf8();
+    if start >= end || end > bytes || ![bytes, start, end].iter().all(|n| n.is_multiple_of(step)) {
+        return None;
+    }
+    xml.strip_prefix("<mrow>")?.strip_suffix("</mrow>")?;
+    let doc = roxmltree::Document::parse(xml).ok()?;
+    let root = doc.root_element();
+    let mut edges = vec!["<mrow>".len()];
+    let mut operand = false;
+    for child in root.children().filter(|n| n.is_element()) {
+        // Inline division and punctuation are ordinary or punctuation
+        // atoms in tex_atom. They stay in the operand, even though
+        // MathML writes them as operators.
+        if !child.has_tag_name("mo")
+            || matches!(
+                child.text(),
+                Some("/" | "," | ";" | "!" | "∂" | "∇" | "…" | "⋯")
+            )
+        {
+            operand = true;
+        } else if operand
+            && child.attributes().len() == 0
+            && child.text()?.chars().count() == 1
+            && !matches!(
+                child.text()?,
+                "(" | ")" | "[" | "]" | "{" | "}" | "|" | "‖" | "⟨" | "⟩"
+            )
+        {
+            let op = child.range();
+            edges.extend([op.start, op.end]);
+            operand = false;
+        } else {
+            return None;
+        }
+    }
+    if !operand || edges.len() < 3 || bytes / step != edges.len() {
+        return None;
+    }
+    edges.push(xml.len() - "</mrow>".len());
+    let part = xml.get(edges[start / step]..edges[end / step])?;
+    Some(format!("<mrow>{part}</mrow>"))
+}
+
 // A wrapped paragraph is cut at byte offsets supplied by the native
 // renderer. Never split an object, a reference or a UTF-8 sequence, or
 // skip anything but whitespace discarded at a line break.
@@ -250,6 +298,9 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
                 piece(part, literal)
             } else if at == cursor && b == end {
                 part.clone()
+            } else if part.kind == "inline" {
+                let xml = inline_piece(&part.text, end - cursor, at - cursor, b - cursor)?;
+                piece(part, &xml)
             } else {
                 return None;
             };
@@ -266,6 +317,35 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
     }
     Some(rows)
 }
+// A single textblock often encloses a title, several paragraphs and a
+// display. Each has separate measured rows. Falling back to the top of the
+// rectangle for the whole panel can cover the frame title. Commit the
+// rendered rows and their citations only if the entire panel was accepted.
+pub(super) fn panel(
+    paper: &mut Paper,
+    spans: &[Span],
+    rect: Rect,
+    out: &mut String,
+) -> Result<bool, String> {
+    let blocks = || spans.chunk_by(|_, next| next.slide_tag().is_none());
+    if blocks().nth(1).is_none() {
+        return write(paper, spans, Some(rect), out);
+    }
+    if blocks().any(|block| block[0].lines.is_empty()) {
+        return Ok(false);
+    }
+    let saved = paper.index.clone();
+    let checkpoint = out.len();
+    for block in blocks() {
+        if !write(paper, block, Some(rect), out)? {
+            out.truncate(checkpoint);
+            paper.index = saved;
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 pub(super) fn write(
     paper: &mut Paper,
     spans: &[Span],

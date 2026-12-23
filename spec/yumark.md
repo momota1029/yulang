@@ -1502,7 +1502,7 @@ HTTPS リンクは描画済みの段落内の範囲と宛先を別途与える�
   `std::mark::page` の `\newpage()` は改ページ、`\vspace` の指定値は mm。
 - `std::mark::bibliography` の `read_bib` の結果は `\bib_field(books, "key", "year")` と
   `\bibliography(books)` で共有できる。
-  `\bibliography(books, format=english_reference)` は同じデータベースの各項目を
+  `\bibliography_as(english_reference, books)` は同じデータベースの各項目を
   英語の著者・年・書名・掲載先の順に組む。記述済みの項目はそのまま出力する。
 
 - `\bib_at("key", "Chapter 2")` は引用箇所を文献キーと分けて持つ。同じ文献の異なる

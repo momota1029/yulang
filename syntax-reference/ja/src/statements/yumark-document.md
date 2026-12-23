@@ -294,7 +294,7 @@ ltjsarticle(size=11, margin=23, manuscript::get())
 `std::mark::ams::theorem` で参照や数式を含む証明の見出しには、証明の冒頭で
 `\proof_heading[Proof for $x = 0$.]` を使う。`\qed_here()` は直前の別行式に証明の終端記号を置く。
 `std::mark::bibliography` の `\bib_at("key", "p. 15")` はその引用だけにページを添える。
-`\bibliography(books, format=english_reference)` で英語の項目書式を指定できる。
+`\bibliography_as(english_reference, books)` で英語の項目書式を指定できる。
 手入力の `\bibitem` は `\reference_list("References"){…}` または `\reference_section("参考文献"){…}` にまとめる。
 
 `std::mark::js` では、宣言部に `my step = step_heading("Step", "proof")` と書き、

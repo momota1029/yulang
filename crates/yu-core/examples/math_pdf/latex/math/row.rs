@@ -85,9 +85,29 @@ fn fence(n: Element<'_>) -> &str {
 // math. Keep normal fence atoms for ordinary function calls and sets.
 // Explicit sizes, fractions, vertical stacks and large operators still
 // require scalable delimiters, including when nested in a subexpression.
+// An ordinary accent on a variable does not require larger surrounding
+// fences. The accent itself may stretch horizontally to fit its base.
+fn ordinary_accent(n: Element<'_>) -> bool {
+    n.has_tag_name("mover")
+        && n.attribute("accent") == Some("true")
+        && n.last_element_child().is_some_and(|a| {
+            matches!(
+                a.text(),
+                Some("\u{302}" | "\u{303}" | "‾" | "¯" | "˙" | "¨")
+            )
+        })
+}
+
 fn needs_height(n: Element<'_>) -> bool {
     n.descendants()
         .filter(Element::is_element)
+        .filter(|part| {
+            !ordinary_accent(*part)
+                && !(part.has_tag_name("mo")
+                    && part.parent_element().is_some_and(|n| {
+                        ordinary_accent(n) && n.last_element_child() == Some(*part)
+                    }))
+        })
         .any(|part| match part.tag_name().name() {
             "mtable" | "mroot" | "msqrt" | "mfrac" | "munder" | "mover" | "munderover"
             | "menclose" => true,

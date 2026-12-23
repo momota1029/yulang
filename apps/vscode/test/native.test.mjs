@@ -32,6 +32,7 @@ test("the live book shares the PDF layout and recovers after an invalid edit", a
     const view = (revision, base, reset) => request({op:"view",revision,first:0,end:2,base,reset});
     const pdf = revision => request({op:"pdf",revision});
     const first = await build(1, Object.fromEntries(files));
+    assert.equal(first.error, undefined, JSON.stringify(first.error));
     assert.equal(JSON.parse(first.info).count, 2);
     const frame = await view(1);
     assert.ok(frame.paths.length);

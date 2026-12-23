@@ -317,7 +317,7 @@ fn render_step(
                 continue;
             }
         }
-        if placed::write(paper, content, Some(rect), out)? {
+        if placed::panel(paper, content, rect, out)? {
             positions.push(rect);
             spans = rest;
             continue;

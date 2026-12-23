@@ -24,6 +24,28 @@ fn at(x: f32, y: f32, start: usize, end: usize) -> SlideLine {
 }
 
 #[test]
+fn paragraphs_in_a_panel_use_their_own_baselines_and_fall_back_together() {
+    let input = format!(
+        concat!(
+            "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\n",
+            "place-start 1 \n\n|25 0 403 255 false\n",
+            "paragraph 1 layout\nslide-v1 {}\n|\ntext 1 \n\n|Title\n",
+            "paragraph 1 layout\nslide-v1 {}\n|\ntext 1 \n\n|Detail\n",
+            "place-end 1 \n\n|\nslide-end 1 \n\n|\n"
+        ),
+        FLOW, FLOW
+    );
+    let first = at(31., 73., 0, 5);
+    let last = at(32., 90., 0, 6);
+    let tex = placed(&input, &[(FLOW, &[first.clone()]), (FLOW, &[last])]).unwrap();
+    assert!(tex.contains(r"\yuAt{31.000}{73.000}"), "{tex}");
+    assert!(tex.contains(r"\yuAt{32.000}{90.000}"), "{tex}");
+    let fallback = placed(&input, &[(FLOW, &[first]), (FLOW, &[])]).unwrap();
+    assert!(!fallback.contains(r"\yuAt{31.000}"));
+    assert!(fallback.contains("Title") && fallback.contains("Detail"));
+}
+
+#[test]
 fn measured_rows_cut_only_at_utf8_boundaries_and_never_drop_text() {
     let input = format!(
         "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\nslide-style 11 \n\n|91 80 4\ntext 1 \n\n|春夏 秋冬\nslide-end 1 \n\n|\n"
@@ -61,6 +83,35 @@ fn operators_inside_one_inline_do_not_displace_the_following_run() {
     let tex = placed(&input, &[(FLOW, &[line])]).unwrap();
     assert!(tex.contains(r"\makebox[24.000bp][l]"), "{tex}");
     assert_eq!(tex.matches("を使う").count(), 1);
+}
+
+#[test]
+fn measured_break_inside_a_formula_keeps_both_sides_and_the_next_run() {
+    let input = format!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\ninline 1 \n\n|<mrow><mi>x</mi><mo>=</mo><msup><mi>y</mi><mn>2</mn></msup></mrow>\ntext 1 \n\n|です\nslide-end 1 \n\n|\n"
+    );
+    let mut line = at(20., 62., 0, 6);
+    line.inline_cuts = vec![3, 6];
+    let second = at(30., 74., 6, 15);
+    let tex = placed(&input, &[(FLOW, &[line.clone(), second])]).unwrap();
+    assert!(tex.contains(r"\yuAt{20.000}{62.000}"), "{tex}");
+    assert!(tex.contains(r"\yuAt{30.000}{74.000}"), "{tex}");
+    assert_eq!(tex.matches("x =").count(), 1);
+    assert_eq!(tex.matches("y^{2}").count(), 1);
+    assert_eq!(tex.matches("です").count(), 1);
+    let quotient = input.replace("</msup>", "</msup><mo>/</mo><mi>d</mi>");
+    let divided = placed(&quotient, &[(FLOW, &[line.clone(), at(30., 74., 6, 15)])]).unwrap();
+    assert!(divided.contains(r"\yuAt{30.000}{74.000}"), "{divided}");
+    assert_eq!(divided.matches("y^{2} / d").count(), 1);
+    line.end = 3;
+    let before = placed(&input, &[(FLOW, &[line.clone(), at(30., 74., 3, 15)])]).unwrap();
+    assert!(before.contains(r"\yuAt{30.000}{74.000}"));
+    assert_eq!(before.matches("= y^{2}").count(), 1);
+    // A cut inside a slot must retain the original unsplit expression.
+    line.end = 4;
+    let fallback = placed(&input, &[(FLOW, &[line, at(30., 74., 4, 15)])]).unwrap();
+    assert!(!fallback.contains(r"\yuAt{20.000}"));
+    assert!(fallback.contains("x = y^{2}"));
 }
 
 #[test]

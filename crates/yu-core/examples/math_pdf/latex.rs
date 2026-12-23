@@ -222,7 +222,7 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
     Ok(result)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Index {
     metrics: Option<article::Metrics>,
     labels: BTreeMap<String, (String, String)>,
