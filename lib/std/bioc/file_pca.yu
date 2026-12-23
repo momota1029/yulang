@@ -1,0 +1,133 @@
+// Two passes over tall files fit the right singular directions without
+// storing observation scores. Read scores separately, in bounded blocks.
+use std::bioc::{*, positions, paired_map}
+use std::bioc::files::{*, fold_named_blocks}
+use std::bioc::scaled::{*, rms_rows}
+use std::bioc::delayed::*
+use std::bioc::singular::{*, checked_rank, zero_triangle, array_rows, project_columns, direction}
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::multivariate::{*, jacobi_columns, jacobi_spectrum}
+
+pub struct file_pca_model {
+    rows:int, names:list str, rotation:array (list float), sdev:array float,
+    variance:array float, transform:column_scaling
+} with:
+    pub model.predict_rows source = predict_file_pca model source
+    pub model.fold_score_blocks size = \z step file -> fold_score_blocks size z step file model
+
+pub role FileDecompositions 'm:
+    pub m.file_singular_values = file_singular_values(m)
+    pub m.fit_file_pca = fit_file_pca(m)
+impl FileDecompositions 'm
+
+pub file_singular_values({center=false,scale=false,rank=nil,block_size=64}, file) =
+    my data = reduce_file false center scale rank block_size file
+    if data.peak == 0.0: [..(0..<data.k).map: \_ -> 0.0]
+    else:
+        my kernel = jacobi_spectrum data.columns
+        my d = (0..<data.k).map: \j -> data.peak*(kernel.scale*kernel.lengths[kernel.indices[j]])
+        check_values d
+        [..d]
+
+pub fit_file_pca({center=true,scale=false,rank=nil,block_size=64}, file) =
+    my data = reduce_file true center scale rank block_size file
+    if data.peak == 0.0: builtin::abort "bioc: no variation for PCA"
+    my kernel = jacobi_columns data.columns
+    my p = builtin::length data.names
+    my ids = (positions data.k).map: \j -> kernel.indices[j]
+    my axis j =
+        my v = (0..<p).map: \i -> kernel.rotated[(2*j+1)*p+i]
+        my sign = direction v
+        v.map: \x -> x*sign
+    my total = sum kernel.squares
+    my variance = ids.map: \j -> 100.0*(kernel.squares[j]/total)
+    my divisor = root(1.0*(data.n-1))
+    my sd = ids.map: \j -> data.peak*((kernel.scale*kernel.lengths[j])/divisor)
+    check_values sd
+    file_pca_model {rows:data.n,names:data.names,rotation:array_rows (ids.map axis),
+                    sdev:[..sd],variance:[..variance],transform:data.transform}
+
+pub predict_file_pca(model:file_pca_model, source) =
+    project_columns model.transform (transpose model.rotation) source
+
+pub fold_score_blocks size initial f file (model:file_pca_model) =
+    my axes = transpose model.rotation
+    my score a i block =
+        my values = project_columns model.transform axes (delayed_rows block)
+        f a i [..values]
+    my result = fold_named_blocks model.names size initial score file
+    my k = builtin::length axes
+    my names = (positions k).map: \j -> "PC%{j+1}"
+    {rows:result.rows,cols:k,names:names,state:result.state}
+
+// Pass 1 selects a per-column unit before any squaring. Subtract a
+// common origin first where possible. If that difference overflows,
+// the normalized QR can center the raw values instead.
+my limits centered (file:matrix_file) =
+    my empty:list float = []
+    my larger a b = if b > a: b else: a
+    my update (base,raw,span) i (row:list float) =
+        my xs = row.map magnitude
+        if i == 0:
+            my zero = row.map: \_ -> 0.0
+            if centered: (row,xs,zero) else: (zero,xs,xs)
+        else:
+            my sizes = paired_map larger raw xs
+            if centered:
+                my ds = paired_map (\x a -> magnitude (x-a)) row base
+                (base,sizes,paired_map larger span ds)
+            else: (base,sizes,sizes)
+    my first = fold_file_rows (empty,empty,empty) update file
+    my (base,raw,span) = first.state
+    my origin = paired_map (\a d -> if finite d: a else: 0.0) base span
+    my units = paired_map (\x d -> if finite d: d else: x) raw span
+    {n:first.rows,names:first.names,p:first.cols,origins:[..origin],units:[..units]}
+
+my ratio x scale = if scale == 0.0: 0.0 else: x/scale
+
+my reduce_file pca centered scaled limit (size:int) file =
+    if size < 1: builtin::abort "bioc: nonpositive block size"
+    case limit:
+        nil -> ()
+        just k -> if k < 1: builtin::abort "bioc: invalid decomposition rank"
+    my info = limits centered file
+    if pca and info.n < 2: builtin::abort "bioc: PCA requires at least two samples"
+    my k = checked_rank limit size info.n info.p
+    if scaled and info.n < 2: builtin::abort "bioc: insufficient observations"
+    my skip = if centered: 1 else: 0
+    my ids = positions info.p
+    my convert row =
+        my values = ids.map: \j -> ratio (row[j]-info.origins[j]) info.units[j]
+        if centered: [1.0]+values else: values
+    my step r i rows = qr_update r (rows.map convert)
+    my initial = zero_triangle (info.p+skip)
+    my reduced = fold_named_blocks info.names size initial step file
+    if not (reduced.rows == info.n): builtin::abort "bioc: file row count changed"
+    finish_file info k skip centered scaled reduced.state
+
+// BiocFiles.intercept_mean and remove_intercept. Removing the first
+// row and column leaves exactly the cross-products of centered data.
+my finish_file info k skip centered scaled (r:list (list float)) =
+    my n = info.n
+    my ids = positions info.p
+    my column j = ids.map: \i -> r[skip+i][skip+j]
+    my raw = ids.map column
+    my offset j = if centered: info.units[j]*(r[0][j+1]/r[0][0]) else: 0.0
+    my offsets = ids.map offset
+    my scale j =
+        if not scaled: 1.0
+        else:
+            my s = info.units[j]*rms_rows n raw[j]
+            if s == 0.0: builtin::abort "bioc: cannot scale a constant feature"
+            s
+    my scales = ids.map scale
+    check_values offsets
+    check_values scales
+    my transform = column_scaling {origins:info.origins,offsets:[..offsets],scales:[..scales]}
+    my peak = if scaled: 1.0 else: maximum info.units
+    my normalized j =
+        my d = if scaled: scales[j] else: peak
+        my factor = ratio info.units[j] d
+        raw[j].map: \x -> x*factor
+    {n:n,names:info.names,k:k,transform:transform,peak:peak,columns:ids.map normalized}

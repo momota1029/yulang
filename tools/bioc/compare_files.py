@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Compare native file-backed PCA on synthetic observations with NumPy LAPACK."""
+
+import argparse
+import csv
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+import numpy as np
+
+
+@dataclass
+class Case:
+    name: str
+    x: np.ndarray
+    block: int
+    center: bool = True
+    scale: bool = False
+    rank: int | None = None
+
+
+def cases():
+    rng = np.random.default_rng(307)
+    x = rng.integers(-32, 32, (17, 6)).astype(float)
+    yield Case("one_row_blocks", x, 1)
+    yield Case("partial_last", x, 4, rank=3)
+    yield Case("all_at_once", x, 64, scale=True)
+    yield Case("wide", x[:4], 3, scale=True)
+    yield Case("uncentered_rms", x.T, 2, center=False, scale=True, rank=3)
+    yield Case("raw", x, 4, center=False)
+    yield Case("shared_origin", x * 2.0 + 1e16, 5)
+    yield Case("very_different_units", x * 10.0**np.arange(-300, 300, 100), 7, scale=True)
+    yield Case("overflowing_difference", np.array([[1.4e308]] + [[-1.4e308]] * 3),
+               3, scale=True)
+    yield Case("tied", np.diag([4., 4., 2., 0., 0.]), 2, center=False)
+    yield Case("one_direction", np.outer(x[:, 0], x[0]), 6)
+    yield Case("many_blocks", rng.normal(size=(139, 4)), 9, rank=2)
+
+
+def write_inputs(directory, x, new):
+    ids = [f"channel {i}" for i in range(x.shape[1])]
+    ids[0] = 'α, "north"'
+    with (directory / "train.csv").open("w", encoding="utf-8-sig", newline="") as f:
+        table = csv.writer(f)
+        table.writerow([""] + ids)
+        for i, row in enumerate(x):
+            table.writerow([f"station,\n{i}", *row])
+    with (directory / "new.tsv").open("w", encoding="utf-8", newline="") as f:
+        table = csv.writer(f, delimiter="\t")
+        table.writerow(["region"] + ids[::-1])
+        for i, row in enumerate(new):
+            table.writerow([f"east {i}", *row[::-1]])
+
+
+def program(case):
+    ids = list(range(1, case.x.shape[1] + 1))
+    rank = f"just {case.rank}" if case.rank else "nil"
+    center = str(case.center).lower()
+    scale = str(case.scale).lower()
+    return rf"""use std::bioc::files::*
+use std::bioc::file_pca::*
+my path s = std::text::path::of_bytes: std::text::str::to_bytes s
+my x = csv_matrix(columns=just {ids},path "train.csv")
+my y = tsv_matrix(path "new.tsv")
+my p = fit_file_pca(center={center},scale={scale},block_size={case.block},rank={rank},x)
+say: file_singular_values(center={center},scale={scale},block_size={case.block},x)
+say p.sdev
+say p.variance
+say p.rotation
+say: (p.fold_score_blocks {case.block} [] (\a i rows -> a+rows) x).state
+say: (p.fold_score_blocks 2 [] (\a i rows -> a+rows) y).state
+"""
+
+
+def transform(case, new):
+    # Retain small common-origin differences. For the extreme case do
+    # the whole reference calculation in units of 1e308.
+    unit = 1e308 if np.max(np.abs(case.x)) > 1e307 else 1.
+    x = case.x / unit
+    y = new / unit
+    if case.center:
+        delta = x - x[0]
+        shift = delta.mean(axis=0)
+        x, y = delta - shift, (y - x[0]) - shift
+    if case.scale:
+        size = np.max(np.abs(x), axis=0)
+        norm = np.linalg.norm(x / size, axis=0) / np.sqrt(len(x) - 1)
+        x, y = x / size / norm, y / size / norm
+    return x, y
+
+
+def compare(cli, directory, case):
+    # Reverse columns on disk. The file reader aligns the predictions
+    # by header, including the quoted non-ASCII name.
+    new = case.x[[1, 0, -1]].copy()
+    new[-1] = case.x[0] / 2 + case.x[-1] / 2
+    write_inputs(directory, case.x, new)
+    result = subprocess.run([cli, "run"], cwd=directory, input=program(case),
+                            text=True, capture_output=True, timeout=120)
+    if result.returncode:
+        raise RuntimeError(f"{case.name}\n{result.stderr}")
+    d, sd, pct, v, scores, test = (np.asarray(json.loads(line), dtype=float)
+                                    for line in result.stdout.splitlines())
+    z, y = transform(case, new)
+    ref = np.linalg.svd(z, compute_uv=False)
+    k = case.rank or len(ref)
+
+    def same(label, actual, expected):
+        np.testing.assert_allclose(actual, expected, rtol=2e-10, atol=2e-10,
+                                   equal_nan=False, err_msg=f"{case.name} {label}")
+
+    same("all singular values", d, ref)
+    same("sdev", sd, ref[:k] / np.sqrt(len(z) - 1))
+    same("full denominator", pct, 100 * ref[:k]**2 / (ref @ ref))
+    same("orthonormal rotation", v.T @ v, np.eye(k))
+    # Invariant to the sign of each vector and to rotations in tied spaces.
+    same("right singular subspaces", (z.T @ z @ v) / ref[0]**2,
+         v * (ref[:k] / ref[0])**2)
+    same("training", scores, z @ v)
+    same("prediction", test, y @ v)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cli", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="yu-bioc-files-") as name:
+        for case in cases():
+            compare(args.cli.resolve(), Path(name), case)
+            print(case.name, "passed")
+
+
+if __name__ == "__main__":
+    main()

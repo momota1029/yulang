@@ -42,3 +42,51 @@
 ```yulang
 say: ["x"].fold (just 1) (\s x -> s)
 ```
+
+## 行番号付きの数値ブロック
+
+[BiocFiles](../../lean/Yulang/BiocFiles.lean) の `next_index` は、先頭位置が `i` のブロックを
+処理すると次の位置が `i + ブロック長` になることを扱う。`indexed_blocks` は各ブロックを
+同じ行処理で畳み込んだとき、ブロックをつないで最初から畳み込んだ場合と結果と位置が一致する
+ことを示す。入力は復号済みのデータ行で、先頭位置は 0 から数える。表の見出し、空行、
+引用符内部の改行は 1 観測に数えない。任意のブロック処理に分割不変性を主張するものではない。
+`lake build --wfail Yulang.BiocFiles` と `lake env lean --trust=0 --stdin` で検査した
+この 2 定理の依存公理は `propext` と `Quot.sound`。
+
+## 切片を付けた QR 分解と中心化
+
+列を 0 始まりで数え、行列の第 0 列にすべて 1 の切片を置く。
+三角化の結果を先頭行 `t` とそれ以降の行 `S` に分ける。
+入力と三角化後のすべての列間内積が等しく、`S` の第 0 列がゼロとする。
+`t[j] = t[0] c[j]` なら、元の第 j 列の和は `観測数 × c[j]` に等しい。
+すべてのデータ列でこの関係を満たす `c` を引いた行列と、`S` のデータ列では
+各列間の内積が等しい。最後に列別に尺度を掛けると第 i 列と第 j 列の内積は
+両列の倍率の積だけ変わる。このため、列の中心を取り除いて標準化するときにも、
+小さい三角行列から右特異ベクトルと特異値を計算できる。
+
+[BiocFiles](../../lean/Yulang/BiocFiles.lean) の `centered_gram`、`zero_first`、
+`intercept_mean`、`remove_intercept`、`scale_columns` が対応する。
+可換環で列の内積の保存を前提とした主張で、実際の丸めや分解自体は対象外。
+三角化側の条件は [BiocSparse.gram_blocks](../../lean/Yulang/BiocSparse.lean) を参照。
+この 5 定理の単体検査での依存公理は `propext, Classical.choice, Quot.sound`。
+
+## 数値表とファイルからの学習の照合
+
+```sh
+cargo test --locked -p yu-core --features syntax --test script_file_chunks -- bioc_files::
+python3 -B tools/bioc/compare_files.py "$cli"
+"$cli" run examples/bioc/files/pca.yu
+```
+
+ネイティブの 11 件で Matrix Market に加え、区切り、ヘッダー省略、BOM、入力ブロックを
+またぐ引用符内の改行、空ファイルと見出しだけの表、エラー行番号、列の照合、
+二乗や差があふれる値の標準化、全成分の分母を検査した。
+`fold_file_rows` と `fold_file_blocks` の時点で行またはブロックを集約する。
+保持範囲や複数回の読み出しは[ファイルの手引き](../../examples/bioc/files.md)に記載した。
+
+NumPy 2.3.5 と照合した 12 条件は、分割幅 1、末尾の端数、一括、横長、非中心化での尺度調整、
+調整なし、1e16 の共通基準、列ごとの尺度差、中心化の途中であふれる値、重複した特異値、
+階数 1、139 行の表。特異値全体、標準偏差、寄与率、軸の直交性、固有方程式、
+学習と列を逆順にした別ファイルへの予測を検査した。得点は Yulang が返した軸と
+独立に変換した入力の積に対して照合し、向きや重根内の基底は固定しなかった。
+相対・絶対許容差はともに 2e-10。計測したメモリ上限や任意の入力に対する誤差限界ではない。

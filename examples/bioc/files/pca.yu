@@ -1,0 +1,20 @@
+// Run from the repository root with a native Yulang CLI.
+use std::bioc::files::*
+use std::bioc::file_pca::*
+
+my path name = std::text::path::of_bytes: std::text::str::to_bytes ("examples/bioc/files/"+name)
+my training = csv_matrix(columns=just [1,2],path "readings.csv")
+my prediction = tsv_matrix(path "next.tsv")
+my total = training.fold_file_rows 0.0: \s i row -> s+row[0]
+say: (total.names,total.rows,total.state/total.rows)
+
+my fit = fit_file_pca(rank=just 1,block_size=2,training)
+say fit.variance
+
+// Index and block width refer to the new observations. No scores
+// have to be kept after this call to display.
+my display count first scores =
+    say: (first,scores)
+    count+builtin::length scores
+my out = fit.fold_score_blocks 2 0 display prediction
+say: (out.names,out.state)

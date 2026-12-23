@@ -213,7 +213,7 @@ our expand_axes(n: int, ids: array int, weight: float, k: int, axes: list (list 
         my rows = positions n
         (used..<k).fold expanded: \basis _ -> basis+[complement rows basis]
 
-my direction(xs: list float) =
+our direction(xs: list float) =
     my pivot a x = if magnitude x > magnitude a: x else: a
     if xs.fold 0.0 pivot < 0.0: -1.0 else: 1.0
 

@@ -160,6 +160,8 @@ impl ScriptModule {
         ("std::bioc::compact", Self::BiocCompact),
         ("std::bioc::products", Self::BiocProducts),
         ("std::bioc::randomized", Self::BiocRandomized),
+        ("std::bioc::files", Self::BiocFiles),
+        ("std::bioc::file_pca", Self::BiocFilePca),
         ("std::bioc::matrix_market", Self::BiocMatrixMarket),
         ("std::bioc::matrix", Self::BiocMatrix),
         ("std::bioc::multi_assay", Self::BiocMultiAssay),

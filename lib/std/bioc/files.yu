@@ -1,0 +1,96 @@
+// Native UTF-8 text readers. A matrix_file stores a typed path and
+// projection. Rows and blocks are read afresh for each fold.
+use std::bioc::{*, positions, axis_ids, locate_ids}
+use std::stats::*
+use std::stats::table::{*, strip_bom, delimited_rows, parse_number, indexed_names}
+
+pub struct matrix_file {
+    location:std::text::path::path, tab:bool, header:bool, columns:array int
+} with:
+    pub file.fold_file_rows = \z f -> fold_file_rows z f file
+    pub file.fold_file_blocks size = \z f -> fold_file_blocks size z f file
+
+pub csv_matrix({header=true,columns=nil}, path: std::text::path::path) =
+    source_file false header columns path
+
+pub tsv_matrix({header=true,columns=nil}, path: std::text::path::path) =
+    source_file true header columns path
+
+my source_file tab header columns path =
+    my ids = case columns:
+        nil -> []
+        just selected ->
+            if builtin::length selected == 0: builtin::abort "bioc: no file columns"
+            selected
+    matrix_file {location:path,tab:tab,header:header,columns:[..ids]}
+
+my labels (file:matrix_file) (wanted:list str) fields =
+    my width = builtin::length fields
+    my names = if file.header: fields else: axis_ids width
+    // A row-label column exported with a blank leading header may be
+    // skipped explicitly, or matched past when predicting by name.
+    my skip = if names[0] == "" and width > 1: 1 else: 0
+    my columns = (skip..<width).map: \i -> names[i]
+    my matching = builtin::length wanted > 0
+    my ids = if builtin::length file.columns > 0: file.columns
+        else if matching: (skip..<width).map: \i -> i
+        else: positions width
+    if skip > 0:
+        for i in ids:
+            if i == 0: builtin::abort "stats: empty column name"
+    my selected = indexed_names (ids.map: \i -> i-skip) [columns]
+    my order = if matching: locate_ids wanted selected else: positions (builtin::length ids)
+    {width:width,names:gather order selected,indices:gather order ids}
+
+my read_record file wanted f (info,count,state) fields =
+    my first = info.width == 0
+    my data = if first: labels file wanted fields else: info
+    if first and file.header: (data,count,state)
+    else:
+        if not (builtin::length fields == data.width):
+            builtin::abort "bioc: ragged matrix at data row %{count+1}"
+        my value k = parse_number fields[data.indices[k]] data.names[k] count
+        my row:list float = [..(0..<builtin::length data.names).map value]
+        (data,count+1,f state count row)
+
+// An odd number of quotes flips the inside/outside state. Escaped
+// pairs do not flip it. Let the shared parser validate complete records.
+my consume separator step (first,pending,state) (raw:str) =
+    my line = if first: strip_bom raw else: raw
+    my flip = line.contains "\"" and builtin::int_mod(builtin::length (line.split "\""),2) == 0
+    my inside = builtin::length pending > 0
+    if not (inside == flip): (false,pending+[line],state)
+    else:
+        my body = if inside: builtin::str_join (pending+[line]) "" else: line
+        my rows = delimited_rows separator body
+        (false,[],rows.fold state step)
+
+pub fold_file_rows initial f file = fold_rows [] initial f file
+
+my fold_rows wanted initial f (file:matrix_file) =
+    my separator = if file.tab: "\t" else: ","
+    my labels:list str = []
+    my indices:list int = []
+    my info = {width:0,names:labels,indices:indices}
+    my step = consume separator (read_record file wanted f)
+    my lines:list str = []
+    my prefix = lines.fold (true,lines,(info,0,initial)) step
+    my (_,pending,(schema,n,state)) = std::io::file::fold_lines file.location prefix step
+    if builtin::length pending > 0: builtin::abort "stats: unterminated quoted field"
+    if schema.width == 0: builtin::abort "bioc: empty matrix file"
+    {rows:n,cols:builtin::length schema.names,names:schema.names,state:state}
+
+pub fold_file_blocks size initial f file = fold_named_blocks [] size initial f file
+
+our fold_named_blocks wanted (size:int) initial f file =
+    if size < 1: builtin::abort "bioc: nonpositive block size"
+    my empty:list (list float) = []
+    my add (value,block) i row =
+        my rows = block+[row]
+        if builtin::length rows == size: (f value (i+1-size) [..rows],empty)
+        else: (value,rows)
+    my result = fold_rows wanted (initial,empty) add file
+    my (value,last_rows) = result.state
+    my len = builtin::length last_rows
+    my state = if len == 0: value else: f value (result.rows-len) [..last_rows]
+    {rows:result.rows,cols:result.cols,names:result.names,state:state}

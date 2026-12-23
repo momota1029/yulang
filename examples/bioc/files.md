@@ -1,0 +1,85 @@
+# CSV と TSV を読みながら主成分を求める
+
+[入力 CSV](files/readings.csv) の 4 観測から 1 成分を学習し、
+[次の TSV](files/next.tsv) の 3 観測に当てる。[コード全体](files/pca.yu) は
+リポジトリのルートで手元のファイルを読める CLI を使って実行する。
+
+```sh
+out=${CARGO_TARGET_DIR:-target}
+"$out/release/yulang" run examples/bioc/files/pca.yu
+```
+
+ここでは **1 行が 1 観測、1 列が 1 変数**。地点名は文字列のまま除き、
+`level` と `change` を学習に使う。次の表は列の順番が違う。
+`fit` は学習時の変数名を使って並べ直し、学習時の平均を引いてから得点を求める。
+
+```yu
+use std::bioc::files::*
+use std::bioc::file_pca::*
+
+my path s = std::text::path::of_bytes: std::text::str::to_bytes s
+my training = csv_matrix(columns=just [1,2],path "examples/bioc/files/readings.csv")
+my fit = fit_file_pca(rank=just 1,block_size=2,training)
+my next_file = tsv_matrix(path "examples/bioc/files/next.tsv")
+my result = fit.fold_score_blocks 2 0 (\n i scores -> n+builtin::length scores) next_file
+say: (fit.variance,result.names,result.state)
+```
+
+この例の第 1 成分は `change` の軸で寄与率は 80%。ブロックの先頭位置は 0 と 2、
+得点は丸めると 5、−1、2 になる。上の式で保持する集計値は件数の 3 だけ。
+
+## 読み出し
+
+`std::bioc::files` の `csv_matrix` と `tsv_matrix` は
+`std::text::path::path` から `matrix_file` を作る。読み出しは処理ごとに始まる。
+
+| 操作 | 渡される値 |
+| --- | --- |
+| `fold_file_rows z f file`、`file.fold_file_rows z f` | `f 状態 行番号 数値行` |
+| `fold_file_blocks b z f file`、`file.fold_file_blocks b z f` | `f 状態 先頭行番号 数値行の配列` |
+
+- 位置はすべて 0 始まり。行番号は見出しと空行を除いた観測の順番。
+  正の `b` を渡す。最後は `b` 行より短いことがあり、空のブロックは渡さない。
+- 戻り値の `rows` は観測数、`cols` と `names` は渡した列の数と名前、`state` は最後の状態。
+  見出しだけなら 0 行で初期値を返す。列の決まらない空ファイルはエラー。
+- 既定は先頭行に見出しがある全列。見出しは空欄や重複を避ける。
+  `columns=just [2,1]` のように、元の列位置で選択と並べ替えができる。
+  行名用に先頭の見出しが空欄ならその列を選択から外す。
+  `header=false` では第 1 行もデータとし、元の列番号の十進表記を名前とする。
+- 区切り、二重引用符、引用符内の改行は `std::stats::table` の規則に従う。
+  UTF-8 の先頭の BOM は読み飛ばす。選んだ値はすべて有限の数値が必要。
+  空欄、`NA` などの非数値や列数の違う行はエラー。
+
+## 分解と予測
+
+`std::bioc::file_pca` の `FileDecompositions` は既定の指定なら
+`file.file_singular_values` と `file.fit_file_pca` で呼び出せる。
+
+| 関数 | 既定の処理 |
+| --- | --- |
+| `file_singular_values(file)` | 元の行列の特異値を大きい順に返す |
+| `fit_file_pca(file)` | 列の中心を引いて、2 行以上のデータから `file_pca_model` を作る |
+| `predict_file_pca fit m`、`fit.predict_rows m` | [MatrixSource](sources.md) の列を学習時と同じ順に渡し、全得点を受け取る |
+| `fold_score_blocks b z f file fit`、`fit.fold_score_blocks b z f file` | 列名で合わせ、`f 状態 先頭行番号 得点行の配列` で集計する |
+
+`center` は列ごとの中心化、`scale=true` は処理後の各列を二乗和の
+`n−1` 分の 1 の平方根で割る指定。尺度が 0 の列は標準化できない。
+`rank=just k` は先頭 `k` 成分を返す。省略時は行数と列数の小さい方まで。
+`block_size` の既定値は 64。得点計算のブロック幅は学習時と変えてよい。
+
+モデルには学習時の観測数 `rows`、列名 `names`、列変換 `transform`、
+負荷量 `rotation`（変数 × 成分）、標準偏差 `sdev`、全成分を分母にした
+寄与率 `variance`（%）が入る。学習データの得点も `fold_score_blocks` で取り出す。
+予測用ファイルの余分な列は無視し、必要な名前がなければエラー。
+集計結果の `names` は `PC1` から順に並び、`cols` は成分数になる。
+
+## 読み出す回数と大きさ
+
+学習では 1 回目に各列の値の範囲を調べ、2 回目にブロックごとに QR 分解を更新する。
+中心化する場合は先頭に 1 の列を足して三角化し、切片に対応する行と列を取り除く。
+得点を得るには対象ファイルをもう一度読む。処理中のファイルは変更しないこと。
+
+変数が `p` 個、ブロックが `b` 行のとき、保持する数値は
+`O(p² + bp)`。入力の最長レコードや利用者が集計状態に残すデータは別に必要になる。
+縦に長い表に向く。`rank` を小さくしても三角行列の幅は変わらない。
+列が多く非ゼロが少ないときは[疎行列](sparse.md)と[近似分解](randomized.md)も参照。

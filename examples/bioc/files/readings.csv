@@ -1,0 +1,5 @@
+station,level,change
+"north, lower",9,0
+"north, upper",11,0
+east,10,-2
+west,10,2
