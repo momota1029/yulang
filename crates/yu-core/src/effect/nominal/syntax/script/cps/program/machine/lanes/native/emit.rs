@@ -10,7 +10,7 @@ use cranelift_codegen::ir::{condcodes::FloatCC, types::F64};
 pub(super) enum Phase {
     Entry(Reg),
     Row(Reg),
-    Element { seed: Reg, item: Reg },
+    Element { header: Block, item: Reg },
 }
 
 impl Phase {
@@ -33,11 +33,15 @@ impl Phase {
             }
             let val = |i: Slot| values[i as usize];
             let value = match node.op {
-                Expr::Seed | Expr::Item => {
-                    let Self::Element { seed, item } = self else {
+                Expr::Seed(_) | Expr::Item => {
+                    let Self::Element { header, item } = self else {
                         return None;
                     };
-                    if node.op == Expr::Seed { seed } else { item }
+                    if let Expr::Seed(k) = node.op {
+                        *f.block_params(header).get(k as usize + 1)?
+                    } else {
+                        item
+                    }
                 }
                 Expr::Row => {
                     let Self::Row(row) = self else {

@@ -11,15 +11,28 @@ impl Kernel {
         item: Kind,
         row: Option<u32>,
     ) -> Option<Self> {
+        Self::lower_fields(plan, captures, seed.as_slice(), item, row)
+    }
+
+    pub(super) fn lower_fields(
+        plan: &Guarded,
+        captures: &[Word; real::SLOTS],
+        seeds: &[Kind],
+        item: Kind,
+        row: Option<u32>,
+    ) -> Option<Self> {
+        if seeds.len() > MAX_FIELDS || plan.code.outputs.len() != seeds.len().max(1) {
+            return None;
+        }
         let mut b = Builder {
             names: [None; real::SLOTS],
             nodes: Vec::with_capacity(plan.code.ops.len() + plan.inputs.len() + 2),
             counts: (0, 0),
         };
-        if let Some(k) = seed {
-            b.names[0] = Some(b.push(k, Expr::Seed)?);
+        for (i, &kind) in seeds.iter().enumerate() {
+            b.names[i] = Some(b.push(kind, Expr::Seed(i as Slot))?);
         }
-        b.names[usize::from(seed.is_some())] = Some(b.push(item, Expr::Item)?);
+        b.names[seeds.len()] = Some(b.push(item, Expr::Item)?);
         for input in &plan.inputs {
             let inputs::Kind::Value(pos) = input.kind else {
                 continue;
@@ -36,15 +49,19 @@ impl Kernel {
             b.names[pos as usize] = Some(b.push(kind, op)?);
         }
         b.sequence(&plan.code.ops, 0, plan.code.ops.len())?;
-        let output = b.get(plan.code.outputs[0])?;
-        let kind = b.kind(output);
-        if seed.is_some_and(|k| k != kind) || kind == Kind::Bit {
-            return None;
+        let mut outputs = SmallVec::new();
+        for (i, &result) in plan.code.outputs.iter().enumerate() {
+            let output = b.get(result)?;
+            let kind = b.kind(output);
+            if seeds.get(i).is_some_and(|&k| k != kind) || kind == Kind::Bit {
+                return None;
+            }
+            outputs.push(output);
         }
         Some(Self {
             nodes: b.nodes,
-            output,
-            seed,
+            outputs,
+            fold: !seeds.is_empty(),
             counts: b.counts,
         })
     }
@@ -83,7 +100,7 @@ impl Builder {
         let mut uses = Uses {
             row: op == Expr::Row,
             item: op == Expr::Item,
-            seed: op == Expr::Seed,
+            seed: matches!(op, Expr::Seed(_)),
         };
         op.visit(|i| {
             let source = self.nodes[i as usize].uses;

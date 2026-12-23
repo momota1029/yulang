@@ -1,6 +1,53 @@
 use super::*;
 use real::{Guarded, Op, Plan};
 
+#[test]
+fn carried_fields_read_the_old_values_across_both_loop_edges() {
+    // (a,b,c,d) <- (b+x, a, c, x). Includes a swap, an unchanged
+    // field, and an output that never reads the accumulator.
+    let plan = Guarded {
+        code: Plan {
+            ops: Box::new([Op::Binary(5, Arithmetic::Add, 1, 4)]),
+            outputs: Box::new([5, 0, 2, 4]),
+            tuple: true,
+        },
+        inputs: Box::new([]),
+    };
+    let kernel = Kernel::lower_fields(
+        &plan,
+        &[Word::Unit; real::SLOTS],
+        &[Kind::Int; MAX_FIELDS],
+        Kind::Int,
+        None,
+    )
+    .unwrap();
+    let exe = Executable::new(&kernel, [false, true]).unwrap();
+    let mut portable = portable::Workspace::default();
+    let seed = [1, 73, -9, 12];
+    let env = [0; real::SLOTS];
+    for n in [1, 7, 127, 128, 129] {
+        let data = (0..n).map(i64::from).collect::<Vec<_>>();
+        let grid = Grid {
+            rows: Axis::Range(0),
+            cols: Axis::Values(Cow::Borrowed(&data)),
+            height: 5,
+            width: data.len(),
+        };
+        let expected = data
+            .iter()
+            .cycle()
+            .take(data.len() * 5)
+            .fold(seed, |[a, b, c, _], &x| [b + x, a, c, x]);
+        let mut out = vec![777];
+        assert_eq!(
+            portable.run(&kernel, &grid, &env, seed, &mut out),
+            Some(expected)
+        );
+        assert_eq!(exe.run(&grid, &env, seed, &mut out), Some(expected));
+        assert_eq!(out, [777]);
+    }
+}
+
 fn map(src: u8, ops: Vec<Op>, item: Kind, input: &[i64]) -> Option<Vec<i64>> {
     let plan = Guarded {
         code: Plan {
@@ -19,14 +66,19 @@ fn map(src: u8, ops: Vec<Op>, item: Kind, input: &[i64]) -> Option<Vec<i64>> {
     };
     let executable = Executable::new(&kernel, [false, true]).unwrap();
     let mut output = vec![111, 222];
-    let result = executable.run(&grid, &[0; real::SLOTS], 0, &mut output);
+    let result = executable.run(&grid, &[0; real::SLOTS], scalar(0), &mut output);
     assert_eq!(&output[..2], &[111, 222]);
     if result.is_none() {
         assert_eq!(output.len(), 2);
     }
     let mut portable = vec![];
-    let reference =
-        portable::Workspace::default().run(&kernel, &grid, &[0; real::SLOTS], 0, &mut portable);
+    let reference = portable::Workspace::default().run(
+        &kernel,
+        &grid,
+        &[0; real::SLOTS],
+        scalar(0),
+        &mut portable,
+    );
     assert_eq!(reference, result);
     result?;
     assert_eq!(portable, &output[2..]);
@@ -114,7 +166,7 @@ fn replay_invariant_and_row_work_with_current_arguments_only() {
         };
         let mut env = [0; real::SLOTS];
         env[2] = k;
-        let result = native.run(&grid, &env, 0, &mut out);
+        let result = native.run(&grid, &env, scalar(0), &mut out);
         assert_eq!(result.is_some(), !expected.is_empty());
         assert_eq!(out[0], -7);
         assert_eq!(&out[1..], expected);
