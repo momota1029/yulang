@@ -1,0 +1,17 @@
+[package]
+name = "yu-hdf5-matrix"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "HDF5 numeric blocks and dimension scales for the native provider and yu-hdf5"
+
+[features]
+bundled = ["hdf5/static", "hdf5/zlib"]
+
+[dependencies]
+anyhow = "1"
+hdf5.workspace = true
+hdf5-sys = { package = "hdf5-metno-sys", version = "0.12.8", features = ["hl"] }
+ndarray.workspace = true
+num-bigint = "0.4"
+tempfile = "3"

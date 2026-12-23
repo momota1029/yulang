@@ -1,5 +1,4 @@
-//! Text is the public interface shared with std::bioc::files and
-//! std::bioc::exchange. Keep HDF5 handles local to this executable.
+//! Standalone text interchange for std::bioc::files and std::bioc::exchange.
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::num::NonZeroUsize;
@@ -9,11 +8,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser};
 use hdf5::File as H5File;
+use yu_hdf5_matrix::{Output, labels, numbers};
 
 mod dense;
-mod labels;
-mod numbers;
-mod scales;
 mod sparse;
 
 #[derive(Parser)]
@@ -120,19 +117,9 @@ fn interval(bounds: &[usize], extent: usize) -> Result<Range<usize>> {
 
 // Publish a closed, complete file without replacing a concurrent writer.
 fn publish(path: &Path, write: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    ensure!(
-        !path.try_exists()?,
-        "output already exists: {}",
-        path.display()
-    );
-    let tmp = tempfile::NamedTempFile::new_in(parent)?.into_temp_path();
-    write(&tmp)?;
-    tmp.persist_noclobber(path).map_err(|err| err.error)?;
-    Ok(())
+    let out = Output::new(path)?;
+    write(out.temporary())?;
+    out.publish()
 }
 
 impl Paths {

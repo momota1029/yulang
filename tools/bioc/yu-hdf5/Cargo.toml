@@ -5,20 +5,26 @@ edition = "2024"
 publish = false
 description = "Blockwise HDF5 interchange for Yulang matrix files"
 
-# A separate workspace keeps the HDF5 native build out of the VM,
-# editor, Playground and normal Cargo workspace commands.
+# The CLI and the optional native provider use one matrix codec.
 [workspace]
+members = ["matrix"]
+default-members = [".", "matrix"]
+
+[workspace.dependencies]
+hdf5 = { package = "hdf5-metno", version = "0.15.5", features = ["f16"] }
+ndarray = "0.17"
 
 [features]
 default = ["bundled"]
-bundled = ["hdf5/static", "hdf5/zlib"]
+bundled = ["yu-hdf5-matrix/bundled"]
 
 [dependencies]
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
 csv = "1"
-hdf5 = { package = "hdf5-metno", version = "0.15.5", features = ["f16"] }
-hdf5-sys = { package = "hdf5-metno-sys", version = "0.12.8", features = ["hl"] }
-ndarray = "0.17"
-num-bigint = "0.4"
+hdf5.workspace = true
+ndarray.workspace = true
+yu-hdf5-matrix = { path = "matrix" }
+
+[dev-dependencies]
 tempfile = "3"

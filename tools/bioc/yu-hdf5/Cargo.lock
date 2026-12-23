@@ -799,6 +799,17 @@ dependencies = [
  "clap",
  "csv",
  "hdf5-metno",
+ "ndarray",
+ "tempfile",
+ "yu-hdf5-matrix",
+]
+
+[[package]]
+name = "yu-hdf5-matrix"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hdf5-metno",
  "hdf5-metno-sys",
  "ndarray",
  "num-bigint",
