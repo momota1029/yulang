@@ -291,7 +291,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             data.try_reserve_exact(n).ok()?;
             0
         };
-        let (acc, route) = engine.run(&code, &grid, &env, scalar(init), &mut data)?;
+        let (acc, route) = engine.run(&code, &grid, &env, scalar(init), &mut data, None)?;
         if TRACE {
             self.report.grouped_steps += n;
             route.count(&mut self.report, n);

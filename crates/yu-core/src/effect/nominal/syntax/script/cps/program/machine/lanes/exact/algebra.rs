@@ -180,19 +180,42 @@ impl Form {
         Some(out)
     }
 
+    pub fn nonzero_constant(self) -> bool {
+        self.independent() && self.terms[1..] == [0, 0] && self.terms[0] != 0
+    }
+
+    /// The bound on the absolute sum of the terms also covers the
+    /// multiplication and addition used to materialize an affine map.
+    pub fn line(self, start: usize, end: usize, positive_zero: bool) -> Option<(f64, f64)> {
+        if !self.independent() || self.terms[2] != 0 {
+            return None;
+        }
+        if !positive_zero {
+            let mut until = end;
+            if self.test(Arithmetic::Eq, start, &mut until)? || until != end {
+                return None;
+            }
+        }
+        Some((self.real_term(0)?, self.real_term(1)?))
+    }
+
     pub fn bits(self) -> Option<i64> {
+        if !self.independent() || self.terms[1..] != [0, 0] {
+            return None;
+        }
+        Some(self.real_term(0)?.to_bits() as i64)
+    }
+
+    fn real_term(self, index: usize) -> Option<f64> {
         let bits: u64 = match self.scale {
             -1074..=-1023 => 1 << (self.scale + 1074),
             -1022..=970 => ((self.scale + 1023) as u64) << 52,
             _ => return None,
         };
-        if !self.independent()
-            || self.terms[0].unsigned_abs() > MAX
-            || self.terms[1..].iter().any(|&x| x != 0)
-        {
+        if self.terms[index].unsigned_abs() > MAX {
             return None;
         }
-        Some((self.terms[0] as f64 * f64::from_bits(bits)).to_bits() as i64)
+        Some(self.terms[index] as f64 * f64::from_bits(bits))
     }
 
     /// Determine a maximal constant prefix of a comparison of two

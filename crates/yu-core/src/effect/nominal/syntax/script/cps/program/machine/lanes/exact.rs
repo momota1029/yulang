@@ -19,7 +19,10 @@ struct Entry {
 struct Piece {
     end: usize,
     value: Form,
+    positive_zero: bool,
 }
+
+pub(super) struct Series(Vec<Piece>);
 
 const LIMIT: usize = 8;
 const ZERO: [Bound; MAX_FIELDS] = [Bound::ZERO; MAX_FIELDS];
@@ -27,14 +30,14 @@ const ZERO: [Bound; MAX_FIELDS] = [Bound::ZERO; MAX_FIELDS];
 impl Columns {
     /// Only exact real maps can produce a fact. The map's actual
     /// result, including the already completed prefix, stays in use.
-    pub(super) fn record(
-        &mut self,
+    pub(super) fn describe(
+        &self,
         code: &Kernel,
         grid: &Grid,
         env: &[i64; real::SLOTS],
-        result: &V,
-        prefix: usize,
-    ) -> Option<()> {
+        values: &[i64],
+    ) -> Option<Series> {
+        let prefix = values.len();
         if code.fold
             || code.result() != Kind::Real
             || code.mask().is_some()
@@ -43,13 +46,8 @@ impl Columns {
         {
             return None;
         }
-        let V::List(0, owner) = result else {
-            return None;
-        };
-        let (Source::Reals(values), len) = Source::from(result)? else {
-            return None;
-        };
-        if len != grid.width.checked_add(prefix)? || len > MAX_CELLS {
+        let len = grid.width.checked_add(prefix)?;
+        if len > MAX_CELLS {
             return None;
         }
         let mut pieces = Vec::new();
@@ -73,8 +71,25 @@ impl Columns {
                     return None;
                 }
             }
-            pieces.push(Piece { end, value });
+            pieces.push(Piece {
+                end,
+                value,
+                positive_zero: facts.positive_zero(code.outputs[0]),
+            });
             start = end;
+        }
+        Some(Series(pieces))
+    }
+
+    pub(super) fn record(&mut self, result: &V, Series(pieces): Series) -> Option<()> {
+        let V::List(0, owner) = result else {
+            return None;
+        };
+        let (Source::Reals(_), len) = Source::from(result)? else {
+            return None;
+        };
+        if pieces.last()?.end != len {
+            return None;
         }
         self.0.retain(|e| e.owner.strong_count() != 0);
         if self.0.len() == LIMIT {
@@ -141,6 +156,33 @@ impl Columns {
             return piece.value.offset(by);
         }
         None
+    }
+}
+
+impl Series {
+    /// Validate all segments before writing any part of the suffix.
+    /// Every index is below MAX_CELLS and converts exactly via i32.
+    pub(super) fn fill(&self, out: &mut Vec<i64>) -> Option<()> {
+        let mut start = out.len();
+        let mut lines = SmallVec::<[(i32, f64, f64); LIMIT]>::new();
+        for piece in &self.0 {
+            if piece.end <= start {
+                continue;
+            }
+            let (a, b) = piece.value.line(start, piece.end, piece.positive_zero)?;
+            lines.push((i32::try_from(piece.end).ok()?, a, b));
+            start = piece.end;
+        }
+        out.try_reserve_exact(start - out.len()).ok()?;
+        for (end, a, b) in lines {
+            let from = out.len() as i32;
+            if b == 0.0 {
+                out.resize(end as usize, a.to_bits() as i64);
+            } else {
+                out.extend((from..end).map(|i| (a + b * f64::from(i)).to_bits() as i64));
+            }
+        }
+        Some(())
     }
 }
 

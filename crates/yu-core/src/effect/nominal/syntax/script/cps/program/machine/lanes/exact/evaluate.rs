@@ -125,6 +125,10 @@ impl Facts {
             _ => None,
         }
     }
+
+    pub(super) fn positive_zero(&self, id: Slot) -> bool {
+        matches!(self.0[id as usize], Fact::Number(_, true))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -162,7 +166,7 @@ impl Fact {
         };
         Some(match op {
             Add => Self::Number(a.add(b, false)?, x || y),
-            Sub => Self::Number(a.add(b, true)?, x),
+            Sub => Self::Number(a.add(b, true)?, x || b.nonzero_constant()),
             Mul => Self::Number(a.mul(b)?, false),
             Div => return None,
             Less | Greater | Eq => a

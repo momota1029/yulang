@@ -121,7 +121,11 @@ fn a_fact_is_owned_by_one_live_column_and_checks_the_scalar_prefix() {
         .map(|i| (i as f64).to_bits() as i64)
         .collect::<Vec<_>>();
     let list = V::packed(Base::Float, values.clone(), None);
-    columns.record(&code, &grid, &env, &list, 17).unwrap();
+    let series = columns.describe(&code, &grid, &env, &values[..17]).unwrap();
+    let mut materialized = values[..17].to_vec();
+    series.fill(&mut materialized).unwrap();
+    assert_eq!(materialized, values);
+    columns.record(&list, series).unwrap();
     let (Source::Reals(xs), _) = Source::from(&list).unwrap() else {
         panic!()
     };
@@ -135,8 +139,55 @@ fn a_fact_is_owned_by_one_live_column_and_checks_the_scalar_prefix() {
     assert!(columns.0[0].owner.upgrade().is_none());
     let mut wrong = values;
     wrong[16] = 3.0f64.to_bits() as i64;
-    assert_eq!(
-        columns.record(&code, &grid, &env, &V::packed(Base::Float, wrong, None), 17),
-        None
-    );
+    assert!(columns.describe(&code, &grid, &env, &wrong[..17]).is_none());
+}
+
+#[test]
+fn a_late_uncertain_zero_never_commits_a_partial_map() {
+    let mut series = Series(vec![
+        Piece {
+            end: 100,
+            value: Form::constant(0),
+            positive_zero: true,
+        },
+        Piece {
+            end: 201,
+            value: Form::index(-173),
+            positive_zero: false,
+        },
+    ]);
+    let mut out = vec![0; 17];
+    assert!(series.fill(&mut out).is_none());
+    assert_eq!(out, vec![0; 17]);
+    series.0[1].positive_zero = true;
+    series.fill(&mut out).unwrap();
+    assert_eq!(out.len(), 201);
+    for (i, &v) in out.iter().enumerate() {
+        let expected = if i < 100 { 0.0 } else { i as f64 - 173.0 };
+        assert_eq!(v, expected.to_bits() as i64);
+    }
+}
+
+#[test]
+fn affine_materialization_preserves_extreme_exponents_and_reversed_axes() {
+    for first in [-763, -1, 0, 509] {
+        for delta in [f64::from_bits(1), -0.0625, 8.0, 1.0 / 1024.0] {
+            let value = Form::index(first)
+                .mul(Form::real(delta.to_bits() as i64).unwrap())
+                .unwrap();
+            value.bound(911, &ZERO).unwrap();
+            let series = Series(vec![Piece {
+                end: 911,
+                value,
+                positive_zero: true,
+            }]);
+            let mut out = Vec::new();
+            series.fill(&mut out).unwrap();
+            assert_eq!(out.len(), 911);
+            for (i, &v) in out.iter().enumerate() {
+                let expected = 0.0 + (first + i as i64) as f64 * delta;
+                assert_eq!(v, expected.to_bits() as i64);
+            }
+        }
+    }
 }

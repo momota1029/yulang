@@ -184,30 +184,7 @@ impl Engine {
                 }
             }
         }
-        let (acc, route) = self.run(&code, &grid, &env, start, &mut out)?;
-        let result = match initial.len() {
-            0 => {
-                let list = V::packed(code.result().base(), out, None);
-                if prefix.is_none() {
-                    let _ = self.columns.record(&code, &grid, &env, &list, 0);
-                }
-                list
-            }
-            1 => code.result().unpack(acc[0]).expand(),
-            _ => V::components(
-                seeds
-                    .into_iter()
-                    .zip(acc)
-                    .map(|(k, x)| k.unpack(x).expand())
-                    .collect(),
-            ),
-        };
-        Some(Completed {
-            result,
-            route,
-            calls: code.counts.0.checked_mul(len)?,
-            tails: code.counts.1.checked_mul(len)?,
-        })
+        self.flat(&code, &grid, &env, start, out)
     }
 }
 

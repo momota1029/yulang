@@ -289,18 +289,40 @@ impl Engine {
         } else {
             0
         };
-        let (acc, route) = self.run(&code, &grid, &env, scalar(start), &mut output)?;
-        let result = if init.is_some() {
-            code.result().unpack(acc[0]).expand()
-        } else {
-            let list = V::packed(code.result().base(), output, None);
-            let _ = self.columns.record(&code, &grid, &env, &list, done);
-            list
+        self.flat(&code, &grid, &env, scalar(start), output)
+    }
+
+    fn flat(
+        &mut self,
+        code: &Kernel,
+        grid: &Grid,
+        env: &[i64; real::SLOTS],
+        start: State,
+        mut output: Vec<i64>,
+    ) -> Option<Completed> {
+        let series = self.columns.describe(code, grid, env, &output);
+        let (acc, route) = self.run(code, grid, env, start, &mut output, series.as_ref())?;
+        let result = match code.carried() {
+            0 => {
+                let list = V::packed(code.result().base(), output, None);
+                if let Some(series) = series {
+                    let _ = self.columns.record(&list, series);
+                }
+                list
+            }
+            1 => code.result().unpack(acc[0]).expand(),
+            n => V::components(
+                code.nodes[..n]
+                    .iter()
+                    .zip(acc)
+                    .map(|(node, x)| node.kind.unpack(x).expand())
+                    .collect(),
+            ),
         };
         Some(Completed {
             result,
-            calls: code.counts.0.checked_mul(remaining)?,
-            tails: code.counts.1.checked_mul(remaining)?,
+            calls: code.counts.0.checked_mul(grid.width)?,
+            tails: code.counts.1.checked_mul(grid.width)?,
             route,
         })
     }
@@ -312,6 +334,7 @@ impl Engine {
         env: &[i64; real::SLOTS],
         start: State,
         output: &mut Vec<i64>,
+        series: Option<&exact::Series>,
     ) -> Option<(State, Route)> {
         if let Some(final_state) = self.columns.fold(code, grid, env, start) {
             return Some((final_state, Route::Certified));
@@ -319,6 +342,11 @@ impl Engine {
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         if let Some(native) = self.native.get(code, grid) {
             return Some((native.run(grid, env, start, output)?, Route::Native));
+        }
+        if let Some(series) = series
+            && series.fill(output).is_some()
+        {
+            return Some((start, Route::Portable));
         }
         Some((
             self.portable.run(code, grid, env, start, output)?,
