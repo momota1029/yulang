@@ -125,6 +125,45 @@ Also \cite[(補足~\(\R\))]{xyz}.";
 }
 
 #[test]
+fn bibliography_keys_may_contain_slashes_and_plus_signs() {
+    let d = draft(r"\begin{document}\section{Test}See \cite{call/01+}.");
+    assert!(
+        d["source"]
+            .as_str()
+            .unwrap()
+            .contains(r#"\bib("call/01+")"#)
+    );
+    assert_eq!(d["map"]["citation_keys"], json!(["call/01+"]));
+}
+
+#[test]
+fn prose_and_citation_details_stay_editable_without_opening_comments() {
+    let tex = r"\begin{document}
+\section{Test}
+\subsection{``係数''と複素/Fock空間}
+See ``metric'' and \cite[Chapter~3 1/2]{abc}, \cite[{Theorem 3.10}]{xyz}.
+Also \cite[{Lemma $x$}]{def}.";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains("“係数”と複素/Fock空間"), "{yu}");
+    assert!(yu.contains("See “metric”"));
+    assert!(yu.contains("（Chapter\u{a0}3 1/2）"));
+    assert!(yu.contains("（Theorem 3.10）"));
+    assert!(yu.contains("（Lemma $ x $）"));
+    assert!(!yu.contains(r"\literal"));
+    let protected = draft(
+        r"\begin{document}
+\section{Test}
+See // not a comment and /* not a block */.
+
+``incomplete",
+    );
+    let source = protected["source"].as_str().unwrap();
+    assert!(source.contains(r#"\literal("See // not a comment and /* not a block */.")"#));
+    assert!(source.contains(r#"\literal("``incomplete")"#));
+}
+
+#[test]
 fn unsupported_locator_stays_literal_with_each_original_formula_mapped() {
     let tex = r"\newcommand{\unused}{X}
 \begin{document}

@@ -15,8 +15,34 @@ pub(super) fn plain(s: &str) -> bool {
 // A citation locator always follows a fullwidth parenthesis or a formula,
 // so neither an opening parenthesis nor a list marker can start a block.
 pub(super) fn plain_fragment(s: &str) -> bool {
-    !s.contains(['\\', '$', '{', '}', '[', ']', '#', '/', '%', '*', '\x60'])
+    !s.contains(['\\', '$', '{', '}', '[', ']', '#', '%', '*', '\x60'])
+        && !s.contains("//")
         && !s.contains(char::is_control)
+}
+
+// Only decode complete TeX quote pairs within one text run. An unmatched
+// backtick remains protected so it cannot absorb an adjacent math span.
+pub(super) fn prose(s: String) -> String {
+    if !s.contains("``") {
+        return s;
+    }
+    let mut text = s.as_str();
+    let mut out = String::with_capacity(s.len());
+    while let Some((before, rest)) = text.split_once("``") {
+        let Some((body, tail)) = rest.split_once("''") else {
+            return s;
+        };
+        if body.is_empty() || body.contains('`') {
+            return s;
+        }
+        out.push_str(before);
+        out.push('“');
+        out.push_str(body);
+        out.push('”');
+        text = tail;
+    }
+    out.push_str(text);
+    out
 }
 
 impl Renderer<'_> {
@@ -50,11 +76,17 @@ impl Renderer<'_> {
     fn simple_locator(&mut self, out: &mut String, mut text: &str) -> Option<()> {
         // Keep every formula slice in the original buffer. Normalize
         // physical newlines only in the surrounding text of a locator.
+        if let Some((inner, "")) = group(text, '{', '}')
+            && !inner.is_empty()
+        {
+            text = inner;
+        }
         let fold = |s: &str| {
             let text = s
                 .replace("\r\n", "\n")
                 .replace(['\n', '\t', '\r'], " ")
                 .replace('~', "\u{a0}");
+            let text = prose(text);
             plain_fragment(&text).then_some(text)
         };
         let mut parts = Vec::new();
@@ -179,7 +211,7 @@ impl Renderer<'_> {
                                 && key
                                     .trim()
                                     .bytes()
-                                    .all(|b| b.is_ascii_alphanumeric() || b".:_-".contains(&b))
+                                    .all(|b| b.is_ascii_alphanumeric() || b".:/_-+".contains(&b))
                         })
                     {
                         for key in keys.split(',').map(str::trim) {
@@ -260,7 +292,7 @@ impl Renderer<'_> {
                 n
             };
             let (chunk, tail) = s.split_at(n);
-            let simple = chunk.replace(['\n', '\t', '\r'], " ");
+            let simple = prose(chunk.replace(['\n', '\t', '\r'], " "));
             // A dash following inline math cannot start a list. A
             // paragraph opening parenthesis cannot continue a command.
             let after_math = s.len() < text.len() && out.ends_with(" $");

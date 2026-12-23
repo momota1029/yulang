@@ -24,6 +24,7 @@ impl Renderer<'_> {
             rest = after;
         }
         out.push_str(rest);
+        let out = inline::prose(out);
         plain(&out).then_some(Cow::Owned(out))
     }
 
