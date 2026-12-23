@@ -1,7 +1,8 @@
 // Run the bundled webview against the native typesetter in Chromium.
 // Only VS Code's file and message APIs are substituted. No user profile.
 import {createRequire,registerHooks} from "node:module";
-import {readFileSync} from "node:fs";
+import {manuscript, red, slide} from "./figures.mjs";
+import {readFileSync,writeFileSync} from "node:fs";
 import {join,resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import assert from "node:assert/strict";
@@ -18,9 +19,13 @@ page.on("console",m => { if (m.type()==="error") console.error(m.text()); });
 let drafts = 0;
 let onMessage, changed, dispose, html, map, info, text = original;
 const noop = () => ({dispose(){}});
-const uri = fsPath => ({fsPath,scheme:"file",toString:()=>fsPath});
-const doc = {uri:uri(resolve("main.yu")),getText:()=>text,isDirty:true};
-const watcher = {onDidChange:noop,onDidCreate:noop,onDidDelete:noop,dispose:noop};
+const uri = fsPath => ({fsPath,path:fsPath,scheme:"file",toString:()=>fsPath});
+const fixture = manuscript();
+let figureChanged;
+let saveTo=uri(join(fixture.dir,"chart.pdf"));
+const warnings=[];
+const doc = {uri:uri(resolve(fixture.dir,"main.yu")),getText:()=>text,isDirty:true};
+const watcher = {onDidChange:f=>{figureChanged=f;return noop();},onDidCreate:noop,onDidDelete:noop,dispose:noop};
 const at = ({line,column}) => text.split("\n").slice(0,line).join("\n").length+(line ? 1 : 0)+column;
 const webview = {
     asWebviewUri:path=>"http://desk/"+path.fsPath.slice(dir.length),
@@ -36,9 +41,11 @@ const webview = {
     },
 };
 globalThis.api = {
-    window:{createWebviewPanel:()=>({webview,onDidChangeViewState:noop,onDidDispose:f=>{dispose=f;}})},
+    window:{
+        showSaveDialog:()=>saveTo, showErrorMessage:message=>warnings.push(message), setStatusBarMessage:noop,
+        createWebviewPanel:()=>({webview,onDidChangeViewState:noop,onDidDispose:f=>{dispose=f;}})},
     workspace:{
-        textDocuments:[doc],fs:{readDirectory:()=>[]},createFileSystemWatcher:()=>watcher,
+        textDocuments:[doc],fs:{readDirectory:()=>[],writeFile:(file,bytes)=>writeFileSync(file.fsPath,bytes)},createFileSystemWatcher:()=>watcher,
         onDidChangeTextDocument:f=>{changed=f; return noop();},onDidCloseTextDocument:noop,
         openTextDocument:()=>doc,
         applyEdit({edits}) {
@@ -60,7 +67,7 @@ registerHooks({resolve:(name,ctx,next)=>name==="vscode" ?
     {shortCircuit:true,url:"data:text/javascript,"+encodeURIComponent(mock)}:next(name,ctx)});
 try {
     const {openPreview}=await import("../src/preview.mjs");
-    openPreview(dir,doc.uri,1,noop);
+    const preview=openPreview(dir,doc.uri,1,noop);
     await page.route("http://desk/**",route=>{
         const path=new URL(route.request().url()).pathname.slice(1);
         return route.fulfill(path ? {path:join(dir,path)} : {contentType:"text/html",body:html});
@@ -135,9 +142,68 @@ try {
     await page.mouse.up();
     await page.waitForTimeout(500);
     assert.ok(!text.includes("x=420, y=90"));
+    // A figure must be painted in the placement, not as an opaque box.
+    // Updating the file alone should invalidate the cached canvas.
+    text=slide;
+    changed({document:doc,contentChanges:[{}]});
+    const center = expected => page.waitForFunction(color => {
+        const c = document.querySelector("#paper canvas");
+        const x = Math.round(c.width*205.5/498.897638), y = Math.round(c.height*140/280.629921);
+        const pixel = c.getContext("2d").getImageData(x,y,1,1).data;
+        return color.every((v,i) => Math.abs(pixel[i]-v) < 3);
+    }, expected);
+    await center([16,150,118]);
+    if (process.env.CAPTURE_FIGURES) await page.screenshot({path:process.env.CAPTURE_FIGURES});
+    const exporting=preview.exportPdf();
+    // Deliver a sibling event after the dialog and before the PDF reply.
+    await Promise.resolve();
+    figureChanged(uri(join(fixture.dir,"unrelated.pdf")));
+    await exporting;
+    assert.deepEqual(warnings,[]);
+    const figure=readFileSync(saveTo.fsPath);
+    assert.equal(figure.subarray(0,5).toString(),"%PDF-");
+    writeFileSync(fixture.file,red);
+    figureChanged(uri(fixture.file));
+    await center([233,55,64]);
+    // Open the original teal slide as a single-page figure. Its bitmap is
+    // only for display. The final document must retain the PDF form.
+    text=String.raw`use std::mark::format::*
+use std::mark::article::*
+use std::mark::print::*
+
+write_article manuscript::get()
+
+...
+
+# Figures
+
+\graphic(width=70,"chart.pdf")
+`;
+    changed({document:doc,contentChanges:[{}]});
+    await page.waitForFunction(()=>{
+        const c=document.querySelector("#paper canvas");
+        const pixels=c.getContext("2d").getImageData(0,0,c.width,c.height).data;
+        let matches=0;
+        for (let i=0;i<pixels.length;i+=16) {
+            if (pixels[i]===16 && pixels[i+1]===150 && pixels[i+2]===118 && ++matches>500)
+                return true;
+        }
+        return false;
+    });
+    await preview.exportPdf();
+    assert.equal(warnings.length,1);
+    assert.match(warnings.pop(),/別の保存先/);
+    assert.deepEqual(readFileSync(saveTo.fsPath),figure);
+    saveTo=uri(join(fixture.dir,"paper.pdf"));
+    await preview.exportPdf();
+    assert.match(readFileSync(saveTo.fsPath,"latin1"),/\/Form\b/);
+    if (process.env.CAPTURE_PDF) await page.screenshot({path:process.env.CAPTURE_PDF});
+    assert.deepEqual(warnings,[]);
     assert.deepEqual(errors,[]);
+    console.log("Live PNG replacement, PDF preview, input preservation and vector export passed");
     console.log("Webview native preview, IME, caret, vertical move, selection, equation draft, undo, slide typing and placement passed");
 } finally {
     dispose?.();
+    fixture.dispose();
     await browser.close();
 }

@@ -2,7 +2,7 @@
 //! per source attachment. Body text, equations and shapes stay editable.
 use super::super::raster::{TOTAL_BYTES, TOTAL_PIXELS};
 use super::{Data, Error, Images};
-use hayro::{RenderCache, RenderSettings, hayro_interpret::InterpreterSettings};
+use hayro::hayro_interpret::InterpreterSettings;
 use std::sync::Arc;
 
 pub(super) fn prepare(images: &mut Images, fallback: Option<&Data>) -> Result<(), Error> {
@@ -24,38 +24,9 @@ pub(super) fn prepare(images: &mut Images, fallback: Option<&Data>) -> Result<()
     };
     let mut remaining = TOTAL_BYTES;
     for image in images.values_mut() {
-        if let Some(pdf) = image.vector.take() {
-            let page = &pdf.pages()[0];
-            let (w, h) = page.render_dimensions();
-            let scale = 3.0f32
-                .min(2048. / w.max(h))
-                .min(((share.min(2_250_000) as f32) / (w * h)).sqrt());
-            let width = (w * scale).max(1.) as u16;
-            let height = (h * scale).max(1.) as u16;
-            if u64::from(width) * u64::from(height) > share {
-                return Err(Error::Furniture(
-                    "PowerPoint image pixel limit exceeded".into(),
-                ));
-            }
-            let pixmap = hayro::render(
-                page,
-                &RenderCache::new(),
-                &settings,
-                &RenderSettings {
-                    x_scale: f32::from(width) / w,
-                    y_scale: f32::from(height) / h,
-                    width: Some(width),
-                    height: Some(height),
-                    ..Default::default()
-                },
-            );
-            image.extension = "png";
-            image.data = pixmap
-                .into_png()
-                .map_err(|e| Error::Furniture(format!("PowerPoint figure: {e}")))?
-                .into();
-            // Use the unrounded aspect ratio from the original PDF in fit_image.
-        }
+        image
+            .rasterize_pdf(&settings, share)
+            .map_err(|e| Error::Furniture(format!("PowerPoint {e}")))?;
         remaining = remaining
             .checked_sub(image.data.as_ref().len())
             .ok_or_else(|| Error::Furniture("PowerPoint image byte limit exceeded".into()))?;

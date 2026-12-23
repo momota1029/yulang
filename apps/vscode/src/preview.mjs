@@ -3,6 +3,7 @@ import { basename, dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 import { delta, normalize, position, startEngine } from "./engine.mjs";
 import { frameMap, pageSession, pageRanges, replaceOnPage, panelEdits } from "./paper.mjs";
+import { figureName, measureFigures, pdfBytes, previewBytes } from "./figures.mjs";
 import { panelHtml } from "./html.mjs";
 
 const {window, workspace, Uri} = vscode;
@@ -25,6 +26,29 @@ export function openPreview(dir, root, column, onClose) {
     const post = msg => { if (!closed) void web.postMessage(msg); };
     const fail = message => post({kind:"error",message});
     const engine = startEngine(dir,name,fail);
+    // Only names supplied by the native frame are eligible for preview.
+    const figures = new Set();
+    const sizes = new Map();
+    const exports = new Set();
+    let decoding, measuring;
+    async function previewFigures({names,revision:id,serial}) {
+        if (closed || id !== revision || id !== rendered || serial !== frameId || !Array.isArray(names)) return;
+        decoding?.abort();
+        decoding = new AbortController();
+        const {signal} = decoding;
+        for (const name of new Set(names)) {
+            if (signal.aborted || id !== revision || serial !== frameId) return;
+            if (!figures.has(name)) continue;
+            try {
+                const data = await previewBytes(dir,folder.fsPath,name,signal,t);
+                if (!signal.aborted && id === revision && serial === frameId)
+                    post({kind:"figure",serial,name,data:data.toString("base64")});
+            } catch (error) {
+                if (!signal.aborted && id === revision && serial === frameId)
+                    post({kind:"figure",serial,name,error:error.message});
+            }
+        }
+    }
     const path = file => Uri.joinPath(folder,file);
     const inBook = uri => uri.scheme === "file" && dirname(uri.fsPath) === folder.fsPath && supported(basename(uri.fsPath));
 
@@ -62,6 +86,10 @@ export function openPreview(dir, root, column, onClose) {
                 files.delete(file);
             }
         }));
+        measuring = new AbortController();
+        try {
+            await measureFigures(dir,folder.fsPath,files,sizes,measuring.signal,t);
+        } finally { measuring = undefined; }
         return files;
     }
 
@@ -79,8 +107,20 @@ export function openPreview(dir, root, column, onClose) {
 
     let expected;
     function change(uri, fromPaper = false) {
-        if (!inBook(uri) || closed) return;
-        dirty.add(basename(uri.fsPath));
+        if (closed) return;
+        const file = basename(uri.fsPath);
+        if (uri.scheme === "file" && dirname(uri.fsPath) === folder.fsPath && figureName(file)) {
+            for (const job of exports) if (job.inputs.has(file)) job.stale = true;
+            const remeasure = sizes.delete(file);
+            if (!remeasure && !figures.has(file)) return;
+            decoding?.abort();
+            post({kind:"figureChanged",name:file});
+            if (!remeasure) return;
+        } else {
+            if (!inBook(uri)) return;
+            dirty.add(file);
+        }
+        measuring?.abort();
         revision++;
         diagnostics.clear();
         if (!fromPaper) draft = undefined;
@@ -198,15 +238,22 @@ export function openPreview(dir, root, column, onClose) {
         });
         if (!uri || closed) return;
         const stale = t("原稿が変わりました。もう一度書き出してください。","The manuscript changed. Export again.");
+        const job = {inputs:new Set(),stale:false};
+        exports.add(job);
         try {
             if (revision !== id) throw Error(stale);
             if (!/\.pdf$/i.test(uri.path)) throw Error(t("拡張子を .pdf にしてください。","Choose a .pdf file."));
-            const data = await engine.request({op:"pdf",revision:id});
-            if (closed || revision !== id) throw Error(stale);
-            if (!Buffer.isBuffer(data)) throw Error(String(data.error));
+            const data = await pdfBytes(engine,id,folder.fsPath,file => {
+                if (closed || revision !== id || job.stale) throw Error(stale);
+                if (!file) return;
+                job.inputs.add(file);
+                if (path(file).fsPath.toLowerCase() === uri.fsPath.toLowerCase())
+                    throw Error(t("図とは別の保存先を選んでください。","Choose a different name from the input figure."));
+            },t);
             await workspace.fs.writeFile(uri,data);
             window.setStatusBarMessage("Yumark · "+uri.fsPath,4000);
         } catch (error) { window.showErrorMessage(error.message); }
+        finally { exports.delete(job); }
     }
 
     async function edit(msg) {
@@ -274,11 +321,20 @@ export function openPreview(dir, root, column, onClose) {
             await jump(msg);
         } else if (msg.kind === "export") {
             await exportPdf();
+        } else if (msg.kind === "figures") {
+            await previewFigures(msg);
         } else if (msg.kind === "view" && msg.revision === rendered) {
             const {revision,first,end,base,reset,serial} = msg;
             const result = await engine.request({op:"view",revision,first,end,base,reset});
             if (!result.error) {
-                map = frameMap(map,result);
+                const view = JSON.parse(result.view);
+                if (!result.patch) figures.clear();
+                for (const page of view.pages) {
+                    for (const item of result.patch ? page.items : page) {
+                        if (item[0] === -4 && figureName(item[5])) figures.add(item[5]);
+                    }
+                }
+                map = frameMap(map,result,view);
                 frameId = serial;
                 if (draft && revision === rendered && inputs.get(draft.file) === draft.value) {
                     draft.ranges = pageRanges(map,draft.file);
@@ -300,6 +356,8 @@ export function openPreview(dir, root, column, onClose) {
         web.onDidReceiveMessage(msg => receive(msg).catch(e => fail(e.message))));
     panel.onDidDispose(() => {
         closed = true;
+        decoding?.abort();
+        measuring?.abort();
         clearTimeout(timer);
         for (const d of disposables) d.dispose();
         onClose();

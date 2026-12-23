@@ -95,6 +95,47 @@ pub struct Raster {
 }
 
 impl Raster {
+    /// Render one embedded page for bitmap-only consumers. PDF export always
+    /// uses the original through Figure::Page.
+    pub fn rasterize_pdf(
+        &mut self,
+        settings: &hayro::hayro_interpret::InterpreterSettings,
+        share: u64,
+    ) -> Result<(), String> {
+        use hayro::{RenderCache, RenderSettings};
+        if let Some(pdf) = self.vector.take() {
+            let page = &pdf.pages()[0];
+            let (w, h) = page.render_dimensions();
+            let scale = 3.0f32
+                .min(2048. / w.max(h))
+                .min(((share.min(2_250_000) as f32) / (w * h)).sqrt());
+            let width = (w * scale).max(1.) as u16;
+            let height = (h * scale).max(1.) as u16;
+            if u64::from(width) * u64::from(height) > share {
+                return Err("image pixel limit exceeded".into());
+            }
+            let pixmap = hayro::render(
+                page,
+                &RenderCache::new(),
+                settings,
+                &RenderSettings {
+                    x_scale: f32::from(width) / w,
+                    y_scale: f32::from(height) / h,
+                    width: Some(width),
+                    height: Some(height),
+                    ..Default::default()
+                },
+            );
+            self.extension = "png";
+            self.data = pixmap
+                .into_png()
+                .map_err(|e| format!("figure: {e}"))?
+                .into();
+            // Use the unrounded aspect ratio from the original PDF in fit_image.
+        }
+        Ok(())
+    }
+
     fn parse(name: &str, bytes: Vec<u8>, remaining: u64) -> Result<Self, String> {
         if name.to_ascii_lowercase().ends_with(".pdf") {
             let data = Data::from(bytes);

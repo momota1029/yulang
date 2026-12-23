@@ -21,7 +21,7 @@ export function startEngine(dir, entry, onExit) {
     };
     const watch = () => {
         clearTimeout(timer);
-        if (pending.length) timer = setTimeout(() => stop(Error("Yumark timed out")), 30000);
+        if (pending.length) timer = setTimeout(() => stop(Error("Yumark timed out")), pending[0].timeout);
     };
     child.stderr.setEncoding("utf8").on("data", data => logs = (logs + data).slice(-1600));
     child.on("error", e => stop(e));
@@ -62,7 +62,10 @@ export function startEngine(dir, entry, onExit) {
         request(data) {
             if (failure) return Promise.reject(failure);
             return new Promise((resolve,reject) => {
-                pending.push({resolve,reject});
+                // Book-sized manuscripts and PDF figures can legitimately
+                // take longer than a view or cursor request.
+                const timeout = ["build","pdf","pdf_with_images"].includes(data.op) ? 180000 : 30000;
+                pending.push({resolve,reject,timeout});
                 if (pending.length === 1) watch();
                 child.stdin.write(JSON.stringify(data) + "\n");
             });

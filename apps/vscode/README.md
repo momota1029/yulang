@@ -7,6 +7,20 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
+## New in 0.3.11
+
+Preview and export figures in articles and presentations. Keep each PNG, JPEG
+or single-page PDF next to the parent manuscript. The editor reads the aspect
+ratio before laying out an in-flow figure. Replace an image under the same
+name to refresh it. The preview renders PDF figures as bitmaps while the
+export keeps the original PDF page. If a figure is missing, restore it and
+retry **Export PDF**. Each image is limited to 16 MiB and the complete PDF
+export accepts up to 64 MiB of input images. Save the output under a different
+name from any input figure.
+
+Choose the matching [VSIX or portable CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.7)
+for your platform. Larger manuscripts now have more time to build and export.
+
 ## New in 0.3.9
 
 The release packages include STIX Two Math for `scr(A)`, additional Latin
@@ -130,8 +144,9 @@ One preview can be open at a time. Opening another parent replaces it. The previ
 loads sibling UTF-8 files ending in `.yu`, `.bib`, `.toml`, `.txt` or `.csv`.
 Keep chapters and resources beside the parent. New files need a path on disk.
 The preview provides in-memory resources, arguments and captured output.
-Ambient file operations, network and clock effects are unavailable. An engine
-request times out after 30 seconds. Reopen the preview to restart it.
+Ambient file operations, network and clock effects are unavailable. Builds
+and PDF exports time out after three minutes. Other engine requests time out
+after 30 seconds. Reopen the preview to restart it.
 
 ## Try a mathematical paper
 

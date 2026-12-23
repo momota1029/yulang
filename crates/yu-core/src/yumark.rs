@@ -11,6 +11,8 @@ pub use renderer::{
     Entry, Frame, Item, PanelSource, PlacedArea, Problem, Reveal, SlideInfo, TextArea, Vector,
 };
 use renderer::{Preview, Proof};
+#[cfg(not(target_family = "wasm"))]
+pub use renderer::{figure_size, preview_figure};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,

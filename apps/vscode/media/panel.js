@@ -29,6 +29,48 @@ function refresh() {
 function splice(old, part) {
     return old.slice(0,part.start).concat(part.items,old.slice(part.end));
 }
+// Retain decoded figures only while visible. Do not let an earlier frame
+// or a replaced file repaint a newer page.
+let figures = new Map(), figureError, figureEpoch = 0;
+function visibleFigures() {
+    const wanted = new Set();
+    for (const page of shown.pages) {
+        for (const item of page) if (item[0] === -4) wanted.add(item[5]);
+    }
+    for (const [name,bitmap] of figures) {
+        if (!wanted.has(name)) {
+            bitmap.close();
+            figures.delete(name);
+        }
+    }
+    figureError = undefined;
+    const names = [...wanted].filter(name => !figures.has(name));
+    if (names.length) send({kind:"figures",revision,serial:shown.frameId,names});
+}
+
+async function figure(msg) {
+    const epoch = figureEpoch;
+    const current = () => shown?.frameId === msg.serial && shown.revision === revision && epoch === figureEpoch;
+    if (!current()) return;
+    try {
+        if (msg.error) throw Error(msg.error);
+        const data = Uint8Array.from(atob(msg.data), c => c.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([data]));
+        if (!current()) {
+            bitmap.close();
+            return;
+        }
+        figures.get(msg.name)?.close();
+        figures = new Map(figures).set(msg.name,bitmap);
+        paint(area());
+    } catch (error) {
+        if (current()) {
+            figureError = error.message;
+            help();
+        }
+    }
+}
+
 function frame(msg) {
     // Even a superseded frame may carry an outline needed by its successor.
     remember(msg.paths);
@@ -42,6 +84,7 @@ function frame(msg) {
     }
     const text = msg.selection.map((runs, i) => runs ?? shown.text[i]);
     shown = {...info,...view,slides:undefined,revision,frameId:msg.serial,links:msg.links,text};
+    visibleFigures();
     input.accepted(shown);
     const a = area();
     paint(a);
@@ -51,7 +94,7 @@ function frame(msg) {
     if (a.first !== view.first || a.end - a.first !== view.pages.length) refresh();
 }
 function paint(a) {
-    draw(paper,input.visible(),a);
+    draw(paper,input.visible(),a,figures);
     const pages = new Map([...selection.children].map(el => [el.dataset.page,el]));
     for (const [i, canvas] of [...paper.children].entries()) {
         const page = canvas.dataset.page, runs = shown.text[i];
@@ -175,6 +218,7 @@ $("book").append(handles);
 function help() {
     $("pdf").disabled = !valid || input.dirty() || !!pending;
     if (!valid || $("input").classList.contains("recovery")) return;
+    if (figureError) { status.textContent = figureError; return; }
     status.textContent = editing
         ? t("本文をクリックして編集 · 枠の ✥ をドラッグして移動 · Alt＋クリックで原稿へ",
             "Click text to edit · Drag ✥ to move a panel · Alt+click for source")
@@ -321,6 +365,18 @@ window.addEventListener("message", ({data:msg}) => {
             if (valid && revision === msg.revision) move(msg.placement);
             break;
         case "frame": frame(msg); break;
+        case "figure": void figure(msg); break;
+        case "figureChanged":
+            figureEpoch++;
+            figures.get(msg.name)?.close();
+            figures = new Map(figures);
+            figures.delete(msg.name);
+            if (shown && revision === shown.revision) {
+                visibleFigures();
+                paint(area());
+                help();
+            }
+            break;
         case "refresh": reset = true; requested = undefined; refresh(); break;
         case "error":
         case "editing":

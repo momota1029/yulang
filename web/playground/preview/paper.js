@@ -62,7 +62,7 @@ function paint(ink) {
     return "#" + ink.toString(16).padStart(6, "0");
 }
 
-export function draw(container, frame, {width, height, total, active}) {
+export function draw(container, frame, {width, height, total, active}, figures) {
     container.style.width = width + 2 * gap + "px";
     container.style.height = total + "px";
     const existing = new Map();
@@ -86,7 +86,7 @@ export function draw(container, frame, {width, height, total, active}) {
         const density = Math.min(Math.max(devicePixelRatio, 1.5), 4096 / Math.max(width, height));
         const pixels = Math.max(1, Math.round(height * density));
         const previous = painted.get(canvas);
-        const band = changedBand(previous, frame, width, items, pixels);
+        const band = previous?.figures !== figures ? [0, pixels] : changedBand(previous, frame, width, items, pixels);
         if (previous?.original) {
             // Always restore before applying a worker patch or another edit.
             canvas.getContext("2d").drawImage(previous.original, 0, 0);
@@ -122,6 +122,23 @@ export function draw(container, frame, {width, height, total, active}) {
             if (partial && key >= 0) {
                 const radius = Math.abs(size) * glyphs.get(key).extent;
                 if ((y + radius) * sy < top - 2 || (y - radius) * sy > bottom + 2) continue;
+            }
+            if (key === -4) {
+                const [, , , w, h, name] = item;
+                const figure = figures?.get(name);
+                ctx.save();
+                ctx.setTransform(sx, 0, 0, sy, sx * x, sy * y);
+                if (figure) {
+                    const scale = Math.min(w / figure.width, h / figure.height);
+                    const dw = figure.width * scale, dh = figure.height * scale;
+                    ctx.drawImage(figure, (w - dw) / 2, (h - dh) / 2, dw, dh);
+                } else {
+                    ctx.strokeStyle = "#81949a";
+                    ctx.lineWidth = 1 / sx;
+                    ctx.strokeRect(0, 0, w, h);
+                }
+                ctx.restore();
+                continue;
             }
             const ink = item.at(-1);
             if (key === -3) {
@@ -165,7 +182,7 @@ export function draw(container, frame, {width, height, total, active}) {
             }
         }
         ctx.restore();
-        painted.set(canvas, {width, ratio: devicePixelRatio, w: frame.width, h: frame.height, items});
+        painted.set(canvas, {width, figures, ratio: devicePixelRatio, w: frame.width, h: frame.height, items});
         if (frame.projection?.page === i) project(canvas, frame);
     }
 }

@@ -1,7 +1,6 @@
 // Only the native typesetter can nominate source ranges. Webview messages
 // start from a visible entry or panel. Check all later edits against those ranges.
-export function frameMap(previous, result) {
-    const view = JSON.parse(result.view);
+export function frameMap(previous, result, view = JSON.parse(result.view)) {
     if (!result.patch) return view.map;
     const {start,end,items} = view.entries;
     return {file:previous.file, entries:previous.entries.slice(0,start).concat(items,previous.entries.slice(end))};

@@ -30,6 +30,29 @@ fn main() -> Result<(), String> {
 fn serve() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let name = args.next().ok_or("missing entry file")?;
+    // Isolate decoding from the long-lived typesetter. The host provides
+    // exactly one bounded buffer and can cancel it independently of edits.
+    if matches!(name.as_str(), "--preview-figure" | "--figure-size") && args.len() == 1 {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        io::stdin()
+            .lock()
+            .take((16 << 20) + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        let file = args.next().unwrap();
+        let data = if name == "--figure-size" {
+            json!(yu_core::yumark::figure_size(&file, bytes)?)
+                .to_string()
+                .into_bytes()
+        } else {
+            yu_core::yumark::preview_figure(&file, bytes)?
+        };
+        return io::stdout()
+            .lock()
+            .write_all(&data)
+            .map_err(|e| e.to_string());
+    }
     let measure = name == "--measure-layout";
     let name = if measure {
         args.next().ok_or("missing entry file")?

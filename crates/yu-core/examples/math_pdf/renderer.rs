@@ -26,6 +26,34 @@ pub use proof::{Frame, PlacedArea, Problem, SlideInfo, TextArea};
 pub(super) use proof::{Preview, Proof};
 pub use spelling::Reveal;
 
+/// Decode a sibling image supplied by the editor. No paths are opened.
+#[cfg(not(target_family = "wasm"))]
+fn editor_figure(name: &str, data: Vec<u8>) -> Result<raster::Raster, String> {
+    if !scene::valid_image_name(name) {
+        return Err("expected a sibling PNG, JPEG or one-page PDF filename".into());
+    }
+    raster::Budget::default().decode(name, data)
+}
+
+/// Intrinsic aspect ratio for in-flow figures, before page breaking.
+#[cfg(not(target_family = "wasm"))]
+pub fn figure_size(name: &str, data: Vec<u8>) -> Result<(u32, u32), String> {
+    Ok(editor_figure(name, data)?.size)
+}
+
+/// Render imported one-page PDFs to PNG. Retain validated PNG/JPEG bytes.
+#[cfg(not(target_family = "wasm"))]
+pub fn preview_figure(name: &str, data: Vec<u8>) -> Result<Vec<u8>, String> {
+    let mut image = editor_figure(name, data)?;
+    let settings = hayro::hayro_interpret::InterpreterSettings {
+        font_resolver: std::sync::Arc::new(|_| None),
+        render_annotations: false,
+        ..Default::default()
+    };
+    image.rasterize_pdf(&settings, raster::TOTAL_PIXELS)?;
+    Ok(image.data.as_ref().to_vec())
+}
+
 impl Preview {
     pub(super) fn checked_latex(
         &self,
