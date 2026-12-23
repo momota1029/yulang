@@ -140,6 +140,8 @@ pub struct Report {
     pub repeated_steps: usize,
     /// Elements committed together from a guarded numeric callback.
     pub grouped_steps: usize,
+    /// Grouped steps executed by the optional native back end.
+    pub native_steps: usize,
     /// Sequential fold elements evaluated as unboxed transitions.
     pub reduced: usize,
     /// Sequential map elements appended after checked scalar calls.

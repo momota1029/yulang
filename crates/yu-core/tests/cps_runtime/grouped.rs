@@ -106,3 +106,62 @@ say: run read"#;
     assert_eq!(old, b"7\n");
     assert_eq!(actual, old);
 }
+
+#[test]
+fn long_maps_and_reductions_reuse_code_with_new_captures() {
+    let mut expected = String::new();
+    for k in [2_i64, -7] {
+        let xs = (0..35017)
+            .map(|i| if i < 10003 { k * i + 1 } else { i - k })
+            .collect::<Vec<_>>();
+        let total: i64 = xs.iter().map(|x| x * k).sum();
+        expected.push_str(&format!(
+            "({}, {}, {})\n{total}\n",
+            xs[0], xs[10003], xs[35016]
+        ));
+    }
+    let t = check(
+        r#"my apply k =
+    my f i = if i<10003: k*i+1 else: i-k
+    my xs = (0..<35017).map: \i -> f i
+    say (xs[0], xs[10003], xs[35016])
+    say: xs.fold 0: \s x -> s+k*x
+apply 2
+apply (-7)"#,
+        &expected,
+    );
+    assert!(t.grouped_steps > 135000);
+    if cfg!(all(feature = "jit", target_pointer_width = "64")) {
+        assert!(t.native_steps > 135000);
+    } else {
+        assert_eq!(t.native_steps, 0);
+    }
+}
+
+#[test]
+fn a_long_real_recurrence_stays_in_source_order() {
+    let t = check(
+        r#"my move x y = if x < y: x+0.25 else: x-0.5
+my total n = (0..<n).fold 0.0: \s i -> move s 0.75
+say: total 35000"#,
+        "0.5\n",
+    );
+    assert!(t.grouped_steps > 34000);
+    if cfg!(all(feature = "jit", target_pointer_width = "64")) {
+        assert!(t.native_steps > 34000);
+    }
+}
+
+#[test]
+fn a_late_widening_discards_all_tentative_stores() {
+    let t = check(
+        r#"my apply f =
+    my xs = (0..<33777).map: \i -> f i + 1
+    say (xs[0], xs[33123], xs[33776], builtin::length xs)
+my big i = if i==33123: 9223372036854775807 else: i
+apply big"#,
+        "(1, 9223372036854775808, 33777, 33777)\n",
+    );
+    assert_eq!(t.mapped, 33123);
+    assert_eq!(t.grouped_steps, 0);
+}

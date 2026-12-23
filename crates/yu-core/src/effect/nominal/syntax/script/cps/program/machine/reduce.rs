@@ -106,6 +106,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 ) {
                     if TRACE {
                         self.report.grouped_steps += remaining;
+                        if block.native {
+                            self.report.native_steps += remaining;
+                        }
                         self.report.nested_numeric += block.calls;
                         self.report.callback_plans += remaining;
                         self.report.repeated_steps += remaining;
