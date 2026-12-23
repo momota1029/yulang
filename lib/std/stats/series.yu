@@ -19,40 +19,45 @@ my lag_size(k: int, xs: list float) =
     check_values xs
     builtin::length xs
 
+// BiocSeries.scan_at and scan_fill. Keep only the state between
+// elements. Passing a growing output list through a pair at every step
+// can copy its entire prefix even when the input length is known.
+my prefix_values seed step emit (xs:list float): list float =
+    my $state = seed
+    my $out:array float = [..xs]
+    for i in 0..<builtin::length xs:
+        my next = step $state xs[i]
+        &out[i] = emit next
+        &state = next
+    $out
+
 pub cumsum(xs: list float) =
     check_values xs
-    my step (out,state) x =
-        my (s,c) = accumulate state x
-        (out+[s+c],(s,c))
-    my (out,_) = xs.fold ([],(0.0,0.0)) step
-    out
+    my emit (s,c) = s+c
+    prefix_values (0.0,0.0) accumulate emit xs
 
 pub cumprod(xs: list float) =
     check_values xs
-    my step (out,p) x = (out+[p*x],p*x)
-    my (out,_) = xs.fold ([],1.0) step
-    out
+    prefix_values 1.0 (\p x -> p*x) (\y -> y) xs
 
 pub cummin xs = running_extreme true xs
 pub cummax xs = running_extreme false xs
 my running_extreme(low: bool, xs: list float) =
     check_values xs
-    my step (a,prev) x =
-        my y = if (x < prev) == low: x else: prev
-        (a+[y],y)
+    my step prev x = if (x < prev) == low: x else: prev
     if builtin::length xs == 0: []
-    else:
-        my (out,_) = xs.fold ([],xs[0]) step
-        out
+    else: prefix_values xs[0] step (\y -> y) xs
 
 pub rolling_sum(k: int, xs: list float) =
     my n = lag_size k xs
-    my step (a,state) i =
-        my partial = if i < k: state else: accumulate state: -xs[i-k]
+    my $sums:array float = [..((k..n).map: \_ -> 0.0)]
+    my $state = (0.0,0.0)
+    for i in 0..<n:
+        my partial = if i < k: $state else: accumulate $state: -xs[i-k]
         my (s,c) = accumulate partial xs[i]
-        my out = if i+1 < k: a else: a+[s+c]
-        (out,(s,c))
-    my (out,_) = (0..<n).fold ([],(0.0,0.0)) step
+        if not (i+1 < k): &sums[i+1-k] = s+c
+        &state = (s,c)
+    my out:list float = $sums
     // A finite window can follow one whose intermediate sum overflows.
     // Discard the contaminated accumulator and use scaled sums per window.
     my ok = out.fold true (\valid x -> valid and finite x)
@@ -97,13 +102,9 @@ pub window k xs =
 pub ewma(alpha: float, xs: list float) =
     my a = positive: probability alpha
     check_values xs
-    my step (out,prev) x =
-        my y = interpolate_value prev x a
-        (out+[y],y)
+    my step prev x = interpolate_value prev x a
     if builtin::length xs == 0: []
-    else:
-        my (out,_) = xs.fold ([],xs[0]) step
-        out
+    else: prefix_values xs[0] step (\y -> y) xs
 
 // Biased sample autocorrelation, from lag zero through max_lag.
 pub acf(max_lag: int, xs: list float) =

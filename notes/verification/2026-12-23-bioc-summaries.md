@@ -89,3 +89,16 @@ Yulang は同値について入力順を保ち、どちらも 5 になる。
 [監査対象](../../lean/Audit.lean)の 14 件を確認した。依存公理の和集合は
 `propext`、`Classical.choice`、`Quot.sound`。有限精度の誤差、圧縮列の併合ループ、
 Rust と Yulang の実行に関する主張は含めない。
+
+### 累積関数のコピー
+
+[`series.yu`](../../lib/std/stats/series.yu) の累積関数は `prefix_values` 内の配列へ
+先頭から順に書く。移動和も有効な窓の数だけ配列を用意し、窓から出る値を引き、
+新しい値を足す。途中で有限でない和が生じたときの再計算は保持する。
+
+[疎行列と同じリスト連結のカウンタ](2026-12-23-bioc-exchange.md#リスト連結時のコピー)で、
+長さ 256 の `1.0` の列に対して関数を一つずつ実行した。変更前は `08c2abdbd0`。
+`cumsum`、`cumprod`、`cummin`、`cummax` と `ewma 0.2` はそれぞれ 32,650 要素、
+`rolling_sum 3` と `rolling_mean 3` はそれぞれ 32,141 要素。配列への変更後は各 10 要素。
+[回帰検査](../../crates/yu-core/tests/script_stats/bioc_storage.rs)は関数をまとめ、
+結果とリストのコピー数の上限を検査する。配列の複製、総メモリや時間の比較は含まない。
