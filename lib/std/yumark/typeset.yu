@@ -2051,6 +2051,41 @@ impl Bibliography str:
         }
         reference_list {items:items,raw:true}
     }
+// Parse a database once when a manuscript needs both a bibliography
+// and individual fields. The full list still follows citation order.
+pub read_bib(path: str) = path.catalogue
+impl Bibliography reference_list:
+    type collection = reference_list
+    type effects = []
+    our books.catalogue = books
+my reference_field(name:str, {
+    key, authors, title = "", year = "", journal = "", booktitle = "", volume = "",
+    number = "", pages = "", publisher = "", doi = "", url = "", edition = "", note = ""
+}) = case name:
+    "author" -> authors.join ", "
+    "title" -> title
+    "year" -> year
+    "journal" -> journal
+    "booktitle" -> booktitle
+    "volume" -> volume
+    "number" -> number
+    "pages" -> (pages.split "--").join "–"
+    "publisher" -> publisher
+    "doi" -> doi
+    "url" -> url
+    "edition" -> edition
+    "note" -> note
+    _ -> builtin::abort "unknown bibliography field"
+pub bib_field(books:reference_list, key:str, name:str) =
+    my $value = ""
+    for item in books.items:
+        if item.key == key:
+            my book = reference_record item.text
+            &value = if name == "full": reference_text book else: reference_field name book
+            last
+    my register = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("nocite " + column(key))}
+    my shown = if $value == "": key else: $value
+    phrase {items:[register, plain current() "text" shown],}
 my print_references(books: reference_list) = {
     my format item = if books.raw: reference_text:reference_record item.text else: item.text
     catalogue_rows work_mark format books.items

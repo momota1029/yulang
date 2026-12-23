@@ -63,6 +63,49 @@ fn the_paper_combines_packages_without_a_low_level_typeset_import() {
 }
 
 #[test]
+fn named_citation_fields_share_one_live_database_with_the_list() {
+    with_book("citation-fields", |book| {
+        let script = book
+            .compile(
+                r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::bibliography::*
+
+my books = read_bib("works.bib")
+write_article manuscript::get()
+
+...
+
+\bib_field(books, "k/1+", "author") in \bib_field(books, "k/1+", "year").
+
+\bibliography(books)
+"#,
+            )
+            .unwrap();
+        for year in [2024, 2026] {
+            let mut reads = 0;
+            let mut out = Vec::new();
+            script
+                .run_with_resources(&mut out, 1024, Host::Native, &["--html".into()], |path| {
+                    assert_eq!(path, "works.bib");
+                    reads += 1;
+                    Ok(format!(
+                        "@book{{k/1+, author={{Alice Smith}}, year={{{year}}}, title={{Test}}}}"
+                    )
+                    .into())
+                })
+                .unwrap();
+            let s = String::from_utf8(out).unwrap();
+            assert_eq!(reads, 1);
+            assert!(s.contains("text Alice Smith"), "{s}");
+            assert!(s.contains(&format!("text {year}")), "{s}");
+            assert!(s.contains("work k/1+"), "{s}");
+        }
+    });
+}
+
+#[test]
 fn columns_are_transposed_in_input_order() {
     let src = r#"use std::mark::format::*
 use std::mark::article::*

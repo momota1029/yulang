@@ -1,4 +1,4 @@
-use std::mark::typeset::{*, bib, bibliography, references, bibliography_with, work, entry}
+use std::mark::typeset::{*, bib, bibliography, references, bibliography_with, work, entry, read_bib, bib_field}
 
 pub use bib
 pub use bibliography
@@ -6,6 +6,8 @@ pub use references
 pub use bibliography_with
 pub use work
 pub use entry
+pub use read_bib
+pub use bib_field
 
 // Preserve each citation as a reference so every mark is linked to its
 // own work and the compositor can still assign numbers on first use.
