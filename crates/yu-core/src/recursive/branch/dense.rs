@@ -101,6 +101,11 @@ pub(crate) fn update(factor: &mut [f64], w: usize, input: std::borrow::Cow<'_, [
     for (i, row) in factor.chunks_exact_mut(w).enumerate() {
         row[..i].fill(0.0);
     }
+    // An empty update still zeroes the lower triangle above. The
+    // other entries, including any input NaN bits, are untouched.
+    if input.is_empty() {
+        return;
+    }
     // Flattening a batch of concatenated rows already produced private
     // scratch space. An existing packed slice may still have live aliases.
     match input {
@@ -120,6 +125,12 @@ pub(crate) fn update(factor: &mut [f64], w: usize, input: std::borrow::Cow<'_, [
             }
         }
     }
+    // On a nonempty block every live entry has gone through mix.
+    // Intermediate comparisons and rotations cannot read NaN bits.
+    // Signed zeros stay significant throughout. See deferred_normalization.
+    for x in factor {
+        *x = canonical(*x);
+    }
 }
 
 fn insert(factor: &mut [f64], row: &mut [f64], start: usize) {
@@ -131,11 +142,11 @@ fn insert(factor: &mut [f64], row: &mut [f64], start: usize) {
 #[inline]
 fn mix(i: usize, pivot: &mut [f64], row: &mut [f64], (c, s): (f64, f64)) {
     // BlockQR.update_eq. Only the pivot's top result remains live.
-    pivot[i] = canonical(c * pivot[i] + s * row[i]);
+    pivot[i] = c * pivot[i] + s * row[i];
     for (x, y) in pivot[i + 1..].iter_mut().zip(&mut row[i + 1..]) {
         let (a, b) = (*x, *y);
-        *x = canonical(c * a + s * b);
-        *y = canonical(c * b - s * a);
+        *x = c * a + s * b;
+        *y = c * b - s * a;
     }
 }
 

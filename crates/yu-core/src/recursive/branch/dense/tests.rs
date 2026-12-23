@@ -73,6 +73,7 @@ fn exceptional_lanes_and_signed_axis_rotations() {
         f64::INFINITY,
         f64::NEG_INFINITY,
         f64::from_bits(0xfff8_1234_5678_9abc),
+        f64::from_bits(0x7ff0_0000_0000_0012),
     ];
     for x in xs {
         for y in xs {
@@ -87,6 +88,11 @@ fn exceptional_lanes_and_signed_axis_rotations() {
                 assert_eq!(bits(panel::coefficients(left, right)[lane]), target);
             }
         }
+    }
+    // Empty updates retain the original NaN bits above the diagonal.
+    // One row is already enough to rewrite every live entry.
+    for n in [0, 1] {
+        compare(5, 7, n, |i| xs[i % xs.len()]);
     }
     for stride in 0..xs.len() {
         compare(9, 11, 13, |i| xs[(i * stride + i / 11) % xs.len()]);
