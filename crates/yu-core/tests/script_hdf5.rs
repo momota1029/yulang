@@ -70,6 +70,81 @@ our size id = hdf5::rows id"#;
     );
 }
 
+const BLOCKS: &str =
+    "use std::bioc::hdf5::*\nuse std::bioc::delayed::*\nuse std::bioc::missing::*\n";
+
+#[test]
+fn absent_positions_skip_delayed_reads_and_zero_width_survives() {
+    let lib = Prelude::standard().unwrap();
+    let src = format!(
+        r#"{BLOCKS}
+my v = delayed 2 3: \i j ->
+    if i == j: builtin::abort "absent read"
+    (i*3+j)*1.0
+my a = h5_from_masked: with_missing [0,1] [0,1] v
+(a.values,a.na,a.nan)
+a.h5_masked.row_nobs
+my empty = h5_from_masked: with_missing [] [] (delayed 3 0 (\i j -> 1.0))
+(empty.values,empty.na,empty.h5_complete.rows,empty.h5_complete.cols)
+my b = h5_from_source [[1.0,2.0],[3.0,4.0]]
+b.h5_complete.row_sums
+"#
+    );
+    let script = lib.compile_script(src.as_str().into()).unwrap();
+    assert_eq!(
+        script
+            .run_with_host(&mut Vec::new(), 4096, Host::Preview)
+            .unwrap(),
+        [
+            "([0.0, 1.0, 2.0, 3.0, 0.0, 5.0], [0, 4], [])",
+            "[2, 2]",
+            "([], [], 3, 0)",
+            "[3.0, 7.0]"
+        ]
+    );
+}
+
+#[test]
+fn invalid_blocks_are_rejected_before_statistics_run() {
+    let lib = Prelude::standard().unwrap();
+    for (fields, view, error) in [
+        (
+            "values:[],na:[],nan:[]",
+            "h5_complete",
+            "invalid HDF5 block shape",
+        ),
+        (
+            "values:[0.0],na:[0],nan:[]",
+            "h5_complete",
+            "incomplete HDF5",
+        ),
+        (
+            "values:[0.0],na:[],nan:[0]",
+            "h5_complete",
+            "incomplete HDF5",
+        ),
+        (
+            "values:[1.0],na:[0],nan:[0]",
+            "h5_masked",
+            "duplicate HDF5 offset",
+        ),
+        (
+            "values:[1.0],na:[],nan:[1]",
+            "h5_masked",
+            "invalid HDF5 offset",
+        ),
+    ] {
+        let src =
+            format!("{BLOCKS}my block = h5_block {{rows:1,cols:1,{fields}}}\nmy _ = block.{view}");
+        let script = lib.compile_script(src.as_str().into()).unwrap();
+        let got = script.run_with_host(&mut Vec::new(), 4096, Host::Preview);
+        assert!(
+            matches!(got,Err(RunError::Abort(ref e)) if e.contains(error)),
+            "{src}\n{got:?}"
+        );
+    }
+}
+
 #[cfg(all(feature = "hdf5-system", not(target_family = "wasm")))]
 mod native {
     use super::*;

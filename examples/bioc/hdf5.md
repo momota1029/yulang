@@ -1,8 +1,8 @@
 # HDF5 との行列の受け渡し
 
-数値の表を CSV・TSV に、圧縮した座標を Matrix Market に変換する。
-逆方向は Yulang の[分割出力](exchange.md)を使える。
-HDF5 を開くのは独立したコマンドで、VM や Playground には依存関係を追加しない。
+密行列は [Yulang で直接読み書きする](#yulang-で直接読み書きする)か、
+独立したコマンドで CSV・TSV に変換する。圧縮した座標には Matrix Market が使える。
+変換ツールに渡すテキストは Yulang の[分割出力](exchange.md)で作れる。
 
 ## 変換ツールを選ぶ
 
@@ -29,6 +29,84 @@ yulang_matrix_hdf5() { python3 -B tools/bioc/hdf5_io.py "$@"; }
 ツールは同じディレクトリ内の一時ファイルを閉じてから、既存のファイルを置き換えずに公開する。
 Python 版にはハードリンクに対応する場所が必要。テキスト側だけ、ファイル名 `-` で
 標準入力・標準出力を選べる。標準出力やシェルの `>` は途中で止まると一部だけ残る。
+
+## Yulang で直接読み書きする
+
+[標準ライブラリ](../../lib/std/bioc/hdf5.yu)の `std::bioc::hdf5` は密行列の
+行と長方形を扱う。実ファイルを開くにはネイティブ版の CLI に `hdf5` を付けてビルドする。
+C コンパイラと CMake が必要。高水準 API を含む既存の HDF5 とリンクする場合は
+`hdf5-system` を選ぶ。通常のビルドと Playground は HDF5 をリンクしない。
+
+[2 行ずつコピーする例](hdf5/copy_blocks.yu)は、観測値、R の `NA`、その他の `NaN` の個数を
+順に返す。入力の作成に上で選んだ変換ツールを使う。手元に HDF5Array が書いた
+`/measurements` があればそのファイルから始められる。
+
+```sh
+cargo build --locked --release -p yu-core --features hdf5 --bin yulang
+cli=${CARGO_TARGET_DIR:-target}/release/yulang
+dir=$(mktemp -d)
+printf ',x,y,z\na,NA,0,1\nb,NaN,-0.0,2\n' |
+    yulang_matrix_hdf5 from-text - "$dir/input.h5" --dataset /measurements --hdf5array --distinguish-missing
+"$cli" run examples/bioc/hdf5/copy_blocks.yu -- "$dir/input.h5" "$dir/new.h5"
+yulang_matrix_hdf5 to-text "$dir/new.h5" - --hdf5array --distinguish-missing
+```
+
+```text
+(4, 1, 1)
+"","x","y","z"
+"a","NA",0.0,1.0
+"b","NaN",-0.0,2.0
+```
+
+`open_h5(path)` と `create_h5(path,rows,cols)` は `h5_table` を返す。
+`path` は `std::text::path::path`、`rows` と `cols` は ID のリスト。
+名前付き引数の既定は `dataset = "/matrix"` と `hdf5array=false`。
+後者を `true` にするとデータの軸と名前を HDF5Array の向きに合わせる。
+
+- `h.rows` と `h.cols` は論理的な行数と列数。`h5_row_ids` と `h5_col_ids` で
+  指定した範囲の名前を取り出す。軸に名前がなければ元の位置を文字列にする。
+- `h.read_h5_block i stop j end` は行 `[i,stop)`、列 `[j,end)` を 0 始まりで読む。
+  `h.read_h5_rows i stop` は全列。`h.fold_h5_blocks size initial step` は最大
+  `size` 行ずつ読み、`step state first block` が返した値を次の状態にする。
+  `first` は先頭行の位置。空の表では `initial` を返す。
+- `h5_block` は読み出した時点の値を持つ。`values` は行順の `array float` で、
+  `na` と `nan` はブロック内の位置 `i*cols+j` を別々に記録する。
+  その位置の 0 は計算に使わない。`h5_complete` は欠損があれば中止し、なければ
+  [遅延行列](sources.md)を返す。`h5_masked` はどちらも[欠損](missing.md)として扱う。
+- `h5_from_source` は数値行列から、`h5_from_masked` は欠損位置をすべて `NA` として
+  ブロックを作る。区別を保つときは読み出したブロックをそのまま
+  `h.write_h5_block i j block` に渡す。左上は行 `i`、列 `j`。
+- 書き込み先は新規の表に限る。全セルを埋めた後、`save_h5` で保存し表を閉じる。
+  `close_h5` は保存せずに閉じる。実行が終わると開いた表も閉じ、未保存の出力を破棄する。
+  範囲外の読み書き、未記入の範囲の読み出し、既存のファイルへの保存などは実行を中止する。
+
+### ファイルを用意せずに試す
+
+[ホスト効果](../../lib/std/io/hdf5.yu)の `read` をハンドラで受ける。
+次の例は上のビルドを行わずに試せる。左上から 2 行 3 列を 1 回読む例専用の応答である。
+
+```yulang
+use std::bioc::hdf5::*
+use std::bioc::delayed::*
+use std::bioc::missing::*
+
+my sample (x:[hdf5] _) = catch x:
+    hdf5::read (id,i,stop,j,end), resume -> resume ([2.0,0.0,4.0,0.0,6.0,8.0],[1],[3])
+my source = h5_table {id:1,rows:2,cols:3}
+my block = sample: source.read_h5_rows 0 2
+say: (block.na,block.nan)
+say block.h5_masked.row_nobs
+say block.h5_masked.col_nobs
+my values = h5_from_source [[2.0,4.0],[5.0,6.0]]
+say values.h5_complete.row_sums
+```
+
+```text
+([1], [3])
+[2, 2]
+[1, 1, 2]
+[6.0, 11.0]
+```
 
 ## ID 付きの表
 

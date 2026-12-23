@@ -24,6 +24,10 @@ if (args[2] == "write") {
     write_array(m, "missing-r")
     dimnames(m) <- list(c("a", NA_character_), c("x","y"))
     write_array(m, "missing-id-r")
+} else if (args[2] == "host") {
+    copied <- as.matrix(HDF5Array("host-copy.h5", "matrix"))
+    stopifnot(identical(copied, special), identical(is.nan(copied), is.nan(special)),
+              1 / copied[2,2] == -Inf)
 } else if (args[2] == "read") {
     special_back <- as.matrix(HDF5Array("special-back.h5", "matrix"))
     stopifnot(identical(special_back, special), identical(is.nan(special_back), is.nan(special)),
@@ -64,5 +68,5 @@ if (args[2] == "write") {
     }
     cat("H5SparseMatrix matched Matrix::readMM and the transpose of four attribute layouts\n")
 } else {
-    stop("expected read, write or sparse")
+    stop("expected read, write, host or sparse")
 }

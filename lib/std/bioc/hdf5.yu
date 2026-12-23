@@ -1,0 +1,99 @@
+// Hdf5Tables. A block is an immutable snapshot, independent of the
+// lifetime of the table. Only the host act needs access to a file.
+use std::bioc::delayed::*
+use std::bioc::missing::*
+use std::bioc::sparse::*
+use std::bioc::exchange::{*, fold_spans}
+
+pub struct h5_table {id:int, rows:int, cols:int} with:
+    pub h.h5_row_ids start stop = h5_row_ids start stop h
+    pub h.h5_col_ids start stop = h5_col_ids start stop h
+    pub h.read_h5_block i stop j end = read_h5_block i stop j end h
+    pub h.read_h5_rows start stop = read_h5_rows start stop h
+    pub h.fold_h5_blocks size = \z f -> fold_h5_blocks size z f h
+    pub h.write_h5_block i j block = write_h5_block i j block h
+    pub h.save_h5 = save_h5 h
+    pub h.close_h5 = close_h5 h
+
+pub struct h5_block {
+    rows:int, cols:int, values:array float, na:list int, nan:list int
+} with:
+    pub b.h5_masked = h5_masked b
+    pub b.h5_complete = h5_complete b
+
+my table id =
+    h5_table {id:id,rows:std::io::hdf5::rows id,cols:std::io::hdf5::cols id}
+
+pub open_h5({dataset = "/matrix", hdf5array=false},path) =
+    table: std::io::hdf5::open (path,dataset,hdf5array)
+
+pub create_h5({dataset = "/matrix", hdf5array=false},path,rows,cols) =
+    table: std::io::hdf5::create (path,dataset,hdf5array,rows,cols)
+
+pub h5_row_ids start stop (h:h5_table) = std::io::hdf5::row_ids (h.id,start,stop)
+pub h5_col_ids start stop (h:h5_table) = std::io::hdf5::col_ids (h.id,start,stop)
+pub close_h5 (h:h5_table) = std::io::hdf5::close h.id
+pub save_h5 (h:h5_table) = std::io::hdf5::save h.id
+
+pub read_h5_block i stop j end (h:h5_table) =
+    my (xs,na,nan) = std::io::hdf5::read (h.id,i,stop,j,end)
+    h5_block {rows:stop-i,cols:end-j,values:[..xs],na:na,nan:nan}
+
+pub read_h5_rows start stop (h:h5_table) =
+    read_h5_block start stop 0 h.cols h
+
+pub fold_h5_blocks (size:int) initial f (h:h5_table) =
+    if size < 1: builtin::abort "bioc: nonpositive HDF5 block size"
+    fold_spans size h.rows initial: \s first stop ->
+        f s first (read_h5_rows first stop h)
+
+pub write_h5_block i j (b:h5_block) (h:h5_table) =
+    std::io::hdf5::write (h.id,i,i+b.rows,j,j+b.cols,b.values,b.na,b.nan)
+
+// The payload at absent cells is storage only. No ordinary matrix view
+// can accidentally include those zeros in an unmasked statistic.
+my checked_view (b:h5_block) =
+    if b.rows < 0 or b.cols < 0 or not (builtin::length b.values == b.rows*b.cols):
+        builtin::abort "bioc: invalid HDF5 block shape"
+    delayed b.rows b.cols: \i j -> b.values[i*b.cols+j]
+
+pub h5_complete (b:h5_block) =
+    if builtin::length b.na > 0 or builtin::length b.nan > 0:
+        builtin::abort "bioc: incomplete HDF5 measurements"
+    checked_view b
+
+pub h5_masked (b:h5_block) =
+    my view = checked_view b
+    my holes = b.na+b.nan
+    for k in holes:
+        if k < 0 or not (k < builtin::length b.values): builtin::abort "bioc: invalid HDF5 offset"
+    my rows = holes.map: \k -> builtin::int_div k b.cols
+    my cols = holes.map: \k -> builtin::int_mod k b.cols
+    my m = with_missing rows cols view
+    if not (m.holes.nnzero == builtin::length holes): builtin::abort "bioc: duplicate HDF5 offset"
+    m
+
+pub h5_from_source source =
+    my v = source.numeric_view
+    my xs:array float = [..(0..<v.rows*v.cols).map: \k ->
+        v.read (builtin::int_div k v.cols) (builtin::int_mod k v.cols)]
+    h5_block {rows:v.rows,cols:v.cols,values:xs,na:[],nan:[]}
+
+pub h5_from_masked (m:masked_matrix) =
+    my n = m.view.rows
+    my p = m.view.cols
+    my h = m.holes
+    // Each column's absent rows are sorted. Walk each slice once,
+    // without evaluating a delayed reader at a missing position.
+    my $xs:array float = [..(0..<n*p).map: \_ -> 0.0]
+    my $na:array int = [..(0..<h.nnzero).map: \_ -> 0]
+    for j in 0..<p:
+        my $cursor = h.col_ptr[j]
+        my stop = h.col_ptr[j+1]
+        for i in 0..<n:
+            my k = i*p+j
+            if $cursor < stop and h.row_index[$cursor] == i:
+                &na[$cursor] = k
+                &cursor = $cursor+1
+            else: &xs[k] = m.view.read i j
+    h5_block {rows:n,cols:p,values:$xs,na:$na,nan:[]}

@@ -2,8 +2,9 @@
 
 `std::bioc` は [Bioconductor](https://bioconductor.org/) のデータ構造と計算のうち、
 行列・注釈・観測の対応、主成分分析、整数区間などを扱う。以下の例では架空の地点と測定器を使う。
-Yulang の実行例は標準ライブラリだけで動く。[HDF5 の変換](hdf5.md)は独立した
-Rust 製コマンドか、h5py と NumPy を使う Python 版を選べる。
+Yulang の実行例は標準ライブラリを使う。[HDF5](hdf5.md) の実ファイルを
+直接開く例ではネイティブ版の `hdf5` 機能を有効にする。独立した変換ツールは
+Rust 版と h5py・NumPy を使う Python 版から選べる。
 R のオブジェクトや S4 の継承関係は移植しない。
 
 実験と PCAtools では **行が特徴量、列がサンプル**。行・列・測定行列の位置は 0 から数える。
@@ -46,6 +47,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 疎行列の圧縮・空の軸の選択・Matrix Market 形式の入出力 | `std::bioc::sparse`、`std::bioc::compact`、`std::bioc::matrix_market` | [手引き](sparse.md)、[sparse.yu](sparse.yu) |
 | CSV と TSV の行を順に処理する PCA、別ファイルへの射影 | `std::bioc::files`、`std::bioc::file_pca` | [手引き](files.md)、[files/pca.yu](files/pca.yu) |
 | ID 付き CSV・TSV と座標の分割出力、HDF5 との交換 | `std::bioc::exchange`、`std::bioc::matrix_market` | [手引き](exchange.md)、[exchange.yu](exchange.yu)、[HDF5](hdf5.md) |
+| HDF5 の範囲読み出し・分割保存、NA と NaN の区別 | `std::bioc::hdf5` | [手引き](hdf5.md#yulang-で直接読み書きする)、[copy_blocks.yu](hdf5/copy_blocks.yu) |
 | 欠損を保った行・ブロック単位の読み出しと書き出し | `std::bioc::masked_files` | [入力](files.md)、[出力](exchange.md)、[TSV への変換](files/masked_tsv.yu) |
 | 分割して計算する SVD と PCA | `std::bioc::singular` | [手引き](decomposition.md)、[decomposition.yu](decomposition.yu) |
 | 少数の成分を求める近似 SVD と PCA | `std::bioc::randomized`、`std::bioc::pcatools` | [手引き](randomized.md)、[randomized.yu](randomized.yu) |

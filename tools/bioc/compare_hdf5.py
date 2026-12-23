@@ -190,7 +190,43 @@ def nearest_sites(cli, root, convert):
     print("Masked tables through HDF5, PCA and KD search matched NumPy, including empty sites")
 
 
-def projection(cli, root, rscript, convert):
+def direct_blocks(cli, root, rscript, convert):
+    # Exercise the host without using text in the copy. Only the independent
+    # check of the resulting file invokes the converter.
+    example = EXAMPLE.parents[1] / "hdf5/copy_blocks.yu"
+    target = root / "host-copy.h5"
+    command = [cli, "run", example, "--", root / "special-r.h5", target]
+    assert run(*command) == b"(4, 1, 1)\n"
+    run(*command, error="already exists")
+    data = convert("to-text", target, "-", "--hdf5array", "--distinguish-missing")
+    assert list(csv.reader(io.StringIO(data.decode()))) == [
+        ["", "x", "y", "z"], ["NA", "NA", "0.0", "1.0"], ["NaN", "NaN", "-0.0", "2.0"]
+    ]
+    if rscript:
+        run(rscript, "--vanilla", HERE / "reference_hdf5.R", root, "host")
+        n = run(cli, "run", example, "--", root / "missing-r.h5", root / "host-int.h5")
+        assert n == b"(3, 1, 0)\n"
+        run(cli, "run", example, "--", root / "missing-id-r.h5", root / "bad-labels.h5",
+            error="missing identifier")
+        assert not (root / "bad-labels.h5").exists()
+    else:
+        values = np.arange(15, dtype="f8").reshape(5, 3)
+        source = root / "unnamed.h5"
+        with h5py.File(source, "w") as f:
+            f.create_dataset("measurements", data=values.T, compression="gzip")
+        dest = root / "copied.h5"
+        assert run(cli, "run", example, "--", source, dest) == b"(15, 0, 0)\n"
+        equal_table(convert("to-text", dest, "-", "--hdf5array"), list("01234"), list("012"), values)
+        # A failure on the short last block must discard earlier staged rows.
+        with h5py.File(source, "r+") as f:
+            f["measurements"][-1, -1] = np.inf
+        before = set(root.iterdir())
+        run(cli, "run", example, "--", source, root / "partial.h5", error="nonfinite")
+        assert set(root.iterdir()) == before
+    print("Native HDF5 blocks matched IDs, values and missing categories with explicit save")
+
+
+def projection(cli, root, rscript, convert, host):
     if rscript:
         ref = [rscript, "--vanilla", HERE / "reference_hdf5.R", root]
         run(*ref, "write")
@@ -214,6 +250,8 @@ def projection(cli, root, rscript, convert):
         ]
         suffix = ""
     masked_tables(cli, root, rscript, convert)
+    if host:
+        direct_blocks(cli, root, rscript, convert)
     train, future = root / "train.csv", root / "future.tsv"
     convert("to-text", root / f"train{suffix}.h5", train, *opts, "--block-rows", "2")
     convert("to-text", root / f"future{suffix}.h5", future, *opts, "--tsv", "--block-rows", "1")
@@ -679,6 +717,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
     parser.add_argument("--native", type=Path, help="run command-line checks with the Rust yu-hdf5 executable")
+    parser.add_argument("--host", action="store_true", help="also exercise the Yulang CLI built with HDF5")
     parser.add_argument("--r", action="store_true", help="also check with R HDF5Array and prcomp")
     parser.add_argument("--rscript", default="Rscript")
     args = parser.parse_args()
@@ -696,10 +735,10 @@ def main():
         sparse_exchange(cli, root, args.rscript if args.r else None, convert, native)
         multiline(cli, root, convert)
         nearest_sites(cli, root, convert)
-        projection(cli, root, None, convert)
+        projection(cli, root, None, convert, args.host)
         if args.r:
             with tempfile.TemporaryDirectory() as rdir:
-                projection(cli, Path(rdir), args.rscript, convert)
+                projection(cli, Path(rdir), args.rscript, convert, args.host)
 
 
 if __name__ == "__main__":

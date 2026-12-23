@@ -167,6 +167,7 @@ impl ScriptModule {
         ("std::bioc::randomized", Self::BiocRandomized),
         ("std::bioc::files", Self::BiocFiles),
         ("std::bioc::masked_files", Self::BiocMaskedFiles),
+        ("std::bioc::hdf5", Self::BiocHdf5),
         ("std::bioc::file_pca", Self::BiocFilePca),
         ("std::bioc::pcatools_file", Self::BiocPcatoolsFile),
         ("std::bioc::exchange", Self::BiocExchange),

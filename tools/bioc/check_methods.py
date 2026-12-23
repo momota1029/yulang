@@ -45,12 +45,36 @@ def declarations():
 
 
 def cases():
-    def check(module, call, reference=None, suffix=""):
+    def check(module, call, reference=None, suffix="", handler=""):
         method, _, args = call.partition(" ")
         receiver, name = method.split(".")
         if reference is None:
             reference = f"{name} {args} {receiver}" if args else f"{name} {receiver}"
-        checks.append(((module, name), f"({call}){suffix}", f"({reference}){suffix}"))
+        checks.append(((module, name), f"({handler}{call}){suffix}", f"({handler}{reference}){suffix}"))
+
+    checks = []
+    for call in ("file.h5_row_ids 0 2", "file.h5_col_ids 0 3", "file.read_h5_rows 0 2",
+                 "file.read_h5_block 0 2 0 3", "file.fold_h5_blocks 2 0 count",
+                 "file.write_h5_block 0 0 slab", "file.save_h5", "file.close_h5"):
+        check("hdf5", call, handler="mock: ")
+    check("hdf5", "slab.h5_masked", suffix=".row_nobs")
+    check("hdf5", "full.h5_complete", suffix=".row_sums")
+    yield "hdf5", """
+use std::bioc::hdf5::*
+use std::bioc::delayed::*
+use std::bioc::missing::*
+my mock (x:[hdf5] _) = catch x:
+    hdf5::row_ids (id,i,j), k -> k ["a","b"]
+    hdf5::col_ids (id,i,j), k -> k ["x","y","z"]
+    hdf5::read (id,i,b,j,d), k -> k ([2.0,0.0,4.0,0.0,6.0,8.0],[1],[3])
+    hdf5::write (id,i,b,j,d,v,na,nan), k -> k ()
+    hdf5::save id, k -> k ()
+    hdf5::close id, k -> k ()
+my file = h5_table {id:3,rows:2,cols:3}
+my slab = mock: file.read_h5_rows 0 2
+my count n i block = n+block.rows
+my full = h5_from_source [[2.0,4.0],[5.0,6.0]]
+""", checks
 
     checks = []
     for module, source in [("matrix", "a"), ("delayed", "d"), ("sparse", "m")]:
