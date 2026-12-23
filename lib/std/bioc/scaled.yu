@@ -111,23 +111,33 @@ our series_summary centered scaled col =
     my r = prepare_series centered scaled col
     (r.origin,r.offset,r.scale,maximum: r.values.map magnitude)
 
+// BiocExchange.fill_exact on three projections. The number of
+// variables is known even when the number of stored values is small.
+my parameters (p:int) read =
+    my zeros:array float = [..((0..<p).map: \_ -> 0.0)]
+    my $origins = zeros
+    my $offsets = zeros
+    my $scales = zeros
+    my $peak = 0.0
+    for j in 0..<p:
+        my (a,b,s,x) = read j
+        &origins[j] = a
+        &offsets[j] = b
+        &scales[j] = s
+        if x > $peak: &peak = x
+    my transform = column_scaling {origins:$origins,offsets:$offsets,scales:$scales}
+    {transform:transform,peak:$peak}
+
 our column_parameters columns =
-    my add (origins,offsets,scales,peak) (a,b,s,x) =
-        (origins+[a],offsets+[b],scales+[s],if x > peak: x else: peak)
-    my (a,b,s,peak) = columns.fold ([],[],[],0.0) add
-    my transform = column_scaling {origins:[..a],offsets:[..b],scales:[..s]}
-    {transform:transform,peak:peak}
+    parameters (builtin::length columns) (\j -> columns[j])
 
 our fit_sparse centered scaled (m: compressed_matrix) =
     if m.rows < 1 or (scaled and m.rows < 2): builtin::abort "bioc: insufficient observations"
-    my column (origins,offsets,scales,peak) j =
-        my xs = (m.col_ptr[j]..<m.col_ptr[j+1]).fold []: \out k -> out+[m.values[k]]
+    my column j =
+        my xs = (m.col_ptr[j]..<m.col_ptr[j+1]).map: \k -> m.values[k]
         check_values xs
-        my (a,b,s,x) = sparse_series centered scaled m.rows xs
-        (origins+[a],offsets+[b],scales+[s],if x > peak: x else: peak)
-    my (a,b,s,peak) = (0..<m.cols).fold ([],[],[],0.0) column
-    my transform = column_scaling {origins:[..a],offsets:[..b],scales:[..s]}
-    {transform:transform,peak:peak}
+        sparse_series centered scaled m.rows xs
+    parameters m.cols column
 
 // A fully stored column may have a large common offset. A column
 // containing an implicit zero already has a suitable origin.

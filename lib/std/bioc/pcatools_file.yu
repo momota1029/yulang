@@ -8,7 +8,8 @@ use std::bioc::pcatools::{*, keep_count, spread, by_spread, finish_source, sampl
 use std::bioc::randomized::{*, reduce_sketch, rotate_sketch}
 use std::stats::{*, accumulate}
 use std::stats::numeric::*
-use std::stats::sample::*
+use std::stats::sample::{*, draw_sequence}
+use std::stats::table::{*, push_run, join_runs}
 use std::stats::multivariate::*
 use std::stats::matrix::{*, inner}
 
@@ -67,16 +68,19 @@ my read_feature store i =
 // BiocFiles.selected_read. Keep the file order until each selection
 // has its original position, including any ties in the spread.
 my capture handle key centered filter size file =
+    my push_name (groups:list (list str)) id = push_run groups id
+    my push_spread (groups:list (list float)) x = push_run groups x
     my add (storage,labels,spreads) i id row =
         my store = if i == 0: storage_shape handle (builtin::length row) size else: storage
         push_feature store row
-        my widths = if filter: spreads+[spread centered row] else: spreads
-        (store,labels+[id],widths)
+        my widths = if filter: push_spread spreads (spread centered row) else: spreads
+        (store,push_name labels id,widths)
     my start = storage_shape handle 0 size
     my data = fold_feature_rows key (start,[],[]) add file
     my (store,labels,widths) = data.state
     if data.rows < 1: builtin::abort "bioc: no features"
-    {n:data.cols,p:data.rows,features:unique_ids labels,samples:data.names,widths:widths,store:store}
+    {n:data.cols,p:data.rows,features:unique_ids(join_runs labels),
+     samples:data.names,widths:join_runs widths,store:store}
 
 my fit_features centered scaled limit fraction key size labels sample file =
     if size < 1: builtin::abort "bioc: nonpositive block size"
@@ -155,12 +159,14 @@ my exact_features centered scaled size k table (kept:array int) n =
 // over the stored rows. In the first pass include the full squared norm
 // (BiocFiles.total_by_axis), before restricting to the sampled basis.
 my feature_products read count energy vectors =
-    my add (values,mass) i =
+    my $mass = (0.0,0.0)
+    my multiply i =
         my row = read i
         my result = vectors.map: \v -> inner row v
-        my next_mass = if energy: accumulate mass (inner row row) else: mass
-        (values+[result],next_mass)
-    my (rows,(s,e)) = (0..<count).fold ([],(0.0,0.0)) add
+        if energy: &mass = accumulate $mass (inner row row)
+        result
+    my rows = (0..<count).map multiply
+    my (s,e) = $mass
     (transpose rows,s+e)
 
 my basis ids vectors = vectors.fold []: \out v -> out+[small_axis ids out v]
@@ -171,11 +177,11 @@ my partial_features centered scaled table (kept:array int) n k width iterations 
     my read = feature_row table kept params.transform params.peak
     my rows = positions n
     my cols = positions count
-    my draw (state,vectors) _ =
+    my draw state _ =
         my noise = rnorm state n
-        (noise.seed,vectors+[noise.values])
-    my (_,start) = (0..<width).fold (seed,[]) draw
-    my (initial,total) = feature_products read count true start
+        (noise.seed,noise.values)
+    my start = draw_sequence seed width draw
+    my (initial,total) = feature_products read count true start.values
     my times axes = sample_products read n (transpose axes)
     my step right _ =
         my left = basis rows (transpose: times right)

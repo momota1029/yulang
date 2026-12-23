@@ -12,7 +12,7 @@ use std::stats::table::{*, indexed_names}
 use std::stats::missing::*
 use std::stats::infer::*
 use std::stats::adjust::*
-use std::stats::sample::*
+use std::stats::sample::{*, draw_sequence}
 use std::stats::numeric::*
 use std::stats::multivariate::{*, matrix_dimensions, jacobi_columns, jacobi_spectrum}
 use std::stats::matrix::{*, inner}
@@ -167,9 +167,10 @@ pub get_loadings ids (fit: pca_result) = fit.loadings.map: gather ids
 pub get_scores ids (fit: pca_result) = fit.rotated.map: gather ids
 
 pub cumulative_variance(fit: pca_result) =
-    my step (a,out) v = (a+v,out+[a+v])
-    my (_,ys) = fit.variance.fold (0.0,[]) step
-    ys
+    my $total = 0.0
+    fit.variance.map: \v ->
+        &total += v
+        $total
 
 pub top_loadings(component: int, n: int, fit: pca_result) =
     check_index component: builtin::length fit.components
@@ -238,11 +239,12 @@ our by_spread count spreads =
     gather (positions count) ids
 
 my prepare centered scaled (rows: list (list float)) =
-    my add (origins,offsets,scales,values) row =
+    my one row =
         my r = prepare_series centered scaled row
-        (origins+[r.origin],offsets+[r.offset],scales+[r.scale],values+[r.values])
-    my (origins,offsets,scales,values) = rows.fold ([],[],[],[]) add
-    {origins:origins, offsets:offsets, scales:scales, values:values}
+        (r.origin,r.offset,r.scale,r.values)
+    my data = rows.map one
+    {origins:data.map(\(a,_,_,_) -> a), offsets:data.map(\(_,b,_,_) -> b),
+     scales:data.map(\(_,_,s,_) -> s), values:data.map(\(_,_,_,xs) -> xs)}
 
 // Rotate the smaller axis. In particular, avoid a features-by-features
 // identity matrix when the number of features far exceeds the samples.
@@ -376,11 +378,12 @@ my run_parallel_pca centered scaled rank_limit fraction threshold seed iteration
     my original = fit_assay centered scaled rank_limit fraction index e
     my k = builtin::length original.components
     my rows = assay_at index e
-    my permute (state,out) row =
-        my draw = shuffle state row
-        (draw.seed,out+[draw.values])
-    my trial (state,out) _ =
-        my (s,shuffled) = rows.fold (state,[]) permute
+    my permute state i =
+        my draw = shuffle state rows[i]
+        (draw.seed,draw.values)
+    my trial state _ =
+        my batch = draw_sequence state (builtin::length rows) permute
+        my shuffled = batch.values
         // Only the spectrum is needed for a trial. Reuse the validated
         // dimensions and skip annotations, rotations of the identity,
         // loadings and score matrices.
@@ -390,11 +393,11 @@ my run_parallel_pca centered scaled rank_limit fraction threshold seed iteration
         my columns = if by_sample: transpose work.values else: work.values
         my spectrum = jacobi_spectrum columns
         my ids = gather (positions k) spectrum.indices
-        (s,out+[variance_shares ids spectrum.squares])
-    my (last_seed,samples) = (0..<iterations).fold (seed,[]) trial
-    my permuted = array_rows samples
+        (batch.seed,variance_shares ids spectrum.squares)
+    my samples = draw_sequence seed iterations trial
+    my permuted = array_rows samples.values
     my choice = parallel_selection cutoff original.variance permuted
-    {n:choice.n, proportions:choice.proportions, original:original, permuted:permuted, seed:last_seed}
+    {n:choice.n, proportions:choice.proportions, original:original, permuted:permuted, seed:samples.seed}
 
 // Plot inputs keep original positions as well as labels. An individual
 // feature has one arrow, chosen by length in the requested plane.
