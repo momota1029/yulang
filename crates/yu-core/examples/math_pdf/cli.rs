@@ -48,10 +48,16 @@ impl Renderer {
             table.install_script(bytes);
         }
         let font = Font::new(data.clone(), 0).ok_or("invalid math font")?;
-        let mut bodies = fonts::BODY
-            .into_iter()
-            .map(read)
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut bodies = match std::env::var_os("YUMARK_BODY_FONTS").filter(|s| !s.is_empty()) {
+            // Preserve the order of explicit slots, as in math_pdf --flow.
+            Some(paths) => std::env::split_paths(&paths)
+                .map(|path| fs::read(&path).map_err(|e| format!("{}: {e}", path.display())))
+                .collect::<Result<Vec<_>, _>>()?,
+            None => fonts::BODY
+                .into_iter()
+                .map(read)
+                .collect::<Result<Vec<_>, _>>()?,
+        };
         let mut options = vec!["--flow".into(), fonts::SYMBOLS.into()];
         options.extend(table.values().map(|n| n.to_string()));
         if !strings.is_empty() || texts::slide_math(source) {

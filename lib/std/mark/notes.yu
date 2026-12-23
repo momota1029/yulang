@@ -1,0 +1,221 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::drawing::*
+use std::mark::js::{*, row, newpage, list_item, quote as js_quote}
+use std::mark::print::{*, link, inline_link}
+
+pub use list_item
+pub use inline_link
+pub use row
+pub use newpage
+pub use link
+
+// A backtick pair changes the face of literal text only. Formula spans,
+// link targets and already styled program text retain their identity.
+my text_part(p:span, face:style, s:str) =
+    span {font:face,kind:"text",content:s,target:p.target}
+
+my words(p:span) =
+    my parts = builtin::str_split p.content "`"
+    my n = builtin::length parts
+    if n < 3 or p.font.fonts.regular == 1: [p]
+    else:
+        my mono = change p.font {fonts:single 1,size:9,ink:ink(30,59,122)}
+        nondet::list:
+            my i = each 0..<n
+            my odd = not (std::int::div(i,2)*2 == i)
+            my unclosed = odd and i == n-1
+            my face = if odd and not unclosed: mono else: p.font
+            my part = if unclosed: "`"+parts[i] else: parts[i]
+            text_part p face part
+
+// A pipe table is one text paragraph with a separator row. Reuse the
+// tabular compositor, including its row keeps and cell line breaking.
+my pipe_table(p:span) =
+    my lines = builtin::str_split p.content.trim "\n"
+    my n = builtin::length lines
+    if n < 3: nil
+    else:
+        my split(s:str) = builtin::str_split s.trim "|"
+        my rule = split lines[1]
+        my count = builtin::length rule - 2
+        my $ok = count > 0 and count < 25
+        for i in 1..<(count+1):
+            my t = rule[i].trim
+            if t.len < 3 or not ((builtin::str_split t "-").join "" == ""): &ok = false
+        for line in lines:
+            my xs = split line
+            if not (builtin::length xs == count+2 and xs[0] == "" and xs[count+1] == ""):
+                &ok = false
+        if not $ok: nil
+        else:
+            my width = (392.0/count - 8.0).show + "pt"
+            my sizes = nondet::list:
+                my _ = each (0..<count)
+                width
+            my cols = sizes.join ","
+            my $body: list span = []
+            for i in 0..<n:
+                if not (i == 1):
+                    my cells = split lines[i]
+                    my $parts: list span = []
+                    for j in 1..<(count+1):
+                        if j > 1: &parts = $parts + (literal " & ").items
+                        my face = if i == 0: change p.font {ink:sea,} else: p.font
+                        &parts = $parts + words(text_part p face cells[j].trim)
+                    my line = phrase {items:$parts,}
+                    my above = if i == 0: "top" else: "none"
+                    my below = if i == 0: "mid" else if i == n-1: "bottom" else: "none"
+                    my cells_row = row(above=above,below=below,\_ -> line)
+                    &body = $body + cells_row.items
+            my body = rows {items:$body,}
+            just: comparison(\_ -> literal cols,\_ -> body)
+
+my arrange(body:rows) =
+    my items = nondet::list:
+        my p = each body.items
+        if not (p.kind == "text"): p
+        else:
+            my grid = if p.content.starts_with "|": pipe_table p else: nil
+            case grid:
+                just block -> each block.items
+                nil -> each (words p)
+    rows {items:items,}
+
+// A B5 research note. A 39 em drawing fits the 138 mm measure.
+// Slot 0 is the text face, 1 is code, 2 is Latin running matter.
+pub write_notes({left_head = "", right_head = "", left_foot = ""}, manuscript) =
+    // js separates page options with ASCII spaces. Its running heads
+    // use em spaces between words.
+    my running(s:str) = (builtin::str_split s " ").join " "
+    my document = compose_pages: \f -> arrange: f.render manuscript
+    ltjsarticle(size=10,stock="b5",horizontal=22,top=20,bottom=20,
+        japanese_scale=0.956,stretch=1.045,parskip=3,parindent=0,
+        display_above=7,display_below=7,short_above=4,short_below=6,
+        headsep=14,footskip=26,left_head=running(left_head),right_head=running(right_head),
+        left_foot=running(left_foot),folio="right",text_ink="17263C",
+        muted="465979",blueink="254789",document)
+
+pub sea = ink 36 70 144
+pub dark = ink 23 38 60
+pub pale = ink 232 239 250
+pub orange = ink 186 67 38
+pub slate = ink 73 90 114
+my blue = ink 37 74 166
+my vermilion = ink 215 76 40
+my milk = ink 245 247 250
+
+pub key(d: _ -> [typography] phrase) = color(in_text d, sea)
+pub term(s: str) = color(with_body(code(size=9,s),1), ink(30,59,122))
+pub foot(d: _ -> [typography] phrase) = color(with_size(in_text d,8), slate)
+
+my hline(y,w,c) = paint pen(width=w,c): line(pt(50,y),pt(38950,y))
+my at_left(x,y,size,c,s) = text_at(align="start",size=size,ink=c,pt(x,y),s)
+my at_right(x,y,size,c,s) = text_at(align="end",size=size,ink=c,pt(x,y),s)
+pub panel(n:str,label:str,title:str) = drawing 39000 5660:
+    fill vermilion: circle(pt(355,654),245)
+    at_left(1200,665,1020,orange,n)
+    at_left(3500,665,970,slate,label)
+    at_left(65,3190,1900,dark,title)
+    hline(5250,52,dark)
+
+// Offset the article class's display glue. The heading stays closer to its
+// paragraph than to the preceding paragraph.
+my placed(pic:picture,slot:int,above:float,below:float) =
+    my piece = with_body((paper {site:"",}).render_block pic,slot)
+    rows {items:(vskip above).items + piece.items + (vskip below).items,}
+
+my heading_plate(title:str) = drawing 39000 1810:
+    fill blue: rect(pt(40,550),pt(330,1540))
+    at_left(1040,990,1290,sea,title)
+
+pub subhead({block=false},title:str) = placed(heading_plate(title),0,-1,if block: -2 else: -7)
+
+pub sample(s:str) = with_body(code(size=16,s),1)
+pub sample_accent(s:str) = color(sample(s),orange)
+pub accent(d: _ -> [typography] phrase) = color(in_text d,orange)
+
+my in_mono(p:picture) = placed(p,1,-3,-3)
+
+// Code lines stay intact for selection and copying. Preserve the initial
+// indentation of excerpts, omitting only the file's final newline.
+pub listing({result=false}, s:str) =
+    my lines = (builtin::str_split s "\n").map: \line ->
+        my clean = (builtin::str_split line "\r").join ""
+        (builtin::str_split clean "\t").join "    "
+    my last = builtin::length lines - 1
+    my step_y(line:str) = if line == "": 580 else: 1330
+    // At 0.6 em per cell, 66 columns fit the default face. Shrink
+    // a longer excerpt as one unit so columns still align across lines.
+    my $width = 0
+    my $height = if result: 930 else: 1320
+    for i in 0..<(last+1):
+        if lines[i].len > $width: &width = lines[i].len
+        if i < last or not (lines[i] == ""): &height = $height + step_y(lines[i])
+    my size = if $width > 66: 36520.0/(0.6*$width) else: 920.0
+    my pic = drawing 39000 $height:
+        if result:
+            paint pen(width=100,blue): line(pt(75,120),pt(75,$height-120))
+        else:
+            fill milk: rect(pt(0,0),pt(39000,$height))
+        my $y = if result: 1100 else: 1300
+        for line in lines:
+            if not (line == ""):
+                at_left(1240,$y,size,if result: sea else: dark,line)
+            &y = $y + step_y(line)
+    in_mono pic
+pub result_box s = listing(result=true,s)
+
+// Ordinary manuscript syntax resolves these names in the author's scope.
+pub heading level name title =
+    my size = if level == 1: 18 else if level == 2: 13 else: 11
+    my c = if level == 1: dark else: sea
+    my title_row = color(with_size(article_heading level name title,size),c)
+    title_row
+
+pub subtitle(d: _ -> [typography] rows) =
+    my body = color(with_size(fragment d,11),slate)
+    my rule = drawing 39000 320:
+        hline(120,52,sea)
+    rows {items:body.items + (placed(rule,0,-2,-2)).items,}
+
+pub quote(d: _ -> [typography] rows) = js_quote(11,\f -> color(d f,sea))
+pub attribution(d: _ -> [typography] rows) =
+    paragraph(color(with_size(fragment d,9),slate),para {align:"right",indent:0,before:2})
+
+pub code_block(info:str, source:str) =
+    listing(result=info.trim == "result",source)
+
+// Native tabular cells can carry inline code, formulas and links.
+// Include eight points of horizontal padding per column in the measure.
+pub comparison(columns: _ -> [typography] phrase, body: _ -> [typography] rows) =
+    my block = table(size=10,padding=4,stretch=1.11,columns,body)
+    rows {items:(vskip(-3)).items + block.items + (vskip(-3)).items,}
+pub labels(d: _ -> [typography] phrase) = color(row(above="top",below="mid",d),sea)
+pub final_row(d: _ -> [typography] phrase) = row(below="bottom",d)
+
+// The illustration runs once in a 39000 x 28000 local coordinate system.
+// The title leaf consumes no printed folio. The next page begins at one.
+pub notes_cover({
+    name = "", series = "", subject = "", issue = "", edition = "", imprint = "", entries = []
+}, title:str, subtitle:str, illustration:[canvas] _) =
+    if builtin::length entries > 4: builtin::abort "notes cover fits at most four entries"
+    my pic = drawing 39000 59100:
+        at_left(70,1170,1450,blue,name)
+        at_left(7500,1170,913,slate,series)
+        at_right(38900,1170,1090,dark,subject)
+        hline(2730,63,dark)
+        at_left(55,7660,2930,dark,title)
+        at_left(130,11670,1200,slate,subtitle)
+        fill(ink(243,246,251),rect(pt(0,15800),pt(39000,43800)))
+        scope translate(0,15800): illustration
+        at_left(55,48850,3340,blue,issue)
+        for j in 0..<(builtin::length entries):
+            my (n,t) = entries[j]
+            at_left(7600,47700+j*2030,1040,orange,n)
+            at_left(10200,47700+j*2030,1040,dark,t)
+        hline(55850,57,dark)
+        at_left(100,57850,953,slate,edition)
+        at_right(38800,57850,953,slate,imprint)
+    my cover = (paper {site:"",}).render_block pic
+    rows {items:(thispagestyle "empty").items + cover.items + mainmatter().items,}

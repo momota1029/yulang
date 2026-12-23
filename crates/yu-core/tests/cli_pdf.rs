@@ -161,3 +161,29 @@ fn proposals_and_author_paths_do_not_leak_to_the_console_or_replace_sources() {
     );
     assert_eq!(fs::read(book.0.join("src/main.pdf")).unwrap(), bytes);
 }
+
+#[cfg(feature = "pdf")]
+#[test]
+#[ignore = "requires the Yumark fonts"]
+fn notes_typeset_the_manuscript_and_respect_explicit_body_font_paths() {
+    let book = Book::new("notes");
+    book.source(include_str!("../../../examples/yumark_notes/quickstart.yu"));
+    let mut run = book.cli();
+    run.args(["run", "src/main.yu", "-o", "note.pdf"]);
+    let missing = std::env::join_paths(["face one.otf", "face two.otf"]).unwrap();
+    let out = run.env("YUMARK_BODY_FONTS", missing).output().unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("face one.otf"),
+        "{out:?}"
+    );
+    assert!(!book.0.join("note.pdf").exists());
+
+    let out = run.env_remove("YUMARK_BODY_FONTS").output().unwrap();
+    assert_eq!(stdout(out), "");
+    assert!(
+        fs::read(book.0.join("note.pdf"))
+            .unwrap()
+            .starts_with(b"%PDF-")
+    );
+}

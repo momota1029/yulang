@@ -13,6 +13,7 @@ scripts! {
     JapaneseArticle => "mark/js.yu",
     Printing => "mark/print.yu",
     Journal => "mark/journal.yu",
+    ResearchNotes => "mark/notes.yu",
     Slides => "mark/slides.yu",
     Beamer => "mark/beamer.yu",
     Page => "mark/page.yu",

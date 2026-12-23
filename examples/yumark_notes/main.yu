@@ -1,0 +1,93 @@
+use std::mark::format::*
+use std::mark::notes::*
+use std::mark::drawing::*
+
+my triangle(n:int) = std::int::div(n*(n+1),2)
+
+// The two triangular arrays have the same shape after a half turn.
+my dots() =
+    for i in 0..<7:
+        for j in 0..<8:
+            my p = pt(6025+3850*j,2450+3850*i)
+            if j > i:
+                paint pen(width=205,orange): circle p 1250
+            else:
+                fill sea: circle p 1350
+
+my cover() =
+    notes_cover(name="YUMARK",series="数学ノート",subject="TRIANGULAR NUMBERS",
+        issue="01",edition="日本語　 /　 English",imprint="Yumark",
+        entries=[("01","三角形を二つ並べる"),("02","Two triangles make a rectangle")],
+        "点はいくつあるか","Counting dots in pairs",dots())
+
+write_notes(left_head="YUMARK",right_head="TRIANGULAR NUMBERS",left_foot="MATH NOTES",manuscript::get())
+
+...
+
+\cover()
+
+# 三角形を二つ並べる
+: 点を数えて三角数の公式を導く
+
+表紙の青い点は、上から順に一個、二個、三個と増え、最後の段に七個ある。全部でいくつだろう。
+
+## 一段に八個ずつ並べる
+
+青い三角形をもう一つ作り、半回転させて右上の空きに置く。表紙では、その三角形を朱色の輪で描いた。上の段ほど、青い点が少なく、朱色の輪が多い。
+
+| 段 | 青い点 | 朱色の輪 | 合計 |
+| --- | --- | --- | --- |
+| 最初 | 1 | 7 | 8 |
+| 中央 | 4 | 4 | 8 |
+| 最後 | 7 | 1 | 8 |
+
+七段の長方形には $7 × 8 = 56$ 個ある。青い点と朱色の輪は同じ数だから、求める答えは半分の \key[28 個] だ。
+
+## 段の数を変えてみる
+
+$n$ 段までの点の数を $T_n$ と書く。上から $k$ 段目で、左の $k$ 個に右の $n+1-k$ 個を足すと、どの段も $n+1$ 個になる。
+
+$$ 2 T_n = n(n+1) $$
+
+```yu
+my triangle(n:int) = std::int::div(n*(n+1),2)
+say: triangle 7
+```
+
+\result_box((triangle 7).show)
+
+\foot[次のページには同じ説明を英語で載せた。]
+
+\newpage()
+
+# Two triangles make a rectangle
+: A counting proof for triangular numbers
+
+Count the blue dots on the cover. The first row has one, the next has two, and the last has seven. How many are there altogether?
+
+## Eight places in each row
+
+Turn a copy of the triangle halfway around and slide it into the top right. The orange rings on the cover show where it fits. Moving up a row, we lose one blue dot and gain one ring.
+
+| Row | Blue dots | Rings | Total |
+| --- | --- | --- | --- |
+| First | 1 | 7 | 8 |
+| Middle | 4 | 4 | 8 |
+| Last | 7 | 1 | 8 |
+
+The rectangle has $7 × 8 = 56$ places. The triangles match, so half of those places hold blue dots. That gives us \key[28 dots].
+
+## Any number of rows
+
+Let $T_n$ count the dots in a triangle of $n$ rows. In row $k$, the $k$ dots on the left and the $n+1-k$ rings on the right always add up to $n+1$.
+
+$$ 2 T_n = n(n+1) $$
+
+```yu
+my triangle(n:int) = std::int::div(n*(n+1),2)
+say: triangle 7
+```
+
+\result_box((triangle 7).show)
+
+\foot[The previous page gives the same argument in Japanese.]
