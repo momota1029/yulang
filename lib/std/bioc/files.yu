@@ -2,7 +2,7 @@
 // projection. Rows and blocks are read afresh for each fold.
 use std::bioc::{*, positions, axis_ids, locate_ids}
 use std::stats::*
-use std::stats::table::{*, strip_bom, delimited_rows, parse_number, indexed_names}
+use std::stats::table::{*, strip_bom, delimited_rows, parse_number, indexed_names, push_run, join_runs}
 
 pub struct matrix_file {
     location:std::text::path::path, tab:bool, header:bool, columns:array int
@@ -64,9 +64,9 @@ my consume separator step (first,pending,state) (raw:str) =
     my line = if first: strip_bom raw else: raw
     my flip = line.contains "\"" and builtin::int_mod(builtin::length (line.split "\""),2) == 0
     my inside = builtin::length pending > 0
-    if not (inside == flip): (false,pending+[line],state)
+    if not (inside == flip): (false,push_run pending line,state)
     else:
-        my body = if inside: builtin::str_join (pending+[line]) "" else: line
+        my body = if inside: builtin::str_join (join_runs: push_run pending line) "" else: line
         my rows = delimited_rows separator body
         (false,[],rows.fold state step)
 
@@ -86,7 +86,8 @@ my fold_rows wanted key initial f (file:matrix_file) =
     my info = {width:0,names:labels,indices:indices}
     my step = consume separator (read_record file wanted key f)
     my lines:list str = []
-    my prefix = lines.fold (true,lines,(info,0,initial)) step
+    my empty:list (list str) = []
+    my prefix = lines.fold (true,empty,(info,0,initial)) step
     my (_,pending,(schema,n,state)) = std::io::file::fold_lines file.location prefix step
     if builtin::length pending > 0: builtin::abort "stats: unterminated quoted field"
     if schema.width == 0: builtin::abort "bioc: empty matrix file"
@@ -96,13 +97,14 @@ pub fold_file_blocks size initial f file = fold_named_blocks [] size initial f f
 
 our fold_named_blocks wanted (size:int) initial f file =
     if size < 1: builtin::abort "bioc: nonpositive block size"
-    my empty:list (list float) = []
-    my add (value,block) i row =
-        my rows = block+[row]
-        if builtin::length rows == size: (f value (i+1-size) [..rows],empty)
-        else: (value,rows)
-    my result = fold_numeric_rows wanted (initial,empty) add file
-    my (value,last_rows) = result.state
-    my len = builtin::length last_rows
-    my state = if len == 0: value else: f value (result.rows-len) [..last_rows]
+    // The requested block size can exceed the file length by any
+    // amount. Buffer only actual rows (BiocExchange.pending_blocks).
+    my empty:list (list (list float)) = []
+    my add (value,len,runs) i row =
+        my block = push_run runs row
+        if len+1 == size: (f value (i+1-size) [..join_runs block],0,empty)
+        else: (value,len+1,block)
+    my result = fold_numeric_rows wanted (initial,0,empty) add file
+    my (value,len,pending) = result.state
+    my state = if len == 0: value else: f value (result.rows-len) [..join_runs pending]
     {rows:result.rows,cols:result.cols,names:result.names,state:state}

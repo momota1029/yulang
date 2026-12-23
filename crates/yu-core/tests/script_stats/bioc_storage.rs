@@ -155,3 +155,40 @@ say: (col.values[0],same.indices[0][255],mixed.codes[255],builtin::length mixed.
         "(255.0, 255, 0, 255, 256.0)\n",
     );
 }
+
+#[test]
+fn quoted_fields_and_rows_do_not_copy_the_full_prefix_for_each_byte_or_cell() {
+    check_storage(
+        r#"use std::stats::table::*
+my q = builtin::bytes_to_utf8_lossy [34]
+my names = ids.map: \i -> q+"v%{i}"+q
+my across = delimited ",": builtin::str_join names ","
+my down = delimited ",": builtin::str_join names "\r\n"
+my escaped = delimited ",": q.repeat 514
+say: (across[0][255],down[255][0],escaped[0][0].len)"#,
+        "(v255, v255, 256)\n",
+    );
+}
+
+#[test]
+fn file_reader_buffers_physical_lines_and_logical_rows_without_copying_every_prefix() {
+    check_storage(
+        r#"use std::bioc::files::*
+my q = builtin::bytes_to_utf8_lossy [34]
+my key = "港\n".repeat 256
+my body = "id,x\n"+q+key+q+",0\n"+("v,1\n".repeat 254)+"w,9"
+my total = (std::text::str::to_bytes body).len
+my provide (x: [_] _) = catch x:
+    std::io::file::file::read_chunk (p,start,size), k ->
+        if total > size: builtin::abort "sample exceeds one chunk"
+        if start == 0: provide: k (result::ok (body,total))
+        else: provide: k (result::ok ("",start))
+    v -> v
+my path = std::text::path::of_bytes: std::text::str::to_bytes "readings.csv"
+my input = csv_matrix(columns=just [1],path)
+my read z i rows = z+[(i,builtin::length rows,rows[0][0],rows[255][0])]
+my blocks = provide: input.fold_file_blocks 256 [] read
+say blocks.state"#,
+        "[(0, 256, 0.0, 9.0)]\n",
+    );
+}

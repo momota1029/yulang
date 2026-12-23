@@ -49,21 +49,45 @@ my simple_rows(separator: str, text: str) =
             rows+[cells]
     text.lines.fold start add
 
-// All boundaries are ASCII bytes, so every decoded field consists of
-// complete UTF-8 sequences. Inside quotes, preserve even CRLF and spaces.
-// Reading one final line break flushes the last field, including a blank one.
+// Unknown-length records, newest runs first. Merge only equal-sized
+// runs, keeping older observations on the left (BiocExchange.carry_order).
+our push_run runs x =
+    my $chunk = [x]
+    my $start = 0
+    for older in runs:
+        if not (builtin::length older == builtin::length $chunk): last
+        &chunk = older+$chunk
+        &start += 1
+    my keep = ($start..<builtin::length runs).map: \i -> runs[i]
+    [$chunk,..keep]
+
+our join_runs runs =
+    runs.fold []: \recent older -> older+recent
+
+// The scanner has already checked that quotes within the payload
+// come in pairs. Slice the bytes once at the delimiter, preserving
+// all UTF-8, embedded line endings and quoted whitespace.
+my decode_cell bytes start stop closed escaped =
+    my raw = builtin::bytes_to_utf8_lossy: (start..<stop).map: \i ->
+        std::text::bytes::index_raw bytes i
+    if escaped: builtin::str_join (raw.split "\u{22}\u{22}") "\u{22}"
+    else if closed: raw
+    else: raw.trim
+
 my quoted_rows(separator: str, text: str) =
     my delimiter = std::text::str::to_bytes separator
     if not (delimiter.len == 1): builtin::abort "stats: quoted fields need a single ASCII separator"
     my sep = std::text::bytes::index_raw delimiter 0
     my bytes = std::text::str::to_bytes text
     my n = bytes.len
-    my $rows: list (list str) = []
-    my $cells: list str = []
-    my $field: list int = []
+    my $rows:list (list (list str)) = []
+    my $cells:list (list str) = []
+    my $start = 0
     my $inside = false
     my $closed = false
+    my $escaped = false
     my $skip = false
+    // Read a final line break to flush the last field, including a blank one.
     for i in 0..n:
         if $skip:
             &skip = false
@@ -71,33 +95,35 @@ my quoted_rows(separator: str, text: str) =
         my b = if i == n: 10 else: std::text::bytes::index_raw bytes i
         my followed_by code = i+1 < n and std::text::bytes::index_raw bytes (i+1) == code
         if $inside:
-            if not (b == 34): &field = $field+[b]
-            else if followed_by 34:
-                &field = $field+[34]
-                &skip = true
-            else:
-                &inside = false
-                &closed = true
+            if b == 34:
+                if followed_by 34:
+                    &escaped = true
+                    &skip = true
+                else:
+                    &inside = false
+                    &closed = true
             next
         if b == sep or b == 10 or b == 13:
-            my raw = builtin::bytes_to_utf8_lossy $field
-            my cell = if $closed: raw else: raw.trim
-            my line = $cells+[cell]
-            if b == sep: &cells = line
+            my stop = if $closed: i-1 else: i
+            my cell = decode_cell bytes $start stop $closed $escaped
+            if b == sep: &cells = push_run $cells cell
             else:
                 if $closed or builtin::length $cells > 0 or not (cell == ""):
-                    &rows = $rows+[line]
+                    my line = join_runs: push_run $cells cell
+                    &rows = push_run $rows line
                 &cells = []
                 &skip = b == 13 and followed_by 10
-            &field = []
+            &start = if $skip: i+2 else: i+1
             &closed = false
+            &escaped = false
         else if $closed: builtin::abort "stats: unexpected character after quote"
         else if b == 34:
-            if builtin::length $field > 0: builtin::abort "stats: quote inside unquoted field"
+            if i > $start: builtin::abort "stats: quote inside unquoted field"
             &inside = true
-        else: &field = $field+[b]
+            &start = i+1
+        else: ()
     if $inside: builtin::abort "stats: unterminated quoted field"
-    $rows
+    join_runs $rows
 
 our column_index(name: str, table: list (list str)) =
     if builtin::length table == 0: builtin::abort "stats: missing column names"
