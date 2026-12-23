@@ -1,0 +1,504 @@
+#!/usr/bin/env python3
+"""Compare HDF5 rectangles, keyed text and held-out PCA scores on synthetic readings."""
+
+import argparse
+import csv
+import io
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import h5py
+import numpy as np
+from hdf5_io import from_text, to_text
+from hdf5_sparse import from_mtx, to_mtx
+
+HERE = Path(__file__).resolve().parent
+EXAMPLE = HERE.parents[1] / "examples/bioc/files/score_csv.yu"
+TRAIN = np.array([[42, 42, 42, 42], [9, 11, 10, 10], [0, 0, -2, 2], [-2, -2, 2, 2], [-5, 5, 0, 0]])
+FUTURE = np.array([[2, 0], [0, 1], [2, 4], [1, -2], [12, 10]])
+CHANNELS = ["ref", "level", "気圧", "drift,1", 'offset"x']
+SITES = ["north", "south", "east", "west"]
+NEW_CHANNELS = ["drift,1", 'offset"x', "extra", "気圧", "level"]
+NEW_SITES = ["海岸", "plain"]
+
+
+def run(*args, stdin=None, error=None):
+    p = subprocess.run(args, input=stdin, capture_output=True, timeout=120, check=False)
+    msg = p.stderr.decode("utf-8", "replace")
+    if error is not None:
+        if p.returncode == 0 or error not in msg or "Traceback" in msg:
+            raise AssertionError((args, msg[:500]))
+    elif p.returncode:
+        raise AssertionError((args, msg[:500]))
+    return p.stdout
+
+
+def convert(*args, **kwargs):
+    return run(sys.executable, "-B", HERE / "hdf5_io.py", *args, **kwargs)
+
+
+def equal_table(text, rows, cols, values, tsv=False, approx=False):
+    stream = io.StringIO(text.decode("utf-8"), newline="")
+    table = list(csv.reader(stream, delimiter="\t" if tsv else ",", strict=True))
+    assert table[0] == ["", *cols] and [r[0] for r in table[1:]] == rows
+    actual = np.asarray([r[1:] for r in table[1:]], dtype=float).reshape(len(rows), len(cols))
+    if approx:
+        np.testing.assert_allclose(actual, values, rtol=0, atol=1e-12)
+    else:
+        np.testing.assert_array_equal(actual.view("u8"), np.asarray(values, dtype=float).view("u8"))
+
+
+def sample(path, rows, cols, values):
+    # External names and orientation, with no dependency on the adapter's writer.
+    with h5py.File(path, "w") as handle:
+        handle.create_dataset("raw/values", data=values.T, chunks=True, compression="gzip")
+        handle.create_dataset("ids/sites", data=cols, dtype=h5py.string_dtype("utf-8"))
+        handle.create_dataset("ids/channels", data=rows, dtype=h5py.string_dtype("utf-8"))
+
+
+def projected():
+    x = TRAIN[1:].T
+    query = FUTURE[[NEW_CHANNELS.index(key) for key in CHANNELS[1:]]].T
+    _, _, v = np.linalg.svd(x - x.mean(axis=0), full_matrices=False)
+    axes = v[:2].T
+    axes *= np.sign(axes[np.argmax(abs(axes), axis=0), np.arange(2)])
+    return (query - x.mean(axis=0)) @ axes
+
+
+def projection(cli, root, rscript):
+    if rscript:
+        ref = [rscript, "--vanilla", HERE / "reference_hdf5.R", root]
+        run(*ref, "write")
+        opts = ["--dataset", "measurements", "--hdf5array"]
+        suffix = "-r"
+        for name, error in [("missing-r", "missing R integer"), ("missing-id-r", "missing identifier")]:
+            output = root / "missing.csv"
+            convert("to-text", root / f"{name}.h5", output, *opts, "--block-rows", "1", error=error)
+            assert not output.exists()
+    else:
+        sample(root / "train.h5", CHANNELS, SITES, TRAIN)
+        sample(root / "future.h5", NEW_CHANNELS, NEW_SITES, FUTURE)
+        opts = [
+            "--dataset",
+            "/raw/values",
+            "--row-ids",
+            "ids/sites",
+            "--col-ids",
+            "ids/channels",
+            "--transpose",
+        ]
+        suffix = ""
+    train, future = root / "train.csv", root / "future.tsv"
+    convert("to-text", root / f"train{suffix}.h5", train, *opts, "--block-rows", "2")
+    convert("to-text", root / f"future{suffix}.h5", future, *opts, "--tsv", "--block-rows", "1")
+    equal_table(train.read_bytes(), CHANNELS, SITES, TRAIN)
+    equal_table(future.read_bytes(), NEW_CHANNELS, NEW_SITES, FUTURE, tsv=True)
+    output = run(cli, "run", EXAMPLE, "--", train, future)
+    equal_table(output, NEW_SITES, ["PC1", "PC2"], projected(), approx=True)
+    scores = root / f"scores{suffix}.h5"
+    layout = ["--hdf5array"] if rscript else []
+    convert("from-text", "-", scores, "--block-rows", "1", *layout, stdin=output)
+    restored = convert("to-text", scores, "-", *layout)
+    equal_table(restored, NEW_SITES, ["PC1", "PC2"], projected(), approx=True)
+    if rscript:
+        convert("from-text", train, root / "train-back.h5", "--dataset", "/data/sites", *layout)
+        # A literal "NA" is a valid label, unlike rhdf5's marked missing ID.
+        convert(
+            "from-text",
+            "-",
+            root / "labels-r.h5",
+            *layout,
+            stdin=',NA,港\nNA,1,-0.0\n"next\nrow",3,4\n'.encode(),
+        )
+        print(run(*ref, "read").decode().strip())
+    print(f"{'HDF5Array' if rscript else 'h5py'} → Yulang → HDF5 scores matched NumPy SVD")
+
+
+def rectangles(root):
+    values = np.arange(45, dtype=float).reshape(5, 9)
+    values[2, 3] = np.nextafter(0.0, 1.0)
+    values[3, 4] = -0.0
+    values[3, 5] = np.finfo(np.float64).max
+    rows = ["a", "comma,", 'q""', "x\r\ny", "e"]
+    cols = ["\t", "b", "c", "d", "e", "f", "g", "h", "i"]
+    text = io.StringIO(newline="")
+    writer = csv.writer(text)
+    writer.writerow(["key", *cols])
+    for name, row in zip(rows, values, strict=True):
+        writer.writerow([name, *row.tolist()])
+
+    for layout in [False, True]:
+        with h5py.File(root / f"array-{layout}.h5", "w") as handle:
+            from_text(io.StringIO(text.getvalue(), newline=""), handle, hdf5array=layout, block_rows=3)
+            data = handle["matrix"]
+            expected = values.T if layout else values
+            np.testing.assert_array_equal(data[...].view("u8"), expected.view("u8"))
+            for transposed in [False, True]:
+                x, r, c = (values.T, cols, rows) if transposed else (values, rows, cols)
+                for bounds in [(0, len(r), 0, len(c)), (1, len(r) - 1, 2, len(c)), (0, 0, 1, 3)]:
+                    a, b, j, k = bounds
+                    for size in (1, 3, 64):
+                        buf = io.StringIO(newline="")
+                        to_text(
+                            data,
+                            buf,
+                            rows=(a, b),
+                            cols=(j, k),
+                            block_rows=size,
+                            transpose=transposed,
+                            hdf5array=layout,
+                            tsv=True,
+                        )
+                        equal_table(buf.getvalue().encode(), r[a:b], c[j:k], x[a:b, j:k], tsv=True)
+
+    with h5py.File(root / "region.h5", "w") as handle:
+        # Only the requested rectangle is finite. Record the exact numeric
+        # slices as well, so a read of the full matrix cannot pass by accident.
+        data = handle.create_dataset(
+            "matrix", shape=(4700, 6300), dtype="f8", chunks=(5, 9), fillvalue=np.nan
+        )
+        data[3200:3205, 6000:6009] = values
+
+        class Region:
+            def __init__(self):
+                self.reads = []
+
+            def __getattr__(self, key):
+                return getattr(data, key)
+
+            def __getitem__(self, index):
+                self.reads.append(index)
+                return data[index]
+
+        region = Region()
+        buf = io.StringIO(newline="")
+        to_text(region, buf, rows=(6000, 6009), cols=(3200, 3205), transpose=True, block_rows=4)
+        equal_table(
+            buf.getvalue().encode(),
+            list(map(str, range(6000, 6009))),
+            list(map(str, range(3200, 3205))),
+            values.T,
+        )
+        assert region.reads == [
+            (slice(3200, 3205), slice(a, b)) for a, b in [(6000, 6004), (6004, 6008), (6008, 6009)]
+        ]
+    print(
+        "36 oriented rectangles and a three-slice read matched, including negative zero and binary64 limits"
+    )
+
+
+def rejects(reason, action, *args, **options):
+    try:
+        action(*args, **options)
+    except (ValueError, csv.Error) as exc:
+        if reason not in str(exc):
+            raise
+    else:
+        raise AssertionError(f"expected {reason}")
+
+
+def rejection(root):
+    empty = root / "empty.h5"
+    convert("from-text", "-", empty, stdin=b"\xef\xbb\xbfkey,x,y\n")
+    equal_table(convert("to-text", empty, "-"), [], ["x", "y"], np.empty((0, 2)))
+    with h5py.File(root / "inputs.h5", "w") as handle:
+        data = handle.create_dataset("m", data=np.eye(2))
+        for label, names in [("dup", ["a", "a"]), ("wrong", ["x"]), ("blank", ["a", ""])]:
+            handle.create_dataset(label, data=names, dtype=h5py.string_dtype("utf-8"))
+        for options, reason in [
+            ({"rows": (-1, 0)}, "interval"),
+            ({"cols": (2, 3)}, "interval"),
+            ({"cols": (0, 0)}, "no file columns"),
+            ({"block_rows": 0}, "positive"),
+            ({"row_ids": "dup"}, "duplicate"),
+            ({"col_ids": "wrong"}, "2 strings"),
+            ({"row_ids": "blank"}, "nonempty"),
+        ]:
+            rejects(reason, to_text, data, io.StringIO(), **options)
+        for i, (sample, reason) in enumerate(
+            [
+                ([1], "two-dimensional"),
+                ([[1j]], "real or integer"),
+                ([[True]], "real or integer"),
+                ([[float("inf")]], "nonfinite"),
+                ([[np.nan]], "nonfinite"),
+                ([[2**53 + 1]], "exactly"),
+                ([[-(2**53 + 1)]], "exactly"),
+                (np.array([[2**64 - 1]], dtype="u8"), "exactly"),
+            ]
+        ):
+            bad = handle.create_dataset(f"bad{i}", data=sample)
+            rejects(reason, to_text, bad, io.StringIO())
+
+    with h5py.File(root / "invalid.h5", "w") as handle:
+        for i, (text, reason) in enumerate(
+            [
+                ("key", "numeric column"),
+                (",x,y\nr,1", "field count"),
+                (",x,x\n", "duplicate"),
+                (",y\nr,1\nr,2", "duplicate"),
+                (",x\n,1", "nonempty"),
+                (",x\nr,1_2", "decimal"),
+                (",x\nr,1e999", "nonfinite"),
+                (",x\nr,9007199254740993", "exactly"),
+                (",x\nr,NA", "decimal"),
+                (",x\nr,\n", "decimal"),
+                (',x\n"r,1', "end of data"),
+            ]
+        ):
+            rejects(reason, from_text, io.StringIO(text), handle, dataset=f"bad{i}")
+
+    target = root / "output.h5"
+    convert("from-text", "-", target, "--block-rows", "1", stdin=b",a\nr,0\ns,NaN\n", error="record 2")
+    assert not target.exists()
+    target.write_bytes(b"original")
+    convert("from-text", "-", target, stdin=b",x\nr,2", error="already exists")
+    assert target.read_bytes() == b"original"
+    convert(
+        "to-text",
+        root / "region.h5",
+        root / "output.csv",
+        "--rows",
+        "3200",
+        "3206",
+        "--cols",
+        "6000",
+        "6009",
+        "--block-rows",
+        "1",
+        error="nonfinite",
+    )
+    assert not (root / "output.csv").exists()
+    print(
+        "Empty tables, invalid data, coordinates and IDs, late failures and existing destinations checked"
+    )
+
+
+def multiline(cli, root):
+    ids = ["a,\n", '"q\r\n' + "港" * 21848, "last"]
+    cols = ["c1", "more\r\nthan", "tab\t", 'quoted"', "end"]
+    values = np.tile([0.1, -0.0, np.nextafter(0.0, 1.0), np.finfo(float).max, 1.0 + 2**-52], (3, 1))
+    sample(root / "large.h5", ids, cols, values)
+    path = root / "large.csv"
+    convert(
+        "to-text",
+        root / "large.h5",
+        path,
+        "--dataset",
+        "raw/values",
+        "--row-ids",
+        "ids/sites",
+        "--col-ids",
+        "ids/channels",
+        "--transpose",
+    )
+    program = root / "copy.yu"
+    program.write_text(
+        r"""use std::bioc::files::*
+use std::bioc::exchange::*
+use std::bioc::delayed::*
+my files = args::get()
+my path = std::text::path::of_bytes: std::text::str::to_bytes files[0]
+my add (ids,rows) i id row = (ids+[id],rows+[row])
+my out = fold_feature_rows 0 ([],[]) add (csv_matrix(path))
+my emit (ids,rows) = print_tsv(block_size=2,ids,out.names,delayed_rows rows)
+emit out.state
+""",
+        encoding="utf-8",
+    )
+    text = run(cli, "run", program, "--", path)
+    equal_table(text, ids, cols, values, tsv=True)
+    convert("from-text", "-", root / "copy.h5", "--tsv", "--block-rows", "2", stdin=text)
+    equal_table(convert("to-text", root / "copy.h5", "-"), ids, cols, values)
+    print("HDF5 → CSV → Yulang → TSV → HDF5 matched all bits and identifiers beyond 64 KiB")
+
+
+def compressed(group, values, order, convention):
+    scan = values.T if order == "csc" else values
+    major, minor = np.nonzero(scan)
+    group.create_dataset("indices", data=minor, compression="gzip")
+    group.create_dataset("data", data=scan[major, minor], compression="gzip")
+    counts = np.bincount(major, minlength=len(scan))
+    group["indptr"] = np.r_[0, np.cumsum(counts)]
+    if convention == "native":
+        group["shape"] = values.shape
+    elif convention == "encoded":
+        group.attrs["encoding-version"] = "0.1.0"
+        group.attrs["encoding-type"] = order + "_matrix"
+        group.attrs["shape"] = values.shape
+    else:
+        group.attrs["h5sparse_format"] = order
+        group.attrs["h5sparse_shape"] = values.shape
+
+
+def equal_market(text, matrix):
+    title, shape, *lines = text.splitlines()
+    assert title == "%%MatrixMarket matrix coordinate real general"
+    n, p, count = map(int, shape.split())
+    assert (n, p) == matrix.shape and len(lines) == count
+    reconstructed = np.zeros_like(matrix)
+    for line in lines:
+        i, j, x = line.split()
+        assert 1 <= int(i) <= n and 1 <= int(j) <= p
+        reconstructed[int(i) - 1, int(j) - 1] += float(x)
+    np.testing.assert_array_equal(reconstructed, matrix)
+
+
+def sparse_exchange(cli, root, rscript):
+    x = np.zeros((5, 7))
+    x[:, 1] = [1.5, -4.0, 5.0, 1.0, 3.0]
+    x[4, 3], x[0, 5], x[2, 5] = 7, -3, 8.5
+    sample_file = EXAMPLE.with_name("sites.mtx")
+    normalize = EXAMPLE.with_name("normalize_mtx.yu")
+    canonical = run(cli, "run", normalize, "--", sample_file)
+    equal_market(canonical.decode(), x)
+    dest = root / "sparse.h5"
+    convert("from-mtx", "-", dest, "--block-entries", "2", stdin=canonical)
+    with h5py.File(dest, "r") as handle:
+        group = handle["matrix"]
+        np.testing.assert_array_equal(group["shape"][:], x.shape)
+        np.testing.assert_array_equal(group["indptr"][:], [0, 0, 5, 5, 6, 6, 8, 8])
+        np.testing.assert_array_equal(group["indices"][:], [0, 1, 2, 3, 4, 4, 0, 2])
+        np.testing.assert_array_equal(group["data"][:], x.T[x.T != 0])
+    as_text = convert("to-mtx", dest, "-", "--block-entries", "1")
+    assert as_text == canonical
+
+    count = 0
+    others = root / "formats.h5"
+    with h5py.File(others, "w") as handle:
+        for convention, order in [
+            ("native", "csc"),
+            ("encoded", "csr"),
+            ("encoded", "csc"),
+            ("h5sparse", "csr"),
+            ("h5sparse", "csc"),
+        ]:
+            group = handle.create_group(f"{convention}_{order}")
+            compressed(group, x, order, convention)
+            for transpose in [True, False]:
+                matrix = x.T if transpose else x
+                n, p = matrix.shape
+                for size in (1, 3, 4096):
+                    for a, b, c, d in [(0, n, 0, p), (1, n - 1, 1, p - 1), (2, 2, 1, p), (0, n, 1, 1)]:
+                        text = io.StringIO()
+                        to_mtx(
+                            group, text, transpose=transpose, block_entries=size, rows=(a, b), cols=(c, d)
+                        )
+                        equal_market(text.getvalue(), matrix[a:b, c:d])
+                        count += 1
+    path = root / "row-order.mtx"
+    convert("to-mtx", others, path, "--group", "encoded_csr", "--block-entries", "3")
+    assert run(cli, "run", normalize, "--", path) == canonical
+    if rscript:
+        print(
+            run(rscript, "--vanilla", HERE / "reference_hdf5.R", root, "sparse", sample_file)
+            .decode()
+            .strip()
+        )
+    print(
+        f"{count} sparse rectangles matched, including empty axes, CSR → Yulang → CSC and split columns"
+    )
+
+
+def sparse_edges(root):
+    header = "%%MatrixMarket matrix coordinate real general\n"
+    with h5py.File(root / "sparse-edges.h5", "w") as handle:
+        for i, (n, p) in enumerate([(0, 0), (4, 0), (0, 4), (4, 5)]):
+            name = f"empty{i}"
+            from_mtx(io.StringIO(header + f"{n} {p} 0\n"), handle, group=name)
+            buf = io.StringIO()
+            to_mtx(handle[name], buf, block_entries=1)
+            equal_market(buf.getvalue(), np.zeros((n, p)))
+        huge = 2**53 + 3
+        text = header + f"{huge} 3 2\n{huge - 1} 2 1.0\n{huge} 2 -3.0\n"
+        from_mtx(io.StringIO(text), handle, group="large", block_entries=1)
+        buf = io.StringIO()
+        to_mtx(handle["large"], buf, rows=(huge - 2, huge), cols=(1, 2))
+        equal_market(buf.getvalue(), np.array([[1.0], [-3.0]]))
+        for j, (text, reason) in enumerate(
+            [
+                ("2 1 2\n1 1 1\n1 1 2", "column-ordered"),
+                ("2 1 2\n2 1 1\n1 1 1", "column-ordered"),
+                ("2 1 1\n1 1 0", "nonzeros"),
+                ("2 2 1\n1 1 NaN", "decimal"),
+                ("2 2 1\n0 1 1", "bounds"),
+                ("2 1 1\n1 2 1", "bounds"),
+                ("2 2 2\n1 2 3", "missing"),
+                ("1 1 0\n1 1 3", "unexpected"),
+            ]
+        ):
+            rejects(
+                reason, from_mtx, io.StringIO(header + text), handle, group=f"bad{j}", block_entries=1
+            )
+        # A one-element attribute must select the same orientation as
+        # its scalar value. A square shape alone cannot reveal a swap.
+        square = np.array([[0.0, 2.0], [1.0, 3.0]])
+        for convention in ("encoded", "h5sparse"):
+            for order in ("csr", "csc"):
+                g = handle.create_group(f"{convention}_{order}")
+                compressed(g, square, order, convention)
+                name = "encoding-type" if convention == "encoded" else "h5sparse_format"
+                value = g.attrs[name]
+                if convention == "encoded":
+                    g.attrs["encoding-version"] = [b"0.1.0"]
+                for tag in ([value], np.asarray([value.encode("ascii")])):
+                    g.attrs[name] = tag
+                    buf = io.StringIO()
+                    to_mtx(g, buf, block_entries=1)
+                    equal_market(buf.getvalue(), square)
+                g.attrs[name] = [value, value]
+                rejects("one string", to_mtx, g, io.StringIO())
+        uint = handle.create_group("unsigned")
+        uint["shape"] = np.array([huge, 1], dtype="u8")
+        uint["indptr"] = np.array([0, 2], dtype="u8")
+        uint["indices"] = np.array([huge - 2, huge - 1], dtype="u8")
+        uint["data"] = np.array([1, 2], dtype="u8")
+        buf = io.StringIO()
+        to_mtx(uint, buf, rows=(huge - 2, huge))
+        equal_market(buf.getvalue(), np.array([[1.0], [2.0]]))
+        uint["indices"][1] = 2**64 - 1
+        rejects("index", to_mtx, uint, io.StringIO())
+        bad = handle.create_group("corrupt")
+        compressed(bad, np.eye(3), "csc", "native")
+        for name, index, value, reason in [
+            ("indptr", 0, 1, "endpoints"),
+            ("indptr", 1, 3, "pointer"),
+            ("indices", 2, 3, "index"),
+            ("data", 1, np.inf, "nonfinite"),
+        ]:
+            before = bad[name][index]
+            bad[name][index] = value
+            rejects(reason, to_mtx, bad, io.StringIO(), block_entries=1)
+            bad[name][index] = before
+        bad.attrs["shape"] = [3, 3]
+        rejects("unambiguous", to_mtx, bad, io.StringIO())
+    print(
+        "Sparse endpoints, format attributes, order, bounds, missing records and indices above 2^53 checked"
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cli", type=Path)
+    parser.add_argument("--r", action="store_true", help="also check with R HDF5Array and prcomp")
+    parser.add_argument("--rscript", default="Rscript")
+    args = parser.parse_args()
+    cli = args.cli.resolve()
+    print(f"h5py {h5py.__version__}, HDF5 {h5py.version.hdf5_version}, NumPy {np.__version__}")
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        rectangles(root)
+        rejection(root)
+        sparse_edges(root)
+        sparse_exchange(cli, root, args.rscript if args.r else None)
+        multiline(cli, root)
+        projection(cli, root, None)
+        if args.r:
+            with tempfile.TemporaryDirectory() as rdir:
+                projection(cli, Path(rdir), args.rscript)
+
+
+if __name__ == "__main__":
+    main()
