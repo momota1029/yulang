@@ -22,6 +22,9 @@ RESULTS = {
     "variance": (208333333.328125,),
     "dot": (39819870712890.625,),
     "mixed_dot": (9376.299643932241,),
+    "permuted_average": (1023.49963875,),
+    "permuted_dot": (52583633295.5625,),
+    "permuted_pairs": (117187, 955.75, 252.125),
     "covariance": (58598291.01464844,),
     "weighted": (33975.41005748621,),
     "wvar": (103128486.84747359,),
@@ -31,11 +34,20 @@ RESULTS = {
 
 def prepare(folder, case, prepared=False):
     source = "use std::stats::*\n"
-    if case in ("reciprocal", "mixed_dot"):
+    operation = case.removeprefix("permuted_")
+    if operation != case:
+        source += r"my xs = (0..<200000).map: \i -> 0.25*std::int::mod(7919*i,16381)-1024.0" + "\n"
+        if operation != "average":
+            source += r"my ws = (0..<200000).map: \i -> 1.0+std::int::mod(1601*i,8191)*0.0625" + "\n"
+        if operation == "pairs":
+            source += r"""my l = (0..<200000).map: \i -> xs[i]>0.0
+my r = (0..<200000).map: \i -> ws[i]<401.0
+"""
+    elif case in ("reciprocal", "mixed_dot"):
         source += r"my xs = (0..<200000).map: \i -> 1.0/(i+1.0)" + "\n"
     else:
         source += r"my xs = (0..<200000).map: \i -> 0.25*i-1024.0" + "\n"
-    if case not in ("average", "reciprocal", "variance"):
+    if operation == case and case not in ("average", "reciprocal", "variance"):
         source += r"my ws = (0..<200000).map: \i -> if i < 50000: 0.0 else: 1.0+i*0.0625" + "\n"
     if case == "pairs":
         source += r"""my l = (0..<200000).map: \i -> i > 15999
@@ -50,13 +62,16 @@ my r = (0..<200000).map: \i -> i < 176000
         "weighted": "weighted_mean ws xs",
         "wvar": "weighted_pvariance ws xs",
         "pairs": "complete_pairs l r xs ws",
-    }["dot" if case == "mixed_dot" else case]
+    }["dot" if case == "mixed_dot" else operation]
     if prepared:
         source += "say 0\n"
     source += "my p = " + result + "\n"
     if prepared:
         source += "say 1\n"
-    source += "say (builtin::length p.x, p.x[0], p.y[159999])" if case == "pairs" else "say p"
+    if operation == "pairs":
+        source += f"say (builtin::length p.x, p.x[0], p.y[{RESULTS[case][0] - 1}])"
+    else:
+        source += "say p"
     src = folder / (case + ".yu")
     src.write_text(source + "\n", encoding="utf-8")
     out = src.with_suffix(".out")
@@ -69,6 +84,25 @@ my r = (0..<200000).map: \i -> i < 176000
 
 def numpy_inputs(np, case, inplace):
     masks = w = None
+    if case.startswith("permuted_"):
+        i = np.arange(200000, dtype=np.int64)
+
+        def column(stride, period, scale, bias):
+            if inplace:
+                v = stride*i
+                np.remainder(v, period, out=v)
+                a = v.astype(np.float64)
+                a *= scale
+                a += bias
+                return a
+            return np.remainder(stride*i, period)*scale + bias
+
+        x = column(7919, 16381, 0.25, -1024.0)
+        if case != "permuted_average":
+            w = column(1601, 8191, 0.0625, 1.0)
+        if case == "permuted_pairs":
+            masks = (x > 0.0, w < 401.0)
+        return x, w, masks
     if case == "reciprocal":
         x = np.arange(1, 200001, dtype=np.float64)
         return (np.reciprocal(x, out=x) if inplace else 1.0 / x), w, masks
@@ -92,6 +126,7 @@ def numpy_inputs(np, case, inplace):
 
 
 def numpy_result(np, case, inplace, x, w, masks):
+    case = case.removeprefix("permuted_")
     if case in ("average", "reciprocal"):
         return (np.mean(x),)
     if case == "variance":
@@ -112,7 +147,7 @@ def numpy_result(np, case, inplace, x, w, masks):
     if case == "pairs":
         keep = masks[0] & masks[1]
         a, b = x[keep], w[keep]
-        return (len(a), a[0], b[159999])
+        return (len(a), a[0], b[-1])
     raise ValueError(case)
 
 
@@ -138,7 +173,7 @@ def measure(np, case, folder, binaries, args):
                     ns = time.perf_counter_ns() - start
                     if args.prepared:
                         del inputs
-                    tol = 0 if case in ("average", "pairs") else 2e-14
+                    tol = 0 if case in ("average", "pairs") or case.startswith("permuted_") else 2e-14
                     for a, b in zip(result, RESULTS[case], strict=True):
                         if not math.isclose(a, b, rel_tol=tol):
                             raise ValueError(f"{case} expected {b}, got {a}")
