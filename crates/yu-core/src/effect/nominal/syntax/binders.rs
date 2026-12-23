@@ -107,8 +107,8 @@ fn collect<const ARM: bool>(
             // or the arguments following a declaration's callable name.
             for alias in parts.filter(|part| part.kind() == K::PatternAliasTail) {
                 let name = identifier(&alias)?;
-                if name != "_" && !seen.insert(name.clone()) {
-                    return Err(error(&alias, Cause::Duplicate(name)));
+                if name != "_" && !seen.insert(name) {
+                    return Err(error(&alias, Cause::Duplicate(identifier(&alias)?)));
                 }
             }
         }
@@ -131,8 +131,8 @@ fn collect<const ARM: bool>(
                 return collect::<ARM>(&sub, seen, default);
             }
             let name = spelling(node)?;
-            if name != "_" && !seen.insert(name.clone()) {
-                return Err(error(node, Cause::Duplicate(name)));
+            if name != "_" && !seen.insert(name) {
+                return Err(error(node, Cause::Duplicate(spelling(node)?)));
             }
         }
         _ => {}

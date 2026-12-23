@@ -730,6 +730,7 @@ fn bind_parameter(
         }
         Param::Pattern {
             node,
+            effective,
             optional_record,
             ..
         } => {
@@ -737,7 +738,7 @@ fn bind_parameter(
                 head,
                 annotation: written,
                 aliases,
-            } = bindings::BindingShape::read_parameter(node).ok()?;
+            } = effective.clone()?;
             if head.kind() != K::IdentifierPattern {
                 let id = g.port();
                 if let Some(ty) = &written {
@@ -1579,12 +1580,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 // §3c.7. The suffix is the body of a callback, so its
                 // effects belong to the callback arrow. Only the marked
                 // argument of the enclosing call receives that arrow.
-                match bindings::continuation(&item) {
+                match bindings::local_binding(&item) {
                     Err(e) => {
                         self.schedule.invalid = Some(self.d.locate(&item, e));
                         return None;
                     }
-                    Ok(Some((pat, rhs, marker))) => {
+                    Ok((pat, rhs, Some(marker))) => {
                         let track = self.in_arm && self.g.begin_lambda();
                         let latent = self.g.row();
                         let mut inner = env.as_ref().clone();
@@ -1615,9 +1616,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         caller.marker = Some((marker, k));
                         return caller.ordered(now, |s, r| s.expr(&rhs, r));
                     }
-                    Ok(None) => (),
+                    Ok((pattern, rhs, None)) => {
+                        self.local_parts(env.to_mut(), &item, pattern, rhs, &mut now)?;
+                    }
                 }
-                self.local_value(env.to_mut(), &item, &mut now)?;
                 result = None;
             } else if !self.schedule.shape_only || statements.peek().is_none() {
                 // Discarded statements can have opaque effects, e.g. host
@@ -1650,26 +1652,39 @@ impl<'a, 'lib> Source<'a, 'lib> {
         item: &Node,
         now: &mut Id,
     ) -> Option<()> {
-        use super::super::super::{children, expressions::strip};
+        use super::super::super::children;
         let [header, body] = children(item, [K::BindingHeader, K::BindingBody]).ok()?;
         let pattern = one(&header, K::Pattern).ok()?;
         let rhs = single(&body).ok()?;
+        self.local_parts(env, item, pattern, rhs, now)
+    }
+
+    fn local_parts(
+        &mut self,
+        env: &mut HashMap<String, Id>,
+        item: &Node,
+        pattern: Node,
+        rhs: Node,
+        now: &mut Id,
+    ) -> Option<()> {
+        use super::super::super::{children, expressions::strip};
         let head = pattern.first_child();
         let cell = head.as_ref().is_some_and(|head| {
             head.kind() == K::IdentifierPattern
-                && tokens(head)
+                && spellings(&head.green())
                     .next()
-                    .is_some_and(|t| t.kind() == K::SigilIdentifier && t.text().starts_with('$'))
+                    .is_some_and(|(k, text)| k == K::SigilIdentifier && text.starts_with('$'))
         });
+        let bare = strip(&rhs).ok().and_then(|chain| single(&chain).ok());
         let id = self.scoped(env).ordered(*now, |s, r| {
             // A fresh cell stores the actual value. Its reads go through
             // the reference's center, not through a scheme on a name.
             if cell {
                 return s.initializer(Some(&pattern), &rhs, r);
             }
-            if let Ok(head) = strip(&rhs).and_then(|chain| single(&chain))
+            if let Some(head) = &bare
                 && head.kind() == K::IdentifierExpression
-                && let Ok(name) = identifier(&head)
+                && let Ok(name) = identifier(head)
                 && let Some(&field) = s.params.get(&name)
                 && s.g.field_uses.contains_key(&field)
             {
@@ -1707,7 +1722,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         self.g.bind_value(id);
         if let Some(head) = head
             && head.kind() == K::IdentifierPattern
-            && tokens(&head).next()?.kind() == K::SigilIdentifier
+            && spellings(&head.green()).next()?.0 == K::SigilIdentifier
         {
             self.reference_binding(env, &head, id, now)?;
             return Some(());
@@ -1743,7 +1758,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         // §4.7. Only a bare [] or its alias can supply a new
         // center at each use. A call returning [] is expansive.
-        if let Ok(head) = strip(&rhs).and_then(|c| single(&c))
+        if let Some(head) = bare
             && (head.kind() == K::ListExpression && head.first_child().is_none()
                 || head.kind() == K::IdentifierExpression
                     && identifier(&head)

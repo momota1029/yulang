@@ -151,6 +151,9 @@ pub(super) enum Param {
     Unit,
     Pattern {
         node: Node,
+        // Computed once on this occurrence. A failed read is still
+        // unsupported by the row solver, even on a later attempt.
+        effective: Option<BindingShape>,
         optional_record: bool,
         computation: bool,
         binds_only: std::cell::OnceCell<bool>,
@@ -159,6 +162,7 @@ pub(super) enum Param {
 
 /// A single irrefutable input is shared by the checked head and every alias.
 /// Choice and constructor tails still belong to case matching, not binding.
+#[derive(Clone)]
 pub(super) struct BindingShape {
     pub head: Node,
     pub annotation: Option<Node>,
@@ -325,10 +329,12 @@ impl Param {
                 })
             });
         let computation = effective
-            .and_then(|shape| shape.annotation)
-            .is_some_and(|ty| rows::annotation(&ty).is_some());
+            .as_ref()
+            .and_then(|shape| shape.annotation.as_ref())
+            .is_some_and(|ty| rows::annotation(ty).is_some());
         Self::Pattern {
             node,
+            effective,
             optional_record,
             computation,
             binds_only: Default::default(),
@@ -353,10 +359,11 @@ impl LocalStep {
             Self::Expr(item)
         } else if super::super::modules::function(&item) {
             Self::Functions(item)
-        } else if let Some((pat, rhs, marker)) = continuation(&item)? {
-            Self::Continue(pat, rhs, marker)
         } else {
-            Self::Value(item)
+            match local_binding(&item)? {
+                (pat, rhs, Some(marker)) => Self::Continue(pat, rhs, marker),
+                (_, _, None) => Self::Value(item),
+            }
         })
     }
 }
@@ -851,14 +858,16 @@ impl Driver<'_> {
                             });
                         })?;
                         let param = Param::read(pat);
-                        if let Param::Pattern { node, .. } = &param
-                            && let Ok(shape) = BindingShape::read_parameter(node)
+                        if let Param::Pattern {
+                            effective: Some(shape),
+                            ..
+                        } = &param
                             && shape.head.kind() == K::IdentifierPattern
-                            && let Some(ty) = shape.annotation
+                            && let Some(ty) = &shape.annotation
                         {
-                            self.check_signature_namespace(position, &ty)?;
+                            self.check_signature_namespace(position, ty)?;
                             if module_binding && owner.is_none() {
-                                self.check_ordinary_signature_name(&ty)?;
+                                self.check_ordinary_signature_name(ty)?;
                             }
                         }
                         params.push(param);
@@ -1138,8 +1147,10 @@ impl Driver<'_> {
     }
 }
 
-// Lower §3c.7 at the RHS site shared by inference and execution.
-pub(super) fn continuation(item: &Node) -> Check<Option<(Node, Node, Node)>> {
+// Both callers have already separated out function declarations.
+// Keep the ordinary binding available after testing for §3c.7.
+pub(super) fn local_binding(item: &Node) -> Check<(Node, Node, Option<Node>)> {
+    debug_assert!(!super::super::modules::function(item));
     fn marker(node: Node) -> Option<Node> {
         match node.kind() {
             K::IdentifierExpression if tokens(&node).next().is_some_and(|t| t.text() == "do") => {
@@ -1155,14 +1166,8 @@ pub(super) fn continuation(item: &Node) -> Check<Option<(Node, Node, Node)>> {
     }
     let [head, body] = children(item, [K::BindingHeader, K::BindingBody])?;
     let pat = one(&head, K::Pattern)?;
-    if pat
-        .children()
-        .any(|n| matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail))
-    {
-        return Ok(None);
-    }
     let rhs = single(&body)?;
-    let Some(mark) = rhs
+    let mark = rhs
         .children()
         .filter(|n| {
             matches!(
@@ -1171,12 +1176,11 @@ pub(super) fn continuation(item: &Node) -> Check<Option<(Node, Node, Node)>> {
             )
         })
         .find_map(marker)
-        .or_else(|| list_argument_marker(&rhs))
-    else {
-        return Ok(None);
-    };
-    binders::distinct(&pat)?;
-    Ok(Some((pat, rhs, mark)))
+        .or_else(|| list_argument_marker(&rhs));
+    if mark.is_some() {
+        binders::distinct(&pat)?;
+    }
+    Ok((pat, rhs, mark))
 }
 
 // Preserve established call-spine lookup. In ordinary list elements, only a
