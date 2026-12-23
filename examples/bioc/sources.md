@@ -43,6 +43,7 @@ say: b.row_ranks
 
 空のリストから始めるときも、集計関数が返す要素の形が一つに決まれば、初期値の型注釈を省ける。
 次の例では、開始位置と列和の組を保存する。最後のブロックに残った 1 列も同じ関数で扱える。
+`+` の結果はリストになる。添字で繰り返し使うときは、集計が済んでから `[.. $parts]` で配列にまとめる。
 
 ```yulang
 use std::bioc::delayed::*
@@ -53,11 +54,16 @@ my collect xs i rows = xs+[summary {start:i,totals:rows.col_sums}]
 my $parts = []
 &parts = a.fold_col_blocks 2 $parts collect
 say: $parts.map (\x -> (x.start,x.totals))
+my indexed = [.. $parts]
+say: indexed[2].totals
 ```
 
 ```text
 [(0, [30.0, 33.0]), (2, [36.0, 39.0]), (4, [42.0])]
+[42.0]
 ```
+
+状態を次の処理へ持ち越さない場合は、`my parts = a.fold_col_blocks 2 [] collect` の 1 行で同じリストが得られる。
 
 ## 二つの行列を組み合わせる
 

@@ -38,20 +38,10 @@ say: xs[2].values
 結果は `[2, 3]`。従来の [初期値の注釈に関する制約](2026-12-23-bioc-pcatools.md#今回の範囲外)
 のうち、この `fold` の例を解消した。後続の文から決まる可変変数は[トップレベルの空リスト](#トップレベルの空リスト)で扱う。
 
-`5f1087b68f` からの作業時点の[回帰テスト](../../crates/yu-core/tests/script_nested_columns.rs) 20 件で、名前付き関数、部分適用、
+[回帰テスト](../../crates/yu-core/tests/script_nested_columns.rs)では、名前付き関数、部分適用、
 外側の値やタプルの要素を使う関数、読み戻し、ゼロ回、評価順・回数、誤った宣言の拒否を検査した。
-同じ debug ビルドで `script_rows` 848 件、`cli_cps`・`cps_runtime`・`script_resumed_hygiene`
-336 件、下記の 14 ターゲット 330 件（上記の 20 件を含む）、`script_stats` の `bioc::` 14 件が通った。
-いずれも `cargo test --locked -p yu-core --features syntax` に `--test` を指定して実行した。
-
-`390fee8c78` で追加された `Fold.map` と範囲の処理に合わせ、名前付きの列を `fold` と `map` の間で
-渡すテストを追加した。呼び出し回数を複合代入で数える。この時点で 21 件すべてを再実行した。
-
-```text
-script_file_chunks union_index script_arrays script_choice script_list_ports script_list_view
-script_lists script_patterns script_text script_reference_annotations script_float_rows
-script_nested_columns script_handler_state script_handlers
-```
+`390fee8c78` の `Fold.map` と範囲の処理にも合わせ、名前付きの列を `fold` と `map` の間で
+渡すテストを加えた。呼び出し回数を複合代入で数える。
 
 ## 疎な測定行列と分割読み出し
 
@@ -104,7 +94,7 @@ python3 -B tools/bioc/compare.py "$out/debug/yulang"
 python3 -B tools/bioc/compare_sources.py "$out/debug/yulang"
 ```
 
-- [読み出しの回帰](../../crates/yu-core/tests/script_stats/bioc_sources.rs) 6 件と
+- [読み出しの回帰](../../crates/yu-core/tests/script_stats/bioc_sources.rs) 9 件と
   [分解の回帰](../../crates/yu-core/tests/script_stats/bioc_singular.rs) 7 件を実行した。
   前者では `fold_col_blocks 2 [] collect` と `fold_row_blocks 2 [] collect` に
   リストを持つ構造体を集める。空の行・列、複数の遅延操作、学習時の中心の保持、
@@ -128,6 +118,26 @@ python3 -B tools/bioc/compare_sources.py "$out/debug/yulang"
   列ごとの尺度の違い、対角行列、二乗が非正規化数の範囲を下回る列を含めた。
   復元の最大絶対誤差を入力の最大絶対値と 1 の大きい方で割った値、特異値に対する
   同様の誤差、左右の直交性のずれ、分割幅 1 と 3 の特異値のずれの最大は `4.11e-15` 以下だった。
+
+### 縦長と横長の入力
+
+次の 4 列は互いに直交し、各列の非ゼロ要素数は 16,000。
+幅 63 の縦長の入力と幅 127 の転置で特異値 4 個が一致した。
+`[4,3,2,1]` の各要素と `√16000` の積に対する相対誤差は最大 `1.04e-14` 以下だった。
+
+```yulang
+use std::bioc::singular::*
+use std::bioc::delayed::*
+my a = delayed 64000 4: \i j ->
+    if not (i < j*16000) and (i < (j+1)*16000): 1.0*(j+1)
+    else: 0.0
+say: singular_values(block_size=63,a)
+say: singular_values(block_size=127,a.delayed_transpose)
+```
+
+入力の長い軸全体を並べずに特異値を計算する経路の検査である。両軸が同時に大きい場合、
+短い軸の長さを q とすると q × q の三角因子が必要になる。
+両方の特異ベクトルや主成分得点を要求した場合はその出力の領域も必要になる。
 
 ## 注釈と複数の読み出し元
 
@@ -163,6 +173,17 @@ python3 -B tools/bioc/compare_sources.py "$out/debug/yulang"
 同じ格納先の候補を共有する。グラフの展開上限、参照先を一つに決められない変数、
 分解した引数、型スキームのない再帰などにより行を再構成できなければ、ここから新たな判定は返さない。
 あらゆる関数の純粋性を判定できることや、実装と核との対応を証明したものではない。
+
+### R と同じ入力での照合
+
+`tools/bioc/compare.py` と `reference.R` を R 4.5.2 で実行した。
+PCAtools 2.26.0 の 19 例に対し、密行列とブロックに分けた疎行列で結果を照合した。
+直交性、別の列への射影、成分の選択、並べ替え、注釈の対応を含む。
+SummarizedExperiment 1.36.0、SingleCellExperiment 1.28.1、MultiAssayExperiment 1.32.0 と
+軸の選択や結合の結果を照合し、疎行列と遅延行列を同じ実験に入れる例も含めた。
+MatrixGenerics 1.18.1、matrixStats 1.5.0、DelayedMatrixStats 1.28.1 などを使った
+密行列 30 通りと遅延行列 30 通りの集計、両方向のブロック分割、整数区間 9 例と連長表現も照合した。
+入力はいずれも合成した数値・ラベル・区間である。R オブジェクトの直列化や S4 の互換性は扱わない。
 
 ## トップレベルの空リスト
 
@@ -221,3 +242,97 @@ say: $xs[2].values
 `FoldColumns` の 6 件、`BiocSparse` の 11 件、`BiocAlignment` の追加 2 件に表示された依存公理は
 `propext`・`Classical.choice`・`Quot.sound` の範囲内だった。
 上で明示した解決済みの表現、ブロック更新の仮定と厳密な演算の範囲に限る。
+
+## 構築と読み出しを含む一例の費用
+
+追加の検査で同じ宣言を調べ直す費用を見るため、[複数の測定の例](../../examples/bioc/views.yu)
+を CLI で実行した。2 行 4 列で、2 枚の測定、選択、1 成分の PCA、新しい列への射影を含む。
+入力サイズを変えた解析や行列演算だけの比較は行っていない。
+Linux x86_64、Core i7-12700、rustc 1.100.1、同じ作業場所で
+`cargo build -j 2 --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf`
+を使用した。実行はリポジトリのルートから `yulang examples/bioc/views.yu`。
+
+`d2a0564593` の行列ビューを含む版を A、セルの推論・関数フィールドの検査を加えた
+`9b663f8e4f` を B とした。両版を 1 回ずつ準備実行後、BA、AB、BA の順で 3 組。
+Python の `subprocess.check_output` で全標準出力の一致を確認し、呼び出しの前後に
+`time.monotonic()` と `resource.getrusage(resource.RUSAGE_CHILDREN)` の差を取った。
+準備を含め 8 起動、計 2.896 秒。単位は秒。
+
+| 版 | 経過時間の中央値 | 最小〜最大 | CPU 時間の中央値 | 最小〜最大 |
+| --- | ---: | ---: | ---: | ---: |
+| A | 0.321 | 0.287〜0.346 | 0.319 | 0.284〜0.342 |
+| B | 0.369 | 0.343〜0.387 | 0.366 | 0.334〜0.384 |
+
+この例の経過時間の中央値は約 0.048 秒増えた。初期化とコンパイル、実行を含み、
+標本は少なく、範囲に重なりがある。個別の変更の費用を分離できる計測ではない。
+この後の `8a00d9cd35` で、同じラムダの自由変数を探す構文木の走査を 1 回の変換内で共有した。
+保持するのは要求されたラムダごとの構文上の参照先トークン。値、型、効果の判定は共有しない。
+最終版での時間差は未計測。
+
+## 統合した版での検査
+
+`390fee8c78` からの実装 `8a00d9cd35` を対象に、`cargo fmt --check`、
+`cargo xtask check-graph`、`cargo check --locked --workspace` が通った。
+Rust の検査は `cargo test --locked -p yu-core --features syntax` で対象を指定した。
+ターゲット名とテスト名の組を数え、重複を除くと 2,091 件が通った。
+既定で無効な差分編集の計測 `paired_edits` 1 件を実行していない。
+全ワークスペースの全テストを実行した件数ではない。
+
+| 対象 | 成功 |
+| --- | ---: |
+| `script_rows` | 856 |
+| `cli_cps`、`cps_runtime`、`script_resumed_hygiene` | 340 |
+| `script_nested_columns`、`script_modules`、`script_incremental`、`script_file`、`script_file_at`、`script_surface` | 172 |
+| `callbacks`、`calls`、`cli_test_runner`、`effect`、`enum_syntax`、`role_demand`、`script_casts`、`script_operation_callbacks`、`union_roles` | 86 |
+| 下記のコレクション・ハンドラ関連 14 ターゲット | 338 |
+| `--lib` の `::lists::`、`bundled_mark_trees_match_standard_parse` | 39 |
+| `--release --features syntax,pdf` の `script_stats` と `script_nested_columns` | 288 + 28 |
+
+```text
+script_file_chunks union_index script_arrays script_choice script_list_ports script_list_view
+script_lists script_patterns script_text script_reference_annotations script_float_rows
+script_nested_columns script_handler_state script_handlers
+```
+
+`script_nested_columns` の 28 件は 3 回含まれる。
+`script_stats` には `bioc` 14 件、`bioc_sparse` 12 件、`bioc_sources` 9 件、
+`bioc_singular` 7 件、`bioc_views` 8 件が含まれる。
+
+### 手引きと実行環境
+
+- [Bioconductor の手引き](../../tools/bioc/check_guide.py)で 14 モジュールの
+  公開関数 230 個と型・role 24 個、本文 19 例、実行ファイル 9 本、描画例を検査した。
+  [統計の手引き](../../tools/stats/check_guide.py)は 76 モジュールの公開値 1,105 個、
+  型・role 133 個と 130 例。`tools/stats/check_figures.py` で描画コマンドの一致、
+  4 文書の PDF 計 5 ページと SVG 14 枚を検査した。
+- `yu-playground` を `wasm32-unknown-unknown` 向けに release ビルドし、
+  16 MiB のスタック、wasm-bindgen 0.2.130、Node.js 26.14.0 を使用した。
+  [出力の比較](../../tools/stats/compare-wasm.mjs)では `run` と `rerun` の
+  標準出力を CLI の出力と照合した。Bioconductor の 101 本は手引き 30 本と
+  R との照合用に生成した 71 本。ほかに一般統計の例 55 本、本稿 3 本、
+  [軸の向きのメモ](../ideas/2026-12-23-bioc-pca-orientation.md)、列ブロックの
+  直接の畳み込みと 2 度の追記を検査した。計 162 本で両方の出力が一致した。ブラウザの UI 操作は含まない。
+- 正常な例と不正な例を交互に渡し、CLI と Wasm で受理・拒否が揃うことを確認した。
+  先行する型注釈との矛盾、外の変数の更新、関数を包んだ変換での出力を含む。
+  拒否した例は標準出力が空で、正しいソースに戻した後の出力も同じだった。
+
+次のコマンドでは `out` を Cargo のビルド先、`checks` を空の作業ディレクトリとする。
+R パッケージを用意した環境でリポジトリのルートから実行する。
+
+```sh
+checks=$(mktemp -d)
+out=${CARGO_TARGET_DIR:-target}
+cli="$out/release/yulang"
+cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
+python3 -B tools/bioc/check_guide.py "$cli" --write-yu "$checks/guide"
+for ref in compare compare_sparse compare_sources
+do
+    python3 -B "tools/bioc/$ref.py" "$cli" --write-yu "$checks/programs"
+done
+cargo rustc --locked -p yu-playground --target wasm32-unknown-unknown --lib --release -- \
+    -C link-arg=-z -C link-arg=stack-size=16777216
+wasm-bindgen --target web --out-dir "$checks/pkg" \
+    "$out/wasm32-unknown-unknown/release/yu_playground.wasm"
+node tools/stats/compare-wasm.mjs "$cli" "$checks/pkg" "$checks"/guide/*.yu "$checks"/programs/*.yu
+node tools/stats/compare-wasm.mjs "$cli" "$checks/pkg"
+```
