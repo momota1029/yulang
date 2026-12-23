@@ -1,0 +1,134 @@
+//! Separate an ordered tuple fold into ordered scans when each update
+//! uses only its own old field and values available from earlier scans.
+//! The old and new columns of a field have the same row index. See
+//! RegisterCalls.ordered_scans. A coupled recurrence stays scalar.
+use super::*;
+
+#[derive(Clone, Copy)]
+pub(super) enum Step {
+    Column(Slot, Expr),
+    Scan {
+        field: Slot,
+        out: Slot,
+        input: Slot,
+        op: Arithmetic,
+        reverse: bool,
+    },
+}
+
+impl Step {
+    pub(super) fn run(
+        self,
+        code: &Kernel,
+        grid: &Grid,
+        columns: &mut [Column],
+        acc: &mut State,
+        offset: usize,
+        len: usize,
+    ) -> Option<()> {
+        let (field, out, input, op, reverse) = match self {
+            Self::Column(id, expr) => return compute(columns, code, grid, id, expr, offset, len),
+            Self::Scan {
+                field,
+                out,
+                input,
+                op,
+                reverse,
+            } => (field, out, input, op, reverse),
+        };
+        let (before, after) = columns.split_at_mut(out as usize);
+        let after = &mut after[0][..len];
+        if input != out {
+            after.copy_from_slice(&before[input as usize][..len]);
+        }
+        let kind = code.nodes[field as usize].kind;
+        let mut a = acc[field as usize];
+        for (old, value) in before[field as usize].iter_mut().zip(after) {
+            *old = a;
+            let (x, y) = if reverse { (*value, a) } else { (a, *value) };
+            a = apply(kind, op, x, y)?;
+            *value = a;
+        }
+        acc[field as usize] = a;
+        Some(())
+    }
+}
+
+pub(super) fn plan(code: &Kernel, steps: &mut Vec<Step>) -> Option<()> {
+    steps.clear();
+    if code.carried() < 2 || code.nodes.iter().any(|n| matches!(n.op, Expr::Check(..))) {
+        return None;
+    }
+    let mut b = Builder {
+        code,
+        steps,
+        ready: [false; 256],
+    };
+    for (i, &out) in code.outputs.iter().enumerate() {
+        b.field(i as Slot, out)?;
+    }
+    Some(())
+}
+
+struct Builder<'a> {
+    code: &'a Kernel,
+    steps: &'a mut Vec<Step>,
+    ready: [bool; 256],
+}
+
+impl Builder<'_> {
+    fn field(&mut self, field: Slot, out: Slot) -> Option<()> {
+        let expr = |id: Slot| self.code.nodes[id as usize].op;
+        let split = |id| match expr(id) {
+            Expr::Binary(op, a, b) if a == field && b != field => Some((op, false, b)),
+            Expr::Binary(op, a, b) if b == field && a != field => Some((op, true, a)),
+            _ => None,
+        };
+        let (op, reverse, input) = if let Expr::Choose(test, yes, no) = expr(out) {
+            let (op, rev, x) = split(yes)?;
+            let (other, direction, y) = split(no)?;
+            if op != other || rev != direction {
+                return None;
+            }
+            // Both arms combine the old field with a value on the
+            // same side. Select that value first, without reassociation.
+            self.column(test)?;
+            self.column(x)?;
+            self.column(y)?;
+            self.steps.push(Step::Column(out, Expr::Choose(test, x, y)));
+            (op, rev, out)
+        } else {
+            let (op, rev, x) = split(out)?;
+            self.column(x)?;
+            (op, rev, x)
+        };
+        self.steps.push(Step::Scan {
+            field,
+            out,
+            input,
+            op,
+            reverse,
+        });
+        self.ready[field as usize] = true;
+        self.ready[out as usize] = true;
+        Some(())
+    }
+
+    // Each edge goes to an earlier numbered value. The ordinary
+    // workspace has already evaluated all independent columns.
+    fn column(&mut self, id: Slot) -> Option<()> {
+        let n = self.code.nodes[id as usize];
+        if !n.uses.seed || self.ready[id as usize] {
+            return Some(());
+        }
+        if matches!(n.op, Expr::Seed(_)) {
+            return None;
+        }
+        let mut valid = Some(());
+        n.op.visit(|x| valid = valid.and_then(|_| self.column(x)));
+        valid?;
+        self.steps.push(Step::Column(id, n.op));
+        self.ready[id as usize] = true;
+        Some(())
+    }
+}

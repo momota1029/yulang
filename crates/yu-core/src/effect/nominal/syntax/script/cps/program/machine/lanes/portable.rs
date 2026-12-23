@@ -2,6 +2,7 @@
 //! loop-carried value have to run in the original scalar order.
 use super::*;
 mod binary;
+mod scans;
 use binary::{binary, real_word};
 
 const WIDTH: usize = 128;
@@ -13,6 +14,7 @@ pub(super) struct Workspace {
     state: Vec<(Slot, Expr)>,
     inputs: Vec<Slot>,
     work: Vec<(Slot, Expr)>,
+    scans: Vec<scans::Step>,
 }
 
 impl Workspace {
@@ -44,12 +46,14 @@ impl Workspace {
         };
         let carried = code.carried();
         let output = code.outputs[0];
+        let staged = carried > 1 && scans::plan(code, &mut self.scans).is_some();
         for (i, n) in code.nodes.iter().enumerate() {
             let id = i as Slot;
             match n.op {
                 Expr::Fixed(x) => self.columns[i].fill(x),
                 Expr::Capture(k) => self.columns[i].fill(env[k as usize]),
                 Expr::Seed(_) => (),
+                _ if n.uses.seed && staged => (),
                 expr if n.uses.seed => {
                     self.state.push((id, expr));
                     expr.visit(|k| {
@@ -69,7 +73,7 @@ impl Workspace {
         }
         // A guard may read the accumulator while the returned value
         // comes from an independent column.
-        if !self.state.is_empty() || carried > 1 {
+        if !staged && (!self.state.is_empty() || carried > 1) {
             for &id in &code.outputs {
                 if !code.nodes[id as usize].uses.seed && !self.inputs.contains(&id) {
                     self.inputs.push(id);
@@ -84,6 +88,12 @@ impl Workspace {
             }
             if carried == 0 {
                 out.extend_from_slice(&self.columns[output as usize][..len]);
+                continue;
+            }
+            if staged {
+                for &step in &self.scans {
+                    step.run(code, grid, &mut self.columns, &mut acc, i, len)?;
+                }
                 continue;
             }
             if carried == 1 && self.state.is_empty() {

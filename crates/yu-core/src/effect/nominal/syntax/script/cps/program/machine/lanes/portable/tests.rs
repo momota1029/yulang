@@ -1,6 +1,67 @@
 use super::*;
 
 #[test]
+fn scan_edges_keep_both_old_and_new_values_and_operand_order() {
+    use Arithmetic::*;
+    use real::{Guarded, Op, Plan};
+    let compile = |outputs: [Slot; 2]| {
+        let plan = Guarded {
+            code: Plan {
+                ops: Box::new([
+                    Op::Binary(3, Sub, 2, 0),
+                    Op::Binary(4, Greater, 0, 2),
+                    Op::Unless(4, 6),
+                    Op::Binary(5, Sub, 3, 1),
+                    Op::Copy(6, 5),
+                    Op::Jump(8),
+                    Op::Binary(7, Sub, 0, 1),
+                    Op::Copy(6, 7),
+                ]),
+                outputs: Box::new(outputs),
+                tuple: true,
+            },
+            inputs: Box::new([]),
+        };
+        Kernel::lower_fields(
+            &plan,
+            &[Word::Unit; real::SLOTS],
+            &[Kind::Int; 2],
+            Kind::Int,
+            None,
+        )
+        .unwrap()
+    };
+    let mut vm = Workspace::default();
+    for (outputs, staged) in [([3, 6], true), ([6, 3], false)] {
+        let code = compile(outputs);
+        assert_eq!(scans::plan(&code, &mut Vec::new()).is_some(), staged);
+        for n in [127, 128, 129, 257] {
+            let data = (0..n).map(|i| i as i64 % 5 - 2).collect::<Vec<_>>();
+            let grid = Grid {
+                rows: Axis::Range(0),
+                cols: Axis::Values(Cow::Borrowed(&data)),
+                height: 1,
+                width: n,
+            };
+            let init = [3i64, -1, 0, 0];
+            let expected = data.iter().try_fold(init, |[a, b, _, _], &x| {
+                let next = x.checked_sub(a)?;
+                let second = (if a > x { next } else { a }).checked_sub(b)?;
+                Some(if staged {
+                    [next, second, 0, 0]
+                } else {
+                    [second, next, 0, 0]
+                })
+            });
+            assert_eq!(
+                vm.run(&code, &grid, &[0; real::SLOTS], init, &mut Vec::new()),
+                expected
+            );
+        }
+    }
+}
+
+#[test]
 fn columns_match_individual_steps_including_partial_blocks() {
     use Arithmetic::*;
     let extreme = [
