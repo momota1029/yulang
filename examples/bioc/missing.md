@@ -116,16 +116,27 @@ say: block.masked_columns.col_observed_means
 ```
 
 各行・列の中で観測された測定値だけを使う。分散と標準偏差の分母は観測数 − 1。
-観測数が 0 の合計は 0。ほかの計算で必要な最小観測数を満たさない場合は停止する。
+観測数が 0 のとき、合計と件数は 0、積は 1、`any` は偽、`all` は真になる。
+平均・範囲・対数和などで必要な最小観測数を満たさない場合は停止する。
 
 | 行 | 列 | 結果 |
 | --- | --- | --- |
+| `row_nobs` | `col_nobs` | 0 を含む観測数 |
+| `row_observed_counts x` | `col_observed_counts x` | 観測値が x と等しい件数 |
+| `row_observed_any x` | `col_observed_any x` | 1 件以上が x と等しいか |
+| `row_observed_all x` | `col_observed_all x` | 全観測値が x と等しいか |
+| `row_observed_tabulates xs` | `col_observed_tabulates xs` | 指定順の件数。重複した指定も残す |
 | `row_observed_sums` | `col_observed_sums` | 合計 |
+| `row_observed_prods` | `col_observed_prods` | 積 |
+| `row_observed_log_sum_exps` | `col_observed_log_sum_exps` | 指数の和の自然対数 |
 | `row_observed_means` | `col_observed_means` | 平均 |
 | `row_observed_vars` | `col_observed_vars` | 標本分散 |
 | `row_observed_sds` | `col_observed_sds` | 標本標準偏差 |
 | `row_observed_mins` | `col_observed_mins` | 最小値 |
 | `row_observed_maxs` | `col_observed_maxs` | 最大値 |
+| `row_observed_ranges` | `col_observed_ranges` | 最小値と最大値の組 |
+| `row_observed_order_stats k` | `col_observed_order_stats k` | 昇順の k 番目。先頭を 0 とする |
+| `row_observed_ranks` | `col_observed_ranks` | 観測値の順位。先頭は 1、同値は平均順位、欠損位置はそのまま |
 | `row_observed_medians` | `col_observed_medians` | 中央値 |
 | `row_observed_quantiles ps` | `col_observed_quantiles ps` | type 7 の分位点 |
 | `row_observed_iqrs` | `col_observed_iqrs` | 四分位範囲 |
@@ -133,9 +144,62 @@ say: block.masked_columns.col_observed_means
 
 この表の関数は疎行列の値と欠損位置を列ごとに照合し、観測数と残った非ゼロ値から計算する。
 行ごとに計算するときは圧縮列を一度転置する。
+順位は同じ形の `masked_matrix` で返る。疎行列の列順位では、省略された 0 の
+順位を各列に一つだけ保持する。`fill_masked` の後で `block` を使えば、
+行数が多いときも必要な部分だけ読み出せる。
+
 `summarize_observed_rows f` と `summarize_observed_cols f` は任意の集計関数を使うために、
 各行または各列の観測値を 0 も含めて元の順に展開し、`f` に渡す。
 全位置が欠損なら空のリストを渡す。
+
+## 計算できない行や列だけを欠損で返す
+
+次の例では 2 行目の観測値は 0 が 1 件だけで、平均は 0、標本分散は未定義になる。
+3 行目は観測値がないため、両方とも未定義になる。
+各結果は `std::stats::missing` と共通の列で、`present` が真の位置だけ
+`values` を使う。`observed` で計算できた値だけを取り出せる。
+
+```yulang
+use std::stats::*
+use std::stats::missing::*
+use std::bioc::delayed::*
+use std::bioc::sparse::*
+use std::bioc::missing::*
+
+my a = sparsify [[0.0,2.0,4.0],[1.0,0.0,8.0],[1.0,1.0,1.0]]
+my m = a.with_presence [[true,false,true],[false,true,false],[false,false,false]]
+say: m.row_nobs
+say: m.row_mean_estimates.present
+say: observed m.row_mean_estimates
+say: m.row_var_estimates.present
+say: observed m.row_var_estimates
+say: observed (m.row_estimates 2 mean)
+say: (m.row_observed_ranks.fill_masked (-1.0)).realize
+```
+
+```text
+[2, 1, 0]
+[true, true, false]
+[2.0, 0.0]
+[true, false, false]
+[8.0]
+[2.0]
+[[1.0, -1.0, 2.0], [-1.0, 1.0, -1.0], [-1.0, -1.0, -1.0]]
+```
+
+| 行 | 列 | 必要な観測数 |
+| --- | --- | --- |
+| `row_mean_estimates` | `col_mean_estimates` | 平均は 1 件以上 |
+| `row_var_estimates` | `col_var_estimates` | 標本分散は 2 件以上 |
+| `row_sd_estimates` | `col_sd_estimates` | 標本標準偏差は 2 件以上 |
+| `row_median_estimates` | `col_median_estimates` | 中央値は 1 件以上 |
+| `row_mad_estimates` | `col_mad_estimates` | 中央絶対偏差の 1.4826 倍は 1 件以上 |
+| `row_estimates n f` | `col_estimates n f` | n 件以上のときだけ関数 f を呼ぶ |
+
+専用の 5 種類は圧縮列のまま計算できる。自由な関数を使う場合は、
+観測数を先に調べ、条件を満たす行・列だけ 0 を含む観測値を入力順に展開する。
+引数 n は非負の整数で、0 なら空のリストにも f を適用する。
+引数の不正や非有限の結果は欠損に置き換えず停止する。
 
 ## 重みを付けて観測値を集計する
 

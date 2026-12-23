@@ -3335,6 +3335,9 @@ run_cmd do
 #print axioms Yulang.BiocMissing.remaining
 #print axioms Yulang.BiocMissing.baseline
 #print axioms Yulang.BiocMissing.last_baseline
+#print axioms Yulang.BiocMissing.enough_observations
+#print axioms Yulang.BiocMissing.implicit_count
+#print axioms Yulang.BiocMissing.zero_block_ranks
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

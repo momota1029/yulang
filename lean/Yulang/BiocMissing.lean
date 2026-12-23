@@ -170,4 +170,34 @@ theorem last_baseline (exception hole : Nat → Bool) (is : List Nat)
   rw [← List.filter_reverse, ← List.filter_reverse]
   exact baseline _ _ _ ((List.reverse_perm is).symm.nodup unique) (fun i h => apart i (List.mem_reverse.mp h))
 
+-- Presence belongs to the axis, independently of a numeric estimate
+-- (in particular, a legitimate zero and a missing result differ).
+theorem enough_observations (skip : I → Bool) (read : I → A) (is : List I) (need : Nat) :
+    need ≤ (observed skip read is).length ↔ need + is.countP skip ≤ is.length := by
+  have := length_split skip read is
+  omega
+
+-- Apply this identity after mask removal. A compressed run contributes
+-- to the target count exactly when its implicit value is a hit.
+theorem implicit_count (stored hit : A → Bool) (baseline : Bool) (xs : List A)
+    (same : ∀ x, stored x = false → hit x = baseline) :
+    xs.countP hit = (xs.filter stored).countP hit +
+      (if baseline then xs.length - (xs.filter stored).length else 0) := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    have le := List.length_filter_le stored xs
+    cases h : stored x with
+    | true => cases v : hit x <;> simp [h, v] <;> omega
+    | false =>
+      have v := same x h
+      cases baseline <;> simp [h, v] at * <;> omega
+
+-- Twice a midrank is the sum of the first and last one-based ranks.
+-- An inserted block shifts exactly the ranks above it.
+theorem zero_block_ranks (below zeros before width : Nat) :
+    (below + 1) + (below + zeros) = 2 * below + zeros + 1 ∧
+    ((before + zeros) + 1) + (before + zeros + width) =
+      (before + 1) + (before + width) + 2 * zeros := by omega
+
 end Yulang.BiocMissing

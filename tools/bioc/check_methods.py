@@ -99,13 +99,17 @@ my x = m.with_missing [0,1] [1,0]
     check("missing", "table.masked_table_at [1,0]", suffix=".as_numeric_columns")
     check("missing", "nums.masked_columns", suffix=".as_numeric_columns")
     for axis in ("row", "col"):
-        for op in ("missing_counts", "any_missing"):
+        for op in ("missing_counts", "any_missing", "nobs", "estimates 2 mean"):
             check("missing", f"x.{axis}_{op}")
+        for op in ("mean", "var", "sd", "median", "mad"):
+            check("missing", f"x.{axis}_{op}_estimates")
         check("missing", f"x.complete_{axis}_indices")
         check("missing", f"x.summarize_observed_{axis}s sum")
         for op in ("sums", "means", "vars", "sds", "mins", "maxs", "medians", "iqrs", "mads",
-                   "quantiles [0.25,0.75]"):
+                   "quantiles [0.25,0.75]", "counts 0.0", "any 0.0", "all 0.0",
+                   "tabulates [0.0,2.0,0.0]", "prods", "log_sum_exps", "ranges", "order_stats 1"):
             check("missing", f"x.{axis}_observed_{op}")
+        check("missing", f"x.{axis}_observed_ranks", suffix=".as_numeric_columns")
         weights = "[1,3,0,4]" if axis == "row" else "[4,1,3]"
         for op in ("means", "vars", "sds", "pvars", "psds", "medians", "mads", "medians_r", "mads_r"):
             check("missing", f"x.{axis}_observed_weighted_{op} {weights}")

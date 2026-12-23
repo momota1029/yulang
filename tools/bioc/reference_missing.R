@@ -5,6 +5,48 @@ suppressPackageStartupMessages({
     library(sparseMatrixStats)
 })
 set.seed(137)
+
+# Keep a location for an undefined estimate. Check the value and presence
+# separately, so a result of zero cannot stand in for a missing result.
+observed <- function(z) {
+    per_axis <- function(m, rows) {
+        samples <- lapply(seq_len(nrow(m)), function(i) m[i,!is.na(m[i,])])
+        n <- lengths(samples)
+        keep <- function(f, need) {
+            available <- n >= need
+            values <- numeric(length(n))
+            values[available] <- vapply(samples[available], f, numeric(1))
+            list(values=values, present=available)
+        }
+        counts <- function(x) rowSums(m == x, na.rm=TRUE)
+        r <- t(apply(m, 1L, rank, na.last="keep", ties.method="average"))
+        r[is.na(r)] <- -1
+        result <- list(nobs=n, counts=counts(0), any=counts(0)>0, all=counts(0)==n,
+                       tabulates=vapply(c(0,2,0,-1), counts, numeric(length(n))),
+                       prods=vapply(samples, prod, numeric(1)),
+                       ranks=if (rows) r else t(r),
+                       mean=keep(mean,1L), var=keep(var,2L), sd=keep(sd,2L),
+                       median=keep(median,1L), mad=keep(mad,1L), custom=keep(mean,3L))
+        if (all(n >= 2L)) {
+            result$ranges <- matrixStats::rowRanges(m, na.rm=TRUE)
+            result$log_sum_exps <- matrixStats::rowLogSumExps(m, na.rm=TRUE)
+            result$order_stats <- vapply(samples, function(x) sort(x)[2L], numeric(1))
+        }
+        result
+    }
+    list(row=per_axis(z,TRUE), col=per_axis(t(z),FALSE))
+}
+
+# A missing row, a missing column, a singleton zero, tied values and
+# missing entries over both an implicit zero and a stored nonzero.
+edge_case <- function() {
+    x <- rbind(c(0,NA,NA,NA,NA,NA), c(NA,0,-1,2,2,NA), rep(NA,6L),
+               c(NA,2,0,2,NA,NA), c(NA,0,-1,0,0,NA))
+    values <- x
+    values[is.na(x)] <- rep_len(c(9,0), sum(is.na(x)))
+    list(values=values, present=!is.na(x), observed=observed(x))
+}
+
 make_case <- function(n, p, unique=FALSE) {
     values <- matrix(sample(c(-4:5,rep(0,7)), n*p, replace=TRUE), n, p)
     storage.mode(values) <- "double"
@@ -54,7 +96,8 @@ make_case <- function(n, p, unique=FALSE) {
         out
     }
     inputs <- list(a=z, d=DelayedArray::DelayedArray(z), m=as(z,"dgCMatrix"))
-    list(values=values, present=!missing, unique=unique, results=lapply(inputs,summarize))
+    list(values=values, present=!missing, unique=unique, results=lapply(inputs,summarize),
+         observed=observed(z))
 }
 
 # A three-cycle distinguishes the direction of the permutation. One
@@ -84,4 +127,5 @@ projection_case <- function() {
 }
 
 out <- list(make_case(6L,7L), make_case(9L,5L), make_case(4L,4L), make_case(5L,6L,TRUE))
-cat(jsonlite::toJSON(list(cases=out, projection=projection_case()), digits=NA, na="string"))
+cat(jsonlite::toJSON(list(cases=out, edge=edge_case(), projection=projection_case()),
+                     digits=NA, na="string"))

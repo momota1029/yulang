@@ -39,7 +39,7 @@ def checks(n, p, source, unique):
             yield axis + "Weighted" + op, f"x.{axis}_observed_{method}_{op.lower()} {weights}"
 
 
-def verify(args, i, case, source, expected):
+def setup_matrix(case, source):
     values = case["values"]
     present = case["present"]
     n, p = len(values), len(values[0])
@@ -50,6 +50,7 @@ def verify(args, i, case, source, expected):
     rows = literal([r for r, _ in absent])
     cols = literal([c for _, c in absent])
     setup = [
+        "use std::stats::*",
         "use std::bioc::*",
         "use std::bioc::missing::*",
         "use std::bioc::delayed::*",
@@ -72,6 +73,44 @@ def verify(args, i, case, source, expected):
         ]
     else:
         raise ValueError(source)
+    return setup
+
+
+def verify_observed(args, i, case, source):
+    setup = setup_matrix(case, source)
+    targets = []
+    for axis, ref in case["observed"].items():
+        for name, value in ref.items():
+            method = f"x.{axis}_observed_{name}"
+            if isinstance(value, dict):
+                op = "estimates 3 mean" if name == "custom" else name + "_estimates"
+                key = axis + "_" + name
+                setup.append(f"my {key} = x.{axis}_{op}")
+                targets += [(f"{key}.{field}", want) for field, want in value.items()]
+                continue
+            if name == "nobs":
+                method = f"x.{axis}_nobs"
+            elif name in ("counts", "any", "all"):
+                method += " 0.0"
+            elif name == "tabulates":
+                method += " [0.0,2.0,0.0,-1.0]"
+            elif name == "ranks":
+                method = f"({method}.fill_masked (-1.0)).realize"
+            elif name == "order_stats":
+                method += " 1"
+            targets.append((method, value))
+    program = "\n".join(setup + [f"say: {call}" for call, _ in targets]) + "\n"
+    name = f"observed_{i}_{source}"
+    got = run(args, name, program)
+    for (call, want), result in zip(targets, got, strict=True):
+        close(f"{name} {call}", result, want)
+    return len(targets)
+
+
+def verify(args, i, case, source, expected):
+    values, present = case["values"], case["present"]
+    n, p = len(values), len(values[0])
+    setup = setup_matrix(case, source)
     pairs = list(checks(n, p, source, case["unique"][0]))
     if set(expected) != {key for key, _ in pairs}:
         raise AssertionError("matrix reference and call sets differ")
@@ -169,6 +208,12 @@ def main():
             selections += b
     print(f"{reductions} observed summaries matched MatrixGenerics")
     print(f"{selections} mask counts, selections and replacements matched Python")
+    observed = sum(
+        verify_observed(args, i, case, source)
+        for i, case in enumerate([*reference["cases"], reference["edge"]])
+        for source in ("a", "m", "d")
+    )
+    print(f"{observed} observed reductions, ranks and estimate fields matched R")
     count = sum(verify_projection(args, reference["projection"], scaled) for scaled in (False, True))
     print(f"{count} projections after training-only imputation matched R prcomp and predict")
 

@@ -84,10 +84,10 @@ my group_means rows (groups:list (list int)) source =
 
 // Tabulation is indexed by target position. If a level is requested
 // twice its count is repeated in the output, not counted twice.
-pub row_tabulates targets m = tabulate true targets m
-pub col_tabulates targets m = tabulate false targets m
+pub row_tabulates targets m = per_axis true (tally targets) m
+pub col_tabulates targets m = per_axis false (tally targets) m
 
-my tabulate rows (targets:list float) source =
+our tally(targets:list float) =
     my keys = sorted targets
     my size = builtin::length keys
     my find x = insertion false x keys
@@ -100,7 +100,7 @@ my tabulate rows (targets:list float) source =
             my i = find x
             if i < size and keys[i] == x: &totals[i] = $totals[i]+1
         slots.map: \i -> $totals[i]
-    per_axis rows count source
+    count
 
 my per_axis rows f source = source.series_apply rows source.numeric_view f (reduce_cols f)
 
@@ -134,7 +134,7 @@ my restore (x:float) (power:int) =
         else: last
     $a
 
-my product n (xs:list float) =
+our product n (xs:list float) =
     if (builtin::length xs) < n: 0.0
     else:
         my step (p,k) x =

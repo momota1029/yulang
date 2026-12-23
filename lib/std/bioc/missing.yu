@@ -2,10 +2,13 @@
 // values, including implicit zeros. A present bit means observed.
 use std::bioc::delayed::{*, checked_value, selected_view, transpose_view}
 use std::bioc::sparse::{*, compress, total, average, sample_variance, sample_sd,
-    low, high, middle, quartile_range, median_deviation, percentiles}
+    low, high, middle, quartile_range, median_deviation, percentiles, limits, log_total, kth,
+    implicit_ranks, lower_bound}
+use std::bioc::series::{*, tally, product}
+use std::stats::{*, rank}
 use std::stats::numeric::{*, check_values}
 use std::stats::missing::*
-use std::bioc::matrix::{*, scale_mads}
+use std::bioc::matrix::{*, scale_mads, equal_count}
 use std::stats::weights::{*, masked_weighted_mean, masked_weighted_spread,
     masked_frequency_spread, masked_weighted_median, masked_frequency_median, masked_r_median,
     masked_median_with}
@@ -29,12 +32,44 @@ pub struct masked_matrix {
     pub m.masked_transpose = masked_transpose m
     pub m.row_missing_counts = row_missing_counts m
     pub m.col_missing_counts = col_missing_counts m
+    pub m.row_nobs = row_nobs m
+    pub m.col_nobs = col_nobs m
     pub m.row_any_missing = row_any_missing m
     pub m.col_any_missing = col_any_missing m
     pub m.complete_row_indices = complete_row_indices m
     pub m.complete_col_indices = complete_col_indices m
     pub m.summarize_observed_rows f = summarize_observed_rows f m
     pub m.summarize_observed_cols f = summarize_observed_cols f m
+    pub m.row_estimates need f = row_estimates need f m
+    pub m.col_estimates need f = col_estimates need f m
+    pub m.row_mean_estimates = row_mean_estimates m
+    pub m.col_mean_estimates = col_mean_estimates m
+    pub m.row_var_estimates = row_var_estimates m
+    pub m.col_var_estimates = col_var_estimates m
+    pub m.row_sd_estimates = row_sd_estimates m
+    pub m.col_sd_estimates = col_sd_estimates m
+    pub m.row_median_estimates = row_median_estimates m
+    pub m.col_median_estimates = col_median_estimates m
+    pub m.row_mad_estimates = row_mad_estimates m
+    pub m.col_mad_estimates = col_mad_estimates m
+    pub m.row_observed_counts x = row_observed_counts x m
+    pub m.col_observed_counts x = col_observed_counts x m
+    pub m.row_observed_any x = row_observed_any x m
+    pub m.col_observed_any x = col_observed_any x m
+    pub m.row_observed_all x = row_observed_all x m
+    pub m.col_observed_all x = col_observed_all x m
+    pub m.row_observed_tabulates targets = row_observed_tabulates targets m
+    pub m.col_observed_tabulates targets = col_observed_tabulates targets m
+    pub m.row_observed_prods = row_observed_prods m
+    pub m.col_observed_prods = col_observed_prods m
+    pub m.row_observed_log_sum_exps = row_observed_log_sum_exps m
+    pub m.col_observed_log_sum_exps = col_observed_log_sum_exps m
+    pub m.row_observed_ranges = row_observed_ranges m
+    pub m.col_observed_ranges = col_observed_ranges m
+    pub m.row_observed_order_stats k = row_observed_order_stats k m
+    pub m.col_observed_order_stats k = col_observed_order_stats k m
+    pub m.row_observed_ranks = row_observed_ranks m
+    pub m.col_observed_ranks = col_observed_ranks m
     pub m.row_observed_sums = row_observed_sums m
     pub m.row_observed_means = row_observed_means m
     pub m.row_observed_vars = row_observed_vars m
@@ -165,6 +200,8 @@ pub masked_transpose (m:masked_matrix) =
 
 pub row_missing_counts (m:masked_matrix) = sparse_row_nonzeros m.holes
 pub col_missing_counts (m:masked_matrix) = sparse_col_nonzeros m.holes
+pub row_nobs (m:masked_matrix) = (row_missing_counts m).map: \n -> m.holes.cols-n
+pub col_nobs (m:masked_matrix) = (col_missing_counts m).map: \n -> m.holes.rows-n
 pub row_any_missing m = (row_missing_counts m).map: \n -> n > 0
 pub col_any_missing m = (col_missing_counts m).map: \n -> n > 0
 
@@ -247,6 +284,73 @@ pub col_observed_mads m = summarize false median_deviation m
 pub row_observed_quantiles ps m = summarize true (percentiles ps) m
 pub col_observed_quantiles ps m = summarize false (percentiles ps) m
 
+// BiocMissing.implicit_count. In a dense column xs includes actual
+// zeros. In a stored column n also includes the unlisted observed zeros.
+my hits (x:float) n xs =
+    my omitted = if x == 0.0: n-(builtin::length xs) else: 0
+    omitted+equal_count x xs
+
+my any_hit x n xs = hits x n xs > 0
+my all_hit x n xs = hits x n xs == n
+
+pub row_observed_counts x m = summarize true (hits x) m
+pub col_observed_counts x m = summarize false (hits x) m
+pub row_observed_any x m = summarize true (any_hit x) m
+pub col_observed_any x m = summarize false (any_hit x) m
+pub row_observed_all x m = summarize true (all_hit x) m
+pub col_observed_all x m = summarize false (all_hit x) m
+pub row_observed_tabulates targets m = summarize true (tally targets) m
+pub col_observed_tabulates targets m = summarize false (tally targets) m
+pub row_observed_prods m = summarize true product m
+pub col_observed_prods m = summarize false product m
+pub row_observed_log_sum_exps m = summarize true log_total m
+pub col_observed_log_sum_exps m = summarize false log_total m
+pub row_observed_ranges m = summarize true limits m
+pub col_observed_ranges m = summarize false limits m
+pub row_observed_order_stats k m = summarize true (kth k) m
+pub col_observed_order_stats k m = summarize false (kth k) m
+
+// BiocMissing.enough_observations. Return the same column format as
+// std::stats::missing. An absent result never borrows the value of a
+// neighboring axis, and the statistic never sees an undersized sample.
+my estimate_column pairs =
+    my values = pairs.map: \(value,ok) -> value
+    my present = pairs.map: \(value,ok) -> ok
+    {values:values, present:present}
+
+my guarded (need:int) f n xs =
+    if n < need: (0.0,false)
+    else: (checked_value(f n xs),true)
+
+my estimates rows need f m =
+    estimate_column: summarize rows (guarded need f) m
+
+pub row_mean_estimates m = estimates true 1 average m
+pub col_mean_estimates m = estimates false 1 average m
+pub row_var_estimates m = estimates true 2 sample_variance m
+pub col_var_estimates m = estimates false 2 sample_variance m
+pub row_sd_estimates m = estimates true 2 sample_sd m
+pub col_sd_estimates m = estimates false 2 sample_sd m
+pub row_median_estimates m = estimates true 1 middle m
+pub col_median_estimates m = estimates false 1 middle m
+pub row_mad_estimates m = estimates true 1 median_deviation m
+pub col_mad_estimates m = estimates false 1 median_deviation m
+
+// A user function receives every observation in input order, including
+// implicit zeros. Built-in estimates above use the compressed reducer.
+my custom_estimates rows (need:int) (f:list float -> float) (m:masked_matrix) =
+    if need < 0: builtin::abort "bioc: negative minimum observation count"
+    my holes = if rows: sparse_transpose m.holes else: m.holes
+    my view = if rows: transpose_view m.view else: m.view
+    my pairs = (0..<holes.cols).map: \j ->
+        my n = holes.rows-(holes.col_ptr[j+1]-holes.col_ptr[j])
+        if n < need: (0.0,false)
+        else: (checked_value(f (column holes view j)),true)
+    estimate_column pairs
+
+pub row_estimates need f m = custom_estimates true need f m
+pub col_estimates need f m = custom_estimates false need f m
+
 // BiocMissing.paired. Filter entry indices before evaluating any
 // values. The weight lookup still uses the original axis position.
 my observed_entries (skip:list int) start stop index =
@@ -260,6 +364,54 @@ my observed_entries (skip:list int) start stop index =
         if $h < count and skip[$h] == pos: out
         else: out+[k]
     (start..<stop).fold [] keep
+
+// Preserve both coordinates of every observation. Missing entries never
+// participate in ranking and the caller retains the original mask.
+pub row_observed_ranks (m:masked_matrix) =
+    reader_mask m.holes (transpose_view: rank_columns: masked_transpose m)
+
+pub col_observed_ranks (m:masked_matrix) = reader_mask m.holes (rank_columns m)
+
+my rank_columns (m:masked_matrix) =
+    case m.stored:
+        just a -> stored_ranks m.holes a
+        nil -> reader_ranks m.holes m.view
+
+my reader_ranks (holes:compressed_matrix) view =
+    my ranked j =
+        my xs = rank: column holes view j
+        my $out:array float = [..(0..<holes.rows).map: \_ -> 0.0]
+        my start = holes.col_ptr[j]
+        my stop = holes.col_ptr[j+1]
+        my $h = start
+        for i in 0..<holes.rows:
+            if $h < stop and holes.row_index[$h] == i: &h += 1
+            else: &out[i] = xs[i-($h-start)]
+        $out
+    my columns:array (array float) = [..(0..<holes.cols).map ranked]
+    delayed holes.rows holes.cols: \i j -> columns[j][i]
+
+// The image of zero is usually nonzero. Keep one baseline per column
+// plus ranks at the original stored positions, so a small slice does not
+// require a dense array as long as the logical axis.
+my stored_ranks (holes:compressed_matrix) (a:compressed_matrix) =
+    my $zeros:array float = [..(0..<a.cols).map: \_ -> 0.0]
+    my $ranks:array float = [..(0..<a.nnzero).map: \_ -> 0.0]
+    for j in 0..<a.cols:
+        my lo = holes.col_ptr[j]
+        my hi = holes.col_ptr[j+1]
+        my skip = (lo..<hi).map: \k -> holes.row_index[k]
+        my ids = observed_entries skip a.col_ptr[j] a.col_ptr[j+1] (\k -> a.row_index[k])
+        my values = ids.map: \k -> a.values[k]
+        my (zero,at) = implicit_ranks (a.rows-(hi-lo)) values
+        &zeros[j] = zero
+        for i in 0..<builtin::length ids: &ranks[ids[i]] = at i
+    my zeros = $zeros
+    my ranks = $ranks
+    delayed a.rows a.cols: \i j ->
+        my end = a.col_ptr[j+1]
+        my k = lower_bound a.row_index a.col_ptr[j] end i
+        if k < end and a.row_index[k] == i: ranks[k] else: zeros[j]
 
 my weighted_columns prepare weights (m:masked_matrix) =
     my holes = m.holes
