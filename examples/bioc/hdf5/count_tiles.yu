@@ -1,0 +1,14 @@
+// A read-only CSR or CSC group. Keep each request within a 2 by 3 tile.
+use std::bioc::hdf5::*
+
+my path = case args::get():
+    [name] -> std::text::path::of_bytes: std::text::str::to_bytes name
+    _ -> builtin::abort "expected a file containing /matrix"
+my table = open_h5(path)
+my count (seen,total) i j (block:h5_block) =
+    my _ = block.h5_complete
+    block.values.fold (seen,total): \(n,s) x ->
+        if x == 0.0: (n,s) else: (n+1,s+x)
+my summary = table.fold_h5_tiles 2 3 (0,0.0) count
+table.close_h5
+say: (table.rows,table.cols,summary)

@@ -4,6 +4,7 @@
 import argparse
 import csv
 import io
+import json
 import subprocess
 import sys
 import tempfile
@@ -615,6 +616,63 @@ def sparse_exchange(cli, root, rscript, convert, native):
     )
 
 
+def direct_sparse(cli, root):
+    example = EXAMPLE.parents[1] / "hdf5/count_tiles.yu"
+    summary = run(cli, "run", example, "--", root / "sparse.h5")
+    if summary != b"(5, 7, (8, 19.0))\n":
+        raise AssertionError(("sparse tile count", summary))
+    # Same stored coordinates as the Matrix Market and R fixtures above.
+    # Change only the logical orientation; both cuts use zero-based indices.
+    path = root / "formats.h5"
+    expected = []
+    calls = []
+    with h5py.File(path, "r") as handle:
+        for key, group in handle.items():
+            text = io.StringIO()
+            to_mtx(group, text)
+            lines = text.getvalue().splitlines()
+            n, p, _ = map(int, lines[1].split())
+            matrix = np.zeros((n, p))
+            for line in lines[2:]:
+                i, j, value = line.split()
+                matrix[int(i) - 1, int(j) - 1] = float(value)
+            for r_order in (False, True):
+                x = matrix.T if r_order and key != "native_csc" else matrix
+                calls.append(f'inspect "/{key}" {str(r_order).lower()}')
+                expected.extend(([x.shape[0], x.shape[1]], x.ravel().tolist(),
+                                 x[1:-1, 2:].ravel().tolist(), [], []))
+    source = f"""use std::bioc::hdf5::*
+my path = std::text::path::of_bytes: std::text::str::to_bytes {json.dumps(str(path), ensure_ascii=False)}
+my inspect key orientation =
+    my h = open_h5(dataset=key,hdf5array=orientation,path)
+    my b = h.read_h5_rows 0 h.rows
+    my c = h.read_h5_block 1 (h.rows-1) 2 h.cols
+    h.close_h5
+    say [h.rows,h.cols]
+    say b.values
+    say c.values
+    say b.na
+    say b.nan
+"""
+    result = run(cli, "run", stdin=(source + "\n".join(calls) + "\n").encode())
+    actual = [json.loads(line) for line in result.splitlines()]
+    if actual != expected:
+        raise AssertionError("native HDF5 sparse rectangles or orientation differ")
+    # The duplicate is outside the cut and is preceded by an explicit
+    # zero. A table must not be exposed even for an unrelated slice.
+    with h5py.File(path, "r+") as handle:
+        g = handle.create_group("duplicate")
+        g["shape"] = [4, 3]
+        g["indptr"] = [0, 3, 3, 3]
+        g["indices"] = [2, 0, 2]
+        g["data"] = [0.0, 1.0, np.nan]
+    failed = run(cli, "run", stdin=(source + 'my h = open_h5(dataset="/duplicate",path)\n'
+                                   'say h.rows\n').encode(), error="duplicate sparse coordinate")
+    if failed:
+        raise AssertionError("duplicate was detected after exposing the table")
+    print(f"{len(calls) * 2} native sparse cuts matched and duplicate coordinates rejected at open")
+
+
 def sparse_edges(root):
     header = "%%MatrixMarket matrix coordinate real general\n"
     with h5py.File(root / "sparse-edges.h5", "w") as handle:
@@ -758,6 +816,8 @@ def main():
         if native:
             native_layouts(root, native)
         sparse_exchange(cli, root, args.rscript if args.r else None, convert, native)
+        if args.host:
+            direct_sparse(cli, root)
         multiline(cli, root, convert)
         nearest_sites(cli, root, convert)
         projection(cli, root, None, convert, args.host)
