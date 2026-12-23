@@ -289,7 +289,8 @@ python3 -B tools/bioc/check_methods.py "$out/release/yulang"
 `say: {value:m}` の形でレコードの一部として表示できる。
 大きな行列なら `e.experiment_size` や `m.block [0] [0]` のように範囲を決めて調べる。
 
-[検査記録](../../notes/verification/2026-12-23-bioc-pcatools.md)に、比較に使った R パッケージと
+[統合検査](../../notes/verification/2026-12-23-bioc-integrated.md)には、ビルド、数値照合、Playground と Lean の検査の実行方法と範囲をまとめた。
+[最初の検査記録](../../notes/verification/2026-12-23-bioc-pcatools.md)に、比較に使った R パッケージと
 数値の許容誤差、配列の計測条件、Lean で検査した性質を記した。
 [空リストと疎行列の検査](../../notes/verification/2026-12-23-fold-sparse-bioc.md)には追加の照合方法を記した。
 [疎行列の分解・積・近似法](../../notes/verification/2026-12-23-sparse-decompositions.md)には
