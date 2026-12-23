@@ -102,4 +102,61 @@ theorem duplicate (cells : List Cell) (i j : Cell) :
 theorem union (a b : List Cell) (i : Cell) :
     marked (a ++ b) i = (marked a i || marked b i) := by simp [marked]
 
+-- Deleting a position must delete its weight, without shifting the
+-- weights of later observations onto earlier ones.
+theorem paired (skip : I → Bool) (weight : I → A) (read : I → B) (is : List I) :
+    (observed skip weight is).zip (observed skip read is) =
+      observed skip (fun i => (weight i, read i)) is := by
+  induction is with
+  | nil => rfl
+  | cons i is ih => cases h : skip i <;> simp [observed, h, ih]
+
+-- Full-axis totals are prepared once. Subtract just the missing
+-- positions, including missing positions with no stored numerical entry.
+theorem remaining (is : List I) (skip : I → Bool) (w : I → Int) :
+    (is.map w).sum - ((is.filter skip).map w).sum = (observed skip w is).sum ∧
+    (is.map (fun i => w i * w i)).sum -
+      ((is.filter skip).map (fun i => w i * w i)).sum =
+      (observed skip (fun i => w i * w i) is).sum := by
+  rw [visible, visible]
+  exact ⟨BiocSummaries.missing_mass is w skip, BiocSummaries.missing_mass is _ skip⟩
+
+-- At a boundary of a compressed run, ignore absent measurements and
+-- the explicitly listed exceptions to the baseline, in the same order.
+def firstBaseline : List Nat → List Nat → List Nat → Option Nat
+  | [], _, _ => none
+  | i :: is, xs, hs =>
+    if xs.head? = some i then firstBaseline is xs.tail hs
+    else if hs.head? = some i then firstBaseline is xs hs.tail
+    else some i
+
+private theorem different_head (p : Nat → Bool) (is : List Nat) (i : Nat)
+    (fresh : i ∉ is) : is.find? p ≠ some i := by
+  exact fun h => fresh (List.mem_of_find?_eq_some h)
+
+theorem baseline (exception hole : Nat → Bool) (is : List Nat)
+    (unique : is.Nodup) (apart : ∀ i ∈ is, exception i = true → hole i = false) :
+    firstBaseline is (is.filter exception) (is.filter hole) =
+      is.find? (fun i => !(exception i || hole i)) := by
+  induction is with
+  | nil => rfl
+  | cons i is ih =>
+    obtain ⟨fresh, nodup⟩ := List.nodup_cons.mp unique
+    have rest := ih nodup (fun j h => apart j (List.mem_cons_of_mem i h))
+    have ne := different_head exception is i fresh
+    have nh := different_head hole is i fresh
+    cases ex : exception i with
+    | true =>
+      have h := apart i (by simp) ex
+      simp [ex, h, firstBaseline, rest]
+    | false =>
+      cases h : hole i <;> simp [ex, h, firstBaseline, ne, nh, rest]
+
+theorem last_baseline (exception hole : Nat → Bool) (is : List Nat)
+    (unique : is.Nodup) (apart : ∀ i ∈ is, exception i = true → hole i = false) :
+    firstBaseline is.reverse (is.filter exception).reverse (is.filter hole).reverse =
+      is.reverse.find? (fun i => !(exception i || hole i)) := by
+  rw [← List.filter_reverse, ← List.filter_reverse]
+  exact baseline _ _ _ ((List.reverse_perm is).symm.nodup unique) (fun i h => apart i (List.mem_reverse.mp h))
+
 end Yulang.BiocMissing

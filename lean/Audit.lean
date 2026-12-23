@@ -3303,6 +3303,10 @@ run_cmd do
 #print axioms Yulang.BiocMissing.transposed
 #print axioms Yulang.BiocMissing.duplicate
 #print axioms Yulang.BiocMissing.union
+#print axioms Yulang.BiocMissing.paired
+#print axioms Yulang.BiocMissing.remaining
+#print axioms Yulang.BiocMissing.baseline
+#print axioms Yulang.BiocMissing.last_baseline
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact
