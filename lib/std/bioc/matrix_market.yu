@@ -1,6 +1,7 @@
 // Matrix Market coordinate files have one-based indices. Keep the
 // protocol tokens here and hand zero-based triples to the CSC builder.
-use std::bioc::sparse::*
+use std::bioc::{*, check_index}
+use std::bioc::sparse::{*, lower_bound, selection_index}
 use std::bioc::exchange::{*, start_records, fold_spans, real_text, write_block}
 use std::stats::numeric::*
 use std::stats::table::{*, parse_number}
@@ -126,6 +127,42 @@ pub parse_matrix_market(text: str) =
 
 pub read_mtx(path: std::text::path::path) =
     build: fold_mtx path [] collect
+
+// Retain the first requested output slot for each source index. Repeats
+// are expanded only after duplicate coordinates have been summed.
+my representative axis key =
+    my k = lower_bound axis.keys 0 axis.size key
+    if k == axis.size or not (axis.keys[k] == key): -1
+    else: axis.slots[k]
+
+my select_entry rows cols state (e:sparse_entry) =
+    my j = representative cols e.col
+    if j < 0: state
+    else:
+        my i = representative rows e.row
+        if i < 0: state
+        else: collect state (sparse_entry {row:i,col:j,value:e.value})
+
+my repeats axis =
+    (1..<axis.size).fold false: \seen k -> seen or axis.keys[k] == axis.keys[k-1]
+
+my build_subset rows cols result =
+    for i in rows.keys: check_index i result.rows
+    for j in cols.keys: check_index j result.cols
+    my m = build {rows:rows.size,cols:cols.size,state:result.state}
+    if repeats rows or repeats cols:
+        sparse_subset (rows.requested.map (representative rows)) (cols.requested.map (representative cols)) m
+    else: m
+
+pub parse_matrix_market_subset rows cols (text:str) =
+    my r = selection_index rows
+    my c = selection_index cols
+    build_subset r c: fold_matrix_market text [] (select_entry r c)
+
+pub read_mtx_subset rows cols (path:std::text::path::path) =
+    my r = selection_index rows
+    my c = selection_index cols
+    build_subset r c: fold_mtx path [] (select_entry r c)
 
 // Keep the column cursor between blocks, including when a single column
 // straddles several blocks. Skip empty runs without forming coordinate triples.

@@ -502,3 +502,47 @@ print_mtx(block_size=128,m)"#;
         assert_eq!(output, expected);
     });
 }
+
+#[test]
+fn selected_market_input_uses_only_requested_axes_even_above_binary64_integer_precision() {
+    let source = r#"my n = 9007199254741111
+my m = read_mtx_subset [n-1,0,n-1] [n-2,0,n-2] p
+say m.realize"#;
+    with_file(format!("{MARKET}{source}"), |image| {
+        let text = concat!(
+            "%%MatrixMarket matrix coordinate real general\n",
+            "9007199254741111 9007199254741111 6\n",
+            "9007199254741111 9007199254741110 1e20\n",
+            "2 2 1e308\n1 1 42\n2 2 1e308\n",
+            "9007199254741111 9007199254741110 -5\n",
+            "9007199254741111 9007199254741110 -1e20\n",
+        );
+        assert_eq!(
+            run_files(image, &[text.as_bytes()]).unwrap(),
+            "[[-5.0, 0.0, -5.0], [0.0, 42.0, 0.0], [-5.0, 0.0, -5.0]]\n"
+        );
+    });
+}
+
+#[test]
+fn selection_validates_dimensions_counts_and_records_even_outside_the_requested_cells() {
+    with_file(
+        format!("{MARKET}say: (read_mtx_subset [1] [0] p).nnzero"),
+        |image| {
+            for (text, reason) in [
+                ("1 3 0", "index out of bounds"),
+                ("3 0 0", "index out of bounds"),
+                ("2 2 2\n2 1 0.5", "count mismatch"),
+                ("2 2 1\n1 2 NA", "invalid number"),
+                ("2 2 1\n1 3 1.0", "out of range"),
+            ] {
+                let input = format!("%%MatrixMarket matrix coordinate real general\n{text}\n");
+                let err = run_files(image, &[input.as_bytes()]).unwrap_err();
+                assert!(
+                    matches!(&err, RunError::Abort(msg) if msg.contains(reason)),
+                    "{err:?}"
+                );
+            }
+        },
+    );
+}

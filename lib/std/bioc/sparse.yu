@@ -219,6 +219,11 @@ pub sparse_transpose(m: compressed_matrix) =
             &next[i] = pos+1
     compressed_matrix {rows:m.cols,cols:n,col_ptr:$ptr,row_index:$rows,values:$values}
 
+our selection_index(ids: list int) =
+    my slots:array int = [..stable_order ids]
+    my keys:array int = [..slots.map: \i -> ids[i]]
+    {requested:ids,slots:slots,keys:keys,size:builtin::length ids}
+
 // Repeated positions in either selection get separate output indices.
 // Storage is proportional to the selection and the matching entries.
 pub sparse_subset(rows: list int, cols: list int, m: compressed_matrix) =
@@ -226,8 +231,9 @@ pub sparse_subset(rows: list int, cols: list int, m: compressed_matrix) =
     for j in cols: check_index j m.cols
     my n = builtin::length rows
     my p = builtin::length cols
-    my ix:array int = [..stable_order rows]
-    my keys:array int = [..ix.map: \t -> rows[t]]
+    my selection = selection_index rows
+    my ix = selection.slots
+    my keys = selection.keys
     my column entries j =
         my col = cols[j]
         my insert a k =
