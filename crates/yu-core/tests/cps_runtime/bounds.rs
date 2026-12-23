@@ -3,6 +3,24 @@
 use super::*;
 
 #[test]
+fn short_axes_keep_their_exact_length() {
+    let t = check(
+        r#"my axis n =
+    my ids = (0..<n).fold []: \s i -> s+[i]
+    for i in ids:
+        if i<0 or not (i<n): builtin::abort "bad index"
+    say ids
+axis 0
+axis 1
+axis 2
+axis 4"#,
+        "[]\n[0]\n[0, 1]\n[0, 1, 2, 3]\n",
+    );
+    assert_eq!(t.range_elements, 6);
+    assert_eq!(t.silent_steps, 6);
+}
+
+#[test]
 fn a_captured_translation_survives_two_bound_checks() {
     let t = check(
         r#"my validate i n =
