@@ -364,3 +364,23 @@ fn validate_the_entire_input_before_combining_duplicate_entries() {
         aborts(&format!("{SPARSE}{call}"), reason);
     }
 }
+
+#[test]
+fn construction_keeps_input_arrays_and_only_retains_the_used_output_prefix() {
+    let src = r#"my i:array int = [2,1,0,2,1,1,0]
+my j:array int = [2,0,1,2,0,1,1]
+my x:array float = [4.0,0.5,5.0,-4.0,-0.5,-8.0,1.0]
+my a = sparse_matrix 3 4 i j x
+(a.col_ptr,a.row_index,a.values)
+(i,j,x)
+my b = sparse_matrix 1 3 [0,0] [1,1] [2.0,-2.0]
+(b.col_ptr,b.row_index,b.values)"#;
+    assert_eq!(
+        roots(&format!("{SPARSE}{src}")),
+        [
+            "([0, 0, 2, 2, 2], [0, 1], [6.0, -8.0])",
+            "([2, 1, 0, 2, 1, 1, 0], [2, 0, 1, 2, 0, 1, 1], [4.0, 0.5, 5.0, -4.0, -0.5, -8.0, 1.0])",
+            "([0, 0, 0, 0], [], [])",
+        ]
+    );
+}
