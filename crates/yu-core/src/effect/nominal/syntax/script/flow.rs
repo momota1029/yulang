@@ -519,6 +519,12 @@ impl Driver<'_> {
             return Err(unsupported(site));
         };
         let source = self.expr(env, &one(&iterable, K::OperatorChain)?)?;
+        if let Data::Record(Some(owner), _) = &source
+            && self.methods.get(owner, "fold").is_some()
+            && let Some(facts) = &mut self.cps
+        {
+            facts.dynamic_traversal(site);
+        }
         // §3c.2. Control in the iterable belongs to the caller. A plain
         // for body is the single-pattern lambda passed to the library.
         if binder.is_none()

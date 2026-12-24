@@ -19,6 +19,33 @@ fn non_label_sigils_start_case_and_catch_subjects() {
 }
 
 #[test]
+fn a_method_driven_traversal_is_selected_before_the_first_output() {
+    let prefix = r#"struct bag 'a { xs:list 'a } with:
+    our p.fold z f = p.xs.fold z f
+my b = bag {xs:[1,2,3]}
+say "start"
+"#;
+    for (body, expected) in [
+        (r#"say: b.map: \i -> i * 2"#, "start\n[2, 4, 6]\n"),
+        (
+            "for i in b:\n    if i == 3: last\n    say i",
+            "start\n1\n2\n",
+        ),
+    ] {
+        let src = format!("{prefix}{body}");
+        let out = cli(&["run", "-e", &src]);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, expected.as_bytes());
+        #[cfg(feature = "cps-experiment")]
+        {
+            let out = cli(&["run", "--experimental-cps", "-e", &src]);
+            assert!(!out.status.success(), "{out:?}");
+            assert!(out.stdout.is_empty(), "{out:?}");
+        }
+    }
+}
+
+#[test]
 fn named_unit_arm_is_not_an_outer_value() {
     let src = include_str!("fixtures/labeled-unit-binding.yu");
     let out = cli(&["run", "--print-roots", "-e", src]);

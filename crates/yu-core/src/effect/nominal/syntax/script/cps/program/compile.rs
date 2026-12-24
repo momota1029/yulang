@@ -43,6 +43,11 @@ pub(super) fn script(
     facts: &Facts,
     catalog: Option<&Catalog>,
 ) -> Check<Program> {
+    // Decide before running any user code. Step supports built-in
+    // cursors and projections, never an arbitrary traversal body.
+    if let Some(site) = &facts.dynamic_traversal {
+        return Err(unsupported(site));
+    }
     let mut c = Compiler {
         lib,
         root,

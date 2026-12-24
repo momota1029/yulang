@@ -100,6 +100,8 @@ pub(in super::super) struct Facts {
     pub(super) numeric: FxHashMap<Node, Vec<super::super::rows::arithmetic::Demand>>,
     pub(super) float_cells: FxHashMap<Node, bool>,
     pub(super) assignments: FxHashMap<Node, Result<Option<Base>, ()>>,
+    // A body-backed Fold has no finite projection list for Step.
+    pub(super) dynamic_traversal: Option<Node>,
     pub(super) traversals: FxHashMap<String, std::rc::Rc<[String]>>,
     pub(super) layouts:
         std::collections::HashMap<String, std::sync::Arc<super::super::attached::Layout>>,
@@ -508,6 +510,12 @@ impl Capture {
                     _ => None,
                 },
             });
+    }
+
+    pub(in super::super) fn dynamic_traversal(&mut self, site: &Node) {
+        self.facts
+            .dynamic_traversal
+            .get_or_insert_with(|| site.clone());
     }
 
     pub(in super::super) fn custom_read(&mut self, site: &Node) {

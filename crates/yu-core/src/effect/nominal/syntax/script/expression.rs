@@ -1537,10 +1537,16 @@ impl Driver<'_> {
                 Some(Member::Field(_)) => Some(cps::Selection::Field),
                 Some(Member::Label(_)) => Some(cps::Selection::Label),
                 Some(Member::Arithmetic(op)) => Some(cps::Selection::Arithmetic(*op)),
-                Some(Member::Default(_)) => self
-                    .lib
-                    .fold_default(&key)
-                    .map(|key| cps::Selection::Default(key.to_owned())),
+                Some(Member::Default(_)) => {
+                    if let Data::Record(Some(owner), _) = &v
+                        && self.methods.get(owner, "fold").is_some()
+                    {
+                        facts.dynamic_traversal(t);
+                    }
+                    self.lib
+                        .fold_default(&key)
+                        .map(|key| cps::Selection::Default(key.to_owned()))
+                }
                 // A polymorphic site can visit a list and another Fold.
                 // Both lower to the same traversal on the register machine.
                 Some(Member::Function(f))
