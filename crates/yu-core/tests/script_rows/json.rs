@@ -145,3 +145,28 @@ case std::data::json::stringify (std::data::json::value::array xs):
             .is_err()
     );
 }
+
+#[test]
+fn selecting_constructors_does_not_turn_nested_tests_into_bindings() {
+    let src = r#"use std::data::json::*
+use value::*
+my classify source =
+    case parse source:
+        result::ok null -> 0
+        result::ok (array [_,..rest]) -> 1 + builtin::length rest
+        result::ok (array []) -> -1
+        _ -> -2
+say: classify "null"
+say: classify "true"
+say: classify "[]"
+say: classify "[1,2]"
+say: classify "[""#;
+    let expected = "0\n-2\n-1\n2\n-2\n";
+    assert_eq!(show(src), expected);
+    let qualified = src
+        .replace("ok null", "ok value::null")
+        .replace("array ", "value::array ");
+    assert_eq!(show(&qualified), expected);
+    let guarded = src.replace("ok null -> 0", "ok null if false -> 0");
+    assert_eq!(show(&guarded), "-2\n-2\n-1\n2\n-2\n");
+}

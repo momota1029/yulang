@@ -1056,14 +1056,25 @@ impl Driver<'_> {
     }
 }
 
-pub(super) fn nested_arms(arms: &Node) -> bool {
+pub(super) fn nested_arms(driver: &Driver<'_>, arms: &Node) -> bool {
     arms.children()
         .filter(|n| n.kind() == K::CaseArm)
         .filter_map(|n| n.first_child())
         .any(|pat| {
             pat.children().any(|p| {
                 matches!(p.kind(), K::PatternMlApplicationTail | K::PatternCallTail)
-                    && p.descendants().any(|n| n.kind() == K::PatternPathTail)
+                    // Skip the argument tail of the outer constructor.
+                    // A selected import can remove the inner path, but
+                    // it cannot turn a constructor test into a binding.
+                    && p.descendants().skip(1).any(|n| match n.kind() {
+                        K::PatternPathTail | K::PatternMlApplicationTail | K::PatternCallTail
+                        | K::ListPattern => true,
+                        K::IdentifierPattern => {
+                            let types = driver.types_at(&n);
+                            matches!(types.resolve(&n, None), Ok(Some(k)) if !types.unary(k))
+                        }
+                        _ => false,
+                    })
             })
         })
 }
