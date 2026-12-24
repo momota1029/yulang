@@ -34,6 +34,41 @@ $ab$ and $a\,b$.
 """
 
 
+def check_punctuation(folder):
+    # Measure actual advances, independent of the font's glyph side bearings.
+    source = folder / "punctuation.yu"
+    source.write_text(r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::ams::math::*
+
+article(size=12, manuscript::get())
+
+...
+
+$f$ $:$ $mid$ $X$
+
+$f:X$ and $f : X$ and $f mid X$.
+
+$U_(1:k)$ and $U_(1=k)$ and $p:=1$.
+""", encoding="utf-8")
+    target = folder / "punctuation.html"
+    subprocess.run(["math_pdf", "--html", source, target], cwd=folder, check=True)
+    page = target.read_text(encoding="utf-8")
+    runs = re.findall(r"<svg [^>]*viewBox='0 -?\d+ (\d+) [^>]*>(.*?)</svg>", page, re.S)
+    assert len(runs) == 10
+    f, colon, mid, x = [int(width) for width, _ in runs[:4]]
+
+    def positions(i):
+        return [int(pos) for pos in re.findall(r"translate\((-?\d+) ", runs[i][1])]
+
+    for i, width, before, after in [(4, colon, 111, 333), (5, colon, 111, 333), (6, mid, 278, 278)]:
+        assert positions(i) == [0, f + before, f + before + width + after]
+        assert int(runs[i][0]) == positions(i)[2] + x
+    assert positions(7)[:3] == positions(8)[:3]  # neither script has a leading skip
+    assert "<mo>∣</mo>" in page and "<mo>≔</mo>" in page
+
+
 def check(folder):
     canvas = Path(shutil.which("yumark_canvas"))
     request = {"source": TEX, "path": "input.tex", "draft_path": "main.yu"}
@@ -96,4 +131,5 @@ def check(folder):
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         check(Path(tmp))
+        check_punctuation(Path(tmp))
     print("Alphabet, accents, spacing, preview PDF, SVG fallback and TeX OK")

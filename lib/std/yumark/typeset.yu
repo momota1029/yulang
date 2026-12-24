@@ -668,6 +668,7 @@ my atom_class(s: str) = case s:
     "⌉" -> "close"
     "," -> "punct"
     ";" -> "punct"
+    ":" -> "colon"
     "+" -> "bin"
     "−" -> "bin"
     "×" -> "bin"
@@ -691,6 +692,7 @@ my atom_class(s: str) = case s:
     "≤" -> "rel"
     "≥" -> "rel"
     "∈" -> "rel"
+    "∣" -> "rel"
     "→" -> "rel"
     "↦" -> "rel"
     "⇒" -> "rel"
@@ -716,17 +718,21 @@ my integral_count(s: str) = case s:
 my tex_atom(s: str) =
     if s.len == 1:
         my (bin,_,_) = builtin::str_partition "∗⊠⊞⊟⊡∓÷∘∪∩∧∨⊗⊕⊖⊘⊙⊎⊓⊔⋆⋄⋉⋊∖≀•◁▷⊲⊳" s
-        my (rel,_,_) = builtin::str_partition "≇≁≄≉≮≯⋠⋡⊀⊁∦∤⊴⊵⇝⇜⇓⇑⇕↕↛≒≐⊄⊅∉≢≶≷∋⊂⊃⊆⊇⊊⊋⊈⊉⊑⊒⊣⊢⊥∥∣≈∼≡≃≅≍∝≺≻≼≽⪯⪰≪≫⩽⩾≲≳≰≱←↔⇔⇐⟶⟵⟷⟺↪↩↠↞⇀⇁↼↽⇌⇆⇄⇇⇉⇍⇏⇎↗↘↖↙" s
+        my (rel,_,_) = builtin::str_partition "≇≁≄≉≮≯⋠⋡⊀⊁∦∤⊴⊵⇝⇜⇓⇑⇕↕↛≒≐⊄⊅∉≢≶≷∋⊂⊃⊆⊇⊊⊋⊈⊉⊑⊒⊣⊢⊥∥≈∼≡≃≅≍∝≺≻≼≽⪯⪰≪≫⩽⩾≲≳≰≱←↔⇔⇐⟶⟵⟷⟺↪↩↠↞⇀⇁↼↽⇌⇆⇄⇇⇉⇍⇏⇎↗↘↖↙" s
         my (large,_,_) = builtin::str_partition "⋂⋃∐⨁⨂⨀⋁⋀⨄⨆" s
         if bin: "bin" else if rel: "rel" else if large: "limits" else if integral_count s > 0: "op" else: atom_class s
     else: atom_class s
 my normalize_atom prev atom =
-    if atom == "bin" and (prev == "" or prev == "open" or prev == "rel" or prev == "bin" or prev == "op" or prev == "punct"): "ord"
+    if atom == "bin" and (prev == "" or prev == "open" or prev == "rel" or prev == "bin" or prev == "op" or prev == "punct" or prev == "colon"): "ord"
     else: atom
 // Thin, medium and thick spaces are 3, 4 and 5 eighteenths of an em.
 my atom_gap(level: int, left, right) =
     if left == "" or left == "open" or right == "close" or right == "punct": 0
     else if level > 1: 0
+    // As in \colon, a mapping gets 2mu before and 6mu after the colon.
+    // Keep ranges in scripts compact. Definitions use the separate ≔ atom.
+    else if right == "colon": 111
+    else if left == "colon": 333
     else if left == "rel" or right == "rel": 278
     else if left == "bin" or right == "bin": 222
     else if left == "punct" or right == "op" or (left == "op" and not (right == "open")): 167

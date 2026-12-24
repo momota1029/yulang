@@ -19,6 +19,23 @@ fn all_measured_symbols_have_a_tex_spelling() {
 }
 
 #[test]
+fn a_mapping_colon_is_distinct_from_a_set_condition_or_an_index_range() {
+    let map = "<mi>f</mi><mo>:</mo><mi>X</mi><mo>→</mo><mi>Y</mi>";
+    assert_eq!(formula(map).unwrap(), r"f \colon X \to Y");
+    let range = "<mrow><mn>1</mn><mo>:</mo><mi>k</mi></mrow>";
+    let sub = format!("<msub><mi>U</mi>{range}</msub>");
+    assert_eq!(formula(&sub).unwrap(), "U_{1 : k}");
+    assert_eq!(
+        formula("<mi>x</mi><mo>∣</mo><mi>y</mi>").unwrap(),
+        r"x \mid y"
+    );
+    assert_eq!(
+        formula("<mi>p</mi><mo>≔</mo><mn>1</mn>").unwrap(),
+        r"p \coloneqq 1"
+    );
+}
+
+#[test]
 fn fixed_spaces_and_mapsto_use_delimited_tex_commands() {
     let row =
         "<mrow><mi>x</mi><mspace width='1em'/><mo>↦</mo><mspace width='2em'/><mi>y</mi></mrow>";

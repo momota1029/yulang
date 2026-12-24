@@ -4,6 +4,24 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
     if text.is_empty() {
         return Err("empty MathML token".into());
     }
+    if n.has_tag_name("mo") && text == ":" {
+        // \colon has explicit skips even in a subscript. Leave index
+        // ranges like U_{1:k} to TeX's compact script spacing.
+        for child in n.ancestors() {
+            if let Some(level) = child.attribute("scriptlevel") {
+                return Ok(if level == "0" { r"\colon" } else { ":" }.into());
+            }
+            if child.parent_element().is_some_and(|p| {
+                matches!(
+                    p.tag_name().name(),
+                    "msub" | "msup" | "msubsup" | "munder" | "mover" | "munderover" | "mroot"
+                ) && child.prev_sibling_element().is_some()
+            }) {
+                return Ok(":".into());
+            }
+        }
+        return Ok(r"\colon".into());
+    }
     if n.attribute("form") == Some("prefix") {
         if text == "∫" && n.attribute("movablelimits") == Some("true") {
             return Ok(r"\intop".into());
