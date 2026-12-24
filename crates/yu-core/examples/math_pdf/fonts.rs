@@ -1,5 +1,5 @@
 //! Native and browser previews share three required fonts and an optional Roman family.
-use std::{env, path::PathBuf, process::Command};
+use std::{collections::HashMap, env, path::PathBuf, process::Command, sync::LazyLock};
 
 pub const SCRIPT: &str = "STIXTwoMath-Regular.otf";
 
@@ -43,19 +43,47 @@ pub fn locate(name: &str) -> Result<PathBuf, String> {
             return Ok(path);
         }
     }
-    let out = Command::new("kpsewhich").arg(name).output();
-    if let Ok(output) = out
-        && output.status.success()
-        && let Ok(file) = String::from_utf8(output.stdout)
-    {
-        let path = PathBuf::from(file.trim_end());
-        if path.is_file() {
-            return Ok(path);
-        }
+    static KNOWN: LazyLock<HashMap<String, PathBuf>> = LazyLock::new(|| kpsewhich(&known()));
+    let found = if known().contains(&name) {
+        KNOWN.get(name).cloned()
+    } else {
+        kpsewhich(&[name]).remove(name)
+    };
+    if let Some(path) = found.filter(|path| path.is_file()) {
+        return Ok(path);
     }
     Err(format!(
         "cannot locate {name} (set YUMARK_FONTS, put fonts in <prefix>/share/yulang/fonts or install kpsewhich and the font)"
     ))
+}
+
+// Every face a renderer may request, so that one process answers for all.
+fn known() -> Vec<&'static str> {
+    use super::texts::{JAPANESE, OPTIONAL, ROMAN};
+    let mut names = vec![MATH];
+    names.extend(BODY);
+    let families = [&ROMAN[..], &JAPANESE[..]].into_iter().chain(OPTIONAL);
+    names.extend(families.flatten().map(|(name, _)| *name));
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+// Each start reads the whole TeX file database. A missing name leaves an empty
+// line and a failing exit status, while the paths of the others are printed.
+fn kpsewhich(names: &[&str]) -> HashMap<String, PathBuf> {
+    let Ok(output) = Command::new("kpsewhich").args(names).output() else {
+        return HashMap::new();
+    };
+    by_name(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn by_name(paths: &str) -> HashMap<String, PathBuf> {
+    paths
+        .lines()
+        .map(|line| PathBuf::from(line.trim_end()))
+        .filter_map(|path| Some((path.file_name()?.to_str()?.to_owned(), path)))
+        .collect()
 }
 
 // Never return a partial family. An explicitly selected editor directory
@@ -106,3 +134,26 @@ pub fn japanese(directory: Option<&std::path::Path>) -> Option<Vec<Vec<u8>>> {
 
 #[allow(unused_imports)]
 pub use super::measure::SYMBOLS;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_query_covers_every_family_and_skips_missing_faces() {
+        let names = known();
+        for name in [MATH, BODY[0], BODY[1], SCRIPT, "lmroman7-regular.otf"] {
+            assert!(names.contains(&name), "{name}");
+        }
+        assert!(names.windows(2).all(|pair| pair[0] < pair[1]));
+        // kpsewhich prints an empty line in place of a missing face.
+        let found = by_name("/tex/a b/lmroman10-bold.otf\n\n/tex/latinmodern-math.otf\r\n");
+        assert_eq!(found.len(), 2);
+        assert_eq!(
+            found["lmroman10-bold.otf"],
+            PathBuf::from("/tex/a b/lmroman10-bold.otf")
+        );
+        assert_eq!(found[MATH], PathBuf::from("/tex/latinmodern-math.otf"));
+        assert!(!found.contains_key(BODY[0]));
+    }
+}
