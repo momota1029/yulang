@@ -82,7 +82,7 @@ impl Driver<'_> {
             }
             Data::Inferred(e, _) | Data::Scalar(_, e) => {
                 let slot = self.push(e.clone(), Event::Private);
-                *value = value.scalar_tag().prepare(fixed).data(slot);
+                *value = value.scalar_tag().reentrant().prepare(fixed).data(slot);
                 true
             }
             Data::Callback(_) | Data::Function(_) | Data::Partial(_) => true,
@@ -146,7 +146,9 @@ pub(super) fn collect(
         (
             Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i), _),
             Data::Inferred(..) | Data::Scalar(..),
-        ) => initial.scalar_tag().accepts(actual.scalar_tag()) && collect_scalar(*i, actual, moves),
+        ) => initial
+            .reentry(actual)
+            .is_some_and(|value| collect_scalar(*i, &value, moves)),
         (Data::Inferred(Expr::Read(i), None), Data::Pending(_)) => {
             collect_scalar(*i, actual, moves)
         }

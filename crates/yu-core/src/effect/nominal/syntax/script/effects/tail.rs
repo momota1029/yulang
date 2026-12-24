@@ -323,6 +323,7 @@ impl Driver<'_> {
                     let data = self.push(e.clone(), Event::Private);
                     *value = value
                         .scalar_tag()
+                        .reentrant()
                         .prepare(member || keys.contains(&name))
                         .data(data);
                     params.push((name, slot));
@@ -925,7 +926,7 @@ impl Loop {
                     (
                         Some(dst @ (Data::Scalar(..) | Data::Inferred(..))),
                         Data::Scalar(..) | Data::Inferred(..),
-                    ) if dst.scalar_tag().accepts(arg.scalar_tag()) => arg.clone(),
+                    ) if let Some(value) = dst.reentry(arg) => value,
                     (
                         Some(Data::Inferred(_, None) | Data::Sequence(_) | Data::Pending(_)),
                         Data::Scalar(..)

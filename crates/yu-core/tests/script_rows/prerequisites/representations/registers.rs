@@ -166,3 +166,77 @@ fn a_case_or_list_projection_still_uses_its_own_demand() {
         evaluate(&format!("{f}\nour read ()=({expr}).f"), "[ask] ", "42");
     }
 }
+
+fn total(helper: &str, step: &str, xs: &str, start: &str) -> String {
+    format!(
+        "{helper}
+my rep(n, xs, acc) = if n == 0: acc else: rep(n-1, xs, {step})
+rep(3, {xs}, {start})"
+    )
+}
+
+#[test]
+fn a_back_edge_accepts_payloads_whose_tag_was_lost_in_a_projection() {
+    let tuple = "my p (x,y) = y";
+    let list = "my p xs = case xs:
+    [] -> 1
+    [y, ..ys] -> y * p ys";
+    let record = "my p r = r.a";
+    for (helper, wrap) in [(tuple, "(1,{})"), (list, "[1,{}]"), (record, "{a:{},b:1}")] {
+        for (value, start, expected) in [
+            // No wider key exists, so the entry supplies the only one.
+            ("2", "0", "6"),
+            // The entry is already converted, the back edge is not.
+            ("2", "0.5", "6.5"),
+            ("2.5", "0.0", "7.5"),
+            ("2", "1/3", "19/3"),
+            // The key is wider than the literal at the entry.
+            ("2.5", "0", "7.5"),
+        ] {
+            let xs = wrap.replace("{}", value);
+            for step in ["acc + p xs", "p xs + acc"] {
+                let src = total(helper, step, &xs, start);
+                assert_eq!(
+                    compile(&src).run(&mut Vec::new(), 64).unwrap(),
+                    [expected],
+                    "{src}"
+                );
+            }
+        }
+    }
+    // Another member of the recursive group can own the frame.
+    let src = "my p (x,y) = y
+my f(n, xs, acc) = if n == 0: acc else: g(n-1, xs, acc + p xs)
+my g(n, xs, acc) = if n == 0: acc else: f(n-1, xs, acc + p xs)
+f(3, (1,2), 0)";
+    assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["6"]);
+}
+
+#[test]
+fn a_reused_frame_neither_converts_a_payload_nor_hides_a_mismatch() {
+    // A float key is enough to dispatch. Showing the payload is not a use.
+    for (n, expected) in [(0, "0.5"), (1, "2")] {
+        let src = format!(
+            "my last(n, y, acc) = if n == 0: acc
+else if acc < 0.0: acc
+else: last(n-1, y, y)
+last({n}, 2, 0.5)"
+        );
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 64).unwrap(),
+            [expected],
+            "{src}"
+        );
+    }
+    for (value, start) in [("\"a\"", "0"), ("true", "0"), ("\"a\"", "0.5")] {
+        assert_eq!(
+            reject(total(
+                "my p (x,y) = y",
+                "acc + p xs",
+                &format!("(1,{value})"),
+                start
+            )),
+            Cause::InconsistentTypes,
+        );
+    }
+}

@@ -83,6 +83,51 @@ def accepts (dst src : Tag) : Bool :=
   | .upper (some a) => decide (src.key = some a)
   | .upper none => true
 
+/-- The first payload of a recursive frame can already be converted while
+a later one is not. Keep its key, but do not promise that layout. The
+kinds with nothing below them have one layout, so they stay exact. -/
+def reentrant : Tag → Tag
+  | .exact .rat => .upper (some .rat)
+  | .exact .float => .upper (some .float)
+  | t => t
+
+theorem reentrant_key (t : Tag) : t.reentrant.key = t.key := by
+  cases t with
+  | exact b => cases b <;> rfl
+  | upper _ => rfl
+
+theorem reentrant_holds {α} {v : Item α} {t : Tag} (h : t.Holds v) :
+    t.reentrant.Holds v := by
+  cases t with
+  | exact b =>
+    have kind : v.kind = b := h
+    cases b <;> first | exact h | (change v.kind.below _; rw [kind]; exact Base.refl _)
+  | upper _ => exact h
+
+/-- The key which an entry supplies to an untagged payload. -/
+def completes (dst src : Tag) : Option Base :=
+  match src with
+  | .upper none =>
+    match dst.key with
+    | some .int => some .int
+    | some .str => some .str
+    | some .bool => some .bool
+    | _ => none
+  | _ => none
+
+/-- Once the ascription has bounded the payload by the supplied key, the
+stored value is exact and needs no conversion. That bound is a premise
+here. The checked image, not this table, establishes it. -/
+theorem completed {α} {dst src : Tag} {v : Item α} {b : Base}
+    (chosen : dst.completes src = some b) (bounded : v.kind.below b) :
+    dst.key = some b ∧ (Tag.exact b).Holds v := by
+  unfold completes at chosen
+  split at chosen
+  · split at chosen <;> cases chosen <;> rename_i key <;>
+      refine ⟨key, ?_⟩ <;> revert bounded <;>
+      cases h : v.kind <;> simp_all [Holds, Base.below]
+  · cases chosen
+
 def Preserves (dst src : Tag) :=
   (∀ b, dst = exact b → src = exact b) ∧
   (∀ b, dst.key = some b → src.key = some b)
@@ -203,14 +248,14 @@ theorem complete (t : Tag) : t ∈ tags := by
 abbrev Row := Tag × List Tag × List Tag × List Bool
 
 def entry (t : Tag) : Row :=
-  (t, keys.map t.recover, [t.prepare false,t.prepare true], tags.map t.accepts)
+  (t, keys.map t.recover, [t.prepare false,t.prepare true,t.reentrant], tags.map t.accepts)
 
 def check (observed : List Row) := decide (observed = tags.map entry)
 
 theorem entry_iff {observed : List Row} (h : check observed) {t : Tag}
     {chosen prepared : List Tag} {moves : List Bool} :
     (t,chosen,prepared,moves) ∈ observed ↔
-      chosen = keys.map t.recover ∧ prepared = [t.prepare false,t.prepare true] ∧
+      chosen = keys.map t.recover ∧ prepared = [t.prepare false,t.prepare true,t.reentrant] ∧
       moves = tags.map t.accepts := by
   have eq : observed = tags.map entry := of_decide_eq_true h
   rw [eq,List.mem_map]

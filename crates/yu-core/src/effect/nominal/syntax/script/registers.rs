@@ -43,6 +43,27 @@ impl ScalarTag {
         if fixed { self } else { Self::Upper(None) }
     }
 
+    // DispatchRegisters.Tag.reentrant. A back edge can bring a payload of
+    // this key which has not been converted yet. The entry value alone
+    // cannot promise that every later one is already rat or float.
+    pub(super) fn reentrant(self) -> Self {
+        match self {
+            Self::Exact(b @ (Base::Rat | Base::Float)) => Self::Upper(Some(b)),
+            tag => tag,
+        }
+    }
+
+    // DispatchRegisters.Tag.completed. A projection or arithmetic can
+    // lose the tag of a payload. If the solved table forces no wider key
+    // either, only the key fixed at the entry is left. int, str and bool
+    // have no narrower payload, so the caller can check that kind without
+    // converting anything.
+    pub(super) fn completes(self, incoming: Self) -> Option<Base> {
+        self.bound()
+            .filter(|b| matches!(b, Base::Int | Base::Str | Base::Bool))
+            .filter(|_| matches!(incoming, Self::Upper(None)))
+    }
+
     // DispatchRegisters.Tag.accepts_iff. Keep exact storage distinct
     // from a key whose payload still needs conversion at the use.
     pub(super) fn accepts(self, incoming: Self) -> bool {

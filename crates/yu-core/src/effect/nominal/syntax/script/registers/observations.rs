@@ -38,11 +38,12 @@ fn check_dispatch_traces_registers() {
                 _ => (),
             }
             rows.push(format!(
-                "({}, [{}], [{}, {}], {jumps:?})",
+                "({}, [{}], [{}, {}, {}], {jumps:?})",
                 tag(t),
                 chosen.join(","),
                 tag(t.prepare(false)),
                 tag(fixed),
+                tag(t.reentrant()),
             ));
         }
         out.push_str(&format!(

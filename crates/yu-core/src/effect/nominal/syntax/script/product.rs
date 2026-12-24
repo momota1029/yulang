@@ -390,6 +390,23 @@ impl Data {
         }
     }
 
+    // The value to store when a recursive edge reaches this frame slot.
+    // An ascription constrains the payload in the checked image. It is
+    // not an assumption about the source type.
+    pub(super) fn reentry(&self, arg: &Data) -> Option<Data> {
+        let (slot, tag) = (self.scalar_tag(), arg.scalar_tag());
+        if slot.accepts(tag) {
+            return Some(arg.clone());
+        }
+        match (slot.completes(tag), arg) {
+            (Some(b), Self::Inferred(e, None)) => Some(Self::Scalar(
+                b,
+                Expr::Ascribe(Union::atom(b), Box::new(e.clone())),
+            )),
+            _ => None,
+        }
+    }
+
     pub(super) fn upper_tag(&self) -> Option<Base> {
         match self {
             Self::Scalar(b, _) => Some(*b),

@@ -541,6 +541,9 @@ run_cmd do
 
 -- Dictionaries and upper propagation
 #print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.accepts_iff
+#print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.reentrant_key
+#print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.reentrant_holds
+#print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.completed
 #print axioms Yulang.UnifiedInference.DispatchRegisters.missing_iff
 #print axioms Yulang.UnifiedInference.DispatchRegisters.faithful
 #print axioms Yulang.UnifiedInference.DispatchRegisters.transfer
