@@ -264,6 +264,7 @@ fn unbind(env: &mut HashMap<String, Id>, pattern: &Node) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Target {
     Value,
+    Tree,
     Cell,
     Reply,
 }
@@ -502,21 +503,39 @@ fn scalar_row(bound: Bound) -> Option<RowShape> {
 // Named functions and structured joins have the same solved type view.
 // Only a fully known type can supply a layout without an actual value.
 fn projected_row(d: &Driver<'_>, ty: &Ty, depth: usize, left: &mut usize) -> Option<RowShape> {
+    projected_value(d, ty, depth, left, false)
+}
+
+fn projected_value(
+    d: &Driver<'_>,
+    ty: &Ty,
+    depth: usize,
+    left: &mut usize,
+    allow_leaf: bool,
+) -> Option<RowShape> {
     if depth > 128 || *left == 0 {
         return None;
     }
     *left -= 1;
     Some(match ty {
-        Ty::List(_, item, _, _) => {
-            RowShape::List(Rc::new(projected_row(d, item, depth + 1, left)?))
-        }
-        Ty::Enum(head, item) if head.is_option(d) => {
-            RowShape::Opt(Rc::new(projected_row(d, item, depth + 1, left)?))
-        }
+        Ty::List(_, item, _, _) => RowShape::List(Rc::new(projected_value(
+            d,
+            item,
+            depth + 1,
+            left,
+            allow_leaf,
+        )?)),
+        Ty::Enum(head, item) if head.is_option(d) => RowShape::Opt(Rc::new(projected_value(
+            d,
+            item,
+            depth + 1,
+            left,
+            allow_leaf,
+        )?)),
         Ty::Product(fields, layout) if product::tuple(fields) && !layout.open => {
             let rows = fields
                 .values()
-                .map(|ty| projected_row(d, ty, depth + 1, left))
+                .map(|ty| projected_value(d, ty, depth + 1, left, allow_leaf))
                 .collect::<Option<_>>()?;
             RowShape::Tuple(rows)
         }
@@ -532,11 +551,15 @@ fn projected_row(d: &Driver<'_>, ty: &Ty, depth: usize, left: &mut usize) -> Opt
                     let product::Field::Name(name) = key else {
                         return None;
                     };
-                    Some((name.clone(), projected_row(d, ty, depth + 1, left)?))
+                    Some((
+                        name.clone(),
+                        projected_value(d, ty, depth + 1, left, allow_leaf)?,
+                    ))
                 })
                 .collect::<Option<_>>()?;
             RowShape::Record(None, rows)
         }
+        Ty::Output(_, b) if allow_leaf && *b == Bound::NEVER => RowShape::Leaf,
         Ty::Output(vars, b) if vars.is_empty() => scalar_row(*b)?,
         _ => return None,
     })
@@ -587,7 +610,8 @@ impl Layout<'_, '_> {
             if !product::tuple(fields) {
                 if fields.is_empty()
                     || !(g.closed_product(id)
-                        || self.target == Target::Cell && g.fixed_record_sources(id))
+                        || matches!(self.target, Target::Cell | Target::Tree)
+                            && g.fixed_record_sources(id))
                 {
                     return None;
                 }
@@ -632,7 +656,7 @@ impl Layout<'_, '_> {
         let mut source = None;
         let mut structured = false;
         let lower = g.receiver_evidence(g.value_root(id), |from| {
-            if self.target == Target::Reply && !g.product_bounds.is_empty() {
+            if matches!(self.target, Target::Reply | Target::Tree) && !g.product_bounds.is_empty() {
                 structured |= g.product_bounds.contains_key(&from);
             }
             if source.is_none() {
@@ -644,7 +668,11 @@ impl Layout<'_, '_> {
         // first concrete arm or a sibling's unconstrained input.
         if structured {
             let types = g.selection_types(&[id])?;
-            return projected_row(self.d, types.first()?, depth, &mut self.budget).map(Fixed);
+            let ty = types.first()?;
+            if self.target == Target::Tree {
+                return projected_value(self.d, ty, depth, &mut self.budget, true).map(Fixed);
+            }
+            return projected_row(self.d, ty, depth, &mut self.budget).map(Fixed);
         }
         let upper = g.ports[id].upper;
         if self.target == Target::Reply && (lower != Bound::NEVER || upper.is_some()) {
@@ -659,5 +687,67 @@ impl Layout<'_, '_> {
         } else {
             Open
         })
+    }
+}
+
+impl Graph {
+    pub(in super::super) fn applied_tree(
+        &self,
+        d: &Driver<'_>,
+        owner: usize,
+        out: Id,
+        site: &Node,
+        path: Option<(&str, &[usize])>,
+    ) -> Option<TreePort<'static>> {
+        let (head, child) = self.variants.get(&out)?;
+        let mut layout = Layout {
+            d,
+            site,
+            inputs: PortMap::default(),
+            budget: TREE_LIMIT,
+            lists: false,
+            target: Target::Tree,
+        };
+        let mut shape = |i| {
+            // Unknown leaves are solved by the first real value. No
+            // callback or runtime comparison is run during this query.
+            Some(
+                layout
+                    .plan(self, i, 0)?
+                    .resolve(None, &|_| None, &|_| None, &mut false),
+            )
+        };
+        let args = match head.owner {
+            Nominal::Projected(id) | Nominal::Struct { id, unary: false } => {
+                let (name, slots) = path?;
+                let record = d.attached.layouts.get(name)?;
+                if record.id != id {
+                    return None;
+                }
+                let xs = self.products.get(child)?;
+                slots
+                    .iter()
+                    .map(|&i| {
+                        let v = *xs.get(&Field::Index(i))?;
+                        shape(if record.stores_input(i) {
+                            self.ports[v].arrow?.output
+                        } else if record.invariant_parameter(i) {
+                            *self.lists.get(&v)?
+                        } else {
+                            v
+                        })
+                    })
+                    .collect::<Option<_>>()?
+            }
+            Nominal::Enum(i) if i == owner => vec![shape(*child)?],
+            Nominal::MultiEnum(i) if i == owner => {
+                let xs = self.products.get(child)?;
+                (0..xs.len())
+                    .map(|i| shape(*xs.get(&Field::Index(i))?))
+                    .collect::<Option<_>>()?
+            }
+            _ => return None,
+        };
+        Some(TreePort::Applied(TreeFamily::Enum(owner), args))
     }
 }

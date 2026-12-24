@@ -107,6 +107,11 @@ impl Driver<'_> {
     }
 }
 
+pub(super) struct Parameters<'a> {
+    pub(super) inputs: Vec<(&'a Argument, Option<usize>)>,
+    pub(super) choices: Vec<(usize, Rc<Argument>)>,
+}
+
 impl Payload {
     pub(super) fn visit<'a>(
         &self,
@@ -148,7 +153,7 @@ impl Payload {
         tag: usize,
         root: usize,
         optional: Option<&Optional>,
-        parameters: &mut [(&Argument, Option<usize>)],
+        parameters: &mut Parameters<'_>,
     ) -> Option<Data> {
         let label = match owner {
             TreeFamily::Enum(owner) => Some(Tag::Enum(Key { owner, tag })),
@@ -195,27 +200,16 @@ impl Field {
         owner: TreeFamily,
         root: usize,
         optional: Option<&Optional>,
-        parameters: &mut [(&Argument, Option<usize>)],
+        parameters: &mut Parameters<'_>,
     ) -> Data {
         match self {
             Self::Parameter(i) => {
                 // A shared layout, separate cells. Slots of different
                 // instantiations belong to different tables.
-                let (shape, start) = &mut parameters[i];
+                let (shape, start) = &mut parameters.inputs[i];
                 let mut source = *start;
                 start.get_or_insert(d.cells.len());
-                shape.template(&mut || {
-                    let slot = match source {
-                        Some(first) => {
-                            let slot = d.pending_transfer(first, lists::center(&[]));
-                            d.weak.ties.push((first, slot));
-                            source = Some(first + 1);
-                            slot
-                        }
-                        None => d.pending(lists::center(&[])),
-                    };
-                    Data::Pending(slot)
-                })
+                shape.tree_template(d, &mut source, &mut parameters.choices)
             }
             Self::Scalar(base) => {
                 let slot = d.transfer_cell(Expr::Literal(Driver::filler(base)));
@@ -262,17 +256,31 @@ impl Pack<'_> {
         let push = |field, x: &Data| -> Check<()> {
             match field {
                 Field::Scalar(base) => sources.push(d.slot(x.clone().require(base, site)?)),
-                Field::Parameter(i) => self.tree.arguments[i].visit(x, site, &mut |x| {
-                    let from = match x {
-                        Data::Pending(i) | Data::Sequence(i) => *i,
-                        _ => d.slot(x.clone().scalar(site)?.1),
-                    };
-                    let to = first + sources.len();
-                    d.same_layout(to, from, site)?;
-                    d.weak.ties.push((to, from));
-                    sources.push(from);
-                    Ok(())
-                })?,
+                Field::Parameter(i) => {
+                    self.tree.arguments[i].tree_visit(x, site, &mut |x, choice| {
+                        if choice {
+                            let to = first + sources.len();
+                            d.assign_choice(to, x.clone(), site)?;
+                            // A later child can reuse the parent's scratch.
+                            let saved = d.copy_closure(to, site)?;
+                            d.steps.push(Step::Set {
+                                to: saved,
+                                from: to,
+                            });
+                            sources.push(saved);
+                            return Ok(());
+                        }
+                        let from = match x {
+                            Data::Pending(i) | Data::Sequence(i) => *i,
+                            _ => d.slot(x.clone().scalar(site)?.1),
+                        };
+                        let to = first + sources.len();
+                        d.same_layout(to, from, site)?;
+                        d.weak.ties.push((to, from));
+                        sources.push(from);
+                        Ok(())
+                    })?
+                }
                 Field::Child => sources.push(self.node(d, x)?),
                 Field::Optional => sources.push(self.optional(d, x)?),
                 Field::Children => {

@@ -29,6 +29,32 @@ pub(in super::super) struct Tree {
 }
 
 impl Driver<'_> {
+    pub(super) fn has_nullary_input(&self, f: &Definition, local: &Env) -> bool {
+        if !local
+            .names
+            .values()
+            .any(|v| matches!(v, Data::Symbol(Tag::Enum(_), None)))
+        {
+            return false;
+        }
+        f.params.iter().any(|param| {
+            let bindings::Param::Pattern {
+                node, effective, ..
+            } = param
+            else {
+                return false;
+            };
+            let Some(key) = effective.open(node).and_then(|p| identifier(&p.head).ok()) else {
+                return false;
+            };
+            let Some(Data::Symbol(Tag::Enum(k), None)) = local.get(&key) else {
+                return false;
+            };
+            self.types.layout(k.owner).0 > 0
+                && self.tree_fields(TreeFamily::Enum(k.owner)).is_some()
+        })
+    }
+
     pub(in super::super::super) fn tree_parameters(&self, slot: usize) -> Option<&[Argument]> {
         Some(
             &self
@@ -53,14 +79,62 @@ impl Driver<'_> {
     pub(in super::super::super) fn tree_accumulator(
         &mut self,
         seed: &mut Data,
+        step: &Data,
+        source: &Data,
         site: &Node,
     ) -> Check<()> {
-        if let Data::Symbol(Tag::Enum(k), _) = seed
+        self.register_accumulator(seed, step, source, site, None)
+    }
+
+    fn register_accumulator(
+        &mut self,
+        seed: &mut Data,
+        step: &Data,
+        source: &Data,
+        site: &Node,
+        path: Option<(&str, &[usize])>,
+    ) -> Check<()> {
+        // The recursive field of a nominal accumulator keeps the
+        // parent's type arguments, including repetitions and reorderings.
+        if let Data::Record(Some(name), fields) = seed
+            && let Some(shape) = self.shapes.get(name)
+        {
+            let root = path.map_or(name.as_str(), |(owner, _)| owner);
+            let mut mapped = Vec::new();
+            for (key, annotation) in &shape.ordered {
+                let Some(ty) = annotation else {
+                    continue;
+                };
+                let Some(slots) = shape
+                    .applied_enums
+                    .get(ty)
+                    .map(|x| &x.1)
+                    .or_else(|| shape.applied_structs.get(ty).map(|x| &x.1))
+                else {
+                    continue;
+                };
+                let items = slots
+                    .iter()
+                    .map(|&i| match path {
+                        None => Some(i),
+                        Some((_, outer)) => outer.get(i).copied(),
+                    })
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| unsupported(site))?;
+                mapped.push((key.clone(), items));
+            }
+            for (key, items) in mapped {
+                if let Some(field) = Rc::make_mut(fields).get_mut(&key) {
+                    self.register_accumulator(field, step, source, site, Some((root, &items)))?;
+                }
+            }
+        } else if let Data::Symbol(Tag::Enum(k), _) = seed
             && self
                 .tree_fields(TreeFamily::Enum(k.owner))
                 .is_some_and(|xs| xs.iter().all(|p| !matches!(p, Payload::Function)))
         {
-            self.enter_tree(seed, None, site)?;
+            let hint = self.fold_tree(k.owner, step, source, site, path);
+            self.enter_tree(seed, hint, site)?;
         }
         Ok(())
     }
@@ -80,10 +154,14 @@ impl Driver<'_> {
             .transpose()?;
         let mut recipes = Vec::with_capacity(fields.len());
         let mut cases = Vec::new();
-        let mut parameters: Vec<_> = arguments.iter().map(|a| (a, None)).collect();
+        let mut parameters = payload::Parameters {
+            inputs: arguments.iter().map(|a| (a, None)).collect(),
+            choices: Vec::new(),
+        };
         for (tag, payload) in fields.into_iter().enumerate() {
             let first = self.cells.len();
             let body = payload.template(self, owner, tag, root, optional.as_ref(), &mut parameters);
+            Argument::tree_options(self, std::mem::take(&mut parameters.choices), site)?;
             recipes.push(Recipe {
                 payload,
                 tag: self.steps.len(),
@@ -134,7 +212,8 @@ impl Driver<'_> {
         if !closed && value.is_none() {
             return Ok(None);
         }
-        let arguments = Argument::resolve(self, owner, &fields, value.as_deref(), hint, site)?;
+        let arguments =
+            Argument::tree_arguments(self, owner, &fields, value.as_deref(), hint, site)?;
         let (tree, mut cases) = self.declare_tree(owner, fields, arguments, site)?;
         if let Some(value) = value {
             Pack::new(&tree, Some(&mut cases), site).input(self, value)?;
@@ -316,6 +395,7 @@ impl Driver<'_> {
     pub(super) fn reenter_tree(&mut self, index: usize, local: &mut Env, site: &Node) -> Check<()> {
         let frame = &self.effects.tails[index];
         let mut changes = Vec::new();
+        let mut options = Vec::new();
         for name in &frame.products {
             let (slot, list) = match frame.initial.get(name) {
                 Some(Data::Variant(i, _)) => (*i, false),
@@ -324,6 +404,11 @@ impl Driver<'_> {
             };
             let root = self.effects.origin(slot);
             let Some(tree) = self.effects.trees.get(&root) else {
+                if !list
+                    && !matches!(local.get(name), Some(Data::Variant(i, _)) if self.effects.origin(*i) == root)
+                {
+                    options.push((name.clone(), slot));
+                }
                 continue;
             };
             match local.get(name) {
@@ -331,6 +416,23 @@ impl Driver<'_> {
                 Some(Data::Packed(xs)) if list && self.effects.origin(xs.array) == root => (),
                 _ => changes.push((name.clone(), tree.clone(), list)),
             }
+        }
+        // A plain option may arrive from another constructor table.
+        // Repack into a fresh slot before any parallel move can run.
+        for (name, slot) in options {
+            let x = local
+                .names
+                .get_mut(&name)
+                .ok_or_else(|| unsupported(site))?;
+            let out = self.copy_closure(slot, site)?;
+            self.assign_choice(out, x.clone(), site)?;
+            *x = Data::Variant(
+                out,
+                match self.effects.tails[index].initial.get(&name) {
+                    Some(Data::Variant(_, v)) => v.clone(),
+                    _ => None,
+                },
+            );
         }
         for (name, tree, list) in changes {
             let x = local

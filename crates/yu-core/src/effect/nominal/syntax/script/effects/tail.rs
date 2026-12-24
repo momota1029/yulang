@@ -224,6 +224,19 @@ impl Driver<'_> {
             return Ok(Data::Never(None));
         }
 
+        // A statically known nullary value has no payload. Open the
+        // first application as an ordinary call, so case can eliminate
+        // uninhabited arms before allocating registers for their fields.
+        // A recursive edge still enters the usual finite frame once.
+        if let Origin::Function(f) = origin
+            && self.has_nullary_input(f, local)
+            && !self.effects.nullary_entries.contains(body)
+        {
+            self.effects.nullary_entries.push(body.clone());
+            let result = self.call_body(local, body);
+            self.effects.nullary_entries.pop();
+            return result;
+        }
         let mut names: Vec<_> = local.names.keys().cloned().collect();
         names.sort_unstable();
         let mut params = Vec::new();
@@ -284,6 +297,14 @@ impl Driver<'_> {
         };
         for name in names {
             let value = local.names.get_mut(&name).unwrap();
+            if matches!(value, Data::Symbol(Tag::Enum(_), _) | Data::Variant(..))
+                && matches!(
+                    lists::row_shape(self, value, site),
+                    Some(lists::RowShape::Opt(_))
+                )
+            {
+                *value = self.declare_choice(value, site)?;
+            }
             match value {
                 Data::Packed(_) | Data::Variant(..) => {
                     if !self.tree_argument(value, site)? {

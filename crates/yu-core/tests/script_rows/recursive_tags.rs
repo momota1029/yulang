@@ -745,3 +745,58 @@ say 9"#
     compile(&src).run(&mut output, 128).unwrap();
     assert_eq!(output, b"0\n0\na\n9\n");
 }
+
+const GENERIC_TREE: &str = r#"enum bush 'a = tip | twig 'a (bush 'a) (bush 'a)
+use bush::*
+my prepend x xs =
+    case xs:
+        tip -> twig x tip tip
+        twig k l r -> twig x (prepend k l) r
+my visit t acc f =
+    case t:
+        tip -> acc
+        twig k l r -> visit l (visit r (f acc k) f) f
+my values t = visit t []: \a k -> a + [k]
+my gather xs = xs.fold tip: \t x -> prepend x t"#;
+
+#[test]
+fn generic_tree_arguments_follow_the_instantiated_item_and_callback() {
+    let src = format!(
+        r#"{GENERIC_TREE}
+say: values (gather [(2,"b"),(1,"a")])
+say: values (gather [[1,2],[3]])
+say: values (gather [nil,just 2])
+my a = prepend {{x:1,k:[2,3]}} tip
+my c = prepend {{x:2,k:[4,5,6]}} a
+say: values c
+say: values a"#
+    );
+    let mut out = Vec::new();
+    compile(&src).run(&mut out, 256).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        concat!(
+            "[(1, a), (2, b)]\n[[3], [1, 2]]\n[just 2, nil]\n",
+            "[{k: [4, 5, 6], x: 2}, {k: [2, 3], x: 1}]\n[{k: [2, 3], x: 1}]\n"
+        )
+    );
+}
+
+#[test]
+fn empty_tree_has_no_item_on_which_to_specialize_a_predicate() {
+    let src = format!(
+        r#"{GENERIC_TREE}
+my count test xs =
+    case xs:
+        tip -> 0
+        twig k l r -> (if test k: 1 else: 0) + count test l + count test r
+my check k =
+    say 99
+    k.0 == 2
+say: count check tip
+say: count check (gather [])"#
+    );
+    let mut out = Vec::new();
+    compile(&src).run(&mut out, 256).unwrap();
+    assert_eq!(out, b"0\n0\n");
+}

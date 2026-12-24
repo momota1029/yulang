@@ -11,7 +11,12 @@ impl Driver<'_> {
             Data::Packed(xs) => xs.array,
             _ => return Ok(false),
         };
-        if !self.effects.trees.contains_key(&self.effects.origin(from)) {
+        if !self.effects.trees.contains_key(&self.effects.origin(from))
+            && !matches!(
+                lists::row_shape(self, value, site),
+                Some(lists::RowShape::Opt(_))
+            )
+        {
             return Ok(false);
         }
         let to = self.copy_closure(from, site)?;
@@ -44,6 +49,13 @@ impl Driver<'_> {
         }
         *left -= 1;
         match value {
+            Data::Variant(i, vis) if self.data_tree(*i).is_some() => {
+                let to = self.opaque(Kind::Closure);
+                self.effects.origins.insert(to, self.effects.origin(*i));
+                self.steps.push(Step::Set { to, from: *i });
+                *value = Data::Variant(to, vis.clone());
+                true
+            }
             Data::Record(_, fields) => {
                 let mut entries: Vec<_> = Rc::make_mut(fields).iter_mut().collect();
                 entries.sort_unstable_by_key(|(key, _)| *key);
@@ -54,6 +66,10 @@ impl Driver<'_> {
             Data::Tuple(items) => Rc::make_mut(items)
                 .iter_mut()
                 .all(|item| self.prepare_product(item, left, depth + 1, fixed)),
+            Data::Pending(i) => {
+                *value = self.delayed_copy(*i);
+                true
+            }
             Data::Sequence(i) => {
                 *value = Data::Sequence(self.copy_list(*i));
                 true
@@ -131,7 +147,14 @@ pub(super) fn collect(
             Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i), _),
             Data::Inferred(..) | Data::Scalar(..),
         ) => initial.scalar_tag().accepts(actual.scalar_tag()) && collect_scalar(*i, actual, moves),
-        (Data::Sequence(to), Data::Sequence(_)) => {
+        (Data::Inferred(Expr::Read(i), None), Data::Pending(_)) => {
+            collect_scalar(*i, actual, moves)
+        }
+        (
+            Data::Pending(to),
+            Data::Scalar(..) | Data::Inferred(..) | Data::Sequence(_) | Data::Pending(_),
+        )
+        | (Data::Sequence(to), Data::Sequence(_) | Data::Pending(_)) => {
             moves.push((actual.clone(), *to));
             true
         }

@@ -76,6 +76,7 @@ pub(super) struct Effects {
     pub(super) crossings: usize,
     active: Vec<usize>,
     emitting_arms: Vec<(Rc<Template>, Node)>,
+    nullary_entries: Vec<Node>,
     replies: HashMap<usize, reply::Sites>,
     parents: HashMap<usize, Rc<Vec<u64>>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,

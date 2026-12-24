@@ -312,7 +312,14 @@ impl Driver<'_> {
     ) -> Check<Data> {
         match v {
             Data::Symbol(..) | Data::Variant(..) => choice(self, v, site),
-            Data::Label(_) => Ok(v.clone()),
+            // An unchanged function field is part of the static
+            // environment. A different capture or protection is not
+            // interchangeable on the back edge.
+            Data::Function(_)
+            | Data::Partial(_)
+            | Data::Lambda(..)
+            | Data::Callback(_)
+            | Data::Label(_) => Ok(v.clone()),
             Data::Record(owner, fields) => {
                 // Use the same stable order for snapshots and writes, even
                 // across aliases with independently constructed field maps.
@@ -422,6 +429,14 @@ impl Driver<'_> {
                 self.weak.ties.push((*to, from));
                 self.steps.push(Step::Set { to: *to, from });
             }
+            (Data::Function(x), Data::Function(y)) if Rc::ptr_eq(x, &y) => (),
+            (Data::Partial(x), Data::Partial(y)) if Rc::ptr_eq(x, &y) => (),
+            (Data::Lambda(x, s, i), Data::Lambda(y, t, j))
+                if Rc::ptr_eq(x, &y) && *s == t && *i == j =>
+            {
+                ()
+            }
+            (Data::Callback(x), Data::Callback(y)) if Rc::ptr_eq(x, &y) || x.same_field(&y) => (),
             (Data::Label(x), Data::Label(y)) if *x == y => (),
             (
                 Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i), _),

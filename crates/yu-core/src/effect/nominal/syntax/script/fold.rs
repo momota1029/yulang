@@ -70,6 +70,17 @@ impl Driver<'_> {
             return Err(mismatch(site));
         }
         let mut source = self.list_input(fold.source);
+        // A proven empty source leaves a polymorphic nullary seed
+        // untouched. In particular no callback needs an invented item.
+        if matches!(seed, Data::Symbol(_, None))
+            && match &source {
+                Data::Sequence(i) => self.known_empty(*i),
+                Data::Columns(xs) => xs.iter().all(|&i| self.known_empty(i)),
+                _ => false,
+            }
+        {
+            return Ok(seed);
+        }
         let (seed, start) = self.fold_initial(env, &mut source, &arg, seed, site)?;
         let mut state = self.snapshot_for_update(&seed, site)?;
         open_accumulator(&mut state);
@@ -99,7 +110,7 @@ impl Driver<'_> {
         mut seed: Data,
         site: &Node,
     ) -> Check<(Data, usize)> {
-        self.tree_accumulator(&mut seed, site)?;
+        self.tree_accumulator(&mut seed, arg, source, site)?;
         if let Data::Sequence(i) = &*source
             && self.general_empty(*i)
             && let Some(shape) = self.empty_item_shape(arg)

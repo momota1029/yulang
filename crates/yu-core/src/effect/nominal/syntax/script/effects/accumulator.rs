@@ -187,7 +187,7 @@ impl Driver<'_> {
             return Ok(());
         }
         if let Data::Variant(from, origin) = value {
-            if self.effects.origin(from) == to {
+            if self.effects.origin(from) == self.effects.origin(to) {
                 if to != from {
                     self.steps.push(Step::Set { to, from });
                 }
@@ -205,7 +205,7 @@ impl Driver<'_> {
         let alt = self
             .effects
             .closures
-            .get(&to)
+            .get(&self.effects.origin(to))
             .and_then(|arms| {
                 arms.iter()
                     .find(|a| matches!(&a.body, Data::Symbol(Tag::Enum(k), _) if *k == key))

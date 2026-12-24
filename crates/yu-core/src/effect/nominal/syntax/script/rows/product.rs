@@ -12,19 +12,15 @@ pub(in super::super) enum Field {
     Name(String),
 }
 
-/// Finite products inside an instantiated recursive family. A cell
-/// keeps the scalar/sequence decision deferred to layout inference.
-#[derive(Default)]
-pub(in super::super) enum TreeArgument {
-    #[default]
-    Cell,
-    Tuple(Box<[Self]>),
-    Record(Option<String>, Box<[(String, Self)]>),
-}
+/// A tree's checked parameters and a column item use the same finite
+/// value shapes. An unconstrained leaf keeps its scalar/sequence choice
+/// deferred to layout inference.
+pub(in super::super) use crate::recursive::branch::lists::RowShape as TreeArgument;
 
 pub(in super::super) enum TreePort<'a> {
     Input(&'a Definition, &'a str),
     Result(&'a Definition),
+    Applied(TreeFamily, Vec<TreeArgument>),
 }
 
 impl TreePort<'_> {
@@ -39,6 +35,7 @@ impl TreePort<'_> {
         let (f, name) = match self {
             Self::Input(f, name) => (f, Some(name)),
             Self::Result(f) => (f, None),
+            Self::Applied(family, args) => return (owner == family).then_some(args),
         };
         let mut ty = &f.inferred.get()?.ty;
         let mut input_ty = None;
@@ -74,8 +71,11 @@ impl TreePort<'_> {
                 return None;
             }
             *left -= 1;
+            if let Ty::List(_, item, _, _) = ty {
+                return Some(TreeArgument::List(Rc::new(read(item, left, depth - 1)?)));
+            }
             let Ty::Product(xs, layout) = ty else {
-                return Some(TreeArgument::Cell);
+                return Some(TreeArgument::Leaf);
             };
             if !layout.optional.is_empty() || layout.open || layout.spread.is_some() {
                 return None;

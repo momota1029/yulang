@@ -903,6 +903,34 @@ impl Callback {
             && self.callee.concrete_unit_thunk()
     }
 
+    // Rebuilding the same record can add copies of the same field
+    // check. Distinct live crossings, captures or grants cannot use
+    // the old accumulator's callback.
+    pub(in super::super) fn same_field(&self, other: &Self) -> bool {
+        let same_body = match (&self.callee, &other.callee) {
+            (Data::Function(a), Data::Function(b)) => Rc::ptr_eq(a, b),
+            (Data::Partial(a), Data::Partial(b)) => Rc::ptr_eq(a, b),
+            (Data::Lambda(a, an, i), Data::Lambda(b, bn, j)) => {
+                an == bn && i == j && Rc::ptr_eq(a, b)
+            }
+            (Data::Closure(a), Data::Closure(b)) => a == b,
+            _ => false,
+        };
+        same_body
+            && self.window.at == other.window.at
+            && self.window.mask == other.window.mask
+            && self.window.grant == other.window.grant
+            && self.window.annotation == other.window.annotation
+            && self.same_credits(other)
+            && self.field_mask == other.field_mask
+            && self.quantified == other.quantified
+            && (self.checks == other.checks
+                || self.checks.first().is_some_and(|ty| {
+                    !other.checks.is_empty()
+                        && self.checks.iter().chain(&other.checks).all(|t| t == ty)
+                }))
+    }
+
     // Forwarding through the same signature can repeat a check.
     // Both the entry scope and permissions for future handlers must agree.
     pub(super) fn interchangeable(&self, other: &Self, env: &Env, effects: &Effects) -> bool {
