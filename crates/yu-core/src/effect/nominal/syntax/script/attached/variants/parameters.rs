@@ -30,7 +30,7 @@ impl Driver<'_> {
             if !self.types.compound(key) {
                 continue;
             }
-            let shape = Rc::new(Shape::read_as(decl, &variant)?);
+            let shape = Rc::new(Shape::read_as(self, decl, &variant)?);
             let fields = shape
                 .ordered
                 .iter()
