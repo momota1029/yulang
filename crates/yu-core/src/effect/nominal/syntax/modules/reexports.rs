@@ -93,7 +93,9 @@ impl Link {
                 && let Ok(request) = imports::Request::parse(&node)
                 && let [name] = request.names.as_slice()
                 && keys.contains_key(name)
-                && self.lexical_module(owner, name).is_none()
+                && self
+                    .lexical_module(self.import_start(owner, &node), name)
+                    .is_none()
                 && self
                     .result_imports
                     .entry(owner)
@@ -194,6 +196,7 @@ impl Link {
     ) -> Result<Option<Import>, Diagnostic> {
         let node = &site.node;
         let request = imports::Request::parse(node)?;
+        let start = self.import_start(site.owner, node);
         let wide = visibility(node);
         // §2.3–4. Select the lexical root before trying a bundled path,
         // just as for a qualified reference. An invisible or missing
@@ -202,7 +205,7 @@ impl Link {
             && request
                 .names
                 .first()
-                .is_none_or(|name| self.lexical_module(site.owner, name).is_none());
+                .is_none_or(|name| self.lexical_module(start, name).is_none());
         // The entry and bundled programs are roots. Either may depend
         // on the shared declaration preamble. Child files cannot open it.
         let preamble = allow_library && self.scopes[site.owner].parent.is_none() && wide.is_none();
@@ -265,6 +268,10 @@ impl Link {
                 || request.names == ["std", "data", "fold"])
         {
             return Ok(None);
+        } else if request.names.is_empty() && start != site.owner {
+            // A direct import from the root sees only exported names.
+            // Do not search a child's lexical imports for a missing item.
+            start
         } else if request.names.is_empty()
             && let Some(name) = &request.single
         {
@@ -295,7 +302,7 @@ impl Link {
                 scope = frame.parent;
             }
         } else {
-            self.namespace(site.owner, &request.names, node)?
+            self.namespace(start, &request.names, node)?
         };
         if wide.is_none()
             && request.glob.is_none()

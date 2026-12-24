@@ -7,6 +7,7 @@ impl Link {
     // Give actual modules precedence. A bare enum alias may only be
     // known after the ordinary imports have been installed.
     pub(super) fn can_open_enum(&self, owner: usize, site: &Node) -> bool {
+        let owner = self.import_start(owner, site);
         file_import(site).is_none()
             && reexports::visibility(site).is_none()
             && declarations::glob(site).is_ok_and(|path| {
@@ -26,7 +27,7 @@ impl Link {
         let key = if path.contains("::") {
             path
         } else {
-            let mut scope = Some(owner);
+            let mut scope = Some(self.import_start(owner, site));
             loop {
                 let Some(i) = scope else { return Ok(false) };
                 let frame = &self.scopes[i];

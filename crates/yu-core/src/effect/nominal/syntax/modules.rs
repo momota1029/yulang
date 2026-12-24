@@ -1115,6 +1115,21 @@ impl Link {
         self.lexical_module(0, head).is_some()
     }
 
+    // §2.6. The qualifier is a direct token of UseTree. Change only
+    // where lookup starts. The declaration still belongs to the
+    // original owner, including its access rights and source position.
+    fn import_start(&self, mut owner: usize, site: &Node) -> usize {
+        if site
+            .children()
+            .any(|node| node.kind() == K::UseTree && tokens(&node).any(|t| t.kind() == K::BandKw))
+        {
+            while let Some(parent) = self.scopes[owner].parent {
+                owner = parent;
+            }
+        }
+        owner
+    }
+
     fn namespace(&self, owner: usize, path: &[String], site: &Node) -> Result<usize, Diagnostic> {
         let Some((head, rest)) = path.split_first() else {
             return Err(unsupported(site));

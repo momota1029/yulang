@@ -60,7 +60,7 @@ impl Link {
     pub(super) fn resolve_chapters(&mut self) -> Result<(), Diagnostic> {
         for (owner, site, path) in std::mem::take(&mut self.chapters.pending) {
             let module = self
-                .namespace(owner, &path, &site)
+                .namespace(self.import_start(owner, &site), &path, &site)
                 .map_err(|e| self.locate(&site, e))?;
             let position = self.scopes[module].manuscript.ok_or_else(|| {
                 self.locate(&site, error(&site, Cause::Unknown("manuscript".into())))
