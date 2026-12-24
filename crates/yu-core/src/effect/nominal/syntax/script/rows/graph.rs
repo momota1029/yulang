@@ -1143,9 +1143,14 @@ impl Graph {
             prefix.resume(&self.pending, &self.spreads)
         } else {
             fresh = self.initial_shapes();
-            fresh
-                .close_stream(self.pending.iter().copied(), &self.spreads)
-                .map(|()| &mut fresh)
+            let closed = fresh.close_stream(self.pending.iter().copied(), &self.spreads);
+            if closed.is_none() {
+                fresh.compress();
+                if self.collection_conflict(&fresh, None) {
+                    return Some(false);
+                }
+            }
+            closed.map(|()| &mut fresh)
         };
         let Some(shapes) = shapes else {
             if self.local_conflict() {
@@ -1257,6 +1262,7 @@ impl Graph {
         }
         debug_assert_eq!(self.ports.len(), shapes.len() + expanded.len());
         centers.finish(self);
+        self.equality_sites(shapes);
         if !self.resolve_families(sequence_edges) {
             return Some(false);
         }
@@ -1294,6 +1300,9 @@ impl Graph {
                 .any(|&i| bounded(&self.ports[i]))
         {
             self.product_error = self.product_conflict(incoming.edges());
+            if self.product_error.is_none() && self.collection_conflict(shapes, Some(&expanded)) {
+                return Some(false);
+            }
             return self.product_error.as_ref().map(|_| false);
         }
         Some(true)

@@ -97,6 +97,14 @@ impl Classes {
         i
     }
 
+    // Also used for a diagnostic walk when closure stops at the first
+    // head conflict, before the ordinary traversal of child classes.
+    pub(super) fn compress(&mut self) {
+        for i in 0..self.len() {
+            self.parent[i] = self.root(i);
+        }
+    }
+
     pub fn representative(&self, i: Id) -> Id {
         self.parent[i]
     }
@@ -184,9 +192,7 @@ impl Classes {
             while let Some((x, y)) = work.pop_front() {
                 self.merge(x, y, &mut work)?;
             }
-            for i in 0..self.len() {
-                self.parent[i] = self.root(i);
-            }
+            self.compress();
             if spreads.is_empty() {
                 break;
             }
@@ -268,6 +274,7 @@ impl Classes {
                 let (other, left) = &self.variants[a];
                 let (head, right) = &self.variants[b];
                 if head.owner != other.owner {
+                    self.shape[x] = Shape::Conflict;
                     return None;
                 }
                 work.push_back((*left, *right));
@@ -295,7 +302,10 @@ impl Classes {
                     }
                 }
             }
-            _ => return None,
+            _ => {
+                self.shape[x] = Shape::Conflict;
+                return None;
+            }
         }
         self.shape[y] = Shape::Unknown;
         Some(())

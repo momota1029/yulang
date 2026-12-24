@@ -64,27 +64,32 @@ impl Graph {
                     }
                 }
             }
-            if let Some(item) = shapes.list(id) {
-                todo.push(root(item));
-            } else if let Some((head, item)) = shapes.variant(id) {
-                if self.option_head(head) {
-                    todo.push(root(*item));
-                } else if let Some(needs) =
-                    head.layout.as_ref().and_then(|l| l.equality_needs.as_ref())
-                    && let Some(args) = shapes.product(*item)
-                {
-                    todo.extend(
-                        needs
-                            .iter()
-                            .filter_map(|&i| args.get(&Field::Index(i)).copied().map(root)),
-                    );
-                }
-            }
+            self.equality_arguments(shapes, id, |child| todo.push(root(child)));
         }
         if self.pending.len() > start {
             shapes.close_stream(self.pending.range(start..).copied(), &self.spreads)?;
         }
         Some(())
+    }
+
+    // Use the declared prerequisites even when the comparison of a
+    // nominal owner deliberately ignores some of its parameters.
+    fn equality_arguments(&self, shapes: &shape::Classes, id: Id, mut visit: impl FnMut(Id)) {
+        if let Some(item) = shapes.list(id) {
+            visit(item);
+        } else if let Some((head, item)) = shapes.variant(id) {
+            if self.option_head(head) {
+                visit(*item);
+            } else if let Some(needs) = head.layout.as_ref().and_then(|l| l.equality_needs.as_ref())
+                && let Some(args) = shapes.product(*item)
+            {
+                for &index in needs {
+                    if let Some(&child) = args.get(&Field::Index(index)) {
+                        visit(child);
+                    }
+                }
+            }
+        }
     }
 
     fn equality_head(&self, head: &Head) -> bool {
@@ -109,16 +114,98 @@ impl Graph {
             }
             match shapes.head(source) {
                 shape::Shape::List(_) => {
-                    self.list_sites.entry(target).or_insert(false);
                     self.containers.entry(target).or_insert(Container::List);
                 }
-                shape::Shape::Variant((head, _)) if self.equality_head(head) => {
-                    self.enum_sites.entry(target).or_insert(false);
-                }
+                shape::Shape::Variant((head, _)) if self.equality_head(head) => (),
                 _ => continue,
             }
             carriers[target] = None;
         }
+    }
+
+    // A site always has a corresponding materialized head. A rejected
+    // shape equation may leave even the outer receiver without one.
+    pub(super) fn equality_sites(&mut self, shapes: &shape::Classes) {
+        for &(id, _, op) in &self.operators {
+            if op == Arithmetic::Eq {
+                if self.lists.contains_key(&id) {
+                    self.list_sites.entry(id).or_insert(false);
+                } else if self.variants.contains_key(&id) {
+                    self.enum_sites.entry(id).or_insert(false);
+                }
+            }
+        }
+        // Capture the demands themselves. A value containing a list
+        // supplies a lower bound, but does not fix the type of a weak
+        // sibling unless a consumer actually needs that shape.
+        if !self.shared.values.is_empty() && (!self.lists.is_empty() || !self.variants.is_empty()) {
+            let mut demanded = self.equality_path(shapes);
+            for (&id, &provided) in self.list_sites.iter().chain(&self.enum_sites) {
+                if !provided && id < shapes.len() {
+                    demanded.insert(shapes.representative(id));
+                }
+            }
+            for (&key, &id) in &self.shared.values {
+                if demanded.contains(&shapes.representative(id)) {
+                    self.shared.demanded.insert(key);
+                }
+            }
+        }
+    }
+
+    // A mixed shape can normally be a union outside this projection.
+    // A selected equality needs a single dictionary along its argument
+    // path, including uses of the same weak center in later statements.
+    fn equality_path(&self, shapes: &shape::Classes) -> PortSet {
+        let mut todo: Vec<_> = self
+            .operators
+            .iter()
+            .filter_map(|&(id, _, op)| (op == Arithmetic::Eq).then_some(id))
+            .collect();
+        todo.extend(
+            self.shared
+                .demanded
+                .iter()
+                .map(|slot| self.shared.values[slot]),
+        );
+        let mut seen = PortSet::default();
+        while let Some(id) = todo.pop() {
+            let id = shapes.representative(id);
+            if seen.insert(id) {
+                self.equality_arguments(shapes, id, |child| todo.push(child));
+            }
+        }
+        seen
+    }
+
+    pub(super) fn collection_conflict(
+        &self,
+        shapes: &shape::Classes,
+        expanded: Option<&[Id]>,
+    ) -> bool {
+        let path = self.equality_path(shapes);
+        let Some(extra) = expanded else {
+            return path
+                .iter()
+                .any(|&id| matches!(shapes.head(id), shape::Shape::Conflict));
+        };
+        !path.is_empty()
+            && self.ports.iter().enumerate().any(|(i, p)| {
+                if p.lower == Bound::default() && p.upper.is_none() {
+                    return false;
+                }
+                let original = if i < shapes.len() {
+                    i
+                } else {
+                    extra[i - shapes.len()]
+                };
+                let id = shapes.representative(original);
+                path.contains(&id)
+                    && matches!(
+                        shapes.head(id),
+                        shape::Shape::List(_) | shape::Shape::Variant(_)
+                    )
+            })
     }
 
     // Only the actual argument ports of the closed receiver can supply

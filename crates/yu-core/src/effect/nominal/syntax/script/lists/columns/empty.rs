@@ -1,7 +1,24 @@
 //! Empty sublists have no values from which to recover a row shape.
-//! Complete only an unpinned literal payload. A row length, zero or
-//! otherwise, is data and must survive this change of representation.
+//! A row length, zero or otherwise, is data and must survive a change
+//! of payload representation.
 use super::*;
+
+#[derive(Clone, Copy)]
+pub(super) enum Completion {
+    Literal,
+    Annotated,
+}
+
+impl Completion {
+    pub(super) fn accepts(self, d: &Driver<'_>, i: usize) -> bool {
+        match self {
+            Self::Literal => d.general_empty(i),
+            // A written type fixes the shared center (§4.7). Its empty
+            // view can be built without changing the original writer.
+            Self::Annotated => d.known_empty(i) && d.fixed_list(i).is_none(),
+        }
+    }
+}
 
 // Find a candidate layout, then check each differing leaf against its
 // writer. A scalar already containing values is never a wildcard.
@@ -34,6 +51,7 @@ pub(super) fn combine(left: &RowShape, right: &RowShape) -> Option<RowShape> {
 
 fn expand(
     d: &mut Driver<'_>,
+    mode: Completion,
     source: &RowShape,
     target: &RowShape,
     slots: &mut impl Iterator<Item = usize>,
@@ -42,24 +60,24 @@ fn expand(
     use RowShape::*;
     match (source, target) {
         (Leaf, Leaf) | (Unit, Unit) => out.push(slots.next()?),
-        (Leaf, _) if d.general_empty(slots.next()?) => {
+        (Leaf, _) if mode.accepts(d, slots.next()?) => {
             out.extend(
                 (0..target.width()).map(|_| d.emit_list(ListOp::Pack(Vec::new()), center(&[]))),
             );
         }
         (List(x), List(y)) | (Opt(x), Opt(y)) => {
             out.push(slots.next()?);
-            expand(d, x, y, slots, out)?;
+            expand(d, mode, x, y, slots, out)?;
         }
         (Tuple(xs), Tuple(ys)) if xs.len() == ys.len() => {
             for (x, y) in xs.iter().zip(ys.iter()) {
-                expand(d, x, y, slots, out)?;
+                expand(d, mode, x, y, slots, out)?;
             }
         }
         (Record(a, xs), Record(b, ys)) if a == b && xs.len() == ys.len() => {
             for ((k, x), (l, y)) in xs.iter().zip(ys.iter()) {
                 (k == l).then_some(())?;
-                expand(d, x, y, slots, out)?;
+                expand(d, mode, x, y, slots, out)?;
             }
         }
         _ => return None,
@@ -73,11 +91,27 @@ impl Columns {
         d: &mut Driver<'_>,
         target: &RowShape,
     ) -> Option<()> {
+        self.complete_with(d, target, Completion::Literal)
+    }
+
+    pub(super) fn complete_with(
+        &mut self,
+        d: &mut Driver<'_>,
+        target: &RowShape,
+        mode: Completion,
+    ) -> Option<()> {
         if self.shape == *target {
             return Some(());
         }
         let mut out = Vec::with_capacity(target.width());
-        expand(d, &self.shape, target, &mut self.iter().copied(), &mut out)?;
+        expand(
+            d,
+            mode,
+            &self.shape,
+            target,
+            &mut self.iter().copied(),
+            &mut out,
+        )?;
         self.slots = out.into();
         self.shape = target.clone();
         Some(())

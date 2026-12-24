@@ -158,6 +158,84 @@ empty == [just 1]";
 }
 
 #[test]
+fn an_annotation_can_supply_the_layout_of_a_provably_empty_payload() {
+    let source = "my xs:list (opt (list int)) = [nil]+[nil]
+my ys:list (list int) = []+[]
+my zs:list (opt (opt str)) = [nil]+[nil]
+xs == [nil,nil]
+xs.eq [just [],nil]
+ys == []
+zs == [nil,nil]
+zs == [nil,just nil]";
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 256).unwrap(),
+        ["true", "false", "true", "true", "false"]
+    );
+}
+
+#[test]
+fn a_weak_empty_center_has_one_dictionary_across_shapes_and_uses() {
+    let lib = Prelude::standard().unwrap();
+    for seed in ["[nil]", "[nil]+[nil]"] {
+        for rhs in ["[just 1]", "[just (just 1)]", "[just [true]]"] {
+            for uses in [
+                format!("(x == [just [1]], y.eq {rhs})"),
+                format!("x == [just [1]]\ny == {rhs}"),
+                format!("{rhs} == x\ny.eq [just [1]]"),
+            ] {
+                let bad = format!("my x = {seed}\nmy y = x\n{uses}");
+                assert!(lib.compile_script(bad.clone().into()).is_err(), "{bad}");
+            }
+        }
+    }
+    for bad in [
+        "my x = []+[]\n(x == [[1]], x == [1])",
+        "my x = []+[]\nx == [just 1]\nx == [[1]]",
+        "my x = [nil]+[nil]\nmy a:list (opt (list int)) = x\nmy b:list (opt int) = x\nb",
+        "my x = [nil]+[nil]\nmy a:list (opt (list int)) = x\nmy b:list (opt (opt int)) = x\nb",
+    ] {
+        assert!(lib.compile_script(bad.into()).is_err(), "{bad}");
+    }
+    // §4.7. A bare empty is still independently instantiated per use.
+    let source = "my x = []\n(x == [[1]],x.eq [1],x == [just 1])";
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        ["(false, false, false)"]
+    );
+}
+
+#[test]
+fn an_equality_demand_reaches_the_weak_item_of_a_derived_field() {
+    let lib = Prelude::standard().unwrap();
+    for value in ["1", "(just 1)"] {
+        for uses in ["(x == y,x == z)", "x == y\nx.eq z"] {
+            let source = format!(
+                "struct cell 'a {{v:list 'a}} derives Eq
+my a = []+[]
+my x = cell {{v:a}}
+my y = cell {{v:[[1]]}}
+my z = cell {{v:[{value}]}}
+{uses}"
+            );
+            assert!(
+                lib.compile_script(source.clone().into()).is_err(),
+                "{source}"
+            );
+        }
+    }
+    // In the absence of Eq or an annotation the lower bounds can
+    // still form a union. Neither concatenation requires a dictionary.
+    let source = "my x = [nil]
+my a = x + [just [1]]
+my b = x + [just 2]
+(a,b)";
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        ["([opt::nil, opt::just [1]], [opt::nil, opt::just 2])"]
+    );
+}
+
+#[test]
 fn optional_columns_compare_the_partitions_before_the_payloads() {
     let source = r#"my a = ["","1","2"].map: \s -> s.to_int
 a == [nil,just 1,just 2]

@@ -356,6 +356,7 @@ type Slot = (usize, Id);
 #[derive(Debug, Default, Clone)]
 pub(super) struct Slots {
     pub values: BTreeMap<Slot, Id>,
+    pub demanded: std::collections::BTreeSet<Slot>,
     pub tails: BTreeMap<Slot, Id>,
 }
 

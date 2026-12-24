@@ -401,6 +401,9 @@ impl Captures {
         for (&slot, &local) in &self.roots.values {
             instance.values.insert(local, g.shared_value(slot));
         }
+        g.shared
+            .demanded
+            .extend(self.roots.demanded.iter().copied());
         // Reopening the same nonempty array twice must preserve its
         // captured element center. Bare [] still receives fresh slots.
         for &local in &self.literal_centers {

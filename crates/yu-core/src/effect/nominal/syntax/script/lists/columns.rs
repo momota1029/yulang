@@ -439,15 +439,17 @@ impl Driver<'_> {
         fields: Vec<Option<Node>>,
         site: &Node,
     ) -> Check<Data> {
+        let mode = empty::Completion::Annotated;
         if let Data::Sequence(i) = value
-            && self.general_empty(i)
+            && mode.accepts(self, i)
         {
             value = self.empty_columns(shape.clone());
         }
         let Data::Columns(mut cols) = value else {
             return Err(mismatch(site));
         };
-        cols.complete(self, &shape).ok_or_else(|| mismatch(site))?;
+        cols.complete_with(self, &shape, mode)
+            .ok_or_else(|| mismatch(site))?;
         let mut result = Vec::with_capacity(cols.len());
         for (&i, ty) in cols.iter().zip(fields) {
             let Some(ty) = ty else {
