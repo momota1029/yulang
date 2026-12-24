@@ -227,6 +227,10 @@ impl Driver<'_> {
         for name in &names {
             self.enter_tree(local.names.get_mut(name).unwrap(), site)?;
         }
+        let product_result = match origin {
+            Origin::Function(f) => self.tree_result(f, site)?,
+            Origin::Dictionary(..) => None,
+        };
         let mut installations = Vec::new();
         let mut first = self.cells.len();
         let mut routed_callbacks = Vec::new();
@@ -357,7 +361,7 @@ impl Driver<'_> {
             first,
             start: self.effects.sends.len(),
             returns: Vec::new(),
-            product_result: None,
+            product_result,
             target: Target::Definition(body.clone(), height),
             entry: self.steps.len(),
             depth: self.depth,

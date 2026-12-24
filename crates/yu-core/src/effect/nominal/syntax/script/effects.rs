@@ -80,6 +80,9 @@ pub(super) struct Effects {
     parents: HashMap<usize, Rc<Vec<u64>>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,
     trees: HashMap<usize, Rc<tail::Tree>>,
+    // A data-only recipe is independent of the current captures. A
+    // function payload, by contrast, keeps its own protection history.
+    tree_owners: HashMap<usize, usize>,
     fresh: HashMap<usize, fresh::Family>,
     callbacks: callback::Transfers,
     installations: HashMap<usize, (usize, Rc<Permission>)>,

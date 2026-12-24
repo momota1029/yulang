@@ -564,6 +564,25 @@ pub(super) enum PureResult {
 }
 
 impl Scheme {
+    pub(super) fn enum_result(&self, arity: usize) -> Option<usize> {
+        let mut current = &self.ty;
+        for _ in 0..arity {
+            let Ty::Arrow(_, _, result) = current else {
+                return None;
+            };
+            current = result;
+        }
+        let head = match current {
+            Ty::Enum(head, _) => head,
+            Ty::Packed(block) => block.head(),
+            _ => return None,
+        };
+        match head.owner {
+            Nominal::Enum(owner) | Nominal::MultiEnum(owner) => Some(owner),
+            _ => None,
+        }
+    }
+
     pub(super) fn pure_result(&self, arity: usize) -> Option<PureResult> {
         if !self.error_lifts.is_empty() || !self.weak_names.is_empty() {
             return None;

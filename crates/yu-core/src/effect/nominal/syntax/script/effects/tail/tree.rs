@@ -59,6 +59,56 @@ impl Driver<'_> {
         ))
     }
 
+    // The parent recipe's scratch is dead outside the Set ... Make
+    // sequence. A builder and its consumer can share one table, even
+    // when the builder starts without an argument of the result type.
+    fn tree_table(
+        &mut self,
+        owner: usize,
+        value: Option<&mut Data>,
+        site: &Node,
+    ) -> Check<Option<Rc<Tree>>> {
+        if let Some(root) = self.effects.tree_owners.get(&owner) {
+            let tree = self.effects.trees[root].clone();
+            if let Some(value) = value {
+                Pack::new(&tree, None, site).input(self, value)?;
+            }
+            return Ok(Some(tree));
+        }
+        let Some(fields) = self.tree_fields(owner) else {
+            return Ok(None);
+        };
+        let closed = !fields.iter().any(|f| matches!(f, Payload::Function));
+        if !closed && value.is_none() {
+            return Ok(None);
+        }
+        let (tree, mut cases) = self.declare_tree(owner, fields, site)?;
+        if let Some(value) = value {
+            Pack::new(&tree, Some(&mut cases), site).input(self, value)?;
+        }
+        let tree = Rc::new(tree);
+        self.effects.closures.insert(tree.root, cases.into());
+        if closed {
+            self.effects.tree_owners.insert(owner, tree.root);
+        }
+        self.effects.trees.insert(tree.root, tree.clone());
+        Ok(Some(tree))
+    }
+
+    pub(super) fn tree_result(
+        &mut self,
+        f: &Definition,
+        site: &Node,
+    ) -> Check<Option<products::Return>> {
+        let owner = f.inferred.get().and_then(|s| s.enum_result(f.params.len()));
+        let Some(owner) = owner else {
+            return Ok(None);
+        };
+        Ok(self
+            .tree_table(owner, None, site)?
+            .map(products::Return::Tree))
+    }
+
     pub(super) fn enter_tree(&mut self, value: &mut Data, site: &Node) -> Check<()> {
         let owner = match value {
             Data::Symbol(Tag::Enum(key), _) => key.owner,
@@ -85,17 +135,7 @@ impl Driver<'_> {
             }
             _ => return Ok(()),
         };
-        let Some(fields) = self.tree_fields(owner) else {
-            return Ok(());
-        };
-        let (tree, mut cases) = self.declare_tree(owner, fields, site)?;
-        let mut pack = Pack::new(&tree, Some(&mut cases), site);
-        *value = match value {
-            Data::List(_) => Data::Packed(pack.list(self, value)?),
-            _ => Data::Variant(pack.node(self, value)?, None),
-        };
-        self.effects.closures.insert(tree.root, cases.into());
-        self.effects.trees.insert(tree.root, Rc::new(tree));
+        self.tree_table(owner, Some(value), site)?;
         Ok(())
     }
 
@@ -150,6 +190,18 @@ impl Driver<'_> {
     }
 }
 
+impl Tree {
+    pub(super) fn port(&self, d: &mut Driver<'_>) -> Port {
+        let slot = d.opaque(Kind::Closure);
+        d.effects.origins.insert(slot, self.root);
+        Port::Variant(slot)
+    }
+
+    pub(super) fn pack(&self, d: &mut Driver<'_>, result: Data, site: &Node) -> Check<Port> {
+        Ok(Port::Variant(Pack::new(self, None, site).node(d, &result)?))
+    }
+}
+
 // The borrowed input keeps all Rc identities live for this pack. A
 // shared subtree is encoded once even if reached through many paths.
 struct Pack<'a> {
@@ -171,6 +223,14 @@ impl<'a> Pack<'a> {
             shared: HashMap::new(),
             site,
         }
+    }
+
+    fn input(&mut self, d: &mut Driver<'_>, x: &mut Data) -> Check<()> {
+        *x = match x {
+            Data::List(_) => Data::Packed(self.list(d, x)?),
+            _ => Data::Variant(self.node(d, x)?, None),
+        };
+        Ok(())
     }
 
     fn list(&mut self, d: &mut Driver<'_>, x: &Data) -> Check<Rc<lists::Packed>> {

@@ -72,6 +72,49 @@ total (split [num 4,num 5] [num 1,num 2,num 3])";
 }
 
 #[test]
+fn recursive_results_reuse_their_checked_family_across_callers() {
+    let src = "enum expr = num int | add expr expr
+use expr::*
+our build (n:int): expr = if n == 0: num 0 else: add (num n) (build (n - 1))
+my change e =
+    case e:
+        num n -> num (n + 1)
+        add l r -> add (change l) (change r)
+my eval e =
+    case e:
+        num n -> n
+        add l r -> eval l + eval r
+my original = build 10
+eval (change original)
+eval original
+eval (build 5)";
+    for source in [
+        src.to_owned(),
+        src.replace("our build (n:int): expr", "my build n"),
+    ] {
+        assert_eq!(
+            compile(&source).run(&mut Vec::new(), 512).unwrap(),
+            ["66", "55", "15"]
+        );
+    }
+}
+
+#[test]
+fn swapping_roots_and_reusing_a_child_preserves_sharing() {
+    let src = "enum digits = num int | pair digits digits
+use digits::*
+my left x = case x: num n -> n, pair a b -> left a
+our combine (n:int) (x:digits) (y:digits):digits =
+    if n == 0: x else: combine (n - 1) y (pair x x)
+left (combine 40 (num 11) (num 42))
+left (combine 41 (num 11) (num 42))";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 512).unwrap(),
+        ["11", "42"]
+    );
+}
+
+#[test]
 fn rebuilt_siblings_pass_through_the_existing_table() {
     let src = "enum expr = num int | add expr expr
 use expr::*

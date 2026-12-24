@@ -161,9 +161,12 @@ fn collect_scalar(i: usize, actual: &Data, moves: &mut Vec<(Data, usize)>) -> bo
 // fills its own staging slots and publishes an immutable packet. A
 // resumed caller opens the packet only after its registers are restored.
 #[derive(Clone)]
-pub(super) struct Return {
-    recipe: Rc<[escape::Alternative]>,
-    staging: Data,
+pub(super) enum Return {
+    Tuple {
+        recipe: Rc<[escape::Alternative]>,
+        staging: Data,
+    },
+    Tree(Rc<Tree>),
 }
 
 impl Driver<'_> {
@@ -219,24 +222,33 @@ impl Driver<'_> {
                 .collect(),
         );
         let recipe = Rc::from([self.recipe(staging.clone(), site)?]);
-        self.effects.tails.last_mut().unwrap().product_result = Some(Return { recipe, staging });
+        self.effects.tails.last_mut().unwrap().product_result =
+            Some(Return::Tuple { recipe, staging });
         Ok(())
     }
 }
 
 impl Return {
     pub(super) fn port(&self, d: &mut Driver<'_>) -> Port {
+        let recipe = match self {
+            Self::Tuple { recipe, .. } => recipe,
+            Self::Tree(tree) => return tree.port(d),
+        };
         let slot = d.opaque(crate::recursive::branch::handlers::Kind::Closure);
-        d.effects.closures.insert(slot, self.recipe.clone());
+        d.effects.closures.insert(slot, recipe.clone());
         Port::Product(slot)
     }
 
     pub(super) fn pack(self, d: &mut Driver<'_>, result: Data, site: &Node) -> Check<Port> {
         use crate::recursive::branch::handlers::Closing;
-        d.write(&self.staging, result, site)?;
+        let (recipe, staging) = match &self {
+            Self::Tuple { recipe, staging } => (recipe, staging),
+            Self::Tree(tree) => return tree.pack(d, result, site),
+        };
+        d.write(staging, result, site)?;
         let port = self.port(d);
         d.emit_control(Control::Closing(Closing::Make {
-            tag: self.recipe[0].tag,
+            tag: recipe[0].tag,
             to: port.slot().unwrap(),
         }));
         Ok(port)
