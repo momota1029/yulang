@@ -158,6 +158,40 @@ pub(super) fn choice_pattern_of(site: &Node) -> Option<Node> {
 const CHOICE_CHECK_DEPTH: usize = 128;
 
 impl Driver<'_> {
+    // Only a direct component of a single ordinary tuple arm uses this
+    // scalar annotation view. It is not a type test or an operation pattern.
+    pub(super) fn tuple_case_annotation(&self, pat: &Node) -> Check<Option<(Pattern, Base, Node)>> {
+        let Some(tuple) = pat
+            .parent()
+            .filter(|head| head.kind() == K::ParenthesizedPattern && product::comma(head))
+        else {
+            return Ok(None);
+        };
+        if !ungroup(pat)
+            .children()
+            .any(|n| n.kind() == K::PatternTypeAnnotation)
+        {
+            return Ok(None);
+        }
+        let Some(root) = choice_pattern_of(pat) else {
+            return Ok(None);
+        };
+        if root
+            .parent()
+            .and_then(|arm| arm.parent())
+            .and_then(|block| block.parent())
+            .and_then(|case| case.first_child())
+            .is_some_and(|first| first.kind() == K::CaseLabel)
+        {
+            return Ok(None);
+        }
+        if !matches!(alternatives(&root), Ok(choices) if choices.len() == 1 && choices[0].0 == tuple)
+        {
+            return Ok(None);
+        }
+        case_annotation(self.types_at(pat), pat)
+    }
+
     // §3b.6. A guard and its body have one lexical interface, even
     // when a particular subject can never match an alternative.
     pub(super) fn check_ordinary_choice(&self, pat: &Node) -> Check<()> {
@@ -213,6 +247,13 @@ impl Driver<'_> {
     fn ordinary_choice_names(&self, pat: &Node, depth: usize, in_tag: bool) -> Option<ChoiceNames> {
         let at_arm_root = depth == CHOICE_CHECK_DEPTH;
         let depth = depth.checked_sub(1)?;
+        if let Some((pattern, _, _)) = self.tuple_case_annotation(pat).ok()? {
+            let mut names = ChoiceNames::default();
+            for name in pattern.binders {
+                names.bind(name, pat, in_tag);
+            }
+            return Some(names);
+        }
         let mut first: Option<ChoiceNames> = None;
         for (head, payload, aliases) in binding_alternatives(pat).ok()? {
             let mut current = if head.kind() == K::SymbolPattern {
@@ -791,7 +832,18 @@ impl Driver<'_> {
         let mut gates = Vec::new();
         for (i, field) in fields.enumerate() {
             let part = if let Some(xs) = tuple {
-                self.match_pattern(&local, &xs[i], &field)?
+                if let Some((mut pattern, base, ty)) = self.tuple_case_annotation(&field)? {
+                    let value = self.case_binding(xs[i].clone(), base, &ty)?;
+                    Match {
+                        test: bit(true),
+                        bindings: BTreeMap::from([(pattern.binders.remove(0), value)]),
+                        total: true,
+                        optional: vec![],
+                        missing: false,
+                    }
+                } else {
+                    self.match_pattern(&local, &xs[i], &field)?
+                }
             } else if field.kind() == K::RecordPatternSpreadItem {
                 self.match_pattern(&local, subject, &one(&field, K::Pattern)?)?
             } else {

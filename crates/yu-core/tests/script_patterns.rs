@@ -1142,3 +1142,39 @@ fn nested_rest_binding_retains_the_input_and_checks_every_projection() {
         assert!(compile(src).is_err(), "{src}");
     }
 }
+
+#[test]
+fn typed_tuple_case_checks_each_projected_component() {
+    let source = include_str!("fixtures/typed-tuple-case.yu");
+    assert_eq!(run(source).1, "41\n1\n41.0\n42\n(41.0, (41, true))\n41\n");
+    let lib = Prelude::standard().unwrap();
+    let body = "pub f () = case (41,true):\n    (n:int,b:bool) -> n\n    (m:str,_) -> 0\n";
+    for source in [
+        body.to_owned(),
+        format!("{body}f()"),
+        "case (41,true): (n:bool,_) -> 0, _ -> 1".into(),
+        "case (41,true): (n:int,true) if true -> n, (n:int,false) -> n".into(),
+    ] {
+        let expected = if source.contains("if true") {
+            Cause::NonExhaustiveCase
+        } else {
+            Cause::InconsistentTypes
+        };
+        assert_eq!(
+            lib.compile_script(source.clone().into())
+                .err()
+                .unwrap()
+                .cause,
+            expected,
+            "{source}"
+        );
+        assert!(lib.inspect_script(source.into()).is_err());
+    }
+    assert_eq!(
+        compile("case (41,true): (n:int,n:bool) -> n")
+            .err()
+            .unwrap()
+            .cause,
+        Cause::Duplicate("n".into()),
+    );
+}

@@ -377,3 +377,11 @@ fn destructured_reference_does_not_exist_after_an_escape_on_cps() {
         "3\n7\n13\n17\n19\n(29, 29)\n31\n47\n",
     );
 }
+
+#[test]
+fn typed_tuple_case_uses_the_original_subject_and_the_annotated_binder() {
+    check(
+        include_str!("../fixtures/typed-tuple-case.yu"),
+        "41\n1\n41.0\n42\n(41.0, (41, true))\n41\n",
+    );
+}

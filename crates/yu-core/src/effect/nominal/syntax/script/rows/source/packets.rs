@@ -419,7 +419,18 @@ impl Source<'_, '_> {
                 supplied.insert(key.clone(), raw);
                 raw
             };
-            total &= self.part(&child, item, original, frame)?;
+            if frame.mode != Mode::Operation
+                && let Some((mut pattern, base, ty)) = self
+                    .d
+                    .tuple_case_annotation(&child)
+                    .map_err(|err| self.schedule.invalid = Some(self.d.locate(&child, err)))
+                    .ok()?
+            {
+                let declared = self.annotated_case_port(item, base, &ty);
+                self.bind_payload(frame, pattern.binders.remove(0), declared, &child)?;
+            } else {
+                total &= self.part(&child, item, original, frame)?;
+            }
             fields.insert(key, item);
         }
         self.g.product(demand, fields, false);

@@ -194,7 +194,13 @@ fn tuple_tests(
 ) -> Check<bool> {
     for (i, child) in tuple.children().enumerate() {
         path.push(Field::Index(i));
-        let success = tests(d, &child, path, row, false)?;
+        let success = if d.tuple_case_annotation(&child)?.is_some() {
+            // The typed binder is irrefutable; its projected input is
+            // constrained by the same annotation in the row checker.
+            true
+        } else {
+            tests(d, &child, path, row, false)?
+        };
         path.pop();
         if !success {
             return Ok(false);

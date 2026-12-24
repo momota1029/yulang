@@ -666,9 +666,13 @@ impl<'lib> Source<'_, 'lib> {
                     .is_ok_and(|head| {
                         syntax::comma(&head)
                             && Some(head.children().count()) == fixed_arity
-                            && head
-                                .children()
-                                .all(|child| Pattern::read(self.d.types_at(&child), &child).is_ok())
+                            && head.children().all(|child| {
+                                Pattern::read(self.d.types_at(&child), &child).is_ok()
+                                    || self
+                                        .d
+                                        .tuple_case_annotation(&child)
+                                        .is_ok_and(|p| p.is_some())
+                            })
                     });
                 record_completion = record_completion
                     && one(&pattern::ungroup(node), K::RecordPattern)

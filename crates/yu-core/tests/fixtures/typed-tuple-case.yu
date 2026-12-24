@@ -1,0 +1,10 @@
+say: case (41,true):
+    (n:int,b:bool) -> n
+say: case ({say 1; 41},true):
+    (n:float,b:bool) if {say n; false} -> 0
+    (raw,b) -> raw + 1
+say: case (41,true):
+    (n:float,b:bool) as whole -> (n,whole)
+say: case (41,false):
+    (n:int,true) -> 0
+    (n:int,false) -> n

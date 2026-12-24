@@ -2774,6 +2774,9 @@ result()`;
         assert.equal(invalid.stdout, "", source);
     }
 }
+const typedTupleCase = run(read("../../../crates/yu-core/tests/fixtures/typed-tuple-case.yu").toString("utf8"));
+assert.equal(typedTupleCase.error, null);
+assert.equal(typedTupleCase.stdout, "41\n1\n41.0\n42\n(41.0, (41, true))\n41\n");
 const restListParameter = run(read("../../../crates/yu-core/tests/fixtures/rest-list-parameter.yu").toString("utf8"));
 assert.equal(restListParameter.error, null);
 assert.deepEqual(restListParameter.types.find(([name]) => name === "keep"), ["keep", "list int -> list int"]);
