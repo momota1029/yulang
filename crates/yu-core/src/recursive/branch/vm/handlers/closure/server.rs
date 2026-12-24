@@ -1,4 +1,4 @@
-//! Terminal dispatch for the Y2 mock server (server-resource-api, 2026-07-02).
+//! Terminal dispatch for finite mock and open loopback listeners.
 //! An accept is one suspension. Each event resumes the same suffix with a
 //! fresh request. Provider state and already-published outputs stay outside.
 use super::super::super::lists::List;
@@ -53,6 +53,11 @@ impl Send {
 
 type Event = (BigInt, Vec<u8>, BigInt);
 
+enum Pending {
+    Queued(std::vec::IntoIter<Event>),
+    Listening { listener: BigInt, slot: BigInt },
+}
+
 pub(in super::super) struct Suspended {
     next: usize,
     reply: usize,
@@ -60,7 +65,7 @@ pub(in super::super) struct Suspended {
     frames: Saved<Frame>,
     cells: Box<[Slot]>,
     choices: Choices,
-    remaining: std::vec::IntoIter<Event>,
+    remaining: Pending,
 }
 
 fn pack(tag: usize, fields: Vec<Slot>) -> Slot {
@@ -154,20 +159,30 @@ impl Runtime<'_> {
             }
             HostOp::Accept(tag) => {
                 let id = number(payload?)?;
-                let Response::Accept(events) =
-                    (self.provider)(request.send, RequestKind::Accept(id))?
-                else {
-                    return None;
+                let (first, more) = match (self.provider)(request.send, RequestKind::Accept(id))? {
+                    Response::Accept(events) => {
+                        let mut remaining = events.into_iter();
+                        let Some(first) = remaining.next() else {
+                            // Drop this suffix. Older siblings can still run.
+                            self.frames = Stack::default();
+                            *choices = Choices::default();
+                            return Some(steps.len());
+                        };
+                        (
+                            first,
+                            (remaining.len() != 0).then_some(Pending::Queued(remaining)),
+                        )
+                    }
+                    Response::Connection(meta, bytes, slot) => {
+                        let pending = Pending::Listening {
+                            listener: id.clone(),
+                            slot: slot.clone(),
+                        };
+                        ((meta, bytes, slot), Some(pending))
+                    }
+                    _ => return None,
                 };
-                let mut remaining = events.into_iter();
-                let Some(first) = remaining.next() else {
-                    // No event resumed this branch. Its suspended suffix is
-                    // dropped; older siblings, if any, are still runnable.
-                    self.frames = Stack::default();
-                    *choices = Choices::default();
-                    return Some(steps.len());
-                };
-                if remaining.len() > 0 {
+                if let Some(remaining) = more {
                     // Dispatch already restored the windows skipped during
                     // lookup, including any detached body registers.
                     self.events.push(Suspended {
@@ -198,13 +213,29 @@ impl Runtime<'_> {
         let Some(saved) = self.events.last_mut() else {
             return Some(None);
         };
-        let answer = request_value(saved.tag, saved.remaining.next()?);
+        let (event, done) = match &mut saved.remaining {
+            Pending::Queued(events) => (events.next()?, events.len() == 0),
+            Pending::Listening { listener, slot } => {
+                let request = RequestKind::NextConnection {
+                    listener,
+                    previous: slot,
+                };
+                let Response::Connection(meta, bytes, next) =
+                    (self.provider)(saved.next - 1, request)?
+                else {
+                    return None;
+                };
+                *slot = next.clone();
+                ((meta, bytes, next), false)
+            }
+        };
+        let answer = request_value(saved.tag, event);
         let next = saved.next;
         self.frames.restore(&saved.frames);
         cells.clone_from_slice(&saved.cells);
         *choices = saved.choices.fork(&saved.cells);
         put(Some(saved.reply), Some(answer), cells, choices)?;
-        if saved.remaining.len() == 0 {
+        if done {
             self.events.pop();
         }
         Some(Some(next))

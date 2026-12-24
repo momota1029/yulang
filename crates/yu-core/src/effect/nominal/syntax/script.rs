@@ -310,6 +310,9 @@ impl Script {
         let mut terminal_failure = None;
         let mut files = host::Files::default();
         let mut server = host::Server::default();
+        // A live listener never returns a finite root vector. Keep writes
+        // observable without appending a root for every connection.
+        let streaming = std::cell::Cell::new(false);
         let steps = &self.steps;
         let publish = &self.publish;
         // A writer can re-enter the same script. The inner call executes
@@ -335,6 +338,7 @@ impl Script {
             match event {
                 Event::Pending(_) => return None,
                 Event::Private | Event::List { .. } | Event::Opaque(_) => (),
+                Event::Root | Event::ScalarRoot if streaming.get() => (),
                 Event::Root => roots.push(value.to_string()),
                 Event::ScalarRoot => roots.push(display(value)),
                 Event::Destination => {
@@ -414,7 +418,15 @@ impl Script {
                         ArgSource::Destination => Arguments::materialize(destination, None),
                     },
                 ) {
-                    Ok(value) => Some(value),
+                    Ok(value) => {
+                        if matches!(
+                            value,
+                            crate::recursive::branch::handlers::Response::Connection(..)
+                        ) {
+                            streaming.set(true);
+                        }
+                        Some(value)
+                    }
                     Err(e) => {
                         terminal_failure = Some(e);
                         None

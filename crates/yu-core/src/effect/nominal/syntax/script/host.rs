@@ -12,6 +12,8 @@ mod float_rows;
 mod hdf5;
 #[cfg(all(feature = "read-streams", not(target_family = "wasm")))]
 mod read_stream;
+#[cfg(not(target_family = "wasm"))]
+mod tcp;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Host {
@@ -64,12 +66,28 @@ impl Host {
             RequestKind::Respond { slot, payload } if self == Host::MockServer => {
                 server.respond(slot, payload)
             }
+            #[cfg(not(target_family = "wasm"))]
+            RequestKind::Listen(port) if self == Host::Native => Ok(server.tcp.bind(port)),
+            #[cfg(not(target_family = "wasm"))]
+            RequestKind::Port(listener) if self == Host::Native => server.tcp.port(listener),
+            #[cfg(not(target_family = "wasm"))]
+            RequestKind::Accept(listener) if self == Host::Native => {
+                server.tcp.accept(listener, None)
+            }
+            #[cfg(not(target_family = "wasm"))]
+            RequestKind::NextConnection { listener, previous } if self == Host::Native => {
+                server.tcp.accept(listener, Some(previous))
+            }
+            #[cfg(not(target_family = "wasm"))]
+            RequestKind::Respond { slot, payload } if self == Host::Native => {
+                server.tcp.respond(slot, payload)
+            }
             RequestKind::Listen(_) | RequestKind::Port(_) => {
                 Err(unavailable("std::io::net::net", site))
             }
-            RequestKind::Accept(_) | RequestKind::Respond { .. } => {
-                Err(unavailable("std::io::net::server", site))
-            }
+            RequestKind::Accept(_)
+            | RequestKind::Respond { .. }
+            | RequestKind::NextConnection { .. } => Err(unavailable("std::io::net::server", site)),
             RequestKind::Shape(action, value) => shape(action, value).map(Response::Shape),
             RequestKind::Resource(path) => resource(path)
                 .map(Response::Resource)
@@ -178,6 +196,8 @@ impl Host {
 // particular, restoring a branch must never restore a spent reply slot.
 #[derive(Default)]
 pub(super) struct Server {
+    #[cfg(not(target_family = "wasm"))]
+    tcp: tcp::Sockets,
     ports: Vec<BigInt>,
     responded: Vec<bool>,
 }
@@ -215,20 +235,24 @@ impl Server {
         if *used {
             return Ok(Response::NetError(4, None));
         }
-        let bytes = payload
-            .iter()
-            .map(|v| match v {
-                Value::Num(n) => u8::try_from(n).ok(),
-                _ => None,
-            })
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| RunError::Abort("invalid response bytes".into()))?;
+        let bytes = byte_values(payload)?;
         *used = true;
         let text = String::from_utf8_lossy(&bytes);
         Ok(Response::Respond(Some(
             format!("mock-server respond {slot}: {text}\n").into(),
         )))
     }
+}
+
+fn byte_values(payload: &[Value]) -> Result<Vec<u8>, RunError> {
+    payload
+        .iter()
+        .map(|v| match v {
+            Value::Num(n) => u8::try_from(n).ok(),
+            _ => None,
+        })
+        .collect::<Option<_>>()
+        .ok_or_else(|| RunError::Abort("invalid response bytes".into()))
 }
 
 // Share the immutable source tree. Only a diagnostic renders the line.

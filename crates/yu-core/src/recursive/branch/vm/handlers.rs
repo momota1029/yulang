@@ -197,6 +197,11 @@ pub(crate) enum RequestKind<'a> {
     Listen(&'a num_bigint::BigInt),
     Port(&'a num_bigint::BigInt),
     Accept(&'a num_bigint::BigInt),
+    #[cfg_attr(target_family = "wasm", expect(dead_code))]
+    NextConnection {
+        listener: &'a num_bigint::BigInt,
+        previous: &'a num_bigint::BigInt,
+    },
     Respond {
         slot: &'a num_bigint::BigInt,
         payload: &'a [super::Value],
@@ -236,6 +241,9 @@ pub(crate) enum Response {
     Port(num_bigint::BigInt),
     // One answer per host event, in order: metadata, bytes, reply slot.
     Accept(Vec<(num_bigint::BigInt, Vec<u8>, num_bigint::BigInt)>),
+    // One completed connection. The provider stays open across resumes.
+    #[cfg_attr(target_family = "wasm", expect(dead_code))]
+    Connection(num_bigint::BigInt, Vec<u8>, num_bigint::BigInt),
     Respond(Option<Arc<str>>),
     // Error indices are 1..=6 in the order of net_err constructors.
     NetError(usize, Option<Arc<str>>),
