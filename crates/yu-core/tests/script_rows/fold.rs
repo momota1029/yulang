@@ -411,3 +411,79 @@ say: case state:
     compile(source).run(&mut out, 4096).unwrap();
     assert_eq!(out, b"just 1\nnil\njust 7\njust 6\njust 1\nnil\n2\n");
 }
+
+#[test]
+fn user_dictionary_delegation_runs_once_through_every_consumer() {
+    let src = r#"struct bag 'a { xs:list 'a }
+impl Fold (bag 'x):
+    type item = 'x
+    our b.fold z f = b.xs.fold z f
+my b = bag {xs:[3,1,3]}
+my total s x = s+x
+say: b.fold 0 total
+say: b.map: \x -> x+1
+say: (each b).list
+for x in b: say x"#;
+    let mut output = Vec::new();
+    compile(src).run(&mut output, 128).unwrap();
+    assert_eq!(output, b"7\n[4, 2, 4]\n[3, 1, 3]\n3\n1\n3\n");
+}
+
+#[test]
+fn associated_tuple_items_preserve_both_parameters_before_execution() {
+    let src = r#"struct duo 'k 'v {key:'k, value:'v} with:
+    impl Fold:
+        type item = ('k,'v)
+        our p.fold z f = f z (p.key,p.value)
+our collect x = (each (duo {key:x, value:"ok"})).list
+our get_key x = (duo {key:x, value:"ok"}).fold 0: \s p -> s + p.0
+say: collect 1
+say: get_key 2"#;
+    check(
+        src,
+        &[
+            ("collect", "'a -> list ('a, str)"),
+            ("get_key", "'a -> ('a | int) where ('a | int): Add"),
+        ],
+    );
+    let mut output = Vec::new();
+    compile(src).run(&mut output, 128).unwrap();
+    assert_eq!(output, b"[(1, ok)]\n2\n");
+}
+
+#[test]
+fn check_the_whole_dictionary_even_if_no_one_calls_it() {
+    for src in [
+        "struct duo 'k 'v { key:'k, value:'v } with:
+    impl Fold:
+        type item = ('k,'v)
+        our p.fold z f = f z (p.value,p.key)",
+        "struct bag 'a { xs:list 'a } with:
+    impl Fold:
+        type item = 'a
+        our p.fold z f = p.xs.fold 1 f",
+        "struct bag 'a { xs:list 'a } with:
+    impl Fold:
+        type item = 'a
+        our p.fold z f = f z 3",
+        "struct reader 'a 'e { x:'a, observe:'a -> ['e] bool } with:
+    impl Fold:
+        type item = 'a
+        our p.fold z f =
+            if p.observe p.x: f z p.x
+            else: z",
+        "struct bag 'a { xs:list 'a } with:
+    impl Fold:
+        type item = 'a
+        our p.fold z f =
+            say 1
+            p.xs.fold z f",
+    ] {
+        let e = Prelude::standard()
+            .unwrap()
+            .compile_script(src.into())
+            .err()
+            .unwrap_or_else(|| panic!("accepted {src}"));
+        assert_eq!(e.cause, Cause::InconsistentTypes, "{src}");
+    }
+}

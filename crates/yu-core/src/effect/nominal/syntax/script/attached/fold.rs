@@ -6,8 +6,60 @@ use super::*;
 
 pub(super) struct Plan {
     identity: usize,
-    fields: Rc<[String]>,
+    fields: Option<Rc<[String]>>,
     item: Option<Item>,
+}
+
+/// Store positions rather than source nodes in the inferred receiver.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in super::super) enum FoldType {
+    Column(Column),
+    Tuple(Vec<Self>),
+    List(Box<Self>),
+}
+
+#[derive(Clone)]
+pub(in super::super) struct Traversal {
+    pub owner: String,
+    pub binding: Node,
+    pub names: [String; 3],
+    pub expr: Node,
+    pub item: Arc<FoldType>,
+    pub position: Option<usize>,
+}
+
+impl FoldType {
+    fn read(catalog: &Catalog, ty: &Node, vars: &HashMap<String, usize>) -> Check<Self> {
+        if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
+            let mut items = group
+                .children()
+                .map(|t| Self::read(catalog, &t, vars))
+                .collect::<Check<Vec<_>>>()?;
+            return match items.len() {
+                0 => Err(unsupported(ty)),
+                1 => Ok(items.remove(0)),
+                _ => Ok(Self::Tuple(items)),
+            };
+        }
+        if identifier(ty).is_ok_and(|s| s == "list")
+            && let Ok(arg) = one(ty, K::TypeApplyArgument)
+        {
+            return Ok(Self::List(Box::new(Self::read(
+                catalog,
+                &one(&arg, K::TypeExpression)?,
+                vars,
+            )?)));
+        }
+        let col = match result_type(&catalog.aliases, ty)? {
+            ResultType::Param(name) => Column::Parameter(
+                *vars
+                    .get(&name)
+                    .ok_or_else(|| error(ty, Cause::Unknown(name.clone())))?,
+            ),
+            ResultType::Atom(base) => Column::Fixed(base),
+        };
+        Ok(Self::Column(col))
+    }
 }
 
 // The covariant nominal fragment currently carries one child port.
@@ -48,7 +100,7 @@ impl Catalog {
     }
 
     pub(in super::super) fn traversal_fields(&self, name: &str) -> Option<Rc<[String]>> {
-        Some(self.traversals.get(name)?.as_ref()?.fields.clone())
+        self.traversals.get(name)?.as_ref()?.fields.clone()
     }
 
     pub(in super::super) fn projections(&self, name: &str, site: &Node) -> Check<Rc<[String]>> {
@@ -56,7 +108,7 @@ impl Catalog {
             .get(name)
             .ok_or_else(|| error(site, Cause::Unknown("Fold".into())))?
             .as_ref()
-            .map(|plan| plan.fields.clone())
+            .and_then(|plan| plan.fields.clone())
             .ok_or_else(|| error(site, Cause::Ambiguous("Fold".into())))
     }
 
@@ -73,19 +125,7 @@ impl Catalog {
             return Err(error(&output, Cause::Unknown(identifier(&output)?)));
         }
         let ty = one(&output, K::TypeExpression)?;
-        let mut item = result_type(&self.aliases, &ty)?;
-        if let ResultType::Param(name) = &mut item {
-            let index = vars
-                .get(name)
-                .ok_or_else(|| error(&ty, Cause::Unknown(name.clone())))?;
-            *name = fields
-                .vars
-                .iter()
-                .find(|(_, i)| *i == index)
-                .ok_or_else(|| unsupported(&ty))?
-                .0
-                .clone();
-        }
+        let item = FoldType::read(self, &ty, vars)?;
         let [(pat, Some(body))] = members.as_slice() else {
             return Err(error(block, Cause::InvalidConstruction));
         };
@@ -120,6 +160,87 @@ impl Catalog {
         let [this, seed, step] = names.as_slice() else {
             return Err(error(pat, Cause::Arity));
         };
+        let order = Self::projection_order(body, this, seed, step).ok();
+        let identity = self.traversals.len();
+        let (order, port) = if let Some(projections) = order {
+            let mut order = Vec::new();
+            for field in projections {
+                let key = identifier(&field)?;
+                let actual = fields
+                    .types
+                    .get(&key)
+                    .ok_or_else(|| error(&field, Cause::Unknown(key.clone())))?;
+                if FoldType::read(self, actual, &fields.vars)? != item {
+                    return Err(mismatch(&field));
+                }
+                order.push(key);
+            }
+            let port = match item {
+                FoldType::Column(Column::Fixed(base)) if fields.vars.is_empty() => {
+                    Some(Item::Fixed(base))
+                }
+                FoldType::Column(Column::Parameter(_))
+                    if fields.vars.len() == 1
+                        && fields.ordered.iter().all(|(key, t)| {
+                            t.is_some() || fields.types[key].first_child().is_none()
+                        }) =>
+                {
+                    Some(Item::Parameter(
+                        fields
+                            .ordered
+                            .iter()
+                            .filter(|(_, ty)| ty.is_none())
+                            .map(|(name, _)| name.clone())
+                            .collect(),
+                    ))
+                }
+                _ => None,
+            };
+            (Some(order.into()), port)
+        } else {
+            let binding = pat
+                .ancestors()
+                .find(|n| n.kind() == K::BindingStatement)
+                .ok_or_else(|| unsupported(pat))?;
+            self.fold_bodies.push(Traversal {
+                owner: owner.to_owned(),
+                binding,
+                expr: body.clone(),
+                names: [this.clone(), seed.clone(), step.clone()],
+                item: Arc::new(item.clone()),
+                position: None,
+            });
+            (None, None)
+        };
+        let layout = self
+            .layouts
+            .get_mut(owner)
+            .ok_or_else(|| unsupported(block))?;
+        Arc::make_mut(layout).fold =
+            (port.is_none() && !self.traversals.contains_key(owner)).then(|| Arc::new(item));
+        self.traversals
+            .entry(owner.into())
+            .and_modify(|slot| *slot = None)
+            .or_insert(Some(Plan {
+                identity,
+                fields: order,
+                item: port,
+            }));
+        Ok(())
+    }
+
+    pub(in super::super) fn ambiguous_fold(&self, name: &str) -> bool {
+        self.traversals.get(name).is_some_and(Option::is_none)
+    }
+
+    // This is only an optimization test. On failure the ordinary function
+    // checker still validates the complete implementation, even if unused.
+    fn projection_order(
+        body: &Node,
+        this: &String,
+        seed: &String,
+        step: &String,
+    ) -> Check<Vec<Node>> {
         let mut chain = strip(body)?;
         let mut order = Vec::new();
         loop {
@@ -153,41 +274,12 @@ impl Catalog {
             if identifier(&base)? != *this || this == "_" {
                 return Err(mismatch(&base));
             }
-            let key = identifier(&field)?;
-            let actual = fields
-                .types
-                .get(&key)
-                .ok_or_else(|| error(&field, Cause::Unknown(key.clone())))?;
-            if result_type(&self.aliases, actual)? != item {
-                return Err(mismatch(&field));
-            }
-            order.push(key);
+            identifier(&field)?;
+            order.push(field);
             chain = strip(&previous)?;
         }
-        // Fresh.Effect.ScriptRows.Fold.Body.lower. The innermost call happens first.
         order.reverse();
-        let identity = self.traversals.len();
-        let item = match item {
-            ResultType::Atom(base) if fields.vars.is_empty() => Some(Item::Fixed(base)),
-            ResultType::Param(_) if fields.vars.len() == 1 => Some(Item::Parameter(
-                fields
-                    .ordered
-                    .iter()
-                    .filter(|(_, ty)| ty.is_none())
-                    .map(|(name, _)| name.clone())
-                    .collect(),
-            )),
-            _ => None,
-        };
-        self.traversals
-            .entry(owner.into())
-            .and_modify(|slot| *slot = None)
-            .or_insert(Some(Plan {
-                identity,
-                fields: order.into(),
-                item,
-            }));
-        Ok(())
+        Ok(order)
     }
 }
 

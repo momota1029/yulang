@@ -5,6 +5,101 @@ use super::*;
 use attached::{Body, Column, Output};
 
 impl Driver<'_> {
+    // §6.2. A Fold dictionary is valid for every accumulator, receiver
+    // argument and callback. Check independently of concrete invocations.
+    pub(in super::super::super) fn check_fold_body(
+        &mut self,
+        body: &attached::Traversal,
+    ) -> Check<()> {
+        let expr = &body.expr;
+        let mut g = Graph::with_casts(self);
+        let layout = &self.attached.layouts[&body.owner];
+        let boundary = g.port();
+        let mut args = Vec::new();
+        let mut stored_rows = Vec::new();
+        let mut columns = Product::new();
+        for (i, &row) in layout.rows.iter().enumerate() {
+            let value = if row {
+                let effect = g.row();
+                stored_rows.push(effect);
+                data_fields::row_argument(&mut g, effect)
+            } else {
+                g.rigid(boundary)
+            };
+            args.push(value);
+            columns.insert(Field::Index(i), g.nominal_slot(layout, i, value, true));
+        }
+        let tuple = g.port();
+        g.product(tuple, columns, true);
+        let receiver = g.variant(
+            Head {
+                owner: Nominal::projected(&body.owner, layout.id),
+                name: body.owner.as_str().into(),
+                layout: Some(layout.clone()),
+            },
+            tuple,
+            true,
+        );
+        let acc = g.rigid(boundary);
+        let item = g
+            .fold_value(&body.item, &args, false)
+            .ok_or_else(|| unsupported(expr))?;
+        let first = g.row();
+        let last = g.row();
+        let next = g.arrow(item, acc, last);
+        let step = g.arrow(acc, next, first);
+        let now = g.row();
+        let params = body
+            .names
+            .iter()
+            .cloned()
+            .zip([receiver, acc, step])
+            .filter(|(k, _)| k != "_")
+            .collect();
+        let mut schedule = Schedule::default();
+        let mut dots = Vec::new();
+        let locals = HashMap::new();
+        let mut source = Source {
+            marker: None,
+            d: self,
+            position: body.position,
+            params: &params,
+            locals: &locals,
+            g: &mut g,
+            dots: &mut dots,
+            in_arm: false,
+            owner: 0,
+            schedule: &mut schedule,
+        };
+        let Some(out) = source.expr(expr, now) else {
+            return Err(schedule
+                .invalid
+                .or(schedule.missing)
+                .unwrap_or_else(|| unsupported(expr)));
+        };
+        g.flow(out, acc);
+        if !stored_rows.is_empty() {
+            // Reading an effectful field does not grant its row to fold.
+            g.local_rows.push((stored_rows, now, out));
+        }
+        let solved = handler::resolve(self, &locals, &mut g, dots, &mut schedule);
+        if let Some(e) = schedule.invalid.or(schedule.missing) {
+            return Err(e);
+        }
+        if solved != Some(true)
+            || g.selection_error.is_some()
+            || !g.elements.is_empty()
+            || !g.visible(now).is_empty()
+        {
+            return Err(mismatch(expr));
+        }
+        if self.selections.is_some() {
+            members::implementation(self, &g, expr, receiver);
+        }
+        self.publish_plans(&mut g);
+        Ok(())
+    }
+
     pub(in super::super::super) fn check_method_body(
         &mut self,
         body: &Body,

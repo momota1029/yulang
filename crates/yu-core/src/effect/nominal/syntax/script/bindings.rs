@@ -634,11 +634,25 @@ impl Driver<'_> {
                     K::StructDeclaration if &item == repr => {}
                     K::BindingStatement => self.method(&item, name, position)?,
                     K::ImplDeclaration => {
+                        let index = self.attached.fold_bodies.len();
                         self.attached
-                            .attach(name, &shape, &item, &self.effects.catalog)?
+                            .attach(name, &shape, &item, &self.effects.catalog)?;
+                        self.install_fold(index, position)?;
                     }
                     _ => return Err(unsupported(&item)),
                 }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn install_fold(&mut self, index: usize, position: Option<usize>) -> Check<()> {
+        if let Some(body) = self.attached.fold_bodies.get_mut(index) {
+            body.position = position;
+            let owner = body.owner.clone();
+            let binding = body.binding.clone();
+            if !self.attached.ambiguous_fold(&owner) {
+                self.method(&binding, &owner, position)?;
             }
         }
         Ok(())

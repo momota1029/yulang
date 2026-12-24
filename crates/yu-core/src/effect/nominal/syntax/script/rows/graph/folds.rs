@@ -4,6 +4,61 @@ use super::*;
 use crate::method::demand::{Bounds, Demand, origin_groups};
 
 impl Graph {
+    pub(in super::super) fn fold_value(
+        &mut self,
+        ty: &attached::FoldType,
+        params: &[Id],
+        provided: bool,
+    ) -> Option<Id> {
+        use attached::{Column, FoldType};
+        let result = match ty {
+            FoldType::Column(Column::Parameter(i)) => *params.get(*i)?,
+            FoldType::Column(Column::Fixed(base)) => {
+                let id = self.port();
+                if provided {
+                    self.supply(id, Bound::scalar(*base));
+                } else {
+                    self.require(id, Bound::scalar(*base));
+                }
+                id
+            }
+            FoldType::Tuple(types) => {
+                let mut fields = Product::new();
+                for (i, t) in types.iter().enumerate() {
+                    fields.insert(Field::Index(i), self.fold_value(t, params, provided)?);
+                }
+                let id = self.port();
+                self.product(id, fields, provided);
+                id
+            }
+            FoldType::List(inner) => {
+                let item = self.fold_value(inner, params, provided)?;
+                self.list(item, provided)
+            }
+        };
+        Some(result)
+    }
+
+    // The shape witness identifies the dictionary, never the actual ports.
+    // Project a fresh demand at this source to preserve width and variance.
+    pub(super) fn project_fold(&mut self, source: Id, head: Head, item: Id) -> Option<()> {
+        let layout = head.layout.as_ref()?;
+        let ty = layout.fold.as_ref()?;
+        let params = (0..layout.arity).map(|_| self.port()).collect::<Vec<_>>();
+        let slots = params
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| (Field::Index(i), self.nominal_slot(layout, i, p, false)))
+            .collect();
+        let tuple = self.port();
+        self.product(tuple, slots, false);
+        let value = self.fold_value(ty, &params, true)?;
+        let demand = self.variant(head, tuple, false);
+        self.flow(source, demand);
+        self.flow(value, item);
+        Some(())
+    }
+
     pub(in super::super) fn fold_receiver(
         &mut self,
         name: &str,

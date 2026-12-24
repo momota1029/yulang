@@ -43,8 +43,8 @@ mod recursive;
 pub(super) mod table;
 pub(super) use arithmetic::Arithmetic;
 pub(in super::super) use arithmetic::operator_contract;
-pub(super) use fold::Item;
 pub(in super::super) use fold::fold_contract;
+pub(super) use fold::{FoldType, Item, Traversal};
 
 // One shared index for the solver. Layouts contain declaration IDs only,
 // so a role returning its own receiver does not create an Arc cycle.
@@ -76,6 +76,7 @@ pub(super) struct Catalog {
     pub list_keys: bool,
     pub option_owner: Option<usize>,
     traversals: HashMap<String, Option<fold::Plan>>,
+    pub fold_bodies: Vec<Traversal>,
 }
 
 #[derive(Clone, Debug)]
@@ -152,10 +153,12 @@ pub(super) struct Dictionary {
 #[derive(Clone, Debug)]
 pub(super) struct Layout {
     pub id: usize,
+    pub fold: Option<Arc<FoldType>>,
     pub arity: usize,
     pub recursive: bool,
     pub rows: Vec<bool>,
     pub arrows: bool,
+    applied: bool,
     list_slots: Vec<Vec<String>>,
     // Parameters under a standard container may be shared by several
     // fields. A path crossing any list carries an invariant center.
@@ -184,7 +187,10 @@ impl Layout {
     }
 
     pub fn nested(&self) -> bool {
-        self.arrows || self.rows.contains(&true) || !self.collection_invariance.is_empty()
+        self.applied
+            || self.arrows
+            || self.rows.contains(&true)
+            || !self.collection_invariance.is_empty()
     }
 
     pub fn invariant_parameter(&self, slot: usize) -> bool {
@@ -837,6 +843,7 @@ pub(super) struct Shape {
     pub ordered: Vec<(String, Option<Node>)>,
     pub types: HashMap<String, Node>,
     pub collections: HashMap<Node, (Vec<product::Collection>, usize)>,
+    pub applied_enums: HashMap<Node, (usize, Vec<usize>)>,
 }
 
 impl Shape {
@@ -890,6 +897,7 @@ impl Shape {
         let mut ordered = Vec::new();
         let mut types = HashMap::new();
         let mut collections = HashMap::new();
+        let mut applied_enums = HashMap::new();
         let positional = tokens(node).any(|t| t.kind() == K::LParen)
             || node.kind() == K::EnumVariant
                 && node
@@ -917,6 +925,26 @@ impl Shape {
                 && let Some(&slot) = vars.get(&key)
             {
                 collections.insert(ty.clone(), (path, slot));
+            } else if !positional
+                && node.kind() == K::StructDeclaration
+                && !vars.is_empty()
+                && ty
+                    .first_child()
+                    .is_some_and(|t| t.kind() == K::TypeApplyArgument)
+                && let Ok(head) = identifier(&ty)
+                && let Some(owner) = d.types_at(&ty).owner(&head)
+                && let Some(slots) = ty
+                    .children()
+                    .map(|arg| {
+                        if arg.kind() != K::TypeApplyArgument {
+                            return None;
+                        }
+                        vars.get(&parameter(&arg).ok()?).copied()
+                    })
+                    .collect::<Option<Vec<_>>>()
+                && d.types.layout(owner).0 == slots.len()
+            {
+                applied_enums.insert(ty.clone(), (owner, slots));
             }
             let check = if ty.first_child().is_none()
                 && let Ok(id) = acts::variable(&ty)
@@ -937,6 +965,7 @@ impl Shape {
             ordered,
             types,
             collections,
+            applied_enums,
             vars,
         })
     }

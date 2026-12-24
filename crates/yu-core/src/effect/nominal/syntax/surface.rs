@@ -197,6 +197,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 {
                     flow = match t.text() {
                         "loop" => t.kind() == K::Identifier.into(),
+                        "Fold" => kind == K::TypeExpression.into(),
                         "last" | "next" | "redo" => kind == K::NullfixOperatorUse.into(),
                         _ => false,
                     };

@@ -123,6 +123,10 @@ impl Graph {
                     self.flow(center, item);
                 } else if let Some(key) = key {
                     self.elements.push((source, Some(key), item));
+                } else if let Some((head, _)) = shapes.variant(source)
+                    && head.layout.as_ref().is_some_and(|l| l.fold.is_some())
+                {
+                    self.project_fold(source, head.clone(), item)?;
                 } else if let Some((head, child)) = shapes.variant(source)
                     && matches!(head.owner, Nominal::Struct { .. })
                 {
@@ -137,10 +141,16 @@ impl Graph {
                     self.elements.push((source, None, item));
                 }
             }
-            if equations.is_empty() {
+            if self.ports.len() != shapes.len() {
+                // A compound associated item can introduce fresh slots.
+                // Reclose after the complete wave, including prior demands.
+                *shapes = self.initial_shapes();
+                shapes.close_stream(self.pending.iter().copied(), &self.spreads)?;
+            } else if equations.is_empty() {
                 break;
+            } else {
+                shapes.close(equations, &self.spreads)?;
             }
-            shapes.close(equations, &self.spreads)?;
         }
         Some(())
     }

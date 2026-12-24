@@ -115,6 +115,7 @@ impl Catalog {
         if columns.is_some()
             || (!fields.positional
                 && (fields.vars.is_empty()
+                    || !fields.applied_enums.is_empty()
                     || arrows
                     || rows.contains(&true)
                     || !collection_invariance.is_empty()))
@@ -126,6 +127,7 @@ impl Catalog {
             owner.to_owned(),
             Arc::new(Layout {
                 id,
+                fold: None,
                 arity: fields.vars.len(),
                 recursive: fields.named_struct
                     && fields.types.values().any(|ty| {
@@ -136,6 +138,7 @@ impl Catalog {
                     }),
                 rows,
                 arrows,
+                applied: !fields.applied_enums.is_empty(),
                 list_slots,
                 collection_invariance,
                 equality: None,

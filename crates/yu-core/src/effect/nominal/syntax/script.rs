@@ -1045,7 +1045,9 @@ impl Prelude {
             d.declare_variants(&sum)?;
         }
         for item in ordinary {
+            let index = d.attached.fold_bodies.len();
             d.attached.implement(&d.shapes, &item, &d.effects.catalog)?;
+            d.install_fold(index, None)?;
         }
         d.attached
             .finish_projections(&d.shapes, &d.effects.catalog, scope)?;
@@ -1194,6 +1196,9 @@ impl Prelude {
         let report_bodies = d.attached.bodies.clone();
         for body in std::mem::take(&mut d.attached.bodies) {
             d.check_method_body(&body)?;
+        }
+        for body in std::mem::take(&mut d.attached.fold_bodies) {
+            d.check_fold_body(&body)?;
         }
         #[cfg(test)]
         let prerequisites = d.prerequisite_table(&report_bodies);

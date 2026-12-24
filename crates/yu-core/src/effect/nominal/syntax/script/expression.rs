@@ -1483,6 +1483,11 @@ impl Driver<'_> {
                 return Err(mismatch(t));
             }
             Some(Member::Field(x.clone()))
+        } else if key == "fold"
+            && let Data::Record(Some(owner), _) = &v
+            && self.attached.ambiguous_fold(owner)
+        {
+            return Err(error(t, Cause::Ambiguous("Fold".into())));
         } else if let Some(ty) = self.companion(&v)?
             && let Some(f) = self.methods.get(ty, &key)
             && f.visible_at(t)
