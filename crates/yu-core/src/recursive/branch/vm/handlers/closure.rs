@@ -3,6 +3,7 @@
 //! mutable registers. Unpack writes a fresh contiguous range on a hit.
 use super::*;
 use crate::effect::call::Permission;
+mod children;
 mod file;
 pub(super) mod float_rows;
 pub(super) mod hdf5;
@@ -30,6 +31,11 @@ pub(crate) enum Source {
 #[derive(Clone)]
 pub(crate) enum Closing {
     Json(Box<json::JsonCall>),
+    // Two half-open slices [lo, hi) of the same element table.
+    AppendChildren {
+        parts: [[usize; 3]; 2],
+        to: usize,
+    },
     // A packed array of immutable constructors. The compiler checks
     // its range before projecting a child (RecursiveTags.indexed).
     Index {
@@ -83,6 +89,7 @@ pub(in super::super) struct Closure {
 
 enum Fields {
     Pack(Box<[Slot]>),
+    Joined(Box<children::Join>),
     Moved(Box<Transfer>),
 }
 
@@ -101,6 +108,9 @@ impl std::ops::Deref for Fields {
     fn deref(&self) -> &[Slot] {
         match self {
             Self::Pack(fields) => fields,
+            // Physical captures of an internal link. Child lookups
+            // use array_item, never the layout of the node itself.
+            Self::Joined(link) => &link.children,
             Self::Moved(transfer) => &transfer.packed.fields,
         }
     }
@@ -110,6 +120,7 @@ impl Fields {
     fn take(&mut self) -> Vec<Slot> {
         match std::mem::replace(self, Self::Pack(Box::default())) {
             Self::Pack(fields) => fields.into_vec(),
+            Self::Joined(link) => link.take(),
             Self::Moved(t) => vec![Slot::Closure(t.previous), Slot::Closure(t.packed)],
         }
     }
@@ -147,7 +158,7 @@ impl Closure {
 
     pub(super) fn transfer(&self) -> Option<(&Rc<Closure>, &Permission, Option<*const ()>)> {
         match &self.fields {
-            Fields::Pack(_) => None,
+            Fields::Pack(_) | Fields::Joined(_) => None,
             Fields::Moved(t) => Some((
                 &t.previous,
                 &t.grant,
@@ -193,6 +204,16 @@ impl Closing {
         let closure = |i| kind(i) == Kind::Closure && mask(i).is_some();
         match self {
             Self::Json(call) => call.valid(pc, steps, mask, kind),
+            Self::AppendChildren { parts, to } => {
+                closure(*to)
+                    && parts.iter().all(|&[array, lo, hi]| {
+                        closure(array)
+                            && [lo, hi].into_iter().all(|i| {
+                                kind(i) == Kind::Scalar
+                                    && mask(i) == Some(Union::atom(crate::interval::Base::Int))
+                            })
+                    })
+            }
             Self::Index { array, index, to } => {
                 closure(*array)
                     && closure(*to)
@@ -308,6 +329,10 @@ impl Closing {
                 let out = call.run(pc, cells.get(call.from)?)?;
                 put(Some(call.to), Some(out), cells, choices)?;
             }
+            Self::AppendChildren { parts, to } => {
+                let out = children::append(cells, pc - 1, *parts)?;
+                put(Some(*to), Some(Slot::Closure(out)), cells, choices)?;
+            }
             Self::Index { array, index, to } => {
                 let Slot::Closure(xs) = cells.get(*array)? else {
                     return None;
@@ -315,7 +340,7 @@ impl Closing {
                 let super::super::Value::Num(i) = &cells.get(*index)?.atom()?.value else {
                     return None;
                 };
-                let Slot::Closure(v) = xs.fields.get(usize::try_from(i).ok()?)? else {
+                let Slot::Closure(v) = xs.array_item(usize::try_from(i).ok()?)? else {
                     return None;
                 };
                 put(Some(*to), Some(Slot::Closure(v.clone())), cells, choices)?;

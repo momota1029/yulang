@@ -148,6 +148,9 @@ impl Driver<'_> {
         mut no: Data,
         site: &Node,
     ) -> Check<Data> {
+        if let Some(xs) = self.gather_children(&yes, &no, Some(branch), site)? {
+            return Ok(xs);
+        }
         self.align_columns(&mut yes, &mut no);
         if matches!(yes, Data::Record(Some(_), _) | Data::Variant(..))
             && let Some(id) = self.tree_record_id(&yes)
@@ -312,6 +315,7 @@ impl Driver<'_> {
     ) -> Check<Data> {
         match v {
             Data::Symbol(..) | Data::Variant(..) => choice(self, v, site),
+            Data::Packed(xs) => self.freeze_window(xs, site),
             // An unchanged function field is part of the static
             // environment. A different capture or protection is not
             // interchangeable on the back edge.
@@ -387,6 +391,7 @@ impl Driver<'_> {
                 self.steps.push(Step::Set { to: i - 1, from });
             }
             (Data::Variant(to, _), v) => self.assign_choice(*to, v, site)?,
+            (Data::Packed(xs), v) => self.write_window(xs, &v, site)?,
             (Data::Pending(to), v) | (Data::Sequence(to), v @ Data::Pending(_)) => {
                 let from = match v {
                     Data::Pending(i) | Data::Sequence(i) => i,

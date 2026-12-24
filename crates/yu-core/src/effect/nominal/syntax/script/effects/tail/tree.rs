@@ -9,6 +9,7 @@ use crate::{
 
 mod argument;
 mod entries;
+mod gather;
 mod json;
 use entries::Pair;
 mod optional;

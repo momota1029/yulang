@@ -745,6 +745,9 @@ impl Driver<'_> {
             if let Data::Queue(from) = l {
                 return self.append_shot(from, r, site);
             }
+            if let Some(xs) = self.gather_children(&l, &r, None, site)? {
+                return Ok(xs);
+            }
             self.align_columns(&mut l, &mut r);
             if let (Data::Columns(a), Data::Columns(b)) = (&l, &r) {
                 if a.shape != b.shape {

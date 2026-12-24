@@ -46,6 +46,8 @@ mod fields;
 mod fold;
 #[path = "script_rows/fresh_callbacks.rs"]
 mod fresh_callbacks;
+#[path = "script_rows/gathered.rs"]
+mod gathered;
 #[path = "script_rows/index.rs"]
 mod index;
 #[path = "script_rows/inherited.rs"]

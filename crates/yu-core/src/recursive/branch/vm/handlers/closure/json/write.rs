@@ -6,7 +6,8 @@ enum Task<'a> {
     More {
         object: bool,
         first: bool,
-        rest: &'a [Slot],
+        items: &'a Closure,
+        rest: std::ops::Range<usize>,
     },
 }
 
@@ -36,19 +37,22 @@ impl JsonCall {
                 Task::More {
                     object,
                     first,
-                    rest,
+                    items,
+                    mut rest,
                 } => {
-                    let Some((head, tail)) = rest.split_first() else {
+                    let Some(at) = rest.next() else {
                         out.push(if object { b'}' } else { b']' });
                         continue;
                     };
+                    let head = items.array_item(at)?;
                     if !first {
                         out.push(b',');
                     }
                     work.push(Task::More {
                         object,
                         first: false,
-                        rest: tail,
+                        items,
+                        rest,
                     });
                     if object {
                         let Slot::Closure(pair) = head else {
@@ -90,11 +94,15 @@ impl JsonCall {
                 [x] if tag == self.string => quoted(&mut out, x)?,
                 [Slot::Closure(items), lo, hi] if tag == self.array || tag == self.object => {
                     let object = tag == self.object;
-                    let rest = items.fields.get(bound(lo)?..bound(hi)?)?;
+                    let rest = bound(lo)?..bound(hi)?;
+                    if rest.start > rest.end || rest.end > items.array_len() {
+                        return None;
+                    }
                     out.push(if object { b'{' } else { b'[' });
                     work.push(Task::More {
                         object,
                         first: true,
+                        items,
                         rest,
                     });
                 }
