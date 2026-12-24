@@ -1,0 +1,12 @@
+use std::bioc::pairs::*
+
+my name = case args::get():
+    [path] -> path
+    _ -> builtin::abort "expected a local .pairs or .pairs.gz file"
+my path = std::text::path::of_bytes: std::text::str::to_bytes name
+my count total i (row:contact_pair) = if row.mapped_pair: total+1 else: total
+my summary source =
+    my data = source.fold_pairs 0 count
+    say: (data.rows,data.state,data.header.chromosomes)
+if name.ends_with ".gz" or name.ends_with ".GZ": summary: gzip_pairs path
+else: summary: pairs_file path

@@ -50,10 +50,18 @@ def compare(cli, source, expected=None, error=None):
     destination.unlink()
 
 
+def check_pairs(cli, path):
+    example = HERE.parents[1] / "examples/bioc/fastq/count_pairs.yu"
+    result = run(cli, "run", example, "--", path.absolute())
+    if result != b"(2, 8, 4)\n":
+        raise AssertionError((path, result))
+
+
 def plain(cli, root):
     plain = root / "-input with space.fq"
     plain.write_bytes(PAIRS)
     compare(cli, plain, PAIRS)
+    check_pairs(cli, plain)
     # Newlines are normalized. Header text and score bytes are not trimmed.
     plain.write_bytes("@雪/1 note \r\nA\r\nC\r\n+雪/1\r\n@\r\n+".encode())
     compare(cli, plain, "@雪/1 note \nAC\n+雪/1\n@+\n".encode())
@@ -88,6 +96,8 @@ def compressed(cli, root):
     points = [0, 2, data.index(b"\n"), data.index(b"\n"), len(data)-1, len(data)]
     path.write_bytes(b"".join(gzip.compress(data[a:b]) for a,b in zip(points,points[1:])))
     compare(cli, path, data.replace(b"\r\n", b"\n"))
+    path.write_bytes(gzip.compress(PAIR1 + PAIR2 + PAIR3) + gzip.compress(PAIR4))
+    check_pairs(cli, path)
     path.write_bytes(gzip.compress(b""))
     compare(cli, path, b"")
     long_record = b"@read\n" + b"A"*70001 + b"\n+\n" + b"!"*70001 + b"\n"
@@ -117,6 +127,7 @@ def archives(cli, root):
         run("kar", "-c", path, "-d", key)
         expected = PAIRS if named else PAIRS.replace(b"alpha",b"1").replace(b"beta",b"2")
         compare(cli, path, expected)
+        check_pairs(cli, path)
     path = root / "broken.sra"
     path.write_bytes(b"not an archive")
     compare(cli, path, error="fasterq-dump")

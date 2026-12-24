@@ -1,0 +1,9 @@
+// Keep the incoming header, order, unmapped endpoints and extra fields.
+use std::bioc::pairs::*
+
+my name = case args::get():
+    [path] -> path
+    _ -> builtin::abort "expected a local .pairs or .pairs.gz file"
+my path = std::text::path::of_bytes: std::text::str::to_bytes name
+if name.ends_with ".gz" or name.ends_with ".GZ": (gzip_pairs path).print_pairs
+else: (pairs_file path).print_pairs

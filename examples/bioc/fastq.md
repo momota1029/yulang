@@ -82,6 +82,30 @@ say: src.fold_fastq_blocks 2 []: \a start block ->
   入力の方式は推測しない。負になる文字は拒否する。旧 Solexa の尺度変換は含まない。
   [FASTQ の表現と品質値の違い](https://pmc.ncbi.nlm.nih.gov/articles/PMC2847217/)も参照。
 
+## 交互に並ぶペアを読む
+
+同じファイルに 1 番目と 2 番目のリードが交互に並ぶ場合は、`fold_fastq_pairs` を使える。
+状態、0 始まりのペア番号、`fastq_pair` を順に渡す。`id` は共通の ID で、
+`first` と `second` は元のタイトルを含む `fastq_record` である。
+
+```yulang
+use std::bioc::fastq::*
+
+my text = "@r/1\nAC\n+\n!@\n@r/2\nNA\n+\n+#\n@item 1:N:0:X\nA\n+\n@\n@item 2:N:0:X\nT\n+\n+"
+my step a i (p:fastq_pair) = a+[(i,p.id,p.first.sequence,p.second.quality)]
+say: (fastq_text text).fold_fastq_pairs [] step
+```
+
+```text
+[(0, r, AC, +#), (1, item, A, +)]
+```
+
+ID の末尾の `/1`・`/2` または説明の先頭の `1:`・`2:` で順序を確かめる。
+両方ある場合は両方を検査する。印がない場合、異なる ID、逆順、片方の欠落では中止する。
+単独のリードや 3 件以上の組が混じる入力には `fold_fastq` を使う。
+[ペア数と左右の総文字数を数える例](fastq/count_pairs.yu)は通常の FASTQ、gzip、SRA で同じ手続きを使う。
+Hi-C で両端の位置を持つ[接触表の `.pairs`](pairs.md)は別の形式である。
+
 ## 通常の FASTQ に変換する
 
 `format_fastq` は 1 件を検査して末尾に LF のある 4 行の文字列にする。

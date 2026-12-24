@@ -1,0 +1,13 @@
+// Check explicit mate labels and count records emitted in adjacent pairs.
+use std::bioc::fastq::*
+
+my name = case args::get():
+    [path] -> path
+    _ -> builtin::abort "expected an interleaved FASTQ or local SRA file"
+my path = std::text::path::of_bytes: std::text::str::to_bytes name
+my count (n,left,right) i (pair:fastq_pair) =
+    (n+1,left+pair.first.sequence.len,right+pair.second.sequence.len)
+my summary source = say: source.fold_fastq_pairs (0,0,0) count
+if name.ends_with ".sra" or name.ends_with ".SRA": summary: sra_file path
+else if name.ends_with ".gz" or name.ends_with ".GZ": summary: gzip_fastq path
+else: summary: fastq_file path
