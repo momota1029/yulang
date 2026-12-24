@@ -62,6 +62,7 @@ impl Data {
         match self {
             Data::List(xs) => xs,
             Data::Tuple(xs) => xs,
+            Data::Constructor(_, xs) => xs,
             _ => unreachable!("positional product"),
         }
     }
@@ -75,6 +76,7 @@ impl Data {
                 &mut Rc::make_mut(&mut xs.storage)[xs.range.clone()]
             }
             Data::Tuple(xs) => Rc::make_mut(xs),
+            Data::Constructor(_, xs) => Rc::make_mut(xs).as_mut_slice(),
             _ => unreachable!("positional product"),
         }
     }

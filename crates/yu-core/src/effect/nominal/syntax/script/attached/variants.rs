@@ -2,6 +2,8 @@
 //! uses the same projections, comparisons and checks as a struct. The
 //! family exposes no projections common to all its alternatives.
 use super::*;
+mod parameters;
+pub(in super::super) use parameters::ParameterField;
 
 impl Driver<'_> {
     pub(in super::super) fn declare_variants(&mut self, node: &Node) -> Check<()> {
@@ -12,6 +14,10 @@ impl Driver<'_> {
         {
             if let Some(clause) = node.children().find(|n| n.kind() == K::DerivesClause) {
                 return Err(unsupported(&clause));
+            }
+            if node.kind() == K::EnumDeclaration {
+                let owner = self.types.owner(&name).ok_or_else(|| unsupported(node))?;
+                self.declare_products(owner, &name, node)?;
             }
             return Ok(());
         }
@@ -183,6 +189,14 @@ impl Driver<'_> {
             }
             return Ok(Data::Symbol(tag, None));
         }
+        if let Tag::Enum(k) = tag
+            && (self.attached.parameter_fields.contains_key(&k) || shape.partial(args))
+        {
+            if !self.bundled.visible(&key, site) {
+                return Err(error(site, Cause::Unknown(key)));
+            }
+            return Ok(Data::Constructor(k, Rc::default()));
+        }
         let Data::Record(_, fields) = self.construct_shape(env, key, args, site)? else {
             return Err(mismatch(site));
         };
@@ -283,6 +297,27 @@ impl Driver<'_> {
 }
 
 impl Shape {
+    pub(in super::super) fn partial(&self, args: &[Node]) -> bool {
+        if self.ordered.is_empty() {
+            return false;
+        }
+        let Some(first) = args.first() else {
+            return true;
+        };
+        if !self.positional {
+            return false;
+        }
+        let supplied = if first.kind() == K::CallTail {
+            first.children().count()
+        } else {
+            args.iter()
+                .take(self.ordered.len())
+                .take_while(|n| matches!(n.kind(), K::MlArgument | K::ColonApplicationTail))
+                .count()
+        };
+        supplied < self.ordered.len()
+    }
+
     pub(in super::super) fn positional_args(
         &self,
         args: &mut &[Node],

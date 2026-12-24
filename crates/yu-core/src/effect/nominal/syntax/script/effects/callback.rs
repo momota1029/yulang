@@ -569,7 +569,7 @@ impl Data {
                 | Self::RuleAction(_)
                 | Self::Operation(..)
                 | Self::Partial(_)
-                | Self::ViewLeft(..)
+                | Self::Constructor(..)
                 | Self::Fold(_)
                 | Self::Keyed(_, _)
                 | Self::Closure(_)
@@ -592,8 +592,10 @@ impl Data {
             | Self::Columns(_)
             | Self::Pending(_) => true,
             Self::Record(_, fields) => fields.values().all(Self::inert_product),
-            Self::Tuple(_) | Self::List(_) => self.elements().iter().all(Self::inert_product),
-            Self::ListView(xs) | Self::ViewLeft(_, xs) => xs.inert_product(),
+            Self::Tuple(_) | Self::List(_) | Self::Constructor(..) => {
+                self.elements().iter().all(Self::inert_product)
+            }
+            Self::ListView(xs) => xs.inert_product(),
             Self::Symbol(_, Some(arg)) => arg.inert_product(),
             Self::Optional(pair) => pair.1.inert_product(),
             _ => false,
@@ -613,10 +615,8 @@ impl Data {
                     item.visit_fields(declared || owner.is_some(), visit);
                 }
             }
-            Self::ListView(xs) | Self::ViewLeft(_, xs) => {
-                Rc::make_mut(xs).visit_fields(false, visit)
-            }
-            Self::Tuple(_) | Self::List(_) => {
+            Self::ListView(xs) => Rc::make_mut(xs).visit_fields(false, visit),
+            Self::Tuple(_) | Self::List(_) | Self::Constructor(..) => {
                 for item in self.elements_mut() {
                     item.visit_fields(false, visit);
                 }

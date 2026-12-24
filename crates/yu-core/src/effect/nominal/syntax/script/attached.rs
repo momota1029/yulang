@@ -16,6 +16,7 @@ mod derive;
 mod equality;
 mod variants;
 pub(super) use equality::EqualityBody;
+pub(super) use variants::ParameterField;
 pub(super) mod evidence;
 #[cfg(test)]
 pub(super) mod output_replay;
@@ -70,6 +71,7 @@ pub(super) struct Catalog {
     cmp: bool,
     pub equalities: HashMap<String, Rc<EqualityBody>>,
     pub variants: HashMap<Tag, String>,
+    pub parameter_fields: HashMap<crate::effect::nominal::Key, Rc<[ParameterField]>>,
     pub sums: HashMap<String, Arc<Layout>>,
     pub list_keys: bool,
     pub option_owner: Option<usize>,

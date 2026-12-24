@@ -1,4 +1,4 @@
-//! §4. Constructors of non-recursive parameters. Nullary
+//! §4. Constructors, including regular recursive parameters. Nullary
 //! alternatives contribute no payload. Opening a constructor as a
 //! function uses the same payload port as constructing the value.
 use super::*;
@@ -73,6 +73,18 @@ impl Source<'_, '_> {
 
     pub(super) fn closed_variant(&mut self, tag: Tag, args: Vec<Node>, now: Id) -> Option<Id> {
         let key = self.d.attached.variants.get(&tag)?;
+        let partial = matches!(tag, Tag::Enum(_)) && self.d.shapes.get(key)?.partial(&args);
+        if let Tag::Enum(k) = tag
+            && (self.d.attached.parameter_fields.contains_key(&k) || partial)
+        {
+            if let Some(site) = args.first() {
+                self.visible_shape(key, site)?;
+            }
+            if self.d.attached.parameter_fields.contains_key(&k) {
+                let ctor = self.constructor(k)?;
+                return self.arguments(ctor, args.into_iter(), now);
+            }
+        }
         let (name, owner) = match tag {
             Tag::Enum(key) => (
                 self.d.types.enum_name(key.owner),
@@ -91,7 +103,9 @@ impl Source<'_, '_> {
             _ => return None,
         };
         let mut rest = args.as_slice();
-        if let Some(site) = args.first() {
+        let inputs = if partial {
+            self.variant_inputs(key, false)?
+        } else if let Some(site) = args.first() {
             let shape = self.d.shapes.get(key)?;
             let layout = self.d.attached.layouts.get(key)?;
             if shape.positional {
@@ -115,9 +129,12 @@ impl Source<'_, '_> {
             } else {
                 self.shape_call(key, layout, &mut rest, site, now)?;
             }
+            vec![]
         } else if !self.d.shapes[key].ordered.is_empty() {
             return None;
-        }
+        } else {
+            vec![]
+        };
         let params = self.g.port();
         self.g.product(params, Product::new(), true);
         let receiver = self.g.variant(
@@ -129,6 +146,7 @@ impl Source<'_, '_> {
             params,
             true,
         );
+        let receiver = self.curried(inputs, receiver);
         self.arguments(receiver, rest.iter().cloned(), now)
     }
 
@@ -238,6 +256,59 @@ impl Source<'_, '_> {
         Some(arg)
     }
 
+    pub(super) fn parameter_inputs(
+        &mut self,
+        key: crate::effect::nominal::Key,
+        items: &[Id],
+        provided: bool,
+    ) -> Option<Vec<Id>> {
+        use attached::ParameterField::*;
+        let layout = self.d.attached.variants.get(&Tag::Enum(key))?;
+        let shape = self.d.shapes.get(layout)?;
+        let types = self.d.attached.parameter_fields.get(&key)?;
+        let mut inputs = Vec::new();
+        let mut fields = Product::new();
+        for ((name, _), ty) in shape.ordered.iter().zip(types.iter()) {
+            let item = match *ty {
+                Input(i) => items[i],
+                List(i) => self.g.list(items[i], provided),
+                Child | Children => {
+                    let child = self.g.enumeration(
+                        key.owner,
+                        self.d.types.enum_name(key.owner),
+                        items,
+                        provided,
+                    );
+                    if matches!(ty, Children) {
+                        self.g.list(child, provided)
+                    } else {
+                        child
+                    }
+                }
+                Scalar(b) => products::leaf(self.g, Payload::Scalar(Bound::scalar(b)), provided)?,
+            };
+            if shape.positional {
+                inputs.push(item);
+            } else {
+                fields.insert(Field::Name(name.clone()), item);
+            }
+        }
+        if !fields.is_empty() {
+            let id = self.g.port();
+            self.g.product(id, fields, provided);
+            inputs.push(id);
+        }
+        Some(inputs)
+    }
+
+    fn curried(&mut self, inputs: Vec<Id>, mut out: Id) -> Id {
+        for arg in inputs.into_iter().rev() {
+            let row = self.g.row();
+            out = self.g.arrow(arg, out, row);
+        }
+        out
+    }
+
     pub(super) fn constructor(&mut self, key: crate::effect::nominal::Key) -> Option<Id> {
         let types = &self.d.types;
         let (arity, layout) = types.layout(key.owner);
@@ -255,6 +326,10 @@ impl Source<'_, '_> {
             let rhs = self.g.arrow(part, out, row);
             let row = self.g.row();
             return Some(self.g.arrow(part, rhs, row));
+        }
+        if self.d.attached.parameter_fields.contains_key(&key) {
+            let args = self.parameter_inputs(key, &items, false)?;
+            return Some(self.curried(args, out));
         }
         if let Some(fields) = types.fixed_types(key) {
             let arg = self.fixed_payload(&fields, false)?;

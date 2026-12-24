@@ -243,6 +243,9 @@ impl Driver<'_> {
         if args.is_empty() {
             return Ok(value);
         }
+        // A packed child refers to this same family. Inspect each
+        // constructor once, without recursively expanding that child.
+        let packed = matches!(&value, Data::Variant(i, _) if self.effects.trees.contains_key(&self.effects.origin(*i)));
         let check = |d: &mut Self, v: Data| {
             let Data::Symbol(tag, payload) = v else {
                 return Err(mismatch(site));
@@ -257,6 +260,17 @@ impl Driver<'_> {
                     Some(0)
                 }
                 Tag::Err => Some(1),
+                Tag::Enum(key) if d.attached.parameter_fields.contains_key(key) => {
+                    let arg = payload.ok_or_else(|| error(site, Cause::Arity))?;
+                    return d.check_product_parameters(
+                        *key,
+                        Rc::unwrap_or_clone(arg),
+                        &args,
+                        ty,
+                        packed,
+                        site,
+                    );
+                }
                 Tag::Enum(key) => d.types.layout(key.owner).1[key.tag],
                 Tag::Error(id) => match d.effects.catalog.ops[*id].input {
                     Ty::Param(i) => Some(i),
@@ -275,6 +289,12 @@ impl Driver<'_> {
             }
         };
         match value {
+            Data::Variant(i, ref origin) if packed => {
+                self.dispatch_variant(i, origin.clone(), site, |d, v| {
+                    check(d, v).map(|_| Data::unit())
+                })?;
+                Ok(value)
+            }
             Data::Variant(i, origin) => self.dispatch_variant(i, origin, site, check),
             _ => check(self, value),
         }
@@ -297,7 +317,7 @@ impl Driver<'_> {
         arms: &Node,
         site: &Node,
     ) -> Check<Data> {
-        if matches!(tag, Tag::Enum(key) if Some(key.owner) == self.types.owner(lists::VIEW) || self.attached.variants.contains_key(&tag))
+        if matches!(tag, Tag::Enum(key) if self.types.product_patterns(key.owner) || self.attached.variants.contains_key(&tag))
         {
             return self.product_case(env, tag, payload, arms, site);
         }

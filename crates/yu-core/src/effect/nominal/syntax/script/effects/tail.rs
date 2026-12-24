@@ -228,7 +228,7 @@ impl Driver<'_> {
             self.enter_tree(local.names.get_mut(name).unwrap(), site)?;
         }
         let product_result = match origin {
-            Origin::Function(f) => self.tree_result(f, site)?,
+            Origin::Function(f) => self.tree_result(f, local, site)?,
             Origin::Dictionary(..) => None,
         };
         let mut installations = Vec::new();
@@ -742,6 +742,14 @@ impl Driver<'_> {
     fn end_loop(&mut self, result: Check<Data>, site: &Node) -> Check<Data> {
         let frame = self.effects.tails.pop().unwrap();
         if frame.returns.is_empty() {
+            if let Some(products::Return::Tree(tree)) = frame.product_result {
+                let result = result?;
+                if !matches!(result, Data::Never(_)) {
+                    let out = tree.pack(self, result, site)?;
+                    return self.open_result(out, None, site);
+                }
+                return Ok(result);
+            }
             result
         } else {
             self.finish_recursive(frame, result?, site)

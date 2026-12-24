@@ -564,23 +564,49 @@ pub(super) enum PureResult {
 }
 
 impl Scheme {
-    pub(super) fn enum_result(&self, arity: usize) -> Option<usize> {
-        let mut current = &self.ty;
+    pub(super) fn enum_result(&self, arity: usize) -> Option<(usize, Option<usize>)> {
+        let mut result = &self.ty;
         for _ in 0..arity {
-            let Ty::Arrow(_, _, result) = current else {
+            let Ty::Arrow(_, _, out) = result else {
                 return None;
             };
-            current = result;
+            result = out;
         }
-        let head = match current {
+        let head = match result {
             Ty::Enum(head, _) => head,
             Ty::Packed(block) => block.head(),
             _ => return None,
         };
-        match head.owner {
-            Nominal::Enum(owner) | Nominal::MultiEnum(owner) => Some(owner),
-            _ => None,
+        let (Nominal::Enum(owner) | Nominal::MultiEnum(owner)) = head.owner else {
+            return None;
+        };
+        // Reuse an argument's table only if the result retains its
+        // parameter ports (or has exactly the same closed bounds).
+        fn retains(arg: &Ty, out: &Ty) -> bool {
+            match (arg, out) {
+                (Ty::Input(i, bound), Ty::Output(keys, base)) => {
+                    keys.contains(i) || (keys.is_empty() && *bound == Some(*base))
+                }
+                (Ty::Product(a, _), Ty::Product(b, _)) => {
+                    a.len() == b.len()
+                        && a.iter()
+                            .all(|(k, x)| b.get(k).is_some_and(|y| retains(x, y)))
+                }
+                (Ty::Enum(a, x), Ty::Enum(b, y)) => a.owner == b.owner && retains(x, y),
+                _ => false,
+            }
         }
+        let mut param = &self.ty;
+        for i in 0..arity {
+            let Ty::Arrow(input, _, out) = param else {
+                return None;
+            };
+            if retains(input, result) {
+                return Some((owner, Some(i)));
+            }
+            param = out;
+        }
+        Some((owner, None))
     }
 
     pub(super) fn pure_result(&self, arity: usize) -> Option<PureResult> {

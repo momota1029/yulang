@@ -969,35 +969,26 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         && d.types.layout(owner).0 == parts.clone().count()
         && parts.clone().all(|p| p.kind() == K::TypeApplyArgument)
     {
-        // A closed declaration fixes the owner on this port, even if
-        // no arm inspects it. An incoming edge alone supplies no demand
-        // when projecting a negative occurrence such as list node.
-        if parts.peek().is_none() {
-            let args = g.port();
-            g.product(args, Product::new(), false);
-            g.annotate_variant(
-                id,
-                Head {
-                    owner: Nominal::MultiEnum(owner),
-                    layout: None,
-                    name: name.into(),
-                },
-                args,
-            );
-            return Some(());
-        }
-        let mut args = Vec::new();
-        for part in parts {
+        // The annotation fixes every position, including the parameters
+        // that are never projected by the body. An incoming edge alone
+        // loses the negative demand for such a parameter.
+        let mut items = Product::new();
+        for (index, part) in parts.enumerate() {
             let item = g.port();
             annotate_value(d, g, item, &one(&part, K::TypeExpression).ok()?, input)?;
-            args.push(item);
+            items.insert(Field::Index(index), item);
         }
-        let ty = g.enumeration(owner, name, &args, input);
-        if input {
-            g.flow(ty, id)
-        } else {
-            g.flow(id, ty)
-        }
+        let args = g.port();
+        g.product(args, items, false);
+        g.annotate_variant(
+            id,
+            Head {
+                owner: Nominal::MultiEnum(owner),
+                layout: None,
+                name: name.into(),
+            },
+            args,
+        );
     } else if let Some(item) = list_item(d, ty) {
         g.pin_list(id, item, input);
         g.set_container(id, ty);

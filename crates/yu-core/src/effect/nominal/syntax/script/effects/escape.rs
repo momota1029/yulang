@@ -119,8 +119,8 @@ impl Driver<'_> {
     pub(super) fn box_functions(&mut self, value: &mut Data, site: &Node) -> Check<()> {
         match value {
             Data::Symbol(_, Some(v)) => self.box_functions(Rc::make_mut(v), site)?,
-            Data::Tuple(items) => {
-                for v in Rc::make_mut(items) {
+            Data::Tuple(_) | Data::Constructor(..) => {
+                for v in value.elements_mut() {
                     self.box_functions(v, site)?;
                 }
             }
@@ -519,7 +519,7 @@ fn relocate_product(
         Data::Sequence(i) | Data::Pending(i) | Data::Closure(i) | Data::Variant(i, _) => {
             *i = map(Source::Cell(*i))
         }
-        Data::ListView(xs) | Data::ViewLeft(_, xs) => relocate(Rc::make_mut(xs), site, map)?,
+        Data::ListView(xs) => relocate(Rc::make_mut(xs), site, map)?,
         Data::Packed(xs) => {
             let xs = Rc::make_mut(xs);
             xs.array = map(Source::Cell(xs.array));
@@ -556,8 +556,8 @@ fn relocate_product(
         | Data::Arithmetic(_, body, _)
         | Data::Restricted(_, body)
         | Data::Symbol(_, Some(body)) => relocate(Rc::make_mut(body), site, map)?,
-        Data::Tuple(items) => {
-            for item in Rc::make_mut(items) {
+        Data::Tuple(_) | Data::Constructor(..) => {
+            for item in value.elements_mut() {
                 relocate_product(pack.as_deref_mut(), item, site, map)?;
             }
         }

@@ -1382,7 +1382,7 @@ enum Data {
     List(lists::Items),
     ListView(Rc<Data>),
     // The first list supplied to the curried node constructor.
-    ViewLeft(crate::effect::nominal::Key, Rc<Data>),
+    Constructor(crate::effect::nominal::Key, Rc<Vec<Data>>),
     Packed(Rc<lists::Packed>),
     Sequence(usize),
     Dense(dense::Operand),

@@ -1,0 +1,233 @@
+//! §4.5. All occurrences of a parameter in a constructor refer to the
+//! same slot. A recursive occurrence returns to the same owner and
+//! applies those slots in declaration order, without expanding itself.
+use super::*;
+use crate::effect::nominal::Key;
+
+#[derive(Clone, Copy, Debug)]
+pub(in super::super::super) enum ParameterField {
+    Input(usize),
+    Scalar(Base),
+    Child,
+    Children,
+    List(usize),
+}
+
+impl Driver<'_> {
+    pub(in super::super::super) fn declare_products(
+        &mut self,
+        owner: usize,
+        name: &str,
+        decl: &Node,
+    ) -> Check<()> {
+        for variant in decl.children().filter(|n| n.kind() == K::EnumVariant) {
+            let label = identifier(&variant)?;
+            let key = self
+                .types
+                .constructor(owner, &label)
+                .ok_or_else(|| unsupported(&variant))?;
+            if !self.types.compound(key) {
+                continue;
+            }
+            let shape = Rc::new(Shape::read_as(decl, &variant)?);
+            let fields = shape
+                .ordered
+                .iter()
+                .map(|(k, _)| self.parameter_field(owner, &shape, &shape.types[k]))
+                .collect::<Check<Rc<[_]>>>()?;
+            let layout = format!("{name}::{label}");
+            self.attached.register_shape(&layout, &shape);
+            self.shapes.insert(layout.clone(), shape);
+            self.attached.variants.insert(Tag::Enum(key), layout);
+            self.attached.parameter_fields.insert(key, fields);
+        }
+        Ok(())
+    }
+
+    fn parameter_field(&self, owner: usize, shape: &Shape, ty: &Node) -> Check<ParameterField> {
+        let inner = product::transparent_type_group(ty, false);
+        let ty = inner.as_ref().unwrap_or(ty);
+        if let Ok(var) = bare_variable(ty) {
+            return shape
+                .slot(&var)
+                .map(ParameterField::Input)
+                .ok_or_else(|| error(ty, Cause::Unknown(var)));
+        }
+        let name = identifier(ty)?;
+        if name == self.types.enum_name(owner) {
+            let (arity, _) = self.types.layout(owner);
+            let mut args = ty.children();
+            for i in 0..arity {
+                let arg = args
+                    .next()
+                    .filter(|v| v.kind() == K::TypeApplyArgument)
+                    .ok_or_else(|| error(ty, Cause::Arity))?;
+                let value = one(&arg, K::TypeExpression)?;
+                let key = bare_variable(&value)?;
+                let found = shape
+                    .slot(&key)
+                    .ok_or_else(|| error(&value, Cause::Unknown(key)))?;
+                if i != found {
+                    return Err(unsupported(&value));
+                }
+            }
+            if args.next().is_some() {
+                return Err(error(ty, Cause::Arity));
+            }
+            return Ok(ParameterField::Child);
+        }
+        if name == "list" {
+            let item = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)?;
+            return match self.parameter_field(owner, shape, &item)? {
+                ParameterField::Child => Ok(ParameterField::Children),
+                ParameterField::Input(i) => Ok(ParameterField::List(i)),
+                _ => Err(unsupported(ty)),
+            };
+        }
+        if ty.first_child().is_none()
+            && let Some(base) = self.types_at(ty).aliases.primitive_at(ty, &name)
+        {
+            return Ok(ParameterField::Scalar(base));
+        }
+        Err(unsupported(ty))
+    }
+
+    pub(in super::super::super) fn check_product_parameters(
+        &mut self,
+        key: Key,
+        mut payload: Data,
+        args: &[Node],
+        ty: &Node,
+        packed: bool,
+        site: &Node,
+    ) -> Check<Data> {
+        let tag = Tag::Enum(key);
+        let shape = self.shapes[&self.attached.variants[&tag]].clone();
+        let fields = self.attached.parameter_fields[&key].clone();
+        let open = |ty: &Node| bare_variable(ty).is_ok() || identifier(ty).is_ok_and(|s| s == "_");
+        for (i, &field) in fields.iter().enumerate() {
+            let slot = if !shape.positional {
+                let Data::Record(None, xs) = &mut payload else {
+                    return Err(mismatch(site));
+                };
+                Rc::make_mut(xs)
+                    .get_mut(&shape.ordered[i].0)
+                    .ok_or_else(|| mismatch(site))?
+            } else if fields.len() > 1 {
+                let Data::Tuple(xs) = &mut payload else {
+                    return Err(mismatch(site));
+                };
+                Rc::make_mut(xs).get_mut(i).ok_or_else(|| mismatch(site))?
+            } else {
+                &mut payload
+            };
+            match field {
+                ParameterField::Input(k) if !open(&args[k]) => {
+                    *slot = self.expect(slot.clone(), &args[k], site)?;
+                }
+                ParameterField::List(k) if !open(&args[k]) => {
+                    if let Data::Sequence(j) = slot {
+                        let name = identifier(&args[k])?;
+                        if let Some(base) = self
+                            .types_at(&args[k])
+                            .aliases
+                            .primitive_at(&args[k], &name)
+                        {
+                            *j = self.pin_list(*j, base, site)?;
+                        }
+                    }
+                }
+                ParameterField::Child => {
+                    if !packed {
+                        *slot = self.expect(slot.clone(), ty, site)?;
+                    }
+                }
+                ParameterField::Children => {
+                    if let Data::List(xs) = slot {
+                        let checked = xs
+                            .iter()
+                            .map(|v| self.expect(v.clone(), ty, site))
+                            .collect::<Check<_>>()?;
+                        *xs = xs.rebuild(checked);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(tag.build(payload))
+    }
+
+    pub(in super::super::super) fn constructor_argument(
+        &mut self,
+        key: Key,
+        prior: Rc<Vec<Data>>,
+        arg: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let tag = Tag::Enum(key);
+        let name = &self.attached.variants[&tag];
+        let shape = self.shapes[name].clone();
+        let check = |d: &mut Self, index: usize, v: Data| {
+            if let Some(types) = d.attached.parameter_fields.get(&key) {
+                return match types[index] {
+                    ParameterField::Input(_) => Ok(v),
+                    ParameterField::List(_) => {
+                        let v = d.list_input(v);
+                        if matches!(
+                            v,
+                            Data::Sequence(_) | Data::Columns(_) | Data::List(_) | Data::Packed(_)
+                        ) {
+                            Ok(v)
+                        } else {
+                            Err(mismatch(site))
+                        }
+                    }
+                    ParameterField::Child => {
+                        if d.all_tags(&v, |t| matches!(t, Tag::Enum(k) if k.owner == key.owner)) {
+                            Ok(v)
+                        } else {
+                            Err(mismatch(site))
+                        }
+                    }
+                    ParameterField::Children => d.demand_enum_list(v, key.owner, site),
+                    ParameterField::Scalar(_) => {
+                        d.checked_field(v, shape.ordered[index].1.as_ref(), site, &shape)
+                    }
+                };
+            }
+            d.checked_field(v, shape.ordered[index].1.as_ref(), site, &shape)
+        };
+        if !shape.positional {
+            let Data::Record(None, fields) = arg else {
+                return Err(mismatch(site));
+            };
+            if fields.len() != shape.ordered.len() {
+                return Err(mismatch(site));
+            }
+            let mut fields = Rc::unwrap_or_clone(fields);
+            for (i, (k, _)) in shape.ordered.iter().enumerate() {
+                let slot = fields.get_mut(k).ok_or_else(|| mismatch(site))?;
+                *slot = check(self, i, std::mem::replace(slot, Data::Never(None)))?;
+            }
+            self.recursive_constructor(key.owner, site);
+            return Ok(tag.build(Data::Record(None, Rc::new(fields))));
+        }
+        let n = prior.len();
+        if n >= shape.ordered.len() {
+            return Err(error(site, Cause::Arity));
+        }
+        let value = check(self, n, arg)?;
+        if shape.ordered.len() == 1 {
+            self.recursive_constructor(key.owner, site);
+            return Ok(tag.build(value));
+        }
+        let mut items = Rc::unwrap_or_clone(prior);
+        items.push(value);
+        if items.len() < shape.ordered.len() {
+            Ok(Data::Constructor(key, Rc::new(items)))
+        } else {
+            self.recursive_constructor(key.owner, site);
+            Ok(tag.build(Data::Tuple(items.into())))
+        }
+    }
+}

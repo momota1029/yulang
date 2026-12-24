@@ -525,31 +525,23 @@ impl Driver<'_> {
                     .returning_to(&env.visible, self.effects.crossings);
                 self.group(&mut local, group.as_ref(), &origin).map(release)
             }
-            Data::Symbol(Tag::Enum(key), None) if self.types.view_branch(key) => {
-                Ok(Data::ViewLeft(key, Rc::new(self.view_input(arg, site)?)))
-            }
-            Data::ViewLeft(key, left) => {
+            Data::Symbol(Tag::Enum(key), None) if self.types.view_branch(key) => Ok(
+                Data::Constructor(key, Rc::new(vec![self.view_input(arg, site)?])),
+            ),
+            Data::Constructor(key, left) if self.types.view_branch(key) => {
                 let right = self.view_input(arg, site)?;
-                let pair = Data::Tuple([Rc::unwrap_or_clone(left), right].into());
+                let pair = Data::Tuple([left[0].clone(), right].into());
                 Ok(Tag::Enum(key).build(pair))
             }
+            Data::Constructor(key, prior) => self.constructor_argument(key, prior, arg, site),
             Data::Symbol(Tag::Error(_), None) => Err(error(site, Cause::Arity)),
             Data::Symbol(Tag::Enum(key), None) if !self.types.unary(key) => {
                 Err(error(site, Cause::Arity))
             }
-            Data::Symbol(tag @ Tag::Enum(_), None) if self.attached.variants.contains_key(&tag) => {
-                let shape = self.shapes[&self.attached.variants[&tag]].clone();
-                if shape.positional {
-                    let [(_, Some(ty))] = shape.ordered.as_slice() else {
-                        return Err(error(site, Cause::Arity));
-                    };
-                    return Ok(tag.build(self.checked_field(arg, Some(ty), site, &shape)?));
-                }
-                let key = self.attached.variants[&tag].clone();
-                let Data::Record(_, fields) = self.construct(key, arg, site)? else {
-                    return Err(mismatch(site));
-                };
-                Ok(tag.build(Data::Record(None, fields)))
+            Data::Symbol(tag @ Tag::Enum(key), None)
+                if self.attached.variants.contains_key(&tag) =>
+            {
+                self.constructor_argument(key, Rc::default(), arg, site)
             }
             Data::Symbol(tag @ Tag::Enum(key), None)
                 if let Some(fields) = self.types.fixed_types(key) =>

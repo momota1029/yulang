@@ -146,8 +146,8 @@ pub text() = case item::wrap "kept":
         );
     }
 
-    // The scope still owns the variable and a type parameter still occupies
-    // exactly one positional field. Neither a product nor a record is erased.
+    // A tuple inside one field is a separate payload. Unknown type
+    // parameters must still point at the original token.
     let prelude = Prelude::standard().unwrap();
     let unknown = prelude
         .compile_script("enum item 'a = wrap ('b)".into())
@@ -155,12 +155,70 @@ pub text() = case item::wrap "kept":
         .unwrap();
     assert_eq!(unknown.cause, Cause::Unknown("'b".into()));
     assert_eq!(unknown.range, 21..23);
-    for source in [
-        "enum item 'a = wrap (('a,))",
-        "enum item 'a = wrap ('a, 'a)",
-        "enum item 'a = wrap {value:'a}",
+    assert!(
+        prelude
+            .compile_script("enum item 'a = wrap (('a,))".into())
+            .is_err()
+    );
+}
+
+#[test]
+fn a_constructor_shares_parameters_across_curried_positions_and_labels() {
+    let source = r#"enum item 'a = wrap ('a, 'a)
+our make x y = item::wrap x y
+our left (v:item int) =
+    case v:
+        item::wrap x y -> x
+my ctor = item::wrap
+my g = ctor 7
+left (g 11)
+left (make 42 9)
+left (item::wrap(3,4))"#;
+    check(
+        source,
+        &[
+            ("make", "'a -> 'b -> item ('a | 'b)"),
+            ("left", "item int -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        ["7", "42", "3"]
+    );
+    let named = "enum item 'a = wrap {value:'a}
+my f = item::wrap
+our first (x:item int) =
+    case x:
+        item::wrap {value:v} -> v
+first (f {value:42})";
+    check(named, &[("first", "item int -> int")]);
+    assert_eq!(compile(named).run(&mut Vec::new(), 128).unwrap(), ["42"]);
+    let two = r#"enum entry 'a 'b = pair {value:'b,key:'a}
+our value (x:entry int str) =
+    case x:
+        entry::pair {key:k,value:v} -> v
+value (entry::pair {key:1,value:"left"})"#;
+    check(two, &[("value", "entry int str -> str")]);
+    assert_eq!(
+        compile(two).run(&mut Vec::new(), 128).unwrap(),
+        [r#""left""#]
+    );
+    let prelude = Prelude::standard().unwrap();
+    for bad in [
+        two.replace("key:1", "key:false"),
+        source.replace("g 11", "g \"bad\""),
+        source.replace("make 42", "make false"),
+        named.replace("value:42", "value:\"a\""),
+        named.replace("value:42", "other:42"),
+        "enum item 'a = wrap ('a,int)\nmy f = item::wrap true\nmy bad = f false".to_owned(),
+        "enum item 'a = wrap ('a,'a)\nour unused (n:int):item int = item::wrap n \"bad\""
+            .to_owned(),
     ] {
-        assert!(prelude.compile_script(source.into()).is_err(), "{source}");
+        let issue = prelude
+            .compile_script(bad.clone().into())
+            .err()
+            .unwrap_or_else(|| panic!("{bad}"));
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{bad}");
     }
 }
 

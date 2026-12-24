@@ -13,15 +13,17 @@ pub(super) enum Payload {
 #[derive(Clone, Copy)]
 pub(super) enum Field {
     Scalar(Base),
+    Parameter(usize),
     Child,
     Children,
 }
 
 impl Driver<'_> {
     pub(super) fn tree_fields(&self, owner: usize) -> Option<Vec<Payload>> {
-        if self.types.layout(owner).0 != 0 {
+        if !self.types.product_patterns(owner) {
             return None;
         }
+        let (_, layout) = self.types.layout(owner);
         let name = self.types.enum_name(owner);
         let mut recursive = false;
         let mut payloads = Vec::with_capacity(self.types.count(owner));
@@ -29,6 +31,10 @@ impl Driver<'_> {
             let key = Key { owner, tag };
             if !self.types.unary(key) {
                 payloads.push(Payload::Empty);
+                continue;
+            }
+            if let Some(i) = layout[tag] {
+                payloads.push(Payload::One(Field::Parameter(i)));
                 continue;
             }
             let layout = self.attached.variants.get(&Tag::Enum(key))?;
@@ -42,8 +48,20 @@ impl Driver<'_> {
                 payloads.push(Payload::Function);
                 continue;
             }
+            let mut types = self.attached.parameter_fields.get(&key).map(|v| v.iter());
             let mut field = |ty: &Option<Node>| {
-                let field = self.tree_field(name, ty.as_ref()?)?;
+                use attached::ParameterField as P;
+                let field = if let Some(types) = &mut types {
+                    match *types.next()? {
+                        P::Input(i) => Field::Parameter(i),
+                        P::Child => Field::Child,
+                        P::Children => Field::Children,
+                        P::Scalar(base) => Field::Scalar(base),
+                        P::List(_) => return None,
+                    }
+                } else {
+                    self.tree_field(name, ty.as_ref()?)?
+                };
                 recursive |= matches!(field, Field::Child | Field::Children);
                 Some(field)
             };
@@ -91,9 +109,15 @@ impl Driver<'_> {
 }
 
 impl Payload {
-    pub(super) fn template(&self, d: &mut Driver<'_>, key: Key, root: usize) -> Option<Data> {
+    pub(super) fn template(
+        &self,
+        d: &mut Driver<'_>,
+        key: Key,
+        root: usize,
+        parameters: &mut [Option<usize>],
+    ) -> Option<Data> {
         let label = Tag::Enum(key);
-        let mut slot = |f: Field| f.template(d, key.owner, root);
+        let mut slot = |f: Field| f.template(d, key.owner, root, parameters);
         let arg = match self {
             Self::Empty => return Some(Data::Symbol(label, None)),
             Self::One(field) => slot(*field),
@@ -109,8 +133,28 @@ impl Payload {
 }
 
 impl Field {
-    fn template(self, d: &mut Driver<'_>, owner: usize, root: usize) -> Data {
+    fn template(
+        self,
+        d: &mut Driver<'_>,
+        owner: usize,
+        root: usize,
+        parameters: &mut [Option<usize>],
+    ) -> Data {
         match self {
+            Self::Parameter(i) => {
+                // A shared layout, separate cells. Slots of different
+                // instantiations belong to different tables.
+                let slot = match parameters[i] {
+                    Some(first) => {
+                        let slot = d.pending_transfer(first, lists::center(&[]));
+                        d.weak.ties.push((first, slot));
+                        slot
+                    }
+                    None => d.pending(lists::center(&[])),
+                };
+                parameters[i].get_or_insert(slot);
+                Data::Pending(slot)
+            }
             Self::Scalar(base) => {
                 let slot = d.transfer_cell(Expr::Literal(Driver::filler(base)));
                 Data::Scalar(base, Expr::Read(slot + 1))
@@ -149,6 +193,16 @@ impl Pack<'_> {
         let mut push = |field, x: &Data| -> Check<()> {
             match field {
                 Field::Scalar(base) => sources.push(d.slot(x.clone().require(base, site)?)),
+                Field::Parameter(_) => {
+                    let from = match x {
+                        Data::Pending(i) | Data::Sequence(i) => *i,
+                        _ => d.slot(x.clone().scalar(site)?.1),
+                    };
+                    let to = first + sources.len();
+                    d.same_layout(to, from, site)?;
+                    d.weak.ties.push((to, from));
+                    sources.push(from);
+                }
                 Field::Child => sources.push(self.node(d, x)?),
                 Field::Children => {
                     let xs = self.list(d, x)?;

@@ -350,3 +350,94 @@ catch relay source: ask::get(), k -> k 2";
     );
     assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["2"]);
 }
+
+#[test]
+fn recursive_arguments_and_results_retain_one_checked_instantiation() {
+    let src = "enum tree 'a = empty | node 'a (tree 'a) (tree 'a)
+use tree::*
+my sum t =
+    case t:
+        empty -> 0
+        node n l r -> n + sum l + sum r
+my insert x t =
+    case t:
+        empty -> node x empty empty
+        node k l r -> if x < k: node k (insert x l) r else: node k l (insert x r)
+my ctor = tree::node 12
+my left = ctor empty
+my a = left (node 30 empty empty)
+my b = insert 15 a
+sum a
+sum b
+sum (insert 20 b)
+sum a";
+    let explicit = src.replace("my insert x t", "our insert (x:int) (t:tree int):tree int");
+    for source in [src, &explicit] {
+        assert_eq!(
+            compile(source).run(&mut Vec::new(), 128).unwrap(),
+            ["42", "57", "77", "42"]
+        );
+    }
+    let bad = src
+        .replace("my a =", "my a:tree int =")
+        .replace("node 30", "node \"bad\"");
+    assert_eq!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn a_tree_argument_can_be_instantiated_again_with_different_parameters() {
+    let src = r#"enum tree 'k 'v = empty | node 'k 'v (tree 'k 'v) (tree 'k 'v)
+use tree::*
+my find k x =
+    case x:
+        empty -> nil
+        node key v l r -> if key == k: just v else: if k < key: find k l else: find k r
+find 2 (node 1 "hi" empty (node 2 "yes" empty empty))
+find "a" (node "b" 1 (node "a" 2 empty empty) empty)
+find "z" (node "b" 42 empty empty)"#;
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"opt::just "yes""#, "opt::just 2", "opt::nil"]
+    );
+}
+
+#[test]
+fn generic_children_in_a_record_and_in_a_list_unpack_their_own_payloads() {
+    let record = "enum tree 'a = leaf | node {left:tree 'a,value:'a,right:tree 'a}
+use tree::*
+my total t =
+    case t:
+        leaf -> 0
+        node {left:l,right:r,value:n} -> n + total l + total r
+total (node {right:leaf,left:node {left:leaf,right:leaf,value:8}, value:9})";
+    assert_eq!(compile(record).run(&mut Vec::new(), 128).unwrap(), ["17"]);
+    let list = r#"enum tree 'a = leaf 'a | branch (list (tree 'a))
+use tree::*
+my total t =
+    case t:
+        leaf n -> n
+        branch xs -> xs.fold 0: \a x -> a + total x
+total (branch [leaf 1, branch [leaf 2,leaf 3]])
+total (branch [])"#;
+    assert_eq!(compile(list).run(&mut Vec::new(), 128).unwrap(), ["6", "0"]);
+}
+
+#[test]
+fn closed_positional_variants_can_be_partially_applied_too() {
+    let src = "enum expr = num int | add expr expr
+my inc = expr::add (expr::num 1)
+my eval e =
+    case e:
+        expr::num n -> n
+        expr::add l r -> eval l + eval r
+eval (inc (expr::num 41))";
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["42"]);
+}

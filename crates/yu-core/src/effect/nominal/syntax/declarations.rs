@@ -26,6 +26,7 @@ struct Definition {
     // Script constructors can carry closed products as well as a
     // type parameter. Closed fields contribute no parameter index.
     fixed: Vec<bool>,
+    products: bool,
     payloads: HashMap<usize, Vec<rowan::GreenNode>>,
 }
 
@@ -43,6 +44,27 @@ pub(super) fn parameters(node: &Node) -> Result<HashMap<String, usize>, Diagnost
         }
     }
     Ok(params)
+}
+
+fn simple_payload(variant: &Node) -> bool {
+    let mut fields = variant.children();
+    let Some(field) = fields.next() else {
+        return false;
+    };
+    if fields.next().is_some() {
+        return false;
+    }
+    let ty = if field.kind() == K::TypeExpression {
+        field
+    } else if field.kind() == K::StructField
+        && tokens(&field).next().is_none()
+        && let Ok(ty) = one(&field, K::TypeExpression)
+    {
+        ty
+    } else {
+        return false;
+    };
+    ty.first_child().is_none() && tokens(&ty).map(|t| t.kind()).eq([K::SigilIdentifier])
 }
 
 pub(super) fn glob(node: &Node) -> Result<String, Diagnostic> {
@@ -106,7 +128,18 @@ impl Scope {
                     if tags.insert(tag.clone(), layout.len()).is_some() {
                         return Err(error(&child, Cause::Duplicate(tag)));
                     }
-                    let closed = script && params.is_empty() && child.first_child().is_some();
+                    // A direct parameter keeps the compact layout used by
+                    // unary variants. Products have a separate checked
+                    // layout, even when they mention a type parameter.
+                    let has_fields = child.first_child().is_some();
+                    let compound =
+                        script && !params.is_empty() && has_fields && !simple_payload(&child);
+                    if compound {
+                        fixed.push(true);
+                        layout.push(None);
+                        continue;
+                    }
+                    let closed = script && params.is_empty() && has_fields;
                     fixed.push(closed);
                     if closed {
                         if let Ok(ty) = one(&child, K::TypeExpression) {
@@ -183,6 +216,7 @@ impl Scope {
             },
             layout,
             tags,
+            products: fixed.contains(&true),
             fixed,
             payloads,
         }));
@@ -238,6 +272,7 @@ impl Scope {
             layout: vec![None, Some(0), None],
             tags: [("empty".into(), 0), ("leaf".into(), 1), ("node".into(), 2)].into(),
             fixed: vec![false, false, true],
+            products: true,
             payloads: HashMap::new(),
         }));
         Ok(())
@@ -398,6 +433,15 @@ impl Scope {
     pub(super) fn unary(&self, key: Key) -> bool {
         let def = self.def(key.owner);
         def.layout[key.tag].is_some() || def.fixed[key.tag]
+    }
+
+    pub(super) fn product_patterns(&self, owner: usize) -> bool {
+        self.def(owner).products
+    }
+
+    pub(super) fn compound(&self, key: Key) -> bool {
+        let def = self.def(key.owner);
+        !def.parameters.is_empty() && def.fixed[key.tag] && !self.view_branch(key)
     }
 
     pub(super) fn qualified(&self, key: Key) -> Option<String> {

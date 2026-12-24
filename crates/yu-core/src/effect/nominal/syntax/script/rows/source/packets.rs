@@ -292,6 +292,8 @@ impl Source<'_, '_> {
             if !payload.is_empty() {
                 let values = if types.view_branch(key) {
                     vec![self.g.list(items[0], true); 2]
+                } else if self.d.attached.parameter_fields.contains_key(&key) {
+                    self.parameter_inputs(key, &items, true)?
                 } else if let Some(index) = layout[key.tag] {
                     vec![items[index]]
                 } else if let Some(name) = self.d.attached.variants.get(&tag) {

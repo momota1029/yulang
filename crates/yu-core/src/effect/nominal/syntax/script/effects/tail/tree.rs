@@ -32,9 +32,10 @@ impl Driver<'_> {
         let root = self.opaque(Kind::Closure);
         let mut recipes = Vec::with_capacity(fields.len());
         let mut cases = Vec::new();
+        let mut parameters = vec![None; self.types.layout(owner).0];
         for (tag, payload) in fields.into_iter().enumerate() {
             let first = self.cells.len();
-            let body = payload.template(self, Key { owner, tag }, root);
+            let body = payload.template(self, Key { owner, tag }, root, &mut parameters);
             recipes.push(Recipe {
                 payload,
                 tag: self.steps.len(),
@@ -88,7 +89,7 @@ impl Driver<'_> {
         }
         let tree = Rc::new(tree);
         self.effects.closures.insert(tree.root, cases.into());
-        if closed {
+        if closed && self.types.layout(owner).0 == 0 {
             self.effects.tree_owners.insert(owner, tree.root);
         }
         self.effects.trees.insert(tree.root, tree.clone());
@@ -98,15 +99,58 @@ impl Driver<'_> {
     pub(super) fn tree_result(
         &mut self,
         f: &Definition,
+        local: &Env,
         site: &Node,
     ) -> Check<Option<products::Return>> {
-        let owner = f.inferred.get().and_then(|s| s.enum_result(f.params.len()));
-        let Some(owner) = owner else {
+        let resolved = f.inferred.get().and_then(|s| s.enum_result(f.params.len()));
+        let Some((owner, input)) = resolved else {
             return Ok(None);
         };
+        if self.types.layout(owner).0 != 0
+            && let Some(bindings::Param::Pattern { node, .. }) = input.map(|i| &f.params[i])
+            && let Ok(pattern) = bindings::BindingShape::read_parameter(node)
+            && pattern.head.kind() == K::IdentifierPattern
+            && let Some(Data::Variant(slot, _)) = local.get(&identifier(&pattern.head)?)
+            && let Some(tree) = self.effects.trees.get(&self.effects.origin(*slot))
+            && tree.owner == owner
+        {
+            return Ok(Some(products::Return::Tree(tree.clone())));
+        }
         Ok(self
             .tree_table(owner, None, site)?
             .map(products::Return::Tree))
+    }
+
+    // An open comparison may postpone a definition's scheme. Only
+    // a complete constructor application in result position can
+    // establish this return convention before the first recursive use.
+    pub(in super::super::super) fn recursive_constructor(&mut self, owner: usize, site: &Node) {
+        let Some(frame) = self.effects.tails.last() else {
+            return;
+        };
+        let Target::Definition(body, _) = &frame.target else {
+            return;
+        };
+        if !frame.transferable
+            || frame.product_result.is_some()
+            || !frame.returns.is_empty()
+            || !tail_position(site, body, false)
+        {
+            return;
+        }
+        let mut candidates = frame.products.iter().filter_map(|name| {
+            let Data::Variant(i, _) = frame.initial.get(name)? else {
+                return None;
+            };
+            let tree = self.effects.trees.get(&self.effects.origin(*i))?;
+            (tree.owner == owner).then_some(tree.clone())
+        });
+        if let Some(table) = candidates.next()
+            && candidates.all(|other| other.root == table.root)
+        {
+            self.effects.tails.last_mut().unwrap().product_result =
+                Some(products::Return::Tree(table));
+        }
     }
 
     pub(super) fn enter_tree(&mut self, value: &mut Data, site: &Node) -> Check<()> {
