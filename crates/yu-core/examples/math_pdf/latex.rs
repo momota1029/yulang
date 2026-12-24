@@ -1570,6 +1570,9 @@ impl Paper {
                 counters = class.preamble(ja, self.page.as_ref()),
             )
         };
+        if document.contains(r"\nolinkurl{") {
+            out.push_str("\\IfFileExists{xurl.sty}{\\usepackage{xurl}}{}\n");
+        }
         if document.contains(r"\begin{multicols}") {
             out.push_str("\\usepackage{multicol}\n");
         }

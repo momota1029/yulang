@@ -61,6 +61,16 @@ pub(super) fn escape(text: &str) -> Tex {
 // Allow breaks within long paths and revision identifiers without adding
 // visible hyphens, or interpreting consecutive hyphens as a dash.
 pub(super) fn code(text: &str) -> Tex {
+    // Let LaTeX find the break points in long paths and qualified
+    // identifiers. Keep the underlying token intact for other editors.
+    if text.len() >= 24
+        && text.contains(['/', '_', '.'])
+        && text
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"./_:-".contains(&c))
+    {
+        return Ok(format!(r"\nolinkurl{{{text}}}"));
+    }
     let mut out = String::from(r"\texttt{");
     for word in text.split_inclusive(char::is_whitespace) {
         let long = word.len() >= 32 && word.is_ascii();
@@ -90,6 +100,14 @@ pub(super) fn code(text: &str) -> Tex {
 
 #[test]
 fn code_may_wrap_without_changing_the_text() {
+    let path = "papers/a--b/section_12/results.tex";
+    assert_eq!(code(path).unwrap(), format!(r"\nolinkurl{{{path}}}"));
+    for unsafe_path in [
+        r"papers/a--b/unsafe}.tex\oops",
+        "papers/a--b/not%a-comment.tex",
+    ] {
+        assert!(!code(unsafe_path).unwrap().contains(r"\nolinkurl"));
+    }
     assert_eq!(code("--help & a_b").unwrap(), r"\texttt{-{}-help \& a\_b}");
     let id = "f6a60342201604ee53d6ef623c893e5d31af638c";
     let output = code(id).unwrap();
