@@ -120,3 +120,43 @@ say "after""#
         assert_eq!(out, b"before\n");
     }
 }
+
+#[test]
+fn repeated_open_ranges_charge_only_the_completed_work() {
+    let src = r#"my count n =
+    my $s = 0
+    for i in 0..:
+        if i == n: last
+        &s = $s + 1
+    $s
+my $sum = 0
+for i in 1..111:
+    &sum = $sum + count 500
+say $sum"#;
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let (out, stats) = p.observe(65536).unwrap();
+    assert_eq!(out, b"55500\n");
+    assert_eq!(p.run(65536).unwrap(), out);
+    assert_eq!((stats.local_steps, stats.local_stops), (55500, 111));
+    if cfg!(all(feature = "jit", target_pointer_width = "64")) {
+        assert!(stats.local_native_steps > 0 && stats.local_native_steps < stats.local_steps);
+    } else {
+        assert_eq!(stats.local_native_steps, 0);
+    }
+}
+
+#[test]
+fn the_first_item_past_the_batch_limit_is_still_live() {
+    run(
+        r#"my $s = 0
+for i in 0..4194306:
+    if i > 0: &s = $s + 1
+say $s"#,
+        "4194306\n",
+        4194304,
+        1,
+    );
+}

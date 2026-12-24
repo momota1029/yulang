@@ -213,7 +213,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.report.calls += calls;
             self.report.primitives += calls;
             self.report.local_steps += done;
-            self.report.local_stops += usize::from(done < window.len);
         }
         self.serial += done;
         let complete = span.end.as_ref().is_some_and(|end| {
@@ -225,6 +224,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if complete {
             self.pc = exit;
         } else {
+            if TRACE {
+                self.report.local_stops += 1;
+            }
             self.regs[pos] = V::Small(done as i64);
         }
     }

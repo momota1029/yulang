@@ -215,3 +215,88 @@ say "end""#
         assert_eq!(actual, reference);
     }
 }
+
+#[test]
+fn later_aliases_select_the_actual_cell_for_each_read_and_write() {
+    let stats = check(
+        r#"my modify &left &right =
+    for i in 0..<20:
+        &left = $left + 2
+        &right = $right + $left
+my $a = 1
+my $b = 10
+modify &a &b
+say: ($a,$b)
+modify &a &a
+say: ($a,$b)"#,
+        "(41, 450)\n(47185916, 450)\n",
+    );
+    // A pair of distinct references can use two registers. When both
+    // name the same cell, the second write must see the first one.
+    assert_eq!(stats.local_steps, 20);
+}
+
+#[test]
+fn two_resumptions_detach_the_array_and_run_the_next_loop_independently() {
+    let stats = check(
+        r#"act ask:
+    our get: () -> int
+my choose (f:[ask] _) = catch f:
+    ask::get (), k -> choose (k 10) + choose (k 20)
+    x -> x
+say: choose:
+    my $a = (0..519).map: \i -> i*i
+    my $n = 0
+    for i in 0..519:
+        &a[i] = $a[i] + 1
+        if i == 350: &n = ask::get ()
+    for j in 0..519:
+        &a[j] = $a[j] + $n
+    [$a[0],$a[350],$a[519]]"#,
+        "[11, 122511, 269372, 21, 122521, 269382]\n",
+    );
+    assert_eq!(stats.local_steps, 350 + 2 * 520);
+    assert_eq!(stats.local_stops, 1);
+}
+
+#[test]
+fn updating_a_column_forgets_facts_about_its_previous_elements() {
+    check(
+        r#"my $a = (0..<4096).map: \i -> i+0.0
+say: $a.fold 0.0 (\s x -> s+x)
+&a[17] = 123.0
+say: $a.fold 0.0 (\s x -> s+x)"#,
+        "8386560.0\n8386666.0\n",
+    );
+}
+
+#[test]
+fn redo_next_and_last_resume_at_the_original_handler() {
+    let stats = check(
+        r#"my $n = 0
+for i in 0..<12:
+    &n = $n + 1
+    if $n == 5: redo
+    if i == 6: next
+    if i == 10: last
+say $n"#,
+        "12\n",
+    );
+    assert_eq!((stats.local_steps, stats.local_stops), (4, 1));
+    assert_eq!(stats.requests, 3);
+}
+
+#[test]
+fn an_open_range_keeps_growing_past_the_last_machine_word() {
+    let stats = check(
+        r#"my $n = 0
+for i in 9223372036854775806..:
+    &n = $n + 1
+    if $n == 3:
+        say i
+        last
+say $n"#,
+        "9223372036854775808\n3\n",
+    );
+    assert_eq!((stats.local_steps, stats.local_stops), (2, 1));
+}
