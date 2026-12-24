@@ -2618,6 +2618,9 @@ run_cmd do
 #print axioms Yulang.StandardText.restore
 #print axioms Yulang.StandardText.repeated_keys
 #print axioms Yulang.StandardText.literal
+#print axioms Yulang.StandardText.split_size
+#print axioms Yulang.StandardText.replace_step
+#print axioms Yulang.StandardText.capture_order
 #print axioms Yulang.TypeConstructors.append
 #print axioms Yulang.TypeConstructors.recover
 #print axioms Yulang.TypeConstructors.unique
