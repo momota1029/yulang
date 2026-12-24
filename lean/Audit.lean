@@ -2596,6 +2596,12 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveProducts.restore
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveProducts.siblings
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveProducts.capture
+#print axioms Yulang.OrderedTree.traversal
+#print axioms Yulang.OrderedTree.rotation
+#print axioms Yulang.OrderedTree.short_circuit
+#print axioms Yulang.OrderedTree.reverse_only_after_false
+#print axioms Yulang.OrderedTree.equal_replaces_both
+#print axioms Yulang.OrderedTree.rebuild
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.restore
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.reinstalled
 #print axioms Yulang.UnifiedInference.QualifiedExecution.DeclaredFields.typed
