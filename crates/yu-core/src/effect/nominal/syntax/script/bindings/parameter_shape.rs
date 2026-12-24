@@ -1,18 +1,21 @@
 //! Retain the checked path so an editor session can release the extra
 //! Rowan cursors for ordinary parameters. Reopen these in constant time
 //! without repeating shape validation.
-use super::{BindingShape, K, Node, Rc};
+use super::{BindingShape, K, Node};
 
 #[derive(Clone)]
 pub(in super::super) enum ParameterShape {
     Unsupported,
     Direct,
     Annotated,
-    Nested(Rc<BindingShape>),
+    // Parentheses and aliases may require more than the two paths
+    // above. Reopen them with the original reader instead of storing
+    // a pointer-sized payload in every parameter.
+    General,
 }
 
 impl ParameterShape {
-    pub(super) fn record(node: &Node, shape: Option<BindingShape>) -> Self {
+    pub(super) fn record(node: &Node, shape: Option<&BindingShape>) -> Self {
         let Some(shape) = shape else {
             return Self::Unsupported;
         };
@@ -31,13 +34,13 @@ impl ParameterShape {
                 return Self::Annotated;
             }
         }
-        Self::Nested(Rc::new(shape))
+        Self::General
     }
 
     pub(in super::super) fn open(&self, node: &Node) -> Option<BindingShape> {
         let annotation = match self {
             Self::Unsupported => return None,
-            Self::Nested(shape) => return Some((**shape).clone()),
+            Self::General => return BindingShape::read_parameter(node).ok(),
             Self::Direct => None,
             Self::Annotated => Some(node.last_child()?.first_child()?),
         };
@@ -79,7 +82,7 @@ mod tests {
                 paths[match &effective {
                     ParameterShape::Direct => 0,
                     ParameterShape::Annotated => 1,
-                    ParameterShape::Nested(_) => 2,
+                    ParameterShape::General => 2,
                     ParameterShape::Unsupported => 3,
                 }] = true;
                 let parts = |shape: BindingShape| (shape.head, shape.annotation, shape.aliases);

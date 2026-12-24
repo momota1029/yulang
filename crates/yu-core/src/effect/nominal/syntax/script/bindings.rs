@@ -166,7 +166,6 @@ pub(super) enum Param {
 
 /// A single irrefutable input is shared by the checked head and every alias.
 /// Choice and constructor tails still belong to case matching, not binding.
-#[derive(Clone)]
 pub(super) struct BindingShape {
     pub head: Node,
     pub annotation: Option<Node>,
@@ -356,7 +355,7 @@ impl Param {
             .as_ref()
             .and_then(|shape| shape.annotation.as_ref())
             .is_some_and(|ty| rows::annotation(ty).is_some());
-        let effective = ParameterShape::record(&node, effective);
+        let effective = ParameterShape::record(&node, effective.as_ref());
         Self::Pattern {
             node,
             effective,
