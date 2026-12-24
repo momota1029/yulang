@@ -59,6 +59,89 @@ fn tuple_arity(argument: &Node) -> Option<usize> {
     }
 }
 
+// Only the immutable syntax is shared by all consumers of an annotated
+// field. Resolution and inferred values are deliberately not cached.
+type Row = (Node, Option<Node>, Node);
+
+fn project_rows(label: &str, block: &Node) -> Option<Vec<Row>> {
+    let mut rows = Vec::new();
+    for row in block.children().filter(|n| n.kind() == K::CaseArm) {
+        let (pat, guard, body) = case_arm(&row).ok()?;
+        let pat = pattern::ungroup(&pat);
+        let projected = if one(&pat, K::IdentifierPattern)
+            .is_ok_and(|h| identifier(&h).as_deref() == Ok("_"))
+        {
+            pat
+        } else {
+            let mut nodes = pat.children();
+            let head = nodes.next()?;
+            if head.kind() != K::SymbolPattern || identifier(&head).ok()? != label {
+                return None;
+            }
+            let tail = nodes.next()?;
+            if nodes.next().is_some()
+                || !matches!(
+                    tail.kind(),
+                    K::PatternCallTail | K::PatternMlApplicationTail
+                )
+            {
+                return None;
+            }
+            one(&tail, K::Pattern).ok()?
+        };
+        rows.push((projected, guard, body));
+    }
+    Some(rows)
+}
+
+// The admission probe is syntactic. In particular a named annotation
+// that fails to resolve is still checked rather than dropping its arm.
+fn annotated_field_head(pat: &Node) -> Option<Node> {
+    let pat = pattern::ungroup(pat);
+    let mut parts = pat.children();
+    let head = parts.next().filter(|n| n.kind() == K::IdentifierPattern)?;
+    let ann = parts
+        .next()
+        .filter(|n| n.kind() == K::PatternTypeAnnotation)?;
+    let ty = one(&ann, K::TypeExpression).ok()?;
+    (parts.next().is_none() && ty.first_child().is_none()).then_some(head)
+}
+
+pub(in super::super) fn annotated_fields(
+    subject: &Node,
+    block: &Node,
+) -> Option<rustc_hash::FxHashSet<Node>> {
+    let (label, argument) = tagged_argument(subject)?;
+    let arity = tuple_arity(&argument)?;
+    let mut annotated = rustc_hash::FxHashSet::default();
+    for (pat, _, _) in project_rows(&label, block)? {
+        let head = single(&pattern::ungroup(&pat)).ok()?;
+        if head.kind() == K::ParenthesizedPattern && product::comma(&head) {
+            if head.children().count() != arity {
+                return None;
+            }
+            for field in head.children() {
+                if annotated_field_head(&field).is_some() {
+                    annotated.insert(field);
+                } else {
+                    let leaf = single(&pattern::ungroup(&field)).ok()?;
+                    if !matches!(
+                        leaf.kind(),
+                        K::IdentifierPattern | K::IntegerPattern | K::RangePattern
+                    ) {
+                        return None;
+                    }
+                }
+            }
+        } else if head.kind() != K::IdentifierPattern
+            || matches!(identifier(&head).ok()?.as_str(), "true" | "false")
+        {
+            return None;
+        }
+    }
+    (!annotated.is_empty()).then_some(annotated)
+}
+
 impl Case {
     // Every row must use the known tag or an anonymous whole-subject
     // wildcard. No other tag's binders enter the payload matrix.
@@ -74,37 +157,18 @@ impl Case {
         let mut scalar_base = None;
         let mut scalar_patterns = Vec::new();
         let mut arms = Vec::new();
-        for row in block.children().filter(|n| n.kind() == K::CaseArm) {
-            let (pat, guard, body) = case_arm(&row).ok()?;
-            let pat = pattern::ungroup(&pat);
-            let projected = if one(&pat, K::IdentifierPattern)
-                .is_ok_and(|h| identifier(&h).as_deref() == Ok("_"))
-            {
-                pat
-            } else {
-                let mut nodes = pat.children();
-                let head = nodes.next()?;
-                if head.kind() != K::SymbolPattern || identifier(&head).ok()? != label {
-                    return None;
-                }
-                let tail = nodes.next()?;
-                if nodes.next().is_some()
-                    || !matches!(
-                        tail.kind(),
-                        K::PatternCallTail | K::PatternMlApplicationTail
-                    )
-                {
-                    return None;
-                }
-                one(&tail, K::Pattern).ok()?
-            };
+        for (projected, guard, body) in project_rows(&label, block)? {
             let head = single(&pattern::ungroup(&projected)).ok()?;
             if head.kind() == K::ParenthesizedPattern && product::comma(&head) {
                 if head.children().count() != tuple_arity? {
                     return None;
                 }
                 for part in head.children() {
-                    atom(&single(&pattern::ungroup(&part)).ok()?)?;
+                    // Resolve an admitted annotation in the ordinary
+                    // checker, even if its name or type is invalid.
+                    if annotated_field_head(&part).is_none() {
+                        atom(&single(&pattern::ungroup(&part)).ok()?)?;
+                    }
                 }
                 destructures_tuple = true;
             } else {

@@ -1539,6 +1539,7 @@ struct Driver<'a> {
     scalar_calls: scalar_calls::Cache,
     records: rustc_hash::FxHashMap<Node, Rc<[product::Entry]>>,
     record_arms: patterns::RecordArms,
+    tagged_tuple_annotations: patterns::TaggedTupleAnnotations,
     chains: expression::Chains,
     strings: rustc_hash::FxHashMap<Node, Rc<[super::format::Chunk]>>,
     statements: rustc_hash::FxHashMap<Node, bindings::LocalStep>,

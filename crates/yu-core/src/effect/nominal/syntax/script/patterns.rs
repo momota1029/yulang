@@ -198,9 +198,94 @@ impl RecordArms {
     }
 }
 
+// The tagged source shape is cached once per case block. Field resolution
+// is still performed in the scope of the individual annotation.
+#[derive(Default)]
+pub(super) struct TaggedTupleAnnotations(
+    std::cell::RefCell<rustc_hash::FxHashMap<Node, Option<Rc<rustc_hash::FxHashSet<Node>>>>>,
+);
+
+impl TaggedTupleAnnotations {
+    fn contains(&self, site: &Node) -> bool {
+        // Only pattern edges lead to an ordinary case. A field in a guard,
+        // default, operation or nested expression has a different path.
+        let Some(arm) = site
+            .ancestors()
+            .skip(1)
+            .take(128)
+            .find(|node| {
+                !matches!(
+                    node.kind(),
+                    K::Pattern
+                        | K::ParenthesizedPattern
+                        | K::PatternMlApplicationTail
+                        | K::PatternCallTail
+                )
+            })
+            .filter(|n| n.kind() == K::CaseArm)
+        else {
+            return false;
+        };
+        let Some(block) = arm.parent() else {
+            return false;
+        };
+        let fields = self
+            .0
+            .borrow_mut()
+            .entry(block.clone())
+            .or_insert_with(|| {
+                let case = super::super::branch::decision::Case::read(&block.parent()?).ok()?;
+                if case.label.is_some() {
+                    return None;
+                }
+                control::tagged_case::annotated_fields(&case.subject, &block).map(Rc::new)
+            })
+            .clone();
+        fields.is_some_and(|fields| fields.contains(site))
+    }
+}
+
+// Beyond the original direct component, allow a single path through
+// positional tuples and transparent grouping. No choice, constructor,
+// record or list edge is admitted; the outer tuple may have an alias.
+fn nested_tuple_path(tuple: &Node, root: &Node) -> bool {
+    let mut at = tuple.clone();
+    let mut nested = false;
+    for _ in 0..128 {
+        if at == *root {
+            return nested;
+        }
+        let Some(parent) = at.parent() else {
+            return false;
+        };
+        match parent.kind() {
+            K::Pattern => {
+                if parent.first_child().as_ref() != Some(&at)
+                    || !parent
+                        .children()
+                        .skip(1)
+                        .all(|tail| parent == *root && tail.kind() == K::PatternAliasTail)
+                {
+                    return false;
+                }
+            }
+            K::ParenthesizedPattern if at.kind() == K::Pattern => {
+                if product::comma(&parent) {
+                    nested = true;
+                } else if !one(&parent, K::Pattern).is_ok_and(|child| child == at) {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        at = parent;
+    }
+    false
+}
+
 impl Driver<'_> {
-    // Only a direct component of a single ordinary tuple arm uses this
-    // scalar annotation view. It is not a type test or an operation pattern.
+    // A scalar annotation view binds a field of an ordinary positional
+    // case. It is not a type test or an operation pattern.
     pub(super) fn tuple_case_annotation(&self, pat: &Node) -> Check<Option<(Pattern, Base, Node)>> {
         let Some(tuple) = pat
             .parent()
@@ -215,7 +300,11 @@ impl Driver<'_> {
             return Ok(None);
         }
         let Some(root) = choice_pattern_of(pat) else {
-            return Ok(None);
+            return if self.tagged_tuple_annotations.contains(pat) {
+                case_annotation(self.types_at(pat), pat)
+            } else {
+                Ok(None)
+            };
         };
         if root
             .parent()
@@ -227,6 +316,7 @@ impl Driver<'_> {
             return Ok(None);
         }
         if !matches!(alternatives(&root), Ok(choices) if choices.len() == 1 && choices[0].0 == tuple)
+            && !nested_tuple_path(&tuple, &root)
         {
             return Ok(None);
         }

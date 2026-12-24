@@ -2749,6 +2749,22 @@ for (const [source, type, stdout] of [
     assert.equal(result.stdout, stdout, source);
     assert.deepEqual(result.roots, ["7"], source);
 }
+// A typed tuple field is a view of the original value.
+const annotatedTuplePaths = run(read("../../../crates/yu-core/tests/fixtures/annotated-tuple-paths.yu").toString("utf8"));
+assert.equal(annotatedTuplePaths.error, null);
+assert.equal(annotatedTuplePaths.stdout, "(41.0, true, 2, ((41, true), 2))\n41\n41.0\n(41, true)\n41\n(41.0, true)\n");
+assert.deepEqual(annotatedTuplePaths.types, [
+    ["nested", "int -> bool -> (float, bool, int, ((int, bool), int))"],
+    ["tagged", "int -> bool -> [out] (int, bool)"],
+    ["dormant", "int -> bool -> [out] int"],
+]);
+const badAnnotatedTag = run("say: case (:pt (1,true)): :pt ((n:float),b) -> n, :pt (a,b) -> {my wrong:int=true;wrong}");
+assert.equal(badAnnotatedTag.error.message, "InconsistentTypes");
+assert.equal(badAnnotatedTag.stdout, "");
+const badNestedAnnotation = run("say: case ((true,41),2): _ -> 7, ((n:int,b),x) -> n");
+assert.equal(badNestedAnnotation.error.message, "InconsistentTypes");
+assert.equal(badNestedAnnotation.stdout, "");
+
 // A directly constructed scalar tag uses the same payload for coverage, bindings and guards.
 const taggedScalarSource = read("../../../crates/yu-core/tests/fixtures/tagged-scalar-case.yu").toString("utf8");
 const taggedScalar = run(taggedScalarSource);

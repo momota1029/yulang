@@ -1,0 +1,12 @@
+our nested(n:int,b:bool) = case ((n,b),2):
+    ((x:float,y),z) as whole -> (x,y,z,whole)
+our tagged(n:int,b:bool) = case (:pt ({say n; n},b)):
+    :pt ((x:float),y) if {say x; false} -> (0,false)
+    :pt whole -> whole
+our dormant(n:int,b:bool) = case (:pt (n,b)):
+    :pt (raw,y) -> raw
+    :pt ((x:float),y) -> {say x; 0}
+say: nested(41,true)
+say: tagged(41,true)
+say: dormant(41,true)
+say: case (:pt (41,true)): :pt ((n:float),b) -> (n,b)

@@ -13,6 +13,24 @@ fn cli(args: &[&str]) -> Output {
 }
 
 #[test]
+fn annotated_tuple_paths_keep_the_typed_view_and_check_all_arms() {
+    let source = include_str!("fixtures/annotated-tuple-paths.yu");
+    let valid = cli(&["run", "-e", source]);
+    assert!(valid.status.success(), "{valid:?}");
+    assert_eq!(
+        valid.stdout,
+        b"(41.0, true, 2, ((41, true), 2))\n41\n41.0\n(41, true)\n41\n(41.0, true)\n"
+    );
+    let bad = cli(&[
+        "run",
+        "-e",
+        "say: case (:pt (1,true)): :pt ((n:float),b) -> n, :pt (a,b) -> {my wrong:int=true;wrong}",
+    ]);
+    assert!(!bad.status.success(), "{bad:?}");
+    assert!(bad.stdout.is_empty());
+}
+
+#[test]
 fn tagged_scalar_cases_check_all_arms_and_use_ordered_coverage() {
     let source = include_str!("fixtures/tagged-scalar-case.yu");
     let valid = cli(&["run", "-e", source]);

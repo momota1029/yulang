@@ -28,6 +28,7 @@ impl Prelude {
             scalar_calls: Default::default(),
             records: Default::default(),
             record_arms: Default::default(),
+            tagged_tuple_annotations: Default::default(),
             chains: Default::default(),
             strings: Default::default(),
             statements: Default::default(),

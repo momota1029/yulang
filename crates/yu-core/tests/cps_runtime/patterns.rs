@@ -459,3 +459,19 @@ fn malformed_tagged_scalar_arms_fail_before_cps_lowering() {
         assert_eq!(issue.cause, cause);
     }
 }
+
+#[test]
+fn annotated_tuple_paths_keep_original_input_and_check_dormant_arms() {
+    check(
+        include_str!("../fixtures/annotated-tuple-paths.yu"),
+        "(41.0, true, 2, ((41, true), 2))\n41\n41.0\n(41, true)\n41\n(41.0, true)\n",
+    );
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let library = Prelude::standard().unwrap();
+    let source =
+        "say: case (:pt (1,true)): :pt ((n:float),b) -> n, :pt (a,b) -> {my wrong:int=true;wrong}";
+    let Err(Error::Script(issue)) = library.compile_cps_program_at(source.into(), None) else {
+        panic!("expected the type error in the dormant annotated case");
+    };
+    assert_eq!(issue.cause, Cause::InconsistentTypes);
+}

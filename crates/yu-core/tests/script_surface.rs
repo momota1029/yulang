@@ -14,6 +14,89 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn positional_tuple_annotation_paths_preserve_the_original_input() {
+    let source = include_str!("fixtures/annotated-tuple-paths.yu");
+    assert_eq!(
+        run(source).1,
+        "(41.0, true, 2, ((41, true), 2))\n41\n41.0\n(41, true)\n41\n(41.0, true)\n"
+    );
+    let prelude = Prelude::standard().unwrap();
+    let (_, types) = prelude.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types,
+        [
+            (
+                "nested".into(),
+                Some("int -> bool -> (float, bool, int, ((int, bool), int))".into())
+            ),
+            (
+                "tagged".into(),
+                Some("int -> bool -> [out] (int, bool)".into())
+            ),
+            ("dormant".into(), Some("int -> bool -> [out] int".into())),
+        ]
+    );
+    assert_eq!(
+        run("type scalar=float\ncase (:pt (41,true)): :pt ((n:scalar),b) -> (n,b)").0,
+        ["(41.0, true)"]
+    );
+    let nested =
+        "say: case (({say 9;41},true),2): ((n:float,b),x) if {say n;false}->0, ((raw,b),x)->raw+x";
+    assert_eq!(run(nested).1, "9\n41.0\n43\n");
+}
+
+#[test]
+fn annotated_positional_paths_do_not_skip_dormant_checks() {
+    let invalid = [
+        "case (:pt (1,true)): :pt ((n:float),b) -> n, :pt (a,b) -> {my wrong:int=true;wrong}",
+        "case (:pt (true,41)): :pt (a,b) -> b, :pt ((n:int),x) -> n",
+        "case ((true,41),2): _ -> 7, ((n:int,b),x) -> n",
+        "case (:pt (1,true)): :pt ((n:float),b) -> n, :pt (a,b) if 3 -> a",
+    ];
+    for source in invalid {
+        assert_eq!(
+            compile(source).err().expect(source).cause,
+            Cause::InconsistentTypes
+        );
+    }
+    use yu_syntax::SyntaxKind as K;
+    for (source, kind, site) in [
+        (
+            "case (:pt (41,true)): :pt (x,y) -> x, :pt (z:missing_type,w) -> 0",
+            K::TypeExpression,
+            "missing_type",
+        ),
+        (
+            "case (:pt (41,true)): :pt (x,y) -> x, :pt (true:int,w) -> 0",
+            K::IdentifierPattern,
+            "true",
+        ),
+        (
+            "case (:pt (41,true)): :pt (x,y) -> x, :pt (_:int,w) -> 0",
+            K::IdentifierPattern,
+            "_",
+        ),
+        (
+            "enum color=red|blue\nuse color::*\ncase (:pt (41,true)): :pt (x,y) -> x, :pt (red:int,w) -> 0",
+            K::IdentifierPattern,
+            "red",
+        ),
+    ] {
+        let issue = compile(source).err().expect(source);
+        assert_eq!(issue.cause, Cause::Unsupported(kind), "{source}");
+        assert_eq!(source[issue.range].trim(), site, "{source}");
+    }
+    let bad = "our p()=case (:pt (1,true)): :pt ((n:float),b) -> n, :pt (a,b) -> {my wrong:int=true;wrong}";
+    for tail in ["p()", "3"] {
+        let source = format!("{bad}\n{tail}");
+        assert_eq!(
+            compile(&source).err().expect(&source).cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
 fn directly_tagged_payload_binders_check_every_arm() {
     let source =
         "our p(n:int)=case (:entry n): :entry value -> value, :entry other -> {say 99;other}\np 8";
