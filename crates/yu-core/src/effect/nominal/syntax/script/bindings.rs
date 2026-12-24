@@ -2,6 +2,8 @@ use super::super::{binders, children};
 use super::*;
 
 mod dependencies;
+mod parameter_shape;
+use parameter_shape::ParameterShape;
 mod methods;
 pub(super) use methods::Methods;
 mod local;
@@ -155,7 +157,7 @@ pub(super) enum Param {
         node: Node,
         // Computed once on this occurrence. A failed read is still
         // unsupported by the row solver, even on a later attempt.
-        effective: Option<BindingShape>,
+        effective: ParameterShape,
         optional_record: bool,
         computation: bool,
         binds_only: std::cell::OnceCell<bool>,
@@ -169,6 +171,19 @@ pub(super) struct BindingShape {
     pub head: Node,
     pub annotation: Option<Node>,
     pub aliases: Vec<(String, Node)>,
+}
+
+struct OpenParameter {
+    node: Node,
+    shape: Option<BindingShape>,
+}
+
+impl OpenParameter {
+    fn read(node: Node) -> Option<Self> {
+        let node = parameter_pattern(node)?;
+        let shape = BindingShape::read_parameter(&node).ok();
+        Some(Self { node, shape })
+    }
 }
 
 impl BindingShape {
@@ -313,10 +328,17 @@ impl Param {
     }
 
     pub(super) fn read(node: Node) -> Self {
-        let Some(node) = parameter_pattern(node) else {
+        Self::from_open(OpenParameter::read(node))
+    }
+
+    fn from_open(open: Option<OpenParameter>) -> Self {
+        let Some(OpenParameter {
+            node,
+            shape: effective,
+        }) = open
+        else {
             return Self::Unit;
         };
-        let effective = BindingShape::read_parameter(&node).ok();
         let optional_record = effective
             .as_ref()
             .map(|shape| shape.head.clone())
@@ -334,6 +356,7 @@ impl Param {
             .as_ref()
             .and_then(|shape| shape.annotation.as_ref())
             .is_some_and(|ty| rows::annotation(ty).is_some());
+        let effective = ParameterShape::record(&node, effective);
         Self::Pattern {
             node,
             effective,
@@ -854,15 +877,13 @@ impl Driver<'_> {
                     // A written argument group has a single binder path.
                     // Separate stages retain lexical shadowing.
                     for pat in part.children() {
-                        let param = Param::read(pat.clone());
+                        let open = OpenParameter::read(pat.clone());
+                        let shape = open.as_ref().and_then(|p| p.shape.as_ref());
                         // Single-pattern groups and annotations contribute
                         // no binders. Start at their already opened head.
                         // Keep every alias on its original binder path.
-                        let binder = match &param {
-                            Param::Pattern {
-                                effective: Some(shape),
-                                ..
-                            } if pat.kind() == K::Pattern && shape.aliases.is_empty() => {
+                        let binder = match shape {
+                            Some(shape) if pat.kind() == K::Pattern && shape.aliases.is_empty() => {
                                 &shape.head
                             }
                             _ => &pat,
@@ -872,10 +893,7 @@ impl Driver<'_> {
                                 bound.contains(key) || earlier.contains(key)
                             });
                         })?;
-                        if let Param::Pattern {
-                            effective: Some(shape),
-                            ..
-                        } = &param
+                        if let Some(shape) = shape
                             && shape.head.kind() == K::IdentifierPattern
                             && let Some(ty) = &shape.annotation
                         {
@@ -884,7 +902,7 @@ impl Driver<'_> {
                                 self.check_ordinary_signature_name(ty)?;
                             }
                         }
-                        params.push(param);
+                        params.push(Param::from_open(open));
                     }
                     // The first stage already owns the complete set.
                     // Keep later stages separate until defaults are read.

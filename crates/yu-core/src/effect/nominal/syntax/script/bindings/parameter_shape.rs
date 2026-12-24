@@ -1,0 +1,93 @@
+//! Retain the checked path so an editor session can release the extra
+//! Rowan cursors for ordinary parameters. Reopen these in constant time
+//! without repeating shape validation.
+use super::{BindingShape, K, Node, Rc};
+
+#[derive(Clone)]
+pub(in super::super) enum ParameterShape {
+    Unsupported,
+    Direct,
+    Annotated,
+    Nested(Rc<BindingShape>),
+}
+
+impl ParameterShape {
+    pub(super) fn record(node: &Node, shape: Option<BindingShape>) -> Self {
+        let Some(shape) = shape else {
+            return Self::Unsupported;
+        };
+        if shape.aliases.is_empty() && shape.head.parent().as_ref() == Some(node) {
+            if shape.annotation.is_none() {
+                return Self::Direct;
+            }
+            // An ignored alias may follow the annotation.
+            if node
+                .green()
+                .children()
+                .rev()
+                .find_map(rowan::NodeOrToken::into_node)
+                .is_some_and(|tail| tail.kind() == K::PatternTypeAnnotation.into())
+            {
+                return Self::Annotated;
+            }
+        }
+        Self::Nested(Rc::new(shape))
+    }
+
+    pub(in super::super) fn open(&self, node: &Node) -> Option<BindingShape> {
+        let annotation = match self {
+            Self::Unsupported => return None,
+            Self::Nested(shape) => return Some((**shape).clone()),
+            Self::Direct => None,
+            Self::Annotated => Some(node.last_child()?.first_child()?),
+        };
+        Some(BindingShape {
+            head: node.first_child()?,
+            annotation,
+            aliases: Vec::new(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Param, Prelude};
+    use super::*;
+
+    #[test]
+    fn reopening_keeps_the_original_parameter_sites_and_aliases() {
+        let lib = Prelude::standard().unwrap();
+        let mut paths = [false; 4];
+        for text in [
+            "my f x = x",
+            "my f (x:int) = x",
+            "my f ((x,y) as both) = both",
+            "my f ((x as y):int) = y",
+            "my f ((x:int) as _) = x",
+            "my f (x, (y as z)) = z",
+            "my f ((x):int) = x",
+            "my f (x:list int) = x",
+        ] {
+            let root = lib.parse(text.into()).unwrap();
+            for pat in root.descendants().filter(|n| n.kind() == K::Pattern) {
+                let Param::Pattern {
+                    node, effective, ..
+                } = Param::read(pat)
+                else {
+                    continue;
+                };
+                paths[match &effective {
+                    ParameterShape::Direct => 0,
+                    ParameterShape::Annotated => 1,
+                    ParameterShape::Nested(_) => 2,
+                    ParameterShape::Unsupported => 3,
+                }] = true;
+                let parts = |shape: BindingShape| (shape.head, shape.annotation, shape.aliases);
+                let expected = BindingShape::read_parameter(&node).ok().map(parts);
+                assert_eq!(effective.open(&node).map(parts), expected, "{text}");
+                assert_eq!(effective.clone().open(&node).map(parts), expected, "{text}");
+            }
+        }
+        assert_eq!(paths, [true; 4]);
+    }
+}

@@ -738,7 +738,7 @@ fn bind_parameter(
                 head,
                 annotation: written,
                 aliases,
-            } = effective.clone()?;
+            } = effective.open(node)?;
             if head.kind() != K::IdentifierPattern {
                 let id = g.port();
                 if let Some(ty) = &written {
