@@ -90,6 +90,9 @@ impl Driver<'_> {
         self.steps.push(Step::Jump(first + 1));
         self.effects.active.push(k.owner);
         inside.visible.push(k.owner);
+        if let Some((at, grant)) = self.effects.boundaries.get(&k.owner) {
+            inside.visible.cross_action(k.owner, *at, grant);
+        }
         let value = self.argument(&mut inside, arg, site)?;
         self.effects.active.pop();
         let intercepted = self.effects.sends[start..].iter().any(|q| {

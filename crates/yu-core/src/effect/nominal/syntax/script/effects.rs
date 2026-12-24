@@ -89,6 +89,9 @@ pub(super) struct Effects {
     fresh: HashMap<usize, fresh::Family>,
     callbacks: callback::Transfers,
     installations: HashMap<usize, (usize, Rc<Permission>)>,
+    // The parameter crossed by the action of a declared handler. A reply
+    // evaluated under the reinstalled delimiter crosses the same one.
+    boundaries: HashMap<usize, (usize, Rc<Permission>)>,
     origins: HashMap<usize, usize>,
     families: std::collections::HashSet<usize>,
     calling: Vec<thunk::Call>,

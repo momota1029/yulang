@@ -532,3 +532,55 @@ say (outer user())"
         );
     }
 }
+
+#[test]
+fn a_declared_handler_protects_the_rest_of_its_action() {
+    let program = |run: &str, call: &str| {
+        format!(
+            r"act amb:
+    our pick: int -> int
+act out:
+    our tick: int -> int
+my prog u =
+    my a = amb::pick 2
+    out::tick a
+{run}
+my top(c: [out] _) = catch c:
+    out::tick t, q -> top(q (t+1))
+    v -> v
+say ({call})"
+        )
+    };
+    let arms = "    amb::pick n, k -> catch k 1:
+        out::tick t, q -> 1000 + t
+        v -> v
+    v -> v";
+    for (head, call, expected) in [
+        ("my run(c: [amb] _)", "top(run(prog ()))", "2"),
+        ("my run(c: [amb] _)", "top(prog () | run)", "2"),
+        ("my run(z, c: [amb] _)", "top(run(1, prog ()))", "2"),
+        ("my run(f, c: [amb] _)", r"top(run(\x -> x, prog ()))", "2"),
+        // Both rows let the inner handler see the request.
+        ("my run(c: [amb, out] _)", "top(run(prog ()))", "1001"),
+        ("my run(c: [_] _)", "top(run(prog ()))", "1001"),
+    ] {
+        check(
+            &program(&format!("{head} = catch c:\n{arms}"), call),
+            expected,
+        );
+    }
+    // Past its own boundary the caller sees its request again.
+    let grab = r"my grab(c: [amb] _) = catch c:
+    amb::pick n, k -> k
+    v -> \_ -> v";
+    let resume = "top(catch (grab(prog ())) 1:\n    out::tick t, q -> 1000 + t\n    v -> v)";
+    check(&program(grab, resume), "1001");
+    // The reply crosses the parameter of the handler installed again.
+    let reply = "my run(c: [amb] _) = catch c:
+    amb::pick n, k -> if n == 2: run(k (amb::pick 5 + out::tick 10)) else:
+        catch k 1:
+            out::tick t, q -> 1000 + t
+            v -> v
+    v -> v";
+    check(&program(reply, "top(run(prog ()))"), "13");
+}

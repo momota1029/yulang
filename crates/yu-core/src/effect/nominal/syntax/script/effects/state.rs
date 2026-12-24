@@ -384,7 +384,27 @@ impl Driver<'_> {
             let v = self.resume(env, k, reply, Some(install), site)?;
             return self.weak_use(b.weak, false, v, site);
         }
+        // A glob grants every effect, so it leaves nothing to protect.
+        let grant = match &spec.argument_row {
+            Some(row) => Some(self.effects.catalog.permission(row)?),
+            None => None,
+        }
+        .filter(|grant| matches!(grant, Permission::Only(_)))
+        .map(Rc::new);
+        let entered = self.effects.crossings;
+        if grant.is_some() {
+            self.effects.crossings += 1;
+            local
+                .visible
+                .enter_parameters(entered, self.effects.crossings);
+        }
         let value = self.enter_handler(env, local, spec, site, |d, e| {
+            if let Some(grant) = grant
+                && let Some(&owner) = d.effects.active.last()
+            {
+                e.visible.cross_action(owner, entered + 1, &grant);
+                d.effects.boundaries.insert(owner, (entered + 1, grant));
+            }
             let v = match action {
                 Some(Action::Argument(arg)) => d.expr(e, &arg)?,
                 Some(Action::Pipe(group, node)) => group.evaluate(d, e, &node)?,

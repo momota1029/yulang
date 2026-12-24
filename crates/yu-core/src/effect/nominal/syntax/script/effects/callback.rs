@@ -300,6 +300,18 @@ impl Visibility {
         ));
     }
 
+    // §5.4. The action of a declared handler crosses its parameter. Its
+    // delimiter sees only the listed effects, and the arms can install
+    // new ones around the resumed rest of the action.
+    pub(super) fn cross_action(&mut self, owner: usize, at: usize, grant: &Rc<Permission>) {
+        for (id, mask, _) in self.frames.edit() {
+            if *id == Delimiter::Handler(owner) {
+                *mask = meet(mask, grant);
+            }
+        }
+        self.guards.push((at, grant.clone()));
+    }
+
     pub(super) fn pop(&mut self, owner: usize) {
         let frame = self.frames.edit().pop();
         debug_assert!(frame.is_some_and(|(id, _, _)| id == Delimiter::Handler(owner)));
