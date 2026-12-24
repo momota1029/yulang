@@ -174,7 +174,7 @@ impl Renderer {
             faces.push(Face::parse(face.data.as_ref(), 0).ok());
         }
         let mut out = Vec::with_capacity(cells.len());
-        for object in objects {
+        for (object, cell) in objects.into_iter().zip(cells) {
             let mut image = Image {
                 index: start + out.len(),
                 ..Image::default()
@@ -206,7 +206,9 @@ impl Renderer {
                 }
                 if ink.is_some() { image.marks.push_str("</g>"); }
             });
-            out.push(image.finish(object.width, object.up, object.down)?);
+            let mut selected = super::selection::label(cell.content, object.up, object.down)?;
+            selected.push_str(&image.finish(object.width, object.up, object.down)?);
+            out.push(selected);
         }
         Ok(out)
     }

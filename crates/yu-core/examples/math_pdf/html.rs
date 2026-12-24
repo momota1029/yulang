@@ -2,6 +2,7 @@
 //! the collected cells. The author's manuscript executes just once.
 mod drawing;
 mod list;
+mod selection;
 mod spacing;
 mod svg;
 use super::scene::{language, references::Index};
@@ -31,8 +32,15 @@ p math[display=inline]{margin-inline:0}
 [data-math-gap]{word-spacing:.25em;line-height:0}
 [data-math-gap]::before{content:' ';white-space:normal;font-size:0;word-spacing:inherit}
 [data-formula]{display:inline-block;position:relative;line-height:0;white-space:nowrap}
-[data-formula]>svg{display:inline;margin:0;overflow:visible;max-width:none}
-[data-formula]>math{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[data-formula]>svg{display:inline;margin:0;overflow:visible;max-width:none;pointer-events:none;user-select:none}
+[data-formula]>math{display:inline-block;width:0;height:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none;user-select:none}
+[data-formula]>math *{display:inline}
+/* Only the transparent selection text is compressed horizontally. The
+   advance is the actual responsive SVG width divided by grapheme count. */
+.yu-text{display:inline-block;position:relative;width:100%;margin-inline-end:-100%;height:0;vertical-align:baseline;container-type:inline-size;white-space:pre;line-height:0;word-spacing:0;text-align:left;direction:ltr;text-indent:0;color:transparent;user-select:text;cursor:text;forced-color-adjust:none}
+.yu-text>span{display:inline-block;position:relative;width:0;top:var(--dy,0);font:1em/0 monospace;letter-spacing:calc(4000cqi / var(--n) - 1ch);transform:scale(.025,var(--sy,1));transform-origin:0 0;user-select:text}
+.yu-text>span::selection{color:transparent;background:rgba(78,146,236,.4)}
+@media print{.yu-text{display:none}}
 [data-formula].rhs{padding-inline-start:.278em}
 /* Prefer a face with horizontal assemblies for long notes. */
 math:has(mo.brace,mo[stretchy=true]:first-child){font-family:'STIX Two Math','Asana Math',math}
