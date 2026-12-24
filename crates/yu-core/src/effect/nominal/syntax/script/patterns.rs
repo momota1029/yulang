@@ -157,6 +157,47 @@ pub(super) fn choice_pattern_of(site: &Node) -> Option<Node> {
 
 const CHOICE_CHECK_DEPTH: usize = 128;
 
+struct RequiredRecordArm {
+    head: Node,
+    aliases: Vec<String>,
+}
+
+// All five consumers (names, coverage, completion, graph, runtime) can
+// revisit the same root, including after another case inside a field or
+// guard. Cache its immutable syntactic shape, including a negative result,
+// by source occurrence in this Driver. The number of entries is bounded by
+// source arms, not specializations or runtime values. Type environments
+// and scalar resolutions are deliberately not cached here.
+#[derive(Default)]
+pub(super) struct RecordArms(
+    std::cell::RefCell<rustc_hash::FxHashMap<Node, Option<Rc<RequiredRecordArm>>>>,
+);
+
+impl RecordArms {
+    fn required(&self, pat: &Node) -> Option<Rc<RequiredRecordArm>> {
+        self.0
+            .borrow_mut()
+            .entry(pat.clone())
+            .or_insert_with(|| Self::read(pat).map(Rc::new))
+            .clone()
+    }
+
+    // A single ordinary record arm may annotate a direct required field.
+    // Defaults/spreads and nested or constructor patterns retain their
+    // separate lowerers, as do labeled cases and handler packets.
+    fn read(pat: &Node) -> Option<RequiredRecordArm> {
+        let [(head, aliases)] = alternatives(pat).ok()?.try_into().ok()?;
+        if head.kind() != K::RecordPattern
+            || !head
+                .children()
+                .all(|field| RecordField::read(&field).is_ok_and(|parts| parts.default.is_none()))
+        {
+            return None;
+        }
+        Some(RequiredRecordArm { head, aliases })
+    }
+}
+
 impl Driver<'_> {
     // Only a direct component of a single ordinary tuple arm uses this
     // scalar annotation view. It is not a type test or an operation pattern.
@@ -190,6 +231,104 @@ impl Driver<'_> {
             return Ok(None);
         }
         case_annotation(self.types_at(pat), pat)
+    }
+
+    pub(super) fn record_case_annotation(
+        &self,
+        pat: &Node,
+    ) -> Check<Option<(Pattern, Base, Node)>> {
+        let Some(record) = pat
+            .parent()
+            .filter(|field| field.kind() == K::RecordPatternField)
+            .and_then(|field| field.parent())
+            .filter(|head| head.kind() == K::RecordPattern)
+        else {
+            return Ok(None);
+        };
+        if !ungroup(pat)
+            .children()
+            .any(|n| n.kind() == K::PatternTypeAnnotation)
+        {
+            return Ok(None);
+        }
+        let Some(root) = choice_pattern_of(pat) else {
+            return Ok(None);
+        };
+        if root
+            .parent()
+            .and_then(|arm| arm.parent())
+            .and_then(|block| block.parent())
+            .and_then(|case| case.first_child())
+            .is_some_and(|first| first.kind() == K::CaseLabel)
+        {
+            return Ok(None);
+        }
+        // Reject nested record fields before looking up the root shape.
+        // Transparent grouping or a whole-pattern alias is the only
+        // intervening pattern path admitted by this direct projection.
+        let mut at = record.clone();
+        while at != root {
+            let Some(parent) = at.parent() else {
+                return Ok(None);
+            };
+            if parent.first_child().as_ref() != Some(&at)
+                || !(parent.kind() == K::Pattern
+                    || parent.kind() == K::ParenthesizedPattern && !product::comma(&parent))
+            {
+                return Ok(None);
+            }
+            at = parent;
+        }
+        if !matches!(self.record_arms.required(&root), Some(arm) if arm.head == record) {
+            return Ok(None);
+        }
+        case_annotation(self.types_at(pat), pat)
+    }
+
+    // A whole-record alias reads the original input, not its annotated
+    // field views. Admit this path only for the annotated record fragment.
+    pub(super) fn annotated_record_alias(&self, pat: &Node) -> Option<(Node, Vec<String>)> {
+        let arm_root = if pat
+            .parent()
+            .is_some_and(|arm| arm.kind() == K::CaseArm && arm.first_child().as_ref() == Some(pat))
+        {
+            pat.clone()
+        } else {
+            choice_pattern_of(pat)?
+        };
+        let root = ungroup(&arm_root);
+        if root != ungroup(pat)
+            || !root
+                .children()
+                .skip(1)
+                .any(|part| part.kind() == K::PatternAliasTail)
+        {
+            return None;
+        }
+        // Do not populate the record table for a scalar/tuple alias.
+        // Peel only transparent grouping around the head itself.
+        let mut head = root.first_child()?;
+        while head.kind() == K::ParenthesizedPattern && !product::comma(&head) {
+            head = one(&head, K::Pattern).ok()?.first_child()?;
+        }
+        if head.kind() != K::RecordPattern {
+            return None;
+        }
+        let arm = self.record_arms.required(&arm_root)?;
+        if arm.aliases.is_empty()
+            || !arm.head.children().any(|field| {
+                RecordField::read(&field)
+                    .ok()
+                    .and_then(|field| field.pattern)
+                    .is_some_and(|child| {
+                        self.record_case_annotation(&child)
+                            .is_ok_and(|x| x.is_some())
+                    })
+            })
+        {
+            return None;
+        }
+        Some((arm.head.clone(), arm.aliases.clone()))
     }
 
     // §3b.6. A guard and its body have one lexical interface, even
@@ -247,7 +386,11 @@ impl Driver<'_> {
     fn ordinary_choice_names(&self, pat: &Node, depth: usize, in_tag: bool) -> Option<ChoiceNames> {
         let at_arm_root = depth == CHOICE_CHECK_DEPTH;
         let depth = depth.checked_sub(1)?;
-        if let Some((pattern, _, _)) = self.tuple_case_annotation(pat).ok()? {
+        if let Some((pattern, _, _)) = self
+            .tuple_case_annotation(pat)
+            .ok()?
+            .or(self.record_case_annotation(pat).ok()?)
+        {
             let mut names = ChoiceNames::default();
             for name in pattern.binders {
                 names.bind(name, pat, in_tag);
@@ -876,7 +1019,18 @@ impl Driver<'_> {
                     item
                 };
                 if let Some(child) = child {
-                    self.match_pattern(&local, &item, &child)?
+                    if let Some((mut pattern, base, ty)) = self.record_case_annotation(&child)? {
+                        let value = self.case_binding(item, base, &ty)?;
+                        Match {
+                            test: bit(true),
+                            bindings: BTreeMap::from([(pattern.binders.remove(0), value)]),
+                            total: true,
+                            optional: vec![],
+                            missing: false,
+                        }
+                    } else {
+                        self.match_pattern(&local, &item, &child)?
+                    }
                 } else {
                     if name != "_" {
                         local.insert(name.clone(), item.clone());

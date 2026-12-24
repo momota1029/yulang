@@ -622,6 +622,7 @@ impl<'lib> Source<'_, 'lib> {
             let node = arm.pattern.as_ref()?;
             let mut env = context.cloned().unwrap_or_default();
             let tuple_alias = tuple_with_alias(node);
+            let record_alias = typed.then(|| self.d.annotated_record_alias(node)).flatten();
             if let Some(choices) = typed
                 .then(|| self.d.scalar_tuple_choices(node))
                 .flatten()
@@ -655,6 +656,7 @@ impl<'lib> Source<'_, 'lib> {
                 // same source guard and body must typecheck for all of them.
                 env = joined?.scope;
             } else if tuple_alias.is_some()
+                || record_alias.is_some()
                 || structured_pattern(node)
                 || typed && unit_value_pattern(node)
                 || self.constructor_pattern(node)?.is_some()
@@ -675,19 +677,24 @@ impl<'lib> Source<'_, 'lib> {
                             })
                     });
                 record_completion = record_completion
-                    && one(&pattern::ungroup(node), K::RecordPattern)
-                        .ok()
+                    && record_alias
+                        .as_ref()
+                        .map(|(head, _)| head.clone())
+                        .or_else(|| one(&pattern::ungroup(node), K::RecordPattern).ok())
                         .and_then(|head| {
                             let mut keys = std::collections::BTreeSet::new();
                             for field in head.children() {
                                 if field.kind() != K::RecordPatternField {
                                     return None;
                                 }
-                                let child = pattern::ungroup(&one(&field, K::Pattern).ok()?);
-                                if child.children().count() != 1 {
-                                    return None;
+                                let child = one(&field, K::Pattern).ok()?;
+                                if self.d.record_case_annotation(&child).ok()?.is_none() {
+                                    let child = pattern::ungroup(&child);
+                                    if child.children().count() != 1 {
+                                        return None;
+                                    }
+                                    Pattern::read(self.d.types_at(&child), &child).ok()?;
                                 }
-                                Pattern::read(self.d.types_at(&child), &child).ok()?;
                                 if !keys.insert(Field::Name(identifier(&field).ok()?)) {
                                     return None;
                                 }
@@ -704,6 +711,8 @@ impl<'lib> Source<'_, 'lib> {
                 let mut frame = packets::Frame::new(env, now, position, mode);
                 let total = if let Some((tuple, aliases)) = tuple_alias {
                     self.tuple_case_part(&tuple, aliases, node, value, &mut frame)?
+                } else if let Some((record, aliases)) = record_alias {
+                    self.record_case_part(&record, aliases, node, value, &mut frame)?
                 } else if typed {
                     self.case_part(node, value, &mut frame)?
                 } else {

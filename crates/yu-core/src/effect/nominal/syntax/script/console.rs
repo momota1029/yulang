@@ -27,6 +27,7 @@ impl Prelude {
             parameters: Default::default(),
             scalar_calls: Default::default(),
             records: Default::default(),
+            record_arms: Default::default(),
             chains: Default::default(),
             strings: Default::default(),
             statements: Default::default(),

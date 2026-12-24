@@ -71,7 +71,10 @@ pub(super) fn tests(
         }
         return Ok(true);
     }
-    if let Ok(head) = single(pat) {
+    let direct = single(pat)
+        .ok()
+        .or_else(|| d.annotated_record_alias(pat).map(|(head, _)| head));
+    if let Some(head) = direct {
         match head.kind() {
             K::ListPattern if lists::pattern::projected_list(pat) => {
                 return list(d, &Plan::read(pat)?, path, row);
@@ -101,10 +104,13 @@ pub(super) fn tests(
                     path.push(Field::Name(identifier(&field)?));
                     let before = row.len();
                     if let Some(child) = child
+                        && d.record_case_annotation(&child)?.is_none()
                         && !tests(d, &child, path, row, false)?
                     {
                         return Ok(false);
                     }
+                    // The annotated binder contributes no scalar test,
+                    // but the field's presence is still part of this row.
                     let scalar = row.len() == before + 1 && row[before].path == *path;
                     let absent = default.as_ref().is_some_and(|rhs| {
                         if row.len() == before {

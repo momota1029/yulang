@@ -385,3 +385,11 @@ fn typed_tuple_case_uses_the_original_subject_and_the_annotated_binder() {
         "41\n1\n41.0\n42\n(41.0, (41, true))\n41\n",
     );
 }
+
+#[test]
+fn typed_record_case_keeps_its_original_fields_for_aliases_and_guards() {
+    check(
+        include_str!("../fixtures/typed-record-case.yu"),
+        "41.0\n1\n41.0\n42\n(41.0, 41, true)\n41\n",
+    );
+}

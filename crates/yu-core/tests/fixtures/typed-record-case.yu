@@ -1,0 +1,10 @@
+say: case {x:41,}:
+    {x:(n:float)} -> n
+say: case {x:{say 1; 41},}:
+    {x:(n:float)} if {say n; false} -> 0
+    {x:raw} -> raw + 1
+say: case {x:41,y:true}:
+    {x:(n:float)} as whole -> (n,whole.x,whole.y)
+say: case {x:41,b:false}:
+    {x:(n:int), b:true} -> 0
+    {x:(n:int), b:false} -> n

@@ -1276,3 +1276,55 @@ fn resolved_scalar_aliases_and_finite_literal_formals_require_total_patterns() {
         }
     }
 }
+
+#[test]
+fn typed_record_case_checks_each_projected_field() {
+    let source = include_str!("fixtures/typed-record-case.yu");
+    assert_eq!(run(source).1, "41.0\n1\n41.0\n42\n(41.0, 41, true)\n41\n");
+    let lib = Prelude::standard().unwrap();
+    let body = "pub f () = case {x:41,}:\n    {x:(n:int)} -> n\n    {x:(m:str)} -> 0\n";
+    for source in [
+        body.to_owned(),
+        format!("{body}f()"),
+        "our f () = case {x:41,}:\n    {x:(n:int)} -> n\n    {x:(m:str)} -> 0\nsay 3".into(),
+        "case {x:41,}: {x:(n:bool)} -> 0, _ -> 1".into(),
+        "our f()=case {x:41,}:\n    {y:(n:int)} if true -> {my v:bool=n; 0}\n    _ -> 1\nsay 3"
+            .into(),
+    ] {
+        let error = lib
+            .compile_script(source.clone().into())
+            .err()
+            .expect(&source);
+        assert_eq!(error.cause, Cause::InconsistentTypes, "{source}: {error:?}");
+        assert!(lib.inspect_script(source.into()).is_err());
+    }
+    assert_eq!(
+        compile("case {x:41,b:true}: {x:(n:int), b:true} if true -> n, {x:(n:int), b:false} -> n")
+            .err()
+            .unwrap()
+            .cause,
+        Cause::NonExhaustiveCase
+    );
+    assert_eq!(
+        compile("case {x:41,b:true}: {x:(n:int),b:(n:bool)} -> n")
+            .err()
+            .unwrap()
+            .cause,
+        Cause::Duplicate("n".into())
+    );
+}
+
+#[test]
+fn many_annotated_record_fields_share_the_original_input() {
+    let fields = (0..32)
+        .map(|i| format!("p{i}:{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let binders = (0..32)
+        .map(|i| format!("p{i}:(v{i}:float)"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let source =
+        format!("say: case {{{fields}}}:\n    {{{binders}}} as whole -> (v0,v31,whole.p31)");
+    assert_eq!(run(&source).1, "(0.0, 31.0, 31)\n");
+}

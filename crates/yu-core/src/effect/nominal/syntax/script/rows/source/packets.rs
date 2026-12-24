@@ -404,6 +404,23 @@ impl Source<'_, '_> {
         Some(total)
     }
 
+    pub(super) fn record_case_part(
+        &mut self,
+        head: &Node,
+        aliases: Vec<String>,
+        site: &Node,
+        id: Id,
+        frame: &mut Frame,
+    ) -> Option<bool> {
+        frame.check_missed_record =
+            self.g.closed_product(id) && !self.g.opened_products.contains_key(&id);
+        let total = self.record_part(head, id, id, frame)?;
+        for name in aliases {
+            self.bind_payload(frame, name, id, site)?;
+        }
+        Some(total)
+    }
+
     fn tuple_part(&mut self, head: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {
         let mut total = true;
         let demand = self.g.port();
@@ -706,7 +723,20 @@ impl Source<'_, '_> {
                 } else {
                     original
                 };
-                total &= self.part(&child, value, raw, frame)?;
+                if frame.mode != Mode::Operation
+                    && let Some((mut pattern, base, ty)) = self
+                        .d
+                        .record_case_annotation(&child)
+                        .map_err(|err| self.schedule.invalid = Some(self.d.locate(&child, err)))
+                        .ok()?
+                {
+                    // Preserve the original field and presence demand.
+                    // Only the binder receives the annotated scalar view.
+                    let declared = self.annotated_case_port(value, base, &ty);
+                    self.bind_payload(frame, pattern.binders.remove(0), declared, &child)?;
+                } else {
+                    total &= self.part(&child, value, raw, frame)?;
+                }
             } else {
                 self.bind_payload(frame, name, value, &field)?;
             }

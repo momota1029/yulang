@@ -2781,6 +2781,9 @@ for (const [source, leaf] of JSON.parse(read("../../../crates/yu-core/tests/fixt
     assert.equal(result.stdout, "", source);
     assert.deepEqual(result.roots, [], source);
 }
+const typedRecordCase = run(read("../../../crates/yu-core/tests/fixtures/typed-record-case.yu").toString("utf8"));
+assert.equal(typedRecordCase.error, null);
+assert.equal(typedRecordCase.stdout, "41.0\n1\n41.0\n42\n(41.0, 41, true)\n41\n");
 const typedTupleCase = run(read("../../../crates/yu-core/tests/fixtures/typed-tuple-case.yu").toString("utf8"));
 assert.equal(typedTupleCase.error, null);
 assert.equal(typedTupleCase.stdout, "41\n1\n41.0\n42\n(41.0, (41, true))\n41\n");
