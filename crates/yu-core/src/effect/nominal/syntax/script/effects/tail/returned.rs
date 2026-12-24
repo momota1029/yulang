@@ -68,7 +68,7 @@ impl Driver<'_> {
             if let Some(c) = &mut self.cps {
                 c.returned(site);
             }
-            return self.invoke_recursive(index, scope.body, params, site);
+            return self.invoke_recursive(index, scope.body, params, site, false);
         }
 
         if let Some(c) = &mut self.cps {

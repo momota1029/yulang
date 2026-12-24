@@ -113,6 +113,16 @@ impl Driver<'_> {
             matches!(&frame.target, Target::Definition(active,h) if active == body && *h <= height)
                 && bound_at.is_none_or(|pc| pc >= frame.entry)
         }) {
+            // A pure scalar call has no operation to offer to a
+            // condition boundary. Its ordinary result still returns
+            // to the current activation and the surrounding test.
+            let pure_test = local.condition.is_some()
+                && match origin {
+                    Origin::Function(f) => f.inferred.get().is_some_and(|s| {
+                        matches!(s.pure_result(f.params.len()), Some(rows::PureResult::Scalar))
+                    }),
+                    Origin::Dictionary(..) => false,
+                };
             self.reenter_tree(index, local, site)?;
             let frame = &self.effects.tails[index];
             if !frame.transferable
@@ -138,7 +148,7 @@ impl Driver<'_> {
                     })
                 || frame.initial.visible.exits().ne(local.visible.exits())
                 || frame.initial.loop_label != local.loop_label
-                || frame.initial.condition != local.condition
+                || (frame.initial.condition != local.condition && !pure_test)
             {
                 return Err(unsupported(site));
             }
@@ -183,7 +193,7 @@ impl Driver<'_> {
             let frame = &self.effects.tails[index];
             let params = frame.arguments(local, &self.effects, site, &staged, member)?;
             if !tail {
-                return self.invoke_recursive(index, local, params, site);
+                return self.invoke_recursive(index, local, params, site, pure_test);
             }
             if !self
                 .effects

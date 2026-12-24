@@ -17,13 +17,14 @@ impl Driver<'_> {
         local: &Env,
         params: Vec<(Data, usize)>,
         site: &Node,
+        pure_test: bool,
     ) -> Check<Data> {
         let frame = &self.effects.tails[index];
         // recursive_body checked equality of the enclosing exits. The
         // jump target is outside every activation, so Handler::jump
         // discards the intervening windows without a recursive return.
         if !self.effects.active.starts_with(&frame.active)
-            || local.condition.is_some()
+            || (local.condition.is_some() && !pure_test)
             || local.loop_label.is_some()
         {
             return Err(unsupported(site));

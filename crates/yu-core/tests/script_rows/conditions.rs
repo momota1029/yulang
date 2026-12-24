@@ -357,3 +357,20 @@ our d () = other::ask()";
         assert_eq!(&active.steps[0], expected);
     }
 }
+
+#[test]
+fn a_recursive_predicate_returns_to_its_active_condition() {
+    let source = r#"enum shape = leaf int | fork shape shape
+use shape::*
+my valid (t:shape):bool =
+    case t:
+        leaf n -> n > 0
+        fork l r ->
+            valid l and valid r
+my check_tree t = if valid t: 1 else: 0
+say: check_tree (fork (leaf 1) (leaf 2))
+say: check_tree (fork (leaf 0) (leaf 2))"#;
+    let mut out = Vec::new();
+    compile(source).run(&mut out, 128).unwrap();
+    assert_eq!(out, b"1\n0\n");
+}
