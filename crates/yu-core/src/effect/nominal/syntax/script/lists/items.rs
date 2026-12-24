@@ -197,7 +197,7 @@ impl Driver<'_> {
         for scalar in [0, 1] {
             let key = ungroup_element(args[scalar].clone()).ok()?;
             let child = ungroup_element(args[1 - scalar].clone()).ok()?;
-            if key.first_child().is_some() || child.first_child().is_some() {
+            if key.first_child().is_some() {
                 continue;
             }
             let Some(base) = self
@@ -207,13 +207,13 @@ impl Driver<'_> {
             else {
                 continue;
             };
-            let name = identifier(&child).ok()?;
-            let owner = if let Some(id) = self.types_at(&child).owner(&name) {
-                if self.types.layout(id).0 != 0 {
-                    continue;
-                }
+            let owner = if let Some(id) = self.closed_enum_annotation(&child) {
                 TreeFamily::Enum(id)
             } else {
+                if child.first_child().is_some() {
+                    continue;
+                }
+                let name = identifier(&child).ok()?;
                 let layout = self.attached.layouts.get(&name)?;
                 if !layout.recursive || layout.arity != 0 {
                     continue;

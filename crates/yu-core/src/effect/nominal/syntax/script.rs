@@ -895,13 +895,7 @@ impl Prelude {
                 {
                     d.load_library(path)?;
                 }
-                K::UseDeclaration
-                    if link.is_none()
-                        && super::declarations::glob(&item)
-                            .is_ok_and(|name| d.types.owner(&name).is_some()) =>
-                {
-                    d.types.declare(&item)?
-                }
+                K::UseDeclaration if link.is_none() && d.open_enum(&item)? => {}
                 K::CastDeclaration => {
                     cast_headers.push(d.cast_header(&item)?);
                     statements.push(item);
@@ -923,6 +917,11 @@ impl Prelude {
                 K::ImplDeclaration => implementations.push(item)?,
                 _ => statements.push(item),
             }
+        }
+        if let Some(link) = link {
+            d.import_linked_enums(link)?;
+        } else {
+            d.import_enum_names(&root)?;
         }
         let preamble = link.as_ref().map_or(&preamble, |l| &l.preamble);
         for item in &preamble.declarations {

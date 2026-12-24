@@ -230,6 +230,20 @@ impl Scope {
         }
     }
 
+    // Script-local scopes share the prelude and enum definitions. Act
+    // and structure declarations in a script have their own catalogues.
+    pub(super) fn enum_scope(&self) -> Self {
+        debug_assert!(self.acts.is_empty() && self.structures.is_empty());
+        Self {
+            parent: self.parent.clone(),
+            aliases: self.aliases.clone(),
+            types: self.types.clone(),
+            owners: self.owners.clone(),
+            open: self.open.clone(),
+            ..Self::default()
+        }
+    }
+
     // Cache the view owner alongside opt and result. A library scheme
     // must still name the same enum after the caller adds declarations.
     pub(super) const VIEW: &str = "std::data::list::list_view";
@@ -359,6 +373,11 @@ impl Scope {
         let owner = self
             .owner(&name)
             .ok_or_else(|| error(&path, Cause::Unknown(name)))?;
+        self.open_enum(owner);
+        Ok(())
+    }
+
+    pub(super) fn open_enum(&mut self, owner: usize) {
         let def = self.def(owner).clone();
         for (name, &tag) in &def.tags {
             let key = Key { owner, tag };
@@ -371,7 +390,10 @@ impl Scope {
                 *choice = None;
             }
         }
-        Ok(())
+    }
+
+    pub(super) fn import_enum_name(&mut self, name: &str, owner: usize) {
+        self.owners.insert(name.to_owned(), owner);
     }
 
     pub(super) fn opens_constructor(&self, name: &str) -> bool {

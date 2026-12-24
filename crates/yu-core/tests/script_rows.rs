@@ -58,6 +58,8 @@ mod joined_callbacks;
 mod joined_handlers;
 #[path = "script_rows/joins.rs"]
 mod joins;
+#[path = "script_rows/json.rs"]
+mod json;
 #[path = "script_rows/lexical.rs"]
 mod lexical;
 #[path = "script_rows/list_equality.rs"]

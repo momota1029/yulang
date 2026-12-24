@@ -966,7 +966,15 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
             g.annotate_variant(id, head, payload);
         }
     } else if let Some(name) = type_name
-        && let Some(owner) = d.types_at(ty).owner(name)
+        && let Some(owner) = if parts.peek().is_some_and(|p| p.kind() == K::TypePathTail) {
+            let owner = d.closed_enum_annotation(ty);
+            if owner.is_some() {
+                while parts.next_if(|p| p.kind() == K::TypePathTail).is_some() {}
+            }
+            owner
+        } else {
+            d.types_at(ty).owner(name)
+        }
         && d.types.layout(owner).0 == parts.clone().count()
         && parts.clone().all(|p| p.kind() == K::TypeApplyArgument)
     {
@@ -986,7 +994,7 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
             Head {
                 owner: Nominal::MultiEnum(owner),
                 layout: None,
-                name: name.into(),
+                name: d.types.enum_name(owner).into(),
             },
             args,
         );
@@ -2552,6 +2560,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let size = self.g.literal(Bound::scalar(Base::Int));
                 let row = self.g.row();
                 let callee = self.g.arrow(input, size, row);
+                return self.arguments(callee, parts, now);
+            }
+            if owner == "builtin"
+                && let Some((owner, parse)) = self.d.json_primitive(&name, head)
+            {
+                let text = self.g.literal(Bound::scalar(Base::Str));
+                let error = self.g.literal(Bound::scalar(Base::Str));
+                let value = self
+                    .g
+                    .enumeration(owner, self.d.types.enum_name(owner), &[], parse);
+                let (input, output) = if parse { (text, value) } else { (value, text) };
+                let result = self.d.lib.exports.owner("result")?;
+                let out = self.g.enumeration(result, "result", &[output, error], true);
+                let row = self.g.row();
+                let callee = self.g.arrow(input, out, row);
                 return self.arguments(callee, parts, now);
             }
             if owner == "builtin"

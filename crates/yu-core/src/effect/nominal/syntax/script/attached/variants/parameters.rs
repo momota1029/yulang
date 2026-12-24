@@ -27,7 +27,12 @@ impl Driver<'_> {
                 .types
                 .constructor(owner, &label)
                 .ok_or_else(|| unsupported(&variant))?;
-            if !self.types.compound(key) {
+            // A closed bundled constructor also needs resolved fields:
+            // decoding its detached syntax in the caller's type scope
+            // could capture a local enum of the same name.
+            if !self.types.compound(key)
+                && !(self.types.layout(owner).0 == 0 && self.types.unary(key))
+            {
                 continue;
             }
             let shape = Rc::new(Shape::read_as(self, decl, &variant)?);

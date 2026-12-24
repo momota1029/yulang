@@ -6,6 +6,7 @@ use crate::effect::call::Permission;
 mod file;
 pub(super) mod float_rows;
 pub(super) mod hdf5;
+pub(super) mod json;
 pub(super) mod read_stream;
 pub(super) mod server;
 pub(super) mod system;
@@ -28,6 +29,7 @@ pub(crate) enum Source {
 
 #[derive(Clone)]
 pub(crate) enum Closing {
+    Json(Box<json::JsonCall>),
     // A packed array of immutable constructors. The compiler checks
     // its range before projecting a child (RecursiveTags.indexed).
     Index {
@@ -190,6 +192,7 @@ impl Closing {
     ) -> bool {
         let closure = |i| kind(i) == Kind::Closure && mask(i).is_some();
         match self {
+            Self::Json(call) => call.valid(pc, steps, mask, kind),
             Self::Index { array, index, to } => {
                 closure(*array)
                     && closure(*to)
@@ -301,6 +304,10 @@ impl Closing {
         choices: &mut Choices,
     ) -> Option<usize> {
         match self {
+            Self::Json(call) => {
+                let out = call.run(pc, cells.get(call.from)?)?;
+                put(Some(call.to), Some(out), cells, choices)?;
+            }
             Self::Index { array, index, to } => {
                 let Slot::Closure(xs) = cells.get(*array)? else {
                     return None;

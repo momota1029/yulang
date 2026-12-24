@@ -238,6 +238,15 @@ pub(in super::super) fn library_keys(
     for (name, _) in operation_exports(&source)? {
         keys.insert(name.clone(), format!("{path}::{name}"));
     }
+    for item in source
+        .children()
+        .filter(|item| item.kind() == K::EnumDeclaration)
+    {
+        if tokens(&item).any(|t| t.kind() == K::PubKw) {
+            let name = identifier(&item)?;
+            keys.insert(name.clone(), format!("{path}::{name}"));
+        }
+    }
     for item in source.children().filter(exports::public) {
         let pat = item
             .first_child()

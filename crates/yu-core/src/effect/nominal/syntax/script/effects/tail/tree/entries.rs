@@ -5,7 +5,7 @@ use super::*;
 pub(super) struct Pair {
     pub(super) entry: lists::Entry,
     pub(super) root: usize,
-    tag: usize,
+    pub(super) tag: usize,
     scalar: usize,
     child: usize,
 }

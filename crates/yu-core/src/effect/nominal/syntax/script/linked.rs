@@ -32,6 +32,19 @@ pub(super) fn member(
 }
 
 impl Driver<'_> {
+    pub(super) fn closed_enum_annotation(&self, ty: &Node) -> Option<usize> {
+        let mut name = identifier(ty).ok()?;
+        for tail in ty.children() {
+            if tail.kind() != K::TypePathTail {
+                return None;
+            }
+            name.push_str("::");
+            name.push_str(&identifier(&tail).ok()?);
+        }
+        let owner = self.types_at(ty).owner(&name)?;
+        (self.types.layout(owner).0 == 0).then_some(owner)
+    }
+
     // The prelude re-exports std::io's net module. An explicit local
     // declaration takes precedence over this short namespace.
     pub(super) fn qualified(&self, path: &str, name: &str, site: &Node) -> Option<&Data> {
@@ -50,7 +63,7 @@ impl Driver<'_> {
     }
 
     pub(super) fn implicit_namespace(&self, name: &str, site: &Node) -> bool {
-        self.effects.catalog.family(name, site).is_some() || self.types.declared_type(name)
+        self.effects.catalog.family(name, site).is_some() || self.types_at(site).declared_type(name)
     }
 
     // A module may shadow an implicit path. Otherwise let constructors,

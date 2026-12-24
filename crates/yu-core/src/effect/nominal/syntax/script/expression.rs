@@ -949,6 +949,11 @@ impl Driver<'_> {
             };
             Data::Scalar(Base::Int, length)
         } else if name == "builtin"
+            && let Some((owner, parse)) = self.json_primitive(&path, first)
+        {
+            let arg = self.argument(env, &mut rest, site)?;
+            self.json_call(owner, parse, arg, site)?
+        } else if name == "builtin"
             && let Some(op) = self.resolve_primitive(&path, first)
         {
             let value = self.primitive_builtin(env, op, &mut rest, site, None)?;

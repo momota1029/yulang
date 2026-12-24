@@ -83,13 +83,19 @@ impl Link {
         let mut uses = Vec::new();
         let mut lexical = HashMap::new();
         let mut libraries = HashMap::new();
+        let mut unopened = Vec::new();
         for site in pending {
             let node = site.node.clone();
-            if let Some(import) = self
-                .prepare(lib, site, &mut libraries, &mut lexical)
-                .map_err(|e| self.locate(&node, e))?
-            {
-                uses.push(import);
+            let owner = site.owner;
+            match self.prepare(lib, site, &mut libraries, &mut lexical) {
+                Ok(Some(import)) => uses.push(import),
+                Ok(None) => (),
+                Err(e)
+                    if matches!(e.cause, Cause::Unknown(_)) && self.can_open_enum(owner, &node) =>
+                {
+                    unopened.push((owner, node, e));
+                }
+                Err(e) => return Err(self.locate(&node, e)),
             }
         }
         // A bare "pub use x as y" can name an earlier private import.
@@ -114,6 +120,14 @@ impl Link {
                 .map_err(|e| self.locate(&site, e))?;
         }
         self.scopes.truncate(original);
+        for (owner, node, error) in unopened {
+            if !self
+                .open_enum(lib, owner, &node)
+                .map_err(|e| self.locate(&node, e))?
+            {
+                return Err(self.locate(&node, error));
+            }
+        }
         Ok(())
     }
 

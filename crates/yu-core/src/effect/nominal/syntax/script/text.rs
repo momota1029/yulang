@@ -11,6 +11,7 @@ pub(super) struct Modules {
     pub(super) loaded: HashMap<&'static str, Node>,
     local_groups: Vec<&'static str>,
     enum_scopes: HashMap<&'static str, super::super::declarations::Scope>,
+    linked_enums: HashMap<Node, super::super::declarations::Scope>,
     console: Option<ConsoleScope>,
     private: HashMap<&'static str, HashMap<String, Data>>,
     exports: HashMap<&'static str, HashMap<String, Data>>,
@@ -36,6 +37,10 @@ impl Modules {
             && let Some((path, _)) = self.loaded.iter().find(|(_, n)| **n == root)
         {
             self.enum_scopes.get(path).unwrap_or(prelude)
+        } else if !self.linked_enums.is_empty() {
+            site.ancestors()
+                .find_map(|n| self.linked_enums.get(&n))
+                .unwrap_or(local)
         } else {
             local
         }
@@ -297,6 +302,65 @@ impl Driver<'_> {
         self.bundled.types_at(site, &self.types, &self.lib.exports)
     }
 
+    // A glob on an enum exports constructors, not the surrounding module.
+    // Look up a previously imported name in the same table as a qualified one.
+    pub(super) fn open_enum(&mut self, site: &Node) -> Check<bool> {
+        let Ok(name) = super::super::declarations::glob(site) else {
+            return Ok(false);
+        };
+        if let Some((path, _)) = name.rsplit_once("::") {
+            self.load_library(path)?;
+        }
+        let owner = match self.types.owner(&name) {
+            Some(owner) => owner,
+            None => {
+                let Some(owner) = self
+                    .bundled
+                    .imports
+                    .lookup(&name, site)?
+                    .and_then(|key| self.types.owner(key))
+                else {
+                    return Ok(false);
+                };
+                owner
+            }
+        };
+        self.types.open_enum(owner);
+        Ok(true)
+    }
+
+    // Delay short names until local declarations are known. A local
+    // definition takes priority over a glob (§2.4).
+    pub(super) fn import_enum_names(&mut self, site: &Node) -> Check<()> {
+        if self.bundled.enum_scopes.is_empty() {
+            return Ok(());
+        }
+        let imports = &self.bundled.imports;
+        for name in imports.spellings() {
+            let Ok(Some(key)) = imports.lookup(name, site) else {
+                continue;
+            };
+            let Some(owner) = self.types.owner(key) else {
+                continue;
+            };
+            if self.types.declared_type(name) {
+                if imports.conflicts(name) && self.types.owner(name) != Some(owner) {
+                    return Err(error(site, Cause::Duplicate(name.to_owned())));
+                }
+            } else {
+                self.types.import_enum_name(name, owner);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn import_linked_enums(&mut self, link: &super::super::modules::Link) -> Check<()> {
+        if !self.bundled.enum_scopes.is_empty() {
+            self.bundled.linked_enums = link.enum_scopes(&self.types)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn load_library(&mut self, path: &str) -> Check<()> {
         if let Some((key, module)) = Module::values(path) {
             match module {
@@ -357,16 +421,15 @@ impl Driver<'_> {
                         super::super::declarations::Scope::child(self.lib.exports.clone())
                     });
                     self.types.bundled_enum(local, path, &item)?;
-                    if item
-                        .children()
-                        .any(|n| n.kind() == K::DeclarationTypeParameterList)
+                    let name = identifier(&item)?;
+                    let key = format!("{path}::{name}");
+                    let owner = local.owner(&name).ok_or_else(|| unsupported(&item))?;
+                    if key != super::super::declarations::Scope::VIEW {
+                        self.declare_products(owner, &key, &item)?;
+                    }
+                    if self.types.layout(owner).0 == 0 && !self.bundled.local_groups.contains(&path)
                     {
-                        let name = identifier(&item)?;
-                        let key = format!("{path}::{name}");
-                        let owner = local.owner(&name).ok_or_else(|| unsupported(&item))?;
-                        if key != super::super::declarations::Scope::VIEW {
-                            self.declare_products(owner, &key, &item)?;
-                        }
+                        self.bundled.local_groups.push(path);
                     }
                 }
                 K::UseDeclaration => {
@@ -614,6 +677,21 @@ impl Driver<'_> {
         }
         self.load_module(STRINGS, Module::Strings)?;
         Ok(self.methods.get("str", key).cloned())
+    }
+
+    // The code and the declaration of the recursive type belong to one
+    // module. An unqualified enum called value cannot supply this table.
+    pub(super) fn json_primitive(&self, name: &str, site: &Node) -> Option<(usize, bool)> {
+        let parse = match name {
+            "json_parse" => true,
+            "json_stringify" => false,
+            _ => return None,
+        };
+        let root = self.bundled.loaded.get("std::data::json")?;
+        if site.ancestors().last().as_ref() != Some(root) {
+            return None;
+        }
+        Some((self.types.owner("std::data::json::value")?, parse))
     }
 
     pub(super) fn resolve_primitive(&self, name: &str, site: &Node) -> Option<Primitive> {

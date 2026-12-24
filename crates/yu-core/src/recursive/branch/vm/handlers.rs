@@ -10,6 +10,7 @@ use std::{ops::Range, rc::Rc, sync::Arc};
 
 pub(crate) use closure::float_rows::{RowOp, RowReply, RowRequest};
 pub(crate) use closure::hdf5::{Hdf5Op, Hdf5Reply, Hdf5Request};
+pub(crate) use closure::json::JsonCall;
 pub(crate) use closure::read_stream::{ReadStreamOp, ReadStreamReply, ReadStreamRequest};
 pub(crate) use closure::system::{SystemOp, SystemReply, SystemRequest, SystemTags};
 mod arguments;

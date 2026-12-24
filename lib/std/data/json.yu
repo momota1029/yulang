@@ -1,0 +1,6 @@
+// Keep number tokens and every member in input order, including repeated names.
+pub enum value = null | boolean bool | number str | string str | array (list value) | object (list (str,value))
+
+pub parse (source:str) = builtin::json_parse source
+
+pub stringify (x:value) = builtin::json_stringify x

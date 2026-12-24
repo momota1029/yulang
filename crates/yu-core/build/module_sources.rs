@@ -28,6 +28,7 @@ scripts! {
     Int => "int.yu",
     List => "data/list.yu",
     OrderedMap => "data/map.yu",
+    Json => "data/json.yu",
     OrderedSet => "data/set.yu",
     Result => "data/result.yu",
     Bytes => "text/bytes.yu",

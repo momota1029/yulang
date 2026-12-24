@@ -50,6 +50,7 @@ impl ChildParser for ParsedFiles {
     }
 }
 
+mod enums;
 mod imports;
 mod reexports;
 pub(super) use imports::{Imports, implicit_values, library_keys, operation_exports};
@@ -199,6 +200,7 @@ type Locals = HashMap<String, Vec<Local>>;
 #[derive(Default)]
 struct Scope {
     type_scope_root: Option<Node>,
+    enum_globs: Vec<String>,
     // The enclosing file's projection, also for its inline modules.
     control_names: bool,
     parent: Option<usize>,

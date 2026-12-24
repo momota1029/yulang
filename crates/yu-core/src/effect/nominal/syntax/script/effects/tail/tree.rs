@@ -9,6 +9,7 @@ use crate::{
 
 mod argument;
 mod entries;
+mod json;
 use entries::Pair;
 mod optional;
 mod payload;
@@ -243,7 +244,11 @@ impl Driver<'_> {
             .get()
             .and_then(|s| s.enum_result(f.params.len()))
             .or_else(|| {
-                let name = identifier(f.result.as_ref()?).ok()?;
+                let ty = f.result.as_ref()?;
+                let name = identifier(ty).ok()?;
+                if let Some(owner) = self.closed_enum_annotation(ty) {
+                    return Some((TreeFamily::Enum(owner), None));
+                }
                 let layout = self.attached.layouts.get(&name)?;
                 layout
                     .recursive

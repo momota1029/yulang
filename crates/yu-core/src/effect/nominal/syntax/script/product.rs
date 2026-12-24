@@ -1161,6 +1161,16 @@ impl Driver<'_> {
             let (module, leaf) = linked::member(identifier(ty)?, parts.next().unwrap(), parts)?;
             let key = format!("{module}::{}", identifier(&leaf)?);
             self.load_library(&module)?;
+            if let Some(owner) = self.types_at(ty).owner(&key)
+                && self.types.layout(owner).0 == 0
+            {
+                return if self.all_tags(&arg, |tag| matches!(tag, Tag::Enum(k) if k.owner == owner))
+                {
+                    Ok(arg)
+                } else {
+                    Err(mismatch(site))
+                };
+            }
             // The public type is usable even if its representation and
             // constructor are private to the defining module.
             if self.bundled.has_structure(&key) {
@@ -1219,10 +1229,8 @@ impl Driver<'_> {
             && let apply = self.annotation_list_argument(ty)?
             && let Ok(item) = one(&apply, K::TypeExpression)
         {
-            if item.first_child().is_none()
-                && let Ok(name) = identifier(&item)
-                && let Some(owner) = self.types_at(&item).owner(&name)
-                && self.types.layout(owner).0 == 0
+            if let Ok(center) = lists::ungroup_element(item.clone())
+                && let Some(owner) = self.closed_enum_annotation(&center)
             {
                 return self.demand_enum_list(arg, owner, site);
             }
