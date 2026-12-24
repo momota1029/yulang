@@ -466,6 +466,67 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn an_unused_bottom_result_is_checked_after_an_edit() {
+        let mut playground = Playground::new();
+        let source = "pub f(): never = builtin::abort \"stop\"\nsay 3";
+        let good = playground.evaluate(source);
+        assert!(good.error.is_none());
+        assert_eq!(good.stdout, "3\n");
+        assert_eq!(good.types, [("f".into(), Some("() -> never".into()))]);
+        let body = "builtin::abort \"stop\"";
+        let start = source.find(body).unwrap();
+        let bad = playground.evaluate("pub f(): never = 7\nsay 3");
+        assert!(bad.error.is_some());
+        assert_eq!(bad.stdout, "");
+        // Re-open the good revision before applying the incremental edit.
+        assert!(playground.evaluate(source).error.is_none());
+        let changed: serde_json::Value =
+            serde_json::from_str(&playground.run_edit(start, start + body.len(), "7")).unwrap();
+        assert!(changed["error"].is_object());
+        assert_eq!(changed["stdout"], "");
+    }
+
+    #[test]
+    fn bottom_result_does_not_accept_a_returned_lambda() {
+        let mut p = Playground::new();
+        let src = "pub f(): never = builtin::abort \"stop\"\nsay 3";
+        assert!(p.evaluate(src).error.is_none());
+        let start = src.find("builtin").unwrap();
+        let edit: serde_json::Value =
+            serde_json::from_str(&p.run_edit(start, start, r"\x -> ")).unwrap();
+        assert!(edit["error"].is_object());
+        assert_eq!(edit["stdout"], "");
+    }
+
+    #[test]
+    fn scalar_result_rejects_an_unsaturated_named_function() {
+        let mut p = Playground::new();
+        let source = "pub keep x y = y\npub f(): int = keep 1 3\nsay: f()";
+        let good = p.evaluate(source);
+        assert!(good.error.is_none());
+        assert_eq!(good.stdout, "3\n");
+        let start = source.find(" 3").unwrap();
+        let edit: serde_json::Value =
+            serde_json::from_str(&p.run_edit(start, start + 2, "")).unwrap();
+        assert!(edit["error"].is_object());
+        assert_eq!(edit["stdout"], "");
+    }
+
+    #[test]
+    fn scalar_result_rejects_a_lambda_after_an_edit() {
+        let mut p = Playground::new();
+        let source = "pub f(): int = 7\nsay 3";
+        let good = p.evaluate(source);
+        assert!(good.error.is_none());
+        assert_eq!(good.stdout, "3\n");
+        let start = source.find('7').unwrap();
+        let edit: serde_json::Value =
+            serde_json::from_str(&p.run_edit(start, start + 1, r#"\x -> x"#)).unwrap();
+        assert!(edit["error"].is_object());
+        assert_eq!(edit["stdout"], "");
+    }
+
+    #[test]
     fn types_are_projections_of_the_checked_image() {
         let mut p = Playground::new();
         let src = include_str!("../../../examples/playground/types.yu");

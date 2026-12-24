@@ -524,7 +524,7 @@ fn solve_component(
                 } else if let Some(base) = d.reference_result_annotation(ty) {
                     annotate_reference_value(g, result, ty, Some(base));
                 } else {
-                    annotate_value(d, g, result, ty, false)?;
+                    annotate_value_with_result(d, g, result, ty, false, true)?;
                 }
             }
             if f.result.is_none() {
@@ -537,6 +537,11 @@ fn solve_component(
             }
             (root, result)
         };
+        if let Some(ty) = &f.result
+            && let Some(bound) = g.written_scalar_result(result)
+        {
+            g.result_demand_site(d, result, bound, ty);
+        }
         let public = lexical.map_or(root, |scope| scope.lift(g, root));
         g.members.push(public);
         locals.insert(std::ptr::from_ref(f), root);
@@ -591,8 +596,20 @@ fn solve_component(
                 .peekable();
             source.statements(&mut statements, *now)?
         };
-        let out = g.expected(out, *result);
-        g.body_result(out, *result);
+        let checked = g.expected(out, *result);
+        // A source-level witness belongs to this body occurrence, not
+        // the ordinary result port that another expression can reuse.
+        // If an expected-type cast opened a separate boundary, let the
+        // normal conversion checker decide instead.
+        if checked == out
+            && f.clauses.is_empty()
+            && f.local_loop.is_none()
+            && let Some(expression) = g.source_closure(&f.body)
+            && let Some(conflict) = g.source_closure_result_error(*result, expression)
+        {
+            return Some(Err(d.locate(&f.body, conflict.diagnostic(d, &f.body))));
+        }
+        g.body_result(checked, *result);
     }
     g.finish_results(bodies.iter().map(|body| body.1));
     let valid = handler::solve_body(d, &locals, g, dots, schedule)?;
@@ -899,6 +916,17 @@ fn annotate_reference_value(g: &mut Graph, id: Id, ty: &Node, base: Option<Base>
 }
 
 fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool) -> Option<()> {
+    annotate_value_with_result(d, g, id, ty, input, false)
+}
+
+fn annotate_value_with_result(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    id: Id,
+    ty: &Node,
+    input: bool,
+    named_result: bool,
+) -> Option<()> {
     // Share the written identifier across the ordered annotation tests.
     let green = ty.green();
     let type_name = identifier_token(&green, ty.kind());
@@ -911,7 +939,9 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         if group.first_child().is_none() {
             g.annotate(id, Bound::UNIT);
         } else if !syntax::comma(&group) && group.children().count() == 1 {
-            annotate_value(d, g, id, &group.first_child()?, input)?;
+            // A grouping does not introduce a different final-result
+            // value. Only tuple components below have their own ports.
+            annotate_value_with_result(d, g, id, &group.first_child()?, input, named_result)?;
         } else {
             let mut items = Product::new();
             for (index, component) in group.children().enumerate() {
@@ -1088,6 +1118,12 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
             layout: Some(layout.clone()),
         };
         g.annotate_variant(id, head, args);
+    } else if named_result && explicit_bottom_result(d, ty) {
+        // §4.1. Only after ordinary alias and nominal resolution, put
+        // the written bottom cap on the final result. The absence of
+        // an annotation still has no upper bound; latent rows are unchanged.
+        g.annotate(id, Bound::NEVER);
+        g.demand_site(d, id, Bound::NEVER, ty, OriginKind::TypeAnnotation);
     } else if row.is_some() || ty.first_child().is_none() {
         if let Some(b) = result_bound(d, ty)? {
             g.annotate(id, b);
@@ -1176,6 +1212,24 @@ fn annotate_parameter(
 
 pub(in super::super) fn annotation(ty: &Node) -> Option<Node> {
     ty.first_child().filter(|n| n.kind() == K::BracketRow)
+}
+
+// Only the written built-in bottom at a named function's final result.
+// In particular an enum named never and a scalar alias named never
+// must continue to use their ordinary nominal or scalar annotation path.
+fn explicit_bottom_result(d: &Driver<'_>, ty: &Node) -> bool {
+    if ty.children().any(|node| node.kind() != K::BracketRow)
+        || !spellings(&ty.green())
+            .map(|(kind, _)| kind)
+            .eq([K::Identifier])
+    {
+        return false;
+    }
+    let Ok(name) = identifier(ty) else {
+        return false;
+    };
+    let scope = d.types_at(ty);
+    !scope.declared_type(&name) && scope.aliases.canonical_at(ty, &name) == "never"
 }
 
 fn result_bound(d: &Driver<'_>, ty: &Node) -> Option<Option<Bound>> {
@@ -1290,6 +1344,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn resolve(&mut self, name: &str, site: &Node) -> Option<Reference<'a>> {
         match self.d.global_entry(self.position, name, site) {
             Ok(Some((value, key))) => {
+                if matches!(value, Data::Function(f) if !f.params.is_empty()) {
+                    self.g.record_source_closure(site, site);
+                }
                 if let Some(s) = key.and_then(|k| self.d.stored.values.get(k)) {
                     return Some(Reference::Port(s.instantiate_at(self.g, Some(site))));
                 }
@@ -1375,7 +1432,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn expr(&mut self, n: &Node, now: Id) -> Option<Id> {
+        self.g.erase_source_closure(n);
         let id = self.expression(n, now)?;
+        if self.g.source_closures_enabled() {
+            if n.kind() == K::LambdaExpression {
+                self.g.record_source_closure(n, n);
+            } else if matches!(
+                n.kind(),
+                K::OperatorChain | K::ParenthesizedExpression | K::MlArgument
+            ) && !(n.kind() == K::ParenthesizedExpression && syntax::comma(n))
+                && let Ok(child) = single(n)
+                && let Some(producer) = self.g.source_closure(&child)
+            {
+                self.g.record_source_closure(n, &producer);
+            }
+        }
         #[cfg(test)]
         events::literal(self.g, n);
         self.g.producer_site(id, n);
@@ -1575,6 +1646,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         let mut env = std::borrow::Cow::Borrowed(self.params);
         let mut result = None;
         let mut now = now;
+        let mut known_prefix = self.g.source_closures_enabled();
         while let Some(stmt) = statements.next() {
             if stmt.kind() != K::Statement {
                 return None;
@@ -1633,6 +1705,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         return caller.ordered(now, |s, r| s.expr(&rhs, r));
                     }
                     Ok((pattern, rhs, None)) => {
+                        if known_prefix {
+                            known_prefix = one(&pattern, K::IdentifierPattern)
+                                .ok()
+                                .as_ref()
+                                .and_then(plain_identifier)
+                                .is_some()
+                                && self.known_prefix_value(&env, &rhs);
+                        }
                         self.local_parts(env.to_mut(), &item, pattern, rhs, &mut now)?;
                     }
                 }
@@ -1655,11 +1735,90 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     self.scoped(&env).ordered(now, |s, r| s.expr(&item, r))?
                 };
                 result = Some(id);
+                if known_prefix {
+                    if statements.peek().is_some() {
+                        known_prefix = self.known_prefix_value(&env, &item);
+                    } else if let Some(block) = block
+                        && let Some(producer) = self.g.source_closure(&item)
+                    {
+                        self.g.record_source_closure(block, &producer);
+                    }
+                }
             }
         }
         // Like Driver::sequence, an empty block or a final binding
         // produces unit. Its initializer was checked in the same row.
         Some(result.unwrap_or_else(|| self.g.literal(Bound::UNIT)))
+    }
+
+    // Reading a strict lexical value does not start a computation, and
+    // a literal lambda does not evaluate its body. Unknown computations
+    // in the evaluation prefix must not lend a later expression evidence
+    // that the prefix completes.
+    fn known_prefix_value(&self, env: &HashMap<String, Id>, value: &Node) -> bool {
+        Self::strict_source_value(value, &|name| {
+            if matches!(name, "true" | "false") {
+                return true;
+            }
+            if let Some(id) = env.get(name) {
+                self.g
+                    .locals
+                    .get(id)
+                    .is_some_and(|local| local.lambda_value && local.applied == 0)
+            } else {
+                self.d
+                    .global_at(self.position, name, value)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|v| matches!(v, Data::Function(f) if !f.params.is_empty()))
+            }
+        })
+    }
+
+    // The value restriction is about generalization, not evidence that
+    // evaluating an expression must supply a value. In particular a
+    // partial application can evaluate a non-returning implicit cast.
+    // Only literal construction, a known strict lexical read and grouping
+    // are used here. Do not descend into tuples or record fields.
+    fn strict_source_value(value: &Node, known_name: &impl Fn(&str) -> bool) -> bool {
+        match value.kind() {
+            K::LambdaExpression | K::IntegerLiteral | K::FloatLiteral => true,
+            K::StringLiteral => !value.children().any(|n| n.kind() == K::StringInterpolation),
+            K::IdentifierExpression => plain_identifier(value).is_some_and(known_name),
+            K::OperatorChain | K::MlArgument => {
+                single(value).is_ok_and(|child| Self::strict_source_value(&child, known_name))
+            }
+            K::ParenthesizedExpression if !syntax::comma(value) => {
+                if value.first_child().is_none() {
+                    return true;
+                }
+                single(value).is_ok_and(|child| Self::strict_source_value(&child, known_name))
+            }
+            _ => false,
+        }
+    }
+
+    // A condition is itself checked against bool. A literal of another
+    // type may invoke a registered, possibly non-returning cast. Keep
+    // this evidence strictly to boolean literals through grouping.
+    fn known_boolean_test(mut value: Node) -> bool {
+        loop {
+            match value.kind() {
+                K::IdentifierExpression => {
+                    return matches!(plain_identifier(&value), Some("true" | "false"));
+                }
+                K::OperatorChain | K::ParenthesizedExpression | K::MlArgument => {
+                    if value.kind() == K::ParenthesizedExpression && syntax::comma(&value) {
+                        return false;
+                    }
+                    let Ok(inner) = single(&value) else {
+                        return false;
+                    };
+                    value = inner;
+                }
+                _ => return false,
+            }
+        }
     }
 
     fn local_value(
@@ -1814,6 +1973,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
         if let Some(p) = self.params.get(name) {
             self.g.mention(name, *p);
             if let Some(local) = self.g.locals.get(p).cloned() {
+                if local.lambda_value && local.applied == 0 {
+                    self.g.record_source_closure(site, site);
+                }
                 return Some(local.instantiate_at(self.g, Some(site)));
             }
             if self.g.field_uses.contains_key(p) {
@@ -1839,6 +2001,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn global(&mut self, value: &Data, site: Option<&Node>) -> Option<Id> {
+        if matches!(value, Data::Function(f) if !f.params.is_empty())
+            && let Some(site) = site
+        {
+            self.g.record_source_closure(site, site);
+        }
         if let Some(scheme) = self.d.stored.binding(value) {
             return Some(scheme.instantiate_at(self.g, site));
         }
@@ -2343,7 +2510,60 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     .push(arithmetic::Site::Call(offset, slot));
             }
         }
-        let result = self.arguments(f, parts, now)?;
+        let result = if self.g.source_closures_enabled()
+            && self.d.casts.is_empty()
+            && matches!(value, Data::Function(def) if !def.params.is_empty() && def.params.iter().all(|param| {
+                matches!(param, Param::Pattern { node, computation: false, optional_record: false, .. }
+                    if one(node, K::IdentifierPattern).ok().as_ref().and_then(plain_identifier).is_some())
+            }))
+            && let Some(prefix) = self.d.remaining_prefix(value)
+            && prefix.application(1, true) == crate::inference::Instantiation::Fresh
+            && parts.len() != 0
+        {
+            let parts: Vec<_> = parts.collect();
+            let scope = bindings::values::Values {
+                driver: self.d,
+                // An identifier can hide an earlier computation. Keep
+                // this evidence to directly supplied values, not known
+                // arrow shapes or the result of another call.
+                is_bound: &|_| false,
+                named: &|_, _| None,
+            };
+            let strict_arguments = parts.iter().all(|tail| {
+                let strict = |arg: &Node| {
+                    Self::strict_source_value(arg, &|name| matches!(name, "true" | "false"))
+                };
+                match tail.kind() {
+                    K::MlArgument | K::ColonApplicationTail => {
+                        single(tail).is_ok_and(|arg| strict(&arg))
+                    }
+                    K::CallTail => apply::Arguments::read(tail).is_ok_and(|args| {
+                        args.named_end == 0
+                            && args
+                                .items
+                                .iter()
+                                .all(|(name, arg)| name.is_none() && strict(arg))
+                    }),
+                    _ => false,
+                }
+            });
+            let partial = strict_arguments
+                && scope.apply(prefix, 0, &parts) == Some(crate::inference::Instantiation::Fresh);
+            // The witness applies only to this complete source expression
+            // (not a shared head or an operand under an omitted `with`).
+            let occurrence = head.parent().filter(|chain| {
+                chain.kind() == K::OperatorChain
+                    && chain.children().next().as_ref() == Some(head)
+                    && chain.children().skip(1).eq(parts.iter().cloned())
+            });
+            let result = self.arguments(f, parts.into_iter(), now)?;
+            if partial && let Some(occurrence) = occurrence {
+                self.g.record_source_closure(&occurrence, &occurrence);
+            }
+            result
+        } else {
+            self.arguments(f, parts, now)?
+        };
         if opened != 0 {
             self.g.operators[before..].rotate_left(opened);
         }

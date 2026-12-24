@@ -85,6 +85,8 @@ struct Port {
     arrow: Option<Arrow>,
     needs_arrow: bool,
     annotated: bool,
+    // This is the written, resolved result cap, not an inferred demand.
+    written_scalar_result: Option<Bound>,
     // A Div output is a producer even before its dictionary is known.
     dividing: bool,
     list_pin: bool,
@@ -109,6 +111,7 @@ pub(super) enum ProductError {
     Arity,
     Type,
     Shape(Box<ShapeMismatch>, Option<Node>),
+    ClosureResult(Bound, Option<Box<(Node, DemandSite)>>),
 }
 
 impl ProductError {
@@ -121,7 +124,26 @@ impl ProductError {
                 shape: Some(shape),
                 ..mismatch(site)
             },
+            conflict @ Self::ClosureResult(..) => {
+                let mut issue = mismatch(site);
+                conflict.explain_closure_result(d, &mut issue);
+                issue
+            }
         }
+    }
+
+    fn explain_closure_result(&self, d: &Driver<'_>, issue: &mut Diagnostic) {
+        let Self::ClosureResult(required, sites) = self else {
+            return;
+        };
+        issue.shape = Some(Box::new(ShapeMismatch {
+            actual: "function".into(),
+            required: required.to_string(),
+            related: None,
+        }));
+        issue.origins = sites
+            .as_ref()
+            .and_then(|sites| origins::closure_result(d, &sites.0, &sites.1));
     }
 }
 
@@ -166,6 +188,10 @@ impl Buffers {
 
 #[derive(Clone, Default)]
 pub(super) struct Graph {
+    // Evaluation evidence attached to source occurrences, never ordinary
+    // type ports. A call result may share a port with the function body
+    // without sharing the evidence that evaluating it supplies a value.
+    source_closures: Option<Box<HashMap<Node, Node>>>,
     // Evidence tied to a newly produced value and its evaluation site,
     // not to the value's type or to a later read of an alias.
     pub(super) strict_exit: Option<Box<PortMap<(Node, Key)>>>,
@@ -755,6 +781,56 @@ impl Graph {
 
     pub fn is_arrow(&self, i: Id) -> bool {
         self.ports[i].arrow.is_some()
+    }
+
+    pub(super) fn source_closures_enabled(&self) -> bool {
+        self.source_closures.is_some()
+    }
+
+    pub(super) fn source_closure(&self, occurrence: &Node) -> Option<Node> {
+        self.source_closures.as_ref()?.get(occurrence).cloned()
+    }
+
+    pub(super) fn record_source_closure(&mut self, occurrence: &Node, producer: &Node) {
+        if let Some(witnesses) = &mut self.source_closures {
+            witnesses.insert(occurrence.clone(), producer.clone());
+        }
+    }
+
+    pub(super) fn erase_source_closure(&mut self, occurrence: &Node) {
+        if let Some(witnesses) = &mut self.source_closures {
+            witnesses.remove(occurrence);
+        }
+    }
+
+    pub(super) fn source_closure_result_error(
+        &self,
+        result: Id,
+        expression: Node,
+    ) -> Option<ProductError> {
+        let required = self.ports[result].written_scalar_result?;
+        let sites = self.origins.direct_demands.iter().find_map(|(port, site)| {
+            (*port == result && site.bound == required)
+                .then(|| Box::new((expression.clone(), site.clone())))
+        });
+        Some(ProductError::ClosureResult(required, sites))
+    }
+
+    // Record the already-resolved result cap, not the spelling of a
+    // type name or a scalar requirement created by later inference.
+    // None permits non-scalar types (including the top type any).
+    pub(super) fn written_scalar_result(&mut self, i: Id) -> Option<Bound> {
+        let p = &mut self.ports[i];
+        if p.annotated {
+            // Range has its own producer/sequence model; this check is
+            // restricted to the primitive scalar, unit and empty bounds.
+            p.written_scalar_result = p.upper.filter(|bound| !bound.range);
+        }
+        let cap = p.written_scalar_result;
+        if cap.is_some() {
+            self.source_closures.get_or_insert_with(Default::default);
+        }
+        cap
     }
 
     pub fn callable(&mut self, i: Id) -> Arrow {
@@ -1675,6 +1751,19 @@ mod alignment_tests {
         assert_eq!(g.product_bounds[&mixed], [xs]);
         assert!(!g.product_bounds.contains_key(&append));
         assert_eq!(g.pending, [(xs, append), (scalar, mixed)]);
+    }
+
+    #[test]
+    fn written_scalar_results_enable_source_occurrences_without_inferred_caps() {
+        let mut g = Graph::default();
+        let inferred = g.port();
+        g.require(inferred, Bound::scalar(Base::Int));
+        assert_eq!(g.written_scalar_result(inferred), None);
+        assert!(!g.source_closures_enabled());
+        let cap = g.port();
+        g.annotate(cap, Bound::NEVER);
+        assert_eq!(g.written_scalar_result(cap), Some(Bound::NEVER));
+        assert!(g.source_closures_enabled());
     }
 
     #[test]

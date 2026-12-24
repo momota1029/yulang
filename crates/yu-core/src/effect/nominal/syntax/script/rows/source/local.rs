@@ -63,6 +63,7 @@ impl Source<'_, '_> {
                         arguments: Vec::new(),
                         prefix,
                         applied: 0,
+                        lambda_value: matches!(value, Data::Function(f) if !f.params.is_empty()),
                     })
                 }
             }
@@ -111,7 +112,9 @@ impl Source<'_, '_> {
         }
         let scheme = Arc::new(g.generalize_closure(root, node)?);
         self.g.take_plans(self.d, g);
-        Some(scope.template(scheme, prefix))
+        let mut local = scope.template(scheme, prefix);
+        local.lambda_value = true;
+        Some(local)
     }
 
     fn capture_references(
@@ -177,7 +180,9 @@ impl Source<'_, '_> {
                 } else if scheme.dispatch.is_some() && !scheme.elements.is_empty() {
                     let _ = f.lifted.set(scheme.clone());
                 }
-                let template = scope.template(scheme, bindings::values::value_prefix(&f.params));
+                let mut template =
+                    scope.template(scheme, bindings::values::value_prefix(&f.params));
+                template.lambda_value = !f.params.is_empty();
                 let port = template.capture_port(self.g);
                 self.g.locals.insert(port, Rc::new(template));
                 env.insert(name.clone(), port);
@@ -317,6 +322,7 @@ impl Scope {
             arguments: self.arguments.clone(),
             prefix,
             applied: 0,
+            lambda_value: false,
         }
     }
 }

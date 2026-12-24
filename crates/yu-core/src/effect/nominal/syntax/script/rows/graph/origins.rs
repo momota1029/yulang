@@ -43,6 +43,26 @@ impl Graph {
         }
     }
 
+    // Some resolved result annotations (unit and quantified signatures)
+    // do not have a direct scalar demand site yet. Retain their origin
+    // without recording the immediately preceding ordinary annotation twice.
+    pub(in super::super) fn result_demand_site(
+        &mut self,
+        d: &Driver<'_>,
+        id: Id,
+        bound: Bound,
+        node: &Node,
+    ) {
+        if self
+            .origins
+            .direct_demands
+            .last()
+            .is_none_or(|(i, site)| *i != id || site.bound != bound)
+        {
+            self.demand_site(d, id, bound, node, OriginKind::TypeAnnotation);
+        }
+    }
+
     // The first positional edge can be delayed by C-style omission.
     // Keep the syntax only, and require the edge to exist after solving.
     pub fn call_site(&mut self, f: Id, value: Id, tail: &Node) {
@@ -205,6 +225,26 @@ pub(super) fn application(
     };
     Some(Box::new(TypeOrigins {
         expected,
+        actual,
+        callee: None,
+    }))
+}
+
+// Only actual lambda producers and the written result annotation supply
+// these locations. Inferred arrow skeletons are not expression evidence.
+pub(super) fn closure_result(
+    d: &Driver<'_>,
+    expression: &Node,
+    expected: &DemandSite,
+) -> Option<Box<TypeOrigins>> {
+    let actual = TypeOrigin {
+        source: d.link?.source_of(expression)?,
+        range: super::super::super::super::origin_range(expression)?,
+        kind: OriginKind::Expression,
+        ty: "function".into(),
+    };
+    Some(Box::new(TypeOrigins {
+        expected: expected.render(),
         actual,
         callee: None,
     }))

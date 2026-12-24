@@ -86,11 +86,21 @@ impl Source<'_, '_> {
 
     pub(super) fn conditional(&mut self, n: &Node, now: Id) -> Option<Id> {
         let mut join = None;
+        let mut known_tests = self.g.source_closures_enabled();
+        let mut callable = None;
         let (values, fallback) = control::branches(n, |test, body| {
+            if known_tests {
+                known_tests = Self::known_boolean_test(test.clone());
+            }
             self.test_expression(now, &test)
                 .ok_or_else(|| unsupported(&test))?;
-            self.branch_value(&body, now, &mut join, true)
-                .ok_or_else(|| unsupported(&body))
+            let value = self
+                .branch_value(&body, now, &mut join, true)
+                .ok_or_else(|| unsupported(&body))?;
+            if callable.is_none() && known_tests {
+                callable = self.g.source_closure(&body);
+            }
+            Ok(value)
         })
         .ok()?;
         let mut values = values.rev();
@@ -106,7 +116,13 @@ impl Source<'_, '_> {
             #[cfg(test)]
             events::join(self.g);
         }
-        if fallback.is_none() {
+        if let Some(other) = &fallback {
+            if known_tests {
+                if let Some(producer) = callable.or_else(|| self.g.source_closure(other)) {
+                    self.g.record_source_closure(n, &producer);
+                }
+            }
+        } else {
             let [just, _] = self.d.lib.option_tags()?;
             let owner = just.owner;
             let head = Head {

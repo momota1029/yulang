@@ -409,6 +409,9 @@ pub(super) struct Local {
     pub arguments: Vec<(Id, Option<Id>)>,
     pub prefix: crate::inference::ValuePrefix,
     pub applied: usize,
+    // A source lambda was generalized in its own graph. Its body result
+    // is not a function witness merely because its value is one.
+    pub lambda_value: bool,
 }
 
 impl Local {
