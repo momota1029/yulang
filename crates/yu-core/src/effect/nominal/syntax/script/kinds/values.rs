@@ -6,16 +6,26 @@ use super::*;
 type Vars = HashMap<String, Term>;
 
 impl Driver<'_> {
-    fn represented_type(&self, value: &Data, budget: Budget<'_>) -> Option<Term> {
+    fn represented_type(&self, value: &Data, site: &Node, budget: Budget<'_>) -> Option<Term> {
         use Constructor as C;
         let mut budget = budget;
         let scalar = |b| Term::known(C::Scalar(b));
         Some(match value {
+            Data::Variant(..) => {
+                let mut common = Term::hole();
+                for alternative in self.choice_samples(value, site).ok()? {
+                    let t = self.represented_type(&alternative, site, budget.descend()?)?;
+                    if !common.refine(&t) {
+                        return None;
+                    }
+                }
+                common
+            }
             Data::Tuple(xs) if xs.is_empty() => Term::known(C::Unit),
             Data::Tuple(xs) => Term::of(
                 C::Tuple(xs.len()),
                 xs.iter()
-                    .map(|x| self.represented_type(x, budget.descend()?))
+                    .map(|x| self.represented_type(x, site, budget.descend()?))
                     .collect::<Option<_>>()?,
             ),
             Data::Record(Some(name), fields) => {
@@ -38,7 +48,8 @@ impl Driver<'_> {
                         let Some(field) = fields.get(label) else {
                             continue;
                         };
-                        let Some(actual) = self.represented_type(field, budget.descend()?) else {
+                        let Some(actual) = self.represented_type(field, site, budget.descend()?)
+                        else {
                             continue;
                         };
                         if !pattern.constrain(&actual, &mut vars) {
@@ -57,14 +68,46 @@ impl Driver<'_> {
                 let owner = self.lib.exports.owner("result")?;
                 let mut args = vec![Term::hole(); 2];
                 args[usize::from(matches!(tag, Tag::Err))] =
-                    self.represented_type(item, budget.descend()?)?;
+                    self.represented_type(item, site, budget.descend()?)?;
                 Term::of(C::Enum(owner), args)
             }
             Data::Symbol(Tag::Enum(key), payload) => {
                 let (n, slots) = self.types.layout(key.owner);
                 let mut args = vec![Term::hole(); n];
                 if let (Some(p), Some(i)) = (payload, slots[key.tag]) {
-                    args[i] = self.represented_type(p, budget.descend()?)?;
+                    args[i] = self.represented_type(p, site, budget.descend()?)?;
+                } else if let Some(p) = payload
+                    && self.attached.kinds.enum_fields.contains_key(&key.owner)
+                {
+                    let shape = self
+                        .shapes
+                        .get(self.attached.variants.get(&Tag::Enum(*key))?)?;
+                    let mut vars = Vars::new();
+                    for (i, (label, _)) in shape.ordered.iter().enumerate() {
+                        let field = if !shape.positional {
+                            let Data::Record(_, fields) = p.as_ref() else {
+                                return None;
+                            };
+                            fields.get(label)?
+                        } else if shape.ordered.len() > 1 {
+                            let Data::Tuple(fields) = p.as_ref() else {
+                                return None;
+                            };
+                            fields.get(i)?
+                        } else {
+                            p.as_ref()
+                        };
+                        let pattern = Term::read(self, &shape.types[label]).ok()?;
+                        let value = self.represented_type(field, site, budget.descend()?)?;
+                        if !pattern.constrain(&value, &mut vars) {
+                            return None;
+                        }
+                    }
+                    for (key, i) in shape.variables() {
+                        if let Some(t) = vars.remove(key) {
+                            args[i] = t;
+                        }
+                    }
                 }
                 Term::of(C::Enum(key.owner), args)
             }
@@ -79,7 +122,7 @@ impl Driver<'_> {
             Data::List(xs) => Term::of(
                 C::List,
                 vec![match xs.first() {
-                    Some(x) => self.represented_type(x, budget.descend()?)?,
+                    Some(x) => self.represented_type(x, site, budget.descend()?)?,
                     None => Term::hole(),
                 }],
             ),
@@ -97,13 +140,22 @@ impl Driver<'_> {
         vars: &mut Vars,
     ) -> Check<()> {
         let written = Term::read(self, ty)?;
-        let actual = self
-            .represented_type(arg, Budget::new(&mut 4096))
-            .ok_or_else(|| unsupported(ty))?;
-        if written.constrain(&actual, vars) {
+        // Check every possible tag, including alternatives that provide
+        // no value for a parameter. This inspects recipes only.
+        let mut left = 4096;
+        let mut check = |arm: &Data| {
+            let actual = self
+                .represented_type(arm, site, Budget::new(&mut left))
+                .ok_or_else(|| unsupported(ty))?;
+            if !written.constrain(&actual, vars) {
+                return Err(mismatch(site));
+            }
             Ok(())
+        };
+        if matches!(arg, Data::Variant(..)) {
+            self.choice_samples(arg, site)?.iter().try_for_each(check)
         } else {
-            Err(mismatch(site))
+            check(arg)
         }
     }
 }

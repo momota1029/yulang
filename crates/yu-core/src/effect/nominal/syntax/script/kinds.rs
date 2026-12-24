@@ -15,6 +15,35 @@ pub(super) struct Registry {
     expansions: HashMap<usize, Term>,
     declarations: Option<Box<Declarations>>,
     pub higher: HashMap<Constructor, Vec<bool>>,
+    // Saturated occurrences, in tag and then field order. Constructors
+    // use the same positions as patterns for the entire nominal family.
+    pub enum_fields: HashMap<usize, Vec<(Rc<attached::Shape>, Node)>>,
+    pub descriptions: Descriptions,
+}
+
+pub(super) type Descriptions = Option<Arc<HashMap<Constructor, Arc<Parameters>>>>;
+
+impl Registry {
+    pub fn parameters(&self, c: Constructor) -> Option<&Parameters> {
+        self.descriptions.as_ref()?.get(&c).map(Arc::as_ref)
+    }
+}
+
+// The checked interface must outlive syntax cursors. The first slots
+// are the public parameters; the remaining ones witness applications.
+#[derive(Debug)]
+pub(super) struct Parameters {
+    pub slots: HashMap<String, usize>,
+    pub fields: Vec<Term>,
+}
+
+impl Parameters {
+    pub fn bind(&self, args: &[Term]) -> HashMap<String, Term> {
+        self.slots
+            .iter()
+            .map(|(n, &i)| (n.clone(), args[i].clone()))
+            .collect()
+    }
 }
 
 pub(super) fn arguments(ty: &Node) -> impl Iterator<Item = Node> {
@@ -196,14 +225,17 @@ impl Context {
     }
 }
 
-pub(super) fn install(d: &mut Driver<'_>, items: impl Iterator<Item = Node>) -> Check<()> {
+pub(super) fn install<I: Iterator<Item = Node>>(
+    d: &mut Driver<'_>,
+    items: impl Fn() -> I,
+) -> Check<()> {
     let mut ctx = Context::default();
     let aliases = d.attached.aliases.clone();
     let available = !aliases.templates().is_empty();
     let mut applications = Vec::new();
     let mut bodies = Vec::new();
     let mut headers = Vec::new();
-    for item in items {
+    for item in items() {
         let before = applications.len();
         if available && !super::super::aliases::declaration(&item) {
             applications.extend(
@@ -296,6 +328,26 @@ pub(super) fn install(d: &mut Driver<'_>, items: impl Iterator<Item = Node>) -> 
     for header in headers {
         ctx.header(d, &mut Scope::new(), &header)?;
     }
+    // A nullary alternative need not witness any of the head arguments.
+    // Check uses of higher nominal types even when a binding mentions
+    // only concrete names (no applied type variable in the header).
+    if ctx
+        .named
+        .values()
+        .flatten()
+        .any(|&id| ctx.solver.higher(id))
+    {
+        for item in items() {
+            for header in item.descendants().filter(|n| n.kind() == K::BindingHeader) {
+                if header.descendants().any(|n| {
+                    n.kind() == K::TypeExpression
+                        && Constructor::at(d, &n).is_some_and(|c| ctx.named.contains_key(&c))
+                }) {
+                    ctx.header(d, &mut Scope::new(), &header)?;
+                }
+            }
+        }
+    }
     for ty in applications {
         ctx.check(d, &mut Scope::new(), &ty, VALUE)?;
     }
@@ -309,7 +361,52 @@ pub(super) fn install(d: &mut Driver<'_>, items: impl Iterator<Item = Node>) -> 
             )
         })
         .collect();
+    d.attached.kinds.descriptions = descriptions(d)?;
     Ok(())
+}
+
+// Resolve names and aliases once in the declaration scope. Reading
+// and building the row graph must use the same field order.
+fn descriptions(d: &Driver<'_>) -> Check<Descriptions> {
+    let mut map = HashMap::new();
+    for &c in d.attached.kinds.higher.keys() {
+        let (shape, fields) = match c {
+            Constructor::Enum(i) => {
+                let Some(fields) = d.attached.kinds.enum_fields.get(&i) else {
+                    continue;
+                };
+                (
+                    fields[0].0.as_ref(),
+                    fields
+                        .iter()
+                        .map(|(_, t)| Term::read(d, t))
+                        .collect::<Check<Vec<_>>>()?,
+                )
+            }
+            Constructor::Structure(i) => {
+                let Some((name, _)) = d.attached.layout_by_id(i) else {
+                    continue;
+                };
+                let Some(shape) = d.shapes.get(name.as_ref()) else {
+                    continue;
+                };
+                (
+                    shape.as_ref(),
+                    shape
+                        .constructor_fields(d)
+                        .map(|t| Term::read(d, t))
+                        .collect::<Check<Vec<_>>>()?,
+                )
+            }
+            _ => continue,
+        };
+        if fields.is_empty() {
+            continue;
+        }
+        let slots = shape.variables().map(|(n, i)| (n.clone(), i)).collect();
+        map.insert(c, Arc::new(Parameters { slots, fields }));
+    }
+    Ok((!map.is_empty()).then(|| Arc::new(map)))
 }
 
 // One traversal can encounter shared ports or cycles through projections.

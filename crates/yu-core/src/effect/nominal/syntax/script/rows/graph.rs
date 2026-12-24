@@ -198,6 +198,7 @@ pub(super) struct Graph {
     pub(super) local_result_plans: Option<Box<Vec<(Node, Vec<u32>, Data)>>>,
     pub(super) result_calls: Option<Box<Vec<source::ResultCall>>>,
     applied_fields: Option<Box<Vec<(Id, Node)>>>,
+    enum_parameters: kinds::Descriptions,
     // Evidence tied to a newly produced value and its evaluation site,
     // not to the value's type or to a later read of an alias.
     pub(super) strict_exit: Option<Box<PortMap<(Node, Key)>>>,

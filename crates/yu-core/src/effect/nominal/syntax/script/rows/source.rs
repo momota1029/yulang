@@ -718,7 +718,8 @@ fn solve_component(
                     .filter(|p| p.tracks_roles())
                     .map(|_| &mut shared),
             )?;
-            scheme.higher = graph::constructors::Header::read(d, f);
+            scheme.higher =
+                graph::constructors::Header::read(d, f).map(|h| h.public(d, &scheme.ty));
             scheme.dispatch = dispatch
                 .as_ref()
                 .and_then(|p| p.bind(&f.body, &params, &shared));
@@ -943,7 +944,12 @@ fn annotate_value_with_result(
         let mut vars = HashMap::new();
         let target = g.term_port(d, &written, &mut vars, false, None)?;
         g.flow(id, target);
-        if input {
+        // The explicitly annotated nominal parameters are also the
+        // view exported for alternatives without a payload witness.
+        if input
+            || matches!(written.head, kinds::Head::Known(kinds::Constructor::Enum(i))
+            if d.attached.kinds.enum_fields.contains_key(&i))
+        {
             let supplied = g.term_port(d, &written, &mut vars, true, None)?;
             g.flow(supplied, id);
         }

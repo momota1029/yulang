@@ -7,6 +7,7 @@ use crate::effect::nominal::Key;
 #[derive(Clone, Copy, Debug)]
 pub(in super::super::super) enum ParameterField {
     Input(usize),
+    Application(usize),
     Scalar(Base),
     Child,
     Optional,
@@ -21,6 +22,8 @@ impl Driver<'_> {
         name: &str,
         decl: &Node,
     ) -> Check<()> {
+        let mut applications = Vec::new();
+        let arity = self.types.layout(owner).0;
         for variant in decl.children().filter(|n| n.kind() == K::EnumVariant) {
             let label = identifier(&variant)?;
             let key = self
@@ -40,12 +43,21 @@ impl Driver<'_> {
                 .ordered
                 .iter()
                 .map(|(k, _)| {
-                    self.parameter_field(
-                        self.types.enum_name(owner),
-                        self.types.layout(owner).0,
-                        &shape,
-                        &shape.types[k],
-                    )
+                    let ty = &shape.types[k];
+                    if kinds::applied(ty) {
+                        for part in ty.descendants().filter(|n| n.kind() == K::TypeExpression) {
+                            if let Some(var) = tokens(&part).next()
+                                && var.kind() == K::SigilIdentifier
+                                && shape.slot(var.text()).is_none()
+                            {
+                                return Err(error(&part, Cause::Unknown(var.text().into())));
+                            }
+                        }
+                        let slot = arity + applications.len();
+                        applications.push((shape.clone(), ty.clone()));
+                        return Ok(ParameterField::Application(slot));
+                    }
+                    self.parameter_field(self.types.enum_name(owner), arity, &shape, ty)
                 })
                 .collect::<Check<Rc<[_]>>>()?;
             let layout = format!("{name}::{label}");
@@ -53,6 +65,9 @@ impl Driver<'_> {
             self.shapes.insert(layout.clone(), shape);
             self.attached.variants.insert(Tag::Enum(key), layout);
             self.attached.parameter_fields.insert(key, fields);
+        }
+        if !applications.is_empty() {
+            self.attached.kinds.enum_fields.insert(owner, applications);
         }
         Ok(())
     }
@@ -313,7 +328,7 @@ impl Driver<'_> {
         let check = |d: &mut Self, index: usize, v: Data| {
             if let Some(types) = d.attached.parameter_fields.get(&key) {
                 return match types[index] {
-                    ParameterField::Input(_) => Ok(v),
+                    ParameterField::Input(_) | ParameterField::Application(_) => Ok(v),
                     ParameterField::List(_) => {
                         let v = d.list_input(v);
                         if matches!(

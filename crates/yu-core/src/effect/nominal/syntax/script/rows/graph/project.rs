@@ -1176,6 +1176,13 @@ impl Boundary {
             if pos && head.owner == Nominal::Reference {
                 Self::close_reference_tuple(&mut payload);
             }
+            if let Nominal::MultiEnum(owner) = head.owner
+                && let Ty::Product(_, layout) = &mut payload
+                && let Some(descriptions) = &g.enum_parameters
+            {
+                layout.enum_parameters =
+                    descriptions.get(&kinds::Constructor::Enum(owner)).cloned();
+            }
             Ty::Enum(head.clone(), Box::new(payload))
         } else if let Some(&center) = g.lists.get(&i) {
             let upper = g.ports[center].upper;
@@ -1228,6 +1235,7 @@ impl Boundary {
                     .collect(),
                 Box::new(Layout {
                     id: i,
+                    enum_parameters: None,
                     retain_field_view,
                     open: g.open_records.contains(&i),
                     spread: g.spreads.get(&i).filter(|_| pos).map(|s| {

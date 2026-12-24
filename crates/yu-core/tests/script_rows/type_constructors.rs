@@ -1,6 +1,8 @@
 //! §§4.2 and 6.1. A variable head denotes the same constructor at
 //! different arguments; each fresh opening may choose another one.
 use super::*;
+#[path = "type_constructors/alternatives.rs"]
+mod alternatives;
 
 fn output(source: &str) -> String {
     let mut bytes = Vec::new();

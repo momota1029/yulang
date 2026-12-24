@@ -213,7 +213,7 @@ impl Term {
 
     // Merge only facts about the *same* constructor. An occurrence with
     // an empty payload (e.g. nil) contributes no evidence for its hole.
-    fn refine(&mut self, other: &Self) -> bool {
+    pub(super) fn refine(&mut self, other: &Self) -> bool {
         if other.head == Head::Hole {
             return true;
         }

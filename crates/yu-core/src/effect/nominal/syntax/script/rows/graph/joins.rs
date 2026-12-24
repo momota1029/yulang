@@ -195,6 +195,16 @@ impl Ty {
                     vars.extend(ids);
                     bound = bound.join(b);
                 }
+                // A variable head is shared by its saturated occurrences.
+                // Joining their slots independently can select one head
+                // from a different alternative. Keep each application
+                // intact until there is a common demand (§4.2).
+                Ty::Enum(head, item)
+                    if matches!(item.as_ref(), Ty::Product(_, layout)
+                        if layout.enum_parameters.is_some()) =>
+                {
+                    out.push(Ty::Enum(head, item));
+                }
                 Ty::Enum(head, item)
                     if matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_)) =>
                 {

@@ -299,7 +299,7 @@ impl Source<'_, '_> {
             };
             let types = self.d.types_at(pat);
             let (arity, layout) = types.layout(key.owner);
-            let items = (0..arity).map(|_| self.g.port()).collect::<Vec<_>>();
+            let items = self.enum_slots(key.owner, arity);
             if self.d.lib.standard_entry && self.d.lib.exports.owner("range") == Some(key.owner) {
                 self.g.require(id, Bound::RANGE);
             } else {

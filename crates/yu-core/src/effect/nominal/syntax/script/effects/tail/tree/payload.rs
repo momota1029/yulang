@@ -203,7 +203,7 @@ impl Field {
             P::Optional => Self::Optional,
             P::Children(entry) => Self::Children(entry),
             P::Scalar(base) => Self::Scalar(base),
-            P::List(_) => return None,
+            P::List(_) | P::Application(_) => return None,
         })
     }
 

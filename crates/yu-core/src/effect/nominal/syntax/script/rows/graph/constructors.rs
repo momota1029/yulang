@@ -4,6 +4,7 @@
 use super::super::super::bindings;
 use super::*;
 use kinds::{Constructor as C, Head as H, Term};
+mod signature;
 
 #[derive(Debug)]
 pub(in super::super) struct Header {
@@ -13,7 +14,7 @@ pub(in super::super) struct Header {
 }
 
 impl Header {
-    pub(in super::super) fn read(d: &Driver<'_>, f: &Definition) -> Option<Arc<Self>> {
+    pub(in super::super) fn read(d: &Driver<'_>, f: &Definition) -> Option<Self> {
         if f.receiver.is_some() {
             return None;
         }
@@ -55,11 +56,11 @@ impl Header {
             .chain([&result])
             .map(|v| v.as_ref().map(|t| t.text(d)))
             .collect();
-        Some(Arc::new(Self {
+        Some(Self {
             inputs: args,
             result,
             show,
-        }))
+        })
     }
 }
 
@@ -160,17 +161,9 @@ impl Graph {
                 };
                 params.push(self.read_type(d, value, fuel.descend()?)?);
             }
-            if let C::Structure(i) = c
-                && d.attached.kinds.higher.contains_key(&c)
-            {
-                let name = d.attached.layout_by_id(i)?.0;
-                let shape = d.shapes.get(name.as_ref())?;
-                let mut vars: HashMap<_, _> = shape
-                    .variables()
-                    .map(|(n, i)| (n.clone(), params[i].clone()))
-                    .collect();
-                for (index, ty) in shape.constructor_fields(d).enumerate() {
-                    let pattern = Term::read(d, ty).ok()?;
+            if let Some(spec) = d.attached.kinds.parameters(c) {
+                let mut vars = spec.bind(&params);
+                for (index, pattern) in spec.fields.iter().enumerate() {
                     let port = *self
                         .products
                         .get(child)?
@@ -180,7 +173,7 @@ impl Graph {
                         return None;
                     }
                 }
-                for (key, index) in shape.variables() {
+                for (key, &index) in &spec.slots {
                     params[index] = vars.remove(key)?;
                 }
             }
@@ -398,11 +391,29 @@ impl Graph {
                 Some(self.list(center, provided))
             }
             C::Enum(i) => {
-                let args = t
-                    .args
-                    .iter()
-                    .map(|arg| self.build_type(d, arg, vars, provided, rigid, fuel.descend()?))
-                    .collect::<Option<Vec<_>>>()?;
+                let mut args = Vec::with_capacity(t.args.len());
+                let higher = d.attached.kinds.higher.get(&c);
+                for (index, term) in t.args.iter().enumerate() {
+                    args.push(if higher.is_some_and(|h| h[index]) {
+                        self.port()
+                    } else {
+                        self.build_type(d, term, vars, provided, rigid, fuel.descend()?)?
+                    });
+                }
+                if let Some(spec) = d.attached.kinds.parameters(c) {
+                    let binding = spec.bind(&t.args);
+                    for ty in &spec.fields {
+                        let field = ty.subst(&binding);
+                        args.push(self.build_type(
+                            d,
+                            &field,
+                            vars,
+                            provided,
+                            rigid,
+                            fuel.descend()?,
+                        )?);
+                    }
+                }
                 Some(self.enumeration(i, d.types.enum_name(i), &args, provided))
             }
             C::Tuple(_) => {
@@ -437,14 +448,10 @@ impl Graph {
                         self.nominal_slot(layout, i, port, provided),
                     );
                 }
-                if higher.is_some() {
-                    let shape = d.shapes.get(name.as_ref())?;
-                    let binding = shape
-                        .variables()
-                        .map(|(n, i)| (n.clone(), t.args[i].clone()))
-                        .collect();
-                    for (i, ty) in shape.constructor_fields(d).enumerate() {
-                        let field = Term::read(d, ty).ok()?.subst(&binding);
+                if let Some(spec) = d.attached.kinds.parameters(c) {
+                    let binding = spec.bind(&t.args);
+                    for (i, ty) in spec.fields.iter().enumerate() {
+                        let field = ty.subst(&binding);
                         let output =
                             self.build_type(d, &field, vars, provided, rigid, fuel.descend()?)?;
                         params.insert(Field::Index(layout.arity + i), output);

@@ -2,6 +2,7 @@
 //! operation index, or the coordinates of a hygiene boundary.
 use super::*;
 use std::{collections::HashSet, fmt};
+mod constructors;
 mod families;
 mod replies;
 #[cfg(test)]
@@ -708,9 +709,12 @@ impl Names {
                 }
             }
             Ty::Enum(head, args) if matches!(head.owner, Nominal::MultiEnum(_)) => {
-                let Ty::Product(items, _) = args.as_ref() else {
+                let Ty::Product(items, layout) = args.as_ref() else {
                     return head.name.to_string();
                 };
+                if let Some(params) = &layout.enum_parameters {
+                    return self.applied_enum(&head.name, items, params);
+                }
                 let mut text = head.name.to_string();
                 for arg in items.values() {
                     let part = self.ty(arg);

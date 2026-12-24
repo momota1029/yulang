@@ -256,6 +256,17 @@ impl Source<'_, '_> {
         Some(arg)
     }
 
+    pub(super) fn enum_slots(&mut self, owner: usize, arity: usize) -> Vec<Id> {
+        let extra = self
+            .d
+            .attached
+            .kinds
+            .enum_fields
+            .get(&owner)
+            .map_or(0, Vec::len);
+        (0..arity + extra).map(|_| self.g.port()).collect()
+    }
+
     pub(super) fn parameter_inputs(
         &mut self,
         key: crate::effect::nominal::Key,
@@ -270,7 +281,7 @@ impl Source<'_, '_> {
         let mut fields = Product::new();
         for ((name, _), ty) in shape.ordered.iter().zip(types.iter()) {
             let item = match *ty {
-                Input(i) => items[i],
+                Input(i) | Application(i) => items[i],
                 List(i) => self.g.list(items[i], provided),
                 Child | Children(_) | Optional => {
                     let child = self.g.enumeration(
@@ -337,7 +348,7 @@ impl Source<'_, '_> {
     pub(super) fn constructor(&mut self, key: crate::effect::nominal::Key) -> Option<Id> {
         let types = &self.d.types;
         let (arity, layout) = types.layout(key.owner);
-        let items = (0..arity).map(|_| self.g.port()).collect::<Vec<_>>();
+        let items = self.enum_slots(key.owner, arity);
         let out =
             if self.d.lib.standard_entry && self.d.lib.exports.owner("range") == Some(key.owner) {
                 self.g.literal(Bound::RANGE)
@@ -345,6 +356,38 @@ impl Source<'_, '_> {
                 self.g
                     .enumeration(key.owner, types.enum_name(key.owner), &items, true)
             };
+        if let Some(fields) = self.d.attached.kinds.enum_fields.get(&key.owner)
+            && let Some(types) = self.d.attached.parameter_fields.get(&key)
+        {
+            // Keep every occurrence until saturation. Even if the first
+            // argument fixes both the head and its tail, another argument
+            // of a partial constructor must still agree when it arrives.
+            let params = self
+                .d
+                .attached
+                .kinds
+                .parameters(kinds::Constructor::Enum(key.owner))?;
+            let mut arguments = Vec::new();
+            for &ty in types.iter() {
+                match ty {
+                    attached::ParameterField::Application(i) => {
+                        arguments.push((params.fields[i - arity].clone(), items[i]));
+                    }
+                    attached::ParameterField::Input(i) | attached::ParameterField::List(i) => {
+                        let (name, _) = params.slots.iter().find(|&(_, &j)| i == j)?;
+                        arguments.push((
+                            kinds::Term {
+                                head: kinds::Head::Param(name.clone()),
+                                args: Vec::new(),
+                            },
+                            items[i],
+                        ));
+                    }
+                    _ => (),
+                }
+            }
+            self.g.remember_arguments(&fields[0].1, Some(arguments));
+        }
         if types.view_branch(key) {
             let part = self.g.list(items[0], false);
             let row = self.g.row();

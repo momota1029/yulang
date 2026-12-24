@@ -13,6 +13,7 @@ impl Graph {
     pub(in super::super) fn with_outputs(catalog: &attached::Catalog) -> Self {
         Self {
             outputs: catalog.outputs.clone(),
+            enum_parameters: catalog.kinds.descriptions.clone(),
             option_owner: catalog.option_owner,
             ..Self::default()
         }

@@ -1064,7 +1064,7 @@ impl Prelude {
         for sum in sums {
             d.declare_variants(&sum)?;
         }
-        kinds::install(&mut d, stream())?;
+        kinds::install(&mut d, stream)?;
         d.attached.list_keys |= d.attached.kinds.active;
         for role in &roles {
             d.declare_results(role)?;

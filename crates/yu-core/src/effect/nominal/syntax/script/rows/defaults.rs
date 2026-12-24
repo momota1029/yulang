@@ -6,6 +6,7 @@ use super::*;
 #[derive(Debug)]
 pub(super) struct Layout {
     pub id: Id,
+    pub enum_parameters: Option<Arc<kinds::Parameters>>,
     pub optional: std::collections::BTreeSet<Field>,
     pub auto: bool,
     pub sources: Vec<Origin>,
