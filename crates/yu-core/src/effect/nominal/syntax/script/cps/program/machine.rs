@@ -307,14 +307,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         self.write(dst, v.expand());
                         continue;
                     }
-                    let right = self.read(y)?;
-                    let left = self.consume(x)?;
+                    let mut right = self.read(y)?;
+                    let mut left = self.consume(x)?;
                     if matches!(op, Arithmetic::Eq)
-                        && let (V::Variant(a, _), V::Variant(b, _)) = (&left, &right)
-                        && Arc::ptr_eq(&a.0, &b.0)
-                        && let Some(cmp) = &a.0.comparison
+                        && let Some(id) = self.comparison(&mut left, &mut right)
                     {
-                        let id = cmp.function;
                         let start = self.regs.len();
                         self.regs.extend([V::Unit, left, right]);
                         self.enter(
@@ -501,7 +498,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     self.write(dst, v);
                 }
                 Width(dst, id) => self.write(dst, self.width(&self.p.widths[id as usize])?),
-                Widen(dst, x, source) => {
+                Widen(dst, x, source, comparison) => {
                     let tag = match self.read(source)? {
                         V::Minimum(Base::Int) => None,
                         V::Minimum(b) => Some(b),
@@ -513,6 +510,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         (Some(b), V::Small(_)) => value.widen(Some(&Shape::Number(b)))?,
                         (Some(b), V::Scalar(v)) if v.kind() != b && v.kind().below(b) => {
                             value.widen(Some(&Shape::Number(b)))?
+                        }
+                        (Some(Base::Float), V::List(..) | V::Variant(..)) if comparison => {
+                            V::CompareReal(Rc::new(value))
                         }
                         _ => value,
                     };

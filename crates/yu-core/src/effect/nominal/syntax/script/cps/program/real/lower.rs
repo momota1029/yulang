@@ -341,14 +341,14 @@ impl<'a> Builder<'a> {
                 }
                 // In mixed plans an unused width has no effect. Any
                 // actual demand still needs the general word interpreter.
-                Instr::Widen(dst, x, slot)
+                Instr::Widen(dst, x, slot, _)
                     if self.up.is_none() && matches!(self.read(slot)?, Name::Width) =>
                 {
                     (dst, Name::Value(self.read(x)?.index()?))
                 }
                 // The caller has already chosen this width. Recheck
                 // its tag on every binding, including a cache hit.
-                Instr::Widen(dst, x, slot) if self.up.is_some() => {
+                Instr::Widen(dst, x, slot, _) if self.up.is_some() => {
                     let Name::Borrowed(owner) = self.read(slot)? else {
                         return None;
                     };

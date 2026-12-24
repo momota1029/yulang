@@ -19,7 +19,7 @@ pub(in super::super) struct Capture {
     facts: Facts,
     formulas: std::cell::RefCell<FxHashMap<Node, std::rc::Rc<[math::Part]>>>,
     pub(in super::super) active: Option<usize>,
-    pub(in super::super) target: Option<Node>,
+    pub(in super::super) comparison: precision::Comparison,
     uses: precision::Uses,
     columns: Vec<(Node, usize, Container)>,
     other_results: Vec<Node>,
@@ -92,6 +92,7 @@ pub(in super::super) struct Facts {
     pub(super) casts: FxHashMap<Node, Option<Node>>,
     pub(super) types: declarations::Scope,
     pub(super) equal_tags: FxHashMap<String, Node>,
+    pub(super) equal_elements: FxHashMap<String, Node>,
     pub(super) error_values: FxHashMap<Node, ErrorValue>,
     pub(super) lifts: FxHashMap<Node, Vec<(String, String)>>,
     pub(super) floor_calls: Vec<precision::FloorUse>,
@@ -352,6 +353,10 @@ impl Capture {
 
     pub(in super::super) fn equal_tag(&mut self, key: &str, body: &Node) {
         self.facts.equal_tags.insert(key.into(), body.clone());
+    }
+
+    pub(in super::super) fn equal_element(&mut self, key: String, body: Node) {
+        self.facts.equal_elements.insert(key, body);
     }
 
     pub(in super::super) fn error_value(&mut self, parts: &[Node], shape: ErrorValue) {

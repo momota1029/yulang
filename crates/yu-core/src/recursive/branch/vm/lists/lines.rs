@@ -114,7 +114,7 @@ impl Lines {
     }
 
     // A trailing LF leaves one more step at text.len(), even for CRLF.
-    pub(super) fn step(&self, byte: usize) -> Option<(Value, Option<usize>)> {
+    fn row(&self, byte: usize) -> Option<(&str, Option<usize>)> {
         if self.complete_end.is_some_and(|end| byte >= end) {
             return None;
         }
@@ -124,14 +124,29 @@ impl Lines {
         let value = if byte == 0
             && let Some(head) = &self.first
         {
-            head.clone()
+            head.as_ref()
         } else {
-            line.into()
+            line
         };
-        Some((
-            Value::Text(value),
-            next.filter(|&end| Some(end) != self.complete_end),
-        ))
+        Some((value, next.filter(|&end| Some(end) != self.complete_end)))
+    }
+
+    pub(super) fn borrowed(&self) -> impl Iterator<Item = &str> {
+        let mut next = Some(0);
+        std::iter::from_fn(move || {
+            let (line, after) = self.row(next?)?;
+            next = after;
+            Some(line)
+        })
+    }
+
+    pub(super) fn step(&self, byte: usize) -> Option<(Value, Option<usize>)> {
+        let (line, next) = self.row(byte)?;
+        let value = match (byte, &self.first) {
+            (0, Some(first)) => first.clone(),
+            _ => line.into(),
+        };
+        Some((Value::Text(value), next))
     }
 
     pub(super) fn values(&self) -> &Rc<[Value]> {
@@ -159,6 +174,29 @@ mod tests {
             panic!("line view expected")
         };
         lines
+    }
+
+    #[test]
+    fn comparing_line_views_borrows_the_bytes_including_split_and_trailing_lines() {
+        use super::super::Base;
+        let whole = List::lines("a\r\nβ\n".into());
+        let prior = List::one(Value::Text("a\r".into()));
+        let (rows, _) = prior.line_block(&"\nβ\nrest".into()).unwrap();
+        let joined = rows.append(&List::one(Value::Text("".into()))).unwrap();
+        let flat = List::leaf(
+            ["a\r\n", "β\n", ""]
+                .into_iter()
+                .map(|x| Value::Text(x.into()))
+                .collect(),
+        );
+        assert_eq!(whole.equal(&joined, Base::Str), Some(true));
+        assert_eq!(joined.equal(&flat, Base::Str), Some(true));
+        assert_eq!(
+            whole.equal(&List::lines("a\nβ\n".into()), Base::Str),
+            Some(false)
+        );
+        assert!(view(&whole).values.get().is_none());
+        assert!(view(&rows).values.get().is_none());
     }
 
     #[test]

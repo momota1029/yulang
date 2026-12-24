@@ -172,7 +172,7 @@ pub(super) struct Graph {
     pub(super) selections: Option<Arc<source::Selection>>,
     casts: Option<Box<casts::Boundaries>>,
     evidence: Option<Rc<Evidence>>,
-    pub list_eq: Vec<Base>,
+    option_owner: Option<usize>,
     pub shared: stored::Slots,
     shared_fields: HashMap<(Id, Field), Id>,
     projection_origins: HashMap<Id, Id>,
@@ -1444,6 +1444,7 @@ mod closures;
 mod columns;
 mod computation;
 mod divisions;
+mod equality;
 mod exposure;
 mod families;
 mod folds;

@@ -58,8 +58,9 @@ impl Arithmetic {
 }
 
 impl Catalog {
-    pub(in super::super) fn open_cmp(&mut self) {
+    pub(in super::super) fn open_cmp(&mut self, option_owner: Option<usize>) {
         self.cmp = true;
+        self.option_owner = option_owner;
     }
 
     pub(in super::super) fn open_num(&mut self) {

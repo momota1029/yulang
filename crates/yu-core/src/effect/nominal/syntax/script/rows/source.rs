@@ -229,6 +229,16 @@ impl Driver<'_> {
         }
         if valid == Some(true) {
             g.mark_weak_projections();
+            // §6.3. A closed expression has no caller to supply an
+            // unresolved Eq premise. Weak captures are reopened with
+            // the rest of the module, and arrows retain their demands.
+            if g.shared.is_empty()
+                && g.projections.is_empty()
+                && g.members.is_empty()
+                && g.operators.iter().any(|&(_, _, op)| op == Arithmetic::Eq)
+            {
+                return Err(self.locate(&root, error(&root, Cause::Ambiguous("Eq".into()))));
+            }
             let mut retained = false;
             let mut arrow_names = Vec::new();
             if let Some(at) = position.and_then(|i| self.link.map(|l| l.at(i))) {
@@ -1141,6 +1151,12 @@ fn annotate_parameter(
         };
         g.bind_list(id, center, true);
         g.set_container(id, ty);
+    } else if let Some((path, key)) = d.open_collection(ty) {
+        let leaf = match key {
+            Some(name) => *variables.entry(name).or_insert_with(|| g.port()),
+            None => g.port(),
+        };
+        data_fields::bind_collection(d, g, id, &path, leaf, true)?;
     } else if let Some((row, base)) = d.reference_annotation(ty) {
         let (_, latent) = g.annotate_reference(id, Some(base));
         if let Some(row) = row {

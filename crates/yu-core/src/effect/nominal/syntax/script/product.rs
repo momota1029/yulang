@@ -49,17 +49,6 @@ pub(super) fn value_variable(ty: &Node) -> Option<String> {
     super::super::acts::variable(ty).ok()
 }
 
-// A list annotation may fix the constructor while leaving the
-// invariant element variable open. An underscore has no binder.
-pub(super) fn open_list_element(ty: &Node) -> Option<Option<String>> {
-    if !tokens(ty).map(|t| t.kind()).eq([K::Identifier]) || identifier(ty).ok()? != "list" {
-        return None;
-    }
-    let arg = one(ty, K::TypeApplyArgument).ok()?;
-    let item = lists::ungroup_element(one(&arg, K::TypeExpression).ok()?).ok()?;
-    open_argument(&item)
-}
-
 fn open_argument(item: &Node) -> Option<Option<String>> {
     if let Some(key) = parameter_variable(item) {
         return Some(Some(key));
@@ -68,7 +57,62 @@ fn open_argument(item: &Node) -> Option<Option<String>> {
         .then_some(None)
 }
 
+// An annotation may fix a chain of standard containers while leaving
+// one shared value variable at the leaf. Preserve the declaration
+// sites for qualified names and the distinction between list and array.
+pub(super) enum Collection {
+    List(Node),
+    Opt(Node),
+}
+
 impl Driver<'_> {
+    pub(super) fn open_collection(&self, ty: &Node) -> Option<(Vec<Collection>, Option<String>)> {
+        if ty.first_child().is_none_or(|t| t.kind() == K::BracketRow) {
+            return None;
+        }
+        let mut path = Vec::new();
+        let mut t = ty.clone();
+        loop {
+            let arg = if self.is_list_annotation(&t) {
+                let arg = self.annotation_list_argument(&t).ok()?;
+                path.push(Collection::List(t));
+                one(&arg, K::TypeExpression).ok()?
+            } else if let Some(arg) = self.option_column_argument(&t) {
+                path.push(Collection::Opt(t));
+                arg
+            } else {
+                return None;
+            };
+            t = lists::ungroup_element(arg).ok()?;
+            if let Some(key) = open_argument(&t) {
+                return Some((path, key));
+            }
+        }
+    }
+
+    // The declaration fixed all inner demands. Retain the actual
+    // representation of each caller's open leaf at specialization.
+    fn checked_collection(&mut self, arg: Data, path: &[Collection], site: &Node) -> Check<Data> {
+        if matches!(arg, Data::Never(_)) {
+            return Ok(arg);
+        }
+        match path.first() {
+            Some(Collection::Opt(_)) => {
+                let [just, _] = self.lib.option_tags().ok_or_else(|| mismatch(site))?;
+                self.all_tags(&arg, |t| matches!(t, Tag::Enum(k) if k.owner == just.owner))
+                    .then_some(arg)
+                    .ok_or_else(|| mismatch(site))
+            }
+            Some(Collection::List(_)) => {
+                let arg = self.list_input(arg);
+                arg.is_sequence()
+                    .then_some(arg)
+                    .ok_or_else(|| mismatch(site))
+            }
+            None => Err(mismatch(site)),
+        }
+    }
+
     pub(super) fn annotation_open_list(&self, ty: &Node) -> Option<Option<String>> {
         if ty
             .first_child()
@@ -812,18 +856,8 @@ impl Driver<'_> {
             {
                 self.function_field(value, ty, arrow, site, shape)
             }
-            Some(ty)
-                if ty.first_child().is_some()
-                    && let Some(Some(key)) = open_list_element(ty)
-                    && shape.slot(&key).is_some() =>
-            {
-                let value = self.list_input(value);
-                match value {
-                    Data::List(_) | Data::Sequence(_) | Data::Columns(_) | Data::Never(_) => {
-                        Ok(value)
-                    }
-                    _ => Err(mismatch(site)),
-                }
+            Some(ty) if let Some((path, _)) = shape.collections.get(ty) => {
+                self.checked_collection(value, path, site)
             }
             Some(ty) => self.expect(value, ty, site),
             None => Ok(value),
@@ -904,6 +938,11 @@ impl Driver<'_> {
                 {
                     return Err(mismatch(site));
                 }
+            } else if parameter
+                && first.kind() == K::IdentifierPattern
+                && let Some((path, _)) = self.open_collection(&ty)
+            {
+                arg = self.checked_collection(arg, &path, site)?;
             } else if parameter
                 && first.kind() == K::IdentifierPattern
                 && let Some((_, base)) = self.reference_annotation(&ty)

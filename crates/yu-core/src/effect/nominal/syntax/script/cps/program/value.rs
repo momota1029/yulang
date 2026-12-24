@@ -26,6 +26,9 @@ pub(super) enum V {
     Bit(bool),
     Width(Union, Option<Base>),
     Minimum(Base),
+    // Operand of Eq only, including a partially applied .eq. Keep
+    // the original storage until a corresponding pair is reached.
+    CompareReal(Rc<V>),
     Scalar(Rc<Value>),
     Dense(Rc<dense::Array>),
     Tuple(Rc<Components>, bool),
@@ -603,6 +606,7 @@ pub(super) fn binary(op: Arithmetic, x: V, y: V) -> Run<V> {
                 _ => a > b,
             }))
         }
+        (V::CompareReal(a), b, Eq) => a.equal_reals(b).map(V::Bit),
         (V::Dense(a), V::Dense(b), _) => a.binary(op, b),
         (V::Bit(a), V::Bit(b), Eq) => Ok(V::Bit(a == b)),
         (V::Variant(a, _), V::Variant(b, _), Eq) => {

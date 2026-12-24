@@ -13,6 +13,7 @@ impl Graph {
     pub(in super::super) fn with_outputs(catalog: &attached::Catalog) -> Self {
         Self {
             outputs: catalog.outputs.clone(),
+            option_owner: catalog.option_owner,
             ..Self::default()
         }
     }
@@ -150,7 +151,7 @@ impl Graph {
         value: Id,
         provided: bool,
     ) -> Id {
-        if layout.in_list(i) {
+        if layout.invariant_parameter(i) {
             self.list(value, provided)
         } else {
             value

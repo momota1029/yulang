@@ -88,7 +88,14 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    pub(super) fn operand_width(&mut self, x: Src, site: &Node, pos: u32) -> Check<Src> {
+    pub(super) fn operand_width(
+        &mut self,
+        x: Src,
+        site: &Node,
+        pos: u32,
+        op: Arithmetic,
+    ) -> Check<Src> {
+        let comparison = matches!(op, Arithmetic::Eq);
         // RegisterCalls.widen_left. A solved read may be narrower than
         // the shared dictionary, or wider than the selected branch.
         let promotion = match self.facts.numeric_floor(site, pos) {
@@ -99,7 +106,7 @@ impl Compiler<'_> {
         };
         if let Some(slot) = promotion {
             let dst = self.top;
-            return Ok(self.produce(dst, Instr::Widen(dst, x, slot)));
+            return Ok(self.produce(dst, Instr::Widen(dst, x, slot, comparison)));
         }
         let Some((level, slot)) = self
             .scopes
@@ -112,7 +119,7 @@ impl Compiler<'_> {
         };
         let slot = self.capture(slot, level);
         let dst = self.top;
-        Ok(self.produce(dst, Instr::Widen(dst, x, slot)))
+        Ok(self.produce(dst, Instr::Widen(dst, x, slot, comparison)))
     }
 
     // Closed definitions have no lexical environment. A use site may

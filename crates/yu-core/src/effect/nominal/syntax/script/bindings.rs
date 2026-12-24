@@ -597,7 +597,7 @@ impl Driver<'_> {
         } else {
             node.clone()
         };
-        let shape = Rc::new(attached::Shape::read_as(node, &repr)?);
+        let shape = Rc::new(attached::Shape::read_as(self, node, &repr)?);
         if self.shapes.insert(name.to_owned(), shape.clone()).is_some() {
             return Err(error(node, Cause::Duplicate(name.to_owned())));
         }

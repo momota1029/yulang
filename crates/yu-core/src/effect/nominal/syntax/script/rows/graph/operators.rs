@@ -52,43 +52,6 @@ fn incompatible_order(lower: Bound) -> bool {
 }
 
 impl Graph {
-    // §6.2. Use the premises inferred from the implementation body.
-    // Both operands share the same nominal head and parameter ports.
-    fn expand_equality(&mut self, shapes: &shape::Classes, carriers: &mut [Option<Arithmetic>]) {
-        let mut derived = std::collections::BTreeMap::new();
-        for &(source, target) in &self.pending {
-            if carriers[target] == Some(Arithmetic::Eq)
-                && let Some((head, _)) = shapes.variant(source)
-                && head
-                    .layout
-                    .as_ref()
-                    .is_some_and(|l| l.equality_needs.is_some())
-            {
-                derived.insert(target, head.clone());
-            }
-        }
-        if derived.is_empty() {
-            return;
-        }
-        self.operators
-            .retain(|(id, _, _)| !derived.contains_key(id));
-        for (target, head) in derived {
-            carriers[target] = None;
-            let layout = head.layout.as_ref().unwrap();
-            let mut columns = Product::new();
-            for index in 0..layout.arity {
-                let key = self.port();
-                columns.insert(Field::Index(index), key);
-                if layout.equality_needs.as_ref().unwrap().contains(&index) {
-                    self.request(key, key, Arithmetic::Eq);
-                }
-            }
-            let args = self.port();
-            self.product(args, columns, false);
-            self.annotate_variant(target, head, args);
-        }
-    }
-
     // Before adding the infix edges, this probe would have no nominal
     // head to select and no constraint that could fail. Checking absence
     // of variants alone misses e.g. associated outputs and early errors.
@@ -210,7 +173,8 @@ impl Graph {
             .filter(|(_, t)| carriers[*t].is_none());
         shapes.close_stream(edges, &self.spreads)?;
         if self.operators.iter().any(|d| d.2 == Arithmetic::Eq) {
-            self.expand_equality(&shapes, &mut carriers);
+            self.equality_bounds(&mut shapes, &carriers)?;
+            self.select_equality(&shapes, &mut carriers);
         }
         self.pending.retain(|&(s, t)| {
             if let Some(op) = carriers[t]
@@ -231,6 +195,9 @@ impl Graph {
     pub(super) fn resolve_operators(&mut self) -> Option<bool> {
         if self.operators.is_empty() && self.comparisons.is_empty() {
             return Some(true);
+        }
+        if !self.expand_equality() {
+            return Some(false);
         }
         // Collect lower evidence once per component. Never add the
         // precision floor of division as evidence for its own receiver.
@@ -337,17 +304,6 @@ impl Graph {
             }
             let open = live[scc.index[receiver]] && self.ports[receiver].upper != Some(lower);
             let composite = structured[scc.index[receiver]];
-            if op == Arithmetic::Eq
-                && composite
-                && !open
-                && lower == Bound::NEVER
-                && self.resolve_list_equality(receiver, |i| {
-                    let class = scc.index[i];
-                    (bounds[class], live[class], structured[class])
-                })
-            {
-                continue;
-            }
             // A scalar comparison retains the domain chosen by comparison_bound,
             // even when an application supplies its evidence late (e.g. any xs).
             let scalar_eq = op == Arithmetic::Eq

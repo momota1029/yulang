@@ -586,10 +586,17 @@ impl Driver<'_> {
         if op == Infix::Eq
             && let Some(c) = &mut self.cps
         {
-            let enclosing = c.target.take();
+            let collection = l.is_sequence()
+                || r.is_sequence()
+                || matches!(l, Data::Variant(..) | Data::Symbol(..));
+            let enclosing = std::mem::take(&mut c.comparison);
             let value = self.binary(l, op, r, site, selected);
             let c = self.cps.as_mut().unwrap();
-            let target = std::mem::replace(&mut c.target, enclosing);
+            let mut comparison = std::mem::replace(&mut c.comparison, enclosing);
+            let target = comparison.target.take();
+            if collection {
+                c.collection_use(origin, comparison);
+            }
             c.operator(origin.0, origin.1, target);
             return value;
         }
@@ -613,7 +620,7 @@ impl Driver<'_> {
         {
             return self.equal_variants(l, r, site);
         }
-        if op == Infix::Eq && (matches!(l, Data::Sequence(_)) || matches!(r, Data::Sequence(_))) {
+        if op == Infix::Eq && (l.is_sequence() || r.is_sequence()) {
             return self.equal_lists(l, r, site);
         }
         if matches!(op, Infix::Inclusive | Infix::HalfOpen) {
@@ -648,7 +655,7 @@ impl Driver<'_> {
             && let Some(body) = self.attached.equalities.get(name).cloned()
         {
             if let Some(c) = &mut self.cps {
-                c.target = Some(body.expr.clone());
+                c.comparison.target = Some(body.expr.clone());
             }
             return self.apply_equality(&body, l, r);
         }
@@ -684,11 +691,15 @@ impl Driver<'_> {
         }
         let (a, x) = self.scalar_input(l, site).scalar(site)?;
         let (b, y) = self.scalar_input(r, site).scalar(site)?;
+        if op == Infix::Eq && a.is_none() && b.is_none() && selected.is_none() {
+            return Ok(self.equal_items(x, y));
+        }
         let domain = match (a, b) {
             (Some(a), Some(b)) if a.below(b) => Some(b),
             (Some(a), Some(b)) if b.below(a) => Some(a),
             (Some(_), Some(_)) => return Err(mismatch(site)),
             _ if a.or(b) == Some(Base::Str) => Some(Base::Str),
+            _ if op == Infix::Eq && a.or(b) == Some(Base::Bool) => Some(Base::Bool),
             _ => None,
         };
         // A shared demand may select a wider dictionary than these

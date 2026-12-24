@@ -201,54 +201,6 @@ impl Graph {
         Some(true)
     }
 
-    // §6.3. Select a concrete list dictionary only when the
-    // operands independently agree on its invariant center.
-    pub(super) fn resolve_list_equality(
-        &mut self,
-        receiver: Id,
-        evidence: impl Fn(Id) -> (Bound, bool, bool),
-    ) -> bool {
-        let Some(sources) = self.product_bounds.get(&receiver) else {
-            return false;
-        };
-        let mut found = None;
-        for source in sources {
-            let Some(&center) = self.lists.get(source) else {
-                return false;
-            };
-            let (lower, live, structured) = evidence(center);
-            if structured || !self.leaf(center) || (live && self.ports[center].upper != Some(lower))
-            {
-                return false;
-            }
-            if lower == Bound::NEVER {
-                continue;
-            }
-            let Some(base) = lower.scalars.sole_atom() else {
-                return false;
-            };
-            if lower != Bound::scalar(base)
-                || (base != Base::Int && !self.list_eq.contains(&base))
-                || found.is_some_and(|old| old != lower)
-            {
-                return false;
-            }
-            found = Some(lower);
-        }
-        let Some(element) = found else {
-            return false;
-        };
-        // Other demands may share the carrier. Keep all its structural
-        // bounds and constrain only the common element representation.
-        for source in sources {
-            #[cfg(test)]
-            self.upper_uses.add(self.lists[source], element);
-            let port = &mut self.ports[self.lists[source]];
-            port.upper = Port::meet(port.upper, Some(element));
-        }
-        true
-    }
-
     pub fn list(&mut self, center: Id, provided: bool) -> Id {
         let id = self.port();
         self.bind_list(id, center, provided);

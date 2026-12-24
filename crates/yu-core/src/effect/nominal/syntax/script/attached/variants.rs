@@ -40,7 +40,7 @@ impl Driver<'_> {
                 )
             };
             let key = format!("{name}::{label}");
-            let shape = Rc::new(Shape::read(&variant)?);
+            let shape = Rc::new(Shape::read_as(self, &variant, &variant)?);
             self.attached.register_shape(&key, &shape);
             self.attached.derive(&key, &shape, node)?;
             self.shapes.insert(key.clone(), shape);
@@ -224,6 +224,20 @@ impl Driver<'_> {
         let (Data::Symbol(left, a), Data::Symbol(right, b)) = (l, r) else {
             return Err(mismatch(site));
         };
+        if let (Tag::Enum(x), Tag::Enum(y)) = (&left, &right)
+            && let Some([just, nil]) = self.lib.option_tags()
+            && x.owner == just.owner
+            && y.owner == just.owner
+        {
+            return match (a, b) {
+                (None, None) if *x == nil && *y == nil => Ok(Data::literal(Value::Bit(true))),
+                (Some(a), Some(b)) if *x == just && *y == just => {
+                    self.equal_element(Rc::unwrap_or_clone(a), Rc::unwrap_or_clone(b), site)
+                }
+                _ if x != y => Ok(Data::literal(Value::Bit(false))),
+                _ => Err(mismatch(site)),
+            };
+        }
         let key = self
             .attached
             .variants

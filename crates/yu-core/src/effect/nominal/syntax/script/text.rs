@@ -213,7 +213,8 @@ impl Prelude {
     ) -> Check<()> {
         if self.standard_cmp || imports("std::core::cmp") {
             self.cmp_contract()?;
-            d.attached.open_cmp();
+            d.attached
+                .open_cmp(self.option_tags().map(|[just, _]| just.owner));
         }
         if self.standard_num || imports("std::num") {
             self.num_contract()?;

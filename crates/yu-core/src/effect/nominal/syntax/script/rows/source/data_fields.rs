@@ -107,8 +107,13 @@ fn field(
 ) -> Option<Id> {
     let value = |index: usize| (!layout.rows[index]).then_some(args.slots[index]);
     let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) else {
-        if let Some(Some(key)) = syntax::open_list_element(ty) {
-            return Some(g.list(value(shape.slot(&key)?)?, provided));
+        if let Some((path, slot)) = shape.collections.get(ty) {
+            let field = g.port();
+            bind_collection(d, g, field, path, value(*slot)?, provided)?;
+            if provided {
+                g.supply_field(field);
+            }
+            return Some(field);
         }
         if let Ok(key) = acts::variable(ty) {
             return value(shape.slot(&key)?);
@@ -131,6 +136,38 @@ fn field(
         }
     }
     Some(fun)
+}
+
+// Use the same leaf port for every occurrence of a named argument.
+// As in annotate_value, list centers follow the annotation direction
+// and an option declares its constructor without supplying a payload.
+pub(super) fn bind_collection(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    mut port: Id,
+    path: &[syntax::Collection],
+    leaf: Id,
+    input: bool,
+) -> Option<()> {
+    for (index, layer) in path.iter().enumerate() {
+        let child = if index + 1 == path.len() {
+            leaf
+        } else {
+            g.port()
+        };
+        match layer {
+            syntax::Collection::List(t) => {
+                g.bind_list(port, child, input);
+                g.set_container(port, t);
+            }
+            syntax::Collection::Opt(t) => {
+                let (head, _) = enums::unary_annotation(d, t)?;
+                g.annotate_variant(port, head, child);
+            }
+        }
+        port = child;
+    }
+    Some(())
 }
 
 // §4.6. One binder per field, shared across all of its arrow stages.

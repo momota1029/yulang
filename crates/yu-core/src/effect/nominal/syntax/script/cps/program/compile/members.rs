@@ -62,6 +62,7 @@ impl<'a> Compiler<'a> {
                 .collect::<Check<_>>()?,
             debug_via: None,
             equality: None,
+            comparison: None,
             traversal: None,
         };
         let index = |key: &String| structure.field(key).map_err(|_| unsupported(n));
@@ -219,6 +220,7 @@ impl<'a> Compiler<'a> {
                 _ => None,
             })
             .chain(facts.equal_tags.values())
+            .chain(facts.equal_elements.values())
             .collect::<FxHashSet<_>>();
         bodies.extend(operators.iter().copied());
         bodies.sort_by_key(|n| n.text_range().start());
@@ -378,7 +380,8 @@ impl<'a> Compiler<'a> {
             }
             Some(Selection::RunReference) => self.reference_run()?,
             Some(Selection::Arithmetic(op)) => {
-                x = self.operand_width(x, site, site.text_range().start().into())?;
+                let operation = expr::arithmetic(op.infix()).ok_or_else(|| unsupported(site))?;
+                x = self.operand_width(x, site, site.text_range().start().into(), operation)?;
                 if let Some(id) = self.operator(site, site.text_range().start().into())? {
                     id
                 } else if let Some(&entry) = self.members.arithmetic.get(op) {
@@ -386,8 +389,6 @@ impl<'a> Compiler<'a> {
                 } else {
                     let params = [Param::transparent(), Param::transparent()];
                     let entry = self.reserve(&params);
-                    let operation =
-                        expr::arithmetic(op.infix()).ok_or_else(|| unsupported(site))?;
                     self.function_code(entry, &params, None, None, d, |c| {
                         let dst = c.top;
                         Ok(c.produce(

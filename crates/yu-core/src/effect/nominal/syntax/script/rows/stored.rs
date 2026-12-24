@@ -219,6 +219,21 @@ impl Store {
             }
             let root = s.open(&mut g, true, None);
             g.projections.push(root);
+            if s.stored.is_none()
+                && g.operators[ops..].iter().any(|d| d.2 == Arithmetic::Eq)
+                && !g.is_arrow(root)
+                && !g.product_has_callable_field(root)
+            {
+                // A comparison can mention a shared list or option with
+                // an unknown argument even when its own result is bool.
+                // Give later uses the whole module to supply this evidence.
+                weak_ops.extend(
+                    g.operators[ops..]
+                        .iter()
+                        .copied()
+                        .filter(|d| d.2 == Arithmetic::Eq),
+                );
+            }
             if let Some(owner) = s.stored {
                 weak_ops.extend_from_slice(&g.operators[ops..]);
                 let mut unary = g.elements[elements..]

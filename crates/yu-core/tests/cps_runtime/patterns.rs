@@ -64,6 +64,26 @@ fn each_list_choice_has_the_same_fields() {
 }
 
 #[test]
+fn projected_constructor_payloads_and_list_tails_keep_their_comparisons() {
+    check(
+        r#"my xs = ["","1","2"].map: \s -> s.to_int
+case xs:
+    [nil,just n,..tail] -> say: (n == 1,tail.eq [just 2])
+    _ -> say false
+my inspect xs = case xs:
+    [] -> 0
+    [nil,..] -> 1
+    [just [],..] -> 2
+    [just [x,..rest],..] -> if rest == [2]: x else: -1
+say: (inspect [],inspect [nil],inspect [just []],inspect [just [7,2]])
+case [just true, nil]:
+    [(just first) as original,..,nil] -> say: (first, original == just true)
+    _ -> say 0"#,
+        "(true, true)\n(0, 1, 2, 7)\n(true, true)\n",
+    );
+}
+
+#[test]
 fn a_committed_prefix_is_followed_by_one_whole_input_check() {
     check(
         r##"use std::text::parse::*

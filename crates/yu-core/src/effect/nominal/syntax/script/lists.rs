@@ -116,6 +116,7 @@ pub(super) fn is_length_read(step: &Step) -> bool {
 
 pub(super) const VIEW: &str = super::super::declarations::Scope::VIEW;
 mod columns;
+mod equality;
 mod items;
 mod packed;
 pub(super) use items::Items;
@@ -258,7 +259,7 @@ impl Driver<'_> {
 
     pub(super) fn emit_list(&mut self, op: ListOp, ty: Expr) -> usize {
         let to = self.transfer_cell(ty);
-        let tag = if self.attached.list_keys || !self.attached.list_eq.is_empty() {
+        let tag = if self.attached.list_keys {
             let tag = |id| self.fixed_list(id).or_else(|| self.list_tag(id));
             let merge = |x, y| match (x, y) {
                 (Some(a), Some(b)) if a != b => None,
@@ -406,7 +407,7 @@ impl Driver<'_> {
     pub(super) fn pack(&mut self, items: Vec<Data>, site: &Node) -> Check<usize> {
         // Retain the representation of a homogeneous literal for the
         // same dictionary dispatch as a list with a pinned center.
-        let tag = if !self.attached.list_keys && self.attached.list_eq.is_empty() {
+        let tag = if !self.attached.list_keys {
             None
         } else {
             items
@@ -608,36 +609,6 @@ impl Driver<'_> {
             self.element(ListOp::Walk(xs, key), Expr::Read(xs + 1)),
             None,
         )
-    }
-
-    pub(super) fn equal_lists(&mut self, l: Data, r: Data, site: &Node) -> Check<Data> {
-        let (Data::Sequence(a), Data::Sequence(b)) = (self.list_input(l), self.list_input(r))
-        else {
-            return Err(mismatch(site));
-        };
-        let target = self
-            .fixed_list(a)
-            .or_else(|| self.fixed_list(b))
-            .or_else(|| self.list_tag(a))
-            .or_else(|| self.list_tag(b))
-            .unwrap_or(Base::Int);
-        let a = self.pin_list(a, target, site)?;
-        let b = self.pin_list(b, target, site)?;
-        if target != Base::Int {
-            let body = self
-                .attached
-                .list_eq
-                .iter()
-                .find(|(tag, _)| *tag == target)
-                .map(|(_, body)| body.clone())
-                .ok_or_else(|| mismatch(site))?;
-            if let Some(c) = &mut self.cps {
-                c.target = Some(body.expr.clone());
-            }
-            return self.apply_equality(&body, Data::Sequence(a), Data::Sequence(b));
-        }
-        let value = self.element(ListOp::EqualInts(a, b), Expr::Literal(Value::Bit(false)));
-        Ok(Data::Scalar(Base::Bool, value))
     }
 
     pub(super) fn list_length(&mut self, xs: usize) -> Expr {

@@ -21,7 +21,12 @@ impl Driver<'_> {
                     continue;
                 }
                 let id = g.port();
-                annotate_value(self, &mut g, id, ty, true).ok_or_else(|| unsupported(ty))?;
+                if let Some((path, slot)) = shape.collections.get(ty) {
+                    data_fields::bind_collection(self, &mut g, id, path, variables[*slot], true)
+                        .ok_or_else(|| unsupported(ty))?;
+                } else {
+                    annotate_value(self, &mut g, id, ty, true).ok_or_else(|| unsupported(ty))?;
+                }
                 id
             } else {
                 variables[shape.parameter_index(name)?]
@@ -49,13 +54,7 @@ impl Driver<'_> {
                 {
                     continue;
                 }
-                let mut probe = Graph::default();
-                probe.list_eq = self
-                    .attached
-                    .list_eq
-                    .iter()
-                    .map(|(base, _)| *base)
-                    .collect();
+                let mut probe = Graph::with_outputs(&self.attached);
                 let id = probe.port();
                 if annotate_value(self, &mut probe, id, ty, true).is_none() {
                     continue;
@@ -81,20 +80,6 @@ impl Driver<'_> {
             }
             err
         })
-    }
-
-    pub(in super::super::super) fn list_equality_body(
-        &mut self,
-        element: Base,
-        body: &attached::EqualityBody,
-    ) -> Check<()> {
-        let mut g = Graph::with_casts(self);
-        let id = g.port();
-        g.pin_list(id, Bound::scalar(element), true);
-        if !self.eq_body(body, g, id, vec![])?.is_empty() {
-            return Err(mismatch(&body.expr));
-        }
-        Ok(())
     }
 
     fn eq_body(

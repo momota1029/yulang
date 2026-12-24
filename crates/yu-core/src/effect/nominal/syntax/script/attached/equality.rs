@@ -28,20 +28,6 @@ impl Catalog {
         Ok(())
     }
 
-    pub(super) fn install_list_equality(
-        &mut self,
-        element: Base,
-        clauses: Vec<Node>,
-        block: &Node,
-    ) -> Check<()> {
-        let body = self.read_equality(&HashMap::new(), clauses, block)?;
-        if element == Base::Int || self.list_eq.iter().any(|(b, _)| *b == element) {
-            return Err(error(block, Cause::Ambiguous("Eq".into())));
-        }
-        self.list_eq.push((element, body));
-        Ok(())
-    }
-
     fn read_equality(
         &self,
         vars: &HashMap<String, usize>,
@@ -174,9 +160,6 @@ impl Driver<'_> {
             }
             Arc::make_mut(self.attached.layouts.get_mut(owner).unwrap()).equality_needs =
                 Some(Vec::new());
-        }
-        for (element, body) in self.attached.list_eq.clone() {
-            self.list_equality_body(element, &body)?;
         }
         for (_, owner) in owners {
             let body = self.attached.equalities[&owner].clone();

@@ -314,7 +314,7 @@ impl<'a> Body<'a> {
                         .ok()?;
                     (dst, Word::Width(bound, tag))
                 }
-                Instr::Widen(dst, x, source) => {
+                Instr::Widen(dst, x, source, _) => {
                     let tag = match read(source)? {
                         Word::Minimum(Base::Int) => None,
                         Word::Minimum(b) => Some(b),

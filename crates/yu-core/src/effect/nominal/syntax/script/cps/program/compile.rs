@@ -21,6 +21,7 @@ use control::Control;
 mod conversion;
 mod dictionaries;
 mod effects;
+mod equality;
 mod errors;
 mod exits;
 mod expr;
@@ -82,6 +83,7 @@ pub(super) fn script(
     c.module(root, source)?;
     c.emit(Instr::End);
     c.library_bodies()?;
+    c.collection_equality()?;
     c.members.validate(root, facts)?;
     if c.sites.len() != facts.hosts.len() {
         // A synthetic or otherwise unaccounted application could

@@ -70,13 +70,22 @@ impl Catalog {
         // A parameter under list is invariant. Keep the marker in the
         // nominal layout so an alias does not erase the list center.
         let mut list_slots = Vec::new();
-        if columns.is_none() && !fields.vars.is_empty() {
+        let mut collection_invariance = Vec::new();
+        if !fields.collections.is_empty() {
+            collection_invariance.resize(fields.vars.len(), false);
             for (name, _) in &fields.ordered {
-                if let Some(Some(key)) = product::open_list_element(&fields.types[name])
-                    && let Some(i) = fields.slot(&key)
+                let Some((path, i)) = fields.collections.get(&fields.types[name]) else {
+                    continue;
+                };
+                collection_invariance[*i] |= path
+                    .iter()
+                    .any(|t| matches!(t, product::Collection::List(_)));
+                // Command dispatch projects a direct list field only.
+                if let [product::Collection::List(ty)] = path.as_slice()
+                    && identifier(ty).as_deref() == Ok("list")
                 {
                     list_slots.resize_with(fields.vars.len(), Vec::new);
-                    list_slots[i].push(name.clone());
+                    list_slots[*i].push(name.clone());
                 }
             }
             if !list_slots.is_empty() {
@@ -108,7 +117,7 @@ impl Catalog {
                 && (fields.vars.is_empty()
                     || arrows
                     || rows.contains(&true)
-                    || !list_slots.is_empty()))
+                    || !collection_invariance.is_empty()))
         {
             self.projected_fields
                 .extend(fields.ordered.iter().map(|(name, _)| name.clone()));
@@ -121,6 +130,7 @@ impl Catalog {
                 rows,
                 arrows,
                 list_slots,
+                collection_invariance,
                 equality: None,
                 debug: None,
                 positional: fields.positional,
@@ -226,12 +236,15 @@ impl Catalog {
             ty = one(&group, K::TypeExpression)?;
         }
         let owner = identifier(&ty)?;
-        if self.standard_eq(&role) && owner == "list" && args.next().is_none() {
-            let element = primitive(
-                &self.aliases,
-                &one(&one(&ty, K::TypeApplyArgument)?, K::TypeExpression)?,
-            )?;
-            return self.install_list_equality(element, clauses, &block);
+        if self.standard_eq(&role)
+            && (owner == "list"
+                || owner == "opt" && self.option_owner.is_some() && !shapes.contains_key(&owner))
+            && args.next().is_none()
+        {
+            // §6.2. The standard conditional instance already owns this
+            // head. A written specialization cannot silently replace it.
+            one(&one(&ty, K::TypeApplyArgument)?, K::TypeExpression)?;
+            return Err(error(&block, Cause::Ambiguous("Eq".into())));
         }
         let fields = shapes
             .get(&owner)

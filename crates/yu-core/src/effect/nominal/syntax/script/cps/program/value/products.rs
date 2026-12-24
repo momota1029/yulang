@@ -228,6 +228,49 @@ impl V {
         Ok(())
     }
 
+    // Packed numbers, ranges and text cannot dispatch to a member,
+    // even in a program that compares nominal elements elsewhere.
+    pub(in super::super) fn may_call_element(&self) -> bool {
+        matches!(self, Self::List(_, seq) if matches!(&**seq,
+            Sequence::One(_, Elements::Plain | Elements::Mixed)
+            | Sequence::Flat(_, Elements::Plain | Elements::Mixed)))
+    }
+
+    fn equal_positions(&self, other: &Self, same: impl Fn(&V, &V) -> Run<bool>) -> Run<bool> {
+        let n = self.len()?;
+        if n != other.len()? {
+            return Ok(false);
+        }
+        for i in 0..n {
+            if !same(&self.at(i)?, &other.at(i)?)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    // Only standard list/opt paths can carry a numeric comparison
+    // floor. Apply it to the pair, never to the whole list in advance.
+    pub(super) fn equal_reals(&self, other: &Self) -> Run<bool> {
+        match (self, other) {
+            (Self::Variant(a, _), Self::Variant(b, _)) => {
+                if !Arc::ptr_eq(&a.0, &b.0) {
+                    return Ok(false);
+                }
+                match (&a.1, &b.1) {
+                    (Some(x), Some(y)) => x.equal_reals(y),
+                    (None, None) => Ok(true),
+                    _ => Err(Invalid),
+                }
+            }
+            (x, y) if x.is_list() && y.is_list() => x.equal_positions(y, Self::equal_reals),
+            (x, y) => {
+                let first = x.clone().widen(Some(&Shape::Number(Base::Float)))?;
+                binary(Arithmetic::Eq, first, y.clone())?.bit()
+            }
+        }
+    }
+
     pub(super) fn equal(&self, other: &Self) -> Run<bool> {
         let same = |x: &V, y: &V| binary(Arithmetic::Eq, x.clone(), y.clone())?.bit();
         match (self, other) {
@@ -254,17 +297,7 @@ impl V {
                     }
                 }
             }
-            _ => {
-                let n = self.len()?;
-                if n != other.len()? {
-                    return Ok(false);
-                }
-                for i in 0..n {
-                    if !same(&self.at(i)?, &other.at(i)?)? {
-                        return Ok(false);
-                    }
-                }
-            }
+            _ => return self.equal_positions(other, same),
         }
         Ok(true)
     }

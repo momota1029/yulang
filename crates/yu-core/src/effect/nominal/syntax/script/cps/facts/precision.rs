@@ -7,11 +7,30 @@ use crate::recursive::branch::{Expr, Union};
 type Site = (Node, u32);
 
 #[derive(Default)]
+pub(in super::super::super) struct Comparison {
+    pub(in super::super::super) target: Option<Node>,
+    elements: Option<[Input; 2]>,
+}
+
+impl Comparison {
+    pub(in super::super::super) fn columns(&mut self, left: usize, right: usize) {
+        self.elements = Some([Input::Read(left), Input::Read(right)]);
+    }
+
+    pub(in super::super::super) fn payloads(&mut self, left: &Data, right: &Data) {
+        if let (Some(a), Some(b)) = (Input::from_data(left), Input::from_data(right)) {
+            self.elements = Some([a, b]);
+        }
+    }
+}
+
+#[derive(Default)]
 pub(super) struct Uses {
     // Exact calls need no such conversion in isolation. Revisit them
     // only if another instantiation uses the same source operation.
     checked: Vec<(Site, Option<usize>, Limits)>,
     pending: Vec<(Site, Option<usize>, [Input; 2])>,
+    collections: Vec<(Site, Option<usize>, Option<[Input; 2]>)>,
 }
 
 enum Input {
@@ -80,6 +99,16 @@ impl Limits {
 }
 
 impl Capture {
+    pub(in super::super::super) fn collection_use(
+        &mut self,
+        site: (&Node, u32),
+        comparison: Comparison,
+    ) {
+        self.uses
+            .collections
+            .push(((site.0.clone(), site.1), self.active, comparison.elements));
+    }
+
     pub(in super::super::super) fn numeric_use(
         &mut self,
         site: (&Node, u32),
@@ -108,6 +137,25 @@ impl Uses {
         // Retain one interval per affected operation. Pure scalar code
         // with no deferred operands does not need the additional table.
         let sites = &mut facts.floors;
+        // A single element may be narrower than the common center,
+        // even when the solved column itself has a single tag. Only
+        // Float changes equality of exact numbers. A different call
+        // comparing integers (or a nominal member) must stay exact.
+        for (site, visit, inputs) in self.collections {
+            let real = inputs.is_some_and(|pair| {
+                pair.iter()
+                    .any(|input| input.resolve(mask).is_some_and(|(_, t)| t == Base::Float))
+            });
+            let required = if real { Base::Float } else { Base::Int };
+            if real {
+                sites.entry(site.clone()).or_insert(Limits {
+                    floor: Base::Int,
+                    ceiling: Base::Float,
+                });
+            }
+            self.checked
+                .push((site, visit, Limits::new(Base::Int, required)));
+        }
         for (site, visit, [left, right]) in self.pending {
             if let (Some((a, x)), Some((b, y))) = (left.resolve(mask), right.resolve(mask)) {
                 let range = Limits::new(larger(a, b), larger(x, y));

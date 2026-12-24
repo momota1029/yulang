@@ -1156,7 +1156,6 @@ pub(super) fn solve_body(
     mut dots: Vec<Dot>,
     schedule: &mut Schedule,
 ) -> Option<bool> {
-    g.list_eq = d.attached.list_eq.iter().map(|(base, _)| *base).collect();
     let mut positions = Vec::new();
     while !dots.is_empty()
         || !g.pending_infix.is_empty()

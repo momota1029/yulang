@@ -52,6 +52,7 @@ pub(super) struct Program {
     layouts: Vec<Arc<Structure>>,
     products: Vec<Product>,
     tags: Vec<Arc<Tag>>,
+    list_comparison: Option<u32>,
     cases: Vec<TagCase>,
     family_count: usize,
     updates: Vec<Vec<PathItem>>,
@@ -439,6 +440,7 @@ struct Structure {
     grants: Vec<Option<usize>>,
     debug_via: Option<usize>,
     equality: Option<Vec<usize>>,
+    comparison: Option<u32>,
     traversal: Option<Vec<usize>>,
 }
 
@@ -515,7 +517,7 @@ enum Instr {
     Format(u32, Src, Option<u32>),
     Cast(u32, Src, u32),
     Width(u32, u32),
-    Widen(u32, Src, Src),
+    Widen(u32, Src, Src, bool),
     Build(u32, u32),
     Tag(u32, u32, Option<Src>),
     Unpack(u32, Src, u32),

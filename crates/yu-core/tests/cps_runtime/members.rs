@@ -402,16 +402,86 @@ say: box {n:note {v:3}} == box {n:note {v:3}}"##,
 }
 
 #[test]
-fn explicit_list_equality_also_applies_inside_a_derived_body() {
+fn explicit_element_equality_also_applies_inside_a_derived_body() {
+    // §6.2 now supplies Eq (list str). Make the nested instance
+    // distinguishable from both structural and first-element equality.
     check(
-        r##"struct point {value:list str} derives Eq
-impl Eq (list str):
-    our x.eq y = x[0] == y[0]
-say: point {value:["a"]} == point {value:["b"]}
-say: point {value:["a"]} == point {value:["a","b"]}
-say: (["a"]+["b"]) == (["a"]+["c"])
+        r##"struct item {key:str, other:int}
+struct point {value:list item} derives Eq
+impl Eq item:
+    our x.eq y = x.key == y.key
+my a = item {key:"a",other:1}
+my b = item {key:"b",other:2}
+my c = item {key:"a",other:3}
+say: point {value:[a]} == point {value:[b]}
+say: point {value:[a]} == point {value:[c]}
+say: ([a]+[b]) == ([c]+[b])
+say: [a,b] == [c,c]
+say: [a] == [c,b]
+say: just a == just c
+say: [just a,nil] == [just c,nil]
+say: [just a,nil] == [nil,just c]
 say: [1]==[2]"##,
-        "false\ntrue\ntrue\nfalse\n",
+        "false\ntrue\ntrue\nfalse\nfalse\ntrue\ntrue\nfalse\nfalse\n",
+    );
+}
+
+#[test]
+fn a_nested_dictionary_survives_an_open_member_and_multiple_instantiations() {
+    check(
+        r#"struct leaf {key:int, other:int}
+impl Eq leaf:
+    our x.eq y = x.key == y.key
+struct cell 'a {v:list (opt 'a)} derives Eq
+our same(x:cell 'a,y:cell 'a)=x == y
+my a = leaf {key:1,other:2}
+my b = leaf {key:1,other:3}
+my c = leaf {key:2,other:3}
+my x = cell {v:[just a, nil]}
+my y = cell {v:[just b, nil]}
+my z = cell {v:[just c, nil]}
+say: same x y
+say: same x z
+say: same (cell {v:[just 1]}) (cell {v:[nil]})
+say: [[a,b]] == [[c,b]]
+say: [just [a,b],nil] == [just [b,a],nil]"#,
+        "true\nfalse\nfalse\nfalse\ntrue\n",
+    );
+}
+
+#[test]
+fn a_collection_uses_one_numeric_width_per_call_and_preserves_exact_integers() {
+    check(
+        r#"our same x y = x == y
+say: same [9007199254740993] [9007199254740992]
+say: same [9007199254740993,1.0] [9007199254740992,1.0]
+say: same [just 9007199254740993] [just 9007199254740992]
+say: same [just 9007199254740993,just 1.0] [just 9007199254740992,just 1.0]
+say: same [true] [false]
+my f = [9007199254740993, 1.0].eq
+say: f [9007199254740992, 1.0]
+say: just [9007199254740993,1.0] == just [9007199254740992,1.0]
+say: [9007199254740993,1/3].eq [9007199254740992,1/3]
+my a = [nil,just 9007199254740993,just 1.0]
+my b = [nil,just 9007199254740992,just 1.0]
+say: (a == b, a[1] == b[1])"#,
+        "false\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\n(true, true)\n",
+    );
+}
+
+#[test]
+fn a_shared_list_cannot_skip_a_non_reflexive_comparison() {
+    check(
+        r#"struct note {v:int}
+impl Eq note:
+    our x.eq y = false
+my a = note {v:3}
+my xs = [a,a]
+say: xs == xs
+say: [just a,nil].eq [just a,nil]
+say: just a == just a
+say: [] == xs"#,
+        "false\nfalse\nfalse\nfalse\n",
     );
 }
 

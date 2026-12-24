@@ -664,7 +664,7 @@ impl Names {
                 {
                     let mut params = Vec::new();
                     for (slot, arg) in items.values().enumerate() {
-                        if layout.in_list(slot)
+                        if layout.invariant_parameter(slot)
                             && let Ty::List(_, item, _, _) = arg
                         {
                             params.push(self.ty(item));

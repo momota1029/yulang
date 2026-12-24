@@ -261,7 +261,12 @@ pub(crate) enum Op {
         values: usize,
     },
     Length(usize),
-    EqualInts(usize, usize),
+    Equal {
+        left: usize,
+        right: usize,
+        columns: bool,
+        domain: Option<Base>,
+    },
     Show(usize, bool),
     ShowRows(Rc<[usize]>, RowShape, Rendering),
     Replace {
@@ -313,12 +318,26 @@ impl Instruction {
             Op::Read(xs, key) | Op::Walk(xs, key) => {
                 !list(self.to) && feeds(*xs, true) && input(*key, int)
             }
-            Op::EqualInts(a, b) => {
+            Op::Equal {
+                left: a,
+                right: b,
+                columns,
+                domain,
+            } => {
+                let (Some(x), Some(y)) = (mask(*a), mask(*b)) else {
+                    return false;
+                };
+                // Choose once, after the list centers have settled. A
+                // vacant payload column has no elements to convert.
+                let both = x.join(y);
+                *domain = [Base::Int, Base::Rat, Base::Float, Base::Bool, Base::Str]
+                    .into_iter()
+                    .find(|&base| both.is_subtype_of(Union::atom(base)));
                 !list(self.to)
+                    && list(*a) == *columns
+                    && list(*b) == *columns
                     && Union::atom(Base::Bool).subset(out)
-                    && [*a, *b]
-                        .into_iter()
-                        .all(|i| list(i) && mask(i).is_some_and(|m| m.subset(int)))
+                    && domain.is_some()
             }
             Op::Length(xs) => !list(self.to) && sequence(*xs) && int.subset(out),
             Op::Midpoint { lo, hi } => {
@@ -591,7 +610,19 @@ impl Instruction {
                     None => List::leaf(items.to_vec()),
                 })
             }
-            Op::EqualInts(a, b) => Slot::scalar(Value::Bit(list(*a)?.equal_ints(list(*b)?))),
+            Op::Equal {
+                left: a,
+                right: b,
+                columns,
+                domain,
+            } => {
+                let domain = (*domain)?;
+                Slot::scalar(Value::Bit(if *columns {
+                    list(*a)?.equal(list(*b)?, domain)?
+                } else {
+                    equality::items(values(*a)?, values(*b)?, domain)?
+                }))
+            }
             Op::Length(xs) => Slot::scalar(Value::Num(BigInt::from(list(*xs)?.len()))),
             Op::Lengths(ids) => Slot::List(List::leaf(
                 ids.iter()

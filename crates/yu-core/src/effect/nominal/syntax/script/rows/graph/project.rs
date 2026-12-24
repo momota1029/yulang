@@ -1130,7 +1130,15 @@ impl Boundary {
             Ty::Enum(head.clone(), Box::new(payload))
         } else if let Some(&center) = g.lists.get(&i) {
             let upper = g.ports[center].upper;
-            let mut item = self.read(g, center, true);
+            // An input annotated list (opt 'a) has an input at the
+            // payload too. Exporting it as a fresh covariant output
+            // would leave 'a disconnected when the caller supplies x.
+            let input_option = !pos
+                && g.enum_sites.get(&center) == Some(&false)
+                && g.variants
+                    .get(&center)
+                    .is_some_and(|(head, _)| g.option_head(head));
+            let mut item = self.read(g, center, !input_option);
             if let Ty::Output(vars, lower) = &mut item {
                 if upper == Some(*lower) {
                     vars.clear();

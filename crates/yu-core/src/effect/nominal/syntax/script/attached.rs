@@ -72,7 +72,7 @@ pub(super) struct Catalog {
     pub variants: HashMap<Tag, String>,
     pub sums: HashMap<String, Arc<Layout>>,
     pub list_keys: bool,
-    pub list_eq: Vec<(Base, Rc<EqualityBody>)>,
+    pub option_owner: Option<usize>,
     traversals: HashMap<String, Option<fold::Plan>>,
 }
 
@@ -154,6 +154,9 @@ pub(super) struct Layout {
     pub rows: Vec<bool>,
     pub arrows: bool,
     list_slots: Vec<Vec<String>>,
+    // Parameters under a standard container may be shared by several
+    // fields. A path crossing any list carries an invariant center.
+    collection_invariance: Vec<bool>,
     equality: Option<derive::Equality>,
     pub debug: Option<DebugPlan>,
     pub positional: bool,
@@ -178,7 +181,11 @@ impl Layout {
     }
 
     pub fn nested(&self) -> bool {
-        self.arrows || self.rows.contains(&true) || self.has_list_slots()
+        self.arrows || self.rows.contains(&true) || !self.collection_invariance.is_empty()
+    }
+
+    pub fn invariant_parameter(&self, slot: usize) -> bool {
+        self.collection_invariance.get(slot) == Some(&true)
     }
     pub fn in_list(&self, slot: usize) -> bool {
         self.list_slots.get(slot).is_some_and(|xs| !xs.is_empty())
@@ -826,6 +833,7 @@ pub(super) struct Shape {
     tuple_struct: bool,
     pub ordered: Vec<(String, Option<Node>)>,
     pub types: HashMap<String, Node>,
+    pub collections: HashMap<Node, (Vec<product::Collection>, usize)>,
 }
 
 impl Shape {
@@ -869,11 +877,7 @@ impl Shape {
             .ok_or_else(|| error(ty, Cause::Unknown(param)))
     }
 
-    pub fn read(node: &Node) -> Check<Self> {
-        Self::read_as(node, node)
-    }
-
-    pub fn read_as(declaration: &Node, node: &Node) -> Check<Self> {
+    pub fn read_as(d: &Driver<'_>, declaration: &Node, node: &Node) -> Check<Self> {
         let vars = declaration
             .children()
             .find(|n| n.kind() == K::DeclarationTypeParameterList)
@@ -882,6 +886,7 @@ impl Shape {
             .unwrap_or_default();
         let mut ordered = Vec::new();
         let mut types = HashMap::new();
+        let mut collections = HashMap::new();
         let positional = tokens(node).any(|t| t.kind() == K::LParen)
             || node.kind() == K::EnumVariant
                 && node
@@ -904,6 +909,12 @@ impl Shape {
             if types.insert(name.clone(), ty.clone()).is_some() {
                 return Err(error(&field, Cause::Duplicate(name)));
             }
+            if !vars.is_empty()
+                && let Some((path, Some(key))) = d.open_collection(&ty)
+                && let Some(&slot) = vars.get(&key)
+            {
+                collections.insert(ty.clone(), (path, slot));
+            }
             let check = if ty.first_child().is_none()
                 && let Ok(id) = acts::variable(&ty)
             {
@@ -922,6 +933,7 @@ impl Shape {
             tuple_struct: positional && node.kind() == K::StructDeclaration,
             ordered,
             types,
+            collections,
             vars,
         })
     }
