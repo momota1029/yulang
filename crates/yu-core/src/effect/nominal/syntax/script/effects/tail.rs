@@ -151,6 +151,7 @@ impl Driver<'_> {
                             Data::Function(_)
                             | Data::Lambda(..)
                             | Data::Partial(_)
+                            | Data::Resume(_)
                             | Data::Restricted(..),
                             value,
                         ) => value.is_none_or(|v| !products::same_capture(x, v)),
@@ -390,6 +391,10 @@ impl Driver<'_> {
                 // registers below this window. The back edge compares the
                 // same immutable environment, so nothing is copied.
                 Data::Function(_) | Data::Lambda(..) | Data::Partial(_) => (),
+                // A resumption names its delimiter, which encloses this
+                // window. Calling it here emits the same code as calling
+                // a captured lambda that calls it.
+                Data::Resume(_) => (),
                 Data::Restricted(..) if products::same_capture(value, value) => (),
                 Data::Handler(spec, Some(_)) if spec.parameters.unary() && spec.queue.is_none() => {
                 }

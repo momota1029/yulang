@@ -320,3 +320,93 @@ go(4, st::a)";
         .unwrap();
     assert_eq!(error.cause, Cause::InconsistentTypes);
 }
+
+#[test]
+fn a_local_recursion_resumes_the_continuation_of_its_arm() {
+    let amb = "act amb:\n    our pick: int -> int\n";
+    let count = |arm: &str, value: &str, action: &str| {
+        format!(
+            "{amb}my count(c: [amb] _) = catch c:\n    amb::pick n, k ->\n{arm}\n    v -> {value}\ncount({action})"
+        )
+    };
+    let two = "amb::pick 3 * 10 + amb::pick 2";
+    for (arm, value, action, expected) in [
+        // A tail jump, a fresh window, and a jump that resumes last.
+        (
+            "        my go(i, acc) = if i == n: acc else: go(i+1, acc + count(k i))\n        go(0, 0)",
+            "1",
+            two,
+            "6",
+        ),
+        (
+            "        my go i = if i == n: 0 else: count(k i) + go(i+1)\n        go 0",
+            "v",
+            two,
+            "63",
+        ),
+        (
+            "        my go i = if i == n: count(k i) else: go(i+1)\n        go 0",
+            "v",
+            two,
+            "32",
+        ),
+        // The other handler does not resume, so the rest stays bare.
+        (
+            "        my go(i, acc) = if i == n: acc else: go(i+1, acc + k i)\n        go(0, 0)",
+            "v",
+            "amb::pick 3",
+            "3",
+        ),
+        (
+            "        my go(i, acc) = if i == n: acc else: go(i+1, acc + count(k i))\n        go(0, [])",
+            "[v]",
+            two,
+            "[0, 1, 10, 11, 20, 21]",
+        ),
+    ] {
+        let src = count(arm, value, action);
+        assert_eq!(number(&src), expected, "{src}");
+    }
+    // The recursion outlives its arm and still names the same resumption.
+    let escaped = format!(
+        r"{amb}my run(c: [amb] _) = catch c:
+    amb::pick n, k ->
+        my go i = if i == n: 0 else: k i + go(i+1)
+        go
+    v -> \i -> v
+(run(amb::pick 3)) 0"
+    );
+    assert_eq!(number(&escaped), "3");
+}
+
+#[test]
+fn a_resumption_meets_the_handlers_around_each_activation() {
+    // From i = 1 on, k runs under the inner handler. It takes a request
+    // only when the annotation of run lets it see out.
+    for (row, expected) in [("[amb]", "13"), ("[amb, out]", "1001")] {
+        for arm in [
+            // The unrolled sum has no recursion to compare with.
+            "k 0 + (catch k 1:\n            out::tick t, q -> 1000\n            v -> v)",
+            "\n        my go i = if i == n: 0 else:\n            my r = k i\n            my s = catch go(i+1):\n                out::tick t, q -> 1000\n                v -> v\n            r + s\n        go 0",
+        ] {
+            let src = format!(
+                r"act amb:
+    our pick: int -> int
+act out:
+    our tick: int -> int
+my prog u =
+    my a = amb::pick 2
+    my t = out::tick a
+    a * 10 + t
+my run(c: {row} _) = catch c:
+    amb::pick n, k -> {arm}
+    v -> v
+my top(c: [out] _) = catch c:
+    out::tick t, q -> top(q (t+1))
+    v -> v
+top(run(prog ()))"
+            );
+            assert_eq!(number(&src), expected, "{src}");
+        }
+    }
+}
