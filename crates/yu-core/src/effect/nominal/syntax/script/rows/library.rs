@@ -25,7 +25,20 @@ struct Export {
     sites: Box<[Site]>,
 }
 
-// Positions in the immutable body are stable across syntax trees. A cell
+// A parameter pattern can own a list layout just like a local binding.
+// Use the same traversal both to save indices and to rebind a fresh tree.
+fn library_sites(f: &Definition) -> impl Iterator<Item = Node> + '_ {
+    f.params
+        .iter()
+        .filter_map(|p| match p {
+            Param::Unit => None,
+            Param::Pattern { node, .. } => Some(node.descendants()),
+        })
+        .flatten()
+        .chain(f.body.descendants())
+}
+
+// Positions in the immutable declaration are stable across syntax trees. A cell
 // can have both a scalar representation and a list layout. Never retain a
 // syntax node, a capture, or a driver-local layout in the shared prelude.
 struct Site {
@@ -49,7 +62,7 @@ impl Driver<'_> {
             for (f, export) in group.iter().zip(exports) {
                 f.recursive.set(export.recursive);
                 let _ = f.inferred.set(export.scheme.clone());
-                let mut nodes = f.body.descendants().enumerate();
+                let mut nodes = library_sites(f).enumerate();
                 for site in &export.sites {
                     let (_, node) = nodes.find(|(i, _)| *i == site.index).expect("library site");
                     if site.display {
@@ -82,7 +95,7 @@ impl Driver<'_> {
                     return None;
                 }
                 let mut sites = Vec::new();
-                for (index, node) in f.body.descendants().enumerate() {
+                for (index, node) in library_sites(f).enumerate() {
                     let display = self.decisions.display_plans.contains(&node);
                     let float = self.decisions.float_cells.get(&node).copied();
                     let columns = self
@@ -229,9 +242,11 @@ fn cached_library_cells_use_the_current_file_and_config_trees() {
     d.load_library("std::text::config").unwrap();
     d.effects.catalog.link_errors().unwrap();
     d.infer_host_wrappers(true).unwrap();
-    for (path, name) in [
-        ("std::io::file", "$pending"),
-        ("std::text::config", "$names"),
+    // The parameter binding has a list layout but no scalar cell.
+    for (path, name, float) in [
+        ("std::io::file", "pending:list str", None),
+        ("std::io::file", "$pending", Some(false)),
+        ("std::text::config", "$names", Some(false)),
     ] {
         let (node, plan) = d
             .decisions
@@ -243,7 +258,7 @@ fn cached_library_cells_use_the_current_file_and_config_trees() {
             node.ancestors().last().as_ref(),
             Some(&d.bundled.loaded[path])
         );
-        assert_eq!(d.decisions.float_cells.get(node), Some(&false));
+        assert_eq!(d.decisions.float_cells.get(node).copied(), float, "{name}");
         assert!(matches!(plan.closed_item(), Some(lists::RowShape::Leaf)));
     }
 }

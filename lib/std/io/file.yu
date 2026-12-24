@@ -40,9 +40,13 @@ pub read_chunk(path: std::text::path::path, start: int, size: int) =
         result::ok pair -> pair
         result::err failure -> failure.throw
 
+// Keep the standard file interface closed across editor images. A
+// nested named reader would require a new local inference group on
+// every import of std::io::file or std::text::config.
+my next_line_chunk path start = std::io::file::read_chunk path start 65536
+
 pub fold_lines(path: std::text::path::path, z, f) =
-    my read start = std::io::file::read_chunk path start 65536
-    std::io::file::fold_chunk_lines 0 read z f
+    std::io::file::fold_chunk_lines 0 (next_line_chunk path) z f
 
 // Lockstep readers also need to retain the unconsumed lines from a
 // block. Keep the primitive and its pending-fragment order in this module.
