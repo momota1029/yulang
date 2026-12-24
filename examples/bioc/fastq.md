@@ -135,6 +135,23 @@ AC
 ```sh
 cargo build --release --locked -p yu-core --features read-streams --bin yulang
 cli="${CARGO_TARGET_DIR:-target}/release/yulang"
+```
+
+手元のファイルがない場合は、次の例で 1 ペアを作って変換できる。
+シェルの `gzip` はサンプルの作成にだけ使う。SRA Toolkit は不要。
+
+```sh
+dir=$(mktemp -d)
+printf '@x/1\nN\nN\n+\n@+\n@x/2\nN\n+\n!' | gzip > "$dir/demo.fq.gz"
+python3 tools/bioc/to_fastq.py --cli "$cli" "$dir/demo.fq.gz" "$dir/demo.fq"
+"$cli" run examples/bioc/fastq/count_pairs.yu -- "$dir/demo.fq"
+```
+
+結果の `(1, 2, 1)` はペア数、1 番目の総文字数、2 番目の総文字数。
+変換した `demo.fq` では、1 番目の配列が 1 行の `NN` になり、品質文字は `@+` のまま残る。
+手元にローカル SRA や圧縮済み FASTQ がある場合は、次のように入力と出力を指定する。
+
+```sh
 python3 tools/bioc/to_fastq.py --cli "$cli" sample.sra from_sra.fastq
 python3 tools/bioc/to_fastq.py --cli "$cli" sample.fastq.gz expanded.fastq
 ```

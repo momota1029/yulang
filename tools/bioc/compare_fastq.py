@@ -89,6 +89,35 @@ def plain(cli, root):
     print("Plain FASTQ, wrapped CRLF, unterminated final line and no-overwrite checks matched")
 
 
+def folded_records(cli, root, with_gzip):
+    # Place a UTF-8 character across the first 64 KiB file boundary.
+    # Vary both wrap widths independently of quality characters.
+    source = []
+    normal = []
+    for i in range(257):
+        name = f"r{i}"
+        suffix = " " * 65532 + "雪" if i == 0 else "\tα trailing "
+        title = name + suffix
+        plus = ("", name, title)[i % 3]
+        seq = ("N." * 129)[:i + 1]
+        quality = "".join(chr(33 + ((j + i) % 94)) for j in range(len(seq)))
+        data = ["@" + title, seq, "+" + plus, quality]
+        normal.extend(data)
+        for field, width in zip(data, [len(title) + 1, i % 29 + 1, len(plus) + 1, i % 31 + 1]):
+            source.extend(field[k:k + width] for k in range(0, len(field), width))
+    raw = "".join(line + ("\n" if j % 2 else "\r\n") for j, line in enumerate(source))
+    raw = raw.rstrip("\r\n").encode()
+    expected = ("\n".join(normal) + "\n").encode()
+    path = root / "split.fq"
+    path.write_bytes(raw)
+    compare(cli, path, expected)
+    if with_gzip:
+        path = root / "split.fq.gz"
+        path.write_bytes(b"".join(gzip.compress(raw[i:i + 4093]) for i in range(0, len(raw), 4093)))
+        compare(cli, path, expected)
+    print("257 mixed-length records matched with independent wraps and all 94 score bytes")
+
+
 def compressed(cli, root):
     path = root / "joined.fastq.gz"
     # Separate chunks inside a UTF-8 code point and across CRLF.
@@ -190,6 +219,7 @@ def main():
             settings.write_text('/repository/remote/disabled = "true"\n', encoding="utf-8")
             os.environ.update(HOME=str(root), TMPDIR=str(root), NCBI_SETTINGS=str(settings))
             plain(cli, root)
+            folded_records(cli, root, not args.plain)
             if not args.plain:
                 compressed(cli, root)
             if args.sra:
