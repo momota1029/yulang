@@ -95,6 +95,7 @@ function frame(msg) {
 }
 function paint(a) {
     draw(paper,input.visible(),a,figures);
+    placeMark(a);
     const pages = new Map([...selection.children].map(el => [el.dataset.page,el]));
     for (const [i, canvas] of [...paper.children].entries()) {
         const page = canvas.dataset.page, runs = shown.text[i];
@@ -152,10 +153,36 @@ function lines(runs) {
     return fragment;
 }
 
-function move(p) {
-    const a = area(), y = p.page*a.stride+(a.stride-a.height)+p.top*a.height/info.height;
-    desk.scrollTop = y - desk.clientHeight * .36;
-    const x = p.left * a.width/info.width;
+const mark = $("source-mark");
+let anchor, expiry;
+function placeMark(a) {
+    const p = anchor;
+    mark.hidden = !p || !valid || shown?.revision !== revision ||
+        p.page < a.first || p.page >= a.end;
+    if (mark.hidden) return;
+    const gap = a.stride - a.height, scale = a.width / info.width;
+    mark.style.left = gap + "px";
+    mark.style.top = (gap + p.page*a.stride + p.top*scale - 1) + "px";
+    mark.style.width = (a.width-4) + "px";
+    mark.style.height = Math.max(4,(p.bottom-p.top)*scale + 2) + "px";
+    mark.style.setProperty("--source-x",(p.left*scale-5)+"px");
+    mark.style.setProperty("--source-width",Math.max(4,(p.right-p.left)*scale+2)+"px");
+}
+function move(p, source = false, automatic = false) {
+    const a = area(), gap = a.stride - a.height;
+    const y = p.page*a.stride+gap+p.top*a.height/info.height;
+    // The first page request can still be in flight, including after a reflow.
+    // Reserve the scroll range now so the browser won't clamp a jump to page 1.
+    paper.style.height = a.total + "px";
+    paper.style.width = (a.width+2*gap) + "px";
+    clearTimeout(expiry);
+    anchor = source ? p : undefined;
+    mark.hidden = true;
+    if (source) expiry = setTimeout(() => { anchor = undefined; mark.hidden = true; },2100);
+    if (!automatic || y < desk.scrollTop+12 || y > desk.scrollTop+desk.clientHeight-35) {
+        desk.scrollTop = y - desk.clientHeight * .36;
+    }
+    const x = gap + p.left * a.width/info.width;
     if (x < desk.scrollLeft || x > desk.scrollLeft + desk.clientWidth - 40) desk.scrollLeft = x - desk.clientWidth/2;
     refresh();
 }
@@ -215,6 +242,7 @@ $("book").onclick = event => {
 };
 const handles = document.createElement("div");
 $("book").append(handles);
+let texWarnings = "";
 function help() {
     $("pdf").disabled = !valid || input.dirty() || !!pending;
     if (!valid || $("input").classList.contains("recovery")) return;
@@ -222,7 +250,7 @@ function help() {
     status.textContent = editing
         ? t("本文をクリックして編集 · 枠の ✥ をドラッグして移動 · Alt＋クリックで原稿へ",
             "Click text to edit · Drag ✥ to move a panel · Alt+click for source")
-        : t("ドラッグで文字を選択 · クリックで原稿へ · リンク上では Alt＋クリック",
+        : texWarnings + t("ドラッグで文字を選択 · クリックで原稿へ · リンク上では Alt＋クリック",
             "Drag to select · Click for source · Alt+click on links for source");
 }
 $("edit").onclick = () => {
@@ -355,6 +383,11 @@ window.addEventListener("message", ({data:msg}) => {
                 "This position cannot be edited. Alt+click for source.");
             break;
         case "book":
+            anchor = undefined;
+            mark.hidden = true;
+            texWarnings = msg.pending || msg.raw
+                ? t("変換保留 "+msg.pending+" 件、未変換の数式 "+msg.raw+" 件",
+                    "Pending blocks: "+msg.pending+", unconverted formulas: "+msg.raw) + "  ·  " : "";
             revision = msg.revision;
             info = msg.info;
             valid = true;
@@ -362,7 +395,7 @@ window.addEventListener("message", ({data:msg}) => {
             refresh();
             break;
         case "cursor":
-            if (valid && revision === msg.revision) move(msg.placement);
+            if (valid && revision === msg.revision) move(msg.placement,true,msg.automatic);
             break;
         case "frame": frame(msg); break;
         case "figure": void figure(msg); break;
@@ -381,6 +414,7 @@ window.addEventListener("message", ({data:msg}) => {
         case "error":
         case "editing":
             valid = false;
+            mark.hidden = true;
             drag?.(false);
             handles.replaceChildren();
             $("pdf").disabled = true;

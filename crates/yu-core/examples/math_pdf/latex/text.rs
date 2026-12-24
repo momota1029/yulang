@@ -63,8 +63,10 @@ pub(super) fn escape(text: &str) -> Tex {
 pub(super) fn code(text: &str) -> Tex {
     // Let LaTeX find the break points in long paths and qualified
     // identifiers. Keep the underlying token intact for other editors.
-    if text.len() >= 24
-        && text.contains(['/', '_', '.'])
+    // A run of reference names in a paragraph (e.g. thm:main-result,
+    // lem:second-case) can overflow even when each name is quite short.
+    if ((text.len() >= 24 && text.contains(['/', '_', '.']))
+        || (text.len() >= 14 && text.contains(':') && !text.starts_with(':')))
         && text
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"./_:-".contains(&c))
@@ -102,6 +104,11 @@ pub(super) fn code(text: &str) -> Tex {
 fn code_may_wrap_without_changing_the_text() {
     let path = "papers/a--b/section_12/results.tex";
     assert_eq!(code(path).unwrap(), format!(r"\nolinkurl{{{path}}}"));
+    assert_eq!(
+        code("lem:measurement-transfer").unwrap(),
+        r"\nolinkurl{lem:measurement-transfer}"
+    );
+    assert_eq!(code("thm:main").unwrap(), r"\texttt{thm:main}");
     for unsafe_path in [
         r"papers/a--b/unsafe}.tex\oops",
         "papers/a--b/not%a-comment.tex",

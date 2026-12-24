@@ -15,6 +15,8 @@ output { font-variant-numeric: tabular-nums; text-align: center; }
 #desk { min-height: 0; overflow: auto; overscroll-behavior: contain; position: relative; flex: 1; background: var(--vscode-sideBar-background); outline: none; }
 #book { position: relative; width: max-content; margin: auto; overflow-anchor: none; }
 #selection { position: absolute; inset: 0; pointer-events: none; user-select: text; }
+#source-mark { position: absolute; pointer-events: none; border-left: 4px solid #098460; background: #09a8731b; }
+#source-mark::before { content: ""; position: absolute; left: var(--source-x); width: var(--source-width); height: 100%; background: #09a87340; border-bottom: 2px solid #098460; }
 .sheet { position: absolute; transform-origin: left top; overflow: clip; }
 .line { position: absolute; white-space: pre; line-height: 1; color: transparent; pointer-events: auto; cursor: text; }
 .line span { display: inline-block; vertical-align: top; }

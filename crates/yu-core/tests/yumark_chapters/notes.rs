@@ -33,6 +33,22 @@ fn subtitle_quote_and_attribution_are_scoped_document_calls() {
 }
 
 #[test]
+fn emphasis_and_strong_pass_inline_documents_to_the_manuscript_scope() {
+    let book = Book::new("notes-emphasis");
+    let src = format!(
+        r#"{FORMAT}{COMMANDS}my emph d = "E(" + d(html {{tag:0,}}) + ")"
+my strong d = "B(" + d(html {{tag:0,}}) + ")"
+{DRAW}...
+*強調* and **bold \mark("text")** here."#
+    );
+    let script = book.compile(&src).unwrap();
+    assert_eq!(
+        output(&script, &[]),
+        "<p>E(強調) and B(bold text!) here.</p>\n"
+    );
+}
+
+#[test]
 fn bare_brackets_keep_delimiters_and_evaluate_contents_in_place() {
     let book = Book::new("notes-brackets");
     let src = format!(

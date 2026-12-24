@@ -61,13 +61,26 @@ pub LARGE = size 17
 pub huge = size 20
 pub Huge = size 22
 pub HUGE = size 30
-pub strong(d: _ -> [typography] phrase) = with_family(in_text d, faces(heavy=1,1))
-pub textit(d: _ -> [typography] phrase) = with_body(in_text d, 2)
+// Preserve the scope of the author's command in LaTeX, including links,
+// nested emphasis and inline math. A theorem's default face is independent
+// of an explicit change of face inside it.
+my latex_boundary name = span {font:standard,kind:"inline-rule",content:"",target:cite "rule" name}
+my latex_phrase(name:str, body:phrase) =
+    phrase {items:[latex_boundary name]+body.items+[latex_boundary "end"],}
+pub strong(d: _ -> [typography] phrase) =
+    if editor_latex: latex_phrase("strong", in_text d)
+    else: with_family(in_text d, faces(heavy=1,1))
+pub textit(d: _ -> [typography] phrase) =
+    if editor_latex: latex_phrase("italic", in_text d)
+    else: with_body(in_text d, 2)
 // In an italic theorem body emph switches back to upright, textit does not.
 pub emph(d: _ -> [typography] phrase) =
     my face = if current().fonts.regular == 2: 0 else: 2
-    with_body(in_text d, face)
-pub sans_serif(d: _ -> [typography] phrase) = with_body(in_text d, 10)
+    if editor_latex: latex_phrase("emph", in_text d)
+    else: with_body(in_text d, face)
+pub sans_serif(d: _ -> [typography] phrase) =
+    if editor_latex: latex_phrase("sans", in_text d)
+    else: with_body(in_text d, 10)
 pub textcolor(r:int,g:int,b:int,d: _ -> [typography] _) = color(fragment d,rgb {red:r, green:g, blue:b})
 pub literal(s: str) = (paper {site:"",}).render_inline s
 pub chars = literal
@@ -168,7 +181,7 @@ pub citations(d: _ -> [typography] phrase) = brackets(in_text d)
 my decorated(name:str,d: _ -> [typography] phrase) =
     my body = in_text d
     my mark mode =
-        if editor_latex: span {font:standard,kind:"inline-rule",content:"",target:cite "rule" mode}
+        if editor_latex: latex_boundary mode
         else: span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("line "+mode)}
     my pad =
         if name == "frame" and not editor_latex:
@@ -265,7 +278,7 @@ pub inline_box({width=0.0,em=0.0,fraction=0.0,align = "center"},d: _ -> [typogra
     my length = if fraction > 0.0: "line "+fraction.show else if em > 0.0: "em "+em.show else: "bp "+width.show
     my tag = "box "+length+" "+align
     my cue name =
-        if editor_latex: span {font:standard,kind:"inline-rule",content:"",target:cite "rule" name}
+        if editor_latex: latex_boundary name
         else: span {font:current(),kind:"glue",content:name,target:cite "" ""}
     my stop = if editor_latex: "end" else: "box end"
     phrase {items:[cue tag]+(in_text d).items+[cue stop],}

@@ -1,0 +1,63 @@
+*yumark.txt*                   TeX and Yumark synchronization
+
+REQUIREMENTS                                                   *yumark*
+
+Neovim 0.11 or later and Fuzukue v3.0.0-preview.14 or later.
+FUZUKUE_SYNC_SERVER may point to the absolute path of the local
+fuzukue-v3-server executable. Install the complete Fuzukue bundle.
+The typesetter and fonts are used from the same installation.
+
+COMMANDS                                                   *yumark-commands*
+
+:YumarkPreview                                             *:YumarkPreview*
+        Preview the current .tex document, including unsaved changes, as a
+        temporary PDF. Saving a section, the parent or another input updates
+        that PDF. Reopen or reload it if the viewer does not reload changes.
+        Preview never writes to the project or runs a TeX installation.
+
+:YumarkPreviewStop                                     *:YumarkPreviewStop*
+        Stop PDF updates and remove the temporary file.
+
+:YumarkSync                                                   *:YumarkSync*
+        Save your changes before running this command. Starting from a TeX
+        manuscript creates the adjacent .yu and .yu.map.json. Run it again
+        from either source to reconcile both files. A choice prompt appears
+        when two edits overlap. Backups live under Fuzukue-backups.
+
+:YumarkSyncPreview                                     *:YumarkSyncPreview*
+        Review the proposed changes in temporary diff windows. Use <CR> to
+        apply the whole plan or q to cancel. Non-text changes get a prompt.
+        Changed or unsaved source files prevent applying an obsolete plan.
+
+SETUP                                                         *yumark-setup*
+
+Default options and optional mappings >
+    require("yumark").setup({
+      follow = "update",
+      on_save = false,
+      open_on_create = true,
+    })
+    vim.keymap.set("n", "<leader>ys", "<Plug>(YumarkSync)")
+    vim.keymap.set("n", "<leader>yd", "<Plug>(YumarkSyncPreview)")
+<
+follow      "update" imports external updates into the local draft.
+            "notify" reports changes. "off" disables watching.
+on_save     true enables two-way sync on save for established pairs.
+server      Absolute path to fuzukue-v3-server.
+root        Project directory, or a function of the current file path.
+            Defaults to a .git or FUZUKUE.md ancestor, then the working
+            directory containing the file or the file's own directory.
+open_on_create
+            Open the new .yu after migration.
+preview_open
+            Function receiving the path to the PDF. Defaults to vim.ui.open.
+YumarkPreviewUpdated
+            |User| event after refreshing the PDF. The data contains path,
+            entry, pending (deferred blocks) and raw (unconverted formulas).
+YumarkSynced
+            |User| event after applying a synchronization.
+
+The optional Yulang language server can be enabled separately >
+    vim.lsp.enable("yulang")
+<
+vim:tw=78:ts=8:noet:ft=help:norl:

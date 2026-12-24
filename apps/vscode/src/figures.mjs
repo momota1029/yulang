@@ -14,6 +14,15 @@ export function figureName(name) {
 
 async function readFigure(folder, name, remaining, t) {
     if (!figureName(name)) throw Error(t("図のファイル名を確認してください。","Expected a sibling figure."));
+    // TeX previews provide a private set of in-memory images. A name
+    // outside that set must never fall through to the filesystem.
+    if (folder instanceof Map) {
+        const data = folder.get(name);
+        if (!Buffer.isBuffer(data) || data.length > Math.min(FILE,remaining)) {
+            throw Error(t("TeX の図を表示できません。","Cannot load TeX figure. ") + name);
+        }
+        return data;
+    }
     const path = join(folder,name);
     const error = () => Error(t("原稿の隣にある図を読み込めません。","Cannot read the figure beside the manuscript. ") + name);
     const before = await lstat(path).catch(() => { throw error(); });

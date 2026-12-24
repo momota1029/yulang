@@ -212,6 +212,24 @@ fn integer(value: &str) -> Option<u32> {
     value.parse().ok()
 }
 
+// Same bound as Fuzukue's reference matcher. Longer movable articles
+// may accumulate more than a single page of line-breaking differences.
+fn compatible_pages(natural: usize, reference: usize, movable: bool) -> bool {
+    natural == reference
+        || movable && natural.abs_diff(reference) <= (natural.min(reference) / 20).clamp(1, 4)
+}
+
+#[test]
+fn bound_movable_page_counts() {
+    assert!(compatible_pages(2, 2, false));
+    assert!(!compatible_pages(3, 2, false));
+    assert!(compatible_pages(3, 2, true));
+    assert!(!compatible_pages(39, 41, true));
+    assert!(compatible_pages(54, 56, true));
+    assert!(compatible_pages(64, 62, true));
+    assert!(!compatible_pages(127, 122, true));
+}
+
 fn decode(
     src: &str,
     book: &Book,
@@ -271,9 +289,7 @@ fn decode(
     let max_x = (book.settings.width * 1000.).ceil() as u32;
     let max_y = (book.settings.height * 1000.).ceil() as u32;
     let proposed = src.split('|').count();
-    if proposed > 4096
-        || (proposed != counts.len() && (!can_move || proposed.abs_diff(counts.len()) > 1))
-    {
+    if proposed > 4096 || !compatible_pages(counts.len(), proposed, can_move) {
         return None;
     }
     for (page, encoded) in src.split('|').enumerate() {

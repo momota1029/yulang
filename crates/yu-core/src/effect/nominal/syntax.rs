@@ -475,6 +475,8 @@ fn identifier(node: &Node) -> Result<String, Diagnostic> {
             Some(K::YmQuoteBlock) => return Ok("quote".into()),
             Some(K::YmAttribution) => return Ok("attribution".into()),
             Some(K::YmInlineCode) => return Ok("inline_code".into()),
+            Some(K::YmEmphasisMarker) => return Ok("emph".into()),
+            Some(K::YmStrongMarker) => return Ok("strong".into()),
             Some(K::YmInlineLink) => return Ok("inline_link".into()),
             Some(K::YmFenceMarker) => return Ok("code_block".into()),
             Some(K::Colon) => return identifier(&node.parent().ok_or_else(|| unsupported(node))?),

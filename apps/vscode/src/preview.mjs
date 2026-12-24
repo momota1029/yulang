@@ -5,6 +5,7 @@ import { delta, normalize, position, startEngine } from "./engine.mjs";
 import { frameMap, pageSession, pageRanges, replaceOnPage, panelEdits } from "./paper.mjs";
 import { figureName, measureFigures, pdfBytes, previewBytes } from "./figures.mjs";
 import { panelHtml } from "./html.mjs";
+import { texSession } from "./tex-preview.mjs";
 
 const {window, workspace, Uri} = vscode;
 const supported = name => /\.(yu|bib|toml|txt|csv)$/.test(name);
@@ -12,8 +13,12 @@ const english = !vscode.env.language.startsWith("ja");
 const t = (ja,en) => english ? en : ja;
 
 export function openPreview(dir, root, column, onClose) {
-    const folder = Uri.file(dirname(root.fsPath)), name = basename(root.fsPath);
-    const panel = window.createWebviewPanel("yumark.preview", "Yumark · " + name,
+    const folder = Uri.file(dirname(root.fsPath)), title = basename(root.fsPath);
+    const name = title.replace(/\.tex$/i, ".yu");
+    const tex = /\.tex$/i.test(title) ? texSession(workspace,root,name) : undefined;
+    let projection, follow = tex ? {editor:window.activeTextEditor,automatic:true} : undefined;
+    const media = () => tex ? projection.images : folder.fsPath;
+    const panel = window.createWebviewPanel("yumark.preview", "Yumark · " + title,
         {viewColumn:vscode.ViewColumn.Beside, preserveFocus:true},
         {enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[Uri.file(dir)]});
     const web = panel.webview;
@@ -40,7 +45,7 @@ export function openPreview(dir, root, column, onClose) {
             if (signal.aborted || id !== revision || serial !== frameId) return;
             if (!figures.has(name)) continue;
             try {
-                const data = await previewBytes(dir,folder.fsPath,name,signal,t);
+                const data = await previewBytes(dir,media(),name,signal,t);
                 if (!signal.aborted && id === revision && serial === frameId)
                     post({kind:"figure",serial,name,data:data.toString("base64")});
             } catch (error) {
@@ -50,7 +55,8 @@ export function openPreview(dir, root, column, onClose) {
         }
     }
     const path = file => Uri.joinPath(folder,file);
-    const inBook = uri => uri.scheme === "file" && dirname(uri.fsPath) === folder.fsPath && supported(basename(uri.fsPath));
+    const inBook = uri => tex ? tex.watches(uri) :
+        uri.scheme === "file" && dirname(uri.fsPath) === folder.fsPath && supported(basename(uri.fsPath));
 
     // Scan once. An edit to an open chapter needs no directory listing
     // or file reads. Never discard pending names if a newer edit arrives
@@ -58,6 +64,24 @@ export function openPreview(dir, root, column, onClose) {
     const dirty = new Set();
     let initialized = false;
     async function snapshot() {
+        if (tex) {
+            const next = await tex.project();
+            if (closed) return new Map();
+            if (projection) {
+                for (const [key,bytes] of projection.images) {
+                    if (!next.images.get(key)?.equals(bytes)) {
+                        sizes.delete(key);
+                        post({kind:"figureChanged",name:key});
+                    }
+                }
+            }
+            projection = next;
+            measuring = new AbortController();
+            try {
+                await measureFigures(dir,media(),next.files,sizes,measuring.signal,t);
+            } finally { measuring = undefined; }
+            return next.files;
+        }
         const files = new Map(sent);
         const open = new Map(workspace.textDocuments.filter(d => inBook(d.uri))
             .map(d => [basename(d.uri.fsPath), d]));
@@ -109,7 +133,10 @@ export function openPreview(dir, root, column, onClose) {
     function change(uri, fromPaper = false) {
         if (closed) return;
         const file = basename(uri.fsPath);
-        if (uri.scheme === "file" && dirname(uri.fsPath) === folder.fsPath && figureName(file)) {
+        if (tex) {
+            if (!inBook(uri)) return;
+            decoding?.abort();
+        } else if (uri.scheme === "file" && dirname(uri.fsPath) === folder.fsPath && figureName(file)) {
             for (const job of exports) if (job.inputs.has(file)) job.stale = true;
             const remeasure = sizes.delete(file);
             if (!remeasure && !figures.has(file)) return;
@@ -126,7 +153,7 @@ export function openPreview(dir, root, column, onClose) {
         if (!fromPaper) draft = undefined;
         post({kind:"editing",fromPaper});
         clearTimeout(timer);
-        timer = setTimeout(build,45);
+        timer = setTimeout(build,tex ? 240 : 45);
     }
 
     // While a command is open, only reflow the spelling captured by the
@@ -175,7 +202,7 @@ export function openPreview(dir, root, column, onClose) {
             if (reply.error) {
                 if (!Array.isArray(reply.error)) return fail(reply.error);
                 const [message,file,start,end,line] = reply.error;
-                if (files.has(file)) {
+                if (!tex && files.has(file)) {
                     const uri = path(file), span = range(files.get(file),start,end);
                     if (!reported(uri,span)) {
                         const issue = new vscode.Diagnostic(span,message,vscode.DiagnosticSeverity.Error);
@@ -190,7 +217,12 @@ export function openPreview(dir, root, column, onClose) {
             rendered = id;
             info = JSON.parse(reply.info);
             frameId = undefined;
-            post({kind:"book",revision:id,info});
+            post({kind:"book",revision:id,info,pending:projection?.pending,raw:projection?.raw});
+            if (follow) {
+                const {editor,automatic} = follow;
+                follow = undefined;
+                if (window.activeTextEditor === editor) void reveal(editor,automatic);
+            }
         } catch (error) {
             if (id === revision) fail(error.message);
         } finally {
@@ -207,25 +239,38 @@ export function openPreview(dir, root, column, onClose) {
     }
     async function jump({file,start,end,revision:id}) {
         if (id !== rendered || id !== revision || !inputs.has(file)) return;
-        const doc = await workspace.openTextDocument(path(file));
-        if (closed || revision !== id || normalize(doc.getText()) !== inputs.get(file)) return;
-        const target = range(inputs.get(file),start,end);
+        const origin = tex && file === name ? projection.inverse(start,end) : undefined;
+        if (tex && !origin) return;
+        const doc = await workspace.openTextDocument(origin ? Uri.file(tex.fullPath(origin.path)) : path(file));
+        if (closed || revision !== id || normalize(doc.getText()) !== (origin?.text ?? inputs.get(file))) return;
+        const target = origin ? new vscode.Range(new vscode.Position(...origin.start),new vscode.Position(...origin.end))
+            : range(inputs.get(file),start,end);
         const editor = await window.showTextDocument(doc, {viewColumn:column, preview:false});
         if (closed || revision !== id) return;
         editor.selection = new vscode.Selection(target.start,target.end);
         editor.revealRange(target,vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     }
 
-    async function reveal(editor) {
-        if (!editor || !inBook(editor.document.uri) || revision !== rendered) return;
-        const doc = editor.document, file = basename(doc.uri.fsPath);
+    async function reveal(editor,automatic = false) {
+        if (!editor || !inBook(editor.document.uri)) return;
+        if (revision !== rendered) { follow = {editor,automatic}; return; }
+        const doc = editor.document, file = tex ? name : basename(doc.uri.fsPath);
         if (!inputs.has(file) || !file.endsWith(".yu")) return;
         const id = ++cursorId, version = revision;
-        const prefix = doc.getText(new vscode.Range(new vscode.Position(0,0),editor.selection.active));
+        let offset;
+        if (tex) {
+            const key = tex.pathFor(doc.uri);
+            if (!projection.originals.has(key) || normalize(projection.originals.get(key)) !== normalize(doc.getText())) return;
+            offset = projection.forward(key,editor.selection.active);
+            if (offset === undefined) return;
+        } else {
+            const prefix = doc.getText(new vscode.Range(new vscode.Position(0,0),editor.selection.active));
+            offset = Buffer.byteLength(normalize(prefix));
+        }
         try {
-            const result = await engine.request({op:"locate",revision:version,file,offset:Buffer.byteLength(normalize(prefix))});
+            const result = await engine.request({op:"locate",revision:version,file,offset});
             if (id === cursorId && version === revision && result.hit) {
-                post({kind:"cursor",revision:version,placement:result.hit.placement});
+                post({kind:"cursor",revision:version,placement:result.hit.placement,automatic});
             }
         } catch (error) { if (!closed && version === revision) fail(error.message); }
     }
@@ -234,7 +279,7 @@ export function openPreview(dir, root, column, onClose) {
         const id = revision;
         if (id !== rendered) return window.showWarningMessage(t("最新の組版を待ってください。","Wait for a successful preview."));
         const uri = await window.showSaveDialog({
-            defaultUri:path(name.slice(0,-3)+".pdf"), filters:{PDF:["pdf"]}
+            defaultUri:path(name.slice(0,-3)+(tex ? ".yumark.pdf" : ".pdf")), filters:{PDF:["pdf"]}
         });
         if (!uri || closed) return;
         const stale = t("原稿が変わりました。もう一度書き出してください。","The manuscript changed. Export again.");
@@ -243,7 +288,10 @@ export function openPreview(dir, root, column, onClose) {
         try {
             if (revision !== id) throw Error(stale);
             if (!/\.pdf$/i.test(uri.path)) throw Error(t("拡張子を .pdf にしてください。","Choose a .pdf file."));
-            const data = await pdfBytes(engine,id,folder.fsPath,file => {
+            if (tex && [...projection.inputs].some(file => tex.fullPath(file).toLowerCase() === uri.fsPath.toLowerCase())) {
+                throw Error(t("入力ファイルとは別の保存先を選んでください。","Choose a different file from the inputs."));
+            }
+            const data = await pdfBytes(engine,id,media(),file => {
                 if (closed || revision !== id || job.stale) throw Error(stale);
                 if (!file) return;
                 job.inputs.add(file);
@@ -313,7 +361,7 @@ export function openPreview(dir, root, column, onClose) {
             change(root);
         } else if (["begin","sync","place"].includes(msg.kind)) {
             let ok = false;
-            try { ok = await edit(msg); }
+            try { ok = !tex && await edit(msg); }
             finally {
                 if (!ok || msg.kind !== "begin") post({kind:"edited",token:msg.token,seq:msg.seq,ok,revision});
             }
@@ -343,13 +391,38 @@ export function openPreview(dir, root, column, onClose) {
             }
         }
     }
-    const watcher = workspace.createFileSystemWatcher(new vscode.RelativePattern(folder,"*"));
-    disposables.push(engine,watcher,watcher.onDidChange(change),watcher.onDidCreate(change),watcher.onDidDelete(change),
+    const watcher = workspace.createFileSystemWatcher(tex ?
+        new vscode.RelativePattern(Uri.file(tex.folder),"**/*.{tex,TeX,TEX,inc,bib,sty,cls,def,png,pdf,jpg,jpeg}") :
+        new vscode.RelativePattern(folder,"*"));
+    // A save may also fire a delayed filesystem event. Rebuilding the same
+    // revision clears the cursor hint. Compare actual contents, since a pull
+    // or another editor may have replaced the file in the meantime.
+    async function diskChange(uri) {
+        const prior = tex ? projection?.originals.get(tex.pathFor(uri)) :
+            inBook(uri) ? inputs.get(basename(uri.fsPath)) : undefined;
+        if (typeof prior === "string" && revision === rendered) {
+            const when = revision;
+            try {
+                if ((await workspace.fs.stat(uri)).size <= 4*1024*1024) {
+                    const text = new TextDecoder().decode(await workspace.fs.readFile(uri));
+                    if (when === revision && normalize(text) === normalize(prior)) return;
+                }
+            } catch { /* Re-read the whole dependency graph if it disappeared. */ }
+        }
+        change(uri);
+    }
+    disposables.push(engine,watcher,watcher.onDidChange(diskChange),watcher.onDidCreate(diskChange),watcher.onDidDelete(change),
         workspace.onDidChangeTextDocument(e => {
             if (!e.contentChanges.length) return;
             if (expected && path(expected.file).toString() === e.document.uri.toString() &&
                 normalize(e.document.getText()) === expected.value) return;
             change(e.document.uri);
+        }),
+        workspace.onDidSaveTextDocument(doc => {
+            const editor = window.activeTextEditor;
+            if (editor?.document !== doc || !inBook(doc.uri) ||
+                !workspace.getConfiguration("yumark.preview",doc.uri).get("followOnSave",true)) return;
+            void reveal(editor,true);
         }),
         workspace.onDidCloseTextDocument(doc => change(doc.uri)),
         panel.onDidChangeViewState(() => { if (panel.visible) post({kind:"refresh"}); }),
@@ -362,6 +435,6 @@ export function openPreview(dir, root, column, onClose) {
         for (const d of disposables) d.dispose();
         onClose();
     });
-    web.html = panelHtml(web,dir,randomBytes(16).toString("hex"),t);
+    web.html = panelHtml(web,dir,randomBytes(16).toString("hex"),t,!!tex);
     return { dispose: () => panel.dispose(), reveal, exportPdf };
 }

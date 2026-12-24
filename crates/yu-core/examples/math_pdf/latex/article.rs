@@ -232,10 +232,26 @@ pub(super) fn layout_marker(
     out: &mut String,
     noindent: &mut bool,
 ) -> Result<bool, String> {
-    let Some(page) = page else { return Ok(false) };
+    // Explicit page controls also belong to amsart and ordinary articles.
+    // Only class-specific spacing needs jsclasses metrics.
     match name {
         "next" => out.push_str("\n\\newpage\n"),
         "clear" => out.push_str("\n\\clearpage\n"),
+        "thispage plain" => out.push_str("\\thispagestyle{plain}\n"),
+        "thispage empty" => out.push_str("\\thispagestyle{empty}\n"),
+        _ => return class_marker(name, page, out, noindent),
+    }
+    Ok(true)
+}
+
+fn class_marker(
+    name: &str,
+    page: Option<&ArticlePage>,
+    out: &mut String,
+    noindent: &mut bool,
+) -> Result<bool, String> {
+    let Some(page) = page else { return Ok(false) };
+    match name {
         "begin-cover center" => out.push_str("\n\\begingroup\\centering\n"),
         "begin-cover left" => out.push_str("\n\\begingroup\n"),
         "end-cover" => out.push_str("\n\\par\\endgroup\n"),
@@ -243,8 +259,6 @@ pub(super) fn layout_marker(
         "frontmatter" | "mainmatter" | "backmatter" if page.class == Class::Book => {
             writeln!(out, "\n\\{name}").unwrap();
         }
-        "thispage plain" => out.push_str("\\thispagestyle{plain}\n"),
-        "thispage empty" => out.push_str("\\thispagestyle{empty}\n"),
         "runin" if page.xe.is_none() => {
             if !page.columns {
                 writeln!(out, "\n\\par\\addvspace{{{:.5}bp}}", 0.5 * page.cv).unwrap();
@@ -681,6 +695,35 @@ mod tests {
         ))
         .unwrap();
         assert!(plain.contains("yuHeadSans"));
+    }
+
+    #[test]
+    fn page_controls_survive_without_jsclasses_metrics() {
+        let body = concat!(
+            "amsart 0 \n\n|11 letter 0 document left\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|First\n",
+            "statement-end 1 layout\nnext\n|\n",
+            "statement-end 1 layout\nthispage empty\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Second\n",
+            "statement-end 1 layout\nclear\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Third\n"
+        );
+        let out = export(body).unwrap();
+        let mut tail = out.as_str();
+        for word in [
+            "{amsart}",
+            "First",
+            r"\newpage",
+            r"\thispagestyle{empty}",
+            "Second",
+            r"\clearpage",
+            "Third",
+        ] {
+            tail = tail
+                .split_once(word)
+                .unwrap_or_else(|| panic!("missing {word} in {out}"))
+                .1;
+        }
     }
 
     #[test]

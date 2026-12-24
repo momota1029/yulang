@@ -977,6 +977,32 @@ $$ f = aligned(a & = x; b & = y) $$
 }
 
 #[test]
+fn vertical_emphasis_is_balanced_in_each_tikz_node() {
+    let tex = render_latex(
+        r#"use std::mark::sketch::{*, sketch, vertical_at, tcy}
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(manuscript::get())
+...
+
+\sketch(canvas=(5, 12)){
+
+\vertical_at((2, 1))[\strong[年\tcy[2026]\emph[月]]日]
+
+}
+"#,
+    );
+    for cell in [r"\textbf{年}", r"\textbf{2026}", r"\textbf{\emph{月}}"] {
+        assert!(tex.contains(cell), "{tex}");
+    }
+    assert!(!tex.contains(r"\textbf{日}"), "{tex}");
+}
+
+#[test]
 fn paired_arrows_export_as_single_editable_tikz_paths() {
     let tex = render_latex(
         r#"use std::mark::sketch::{*, sketch, segment, pin}

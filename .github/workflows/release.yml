@@ -224,6 +224,7 @@ jobs:
         shell: bash
         run: |
           cp scripts/install.sh scripts/install.ps1 scripts/uninstall.sh scripts/uninstall.ps1 dist/
+          python3 -B scripts/package-neovim.py
           (cd dist && sha256sum yulang-* install.sh install.ps1 uninstall.sh uninstall.ps1 > SHA256SUMS)
           ls -la dist
 

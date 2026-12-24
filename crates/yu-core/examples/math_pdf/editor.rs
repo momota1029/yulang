@@ -27,6 +27,44 @@ fn main() -> Result<(), String> {
         .map_err(|_| "typesetter aborted".to_string())?
 }
 
+// Produce comparable LaTeX from the two closed editor buffers. Use the
+// manuscript compiler and the structured printer without loading fonts,
+// laying out pages, opening a document by name or running a TeX engine.
+fn latex_pair(line: &str) -> Result<Value, String> {
+    use std::{collections::HashMap, sync::Arc};
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Pair {
+        entry: String,
+        sources: [String; 2],
+        #[serde(default)]
+        files: HashMap<String, String>,
+    }
+    let Pair {
+        entry,
+        sources,
+        files,
+    } = serde_json::from_str(line).map_err(|e| e.to_string())?;
+    let name = |s: &str| !s.starts_with('.') && !s.contains(['/', '\\', ':', '\0']);
+    if !entry.ends_with(".yu")
+        || !name(&entry)
+        || files.keys().any(|k| !k.ends_with(".bib") || !name(k))
+    {
+        return Err("expected an entry name and sibling bibliographies".to_owned());
+    }
+    let entry = PathBuf::from(entry);
+    let mut files: HashMap<PathBuf, Arc<str>> = files
+        .into_iter()
+        .map(|(path, s)| (path.into(), s.into()))
+        .collect();
+    let mut rendered = Vec::with_capacity(2);
+    for source in sources {
+        files.insert(entry.clone(), source.into());
+        rendered.push(yu_core::yumark::latex(&entry, &files).map_err(|e| e.to_string())?);
+    }
+    Ok(json!({"sources":rendered}))
+}
+
 fn serve() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let name = args.next().ok_or("missing entry file")?;
@@ -62,7 +100,7 @@ fn serve() -> Result<(), String> {
     };
     if matches!(
         name.as_str(),
-        "--tex-draft" | "--tex-document" | "--check-map"
+        "--tex-draft" | "--tex-document" | "--check-map" | "--latex-source"
     ) && args.len() == 0
     {
         let mut line = String::new();
@@ -71,7 +109,9 @@ fn serve() -> Result<(), String> {
             .read_line(&mut line)
             .map_err(|e| e.to_string())?;
         use yu_core::yumark::tex_map;
-        let result = if name == "--check-map" {
+        let result = if name == "--latex-source" {
+            latex_pair(&line)
+        } else if name == "--check-map" {
             #[derive(serde::Deserialize)]
             #[serde(deny_unknown_fields)]
             struct Pair {
@@ -313,6 +353,22 @@ fn draft_reply(session: &Session, draft: &Draft, page: usize) -> Result<Value, P
 mod tests {
     use super::*;
     use yumark_editor::protocol::{Feature, VERSION};
+
+    #[test]
+    fn latex_sync_compares_only_supplied_buffers() {
+        for (entry, files) in [
+            ("../main.yu", json!({})),
+            ("main.yu", json!({"other.yu": ""})),
+            ("main.yu", json!({"sub/references.bib": ""})),
+        ] {
+            let input = json!({"entry":entry, "sources":["", ""], "files":files});
+            assert!(
+                latex_pair(&input.to_string())
+                    .unwrap_err()
+                    .contains("sibling")
+            );
+        }
+    }
 
     #[test]
     fn negotiation_ignores_new_features_but_checks_the_version() {

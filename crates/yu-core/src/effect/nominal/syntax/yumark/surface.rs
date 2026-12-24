@@ -326,6 +326,35 @@ pub(in super::super) fn inline_code(n: GreenNode) -> GreenNode {
     )
 }
 
+/// The parser already distinguishes emphasis from both math and literal
+/// stars. Pass its nested document to the ordinary scoped emph / strong
+/// command. Keep one byte of the opener for suspend's format parameter.
+pub(in super::super) fn emphasis(n: GreenNode) -> GreenNode {
+    let strong = n.kind() == K::YmStrong.into();
+    let marker = if strong {
+        K::YmStrongMarker
+    } else {
+        K::YmEmphasisMarker
+    };
+    let mut parts = vec![];
+    let mut open = true;
+    for child in n.children() {
+        if child.kind() != marker.into() {
+            parts.push(child.to_owned());
+        } else if open {
+            if strong {
+                parts.push(GreenToken::new(K::Whitespace.into(), "*").into());
+            }
+            parts.push(GreenToken::new(K::LBracket.into(), "*").into());
+            open = false;
+        } else {
+            parts.push(GreenToken::new(K::RBracket.into(), if strong { "**" } else { "*" }).into());
+        }
+    }
+    let inline = GreenNode::new(K::InlineDocumentExpression.into(), parts);
+    command(marker, vec![arg(suspend(inline))])
+}
+
 /// A fenced listing has two literal operands. Retain all delimiter bytes
 /// as trivia so an edit in the following paragraph still has the right
 /// source range. Never reinterpret code, quotes, or escapes as expressions.
@@ -467,6 +496,8 @@ pub(in super::super) fn command_site(head: &Node) -> Option<rowan::TextRange> {
             .map(|n| n.text_range()),
         K::YmFenceMarker
         | K::YmInlineCode
+        | K::YmEmphasisMarker
+        | K::YmStrongMarker
         | K::YmInlineLink
         | K::YmSubtitle
         | K::YmQuoteBlock

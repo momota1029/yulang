@@ -323,6 +323,61 @@ publish manuscript::get()
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn ams_authors_share_the_byline_but_export_as_separate_fields() {
+    use yu_core::typeset::pdf::mixed::measurement;
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+...
+\title: An example
+
+\author: Ada
+
+\author: Bea
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            for (rev, suffix, expected) in [
+                (1, "", "ADA AND BEA"),
+                (2, "\n\\author: Cal\n", "ADA, BEA, AND CAL"),
+            ] {
+                let text = format!("{SOURCE}{suffix}\nBody.");
+                let source = (PathBuf::from("main.yu"), Some(Arc::from(text)));
+                let result =
+                    measurement::capture(|| session.build(rev, [source], false, None).map(drop))
+                        .unwrap();
+                let lines: Vec<String> = result["lines"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|line| {
+                        line["glyphs"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|g| g[0].as_str().unwrap())
+                            .collect()
+                    })
+                    .collect();
+                assert!(lines.iter().any(|s| s.trim() == expected), "{lines:?}");
+                let tex = session.latex(rev).unwrap();
+                assert_eq!(tex.matches(r"\author{").count(), rev as usize + 1, "{tex}");
+                assert!(tex.contains(r"\author{Ada}") && tex.contains(r"\author{Bea}"));
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn measured_ams_article_keeps_title_notes_and_drops_stale_measurements() {
     use yu_core::typeset::pdf::mixed::measurement;
     const SOURCE: &str = r#"use std::mark::format::*

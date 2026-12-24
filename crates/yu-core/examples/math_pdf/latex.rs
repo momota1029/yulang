@@ -451,6 +451,10 @@ fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
         return Ok(Some(
             match s.name {
                 "frame" => r"\fbox{",
+                "emph" => r"\emph{",
+                "strong" => r"\textbf{",
+                "italic" => r"\textit{",
+                "sans" => r"\textsf{",
                 "under" => r"\uline{",
                 "double" => r"\uuline{",
                 "wave" => r"\uwave{",
@@ -1801,6 +1805,20 @@ mod tests {
         ] {
             assert!(out.contains(cmd), "{cmd} missing in {out}");
         }
+    }
+
+    #[test]
+    fn explicit_emphasis_retains_the_surrounding_group_and_nested_weight() {
+        let spans = concat!(
+            "paragraph 1 \n\n|\ninline-rule 0 rule\nemph\n|\n",
+            "text 1 \n\n|one \ninline-rule 0 rule\nstrong\n|\ntext 1 \n\n|two\n",
+            "inline-rule 0 rule\nend\n|\ntext 1 \n\n| three\ninline-rule 0 rule\nend\n|\n",
+        );
+        let out = export(spans).unwrap();
+        assert!(out.contains(r"\emph{one \textbf{two} three}"), "{out}");
+        assert!(!out.contains("{ulem}"));
+        let broken = spans.replacen("end\n|", "italic\n|", 1);
+        assert!(export(&broken).is_err());
     }
 
     #[test]

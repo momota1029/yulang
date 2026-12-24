@@ -220,6 +220,8 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         parent.replace(bracket_text(current.finish()).into());
                     } else if kind == K::YmInlineCode.into() {
                         parent.replace(super::yumark::inline_code(current.finish()).into());
+                    } else if kind == K::YmEmphasis.into() || kind == K::YmStrong.into() {
+                        parent.replace(super::yumark::emphasis(current.finish()).into());
                     } else if kind == K::YmInlineLink.into() {
                         parent.replace(super::yumark::inline_link(current.finish()).into());
                     } else if kind == K::YmQuoteBlock.into()

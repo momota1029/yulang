@@ -1,11 +1,53 @@
 # Yulang and Yumark for Visual Studio Code
 
-Open a trusted folder with a `.yu` file. The bundled `yulang-lsp` provides
+Open a trusted folder containing a `.yu` or `.tex` manuscript. The bundled `yulang-lsp` provides
 diagnostics, semantic highlighting, hover, completion, definitions and references.
 Install the [Marketplace pre-release](https://marketplace.visualstudio.com/items?itemName=momota1029.yulang-yumark)
 on your **extension host**. A local Windows window uses the Windows package. A window connected
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
+
+## Work with LaTeX in 0.3.16
+
+[Get the VSIX for your extension host](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.14).
+For TeX input, install [Fuzukue 3 preview.14 or later](https://github.com/momota1029/fuzukue/releases/tag/v3.0.0-preview.14)
+on that host as well. The extension finds its bundled `fuzukue-v3-server`
+in the default installation directory. Set `yumark.sync.serverPath` to the
+absolute executable path for a custom installation. Keep the fonts and
+companion binaries in their original locations. No running Fuzukue window
+or account is needed. Standalone Yumark preview uses only the VSIX.
+
+### Preview directly from TeX
+
+1. Open the folder that contains the parent, all chapters and local styles.
+   Select the parent `.tex` and click **Open Live Preview** in the editor title.
+   A chapter can also find a unique parent in the same or a higher directory.
+2. Edit a sentence in a chapter. Unsaved text appears on the page.
+   **Yumark: Show Cursor in Preview** locates the cursor. Saving follows
+   it unless `yumark.preview.followOnSave` is false. Click a word on the
+   page to open its source. Navigation inside an expanded macro can land on
+   the nearest literal text. Use Alt+click on a link to reach the source.
+3. **Export PDF** proposes `name.yumark.pdf`. Preview alone creates no project
+   files. The PDF is typeset by Yumark. LaTeX packages are interpreted only
+   where supported. Check the footer for deferred blocks and unconverted math.
+
+### Keep two editable files
+
+Save the manuscript and click **同期** in the status bar or editor title.
+The first sync creates `name.yu` next to `name.tex` and opens it alongside the
+original. Keep `name.yu.map.json`, generated files and attachments with it.
+For a diff, run **TeX ↔ Yumark の同期差分を確認**. Resolve overlapping edits
+passage by passage. An unverified change or an unsaved input stops the write.
+Replaced originals are kept under `Fuzukue-backups/`.
+
+- `yumark.sync.follow` defaults to `update`. External edits to a paired TeX
+  manuscript, including saved changes from a Git pull, flow into Yumark.
+  Your saved Yumark edits stay pending until you sync. Use `notify` for
+  notifications only or `off` to stop following external changes.
+- `yumark.sync.onSave` defaults to false. Turn it on for two-way sync on
+  save of an existing pair. It never creates a new pair on save.
+- Sync operates on local files. You decide which changes to commit or share.
+  [Workflow and limits](https://github.com/momota1029/fuzukue/blob/v3.0.0-preview.14/docs/tex-sync.md)
 
 ## New in 0.3.15
 

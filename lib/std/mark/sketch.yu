@@ -150,9 +150,18 @@ my rotated(s:str) = case s:
     "『" -> true
     "』" -> true
     _ -> false
+// Each vertical cell has a separate TeX node. Reopen nested emphasis in
+// that node, keeping a tcy group intact and the position count unchanged.
+my styled_cell(cell: span, rules: list span) =
+    my $items = [cell]
+    for rule in rules:
+        my end = span {font:standard,kind:"inline-rule",content:"",target:cite "rule" "end"}
+        &items = [rule]+$items+[end]
+    phrase {items:$items,}
 pub vertical_at({size=10,step=1.0,height=0.0,side = "below",align = "center"},p:(float,float),d: _ -> [typography] phrase) =
     my a = with_size(fragment d,size)
     my $cells:list span = []
+    my $markers = 0
     for part in a.items:
         if part.kind == "text":
             my n = builtin::str_len part.content
@@ -164,10 +173,13 @@ pub vertical_at({size=10,step=1.0,height=0.0,side = "below",align = "center"},p:
             &cells = $cells+[span {font:part.font,kind:"text",content:part.content,target:part.target}]
         else if part.kind == "inline": &cells = $cells+[part]
         else if part.kind == "glue": &cells = $cells+[span {font:part.font,kind:"text",content:"　",target:part.target}]
+        else if part.kind == "inline-rule":
+            &markers = $markers+1
+            &cells = $cells+[part]
         else if part.kind == "enter" or part.kind == "leave": ()
         else: builtin::abort "expected text or inline math in a vertical label"
-        if builtin::length($cells) > 96: builtin::abort "vertical label too long"
-    my n = builtin::length $cells
+        if builtin::length($cells)-$markers > 96: builtin::abort "vertical label too long"
+    my n = builtin::length($cells)-$markers
     if n == 0 or n > 96: builtin::abort "expected 1 to 96 cells in a vertical label"
     if not (step > 0.0): builtin::abort "expected positive step"
     my (x,y) = p
@@ -184,15 +196,24 @@ pub vertical_at({size=10,step=1.0,height=0.0,side = "below",align = "center"},p:
         _ -> builtin::abort "invalid column alignment"
     my $out:list span = []
     my $i = 0
+    my $rules:list span = []
     for cell in $cells:
+        if cell.kind == "inline-rule":
+            if cell.target.name == "end":
+                &rules = case $rules:
+                    [_,..rest] -> rest
+                    _ -> builtin::abort "unmatched label emphasis"
+            else: &rules = [cell]+$rules
+            next
         if not (cell.content == "　" or cell.content == " "):
             my at = (x,y+offset-before-($i+0.5)*step)
             my angle = if rotated(cell.content): 90.0 else: 0.0
             my pos = position at "center" angle
-            my run = (paper {site:"",}).render_block(phrase {items:[cell],})
+            my run = (paper {site:"",}).render_block(styled_cell cell $rules)
             my dims = style 0.0 0.0 0.0 0.0 (0,0,0) ((-1),(-1),(-1)) 0.0 false 0.0
             &out = $out+[cue ("node "+pos+dims+" "+size.show+" 0")]+run.items
         &i = $i+1
+    if not (builtin::length $rules == 0): builtin::abort "unclosed label emphasis"
     rows {items:$out,}
 
 pub sketch({x=1.0,y=1.0,unit = "cm",scale=1.0,canvas=(0.0,0.0),top=(-1.0),align = "center"},d: _ -> [typography,axes] rows) =

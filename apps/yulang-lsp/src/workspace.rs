@@ -16,6 +16,9 @@ use yu_core::effect::nominal::syntax::{
 pub struct Workspace {
     pub hierarchical_symbols: bool,
     open: BTreeMap<Url, Document>,
+    // TeX belongs to the other editor. Its saved state is required for
+    // synchronization, but it never enters the Yulang analyzer.
+    tex: BTreeMap<Url, (Arc<str>, i32)>,
     published: BTreeMap<Url, Value>,
     // Keep the exact snapshots used for chapter diagnostics until an edit.
     overlays: BTreeMap<Url, Analysis>,
@@ -30,6 +33,12 @@ struct Document {
 }
 
 impl Workspace {
+    pub fn buffers(&self) -> impl Iterator<Item = (&Url, &str)> {
+        self.open
+            .iter()
+            .map(|(k, d)| (k, d.source.as_ref()))
+            .chain(self.tex.iter().map(|(k, (s, _))| (k, s.as_ref())))
+    }
     pub fn query(&self, method: &str, params: &Value) -> Option<Value> {
         let uri = uri(params)?;
         let doc = self.open.get(&uri)?;
@@ -112,17 +121,22 @@ impl Workspace {
                 (p.text_document.text.into(), p.text_document.version)
             }
             "textDocument/didChange" => {
-                let Some(doc) = self.open.get(&uri) else {
+                let Some((source, version)) = self
+                    .open
+                    .get(&uri)
+                    .map(|doc| (&doc.source, doc.version))
+                    .or_else(|| self.tex.get(&uri).map(|(s, v)| (s, *v)))
+                else {
                     return Vec::new();
                 };
                 let Ok(p) = serde_json::from_value::<DidChangeTextDocumentParams>(params.clone())
                 else {
                     return Vec::new();
                 };
-                if p.text_document.version <= doc.version {
+                if p.text_document.version <= version {
                     return Vec::new();
                 }
-                let Some(text) = positions::edit(&doc.source, p.content_changes) else {
+                let Some(text) = positions::edit(source, p.content_changes) else {
                     return Vec::new();
                 };
                 (text.into(), p.text_document.version)
@@ -134,11 +148,22 @@ impl Workspace {
                 (doc.source.clone(), doc.version)
             }
             "textDocument/didClose" => {
+                if self.tex.remove(&uri).is_some() {
+                    return Vec::new();
+                }
                 self.open.remove(&uri);
                 return self.diagnostics(Some(&uri));
             }
             _ => return Vec::new(),
         };
+        if path.extension().is_some_and(|s| {
+            ["tex", "latex", "sty", "cls", "dtx", "ins"]
+                .iter()
+                .any(|ext| s.eq_ignore_ascii_case(ext))
+        }) {
+            self.tex.insert(uri, (source, version));
+            return Vec::new();
+        }
         let attached = Analysis::attachment(&path, source.clone());
         if method == "textDocument/didSave" && attached.is_none() {
             // The loader also probes absent paths. Saving a new file may

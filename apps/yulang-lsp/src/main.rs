@@ -3,6 +3,7 @@
 mod features;
 mod headings;
 mod positions;
+mod sync;
 mod workspace;
 
 use serde_json::{Value, json};
@@ -12,21 +13,69 @@ fn main() -> io::Result<()> {
     std::thread::Builder::new()
         .name("yulang-lsp".into())
         .stack_size(32 * 1024 * 1024)
-        .spawn(|| serve(io::stdin().lock(), io::stdout().lock()))?
+        .spawn(|| serve(io::stdout().lock()))?
         .join()
         .map_err(|_| io::Error::other("language server aborted"))?
 }
 
-fn serve(mut input: impl BufRead, mut out: impl Write) -> io::Result<()> {
+enum Event {
+    Frame(io::Result<Option<Vec<u8>>>),
+    Sync(sync::Completed),
+}
+
+fn serve(mut out: impl Write) -> io::Result<()> {
+    // A chapter import may have to resolve the parent book's folios.
+    // Continue handling edits, queries and shutdown during that work.
+    // Only this event loop reads the workspace and writes LSP frames.
+    let (tx, rx) = std::sync::mpsc::sync_channel(8);
+    let input = tx.clone();
+    std::thread::Builder::new()
+        .name("lsp-input".into())
+        .spawn(move || {
+            let mut stdin = io::stdin().lock();
+            loop {
+                let frame = read_frame(&mut stdin);
+                let done = !matches!(frame, Ok(Some(_)));
+                if input.send(Event::Frame(frame)).is_err() || done {
+                    break;
+                }
+            }
+        })?;
     let mut workspace = workspace::Workspace::default();
+    let mut sync = sync::Manuscripts::default();
     let mut initialized = false;
     let mut shutdown = false;
-    while let Some(body) = read_frame(&mut input)? {
+    loop {
+        if !shutdown {
+            sync.start(&workspace, &tx)?;
+        }
+        let body = match rx.recv() {
+            Ok(Event::Sync(result)) => {
+                if !shutdown && let Some(event) = sync.completed(&workspace, result) {
+                    send(&mut out, event)?;
+                }
+                continue;
+            }
+            Ok(Event::Frame(frame)) => match frame? {
+                Some(body) => body,
+                None => break,
+            },
+            Err(_) => break,
+        };
         let Ok(message) = serde_json::from_slice::<Value>(&body) else {
             send(&mut out, error(Value::Null, -32700, "Parse error"))?;
             continue;
         };
         let method = message["method"].as_str().unwrap_or_default();
+        if method.is_empty() && !message.is_null() && message.get("method").is_none() {
+            if initialized
+                && !shutdown
+                && let Some(event) = sync.answer(&workspace, &message)
+            {
+                send(&mut out, event)?;
+            }
+            continue;
+        }
         let params = &message["params"];
         if method == "exit" {
             return if shutdown {
@@ -43,7 +92,7 @@ fn serve(mut input: impl BufRead, mut out: impl Write) -> io::Result<()> {
                         ["documentSymbol"]["hierarchicalDocumentSymbolSupport"]
                         .as_bool()
                         .unwrap_or(false);
-                    json!({"serverInfo":{"name":"yulang-lsp","version":env!("CARGO_PKG_VERSION")},
+                    let mut info = json!({"serverInfo":{"name":"yulang-lsp","version":env!("CARGO_PKG_VERSION")},
                     "capabilities":{
                         "positionEncoding":"utf-16",
                         "textDocumentSync":{"openClose":true,"change":2,"save":true},
@@ -54,7 +103,9 @@ fn serve(mut input: impl BufRead, mut out: impl Write) -> io::Result<()> {
                             "legend":{"tokenTypes":features::LEGEND,"tokenModifiers":["declaration"]},
                             "full":true,"range":false
                         }
-                    }})
+                    }});
+                    sync.configure(params, &mut info["capabilities"]);
+                    info
                 }
                 _ if !initialized => {
                     send(&mut out, error(id, -32002, "Server not initialized"))?;
@@ -66,6 +117,17 @@ fn serve(mut input: impl BufRead, mut out: impl Write) -> io::Result<()> {
                 }
                 "shutdown" => {
                     shutdown = true;
+                    Value::Null
+                }
+                "textDocument/codeLens" | "textDocument/codeAction" => {
+                    sync.actions(&workspace, method, params)
+                }
+                "workspace/executeCommand"
+                    if params["command"] == sync::COMMAND || params["command"] == sync::PREVIEW =>
+                {
+                    if let Some(event) = sync.execute(&workspace, params) {
+                        send(&mut out, event)?;
+                    }
                     Value::Null
                 }
                 "textDocument/hover"
@@ -84,6 +146,9 @@ fn serve(mut input: impl BufRead, mut out: impl Write) -> io::Result<()> {
             send(&mut out, json!({"jsonrpc":"2.0","id":id,"result":result}))?;
         } else if initialized && !shutdown {
             for event in workspace.notify(method, params) {
+                send(&mut out, event)?;
+            }
+            for event in sync.observed(&workspace, method, params) {
                 send(&mut out, event)?;
             }
         }

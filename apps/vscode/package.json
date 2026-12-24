@@ -2,7 +2,7 @@
   "name": "yulang-yumark",
   "displayName": "Yulang and Yumark",
   "description": "Edit Yulang and typeset Yumark manuscripts with a live Canvas preview and PDF export.",
-  "version": "0.3.15",
+  "version": "0.3.16",
   "publisher": "momota1029",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/momota1029/yulang", "directory": "apps/vscode" },
@@ -11,22 +11,46 @@
   "extensionKind": ["workspace"],
   "capabilities": { "untrustedWorkspaces": { "supported": false }, "virtualWorkspaces": { "supported": false } },
   "main": "./dist/extension.cjs",
+  "activationEvents": ["onLanguage:latex", "onLanguage:tex", "onLanguage:yulang-yumark"],
   "contributes": {
     "languages": [{ "id": "yulang-yumark", "aliases": ["Yulang and Yumark", "Yulang", "Yumark"], "extensions": [".yu"], "configuration": "./language-configuration.json" }],
     "commands": [
       { "command": "yumark.preview", "title": "Yumark: Open Live Preview", "icon": "$(open-preview)" },
-      { "command": "yumark.reveal", "title": "Yumark: Show Cursor in Preview" },
-      { "command": "yumark.export", "title": "Yumark: Export PDF" }
+      { "command": "yumark.reveal", "title": "Yumark: Show Cursor in Preview", "icon": "$(go-to-file)" },
+      { "command": "yumark.export", "title": "Yumark: Export PDF" },
+      { "command": "yumark.sync", "title": "TeX ↔ Yumark を同期", "icon": "$(sync)" },
+      { "command": "yumark.syncPreview", "title": "TeX ↔ Yumark の同期差分を確認", "icon": "$(diff)" }
     ],
     "menus": {
-      "editor/title": [{ "command": "yumark.preview", "when": "resourceLangId == yulang-yumark", "group": "navigation" }],
+      "editor/title": [
+        { "command": "yumark.preview", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i", "group": "navigation" },
+        { "command": "yumark.reveal", "when": "yumark.open && resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i", "group": "navigation@2" },
+        { "command": "yumark.sync", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i", "group": "navigation@1" },
+        { "command": "yumark.syncPreview", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i", "group": "1_yumark" }
+      ],
       "commandPalette": [
-        { "command": "yumark.preview", "when": "editorLangId == yulang-yumark" },
-        { "command": "yumark.reveal", "when": "editorLangId == yulang-yumark && yumark.open" },
+        { "command": "yumark.sync", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i" },
+        { "command": "yumark.syncPreview", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i" },
+        { "command": "yumark.preview", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i" },
+        { "command": "yumark.reveal", "when": "yumark.open && resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i" },
         { "command": "yumark.export", "when": "yumark.open" }
       ]
     },
-    "configurationDefaults": { "[yulang-yumark]": { "editor.semanticHighlighting.enabled": true } }
+    "configurationDefaults": { "[yulang-yumark]": { "editor.semanticHighlighting.enabled": true } },
+    "configuration": {
+      "title": "TeX ↔ Yumark",
+      "properties": {
+        "yumark.preview.followOnSave": { "type": "boolean", "default": true, "description": "開いている TeX または Yumark のプレビューで、保存時にカーソルの行へ移動する。", "scope": "resource" },
+        "yumark.sync.onSave": { "type": "boolean", "default": false, "description": "保存時に対応表のある TeX と Yumark を同期する。競合した場合は手動で同期する。", "scope": "resource" },
+        "yumark.sync.follow": {
+          "type": "string", "default": "update", "scope": "resource",
+          "enum": ["update", "notify", "off"],
+          "enumDescriptions": ["保存済みの変更と競合しない箇所を Yumark に反映する。自分の編集は手動同期まで TeX に書き戻さない。", "差分を確認できる通知を表示する。", "外部ファイルの変更を監視しない。"],
+          "description": "開いている原稿の TeX や分割ファイルが外部で更新されたときの動作。"
+        },
+        "yumark.sync.serverPath": { "type": "string", "default": "", "description": "Fuzukue の fuzukue-v3-server の絶対パス。空欄なら標準のインストール先から探す。", "scope": "machine" }
+      }
+    }
   },
   "scripts": {
     "build": "node build.mjs",

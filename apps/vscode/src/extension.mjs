@@ -2,17 +2,19 @@ import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/node";
 import { executable } from "./engine.mjs";
 import { openPreview } from "./preview.mjs";
+import { registerSync } from "./sync.mjs";
 
 let client;
 export function activate(context) {
     const dir = context.asAbsolutePath("dist");
+    registerSync(vscode, context);
     let current;
     const command = (name, fn) => context.subscriptions.push(vscode.commands.registerCommand(name, fn));
     command("yumark.preview", (uri) => {
         const editor = vscode.window.activeTextEditor;
         const root = uri || editor?.document.uri;
-        if (!root || root.scheme !== "file" || !root.fsPath.endsWith(".yu")) {
-            return vscode.window.showInformationMessage("Open the parent .yu file to preview a manuscript.");
+        if (!root || root.scheme !== "file" || !/\.(yu|tex)$/i.test(root.fsPath)) {
+            return vscode.window.showInformationMessage("Open a .yu or .tex file to preview a manuscript.");
         }
         current?.dispose();
         current = openPreview(dir,root,editor?.viewColumn,() => {
@@ -27,6 +29,7 @@ export function activate(context) {
 
     const language = context.extension.packageJSON.contributes.languages[0].id;
     client = new LanguageClient(language, "Yulang", {command:executable(dir,"yulang-lsp")}, {
+        initializationOptions:{manuscriptSync:false},
         documentSelector:[{language,scheme:"file"}, {scheme:"file",pattern:"**/*.bib"}],
     });
     client.start().catch(e => vscode.window.showErrorMessage("Yulang LSP: " + e.message));
