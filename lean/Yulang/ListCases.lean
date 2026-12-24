@@ -53,6 +53,23 @@ theorem complementary_bits (no yes : Test) (q : EndOffset) (xs : List Bool)
 
 variable {A Key α : Type} {n : Nat} {Γ : List Shape} {s : Shape}
 
+/-- A set of arms may cover one position by inspecting all its constructors
+and their payloads. The length check must admit each of those arms. -/
+theorem projected_coverage (arms : List (Test × (A → Prop))) (q : EndOffset)
+    (xs : List A) (ok : ∀ a ∈ arms, q.inTest a.1 ∧ a.1.fits xs.length)
+    (nonempty : arms ≠ []) (cover : ∀ x, ∃ a ∈ arms, a.2 x) :
+    ∃ a ∈ arms, a.1.fits xs.length ∧ ∃ x, xs[q.index xs.length]? = some x ∧ a.2 x := by
+  obtain ⟨b, hb⟩ := List.exists_mem_of_ne_nil arms nonempty
+  obtain ⟨site, fits⟩ := ok b hb
+  have len : b.1.width ≤ xs.length := by
+    unfold Test.fits at fits
+    split at fits <;> simp_all
+  have inside : q.index xs.length < xs.length := by
+    unfold Test.width at len
+    cases q <;> simp only [EndOffset.index, EndOffset.inTest] at * <;> omega
+  obtain ⟨a, ha, test⟩ := cover xs[q.index xs.length]
+  exact ⟨a, ha, (ok a ha).2, _, List.getElem?_eq_getElem inside, test⟩
+
 structure Parts (A : Type) where
   front : List A
   rest : List A

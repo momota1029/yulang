@@ -302,6 +302,7 @@ import Yulang.FieldBoundary
 import Yulang.TrainingBlocks
 import Yulang.ScriptBatches
 import Yulang.NestedColumns
+import Yulang.CollectionEquality
 import Yulang.FoldColumns
 import Yulang.BiocSparse
 import Yulang.BiocFiles

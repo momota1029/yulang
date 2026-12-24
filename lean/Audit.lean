@@ -3225,6 +3225,9 @@ run_cmd do
 #print axioms Yulang.NestedColumns.optional_read
 #print axioms Yulang.NestedColumns.optional_replace
 #print axioms Yulang.NestedColumns.specializeFirst
+#print axioms Yulang.CollectionEquality.optional_iff
+#print axioms Yulang.CollectionEquality.list_iff
+#print axioms Yulang.CollectionEquality.packed_iff
 #print axioms Yulang.FoldColumns.pack_nil
 #print axioms Yulang.FoldColumns.pack_append
 #print axioms Yulang.FoldColumns.pack_fold
@@ -4114,6 +4117,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.FieldInference.Slot.eval_update
 #print axioms Yulang.UnifiedInference.FieldInference.Slot.update_sound
 #print axioms Yulang.UnifiedInference.ListCases.cut_exact
+#print axioms Yulang.UnifiedInference.ListCases.projected_coverage
 #print axioms Yulang.UnifiedInference.ListCases.attempt_bad_length
 #print axioms Yulang.UnifiedInference.ListCases.guardedChoice_commits
 #print axioms Yulang.UnifiedInference.ListCases.covers_exact
