@@ -239,6 +239,27 @@ fn a_shared_store_falls_back_to_full_checking_without_replacing_the_entry() {
 }
 
 #[test]
+fn a_saved_collection_keeps_tag_projections_and_numeric_widths() {
+    let p = Project::new(
+        r#"mod seed:
+    pub n = 1
+my xs = [nil,just seed::n]
+case xs:
+    [nil,just a] -> say: [just a,nil] == [just 1,nil]
+    _ -> say false
+say: [9007199254740993,1.0].eq [9007199254740992,1.0]
+say: [9007199254740993] == [9007199254740992]
+"#,
+    );
+    let run = || p.compare(&["main.yu"]);
+    assert_eq!(run().stdout, b"true\ntrue\nfalse\n");
+    let image = p.mark();
+    let time = modified(&image);
+    assert_eq!(run().stdout, b"true\ntrue\nfalse\n");
+    assert_eq!(modified(&image), time);
+}
+
+#[test]
 fn a_saved_module_keeps_the_lexical_meaning_of_a_nullfix_use() {
     let p = Project::new("use mod tools::*\nsay: (last, read 4)\n");
     p.write("tools.yu", "pub last = 7\npub read x = x+last\n");

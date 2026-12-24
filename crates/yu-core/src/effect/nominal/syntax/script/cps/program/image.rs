@@ -89,6 +89,24 @@ mod tests {
     }
 
     #[test]
+    fn collection_comparisons_keep_the_element_dictionary() {
+        round_trip(
+            r#"struct item {v:int, memo:str}
+impl Eq item:
+    our x.eq y = x.v == y.v
+my x = item {v:1,memo:"first"}
+my y = item {v:1,memo:"other"}
+my xs = [nil, just x]
+case xs:
+    [nil, just a] -> say: [just a, nil] == [just y, nil]
+    _ -> say false
+say: [just y, nil] == [just x, nil]
+say: [just y, nil] == [nil, just x]"#,
+            b"true\ntrue\nfalse\n",
+        );
+    }
+
+    #[test]
     fn continuations_and_numeric_constants_survive_only_as_code_and_values() {
         round_trip(
             include_str!(concat!(
