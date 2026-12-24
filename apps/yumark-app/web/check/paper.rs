@@ -76,6 +76,7 @@ fn exercise(
     reference.open(&path(0), false)?;
     ensure!(live.eval("document.querySelector('[data-choices]').hidden")? == true);
     compare(live, reference, false).context("initial HTML without scripts")?;
+    select_fraction(live).context("select a fraction without scripts")?;
     live.open(&buttons, true)?;
     live.eval("window.initialFormula=document.querySelector('[data-formula]');true")?;
     for width in [960, 375, 320] {
@@ -148,7 +149,39 @@ fn exercise(
         ensure!(label == labels[i]);
         reference.open(&path(i), false)?;
         compare(live, reference, true).with_context(|| format!("slider {}", labels[i]))?;
+        select_fraction(live).with_context(|| format!("copy after selecting {}", labels[i]))?;
     }
+    Ok(())
+}
+
+fn select_fraction(tab: &mut Browser) -> Result<()> {
+    let target = tab.eval(
+        r#"(() => {
+            const cell = [...document.querySelectorAll('.rhs[data-formula]')]
+                .find(e => e.querySelector('mfrac') && e.getBoundingClientRect().width);
+            const label = cell.querySelector('.yu-text');
+            if (!label.innerText || label.innerText !== label.textContent ||
+                !label.textContent.includes('/')) throw Error('unreadable fraction');
+            cell.scrollIntoView({block: 'center', behavior: 'instant'});
+            const box = cell.querySelector('svg').getBoundingClientRect();
+            return [box.left + .4, box.right - .4, box.y + box.height / 2, label.textContent];
+        })()"#,
+    )?;
+    let (start, end, y, label): (f64, f64, f64, String) = serde_json::from_value(target)?;
+    for (event, x, buttons) in [
+        ("mousePressed", start, 1),
+        ("mouseMoved", (start + end) / 2., 1),
+        ("mouseMoved", end, 1),
+        ("mouseReleased", end, 0),
+    ] {
+        tab.send(
+            "Input.dispatchMouseEvent",
+            json!({"type": event, "x": x, "y": y, "button":"left", "buttons":buttons, "clickCount":1}),
+        )?;
+    }
+    let selected = tab.eval("getSelection().toString()")?;
+    ensure!(selected == label, "drag expected {label:?}, got {selected}");
+    tab.eval("getSelection().removeAllRanges(); scrollTo(0, 0); true")?;
     Ok(())
 }
 

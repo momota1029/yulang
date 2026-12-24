@@ -32,17 +32,18 @@ p math[display=inline]{margin-inline:0}
 [data-math-gap]{word-spacing:.25em;line-height:0}
 [data-math-gap]::before{content:' ';white-space:normal;font-size:0;word-spacing:inherit}
 [data-formula]{display:inline-block;position:relative;line-height:0;white-space:nowrap}
-[data-formula]>svg{display:inline;margin:0;overflow:visible;max-width:none;pointer-events:none;user-select:none}
+[data-formula]>svg{display:inline;margin:0;overflow:visible;max-width:none;pointer-events:none;-webkit-user-select:none;user-select:none}
 /* Even an empty MathML box can contribute a minimum width in Firefox. */
-[data-formula]>math{position:absolute;left:0;top:0;display:inline-block;width:0;height:0;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;pointer-events:none;user-select:none}
+[data-formula]>math{position:absolute;left:0;top:0;display:inline-block;width:0;height:0;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;pointer-events:none;-webkit-user-select:none;user-select:none}
 [data-formula]>math *{display:inline}
 /* Compress only the selection text to minimize fallback font differences.
    Leave the caret up to 46% of a cell (4.2px) at the start and 1.5px
    at the end for drags along the rounded edges of the responsive SVG.
    The two negative margins cancel the line height without removing
-   the text from inline selection in Chromium. */
-.yu-text{display:inline-block;position:relative;width:100%;margin-inline-end:-100%;height:0;vertical-align:baseline;container-type:inline-size;white-space:pre;line-height:0;word-spacing:0;text-align:left;direction:ltr;text-indent:0;color:transparent;user-select:text;cursor:text;forced-color-adjust:none;overflow-x:clip;overflow-y:visible;overflow-clip-margin:1px}
-.yu-text>span{--yu-start:min(420px,4600cqi / var(--n));display:inline-block;position:relative;top:var(--dy,0em);margin-top:-.89em;margin-bottom:-.26em;width:calc(10000% + 150px);height:1.15em;font:1em/1.15 monospace;text-indent:var(--yu-start);letter-spacing:calc((10000cqi - var(--yu-start)) / var(--n) - 1ch);transform-origin:0 50%;transform:scale(.01,var(--sy,1));user-select:text}
+   the text from inline selection in Chromium. WebKit drops text from
+   a clipped zero-height box, so keep 1px and offset it in the margin. */
+.yu-text{display:inline-block;position:relative;width:100%;margin-inline-end:-100%;height:1px;margin-bottom:-1px;vertical-align:baseline;container-type:inline-size;white-space:pre;line-height:0;word-spacing:0;text-align:left;direction:ltr;text-indent:0;color:transparent;-webkit-user-select:text;user-select:text;cursor:text;forced-color-adjust:none;overflow-x:clip;overflow-y:visible;overflow-clip-margin:1px}
+.yu-text>span{--yu-start:min(420px,4600cqi / var(--n));display:inline-block;position:relative;top:var(--dy,0em);margin-top:-.89em;margin-bottom:-.26em;width:calc(10000% + 150px);height:1.15em;font:1em/1.15 monospace;text-indent:var(--yu-start);letter-spacing:calc((10000cqi - var(--yu-start)) / var(--n) - 1ch);transform-origin:0 50%;transform:scale(.01,var(--sy,1));-webkit-user-select:text;user-select:text}
 .yu-text>span::selection{color:transparent;background:rgba(78,146,236,.4)}
 @media print{.yu-text{display:none}}
 [data-formula].rhs{padding-inline-start:.278em}
