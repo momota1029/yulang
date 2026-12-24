@@ -7,6 +7,7 @@ use crate::{interval::Base, recursive::branch::Value};
 #[derive(Clone, Copy, Eq, PartialEq, Hash)]
 pub(crate) enum SystemOp {
     Process,
+    Environment,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -19,10 +20,12 @@ pub(crate) struct SystemTags {
 #[cfg_attr(target_family = "wasm", expect(dead_code))]
 pub(crate) enum SystemRequest<'a> {
     Process(&'a str, &'a [Value]),
+    Environment(&'a str),
 }
 
 #[cfg_attr(target_family = "wasm", expect(dead_code))]
 pub(crate) enum SystemReply {
+    OptionalText(Option<String>),
     Process {
         code: Option<i32>,
         stdout: Vec<u8>,
@@ -34,6 +37,7 @@ impl SystemOp {
     pub(crate) fn error(self) -> &'static str {
         match self {
             Self::Process => "std::io::process::process_err",
+            Self::Environment => "std::io::env::env_err",
         }
     }
 
@@ -60,6 +64,11 @@ impl SystemOp {
             return false;
         }
         match self {
+            Self::Environment => {
+                q.payload.is_some_and(|i| part(i, Kind::Scalar, Base::Str))
+                    && matches!(recipe(tags.success), Some([Source::Cell(t)]) if part(*t, Kind::Scalar, Base::Str))
+                    && matches!(tags.absent.and_then(recipe), Some([]))
+            }
             Self::Process => {
                 q.payload.is_some_and(|i| kind(i) == Kind::Closure)
                     && matches!(recipe(tags.success),
@@ -78,6 +87,12 @@ impl SystemOp {
         provider: impl FnOnce(RequestKind<'_>) -> Option<Response>,
     ) -> Option<Slot> {
         let request = match self {
+            Self::Environment => {
+                let Value::Text(key) = &payload?.atom()?.value else {
+                    return None;
+                };
+                SystemRequest::Environment(key)
+            }
             Self::Process => {
                 let Slot::Closure(packet) = payload? else {
                     return None;
@@ -96,6 +111,10 @@ impl SystemOp {
         };
         let (tag, fields) = match (self, reply) {
             (_, Err(why)) => (tags.failure, vec![Slot::scalar(Value::Text(why))]),
+            (Self::Environment, Ok(SystemReply::OptionalText(text))) => match text {
+                Some(s) => (tags.success, vec![Slot::scalar(Value::Text(s.into()))]),
+                None => (tags.absent?, vec![]),
+            },
             (
                 Self::Process,
                 Ok(SystemReply::Process {
@@ -116,6 +135,7 @@ impl SystemOp {
                 fields.push(bytes(stdout));
                 (tag, fields)
             }
+            _ => return None,
         };
         Some(Slot::Closure(Rc::new(Closure {
             tag,

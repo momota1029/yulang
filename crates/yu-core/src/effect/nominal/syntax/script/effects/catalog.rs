@@ -339,7 +339,11 @@ impl Catalog {
         if qualified == "std::io::file::file" && ops.len() == 9 {
             return Ok(());
         }
-        if qualified == "std::io::process::process" && ops.len() == 1 {
+        if matches!(
+            qualified.as_str(),
+            "std::io::process::process" | "std::io::env::env"
+        ) && ops.len() == 1
+        {
             return Ok(());
         }
         if qualified == "std::io::hdf5" {
@@ -594,8 +598,8 @@ impl Catalog {
                 output
             } else if let Some((net::MODULE, attached)) = module {
                 net::output(&result, attached)?
-            } else if let Some((system::PROCESS, attached)) = module {
-                system::output(&result, attached)?
+            } else if let Some((path @ (system::PROCESS | system::ENV), attached)) = module {
+                system::output(path, &result, attached)?
             } else if let Some((path, attached)) = module
                 && types.path_layout.is_some()
                 && result.first_child().is_none()
@@ -770,6 +774,7 @@ impl Catalog {
             match name {
                 "net_err" => return self.names.get(net::ERROR).copied(),
                 "process_err" => return self.names.get(SystemOp::Process.error()).copied(),
+                "env_err" => return self.names.get(SystemOp::Environment.error()).copied(),
                 _ => (),
             }
         }

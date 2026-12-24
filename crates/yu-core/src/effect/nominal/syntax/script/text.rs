@@ -535,7 +535,7 @@ impl Driver<'_> {
                     if files {
                         self.prepare_file(&item)?;
                     }
-                    if matches!(module, Module::Process) {
+                    if matches!(module, Module::Process | Module::Env) {
                         self.prepare_system(path, &item)?;
                     }
                 }

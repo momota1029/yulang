@@ -79,8 +79,20 @@ impl Source<'_, '_> {
             };
             let parent = self.d.effects.catalog.error_parent(name)?;
             let owner = self.d.lib.exports.owner("result")?;
-            let ok = if let Payload::SystemResult(_, layout) = ty {
-                products::nominal(self.d, self.g, layout, provided)?
+            let ok = if let Payload::SystemResult(op, layout) = ty {
+                use crate::recursive::branch::handlers::SystemOp;
+                match op {
+                    SystemOp::Process => products::nominal(self.d, self.g, layout?, provided)?,
+                    SystemOp::Environment => {
+                        let text = products::leaf(
+                            self.g,
+                            Payload::Scalar(Bound::scalar(Base::Str)),
+                            provided,
+                        )?;
+                        let option = self.d.lib.exports.owner("opt")?;
+                        self.g.enumeration(option, "opt", &[text], provided)
+                    }
+                }
             } else if let Payload::NetResult(layout) = ty {
                 match layout {
                     Some(id) => products::nominal(self.d, self.g, id, provided)?,

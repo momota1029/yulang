@@ -523,7 +523,7 @@ pub(super) enum Payload {
     IoResult(Bound),
     IoPair(Bound),
     NetResult(Option<usize>),
-    SystemResult(crate::recursive::branch::handlers::SystemOp, usize),
+    SystemResult(crate::recursive::branch::handlers::SystemOp, Option<usize>),
     Local(usize),
     Parameter(usize),
 }

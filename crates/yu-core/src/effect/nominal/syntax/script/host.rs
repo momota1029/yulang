@@ -65,6 +65,9 @@ impl Host {
                     crate::recursive::branch::handlers::SystemRequest::Process(..) => {
                         "std::io::process"
                     }
+                    crate::recursive::branch::handlers::SystemRequest::Environment(..) => {
+                        "std::io::env"
+                    }
                 };
                 Err(unavailable(name, site))
             }

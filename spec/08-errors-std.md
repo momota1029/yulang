@@ -220,6 +220,19 @@ NCBI の `fasterq-dump` に渡して FASTQ として読む。通常の FASTQ は
 固定版 Y2 `docs/language/server-resource-contract.md` の Request / Response Policy と
 Native Socket Startup Slice。[実行境界と核の範囲](../notes/design/2026-12-24-native-requests.md)を参照。
 
+### `std::io::env` の取得　〔確定、2026-12-24〕
+
+[`std::io::env::get name`](../lib/std/io/env.yu) は変数名を `str` で受け、
+実行中のプロセスの環境を読む。値があれば `just` に文字列を入れ、
+空の値も `just ""` で保持する。変数がなければ `nil` を返す。
+値を UTF-8 に変換できなければ `env_err::failed str` で捕捉できる。
+操作 `std::io::env::env::lookup` は名前を受け取り `result (opt str) env_err`
+を返す。プレビューと未対応ホストは実際の環境を読まない。
+
+出典は 2026-12-24 のユーザー決定（通常のネイティブ版、環境変数の取得は
+`opt`、失敗は捕捉可能）と [§5 の操作と捕捉](05-effects.md)。
+[実行境界と核の範囲](../notes/design/2026-12-24-native-requests.md)を参照。
+
 ### `std::io::process` の実行　〔確定、2026-12-24〕
 
 `std::io::process::run program args` は実行ファイル名を `str`、引数列を

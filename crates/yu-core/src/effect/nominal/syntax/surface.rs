@@ -157,8 +157,10 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                     testing = true;
                 }
                 if t.kind() == K::Identifier.into() {
-                    if matches!(t.text(), "map" | "set" | "process" | "json" | "regex")
-                        && (kind == K::PathTail.into() || kind == K::TypePathTail.into())
+                    if matches!(
+                        t.text(),
+                        "map" | "set" | "process" | "env" | "json" | "regex"
+                    ) && (kind == K::PathTail.into() || kind == K::TypePathTail.into())
                     {
                         qualified.push(rowan::TextSize::from((offset - t.text().len()) as u32));
                     }
@@ -291,6 +293,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 (Ok("data"), "json") => "std::data::json",
                 (Ok("data"), "set") => "std::data::set",
                 (Ok("io"), "process") => "std::io::process",
+                (Ok("io"), "env") => "std::io::env",
                 (Ok("text"), "regex") => "std::text::regex",
                 _ => continue,
             };

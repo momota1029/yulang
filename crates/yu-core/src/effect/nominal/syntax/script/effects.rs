@@ -133,7 +133,7 @@ enum Ty {
     Bytes(usize),
     Request(usize),
     NetResult(Option<usize>),
-    SystemResult(SystemOp, usize),
+    SystemResult(SystemOp, Option<usize>),
     Metadata(usize),
     Local(usize),
     Param(usize),

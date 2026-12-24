@@ -24,6 +24,7 @@ scripts! {
     File => "io/file.yu",
     Net => "io/net.yu",
     Process => "io/process.yu",
+    Env => "io/env.yu",
     Time => "time.yu",
     Int => "int.yu",
     List => "data/list.yu",

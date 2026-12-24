@@ -1,5 +1,5 @@
-//! Only the native provider inspects process inputs. Catching the operation
-//! does not open a child, even when its continuation is resumed repeatedly.
+//! Only the native provider sees the process environment or starts
+//! a child. User handlers take precedence, even across resumptions.
 use super::Value;
 use crate::recursive::branch::handlers::{SystemReply, SystemRequest};
 use std::{
@@ -9,6 +9,19 @@ use std::{
 
 pub(super) fn serve(request: SystemRequest<'_>) -> io::Result<SystemReply> {
     match request {
+        SystemRequest::Environment(name) => {
+            let value = match std::env::var(name) {
+                Ok(text) => Some(text),
+                Err(std::env::VarError::NotPresent) => None,
+                Err(std::env::VarError::NotUnicode(_)) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "environment value is not UTF-8",
+                    ));
+                }
+            };
+            Ok(SystemReply::OptionalText(value))
+        }
         SystemRequest::Process(program, args) => {
             // Windows may implicitly invoke cmd.exe for batch files.
             #[cfg(windows)]

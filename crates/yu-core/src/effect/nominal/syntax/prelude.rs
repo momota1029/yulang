@@ -356,6 +356,7 @@ impl Module {
         "std::io::file" => File,
         "std::io::net" => Net,
         "std::io::process" => Process,
+        "std::io::env" => Env,
         "std::time" => Time,
         "std::int" => Int,
         "std::data::range" => Range,
