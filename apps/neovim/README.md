@@ -9,7 +9,7 @@ for synchronization.
 
 ## Install
 
-Download [yulang-yumark-neovim.zip](https://github.com/momota1029/yulang/releases/download/v0.2.0-preview.14/yulang-yumark-neovim.zip).
+Download [yulang-yumark-neovim.zip](https://github.com/momota1029/yulang/releases/download/v0.2.0-preview.15/yulang-yumark-neovim.zip).
 In Neovim, `:echo stdpath('data')` prints the data directory. Unzip into
 `site/pack/yulang/start` under that directory. The resulting path should
 end in `start/yumark.nvim/plugin/yumark.lua`. Restart Neovim and run

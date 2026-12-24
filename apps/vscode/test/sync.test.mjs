@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { findServer, invoke, subscriptions, synchronize, unsaved } from "../src/sync.mjs";
 
-const root = resolve("論文 1");
+const root = resolve("Shared 論文 1");
 const file = join(root, "main.yu");
 const uri = (fsPath, scheme = "file") => ({ scheme, fsPath, toString: () => scheme + ":" + fsPath });
 const ready = {
@@ -98,8 +98,10 @@ test("directory subscriptions survive replacements, settle a batch once and rele
     sub.close(opened[1]);
     const chapter = join(root, "chapters", "test.tex");
     const watcher = watchers.get(dirname(chapter));
-    watcher.remove(uri(chapter));
-    watcher.create(uri(chapter));
+    assert.ok(watcher, "retain the spelling of the watched directory");
+    const event = uri(process.platform === "win32" ? chapter.toUpperCase() : chapter);
+    watcher.remove(event);
+    watcher.create(event);
     watcher.change(uri(join(root,"chapters","unrelated.tex")));
     await wait(780);
     assert.deepEqual(checked, [["main.yu","follow"]]);

@@ -156,17 +156,23 @@ export function subscriptions(vscode, context, check) {
     }
     function track(uri, root, inputs) {
         if (disposed || !opened(uri)) return;
-        const files = new Set(inputs.map(p => key(join(root, p))));
-        const folders = new Set(Array.from(files, file => dirname(file)));
+        // Fold case for matching Windows notifications only. RelativePattern
+        // needs the spelling of the actual directory, including its drive.
+        const files = new Set(), folders = new Map();
+        for (const input of inputs) {
+            const file = join(root, input), dir = dirname(file);
+            files.add(key(file));
+            if (!folders.has(key(dir))) folders.set(key(dir), dir);
+        }
         const previous = documents.get(key(uri.fsPath));
         documents.set(key(uri.fsPath), { uri, folders, files });
-        for (const dir of folders) {
-            if (directories.has(dir)) continue;
+        for (const [id, dir] of folders) {
+            if (directories.has(id)) continue;
             const watcher = workspace.createFileSystemWatcher(new vscode.RelativePattern(dir, "*"));
             watcher.onDidChange(changed);
             watcher.onDidCreate(changed);
             watcher.onDidDelete(changed);
-            directories.set(dir, watcher);
+            directories.set(id, watcher);
         }
         prune();
         // A checkout can land between reading the map and installing
