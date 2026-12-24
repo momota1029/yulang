@@ -76,6 +76,42 @@ def comparisons(cli, emit):
     return count
 
 
+def fold_cases():
+    yield "convert", r"""my read_value = std::text::str::to_int
+my text = ["","1","2"]
+my xs = text.fold []: \acc s -> acc+[s.to_int]
+my ys = text.map read_value
+case xs:
+    [nil,just a,just b] -> say: (a,b,xs == ys,xs.eq [nil,just 1,just 2])
+    _ -> say false
+my z = text.fold nil: \acc s -> s.to_int
+say: (z,z == just 2,z.eq nil)
+""", ["(1, 2, true, true)", "(just 2, true, false)"]
+    yield "missing", r"""my xs = ["q",""].fold []: \acc s -> acc+[s.to_int]
+my ys = ["","q"].map: \s -> s.to_int
+say: (xs == ys,xs.eq [nil,nil],xs == [just 1,nil])
+my none = ["q",""].fold nil: \acc s -> s.to_int
+say: (none == nil,none.eq (just 1))
+""", ["(true, true, false)", "(true, false)"]
+    yield "nested", r"""my xs = [[1,2],[],[3]].fold []: \acc x -> acc+[just x]
+say: (xs == [just [1,2],just [],just [3]],xs.eq [just [1,2],nil,just [3]])
+case xs:
+    [just [a,b],just [],just [c]] -> say (a,b,c)
+    _ -> say false
+""", ["(true, false)", "(1, 2, 3)"]
+    # Detect reversed operands and shortcuts based on shared storage.
+    yield "ordered", r"""struct leaf {key:int}
+impl Eq leaf:
+    our x.eq y = x.key == 1 and y.key == 2
+my a = leaf {key:1}
+my b = leaf {key:2}
+my xs = [a,a].fold []: \acc x -> acc+[just x]
+my ys = [just b,just b]
+say: (xs == xs,xs == ys,ys.eq xs,ys.eq ys)
+say: (just xs == just ys, [ys] == [xs])
+""", ["(false, true, false, false)", "(true, false)"]
+
+
 def sharing(cli):
     valid = invalid = 0
     for seed in ("[nil]", "[nil]+[nil]", "[]+[]", "[]"):
@@ -106,5 +142,9 @@ if __name__ == "__main__":
     if args.emit:
         args.emit.mkdir()
     pairs = comparisons(args.cli, args.emit)
+    for name, source, expected in fold_cases():
+        check(args.cli, source, expected)
+        if args.emit:
+            (args.emit / f"fold-{name}.yu").write_text(source, encoding="utf-8")
     valid, invalid = sharing(args.cli)
     print(f"{pairs} ordered pairs per spelling, {valid} valid and {invalid} invalid sharing cases")
