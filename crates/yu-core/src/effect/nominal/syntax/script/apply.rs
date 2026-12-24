@@ -350,6 +350,7 @@ impl Driver<'_> {
         // belongs only to the calls that actually need it.
         match callee {
             Data::Function(f) => self.supply_parameter(scope, Partial::new(f), arg, site),
+            Data::OpenMember(prefix) => self.extend_member(scope, prefix, arg, site),
             Data::Partial(p) => self.supply_parameter(scope, Rc::unwrap_or_clone(p), arg, site),
             Data::Callback(f) => self.callback(scope, &f, arg, site),
             Data::Fold(f) => self.fold_arg(env, f, arg, site),
@@ -958,8 +959,11 @@ impl Partial {
 }
 
 impl Env {
-    pub(super) fn local_at(&self, name: &str, site: &Node) -> Option<Data> {
+    pub(super) fn local_at(&self, d: &Driver<'_>, name: &str, site: &Node) -> Option<Data> {
         let mut value = self.get(name)?.clone();
+        if let Some(choices) = d.result_choices(self, site) {
+            value.attach_results(choices);
+        }
         if let Some(roles) = self
             .representations
             .as_ref()
@@ -1221,4 +1225,83 @@ pub(super) fn named_parts(arg: &Node) -> Option<(Node, Node)> {
         return None;
     }
     Some((id, assign))
+}
+
+// §4.7. A bare member or a proper prefix is a value. It carries evaluated
+// arguments and the original protection window until a specific use of
+// its scheme determines the implementation. The final stage cannot run
+// without a dictionary.
+#[derive(Clone)]
+pub(super) struct OpenMember {
+    pub site: u32,
+    pub arity: usize,
+    pub supplied: Vec<Data>,
+    pub local: Env,
+    bound_at: BoundAt,
+}
+
+impl OpenMember {
+    pub(super) fn value(site: &Node, arity: usize) -> Data {
+        Data::OpenMember(Rc::new(Self {
+            site: u32::from(site.text_range().start()),
+            arity,
+            supplied: Vec::new(),
+            local: Env::default(),
+            bound_at: BoundAt::default(),
+        }))
+    }
+
+    pub(super) fn bind(&self, f: &Data) -> Option<Data> {
+        if self.supplied.is_empty() {
+            return Some(f.clone());
+        }
+        let Data::Function(def) = f else {
+            return None;
+        };
+        let mut p = Partial::new(def.clone());
+        p.bound_at = self.bound_at.clone();
+        p.local = self.local.clone();
+        p.local.position = def.position;
+        // All stage names were verified by check_result_member. No
+        // default expression, argument or pattern is evaluated here.
+        for (arg, param) in self.supplied.iter().zip(&def.params) {
+            if let Param::Pattern {
+                node, effective, ..
+            } = param
+            {
+                let name = identifier(&effective.open(node)?.head).ok()?;
+                if name != "_" {
+                    p.local.insert(name, arg.clone());
+                }
+            }
+            p.next += 1;
+        }
+        Some(Data::Partial(Rc::new(p)))
+    }
+}
+
+impl Driver<'_> {
+    fn extend_member(
+        &mut self,
+        scope: CallScope<'_>,
+        mut p: Rc<OpenMember>,
+        arg: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let prefix = Rc::make_mut(&mut p);
+        if prefix.supplied.len() + 1 >= prefix.arity {
+            return Err(mismatch(site));
+        }
+        prefix.local.inherit(scope.body);
+        let before = self.effects.crossings;
+        prefix
+            .supplied
+            .push(self.hidden_callback(scope.argument, arg));
+        prefix
+            .local
+            .visible
+            .enter_parameters(before, self.effects.crossings);
+        prefix.bound_at.bind(self, site);
+        Ok(Data::OpenMember(p))
+    }
 }

@@ -616,6 +616,13 @@ fn relocate_product(
                 relocate_env(Rc::make_mut(delayed), site, map)?;
             }
         }
+        Data::OpenMember(p) => {
+            let p = Rc::make_mut(p);
+            for value in &mut p.supplied {
+                relocate(value, site, map)?;
+            }
+            relocate_env(&mut p.local, site, map)?;
+        }
         Data::Function(_)
         | Data::Operation(..)
         | Data::Symbol(_, None)

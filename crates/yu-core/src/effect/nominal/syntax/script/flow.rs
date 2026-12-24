@@ -28,6 +28,7 @@ impl Family {
 
 #[derive(Clone, Default)]
 pub(super) struct Env {
+    pub(super) result_choices: Option<Rc<result_members::Choices>>,
     pub(super) names: HashMap<String, Data>,
     pub(super) representations: Option<Rc<rows::Representations>>,
     pub(super) role_slots: Option<Rc<HashMap<usize, Base>>>,

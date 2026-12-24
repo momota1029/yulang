@@ -139,6 +139,8 @@ pub enum Cause {
     Duplicate(String),
     Ambiguous(String),
     UnresolvedMethod(String),
+    UnresolvedResult(String),
+    ValueMember(String),
     MissingImpl {
         method: String,
         receiver: String,

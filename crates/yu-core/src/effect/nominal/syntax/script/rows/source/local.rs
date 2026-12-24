@@ -12,6 +12,11 @@ impl Source<'_, '_> {
     ) -> Option<(Rc<stored::Local>, std::vec::IntoIter<Node>)> {
         use bindings::values::{Application, Values, lambda_prefix, value_prefix};
         let call = Application::read(rhs)?;
+        if !self.d.attached.results.is_empty()
+            && let Some(local) = self.member_template(&call)
+        {
+            return Some((local, Vec::new().into_iter()));
+        }
         let scope = Values {
             driver: self.d,
             is_bound: &|name| {
@@ -348,7 +353,12 @@ impl stored::Local {
 impl Graph {
     // Buffered argument ports belong to the inner graph. Freeze their
     // calling convention before releasing that graph.
-    fn take_plans(&mut self, d: &Driver<'_>, mut source: Self) {
+    pub(super) fn take_plans(&mut self, d: &Driver<'_>, mut source: Self) {
+        if source.result_calls.is_some() || source.local_result_plans.is_some() {
+            self.local_result_plans
+                .get_or_insert_default()
+                .extend(source.take_result_plans(d));
+        }
         self.inner_representations
             .extend(source.take_representations());
         super::super::graph::merge_float_cells(&mut self.float_cells, source.float_cells.drain());

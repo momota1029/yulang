@@ -108,6 +108,37 @@ impl Imports {
         Ok(Some(path))
     }
 
+    pub(in super::super) fn companion(
+        &mut self,
+        lib: &Prelude,
+        node: &Node,
+        owners: &HashMap<String, HashMap<String, String>>,
+    ) -> Result<bool, Diagnostic> {
+        let Request {
+            names,
+            glob,
+            single,
+            end,
+        } = Request::parse(node)?;
+        let [owner] = names.as_slice() else {
+            return Ok(false);
+        };
+        let Some(keys) = owners.get(owner) else {
+            return Ok(false);
+        };
+        named_imports(node, single, end, |name, alias| {
+            let key = keys
+                .get(&name)
+                .cloned()
+                .ok_or_else(|| error(node, Cause::Unknown(name.clone())))?;
+            self.bind_as(node, name, alias, key)
+        })?;
+        if let Some(glob) = glob {
+            self.open_glob(lib, keys.clone(), &glob)?;
+        }
+        Ok(true)
+    }
+
     pub(super) fn open_glob(
         &mut self,
         lib: &Prelude,

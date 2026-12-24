@@ -1730,7 +1730,7 @@ pub(super) fn solve_body(
         return Some(false);
     }
     g.positions = positions;
-    if let Err(e) = g.check_applications(d) {
+    if let Err(e) = g.check_applications(d).and_then(|_| g.result_choices(d)) {
         schedule.invalid.get_or_insert(e);
         return None;
     }

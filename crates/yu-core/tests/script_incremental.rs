@@ -598,3 +598,42 @@ fn changing_only_a_later_write_recomputes_the_empty_cells_layout() {
         assert_eq!(printed, expected);
     }
 }
+
+#[test]
+fn edits_rebuild_result_dictionaries_and_constructor_heads() {
+    let mut session = Incremental::default();
+    let src = r#"role Zero 'a:
+    our zero: () -> 'a
+impl Zero int:
+    our zero () = 0
+impl Zero str:
+    our zero () = "s"
+my f () = Zero::zero ()
+our read (): int = f ()
+say: read ()"#;
+    assert_eq!(compare(&mut session, src).1, "0\n");
+    let text = src.replace("read (): int", "read (): str");
+    assert_eq!(compare(&mut session, &text).1, "s\n");
+    let shifted = format!("my before = 7\n{text}");
+    assert_eq!(compare(&mut session, &shifted).1, "s\n");
+    assert_eq!(
+        compare(&mut session, &shifted.replace("\"s\"", "\"after\"")).1,
+        "after\n"
+    );
+    assert!(
+        session
+            .inspect_script(src.replace("read (): int", "read (): bool").into())
+            .is_err()
+    );
+    let keep = "our keep (x:'f 'a): 'f 'a = x\nsay: keep [1]";
+    assert_eq!(compare(&mut session, keep).1, "[1]\n");
+    assert_eq!(
+        compare(&mut session, &keep.replace("[1]", "(just true)")).1,
+        "just true\n"
+    );
+    assert!(
+        session
+            .inspect_script(keep.replace("'f 'a", "'f 'a 'b").into())
+            .is_err()
+    );
+}

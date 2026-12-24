@@ -277,3 +277,25 @@ impl<'a> Budget<'a> {
         })
     }
 }
+
+// The variables bound by the role are shared across member signatures.
+// Implementation parameters, even if spelt the same, have their own scope.
+pub(super) fn implementation(d: &Driver<'_>, role: &Node, head: &Node) -> Check<()> {
+    let mut ctx = Context::default();
+    let mut shared = Scope::new();
+    let mut scope = Scope::new();
+    let decl = role.first_child().ok_or_else(|| unsupported(role))?;
+    let mut parameters = Vec::new();
+    for arg in arguments(&decl) {
+        let name = super::super::acts::variable(&arg)?;
+        parameters.push(ctx.parameter(&mut shared, &name, &arg));
+    }
+    for stmt in super::super::acts::statements(&role.last_child().ok_or_else(|| unsupported(role))?)
+    {
+        ctx.header(d, &mut shared.clone(), &stmt)?;
+    }
+    for (ty, expected) in arguments(head).zip(parameters) {
+        ctx.check(d, &mut scope, &ty, expected)?;
+    }
+    Ok(())
+}

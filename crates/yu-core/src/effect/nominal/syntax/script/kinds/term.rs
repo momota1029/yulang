@@ -170,6 +170,14 @@ impl Term {
         }
     }
 
+    pub(in super::super) fn concrete(&self) -> bool {
+        matches!(self.head, Head::Known(_)) && self.args.iter().all(Self::concrete)
+    }
+
+    pub(in super::super) fn mentions(&self, name: &str) -> bool {
+        matches!(&self.head,Head::Param(p) if p==name) || self.args.iter().any(|t| t.mentions(name))
+    }
+
     // Merge only facts about the *same* constructor. An occurrence with
     // an empty payload (e.g. nil) contributes no evidence for its hole.
     fn refine(&mut self, other: &Self) -> bool {

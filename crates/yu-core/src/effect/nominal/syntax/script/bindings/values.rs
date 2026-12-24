@@ -70,6 +70,9 @@ impl Driver<'_> {
         }
         let params = match origin {
             Data::Function(def) => &def.params[..],
+            Data::OpenMember(p) => {
+                return Some(ValuePrefix::new((p.supplied.len()..p.arity).map(|_| true)));
+            }
             Data::Partial(p) => &p.target().params[p.next..],
             Data::Handler(spec, bound) => {
                 let start = bound.as_ref().map_or(0, |b| b.next);
@@ -101,8 +104,32 @@ pub(in super::super) struct Values<'a, 'lib> {
 
 impl Values<'_, '_> {
     pub(in super::super) fn classify(&self, call: &Application) -> Option<Instantiation> {
+        if let [path, rest @ ..] = call.arguments.as_slice()
+            && path.kind() == K::PathTail
+            && let Some(sig) = self
+                .driver
+                .attached
+                .results
+                .member(&identifier(&call.head).ok()?, &identifier(path).ok()?)
+        {
+            let prefix = ValuePrefix::new(sig.inputs.iter().map(|_| true));
+            return self.apply(prefix, 0, rest);
+        }
         let (prefix, supplied) = match call.head.kind() {
-            K::IdentifierExpression => (self.named)(&identifier(&call.head).ok()?, &call.head)?,
+            K::IdentifierExpression => {
+                let name = identifier(&call.head).ok()?;
+                if let Some(v) = (self.named)(&name, &call.head) {
+                    v
+                } else {
+                    let sig = self
+                        .driver
+                        .attached
+                        .results
+                        .imported(self.driver, None, &name, &call.head)
+                        .ok()??;
+                    (ValuePrefix::new(sig.inputs.iter().map(|_| true)), 0)
+                }
+            }
             K::LambdaExpression => (lambda_prefix(&call.head, 0), 0),
             _ => return None,
         };

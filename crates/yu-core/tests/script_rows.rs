@@ -110,6 +110,8 @@ mod recursive_tags;
 mod references;
 #[path = "script_rows/replay.rs"]
 mod replay;
+#[path = "script_rows/result_members.rs"]
+mod result_members;
 #[path = "script_rows/shots.rs"]
 mod shots;
 #[path = "script_rows/spreads.rs"]

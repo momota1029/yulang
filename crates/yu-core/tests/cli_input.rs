@@ -400,3 +400,25 @@ fn script_arguments_do_not_hide_a_missing_renderer_in_the_other_arm() {
         "{checked:?}"
     );
 }
+
+#[test]
+fn receiver_free_members_explain_which_annotation_is_missing() {
+    let source = "role Zero 'a:\n    our zero: () -> 'a\nimpl Zero int:\n    our zero () = 0\nsay: Zero::zero ()";
+    for (text, part) in [
+        (source.to_owned(), "concrete result type"),
+        (source.replace("() -> ", ""), "our zero: () -> 'a"),
+        (
+            source.replace("say: Zero::zero ()", "my n:str = Zero::zero ()"),
+            "result parameter `str`",
+        ),
+        (
+            "my bad (x:'f 'f) = x\nsay 7".to_owned(),
+            "number of type arguments",
+        ),
+    ] {
+        let out = cli(&["run", "-e", &text]);
+        assert!(!out.status.success() && out.stdout.is_empty());
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(error.contains(part), "{error}");
+    }
+}

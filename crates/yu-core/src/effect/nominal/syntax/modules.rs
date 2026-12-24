@@ -90,6 +90,7 @@ pub(super) struct Link {
     // Some only after a full preorder traversal of exactly self.items.
     pub catch_arms: Option<Vec<Node>>,
     pub headers: Vec<Node>,
+    result_imports: HashMap<usize, Imports>,
     pub preamble: Preamble,
     pub sources: Vec<(Node, super::SourceFile)>,
     #[cfg(not(target_family = "wasm"))]
@@ -916,6 +917,16 @@ impl Link {
             .filter_map(|(item, &id)| self.scopes[id].control_names.then_some(item))
     }
 
+    // Only later declarations in this same lexical scope can refine
+    // a weak result. No module is loaded or initialized by the query.
+    pub fn subsequent(&self, position: usize) -> impl Iterator<Item = (usize, &Node)> {
+        self.items
+            .iter()
+            .enumerate()
+            .skip(position + 1)
+            .filter(move |(i, _)| self.owners[*i] == self.owners[position])
+    }
+
     pub fn value_stream(&self) -> Option<&[Node]> {
         // Bundled programs have the same declaration keys as user files.
         // Nominal layouts must have an unqualified owner in the entry
@@ -992,6 +1003,24 @@ impl Link {
     // A companion body can fall between two initializer positions.
     // Its lexical predecessor is not the binding being initialized.
     // Only a forward lookup in this scope can need the ambient binding.
+    pub fn result_member(
+        &self,
+        position: Option<usize>,
+        name: &str,
+        site: &Node,
+    ) -> Result<Option<&str>, Diagnostic> {
+        let Some(scope) = position
+            .and_then(|i| self.owners.get(i).copied())
+            .or_else(|| self.header_owner(site))
+        else {
+            return Ok(None);
+        };
+        match self.result_imports.get(&scope) {
+            None => Ok(None),
+            Some(imports) => imports.lookup(name, site),
+        }
+    }
+
     pub fn value_key(
         &self,
         position: Option<usize>,

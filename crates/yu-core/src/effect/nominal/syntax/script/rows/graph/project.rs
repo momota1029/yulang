@@ -210,6 +210,33 @@ impl Graph {
         let elements = env.elements(self, &mut left, shared, keep)?;
         let arithmetic = env.arithmetic(self, &mut left)?;
         let displays = env.displays(self, &mut left)?;
+        let mut pending = Vec::new();
+        if let Some(calls) = self.result_calls.as_deref() {
+            for call in calls.iter().filter(|r| r.choice.is_none()) {
+                env.scan(self, call.result, false, &mut left, 0)?;
+                for &id in &call.inputs {
+                    env.scan(self, id, true, &mut left, 0)?;
+                }
+                // A plain alias reuses the closure itself. There is no
+                // extra function body at which to consume a path entry.
+                let alias = self.initializer.is_some() && call.opened == self.initializer;
+                let path = (!alias)
+                    .then(|| u32::from(call.site.text_range().start()))
+                    .into_iter()
+                    .chain(call.path.iter().copied())
+                    .collect();
+                pending.push(source::ResultRequirement {
+                    signature: call.signature.clone(),
+                    path,
+                    inputs: call
+                        .inputs
+                        .iter()
+                        .map(|&id| env.read(self, id, true))
+                        .collect(),
+                    result: env.read(self, call.result, false),
+                });
+            }
+        }
         env.correlate(self);
         let ty = env.read(self, root, true);
         #[cfg(test)]
@@ -266,6 +293,9 @@ impl Graph {
         };
         Some(Scheme {
             higher: None,
+            // Even a closed choice has a body-relative evidence plan.
+            // Do not intern it by the outer arrow alone.
+            result_requirements: self.result_calls.is_some().then(|| pending.into()),
             error_lifts: Box::default(),
             pure_rows: self
                 .pure_rows

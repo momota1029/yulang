@@ -21,6 +21,8 @@ mod handler;
 mod local;
 mod members;
 mod methods;
+mod result_calls;
+pub(super) use result_calls::{ResultCall, ResultRequirement};
 mod recursive_columns;
 pub(super) use members::Selection;
 mod packets;
@@ -229,6 +231,7 @@ impl Driver<'_> {
             return Err(self.locate(&root, g.explain(self, mismatch(&root))));
         }
         if valid == Some(true) {
+            g.finish_result_initializer(self, position, &root, &bindings)?;
             g.mark_weak_projections();
             // §6.3. A closed expression has no caller to supply an
             // unresolved Eq premise. Weak captures are reopened with
@@ -298,6 +301,7 @@ impl Driver<'_> {
     // Publish decisions only for a solved graph. Probes of optional
     // arguments or method candidates must not alter evaluation order.
     fn publish_plans(&mut self, g: &mut Graph) {
+        self.publish_results(g);
         self.decisions
             .representations
             .extend(g.take_representations());
@@ -1383,6 +1387,18 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 Some(Reference::Global(value))
             }
             Ok(None) => {
+                if let Some(sig) = self
+                    .d
+                    .attached
+                    .results
+                    .imported(self.d, self.position, name, site)
+                    .map_err(|e| {
+                        self.schedule.invalid = Some(self.d.locate(site, e));
+                    })
+                    .ok()?
+                {
+                    return self.result_member(sig, site).map(Reference::Port);
+                }
                 let key = self
                     .d
                     .types_at(site)
@@ -2769,6 +2785,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
             let tails = std::iter::from_fn(|| parts.next_if(|p| p.kind() == K::PathTail));
             let (owner, path) = linked::member(root, path, tails).ok()?;
             let name = identifier(&path).ok()?;
+            if let Some(sig) = self.d.attached.results.member(&owner, &name) {
+                let root = self.result_member(sig, head)?;
+                return self.arguments(root, parts, now);
+            }
             if self.d.lib.reference_export(&owner, &name) {
                 return self.reference_call(parts, now);
             }

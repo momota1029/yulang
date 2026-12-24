@@ -53,6 +53,7 @@ pub(super) type OutputLayouts = Rc<HashMap<usize, (Arc<str>, Arc<Layout>)>>;
 #[derive(Default)]
 pub(super) struct Catalog {
     pub kinds: kinds::Registry,
+    pub results: result_members::Catalog,
     pub outputs: Option<OutputLayouts>,
     pub aliases: super::super::aliases::Aliases,
     roles: HashMap<String, Role>,
@@ -507,7 +508,8 @@ impl Catalog {
         } else {
             inherited::Parents::default()
         };
-        let (mut outputs, members) = roles::declarations(statements)?;
+        let (mut outputs, mut members) = roles::declarations(statements)?;
+        members.retain(|(pat, _)| result_members::has_receiver(pat));
         if members.is_empty() && key.is_none() && !outputs.is_empty() {
             if has_where {
                 return Err(unsupported(&block));

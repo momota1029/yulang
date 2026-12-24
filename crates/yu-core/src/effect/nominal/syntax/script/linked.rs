@@ -63,7 +63,9 @@ impl Driver<'_> {
     }
 
     pub(super) fn implicit_namespace(&self, name: &str, site: &Node) -> bool {
-        self.effects.catalog.family(name, site).is_some() || self.types_at(site).declared_type(name)
+        self.effects.catalog.family(name, site).is_some()
+            || self.types_at(site).declared_type(name)
+            || self.attached.results.has_owner(name)
     }
 
     // A module may shadow an implicit path. Otherwise let constructors,

@@ -54,6 +54,7 @@ pub(super) use graph::{ColumnPlan, PortableColumns};
 // declaration roots and to the corresponding immutable schemes.
 #[derive(Clone, Default)]
 pub(super) struct Decisions {
+    pub(super) result_members: rustc_hash::FxHashMap<Node, Rc<result_members::Choices>>,
     pub(super) local_groups: rustc_hash::FxHashMap<Node, Rc<bindings::Group>>,
     pub(super) call_plans: rustc_hash::FxHashMap<Node, bool>,
     pub(super) field_checks: rustc_hash::FxHashSet<Node>,
@@ -128,6 +129,7 @@ impl Formatting {
 
 #[derive(Debug)]
 pub struct Scheme {
+    result_requirements: Option<Arc<[source::ResultRequirement]>>,
     higher: Option<Arc<graph::constructors::Header>>,
     demands: Box<[(Id, graph::DemandSite)]>,
     pub(super) error_lifts: Box<[(usize, usize)]>,
@@ -863,6 +865,11 @@ impl Scheme {
             Some(t) => t.instantiate(g, &mut instance, &self.ty),
             None => instance.open(g, &self.ty, true),
         };
+        if let (Some(requests), Some(node)) = (&self.result_requirements, site) {
+            for r in requests.iter() {
+                r.open(node, root, g, &mut instance);
+            }
+        }
         if let (Some(h), Some(node)) = (&self.higher, site) {
             g.remember_application(root, node, h);
         }

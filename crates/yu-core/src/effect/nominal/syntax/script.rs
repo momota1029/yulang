@@ -56,6 +56,7 @@ mod lists;
 mod patterns;
 mod poly;
 mod product;
+pub(super) mod result_members;
 pub(super) use bindings::parameter_pattern;
 pub(super) use product::record_literal;
 mod document;
@@ -933,6 +934,7 @@ impl Prelude {
                 _ => return Err(unsupported(item)),
             }
         }
+        d.result_imports(&roles, &mut statements)?;
         let file_scope;
         let scope = if let Some(link) = link {
             link
@@ -1040,11 +1042,11 @@ impl Prelude {
         d.infer_local_libraries(fixed_prefix)?;
         d.link_companions()?;
         let (ordinary, mut defaults) = implementations.split();
-        for role in roles {
-            if defaults.take(&role)? {
+        for role in &roles {
+            if defaults.take(role)? || result_members::only_members(role) {
                 continue;
             }
-            d.attached.declare(&role, &d.effects.catalog, &d.types)?;
+            d.attached.declare(role, &d.effects.catalog, &d.types)?;
         }
         if let Some(role) = render_role
             && d.attached.needs_document_role()
@@ -1064,7 +1066,13 @@ impl Prelude {
         }
         d.attached.kinds = kinds::check(&d, stream())?;
         d.attached.list_keys |= d.attached.kinds.active;
+        for role in &roles {
+            d.declare_results(role)?;
+        }
         for item in ordinary {
+            if d.implement_results(&item)? {
+                continue;
+            }
             let index = d.attached.fold_bodies.len();
             d.attached.implement(&d.shapes, &item, &d.effects.catalog)?;
             d.install_fold(index, None)?;
@@ -1219,6 +1227,10 @@ impl Prelude {
         }
         for body in std::mem::take(&mut d.attached.fold_bodies) {
             d.check_fold_body(&body)?;
+        }
+        let instances = d.attached.results.instances().collect::<Vec<_>>();
+        for instance in instances {
+            d.check_result_member(&instance)?;
         }
         #[cfg(test)]
         let prerequisites = d.prerequisite_table(&report_bodies);
@@ -1461,6 +1473,7 @@ enum Data {
     Parser(Arc<crate::recursive::branch::recognizer::Rule>),
     RuleAction(Rc<rule::Action>),
     Function(Rc<bindings::Definition>),
+    OpenMember(Rc<apply::OpenMember>),
     Partial(Rc<apply::Partial>),
     Symbol(Tag, Option<Rc<Data>>),
 }
@@ -1584,17 +1597,23 @@ impl Driver<'_> {
     // Consult lexical bindings and resolved module keys before considering
     // implicit constructors or prefix projections from the prelude.
     fn lookup_value(&self, env: &Env, name: &str, site: &Node) -> Check<Option<Data>> {
-        if let Some(value) = env.local_at(name, site) {
+        if let Some(value) = env.local_at(self, name, site) {
             return Ok(Some(value));
         }
         self.nonlocal_value(env, name, site)
     }
 
     fn nonlocal_value(&self, env: &Env, name: &str, site: &Node) -> Check<Option<Data>> {
+        if let Some(value) = self.result_implementation(env, site) {
+            return Ok(Some(value.clone()));
+        }
         let Some((original, key)) = self.global_entry(env.position, name, site)? else {
             return Ok(None);
         };
         let mut callee = original.clone();
+        if let Some(choices) = self.result_choices(env, site) {
+            callee.attach_results(choices);
+        }
         let roles = self.stored.resolve_roles(env, site, key, &mut callee);
         if let Some((f, _)) = callee.definition() {
             let arithmetic = env
@@ -1611,7 +1630,15 @@ impl Driver<'_> {
         Ok(Some(callee))
     }
 
-    fn lookup_global(&self, env: &Env, name: &str, site: &Node) -> Check<Option<&Data>> {
+    fn lookup_global<'d>(
+        &'d self,
+        env: &'d Env,
+        name: &str,
+        site: &Node,
+    ) -> Check<Option<&'d Data>> {
+        if let Some(value) = self.result_implementation(env, site) {
+            return Ok(Some(value));
+        }
         self.global_at(env.position, name, site)
     }
 

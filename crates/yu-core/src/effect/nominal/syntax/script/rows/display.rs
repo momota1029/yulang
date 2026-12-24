@@ -31,6 +31,9 @@ impl Scheme {
             ..Names::default()
         };
         self.observe_scheme(&mut names);
+        for r in self.result_requirements.iter().flat_map(|r| r.iter()) {
+            names.observe(&r.result);
+        }
         for (receiver, _) in &self.displays {
             names.observe(receiver);
         }
@@ -52,7 +55,10 @@ impl Scheme {
         // For a plain binary method whose arguments only appear
         // together in the result, name their common carrier once.
         // Keep the two variables in e.g. (x + y, x).
-        if self.elements.is_empty() && self.displays.is_empty() {
+        if self.elements.is_empty()
+            && self.displays.is_empty()
+            && self.result_requirements.is_none()
+        {
             for d in &self.arithmetic {
                 if d.inputs.len() > 1
                     && common_carrier(&self.ty, &d.inputs)
@@ -261,6 +267,26 @@ impl fmt::Display for Scheme {
                 },
             )?;
             write!(f, "{}: {}", names.ty(receiver), role.role())?;
+        }
+        for (i, r) in self
+            .result_requirements
+            .iter()
+            .flat_map(|r| r.iter())
+            .enumerate()
+        {
+            f.write_str(
+                if i == 0
+                    && self.elements.is_empty()
+                    && self.arithmetic.is_empty()
+                    && self.displays.is_empty()
+                {
+                    " where "
+                } else {
+                    ", "
+                },
+            )?;
+            let role = r.signature.name.split("::").next().unwrap();
+            write!(f, "{}: {}", names.ty(&r.result), role)?;
         }
         Ok(())
     }

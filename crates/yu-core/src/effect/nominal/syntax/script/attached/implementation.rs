@@ -610,7 +610,10 @@ impl Role {
         named: Option<Node>,
         (vars, conditions): (&HashMap<String, usize>, &conditions::Conditions),
     ) -> Check<roles::Members<(Option<Output>, Vec<Row>)>> {
-        let (mut outputs, members) = roles::declarations(statements)?;
+        let (mut outputs, mut members) = roles::declarations(statements)?;
+        if !catalog.results.is_empty() {
+            members.retain(|(pat, _)| result_members::has_receiver(pat));
+        }
         let rows = self
             .signature
             .bind_rows(effects, head, &mut outputs, &conditions.rows)?;

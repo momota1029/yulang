@@ -84,9 +84,24 @@ impl Link {
         let mut lexical = HashMap::new();
         let mut libraries = HashMap::new();
         let mut unopened = Vec::new();
+        let keys = super::super::script::result_members::member_keys(&self.headers)?;
         for site in pending {
             let node = site.node.clone();
             let owner = site.owner;
+            if !keys.is_empty()
+                && visibility(&node).is_none()
+                && let Ok(request) = imports::Request::parse(&node)
+                && let [name] = request.names.as_slice()
+                && keys.contains_key(name)
+                && self.lexical_module(owner, name).is_none()
+                && self
+                    .result_imports
+                    .entry(owner)
+                    .or_default()
+                    .companion(lib, &node, &keys)?
+            {
+                continue;
+            }
             match self.prepare(lib, site, &mut libraries, &mut lexical) {
                 Ok(Some(import)) => uses.push(import),
                 Ok(None) => (),

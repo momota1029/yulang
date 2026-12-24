@@ -35,6 +35,27 @@ impl Group {
             functions.push((key, value));
             after = stmt.next_sibling();
         }
+        Self::assemble(names, functions, after)
+    }
+
+    // A look-ahead at a file initializer owns no live definition slots.
+    // Reuse lexical lifting to check the references to earlier bindings.
+    pub(in super::super) fn preview(d: &Driver<'_>, pos: usize, item: &Node) -> Check<Rc<Self>> {
+        let (name, Rhs::Function(value)) = d.declaration(Some(pos), item, None)? else {
+            return Err(unsupported(item));
+        };
+        Self::assemble(
+            HashMap::from([(name.clone(), 0)]),
+            vec![(name, value)],
+            None,
+        )
+    }
+
+    fn assemble(
+        names: HashMap<String, usize>,
+        functions: Vec<(String, Data)>,
+        after: Option<Node>,
+    ) -> Check<Rc<Self>> {
         let edges: Vec<Vec<_>> = functions
             .iter()
             .map(|(_, value)| {

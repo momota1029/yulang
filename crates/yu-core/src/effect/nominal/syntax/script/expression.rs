@@ -403,7 +403,7 @@ impl Driver<'_> {
                 ))
             }
             _ => {
-                if let Some(value) = env.local_at(name, n) {
+                if let Some(value) = env.local_at(self, name, n) {
                     return self.force_argument(env, value);
                 }
                 if let Some(link) = self.link
@@ -921,7 +921,9 @@ impl Driver<'_> {
         rest = &rest[n..];
         self.load_library(&name)?;
         // A lexical module was already handled by the caller.
-        let value = if self.lib.reference_export(&name, &path) {
+        let value = if let Some(member) = self.result_implementation(env, first) {
+            member.clone()
+        } else if self.lib.reference_export(&name, &path) {
             self.construct_reference(env, &mut rest, site)?
         } else if let Some(key) = self.library_structure(&name, &path, site) {
             self.construct_shape(env, key, &mut rest, site)?
@@ -1296,7 +1298,7 @@ impl Driver<'_> {
             } else if matches!(head, std::borrow::Cow::Borrowed(_))
                 && !matches!(name, "true" | "false")
                 && env.marker.as_ref().is_none_or(|(site, _)| site != first)
-                && let Some(value) = env.local_at(name, first)
+                && let Some(value) = env.local_at(self, name, first)
             {
                 self.force_argument(env, value)?
             } else if env.get(name).is_none()

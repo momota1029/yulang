@@ -16,8 +16,33 @@ impl Diagnostic {
     /// Shared by the CLI, editor and preview. No parsing or formatting
     /// work is needed on the successful compilation path.
     pub fn unsupported_hint(&self) -> Option<String> {
-        let Cause::Unsupported(form) = &self.cause else {
-            return None;
+        let form = match &self.cause {
+            Cause::InconsistentKinds {
+                expected,
+                actual,
+                first,
+            } => {
+                return Some(format!(
+                    "This use needs kind `{expected}`, but the type has kind `{actual}`. Check the number of type arguments and the earlier use at bytes {first:?}."
+                ));
+            }
+            Cause::UnresolvedResult(member) => {
+                return Some(format!(
+                    "The result of `{member}` must determine its implementation. Annotate the binding with a concrete result type."
+                ));
+            }
+            Cause::ValueMember(member) => {
+                return Some(format!(
+                    "A receiver-free member needs at least one argument. Use `our {member}: () -> 'a` and call it with `()`."
+                ));
+            }
+            Cause::MissingImpl { method, receiver } if method.contains("::") => {
+                return Some(format!(
+                    "No implementation of `{method}` matches result parameter `{receiver}`. Check the result type and the available implementations."
+                ));
+            }
+            Cause::Unsupported(form) => form,
+            _ => return None,
         };
         if let Some(name) = &self.constructor {
             return Some(format!(

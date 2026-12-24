@@ -194,6 +194,8 @@ pub(super) struct Graph {
     // without sharing the evidence that evaluating it supplies a value.
     source_closures: Option<Box<HashMap<Node, Node>>>,
     applications: Option<Box<Vec<constructors::Use>>>,
+    pub(super) local_result_plans: Option<Box<Vec<(Node, Vec<u32>, Data)>>>,
+    pub(super) result_calls: Option<Box<Vec<source::ResultCall>>>,
     applied_fields: Option<Box<Vec<(Id, Node)>>>,
     // Evidence tied to a newly produced value and its evaluation site,
     // not to the value's type or to a later read of an alias.
@@ -782,6 +784,9 @@ impl Graph {
         i
     }
 
+    pub(super) fn arrow_input(&self, i: Id) -> Option<Id> {
+        Some(self.ports[i].arrow?.input)
+    }
     pub fn is_arrow(&self, i: Id) -> bool {
         self.ports[i].arrow.is_some()
     }
