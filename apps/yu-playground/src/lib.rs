@@ -6,7 +6,7 @@ use serde::Serialize;
 use wasm_bindgen::prelude::wasm_bindgen;
 use yu_core::effect::nominal::syntax::{
     Diagnostic,
-    script::{EditError, Incremental, RunError, Script, Types},
+    script::{EditError, Host, Incremental, RunError, Script, Types},
 };
 
 #[derive(Default)]
@@ -152,7 +152,9 @@ impl Playground {
 
     fn execute(image: &Prepared, cached: bool) -> Output<'_> {
         let mut bytes = Vec::new();
-        let result = image.script.run(&mut bytes, 65_536);
+        let result = image
+            .script
+            .run_with_host(&mut bytes, 65_536, Host::Preview);
         let stdout = String::from_utf8(bytes).expect("VM writes UTF-8");
         match result {
             Ok(roots) => Output {
@@ -284,6 +286,23 @@ impl From<Diagnostic> for Problem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_denies_native_io_even_when_built_for_the_desktop() {
+        let mut p = Playground::new();
+        for source in [
+            "my l = net::listen 0\nsay l.port",
+            "my l = net::listen 42\nsay l.port",
+        ] {
+            let out: serde_json::Value = serde_json::from_str(&p.run(source)).unwrap();
+            let message = out["error"]["message"].as_str().unwrap();
+            assert!(
+                message.contains("yulang.unsupported-host-capability"),
+                "{message}"
+            );
+            assert!(message.contains("std::io::net::net"), "{message}");
+        }
+    }
 
     #[test]
     fn mismatch_reports_both_type_origins_as_utf8_ranges() {
