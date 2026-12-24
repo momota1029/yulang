@@ -55,6 +55,33 @@ say: empty.fold_fastq_blocks 1 9: \n i rs -> n+1"#;
 }
 
 #[test]
+fn interleaved_pairs_need_consistent_labels_order_and_complete_pairs() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"my txt = "@r/1 n\nAC\n+\n!@\n@r/2\nNA\n+\n+#\n@item 1:N:0:X\nA\n+\n@\n@item 2:N:0:X\nT\n+\n+"
+my step a i (p:fastq_pair) = a+[(i,p.id,p.first.sequence,p.second.quality)]
+say: (fastq_text txt).fold_fastq_pairs [] step"#;
+    assert_eq!(
+        preview(&lib, source, None),
+        "[(0, r, AC, +#), (1, item, A, +)]\n"
+    );
+    for (names, message) in [
+        (&["x/1", "y/2"][..], "different FASTQ pair IDs"),
+        (&["x/2", "x/1"], "expected FASTQ mate 1"),
+        (&["x/1", "x/1"], "expected FASTQ mate 2"),
+        (&["x/1", "x/2 1:N:0:X"], "expected FASTQ mate 2"),
+        (&["x", "x"], "explicit mate labels"),
+        (&["x/1"], "missing second FASTQ mate"),
+    ] {
+        let input: String = names
+            .iter()
+            .map(|name| format!("@{name}\nA\n+\nI\n"))
+            .collect();
+        let src = format!("say: (fastq_text {input:?}).fold_fastq_pairs 0: \\a i pair -> a+1");
+        assert_eq!(preview(&lib, &src, Some(message)), "");
+    }
+}
+
+#[test]
 fn read_stream_fragments_do_not_define_fastq_lines() {
     let lib = Prelude::standard().unwrap();
     let mock = r#"my p = std::text::path::of_bytes: std::text::str::to_bytes "fixture"

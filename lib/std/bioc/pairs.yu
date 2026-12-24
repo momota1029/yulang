@@ -1,0 +1,204 @@
+// 4DN .pairs v1.0 tables. Preserve the supplied order, extra columns
+// and one-based positions. No coordinate inference or deduplication.
+use std::stats::table::{*, push_run, join_runs}
+use std::stats::group::*
+use std::bioc::text_input::{*, fold_stream, line_content}
+
+pub struct pairs_header {
+    lines:array str, columns:array str, chromosomes:array str, lengths:array int
+}
+pub struct contact_pair {
+    read_id:str, chrom1:str, pos1:int, chrom2:str, pos2:int,
+    strand1:str, strand2:str, extra:array str
+} with:
+    pub p.mapped_pair = mapped_pair p
+
+pub struct pairs_table {header:pairs_header, records:array contact_pair}
+
+pub role PairsSource 's:
+    pub s.fold_pairs = \z f -> fold_pairs z f s
+    pub s.read_pairs = read_pairs s
+    pub s.print_pairs = print_pairs s
+impl PairsSource 's
+
+pub struct pairs_string {text:str} with:
+    our s.pairs_lines = \z f -> s.text.lines.fold z f
+
+pub struct pairs_path {location:std::text::path::path} with:
+    our s.pairs_lines = \z f -> std::io::file::fold_lines s.location z f
+
+pub struct pairs_archive {location:std::text::path::path} with:
+    our s.pairs_lines = \z f ->
+        my id = std::io::read_stream::gzip s.location
+        fold_stream id z f
+
+pub pairs_text text = pairs_string {text:text}
+pub pairs_file path = pairs_path {location:path}
+pub gzip_pairs path = pairs_archive {location:path}
+
+pub mapped_pair (p:contact_pair) = p.pos1 > 0 and p.pos2 > 0
+
+my words_after prefix (line:str) =
+    my (_,_,tail) = builtin::str_partition line prefix
+    my parts = ((tail.split "\t").join " ").split " "
+    parts.fold []: \a word -> if word == "": a else: a+[word]
+
+my decimal (word:str) n =
+    if word == "" or word.len > 1024 or word.starts_with "-" or word.starts_with "+":
+        builtin::abort "bioc: invalid pairs position on line %{n}"
+    case word.to_int:
+        just x -> x
+        nil -> builtin::abort "bioc: invalid pairs position on line %{n}"
+
+my check_columns (names:list str) =
+    if builtin::length names < 7: builtin::abort "bioc: missing pairs columns"
+    my chrom = names[1] == "chrom1" and names[3] == "chrom2"
+    my chr = names[1] == "chr1" and names[3] == "chr2"
+    my id = names[0] == "readID" or names[0] == "read_id"
+    if not (id and (chrom or chr) and names[2] == "pos1" and names[4] == "pos2"
+        and names[5] == "strand1" and names[6] == "strand2"):
+        builtin::abort "bioc: invalid pairs column order"
+    if not (builtin::length (factor names).levels == builtin::length names):
+        builtin::abort "bioc: duplicate pairs column"
+
+my heading (lines:list str) =
+    if builtin::length lines == 0: builtin::abort "bioc: expected pairs format v1.0 header"
+    my pairtools = lines[0] == "## pairs format v1.0.0"
+    if not (lines[0] == "## pairs format v1.0" or pairtools):
+        builtin::abort "bioc: expected pairs format v1.0 header"
+    my $columns:list str = []
+    my $names:list (list str) = []
+    my $sizes:list (list int) = []
+    for i in 1..<builtin::length lines:
+        my line = lines[i]
+        if line.starts_with "#columns:":
+            if builtin::length $columns > 0: builtin::abort "bioc: repeated pairs columns"
+            my labels = words_after "#columns:" line
+            check_columns labels
+            &columns = labels
+        else if line.starts_with "#chromsize:":
+            my parts = words_after "#chromsize:" line
+            if not (builtin::length parts == 2) or parts[0] == "!" or parts[0] == ".":
+                builtin::abort "bioc: invalid pairs chromsize on line %{i+1}"
+            my size = decimal parts[1] (i+1)
+            if size < 1: builtin::abort "bioc: nonpositive pairs chromsize on line %{i+1}"
+            &names = push_run $names parts[0]
+            &sizes = push_run $sizes size
+        else if line.starts_with "## pairs format":
+            builtin::abort "bioc: repeated pairs version"
+        else: ()
+    if builtin::length $columns == 0: builtin::abort "bioc: missing pairs columns"
+    // pairtools v1.0.0 can omit chromosome sizes altogether.
+    if not pairtools and builtin::length $names == 0: builtin::abort "bioc: missing pairs chromsize"
+    pairs_header {
+        lines:[..lines],columns:[..($columns)],
+        chromosomes:[..join_runs $names],lengths:[..join_runs $sizes]
+    }
+
+// Build the name-to-length lookup once. Each occupied slot holds an
+// index into the original chromosome order, as in stats::group::factor.
+my hash_name key size =
+    my bytes = std::text::str::to_bytes key
+    (0..<bytes.len).fold 0: \h i ->
+        std::int::mod(257*h+std::text::bytes::index_raw bytes i,size)
+
+my prepare (h:pairs_header) =
+    my n = builtin::length h.chromosomes
+    my size = 2*n+1
+    my $slots:array int = [..(0..<size).map: \i -> -1]
+    for i in 0..<n:
+        my key = h.chromosomes[i]
+        my $slot = hash_name key size
+        for _ in 0..<size:
+            my old = $slots[$slot]
+            if old < 0:
+                &slots[$slot] = i
+                last
+            if h.chromosomes[old] == key: builtin::abort "bioc: duplicate pairs chromosome"
+            &slot = std::int::mod($slot+1,size)
+    {header:h,slots:$slots}
+
+my endpoint schema key word strand n =
+    my pos = decimal word n
+    if not (strand == "+" or strand == "-" or strand == "."):
+        builtin::abort "bioc: invalid pairs strand on line %{n}"
+    if key == "" or key == ".": builtin::abort "bioc: missing pairs chromosome on line %{n}"
+    if key == "!":
+        if not (pos == 0 and strand == "-"): builtin::abort "bioc: invalid unmapped pairs endpoint on line %{n}"
+        pos
+    else if builtin::length schema.header.chromosomes == 0:
+        if pos < 1: builtin::abort "bioc: pairs position out of bounds on line %{n}"
+        pos
+    else:
+        my size = builtin::length schema.slots
+        my $slot = hash_name key size
+        for _ in 0..<size:
+            my at = schema.slots[$slot]
+            if at < 0: builtin::abort "bioc: unknown pairs chromosome on line %{n}"
+            if schema.header.chromosomes[at] == key:
+                if pos < 1 or pos > schema.header.lengths[at]:
+                    builtin::abort "bioc: pairs position out of bounds on line %{n}"
+                last
+            &slot = std::int::mod($slot+1,size)
+        pos
+
+my decode schema n (line:str) =
+    my fields = line.split "\t"
+    my width = builtin::length fields
+    if not (width == builtin::length schema.header.columns):
+        builtin::abort "bioc: wrong pairs field count on line %{n}"
+    if fields[0] == "": builtin::abort "bioc: missing pairs read ID on line %{n}"
+    my x = endpoint schema fields[1] fields[2] fields[5] n
+    my y = endpoint schema fields[3] fields[4] fields[6] n
+    contact_pair {
+        read_id:fields[0],chrom1:fields[1],pos1:x,chrom2:fields[3],pos2:y,
+        strand1:fields[5],strand2:fields[6],extra:[..(7..<width).map: \i -> fields[i]]
+    }
+
+my start begin heads state =
+    my h = heading: join_runs heads
+    my schema = prepare h
+    (schema,begin state h)
+
+my visit begin f (physical,n,heads,info,state) (raw:str) =
+    if raw == "": (physical,n,heads,info,state)
+    else:
+        my line = line_content raw
+        if line.contains "\r" or line.contains "\u{0}":
+            builtin::abort "bioc: invalid pairs field on line %{physical+1}"
+        if line.starts_with "#":
+            if n > 0: builtin::abort "bioc: late pairs header on line %{physical+1}"
+            (physical+1,n,push_run heads line,info,state)
+        else:
+            my (schema,initial) = case info:
+                nil -> start begin heads state
+                just ready -> (ready,state)
+            my row = decode schema (physical+1) line
+            (physical+1,n+1,[],just schema,f initial n row line)
+
+my scan begin initial f source =
+    my heads:list (list str) = []
+    my lines:list str = []
+    my step = visit begin f
+    my seed = lines.fold (0,0,heads,nil,initial) step
+    my (_,n,rest,info,answer) = source.pairs_lines seed step
+    my (schema,state) = case info:
+        nil -> start begin rest answer
+        just ready -> (ready,answer)
+    {header:schema.header,rows:n,state:state}
+
+pub fold_pairs initial f source =
+    scan (\a h -> a) initial (\a i row text -> f a i row) source
+
+pub read_pairs source =
+    my empty:list (list contact_pair) = []
+    my data = fold_pairs empty (\a i row -> push_run a row) source
+    pairs_table {header:data.header,records:[..join_runs data.state]}
+
+pub parse_pairs text = read_pairs: pairs_text text
+
+pub print_pairs source =
+    my write_header a (h:pairs_header) =
+        for line in h.lines: std::io::console::println line
+    my _ = scan write_header () (\a i row text -> std::io::console::println text) source
+    ()

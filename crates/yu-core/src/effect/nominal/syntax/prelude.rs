@@ -168,6 +168,8 @@ impl ScriptModule {
         ("std::bioc::randomized", Self::BiocRandomized),
         ("std::bioc::files", Self::BiocFiles),
         ("std::bioc::fastq", Self::BiocFastq),
+        ("std::bioc::text_input", Self::BiocTextInput),
+        ("std::bioc::pairs", Self::BiocPairs),
         ("std::bioc::masked_files", Self::BiocMaskedFiles),
         ("std::bioc::hdf5", Self::BiocHdf5),
         ("std::bioc::file_pca", Self::BiocFilePca),

@@ -1,6 +1,7 @@
 // A record excludes the leading @ and +. Keep both titles verbatim.
 // No encoding guess is made when two quality scales overlap.
 use std::stats::table::{*, push_run, join_runs}
+use std::bioc::text_input::{*, fold_stream, line_content}
 
 pub struct fastq_record {header:str, sequence:str, plus:str, quality:str} with:
     pub r.fastq_id = fastq_id r
@@ -13,6 +14,7 @@ pub struct fastq_record {header:str, sequence:str, plus:str, quality:str} with:
 pub role FastqSource 's:
     pub s.fold_fastq = \z f -> fold_fastq z f s
     pub s.fold_fastq_blocks size = \z f -> fold_fastq_blocks size z f s
+    pub s.fold_fastq_pairs = \z f -> fold_fastq_pairs z f s
     pub s.read_fastq = read_fastq s
     pub s.print_fastq = print_fastq s
 impl FastqSource 's
@@ -34,12 +36,6 @@ pub fastq_file path = fastq_path {location:path}
 pub gzip_fastq path = fastq_archive {location:path,sra:false}
 pub sra_file path = fastq_archive {location:path,sra:true}
 
-my fold_stream id z f =
-    my read handle = (std::io::read_stream::read handle,handle)
-    my answer = std::io::file::fold_chunk_lines id read z f
-    std::io::read_stream::close id
-    answer
-
 my identifier (title:str) =
     my (space,before,_) = builtin::str_partition title " "
     my name = if space: before else: title
@@ -58,13 +54,6 @@ my scores offset (r:fastq_record) =
 
 pub fastq_phred33 r = scores 33 r
 pub fastq_phred64 r = scores 64 r
-
-// Only strip the line terminator. Trimming whitespace would mask a
-// missing score or corrupt the last part of a title.
-my contents (raw:str) =
-    my ending = if raw.ends_with "\r\n": "\r\n" else: "\n"
-    my (found,text,_) = builtin::str_partition raw ending
-    if found: text else: raw
 
 my check_header n (title:str) =
     if identifier title == "" or title.contains "\r" or title.contains "\n" or title.contains "\r\n" or title.contains "\u{0}":
@@ -102,7 +91,7 @@ my fresh n state =
 my accept f (n,state,title,seq,plus,count,runs) (raw:str) =
     if raw == "": (n,state,title,seq,plus,count,runs)
     else:
-        my line = contents raw
+        my line = line_content raw
         if title == "":
             if not (line.starts_with "@"): builtin::abort "bioc: expected FASTQ @ at record %{n+1}"
             my (_,_,name) = builtin::str_partition line "@"
@@ -134,6 +123,39 @@ pub fold_fastq initial f source =
     my (n,state,title,_,_,_,_) = source.fastq_lines start step
     if not (title == ""): builtin::abort "bioc: incomplete FASTQ record %{n+1}"
     state
+
+// Interleaved FASTQ only. The /1 and /2 suffixes and the leading
+// 1: and 2: fields of Illumina descriptions are explicit mate labels.
+// Preserve both original headers in the record returned to the caller.
+pub struct fastq_pair {id:str, first:fastq_record, second:fastq_record}
+
+my mate_id label (r:fastq_record) =
+    my id = fastq_id r
+    my tail = builtin::str_index_range_raw r.header id.len r.header.len
+    my desc = tail.trim_start
+    my suffix = id.ends_with "/1" or id.ends_with "/2"
+    my tag = desc.starts_with "1:" or desc.starts_with "2:"
+    if not (suffix or tag): builtin::abort "bioc: FASTQ pair requires explicit mate labels"
+    if (suffix and not (id.ends_with ("/"+label))) or (tag and not (desc.starts_with (label+":"))):
+        builtin::abort "bioc: expected FASTQ mate %{label}"
+    if suffix: builtin::str_index_range_raw id 0 (id.len-2) else: id
+
+my add_mate f (state,left) i (r:fastq_record) =
+    case left:
+        nil -> (state,just r)
+        just first ->
+            my name = mate_id "1" first
+            my other = mate_id "2" r
+            if name == "" or not (name == other):
+                builtin::abort "bioc: different FASTQ pair IDs at records %{i} and %{i+1}"
+            my mates = fastq_pair {id:name,first:first,second:r}
+            (f state (builtin::int_div(i,2)) mates,nil)
+
+pub fold_fastq_pairs initial f source =
+    my (state,left) = fold_fastq (initial,nil) (add_mate f) source
+    case left:
+        nil -> state
+        just r -> builtin::abort "bioc: missing second FASTQ mate"
 
 my records runs =
     my data:array fastq_record = [..join_runs runs]

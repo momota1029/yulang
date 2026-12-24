@@ -55,7 +55,7 @@ def cases():
     checks = []
     for call in ("record.fastq_id", "record.fastq_phred33", "record.fastq_phred64",
                  "record.format_fastq", "reads.read_fastq", "reads.fold_fastq 0 size",
-                 "reads.fold_fastq_blocks 1 0 count"):
+                 "reads.fold_fastq_blocks 1 0 count", "reads.fold_fastq_pairs 0 bases"):
         check("fastq", call)
     check("fastq", "reads.print_fastq", handler="discard: ")
     yield "fastq", r"""
@@ -64,6 +64,22 @@ my reads = fastq_text "@a/1 note\nNN\n+a/1\n@I\n@a/2\nT\n+\n!"
 my record = reads.read_fastq[0]
 my size n i r = n+r.sequence.len
 my count n i rs = n+builtin::length rs
+my bases n i (p:fastq_pair) = n+p.first.sequence.len+p.second.sequence.len
+my discard (x:[out] _) = catch x:
+    out::write line, k -> discard: k ()
+""", checks
+
+    checks = []
+    for call in ("row.mapped_pair", "data.fold_pairs 0 count", "data.read_pairs"):
+        check("pairs", call)
+    check("pairs", "data.print_pairs", handler="discard: ")
+    yield "pairs", r"""
+use std::bioc::pairs::*
+my head = "## pairs format v1.0\n#chromsize: a 10\n"
+my fields = "#columns: readID chr1 pos1 chr2 pos2 strand1 strand2\n"
+my data = pairs_text (head+fields+"id\ta\t1\ta\t7\t+\t-\n")
+my row = data.read_pairs.records[0]
+my count n i r = n+r.pos1
 my discard (x:[out] _) = catch x:
     out::write line, k -> discard: k ()
 """, checks

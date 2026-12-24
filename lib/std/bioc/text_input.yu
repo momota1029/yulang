@@ -1,0 +1,14 @@
+// Shared physical lines for record-oriented readers. The cursor
+// of a sequential input stays with its host handle.
+our fold_stream id z f =
+    my read handle = (std::io::read_stream::read handle,handle)
+    my answer = std::io::file::fold_chunk_lines id read z f
+    std::io::read_stream::close id
+    answer
+
+// Only strip the line terminator. Trimming whitespace would mask a
+// missing field or change the last part of a title.
+our line_content (raw:str) =
+    my ending = if raw.ends_with "\r\n": "\r\n" else: "\n"
+    my (found,text,_) = builtin::str_partition raw ending
+    if found: text else: raw
