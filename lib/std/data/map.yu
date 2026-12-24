@@ -1,0 +1,117 @@
+// Persistent AVL tree. Heights and subtree sizes are cached on each node.
+// Only search uses the caller's comparison function.
+enum tree 'k 'v = empty_node | node int int 'k 'v (tree 'k 'v) (tree 'k 'v)
+use tree::*
+
+my height t =
+    case t:
+        empty_node -> 0
+        node h _ _ _ _ _ -> h
+
+my count t =
+    case t:
+        empty_node -> 0
+        node _ n _ _ _ _ -> n
+
+my grow k v l r =
+    my a = height l
+    my b = height r
+    my h = if a < b: b else: a
+    node (h + 1) (1 + count l + count r) k v l r
+
+my balance k v l r =
+    if height l > height r + 1:
+        case l:
+            empty_node -> grow k v l r
+            node _ _ a b ll lr ->
+                if height ll < height lr:
+                    case lr:
+                        empty_node -> grow k v l r
+                        node _ _ c d x y -> grow c d (grow a b ll x) (grow k v y r)
+                else: grow a b ll (grow k v lr r)
+    elsif height r > height l + 1:
+        case r:
+            empty_node -> grow k v l r
+            node _ _ a b rl rr ->
+                if height rr < height rl:
+                    case rl:
+                        empty_node -> grow k v l r
+                        node _ _ c d x y -> grow c d (grow k v l x) (grow a b y rr)
+                else: grow a b (grow k v l rl) rr
+    else: grow k v l r
+
+my put lt t k v =
+    case t:
+        empty_node -> node 1 1 k v empty_node empty_node
+        node _ _ x y l r ->
+            if lt k x: balance x y (put lt l k v) r
+            elsif lt x k: balance x y l (put lt r k v)
+            else: grow k v l r
+
+my lookup lt t k =
+    case t:
+        empty_node -> nil
+        node _ _ x y l r ->
+            if lt k x: lookup lt l k
+            elsif lt x k: lookup lt r k
+            else: just y
+
+my drop_min t =
+    case t:
+        empty_node -> empty_node
+        node _ _ k v l r ->
+            case l:
+                empty_node -> r
+                node _ _ _ _ _ _ -> balance k v (drop_min l) r
+
+my replace l r cursor =
+    case cursor:
+        empty_node -> l
+        node _ _ k v a _ ->
+            case a:
+                empty_node -> balance k v l (drop_min r)
+                node _ _ _ _ _ _ -> replace l r a
+
+my delete lt t key =
+    case t:
+        empty_node -> t
+        node _ _ k v l r ->
+            if lt key k: balance k v (delete lt l key) r
+            elsif lt k key: balance k v l (delete lt r key)
+            else: replace l r r
+
+my visit t z f =
+    case t:
+        empty_node -> z
+        node _ _ k v l r -> visit r (f (visit l z f) (k,v)) f
+
+pub type map 'k 'v 'e with:
+    struct self { less:'k -> ['e] 'k -> ['e] bool, root:tree 'k 'v }
+    impl Fold:
+        type item = ('k, 'v)
+        our m.fold z f = visit m.root z f
+
+pub empty less = std::data::map::map {less:less, root:empty_node}
+
+pub insert (m:map 'k 'v 'e) key value =
+    std::data::map::map {less:m.less, root:put m.less m.root key value}
+
+pub get (m:map 'k 'v 'e) key = lookup m.less m.root key
+
+pub contains (m:map 'k 'v 'e) key =
+    case get m key:
+        nil -> false
+        just _ -> true
+
+pub size (m:map 'k 'v 'e) = count m.root
+
+pub remove (m:map 'k 'v 'e) key =
+    std::data::map::map {less:m.less, root:delete m.less m.root key}
+
+pub from_list less (items:list (_,_)) =
+    my t = items.fold empty_node: \acc (k,v) -> put less acc k v
+    std::data::map::map {less:less, root:t}
+
+pub fold (m:map 'k 'v 'e) z f = m.fold z f
+
+pub to_list (m:map 'k 'v 'e) = m.fold []: \ps p -> ps + [p]

@@ -33,6 +33,7 @@ pub(super) struct Sites {
     pub embeds: Vec<rowan::TextSize>,
     pub anchors: Vec<rowan::TextSize>,
     pub control_names: bool,
+    pub local_libraries: Vec<&'static str>,
 }
 
 impl Sites {
@@ -60,6 +61,7 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Result<Surface, Diagnosti
 
 pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface, Diagnostic> {
     let mut sites = Sites::default();
+    let mut qualified = Vec::new();
     let mut handlers = false;
     let mut flow = false;
     let mut args = false;
@@ -155,6 +157,11 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                     testing = true;
                 }
                 if t.kind() == K::Identifier.into() {
+                    if matches!(t.text(), "map" | "set")
+                        && (kind == K::PathTail.into() || kind == K::TypePathTail.into())
+                    {
+                        qualified.push(rowan::TextSize::from((offset - t.text().len()) as u32));
+                    }
                     math_type |= t.text() == "math" && kind == K::TypeExpression.into();
                     config |= t.text() == "config"
                         && (kind == K::PathTail.into() || kind == K::TypePathTail.into());
@@ -255,6 +262,41 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
             }
         }
     };
+    // Load before solving the first group, including callers that use
+    // only a qualified name. A method or list::map needs no dictionary.
+    for start in qualified {
+        if let Some(t) = root.token_at_offset(start).right_biased()
+            && let Some(tail) = t.parent()
+            && tail
+                .next_sibling()
+                .is_some_and(|n| matches!(n.kind(), K::PathTail | K::TypePathTail))
+            && let Some(data) = tail.prev_sibling()
+            && matches!(data.kind(), K::PathTail | K::TypePathTail)
+            && super::identifier(&data).as_deref() == Ok("data")
+            && match data.kind() {
+                K::PathTail => data.prev_sibling().is_some_and(|n| {
+                    n.kind() == K::IdentifierExpression
+                        && super::identifier(&n).as_deref() == Ok("std")
+                }),
+                K::TypePathTail if data.prev_sibling().is_none() => {
+                    data.parent().is_some_and(|n| {
+                        n.kind() == K::TypeExpression
+                            && super::identifier(&n).as_deref() == Ok("std")
+                    })
+                }
+                _ => false,
+            }
+        {
+            let path = match t.text() {
+                "map" => "std::data::map",
+                "set" => "std::data::set",
+                _ => continue,
+            };
+            if !sites.local_libraries.contains(&path) {
+                sites.local_libraries.push(path);
+            }
+        }
+    }
     Ok(Surface {
         root,
         sites,

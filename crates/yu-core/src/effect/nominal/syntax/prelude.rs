@@ -359,6 +359,8 @@ impl Module {
         "std::int" => Int,
         "std::data::range" => Range,
         "std::data::list" => List,
+        "std::data::map" => OrderedMap,
+        "std::data::set" => OrderedSet,
         "std::data::opt" => Opt,
         "std::data::result" => Result,
         "std::text::str" => Strings,

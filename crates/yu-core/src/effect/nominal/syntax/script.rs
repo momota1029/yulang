@@ -659,6 +659,7 @@ impl Prelude {
                 && link.is_none()
                 && !testing
                 && !flow
+                && sites.local_libraries.is_empty()
                 && !args
                 && !float_rows
                 && !hdf5
@@ -768,6 +769,11 @@ impl Prelude {
                     "std::yumark",
                     &d.attached,
                 )?;
+            }
+        }
+        for path in &sites.local_libraries {
+            if !link.as_ref().is_some_and(|l| l.shadows_entry_library(path)) {
+                d.load_library(path)?;
             }
         }
         if files {
@@ -1019,7 +1025,7 @@ impl Prelude {
             }
         }
         d.effects.catalog.link_errors()?;
-        d.infer_host_wrappers(fixed_prefix)?;
+        d.infer_local_libraries(fixed_prefix)?;
         d.link_companions()?;
         let (ordinary, mut defaults) = implementations.split();
         for role in roles {

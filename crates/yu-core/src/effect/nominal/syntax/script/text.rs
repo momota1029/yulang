@@ -9,7 +9,7 @@ use crate::recursive::branch::primitive::{Call, Op as Primitive};
 pub(super) struct Modules {
     pub imports: super::super::modules::Imports,
     pub(super) loaded: HashMap<&'static str, Node>,
-    host_modules: Vec<&'static str>,
+    local_groups: Vec<&'static str>,
     enum_scopes: HashMap<&'static str, super::super::declarations::Scope>,
     console: Option<ConsoleScope>,
     private: HashMap<&'static str, HashMap<String, Data>>,
@@ -328,9 +328,13 @@ impl Driver<'_> {
         }
         self.bundled.loaded.insert(path, root.clone());
         let mut scope = super::super::declarations::Scope::default();
+        if matches!(module, Module::OrderedSet) {
+            self.load_library("std::data::map")?;
+            self.load_library(LIST)?;
+        }
         if config {
             self.load_library("std::io::file")?;
-            self.bundled.host_modules.push(path);
+            self.bundled.local_groups.push(path);
         }
         if files || net {
             self.load_library("std::text::bytes")?;
@@ -353,6 +357,25 @@ impl Driver<'_> {
                         super::super::declarations::Scope::child(self.lib.exports.clone())
                     });
                     self.types.bundled_enum(local, path, &item)?;
+                    if item
+                        .children()
+                        .any(|n| n.kind() == K::DeclarationTypeParameterList)
+                    {
+                        let name = identifier(&item)?;
+                        let key = format!("{path}::{name}");
+                        let owner = local.owner(&name).ok_or_else(|| unsupported(&item))?;
+                        if key != super::super::declarations::Scope::VIEW {
+                            self.declare_products(owner, &key, &item)?;
+                        }
+                    }
+                }
+                K::UseDeclaration => {
+                    let local = self
+                        .bundled
+                        .enum_scopes
+                        .get_mut(path)
+                        .ok_or_else(|| unsupported(&item))?;
+                    local.declare(&item)?;
                 }
                 K::ErrorDeclaration => {
                     self.effects.catalog.error_decl_in(
@@ -380,7 +403,7 @@ impl Driver<'_> {
                     self.bundled.publish(path, name, value);
                 }
                 K::TypeDeclaration => {
-                    let mut ty = identifier(&item)?;
+                    let ty = identifier(&item)?;
                     let mut children = item.children().peekable();
                     if let Some(params) =
                         children.next_if(|x| x.kind() == K::DeclarationTypeParameterList)
@@ -406,11 +429,24 @@ impl Driver<'_> {
                         if identifier(&inner)? != "self" {
                             return Err(unsupported(&inner));
                         }
-                        ty = format!("{path}::{ty}");
-                        self.structure(&inner, ty.clone(), None)?;
+                        if !inner
+                            .children()
+                            .any(|n| n.kind() == K::DeclarationTypeParameterList)
+                        {
+                            self.bundled_structure(path, &root, &item, false)?;
+                            continue;
+                        }
+                        // A parameter declared on the private representation
+                        // itself remains local to that representation.
+                        let key = format!("{path}::{ty}");
+                        self.structure(&inner, key.clone(), None)?;
                         self.bundled
                             .structures
-                            .insert(ty.clone(), (root.clone(), false));
+                            .insert(key.clone(), (root.clone(), false));
+                        for stmt in members {
+                            self.method(&one(&stmt, K::BindingStatement)?, &key, None)?;
+                        }
+                        continue;
                     }
                     for stmt in members {
                         self.method(&one(&stmt, K::BindingStatement)?, &ty, None)?;
@@ -430,21 +466,16 @@ impl Driver<'_> {
                     {
                         self.prepare_net(&item)?;
                     }
-                    if !self.bundled.host_modules.contains(&path) {
-                        self.bundled.host_modules.push(path);
+                    if !self.bundled.local_groups.contains(&path) {
+                        self.bundled.local_groups.push(path);
                     }
                     if files {
                         self.prepare_file(&item)?;
                     }
                 }
                 K::StructDeclaration => {
-                    let key = format!("{path}::{}", identifier(&item)?);
-                    self.structure(&item, key.clone(), None)?;
-                    self.attached
-                        .projected_fields
-                        .extend(self.shapes[&key].ordered.iter().map(|(n, _)| n.clone()));
                     let public = tokens(&item).any(|t| t.kind() == K::PubKw);
-                    self.bundled.structures.insert(key, (root.clone(), public));
+                    self.bundled_structure(path, &root, &item, public)?;
                 }
                 _ => return Err(unsupported(&item)),
             }
@@ -452,11 +483,40 @@ impl Driver<'_> {
         Ok(())
     }
 
-    // Host operation identities and short row names depend on the
-    // declarations in this image. Infer after collecting local acts.
-    pub(super) fn infer_host_wrappers(&mut self, fixed_prefix: bool) -> Check<()> {
+    // Use the outer declaration for type parameters and instance
+    // bodies. A private "struct self" supplies just the field layout.
+    fn bundled_structure(
+        &mut self,
+        path: &'static str,
+        root: &Node,
+        item: &Node,
+        public: bool,
+    ) -> Check<()> {
+        let key = format!("{path}::{}", identifier(item)?);
+        let before = self.attached.fold_bodies.len();
+        self.structure(item, key.clone(), None)?;
+        if self.attached.fold_bodies.len() != before {
+            if !self.bundled.local_groups.contains(&path) {
+                self.bundled.local_groups.push(path);
+            }
+            if self.lib.standard_flow && self.loops.is_none() {
+                self.load_flow()?;
+            }
+        }
+        if item.kind() == K::StructDeclaration {
+            self.attached
+                .projected_fields
+                .extend(self.shapes[&key].ordered.iter().map(|(n, _)| n.clone()));
+        }
+        self.bundled.structures.insert(key, (root.clone(), public));
+        Ok(())
+    }
+
+    // Host operations and nominal layouts depend on declarations in
+    // this image. Infer these groups after collecting local acts.
+    pub(super) fn infer_local_libraries(&mut self, fixed_prefix: bool) -> Check<()> {
         let schemes = self.lib.schemes();
-        for path in self.bundled.host_modules.clone() {
+        for path in self.bundled.local_groups.clone() {
             let root = &self.bundled.loaded[path];
             let mut group = self
                 .bundled
@@ -472,7 +532,7 @@ impl Driver<'_> {
                 .cloned()
                 .collect::<Vec<_>>();
             group.sort_by_key(|f| f.body.text_range().start());
-            let cache = match (fixed_prefix, self.bundled.host_modules.as_slice(), path) {
+            let cache = match (fixed_prefix, self.bundled.local_groups.as_slice(), path) {
                 (true, ["std::time"], "std::time") => Some(&schemes.time),
                 // Config is registered after file. The two dependency
                 // modules have the same declaration prefix in either case.

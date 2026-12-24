@@ -1539,6 +1539,9 @@ impl Loader<'_> {
             None => self.lib.surface(text),
         }
         .map_err(locate)?;
+        self.link
+            .libraries
+            .extend(source.sites.local_libraries.iter().copied());
         self.link.args |= source.args;
         self.link.float_rows |= source.float_rows;
         self.link.hdf5 |= source.hdf5;

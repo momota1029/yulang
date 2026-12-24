@@ -306,8 +306,13 @@ impl Scope {
             return Err(error(node, Cause::Duplicate(full)));
         }
         local.types.clone_from(&self.types);
-        local.declare(node)?;
-        self.owners.insert(full, local.owners[&name]);
+        local.declare_script_enum(node)?;
+        // The table remains available by owner while checking and
+        // executing a private module body. Only a public declaration
+        // exports a name that a caller may qualify.
+        if tokens(node).any(|t| t.kind() == K::PubKw) {
+            self.owners.insert(full, local.owners[&name]);
+        }
         self.types.push(local.types.last().unwrap().clone());
         Ok(())
     }

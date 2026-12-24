@@ -26,6 +26,8 @@ scripts! {
     Time => "time.yu",
     Int => "int.yu",
     List => "data/list.yu",
+    OrderedMap => "data/map.yu",
+    OrderedSet => "data/set.yu",
     Result => "data/result.yu",
     Bytes => "text/bytes.yu",
     Path => "text/path.yu",

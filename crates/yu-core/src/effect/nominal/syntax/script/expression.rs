@@ -389,7 +389,7 @@ impl Driver<'_> {
                 if let Some(x) = self.lookup_value(env, name, n)? {
                     return self.force_argument(env, x);
                 }
-                let resolved = self.types.resolve(n, None)?;
+                let resolved = self.types_at(n).resolve(n, None)?;
                 if !resolved.is_some_and(|key| self.types.owner("result") == Some(key.owner)) {
                     return Err(error(n, Cause::Unknown(name.to_owned())));
                 }
@@ -419,12 +419,12 @@ impl Driver<'_> {
                 }
                 if self.lib.standard_entry
                     && let Some(f) = dense::Function::lookup(name)
-                    && self.types.resolve(n, None)?.is_none()
+                    && self.types_at(n).resolve(n, None)?.is_none()
                 {
                     return Ok(Data::Numeric(f));
                 }
                 let key = self
-                    .types
+                    .types_at(n)
                     .resolve(n, None)?
                     .ok_or_else(|| error(n, Cause::Unknown(name.to_owned())))?;
                 Ok(Data::Symbol(Tag::Enum(key), None))
@@ -924,8 +924,7 @@ impl Driver<'_> {
         let value = if self.lib.reference_export(&name, &path) {
             self.construct_reference(env, &mut rest, site)?
         } else if let Some(key) = self.library_structure(&name, &path, site) {
-            let arg = self.argument(env, &mut rest, site)?;
-            self.construct(key, arg, site)?
+            self.construct_shape(env, key, &mut rest, site)?
         } else if let Some(value) = self.qualified(&name, &path, first) {
             value.clone()
         } else if name == "builtin"

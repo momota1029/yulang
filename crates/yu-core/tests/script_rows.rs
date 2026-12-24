@@ -86,6 +86,8 @@ mod multiplicity;
 mod nested;
 #[path = "script_rows/once.rs"]
 mod once;
+#[path = "script_rows/ordered.rs"]
+mod ordered;
 #[path = "script_rows/payload_callbacks.rs"]
 mod payload_callbacks;
 #[path = "script_rows/prerequisites.rs"]

@@ -263,7 +263,7 @@ fn cached_library_cells_use_the_current_file_and_config_trees() {
     let mut d = lib.driver().unwrap();
     d.load_library("std::text::config").unwrap();
     d.effects.catalog.link_errors().unwrap();
-    d.infer_host_wrappers(true).unwrap();
+    d.infer_local_libraries(true).unwrap();
     // The parameter binding has a list layout but no scalar cell.
     for (path, name, float) in [
         ("std::io::file", "pending:list str", None),

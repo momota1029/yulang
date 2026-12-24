@@ -1,0 +1,30 @@
+// The payload is the stored representative, so get returns the latest
+// equivalent key without a second search or any extra comparisons.
+pub type set 'k 'e with:
+    struct self {entries:std::data::map::map 'k 'k 'e}
+    impl Fold:
+        type item = 'k
+        our s.fold z f = s.entries.fold z: \a p -> f a p.0
+
+pub empty less =
+    std::data::set::set {entries:std::data::map::empty less}
+
+pub insert (s:set 'k 'e) key =
+    std::data::set::set {entries:std::data::map::insert s.entries key key}
+
+pub get (s:set 'k 'e) key = std::data::map::get s.entries key
+
+pub contains (s:set 'k 'e) key = std::data::map::contains s.entries key
+
+pub size (s:set 'k 'e) = std::data::map::size s.entries
+
+pub remove (s:set 'k 'e) key =
+    std::data::set::set {entries:std::data::map::remove s.entries key}
+
+pub from_list less (items:list _) =
+    my pairs = items.map: \x -> (x,x)
+    std::data::set::set {entries:std::data::map::from_list less pairs}
+
+pub fold (s:set 'k 'e) z f = s.fold z f
+
+pub to_list (s:set 'k 'e) = s.fold []: \xs x -> xs + [x]
