@@ -355,6 +355,7 @@ impl Module {
         "std::control::nondet" => Nondet,
         "std::io::file" => File,
         "std::io::net" => Net,
+        "std::io::process" => Process,
         "std::time" => Time,
         "std::int" => Int,
         "std::data::range" => Range,

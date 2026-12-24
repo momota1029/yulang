@@ -23,6 +23,7 @@ scripts! {
     Opt => "data/opt.yu",
     File => "io/file.yu",
     Net => "io/net.yu",
+    Process => "io/process.yu",
     Time => "time.yu",
     Int => "int.yu",
     List => "data/list.yu",

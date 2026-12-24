@@ -102,13 +102,13 @@ impl Replies {
     }
 }
 
-struct Layout {
-    cases: Rc<[escape::Alternative]>,
-    fields: Vec<Vec<Source>>,
+pub(super) struct Layout {
+    pub(super) cases: Rc<[escape::Alternative]>,
+    pub(super) fields: Vec<Vec<Source>>,
 }
 
 impl Driver<'_> {
-    fn net_layout<const N: usize>(
+    pub(super) fn reply_layout<const N: usize>(
         &mut self,
         bodies: [Data; N],
         site: &Node,
@@ -151,7 +151,7 @@ impl Driver<'_> {
             let arg = self.fresh_port(ty).data(Some(ty));
             Tag::Err.build(self.effects.catalog.constructor(id, arg))
         });
-        self.net_layout(bodies, site)
+        self.reply_layout(bodies, site)
     }
 
     pub(in super::super) fn prepare_net(&mut self, site: &Node) -> Check<()> {
@@ -212,7 +212,7 @@ impl Driver<'_> {
                 ("slot", self.fresh_port(slot).data(Some(slot))),
             ],
         );
-        let (accept_reply, [tag]) = self.net_layout([request], site)?;
+        let (accept_reply, [tag]) = self.reply_layout([request], site)?;
         self.effects.catalog.hosts.extend([
             (listen, HostOp::Listen(listen_tags)),
             (port, HostOp::Port),

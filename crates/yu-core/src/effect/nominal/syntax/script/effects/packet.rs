@@ -437,8 +437,9 @@ impl Driver<'_> {
 
     pub(super) fn packet(&mut self, id: usize, arg: Data, site: &Node) -> Check<Port> {
         let mut value = self.checked_payload(id, arg, site)?;
-        if let Some(HostOp::Rows(RowOp::Push | RowOp::Get) | HostOp::Hdf5(..)) =
-            self.effects.catalog.terminal(id)
+        if let Some(
+            HostOp::Rows(RowOp::Push | RowOp::Get) | HostOp::Hdf5(..) | HostOp::System(..),
+        ) = self.effects.catalog.terminal(id)
         {
             // Freeze literals and lists in declaration order. Path values
             // already have a byte-list slot from Column::check.

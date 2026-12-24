@@ -8,7 +8,7 @@ use crate::{
         Rational,
         handlers::{
             After, Clause, Code, FileOp, Hdf5Op, HostOp, Intervening, Op as Control, ReadStreamOp,
-            RowOp, Send,
+            RowOp, Send, SystemOp, SystemTags,
         },
     },
 };
@@ -34,6 +34,7 @@ mod late;
 mod local;
 mod methods;
 mod net;
+mod system;
 pub(super) use methods::Receiver;
 pub(super) mod packet;
 mod specialization;
@@ -69,6 +70,7 @@ pub(super) struct Effects {
     file: file::Replies,
     products: HashMap<ReplyProduct, packet::ProductReply>,
     net: Option<Box<net::Replies>>,
+    system: HashMap<SystemOp, system::Replies>,
     pub intercept_output: bool,
     pub host_sites: HashMap<usize, host::Location>,
     ports: ports::Ports,
@@ -131,6 +133,7 @@ enum Ty {
     Bytes(usize),
     Request(usize),
     NetResult(Option<usize>),
+    SystemResult(SystemOp, usize),
     Metadata(usize),
     Local(usize),
     Param(usize),
@@ -256,6 +259,7 @@ impl Driver<'_> {
         let base = match ty {
             Ty::Path(_) | Ty::Bytes(_) | Ty::Handle(..) => Base::Int,
             Ty::Request(_) | Ty::NetResult(_) => return self.net_reply(ty),
+            Ty::SystemResult(op, _) => return self.system_reply(op),
             Ty::IoResult(op) => return self.file_reply(op),
             Ty::Metadata(_) => return self.metadata_reply(),
             Ty::ProductReply(_)
@@ -333,6 +337,7 @@ impl Driver<'_> {
             }
             Ty::Bytes(_) => self.net_field(value, text::BYTES, "data", Ty::List(Base::Int), site),
             Ty::Request(_) | Ty::NetResult(_) => self.net_answer(ty, value, site),
+            Ty::SystemResult(op, _) => self.system_answer(op, value, site),
             Ty::IoResult(op) => self.file_answer(op, value, site),
             Ty::Metadata(_) => self.metadata_answer(value, site),
             Ty::ProductReply(id) => self.product_answer(ReplyProduct::Structural(id), value, site),
@@ -571,6 +576,7 @@ impl Driver<'_> {
                     | HostOp::Rows(_)
                     | HostOp::Hdf5(..)
                     | HostOp::ReadStream(_)
+                    | HostOp::System(..)
                     | HostOp::Resource
                     | HostOp::Clock
                     | HostOp::File(..)

@@ -65,16 +65,23 @@ impl Source<'_, '_> {
             products::endpoint(self.d, self.g, ty, provided)
         } else if matches!(
             ty,
-            Payload::IoResult(_) | Payload::IoPair(_) | Payload::NetResult(_)
+            Payload::IoResult(_)
+                | Payload::IoPair(_)
+                | Payload::NetResult(_)
+                | Payload::SystemResult(..)
         ) {
-            let name = if matches!(ty, Payload::NetResult(_)) {
+            let name = if let Payload::SystemResult(op, _) = ty {
+                op.error()
+            } else if matches!(ty, Payload::NetResult(_)) {
                 "std::io::net::net_err"
             } else {
                 "std::io::file::io_err"
             };
             let parent = self.d.effects.catalog.error_parent(name)?;
             let owner = self.d.lib.exports.owner("result")?;
-            let ok = if let Payload::NetResult(layout) = ty {
+            let ok = if let Payload::SystemResult(_, layout) = ty {
+                products::nominal(self.d, self.g, layout, provided)?
+            } else if let Payload::NetResult(layout) = ty {
                 match layout {
                     Some(id) => products::nominal(self.d, self.g, id, provided)?,
                     None => products::leaf(self.g, Payload::Scalar(Bound::UNIT), provided)?,

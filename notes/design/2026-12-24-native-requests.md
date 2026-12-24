@@ -32,6 +32,8 @@ Status: Draft, 2026-12-24。対象は [§8.5](../../spec/08-errors-std.md) の
 異なる構成子で表す。環境固有のハンドルや文字コードへの変換は結果に含めない。
 二つの出力は別々のバイト列として保持する。利用者のハンドラで仮の結果を返す
 場合も、操作宣言に現れる値の型とエラーの型を満たす必要がある。
+Windows ではシェルが暗黙に介在し得る `.bat` と `.cmd` の起動を拒否する。
+[Rust のプロセス起動とバッチファイル](https://doc.rust-lang.org/std/process/index.html#batch-file-special-handling)を参照。
 
 ## 核の範囲
 

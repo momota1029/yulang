@@ -13,6 +13,8 @@ mod hdf5;
 #[cfg(all(feature = "read-streams", not(target_family = "wasm")))]
 mod read_stream;
 #[cfg(not(target_family = "wasm"))]
+mod system;
+#[cfg(not(target_family = "wasm"))]
 mod tcp;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,6 +51,23 @@ impl Host {
         args: impl FnOnce(ArgSource) -> Arguments,
     ) -> Result<Response, RunError> {
         match request {
+            RequestKind::SystemRaise(op, message) => Err(RunError::Abort(
+                format!("unhandled {}::failed: {message}", op.error()).into(),
+            )),
+            RequestKind::System(req) => {
+                #[cfg(not(target_family = "wasm"))]
+                if self == Host::Native {
+                    return Ok(Response::System(
+                        system::serve(req).map_err(|e| e.to_string().into()),
+                    ));
+                }
+                let name = match req {
+                    crate::recursive::branch::handlers::SystemRequest::Process(..) => {
+                        "std::io::process"
+                    }
+                };
+                Err(unavailable(name, site))
+            }
             RequestKind::NetRaise(label) => Err(RunError::Abort(
                 format!("unhandled std::io::net::net_err::{label}").into(),
             )),

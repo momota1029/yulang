@@ -336,7 +336,7 @@ impl Driver<'_> {
             self.load_library("std::io::file")?;
             self.bundled.local_groups.push(path);
         }
-        if files || net {
+        if files || net || matches!(module, Module::Process) {
             self.load_library("std::text::bytes")?;
         }
         if files {
@@ -471,6 +471,9 @@ impl Driver<'_> {
                     }
                     if files {
                         self.prepare_file(&item)?;
+                    }
+                    if matches!(module, Module::Process) {
+                        self.prepare_system(path, &item)?;
                     }
                 }
                 K::StructDeclaration => {

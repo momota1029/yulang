@@ -157,7 +157,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                     testing = true;
                 }
                 if t.kind() == K::Identifier.into() {
-                    if matches!(t.text(), "map" | "set")
+                    if matches!(t.text(), "map" | "set" | "process")
                         && (kind == K::PathTail.into() || kind == K::TypePathTail.into())
                     {
                         qualified.push(rowan::TextSize::from((offset - t.text().len()) as u32));
@@ -272,7 +272,6 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 .is_some_and(|n| matches!(n.kind(), K::PathTail | K::TypePathTail))
             && let Some(data) = tail.prev_sibling()
             && matches!(data.kind(), K::PathTail | K::TypePathTail)
-            && super::identifier(&data).as_deref() == Ok("data")
             && match data.kind() {
                 K::PathTail => data.prev_sibling().is_some_and(|n| {
                     n.kind() == K::IdentifierExpression
@@ -287,9 +286,10 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 _ => false,
             }
         {
-            let path = match t.text() {
-                "map" => "std::data::map",
-                "set" => "std::data::set",
+            let path = match (super::identifier(&data).as_deref(), t.text()) {
+                (Ok("data"), "map") => "std::data::map",
+                (Ok("data"), "set") => "std::data::set",
+                (Ok("io"), "process") => "std::io::process",
                 _ => continue,
             };
             if !sites.local_libraries.contains(&path) {

@@ -98,6 +98,7 @@ impl Ty {
             Self::Nominal(id) | Self::NominalReply(id) => Some(Payload::Record(id)),
             Self::UnresolvedReply => unreachable!("resolve operation signatures before use"),
             Self::NetResult(ok) => Some(Payload::NetResult(ok)),
+            Self::SystemResult(op, layout) => Some(Payload::SystemResult(op, layout)),
             Self::Handle(id, _)
             | Self::Bytes(id)
             | Self::Request(id)
@@ -336,6 +337,9 @@ impl Catalog {
             return Ok(());
         }
         if qualified == "std::io::file::file" && ops.len() == 9 {
+            return Ok(());
+        }
+        if qualified == "std::io::process::process" && ops.len() == 1 {
             return Ok(());
         }
         if qualified == "std::io::hdf5" {
@@ -590,6 +594,8 @@ impl Catalog {
                 output
             } else if let Some((net::MODULE, attached)) = module {
                 net::output(&result, attached)?
+            } else if let Some((system::PROCESS, attached)) = module {
+                system::output(&result, attached)?
             } else if let Some((path, attached)) = module
                 && types.path_layout.is_some()
                 && result.first_child().is_none()
@@ -760,8 +766,12 @@ impl Catalog {
             return Some(entry);
         }
         let local = self.names.get(name).copied();
-        if name == "net_err" && local.is_none() {
-            return self.names.get(net::ERROR).copied();
+        if local.is_none() {
+            match name {
+                "net_err" => return self.names.get(net::ERROR).copied(),
+                "process_err" => return self.names.get(SystemOp::Process.error()).copied(),
+                _ => (),
+            }
         }
         if let Some((source, id, arity)) = self.imports.get(name)
             && (local.is_none() || site.ancestors().last().as_ref() == Some(source))

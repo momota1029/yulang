@@ -1,0 +1,16 @@
+pub struct output {
+    code: opt int,
+    stdout: std::text::bytes::bytes,
+    stderr: std::text::bytes::bytes,
+}
+
+pub error process_err:
+    failed str
+
+pub host act process:
+    pub exec: (str, list str) -> result output process_err
+
+pub run (program:str) (args:list str) =
+    case std::io::process::process::exec (program, args):
+        result::ok value -> value
+        result::err failure -> failure.throw

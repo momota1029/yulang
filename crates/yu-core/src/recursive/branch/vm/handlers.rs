@@ -11,6 +11,7 @@ use std::{ops::Range, rc::Rc, sync::Arc};
 pub(crate) use closure::float_rows::{RowOp, RowReply, RowRequest};
 pub(crate) use closure::hdf5::{Hdf5Op, Hdf5Reply, Hdf5Request};
 pub(crate) use closure::read_stream::{ReadStreamOp, ReadStreamReply, ReadStreamRequest};
+pub(crate) use closure::system::{SystemOp, SystemReply, SystemRequest, SystemTags};
 mod arguments;
 pub(crate) use arguments::Arguments;
 mod call;
@@ -122,6 +123,8 @@ pub(crate) enum HostOp {
     Rows(RowOp),
     Hdf5(Hdf5Op, Option<usize>),
     ReadStream(ReadStreamOp),
+    System(SystemOp, SystemTags),
+    SystemRaise(SystemOp),
     Clock,
     Listen([usize; 7]),
     Port,
@@ -190,6 +193,8 @@ pub(crate) enum RequestKind<'a> {
     Rows(RowRequest<'a>),
     Hdf5(Hdf5Request<'a>),
     ReadStream(ReadStreamRequest<'a>),
+    System(SystemRequest<'a>),
+    SystemRaise(SystemOp, &'a str),
     Resource(&'a str),
     Shape(ShapeOp, &'a str),
     Arguments(ArgSource),
@@ -233,6 +238,8 @@ pub(crate) enum Response {
         expect(dead_code)
     )]
     ReadStream(ReadStreamReply),
+    #[cfg_attr(target_family = "wasm", expect(dead_code))]
+    System(Result<SystemReply, Arc<str>>),
     Resource(Arc<str>),
     Shape(Arc<str>),
     Arguments(Arguments),
@@ -508,6 +515,14 @@ impl Op {
                         Some(HostOp::Rows(op)) => op.valid(q, mask, kind),
                         Some(HostOp::Hdf5(op, tag)) => op.valid(q, tag, pc, steps, mask, kind),
                         Some(HostOp::ReadStream(op)) => op.valid(q, mask, kind),
+                        Some(HostOp::System(op, tags)) => op.valid(q, tags, pc, steps, mask, kind),
+                        Some(HostOp::SystemRaise(_)) => {
+                            q.reply.is_none()
+                                && q.payload.is_some_and(|i| {
+                                    kind(i) == Kind::Scalar
+                                        && mask(i) == Some(Union::atom(crate::interval::Base::Str))
+                                })
+                        }
                         Some(HostOp::Arguments(_)) => {
                             q.payload.is_none()
                                 && q.reply.is_some_and(|i| {
@@ -1177,6 +1192,20 @@ impl<'a> Runtime<'a> {
                             (self.provider)(request.send, kind)
                         })?;
                         put(q.reply, answer, cells, choices)?;
+                    }
+                    HostOp::System(op, tags) => {
+                        let answer = op.reply(tags, request.payload.as_ref(), |kind| {
+                            (self.provider)(request.send, kind)
+                        })?;
+                        put(q.reply, Some(answer), cells, choices)?;
+                    }
+                    HostOp::SystemRaise(op) => {
+                        let super::Value::Text(message) = &request.payload.as_ref()?.atom()?.value
+                        else {
+                            return None;
+                        };
+                        (self.provider)(request.send, RequestKind::SystemRaise(op, message));
+                        return None;
                     }
                     HostOp::ReadStream(op) => {
                         let answer = op.reply(request.payload.as_ref()?, |kind| {

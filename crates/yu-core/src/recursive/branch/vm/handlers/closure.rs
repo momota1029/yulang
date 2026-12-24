@@ -8,6 +8,7 @@ pub(super) mod float_rows;
 pub(super) mod hdf5;
 pub(super) mod read_stream;
 pub(super) mod server;
+pub(super) mod system;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
