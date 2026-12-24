@@ -42,12 +42,17 @@ impl Driver<'_> {
         let Step::Unless { test, .. } = self.steps[branch] else {
             return Err(unsupported(site));
         };
+        let tree = self.record_join(&yes, &no, site)?;
         let gate = self.steps.len();
         self.steps.push(Step::Unless {
             test,
             target: usize::MAX,
         });
-        let left = self.port(yes, site)?;
+        let pack = |d: &mut Self, v: Data| match &tree {
+            Some(tree) => tree.pack(d, v, site),
+            None => d.port(v, site),
+        };
+        let left = pack(self, yes)?;
         let a = self.steps.len();
         self.steps.push(Step::Set {
             to: usize::MAX,
@@ -56,7 +61,7 @@ impl Driver<'_> {
         let skip = self.steps.len();
         self.steps.push(Step::Jump(usize::MAX));
         self.patch(gate);
-        let right = self.port(no, site)?;
+        let right = pack(self, no)?;
         let out = self.join_closures(&[left, right], site)?;
         let to = out.slot().ok_or_else(|| mismatch(site))?;
         self.steps.push(Step::Set {
@@ -285,6 +290,15 @@ impl Driver<'_> {
 
     pub(super) fn join_closures(&mut self, values: &[Port], site: &Node) -> Check<Port> {
         let first = values.first().ok_or_else(|| mismatch(site))?;
+        if let Port::Variant(slot) = first
+            && let root = self.effects.origin(*slot)
+            && self.effects.trees.contains_key(&root)
+            && values
+                .iter()
+                .all(|p| matches!(p, Port::Variant(i) if self.effects.origin(*i) == root))
+        {
+            return self.copy_closure(*slot, site).map(Port::Variant);
+        }
         let mut all = std::collections::BTreeMap::new();
         let mut empty = HashMap::new();
         for p in values {

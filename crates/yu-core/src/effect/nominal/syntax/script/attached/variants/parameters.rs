@@ -33,7 +33,14 @@ impl Driver<'_> {
             let fields = shape
                 .ordered
                 .iter()
-                .map(|(k, _)| self.parameter_field(owner, &shape, &shape.types[k]))
+                .map(|(k, _)| {
+                    self.parameter_field(
+                        self.types.enum_name(owner),
+                        self.types.layout(owner).0,
+                        &shape,
+                        &shape.types[k],
+                    )
+                })
                 .collect::<Check<Rc<[_]>>>()?;
             let layout = format!("{name}::{label}");
             self.attached.register_shape(&layout, &shape);
@@ -44,7 +51,13 @@ impl Driver<'_> {
         Ok(())
     }
 
-    fn parameter_field(&self, owner: usize, shape: &Shape, ty: &Node) -> Check<ParameterField> {
+    pub(in super::super::super) fn parameter_field(
+        &self,
+        owner: &str,
+        arity: usize,
+        shape: &Shape,
+        ty: &Node,
+    ) -> Check<ParameterField> {
         let inner = product::transparent_type_group(ty, false);
         let ty = inner.as_ref().unwrap_or(ty);
         if let Ok(var) = bare_variable(ty) {
@@ -54,8 +67,7 @@ impl Driver<'_> {
                 .ok_or_else(|| error(ty, Cause::Unknown(var)));
         }
         let name = identifier(ty)?;
-        if name == self.types.enum_name(owner) {
-            let (arity, _) = self.types.layout(owner);
+        if name == owner {
             let mut args = ty.children();
             for i in 0..arity {
                 let arg = args
@@ -78,7 +90,7 @@ impl Driver<'_> {
         }
         if name == "list" {
             let item = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)?;
-            return match self.parameter_field(owner, shape, &item)? {
+            return match self.parameter_field(owner, arity, shape, &item)? {
                 ParameterField::Child => Ok(ParameterField::Children),
                 ParameterField::Input(i) => Ok(ParameterField::List(i)),
                 _ => Err(unsupported(ty)),
@@ -95,7 +107,7 @@ impl Driver<'_> {
     pub(in super::super::super) fn check_product_parameters(
         &mut self,
         key: Key,
-        mut payload: Data,
+        payload: Data,
         args: &[Node],
         ty: &Node,
         packed: bool,
@@ -104,10 +116,83 @@ impl Driver<'_> {
         let tag = Tag::Enum(key);
         let shape = self.shapes[&self.attached.variants[&tag]].clone();
         let fields = self.attached.parameter_fields[&key].clone();
+        let payload = self.check_parameters(payload, &shape, &fields, args, ty, packed, site)?;
+        Ok(tag.build(payload))
+    }
+
+    // A finite input can be inspected recursively. For an already
+    // packed value, check its one record template just once.
+    pub(in super::super::super) fn check_record_parameters(
+        &mut self,
+        id: usize,
+        value: Data,
+        ty: &Node,
+        site: &Node,
+    ) -> Check<Data> {
+        let (name, layout) = self
+            .attached
+            .layout_by_id(id)
+            .ok_or_else(|| mismatch(site))?;
+        let expected = self
+            .link
+            .and_then(|link| link.applied_structure_annotation(ty))
+            .map(str::to_owned)
+            .unwrap_or(identifier(ty)?);
+        if name.as_ref() != expected {
+            return Err(mismatch(site));
+        }
+        let args = ty
+            .children()
+            .skip_while(|n| matches!(n.kind(), K::BracketRow | K::TypePathTail))
+            .map(|part| {
+                if part.kind() == K::TypeApplyArgument {
+                    one(&part, K::TypeExpression)
+                } else {
+                    Err(unsupported(&part))
+                }
+            })
+            .collect::<Check<Vec<_>>>()?;
+        if layout.arity != args.len() {
+            return Err(error(ty, Cause::Arity));
+        }
+        if args
+            .iter()
+            .all(|x| bare_variable(x).is_ok() || identifier(x).is_ok_and(|s| s == "_"))
+        {
+            return Ok(value);
+        }
+        let shape = self.shapes[name.as_ref()].clone();
+        let fields = shape
+            .ordered
+            .iter()
+            .map(|(k, _)| self.parameter_field(name, layout.arity, &shape, &shape.types[k]))
+            .collect::<Check<Vec<_>>>()?;
+        match value {
+            Data::Variant(i, ref origin) => {
+                self.dispatch_variant(i, origin.clone(), site, |d, v| {
+                    d.check_parameters(v, &shape, &fields, &args, ty, true, site)
+                        .map(|_| Data::unit())
+                })?;
+                Ok(value)
+            }
+            _ => self.check_parameters(value, &shape, &fields, &args, ty, false, site),
+        }
+    }
+
+    fn check_parameters(
+        &mut self,
+        mut payload: Data,
+        shape: &Shape,
+        fields: &[ParameterField],
+        args: &[Node],
+        ty: &Node,
+        packed: bool,
+        site: &Node,
+    ) -> Check<Data> {
         let open = |ty: &Node| bare_variable(ty).is_ok() || identifier(ty).is_ok_and(|s| s == "_");
         for (i, &field) in fields.iter().enumerate() {
             let slot = if !shape.positional {
-                let Data::Record(None, xs) = &mut payload else {
+                let Data::Record(_, xs) = &mut payload else {
                     return Err(mismatch(site));
                 };
                 Rc::make_mut(xs)
@@ -154,7 +239,7 @@ impl Driver<'_> {
                 _ => {}
             }
         }
-        Ok(tag.build(payload))
+        Ok(payload)
     }
 
     pub(in super::super::super) fn constructor_argument(
@@ -209,7 +294,7 @@ impl Driver<'_> {
                 let slot = fields.get_mut(k).ok_or_else(|| mismatch(site))?;
                 *slot = check(self, i, std::mem::replace(slot, Data::Never(None)))?;
             }
-            self.recursive_constructor(key.owner, site);
+            self.recursive_constructor(TreeFamily::Enum(key.owner), site)?;
             return Ok(tag.build(Data::Record(None, Rc::new(fields))));
         }
         let n = prior.len();
@@ -218,7 +303,7 @@ impl Driver<'_> {
         }
         let value = check(self, n, arg)?;
         if shape.ordered.len() == 1 {
-            self.recursive_constructor(key.owner, site);
+            self.recursive_constructor(TreeFamily::Enum(key.owner), site)?;
             return Ok(tag.build(value));
         }
         let mut items = Rc::unwrap_or_clone(prior);
@@ -226,7 +311,7 @@ impl Driver<'_> {
         if items.len() < shape.ordered.len() {
             Ok(Data::Constructor(key, Rc::new(items)))
         } else {
-            self.recursive_constructor(key.owner, site);
+            self.recursive_constructor(TreeFamily::Enum(key.owner), site)?;
             Ok(tag.build(Data::Tuple(items.into())))
         }
     }

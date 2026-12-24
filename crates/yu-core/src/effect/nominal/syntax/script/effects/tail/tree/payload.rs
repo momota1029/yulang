@@ -19,7 +19,33 @@ pub(super) enum Field {
 }
 
 impl Driver<'_> {
-    pub(super) fn tree_fields(&self, owner: usize) -> Option<Vec<Payload>> {
+    pub(super) fn tree_fields(&self, family: TreeFamily) -> Option<Vec<Payload>> {
+        let owner = match family {
+            TreeFamily::Enum(owner) => owner,
+            TreeFamily::Struct(id) => {
+                let (name, layout) = self.attached.layout_by_id(id)?;
+                if !layout.recursive {
+                    return None;
+                }
+                let shape = self.shapes.get(name.as_ref())?;
+                let fields = shape
+                    .ordered
+                    .iter()
+                    .map(|(k, ty)| {
+                        let field = if layout.arity == 0 {
+                            self.tree_field(name, ty.as_ref()?)?
+                        } else {
+                            Field::parameter(
+                                self.parameter_field(name, layout.arity, shape, &shape.types[k])
+                                    .ok()?,
+                            )?
+                        };
+                        Some((k.clone(), field))
+                    })
+                    .collect::<Option<Box<[_]>>>()?;
+                return Some(vec![Payload::Record(fields)]);
+            }
+        };
         if !self.types.product_patterns(owner) {
             return None;
         }
@@ -50,15 +76,8 @@ impl Driver<'_> {
             }
             let mut types = self.attached.parameter_fields.get(&key).map(|v| v.iter());
             let mut field = |ty: &Option<Node>| {
-                use attached::ParameterField as P;
                 let field = if let Some(types) = &mut types {
-                    match *types.next()? {
-                        P::Input(i) => Field::Parameter(i),
-                        P::Child => Field::Child,
-                        P::Children => Field::Children,
-                        P::Scalar(base) => Field::Scalar(base),
-                        P::List(_) => return None,
-                    }
+                    Field::parameter(*types.next()?)?
                 } else {
                     self.tree_field(name, ty.as_ref()?)?
                 };
@@ -112,31 +131,53 @@ impl Payload {
     pub(super) fn template(
         &self,
         d: &mut Driver<'_>,
-        key: Key,
+        owner: TreeFamily,
+        tag: usize,
         root: usize,
         parameters: &mut [Option<usize>],
     ) -> Option<Data> {
-        let label = Tag::Enum(key);
-        let mut slot = |f: Field| f.template(d, key.owner, root, parameters);
+        let label = match owner {
+            TreeFamily::Enum(owner) => Some(Tag::Enum(Key { owner, tag })),
+            TreeFamily::Struct(_) => None,
+        };
+        let name = match owner {
+            TreeFamily::Enum(_) => None,
+            TreeFamily::Struct(id) => Some(d.attached.layout_by_id(id)?.0.to_string()),
+        };
+        let mut slot = |f: Field| f.template(d, owner, root, parameters);
         let arg = match self {
-            Self::Empty => return Some(Data::Symbol(label, None)),
+            Self::Empty => return Some(Data::Symbol(label?, None)),
             Self::One(field) => slot(*field),
             Self::Tuple(fields) => Data::Tuple(fields.iter().copied().map(slot).collect()),
             Self::Record(fields) => Data::Record(
-                None,
+                name,
                 Rc::new(fields.iter().map(|(k, f)| (k.clone(), slot(*f))).collect()),
             ),
             Self::Function => return None,
         };
-        Some(label.build(arg))
+        Some(match label {
+            Some(tag) => tag.build(arg),
+            None => arg,
+        })
     }
 }
 
 impl Field {
+    fn parameter(field: attached::ParameterField) -> Option<Self> {
+        use attached::ParameterField as P;
+        Some(match field {
+            P::Input(i) => Self::Parameter(i),
+            P::Child => Self::Child,
+            P::Children => Self::Children,
+            P::Scalar(base) => Self::Scalar(base),
+            P::List(_) => return None,
+        })
+    }
+
     fn template(
         self,
         d: &mut Driver<'_>,
-        owner: usize,
+        owner: TreeFamily,
         root: usize,
         parameters: &mut [Option<usize>],
     ) -> Data {
@@ -219,7 +260,7 @@ impl Pack<'_> {
                     push(field, x)?;
                 }
             }
-            (Payload::Record(fields), Some(Data::Record(None, xs))) if fields.len() == xs.len() => {
+            (Payload::Record(fields), Some(Data::Record(_, xs))) if fields.len() == xs.len() => {
                 for (name, field) in fields {
                     push(*field, xs.get(name).ok_or_else(|| mismatch(site))?)?;
                 }

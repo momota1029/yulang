@@ -28,6 +28,7 @@ impl Driver<'_> {
             && !decl.ordered.is_empty()
             && self.bundled.public_layout(name)
             && layout.arity == 0
+            && !layout.recursive
             && layout.debug.is_none())
         .then_some(decl)
     }

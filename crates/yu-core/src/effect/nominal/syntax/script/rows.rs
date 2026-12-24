@@ -564,7 +564,7 @@ pub(super) enum PureResult {
 }
 
 impl Scheme {
-    pub(super) fn enum_result(&self, arity: usize) -> Option<(usize, Option<usize>)> {
+    pub(super) fn enum_result(&self, arity: usize) -> Option<(TreeFamily, Option<usize>)> {
         let mut result = &self.ty;
         for _ in 0..arity {
             let Ty::Arrow(_, _, out) = result else {
@@ -577,8 +577,12 @@ impl Scheme {
             Ty::Packed(block) => block.head(),
             _ => return None,
         };
-        let (Nominal::Enum(owner) | Nominal::MultiEnum(owner)) = head.owner else {
-            return None;
+        let owner = match head.owner {
+            Nominal::Enum(id) | Nominal::MultiEnum(id) => TreeFamily::Enum(id),
+            Nominal::Struct { id, .. } if head.layout.as_ref().is_some_and(|l| l.recursive) => {
+                TreeFamily::Struct(id)
+            }
+            _ => return None,
         };
         // Reuse an argument's table only if the result retains its
         // parameter ports (or has exactly the same closed bounds).

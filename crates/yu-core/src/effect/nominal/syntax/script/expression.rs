@@ -1033,6 +1033,22 @@ impl Driver<'_> {
         }
         let mut receivers = self.receivers(env, nodes)?;
         let (mut v, mut rest) = self.application_head(env, nodes, first, rest, site)?;
+        // Identify a saturated constructor before lowering any of its
+        // arguments. The first arm may itself construct recursive children.
+        if let Data::Constructor(key, prior) = &v
+            && let Some(last) = rest.last()
+            && rest.iter().all(|arg| arg.kind() == K::MlArgument)
+        {
+            let shape = &self.shapes[&self.attached.variants[&Tag::Enum(*key)]];
+            let arity = if shape.positional {
+                shape.ordered.len()
+            } else {
+                1
+            };
+            if prior.len() + rest.len() == arity {
+                self.recursive_constructor(TreeFamily::Enum(key.owner), last)?;
+            }
+        }
         while let Some(t) = rest.first() {
             if let Data::Handler(spec, bound) = &v
                 && matches!(
@@ -1277,6 +1293,11 @@ impl Driver<'_> {
         t: &Node,
         receiver: Option<effects::Receiver>,
     ) -> Check<Data> {
+        if let Data::Variant(i, ref origin) = v
+            && self.tree_record_id(&v).is_some()
+        {
+            v = self.dispatch_variant(i, origin.clone(), t, |_, record| Ok(record))?;
+        }
         if v.is_reference() && matches!(key.as_str(), "run" | "update") {
             if let Some(c) = &mut self.cps {
                 c.select(t, cps::Selection::RunReference);

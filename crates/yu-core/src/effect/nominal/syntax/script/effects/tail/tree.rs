@@ -17,7 +17,7 @@ struct Recipe {
 }
 
 pub(in super::super) struct Tree {
-    owner: usize,
+    owner: TreeFamily,
     root: usize,
     recipes: Vec<Recipe>,
 }
@@ -25,17 +25,17 @@ pub(in super::super) struct Tree {
 impl Driver<'_> {
     fn declare_tree(
         &mut self,
-        owner: usize,
+        owner: TreeFamily,
         fields: Vec<Payload>,
         site: &Node,
     ) -> Check<(Tree, Vec<escape::Alternative>)> {
         let root = self.opaque(Kind::Closure);
         let mut recipes = Vec::with_capacity(fields.len());
         let mut cases = Vec::new();
-        let mut parameters = vec![None; self.types.layout(owner).0];
+        let mut parameters = vec![None; self.tree_arity(owner)];
         for (tag, payload) in fields.into_iter().enumerate() {
             let first = self.cells.len();
-            let body = payload.template(self, Key { owner, tag }, root, &mut parameters);
+            let body = payload.template(self, owner, tag, root, &mut parameters);
             recipes.push(Recipe {
                 payload,
                 tag: self.steps.len(),
@@ -65,7 +65,7 @@ impl Driver<'_> {
     // when the builder starts without an argument of the result type.
     fn tree_table(
         &mut self,
-        owner: usize,
+        owner: TreeFamily,
         value: Option<&mut Data>,
         site: &Node,
     ) -> Check<Option<Rc<Tree>>> {
@@ -89,7 +89,7 @@ impl Driver<'_> {
         }
         let tree = Rc::new(tree);
         self.effects.closures.insert(tree.root, cases.into());
-        if closed && self.types.layout(owner).0 == 0 {
+        if closed && self.tree_arity(owner) == 0 {
             self.effects.tree_owners.insert(owner, tree.root);
         }
         self.effects.trees.insert(tree.root, tree.clone());
@@ -102,11 +102,21 @@ impl Driver<'_> {
         local: &Env,
         site: &Node,
     ) -> Check<Option<products::Return>> {
-        let resolved = f.inferred.get().and_then(|s| s.enum_result(f.params.len()));
+        let resolved = f
+            .inferred
+            .get()
+            .and_then(|s| s.enum_result(f.params.len()))
+            .or_else(|| {
+                let name = identifier(f.result.as_ref()?).ok()?;
+                let layout = self.attached.layouts.get(&name)?;
+                layout
+                    .recursive
+                    .then_some((TreeFamily::Struct(layout.id), None))
+            });
         let Some((owner, input)) = resolved else {
             return Ok(None);
         };
-        if self.types.layout(owner).0 != 0
+        if self.tree_arity(owner) != 0
             && let Some(bindings::Param::Pattern { node, .. }) = input.map(|i| &f.params[i])
             && let Ok(pattern) = bindings::BindingShape::read_parameter(node)
             && pattern.head.kind() == K::IdentifierPattern
@@ -124,19 +134,23 @@ impl Driver<'_> {
     // An open comparison may postpone a definition's scheme. Only
     // a complete constructor application in result position can
     // establish this return convention before the first recursive use.
-    pub(in super::super::super) fn recursive_constructor(&mut self, owner: usize, site: &Node) {
+    pub(in super::super::super) fn recursive_constructor(
+        &mut self,
+        owner: TreeFamily,
+        site: &Node,
+    ) -> Check<()> {
         let Some(frame) = self.effects.tails.last() else {
-            return;
+            return Ok(());
         };
         let Target::Definition(body, _) = &frame.target else {
-            return;
+            return Ok(());
         };
         if !frame.transferable
             || frame.product_result.is_some()
             || !frame.returns.is_empty()
             || !tail_position(site, body, false)
         {
-            return;
+            return Ok(());
         }
         let mut candidates = frame.products.iter().filter_map(|name| {
             let Data::Variant(i, _) = frame.initial.get(name)? else {
@@ -145,17 +159,76 @@ impl Driver<'_> {
             let tree = self.effects.trees.get(&self.effects.origin(*i))?;
             (tree.owner == owner).then_some(tree.clone())
         });
-        if let Some(table) = candidates.next()
-            && candidates.all(|other| other.root == table.root)
-        {
-            self.effects.tails.last_mut().unwrap().product_result =
-                Some(products::Return::Tree(table));
+        let tree = match candidates.next() {
+            Some(table) if candidates.all(|other| other.root == table.root) => Some(table),
+            Some(_) => return Ok(()),
+            None => self.tree_table(owner, None, site)?,
+        };
+        self.effects.tails.last_mut().unwrap().product_result = tree.map(products::Return::Tree);
+        Ok(())
+    }
+
+    fn tree_arity(&self, owner: TreeFamily) -> usize {
+        match owner {
+            TreeFamily::Enum(id) => self.types.layout(id).0,
+            TreeFamily::Struct(id) => self.attached.layout_by_id(id).unwrap().1.arity,
         }
     }
 
-    pub(super) fn enter_tree(&mut self, value: &mut Data, site: &Node) -> Check<()> {
+    pub(in super::super::super) fn tree_record_id(&self, value: &Data) -> Option<usize> {
+        match value {
+            Data::Record(Some(name), _) => {
+                let layout = self.attached.layouts.get(name)?;
+                layout.recursive.then_some(layout.id)
+            }
+            Data::Variant(slot, _) => {
+                match self.effects.trees.get(&self.effects.origin(*slot))?.owner {
+                    TreeFamily::Struct(id) => Some(id),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    // Both exits of a conditional must write the same recipe. A
+    // polymorphic family can have many tables in a script, so select
+    // the current instantiation once, before installing either exit.
+    pub(in super::super) fn record_join(
+        &mut self,
+        left: &Data,
+        right: &Data,
+        site: &Node,
+    ) -> Check<Option<Rc<Tree>>> {
+        let Some(id) = self.tree_record_id(left) else {
+            return Ok(None);
+        };
+        if self.tree_record_id(right) != Some(id) {
+            return Ok(None);
+        }
+        let owner = TreeFamily::Struct(id);
+        for arm in [left, right] {
+            if let Data::Variant(i, _) = arm {
+                return Ok(self.effects.trees.get(&self.effects.origin(*i)).cloned());
+            }
+        }
+        if let Some(frame) = self.effects.tails.last()
+            && let Some(products::Return::Tree(table)) = &frame.product_result
+            && table.owner == owner
+            && let Target::Definition(body, _) = &frame.target
+            && tail_expression(site.clone(), body)
+        {
+            return Ok(Some(table.clone()));
+        }
+        self.tree_table(owner, None, site)
+    }
+
+    pub(in super::super) fn enter_tree(&mut self, value: &mut Data, site: &Node) -> Check<()> {
         let owner = match value {
-            Data::Symbol(Tag::Enum(key), _) => key.owner,
+            Data::Symbol(Tag::Enum(key), _) => TreeFamily::Enum(key.owner),
+            Data::Record(Some(_), _) if let Some(id) = self.tree_record_id(value) => {
+                TreeFamily::Struct(id)
+            }
             Data::List(xs) if let Some(owner) = xs.owner() => owner,
             Data::Variant(slot, _) => {
                 let root = self.effects.origin(*slot);
@@ -175,7 +248,7 @@ impl Driver<'_> {
                 if !self.all_tags(value, |tag| matches!(tag, Tag::Enum(k) if k.owner == owner)) {
                     return Ok(());
                 }
-                owner
+                TreeFamily::Enum(owner)
             }
             _ => return Ok(()),
         };
@@ -241,7 +314,12 @@ impl Tree {
         Port::Variant(slot)
     }
 
-    pub(super) fn pack(&self, d: &mut Driver<'_>, result: Data, site: &Node) -> Check<Port> {
+    pub(in super::super) fn pack(
+        &self,
+        d: &mut Driver<'_>,
+        result: Data,
+        site: &Node,
+    ) -> Check<Port> {
         Ok(Port::Variant(Pack::new(self, None, site).node(d, &result)?))
     }
 }
@@ -251,7 +329,7 @@ impl Tree {
 struct Pack<'a> {
     tree: &'a Tree,
     cases: Option<&'a mut Vec<escape::Alternative>>,
-    shared: HashMap<(Key, *const Data), usize>,
+    shared: HashMap<(usize, *const ()), usize>,
     site: &'a Node,
 }
 
@@ -327,19 +405,27 @@ impl<'a> Pack<'a> {
             })?;
             return Ok(to);
         }
-        let Data::Symbol(Tag::Enum(key), arg) = x else {
-            return Err(unsupported(self.site));
+        let (tag, arg, id) = match (self.tree.owner, x) {
+            (TreeFamily::Enum(owner), Data::Symbol(Tag::Enum(key), arg)) if key.owner == owner => (
+                key.tag,
+                arg.as_deref(),
+                arg.as_ref()
+                    .map_or(std::ptr::null(), |a| Rc::as_ptr(a).cast()),
+            ),
+            (TreeFamily::Struct(id), Data::Record(Some(_), fields))
+                if d.tree_record_id(x) == Some(id) =>
+            {
+                (0, Some(x), Rc::as_ptr(fields).cast())
+            }
+            (_, Data::Record(..) | Data::Symbol(..)) => return Err(mismatch(self.site)),
+            _ => return Err(unsupported(self.site)),
         };
-        if key.owner != self.tree.owner {
-            return Err(mismatch(self.site));
-        }
-        let id = arg.as_ref().map_or(std::ptr::null(), Rc::as_ptr);
-        if let Some(slot) = self.shared.get(&(*key, id)) {
+        if let Some(slot) = self.shared.get(&(tag, id)) {
             return Ok(*slot);
         }
-        let recipe = &self.tree.recipes[key.tag];
+        let recipe = &self.tree.recipes[tag];
         if matches!(recipe.payload, Payload::Function) {
-            if !arg.as_deref().is_some_and(Data::callable) {
+            if !arg.is_some_and(Data::callable) {
                 return Err(unsupported(self.site));
             }
             let cases = self
@@ -351,17 +437,17 @@ impl<'a> Pack<'a> {
             };
             cases.extend_from_slice(&d.effects.closures[&slot]);
             d.effects.origins.insert(slot, self.tree.root);
-            self.shared.insert((*key, id), slot);
+            self.shared.insert((tag, id), slot);
             return Ok(slot);
         }
-        self.stage(d, &recipe.payload, arg.as_deref(), recipe.first)?;
+        self.stage(d, &recipe.payload, arg, recipe.first)?;
         let to = d.opaque(Kind::Closure);
         d.effects.origins.insert(to, self.tree.root);
         d.emit_control(Control::Closing(Closing::Make {
             tag: recipe.tag,
             to,
         }));
-        self.shared.insert((*key, id), to);
+        self.shared.insert((tag, id), to);
         Ok(to)
     }
 }

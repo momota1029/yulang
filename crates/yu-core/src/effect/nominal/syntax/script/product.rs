@@ -1174,6 +1174,11 @@ impl Driver<'_> {
         if let Some((_, base)) = self.reference_annotation(ty) {
             return self.expect_reference(arg, ty, base, site);
         }
+        if matches!(arg, Data::Record(Some(_), _) | Data::Variant(..))
+            && let Some(id) = self.tree_record_id(&arg)
+        {
+            return self.check_record_parameters(id, arg, ty, site);
+        }
         if let Some(closed) = self.attached.closed_structure(ty, self.link) {
             return self.closed_structure(arg, closed, site);
         }
@@ -1220,6 +1225,13 @@ impl Driver<'_> {
                 && self.types.layout(owner).0 == 0
             {
                 return self.demand_enum_list(arg, owner, site);
+            }
+            if let Ok(inner) = lists::ungroup_element(item.clone())
+                && let Ok(name) = identifier(&inner)
+                && let Some(layout) = self.attached.layouts.get(&name)
+                && layout.recursive
+            {
+                return self.demand_family_list(arg, TreeFamily::Struct(layout.id), site);
             }
             // A literal [] has no element to supply its product layout.
             // Consult the annotation even for a bare name such as `point`

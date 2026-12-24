@@ -1278,7 +1278,7 @@ pub(super) fn result_position(site: &Node, body: &Node) -> bool {
 }
 
 fn tail_position(site: &Node, body: &Node, member: bool) -> bool {
-    let Some(mut n) = site.parent() else {
+    let Some(n) = site.parent() else {
         return false;
     };
     if n.kind() != K::OperatorChain
@@ -1291,6 +1291,10 @@ fn tail_position(site: &Node, body: &Node, member: bool) -> bool {
     {
         return false;
     }
+    tail_expression(n, body)
+}
+
+fn tail_expression(mut n: Node, body: &Node) -> bool {
     while &n != body {
         let Some(parent) = n.parent() else {
             return false;

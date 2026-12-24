@@ -4,7 +4,7 @@ use super::*;
 
 #[derive(Clone)]
 pub(in super::super) struct Packed {
-    pub owner: usize,
+    pub owner: TreeFamily,
     pub array: usize,
     pub lo: usize,
     pub hi: usize,

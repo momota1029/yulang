@@ -124,6 +124,12 @@ impl Driver<'_> {
             return Err(error(site, Cause::Unknown(key)));
         }
         let shape = self.shapes[&key].clone();
+        if let Some(layout) = self.attached.layouts.get(&key)
+            && layout.recursive
+            && let [arg] = *args
+        {
+            self.recursive_constructor(TreeFamily::Struct(layout.id), arg)?;
+        }
         let site = args
             .first()
             .filter(|arg| self.decisions.field_checks.contains(arg))

@@ -149,6 +149,12 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         self.align_columns(&mut yes, &mut no);
+        if matches!(yes, Data::Record(Some(_), _) | Data::Variant(..))
+            && let Some(id) = self.tree_record_id(&yes)
+            && self.tree_record_id(&no) == Some(id)
+        {
+            return self.join_boxed(branch, yes, no, site);
+        }
         match (yes, no) {
             (Data::Never(_), x) | (x, Data::Never(_)) => Ok(x),
             (x @ Data::Optional(_), y) | (x, y @ Data::Optional(_)) => {

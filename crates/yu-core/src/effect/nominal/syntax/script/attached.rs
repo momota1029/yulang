@@ -153,6 +153,7 @@ pub(super) struct Dictionary {
 pub(super) struct Layout {
     pub id: usize,
     pub arity: usize,
+    pub recursive: bool,
     pub rows: Vec<bool>,
     pub arrows: bool,
     list_slots: Vec<Vec<String>>,

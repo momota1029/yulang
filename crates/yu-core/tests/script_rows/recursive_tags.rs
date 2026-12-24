@@ -372,7 +372,19 @@ sum b
 sum (insert 20 b)
 sum a";
     let explicit = src.replace("my insert x t", "our insert (x:int) (t:tree int):tree int");
-    for source in [src, &explicit] {
+    // This constructor is lowered before the empty arm can supply the
+    // result type. The first child already contains a recursive call.
+    let reversed = src
+        .replace(
+            "empty | node 'a (tree 'a) (tree 'a)",
+            "node 'a (tree 'a) (tree 'a) | empty",
+        )
+        .replace("        empty -> node x empty empty\n", "")
+        .replace(
+            "(insert x r)",
+            "(insert x r)\n        empty -> node x empty empty",
+        );
+    for source in [src, &explicit, &reversed] {
         assert_eq!(
             compile(source).run(&mut Vec::new(), 128).unwrap(),
             ["42", "57", "77", "42"]
@@ -440,4 +452,84 @@ my eval e =
         expr::add l r -> eval l + eval r
 eval (inc (expr::num 41))";
     assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["42"]);
+}
+
+#[test]
+fn recursive_record_with_children_projects_only_the_selected_node() {
+    let src = r#"struct node { n:int, sons:list node }
+my total (x:node) =
+    x.sons.fold x.n: \n y -> n + total y
+my first (x:node) =
+    if builtin::length x.sons == 0: x.n
+    else: first x.sons[0]
+my leaf = node {n:1,sons:[]}
+my a = node {n:20,sons:[node {n:20,sons:[leaf]},leaf]}
+my b = node {n:0,sons:[a,leaf,a]}
+total leaf
+total a
+total b
+first b"#;
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["1", "42", "85", "1"]
+    );
+    let bad = format!(
+        "struct other {{ n:int, sons:list other }}\n{}",
+        src.replace("my leaf = node", "my leaf = other")
+    );
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn recursive_structure_result_works_with_and_without_an_annotation() {
+    let src = r#"struct node { n:int, sons:list node }
+my total (x:node) =
+    x.sons.fold x.n: \n y -> n + total y
+my build n =
+    if n == 1: node {n:1,sons:[]}
+    else: node {n:n,sons:[build (n - 1)]}
+total (build 10)"#;
+    let explicit = src.replace("my build n", "our build (n:int):node");
+    let generic = src
+        .replace(
+            "node { n:int, sons:list node }",
+            "node 'a { n:'a, sons:list (node 'a) }",
+        )
+        .replace("x:node", "x:node int");
+    for source in [src, &explicit, &generic] {
+        assert_eq!(compile(source).run(&mut Vec::new(), 256).unwrap(), ["55"]);
+    }
+}
+
+#[test]
+fn recursive_struct_checks_concrete_parameters_inside_the_children() {
+    let src = r#"struct node 'a { n:'a, sons:list (node 'a) }
+my total (x:node int) =
+    x.sons.fold x.n: \n y -> n + total y
+my a = node {n:20,sons:[]}
+my b = node {n:22,sons:[a]}
+my branch flag = if flag: b else: a
+total (branch true)
+total (branch false)"#;
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["42", "20"]
+    );
+    let bad = r#"struct node 'a { value:'a, kids:list (node 'a) }
+my see (x:node int) = 1
+see (node {value:20,kids:[node {value:"bad",kids:[]}]})"#;
+    assert_eq!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
 }

@@ -1360,6 +1360,14 @@ type Check<T> = Result<T, Diagnostic>;
 use flow::Env;
 type Fields = HashMap<String, Data>;
 
+// The two declaration spaces have independent IDs. Both can own
+// immutable children and slices of children in a recursive frame.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum TreeFamily {
+    Enum(usize),
+    Struct(usize),
+}
+
 #[derive(Clone)]
 struct ArithmeticEvidence {
     selected: Option<Base>,

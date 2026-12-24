@@ -6,7 +6,7 @@ use super::*;
 pub(in super::super) struct Items {
     storage: Rc<[Data]>,
     range: std::ops::Range<usize>,
-    owner: Option<usize>,
+    owner: Option<TreeFamily>,
 }
 
 impl std::ops::Deref for Items {
@@ -18,7 +18,7 @@ impl std::ops::Deref for Items {
 }
 
 impl Items {
-    pub(super) fn new(values: Vec<Data>, owner: Option<usize>) -> Self {
+    pub(super) fn new(values: Vec<Data>, owner: Option<TreeFamily>) -> Self {
         Self {
             range: 0..values.len(),
             storage: values.into(),
@@ -26,7 +26,7 @@ impl Items {
         }
     }
 
-    pub(in super::super) fn owner(&self) -> Option<usize> {
+    pub(in super::super) fn owner(&self) -> Option<TreeFamily> {
         self.owner
     }
 
@@ -91,6 +91,15 @@ impl Driver<'_> {
         owner: usize,
         site: &Node,
     ) -> Check<Data> {
+        self.demand_family_list(arg, TreeFamily::Enum(owner), site)
+    }
+
+    pub(in super::super) fn demand_family_list(
+        &self,
+        arg: Data,
+        owner: TreeFamily,
+        site: &Node,
+    ) -> Check<Data> {
         match arg {
             Data::Packed(xs) if xs.owner == owner => return Ok(Data::Packed(xs)),
             Data::List(mut xs) => {
@@ -98,8 +107,13 @@ impl Driver<'_> {
                     Some(other) => other == owner,
                     None => xs.iter().all(|v| {
                         matches!(v, Data::Never(_))
-                            || self
-                                .all_tags(v, |tag| matches!(tag, Tag::Enum(k) if k.owner == owner))
+                            || match owner {
+                                TreeFamily::Enum(id) => self.all_tags(
+                                    v,
+                                    |tag| matches!(tag, Tag::Enum(k) if k.owner == id),
+                                ),
+                                TreeFamily::Struct(id) => self.tree_record_id(v) == Some(id),
+                            }
                     }),
                 };
                 if valid {
