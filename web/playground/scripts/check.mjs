@@ -2749,6 +2749,45 @@ for (const [source, type, stdout] of [
     assert.equal(result.stdout, stdout, source);
     assert.deepEqual(result.roots, ["7"], source);
 }
+// A directly constructed scalar tag uses the same payload for coverage, bindings and guards.
+const taggedScalarSource = read("../../../crates/yu-core/tests/fixtures/tagged-scalar-case.yu").toString("utf8");
+const taggedScalar = run(taggedScalarSource);
+assert.equal(taggedScalar.error, null);
+assert.deepEqual(taggedScalar.types, [
+    ["choose", "bool -> [out] int"],
+    ["pick", "int -> [out] int"],
+    ["sign", "int -> int"],
+    ["keep", "int -> [out] int"],
+]);
+assert.equal(taggedScalar.stdout, "31\n11\n31\nfalse\n(1, 2)\n0\n8\n(42, 8)\n(7, 8)\n8\n");
+for (const arm of [
+    ":entry b -> {my wrong:int=true;b}",
+    "_ -> {my wrong:int=true;wrong}",
+    ":entry b if 3 -> b",
+]) {
+    const source = `our p()=case (:entry 1): :entry a->a, ${arm}\nsay p()`;
+    const bad = run(source);
+    assert.equal(bad.error.message, "InconsistentTypes");
+    assert.equal(bad.stdout, "");
+}
+const taggedScalarFallback = `our p()=case (:entry 1):
+    :entry a -> a
+    :entry b ->
+        my ignored = (case 'go 0: _ -> 0)
+        say 99
+        b
+p()`;
+const validScalarFallback = run(taggedScalarFallback);
+assert.equal(validScalarFallback.error, null);
+assert.deepEqual(validScalarFallback.roots, ["1"]);
+assert.equal(validScalarFallback.stdout, "");
+const invalidScalarFallback = run(taggedScalarFallback.replace("say 99", "my wrong:int=true"));
+assert.equal(invalidScalarFallback.error.message, "InconsistentTypes");
+assert.equal(invalidScalarFallback.stdout, "");
+const taggedScalarGap = run("our p(b:bool)=case (:flag b): :flag true -> 1, :flag false if true -> 2\nsay p false");
+assert.equal(taggedScalarGap.error.message, "NonExhaustiveCase");
+assert.equal(taggedScalarGap.stdout, "");
+
 // A directly constructed tuple tag shares the ordinary case matrix.
 const taggedTupleSource = read("../../../crates/yu-core/tests/fixtures/tagged-tuple-case.yu").toString("utf8");
 const taggedTuple = run(taggedTupleSource);

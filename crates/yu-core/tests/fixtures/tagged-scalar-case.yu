@@ -1,0 +1,18 @@
+our choose(b:bool) = case (:flag {say 31; b}):
+    :flag true if {say 11; false} -> 9
+    :flag true -> 1
+    :flag x if {say x; x} -> 7
+    :flag false -> 2
+our pick(n:int) = case (:amount {say n; n}):
+    :amount 0 -> 42
+    :amount rest -> rest
+our sign(n:int) = case (:amount n):
+    :amount (..-1) -> 7
+    :amount (0..) -> 8
+our keep(n:int) = case (:entry n):
+    :entry value -> value
+    _ -> {say 99; 7}
+say: (choose true, choose false)
+say: (pick 0, pick 8)
+say: (sign (-1), sign 0)
+say: keep 8

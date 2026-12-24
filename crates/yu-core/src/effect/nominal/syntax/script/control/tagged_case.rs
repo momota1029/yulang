@@ -1,0 +1,237 @@
+//! A directly constructed structural tag exposes a known payload.
+//! Project the rows, not their tests or bindings, into the ordinary case matrix.
+use super::super::super::branch::decision::pattern::{self, Atom, Pattern};
+use super::*;
+
+pub(in super::super) enum Route {
+    Tuple,
+    Scalar {
+        // Binders alone impose no scalar constraint.
+        base: Option<Base>,
+        coverage: Check<()>,
+    },
+}
+
+pub(in super::super) struct Case {
+    label: String,
+    pub(in super::super) argument: Node,
+    pub(in super::super) arms: Vec<(Node, Option<Node>, Node)>,
+    pub(in super::super) route: Route,
+}
+
+// Recognize only a syntactically known tag with one argument, not an
+// arbitrary expression returning a variant. The probe never changes state.
+fn tagged_argument(subject: &Node) -> Option<(String, Node)> {
+    let mut expr = subject.clone();
+    loop {
+        match expr.kind() {
+            K::ParenthesizedExpression if !product::comma(&expr) => {}
+            K::OperatorChain => {
+                let mut parts = expr.children();
+                let head = parts.next()?;
+                if head.kind() == K::SymbolExpression
+                    && let Some(tail) = parts.next()
+                {
+                    if parts.next().is_some() || !matches!(tail.kind(), K::MlArgument | K::CallTail)
+                    {
+                        return None;
+                    }
+                    return Some((identifier(&head).ok()?, single(&tail).ok()?));
+                }
+            }
+            _ => return None,
+        }
+        expr = single(&expr).ok()?;
+    }
+}
+
+fn tuple_arity(argument: &Node) -> Option<usize> {
+    let mut tuple = argument.clone();
+    loop {
+        match tuple.kind() {
+            K::ParenthesizedExpression if product::comma(&tuple) => {
+                let arity = tuple.children().count();
+                return (arity != 0).then_some(arity);
+            }
+            K::ParenthesizedExpression | K::OperatorChain => tuple = single(&tuple).ok()?,
+            _ => return None,
+        }
+    }
+}
+
+impl Case {
+    // Every row must use the known tag or an anonymous whole-subject
+    // wildcard. No other tag's binders enter the payload matrix.
+    pub(in super::super) fn read(d: &Driver<'_>, subject: &Node, block: &Node) -> Option<Self> {
+        let (label, argument) = tagged_argument(subject)?;
+        let tuple_arity = tuple_arity(&argument);
+        let atom = |head: &Node| {
+            let a = Atom::read(d.types_at(head), head).ok()?;
+            let b = Atom::read(&d.lib.exports, head).ok()?;
+            (std::mem::discriminant(&a) == std::mem::discriminant(&b)).then_some(a)
+        };
+        let mut destructures_tuple = false;
+        let mut scalar_base = None;
+        let mut scalar_patterns = Vec::new();
+        let mut arms = Vec::new();
+        for row in block.children().filter(|n| n.kind() == K::CaseArm) {
+            let (pat, guard, body) = case_arm(&row).ok()?;
+            let pat = pattern::ungroup(&pat);
+            let projected = if one(&pat, K::IdentifierPattern)
+                .is_ok_and(|h| identifier(&h).as_deref() == Ok("_"))
+            {
+                pat
+            } else {
+                let mut nodes = pat.children();
+                let head = nodes.next()?;
+                if head.kind() != K::SymbolPattern || identifier(&head).ok()? != label {
+                    return None;
+                }
+                let tail = nodes.next()?;
+                if nodes.next().is_some()
+                    || !matches!(
+                        tail.kind(),
+                        K::PatternCallTail | K::PatternMlApplicationTail
+                    )
+                {
+                    return None;
+                }
+                one(&tail, K::Pattern).ok()?
+            };
+            let head = single(&pattern::ungroup(&projected)).ok()?;
+            if head.kind() == K::ParenthesizedPattern && product::comma(&head) {
+                if head.children().count() != tuple_arity? {
+                    return None;
+                }
+                for part in head.children() {
+                    atom(&single(&pattern::ungroup(&part)).ok()?)?;
+                }
+                destructures_tuple = true;
+            } else {
+                let base = match atom(&head)? {
+                    Atom::Bind(_) => None,
+                    Atom::Bit(_) => Some(Base::Bool),
+                    Atom::Int { .. } => Some(Base::Int),
+                };
+                if let Some(base) = base {
+                    scalar_base.get_or_insert(base);
+                }
+                let pattern = Pattern::read(d.types_at(&projected), &projected).ok()?;
+                scalar_patterns.push((pattern, guard.is_some()));
+            }
+            arms.push((projected, guard, body));
+        }
+        let route = if destructures_tuple {
+            if scalar_base.is_some() {
+                return None;
+            }
+            Route::Tuple
+        } else {
+            // The ordinary graph pass reads scalar patterns using this
+            // scope. Do not choose the projected path if name lookup would
+            // disagree with either of the other two readers.
+            for (pat, _, _) in &arms {
+                let head = single(&pattern::ungroup(pat)).ok()?;
+                let a = Atom::read(d.types_at(&head), &head).ok()?;
+                let b = Atom::read(&d.types, &head).ok()?;
+                if std::mem::discriminant(&a) != std::mem::discriminant(&b) {
+                    return None;
+                }
+            }
+            Route::Scalar {
+                base: scalar_base,
+                coverage: pattern::cover(
+                    block,
+                    scalar_patterns.iter().map(|(pat, guard)| (pat, *guard)),
+                ),
+            }
+        };
+        Some(Self {
+            label,
+            argument,
+            arms,
+            route,
+        })
+    }
+
+    pub(in super::super) fn has_tests(&self) -> bool {
+        matches!(
+            self.route,
+            Route::Tuple | Route::Scalar { base: Some(_), .. }
+        )
+    }
+
+    // Binder-only scalar cases also compile every arm. On arbitrary
+    // payload shapes (closures, references, lists) retain tag_arms and
+    // its existing binding machinery.
+    pub(super) fn needs_lowering(&self, subject: &Data) -> bool {
+        self.has_tests()
+            || matches!(
+                subject,
+                Data::Symbol(Tag::Symbol(_), Some(value))
+                    if matches!(value.as_ref(), Data::Scalar(..) | Data::Inferred(..))
+            )
+    }
+
+    pub(super) fn lower(
+        self,
+        d: &mut Driver<'_>,
+        env: &Env,
+        subject: Data,
+        block: &Node,
+    ) -> Check<Data> {
+        let Data::Symbol(Tag::Symbol(label), Some(value)) = subject else {
+            return if matches!(subject, Data::Never(_)) {
+                Ok(subject)
+            } else {
+                Err(mismatch(block))
+            };
+        };
+        if label != self.label {
+            return Err(mismatch(block));
+        }
+        let payload = Rc::unwrap_or_clone(value);
+        match self.route {
+            Route::Tuple => {
+                d.caller_rows(env, payload, block, false, self.arms.into_iter().map(Ok))
+            }
+            Route::Scalar { base, coverage } => {
+                coverage?;
+                let raw = d.scalar_input(payload, &self.argument);
+                if matches!(raw, Data::Never(_)) {
+                    return Ok(raw);
+                }
+                // The subject has already run once. Multiple tests and
+                // binders share its value, including a computed expression.
+                let payload = if let Some(base) = base {
+                    let expr = raw.require(base, &self.argument)?;
+                    if matches!(expr, Expr::Literal(_) | Expr::Read(_)) {
+                        Data::Scalar(base, expr)
+                    } else {
+                        d.store(base, expr)
+                    }
+                } else {
+                    match raw {
+                        Data::Scalar(base, expr)
+                            if !matches!(expr, Expr::Literal(_) | Expr::Read(_)) =>
+                        {
+                            d.store(base, expr)
+                        }
+                        Data::Inferred(expr, base)
+                            if !matches!(expr, Expr::Literal(_) | Expr::Read(_)) =>
+                        {
+                            Data::Inferred(d.push(expr, Event::Private), base)
+                        }
+                        other => other,
+                    }
+                };
+                // Compile every arm, not just a prefix reaching coverage.
+                // This retains dormant diagnostics even when row inference
+                // could not finish a body. The ordinary branch chain only
+                // executes the selected guard and body. Coverage proves
+                // that its unmatched edge can never be reached.
+                d.caller_rows(env, payload, block, true, self.arms.into_iter().map(Ok))
+            }
+        }
+    }
+}

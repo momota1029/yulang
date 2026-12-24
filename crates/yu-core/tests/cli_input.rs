@@ -13,6 +13,38 @@ fn cli(args: &[&str]) -> Output {
 }
 
 #[test]
+fn tagged_scalar_cases_check_all_arms_and_use_ordered_coverage() {
+    let source = include_str!("fixtures/tagged-scalar-case.yu");
+    let valid = cli(&["run", "-e", source]);
+    assert!(valid.status.success(), "{valid:?}");
+    assert_eq!(
+        valid.stdout,
+        b"31\n11\n31\nfalse\n(1, 2)\n0\n8\n(42, 8)\n(7, 8)\n8\n"
+    );
+    for arm in [
+        ":entry b -> {my wrong:int=true;b}",
+        "_ -> {my wrong:int=true;wrong}",
+        ":entry b if 3 -> b",
+    ] {
+        let source = format!("our p()=case (:entry 1): :entry a->a, {arm}\nsay p()");
+        let bad = cli(&["run", "-e", &source]);
+        assert!(!bad.status.success(), "{source}: {bad:?}");
+        assert!(bad.stdout.is_empty());
+    }
+    let fallback = "our p()=case (:entry 1):\n    :entry a -> a\n    :entry b ->\n        my ignored = (case 'go 0: _ -> 0)\n        say 99\n        b\nsay p()";
+    let valid = cli(&["run", "-e", fallback]);
+    assert!(valid.status.success(), "{valid:?}");
+    assert_eq!(valid.stdout, b"1\n");
+    let bad = cli(&[
+        "run",
+        "-e",
+        &fallback.replace("say 99", "my wrong:int=true"),
+    ]);
+    assert!(!bad.status.success(), "{bad:?}");
+    assert!(bad.stdout.is_empty());
+}
+
+#[test]
 fn tagged_tuple_cases_check_all_arms_and_run_only_the_selected_arm() {
     let source = include_str!("fixtures/tagged-tuple-case.yu");
     let valid = cli(&["run", "-e", source]);

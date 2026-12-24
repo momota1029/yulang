@@ -418,3 +418,44 @@ fn tagged_tuple_dormant_type_error_precedes_cps_lowering() {
     };
     assert_eq!(issue.cause, Cause::InconsistentTypes);
 }
+
+#[test]
+fn tagged_scalar_patterns_share_the_checked_payload() {
+    check(
+        include_str!("../fixtures/tagged-scalar-case.yu"),
+        "31\n11\n31\nfalse\n(1, 2)\n0\n8\n(42, 8)\n(7, 8)\n8\n",
+    );
+    check(
+        "our p(b:bool)=case (:flag b): :flag true -> 1, :flag false -> 2\nsay: (p true,p false)",
+        "(1, 2)\n",
+    );
+    check(
+        "our p()=case (:entry 1):\n    :entry a -> a\n    :entry b ->\n        my ignored = (case 'go 0: _ -> 0)\n        say 99\n        b\nsay p()",
+        "1\n",
+    );
+}
+
+#[test]
+fn malformed_tagged_scalar_arms_fail_before_cps_lowering() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let library = Prelude::standard().unwrap();
+    for (source, cause) in [
+        (
+            "our p()=case (:entry 1): :entry a->a, _ -> {my wrong:int=true;wrong}\nsay p()",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "our p()=case (:entry 1):\n    :entry a -> a\n    :entry b ->\n        my ignored = (case 'go 0: _ -> 0)\n        my wrong:int=true\n        b\nsay p()",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "our p(b:bool)=case (:flag b): :flag true -> 1, :flag false if true -> 2\nsay p false",
+            Cause::NonExhaustiveCase,
+        ),
+    ] {
+        let Err(Error::Script(issue)) = library.compile_cps_program_at(source.into(), None) else {
+            panic!("expected a source diagnostic: {source}");
+        };
+        assert_eq!(issue.cause, cause);
+    }
+}

@@ -14,6 +14,154 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn directly_tagged_payload_binders_check_every_arm() {
+    let source =
+        "our p(n:int)=case (:entry n): :entry value -> value, :entry other -> {say 99;other}\np 8";
+    let prelude = Prelude::standard().unwrap();
+    let (script, types) = prelude.inspect_script(source.into()).unwrap();
+    assert_eq!(types, [("p".into(), Some("int -> [out] int".into()))]);
+    let mut stdout = Vec::new();
+    assert_eq!(script.run(&mut stdout, 100).unwrap(), ["8"]);
+    assert!(stdout.is_empty());
+
+    for (arm, cause) in [
+        (
+            ":entry b -> {my wrong:int=true; b}",
+            Cause::InconsistentTypes,
+        ),
+        ("_ -> {my wrong:int=true;wrong}", Cause::InconsistentTypes),
+        (":entry b if 3 -> b", Cause::InconsistentTypes),
+        (
+            ":entry b if absent_guard -> b",
+            Cause::Unknown("absent_guard".into()),
+        ),
+        (
+            ":entry b -> absent_body",
+            Cause::Unknown("absent_body".into()),
+        ),
+    ] {
+        let declaration = format!("our p() = case (:entry 1): :entry a -> a, {arm}");
+        for tail in ["p()", "3"] {
+            let source = format!("{declaration}\n{tail}");
+            assert_eq!(
+                compile(&source).err().expect(&source).cause,
+                cause,
+                "{source}"
+            );
+        }
+    }
+    // A nested labelled case can leave the ordinary row graph incomplete.
+    // The caller matrix must still compile dormant scalar arms before
+    // accepting the source, just as in the corresponding untagged case.
+    let declined = "our p()=case (:entry 1):\n    :entry a -> a\n    :entry b ->\n        my ignored = (case 'go 0: _ -> 0)\n        my wrong:int=true\n        b\np()";
+    for source in [
+        declined.to_string(),
+        declined.replace("(:entry 1)", "1").replace(":entry ", ""),
+    ] {
+        assert_eq!(
+            compile(&source).err().expect(&source).cause,
+            Cause::InconsistentTypes
+        );
+    }
+    let valid_declined = declined.replace("my wrong:int=true", "say 99");
+    let ordinary = valid_declined
+        .replace("(:entry 1)", "1")
+        .replace(":entry ", "");
+    assert_eq!(run(&valid_declined), run(&ordinary));
+    assert_eq!(run(&valid_declined), (vec!["1".into()], String::new()));
+    let standalone = "case (:entry 1): :entry a -> a, _ -> {my wrong:int=true;wrong}";
+    assert_eq!(
+        compile(standalone).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+    // A whole-subject wildcard has no binding. When its guard fails,
+    // the next arm sees the original payload, not a consumed test slot.
+    assert_eq!(
+        run("our p(n:int)=case (:entry {say n;n}): _ if {say 0; false} -> 0, :entry x -> x\np 8"),
+        (vec!["8".into()], "8\n0\n".into()),
+    );
+    // Binders alone add no scalar constraint to the original payload.
+    for (source, root) in [
+        (
+            "our p n = case (:entry (n,true)): :entry pair -> pair\np 9",
+            "(9, true)",
+        ),
+        (
+            r"our p n = case (:entry (\x -> x+n)): :entry add -> add 1
+p 8",
+            "9",
+        ),
+        (
+            "our p(): int = {my $cell=9; case (:entry (&cell)): :entry r -> r.get()}\np()",
+            "9",
+        ),
+    ] {
+        assert_eq!(run(source), (vec![root.into()], String::new()), "{source}");
+    }
+}
+
+#[test]
+fn directly_tagged_scalar_literals_use_the_ordinary_domain() {
+    let fixture = include_str!("fixtures/tagged-scalar-case.yu");
+    assert_eq!(
+        run(fixture).1,
+        "31\n11\n31\nfalse\n(1, 2)\n0\n8\n(42, 8)\n(7, 8)\n8\n"
+    );
+    let prelude = Prelude::standard().unwrap();
+    let (_, types) = prelude.inspect_script(fixture.into()).unwrap();
+    assert_eq!(
+        types,
+        [
+            ("choose".into(), Some("bool -> [out] int".into())),
+            ("pick".into(), Some("int -> [out] int".into())),
+            ("sign".into(), Some("int -> int".into())),
+            ("keep".into(), Some("int -> [out] int".into())),
+        ]
+    );
+    let boolean =
+        "our p(b:bool)=case (:flag b): :flag true -> 1, :flag false -> 2\n(p true,p false)";
+    assert_eq!(run(boolean).0, ["(1, 2)"]);
+    assert_eq!(
+        run(&boolean.replace(":flag false -> 2", ":flag x -> 2")).0,
+        ["(1, 2)"]
+    );
+    assert_eq!(
+        run(&boolean.replace(":flag false -> 2", "_ -> 2")).0,
+        ["(1, 2)"]
+    );
+    for invalid in [
+        boolean.replace(":flag false -> 2", ":flag true -> 2"),
+        boolean.replace(":flag false -> 2", ":flag false if true -> 2"),
+        boolean.replace(":flag true -> 1", ":flag true if true -> 1"),
+        "our p(n:int)=case (:amount n): :amount (..-1) -> 1, :amount (1..) -> 2\np 0".into(),
+    ] {
+        assert_eq!(
+            compile(&invalid).err().expect(&invalid).cause,
+            Cause::NonExhaustiveCase,
+            "{invalid}"
+        );
+    }
+    let dormant = boolean.replace(
+        ":flag false -> 2",
+        ":flag false -> 2, :flag other -> {my wrong:int=true;wrong}",
+    );
+    assert_eq!(
+        compile(&dormant).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+    let declined = "our p(b:bool)=case (:flag b):\n    :flag true -> 1\n    :flag false -> 2\n    :flag x ->\n        my ignored = (case 'go 0: _ -> 0)\n        my wrong:int=true\n        3\np true";
+    assert_eq!(
+        compile(declined).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+    let mixed = boolean.replace(":flag false -> 2", ":flag 0 -> 2, _ -> 3");
+    assert_eq!(
+        compile(&mixed).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
 fn directly_tagged_tuple_binders_check_dormant_rows_without_narrowing_fields() {
     let source = "our p(n:int,b:bool) = case (:pt (n,b)): :pt (a,c) -> c, :pt (x,y) -> {say 90;y}\np(1,true)";
     let (script, types) = Prelude::standard()

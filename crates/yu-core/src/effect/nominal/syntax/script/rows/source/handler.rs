@@ -398,10 +398,20 @@ impl<'lib> Source<'_, 'lib> {
         if case.label.is_some() {
             return None;
         }
-        if let Some(tuple) = control::tagged_tuple::Case::read(self.d, &case.subject, &case.block) {
-            let payload = self.expr(&tuple.argument, now)?;
+        if let Some(plan) = control::tagged_case::Case::read(self.d, &case.subject, &case.block)
+            && (plan.has_tests() || !unit_result(plan.argument.clone()))
+        {
+            if let control::tagged_case::Route::Scalar {
+                coverage: Err(issue),
+                ..
+            } = plan.route
+            {
+                self.schedule.invalid = Some(self.d.locate(&case.block, issue));
+                return None;
+            }
+            let payload = self.expr(&plan.argument, now)?;
             let result = self.g.port();
-            let arms = tuple
+            let arms = plan
                 .arms
                 .into_iter()
                 .map(|(pattern, guard, body)| Arm {

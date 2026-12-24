@@ -1,6 +1,6 @@
 use super::super::operators::Infix;
 use super::*;
-pub(super) mod tagged_tuple;
+pub(super) mod tagged_case;
 
 // Keep the assignment token's own offset: the RHS can contain other
 // operators with independent numeric and nominal dispatch decisions.
@@ -192,20 +192,10 @@ impl Driver<'_> {
         }
         let subject = self.expr(env, &case.subject)?;
         if case.label.is_none()
-            && let Some(tuple) = tagged_tuple::Case::read(self, &case.subject, &case.block)
+            && let Some(plan) = tagged_case::Case::read(self, &case.subject, &case.block)
+            && plan.needs_lowering(&subject)
         {
-            let payload = match subject {
-                Data::Never(_) => return Ok(subject),
-                Data::Symbol(Tag::Symbol(_), Some(value)) => Rc::unwrap_or_clone(value),
-                _ => return Err(mismatch(&case.subject)),
-            };
-            return self.caller_rows(
-                env,
-                payload,
-                &case.block,
-                false,
-                tuple.arms.into_iter().map(Ok),
-            );
+            return plan.lower(self, env, subject, &case.block);
         }
         if case.label.is_none() && lists::pattern::uses_list(&case.block) {
             let subject = self.list_input(subject);
