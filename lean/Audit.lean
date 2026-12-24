@@ -2610,6 +2610,9 @@ run_cmd do
 #print axioms Yulang.NativeRequests.other_slot
 #print axioms Yulang.NativeRequests.child_exit
 #print axioms Yulang.NativeRequests.child_failure
+#print axioms Yulang.StandardText.restore
+#print axioms Yulang.StandardText.repeated_keys
+#print axioms Yulang.StandardText.literal
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.restore
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.reinstalled
 #print axioms Yulang.UnifiedInference.QualifiedExecution.DeclaredFields.typed

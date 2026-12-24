@@ -239,6 +239,27 @@ Native Socket Startup Slice。[実行境界と核の範囲](../notes/design/2026
 出典は 2026-12-24 のユーザー決定（標準のプロセス起動、標準入出力と終了の契約）と
 [§5 の操作と捕捉](05-effects.md)。[実行境界と核の範囲](../notes/design/2026-12-24-native-requests.md)を参照。
 
+### `std::data::json`　〔確定、2026-12-24〕
+
+[JSON](../lib/std/data/json.yu) は再帰する公開列挙型 `value` を使う。
+
+```yulang
+pub enum value = null | boolean bool | number str | string str
+    | array (list value) | object (list (str,value))
+```
+
+- `parse : str -> result value str` は入力全体を一つの JSON 値として読み取る。
+- `stringify : value -> result str str` は JSON のテキストを返す。
+- 数は入力中の字面を保持する。例えば `-0`、`1.00`、`1e+0003` の綴りは変わらない。
+  自分で作った `number` の文字列が JSON の数の文法に合わなければ書き出しに失敗する。
+- 配列の要素、オブジェクトの名前と値の組は現れた順に保持する。同名の組も残る。
+  文字列はエスケープを解いた値であり、表記や区切りの空白の保存は求めない。
+- 失敗時は `result::err` に理由を入れる。
+
+出典は 2026-12-24 のユーザー決定（再帰 enum、順序と重複、数値の字面、理由つきの
+結果）と [RFC 8259 §§2–7](https://www.rfc-editor.org/rfc/rfc8259.html#section-2)。
+[核と実装の範囲](../notes/design/2026-12-24-standard-text-codecs.md)を参照。
+
 ## 確認してほしい点
 
 なし（K1・K2 は反映済み）。
