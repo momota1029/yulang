@@ -7,7 +7,7 @@ export async function checkInspection(preview) {
     const tab = name => preview.locator('nav button[title="' + name + '.yu"]').click();
     const at = index => input.evaluate((e,i) => {e.focus(); e.setSelectionRange(i,i);}, index);
     const list = preview.locator("#names");
-    const command = async (document, complete, partial, name) => {
+    const command = async (document, complete, partial, name, ...others) => {
         const pos = document.indexOf(complete);
         assert.ok(pos >= 0);
         const edited = document.replace(complete,partial);
@@ -15,7 +15,7 @@ export async function checkInspection(preview) {
         await at(pos + partial.indexOf("("));
         await input.press("Control+Space");
         await list.waitFor();
-        assert.deepEqual(await list.locator("button").allTextContents(), [name]);
+        assert.deepEqual(await list.locator("button").allTextContents(), [name, ...others]);
         await input.press("Enter");
         assert.equal(await input.inputValue(), edited.replace(partial, "\\" + name + "("));
     };
@@ -99,8 +99,9 @@ export async function checkInspection(preview) {
     await preview.locator("#filename").filter({hasText:"conclusion.yu"}).waitFor();
     assert.equal(await selection(), "\\books()");
     await tab("method");
-    // The parent imports the theorem module for all chapters.
-    await command(source, "\\proof(", "\\proo(", "proof");
+    // The parent imports both proof commands from mark::ams::theorem.
+    // The shorter name stays selected when both match the typed prefix.
+    await command(source, "\\proof(", "\\proo(", "proof", "proof_heading");
     assert.equal(await input.inputValue(), source);
     const start = source.indexOf("experiment::results") + "experiment::".length;
     assert.equal(source.slice(start, start+7), "results");
