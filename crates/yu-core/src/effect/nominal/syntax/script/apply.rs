@@ -400,8 +400,16 @@ impl Driver<'_> {
             return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
         }
         let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
-        self.with_call(&body, |d| d.scoped_expr(local, &body))
-            .map(release)
+        self.with_call(&body, |d| {
+            if lambda.kind() == K::ForStatement
+                && let Some(binder) = lambda.first_child().filter(|n| n.kind() == K::ForLabel)
+            {
+                d.labelled_step(local, &binder, &body)
+            } else {
+                d.scoped_expr(local, &body)
+            }
+        })
+        .map(release)
     }
 
     fn supply_action(

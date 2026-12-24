@@ -7,6 +7,8 @@ use crate::effect::Mark;
 pub(super) enum Label {
     Return { mark: Mark, id: usize },
     Loop(Loop),
+    // Private to a for closure until its argument has been bound.
+    Iteration(usize),
     Retry(usize),
 }
 

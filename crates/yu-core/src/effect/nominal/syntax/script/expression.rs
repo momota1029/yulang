@@ -1587,7 +1587,9 @@ impl Driver<'_> {
                 self.return_to(id, &mark, value, t)
             }
             Member::Label(labels::Label::Loop(targets)) => self.transfer(targets, &key, t),
-            Member::Label(labels::Label::Retry(_)) => Err(unsupported(t)),
+            Member::Label(labels::Label::Retry(_) | labels::Label::Iteration(_)) => {
+                Err(unsupported(t))
+            }
             Member::Field(x) => Ok(x),
             Member::Function(f) => self.receiver(env, f, v, t),
             Member::Arithmetic(op) => {

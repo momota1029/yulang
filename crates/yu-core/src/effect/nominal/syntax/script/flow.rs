@@ -519,22 +519,35 @@ impl Driver<'_> {
             return Err(unsupported(site));
         };
         let source = self.expr(env, &one(&iterable, K::OperatorChain)?)?;
-        if let Data::Record(Some(owner), _) = &source
-            && self.methods.get(owner, "fold").is_some()
-            && let Some(facts) = &mut self.cps
-        {
+        let dynamic = matches!(&source, Data::Record(Some(owner), _)
+            if self.methods.get(owner, "fold").is_some());
+        if dynamic && let Some(facts) = &mut self.cps {
             facts.dynamic_traversal(site);
         }
         // §3c.2. Control in the iterable belongs to the caller. A plain
         // for body is the single-pattern lambda passed to the library.
-        if binder.is_none()
+        if (binder.is_none() || dynamic)
             && let Some(family) = &self.loops
         {
             let runner = self.supply(env, family.runner.clone(), source, site)?;
             let mut captures = env.clone();
             captures.loop_label = None;
+            // The stop target encloses the whole call to fold. Other
+            // labelled exits belong to individual callback activations.
+            let stop = if let Some(name) = binder {
+                let key = labels::name(&name).ok_or_else(|| unsupported(&name))?;
+                let stop = self.open();
+                captures.insert(key, Data::Label(labels::Label::Iteration(stop)));
+                Some(stop)
+            } else {
+                None
+            };
             let step = Data::Lambda(Rc::new(captures), site.clone(), 0);
-            return self.supply(env, runner, step, site);
+            let result = self.supply(env, runner, step, site)?;
+            return match stop {
+                Some(id) => self.close(id, result, site),
+                None => Ok(result),
+            };
         }
         self.traverse(source, site, |driver, item, label| {
             let mut local = env.clone();
@@ -554,6 +567,26 @@ impl Driver<'_> {
             driver.close(advance, Data::unit(), site)?;
             Ok(())
         })
+    }
+
+    pub(super) fn labelled_step(
+        &mut self,
+        mut local: Env,
+        binder: &Node,
+        body: &Node,
+    ) -> Check<Data> {
+        let key = labels::name(binder).ok_or_else(|| unsupported(binder))?;
+        let Some(Data::Label(labels::Label::Iteration(stop))) = local.get(&key) else {
+            return Err(unsupported(binder));
+        };
+        let targets = labels::Loop {
+            stop: *stop,
+            advance: self.open(),
+            restart: self.steps.len(),
+        };
+        local.insert(key, Data::Label(labels::Label::Loop(targets)));
+        self.scoped_expr(local, body)?;
+        self.close(targets.advance, Data::unit(), body)
     }
 
     // Both syntactic for and Fold.fold use this traversal. A projected

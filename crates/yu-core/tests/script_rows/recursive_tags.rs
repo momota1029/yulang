@@ -723,3 +723,25 @@ for (k,v) in b:
     compile(&src).run(&mut out, 512).unwrap();
     assert_eq!(out, b"[]\n[(1, a), (2, b), (3, c)]\n[(1, a), (2, b), (3, c)]\n[a, b, c]\n[(1, a), (2, b), (3, c)]\n(1, a)\n(3, c)\n");
 }
+
+#[test]
+fn explicit_loop_targets_survive_recursive_callback_windows() {
+    let src = format!(
+        r#"{TREE_FOLD}
+my $once = true
+for 'outer (i,word) in b:
+    for j in 0..3:
+        if i == 2: next 'outer
+        if i == 3: 'outer.last
+        say j
+        if $once:
+            &once = false
+            'outer.redo
+        last
+    say word
+say 9"#
+    );
+    let mut output = Vec::new();
+    compile(&src).run(&mut output, 128).unwrap();
+    assert_eq!(output, b"0\n0\na\n9\n");
+}
