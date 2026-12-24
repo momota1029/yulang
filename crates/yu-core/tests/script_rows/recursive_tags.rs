@@ -662,3 +662,31 @@ total (build 9)"#;
         ["0", "0", "45"]
     );
 }
+
+#[test]
+fn stored_arrow_and_enum_share_the_declared_key_slot() {
+    let src = r#"enum pair 'k 'v = box 'k 'v | vacant
+struct checked 'k 'v 'e { less:'k -> ['e] 'k -> ['e] bool, value:pair 'k 'v }
+my make less x = checked {less:less,value:x}
+my lt (x:int) =
+    say x
+    \y -> x < y
+my a = make lt (pair::box 2 "b")
+case a.value:
+    pair::box k v -> a.less 1 k
+    pair::vacant -> false"#;
+    let mut output = Vec::new();
+    assert_eq!(compile(src).run(&mut output, 128).unwrap(), ["true"]);
+    assert_eq!(output, b"1\n");
+    output.clear();
+    let empty = src.replace(r#"pair::box 2 "b""#, "pair::vacant");
+    assert_eq!(compile(&empty).run(&mut output, 128).unwrap(), ["false"]);
+    assert!(output.is_empty());
+    let bad = src.replace("pair::box 2", r#"pair::box "oops""#);
+    let issue = Prelude::standard()
+        .unwrap()
+        .compile_script(bad.into())
+        .err()
+        .unwrap();
+    assert_eq!(issue.cause, Cause::InconsistentTypes);
+}

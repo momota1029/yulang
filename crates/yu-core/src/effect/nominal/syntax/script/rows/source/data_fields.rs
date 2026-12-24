@@ -118,6 +118,31 @@ fn field(
         if let Ok(key) = acts::variable(ty) {
             return value(shape.slot(&key)?);
         }
+        // A parameter of a stored enum can also occur in a function
+        // field. Bind both to the same owner slots, even for a nullary
+        // constructor with no payload from which to infer the arguments.
+        if ty
+            .first_child()
+            .is_some_and(|n| n.kind() == K::TypeApplyArgument)
+            && let Ok(name) = identifier(ty)
+            && let Some(owner) = d.types_at(ty).owner(&name)
+            && let Some(items) = ty
+                .children()
+                .map(|arg| {
+                    if arg.kind() != K::TypeApplyArgument {
+                        return None;
+                    }
+                    let item = one(&arg, K::TypeExpression).ok()?;
+                    if item.first_child().is_some() {
+                        return None;
+                    }
+                    value(shape.slot(&acts::variable(&item).ok()?)?)
+                })
+                .collect::<Option<Vec<_>>>()
+            && d.types.layout(owner).0 == items.len()
+        {
+            return Some(g.enumeration(owner, &name, &items, provided));
+        }
         return products::closed_field(d, g, ty, provided);
     };
     let mut scope = Scope {
