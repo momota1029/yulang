@@ -1,0 +1,34 @@
+act task:
+    our split: () -> bool
+    our transfer: () -> never
+
+// Resume true now. Append a copy to resume false when it reaches the front.
+our run (start:[task] _) = dispatch(start, []) with:
+    our dispatch(action:[task] _, queue) = catch action:
+        task::split (), k -> dispatch(k true, queue + [k])
+        task::transfer (), _ -> case queue:
+            [] -> ()
+            [job, ..rest] -> dispatch(job false, rest)
+        done -> done
+
+my pause () =
+    if task::split (): task::transfer ()
+    else: ()
+
+my first () =
+    say "A1"
+    pause ()
+    say "A2"
+    pause ()
+    say "A3"
+
+my second () =
+    say "B1"
+    pause ()
+    say "B2"
+
+// When either task returns, give the next one its turn.
+run:
+    if task::split (): first ()
+    else: second ()
+    task::transfer ()

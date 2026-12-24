@@ -717,3 +717,21 @@ fn junction_search_inherits_candidates_in_an_external_inline_module() {
         })
         .unwrap();
 }
+
+#[test]
+fn a_cooperative_queue_runs_to_the_end_after_one_task_finishes() {
+    let src = include_str!("../../../../examples/23_cooperative.yu");
+    let t = check(src, "A1\nB1\nA2\nB2\nA3\n");
+    // The initial split and three pauses each resume in both directions.
+    assert_eq!((t.captures, t.resumes, t.forked), (4, 8, 4));
+    let three = src.replace(
+        "if task::split (): first ()",
+        r#"if task::split ():
+        if task::split (): first ()
+        else:
+            say "C1"
+            pause ()
+            say "C2""#,
+    );
+    check(&three, "A1\nB1\nC1\nA2\nB2\nC2\nA3\n");
+}

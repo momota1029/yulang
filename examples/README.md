@@ -1518,6 +1518,24 @@ say (wrap 42)
 [script_tail.rs](../crates/yu-core/tests/script_tail.rs) と
 [script_fair.rs](../crates/yu-core/tests/script_fair.rs) にある。
 
+### 継続の列で二つの仕事を交代する
+
+[23_cooperative.yu](23_cooperative.yu) は次のコマンドで実行する。
+
+```sh
+target/debug/yulang run examples/23_cooperative.yu
+```
+
+`task::split ()` を受け取ると、ハンドラーは継続を列の末尾に残し、
+同じ継続を `true` で再開する。最初の分岐では A が始まり、B が列に残る。
+`pause ()` も同じように継続を列に残し、直後に `task::transfer ()` で交代する。
+交代の際は、列の先頭を取り出して `false` で再開する。
+このとき `pause` はそのまま呼び出し元に戻る。
+
+各仕事の末尾でも交代するので、B が終わった後に A の続きが動く。
+出力は一行ずつ `A1`、`B1`、`A2`、`B2`、`A3` となる。
+実行中の仕事が交代するか終了するまで、他の仕事は進まない。
+
 ### それぞれの解から新しい探索を始める
 
 [fair-bind.yu](playground/fair-bind.yu) は、外側の探索で得た各自然数 `n` から
