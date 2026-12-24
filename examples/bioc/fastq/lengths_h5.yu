@@ -1,0 +1,34 @@
+// Collect three numbers per file. Keep the working set independent
+// of the number of reads and save only after every input reaches EOF.
+use std::bioc::fastq::*
+use std::bioc::hdf5::*
+
+my path name = std::text::path::of_bytes: std::text::str::to_bytes name
+my files = args::get()
+if builtin::length files < 2: builtin::abort "expected a new .h5 file and one or more inputs"
+my destination = path files[0]
+my names = (1..<builtin::length files).map: \i -> files[i]
+
+my observe (count,total,longest) i (record:fastq_record) =
+    my n = record.sequence.len
+    (count+1,total+n,if n > longest: n else: longest)
+
+my lengths input =
+    my (n,total,longest) = input.fold_fastq (0,0,0) observe
+    if total > 9007199254740992: builtin::abort "length may be inexact in binary64"
+    my missing = if n == 0: [2] else: []
+    h5_block {
+        rows:3,cols:1,values:[n*1.0,total*1.0,longest*1.0],na:missing,nan:[]
+    }
+
+my column name =
+    my p = path name
+    if name.ends_with ".sra" or name.ends_with ".SRA": lengths: sra_file p
+    else if name.ends_with ".gz" or name.ends_with ".GZ": lengths: gzip_fastq p
+    else: lengths: fastq_file p
+
+my features = ["reads","total_length","max_length"]
+my output = create_h5(destination,features,names)
+for j in 0..<builtin::length names:
+    output.write_h5_cols j: column names[j]
+output.save_h5

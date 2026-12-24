@@ -153,6 +153,24 @@ python3 tools/bioc/to_fastq.py --cli "$cli" sample.fastq.gz expanded.fastq
 "$cli" run examples/bioc/fastq/to_fastq.yu -- sample.fastq.gz
 ```
 
+## 複数ファイルの件数と長さを HDF5 に保存する
+
+[集計例](fastq/lengths_h5.yu)は 1 件ずつ読み、入力ファイルごとに 1 列を
+[HDF5 の表](hdf5.md#yulang-で直接読み書きする)に書く。中間の FASTQ は不要。
+出力先には新しい名前を指定する。その後の引数はそのまま列名になるので重複させない。
+
+```sh
+cargo build --release --locked -p yu-core --features hdf5,read-streams --bin yulang
+cli="${CARGO_TARGET_DIR:-target}/release/yulang"
+"$cli" run examples/bioc/fastq/lengths_h5.yu -- lengths.h5 reads.fastq second.fastq.gz archive.sra
+```
+
+`/matrix` の 3 行は順に件数 `reads`、配列の総文字数 `total_length`、最長の配列の
+文字数 `max_length`。ペアの両端はそれぞれ 1 件と数え、空の入力では順に 0、0、R の
+`NA` とする。総文字数が 2⁵³ を超えると整数の精度を保証できないため中止する。
+全入力の終端を確認した後にだけ `save_h5` を呼ぶので、途中で入力が壊れていた場合に
+集計途中のファイルは残らない。
+
 ## ホストと入力の寿命
 
 - `std::io::read_stream::gzip` は連結された gzip メンバーも順に展開する。

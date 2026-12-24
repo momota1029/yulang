@@ -134,14 +134,52 @@ def archives(cli, root):
     print("SRA Toolkit matched four reads with stored and numeric names and rejected bad input")
 
 
+def lengths(cli, root, with_sra):
+    import h5py
+    import numpy as np
+
+    program = HERE.parents[1] / "examples/bioc/fastq/lengths_h5.yu"
+    src = ["sample.fq", "second.fq.gz"]
+    (root / src[0]).write_bytes(PAIRS)
+    (root / src[1]).write_bytes(gzip.compress(PAIRS))
+    if with_sra:
+        src.append("named pairs.sra")
+    src.append("empty.fq.gz")
+    (root / src[-1]).write_bytes(gzip.compress(b""))
+    result = root / "measurements.h5"
+    run(cli, "run", program, "--", result, *src)
+    with h5py.File(result) as h:
+        rows, cols = (h[f".matrix_dimnames/{axis}"].asstr()[:].tolist() for axis in (1, 2))
+        if rows != ["reads", "total_length", "max_length"] or cols != src:
+            raise AssertionError((rows, cols))
+        expected = np.array([[4, 12, 4]] * (len(src) - 1) + [[0, 0, 0]], dtype=np.float64).T
+        bits = expected.view(np.uint64)
+        bits[-1, -1] = 0x7FF00000000007A2  # R NA, undefined maximum of an empty input
+        np.testing.assert_array_equal(h["matrix"][:].view(np.uint64), bits)
+    late = root / "late.fq.gz"
+    late.write_bytes(gzip.compress(PAIRS)[:-1])
+    bad = root / "incomplete.h5"
+    before = set(root.iterdir())
+    saved = result.read_bytes()
+    run(cli, "run", program, "--", result, src[0], error="output already exists")
+    if result.read_bytes() != saved:
+        raise AssertionError("existing HDF5 table changed")
+    run(cli, "run", program, "--", bad, src[0], src[0], error="duplicate identifier")
+    run(cli, "run", program, "--", bad, src[0], late, error="std::io::read_stream: gzip")
+    if set(root.iterdir()) != before:
+        raise AssertionError("incomplete HDF5 table left on disk")
+    print("HDF5 labels, streamed lengths, R NA and rollback on a bad second sample matched")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
     parser.add_argument("--sra", action="store_true", help="also require latf-load, kar and fasterq-dump")
+    parser.add_argument("--hdf5", action="store_true", help="also require the HDF5 provider, h5py and NumPy")
     parser.add_argument("--plain", action="store_true", help="only test plain files on a standard build")
     args = parser.parse_args()
-    if args.sra and args.plain:
-        parser.error("--sra and --plain are mutually exclusive")
+    if args.plain and (args.sra or args.hdf5):
+        parser.error("--plain does not exercise the SRA or HDF5 providers")
     cli = args.cli.resolve(strict=True)
     previous = Path.cwd()
     with tempfile.TemporaryDirectory(prefix="yu-fastq-") as folder:
@@ -156,6 +194,8 @@ def main():
                 compressed(cli, root)
             if args.sra:
                 archives(cli, root)
+            if args.hdf5:
+                lengths(cli, root, args.sra)
         finally:
             os.chdir(previous)
 
