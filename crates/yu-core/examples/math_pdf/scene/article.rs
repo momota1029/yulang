@@ -145,6 +145,21 @@ impl<'a> Article<'a> {
         (pitch as f32 * 1000. * PT).round() as u32
     }
 
+    fn physical_size(n: f32) -> f32 {
+        // LaTeX's nominal 11pt class selects \@xipt = 10.95pt.
+        if n == 11. { 10.95 * PT } else { n * PT }
+    }
+
+    pub fn page_style(&self, face: usize, size: Option<f32>) -> (usize, Option<f32>) {
+        let size = size.map(Self::physical_size);
+        let face = if self.fonts.is_empty() || face != 0 {
+            face
+        } else {
+            self.roman(size.unwrap_or(10. * PT))
+        };
+        (face, size)
+    }
+
     fn roman(&self, size: f32) -> usize {
         match (size / PT).round() as i32 {
             ..=7 => 6,
@@ -306,8 +321,7 @@ impl<'a> Article<'a> {
         } else {
             text
         };
-        // LaTeX's nominal 11pt class selects \@xipt = 10.95pt.
-        let size = size.map(|n| if n == 11. { 10.95 * PT } else { n * PT });
+        let size = size.map(Self::physical_size);
         let emit = |p: &mut Paragraph, s: &str, id| {
             if s.is_empty() {
                 return;
@@ -340,7 +354,7 @@ impl<'a> Article<'a> {
                         }
                 })
             }
-            "section" | "address" => 5,
+            "section" | "address" | "contents" => 5,
             "subsection" => 3,
             _ if face == 1 && self.optical && size.is_some_and(|n| (n / PT).round() == 12.) => 15,
             _ if face == 1 => 3,
@@ -348,16 +362,23 @@ impl<'a> Article<'a> {
         };
         let mut body = text;
         if p.byte_len() == 0
-            && target.is_none()
-            && matches!(self.role, "section" | "subsection" | "subsubsection")
+            && (self.role == "toc" || target.is_none())
+            && matches!(
+                self.role,
+                "section" | "subsection" | "subsubsection" | "toc"
+            )
             && let Some((n, _)) = text.split_once(". ")
             && n.bytes()
                 .all(|b| b.is_ascii_digit() || b == b'.' || b.is_ascii_uppercase())
         {
             // AMS separates the upright counter and the heading by an
             // unbreakable en space, regardless of the heading typeface.
-            emit(p, &text[..n.len() + 1], 2);
-            fixed_space(p, 500, size);
+            emit(
+                p,
+                &text[..n.len() + 1],
+                if self.role == "toc" { roman } else { 2 },
+            );
+            fixed_space(p, if self.role == "toc" { 1000 } else { 500 }, size);
             body = &text[n.len() + 2..];
         }
         let font = &self.fonts[roman - 2];

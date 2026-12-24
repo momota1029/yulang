@@ -190,6 +190,16 @@ fn shape(out: &mut String, path: &Path) {
             point(a),
             point(b)
         ),
+        Path::DoubleArrow(a, b, bars, p) => {
+            let tips = if bars { "|<->|" } else { "<->" };
+            writeln!(
+                out,
+                r"\path[{},{tips}] {} -- {};",
+                pen(p),
+                point(a),
+                point(b)
+            )
+        }
         Path::Segment(a, b, arrow, p) => {
             let head = if arrow { ",-Latex" } else { "" };
             writeln!(

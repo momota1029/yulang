@@ -74,15 +74,45 @@ pub list_item(info: {depth:int, kind:str, number:int, first:bool}, body: _ -> [t
     my data = (info.depth - 1).show + " " + mark
     my head = span {font:current(),kind:kind,content:data,target:cite "" ""}
     rows {items:[head] + value.items,}
+// A display or a second paragraph can interrupt a Markdown list. Keep
+// one editable sequence and count its own items, including after edits.
+our list_group(label: str, start: int, margin: float, spacing: float, compact: bool, around: float, d: _ -> [typography] rows) =
+    if not (label == any ["bullet","decimal","ams","(i)","(I)","(a)","(A)","(1)","1.","1)","a.","A."]):
+        builtin::abort "unsupported list label"
+    if start < 1 or start > 100000 or margin < 0.0 or margin > 50.0 or spacing < (-1.0) or spacing > 50.0:
+        builtin::abort "invalid list settings"
+    if around < (-1.0) or around > 50.0: builtin::abort "invalid list spacing"
+    my body = fragment d
+    my edge name = span {font:standard,kind:"statement-end",content:"",target:cite "list" name}
+    my options = label+" "+start.show+" "+margin.show+" "+spacing.show+" "+compact.show+" "+around.show
+    my $parts = [edge options]
+    my $n = start
+    for p in body.items:
+        if is_list_item p.kind and not (p.target.family == "sequence"):
+            my kind = if $n == start: "list-start" else: "list-item"
+            my marker = if label == "bullet": "-" else: ($n).show
+            my target = cite "sequence" label
+            &parts = $parts + [span {font:p.font,kind:kind,content:"0 "+marker,target:target}]
+            &n = $n+1
+        else: &parts = $parts + [p]
+    if $n == start: builtin::abort "empty list"
+    rows {items:$parts + [edge "end"],}
+pub numbered_list({label = "decimal", start=1, margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =
+    list_group label start margin spacing compact around d
+pub bullet_list({margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =
+    list_group "bullet" 1 margin spacing compact around d
 pub note text = bottom_text note_size "＊" text
 // An empty sample leaves the width to the print layout.
-pub contents {page_number_sample = ""} () =
-    if page_number_sample == "": auto_outline()
+pub contents {page_number_sample = "", depth = 0} () =
+    if not (depth == 0): section_outline depth page_number_sample
+    else if page_number_sample == "": auto_outline()
     else: outline page_number_sample
 my base = body_style layout indent
 my page_defaults = just:with_style setup() base
+our write_article_with_equations continuous manuscript =
+    article_output_with "pdf" output_path() manuscript base article_block page_defaults layout.leading continuous false ""
 pub write_article manuscript =
-    article_output output_path() manuscript base article_block page_defaults layout.leading
+    write_article_with_equations false manuscript
 my rich_heading depth {ref = "", numbered = false} (d: _ -> [typography] phrase) =
     my head = heading depth ref ""
     composed_heading(head,numbered,d(paper {site:"",}))

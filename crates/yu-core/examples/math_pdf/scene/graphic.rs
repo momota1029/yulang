@@ -1,7 +1,23 @@
 //! In-flow raster figures use the current column and share the same
 //! sibling-only file resolver as placed slide images.
 use super::{Image, valid_image_name};
+use std::collections::HashMap;
 use std::fmt::Write;
+
+pub(crate) type Dimensions = HashMap<String, (u32, u32)>;
+
+// Only the size of a known resource can affect layout or export. No
+// filenames from this auxiliary input are emitted or opened.
+pub(crate) fn dimensions(data: &str) -> Dimensions {
+    if data.len() > 96 * 1024 {
+        return Dimensions::new();
+    }
+    let mut sizes = serde_json::from_str::<Dimensions>(data).unwrap_or_default();
+    sizes.retain(|name, (w, h)| {
+        (1..=8192).contains(w) && (1..=8192).contains(h) && valid_image_name(name)
+    });
+    sizes
+}
 
 pub(crate) struct Graphic<'a> {
     pub name: &'a str,

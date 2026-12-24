@@ -4,7 +4,7 @@
 //! glue, not the font's optional proportional kerning. In particular
 //! type 2 (comma) can shrink before a letter; type 4 (full stop) cannot.
 //! Keep the shared shaper's clusters and legal break points.
-mod optimum;
+pub(super) mod optimum;
 
 use super::super::{Glyphs, spacing::western, typeset};
 use super::{Alignment, Content, Paragraph};
@@ -510,6 +510,14 @@ pub(in super::super) fn layout(
                         Ja | Dash | Terminal => 1.,
                         _ => f64::from(item.x_advance),
                     };
+                if p.composition.separator(run.start)
+                    && let Some(line) = p.composition.contents
+                {
+                    // \numberline is a fixed box, not a space after
+                    // the digits. The title starts at the same tab stop.
+                    after.width = (f64::from(line.width / scale) - sum.width).max(0.);
+                    any = true;
+                }
                 // A single endline immediately following a display may
                 // arrive as ASCII whitespace. TeX ignores it in vertical mode.
                 if k == Space && text == " " {

@@ -99,7 +99,11 @@ impl Evaluate for Replay<'_> {
             |_, _, _| {},
             |_, _| None,
             |i, _| {
-                matches!(self.script.publish.get(i?)?, Event::Private | Event::List).then_some(())
+                matches!(
+                    self.script.publish.get(i?)?,
+                    Event::Private | Event::List { .. }
+                )
+                .then_some(())
             },
         );
         match result {
@@ -132,7 +136,7 @@ impl Driver<'_> {
             _ => false,
         }) || self.publish[id + 1..]
             .iter()
-            .any(|event| !matches!(event, Event::Private | Event::List))
+            .any(|event| !matches!(event, Event::Private | Event::List { .. }))
         {
             return Err(error(site, Cause::InvalidHandler));
         }

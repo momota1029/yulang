@@ -1,8 +1,10 @@
 //! Semantic markup from the evaluated manuscript, before pagination.
 //! User strings enter through text escaping, label encoding, or checked
 //! math and panel readers. Never execute a TeX engine here.
+mod algorithm;
 mod article;
 mod beamer;
+mod callout;
 use article::{ArticlePage, Class};
 mod display;
 mod imported_diagram;
@@ -13,7 +15,7 @@ mod panels;
 mod structured;
 mod text;
 use self::text::{escape, key};
-use super::scene::language;
+use super::scene::{graphic::Dimensions, language};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
@@ -28,6 +30,10 @@ pub(super) fn export(input: &str) -> Tex {
 }
 
 pub(super) fn placed(input: &str, slides: &[Placed<'_>]) -> Tex {
+    with_media(input, slides, Dimensions::new())
+}
+
+pub(super) fn with_media(input: &str, slides: &[Placed<'_>], media: Dimensions) -> Tex {
     let mut spans = parse(input)?;
     if !slides.is_empty() {
         // A fresh export may select a different document branch. Never
@@ -61,7 +67,10 @@ pub(super) fn placed(input: &str, slides: &[Placed<'_>]) -> Tex {
             }
         }
     }
-    let mut paper = Paper::default();
+    let mut paper = Paper {
+        media,
+        ..Default::default()
+    };
     if spans.iter().any(|s| s.kind == "slide-start") {
         let (mut layout, body) = match spans.as_slice() {
             [head, rest @ ..] if head.kind == "slide-format" => {
@@ -121,6 +130,7 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
     let mut article_ink = None;
     let mut point_fonts = super::scene::FontSizes::default();
     let mut front_size = None;
+    let mut rules = 0usize;
     while let Some(line) = lines.next() {
         let mut fields = line.splitn(3, ' ');
         let kind = fields.next().unwrap();
@@ -140,6 +150,14 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
             text.push_str(&more[1..]);
         }
         match kind {
+            "inline-rule" if name == "end" => {
+                rules = rules.checked_sub(1).ok_or("unmatched inline rule")?;
+            }
+            "inline-rule" if rules < 64 => rules += 1,
+            "inline-rule" => return Err("too many nested inline rules".into()),
+            "paragraph" | "display" | "slide-end" if rules > 0 => {
+                return Err("inline rule crosses a paragraph".into());
+            }
             "slide-start" => frame_title = true,
             "slide-title-end" => frame_title = false,
             _ => {}
@@ -217,6 +235,9 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
             });
         }
     }
+    if rules != 0 {
+        return Err("unclosed inline rule".into());
+    }
     point_fonts.finish()?;
     languages.finish()?;
     Ok(result)
@@ -225,6 +246,7 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
 #[derive(Clone, Default)]
 struct Index {
     metrics: Option<article::Metrics>,
+    class_front: bool,
     labels: BTreeMap<String, (String, String)>,
     references: Vec<(String, String)>,
     books: BTreeMap<String, String>,
@@ -373,6 +395,36 @@ impl Index {
 }
 
 fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
+    if s.kind == "inline-rule" {
+        if let Some(tag) = s.name.strip_prefix("box ") {
+            use yu_core::typeset::pdf::mixed::text_box::{Side, Spec, Unit};
+            let spec = Spec::parse(tag)?;
+            let unit = match spec.unit {
+                Unit::Bp => "bp",
+                Unit::Em => "em",
+                Unit::Line => r"\linewidth",
+            };
+            let side = match spec.side {
+                Side::Left => "[l]",
+                Side::Center => "",
+                Side::Right => "[r]",
+                Side::Spread => "[s]",
+            };
+            return Ok(Some(format!(r"\makebox[{}{unit}]{side}{{", spec.width)));
+        }
+        return Ok(Some(
+            match s.name {
+                "frame" => r"\fbox{",
+                "under" => r"\uline{",
+                "double" => r"\uuline{",
+                "wave" => r"\uwave{",
+                "strike" => r"\sout{",
+                "end" => "}",
+                _ => return Err("unknown inline rule".into()),
+            }
+            .into(),
+        ));
+    }
     let mut part = inline_body(s, index)?;
     if let (Some((_, [r, g, b])), Some(tex)) = (s.slide_style, &mut part)
         && [r, g, b] != [0; 3]
@@ -420,6 +472,8 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
             },
         )?,
         "inline" => format!("$ {} $", math::formula(data)?),
+        "glue" if data.ends_with(" keep dots") => r"\dotfill{}".into(),
+        "glue" if data.ends_with(" keep rule") => r"\hrulefill{}".into(),
         "glue" => {
             let mut x = data.split_whitespace();
             let natural = x
@@ -508,6 +562,14 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
         )));
     }
     if let (Some(n), Some(metrics)) = (s.article_size, index.metrics) {
+        if index.class_front {
+            return Ok(Some(body));
+        }
+        if metrics.native_mag.is_some()
+            && let Some(name) = article::size_command(n)
+        {
+            return Ok(Some(format!(r"{{\{name} {body}}}")));
+        }
         let (size, pitch) = metrics.font(n);
         return Ok(Some(format!(
             r"{{\linespread{{1}}\fontsize{{{size:.5}bp}}{{{pitch:.5}bp}}\selectfont {body}}}"
@@ -558,6 +620,7 @@ fn close_lists(lists: &mut Vec<&str>, depth: usize, body: &mut String) {
 // TeX consumes the printable rectangle, not the line-by-line PDF guides.
 #[derive(Default)]
 struct Paper {
+    media: Dimensions,
     page: Option<ArticlePage>,
     structure: structured::Structure,
     index: Index,
@@ -574,17 +637,23 @@ impl Paper {
         let mut opened = Vec::new();
         let mut wide = false;
         let mut lists = Vec::new();
+        let mut sequences = Vec::<article::lists::Group<'_>>::new();
         let mut list_style = None;
         let mut heading = None;
         let mut noindent = false;
         let mut after_display = false;
+        let mut lesson_end: Option<usize> = None;
         let mut in_proof = false;
         let mut claim_number = None;
         let mut environments = Vec::new();
         let mut interlude = false;
+        let mut short_appendices = Vec::new();
         let mut abstract_start = None;
         let mut front_skip = None;
         let mut groups = Vec::new();
+        let mut callouts = Vec::new();
+        let mut columns = None;
+        let mut in_algorithm = false;
         let Self {
             page,
             structure,
@@ -596,6 +665,7 @@ impl Paper {
             body,
             statements,
             catalogue,
+            media: _,
         } = self;
         let mut works = manual::List::collect(spans, index)?;
         while let Some((part, tail)) = spans.split_first() {
@@ -610,8 +680,47 @@ impl Paper {
             // nonprinting marker. Only after-statement ends a theorem.
             if kind == "statement-end" && part.family == "layout" && part.name != "after-statement"
             {
+                if let Some(tag) = part.name.strip_prefix("algorithm ") {
+                    algorithm::write(body, tag, &mut spans, index, &mut in_algorithm)?;
+                    continue;
+                }
+                if let Some(tag) = part.name.strip_prefix("multicol ") {
+                    match tag {
+                        "end" => {
+                            let depth = columns.take().ok_or("no columns to close")?;
+                            close_lists(&mut lists, depth, body);
+                            body.push_str("\n\\end{multicols}\n\\endgroup\n");
+                        }
+                        "break" if columns.is_some() => body.push_str("\n\\columnbreak\n"),
+                        _ => {
+                            if columns.replace(lists.len()).is_some() {
+                                return Err("nested columns".into());
+                            }
+                            let args = tag.strip_prefix("begin ").ok_or("expected column count")?;
+                            let (n, gap) =
+                                yu_core::typeset::pdf::mixed::multicol::dimensions(args)?;
+                            writeln!(body, "\n\\begingroup\\setlength{{\\columnsep}}{{{gap}bp}}\n\\begin{{multicols}}{{{n}}}").unwrap();
+                        }
+                    }
+                    continue;
+                }
+                if let Some(tag) = part.name.strip_prefix("callout ") {
+                    if tag == "end" {
+                        let depth = callouts.pop().ok_or("unmatched callout end")?;
+                        close_lists(&mut lists, depth, body);
+                        body.push_str("\n\\end{tcolorbox}\n");
+                    } else {
+                        if callouts.len() >= 12 {
+                            return Err("too many nested callouts".into());
+                        }
+                        callouts.push(lists.len());
+                        callout::open(body, tag, &mut spans, index)?;
+                    }
+                    continue;
+                }
                 if part.name.starts_with("gap ") {
                     let skip = article::gap(part.name)?;
+                    let skip = page.as_ref().map_or(skip, |p| p.unscaled(skip));
                     if spans.first().is_some_and(|p| {
                         p.kind == "paragraph" && p.text == "front" && p.name.starts_with("subtitle")
                     }) {
@@ -707,6 +816,29 @@ impl Paper {
                 continue;
             }
             match kind {
+                "statement-end" if part.family == "list" => {
+                    if part.name == "end" {
+                        sequences.pop().ok_or("unmatched list end")?.finish(body)?;
+                    } else {
+                        if sequences.len() >= 4 {
+                            return Err("unsupported list depth".into());
+                        }
+                        sequences.push(article::lists::Group::begin(body, part.name)?);
+                    }
+                }
+                "list-start" | "list-item" if part.family == "sequence" => {
+                    sequences
+                        .last_mut()
+                        .ok_or("item outside a list")?
+                        .item(part)?;
+                    let text = take_text(&mut spans, index)?;
+                    let guard = if text.trim_start().starts_with('[') {
+                        "{}"
+                    } else {
+                        ""
+                    };
+                    writeln!(body, "\\item {guard}{text}").unwrap();
+                }
                 "amsart" if structure.ams.is_none() && page.is_none() => {
                     structure.ams = Some(structured::Ams::parse(data)?);
                 }
@@ -862,7 +994,12 @@ impl Paper {
                     .unwrap();
                 }
                 "paragraph" if data == "front" => {
+                    // Let jsclasses set the standard title, date and author
+                    // sizes. Preserve explicit point sizes and custom roles.
+                    index.class_front = page.as_ref().is_some_and(ArticlePage::is_native)
+                        && matches!(part.name, "title" | "author" | "date" | "affiliation");
                     let text = structured::front_text(&mut spans, index)?;
+                    index.class_front = false;
                     if let Some(ams) = &mut structure.ams
                         && ams.credit(part, &text)?
                     {
@@ -923,7 +1060,10 @@ impl Paper {
                         body.push_str("\n\\endgroup\n");
                     }
                     body.push_str("\n\\appendix\n");
-                    if part.name == "ja" && page.as_ref().is_some_and(|p| p.class == Class::Article)
+                    if matches!(part.name, "ja" | "ja-short")
+                        && page
+                            .as_ref()
+                            .is_some_and(|p| p.class == Class::Article && !p.is_native())
                     {
                         // Japanese articles include the prefix in references
                         // and equation tags, but not in subsection numbers.
@@ -932,6 +1072,9 @@ impl Paper {
 \renewcommand{\thesubsection}{\Alph{section}.\arabic{subsection}}
 ",
                         );
+                    }
+                    if part.name == "ja-short" {
+                        short_appendices.push(body.len());
                     }
                 }
                 "section" | "division" => {
@@ -956,6 +1099,13 @@ impl Paper {
                         escape(data)?
                     };
                     writeln!(body, "\\{cmd}{star}{{{text}}}{label}").unwrap();
+                    if let Some(mark) = page
+                        .as_mut()
+                        .and_then(|p| p.lesson_heading(role, cmd, kind == "division"))
+                    {
+                        body.push_str(&mark);
+                        lesson_end = Some(body.len());
+                    }
                     if cmd == "chapter"
                         && star == "*"
                         && page.as_ref().is_some_and(|p| p.class == Class::Book)
@@ -991,7 +1141,15 @@ impl Paper {
                     let env = opened.pop().ok_or("unmatched end of statement")?;
                     writeln!(body, "\n\\end{{{env}}}").unwrap();
                 }
-                "outline" | "auto-outline" => body.push_str("\n\\tableofcontents\n"),
+                "outline" | "auto-outline" => {
+                    if part.family == "depth" {
+                        if !(1..=3).contains(&part.level) {
+                            return Err("invalid table of contents depth".into());
+                        }
+                        writeln!(body, "\n\\setcounter{{tocdepth}}{{{}}}", part.level).unwrap();
+                    }
+                    body.push_str("\n\\tableofcontents\n");
+                }
                 "list-start" | "list-item" => {
                     let (depth, n) = data.split_once(' ').ok_or("invalid list item")?;
                     let depth = depth.parse::<usize>().map_err(|_| "invalid list depth")?;
@@ -1055,6 +1213,22 @@ impl Paper {
                 "drawing" if page.is_some() && part.family == "layout" && part.name == "hrule" => {
                     body.push_str(&panels::hrule(data)?)
                 }
+                "drawing"
+                    if part.family == "layout"
+                        && part.name == "rule"
+                        && let Some(rule) = page.as_ref().and_then(|p| {
+                            // The drawing has its own invisible paragraph
+                            // markers. Only visible content separates the
+                            // heading's rule from a stand-alone rule.
+                            let follows = lesson_end
+                                .and_then(|at| body.get(at..))
+                                .is_some_and(|s| s.trim().is_empty());
+                            p.lecture_rule(data, follows)
+                        }) =>
+                {
+                    lesson_end = None;
+                    body.push_str(&rule);
+                }
                 "drawing" | "grid" | "sketch" | "graphic" => {
                     let panel = if kind == "graphic" {
                         let g = super::scene::graphic::Graphic::parse(data)?;
@@ -1072,6 +1246,10 @@ impl Paper {
                             r"\includegraphics[width={width}{height},keepaspectratio]{{{}}}",
                             g.name
                         )
+                    } else if matches!(kind, "drawing" | "sketch")
+                        && let Some(unit) = page.as_ref().and_then(|page| page.drawing_unit())
+                    {
+                        panels::render_article(kind, data, unit)?
                     } else {
                         panels::render(kind, data)?
                     };
@@ -1114,6 +1292,13 @@ impl Paper {
                                 .unwrap();
                         }
                         spans = rest;
+                    } else if continued
+                        && body.ends_with('\n')
+                        && page.as_ref().is_some_and(ArticlePage::is_native)
+                    {
+                        // A blank line between two display environments
+                        // starts a paragraph and inserts an empty text row.
+                        writeln!(body, "{tex}").unwrap();
                     } else {
                         writeln!(body, "\n{tex}").unwrap();
                     }
@@ -1143,6 +1328,15 @@ impl Paper {
                 }
             }
         }
+        if in_algorithm {
+            return Err("unclosed algorithm".into());
+        }
+        if columns.is_some() {
+            return Err("unclosed columns".into());
+        }
+        if !callouts.is_empty() {
+            return Err("unclosed callout".into());
+        }
         if !groups.is_empty() {
             return Err("unclosed paragraph group".into());
         }
@@ -1155,9 +1349,16 @@ impl Paper {
         if wide {
             return Err("missing end of wide panel".into());
         }
+        if !sequences.is_empty() {
+            return Err("missing list end".into());
+        }
         close_lists(&mut lists, 0, body);
         if interlude {
             body.push_str("\n\\endgroup\n");
+        }
+        // A counter owner may first occur after the appendix boundary.
+        for at in short_appendices.into_iter().rev() {
+            body.insert_str(at, &structure.short_appendix());
         }
         Ok(())
     }
@@ -1255,6 +1456,20 @@ impl Paper {
             beamer::preamble(ja, engine, layout, &self.body)
         } else if let Some(ams) = &self.structure.ams {
             ams.preamble(engine, &fonts, &document)
+        } else if let Some(mut out) = self
+            .page
+            .as_ref()
+            .and_then(|p| p.native_preamble(&document))
+        {
+            if self.statements.needs_counter() {
+                writeln!(
+                    out,
+                    r"\newcounter{{yuStatements}}[{scope}]
+\renewcommand{{\theyuStatements}}{{\the{scope}.\arabic{{yuStatements}}}}"
+                )
+                .unwrap();
+            }
+            out
         } else {
             format!(
                 r"% !TeX program = {engine}
@@ -1277,6 +1492,21 @@ impl Paper {
                 counters = class.preamble(ja, self.page.as_ref()),
             )
         };
+        if document.contains(r"\begin{multicols}") {
+            out.push_str("\\usepackage{multicol}\n");
+        }
+        if document.contains(r"\begin{algorithm}") {
+            out.push_str("\\usepackage{algorithm,algpseudocode}\n");
+        }
+        if document.contains(r"\begin{tcolorbox}") {
+            out.push_str("\\usepackage{tcolorbox}\n\\tcbuselibrary{skins,breakable}\n");
+        }
+        if [r"\uline{", r"\uuline{", r"\uwave{", r"\sout{"]
+            .iter()
+            .any(|name| document.contains(name))
+        {
+            out.push_str("\\usepackage[normalem]{ulem}\n");
+        }
         if ja && js && slides.is_none() {
             // Japanese text next to a long inline formula has little glue.
             // Permit a looser line at an ordinary break before XeTeX tries
@@ -1291,6 +1521,11 @@ impl Paper {
             if document.contains(r"\begin{itemize}") || document.contains(r"\begin{enumerate}") {
                 page.lists(&mut out);
             }
+        }
+        if self.page.is_none()
+            && (document.contains(r"\begin{enumerate}[") || document.contains(r"\begin{itemize}["))
+        {
+            out.push_str("\\usepackage{enumitem}\n");
         }
         self.statements.declare(&mut out, class)?;
         self.structure.declare(&mut out, class)?;
@@ -1310,7 +1545,7 @@ impl Paper {
         }
         if document.contains("\\captionof{") {
             out.push_str("\\usepackage{capt-of}\n");
-            if let Some(page) = &self.page {
+            if let Some(page) = self.page.as_ref().filter(|p| !p.is_native()) {
                 // jsclasses captions use a 9/13 design and a full CJK cell
                 // after the number. Scale from the actual body font.
                 let size = 0.9 * page.em;

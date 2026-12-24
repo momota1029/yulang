@@ -73,6 +73,7 @@
 pub(crate) mod adapter;
 mod frame;
 mod grammar;
+pub mod math_array;
 pub(crate) mod math_symbols;
 pub use grammar::{is_yumark_identifier, yumark_comment};
 pub(crate) mod judge;

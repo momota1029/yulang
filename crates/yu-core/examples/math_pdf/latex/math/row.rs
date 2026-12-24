@@ -139,18 +139,11 @@ fn needs_height(n: Element<'_>) -> bool {
         })
 }
 
-fn fenced(items: &[Element<'_>]) -> Tex {
-    if let [left, table] = items
-        && fence(*left) == "{"
-        && table.has_tag_name("mtable")
-        && table.attribute("columnalign") == Some("left")
-    {
-        return matrix(*table, "cases", None);
-    }
-    let [left, middle @ .., right] = items else {
-        return sequence(items);
-    };
-    let (l, r, env) = match (fence(*left), fence(*right)) {
+fn delimiters(
+    left: Element<'_>,
+    right: Element<'_>,
+) -> Option<(&'static str, &'static str, &'static str)> {
+    Some(match (fence(left), fence(right)) {
         ("(", ")") => ("(", ")", "pmatrix"),
         ("[", "]") => ("[", "]", "bmatrix"),
         ("[", ")") => ("[", ")", ""),
@@ -161,12 +154,61 @@ fn fenced(items: &[Element<'_>]) -> Tex {
         ("⟨", "⟩") => ("\\langle", "\\rangle", ""),
         ("⌈", "⌉") => ("\\lceil", "\\rceil", ""),
         ("⌊", "⌋") => ("\\lfloor", "\\rfloor", ""),
-        _ => return sequence(items),
+        _ => return None,
+    })
+}
+
+// A closing delimiter is an ordinary script nucleus. Grouping the
+// complete norm or interval would raise scripts above all its contents.
+// A subformula with no such delimiter still needs its braces.
+fn fixed(left: Element<'_>, right: Element<'_>) -> bool {
+    [left, right]
+        .iter()
+        .all(|n| n.attribute("stretchy") == Some("false"))
+}
+
+pub(super) fn plain_fences(base: Element<'_>) -> bool {
+    if !base.has_tag_name("mrow") || base.attributes().len() != 0 {
+        return false;
+    }
+    let items = children(base);
+    match items.as_slice() {
+        [child] => plain_fences(*child),
+        [left, .., right] => {
+            delimiters(*left, *right).is_some() && (fixed(*left, *right) || !needs_height(base))
+        }
+        _ => false,
+    }
+}
+
+fn fenced(items: &[Element<'_>]) -> Tex {
+    if let [table, right] = items
+        && table.has_tag_name("mtable")
+        && matches!(table.attribute("columnalign"), Some("right left" | "left"))
+        && fence(*right) == "}"
+        && right.attribute("stretchy") != Some("false")
+    {
+        let content = matrix(*table, "matrix", None)?;
+        return Ok(format!(r"\left.{content}\right\}}"));
+    }
+    if let [left, table] = items
+        && fence(*left) == "{"
+        && table.has_tag_name("mtable")
+        && table.attribute("columnalign") == Some("left")
+    {
+        return matrix(*table, "cases", None);
+    }
+    let [left, middle @ .., right] = items else {
+        return sequence(items);
+    };
+    let Some((l, r, env)) = delimiters(*left, *right) else {
+        return sequence(items);
     };
     if let [table] = middle
         && !env.is_empty()
         && table.has_tag_name("mtable")
         && !table.has_attribute("columnalign")
+        && !table.has_attribute("data-array")
     {
         return matrix(*table, env, Some((l, r)));
     }
@@ -174,7 +216,7 @@ fn fenced(items: &[Element<'_>]) -> Tex {
     if [*left, *right]
         .into_iter()
         .any(|n| n.attribute("stretchy") == Some("true"))
-        || middle.iter().copied().any(needs_height)
+        || !fixed(*left, *right) && middle.iter().copied().any(needs_height)
     {
         return Ok(format!("\\left{l} {body} \\right{r}"));
     }
@@ -201,22 +243,91 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
             return Err("expected matrix row in <mtable>".into());
         }
         let cells = children(row);
-        if cells.is_empty() || *width.get_or_insert(cells.len()) != cells.len() {
-            return Err("empty or unequal matrix row lengths".into());
-        }
+        let mut columns = 0;
         let mut values = Vec::new();
         for cell in cells {
             if !cell.has_tag_name("mtd") {
                 return Err("expected matrix cell in <mtr>".into());
             }
             // A leading '[' must not become a row-spacing argument to \\.
-            values.push(format!("{{{}}}", sequence(&children(cell))?));
+            let content = children(cell);
+            let text = if content.is_empty() && n.has_attribute("data-array") {
+                String::new()
+            } else {
+                sequence(&content)?
+            };
+            if n.attribute("columnalign") == Some("right left") {
+                if text.is_empty() || cell.has_attribute("columnspan") {
+                    return Err("invalid aligned cell".into());
+                }
+                // The relation in the right cell needs to retain its class.
+                // Empty braces guard only an optional argument after \\.
+                columns += 1;
+                values.push(if text.starts_with('[') {
+                    format!("{{}}{text}")
+                } else {
+                    text
+                });
+            } else if let Some(count) = cell.attribute("columnspan") {
+                let span = yu_syntax::yumark_array::span(count)
+                    .filter(|_| n.has_attribute("data-array") && !text.is_empty())
+                    .ok_or("invalid spanning cell")?;
+                columns += span;
+                values.push(format!(r"\multicolumn{{{span}}}{{c}}{{{text}}}"));
+            } else {
+                columns += 1;
+                values.push(format!("{{{text}}}"));
+            }
+        }
+        if columns == 0 || *width.get_or_insert(columns) != columns {
+            return Err("empty or unequal matrix row lengths".into());
         }
         rows.push(values.join(" & "));
     }
     let width = width.ok_or("empty MathML matrix")?;
+    if let Some(spec) = n.attribute("data-array") {
+        let geometry = super::super::super::scene::array::Array::read(spec)
+            .filter(|g| g.columns == width && g.edges.len() == rows.len() + 1 && env == "matrix")
+            .ok_or("invalid array dimensions")?;
+        let spec = geometry.spec.replace('@', "@{}");
+        let mut tex = format!("\\begin{{array}}{{{spec}}}\n");
+        if geometry.edges[0].1 {
+            tex.push_str("\\hline\n");
+        }
+        for (i, row) in rows.iter().enumerate() {
+            tex.push_str(row);
+            let (gap, rule) = geometry.edges[i + 1];
+            if i + 1 < rows.len() || gap.value != 0 || rule {
+                tex.push_str(r" \\");
+                if gap.value != 0 {
+                    tex.push_str(&format!("[{}]", gap.length(true)));
+                }
+            }
+            if rule {
+                tex.push_str(r" \hline");
+            }
+            tex.push('\n');
+        }
+        tex.push_str(r"\end{array}");
+        return Ok(tex);
+    }
     let body = rows.join(" \\\\ ");
-    if env == "cases" {
+    if n.attribute("scriptlevel") == Some("1") {
+        if width != 1 || env == "cases" {
+            return Err("substack requires a single column".into());
+        }
+        return match n.attribute("columnalign") {
+            Some("center") => Ok(format!(r"\substack{{{body}}}")),
+            Some("left") => Ok(format!(r"\begin{{subarray}}{{l}}{body}\end{{subarray}}")),
+            _ => Err("invalid script alignment".into()),
+        };
+    }
+    if n.attribute("columnalign") == Some("right left") {
+        if env != "matrix" || width != 2 {
+            return Err("aligned requires two cells per row".into());
+        }
+        return Ok(format!(r"\begin{{aligned}}{body}\end{{aligned}}"));
+    } else if env == "cases" {
         if width > 2 {
             return Err("cases requires one or two columns".into());
         }

@@ -3,6 +3,42 @@
 use super::{Content, Error, Glyphs, Paragraph, Run, spacing::Gap, typeset};
 use std::cmp::Reverse;
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Leader {
+    Dots,
+    Rule,
+}
+
+impl Leader {
+    pub(super) fn paint(
+        self,
+        canvas: &mut dyn super::Page,
+        left: f32,
+        right: f32,
+        baseline: f32,
+        em: f32,
+        ink: [u8; 3],
+    ) -> Result<(), Error> {
+        let width = right - left;
+        if width <= 0. {
+            return Ok(());
+        }
+        match self {
+            Self::Rule => canvas.rule(left, baseline - 0.399, width, 0.399, ink)?,
+            Self::Dots => {
+                let step = em * 0.45;
+                let dot = em * 0.105;
+                let count = ((width / step).floor() as usize).min(8192);
+                let start = left + (width - step * (count.saturating_sub(1)) as f32 - dot) / 2.;
+                for i in 0..count {
+                    canvas.rule(start + i as f32 * step, baseline - dot, dot, dot, ink)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Flex {
     pub order: u32,
@@ -21,6 +57,11 @@ pub struct Glue {
 }
 
 impl Paragraph {
+    pub fn leader(&mut self, g: Glue, size: Option<f32>, style: Leader) {
+        self.leaders.push((self.glues.len(), style));
+        self.glue(g, size);
+    }
+
     pub fn glue(&mut self, glue: Glue, size: Option<f32>) {
         self.runs.push(Run {
             points: self.font_points,
@@ -94,6 +135,23 @@ impl Length {
     }
 }
 
+// A break point also stores the start of the preceding piece. When
+// removing a cut keep that start for width calculations in all wrappers.
+pub(super) fn join(pieces: &mut Vec<typeset::Piece>, inside: impl Fn(usize) -> bool) {
+    let mut start = None;
+    pieces.retain_mut(|piece| {
+        if let Some((column, tracks)) = start.take() {
+            piece.start_column = column;
+            piece.tracks_start = tracks;
+        }
+        if !piece.hard && inside(piece.end) {
+            start = Some((piece.start_column, piece.tracks_start));
+            return false;
+        }
+        true
+    });
+}
+
 pub(super) fn slots(
     p: &Paragraph,
     g: &Glyphs,
@@ -114,11 +172,10 @@ pub(super) fn slots(
     }
     // U+FFFC offers breaks on both sides. Glue belongs to the following
     // box. A forced break, including the paragraph end, always wins.
-    pieces.retain(|piece| {
-        piece.hard
-            || slots
-                .binary_search_by_key(&piece.end, |s| s.byte + '\u{fffc}'.len_utf8())
-                .is_err()
+    join(pieces, |end| {
+        slots
+            .binary_search_by_key(&end, |s| s.byte + '\u{fffc}'.len_utf8())
+            .is_ok()
     });
     Ok(slots)
 }

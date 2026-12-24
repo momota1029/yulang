@@ -66,23 +66,25 @@ fn neighbors(links: &[(usize, usize)], mut head: usize) -> impl Iterator<Item = 
 
 impl Driver<'_> {
     pub(super) fn resolve_centers(&mut self, site: &Node) -> Check<()> {
-        if self.list_writers.is_empty() || (self.list_links.is_empty() && self.weak.ties.is_empty())
-        {
+        if self.list_roots.is_empty() || (self.list_links.is_empty() && self.weak.ties.is_empty()) {
             return Ok(());
         }
         // A delayed builder may now be a scalar instruction.
-        let list = |i: usize| matches!(self.publish[i], Event::List);
-        let mut todo = self
-            .list_writers
-            .iter()
-            .filter_map(|(&i, &writer)| {
-                if list(i) {
-                    self.writer_target(writer).map(|b| (i, b))
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>();
+        let list = |i: usize| matches!(self.publish[i], Event::List { .. });
+        let mut todo = std::mem::take(&mut self.list_roots);
+        todo.retain(|&(i, _)| list(i));
+        #[cfg(test)]
+        {
+            // Differential check against scanning resolved writers. Run it
+            // before propagation mutates casts, including on delayed copies.
+            let expected: Vec<_> = (0..self.publish.len())
+                .filter(|&i| list(i))
+                .filter_map(|i| self.fixed_list(i).map(|b| (i, b)))
+                .collect();
+            let mut seeded = todo.clone();
+            seeded.sort_unstable_by_key(|&(i, _)| i);
+            assert_eq!(seeded, expected);
+        }
         if todo.is_empty() {
             return Ok(());
         }
@@ -111,9 +113,9 @@ impl Driver<'_> {
             let linked = |src| todo[start..].iter().any(|&(j, _)| src == j);
             // Only the original builders need to convert elements.
             // Transfers copy the immutable chunk unchanged.
-            if let Some(lists::Writer::Build(pc)) = self.list_writers.get(&i) {
+            if let Some(lists::Writer::Build(pc)) = self.list_writer(i) {
                 use crate::recursive::branch::lists::Op as ListOp;
-                let Step::List(writer) = &mut self.steps[*pc] else {
+                let Step::List(writer) = &mut self.steps[pc] else {
                     unreachable!("resolved list builder")
                 };
                 // An alias from [..xs] is itself a builder. Only a
@@ -124,8 +126,12 @@ impl Driver<'_> {
                         if linked(a) || linked(b))
                 {
                     writer.cast = None;
+                } else if let Some(old) = writer.cast {
+                    if old != target {
+                        return Err(mismatch(site));
+                    }
                 } else {
-                    self.pin_list(i, target, site)?;
+                    self.cast_list(i, pc, target);
                 }
             }
         }

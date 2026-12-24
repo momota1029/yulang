@@ -244,7 +244,7 @@ $\begin{array}{r}x\end{array}$ \(\unknown\) \[y\] $$x$$
         "",
         "",
         r"unsupported macro: \frac",
-        "unsupported environment: array",
+        "",
         r"unsupported command: \unknown",
         "",
         "",
@@ -255,7 +255,9 @@ $\begin{array}{r}x\end{array}$ \(\unknown\) \[y\] $$x$$
             assert_eq!(x["uses"], json!([]));
         }
     }
-    assert!(!d["source"].as_str().unwrap().contains(r"\ref:"));
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains(r#"array("r"; x)"#), "{yu}");
+    assert!(!yu.contains(r"\ref:"));
 }
 
 #[test]
@@ -668,10 +670,17 @@ fn boxed_and_two_sided_arrows_round_trip_and_keep_both_macro_sites() {
 }
 
 fn render_latex(yu: &str) -> String {
+    render_latex_media(yu, None)
+}
+
+fn render_latex_media(yu: &str, media: Option<&str>) -> String {
     use std::{path::PathBuf, thread};
     use yu_core::yumark::latex;
     let main = PathBuf::from("main.yu");
-    let files = [(main.clone(), yu.into())].into();
+    let mut files = std::collections::HashMap::from([(main.clone(), yu.into())]);
+    if let Some(hint) = media {
+        files.insert(".yumark-media".into(), hint.into());
+    }
     thread::Builder::new()
         .stack_size(32 * 1024 * 1024)
         .spawn(move || latex(&main, &files))
@@ -727,7 +736,7 @@ x+y
         let bad = tex.replace("{l}", "{ll}");
         let d = draft(&bad);
         let fs = &d["map"]["math"]["formulas"];
-        assert_eq!(fs[0]["reason"], "unsupported environment: array");
+        assert_eq!(fs[0]["reason"], "missing array cell");
         assert_eq!(fs[1]["kind"], "equation");
         assert!(part(&bad, &fs[0], "").ends_with(close));
     }
@@ -889,6 +898,270 @@ a\thinspace()b\medspace()c\thickspace()d\enspace()e\quad()f\qquad()g
     for width in ["0.167", "0.222", "0.278", "0.5", "1", "2"] {
         assert!(latex.contains(&format!("\\hspace{{{width}em}}")), "{latex}");
     }
+}
+
+#[test]
+fn arrays_preserve_empty_cells_rules_alignment_and_explicit_row_gaps() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(manuscript::get())
+...
+
+$$
+array("c|lr"; & i in J & i in K; hline; t & 1 & 2; rowgap(2); t_0 & 3 & 4)
+$$
+
+$$
+array("@l|cc@"; a & b & c; rowgap(-1mm); u & colspan(2; v+w); rowgap(-0.2em); t & 1 & 2)
+$$
+
+$$
+array("c@c@c"; array("r"; a; b) & quad => quad & array("l"; c; d))
+$$
+"#,
+    );
+    for part in [
+        r"\begin{array}{c|lr}",
+        r"{} &",
+        r"\\ \hline",
+        r"\\[2pt]",
+        r"\begin{array}{@{}l|cc@{}}",
+        r"\\[-1mm]",
+        r"\multicolumn{2}{c}",
+        r"\\[-0.2em]",
+        r"\begin{array}{c@{}c@{}c}",
+        r"\end{array}",
+    ] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+    assert!(!tex.contains(r"\begin{align"), "{tex}");
+}
+
+#[test]
+fn aligned_rows_can_share_a_right_brace_without_losing_the_relation() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(sans_tags=true, manuscript::get())
+...
+
+$$ rcases(x & <= a,; y & = b) quad => z $$
+
+$$ rcases(p; q) $$
+
+$$ f = aligned(a & = x; b & = y) $$
+"#,
+    );
+    assert!(tex.contains(r"\newtagform{lecture}"), "{tex}");
+    assert!(
+        tex.contains(r"\left.\begin{aligned}x & \leq a , \\ y & = b\end{aligned}\right\}"),
+        "{tex}"
+    );
+    assert!(
+        tex.contains(r"\left.\begin{array}{l}{p} \\ {q}\end{array}\right\}"),
+        "{tex}"
+    );
+    assert!(
+        tex.contains(r"f = \begin{aligned}a & = x \\ b & = y\end{aligned}"),
+        "{tex}"
+    );
+}
+
+#[test]
+fn paired_arrows_export_as_single_editable_tikz_paths() {
+    let tex = render_latex(
+        r#"use std::mark::sketch::{*, sketch, segment, pin}
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(manuscript::get())
+...
+
+\sketch{
+
+\segment(tips="both", (0, 1), (2, 1))
+
+\segment(tips="measure", (0, 0), (2, 0))
+
+\pin((1, 1.5))[$ A_1 $]
+
+}
+"#,
+    );
+    assert!(tex.contains(",<->]"), "{tex}");
+    assert!(tex.contains(",|<->|]"), "{tex}");
+    assert!(tex.contains("A_{1}"), "{tex}");
+}
+
+#[test]
+fn japanese_theorem_styles_share_a_counter_and_write_native_environments() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+my lemma = newtheorem("補題", "thm", "section")
+my definition = newtheorem(style="definition","定義","thm","section")
+my remark = newtheorem(style="remark","注意","thm","section")
+jsarticle(manuscript::get())
+...
+
+# 準備
+
+\lemma(ref="first"){One.}
+
+\definition{Two.}
+
+\remark{Three.}
+"#,
+    );
+    assert!(tex.contains(r"\theoremstyle{definition}"), "{tex}");
+    assert!(tex.contains(r"\theoremstyle{remark}"), "{tex}");
+    assert!(tex.contains(r"\begin{lemma}\label{first}"), "{tex}");
+    assert_eq!(tex.matches("[lemma]").count(), 2, "{tex}");
+}
+
+#[test]
+fn contents_depth_is_native_and_does_not_add_labels_to_the_export() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::theorem::*
+use std::mark::ams::article::*
+use std::mark::print::*
+
+amsart(manuscript::get())
+...
+
+\contents(depth=2)()
+
+# Intro
+
+##:here Statement
+
+\subsection_title(numbered=true)[A map $ f $]
+
+### Example
+"#;
+    let tex = render_latex(yu);
+    assert!(tex.contains(r"\setcounter{tocdepth}{2}"), "{tex}");
+    assert_eq!(tex.matches(r"\tableofcontents").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"\label{").count(), 1, "{tex}");
+    assert!(!tex.contains("@contents/"));
+    let tex = render_latex(&yu.replace("(depth=2)", ""));
+    assert!(!tex.contains("tocdepth"), "{tex}");
+}
+
+#[test]
+fn grouped_ams_list_keeps_math_and_later_paragraphs_in_their_item() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::theorem::*
+use std::mark::ams::article::*
+use std::mark::print::*
+
+amsart(manuscript::get())
+...
+
+\enumerate(label="(i)"){
+
+1. First item
+
+2. Assume
+
+$$ x=y $$
+
+and finish the argument.
+
+3. Last item
+
+}
+"#,
+    );
+    assert_eq!(tex.matches(r"\begin{enumerate}").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"\item ").count(), 3, "{tex}");
+    assert!(tex.contains(r"\usepackage{enumitem}"), "{tex}");
+    assert!(
+        tex.contains(r"\begin{enumerate}[label=\textup{(\roman*)}]"),
+        "{tex}"
+    );
+    assert!(tex.find(r"\begin{equation*}").unwrap() < tex.find(r"\item Last").unwrap());
+    assert!(!tex.contains(r"\setcounter{enumi}"));
+}
+
+#[test]
+fn ordinary_fence_size_and_scripts_survive_article_export() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(manuscript::get())
+...
+
+$$ fixed((x/y))^2 + fixed([frac(x,y)]) + fixed(|| x/y ||) + fixed(| x/y |) + fixed(brace.l x/y brace.r) + (x/y) $$
+"#,
+    );
+    for expected in [
+        r"(\frac{x}{y})^{2}",
+        r"[\frac{x}{y}]",
+        r"\lVert\frac{x}{y}\rVert",
+        r"\lvert\frac{x}{y}\rvert",
+        r"\{\frac{x}{y}\}",
+        r"\left(",
+    ] {
+        assert!(tex.contains(expected), "{expected} in {tex}");
+    }
+}
+
+#[test]
+fn js_list_dimensions_are_em_values_not_fixed_coordinates() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(manuscript::get())
+...
+
+\enumerate(label="(a)", margin=2, spacing=0.25, around=0.4){
+
+1. はじめ。
+
+$$ x = y $$
+
+2. 続き。
+
+}
+"#,
+    );
+    assert_eq!(tex.matches(r"\begin{enumerate}").count(), 1, "{tex}");
+    assert!(tex.contains(r"label=\textup{(\alph*)}"), "{tex}");
+    assert!(
+        tex.contains("leftmargin=2em,topsep=0.4em,itemsep=0.25em"),
+        "{tex}"
+    );
+    assert_eq!(tex.matches(r"\item ").count(), 2, "{tex}");
 }
 
 #[test]
@@ -1077,6 +1350,159 @@ beamer(size=10,classic=true,manuscript::get())
     assert!(!tex.contains(r"\yuStart"));
     let changed = render_latex(&source.replace("Panel A--B", "Revised label"));
     assert!(changed.contains("Revised label") && !changed.contains("Panel A–B"));
+    assert!(tex.contains("width=100bp,height=100bp"));
+    let crop = source.replace("0.1,0.2,0.1,0", "0.333333,0.125,0,0.02");
+    let sized = render_latex_media(&crop, Some(r#"{"panel.png":[603,808]}"#));
+    assert!(sized.contains("width=603bp,height=808bp"), "{sized}");
+    assert!(sized.contains(r"\clipbox{201.0000bp 16.1600bp 0.0000bp 101.0000bp}"));
+    for bad in [
+        r#"{"panel.png":[9999,0]}"#,
+        r#"{"other.png":[120,240]}"#,
+        "{",
+    ] {
+        assert_eq!(render_latex_media(source, Some(bad)), tex);
+    }
+}
+
+#[test]
+fn jsarticle_document_equations_keep_a_live_counter_and_grouped_alignment() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(equations="document", manuscript::get())
+...
+
+#:one First
+
+$$:first
+a &= b \ &= c
+$$
+
+#:two Second
+
+$$:second
+x = y
+$$
+"#,
+    );
+    for part in [
+        r"\begin{equation}",
+        r"\begin{aligned}",
+        r"\label{first}",
+        r"\label{second}",
+    ] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+    for part in [r"\numberwithin{equation}", r"\tag{", r"\begin{align}"] {
+        assert!(!tex.contains(part), "found {part} in {tex}");
+    }
+}
+
+#[test]
+fn substack_in_a_sum_roundtrips_without_an_ordinary_array() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(manuscript::get())
+...
+
+$ sum_(substack(i in I; j in J)) a_(i,j) $
+"#;
+    let tex = render_latex(yu);
+    for part in [r"\sum", r"\substack{", r"\in", r"\\"] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+    assert!(!tex.contains(r"\begin{array}"), "{tex}");
+}
+
+#[test]
+fn jsclasses_export_the_native_title_geometry_and_display_glue() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+my lemma = newtheorem("補題", "common", "section")
+my proof = newproof "証明"
+jsarticle(size=11, magnify=false, fixed=true, margin=20, display_spacing=(7, 2, 1), manuscript::get())
+...
+
+\title: 表題
+
+\author: 著者
+
+\date: 2026年
+
+#:intro 和文
+
+\lemma(ref="one"){主張。}
+
+\proof{証明の中身。}
+"#;
+    let tex = render_latex(yu);
+    for part in [
+        r"% !TeX program = uplatex",
+        r"\documentclass[uplatex,dvipdfmx,nomag*,11pt,a4paper]{jsarticle}",
+        r"\usepackage[margin=20mm]{geometry}",
+        r"\setlength{\abovedisplayskip}{7pt plus 2pt minus 1pt}",
+        r"\setlength{\belowdisplayskip}{7pt plus 2pt minus 1pt}",
+        r"\title{表題}",
+        r"\author{著者}",
+        r"\date{2026年}",
+        r"\maketitle",
+        r"\section{和文}\label{intro}",
+        r"\newtheorem{lemma}{補題}[section]",
+        r"\begin{proof}",
+        r"\end{proof}",
+    ] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+    for part in [
+        r"\renewcommand{\section}",
+        r"\renewcommand{\LARGE}",
+        r"\fontsize",
+        r"\yuDisplayPitch",
+        r"\CJKecglue",
+        r"\usepackage{xeCJK}",
+    ] {
+        assert!(!tex.contains(part), "unexpected {part} in {tex}");
+    }
+}
+
+#[test]
+fn jsbook_preserves_class_defaults_without_manual_layout() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsbook(size=11, opening=2, manuscript::get())
+...
+
+本文
+"#;
+    let tex = render_latex(yu);
+    assert!(
+        tex.contains(r"\documentclass[uplatex,dvipdfmx,11pt,a4paper,openleft]{jsbook}"),
+        "{tex}"
+    );
+    for part in [
+        r"{geometry}",
+        r"\@makechapterhead",
+        r"\renewcommand{\chapter",
+        r"\yuChapterNumber",
+    ] {
+        assert!(!tex.contains(part), "{tex}");
+    }
 }
 
 #[test]
@@ -1113,6 +1539,9 @@ price = "$7", "\example{}"
 "#;
     let tex = render_latex(yu);
     for piece in [
+        r"% !TeX program = lualatex",
+        r"\documentclass[11pt,a4paper]{ltjsarticle}",
+        r"\usepackage[margin=23mm]{geometry}",
         r"\section*{Identity $ x = 1 $}",
         r"\subsection{The \textbf{example}}\label{detail}",
         r"\newtheorem{lemma}{Lemma}[section]",

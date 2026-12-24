@@ -152,6 +152,7 @@ pub(in super::super) fn prepare(
         for (i, (r, offset)) in rows[a..start].iter_mut().zip(offsets).enumerate() {
             let mut place = Placement::graph(i > 0, 0);
             place.parallel = Some(Position {
+                dx: 0.,
                 dy: offset - origin,
                 relative: offset,
                 up: r.up,

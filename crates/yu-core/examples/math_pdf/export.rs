@@ -78,7 +78,11 @@ pub(super) fn print(
     let source = commands
         .strip_prefix("latex\n")
         .ok_or_else(|| "expected LaTeX source".to_owned())?;
-    if slides.is_empty() {
+    if let Some(data) = files.get(Path::new(".yumark-media"))
+        && source.contains("slide-picture ")
+    {
+        latex::with_media(source, slides, super::scene::graphic::dimensions(data))
+    } else if slides.is_empty() {
         latex::export(source)
     } else {
         latex::placed(source, slides)

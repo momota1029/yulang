@@ -726,8 +726,7 @@ impl Driver<'_> {
                     Base::Int => Expr::Literal(Value::Num(0.into())),
                     _ => unreachable!(),
                 };
-                let i = self.list_slot(seed);
-                self.list_writers.insert(i, lists::Writer::Fixed(ty));
+                let i = self.fixed_list_slot(seed, ty);
                 return Data::Sequence(i);
             }
             let slot = self.transfer_cell(match ty {

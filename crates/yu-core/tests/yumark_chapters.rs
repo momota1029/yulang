@@ -597,7 +597,10 @@ fn repeated_formula_runs_keep_each_site_and_intervening_computation() {
                 let source = format!(
                     "{prefix}最初 $a$ と $b$。\n\n$$a+1$$\n\n{gap}\
                     後ろ \\echo(\"tick\")。\n\n次 ${value}$ と $c$。\n\n$$b+2$$\n\n\
-                    本文 $b$ と $a$。\n\n$$y+3$$\n\n最後 $z$ と $t$。"
+                    本文 $b$ と $a$。\n\n$$y+3$$\n\n最後 $z$ と $t$。\n\n\
+                    和 $x$、積 $y$、差 $z$、商 $w$。\n\n\
+                    間 $a$、$b$ \\echo(\"more\") の後に $c$、$d$、$e$。\n\n\
+                    壱 $g$、弐 ${value}$、参 $i$、肆 $j$。"
                 );
                 let (script, reused) = session.compile(source.as_str().into(), |_| {}).unwrap();
                 assert_eq!(reused, i != 0);
@@ -609,7 +612,7 @@ fn repeated_formula_runs_keep_each_site_and_intervening_computation() {
                 let args = &["--html".into()];
                 let actual = output(script, args);
                 assert_eq!(actual, output(&cold, args));
-                assert_eq!(actual.matches("called\n").count(), 1);
+                assert_eq!(actual.matches("called\n").count(), 2);
             }
         })
         .unwrap()

@@ -10,6 +10,7 @@ pub(super) enum Line {
     Double,
     Wave,
     Strike,
+    Frame,
     Qed(u16),
 }
 pub(super) fn weight(tag: &str) -> Result<u16, &'static str> {
@@ -69,6 +70,7 @@ impl Layout {
             "double" => Line::Double,
             "wave" => Line::Wave,
             "strike" => Line::Strike,
+            "frame" => Line::Frame,
             _ if tag.starts_with("qed ") => Line::Qed(weight(&tag[4..])?),
             _ => return Err("invalid inline rule"),
         };
@@ -80,6 +82,15 @@ impl Layout {
     }
 }
 impl BlockStyle {
+    pub(in super::super) fn frames(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.lines
+            .iter()
+            .filter_map(|&(a, b, line)| (line == Line::Frame).then_some((a, b)))
+    }
+
+    pub(in super::super) fn frame_unit(&self, size: f32) -> f32 {
+        if self.quad > 0. { self.quad } else { size }
+    }
     pub(in super::super) fn draw_lines(
         &self,
         canvas: &mut dyn Page,
@@ -120,6 +131,23 @@ impl BlockStyle {
             let ink = runs.colors[..pos].last().map_or([0; 3], |&(_, c)| c);
             if let Line::Qed(weight) = style {
                 proof_box(canvas, x(i), y, w, weight, ink)?;
+                continue;
+            }
+            if style == Line::Frame {
+                let Some(&(_, _, up, down)) =
+                    runs.frames.iter().find(|&&(l, r, _, _)| l == a && r == b)
+                else {
+                    continue;
+                };
+                let thick = (self.frame_unit(em) * 0.04).min(w / 2.);
+                let top = y - up as f32 / 1000.;
+                let bottom = y + down as f32 / 1000.;
+                for v in [top, bottom - thick] {
+                    canvas.rule(x(i), v, w, thick, ink)?;
+                }
+                for u in [x(i), x(j) - thick] {
+                    canvas.rule(u, top, thick, bottom - top, ink)?;
+                }
                 continue;
             }
             let thick = em * 0.04;

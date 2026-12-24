@@ -93,7 +93,8 @@ fn scripts(base: Element<'_>, sub: Option<Element<'_>>, sup: Option<Element<'_>>
     if matches!(
         base.tag_name().name(),
         "mrow" | "msup" | "msub" | "msubsup" | "mover" | "munder" | "munderover"
-    ) {
+    ) && !super::row::plain_fences(base)
+    {
         value = format!("{{{value}}}");
     }
     for (sign, part) in [('_', sub), ('^', sup)] {

@@ -90,6 +90,29 @@ fn ordinary_fences_allow_line_breaks_and_terminate_control_words() {
 }
 
 #[test]
+fn scripts_attach_to_ordinary_delimiters_without_reboxing_the_content() {
+    let inner = "<msub><mi>T</mi><mi>i</mi></msub><mi>f</mi>";
+    let render = |base: &str| {
+        formula(&format!(
+            "<msubsup><mrow>{base}</mrow><mn>2</mn><mn>2</mn></msubsup>"
+        ))
+        .unwrap()
+    };
+    assert_eq!(
+        render(&format!("<mo>‖</mo>{inner}<mo>‖</mo>")),
+        r"\lVert T_{i} f\rVert_{2}^{2}"
+    );
+    assert_eq!(
+        render(&format!("<mo>(</mo>{inner}<mo>)</mo>")),
+        r"(T_{i} f)_{2}^{2}"
+    );
+    assert_eq!(render(inner), r"{T_{i} f}_{2}^{2}");
+    assert!(
+        render("<mo>(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>)</mo>").starts_with(r"{\left(")
+    );
+}
+
+#[test]
 fn half_open_intervals_keep_both_fences() {
     for (left, right) in [("[", ")"), ("(", "]")] {
         let row =
@@ -173,6 +196,14 @@ fn left_aligned_stack_exports_as_an_array_and_only_a_bare_table_forms_cases() {
     let stack = format!("<mrow>{table}</mrow>");
     let array = r"\begin{array}{l}{a} \\ {b}\end{array}";
     assert_eq!(formula(&stack).unwrap(), array);
+    assert_eq!(
+        formula(&stack.replace("'left'", "'center' scriptlevel='1'")).unwrap(),
+        r"\substack{{a} \\ {b}}"
+    );
+    assert_eq!(
+        formula(&stack.replace("'left'", "'left' scriptlevel='1'")).unwrap(),
+        r"\begin{subarray}{l}{a} \\ {b}\end{subarray}"
+    );
     assert_eq!(
         formula(&stack.replace("'left'", "'center'")).unwrap(),
         r"\begin{gathered}{a} \\ {b}\end{gathered}"

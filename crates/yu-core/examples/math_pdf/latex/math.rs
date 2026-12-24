@@ -70,6 +70,12 @@ fn validate(n: Element<'_>) -> Result<(), String> {
     }
     for attr in n.attributes() {
         match (tag, attr.name(), attr.value()) {
+            ("mtable", "data-array", _) if n.attributes().len() == 1 => (),
+            ("mtd", "columnspan", value)
+                if n.attributes().len() == 1 && yu_syntax::yumark_array::span(value).is_some() =>
+            {
+                ()
+            }
             ("mrow", "scriptlevel", "1" | "2") if n.attribute("displaystyle") == Some("false") => {
                 ()
             }
@@ -85,7 +91,8 @@ fn validate(n: Element<'_>) -> Result<(), String> {
             | ("mrow", "displaystyle", "true" | "false")
             | ("mrow", "scriptlevel", "0")
             | ("mfrac", "linethickness", "0")
-            | ("mtable", "columnalign", "left" | "center") => (),
+            | ("mtable", "scriptlevel", "1")
+            | ("mtable", "columnalign", "left" | "center" | "right left") => (),
             _ => {
                 return Err(format!(
                     "unsupported MathML attribute {} on <{tag}>",

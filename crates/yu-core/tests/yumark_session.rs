@@ -87,6 +87,37 @@ fn ams_diagrams_and_run_in_titles_survive_an_edit_and_a_page_break() {
 }
 
 #[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn repeated_math_after_edits_has_the_same_pages_sites_and_pdf_as_a_fresh_session() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let open = || Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let mut live = open();
+            let render = |s: &mut Session, id, input: &str| {
+                let files = [(PathBuf::from("main.yu"), Some(Arc::<str>::from(input)))];
+                let count = s.build(id, files, false, None).unwrap().count;
+                let view = s.canvas(id, 0..count, None, &mut Default::default()).unwrap();
+                (view, s.pdf(id).unwrap())
+            };
+            for (i, (before, first)) in [
+                ("前", "x"), ("前文", "x"), ("本文", "sqrt(9)"),
+                ("後", "x^2+y^2"), ("後", "x"), ("戻る", "x"),
+            ].into_iter().enumerate() {
+                let text = format!("{before} $ {first} $ と $sqrt(9)$、$x^2+y^2=1$ と $sqrt(9)$。\n\n$$ (x+1)/(x-1) $$\n");
+                let input = MANUSCRIPT.replace("A length of $sqrt(9)$ units.", &text);
+                let (a, pdf) = render(&mut live, i as u64, &input);
+                let (b, fresh) = render(&mut open(), 0, &input);
+                assert_eq!(a["view"], b["view"], "revision {i}");
+                assert_eq!(a["selection"], b["selection"], "revision {i}");
+                assert!(pdf == fresh, "revision {i}");
+            }
+        })
+        .unwrap().join().unwrap();
+}
+
+#[test]
 fn export_from_a_buffer_without_installing_fonts() {
     std::thread::Builder::new()
         .stack_size(32 << 20)

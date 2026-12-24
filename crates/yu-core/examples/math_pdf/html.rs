@@ -39,6 +39,8 @@ math:has(mo.brace,mo[stretchy=true]:first-child){font-family:'STIX Two Math','As
 mo[form=prefix]{font-family:var(--body,serif);font-style:normal;white-space:pre}
 mtext{font-family:var(--body,serif);white-space:pre}
 mtable[columnalign=left]>mtr>mtd{text-align:left}
+mtable[columnalign="right left"]>mtr>mtd:first-child{text-align:right;padding-right:0}
+mtable[columnalign="right left"]>mtr>mtd:last-child{text-align:left;padding-left:0}
 .multline{margin:.8em 0;overflow-x:auto;overflow-y:hidden;padding-block:.45em;break-inside:avoid}
 .multline>:is(math,[data-formula]){display:block;width:max-content;margin:.4em auto}
 .multline>:is(math,[data-formula]):first-child{margin-left:0}
@@ -646,7 +648,7 @@ fn cells(row: &str) -> Result<(&str, Option<&str>), String> {
 fn validate(fragment: &str) -> Result<(), String> {
     let mut stack = Vec::new();
     // Only nested math tables remain after splitting display alignment rows.
-    let mut tables = Vec::<(Option<usize>, usize)>::new();
+    let mut tables = Vec::<(Option<usize>, usize, Option<usize>)>::new();
     for part in fragment.split('<').skip(1) {
         // The fixed math spaces are empty elements. Consume their complete
         // spelling so no extra attributes or text enter the fragment.
@@ -668,18 +670,31 @@ fn validate(fragment: &str) -> Result<(), String> {
             continue;
         }
         let (tag, _) = part.split_once('>').ok_or("unclosed MathML element")?;
+        let array = tag
+            .strip_prefix("mtable data-array='")
+            .and_then(|s| s.strip_suffix('\''))
+            .and_then(super::scene::array::Array::read);
+        let span = tag
+            .strip_prefix("mtd columnspan='")
+            .and_then(|s| s.strip_suffix('\''))
+            .and_then(yu_syntax::yumark_array::span);
         if let Some(end) = tag.strip_prefix('/') {
             if stack.pop() != Some(end) {
                 return Err("unmatched MathML close".into());
             }
             if end == "mtr" {
-                let (width, cols) = tables.last_mut().ok_or("unexpected matrix row")?;
+                let (width, cols, left) = tables.last_mut().ok_or("unexpected matrix row")?;
                 if *width.get_or_insert(*cols) != *cols {
                     return Err("unequal matrix row lengths".into());
                 }
+                if let Some(n) = left {
+                    *n = n.checked_sub(1).ok_or("extra array row")?;
+                }
                 *cols = 0;
             } else if end == "mtable" {
-                tables.pop();
+                if let Some((_, _, Some(1..))) = tables.pop() {
+                    return Err("missing array row".into());
+                }
             }
         } else if matches!(
             tag,
@@ -712,25 +727,34 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mtext"
                 | "mtable"
                 | "mtable columnalign='left'"
+                | "mtable columnalign='right left'"
                 | "mtable columnalign='center'"
+                | "mtable columnalign='center' scriptlevel='1'"
+                | "mtable columnalign='left' scriptlevel='1'"
                 | "mtr"
                 | "mtd"
-        ) || tag
-            .strip_prefix("mpadded data-yu='")
-            .and_then(|s| s.strip_suffix('\''))
-            .and_then(super::scene::Highlight::parse)
-            .is_some()
+        ) || array.is_some()
+            || span.is_some() && tables.last().is_some_and(|t| t.2.is_some())
+            || tag
+                .strip_prefix("mpadded data-yu='")
+                .and_then(|s| s.strip_suffix('\''))
+                .and_then(super::scene::Highlight::parse)
+                .is_some()
         {
             let name = tag.split_once(' ').map_or(tag, |(name, _)| name);
             match name {
-                "mtable" => tables.push((None, 0)),
+                "mtable" => tables.push((
+                    array.as_ref().map(|a| a.columns),
+                    0,
+                    array.map(|a| a.edges.len() - 1),
+                )),
                 "mtr" if stack.last() != Some(&"mtable") => {
                     return Err("unexpected matrix row".into());
                 }
                 "mtd" if stack.last() != Some(&"mtr") => {
                     return Err("unexpected matrix cell".into());
                 }
-                "mtd" => tables.last_mut().ok_or("unexpected matrix cell")?.1 += 1,
+                "mtd" => tables.last_mut().ok_or("unexpected matrix cell")?.1 += span.unwrap_or(1),
                 _ => {}
             }
             stack.push(name);

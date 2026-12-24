@@ -55,6 +55,32 @@ impl Formula<'_, '_> {
             _ => unreachable!(),
         };
         self.space();
+        if name == "left" && self.consume(".") {
+            self.space();
+            if !self.take_command("begin")? {
+                return Err("expected environment after invisible delimiter".into());
+            }
+            self.space();
+            if self.consume("{aligned}") {
+                self.grid_rows("aligned", "rcases", depth)?;
+            } else if self.consume("{array}") {
+                self.space();
+                if !self.consume("{l}") {
+                    return Err("unsupported right-braced array alignment".into());
+                }
+                self.grid_rows("array", "rcases", depth)?;
+            } else {
+                return Err("unsupported right-braced environment".into());
+            }
+            self.space();
+            if self.take_command("right")? {
+                self.space();
+                if self.take_command("}")? || self.take_command("rbrace")? {
+                    return Ok(());
+                }
+            }
+            return Err("expected closing right brace".into());
+        }
         for open in [
             "(", "[", "|", r"\{", r"\|", r"\lvert", r"\lVert", r"\vert", r"\Vert", r"\langle",
             r"\lfloor", r"\lceil",
@@ -104,8 +130,33 @@ impl Formula<'_, '_> {
         {
             self.emit(" ");
         }
+        let first_use = self.out.uses.len();
         self.emit(left);
+        let start = self.out.text.len() - left.len();
+        let body = self.out.text.len();
         self.row(End::Fence { close, prefix }, depth + 1)?;
+        // Ordinary TeX marks stay on the baseline even around a tall
+        // fraction or an iterated power. Keep short calls as f(x), and
+        // reserve explicit fixed pairs for content that would grow.
+        let value = &self.out.text[body..];
+        let fixed = prefix.is_none()
+            && ([
+                "frac(",
+                "sqrt(",
+                "root(",
+                "overline(",
+                "union.big",
+                "inter.big",
+                "sum_",
+                "product_",
+                "substack(",
+                "matrix(",
+                "array(",
+            ]
+            .iter()
+            .any(|s| value.contains(s))
+                || (value.contains("^(") && value.matches('^').count() > 1));
+        let gap = self.out.text[..start].ends_with(char::is_alphanumeric);
         // Intervals may use a closing bracket different from the opener.
         if matches!(close, ")" | "]") {
             self.emit(if self.s[..self.at].ends_with(']') {
@@ -115,6 +166,29 @@ impl Formula<'_, '_> {
             });
         } else {
             self.emit(right);
+        }
+        if fixed {
+            let (skip, prefix, suffix) = if left == "abs(" {
+                (4, "fixed(| ", " |)")
+            } else if left.starts_with("lr(") {
+                (3, "fixed(", "")
+            } else {
+                (0, "fixed(", ")")
+            };
+            let prefix = if gap {
+                format!(" {prefix}")
+            } else {
+                prefix.into()
+            };
+            self.out.text.replace_range(start..start + skip, &prefix);
+            for usage in &mut self.out.uses[first_use..] {
+                usage.yu_start += prefix.len() - skip;
+                usage.yu_end += prefix.len() - skip;
+            }
+            if left == "abs(" {
+                self.out.text.pop();
+            }
+            self.out.text.push_str(suffix);
         }
         Ok(())
     }

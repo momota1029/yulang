@@ -1,4 +1,5 @@
 use super::{End, Formula, Target, Translation, UNSUPPORTED};
+use yu_syntax::yumark_array;
 
 // The caller selects either the single anchor of an equation containing
 // aligned, or an unnumbered align*. Leave nested alignments in the source.
@@ -44,6 +45,117 @@ pub(in super::super) fn aligned(
 }
 
 impl Formula<'_, '_> {
+    fn array_rule(&mut self) -> Result<(), String> {
+        self.space();
+        if self.consume(r"\hline") {
+            if (self.lookup)("hline")?.is_some() || self.rest().starts_with(char::is_alphabetic) {
+                return Err("unsupported array rule".into());
+            }
+            self.emit("; hline");
+            self.space();
+        }
+        Ok(())
+    }
+
+    pub(super) fn tabular_math(&mut self, depth: usize) -> Result<(), String> {
+        if !self.consume("{") {
+            return Err("missing array specification".into());
+        }
+        let mut spec = String::new();
+        loop {
+            self.space();
+            if self.consume("}") {
+                break;
+            }
+            if self.consume("@{}") {
+                spec.push('@');
+            } else if let Some(b @ (b'l' | b'c' | b'r' | b'|')) = self.rest().bytes().next() {
+                self.at += 1;
+                spec.push(b as char);
+            } else {
+                return Err("unsupported array specification".into());
+            }
+        }
+        let count = yumark_array::columns(&spec).ok_or("unsupported array specification")?;
+        self.emit(&format!("array(\"{spec}\""));
+        self.array_rule()?;
+        loop {
+            self.emit("; ");
+            let mut nonempty = false;
+            let mut j = 0;
+            while j < count {
+                if j > 0 {
+                    if !self.consume("&") {
+                        return Err("missing array cell".into());
+                    }
+                    self.emit(" & ");
+                }
+                self.space();
+                if self.consume(r"\multicolumn") {
+                    if (self.lookup)("multicolumn")?.is_some() {
+                        return Err("shadowed array command".into());
+                    }
+                    self.space();
+                    let (number, _) = self
+                        .rest()
+                        .strip_prefix('{')
+                        .and_then(|s| s.split_once('}'))
+                        .ok_or("missing column span")?;
+                    let span = yumark_array::span(number.trim())
+                        .filter(|s| j + s <= count)
+                        .ok_or("invalid column span")?;
+                    self.at += number.len() + 2;
+                    self.space();
+                    if !self.consume("{c}") {
+                        return Err("unsupported spanning cell alignment".into());
+                    }
+                    self.space();
+                    if !self.consume("{") {
+                        return Err("missing spanning cell".into());
+                    }
+                    self.emit(&format!("colspan({span}; "));
+                    self.row(End::Argument, depth + 1)?;
+                    self.emit(")");
+                    self.space();
+                    nonempty = true;
+                    j += span;
+                    continue;
+                } else if !self.rest().starts_with('&')
+                    && !self.rest().starts_with(r"\\")
+                    && !self.rest().starts_with(r"\end{")
+                {
+                    self.row(End::ArrayCell, depth + 1)?;
+                    nonempty = true;
+                }
+                j += 1;
+            }
+            if !nonempty {
+                return Err("empty array row".into());
+            }
+            if self.consume(r"\end{array}") {
+                break;
+            }
+            if !self.consume(r"\\") {
+                return Err("unexpected array cell".into());
+            }
+            self.space();
+            if self.consume("[") {
+                let (gap, _) = self.rest().split_once(']').ok_or("missing row gap")?;
+                let extra = yumark_array::Gap::parse(gap, true).ok_or("unsupported array gap")?;
+                self.at += gap.len() + 1;
+                if extra.value != 0 {
+                    self.emit(&format!("; rowgap({})", extra.length(false)));
+                }
+            }
+            self.array_rule()?;
+            if self.consume(r"\end{array}") {
+                break;
+            }
+        }
+        self.emit(")");
+        Ok(())
+    }
+
     // Convert table cells in place so macro-use spans still refer to the
     // original formula. Reject ragged matrices and unsupported row options.
     pub(super) fn grid(&mut self, env: &str, depth: usize) -> Result<(), String> {
@@ -55,8 +167,19 @@ impl Formula<'_, '_> {
             "vmatrix" => "vmat",
             "Vmatrix" => "Vmat",
             "cases" => "cases",
+            "aligned" => "aligned",
+            "rcases" => "rcases",
             _ => return Err(format!("unsupported environment: {env}")),
         };
+        self.grid_rows(env, target, depth)
+    }
+
+    pub(super) fn grid_rows(
+        &mut self,
+        env: &str,
+        target: &str,
+        depth: usize,
+    ) -> Result<(), String> {
         if (self.lookup)("end")?.is_some() {
             return Err("shadowed environment end".into());
         }
@@ -64,17 +187,24 @@ impl Formula<'_, '_> {
         self.emit(target);
         self.emit("(");
         let mut width = None;
+        let aligned = matches!(target, "aligned" | "rcases");
         loop {
             let mut columns = 1;
             loop {
-                self.row(End::Cell, depth + 1)?;
+                self.row(if aligned { End::ArrayCell } else { End::Cell }, depth + 1)?;
                 if !self.consume("&") {
                     break;
                 }
                 columns += 1;
-                self.emit(if env == "cases" { " & " } else { "," });
+                self.emit(if env == "cases" || aligned {
+                    " & "
+                } else {
+                    ","
+                });
             }
-            if (env == "cases" && columns > 2)
+            if (matches!(env, "cases" | "rcases") && columns > 2)
+                || (env == "aligned" && columns != 2)
+                || (env == "array" && columns != 1)
                 || (env != "cases" && width.is_some_and(|n| n != columns))
             {
                 return Err(format!("unsupported columns: {env}"));

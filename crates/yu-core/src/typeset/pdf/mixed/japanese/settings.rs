@@ -35,6 +35,7 @@ pub struct PageStyle {
     pub(super) sub_after: f32,
     pub(super) above: f32,
     pub(super) below: f32,
+    pub(super) display_flex: Option<(f32, f32)>,
     pub(super) above_short: f32,
     pub(super) below_short: f32,
     pub(super) cover: bool,
@@ -167,6 +168,13 @@ impl PageStyle {
             sub_after: gap("sub_after")?,
             above: gap("above")?,
             below: gap("below")?,
+            display_flex: if values.contains_key("display_plus")
+                || values.contains_key("display_minus")
+            {
+                Some((gap("display_plus")?, gap("display_minus")?))
+            } else {
+                None
+            },
             above_short: gap("above_short")?,
             below_short: gap("below_short")?,
             cover: flag("cover")?,

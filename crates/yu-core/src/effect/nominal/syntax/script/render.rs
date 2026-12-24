@@ -519,6 +519,7 @@ impl Driver<'_> {
             }
             c.start(self, format, n, count)
         });
+        let mut bodies = document::InlineBodies::for_run(self, format.owner(), method, count);
         let mut visit = |event: Visit<'_>| {
             let step = match event {
                 Visit::Step(step) => step,
@@ -529,15 +530,32 @@ impl Driver<'_> {
             let origin = self.cells.len();
             let (origin, state, input, args, site) = match step {
                 InlineStep::Leaf(leaf) => {
-                    let (key, site) = match leaf {
-                        Leaf::Text { value, span } => {
-                            let expr = self.document_text(n, span.start, value);
-                            (Data::Scalar(Base::Str, expr), n)
-                        }
-                        Leaf::Embedded(node) => {
-                            (self.expr(env, &one(node, K::OperatorChain)?)?, node)
-                        }
+                    let read = |d: &mut Self, env: &mut Env| -> Check<_> {
+                        Ok(match leaf {
+                            Leaf::Text { value, span } => {
+                                let expr = d.document_text(n, span.start, value);
+                                (Data::Scalar(Base::Str, expr), n)
+                            }
+                            Leaf::Embedded(node) => {
+                                (d.expr(env, &one(node, K::OperatorChain)?)?, node)
+                            }
+                        })
                     };
+                    if let Some(bodies) = &mut bodies
+                        && let Some(value) = bodies.draw(self, n, leaf, |d| {
+                            let (key, site) = read(d, env)?;
+                            d.draw_leaf(env, n, format, method, key, site, |d| {
+                                d.document_site(n, leaf)
+                            })
+                        })?
+                    {
+                        return Ok(Drawn {
+                            value,
+                            origin,
+                            state: State::Dynamic,
+                        });
+                    }
+                    let (key, site) = read(self, env)?;
                     let input = match &key {
                         Data::Scalar(Base::Str, Expr::Literal(Value::Text(text)))
                             if cursor.is_some() && self.cells.len() == origin =>
@@ -620,6 +638,9 @@ impl Driver<'_> {
                 yumark::fold_inline(&plan.leaves, |step| visit(Visit::Step(step)))
             }
         };
+        if let Some(bodies) = bodies {
+            bodies.finish(self);
+        }
         self.render_code = cache;
         let drawn = result?.ok_or_else(|| unsupported(n))?.value;
         if paragraph {

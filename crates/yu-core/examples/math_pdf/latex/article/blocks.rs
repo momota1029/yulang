@@ -149,6 +149,32 @@ impl ArticlePage {
             |p: &Span, kind: &str| p.kind == "paragraph" && p.family == "layout" && p.name == kind;
         match name {
             "center" => {
+                if self.is_native() {
+                    out.push_str("\n\\begin{center}\n");
+                    loop {
+                        let text = take_text(spans, index)?;
+                        out.push_str(&text);
+                        match *spans {
+                            [next, tail @ ..] if is_role(next, "center") => {
+                                out.push_str("\\par\n");
+                                *spans = tail;
+                            }
+                            [gap, next, tail @ ..]
+                                if gap.kind == "statement-end"
+                                    && gap.family == "layout"
+                                    && gap.name.starts_with("gap ")
+                                    && is_role(next, "center") =>
+                            {
+                                let gap = self.unscaled(super::gap(gap.name)?);
+                                writeln!(out, r"\\[{gap:.4}bp]").unwrap();
+                                *spans = tail;
+                            }
+                            _ => break,
+                        }
+                    }
+                    out.push_str("\n\\end{center}\n");
+                    return Ok(true);
+                }
                 // A single center may contain several paragraphs separated
                 // by explicit vertical glue. Pay the outer skip only once.
                 let skip = self.cv * 0.5;

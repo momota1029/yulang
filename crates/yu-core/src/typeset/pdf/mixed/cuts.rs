@@ -84,6 +84,9 @@ pub(super) fn place(
         attached[r].push((i, shift));
     }
     let mut glue = ams::Skips::default();
+    if paragraphs[..body].iter().any(|p| p.multicol.is_some()) {
+        super::multicol::compose(&mut rows[..n], paragraphs, shaped, metrics, book)?;
+    }
     let regions = if let Some(style) = &book.composition {
         style.paginate(&mut rows[..n], paragraphs, shaped, height)?
     } else if let Some(c) = columns {

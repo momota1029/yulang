@@ -108,9 +108,16 @@ pub(crate) enum ArgSource {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShapeOp {
+    Recall,
+    Remember,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HostOp {
     Write,
     Resource,
+    Shape(ShapeOp),
     Arguments(ArgSource),
     Rows(RowOp),
     Hdf5(Hdf5Op, Option<usize>),
@@ -184,6 +191,7 @@ pub(crate) enum RequestKind<'a> {
     Hdf5(Hdf5Request<'a>),
     ReadStream(ReadStreamRequest<'a>),
     Resource(&'a str),
+    Shape(ShapeOp, &'a str),
     Arguments(ArgSource),
     Clock,
     Listen(&'a num_bigint::BigInt),
@@ -221,6 +229,7 @@ pub(crate) enum Response {
     )]
     ReadStream(ReadStreamReply),
     Resource(Arc<str>),
+    Shape(Arc<str>),
     Arguments(Arguments),
     Clock(num_bigint::BigInt),
     Listen(num_bigint::BigInt),
@@ -481,7 +490,7 @@ impl Op {
                                 _ => false,
                             }
                         }
-                        Some(HostOp::Resource) => {
+                        Some(HostOp::Resource | HostOp::Shape(_)) => {
                             let text = |i| {
                                 kind(i) == Kind::Scalar
                                     && mask(i) == Some(Union::atom(crate::interval::Base::Str))
@@ -1127,15 +1136,20 @@ impl<'a> Runtime<'a> {
                         })?;
                         put(q.reply, answer, cells, choices)?;
                     }
-                    HostOp::Resource => {
-                        let super::Value::Text(path) = &request.payload.as_ref()?.atom()?.value
+                    op @ (HostOp::Resource | HostOp::Shape(_)) => {
+                        let super::Value::Text(input) = &request.payload.as_ref()?.atom()?.value
                         else {
                             return None;
                         };
-                        let Response::Resource(text) =
-                            (self.provider)(request.send, RequestKind::Resource(path))?
-                        else {
-                            return None;
+                        let task = if let HostOp::Shape(action) = op {
+                            RequestKind::Shape(action, input)
+                        } else {
+                            RequestKind::Resource(input)
+                        };
+                        let text = match (op, (self.provider)(request.send, task)?) {
+                            (HostOp::Resource, Response::Resource(text))
+                            | (HostOp::Shape(_), Response::Shape(text)) => text,
+                            _ => return None,
                         };
                         put(
                             q.reply,

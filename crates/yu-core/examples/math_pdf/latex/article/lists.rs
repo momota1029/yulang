@@ -1,9 +1,116 @@
 //! Preserve the starting value and indentation of imported enumitem
 //! groups. A new list-start span need not be a new TeX list: the editor
 //! represents the blank line before an item with another list-start.
+use super::super::super::scene::list::Label;
 use super::super::Span;
 use super::{ArticlePage, imported};
 use std::fmt::Write;
+
+// An explicitly delimited list can contain paragraphs, displays and
+// nested lists. Its end is independent of the Markdown paragraph parser.
+pub(in super::super) struct Group<'a> {
+    env: &'static str,
+    style: &'a str,
+    next: u32,
+    count: u32,
+}
+
+impl<'a> Group<'a> {
+    pub(in super::super) fn begin(out: &mut String, data: &'a str) -> Result<Self, String> {
+        let (
+            style,
+            start,
+            imported::Sequence {
+                margin,
+                spacing,
+                compact,
+                around,
+            },
+        ) = imported::Sequence::read(data)?;
+        let label = Label::read(style)?;
+        let env = if label == Label::Bullet {
+            "itemize"
+        } else {
+            "enumerate"
+        };
+        let mut opts = Vec::new();
+        if !matches!(style, "ams" | "decimal" | "bullet") {
+            let value = match label {
+                Label::Parentheses => r"(\arabic*)",
+                Label::Right => r"\arabic*)",
+                Label::Decimal => r"\arabic*.",
+                Label::Roman(false) => r"(\roman*)",
+                Label::Roman(true) => r"(\Roman*)",
+                Label::Alpha {
+                    upper: false,
+                    dot: false,
+                } => r"(\alph*)",
+                Label::Alpha {
+                    upper: true,
+                    dot: false,
+                } => r"(\Alph*)",
+                Label::Alpha {
+                    upper: false,
+                    dot: true,
+                } => r"\alph*.",
+                Label::Alpha {
+                    upper: true,
+                    dot: true,
+                } => r"\Alph*.",
+                Label::Bullet => return Err("invalid numbering style".into()),
+            };
+            opts.push(format!(r"label=\textup{{{value}}}"));
+        }
+        if start != 1 && label != Label::Bullet {
+            opts.push(format!("start={start}"));
+        }
+        if margin > 0. {
+            opts.push(format!("leftmargin={margin}em"));
+        }
+        if compact {
+            opts.push("nosep".into());
+        }
+        if around >= 0. {
+            opts.push(format!("topsep={around}em"));
+        }
+        if spacing >= 0. {
+            opts.push(format!("itemsep={spacing}em"));
+        }
+        write!(out, "\n\\begin{{{env}}}").unwrap();
+        if !opts.is_empty() {
+            write!(out, "[{}]", opts.join(",")).unwrap();
+        }
+        out.push('\n');
+        Ok(Self {
+            env,
+            style,
+            next: start,
+            count: 0,
+        })
+    }
+
+    pub(in super::super) fn item(&mut self, span: &Span) -> Result<(), String> {
+        let n = if self.env == "itemize" {
+            "-".to_owned()
+        } else {
+            self.next.to_string()
+        };
+        if span.name != self.style || span.text != format!("0 {n}") {
+            return Err("item outside its numbered sequence".into());
+        }
+        self.next += 1;
+        self.count += 1;
+        Ok(())
+    }
+
+    pub(in super::super) fn finish(self, out: &mut String) -> Result<(), String> {
+        if self.count == 0 {
+            return Err("empty list".into());
+        }
+        writeln!(out, "\\end{{{}}}", self.env).unwrap();
+        Ok(())
+    }
+}
 
 pub(in super::super) fn options(
     part: &Span,
@@ -18,7 +125,7 @@ pub(in super::super) fn options(
         return Ok(None);
     };
     let spec = imported::ListSpec::read(data)?;
-    if depth != 0 || spec.left >= page.width {
+    if depth != 0 || page.unscaled(spec.left) >= page.width {
         return Err("invalid imported list width or depth".into());
     }
     if (spec.style == "bullet") != part.text.ends_with(" -") {
@@ -38,7 +145,8 @@ pub(in super::super) fn options(
     };
     let mut opts = format!(
         "label={{{label}}},leftmargin={:.3}bp,itemsep={:.3}bp",
-        spec.left, spec.sep
+        page.unscaled(spec.left),
+        page.unscaled(spec.sep)
     );
     if spec.style != "bullet" {
         write!(opts, ",start={}", spec.start).unwrap();
@@ -56,7 +164,7 @@ impl ArticlePage {
         let topsep = 0.5 * self.cv;
         let zw = f64::from(self.em) * self.cjk;
         out.push_str("\\usepackage{enumitem}\n");
-        if self.xe.is_none() {
+        if self.jsclasses() {
             writeln!(out,r"\setlist[1]{{leftmargin={:.5}bp,labelsep={:.5}bp,topsep={topsep:.5}bp,partopsep=0pt,itemsep=0pt,parsep=0pt}}",3.*zw,0.5*zw).unwrap();
         }
     }

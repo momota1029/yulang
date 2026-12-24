@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 mod formulas;
 #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
 pub(super) mod panels;
-pub(super) use formulas::FormulaRuns;
+pub(super) use formulas::{FormulaRuns, InlineBodies};
 mod project;
 mod prose;
 use project::Project;
@@ -272,7 +272,14 @@ impl ManuscriptSession {
                 key = None;
             }
             if key.is_some() && script.words.is_none() {
-                script.memo = Some(Default::default());
+                // The bundled formula worker depends only on the measured
+                // font table and its request, not on the compiled article.
+                // Keep only these completed drawings across a new image.
+                let mut memo = SessionMemo::default();
+                if let Some(old) = self.cached.as_mut().and_then(|c| c.script.memo.as_mut()) {
+                    memo.shapes = std::mem::take(&mut old.get_mut().shapes);
+                }
+                script.memo = Some(Box::new(std::cell::RefCell::new(memo)));
             }
             self.cached = Some(Compiled {
                 script,

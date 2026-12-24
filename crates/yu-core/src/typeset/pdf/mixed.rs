@@ -26,8 +26,10 @@ pub struct Object {
 
 pub mod book;
 mod cache;
+pub mod callout;
 pub mod japanese;
 pub mod measurement;
+pub mod multicol;
 pub use super::words::Hyphenation;
 use book::{Book, Heading, Titles};
 pub use cache::LineCache;
@@ -36,6 +38,8 @@ pub use equations::MathBreak;
 mod glue;
 mod grid;
 mod list;
+pub mod text_box;
+pub use glue::Leader;
 pub use glue::{Flex, Glue};
 pub(super) mod output;
 pub use output::{BookTarget, DiagramPath, Page, SlideLayer, SlideLine};
@@ -162,6 +166,8 @@ pub enum ArticleSkip {
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Paragraph {
+    callouts: Vec<callout::Layer>,
+    multicol: Option<multicol::Column>,
     pub english: Option<std::sync::Arc<English>>,
     /// Measure Latin lines by their glyphs, with the top skip supplied
     /// by the article at page breaks.
@@ -176,6 +182,8 @@ pub struct Paragraph {
     /// An explicit point size is independent of class-defined design steps.
     pub font_points: Option<FontPoints>,
     glues: Vec<Glue>,
+    leaders: Vec<(usize, Leader)>,
+    text_boxes: Vec<text_box::Bounds>,
     slots: Vec<Reservation>,
     // Rows share one line box. Vertical displacements are above its final baseline.
     multline: Vec<(Object, u32)>,
@@ -814,6 +822,11 @@ pub fn layout_book_deferred<T: BookTarget>(
         }
         book.left(index)
             + paragraphs[row.paragraph].composition.pane_left()
+            + row
+                .table
+                .as_ref()
+                .and_then(|t| t.parallel.as_ref())
+                .map_or(0., |p| p.dx)
             + if row.right {
                 book.columns
                     .map_or(0., |c| (book.width() as f32 + c.gutter) / 2.)
@@ -1144,6 +1157,22 @@ pub fn layout_book_deferred<T: BookTarget>(
             if slides.is_some() {
                 slides::paint(canvas, lines, paragraphs, step, &layers)?;
             }
+            let mut borders=std::collections::BTreeMap::new();
+            if lines
+                .iter()
+                .any(|r| !paragraphs[r.paragraph].callouts.is_empty())
+            {
+                callout::paint(canvas, lines, paragraphs, step, slides.is_some().then_some(&mut borders), |row| {
+                    let geo = geometry(row.paragraph);
+                    let units = row.area.map_or(geo.width.get(), |(_, w)| w);
+                    let width = paragraphs[row.paragraph]
+                        .composition
+                        .pane_width()
+                        .unwrap_or(units as f32 * geo.scale);
+                    let top = if row.area.is_some() { 0. } else { s.margin_y };
+                    (left(index, row), top, width)
+                })?;
+            }
             // Paint every rule and arrow before the labels. Japanese
             // layouts also paint list labels and running heads in decorate.
             if book.composition.is_none() && panels.is_some() {
@@ -1348,7 +1377,9 @@ pub fn layout_book_deferred<T: BookTarget>(
                                 None
                             },
                             rules: if first {
-                                p.slide_rules().to_vec()
+                                let mut rules=borders.remove(&row.paragraph).unwrap_or_default();
+                                rules.extend_from_slice(p.slide_rules());
+                                rules
                             } else {
                                 Vec::new()
                             },
@@ -1509,7 +1540,12 @@ pub fn layout_book_deferred<T: BookTarget>(
                     let k = runs.owners[a];
                     let run = p.runs[k];
                     let size = run.size.unwrap_or(s.size) * diagram_scale;
-                    if let Content::Glue(_) = run.content {
+                    if let Content::Glue(index) = run.content {
+                        if let Ok(at) = p.leaders.binary_search_by_key(&index, |e| e.0) {
+                            p.leaders[at]
+                                .1
+                                .paint(canvas, x(a), x(a + 1), y, size, color)?;
+                        }
                         a += 1;
                     } else if let Content::Object(obj) = run.content {
                         if lines.is_empty() {
@@ -1582,6 +1618,26 @@ pub fn layout_book_deferred<T: BookTarget>(
                                 )));
                             }
                             let left = x(a) + (reserved - used) as f32 * scale;
+                            if p.composition.dotted() && shift > 0. {
+                                // jsclasses' \leaders repeats a period between
+                                // two 4.5mu kerns, up to the 1.55em page box.
+                                let (dot, width) = face.label(".")?;
+                                let stride = width as f32 * scale + size * 0.5;
+                                let start = x(a) - shift * geo.scale;
+                                let finish = edge.x - size * 1.55;
+                                let first = ((start - origin) / stride).ceil().max(0.) as usize;
+                                let end = ((finish - origin) / stride).floor().max(0.) as usize;
+                                for k in first..end.min(first.saturating_add(4096)) {
+                                    canvas.text(
+                                        Point::from_xy(origin + k as f32 * stride + size * 0.25, y),
+                                        &dot,
+                                        run.face,
+                                        ".",
+                                        size,
+                                        color,
+                                    );
+                                }
+                            }
                             canvas.text(
                                 Point::from_xy(left, y),
                                 &items,

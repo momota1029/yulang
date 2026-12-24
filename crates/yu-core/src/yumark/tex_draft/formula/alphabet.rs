@@ -52,7 +52,7 @@ impl Formula<'_, '_> {
             return Err(invalid());
         }
         match name {
-            "begin" if arg == "array" => self.array(depth)?,
+            "begin" if matches!(arg, "array" | "subarray") => self.array(arg, depth)?,
             "begin" => self.grid(arg, depth)?,
             "operatorname" => self.emit(&format!("op(\"{arg}\")")),
             "mathrm" => self.emit(&format!("\"{arg}\"")),

@@ -2,7 +2,7 @@
 use super::super::escape;
 use std::{collections::BTreeMap, fmt::Write};
 
-fn label(s: &str) -> Option<String> {
+pub(super) fn label(s: &str) -> Option<String> {
     if s.len() > 2048 || s.chars().any(char::is_control) {
         return None;
     }
@@ -10,7 +10,37 @@ fn label(s: &str) -> Option<String> {
     Some(escape(&text).ok()?.replace('\u{2003}', r"\quad{}"))
 }
 
+// Footers can point to sections that are not adjacent in the manuscript.
+// If the number of pieces and targets disagrees, preserve the text as-is.
+fn navigation(text: &str, links: &str) -> Option<String> {
+    let labels = text.split("\u{2003}\u{2003}").collect::<Vec<_>>();
+    let names = links.split(',').collect::<Vec<_>>();
+    if labels.len() != names.len() || names.len() > 128 {
+        return label(text);
+    }
+    let mut parts = Vec::new();
+    for (v, name) in labels.into_iter().zip(names) {
+        let v = label(v)?;
+        if name.is_empty() || name == "-" {
+            parts.push(v);
+        } else {
+            let key = super::super::text::key(name);
+            parts.push(format!(r"\hyperref[{key}]{{{v}}}"));
+        }
+    }
+    Some(parts.join(r"\qquad{}"))
+}
+
 pub(super) fn write(out: &mut String, fields: &BTreeMap<&str, &str>, leading: f64) -> Option<()> {
+    headers(out, fields, leading, false)
+}
+
+pub(super) fn headers(
+    out: &mut String,
+    fields: &BTreeMap<&str, &str>,
+    leading: f64,
+    native: bool,
+) -> Option<()> {
     if !["left_head", "right_head", "left_foot"]
         .iter()
         .any(|k| fields.contains_key(k))
@@ -43,7 +73,18 @@ pub(super) fn write(out: &mut String, fields: &BTreeMap<&str, &str>, leading: f6
         ("left_foot", "fancyfoot[L]"),
     ] {
         if let Some(value) = fields.get(key) {
-            writeln!(out, r"\{name}{{\small {}}}", label(value)?).unwrap();
+            let lecture = native && fields.get("custom") == Some(&"true");
+            let item = if let ("left_foot", Some(links)) = (key, fields.get("links")) {
+                navigation(value, links)?
+            } else {
+                label(value)?
+            };
+            let style = match key {
+                "left_head" if lecture => r"\sffamily\gtfamily ",
+                _ if lecture => r"\gtfamily ",
+                _ => "",
+            };
+            writeln!(out, r"\{name}{{\small {style}{item}}}").unwrap();
         }
     }
     match fields.get("folio").copied() {
@@ -52,6 +93,16 @@ pub(super) fn write(out: &mut String, fields: &BTreeMap<&str, &str>, leading: f6
         _ => out.push_str("\\fancyfoot[C]{\\thepage}\n"),
     }
     Some(())
+}
+
+#[test]
+fn linked_footer_escapes_the_text_and_keys() {
+    assert_eq!(
+        navigation("A&B\u{2003}\u{2003}二", "sec_a,sec_b").unwrap(),
+        r"\hyperref[sec_a]{A\&B}\qquad{}\hyperref[sec_b]{二}"
+    );
+    assert_eq!(navigation("A&B", "sec_a,sec_b").unwrap(), r"A\&B");
+    assert!(!navigation("X", r"]\input{x}").unwrap().contains(r"\input"));
 }
 
 #[test]

@@ -69,7 +69,7 @@ impl Groups {
 impl Driver<'_> {
     pub(super) fn restrict_binding(&mut self, v: Data, body: &Node, env: &Env) -> Data {
         if let Data::Pending(i) = v {
-            return if self.list_writers.contains_key(&i) {
+            return if self.list_writer(i).is_some() {
                 v
             } else {
                 self.delayed_copy(i)

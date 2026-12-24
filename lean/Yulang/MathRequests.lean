@@ -83,4 +83,28 @@ theorem shared (worker : Q → Step S C E A) (run : Program Q A C S E R → Step
     | localStep f p ih => rw [unfoldStep, direct, ih]
     | formula => rfl
 
+/-- A cached answer includes the next node id, ordered drawing commands and
+the result. A failed run cannot be a hit. The caller supplies the initial
+state (including the first node id) and the complete measurement request. -/
+def replay (worker : Q → Step S C E A)
+    (lookup : Q → S → Option (S × List C × A)) (q : Q) : Step S C E A := fun s =>
+  match lookup q s with
+  | none => worker q s
+  | some (t, commands, answer) => (t, commands, .ok answer)
+
+theorem replay_direct (worker : Q → Step S C E A)
+    (lookup : Q → S → Option (S × List C × A))
+    (valid : ∀ q s t cs a, lookup q s = some (t, cs, a) → worker q s = (t, cs, .ok a))
+    (p : Program Q A C S E R) :
+    direct (replay worker lookup) p = direct worker p := by
+  have identical : replay worker lookup = worker := by
+    funext q s
+    unfold replay
+    cases h : lookup q s with
+    | none => rfl
+    | some r =>
+      obtain ⟨t,cs,a⟩ := r
+      exact (valid q s t cs a h).symm
+  rw [identical]
+
 end Yulang.MathRequests

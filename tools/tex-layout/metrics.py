@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the Computer Modern and newtxmath dimensions used in TeX imports.
+"""Regenerate the Computer Modern, AMS and newtxmath metrics used in TeX imports.
 
 Only the TFM metrics for supported characters are read. No glyph outlines,
 font programs, expansion rules, input documents or TeX execution are needed.
@@ -94,6 +94,44 @@ def lookup():
     add("cmsy", "‖", 107)
     add("cmsy", "∖≀√", 110)
     add("cmsy", "∇", 114)
+    # U/msa and U/msb use the AMSa and AMSb slots in amsfonts.sty and
+    # amssymb.sty. Retain the separate 5--9 pt designs for scripts.
+    add("msam", "⊡⊞⊠□▪", 0)
+    add("msam", "◊", 6)
+    add("msam", "⊟⊩", 12)
+    add("msam", "↠↞⇇⇉", 16)
+    add("msam", "↾⇂↿⇃", 22)
+    add("msam", "⇆⇄", 28)
+    add("msam", "⇝", 32)
+    add("msam", "≳", 38)
+    add("msam", "∴∵", 41)
+    add("msam", "≲", 46)
+    add("msam", "≼", 52)
+    add("msam", "⩽≶", 54)
+    add("msam", "≒≽", 59)
+    add("msam", "⩾≷", 62)
+    add("msam", "⊳⊲⊵⊴", 66)
+    add("msam", "▾", 72)
+    add("msam", "▼▶◀", 72)
+    add("msam", "▴", 78)
+    add("msam", "▲", 78)
+    add("msam", "✓", 88)
+    add("msam", "∡", 93)
+    add("msam", "⋐⋑", 98)
+    add("msam", "⌜⌝", 112)
+    add("msam", "⌞⌟", 120)
+    add("msam", "∁", 123)
+    add("msam", "⊛", 126)
+    add("msbm", "≰≱≮≯⊀⊁", 2)
+    add("msbm", "⋠⋡", 14)
+    add("msbm", "≁≇", 28)
+    add("msbm", "⊊⊋⊈⊉∦∤", 40)
+    add("msbm", "⊬", 48)
+    add("msbm", "↛⇍⇏⇎", 57)
+    add("msbm", "∄", 64)
+    add("msbm", "ℶℷℸ", 105)
+    add("msbm", "⋉⋊", 110)
+    add("msbm", "ϰ", 123)
     add("msbm", "𝔸𝔹ℂ𝔻𝔼𝔽𝔾ℍ𝕀𝕁𝕂𝕃𝕄ℕ𝕆ℙℚℝ𝕊𝕋𝕌𝕍𝕎𝕏𝕐ℤ", 65)
     add("cmbx", "𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙", 65)
     add("cmbx", "𝐚𝐛𝐜𝐝𝐞𝐟𝐠𝐡𝐢𝐣𝐤𝐥𝐦𝐧𝐨𝐩𝐪𝐫𝐬𝐭𝐮𝐯𝐰𝐱𝐲𝐳", 97)

@@ -1,4 +1,5 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
+pub(super) mod array;
 mod article;
 pub(super) mod graphic;
 pub(super) mod language;
@@ -260,6 +261,8 @@ impl Scene {
         let mut spacing = Spacing::default();
         let mut ink = [0; 3];
         let mut layout = yu_core::typeset::pdf::mixed::japanese::Layout::default();
+        let mut callouts = yu_core::typeset::pdf::mixed::callout::Groups::default();
+        let mut multicol = yu_core::typeset::pdf::mixed::multicol::Groups::default();
         let roman = bodies.len() >= 7 && super::texts::has_roman(&bodies[..7]);
         let fonts = if roman {
             super::texts::extended_fonts(&bodies[7..]).unwrap_or_default()
@@ -445,6 +448,10 @@ impl Scene {
                 layout
                     .record_tabular(paragraphs.len(), book, spec)
                     .map_err(fail)?;
+            } else if let Some(spec) = line.strip_prefix("layout callout ") {
+                callouts.record(paragraphs.len(), spec).map_err(fail)?;
+            } else if let Some(spec) = line.strip_prefix("layout multicol ") {
+                multicol.record(paragraphs.len(), spec).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("layout ") {
                 layout.record(paragraphs.len(), spec).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("paper ") {
@@ -772,12 +779,32 @@ impl Scene {
                 p.set_ink(ink);
                 p.reference(mark, face, Some(pt as f32), labels.paragraphs + notes.len());
                 notes.push(note);
+            } else if let Some(spec) = line.strip_prefix("glue box ") {
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("text box outside a paragraph"))?;
+                p.text_box(spec, size).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("glue ") {
                 let p = paragraphs
                     .last_mut()
                     .filter(|_| open)
                     .ok_or_else(|| fail("glue outside paragraph"))?;
-                p.glue(glue(spec).ok_or_else(|| fail("invalid glue"))?, size);
+                use yu_core::typeset::pdf::mixed::Leader;
+                if let Some((pattern, style)) = spec
+                    .strip_suffix(" dots")
+                    .map(|s| (s, Leader::Dots))
+                    .or_else(|| spec.strip_suffix(" rule").map(|s| (s, Leader::Rule)))
+                {
+                    p.set_ink(ink);
+                    p.leader(
+                        glue(pattern).ok_or_else(|| fail("invalid leaders"))?,
+                        size,
+                        style,
+                    );
+                } else {
+                    p.glue(glue(spec).ok_or_else(|| fail("invalid glue"))?, size);
+                }
             } else if let Some(spec) = line.strip_prefix("defer ") {
                 let (id, sample) = spec
                     .split_once(' ')
@@ -821,6 +848,9 @@ impl Scene {
                 if let Some(first) = target.slide_page {
                     p.reference(&first.to_string(), face, size, target.paragraph);
                 } else {
+                    let (face, size) = article
+                        .as_ref()
+                        .map_or((face, size), |a| a.page_style(face, size));
                     let slot = PageSlot {
                         target: target.paragraph,
                         sample: if layout.active() && line.starts_with("page ") {
@@ -846,6 +876,9 @@ impl Scene {
                 )
             {
                 let (text, target) = labels.link(op, value).map_err(|e| fail(&e))?;
+                if op == "ref" {
+                    layout.contents_number(paragraphs.len().saturating_sub(1), &text);
+                }
                 let p = paragraphs
                     .last_mut()
                     .filter(|_| open)
@@ -1151,6 +1184,8 @@ impl Scene {
         layout.apply(scene.book.as_mut(), &mut paragraphs, roman, fonts, |name| {
             labels.named(name).ok().map(|l| l.paragraph)
         })?;
+        callouts.apply(&mut paragraphs)?;
+        multicol.apply(&mut paragraphs, scene.book.as_ref())?;
         if let Some(book) = &scene.book
             && book.composition.is_some()
         {

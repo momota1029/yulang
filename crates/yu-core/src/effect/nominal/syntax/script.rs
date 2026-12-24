@@ -65,6 +65,7 @@ use origin::Entry;
 mod references;
 mod registers;
 mod render;
+mod shapes;
 pub use render::PrintJob;
 mod rows;
 pub(super) use rows::LibrarySchemes;
@@ -128,6 +129,7 @@ pub struct Script {
 struct SessionMemo {
     vm: Memo,
     arguments: Arguments,
+    shapes: shapes::Cache,
 }
 
 #[derive(Debug)]
@@ -310,6 +312,21 @@ impl Script {
         let mut server = host::Server::default();
         let steps = &self.steps;
         let publish = &self.publish;
+        // A writer can re-enter the same script. The inner call executes
+        // normally, without sharing mutable caches or a recording in progress.
+        let mut memo = self.memo.as_ref().and_then(|m| m.try_borrow_mut().ok());
+        let (vm, mut arguments, shapes) = match memo.as_deref_mut() {
+            Some(m) => (Some(&mut m.vm), Some(&mut m.arguments), Some(&mut m.shapes)),
+            None => (None, None, None),
+        };
+        let trace = std::cell::RefCell::new(shapes::Run::new(
+            host,
+            out,
+            // A caller with a different recursion budget must exercise
+            // that budget, including on a previously drawn formula.
+            shapes.filter(|_| documents.is_none() && depth == 65_536),
+            args,
+        ));
         let mut emit = |index: Option<usize>, value: &Value| {
             let event = match index {
                 Some(i) => publish.get(i)?,
@@ -317,7 +334,7 @@ impl Script {
             };
             match event {
                 Event::Pending(_) => return None,
-                Event::Private | Event::List | Event::Opaque(_) => (),
+                Event::Private | Event::List { .. } | Event::Opaque(_) => (),
                 Event::Root => roots.push(value.to_string()),
                 Event::ScalarRoot => roots.push(display(value)),
                 Event::Destination => {
@@ -343,15 +360,14 @@ impl Script {
                         let (_, commands) = stack.last_mut()?;
                         commands.push_str(line);
                         commands.push('\n');
-                    } else if let Err(e) = host.write(out, line).and_then(|_| host.write(out, "\n"))
-                    {
+                    } else if let Err(e) = trace.borrow_mut().command(line) {
                         failure = Some(e);
                         return None;
                     }
                 }
                 Event::Write => {
                     let Value::Text(s) = value else { return None };
-                    if let Err(e) = host.write(out, s) {
+                    if let Err(e) = trace.borrow_mut().write(s) {
                         failure = Some(e);
                         return None;
                     }
@@ -364,17 +380,15 @@ impl Script {
                 &self.code,
                 steps,
                 depth,
-                |i| !matches!(publish[i], Event::Private | Event::List | Event::Opaque(_)),
+                |i| {
+                    !matches!(
+                        publish[i],
+                        Event::Private | Event::List { .. } | Event::Opaque(_)
+                    )
+                },
                 |i, v| emit(Some(i), v),
             )
         } else {
-            // A writer can re-enter the same script. Run the inner call
-            // without sharing a mutable execution cache.
-            let mut memo = self.memo.as_ref().and_then(|m| m.try_borrow_mut().ok());
-            let (vm, mut arguments) = match memo.as_deref_mut() {
-                Some(m) => (Some(&mut m.vm), Some(&mut m.arguments)),
-                None => (None, None),
-            };
             self.code.run_session(
                 steps,
                 depth,
@@ -388,6 +402,7 @@ impl Script {
                     &mut files,
                     &mut server,
                     &mut resource,
+                    |action, value| trace.borrow_mut().request(action, value),
                     |source| match source {
                         ArgSource::Program => {
                             Arguments::materialize(args, arguments.as_deref_mut())
@@ -1421,7 +1436,12 @@ enum Event {
     Private,
     Pending(usize),
     Opaque(Kind),
-    List,
+    // Keep compile-time metadata in the register's existing layout slot.
+    // Only the list kind is visible to the executor.
+    List {
+        writer: Option<lists::Writer>,
+        tag: Option<Base>,
+    },
     Root,
     ScalarRoot,
     Write,
@@ -1480,9 +1500,8 @@ struct Driver<'a> {
     stored: rows::Store,
     effects: effects::Effects,
     layouts: layout::Layouts,
-    // Compiler-assigned register numbers, never source identifiers.
-    list_writers: rustc_hash::FxHashMap<usize, lists::Writer>,
-    list_tags: rustc_hash::FxHashMap<usize, Base>,
+    // Monomorphic results and explicit pins seed center propagation.
+    list_roots: Vec<(usize, Base)>,
     list_links: Vec<(usize, usize)>,
     arrays: arrays::Uses,
     junction: Option<junction::Family>,
@@ -1496,7 +1515,7 @@ impl Event {
     fn kind(events: &[Self], i: usize) -> Kind {
         match events.get(i) {
             Some(Event::Opaque(kind)) => *kind,
-            Some(Event::List) => Kind::List,
+            Some(Event::List { .. }) => Kind::List,
             _ => Kind::Scalar,
         }
     }

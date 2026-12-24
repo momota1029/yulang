@@ -321,6 +321,38 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
 // display. Each has separate measured rows. Falling back to the top of the
 // rectangle for the whole panel can cover the frame title. Commit the
 // rendered rows and their citations only if the entire panel was accepted.
+// A column layout must be emitted as a unit. When the physical origins
+// are unavailable, leave all the markers intact for the tcolorbox writer.
+pub(super) fn framed(paper:&mut Paper, spans:&[Span], out:&mut String)->Result<bool,String> {
+    let mut depth = 0usize;
+    let mut boxed_line = false;
+    let mut parts=Vec::with_capacity(spans.len());
+    for s in spans {
+        if s.kind=="statement-end" && s.family=="layout" && let Some(spec)=s.name.strip_prefix("callout ") {
+            if spec.starts_with("begin ") {depth+=1;}
+            else if spec=="end" {depth=depth.checked_sub(1).ok_or("unmatched callout end")?;}
+            else if spec!="body" {return Ok(false);}
+            continue;
+        }
+        if s.slide_tag().is_some() {
+            if s.lines.is_empty() {return Ok(false);}
+            if depth!=0 && s.lines.iter().any(|l|!l.rules.is_empty()) {boxed_line=true;}
+        }
+        parts.push(s.clone());
+    }
+    if depth!=0 || !boxed_line {return Ok(false);}
+    let saved=paper.index.clone();
+    let start=out.len();
+    for part in parts.chunk_by(|_,s|s.slide_tag().is_none()) {
+        if !write(paper,part,None,out)? {
+            paper.index=saved;
+            out.truncate(start);
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 pub(super) fn panel(
     paper: &mut Paper,
     spans: &[Span],

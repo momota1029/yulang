@@ -83,9 +83,10 @@ enum End {
         close: &'static str,
         prefix: Option<&'static str>,
     },
-    Array,
+    Array(&'static str),
     Aligned,
     Cell,
+    ArrayCell,
 }
 
 const UNSUPPORTED: &str = "unsupported syntax";
@@ -127,15 +128,47 @@ impl<'s> Formula<'s, '_> {
         out.push_str(text);
     }
 
-    fn array(&mut self, depth: usize) -> Result<(), String> {
+    fn array(&mut self, env: &str, depth: usize) -> Result<(), String> {
         self.space();
-        if !self.consume("{l}") || (self.lookup)("end")?.is_some() {
-            return Err("unsupported environment: array".into());
+        if (self.lookup)("end")?.is_none() {
+            match env {
+                "array"
+                    if self.rest().starts_with("{l}")
+                        && self
+                            .rest()
+                            .split_once(r"\end{array}")
+                            .is_some_and(|(body, _)| {
+                                !body.contains(r"\\[") && !body.contains(r"\hline")
+                            }) =>
+                {
+                    self.at += 3;
+                    return self.stacked_rows("stack(", r"\end{array}", depth);
+                }
+                "array" if self.rest().starts_with('{') => {
+                    return self.tabular_math(depth);
+                }
+                "subarray" if self.consume("{l}") => {
+                    return self.stacked_rows("subarray(", r"\end{subarray}", depth);
+                }
+                "subarray" if self.consume("{c}") => {
+                    return self.stacked_rows("substack(", r"\end{subarray}", depth);
+                }
+                _ => {}
+            }
         }
-        self.emit("stack(");
+        Err(format!("unsupported environment: {env}"))
+    }
+
+    fn stacked_rows(
+        &mut self,
+        call: &str,
+        close: &'static str,
+        depth: usize,
+    ) -> Result<(), String> {
+        self.emit(call);
         loop {
-            self.row(End::Array, depth + 1)?;
-            if self.s[..self.at].ends_with(r"\end{array}") {
+            self.row(End::Array(close), depth + 1)?;
+            if self.s[..self.at].ends_with(close) {
                 self.emit(")");
                 return Ok(());
             }
@@ -157,7 +190,7 @@ impl<'s> Formula<'s, '_> {
             let done = match end {
                 End::Formula => self.rest().is_empty(),
                 End::Aligned => self.rest().is_empty() || self.rest().starts_with(r"\\"),
-                End::Cell => {
+                End::Cell | End::ArrayCell => {
                     self.rest().starts_with('&')
                         || self.rest().starts_with(r"\\")
                         || self.rest().starts_with(r"\end{")
@@ -166,7 +199,7 @@ impl<'s> Formula<'s, '_> {
                 End::ArrowLabel => self.consume("]"),
                 End::Dollar => self.consume("$"),
                 End::Fence { close, prefix } => self.close_fence(close, prefix, comma)?,
-                End::Array => self.consume(r"\\") || self.consume(r"\end{array}"),
+                End::Array(close) => self.consume(r"\\") || self.consume(close),
             };
             if done {
                 if let Some(at) = denominator {
@@ -253,7 +286,11 @@ impl<'s> Formula<'s, '_> {
                 self.emit(",");
                 continue;
             }
-            if matches!(end, End::Array | End::Cell) && self.rest().starts_with(';') {
+            if end == End::ArrayCell && self.consume(";") {
+                self.emit("\";\"");
+                continue;
+            }
+            if matches!(end, End::Array(_) | End::Cell) && self.rest().starts_with(';') {
                 return Err("unsupported array separator".into());
             }
             self.atom(depth, false)?;
@@ -358,6 +395,9 @@ impl<'s> Formula<'s, '_> {
             'a'..='z' | 'A'..='Z' | '=' | '+' | '-' | '<' | '>' | '.' | '|' | ':' | ';' | '!' => {
                 self.emit(&s[..1])
             }
+            // A question mark is an upright ordinary glyph in TeX, including
+            // when used as the annotation of an equality.
+            '?' => self.emit(r#""?""#),
             '*' => self.emit("∗"),
             '/' => self.emit("slash"),
             '−' => self.emit("-"),
@@ -522,6 +562,13 @@ impl<'s> Formula<'s, '_> {
             return self.call(import, 2, depth, command);
         }
         match name {
+            "substack" => {
+                self.space();
+                if !self.consume("{") {
+                    return Err("expected substack rows".into());
+                }
+                self.stacked_rows("substack(", "}", depth)?;
+            }
             "not" => {
                 self.space();
                 let symbol = if self.take_command("Rightarrow")? {

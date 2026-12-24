@@ -268,8 +268,7 @@ impl Driver<'_> {
         };
         let example = Expr::Literal(Self::filler(base));
         if matches!(ty, Ty::List(_) | Ty::Path(_) | Ty::Bytes(_)) {
-            let i = self.list_slot(example);
-            self.list_writers.insert(i, lists::Writer::Fixed(base));
+            let i = self.fixed_list_slot(example, base);
             Port::Sequence(i)
         } else {
             Port::Scalar(self.transfer_cell(example), ScalarTag::Exact(base))

@@ -5,6 +5,33 @@ fn simple(tex: &str) -> Result<String, String> {
 }
 
 #[test]
+fn uncertain_equality_keeps_its_annotation() {
+    assert_eq!(simple(r"\overset{?}{=}").unwrap(), r#"overset("?",=)"#);
+}
+
+#[test]
+fn normal_delimiters_differ_from_left_right_only_for_tall_content() {
+    for (tex, yu) in [
+        (r"f(x)", "f(x)"),
+        (r"f(\frac{1}{x})", "f fixed((frac(1,x)))"),
+        (r"f\left(\frac{1}{x}\right)", "f(frac(1,x))"),
+        (r"[\sqrt{x},y)", "fixed([sqrt(x),y))"),
+        (r"\|\frac12\|", "fixed(|| frac(1,2) ||)"),
+        (r"\lvert\frac12\rvert", "fixed(| frac(1,2) |)"),
+    ] {
+        assert_eq!(simple(tex).unwrap(), yu, "{tex}");
+    }
+    let t = translate(r"a(\frac{\A}{x})+\A", false, &mut |s| {
+        Ok((s == "A").then_some(Target::Value))
+    })
+    .unwrap();
+    assert_eq!(t.uses.len(), 2);
+    for u in t.uses {
+        assert_eq!(&t.text[u.yu_start..u.yu_end], "A");
+    }
+}
+
+#[test]
 fn infix_fraction_moves_the_whole_group_and_each_macro_range() {
     for (tex, yu) in [
         (r"1+x\over 1-y", "frac(1+x,1-y)"),
@@ -89,6 +116,22 @@ fn translates_math_tokens_without_accidental_names() {
         ),
         (r"\frac{[0,1)}{(a,b]}", "frac([0,1),(a,b])"),
         (r"\left[0,\infty\right)", "[0,∞)"),
+        (r"\substack{a\\b}", "substack(a; b)"),
+        (r"\begin{array}{c}a\\b\end{array}", r#"array("c"; a; b)"#),
+        (
+            r"\begin{array}{cc}a&b;\\c&d\end{array}",
+            r#"array("cc"; a & b";"; c & d)"#,
+        ),
+        (
+            r"\begin{array}{@{}lcc@{}}a&b&c\\[-1mm]u&\multicolumn{2}{c}{v+w}\\[-0.2em]t&1&2\end{array}",
+            r#"array("@lcc@"; a & b & c; rowgap(-1mm); u & colspan(2; v+w); rowgap(-0.2em); t & 1 & 2)"#,
+        ),
+        (
+            r"\begin{array}{l|cr}\hline &x&y\\[2pt]\hline a&b&c\\\hline \end{array}",
+            r#"array("l|cr"; hline;  & x & y; rowgap(2); hline; a & b & c; hline)"#,
+        ),
+        (r"\begin{subarray}{c}a\\b\end{subarray}", "substack(a; b)"),
+        (r"\begin{subarray}{l}a\\b\end{subarray}", "subarray(a; b)"),
         (
             r"\left\{x\mid\begin{array}{l}x>0,\\x\in A\end{array}\right\}",
             "lr(brace.l x mid stack(x>0,; x∈A) brace.r)",
@@ -164,11 +207,20 @@ fn unsupported_formulas_fail_as_a_unit() {
         r"\left[x\right)",
         r"\left(x,y]",
         r"\frac{a}{[x)}",
-        r"\begin{array}{c}a\\b\end{array}",
+        r"\begin{array}{c|c}x\end{array}",
+        r"\begin{array}{c}x\\[1ex]y\end{array}",
+        r"\begin{array}{c}x\\[500pt]y\end{array}",
+        r"\begin{array}{c||c}a&b\end{array}",
+        r"\begin{array}{cc}a&\multicolumn{2}{c}{x}\end{array}",
+        r"\begin{array}{@{abc}cc}a&b\end{array}",
         r"\begin{array}{l}x;y\end{array}",
         r"\begin{array}{l}x&y\end{array}",
         r"\begin{array}{l}x\\[1ex]y\end{array}",
         r"\begin{array}{l}x\\\end{array}",
+        r"\substack{a\\}",
+        r"\substack{a\\[2pt]b}",
+        r"\substack{a;b}",
+        r"\begin{subarray}{r}a\\b\end{subarray}",
         "x#1",
         "a\n$b$",
         r"\frac{a,b}",
@@ -312,6 +364,19 @@ fn alphabets_require_literal_letters_or_one_known_greek_symbol() {
 fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
     for (tex, expected) in [
         (
+            r"\left.\begin{aligned}x &\leq a, \\ y &= b\end{aligned}\right\}",
+            "rcases(x & ≤a,; y & =b)",
+        ),
+        (
+            r"\left . \begin{array}{l}p\\ q\end{array} \right \rbrace",
+            "rcases(p; q)",
+        ),
+        (
+            r"\begin{aligned}x&=y\\ t&=z\end{aligned}",
+            "aligned(x & =y; t & =z)",
+        ),
+        (r"\begin{rcases}a\\ b\end{rcases}", "rcases(a; b)"),
+        (
             r"\begin{bmatrix}x,y&-1\\z&\frac12\\\end{bmatrix}",
             r#"bmat(x","y,-1; z,frac(1,2))"#,
         ),
@@ -332,6 +397,10 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
         r"\begin{matrix}x\\[2pt]y\end{matrix}",
         r"\begin{matrix}x\end{bmatrix}",
         r"\begin{cases}a&b&c\end{cases}",
+        r"\begin{aligned}a\\b\end{aligned}",
+        r"\left.\begin{aligned}x &=a\\ y\end{aligned}\right\}",
+        r"\left.\begin{array}{l}x\\y\end{array}\right)",
+        r"\left.\begin{array}{l}x&y\end{array}\right\}",
         r"\begin{pmatrix}a;\end{pmatrix}",
     ] {
         assert!(simple(tex).is_err(), "{tex}");

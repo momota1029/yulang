@@ -137,7 +137,10 @@ pub anchor({number = ""}, key: str) = phrase {items:[span {font:standard,kind:"c
 pub anchor_ref(key: str) = phrase {items:[span {font:current(),kind:"auto-ref",content:"point-"+key,target:cite "texpoint" ""}],}
 pub anchor_page(key: str) = page_slot "8" ("point-" + key)
 pub nocite(names: str) = phrase {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("nocite " + names)}],}
-pub appendix(level: str) = rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "tex-appendix" level}],}
+// jsarticle can keep 付録A in section headings and use A.1 inside the appendix.
+pub appendix({short=false},level: str) =
+    my mode = if short and level == "ja": "ja-short" else: level
+    rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "tex-appendix" mode}],}
 pub number_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-number" ""}],}
 pub paren_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-paren" ""}],}
 
@@ -164,8 +167,97 @@ pub citations(d: _ -> [typography] phrase) = brackets(in_text d)
 // Text decorations preserve the original runs and wrap with the line.
 my decorated(name:str,d: _ -> [typography] phrase) =
     my body = in_text d
-    my mark mode = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("line "+mode)}
-    phrase {items:[mark name]+body.items+[mark "end"],}
+    my mark mode =
+        if editor_latex: span {font:standard,kind:"inline-rule",content:"",target:cite "rule" mode}
+        else: span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("line "+mode)}
+    my pad =
+        if name == "frame" and not editor_latex:
+            [span {font:standard,kind:"glue",content:"340 0 0 1 0 0 1 keep",target:cite "" ""}]
+        else: []
+    phrase {items:[mark name]+pad+body.items+pad+[mark "end"],}
+pub framed = decorated "frame"
+
+// A titled block keeps its original paragraphs. Both the title (which
+// may be empty) and the content can contain math, links and styled text.
+my box_cue name = span {font:standard,kind:"statement-end",content:"",target:cite "layout" name}
+my box_ink(c:(int,int,int)) =
+    my (r,g,b) = c
+    r.show+" "+g.show+" "+b.show
+pub callout({fill=(242,242,242),stroke=(64,64,64),weight=0.5,bar=false,padding=(14.17,8.5,14.17,8.5)},
+            title: _ -> [typography] phrase,d: _ -> [typography] rows) =
+    my (l,t,r,b) = padding
+    my mode = if bar: "bar" else: "frame"
+    my metrics = weight.show+" "+l.show+" "+t.show+" "+r.show+" "+b.show
+    my start = box_cue ("callout begin "+mode+" "+metrics+" "+box_ink(fill)+" "+box_ink(stroke))
+    my f = paper {site:"",}
+    my label = if editor_latex: in_text title else: color(strong title,rgb {red:255,green:255,blue:255})
+    my $present = false
+    for part in label.items:
+        if part.kind == "inline" or (part.kind == "text" and not (part.content == "")): &present = true
+    my head = if $present: (f.render_block label).items else: []
+    rows {items:[start]+head+[box_cue "callout body"]+(fragment d).items+[box_cue "callout end"],}
+
+// Elastic space whose ink follows the final line width.
+my leader hint = phrase {items:[span {font:current(),kind:"glue",content:"0 * 1 1 0 0 1 keep "+hint,target:cite "" ""}],}
+pub dotfill() = leader "dots"
+pub rulefill() = leader "rule"
+
+// The line measure changes only inside this region. Balance after shaping
+// the lines, so a long formula and an ordinary line need not count alike.
+pub multicols({gap=9.963},n:int,d: _ -> [typography] rows) =
+    my begin = box_cue ("multicol begin "+n.show+" "+gap.show)
+    rows {items:[begin]+(fragment d).items+[box_cue "multicol end"],}
+pub column_break() = rows {items:[box_cue "multicol break"],}
+
+// A procedure owns the numbering of its statements. A state remains
+// an ordinary phrase, including its math, reference and link spans.
+my algorithm_line name (d: _ -> [typography] phrase) =
+    my f = paper {site:"",}
+    my content = if editor_latex: (f.render_block(in_text d)).items else: (in_text d).items
+    rows {items:[box_cue ("algorithm "+name)]+content,}
+pub state = algorithm_line "state"
+pub unnumbered_state = algorithm_line "free"
+pub requirement = algorithm_line "require"
+pub guarantee = algorithm_line "ensure"
+pub return_value = algorithm_line "return"
+
+pub algorithm({label = "",numbered=false}, title: _ -> [typography] phrase, d: _ -> [typography] rows) =
+    my f = paper {site:"",}
+    my key = if label == "": "" else: "point-"+label
+    my line = span {font:current(),kind:"paragraph",content:"",target:cite "" ""}
+    my mark = span {font:current(),kind:"numbered-caption",content:"Algorithm ",target:cite "algorithm" key}
+    my cap = [line,mark]+(in_text title).items
+    my parts = (fragment d).items
+    if editor_latex:
+        my start = box_cue (if numbered: "algorithm numbered" else: "algorithm begin")
+        rows {items:[start]+cap+parts+[box_cue "algorithm end"],}
+    else:
+        my keep = span {font:current(),kind:"keep",content:"",target:cite "" ""}
+        my $result = [line,mark]+(f.render_inline "  ").items+(strong title).items+[keep]
+        my $n = 0
+        for p in parts:
+            my (step,_,kind) = builtin::str_partition p.target.name "algorithm "
+            if p.kind == "statement-end" and p.target.family == "layout" and step:
+                &result = $result + [line]
+                if numbered and (kind == "state" or kind == "return"):
+                    &n = $n + 1
+                    &result = $result + (with_size(f.render_inline(($n).show+":  "),8)).items
+                my text = if kind == "require": "Require: " else if kind == "ensure": "Ensure: " else if kind == "return": "return " else: ""
+                &result = $result + (if text == "": [] else: (with_body(f.render_inline text,1)).items)
+            else: &result = $result + [p]
+        rows {items:$result,}
+
+// The box reserves space on the current line. Its contents are still
+// separate editable runs. A line fraction follows the enclosing column.
+pub inline_box({width=0.0,em=0.0,fraction=0.0,align = "center"},d: _ -> [typography] phrase) =
+    my length = if fraction > 0.0: "line "+fraction.show else if em > 0.0: "em "+em.show else: "bp "+width.show
+    my tag = "box "+length+" "+align
+    my cue name =
+        if editor_latex: span {font:standard,kind:"inline-rule",content:"",target:cite "rule" name}
+        else: span {font:current(),kind:"glue",content:name,target:cite "" ""}
+    my stop = if editor_latex: "end" else: "box end"
+    phrase {items:[cue tag]+(in_text d).items+[cue stop],}
+
 pub underline = decorated "under"
 pub double_underline = decorated "double"
 pub wavy_underline = decorated "wave"

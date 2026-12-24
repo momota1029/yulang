@@ -2,7 +2,7 @@
 //! Keep holes in lexical order, including when MathML needs subscripts first.
 use super::super::{Cause, Diagnostic, K, Node, SyntaxToken, error, one, unsupported};
 use rowan::NodeOrToken::{self, Node as N, Token as T};
-use yu_syntax::yumark_math_symbol;
+use yu_syntax::{yumark_array, yumark_math_symbol};
 
 const RIGHT_CELL: &str = "<mtd style='text-align:left;padding-inline:0'>";
 
@@ -249,31 +249,134 @@ impl Output {
         Ok(())
     }
 
+    // Only column letters and separators, followed by integer lengths
+    // and flags, reach the MathML attribute. Keep holes in reading order.
+    fn array(&mut self, n: &Node, xs: &[Item]) -> Check<()> {
+        let mut parts = xs.split(|x| symbol(x) == ";");
+        let Some([T(head)]) = parts.next() else {
+            return Err(unsupported(n));
+        };
+        let spec = head
+            .text()
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .ok_or_else(|| unsupported(n))?;
+        let cols = yumark_array::columns(spec).ok_or_else(|| unsupported(n))?;
+        let mut rows = Vec::new();
+        let mut settings = spec.to_string();
+        let mut gap = yumark_array::Gap::default();
+        let mut line = false;
+        for part in parts {
+            if let [T(t)] = part
+                && t.text() == "hline"
+            {
+                if line {
+                    return Err(unsupported(n));
+                }
+                line = true;
+                continue;
+            }
+            if let [T(t), N(g)] = part
+                && t.text() == "rowgap"
+                && arguments(g)
+            {
+                if rows.is_empty() || gap.value != 0 {
+                    return Err(unsupported(n));
+                }
+                let args = items(g);
+                if args.iter().any(|item| symbol(item).is_empty()) {
+                    return Err(unsupported(g));
+                }
+                let text = args.iter().map(symbol).collect::<String>();
+                gap = yumark_array::Gap::parse(&text, false)
+                    .filter(|gap| gap.value != 0)
+                    .ok_or_else(|| unsupported(g))?;
+                continue;
+            }
+            if part.iter().all(|x| symbol(x) == "&") {
+                return Err(error(n, Cause::Arity));
+            }
+            settings.push_str(&format!(" {} {} {}", gap.value, gap.unit, u8::from(line)));
+            rows.push(part);
+            gap = yumark_array::Gap::default();
+            line = false;
+        }
+        if rows.is_empty() {
+            return Err(error(n, Cause::Arity));
+        }
+        settings.push_str(&format!(" {} {} {}", gap.value, gap.unit, u8::from(line)));
+        self.push("<mrow><mtable data-array='");
+        self.push(&settings);
+        self.push("'>");
+        for cells in rows {
+            self.push("<mtr>");
+            let mut width = 0;
+            for cell in cells.split(|x| symbol(x) == "&") {
+                if let [T(t), N(g)] = cell
+                    && t.text() == "colspan"
+                    && arguments(g)
+                {
+                    let args = items(g);
+                    let [T(count), sep, body @ ..] = args.as_slice() else {
+                        return Err(unsupported(g));
+                    };
+                    let size = yumark_array::span(count.text())
+                        .filter(|_| symbol(sep) == ";" && !body.is_empty())
+                        .ok_or_else(|| unsupported(g))?;
+                    self.push(&format!("<mtd columnspan='{size}'>"));
+                    self.row(n, body)?;
+                    width += size;
+                } else {
+                    self.push("<mtd>");
+                    if !cell.is_empty() {
+                        self.row(n, cell)?;
+                    }
+                    width += 1;
+                }
+                self.push("</mtd>");
+            }
+            if width != cols {
+                return Err(error(n, Cause::Arity));
+            }
+            self.push("</mtr>");
+        }
+        self.push("</mtable></mrow>");
+        Ok(())
+    }
+
     fn grouped_rows(&mut self, n: &Node, xs: &[Item], op: &str) -> Check<()> {
         let cases = op == "cases";
+        let right = op == "rcases";
+        let paired = right || op == "aligned";
         let xs = match xs {
             [rest @ .., t] if cases && symbol(t) == "," => rest,
             _ => xs,
         };
         let two = xs.iter().any(|x| symbol(x) == "&");
-        if two && !cases {
+        if (two && !cases && !paired) || (!two && op == "aligned") {
             return Err(error(n, Cause::Arity));
         }
         self.push("<mrow>");
         if cases {
             self.push("<mo>{</mo>");
         }
-        self.push(if op == "gathered" {
-            "<mtable columnalign='center'>"
-        } else {
-            "<mtable columnalign='left'>"
+        self.push(match op {
+            "aligned" | "rcases" if two => "<mtable columnalign='right left'>",
+            "gathered" => "<mtable columnalign='center'>",
+            "substack" => "<mtable columnalign='center' scriptlevel='1'>",
+            "subarray" => "<mtable columnalign='left' scriptlevel='1'>",
+            _ => "<mtable columnalign='left'>",
         });
         let separator = if cases { "," } else { ";" };
         for line in xs.split(|x| symbol(x) == separator) {
             let mut cells = line.split(|x| symbol(x) == "&");
             let value = cells.next().unwrap();
             let test = cells.next();
-            if value.is_empty() || test.is_some_and(<[_]>::is_empty) || cells.next().is_some() {
+            if value.is_empty()
+                || test.is_some_and(<[_]>::is_empty)
+                || paired && two && test.is_none()
+                || cells.next().is_some()
+            {
                 return Err(error(n, Cause::Arity));
             }
             self.push("<mtr><mtd>");
@@ -286,7 +389,48 @@ impl Output {
             }
             self.push("</mtd></mtr>");
         }
-        self.push("</mtable></mrow>");
+        if right {
+            self.push("</mtable><mo>}</mo></mrow>");
+        } else {
+            self.push("</mtable></mrow>");
+        }
+        Ok(())
+    }
+
+    // fixed((...)) is one atom, even when it contains fractions, calls
+    // or typed holes. Only its own two marks are fixed.
+    fn fixed(&mut self, n: &Node, xs: &[Item]) -> Check<()> {
+        let group;
+        let (l, r, body) = match xs {
+            [N(g)] => {
+                let (l, r) = delimiters(g).ok_or_else(|| unsupported(g))?;
+                group = items(g);
+                (l, r, group.as_slice())
+            }
+            [a, body @ .., b] => {
+                let (l, r) = match (symbol(a), symbol(b)) {
+                    ("brace.l", "brace.r") => ("{", "}"),
+                    ("angle.l" | "⟨", "angle.r" | "⟩") => ("⟨", "⟩"),
+                    ("floor.l" | "⌊", "floor.r" | "⌋") => ("⌊", "⌋"),
+                    ("ceil.l" | "⌈", "ceil.r" | "⌉") => ("⌈", "⌉"),
+                    ("|", "|") => ("|", "|"),
+                    ("||" | "‖", "||" | "‖") => ("‖", "‖"),
+                    _ => return Err(unsupported(n)),
+                };
+                (l, r, body)
+            }
+            _ => return Err(unsupported(n)),
+        };
+        if body.is_empty() {
+            return Err(error(n, Cause::Arity));
+        }
+        self.push("<mrow><mo stretchy='false'>");
+        self.push(l);
+        self.push("</mo>");
+        self.row(n, body)?;
+        self.push("<mo stretchy='false'>");
+        self.push(r);
+        self.push("</mo></mrow>");
         Ok(())
     }
 
@@ -579,9 +723,12 @@ impl Output {
                         });
                         self.push(if below { "</munder>" } else { "</mover>" });
                     }
-                    "cases" | "stack" | "gathered" => self.grouped_rows(g, &inner, op)?,
+                    "cases" | "rcases" | "aligned" | "stack" | "gathered" | "substack"
+                    | "subarray" => self.grouped_rows(g, &inner, op)?,
                     "matrix" => self.table(g, &inner, ";", ",", None)?,
+                    "array" => self.array(g, &inner)?,
                     "lr" => self.row(g, &inner)?,
+                    "fixed" => self.fixed(g, &inner)?,
                     "big" | "Big" | "bigg" | "Bigg" => {
                         let [T(t)] = inner.as_slice() else {
                             return Err(error(g, Cause::Arity));
@@ -716,11 +863,12 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
         T(t) => match t.text() {
             "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "xmapsto" | "op"
             | "limits" | "sqrt" | "root" | "mathcal" | "mathbb" | "mathtt" | "mathsf"
-            | "cancel" | "boxed" | "frac" | "abs" | "lr" | "big" | "Big" | "bigg" | "Bigg"
-            | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "cases" | "stack"
-            | "gathered" | "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic"
-            | "normal" | "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow"
-            | "overline" | "underline" => {
+            | "cancel" | "boxed" | "frac" | "abs" | "lr" | "fixed" | "big" | "Big" | "bigg"
+            | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "array" | "cases"
+            | "rcases" | "aligned" | "stack" | "substack" | "subarray" | "gathered" | "scr"
+            | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic" | "normal"
+            | "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow" | "overline"
+            | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };

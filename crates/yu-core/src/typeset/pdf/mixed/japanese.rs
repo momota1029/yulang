@@ -13,7 +13,7 @@ pub(super) mod guide;
 pub(super) mod horizontal;
 mod items;
 mod marks;
-mod parallel;
+pub(super) mod parallel;
 mod settings;
 pub(super) mod table;
 mod vertical;
@@ -61,7 +61,7 @@ impl PanelMetrics {
 pub mod imported {
     pub use super::formula_index::Columns as FormulaIndex;
     pub use super::graph::{Node, Path, Pen, Position, Tip, diagram};
-    pub use super::items::ListSpec;
+    pub use super::items::{ListSpec, Sequence};
     pub use super::table::{Col, Rule, Spec, table};
     // Standard classes' size10, size11 and size12 file tables. These
     // sizes change discretely, independently of the document's em.
@@ -131,8 +131,39 @@ enum Matter {
     Back,
 }
 
+// jsclasses measures the inset and number box independently, in zw.
+// Resolve both after the class and its magnification are known.
+#[derive(Clone, Copy, PartialEq)]
+struct ContentsLine {
+    inset: f32,
+    width: f32,
+    primary: bool,
+}
+
+impl ContentsLine {
+    fn read(spec: &str) -> Result<Self, &'static str> {
+        let (inset, width, primary) = match spec {
+            "article 1" => (0., 4., true),
+            "article 2" => (1., 3., false),
+            "article 3" => (2., 4., false),
+            "book chapter" => (0., 4.683, true),
+            "book 1" => (1., 3.683, false),
+            "book 2" => (4.683, 3.5, false),
+            "book 3" => (8.183, 4.5, false),
+            _ => return Err("invalid contents line"),
+        };
+        Ok(Self {
+            inset,
+            width,
+            primary,
+        })
+    }
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct BlockStyle {
+    contents: Option<ContentsLine>,
+    labelled_statement: bool,
     role: Role,
     lines: Vec<(usize, usize, marks::Line)>,
     pane: Option<parallel::Pane>,
@@ -140,6 +171,7 @@ pub struct BlockStyle {
     cell: Option<table::Cell>,
     label: Option<graph::Label>,
     item: Option<items::Item>,
+    sequence: Option<items::Member>,
     list_group: bool,
     after_statement: bool,
     proof: Option<u32>,
@@ -265,6 +297,10 @@ impl Paragraph {
 }
 
 impl BlockStyle {
+    pub(super) fn dotted(&self) -> bool {
+        self.contents.is_some_and(|line| !line.primary)
+    }
+
     pub(super) fn starts_page(&self) -> bool {
         self.new_page
     }
@@ -291,6 +327,9 @@ impl BlockStyle {
     pub(super) fn pane_width(&self) -> Option<f32> {
         self.pane.map(|p| p.width)
     }
+    pub(super) fn local_width(&mut self, width: f32) {
+        self.pane = Some(parallel::Pane { x: 0., width });
+    }
     pub(super) fn pane_left(&self) -> f32 {
         self.pane.map_or(0., |p| p.x)
     }
@@ -307,6 +346,7 @@ pub struct Layout {
     cover_start: Option<(usize, bool)>,
     pairs: Vec<parallel::Pair>,
     groups: Vec<(usize, bool, bool)>,
+    sequences: Vec<(usize, items::Sequence)>,
     blocks: BTreeMap<usize, BlockStyle>,
     open_lines: Vec<(usize, usize, marks::Line)>,
 }
@@ -450,6 +490,38 @@ impl Layout {
                     .pop()
                     .ok_or("endpair without pair")?
                     .close(index, &mut self.blocks);
+            }
+            "sequence" => {
+                if text == "end" {
+                    let (start, group) = self.sequences.pop().ok_or("end outside list")?;
+                    let mut outer = 0.;
+                    let mut outer_default = 0;
+                    for (_, g) in &self.sequences {
+                        if g.margin > 0. {
+                            outer += g.margin;
+                        } else {
+                            outer_default += 1;
+                        }
+                    }
+                    for i in start..index {
+                        let b = self.blocks.entry(i).or_default();
+                        // Inner lists close first and own their own markers.
+                        b.sequence.get_or_insert(items::Member {
+                            group,
+                            outer,
+                            outer_default,
+                            first: i == start,
+                            last: i + 1 == index,
+                        });
+                    }
+                } else {
+                    if self.sequences.len() >= 32 {
+                        return Err("list nesting too deep");
+                    }
+                    let (_, _, group) = items::Sequence::read(text)?;
+                    self.sequences.push((index, group));
+                }
+                return Ok(());
             }
             "group" => {
                 if !matches!(text, "same" | "centered" | "float") || self.groups.len() >= 48 {
@@ -657,7 +729,14 @@ impl Layout {
                 b.item = Some(items::Item::read(b.list_group, text)?);
                 Role::Entry
             }
-            "statement" => Role::Statement,
+            "toc" => {
+                b.contents = Some(ContentsLine::read(text)?);
+                Role::Body
+            }
+            "statement" | "statement-labelled" => {
+                b.labelled_statement = name == "statement-labelled";
+                Role::Statement
+            }
             "caption" => Role::Caption,
             "long-caption" => Role::LongCaption,
             "center" => Role::Center,
@@ -717,6 +796,17 @@ impl Layout {
             }
         }
         text
+    }
+    pub fn contents_number(&mut self, index: usize, text: &str) {
+        if let Some(b) = self.blocks.get_mut(&index)
+            && b.contents.is_some()
+            && b.number.is_empty()
+            && let Some((number, _)) = text.split_once('　')
+            && !number.is_empty()
+            && number.len() <= 32
+        {
+            b.number = number.into();
+        }
     }
     pub fn picture(&mut self, index: usize) {
         if self.active() {
@@ -784,7 +874,11 @@ impl Layout {
             }
             return Ok(());
         };
-        if !self.open_lines.is_empty() || !self.pairs.is_empty() || self.cover_start.is_some() {
+        if !self.open_lines.is_empty()
+            || !self.pairs.is_empty()
+            || self.cover_start.is_some()
+            || !self.sequences.is_empty()
+        {
             return Err("unclosed layout span".into());
         }
         js.roman = roman;
@@ -949,7 +1043,25 @@ impl Layout {
             if let Some(c) = b.cell {
                 c.apply(p, &mut b);
             }
-            if let Some(item) = b.item.as_mut() {
+            if let Some(seq) = b.sequence {
+                let em = js.em
+                    * if js.xe > 0 {
+                        js.article_size(current_size as u32)
+                    } else {
+                        f32::from(current_size) / 10.
+                    };
+                let default = if js.xe > 0 { 2.5 * em } else { 3. * js.zw };
+                let left = seq.left(em, default).min(js.width * 0.5);
+                b.side = Some(left);
+                b.left_only = true;
+                if let Some(mark) = p.item.take() {
+                    let sep = if js.xe > 0 { 4. * PT } else { 0. };
+                    b.item = Some(seq.label(mark.text, left, em, sep));
+                    b.role = Role::Entry;
+                    p.block.indent = 0;
+                    p.block.align = Alignment::Justify;
+                }
+            } else if let Some(item) = b.item.as_mut() {
                 if item.left > js.width * 0.5 {
                     return Err("list margin outside page".into());
                 }
@@ -1011,6 +1123,11 @@ impl Layout {
             if b.role == Role::Index {
                 p.block.indent = 0;
                 b.indent = None;
+                p.block.align = Alignment::Left;
+            }
+            if let Some(entry) = &mut b.contents {
+                b.indent = Some(entry.inset * js.zw);
+                entry.width *= js.zw;
                 p.block.align = Alignment::Left;
             }
             if b.role == Role::Box {
@@ -1348,7 +1465,9 @@ impl PageStyle {
                     1.
                 };
                 let face = if roman && matches!(r.content, Content::Page(_)) {
-                    if self.extra && role == Index {
+                    if self.extra && p.composition.contents.is_some_and(|line| line.primary) {
+                        10
+                    } else if self.extra && role == Index {
                         if ratio == 0.9 { 9 } else { 10 }
                     } else if self.extra && matches!(role, Claim | Sub) {
                         7
@@ -1364,11 +1483,19 @@ impl PageStyle {
                 };
                 p.runs.push(Run {
                     face,
-                    size: Some(if matches!(r.content, Content::Glue(_)) {
-                        pt * quad
-                    } else {
-                        pt
-                    }),
+                    size: Some(
+                        if matches!(r.content, Content::Glue(_))
+                            && p.composition
+                                .frames()
+                                .any(|(a, b)| a == r.start || b == r.start + '\u{fffc}'.len_utf8())
+                        {
+                            p.composition.quad
+                        } else if matches!(r.content, Content::Glue(_)) {
+                            pt * quad
+                        } else {
+                            pt
+                        },
+                    ),
                     ..*r
                 });
                 continue;
@@ -1422,10 +1549,12 @@ impl PageStyle {
                         | Claim
                         | Unit
                         | Headline
-                ) || r.face == 1;
+                ) || r.face == 1
+                    || p.composition.contents.is_some_and(|line| line.primary);
                 let id = if western {
                     if self.extra {
                         match role {
+                            _ if p.composition.contents.is_some_and(|line| line.primary) => 10,
                             Index if ratio == 0.9 => 9,
                             Index => 10,
                             Section | Subsection if self.xe > 0 => 15,

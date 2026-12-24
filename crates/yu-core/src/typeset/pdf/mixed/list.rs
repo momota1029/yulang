@@ -6,7 +6,7 @@ use super::{Error, KrillaGlyph, Paragraph, Shaper};
 pub(super) struct Item {
     depth: usize,
     new_group: bool,
-    text: String,
+    pub(super) text: String,
 }
 
 impl Paragraph {

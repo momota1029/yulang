@@ -39,7 +39,7 @@ impl Driver<'_> {
         match value {
             Data::Sequence(i) => self
                 .fixed_list(*i)
-                .or_else(|| self.list_tags.get(i).copied())
+                .or_else(|| self.list_tag(*i))
                 .map(Upper::Scalar),
             Data::Columns(cols) if let lists::RowShape::Record(Some(name), _) = &cols.shape => {
                 Some(Upper::Nominal(self.attached.layouts.get(name)?.id))

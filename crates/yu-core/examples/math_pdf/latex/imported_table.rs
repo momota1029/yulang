@@ -87,13 +87,17 @@ pub(super) fn render(
     caption: Option<(&str, &str, &str)>,
 ) -> Tex {
     let (spec, columns) = imported::table(settings)?;
+    // Measured columns, stroke and padding are physical PDF lengths.
+    // jsclasses applies TeX's magnification to every unqualified bp.
+    // Fonts already come from the pre-magnification em passed above.
+    let mag = index.metrics.and_then(|m| m.native_mag).unwrap_or(1.);
     let flexible = columns.iter().any(|c| c.flexible);
     if flexible && spec.long.is_some() {
         return Err("X columns need a single tabularx".into());
     }
     let mut preamble = String::new();
     for i in 0..=columns.len() {
-        let space = |n: f32| format!("@{{\\hspace{{{n:.5}bp}}}}");
+        let space = |n: f32| format!("@{{\\hspace{{{:.5}bp}}}}", n / mag);
         let (l, r) = if i == 0 {
             (0., spec.left)
         } else if i == columns.len() {
@@ -119,7 +123,7 @@ pub(super) fn render(
                     Alignment::Justify => "",
                 });
                 if let Some(width) = col.width {
-                    write!(preamble, "p{{{width:.4}bp}}").unwrap();
+                    write!(preamble, "p{{{:.4}bp}}", width / mag).unwrap();
                 } else {
                     preamble.push('X');
                 }
@@ -145,7 +149,7 @@ pub(super) fn render(
 ",
         pitch * spec.scale,
         spec.stretch,
-        spec.stroke
+        spec.stroke / mag
     );
     if let Some(align) = spec.long {
         // jsclasses scales the 12pt bigskip with the body font. The
@@ -264,7 +268,7 @@ pub(super) fn render(
         let (after, gap) = Rule::after(after)?;
         out.push_str(r" \\");
         if gap != 0. {
-            write!(out, "[{:.5}bp]", gap * spec.scale).unwrap();
+            write!(out, "[{:.5}bp]", gap * spec.scale / mag).unwrap();
         }
         writeln!(out, "{}", rule(after)).unwrap();
         rows += 1;

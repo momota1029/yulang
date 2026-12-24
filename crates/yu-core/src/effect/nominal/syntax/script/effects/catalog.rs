@@ -290,6 +290,11 @@ impl Catalog {
             self.print_job = Some((start, line));
             self.hosts.insert(start, HostOp::Write);
             self.hosts.insert(line, HostOp::Write);
+            use crate::recursive::branch::handlers::ShapeOp;
+            for (name, action) in [("recall", ShapeOp::Recall), ("remember", ShapeOp::Remember)] {
+                self.hosts
+                    .insert(operation(name, text, text)?, HostOp::Shape(action));
+            }
             return Ok(());
         }
         self.imports.insert(qualified.clone(), entry.clone());

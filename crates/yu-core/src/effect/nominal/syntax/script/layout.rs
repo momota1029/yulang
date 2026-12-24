@@ -17,6 +17,7 @@ struct Slot {
     register: usize,
     edges: Vec<usize>,
     list: bool,
+    builder: Option<usize>,
 }
 
 // Retain the list writer so aliases share one cast target (§4.7).
@@ -27,6 +28,14 @@ struct Job {
 }
 
 impl Driver<'_> {
+    pub(super) fn list_writer(&self, i: usize) -> Option<lists::Writer> {
+        match self.publish.get(i)? {
+            Event::List { writer, .. } => *writer,
+            Event::Pending(id) => self.layouts.slots[*id].builder.map(lists::Writer::Build),
+            _ => None,
+        }
+    }
+
     pub(super) fn resolve_layouts(&mut self) -> Check<()> {
         let Layouts {
             mut slots,
@@ -45,7 +54,14 @@ impl Driver<'_> {
             }
         }
         for s in &slots {
-            self.publish[s.register] = if s.list { Event::List } else { Event::Private };
+            self.publish[s.register] = if s.list {
+                Event::List {
+                    writer: s.builder.map(lists::Writer::Build),
+                    tag: None,
+                }
+            } else {
+                Event::Private
+            };
         }
         for Job { test, pc } in jobs {
             let Step::List(writer) = &self.steps[pc] else {
@@ -78,6 +94,7 @@ impl Driver<'_> {
             register,
             edges: Vec::new(),
             list: false,
+            builder: None,
         });
         register
     }
@@ -88,13 +105,13 @@ impl Driver<'_> {
                 self.layouts.slots[*x].edges.push(*y);
                 self.layouts.slots[*y].edges.push(*x);
             }
-            (Event::Pending(x), Event::List) | (Event::List, Event::Pending(x)) => {
+            (Event::Pending(x), Event::List { .. }) | (Event::List { .. }, Event::Pending(x)) => {
                 self.layouts.lists.push(*x)
             }
             (Event::Pending(x), Event::Private) | (Event::Private, Event::Pending(x)) => {
                 self.layouts.scalars.push((*x, site.clone()))
             }
-            (Event::Private, Event::Private) | (Event::List, Event::List) => (),
+            (Event::Private, Event::Private) | (Event::List { .. }, Event::List { .. }) => (),
             _ => return Err(mismatch(site)),
         }
         Ok(())
@@ -140,8 +157,8 @@ impl Driver<'_> {
             ListOp::Select { yes, no, .. } => self.list_links.extend([(to, yes), (to, no)]),
             _ => (),
         }
-        self.list_writers
-            .insert(to, lists::Writer::Build(self.steps.len()));
+        let id = self.layout(to);
+        self.layouts.slots[id].builder = Some(self.steps.len());
         self.delay_instruction(source, to, op);
         Data::Pending(to)
     }

@@ -97,7 +97,7 @@ pub(super) fn plain_selection(
     let ListOp::Select { test, yes, no } = inst.op else {
         return None;
     };
-    let concrete = |i| matches!(publish.get(i), Some(Event::List));
+    let concrete = |i| matches!(publish.get(i), Some(Event::List { .. }));
     (inst.cast.is_none()
         && concrete(inst.to)
         && concrete(yes)
@@ -129,6 +129,9 @@ pub(super) use columns::{Columns, shape as row_shape};
 pub(super) enum Writer {
     Fixed(Base),
     Build(usize),
+    // A bare [] is never pinned in place. Each constraint first
+    // creates its own alias, so the original stays polymorphic.
+    Empty,
 }
 
 pub(super) fn ungroup_element(item: Node) -> Check<Node> {
@@ -235,8 +238,28 @@ impl Driver<'_> {
 
     pub(super) fn list_slot(&mut self, ty: Expr) -> usize {
         let id = self.transfer_cell(ty);
-        self.publish[id] = Event::List;
+        self.publish[id] = Event::List {
+            writer: None,
+            tag: None,
+        };
         id
+    }
+
+    pub(super) fn fixed_list_slot(&mut self, ty: Expr, base: Base) -> usize {
+        let id = self.transfer_cell(ty);
+        self.publish[id] = Event::List {
+            writer: Some(Writer::Fixed(base)),
+            tag: None,
+        };
+        self.list_roots.push((id, base));
+        id
+    }
+
+    pub(super) fn list_tag(&self, id: usize) -> Option<Base> {
+        match self.publish.get(id)? {
+            Event::List { tag, .. } => *tag,
+            _ => None,
+        }
     }
 
     pub(super) fn text_input(&mut self, texts: Rc<[Arc<str>]>) -> usize {
@@ -244,17 +267,14 @@ impl Driver<'_> {
     }
 
     pub(super) fn emit_list(&mut self, op: ListOp, ty: Expr) -> usize {
-        let to = self.list_slot(ty);
-        if self.attached.list_keys || !self.attached.list_eq.is_empty() {
-            let tag = |id| {
-                self.fixed_list(id)
-                    .or_else(|| self.list_tags.get(&id).copied())
-            };
+        let to = self.transfer_cell(ty);
+        let tag = if self.attached.list_keys || !self.attached.list_eq.is_empty() {
+            let tag = |id| self.fixed_list(id).or_else(|| self.list_tag(id));
             let merge = |x, y| match (x, y) {
                 (Some(a), Some(b)) if a != b => None,
                 (a, b) => a.or(b),
             };
-            let inherited = match &op {
+            match &op {
                 ListOp::Alias(i)
                 | ListOp::Half { source: i, .. }
                 | ListOp::Trim { source: i, .. }
@@ -265,13 +285,19 @@ impl Driver<'_> {
                 ListOp::Concat(ids) => ids.iter().copied().map(tag).fold(None, merge),
                 ListOp::Lengths(_) => Some(Base::Int),
                 _ => None,
-            };
-            if let Some(tag) = inherited {
-                self.list_tags.insert(to, tag);
             }
-        }
-        self.list_writers
-            .insert(to, Writer::Build(self.steps.len()));
+        } else {
+            None
+        };
+        let writer = if matches!(&op, ListOp::Pack(v) if v.is_empty()) {
+            Writer::Empty
+        } else {
+            Writer::Build(self.steps.len())
+        };
+        self.publish[to] = Event::List {
+            writer: Some(writer),
+            tag,
+        };
         self.steps
             .push(Step::List(Box::new(Instruction { to, op, cast: None })));
         to
@@ -410,8 +436,8 @@ impl Driver<'_> {
             .collect::<Check<Vec<_>>>()?;
         let ty = center(&ids);
         let id = self.emit_list(ListOp::Pack(ids), ty);
-        if let Some(base) = tag {
-            self.list_tags.insert(id, base);
+        if let Event::List { tag: saved, .. } = &mut self.publish[id] {
+            *saved = tag;
         }
         Ok(id)
     }
@@ -427,9 +453,7 @@ impl Driver<'_> {
     }
 
     pub(super) fn general_empty(&self, i: usize) -> bool {
-        matches!(self.list_writers.get(&i), Some(Writer::Build(pc))
-            if matches!(&self.steps[*pc], Step::List(op)
-                if matches!(&op.op, ListOp::Pack(v) if v.is_empty()) && op.cast.is_none()))
+        matches!(self.list_writer(i), Some(Writer::Empty))
     }
 
     pub(super) fn bind_list(&mut self, i: usize, body: &Node) -> Data {
@@ -438,7 +462,7 @@ impl Driver<'_> {
             .is_ok_and(|n| matches!(n.kind(), K::ListExpression | K::IdentifierExpression));
         // Bare [] and its aliases remain schemes. An application returning
         // an empty list has its own single weak center (§4.7).
-        if !self.list_writers.contains_key(&i) || (!literal && self.general_empty(i)) {
+        if self.list_writer(i).is_none() || (!literal && self.general_empty(i)) {
             Data::Sequence(self.copy_list(i))
         } else {
             Data::Sequence(i)
@@ -454,11 +478,8 @@ impl Driver<'_> {
     }
 
     pub(super) fn fixed_list(&self, i: usize) -> Option<Base> {
-        self.writer_target(*self.list_writers.get(&i)?)
-    }
-
-    pub(super) fn writer_target(&self, writer: Writer) -> Option<Base> {
-        match writer {
+        match self.list_writer(i)? {
+            Writer::Empty => None,
             Writer::Fixed(base) => Some(base),
             Writer::Build(pc) => {
                 let Step::List(writer) = &self.steps[pc] else {
@@ -477,14 +498,20 @@ impl Driver<'_> {
                 Err(mismatch(site))
             };
         }
-        if !self.list_writers.contains_key(&i) || self.general_empty(i) {
+        if matches!(self.list_writer(i), None | Some(Writer::Empty)) {
             let from = i;
             i = self.emit_list(ListOp::Alias(i), Expr::Read(i + 1));
             self.list_links.push((from, i));
         }
-        let Writer::Build(pc) = self.list_writers[&i] else {
+        let Some(Writer::Build(pc)) = self.list_writer(i) else {
             unreachable!("unconstrained list builder")
         };
+        self.list_roots.push((i, target));
+        self.cast_list(i, pc, target);
+        Ok(i)
+    }
+
+    pub(super) fn cast_list(&mut self, i: usize, pc: usize, target: Base) {
         let Step::List(writer) = &mut self.steps[pc] else {
             unreachable!("list writer")
         };
@@ -494,7 +521,6 @@ impl Driver<'_> {
         writer.cast = Some(target);
         let init = std::mem::replace(&mut self.cells[i], Expr::Read(0));
         self.cells[i] = ascribe(init, writer.cast);
-        Ok(i)
     }
 
     pub(super) fn append_list(&mut self, a: usize, b: usize) -> usize {
@@ -571,12 +597,8 @@ impl Driver<'_> {
         let target = self
             .fixed_list(a)
             .or_else(|| self.fixed_list(b))
-            .or_else(|| {
-                self.list_tags
-                    .get(&a)
-                    .or_else(|| self.list_tags.get(&b))
-                    .copied()
-            })
+            .or_else(|| self.list_tag(a))
+            .or_else(|| self.list_tag(b))
             .unwrap_or(Base::Int);
         let a = self.pin_list(a, target, site)?;
         let b = self.pin_list(b, target, site)?;

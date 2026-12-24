@@ -49,7 +49,7 @@ impl ArticlePage {
     }
 
     pub(in super::super) fn spacing(&self, out: &mut String) {
-        if self.xe.is_some() {
+        if self.xe.is_some() || self.is_native() {
             return;
         }
         // Use the class's own sectioning commands. The PDF renderer

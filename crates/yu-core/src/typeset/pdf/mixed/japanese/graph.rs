@@ -47,6 +47,7 @@ pub enum Path {
     Panel(P, P, Pen),
     Canvas(P),
     Segment(P, P, bool, Pen),
+    DoubleArrow(P, P, bool, Pen),
     Quadratic(P, P, P, Pen),
     Cubic(P, P, P, P, f32, Pen),
     Plot(Vec<P>, usize, bool, bool, Pen),
@@ -193,6 +194,9 @@ impl Builder {
                     s.number(1, 2_000_000)? as f32 * 0.001,
                 ]),
                 "segment" => Path::Segment(s.point()?, s.point()?, s.number(0, 1)? != 0, s.pen()?),
+                "double-arrow" => {
+                    Path::DoubleArrow(s.point()?, s.point()?, s.number(0, 1)? != 0, s.pen()?)
+                }
                 "quadratic" => Path::Quadratic(s.point()?, s.point()?, s.point()?, s.pen()?),
                 "cubic" => Path::Cubic(
                     s.point()?,
@@ -990,6 +994,29 @@ fn draw(
                 paths.push(path);
             }
             Path::Brace(a, b, h, raise, pen) => paths.push(pen.path(brace(a, b, h, raise), false)),
+            Path::DoubleArrow(a, b, bars, pen) => {
+                let delta = sub(b, a);
+                let length = delta[0].hypot(delta[1]);
+                if length < 0.01 {
+                    return None;
+                }
+                let axis = mul(delta, 1. / length);
+                let mut ends = [a, b];
+                if bars {
+                    // PGF's Bar uses a zero-length Tee Barb. Its width
+                    // is 3 TeX points plus four times the line width.
+                    let normal = mul([-axis[1], axis[0]], 1.5 * PT + 2. * pen.width);
+                    for (point, direction) in ends.iter_mut().zip([1., -1.]) {
+                        let offset = mul(axis, direction * pen.width * 0.5);
+                        let center = add(*point, offset);
+                        paths.push(pen.path(vec![sub(center, normal), add(center, normal)], false));
+                        *point = add(center, offset);
+                    }
+                }
+                let start = cm_tip(&mut paths, ends[0], ends[1], pen);
+                let end = cm_tip(&mut paths, ends[1], ends[0], pen);
+                paths.push(pen.path(vec![start, end], false));
+            }
             Path::Segment(a, b, arrow, pen) => {
                 paths.push(pen.path(vec![a, b], false));
                 if arrow {

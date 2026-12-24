@@ -44,8 +44,12 @@ my dash s =
     if s == "solid": "0" else if s == "dashed": "1" else if s == "dense": "2"
     else if s == "loose": "3" else if s == "dotted": "4" else: builtin::abort "unknown line pattern"
 
-pub segment({width=0.4,stroke=(0,0,0),pattern = "solid",arrow=0.0,vector=false},a:(float,float),b:(float,float)) =
-    if vector:
+pub segment({width=0.4,stroke=(0,0,0),pattern = "solid",arrow=0.0,vector=false,tips = ""},a:(float,float),b:(float,float)) =
+    if not (tips == ""):
+        if not vector and arrow == 0.0 and pattern == "solid": () else: builtin::abort "conflicting line tips"
+        my bar = if tips == "both": "0" else if tips == "measure": "1" else: builtin::abort "unknown pair of tips"
+        path("double-arrow "+coord(a)+" "+coord(b)+" "+bar+pen(width,stroke,((-1),(-1),(-1)),0.0))
+    else if vector:
         if arrow == 0.0 and pattern == "solid": () else: builtin::abort "a vector specifies its own tip and pattern"
         path("segment "+coord(a)+" "+coord(b)+" 1"+pen(width,stroke,((-1),(-1),(-1)),0.0))
     else: path("trace "+coord(a)+" "+coord(b)+" "+pt(arrow)+" "+dash(pattern)+pen(width,stroke,((-1),(-1),(-1)),0.0))

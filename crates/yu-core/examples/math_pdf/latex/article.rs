@@ -1,6 +1,8 @@
 //! Rebuild LaTeX page settings from checked, editable js-v1 spans.
 mod blocks;
 pub(super) mod lists;
+mod native;
+pub(super) use native::size_command;
 mod running;
 mod spacing;
 use super::Span;
@@ -50,7 +52,12 @@ impl Class {
 
     pub(super) fn preamble(self, ja: bool, page: Option<&ArticlePage>) -> String {
         if self == Self::Article {
-            return "\\numberwithin{equation}{section}\n\\counterwithin{figure}{section}\n\\counterwithin{table}{section}\n".into();
+            let mut out = String::new();
+            if !page.is_some_and(|p| p.document_equations) {
+                out.push_str("\\numberwithin{equation}{section}\n");
+            }
+            out.push_str("\\counterwithin{figure}{section}\n\\counterwithin{table}{section}\n");
+            return out;
         }
         // book and report already give figures, tables and equations a
         // chapter counter. book has no abstract environment of its own.
@@ -111,6 +118,10 @@ impl Class {
 pub(super) struct Statements(BTreeMap<(String, String), String>);
 
 impl Statements {
+    pub(super) fn needs_counter(&self) -> bool {
+        self.0.keys().any(|(family, _)| family.is_empty())
+    }
+
     pub(super) fn titles(&self) -> impl Iterator<Item = char> + '_ {
         self.0.keys().flat_map(|(_, title)| title.chars())
     }
@@ -268,7 +279,7 @@ pub(super) fn layout_marker(
             let skip = if gap == 0 {
                 page.parskip
             } else {
-                (gap - 1) as f32 / 1000.
+                page.unscaled((gap - 1) as f32 / 1000.)
             };
             out.push_str("\n\\par");
             page.font(out, size)?;
@@ -302,6 +313,7 @@ pub(super) fn front_size(name: &str) -> Result<Option<u8>, String> {
 
 #[derive(Clone, Copy)]
 pub(super) struct Metrics {
+    pub(super) native_mag: Option<f32>,
     cjk: f64,
     em: f32,
     leading: f32,
@@ -309,7 +321,7 @@ pub(super) struct Metrics {
 }
 impl Metrics {
     pub(super) fn jsclasses(self) -> bool {
-        self.xe.is_none()
+        self.xe.is_none() && self.native_mag.is_none()
     }
 
     // Japanese JFM depth is .12zw, independent of the ink box of
@@ -329,6 +341,7 @@ impl Metrics {
 
 // Only bounded numbers are interpolated into the generated preamble.
 pub(super) struct ArticlePage {
+    native: Option<native::Native>,
     pub(super) design: u8,
     pub(super) em: f32,
     pub(super) leading: f32,
@@ -340,6 +353,7 @@ pub(super) struct ArticlePage {
     cover: bool,
     open_left: bool,
     section_equations: bool,
+    document_equations: bool,
     pub(super) english: bool,
     xe: Option<u8>,
     parskip: f32,
@@ -357,7 +371,7 @@ impl ArticlePage {
     // the tabular strut in the author row and the closing paragraph glue.
     // The two-column class uses the body pitch in that tabular.
     pub(super) fn maketitle(&self, out: &mut String) {
-        if self.xe.is_some() {
+        if self.xe.is_some() || self.is_native() {
             out.push_str("\\maketitle\n");
             return;
         }
@@ -381,11 +395,20 @@ impl ArticlePage {
     }
 
     pub(super) fn jsclasses(&self) -> bool {
-        self.xe.is_none()
+        self.xe.is_none() && !self.is_native()
+    }
+
+    pub(super) fn is_native(&self) -> bool {
+        self.native.is_some()
+    }
+
+    pub(super) fn unscaled(&self, n: f32) -> f32 {
+        n / self.native.as_ref().map_or(1., |js| js.mag as f32)
     }
 
     pub(super) fn font_metrics(&self) -> Metrics {
         Metrics {
+            native_mag: self.native.as_ref().map(|js| js.mag as f32),
             cjk: self.cjk,
             em: self.em,
             leading: self.leading,
@@ -398,7 +421,13 @@ impl ArticlePage {
             .ok()
             .filter(|n| (5..=48).contains(n))
             .ok_or("invalid body size")?;
-        if self.skips.is_some() && self.xe.is_none() {
+        if self.is_native()
+            && let Some(name) = size_command(n)
+        {
+            write!(out, r"\{name} ").unwrap();
+            return Ok(());
+        }
+        if self.skips.is_some() && self.jsclasses() {
             write!(
                 out,
                 r"\renewcommand{{\yuDisplayPitch}}{{{:.5}bp}}",
@@ -544,10 +573,13 @@ impl ArticlePage {
             writeln!(geometry, r"\setlength{{\columnsep}}{{{gutter:.6}bp}}\setlength{{\columnseprule}}{{{rule:.6}bp}}").unwrap();
         }
         running::write(&mut geometry, &fields, leading)?;
+        let native = native::Native::read(&fields, class, pw, ph);
+        let mag = native.as_ref().map_or(1., |js| js.mag);
         Some(Self {
+            native,
             design,
-            em: em as f32,
-            leading: leading as f32,
+            em: (em / mag) as f32,
+            leading: (leading / mag) as f32,
             geometry,
             cjk,
             ipaex: fields.get("ipaex") == Some(&"true"),
@@ -558,18 +590,20 @@ impl ArticlePage {
                 .map_or(class != Class::Article, |v| *v == "true"),
             open_left: fields.get("open") == Some(&"2"),
             section_equations: fields.get("equations") == Some(&"section"),
+            document_equations: fields.get("equations") == Some(&"document"),
             english: fields.get("english") == Some(&"true"),
             xe: fields
                 .get("xe")
                 .and_then(|s| s.parse().ok())
                 .filter(|n| (10..=12).contains(n)),
-            parskip: length("parskip").filter(|&v| v < height).unwrap_or(0.) as f32,
+            parskip: (length("parskip").filter(|&v| v < height).unwrap_or(0.) / mag) as f32,
             spread: spread as f32,
-            cv: length("cv")
+            cv: (length("cv")
                 .filter(|v| (0.6..=3.).contains(&(v / em)))
-                .unwrap_or(leading) as f32,
+                .unwrap_or(leading)
+                / mag) as f32,
             columns,
-            width: width as f32,
+            width: (width / mag) as f32,
             sub: (
                 length("sub_before").filter(|&n| n < height).unwrap_or(0.),
                 length("sub_after").filter(|&n| n < height).unwrap_or(0.),

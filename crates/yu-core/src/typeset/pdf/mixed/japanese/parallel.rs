@@ -119,6 +119,7 @@ impl Pair {
 // cut. Thus a vertically centered right pane may start above the left.
 #[derive(Clone)]
 pub(in super::super) struct Position {
+    pub dx: f32,
     pub dy: i64,
     pub relative: i64,
     pub up: u64,
@@ -239,6 +240,7 @@ impl PageStyle {
                             + old.as_ref().map_or(place.offset, |v| v.dy);
                         let (up, down) = place.label.unwrap_or((row.up, row.down));
                         let mut physical = old.unwrap_or(Position {
+                            dx: 0.,
                             dy: 0,
                             relative: 0,
                             up,

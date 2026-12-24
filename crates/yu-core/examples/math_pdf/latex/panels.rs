@@ -10,6 +10,10 @@ use std::fmt::{self, Write};
 // A plain TeX rule is an editable rectangle at a fixed two-point
 // design. A centered TikZ float would add line boxes around it.
 pub(super) fn hrule(data: &str) -> Result<String, String> {
+    horizontal_rule(data, 1., None)
+}
+
+pub(super) fn horizontal_rule(data: &str, mag: f32, line: Option<f32>) -> Result<String, String> {
     use Segment::{Close, Line, Move};
     let drawing = Drawing::<()>::read(data, 32, |_, _| Err("label inside horizontal rule".into()))?;
     let (w, h) = (drawing.w, drawing.h);
@@ -30,7 +34,13 @@ pub(super) fn hrule(data: &str) -> Result<String, String> {
         return Err("invalid rule dimensions".into());
     }
     let [r, g, b] = p.fill.ok_or("unfilled rule")?;
-    let rule = format!(r"\hrule width {:.6}bp height {:.6}bp", w / 500., h / 500.);
+    let width = w as f64 / (500. * f64::from(mag));
+    let height = h as f64 / (500. * f64::from(mag));
+    let rule = if line.is_some_and(|v| (f64::from(v) - width).abs() < 0.01) {
+        format!(r"\hrule height {height:.6}bp")
+    } else {
+        format!(r"\hrule width {width:.6}bp height {height:.6}bp")
+    };
     Ok(if [r, g, b] == [0; 3] {
         format!("\n\\par{rule}\n")
     } else {
@@ -42,6 +52,16 @@ pub(super) fn render(kind: &str, data: &str) -> Result<String, String> {
     render_with_unit(kind, data, None)
 }
 
+pub(super) fn render_article(kind: &str, data: &str, unit: f64) -> Result<String, String> {
+    // Line weights, dash lengths, coordinates and node text all share
+    // the same em. Restrict the selection to the measured picture box.
+    let font = format!(
+        "\\fontsize{{{unit:.5}bp}}{{{:.5}bp}}\\selectfont\n",
+        1.2 * unit
+    );
+    render_panel(kind, data, None, &font)
+}
+
 // A full-slide drawing with a physical unit is anchored to the top left.
 // Fitting it to the text width would also move progress bars and rules.
 pub(super) fn render_with_unit(
@@ -49,11 +69,16 @@ pub(super) fn render_with_unit(
     data: &str,
     unit: Option<u16>,
 ) -> Result<String, String> {
+    render_panel(kind, data, unit, "")
+}
+
+fn render_panel(kind: &str, data: &str, unit: Option<u16>, font: &str) -> Result<String, String> {
     // graphicx measures the contents once. Keep small panels at their
     // natural size and shrink wide ones to the current column or float.
     let mut out = String::new();
     if unit.is_none() {
         out.push_str("\\resizebox{\\ifdim\\width>\\linewidth\\linewidth\\else\\width\\fi}{!}{%\n");
+        out.push_str(font);
     }
     match kind {
         "grid" => table(&mut out, data)?,

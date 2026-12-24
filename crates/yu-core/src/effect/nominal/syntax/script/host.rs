@@ -40,6 +40,10 @@ impl Host {
         files: &mut Files,
         server: &mut Server,
         resource: &mut impl FnMut(&str) -> Result<Arc<str>, String>,
+        shape: impl FnOnce(
+            crate::recursive::branch::handlers::ShapeOp,
+            &str,
+        ) -> Result<Arc<str>, RunError>,
         args: impl FnOnce(ArgSource) -> Arguments,
     ) -> Result<Response, RunError> {
         match request {
@@ -66,6 +70,7 @@ impl Host {
             RequestKind::Accept(_) | RequestKind::Respond { .. } => {
                 Err(unavailable("std::io::net::server", site))
             }
+            RequestKind::Shape(action, value) => shape(action, value).map(Response::Shape),
             RequestKind::Resource(path) => resource(path)
                 .map(Response::Resource)
                 .map_err(|message| RunError::Abort(message.into())),

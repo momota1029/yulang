@@ -203,7 +203,17 @@ my compose_zones(s:frame_state,body:rows) = {
 my talk_frame(tabs:list (str,str),footer:str,total:int,s:frame_state,title:phrase,body:rows) =
     my front = page_furniture s tabs footer total
     my content = compose_zones s body
-    on_slide: rows {items:front+heading(s,title)+content,}
+    my deck_title = heading s title
+    // A free paragraph needs to clear the placed title too. A frame
+    // with zones or overlays already positions its own body.
+    my $free = true
+    for p in content:
+        if p.kind == "place-start" or p.kind == "slide-pause": &free = false
+    my below =
+        if $free and builtin::length content > 0 and builtin::length deck_title > 0:
+            (panel_rows 25 56 448 210 false (rows {items:content,})).items
+        else: content
+    on_slide: rows {items:front+deck_title+below,}
 
 pub talk({tabs=[],footer = "",total=0},manuscript) =
     my document = compose_pages: \p ->

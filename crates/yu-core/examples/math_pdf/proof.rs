@@ -568,10 +568,8 @@ impl Preview {
         if let Some(guide) = files.get(Path::new(".yumark-reference")) {
             attach_reference(&mut commands, guide);
         }
-        if let Some(data) = files.get(Path::new(".yumark-media"))
-            && data.len() <= 96 * 1024
-            && let Ok(sizes) = serde_json::from_str::<HashMap<String, (u32, u32)>>(data)
-        {
+        if let Some(data) = files.get(Path::new(".yumark-media")) {
+            let sizes = scene::graphic::dimensions(data);
             scene::graphic::measure(&mut commands, |name| sizes.get(name).copied());
         }
         let mut layout = Layout {

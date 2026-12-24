@@ -5,7 +5,7 @@ use std::mark::tabular::{*, table, row, cells, cell, shortstack}
 use std::mark::drawing::*
 use std::mark::typeset::*
 use std::mark::print::{*, reference_rows}
-use std::mark::article::{*, write_article, list_item, note, contents, center, author, affiliation, keywords}
+use std::mark::article::{*, write_article_with_equations, list_item, numbered_list, bullet_list, note, contents, center, author, affiliation, keywords}
 
 pub use table
 pub use row
@@ -13,6 +13,8 @@ pub use cells
 pub use cell
 pub use shortstack
 pub use list_item
+pub enumerate = numbered_list
+pub itemize = bullet_list
 pub use note
 // The TeX author field retains inline formatting such as an email address.
 // The direct page renderer places the same text in its bottom note area.
@@ -127,6 +129,8 @@ my japanese family engine {
     rule_before = 0.0, rule_after = 0.0, rule_only = 0.0, sub_before = 0.0, sub_after = 0.0,
     text_ink = "", muted = "", blueink = "", mint = "", teal = "",
     gutter = -1.0, column_rule = 0.0, jot = 3.0, section_equations = false,
+    equations = if family == "article" or section_equations: "section" else: "chapter",
+    display_spacing = (-1.0,0.0,0.0),
     display_above = -1.0, display_below = -1.0, short_above = 0.0, short_below = -1.0
 } manuscript =
     my magnification = if magnify: scale else: 1.0
@@ -162,13 +166,23 @@ my japanese family engine {
     my even = if twoside: pw-line-inner else: inner
     my indent = if parindent > -1.0: parindent*pt else if xe: (if size == 11: 17.0 else if size == 12: 18.0 else: 15.0)*pt else: zw
     my column_gap = if gutter > -1.0: gutter*pt else: 2.0*zw
-    my above = if display_above > -1.0: display_above*pt else if xe: skip else: 1.1*em
-    my below = if display_below > -1.0: display_below*pt else if xe: skip else: 0.9*em
+    // A common display skip has a natural length, stretch, and shrink
+    // (in TeX points). Asymmetric and short skips remain independent.
+    my (distance,grow,shrink) = display_spacing
+    my above = if display_above > -1.0: display_above*pt else if distance > -1.0: distance*pt else if xe: skip else: 1.1*em
+    my below = if display_below > -1.0: display_below*pt else if distance > -1.0: distance*pt else if xe: skip else: 0.9*em
     my short = if short_below > -1.0: short_below*pt else if xe: (if size == 10: 6.0 else: 6.5)*pt else: 0.9*em
     my faces = nearest(1000.0*scale/magnification)
     my title = title_scale*zw
     my optical = if fixed: 1000 else: faces
-    my equations = if section_equations: " equations=section" else: ""
+    my continuous = equations == "document"
+    my counter = if family == "article":
+        if continuous: " equations=document"
+        else if equations == "section": ""
+        else: builtin::abort "article equations must be document or section"
+    else if equations == "chapter": ""
+    else if equations == "section": " equations=section"
+    else: builtin::abort "book and report equations must be chapter or section"
     my head_l = if left_head == "": "" else: " left_head="+left_head
     my head_r = if right_head == "": "" else: " right_head="+right_head
     my foot_l = if left_foot == "": "" else: " left_foot="+left_foot
@@ -181,23 +195,40 @@ my japanese family engine {
     my title_style = " title="+title.show+" rule_before="+(rule_before*pt).show+" rule_only="+(rule_only*pt).show+" rule_after="+(rule_after*pt).show+" sub_before="+(sub_before*pt).show+" sub_after="+(sub_after*pt).show
     my furniture = if left_head == "" and right_head == "" and left_foot == "": "" else: " head_rule="+(head_rule*pt).show+" folio="+folio
     my heads = title_style+" headsep="+header.show+" footskip="+footer.show+" open="+opening.show+" cover="+cover.show+" custom="+custom.show+furniture
-    my math = " above="+above.show+" below="+below.show+" above_short="+(short_above*pt).show+" below_short="+short.show+" jot="+(jot*pt).show+equations
+    my flex = if distance < 0.0: "" else: " display_plus="+(grow*pt).show+" display_minus="+(shrink*pt).show
+    my math = " above="+above.show+" below="+below.show+" above_short="+(short_above*pt).show+" below_short="+short.show+" jot="+(jot*pt).show+counter+flex
     my font_info = " design_scale="+faces.show+" optical="+optical.show+" modern="+modern.show+" english="+english.show
     my cols = if columns == 2: " columns=2 gutter="+column_gap.show+" columnrule="+(column_rule*pt).show else: ""
-    my style = sheet+area+heads+math+font_info+cols+head_l+head_r+foot_l+links+colors+options
+    // Keep class options for editable LaTeX. The PDF engine needs only the
+    // dimensions above, which alone cannot distinguish nomag from nomag*,
+    // class defaults from geometry, or a centred two-sided page from one-sided.
+    my native = if editor_latex and (engine == "js" or engine == "lua") and scale == design size and sheet_width < 0.0 and sheet_height < 0.0:
+        my mode = if magnify: "mag" else if fixed: "fixed" else: "nomag"
+        my layout = not (left < 0.0 and right < 0.0 and top < 0.0 and bottom < 0.0) or width > 0.0 or height > 0.0 or not (sheetscale == 1.0)
+        my stock_info = " stock="+stock+" landscape="+landscape.show+" sheetscale="+sheetscale.show
+        my geometry = " geometry="+layout.show+" twoside="+twoside.show+" numbering="+folio
+        my overrides = " setfooter="+(not (footskip < 0.0)).show+" setheader="+(not (headsep < 0.0)).show
+        " engine="+engine+" size="+size.show+" mag="+mode+stock_info+geometry+overrides
+    else: ""
+    my style = sheet+area+heads+math+font_info+cols+head_l+head_r+foot_l+links+colors+options+native
     my head = if running == "": "none" else: fixed_head running
     my w = whole(line+0.999999)
     my h = nearest block
     my line_size = nearest zw
     my page = page_format {width:pw,height:ph,inner:inner,outer:pw-w-inner,top:down,bottom:ph-h-down,leading:nearest leading}
-    write_article: language {} "en": \f ->
+    write_article_with_equations continuous: language {} "en": \f ->
         my setup = page_setup(area=just (line_size,880,w,h,true), left=head, right=head, position=folio, page)
         my body = paragraph(with_size(f.render manuscript,10), para {align:"auto",indent:nearest indent,before:0})
         my start = setup.items.map: \p -> structural style p
         my one = 1.0 * nearest(1000.0*em)
         my thm_gap = nearest((1000.0 * nearest(5000.0*pt))/one)
         my proof_gap = if engine == "xe": thm_gap else: nearest((1000.0 * nearest(500.0*zw))/one)
-        my content = body.items.map(front_matter line pt thm_gap proof_gap)
+        my content = body.items.map: \p ->
+            if p.target.family == "depth" and not editor_latex and not (engine == "xe"):
+                my title = if english: "Contents" else: "目次"
+                my kind = if family == "article": "article" else: "book"
+                span {font:p.font,kind:p.kind,content:p.content,target:cite_at "depth" (kind+" "+title) p.target.level}
+            else: front_matter line pt thm_gap proof_gap p
         rows {items:start+content,}
 
 pub xearticle = japanese "article" "xe"
@@ -493,23 +524,24 @@ pub newstep caption series within {ref = ""} (d: _ -> [typography] rows) =
             rows {items:[structural "statement" p,heading]+title+[cue "after-statement"],}
         _ -> ((paper {site:"",}).render_block(phrase {items:[heading],}))
 
-pub newtheorem caption series within {ref = "", title = ""} (d: _ -> [typography] rows) =
+pub newtheorem {style = "plain"} caption series within {ref = "", title = ""} (d: _ -> [typography] rows) =
     my prefix = if within == "section": "texsec-" else if within == "chapter": "texchap-" else if within == "unnumbered": "texstar-" else if within == "Alph": "texalpha-" else: "texdoc-"
     my name = if within == "unnumbered": caption else: caption+" "
-    my body = fragment d
-    my face = change current() {fonts:faces(heavy=1,1),}
+    my body = if style == "plain" and not editor_latex: with_body(fragment d, 2) else: fragment d
+    my tag = if ref == "": "statement" else: "statement-labelled"
+    my face = change current() {fonts:single(if style == "remark": 2 else: 1),}
     my heading = span {font:face,kind:"heading",content:name,target:cite (prefix+series) ref}
     my extra = if title == "": [] else: (head_text (" ("+title+")")).items
     my suffix = extra + head_dot().items + [head_gap "theorem"]
-    if editor_latex: latex_statement (prefix+series) caption ref "plain" title body
+    if editor_latex: latex_statement (prefix+series) caption ref style title body
     else: case body.items:
         [p,..rest] ->
             my parts = if has_head_flag rest "theorem-note": rest else: suffix + rest
-            if p.kind == "paragraph": rows {items:[structural "statement" p,heading] + parts + [cue "after-statement"],}
+            if p.kind == "paragraph": rows {items:[structural tag p,heading] + parts + [cue "after-statement"],}
             else:
                 // A display or list starts on a fresh line. Its heading still
                 // owns the usual title, punctuation and reference destination.
-                my intro = span {font:current(),kind:"paragraph",content:"",target:cite "layout" "statement"}
+                my intro = span {font:current(),kind:"paragraph",content:"",target:cite "layout" tag}
                 rows {items:[intro,heading] + extra + head_dot().items + body.items + [cue "after-statement"],}
         _ -> body
 
@@ -520,7 +552,7 @@ pub proof_title(d: _ -> [typography] phrase) =
     else:
         my title = proof_intro: with_body(d(paper {site:"",}),2)
         phrase {items:[head_flag "proof-title"] + title.items,}
-pub newproof caption {title = caption, mark = true} (d: _ -> [typography] rows) =
+pub newproof caption {title = caption, mark = true, separate = false} (d: _ -> [typography] rows) =
     my body = fragment d
     my start = proof_intro: with_body(head_text(title+"."),2)
     my first = case body.items:
@@ -531,15 +563,18 @@ pub newproof caption {title = caption, mark = true} (d: _ -> [typography] rows) 
         _ -> ((paper {site:"",}).render_block start).items + body.items
     // A display closes the current paragraph. In vertical mode the
     // end-of-proof box starts a line of its own at the right margin.
-    my $separate = false
+    my $vertical = false
     for p in first:
-        if p.kind == "paragraph": &separate = false
-        if p.kind == "display" or p.kind == "drawing" or p.kind == "sketch" or p.kind == "graphic" or p.kind == "list-start" or p.kind == "list-item": &separate = true
+        if p.kind == "paragraph": &vertical = false
+        if p.kind == "display" or p.kind == "drawing" or p.kind == "sketch" or p.kind == "graphic" or p.kind == "list-start" or p.kind == "list-item": &vertical = true
     my ending =
         if not mark: []
-        else if $separate: [cue "qed-row"] + ((paper {site:"",}).render_block(qed())).items
+        else if separate or $vertical: [cue "qed-row"] + ((paper {site:"",}).render_block(qed())).items
         else: qed().items
-    if editor_latex: latex_proof title mark body
+    if editor_latex and separate and mark:
+        my end = span {font:standard,kind:"statement-end",content:"",target:cite "paragraph-start" ""}
+        latex_proof title mark: rows {items:body.items + [end],}
+    else if editor_latex: latex_proof title mark body
     else: rows {items:[cue "proof"] + first + ending + [cue "after-proof"],}
 
 pub figure_caption(family: str, name: str, key: str, d: _ -> [typography] rows) =

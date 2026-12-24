@@ -12,6 +12,22 @@ fn mp(pt: f32) -> u64 {
     (pt * 1000.).round() as u64
 }
 
+// TeX's page builder uses the same integer badness as the line breaker.
+// Infinitely bad pages tie even if their break penalties differ.
+fn page_cost(used: u64, target: u64, stretch: u64, shrink: u64, penalty: i32) -> i32 {
+    if used > target.saturating_add(shrink) {
+        return i32::MAX;
+    }
+    let flexibility = if used > target { shrink } else { stretch };
+    let ratio = used.abs_diff(target) as f64 / flexibility.max(1) as f64;
+    let badness = super::horizontal::optimum::badness(ratio) as i32;
+    if badness == 10000 {
+        100000
+    } else {
+        badness + penalty
+    }
+}
+
 impl PageStyle {
     pub(in super::super) fn blank_before(&self, index: usize, p: &Paragraph) -> bool {
         let b = &p.composition;
@@ -174,7 +190,7 @@ impl PageStyle {
         r.up.max(mp(extra))
     }
 
-    pub(super) fn chain(
+    pub(in super::super) fn chain(
         &self,
         rows: &mut [Row],
         ps: &[Paragraph],
@@ -400,6 +416,9 @@ impl PageStyle {
                 if matches!(before, Sub | Claim) {
                     v += self.sub_after * scale;
                 }
+                if p.composition.contents.is_some_and(|line| line.primary) {
+                    v += em;
+                }
                 if role == Box || before == Box {
                     v += 0.3 * em;
                 }
@@ -431,7 +450,7 @@ impl PageStyle {
                         v += 0.4 * self.cv;
                     }
                 } else {
-                    if matches!(before, Section | Subsection) {
+                    if matches!(before, Section | Subsection) && p.composition.contents.is_none() {
                         v += 0.5 * self.cv;
                     }
                     if p.composition.runin && !matches!(before, Section | Subsection | SmallSection)
@@ -609,7 +628,22 @@ impl PageStyle {
                         v = v.max(gap as f32 / 1000.);
                     }
                 }
-                if let Some(item) = p.composition.item.as_ref() {
+                let prior = &ps[prev.paragraph].composition;
+                if let Some(seq) = p.composition.sequence {
+                    if let Some(item) = p.composition.item.as_ref() {
+                        if item.first {
+                            v = v.max(seq.group.top(item.em, topsep) + parskip);
+                        } else {
+                            // The preceding display already contributed
+                            // its below-display skip, even at an item end.
+                            v = v.max(item.sep + if seq.group.compact { 0. } else { parsep });
+                        }
+                    }
+                } else if let Some(seq) = prior.sequence {
+                    if seq.last && !p.composition.qed_row {
+                        v = v.max(seq.group.top(self.em, topsep) + parskip);
+                    }
+                } else if let Some(item) = p.composition.item.as_ref() {
                     v = if item.first && before != Statement {
                         topsep + parskip
                     } else {
@@ -848,7 +882,7 @@ impl PageStyle {
                             let space = (r.baseline - prev.baseline)
                                 .saturating_sub(pitch.max(prev.down + r.up + mp(0.1 * em)));
                             let (plus, minus) = if (a == Display) != (b == Display) {
-                                (0.3 * em, 0.4 * em)
+                                self.display_flex.unwrap_or((0.3 * em, 0.4 * em))
                             } else if matches!(a, Section | Subsection | SmallSection) {
                                 // The terminating proof skip is before
                                 // the heading's null box. Both can stretch.
@@ -913,15 +947,6 @@ impl PageStyle {
                     // TeX minimises cubic badness plus a break penalty.
                     // A later break requiring a whole page of compressed
                     // glue should lose to a nearby natural one.
-                    let remaining = used(end).abs_diff(capacity) as f64;
-                    let flexibility = if used(end) > capacity {
-                        elastic
-                    } else {
-                        stretch
-                    };
-                    let badness = (100. * (remaining / flexibility.max(1) as f64).powi(3))
-                        .round()
-                        .min(10000.) as i32;
                     let next = &ps[rows[end].paragraph].composition;
                     let penalty = if next.runin && rows[at].paragraph != rows[end].paragraph {
                         -300
@@ -942,11 +967,24 @@ impl PageStyle {
                     } else {
                         0
                     };
-                    let cost = if badness == 10000 {
-                        100000
-                    } else {
-                        badness + penalty
-                    };
+                    let mut cost = page_cost(used(end), capacity, stretch, elastic, penalty);
+                    if self.xe == 0
+                        && next.labelled_statement
+                        && rows[end].paragraph != rows[at].paragraph
+                        && !matches!(
+                            ps[rows[at].paragraph].composition.role,
+                            Section | Subsection | SmallSection | Display
+                        )
+                    {
+                        // In a labelled trivlist the label's write node lies
+                        // after the fixed topsep. The following glue offers a
+                        // second legal breakpoint, after the previous depth
+                        // has entered the page total. Without it the first
+                        // line of a theorem can steal a line on this page.
+                        let depth = rows[at].down.min(mp(self.top_skip) / 2);
+                        let after_label = used(end) + depth + mp(0.5 * self.cv);
+                        cost = cost.min(page_cost(after_label, capacity, stretch, elastic, 0));
+                    }
                     if cost <= best {
                         last = end;
                         best = cost;

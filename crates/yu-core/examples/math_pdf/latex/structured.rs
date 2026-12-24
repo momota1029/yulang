@@ -237,13 +237,36 @@ impl Structure {
         Ok(())
     }
 
-    pub(super) fn declare(&self, out: &mut String, class: Class) -> Result<(), String> {
-        let mut counters = BTreeMap::new();
-        let mut style = "plain";
+    fn ordered(&self) -> Vec<&Statement> {
         // Prefer a theorem as the owner even if a lemma appears first.
         let mut ordered: Vec<_> = self.statements.iter().collect();
         ordered.sort_by_key(|s| !s.name.starts_with("theorem"));
-        for s in ordered {
+        ordered
+    }
+
+    pub(super) fn short_appendix(&self) -> String {
+        let mut out = String::new();
+        let mut counters = std::collections::BTreeSet::new();
+        for s in self.ordered() {
+            if (s.family.starts_with("texsec-") || s.family.is_empty())
+                && counters.insert(&s.family)
+            {
+                let name = &s.name;
+                writeln!(
+                    out,
+                    r"\renewcommand{{\the{name}}}{{\Alph{{section}}.\arabic{{{name}}}}}"
+                )
+                .unwrap();
+            }
+        }
+        out.push_str("\\renewcommand{\\theequation}{\\Alph{section}.\\arabic{equation}}\n");
+        out
+    }
+
+    pub(super) fn declare(&self, out: &mut String, class: Class) -> Result<(), String> {
+        let mut counters = BTreeMap::new();
+        let mut style = "plain";
+        for s in self.ordered() {
             let name = &s.name;
             let title = escape(&s.title)?;
             let family = &s.family;

@@ -91,6 +91,8 @@ pub(super) struct Shaped {
     pub links: Vec<(std::ops::Range<usize>, super::Hyperlink)>,
     pub label: Option<(super::japanese::decoration::Line<String>, u64)>,
     pub colors: Vec<(usize, [u8; 3])>,
+    // Byte bounds and measured ascent/depth, including the frame padding.
+    pub frames: Vec<(usize, usize, u64, u64)>,
 }
 
 impl Shaped {
@@ -208,10 +210,11 @@ pub(super) fn reflow<'a>(
                 f64::from(obj.down) * f64::from(size),
             )
         } else if let Content::Page(i) = run.content
-            && (matches!(p.slots[i].kind, super::ReservationKind::Deferred(_))
+            && (p.article_ink
+                || matches!(p.slots[i].kind, super::ReservationKind::Deferred(_))
                 || p.composition.enabled && p.slide_format.is_none())
         {
-            // jsclasses uses the height of the page digits. A full
+            // Both AMS and jsclasses use the height of the page digits. A full
             // ascender/descender pair can force lineskip on every entry.
             if initial {
                 let shaper = shapers.get_mut(run.face).ok_or(Error::Font)?;
@@ -269,6 +272,7 @@ pub(super) fn reflow<'a>(
         ));
     }
     let mut shaped = Shaped {
+        frames: p.composition.frames().map(|(l, r)| (l, r, 0, 0)).collect(),
         edges: [0.; 2],
         hyphens: vec![],
         wrapped: None,
@@ -311,7 +315,17 @@ pub(super) fn reflow<'a>(
         .map_or(full, |w| ((w / geo.scale).round() as u32).min(full));
     let side = (f64::from(p.composition.side.unwrap_or(p.side_inset as f32)) / f64::from(geo.scale))
         .round() as u32;
-    let right = if p.composition.left_only { 0 } else { side };
+    let mut right = if p.composition.left_only { 0 } else { side };
+    let mut side = side;
+    if !p.callouts.is_empty() {
+        let (left_pad, right_pad) = super::callout::insets(p);
+        side = side
+            .checked_add((left_pad / geo.scale).round() as u32)
+            .ok_or(Error::Geometry)?;
+        right = right
+            .checked_add((right_pad / geo.scale).round() as u32)
+            .ok_or(Error::Geometry)?;
+    }
     let text_width = full
         .checked_sub(side.checked_add(right).ok_or(Error::Geometry)?)
         .and_then(|w| w.checked_sub(marker.map_or(0, |m| m.inset)))
@@ -451,24 +465,12 @@ pub(super) fn reflow<'a>(
     *budget -= pieces.len();
     // Object replacement characters offer breaks on both sides. The
     // glue before an inline operator is elastic but never a legal cut.
-    // Carry the original start into the merged piece: the generic and
-    // English wrappers subtract it when measuring a line.
-    if p.inline_cuts.iter().any(|s| s.joined) {
-        let mut start = None;
-        pieces.retain_mut(|piece| {
-            if let Some((column, tracks)) = start.take() {
-                piece.start_column = column;
-                piece.tracks_start = tracks;
-            }
-            if !piece.hard
-                && p.inline_cuts
-                    .binary_search_by_key(&piece.end, |s| s.byte)
+    if !shaped.frames.is_empty() || p.inline_cuts.iter().any(|s| s.joined) {
+        super::glue::join(&mut pieces, |end| {
+            shaped.frames.iter().any(|&(a, b, _, _)| a < end && end < b)
+                || p.inline_cuts
+                    .binary_search_by_key(&end, |s| s.byte)
                     .is_ok_and(|i| p.inline_cuts[i].joined)
-            {
-                start = Some((piece.start_column, piece.tracks_start));
-                return false;
-            }
-            true
         });
     }
     let g = &mut shaped.glyphs;
@@ -507,6 +509,13 @@ pub(super) fn reflow<'a>(
         }
     }
     let em = |i: usize| dims[shaped.owners[i]].0;
+    let measured;
+    let p = if p.text_boxes.is_empty() {
+        p
+    } else {
+        measured = super::text_box::place(p, g, &mut pieces, em, geo.scale, text_width)?;
+        &measured
+    };
     let japanese = if (area.is_none() || p.slide_format.is_some())
         && marker.is_none()
         && !p.display_math
@@ -548,6 +557,7 @@ pub(super) fn reflow<'a>(
     };
     let body_ink = area.as_ref().is_some_and(|a| a.body_ink()) && geo.frame.is_some();
     let title_ascent = area.as_ref().map_or(0, |a| a.title_ascent());
+    let pad = (340. * p.composition.frame_unit(geo.settings.size)).round() as u64;
     let mut height = |g: &Glyphs, a: usize, b: usize, first: bool| {
         let (mut up, mut down) = match geo.frame.map(|f| f.ascent) {
             // A custom pitch uses the runs' own cells, including small type.
@@ -570,11 +580,12 @@ pub(super) fn reflow<'a>(
         }
         for (&owner, glyph) in shaped.owners[a..b].iter().zip(&g.items[a..b]) {
             let run = p.runs[owner];
+            let (mut rise, mut fall) = (0, 0);
             // The depth below the last baseline affects frame centering.
             // A line without descenders should not reserve a full cell.
             if !(body_ink && matches!(run.content, Content::Text)) {
-                up = up.max(dims[owner].1);
-                down = down.max(dims[owner].2);
+                rise = dims[owner].1;
+                fall = dims[owner].2;
             }
             if geo.frame.is_some()
                 && matches!(run.content, Content::Text)
@@ -598,12 +609,26 @@ pub(super) fn reflow<'a>(
                     None
                 };
                 let (u, d) = tex.unwrap_or_else(|| shapers[run.face].ink(glyph, size));
-                up = up.max(u);
-                down = down.max(d);
+                rise = rise.max(u);
+                fall = fall.max(d);
             }
+            // Inner boxes close first. Enclosing boxes include their rules.
+            for (l, r, top, bottom) in &mut shaped.frames {
+                if (*l..*r).contains(&glyph.text_range.start) {
+                    rise += pad;
+                    fall += pad;
+                    *top = (*top).max(rise);
+                    *bottom = (*bottom).max(fall);
+                }
+            }
+            up = up.max(rise);
+            down = down.max(fall);
         }
         if first {
             up = up.max(title_ascent).max(u64::from(p.first_ascent)) + u64::from(p.top_space);
+        }
+        if !p.callouts.is_empty() {
+            super::callout::height(p, first, b == g.items.len(), &mut up, &mut down);
         }
         (up, down)
     };

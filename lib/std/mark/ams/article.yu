@@ -1,8 +1,11 @@
 use std::mark::typeset::*
-use std::mark::article::{*, center, article_summary, article_block, list_item, note, contents, figcaption, tablecaption, theorem_note, newtheorem}
+use std::mark::article::{*, center, article_summary, article_block, list_item, list_group, bullet_list, note, contents, figcaption, tablecaption, theorem_note, newtheorem}
 use std::mark::page::{*, newpage, clearpage, thispagestyle, vspace, vskip}
 
 pub use list_item
+pub itemize = bullet_list
+pub enumerate({label = "ams", start=1, margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =
+    list_group label start margin spacing compact around d
 pub use note
 pub use contents
 pub use figcaption

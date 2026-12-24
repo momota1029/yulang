@@ -242,6 +242,14 @@ fn render_step(
         let background = body.last().is_some_and(|s| {
             s.family == "layout" && s.kind == "statement-end" && s.name.starts_with("slide-fill ")
         });
+        // A table of measured row origins is insufficient to position a
+        // frame around several paragraphs. Keep the whole flow as TeX in
+        // that case, including paragraphs before and after the frame.
+        let framed = body.iter().any(|s| {
+            s.kind == "statement-end"
+                && s.family == "layout"
+                && s.name.starts_with("callout begin ")
+        });
         while let Some(first) = body.first() {
             if first.kind == "statement-end"
                 && first.family == "layout"
@@ -249,6 +257,12 @@ fn render_step(
             {
                 body = &body[1..];
                 continue;
+            }
+            if framed {
+                if !placed::framed(paper, body, layers)? {
+                    paragraphs(paper, body, flow)?;
+                }
+                break;
             }
             let n = body
                 .iter()
@@ -303,9 +317,25 @@ fn render_step(
                 } else if v.trim == [0.; 4] {
                     format!(r"\includegraphics[width={w:.3}bp,height={h:.3}bp]{{{name}}}")
                 } else {
-                    let [l, t, r, b] = v.trim.map(|n| 100. * n);
+                    // Scaling an arbitrary 100 bp box before clipping
+                    // amplifies graphicx rounding on high-DPI figures.
+                    // Use one bp per source pixel whenever the host has
+                    // supplied its dimensions for this revision.
+                    let (iw, ih) = paper.media.get(name).copied().unwrap_or((100, 100));
+                    let edge = |ratio: f32, pixels: u32| {
+                        let n = f64::from(pixels) * f64::from(ratio);
+                        // The wire format has six decimal places. Recover
+                        // exact pixel boundaries, keeping fractional cuts.
+                        if (n - n.round()).abs() <= f64::from(pixels) * 0.00000055 {
+                            n.round()
+                        } else {
+                            n
+                        }
+                    };
+                    let [l, t, r, b] = v.trim;
+                    let (l, t, r, b) = (edge(l, iw), edge(t, ih), edge(r, iw), edge(b, ih));
                     format!(
-                        r"\resizebox{{{w:.3}bp}}{{{h:.3}bp}}{{\clipbox{{{l:.4}bp {b:.4}bp {r:.4}bp {t:.4}bp}}{{\includegraphics[width=100bp,height=100bp]{{{name}}}}}}}"
+                        r"\resizebox{{{w:.3}bp}}{{{h:.3}bp}}{{\clipbox{{{l:.4}bp {b:.4}bp {r:.4}bp {t:.4}bp}}{{\includegraphics[width={iw}bp,height={ih}bp]{{{name}}}}}}}"
                     )
                 };
                 writeln!(
@@ -405,14 +435,26 @@ fn paragraphs(paper: &mut Paper, mut spans: &[Span], out: &mut String) -> Result
             continue;
         }
         let mut depth = 0usize;
+        let mut frames = 0usize;
         let mut n = spans.len();
         for (i, span) in spans.iter().enumerate() {
             match span.kind {
                 "heading" => depth += 1,
-                "statement-end" => depth = depth.saturating_sub(1),
+                "statement-end"
+                    if span.family == "layout" && span.name.starts_with("callout begin ") =>
+                {
+                    frames += 1
+                }
+                "statement-end" if span.family == "layout" && span.name == "callout end" => {
+                    frames = frames.saturating_sub(1)
+                }
+                "statement-end" if span.family != "layout" || span.name == "after-statement" => {
+                    depth = depth.saturating_sub(1)
+                }
                 "paragraph"
                     if i > 0
                         && depth == 0
+                        && frames == 0
                         && !spans
                             .get(i + 1)
                             .is_some_and(|s| s.kind == "numbered-caption") =>
