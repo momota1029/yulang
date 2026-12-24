@@ -1,0 +1,48 @@
+// Append after the private definitions of lib/std/data/map.yu.
+// No access to the private tree is exported by the public library.
+my lt a b = a < b
+
+my valid t lo hi =
+    case t:
+        empty_node -> true
+        node h n k v l r ->
+            my a = height l
+            my b = height r
+            my taller = if a < b: b else: a
+            my ok_key = lo < k and k < hi and v == k * 2
+            my ok_height = a < b + 2 and b < a + 2 and h == taller + 1
+            my ok_size = n == count l + count r + 1
+            my left_ok = valid l lo k
+            my right_ok = valid r k hi
+            ok_key and ok_height and ok_size and left_ok and right_ok
+
+my permutation rank =
+    my $xs = [1,2,3,4,5,6,7]
+    my $code = rank
+    my $keys = []
+    for i in 0..<7:
+        my n = 7 - i
+        my j = builtin::int_mod $code n
+        my chosen = $xs[j]
+        &keys = $keys + [chosen]
+        &xs = $xs.fold []: \a x -> if x == chosen: a else: a + [x]
+        &code = std::int::div $code n
+    $keys
+
+my add_key t k = put lt t k (2 * k)
+my experiment rank =
+    my order = permutation rank
+    my t = order.fold empty_node add_key
+    my initial = valid t 0 8
+    my tests = order.fold 0: \z k ->
+        my a = delete lt t k
+        my ok = valid a 0 8
+        if ok and count a == 6: z + 1 else: z
+    if initial and count t == 7: tests else: 0
+
+say: (0..<5040).fold 0: \z i -> z + experiment i
+my sorted = (1..4096).fold empty_node add_key
+say (valid sorted 0 4097, height sorted, count sorted)
+my half = (1..2048).fold sorted: \t k -> delete lt t (k * 2)
+say (valid half 0 4097, height half, count half)
+say (valid sorted 0 4097, height sorted, count sorted)
