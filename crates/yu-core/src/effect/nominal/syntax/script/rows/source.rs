@@ -155,13 +155,20 @@ impl Driver<'_> {
         let mut bindings = HashMap::new();
         let output = if item.kind() == K::BindingStatement {
             let pattern = item.first_child().and_then(|h| h.first_child());
-            source
-                .initializer(pattern.as_ref(), &root, now)
-                .inspect(|&id| {
-                    if let Some(pattern) = pattern {
-                        source.declaration_ports(&pattern, id, now, &mut bindings);
+            source.initializer(pattern.as_ref(), &root, now).map(|id| {
+                if let Some(pattern) = pattern {
+                    source.declaration_ports(&pattern, id, now, &mut bindings);
+                    // Publish the written arrow, not the original
+                    // initializer's pre-ascription scheme.
+                    if let Some(ty) = bindings::named_value_annotation(&pattern)
+                        && source.g.binding_arrows.contains(&ty)
+                        && let Some(&declared) = bindings.values().next()
+                    {
+                        return declared;
                     }
-                })
+                }
+                id
+            })
         } else {
             source.expr(&root, now)
         };
@@ -231,6 +238,7 @@ impl Driver<'_> {
             return Err(self.locate(&root, g.explain(self, mismatch(&root))));
         }
         if valid == Some(true) {
+            g.check_binding_arrow_rows(self)?;
             g.finish_result_initializer(self, position, &root, &bindings)?;
             g.mark_weak_projections();
             // §6.3. A closed expression has no caller to supply an
@@ -319,6 +327,9 @@ impl Driver<'_> {
         self.decisions
             .reference_checks
             .extend(g.reference_checks.drain(..));
+        self.decisions
+            .binding_arrows
+            .extend(g.binding_arrows.drain(..));
         self.decisions.local_groups.extend(g.local_groups.drain(..));
         self.decisions.call_plans.extend(g.plans.drain(..));
         self.decisions.method_plans.extend(g.methods.drain(..));
@@ -376,6 +387,22 @@ pub(super) fn component(
             }
         }
     })
+}
+
+impl Graph {
+    fn check_binding_arrow_rows(&mut self, d: &Driver<'_>) -> Check<()> {
+        for (row, site, allowed) in std::mem::take(&mut self.binding_arrow_rows) {
+            if self
+                .known(row, &d.effects.catalog)
+                .iter()
+                .any(|&p| !allowed.allows(p))
+            {
+                return Err(d.locate(&site, mismatch(&site)));
+            }
+            self.defer_limit(d, row, &site, allowed);
+        }
+        Ok(())
+    }
 }
 
 enum Component {
@@ -678,6 +705,9 @@ fn solve_component(
         return Some(Err(d.locate(site, g.explain(d, issue))));
     }
     // §5.5b. Check the entire SCC before opening any of its schemes.
+    if let Err(e) = g.check_binding_arrow_rows(d) {
+        return Some(Err(e));
+    }
     let mut conversions = HashMap::new();
     for (now, row, allowed, mut lifts) in checks {
         let catalog = &d.effects.catalog;
@@ -1963,7 +1993,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if annotation(&ty).is_some() || spellings(&head.green()).count() != 1 {
                 return None;
             }
-            let declared = if let Some(contents) = self.d.local_reference_contents(&ty) {
+            let declared = if bindings::named_value_annotation(&pattern).is_some()
+                && let Some(cb) = self.d.stored_arrow(&ty)
+            {
+                self.ascribe_binding_arrow(id, &ty, cb)?
+            } else if let Some(contents) = self.d.local_reference_contents(&ty) {
                 let declared = self.g.port();
                 let (center, _) = self.g.annotate_reference(declared, None);
                 if let Some((contents, _)) = contents {
@@ -2116,6 +2150,44 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             value => self.g.constant(value),
         }
+    }
+
+    fn ascribe_binding_arrow(&mut self, value: Id, ty: &Node, cb: Check<Callback>) -> Option<Id> {
+        let cb = cb
+            .map_err(|e| self.schedule.invalid = Some(self.d.locate(ty, e)))
+            .ok()?;
+        let (Some(Payload::Scalar(input)), Some(Payload::Scalar(output))) = (cb.input, cb.output)
+        else {
+            return None;
+        };
+        let arg = self.g.port();
+        let result = self.g.port();
+        self.g.annotate(arg, input);
+        self.g.annotate(result, output);
+        self.g
+            .demand_site(self.d, arg, input, ty, OriginKind::TypeAnnotation);
+        let output_site = ty.last_child().and_then(|a| a.first_child())?;
+        self.g.demand_site(
+            self.d,
+            result,
+            output,
+            &output_site,
+            OriginKind::TypeAnnotation,
+        );
+        let row = self.g.row();
+        let declared = self.g.arrow(arg, result, row);
+        self.g.callable(declared);
+        // Ordinary flow handles the contravariant input and covariant
+        // result/latent row. The annotation supplies no operations.
+        self.g.flow(value, declared);
+        self.g.binding_arrows.push(ty.clone());
+        if !matches!(cb.grant.permission, Permission::Hidden | Permission::Glob) {
+            let site = annotation(&output_site)?;
+            self.g
+                .binding_arrow_rows
+                .push((row, site, cb.grant.permission));
+        }
+        Some(declared)
     }
 
     fn ascribe(&mut self, value: Id, ty: &Node) -> Option<Id> {

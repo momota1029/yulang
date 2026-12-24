@@ -1244,6 +1244,9 @@ impl Prelude {
         }
         #[cfg(test)]
         let prerequisites = d.prerequisite_table(&report_bodies);
+        for item in &statements {
+            d.require_binding_arrows(item)?;
+        }
         d.effects.closed()?;
         let flow = d.resolve_ports(&root)?;
         d.resolve_layouts()?;

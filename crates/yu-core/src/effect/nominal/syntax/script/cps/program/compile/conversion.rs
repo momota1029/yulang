@@ -88,7 +88,19 @@ impl Compiler<'_> {
                 return self.record_view(&record, depth);
             }
             return Ok(plain_identifier(ty)
-                .and_then(|name| self.facts.types.aliases.primitive_at(ty, name))
+                .and_then(|name| {
+                    if ty.children().any(|n| n.kind() == K::TypeArrowTail) {
+                        self.facts
+                            .types
+                            .aliases
+                            .scalar_endpoint_at(ty, name)
+                            .ok()
+                            .flatten()
+                            .and_then(Base::from_name)
+                    } else {
+                        self.facts.types.aliases.primitive_at(ty, name)
+                    }
+                })
                 .filter(|t| matches!(t, Base::Rat | Base::Float))
                 .map(Shape::Number));
         };

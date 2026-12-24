@@ -2749,6 +2749,36 @@ for (const [source, type, stdout] of [
     assert.equal(result.stdout, stdout, source);
     assert.deepEqual(result.roots, ["7"], source);
 }
+// Stored arrow annotations describe values without performing their latent effects.
+const storedArrows = run(read("../../../crates/yu-core/tests/fixtures/stored-arrow.yu").toString("utf8"));
+assert.equal(storedArrows.error, null);
+assert.equal(storedArrows.stdout, "6\n41.0\n3\n42\n7\n8\n18\n9\n19\n11\n42\n9\n");
+assert.deepEqual(storedArrows.types, [
+    ["widened", "int -> float"],
+    ["increment", "int -> int"],
+    ["capture", "int -> int"],
+    ["unopened", "int -> int"],
+    ["called", "int -> [out] int"],
+    ["explicit", "int -> [out] int"],
+    ["upper", "() -> int"],
+    ["pure_unit", "() -> int"],
+]);
+for (const source of [
+    "our p()={my f:int->int=\\x->true;1}\nsay 3",
+    "our p()={my f:int->[]int=\\x->{say x;x};1}\nsay 3",
+    "my f:bool->int=\\(x:int)->x\nsay 3",
+]) {
+    const invalid = run(source);
+    assert.equal(invalid.error.message, "InconsistentTypes", source);
+    assert.equal(invalid.stdout, "", source);
+}
+
+const scopedStoredArrow = run("type scalar=int\nmod m:\n    type scalar=float\n    pub p()={my f:scalar->scalar=\\x->{say x;x};f 41}\nsay: m::p()");
+assert.equal(scopedStoredArrow.error, null);
+assert.equal(scopedStoredArrow.stdout, "41.0\n41.0\n");
+const weakStoredArrow = run("our make(n:int)={say n;\\x->x+n}\nmy raw=make 6\nour f:int->float=raw\nmy alias=f\nsay: raw 1\nsay: f 2\nsay: alias 3\nsay: raw 4");
+assert.equal(weakStoredArrow.error, null);
+assert.equal(weakStoredArrow.stdout, "6\n7\n8.0\n9.0\n10\n");
 // A typed tuple field is a view of the original value.
 const annotatedTuplePaths = run(read("../../../crates/yu-core/tests/fixtures/annotated-tuple-paths.yu").toString("utf8"));
 assert.equal(annotatedTuplePaths.error, null);

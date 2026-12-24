@@ -229,6 +229,7 @@ impl Graph {
             && self.operator_sites.is_empty()
             && self.field_checks.is_empty()
             && self.reference_checks.is_empty()
+            && self.binding_arrows.is_empty()
             && self.local_groups.is_empty()
             && self.methods.is_empty()
             && self.display_sites.is_empty()

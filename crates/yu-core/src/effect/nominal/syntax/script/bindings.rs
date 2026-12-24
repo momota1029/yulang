@@ -29,6 +29,17 @@ impl LambdaReferences {
     }
 }
 
+pub(super) fn named_value_annotation(pattern: &Node) -> Option<Node> {
+    let [head, annotation] =
+        children(pattern, [K::IdentifierPattern, K::PatternTypeAnnotation]).ok()?;
+    if !has_tokens(&head, [K::Identifier])
+        || matches!(identifier(&head).ok()?.as_str(), "_" | "true" | "false")
+    {
+        return None;
+    }
+    one(&annotation, K::TypeExpression).ok()
+}
+
 pub(super) fn free_references(node: &Node) -> Vec<yu_syntax::SyntaxToken> {
     let mut reads = dependencies::Reads::default();
     reads.scan(node, "", &|_| false);
@@ -758,7 +769,15 @@ impl Driver<'_> {
             } => {
                 let mut v = self.error_constructor(env, &body, result.as_ref())?;
                 v = self.restrict_binding(v, &body, env);
-                self.stored.bind(node, &v, &self.weak);
+                let arrow = !alias
+                    && !name.starts_with('$')
+                    && name != "_"
+                    && result
+                        .as_ref()
+                        .is_some_and(|t| self.stored_arrow(t).is_some());
+                if !arrow {
+                    self.stored.bind(node, &v, &self.weak, false);
+                }
                 if let Some(ref t) = result {
                     if self.decisions.reference_checks.contains(t)
                         && let Some(contents) = self.local_reference_contents(t)
@@ -774,6 +793,9 @@ impl Driver<'_> {
                                 return Err(mismatch(&body));
                             }
                         }
+                    } else if arrow {
+                        v = self.bind_checked_arrow(v, t, &body)?;
+                        self.stored.bind(node, &v, &self.weak, true);
                     } else {
                         v = self.expect(v, t, &body)?;
                     }

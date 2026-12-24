@@ -199,6 +199,7 @@ impl Driver<'_> {
             && self.decisions.call_plans.is_empty()
             && self.decisions.field_checks.is_empty()
             && self.decisions.reference_checks.is_empty()
+            && self.decisions.binding_arrows.is_empty()
             && self.decisions.float_cells.is_empty()
             && self.decisions.column_plans.is_empty()
             && self.decisions.buffered_plans.is_empty()

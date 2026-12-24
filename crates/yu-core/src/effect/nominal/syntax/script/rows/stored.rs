@@ -60,6 +60,13 @@ impl Data {
             _ => None,
         }
     }
+
+    fn stored_view_key(&self) -> Option<usize> {
+        match self {
+            Self::Callback(cb) if cb.neutral_stored_view() => cb.callee.stored_view_key(),
+            value => value.stored_key(),
+        }
+    }
 }
 
 // Both the early prefix lookup and the regular bind path must publish
@@ -104,12 +111,37 @@ impl Store {
         }
     }
 
-    pub(in super::super) fn bind(&mut self, node: &Node, value: &Data, groups: &weak::Groups) {
+    pub(in super::super) fn bind(
+        &mut self,
+        node: &Node,
+        value: &Data,
+        groups: &weak::Groups,
+        view: bool,
+    ) {
         self.bind_slots(node, value);
         if self.pending.as_ref().is_none_or(|(site, ..)| site != node) {
             return;
         }
         let (_, names, mut scheme) = self.pending.take().unwrap();
+        // The view belongs to this binding name; the original weak
+        // position remains inside its runtime conversion. Reuse its key
+        // for late solving, without replacing a previously stored scheme.
+        if view {
+            if let Some(key) = value.stored_view_key()
+                && !self.bindings.contains_key(&key)
+                && groups.mode(key) == crate::inference::Instantiation::Shared
+            {
+                Arc::get_mut(&mut scheme)
+                    .expect("unique weak initializer")
+                    .stored = Some(key);
+                self.bindings.insert(key, scheme.clone());
+            }
+            self.note(&scheme);
+            for name in names {
+                self.values.insert(name, scheme.clone());
+            }
+            return;
+        }
         if value.stored_key().is_none() && !names.is_empty() {
             self.note(&scheme);
             for name in names {

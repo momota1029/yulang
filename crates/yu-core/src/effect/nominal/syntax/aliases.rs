@@ -637,6 +637,31 @@ impl Aliases {
             .resolved(name)
     }
 
+    // The parser puts an arrow tail on the input's original type node.
+    // Resolve that scalar atom in its lexical scope without constructing
+    // a synthetic node. A hidden/non-scalar name must not become builtin.
+    pub fn scalar_endpoint_at(&self, site: &Node, name: &str) -> Result<Option<&'static str>, ()> {
+        let mut table = if self.0.scopes.is_empty() {
+            self
+        } else {
+            let root = site.ancestors().last().ok_or(())?;
+            let source = ScopeKey::green_address(&root);
+            site.ancestors()
+                .find_map(|n| self.0.scopes.get(&ScopeKey::new(source, &n)))
+                .ok_or(())?
+        };
+        loop {
+            match table.0.names.get(name) {
+                Some(Resolved::Scalar(name)) => return Ok(Some(*name)),
+                Some(_) => return Ok(None),
+                None => match table.0.parent.as_ref() {
+                    Some(parent) => table = parent,
+                    None => return builtin(name).map(Some).ok_or(()),
+                },
+            }
+        }
+    }
+
     pub fn primitive_at(&self, site: &Node, name: &str) -> Option<Base> {
         Base::from_name(self.canonical_at(site, name))
     }

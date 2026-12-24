@@ -59,6 +59,7 @@ pub(super) struct Decisions {
     pub(super) call_plans: rustc_hash::FxHashMap<Node, bool>,
     pub(super) field_checks: rustc_hash::FxHashSet<Node>,
     pub(super) reference_checks: rustc_hash::FxHashSet<Node>,
+    pub(super) binding_arrows: rustc_hash::FxHashSet<Node>,
     pub(super) float_cells: rustc_hash::FxHashMap<Node, bool>,
     pub(super) column_plans: rustc_hash::FxHashMap<Node, ColumnPlan>,
     pub(super) buffered_plans: rustc_hash::FxHashMap<Node, bool>,

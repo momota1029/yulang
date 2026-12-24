@@ -283,6 +283,8 @@ pub(super) struct Graph {
     pub field_checks: Vec<Node>,
     pub field_uses: HashMap<Id, Vec<Id>>,
     pub reference_checks: Vec<Node>,
+    pub binding_arrows: Vec<Node>,
+    pub binding_arrow_rows: Vec<(Id, Node, Permission)>,
     pub float_cells: rustc_hash::FxHashMap<Node, bool>,
     pub column_plans: Vec<(Node, ColumnPlan)>,
     assumed: prerequisites::Assumptions,

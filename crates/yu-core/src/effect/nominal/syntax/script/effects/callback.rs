@@ -380,6 +380,8 @@ pub(in super::super) struct Callback {
     field_mask: Option<Mask>,
     pub(in super::super) quantified: bool,
     checks: Vec<(Option<Endpoint>, Option<Endpoint>)>,
+    // An endpoint-only value view has no crossing of its own.
+    stored_view: bool,
 }
 
 // §7.3. A returned callback can cross the same boundary twice.
@@ -674,6 +676,9 @@ impl Data {
                         f.window.origin = Visibility::default();
                         f.window.mask = Rc::new(Permission::Glob);
                         f.window.grant = f.window.mask.clone();
+                        if f.stored_view && f.field_mask.is_none() {
+                            f.window.annotation = None;
+                        }
                         break;
                     }
                 }
@@ -725,6 +730,29 @@ impl Callback {
             credits: Vec::new(),
             field_mask: None,
             quantified: false,
+            stored_view: false,
+        }
+    }
+
+    pub(in super::super) fn neutral_stored_view(&self) -> bool {
+        self.stored_view
+            && self.window.at == 0
+            && self.window.previous.is_none()
+            && self.window.annotation.is_none()
+            && self.field_mask.is_none()
+            && matches!(*self.window.mask, Permission::Glob)
+            && matches!(*self.window.grant, Permission::Glob)
+            && self.window.origin.frames.is_empty()
+            && self.window.origin.scopes.is_empty()
+            && self.window.origin.guards.is_empty()
+            && self.window.origin.suspended.is_none()
+    }
+
+    fn visible(&self, caller: &Visibility) -> Visibility {
+        if self.neutral_stored_view() {
+            caller.clone()
+        } else {
+            self.window.visible(caller)
         }
     }
 
@@ -733,6 +761,16 @@ impl Callback {
     // across matching inverse layers. The argument's own masks still
     // apply, and nested delimiters stay in installation order.
     fn body(&self, caller: &Visibility, barriers: &[&Window]) -> Visibility {
+        if self.neutral_stored_view() {
+            // Preserve guards and suspended callers as well as the live
+            // frames. A value ascription has not travelled through a
+            // parameter, even when the original value later does.
+            let mut visible = caller
+                .restore(&self.credits)
+                .unwrap_or_else(|| caller.clone());
+            visible.suspended = visible.suspend(barriers);
+            return visible;
+        }
         if let Some(source) = caller.restore(&self.credits) {
             // Partial grants can leave a stale mask in the origin. Only
             // reconsider a copy of the same pre-restoration offer. An
@@ -781,7 +819,7 @@ impl Callback {
                 }
                 cb.window = Window {
                     at: w.at,
-                    origin: cb.window.visible(&w.origin),
+                    origin: cb.visible(&w.origin),
                     mask: meet(&cb.window.mask, &w.grant),
                     grant: w.grant.clone(),
                     previous: (cb.window.at != 0).then(|| Rc::new(cb.window)),
@@ -889,6 +927,7 @@ impl Callback {
             && !wrapper.quantified
             && self.field_mask.is_none()
             && wrapper.field_mask.is_none()
+            && self.stored_view == wrapper.stored_view
             && self.checks == wrapper.checks
     }
 
@@ -924,6 +963,7 @@ impl Callback {
             && self.same_credits(other)
             && self.field_mask == other.field_mask
             && self.quantified == other.quantified
+            && self.stored_view == other.stored_view
             && (self.checks == other.checks
                 || self.checks.first().is_some_and(|ty| {
                     !other.checks.is_empty()
@@ -934,8 +974,9 @@ impl Callback {
     // Forwarding through the same signature can repeat a check.
     // Both the entry scope and permissions for future handlers must agree.
     pub(super) fn interchangeable(&self, other: &Self, env: &Env, effects: &Effects) -> bool {
-        let scope = |f: &Self| f.window.visible(&env.visible);
-        self.same_credits(other)
+        let scope = |f: &Self| f.visible(&env.visible);
+        self.stored_view == other.stored_view
+            && self.same_credits(other)
             && self.field_mask == other.field_mask
             && self.checks.first().map_or_else(
                 || other.checks.is_empty(),
@@ -973,14 +1014,18 @@ impl Callback {
         *next += 1;
         if let Data::Callback(f) = arg {
             let mut f = Rc::unwrap_or_clone(f);
-            let origin = f.window.visible(&caller.visible);
+            let neutral = f.neutral_stored_view();
+            let origin = f.visible(&caller.visible);
+            if neutral {
+                f.callee = f.callee.protected(caller);
+            }
             f.window = Window {
                 at: *next,
                 origin,
                 mask: meet(&f.window.mask, &mask),
                 grant: mask,
                 annotation: None,
-                previous: Some(Rc::new(f.window)),
+                previous: (!neutral).then(|| Rc::new(f.window)),
             };
             return f;
         }
@@ -998,6 +1043,7 @@ impl Callback {
             quantified: false,
             credits: Vec::new(),
             checks: Vec::new(),
+            stored_view: false,
         }
     }
 }
@@ -1244,6 +1290,130 @@ impl Driver<'_> {
         Self::callback_ports(self.callback_signature(ty, arrow, None)?, ty)
     }
 
+    // An ordinary stored arrow is an ascription of the value, not a
+    // function-parameter or data-field visibility boundary.
+    fn stored_arrow_signature(&self, ty: &Node) -> Option<Check<Signature>> {
+        let arrow = ty.last_child().filter(|n| n.kind() == K::TypeArrowTail)?;
+        let result = one(&arrow, K::TypeExpression).ok()?;
+        let row = rows::annotation(&result);
+        let simple = |node: &Node, tail: K| {
+            node.children().all(|n| {
+                n.kind() == tail
+                    || n.kind() == K::BracketRow
+                    || (n.kind() == K::ParenthesizedTypeGroup && n.first_child().is_none())
+            })
+        };
+        if rows::annotation(ty).is_some()
+            || row.as_ref().is_some_and(Catalog::row_parameter)
+            || !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow])
+            || !simple(ty, K::TypeArrowTail)
+            || !simple(&result, K::BracketRow)
+        {
+            return None;
+        }
+        let endpoint = |node: &Node| -> Option<Check<Endpoint>> {
+            if node
+                .children()
+                .any(|n| n.kind() == K::ParenthesizedTypeGroup)
+                && tokens(node).next().is_none()
+            {
+                return Some(Ok(Endpoint::Port(Ty::Unit)));
+            }
+            if super::super::super::acts::variable(node).is_ok() {
+                return None;
+            }
+            let name = identifier(node).ok()?;
+            // Other well-formed annotation categories retain their own
+            // checking paths. An absent simple name is a real error.
+            if matches!(name.as_str(), "_" | "any" | "never") {
+                return None;
+            }
+            let scope = self.types_at(node);
+            let resolved = match scope.aliases.scalar_endpoint_at(node, &name) {
+                Ok(Some(scalar)) => scalar,
+                Ok(None) => return None,
+                Err(())
+                    if scope.declared_type(&name)
+                        || self
+                            .attached
+                            .layouts
+                            .contains_key(self.bundled.annotation(&name, node)) =>
+                {
+                    return None;
+                }
+                Err(()) => {
+                    let mut issue = error(node, Cause::Unknown(name.into()));
+                    if super::super::super::yumark::command_site(node).is_none()
+                        && let Some(token) = tokens(node).next()
+                    {
+                        issue.range = token.text_range().into();
+                    }
+                    return Some(Err(issue));
+                }
+            };
+            let port = if resolved == "unit" {
+                Ty::Unit
+            } else {
+                Ty::Scalar(Base::from_name(resolved)?)
+            };
+            Some(Ok(Endpoint::Port(port)))
+        };
+        let (input, output) = match (endpoint(ty), endpoint(&result)) {
+            (Some(Err(e)), _) | (_, Some(Err(e))) => return Some(Err(e)),
+            (Some(Ok(input)), Some(Ok(output))) => (input, output),
+            _ => return None,
+        };
+        let permission = match &row {
+            Some(row) => self.effects.catalog.permission(row),
+            None => Ok(Permission::Hidden),
+        };
+        Some(permission.map(|permission| Signature {
+            input: Some(input),
+            output: Some(output),
+            permission,
+            row,
+        }))
+    }
+
+    pub(in super::super) fn stored_arrow(&self, ty: &Node) -> Option<Check<rows::Callback>> {
+        Some(
+            self.stored_arrow_signature(ty)?
+                .and_then(|sig| Self::callback_ports(sig, ty)),
+        )
+    }
+
+    pub(in super::super) fn bind_checked_arrow(
+        &self,
+        value: Data,
+        ty: &Node,
+        site: &Node,
+    ) -> Check<Data> {
+        if !self.decisions.binding_arrows.contains(ty) {
+            return Err(unsupported(ty));
+        }
+        if matches!(value, Data::Never(_)) {
+            return Ok(value);
+        }
+        if !value.callable() {
+            return Err(mismatch(site));
+        }
+        let sig = self
+            .stored_arrow_signature(ty)
+            .ok_or_else(|| unsupported(ty))??;
+        let check = (sig.input, sig.output);
+        if let Data::Callback(mut cb) = value {
+            Rc::make_mut(&mut cb).checks.push(check);
+            return Ok(Data::Callback(cb));
+        }
+        // Keep an existing weak restriction *inside* the view: its
+        // original result is observed before the public widening.
+        Ok(Data::Callback(Rc::new(Callback {
+            checks: vec![check],
+            stored_view: true,
+            ..Callback::plain(value)
+        })))
+    }
+
     pub(in super::super) fn field_endpoint(&self, ty: &Node) -> Check<Option<rows::Payload>> {
         let arg = ty.children().find(Ty::argument);
         Self::endpoint_payload(self.callback_type(ty, arg)?, ty)
@@ -1475,6 +1645,15 @@ impl Driver<'_> {
                 arg = self.callback_value(arg, *ty, site)?;
             }
         }
+        if f.neutral_stored_view() && f.credits.is_empty() {
+            let mut result = self.supply_in(scope, f.callee.clone(), arg, site)?;
+            for (_, output) in &f.checks {
+                if let Some(ty) = output {
+                    result = self.callback_value(result, *ty, site)?;
+                }
+            }
+            return Ok(result);
+        }
         let env = scope.body;
         let barriers = std::iter::successors(Some(&f.window), |w| w.previous.as_deref())
             .filter(|w| {
@@ -1488,11 +1667,20 @@ impl Driver<'_> {
         certificate::select(&f.window, &env.visible, &barriers);
         let inverse = f.credits.iter().map(Rc::as_ref).collect::<Vec<_>>();
         Callback::transfer(&mut arg, &barriers, &inverse, Passage::Argument);
-        let caller = Env {
-            loop_label: env.loop_label,
-            condition: env.condition,
-            visible: f.body(&env.visible, &barriers),
-            ..Env::default()
+        let caller = if f.neutral_stored_view() {
+            // Inverse crossings can restore visibility while preserving
+            // every other part of this endpoint-only invocation.
+            Env {
+                visible: f.body(&env.visible, &barriers),
+                ..env.clone()
+            }
+        } else {
+            Env {
+                loop_label: env.loop_label,
+                condition: env.condition,
+                visible: f.body(&env.visible, &barriers),
+                ..Env::default()
+            }
         };
         let mut result = self.supply_in(
             apply::CallScope {

@@ -1,0 +1,33 @@
+our widened:int -> float = \x -> x
+our increment:int -> int = \x -> x+1
+our capture(n:int) = {
+    my f:int -> int = \x -> x+n
+    f 2
+}
+our unopened(n:int) = {
+    my f:int -> int = \x -> {say x;x+n}
+    n
+}
+our called(n:int) = {
+    my f:int -> int = \x -> {say x;x+n}
+    f 8
+}
+our explicit(n:int) = {
+    my f:int -> [out] int = \x -> {say x;x+n}
+    f 9
+}
+our upper() = {
+    my f:int -> [out] int = \x -> x
+    f 11
+}
+our pure_unit:() -> int = \() -> 42
+my binding:int -> int = {say 6; \x -> x}
+say: widened 41
+say: increment 2
+say: capture 40
+say: unopened 7
+say: called 10
+say: explicit 10
+say: upper()
+say: pure_unit()
+say: binding 9

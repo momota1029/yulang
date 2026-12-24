@@ -14,6 +14,171 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn stored_arrows_publish_the_written_values_and_preserve_latent_effects() {
+    let source = include_str!("fixtures/stored-arrow.yu");
+    assert_eq!(
+        run(source).1,
+        "6\n41.0\n3\n42\n7\n8\n18\n9\n19\n11\n42\n9\n"
+    );
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    for (name, ty) in [
+        ("widened", "int -> float"),
+        ("increment", "int -> int"),
+        ("capture", "int -> int"),
+        ("unopened", "int -> int"),
+        ("called", "int -> [out] int"),
+        ("explicit", "int -> [out] int"),
+        ("upper", "() -> int"),
+        ("pure_unit", "() -> int"),
+    ] {
+        assert_eq!(
+            types
+                .iter()
+                .find(|(key, _)| key == name)
+                .and_then(|(_, t)| t.as_deref()),
+            Some(ty),
+            "{types:?}"
+        );
+    }
+}
+
+#[test]
+fn stored_arrow_aliases_and_row_limits_are_value_ascriptions() {
+    assert_eq!(
+        run(r"my f:int->[_]int=\x->{say x;x}
+say: f 3")
+        .1,
+        "3\n3\n"
+    );
+    assert_eq!(
+        run(r"our double(n:int):int=n*2
+my f:int->float=double
+say: f 21
+my g:int->[]int=\x->x+1
+say: g 8")
+        .1,
+        "42.0\n9\n"
+    );
+    assert_eq!(
+        run(r"our apply(f)={
+    my g:int->[] int=\x -> f x
+    g 7
+}
+say: apply (\x -> {say x;x+1})")
+        .1,
+        "7\n8\n"
+    );
+}
+
+#[test]
+fn stored_arrow_scope_and_weak_aliases_preserve_the_original_view() {
+    let scoped = r"type scalar=int
+mod m:
+    type scalar=float
+    pub p()={my f:scalar->scalar=\x->{say x;x}; f 41}
+say: m::p()";
+    assert_eq!(run(scoped).1, "41.0\n41.0\n");
+    let computed = r"our make(n:int)={say n;\x->x+n}
+my raw=make 6
+our f:int->float=raw
+my alias=f
+say: raw 1
+say: f 2
+say: alias 3
+say: raw 4";
+    assert_eq!(run(computed).1, "6\n7\n8.0\n9.0\n10\n");
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(computed.into())
+        .unwrap();
+    assert_eq!(
+        types
+            .iter()
+            .find(|(key, _)| key == "f")
+            .unwrap()
+            .1
+            .as_deref(),
+        Some("int -> float"),
+        "{types:?}"
+    );
+    let nominal = r"type scalar=int
+mod m:
+    struct scalar {n:bool}
+    pub p()={my f:scalar->scalar=\x->x;f 1}
+say: m::p()";
+    assert!(compile(&nominal.replace(r"{my f:scalar->scalar=\x->x;f 1}", "1")).is_ok());
+    assert!(compile(nominal).is_err());
+}
+
+#[test]
+fn stored_arrow_annotations_reject_bad_unused_values_and_rows() {
+    for source in [
+        r"our p()={my f:int->int=\x->true;1}
+say 3",
+        r"our p()={my f:int->int=\x->true;f 1}
+say: p()",
+        r"my f:bool->int=\(x:int)->x
+say 3",
+        r"my f:int->[]int=\x->{say x;x}
+say 7",
+        r"our p()={my f:int->[]int=\x->{say x;x};1}
+say 7",
+        r"our p()={my f:int->int=1;1}
+say 7",
+    ] {
+        let issue = compile(source).err().expect(source);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}: {issue:?}");
+    }
+    for source in [
+        r"our p()={my f:missing_type->int=\x->1;1}
+say 3",
+        r"our p()={my f:int->missing_type=\x->1;1}
+say 3",
+    ] {
+        let issue = compile(source).err().expect(source);
+        assert_eq!(
+            issue.cause,
+            Cause::Unknown("missing_type".into()),
+            "{source}: {issue:?}"
+        );
+        assert_eq!(&source[issue.range], "missing_type");
+    }
+    // No source decision was made for an unsupported enclosing graph.
+    let failed_graph = r"our p()={my ignored=(case 'go 0: _ -> 0);my f:int->int=\x->true;1}
+say 7";
+    assert!(compile(failed_graph).is_err());
+    // Bodyless operation signatures do not owe a value-ascription
+    // decision. A real unused initializer next to one still does.
+    let operation = "act ask:\n    our get: () -> int\n";
+    let source = format!("{operation}{failed_graph}");
+    let issue = compile(&source).err().expect(&source);
+    assert_eq!(
+        issue.cause,
+        Cause::Unsupported(yu_syntax::SyntaxKind::TypeExpression)
+    );
+    assert_eq!(source[issue.range].trim(), "int->int");
+    assert_eq!(
+        run("role Status 'a:\n    our number: () -> 'a\nsay 3").1,
+        "3\n"
+    );
+    let documented = r"our p()=
+    my ignored=(case 'go 0: _ -> 0)
+    my f:int->int = -- documented
+        \x->true
+    1
+say 7";
+    let issue = compile(documented).err().expect(documented);
+    assert_eq!(
+        issue.cause,
+        Cause::Unsupported(yu_syntax::SyntaxKind::TypeExpression)
+    );
+    assert_eq!(&documented[issue.range], "int->int");
+}
+
+#[test]
 fn positional_tuple_annotation_paths_preserve_the_original_input() {
     let source = include_str!("fixtures/annotated-tuple-paths.yu");
     assert_eq!(

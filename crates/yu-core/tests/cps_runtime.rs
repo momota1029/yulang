@@ -35,6 +35,76 @@ fn check(src: &str, expected: &str) -> Report {
 }
 
 #[test]
+fn stored_arrows_use_the_same_value_views_and_effect_order() {
+    check(
+        include_str!("fixtures/stored-arrow.yu"),
+        "6\n41.0\n3\n42\n7\n8\n18\n9\n19\n11\n42\n9\n",
+    );
+}
+
+#[test]
+fn stored_arrows_do_not_add_a_handler_grant() {
+    check(
+        r"act ask:
+    our get: () -> int
+my local h = catch h():
+    ask::get(), k -> 2
+my read:() -> [ask] int = \() -> ask::get()
+say: catch read():
+    ask::get(), k -> 3
+say: catch (local read):
+    ask::get(), k -> 1",
+        "3\n1\n",
+    );
+}
+
+#[test]
+fn stored_arrows_preserve_protection_and_weak_aliases() {
+    check(
+        r"act ask:
+    our get: () -> int
+our g()=ask::get()
+my h:()->int=g
+our invoke f=catch f():
+    ask::get(), k -> 7
+say: catch (invoke g):
+    ask::get(), k -> 9
+say: catch (invoke h):
+    ask::get(), k -> 9",
+        "9\n9\n",
+    );
+
+    check(
+        r"act ask:
+    our get: () -> int
+our run(n:int, action:[ask] _) = catch action:
+    ask::get(), k -> run(n,k n)
+    v -> v
+our layer(n:int,f)=run(n,f(\()->ask::get()))
+our outer()=layer(1,\x->{my h:()->int=x;layer(2,\z->h()*10+z())})
+say: run(9,outer())",
+        "12\n",
+    );
+    check(
+        r"our make(n:int)={say n;\x->x+n}
+my raw=make 6
+our f:int->float=raw
+my alias=f
+say: raw 1
+say: f 2
+say: alias 3
+say: raw 4",
+        "6\n7\n8.0\n9.0\n10\n",
+    );
+    check(
+        r"type scalar=float
+my f:scalar->scalar=\x->{say x;x}
+say: f 41",
+        "41.0\n41.0\n",
+    );
+}
+
+#[test]
 fn explicit_display_reaches_the_two_console_calls_and_interpolation() {
     let source = r#"struct counter {n:int} with:
     impl Display:

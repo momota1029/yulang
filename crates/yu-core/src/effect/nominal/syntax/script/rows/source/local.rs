@@ -115,6 +115,9 @@ impl Source<'_, '_> {
         {
             return None;
         }
+        g.check_binding_arrow_rows(self.d)
+            .map_err(|e| self.schedule.invalid = Some(e))
+            .ok()?;
         let scheme = Arc::new(g.generalize_closure(root, node)?);
         self.g.take_plans(self.d, g);
         let mut local = scope.template(scheme, prefix);
@@ -368,6 +371,7 @@ impl Graph {
         self.lambda_slots.extend(source.lambda_slots);
         self.field_checks.extend(source.field_checks);
         self.reference_checks.extend(source.reference_checks);
+        self.binding_arrows.extend(source.binding_arrows);
         self.local_groups.extend(source.local_groups);
         self.plans.extend(source.plans);
         self.methods.extend(source.methods);

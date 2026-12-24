@@ -13,6 +13,27 @@ fn cli(args: &[&str]) -> Output {
 }
 
 #[test]
+fn stored_arrows_check_and_run_the_declared_view() {
+    let source = include_str!("fixtures/stored-arrow.yu");
+    let valid = cli(&["run", "-e", source]);
+    assert!(valid.status.success(), "{valid:?}");
+    assert_eq!(
+        valid.stdout,
+        b"6\n41.0\n3\n42\n7\n8\n18\n9\n19\n11\n42\n9\n"
+    );
+    for bad in [
+        r"our p()={my f:int->int=\x->true;1}
+say 3",
+        r"our p()={my f:int->[]int=\x->{say x;x};1}
+say 3",
+    ] {
+        let rejected = cli(&["run", "-e", bad]);
+        assert!(!rejected.status.success(), "{rejected:?}");
+        assert!(rejected.stdout.is_empty());
+    }
+}
+
+#[test]
 fn annotated_tuple_paths_keep_the_typed_view_and_check_all_arms() {
     let source = include_str!("fixtures/annotated-tuple-paths.yu");
     let valid = cli(&["run", "-e", source]);

@@ -8,6 +8,45 @@ use yu_syntax::SyntaxToken;
 mod walk;
 
 impl Driver<'_> {
+    // Some unsupported source graphs can be left without a scheme. An
+    // ordinary written value arrow must nevertheless have a checked
+    // annotation, including when its enclosing declaration is unused.
+    pub(in super::super) fn require_binding_arrows(&self, item: &Node) -> Check<()> {
+        let green = item.green();
+        let mut walk = walk::Walk::new(item, &green);
+        while let Some(kind) = walk.next() {
+            match kind {
+                K::InlineDocumentExpression
+                | K::BlockDocumentExpression
+                | K::Manuscript
+                | K::RuleItem => walk.skip_subtree(),
+                K::BindingHeader => {
+                    let header = walk.node();
+                    // An act operation or a role method signature has a
+                    // BindingHeader too, but no value initializer. Only
+                    // declarations with a body can owe a stored-view check.
+                    if header.parent().is_some_and(|binding| {
+                        binding.kind() == K::BindingStatement
+                            && binding.children().any(|part| part.kind() == K::BindingBody)
+                    }) && let Ok(pattern) = one(header, K::Pattern)
+                        && let Some(ty) = named_value_annotation(&pattern)
+                        && let Some(checked) = self.stored_arrow(&ty)
+                    {
+                        checked.map_err(|e| self.locate(&ty, e))?;
+                        if !self.decisions.binding_arrows.contains(&ty) {
+                            return Err(self.locate(&ty, unsupported(&ty)));
+                        }
+                    }
+                    walk.skip_subtree();
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Driver<'_> {
     // The dependency walk already checked the next sibling of each
     // recorded word. Keep one negative answer for the entire declaration,
     // including defaults. Resolutions still belong to the current scope.
