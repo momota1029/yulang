@@ -93,10 +93,12 @@ impl Driver<'_> {
 
 // Only reuse a static callback when this is the very same capture.
 // Comparing just the source body would mix distinct environments.
-fn same_capture(a: &Data, b: &Data) -> bool {
+pub(super) fn same_capture(a: &Data, b: &Data) -> bool {
     match (a, b) {
         (Data::Function(a), Data::Function(b)) => Rc::ptr_eq(a, b),
         (Data::Partial(a), Data::Partial(b)) => Rc::ptr_eq(a, b),
+        (Data::Lambda(a, x, i), Data::Lambda(b, y, j)) => Rc::ptr_eq(a, b) && x == y && i == j,
+        (Data::Restricted(i, a), Data::Restricted(j, b)) => i == j && same_capture(a, b),
         _ => false,
     }
 }

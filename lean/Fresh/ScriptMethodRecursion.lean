@@ -231,5 +231,15 @@ theorem agree (ok : f.check = true) (caller : Cells A) (blank : A) :
   · intro i miss
     exact ⟨a.2 i (fun m => Bool.noConfusion (miss.symm.trans (inside i m))), b.2.2 i miss⟩
 
+/-- A static capture reads only registers outside the frame. Both ways
+    of repeating the body leave its environment as the caller had it. -/
+theorem captured (ok : f.check = true) (caller : Cells A) (blank : A)
+    (reads : List Nat) (outside : ∀ i ∈ reads, f.owns i = false) :
+    reads.map (transfer caller f.args) = reads.map caller ∧
+    reads.map (ScriptCall.invoke f.owns blank caller f.args) = reads.map caller := by
+  have keep := (f.agree ok caller blank).2
+  exact ⟨List.map_congr_left fun i m => (keep i (outside i m)).1,
+    List.map_congr_left fun i m => (keep i (outside i m)).2⟩
+
 end Frame
 end Fresh.Effect.ScriptRows.MethodRecursion

@@ -147,6 +147,13 @@ impl Driver<'_> {
                                 || !x.same_arms(y, &self.effects)
                         }
                         (Data::Computation(_) | Data::Handler(..), _) => true,
+                        (
+                            Data::Function(_)
+                            | Data::Lambda(..)
+                            | Data::Partial(_)
+                            | Data::Restricted(..),
+                            value,
+                        ) => value.is_none_or(|v| !products::same_capture(x, v)),
                         _ => false,
                     })
                 || frame.initial.visible.exits().ne(local.visible.exits())
@@ -374,6 +381,11 @@ impl Driver<'_> {
                 // Static captures are reused only after checking their
                 // identity and permissions at each recursive call.
                 Data::Computation(_) => (),
+                // A function captured from an enclosing scope reads only
+                // registers below this window. The back edge compares the
+                // same immutable environment, so nothing is copied.
+                Data::Function(_) | Data::Lambda(..) | Data::Partial(_) => (),
+                Data::Restricted(..) if products::same_capture(value, value) => (),
                 Data::Handler(spec, Some(_)) if spec.parameters.unary() && spec.queue.is_none() => {
                 }
                 Data::Abstract(_) if matches!(origin, Origin::Function(f) if f.scheme.is_some()) => {

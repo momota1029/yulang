@@ -584,6 +584,7 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.MethodRecursion.sound
 #print axioms Fresh.Effect.ScriptRows.MethodRecursion.invoke
 #print axioms Fresh.Effect.ScriptRows.MethodRecursion.Frame.agree
+#print axioms Fresh.Effect.ScriptRows.MethodRecursion.Frame.captured
 #print axioms Fresh.Effect.ScriptRows.MethodRecursion.Frame.skip_self
 #print axioms Fresh.Effect.ScriptRows.RecursiveMember.checked
 #print axioms Fresh.Effect.ScriptRows.RecursiveMember.safe
