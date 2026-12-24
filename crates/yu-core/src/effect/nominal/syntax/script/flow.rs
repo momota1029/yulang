@@ -582,6 +582,22 @@ impl Driver<'_> {
         }
         let (range, sequence) = match self.list_input(source) {
             Data::Range(range) => (Rc::unwrap_or_clone(range), None),
+            Data::List(xs) => {
+                for item in xs.iter().skip(start) {
+                    step(self, item.clone(), label)?;
+                }
+                return self.close(label, Data::unit(), site);
+            }
+            Data::Packed(xs) => (
+                Range {
+                    checked_start: None,
+                    edges: None,
+                    start: xs.front(start),
+                    end: Some(self.push(xs.back(1), Event::Private)),
+                    bounded: None,
+                },
+                Some(Data::Packed(xs)),
+            ),
             src @ (Data::Sequence(_) | Data::Columns(_)) => {
                 let first = match &src {
                     Data::Sequence(xs) => *xs,
@@ -618,6 +634,7 @@ impl Driver<'_> {
         let counter = Data::Scalar(Base::Int, index.clone());
         let item = match sequence {
             Some(Data::Sequence(xs)) => self.list_step(xs, index.clone()),
+            Some(Data::Packed(xs)) => self.packed_item(&xs, index.clone(), site)?,
             Some(Data::Columns(cols)) => {
                 let key = self.slot(index.clone());
                 cols.read(self, key, true, site)?

@@ -12,7 +12,7 @@ pub(in super::super) struct Packed {
 }
 
 impl Packed {
-    pub(super) fn len(&self) -> Expr {
+    pub(in super::super) fn len(&self) -> Expr {
         Expr::Binary(
             Op::Sub,
             Box::new(Expr::Read(self.hi + 1)),
@@ -20,7 +20,7 @@ impl Packed {
         )
     }
 
-    pub(super) fn front(&self, i: usize) -> Expr {
+    pub(in super::super) fn front(&self, i: usize) -> Expr {
         if i == 0 {
             return Expr::Read(self.lo + 1);
         }
@@ -31,7 +31,7 @@ impl Packed {
         )
     }
 
-    pub(super) fn back(&self, i: usize) -> Expr {
+    pub(in super::super) fn back(&self, i: usize) -> Expr {
         if i == 0 {
             return Expr::Read(self.hi + 1);
         }

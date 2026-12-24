@@ -857,12 +857,16 @@ impl Driver<'_> {
             self.defer_text(env, build, site)?
         } else if name == "builtin" && path == "length" {
             let xs = self.argument(env, &mut rest, site)?;
-            let slot = match self.list_input(xs) {
-                Data::Sequence(i) => i,
-                Data::Columns(cols) => *cols.first().ok_or_else(|| mismatch(site))?,
+            let length = match self.list_input(xs) {
+                Data::Sequence(i) => self.list_length(i),
+                Data::Columns(cols) => {
+                    self.list_length(*cols.first().ok_or_else(|| mismatch(site))?)
+                }
+                Data::Packed(xs) => xs.len(),
+                Data::List(xs) => Expr::Literal(Value::Num(xs.len().into())),
                 _ => return Err(mismatch(site)),
             };
-            Data::Scalar(Base::Int, self.list_length(slot))
+            Data::Scalar(Base::Int, length)
         } else if name == "builtin"
             && let Some(op) = self.resolve_primitive(&path, first)
         {
@@ -1464,7 +1468,12 @@ impl Driver<'_> {
             Member::Default(callee) => self.supply(env, callee, v, t),
             Member::Fold => {
                 match &v {
-                    Data::Sequence(_) | Data::Columns(_) | Data::Range(_) | Data::Pending(_) => (),
+                    Data::Sequence(_)
+                    | Data::Columns(_)
+                    | Data::Packed(_)
+                    | Data::List(_)
+                    | Data::Range(_)
+                    | Data::Pending(_) => (),
                     Data::Record(Some(name), _) => {
                         self.attached.projections(name, t)?;
                     }

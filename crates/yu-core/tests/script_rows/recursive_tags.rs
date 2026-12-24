@@ -84,6 +84,47 @@ score (num 37)";
 }
 
 #[test]
+fn a_fold_over_recursive_children_visits_nested_arrays_in_order() {
+    let src = r#"enum json = num int | array (list json)
+use json::*
+my total t =
+    case t:
+        num k -> k
+        array xs -> xs.fold 0: \n x -> n + total x
+total (array [array [],num 9,array [num 20,num 22]])
+total (array [])
+[num 20,num 22].fold 0: \n x -> n + total x"#;
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["51", "0", "42"]
+    );
+}
+
+#[test]
+fn recursive_column_prefix_and_loop_respect_both_slice_bounds() {
+    let src = r#"enum expr = digit int | items (list expr)
+use expr::*
+our total (e:expr):int =
+    case e:
+        digit i -> i
+        items xs ->
+            case xs:
+                [_, ..middle, _] -> middle.fold 0: \v x -> 10 * v + total x
+                _ -> 0
+total (items [digit 7,digit 4,digit 2,digit 8])
+total (items [digit 1,digit 2])"#;
+    assert_eq!(compile(src).run(&mut Vec::new(), 256).unwrap(), ["42", "0"]);
+    let length = src.replace(
+        "middle.fold 0: \\v x -> 10 * v + total x",
+        "builtin::length middle",
+    );
+    assert_eq!(
+        compile(&length).run(&mut Vec::new(), 256).unwrap(),
+        ["2", "0"]
+    );
+}
+
+#[test]
 fn shared_layout_for_new_nodes_and_back_edges() {
     let source = |n| {
         format!(

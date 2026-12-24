@@ -178,6 +178,14 @@ impl Driver<'_> {
                 };
                 (branch, Data::Scalar(Base::Int, index))
             }
+            Data::List(xs) => return Ok(xs.get(offset).cloned().map(|item| (None, item))),
+            Data::Packed(xs) => {
+                let index = xs.front(offset);
+                let within =
+                    Expr::Binary(Op::Greater, Box::new(xs.back(0)), Box::new(index.clone()));
+                let branch = self.unless(Data::Scalar(Base::Bool, within), site)?;
+                (Some(branch), self.packed_item(xs, index, site)?)
+            }
             Data::Record(Some(name), fields) => {
                 let order = self.attached.projections(name, site)?;
                 let Some(first) = order.get(offset) else {
