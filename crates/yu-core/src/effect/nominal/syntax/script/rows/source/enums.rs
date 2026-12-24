@@ -272,7 +272,7 @@ impl Source<'_, '_> {
             let item = match *ty {
                 Input(i) => items[i],
                 List(i) => self.g.list(items[i], provided),
-                Child | Children => {
+                Child | Children | Optional => {
                     let child = self.g.enumeration(
                         key.owner,
                         self.d.types.enum_name(key.owner),
@@ -281,6 +281,14 @@ impl Source<'_, '_> {
                     );
                     if matches!(ty, Children) {
                         self.g.list(child, provided)
+                    } else if matches!(ty, Optional) {
+                        let [just, _] = self.d.lib.option_tags()?;
+                        self.g.enumeration(
+                            just.owner,
+                            self.d.types.enum_name(just.owner),
+                            &[child],
+                            provided,
+                        )
                     } else {
                         child
                     }

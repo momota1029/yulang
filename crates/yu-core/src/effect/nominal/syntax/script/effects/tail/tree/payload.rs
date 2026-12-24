@@ -15,6 +15,7 @@ pub(super) enum Field {
     Scalar(Base),
     Parameter(usize),
     Child,
+    Optional,
     Children,
 }
 
@@ -31,15 +32,11 @@ impl Driver<'_> {
                 let fields = shape
                     .ordered
                     .iter()
-                    .map(|(k, ty)| {
-                        let field = if layout.arity == 0 {
-                            self.tree_field(name, ty.as_ref()?)?
-                        } else {
-                            Field::parameter(
-                                self.parameter_field(name, layout.arity, shape, &shape.types[k])
-                                    .ok()?,
-                            )?
-                        };
+                    .map(|(k, _)| {
+                        let field = Field::parameter(
+                            self.parameter_field(name, layout.arity, shape, &shape.types[k])
+                                .ok()?,
+                        )?;
                         Some((k.clone(), field))
                     })
                     .collect::<Option<Box<[_]>>>()?;
@@ -49,7 +46,7 @@ impl Driver<'_> {
         if !self.types.product_patterns(owner) {
             return None;
         }
-        let (_, layout) = self.types.layout(owner);
+        let (arity, layout) = self.types.layout(owner);
         let name = self.types.enum_name(owner);
         let mut recursive = false;
         let mut payloads = Vec::with_capacity(self.types.count(owner));
@@ -79,9 +76,12 @@ impl Driver<'_> {
                 let field = if let Some(types) = &mut types {
                     Field::parameter(*types.next()?)?
                 } else {
-                    self.tree_field(name, ty.as_ref()?)?
+                    Field::parameter(
+                        self.parameter_field(name, arity, shape, ty.as_ref()?)
+                            .ok()?,
+                    )?
                 };
-                recursive |= matches!(field, Field::Child | Field::Children);
+                recursive |= matches!(field, Field::Child | Field::Optional | Field::Children);
                 Some(field)
             };
             let fields = shape.ordered.as_slice();
@@ -105,35 +105,24 @@ impl Driver<'_> {
         }
         recursive.then_some(payloads)
     }
-
-    fn tree_field(&self, name: &str, ty: &Node) -> Option<Field> {
-        let actual = identifier(ty).ok()?;
-        if ty.first_child().is_none() {
-            return if actual == name {
-                Some(Field::Child)
-            } else {
-                self.types_at(ty)
-                    .aliases
-                    .primitive_at(ty, &actual)
-                    .map(Field::Scalar)
-            };
-        }
-        if actual != "list" {
-            return None;
-        }
-        let element = one(&one(ty, K::TypeApplyArgument).ok()?, K::TypeExpression).ok()?;
-        (element.first_child().is_none() && identifier(&element).ok()? == name)
-            .then_some(Field::Children)
-    }
 }
 
 impl Payload {
+    pub(super) fn needs_option(&self) -> bool {
+        match self {
+            Self::One(Field::Optional) => true,
+            Self::Tuple(fields) => fields.iter().any(|f| matches!(f, Field::Optional)),
+            Self::Record(fields) => fields.iter().any(|(_, f)| matches!(f, Field::Optional)),
+            _ => false,
+        }
+    }
     pub(super) fn template(
         &self,
         d: &mut Driver<'_>,
         owner: TreeFamily,
         tag: usize,
         root: usize,
+        optional: Option<&Optional>,
         parameters: &mut [Option<usize>],
     ) -> Option<Data> {
         let label = match owner {
@@ -144,7 +133,7 @@ impl Payload {
             TreeFamily::Enum(_) => None,
             TreeFamily::Struct(id) => Some(d.attached.layout_by_id(id)?.0.to_string()),
         };
-        let mut slot = |f: Field| f.template(d, owner, root, parameters);
+        let mut slot = |f: Field| f.template(d, owner, root, optional, parameters);
         let arg = match self {
             Self::Empty => return Some(Data::Symbol(label?, None)),
             Self::One(field) => slot(*field),
@@ -168,6 +157,7 @@ impl Field {
         Some(match field {
             P::Input(i) => Self::Parameter(i),
             P::Child => Self::Child,
+            P::Optional => Self::Optional,
             P::Children => Self::Children,
             P::Scalar(base) => Self::Scalar(base),
             P::List(_) => return None,
@@ -179,6 +169,7 @@ impl Field {
         d: &mut Driver<'_>,
         owner: TreeFamily,
         root: usize,
+        optional: Option<&Optional>,
         parameters: &mut [Option<usize>],
     ) -> Data {
         match self {
@@ -199,6 +190,13 @@ impl Field {
             Self::Scalar(base) => {
                 let slot = d.transfer_cell(Expr::Literal(Driver::filler(base)));
                 Data::Scalar(base, Expr::Read(slot + 1))
+            }
+            Self::Optional => {
+                let slot = d.opaque(Kind::Closure);
+                d.effects
+                    .origins
+                    .insert(slot, optional.expect("declared option").root);
+                Data::Variant(slot, None)
             }
             Self::Child | Self::Children => {
                 let array = d.opaque(Kind::Closure);
@@ -245,6 +243,7 @@ impl Pack<'_> {
                     sources.push(from);
                 }
                 Field::Child => sources.push(self.node(d, x)?),
+                Field::Optional => sources.push(self.optional(d, x)?),
                 Field::Children => {
                     let xs = self.list(d, x)?;
                     sources.extend([xs.array, xs.lo, xs.hi]);

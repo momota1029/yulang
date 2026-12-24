@@ -533,3 +533,77 @@ see (node {value:20,kids:[node {value:"bad",kids:[]}]})"#;
         Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn optional_children_capture_their_actual_tags_and_distinct_branches() {
+    let src = "struct tree { value:int, left:opt tree, right:opt tree }
+my total (x:tree) =
+    my a = case x.left:
+        nil -> 0
+        just y -> total y
+    my b = case x.right:
+        nil -> 0
+        just y -> total y
+    x.value + 10 * a + b
+my leaf = tree {value:1,left:nil,right:nil}
+my branch = tree {value:2,left:just leaf,right:nil}
+total (tree {value:3,left:just branch,right:just leaf})
+total (tree {value:3,left:just leaf,right:just branch})";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["124", "25"]
+    );
+}
+
+#[test]
+fn optional_children_can_be_built_in_a_recursive_frame_or_a_branch() {
+    let src = "struct node { value:int, tail:opt node }
+my sum (x:node) =
+    case x.tail:
+        nil -> x.value
+        just y -> x.value + sum y
+my build n =
+    if n == 1: node {value:1,tail:nil}
+    else: node {value:n,tail:just (build (n-1))}
+my first flag = node {value:20,tail:if flag: just (node {value:22,tail:nil}) else: nil}
+sum (first true)
+sum (first false)
+sum (build 9)";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["42", "20", "45"]
+    );
+}
+
+#[test]
+fn option_retains_its_parent_family_and_parameter() {
+    let src = "enum chain 'a = link 'a (opt (chain 'a))
+use chain::*
+my sum (x:chain int) =
+    case x:
+        link n t -> case t:
+            nil -> n
+            just y -> n + sum y
+sum (link 20 (just (link 22 nil)))";
+    let closed = src
+        .replace(
+            "chain 'a = link 'a (opt (chain 'a))",
+            "chain = link int (opt chain)",
+        )
+        .replace("x:chain int", "x:chain");
+    for source in [src, &closed] {
+        assert_eq!(compile(source).run(&mut Vec::new(), 128).unwrap(), ["42"]);
+    }
+    let bad = r#"struct node 'a { value:'a, tail:opt (node 'a) }
+my accept (x:node int) = 1
+accept (node {value:1,tail:just (node {value:"bad",tail:nil})})"#;
+    assert_eq!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}

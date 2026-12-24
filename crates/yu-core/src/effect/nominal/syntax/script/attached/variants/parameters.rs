@@ -9,6 +9,7 @@ pub(in super::super::super) enum ParameterField {
     Input(usize),
     Scalar(Base),
     Child,
+    Optional,
     Children,
     List(usize),
 }
@@ -65,6 +66,14 @@ impl Driver<'_> {
                 .slot(&var)
                 .map(ParameterField::Input)
                 .ok_or_else(|| error(ty, Cause::Unknown(var)));
+        }
+        if let Some(item) = self.option_column_argument(ty)
+            && matches!(
+                self.parameter_field(owner, arity, shape, &item)?,
+                ParameterField::Child
+            )
+        {
+            return Ok(ParameterField::Optional);
         }
         let name = identifier(ty)?;
         if name == owner {
@@ -227,6 +236,22 @@ impl Driver<'_> {
                         *slot = self.expect(slot.clone(), ty, site)?;
                     }
                 }
+                ParameterField::Optional if !packed => {
+                    let [just, nil] = self.lib.option_tags().ok_or_else(|| unsupported(site))?;
+                    let check = |d: &mut Self, v: Data| match v {
+                        Data::Symbol(Tag::Enum(k), Some(child)) if k == just => Ok(
+                            Tag::Enum(k).build(d.expect(Rc::unwrap_or_clone(child), ty, site)?)
+                        ),
+                        Data::Symbol(Tag::Enum(k), None) if k == nil => Ok(v),
+                        _ => Err(mismatch(site)),
+                    };
+                    *slot = match slot.clone() {
+                        Data::Variant(i, origin) => {
+                            self.dispatch_variant(i, origin, site, check)?
+                        }
+                        v => check(self, v)?,
+                    };
+                }
                 ParameterField::Children => {
                     if let Data::List(xs) = slot {
                         let checked = xs
@@ -275,7 +300,7 @@ impl Driver<'_> {
                         }
                     }
                     ParameterField::Children => d.demand_enum_list(v, key.owner, site),
-                    ParameterField::Scalar(_) => {
+                    ParameterField::Optional | ParameterField::Scalar(_) => {
                         d.checked_field(v, shape.ordered[index].1.as_ref(), site, &shape)
                     }
                 };

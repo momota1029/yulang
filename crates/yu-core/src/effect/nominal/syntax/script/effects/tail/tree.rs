@@ -7,7 +7,9 @@ use crate::{
     recursive::branch::handlers::{Closing, Source},
 };
 
+mod optional;
 mod payload;
+use optional::Optional;
 use payload::Payload;
 
 struct Recipe {
@@ -20,6 +22,7 @@ pub(in super::super) struct Tree {
     owner: TreeFamily,
     root: usize,
     recipes: Vec<Recipe>,
+    optional: Option<Optional>,
 }
 
 impl Driver<'_> {
@@ -30,12 +33,17 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<(Tree, Vec<escape::Alternative>)> {
         let root = self.opaque(Kind::Closure);
+        let optional = fields
+            .iter()
+            .any(Payload::needs_option)
+            .then(|| Optional::declare(self, root, site))
+            .transpose()?;
         let mut recipes = Vec::with_capacity(fields.len());
         let mut cases = Vec::new();
         let mut parameters = vec![None; self.tree_arity(owner)];
         for (tag, payload) in fields.into_iter().enumerate() {
             let first = self.cells.len();
-            let body = payload.template(self, owner, tag, root, &mut parameters);
+            let body = payload.template(self, owner, tag, root, optional.as_ref(), &mut parameters);
             recipes.push(Recipe {
                 payload,
                 tag: self.steps.len(),
@@ -55,6 +63,7 @@ impl Driver<'_> {
                 owner,
                 root,
                 recipes,
+                optional,
             },
             cases,
         ))
