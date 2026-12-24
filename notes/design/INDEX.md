@@ -29,7 +29,7 @@ Navigation aid. Each document is authoritative only for its own text and scope; 
 
 - [Yumark の伸縮する空きと証明末尾の配置](2026-12-19-yumark-glue.md) — Draft。伸縮の優先度・重み・上限、和文の字間、証明完了記号を収める改行候補を扱う。
 
-- [型変数を先頭に置く型適用と、複数引数の部分適用](2026-12-24-type-constructors.md) — Draft。種の推論、先頭に与えた型引数の保持、role の解決範囲の提案。
+- [型変数を先頭に置く型適用と、複数引数の部分適用](2026-12-24-type-constructors.md) — Authoritative。種の推論、先頭に与えた型引数の保持、role の解決範囲。
 - [順序付きコレクションと一般の Fold](2026-12-24-ordered-collections.md) — Draft。比較の効果、木の永続性、走査順と核の対応。
 - [再帰する構成子の複数のフィールドを格納する](2026-12-24-recursive-products.md) — Draft。子、子の列、値を同じ構成子で受け取り、共有する作業領域に安全に格納する条件。
 - [閉じた再帰関数の呼び出し深さ](2026-12-18-scalar-depth.md) — Authoritative。型注釈の有無とスカラー VM の選択に共通の深さの数え方を扱う。

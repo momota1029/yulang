@@ -75,6 +75,33 @@ my g(n: int) = n + 1                // 公開型は int -> int
 
 出典: `main:web/docs/ja/reference/types.md` §Type variable、§`as` による inline ascription
 
+### 型構築子を引数に取る型　〔確定、2026-12-24〕
+
+型変数は引数を取る型も指せる。`'f 'a` と `'p 'a 'b` はそれぞれ一引数と
+二引数の適用である。名義型と組み込み型は先頭から一部の引数を受け取ってよい。
+
+```yulang
+my keep (x:'f 'a): 'f 'a = x
+struct wrap 'f 'a { value:'f 'a }
+struct pair 'a 'b { left:'a, right:'b }
+my one:wrap list int = wrap {value:[1]}
+my two:wrap (pair str) int = wrap {value:pair {left:"tag",right:1}}
+```
+
+値の型の種を `Type`、効果行の種を `Row` と書く。型適用 `F A` の種が
+`K` なら、ある種 `J` について `A` の種は `J`、`F` の種は `J → K` である。
+同じ宣言の同じ型変数の種は一つで、有限でなければならない。使わない仮引数の
+種は `Type` とする。`list` と `pair str` の種はともに `Type → Type` であり、
+値そのものの注釈は `Type` まで適用したものを使う。型別名は全引数を受け取って
+から展開する。別名を部分適用する規則は設けない。`_` はその位置を推論する穴である。
+
+型変数が先頭にあるとき、同じ型を指すと分かった適用を必要な個数だけ末尾から
+分けて先頭を決める。`'f int` と `pair str int` では `'f` は `pair str` である。
+合併の一方や変換候補だけを根拠に決めない。具体化後の引数にはその型の分散を
+使う。未解決の制約は種とともに §4.7 に従う。
+
+出典は 2026-12-24 のユーザー決定と[確認した設計](../notes/design/2026-12-24-type-constructors.md)。
+
 ## 4.3 record　〔幅の部分型付けは確定、他は仮採用〕
 
 ```yulang

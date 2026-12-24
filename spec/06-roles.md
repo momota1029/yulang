@@ -69,6 +69,21 @@ role Doc 'r:
 
 出典: `main:web/docs/ja/reference/structs.md` §Role
 
+role の型引数にも [§4.2](04-types.md) の型構築子を使える。受け手のない関数の
+戻り値が `'f 'a` で、呼び出しで `list int` と決まれば `'f` は `list` となる。
+部分適用した引数も実装選択のキーに含める。`pair str` と `pair int` は違う。
+先頭が未解決の間は選択を保留する。〔確定、2026-12-24〕
+
+```yulang
+role Lift 'f:
+    our lift: 'a -> 'f 'a
+impl Lift list:
+    our lift x = [x]
+my xs:list int = Lift::lift 1
+```
+
+出典は 2026-12-24 のユーザー決定と[確認した設計](../notes/design/2026-12-24-type-constructors.md)。
+
 ## 6.2 `impl`　〔曖昧時の扱いは確定、他は仮採用〕
 
 ```yulang
