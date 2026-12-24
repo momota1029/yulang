@@ -1,0 +1,185 @@
+//! A constructor has a finite ordered product even when some fields
+//! refer to the same family. Only direct children refer to its root slot.
+use super::*;
+
+pub(super) enum Payload {
+    Empty,
+    One(Field),
+    Tuple(Box<[Field]>),
+    Record(Box<[(String, Field)]>),
+    Function,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Field {
+    Scalar(Base),
+    Child,
+    Children,
+}
+
+impl Driver<'_> {
+    pub(super) fn tree_fields(&self, owner: usize) -> Option<Vec<Payload>> {
+        if self.types.layout(owner).0 != 0 {
+            return None;
+        }
+        let name = self.types.enum_name(owner);
+        let mut recursive = false;
+        let mut payloads = Vec::with_capacity(self.types.count(owner));
+        for tag in 0..self.types.count(owner) {
+            let key = Key { owner, tag };
+            if !self.types.unary(key) {
+                payloads.push(Payload::Empty);
+                continue;
+            }
+            let layout = self.attached.variants.get(&Tag::Enum(key))?;
+            let shape = &self.shapes[layout];
+            if shape.positional
+                && let [(_, Some(ty))] = shape.ordered.as_slice()
+                && ty.descendants().any(|n| n.kind() == K::TypeArrowTail)
+            {
+                // These cases keep their individual code and protection
+                // history. They are collected from actual inputs.
+                payloads.push(Payload::Function);
+                continue;
+            }
+            let mut field = |ty: &Option<Node>| {
+                let field = self.tree_field(name, ty.as_ref()?)?;
+                recursive |= matches!(field, Field::Child | Field::Children);
+                Some(field)
+            };
+            let fields = shape.ordered.as_slice();
+            payloads.push(if !shape.positional {
+                Payload::Record(
+                    fields
+                        .iter()
+                        .map(|(k, ty)| Some((k.clone(), field(ty)?)))
+                        .collect::<Option<_>>()?,
+                )
+            } else if let [(_, ty)] = fields {
+                Payload::One(field(ty)?)
+            } else {
+                Payload::Tuple(
+                    fields
+                        .iter()
+                        .map(|(_, ty)| field(ty))
+                        .collect::<Option<_>>()?,
+                )
+            });
+        }
+        recursive.then_some(payloads)
+    }
+
+    fn tree_field(&self, name: &str, ty: &Node) -> Option<Field> {
+        let actual = identifier(ty).ok()?;
+        if ty.first_child().is_none() {
+            return if actual == name {
+                Some(Field::Child)
+            } else {
+                self.types_at(ty)
+                    .aliases
+                    .primitive_at(ty, &actual)
+                    .map(Field::Scalar)
+            };
+        }
+        if actual != "list" {
+            return None;
+        }
+        let element = one(&one(ty, K::TypeApplyArgument).ok()?, K::TypeExpression).ok()?;
+        (element.first_child().is_none() && identifier(&element).ok()? == name)
+            .then_some(Field::Children)
+    }
+}
+
+impl Payload {
+    pub(super) fn template(&self, d: &mut Driver<'_>, key: Key, root: usize) -> Option<Data> {
+        let label = Tag::Enum(key);
+        let mut slot = |f: Field| f.template(d, key.owner, root);
+        let arg = match self {
+            Self::Empty => return Some(Data::Symbol(label, None)),
+            Self::One(field) => slot(*field),
+            Self::Tuple(fields) => Data::Tuple(fields.iter().copied().map(slot).collect()),
+            Self::Record(fields) => Data::Record(
+                None,
+                Rc::new(fields.iter().map(|(k, f)| (k.clone(), slot(*f))).collect()),
+            ),
+            Self::Function => return None,
+        };
+        Some(label.build(arg))
+    }
+}
+
+impl Field {
+    fn template(self, d: &mut Driver<'_>, owner: usize, root: usize) -> Data {
+        match self {
+            Self::Scalar(base) => {
+                let slot = d.transfer_cell(Expr::Literal(Driver::filler(base)));
+                Data::Scalar(base, Expr::Read(slot + 1))
+            }
+            Self::Child | Self::Children => {
+                let array = d.opaque(Kind::Closure);
+                d.effects.origins.insert(array, root);
+                if matches!(self, Self::Child) {
+                    Data::Variant(array, None)
+                } else {
+                    let lo = d.transfer_cell(Expr::Literal(Driver::filler(Base::Int)));
+                    let hi = d.transfer_cell(Expr::Literal(Driver::filler(Base::Int)));
+                    Data::Packed(Rc::new(lists::Packed {
+                        owner,
+                        array,
+                        lo,
+                        hi,
+                        origin: None,
+                    }))
+                }
+            }
+        }
+    }
+}
+
+impl Pack<'_> {
+    pub(super) fn stage(
+        &mut self,
+        d: &mut Driver<'_>,
+        payload: &Payload,
+        arg: Option<&Data>,
+        first: usize,
+    ) -> Check<()> {
+        let mut sources = smallvec::SmallVec::<[usize; 4]>::new();
+        let site = self.site;
+        let mut push = |field, x: &Data| -> Check<()> {
+            match field {
+                Field::Scalar(base) => sources.push(d.slot(x.clone().require(base, site)?)),
+                Field::Child => sources.push(self.node(d, x)?),
+                Field::Children => {
+                    let xs = self.list(d, x)?;
+                    sources.extend([xs.array, xs.lo, xs.hi]);
+                }
+            }
+            Ok(())
+        };
+        match (payload, arg) {
+            (Payload::Empty, None) => (),
+            (Payload::One(field), Some(x)) => push(*field, x)?,
+            (Payload::Tuple(fields), Some(Data::Tuple(xs))) if fields.len() == xs.len() => {
+                for (&field, x) in fields.iter().zip(xs.iter()) {
+                    push(field, x)?;
+                }
+            }
+            (Payload::Record(fields), Some(Data::Record(None, xs))) if fields.len() == xs.len() => {
+                for (name, field) in fields {
+                    push(*field, xs.get(name).ok_or_else(|| mismatch(site))?)?;
+                }
+            }
+            _ => return Err(mismatch(site)),
+        }
+        // RecursiveProducts.capture. Packing a later sibling may use
+        // this same recipe. Its scratch is live only until the next Make.
+        for (n, from) in sources.into_iter().enumerate() {
+            d.steps.push(Step::Set {
+                to: first + n,
+                from,
+            });
+        }
+        Ok(())
+    }
+}

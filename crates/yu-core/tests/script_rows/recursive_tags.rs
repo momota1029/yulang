@@ -3,6 +3,87 @@
 use super::*;
 
 #[test]
+fn same_recipe_siblings_are_captured_before_the_parent() {
+    let src = "enum expr = num int | add expr expr
+use expr::*
+our digits (e:expr): int =
+    case e:
+        num n -> n
+        add l r -> 10 * digits l + digits r
+my child = add (num 2) (num 3)
+digits (add (num 8) child)
+digits (add child (num 8))
+digits (add child child)
+digits (add (num 1) (add (num 4) (add (num 8) (num 9))))";
+    check(src, &[("digits", "expr -> int")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["103", "238", "253", "139"]
+    );
+    let invalid = src.replace("add child child", "add child (true)");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(invalid.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn scalar_and_recursive_fields_have_distinct_slots() {
+    let src = "enum chain = empty | cons int chain
+use chain::*
+my number xs =
+    case xs:
+        empty -> 0
+        cons n rest -> n + 10 * number rest
+number (cons 1 (cons 2 (cons 3 empty)))";
+    assert_eq!(compile(src).run(&mut Vec::new(), 256).unwrap(), ["321"]);
+}
+
+#[test]
+fn recursive_record_payload_keeps_the_labels_of_reordered_fields() {
+    let src = "enum expr:
+    atom int
+    fork { left:expr, right:expr }
+use expr::*
+my digits e =
+    case e:
+        atom n -> n
+        fork {left:l,right:r} -> 10 * digits l + digits r
+digits (fork {right:fork {right:atom 3,left:atom 2},left:atom 8})";
+    assert_eq!(compile(src).run(&mut Vec::new(), 256).unwrap(), ["103"]);
+}
+
+#[test]
+fn two_child_lists_keep_distinct_arrays_and_offsets() {
+    let src = "enum doc = num int | split(list doc,list doc)
+use doc::*
+our total (d:doc): int =
+    case d:
+        num n -> n
+        split l r -> 10 * count l + count r
+our count (xs:list doc):int =
+    case xs:
+        [] -> 0
+        [x,..more] -> total x + count more
+total (split [num 4,num 5] [num 1,num 2,num 3])";
+    assert_eq!(compile(src).run(&mut Vec::new(), 256).unwrap(), ["96"]);
+}
+
+#[test]
+fn rebuilt_siblings_pass_through_the_existing_table() {
+    let src = "enum expr = num int | add expr expr
+use expr::*
+my score e =
+    case e:
+        num i -> if i > 2: score (add (num 2) (num (i - 2))) else: i
+        add l r -> score l + score r
+score (num 37)";
+    assert_eq!(compile(src).run(&mut Vec::new(), 256).unwrap(), ["37"]);
+}
+
+#[test]
 fn shared_layout_for_new_nodes_and_back_edges() {
     let source = |n| {
         format!(

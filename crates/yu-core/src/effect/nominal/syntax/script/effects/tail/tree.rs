@@ -7,17 +7,11 @@ use crate::{
     recursive::branch::handlers::{Closing, Source},
 };
 
-#[derive(Clone, Copy)]
-enum Field {
-    Empty,
-    Scalar(Base),
-    Child,
-    Children,
-    Function,
-}
+mod payload;
+use payload::Payload;
 
 struct Recipe {
-    field: Field,
+    payload: Payload,
     tag: usize,
     first: usize,
 }
@@ -29,95 +23,24 @@ pub(in super::super) struct Tree {
 }
 
 impl Driver<'_> {
-    fn tree_fields(&self, owner: usize) -> Option<Vec<Field>> {
-        if self.types.layout(owner).0 != 0 {
-            return None;
-        }
-        let name = self.types.enum_name(owner);
-        let mut fields = Vec::new();
-        for tag in 0..self.types.count(owner) {
-            let key = Key { owner, tag };
-            if !self.types.unary(key) {
-                fields.push(Field::Empty);
-                continue;
-            }
-            let layout = self.attached.variants.get(&Tag::Enum(key))?;
-            let shape = &self.shapes[layout];
-            let [(_, Some(ty))] = shape.ordered.as_slice() else {
-                return None;
-            };
-            if !shape.positional {
-                return None;
-            }
-            fields.push(if ty.first_child().is_none() {
-                let actual = identifier(ty).ok()?;
-                if actual == name {
-                    Field::Child
-                } else {
-                    Field::Scalar(self.types_at(ty).aliases.primitive_at(ty, &actual)?)
-                }
-            } else if identifier(ty).as_deref() == Ok("list") {
-                let element = one(&one(ty, K::TypeApplyArgument).ok()?, K::TypeExpression).ok()?;
-                if element.first_child().is_some() || identifier(&element).ok()? != name {
-                    return None;
-                }
-                Field::Children
-            } else if ty.descendants().any(|n| n.kind() == K::TypeArrowTail) {
-                Field::Function
-            } else {
-                return None;
-            });
-        }
-        fields
-            .iter()
-            .any(|f| matches!(f, Field::Child | Field::Children))
-            .then_some(fields)
-    }
-
     fn declare_tree(
         &mut self,
         owner: usize,
-        fields: Vec<Field>,
+        fields: Vec<Payload>,
         site: &Node,
     ) -> Check<(Tree, Vec<escape::Alternative>)> {
         let root = self.opaque(Kind::Closure);
         let mut recipes = Vec::with_capacity(fields.len());
         let mut cases = Vec::new();
-        for (tag, field) in fields.into_iter().enumerate() {
+        for (tag, payload) in fields.into_iter().enumerate() {
             let first = self.cells.len();
-            let label = Tag::Enum(Key { owner, tag });
+            let body = payload.template(self, Key { owner, tag }, root);
             recipes.push(Recipe {
-                field,
+                payload,
                 tag: self.steps.len(),
                 first,
             });
-            let mut body = match field {
-                Field::Empty => Data::Symbol(label, None),
-                Field::Scalar(b) => {
-                    self.transfer_cell(Expr::Literal(Self::filler(b)));
-                    label.build(Data::Scalar(b, Expr::Read(first + 1)))
-                }
-                Field::Child | Field::Children => {
-                    let array = self.opaque(Kind::Closure);
-                    self.effects.origins.insert(array, root);
-                    if matches!(field, Field::Child) {
-                        label.build(Data::Variant(array, None))
-                    } else {
-                        let lo = self.transfer_cell(Expr::Literal(Self::filler(Base::Int)));
-                        let hi = self.transfer_cell(Expr::Literal(Self::filler(Base::Int)));
-                        label.build(Data::Packed(Rc::new(lists::Packed {
-                            owner,
-                            array,
-                            lo,
-                            hi,
-                            origin: None,
-                        })))
-                    }
-                }
-                // Function payloads carry their own code and protection
-                // history, collected when packing the incoming tree.
-                Field::Function => continue,
-            };
+            let Some(mut body) = body else { continue };
             let layout = Self::capture_layout(&mut body, site)?;
             cases.push(escape::Alternative {
                 tag: self.steps.len(),
@@ -311,41 +234,23 @@ impl<'a> Pack<'a> {
             return Ok(*slot);
         }
         let recipe = &self.tree.recipes[key.tag];
-        let first = recipe.first;
-        match (recipe.field, arg.as_deref()) {
-            (Field::Empty, None) => (),
-            (Field::Scalar(base), Some(v)) => {
-                let from = d.slot(v.clone().require(base, self.site)?);
-                d.steps.push(Step::Set { to: first, from });
+        if matches!(recipe.payload, Payload::Function) {
+            if !arg.as_deref().is_some_and(Data::callable) {
+                return Err(unsupported(self.site));
             }
-            (Field::Child, Some(v)) => {
-                let from = self.node(d, v)?;
-                d.steps.push(Step::Set { to: first, from });
-            }
-            (Field::Children, Some(v)) => {
-                let xs = self.list(d, v)?;
-                for (n, from) in [xs.array, xs.lo, xs.hi].into_iter().enumerate() {
-                    d.steps.push(Step::Set {
-                        to: first + n,
-                        from,
-                    });
-                }
-            }
-            (Field::Function, Some(v)) if v.callable() => {
-                let cases = self
-                    .cases
-                    .as_deref_mut()
-                    .ok_or_else(|| unsupported(self.site))?;
-                let Port::Variant(slot) = d.close_value(x.clone(), self.site)? else {
-                    return Err(mismatch(self.site));
-                };
-                cases.extend_from_slice(&d.effects.closures[&slot]);
-                d.effects.origins.insert(slot, self.tree.root);
-                self.shared.insert((*key, id), slot);
-                return Ok(slot);
-            }
-            _ => return Err(unsupported(self.site)),
+            let cases = self
+                .cases
+                .as_deref_mut()
+                .ok_or_else(|| unsupported(self.site))?;
+            let Port::Variant(slot) = d.close_value(x.clone(), self.site)? else {
+                return Err(mismatch(self.site));
+            };
+            cases.extend_from_slice(&d.effects.closures[&slot]);
+            d.effects.origins.insert(slot, self.tree.root);
+            self.shared.insert((*key, id), slot);
+            return Ok(slot);
         }
+        self.stage(d, &recipe.payload, arg.as_deref(), recipe.first)?;
         let to = d.opaque(Kind::Closure);
         d.effects.origins.insert(to, self.tree.root);
         d.emit_control(Control::Closing(Closing::Make {
