@@ -2795,6 +2795,26 @@ const badNestedAnnotation = run("say: case ((true,41),2): _ -> 7, ((n:int,b),x) 
 assert.equal(badNestedAnnotation.error.message, "InconsistentTypes");
 assert.equal(badNestedAnnotation.stdout, "");
 
+// Directly tagged records use the closed record matrix and preserve typed field views.
+const taggedRecord = run(read("../../../crates/yu-core/tests/fixtures/tagged-record-case.yu").toString("utf8"));
+assert.equal(taggedRecord.error, null);
+assert.equal(taggedRecord.stdout, "41.0\n41\n41.0\n41\n41\n42\n41\n43\n44\n");
+assert.deepEqual(taggedRecord.types, [
+    ["typed", "int -> [out] float"],
+    ["guarded", "int -> bool -> [out] int"],
+    ["subset", "int -> bool -> int"],
+    ["whole", "int -> int"],
+    ["short", "int -> [out] int"],
+]);
+for (const source of [
+    "our p(n:int)=case (:pt {a:n,b:true}): :pt {a:x,b:y}->x, :pt {a:x,b:y}->{my wrong:int=true;wrong}\nsay 3",
+    "our p(n:int)=case (:pt {a:n,b:true}): :pt {a:x,b:y}->x, :pt {a:x,b:y} if 3->x\nsay: p 41",
+]) {
+    const invalid = run(source);
+    assert.equal(invalid.error.message, "InconsistentTypes", source);
+    assert.equal(invalid.stdout, "", source);
+}
+
 // Scalar ascriptions on a tagged payload bind a view, not a new test.
 const typedTaggedScalar = run(read("../../../crates/yu-core/tests/fixtures/tagged-scalar-annotation.yu").toString("utf8"));
 assert.equal(typedTaggedScalar.error, null);

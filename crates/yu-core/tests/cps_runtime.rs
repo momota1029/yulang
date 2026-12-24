@@ -35,6 +35,21 @@ fn check(src: &str, expected: &str) -> Report {
 }
 
 #[test]
+fn tagged_record_cases_preserve_required_field_views_on_both_machines() {
+    check(
+        include_str!("fixtures/tagged-record-case.yu"),
+        "41.0\n41\n41.0\n41\n41\n42\n41\n43\n44\n",
+    );
+    let bad = "our p(n:int)=case (:pt {a:n,b:true}): :pt {a:x,b:y}->x, :pt {a:x,b:y}->{my wrong:int=true;wrong}\nsay 3";
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_cps_program_at(bad.into(), None)
+            .is_err()
+    );
+}
+
+#[test]
 fn tagged_scalar_annotations_preserve_the_payload_view_on_both_machines() {
     check(
         include_str!("fixtures/tagged-scalar-annotation.yu"),

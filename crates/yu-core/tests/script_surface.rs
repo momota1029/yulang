@@ -14,6 +14,111 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn directly_tagged_records_share_the_ordinary_case_matrix() {
+    let source = include_str!("fixtures/tagged-record-case.yu");
+    assert_eq!(run(source).1, "41.0\n41\n41.0\n41\n41\n42\n41\n43\n44\n");
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("typed".into(), Some("int -> [out] float".into())),
+            ("guarded".into(), Some("int -> bool -> [out] int".into())),
+            ("subset".into(), Some("int -> bool -> int".into())),
+            ("whole".into(), Some("int -> int".into())),
+            ("short".into(), Some("int -> [out] int".into())),
+        ]
+    );
+    // A direct closed record can also be bound as a whole in each arm.
+    let src = "our p(n:int)=case (:pt {a:n,}): :pt r->r.a, :pt s->{say 99;s.a}\np 41";
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(types, [("p".into(), Some("int -> [out] int".into()))]);
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 100).unwrap(), ["41"]);
+    assert!(out.is_empty());
+    for tail in ["say 3", "p 41"] {
+        let source = format!(
+            "our p(n:int)=case (:pt {{a:n,}}): :pt r->r.a, :pt s->{{my bad:int=true;s.a}}\n{tail}"
+        );
+        assert_eq!(
+            compile(&source).err().expect(&source).cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
+fn directly_tagged_records_check_dormant_arms() {
+    let prelude = Prelude::standard().unwrap();
+    let head = "our p(n:int)=case (:pt {a:n,b:true}): :pt {a:x,b:y}->x, ";
+    for arm in [
+        ":pt {a:x,b:y}->{my wrong:int=true;wrong}",
+        ":pt {a:x,b:y} if 3->x",
+        ":pt {a:x,b:(y:float)}->x",
+        ":pt {a:x,b:y}->{my wrong:int=true;x}",
+        ":pt {b}->{my wrong:int=true;wrong}",
+        "_->{my wrong:int=true;wrong}",
+        ":pt r->{my wrong:int=true;r.a}",
+    ] {
+        for tail in ["say 3", "say: p 41"] {
+            let source = format!("{head}{arm}\n{tail}");
+            let issue = prelude
+                .compile_script(source.clone().into())
+                .err()
+                .expect(&source);
+            assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}: {issue:?}");
+        }
+    }
+    for arm in [":pt {b:true}->1", ":pt {a:x,b:y} if true->x"] {
+        let source = format!("our p(n:int,b:bool)=case (:pt {{a:n,b:b}}): {arm}\np(41,true)");
+        let issue = prelude
+            .compile_script(source.clone().into())
+            .err()
+            .expect(&source);
+        assert_eq!(issue.cause, Cause::NonExhaustiveCase, "{source}: {issue:?}");
+    }
+    let duplicate = format!("{head}:pt {{a:z,b:z}}->z\nsay 3");
+    assert_eq!(
+        prelude
+            .compile_script(duplicate.clone().into())
+            .err()
+            .expect(&duplicate)
+            .cause,
+        Cause::Duplicate("z".into())
+    );
+    use yu_syntax::SyntaxKind as K;
+    for (arm, kind, site) in [
+        (
+            ":pt {a:(z:missing_type),b:w}->0",
+            K::TypeExpression,
+            "missing_type",
+        ),
+        (":pt {a:(true:int),b:w}->0", K::IdentifierPattern, "true"),
+        (":pt {a:(_:int),b:w}->0", K::IdentifierPattern, "_"),
+    ] {
+        let source = format!("{head}{arm}\nsay: p 41");
+        let issue = prelude
+            .compile_script(source.clone().into())
+            .err()
+            .expect(&source);
+        assert_eq!(issue.cause, Cause::Unsupported(kind), "{source}: {issue:?}");
+        assert_eq!(source[issue.range].trim(), site, "{source}");
+    }
+    let bad = "our p(n:int)=case (:pt {a:n,b:true}): :pt {a:x,b:y}->x, :pt {a:x,b:y}->{my ignored=(case 'go 0: _->0);my wrong:int=true;wrong}\np 41";
+    assert_eq!(
+        compile(bad).err().expect(bad).cause,
+        Cause::InconsistentTypes
+    );
+    let positive = bad.replace("my wrong:int=true;wrong", "say 99;x");
+    assert_eq!(run(&positive), (vec!["41".into()], String::new()));
+}
+
+#[test]
 fn directly_tagged_scalar_annotations_bind_only_the_typed_view() {
     let source = include_str!("fixtures/tagged-scalar-annotation.yu");
     assert_eq!(run(source).1, "41.0\n41\n41.0\n41\n41.0\n8\n42.0\n");

@@ -1,0 +1,22 @@
+our typed(n:int) = case (:pt {a:n,b:true}):
+    :pt {a:(x:float),b:y} -> x
+    :pt {a:x,b:y} -> {say 99;x}
+our guarded(n:int,b:bool) = case (:pt {a:{say n;n},b:b}):
+    :pt {a:(x:float),b:true} if {say x;false} -> 0
+    :pt {a:x,b:true} -> x
+    :pt {a:x,b:false} -> x+1
+our subset(n:int,b:bool) = case (:pt {a:n,b:b}):
+    :pt {b:true} -> n
+    :pt {b:false} -> n+1
+our whole(n:int) = case (:pt {a:n,b:true}):
+    :pt {a:x,b:false} -> x
+    :pt r -> r.a
+our short(n:int) = case (:pt {a:n,b:true}):
+    :pt {a} -> a
+    _ -> {say 99;0}
+say: typed 41
+say: guarded(41,true)
+say: guarded(41,false)
+say: subset(41,true)
+say: whole 43
+say: short 44

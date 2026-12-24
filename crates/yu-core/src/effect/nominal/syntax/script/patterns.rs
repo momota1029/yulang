@@ -201,11 +201,11 @@ impl RecordArms {
 // The tagged source shape is cached once per case block. Field resolution
 // is still performed in the scope of the individual annotation.
 #[derive(Default)]
-pub(super) struct TaggedTupleAnnotations(
+pub(super) struct TaggedProductAnnotations(
     std::cell::RefCell<rustc_hash::FxHashMap<Node, Option<Rc<rustc_hash::FxHashSet<Node>>>>>,
 );
 
-impl TaggedTupleAnnotations {
+impl TaggedProductAnnotations {
     fn contains(&self, site: &Node) -> bool {
         // Only pattern edges lead to an ordinary case. A field in a guard,
         // default, operation or nested expression has a different path.
@@ -218,6 +218,8 @@ impl TaggedTupleAnnotations {
                     node.kind(),
                     K::Pattern
                         | K::ParenthesizedPattern
+                        | K::RecordPattern
+                        | K::RecordPatternField
                         | K::PatternMlApplicationTail
                         | K::PatternCallTail
                 )
@@ -300,7 +302,7 @@ impl Driver<'_> {
             return Ok(None);
         }
         let Some(root) = choice_pattern_of(pat) else {
-            return if self.tagged_tuple_annotations.contains(pat) {
+            return if self.tagged_product_annotations.contains(pat) {
                 case_annotation(self.types_at(pat), pat)
             } else {
                 Ok(None)
@@ -342,7 +344,11 @@ impl Driver<'_> {
             return Ok(None);
         }
         let Some(root) = choice_pattern_of(pat) else {
-            return Ok(None);
+            return if self.tagged_product_annotations.contains(pat) {
+                case_annotation(self.types_at(pat), pat)
+            } else {
+                Ok(None)
+            };
         };
         if root
             .parent()

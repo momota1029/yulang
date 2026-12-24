@@ -13,6 +13,22 @@ fn cli(args: &[&str]) -> Output {
 }
 
 #[test]
+fn tagged_record_cases_keep_required_field_views_and_check_dormant_types() {
+    let source = include_str!("fixtures/tagged-record-case.yu");
+    let valid = cli(&["run", "-e", source]);
+    assert!(valid.status.success(), "{valid:?}");
+    assert_eq!(valid.stdout, b"41.0\n41\n41.0\n41\n41\n42\n41\n43\n44\n");
+    for bad in [
+        "our p(n:int)=case (:pt {a:n,b:true}): :pt {a:x,b:y}->x, :pt {a:x,b:y}->{my wrong:int=true;wrong}\nsay 3",
+        "our p(n:int)=case (:pt {a:n,b:true}): :pt {a:x,b:y}->x, :pt {a:(z:missing_type),b:w}->0\nsay: p 41",
+    ] {
+        let rejected = cli(&["run", "-e", bad]);
+        assert!(!rejected.status.success(), "{rejected:?}");
+        assert!(rejected.stdout.is_empty());
+    }
+}
+
+#[test]
 fn tagged_scalar_annotations_keep_order_and_check_dormant_types() {
     let source = include_str!("fixtures/tagged-scalar-annotation.yu");
     let valid = cli(&["run", "-e", source]);

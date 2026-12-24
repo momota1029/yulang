@@ -5,6 +5,7 @@ use super::*;
 
 pub(in super::super) enum Route {
     Tuple,
+    Record,
     Scalar {
         // Only literal tests constrain this domain. An annotation
         // creates a separate view of the original payload in its arm.
@@ -61,6 +62,54 @@ fn tuple_arity(argument: &Node) -> Option<usize> {
     }
 }
 
+// The record route uses only a literal with fixed, explicitly named
+// fields. A spread, duplicate or computed shape retains the old path.
+fn record_keys(argument: &Node) -> Option<rustc_hash::FxHashSet<String>> {
+    let mut record = argument.clone();
+    loop {
+        match record.kind() {
+            K::BracedStatementBlockExpression if product::record_literal(&record) => break,
+            K::ParenthesizedExpression if !product::comma(&record) => {}
+            K::OperatorChain => {}
+            _ => return None,
+        }
+        record = single(&record).ok()?;
+    }
+    let mut keys = rustc_hash::FxHashSet::default();
+    for stmt in super::super::super::acts::statements(&record) {
+        let (key, _) = product::entry(&stmt).ok()?;
+        if !keys.insert(key?) {
+            return None;
+        }
+    }
+    (!keys.is_empty()).then_some(keys)
+}
+
+// Only required fields known to be present can use the projected record
+// matrix. Shorthand fields bind their name; explicit fields have the same
+// leaf patterns as ordinary scalar matching.
+fn record_parts(head: &Node, keys: &rustc_hash::FxHashSet<String>) -> Option<Vec<Node>> {
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut parts = Vec::new();
+    for field in head.children() {
+        if field.kind() != K::RecordPatternField {
+            return None;
+        }
+        let name = identifier(&field).ok()?;
+        if !keys.contains(&name) || !seen.insert(name) {
+            return None;
+        }
+        let mut children = field.children();
+        if let Some(pat) = children.next() {
+            if pat.kind() != K::Pattern || children.next().is_some() {
+                return None;
+            }
+            parts.push(pat);
+        }
+    }
+    Some(parts)
+}
+
 // Only the immutable syntax is shared by all consumers of an annotated
 // field. Resolution and inferred values are deliberately not cached.
 type Row = (Node, Option<Node>, Node);
@@ -114,31 +163,37 @@ pub(in super::super) fn annotated_fields(
     block: &Node,
 ) -> Option<rustc_hash::FxHashSet<Node>> {
     let (label, argument) = tagged_argument(subject)?;
-    let arity = tuple_arity(&argument)?;
+    let arity = tuple_arity(&argument);
+    let keys = record_keys(&argument);
     let mut annotated = rustc_hash::FxHashSet::default();
     for (pat, _, _) in project_rows(&label, block)? {
         let head = single(&pattern::ungroup(&pat)).ok()?;
-        if head.kind() == K::ParenthesizedPattern && product::comma(&head) {
-            if head.children().count() != arity {
+        let fields = if head.kind() == K::ParenthesizedPattern && product::comma(&head) {
+            if head.children().count() != arity? {
                 return None;
             }
-            for field in head.children() {
-                if annotated_field_head(&field).is_some() {
-                    annotated.insert(field);
-                } else {
-                    let leaf = single(&pattern::ungroup(&field)).ok()?;
-                    if !matches!(
-                        leaf.kind(),
-                        K::IdentifierPattern | K::IntegerPattern | K::RangePattern
-                    ) {
-                        return None;
-                    }
+            head.children().collect()
+        } else if head.kind() == K::RecordPattern {
+            record_parts(&head, keys.as_ref()?)?
+        } else if head.kind() == K::IdentifierPattern
+            && !matches!(identifier(&head).ok()?.as_str(), "true" | "false")
+        {
+            continue;
+        } else {
+            return None;
+        };
+        for field in fields {
+            if annotated_field_head(&field).is_some() {
+                annotated.insert(field);
+            } else {
+                let leaf = single(&pattern::ungroup(&field)).ok()?;
+                if !matches!(
+                    leaf.kind(),
+                    K::IdentifierPattern | K::IntegerPattern | K::RangePattern
+                ) {
+                    return None;
                 }
             }
-        } else if head.kind() != K::IdentifierPattern
-            || matches!(identifier(&head).ok()?.as_str(), "true" | "false")
-        {
-            return None;
         }
     }
     (!annotated.is_empty()).then_some(annotated)
@@ -150,12 +205,14 @@ impl Case {
     pub(in super::super) fn read(d: &Driver<'_>, subject: &Node, block: &Node) -> Option<Self> {
         let (label, argument) = tagged_argument(subject)?;
         let tuple_arity = tuple_arity(&argument);
+        let record_keys = record_keys(&argument);
         let atom = |head: &Node| {
             let a = Atom::read(d.types_at(head), head).ok()?;
             let b = Atom::read(&d.lib.exports, head).ok()?;
             (std::mem::discriminant(&a) == std::mem::discriminant(&b)).then_some(a)
         };
         let mut destructures_tuple = false;
+        let mut destructures_record = false;
         let mut scalar_base = None;
         let mut annotated = false;
         let mut annotation_error = None;
@@ -190,9 +247,28 @@ impl Case {
                     }
                 }
                 destructures_tuple = true;
+            } else if head.kind() == K::RecordPattern {
+                for part in record_parts(&head, record_keys.as_ref()?)? {
+                    if annotated_field_head(&part).is_none() {
+                        let leaf = single(&pattern::ungroup(&part)).ok()?;
+                        let a = atom(&leaf)?;
+                        let b = Atom::read(&d.types, &leaf).ok()?;
+                        if std::mem::discriminant(&a) != std::mem::discriminant(&b) {
+                            return None;
+                        }
+                    }
+                }
+                destructures_record = true;
             } else {
                 let base = match atom(&head)? {
-                    Atom::Bind(_) => None,
+                    Atom::Bind(_) => {
+                        if record_keys.is_some()
+                            && !matches!(Atom::read(&d.types, &head).ok()?, Atom::Bind(_))
+                        {
+                            return None;
+                        }
+                        None
+                    }
                     Atom::Bit(_) => Some(Base::Bool),
                     Atom::Int { .. } => Some(Base::Int),
                 };
@@ -204,7 +280,14 @@ impl Case {
             }
             arms.push((projected, guard, body));
         }
-        let route = if destructures_tuple {
+        let route = if destructures_record
+            || (record_keys.is_some() && scalar_base.is_none() && !annotated && !destructures_tuple)
+        {
+            if destructures_tuple || scalar_base.is_some() || annotated {
+                return None;
+            }
+            Route::Record
+        } else if destructures_tuple {
             if scalar_base.is_some() || annotated {
                 return None;
             }
@@ -252,6 +335,7 @@ impl Case {
         matches!(
             self.route,
             Route::Tuple
+                | Route::Record
                 | Route::Scalar { base: Some(_), .. }
                 | Route::Scalar {
                     annotated: true,
@@ -292,6 +376,15 @@ impl Case {
         let payload = Rc::unwrap_or_clone(value);
         match self.route {
             Route::Tuple => {
+                d.caller_rows(env, payload, block, false, self.arms.into_iter().map(Ok))
+            }
+            Route::Record => {
+                if matches!(payload, Data::Never(_)) {
+                    return Ok(payload);
+                }
+                if !matches!(payload, Data::Record(None, _)) {
+                    return Err(mismatch(&self.argument));
+                }
                 d.caller_rows(env, payload, block, false, self.arms.into_iter().map(Ok))
             }
             Route::Scalar {
