@@ -157,6 +157,8 @@ pub struct Report {
     pub checked_steps: usize,
     /// Complete iterations committed by an integer range with local state.
     pub local_steps: usize,
+    /// Local steps executed by the optional native back end.
+    pub local_native_steps: usize,
     /// Transfers to Step with the first uncommitted item still pending.
     pub local_stops: usize,
     /// Sequential fold elements evaluated as unboxed transitions.

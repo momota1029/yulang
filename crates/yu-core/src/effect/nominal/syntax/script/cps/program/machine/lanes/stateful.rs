@@ -6,6 +6,8 @@ use real::IntegerDivision;
 use smallvec::SmallVec;
 
 mod lower;
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+mod native;
 mod portable;
 
 const ITEM: Slot = 0;
@@ -67,6 +69,18 @@ struct Plan {
 
 struct Runner {
     plan: Plan,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    site: native::Site,
+}
+
+impl Runner {
+    fn new(plan: Plan) -> Self {
+        Self {
+            plan,
+            #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+            site: native::Site::default(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -89,7 +103,7 @@ impl Cache {
             None if self.sites.len() < 32 => {
                 let i = self.sites.len();
                 let plan = lower::build(m.p, pc + 2, item, end, &|key| m.representation(key));
-                self.sites.push((pc, plan.map(|plan| Runner { plan })));
+                self.sites.push((pc, plan.map(Runner::new)));
                 i
             }
             _ => return None,
@@ -115,6 +129,8 @@ impl Memory<'_> {
 struct Window {
     first: i64,
     len: usize,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    finite: bool,
     slots: Bank,
 }
 
@@ -134,6 +150,8 @@ impl Window {
         Some(Self {
             first,
             len,
+            #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+            finite: span.end.is_some(),
             slots: [0; real::SLOTS],
         })
     }
@@ -264,6 +282,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
             }
         };
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        let done = runner.site.run::<TRACE>(plan, window, memory, self.report);
+        #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
         let done = portable::run::<TRACE>(plan, window, memory);
         if done != 0 {
             for (index, slot, kind) in cells {

@@ -1,0 +1,122 @@
+//! Exercise both entries of the same register program past the native
+//! threshold. The small companion cases also run the original VM.
+use super::*;
+
+fn run(src: &str, expected: &str, committed: usize, stopped: usize) -> Report {
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let (out, stats) = p.observe(65536).unwrap();
+    assert_eq!(out, expected.as_bytes(), "{src}");
+    assert_eq!(p.run(65536).unwrap(), out, "{src}");
+    assert_eq!(
+        (stats.local_steps, stats.local_stops),
+        (committed, stopped),
+        "{src}"
+    );
+    let native = cfg!(all(feature = "jit", target_pointer_width = "64"));
+    assert_eq!(stats.local_native_steps, if native { committed } else { 0 });
+    stats
+}
+
+#[test]
+fn signed_branches_keep_the_call_count_and_old_values() {
+    let src = r#"my $a = 10
+my $b = 15
+my $sum = 0
+for i in -20000..20000:
+    my prev = $a
+    &a = $b
+    &b = prev
+    if builtin::int_mod i 3 == 0:
+        &sum = $sum + builtin::int_div i (-7)
+    else:
+        &sum = $sum + $a
+say: ($sum,$a,$b)"#;
+    let mut sum = 0;
+    let (mut x, mut y) = (10, 15);
+    for i in -20000..=20000 {
+        (x, y) = (y, x);
+        sum += if i % 3 == 0 { i / -7 } else { x };
+    }
+    let report = run(src, &format!("({sum}, {x}, {y})\n"), 40001, 0);
+    assert_eq!(report.primitives, 40001 + 13333);
+}
+
+#[test]
+fn native_guards_leave_the_uncommitted_item_for_arbitrary_precision_arithmetic() {
+    let src = r#"my $n = 9223372036854742807
+my $calls = 0
+for i in 0..<33003:
+    &calls = $calls + 1
+    &n = $n + 1
+say: ($calls, $n)"#;
+    run(src, "(33003, 9223372036854775810)\n", 33000, 1);
+    for (op, answer) in [("div", "9223372036854775808"), ("mod", "0")] {
+        let src = format!(
+            r#"my $n = -9223372036854775808
+my $v = 0
+for i in 0..33000:
+    &v = builtin::int_{op} $n (i - 33001)
+say $v"#
+        );
+        run(&src, &format!("{answer}\n"), 33000, 1);
+    }
+}
+
+#[test]
+fn reads_and_delayed_stores_keep_the_snapshot_across_last() {
+    let src = r#"my $a = (0..35000).map: \i -> i*i
+my old = $a
+for i in 0..35000:
+    &a[i] = $a[i] + 1
+    if i == 33000: last
+my $count = 0
+for i in 0..35000:
+    if $a[i] > i*i: &count = $count + 1
+say: ($count, old[33000], $a[33000], $a[33001])"#;
+    let stats = run(
+        src,
+        "(33001, 1089000000, 1089000001, 1089066001)\n",
+        33000 + 35001,
+        1,
+    );
+    assert_eq!(stats.requests, 1);
+}
+
+#[test]
+fn invalid_addresses_and_zero_divisors_leave_the_original_failure() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    for (op, message) in [
+        (
+            "&a[i+1000] = i",
+            "index 35000 out of bounds for length 35000",
+        ),
+        (
+            "&a[i] = $a[32999-i]",
+            "index -1 out of bounds for length 35000",
+        ),
+        ("&a[i] = builtin::int_div 40 (33000-i)", "division by zero"),
+        ("&a[i] = builtin::int_mod 40 (33000-i)", "division by zero"),
+    ] {
+        let src = format!(
+            r#"my $a = (0..<35000).map: \i -> i*i
+say "before"
+for i in 0..<35000:
+    {op}
+say "after""#
+        );
+        let p = Prelude::standard()
+            .unwrap()
+            .compile_cps_program_at(src.into(), None)
+            .unwrap();
+        let mut out = Vec::new();
+        let result = p.run_to(&mut out, 65536);
+        assert!(
+            matches!(result,Err(RunError::Abort(ref m)) if m.as_ref()==message),
+            "{op} {result:?}"
+        );
+        assert_eq!(out, b"before\n");
+    }
+}
