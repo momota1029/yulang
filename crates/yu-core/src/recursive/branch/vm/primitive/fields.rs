@@ -18,7 +18,7 @@ pub(crate) fn length(text: &str) -> usize {
 
 // Check only the neighbors. This keeps partitioning near the beginning
 // and trimming near the ends independent of the untouched text length.
-fn plain_edge(text: &str, i: usize) -> bool {
+pub(crate) fn plain_edge(text: &str, i: usize) -> bool {
     if i == 0 || i == text.len() {
         return true;
     }

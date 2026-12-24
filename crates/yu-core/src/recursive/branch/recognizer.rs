@@ -1,6 +1,8 @@
 //! §9. A rule tries alternatives at the original input cursor. Once
 //! one succeeds, a full match never retries a different alternative.
 //! Captures are borrowed until the full match commits. See Fresh.Rule.
+use super::primitive::plain_edge;
+use smallvec::{SmallVec, smallvec};
 use std::sync::Arc;
 
 use unicode_segmentation::{GraphemeIndices, UnicodeSegmentation};
@@ -35,19 +37,28 @@ pub(crate) enum Repeat {
     Optional,
 }
 
+type Captures<'s> = SmallVec<[&'s str; 4]>;
+
 impl Rule {
-    pub(crate) fn whole<'s>(&self, text: &'s str) -> Option<Vec<&'s str>> {
+    pub(crate) fn whole<'s>(&self, text: &'s str) -> Option<Captures<'s>> {
         let mut input = Input {
             text,
             graphemes: text.grapheme_indices(true),
             boundaries: Vec::new(),
         };
-        let (end, values) = self.prefix(&mut input, 0)?;
+        let mut values = smallvec![""; self.names.len()];
+        let end = self.prefix(&mut input, 0, Some(&mut values))?;
         (end == text.len()).then_some(values)
     }
 
-    fn prefix<'s>(&self, input: &mut Input<'s>, start: usize) -> Option<(usize, Vec<&'s str>)> {
-        let mut values = vec![""; self.names.len()];
+    // An embedded rule contributes only its end position. Its private
+    // captures are never read by the enclosing sequence.
+    fn prefix<'s>(
+        &self,
+        input: &mut Input<'s>,
+        start: usize,
+        mut output: Option<&mut [&'s str]>,
+    ) -> Option<usize> {
         // Each successful alternative writes all the same capture keys.
         'choice: for sequence in &self.alternatives {
             let mut cursor = start;
@@ -55,12 +66,12 @@ impl Rule {
                 let Some(next) = op.consume(input, cursor) else {
                     continue 'choice;
                 };
-                if let Some(i) = op.save {
+                if let (Some(i), Some(values)) = (op.save, output.as_deref_mut()) {
                     values[i] = &input.text[cursor..next];
                 }
                 cursor = next;
             }
-            return Some((cursor, values));
+            return Some(cursor);
         }
         None
     }
@@ -74,7 +85,9 @@ struct Input<'s> {
 
 impl Input<'_> {
     fn boundary(&mut self, offset: usize) -> bool {
-        if offset == 0 || offset == self.text.len() {
+        // The two adjacent bytes can certify this cut even when the
+        // unexamined payload contains Unicode. CR LF still goes to the index.
+        if plain_edge(self.text, offset) {
             return true;
         }
         // Rules can backtrack or nest. Extend the boundary index from the
@@ -129,7 +142,7 @@ impl Atom {
                 let word = word_prefix(&input.text[cursor..]);
                 (!word.is_empty()).then_some(cursor + word.len())
             }
-            Self::Rule(rule) => rule.prefix(input, cursor).map(|x| x.0),
+            Self::Rule(rule) => rule.prefix(input, cursor, None),
         }
     }
 }

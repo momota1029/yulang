@@ -49,6 +49,19 @@ theorem Item.tokenAt_valid (source token : Text) (boundary : Nat → Bool) (name
   rw [hw, hr]
   exact (congrArg (· ++ input.drop token.length) matched.symm).trans (List.take_append_drop _ _)
 
+/-- A sufficient local test may skip an index lookup. Both cuts of a
+token still refer to the original input, including after backtracking. -/
+theorem Item.tokenAt_fast (source token : Text) (boundary fast : Nat → Bool)
+    (safe : ∀ i, fast i → boundary i) (name : Option Nat) :
+    Item.tokenAt source token (fun i => fast i || boundary i) name =
+      Item.tokenAt source token boundary name := by
+  have same : (fun i => fast i || boundary i) = boundary := by
+    funext i
+    cases h : fast i with
+    | false => rfl
+    | true => simp [safe i h]
+  rw [same]
+
 def Item.save (op : Item) (w : Text) : Captures :=
   match op.name with
   | some k => [(k,w)]
@@ -102,6 +115,36 @@ def first (s : Text) : List (List Item) → Option Result
   | p::ps => match seq p s with
     | none => first s ps
     | some r => some r
+
+/-- A nested recognizer needs the suffix but never exposes its own
+capture slots. In particular it must still commit to a *prefix*. -/
+def seqRest : List Item → Text → Option Text
+  | [], s => some s
+  | op :: ops, s => (op.take s).bind fun (_, t) => seqRest ops t
+
+def firstRest (s : Text) : List (List Item) → Option Text
+  | [] => none
+  | p :: ps => match seqRest p s with
+    | none => firstRest s ps
+    | some t => some t
+
+theorem seqRest_eq (ops : List Item) (s : Text) :
+    seqRest ops s = (seq ops s).map Prod.fst := by
+  induction ops generalizing s with
+  | nil => rfl
+  | cons op ops ih =>
+    cases h : op.take s with
+    | none => simp [seqRest, seq, h]
+    | some wt =>
+      obtain ⟨w,t⟩ := wt
+      cases hs : seq ops t <;> simp [seqRest, seq, h, ih, hs]
+
+theorem firstRest_eq (ps : List (List Item)) (s : Text) :
+    firstRest s ps = (first s ps).map Prod.fst := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    cases h : seq p s <;> simp [firstRest, seqRest_eq, first, h, ih]
 
 def whole (s : Text) (ps : List (List Item)) : Option Captures :=
   match first s ps with

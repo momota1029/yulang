@@ -328,6 +328,7 @@ QR 分解を更新する。初回は線形回帰とロジスティック回帰�
 ```sh
 target/debug/yulang run examples/config-file-text/config_read.yu
 target/debug/yulang run examples/config-file-text/log_stats.yu
+target/debug/yulang run examples/config-file-text/slowest.yu -- examples/config-file-text/access.txt
 target/debug/yulang run examples/config-file-text/file_edit.yu
 ```
 
@@ -336,6 +337,11 @@ target/debug/yulang run examples/config-file-text/file_edit.yu
 - [ログ集計](config-file-text/log_stats.yu)は `std::io::file::fold_lines` でファイルを分割して読む。
   `GET /api` で始まり、
   応答時間を読み取れた 3 件の合計 120 ms と最大 72 ms を出力する。
+- [最も遅いリクエスト](config-file-text/slowest.yu)は
+  `~"GET /api/:resource took :duration ms{ending = ..}"` で 1 行から名前と時間を取り出す。
+  `--` の後にファイルを複数並べると、ファイルごとに集計する。
+  末尾は LF、CRLF、改行なしを認め、最大値が同じなら先に出た名前を残す。
+  見本では `requests=3 total=120ms peak=72ms /api/orders` になる。
 - [ファイル編集](config-file-text/file_edit.yu)は実行のたびに
   `examples/config-file-text/todo.txt.tmp` を上書きする。
   元の `todo.txt` をコピーし、各行の最初の `todo:` を `done:` に置き換える。

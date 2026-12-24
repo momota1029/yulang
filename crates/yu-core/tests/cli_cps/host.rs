@@ -317,6 +317,36 @@ say out"#;
     }
 
     #[test]
+    fn parser_captures_span_file_blocks_and_restart_for_each_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ["requests", "empty", "last"].map(|name| dir.path().join(name));
+        // The first byte of 猫 would end the first block. The CR LF after
+        // the number must be accounted for by the final capture.
+        let mut log = "x".repeat(65535 - "GET /api/".len() - 1) + "\n";
+        log.push_str("GET /api/猫 took 9 ms\r\nGET /api/slow took bad ms\n");
+        log.push_str("GET /api/extra took 40 ms extra\nPOST /api/a took 25 ms\n");
+        log.push_str("GET /api/tie took 9 ms\nGET /api/end took 2 ms");
+        fs::write(&paths[0], log).unwrap();
+        fs::write(&paths[1], "").unwrap();
+        fs::write(&paths[2], "GET /api/start_2 took 0 ms\n").unwrap();
+        let args = paths.map(|p| p.to_str().unwrap().to_owned());
+        let output = same_host(
+            include_str!("../../../../examples/config-file-text/slowest.yu"),
+            Host::Native,
+            &args,
+        );
+        let [first, empty, last] = args;
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            format!(
+                "{first}  requests=3 total=20ms peak=9ms /api/猫\n\
+                 {empty}  no samples\n\
+                 {last}  requests=1 total=0ms peak=0ms /api/start_2\n"
+            )
+        );
+    }
+
+    #[test]
     fn long_lines_multi_byte_boundaries_and_partial_failures_match() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("rows");

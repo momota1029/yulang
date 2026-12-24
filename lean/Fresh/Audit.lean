@@ -40,6 +40,9 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Modules.exact
 #print axioms Fresh.Rule.Item.tokenAt_exact
 #print axioms Fresh.Rule.Item.tokenAt_valid
+#print axioms Fresh.Rule.Item.tokenAt_fast
+#print axioms Fresh.Rule.seqRest_eq
+#print axioms Fresh.Rule.firstRest_eq
 #print axioms Fresh.Rule.seq_exact
 #print axioms Fresh.Rule.exact
 #print axioms Fresh.Rule.suffix

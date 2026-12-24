@@ -1,0 +1,23 @@
+// One report per file. Only GET /api/<word> took <integer> ms counts.
+// fold_lines keeps the LF (and any preceding CR) and visits the final fragment.
+use std::text::parse::*
+
+my sample (count, total, peak, name) (line: str) = case line:
+    ~"GET /api/:resource took :duration ms{ending = ..}"
+        if ending == "\n" or ending == "\r\n" or ending == "" ->
+        case duration.to_int:
+            just ms ->
+                if ms > peak: (count + 1, total + ms, ms, resource)
+                else: (count + 1, total + ms, peak, name)
+            nil -> (count, total, peak, name)
+    _ -> (count, total, peak, name)
+
+my files = case args::get():
+    [] -> ["examples/config-file-text/access.txt"]
+    paths -> paths
+
+for file in files:
+    my path = std::text::path::of_bytes:std::text::str::to_bytes file
+    my (count, total, peak, name) = std::io::file::fold_lines path (0, 0, -1, "") sample
+    if count == 0: say "%{file}  no samples"
+    else: say "%{file}  requests=%{count} total=%{total}ms peak=%{peak}ms /api/%{name}"

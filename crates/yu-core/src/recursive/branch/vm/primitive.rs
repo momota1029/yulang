@@ -13,7 +13,7 @@ mod fields;
 mod regular;
 mod scalar;
 #[cfg(feature = "syntax")]
-pub(crate) use fields::{length, parts, trim};
+pub(crate) use fields::{length, parts, plain_edge, trim};
 mod memo;
 #[cfg(feature = "syntax")]
 mod references;

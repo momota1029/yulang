@@ -188,6 +188,26 @@ case read_prefix "か\u{3099}!" (token "か"):
 }
 
 #[test]
+fn embedded_rules_discard_their_fields_and_keep_original_input_cuts() {
+    let src = r#"use std::text::parse::*
+my part = rule { key = word "=" value = word ";" }
+my read s = case s:
+    rule { part+ a = word "," b = word "," c = word "," d = word "," e = word } -> (a,b,c,d,e)
+    _ -> ("","","","","")
+say: read "x=ok;猫=二;A,B,C,D,E"
+say: read "x=ok;猫=二;A,B,C,D,E!"
+my header = rule { left = word "=" right = word "!" | right = word "=" left = word ";" }
+my rest s = case s:
+    rule { header "e" tail = .. } -> tail
+    rule { header "e\u{301}" tail = .. } -> tail
+    _ -> "miss"
+say: rest "a=b;e\u{301}猫"
+say: rest "a=b!end"
+say: rest "a=b?end""#;
+    assert_eq!(run(src).1, "(A, B, C, D, E)\n(, , , , )\n猫\nnd\nmiss\n");
+}
+
+#[test]
 fn parsers_are_values_and_each_execution_reads_the_current_input() {
     let src = r#"my matches p s = case s: ~"{p}" -> true, _ -> false
 my p = rule { "a" | "z" }
