@@ -86,6 +86,7 @@ impl Loader<'_> {
         self.link.program_roots.insert(root.clone(), id);
         let sites = Sites {
             control_names: program.control_names,
+            annotated_scalar_patterns: program.annotated_scalar_patterns,
             ..Default::default()
         };
         self.collect(None, &root, None, &sites)

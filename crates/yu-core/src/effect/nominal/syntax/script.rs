@@ -46,6 +46,7 @@ mod arrays;
 mod dense;
 mod flow;
 mod fold;
+mod formals;
 mod junction;
 mod kinds;
 mod labels;
@@ -1083,6 +1084,15 @@ impl Prelude {
         d.attached.index_outputs();
         defaults.install(&mut d)?;
         d.infer_equalities()?;
+        if sites.annotated_scalar_patterns
+            || link.as_ref().is_some_and(|l| l.annotated_scalar_patterns)
+        {
+            // The active declaration stream includes unused bodies. The
+            // written formal domain is independent of specializing calls.
+            for item in scope.headers.iter().chain(&statements) {
+                d.check_annotated_formals(item)?;
+            }
+        }
         let mut group = Vec::new();
         let mut public = Vec::new();
         let mut external = std::collections::HashSet::new();

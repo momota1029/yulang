@@ -1178,3 +1178,48 @@ fn typed_tuple_case_checks_each_projected_component() {
         Cause::Duplicate("n".into()),
     );
 }
+
+#[test]
+fn written_scalar_formal_domains_require_total_patterns() {
+    for (source, leaf) in [
+        ("our f(0:int) = 7\n3", "0"),
+        ("our f = \\(0:int) -> 7\n3", "0"),
+        ("our f (true:bool) = 7\n3", "true"),
+        ("our f = \\(false:bool) -> 7\n3", "false"),
+        ("our f((0):int) = 7\n3", "0"),
+        ("our f = \\((0):int) -> 7\n3", "0"),
+        ("our outer() = { my f = \\(0:int) -> 7; 2 }\n3", "0"),
+        (
+            "our f(0:int) = 7\nour ignore (f: never -> int) = 7\nignore f",
+            "0",
+        ),
+        (
+            "our f = \\(0:int) -> 7\nour ignore (f: never -> int) = 7\nignore f",
+            "0",
+        ),
+    ] {
+        let e = compile(source).err().expect(source);
+        assert_eq!(e.cause, Cause::RefutableParameter, "{source}: {e:?}");
+        assert_eq!(&source[e.range], leaf);
+    }
+    for source in [
+        "our f(0:never) = 7\n3",
+        "our f = \\(0:never) -> 7\n3",
+        "our f(0) = 7\nour ignore (f: never -> int) = 7\nignore f",
+        "our f = \\(0) -> 7\nour ignore (f: never -> int) = 7\nignore f",
+        "our f((0:int, x:never)) = 7\n3",
+        "our f = \\(0:int, x:never) -> 7\n3",
+        "our f = \\(true | false:bool) -> 7\n3",
+        "enum int = custom\nour f(0:int) = 7\n3",
+        "struct int {x:bool}\nour f = \\(0:int) -> 7\n3",
+        "mod m:\n    struct int {x:bool}\n    pub f(0:int)=7\n3",
+        "mod m:\n    pub struct int {x:bool}\nuse m::int\nour f(0:int) = 7\n3",
+        "enum choice = true | false\nuse choice::*\nour f (true:bool) = 7\n3",
+        "our f (x:int) = x\nf 3",
+        "our f = \\(x:bool) -> 3\nf true",
+        "my v=0\ncase v: 0 -> 3, _ -> 7",
+    ] {
+        let program = compile(source).unwrap_or_else(|e| panic!("{source}: {e:?}"));
+        assert!(program.run(&mut Vec::new(), 100).is_ok(), "{source}");
+    }
+}

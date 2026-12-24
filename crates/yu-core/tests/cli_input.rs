@@ -422,3 +422,25 @@ fn receiver_free_members_explain_which_annotation_is_missing() {
         assert!(error.contains(part), "{error}");
     }
 }
+
+#[test]
+fn dormant_written_scalar_formals_reject_in_both_entryways() {
+    for source in ["our f(0:int) = 7\n3", "our f = \\(0:int) -> 7\n3"] {
+        let start = source.find("0:int").unwrap();
+        for out in [
+            cli(&["run", "-e", source]),
+            check_stdin("--types-full", source),
+        ] {
+            assert!(!out.status.success(), "{out:?}");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                stderr.contains(&format!(":{start}..{}: RefutableParameter", start + 1)),
+                "{stderr}"
+            );
+        }
+    }
+    let source = "our f(0:never) = 7\nsay 3";
+    let out = cli(&["run", "-e", source]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"3\n");
+}

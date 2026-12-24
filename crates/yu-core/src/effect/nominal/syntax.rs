@@ -173,6 +173,7 @@ pub enum Cause {
     UnhandledLabel(String),
     UnhandledReference,
     NonExhaustiveCase,
+    RefutableParameter,
     AlternativeBindings,
     InvalidHandler,
     InvalidConstruction,

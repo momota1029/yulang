@@ -34,6 +34,7 @@ pub(super) struct Sites {
     pub anchors: Vec<rowan::TextSize>,
     pub control_names: bool,
     pub local_libraries: Vec<&'static str>,
+    pub annotated_scalar_patterns: bool,
 }
 
 impl Sites {
@@ -110,6 +111,23 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 if node.kind() == K::Pattern.into() && frame.node.kind() == K::BindingHeader.into()
                 {
                     check_product_binders(node, offset)?;
+                }
+                if !sites.annotated_scalar_patterns
+                    && node.kind() == K::PatternTypeAnnotation.into()
+                    && frame.node.kind() == K::Pattern.into()
+                    && frame
+                        .node
+                        .children()
+                        .find_map(|c| c.into_node())
+                        .is_some_and(|head| {
+                            head.kind() == K::IntegerPattern.into()
+                                || head.kind() == K::ParenthesizedPattern.into()
+                                || head.kind() == K::IdentifierPattern.into()
+                                    && super::spellings(head)
+                                        .any(|(_, word)| matches!(word, "true" | "false"))
+                        })
+                {
+                    sites.annotated_scalar_patterns = true;
                 }
                 if node.kind() == K::UseTree.into() && frame.node.kind() == K::YmInlineRef.into() {
                     sites.embeds.push(rowan::TextSize::from(offset as u32));

@@ -62,6 +62,7 @@ pub(super) struct Link {
     programs: HashMap<ScriptModule, usize>,
     program_roots: HashMap<Node, usize>,
     pub control_names: bool,
+    pub annotated_scalar_patterns: bool,
     pub args: bool,
     pub float_rows: bool,
     pub hdf5: bool,
@@ -1364,6 +1365,7 @@ impl Loader<'_> {
         });
         // Inline modules are covered by their enclosing file's projection.
         self.link.control_names |= sites.control_names;
+        self.link.annotated_scalar_patterns |= sites.annotated_scalar_patterns;
         self.collect_chapters(id, root, folder, &sites.embeds)?;
         for n in root.children() {
             let node = match n.kind() {

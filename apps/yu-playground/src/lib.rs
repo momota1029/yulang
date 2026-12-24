@@ -575,6 +575,21 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn written_scalar_formals_check_unused_bodies_and_preserve_empty_domains() {
+        let mut engine = Playground::new();
+        for source in ["our f(0:int) = 7\nsay 3", "our f = \\(0:int) -> 7\nsay 3"] {
+            let out = engine.evaluate(source);
+            assert!(out.stdout.is_empty() && out.roots.is_empty());
+            let error = out.error.unwrap();
+            assert_eq!(error.message, "RefutableParameter");
+            assert_eq!(&source[error.start.unwrap()..error.end.unwrap()], "0");
+            let good = engine.evaluate(&source.replace("0:int", "0:never"));
+            assert!(good.error.is_none(), "{}", good.encode());
+            assert_eq!(good.stdout, "3\n");
+        }
+    }
+
+    #[test]
     fn invalid_edits_cannot_execute_a_previous_image() {
         let mut engine = Playground::new();
         assert_eq!(engine.evaluate("say 42").stdout, "42\n");
