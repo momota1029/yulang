@@ -110,3 +110,36 @@ fn finite_kinds_and_first_sites_are_checked_without_a_call() {
         assert!(!source[diag.range].is_empty());
     }
 }
+
+#[test]
+fn aliases_and_wrappers_preserve_constraints_before_specialization() {
+    let src = r#"my two (x:'f 'a) (y:'f 'a) = x
+my f x y = two x y
+my skip () = f [1] [2]
+say: skip ()"#;
+    assert_eq!(output(src), "[1]\n");
+    let unused = src.replace("say: skip ()", "say 7");
+    for invalid in [
+        unused.replace("[2]", "(just 1)"),
+        unused.replace("[2]", "[true]"),
+        unused.replace("f [1] [2]", "two [1] (just 2)"),
+        unused
+            .replace("my f x y = two x y", "my f = two")
+            .replace("[2]", "(just 2)"),
+        "my f (x:'f 'a) = x\nmy export x = f x\nmy skip () = export 1\nsay 7".into(),
+        "my f (x:'f 'a): 'f 'a = x\nmy alias = f\nmy skip () = alias 1\nsay 7".into(),
+        "my f (x:'f 'a): int = x\nsay 1".into(),
+        "my f (x:'f 'a) = x.left\nsay 1".into(),
+        "my f (x:'f 'a) (y:'a) = y\nmy skip () = f [1] true\nsay 7".into(),
+    ] {
+        reject(&invalid);
+    }
+    assert_eq!(
+        output("my keep (x:'f 'a) = x\nmy nested y = keep y\nsay: nested [1]"),
+        "[1]\n"
+    );
+    assert_eq!(
+        output("my keep (x:'f 'a) = x\nenum other 'x = alone 'x\nsay: keep (other::alone 1)"),
+        "alone 1\n"
+    );
+}

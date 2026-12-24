@@ -237,6 +237,23 @@ impl Graph {
                 });
             }
         }
+        // A forwarded higher application is an obligation of the
+        // interface, even if this definition has no written types.
+        // Project all its correlated ports with the same boundary.
+        let mut demands = Vec::new();
+        if let Some(uses) = self.applications.as_deref() {
+            for usage in uses {
+                let args = usage.arguments.as_ref()?;
+                for &(_, id) in args {
+                    env.scan(self, id, true, &mut left, 0)?;
+                }
+                demands.push(
+                    args.iter()
+                        .map(|(pattern, id)| (pattern.clone(), env.read(self, *id, true)))
+                        .collect(),
+                );
+            }
+        }
         env.correlate(self);
         let ty = env.read(self, root, true);
         #[cfg(test)]
@@ -293,6 +310,7 @@ impl Graph {
         };
         Some(Scheme {
             higher: None,
+            constructor_demands: (!demands.is_empty()).then(|| demands.into()),
             // Even a closed choice has a body-relative evidence plan.
             // Do not intern it by the outer arrow alone.
             result_requirements: self.result_calls.is_some().then(|| pending.into()),

@@ -55,9 +55,8 @@ impl Header {
 
 #[derive(Clone)]
 pub(super) struct Use {
-    root: Id,
-    site: Node,
-    header: Arc<Header>,
+    pub site: Node,
+    pub arguments: Option<Vec<(Term, Id)>>,
 }
 
 impl Graph {
@@ -67,11 +66,43 @@ impl Graph {
         site: &Node,
         header: &Arc<Header>,
     ) {
+        let arguments = (|| {
+            let mut at = root;
+            let mut args = Vec::new();
+            for input in &header.inputs {
+                let arrow = self.ports[at].arrow?;
+                if let Some(term) = input
+                    && matches!(term.head, H::Param(_))
+                {
+                    args.push((term.clone(), arrow.input));
+                }
+                at = arrow.output;
+            }
+            if let Some(result) = &header.result
+                && matches!(result.head, H::Param(_))
+            {
+                args.push((result.clone(), at));
+            }
+            Some(args)
+        })();
+        self.remember_arguments(site, arguments);
+    }
+
+    pub(in super::super) fn remember_arguments(
+        &mut self,
+        site: &Node,
+        arguments: Option<Vec<(Term, Id)>>,
+    ) {
         self.applications.get_or_insert_default().push(Use {
-            root,
             site: site.clone(),
-            header: header.clone(),
+            arguments,
         });
+    }
+
+    pub(in super::super) fn opaque_application(&mut self, id: Id, site: &Node) {
+        self.opaque_applications
+            .get_or_insert_default()
+            .push((id, site.clone()));
     }
 
     // A projection is meaningful only after shape and bound closure.
@@ -180,7 +211,7 @@ impl Graph {
         (b == Bound::scalar(base)).then(|| Term::known(C::Scalar(base)))
     }
 
-    pub(in super::super) fn check_applications(&self, d: &Driver<'_>) -> Check<()> {
+    pub(in super::super) fn check_applications(&mut self, d: &Driver<'_>) -> Check<()> {
         if let Some(fields) = self.applied_fields.as_deref() {
             for (id, ty) in fields {
                 if self.constructor_at(d, *id).is_none() {
@@ -188,32 +219,36 @@ impl Graph {
                 }
             }
         }
-        let Some(uses) = self.applications.as_deref() else {
-            return Ok(());
-        };
-        for usage in uses {
-            let mut root = usage.root;
-            let mut vars = HashMap::new();
-            let fail = || d.locate(&usage.site, mismatch(&usage.site));
-            for ty in &usage.header.inputs {
-                let arrow = self.ports[root].arrow.ok_or_else(fail)?;
-                root = arrow.output;
-                if let Some(term) = ty
-                    && let H::Param(_) = term.head
-                {
-                    let actual = self.constructor_at(d, arrow.input).ok_or_else(fail)?;
-                    if !term.constrain(&actual, &mut vars) {
-                        return Err(fail());
-                    }
+        if let Some(opaque) = self.opaque_applications.as_deref() {
+            for (id, site) in opaque {
+                // No concrete shape can be demanded of an abstract
+                // application. Returning it unobserved is always valid.
+                if !self.free_leaf(*id) || self.receiver_bound(*id) != Bound::NEVER {
+                    return Err(d.locate(site, mismatch(site)));
                 }
             }
-            if let Some(result) = &usage.header.result
-                && let H::Param(_) = result.head
-                && let Some(actual) = self.constructor_at(d, root)
-                && !result.constrain(&actual, &mut vars)
-            {
-                return Err(fail());
+        }
+        let Some(mut uses) = self.applications.take() else {
+            return Ok(());
+        };
+        let mut unresolved = Vec::new();
+        for usage in uses.drain(..) {
+            let mut vars = HashMap::new();
+            let fail = || d.locate(&usage.site, mismatch(&usage.site));
+            let mut open = false;
+            for (pattern, id) in usage.arguments.as_ref().ok_or_else(fail)? {
+                let actual = self.constructor_at(d, *id).ok_or_else(fail)?;
+                open |= !actual.concrete();
+                if !pattern.constrain(&actual, &mut vars) {
+                    return Err(fail());
+                }
             }
+            if open {
+                unresolved.push(usage);
+            }
+        }
+        if !unresolved.is_empty() {
+            self.applications = Some(Box::new(unresolved));
         }
         Ok(())
     }
@@ -259,15 +294,18 @@ impl Graph {
         let mut body = HashMap::new();
         let mut inputs = Vec::new();
         for (name, ty) in binders {
-            let outside = *public.entry(ty).or_insert_with(|| {
+            let outside = {
+                // Two occurrences can be different values of the same
+                // application. Check their types before joining their flow.
                 let id = self.port();
                 match ty.head {
                     H::Known(C::Unit) => self.annotate(id, Bound::UNIT),
                     H::Known(C::Scalar(b)) => self.annotate(id, Bound::scalar(b)),
                     _ => (),
                 }
+                public.entry(ty).or_insert(id);
                 id
-            });
+            };
             let inside = *body.entry(ty).or_insert_with(|| {
                 if matches!(ty.head, H::Param(_)) {
                     let boundary = self.port();

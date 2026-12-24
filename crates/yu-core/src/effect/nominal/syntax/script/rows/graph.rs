@@ -194,6 +194,7 @@ pub(super) struct Graph {
     // without sharing the evidence that evaluating it supplies a value.
     source_closures: Option<Box<HashMap<Node, Node>>>,
     applications: Option<Box<Vec<constructors::Use>>>,
+    opaque_applications: Option<Box<Vec<(Id, Node)>>>,
     pub(super) local_result_plans: Option<Box<Vec<(Node, Vec<u32>, Data)>>>,
     pub(super) result_calls: Option<Box<Vec<source::ResultCall>>>,
     applied_fields: Option<Box<Vec<(Id, Node)>>>,

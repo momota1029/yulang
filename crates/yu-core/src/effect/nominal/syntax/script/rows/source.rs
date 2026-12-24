@@ -1169,11 +1169,9 @@ fn annotate_parameter(
             .children()
             .any(|t| matches!(t.kind(), K::TypeArrowTail | K::BracketRow))
     {
-        let key = kinds::Term::read(d, ty).ok()?.text(d);
-        let shared = *variables.entry(key).or_insert(id);
-        if shared != id {
-            g.bind_named_value(id, shared);
-        }
+        // Each argument keeps its own shape until constructor matching.
+        // Merging the inputs here loses the distinct heads of a failed join.
+        g.opaque_application(id, ty);
         return Some(Ok(()));
     }
     if let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) {

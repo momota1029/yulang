@@ -106,6 +106,7 @@ impl Interface {
             || !s.scalar_bindings.is_empty()
             || !s.arithmetic.is_empty()
             || s.higher.is_some()
+            || s.constructor_demands.is_some()
             || s.result_requirements.is_some()
             || !s.displays.is_empty()
         {

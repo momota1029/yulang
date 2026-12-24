@@ -137,6 +137,7 @@ impl Scheme {
         let ty = Ty::Arrow(arg.clone(), row.clone(), result.clone());
         Some(Self {
             higher: self.higher.clone(),
+            constructor_demands: self.constructor_demands.clone(),
             result_requirements: self.result_requirements.clone(),
             ty,
             value_record_presence: None,

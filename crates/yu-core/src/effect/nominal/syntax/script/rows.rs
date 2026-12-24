@@ -131,6 +131,7 @@ impl Formatting {
 pub struct Scheme {
     result_requirements: Option<Arc<[source::ResultRequirement]>>,
     higher: Option<Arc<graph::constructors::Header>>,
+    constructor_demands: Option<Arc<[Vec<(kinds::Term, Ty)>]>>,
     demands: Box<[(Id, graph::DemandSite)]>,
     pub(super) error_lifts: Box<[(usize, usize)]>,
     pure_rows: Vec<Vec<Atom>>,
@@ -868,6 +869,15 @@ impl Scheme {
         if let (Some(requests), Some(node)) = (&self.result_requirements, site) {
             for r in requests.iter() {
                 r.open(node, root, g, &mut instance);
+            }
+        }
+        if let (Some(demands), Some(node)) = (&self.constructor_demands, site) {
+            for demand in demands.iter() {
+                let arguments = demand
+                    .iter()
+                    .map(|(pattern, t)| (pattern.clone(), instance.open(g, t, true)))
+                    .collect();
+                g.remember_arguments(node, Some(arguments));
             }
         }
         if let (Some(h), Some(node)) = (&self.higher, site) {
