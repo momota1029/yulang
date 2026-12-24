@@ -130,6 +130,28 @@ fn field(
                 .collect::<Option<Vec<_>>>()?;
             return Some(g.enumeration(*owner, &name, &items, provided));
         }
+        if let Some((inner, slots)) = shape.applied_structs.get(ty) {
+            let mut fields = Product::new();
+            for (i, &slot) in slots.iter().enumerate() {
+                if inner.layout.rows[i] != layout.rows[slot] {
+                    return None;
+                }
+                let part = if layout.rows[slot] {
+                    row_argument(g, args.slots[slot])
+                } else {
+                    g.nominal_slot(&inner.layout, i, value(slot)?, provided)
+                };
+                fields.insert(Field::Index(i), part);
+            }
+            let tuple = g.port();
+            g.product(tuple, fields, provided);
+            let head = Head {
+                owner: Nominal::projected(&inner.name, inner.layout.id),
+                name: inner.name.as_str().into(),
+                layout: Some(inner.layout.clone()),
+            };
+            return Some(g.variant(head, tuple, provided));
+        }
         return products::closed_field(d, g, ty, provided);
     };
     let mut scope = Scope {

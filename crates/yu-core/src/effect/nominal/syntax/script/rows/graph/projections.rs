@@ -151,7 +151,17 @@ impl Graph {
         value: Id,
         provided: bool,
     ) -> Id {
-        if layout.invariant_parameter(i) {
+        if layout.stores_input(i) {
+            // x occurs at both polarities. Satisfying a projection must
+            // pass its key demand back to the original stored function,
+            // including through a polymorphic wrapper.
+            let row = self.row();
+            let port = self.arrow(value, value, row);
+            if !provided {
+                self.callable(port);
+            }
+            port
+        } else if layout.invariant_parameter(i) {
             self.list(value, provided)
         } else {
             value

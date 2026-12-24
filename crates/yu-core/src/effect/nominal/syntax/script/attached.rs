@@ -163,6 +163,8 @@ pub(super) struct Layout {
     // Parameters under a standard container may be shared by several
     // fields. A path crossing any list carries an invariant center.
     collection_invariance: Vec<bool>,
+    // An arrow consumes the same parameter a data field supplies.
+    negative_inputs: Vec<bool>,
     equality: Option<derive::Equality>,
     pub debug: Option<DebugPlan>,
     pub positional: bool,
@@ -193,6 +195,9 @@ impl Layout {
             || !self.collection_invariance.is_empty()
     }
 
+    pub fn stores_input(&self, slot: usize) -> bool {
+        self.negative_inputs.get(slot) == Some(&true)
+    }
     pub fn invariant_parameter(&self, slot: usize) -> bool {
         self.collection_invariance.get(slot) == Some(&true)
     }
@@ -799,17 +804,32 @@ pub(super) struct OpenStructure {
     pub args: Vec<Option<String>>,
 }
 
-impl Catalog {
+impl Driver<'_> {
     // §4.2, §4.4. Bare arguments have no conversion of their own.
     // Keep the declaration order even when the fields are permuted.
     pub(super) fn open_structure(&self, ty: &Node) -> Option<OpenStructure> {
-        if ty.first_child()?.kind() != K::TypeApplyArgument {
+        let mut parts = ty.children().peekable();
+        let name = identifier(ty).ok()?;
+        let name = if let Some(first) = parts.next_if(|n| n.kind() == K::TypePathTail) {
+            let (owner, leaf) = linked::member(
+                name,
+                first,
+                std::iter::from_fn(|| parts.next_if(|n| n.kind() == K::TypePathTail)),
+            )
+            .ok()?;
+            let key = format!("{owner}::{}", identifier(&leaf).ok()?);
+            if !self.bundled.has_structure(&key) {
+                return None;
+            }
+            key
+        } else {
+            self.bundled.annotation(&name, ty).to_owned()
+        };
+        if parts.peek()?.kind() != K::TypeApplyArgument {
             return None;
         }
-        let name = identifier(ty).ok()?;
-        let layout = self.layouts.get(&name)?;
-        let args = ty
-            .children()
+        let layout = self.attached.layouts.get(&name)?;
+        let args = parts
             .map(|arg| {
                 if arg.kind() != K::TypeApplyArgument {
                     return None;
@@ -844,6 +864,7 @@ pub(super) struct Shape {
     pub types: HashMap<String, Node>,
     pub collections: HashMap<Node, (Vec<product::Collection>, usize)>,
     pub applied_enums: HashMap<Node, (usize, Vec<usize>)>,
+    pub applied_structs: HashMap<Node, (OpenStructure, Vec<usize>)>,
 }
 
 impl Shape {
@@ -898,6 +919,7 @@ impl Shape {
         let mut types = HashMap::new();
         let mut collections = HashMap::new();
         let mut applied_enums = HashMap::new();
+        let mut applied_structs = HashMap::new();
         let positional = tokens(node).any(|t| t.kind() == K::LParen)
             || node.kind() == K::EnumVariant
                 && node
@@ -945,6 +967,18 @@ impl Shape {
                 && d.types.layout(owner).0 == slots.len()
             {
                 applied_enums.insert(ty.clone(), (owner, slots));
+            } else if !positional
+                && node.kind() == K::StructDeclaration
+                && !vars.is_empty()
+                && ty.first_child().is_some()
+                && let Some(inner) = d.open_structure(&ty)
+                && let Some(slots) = inner
+                    .args
+                    .iter()
+                    .map(|n| vars.get(n.as_ref()?).copied())
+                    .collect::<Option<Vec<_>>>()
+            {
+                applied_structs.insert(ty.clone(), (inner, slots));
             }
             let check = if ty.first_child().is_none()
                 && let Ok(id) = acts::variable(&ty)
@@ -966,6 +1000,7 @@ impl Shape {
             types,
             collections,
             applied_enums,
+            applied_structs,
             vars,
         })
     }

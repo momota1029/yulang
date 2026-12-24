@@ -1158,7 +1158,7 @@ fn annotate_parameter(
                 g.include(shared, latent);
             }
         }
-    } else if let Some(structure) = d.attached.open_structure(ty) {
+    } else if let Some(structure) = d.open_structure(ty) {
         annotate_structure(g, id, structure, variables);
     } else {
         annotate_value(d, g, id, ty, true)?;

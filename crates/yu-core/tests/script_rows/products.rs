@@ -567,3 +567,32 @@ b.value"#;
         [r#"box { value: "hello" }"#, r#""hello""#]
     );
 }
+
+#[test]
+fn a_saved_comparator_constrains_even_an_unused_projection() {
+    let source = r#"enum pair 'k 'v = box 'k 'v | vacant
+struct checked 'k 'v 'e { less:'k -> ['e] 'k -> ['e] bool, value:pair 'k 'v }
+my make less x = checked {less:less,value:x}
+my lt (x:int) (y:int) = x < y
+my a = make lt (pair::box 2 "b")
+our query (m:checked 'k 'v 'e) k =
+    case m.value:
+        pair::box here v -> m.less k here
+        pair::vacant -> false
+"#;
+    assert_eq!(
+        compile(&format!("{source}query a 1"))
+            .run(&mut Vec::new(), 256)
+            .unwrap(),
+        ["true"]
+    );
+    for receiver in ["a", "(make lt pair::vacant)"] {
+        let bad = format!("{source}our bad () = query {receiver} \"x\"\nsay 1");
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(bad.into())
+                .is_err()
+        );
+    }
+}

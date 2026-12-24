@@ -368,7 +368,27 @@ impl Names {
             Ty::Arrow(..) => self.observe_arrows(t),
             Ty::Output(ids, _) => self.live.extend(ids),
             Ty::Packed(_) => (),
-            Ty::Enum(_, item) => self.observe(item),
+            Ty::Enum(head, item) => {
+                // Input and output ports of one nominal parameter are
+                // distinct in the constraint graph. The negative port
+                // of a returned value does not introduce a caller input.
+                if let Some(layout) = &head.layout
+                    && let Ty::Product(args, _) = item.as_ref()
+                {
+                    for (slot, ty) in args.values().enumerate() {
+                        if layout.stores_input(slot)
+                            && let Ty::Arrow(input, _, output) = ty
+                            && let (Ty::Input(id, _), Ty::Output(vars, b)) =
+                                (input.as_ref(), output.as_ref())
+                            && vars.contains(id)
+                            && (*b != Bound::NEVER || vars.len() > 1)
+                        {
+                            self.derived.insert(*id);
+                        }
+                    }
+                }
+                self.observe(item);
+            }
             Ty::List(center, item, _, _) => {
                 if let Some(public) = &mut self.parameters {
                     public.insert(*center);
@@ -664,7 +684,20 @@ impl Names {
                 {
                     let mut params = Vec::new();
                     for (slot, arg) in items.values().enumerate() {
-                        if layout.invariant_parameter(slot)
+                        if layout.stores_input(slot)
+                            && let Ty::Arrow(consume, _, supply) = arg
+                        {
+                            let value = match (consume.as_ref(), supply.as_ref()) {
+                                (Ty::Input(i, Some(upper)), Ty::Output(vars, Bound::NEVER))
+                                    if vars.as_slice() == [*i] =>
+                                {
+                                    upper.to_string()
+                                }
+                                (_, Ty::Input(..)) => self.ty(consume),
+                                _ => self.ty(supply),
+                            };
+                            params.push(value);
+                        } else if layout.invariant_parameter(slot)
                             && let Ty::List(_, item, _, _) = arg
                         {
                             params.push(self.ty(item));

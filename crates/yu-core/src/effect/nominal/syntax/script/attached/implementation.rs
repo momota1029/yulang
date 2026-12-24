@@ -100,7 +100,46 @@ impl Catalog {
             ty.last_child()
                 .is_some_and(|t| t.kind() == K::TypeArrowTail)
         });
+        // A type in an enum payload is produced by projection. If a
+        // stored function also consumes it, widening the nominal slot
+        // alone could pass a key the saved function cannot accept.
+        let mut negative_inputs = Vec::new();
+        if arrows && !fields.applied_enums.is_empty() {
+            for ty in fields.types.values() {
+                let mut part = ty.clone();
+                while let Some(arrow) = part.last_child().filter(|n| n.kind() == K::TypeArrowTail) {
+                    if let Ok(var) = acts::variable(&part)
+                        && let Some(i) = fields.slot(&var)
+                        && fields
+                            .applied_enums
+                            .values()
+                            .any(|(_, slots)| slots.contains(&i))
+                    {
+                        negative_inputs.resize(fields.vars.len(), false);
+                        negative_inputs[i] = true;
+                    }
+                    let Ok(next) = one(&arrow, K::TypeExpression) else {
+                        break;
+                    };
+                    part = next;
+                }
+            }
+        }
         let mut rows = vec![false; fields.vars.len()];
+        let applied = !fields.applied_enums.is_empty() || !fields.applied_structs.is_empty();
+        for (inner, slots) in fields.applied_structs.values() {
+            for (i, &slot) in slots.iter().enumerate() {
+                rows[slot] |= inner.layout.rows[i];
+                if inner.layout.stores_input(i) {
+                    negative_inputs.resize(fields.vars.len(), false);
+                    negative_inputs[slot] = true;
+                }
+                if inner.layout.invariant_parameter(i) {
+                    collection_invariance.resize(fields.vars.len(), false);
+                    collection_invariance[slot] = true;
+                }
+            }
+        }
         for ty in fields.types.values() {
             for row in ty.descendants().filter(|t| t.kind() == K::BracketRow) {
                 for part in row.children() {
@@ -115,7 +154,7 @@ impl Catalog {
         if columns.is_some()
             || (!fields.positional
                 && (fields.vars.is_empty()
-                    || !fields.applied_enums.is_empty()
+                    || applied
                     || arrows
                     || rows.contains(&true)
                     || !collection_invariance.is_empty()))
@@ -138,9 +177,10 @@ impl Catalog {
                     }),
                 rows,
                 arrows,
-                applied: !fields.applied_enums.is_empty(),
+                applied,
                 list_slots,
                 collection_invariance,
+                negative_inputs,
                 equality: None,
                 debug: None,
                 positional: fields.positional,

@@ -1182,7 +1182,7 @@ impl Driver<'_> {
         if let Some(closed) = self.attached.closed_structure(ty, self.link) {
             return self.closed_structure(arg, closed, site);
         }
-        if let Some(attached::OpenStructure { name, .. }) = self.attached.open_structure(ty) {
+        if let Some(attached::OpenStructure { name, .. }) = self.open_structure(ty) {
             return if arg.nominal() == Some(&name) {
                 Ok(arg)
             } else {
