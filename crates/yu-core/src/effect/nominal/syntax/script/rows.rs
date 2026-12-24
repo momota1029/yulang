@@ -128,6 +128,7 @@ impl Formatting {
 
 #[derive(Debug)]
 pub struct Scheme {
+    higher: Option<Arc<graph::constructors::Header>>,
     demands: Box<[(Id, graph::DemandSite)]>,
     pub(super) error_lifts: Box<[(usize, usize)]>,
     pure_rows: Vec<Vec<Atom>>,
@@ -862,6 +863,9 @@ impl Scheme {
             Some(t) => t.instantiate(g, &mut instance, &self.ty),
             None => instance.open(g, &self.ty, true),
         };
+        if let (Some(h), Some(node)) = (&self.higher, site) {
+            g.remember_application(root, node, h);
+        }
         #[cfg(test)]
         if projection.is_some() {
             stored::replay::audit(|out| {

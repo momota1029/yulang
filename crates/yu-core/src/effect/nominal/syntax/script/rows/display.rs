@@ -119,7 +119,15 @@ impl Scheme {
         let mut ty = &self.ty;
         let mut domains = Vec::new();
         while let Ty::Arrow(input, row, result) = ty {
-            domains.push(names.ty(input));
+            let checked = names.ty(input);
+            domains.push(
+                self.higher
+                    .as_ref()
+                    .and_then(|h| h.show.get(domains.len()))
+                    .cloned()
+                    .flatten()
+                    .unwrap_or(checked),
+            );
             names.row(row);
             ty = result;
         }
@@ -130,7 +138,24 @@ impl Scheme {
 impl fmt::Display for Scheme {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut names = self.display_names();
-        f.write_str(&names.ty_with_record_view(&self.ty, self.value_record_presence.as_deref()))?;
+        if let Some(h) = &self.higher {
+            let mut ty = &self.ty;
+            for written in &h.show[..h.inputs.len()] {
+                let Ty::Arrow(input, effects, result) = ty else {
+                    break;
+                };
+                let inferred = names.ty(input);
+                let input = written.as_ref().unwrap_or(&inferred);
+                write!(f, "{input} -> {}", names.row(effects))?;
+                ty = result;
+            }
+            let result = names.ty(ty);
+            f.write_str(h.show.last().and_then(Option::as_ref).unwrap_or(&result))?;
+        } else {
+            f.write_str(
+                &names.ty_with_record_view(&self.ty, self.value_record_presence.as_deref()),
+            )?;
+        }
         let mut projected = HashSet::new();
         for (i, demand) in self.elements.iter().enumerate() {
             f.write_str(if i == 0 { " where " } else { ", " })?;

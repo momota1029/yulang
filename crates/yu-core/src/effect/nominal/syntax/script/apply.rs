@@ -58,6 +58,7 @@ impl BoundAt {
 #[derive(Clone)]
 pub(super) struct Partial {
     def: Rc<Definition>,
+    type_arguments: Option<Box<HashMap<String, kinds::Term>>>,
     pub(super) next: usize,
     bound_at: BoundAt,
     pub(super) local: Env,
@@ -645,6 +646,15 @@ impl Driver<'_> {
             .params
             .get(part.next)
             .ok_or_else(|| error(site, Cause::Arity))?;
+        if self.attached.kinds.active
+            && let Param::Pattern {
+                node, effective, ..
+            } = param
+            && let Some(ty) = effective.open(node).and_then(|p| p.annotation)
+            && self.attached.kinds.annotation(self, &ty)
+        {
+            self.check_application(&arg, &ty, site, part.type_arguments.get_or_insert_default())?;
+        }
         match param {
             Param::Unit => check_unit(&arg, site)?,
             Param::Pattern { .. }
@@ -936,6 +946,7 @@ impl Partial {
 
     pub(super) fn new(def: Rc<Definition>) -> Self {
         Self {
+            type_arguments: None,
             local: Env::at(def.position),
             def,
             next: 0,

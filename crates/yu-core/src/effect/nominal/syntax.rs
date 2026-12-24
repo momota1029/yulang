@@ -162,6 +162,11 @@ pub enum Cause {
     WrongEnum,
     Field(FieldError),
     InconsistentTypes,
+    InconsistentKinds {
+        expected: Box<str>,
+        actual: Box<str>,
+        first: Range<usize>,
+    },
     Unhandled(crate::effect::Mark),
     UnhandledLabel(String),
     UnhandledReference,

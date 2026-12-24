@@ -52,6 +52,7 @@ pub(super) type OutputLayouts = Rc<HashMap<usize, (Arc<str>, Arc<Layout>)>>;
 
 #[derive(Default)]
 pub(super) struct Catalog {
+    pub kinds: kinds::Registry,
     pub outputs: Option<OutputLayouts>,
     pub aliases: super::super::aliases::Aliases,
     roles: HashMap<String, Role>,
@@ -868,6 +869,17 @@ pub(super) struct Shape {
 }
 
 impl Shape {
+    pub fn constructor_fields(&self) -> impl Iterator<Item = &Node> {
+        self.ordered
+            .iter()
+            .map(|(k, _)| &self.types[k])
+            .filter(|ty| kinds::applied(ty))
+    }
+
+    pub fn variables(&self) -> impl Iterator<Item = (&String, usize)> {
+        self.vars.iter().map(|(key, &i)| (key, i))
+    }
+
     // Positional storage names are internal. Only a tuple struct exposes
     // its fields by index, in declaration order.
     pub(super) fn positional_field(&self, index: usize) -> Option<(&str, &Node)> {

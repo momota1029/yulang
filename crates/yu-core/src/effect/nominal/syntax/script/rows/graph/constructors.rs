@@ -1,0 +1,434 @@
+//! §§4.2, 4.7. A fresh opening of the public arrow owns a fresh set
+//! of constructor variables. Match the solved value ports, never the
+//! syntactic shape of the argument or the name of its producer.
+use super::super::super::bindings;
+use super::*;
+use kinds::{Constructor as C, Head as H, Term};
+
+#[derive(Debug)]
+pub(in super::super) struct Header {
+    pub inputs: Vec<Option<Term>>,
+    pub result: Option<Term>,
+    pub show: Vec<Option<String>>,
+}
+
+impl Header {
+    pub(in super::super) fn read(d: &Driver<'_>, f: &Definition) -> Option<Arc<Self>> {
+        if !d.attached.kinds.active || f.receiver.is_some() {
+            return None;
+        }
+        let mut args = Vec::new();
+        let mut selected = false;
+        for param in &f.params {
+            args.push(match param {
+                Param::Unit => Some(Term::known(C::Unit)),
+                Param::Pattern {
+                    node, effective, ..
+                } => {
+                    let bindings::BindingShape { annotation, .. } = effective.open(node)?;
+                    annotation.and_then(|ty| {
+                        selected |= d.attached.kinds.annotation(d, &ty);
+                        Term::read(d, &ty).ok()
+                    })
+                }
+            });
+        }
+        let result = f.result.as_ref().and_then(|ty| {
+            selected |= d.attached.kinds.annotation(d, ty);
+            Term::read(d, ty).ok()
+        });
+        if !selected {
+            return None;
+        }
+        let show = args
+            .iter()
+            .chain([&result])
+            .map(|v| v.as_ref().map(|t| t.text(d)))
+            .collect();
+        Some(Arc::new(Self {
+            inputs: args,
+            result,
+            show,
+        }))
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Use {
+    root: Id,
+    site: Node,
+    header: Arc<Header>,
+}
+
+impl Graph {
+    pub(in super::super) fn remember_application(
+        &mut self,
+        root: Id,
+        site: &Node,
+        header: &Arc<Header>,
+    ) {
+        self.applications.get_or_insert_default().push(Use {
+            root,
+            site: site.clone(),
+            header: header.clone(),
+        });
+    }
+
+    // A projection is meaningful only after shape and bound closure.
+    // Scalar joins are read as a whole, never by picking a producer.
+    pub(in super::super) fn constructor_at(&self, d: &Driver<'_>, id: Id) -> Option<Term> {
+        let mut left = TREE_LIMIT;
+        self.read_type(d, id, kinds::Budget::new(&mut left))
+    }
+
+    fn read_type(&self, d: &Driver<'_>, id: Id, mut fuel: kinds::Budget<'_>) -> Option<Term> {
+        if let Some(&item) = self.lists.get(&id) {
+            return Some(Term::of(
+                C::List,
+                vec![self.read_type(d, item, fuel.descend()?)?],
+            ));
+        }
+        if let Some((head, child)) = self.variants.get(&id) {
+            let c = match head.owner {
+                Nominal::Enum(i) => {
+                    return Some(Term::of(
+                        C::Enum(i),
+                        vec![self.read_type(d, *child, fuel.descend()?)?],
+                    ));
+                }
+                Nominal::MultiEnum(i) => C::Enum(i),
+                Nominal::Projected(i) | Nominal::Struct { id: i, .. } => C::Structure(i),
+                _ => return None,
+            };
+            let mut params = vec![];
+            for i in 0..c.arity(d) {
+                let Some(&arg) = self.products.get(child)?.get(&Field::Index(i)) else {
+                    params.push(Term::hole());
+                    continue;
+                };
+                let value = if let Some(layout) = &head.layout {
+                    if layout.stores_input(i) {
+                        self.ports[arg].arrow?.output
+                    } else if layout.invariant_parameter(i) {
+                        *self.lists.get(&arg)?
+                    } else {
+                        arg
+                    }
+                } else {
+                    arg
+                };
+                params.push(self.read_type(d, value, fuel.descend()?)?);
+            }
+            if let C::Structure(i) = c
+                && d.attached.kinds.higher.contains_key(&c)
+            {
+                let name = d.attached.layout_by_id(i)?.0;
+                let shape = d.shapes.get(name.as_ref())?;
+                let mut vars: HashMap<_, _> = shape
+                    .variables()
+                    .map(|(n, i)| (n.clone(), params[i].clone()))
+                    .collect();
+                for (index, ty) in shape.constructor_fields().enumerate() {
+                    let pattern = Term::read(d, ty).ok()?;
+                    let port = *self
+                        .products
+                        .get(child)?
+                        .get(&Field::Index(params.len() + index))?;
+                    let concrete = self.read_type(d, port, fuel.descend()?)?;
+                    if !pattern.constrain(&concrete, &mut vars) {
+                        return None;
+                    }
+                }
+                for (key, index) in shape.variables() {
+                    params[index] = vars.remove(key)?;
+                }
+            }
+            return Some(Term::of(c, params));
+        }
+        if let Some(fields) = self.products.get(&id) {
+            if !product::tuple(fields) {
+                return None;
+            }
+            let xs = (0..fields.len())
+                .map(|i| self.read_type(d, *fields.get(&Field::Index(i))?, fuel.descend()?))
+                .collect::<Option<Vec<_>>>()?;
+            return Some(Term::of(
+                if xs.is_empty() {
+                    C::Unit
+                } else {
+                    C::Tuple(xs.len())
+                },
+                xs,
+            ));
+        }
+        if self.ports[id].arrow.is_some() {
+            return None;
+        }
+        let lower = self.receiver_bound(id);
+        let b = if lower == Bound::NEVER {
+            self.ports[id].upper.unwrap_or(lower)
+        } else {
+            lower
+        };
+        if b == Bound::NEVER {
+            return Some(Term::hole());
+        }
+        if b == Bound::UNIT {
+            return Some(Term::known(C::Unit));
+        }
+        let base = b.scalars.sole_atom()?;
+        (b == Bound::scalar(base)).then(|| Term::known(C::Scalar(base)))
+    }
+
+    pub(in super::super) fn check_applications(&self, d: &Driver<'_>) -> Check<()> {
+        if let Some(fields) = self.applied_fields.as_deref() {
+            for (id, ty) in fields {
+                if self.constructor_at(d, *id).is_none() {
+                    return Err(d.locate(ty, mismatch(ty)));
+                }
+            }
+        }
+        let Some(uses) = self.applications.as_deref() else {
+            return Ok(());
+        };
+        for usage in uses {
+            let mut root = usage.root;
+            let mut vars = HashMap::new();
+            let fail = || d.locate(&usage.site, mismatch(&usage.site));
+            for ty in &usage.header.inputs {
+                let arrow = self.ports[root].arrow.ok_or_else(fail)?;
+                root = arrow.output;
+                if let Some(term) = ty
+                    && let H::Param(_) = term.head
+                {
+                    let actual = self.constructor_at(d, arrow.input).ok_or_else(fail)?;
+                    if !term.constrain(&actual, &mut vars) {
+                        return Err(fail());
+                    }
+                }
+            }
+            if let Some(result) = &usage.header.result
+                && let H::Param(_) = result.head
+                && let Some(actual) = self.constructor_at(d, root)
+                && !result.constrain(&actual, &mut vars)
+            {
+                return Err(fail());
+            }
+        }
+        Ok(())
+    }
+
+    // Applied type parameters are opaque inside a universally
+    // annotated function. Equal applications use the very same port.
+    pub(in super::super) fn declare_higher(
+        &mut self,
+        h: &Header,
+        f: &Definition,
+        names: &mut HashMap<String, Id>,
+        now: Id,
+    ) -> Option<(Id, Id)> {
+        let result = h.result.as_ref()?;
+        if !matches!(result.head, H::Param(_)) || !f.clauses.is_empty() {
+            return None;
+        }
+        let mut binders = Vec::new();
+        for (p, term) in f.params.iter().zip(&h.inputs) {
+            let name = match p {
+                Param::Unit => None,
+                Param::Pattern {
+                    node,
+                    effective,
+                    computation: false,
+                    ..
+                } => {
+                    let shape = effective.open(node)?;
+                    if !shape.aliases.is_empty() || shape.head.kind() != K::IdentifierPattern {
+                        return None;
+                    }
+                    Some(identifier(&shape.head).ok()?)
+                }
+                _ => return None,
+            };
+            let term = term.as_ref()?;
+            if !matches!(term.head, H::Known(C::Scalar(_) | C::Unit) | H::Param(_)) {
+                return None;
+            }
+            binders.push((name, term));
+        }
+        let mut public = HashMap::new();
+        let mut body = HashMap::new();
+        let mut inputs = Vec::new();
+        for (name, ty) in binders {
+            let outside = *public.entry(ty).or_insert_with(|| {
+                let id = self.port();
+                match ty.head {
+                    H::Known(C::Unit) => self.annotate(id, Bound::UNIT),
+                    H::Known(C::Scalar(b)) => self.annotate(id, Bound::scalar(b)),
+                    _ => (),
+                }
+                id
+            });
+            let inside = *body.entry(ty).or_insert_with(|| {
+                if matches!(ty.head, H::Param(_)) {
+                    let boundary = self.port();
+                    self.rigid(boundary)
+                } else {
+                    outside
+                }
+            });
+            if let Some(name) = name
+                && name != "_"
+            {
+                names.insert(name, inside);
+            }
+            inputs.push(outside);
+        }
+        let promised = *body.entry(result).or_insert_with(|| {
+            let boundary = self.port();
+            self.rigid(boundary)
+        });
+        let mut root = *public.entry(result).or_insert_with(|| self.port());
+        for (i, arg) in inputs.into_iter().rev().enumerate() {
+            let latent = if i == 0 { now } else { self.row() };
+            root = self.arrow(arg, root, latent);
+        }
+        Some((root, promised))
+    }
+}
+
+impl Graph {
+    pub(in super::super) fn check_structure_at(&mut self, id: Id, site: &Node) {
+        self.applied_fields
+            .get_or_insert_default()
+            .push((id, site.clone()));
+    }
+
+    // A concrete field application is checked with the same input and
+    // output polarity as an ordinary occurrence of the saturated type.
+    pub(in super::super) fn term_port(
+        &mut self,
+        d: &Driver<'_>,
+        t: &Term,
+        vars: &mut HashMap<String, Id>,
+        provided: bool,
+        rigid: Option<Id>,
+    ) -> Option<Id> {
+        let mut left = TREE_LIMIT;
+        self.build_type(d, t, vars, provided, rigid, kinds::Budget::new(&mut left))
+    }
+
+    fn build_type(
+        &mut self,
+        d: &Driver<'_>,
+        t: &Term,
+        vars: &mut HashMap<String, Id>,
+        provided: bool,
+        rigid: Option<Id>,
+        mut fuel: kinds::Budget<'_>,
+    ) -> Option<Id> {
+        let c = match &t.head {
+            H::Hole => return Some(self.port()),
+            H::Param(name) => {
+                let key = if t.args.is_empty() {
+                    name.clone()
+                } else {
+                    t.text(d)
+                };
+                return Some(*vars.entry(key).or_insert_with(|| match rigid {
+                    Some(boundary) => self.rigid(boundary),
+                    None => self.port(),
+                }));
+            }
+            H::Known(c) => *c,
+        };
+        if t.args.len() != c.arity(d) {
+            return None;
+        }
+        match c {
+            C::Scalar(_) | C::Unit => {
+                let bound = if let C::Scalar(b) = c {
+                    Bound::scalar(b)
+                } else {
+                    Bound::UNIT
+                };
+                let id = self.port();
+                if provided {
+                    self.supply(id, bound);
+                } else {
+                    self.require(id, bound);
+                }
+                Some(id)
+            }
+            C::List => {
+                let center =
+                    self.build_type(d, &t.args[0], vars, provided, rigid, fuel.descend()?)?;
+                Some(self.list(center, provided))
+            }
+            C::Enum(i) => {
+                let args = t
+                    .args
+                    .iter()
+                    .map(|arg| self.build_type(d, arg, vars, provided, rigid, fuel.descend()?))
+                    .collect::<Option<Vec<_>>>()?;
+                Some(self.enumeration(i, d.types.enum_name(i), &args, provided))
+            }
+            C::Tuple(_) => {
+                let tuple = self.port();
+                let mut fields = Product::new();
+                for (i, x) in t.args.iter().enumerate() {
+                    fields.insert(
+                        Field::Index(i),
+                        self.build_type(d, x, vars, provided, rigid, fuel.descend()?)?,
+                    );
+                }
+                self.product(tuple, fields, provided);
+                Some(tuple)
+            }
+            C::Structure(key) => {
+                let (name, layout) = d.attached.layout_by_id(key)?;
+                let mut params = Product::new();
+                let higher = d.attached.kinds.higher.get(&c);
+                for (i, term) in t.args.iter().enumerate() {
+                    if layout.rows[i] {
+                        return None;
+                    }
+                    let port = if higher.is_some_and(|h| h[i]) {
+                        // This port has no value representation. The fully
+                        // applied occurrences below carry the actual shapes.
+                        self.port()
+                    } else {
+                        self.build_type(d, term, vars, provided, rigid, fuel.descend()?)?
+                    };
+                    params.insert(
+                        Field::Index(i),
+                        self.nominal_slot(layout, i, port, provided),
+                    );
+                }
+                if higher.is_some() {
+                    let shape = d.shapes.get(name.as_ref())?;
+                    let binding = shape
+                        .variables()
+                        .map(|(n, i)| (n.clone(), t.args[i].clone()))
+                        .collect();
+                    for (i, ty) in shape.constructor_fields().enumerate() {
+                        let field = Term::read(d, ty).ok()?.subst(&binding);
+                        let output =
+                            self.build_type(d, &field, vars, provided, rigid, fuel.descend()?)?;
+                        params.insert(Field::Index(layout.arity + i), output);
+                    }
+                }
+                let tuple = self.port();
+                self.product(tuple, params, provided);
+                Some(self.variant(
+                    Head {
+                        owner: Nominal::projected(name, layout.id),
+                        name: name.clone(),
+                        layout: Some(layout.clone()),
+                    },
+                    tuple,
+                    provided,
+                ))
+            }
+        }
+    }
+}

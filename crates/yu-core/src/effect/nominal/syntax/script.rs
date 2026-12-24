@@ -47,6 +47,7 @@ mod dense;
 mod flow;
 mod fold;
 mod junction;
+mod kinds;
 mod labels;
 mod lambda;
 mod layout;
@@ -1061,6 +1062,8 @@ impl Prelude {
         for sum in sums {
             d.declare_variants(&sum)?;
         }
+        d.attached.kinds = kinds::check(&d, stream())?;
+        d.attached.list_keys |= d.attached.kinds.active;
         for item in ordinary {
             let index = d.attached.fold_bodies.len();
             d.attached.implement(&d.shapes, &item, &d.effects.catalog)?;

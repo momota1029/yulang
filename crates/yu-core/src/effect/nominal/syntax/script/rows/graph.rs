@@ -6,6 +6,7 @@ use super::super::lists::RowShape;
 use super::*;
 use std::collections::{HashSet, VecDeque};
 
+pub(super) mod constructors;
 #[cfg(test)]
 mod default_probe;
 mod default_reads;
@@ -192,6 +193,8 @@ pub(super) struct Graph {
     // type ports. A call result may share a port with the function body
     // without sharing the evidence that evaluating it supplies a value.
     source_closures: Option<Box<HashMap<Node, Node>>>,
+    applications: Option<Box<Vec<constructors::Use>>>,
+    applied_fields: Option<Box<Vec<(Id, Node)>>>,
     // Evidence tied to a newly produced value and its evaluation site,
     // not to the value's type or to a later read of an alias.
     pub(super) strict_exit: Option<Box<PortMap<(Node, Key)>>>,

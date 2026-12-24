@@ -1138,6 +1138,10 @@ impl Driver<'_> {
         if !bare && let Some(inner) = transparent_type_group(ty, false) {
             return self.expect(arg, &inner, site);
         }
+        if !bare && self.attached.kinds.annotation(self, ty) {
+            self.check_application(&arg, ty, site, &mut HashMap::new())?;
+            return Ok(arg);
+        }
         if self.types_at(ty).aliases.linked_scalar_at(ty).is_some() {
             let arg = self.scalar_input(arg, site);
             return self.expect_named(arg, NameSource::Named(ty), site);

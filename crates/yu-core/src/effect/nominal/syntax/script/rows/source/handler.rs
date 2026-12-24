@@ -1730,6 +1730,10 @@ pub(super) fn solve_body(
         return Some(false);
     }
     g.positions = positions;
+    if let Err(e) = g.check_applications(d) {
+        schedule.invalid.get_or_insert(e);
+        return None;
+    }
     if let Some(selections) = g.selections.take() {
         members::observe(d, g, &selections);
     }

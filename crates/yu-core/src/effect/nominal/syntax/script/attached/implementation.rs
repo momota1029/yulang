@@ -126,7 +126,9 @@ impl Catalog {
             }
         }
         let mut rows = vec![false; fields.vars.len()];
-        let applied = !fields.applied_enums.is_empty() || !fields.applied_structs.is_empty();
+        let applied = !fields.applied_enums.is_empty()
+            || !fields.applied_structs.is_empty()
+            || (!fields.vars.is_empty() && fields.types.values().any(kinds::applied));
         for (inner, slots) in fields.applied_structs.values() {
             for (i, &slot) in slots.iter().enumerate() {
                 rows[slot] |= inner.layout.rows[i];

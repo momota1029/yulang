@@ -1,0 +1,279 @@
+//! §§4.2, 6.1. Solve kinds before interpreting any applied variable as a
+//! value. Keep one cell for every parameter of a named declaration, even
+//! across mutually referring definitions. Ordinary first-order signatures
+//! retain their existing demand and effect checks.
+use super::*;
+use solve::{Id, ROW, Solver, VALUE};
+mod solve;
+mod term;
+mod values;
+pub(super) use term::{Constructor, Head, Term};
+
+#[derive(Default)]
+pub(super) struct Registry {
+    pub active: bool,
+    pub higher: HashMap<Constructor, Vec<bool>>,
+}
+
+pub(super) fn arguments(ty: &Node) -> impl Iterator<Item = Node> {
+    ty.children()
+        .filter(|n| n.kind() == K::TypeApplyArgument)
+        .filter_map(|a| a.first_child())
+}
+
+pub(super) fn applied(ty: &Node) -> bool {
+    tokens(ty)
+        .next()
+        .is_some_and(|t| t.kind() == K::SigilIdentifier)
+        && arguments(ty).next().is_some()
+}
+
+// Traverse only declaration signatures when looking for higher kinds.
+// The green scan never retains an editor cursor for an ordinary signature.
+fn contains_application(n: &rowan::GreenNodeData) -> bool {
+    let mut stack = smallvec::SmallVec::<[&rowan::GreenNodeData; 12]>::new();
+    stack.push(n);
+    while let Some(node) = stack.pop() {
+        if node.kind() == K::TypeExpression.into()
+            && node
+                .children()
+                .any(|t| t.kind() == K::SigilIdentifier.into())
+            && node
+                .children()
+                .any(|t| t.kind() == K::TypeApplyArgument.into())
+        {
+            return true;
+        }
+        stack.extend(node.children().filter_map(|c| c.into_node()));
+    }
+    false
+}
+
+#[derive(Default)]
+struct Context {
+    solver: Solver,
+    named: HashMap<Constructor, Vec<Id>>,
+}
+
+type Scope = HashMap<String, Id>;
+
+impl Context {
+    fn parameter(&mut self, scope: &mut Scope, name: &str, origin: &Node) -> Id {
+        *scope
+            .entry(name.to_owned())
+            .or_insert_with(|| self.solver.fresh(origin))
+    }
+
+    fn head(&mut self, d: &Driver<'_>, c: Constructor) -> Id {
+        if let Some(params) = self.named.get(&c) {
+            return self.solver.function(params);
+        }
+        if let Constructor::Structure(i) = c
+            && let Some((_, layout)) = d.attached.layout_by_id(i)
+        {
+            let mut out = VALUE;
+            for index in (0..layout.arity).rev() {
+                let arg = if layout.rows.get(index) == Some(&true) {
+                    ROW
+                } else {
+                    VALUE
+                };
+                out = self.solver.arrow(arg, out);
+            }
+            return out;
+        }
+        let mut out = VALUE;
+        for _ in 0..c.arity(d) {
+            out = self.solver.arrow(VALUE, out);
+        }
+        out
+    }
+
+    fn check(&mut self, d: &Driver<'_>, scope: &mut Scope, ty: &Node, goal: Id) -> Check<()> {
+        let mut head = if let Some(token) = tokens(ty).next()
+            && token.kind() == K::SigilIdentifier
+        {
+            self.parameter(scope, token.text(), ty)
+        } else if let Some(group) = ty
+            .children()
+            .find(|n| n.kind() == K::ParenthesizedTypeGroup)
+        {
+            let mut members = group
+                .children()
+                .filter(|n| n.kind() == K::TypeExpression)
+                .peekable();
+            match members.next() {
+                Some(x)
+                    if members.peek().is_none()
+                        && !tokens(&group).any(|t| t.kind() == K::Comma) =>
+                {
+                    let id = self.solver.fresh(&x);
+                    self.check(d, scope, &x, id)?;
+                    id
+                }
+                first => {
+                    for x in first.into_iter().chain(members) {
+                        self.check(d, scope, &x, VALUE)?;
+                    }
+                    VALUE
+                }
+            }
+        } else if let Some(c) = Constructor::at(d, ty) {
+            self.head(d, c)
+        } else {
+            // Unknown names, wildcards and associated names are resolved
+            // by their owning checks, never equated with visible homonyms.
+            self.solver.fresh(ty)
+        };
+        for child in ty.children() {
+            match child.kind() {
+                K::TypeApplyArgument => {
+                    let arg = one(&child, K::TypeExpression)?;
+                    let input = self.solver.fresh(&arg);
+                    let output = self.solver.fresh(ty);
+                    let function = self.solver.arrow(input, output);
+                    self.solver.unify(function, head, ty)?;
+                    self.check(d, scope, &arg, input)?;
+                    head = output;
+                }
+                K::TypeArrowTail => {
+                    self.solver.unify(VALUE, head, ty)?;
+                    for t in child.children().filter(|n| n.kind() == K::TypeExpression) {
+                        self.check(d, scope, &t, VALUE)?;
+                    }
+                    head = VALUE;
+                }
+                K::BracketRow => {
+                    for x in child.children() {
+                        if let Ok(name) = super::super::acts::variable(&x) {
+                            let v = self.parameter(scope, &name, &x);
+                            self.solver.unify(ROW, v, &x)?;
+                        }
+                        for arg in arguments(&x) {
+                            self.check(d, scope, &arg, VALUE)?;
+                        }
+                    }
+                }
+                K::NamedRecordType => {
+                    for field in child.children() {
+                        if let Ok(t) = one(&field, K::TypeExpression) {
+                            self.check(d, scope, &t, VALUE)?;
+                        }
+                    }
+                }
+                _ => (),
+            }
+        }
+        self.solver.unify(goal, head, ty)
+    }
+
+    fn header(&mut self, d: &Driver<'_>, scope: &mut Scope, header: &Node) -> Check<()> {
+        for ann in header
+            .descendants()
+            .filter(|n| n.kind() == K::PatternTypeAnnotation)
+        {
+            self.check(d, scope, &one(&ann, K::TypeExpression)?, VALUE)?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn check(d: &Driver<'_>, items: impl Iterator<Item = Node>) -> Check<Registry> {
+    let mut ctx = Context::default();
+    let mut bodies = Vec::new();
+    let mut headers = Vec::new();
+    for item in items {
+        match item.kind() {
+            K::StructDeclaration | K::TypeDeclaration | K::EnumDeclaration => {
+                if !contains_application(&item.green()) {
+                    continue;
+                }
+                let name = identifier(&item)?;
+                let owner = if item.kind() == K::EnumDeclaration {
+                    d.types_at(&item).owner(&name).map(Constructor::Enum)
+                } else {
+                    d.attached
+                        .layouts
+                        .get(&name)
+                        .map(|l| Constructor::Structure(l.id))
+                };
+                let Some(owner) = owner else {
+                    continue;
+                };
+                let mut vars = Scope::new();
+                let params = item
+                    .children()
+                    .find(|n| n.kind() == K::DeclarationTypeParameterList)
+                    .map(|list| {
+                        tokens(&list)
+                            .filter(|t| t.kind() == K::SigilIdentifier)
+                            .map(|t| ctx.parameter(&mut vars, t.text(), &list))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                ctx.named.insert(owner, params);
+                bodies.push((item, vars));
+            }
+            K::RoleDeclaration if contains_application(&item.green()) => headers.push(item),
+            K::BindingStatement => {
+                if let Some(header) = item.first_child()
+                    && contains_application(&header.green())
+                {
+                    headers.push(header);
+                }
+            }
+            _ => (),
+        }
+    }
+    let active = !bodies.is_empty() || !headers.is_empty();
+    for (item, mut vars) in bodies {
+        for field in item
+            .descendants()
+            .filter(|n| matches!(n.kind(), K::StructField | K::EnumVariant))
+        {
+            for ty in field.children().filter(|n| n.kind() == K::TypeExpression) {
+                ctx.check(d, &mut vars, &ty, VALUE)?;
+            }
+        }
+    }
+    for header in headers {
+        ctx.header(d, &mut Scope::new(), &header)?;
+    }
+    Ok(Registry {
+        active,
+        higher: ctx
+            .named
+            .into_iter()
+            .map(|(owner, params)| {
+                (
+                    owner,
+                    params.into_iter().map(|id| ctx.solver.higher(id)).collect(),
+                )
+            })
+            .collect(),
+    })
+}
+
+// One traversal can encounter shared ports or cycles through projections.
+// Limit both total expansion and stack depth, including substituted fields.
+pub(super) struct Budget<'a> {
+    left: &'a mut usize,
+    depth: usize,
+}
+
+impl<'a> Budget<'a> {
+    pub(super) fn new(left: &'a mut usize) -> Self {
+        Self { left, depth: 0 }
+    }
+
+    pub(super) fn descend(&mut self) -> Option<Budget<'_>> {
+        if self.depth >= 96 {
+            return None;
+        }
+        *self.left = self.left.checked_sub(1)?;
+        Some(Budget {
+            left: self.left,
+            depth: self.depth + 1,
+        })
+    }
+}

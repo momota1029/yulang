@@ -432,7 +432,13 @@ fn solve_component(
                 Err(e) => return Some(Err(e)),
             },
         };
-        let (root, result) = if let Some(scheme) = signature {
+        let higher = graph::constructors::Header::read(d, f);
+        let (root, result) = if let Some(pair) = higher
+            .as_ref()
+            .and_then(|h| g.declare_higher(h, f, &mut params, returned))
+        {
+            pair
+        } else if let Some(scheme) = signature {
             match g.declare_signature(&scheme, &mut params, returned, d) {
                 Ok(pair) => pair,
                 Err(e) => return Some(Err(e)),
@@ -708,6 +714,7 @@ fn solve_component(
                     .filter(|p| p.tracks_roles())
                     .map(|_| &mut shared),
             )?;
+            scheme.higher = graph::constructors::Header::read(d, f);
             scheme.dispatch = dispatch
                 .as_ref()
                 .and_then(|p| p.bind(&f.body, &params, &shared));
@@ -927,6 +934,16 @@ fn annotate_value_with_result(
     input: bool,
     named_result: bool,
 ) -> Option<()> {
+    if d.attached.kinds.annotation(d, ty) && !kinds::applied(ty) {
+        let written = kinds::Term::read(d, ty).ok()?;
+        let value = g.term_port(d, &written, &mut HashMap::new(), input, None)?;
+        if input {
+            g.flow(value, id);
+        } else {
+            g.flow(id, value);
+        }
+        return Some(());
+    }
     // Share the written identifier across the ordered annotation tests.
     let green = ty.green();
     let type_name = identifier_token(&green, ty.kind());
@@ -1142,6 +1159,19 @@ fn annotate_parameter(
     ty: &Node,
     variables: &mut HashMap<String, Id>,
 ) -> Option<Check<()>> {
+    if d.attached.kinds.annotation(d, ty)
+        && kinds::applied(ty)
+        && !ty
+            .children()
+            .any(|t| matches!(t.kind(), K::TypeArrowTail | K::BracketRow))
+    {
+        let key = kinds::Term::read(d, ty).ok()?.text(d);
+        let shared = *variables.entry(key).or_insert(id);
+        if shared != id {
+            g.bind_named_value(id, shared);
+        }
+        return Some(Ok(()));
+    }
     if let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) {
         let cb = match d.open_callback(ty, arrow.clone()) {
             Ok(cb) => cb,

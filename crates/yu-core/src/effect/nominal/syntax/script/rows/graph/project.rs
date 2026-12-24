@@ -265,6 +265,7 @@ impl Graph {
             names.into_boxed_slice()
         };
         Some(Scheme {
+            higher: None,
             error_lifts: Box::default(),
             pure_rows: self
                 .pure_rows

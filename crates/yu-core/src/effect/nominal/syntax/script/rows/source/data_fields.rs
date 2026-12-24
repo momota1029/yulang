@@ -16,6 +16,7 @@ struct Arguments {
 }
 
 fn arguments(
+    d: &Driver<'_>,
     g: &mut Graph,
     name: &str,
     layout: &Arc<attached::Layout>,
@@ -34,6 +35,24 @@ fn arguments(
         args.insert(Field::Index(index), value);
         slots.push(id);
     }
+    // A constructor parameter can occur at several argument types.
+    // Store one *saturated* field port per occurrence. Sharing a single
+    // list port here would incorrectly equate their element types.
+    let mut check = None;
+    if !d.attached.kinds.higher.is_empty()
+        && d.attached
+            .kinds
+            .higher
+            .contains_key(&kinds::Constructor::Structure(layout.id))
+        && let Some(shape) = d.shapes.get(name)
+    {
+        for ty in shape.constructor_fields() {
+            let id = g.port();
+            args.insert(Field::Index(slots.len()), id);
+            slots.push(id);
+            check.get_or_insert(ty);
+        }
+    }
     let tuple = g.port();
     g.product(tuple, args, provided);
     let head = Head {
@@ -41,10 +60,11 @@ fn arguments(
         name: name.into(),
         layout: Some(layout.clone()),
     };
-    Arguments {
-        nominal: g.variant(head, tuple, provided),
-        slots,
+    let nominal = g.variant(head, tuple, provided);
+    if let Some(site) = check {
+        g.check_structure_at(nominal, site);
     }
+    Arguments { nominal, slots }
 }
 
 pub(super) fn project(
@@ -56,7 +76,7 @@ pub(super) fn project(
     ty: &Node,
     write: Option<Id>,
 ) -> Option<Id> {
-    let args = arguments(g, name, layout, false);
+    let args = arguments(d, g, name, layout, false);
     g.flow(receiver, args.nominal);
     let shape = d.shapes.get(name)?;
     // Unlike a simple read, a function can consume an owner
@@ -83,7 +103,7 @@ pub(super) fn construct(
     layout: &Arc<attached::Layout>,
     record: Id,
 ) -> Option<Id> {
-    let args = arguments(g, name, layout, true);
+    let args = arguments(d, g, name, layout, true);
     let shape = d.shapes.get(name)?;
     let mut fields = Product::new();
     for (key, _) in &shape.ordered {
@@ -107,6 +127,11 @@ fn field(
 ) -> Option<Id> {
     let value = |index: usize| (!layout.rows[index]).then_some(args.slots[index]);
     let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) else {
+        if args.slots.len() > layout.arity
+            && let Some(index) = shape.constructor_fields().position(|field| field == ty)
+        {
+            return Some(args.slots[layout.arity + index]);
+        }
         if let Some((path, slot)) = shape.collections.get(ty) {
             let field = g.port();
             bind_collection(d, g, field, path, value(*slot)?, provided)?;
