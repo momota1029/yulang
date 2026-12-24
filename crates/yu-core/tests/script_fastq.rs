@@ -97,6 +97,19 @@ fn reject_malformed_records_without_trimming_or_skipping_them() {
 }
 
 #[test]
+fn every_printable_score_is_checked_inside_the_bundled_reader() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"my text = builtin::bytes_to_utf8_lossy: (33..126).map: \i -> i
+my line = "@name\n"+"N".repeat(94)+"\n+\n"+text
+my r = (parse_fastq line)[0]
+my q = r.fastq_phred33
+say: (r.quality == text,q[0],q[93],r.format_fastq == line+"\n")"#;
+    assert_eq!(preview(&lib, source, None), "(true, 0, 93, true)\n");
+    let bad = "use std::bioc::fastq::*\nsay: builtin::str_graphic_width \"X\"";
+    assert!(lib.compile_script(bad.into()).is_err());
+}
+
+#[test]
 fn public_format_and_score_operations_check_the_requested_contract() {
     let lib = Prelude::standard().unwrap();
     for (src, message) in [

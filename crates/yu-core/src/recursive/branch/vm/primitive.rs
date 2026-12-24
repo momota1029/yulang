@@ -74,6 +74,8 @@ pub(crate) enum Op {
     DecodeLossy,
     IntDiv,
     IntMod,
+    // Private library operation. Keep existing serialized tags in place.
+    GraphicWidth,
 }
 
 impl Op {
@@ -129,7 +131,9 @@ impl Op {
         match self {
             Self::Starts | Self::Ends => (&[Str, Str], &[Bool]),
             Self::DecodeLossy => (&[Int], &[Str]),
-            Self::Length | Self::LineCount | Self::Encode | Self::Decimals => (&[Str], &[Int]),
+            Self::Length | Self::LineCount | Self::Encode | Self::Decimals | Self::GraphicWidth => {
+                (&[Str], &[Int])
+            }
             Self::Slice | Self::SliceRange => (&[Str, Int, Int], &[Str]),
             Self::SplitRange => (&[Str, Int, Int], &[Str, Str]),
             Self::LineBounds => (&[Str, Int], &[Int, Int]),

@@ -27,6 +27,16 @@ impl Op {
                 Value::Num(if self == Op::IntDiv { x / y } else { x % y })
             }
             Op::Length => Value::Num(fields::length(text(0)?).into()),
+            // FastqRecords.graphic_iff. Scan borrowed UTF-8 bytes without
+            // constructing an integer list for each sequence or score line.
+            Op::GraphicWidth => {
+                let s = text(0)?;
+                Value::Num(if s.as_bytes().iter().all(u8::is_ascii_graphic) {
+                    s.len().into()
+                } else {
+                    (-1).into()
+                })
+            }
             Op::Starts => {
                 let (s, prefix) = (text(0)?, text(1)?);
                 Value::Bit(s.starts_with(&**prefix) && boundary(s, prefix.len()))

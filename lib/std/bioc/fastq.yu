@@ -75,15 +75,12 @@ my check_plus n title repeated =
         builtin::abort "bioc: mismatched FASTQ + header at record %{n+1}"
 
 my width n quality text =
-    my bytes = std::text::str::to_bytes text
-    if bytes.len == 0: builtin::abort "bioc: empty FASTQ line at record %{n+1}"
-    for i in 0..<bytes.len:
-        my c = std::text::bytes::index_raw bytes i
-        if c < 33 or c > 126:
-            builtin::abort "bioc: invalid FASTQ character at record %{n+1}"
-        if not quality and (c == 64 or c == 43):
-            builtin::abort "bioc: invalid FASTQ sequence at record %{n+1}"
-    bytes.len
+    my len = builtin::str_graphic_width text
+    if len == 0: builtin::abort "bioc: empty FASTQ line at record %{n+1}"
+    if len < 0: builtin::abort "bioc: invalid FASTQ character at record %{n+1}"
+    if not quality and (text.contains "@" or text.contains "+"):
+        builtin::abort "bioc: invalid FASTQ sequence at record %{n+1}"
+    len
 
 my write_record (r:fastq_record) =
     builtin::str_join ["@"+r.header,r.sequence,"+"+r.plus,r.quality,""] "\n"

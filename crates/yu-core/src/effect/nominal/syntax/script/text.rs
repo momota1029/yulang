@@ -564,6 +564,9 @@ impl Driver<'_> {
         if name == "str_decimals" && self.link?.in_bundled_program(site) {
             return Some(Primitive::Decimals);
         }
+        if name == "str_graphic_width" && self.link?.in_bundled_program(site) {
+            return Some(Primitive::GraphicWidth);
+        }
         Primitive::resolve(name)
     }
 

@@ -188,6 +188,11 @@ impl Compiler<'_> {
                 "str_line_block" if self.library.owner.as_deref() == Some("std::io::file") => {
                     Builtin::Native(Op::LineBlock)
                 }
+                "str_graphic_width"
+                    if self.library.owner.as_deref() == Some("std::bioc::fastq") =>
+                {
+                    Builtin::Native(Op::GraphicWidth)
+                }
                 "abort" => Builtin::Abort,
                 _ if let Some(op) = Op::resolve(leaf) => {
                     if op == Op::Encode && self.p.bytes.is_none() {
