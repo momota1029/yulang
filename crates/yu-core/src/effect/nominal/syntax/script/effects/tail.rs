@@ -232,7 +232,7 @@ impl Driver<'_> {
             self.enter_tree(local.names.get_mut(name).unwrap(), hint, site)?;
         }
         let product_result = match origin {
-            Origin::Function(f) => self.tree_result(f, local, site)?,
+            Origin::Function(f) => self.recursive_result(f, local, site)?,
             Origin::Dictionary(..) => None,
         };
         let mut installations = Vec::new();
@@ -329,7 +329,7 @@ impl Driver<'_> {
                     params.push((name, slot));
                 }
                 Data::Tuple(t) if t.is_empty() => (),
-                Data::Tuple(_) | Data::Record(..) => {
+                Data::Tuple(_) | Data::Record(..) | Data::Columns(_) => {
                     if self.prepare_product(value, &mut leaves, 0, member) {
                         products.push(name);
                     } else {

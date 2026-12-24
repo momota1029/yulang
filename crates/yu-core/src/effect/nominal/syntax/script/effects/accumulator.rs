@@ -86,6 +86,13 @@ impl Driver<'_> {
     }
 
     pub(in super::super) fn declare_choice(&mut self, seed: &Data, site: &Node) -> Check<Data> {
+        if let Data::Variant(from, origin) = seed
+            && self.data_tree(*from).is_some()
+        {
+            let to = self.copy_closure(*from, site)?;
+            self.steps.push(Step::Set { to, from: *from });
+            return Ok(Data::Variant(to, origin.clone()));
+        }
         let slots = self.choice_slots(seed, site)?;
         self.write(&slots, seed.clone(), site)?;
         Ok(slots)
@@ -170,6 +177,15 @@ impl Driver<'_> {
         value: Data,
         site: &Node,
     ) -> Check<()> {
+        if let Some(tree) = self.data_tree(to) {
+            let Port::Variant(from) = tree.pack(self, value, site)? else {
+                unreachable!()
+            };
+            if from != to {
+                self.steps.push(Step::Set { to, from });
+            }
+            return Ok(());
+        }
         if let Data::Variant(from, origin) = value {
             if self.effects.origin(from) == to {
                 if to != from {

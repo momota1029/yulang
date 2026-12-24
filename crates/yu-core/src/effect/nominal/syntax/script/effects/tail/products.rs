@@ -58,6 +58,12 @@ impl Driver<'_> {
                 *value = Data::Sequence(self.copy_list(*i));
                 true
             }
+            Data::Columns(cols) => {
+                for slot in Rc::make_mut(&mut cols.slots) {
+                    *slot = self.copy_list(*slot);
+                }
+                true
+            }
             Data::Inferred(e, _) | Data::Scalar(_, e) => {
                 let slot = self.push(e.clone(), Event::Private);
                 *value = value.scalar_tag().prepare(fixed).data(slot);
@@ -129,6 +135,14 @@ pub(super) fn collect(
             moves.push((actual.clone(), *to));
             true
         }
+        (Data::Columns(a), Data::Columns(b)) if a.shape == b.shape => {
+            moves.extend(
+                a.iter()
+                    .zip(b.iter())
+                    .map(|(&to, &from)| (Data::Sequence(from), to)),
+            );
+            true
+        }
         (Data::Callback(a), Data::Callback(b)) => {
             same_capture(&a.callee, &b.callee) && a.interchangeable(b, local, effects)
         }
@@ -162,7 +176,7 @@ fn collect_scalar(i: usize, actual: &Data, moves: &mut Vec<(Data, usize)>) -> bo
 // resumed caller opens the packet only after its registers are restored.
 #[derive(Clone)]
 pub(super) enum Return {
-    Tuple {
+    Product {
         recipe: Rc<[escape::Alternative]>,
         staging: Data,
     },
@@ -170,6 +184,41 @@ pub(super) enum Return {
 }
 
 impl Driver<'_> {
+    pub(super) fn recursive_result(
+        &mut self,
+        f: &Definition,
+        local: &mut Env,
+        site: &Node,
+    ) -> Check<Option<Return>> {
+        if let Some(plan) = self.tree_result(f, local, site)? {
+            return Ok(Some(plan));
+        }
+        let Some(scheme) = f.inferred.get() else {
+            return Ok(None);
+        };
+        let Some(name) = scheme.result_input(f) else {
+            return Ok(None);
+        };
+        let value = local.get(&name);
+        let staging = match value {
+            Some(Data::Tuple(t)) if t.is_empty() => Data::unit(),
+            Some(Data::Columns(cols)) => self.empty_columns(cols.shape.clone()),
+            Some(Data::Sequence(i)) if self.general_empty(*i) => {
+                let Some(shape) = self.recursive_columns(f, local, &name) else {
+                    return Ok(None);
+                };
+                if shape == lists::RowShape::Leaf {
+                    return Ok(None);
+                }
+                *local.names.get_mut(&name).unwrap() = self.empty_columns(shape.clone());
+                self.empty_columns(shape)
+            }
+            _ => return Ok(None),
+        };
+        let recipe = Rc::from([self.recipe(staging.clone(), site)?]);
+        Ok(Some(Return::Product { recipe, staging }))
+    }
+
     pub(in super::super::super) fn recursive_product(
         &mut self,
         site: &Node,
@@ -223,7 +272,7 @@ impl Driver<'_> {
         );
         let recipe = Rc::from([self.recipe(staging.clone(), site)?]);
         self.effects.tails.last_mut().unwrap().product_result =
-            Some(Return::Tuple { recipe, staging });
+            Some(Return::Product { recipe, staging });
         Ok(())
     }
 }
@@ -231,7 +280,7 @@ impl Driver<'_> {
 impl Return {
     pub(super) fn port(&self, d: &mut Driver<'_>) -> Port {
         let recipe = match self {
-            Self::Tuple { recipe, .. } => recipe,
+            Self::Product { recipe, .. } => recipe,
             Self::Tree(tree) => return tree.port(d),
         };
         let slot = d.opaque(crate::recursive::branch::handlers::Kind::Closure);
@@ -242,7 +291,7 @@ impl Return {
     pub(super) fn pack(self, d: &mut Driver<'_>, result: Data, site: &Node) -> Check<Port> {
         use crate::recursive::branch::handlers::Closing;
         let (recipe, staging) = match &self {
-            Self::Tuple { recipe, staging } => (recipe, staging),
+            Self::Product { recipe, staging } => (recipe, staging),
             Self::Tree(tree) => return tree.pack(d, result, site),
         };
         d.write(staging, result, site)?;

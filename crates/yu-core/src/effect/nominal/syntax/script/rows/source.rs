@@ -21,6 +21,7 @@ mod handler;
 mod local;
 mod members;
 mod methods;
+mod recursive_columns;
 pub(super) use members::Selection;
 mod packets;
 mod products;

@@ -99,6 +99,13 @@ impl Driver<'_> {
         mut seed: Data,
         site: &Node,
     ) -> Check<(Data, usize)> {
+        self.tree_accumulator(&mut seed, site)?;
+        if let Data::Sequence(i) = &*source
+            && self.general_empty(*i)
+            && let Some(shape) = self.empty_item_shape(arg)
+        {
+            *source = self.empty_columns(shape);
+        }
         let mut missing = self.missing_choice_layouts(&seed);
         if missing == 0 && !self.unpinned_seed(&seed) {
             return Ok((seed, 0));

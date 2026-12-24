@@ -293,6 +293,7 @@ impl Driver<'_> {
             Data::Closure(i) => Ok(Port::Closure(i)),
             v @ Data::Restricted(..) if let Some(p) = self.return_alias(&v) => Ok(p),
             Data::Variant(i, None) => Ok(Port::Variant(i)),
+            Data::Variant(i, _) if self.data_tree(i).is_some() => Ok(Port::Variant(i)),
             Data::Variant(i, origin) => {
                 let value = self.dispatch_variant(i, origin, site, |_, v| Ok(v))?;
                 self.port(value, site)

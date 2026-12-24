@@ -36,7 +36,9 @@ impl Driver<'_> {
 
 pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data, site: &Node) -> Option<RowShape> {
     match value {
-        Data::Scalar(..) | Data::Inferred(..) | Data::Never(_) => Some(RowShape::Leaf),
+        Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Never(_) => {
+            Some(RowShape::Leaf)
+        }
         Data::Tuple(xs) if xs.is_empty() => Some(RowShape::Unit),
         Data::Tuple(xs) => Some(RowShape::Tuple(
             xs.iter()
@@ -72,9 +74,10 @@ pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data, site: &Node) ->
 
 fn visit(tree: &RowShape, value: &Data, f: &mut impl FnMut(Data)) -> Option<()> {
     match (tree, value) {
-        (RowShape::Leaf, Data::Scalar(..) | Data::Inferred(..) | Data::Never(_)) => {
-            f(value.clone())
-        }
+        (
+            RowShape::Leaf,
+            Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Never(_),
+        ) => f(value.clone()),
         (RowShape::Unit, Data::Tuple(xs)) if xs.is_empty() => {
             f(Data::Scalar(Base::Bool, Expr::Literal(Value::Bit(false))))
         }

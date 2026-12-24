@@ -29,6 +29,42 @@ pub(in super::super) struct Tree {
 }
 
 impl Driver<'_> {
+    pub(in super::super::super) fn tree_parameters(&self, slot: usize) -> Option<&[Argument]> {
+        Some(
+            &self
+                .effects
+                .trees
+                .get(&self.effects.origin(slot))?
+                .arguments,
+        )
+    }
+
+    // A tree of data has no function to protect. In particular, opening
+    // every child at a control join would unfold the same table forever.
+    // Function alternatives retain the original protection path.
+    pub(in super::super) fn data_tree(&self, slot: usize) -> Option<Rc<Tree>> {
+        let tree = self.effects.trees.get(&self.effects.origin(slot))?;
+        tree.recipes
+            .iter()
+            .all(|r| !matches!(r.payload, Payload::Function))
+            .then(|| tree.clone())
+    }
+
+    pub(in super::super::super) fn tree_accumulator(
+        &mut self,
+        seed: &mut Data,
+        site: &Node,
+    ) -> Check<()> {
+        if let Data::Symbol(Tag::Enum(k), _) = seed
+            && self
+                .tree_fields(TreeFamily::Enum(k.owner))
+                .is_some_and(|xs| xs.iter().all(|p| !matches!(p, Payload::Function)))
+        {
+            self.enter_tree(seed, None, site)?;
+        }
+        Ok(())
+    }
+
     fn declare_tree(
         &mut self,
         owner: TreeFamily,

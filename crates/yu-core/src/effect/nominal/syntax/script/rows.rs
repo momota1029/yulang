@@ -564,6 +564,41 @@ pub(super) enum PureResult {
 }
 
 impl Scheme {
+    // A polymorphic result can share the storage of a caller-provided
+    // value. Only a real input to the result, never a sibling of the
+    // same shape, can supply this witness.
+    pub(super) fn result_input(&self, f: &Definition) -> Option<String> {
+        let mut result = &self.ty;
+        for _ in 0..f.params.len() {
+            let Ty::Arrow(_, _, out) = result else {
+                return None;
+            };
+            result = out;
+        }
+        let Ty::Output(keys, base) = result else {
+            return None;
+        };
+        if *base != Bound::NEVER {
+            return None;
+        }
+        let mut param = &self.ty;
+        for arg in &f.params {
+            let Ty::Arrow(input, _, out) = param else {
+                return None;
+            };
+            if let Ty::Input(key, _) = &**input
+                && keys.contains(key)
+                && let bindings::Param::Pattern { node, .. } = arg
+                && let Ok(pattern) = bindings::BindingShape::read_parameter(node)
+                && pattern.head.kind() == K::IdentifierPattern
+            {
+                return identifier(&pattern.head).ok();
+            }
+            param = out;
+        }
+        None
+    }
+
     pub(super) fn enum_result(&self, arity: usize) -> Option<(TreeFamily, Option<usize>)> {
         let mut result = &self.ty;
         for _ in 0..arity {

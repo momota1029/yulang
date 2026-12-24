@@ -19,8 +19,10 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let frame = &self.effects.tails[index];
+        // recursive_body checked equality of the enclosing exits. The
+        // jump target is outside every activation, so Handler::jump
+        // discards the intervening windows without a recursive return.
         if !self.effects.active.starts_with(&frame.active)
-            || local.visible.exits().next().is_some()
             || local.condition.is_some()
             || local.loop_label.is_some()
         {

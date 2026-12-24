@@ -690,3 +690,36 @@ case a.value:
         .unwrap();
     assert_eq!(issue.cause, Cause::InconsistentTypes);
 }
+
+const TREE_FOLD: &str = r#"enum tree 'k 'v = tip | node 'k 'v (tree 'k 'v) (tree 'k 'v)
+use tree::*
+my visit t z f =
+    case t:
+        tip -> z
+        node k v l r -> visit r (f (visit l z f) (k,v)) f
+struct bag 'k 'v {root:tree 'k 'v} with:
+    impl Fold:
+        type item = ('k,'v)
+        our p.fold z f = visit p.root z f
+my b = bag {root:node 2 "b" (node 1 "a" tip tip) (node 3 "c" tip tip)}"#;
+
+#[test]
+fn recursive_in_order_fold_uses_the_callback_result_shape_on_both_branches() {
+    let src = format!(
+        r#"{TREE_FOLD}
+my gather s item = s + [item]
+my save (s:list (int,str)) (p:(int,str)) = s + [p]
+my empty_bag = bag {{root:tip}}
+say: empty_bag.fold [] gather
+say: b.fold [] gather
+say: b.fold [] save
+say: b.map: \p -> p.1
+say: (each b).list
+for (k,v) in b:
+    if k == 2: next
+    say (k,v)"#
+    );
+    let mut out = Vec::new();
+    compile(&src).run(&mut out, 512).unwrap();
+    assert_eq!(out, b"[]\n[(1, a), (2, b), (3, c)]\n[(1, a), (2, b), (3, c)]\n[a, b, c]\n[(1, a), (2, b), (3, c)]\n(1, a)\n(3, c)\n");
+}
