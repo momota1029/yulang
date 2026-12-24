@@ -9,7 +9,7 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{FuncId, Linkage, Module, default_libcall_names};
 
-mod emit;
+pub(super) mod emit;
 
 #[derive(Default)]
 pub(super) struct Cache(Vec<Entry>);
@@ -72,8 +72,7 @@ type RunKernel = unsafe extern "C" fn(
 ) -> i64;
 
 pub(super) struct Executable {
-    module: Option<JITModule>,
-    id: FuncId,
+    function: Function,
     slices: [bool; 2],
     fold: bool,
     columns: usize,
@@ -82,12 +81,6 @@ pub(super) struct Executable {
 
 impl Executable {
     fn new(code: &Kernel, slices: [bool; 2]) -> Option<Self> {
-        let builder = JITBuilder::with_flags(
-            &[("opt_level", "speed"), ("enable_verifier", "true")],
-            default_libcall_names(),
-        )
-        .ok()?;
-        let mut module = JITModule::new(builder);
         let columns = code
             .nodes
             .iter()
@@ -97,14 +90,9 @@ impl Executable {
             })
             .max()
             .unwrap_or(0);
-        let Some(id) = compile(&mut module, code, slices, columns) else {
-            // SAFETY: no compiled function escaped the failed build.
-            unsafe { module.free_memory() };
-            return None;
-        };
+        let function = Function::new(|module| compile(module, code, slices, columns))?;
         Some(Self {
-            module: Some(module),
-            id,
+            function,
             slices,
             fold: code.fold,
             columns,
@@ -147,7 +135,7 @@ impl Executable {
             out.try_reserve(n).ok()?;
             out.spare_capacity_mut().as_mut_ptr().cast::<i64>()
         };
-        let ptr = self.module.as_ref()?.get_finalized_function(self.id);
+        let ptr = self.function.pointer()?;
         // SAFETY: compile emits a native C function with nine 64-bit
         // arguments. It reads env and nonempty slices of the checked
         // lengths above. A range is never loaded. A fold reads and
@@ -193,7 +181,38 @@ impl Executable {
     }
 }
 
-impl Drop for Executable {
+// The module owns the code and all the memory used by its entry point.
+// Neither traversal nor local-loop sites expose an entry to the VM.
+pub(super) struct Function {
+    module: Option<JITModule>,
+    id: FuncId,
+}
+
+impl Function {
+    pub(super) fn new(compile: impl FnOnce(&mut JITModule) -> Option<FuncId>) -> Option<Self> {
+        let builder = JITBuilder::with_flags(
+            &[("opt_level", "speed"), ("enable_verifier", "true")],
+            default_libcall_names(),
+        )
+        .ok()?;
+        let mut module = JITModule::new(builder);
+        let Some(id) = compile(&mut module) else {
+            // SAFETY: no compiled function escaped the failed build.
+            unsafe { module.free_memory() };
+            return None;
+        };
+        Some(Self {
+            module: Some(module),
+            id,
+        })
+    }
+
+    pub(super) fn pointer(&self) -> Option<*const u8> {
+        Some(self.module.as_ref()?.get_finalized_function(self.id))
+    }
+}
+
+impl Drop for Function {
     fn drop(&mut self) {
         if let Some(module) = self.module.take() {
             // SAFETY: the only entry is synchronous and private to run.
@@ -341,7 +360,7 @@ fn compile(
     Some(id)
 }
 
-fn address(f: &mut FunctionBuilder, ptr: Reg, i: Reg) -> Reg {
+pub(super) fn address(f: &mut FunctionBuilder, ptr: Reg, i: Reg) -> Reg {
     let bytes = f.ins().ishl_imm_u(i, 3);
     f.ins().iadd(ptr, bytes)
 }

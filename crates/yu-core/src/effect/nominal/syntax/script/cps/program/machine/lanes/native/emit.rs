@@ -118,21 +118,7 @@ impl Phase {
                         integer(f, fail, op, val(x)?, val(y)?)?
                     }
                 }
-                Expr::DivideInt(op, x, y) => {
-                    // Reject both trapping inputs before the signed
-                    // instruction, even on an unselected branch.
-                    let (x, y) = (val(x)?, val(y)?);
-                    let zero = f.ins().icmp_imm_s(IntCC::Equal, y, 0);
-                    let min = f.ins().icmp_imm_s(IntCC::Equal, x, i64::MIN);
-                    let minus_one = f.ins().icmp_imm_s(IntCC::Equal, y, -1);
-                    let overflow = f.ins().band(min, minus_one);
-                    let bad = f.ins().bor(zero, overflow);
-                    reject(f, fail, bad);
-                    match op {
-                        real::IntegerDivision::Quotient => f.ins().sdiv(x, y),
-                        real::IntegerDivision::Remainder => f.ins().srem(x, y),
-                    }
-                }
+                Expr::DivideInt(op, x, y) => divide(f, fail, op, val(x)?, val(y)?),
                 // On x86-64, Cranelift lowers scalar float selects to
                 // a branch. Select the bits with an integer conditional
                 // move instead. Both arms are already available here.
@@ -169,13 +155,40 @@ impl Phase {
     }
 }
 
-fn reject(f: &mut FunctionBuilder, fail: Block, test: Reg) {
+pub(in super::super) fn divide(
+    f: &mut FunctionBuilder,
+    fail: Block,
+    op: real::IntegerDivision,
+    x: Reg,
+    y: Reg,
+) -> Reg {
+    // Signed division may trap even on a computation whose result
+    // would be discarded. Check both conditions before emitting it.
+    let zero = f.ins().icmp_imm_s(IntCC::Equal, y, 0);
+    let min = f.ins().icmp_imm_s(IntCC::Equal, x, i64::MIN);
+    let minus_one = f.ins().icmp_imm_s(IntCC::Equal, y, -1);
+    let overflow = f.ins().band(min, minus_one);
+    let bad = f.ins().bor(zero, overflow);
+    reject(f, fail, bad);
+    match op {
+        real::IntegerDivision::Quotient => f.ins().sdiv(x, y),
+        real::IntegerDivision::Remainder => f.ins().srem(x, y),
+    }
+}
+
+pub(in super::super) fn reject(f: &mut FunctionBuilder, fail: Block, test: Reg) {
     let next = f.create_block();
     f.ins().brif(test, fail, &[], next, &[]);
     f.switch_to_block(next);
 }
 
-fn integer(f: &mut FunctionBuilder, fail: Block, op: Arithmetic, x: Reg, y: Reg) -> Option<Reg> {
+pub(in super::super) fn integer(
+    f: &mut FunctionBuilder,
+    fail: Block,
+    op: Arithmetic,
+    x: Reg,
+    y: Reg,
+) -> Option<Reg> {
     use Arithmetic::*;
     let (z, overflow) = match op {
         Add => f.ins().sadd_overflow(x, y),
