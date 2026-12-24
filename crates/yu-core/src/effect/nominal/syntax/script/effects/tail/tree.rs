@@ -8,6 +8,8 @@ use crate::{
 };
 
 mod argument;
+mod entries;
+use entries::Pair;
 mod optional;
 mod payload;
 use optional::Optional;
@@ -25,6 +27,7 @@ pub(in super::super) struct Tree {
     root: usize,
     recipes: Vec<Recipe>,
     optional: Option<Optional>,
+    pairs: Vec<Pair>,
     arguments: Vec<Argument>,
 }
 
@@ -147,6 +150,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<(Tree, Vec<escape::Alternative>)> {
         let root = self.opaque(Kind::Closure);
+        let pairs = Pair::declare(self, root, &fields, site)?;
         let optional = fields
             .iter()
             .any(Payload::needs_option)
@@ -182,6 +186,7 @@ impl Driver<'_> {
                 root,
                 recipes,
                 optional,
+                pairs,
                 arguments,
             },
             cases,
@@ -456,13 +461,28 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let index = self.slot(key);
-        let to = self.copy_closure(xs.array, site)?;
+        let element = if let Some(entry) = xs.entry {
+            let root = self.effects.origin(xs.array);
+            self.effects
+                .trees
+                .get(&root)
+                .and_then(|tree| tree.pairs.iter().find(|p| p.entry == entry))
+                .ok_or_else(|| unsupported(site))?
+                .root
+        } else {
+            xs.array
+        };
+        let to = self.copy_closure(element, site)?;
         self.emit_control(Control::Closing(Closing::Index {
             array: xs.array,
             index,
             to,
         }));
-        Ok(Data::Variant(to, xs.origin.clone()))
+        if xs.entry.is_some() {
+            self.dispatch_variant(to, xs.origin.clone(), site, |_, value| Ok(value))
+        } else {
+            Ok(Data::Variant(to, xs.origin.clone()))
+        }
     }
 }
 
@@ -523,10 +543,21 @@ impl<'a> Pack<'a> {
             Data::List(xs) if xs.owner() == Some(owner) => xs,
             _ => return Err(unsupported(self.site)),
         };
-        let layout = xs
-            .iter()
-            .map(|v| self.node(d, v).map(Source::Cell))
-            .collect::<Check<_>>()?;
+        let layout = if let Some(entry) = xs.entry {
+            let pair = self
+                .tree
+                .pairs
+                .iter()
+                .find(|p| p.entry == entry)
+                .ok_or_else(|| unsupported(self.site))?;
+            xs.iter()
+                .map(|v| self.pair(d, pair, v).map(Source::Cell))
+                .collect::<Check<_>>()?
+        } else {
+            xs.iter()
+                .map(|v| self.node(d, v).map(Source::Cell))
+                .collect::<Check<_>>()?
+        };
         let array = d.opaque(Kind::Closure);
         d.effects.origins.insert(array, self.tree.root);
         d.emit_control(Control::Closing(Closing::Pack { layout, to: array }));
@@ -534,6 +565,7 @@ impl<'a> Pack<'a> {
         let hi = d.slot(Expr::Literal(Value::Num(xs.len().into())));
         Ok(Rc::new(lists::Packed {
             owner,
+            entry: xs.entry,
             array,
             lo,
             hi,

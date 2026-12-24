@@ -800,3 +800,115 @@ say: count check (gather [])"#
     compile(&src).run(&mut out, 256).unwrap();
     assert_eq!(out, b"0\n0\n");
 }
+
+#[test]
+fn duplicate_keys_survive_nested_construction_and_empty_slices() {
+    let src = r#"enum folder = leaf int | children (list (str, folder))
+use folder::*
+my keys t =
+    case t:
+        leaf n -> ""
+        children pairs -> pairs.fold "": \s p -> s + p.0 + keys p.1
+my branch = children [("B", leaf 1), ("A", leaf 2)]
+say: keys (children [("X",branch),("X",branch),("",children [])])
+say: keys (children [])"#;
+    let mut output = Vec::new();
+    compile(src).run(&mut output, 256).unwrap();
+    assert_eq!(output, b"XBAXBA\n\n");
+}
+
+#[test]
+fn pair_layout_in_a_child_list_includes_its_field_order() {
+    let src = r#"enum node = leaf int | edges(list (str,node),list (node,int),list node)
+use node::*
+my sum t =
+    case t:
+        leaf n -> n
+        edges a b c -> (if a[0].0 == "key": 3 else: 0) + sum a[0].1 + b[0].1 + sum b[0].0 + sum c[0]
+say: sum (edges [("key",leaf 1)] [(leaf 2, 7)] [leaf 29])"#;
+    let mut output = Vec::new();
+    compile(src).run(&mut output, 256).unwrap();
+    assert_eq!(output, b"42\n");
+}
+
+#[test]
+fn items_in_a_subslice_retain_their_key_and_child() {
+    let src = r#"enum expr = atom int | items (list (str,expr))
+use expr::*
+my total t =
+    case t:
+        atom n -> n
+        items ps ->
+            case ps:
+                [_, ..inner, _] -> inner.fold 0: \s pair -> s + total pair.1
+                _ -> 0
+my t = items [("a",atom 100),("k",atom 40),("k",atom 2),("b",atom 200)]
+say: total t
+say: total (items [("!",t),("x",t),("?",t)])"#;
+    let mut output = Vec::new();
+    compile(src).run(&mut output, 256).unwrap();
+    assert_eq!(output, b"42\n42\n");
+}
+
+#[test]
+fn recursive_list_argument_visits_each_pair_once() {
+    let src = r#"enum expr = atom int | items (list (str,expr))
+use expr::*
+our total (v:expr): int =
+    case v:
+        atom n -> n
+        items ps -> walk ps
+our walk (xs:list (str,expr)):int =
+    case xs:
+        [p,..rest] -> total p.1 + walk rest
+        [] -> 0
+say: total (items [("a",atom 1),("a",items [("b",atom 41)])])"#;
+    let mut output = Vec::new();
+    compile(src).run(&mut output, 256).unwrap();
+    assert_eq!(output, b"42\n");
+}
+
+#[test]
+fn child_type_is_specialized_across_keyed_edges() {
+    let src = r#"enum tree 'a = leaf 'a | path (list (str, tree 'a))
+use tree::*
+my total t =
+    case t:
+        leaf k -> k
+        path xs -> xs.fold 0: \n x -> n + total x.1
+my a:tree int = path [("k",leaf 1),("b",leaf 41)]
+say: total a"#;
+    let mut output = Vec::new();
+    compile(src).run(&mut output, 256).unwrap();
+    assert_eq!(output, b"42\n");
+}
+
+#[test]
+fn keys_and_children_are_checked_separately() {
+    for source in [
+        r#"enum expr = v int | entries (list (str, expr))
+use expr::*
+my bad = entries [(1,v 2)]
+say 0"#,
+        r#"enum expr = v int | entries (list (str, expr))
+use expr::*
+my bad = entries [("x",2)]
+say 0"#,
+        r#"enum tree 'a = leaf 'a | path (list (str, tree 'a))
+use tree::*
+my total t =
+    case t:
+        leaf k -> k
+        path xs -> xs.fold 0: \n x -> n + total x.1
+my a:tree int = path [("k",leaf 1),("b",leaf true)]
+say: total a"#,
+    ] {
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(source.into())
+                .is_err(),
+            "{source}"
+        );
+    }
+}

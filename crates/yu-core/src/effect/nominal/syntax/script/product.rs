@@ -1226,6 +1226,9 @@ impl Driver<'_> {
             {
                 return self.demand_enum_list(arg, owner, site);
             }
+            if let Some((owner, entry)) = self.entry_type(&item) {
+                return self.demand_children(arg, owner, Some(entry), site);
+            }
             if let Ok(inner) = lists::ungroup_element(item.clone())
                 && let Ok(name) = identifier(&inner)
                 && let Some(layout) = self.attached.layouts.get(&name)

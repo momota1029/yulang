@@ -10,7 +10,7 @@ pub(in super::super::super) enum ParameterField {
     Scalar(Base),
     Child,
     Optional,
-    Children,
+    Children(Option<lists::Entry>),
     List(usize),
 }
 
@@ -99,8 +99,27 @@ impl Driver<'_> {
         }
         if name == "list" {
             let item = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)?;
+            if let Ok(group) = one(&item, K::ParenthesizedTypeGroup)
+                && let Ok(pair) = children(&group, [K::TypeExpression; 2])
+            {
+                for scalar in [0, 1] {
+                    if let ParameterField::Scalar(base) =
+                        self.parameter_field(owner, arity, shape, &pair[scalar])?
+                        && matches!(
+                            self.parameter_field(owner, arity, shape, &pair[1 - scalar])?,
+                            ParameterField::Child
+                        )
+                    {
+                        return Ok(ParameterField::Children(Some(lists::Entry {
+                            base,
+                            scalar,
+                        })));
+                    }
+                }
+                return Err(unsupported(ty));
+            }
             return match self.parameter_field(owner, arity, shape, &item)? {
-                ParameterField::Child => Ok(ParameterField::Children),
+                ParameterField::Child => Ok(ParameterField::Children(None)),
                 ParameterField::Input(i) => Ok(ParameterField::List(i)),
                 _ => Err(unsupported(ty)),
             };
@@ -252,11 +271,20 @@ impl Driver<'_> {
                         v => check(self, v)?,
                     };
                 }
-                ParameterField::Children => {
+                ParameterField::Children(entry) => {
                     if let Data::List(xs) = slot {
                         let checked = xs
                             .iter()
-                            .map(|v| self.expect(v.clone(), ty, site))
+                            .map(|v| {
+                                if let Some(entry) = entry {
+                                    let (key, child) =
+                                        entry.split(v).ok_or_else(|| mismatch(site))?;
+                                    let child = self.expect(child.clone(), ty, site)?;
+                                    Ok(Data::Tuple(entry.pair(key.clone(), child).into()))
+                                } else {
+                                    self.expect(v.clone(), ty, site)
+                                }
+                            })
                             .collect::<Check<_>>()?;
                         *xs = xs.rebuild(checked);
                     }
@@ -299,7 +327,9 @@ impl Driver<'_> {
                             Err(mismatch(site))
                         }
                     }
-                    ParameterField::Children => d.demand_enum_list(v, key.owner, site),
+                    ParameterField::Children(entry) => {
+                        d.demand_children(v, TreeFamily::Enum(key.owner), entry, site)
+                    }
                     ParameterField::Optional | ParameterField::Scalar(_) => {
                         d.checked_field(v, shape.ordered[index].1.as_ref(), site, &shape)
                     }

@@ -119,7 +119,7 @@ mod columns;
 mod equality;
 mod items;
 mod packed;
-pub(super) use items::Items;
+pub(super) use items::{Entry, Items};
 pub(super) use packed::Packed;
 pub(super) mod pattern;
 pub(super) use columns::{Columns, shape as row_shape};

@@ -119,7 +119,7 @@ pub(super) fn collect(
             true
         }
         (Data::Packed(a), Data::Packed(b))
-            if effects.origin(a.array) == effects.origin(b.array) =>
+            if a.entry == b.entry && effects.origin(a.array) == effects.origin(b.array) =>
         {
             if !same_protection(&a.origin, &b.origin, local, effects) {
                 return false;

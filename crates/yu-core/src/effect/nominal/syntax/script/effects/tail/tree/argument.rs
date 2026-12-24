@@ -197,7 +197,15 @@ impl Argument {
                 }
                 let (tag, arg) = match v {
                     Data::List(xs) => {
-                        work.extend(xs.iter().rev());
+                        if let Some(entry) = xs.entry {
+                            work.extend(
+                                xs.iter()
+                                    .rev()
+                                    .filter_map(|v| entry.split(v).map(|pair| pair.1)),
+                            );
+                        } else {
+                            work.extend(xs.iter().rev());
+                        }
                         continue;
                     }
                     Data::Variant(i, _) => {
@@ -232,7 +240,7 @@ impl Argument {
                             args[i] = Some(Self::tree_shape(d, x, 0, &mut budget, site)?);
                             left -= 1;
                         }
-                        Field::Child | Field::Children | Field::Optional => work.push(x),
+                        Field::Child | Field::Children(_) | Field::Optional => work.push(x),
                         _ => {}
                     }
                     Ok(())

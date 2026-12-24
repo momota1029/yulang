@@ -16,7 +16,7 @@ pub(super) enum Field {
     Parameter(usize),
     Child,
     Optional,
-    Children,
+    Children(Option<lists::Entry>),
 }
 
 impl Driver<'_> {
@@ -81,7 +81,7 @@ impl Driver<'_> {
                             .ok()?,
                     )?
                 };
-                recursive |= matches!(field, Field::Child | Field::Optional | Field::Children);
+                recursive |= matches!(field, Field::Child | Field::Optional | Field::Children(_));
                 Some(field)
             };
             let fields = shape.ordered.as_slice();
@@ -146,6 +146,19 @@ impl Payload {
             _ => false,
         }
     }
+    pub(super) fn entry_types(&self, add: &mut impl FnMut(lists::Entry)) {
+        let mut field = |f| {
+            if let Field::Children(Some(entry)) = f {
+                add(entry);
+            }
+        };
+        match self {
+            Self::One(f) => field(*f),
+            Self::Tuple(fields) => fields.iter().for_each(|f| field(*f)),
+            Self::Record(fields) => fields.iter().for_each(|(_, f)| field(*f)),
+            _ => (),
+        }
+    }
     pub(super) fn template(
         &self,
         d: &mut Driver<'_>,
@@ -188,7 +201,7 @@ impl Field {
             P::Input(i) => Self::Parameter(i),
             P::Child => Self::Child,
             P::Optional => Self::Optional,
-            P::Children => Self::Children,
+            P::Children(entry) => Self::Children(entry),
             P::Scalar(base) => Self::Scalar(base),
             P::List(_) => return None,
         })
@@ -222,21 +235,22 @@ impl Field {
                     .insert(slot, optional.expect("declared option").root);
                 Data::Variant(slot, None)
             }
-            Self::Child | Self::Children => {
+            Self::Child | Self::Children(_) => {
                 let array = d.opaque(Kind::Closure);
                 d.effects.origins.insert(array, root);
-                if matches!(self, Self::Child) {
-                    Data::Variant(array, None)
-                } else {
+                if let Self::Children(entry) = self {
                     let lo = d.transfer_cell(Expr::Literal(Driver::filler(Base::Int)));
                     let hi = d.transfer_cell(Expr::Literal(Driver::filler(Base::Int)));
                     Data::Packed(Rc::new(lists::Packed {
                         owner,
+                        entry,
                         array,
                         lo,
                         hi,
                         origin: None,
                     }))
+                } else {
+                    Data::Variant(array, None)
                 }
             }
         }
@@ -283,8 +297,11 @@ impl Pack<'_> {
                 }
                 Field::Child => sources.push(self.node(d, x)?),
                 Field::Optional => sources.push(self.optional(d, x)?),
-                Field::Children => {
+                Field::Children(entry) => {
                     let xs = self.list(d, x)?;
+                    if xs.entry != entry {
+                        return Err(mismatch(site));
+                    }
                     sources.extend([xs.array, xs.lo, xs.hi]);
                 }
             }

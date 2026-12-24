@@ -1,12 +1,39 @@
 //! A structural list stores values (including protected closures) with
 //! their original representations. Pattern tails share the backing array.
+use super::super::super::children;
 use super::*;
+
+/// A scalar beside a recursive child. Its position is part of the
+/// element type even when a list is empty.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(in super::super) struct Entry {
+    pub base: Base,
+    pub scalar: usize,
+}
+
+impl Entry {
+    pub(in super::super) fn split<'a>(&self, value: &'a Data) -> Option<(&'a Data, &'a Data)> {
+        let Data::Tuple(pair) = value else {
+            return None;
+        };
+        (pair.len() == 2).then(|| (&pair[self.scalar], &pair[1 - self.scalar]))
+    }
+
+    pub(in super::super) fn pair<T>(&self, key: T, value: T) -> [T; 2] {
+        if self.scalar == 0 {
+            [key, value]
+        } else {
+            [value, key]
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(in super::super) struct Items {
     storage: Rc<[Data]>,
     range: std::ops::Range<usize>,
     owner: Option<TreeFamily>,
+    pub(in super::super) entry: Option<Entry>,
 }
 
 impl std::ops::Deref for Items {
@@ -23,6 +50,7 @@ impl Items {
             range: 0..values.len(),
             storage: values.into(),
             owner,
+            entry: None,
         }
     }
 
@@ -45,15 +73,23 @@ impl Items {
         site: &Node,
     ) -> Check<Data> {
         let owner = match (self.owner, other.owner) {
-            (Some(a), Some(b)) if a != b => return Err(mismatch(site)),
+            (Some(a), Some(b)) if a != b || self.entry != other.entry => {
+                return Err(mismatch(site));
+            }
             (a, b) if a == b => a,
             _ => None,
         };
-        Ok(Data::List(Self::new(values, owner)))
+        let mut result = Self::new(values, owner);
+        if owner.is_some() {
+            result.entry = self.entry;
+        }
+        Ok(Data::List(result))
     }
 
     pub(in super::super) fn rebuild(&self, values: Vec<Data>) -> Self {
-        Self::new(values, self.owner)
+        let mut items = Self::new(values, self.owner);
+        items.entry = self.entry;
+        items
     }
 }
 
@@ -100,12 +136,35 @@ impl Driver<'_> {
         owner: TreeFamily,
         site: &Node,
     ) -> Check<Data> {
+        self.demand_children(arg, owner, None, site)
+    }
+
+    pub(in super::super) fn demand_children(
+        &self,
+        arg: Data,
+        owner: TreeFamily,
+        entry: Option<Entry>,
+        site: &Node,
+    ) -> Check<Data> {
         match arg {
-            Data::Packed(xs) if xs.owner == owner => return Ok(Data::Packed(xs)),
+            Data::Packed(xs) if xs.owner == owner && xs.entry == entry => {
+                return Ok(Data::Packed(xs));
+            }
             Data::List(mut xs) => {
                 let valid = match xs.owner {
-                    Some(other) => other == owner,
+                    Some(other) => other == owner && xs.entry == entry,
                     None => xs.iter().all(|v| {
+                        let v = if let Some(entry) = entry {
+                            let Some((key, child)) = entry.split(v) else {
+                                return false;
+                            };
+                            if key.clone().require(entry.base, site).is_err() {
+                                return false;
+                            }
+                            child
+                        } else {
+                            v
+                        };
                         matches!(v, Data::Never(_))
                             || match owner {
                                 TreeFamily::Enum(id) => self.all_tags(
@@ -118,14 +177,51 @@ impl Driver<'_> {
                 };
                 if valid {
                     xs.owner = Some(owner);
+                    xs.entry = entry;
                     return Ok(Data::List(xs));
                 }
             }
             Data::Sequence(i) if self.general_empty(i) => {
-                return Ok(Data::List(Items::new(Vec::new(), Some(owner))));
+                let mut xs = Items::new(Vec::new(), Some(owner));
+                xs.entry = entry;
+                return Ok(Data::List(xs));
             }
             _ => (),
         }
         Err(mismatch(site))
+    }
+
+    pub(in super::super) fn entry_type(&self, item: &Node) -> Option<(TreeFamily, Entry)> {
+        let group = one(item, K::ParenthesizedTypeGroup).ok()?;
+        let args = children(&group, [K::TypeExpression; 2]).ok()?;
+        for scalar in [0, 1] {
+            let key = ungroup_element(args[scalar].clone()).ok()?;
+            let child = ungroup_element(args[1 - scalar].clone()).ok()?;
+            if key.first_child().is_some() || child.first_child().is_some() {
+                continue;
+            }
+            let Some(base) = self
+                .types_at(&key)
+                .aliases
+                .primitive_at(&key, &identifier(&key).ok()?)
+            else {
+                continue;
+            };
+            let name = identifier(&child).ok()?;
+            let owner = if let Some(id) = self.types_at(&child).owner(&name) {
+                if self.types.layout(id).0 != 0 {
+                    continue;
+                }
+                TreeFamily::Enum(id)
+            } else {
+                let layout = self.attached.layouts.get(&name)?;
+                if !layout.recursive || layout.arity != 0 {
+                    continue;
+                }
+                TreeFamily::Struct(layout.id)
+            };
+            return Some((owner, Entry { base, scalar }));
+        }
+        None
     }
 }

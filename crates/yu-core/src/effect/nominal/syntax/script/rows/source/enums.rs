@@ -272,15 +272,32 @@ impl Source<'_, '_> {
             let item = match *ty {
                 Input(i) => items[i],
                 List(i) => self.g.list(items[i], provided),
-                Child | Children | Optional => {
+                Child | Children(_) | Optional => {
                     let child = self.g.enumeration(
                         key.owner,
                         self.d.types.enum_name(key.owner),
                         items,
                         provided,
                     );
-                    if matches!(ty, Children) {
-                        self.g.list(child, provided)
+                    if let Children(entry) = ty {
+                        let item = if let Some(entry) = entry {
+                            let key = products::leaf(
+                                self.g,
+                                Payload::Scalar(Bound::scalar(entry.base)),
+                                provided,
+                            )?;
+                            let [a, b] = entry.pair(key, child);
+                            let pair = self.g.port();
+                            self.g.product(
+                                pair,
+                                Product::from([(Field::Index(0), a), (Field::Index(1), b)]),
+                                provided,
+                            );
+                            pair
+                        } else {
+                            child
+                        };
+                        self.g.list(item, provided)
                     } else if matches!(ty, Optional) {
                         let [just, _] = self.d.lib.option_tags()?;
                         self.g.enumeration(
