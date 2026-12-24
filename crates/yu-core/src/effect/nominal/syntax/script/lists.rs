@@ -587,6 +587,16 @@ impl Driver<'_> {
         let index = self.scalar_input(key, arg).int(arg)?;
         match source {
             Data::Sequence(xs) => Ok(self.list_index(xs, index)),
+            Data::Packed(xs) => {
+                let key = self.slot(index);
+                let op = ListOp::CheckedOffset {
+                    lo: xs.lo,
+                    hi: xs.hi,
+                    key,
+                };
+                let offset = self.element(op, Expr::Literal(Value::Num(0.into())));
+                self.packed_item(&xs, offset, site)
+            }
             Data::Columns(cols) => {
                 let key = self.slot(index);
                 cols.read(self, key, false, site)

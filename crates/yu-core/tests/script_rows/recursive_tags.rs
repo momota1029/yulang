@@ -144,6 +144,30 @@ total (array [])
 }
 
 #[test]
+fn indexing_checks_the_slice_before_reading_another_recursive_child() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let src = "enum json = num int | array (list json)
+use json::*
+my read i t =
+    case t:
+        num k -> k
+        array xs ->
+            case xs:
+                [_, ..middle, _] -> read i middle[i]
+                _ -> 0
+my xs = array [num 9,num 42,num 8]
+read 0 xs";
+    assert_eq!(compile(src).run(&mut Vec::new(), 256).unwrap(), ["42"]);
+    for index in ["-1", "1", "18446744073709551617"] {
+        let invalid = src.replace("read 0 xs", &format!("read ({index}) xs"));
+        assert!(matches!(
+            compile(&invalid).run(&mut Vec::new(), 256),
+            Err(RunError::Abort(msg)) if &*msg == format!("index {index} out of bounds for length 1")
+        ));
+    }
+}
+
+#[test]
 fn recursive_column_prefix_and_loop_respect_both_slice_bounds() {
     let src = r#"enum expr = digit int | items (list expr)
 use expr::*

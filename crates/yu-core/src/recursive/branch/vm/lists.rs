@@ -10,6 +10,22 @@ use crate::{
 use num_bigint::BigInt;
 use std::{borrow::Cow, cell::OnceCell, fmt::Write, rc::Rc};
 
+// The element itself is a closure, read only after the ordinary
+// indexing rule has checked the logical slice. No index array is built.
+struct Positions(usize);
+
+impl fatal::Indexed for Positions {
+    type Item = ();
+
+    fn len(&self) -> usize {
+        self.0
+    }
+
+    fn get(&self, i: usize) -> Option<&()> {
+        (i < self.0).then_some(&())
+    }
+}
+
 mod column;
 mod dense;
 pub(crate) use dense::{Dense, Linear, Operand};
@@ -244,6 +260,13 @@ pub(crate) enum Op {
         lo: usize,
         hi: usize,
     },
+    // Convert a user index within a slice to an absolute position
+    // before reading a stored non-scalar element.
+    CheckedOffset {
+        lo: usize,
+        hi: usize,
+        key: usize,
+    },
     Range(usize, usize),
     Append(usize, usize),
     Concat(Vec<usize>),
@@ -342,6 +365,11 @@ impl Instruction {
             Op::Length(xs) => !list(self.to) && sequence(*xs) && int.subset(out),
             Op::Midpoint { lo, hi } => {
                 !list(self.to) && input(*lo, int) && input(*hi, int) && int.subset(out)
+            }
+            Op::CheckedOffset { lo, hi, key } => {
+                !list(self.to)
+                    && int.subset(out)
+                    && [*lo, *hi, *key].into_iter().all(|i| input(i, int))
             }
             Op::ShowRows(columns, shape, _) => {
                 !list(self.to)
@@ -502,6 +530,15 @@ impl Instruction {
             Op::Midpoint { lo, hi } => {
                 // BigInt addition is exact. An arithmetic shift rounds down.
                 Slot::scalar(Value::Num((number(*lo)? + number(*hi)?) >> 1usize))
+            }
+            Op::CheckedOffset { lo, hi, key } => {
+                let lo = number(*lo)?;
+                let len = usize::try_from(number(*hi)? - lo).ok()?;
+                let key = number(*key)?;
+                return Some(
+                    fatal::checked_index(&Positions(len), key)
+                        .map(|_| Slot::scalar(Value::Num(lo + key))),
+                );
             }
             Op::Texts(xs) => Slot::List(List::leaf(xs.iter().cloned().map(Value::Text).collect())),
             Op::Pack(xs) if xs.len() == 1 => {
