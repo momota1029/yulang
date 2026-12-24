@@ -94,10 +94,11 @@ def separate_files(cli, root, with_gzip):
     # Different line wraps and record sizes on each side. The first R2
     # header crosses a chunk inside a UTF-8 character. Its final record has
     # two physical lines that cannot fit in a single read.
-    left, right = root / "left reads.fq", root / "right reads.fastq"
+    left, right = root / "左 reads.fq", root / "右 reads.fastq"
     first, second, expected = [], [], []
+    names = ["r0", "星雲", "e\u0301", "雪❄", "🙂ir"]
     for i in range(1031):
-        name = f"r{i}".encode()
+        name = (names[i] if i < len(names) else f"r{i}").encode()
         for side, destination in ((1, first), (2, second)):
             suffix = f"/{side}" if i % 2 == 0 else f" {side}:N:0:0"
             title = b"@" + name + suffix.encode()
@@ -139,6 +140,8 @@ def separate_files(cli, root, with_gzip):
         (PAIR1 + PAIR3, PAIR2, "missing second FASTQ mate at pair 2"),
         (PAIR1, PAIR2 + PAIR4, "missing first FASTQ mate at pair 2"),
         (PAIR1 + PAIR3, PAIR2 + PAIR2, "different FASTQ pair IDs"),
+        # Titles are verbatim. Never pair distinct identifiers by normalizing their spelling.
+        ("@e\u0301/1\nN\n+\n!".encode(), "@é/2\nN\n+\n!".encode(), "different FASTQ pair IDs"),
         (PAIR1 + PAIR3, PAIR2 + PAIR4[:-3], "incomplete second FASTQ record 2"),
         (PAIR1, PAIR2 + b"\n", "expected FASTQ @ at record 2"),
         (PAIR1, PAIR1, "expected FASTQ mate 2"),

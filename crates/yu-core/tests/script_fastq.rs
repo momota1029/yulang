@@ -33,7 +33,7 @@ std::io::console::print rows[1].format_fastq
 input.print_fastq"#;
     let text = "@a/1 雪\nAC\n+a/1\n@+\n@b\t2\nN\n+b\t2\n~\n";
     assert_eq!(
-        preview(&lib, source, None),
+        preview(lib, source, None),
         format!("(a/1, b, [31, 10], [62])\n{text}{text}")
     );
 }
@@ -49,7 +49,7 @@ say: builtin::length: parse_fastq ""
 say: empty.fold_fastq 7: \n i r -> n+1
 say: empty.fold_fastq_blocks 1 9: \n i rs -> n+1"#;
     assert_eq!(
-        preview(&lib, source, None),
+        preview(lib, source, None),
         "just \"a\"\n[(0, 2, a), (2, 1, c)]\n0\n7\n9\n"
     );
 }
@@ -61,7 +61,7 @@ fn interleaved_pairs_need_consistent_labels_order_and_complete_pairs() {
 my step a i (p:fastq_pair) = a+[(i,p.id,p.first.sequence,p.second.quality)]
 say: (fastq_text txt).fold_fastq_pairs [] step"#;
     assert_eq!(
-        preview(&lib, source, None),
+        preview(lib, source, None),
         "[(0, r, AC, +#), (1, item, A, +)]\n"
     );
     for (names, message) in [
@@ -77,7 +77,7 @@ say: (fastq_text txt).fold_fastq_pairs [] step"#;
             .map(|name| format!("@{name}\nA\n+\nI\n"))
             .collect();
         let src = format!("say: (fastq_text {input:?}).fold_fastq_pairs 0: \\a i pair -> a+1");
-        assert_eq!(preview(&lib, &src, Some(message)), "");
+        assert_eq!(preview(lib, &src, Some(message)), "");
     }
 }
 
@@ -94,7 +94,7 @@ say: e.fold_fastq_mates e 42: \state i p -> state+1
 say: e.fold_fastq_mates e []: \state i p -> state+[p.id]
 e.print_fastq_mates e"#;
     assert_eq!(
-        preview(&lib, source, None),
+        preview(lib, source, None),
         concat!(
             "[(0, a, AC, I), (1, b, N, +@)]\n",
             "@a/1 hello\nAC\n+a/1\n@+\n@a/2\nN\n+\nI\n",
@@ -104,7 +104,7 @@ e.print_fastq_mates e"#;
     );
     assert_eq!(
         preview(
-            &lib,
+            lib,
             r#"my e = fastq_text ""
 my a = fastq_text "@a/1\nN\n+\n!"
 my b = fastq_text "@a/2\nT\n+\n+"
@@ -135,7 +135,7 @@ my mock i j (x:[read_stream] _) = catch x:
 my add state i (p:fastq_pair) = state+[(i,p.id,p.first.sequence,p.second.quality)]
 say: mock 0 0: (gzip_fastq path).fold_fastq_mates (sra_file path) [] add"#;
     assert_eq!(
-        preview(&lib, source, None),
+        preview(lib, source, None),
         "(1, 3, 5)\n(2, 3, 5)\n[(0, a, AC, I), (1, b, N, +@)]\n"
     );
 }
@@ -170,7 +170,7 @@ fn separate_files_reject_mismatches_and_an_unconsumed_suffix() {
         let src = format!(
             "my a = fastq_text {left:?}\nmy b = fastq_text {right:?}\nsay: a.fold_fastq_mates b 0: \\n i pair -> n+1"
         );
-        assert_eq!(preview(&lib, &src, Some(message)), "");
+        assert_eq!(preview(lib, &src, Some(message)), "");
     }
 }
 
@@ -189,7 +189,7 @@ my data = mock 0: input.read_fastq
 say: (data[0].header,data[0].quality,data[1].sequence,data[1].quality)"#;
     for constructor in ["gzip_fastq", "sra_file"] {
         assert_eq!(
-            preview(&lib, &mock.replace("gzip_fastq", constructor), None),
+            preview(lib, &mock.replace("gzip_fastq", constructor), None),
             "(alpha, @+, N, ~)\n"
         );
     }
@@ -212,7 +212,7 @@ fn reject_malformed_records_without_trimming_or_skipping_them() {
         ("@a\nA\n+\n!\n\n", "expected FASTQ @ at record 2"),
     ] {
         let src = format!("say: builtin::length: parse_fastq {input:?}");
-        assert_eq!(preview(&lib, &src, Some(message)), "");
+        assert_eq!(preview(lib, &src, Some(message)), "");
     }
 }
 
@@ -224,7 +224,7 @@ my line = "@name\n"+"N".repeat(94)+"\n+\n"+text
 my r = (parse_fastq line)[0]
 my q = r.fastq_phred33
 say: (r.quality == text,q[0],q[93],r.format_fastq == line+"\n")"#;
-    assert_eq!(preview(&lib, source, None), "(true, 0, 93, true)\n");
+    assert_eq!(preview(lib, source, None), "(true, 0, 93, true)\n");
     let bad = "use std::bioc::fastq::*\nsay: builtin::str_graphic_width \"X\"";
     assert!(lib.compile_script(bad.into()).is_err());
 }
@@ -253,6 +253,6 @@ say: (sra_file path).fold_fastq_blocks 0 0: \a i b -> a+1"#,
             "nonpositive FASTQ block size",
         ),
     ] {
-        assert_eq!(preview(&lib, src, Some(message)), "");
+        assert_eq!(preview(lib, src, Some(message)), "");
     }
 }

@@ -41,11 +41,11 @@ src.print_pairs"#;
     ] {
         let text = table.trim_end_matches('\n').replace('\n', "\r\n");
         assert_eq!(
-            run(&lib, &text, inspect, None),
+            run(lib, &text, inspect, None),
             format!("([ax, bx], [12, 18], [a b], false)\n(2, [(0, 1, 18), (1, 0, 4)])\n{table}")
         );
     }
-    assert_eq!(run(&lib, HEADER, "src.print_pairs", None), HEADER);
+    assert_eq!(run(lib, HEADER, "src.print_pairs", None), HEADER);
 }
 
 #[test]
@@ -55,11 +55,11 @@ fn accept_pairtools_optional_chromosome_sizes_without_inventing_bounds() {
         "## pairs format v1.0.0\n#columns: read_id chrom1 pos1 chrom2 pos2 strand1 strand2 tag\n";
     let text = format!("{head}{ROWS}");
     assert_eq!(
-        run(&lib, &text, "say: src.read_pairs.records[0].pos2", None),
+        run(lib, &text, "say: src.read_pairs.records[0].pos2", None),
         "18\n"
     );
     run(
-        &lib,
+        lib,
         &text.replace("bx\t18", "bx\t0"),
         "src.print_pairs",
         Some("out of bounds"),
@@ -94,7 +94,7 @@ fn validate_layout_width_and_each_endpoint_even_when_only_counting_rows() {
         (format!("{text}#metadata\n"), "late pairs header"),
     ] {
         run(
-            &lib,
+            lib,
             &input,
             "say: (src.fold_pairs 0 (\\a i r -> a+1)).state",
             Some(message),
@@ -113,5 +113,5 @@ my mock i (x:[read_stream] _) = catch x:
     read_stream::close id, k -> k ()
 my data = mock 0: (gzip_pairs path).read_pairs
 say: (data.records[0].pos1,data.records[0].pos2)"###;
-    assert_eq!(run(&lib, "", src, None), "(45, 1)\n");
+    assert_eq!(run(lib, "", src, None), "(45, 1)\n");
 }
