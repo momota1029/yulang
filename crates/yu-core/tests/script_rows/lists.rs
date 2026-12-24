@@ -567,3 +567,38 @@ first xs ys";
         }
     }
 }
+
+#[test]
+fn a_tuple_in_an_input_list_keeps_its_ports_across_wrapper_functions() {
+    let src = r#"our rev (items:list (_,_)) = items.fold []: \s (k,v) -> s + [(v,k)]
+our via xs = rev xs
+our select (xs:list (_,_)) = xs[0]
+our caller xs = select xs
+say: via [((1,2),"a"), ((0,0),"no")]
+say: via []
+say: caller [(7, "ok")]"#;
+    check(
+        src,
+        &[
+            ("rev", "list ('a, 'b) -> list ('b, 'a)"),
+            ("via", "list ('a, 'b) -> list ('b, 'a)"),
+            ("select", "list ('a, 'b) -> ('a, 'b)"),
+            ("caller", "list ('a, 'b) -> ('a, 'b)"),
+        ],
+    );
+    let mut output = Vec::new();
+    compile(src).run(&mut output, 128).unwrap();
+    assert_eq!(output, b"[(a, (1, 2)), (no, (0, 0))]\n[]\n(7, ok)\n");
+    for bad in [
+        "our gather (xs:list (_,_)) = xs\nsay: gather [(1,2,3)]",
+        "our gather (xs:list (int,_)) = xs\nsay: gather [(\"a\",2)]",
+    ] {
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(bad.into())
+                .is_err(),
+            "{bad}"
+        );
+    }
+}

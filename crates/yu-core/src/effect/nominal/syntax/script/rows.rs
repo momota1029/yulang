@@ -1021,7 +1021,11 @@ impl Instance<'_> {
                 let center = if let Some(&id) = self.lists.get(i) {
                     id
                 } else {
-                    let id = self.open(g, item, true);
+                    // Preserve the negative view of each tuple component
+                    // through further generalizations of this reader.
+                    let tuple_input =
+                        !pos && matches!(&**item, Ty::Product(fields, _) if product::tuple(fields));
+                    let id = self.open(g, item, !tuple_input);
                     // A projected list can expose its own invariant center
                     // again (e.g. list a -> opt a). Reconnect that variable
                     // in both directions, without reversing lower bounds

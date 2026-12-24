@@ -1138,7 +1138,16 @@ impl Boundary {
                 && g.variants
                     .get(&center)
                     .is_some_and(|(head, _)| g.option_head(head));
-            let mut item = self.read(g, center, !input_option);
+            // Each component of an input tuple is also an independent
+            // argument. Export its input identity, so that reopening
+            // list (a, b) -> t a b keeps both links to the result.
+            let input_tuple = !pos
+                && g.required.contains_key(&center)
+                && !g.provided.contains(&center)
+                && g.products
+                    .get(&center)
+                    .is_some_and(|fields| product::tuple(fields));
+            let mut item = self.read(g, center, !(input_option || input_tuple));
             if let Ty::Output(vars, lower) = &mut item {
                 if upper == Some(*lower) {
                     vars.clear();

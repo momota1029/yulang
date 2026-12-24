@@ -401,7 +401,17 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let mut fields = Vec::new();
-        let shape = annotation(self, item, &mut Leaves::Typed(&mut fields), &mut Vec::new())?;
+        let given = match &value {
+            Data::Columns(cols) => Some(&cols.shape),
+            _ => None,
+        };
+        let shape = annotation(
+            self,
+            item,
+            &mut Leaves::Typed(&mut fields),
+            &mut Vec::new(),
+            given,
+        )?;
         self.checked_columns(value, shape, fields, site)
     }
 
@@ -495,7 +505,17 @@ fn annotation(
     ty: &Node,
     fields: &mut Leaves<'_>,
     seen: &mut Vec<String>,
+    given: Option<&RowShape>,
 ) -> Check<RowShape> {
+    // A hole fixes neither the type nor the physical width of its
+    // component. Retain any actual product, including all nested columns.
+    if ty.first_child().is_none() && identifier(ty).as_deref() == Ok("_") {
+        let shape = given.cloned().unwrap_or(RowShape::Leaf);
+        for _ in 0..shape.width() {
+            fields.push(None);
+        }
+        return Ok(shape);
+    }
     if let Leaves::Inferred(budget) = fields {
         **budget = budget.checked_sub(1).ok_or_else(|| unsupported(ty))?;
         if seen.len() > 128 {
@@ -508,11 +528,23 @@ fn annotation(
             return Ok(RowShape::Unit);
         }
         if !product::comma(&group) {
-            return annotation(d, &single(&group)?, fields, seen);
+            return annotation(d, &single(&group)?, fields, seen, given);
         }
         let items = group
             .children()
-            .map(|child| annotation(d, &child, fields, seen))
+            .enumerate()
+            .map(|(i, child)| {
+                annotation(
+                    d,
+                    &child,
+                    fields,
+                    seen,
+                    match given {
+                        Some(RowShape::Tuple(xs)) => xs.get(i),
+                        _ => None,
+                    },
+                )
+            })
             .collect::<Check<_>>()?;
         return Ok(RowShape::Tuple(items));
     }
@@ -534,13 +566,31 @@ fn annotation(
         && let Some(arg) = d.option_column_argument(ty)
     {
         fields.push(None);
-        let child = annotation(d, &arg, fields, seen)?;
+        let child = annotation(
+            d,
+            &arg,
+            fields,
+            seen,
+            match given {
+                Some(RowShape::Opt(x)) => Some(x),
+                _ => None,
+            },
+        )?;
         return Ok(RowShape::Opt(Rc::new(child)));
     }
     if label == "list" || label == "array" {
         fields.push(None);
         let arg = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)?;
-        let child = annotation(d, &arg, fields, seen)?;
+        let child = annotation(
+            d,
+            &arg,
+            fields,
+            seen,
+            match given {
+                Some(RowShape::List(x)) => Some(x),
+                _ => None,
+            },
+        )?;
         return Ok(RowShape::List(Rc::new(child)));
     }
     let mut parts = ty.children();
@@ -600,7 +650,7 @@ fn anonymous_shape(
     }
     let items = by_name
         .into_iter()
-        .map(|(key, ty)| Ok((key, annotation(d, &ty, fields, seen)?)))
+        .map(|(key, ty)| Ok((key, annotation(d, &ty, fields, seen, None)?)))
         .collect::<Check<_>>()?;
     Ok(RowShape::Record(None, items))
 }
@@ -622,7 +672,7 @@ fn record_shape(
         .iter()
         .map(|(key, field)| {
             let ty = field.as_ref().ok_or_else(|| unsupported(ty))?;
-            Ok((key.clone(), annotation(d, ty, fields, seen)?))
+            Ok((key.clone(), annotation(d, ty, fields, seen, None)?))
         })
         .collect::<Check<_>>()?;
     seen.pop();
