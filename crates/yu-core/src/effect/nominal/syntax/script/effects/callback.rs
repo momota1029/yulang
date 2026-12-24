@@ -1057,6 +1057,70 @@ enum Endpoint {
     Enum(usize),
 }
 
+// The parser stores the arrow on its input type node, and a result row
+// on the output node. Peel only transparent groups in these endpoints;
+// the row still belongs to the original arrow, not an inner group.
+struct StoredArrowParts {
+    input: Node,
+    output: Node,
+    result: Node,
+}
+
+impl StoredArrowParts {
+    fn endpoint(node: &Node, tail: K) -> Option<Node> {
+        let mut parts = node.children().filter(|n| n.kind() != tail);
+        let Some(group) = parts.next() else {
+            return Some(node.clone());
+        };
+        if parts.next().is_some()
+            || group.kind() != K::ParenthesizedTypeGroup
+            || product::comma(&group)
+            || tokens(node).next().is_some()
+        {
+            return None;
+        }
+        if group.first_child().is_none() {
+            return Some(node.clone());
+        }
+        let written = one(&group, K::TypeExpression).ok()?;
+        let leaf = product::transparent_type_group(&written, false).unwrap_or(written);
+        // No nested row, nested arrow or composite endpoint belongs to
+        // this single-stage scalar arrow ascription.
+        if let Some(child) = leaf.first_child() {
+            if child.kind() != K::ParenthesizedTypeGroup
+                || child.first_child().is_some()
+                || product::comma(&child)
+                || leaf.children().count() != 1
+                || tokens(&leaf).next().is_some()
+            {
+                return None;
+            }
+        }
+        Some(leaf)
+    }
+
+    fn read(ty: &Node) -> Option<Self> {
+        let core = product::transparent_type_group(ty, false).unwrap_or_else(|| ty.clone());
+        let arrow = core.last_child().filter(|n| n.kind() == K::TypeArrowTail)?;
+        let result = one(&arrow, K::TypeExpression).ok()?;
+        if rows::annotation(&core).is_some()
+            || rows::annotation(&result)
+                .as_ref()
+                .is_some_and(Catalog::row_parameter)
+            || !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow])
+        {
+            return None;
+        }
+        let input = Self::endpoint(&core, K::TypeArrowTail)?;
+        let output = Self::endpoint(&result, K::BracketRow)?;
+        Some(Self {
+            input,
+            output,
+            result,
+        })
+    }
+}
+
 // Only declaration facts belong here. Handlers, crossed boundaries and
 // argument checks are installed separately at every invocation.
 #[derive(Clone)]
@@ -1293,24 +1357,8 @@ impl Driver<'_> {
     // An ordinary stored arrow is an ascription of the value, not a
     // function-parameter or data-field visibility boundary.
     fn stored_arrow_signature(&self, ty: &Node) -> Option<Check<Signature>> {
-        let arrow = ty.last_child().filter(|n| n.kind() == K::TypeArrowTail)?;
-        let result = one(&arrow, K::TypeExpression).ok()?;
-        let row = rows::annotation(&result);
-        let simple = |node: &Node, tail: K| {
-            node.children().all(|n| {
-                n.kind() == tail
-                    || n.kind() == K::BracketRow
-                    || (n.kind() == K::ParenthesizedTypeGroup && n.first_child().is_none())
-            })
-        };
-        if rows::annotation(ty).is_some()
-            || row.as_ref().is_some_and(Catalog::row_parameter)
-            || !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow])
-            || !simple(ty, K::TypeArrowTail)
-            || !simple(&result, K::BracketRow)
-        {
-            return None;
-        }
+        let parts = StoredArrowParts::read(ty)?;
+        let row = rows::annotation(&parts.result);
         let endpoint = |node: &Node| -> Option<Check<Endpoint>> {
             if node
                 .children()
@@ -1358,7 +1406,7 @@ impl Driver<'_> {
             };
             Some(Ok(Endpoint::Port(port)))
         };
-        let (input, output) = match (endpoint(ty), endpoint(&result)) {
+        let (input, output) = match (endpoint(&parts.input), endpoint(&parts.output)) {
             (Some(Err(e)), _) | (_, Some(Err(e))) => return Some(Err(e)),
             (Some(Ok(input)), Some(Ok(output))) => (input, output),
             _ => return None,
@@ -1373,6 +1421,13 @@ impl Driver<'_> {
             permission,
             row,
         }))
+    }
+
+    // Use the same original leaf sites as the endpoint resolver. The
+    // source checker keeps the complete annotation as its decision key.
+    pub(in super::super) fn stored_arrow_sites(&self, ty: &Node) -> Option<(Node, Node, Node)> {
+        let parts = StoredArrowParts::read(ty)?;
+        Some((parts.input, parts.output, parts.result))
     }
 
     pub(in super::super) fn stored_arrow(&self, ty: &Node) -> Option<Check<rows::Callback>> {

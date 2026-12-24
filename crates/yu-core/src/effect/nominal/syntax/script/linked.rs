@@ -174,15 +174,14 @@ impl Driver<'_> {
     // Walk the same applications as element inference, retaining the
     // written node (and its lexical scope) even through parentheses.
     pub(super) fn check_ordinary_signature_name(&self, ty: &Node) -> Check<()> {
-        let mut item = ty.clone();
+        let mut item = product::transparent_type_group(ty, false).unwrap_or_else(|| ty.clone());
         while self.is_list_annotation(&item)
             && let Ok(argument) = self.annotation_list_argument(&item)
         {
-            let Ok(element) = one(&argument, K::TypeExpression).and_then(lists::ungroup_element)
-            else {
+            let Ok(element) = one(&argument, K::TypeExpression) else {
                 return Ok(());
             };
-            item = element;
+            item = product::transparent_type_group(&element, false).unwrap_or(element);
         }
         self.check_bare_signature_name(&item)
     }

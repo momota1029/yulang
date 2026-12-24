@@ -66,6 +66,22 @@ fn tagged_scalar_annotations_preserve_the_payload_view_on_both_machines() {
 }
 
 #[test]
+fn grouped_stored_arrows_use_the_same_value_views_and_effect_order() {
+    check(
+        include_str!("fixtures/grouped-stored-arrow.yu"),
+        "6\n41.0\n3\n42\n7\n8\n18\n9\n19\n11\n42\n9\n",
+    );
+    let bad = r"our p()={my f:((int)->(int))=\x->true;1}
+say 3";
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_cps_program_at(bad.into(), None)
+            .is_err()
+    );
+}
+
+#[test]
 fn stored_arrows_use_the_same_value_views_and_effect_order() {
     check(
         include_str!("fixtures/stored-arrow.yu"),

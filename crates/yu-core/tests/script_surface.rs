@@ -201,6 +201,101 @@ fn directly_tagged_scalar_annotations_check_dormant_arms() {
 }
 
 #[test]
+fn grouped_stored_arrows_preserve_the_declared_view_and_rows() {
+    let source = include_str!("fixtures/grouped-stored-arrow.yu");
+    let ordinary = include_str!("fixtures/stored-arrow.yu");
+    let prelude = Prelude::standard().unwrap();
+    let (script, types) = prelude.inspect_script(source.into()).unwrap();
+    let (oracle, expected) = prelude.inspect_script(ordinary.into()).unwrap();
+    assert_eq!(types, expected);
+    let mut out = Vec::new();
+    let mut reference = Vec::new();
+    assert_eq!(
+        script.run(&mut out, 100).unwrap(),
+        oracle.run(&mut reference, 100).unwrap()
+    );
+    assert_eq!(out, reference);
+    assert_eq!(out, b"6\n41.0\n3\n42\n7\n8\n18\n9\n19\n11\n42\n9\n");
+
+    let shadow = "type scalar=int\nmod m:\n    type scalar=bool\n    pub p()={my f:((scalar)->(scalar))=\\x->x;f true}\nsay: m::p()";
+    assert_eq!(run(shadow).1, "true\n");
+    let stored = r"act ask:
+    our get: () -> int
+our run(n:int,f)=catch f():
+    ask::get(),k -> n
+our g()=ask::get()
+my h:((())->(int))=g
+say: catch run(7,h):
+    ask::get(),k -> 9";
+    assert_eq!(run(stored).1, "9\n");
+}
+
+#[test]
+fn grouped_stored_arrows_check_unused_values_and_concrete_rows() {
+    let p = Prelude::standard().unwrap();
+    for ty in [
+        "(int)->int",
+        "int->(int)",
+        "((int))->((int))",
+        "((int)->(int))",
+    ] {
+        for tail in ["say 3", "p()"] {
+            let source = format!("our p()={{my f:{ty}=\\x->true;1}}\n{tail}");
+            let issue = p
+                .compile_script(source.clone().into())
+                .err()
+                .expect(&source);
+            assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}: {issue:?}");
+        }
+    }
+    for source in [
+        r"our p()={my f:(float)->(int)=\(x:int)->x;1}
+say 3",
+        r"our p()={my f:((int)->[](int))=\x->{say x;x};1}
+say 3",
+    ] {
+        let issue = p.compile_script(source.into()).err().expect(source);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}: {issue:?}");
+    }
+    for (ty, site) in [
+        ("(missing_type)->int", "missing_type"),
+        ("((int)->(missing_type))", "missing_type"),
+    ] {
+        let source = format!("our p()={{my f:{ty}=\\x->1;1}}\nsay 3");
+        let issue = p
+            .compile_script(source.clone().into())
+            .err()
+            .expect(&source);
+        assert_eq!(
+            issue.cause,
+            Cause::Unknown(site.into()),
+            "{source}: {issue:?}"
+        );
+        assert_eq!(source[issue.range].trim(), site);
+    }
+}
+
+#[test]
+fn grouped_signature_names_resolve_the_written_leaf() {
+    let p = Prelude::standard().unwrap();
+    for source in [
+        "our p(n:(missing_type))=1\nsay 3",
+        "our p():(missing_type)=1\nsay 3",
+        "our p(n:((list (missing_type))))=1\nsay 3",
+    ] {
+        let issue = p.compile_script(source.into()).err().expect(source);
+        assert_eq!(
+            issue.cause,
+            Cause::Unknown("missing_type".into()),
+            "{source}: {issue:?}"
+        );
+        assert_eq!(source[issue.range].trim(), "missing_type");
+    }
+    assert_eq!(run("our f(n:((int))):((float))=n\nf 41").0, ["41.0"]);
+    assert_eq!(run("our f(xs:(list (int)))=xs[0]\nf [41,42]").0, ["41"]);
+}
+
+#[test]
 fn stored_arrows_publish_the_written_values_and_preserve_latent_effects() {
     let source = include_str!("fixtures/stored-arrow.yu");
     assert_eq!(

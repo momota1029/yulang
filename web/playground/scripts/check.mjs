@@ -2772,6 +2772,21 @@ for (const source of [
     assert.equal(invalid.error.message, "InconsistentTypes", source);
     assert.equal(invalid.stdout, "", source);
 }
+const groupedStoredArrows = run(read("../../../crates/yu-core/tests/fixtures/grouped-stored-arrow.yu").toString("utf8"));
+assert.equal(groupedStoredArrows.error, null);
+assert.equal(groupedStoredArrows.stdout, storedArrows.stdout);
+assert.deepEqual(groupedStoredArrows.types, storedArrows.types);
+for (const source of [
+    "our p()={my f:((int)->(int))=\\x->true;1}\nsay 3",
+    "our p()={my f:((int)->[](int))=\\x->{say x;x};1}\nsay 3",
+]) {
+    const bad = run(source);
+    assert.equal(bad.error.message, "InconsistentTypes", source);
+    assert.equal(bad.stdout, "", source);
+}
+const groupedMissingSignature = run("our p(n:(missing_type))=1\nsay 3");
+assert.notEqual(groupedMissingSignature.error, null);
+assert.equal(groupedMissingSignature.stdout, "");
 
 const scopedStoredArrow = run("type scalar=int\nmod m:\n    type scalar=float\n    pub p()={my f:scalar->scalar=\\x->{say x;x};f 41}\nsay: m::p()");
 assert.equal(scopedStoredArrow.error, null);

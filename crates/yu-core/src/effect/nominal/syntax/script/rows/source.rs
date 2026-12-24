@@ -2164,9 +2164,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
         let result = self.g.port();
         self.g.annotate(arg, input);
         self.g.annotate(result, output);
+        let (input_site, output_site, result_site) = self.d.stored_arrow_sites(ty)?;
         self.g
-            .demand_site(self.d, arg, input, ty, OriginKind::TypeAnnotation);
-        let output_site = ty.last_child().and_then(|a| a.first_child())?;
+            .demand_site(self.d, arg, input, &input_site, OriginKind::TypeAnnotation);
         self.g.demand_site(
             self.d,
             result,
@@ -2182,7 +2182,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         self.g.flow(value, declared);
         self.g.binding_arrows.push(ty.clone());
         if !matches!(cb.grant.permission, Permission::Hidden | Permission::Glob) {
-            let site = annotation(&output_site)?;
+            let site = annotation(&result_site)?;
             self.g
                 .binding_arrow_rows
                 .push((row, site, cb.grant.permission));
