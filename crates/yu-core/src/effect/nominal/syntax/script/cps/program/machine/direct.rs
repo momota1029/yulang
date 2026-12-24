@@ -55,6 +55,12 @@ impl Word {
             }
             return None;
         };
+        Self::whole(x, op, y)
+    }
+
+    #[inline(always)]
+    fn whole(x: i64, op: Arithmetic, y: i64) -> Option<Self> {
+        use Arithmetic::*;
         Some(match op {
             Add => Self::Int(x.checked_add(y)?),
             Sub => Self::Int(x.checked_sub(y)?),
@@ -64,6 +70,31 @@ impl Word {
             Eq => Self::Bit(x == y),
             Div => return None,
         })
+    }
+
+    // Direct windows can hold integer and boolean arithmetic operands.
+    // Read just the payload needed by the operation. In particular an
+    // immediate never has to be materialized in a temporary Word.
+    #[inline(always)]
+    fn direct_binary(regs: &[Self], base: usize, x: Src, op: Arithmetic, y: Src) -> Option<Self> {
+        let int = |src| match src {
+            Src::Small(i) => Some(i64::from(i)),
+            Src::Local(i) | Src::Take(i) => match regs[base + i as usize] {
+                Self::Int(n) => Some(n),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(x) = int(x) {
+            return Self::whole(x, op, int(y)?);
+        }
+        if matches!(op, Arithmetic::Eq)
+            && let Self::Bit(a) = Self::get(regs, base, x)?
+            && let Self::Bit(b) = Self::get(regs, base, y)?
+        {
+            return Some(Self::Bit(a == b));
+        }
+        None
     }
 
     pub(super) fn number(v: &V) -> Option<Self> {
@@ -127,7 +158,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
             let (dst, value) = match code[pc] {
                 Instr::Binary(dst, op, x, y) => {
-                    let Some(v) = read!(x).binary(op, read!(y)) else {
+                    let Some(v) = Word::direct_binary(regs, base, x, op, y) else {
                         break;
                     };
                     (dst, v)
@@ -223,15 +254,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     continue;
                 }
                 Instr::Return(x) => {
-                    let v = read!(x);
                     if base == 0 {
+                        let v = read!(x);
                         return self.returned(v.expand());
+                    }
+                    // A return from a local register is one copy. Keep a
+                    // failed read at this PC with the whole frame intact.
+                    match x {
+                        Src::Local(i) | Src::Take(i) => regs[base] = regs[base + i as usize],
+                        _ => regs[base] = read!(x),
                     }
                     let frame = self.calls.pop().ok_or(Invalid)?;
                     self.used -= frame.cost;
                     // The function occupies the return destination.
                     // It is still live, even for a nullary function.
-                    regs[base] = v;
                     regs.truncate(base + 1);
                     pc = frame.pc;
                     base -= frame.width as usize;
