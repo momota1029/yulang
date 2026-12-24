@@ -3228,6 +3228,7 @@ run_cmd do
 #print axioms Yulang.CollectionEquality.optional_iff
 #print axioms Yulang.CollectionEquality.list_iff
 #print axioms Yulang.CollectionEquality.packed_iff
+#print axioms Yulang.CollectionEquality.ragged_iff
 #print axioms Yulang.FoldColumns.pack_nil
 #print axioms Yulang.FoldColumns.pack_append
 #print axioms Yulang.FoldColumns.pack_fold
