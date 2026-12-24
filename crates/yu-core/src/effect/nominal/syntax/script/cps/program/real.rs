@@ -44,6 +44,15 @@ pub(super) enum IntegerDivision {
 }
 
 impl IntegerDivision {
+    pub(super) fn primitive(op: crate::recursive::branch::primitive::Op) -> Option<Self> {
+        use crate::recursive::branch::primitive::Op;
+        match op {
+            Op::IntDiv => Some(Self::Quotient),
+            Op::IntMod => Some(Self::Remainder),
+            _ => None,
+        }
+    }
+
     pub(super) fn checked(self, x: i64, y: i64) -> Option<i64> {
         match self {
             Self::Quotient => x.checked_div(y),

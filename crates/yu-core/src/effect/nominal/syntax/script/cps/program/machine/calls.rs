@@ -4,6 +4,17 @@ use super::*;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn primitive(&self, op: Builtin, args: Args) -> Run<V> {
+        // RegisterLoops.division, miss. Preserve both operands for the
+        // original zero diagnostic or an overflowing signed quotient.
+        if let Builtin::Native(native) = op
+            && let Some(kind) = real::IntegerDivision::primitive(native)
+            && let &[x, y] = args.slice(self.p)
+            && let Some(direct::Word::Int(a)) = self.number_operand(x)
+            && let Some(direct::Word::Int(b)) = self.number_operand(y)
+            && let Some(result) = kind.checked(a, b)
+        {
+            return Ok(V::Small(result));
+        }
         self.primitive_inputs(args, |values| op.run(self.p, values))
     }
 

@@ -70,6 +70,12 @@ impl V {
     }
 
     pub(in super::super) fn checked_index(&self, value: &V) -> Run<usize> {
+        if let V::Small(pos) = *value
+            && let Ok(i) = usize::try_from(pos)
+            && i < self.len()?
+        {
+            return Ok(i);
+        }
         let pos = value.integer()?;
         let len = self.len()?;
         if let Ok(i) = usize::try_from(&pos)

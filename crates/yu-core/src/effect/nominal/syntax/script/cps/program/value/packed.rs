@@ -18,6 +18,27 @@ enum Storage {
 }
 
 impl V {
+    // Rc::make_mut detaches existing readers, including weak references
+    // used to certify an immutable column. A matrix row has its own owner
+    // and is materialized by the ordinary list update instead.
+    pub(in super::super) fn writable_words(&mut self, expected: Base) -> Option<&mut [i64]> {
+        let Self::List(skip, sequence) = self else {
+            return None;
+        };
+        if !matches!(&**sequence, Sequence::Packed(Packed { base, storage: Storage::Vector(_) }) if *base == expected)
+        {
+            return None;
+        }
+        let Sequence::Packed(Packed {
+            storage: Storage::Vector(xs),
+            ..
+        }) = Rc::make_mut(sequence)
+        else {
+            unreachable!()
+        };
+        xs.get_mut(*skip as usize..)
+    }
+
     pub(in super::super) fn packed(
         base: Base,
         words: Vec<i64>,

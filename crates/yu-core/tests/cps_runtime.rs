@@ -817,6 +817,9 @@ mod rectangular;
 #[path = "cps_runtime/bounds.rs"]
 mod bounds;
 
+#[path = "cps_runtime/local_loops.rs"]
+mod local_loops;
+
 #[path = "cps_runtime/depth.rs"]
 mod depth;
 

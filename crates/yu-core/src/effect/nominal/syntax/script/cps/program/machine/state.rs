@@ -72,9 +72,28 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         return Ok(root);
                     }
                     let idx = slot.checked_index(&p)?;
-                    let old = std::mem::replace(slot, V::Unit);
-                    let (items, kind) = old.into_flat()?;
-                    *slot = V::list(items, kind);
+                    if n + 1 == steps.len() {
+                        let word = match value {
+                            V::Small(x) => Some((Base::Int, x)),
+                            V::Bit(bit) => Some((Base::Bool, i64::from(bit))),
+                            V::Float(bits) => Some((Base::Float, bits as i64)),
+                            _ => None,
+                        };
+                        if let Some((base, bits)) = word
+                            && let Some(xs) = slot.writable_words(base)
+                        {
+                            *xs.get_mut(idx).ok_or(Invalid)? = bits;
+                            return Ok(root);
+                        }
+                    }
+                    // Keep the allocation for an already flat value. A
+                    // suffix still needs its visible origin normalized.
+                    if !matches!(slot, V::List(0, xs) if matches!(&**xs, value::Sequence::Flat(..)))
+                    {
+                        let old = std::mem::replace(slot, V::Unit);
+                        let (items, kind) = old.into_flat()?;
+                        *slot = V::list(items, kind);
+                    }
                     let V::List(_, xs) = slot else {
                         return Err(Invalid);
                     };
