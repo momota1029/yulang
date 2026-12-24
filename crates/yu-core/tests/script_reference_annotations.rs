@@ -1059,3 +1059,36 @@ go(false)"#;
     assert_eq!(&bad[origins.expected.range], "int");
     assert_eq!(&bad[origins.actual.range], "false");
 }
+
+#[test]
+fn destructured_reference_does_not_exist_after_an_escape() {
+    let lib = Prelude::standard().unwrap();
+    let source = include_str!("fixtures/reference-binding-escape.yu");
+    let script = lib.compile_script(source.into()).unwrap();
+    let mut stdout = Vec::new();
+    script.run(&mut stdout, 128).unwrap();
+    assert_eq!(stdout, b"3\n7\n13\n17\n19\n(29, 29)\n31\n47\n");
+    for (source, expected) in [
+        ("our f {x:&r} = $r\nsay 7", "{x: ref 'e 'a} -> ['e] 'a"),
+        ("our f ((&r,y)) = $r\nsay 7", "(ref 'e 'a, any) -> ['e] 'a"),
+    ] {
+        let (_, types) = lib.inspect_script(source.into()).unwrap();
+        assert_eq!(types, [("f".into(), Some(expected.into()))]);
+    }
+
+    for bad in [
+        "say: sub {my {x:&r}={x:1,}; 9}",
+        "say: sub {my (&r,y)=(1,2); 9}",
+        "say: sub {my {x:&r}=return 7; true+1}",
+        "our f()=sub {my {x:&r}=return 7; my z:int=false; z}\nsay 3",
+        "say: sub:\n    my {x:&r} = return 7\n    my t:ref _ int = &r\n    &r = false\n    9",
+        "our f() = {my $x:int=1; my {x:&r}={x:&x,}; &r=false; $x}\nsay 3",
+    ] {
+        let e = lib.compile_script(bad.into()).err().expect(bad);
+        assert_eq!(e.cause, Cause::InconsistentTypes, "{bad}");
+    }
+    assert!(
+        lib.compile_script("say: sub {my {x:&r}=return 7; $absent}".into())
+            .is_err()
+    );
+}

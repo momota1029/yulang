@@ -369,3 +369,11 @@ fn record_binding_after_an_escape_agrees_on_every_dispatch() {
         "3\n7\n13\n17\n19\n23\n29\n(31, 37)\n(31, 37)\n",
     );
 }
+
+#[test]
+fn destructured_reference_does_not_exist_after_an_escape_on_cps() {
+    check(
+        include_str!("../fixtures/reference-binding-escape.yu"),
+        "3\n7\n13\n17\n19\n(29, 29)\n31\n47\n",
+    );
+}

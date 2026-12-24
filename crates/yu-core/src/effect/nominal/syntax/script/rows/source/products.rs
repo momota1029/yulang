@@ -631,6 +631,17 @@ fn bind_head(
     let mut fields = Product::new();
     match head.kind() {
         K::IdentifierPattern if tokens(head).count() == 1 => {
+            if declaration.is_some()
+                && let Some(key) = references::key(head)
+            {
+                // Like a direct & binder, require a reference but retain
+                // the original projected port and canonical alias key.
+                let expected = g.reference_parameter();
+                g.flow(value, expected);
+                g.name_projection(value, actual);
+                names.insert(key, value);
+                return Some(());
+            }
             let name = identifier(head).ok()?;
             if matches!(name.as_str(), "true" | "false") {
                 return None;

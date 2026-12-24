@@ -964,7 +964,13 @@ impl Driver<'_> {
         match first.kind() {
             K::IdentifierPattern => {
                 if let Some(name) = references::key(&first) {
-                    if !arg.is_reference() {
+                    // A destructured non-returning value cannot produce a
+                    // reference, just as a non-returning initializer cannot.
+                    // Retain the bottom witness rather than fabricating one.
+                    if !arg.is_reference()
+                        && !(context != BindingSite::MatchProjection
+                            && matches!(arg, Data::Never(_)))
+                    {
                         return Err(mismatch(&first));
                     }
                     env.insert(name, arg);

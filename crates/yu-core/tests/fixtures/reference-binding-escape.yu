@@ -1,0 +1,20 @@
+say: sub {my {x:&r}={say 3; return 7}; say 8; $r}
+say: sub {my (&r,y)=return 13; &r}
+say: sub {my {x:&r}=return 17; 9}
+say: sub {my $c=19; my {x:&r}={x:&c,}; $r}
+say: sub {
+    my $c = 23
+    my {x:&r} = {x:&c,}
+    &r = 29
+    ($c, $r)
+}
+say: sub {
+    my (&r,y) = return 31
+    &r = {say 37; 41}
+    43
+}
+say: sub {
+    my {x:&r} = return 47
+    &r += {say 53; 59}
+    61
+}
