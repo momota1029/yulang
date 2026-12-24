@@ -6,6 +6,8 @@ use yu_core::effect::nominal::syntax::{
     script::{RunError, Script},
 };
 
+#[path = "script_nested_columns/constructors.rs"]
+mod constructors;
 #[path = "script_nested_columns/optional.rs"]
 mod optional;
 

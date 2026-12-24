@@ -13,6 +13,9 @@ mod sweep;
 // Inspect the discriminator before any constructor-specific fields.
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 enum Field {
+    Length,
+    Front(usize),
+    Back(usize),
     Index(usize),
     Name(String),
     Tag(usize),
@@ -149,6 +152,41 @@ impl Candidates {
         cover(site, &rows, &missing)?;
         Ok(required)
     }
+}
+
+// §3b.4. One matrix row per unguarded alternative. Test length
+// first. Disjoint front/back keys cannot equate two distinct items
+// at larger lengths. Rows outside a length interval never inspect
+// the elements there (ListCases.projected_coverage).
+pub(in super::super::super) fn list_complete(
+    d: &Driver<'_>,
+    site: &Node,
+    plans: &[Plan],
+    fixed: impl Iterator<Item = usize>,
+    open: Option<usize>,
+) -> bool {
+    let mut rows: Vec<_> = fixed
+        .map(|width| vec![collect::length(&mut Vec::new(), width, false)])
+        .collect();
+    if let Some(width) = open {
+        rows.push(vec![collect::length(&mut Vec::new(), width, true)]);
+    }
+    for plan in plans {
+        let mut row = Vec::new();
+        if !matches!(collect::list(d, plan, &mut Vec::new(), &mut row), Ok(true)) {
+            continue;
+        }
+        // Record presence in a list element is not inferred here.
+        // A row requiring such a check cannot certify the absent case.
+        if row.iter().any(|t| t.site.is_some()) {
+            continue;
+        }
+        row.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        if !row.windows(2).any(|w| w[0].path == w[1].path) {
+            rows.push(row);
+        }
+    }
+    cover(site, &rows, &HashMap::new()).is_ok()
 }
 
 struct Test {

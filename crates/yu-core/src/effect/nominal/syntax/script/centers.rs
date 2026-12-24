@@ -113,7 +113,9 @@ impl Driver<'_> {
             let linked = |src| todo[start..].iter().any(|&(j, _)| src == j);
             // Only the original builders need to convert elements.
             // Transfers copy the immutable chunk unchanged.
-            if let Some(lists::Writer::Build(pc)) = self.list_writer(i) {
+            if let Some(lists::Writer::Build(pc) | lists::Writer::EmptyBuild(pc)) =
+                self.list_writer(i)
+            {
                 use crate::recursive::branch::lists::Op as ListOp;
                 let Step::List(writer) = &mut self.steps[pc] else {
                     unreachable!("resolved list builder")

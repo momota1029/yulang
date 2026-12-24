@@ -15,7 +15,12 @@ pub(super) fn tests(
     {
         return tests(d, &inner, path, row, false);
     }
-    if let Some((constructor, payload)) = d.nested_constructor(pat)? {
+    if let Some(Constructor {
+        tag: constructor,
+        payload,
+        ..
+    }) = d.nested_constructor(pat)?
+    {
         let (column, tag, count) = match &constructor {
             Tag::Enum(key) => (
                 Field::Tag(key.owner),
@@ -68,6 +73,9 @@ pub(super) fn tests(
     }
     if let Ok(head) = single(pat) {
         match head.kind() {
+            K::ListPattern if lists::pattern::projected_list(pat) => {
+                return list(d, &Plan::read(pat)?, path, row);
+            }
             K::ParenthesizedPattern if head.first_child().is_none() && !product::comma(&head) => {
                 // The pattern checker requires Unit at this port
                 // (rows::source::packets); its only inhabitant needs no
@@ -124,6 +132,56 @@ pub(super) fn tests(
     };
     if !p.choices.iter().any(|a| matches!(a, Atom::Bind(_))) {
         row.push(Test::new(path, Some(p)));
+    }
+    Ok(true)
+}
+
+pub(super) fn length(path: &mut Vec<Field>, width: usize, spread: bool) -> Test {
+    // Zero represents the whole nonpositive region of the sweep.
+    let atom = Atom::Int {
+        lo: (width > 0).then(|| width.into()),
+        hi: (!spread).then(|| width.into()),
+    };
+    path.push(Field::Length);
+    let test = Test::new(
+        path,
+        Some(Pattern {
+            choices: vec![atom],
+            binders: vec![],
+        }),
+    );
+    path.pop();
+    test
+}
+
+pub(super) fn list(
+    d: &Driver<'_>,
+    plan: &Plan,
+    path: &mut Vec<Field>,
+    row: &mut Vec<Test>,
+) -> Check<bool> {
+    use lists::pattern::Projection;
+    let (width, spread) = plan.width();
+    row.push(length(path, width, spread));
+    for (part, pat) in &plan.parts {
+        let at = match part {
+            Projection::Front(i) => Field::Front(*i),
+            Projection::Back(i) => Field::Back(*i),
+            Projection::Rest | Projection::Half(_) | Projection::Whole => {
+                if !Pattern::read(d.types_at(pat), pat)
+                    .is_ok_and(|p| matches!(p.choices.as_slice(), [Atom::Bind(_)]))
+                {
+                    return Ok(false);
+                }
+                continue;
+            }
+        };
+        path.push(at);
+        let success = tests(d, pat, path, row, false)?;
+        path.pop();
+        if !success {
+            return Ok(false);
+        }
     }
     Ok(true)
 }

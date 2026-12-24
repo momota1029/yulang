@@ -101,6 +101,12 @@ pub(super) fn decode(d: &mut Driver<'_>, row: Data, site: &Node) -> Check<Data> 
         Data::Columns(cols) => cols[0],
         _ => return Err(mismatch(site)),
     };
+    // An all-missing column has no witness for the argument layout.
+    // In particular, never invent a scalar just to lower a dead arm
+    // that expects a nested list or a record.
+    if d.known_empty(first) {
+        return Ok(Data::Symbol(Tag::Enum(nil), None));
+    }
     let zero = Expr::Literal(Value::Num(0.into()));
     let present = Expr::Binary(
         Op::Greater,

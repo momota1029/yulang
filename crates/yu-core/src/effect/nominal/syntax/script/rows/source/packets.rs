@@ -2,7 +2,7 @@
 //! sees exactly those fields, in the declaration's order, even if no
 //! request reaches it. See Fresh.Effect.Packet and ScriptRows.Clauses.
 use super::super::super::super::branch::decision::pattern::{Pattern, alternatives, ungroup};
-use super::super::super::patterns::{Missing, Optional};
+use super::super::super::patterns::{Constructor, Missing, Optional};
 use super::*;
 
 type Bindings = std::collections::HashSet<String>;
@@ -157,6 +157,32 @@ impl Source<'_, '_> {
         Some(proof.check(self.d, pat).is_ok())
     }
 
+    pub(super) fn list_parts(
+        &mut self,
+        plan: &lists::pattern::Plan,
+        value: Id,
+        demand: Id,
+        item: Id,
+        frame: &mut Frame,
+    ) -> Option<bool> {
+        use lists::pattern::Projection;
+        let mut total = true;
+        for (projection, node) in &plan.parts {
+            let id = match projection {
+                Projection::Whole => value,
+                Projection::Rest | Projection::Half(_) => demand,
+                Projection::Front(_) | Projection::Back(_) => item,
+            };
+            total &= self.payload_part(node, id, frame)?;
+        }
+        // An alias of the entire value retains the original input,
+        // including any more specific array representation.
+        for (alias, site) in &plan.aliases {
+            self.bind_payload(frame, alias.clone(), value, site)?;
+        }
+        Some(total)
+    }
+
     // Only immediate value arms of an ordinary case opt in, not
     // constructor fields inside another pattern or operation packets.
     pub(super) fn case_part(&mut self, pat: &Node, id: Id, frame: &mut Frame) -> Option<bool> {
@@ -167,7 +193,7 @@ impl Source<'_, '_> {
     }
 
     // An arity error in a declared pattern is independent of the caller.
-    pub(super) fn constructor_pattern(&mut self, pat: &Node) -> Option<Option<(Tag, Vec<Node>)>> {
+    pub(super) fn constructor_pattern(&mut self, pat: &Node) -> Option<Option<Constructor>> {
         self.d
             .nested_constructor(pat)
             .map_err(|err| {
@@ -199,7 +225,26 @@ impl Source<'_, '_> {
         {
             return self.part(&inner, id, input, frame);
         }
-        if let Some((tag, payload)) = self.constructor_pattern(pat)? {
+        if lists::pattern::projected_list(pat) {
+            let plan = lists::pattern::Plan::read(pat)
+                .map_err(|err| self.schedule.invalid = Some(self.d.locate(pat, err)))
+                .ok()?;
+            let item = self.g.port();
+            let demand = self.g.list(item, false);
+            self.g.flow(id, demand);
+            return Some(
+                self.list_parts(&plan, id, demand, item, frame)? && plan.width() == (0, true),
+            );
+        }
+        if let Some(Constructor {
+            tag,
+            payload,
+            aliases,
+        }) = self.constructor_pattern(pat)?
+        {
+            for (name, site) in aliases {
+                self.bind_payload(frame, name, id, &site)?;
+            }
             if let Tag::Error(op) = tag {
                 let catalog = &self.d.effects.catalog;
                 let name = catalog.error_owner(op);

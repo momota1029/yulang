@@ -503,7 +503,7 @@ impl<'lib> Source<'_, 'lib> {
     // §3b.3. A single element center is shared by every length
     // alternative, including the rest bound to any spread.
     fn list_arms(&mut self, value: Id, block: &Node, now: Id) -> Option<(Id, Option<Key>)> {
-        use lists::pattern::{Coverage, Plan, Projection};
+        use lists::pattern::{Coverage, Plan};
         let item = self.g.port();
         let demand = self.g.list(item, false);
         self.g.flow(value, demand);
@@ -532,24 +532,9 @@ impl<'lib> Source<'_, 'lib> {
                     self.position,
                     packets::Mode::Collective,
                 );
-                let mut total = guard.is_none();
-                for (projection, node) in &plan.parts {
-                    let id = match projection {
-                        Projection::Whole => value,
-                        Projection::Rest | Projection::Half(_) => demand,
-                        Projection::Front(_) | Projection::Back(_) => item,
-                    };
-                    total &= self.payload_part(node, id, &mut frame)?;
-                }
-                // Every spelling of the whole value uses the original input
-                // port, not the list demand or any of its projections.
-                for (alias, site) in &plan.aliases {
-                    self.bind_payload(&mut frame, alias.clone(), value, site)?;
-                }
-                if total {
-                    coverage.lengths.add(&plan);
-                } else if guard.is_none() {
-                    coverage.add_bit(self.d, &plan);
+                let total = self.list_parts(&plan, value, demand, item, &mut frame)?;
+                if guard.is_none() {
+                    coverage.add(plan, total);
                 }
                 if let Some(previous) = &mut joined {
                     self.join_case_choices(previous, frame, &pat)?;
@@ -573,7 +558,7 @@ impl<'lib> Source<'_, 'lib> {
                 Some(previous) => self.g.join_values(previous, current),
             });
         }
-        if !coverage.full() {
+        if !coverage.full(self.d, block) {
             self.schedule.invalid =
                 Some(self.d.locate(block, error(block, Cause::NonExhaustiveCase)));
             return None;

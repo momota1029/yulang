@@ -129,6 +129,9 @@ pub(super) use columns::{Columns, shape as row_shape};
 pub(super) enum Writer {
     Fixed(Base),
     Build(usize),
+    // An immutable result known to have length zero. It still owns
+    // its builder and retains a single element center.
+    EmptyBuild(usize),
     // A bare [] is never pinned in place. Each constraint first
     // creates its own alias, so the original stays polymorphic.
     Empty,
@@ -278,6 +281,8 @@ impl Driver<'_> {
         };
         let writer = if matches!(&op, ListOp::Pack(v) if v.is_empty()) {
             Writer::Empty
+        } else if self.empty_result(&op) {
+            Writer::EmptyBuild(self.steps.len())
         } else {
             Writer::Build(self.steps.len())
         };
@@ -439,6 +444,35 @@ impl Driver<'_> {
         }
     }
 
+    // Compute a length fact once per writer. An Alias may also
+    // initialize an update slot (e.g. a fold seed), which can change
+    // on a later iteration. Such a slot cannot inherit this fact.
+    fn empty_result(&self, op: &ListOp) -> bool {
+        match op {
+            ListOp::Half { source: i, .. } | ListOp::Trim { source: i, .. } => self.known_empty(*i),
+            ListOp::Append(a, b) | ListOp::Select { yes: a, no: b, .. } => {
+                self.known_empty(*a) && self.known_empty(*b)
+            }
+            ListOp::Concat(ids) => ids.iter().all(|i| self.known_empty(*i)),
+            ListOp::Segment { values, window, .. }
+                if !matches!(
+                    window,
+                    crate::recursive::branch::lists::RowWindow::Replace { .. }
+                ) =>
+            {
+                self.known_empty(*values)
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn known_empty(&self, i: usize) -> bool {
+        matches!(
+            self.list_writer(i),
+            Some(Writer::Empty | Writer::EmptyBuild(_))
+        )
+    }
+
     pub(super) fn general_empty(&self, i: usize) -> bool {
         matches!(self.list_writer(i), Some(Writer::Empty))
     }
@@ -468,7 +502,7 @@ impl Driver<'_> {
         match self.list_writer(i)? {
             Writer::Empty => None,
             Writer::Fixed(base) => Some(base),
-            Writer::Build(pc) => {
+            Writer::Build(pc) | Writer::EmptyBuild(pc) => {
                 let Step::List(writer) = &self.steps[pc] else {
                     unreachable!("list writer")
                 };
@@ -490,7 +524,7 @@ impl Driver<'_> {
             i = self.emit_list(ListOp::Alias(i), Expr::Read(i + 1));
             self.list_links.push((from, i));
         }
-        let Some(Writer::Build(pc)) = self.list_writer(i) else {
+        let Some(Writer::Build(pc) | Writer::EmptyBuild(pc)) = self.list_writer(i) else {
             unreachable!("unconstrained list builder")
         };
         self.list_roots.push((i, target));

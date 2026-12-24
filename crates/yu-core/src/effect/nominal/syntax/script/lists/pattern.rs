@@ -1,5 +1,5 @@
 //! §3b.3. Read the same sequence of projections for inference and
-//! execution. Length-only coverage and checked Boolean partitions share the same widths.
+//! execution. Length and item coverage share the same widths.
 use super::super::super::branch::decision::pattern::{Atom, alternatives_with_sites, ungroup};
 use super::*;
 use crate::recursive::branch::lists::RowWindow;
@@ -38,6 +38,30 @@ pub(in super::super) fn root_list(pat: &Node) -> Option<Node> {
         }
     }
     None
+}
+
+// Only the list and constructor projections below have the enclosing
+// length/tag gate needed by a nested list. A product's own field
+// patterns still use the ordinary product checker.
+pub(in super::super) fn projected_list(pat: &Node) -> bool {
+    if !pat
+        .first_child()
+        .is_some_and(|n| n.kind() == K::ListPattern)
+    {
+        return false;
+    }
+    for node in pat.ancestors().skip(1) {
+        match node.kind() {
+            K::Pattern => (),
+            K::ParenthesizedPattern if !product::comma(&node) => (),
+            K::ListPattern
+            | K::ListPatternSpreadItem
+            | K::PatternCallTail
+            | K::PatternMlApplicationTail => return true,
+            _ => return false,
+        }
+    }
+    false
 }
 
 pub(in super::super) struct Plan {
@@ -194,17 +218,23 @@ impl Plan {
     // A list view is a delayed tag test. Keep the payload projections
     // behind the length guard, notably index 0 when the list is empty.
     pub fn view(d: &Driver<'_>, pat: &Node) -> Check<Self> {
-        let Some((tag, payload)) = d.nested_constructor(pat)? else {
+        let Some(constructor) = d.nested_constructor(pat)? else {
             return Self::read_with_aliases(pat, false);
         };
-        let Tag::Enum(key) = tag else {
+        let Tag::Enum(key) = constructor.tag else {
             return Err(mismatch(pat));
         };
         if Some(key.owner) != d.types.owner(VIEW) {
             return Err(error(pat, Cause::WrongEnum));
         }
         let mut plan = Self::view_shape(key.tag);
-        plan.parts = plan.projections().iter().copied().zip(payload).collect();
+        plan.parts = plan
+            .projections()
+            .iter()
+            .copied()
+            .zip(constructor.payload)
+            .collect();
+        plan.aliases = constructor.aliases;
         Ok(plan)
     }
 
@@ -226,28 +256,8 @@ impl Plan {
         }
     }
 
-    // One Bool test at a fixed position; all other parts must bind
-    // irrefutably. Comparing the two resolvers keeps nominal tests out.
-    fn single_bit(&self, d: &Driver<'_>) -> Option<(Projection, bool)> {
-        let mut condition = None;
-        for (position, part) in &self.parts {
-            let head = one(&ungroup(part), K::IdentifierPattern).ok()?;
-            match (
-                Atom::read(d.types_at(&head), &head).ok()?,
-                Atom::read(&d.lib.exports, &head).ok()?,
-            ) {
-                (Atom::Bind(a), Atom::Bind(b)) if a == b => (),
-                (Atom::Bit(a), Atom::Bit(b))
-                    if a == b
-                        && condition.is_none()
-                        && matches!(position, Projection::Front(_) | Projection::Back(_)) =>
-                {
-                    condition = Some((*position, a));
-                }
-                _ => return None,
-            }
-        }
-        condition
+    pub fn width(&self) -> (usize, bool) {
+        (self.front + self.back, self.spread)
     }
 
     pub fn fits(&self, len: usize) -> bool {
@@ -439,40 +449,33 @@ impl Driver<'_> {
     }
 }
 
-// Complementary tests discharge only the lengths for which both
-// polarities inspect the same position. Front and back are different
-// keys: they need not coincide across the length interval.
+// Keep the common whole-length proof cheap. Only build the joint
+// length and element matrix if unguarded binders left a gap.
 #[derive(Default)]
 pub(in super::super) struct Coverage {
     pub lengths: LengthSet,
-    bits: std::collections::HashMap<Projection, [LengthSet; 2]>,
+    partial: Vec<Plan>,
 }
 
 impl Coverage {
-    pub fn add_bit(&mut self, d: &Driver<'_>, plan: &Plan) {
-        if let Some((position, bit)) = plan.single_bit(d) {
-            self.bits.entry(position).or_default()[bit as usize].add(plan);
+    pub fn add(&mut self, plan: Plan, irrefutable_items: bool) {
+        if irrefutable_items {
+            self.lengths.add(&plan);
+        } else {
+            self.partial.push(plan);
         }
     }
 
-    pub fn full(self) -> bool {
-        let Self { mut lengths, bits } = self;
-        if lengths.full() {
-            return true;
-        }
-        for [no, yes] in bits.values() {
-            if let (Some(a), Some(b)) = (no.open, yes.open) {
-                lengths.add_width(a.max(b), true);
-            }
-            for width in no
-                .fixed()
-                .filter(|&n| yes.contains(n))
-                .chain(yes.fixed().filter(|&n| no.contains(n)))
-            {
-                lengths.add_width(width, false);
-            }
-        }
-        lengths.full()
+    pub fn full(self, d: &Driver<'_>, site: &Node) -> bool {
+        self.lengths.full()
+            || !self.partial.is_empty()
+                && patterns::list_complete(
+                    d,
+                    site,
+                    &self.partial,
+                    self.lengths.fixed(),
+                    self.lengths.open,
+                )
     }
 }
 
@@ -505,10 +508,6 @@ impl LengthSet {
 
     fn fixed(&self) -> impl Iterator<Item = usize> + '_ {
         (0..self.gap).chain(self.exact.iter().copied())
-    }
-
-    fn contains(&self, width: usize) -> bool {
-        width < self.gap || self.exact.contains(&width) || self.open.is_some_and(|a| a <= width)
     }
 
     pub fn full(&self) -> bool {

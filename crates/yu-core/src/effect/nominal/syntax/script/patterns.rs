@@ -7,8 +7,10 @@ use super::super::branch::decision::pattern::{
 };
 use lists::pattern::{Coverage, Plan};
 use std::collections::{BTreeMap, BTreeSet};
+mod constructor;
+pub(super) use constructor::Constructor;
 mod coverage;
-pub(super) use coverage::Candidates;
+pub(super) use coverage::{Candidates, list_complete};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Missing {
@@ -332,91 +334,6 @@ impl Driver<'_> {
         case_annotation(types, pat).ok().flatten()
     }
 
-    // A constructor inside a product uses the same declaration identity
-    // as a top-level nominal pattern, including imported short names.
-    pub(super) fn nested_constructor(&self, pat: &Node) -> Check<Option<(Tag, Vec<Node>)>> {
-        let mut parts = pat.children().peekable();
-        let Some(head) = parts.next_if(|n| n.kind() == K::IdentifierPattern) else {
-            return Ok(None);
-        };
-        let path = parts
-            .next_if(|n| n.kind() == K::PatternPathTail)
-            .map(|tail| {
-                linked::member(
-                    identifier(&head)?,
-                    tail,
-                    std::iter::from_fn(|| parts.next_if(|n| n.kind() == K::PatternPathTail)),
-                )
-            })
-            .transpose()?;
-        let mut payload = Vec::new();
-        if let Some(call) = parts.next_if(|p| p.kind() == K::PatternCallTail) {
-            for arg in call.children() {
-                if arg.kind() != K::Pattern {
-                    return Err(unsupported(&arg));
-                }
-                payload.push(arg);
-            }
-            if payload.is_empty() {
-                return Err(error(pat, Cause::Arity));
-            }
-        } else {
-            while let Some(arg) = parts.next_if(|p| p.kind() == K::PatternMlApplicationTail) {
-                payload.push(one(&arg, K::Pattern)?);
-            }
-        }
-        if parts.next().is_some()
-            || (payload.is_empty()
-                && path.is_none()
-                && !tokens(&head).any(|t| t.kind() == K::Identifier))
-        {
-            return Ok(None);
-        }
-        let types = self.types_at(&head);
-        let tag = if let Some((owner, leaf)) = path {
-            let variant = identifier(&leaf)?;
-            if let Some(id) = types.owner(&owner) {
-                Tag::Enum(
-                    types
-                        .constructor(id, &variant)
-                        .ok_or_else(|| error(&leaf, Cause::Unknown(variant)))?,
-                )
-            } else {
-                let catalog = &self.effects.catalog;
-                let id = catalog
-                    .operation(&owner, &variant, &head)?
-                    .filter(|&id| catalog.is_error_variant(id))
-                    .ok_or_else(|| error(&head, Cause::Unknown(owner)))?;
-                Tag::Error(id)
-            }
-        } else {
-            match types.resolve(&head, None)? {
-                Some(key) => Tag::Enum(key),
-                None if payload.is_empty() => return Ok(None),
-                None => return Err(error(&head, Cause::Unknown(identifier(&head)?))),
-            }
-        };
-        let arity = match &tag {
-            Tag::Enum(key) if types.view_branch(*key) => 2,
-            Tag::Enum(key) => self
-                .attached
-                .variants
-                .get(&tag)
-                .map(|name| &self.shapes[name])
-                .filter(|shape| shape.positional)
-                .map_or_else(
-                    || usize::from(types.unary(*key)),
-                    |shape| shape.ordered.len(),
-                ),
-            Tag::Error(id) => usize::from(!self.effects.catalog.nullary(*id)),
-            _ => unreachable!(),
-        };
-        if arity != payload.len() {
-            return Err(error(pat, Cause::Arity));
-        }
-        Ok(Some((tag, payload)))
-    }
-
     // Verify the complete matrix before specializing to the tag selected
     // by the caller. A record field or positional component may refute.
     pub(super) fn product_case(
@@ -430,8 +347,8 @@ impl Driver<'_> {
         let mut candidates = Candidates::default();
         for arm in block.children().filter(|a| a.kind() == K::CaseArm) {
             let (pat, guard, _) = control::case_arm(&arm)?;
-            if let Some((other, _)) = self.nested_constructor(&pat)? {
-                self.same_constructor(&tag, &other, &pat)?;
+            if let Some(other) = self.nested_constructor(&pat)? {
+                self.same_constructor(&tag, &other.tag, &pat)?;
             }
             candidates.add(&pat, vec![], guard.is_some());
         }
@@ -482,7 +399,12 @@ impl Driver<'_> {
                     let mut value = item;
                     let mut pattern = ungroup(&part);
                     loop {
-                        let Some((tag, nested)) = self.nested_constructor(&pattern)? else {
+                        let Some(Constructor {
+                            tag,
+                            payload: nested,
+                            ..
+                        }) = self.nested_constructor(&pattern)?
+                        else {
                             break;
                         };
                         match value {
@@ -589,21 +511,9 @@ impl Driver<'_> {
                 if whole_list {
                     self.match_pattern(env, &subject, &pat)?
                 } else {
-                    if view.is_none() && guard.is_none() {
-                        for plan in &plans {
-                            coverage.add_bit(self, plan);
-                        }
-                    }
                     let (mut found, _) = self.first_choice(&pat, plans, |d, plan, _| {
-                        d.list_choice(
-                            env,
-                            &subject,
-                            &plan,
-                            &pat,
-                            guard.is_none(),
-                            &mut coverage.lengths,
-                        )
-                        .map(|m| (m, pat.clone()))
+                        d.list_choice(env, &subject, plan, &pat, guard.is_none(), &mut coverage)
+                            .map(|m| (m, pat.clone()))
                     })?;
                     found.total = coverage.lengths.full();
                     covered |= found.total && guard.is_none();
@@ -677,7 +587,7 @@ impl Driver<'_> {
             rows.push((branch, skip, value));
         }
         if !covered && is_list && view.is_none() {
-            covered = coverage.full();
+            covered = coverage.full(self, block);
         }
         if !covered {
             if !matches!(subject, Data::Record(..) | Data::Tuple(_)) {
@@ -697,44 +607,31 @@ impl Driver<'_> {
     // tests. Only the chosen path can supply the values read by the guard.
     pub(super) fn match_pattern(&mut self, env: &Env, subject: &Data, pat: &Node) -> Check<Match> {
         let pat = &ungroup(pat);
+        if lists::pattern::projected_list(pat) {
+            let plan = Plan::read(pat)?;
+            let mut found = self.match_list(env, subject, &plan, pat)?;
+            // A nested list must cover every possible length. An outer
+            // list choice accounts for its own length separately.
+            found.total &= plan.width() == (0, true);
+            return Ok(found);
+        }
         if let Data::Range(r) = subject
             && self.nested_constructor(pat)?.is_some()
         {
             return self.match_pattern(env, &self.range_value(r, pat)?, pat);
         }
-        if let Data::Symbol(actual, value) = subject
-            && !matches!(actual, Tag::Symbol(_))
-            && let Some((tag, pattern)) = self.nested_constructor(pat)?
+        if matches!(subject, Data::Symbol(..) | Data::Variant(..))
+            && !matches!(subject, Data::Symbol(Tag::Symbol(_), _))
+            && let Some(constructor) = self.nested_constructor(pat)?
         {
-            let matched = self.same_constructor(&tag, actual, pat)?;
-            if matched && let Some(payload) = value {
-                let [arg] = pattern.as_slice() else {
-                    let Data::Tuple(items) = payload.as_ref() else {
-                        return Err(mismatch(pat));
-                    };
-                    if items.len() != pattern.len() {
-                        return Err(error(pat, Cause::Arity));
-                    }
-                    return self.match_product(env, payload, Some(items), pattern.into_iter());
-                };
-                if let Some(name) = self.payload_binder(arg) {
-                    return Ok(Match {
-                        test: bit(true),
-                        bindings: BTreeMap::from([(name, payload.as_ref().clone())]),
-                        total: true,
-                        optional: vec![],
-                        missing: false,
-                    });
+            let mut found =
+                self.match_constructor(env, subject, pat, &constructor.tag, &constructor.payload)?;
+            if !found.impossible() {
+                for (name, site) in constructor.aliases {
+                    found.bind(name, subject.clone(), &site)?;
                 }
-                return self.match_pattern(env, payload, arg);
             }
-            return Ok(Match {
-                test: bit(matched),
-                bindings: BTreeMap::new(),
-                total: matched,
-                optional: vec![],
-                missing: !matched,
-            });
+            return Ok(found);
         }
         let (mut result, disjunction) =
             self.first_choice(pat, alternatives(pat)?, |d, (head, aliases), more| {
@@ -851,42 +748,24 @@ impl Driver<'_> {
         &mut self,
         env: &Env,
         subject: &Data,
-        plan: &Plan,
+        plan: Plan,
         site: &Node,
         unguarded: bool,
-        lengths: &mut lists::pattern::LengthSet,
+        coverage: &mut Coverage,
     ) -> Check<Match> {
-        let inspected = if let Data::ListView(xs) = subject {
-            xs.as_ref()
-        } else {
-            subject
-        };
-        if let Data::List(xs) = inspected
-            && !plan.fits(xs.len())
-        {
-            // A concrete failure must not emit payload reads. An
-            // unguarded irrefutable choice still covers its own length.
-            if unguarded
-                && plan.parts.iter().all(|(_, item)| {
-                    one(item, K::IdentifierPattern).is_ok_and(|head| {
-                        identifier(&head).is_ok_and(|s| !matches!(s.as_str(), "true" | "false"))
-                            && matches!(self.nested_constructor(item), Ok(None))
-                    })
-                })
-            {
-                lengths.add(plan);
-            }
-            return Ok(Match {
-                test: bit(false),
-                bindings: BTreeMap::new(),
-                total: false,
-                optional: Vec::new(),
-                missing: true,
-            });
-        }
-        let found = self.match_list(env, subject, plan, site)?;
-        if found.total && unguarded {
-            lengths.add(plan);
+        let found = self.match_list(env, subject, &plan, site)?;
+        if unguarded {
+            // A known length mismatch has no projections. Plain
+            // binders still cover their own widths (also for views).
+            let total = found.total
+                || found.impossible()
+                    && plan.parts.iter().all(|(_, item)| {
+                        one(item, K::IdentifierPattern).is_ok_and(|head| {
+                            identifier(&head).is_ok_and(|s| !matches!(s.as_str(), "true" | "false"))
+                                && matches!(self.nested_constructor(item), Ok(None))
+                        })
+                    });
+            coverage.add(plan, total);
         }
         Ok(found)
     }
@@ -1018,6 +897,20 @@ impl Driver<'_> {
             Data::ListView(xs) => xs.as_ref(),
             _ => subject,
         };
+        // A known width can refute an arm without even constructing
+        // the projections. A polymorphic [] has no payload layout.
+        let known = match subject {
+            Data::List(xs) => Some(xs.len()),
+            Data::Sequence(i) if self.known_empty(*i) => Some(0),
+            Data::Columns(xs) if self.known_empty(xs[0]) => Some(0),
+            _ => None,
+        };
+        if known.is_some_and(|n| !plan.fits(n)) {
+            result.test = bit(false);
+            result.missing = true;
+            result.total = false;
+            return Ok(result);
+        }
         let size = plan.length(self, subject, pat)?;
         if !matches!(subject, Data::List(_)) {
             gates.push(self.unless(plan.test(size.clone()), pat)?);
