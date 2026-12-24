@@ -1,0 +1,11 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+mod values;
+use values::*
+
+article(size=12, manuscript::get())
+
+...
+
+\embed mod results

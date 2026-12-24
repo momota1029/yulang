@@ -1,0 +1,22 @@
+@media screen {
+    [data-choices]:not([hidden]) {
+        display: flex; justify-content: center; flex-wrap: wrap; gap: .45em; margin-block: 1em;
+    }
+    [data-choices] button {
+        border: 1px solid #a9c2c4; border-radius: .35em; background: #fff; color: #174455;
+        font: 1em/1.55 serif; font-variant-numeric: tabular-nums; padding: .4em .85em; cursor: pointer;
+    }
+    [data-choices] button[aria-pressed=true] { border-color: #006663; background: #006663; color: white }
+    [data-choices] button:hover { border-color: #006663 }
+    [data-choices] button:focus-visible { outline: 2px solid #006663; outline-offset: 3px }
+    [data-choices]:not([hidden]):has(input) { align-items: center; flex-wrap: nowrap }
+    [data-choices] input { min-width: 0; width: 16em; accent-color: #006663 }
+    [data-choices] output { min-width: 4em; text-align: center; font-variant-numeric: tabular-nums }
+    [data-choices] :is(button, output) { overflow-wrap: anywhere }
+}
+@media screen and (max-width: 23rem) {
+    [data-choices]:not([hidden]):has(>button:nth-child(4):last-child) {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 7em));
+    }
+}
+@media print { [data-choices] { display:none } }

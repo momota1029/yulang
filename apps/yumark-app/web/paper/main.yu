@@ -1,0 +1,28 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::jlreq::*
+mod values;
+use values::*
+
+write_japanese(em=12, leading=21, chars=36, lines=31, manuscript::get())
+
+...
+
+\title: 球面の次元と座標の分散
+
+単位球面$S^n$から一様に点$X$を選ぶ。次元$n$を大きくすると、第$1$座標$X_1$の散らばりはどう変わるだろうか。
+
+#:unit 座標の二乗和から分散を求める
+対称性から各座標の平均は$0$で、分散はどの座標でも等しい。一方、座標の二乗和は常に$1$になる。
+
+$$sum_(i=1)^(n+1) X_i^2 = 1$$
+
+両辺の平均を取ると、各座標の分散は$u_n = 1/(n+1)$とわかる。
+
+#:scale 半径を変える
+球面を$sqrt(n)$倍すると、分散は$n$倍になる。分散を表す記号を$V$、拡大後の分散を$v_n$とし、次元を変えて二つの値を比べよう。
+
+\embed mod results
+
+拡大前の分散$u_n$は$0$に近づき、拡大後の分散$v_n$は$1$に近づく。しかも、$v_n$と$1$との差はちょうど$u_n$に等しい。

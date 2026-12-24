@@ -1,0 +1,10 @@
+emit manuscript::get()
+
+...
+
+$$
+n &= \dimension; \
+u_n &= V(X_1) = 1/\denominator; \
+v_n &= V(sqrt(n) X_1) = \dimension;/\denominator; \
+1 - v_n &= 1/\denominator;
+$$

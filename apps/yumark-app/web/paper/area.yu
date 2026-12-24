@@ -1,0 +1,52 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::jlreq::{*, figure}
+mod values;
+use values::*
+
+my steps = n.show
+my lower = numeral:n-1
+my upper = numeral:n+1
+my total = numeral:2*n
+
+my stairs(count: int) =
+    if count > 64: builtin::abort "the drawing supports up to 64 steps"
+    my navy = ink 24 54 76
+    my unit = 11800/count
+    my at i j = pt(1350+i*unit, 12300-j*unit)
+    drawing 14500 13800:
+        for i in 0..<count:
+            if i > 0:
+                paint pen(width=32, fill=just:ink 195 231 222, ink 34 109 105):
+                    rect(at i 0, at (i+1) i)
+            paint pen(width=46, fill=just:ink 255 224 179, ink 181 94 24):
+                rect(at i i, at (i+1) (i+1))
+        paint pen(width=60, navy):polyline [at 0 count, at 0 0, at count 0]
+        paint pen(width=90, navy):line(at 0 0, at count count)
+        text_at(ink=navy, size=860, pt(660,500), "1")
+        text_at(ink=navy, size=860, pt(13150,13050), "1")
+        text_at(ink=navy, size=860, pt(750,13050), "0")
+
+write_japanese(em=12, leading=21, chars=36, lines=31, manuscript::get())
+
+...
+
+\title: 階段と三角形の面積
+
+一辺が$1$の正方形を対角線で切る。下側の三角形の面積を長方形の和で求めよう。底辺の分割数$n$を増やすと、どのくらい正確になるだろうか。
+
+底辺を\steps;等分した。緑の階段は三角形に収まり、対角線が通る橙色の正方形をすべて足すと三角形を覆う。
+
+\figure:bounds[対角線が通る正方形は\steps;個]{\stairs(n)}
+
+緑の面積を$L_n$、橙色も含めた面積を$U_n$とする。幅はどれも$1/n$で、緑の長方形の高さは$0$から$(n-1)/n$まで$1/n$ずつ増える。
+
+$$
+L_n &= (n-1)/(2n) = \lower;/\total; \
+U_n &= (n+1)/(2n) = \upper;/\total; \
+U_n - L_n &= 1/n = 1/\dimension;
+$$
+
+橙色の面積は分割数を倍にするたびに半分になる。二つの階段の面積は上下から$1/2$に近づく。

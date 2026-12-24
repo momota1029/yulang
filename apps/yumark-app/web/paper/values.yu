@@ -1,0 +1,14 @@
+// The publisher runs the unmodified manuscript in an isolated directory.
+// An ordinary --html or --flow invocation shows the first case.
+
+my path = std::text::path::of_bytes:std::text::str::to_bytes "yumark-choice.txt"
+my choice = if std::io::file::is_file path: std::io::file::read_text path else: "n = 2"
+pub n = case choice:
+    ~"n = :digits" -> case digits.to_int:
+        just value if value > 0 -> value
+        _ -> builtin::abort "expected a positive integer"
+    _ -> builtin::abort "expected n = ..."
+
+pub numeral(x: int) = math {mathml:"<mn>%{x}</mn>",}
+pub dimension = numeral n
+pub denominator = numeral:n+1
