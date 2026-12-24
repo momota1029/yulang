@@ -7,6 +7,7 @@ fn output(src: &str) -> String {
     compile(src).run(&mut bytes, 512).unwrap();
     String::from_utf8(bytes).unwrap()
 }
+
 fn rejected(src: &str) -> Cause {
     Prelude::standard()
         .unwrap()
@@ -16,18 +17,27 @@ fn rejected(src: &str) -> Cause {
         .cause
 }
 
-#[test]
-fn zero_make_and_companion_imports() {
-    let zero = r#"role Zero 'a:
+// The same companion has two possible result types. Only the use differs.
+fn with_zeros(body: &str) -> String {
+    format!(
+        r#"role Zero 'a:
     our zero: () -> 'a
 impl Zero int:
     our zero () = 0
 impl Zero str:
     our zero () = "s"
-my n:int = Zero::zero ()
+{body}"#
+    )
+}
+
+#[test]
+fn zero_make_and_companion_imports() {
+    let zero = &with_zeros(
+        r#"my n:int = Zero::zero ()
 my s:str = Zero::zero ()
 say n
-say s"#;
+say s"#,
+    );
     assert_eq!(output(zero), "0\ns\n");
     let simple = r#"role Make 'a:
     our make: int -> 'a
@@ -153,18 +163,14 @@ say xs"#,
 
 #[test]
 fn calls_share_evidence_only_within_their_own_closure() {
-    let wrapped = r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-my supply () = Zero::zero ()
+    let wrapped = &with_zeros(
+        r#"my supply () = Zero::zero ()
 my get () = supply ()
 my n:int = get ()
 my s:str = get ()
 say n
-say s"#;
+say s"#,
+    );
     assert_eq!(output(wrapped), "0\ns\n");
     assert_eq!(
         output(
@@ -275,14 +281,10 @@ impl Make int:
     our make x = x + 1
 my n:int = 3.make
 say n"#,
-        r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-my n = Zero::zero ()
+        &with_zeros(
+            r#"my n = Zero::zero ()
 say 3"#,
+        ),
     ] {
         rejected(src);
     }
@@ -291,62 +293,38 @@ say 3"#,
 #[test]
 fn typed_uses_choose_weak_results_once_and_polymorphic_members_independently() {
     assert_eq!(
-        output(
-            r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-my x = Zero::zero ()
+        output(&with_zeros(
+            r#"my x = Zero::zero ()
 my y = x
 my z:str = y
 say z"#
-        ),
+        )),
         "s\n"
     );
-    rejected(
-        r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-my x = Zero::zero ()
+    rejected(&with_zeros(
+        r#"my x = Zero::zero ()
 my y:int = x
 my z:str = x
 say z"#,
-    );
+    ));
     assert_eq!(
-        output(
-            r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-my f = Zero::zero
+        output(&with_zeros(
+            r#"my f = Zero::zero
 my i:int=f ()
 my s:str=f ()
 say i
 say s"#
-        ),
+        )),
         "0\ns\n"
     );
     assert_eq!(
-        output(
-            r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-my get () = Zero::zero ()
+        output(&with_zeros(
+            r#"my get () = Zero::zero ()
 my pair () = (get (),get ())
 my (n,s):(int,str) = pair ()
 say n
 say s"#
-        ),
+        )),
         "0\ns\n"
     );
     assert_eq!(
@@ -375,13 +353,7 @@ say xs"#,
 #[test]
 fn unresolved_result_is_a_visible_constraint() {
     check(
-        r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-pub f () = Zero::zero ()"#,
+        &with_zeros(r#"pub f () = Zero::zero ()"#),
         &[("f", "() -> 'a where 'a: Zero")],
     );
 }
@@ -471,20 +443,14 @@ say n"#
 #[test]
 fn aliases_companion_modules_callbacks_and_mixed_signatures() {
     assert_eq!(
-        output(
-            r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-my f () = Zero::zero ()
+        output(&with_zeros(
+            r#"my f () = Zero::zero ()
 my g = f
 my y:int = g ()
 my x:str = g ()
 say y
 say x"#
-        ),
+        )),
         "0\ns\n"
     );
     assert_eq!(
@@ -555,18 +521,12 @@ say n"#
         "[2, 3, 4]\n"
     );
     assert_eq!(
-        output(
-            r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-my v = Zero::zero ()
+        output(&with_zeros(
+            r#"my v = Zero::zero ()
 my f () = v
 my y:int = f ()
 say y"#
-        ),
+        )),
         "0\n"
     );
     assert_eq!(
@@ -588,61 +548,37 @@ say: catch work ():
 #[test]
 fn lexical_functions_keep_only_their_own_selected_paths() {
     assert_eq!(
-        output(
-            r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-my top () =
+        output(&with_zeros(
+            r#"my top () =
     my inside ():int = Zero::zero ()
     inside ()
 say: top ()"#
-        ),
+        )),
         "0\n"
     );
     assert_eq!(
-        output(
-            r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-my top () =
+        output(&with_zeros(
+            r#"my top () =
     my inside () = Zero::zero ()
     my x:int = inside ()
     x
 say: top ()"#
-        ),
+        )),
         "0\n"
     );
     assert_eq!(
-        output(
-            r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-my top () =
+        output(&with_zeros(
+            r#"my top () =
     my inside () = Zero::zero ()
     inside ()
 my n:int = top ()
 say n"#
-        ),
+        )),
         "0\n"
     );
     assert_eq!(
-        output(
-            r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-my top x =
+        output(&with_zeros(
+            r#"my top x =
     my f = Zero::zero
     my a:int = f ()
     my b:str = f ()
@@ -650,22 +586,16 @@ my top x =
 my (m,n)=top 1
 say m
 say n"#
-        ),
+        )),
         "0\ns\n"
     );
     assert_eq!(
-        output(
-            r#"role Zero 'a:
-    our zero: () -> 'a
-impl Zero int:
-    our zero () = 0
-impl Zero str:
-    our zero () = "s"
-my mk () = Zero::zero ()
+        output(&with_zeros(
+            r#"my mk () = Zero::zero ()
 my vals = [mk (),mk ()]
 my x:list int = vals
 say x"#
-        ),
+        )),
         "[0, 0]\n"
     );
 }
