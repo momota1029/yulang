@@ -2,6 +2,8 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [ホスト要求と外部状態の境界](2026-12-24-native-requests.md) — Draft。ネイティブ版の操作、TCP の再開、応答枠の寿命と核の範囲。
+
 - [エディタでのライブラリの再検査と CLI との共有条件](2026-12-22-library-checkpoints.md) — Draft。宣言環境の照合と、保存済みの入力を LS と CLI で共有する条件。
 - [ライブラリを含む全宣言の型推論費用](2026-12-22-inference-cost.md) — Draft。初期化と型の発行を保ったまま再検査を減らす条件。
 

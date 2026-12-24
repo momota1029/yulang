@@ -2602,6 +2602,12 @@ run_cmd do
 #print axioms Yulang.OrderedTree.reverse_only_after_false
 #print axioms Yulang.OrderedTree.equal_replaces_both
 #print axioms Yulang.OrderedTree.rebuild
+#print axioms Yulang.NativeRequests.handled
+#print axioms Yulang.NativeRequests.denied
+#print axioms Yulang.NativeRequests.one_suffix
+#print axioms Yulang.NativeRequests.fresh
+#print axioms Yulang.NativeRequests.once
+#print axioms Yulang.NativeRequests.other_slot
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.restore
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.reinstalled
 #print axioms Yulang.UnifiedInference.QualifiedExecution.DeclaredFields.typed

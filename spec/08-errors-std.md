@@ -203,6 +203,23 @@ NCBI の `fasterq-dump` に渡して FASTQ として読む。通常の FASTQ は
 元の値を引き続き使える。比較が外部に出した効果の扱いは [§5](05-effects.md) に従う。
 `for`、`map`、`each` については [§3c.1](03c-control.md) の `Fold` の走査順に従う。
 
+### `std::io::net` のローカル TCP　〔確定、実験機能、2026-12-24〕
+
+通常のネイティブ実行では [`net::listen`](../lib/std/io/net.yu) が
+`127.0.0.1` で待ち受ける。ポートに 0 を指定でき、`listener.port` は
+実際に割り当てられたポート番号を返す。`listener.accept()` は一度制御を移し、
+相手が送信を終えた接続ごとに同じ継続を再開する。受け取った全バイトが
+`request.payload` である。応答はその接続にバイト列を書き出して閉じる。
+同じ応答枠を再度使うと `server::respond` は `result::err net_err::closed` を返す。
+
+利用者のハンドラは [§5](05-effects.md) に従い、実行環境より先に操作を捕捉できる。
+モックの二つの入力は従来通りで、プレビュー、未対応ホスト、モックでは実通信をしない。
+自然終了、タイムアウト、過負荷時の制御はこの実験の範囲外である。
+
+出典は 2026-12-24 のユーザー決定（Y2 のローカル実験の復活、接続単位の再開）、
+固定版 Y2 `docs/language/server-resource-contract.md` の Request / Response Policy と
+Native Socket Startup Slice。[実行境界と核の範囲](../notes/design/2026-12-24-native-requests.md)を参照。
+
 ## 確認してほしい点
 
 なし（K1・K2 は反映済み）。

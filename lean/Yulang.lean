@@ -359,6 +359,7 @@ import Yulang.StoredLists
 import Yulang.RecursiveTags
 import Yulang.RecursiveProducts
 import Yulang.OrderedTree
+import Yulang.NativeRequests
 import Yulang.ListView
 import Yulang.ArmState
 import Yulang.DeclaredFields

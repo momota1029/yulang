@@ -1,0 +1,53 @@
+import Std
+
+/-! §5 and §8.5. Host state is outside the captured suffix. The
+interpreter receives an operation only after lexical dispatch. -/
+namespace Yulang.NativeRequests
+
+variable {A S R : Type}
+
+def dispatch (caught : Option A) (native : Bool) (run : S → A × S) (s : S) :
+    Option A × S :=
+  match caught with
+  | some a => (some a, s)
+  | none => if native then let p := run s; (some p.1, p.2) else (none, s)
+
+theorem handled (a : A) (native : Bool) (run : S → A × S) (s : S) :
+    dispatch (some a) native run s = (some a, s) := rfl
+
+theorem denied (run : S → A × S) (s : S) :
+    dispatch none false run s = (none, s) := rfl
+
+/-- Finite prefix of a multi-shot accept, given completed requests. -/
+def resume (k : A → R) (events : List A) : List R := events.map k
+
+theorem one_suffix (k : A → R) (before after : List A) (a : A) :
+    resume k (before ++ a :: after) = resume k before ++ k a :: resume k after := by
+  simp [resume]
+
+structure Slots where
+  next : Nat
+  live : Nat → Bool
+
+def reserve (s : Slots) : Slots :=
+  ⟨s.next + 1, fun i => if i = s.next then true else s.live i⟩
+
+def spend (s : Slots) (slot : Nat) : Bool × Slots :=
+  (s.live slot, ⟨s.next, fun i => if i = slot then false else s.live i⟩)
+
+theorem fresh (s : Slots) (bound : ∀ i, s.next ≤ i → s.live i = false) :
+    s.live s.next = false ∧ (reserve s).live s.next = true ∧
+    (∀ i, (reserve s).next ≤ i → (reserve s).live i = false) := by
+  refine ⟨bound _ (Nat.le_refl _), by simp [reserve], ?_⟩
+  intro i h
+  change s.next + 1 ≤ i at h
+  simp [reserve, show i ≠ s.next by omega, bound i (by omega)]
+
+theorem once (s : Slots) (i : Nat) : (spend (spend s i).2 i).1 = false := by
+  simp [spend]
+
+theorem other_slot (s : Slots) (i j : Nat) (ne : j ≠ i) :
+    (spend (spend s i).2 j).1 = (spend s j).1 := by
+  simp [spend, ne]
+
+end Yulang.NativeRequests
