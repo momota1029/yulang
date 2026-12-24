@@ -229,6 +229,28 @@ fn closed_host_interfaces_do_not_reuse_a_different_layout_prefix() {
 }
 
 #[test]
+fn cached_line_readers_capture_the_path_in_the_current_image() {
+    let lib = Prelude::load_standard().unwrap();
+    for name in ["/one", "/two"] {
+        let src = format!(
+            r#"my p = std::text::path::of_bytes (std::text::str::to_bytes {name:?})
+my supply (x: [_] _) = catch x:
+    std::io::file::file::read_chunk (path,start,size), k ->
+        if start == 0: supply: k (result::ok (path.show,4))
+        else: supply: k (result::ok ("",start))
+    v -> v
+supply: std::io::file::fold_lines p [] (\xs line -> xs + [line])"#
+        );
+        let program = lib.compile_script(src.into()).unwrap();
+        assert!(lib.schemes().file.0.get().is_some());
+        assert_eq!(
+            program.run(&mut Vec::new(), 100).unwrap(),
+            [format!("[{name:?}]")]
+        );
+    }
+}
+
+#[test]
 fn cached_library_cells_use_the_current_file_and_config_trees() {
     let lib = Prelude::load_standard().unwrap();
     // Populate the prelude via the public inspection path. Inspect the
