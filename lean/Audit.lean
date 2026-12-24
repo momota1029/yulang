@@ -1,6 +1,7 @@
 import Yulang.Manuscript
 import Yulang.ManuscriptBindings
 import Yulang.ManuscriptDispatch
+import Yulang.ScreenPublication
 import Fresh.Rule
 import Yulang.SublistEnumeration
 import Yulang.FiniteRankBehavior
@@ -13548,6 +13549,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Manuscript.Bindings.compound_demand
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Manuscript.Bindings.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Manuscript.Dispatch.sound
+#print axioms Yulang.ScreenPublication.replay
 #print axioms Yulang.DirectDictionary.exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.closed
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.uniform

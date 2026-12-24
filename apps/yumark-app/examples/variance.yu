@@ -1,0 +1,47 @@
+// On the unit n-sphere the first coordinate has variance 1/(n+1).
+// Rescaling the sphere by √n multiplies this variance by n.
+struct dimension derives mcp::Input:
+    n: int
+
+act sphere:
+    our set: int -> ()
+
+my scale(input: dimension) =
+    if input.n < 1: builtin::abort "n > 0"
+    else: sphere::set input.n
+
+my tools() = mcp::tool "scale" scale
+
+my select(request: [_] _, n: int) = catch request:
+    sphere::set next, k -> select k() next
+    _ -> n
+
+my previous = case mcp::state():
+    [value] -> mcp::integer value
+    _ -> 2
+my n = select tools() previous
+my unit = "n = %{n}　Var(X₁) = 1/%{n+1}"
+my scaled = "Var(√n X₁) = %{n}/%{n+1}"
+my gap = "1 − Var(√n X₁) = 1/%{n+1}"
+
+show_app [n.show]: \f -> f.render manuscript::get()
+
+...
+
+\column("variance"){
+\row("dimensions"){
+\button("n2", "scale", dimension {n:2,})[n = 2]
+
+\button("n10", "scale", dimension {n:10,})[n = 10]
+
+\button("n100", "scale", dimension {n:100,})[n = 100]
+
+\button("n1000", "scale", dimension {n:1000,})[n = 1000]
+}
+
+\editor("unit", unit)
+
+\editor("scaled", scaled)
+
+\editor("gap", gap)
+}

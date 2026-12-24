@@ -1,0 +1,66 @@
+-- API のログを入れ替える。
+struct log_text derives mcp::Input:
+    text: str
+
+-- 集計に含める最小応答時間をミリ秒で指定する。
+struct minimum derives mcp::Input:
+    text: str
+
+act filter_log:
+    our replace: str -> ()
+    our limit: int -> ()
+
+my load(input: log_text) = filter_log::replace input.text
+my threshold(input: minimum) = case input.text.to_int:
+    just ms if not (ms < 0) -> filter_log::limit ms
+    _ -> builtin::abort "下限には 0 以上の整数を入力してください。"
+
+my tools() =
+    mcp::tool "load" load
+    mcp::tool "threshold" threshold
+
+my apply_filter(request: [_] _, text: str, ms: int) = catch request:
+    filter_log::replace next, k -> apply_filter k() next ms
+    filter_log::limit next, k -> apply_filter k() text next
+    _ -> {text:text, ms:ms}
+
+my example = "GET /api/users took 41 ms\nPOST /api/users took 18 ms\nGET /api/orders took 72 ms\nGET /api/health took 7 ms"
+my previous = case mcp::state():
+    [log, limit] -> {text:log, ms:mcp::integer limit}
+    _ -> {text:example, ms:30}
+my model = apply_filter tools() previous.text previous.ms
+
+my count (matched, slow, total) (line: str) = case line:
+    ~"GET /api/:resource took :duration ms{ending = ..}"
+        if ending == "\n" or ending == "\r\n" or ending == "" ->
+        case duration.to_int:
+            just n if not (n < model.ms) -> (matched + 1, slow + 1, total + n)
+            just _ -> (matched + 1, slow, total)
+            nil -> (matched, slow, total)
+    _ -> (matched, slow, total)
+
+my report (matched, slow, total) = "%{matched} 件中 %{slow} 件\n合計 %{total} ms"
+my result = report:model.text.lines.fold (0, 0, 0) count
+my state = [model.text, model.ms.show]
+show_app state: \f -> f.render manuscript::get()
+
+...
+
+\workspace{
+# API アクセスログ
+\editor("log", model.text, "load")
+
+\row("actions"){
+\button("clear", "load", log_text {text:"",})[消去]
+
+\button("example", "load", log_text {text:example,})[例を読み込む]
+}
+}
+
+\inbox("summary")[GET の集計]{
+# 応答時間の下限（ms）
+\editor("minimum", model.ms.show, "threshold")
+
+# 下限以上のリクエスト
+\editor("result", result)
+}

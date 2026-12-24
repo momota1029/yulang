@@ -5,8 +5,10 @@ mod derive;
 pub mod desk;
 mod input;
 pub mod mcp;
+mod precompute;
 pub mod screen;
 mod service;
+pub use precompute::Page;
 pub use service::FileApp;
 
 use declaration::Declaration;
@@ -35,6 +37,7 @@ struct Program {
     script: Script,
     tools: Vec<Declaration>,
 }
+#[derive(PartialEq, Eq)]
 struct Frame {
     state: Vec<String>,
     screen: Vec<Node>,
@@ -63,6 +66,12 @@ impl App {
             frame,
             revision: 1,
         })
+    }
+
+    /// A published app keeps its checked script and never reloads source.
+    #[cfg(target_arch = "wasm32")]
+    pub fn discard_syntax_cache(&mut self) {
+        self.compiler = Incremental::default();
     }
 
     pub fn revision(&self) -> u64 {

@@ -18,7 +18,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
-    let usage = "usage: yumark-app desk | desk-v3 | serve FILE | show FILE | click FILE BUTTON...";
+    let usage = "usage: yumark-app desk | desk-v3 | serve FILE | show FILE | precompute FILE | click FILE BUTTON...";
     let mut args = env::args_os().skip(1);
     let command = args.next().ok_or(usage)?;
     if command == "desk" || command == "desk-v3" {
@@ -42,6 +42,10 @@ fn run() -> Result<(), String> {
         Some("show") if args.len() == 0 => {
             println!("{}", app.snapshot());
             Ok(())
+        }
+        Some("precompute") if args.len() == 0 => {
+            let pages = app.app.precompute()?;
+            serde_json::to_writer(io::stdout().lock(), &pages).map_err(|e| e.to_string())
         }
         Some("click") if args.len() > 0 => {
             for id in args {

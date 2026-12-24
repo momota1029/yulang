@@ -342,6 +342,7 @@ target/debug/yulang run examples/config-file-text/file_edit.yu
   `--` の後にファイルを複数並べると、ファイルごとに集計する。
   末尾は LF、CRLF、改行なしを認め、最大値が同じなら先に出た名前を残す。
   見本では `requests=3 total=120ms peak=72ms /api/orders` になる。
+  [画面で下限を変える例](../apps/yumark-app/examples/latency.yu)もある。
 - [ファイル編集](config-file-text/file_edit.yu)は実行のたびに
   `examples/config-file-text/todo.txt.tmp` を上書きする。
   元の `todo.txt` をコピーし、各行の最初の `todo:` を `done:` に置き換える。
