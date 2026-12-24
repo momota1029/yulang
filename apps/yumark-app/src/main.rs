@@ -1,6 +1,9 @@
 use std::{env, io, process::ExitCode};
 use yumark_app::{FileApp, desk, mcp};
 
+#[cfg(not(target_arch = "wasm32"))]
+mod publish;
+
 fn main() -> ExitCode {
     match std::thread::Builder::new()
         .stack_size(32 << 20)
@@ -18,9 +21,13 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
-    let usage = "usage: yumark-app desk | desk-v3 | serve FILE | show FILE | precompute FILE | click FILE BUTTON...";
+    let usage = "usage: yumark-app desk | desk-v3 | serve FILE | show FILE | precompute FILE | click FILE BUTTON... | paper ... | web ...";
     let mut args = env::args_os().skip(1);
     let command = args.next().ok_or(usage)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if command == "paper" || command == "web" {
+        return publish::run(command == "paper", args).map_err(|e| format!("{e:#}"));
+    }
     if command == "desk" || command == "desk-v3" {
         if args.len() != 0 {
             return Err(usage.to_owned());

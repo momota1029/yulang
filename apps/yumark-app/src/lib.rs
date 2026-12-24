@@ -80,6 +80,22 @@ impl App {
     pub fn screen(&self) -> &[Node] {
         &self.frame.screen
     }
+
+    /// The same initial frame is encoded by the native publisher and by
+    /// Wizer. Stable field order permits a byte-for-byte build-time check.
+    pub fn screen_json(&self) -> Result<String, String> {
+        #[derive(serde::Serialize)]
+        struct Initial<'a> {
+            revision: u64,
+            screen: &'a [Node],
+        }
+        serde_json::to_string(&Initial {
+            revision: self.revision(),
+            screen: self.screen(),
+        })
+        .map_err(|e| e.to_string())
+    }
+
     pub fn tools(&self) -> Vec<Value> {
         self.program.schemas().collect()
     }

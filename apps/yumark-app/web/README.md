@@ -7,29 +7,30 @@ JavaScript を切っても初期値の紙面が読める。
 
 | 原稿と目的 | ビルド | ブラウザで行う処理 |
 | --- | --- | --- |
-| 組版済みの紙面で図や式を動かす | `paper.mjs` | 事前に組んだ部分を差し替える |
-| ボタンで操作する小さなアプリ | `build.mjs --precompute` | 事前に計算した画面に切り替える |
-| 自由入力を処理するアプリ | `build.mjs` | 最初の編集かクリックで Wasm を読み込む |
+| 組版済みの紙面で図や式を動かす | `yumark-app paper` | 事前に組んだ部分を差し替える |
+| ボタンで操作する小さなアプリ | `yumark-app web --precompute` | 事前に計算した画面に切り替える |
+| 自由入力を処理するアプリ | `yumark-app web` | 最初の編集かクリックで Wasm を読み込む |
 
 ## 同じ原稿から紙面を作る
 
-Rust と Node.js を用意し、リポジトリのルートで実行する。
+Rust を用意し、リポジトリのルートで実行する。HTML の作成と組版は Rust で行う。
 `math_pdf` は[組版用のフォント](../../../README.md#typeset-a-yumark-manuscript)を使う。
 フォント同梱版を展開した場合は、その中の `share/yulang/fonts` を
-`YUMARK_FONTS` に指定できる。この手順には npm パッケージも Wasm の準備もいらない。
+`YUMARK_FONTS` に指定できる。この手順で Wasm は使わない。
 
 ```sh
 app=apps/yumark-app
 paper="$app/web/paper"
 out=target/yumark-web
 mkdir -p "$out"
-cargo build --locked --release -p yu-core --features syntax,pdf --example math_pdf
+cargo build --locked --release -p yu-core -p yumark-app --features yu-core/syntax,yu-core/pdf \
+    --example math_pdf --bin yumark-app
 
-node "$app/web/paper.mjs" "$paper/main.yu" "$out/article.html" \
+target/release/yumark-app paper "$paper/main.yu" "$out/article.html" \
     "n = 2" "n = 10" "n = 100" "n = 1000"
-node "$app/web/paper.mjs" "$paper/panel.yu" "$out/panel.html" \
+target/release/yumark-app paper "$paper/panel.yu" "$out/panel.html" \
     "n = 2" "n = 10" "n = 100" "n = 1000"
-node "$app/web/paper.mjs" "$paper/area.yu" "$out/area.html" \
+target/release/yumark-app paper "$paper/area.yu" "$out/area.html" \
     "n = 2" "n = 4" "n = 8" "n = 16"
 
 target/release/examples/math_pdf --flow "$paper/main.yu" "$out/article.pdf"
@@ -50,7 +51,7 @@ target/release/examples/math_pdf --flow "$paper/main.yu" "$out/article.pdf"
 次の Bash の例は 2 から 160 までを順に並べ、最初に 24 を表示する。
 
 ```bash
-node "$app/web/paper.mjs" --slider "n = 24" "$paper/panel.yu" "$out/dimensions.html" "n = "{2..160}
+target/release/yumark-app paper --slider "n = 24" "$paper/panel.yu" "$out/dimensions.html" "n = "{2..160}
 ```
 
 スライダーの位置は候補の順番に対応する。数値の間を補間する処理はない。
@@ -69,9 +70,11 @@ node "$app/web/paper.mjs" --slider "n = 24" "$paper/panel.yu" "$out/dimensions.h
   段落構造、式の数、原稿中の位置や外側の書式は固定する。
   変化する箇所の直前のブロックに一組の操作欄を置く。
   外部画像を参照する原稿では画像も同じ相対位置に配る。
-- [出力処理](paper/compose.mjs)は `math_pdf` 固有の HTML を読む。
+- [出力処理](../src/publish/paper.rs)は `math_pdf` 固有の HTML を読む。
   同じ輪郭の字形を共有し、配置、基線、和欧文の間隔と読み上げ用 MathML を残す。
-  数式の SVG と MathML は常に一緒に交換する。書体が足りず有効な式を SVG にできない場合や、
+  SVG に最初から字形を置き、同じ式に透明な選択用テキストを重ねる。分数は `1/(n+1)` のように横一列でコピーできる。
+  数式の SVG、選択用テキスト、MathML は一緒に交換する。`--strip-source` は生成物から原稿位置の属性を取り除く。
+  書体が足りず有効な式を SVG にできない場合や、
   候補間で文書の構造が変わった場合は、出力を更新せずエラーにする。
 - 信頼できる公開用の原稿を使う。`math_pdf` はビルド環境で各候補の原稿を実行する。
   作業ディレクトリの分離は権限の制限を意味しない。候補が増えると組版回数とビルド時の
@@ -87,7 +90,8 @@ node "$app/web/paper.mjs" --slider "n = 24" "$paper/panel.yu" "$out/dimensions.h
 app=apps/yumark-app
 out=target/yumark-web
 mkdir -p "$out"
-node "$app/web/build.mjs" --precompute "$app/examples/variance.yu" "$out/variance.html"
+cargo build --release --locked -p yumark-app --bin yumark-app
+target/release/yumark-app web --precompute "$app/examples/variance.yu" "$out/variance.html"
 ```
 
 `--precompute` は初期状態から到達できる全画面で、すべてのボタンを通常のクリックと同じ経路で検査する。
@@ -96,7 +100,7 @@ node "$app/web/build.mjs" --precompute "$app/examples/variance.yu" "$out/varianc
 配列の先頭が初期ページで、各ページの `next` はボタン ID を 0 始まりのページ番号に対応させる。
 
 この出力方式では、編集可能な入力欄、実行に失敗するボタン、64 ページまたは合計 512 遷移を超える展開を検出すると、
-途中までの表を配らずビルドを中止する。ビルダーが受け取る表の JSON は最大 16 MiB。
+途中までの表を配らずビルドを中止する。表はプロセス内で直接 HTML に変換する。
 これらの制限は小さな例を事前計算するために設けたもので、Yulang の言語規則には含まれない。
 
 ## 自由入力を受けて再計算する
@@ -106,22 +110,22 @@ node "$app/web/build.mjs" --precompute "$app/examples/variance.yu" "$out/varianc
 最初のクリックか編集時にだけ、ブラウザが計算用のファイルを読み込む。Inbox の切り替えには不要である。
 
 次の準備はビルド環境で一度行う。Wizer 11.0.3 を単独で用意し、環境変数 `WIZER` に
-実行ファイルの場所を指定すれば、Playground や TypeScript を入れずにビルドできる。
+実行ファイルの場所を指定する。`PATH` に `wizer` があれば指定を省ける。
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --bin wasm-bindgen --version '=0.2.130' --locked
-npm install --prefix target/yumark-tools --no-save --no-package-lock @bytecodealliance/wizer@11.0.3
-export WIZER="$PWD/target/yumark-tools/node_modules/.bin/wizer"
+export WIZER=/path/to/wizer
+cargo build --release --locked -p yumark-app --bin yumark-app
 ```
 
 ```sh
 app=apps/yumark-app
 out=target/yumark-web
 mkdir -p "$out"
-node "$app/web/build.mjs" "$app/examples/latency.yu" "$out/latency.html"
-node "$app/web/build.mjs" "$app/examples/book.yu" "$out/book.html"
-node "$app/web/build.mjs" --standalone "$app/examples/studio.yu" "$out/studio.html"
+target/release/yumark-app web "$app/examples/latency.yu" "$out/latency.html"
+target/release/yumark-app web "$app/examples/book.yu" "$out/book.html"
+target/release/yumark-app web --standalone "$app/examples/studio.yu" "$out/studio.html"
 ```
 
 | 出力方式 | 配布するもの | ブラウザでの計算 |
@@ -137,7 +141,7 @@ node "$app/web/build.mjs" --standalone "$app/examples/studio.yu" "$out/studio.ht
 
 ## 動作と制約
 
-- `build.mjs` が扱うのは `yumark-app` の画面と操作を定義した単一ファイルである。
+- `yumark-app web` が扱うのは `yumark-app` の画面と操作を定義した単一ファイルである。
   原稿に `show_app` と `my tools()` を書く。通常の CLI スクリプトや組版用の原稿はそれぞれの出力先を使う。
 - 信頼できる公開用のソースから作る。Wizer は線形メモリを保存する。
   コメント、初期状態、埋め込んだデータを含め、ソース全体が配布先から読めるものとして扱う。
@@ -146,26 +150,23 @@ node "$app/web/build.mjs" --standalone "$app/examples/studio.yu" "$out/studio.ht
   前後の画面の差分だけを DOM に反映する。アプリの内部計算には毎回実行する部分がある。
   入力は変換の確定を待ち、最後の入力から 100 ミリ秒後に送る。操作に失敗すると確定済みの画面を保つ。
 - 入力はブラウザ内で処理し、再読み込みすると初期状態に戻る。アプリは `Host::Preview` で動き、
-  ファイル、時計、ネットワークには直接アクセスできない。公開用サーバーに Rust や Node.js は不要。
+  ファイル、時計、ネットワークには直接アクセスできない。公開用サーバーは静的ファイルを配信する。
 - JavaScript を無効にしても最初の画面を読める。Wasm 版の操作には Web Worker、
   WebAssembly、`DecompressionStream("gzip")` などを使う。スクリプトや `blob:` Worker、
   `data:` モジュールを制限するサイトでは、配布先の設定との適合を確認する。
 
 ## ブラウザで検査する
 
-上の 3 つの紙面（ボタン版）と 4 つのアプリを同じディレクトリに生成し、利用する Chromium の実行ファイルを指定する。
-検査では Playground の Playwright を使う。ここには Wizer も含まれるので、
-`WIZER` 未指定ならビルダーもこのインストール先を使う。
+検査は一時ディレクトリに試料を生成し、Chromium の DevTools Protocol 経由で操作する。
+紙面には上の `math_pdf` と組版用フォント、アプリには Wasm のビルド環境が必要である。
 
 ```sh
-npm ci --prefix web/playground
 export CHROMIUM=/path/to/chromium
-node apps/yumark-app/web/paper/check.mjs target/yumark-web
-node apps/yumark-app/web/check.mjs target/yumark-web
+cargo test --locked --release -p yumark-app --test yumark_web -- --ignored --test-threads=1
 ```
 
-[紙面の検査](paper/check.mjs)は各候補で通常の HTML を生成し、操作欄だけを隠して
+[紙面の検査](check/paper.rs)は各候補で通常の HTML を生成し、操作欄だけを隠して
 画面全体の画像を比較する。図や分数の値、JavaScript 無効時、印刷用の表示も検査する。
-[アプリの検査](check.mjs)は JavaScript 無効時の初期表示、オフラインでの操作、IME の確定、
+[アプリの検査](check.rs)は JavaScript 無効時の初期表示、オフラインでの操作、IME の確定、
 入力エラーからの復帰を調べる。さらに一時的なループバック接続で遅延読込、入力の競合、
 共通ファイルの再利用、取得失敗時の再試行を検査する。

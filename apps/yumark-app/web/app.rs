@@ -5,10 +5,7 @@
 use serde::Serialize;
 use std::cell::RefCell;
 use wasm_bindgen::prelude::*;
-use yumark_app::{
-    App,
-    screen::{Node, Patch},
-};
+use yumark_app::{App, screen::Patch};
 
 thread_local! {
     static APP: RefCell<Result<App, String>> = const { RefCell::new(Err(String::new())) };
@@ -24,10 +21,12 @@ thread_local! {
 unsafe extern "C" {
     safe fn input_len() -> u32;
     safe fn input_byte(index: u32) -> u32;
+    safe fn frame_len() -> u32;
+    safe fn frame_byte(index: u32) -> u32;
 }
 
-// The initializer cannot call JS. Retain a diagnostic for the packer to
-// read after bindgen, before it publishes any HTML.
+// Native evaluation reports source diagnostics first. Reject a failed
+// Wasm run or a different initial screen before producing any HTML.
 #[unsafe(export_name = "wizer.initialize")]
 pub extern "C" fn prepare() {
     let source: Vec<_> = (0..input_len()).map(|i| input_byte(i) as u8).collect();
@@ -38,24 +37,29 @@ pub extern "C" fn prepare() {
             app.discard_syntax_cache();
             app
         });
+    let Ok(frame) = app
+        .as_ref()
+        .map_err(Clone::clone)
+        .and_then(App::screen_json)
+    else {
+        std::arch::wasm32::unreachable();
+    };
+    if frame.len() != frame_len() as usize
+        || frame
+            .bytes()
+            .enumerate()
+            .any(|(i, b)| u32::from(b) != frame_byte(i as u32))
+    {
+        std::arch::wasm32::unreachable();
+    }
     APP.set(app);
-}
-
-#[derive(Serialize)]
-struct Initial<'a> {
-    revision: u64,
-    screen: &'a [Node],
 }
 
 #[wasm_bindgen]
 pub fn screen() -> Result<String, String> {
     APP.with_borrow(|app| {
         let app = app.as_ref().map_err(String::clone)?;
-        serde_json::to_string(&Initial {
-            revision: app.revision(),
-            screen: app.screen(),
-        })
-        .map_err(|e| e.to_string())
+        app.screen_json()
     })
 }
 
