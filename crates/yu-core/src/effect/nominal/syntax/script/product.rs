@@ -1138,7 +1138,7 @@ impl Driver<'_> {
         if !bare && let Some(inner) = transparent_type_group(ty, false) {
             return self.expect(arg, &inner, site);
         }
-        if !bare && self.attached.kinds.annotation(self, ty) {
+        if self.attached.kinds.annotation(self, ty) {
             self.check_application(&arg, ty, site, &mut HashMap::new())?;
             return Ok(arg);
         }

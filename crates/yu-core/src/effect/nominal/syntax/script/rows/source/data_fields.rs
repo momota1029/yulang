@@ -46,7 +46,7 @@ fn arguments(
             .contains_key(&kinds::Constructor::Structure(layout.id))
         && let Some(shape) = d.shapes.get(name)
     {
-        for ty in shape.constructor_fields() {
+        for ty in shape.constructor_fields(d) {
             let id = g.port();
             args.insert(Field::Index(slots.len()), id);
             slots.push(id);
@@ -128,7 +128,7 @@ fn field(
     let value = |index: usize| (!layout.rows[index]).then_some(args.slots[index]);
     let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) else {
         if args.slots.len() > layout.arity
-            && let Some(index) = shape.constructor_fields().position(|field| field == ty)
+            && let Some(index) = shape.constructor_fields(d).position(|field| field == ty)
         {
             return Some(args.slots[layout.arity + index]);
         }

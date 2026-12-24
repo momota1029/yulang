@@ -12,6 +12,8 @@ pub(super) use term::{Constructor, Head, Term};
 #[derive(Default)]
 pub(super) struct Registry {
     pub active: bool,
+    expansions: HashMap<usize, Term>,
+    declarations: Option<Box<Declarations>>,
     pub higher: HashMap<Constructor, Vec<bool>>,
 }
 
@@ -49,10 +51,17 @@ fn contains_application(n: &rowan::GreenNodeData) -> bool {
     false
 }
 
+struct Declarations {
+    kinds: solve::Closed,
+    named: HashMap<Constructor, Vec<Id>>,
+    aliases: HashMap<usize, Vec<Id>>,
+}
+
 #[derive(Default)]
 struct Context {
     solver: Solver,
     named: HashMap<Constructor, Vec<Id>>,
+    aliases: HashMap<usize, Vec<Id>>,
 }
 
 type Scope = HashMap<String, Id>;
@@ -118,6 +127,15 @@ impl Context {
                     VALUE
                 }
             }
+        } else if let Some(template) = d.attached.aliases.applied_at(ty) {
+            if arguments(ty).count() != template.params.len() {
+                return Err(error(ty, Cause::Arity));
+            }
+            let params = self
+                .aliases
+                .get(&template.id())
+                .ok_or_else(|| unsupported(ty))?;
+            self.solver.function(params)
         } else if let Some(c) = Constructor::at(d, ty) {
             self.head(d, c)
         } else {
@@ -178,14 +196,24 @@ impl Context {
     }
 }
 
-pub(super) fn check(d: &Driver<'_>, items: impl Iterator<Item = Node>) -> Check<Registry> {
+pub(super) fn install(d: &mut Driver<'_>, items: impl Iterator<Item = Node>) -> Check<()> {
     let mut ctx = Context::default();
+    let aliases = d.attached.aliases.clone();
+    let available = !aliases.templates().is_empty();
+    let mut applications = Vec::new();
     let mut bodies = Vec::new();
     let mut headers = Vec::new();
     for item in items {
+        let before = applications.len();
+        if available && !super::super::aliases::declaration(&item) {
+            applications.extend(
+                item.descendants()
+                    .filter(|v| v.kind() == K::TypeExpression && aliases.applied_at(v).is_some()),
+            );
+        }
         match item.kind() {
             K::StructDeclaration | K::TypeDeclaration | K::EnumDeclaration => {
-                if !contains_application(&item.green()) {
+                if applications.len() == before && !contains_application(&item.green()) {
                     continue;
                 }
                 let name = identifier(&item)?;
@@ -225,7 +253,25 @@ pub(super) fn check(d: &Driver<'_>, items: impl Iterator<Item = Node>) -> Check<
             _ => (),
         }
     }
-    let active = !bodies.is_empty() || !headers.is_empty();
+    d.attached.kinds.active = available || !bodies.is_empty() || !headers.is_empty();
+    // The alias table is in dependency order, including unused aliases.
+    // Resolve at the declaration, before substituting caller arguments.
+    for template in aliases.templates() {
+        if ctx.aliases.contains_key(&template.id()) {
+            continue;
+        }
+        let mut vars = Scope::new();
+        let body = template.body();
+        let params = template
+            .params
+            .iter()
+            .map(|name| ctx.parameter(&mut vars, name, &body))
+            .collect::<Vec<_>>();
+        ctx.check(d, &mut vars, &body, VALUE)?;
+        let term = Term::read(d, &body)?;
+        ctx.aliases.insert(template.id(), params);
+        d.attached.kinds.expansions.insert(template.id(), term);
+    }
     for (item, mut vars) in bodies {
         for field in item
             .descendants()
@@ -236,22 +282,34 @@ pub(super) fn check(d: &Driver<'_>, items: impl Iterator<Item = Node>) -> Check<
             }
         }
     }
+    for &id in ctx.aliases.values().chain(ctx.named.values()).flatten() {
+        ctx.solver.complete(id);
+    }
+    let declarations = (!ctx.aliases.is_empty() || !ctx.named.is_empty()).then(|| {
+        Box::new(Declarations {
+            kinds: ctx.solver.snapshot(),
+            named: ctx.named.clone(),
+            aliases: ctx.aliases.clone(),
+        })
+    });
+    d.attached.kinds.declarations = declarations;
     for header in headers {
         ctx.header(d, &mut Scope::new(), &header)?;
     }
-    Ok(Registry {
-        active,
-        higher: ctx
-            .named
-            .into_iter()
-            .map(|(owner, params)| {
-                (
-                    owner,
-                    params.into_iter().map(|id| ctx.solver.higher(id)).collect(),
-                )
-            })
-            .collect(),
-    })
+    for ty in applications {
+        ctx.check(d, &mut Scope::new(), &ty, VALUE)?;
+    }
+    d.attached.kinds.higher = ctx
+        .named
+        .into_iter()
+        .map(|(owner, params)| {
+            (
+                owner,
+                params.into_iter().map(|id| ctx.solver.higher(id)).collect(),
+            )
+        })
+        .collect();
+    Ok(())
 }
 
 // One traversal can encounter shared ports or cycles through projections.
@@ -281,7 +339,17 @@ impl<'a> Budget<'a> {
 // The variables bound by the role are shared across member signatures.
 // Implementation parameters, even if spelt the same, have their own scope.
 pub(super) fn implementation(d: &Driver<'_>, role: &Node, head: &Node) -> Check<()> {
-    let mut ctx = Context::default();
+    let mut ctx = d
+        .attached
+        .kinds
+        .declarations
+        .as_deref()
+        .map(|decl| Context {
+            solver: decl.kinds.open(),
+            named: decl.named.clone(),
+            aliases: decl.aliases.clone(),
+        })
+        .unwrap_or_default();
     let mut shared = Scope::new();
     let mut scope = Scope::new();
     let decl = role.first_child().ok_or_else(|| unsupported(role))?;

@@ -109,11 +109,20 @@ impl Driver<'_> {
 }
 
 impl Registry {
+    pub(in super::super) fn contains_alias(&self, d: &Driver<'_>, ty: &Node) -> bool {
+        !self.expansions.is_empty()
+            && !ty.children().any(|x| x.kind() == K::TypeArrowTail)
+            && ty.descendants().any(|part| {
+                part.kind() == K::TypeExpression && d.attached.aliases.applied_at(&part).is_some()
+            })
+    }
+
     pub(in super::super) fn annotation(&self, d: &Driver<'_>, ty: &Node) -> bool {
         if !self.active {
             return false;
         }
         applied(ty)
+            || self.contains_alias(d, ty)
             || !self.higher.is_empty()
                 && arguments(ty).next().is_some()
                 && Constructor::at(d, ty).is_some_and(|owner| self.higher.contains_key(&owner))

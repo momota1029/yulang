@@ -1434,6 +1434,24 @@ pub top (x:meters): meters = x
 }
 
 #[test]
+fn saturated_aliases_close_over_the_declaration_scope() {
+    let local =
+        "mod owner:\n    type generic 'a = int\n    pub value:generic str = 42\nowner::value";
+    assert_eq!(run(local), ["42"]);
+    assert!(compile(&local.replace(":generic str", ":generic")).is_err());
+    let src = r#"type key 'x = list 'x
+type nested 'a = key (key 'a)
+mod child:
+    my type key 'x = opt 'x
+    pub f (x:nested int):nested int = x
+    pub g (x:key int):key int = x
+(child::f [[3]],child::g (just 1))"#;
+    assert_eq!(run(src), run("([[3]], just 1)"));
+    assert!(compile(&src.replace("[[3]]", "(just (just 3))")).is_err());
+    assert!(compile(&src.replace("(just 1)", "[1]")).is_err());
+}
+
+#[test]
 fn linked_scalar_aliases_do_not_escape_or_hide_nearer_nominal_types() {
     for src in [
         "mod owner:\n    type hidden = int\n    pub value = 42\nmy d: hidden = 42\nd",
@@ -1442,7 +1460,7 @@ fn linked_scalar_aliases_do_not_escape_or_hide_nearer_nominal_types() {
         "mod owner:\n    type hidden = int\n    pub value = 42\nuse owner::hidden\n42",
         "mod owner:\n    type first = second\n    type second = first\n    pub value = 42\nowner::value",
         "mod owner:\n    type missing = absent\n    pub value = 42\nowner::value",
-        "mod owner:\n    type generic 'a = int\n    pub value = 42\nowner::value",
+        "mod owner:\n    type generic 'a = int\n    pub value = 42\nmy d:generic str = 42\nd",
     ] {
         assert!(compile(src).is_err(), "{src}");
     }

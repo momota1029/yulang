@@ -540,9 +540,23 @@ fn reject_duplicate_names_and_do_not_erase_nominal_declarations() {
         "type a=a\n0",
         "type a=missing\n0",
         "type a\n0",
-        "type a=list int\n0",
+        "type a=list int str\n0",
+        "type a=list\n0",
     ] {
         assert!(compile(src).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn a_saturated_alias_is_the_same_type_as_its_expansion() {
+    let src = "type a=list int\nmy one:a=[1,2]\none[1]";
+    assert_eq!(run(src), ["2"]);
+    assert_eq!(run(src), run(&src.replace("one:a", "one:list int")));
+    for ty in ["a", "list int"] {
+        let err = compile(&format!("type a=list int\nmy one:{ty}=[true]\nsay 7"))
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes);
     }
 }
 

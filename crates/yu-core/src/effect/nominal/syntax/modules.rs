@@ -1427,11 +1427,7 @@ impl Loader<'_> {
                 }
                 K::BindingStatement | K::StructDeclaration | K::TypeDeclaration => {
                     if super::aliases::declaration(&node) {
-                        if tokens(&node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw))
-                            || node
-                                .children()
-                                .any(|n| n.kind() == K::DeclarationTypeParameterList)
-                        {
+                        if tokens(&node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw)) {
                             return Err(unsupported(&node));
                         }
                         self.link.type_alias_names.insert(identifier(&node)?);

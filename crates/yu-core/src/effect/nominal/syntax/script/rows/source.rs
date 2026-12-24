@@ -439,7 +439,7 @@ fn solve_component(
         let higher = graph::constructors::Header::read(d, f);
         let (root, result) = if let Some(pair) = higher
             .as_ref()
-            .and_then(|h| g.declare_higher(h, f, &mut params, returned))
+            .and_then(|h| g.declare_higher(d, h, f, &mut params, returned))
         {
             pair
         } else if let Some(scheme) = signature {
@@ -940,11 +940,12 @@ fn annotate_value_with_result(
 ) -> Option<()> {
     if d.attached.kinds.annotation(d, ty) && !kinds::applied(ty) {
         let written = kinds::Term::read(d, ty).ok()?;
-        let value = g.term_port(d, &written, &mut HashMap::new(), input, None)?;
+        let mut vars = HashMap::new();
+        let target = g.term_port(d, &written, &mut vars, false, None)?;
+        g.flow(id, target);
         if input {
-            g.flow(value, id);
-        } else {
-            g.flow(id, value);
+            let supplied = g.term_port(d, &written, &mut vars, true, None)?;
+            g.flow(supplied, id);
         }
         return Some(());
     }

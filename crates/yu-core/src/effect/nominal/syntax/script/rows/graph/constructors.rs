@@ -14,11 +14,21 @@ pub(in super::super) struct Header {
 
 impl Header {
     pub(in super::super) fn read(d: &Driver<'_>, f: &Definition) -> Option<Arc<Self>> {
-        if !d.attached.kinds.active || f.receiver.is_some() {
+        if f.receiver.is_some() {
+            return None;
+        }
+        // Direct list/option annotations quantify the leaf exactly as an
+        // alias expanding to that collection does (§4.7).
+        let mut selected = f.result.as_ref().is_some_and(|ty| {
+            !ty.children()
+                .any(|x| matches!(x.kind(), K::TypeArrowTail | K::BracketRow))
+                && d.open_collection(ty)
+                    .is_some_and(|(_, name)| name.is_some())
+        });
+        if !d.attached.kinds.active && !selected {
             return None;
         }
         let mut args = Vec::new();
-        let mut selected = false;
         for param in &f.params {
             args.push(match param {
                 Param::Unit => Some(Term::known(C::Unit)),
@@ -72,14 +82,14 @@ impl Graph {
             for input in &header.inputs {
                 let arrow = self.ports[at].arrow?;
                 if let Some(term) = input
-                    && matches!(term.head, H::Param(_))
+                    && !term.concrete()
                 {
                     args.push((term.clone(), arrow.input));
                 }
                 at = arrow.output;
             }
             if let Some(result) = &header.result
-                && matches!(result.head, H::Param(_))
+                && !result.concrete()
             {
                 args.push((result.clone(), at));
             }
@@ -159,7 +169,7 @@ impl Graph {
                     .variables()
                     .map(|(n, i)| (n.clone(), params[i].clone()))
                     .collect();
-                for (index, ty) in shape.constructor_fields().enumerate() {
+                for (index, ty) in shape.constructor_fields(d).enumerate() {
                     let pattern = Term::read(d, ty).ok()?;
                     let port = *self
                         .products
@@ -257,13 +267,14 @@ impl Graph {
     // annotated function. Equal applications use the very same port.
     pub(in super::super) fn declare_higher(
         &mut self,
+        d: &Driver<'_>,
         h: &Header,
         f: &Definition,
         names: &mut HashMap<String, Id>,
         now: Id,
     ) -> Option<(Id, Id)> {
         let result = h.result.as_ref()?;
-        if !matches!(result.head, H::Param(_)) || !f.clauses.is_empty() {
+        if !f.clauses.is_empty() {
             return None;
         }
         let mut binders = Vec::new();
@@ -285,35 +296,22 @@ impl Graph {
                 _ => return None,
             };
             let term = term.as_ref()?;
-            if !matches!(term.head, H::Known(C::Scalar(_) | C::Unit) | H::Param(_)) {
-                return None;
-            }
             binders.push((name, term));
         }
         let mut public = HashMap::new();
         let mut body = HashMap::new();
         let mut inputs = Vec::new();
+        // Only the type variables are shared. A scalar demand on the public
+        // arrow must not be mistaken for evidence supplied by the body.
+        let boundary = self.port();
         for (name, ty) in binders {
-            let outside = {
-                // Two occurrences can be different values of the same
-                // application. Check their types before joining their flow.
-                let id = self.port();
-                match ty.head {
-                    H::Known(C::Unit) => self.annotate(id, Bound::UNIT),
-                    H::Known(C::Scalar(b)) => self.annotate(id, Bound::scalar(b)),
-                    _ => (),
-                }
-                public.entry(ty).or_insert(id);
-                id
-            };
-            let inside = *body.entry(ty).or_insert_with(|| {
-                if matches!(ty.head, H::Param(_)) {
-                    let boundary = self.port();
-                    self.rigid(boundary)
-                } else {
-                    outside
-                }
-            });
+            let mut outside = self.term_port(d, ty, &mut public, false, None)?;
+            if matches!(ty.head, H::Param(_)) && inputs.contains(&outside) {
+                // Keep separate actuals until constructor matching, so a
+                // join cannot hide two different applications of one head.
+                outside = self.port();
+            }
+            let inside = self.term_port(d, ty, &mut body, true, Some(boundary))?;
             if let Some(name) = name
                 && name != "_"
             {
@@ -321,11 +319,8 @@ impl Graph {
             }
             inputs.push(outside);
         }
-        let promised = *body.entry(result).or_insert_with(|| {
-            let boundary = self.port();
-            self.rigid(boundary)
-        });
-        let mut root = *public.entry(result).or_insert_with(|| self.port());
+        let promised = self.term_port(d, result, &mut body, false, Some(boundary))?;
+        let mut root = self.term_port(d, result, &mut public, true, None)?;
         for (i, arg) in inputs.into_iter().rev().enumerate() {
             let latent = if i == 0 { now } else { self.row() };
             root = self.arrow(arg, root, latent);
@@ -448,7 +443,7 @@ impl Graph {
                         .variables()
                         .map(|(n, i)| (n.clone(), t.args[i].clone()))
                         .collect();
-                    for (i, ty) in shape.constructor_fields().enumerate() {
+                    for (i, ty) in shape.constructor_fields(d).enumerate() {
                         let field = Term::read(d, ty).ok()?.subst(&binding);
                         let output =
                             self.build_type(d, &field, vars, provided, rigid, fuel.descend()?)?;

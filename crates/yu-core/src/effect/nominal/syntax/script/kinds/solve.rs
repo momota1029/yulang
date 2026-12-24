@@ -15,6 +15,19 @@ enum Cell {
     Free,
 }
 
+// Store solved declaration kinds without references to syntax trees.
+// A fresh implementation can add variables but cannot change a declaration.
+pub(super) struct Closed(Vec<Cell>);
+
+impl Closed {
+    pub(super) fn open(&self) -> Solver {
+        Solver {
+            cells: self.0.clone(),
+            origin: HashMap::new(),
+        }
+    }
+}
+
 pub(super) struct Solver {
     cells: Vec<Cell>,
     origin: HashMap<Id, Node>,
@@ -30,6 +43,9 @@ impl Default for Solver {
 }
 
 impl Solver {
+    pub(super) fn snapshot(&self) -> Closed {
+        Closed(self.cells.clone())
+    }
     fn push(&mut self, cell: Cell) -> Id {
         let i = self.cells.len();
         self.cells.push(cell);
@@ -92,6 +108,22 @@ impl Solver {
                 self.display(y, budget)
             ),
             Cell::Link(_) => unreachable!(),
+        }
+    }
+
+    pub(super) fn complete(&mut self, id: Id) {
+        let mut pending = vec![id];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(i) = pending.pop() {
+            let i = self.root(i);
+            if !seen.insert(i) {
+                continue;
+            }
+            match self.cells[i] {
+                Cell::Free => self.cells[i] = Cell::Link(VALUE),
+                Cell::Arrow(domain, result) => pending.extend([domain, result]),
+                _ => (),
+            }
         }
     }
 

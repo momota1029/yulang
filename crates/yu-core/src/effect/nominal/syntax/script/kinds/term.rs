@@ -85,6 +85,25 @@ impl Term {
 
     // The caller splits the arrow and row; neither belongs to the head.
     pub(in super::super) fn read(d: &Driver<'_>, ty: &Node) -> Check<Self> {
+        if let Some(template) = d.attached.aliases.applied_at(ty) {
+            let actual = arguments(ty)
+                .map(|arg| Self::read(d, &arg))
+                .collect::<Check<Vec<_>>>()?;
+            if actual.len() != template.params.len() {
+                return Err(error(ty, Cause::Arity));
+            }
+            let body = d
+                .attached
+                .kinds
+                .expansions
+                .get(&template.id())
+                .ok_or_else(|| unsupported(ty))?;
+            let entries = template.params.iter().cloned().zip(actual).collect();
+            let mut left = 4096;
+            body.expansion(&entries, Budget::new(&mut left))
+                .ok_or_else(|| unsupported(ty))?;
+            return Ok(body.subst(&entries));
+        }
         let mut value = if let Some(t) = tokens(ty).next()
             && (t.kind() == K::SigilIdentifier || t.text() == "_")
         {
@@ -121,6 +140,20 @@ impl Term {
             value.args.push(Self::read(d, &arg)?);
         }
         Ok(value)
+    }
+
+    // Bound the expanded tree, not just the alias chain. Actual
+    // arguments belong to the use site and are not substituted again.
+    fn expansion(&self, vars: &HashMap<String, Self>, mut fuel: Budget<'_>) -> Option<()> {
+        if let Head::Param(name) = &self.head
+            && let Some(value) = vars.get(name)
+        {
+            value.expansion(&HashMap::new(), fuel.descend()?)?;
+        }
+        for a in &self.args {
+            a.expansion(vars, fuel.descend()?)?;
+        }
+        Some(())
     }
 
     pub(in super::super) fn subst(&self, vars: &HashMap<String, Self>) -> Self {

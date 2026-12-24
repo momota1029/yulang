@@ -871,11 +871,11 @@ pub(super) struct Shape {
 }
 
 impl Shape {
-    pub fn constructor_fields(&self) -> impl Iterator<Item = &Node> {
+    pub fn constructor_fields<'a>(&'a self, d: &'a Driver<'_>) -> impl Iterator<Item = &'a Node> {
         self.ordered
             .iter()
             .map(|(k, _)| &self.types[k])
-            .filter(|ty| kinds::applied(ty))
+            .filter(|ty| kinds::applied(ty) || d.attached.kinds.contains_alias(d, ty))
     }
 
     pub fn variables(&self) -> impl Iterator<Item = (&String, usize)> {

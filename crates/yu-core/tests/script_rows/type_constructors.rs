@@ -143,3 +143,100 @@ say: skip ()"#;
         "alone 1\n"
     );
 }
+
+#[test]
+fn type_aliases_expand_at_saturation_with_the_written_argument_order() {
+    let source = r#"type nested 'x = seq (seq 'x)
+type seq 'v = list 'v
+type swapped 'e 'v = result 'v 'e
+type tagged 'v = pair str 'v
+type on 'f 'a = 'f 'a
+struct pair 'x 'y {x:'x,y:'y}
+my keep (x:seq 'a):seq 'a = x
+my f (x:on 'f 'a): 'f 'a = x
+my a:nested int = [[1],[2]]
+my b:swapped str int = err "x"
+my c:tagged int = pair {x:"s",y:42}
+say: keep [true]
+say: keep [1]
+say a
+say b
+say c.y
+say: f (just 3)
+say: f [1]"#;
+    assert_eq!(
+        output(source),
+        "[true]\n[1]\n[[1], [2]]\nerr \"x\"\n42\njust 3\n[1]\n"
+    );
+    for bad in [
+        source.replace("= x\nmy f", "= [true]\nmy f"),
+        source.replace("seq (seq 'x)", "seq (seq bool)"),
+        source.replace("swapped str int", "swapped int str"),
+        source.replace("tagged int", "tagged bool"),
+        source.replace("on 'f 'a): 'f 'a", "on 'f 'a): 'f 'b"),
+    ] {
+        reject(&bad);
+    }
+}
+
+#[test]
+fn unused_aliases_have_checked_kinds_and_bounded_expansion() {
+    for source in [
+        "type seq 'a = list 'a\nmy bad:seq = [1]",
+        "type seq 'a = list 'a\ntype missing = seq",
+        "type seq 'a = list 'a\nstruct wrap 'f 'a {value:'f 'a}\nmy x:wrap seq int = wrap {value:[1]}",
+        "type seq 'a = list 'a\nmy wrong (x:seq int) = x\npub dead () = wrong [true]",
+        "type seq 'a = list 'a\nmy keep (x:seq 'a):seq 'a = [true]",
+        "my keep (x:list 'a):list 'a = [true]",
+        "my keep (x:opt 'a):opt 'a = just 1",
+        "type nested 'f 'a = 'f 'a\nmy x:nested int int = 7",
+        "type a 'x = b 'x\ntype b 'y = a 'y",
+        "type a 'x = list 'y",
+        "type a 'x = no_such 'x",
+        "type a 'x = list",
+        "type a 'x = list 'x 'x",
+        "type a 'x = 'x 'x",
+        "type a 'x 'x = int",
+        "type first 'a 'b = 'a\nmy bad:first int list = 5",
+    ] {
+        reject(&format!("{source}\nsay 7"));
+    }
+    let mut growing = String::from("type a0 'x = ('x,'x)\n");
+    for i in 0..20 {
+        growing.push_str(&format!("type a{} 'x = (a{i} 'x,a{i} 'x)\n", i + 1));
+    }
+    growing.push_str("say 7");
+    reject(&growing);
+}
+
+#[test]
+fn applied_alias_in_an_impl_has_the_same_key_as_its_expansion() {
+    let src = r#"type tag 'v = pair str 'v
+struct pair 'a 'b {left:'a,right:'b}
+role New 'r:
+    our make: int -> 'r
+impl New (tag int):
+    our make x = pair {left:"yes",right:x}
+my x:pair str int = New::make 42
+say x.right"#;
+    assert_eq!(output(src), "42\n");
+    assert_eq!(output(&src.replace("x:pair str int", "x:tag int")), "42\n");
+    reject(&src.replace("x:pair str int", "x:tag str"));
+}
+
+#[test]
+fn aliases_share_the_leaf_with_data_fields_and_other_constructor_arguments() {
+    let src = r#"type seq 'a = list 'a
+struct bag 'b {data:seq 'b}
+my got:bag int = bag {data:[1]}
+say got.data"#;
+    assert_eq!(output(src), "[1]\n");
+    reject(&src.replace("[1]", "[true]"));
+
+    let src = r#"type foo 'a = list 'a
+my g (x:'f 'a) (y:foo 'a): 'f 'a = x
+my skip () = g (just 1) [2]
+say 1"#;
+    assert_eq!(output(src), "1\n");
+    reject(&src.replace("[2]", "[false]"));
+}

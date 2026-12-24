@@ -15,6 +15,7 @@ pub(super) struct Aliases(Arc<Table>);
 struct Table {
     names: HashMap<String, Resolved>,
     has_records: bool,
+    templates: Vec<Arc<Template>>,
     scopes: HashMap<ScopeKey, Aliases>,
     // Own every green root used by a key for the table's lifetime.
     _roots: Vec<rowan::GreenNode>,
@@ -47,6 +48,7 @@ impl ScopeKey {
 enum Resolved {
     Scalar(&'static str),
     Record(RecordShape),
+    Template(Arc<Template>),
     Hidden,
 }
 
@@ -58,8 +60,74 @@ struct RecordShape {
     depth: usize,
 }
 
+// A saturated transparent alias is resolved at the declaration site.
+// Preserve that lexical scope when the alias is imported or shadowed.
+pub(super) struct Template {
+    pub params: Vec<String>,
+    source: rowan::GreenNode,
+    range: rowan::TextRange,
+}
+
+impl Template {
+    pub fn id(&self) -> usize {
+        std::ptr::from_ref(self).addr()
+    }
+
+    pub fn body(&self) -> Node {
+        let root = Node::new_root(self.source.clone());
+        let n = match root.covering_element(self.range) {
+            rowan::NodeOrToken::Node(n) => n,
+            rowan::NodeOrToken::Token(t) => t.parent().expect("attached alias"),
+        };
+        n.ancestors()
+            .find(|v| v.kind() == K::TypeExpression && v.text_range() == self.range)
+            .expect("declared type expression")
+    }
+
+    fn read(decl: &Node, params: Option<&Node>, ty: &Node) -> Result<Source, Diagnostic> {
+        let mut names = Vec::new();
+        if let Some(list) = params {
+            for token in tokens(list).filter(|t| t.kind() == K::SigilIdentifier) {
+                let p = token.text().to_string();
+                if names.contains(&p) {
+                    return Err(error(list, Cause::Duplicate(p)));
+                }
+                names.push(p);
+            }
+        }
+        let mut dependencies = Vec::new();
+        for node in ty.descendants() {
+            match node.kind() {
+                K::TypeExpression => {
+                    if let Some(head) = tokens(&node).next() {
+                        match head.kind() {
+                            K::SigilIdentifier if !names.iter().any(|s| s == head.text()) => {
+                                return Err(error(&node, Cause::Unknown(head.text().to_owned())));
+                            }
+                            K::Identifier if head.text() == "_" => return Err(unsupported(&node)),
+                            K::Identifier => dependencies.push(head.text().to_owned()),
+                            _ => (),
+                        }
+                    }
+                }
+                K::TypeArrowTail | K::NamedRecordType | K::BracketRow => {
+                    return Err(unsupported(&node));
+                }
+                _ => (),
+            }
+        }
+        let template = Self {
+            source: decl.ancestors().last().unwrap().green().into_owned(),
+            range: ty.text_range(),
+            params: names,
+        };
+        Ok(Source::Template(Arc::new(template), dependencies))
+    }
+}
+
 enum Source {
     Name(String),
+    Template(Arc<Template>, Vec<String>),
     Record {
         shape: RecordShape,
         depends_on: Vec<(String, usize)>,
@@ -219,6 +287,7 @@ impl Aliases {
         let mut table = Table::default();
         for (body, aliases) in frames {
             table.has_records |= aliases.has_records();
+            table.templates.extend(aliases.0.templates.iter().cloned());
             let root = body.ancestors().last().unwrap();
             let key = ScopeKey::new(ScopeKey::green_address(&root), &body);
             match table.scopes.entry(key) {
@@ -250,6 +319,9 @@ impl Aliases {
                     match (value, right.0.names.get(name)) {
                         (Resolved::Scalar(a), Some(Resolved::Scalar(b))) => a == b,
                         (Resolved::Hidden, Some(Resolved::Hidden)) => true,
+                        (Resolved::Template(a), Some(Resolved::Template(b))) => {
+                            std::ptr::eq(&*a.source, &*b.source) && a.range == b.range
+                        }
                         (Resolved::Record(a), Some(Resolved::Record(b))) => {
                             std::ptr::eq(&*a.source, &*b.source) && a.range == b.range
                         }
@@ -277,9 +349,20 @@ impl Aliases {
         let mut edges = Vec::new();
         for decl in items.clone().filter(declaration) {
             let name = identifier(&decl)?;
-            let ty = one(&decl, K::TypeExpression)?;
+            let mut parts = decl.children().peekable();
+            let params = parts.next_if(|n| n.kind() == K::DeclarationTypeParameterList);
+            let ty = parts
+                .next()
+                .filter(|n| n.kind() == K::TypeExpression && parts.peek().is_none())
+                .ok_or_else(|| unsupported(&decl))?;
             let rhs = ungroup_source(ty.clone());
-            let source = if empty_tuple(&rhs) {
+            let source = if records
+                && (params.is_some() || rhs.children().any(|n| n.kind() == K::TypeApplyArgument))
+            {
+                Template::read(&decl, params.as_ref(), &ty)?
+            } else if params.is_some() {
+                return Err(unsupported(&decl));
+            } else if empty_tuple(&rhs) {
                 Source::Name("unit".into())
             } else if rhs.first_child().is_none()
                 && let Some(name) = bare_name(&rhs)
@@ -348,6 +431,13 @@ impl Aliases {
                     add(name)
                 }
                 Source::Name(_) => {}
+                Source::Template(_, dependencies) => {
+                    for name in dependencies {
+                        if names.contains(name) {
+                            add(name);
+                        }
+                    }
+                }
                 Source::Record { depends_on, .. } => {
                     for (name, _) in depends_on {
                         if inherited(name).is_none() {
@@ -371,6 +461,10 @@ impl Aliases {
         while let Some(index) = todo.pop() {
             let (source, name, _, decl) = &edges[index];
             let value = match source {
+                Source::Template(template, _) => {
+                    table.templates.push(template.clone());
+                    Resolved::Template(template.clone())
+                }
                 Source::Name(from) => builtin(from).map(Resolved::Scalar).unwrap_or_else(|| {
                     table
                         .names
@@ -399,6 +493,12 @@ impl Aliases {
                     Resolved::Record(shape)
                 }
             };
+            if let Resolved::Template(t) = &value
+                && !t.params.is_empty()
+                && matches!(source, Source::Name(_))
+            {
+                return Err(error(decl, Cause::Arity));
+            }
             if matches!(value, Resolved::Record(_)) {
                 if name == "range"
                     || decl
@@ -506,6 +606,20 @@ impl Aliases {
             return None;
         };
         Some(*name)
+    }
+
+    pub fn templates(&self) -> &[Arc<Template>] {
+        &self.0.templates
+    }
+
+    pub fn applied_at(&self, site: &Node) -> Option<&Template> {
+        if self.0.templates.is_empty() || site.children().any(|t| t.kind() == K::TypePathTail) {
+            return None;
+        }
+        let Resolved::Template(t) = self.resolved_at(site, &identifier(site).ok()?)? else {
+            return None;
+        };
+        Some(t)
     }
 
     pub fn contains_at(&self, site: &Node, name: &str) -> bool {
