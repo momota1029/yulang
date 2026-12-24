@@ -220,6 +220,25 @@ NCBI の `fasterq-dump` に渡して FASTQ として読む。通常の FASTQ は
 固定版 Y2 `docs/language/server-resource-contract.md` の Request / Response Policy と
 Native Socket Startup Slice。[実行境界と核の範囲](../notes/design/2026-12-24-native-requests.md)を参照。
 
+### `std::io::process` の実行　〔確定、2026-12-24〕
+
+`std::io::process::run program args` は実行ファイル名を `str`、引数列を
+`list str` で受け取る。通常のネイティブ実行ではシェルを挟まずに子を起動し、
+標準入力を閉じて終了を待つ。結果は `std::io::process::output` である。
+
+| フィールド | 型 | 内容 |
+| --- | --- | --- |
+| `code` | `opt int` | 終了コードがあれば非ゼロでも `just`。シグナル終了は `nil` |
+| `stdout` | `std::text::bytes::bytes` | 子の標準出力 |
+| `stderr` | `std::text::bytes::bytes` | 子の標準エラー出力 |
+
+起動や入出力の失敗は `process_err::failed str` で捕捉できる。操作
+`std::io::process::process::exec` は引数の組を取り、結果を
+`result output process_err` で返す。プレビューと未対応ホストでは子を起動しない。
+
+出典は 2026-12-24 のユーザー決定（標準のプロセス起動、標準入出力と終了の契約）と
+[§5 の操作と捕捉](05-effects.md)。[実行境界と核の範囲](../notes/design/2026-12-24-native-requests.md)を参照。
+
 ## 確認してほしい点
 
 なし（K1・K2 は反映済み）。

@@ -50,4 +50,18 @@ theorem other_slot (s : Slots) (i j : Nat) (ne : j ≠ i) :
     (spend (spend s i).2 j).1 = (spend s j).1 := by
   simp [spend, ne]
 
+structure Output where
+  code : Option Int
+  stdout : List UInt8
+  stderr : List UInt8
+
+def complete : Except String (Option Int × List UInt8 × List UInt8) → Except String Output
+  | .error msg => .error msg
+  | .ok (status, out, err) => .ok ⟨status, out, err⟩
+
+theorem child_exit (status : Option Int) (out err : List UInt8) :
+    complete (.ok (status, out, err)) = .ok ⟨status, out, err⟩ := rfl
+
+theorem child_failure (msg : String) : complete (.error msg) = .error msg := rfl
+
 end Yulang.NativeRequests
