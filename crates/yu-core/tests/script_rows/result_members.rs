@@ -599,3 +599,16 @@ say x"#
         "[0, 0]\n"
     );
 }
+
+#[test]
+fn a_member_alias_supplies_a_function_until_called() {
+    for prefix in [
+        "pub f ():int = {my g = Zero::zero; g}",
+        "pub f ():int = Zero::zero",
+        "use Zero::zero\npub f ():int = zero",
+    ] {
+        rejected(&with_zeros(&format!("{prefix}\nsay 7")));
+    }
+    let closed = with_zeros("pub f ():int = {my g = Zero::zero; g ()}\nsay: f ()");
+    assert_eq!(output(&closed), "0\n");
+}

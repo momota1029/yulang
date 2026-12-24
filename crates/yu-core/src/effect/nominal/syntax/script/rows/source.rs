@@ -1480,7 +1480,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         self.g.erase_source_closure(n);
         let id = self.expression(n, now)?;
         if self.g.source_closures_enabled() {
-            if n.kind() == K::LambdaExpression {
+            if n.kind() == K::LambdaExpression || self.member_value(self.params, n) {
                 self.g.record_source_closure(n, n);
             } else if matches!(
                 n.kind(),
@@ -1801,23 +1801,24 @@ impl<'a, 'lib> Source<'a, 'lib> {
     // in the evaluation prefix must not lend a later expression evidence
     // that the prefix completes.
     fn known_prefix_value(&self, env: &HashMap<String, Id>, value: &Node) -> bool {
-        Self::strict_source_value(value, &|name| {
-            if matches!(name, "true" | "false") {
-                return true;
-            }
-            if let Some(id) = env.get(name) {
-                self.g
-                    .locals
-                    .get(id)
-                    .is_some_and(|local| local.lambda_value && local.applied == 0)
-            } else {
-                self.d
-                    .global_at(self.position, name, value)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|v| matches!(v, Data::Function(f) if !f.params.is_empty()))
-            }
-        })
+        self.member_value(env, value)
+            || Self::strict_source_value(value, &|name| {
+                if matches!(name, "true" | "false") {
+                    return true;
+                }
+                if let Some(id) = env.get(name) {
+                    self.g
+                        .locals
+                        .get(id)
+                        .is_some_and(|local| local.lambda_value && local.applied == 0)
+                } else {
+                    self.d
+                        .global_at(self.position, name, value)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|v| matches!(v, Data::Function(f) if !f.params.is_empty()))
+                }
+            })
     }
 
     // The value restriction is about generalization, not evidence that

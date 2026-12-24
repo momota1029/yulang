@@ -380,12 +380,16 @@ impl Graph {
 }
 
 impl Source<'_, '_> {
-    pub(super) fn member_template(
-        &mut self,
+    fn bare_member(
+        &self,
+        env: &HashMap<String, Id>,
         call: &bindings::values::Application,
-    ) -> Option<Rc<stored::Local>> {
+    ) -> Option<&Arc<Signature>> {
+        if call.head.kind() != K::IdentifierExpression {
+            return None;
+        }
         let name = identifier(&call.head).ok()?;
-        let sig = match call.arguments.as_slice() {
+        Some(match call.arguments.as_slice() {
             [path]
                 if path.kind() == K::PathTail
                     && self
@@ -398,7 +402,7 @@ impl Source<'_, '_> {
                     .results
                     .member(&name, &identifier(path).ok()?)?
             }
-            [] if !self.params.contains_key(&name)
+            [] if !env.contains_key(&name)
                 && self
                     .d
                     .global_at(self.position, &name, &call.head)
@@ -412,7 +416,21 @@ impl Source<'_, '_> {
                     .ok()??
             }
             _ => return None,
-        };
+        })
+    }
+
+    pub(super) fn member_value(&self, env: &HashMap<String, Id>, site: &Node) -> bool {
+        !self.d.attached.results.is_empty()
+            && site.kind() == K::OperatorChain
+            && bindings::values::Application::read(site)
+                .is_some_and(|call| self.bare_member(env, &call).is_some())
+    }
+
+    pub(super) fn member_template(
+        &mut self,
+        call: &bindings::values::Application,
+    ) -> Option<Rc<stored::Local>> {
+        let sig = self.bare_member(self.params, call)?.clone();
         let mut g = Graph::with_casts(self.d);
         let mut src = Source {
             marker: None,
@@ -426,7 +444,7 @@ impl Source<'_, '_> {
             owner: self.owner,
             schedule: self.schedule,
         };
-        let root = src.result_member(sig, &call.head)?;
+        let root = src.result_member(&sig, &call.head)?;
         g.initializer = Some(root);
         if !g.solve()? {
             return None;
@@ -439,6 +457,9 @@ impl Source<'_, '_> {
             arguments: Vec::new(),
             prefix,
             applied: 0,
+            // Taking a member supplies a function. Its final application can
+            // still have effects or fail to return, just like a named lambda.
+            lambda_value: !sig.inputs.is_empty(),
         }))
     }
 }
