@@ -1814,6 +1814,11 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.local_capture
 #print axioms Yulang.RegisterCalls.checked_block
 #print axioms Yulang.RegisterCalls.remaining
+#print axioms Yulang.RegisterLoops.division
+#print axioms Yulang.RegisterLoops.miss
+#print axioms Yulang.RegisterLoops.suffix
+#print axioms Yulang.RegisterLoops.indexed
+#print axioms Yulang.RegisterLoops.resume
 #print axioms Yulang.RegisterCalls.expand_window
 #print axioms Yulang.RegisterCalls.consume
 #print axioms Yulang.RegisterCalls.retained_operand
