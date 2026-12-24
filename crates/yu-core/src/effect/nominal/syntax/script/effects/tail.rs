@@ -119,7 +119,10 @@ impl Driver<'_> {
             let pure_test = local.condition.is_some()
                 && match origin {
                     Origin::Function(f) => f.inferred.get().is_some_and(|s| {
-                        matches!(s.pure_result(f.params.len()), Some(rows::PureResult::Scalar))
+                        matches!(
+                            s.pure_result(f.params.len()),
+                            Some(rows::PureResult::Scalar)
+                        )
                     }),
                     Origin::Dictionary(..) => false,
                 };
