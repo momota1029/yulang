@@ -13,6 +13,7 @@ mod lower;
 mod native;
 mod nested;
 mod portable;
+mod stateful;
 
 type Slot = u8;
 
@@ -209,6 +210,7 @@ impl Kernel {
 
 #[derive(Default)]
 pub(super) struct Engine {
+    local: stateful::Cache,
     templates: Vec<nested::Template>,
     portable: portable::Workspace,
     columns: exact::Columns,

@@ -155,6 +155,10 @@ pub struct Report {
     pub silent_steps: usize,
     /// Numeric predicates checked on every item before committing a for loop.
     pub checked_steps: usize,
+    /// Complete iterations committed by an integer range with local state.
+    pub local_steps: usize,
+    /// Transfers to Step with the first uncommitted item still pending.
+    pub local_stops: usize,
     /// Sequential fold elements evaluated as unboxed transitions.
     pub reduced: usize,
     /// Sequential map elements appended after checked scalar calls.

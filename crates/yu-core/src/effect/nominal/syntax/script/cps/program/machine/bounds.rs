@@ -23,20 +23,29 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return;
         }
         let Ok(sequence) = self.read(seq) else { return };
-        let Some((source, len)) = Source::from(&sequence) else {
-            return;
-        };
-        if let Source::Range(start) = source
-            && let Some(span) = Span::new(start, len)
-            && let Some(calls) = self.silent_interval(item, exit, span)
-        {
-            if TRACE {
-                self.report.calls += calls * len;
-                self.report.silent_steps += len;
+        if let Some((source, len)) = Source::from(&sequence) {
+            if let Source::Range(start) = source
+                && let Some(span) = Span::new(start, len)
+                && let Some(calls) = self.silent_interval(item, exit, span)
+            {
+                if TRACE {
+                    self.report.calls += calls * len;
+                    self.report.silent_steps += len;
+                }
+                self.pc = exit;
+                return;
             }
-            self.pc = exit;
-        } else if (256..=lanes::MAX_CELLS).contains(&len) && position.checked_add(1) == Some(item) {
-            let _ = self.checked_loop(&source, len, item, position, exit);
+            if (256..=lanes::MAX_CELLS).contains(&len) && position.checked_add(1) == Some(item) {
+                let _ = self.checked_loop(&source, len, item, position, exit);
+                if self.pc == exit {
+                    return;
+                }
+            }
+        }
+        if let V::Range(span) = sequence
+            && position.checked_add(1) == Some(item)
+        {
+            self.local_range(&span, position, item, exit);
         }
     }
 
