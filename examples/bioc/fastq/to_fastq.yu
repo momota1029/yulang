@@ -1,0 +1,11 @@
+// Copy one file to stdout. The typed source is selected at the CLI
+// boundary, keeping every input on a streaming path.
+use std::bioc::fastq::*
+
+my name = case args::get():
+    [path] -> path
+    _ -> builtin::abort "expected a local .fastq, .fastq.gz or .sra file"
+my path = std::text::path::of_bytes: std::text::str::to_bytes name
+if name.ends_with ".sra" or name.ends_with ".SRA": (sra_file path).print_fastq
+else if name.ends_with ".gz" or name.ends_with ".GZ": (gzip_fastq path).print_fastq
+else: (fastq_file path).print_fastq

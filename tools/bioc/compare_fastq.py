@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Check local FASTQ conversions with synthetic records, optionally including SRA Toolkit."""
+
+import argparse
+import gzip
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from atomic_output import output_file
+
+HERE = Path(__file__).resolve().parent
+PAIR1 = b"@alpha/1\nACGT\n+\n!#I~\n"
+PAIR2 = b"@alpha/2\nNN\n+\nI!\n"
+PAIR3 = b"@beta/1\nNATG\n+\n@A+B\n"
+PAIR4 = b"@beta/2\nTC\n+\n+@\n"
+PAIRS = PAIR1 + PAIR2 + PAIR3 + PAIR4
+
+
+def run(*args, error=None):
+    result = subprocess.run(
+        args, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False
+    )
+    message = result.stderr.decode("utf-8", errors="replace")
+    if error is None:
+        if result.returncode:
+            raise AssertionError((args, message[:800]))
+    elif result.returncode == 0 or error not in message or "Traceback" in message:
+        raise AssertionError((args, result.returncode, message[:800]))
+    return result.stdout
+
+
+def compare(cli, source, expected=None, error=None):
+    destination = source.with_name("fresh.fastq")
+    stdout = run(
+        sys.executable, "-B", HERE / "to_fastq.py", "--cli", cli, source, destination,
+        error=error,
+    )
+    if stdout or list(source.parent.glob("yulang-read-*")):
+        raise AssertionError(("unexpected output or scratch directory", source))
+    if error:
+        if os.path.lexists(destination):
+            raise AssertionError(("partial file published", source))
+        return
+    data = destination.read_bytes()
+    if data != expected:
+        raise AssertionError((source, len(data), data[:120], len(expected), expected[:120]))
+    destination.unlink()
+
+
+def plain(cli, root):
+    plain = root / "-input with space.fq"
+    plain.write_bytes(PAIRS)
+    compare(cli, plain, PAIRS)
+    # Newlines are normalized. Header text and score bytes are not trimmed.
+    plain.write_bytes("@雪/1 note \r\nA\r\nC\r\n+雪/1\r\n@\r\n+".encode())
+    compare(cli, plain, "@雪/1 note \nAC\n+雪/1\n@+\n".encode())
+    plain.write_bytes(PAIRS + b"@third\nA\n+\n")
+    compare(cli, plain, error="incomplete FASTQ record 5")
+
+    existing = root / "existing.fastq"
+    existing.write_bytes(b"previous")
+    run(sys.executable, "-B", HERE / "to_fastq.py", "--cli", cli, plain, existing,
+        error="output already exists")
+    if existing.read_bytes() != b"previous":
+        raise AssertionError("existing file changed")
+    # The destination may also appear while decoding the input.
+    late = root / "late.fastq"
+    try:
+        with output_file(late) as pending:
+            pending.write_bytes(PAIRS)
+            late.write_bytes(b"concurrent")
+    except FileExistsError:
+        pass
+    else:
+        raise AssertionError("published over a concurrent writer")
+    if late.read_bytes() != b"concurrent" or pending.exists():
+        raise AssertionError("did not clean up the failed publication")
+    print("Plain FASTQ, wrapped CRLF, unterminated final line and no-overwrite checks matched")
+
+
+def compressed(cli, root):
+    path = root / "joined.fastq.gz"
+    # Separate chunks inside a UTF-8 code point and across CRLF.
+    data = "@長/1\tpaired\r\nAC\r\n+長/1\r\n@+\r\n".encode() + PAIRS
+    points = [0, 2, data.index(b"\n"), data.index(b"\n"), len(data)-1, len(data)]
+    path.write_bytes(b"".join(gzip.compress(data[a:b]) for a,b in zip(points,points[1:])))
+    compare(cli, path, data.replace(b"\r\n", b"\n"))
+    path.write_bytes(gzip.compress(b""))
+    compare(cli, path, b"")
+    long_record = b"@read\n" + b"A"*70001 + b"\n+\n" + b"!"*70001 + b"\n"
+    path.write_bytes(gzip.compress(long_record + PAIRS))
+    compare(cli, path, long_record + PAIRS)
+    damaged = bytearray(gzip.compress(PAIRS))
+    damaged[-8] ^= 1
+    for bad in [damaged, gzip.compress(PAIRS)[:-1], gzip.compress(PAIRS)+b"junk"]:
+        path.write_bytes(bad)
+        compare(cli, path, error="std::io::read_stream: gzip")
+    path.write_bytes(gzip.compress(PAIRS + b"@bad\nX\n+\n!!\n"))
+    compare(cli, path, error="too many FASTQ scores at record 5")
+    print("Joined gzip members, long lines, empty input, CRC, truncation and bad final record checked")
+
+
+def archives(cli, root):
+    # Build both local archives from four artificial reads. No network access.
+    (root / "left.fq").write_bytes(PAIR1 + PAIR3)
+    (root / "right.fq").write_bytes(PAIR2 + PAIR4)
+    for named in [True, False]:
+        key = "named" if named else "anonymous"
+        path = root / f"{key} pairs.sra"
+        flags = [] if named else ["--no-readnames"]
+        run("latf-load", "--quality", "PHRED_33", "--platform", "ILLUMINA",
+            "--cache-size", "8", "--tmpfs", root, "--output", key, *flags,
+            "left.fq", "right.fq")
+        run("kar", "-c", path, "-d", key)
+        expected = PAIRS if named else PAIRS.replace(b"alpha",b"1").replace(b"beta",b"2")
+        compare(cli, path, expected)
+    path = root / "broken.sra"
+    path.write_bytes(b"not an archive")
+    compare(cli, path, error="fasterq-dump")
+    print("SRA Toolkit matched four reads with stored and numeric names and rejected bad input")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cli", type=Path)
+    parser.add_argument("--sra", action="store_true", help="also require latf-load, kar and fasterq-dump")
+    parser.add_argument("--plain", action="store_true", help="only test plain files on a standard build")
+    args = parser.parse_args()
+    if args.sra and args.plain:
+        parser.error("--sra and --plain are mutually exclusive")
+    cli = args.cli.resolve(strict=True)
+    previous = Path.cwd()
+    with tempfile.TemporaryDirectory(prefix="yu-fastq-") as folder:
+        root = Path(folder).resolve()
+        try:
+            os.chdir(root)
+            settings = root / "user-settings.mkfg"
+            settings.write_text('/repository/remote/disabled = "true"\n', encoding="utf-8")
+            os.environ.update(HOME=str(root), TMPDIR=str(root), NCBI_SETTINGS=str(settings))
+            plain(cli, root)
+            if not args.plain:
+                compressed(cli, root)
+            if args.sra:
+                archives(cli, root)
+        finally:
+            os.chdir(previous)
+
+
+if __name__ == "__main__":
+    main()

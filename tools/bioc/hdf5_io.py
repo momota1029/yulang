@@ -3,14 +3,13 @@
 
 import argparse
 import csv
-import os
 import sys
-import tempfile
-from contextlib import contextmanager, nullcontext
+from contextlib import nullcontext
 from pathlib import Path
 
 import h5py
 import numpy as np
+from atomic_output import output_file
 from hdf5_sparse import from_mtx, to_mtx
 from hdf5_values import dataset_at, field_value, flag, interval, missing_token, numeric_block
 
@@ -157,18 +156,6 @@ def from_text(stream, handle, *, dataset="/matrix", tsv=False, hdf5array=False, 
     if batch:
         flush()
     axis_dataset(group, data, 0, names, hdf5array)
-
-
-@contextmanager
-def output_file(path):
-    # Publish only a complete file. The final link also rejects a path
-    # that another writer created after the conversion started.
-    if os.path.lexists(path):
-        raise FileExistsError(f"output already exists at {path}")
-    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
-        temp = Path(folder) / "output"
-        yield temp
-        os.link(temp, path)
 
 
 def write_hdf5(args, stream, handle):

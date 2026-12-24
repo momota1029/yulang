@@ -53,6 +53,22 @@ def cases():
         checks.append(((module, name), f"({handler}{call}){suffix}", f"({handler}{reference}){suffix}"))
 
     checks = []
+    for call in ("record.fastq_id", "record.fastq_phred33", "record.fastq_phred64",
+                 "record.format_fastq", "reads.read_fastq", "reads.fold_fastq 0 size",
+                 "reads.fold_fastq_blocks 1 0 count"):
+        check("fastq", call)
+    check("fastq", "reads.print_fastq", handler="discard: ")
+    yield "fastq", r"""
+use std::bioc::fastq::*
+my reads = fastq_text "@a/1 note\nNN\n+a/1\n@I\n@a/2\nT\n+\n!"
+my record = reads.read_fastq[0]
+my size n i r = n+r.sequence.len
+my count n i rs = n+builtin::length rs
+my discard (x:[out] _) = catch x:
+    out::write line, k -> discard: k ()
+""", checks
+
+    checks = []
     for call in ("file.h5_row_ids 0 2", "file.h5_col_ids 0 3", "file.read_h5_rows 0 2",
                  "file.read_h5_cols 0 3", "file.read_h5_block 0 2 0 3",
                  "file.fold_h5_blocks 2 0 count", "file.fold_h5_col_blocks 3 0 count",
