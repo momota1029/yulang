@@ -2795,6 +2795,26 @@ const badNestedAnnotation = run("say: case ((true,41),2): _ -> 7, ((n:int,b),x) 
 assert.equal(badNestedAnnotation.error.message, "InconsistentTypes");
 assert.equal(badNestedAnnotation.stdout, "");
 
+// Scalar ascriptions on a tagged payload bind a view, not a new test.
+const typedTaggedScalar = run(read("../../../crates/yu-core/tests/fixtures/tagged-scalar-annotation.yu").toString("utf8"));
+assert.equal(typedTaggedScalar.error, null);
+assert.equal(typedTaggedScalar.stdout, "41.0\n41\n41.0\n41\n41.0\n8\n42.0\n");
+assert.deepEqual(typedTaggedScalar.types, [
+    ["typed", "int -> float"],
+    ["guarded", "int -> [out] int"],
+    ["dormant", "int -> [out] float"],
+    ["flag", "bool -> int"],
+    ["exact", "int -> float"],
+]);
+for (const source of [
+    "our p(n:int)=case (:pt n): :pt (x:float)->x, :pt y->{my wrong:int=true;y}\nsay 3",
+    "our p(n:int)=case (:pt n): :pt (x:float)->x, :pt y if 3->y\nsay: p 41",
+]) {
+    const invalid = run(source);
+    assert.equal(invalid.error.message, "InconsistentTypes", source);
+    assert.equal(invalid.stdout, "", source);
+}
+
 // A directly constructed scalar tag uses the same payload for coverage, bindings and guards.
 const taggedScalarSource = read("../../../crates/yu-core/tests/fixtures/tagged-scalar-case.yu").toString("utf8");
 const taggedScalar = run(taggedScalarSource);

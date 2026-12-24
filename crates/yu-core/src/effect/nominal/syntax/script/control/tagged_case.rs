@@ -6,8 +6,10 @@ use super::*;
 pub(in super::super) enum Route {
     Tuple,
     Scalar {
-        // Binders alone impose no scalar constraint.
+        // Only literal tests constrain this domain. An annotation
+        // creates a separate view of the original payload in its arm.
         base: Option<Base>,
+        annotated: bool,
         coverage: Check<()>,
     },
 }
@@ -155,9 +157,26 @@ impl Case {
         };
         let mut destructures_tuple = false;
         let mut scalar_base = None;
+        let mut annotated = false;
+        let mut annotation_error = None;
         let mut scalar_patterns = Vec::new();
         let mut arms = Vec::new();
         for (projected, guard, body) in project_rows(&label, block)? {
+            if annotated_field_head(&projected).is_some() {
+                annotated = true;
+                // §3b.7. This is an irrefutable scalar binder, not
+                // a test of the declared type. Retain a malformed
+                // annotation diagnostic even on a dormant arm.
+                match pattern::case_annotation(d.types_at(&projected), &projected) {
+                    Ok(Some((pat, _, _))) => scalar_patterns.push((pat, guard.is_some())),
+                    Ok(None) => return None,
+                    Err(issue) => {
+                        annotation_error.get_or_insert(issue);
+                    }
+                }
+                arms.push((projected, guard, body));
+                continue;
+            }
             let head = single(&pattern::ungroup(&projected)).ok()?;
             if head.kind() == K::ParenthesizedPattern && product::comma(&head) {
                 if head.children().count() != tuple_arity? {
@@ -186,7 +205,7 @@ impl Case {
             arms.push((projected, guard, body));
         }
         let route = if destructures_tuple {
-            if scalar_base.is_some() {
+            if scalar_base.is_some() || annotated {
                 return None;
             }
             Route::Tuple
@@ -195,6 +214,11 @@ impl Case {
             // scope. Do not choose the projected path if name lookup would
             // disagree with either of the other two readers.
             for (pat, _, _) in &arms {
+                if annotated_field_head(pat).is_some() {
+                    // The source and execution check the annotation
+                    // in the declaration scope returned above.
+                    continue;
+                }
                 let head = single(&pattern::ungroup(pat)).ok()?;
                 let a = Atom::read(d.types_at(&head), &head).ok()?;
                 let b = Atom::read(&d.types, &head).ok()?;
@@ -204,9 +228,15 @@ impl Case {
             }
             Route::Scalar {
                 base: scalar_base,
-                coverage: pattern::cover(
-                    block,
-                    scalar_patterns.iter().map(|(pat, guard)| (pat, *guard)),
+                annotated,
+                coverage: annotation_error.map_or_else(
+                    || {
+                        pattern::cover(
+                            block,
+                            scalar_patterns.iter().map(|(pat, guard)| (pat, *guard)),
+                        )
+                    },
+                    Err,
                 ),
             }
         };
@@ -218,10 +248,15 @@ impl Case {
         })
     }
 
-    pub(in super::super) fn has_tests(&self) -> bool {
+    pub(in super::super) fn requires_matrix(&self) -> bool {
         matches!(
             self.route,
-            Route::Tuple | Route::Scalar { base: Some(_), .. }
+            Route::Tuple
+                | Route::Scalar { base: Some(_), .. }
+                | Route::Scalar {
+                    annotated: true,
+                    ..
+                }
         )
     }
 
@@ -229,7 +264,7 @@ impl Case {
     // payload shapes (closures, references, lists) retain tag_arms and
     // its existing binding machinery.
     pub(super) fn needs_lowering(&self, subject: &Data) -> bool {
-        self.has_tests()
+        self.requires_matrix()
             || matches!(
                 subject,
                 Data::Symbol(Tag::Symbol(_), Some(value))
@@ -259,11 +294,18 @@ impl Case {
             Route::Tuple => {
                 d.caller_rows(env, payload, block, false, self.arms.into_iter().map(Ok))
             }
-            Route::Scalar { base, coverage } => {
+            Route::Scalar {
+                base,
+                annotated,
+                coverage,
+            } => {
                 coverage?;
                 let raw = d.scalar_input(payload, &self.argument);
                 if matches!(raw, Data::Never(_)) {
                     return Ok(raw);
+                }
+                if annotated && !matches!(raw, Data::Scalar(..) | Data::Inferred(..)) {
+                    return Err(mismatch(&self.argument));
                 }
                 // The subject has already run once. Multiple tests and
                 // binders share its value, including a computed expression.

@@ -35,6 +35,22 @@ fn check(src: &str, expected: &str) -> Report {
 }
 
 #[test]
+fn tagged_scalar_annotations_preserve_the_payload_view_on_both_machines() {
+    check(
+        include_str!("fixtures/tagged-scalar-annotation.yu"),
+        "41.0\n41\n41.0\n41\n41.0\n8\n42.0\n",
+    );
+    let bad =
+        "our p(n:int)=case (:pt n): :pt (x:float)->x, :pt y->{my wrong:int=true;y}\nsay: p 41";
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_cps_program_at(bad.into(), None)
+            .is_err()
+    );
+}
+
+#[test]
 fn stored_arrows_use_the_same_value_views_and_effect_order() {
     check(
         include_str!("fixtures/stored-arrow.yu"),

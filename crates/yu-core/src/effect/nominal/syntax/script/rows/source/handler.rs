@@ -399,7 +399,7 @@ impl<'lib> Source<'_, 'lib> {
             return None;
         }
         if let Some(plan) = control::tagged_case::Case::read(self.d, &case.subject, &case.block)
-            && (plan.has_tests() || !unit_result(plan.argument.clone()))
+            && (plan.requires_matrix() || !unit_result(plan.argument.clone()))
         {
             if let control::tagged_case::Route::Scalar {
                 coverage: Err(issue),

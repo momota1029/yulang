@@ -1281,6 +1281,17 @@ Rust–Lean 対応を証明したものではない。
 既存の `Fresh.ProductCoverage.Matrix` に入る無条件の束縛と、その入力の型制約の組である。
 `Fresh.Effect.Branch.Term.case_all` の全腕の静的検査も維持する。組の選択肢や型一般に拡張した主張ではない。
 
+直接構成した既知の同じ構造タグ `:pt n` を `:pt (x:float)` で照合するときも、
+注釈はその腕のスカラー束縛の型を制約する（[§3b.7](../../spec/03b-patterns.md)）。
+元の引数から腕の注釈ポートへの辺を張り、スカラーの拡張後の値をその束縛にだけ渡す。
+他の腕は元の引数を読む。注釈は新しい判定ではなく無条件の束縛であり、リテラル試験の
+型や被覆を変えない。ガードは選ばれ得る腕でだけ実行し、全ての腕の型と効果を静的に
+調べる。未知の注釈名や束縛名の誤りも、未到達なら取り除くということはしない。
+[CasePatterns.Typing.narrow](../../lean/Yulang/CasePatterns.lean) と
+[CommonPatternSourceArmsSolved.all_parameter_environments](../../lean/Yulang/CommonPatternSourceArmsSolved.lean)
+の解決済みパターンと全腕の型付けに対応する。同じタグの単純なスカラー束縛を対象とし、
+異なるタグ、組を経由する注釈、ラベルや catch、一般のソースと核との対応はここから従わない。
+
 位置付き組だけをたどる単一のパターン経路でも、スカラー注釈が付いた要素には
 同じ注釈ポートを使う。例えば `((n:float,b),x) as whole` では `n` だけが
 拡張後の値を読み、`whole` は元の組を読む。内側の組の別名や選択肢を含む経路、

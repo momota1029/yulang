@@ -1,0 +1,19 @@
+our typed(n:int) = case (:pt n):
+    :pt (x:float) -> x
+our guarded(n:int) = case (:pt {say n;n}):
+    :pt (x:float) if {say x;false} -> 0
+    :pt raw -> raw
+our dormant(n:int) = case (:pt n):
+    :pt (x:float) -> x
+    :pt raw -> {say 99;raw}
+our flag(b:bool) = case (:pt b):
+    :pt true -> 7
+    :pt (x:bool) -> 8
+our exact(n:int) = case (:pt n):
+    :pt 0 -> 0.0
+    :pt (x:float) -> x
+say: typed 41
+say: guarded 41
+say: dormant 41
+say: flag false
+say: exact 42

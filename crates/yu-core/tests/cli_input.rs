@@ -13,6 +13,22 @@ fn cli(args: &[&str]) -> Output {
 }
 
 #[test]
+fn tagged_scalar_annotations_keep_order_and_check_dormant_types() {
+    let source = include_str!("fixtures/tagged-scalar-annotation.yu");
+    let valid = cli(&["run", "-e", source]);
+    assert!(valid.status.success(), "{valid:?}");
+    assert_eq!(valid.stdout, b"41.0\n41\n41.0\n41\n41.0\n8\n42.0\n");
+    for bad in [
+        "our p(n:int)=case (:pt n): :pt (x:float)->x, :pt y->{my wrong:int=true;y}\nsay 3",
+        "our p(n:int)=case (:pt n): :pt x->x, :pt (y:missing_type)->y\nsay: p 41",
+    ] {
+        let rejected = cli(&["run", "-e", bad]);
+        assert!(!rejected.status.success(), "{rejected:?}");
+        assert!(rejected.stdout.is_empty());
+    }
+}
+
+#[test]
 fn stored_arrows_check_and_run_the_declared_view() {
     let source = include_str!("fixtures/stored-arrow.yu");
     let valid = cli(&["run", "-e", source]);

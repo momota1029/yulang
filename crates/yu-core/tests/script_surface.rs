@@ -14,6 +14,88 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn directly_tagged_scalar_annotations_bind_only_the_typed_view() {
+    let source = include_str!("fixtures/tagged-scalar-annotation.yu");
+    assert_eq!(run(source).1, "41.0\n41\n41.0\n41\n41.0\n8\n42.0\n");
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("typed".into(), Some("int -> float".into())),
+            ("guarded".into(), Some("int -> [out] int".into())),
+            ("dormant".into(), Some("int -> [out] float".into())),
+            ("flag".into(), Some("bool -> int".into())),
+            ("exact".into(), Some("int -> float".into())),
+        ]
+    );
+}
+
+#[test]
+fn directly_tagged_scalar_annotations_check_dormant_arms() {
+    for (source, cause) in [
+        (
+            "our p(n:int)=case (:pt n): :pt (x:float)->x, :pt y->{my wrong:int=true;y}\nsay: p 41",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "our p(n:int)=case (:pt n): :pt (x:float)->x, :pt y if 3->y\nsay: p 41",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "our p()=case (:pt true): :pt x->x, :pt (y:float)->y\nsay: p()",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "our p(n:int)=case (:pt n): :pt (x:float) if true->x\nsay: p 41",
+            Cause::NonExhaustiveCase,
+        ),
+    ] {
+        let issue = compile(source).err().expect(source);
+        assert_eq!(issue.cause, cause, "{source}: {issue:?}");
+    }
+    use yu_syntax::SyntaxKind as K;
+    for (source, kind, site) in [
+        (
+            "our p(n:int)=case (:pt n): :pt x->x, :pt (y:missing_type)->y\nsay: p 41",
+            K::TypeExpression,
+            "missing_type",
+        ),
+        (
+            "our p(n:int)=case (:pt n): :pt x->x, :pt (true:int)->1\nsay: p 41",
+            K::IdentifierPattern,
+            "true",
+        ),
+        (
+            "our p(n:int)=case (:pt n): :pt x->x, :pt (_:int)->1\nsay: p 41",
+            K::IdentifierPattern,
+            "_",
+        ),
+        (
+            "enum color=red|blue\nuse color::*\nour p(n:int)=case (:pt n): :pt x->x, :pt (red:int)->1\nsay: p 41",
+            K::IdentifierPattern,
+            "red",
+        ),
+    ] {
+        let issue = compile(source).err().expect(source);
+        assert_eq!(issue.cause, Cause::Unsupported(kind), "{source}: {issue:?}");
+        assert_eq!(source[issue.range].trim(), site, "{source}");
+    }
+    let bad = "our p(n:int)=case (:pt n): :pt (x:float)->x, :pt y->{my wrong:int=true;y}";
+    for tail in ["say 3", "say: p 41"] {
+        let source = format!("{bad}\n{tail}");
+        assert_eq!(
+            compile(&source).err().expect(&source).cause,
+            Cause::InconsistentTypes
+        );
+    }
+    let deferred = "our p(n:int)=case (:pt n): :pt (x:float)->x, :pt y->{my ignored=(case 'go 0: _->0);my wrong:int=true;y}\nsay: p 41";
+    assert!(compile(deferred).is_err());
+}
+
+#[test]
 fn stored_arrows_publish_the_written_values_and_preserve_latent_effects() {
     let source = include_str!("fixtures/stored-arrow.yu");
     assert_eq!(
