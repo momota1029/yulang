@@ -66,6 +66,17 @@ theorem substitution (src : A → Kind) (dst : B → Kind) (f : A → Expr B)
   | name h => exact ok h
   | app g x hg hx => simp only [subst, infer, hg, hx]
 
+-- All alternatives of a nominal type use one substitution, even when
+-- a field only occurs in one of them. Selecting a tag cannot change
+-- the kind of a field, nor does specialization change the tag order.
+theorem payload (src : A → Kind) (dst : B → Kind) (f : A → Expr B)
+    (ok : ∀ h, infer dst (f h) = some (src h))
+    (cases : List (List (Expr A))) (tag : Nat) :
+    ((cases.map (List.map (subst f)))[tag]?).map (List.map (infer dst)) =
+      cases[tag]?.map (List.map (infer src)) := by
+  simp only [List.getElem?_map, Option.map_map, Function.comp_def, List.map_map]
+  simp only [substitution src dst f ok]
+
 -- A receiver-free member uses the resolved result's head and *all*
 -- supplied arguments before its trailing parameters as its dictionary key.
 -- The candidate table already incorporates visibility and uniqueness.

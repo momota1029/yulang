@@ -2633,6 +2633,7 @@ run_cmd do
 #print axioms Yulang.TypeConstructors.recover
 #print axioms Yulang.TypeConstructors.unique
 #print axioms Yulang.TypeConstructors.substitution
+#print axioms Yulang.TypeConstructors.payload
 #print axioms Yulang.TypeConstructors.result_dispatch
 #print axioms Yulang.TypeConstructors.unresolved
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.restore
