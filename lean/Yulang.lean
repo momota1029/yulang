@@ -307,6 +307,7 @@ import Yulang.BiocFiles
 import Yulang.BiocExchange
 import Yulang.Hdf5Tables
 import Yulang.ReadStreams
+import Yulang.FastqRecords
 import Yulang.BiocSummaries
 import Yulang.BiocSeries
 import Yulang.BiocMissing

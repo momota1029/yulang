@@ -3304,6 +3304,10 @@ run_cmd do
 #print axioms Yulang.ReadStreams.complete
 #print axioms Yulang.ReadStreams.drain_order
 #print axioms Yulang.ReadStreams.late_failure
+#print axioms Yulang.FastqRecords.graphic_iff
+#print axioms Yulang.FastqRecords.score_roundtrip
+#print axioms Yulang.FastqRecords.exact_boundary
+#print axioms Yulang.FastqRecords.consume_exactly
 #print axioms Yulang.BiocSummaries.one_pass
 #print axioms Yulang.BiocSummaries.stored_moments
 #print axioms Yulang.BiocSummaries.missing_mass
