@@ -2810,6 +2810,10 @@ const badNestedAnnotation = run("say: case ((true,41),2): _ -> 7, ((n:int,b),x) 
 assert.equal(badNestedAnnotation.error.message, "InconsistentTypes");
 assert.equal(badNestedAnnotation.stdout, "");
 
+const taggedNestedTuple = run(read("../../../crates/yu-core/tests/fixtures/tagged-nested-tuple.yu").toString("utf8"));
+assert.equal(taggedNestedTuple.error, null);
+assert.equal(taggedNestedTuple.stdout, "41\n41.0\n41\n41\n43\n43.0\n");
+
 // Directly tagged records use the closed record matrix and preserve typed field views.
 const taggedRecord = run(read("../../../crates/yu-core/tests/fixtures/tagged-record-case.yu").toString("utf8"));
 assert.equal(taggedRecord.error, null);

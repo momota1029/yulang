@@ -13,6 +13,14 @@ fn cli(args: &[&str]) -> Output {
 }
 
 #[test]
+fn directly_tagged_nested_positional_payloads() {
+    let source = include_str!("fixtures/tagged-nested-tuple.yu");
+    let output = cli(&["run", "-e", source]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"41\n41.0\n41\n41\n43\n43.0\n");
+}
+
+#[test]
 fn tagged_record_cases_keep_required_field_views_and_check_dormant_types() {
     let source = include_str!("fixtures/tagged-record-case.yu");
     let valid = cli(&["run", "-e", source]);

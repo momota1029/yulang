@@ -1,0 +1,11 @@
+our pick(n:int,b:bool) = case (:pt (({say n;n},b),2)):
+    :pt ((0,y),z) -> 0
+    :pt (((x:float),true),z) if {say x;false} -> 0
+    :pt ((x,true),z) -> x
+    :pt ((x,false),z) -> x+z
+our deep(n:int) = case (:pt (((n,true),2),3)):
+    :pt ((((x:float),y),z),w) -> x
+    _ -> {say 99;0.0}
+say: pick(41,true)
+say: pick(41,false)
+say: deep 43

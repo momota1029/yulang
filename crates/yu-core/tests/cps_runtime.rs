@@ -35,6 +35,14 @@ fn check(src: &str, expected: &str) -> Report {
 }
 
 #[test]
+fn directly_tagged_nested_positional_payloads() {
+    check(
+        include_str!("fixtures/tagged-nested-tuple.yu"),
+        "41\n41.0\n41\n41\n43\n43.0\n",
+    );
+}
+
+#[test]
 fn tagged_record_cases_preserve_required_field_views_on_both_machines() {
     check(
         include_str!("fixtures/tagged-record-case.yu"),

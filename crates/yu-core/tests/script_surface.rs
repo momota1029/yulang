@@ -14,6 +14,56 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn directly_tagged_nested_positional_payloads() {
+    let source = include_str!("fixtures/tagged-nested-tuple.yu");
+    assert_eq!(run(source).1, "41\n41.0\n41\n41\n43\n43.0\n");
+    let prelude = Prelude::standard().unwrap();
+    let (_, types) = prelude.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types,
+        [
+            ("pick".into(), Some("int -> bool -> [out] int".into())),
+            ("deep".into(), Some("int -> [out] float".into())),
+        ]
+    );
+    let head = "our p(n:int)=case (:pt ((n,true),2)): :pt ((a,b),c)->a, ";
+    for tail in ["say 3", "say: p 41"] {
+        for (arm, expected) in [
+            (
+                ":pt ((d,e),f)->{my wrong:int=true;wrong}",
+                Cause::InconsistentTypes,
+            ),
+            (":pt ((d,e),f) if 3->d", Cause::InconsistentTypes),
+            (":pt ((d,(e:float)),f)->d", Cause::InconsistentTypes),
+            (":pt ((d,e),d)->d", Cause::Duplicate("d".into())),
+        ] {
+            let source = format!("{head}{arm}\n{tail}");
+            let err = prelude
+                .compile_script(source.clone().into())
+                .err()
+                .expect(&source);
+            assert_eq!(err.cause, expected, "{source}: {err:?}");
+        }
+    }
+    // A labeled case makes graph inference decline this body. Lowering
+    // must nevertheless check the dormant arm when the function is called.
+    let source = format!(
+        "{head}:pt ((d,e),f)->{{my ignored=(case 'go 0: _->0);my wrong:int=true;0}}\nsay: p 41"
+    );
+    let err = prelude
+        .compile_script(source.clone().into())
+        .err()
+        .expect(&source);
+    assert_eq!(err.cause, Cause::InconsistentTypes, "{err:?}");
+    let incomplete = "our p(n:int,b:bool)=case (:pt ((n,b),2)): :pt ((x,true),y)->x, :pt ((x,false),y) if b->y\nsay: p(0,true)";
+    let err = prelude
+        .compile_script(incomplete.into())
+        .err()
+        .expect(incomplete);
+    assert_eq!(err.cause, Cause::NonExhaustiveCase, "{err:?}");
+}
+
+#[test]
 fn directly_tagged_records_share_the_ordinary_case_matrix() {
     let source = include_str!("fixtures/tagged-record-case.yu");
     assert_eq!(run(source).1, "41.0\n41\n41.0\n41\n41\n42\n41\n43\n44\n");

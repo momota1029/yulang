@@ -48,18 +48,42 @@ fn tagged_argument(subject: &Node) -> Option<(String, Node)> {
     }
 }
 
-fn tuple_arity(argument: &Node) -> Option<usize> {
+fn written_tuple(argument: &Node) -> Option<Node> {
     let mut tuple = argument.clone();
     loop {
         match tuple.kind() {
             K::ParenthesizedExpression if product::comma(&tuple) => {
-                let arity = tuple.children().count();
-                return (arity != 0).then_some(arity);
+                return tuple.first_child().is_some().then_some(tuple);
             }
             K::ParenthesizedExpression | K::OperatorChain => tuple = single(&tuple).ok()?,
             _ => return None,
         }
     }
+}
+
+// Follow only tuple nodes that the pattern opens. A binder still names
+// the original subtree, not a reconstructed or flattened tuple.
+fn tuple_leaves(head: &Node, tuple: &Node) -> Option<Vec<Node>> {
+    fn children(head: &Node, tuple: &Node) -> Option<Vec<(Node, Node)>> {
+        if head.children().count() != tuple.children().count() {
+            return None;
+        }
+        Some(head.children().zip(tuple.children()).collect())
+    }
+    let mut pending = children(head, tuple)?;
+    pending.reverse();
+    let mut leaves = Vec::new();
+    while let Some((pat, value)) = pending.pop() {
+        if annotated_field_head(&pat).is_none() {
+            let inner = single(&pattern::ungroup(&pat)).ok()?;
+            if inner.kind() == K::ParenthesizedPattern && product::comma(&inner) {
+                pending.extend(children(&inner, &written_tuple(&value)?)?.into_iter().rev());
+                continue;
+            }
+        }
+        leaves.push(pat);
+    }
+    Some(leaves)
 }
 
 // The record route uses only a literal with fixed, explicitly named
@@ -163,16 +187,13 @@ pub(in super::super) fn annotated_fields(
     block: &Node,
 ) -> Option<rustc_hash::FxHashSet<Node>> {
     let (label, argument) = tagged_argument(subject)?;
-    let arity = tuple_arity(&argument);
+    let tuple = written_tuple(&argument);
     let keys = record_keys(&argument);
     let mut annotated = rustc_hash::FxHashSet::default();
     for (pat, _, _) in project_rows(&label, block)? {
         let head = single(&pattern::ungroup(&pat)).ok()?;
         let fields = if head.kind() == K::ParenthesizedPattern && product::comma(&head) {
-            if head.children().count() != arity? {
-                return None;
-            }
-            head.children().collect()
+            tuple_leaves(&head, tuple.as_ref()?)?
         } else if head.kind() == K::RecordPattern {
             record_parts(&head, keys.as_ref()?)?
         } else if head.kind() == K::IdentifierPattern
@@ -204,7 +225,7 @@ impl Case {
     // wildcard. No other tag's binders enter the payload matrix.
     pub(in super::super) fn read(d: &Driver<'_>, subject: &Node, block: &Node) -> Option<Self> {
         let (label, argument) = tagged_argument(subject)?;
-        let tuple_arity = tuple_arity(&argument);
+        let tuple = written_tuple(&argument);
         let record_keys = record_keys(&argument);
         let atom = |head: &Node| {
             let a = Atom::read(d.types_at(head), head).ok()?;
@@ -236,14 +257,16 @@ impl Case {
             }
             let head = single(&pattern::ungroup(&projected)).ok()?;
             if head.kind() == K::ParenthesizedPattern && product::comma(&head) {
-                if head.children().count() != tuple_arity? {
-                    return None;
-                }
-                for part in head.children() {
+                for part in tuple_leaves(&head, tuple.as_ref()?)? {
                     // Resolve an admitted annotation in the ordinary
                     // checker, even if its name or type is invalid.
                     if annotated_field_head(&part).is_none() {
-                        atom(&single(&pattern::ungroup(&part)).ok()?)?;
+                        let leaf = single(&pattern::ungroup(&part)).ok()?;
+                        let chosen = atom(&leaf)?;
+                        let ordinary = Atom::read(&d.types, &leaf).ok()?;
+                        if std::mem::discriminant(&chosen) != std::mem::discriminant(&ordinary) {
+                            return None;
+                        }
                     }
                 }
                 destructures_tuple = true;
@@ -262,7 +285,7 @@ impl Case {
             } else {
                 let base = match atom(&head)? {
                     Atom::Bind(_) => {
-                        if record_keys.is_some()
+                        if (record_keys.is_some() || tuple.is_some())
                             && !matches!(Atom::read(&d.types, &head).ok()?, Atom::Bind(_))
                         {
                             return None;
@@ -287,7 +310,16 @@ impl Case {
                 return None;
             }
             Route::Record
-        } else if destructures_tuple {
+        } else if destructures_tuple
+            || (record_keys.is_none()
+                && !annotated
+                && scalar_base.is_none()
+                && tuple.as_ref().is_some_and(|tuple| {
+                    tuple
+                        .children()
+                        .any(|child| written_tuple(&child).is_some())
+                }))
+        {
             if scalar_base.is_some() || annotated {
                 return None;
             }
