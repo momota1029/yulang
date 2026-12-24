@@ -287,6 +287,13 @@ fn run() -> Result<ExitCode, String> {
         let entry = source;
         let source = e.source.as_deref().unwrap_or(source);
         let at = format!("{}:{:?}: {:?}", source.display(), e.range, e.cause);
+        if let Some(hint) = e.unsupported_hint() {
+            let excerpt = e
+                .excerpt(&text)
+                .map(|s| format!("\n{s}"))
+                .unwrap_or_default();
+            return format!("{at}{excerpt}\nhint: {hint}");
+        }
         if let Cause::UnboundRoleRow(name) = &e.cause {
             return format!(
                 "unbound result row {name} in role method\nhint: declare `type effects` in the role, use `[effects]` in the result and define `type effects` in each impl\n{at}"

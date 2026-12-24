@@ -697,6 +697,9 @@ impl Driver<'_> {
             }
             Data::Scalar(Base::Str, e) => Ok(e.clone()),
             Data::Scalar(_, e) | Data::Inferred(e, _) => Ok(Expr::Display(Box::new(e.clone()))),
+            Data::Record(Some(owner), _) if mode == Rendering::Display => {
+                Err(Diagnostic::missing_display(site, owner))
+            }
             Data::Record(None, fields) => {
                 let mode = if quoted { mode } else { Rendering::Argument };
                 let mut labels = fields.keys().collect::<Vec<_>>();

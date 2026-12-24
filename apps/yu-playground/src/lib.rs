@@ -102,6 +102,7 @@ impl Playground {
                     EditError::Compile(d) => Problem::from(d),
                     e => Problem {
                         message: format!("{e:?}"),
+                        hint: None,
                         start: None,
                         end: None,
                         related: Vec::new(),
@@ -169,6 +170,7 @@ impl Playground {
                 cached,
                 stdout,
                 error: Some(Problem {
+                    hint: None,
                     message: match e {
                         RunError::Io(e) => e.to_string(),
                         RunError::Abort(message) => message.to_string(),
@@ -222,6 +224,8 @@ impl<R: Serialize, S: Serialize> Output<'_, R, S> {
 #[derive(Serialize)]
 struct Problem {
     message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hint: Option<String>,
     start: Option<usize>,
     end: Option<usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -242,6 +246,7 @@ struct Related {
 
 impl From<Diagnostic> for Problem {
     fn from(diagnostic: Diagnostic) -> Self {
+        let hint = diagnostic.unsupported_hint();
         let mut related = Vec::new();
         if let Some(origins) = diagnostic.origins {
             let pair = [("expected", origins.expected), ("actual", origins.actual)];
@@ -276,6 +281,7 @@ impl From<Diagnostic> for Problem {
         }
         Self {
             message: format!("{:?}", diagnostic.cause),
+            hint,
             start: Some(diagnostic.range.start),
             end: Some(diagnostic.range.end),
             related,
@@ -286,6 +292,26 @@ impl From<Diagnostic> for Problem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_hint_tracks_the_edited_type_and_clears_on_repair() {
+        let mut p = Playground::new();
+        let src = "struct point {x:int,y:int}\nmy p = point {x:1,y:2}\nsay p";
+        let bad: serde_json::Value = serde_json::from_str(&p.run(src)).unwrap();
+        let error = &bad["error"];
+        assert_eq!(error["message"], "Unsupported(FieldTail)");
+        assert_eq!(error["start"], src.len() - 1);
+        assert_eq!(error["end"], src.len());
+        assert!(
+            error["hint"]
+                .as_str()
+                .unwrap()
+                .contains("impl Display point")
+        );
+        let fixed: serde_json::Value = serde_json::from_str(&p.run(&format!("{src}.x"))).unwrap();
+        assert!(fixed["error"].is_null());
+        assert_eq!(fixed["stdout"], "1\n");
+    }
 
     #[test]
     fn preview_denies_native_io_even_when_built_for_the_desktop() {

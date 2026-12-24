@@ -17,6 +17,7 @@ mod declarations;
 mod expressions;
 mod fields;
 mod format;
+mod guidance;
 mod list;
 pub mod local;
 mod message;
@@ -72,6 +73,7 @@ pub struct Diagnostic {
     pub source: Option<SourceFile>,
     pub range: Range<usize>,
     pub cause: Cause,
+    /// The constructor of a missing case or a named value that lacks Display.
     pub constructor: Option<Box<str>>,
     /// Evidence for an incompatible shape, if the failing edge is known.
     pub shape: Option<Box<ShapeMismatch>>,

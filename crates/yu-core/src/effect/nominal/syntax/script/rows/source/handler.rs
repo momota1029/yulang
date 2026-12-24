@@ -1512,9 +1512,9 @@ pub(super) fn solve_body(
                     // There is no standard Display of a named record.
                     // The .say default delegates to .show; do not decide
                     // any cases where another .show could be selected.
-                    schedule
-                        .invalid
-                        .get_or_insert_with(|| d.locate(&dot.node, unsupported(&dot.node)));
+                    schedule.invalid.get_or_insert_with(|| {
+                        d.locate(&dot.node, Diagnostic::missing_display(&dot.node, owner))
+                    });
                     return None;
                 }
                 if let Some(role) = formatting_role(d, name) {

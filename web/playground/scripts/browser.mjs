@@ -90,6 +90,11 @@ try {
     await examples.first().click();
     await ready();
     assert.match(await result.textContent(), /^1\n9\n12/);
+    await source.fill("// 日本語 🦋\nstruct point {x:int,y:int}\nmy p = point {x:1,y:2}\nsay p");
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await page.locator(".diagnostic-source-range").textContent(), "p");
+    assert.match(await result.textContent(), /impl Display point/);
     await source.fill("// 日本語 🦋\nbad_name");
     await source.press("Control+Enter");
     await ready();

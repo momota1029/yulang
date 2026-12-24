@@ -138,6 +138,7 @@ for (const [recordDisplaySource, member] of [
     const recordDisplayCold = JSON.parse(new Playground().run(recordDisplaySource.replace(".n", member)));
     assert.deepEqual(recordDisplayEdit.error, recordDisplayCold.error);
     assert.equal(recordDisplayEdit.error.message, "Unsupported(FieldTail)");
+    assert.match(recordDisplayEdit.error.hint, /impl Display item/);
     assert.deepEqual([recordDisplayEdit.error.start, recordDisplayEdit.error.end],
         [recordDisplayAt, recordDisplayAt + member.length]);
     const recordDisplayRestored = edit(recordDisplayAt, recordDisplayAt + ".n".length, ".n");

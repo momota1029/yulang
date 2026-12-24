@@ -1,0 +1,55 @@
+//! Presentation for a rejected form. Keep the existing cause and byte
+//! range available to clients. A specific explanation needs evidence
+//! from the check that rejected the program.
+use super::{Cause, Diagnostic, K, Node, unsupported};
+
+impl Diagnostic {
+    /// The named constructor is known at both the declaration check and
+    /// the point where a generic console operation selects Display.
+    pub(super) fn missing_display(site: &Node, owner: &str) -> Self {
+        Self {
+            constructor: Some(owner.into()),
+            ..unsupported(site)
+        }
+    }
+
+    /// Shared by the CLI, editor and preview. No parsing or formatting
+    /// work is needed on the successful compilation path.
+    pub fn unsupported_hint(&self) -> Option<String> {
+        let Cause::Unsupported(form) = &self.cause else {
+            return None;
+        };
+        if let Some(name) = &self.constructor {
+            return Some(format!(
+                "No Display implementation is available for `{name}`. Print a field or define `impl Display {name}` with a `show` member."
+            ));
+        }
+        Some(match form {
+            K::MlArgument | K::CallTail | K::ColonApplicationTail =>
+                "This call cannot use the argument in this form. Check the parameter types and the number of arguments. Bind a nested argument to a name to check it separately.",
+            K::FieldTail =>
+                "This field or method cannot be selected here. Check the receiver type, the field name and the implementations in scope.",
+            K::IndexTail =>
+                "This indexing operation cannot be compiled for the current value. Check the collection type and the index type.",
+            K::OperatorChain =>
+                "The compiler cannot combine these calls or operators. Bind the intermediate expressions to names and check their types separately.",
+            K::StringLiteral =>
+                "Check the string delimiters and escapes. A Unicode escape such as `\\u{22}` must denote a scalar value outside the surrogate range.",
+            K::TypeExpression | K::ParenthesizedTypeGroup | K::TypeApplyArgument =>
+                "This type cannot be used in this position. Check the number of arguments to each type constructor and group nested applications with parentheses.",
+            K::BracketRow =>
+                "This effect row cannot be used here. Check the effect names and where the row variables are bound.",
+            K::EnumVariant =>
+                "This constructor declaration cannot be compiled. Check the payload fields and the type arguments on recursive occurrences.",
+            K::UsePath | K::UseDeclaration =>
+                "This import form cannot be resolved here. Check the module path, exported names and aliases.",
+            K::RoleDeclaration | K::ImplDeclaration =>
+                "Check the role parameters and member signatures. A member without a receiver must take at least one argument, which may be unit.",
+            K::Pattern | K::CaseExpression =>
+                "The compiler cannot match this pattern here. Check the constructor, its fields and the type of the matched value.",
+            K::LambdaExpression =>
+                "This function cannot be compiled in this position. Check the parameter types and the effects allowed by the caller.",
+            _ => "This form is recognized by the parser but cannot be compiled in this context. Isolate the indicated expression to check its types and effects.",
+        }.to_owned())
+    }
+}

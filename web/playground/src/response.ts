@@ -18,6 +18,7 @@ export type Response = {
     workerMs: number;
     error: {
         message: string;
+        hint?: string;
         start: number | null;
         end: number | null;
         related?: RelatedDiagnostic[];

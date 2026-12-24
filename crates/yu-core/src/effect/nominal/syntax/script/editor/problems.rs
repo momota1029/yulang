@@ -22,6 +22,10 @@ impl Analysis {
             return;
         }
         let mut message = format!("{:?}", error.cause);
+        if let Some(hint) = error.unsupported_hint() {
+            message.push('\n');
+            message.push_str(&hint);
+        }
         if let Some(origins) = error.origins {
             message.push_str(&format!(
                 " (expected {}, got {})",

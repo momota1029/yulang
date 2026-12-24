@@ -9,6 +9,22 @@ fn analyze(text: &str) -> Analysis {
 }
 
 #[test]
+fn display_failure_in_an_unused_body_names_the_receiver() {
+    let source = "struct point {x:int,y:int}\npub f (x:point) = x.show\nsay 7";
+    let a = analyze(source);
+    let p = &a.files[0].problems[0];
+    assert_eq!(&source[p.range.clone()], ".show");
+    assert!(
+        p.message.contains("Unsupported(FieldTail)"),
+        "{}",
+        p.message
+    );
+    assert!(p.message.contains("impl Display point"), "{}", p.message);
+    let fixed = analyze(&source.replace(".show", ".x"));
+    assert!(fixed.files[0].problems.is_empty());
+}
+
+#[test]
 fn saved_module_inputs_include_absent_candidates_only_for_disk_analysis() {
     let root = std::env::temp_dir().join(format!("yu-unsaved-{}", std::process::id()));
     assert!(!root.exists());

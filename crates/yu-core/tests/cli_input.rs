@@ -13,6 +13,29 @@ fn cli(args: &[&str]) -> Output {
 }
 
 #[test]
+fn unsupported_calls_keep_the_source_range_and_offer_a_verified_repair() {
+    let declaration = "struct point {x:int,y:int}\n";
+    let use_site = "my p = point {x:1,y:2}\nsay p";
+    let out = cli(&["run", "-e", &format!("{declaration}{use_site}")]);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("54..55: Unsupported(FieldTail)"), "{err}");
+    assert!(err.contains("3 | say p"), "{err}");
+    assert!(err.contains("impl Display point"), "{err}");
+    let fix = "impl Display point:\n    pub p.show = \"%{p.x}\"\n";
+    let out = cli(&["run", "-e", &format!("{declaration}{fix}{use_site}")]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"1\n");
+
+    let out = cli(&["run", "-e", r#"say """unquoted""""#]);
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("Unsupported(StringLiteral)"), "{err}");
+    assert!(err.contains("hint: ") && err.contains("escapes"), "{err}");
+    assert!(!err.contains("Display"));
+}
+
+#[test]
 fn inline_accepts_all_spellings_and_preserves_the_source() {
     for args in [
         &["run", "-e", "my x = 40\nsay: x + 2"][..],
