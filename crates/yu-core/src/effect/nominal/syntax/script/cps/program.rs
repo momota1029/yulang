@@ -263,6 +263,7 @@ struct Width {
 }
 
 impl Args {
+    #[inline]
     fn slice(self, p: &Program) -> &[Src] {
         &p.operands[self.first as usize..self.first as usize + self.count as usize]
     }
@@ -336,6 +337,7 @@ struct Function {
 const SCALAR: u32 = u32::MAX;
 
 impl Function {
+    #[inline]
     fn enter(&self, p: &Program, id: u32, root: Option<u32>, mode: CallMode) -> (usize, u32) {
         // A call from a closed scalar body stays in that representation
         // throughout its closed dependencies. An open instance of the

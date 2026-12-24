@@ -175,13 +175,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         return Err(RuntimeError::Depth);
                     }
                     let next = if tail { base } else { base + dest as usize };
-                    let actuals = args.slice(self.p);
-                    if let &[x] = actuals {
+                    if args.count == 1 {
+                        let x = self.p.operands[args.first as usize];
                         let arg = read!(x);
                         regs.truncate(next);
-                        regs.push(Word::Function(id));
-                        regs.push(arg);
+                        regs.extend([Word::Function(id), arg]);
                     } else {
+                        let actuals = args.slice(self.p);
                         let start = regs.len();
                         regs.push(Word::Function(id));
                         for &x in actuals {
@@ -229,8 +229,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     }
                     let frame = self.calls.pop().ok_or(Invalid)?;
                     self.used -= frame.cost;
-                    regs.truncate(base);
-                    regs.push(v);
+                    // The function occupies the return destination.
+                    // It is still live, even for a nullary function.
+                    regs[base] = v;
+                    regs.truncate(base + 1);
                     pc = frame.pc;
                     base -= frame.width as usize;
                     continue;
