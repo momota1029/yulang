@@ -76,4 +76,31 @@ theorem capture (builds : List (Build A R)) (fields : List (Field A R))
     read (fields.map kind) (stage (prepare builds scratch) tail) = some (fields, tail) := by
   rw [siblings builds fields ok, restore]
 
+/- A slice and its backing store may both be shared. Only the visible
+part contributes to the new order. R can also be a key/handle pair. -/
+def window (xs : List R) (lo hi : Nat) : List R :=
+  (xs.drop lo).take (hi - lo)
+
+theorem leftPart (xs ys : List R) (i : Nat) (h : i < xs.length) :
+    (xs ++ ys)[i]? = xs[i]? :=
+  List.getElem?_append_left h
+
+theorem rightPart (xs ys : List R) (i : Nat) (h : xs.length ≤ i) :
+    (xs ++ ys)[i]? = ys[i - xs.length]? :=
+  List.getElem?_append_right h
+
+theorem selected (xs ys : List R) (a b c d : Nat)
+    (hab : a ≤ b) (hb : b ≤ xs.length) (hcd : c ≤ d) (hd : d ≤ ys.length) :
+    (window xs a b ++ window ys c d).length = b - a + (d - c) := by
+  simp only [window, List.length_append, List.length_take, List.length_drop]
+  omega
+
+/-- The callback has already produced each value in traversal order.
+The claim is about storage, independent of how these values arose. -/
+theorem gather (xs : List R) (seed : List R) :
+    xs.foldl (fun acc x => acc ++ [x]) seed = seed ++ xs := by
+  induction xs generalizing seed with
+  | nil => simp
+  | cons x xs ih => simp [ih]
+
 end Yulang.UnifiedInference.QualifiedExecution.RecursiveProducts
