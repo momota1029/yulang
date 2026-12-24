@@ -590,6 +590,25 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn resolved_scalar_aliases_and_finite_literal_formals_do_not_execute() {
+        let cases: Vec<(String, String)> = serde_json::from_str(include_str!(
+            "../../../crates/yu-core/tests/fixtures/written-scalar-formals.json"
+        ))
+        .unwrap();
+        let mut engine = Playground::new();
+        for (source, leaf) in cases {
+            let out = engine.evaluate(&source);
+            assert!(out.stdout.is_empty() && out.roots.is_empty(), "{source}");
+            let error = out.error.expect(&source);
+            assert_eq!(error.message, "RefutableParameter", "{source}");
+            assert_eq!(&source[error.start.unwrap()..error.end.unwrap()], leaf);
+        }
+        let good = engine.evaluate("type scalar = int\nour f(x:scalar)=x\nsay: f 7");
+        assert!(good.error.is_none(), "{}", good.encode());
+        assert_eq!(good.stdout, "7\n");
+    }
+
+    #[test]
     fn invalid_edits_cannot_execute_a_previous_image() {
         let mut engine = Playground::new();
         assert_eq!(engine.evaluate("say 42").stdout, "42\n");

@@ -1223,3 +1223,56 @@ fn written_scalar_formal_domains_require_total_patterns() {
         assert!(program.run(&mut Vec::new(), 100).is_ok(), "{source}");
     }
 }
+
+#[test]
+fn resolved_scalar_aliases_and_finite_literal_formals_require_total_patterns() {
+    let cases: Vec<(String, String)> =
+        serde_json::from_str(include_str!("fixtures/written-scalar-formals.json")).unwrap();
+    let lib = Prelude::standard().unwrap();
+    for (source, leaf) in cases {
+        let error = lib
+            .compile_script(source.clone().into())
+            .err()
+            .expect(&source);
+        assert_eq!(
+            error.cause,
+            Cause::RefutableParameter,
+            "{source}: {error:?}"
+        );
+        assert_eq!(&source[error.range], leaf);
+        let inspected = lib
+            .inspect_script(source.clone().into())
+            .err()
+            .expect(&source);
+        assert_eq!(inspected.cause, Cause::RefutableParameter, "{source}");
+    }
+
+    for (source, stdout) in [
+        ("our f(1..:never)=7\nsay 3", "3\n"),
+        ("our f(\"\":never)=7\nsay 3", "3\n"),
+        ("our f((\"x\":str, x:never))=7\nsay 3", "3\n"),
+        ("type flag = bool\nour f(x:flag)=x\nsay: f false", "false\n"),
+        ("type text = str\nour f(x:text)=x\nsay: f \"a\"", "a\n"),
+        (
+            "type flag = bool\nour f = \\(true | false:flag) -> 7\nsay 3",
+            "3\n",
+        ),
+        ("say: case \"x\": \"x\" -> 3, _ -> 7", "3\n"),
+        ("say: case 1: 1.. -> 3, _ -> 7", "3\n"),
+    ] {
+        assert_eq!(run(source).1, stdout, "{source}");
+    }
+
+    // These names do not denote the builtin domain or builtin Boolean
+    // literal at the written location. Test only the narrow diagnostic,
+    // not whether unrelated pattern checks currently accept the source.
+    for source in [
+        "type scalar = int\nmod m:\n    struct scalar {x:bool}\n    pub f(1..:scalar)=7\nsay 3",
+        "type text = str\nmod m:\n    struct text {x:bool}\n    pub f(\"x\":text)=7\nsay 3",
+        "enum choice = true | false\nuse choice::*\ntype flag = bool\nour f(true:flag)=7\nsay 3",
+    ] {
+        if let Err(error) = compile(source) {
+            assert_ne!(error.cause, Cause::RefutableParameter, "{source}");
+        }
+    }
+}

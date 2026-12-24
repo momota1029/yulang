@@ -121,6 +121,8 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         .find_map(|c| c.into_node())
                         .is_some_and(|head| {
                             head.kind() == K::IntegerPattern.into()
+                                || head.kind() == K::RangePattern.into()
+                                || head.kind() == K::StringLiteral.into()
                                 || head.kind() == K::ParenthesizedPattern.into()
                                 || head.kind() == K::IdentifierPattern.into()
                                     && super::spellings(head)

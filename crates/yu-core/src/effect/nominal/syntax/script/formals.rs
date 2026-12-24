@@ -1,5 +1,6 @@
-//! §2.1, §3.4, §4.2. A written argument type fixes the public domain,
+//! §2.1, §3.4, §3b.1, §4.2, §4.6. A written argument type fixes the public domain,
 //! even when a function is unused or is later passed at a smaller domain.
+use super::super::branch::decision::pattern::Atom;
 use super::*;
 
 // Grouping is transparent, but a tuple component, record field, or
@@ -47,9 +48,10 @@ impl Driver<'_> {
                 else {
                     return Ok(());
                 };
-                // Only the explicitly written inhabited primitive domain.
-                // Alias and compound annotations belong to type resolution;
-                // a spelling alone cannot determine their value sets.
+                // Only a written, inhabited scalar domain. Simple aliases
+                // use the same lexical scalar resolution as annotations;
+                // an unresolved alias or a compound type is not classified
+                // by its spelling.
                 if !aliases.is_empty() || ty.first_child().is_some() {
                     return Ok(());
                 }
@@ -57,8 +59,7 @@ impl Driver<'_> {
                     return Ok(());
                 };
                 let types = self.types_at(&ty);
-                if types.aliases.contains_at(&ty, name)
-                    || types.declared_type(name)
+                if types.declared_type(name)
                     || self.attached.layouts.contains_key(name)
                     || self
                         .link
@@ -66,8 +67,19 @@ impl Driver<'_> {
                 {
                     return Ok(());
                 }
-                let refutable = match (name, head.kind()) {
+                let target = types.aliases.canonical_at(&ty, name);
+                if target == name && types.aliases.contains_at(&ty, name) {
+                    return Ok(());
+                }
+                let refutable = match (target, head.kind()) {
                     ("int", K::IntegerPattern) => true,
+                    // The int domain is unbounded. A validated range with
+                    // any finite endpoint necessarily misses an integer.
+                    ("int", K::RangePattern) => matches!(
+                        Atom::read(types, &head),
+                        Ok(Atom::Int { lo: Some(_), .. } | Atom::Int { hi: Some(_), .. })
+                    ),
+                    ("str", K::StringLiteral) => super::super::plain_string(&head).is_ok(),
                     ("bool", K::IdentifierPattern) => plain_identifier(&head).is_some_and(|word| {
                         matches!(word, "true" | "false")
                             && !types.opens_constructor(word)

@@ -444,3 +444,29 @@ fn dormant_written_scalar_formals_reject_in_both_entryways() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, b"3\n");
 }
+
+#[test]
+fn scalar_alias_and_finite_literal_formals_reject_in_both_entryways() {
+    let cases: Vec<(String, String)> =
+        serde_json::from_str(include_str!("fixtures/written-scalar-formals.json")).unwrap();
+    for (source, leaf) in cases {
+        for out in [
+            cli(&["run", "-e", &source]),
+            check_stdin("--types-full", &source),
+        ] {
+            assert!(
+                !out.status.success() && out.stdout.is_empty(),
+                "{source}: {out:?}"
+            );
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let leaf_start = source.find(&leaf).expect(&source);
+            assert!(
+                stderr.contains(&format!(
+                    ":{leaf_start}..{}: RefutableParameter",
+                    leaf_start + leaf.len()
+                )),
+                "{source}: {stderr}"
+            );
+        }
+    }
+}

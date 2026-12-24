@@ -1,0 +1,62 @@
+[
+  [
+    "type scalar = int\nour f = \\(0:scalar) -> 7\nsay 3",
+    "0"
+  ],
+  [
+    "type scalar = int\ntype number = scalar\nour f(0:number)=7\nsay 3",
+    "0"
+  ],
+  [
+    "type flag = bool\nour f = \\(false:flag) -> 7\nsay 3",
+    "false"
+  ],
+  [
+    "type text = str\nour f(\"\":text)=7\nsay 3",
+    "\"\""
+  ],
+  [
+    "mod m:\n    type scalar = int\n    pub f(0:scalar)=7\nsay 3",
+    "0"
+  ],
+  [
+    "type scalar = int\nmod m:\n    type scalar = bool\n    pub f(true:scalar)=7\nsay 3",
+    "true"
+  ],
+  [
+    "type scalar = int\nmod m:\n    type scalar = str\n    pub f(\"x\":scalar)=7\nsay 3",
+    "\"x\""
+  ],
+  [
+    "our f(1..:int)=7\nsay 3",
+    "1.."
+  ],
+  [
+    "our f = \\(..-1:int) -> 7\nsay 3",
+    "..-1"
+  ],
+  [
+    "our f(1..4:int)=7\nsay 3",
+    "1..4"
+  ],
+  [
+    "type scalar = int\nour f(1..:scalar)=7\nsay 3",
+    "1.."
+  ],
+  [
+    "our f(\"x\":str)=7\nsay 3",
+    "\"x\""
+  ],
+  [
+    "our f = \\(\"\":str) -> 7\nsay 3",
+    "\"\""
+  ],
+  [
+    "our f(\"\\n\":str)=7\nsay 3",
+    "\"\\n\""
+  ],
+  [
+    "our f(\"\\u{1F600}\":str)=7\nsay 3",
+    "\"\\u{1F600}\""
+  ]
+]

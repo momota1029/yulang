@@ -2774,6 +2774,13 @@ result()`;
         assert.equal(invalid.stdout, "", source);
     }
 }
+for (const [source, leaf] of JSON.parse(read("../../../crates/yu-core/tests/fixtures/written-scalar-formals.json").toString("utf8"))) {
+    const result = run(source);
+    assert.equal(result.error.message, "RefutableParameter", source);
+    assert.equal(source.slice(result.error.start, result.error.end), leaf, source);
+    assert.equal(result.stdout, "", source);
+    assert.deepEqual(result.roots, [], source);
+}
 const typedTupleCase = run(read("../../../crates/yu-core/tests/fixtures/typed-tuple-case.yu").toString("utf8"));
 assert.equal(typedTupleCase.error, null);
 assert.equal(typedTupleCase.stdout, "41\n1\n41.0\n42\n(41.0, (41, true))\n41\n");
