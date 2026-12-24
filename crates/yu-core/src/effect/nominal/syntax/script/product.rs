@@ -77,11 +77,10 @@ impl Driver<'_> {
                 let arg = self.annotation_list_argument(&t).ok()?;
                 path.push(Collection::List(t));
                 one(&arg, K::TypeExpression).ok()?
-            } else if let Some(arg) = self.option_column_argument(&t) {
+            } else {
+                let arg = self.option_column_argument(&t)?;
                 path.push(Collection::Opt(t));
                 arg
-            } else {
-                return None;
             };
             t = lists::ungroup_element(arg).ok()?;
             if let Some(key) = open_argument(&t) {
