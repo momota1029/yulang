@@ -58,6 +58,9 @@ say: (values[0],values[2],values[5])
   `read_value "12"` に対してレコード型と文字列型が一致しないという診断が出た。
   `my read_value (s:str) = s.to_int` と書くと `just 12` になった。
 
+[同日の追試](2026-12-24-collection-equality.md)で、リスト内の構築子の照合と
+等値比較が通るようになった。文字列変換の関数を型注釈なしで参照する例もそちらに示す。
+
 ## 左右の FASTQ
 
 [読み出し](../../lib/std/bioc/fastq.yu)は 1 本目の各レコードに対して 2 本目を 1 件進める。
