@@ -1,0 +1,16 @@
+// Read corresponding records without guessing labels or reordering inputs.
+use std::bioc::fastq::*
+
+my path text = std::text::path::of_bytes: std::text::str::to_bytes text
+my compressed (name:str) = name.ends_with ".gz" or name.ends_with ".GZ"
+my emit right first =
+    my r = path right
+    if compressed right: first.print_fastq_mates (gzip_fastq r)
+    else: first.print_fastq_mates (fastq_file r)
+
+case args::get():
+    [left,right] ->
+        my l = path left
+        if compressed left: emit right: gzip_fastq l
+        else: emit right: fastq_file l
+    _ -> builtin::abort "expected two local FASTQ or gzip files, first mate then second mate"

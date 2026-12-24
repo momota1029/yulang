@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert a local FASTQ, gzipped FASTQ or SRA file to a new, uncompressed FASTQ."""
+"""Convert a local FASTQ, gzipped FASTQ or SRA to a new FASTQ, or interleave two mate files."""
 
 from pathlib import Path
 import sys
@@ -10,4 +10,6 @@ PROGRAM = Path(__file__).resolve().parents[2] / "examples/bioc/fastq/to_fastq.yu
 
 
 if __name__ == "__main__":
-    sys.exit(run_converter(PROGRAM, __doc__, "new FASTQ file"))
+    sys.exit(run_converter(
+        PROGRAM, __doc__, "new FASTQ file", mate_program=PROGRAM.with_name("interleave.yu")
+    ))

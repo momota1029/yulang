@@ -46,6 +46,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 行列の分割読み出し、標準化、元の単位への復元、変換後の積 | `std::bioc::delayed`、`std::bioc::scaled`、`std::bioc::products` | [手引き](sources.md)、[sources.yu](sources.yu) |
 | 疎行列の圧縮・空の軸の選択・Matrix Market 形式の入出力 | `std::bioc::sparse`、`std::bioc::compact`、`std::bioc::matrix_market` | [手引き](sparse.md)、[sparse.yu](sparse.yu) |
 | FASTQ、gzip、ローカル SRA の読み出しと FASTQ 出力 | `std::bioc::fastq` | [手引き](fastq.md)、[to_fastq.yu](fastq/to_fastq.yu) |
+| R1 と R2 の照合と交互に並べた FASTQ の出力 | `std::bioc::fastq` | [別々のファイルを読む](fastq.md#r1-と-r2-が別のファイルにある場合)、[interleave.yu](fastq/interleave.yu) |
 | Hi-C 接触表の `.pairs` と `.pairs.gz` の入出力 | `std::bioc::pairs` | [手引き](pairs.md)、[count.yu](pairs/count.yu) |
 | CSV と TSV の行を順に処理する PCA、別ファイルへの射影 | `std::bioc::files`、`std::bioc::file_pca` | [手引き](files.md)、[files/pca.yu](files/pca.yu) |
 | ID 付き CSV・TSV と座標の分割出力、HDF5 との交換 | `std::bioc::exchange`、`std::bioc::matrix_market` | [手引き](exchange.md)、[exchange.yu](exchange.yu)、[HDF5](hdf5.md) |

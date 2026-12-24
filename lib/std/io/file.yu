@@ -44,6 +44,11 @@ pub fold_lines(path: std::text::path::path, z, f) =
     my read start = std::io::file::read_chunk path start 65536
     std::io::file::fold_chunk_lines 0 read z f
 
+// Lockstep readers also need to retain the unconsumed lines from a
+// block. Keep the primitive and its pending-fragment order in this module.
+our split_line_block (pending:list str) (block:str) =
+    builtin::str_line_block pending block
+
 // A step returns the next text and cursor. Only an empty chunk ends
 // an unterminated line. Join fragments once even across many chunks.
 pub fold_chunk_lines cursor read z f =
@@ -54,7 +59,7 @@ pub fold_chunk_lines cursor read z f =
     for _ in 0..:
         my (block, next_pos) = read $pos
         if block == "": last
-        my (rows, rest) = builtin::str_line_block $pending block
+        my (rows, rest) = std::io::file::split_line_block $pending block
         &pos = next_pos
         &pending = rest
         &answer = rows.fold $answer f

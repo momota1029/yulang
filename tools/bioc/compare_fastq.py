@@ -32,10 +32,11 @@ def run(*args, error=None):
     return result.stdout
 
 
-def compare(cli, source, expected=None, error=None):
+def compare(cli, source, expected=None, error=None, *, mate=None):
     destination = source.with_name("fresh.fastq")
+    extra = ["--mate", mate] if mate is not None else []
     stdout = run(
-        sys.executable, "-B", HERE / "to_fastq.py", "--cli", cli, source, destination,
+        sys.executable, "-B", HERE / "to_fastq.py", "--cli", cli, *extra, source, destination,
         error=error,
     )
     if stdout or list(source.parent.glob("yulang-read-*")):
@@ -87,6 +88,67 @@ def plain(cli, root):
     if late.read_bytes() != b"concurrent" or pending.exists():
         raise AssertionError("did not clean up the failed publication")
     print("Plain FASTQ, wrapped CRLF, unterminated final line and no-overwrite checks matched")
+
+
+def separate_files(cli, root, with_gzip):
+    # Different line wraps and record sizes on each side. The first R2
+    # header crosses a chunk inside a UTF-8 character. Its final record has
+    # two physical lines that cannot fit in a single read.
+    left, right = root / "left reads.fq", root / "right reads.fastq"
+    first, second, expected = [], [], []
+    for i in range(1031):
+        name = f"r{i}".encode()
+        for side, destination in ((1, first), (2, second)):
+            suffix = f"/{side}" if i % 2 == 0 else f" {side}:N:0:0"
+            title = b"@" + name + suffix.encode()
+            if not i and side == 2:
+                title += b" " * (65535 - len(title)) + "雪".encode()
+            size = 13 + (i * (3 + side)) % 71
+            if i == 1030 and side == 2:
+                size = 70001
+            text = b"N" * size
+            scores = (b"@+~!" * size)[:size]
+            newline = b"\r\n" if (i + side) % 3 == 0 else b"\n"
+            if size == 70001:
+                lines = (title, text, b"+", scores, b"")
+            else:
+                lines = (title, text[:side], text[side:], b"+", scores[:-5], scores[-5:], b"")
+            destination.append(newline.join(lines))
+            expected.append(b"\n".join((title, text, b"+", scores, b"")))
+    a, b = b"".join(first), b"".join(second).rstrip(b"\r\n")
+    normal = b"".join(expected)
+    left.write_bytes(a)
+    right.write_bytes(b)
+    compare(cli, left, normal, mate=right)
+    if with_gzip:
+        r1, r2 = root / "reads R1.fq.gz", root / "reads R2.fq.gz"
+        r1.write_bytes(gzip.compress(a))
+        r2.write_bytes(gzip.compress(b[:65536]) + gzip.compress(b[65536:]))
+        for x, y in [(r1, right), (left, r2), (r1, r2)]:
+            compare(cli, x, normal, mate=y)
+        # A corrupt trailer follows many valid pairs. No prefix is published.
+        for path, data in [(r2, b), (r1, a)]:
+            path.write_bytes(gzip.compress(data)[:-1])
+            compare(cli, r1, error="std::io::read_stream: gzip", mate=r2)
+            path.write_bytes(gzip.compress(data))
+
+    left.write_bytes(b"")
+    right.write_bytes(b"")
+    compare(cli, left, b"", mate=right)
+    for x, y, error in [
+        (PAIR1 + PAIR3, PAIR2, "missing second FASTQ mate at pair 2"),
+        (PAIR1, PAIR2 + PAIR4, "missing first FASTQ mate at pair 2"),
+        (PAIR1 + PAIR3, PAIR2 + PAIR2, "different FASTQ pair IDs"),
+        (PAIR1 + PAIR3, PAIR2 + PAIR4[:-3], "incomplete second FASTQ record 2"),
+        (PAIR1, PAIR2 + b"\n", "expected FASTQ @ at record 2"),
+        (PAIR1, PAIR1, "expected FASTQ mate 2"),
+    ]:
+        left.write_bytes(x)
+        right.write_bytes(y)
+        compare(cli, left, error=error, mate=right)
+    right.unlink()
+    compare(cli, left, error="expected a regular local file", mate=right)
+    print("1,031 separate pairs matched with independent chunk boundaries and no partial publication")
 
 
 def folded_records(cli, root, with_gzip):
@@ -219,6 +281,7 @@ def main():
             settings.write_text('/repository/remote/disabled = "true"\n', encoding="utf-8")
             os.environ.update(HOME=str(root), TMPDIR=str(root), NCBI_SETTINGS=str(settings))
             plain(cli, root)
+            separate_files(cli, root, not args.plain)
             folded_records(cli, root, not args.plain)
             if not args.plain:
                 compressed(cli, root)

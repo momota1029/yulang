@@ -58,9 +58,13 @@ def cases():
                  "reads.fold_fastq_blocks 1 0 count", "reads.fold_fastq_pairs 0 bases"):
         check("fastq", call)
     check("fastq", "reads.print_fastq", handler="discard: ")
+    check("fastq", "left.fold_fastq_mates right 0 bases", "fold_fastq_mates 0 bases left right")
+    check("fastq", "left.print_fastq_mates right", "print_fastq_mates left right", handler="discard: ")
     yield "fastq", r"""
 use std::bioc::fastq::*
 my reads = fastq_text "@a/1 note\nNN\n+a/1\n@I\n@a/2\nT\n+\n!"
+my left = fastq_text "@a/1 note\nNN\n+a/1\n@I\n"
+my right = fastq_text "@a/2\nT\n+\n!"
 my record = reads.read_fastq[0]
 my size n i r = n+r.sequence.len
 my count n i rs = n+builtin::length rs

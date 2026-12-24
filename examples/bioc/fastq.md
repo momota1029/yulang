@@ -106,6 +106,41 @@ ID の末尾の `/1`・`/2` または説明の先頭の `1:`・`2:` で順序を
 [ペア数と左右の総文字数を数える例](fastq/count_pairs.yu)は通常の FASTQ、gzip、SRA で同じ手続きを使う。
 Hi-C で両端の位置を持つ[接触表の `.pairs`](pairs.md)は別の形式である。
 
+## R1 と R2 が別のファイルにある場合
+
+`fold_fastq_mates initial step left right` は左の 1 件と右の 1 件を入力順に照合する。
+`step` の引数は、状態、0 始まりのペア番号、`fastq_pair` の順である。
+どちらも空なら初期値を返す。左右の件数が違う、同じ位置の ID が違う、
+ラベルがない、または順序が逆の場合は中止する。ID を使った並べ替えや欠落行の補完は行わない。
+
+```yulang
+use std::bioc::fastq::*
+
+my left = fastq_text "@r/1 note\nNN\n+r/1\n!@\n@b 1:N:0:X\nG\n+\n~"
+my right = fastq_text "@r/2\nT\n+\n+\n@b 2:N:0:X\nN\nA\n+\n@I"
+my step a i (pair:fastq_pair) = a+[(i,pair.id,pair.first.sequence,pair.second.quality)]
+say: left.fold_fastq_mates right [] step
+```
+
+```text
+[(0, r, NN, +), (1, b, G, @I)]
+```
+
+`print_fastq_mates left right` は照合した各組を 1 番目、2 番目の順で標準出力に書く。
+入力ごとに改行の位置や折り返しが違ってもよい。ファイルはチャンク単位で読み、
+次のレコードのために未消費の行と行末の断片を保持する。
+上の例では結果をリストに集めた分のメモリが別に必要になる。
+
+R1 と R2 を 1 ファイルにまとめる場合は、次節のビルド後に `--mate` で R2 を指定する。
+[変換例](fastq/interleave.yu)は入力ごとに通常の FASTQ と gzip を切り替える。
+両方の終端を確かめる前に失敗した場合、保存用スクリプトは出力ファイルを作らない。
+すでにコールバックが行った処理や標準出力への書き込みは取り消せない。
+
+```sh
+python3 tools/bioc/to_fastq.py --cli "$cli" reads_R1.fastq.gz interleaved.fastq --mate reads_R2.fastq.gz
+"$cli" run examples/bioc/fastq/count_pairs.yu -- interleaved.fastq
+```
+
 ## 通常の FASTQ に変換する
 
 `format_fastq` は 1 件を検査して末尾に LF のある 4 行の文字列にする。

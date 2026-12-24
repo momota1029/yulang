@@ -82,6 +82,99 @@ say: (fastq_text txt).fold_fastq_pairs [] step"#;
 }
 
 #[test]
+fn separate_files_keep_order_headers_and_empty_fold_states() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"my a = fastq_text "@a/1 hello\nAC\n+a/1\n@\n+\n@b 1:N:0:0\nN\n+\n!"
+my b = fastq_text "@a/2\nN\n+\nI\n@b 2:N:0:0\r\nN\nN\n+\n+\n@"
+my add state i (p:fastq_pair) = state+[(i,p.id,p.first.sequence,p.second.quality)]
+say: a.fold_fastq_mates b [] add
+print_fastq_mates a b
+my e = fastq_text ""
+say: e.fold_fastq_mates e 42: \state i p -> state+1
+say: e.fold_fastq_mates e []: \state i p -> state+[p.id]
+e.print_fastq_mates e"#;
+    assert_eq!(
+        preview(&lib, source, None),
+        concat!(
+            "[(0, a, AC, I), (1, b, N, +@)]\n",
+            "@a/1 hello\nAC\n+a/1\n@+\n@a/2\nN\n+\nI\n",
+            "@b 1:N:0:0\nN\n+\n!\n@b 2:N:0:0\nNN\n+\n+@\n",
+            "42\n[]\n"
+        )
+    );
+    assert_eq!(
+        preview(
+            &lib,
+            r#"my e = fastq_text ""
+my a = fastq_text "@a/1\nN\n+\n!"
+my b = fastq_text "@a/2\nT\n+\n+"
+my first left right = fold_fastq_mates nil (\t i pair -> if i == 0: just pair.id else: t) left right
+say: first e e
+say: first a b"#,
+            None
+        ),
+        "nil\njust \"a\"\n"
+    );
+}
+
+#[test]
+fn separate_sources_have_independent_line_fragments_and_both_reach_eof() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"my path = std::text::path::of_bytes: std::text::str::to_bytes "fixture"
+my xs = ["@a/1 hello\nAC\n+a/1\n@\n+\n@b"," 1:N:0:0\nN\n+\n!",""]
+my ys = ["@a/2\nN","\n+","\nI\n@b 2:N:0:0\r","\nN\nN\n+\n+\n@",""]
+my mock i j (x:[read_stream] _) = catch x:
+    read_stream::gzip path, k -> mock i j: k 1
+    read_stream::sra path, k -> mock i j: k 2
+    read_stream::read id, k ->
+        if id == 1: mock (i+1) j: k xs[i]
+        else: mock i (j+1): k ys[j]
+    read_stream::close id, k ->
+        say: (id,i,j)
+        mock i j: k ()
+my add state i (p:fastq_pair) = state+[(i,p.id,p.first.sequence,p.second.quality)]
+say: mock 0 0: (gzip_fastq path).fold_fastq_mates (sra_file path) [] add"#;
+    assert_eq!(
+        preview(&lib, source, None),
+        "(1, 3, 5)\n(2, 3, 5)\n[(0, a, AC, I), (1, b, N, +@)]\n"
+    );
+}
+
+#[test]
+fn separate_files_reject_mismatches_and_an_unconsumed_suffix() {
+    let lib = Prelude::standard().unwrap();
+    let first = "@x/1\nA\n+\nI\n";
+    let second = "@x/2\nN\n+\n@\n";
+    for (left, right, message) in [
+        (first, "", "missing second FASTQ mate at pair 1"),
+        ("", second, "missing first FASTQ mate at pair 1"),
+        (first, "@y/2\nA\n+\nI", "different FASTQ pair IDs"),
+        (second, first, "expected FASTQ mate 1"),
+        (first, first, "expected FASTQ mate 2"),
+        (first, "@x/2 1:N:0:0\nA\n+\n!", "expected FASTQ mate 2"),
+        (first, "@x\nN\n+\n+", "explicit mate labels"),
+        (first, "@x/2\nNN\n+\n!", "incomplete second FASTQ record 1"),
+        (first, "@x/2\nN\n+\n!!", "too many FASTQ scores"),
+        (
+            first,
+            "@x/2\nN\n+\n!\n@trailing",
+            "incomplete second FASTQ record 2",
+        ),
+        (first, "@x/2\nN\n+\n!\n\n", "expected FASTQ @ at record 2"),
+        (
+            first,
+            "@x/2\nN\n+\n!\n@z/2\nA\n+\n@",
+            "missing first FASTQ mate at pair 2",
+        ),
+    ] {
+        let src = format!(
+            "my a = fastq_text {left:?}\nmy b = fastq_text {right:?}\nsay: a.fold_fastq_mates b 0: \\n i pair -> n+1"
+        );
+        assert_eq!(preview(&lib, &src, Some(message)), "");
+    }
+}
+
+#[test]
 fn read_stream_fragments_do_not_define_fastq_lines() {
     let lib = Prelude::standard().unwrap();
     let mock = r#"my p = std::text::path::of_bytes: std::text::str::to_bytes "fixture"

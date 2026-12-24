@@ -15,21 +15,33 @@ pub role FastqSource 's:
     pub s.fold_fastq = \z f -> fold_fastq z f s
     pub s.fold_fastq_blocks size = \z f -> fold_fastq_blocks size z f s
     pub s.fold_fastq_pairs = \z f -> fold_fastq_pairs z f s
+    pub s.fold_fastq_mates other = \z f -> fold_fastq_mates z f s other
+    pub s.print_fastq_mates other = print_fastq_mates s other
     pub s.read_fastq = read_fastq s
     pub s.print_fastq = print_fastq s
 impl FastqSource 's
 
 pub struct fastq_string {text:str} with:
     our s.fastq_lines = \z f -> s.text.lines.fold z f
+    our s.fastq_chunks = \f ->
+        my read pos = if pos == 0: (s.text,1) else: ("",1)
+        f read
 
 pub struct fastq_path {location:std::text::path::path} with:
     our s.fastq_lines = \z f -> std::io::file::fold_lines s.location z f
+    our s.fastq_chunks = \f -> f: \pos -> std::io::file::read_chunk s.location pos 65536
 
 pub struct fastq_archive {location:std::text::path::path,sra:bool} with:
-    our s.fastq_lines = \z f ->
-        my id = if s.sra: std::io::read_stream::sra s.location
-                else: std::io::read_stream::gzip s.location
-        fold_stream id z f
+    our s.fastq_open =
+        if s.sra: std::io::read_stream::sra s.location
+        else: std::io::read_stream::gzip s.location
+    our s.fastq_lines = \z f -> fold_stream s.fastq_open z f
+    our s.fastq_chunks = \f ->
+        my id = s.fastq_open
+        my read pos = (std::io::read_stream::read id,pos)
+        my result = f read
+        std::io::read_stream::close id
+        result
 
 pub fastq_text text = fastq_string {text:text}
 pub fastq_file path = fastq_path {location:path}
@@ -116,15 +128,19 @@ my accept f (n,state,title,seq,plus,count,runs) (raw:str) =
                 my r = fastq_record {header:title,sequence:seq,plus:plus,quality:quality}
                 fresh (n+1) (f state n r)
 
+// Establish the accumulator layout for the parser without reading a line.
+my parser_start n initial step =
+    my lines:list str = []
+    lines.fold (fresh n initial) step
+
 pub fold_fastq initial f source =
     my step = accept f
-    my lines:list str = []
-    my start = lines.fold (fresh 0 initial) step
+    my start = parser_start 0 initial step
     my (n,state,title,_,_,_,_) = source.fastq_lines start step
     if not (title == ""): builtin::abort "bioc: incomplete FASTQ record %{n+1}"
     state
 
-// Interleaved FASTQ only. The /1 and /2 suffixes and the leading
+// The /1 and /2 suffixes and the leading
 // 1: and 2: fields of Illumina descriptions are explicit mate labels.
 // Preserve both original headers in the record returned to the caller.
 pub struct fastq_pair {id:str, first:fastq_record, second:fastq_record}
@@ -140,15 +156,18 @@ my mate_id label (r:fastq_record) =
         builtin::abort "bioc: expected FASTQ mate %{label}"
     if suffix: builtin::str_index_range_raw id 0 (id.len-2) else: id
 
+my checked_pair i j (first:fastq_record) (second:fastq_record) =
+    my name = mate_id "1" first
+    my other = mate_id "2" second
+    if name == "" or not (name == other):
+        builtin::abort "bioc: different FASTQ pair IDs at records %{i} and %{j}"
+    fastq_pair {id:name,first:first,second:second}
+
 my add_mate f (state,left) i (r:fastq_record) =
     case left:
         nil -> (state,just r)
         just first ->
-            my name = mate_id "1" first
-            my other = mate_id "2" r
-            if name == "" or not (name == other):
-                builtin::abort "bioc: different FASTQ pair IDs at records %{i} and %{i+1}"
-            my mates = fastq_pair {id:name,first:first,second:r}
+            my mates = checked_pair i (i+1) first r
             (f state (builtin::int_div(i,2)) mates,nil)
 
 pub fold_fastq_pairs initial f source =
@@ -156,6 +175,67 @@ pub fold_fastq_pairs initial f source =
     case left:
         nil -> state
         just r -> builtin::abort "bioc: missing second FASTQ mate"
+
+// Read at most one record from the second source. The suffix of its
+// current chunk survives the call. Wrapped lines use the same parser as
+// the first source, even when the two chunk boundaries never coincide.
+my read_mate read (offset,tail,block,index,end) i =
+    my $pos = offset
+    my $pending = tail
+    my $lines = block
+    my $j = index
+    my $done = end
+    my parse = accept (\a k r -> just r)
+    my $row = parser_start i nil parse
+    for _ in 0..:
+        if $j == builtin::length $lines:
+            if $done: last
+            my (text,new_pos) = read $pos
+            &pos = new_pos
+            if text == "":
+                &done = true
+                &lines = [builtin::str_join $pending ""]
+                &pending = []
+            else:
+                my (rows,rest) = std::io::file::split_line_block $pending text
+                &lines = rows
+                &pending = rest
+            &j = 0
+            next
+        my raw = $lines[$j]
+        &j = $j+1
+        &row = parse $row raw
+        if $row.0 > i: last
+    my (n,record,title,_,_,_,_) = $row
+    if not (title == ""): builtin::abort "bioc: incomplete second FASTQ record %{n+1}"
+    (($pos,$pending,$lines,$j,$done),record)
+
+my paired read initial f first =
+    my add (state,cursor,count) i (r:fastq_record) =
+        my (rest,mate) = read_mate read cursor i
+        my second = case mate:
+            nil -> builtin::abort "bioc: missing second FASTQ mate at pair %{i+1}"
+            just other -> other
+        my pair = checked_pair (i+1) (i+1) r second
+        (f state i pair,rest,i+1)
+    my empty:list str = []
+    my start = (0,empty,empty,0,false)
+    my (result,last_cursor,count) = fold_fastq (initial,start,0) add first
+    // One last pull checks both the final partial line and the producer's
+    // exit status. Never accept the shorter prefix of two different inputs.
+    my (_,extra) = read_mate read last_cursor count
+    case extra:
+        nil -> result
+        just r -> builtin::abort "bioc: missing first FASTQ mate at pair %{count+1}"
+
+pub fold_fastq_mates initial f first second =
+    second.fastq_chunks: \read -> paired read initial f first
+
+pub print_fastq_mates first second =
+    my emit state i (p:fastq_pair) =
+        std::io::console::print: write_record p.first
+        std::io::console::print: write_record p.second
+    fold_fastq_mates () emit first second
 
 my records runs =
     my data:array fastq_record = [..join_runs runs]
