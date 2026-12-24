@@ -357,6 +357,7 @@ import Yulang.TupleRoles
 import Yulang.StoredArrows
 import Yulang.StoredLists
 import Yulang.RecursiveTags
+import Yulang.RecursiveProducts
 import Yulang.ListView
 import Yulang.ArmState
 import Yulang.DeclaredFields

@@ -2593,6 +2593,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveTags.indexed
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveTags.storage
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveTags.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveProducts.restore
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveProducts.siblings
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveProducts.capture
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.restore
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.reinstalled
 #print axioms Yulang.UnifiedInference.QualifiedExecution.DeclaredFields.typed
