@@ -743,13 +743,15 @@ impl Driver<'_> {
                         return Err(mismatch(&id));
                     }
                 } else if name.starts_with('$') {
-                    if result.is_none()
-                        && let Data::Sequence(i) = &v
-                        && self.general_empty(*i)
-                    {
-                        self.plan_linked_cells(env.position, node, &id);
+                    if result.is_none() && self.has_empty_column(&v) {
+                        self.plan_linked_cells(
+                            env.position,
+                            node,
+                            &id,
+                            matches!(v, Data::Columns(_)),
+                        );
                     }
-                    v = self.cell(&v, &id, &body, result.as_ref())?;
+                    v = self.cell(env, &v, &id, &body, result.as_ref())?;
                 } else if let Some(ty) = result.as_ref()
                     && self.is_list_annotation(ty)
                     && identifier(ty).as_deref() != Ok("array")

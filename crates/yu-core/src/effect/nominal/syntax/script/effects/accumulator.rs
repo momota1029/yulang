@@ -91,6 +91,29 @@ impl Driver<'_> {
         Ok(slots)
     }
 
+    // Captured slots in a stored constructor are relative to its
+    // recipe. Restore their original indices before inspecting a
+    // nested choice, without executing any of the alternatives.
+    pub(in super::super) fn choice_samples(&self, seed: &Data, site: &Node) -> Check<Vec<Data>> {
+        match seed {
+            Data::Variant(slot, _) => {
+                let root = self.effects.origin(*slot);
+                // Recursive tree layouts already have their own fixed point.
+                if self.effects.trees.contains_key(&root) {
+                    return Err(unsupported(site));
+                }
+                self.effects
+                    .closures
+                    .get(&root)
+                    .ok_or_else(|| unsupported(site))?
+                    .iter()
+                    .map(|alt| self.choice_template(alt, site))
+                    .collect()
+            }
+            _ => Ok(vec![seed.clone()]),
+        }
+    }
+
     fn choice_slots(&mut self, seed: &Data, site: &Node) -> Check<Data> {
         let Some(Data::Symbol(Tag::Enum(key), _)) = self.enum_cases(seed).next() else {
             return Err(unsupported(site));
@@ -99,20 +122,7 @@ impl Driver<'_> {
         if !self.all_tags(seed, |t| matches!(t, Tag::Enum(k) if k.owner == owner)) {
             return Err(mismatch(site));
         }
-        let samples = match seed {
-            Data::Variant(slot, _) => {
-                let root = self.effects.origin(*slot);
-                // Recursive tree layouts already have their own fixed point.
-                if self.effects.trees.contains_key(&root) {
-                    return Err(unsupported(site));
-                }
-                self.effects.closures[&root]
-                    .iter()
-                    .map(|alt| self.choice_template(alt, site))
-                    .collect::<Check<Vec<_>>>()?
-            }
-            _ => vec![seed.clone()],
-        };
+        let samples = self.choice_samples(seed, site)?;
         let mut cases = Vec::new();
         for tag in 0..self.types.count(owner) {
             let key = Key { owner, tag };

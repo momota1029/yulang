@@ -1,0 +1,253 @@
+//! A missing value consumes no payload. A present empty list consumes one.
+use super::*;
+
+fn output(src: &str) -> String {
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 64).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn map_and_fold_keep_missing_numeric_fields_in_their_original_rows() {
+    let src = r#"my text = ["","0","-2","1.5","","100"]
+my data = text.map: \s -> s.to_int
+my step total x = case x:
+    just n -> total+n
+    nil -> total
+say data
+say: text.fold []: \acc s -> acc+[s.to_int]
+say: (data[0],data[2],data[5],data.fold 0 step)"#;
+    let rows = "[nil, just 0, just -2, nil, nil, just 100]\n";
+    assert_eq!(
+        output(src),
+        format!("{rows}{rows}(nil, just -2, just 100, 98)\n")
+    );
+}
+
+#[test]
+fn map_runs_each_step_once_and_keeps_a_present_empty_payload() {
+    let src = r#"my collect xs =
+    xs.map: \x ->
+        say x
+        if x == 0: nil else if x == 1: just [] else: just [x,x+1]
+say: collect []
+my rows = collect [0,1,2]
+say: (rows[0],rows[1],rows[2])"#;
+    assert_eq!(output(src), "[]\n0\n1\n2\n(nil, just [], just [2, 3])\n");
+}
+
+#[test]
+fn changing_tags_replaces_only_the_target_array_row() {
+    let src = r#"my $xs:array (opt (list int)) = [nil,just [],just [1,2],nil]
+my old = $xs
+&xs[0] = just [3,4]
+&xs[2] = nil
+say: ($xs,old)
+say: ($xs[0],$xs[1],$xs[2],$xs[3])"#;
+    assert_eq!(
+        output(src),
+        "([just [3, 4], just [], nil, nil], [nil, just [], just [1, 2], nil])\n(just [3, 4], just [], nil, nil)\n"
+    );
+}
+
+#[test]
+fn constructor_names_and_grouping_match_scalar_display_and_debug() {
+    let src = r#"my xs = [just (just "x y"),just nil,nil]
+say xs
+say: "%?{xs}"
+say: (xs[0],xs[1],xs[2])
+struct token {id:int,label:str}
+my ys = [nil,just (token {id:3,label:"z"})]
+say ys
+say ys[1]"#;
+    assert_eq!(
+        output(src),
+        r#"[just(just "x y"), just nil, nil]
+[opt::just(opt::just "x y"), opt::just opt::nil, opt::nil]
+(just(just "x y"), just nil, nil)
+[nil, just(token { id: 3, label: "z" })]
+just(token { id: 3, label: "z" })
+"#
+    );
+}
+
+#[test]
+fn nested_options_have_independent_offsets_and_resumptions() {
+    let src = r#"use std::control::nondet::*
+nondet::list: [1,2].map: \x -> if nondet::branch(): just x else: nil"#;
+    assert_eq!(
+        run(src),
+        [
+            "[[opt::just 1, opt::just 2], [opt::just 1, opt::nil], [opt::nil, opt::just 2], [opt::nil, opt::nil]]"
+        ]
+    );
+}
+
+#[test]
+fn an_absent_payload_can_get_a_structural_layout_without_losing_its_row() {
+    let src = r#"my collect n = (0..<n).fold [nil]: \a i -> a+[just [i]]
+say: collect 0
+say: collect 3
+my $xs = [nil,nil]
+&xs[0] = just (3,[1,2])
+say: (builtin::length $xs,$xs[0],$xs[1])
+my $rows = [{name:"",value:nil}]
+&rows[0] = {name:"pt",value:just (2,[3])}
+say: $rows[0].value"#;
+    assert_eq!(
+        output(src),
+        "[nil]\n[nil, just [0], just [1], just [2]]\n(2, just (3, [1, 2]), nil)\njust (2, [3])\n"
+    );
+}
+
+#[test]
+fn tags_are_resolved_by_owner_and_payload_annotations_apply_at_each_leaf() {
+    let src = r#"enum tagged 'a = nil | just 'a
+my names = [tagged::nil,tagged::just 2]
+say: "%?{names}"
+my xs:array (std::data::opt::opt int) = [..["2","oops"].map: \s -> s.to_int]
+say: (xs[0],xs[1])
+my floats:list (opt float) = [just 1,nil,just 2.5]
+say: (floats,floats[0])"#;
+    assert_eq!(
+        output(src),
+        "[tagged::nil, tagged::just 2]\n(just 2, nil)\n([just 1.0, nil, just 2.5], just 1.0)\n"
+    );
+}
+
+#[test]
+fn nested_missing_values_use_their_own_window_when_a_suffix_is_taken() {
+    let src = r#"my xs = [just [[just 2,nil],[nil]],nil,just [],just [[just 7]]]
+case xs:
+    [a,b,..rest] -> say: (a,b,rest,rest[1])
+    _ -> say 0"#;
+    assert_eq!(
+        output(src),
+        "(just [[just 2, nil], [nil]], nil, [just [], just [[just 7]]], just [[just 7]])\n"
+    );
+}
+
+#[test]
+fn an_empty_child_uses_the_actual_capture_at_each_call() {
+    let src = r#"my create x =
+    my $xs = [{k:0,v:nil},{k:1,v:nil}]
+    &xs[0] = {k:2,v:just (x,[7])}
+    $xs
+say: create 1
+say: create (2,[3])
+say: create [4,5]"#;
+    assert_eq!(
+        output(src),
+        concat!(
+            "[{k: 2, v: just (1, [7])}, {k: 1, v: nil}]\n",
+            "[{k: 2, v: just ((2, [3]), [7])}, {k: 1, v: nil}]\n",
+            "[{k: 2, v: just ([4, 5], [7])}, {k: 1, v: nil}]\n"
+        )
+    );
+}
+
+#[test]
+fn captured_payloads_follow_the_selected_tuple_or_list_element() {
+    let src = r#"my extract pair =
+    my $rows = [nil,nil]
+    &rows[1] = just pair.0[0]
+    $rows
+say: extract ([[1,2],[4]],5)
+say: extract ([(3,[4])],9)"#;
+    assert_eq!(output(src), "[nil, just [1, 2]]\n[nil, just (3, [4])]\n");
+    let lib = Prelude::standard().unwrap();
+    for invalid in [
+        src.replace("pair.0[0]", "pair.2"),
+        src.replace("([[1,2],[4]],5)", "9"),
+    ] {
+        assert!(
+            lib.compile_script(invalid.clone().into()).is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn resolving_an_empty_payload_preserves_columns_and_invariant_types() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my $xs = [{key:0,v:nil}]\n&xs[0] = {key:1,v:just [3],other:1}",
+        "my $xs = [{key:0,v:nil}]\n&xs[0] = {other:1,v:just [3]}",
+        "my $xs = [nil,nil]\n&xs[0] = just [1]\n&xs[1] = just (2,3)",
+        "my f x =\n    my $xs = [nil,nil]\n    &xs[0] = just x\n    &xs[1] = just 4\n    $xs\nsay: f [3,4]",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn repeated_replacements_do_not_shift_neighbors_or_a_saved_copy() {
+    let src = r#"my item i =
+    if std::int::mod(i,4) == 0: nil
+    else:
+        my len = std::int::mod(i,5)
+        just: (0..<len).map: \j -> if std::int::mod(j,3) == 1: nil else: just (i+j)
+my $xs:array (opt (list (opt int))) = [..(0..<67).map item]
+my old = $xs
+for k in 0..<109: &xs[std::int::mod(31*k+3,67)] = item(k+1)
+for i in 0..<67: say: (old[i],$xs[i])"#;
+    fn show(i: usize) -> String {
+        if i.is_multiple_of(4) {
+            return "nil".into();
+        }
+        let row = (0..i % 5)
+            .map(|j| {
+                if j % 3 == 1 {
+                    "nil".into()
+                } else {
+                    format!("just {}", i + j)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("just [{row}]")
+    }
+    let mut indices: Vec<_> = (0..67).collect();
+    for k in 0..109 {
+        indices[(31 * k + 3) % 67] = k + 1;
+    }
+    let expected: String = indices
+        .into_iter()
+        .enumerate()
+        .map(|(i, k)| format!("({}, {})\n", show(i), show(k)))
+        .collect();
+    assert_eq!(output(src), expected);
+}
+
+#[test]
+fn a_list_and_an_opt_have_distinct_types_even_with_matching_offsets() {
+    let lib = Prelude::standard().unwrap();
+    for bad in [
+        "my xs:list (opt int) = [[1],[]]",
+        "my xs:list (list int) = [nil,just 2]",
+        "my xs:array (opt int) = [just true,nil]",
+        "my $xs:array (opt int) = [just 2,nil]\n&xs[0] = just true",
+        "my xs:list (opt int) = [just 1,nil,just true]",
+    ] {
+        assert!(lib.compile_script(bad.into()).is_err(), "{bad}");
+    }
+    // LiteralCasts (§10): absent an expected element type the literal
+    // may retain both scalar types. A missing row does not pick one.
+    assert_eq!(
+        output("say [just 1,nil,just true]"),
+        "[just 1, nil, just true]\n"
+    );
+    for src in [
+        "[nil,just 4][2]",
+        "my xs:list (opt int) = []\nxs[0]",
+        "my $xs:array (opt int) = [nil]\n&xs[1] = just 4",
+    ] {
+        assert!(
+            matches!(
+                compile(src).run(&mut Vec::new(), 64),
+                Err(RunError::Abort(_))
+            ),
+            "{src}"
+        );
+    }
+}

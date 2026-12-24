@@ -416,6 +416,16 @@ impl Driver<'_> {
         Ok(id)
     }
 
+    // A nonempty column of nil or [] has initialized lengths,
+    // but no payload to fix the representation of its child.
+    pub(super) fn has_empty_column(&self, value: &Data) -> bool {
+        match value {
+            Data::Sequence(i) => self.general_empty(*i),
+            Data::Columns(xs) => xs.iter().any(|&i| self.general_empty(i)),
+            _ => false,
+        }
+    }
+
     pub(super) fn general_empty(&self, i: usize) -> bool {
         matches!(self.list_writers.get(&i), Some(Writer::Build(pc))
             if matches!(&self.steps[*pc], Step::List(op)
@@ -531,7 +541,7 @@ impl Driver<'_> {
             Data::Sequence(xs) => Ok(self.list_index(xs, index)),
             Data::Columns(cols) => {
                 let key = self.slot(index);
-                Ok(cols.read(self, key, false))
+                cols.read(self, key, false, site)
             }
             _ => Err(mismatch(site)),
         }
@@ -603,9 +613,9 @@ impl Driver<'_> {
         self.push(last, Event::Private)
     }
 
-    pub(super) fn show_columns(&mut self, columns: &Columns, debug: bool) -> Expr {
+    pub(super) fn show_columns(&mut self, columns: &Columns, mode: product::Rendering) -> Expr {
         self.element(
-            ListOp::ShowRows(columns.slots.clone(), columns.shape.clone(), debug),
+            ListOp::ShowRows(columns.slots.clone(), columns.shape.clone(), mode),
             product::text(""),
         )
     }

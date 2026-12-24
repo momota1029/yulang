@@ -376,7 +376,7 @@ impl Plan {
             Data::Sequence(i) => Ok(d.list_index(*i, index)),
             Data::Columns(cols) => {
                 let key = d.slot(index);
-                Ok(cols.read(d, key, false))
+                cols.read(d, key, false, site)
             }
             _ => Err(mismatch(site)),
         }

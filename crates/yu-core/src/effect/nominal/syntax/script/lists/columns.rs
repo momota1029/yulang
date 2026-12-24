@@ -2,6 +2,7 @@
 //! capture. The registers are always ordered by the leaves of that tree.
 use super::*;
 mod empty;
+mod optional;
 use crate::recursive::branch::lists::{LengthPath, RowWindow};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -32,21 +33,24 @@ impl Driver<'_> {
     }
 }
 
-pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data) -> Option<RowShape> {
+pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data, site: &Node) -> Option<RowShape> {
     match value {
         Data::Scalar(..) | Data::Inferred(..) | Data::Never(_) => Some(RowShape::Leaf),
         Data::Tuple(xs) if xs.is_empty() => Some(RowShape::Unit),
         Data::Tuple(xs) => Some(RowShape::Tuple(
-            xs.iter().map(|v| shape(driver, v)).collect::<Option<_>>()?,
+            xs.iter()
+                .map(|v| shape(driver, v, site))
+                .collect::<Option<_>>()?,
         )),
         Data::Sequence(_) => Some(RowShape::List(Rc::new(RowShape::Leaf))),
         Data::Columns(cols) => Some(RowShape::List(Rc::new(cols.shape.clone()))),
+        Data::Symbol(..) | Data::Variant(..) => optional::shape(driver, value, site),
         Data::Record(Some(owner), fields) => {
             let decl = driver.column_record(owner)?;
             let columns = decl
                 .ordered
                 .iter()
-                .map(|(k, _)| Some((k.clone(), shape(driver, fields.get(k)?)?)))
+                .map(|(k, _)| Some((k.clone(), shape(driver, fields.get(k)?, site)?)))
                 .collect::<Option<_>>()?;
             Some(RowShape::Record(Some(owner.clone()), columns))
         }
@@ -57,7 +61,7 @@ pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data) -> Option<RowSh
             keys.sort_unstable();
             let columns = keys
                 .into_iter()
-                .map(|k| Some((k.clone(), shape(driver, &fields[k])?)))
+                .map(|k| Some((k.clone(), shape(driver, &fields[k], site)?)))
                 .collect::<Option<_>>()?;
             Some(RowShape::Record(None, columns))
         }
@@ -85,10 +89,16 @@ fn visit(tree: &RowShape, value: &Data, f: &mut impl FnMut(Data)) -> Option<()> 
                 visit(field, items.get(key)?, f)?;
             }
         }
-        (RowShape::List(child), Data::Columns(cols)) if child.as_ref() == &cols.shape => {
+        (RowShape::List(child) | RowShape::Opt(child), Data::Columns(cols))
+            if child.as_ref() == &cols.shape =>
+        {
             f(value.clone())
         }
-        (RowShape::List(child), Data::Sequence(_)) if **child == RowShape::Leaf => f(value.clone()),
+        (RowShape::List(child) | RowShape::Opt(child), Data::Sequence(_))
+            if **child == RowShape::Leaf =>
+        {
+            f(value.clone())
+        }
         _ => return None,
     }
     Some(())
@@ -115,7 +125,7 @@ fn visit_slots(
                 visit_slots(field, slots, path, f);
             }
         }
-        RowShape::List(inner) => {
+        RowShape::List(inner) | RowShape::Opt(inner) => {
             let lengths = slots.next().expect("one length per list");
             f(path, lengths);
             path.push(lengths);
@@ -210,18 +220,25 @@ impl Columns {
         d.write(&Data::Columns(self.clone()), result, site)
     }
 
-    pub(in super::super) fn read(&self, driver: &mut Driver<'_>, key: usize, walk: bool) -> Data {
+    pub(in super::super) fn read(
+        &self,
+        driver: &mut Driver<'_>,
+        key: usize,
+        walk: bool,
+        site: &Node,
+    ) -> Check<Data> {
         fn row(
             tree: &RowShape,
             driver: &mut Driver<'_>,
             slots: &mut impl Iterator<Item = usize>,
             key: usize,
             walk: bool,
-        ) -> Data {
+            site: &Node,
+        ) -> Check<Data> {
             fn slot(slots: &mut impl Iterator<Item = usize>) -> usize {
                 slots.next().expect("one register per leaf")
             }
-            match tree {
+            Ok(match tree {
                 RowShape::Unit | RowShape::Leaf => {
                     let src = slot(slots);
                     let index = Expr::Read(key + 1);
@@ -238,36 +255,50 @@ impl Columns {
                 }
                 RowShape::Tuple(xs) => Data::Tuple(
                     xs.iter()
-                        .map(|x| row(x, driver, slots, key, walk))
-                        .collect(),
+                        .map(|x| row(x, driver, slots, key, walk, site))
+                        .collect::<Check<_>>()?,
                 ),
                 RowShape::Record(name, fields) => Data::Record(
                     name.clone(),
                     Rc::new(
                         fields
                             .iter()
-                            .map(|(label, x)| (label.clone(), row(x, driver, slots, key, walk)))
-                            .collect(),
+                            .map(|(label, x)| {
+                                Ok((label.clone(), row(x, driver, slots, key, walk, site)?))
+                            })
+                            .collect::<Check<_>>()?,
                     ),
                 ),
-                RowShape::List(inner) => {
+                RowShape::List(inner) | RowShape::Opt(inner) => {
                     let mut path = LengthPath::from_slice(&[slot(slots)]);
                     let window = RowWindow::Item(key);
-                    if **inner == RowShape::Leaf {
-                        return Data::Sequence(project(driver, &path, window, slot(slots)));
+                    let segment = if **inner == RowShape::Leaf {
+                        Data::Sequence(project(driver, &path, window, slot(slots)))
+                    } else {
+                        let mut result = Vec::with_capacity(inner.width());
+                        visit_slots(inner, slots, &mut path, &mut |path, source| {
+                            result.push(project(driver, path, window, source));
+                        });
+                        Data::Columns(Columns {
+                            shape: (**inner).clone(),
+                            slots: result.into(),
+                        })
+                    };
+                    if matches!(tree, RowShape::Opt(_)) {
+                        return optional::decode(driver, segment, site);
                     }
-                    let mut result = Vec::with_capacity(inner.width());
-                    visit_slots(inner, slots, &mut path, &mut |path, source| {
-                        result.push(project(driver, path, window, source));
-                    });
-                    Data::Columns(Columns {
-                        shape: (**inner).clone(),
-                        slots: result.into(),
-                    })
+                    segment
                 }
-            }
+            })
         }
-        row(&self.shape, driver, &mut self.iter().copied(), key, walk)
+        row(
+            &self.shape,
+            driver,
+            &mut self.iter().copied(),
+            key,
+            walk,
+            site,
+        )
     }
 }
 
@@ -277,7 +308,7 @@ impl Driver<'_> {
         values: &mut [Data],
         site: &Node,
     ) -> Check<Option<Columns>> {
-        let Some(tree) = values.first().and_then(|v| shape(self, v)) else {
+        let Some(tree) = values.first().and_then(|v| shape(self, v, site)) else {
             return Ok(None);
         };
         if tree == RowShape::Leaf {
@@ -301,9 +332,12 @@ impl Driver<'_> {
         let (tree, columns) = if let Some(cols) = transpose(&tree, values) {
             (tree, cols)
         } else {
-            let Some(tree) = empty::complete_rows(self, values, tree) else {
+            let Some(tree) = empty::complete_rows(self, values, tree, site) else {
                 return Ok(None);
             };
+            for value in values.iter_mut() {
+                optional::encode(self, &tree, value, site)?;
+            }
             let columns = transpose(&tree, values).ok_or_else(|| mismatch(site))?;
             (tree, columns)
         };
@@ -490,6 +524,13 @@ fn annotation(
         return result;
     }
     let label = identifier(ty)?;
+    if ty.first_child().is_some()
+        && let Some(arg) = d.option_column_argument(ty)
+    {
+        fields.push(None);
+        let child = annotation(d, &arg, fields, seen)?;
+        return Ok(RowShape::Opt(Rc::new(child)));
+    }
     if label == "list" || label == "array" {
         fields.push(None);
         let arg = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)?;

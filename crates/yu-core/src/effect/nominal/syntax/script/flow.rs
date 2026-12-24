@@ -620,7 +620,7 @@ impl Driver<'_> {
             Some(Data::Sequence(xs)) => self.list_step(xs, index.clone()),
             Some(Data::Columns(cols)) => {
                 let key = self.slot(index.clone());
-                cols.read(self, key, true)
+                cols.read(self, key, true, site)?
             }
             Some(_) => unreachable!(),
             None => counter.clone(),

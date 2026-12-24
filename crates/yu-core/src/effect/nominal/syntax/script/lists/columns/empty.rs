@@ -5,12 +5,13 @@ use super::*;
 
 // Find a candidate layout, then check each differing leaf against its
 // writer. A scalar already containing values is never a wildcard.
-fn combine(left: &RowShape, right: &RowShape) -> Option<RowShape> {
+pub(super) fn combine(left: &RowShape, right: &RowShape) -> Option<RowShape> {
     use RowShape::*;
     Some(match (left, right) {
         (Leaf, x) | (x, Leaf) => x.clone(),
         (Unit, Unit) => Unit,
         (List(a), List(b)) => List(Rc::new(combine(a, b)?)),
+        (Opt(a), Opt(b)) => Opt(Rc::new(combine(a, b)?)),
         (Tuple(a), Tuple(b)) if a.len() == b.len() => Tuple(
             a.iter()
                 .zip(b.iter())
@@ -46,7 +47,7 @@ fn expand(
                 (0..target.width()).map(|_| d.emit_list(ListOp::Pack(Vec::new()), center(&[]))),
             );
         }
-        (List(x), List(y)) => {
+        (List(x), List(y)) | (Opt(x), Opt(y)) => {
             out.push(slots.next()?);
             expand(d, x, y, slots, out)?;
         }
@@ -122,9 +123,10 @@ pub(super) fn complete_rows(
     d: &mut Driver<'_>,
     values: &mut [Data],
     mut tree: RowShape,
+    site: &Node,
 ) -> Option<RowShape> {
     for row in &values[1..] {
-        tree = combine(&tree, &shape(d, row)?)?;
+        tree = combine(&tree, &super::shape(d, row, site)?)?;
     }
     for row in values {
         complete_row(d, &tree, row)?;

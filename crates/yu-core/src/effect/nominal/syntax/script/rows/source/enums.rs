@@ -269,6 +269,22 @@ impl Source<'_, '_> {
     }
 }
 
+impl Head {
+    // The prelude owns this representation even if a local enum
+    // exports constructors with exactly the same spelling.
+    pub(in super::super) fn is_option(&self, d: &Driver<'_>) -> bool {
+        matches!(self.owner, Nominal::Enum(owner)
+            if d.lib.option_tags().is_some_and(|[just, _]| just.owner == owner))
+    }
+}
+
+impl Driver<'_> {
+    pub(in super::super::super) fn option_column_argument(&self, ty: &Node) -> Option<Node> {
+        let (head, item) = unary_annotation(self, ty)?;
+        head.is_option(self).then_some(item)
+    }
+}
+
 pub(super) fn unary_annotation(d: &Driver<'_>, ty: &Node) -> Option<(Head, Node)> {
     let mut args = ty.children().peekable();
     args.next_if(|p| p.kind() == K::BracketRow);

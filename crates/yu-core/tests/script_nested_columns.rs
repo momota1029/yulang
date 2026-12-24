@@ -6,6 +6,9 @@ use yu_core::effect::nominal::syntax::{
     script::{RunError, Script},
 };
 
+#[path = "script_nested_columns/optional.rs"]
+mod optional;
+
 fn compile(source: &str) -> Script {
     Prelude::standard()
         .unwrap()

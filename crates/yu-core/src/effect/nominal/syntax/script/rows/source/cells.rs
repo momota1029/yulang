@@ -113,7 +113,7 @@ impl Source<'_, '_> {
             let center = self.g.port();
             self.g.flow(value, center);
             // A declared annotation already chooses its own layout.
-            self.g.reference_centers.push((head.clone(), center));
+            self.g.column_cell(head, center, value, env);
             center
         };
         members::local(self.d, self.g, head, center);

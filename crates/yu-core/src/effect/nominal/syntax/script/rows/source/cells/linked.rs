@@ -1,5 +1,5 @@
 //! §3c.6, §4b.1. The linked initializer and its later uses normally have
-//! separate graphs. A bare [] needs the invariant center of the cell
+//! separate graphs. An empty payload needs the invariant center of the cell
 //! before allocating its first register. Solve consecutive statements
 //! as a local block, keeping only their top-level cell layouts.
 use super::super::super::super::super::modules::{self, At};
@@ -13,6 +13,7 @@ impl Driver<'_> {
         position: Option<usize>,
         declaration: &Node,
         head: &Node,
+        structured: bool,
     ) {
         let Some((link, start)) = self.link.zip(position) else {
             return;
@@ -24,7 +25,8 @@ impl Driver<'_> {
             return;
         }
         let mut end = start + 1;
-        let mut plans = self.cell_region(at, head, usize::MAX, &mut end);
+        let init = structured.then_some(declaration);
+        let mut plans = self.cell_region(at, head, init, usize::MAX, &mut end);
         self.stored.cells_until = end;
 
         // A later root may be opaque or ill-typed. It must not move its
@@ -37,7 +39,7 @@ impl Driver<'_> {
             while lo < hi {
                 let mid = lo + (hi - lo).div_ceil(2);
                 let mut seen = start + 1;
-                if let Some(solved) = self.cell_region(at, head, mid, &mut seen) {
+                if let Some(solved) = self.cell_region(at, head, init, mid, &mut seen) {
                     plans = Some(solved);
                     lo = mid;
                 } else {
@@ -50,7 +52,14 @@ impl Driver<'_> {
         }
     }
 
-    fn cell_region(&self, at: At<'_>, head: &Node, limit: usize, end: &mut usize) -> Option<Plans> {
+    fn cell_region(
+        &self,
+        at: At<'_>,
+        head: &Node,
+        init: Option<&Node>,
+        limit: usize,
+        end: &mut usize,
+    ) -> Option<Plans> {
         let mut roots = rustc_hash::FxHashSet::default();
         roots.insert(head.clone());
         let (mut g, _) = at.link.without_test_reads(|| {
@@ -58,8 +67,14 @@ impl Driver<'_> {
                 s.g.linked_cells = Some(Box::default());
                 let mut env = HashMap::new();
                 let empty = s.g.empty_literal();
-                s.g.bind_value(empty);
-                s.reference_binding(&mut env, head, empty, &mut now)?;
+                if let Some(item) = init {
+                    // The initialized fields and offsets stay in the
+                    // graph. Only an empty child acquires a new layout.
+                    s.local_value(&mut env, item, &mut now)?;
+                } else {
+                    s.g.bind_value(empty);
+                    s.reference_binding(&mut env, head, empty, &mut now)?;
+                }
                 for (i, item) in at.scope_tail().take_while(|(i, _)| *i < limit) {
                     s.position = Some(i);
                     match item.kind() {
@@ -95,7 +110,8 @@ impl Driver<'_> {
         // escape the query. Each statement still has its ordinary check.
         g.column_sites.clear();
         g.column_plans.clear();
-        g.reference_centers.retain(|(node, _)| roots.contains(node));
+        g.reference_centers
+            .retain(|site| roots.contains(&site.node));
         g.resolve_column_plans(self);
         Some(g.column_plans)
     }

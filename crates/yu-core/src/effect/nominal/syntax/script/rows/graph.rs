@@ -232,7 +232,7 @@ pub(super) struct Graph {
     pub elements: Vec<(Id, Option<Selector>, Id)>,
     // Invariant contents of the reference, index, replacement.
     pub indexed_writes: Vec<(Id, Id, Id, Option<Id>)>,
-    pub reference_centers: Vec<(Node, Id)>,
+    pub reference_centers: Vec<columns::Site>,
     // Only present while preparing columns across linked statements.
     pub linked_cells: Option<Box<PortMap<Id>>>,
     // Empty list uses and callbacks with a list input can acquire

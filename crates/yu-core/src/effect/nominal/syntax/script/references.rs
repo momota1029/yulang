@@ -429,6 +429,7 @@ impl Driver<'_> {
 
     pub(super) fn cell(
         &mut self,
+        env: &Env,
         value: &Data,
         site: &Node,
         initializer: &Node,
@@ -447,9 +448,17 @@ impl Driver<'_> {
         };
         // Allocate the solved row width before the first read, even
         // when no iteration executes. A computed list keeps its slots.
-        let (shape, pending) = self.cell_columns(site, value, annotation);
+        let (shape, pending) = self.cell_columns(env, site, value, annotation);
         let slots = if let Some(shape) = shape {
-            let columns = self.empty_columns(shape);
+            // Preserve nonempty tag and length columns. Only a literal
+            // empty child can acquire its shape from a later assignment.
+            let columns = if let Data::Columns(cols) = value {
+                let mut cols = cols.clone();
+                cols.complete(self, &shape).ok_or_else(|| mismatch(site))?;
+                Data::Columns(cols)
+            } else {
+                self.empty_columns(shape)
+            };
             self.snapshot(&columns, site)?
         } else if value.callable() {
             self.cell_snapshot(value, site)?

@@ -416,14 +416,7 @@ pub(super) fn join(mut parts: std::vec::IntoIter<Expr>) -> Expr {
     loop_join(&mut parts, n)
 }
 
-// §7.6. A constructor in Display keeps its short name, but its
-// payload uses the same quoted strings as a root or a debug marker.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Rendering {
-    Display,
-    Argument,
-    Debug,
-}
+pub(super) use crate::recursive::branch::lists::Rendering;
 
 pub(super) fn transparent_type_group(outer: &Node, row_already_checked: bool) -> Option<Node> {
     if tokens(outer).next().is_some() {
@@ -628,8 +621,8 @@ impl Driver<'_> {
             Data::Symbol(..) | Data::ListView(_) => {
                 self.show_constructor(value, site, mode, &mut Vec::new())
             }
-            Data::Columns(cols) => Ok(self.show_columns(cols, quoted)),
-            Data::Dense(value) => Ok(self.show_dense(*value, quoted)),
+            Data::Columns(cols) => Ok(self.show_columns(cols, mode)),
+            Data::Dense(value) => Ok(self.show_dense(*value, mode)),
             Data::Sequence(i) => Ok(self.list_show(*i, quoted)),
             Data::Pending(i) => {
                 // Layout resolution may still select a scalar. In that case

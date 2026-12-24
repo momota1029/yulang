@@ -147,7 +147,7 @@ impl Graph {
                 &mut self.float_cells,
                 self.reference_centers
                     .iter()
-                    .map(|(site, _)| (site.clone(), false)),
+                    .map(|site| (site.node.clone(), false)),
             );
         }
         if !dispatch && !float_cells {
@@ -264,11 +264,12 @@ impl Graph {
         let plans = self
             .reference_centers
             .iter()
-            .map(|(site, i)| {
-                let center = self.value_root(*i);
+            .map(|site| {
+                let i = site.input;
+                let center = self.value_root(i);
                 (
-                    site.clone(),
-                    !blocked[*i] && actual_float[center] && base.get(center) == Some(Base::Float),
+                    site.node.clone(),
+                    !blocked[i] && actual_float[center] && base.get(center) == Some(Base::Float),
                 )
             })
             .collect::<Vec<_>>();

@@ -41,7 +41,7 @@ impl Driver<'_> {
                     if self.unpinned_seed(v) {
                         return None;
                     }
-                    lists::row_shape(self, v)
+                    lists::row_shape(self, v, n)
                 })
             }
             _ => {
@@ -49,7 +49,7 @@ impl Driver<'_> {
                 if def.params.len() != start + 1 || def.receiver.is_some() {
                     return None;
                 }
-                def.inferred.get()?.callback_row(def.params.len())
+                def.inferred.get()?.callback_row(self, def.params.len())
             }
         }
     }
@@ -113,7 +113,7 @@ impl Driver<'_> {
                 let mut open = false;
                 let shape = plan.resolve(
                     item,
-                    &|name| lists::row_shape(self, closure?.get(name)?),
+                    &|name| lists::row_shape(self, closure?.get(name)?, key),
                     &|name| self.callback_row(closure?.get(name)?),
                     &mut open,
                 );
@@ -201,7 +201,7 @@ impl Driver<'_> {
                 let branch = self.unless(Data::Scalar(Base::Bool, test), site)?;
                 let item = if let Data::Columns(cols) = source {
                     let head = self.slot(index);
-                    cols.read(self, head, true)
+                    cols.read(self, head, true, site)?
                 } else {
                     self.list_step(xs, index)
                 };
@@ -213,11 +213,9 @@ impl Driver<'_> {
 
     fn unpinned_seed(&self, value: &Data) -> bool {
         match value {
-            Data::Sequence(i) => self.general_empty(*i),
-            Data::Columns(xs) => xs.iter().all(|&i| self.general_empty(i)),
             Data::Tuple(items) => items.iter().any(|v| self.unpinned_seed(v)),
             Data::Record(_, fields) => fields.values().any(|v| self.unpinned_seed(v)),
-            _ => false,
+            _ => self.has_empty_column(value),
         }
     }
 
@@ -342,6 +340,28 @@ visit [3,4]"#;
         let result = code.run(&mut out, 128).unwrap();
         assert_eq!(out, b"3\n4\n");
         assert_eq!(result, ["[]", "[{ok: true, v: [3]}, {ok: true, v: [4]}]"]);
+        assert_eq!(writes(&code), 2);
+    }
+
+    #[test]
+    fn optional_rows_use_the_solved_payload_without_duplicating_the_mapper() {
+        let src = r#"my visit (xs:list int) =
+    xs.map: \i ->
+        say i
+        if i == 0: nil else: just [i,1]
+visit []
+visit [0,2,3]"#;
+        let code = Prelude::standard()
+            .unwrap()
+            .compile_script(src.into())
+            .unwrap();
+        let mut out = Vec::new();
+        let result = code.run(&mut out, 128).unwrap();
+        assert_eq!(out, b"0\n2\n3\n");
+        assert_eq!(
+            result,
+            ["[]", "[opt::nil, opt::just [2, 1], opt::just [3, 1]]"]
+        );
         assert_eq!(writes(&code), 2);
     }
 

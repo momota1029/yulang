@@ -92,24 +92,30 @@ impl Pending {
 impl Driver<'_> {
     pub(super) fn cell_columns(
         &self,
+        env: &Env,
         site: &Node,
         value: &Data,
         annotation: Option<&Node>,
     ) -> (Option<lists::RowShape>, Option<Box<Pending>>) {
-        if !matches!(value, Data::Sequence(i) if self.general_empty(*i)) {
+        if !self.has_empty_column(value) || annotation.is_some() {
             return (None, None);
         }
-        if let Some(shape) = self
-            .decisions
-            .column_plans
-            .get(site)
-            .and_then(rows::ColumnPlan::closed_item)
-        {
+        if let Some(shape) = self.decisions.column_plans.get(site).and_then(|plan| {
+            plan.captured_item(&|name| {
+                let v = env.get(name)?;
+                if self.has_empty_column(v) {
+                    return None;
+                }
+                lists::row_shape(self, v, site)
+            })
+        }) {
             return ((shape != lists::RowShape::Leaf).then_some(shape), None);
         }
         // The input file (including linked user modules) has a stable
         // site across checks. Never relayout an annotated location.
-        if annotation.is_some() || self.link.and_then(|l| l.source_of(site)).is_none() {
+        if !matches!(value, Data::Sequence(_))
+            || self.link.and_then(|l| l.source_of(site)).is_none()
+        {
             return (None, None);
         }
         match self.cell_planning {

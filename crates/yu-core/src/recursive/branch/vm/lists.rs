@@ -37,6 +37,24 @@ pub(crate) struct Instruction {
     pub op: Op,
 }
 
+/// §7.6. A constructor in Display keeps its short name, but its
+/// payload uses the same quoted strings as a root or a debug marker.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rendering {
+    Display,
+    Argument,
+    Debug,
+}
+
+impl Rendering {
+    fn argument(self) -> Self {
+        match self {
+            Self::Display => Self::Argument,
+            mode => mode,
+        }
+    }
+}
+
 /// Each leaf has its own sequence, in declaration order for named
 /// records and key order for anonymous records. A nested list
 /// contributes one length column followed by its child columns. Equal
@@ -51,6 +69,8 @@ pub(crate) enum RowShape {
     Record(Option<String>, Rc<[(String, RowShape)]>),
     // One length per outer row followed by concatenated child columns.
     List(Rc<RowShape>),
+    // The same offsets as a list, but the length is the tag (0 or 1).
+    Opt(Rc<RowShape>),
 }
 
 impl RowShape {
@@ -59,7 +79,7 @@ impl RowShape {
             Self::Leaf | Self::Unit => 1,
             Self::Tuple(xs) => xs.iter().map(Self::width).sum(),
             Self::Record(_, xs) => xs.iter().map(|(_, x)| x.width()).sum(),
-            Self::List(inner) => 1 + inner.width(),
+            Self::List(inner) | Self::Opt(inner) => 1 + inner.width(),
         }
     }
 
@@ -68,24 +88,61 @@ impl RowShape {
             Self::Leaf | Self::Unit => true,
             Self::Tuple(xs) => xs.iter().all(Self::flat),
             Self::Record(_, xs) => xs.iter().all(|(_, x)| x.flat()),
-            Self::List(_) => false,
+            Self::List(_) | Self::Opt(_) => false,
         }
     }
 
+    // Return the outer-space bit needed by an enclosing constructor.
+    // Once a child has rendered, the separator can be filled without
+    // scanning, copying or reparsing its text.
     fn show<'a>(
         &self,
         out: &mut String,
         columns: &mut [impl Iterator<Item = Cow<'a, Value>>],
-        debug: bool,
-    ) -> Option<()> {
+        mode: Rendering,
+    ) -> Option<bool> {
         let mut row = columns;
         match self {
             Self::Unit => {
                 row.first_mut()?.next()?;
                 out.push_str("()");
-                Some(())
+                Some(false)
             }
-            Self::Leaf => show(out, row.first_mut()?.next()?.as_ref(), debug),
+            Self::Leaf => {
+                show(
+                    out,
+                    row.first_mut()?.next()?.as_ref(),
+                    mode != Rendering::Display,
+                )?;
+                Some(false)
+            }
+            Self::Opt(child) => {
+                let (tags, items) = row.split_first_mut()?;
+                let tag = tags.next()?;
+                let Value::Num(n) = tag.as_ref() else {
+                    return None;
+                };
+                if mode == Rendering::Debug {
+                    out.push_str("opt::");
+                }
+                match usize::try_from(n).ok()? {
+                    0 => {
+                        out.push_str("nil");
+                        Some(false)
+                    }
+                    1 => {
+                        out.push_str("just ");
+                        let at = out.len() - 1;
+                        let grouped = child.show(out, items, mode.argument())?;
+                        if grouped {
+                            out.replace_range(at..at + 1, "(");
+                            out.push(')');
+                        }
+                        Some(!grouped)
+                    }
+                    _ => None,
+                }
+            }
             Self::List(child) => {
                 let (lengths, items) = row.split_first_mut()?;
                 let size = lengths.next()?;
@@ -97,10 +154,10 @@ impl RowShape {
                     if i > 0 {
                         out.push_str(", ");
                     }
-                    child.show(out, items, debug)?;
+                    child.show(out, items, mode)?;
                 }
                 out.push(']');
-                Some(())
+                Some(false)
             }
             Self::Record(owner, fields) => {
                 if let Some(owner) = owner {
@@ -116,11 +173,19 @@ impl RowShape {
                     let (field, rest) = row.split_at_mut_checked(x.width())?;
                     // Anonymous fields use the quoted argument form,
                     // even when the surrounding list uses Display.
-                    x.show(out, field, debug || owner.is_none())?;
+                    x.show(
+                        out,
+                        field,
+                        if owner.is_none() {
+                            mode.argument()
+                        } else {
+                            mode
+                        },
+                    )?;
                     row = rest;
                 }
                 out.push_str(if owner.is_some() { " }" } else { "}" });
-                Some(())
+                Some(owner.is_some())
             }
             Self::Tuple(xs) => {
                 out.push('(');
@@ -129,14 +194,14 @@ impl RowShape {
                         out.push_str(", ");
                     }
                     let (field, rest) = row.split_at_mut_checked(x.width())?;
-                    x.show(out, field, debug)?;
+                    x.show(out, field, mode)?;
                     row = rest;
                 }
                 if xs.len() == 1 {
                     out.push(',');
                 }
                 out.push(')');
-                Some(())
+                Some(false)
             }
         }
     }
@@ -198,7 +263,7 @@ pub(crate) enum Op {
     Length(usize),
     EqualInts(usize, usize),
     Show(usize, bool),
-    ShowRows(Rc<[usize]>, RowShape, bool),
+    ShowRows(Rc<[usize]>, RowShape, Rendering),
     Replace {
         source: usize,
         index: usize,
@@ -533,7 +598,7 @@ impl Instruction {
                     .map(|&i| Some(Value::Num(BigInt::from(list(i)?.len()))))
                     .collect::<Option<_>>()?,
             )),
-            Op::ShowRows(columns, shape, debug) => {
+            Op::ShowRows(columns, shape, mode) => {
                 let mut fields = columns
                     .iter()
                     .map(|&i| Some(list(i)?.display_values()))
@@ -544,7 +609,7 @@ impl Instruction {
                     if row > 0 {
                         out.push_str(", ");
                     }
-                    shape.show(&mut out, &mut fields, *debug)?;
+                    shape.show(&mut out, &mut fields, *mode)?;
                 }
                 if fields.iter_mut().any(|it| it.next().is_some()) {
                     return None;

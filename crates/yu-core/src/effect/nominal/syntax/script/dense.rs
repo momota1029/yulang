@@ -156,12 +156,15 @@ impl Driver<'_> {
         Ok(Data::Dense(Operand { data, ..v }))
     }
 
-    pub(super) fn show_dense(&mut self, v: Operand, debug: bool) -> Expr {
+    pub(super) fn show_dense(&mut self, v: Operand, mode: product::Rendering) -> Expr {
         let (name, body) = if let Some(rows) = v.rows {
             let columns = columns(rows, v.data);
-            ("mat ", self.show_columns(&columns, debug))
+            ("mat ", self.show_columns(&columns, mode))
         } else {
-            ("vec ", self.list_show(v.data, debug))
+            (
+                "vec ",
+                self.list_show(v.data, mode != product::Rendering::Display),
+            )
         };
         product::join(vec![product::text(name), body].into_iter())
     }
