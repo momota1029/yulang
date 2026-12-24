@@ -3311,6 +3311,8 @@ run_cmd do
 #print axioms Yulang.FastqRecords.score_roundtrip
 #print axioms Yulang.FastqRecords.exact_boundary
 #print axioms Yulang.FastqRecords.consume_exactly
+#print axioms Yulang.FastqRecords.mates_iff
+#print axioms Yulang.FastqRecords.mates_unique
 #print axioms Yulang.BiocSummaries.one_pass
 #print axioms Yulang.BiocSummaries.stored_moments
 #print axioms Yulang.BiocSummaries.missing_mass

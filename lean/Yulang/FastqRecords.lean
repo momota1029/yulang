@@ -79,4 +79,40 @@ theorem consume_exactly (lines : List (List α)) (need : Nat)
         omega
     · contradiction
 
+-- The header check is supplied by the reader. Each successful step
+-- consumes one record on each side. A proper prefix is not a result.
+def mates (matchesId : α → α → Bool) : List α → List α → Option (List (α × α))
+  | [], [] => some []
+  | x :: xs, y :: ys =>
+    if matchesId x y then (mates matchesId xs ys).map ((x, y) :: ·) else none
+  | _, _ => none
+
+theorem mates_iff (matchesId : α → α → Bool) (xs ys : List α) (pairs : List (α × α)) :
+    mates matchesId xs ys = some pairs ↔
+      pairs.map Prod.fst = xs ∧ pairs.map Prod.snd = ys ∧
+      ∀ p ∈ pairs, matchesId p.1 p.2 = true := by
+  induction xs generalizing ys pairs with
+  | nil => cases ys <;> cases pairs <;> simp [mates]
+  | cons x xs ih =>
+    cases ys with
+    | nil => cases pairs <;> simp [mates]
+    | cons y ys =>
+      cases pairs with
+      | nil =>
+        rw [mates]
+        split <;> simp [Option.map_eq_some_iff]
+      | cons p pairs =>
+        rcases p with ⟨a, b⟩
+        rw [mates]
+        split <;> simp [Option.map_eq_some_iff, ih] <;> grind
+
+theorem mates_unique (matchesId : α → α → Bool) (xs ys : List α) (pairs : List (α × α))
+    (h : mates matchesId xs ys = some pairs) :
+    xs.length = ys.length ∧ pairs = xs.zip ys := by
+  obtain ⟨rfl, rfl, valid⟩ := (mates_iff matchesId xs ys pairs).mp h
+  clear h valid
+  induction pairs with
+  | nil => simp
+  | cons p ps ih => simp [← ih.2]
+
 end Yulang.FastqRecords
