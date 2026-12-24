@@ -79,8 +79,12 @@ def check(folder):
     fallback = (folder / "single.html").read_text(encoding="utf-8")
     assert fallback.count("<svg ") == 6 and fallback.count("<math ") == 7
 
-    main.write_text(src.replace("write_article manuscript::get()",
-                                "use std::mark::latex::*\nwrite_latex manuscript::get()"), encoding="utf-8")
+    # The importer calls article(...) now. A missed substitution writes a
+    # binary PDF even when the output path ends in .tex.
+    entry = "article(manuscript::get())"
+    assert src.count(entry) == 1, "Review the imported article entry point"
+    main.write_text(src.replace(entry, "use std::mark::latex::*\nwrite_latex manuscript::get()"),
+                    encoding="utf-8")
     render("yulang", main.name, "-o", "out.tex")
     tex = (folder / "out.tex").read_text(encoding="utf-8")
     for fragment in (r"\usepackage{mathrsfs}", r"\mathcal{L}", r"\mathscr{L}",
