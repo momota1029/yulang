@@ -4,14 +4,6 @@
 use super::payload::Field;
 use super::*;
 
-#[derive(Default)]
-pub(super) enum Argument {
-    #[default]
-    Cell,
-    Tuple(Box<[Self]>),
-    Record(Option<String>, Box<[(String, Self)]>),
-}
-
 impl Argument {
     fn shape(x: &Data, depth: usize, budget: &mut usize, site: &Node) -> Check<Self> {
         if *budget == 0 || depth > PRODUCT_DEPTH {
@@ -88,6 +80,7 @@ impl Argument {
         owner: TreeFamily,
         fields: &[Payload],
         value: Option<&Data>,
+        hint: Option<rows::TreePort<'_>>,
         site: &Node,
     ) -> Check<Vec<Self>> {
         let mut args: Vec<_> = (0..d.tree_arity(owner)).map(|_| None).collect();
@@ -147,6 +140,16 @@ impl Argument {
                     }
                     Ok(())
                 })?;
+            }
+        }
+        let mut budget = PRODUCT_LIMIT;
+        if left != 0
+            && let Some(port) = hint
+            && let Some(types) = port.arguments(owner, &mut budget, PRODUCT_DEPTH)
+            && types.len() == args.len()
+        {
+            for (arg, ty) in args.iter_mut().zip(types) {
+                arg.get_or_insert(ty);
             }
         }
         Ok(args.into_iter().map(Option::unwrap_or_default).collect())

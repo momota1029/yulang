@@ -10,9 +10,9 @@ use crate::{
 mod argument;
 mod optional;
 mod payload;
-use argument::Argument;
 use optional::Optional;
 use payload::Payload;
+use rows::TreeArgument as Argument;
 
 struct Recipe {
     payload: Payload,
@@ -81,6 +81,7 @@ impl Driver<'_> {
         &mut self,
         owner: TreeFamily,
         value: Option<&mut Data>,
+        hint: Option<rows::TreePort<'_>>,
         site: &Node,
     ) -> Check<Option<Rc<Tree>>> {
         if let Some(root) = self.effects.tree_owners.get(&owner) {
@@ -97,7 +98,7 @@ impl Driver<'_> {
         if !closed && value.is_none() {
             return Ok(None);
         }
-        let arguments = Argument::resolve(self, owner, &fields, value.as_deref(), site)?;
+        let arguments = Argument::resolve(self, owner, &fields, value.as_deref(), hint, site)?;
         let (tree, mut cases) = self.declare_tree(owner, fields, arguments, site)?;
         if let Some(value) = value {
             Pack::new(&tree, Some(&mut cases), site).input(self, value)?;
@@ -142,7 +143,7 @@ impl Driver<'_> {
             return Ok(Some(products::Return::Tree(tree.clone())));
         }
         Ok(self
-            .tree_table(owner, None, site)?
+            .tree_table(owner, None, Some(rows::TreePort::Result(f)), site)?
             .map(products::Return::Tree))
     }
 
@@ -177,7 +178,7 @@ impl Driver<'_> {
         let tree = match candidates.next() {
             Some(table) if candidates.all(|other| other.root == table.root) => Some(table),
             Some(_) => return Ok(()),
-            None => self.tree_table(owner, None, site)?,
+            None => self.tree_table(owner, None, None, site)?,
         };
         self.effects.tails.last_mut().unwrap().product_result = tree.map(products::Return::Tree);
         Ok(())
@@ -235,10 +236,15 @@ impl Driver<'_> {
         {
             return Ok(Some(table.clone()));
         }
-        self.tree_table(owner, None, site)
+        self.tree_table(owner, None, None, site)
     }
 
-    pub(in super::super) fn enter_tree(&mut self, value: &mut Data, site: &Node) -> Check<()> {
+    pub(super) fn enter_tree(
+        &mut self,
+        value: &mut Data,
+        hint: Option<rows::TreePort<'_>>,
+        site: &Node,
+    ) -> Check<()> {
         let owner = match value {
             Data::Symbol(Tag::Enum(key), _) => TreeFamily::Enum(key.owner),
             Data::Record(Some(_), _) if let Some(id) = self.tree_record_id(value) => {
@@ -267,7 +273,7 @@ impl Driver<'_> {
             }
             _ => return Ok(()),
         };
-        self.tree_table(owner, Some(value), site)?;
+        self.tree_table(owner, Some(value), hint, site)?;
         Ok(())
     }
 

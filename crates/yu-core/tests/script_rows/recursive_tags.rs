@@ -634,3 +634,31 @@ total (branch a b)"#;
             .is_err()
     );
 }
+
+#[test]
+fn a_missing_parameter_payload_gets_its_layout_from_the_checked_port() {
+    let src = r#"enum tree 'a = empty | node 'a (tree 'a) (tree 'a)
+use tree::*
+our build (n:int):tree (int,str) =
+    if n == 0: empty
+    else: node (n,"item") empty (build (n - 1))
+my total (t:tree (int,str)) =
+    case t:
+        empty -> 0
+        node n l r -> n.0 + total l + total r
+total empty
+total (build 0)
+total (build 9)"#;
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["0", "0", "45"]
+    );
+    let record = src
+        .replace("(int,str)", "{k:int,label:str}")
+        .replace("n.0", "n.k")
+        .replace(r#"(n,"item")"#, r#"{label:"item",k:n}"#);
+    assert_eq!(
+        compile(&record).run(&mut Vec::new(), 128).unwrap(),
+        ["0", "0", "45"]
+    );
+}

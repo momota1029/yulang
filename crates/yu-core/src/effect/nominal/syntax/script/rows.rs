@@ -38,8 +38,8 @@ mod nominal;
 mod product;
 #[cfg(test)]
 mod sequence;
-pub(super) use product::Field;
 use product::Product;
+pub(super) use product::{Field, TreeArgument, TreePort};
 mod shape;
 mod signed;
 mod source;

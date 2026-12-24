@@ -12,6 +12,102 @@ pub(in super::super) enum Field {
     Name(String),
 }
 
+/// Finite products inside an instantiated recursive family. A cell
+/// keeps the scalar/sequence decision deferred to layout inference.
+#[derive(Default)]
+pub(in super::super) enum TreeArgument {
+    #[default]
+    Cell,
+    Tuple(Box<[Self]>),
+    Record(Option<String>, Box<[(String, Self)]>),
+}
+
+pub(in super::super) enum TreePort<'a> {
+    Input(&'a Definition, &'a str),
+    Result(&'a Definition),
+}
+
+impl TreePort<'_> {
+    // Empty constructors have no payload to inspect. Use the checked
+    // function port, including when the constructor occurs in a result.
+    pub(in super::super) fn arguments(
+        self,
+        owner: TreeFamily,
+        budget: &mut usize,
+        depth: usize,
+    ) -> Option<Vec<TreeArgument>> {
+        let (f, name) = match self {
+            Self::Input(f, name) => (f, Some(name)),
+            Self::Result(f) => (f, None),
+        };
+        let mut ty = &f.inferred.get()?.ty;
+        let mut input_ty = None;
+        for param in &f.params {
+            let Ty::Arrow(input, _, result) = ty else {
+                return None;
+            };
+            if let Some(name) = name
+                && let bindings::Param::Pattern {
+                    node, effective, ..
+                } = param
+                && let Some(binding) = effective.open(node)
+                && binding.head.kind() == K::IdentifierPattern
+                && identifier(&binding.head).as_deref() == Ok(name)
+            {
+                input_ty = Some(input.as_ref());
+                break;
+            }
+            ty = result;
+        }
+        let ty = if name.is_some() { input_ty? } else { ty };
+        let Ty::Enum(head, payload) = ty else {
+            return None;
+        };
+        let unary = match head.owner {
+            Nominal::Enum(id) if owner == TreeFamily::Enum(id) => true,
+            Nominal::MultiEnum(id) if owner == TreeFamily::Enum(id) => false,
+            Nominal::Struct { id, unary } if owner == TreeFamily::Struct(id) => unary,
+            _ => return None,
+        };
+        fn read(ty: &Ty, left: &mut usize, depth: usize) -> Option<TreeArgument> {
+            if depth == 0 || *left == 0 {
+                return None;
+            }
+            *left -= 1;
+            let Ty::Product(xs, layout) = ty else {
+                return Some(TreeArgument::Cell);
+            };
+            if !layout.optional.is_empty() || layout.open || layout.spread.is_some() {
+                return None;
+            }
+            if tuple(xs) {
+                let fields = (0..xs.len())
+                    .map(|i| read(xs.get(&Field::Index(i))?, left, depth - 1))
+                    .collect::<Option<_>>()?;
+                Some(TreeArgument::Tuple(fields))
+            } else {
+                let fields = xs
+                    .iter()
+                    .map(|(k, x)| {
+                        let Field::Name(label) = k else { return None };
+                        Some((label.clone(), read(x, left, depth - 1)?))
+                    })
+                    .collect::<Option<_>>()?;
+                Some(TreeArgument::Record(None, fields))
+            }
+        }
+        if unary {
+            return Some(vec![read(payload, budget, depth)?]);
+        }
+        let Ty::Product(xs, _) = payload.as_ref() else {
+            return None;
+        };
+        (0..xs.len())
+            .map(|i| read(xs.get(&Field::Index(i))?, budget, depth))
+            .collect()
+    }
+}
+
 pub(super) type Product<T> = BTreeMap<Field, T>;
 
 // The explicit fields of a spread always win. An explicit field

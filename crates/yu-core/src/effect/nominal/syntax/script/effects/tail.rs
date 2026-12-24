@@ -225,7 +225,11 @@ impl Driver<'_> {
         // input outside it. Recipe scratch is written immediately before
         // Make. Only the copied root and slice cursors are live at entry.
         for name in &names {
-            self.enter_tree(local.names.get_mut(name).unwrap(), site)?;
+            let hint = match origin {
+                Origin::Function(f) => Some(rows::TreePort::Input(f, name)),
+                Origin::Dictionary(..) => None,
+            };
+            self.enter_tree(local.names.get_mut(name).unwrap(), hint, site)?;
         }
         let product_result = match origin {
             Origin::Function(f) => self.tree_result(f, local, site)?,
