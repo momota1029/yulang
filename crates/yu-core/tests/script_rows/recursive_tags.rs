@@ -607,3 +607,30 @@ accept (node {value:1,tail:just (node {value:"bad",tail:nil})})"#;
         Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn finite_products_in_type_parameters_have_distinct_leaf_slots() {
+    let src = r#"enum tree 'a = empty | branch (tree 'a,tree 'a) | leaf 'a
+use tree::*
+my total t =
+    case t:
+        empty -> 0
+        leaf n -> n.1.0
+        branch l r -> total l + total r
+my a = branch empty (leaf (1,(20,"a")))
+my b = branch (leaf (2,(22,"b"))) a
+total (branch a b)"#;
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["62"]);
+    let records = src
+        .replace("n.1.0", "n.value")
+        .replace(r#"(1,(20,"a"))"#, r#"{value:20,name:"a"}"#)
+        .replace(r#"(2,(22,"b"))"#, r#"{name:"b",value:22}"#);
+    assert_eq!(compile(&records).run(&mut Vec::new(), 128).unwrap(), ["62"]);
+    let bad = src.replace(r#"(2,(22,"b"))"#, r#"(2,(22,"b",0))"#);
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}

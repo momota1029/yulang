@@ -108,6 +108,31 @@ impl Driver<'_> {
 }
 
 impl Payload {
+    pub(super) fn visit<'a>(
+        &self,
+        arg: Option<&'a Data>,
+        site: &Node,
+        mut push: impl FnMut(Field, &'a Data) -> Check<()>,
+    ) -> Check<()> {
+        match (self, arg) {
+            (Payload::Empty, None) => (),
+            (Payload::One(field), Some(x)) => push(*field, x)?,
+            (Payload::Tuple(fields), Some(Data::Tuple(xs))) if fields.len() == xs.len() => {
+                for (&field, x) in fields.iter().zip(xs.iter()) {
+                    push(field, x)?;
+                }
+            }
+            (Payload::Record(fields), Some(Data::Record(_, xs))) if fields.len() == xs.len() => {
+                for (name, field) in fields {
+                    push(*field, xs.get(name).ok_or_else(|| mismatch(site))?)?;
+                }
+            }
+            _ => return Err(mismatch(site)),
+        }
+
+        Ok(())
+    }
+
     pub(super) fn needs_option(&self) -> bool {
         match self {
             Self::One(Field::Optional) => true,
@@ -123,7 +148,7 @@ impl Payload {
         tag: usize,
         root: usize,
         optional: Option<&Optional>,
-        parameters: &mut [Option<usize>],
+        parameters: &mut [(&Argument, Option<usize>)],
     ) -> Option<Data> {
         let label = match owner {
             TreeFamily::Enum(owner) => Some(Tag::Enum(Key { owner, tag })),
@@ -170,22 +195,27 @@ impl Field {
         owner: TreeFamily,
         root: usize,
         optional: Option<&Optional>,
-        parameters: &mut [Option<usize>],
+        parameters: &mut [(&Argument, Option<usize>)],
     ) -> Data {
         match self {
             Self::Parameter(i) => {
                 // A shared layout, separate cells. Slots of different
                 // instantiations belong to different tables.
-                let slot = match parameters[i] {
-                    Some(first) => {
-                        let slot = d.pending_transfer(first, lists::center(&[]));
-                        d.weak.ties.push((first, slot));
-                        slot
-                    }
-                    None => d.pending(lists::center(&[])),
-                };
-                parameters[i].get_or_insert(slot);
-                Data::Pending(slot)
+                let (shape, start) = &mut parameters[i];
+                let mut source = *start;
+                start.get_or_insert(d.cells.len());
+                shape.template(&mut || {
+                    let slot = match source {
+                        Some(first) => {
+                            let slot = d.pending_transfer(first, lists::center(&[]));
+                            d.weak.ties.push((first, slot));
+                            source = Some(first + 1);
+                            slot
+                        }
+                        None => d.pending(lists::center(&[])),
+                    };
+                    Data::Pending(slot)
+                })
             }
             Self::Scalar(base) => {
                 let slot = d.transfer_cell(Expr::Literal(Driver::filler(base)));
@@ -229,10 +259,10 @@ impl Pack<'_> {
     ) -> Check<()> {
         let mut sources = smallvec::SmallVec::<[usize; 4]>::new();
         let site = self.site;
-        let mut push = |field, x: &Data| -> Check<()> {
+        let push = |field, x: &Data| -> Check<()> {
             match field {
                 Field::Scalar(base) => sources.push(d.slot(x.clone().require(base, site)?)),
-                Field::Parameter(_) => {
+                Field::Parameter(i) => self.tree.arguments[i].visit(x, site, &mut |x| {
                     let from = match x {
                         Data::Pending(i) | Data::Sequence(i) => *i,
                         _ => d.slot(x.clone().scalar(site)?.1),
@@ -241,7 +271,8 @@ impl Pack<'_> {
                     d.same_layout(to, from, site)?;
                     d.weak.ties.push((to, from));
                     sources.push(from);
-                }
+                    Ok(())
+                })?,
                 Field::Child => sources.push(self.node(d, x)?),
                 Field::Optional => sources.push(self.optional(d, x)?),
                 Field::Children => {
@@ -251,21 +282,7 @@ impl Pack<'_> {
             }
             Ok(())
         };
-        match (payload, arg) {
-            (Payload::Empty, None) => (),
-            (Payload::One(field), Some(x)) => push(*field, x)?,
-            (Payload::Tuple(fields), Some(Data::Tuple(xs))) if fields.len() == xs.len() => {
-                for (&field, x) in fields.iter().zip(xs.iter()) {
-                    push(field, x)?;
-                }
-            }
-            (Payload::Record(fields), Some(Data::Record(_, xs))) if fields.len() == xs.len() => {
-                for (name, field) in fields {
-                    push(*field, xs.get(name).ok_or_else(|| mismatch(site))?)?;
-                }
-            }
-            _ => return Err(mismatch(site)),
-        }
+        payload.visit(arg, site, push)?;
         // RecursiveProducts.capture. Packing a later sibling may use
         // this same recipe. Its scratch is live only until the next Make.
         for (n, from) in sources.into_iter().enumerate() {

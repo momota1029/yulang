@@ -7,8 +7,10 @@ use crate::{
     recursive::branch::handlers::{Closing, Source},
 };
 
+mod argument;
 mod optional;
 mod payload;
+use argument::Argument;
 use optional::Optional;
 use payload::Payload;
 
@@ -23,6 +25,7 @@ pub(in super::super) struct Tree {
     root: usize,
     recipes: Vec<Recipe>,
     optional: Option<Optional>,
+    arguments: Vec<Argument>,
 }
 
 impl Driver<'_> {
@@ -30,6 +33,7 @@ impl Driver<'_> {
         &mut self,
         owner: TreeFamily,
         fields: Vec<Payload>,
+        arguments: Vec<Argument>,
         site: &Node,
     ) -> Check<(Tree, Vec<escape::Alternative>)> {
         let root = self.opaque(Kind::Closure);
@@ -40,7 +44,7 @@ impl Driver<'_> {
             .transpose()?;
         let mut recipes = Vec::with_capacity(fields.len());
         let mut cases = Vec::new();
-        let mut parameters = vec![None; self.tree_arity(owner)];
+        let mut parameters: Vec<_> = arguments.iter().map(|a| (a, None)).collect();
         for (tag, payload) in fields.into_iter().enumerate() {
             let first = self.cells.len();
             let body = payload.template(self, owner, tag, root, optional.as_ref(), &mut parameters);
@@ -64,6 +68,7 @@ impl Driver<'_> {
                 root,
                 recipes,
                 optional,
+                arguments,
             },
             cases,
         ))
@@ -92,7 +97,8 @@ impl Driver<'_> {
         if !closed && value.is_none() {
             return Ok(None);
         }
-        let (tree, mut cases) = self.declare_tree(owner, fields, site)?;
+        let arguments = Argument::resolve(self, owner, &fields, value.as_deref(), site)?;
+        let (tree, mut cases) = self.declare_tree(owner, fields, arguments, site)?;
         if let Some(value) = value {
             Pack::new(&tree, Some(&mut cases), site).input(self, value)?;
         }
