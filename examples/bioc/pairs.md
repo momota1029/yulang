@@ -45,6 +45,26 @@ false
 - 行の順序、両端の順序、重複した行と追加列を維持する。`#sorted:` や `#shape:` の
   宣言と全行との照合、集計による重複除去、索引ファイルの作成は行わない。
 
+位置のない端も元の行に対応させたい場合は、`map` で `opt int` を並べるとよい。
+次の例では 2 行目の左端が未確定で、右端の位置は 4 のままである。
+
+```yulang
+use std::bioc::pairs::*
+
+my header = "## pairs format v1.0.0\n#columns: readID chrom1 pos1 chrom2 pos2 strand1 strand2\n"
+my rows = "a\tax\t10\tbx\t55\t+\t-\nb\t!\t0\tax\t4\t-\t+\n"
+my data = parse_pairs (header+rows)
+my left = data.records.map: \r -> if r.pos1 > 0: just r.pos1 else: nil
+my right = data.records.map: \r -> if r.pos2 > 0: just r.pos2 else: nil
+say: (left,right)
+say: (left[1],right[1])
+```
+
+```text
+([just 10, nil], [just 55, just 4])
+(nil, just 4)
+```
+
 ## 大きな表を順に処理する
 
 `PairsSource` の `fold_pairs` は、状態、0 始まりの行番号、各行をコールバックに渡す。
