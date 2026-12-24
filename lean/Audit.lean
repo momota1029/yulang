@@ -3538,6 +3538,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Reexports.exported
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Reexports.selected
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Reexports.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.BandImports.sameBand
+#print axioms Yulang.UnifiedInference.QualifiedExecution.BandImports.missing
+#print axioms Yulang.UnifiedInference.QualifiedExecution.BandImports.selected
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.preceding
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.forward
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.named
