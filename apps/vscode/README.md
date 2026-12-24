@@ -7,6 +7,16 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
+## New in 0.3.15
+
+The preview supports editable callouts, balanced columns, numbered algorithms,
+running slide titles and flow diagrams. Use `\multicols(2){…}` in a manuscript
+that imports `std::mark::print`. The LaTeX export keeps the column environment
+and the text area of a standard article.
+
+[Download the matching VSIX or CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.13)
+for your extension host.
+
 ## New in 0.3.14
 
 With `std::mark::js`, use `\minipages(widths=(0.46, 0.47), divider=true){Left}{Right}`
@@ -15,7 +25,7 @@ Tables can share the remaining width between `X` columns and keep stacked
 lines together in a cell. The PDF preview also covers more subscript letters
 in ordinary text.
 
-[Download the matching VSIX or CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.10)
+[Download the matching VSIX or CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.12)
 for your extension host.
 
 ## New in 0.3.13
