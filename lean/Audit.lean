@@ -3214,6 +3214,9 @@ run_cmd do
 #print axioms Yulang.NestedColumns.replace
 #print axioms Yulang.NestedColumns.foldRows
 #print axioms Yulang.NestedColumns.emptySeed
+#print axioms Yulang.NestedColumns.optional_fold
+#print axioms Yulang.NestedColumns.optional_read
+#print axioms Yulang.NestedColumns.optional_replace
 #print axioms Yulang.NestedColumns.specializeFirst
 #print axioms Yulang.FoldColumns.pack_nil
 #print axioms Yulang.FoldColumns.pack_append

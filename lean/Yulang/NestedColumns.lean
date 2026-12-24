@@ -96,6 +96,46 @@ theorem emptySeed (rows : List (List α)) :
     rows.foldl push ([], []) = (sizes rows, rows.flatten) := by
   simp [foldRows]
 
+-- §3c.1 and §4: opt is a nominal type. Its column has the storage
+-- of a ragged column whose rows have length zero or one. Only just
+-- contributes a payload. In particular nil takes no value from the
+-- next row, and just [] still contributes one (empty) list.
+def optionalRows (xs : List (Option α)) : List (List α) :=
+  xs.map Option.toList
+
+theorem optional_fold (xs : List (Option α)) :
+    (optionalRows xs).foldl push ([], []) =
+      (xs.map (fun x => if x.isSome then 1 else 0), xs.filterMap id) := by
+  rw [emptySeed]
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    cases x <;> simp [optionalRows, sizes] at ih ⊢ <;> exact ih
+
+theorem optional_read (xs ys : List (Option α)) (x : Option α) :
+    let rows := optionalRows xs ++ [x.toList] ++ optionalRows ys
+    let span := descend (sizes rows) xs.length 1
+    (window span.1 span.2 rows.flatten).head? = x := by
+  have h : (optionalRows xs).length = xs.length := List.length_map _
+  have e := segment (optionalRows xs) [x.toList] (optionalRows ys)
+  simp only [h, List.length_cons, List.length_nil, List.flatten_cons,
+    List.flatten_nil, List.append_nil] at e
+  dsimp only
+  rw [e]
+  cases x <;> rfl
+
+theorem optional_replace (xs ys : List (Option α)) (x y : Option α) :
+    let rows := optionalRows xs ++ [x.toList] ++ optionalRows ys
+    let span := descend (sizes rows) xs.length 1
+    splice span.1 span.2 y.toList rows.flatten =
+      (optionalRows (xs ++ [y] ++ ys)).flatten := by
+  have h : (optionalRows xs).length = xs.length := List.length_map _
+  have e := replace (optionalRows xs) [x.toList] (optionalRows ys) y.toList
+  simp only [h, List.length_cons, List.length_nil] at e
+  dsimp only
+  rw [e]
+  simp [optionalRows]
+
 -- A structural item may first determine the representation of the
 -- accumulator in the callback. Specializing the first call consumes
 -- exactly one item, including for a monadic step with visible effects.
