@@ -353,40 +353,55 @@ impl Driver<'_> {
             Data::Callback(f) => self.callback(scope, &f, arg, site),
             Data::Fold(f) => self.fold_arg(env, f, arg, site),
             Data::Lambda(closure, lambda, index) => {
-                let mut local = Rc::unwrap_or_clone(closure);
-                if local.role_slots.is_some() {
-                    self.decisions.activate_lambda(&lambda, &mut local);
-                }
-                local.visible.enter(&env.visible);
-                let entered = self.effects.crossings;
-                let release = local.visible.returning_to(&env.visible, entered);
-                let mut params = lambda::parameters(&lambda);
-                match params.nth(index).ok_or_else(|| unsupported(&lambda))? {
-                    lambda::Parameter::Name(t) => {
-                        let arg = self.hidden_callback(scope.argument, arg);
-                        if t.text() != "_" {
-                            local.insert(t.text().to_owned(), arg);
-                        }
-                    }
-                    lambda::Parameter::Pattern(pat) => match Param::read(pat) {
-                        Param::Unit => check_unit(&arg, site)?,
-                        Param::Pattern { node, .. } => {
-                            self.parameter(&mut local, scope.argument, &node, arg, site)?;
-                        }
-                    },
-                }
-                local
-                    .visible
-                    .enter_parameters(entered, self.effects.crossings);
-                if params.next().is_some() {
-                    return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
-                }
-                let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
-                self.with_call(&body, |d| d.scoped_expr(local, &body))
-                    .map(release)
+                self.supply_lambda(scope, closure, lambda, index, arg, site)
             }
             other => self.supply_action(scope, other, arg, site),
         }
+    }
+
+    // Only a lambda needs an owned lexical environment and a parameter
+    // cursor. Named functions and callbacks can recurse without them.
+    fn supply_lambda(
+        &mut self,
+        scope: CallScope<'_>,
+        closure: Rc<Env>,
+        lambda: Node,
+        index: usize,
+        arg: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let env = scope.body;
+        let mut local = Rc::unwrap_or_clone(closure);
+        if local.role_slots.is_some() {
+            self.decisions.activate_lambda(&lambda, &mut local);
+        }
+        local.visible.enter(&env.visible);
+        let entered = self.effects.crossings;
+        let release = local.visible.returning_to(&env.visible, entered);
+        let mut params = lambda::parameters(&lambda);
+        match params.nth(index).ok_or_else(|| unsupported(&lambda))? {
+            lambda::Parameter::Name(t) => {
+                let arg = self.hidden_callback(scope.argument, arg);
+                if t.text() != "_" {
+                    local.insert(t.text().to_owned(), arg);
+                }
+            }
+            lambda::Parameter::Pattern(pat) => match Param::read(pat) {
+                Param::Unit => check_unit(&arg, site)?,
+                Param::Pattern { node, .. } => {
+                    self.parameter(&mut local, scope.argument, &node, arg, site)?;
+                }
+            },
+        }
+        local
+            .visible
+            .enter_parameters(entered, self.effects.crossings);
+        if params.next().is_some() {
+            return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
+        }
+        let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
+        self.with_call(&body, |d| d.scoped_expr(local, &body))
+            .map(release)
     }
 
     fn supply_action(

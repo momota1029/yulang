@@ -58,6 +58,19 @@ say r"#;
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn delayed_matrix_and_its_transpose_use_both_scans() {
+    // Keep the ordinary Linux test stack here even when someone runs
+    // the full suite with a larger RUST_MIN_STACK. This path includes
+    // first-use compilation of the delayed matrix and its callbacks.
+    std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(check_delayed_matrix_scans)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn check_delayed_matrix_scans() {
     use yu_core::effect::nominal::syntax::script::{RunInput, RunTarget};
     let src = r#"use std::bioc::singular::*
 use std::bioc::delayed::*
