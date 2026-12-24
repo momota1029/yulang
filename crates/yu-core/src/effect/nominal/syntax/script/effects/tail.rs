@@ -262,7 +262,15 @@ impl Driver<'_> {
                 Origin::Function(f) => Some(rows::TreePort::Input(f, name)),
                 Origin::Dictionary(..) => None,
             };
-            self.enter_tree(local.names.get_mut(name).unwrap(), hint, site)?;
+            let value = local.names.get_mut(name).unwrap();
+            self.enter_tree(value, hint, site)?;
+            if let Origin::Function(f) = origin
+                && matches!(value, Data::Symbol(Tag::Enum(_), _) | Data::Variant(..))
+                && !self.optional_value(value, site)
+                && changes_at_a_back_edge(f, name)
+            {
+                self.enter_state(value, f, name, site)?;
+            }
         }
         let product_result = match origin {
             Origin::Function(f) => self.recursive_result(f, local, site)?,
@@ -308,10 +316,7 @@ impl Driver<'_> {
         for name in names {
             let value = local.names.get_mut(&name).unwrap();
             if matches!(value, Data::Symbol(Tag::Enum(_), _) | Data::Variant(..))
-                && matches!(
-                    lists::row_shape(self, value, site),
-                    Some(lists::RowShape::Opt(_))
-                )
+                && self.optional_value(value, site)
             {
                 *value = self.declare_choice(value, site)?;
             }
@@ -371,7 +376,7 @@ impl Driver<'_> {
                     params.push((name, slot));
                 }
                 Data::Tuple(t) if t.is_empty() => (),
-                Data::Tuple(_) | Data::Record(..) | Data::Columns(_) => {
+                Data::Tuple(_) | Data::Record(..) | Data::Columns(_) | Data::Symbol(..) => {
                     if self.prepare_product(value, &mut leaves, 0, member) {
                         products.push(name);
                     } else {
@@ -427,6 +432,13 @@ impl Driver<'_> {
         });
         let result = self.call_body(local, body);
         self.end_loop(result, site)
+    }
+
+    fn optional_value(&self, value: &Data, site: &Node) -> bool {
+        matches!(
+            lists::row_shape(self, value, site),
+            Some(lists::RowShape::Opt(_))
+        )
     }
 
     fn direct_callback_wrapper(&self, f: &Definition, local: &Env) -> Option<rows::FreshCallback> {
@@ -1238,6 +1250,30 @@ fn self_calls<'a>(
             }
         })
     })
+}
+
+// A capture, or a parameter that every direct call passes on, has one tag
+// for the whole recursion. Its unused arms need no registers. A cycle
+// through another definition may bring any tag.
+fn changes_at_a_back_edge(f: &Definition, name: &str) -> bool {
+    let Some(index) = f.params.iter().position(|param| {
+        matches!(param, bindings::Param::Pattern { node, .. }
+            if node.first_child().is_some_and(|head| identifier(&head).is_ok_and(|key| key == name)))
+    }) else {
+        return false;
+    };
+    let function = f
+        .body
+        .parent()
+        .and_then(|n| n.parent())
+        .and_then(|n| one(&n.first_child()?, K::Pattern).ok())
+        .and_then(|header| identifier(&header.first_child()?).ok());
+    let Some(function) = function else {
+        return true;
+    };
+    let mut calls = self_calls(f, &function, true).peekable();
+    calls.peek().is_none()
+        || calls.any(|(_, args)| grouped_identifier(&args[index]).as_deref() != Some(name))
 }
 
 // Follow the callee's groups, never the groups inside its actuals. This

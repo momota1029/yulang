@@ -55,8 +55,12 @@ impl Driver<'_> {
             let Some(Data::Symbol(Tag::Enum(k), None)) = local.get(&key) else {
                 return false;
             };
+            let owner = TreeFamily::Enum(k.owner);
             self.types.layout(k.owner).0 > 0
-                && self.tree_fields(TreeFamily::Enum(k.owner)).is_some()
+                && (self.tree_fields(owner).is_some()
+                    || !self.optional_value(&Data::Symbol(Tag::Enum(*k), None), node)
+                        && self.state_fields(owner).is_some()
+                        && changes_at_a_back_edge(f, &key))
         })
     }
 
@@ -215,6 +219,69 @@ impl Driver<'_> {
         let Some(fields) = self.tree_fields(owner) else {
             return Ok(None);
         };
+        self.install_tree(owner, fields, value, hint, site)
+    }
+
+    // The state of a recursion takes a new tag at a back edge. Give a
+    // plain sum the same table as a recursive family.
+    pub(super) fn enter_state(
+        &mut self,
+        value: &mut Data,
+        f: &Definition,
+        name: &str,
+        site: &Node,
+    ) -> Check<()> {
+        let Some(owner) = self.enum_owner(value) else {
+            return Ok(());
+        };
+        let family = TreeFamily::Enum(owner);
+        // A type argument is a register in every table. A function has
+        // its own code, so a family that holds one keeps a static tag.
+        if self.types.layout(owner).0 > 0
+            && (self.enum_cases(value).any(products::carries_function)
+                || rows::TreePort::Input(f, name)
+                    .arguments(family, &mut { PRODUCT_LIMIT }, PRODUCT_DEPTH)
+                    .is_none())
+        {
+            return Ok(());
+        }
+        let hint = Some(rows::TreePort::Input(f, name));
+        if self.effects.tree_owners.contains_key(&family) {
+            self.tree_table(family, Some(value), hint, site)?;
+        } else if let Some(fields) = self.state_fields(family) {
+            self.install_tree(family, fields, Some(value), hint, site)?;
+        }
+        Ok(())
+    }
+
+    fn enum_owner(&self, value: &Data) -> Option<usize> {
+        let first = match value {
+            Data::Symbol(..) => value,
+            Data::Variant(slot, _) => {
+                let root = self.effects.origin(*slot);
+                if self.effects.trees.contains_key(&root) {
+                    return None;
+                }
+                &self.effects.closures.get(&root)?.first()?.body
+            }
+            _ => return None,
+        };
+        let Data::Symbol(Tag::Enum(key), _) = first else {
+            return None;
+        };
+        let owner = key.owner;
+        self.all_tags(value, |tag| matches!(tag, Tag::Enum(k) if k.owner == owner))
+            .then_some(owner)
+    }
+
+    fn install_tree(
+        &mut self,
+        owner: TreeFamily,
+        fields: Vec<Payload>,
+        value: Option<&mut Data>,
+        hint: Option<rows::TreePort<'_>>,
+        site: &Node,
+    ) -> Check<Option<Rc<Tree>>> {
         let closed = !fields.iter().any(|f| matches!(f, Payload::Function));
         if !closed && value.is_none() {
             return Ok(None);
@@ -377,26 +444,10 @@ impl Driver<'_> {
                 TreeFamily::Struct(id)
             }
             Data::List(xs) if let Some(owner) = xs.owner() => owner,
-            Data::Variant(slot, _) => {
-                let root = self.effects.origin(*slot);
-                if self.effects.trees.contains_key(&root) {
-                    return Ok(());
-                }
-                let Some(Data::Symbol(Tag::Enum(key), _)) = self
-                    .effects
-                    .closures
-                    .get(&root)
-                    .and_then(|cases| cases.first())
-                    .map(|v| &v.body)
-                else {
-                    return Ok(());
-                };
-                let owner = key.owner;
-                if !self.all_tags(value, |tag| matches!(tag, Tag::Enum(k) if k.owner == owner)) {
-                    return Ok(());
-                }
-                TreeFamily::Enum(owner)
-            }
+            Data::Variant(..) => match self.enum_owner(value) {
+                Some(owner) => TreeFamily::Enum(owner),
+                None => return Ok(()),
+            },
             _ => return Ok(()),
         };
         self.tree_table(owner, Some(value), hint, site)?;
@@ -416,6 +467,7 @@ impl Driver<'_> {
             let root = self.effects.origin(slot);
             let Some(tree) = self.effects.trees.get(&root) else {
                 if !list
+                    && !self.selected_symbol(frame.initial.get(name).unwrap())
                     && !matches!(local.get(name), Some(Data::Variant(i, _)) if self.effects.origin(*i) == root)
                 {
                     options.push((name.clone(), slot));

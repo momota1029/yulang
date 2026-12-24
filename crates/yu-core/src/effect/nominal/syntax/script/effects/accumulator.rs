@@ -5,7 +5,7 @@ use super::*;
 use crate::{effect::nominal::Key, recursive::branch::handlers::Closing};
 
 impl Driver<'_> {
-    fn enum_cases<'a>(&'a self, value: &'a Data) -> impl Iterator<Item = &'a Data> {
+    pub(super) fn enum_cases<'a>(&'a self, value: &'a Data) -> impl Iterator<Item = &'a Data> {
         let arms = match value {
             Data::Variant(slot, _) => self.effects.closures.get(&self.effects.origin(*slot)),
             _ => None,

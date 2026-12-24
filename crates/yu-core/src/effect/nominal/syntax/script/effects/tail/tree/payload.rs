@@ -21,6 +21,20 @@ pub(super) enum Field {
 
 impl Driver<'_> {
     pub(super) fn tree_fields(&self, family: TreeFamily) -> Option<Vec<Payload>> {
+        let (fields, recursive) = self.family_fields(family)?;
+        recursive.then_some(fields)
+    }
+
+    // A family that does not refer to itself is an ordinary static sum.
+    // It needs a table only as the changing state of a recursion, and
+    // only if every payload has a known layout before any tag is seen.
+    pub(super) fn state_fields(&self, family: TreeFamily) -> Option<Vec<Payload>> {
+        let (fields, _) = self.family_fields(family)?;
+        let closed = |f: &Payload| !matches!(f, Payload::Function);
+        fields.iter().all(closed).then_some(fields)
+    }
+
+    fn family_fields(&self, family: TreeFamily) -> Option<(Vec<Payload>, bool)> {
         let owner = match family {
             TreeFamily::Enum(owner) => owner,
             TreeFamily::Struct(id) => {
@@ -40,12 +54,9 @@ impl Driver<'_> {
                         Some((k.clone(), field))
                     })
                     .collect::<Option<Box<[_]>>>()?;
-                return Some(vec![Payload::Record(fields)]);
+                return Some((vec![Payload::Record(fields)], true));
             }
         };
-        if !self.types.product_patterns(owner) {
-            return None;
-        }
         let (arity, layout) = self.types.layout(owner);
         let name = self.types.enum_name(owner);
         let mut recursive = false;
@@ -103,7 +114,7 @@ impl Driver<'_> {
                 )
             });
         }
-        recursive.then_some(payloads)
+        Some((payloads, recursive))
     }
 }
 

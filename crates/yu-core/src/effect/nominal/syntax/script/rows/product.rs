@@ -74,6 +74,9 @@ impl TreePort<'_> {
             if let Ty::List(_, item, _, _) = ty {
                 return Some(TreeArgument::List(Rc::new(read(item, left, depth - 1)?)));
             }
+            if matches!(ty, Ty::Arrow(..)) {
+                return None;
+            }
             let Ty::Product(xs, layout) = ty else {
                 return Some(TreeArgument::Leaf);
             };

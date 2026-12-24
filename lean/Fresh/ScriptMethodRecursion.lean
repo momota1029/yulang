@@ -231,6 +231,21 @@ theorem agree (ok : f.check = true) (caller : Cells A) (blank : A) :
   · intro i miss
     exact ⟨a.2 i (fun m => Bool.noConfusion (miss.symm.trans (inside i m))), b.2.2 i miss⟩
 
+/-- A tag known from the source needs no register. If the back edge
+    brings the same tag, moving the payload leaves restores the value,
+    both in the reused window and in a fresh one. -/
+theorem static_tag {T : Type} (ok : f.check = true) (caller : Cells A) (blank : A)
+    {entry actual : T} (same : actual = entry) :
+    (entry, f.args.map fun m => transfer caller f.args m.1) =
+      (actual, f.args.map fun m => caller m.2) ∧
+    (entry, f.args.map fun m => ScriptCall.invoke f.owns blank caller f.args m.1) =
+      (actual, f.args.map fun m => caller m.2) := by
+  subst same
+  have move := (f.agree ok caller blank).1
+  exact ⟨congrArg _ (List.map_congr_left fun m h => (move m.1 m.2 h).1),
+    congrArg _ (List.map_congr_left fun m h =>
+      (move m.1 m.2 h).2.trans (move m.1 m.2 h).1)⟩
+
 /-- A static capture reads only registers outside the frame. Both ways
     of repeating the body leave its environment as the caller had it. -/
 theorem captured (ok : f.check = true) (caller : Cells A) (blank : A)

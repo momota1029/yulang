@@ -12,10 +12,8 @@ impl Driver<'_> {
             _ => return Ok(false),
         };
         if !self.effects.trees.contains_key(&self.effects.origin(from))
-            && !matches!(
-                lists::row_shape(self, value, site),
-                Some(lists::RowShape::Opt(_))
-            )
+            && !self.optional_value(value, site)
+            && !self.selected_symbol(value)
         {
             return Ok(false);
         }
@@ -36,6 +34,14 @@ impl Driver<'_> {
         }
         Ok(true)
     }
+    // A structural tag selected at run time lists only the tags of its
+    // sources. The same table can be passed on, but not a new tag.
+    pub(super) fn selected_symbol(&self, value: &Data) -> bool {
+        matches!(value, Data::Variant(..))
+            && self.all_tags(value, |tag| matches!(tag, Tag::Symbol(_)))
+            && !self.enum_cases(value).any(carries_function)
+    }
+
     pub(super) fn prepare_product(
         &mut self,
         value: &mut Data,
@@ -48,8 +54,9 @@ impl Driver<'_> {
             return false;
         }
         *left -= 1;
+        let symbol = self.selected_symbol(value);
         match value {
-            Data::Variant(i, vis) if self.data_tree(*i).is_some() => {
+            Data::Variant(i, vis) if self.data_tree(*i).is_some() || symbol => {
                 let to = self.opaque(Kind::Closure);
                 self.effects.origins.insert(to, self.effects.origin(*i));
                 self.steps.push(Step::Set { to, from: *i });
@@ -85,9 +92,24 @@ impl Driver<'_> {
                 *value = value.scalar_tag().reentrant().prepare(fixed).data(slot);
                 true
             }
+            // A tag known from the source is not a register. Only its
+            // payload moves, and the back edge must bring the same tag.
+            Data::Symbol(_, None) => true,
+            Data::Symbol(_, Some(item)) => {
+                self.prepare_product(Rc::make_mut(item), left, depth + 1, fixed)
+            }
             Data::Callback(_) | Data::Function(_) | Data::Partial(_) => true,
             _ => false,
         }
+    }
+}
+
+pub(super) fn carries_function(value: &Data) -> bool {
+    match value {
+        Data::Symbol(_, Some(x)) => carries_function(x),
+        Data::Tuple(xs) => xs.iter().any(carries_function),
+        Data::Record(_, xs) => xs.values().any(carries_function),
+        value => value.callable(),
     }
 }
 
@@ -137,6 +159,10 @@ pub(super) fn collect(
                 && a.iter()
                     .zip(b.iter())
                     .all(|(x, y)| collect(x, y, local, effects, moves))
+        }
+        (Data::Symbol(s, None), Data::Symbol(t, None)) => s == t,
+        (Data::Symbol(s, Some(a)), Data::Symbol(t, Some(b))) if s == t => {
+            collect(a, b, local, effects, moves)
         }
         (Data::Record(owner, a), Data::Record(other, b)) if owner == other => {
             a.len() == b.len()
