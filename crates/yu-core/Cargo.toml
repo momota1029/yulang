@@ -12,7 +12,7 @@ hdf5 = ["hdf5-system", "yu-hdf5-matrix/bundled"]
 hdf5-system = ["syntax", "dep:yu-hdf5-matrix"]
 # Gzip and local SRA inputs. Pure handlers do not launch a process.
 read-streams = ["syntax", "dep:flate2"]
-syntax = ["dep:serde_json", "dep:biblatex", "dep:toml", "dep:yu-syntax", "dep:rowan", "dep:rustc-hash", "dep:mimalloc", "dep:tempfile", "dep:getrandom", "dep:hmac", "dep:postcard", "dep:rustix", "dep:sha2"]
+syntax = ["dep:regex", "dep:serde_json", "dep:biblatex", "dep:toml", "dep:yu-syntax", "dep:rowan", "dep:rustc-hash", "dep:mimalloc", "dep:tempfile", "dep:getrandom", "dep:hmac", "dep:postcard", "dep:rustix", "dep:sha2"]
 pdf = ["dep:qrcodegen", "dep:sha2", "dep:yumark-editor", "dep:hypher", "dep:roxmltree", "dep:serde_json", "dep:krilla", "dep:hayro", "dep:png", "dep:zune-jpeg", "dep:rustybuzz", "dep:http", "dep:unicode-script", "dep:unicode-ident", "dep:unicode-normalization", "dep:zip"]
 # Used only by the Wasm preview example during local packaging.
 preview-cache = []
@@ -43,6 +43,7 @@ num-bigint = "0.4"
 num-integer = "0.1"
 num-rational = "0.4"
 num-traits = "0.2"
+regex = { version = "1", optional = true }
 unicode-segmentation = "1.13"
 unicode-linebreak = "0.1.5"
 unicode-width = "0.2.2"

@@ -17,6 +17,15 @@ impl Op {
             _ => None,
         };
         let result = match self {
+            #[cfg(feature = "syntax")]
+            Op::Regex(op) if !op.lists() => {
+                let replacement = if op == regular::Regular::Replace {
+                    Some(text(2)?.as_ref())
+                } else {
+                    None
+                };
+                op.scalar(text(0)?, text(1)?, replacement, put)?
+            }
             Op::IntDiv | Op::IntMod => {
                 let (Value::Num(x), Value::Num(y)) = (val(0)?, val(1)?) else {
                     return None;

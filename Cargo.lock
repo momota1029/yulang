@@ -2518,6 +2518,7 @@ dependencies = [
  "png",
  "postcard",
  "qrcodegen",
+ "regex",
  "rowan",
  "roxmltree",
  "rustc-hash 2.1.4",

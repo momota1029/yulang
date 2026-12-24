@@ -695,6 +695,10 @@ impl Driver<'_> {
     }
 
     pub(super) fn resolve_primitive(&self, name: &str, site: &Node) -> Option<Primitive> {
+        if let Some(op) = Primitive::regular(name) {
+            let root = self.bundled.loaded.get("std::text::regex")?;
+            return (site.ancestors().last().as_ref() == Some(root)).then_some(op);
+        }
         if name == "str_line_block" {
             let file = self.bundled.loaded.get("std::io::file")?;
             return (site.ancestors().last().as_ref() == Some(file))

@@ -369,6 +369,7 @@ impl Module {
         "std::text::bytes" => Bytes,
         "std::text::path" => Path,
         "std::text::config" => Config,
+        "std::text::regex" => Regex,
         "std::io::console" => Console,
     }
 }

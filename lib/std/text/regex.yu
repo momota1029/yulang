@@ -1,0 +1,28 @@
+pub is_match (pattern:str) (text:str) =
+    my (valid, why, found) = builtin::regex_is_match pattern text
+    if valid: result::ok found
+    else: result::err why
+
+pub find (pattern:str) (text:str) =
+    my (valid, part, found) = builtin::regex_find pattern text
+    if valid:
+        if found: result::ok (opt::just part)
+        else: result::ok opt::nil
+    else: result::err part
+
+pub find_all (pattern:str) (text:str) =
+    my (errors, parts) = builtin::regex_find_all pattern text
+    case errors:
+        [] -> result::ok parts
+        [why, .._] -> result::err why
+
+pub split (pattern:str) (text:str) =
+    my (errors, parts) = builtin::regex_split pattern text
+    case errors:
+        [] -> result::ok parts
+        [why, .._] -> result::err why
+
+pub replace_all (pattern:str) (text:str) (replacement:str) =
+    my (valid, out) = builtin::regex_replace_all pattern text replacement
+    if valid: result::ok out
+    else: result::err out

@@ -34,6 +34,7 @@ scripts! {
     Bytes => "text/bytes.yu",
     Path => "text/path.yu",
     Config => "text/config.yu",
+    Regex => "text/regex.yu",
     HeaderFormat => "yumark/format.yu",
     HeaderHtml => "yumark/html.yu",
     HeaderPaper => "yumark/paper.yu",

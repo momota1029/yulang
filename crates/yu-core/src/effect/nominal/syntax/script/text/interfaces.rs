@@ -12,6 +12,7 @@ const GROUPS: &[Group] = &[
     &[("std::int", "int")],
     &[("std::data::range", "range")],
     &[(STRINGS, "str")],
+    &[("std::text::regex", "regex")],
     // Path calls bytes directly, so their qualified references share schemes.
     &[("std::text::bytes", BYTES), ("std::text::path", PATH)],
 ];

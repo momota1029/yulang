@@ -9,6 +9,8 @@ use std::sync::Arc;
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 mod fields;
+#[cfg(feature = "syntax")]
+mod regular;
 mod scalar;
 #[cfg(feature = "syntax")]
 pub(crate) use fields::{length, parts, trim};
@@ -76,6 +78,8 @@ pub(crate) enum Op {
     IntMod,
     // Private library operation. Keep existing serialized tags in place.
     GraphicWidth,
+    #[cfg(feature = "syntax")]
+    Regex(regular::Regular),
 }
 
 impl Op {
@@ -117,8 +121,10 @@ impl Op {
 
     pub fn list_result(self) -> bool {
         #[cfg(feature = "syntax")]
-        if self == Self::ReferenceRows {
-            return true;
+        match self {
+            Self::ReferenceRows => return true,
+            Self::Regex(op) => return op.lists(),
+            _ => (),
         }
         matches!(
             self,
@@ -129,6 +135,8 @@ impl Op {
     pub fn signature(self) -> (&'static [Base], &'static [Base]) {
         use Base::{Bool, Int, Str};
         match self {
+            #[cfg(feature = "syntax")]
+            Self::Regex(op) => op.signature(),
             Self::Starts | Self::Ends => (&[Str, Str], &[Bool]),
             Self::DecodeLossy => (&[Int], &[Str]),
             Self::Length | Self::LineCount | Self::Encode | Self::Decimals | Self::GraphicWidth => {
@@ -271,6 +279,13 @@ impl Call {
             Some(())
         };
         let result = match self.op {
+            #[cfg(feature = "syntax")]
+            Op::Regex(op) if op.lists() => {
+                for (i, values) in op.columns(text(0)?, text(1)?)?.into_iter().enumerate() {
+                    put(i, Slot::List(List::leaf(values)))?;
+                }
+                return Some(Ok(()));
+            }
             Op::Encode => {
                 let bytes = text(0)?.bytes().map(|b| Value::Num(b.into())).collect();
                 put(0, Slot::List(List::leaf(bytes)))?;

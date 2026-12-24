@@ -44,6 +44,15 @@ impl V {
         let text = |s: &str| Self::pack(Value::Text(s.into()));
         let array = |xs| Self::list(xs, Elements::Plain);
         Ok(match (op, args) {
+            (Op::Regex(pattern), [p, s]) if pattern.lists() => {
+                let columns = pattern.columns(p.text()?, s.text()?).ok_or(Invalid)?;
+                Self::tuple(
+                    columns
+                        .into_iter()
+                        .map(|xs| array(xs.into_iter().map(Self::pack).collect()))
+                        .collect(),
+                )
+            }
             (Op::Length, [s]) => {
                 Self::Small(i64::try_from(primitive::length(s.text()?)).map_err(|_| Invalid)?)
             }

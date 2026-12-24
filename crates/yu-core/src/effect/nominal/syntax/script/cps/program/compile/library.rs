@@ -186,6 +186,11 @@ impl Compiler<'_> {
         if let Some(leaf) = name.strip_prefix("builtin::") {
             let op = match leaf {
                 "length" => Builtin::Length,
+                _ if self.library.owner.as_deref() == Some("std::text::regex")
+                    && let Some(op) = Op::regular(leaf) =>
+                {
+                    Builtin::Native(op)
+                }
                 "str_line_block" if self.library.owner.as_deref() == Some("std::io::file") => {
                     Builtin::Native(Op::LineBlock)
                 }
@@ -379,6 +384,7 @@ fn supported(path: &str, hosts: bool) -> bool {
                 | "std::text::bytes"
                 | "std::text::config"
                 | "std::text::path"
+                | "std::text::regex"
                 | "std::int"
                 | "std::data::list"
                 | "std::data::opt"

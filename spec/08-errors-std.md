@@ -260,6 +260,29 @@ pub enum value = null | boolean bool | number str | string str
 結果）と [RFC 8259 §§2–7](https://www.rfc-editor.org/rfc/rfc8259.html#section-2)。
 [核と実装の範囲](../notes/design/2026-12-24-standard-text-codecs.md)を参照。
 
+### `std::text::regex`　〔確定、2026-12-24〕
+
+[正規表現](../lib/std/text/regex.yu)の引数はパターン、検索する文字列の順である。
+Unicode 対応の Rust regex 構文を使い、入力の左から検索する。同じ場所から始まる
+候補の優先順もパターンに従う。例えば `a|ab` は `ab` の先頭の `a` に一致する。
+式が不正な場合は、どの関数も `result::err` に理由を入れる。
+
+| 関数 | 型 | 成功時の値 |
+| --- | --- | --- |
+| `is_match` | `str -> str -> result bool str` | 一つでも一致があれば `true` |
+| `find` | `str -> str -> result (opt str) str` | 最初の一致を `just` で包む。一致がなければ `nil` |
+| `find_all` | `str -> str -> result (list str) str` | 重ならない一致を出現順に並べた列 |
+| `split` | `str -> str -> result (list str) str` | 各一致の前後に残る断片の列。先頭、途中、末尾の空の断片も含む |
+| `replace_all` | `str -> str -> str -> result str str` | 各一致を第 3 引数に置き換えた文字列。`$1` などもそのまま使う |
+
+一致は書記素の途中で区切られることがある。空の式で `αβ` を検索すると
+`find` は `ok(just "")`、`find_all` は空文字列三つを含む列を返す。
+
+出典は 2026-12-24 のユーザー決定（Unicode、左優先、文字列での取得、分割、
+リテラル置換、理由つき結果）と Rust regex の[検索と分割](https://docs.rs/regex/latest/regex/struct.Regex.html)、
+[置換](https://docs.rs/regex/latest/regex/struct.NoExpand.html)。
+[核と実装の範囲](../notes/design/2026-12-24-standard-text-codecs.md)を参照。
+
 ## 確認してほしい点
 
 なし（K1・K2 は反映済み）。
