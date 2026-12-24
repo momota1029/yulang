@@ -64,4 +64,57 @@ theorem child_exit (status : Option Int) (out err : List UInt8) :
 
 theorem child_failure (msg : String) : complete (.error msg) = .error msg := rfl
 
+/-- Input after the provider has delimited and decoded the lines. -/
+def readLine : List A → Option A × List A
+  | [] => (none, [])
+  | line :: rest => (some line, rest)
+
+theorem read_next (line : A) (rest : List A) :
+    readLine (line :: rest) = (some line, rest) := rfl
+
+theorem eof : readLine ([] : List A) = (none, []) := rfl
+
+theorem ordered (le : A → A → Bool)
+    (trans : ∀ a b c, le a b = true → le b c = true → le a c = true)
+    (total : ∀ a b, (le a b || le b a) = true) (xs : List A) :
+    (xs.mergeSort le).Pairwise (fun a b => le a b = true) ∧
+    (xs.mergeSort le).Perm xs :=
+  ⟨List.pairwise_mergeSort trans total xs, List.mergeSort_perm xs le⟩
+
+structure Limits where
+  headers : Nat
+  body : Nat
+
+structure Message (α : Type) where
+  headers : α
+  body : List UInt8
+
+def fits (size : A → Nat) (limit : Limits) (m : Message A) :=
+  size m.headers ≤ limit.headers ∧ m.body.length ≤ limit.body
+
+/-- Supply actual lengths and the deadline outcome at the host boundary.
+The status does not affect the decision. -/
+def bounded (size : A → Nat) (limit : Limits) (sent : Message A)
+    (timely : Bool) (status : Nat) (received : Message A) : Option (Nat × Message A) :=
+  if size sent.headers ≤ limit.headers ∧ sent.body.length ≤ limit.body ∧
+      timely = true ∧ size received.headers ≤ limit.headers ∧ received.body.length ≤ limit.body
+  then some (status, received) else none
+
+theorem within_limits (size : A → Nat) (limit : Limits) (sent : Message A)
+    (timely : Bool) (status : Nat) (received : Message A) (reply : Nat × Message A) :
+    bounded size limit sent timely status received = some reply ↔
+    fits size limit sent ∧ timely = true ∧ fits size limit received ∧
+      (status, received) = reply := by
+  unfold bounded fits
+  split
+  · rename_i h
+    obtain ⟨a, b, t, c, d⟩ := h
+    simp [a, b, t, c, d]
+  · rename_i h
+    constructor
+    · intro eq
+      cases eq
+    · rintro ⟨⟨a, b⟩, t, ⟨c, d⟩, _⟩
+      exact (h ⟨a, b, t, c, d⟩).elim
+
 end Yulang.NativeRequests
