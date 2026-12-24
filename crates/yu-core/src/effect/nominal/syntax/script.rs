@@ -1093,6 +1093,9 @@ impl Prelude {
                 d.check_annotated_formals(item)?;
             }
         }
+        for item in scope.headers.iter().chain(&statements) {
+            d.check_local_value_type_names(item)?;
+        }
         let mut group = Vec::new();
         let mut public = Vec::new();
         let mut external = std::collections::HashSet::new();

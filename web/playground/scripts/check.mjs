@@ -2784,6 +2784,14 @@ for (const source of [
     assert.equal(bad.error.message, "InconsistentTypes", source);
     assert.equal(bad.stdout, "", source);
 }
+const localTypeNames = run(read("../../../crates/yu-core/tests/fixtures/local-value-type-names.yu").toString("utf8"));
+assert.equal(localTypeNames.error, null);
+assert.equal(localTypeNames.stdout, "3\n2\n2\n2\n2\n2\n");
+for (const ty of ["missing_type", "((missing_type))", "list ((missing_type))", "array missing_type"]) {
+    const rejected = run(`our p()={my x:${ty}=1;2}\nsay 3`);
+    assert.equal(rejected.error?.message, 'Unknown("missing_type")');
+    assert.equal(rejected.stdout, "");
+}
 const groupedMissingSignature = run("our p(n:(missing_type))=1\nsay 3");
 assert.notEqual(groupedMissingSignature.error, null);
 assert.equal(groupedMissingSignature.stdout, "");

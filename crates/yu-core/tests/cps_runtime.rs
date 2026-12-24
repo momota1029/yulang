@@ -43,6 +43,14 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn unused_local_annotation_names_are_checked() {
+    check("our p()={my x:((int))=41;x+1}\nsay: p()", "42\n");
+    let prelude = Prelude::standard().unwrap();
+    let source = "our p()={my x:((missing_type))=1;2}\nsay 3";
+    assert!(prelude.compile_cps_program_at(source.into(), None).is_err());
+}
+
+#[test]
 fn tagged_record_cases_preserve_required_field_views_on_both_machines() {
     check(
         include_str!("fixtures/tagged-record-case.yu"),
