@@ -1,0 +1,14 @@
+my count (v:int) =
+    my $x = v
+    my $steps = 0
+    for _ in 0..:
+        if $x == 1: last
+        &x = if builtin::int_mod $x 2 == 0: std::int::div $x 2 else: 3 * $x + 1
+        &steps = $steps + 1
+    $steps
+my total (n:int) =
+    my $sum = 0
+    for i in 1..n:
+        &sum = $sum + count i
+    $sum
+say: total 100000

@@ -1,0 +1,12 @@
+my primes (n:int) =
+    my $flags = (0..n).map: \_ -> true
+    for i in 2..n:
+        if i * i > n: last
+        if $flags[i]:
+            for j in i..(std::int::div n i):
+                &flags[i * j] = false
+    my $total = 0
+    for k in 2..n:
+        if $flags[k]: &total = $total + 1
+    $total
+say: primes 1000000
