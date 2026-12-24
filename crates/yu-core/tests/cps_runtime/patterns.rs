@@ -393,3 +393,28 @@ fn typed_record_case_keeps_its_original_fields_for_aliases_and_guards() {
         "41.0\n1\n41.0\n42\n(41.0, 41, true)\n41\n",
     );
 }
+
+#[test]
+fn tagged_tuple_checks_its_fields_before_the_guard() {
+    check(
+        include_str!("../fixtures/tagged-tuple-case.yu"),
+        "true\n0\ntrue\n0\nfalse\n1\n((42, true), (0, false), (1, true))\n",
+    );
+    check("say: case (:pt (1,2)): ((:pt (a,b))) -> a+b", "3\n");
+    check(
+        "my inc n=n+1\nsay: case (:pt (inc,9)): :pt (g,x) -> g x\nsay: {my $cell=9; case (:pt (&cell,4)): :pt (r,x) -> r.get()+x}",
+        "10\n13\n",
+    );
+}
+
+#[test]
+fn tagged_tuple_dormant_type_error_precedes_cps_lowering() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let library = Prelude::standard().unwrap();
+    let source =
+        "our p()=case (:pt (1,true)): :pt (a,b) -> b, :pt (x,y) -> {my wrong:int=true;y}\nsay p()";
+    let Err(Error::Script(issue)) = library.compile_cps_program_at(source.into(), None) else {
+        panic!("expected a source type error in the dormant arm");
+    };
+    assert_eq!(issue.cause, Cause::InconsistentTypes);
+}

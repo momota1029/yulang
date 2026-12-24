@@ -14,6 +14,89 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn directly_tagged_tuple_binders_check_dormant_rows_without_narrowing_fields() {
+    let source = "our p(n:int,b:bool) = case (:pt (n,b)): :pt (a,c) -> c, :pt (x,y) -> {say 90;y}\np(1,true)";
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [("p".into(), Some("int -> bool -> [out] bool".into()))]
+    );
+    let mut stdout = Vec::new();
+    assert_eq!(script.run(&mut stdout, 100).unwrap(), ["true"]);
+    assert!(stdout.is_empty());
+
+    for (arm, cause) in [
+        (
+            ":pt (x,y) if absent_guard -> y",
+            Cause::Unknown("absent_guard".into()),
+        ),
+        (
+            ":pt (x,y) -> absent_body",
+            Cause::Unknown("absent_body".into()),
+        ),
+        (
+            ":pt (x,y) -> {my wrong:int=true; y}",
+            Cause::InconsistentTypes,
+        ),
+        ("_ -> {my wrong:int=true; wrong}", Cause::InconsistentTypes),
+    ] {
+        let declaration = format!("our p() = case (:pt (1,true)): :pt (a,b) -> b, {arm}");
+        for tail in ["p()", "3"] {
+            assert_eq!(
+                compile(&format!("{declaration}\n{tail}"))
+                    .err()
+                    .unwrap()
+                    .cause,
+                cause,
+                "{arm}: {tail}"
+            );
+        }
+    }
+
+    assert_eq!(
+        run("my f n=n+1\ncase (:pt (f,9)): :pt (g,x) -> g x").0,
+        ["10"]
+    );
+    assert_eq!(
+        run("{my $cell=9; case (:pt (&cell,4)): :pt (r,x) if false -> 1, :pt (r,x) -> r.get()+x}")
+            .0,
+        ["13"]
+    );
+}
+
+#[test]
+fn directly_tagged_tuple_uses_the_ordinary_pattern_matrix() {
+    let source = include_str!("fixtures/tagged-tuple-case.yu");
+    let ordinary = source
+        .replace("(:pt (n,b))", "(n,b)")
+        .replace("(:pt ({say n; n},b))", "({say n; n},b)")
+        .replace(":pt ", "");
+    let p = Prelude::standard().unwrap();
+    assert_eq!(
+        p.inspect_script(source.into()).unwrap().1,
+        p.inspect_script(ordinary.clone().into()).unwrap().1
+    );
+    assert_eq!(run(source), run(&ordinary));
+    assert_eq!(
+        run(source).1,
+        "true\n0\ntrue\n0\nfalse\n1\n((42, true), (0, false), (1, true))\n"
+    );
+    assert_eq!(run("case (:pt (1,2)): ((:pt (a,b))) -> a+b").0, ["3"]);
+    assert_eq!(
+        run("case (:pt (1,true)): :pt (0,b) if {say 90; b} -> 7, _ -> 3"),
+        (vec!["3".into()], String::new())
+    );
+
+    let cover = "our bit(a:bool,b:bool) = case (:pt (a,b)): :pt (false,x) -> x, :pt (true,x) -> x\n(bit(false,true),bit(true,false))";
+    assert_eq!(run(cover).0, ["(true, false)"]);
+    let gap = cover.replace("(true,x) ->", "(true,x) if true ->");
+    assert_eq!(compile(&gap).err().unwrap().cause, Cause::NonExhaustiveCase);
+}
+
+#[test]
 fn literal_symbol_case_checks_dead_arms_without_running_them() {
     let src = r#"our result() = case (:ready):
     :waiting -> {say 99; 2}

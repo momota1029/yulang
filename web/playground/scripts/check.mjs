@@ -2749,6 +2749,19 @@ for (const [source, type, stdout] of [
     assert.equal(result.stdout, stdout, source);
     assert.deepEqual(result.roots, ["7"], source);
 }
+// A directly constructed tuple tag shares the ordinary case matrix.
+const taggedTupleSource = read("../../../crates/yu-core/tests/fixtures/tagged-tuple-case.yu").toString("utf8");
+const taggedTuple = run(taggedTupleSource);
+assert.equal(taggedTuple.error, null);
+assert.deepEqual(taggedTuple.types.find(([name]) => name === "p"), ["p", "int -> bool -> [out] bool"]);
+assert.equal(taggedTuple.stdout, "true\n0\ntrue\n0\nfalse\n1\n((42, true), (0, false), (1, true))\n");
+const invalidTaggedTuple = run("our p()=case (:pt (1,true)): :pt (a,b) -> b, :pt (x,y) -> {my wrong:int=true;y}\nsay p()");
+assert.equal(invalidTaggedTuple.error.message, "InconsistentTypes");
+assert.equal(invalidTaggedTuple.stdout, "");
+const taggedTupleGap = run("our bit(a:bool,b:bool) = case (:pt (a,b)): :pt (false,x) -> x, :pt (true,x) if true -> x\nbit(true,false)");
+assert.equal(taggedTupleGap.error.message, "NonExhaustiveCase");
+assert.equal(taggedTupleGap.stdout, "");
+
 // A foreign tag still has to give its guard and body a valid binding scope.
 const duplicateTagPayload = 'case (:other 9): :pt (x,x) -> x, :other y -> y';
 const invalidTagBindings = run(duplicateTagPayload);

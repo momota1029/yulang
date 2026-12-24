@@ -398,6 +398,30 @@ impl<'lib> Source<'_, 'lib> {
         if case.label.is_some() {
             return None;
         }
+        if let Some(tuple) = control::tagged_tuple::Case::read(self.d, &case.subject, &case.block) {
+            let payload = self.expr(&tuple.argument, now)?;
+            let result = self.g.port();
+            let arms = tuple
+                .arms
+                .into_iter()
+                .map(|(pattern, guard, body)| Arm {
+                    pattern: Some(pattern),
+                    guard,
+                    body,
+                })
+                .collect::<Vec<_>>();
+            let exit = self.value_arms(
+                &arms,
+                payload,
+                result,
+                now,
+                self.position,
+                Some(self.params),
+                true,
+            )?;
+            self.note_strict_exit(result, n, exit);
+            return Some(result);
+        }
         if let Some([no, yes]) = control::boolean_arms(&case.block) {
             // A Boolean case scrutinizes its subject without handling it.
             let subject = self.expr(&case.subject, now)?;

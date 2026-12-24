@@ -1,0 +1,8 @@
+our p(n:int,b:bool) = case (:pt (n,b)):
+    :pt (a,c) -> c
+    :pt (x,y) -> {say 90; y}
+our pick(n:int,b:bool) = case (:pt ({say n; n},b)):
+    :pt (0,x) if {say x; x} -> (42,x)
+    :pt whole -> whole
+say: p(1,true)
+say: (pick(0,true),pick(0,false),pick(1,true))

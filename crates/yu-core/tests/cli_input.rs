@@ -13,6 +13,28 @@ fn cli(args: &[&str]) -> Output {
 }
 
 #[test]
+fn tagged_tuple_cases_check_all_arms_and_run_only_the_selected_arm() {
+    let source = include_str!("fixtures/tagged-tuple-case.yu");
+    let valid = cli(&["run", "-e", source]);
+    assert!(valid.status.success(), "{valid:?}");
+    assert_eq!(
+        valid.stdout,
+        b"true\n0\ntrue\n0\nfalse\n1\n((42, true), (0, false), (1, true))\n"
+    );
+
+    let invalid =
+        "our p()=case (:pt (1,true)): :pt (a,b) -> b, :pt (x,y) -> {my wrong:int=true;y}\nsay p()";
+    let bad = cli(&["run", "-e", invalid]);
+    assert!(!bad.status.success(), "{bad:?}");
+    assert!(bad.stdout.is_empty());
+    let diagnostic = String::from_utf8(bad.stderr).unwrap();
+    assert!(
+        diagnostic.contains("bool is not int") || diagnostic.contains("InconsistentTypes"),
+        "{diagnostic}"
+    );
+}
+
+#[test]
 fn unsupported_calls_keep_the_source_range_and_offer_a_verified_repair() {
     let declaration = "struct point {x:int,y:int}\n";
     let use_site = "my p = point {x:1,y:2}\nsay p";

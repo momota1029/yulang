@@ -563,7 +563,7 @@ impl Driver<'_> {
         env: &Env,
         subject: Data,
         block: &Node,
-        mut covered: bool,
+        covered: bool,
     ) -> Check<Data> {
         // Unpack a dynamic tuple field only when its tag is inspected.
         // Keep the existing variant origin and the arm's lexical frame.
@@ -631,6 +631,23 @@ impl Driver<'_> {
                 }
             }
         }
+        let arms = block
+            .children()
+            .filter(|n| n.kind() == K::CaseArm)
+            .map(|arm| control::case_arm(&arm));
+        self.caller_rows(env, subject, block, covered, arms)
+    }
+
+    // The known-tag path supplies projected patterns. Keep the ordinary
+    // tests, guard order, coverage and result joins in the same routine.
+    pub(super) fn caller_rows(
+        &mut self,
+        env: &Env,
+        subject: Data,
+        block: &Node,
+        mut covered: bool,
+        arms: impl Iterator<Item = Check<(Node, Option<Node>, Node)>>,
+    ) -> Check<Data> {
         let mut rows = Vec::new();
         let mut fallback = Data::Never(None);
         let mut coverage = Coverage::default();
@@ -652,12 +669,9 @@ impl Driver<'_> {
                         })
                     }),
             );
-        let mut arms = block
-            .children()
-            .filter(|n| n.kind() == K::CaseArm)
-            .peekable();
+        let mut arms = arms.peekable();
         while let Some(arm) = arms.next() {
-            let (pat, guard, body) = control::case_arm(&arm)?;
+            let (pat, guard, body) = arm?;
             let mut local = env.clone();
             let annotation = match &subject {
                 Data::Scalar(..) | Data::Inferred(..) | Data::Never(_) => {
