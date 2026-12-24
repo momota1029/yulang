@@ -339,6 +339,38 @@ impl Metrics {
     }
 }
 
+// The standard article has a centered A4 text grid. LaTeX's default 10pt
+// article measure is considerably narrower and clips otherwise valid math.
+pub(super) fn grid(fields: &str) -> Result<(u8, String), String> {
+    let mut values = fields.split_ascii_whitespace();
+    let mut next = |max| {
+        values
+            .next()
+            .and_then(|s| s.parse::<u16>().ok())
+            .filter(|n| (1..=max).contains(n))
+            .ok_or("invalid article grid")
+    };
+    let width = next(595)?;
+    let height = next(841)?;
+    let leading = next(841)?;
+    let size = next(255)?;
+    if values.next().is_some() {
+        return Err("invalid article grid".into());
+    }
+    let (design, pitch) = match size {
+        11 => (11, 13.6),
+        12 => (12, 14.5),
+        _ => (10, 12.0),
+    };
+    let spread = f64::from(leading) * 72.27 / (72.0 * pitch);
+    Ok((
+        design,
+        format!(
+            "\\usepackage[centering,textwidth={width}bp,textheight={height}bp]{{geometry}}\n\\linespread{{{spread:.4}}}\n"
+        ),
+    ))
+}
+
 // Only bounded numbers are interpolated into the generated preamble.
 pub(super) struct ArticlePage {
     native: Option<native::Native>,

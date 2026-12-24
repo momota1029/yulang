@@ -149,6 +149,7 @@ impl ScriptModule {
         ("std::mark::lecture", Self::Lecture),
         ("std::mark::beamer::theme", Self::FrameTheme),
         ("std::mark::beamer::talk", Self::Talk),
+        ("std::mark::beamer::flow", Self::FlowSlides),
         ("std::mark::latex", Self::Latex),
         ("std::mark::drawing", Self::Drawing),
         ("std::mark::diagram", Self::Diagram),

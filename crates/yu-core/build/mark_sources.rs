@@ -23,6 +23,7 @@ scripts! {
     Lecture => "mark/lecture.yu",
     FrameTheme => "mark/beamer/theme.yu",
     Talk => "mark/beamer/talk.yu",
+    FlowSlides => "mark/beamer/flow.yu",
     Latex => "mark/latex.yu",
     Drawing => "mark/drawing.yu",
     Diagram => "mark/diagram.yu",

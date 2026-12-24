@@ -1157,21 +1157,28 @@ pub fn layout_book_deferred<T: BookTarget>(
             if slides.is_some() {
                 slides::paint(canvas, lines, paragraphs, step, &layers)?;
             }
-            let mut borders=std::collections::BTreeMap::new();
+            let mut borders = std::collections::BTreeMap::new();
             if lines
                 .iter()
                 .any(|r| !paragraphs[r.paragraph].callouts.is_empty())
             {
-                callout::paint(canvas, lines, paragraphs, step, slides.is_some().then_some(&mut borders), |row| {
-                    let geo = geometry(row.paragraph);
-                    let units = row.area.map_or(geo.width.get(), |(_, w)| w);
-                    let width = paragraphs[row.paragraph]
-                        .composition
-                        .pane_width()
-                        .unwrap_or(units as f32 * geo.scale);
-                    let top = if row.area.is_some() { 0. } else { s.margin_y };
-                    (left(index, row), top, width)
-                })?;
+                callout::paint(
+                    canvas,
+                    lines,
+                    paragraphs,
+                    step,
+                    slides.is_some().then_some(&mut borders),
+                    |row| {
+                        let geo = geometry(row.paragraph);
+                        let units = row.area.map_or(geo.width.get(), |(_, w)| w);
+                        let width = paragraphs[row.paragraph]
+                            .composition
+                            .pane_width()
+                            .unwrap_or(units as f32 * geo.scale);
+                        let top = if row.area.is_some() { 0. } else { s.margin_y };
+                        (left(index, row), top, width)
+                    },
+                )?;
             }
             // Paint every rule and arrow before the labels. Japanese
             // layouts also paint list labels and running heads in decorate.
@@ -1377,7 +1384,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                                 None
                             },
                             rules: if first {
-                                let mut rules=borders.remove(&row.paragraph).unwrap_or_default();
+                                let mut rules = borders.remove(&row.paragraph).unwrap_or_default();
                                 rules.extend_from_slice(p.slide_rules());
                                 rules
                             } else {
@@ -1548,6 +1555,9 @@ pub fn layout_book_deferred<T: BookTarget>(
                         }
                         a += 1;
                     } else if let Content::Object(obj) = run.content {
+                        if p.display_math && p.slide.is_none() {
+                            canvas.display_size(row.paragraph, size);
+                        }
                         if lines.is_empty() {
                             canvas.object(obj.id, x(a), y, size, color);
                         } else {

@@ -260,7 +260,10 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
     let (mut cursor, mut i) = (0usize, 0usize);
     for part in parts {
         let end = cursor.checked_add(length(part, &lines[0], cursor)?)?;
-        let plain = part.kind == "text" && part.family.is_empty();
+        // A filename or source excerpt can wrap just like prose. Split
+        // the original UTF-8, then escape each piece in its own typewriter
+        // group. Links and references still move as complete commands.
+        let plain = part.kind == "text" && matches!(part.family, "" | "literal");
         let mut at = cursor;
         while at < end {
             if i < lines.len() && lines[i].end <= at {
@@ -323,29 +326,42 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
 // rendered rows and their citations only if the entire panel was accepted.
 // A column layout must be emitted as a unit. When the physical origins
 // are unavailable, leave all the markers intact for the tcolorbox writer.
-pub(super) fn framed(paper:&mut Paper, spans:&[Span], out:&mut String)->Result<bool,String> {
+pub(super) fn framed(paper: &mut Paper, spans: &[Span], out: &mut String) -> Result<bool, String> {
     let mut depth = 0usize;
     let mut boxed_line = false;
-    let mut parts=Vec::with_capacity(spans.len());
+    let mut parts = Vec::with_capacity(spans.len());
     for s in spans {
-        if s.kind=="statement-end" && s.family=="layout" && let Some(spec)=s.name.strip_prefix("callout ") {
-            if spec.starts_with("begin ") {depth+=1;}
-            else if spec=="end" {depth=depth.checked_sub(1).ok_or("unmatched callout end")?;}
-            else if spec!="body" {return Ok(false);}
+        if s.kind == "statement-end"
+            && s.family == "layout"
+            && let Some(spec) = s.name.strip_prefix("callout ")
+        {
+            if spec.starts_with("begin ") {
+                depth += 1;
+            } else if spec == "end" {
+                depth = depth.checked_sub(1).ok_or("unmatched callout end")?;
+            } else if spec != "body" {
+                return Ok(false);
+            }
             continue;
         }
         if s.slide_tag().is_some() {
-            if s.lines.is_empty() {return Ok(false);}
-            if depth!=0 && s.lines.iter().any(|l|!l.rules.is_empty()) {boxed_line=true;}
+            if s.lines.is_empty() {
+                return Ok(false);
+            }
+            if depth != 0 && s.lines.iter().any(|l| !l.rules.is_empty()) {
+                boxed_line = true;
+            }
         }
         parts.push(s.clone());
     }
-    if depth!=0 || !boxed_line {return Ok(false);}
-    let saved=paper.index.clone();
-    let start=out.len();
-    for part in parts.chunk_by(|_,s|s.slide_tag().is_none()) {
-        if !write(paper,part,None,out)? {
-            paper.index=saved;
+    if depth != 0 || !boxed_line {
+        return Ok(false);
+    }
+    let saved = paper.index.clone();
+    let start = out.len();
+    for part in parts.chunk_by(|_, s| s.slide_tag().is_none()) {
+        if !write(paper, part, None, out)? {
+            paper.index = saved;
             out.truncate(start);
             return Ok(false);
         }

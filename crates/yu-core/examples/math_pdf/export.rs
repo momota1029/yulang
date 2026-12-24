@@ -28,7 +28,7 @@ pub(crate) fn latex(entry: &Path, files: &HashMap<PathBuf, Arc<str>>) -> Result<
             }
         })?;
 
-    print(script, entry, files, &[])
+    print(script, entry, files, &[], &[])
 }
 
 pub(super) fn print(
@@ -36,6 +36,7 @@ pub(super) fn print(
     entry: &Path,
     files: &HashMap<PathBuf, Arc<str>>,
     slides: &[latex::Placed<'_>],
+    displays: &[(&str, Option<f32>)],
 ) -> Result<String, Problem> {
     // Keep say output separate. The suggested name is visible to the writer,
     // but a returned path never authorizes a file write here.
@@ -81,7 +82,14 @@ pub(super) fn print(
     if let Some(data) = files.get(Path::new(".yumark-media"))
         && source.contains("slide-picture ")
     {
-        latex::with_media(source, slides, super::scene::graphic::dimensions(data))
+        latex::with_media(
+            source,
+            slides,
+            super::scene::graphic::dimensions(data),
+            displays,
+        )
+    } else if !displays.is_empty() {
+        latex::with_media(source, slides, Default::default(), displays)
     } else if slides.is_empty() {
         latex::export(source)
     } else {

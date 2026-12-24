@@ -171,7 +171,11 @@ struct Area {
     style: Style,
 }
 impl Area {
-    fn paint(self, canvas: &mut dyn Page, rules: &mut Option<&mut BTreeMap<usize, Vec<SlideLayer>>>) -> Result<(), Error> {
+    fn paint(
+        self,
+        canvas: &mut dyn Page,
+        rules: &mut Option<&mut BTreeMap<usize, Vec<SlideLayer>>>,
+    ) -> Result<(), Error> {
         let s = self.style;
         let w = self.right - self.left;
         let h = self.bottom - self.top;
@@ -180,13 +184,19 @@ impl Area {
         }
         // The editable Beamer writer consumes the very same rectangles as
         // the PDF painter, including only one copy per multi-line panel.
-        let mut rule = |x,y,width,height,ink| {
+        let mut rule = |x, y, width, height, ink| {
             if let Some(rules) = rules.as_deref_mut() {
                 rules.entry(self.paragraph).or_default().push(SlideLayer {
-                    x,y,width,height,ink,radii:[0.;2],transition:None,
+                    x,
+                    y,
+                    width,
+                    height,
+                    ink,
+                    radii: [0.; 2],
+                    transition: None,
                 });
             }
-            canvas.rule(x,y,width,height,ink)
+            canvas.rule(x, y, width, height, ink)
         };
         rule(self.left, self.top, w, h, s.fill)?;
         if let Some(y) = self.title_bottom {
@@ -245,11 +255,11 @@ pub(super) fn paint(
             if area.as_ref().is_some_and(|a| {
                 a.id != layer.id || (left - a.left).abs() > 0.1 || (right - a.right).abs() > 0.1
             }) {
-                area.take().unwrap().paint(canvas,&mut rules)?;
+                area.take().unwrap().paint(canvas, &mut rules)?;
             }
             let a = area.get_or_insert(Area {
                 id: layer.id,
-                paragraph:row.paragraph,
+                paragraph: row.paragraph,
                 left,
                 top,
                 right,
@@ -264,7 +274,7 @@ pub(super) fn paint(
             a.bottom = a.bottom.max(bottom);
         }
         if let Some(a) = area {
-            a.paint(canvas,&mut rules)?;
+            a.paint(canvas, &mut rules)?;
         }
     }
     Ok(())

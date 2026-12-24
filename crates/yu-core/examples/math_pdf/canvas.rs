@@ -129,6 +129,9 @@ fn glyphs(dst: &mut Vec<Item>, at: Point, run: &[KrillaGlyph], face: usize, size
 }
 
 impl Page for Sheets<'_> {
+    fn display_size(&mut self, paragraph: usize, size: f32) {
+        self.print.display_sizes.insert(paragraph, size);
+    }
     fn slide_line(&mut self, paragraph: usize, line: yu_core::typeset::pdf::mixed::SlideLine) {
         self.print
             .slide_lines

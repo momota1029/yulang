@@ -73,6 +73,22 @@ fn measured_rows_cut_only_at_utf8_boundaries_and_never_drop_text() {
 }
 
 #[test]
+fn a_wrapped_path_keeps_its_font_and_measured_baselines() {
+    let input = format!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\ntext 1 literal\n\n|src/式_1.py\nslide-end 1 \n\n|\n"
+    );
+    let lines = [at(25., 62., 0, 4), at(25., 76., 4, "src/式_1.py".len())];
+    let tex = placed(&input, &[(FLOW, &lines)]).unwrap();
+    assert!(tex.contains(r"\yuAt{25.000}{62.000}"));
+    assert!(tex.contains(r"\yuAt{25.000}{76.000}"));
+    assert!(tex.contains(r"\texttt{src/}"));
+    assert!(tex.contains(r"\texttt{式\_1.py}"));
+    let bad = [at(25., 62., 0, 5), at(25., 76., 5, "src/式_1.py".len())];
+    let safe = placed(&input, &[(FLOW, &bad)]).unwrap();
+    assert!(safe.contains(r"\texttt{src/式\_1.py}"));
+}
+
+#[test]
 fn operators_inside_one_inline_do_not_displace_the_following_run() {
     let input = format!(
         "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\ntext 1 \n\n|式\ninline 1 \n\n|<mrow><mi>x</mi><mo>+</mo><mi>y</mi></mrow>\ntext 1 \n\n|を使う\nslide-end 1 \n\n|\n"

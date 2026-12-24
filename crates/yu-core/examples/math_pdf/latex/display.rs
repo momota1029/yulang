@@ -56,6 +56,12 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
                 content.push_str(&row.fragment(xml, n)?);
             }
             row.cells.push(math::formula(&content)?);
+            if row.cells.len() == 1
+                && td.next_sibling_element().is_none()
+                && content.contains("<mtext")
+            {
+                row.prose = explanation(xml, td);
+            }
         }
         row.check(split.is_some() || long.is_some(), parent.is_some())?;
         if row.aside.is_some() && after_text {
@@ -102,6 +108,19 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
             body.push_str(&format!("\\intertext{{{}}}\n", escape(text)?));
             continue;
         }
+        // A stand-alone line of prose between aligned rows must not
+        // widen the left column of every equation in the alignment.
+        if parent.is_none()
+            && !row.numbered()
+            && row.hidden.is_none()
+            && i > 0
+            && rows[i - 1].cells.len() > 1
+            && rows.get(i + 1).is_some_and(|r| r.cells.len() > 1)
+            && let Some(text) = &row.prose
+        {
+            body.push_str(&format!("\\intertext{{{text}}}\n"));
+            continue;
+        }
         body.push_str(&row.line());
         body.push_str(&row.tag(index)?);
         if numbered && parent.is_none() && !row.numbered() {
@@ -146,6 +165,43 @@ fn elements<'a, 'i>(n: Node<'a, 'i>) -> Result<Vec<Node<'a, 'i>>, String> {
     Ok(n.children().filter(Node::is_element).collect())
 }
 
+// An imported explanation can include inline mathematics. Only unwrap
+// a plain outer row. A short label, styled equation or nested mtext
+// belongs to the math expression and keeps its original spelling.
+fn explanation(xml: &str, mut cell: Node<'_, '_>) -> Option<String> {
+    while let [only] = elements(cell).ok()?.as_slice() {
+        if !only.has_tag_name("mrow") || only.attributes().len() != 0 {
+            break;
+        }
+        cell = *only;
+    }
+    let parts = elements(cell).ok()?;
+    if !parts.first()?.has_tag_name("mtext") || !parts.last()?.has_tag_name("mtext") {
+        return None;
+    }
+    let mut out = String::new();
+    let mut formula = String::new();
+    let mut prose = false;
+    for part in parts {
+        if part.has_tag_name("mtext") {
+            if !formula.is_empty() {
+                out.push('$');
+                out.push_str(&math::formula(&formula).ok()?);
+                out.push('$');
+                formula.clear();
+            }
+            let text = part.text()?;
+            prose |= text
+                .trim()
+                .contains([' ', '、', '。', '，', '．', ',', '.', ':', '：']);
+            out.push_str(&math::human_text(text).ok()?);
+        } else {
+            formula.push_str(&xml[part.range()]);
+        }
+    }
+    prose.then_some(out)
+}
+
 fn environment(name: &str, numbered: bool, body: &str) -> String {
     let star = if numbered { "" } else { "*" };
     format!("\\begin{{{name}{star}}}\n{body}\n\\end{{{name}{star}}}")
@@ -159,6 +215,7 @@ struct Row {
     plain: bool,
     hidden: Option<String>,
     aside: Option<String>,
+    prose: Option<String>,
 }
 
 impl Row {
@@ -258,6 +315,20 @@ mod tests {
             xml.push_str("</mtr>");
         }
         format!("{xml}</mtable>")
+    }
+
+    #[test]
+    fn explanatory_sentences_do_not_participate_in_alignment_widths() {
+        let pair = &["<mi>x</mi>", "<mo>=</mo><mi>y</mi>"][..];
+        let prose = "<mtext>Apply the same </mtext><mi>f</mi><mtext> to both sides.</mtext>";
+        let group = table("", &[pair, &[prose], pair, &["<mtext>or</mtext>"], pair]);
+        let tex = render(&group, &mut Index::default()).unwrap();
+        assert!(tex.contains(r"\intertext{Apply the same $f$ to both sides.}"));
+        assert!(tex.contains(r"\text{or}"));
+        let group = table("", &[pair, &[&format!("{prose}<label>a</label>")], pair]);
+        let tex = render(&group, &mut Index::default()).unwrap();
+        assert!(!tex.contains(r"\intertext"));
+        assert!(tex.contains(r"\label{a}"));
     }
 
     #[test]

@@ -1607,6 +1607,79 @@ LaTeX の出力先は同名のクラスとなる。upLaTeX で組んだあと dv
 
 出典　2026-12-24 のユーザー要件（AMS・js 系の構造を保った再出力と、本文・柱の組版）。
 
+### 枠・段組・手続きとスライドの柱〔実装済みの試作、2026-12-24〕
+
+`std::mark::print` の次の記法は、本文と見出しを個別に編集できる。
+枠と段を入れ子にした任意のページ分割は保証しない。
+
+```yumark
+\callout[評価 $ d $]{
+
+初期値 \dotfill() $ x $
+
+}
+
+\multicols(2){
+
+左の例。
+
+\column_break()
+
+右の例。
+
+}
+
+\algorithm(numbered=true)[反復]{
+
+\requirement[$ x $]
+
+\state[$ y = f(x) $]
+
+\return_value[$ y $]
+
+}
+```
+
+- `\callout` の `fill` と `stroke` は RGB の三つ組、`weight` は線の太さ、
+  `padding` は左・上・右・下の順の内側の空き。寸法は PDF ポイントで指定する。
+  `bar=true` は左に線を置く。見出しが不要なら `\callout[]{…}` と書く。
+- `\multicols` は本文の一部を 2〜10 段に分ける。`gap` は段間の空き。
+  `\column_break()` がなければ、行の実寸を使って各段の高さをそろえる。
+- `\state` と `\return_value` の行番号は、行を挿入すると変わる。
+  番号を付けない行は `\unnumbered_state` とし、事前・事後条件を
+  `\requirement`、`\guarantee` で書く。LaTeX には `algorithm` と
+  `algorithmic` を出力する。段組には `multicols`、枠には `tcolorbox` を使う。
+
+`std::mark::beamer::theme` の `\running_title[写像 $ f $]` は現在のフレームから
+次の節まで表示する柱を指定する。`\running_title[]` で解除する。
+`std::mark::beamer::flow` の `flow(manuscript::get())` は
+2〜4 個の `\stage` を並べて矢印で結ぶ `\pipeline` を提供する。
+
+```yumark
+\frame[手順]{
+
+\pipeline{
+
+\stage[入力]{
+
+\badge("1") $ x $
+
+}
+
+\stage[出力]{
+
+\badge("2") $ f(x) $
+
+}
+
+}
+
+}
+```
+
+出典　2026-12-24 の移行要件（資料中の枠、段組、手順、発表原稿を編集できる形で維持する）。
+実行例と書き戻しの検査は [regions.rs](../crates/yu-core/tests/yumark_session/regions.rs) を参照。
+
 ## 英語の段落とハイフネーション〔確定、2026-12-19〕
 
 `std::mark::ams::article::write_article` は既定で原稿全体を英語として組む。

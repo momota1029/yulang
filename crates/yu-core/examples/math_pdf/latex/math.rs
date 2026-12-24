@@ -201,7 +201,7 @@ fn render(n: Element<'_>) -> Tex {
 
 // Superscript digits can occur in a named operator. Keep their text size
 // relative to the operator even under pdfLaTeX with an 8-bit text font.
-fn human_text(text: &str) -> Tex {
+pub(super) fn human_text(text: &str) -> Tex {
     let mut out = String::new();
     let mut start = 0;
     for (i, c) in text.char_indices() {

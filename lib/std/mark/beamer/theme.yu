@@ -12,6 +12,10 @@ pub use cells
 // A deck is evaluated after the fragments have been assembled. Keep the
 // slide title, body and section boundary independent of screen coordinates.
 my deck_event(kind:str,content:str) = span {font:standard,kind:kind,content:content,target:cite "" ""}
+// A running label can contain inline math and emphasis. It remains in
+// force until an empty label or the next section, even after reordering.
+pub running_title(d: _ -> [typography] phrase) =
+    rows {items:[deck_event "running-start" ""]+(fragment d).items+[deck_event "running-end" ""],}
 pub frame({section = "",plain = false,appendix = false,align = "",short = ""},title: _ -> [typography] phrase,body: _ -> [typography] rows) =
     my start = if appendix: "extra-frame" else: "main-frame"
     my begin = span {font:standard,kind:start,content:section,target:cite align short}
@@ -45,11 +49,11 @@ struct slide_fonts {family:str,japanese:str,math:str,text:rgb,background:rgb,mar
 pub slide_font({family = "ja",japanese = "",math = "",text=ink(0,0,0),background=ink(255,255,255),marker=ink(0,0,127),number=ink(0,0,127),paragraph=0.0}) =
     slide_fonts {family:family,japanese:japanese,math:math,text:text,background:background,marker:marker,number:number,paragraph:paragraph}
 
-struct headings {size:float,lead:float,above:float,below:float,color:rgb,section:float,gap:float,muted:rgb,boxed:bool,subtitle:float,subtitle_gap:float,subtitle_lead:float,subtitle_ink:rgb}
-pub title_style({size=14.4,lead=18.0,above=0.0,below=0.0,color=ink(22,54,82),section=0.0,gap=0.0,muted=ink(89,100,130),boxed=false,subtitle=0.0,subtitle_gap=0.0,subtitle_lead=12.0,subtitle_ink=ink(0,0,0)}) =
-    headings {size:size,lead:lead,above:above,below:below,color:color,section:section,gap:gap,muted:muted,boxed:boxed,subtitle:subtitle,subtitle_gap:subtitle_gap,subtitle_lead:subtitle_lead,subtitle_ink:subtitle_ink}
+struct headings {size:float,lead:float,above:float,below:float,color:rgb,centered:bool,section:float,gap:float,muted:rgb,boxed:bool,subtitle:float,subtitle_gap:float,subtitle_lead:float,subtitle_ink:rgb}
+pub title_style({size=14.4,lead=18.0,above=0.0,below=0.0,color=ink(22,54,82),centered=false,section=0.0,gap=0.0,muted=ink(89,100,130),boxed=false,subtitle=0.0,subtitle_gap=0.0,subtitle_lead=12.0,subtitle_ink=ink(0,0,0)}) =
+    headings {size:size,lead:lead,above:above,below:below,color:color,centered:centered,section:section,gap:gap,muted:muted,boxed:boxed,subtitle:subtitle,subtitle_gap:subtitle_gap,subtitle_lead:subtitle_lead,subtitle_ink:subtitle_ink}
 
-pub struct frame_state {n:int,total:int,main:int,section:str,tag:str,parts:list str,phase:int,portion:float,appendix:bool,plain:bool,align:str}
+pub struct frame_state {n:int,total:int,main:int,section:str,tag:str,parts:list str,phase:int,portion:float,appendix:bool,plain:bool,align:str,running:list span}
 struct running_head {space:float,margin:float,width:float,baseline:float,active:rgb,muted:rgb,progress:float,track:rgb,rule:float,stroke:rgb}
 pub navigation({space=0.0,margin=0.0,width=0.0,baseline=0.0,active=ink(0,97,90),muted=ink(130,146,162),progress=0.0,track=ink(221,221,221),rule=0.0,stroke=ink(0,0,0)}) =
     running_head {space:space,margin:margin,width:width,baseline:baseline,active:active,muted:muted,progress:progress,track:track,rule:rule,stroke:stroke}
@@ -129,6 +133,7 @@ my header_height(t:design,s:frame_state) =
     if phase_visible t s: phase_height t.steps
     else if with_phases t: t.steps.stripe
     else if s.appendix: 0.0
+    else if builtin::length s.running > 0 and not s.plain: t.head.space+6.5
     else: t.head.space
 my title_lines(t:design,s:frame_state) =
     my opt = t.heading
@@ -167,7 +172,7 @@ my heading_line(t:design,size:float,lead:float,y:float,bold:bool,c:rgb,title:phr
     my span_width = integer_part(t.page.measure+0.99999999)
     my width = if span_width+pos > t.page.w: t.page.w-pos else: span_width
     my placed = if y < 1.0: 1.0 else if y > 100.0: 100.0 else: y
-    my info = line_spec t size lead t.page.left placed bold
+    my info = line_spec t size lead t.page.left placed bold + (if t.heading.centered and bold: " center" else: "")
     my parts = title.items.map: \p -> inked p c (near size) t.fonts.text
     placed_line info pos width 110: phrase {items:parts,}
 my section_line(t:design,s:frame_state,at:float) =
@@ -600,12 +605,13 @@ my foot_content(t:design,s:frame_state) =
         here+(word foot.text).items+hfill().items+(word(serial s)).items
     else if foot.mode == "end":
         (word(foot.text+s.n.show+"/"+s.total.show)).items
+    else if foot.mode == "number": (word(foot.text+s.n.show)).items
     else: (word foot.text).items+hfill().items+(word s.n.show).items
 my foot_strip(t:design,s:frame_state) =
     my footer = t.foot
     if s.plain or footer.mode == "none" or footer.mode == "drawing" or footer.mode == "corner": []
     else:
-        my right = footer.mode == "end"
+        my right = footer.mode == "end" or footer.mode == "number"
         my tiny = if t.page.size == 11: 6 else: 5
         my size = if footer.mode == "section": script_size t else: tiny
         my x = if right: 0.0 else: t.page.left
@@ -616,7 +622,8 @@ my foot_strip(t:design,s:frame_state) =
         my tail = measure-1.0*width
         my dx = if right: tail else: x-1.0*integer_part(x)
         my side = if right: "right strip 0" else: "left strip "+mp tail
-        my prefix = face(t,false)+" "+size.show+"000 9500 "
+        my em = if footer.mode == "number": "6500" else: size.show+"000"
+        my prefix = face(t,false)+" "+em+" 9500 "
         my info = prefix+mp(dx)+" "+mp(t.page.height-footer.bottom)+" "+side
         placed_line info (integer_part x) width t.page.h: phrase {items:foot_content t s,}
 my progress(t:design,s:frame_state) =
@@ -699,7 +706,8 @@ my build_frame(t:design,s:frame_state,title:phrase,body:rows) =
         if p.kind == "inline" or (p.kind == "text" and not (p.content == "")): &present = true
     my titled = $present
     my heading = if not titled: [] else if t.basic: basic_title t title else: title_block t s title
-    my base = wall(t,s,titled)+head_strip(t,s)
+    my label = if s.plain or builtin::length s.running == 0: [] else: heading_line t 7.0 8.5 (t.head.space+9.1) false t.foot.color (phrase {items:s.running,})
+    my base = wall(t,s,titled)+head_strip(t,s)+label
     my footer = foot_strip t s
     my content = dynamic t s titled (place_columns t.page body false)
     on_slide: rows {items:base+heading+content+footer,}
@@ -840,14 +848,22 @@ our compose_frames(default_align:str,make,doc:rows) = {
     my $tag = ""
     my $align = default_align
     my $plain = false
+    my $running:list span = []
+    my $in_label = false
     for p in doc.items:
-        if p.kind == "main-frame" or p.kind == "extra-frame":
+        if p.kind == "running-start":
+            &running = []
+            &in_label = true
+        else if p.kind == "running-end": &in_label = false
+        else if $in_label: &running = $running+[p]
+        else if p.kind == "main-frame" or p.kind == "extra-frame":
             &portion = 1
             &title = []
             &content = []
             &n = $n+1
             if not (p.content == ""):
                 &section = p.content
+                &running = []
                 &phase = $phase+1
                 &tag = if p.target.name == "": p.content else: p.target.name
             &align = if p.target.family == "": default_align else: p.target.family
@@ -858,7 +874,7 @@ our compose_frames(default_align:str,make,doc:rows) = {
             my current_phase = $phase
             my start = if current_phase < 1: 1 else: boundaries[current_phase-1]
             my fraction = if current_phase < 1: 0.0 else: (1.0*($n-start+1))/(boundaries[current_phase]-start)
-            my state = frame_state {portion:fraction,n:$n,total:$count,main:$main,section:$section,tag:$tag,parts:$parts,phase:$phase,appendix:$n > $main,plain:$plain,align:$align}
+            my state = frame_state {portion:fraction,n:$n,total:$count,main:$main,section:$section,tag:$tag,parts:$parts,phase:$phase,appendix:$n > $main,plain:$plain,align:$align,running:$running}
             my title = phrase {items:$title,}
             my body = rows {items:$content,}
             my part = make state title body

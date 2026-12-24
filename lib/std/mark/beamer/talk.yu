@@ -41,17 +41,22 @@ my navigation_text(items:list (str,str),active:str) = {
         &tabs = $tabs+label.items+glue(1100).items
     phrase {items:$tabs,}
 }
+my top_shift(s:frame_state,tabs:list (str,str)) =
+    (if s.appendix: 1.5*bp else: 0.0)+(if builtin::length tabs == 0: 5.375 else: 0.0)
+my title_shift(s:frame_state,tabs:list (str,str)) =
+    top_shift(s,tabs)+(if s.section == "" and builtin::length s.running == 0: 9.0*bp else: 0.0)
 my page_furniture(s:frame_state,tabs:list (str,str),footer:str,total:int) =
     my n = if s.appendix: s.n-s.main else: s.n
     my count = if total > 0: total else if s.main > 0: s.main else: 1
     my at = if n > count: count else: n
     my progress = 2551.1811+44787.4016*at/count
+    my bar = if builtin::length tabs == 0: 650.0 else: 1188.0
     my wall = drawing(49700,27900,{
         fill(ink(14,27,42),rect(pt(0,0),pt(1,1)))
         if not s.plain:
             if not s.appendix:
-                fill(ink(52,70,90),rect(pt(2551,1188),pt(47339,1337)))
-                fill(teal,rect(pt(2551,1188),pt(progress,1337)))
+                fill(ink(52,70,90),rect(pt(2551,bar),pt(47339,bar+149.0)))
+                fill(teal,rect(pt(2551,bar),pt(progress,bar+149.0)))
             fill(white,rect(pt(2551,26902),pt(47339,26942)))
     })
     my area = with_size(panel_rows 0 0 498 280 false (f.render_block wall),10)
@@ -60,20 +65,26 @@ my page_furniture(s:frame_state,tabs:list (str,str),footer:str,total:int) =
     if s.plain: base
     else:
         my nav = if builtin::length tabs == 0: [] else: (line 25 1 448 12 "heros 6500 8000 512 8472" (navigation_text tabs s.tag)).items
-        my info = if s.appendix: "heros 7500 9000 512 23832" else: "heros 7500 9000 512 25326"
-        my label = if s.section == "": [] else: (line 25 15 448 15 info (word s.section teal)).items
+        my info = "heros 7500 9000 512 "+milli(25.326-top_shift(s,tabs))
+        my parts = s.running.map: \p ->
+            my c = p.font.ink
+            my base = c.red == white.red and c.green == white.green and c.blue == white.blue
+            my shade = if base: teal else: c
+            span {kind:p.kind,content:p.content,font:change p.font {ink:shade,},target:p.target}
+        my text = if builtin::length parts == 0: word s.section teal else: phrase {items:parts,}
+        my label = if s.section == "" and builtin::length parts == 0: [] else: (line 25 10 448 19 info text).items
         my foot = if footer == "": [] else: (line 25 270 410 10 "heros 6500 8000 512 276893" (word footer grey)).items
         my number = line 430 270 43 10 "heros 6500 8000 386 276893 right" (word n.show grey)
         base+nav+label+foot+number.items
-my heading(s:frame_state,title:phrase) =
-    my tag = if s.appendix: "bold 15000 18000 512 42761" else: "bold 15000 18000 512 44255"
+my heading(shift:float,title:phrase) =
+    my tag = "bold 15000 18000 512 "+milli(44.255-shift)
     my $present = false
     for p in title.items:
         if p.kind == "inline" or (p.kind == "text" and not (p.content == "")): &present = true
     if not $present: []
     else:
         my parts = title.items.map: \p -> span {font:change p.font {size:15,},kind:p.kind,content:p.content,target:p.target}
-        (line 25 27 448 37 tag (phrase {items:parts,})).items
+        (line 25 (trunc(27.0-shift)) 448 37 tag (phrase {items:parts,})).items
 
 // A column and a box retain their own typographic settings. Recompute
 // the stack on every edit, including changes to subtitle and appendix.
@@ -81,9 +92,9 @@ my event(kind:str,value:str,font:str,data:str) =
     span {kind:kind,font:standard,content:value,target:cite font data}
 my region(zone:str,font:str,body:rows) =
     rows {items:[event "zone" zone font ""]+body.items+[event "end-zone" "" "" ""],}
-pub tbox({small=false},title: _ -> [typography] phrase,d: _ -> [typography] rows) =
+pub tbox({small=false,size=10.95,lead=13.6},title: _ -> [typography] phrase,d: _ -> [typography] rows) =
     my heading = f.render_block: color(with_body(fragment title,1),teal)
-    my font = if small: "10000 12000" else: "10950 13600"
+    my font = if small: "10000 12000" else: milli(size)+" "+milli(lead)
     region "panel" font: rows {items:heading.items+(fragment d).items,}
 pub prose({size=10.95,lead=13.6},d: _ -> [typography] rows) =
     region "body" (milli(size)+" "+milli(lead)) (fragment d)
@@ -158,8 +169,7 @@ my region_body(area:position,kind:str,font:str,parts:list span) =
         my align = if zone == "source": "right" else: "left"
         my info = "heros "+font+" "+offsets+" "+align+" "+zone
         field x 0 (nearest w) 279 info (rows {items:parts,})
-my compose_zones(s:frame_state,body:rows) = {
-    my shift = if s.appendix: 1.5*bp else: 0.0
+my compose_zones(shift:float,body:rows) = {
     my $caption = false
     my $deep = false
     my $kind = ""
@@ -190,8 +200,11 @@ my compose_zones(s:frame_state,body:rows) = {
             my y = if not $caption: 62.348 else if $deep: 75.638 else: 74.667
             my prompt = if $caption: 72.92 else: 60.90
             my area = position {top:y-shift,left:$left,span_width:$w,side:$side,recall:prompt-shift,subtitle:57.207-shift}
-            my region = region_body area $kind $font $parts
-            &out = $out+region.items
+            // A running label may have consumed the entire body. Keep
+            // the header but do not place an empty rectangle below it.
+            if builtin::length $parts > 0:
+                my region = region_body area $kind $font $parts
+                &out = $out+region.items
             &kind = ""
         else if $kind == "": &out = $out+[p]
         else:
@@ -202,16 +215,19 @@ my compose_zones(s:frame_state,body:rows) = {
 
 my talk_frame(tabs:list (str,str),footer:str,total:int,s:frame_state,title:phrase,body:rows) =
     my front = page_furniture s tabs footer total
-    my content = compose_zones s body
-    my deck_title = heading s title
+    my shift = title_shift s tabs
+    my content = compose_zones shift body
+    my deck_title = heading shift title
     // A free paragraph needs to clear the placed title too. A frame
     // with zones or overlays already positions its own body.
     my $free = true
+    my $visible = false
     for p in content:
         if p.kind == "place-start" or p.kind == "slide-pause": &free = false
+        if p.kind == "paragraph" or p.kind == "display" or p.kind == "drawing": &visible = true
     my below =
-        if $free and builtin::length content > 0 and builtin::length deck_title > 0:
-            (panel_rows 25 56 448 210 false (rows {items:content,})).items
+        if $free and $visible and builtin::length deck_title > 0:
+            (panel_rows 25 (trunc(56.0-shift)) 448 (210+trunc(shift)) false (rows {items:content,})).items
         else: content
     on_slide: rows {items:front+deck_title+below,}
 

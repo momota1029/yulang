@@ -1,0 +1,71 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+use std::mark::drawing::*
+
+my navy = ink(31,42,107)
+my red = ink(192,39,45)
+my muted = ink(107,118,132)
+my blue = ink(27,127,196)
+my sheet = paper {site:"",}
+
+pub tbox({size=10.95,lead=13.6},title: _ -> [typography] phrase, d: _ -> [typography] rows) =
+    my label = sheet.render_block: color(with_size(strong title,10),red)
+    my blank = \_ -> phrase {items:[],}
+    my body = \f -> rows {items:label.items+(f.render_block(fontsize(leading=lead,size,d))).items,}
+    callout(fill=(233,241,250),stroke=(233,241,250),weight=0.0,padding=(7.816,5.823,7.816,5.823),blank,body)
+
+pub flow(manuscript) =
+    beamer(width=176.0,height=99.0,margin=9.0,align = "top",
+        font=slide_font(family = "ja-latin",text=ink(21,23,28),marker=red),
+        title=title_style(size=14.0,lead=17.0,above=3.0,below=12.9,color=navy,centered=true),
+        footer=footline(mode = "number",right=25.512,bottom=2.989,color=muted,""),
+        manuscript)
+
+// Each step has a separate heading and an editable body. Column widths
+// refer to the text measure, so changing the stock preserves the gaps.
+my event name text = span {kind:name,font:standard,content:text,target:cite "" ""}
+pub stage(title: _ -> [typography] phrase, d: _ -> [typography] rows) =
+    my heading = sheet.render_block: color(with_size(strong title,9),red)
+    my outer = event "stage" ""
+    my label = \_ -> phrase {items:[],}
+    my panel = callout(fill=(255,255,255),stroke=(31,42,107),weight=0.697,
+        padding=(5.823,5.823,5.823,5.823),label,\f -> f.render_block(fontsize(leading=12.5,9.5,d)))
+    rows {items:[outer]+centered().items+heading.items+panel.items,}
+
+my connector() =
+    my spacer = sheet.render_block: with_size(sheet.render_inline " ",9)
+    my arrow = drawing(2126,3830,{
+        fill(red,rect(pt(0,3266),pt(1506,3486)))
+        fill(red,polygon([pt(1110,2950),pt(2126,3376),pt(1110,3802),pt(1356,3376)]))
+    })
+    my picture = with_size(sheet.render_block arrow,10)
+    [event "column-width" "22000"]+centered().items+spacer.items+picture.items
+
+pub pipeline(d: _ -> [typography] rows) =
+    my cells = fragment d
+    my $count = 0
+    for part in cells.items:
+        if part.kind == "stage": &count = $count+1
+    my ratio = if $count == 2: "28180" else if $count == 3: "17695" else if $count == 4: "12780" else: builtin::abort "a pipeline needs two to four stages"
+    my group = span {kind:"column-group",font:standard,content:"text",target:cite "t" "0"}
+    my $parts = [group]
+    my $first = true
+    for part in cells.items:
+        if part.kind == "stage":
+            if not $first: &parts = $parts+connector()
+            &first = false
+            &parts = $parts+[event "column-ratio" ratio]
+        else: &parts = $parts+[part]
+    rows {items:$parts+[event "columns-end" ""],}
+
+pub srctag(d: _ -> [typography] rows) =
+    my source = color(with_size(fragment d,7),muted)
+    rows {items:vfill().items+flush_left().items+source.items,}
+pub closing(d: _ -> [typography] rows) =
+    my text = color(with_body(fragment d,1),navy)
+    rows {items:centered().items+text.items+flush_left().items,}
+pub question(d: _ -> [typography] phrase) =
+    my line = sheet.render_block: color(with_size(phrase {items:(sheet.render_inline "→ ").items+(in_text d).items,},9),blue)
+    rows {items:centered().items+line.items+flush_left().items,}

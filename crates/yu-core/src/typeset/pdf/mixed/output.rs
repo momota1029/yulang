@@ -81,6 +81,8 @@ pub struct SlideLine {
 }
 
 pub trait Page {
+    /// Final font size of a display, after fitting to its text column.
+    fn display_size(&mut self, _paragraph: usize, _size: f32) {}
     /// Origins of the final slide lines, once per logical paragraph even
     /// with multiple reveals. Other page consumers need no extra storage.
     fn slide_line(&mut self, _paragraph: usize, _line: SlideLine) {}

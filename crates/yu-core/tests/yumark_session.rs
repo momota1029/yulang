@@ -8,6 +8,9 @@ use std::{
 };
 use yu_core::yumark::{self, Fonts, Item, Reveal, Session};
 
+#[path = "yumark_session/regions.rs"]
+mod regions;
+
 const MANUSCRIPT: &str = r#"use std::mark::format::*
 use std::mark::article::*
 

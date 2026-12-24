@@ -183,6 +183,18 @@ my box_cue name = span {font:standard,kind:"statement-end",content:"",target:cit
 my box_ink(c:(int,int,int)) =
     my (r,g,b) = c
     r.show+" "+g.show+" "+b.show
+// A short label stays on the text baseline. Reserve space on each
+// side, so the circle follows the label even when a paragraph wraps.
+pub badge({fill=(55,90,144),ink=(255,255,255),outline=false},text:str) =
+    my (r,g,b) = ink
+    my tag = (if outline: "ring " else: "disc ")+box_ink(fill)
+    my c = rgb {red:r,green:g,blue:b}
+    my font = change current() {size:6,ink:c,fonts:faces(heavy=1,1),}
+    my label = span {font:font,kind:"text",content:text,target:cite "badge" tag}
+    my space = span {font:font,kind:"glue",content:"400 0 0 1 0 0 1 keep",target:cite "" ""}
+    my parts = [space,label,space]
+    my body = if editor_latex: parts else: [box_cue ("line "+tag)]+parts+[box_cue "line end"]
+    phrase {items:body,}
 pub callout({fill=(242,242,242),stroke=(64,64,64),weight=0.5,bar=false,padding=(14.17,8.5,14.17,8.5)},
             title: _ -> [typography] phrase,d: _ -> [typography] rows) =
     my (l,t,r,b) = padding

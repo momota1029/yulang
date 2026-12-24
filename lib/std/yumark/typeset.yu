@@ -2650,6 +2650,9 @@ my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing
     my split = has_group and prefix == ""
     my grouped = multline or split
     if table and (grouped or before == "<mtable" or (branch and head == "")):
+        // One alignment can span several layout paragraphs. Keep its
+        // identity for the editor's subsequent LaTeX print job.
+        if flow: print_job::line: "display-source " + field source
         my name = if multline: strip_last key "'" else if split: strip_last attr "'" else: ""
         if grouped:
             my (labelled,_,_) = builtin::str_partition rest "<label>"
@@ -2682,6 +2685,7 @@ my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing
                 // aligned box. A top-level align has one site per row.
                 my nested = f.tex and builtin::length sites == 0 and not branch and inner_alignment lines
                 write_table f lines (split or nested) name parent spacing sites
+        if flow: print_job::line "display-end" else: ()
     else:
         my row = equation_info source false
         if not (row.aside == ""): builtin::abort "intertext must be between equation rows"
@@ -3218,7 +3222,7 @@ my slide_ink kind =
     my formula = kind == "inline" or kind == "display"
     my link = kind == "ref" or kind == "auto-ref" or kind == "prefix-ref" or kind == "page"
     kind == "text" or formula or link or kind == "citation"
-my latex_rows(doc: rows, metadata: str) =
+my latex_rows(doc: rows, metadata: str, text_size:int) =
     my $js = false
     for part in doc.items:
         if not (part.kind == "enter" or part.kind == "leave"):
@@ -3241,7 +3245,9 @@ my latex_rows(doc: rows, metadata: str) =
                 print_job::line "statement-end 1 layout"
                 print_job::line "next"
                 print_job::line "|"
-            if $js and (part.kind == "text" or part.kind == "inline") and not (part.font.size == 10):
+            my changed_text = $js and (part.kind == "text" or part.kind == "inline") and not (part.font.size == 10)
+            my changed_display = metadata == "" and part.kind == "display" and not (part.font.size == text_size)
+            if changed_text or changed_display:
                 print_job::line "article-size 0 "
                 print_job::line ""
                 print_job::line: "|" + part.font.size.show
@@ -3272,7 +3278,7 @@ my latex_rows(doc: rows, metadata: str) =
 our latex_source_with manuscript base metadata =
     latex_header metadata
     my doc = with_style((paper {site:"",}).render manuscript, base)
-    latex_rows doc metadata
+    latex_rows doc metadata base.size
 our latex_source manuscript = latex_source_with manuscript standard ""
 // Source sites travel with the credit, so a selection in a footnote
 // still points to its argument in the title block. Do not reorder text
@@ -3281,7 +3287,7 @@ our article_tail slot (body:rows) =
     if flow and not editor_latex:
         rows {items:[plain standard "tail-start" slot] + body.items + [plain standard "tail-stop" ""],}
     else: body
-our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str) =
+our grid_output(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str, grid:str) =
     my latex = editor_latex or kind == "beamer"
     my beamer = kind == "beamer-pdf" or kind == "beamer-pptx"
     if latex: latex_header ""
@@ -3293,11 +3299,15 @@ our article_output_with(kind: str, path: str, manuscript, base: style, format_bl
     // The header precedes manuscript effects in both output formats.
     my doc = with_style((paper {site:"",}).render manuscript, base)
     if latex:
+        if not (grid == ""):
+            print_job::line "article-grid 0 "
+            print_job::line ""
+            print_job::line: "|"+grid+" "+leading.show+" "+base.size.show
         if not (ams == ""):
             print_job::line "amsart 1 "
             print_job::line ""
             print_job::line: "|" + field ams
-        latex_rows doc ""
+        latex_rows doc "" base.size
     else:
         my english = kind == "english-article" and (flow or web)
         if english and flow:
@@ -3306,6 +3316,8 @@ our article_output_with(kind: str, path: str, manuscript, base: style, format_bl
         if english: print_job::line "language-start en"
         draw_boxes(compose_math(if flow or web: numbered(article english beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous) else: sheet doc), 0)
         if english: print_job::line "language-end" else: ()
+our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str) =
+    grid_output kind path manuscript base format_block defaults leading continuous left ams ""
 our article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_with kind path manuscript base format_block defaults leading false false ""
 our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =

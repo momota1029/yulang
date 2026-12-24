@@ -11,7 +11,24 @@ pub(super) enum Line {
     Wave,
     Strike,
     Frame,
+    Badge([u8; 3], bool),
     Qed(u16),
+}
+
+fn badge(value: &str) -> Result<[u8; 3], &'static str> {
+    let mut fields = value.split_ascii_whitespace();
+    let mut rgb = [0; 3];
+    for channel in &mut rgb {
+        *channel = fields
+            .next()
+            .and_then(|n| n.parse().ok())
+            .ok_or("invalid badge color")?;
+    }
+    fields
+        .next()
+        .is_none()
+        .then_some(rgb)
+        .ok_or("invalid badge color")
 }
 pub(super) fn weight(tag: &str) -> Result<u16, &'static str> {
     tag.parse()
@@ -71,6 +88,9 @@ impl Layout {
             "wave" => Line::Wave,
             "strike" => Line::Strike,
             "frame" => Line::Frame,
+            _ if tag.starts_with("disc ") || tag.starts_with("ring ") => {
+                Line::Badge(badge(&tag[5..])?, tag.starts_with("disc "))
+            }
             _ if tag.starts_with("qed ") => Line::Qed(weight(&tag[4..])?),
             _ => return Err("invalid inline rule"),
         };
@@ -131,6 +151,27 @@ impl BlockStyle {
             let ink = runs.colors[..pos].last().map_or([0; 3], |&(_, c)| c);
             if let Line::Qed(weight) = style {
                 proof_box(canvas, x(i), y, w, weight, ink)?;
+                continue;
+            }
+            if let Line::Badge(rgb, solid) = style {
+                let radius = (w * 0.5).clamp(4.0, 12.0);
+                let points = (0..48)
+                    .map(|n| {
+                        let theta = n as f32 * (std::f32::consts::TAU / 48.0);
+                        [radius * theta.cos(), radius * theta.sin()]
+                    })
+                    .collect();
+                canvas.diagram_path(
+                    Point::from_xy(x(i) + w * 0.5, y - 2.125),
+                    &DiagramPath {
+                        points,
+                        closed: true,
+                        width: if solid { 0.0 } else { 0.4 },
+                        ink: rgb,
+                        fill: solid.then_some(rgb),
+                        dash: None,
+                    },
+                )?;
                 continue;
             }
             if style == Line::Frame {

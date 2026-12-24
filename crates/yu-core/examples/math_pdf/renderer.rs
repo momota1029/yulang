@@ -73,7 +73,18 @@ impl Preview {
             .iter()
             .map(|(id, tag)| (tag.as_ref(), lines.get(id).map_or(&[][..], Vec::as_slice)))
             .collect();
-        export::print(script, entry, files, &tags)
+        let sizes = &proof.edition.pages.display_sizes;
+        let displays: Vec<_> = proof
+            .edition
+            .scene
+            .display_sources
+            .iter()
+            .map(|(ids, source)| {
+                let size = sizes.range(ids.clone()).map(|(_, s)| *s).reduce(f32::min);
+                (source.as_ref(), size)
+            })
+            .collect();
+        export::print(script, entry, files, &tags, &displays)
     }
 }
 

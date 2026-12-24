@@ -109,8 +109,11 @@ pub contents {page_number_sample = "", depth = 0} () =
     else: outline page_number_sample
 my base = body_style layout indent
 my page_defaults = just:with_style setup() base
+my grid_info(g:article_grid) =
+    if editor_latex: (grid_width g).show+" "+(grid_height g).show
+    else: ""
 our write_article_with_equations continuous manuscript =
-    article_output_with "pdf" output_path() manuscript base article_block page_defaults layout.leading continuous false ""
+    grid_output "pdf" output_path() manuscript base article_block page_defaults layout.leading continuous false "" (grid_info layout)
 pub write_article manuscript =
     write_article_with_equations false manuscript
 my rich_heading depth {ref = "", numbered = false} (d: _ -> [typography] phrase) =
@@ -126,7 +129,7 @@ pub article({chars=42,lines=38,leading=17,left = "none",right = "none",position 
     my grid = a4(leading=leading, lines=lines, chars, 1)
     my style = change base {size:size,paragraph:para {align:"auto",indent:indent,before:0},english:english}
     my pages() = page_setup(area=measure_grid grid,left=left,right=right,position=position,stock grid {})
-    article_output output_path() manuscript style article_block (just:with_style pages() style) leading
+    grid_output "pdf" output_path() manuscript style article_block (just:with_style pages() style) leading false false "" (grid_info grid)
 
 // The label belongs to the caption. Inserting a figure or moving a table
 // therefore updates forward references independently of theorem numbering.

@@ -30,10 +30,15 @@ pub(super) fn export(input: &str) -> Tex {
 }
 
 pub(super) fn placed(input: &str, slides: &[Placed<'_>]) -> Tex {
-    with_media(input, slides, Dimensions::new())
+    with_media(input, slides, Dimensions::new(), &[])
 }
 
-pub(super) fn with_media(input: &str, slides: &[Placed<'_>], media: Dimensions) -> Tex {
+pub(super) fn with_media(
+    input: &str,
+    slides: &[Placed<'_>],
+    media: Dimensions,
+    displays: &[(&str, Option<f32>)],
+) -> Tex {
     let mut spans = parse(input)?;
     if !slides.is_empty() {
         // A fresh export may select a different document branch. Never
@@ -82,6 +87,37 @@ pub(super) fn with_media(input: &str, slides: &[Placed<'_>], media: Dimensions) 
         beamer::assemble(&mut paper, body, layout)?;
         paper.finish(Some(layout))
     } else {
+        if let [head, rest @ ..] = spans.as_slice()
+            && head.kind == "article-grid"
+        {
+            let grid = article::grid(&head.text)?;
+            let base = grid.0;
+            paper.grid = Some(grid);
+            // The LaTeX run may choose a different document branch.
+            // Only reuse the measurements for the identical sequence
+            // of alignment tables, including all tags and labels.
+            let aligned = |p: &Span| p.kind == "display" && p.text.starts_with("<mtable");
+            if !displays.is_empty()
+                && rest
+                    .iter()
+                    .filter(|p| aligned(p))
+                    .map(|p| p.text.as_str())
+                    .eq(displays.iter().map(|(text, _)| *text))
+            {
+                for (span, (_, size)) in spans[1..].iter_mut().filter(|p| aligned(p)).zip(displays)
+                {
+                    let desired = span.article_size.unwrap_or(base);
+                    if let Some(pt) = size
+                        && *pt + 0.1 < f32::from(desired)
+                        && span.points.is_none()
+                    {
+                        span.article_size = Some(((*pt + 0.1).floor() as u8).max(5));
+                    }
+                }
+            }
+            paper.assemble(&spans[1..])?;
+            return paper.finish(None);
+        }
         paper.assemble(&spans)?;
         paper.finish(None)
     }
@@ -454,6 +490,26 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
             index.references.push((s.name.into(), s.family.into()));
             format!("\0{i}\0")
         }
+        "text" if s.family == "badge" => {
+            let (shape, color) = s.name.split_once(' ').ok_or("invalid badge")?;
+            let cmd = match shape {
+                "disc" => "fill",
+                "ring" => "draw",
+                _ => return Err("unknown badge style".into()),
+            };
+            let rgb: Vec<_> = color
+                .split_ascii_whitespace()
+                .map(str::parse::<u8>)
+                .collect::<Result<_, _>>()
+                .map_err(|_| "invalid badge color")?;
+            let [r, g, b] = rgb.as_slice() else {
+                return Err("invalid badge color".into());
+            };
+            let label = escape(data)?;
+            format!(
+                r"\tikz[baseline=(mark.base)]\node[circle,inner sep=1pt,minimum size=8.2bp,{cmd}={{rgb,255:red,{r};green,{g};blue,{b}}},font=\fontsize{{6}}{{6}}\selectfont\bfseries](mark){{{label}}};"
+            )
+        }
         "text" if s.family == "literal" => text::code(data)?,
         "text" => language::encode(
             data,
@@ -621,6 +677,7 @@ fn close_lists(lists: &mut Vec<&str>, depth: usize, body: &mut String) {
 #[derive(Default)]
 struct Paper {
     media: Dimensions,
+    grid: Option<(u8, String)>,
     page: Option<ArticlePage>,
     structure: structured::Structure,
     index: Index,
@@ -666,6 +723,7 @@ impl Paper {
             statements,
             catalogue,
             media: _,
+            grid: _,
         } = self;
         let mut works = manual::List::collect(spans, index)?;
         while let Some((part, tail)) = spans.split_first() {
@@ -1273,6 +1331,20 @@ impl Paper {
                 }
                 "display" => {
                     let tex = display::render(data, index)?;
+                    // Scope a display's font around the complete AMS
+                    // environment, never inside a formula or its label.
+                    let size = part.article_size;
+                    if let Some(n) = size {
+                        if let Some(command) = article::size_command(n) {
+                            writeln!(body, "\n\\begingroup\\{command}").unwrap();
+                        } else {
+                            writeln!(
+                                body,
+                                "\n\\begingroup\\fontsize{{{n}bp}}{{\\baselineskip}}\\selectfont"
+                            )
+                            .unwrap();
+                        }
+                    }
                     // Let amsthm place the mark on the equation line, including
                     // when a tag already occupies the right margin.
                     if (page.is_some() || in_proof)
@@ -1301,6 +1373,9 @@ impl Paper {
                         writeln!(body, "{tex}").unwrap();
                     } else {
                         writeln!(body, "\n{tex}").unwrap();
+                    }
+                    if size.is_some() {
+                        body.push_str("\\endgroup\n");
                     }
                 }
                 "catalogue" if !*catalogue => {
@@ -1403,7 +1478,10 @@ impl Paper {
                 format!("Scale={:.6},", page.cjk),
                 ".25\\textwidth",
             ),
-            None => (10, "", String::new(), "2em"),
+            None => match &self.grid {
+                Some((size, geometry)) => (*size, geometry.as_str(), String::new(), "2em"),
+                None => (10, "", String::new(), "2em"),
+            },
         };
         let class = self.page.as_ref().map_or(Class::Article, |p| p.class);
         let options = self.page.as_ref().map_or("", |p| p.options.as_str());

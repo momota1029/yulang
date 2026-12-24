@@ -126,6 +126,7 @@ pub struct Scene {
     pub leaves: usize,
     pub has_drawing_text: bool,
     pub slide_tags: Vec<(usize, std::sync::Arc<str>)>,
+    pub display_sources: Vec<(std::ops::Range<usize>, Box<str>)>,
     pub book: Option<Book>,
     pub columns: Option<Columns>,
 }
@@ -278,6 +279,7 @@ impl Scene {
         let mut face = 0;
         let mut size = None;
         let mut point_fonts = FontSizes::default();
+        let mut display_group = None;
         for (i, line) in commands.lines().enumerate() {
             let fail = |msg: &str| format!("flow command {}: {msg}", i + 1);
             if pending_item.is_some() && line != "paragraph" {
@@ -291,6 +293,20 @@ impl Scene {
             });
             let mut literal = None;
             if i == 0 && (article.is_some() || beamer) {
+                continue;
+            } else if let Some(data) = line.strip_prefix("display-source ") {
+                if display_group.is_some() || !data.starts_with("<mtable") {
+                    return Err(fail("invalid display source"));
+                }
+                display_group = Some((paragraphs.len(), data));
+                continue;
+            } else if line == "display-end" {
+                let (start, data) = display_group
+                    .take()
+                    .ok_or_else(|| fail("missing display source"))?;
+                scene
+                    .display_sources
+                    .push((start..paragraphs.len(), data.into()));
                 continue;
             } else if let Some(address) = line
                 .strip_prefix("web-url ")
@@ -1125,6 +1141,9 @@ impl Scene {
         slides.finish(paragraphs.len())?;
         if wide.is_some() {
             return Err("unclosed full-width panel".into());
+        }
+        if display_group.is_some() {
+            return Err("unclosed display source".into());
         }
         if pending_item.is_some() {
             return Err("list item requires a paragraph".into());
