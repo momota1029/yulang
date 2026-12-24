@@ -1,7 +1,8 @@
 # 高速化と言語の不足分の引き継ぎ（2026-12-24）
 
 Codex の利用上限で作業が途中で止まったため、残りをここに置く。
-公開済みの内容は [preview.16 のリリースノート](../../.github/release-notes/v0.2.0-preview.16.md)、
+公開済みの内容は [preview.16](../../.github/release-notes/v0.2.0-preview.16.md) と
+[preview.17](../../.github/release-notes/v0.2.0-preview.17.md) のリリースノート、
 時間の測定は [loops.md](../verification/2026-12-24-language-coverage/loops.md) を参照。
 
 ## 途中で止まった二件
