@@ -117,6 +117,7 @@ impl Source<'_, '_> {
             center
         };
         members::local(self.d, self.g, head, center);
+        self.g.settle(center);
         let (parent, reference) = self.local_reference(head, name, center);
         let written = if head.next_sibling().is_some() {
             center

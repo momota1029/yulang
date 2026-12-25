@@ -52,6 +52,8 @@ pub struct File {
     #[serde(skip)]
     pub headings: Vec<Heading>,
     pub problems: Vec<Problem>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<super::Warning>,
     /// Selected type at the identifier following a dot, keyed by UTF-8 offset.
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub selections: HashMap<usize, String>,
@@ -215,10 +217,14 @@ impl Prelude {
             );
             members.publish(&mut reader.index);
             compiled.map_err(|e| entry.publish(e))?;
+            let warnings = entry.warnings.take();
             #[cfg(not(target_family = "wasm"))]
-            if let (Some(request), Some(link), Some(image)) = (request, link.as_ref(), image) {
+            if warnings.is_empty()
+                && let (Some(request), Some(link), Some(image)) = (request, link.as_ref(), image)
+            {
                 let _ = request.publish(link, &image);
             }
+            reader.index.files[0].warnings = warnings;
             if let Some(session) = &mut session {
                 reader.commit(session, link.is_some());
                 session.headers = headers;
@@ -300,6 +306,7 @@ impl Analysis {
             tokens,
             headings,
             problems,
+            warnings: Vec::new(),
             citations,
             selections: HashMap::new(),
         });

@@ -156,6 +156,7 @@ impl Driver<'_> {
         let output = if item.kind() == K::BindingStatement {
             let pattern = item.first_child().and_then(|h| h.first_child());
             source.initializer(pattern.as_ref(), &root, now).map(|id| {
+                let id = source.g.alias(id);
                 if let Some(pattern) = pattern {
                     source.declaration_ports(&pattern, id, now, &mut bindings);
                     // Publish the written arrow, not the original
@@ -166,6 +167,7 @@ impl Driver<'_> {
                     {
                         return declared;
                     }
+                    source.declared_values(item, &pattern, &bindings);
                 }
                 id
             })
@@ -238,6 +240,7 @@ impl Driver<'_> {
             return Err(self.locate(&root, g.explain(self, mismatch(&root))));
         }
         if valid == Some(true) {
+            g.close_uses();
             g.check_binding_arrow_rows(self)?;
             g.finish_result_initializer(self, position, &root, &bindings)?;
             g.mark_weak_projections();
@@ -309,6 +312,7 @@ impl Driver<'_> {
     // Publish decisions only for a solved graph. Probes of optional
     // arguments or method candidates must not alter evaluation order.
     fn publish_plans(&mut self, g: &mut Graph) {
+        self.uses.extend(g.uses());
         self.publish_results(g);
         self.decisions
             .representations
@@ -642,6 +646,7 @@ fn solve_component(
                 .peekable();
             source.statements(&mut statements, *now)?
         };
+        g.settle(out);
         let checked = g.expected(out, *result);
         // A source-level witness belongs to this body occurrence, not
         // the ordinary result port that another expression can reuse.
@@ -660,6 +665,7 @@ fn solve_component(
     g.finish_results(bodies.iter().map(|body| body.1));
     let valid = handler::solve_body(d, &locals, g, dots, schedule)?;
     if valid {
+        g.close_uses();
         for (f, (params, _, _, root, _)) in fs.iter().zip(&bodies) {
             g.column_domains(f, *root, params);
         }
@@ -1619,6 +1625,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 site.lambda_inputs.push(scope.clone());
             }
         }
+        self.g.settle(output);
         self.g.column_lambda(n, supplied, &params, output, env);
         for (input, row) in params.into_iter().rev() {
             output = self.g.arrow(input, output, row);
@@ -2027,6 +2034,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             return Some(());
         }
+        let id = self.g.alias(id);
         // §4.7. Only a bare [] or its alias can supply a new
         // center at each use. A call returning [] is expansive.
         if let Some(head) = bare
@@ -2051,6 +2059,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             bindings.push((item.text_range(), bound));
         }
         members::binding(self.d, self.g, &pattern, env);
+        self.local_values(&pattern, env);
         self.defaults(&defaults)?;
         Some(())
     }
@@ -2068,6 +2077,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         if let Some(p) = self.params.get(name) {
             self.g.mention(name, *p);
+            self.g.read_local(site);
             if let Some(local) = self.g.locals.get(p).cloned() {
                 if local.lambda_value && local.applied == 0 {
                     self.g.record_source_closure(site, site);
@@ -2090,10 +2100,48 @@ impl<'a, 'lib> Source<'a, 'lib> {
             events::read(self.g, *p);
             return Some(self.g.reference(*p));
         }
-        match self.resolve(name, site)? {
-            Reference::Global(v) => self.global(v, Some(site)),
-            Reference::Port(f) => Some(f),
+        let id = match self.resolve(name, site)? {
+            Reference::Global(v) => self.global(v, Some(site))?,
+            Reference::Port(f) => f,
+        };
+        self.read_global(site, id);
+        Some(id)
+    }
+
+    fn read_global(&mut self, site: &Node, id: Id) {
+        if self.g.has_casts()
+            && site
+                .next_sibling()
+                .is_none_or(|next| next.kind() != K::PathTail)
+            && let Ok(name) = identifier(site)
+            && let Ok(Some((_, Some(key)))) = self.d.global_entry(self.position, &name, site)
+        {
+            self.g.read_global(key.to_owned(), site, id);
         }
+    }
+
+    // A value that another file can read has uses outside this one.
+    fn declared_values(&mut self, item: &Node, pattern: &Node, ports: &HashMap<String, Id>) {
+        let Some(at) = self
+            .position
+            .and_then(|i| self.d.link.map(|link| link.at(i)))
+        else {
+            return;
+        };
+        self.g.name_values(pattern, ports, |name, _| {
+            Some(ambiguity::Name::Global(at.binding_key(name)))
+        });
+        if exports::public(item) {
+            for &port in ports.values() {
+                self.g.settle(port);
+            }
+        }
+    }
+
+    fn local_values(&mut self, pattern: &Node, ports: &HashMap<String, Id>) {
+        self.g.name_values(pattern, ports, |_, head| {
+            Some(ambiguity::Name::Local(head.clone()))
+        });
     }
 
     fn global(&mut self, value: &Data, site: Option<&Node>) -> Option<Id> {
@@ -2630,6 +2678,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             return None;
         };
+        self.read_global(head, f);
         // Report the argument's demands before the consuming call's
         // demands, just as for an inline operator. The dependency pass
         // still places associated results before their uses.
@@ -2861,7 +2910,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 }
                 return match self.resolve(name, head)? {
                     Reference::Global(value) => self.global_call(value, head, parts, now),
-                    Reference::Port(ctor) => self.arguments(ctor, parts, now),
+                    Reference::Port(f) => {
+                        self.read_global(head, f);
+                        self.arguments(f, parts, now)
+                    }
                 };
             }
         }

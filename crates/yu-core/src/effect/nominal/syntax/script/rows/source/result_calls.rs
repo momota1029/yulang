@@ -205,6 +205,7 @@ impl Driver<'_> {
                 .or(schedule.missing)
                 .unwrap_or_else(|| unsupported(expr)));
         };
+        g.settle(out);
         g.flow(out, expected);
         if let Some(ty) = &f.result {
             annotate_value(self, &mut g, out, ty, false).ok_or_else(|| unsupported(ty))?;

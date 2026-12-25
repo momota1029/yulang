@@ -40,6 +40,7 @@ impl Prelude {
             methods: bindings::Methods::default(),
             bundled: Default::default(),
             casts: Default::default(),
+            uses: Vec::new(),
             depth: 0,
             region: Rc::new(()),
             next_cell: 0,

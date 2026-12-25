@@ -453,3 +453,18 @@ fn opened_bibliography_has_only_its_own_keys_and_source_ranges() {
     assert_eq!(index.files[0].problems.len(), 1);
     assert!(Analysis::attachment(Path::new("not.yu"), "".into()).is_none());
 }
+
+#[test]
+fn an_ambiguous_join_is_a_warning_beside_the_problems() {
+    let source = "struct user_id {raw:int}\ncast(x:user_id): int = x.raw\n\
+                  my c = false\nmy x = if c: 1 else: user_id {raw:7}\nmy y = x\n";
+    let file = &analyze(source).files[0];
+    assert!(file.problems.is_empty());
+    let [warning] = file.warnings.as_slice() else {
+        panic!("{:?}", file.warnings)
+    };
+    assert_eq!(&source[warning.range.clone()], "x");
+    let settled = analyze(&source.replace("my y =", "my y:int ="));
+    assert!(settled.files[0].problems.is_empty());
+    assert!(settled.files[0].warnings.is_empty());
+}

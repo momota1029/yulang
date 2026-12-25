@@ -669,3 +669,129 @@ fn a_union_without_a_display_of_every_member_is_refused() {
         assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
     }
 }
+
+const JOIN: &str = "struct user_id {raw:int}
+cast(x:user_id): int = x.raw
+my c = false
+my u = user_id {raw:7}
+my x = if c: 1 else: u
+";
+
+/// Names under a warning, in source order. A warning never refuses the file.
+fn warned(source: &str) -> Vec<String> {
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_script(source.into())
+        .unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+    script
+        .warnings()
+        .iter()
+        .map(|w| source[w.range.clone()].to_owned())
+        .collect()
+}
+
+fn after_join(body: &str, names: &[&str]) {
+    let source = format!("{JOIN}{body}\n");
+    assert_eq!(warned(&source), names, "{source}");
+}
+
+#[test]
+fn a_join_without_an_expected_type_is_reported_once_where_it_starts() {
+    let source = format!("{JOIN}my y = x\n");
+    let lib = Prelude::standard().unwrap();
+    let script = lib.compile_script(source.clone().into()).unwrap();
+    let [warning] = script.warnings() else {
+        panic!("{:?}", script.warnings())
+    };
+    assert_eq!(&source[warning.range.clone()], "x");
+    assert_eq!(
+        warning.message,
+        "`x` can be int or user_id, and no use expects one of them"
+    );
+    for body in [
+        "0.say",
+        "my y = x\nmy z = x",
+        "my y = x\nmy z = y",
+        "my id v = v\nmy y = id x",
+        "my y = if c: x else: 3",
+    ] {
+        after_join(body, &["x"]);
+    }
+}
+
+#[test]
+fn a_name_that_reaches_an_expected_type_is_not_reported() {
+    // The example of §6.5: only `y` stays undecided.
+    after_join("my n:int = x\nmy y = x", &["y"]);
+    for body in [
+        "my n:int = x",
+        "my y = x\nmy n:int = y",
+        "my g(v:int) = v + 1\n(g x).say",
+        "my g v: int = v\n(g x).say",
+        "my g v = {my n:int = v; n}\n(g x).say",
+        "my id v = v\nmy y = id x\nmy n:int = y",
+        "my y = if c: x else: 3\nmy n:int = y",
+        "my (a, b):(int, int) = (x, 2)",
+        "my f a = x\nmy n:int = f 1",
+        "for i in [1, 2]: {my n:int = x; n.say}",
+    ] {
+        after_join(body, &[]);
+    }
+}
+
+#[test]
+fn only_types_related_by_a_rule_are_ambiguous() {
+    for value in ["\"text\"", "2.5", "opt::just 1"] {
+        let source = format!(
+            "struct user_id {{raw:int}}\ncast(x:user_id): int = x.raw\n\
+             my c = true\nmy x = if c: 1 else: {value}\nmy y = x\n"
+        );
+        assert!(warned(&source).is_empty(), "{source}");
+    }
+    let source = "struct user_id {raw:int}\nmy c = true\n\
+                  my x = if c: 1 else: user_id {raw:2}\nmy y = x\n";
+    assert!(warned(source).is_empty());
+}
+
+#[test]
+fn a_local_name_is_reported_like_a_name_of_the_file() {
+    let local = |body: &str| {
+        let source = format!(
+            "struct user_id {{raw:int}}\ncast(x:user_id): int = x.raw\n\
+             my u = user_id {{raw:7}}\nmy f c = {{\n    my x = if c: 1 else: u\n{body}}}\n\
+             (f true).say\n"
+        );
+        warned(&source)
+    };
+    assert_eq!(local("    my n:int = x\n    my y = x\n    n\n"), ["y"]);
+    assert_eq!(local("    my y = x\n    3\n"), ["x"]);
+    assert!(local("    my n:int = x\n    n\n").is_empty());
+    assert!(local("    my g a = {my n:int = x; n}\n    g 1\n").is_empty());
+    // An inner name of the same spelling has its own uses.
+    after_join(
+        "my n:int = x\nmy r = {\n    my x = if c: 2 else: u\n    1\n}",
+        &["x"],
+    );
+}
+
+#[test]
+fn a_member_that_converts_the_receiver_decides_its_type() {
+    after_join("x.say", &[]);
+    // Here each member is displayed by itself and nothing is converted.
+    let shown = "impl Display user_id:\n    our a.show = \"id\"\n";
+    after_join(&format!("{shown}x.say"), &["x"]);
+    after_join(&format!("{shown}my f a = x.say\nf 1"), &["x"]);
+}
+
+#[test]
+fn a_value_that_leaves_the_visible_uses_is_not_reported() {
+    for body in [
+        "our y = x",
+        "my t = (x, 1)",
+        "my t = [x]",
+        "my o = opt::just x",
+        "my f = \\a -> x",
+    ] {
+        after_join(body, &[]);
+    }
+}

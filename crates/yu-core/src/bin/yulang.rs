@@ -15,7 +15,7 @@ use std::{
 };
 use yu_core::effect::nominal::syntax::{
     Cause, Prelude,
-    script::{Host, RunError, RunInput, RunTarget, ScriptError},
+    script::{Host, RunError, RunInput, RunTarget, ScriptError, Warning},
 };
 
 fn type_origins(
@@ -323,22 +323,35 @@ fn run() -> Result<ExitCode, String> {
             format!("{}\n{at}", details.join("\n"))
         })
     };
+    let mut warn = |warning: &Warning| {
+        eprintln!(
+            "warning: {}:{:?}: {}",
+            source.display(),
+            warning.range,
+            warning.message
+        );
+    };
     if mode.as_deref() == Some("test") {
         let suite = prelude()?
             .compile_tests_at(text.clone(), file)
             .map_err(diagnostic)?;
+        suite.warnings().iter().for_each(&mut warn);
         return Ok(test(suite));
     }
     if mode.as_deref() == Some("check") {
         if !types {
             prelude()?
                 .compile_at(text.clone(), file, false)
-                .map_err(diagnostic)?;
+                .map_err(diagnostic)?
+                .warnings()
+                .iter()
+                .for_each(&mut warn);
             return Ok(ExitCode::SUCCESS);
         }
-        let (_, report) = prelude()?
+        let (script, report) = prelude()?
             .inspect_at(text.clone(), file)
             .map_err(diagnostic)?;
+        script.warnings().iter().for_each(&mut warn);
         let mut abbreviated = false;
         for (name, ty) in report {
             let ty = ty.as_deref().unwrap_or("…");
@@ -382,6 +395,7 @@ fn run() -> Result<ExitCode, String> {
     let registers = host == Host::Native && !print && output.is_none();
     let result = RunInput::standard(&text, file, native_file, registers)
         .map_err(prelude_error)?
+        .warn(&mut warn)
         .execute(|target| {
             let mut out = io::stdout().lock();
             let (script, literals) = match target {

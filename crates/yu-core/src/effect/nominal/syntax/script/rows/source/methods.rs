@@ -77,6 +77,7 @@ impl Driver<'_> {
                 .or(schedule.missing)
                 .unwrap_or_else(|| unsupported(expr)));
         };
+        g.settle(out);
         g.flow(out, acc);
         if !stored_rows.is_empty() {
             // Reading an effectful field does not grant its row to fold.
@@ -308,6 +309,7 @@ impl Driver<'_> {
                 .or(schedule.missing)
                 .unwrap_or_else(|| unsupported(expr)));
         };
+        g.settle(out);
         match body.output {
             Output::Direct(Column::Parameter(i)) => g.flow(out, parameters[i]),
             Output::Direct(Column::Fixed(base)) => g.require(out, Bound::scalar(base)),

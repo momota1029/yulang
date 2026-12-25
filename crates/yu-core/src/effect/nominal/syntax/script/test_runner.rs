@@ -33,6 +33,10 @@ impl Prelude {
 }
 
 impl TestSuite {
+    pub fn warnings(&self) -> &[Warning] {
+        self.script.warnings()
+    }
+
     pub fn run(
         mut self,
         depth: usize,

@@ -16,8 +16,10 @@ use crate::{
 };
 use std::{collections::HashMap, io, rc::Rc, sync::Arc};
 
+mod ambiguity;
 mod apply;
 mod attached;
+pub use ambiguity::Warning;
 use attached::Arithmetic;
 pub(super) use attached::fold_contract;
 pub(super) use attached::operator_contract;
@@ -114,6 +116,7 @@ pub struct Script {
     method_reports: Vec<Box<str>>,
     schemes: Vec<(String, Arc<Scheme>)>,
     external_values: std::collections::HashSet<String>,
+    warnings: Vec<Warning>,
     code: Program,
     steps: Vec<Step>,
     publish: Vec<Event>,
@@ -151,6 +154,11 @@ fn display(value: &Value) -> String {
 }
 
 impl Script {
+    /// Advice about the entry file. It never changes the program.
+    pub fn warnings(&self) -> &[Warning] {
+        &self.warnings
+    }
+
     fn new(code: Program, mut steps: Vec<Step>, publish: Vec<Event>) -> Self {
         let words = WordPlan::prepare(&code, &steps);
         let word_calls = if words.is_none() {
@@ -174,6 +182,7 @@ impl Script {
             frozen_revision: Default::default(),
             schemes: Vec::new(),
             external_values: Default::default(),
+            warnings: Vec::new(),
             host_sites: HashMap::new(),
             render_sources: Vec::new(),
             #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
@@ -581,9 +590,12 @@ impl Prelude {
         tests: Option<&mut test_runner::Plan>,
         reuse: Option<Reuse<'_, '_>>,
     ) -> Result<Script, Diagnostic> {
-        self.compile_body(surface, link, &entry, test, report, tests, reuse)
-            .map(|s| s.expect("the script entry requests a reference image"))
-            .map_err(|e| entry.publish(e))
+        let mut script = self
+            .compile_body(surface, link, &entry, test, report, tests, reuse)
+            .map_err(|e| entry.publish(e))?
+            .expect("the script entry requests a reference image");
+        script.warnings = entry.warnings.take();
+        Ok(script)
     }
 
     fn compile_body(
@@ -1277,6 +1289,7 @@ impl Prelude {
             })
             .collect();
         d.stored.finish(&root, &public, &d.attached)?;
+        entry.warnings.replace(d.ambiguities(&root));
         let mut captured = None;
         let report = match report {
             Some(Inspection::CellLayouts(_)) => return Ok(None),
@@ -1560,6 +1573,7 @@ struct Driver<'a> {
     methods: bindings::Methods,
     bundled: text::Modules,
     casts: Rc<Casts>,
+    uses: Vec<ambiguity::Uses>,
     depth: usize,
     region: Rc<()>,
     next_cell: usize,

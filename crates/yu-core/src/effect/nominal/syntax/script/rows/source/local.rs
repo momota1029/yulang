@@ -120,9 +120,17 @@ impl Source<'_, '_> {
             .ok()?;
         let scheme = Arc::new(g.generalize_closure(root, node)?);
         self.g.take_plans(self.d, g);
+        self.settle_captures(&scope);
         let mut local = scope.template(scheme, prefix);
         local.lambda_value = true;
         Some(local)
+    }
+
+    // The body reads a captured value in a graph of its own.
+    fn settle_captures(&mut self, scope: &Scope) {
+        for &(value, _) in &scope.arguments {
+            self.g.settle(value);
+        }
     }
 
     fn capture_references(
@@ -179,6 +187,7 @@ impl Source<'_, '_> {
                 return None;
             };
             self.g.take_plans(self.d, g);
+            self.settle_captures(&scope);
             for (&i, scheme) in component.iter().zip(schemes) {
                 let (name, value) = &group.functions[i];
                 let f = value.row_definition()?;
@@ -357,6 +366,7 @@ impl Graph {
     // Buffered argument ports belong to the inner graph. Freeze their
     // calling convention before releasing that graph.
     pub(super) fn take_plans(&mut self, d: &Driver<'_>, mut source: Self) {
+        self.take_uses(&mut source);
         if source.result_calls.is_some() || source.local_result_plans.is_some() {
             self.local_result_plans
                 .get_or_insert_default()
@@ -408,6 +418,7 @@ impl Source<'_, '_> {
         else {
             return None;
         };
+        self.settle_captures(&scope);
         let template = scope.template(
             Arc::new(schemes.pop()?),
             bindings::values::value_prefix(&f.params),

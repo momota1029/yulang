@@ -1088,6 +1088,7 @@ impl<'lib> Source<'_, 'lib> {
             // the next alternative, even across a recursive call.
             let bind = |g: &mut Graph, env: &mut HashMap<String, Id>| {
                 reply.map(|reply| {
+                    g.settle(reply);
                     let raw = if payload_port.is_some() || reply_port.is_some() {
                         g.suffix(action, Resume::Arm(clause.key))
                     } else {

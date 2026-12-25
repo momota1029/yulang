@@ -32,6 +32,7 @@ pub struct RunInput<'a> {
     render: bool,
     prefer_registers: bool,
     input: Input<'a>,
+    warn: Option<&'a mut dyn FnMut(&Warning)>,
     #[cfg(not(target_family = "wasm"))]
     request: Option<cache::Request<'a>>,
 }
@@ -112,6 +113,7 @@ impl Prelude {
             render,
             prefer_registers,
             input: Input::Check(self),
+            warn: None,
             #[cfg(not(target_family = "wasm"))]
             request: None,
         }
@@ -143,9 +145,17 @@ impl<'a> RunInput<'a> {
             render,
             prefer_registers,
             input,
+            warn: None,
             #[cfg(not(target_family = "wasm"))]
             request,
         })
+    }
+
+    /// Report the advice of the checker before the program starts.
+    #[must_use]
+    pub fn warn(mut self, report: &'a mut dyn FnMut(&Warning)) -> Self {
+        self.warn = Some(report);
+        self
     }
 
     pub fn execute(
@@ -158,6 +168,7 @@ impl<'a> RunInput<'a> {
             render,
             prefer_registers,
             input,
+            warn,
             #[cfg(not(target_family = "wasm"))]
             request,
         } = self;
@@ -189,7 +200,7 @@ impl<'a> RunInput<'a> {
         let split = Partition::read(&surface.root);
         let compile = |items: Option<&[Node]>, inspection: Option<Inspection<'_>>| {
             let entry = Entry::new(file, Some(text));
-            lib.compile_body(
+            let compiled = lib.compile_body(
                 surface.clone(),
                 &link,
                 &entry,
@@ -197,8 +208,10 @@ impl<'a> RunInput<'a> {
                 inspection,
                 None,
                 items.map(Reuse::Items),
-            )
-            .map_err(|e| entry.publish(e))
+            );
+            compiled
+                .map(|script| (script, entry.warnings.take()))
+                .map_err(|e| entry.publish(e))
         };
         let result = {
             let mut program = None;
@@ -206,10 +219,16 @@ impl<'a> RunInput<'a> {
             // The operation catalogue decides eligibility for remaining requests.
             let eligible = prefer_registers && literals.is_none() && registers(&surface);
             let inspection = eligible.then_some(Inspection::Cps(cps::Target::Prefer(&mut program)));
-            let script = compile(split.as_ref().map(|p| p.now.as_slice()), inspection)
+            let (script, warnings) = compile(split.as_ref().map(|p| p.now.as_slice()), inspection)
                 .map_err(ScriptError::Compile)?;
+            if let Some(warn) = warn {
+                warnings.iter().for_each(warn);
+            }
+            // A saved image runs without a check, so it could not repeat
+            // the warnings.
             #[cfg(not(target_family = "wasm"))]
             if split.is_none()
+                && warnings.is_empty()
                 && let (Some(request), Some(link), Some(image)) = (request, link.as_ref(), &program)
             {
                 let _ = request.publish(link, image);

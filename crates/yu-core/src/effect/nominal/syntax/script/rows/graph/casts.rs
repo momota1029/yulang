@@ -5,6 +5,7 @@
 use super::*;
 use product::Product;
 use std::collections::BTreeMap;
+mod uses;
 
 // Expected types are finite, but their ports may share recursive nominals.
 const DEPTH: usize = 32;
@@ -22,6 +23,7 @@ pub(super) struct Boundaries {
     // Callees that an unresolved method supplies, by their port.
     methods: HashMap<Id, Callee>,
     pending: Vec<Pending>,
+    trace: uses::Trace,
 }
 
 /// A method selected after its call was read. The formal of a declared
@@ -72,6 +74,7 @@ impl Graph {
                     branches: HashMap::new(),
                     methods: HashMap::new(),
                     pending: Vec::new(),
+                    trace: uses::Trace::default(),
                 })
             }),
             ..Self::with_outputs(&d.attached)
@@ -372,6 +375,7 @@ impl Graph {
     }
 
     fn enter(&mut self, value: Id, target: Id) -> Id {
+        self.settle(value);
         if let Some(to) = self.ground_name(target, true) {
             if !self.casts.as_ref().unwrap().rules.contains_key(to) {
                 return value;

@@ -96,6 +96,7 @@ impl Analysis {
             tokens: Vec::new(),
             headings: Vec::new(),
             problems: Vec::new(),
+            warnings: Vec::new(),
             citations: Vec::new(),
         };
         match scan {

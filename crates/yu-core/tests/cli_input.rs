@@ -828,3 +828,36 @@ fn scalar_alias_and_finite_literal_formals_reject_in_both_entryways() {
         }
     }
 }
+
+#[test]
+fn an_ambiguous_join_is_a_warning_and_not_a_failure() {
+    let source = "struct user_id {raw:int}
+cast(x:user_id): int = x.raw
+my c = false
+my x = if c: 1 else: user_id {raw:7}
+my n:int = x
+my y = x
+n.say
+";
+    let file = tempfile::Builder::new().suffix(".yu").tempfile().unwrap();
+    std::fs::write(file.path(), source).unwrap();
+    let path = file.path().to_str().unwrap();
+    let start = source.find("y = x").unwrap();
+    let message = format!(
+        "warning: {path}:{start}..{}: `y` can be int or user_id, and no use expects one of them\n",
+        start + 1
+    );
+    for (args, out) in [
+        (vec!["check", path], ""),
+        (vec!["run", path], "7\n"),
+        (vec!["test", path], "test result: 0 passed; 0 failed\n"),
+    ] {
+        let result = cli(&args);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), out, "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stderr), message, "{args:?}");
+    }
+    let types = cli(&["check", "--types", path]);
+    assert!(types.status.success(), "{types:?}");
+    assert_eq!(String::from_utf8_lossy(&types.stderr), message);
+}

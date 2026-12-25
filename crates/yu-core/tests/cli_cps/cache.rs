@@ -274,3 +274,16 @@ fn a_saved_module_keeps_the_lexical_meaning_of_a_nullfix_use() {
     assert_eq!(run().stdout, b"(7, 11)\n");
     assert_eq!(modified(&image), time);
 }
+
+#[test]
+fn a_warning_is_repeated_by_every_run() {
+    let rules = "struct user_id {raw:int}\ncast(x:user_id): int = x.raw\n\
+                 my c = false\nmy x = if c: 1 else: user_id {raw:7}\n";
+    let warned = Project::new(&format!("{rules}my y = x\nsay 3\n"));
+    for _ in 0..2 {
+        let result = warned.compare(&["main.yu"]);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, b"3\n");
+        assert!(result.stderr.starts_with(b"warning: "), "{result:?}");
+    }
+}

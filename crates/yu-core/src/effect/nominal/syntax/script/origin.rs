@@ -4,12 +4,16 @@
 //! absent source unambiguously designate the entry file.
 use super::super::SourceFile;
 use super::*;
-use std::{cell::OnceCell, path::Path};
+use std::{
+    cell::{OnceCell, RefCell},
+    path::Path,
+};
 
 pub(super) struct Entry<'a> {
     pub(super) path: Option<&'a Path>,
     text: Option<&'a Arc<str>>,
     revision: OnceCell<SourceFile>,
+    pub(super) warnings: RefCell<Vec<Warning>>,
 }
 
 impl<'a> Entry<'a> {
@@ -18,6 +22,7 @@ impl<'a> Entry<'a> {
             path,
             text,
             revision: OnceCell::new(),
+            warnings: RefCell::default(),
         }
     }
 
