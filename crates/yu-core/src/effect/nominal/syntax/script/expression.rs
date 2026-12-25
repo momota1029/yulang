@@ -1408,6 +1408,9 @@ impl Driver<'_> {
         t: &Node,
         receiver: Option<effects::Receiver>,
     ) -> Check<Data> {
+        if let Some(name) = self.decisions.receiver_plans.get(t).cloned() {
+            v = self.enter_inferred(v, &rows::Expected::Name(name), false, t)?;
+        }
         if let Data::Variant(i, ref origin) = v
             && self.tree_record_id(&v).is_some()
         {

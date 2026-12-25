@@ -63,6 +63,7 @@ impl<'a> Declared<'a> {
                         dot.share_field_uses(g);
                     }
                 }
+                g.select_method(dot.result, field);
                 g.flow(field, dot.result);
                 g.include(dot.action, dot.now);
             }

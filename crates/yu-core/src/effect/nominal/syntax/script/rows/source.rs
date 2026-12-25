@@ -336,6 +336,12 @@ impl Driver<'_> {
         self.decisions
             .display_plans
             .extend(g.display_sites.drain(..));
+        self.decisions
+            .operand_plans
+            .extend(g.operand_sites.drain(..));
+        self.decisions
+            .receiver_plans
+            .extend(g.receiver_sites.drain(..));
         // Only explicit suffixes consult this table. Quotation calls
         // already name their dictionaries. They still participate in
         // method analysis on the graph before plans are published.
@@ -2506,6 +2512,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn project(&mut self, field: &Node, key: Field, action: Id, value: Id, now: Id) -> Id {
         self.g.representation_site(value, field);
         let result = self.g.port();
+        self.g.await_method(result);
         self.dots.push(handler::Dot {
             owner: self.owner,
             site: (self.owner, field.text_range().start().into()),

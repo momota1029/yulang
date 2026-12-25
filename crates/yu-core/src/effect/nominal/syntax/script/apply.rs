@@ -531,16 +531,19 @@ impl Driver<'_> {
                 }
             }
             Data::Numeric(f) => self.numeric(f, arg, site),
-            Data::Arithmetic(op, left, evidence) => self.source_binary(
-                (Rc::unwrap_or_clone(left), arg),
-                op.infix(),
-                site,
-                evidence.selected,
-                (
-                    &evidence.origin,
-                    evidence.origin.text_range().start().into(),
-                ),
-            ),
+            Data::Arithmetic(op, left, evidence) => {
+                let arg = self.operand(&left, arg, &evidence.origin, site)?;
+                self.source_binary(
+                    (Rc::unwrap_or_clone(left), arg),
+                    op.infix(),
+                    site,
+                    evidence.selected,
+                    (
+                        &evidence.origin,
+                        evidence.origin.text_range().start().into(),
+                    ),
+                )
+            }
             Data::Thunk(closure, group, origin) => {
                 check_unit(&arg, site)?;
                 let mut local = Rc::unwrap_or_clone(closure);

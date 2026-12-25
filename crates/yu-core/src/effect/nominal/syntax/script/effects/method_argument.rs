@@ -119,6 +119,13 @@ impl MethodArgument {
                 (Some(self.parameter), Some(c.output)),
             ));
         }
+        let value = match self.parameter {
+            Ty::Scalar(base) => {
+                let expected = rows::Expected::Name(base.name().into());
+                d.enter_inferred(value, &expected, false, site)?
+            }
+            _ => value,
+        };
         Ok(d.typed_port(value, self.parameter, site)?
             .data(Some(self.parameter)))
     }

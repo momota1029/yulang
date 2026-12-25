@@ -302,6 +302,8 @@ pub(super) struct Graph {
     pub displays: Vec<(Id, Formatting)>,
     pub display_sites: Vec<Node>,
     pub keyed_sites: Vec<Node>,
+    pub operand_sites: Vec<Node>,
+    pub receiver_sites: Vec<(Node, Arc<str>)>,
     list_sites: PortMap<bool>,
     sequence_consumers: PortSet,
     pub general_empty: HashSet<Id>,
@@ -963,10 +965,12 @@ impl Graph {
         #[cfg(test)]
         let source = routes::observations::application::start(self, f, x, arg, now);
         let a = self.callable(f);
-        let checked = self.expected(x, a.input);
+        let checked = self.expected_argument(f, x, a);
         #[cfg(test)]
-        let before = source.map(|s| s.call(self, a, checked));
-        self.flow(checked, a.input);
+        let before = source.map(|s| s.call(self, a, checked.unwrap_or(x)));
+        if let Some(checked) = checked {
+            self.flow(checked, a.input);
+        }
         if a.latent == now {
             self.repeated.insert(now);
             if self.computations.contains_key(&a.input) {

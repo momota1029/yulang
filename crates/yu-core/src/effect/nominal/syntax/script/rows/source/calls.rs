@@ -113,6 +113,7 @@ impl Source<'_, '_> {
             return Some(self.g.positions(f, args, now, !record, tail));
         }
         let result = self.g.port();
+        self.g.await_method(result);
         self.g.pending_calls.push(defaults::Pending {
             site: tail.clone(),
             input,

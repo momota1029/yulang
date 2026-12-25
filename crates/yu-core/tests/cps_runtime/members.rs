@@ -117,6 +117,19 @@ fn component_conversions_agree_with_the_script_unless_declined() {
             "my f b = opt::just (if b: u else: 1)\nmy x:opt int = f true\nmy y:opt int = f false\nsay: (x, y)",
             "(just 7, just 1)\n",
         ),
+        (
+            "struct vec {x:int} with:\n    our a.plus(n:int) = a.x + n\nmy v = vec {x:100}\nsay: (v.plus u, v.plus 1)",
+            "(107, 101)\n",
+        ),
+        ("say: (2.add u, 7.eq u, 1.add 2)", "(9, true, 3)\n"),
+        (
+            "my f b = if b: u else: 1\nsay: ((f true).add 2, (f false).add 2, (f true).eq 7)",
+            "(9, 3, true)\n",
+        ),
+        (
+            "role Size 'a:\n    our a.size: int\nimpl Size int:\n    our a.size = a * 10\nmy f b = if b: u else: 1\nsay: ((f true).size, (f false).size)",
+            "(70, 10)\n",
+        ),
     ] {
         let src =
             format!("struct id {{raw:int}}\ncast(x:id): int = x.raw\nmy u = id {{raw:7}}\n{body}");

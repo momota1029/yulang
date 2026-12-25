@@ -68,6 +68,10 @@ pub(super) struct Decisions {
     pub(super) representation_calls: rustc_hash::FxHashMap<Node, Received>,
     pub(super) display_plans: rustc_hash::FxHashSet<Node>,
     pub(super) keyed_plans: rustc_hash::FxHashSet<Node>,
+    // Methods whose receiver type is the expected type of the operand.
+    pub(super) operand_plans: rustc_hash::FxHashSet<Node>,
+    // The type a receiver of several types enters at each method.
+    pub(super) receiver_plans: rustc_hash::FxHashMap<Node, Arc<str>>,
     pub(super) reference_keys: std::cell::RefCell<HashMap<Node, u64>>,
     lambdas: HashMap<Node, Arc<graph::representations::Bindings>>,
 }

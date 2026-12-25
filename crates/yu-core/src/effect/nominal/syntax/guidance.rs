@@ -36,6 +36,12 @@ impl Diagnostic {
                     "A receiver-free member needs at least one argument. Use `our {member}: () -> 'a` and call it with `()`."
                 ));
             }
+            Cause::Ambiguous(member) if self.shape.is_some() => {
+                let types = &self.shape.as_ref()?.actual;
+                return Some(format!(
+                    "The receiver is a union, and each of `{types}` has its own `{member}`. Bind the receiver with an annotation to choose one, as in `my x: int = value`."
+                ));
+            }
             Cause::MissingImpl { method, receiver } if method.contains("::") => {
                 return Some(format!(
                     "No implementation of `{method}` matches result parameter `{receiver}`. Check the result type and the available implementations."

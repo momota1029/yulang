@@ -1542,7 +1542,13 @@ impl Driver<'_> {
         let to = to.to_owned();
         let mut local = Env::default();
         local.insert(param, arg);
-        let value = self.call_body(&mut local, &body)?;
+        let mut value = self.call_body(&mut local, &body)?;
+        // The argument of a restricted function keeps its scalars open.
+        if matches!(value, Data::Inferred(_, None))
+            && let Named::Member(result) = self.enter_named(value.clone(), &to, site)?
+        {
+            value = result;
+        }
         if value.nominal() != Some(&to) {
             return Err(mismatch(site));
         }

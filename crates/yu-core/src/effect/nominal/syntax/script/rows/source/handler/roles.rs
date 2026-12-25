@@ -30,7 +30,9 @@ impl<'a> Source<'a, '_> {
         let (result, latent) = if let Some(arg) = &contract.ordinary {
             let result = self.g.port();
             let method = self.g.parameter_arrow(result, None, Some(output));
-            method_input(self.g, method, arg)?;
+            let demand = method_input(self.g, method, arg)?;
+            self.g.await_method(result);
+            self.g.select_formal(result, demand, None);
             (result, method.latent)
         } else {
             (output, now)

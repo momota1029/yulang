@@ -19,7 +19,21 @@ pub(super) struct Boundaries {
     written: HashMap<Id, Id>,
     // The two values that meet at a branch.
     branches: HashMap<Id, [Id; 2]>,
+    // Callees that an unresolved method supplies, by their port.
+    methods: HashMap<Id, Callee>,
     pending: Vec<Pending>,
+}
+
+/// A method selected after its call was read. The formal of a declared
+/// method is known only then, so its arguments wait for the selection.
+#[derive(Clone)]
+enum Callee {
+    /// Each argument and the domain of the arrow it was applied to.
+    Open(Vec<(Id, Id)>),
+    Known {
+        input: Id,
+        output: Option<Id>,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -36,6 +50,9 @@ enum Side {
     Result,
     /// An expected argument enters the domain of a supplied function.
     Input,
+    /// The other operand of a method over one type. It joins the receiver
+    /// at this port when no conversion applies.
+    Operand(Id),
 }
 
 enum Domain {
@@ -53,11 +70,16 @@ impl Graph {
                     enums: d.types.enums().filter(|&i| d.covariant_enum(i)).collect(),
                     written: HashMap::new(),
                     branches: HashMap::new(),
+                    methods: HashMap::new(),
                     pending: Vec::new(),
                 })
             }),
             ..Self::with_outputs(&d.attached)
         }
+    }
+
+    pub(in super::super) fn has_casts(&self) -> bool {
+        self.casts.is_some()
     }
 
     fn ground_name(&self, id: Id, input: bool) -> Option<&str> {
@@ -113,6 +135,210 @@ impl Graph {
         if let Some(casts) = &mut self.casts {
             casts.written.insert(target, shape);
         }
+    }
+
+    /// `f` stands for a method that is still to be selected.
+    pub(in super::super) fn await_method(&mut self, f: Id) {
+        if let Some(casts) = &mut self.casts {
+            casts.methods.insert(f, Callee::Open(Vec::new()));
+        }
+    }
+
+    /// The port to connect to the domain of the arrow `a` at `f`. None
+    /// while the method that decides the expected type is not selected.
+    pub(super) fn expected_argument(&mut self, f: Id, value: Id, a: Arrow) -> Option<Id> {
+        let known = match self.casts.as_mut().and_then(|c| c.methods.get_mut(&f)) {
+            Some(Callee::Open(arguments)) => {
+                arguments.push((value, a.input));
+                if arguments.len() == 1 {
+                    self.await_method(a.output);
+                }
+                return None;
+            }
+            Some(&mut Callee::Known { input, output }) => Some((input, output)),
+            None => None,
+        };
+        if let Some((_, Some(output))) = known {
+            self.await_method(a.output);
+            self.select_method(a.output, output);
+        }
+        Some(self.expected(value, known.map_or(a.input, |(input, _)| input)))
+    }
+
+    /// `f` is the method at `method`. Its declared inputs become the
+    /// expected types of the arguments already supplied.
+    pub(in super::super) fn select_method(&mut self, f: Id, method: Id) {
+        let known = self.casts.as_ref().and_then(|c| c.methods.get(&method));
+        let formal = match known {
+            Some(&Callee::Known { input, output }) => Some((input, output)),
+            _ => self.ports[method].arrow.map(|a| (a.input, Some(a.output))),
+        };
+        match formal {
+            Some((input, output)) => self.select_formal(f, input, output),
+            None => self.release_method(f),
+        }
+    }
+
+    pub(in super::super) fn select_formal(&mut self, f: Id, input: Id, output: Option<Id>) {
+        let Some(arguments) = self.take_arguments(f) else {
+            return;
+        };
+        let known = Callee::Known { input, output };
+        self.casts.as_mut().unwrap().methods.insert(f, known);
+        for (value, domain) in arguments {
+            let checked = self.expected(value, input);
+            self.flow(checked, domain);
+        }
+        self.select_result(f, output);
+    }
+
+    fn take_arguments(&mut self, f: Id) -> Option<Vec<(Id, Id)>> {
+        let methods = &mut self.casts.as_mut()?.methods;
+        if !matches!(methods.get(&f)?, Callee::Open(_)) {
+            return None;
+        }
+        match methods.remove(&f) {
+            Some(Callee::Open(arguments)) => Some(arguments),
+            _ => None,
+        }
+    }
+
+    fn select_result(&mut self, f: Id, method: Option<Id>) {
+        if let Some(a) = self.ports[f].arrow {
+            match method {
+                Some(method) => self.select_method(a.output, method),
+                None => self.release_method(a.output),
+            }
+        }
+    }
+
+    /// Nothing is declared about the arguments of `f`.
+    fn release_method(&mut self, f: Id) {
+        let Some(arguments) = self.take_arguments(f) else {
+            return;
+        };
+        for (value, domain) in arguments {
+            self.flow(value, domain);
+        }
+        self.select_result(f, None);
+    }
+
+    /// Every method is selected. No argument may stay disconnected.
+    /// Calls that still choose an omission connect their own result.
+    pub(in super::super) fn release_methods(&mut self) {
+        let Some(casts) = &self.casts else { return };
+        let waiting = self.unsettled(std::iter::empty());
+        let mut open: Vec<_> = casts
+            .methods
+            .iter()
+            .filter(|(f, callee)| matches!(callee, Callee::Open(_)) && !waiting.contains(f))
+            .map(|(&f, _)| f)
+            .collect();
+        open.sort_unstable();
+        for f in open {
+            self.release_method(f);
+        }
+    }
+
+    /// The results of `selections` and of the calls that still choose an
+    /// omission, with the results of applying them.
+    fn unsettled(&self, selections: impl Iterator<Item = Id>) -> HashSet<Id> {
+        let mut found = HashSet::new();
+        for id in selections.chain(self.pending_calls.iter().map(|call| call.result)) {
+            let mut stage = Some(id);
+            while let Some(f) = stage.filter(|&f| found.insert(f)) {
+                stage = self.ports[f].arrow.map(|a| a.output);
+            }
+        }
+        found
+    }
+
+    /// The ports that the results of `selections` can still extend. A
+    /// speculative solve would already align them with the other sources.
+    pub(in super::super) fn reached(&self, selections: impl Iterator<Item = Id>) -> HashSet<Id> {
+        let mut found = self.unsettled(selections);
+        let mut uses: HashMap<Id, Vec<Id>> = HashMap::new();
+        let bounds = self
+            .product_bounds
+            .iter()
+            .flat_map(|(&to, from)| from.iter().map(move |&from| (from, to)));
+        let defaults = self.defaults.iter().filter(|d| alternative(d));
+        for (from, to) in self
+            .pending
+            .iter()
+            .copied()
+            .chain(bounds)
+            .chain(defaults.map(|d| (d.from, d.to)))
+        {
+            uses.entry(from).or_default().push(to);
+        }
+        let mut work: Vec<_> = found.iter().copied().collect();
+        while let Some(id) = work.pop() {
+            work.extend(
+                uses.get(&id)
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|&to| found.insert(to)),
+            );
+        }
+        found
+    }
+
+    /// §6.4. The types that meet at a receiver. None for a single type and
+    /// for a value with a source that has no name or is still open.
+    pub(in super::super) fn receiver_types(
+        &self,
+        value: Id,
+        open: &HashSet<Id>,
+    ) -> Option<Vec<String>> {
+        let members = self.members(value)?;
+        let scalar = |name: &str| Base::from_name(name);
+        // Numbers of different widths are one type, the widest of them.
+        let types: Vec<_> = members
+            .keys()
+            .filter(|&&x| {
+                !members
+                    .keys()
+                    .any(|&y| x != y && scalar(x).zip(scalar(y)).is_some_and(|(x, y)| x.below(y)))
+            })
+            .map(|name| name.to_string())
+            .collect();
+        (types.len() > 1 && !self.has_open_source(value, open)).then_some(types)
+    }
+
+    /// §6.3. Both operands of the method at `f` have one type. A receiver
+    /// of a known type makes it the expected type of the other operand.
+    pub(in super::super) fn select_operand(&mut self, f: Id, receiver: Id, solved: &Self) -> bool {
+        let Some(target) = self.receiver_type(receiver, solved) else {
+            self.release_method(f);
+            return false;
+        };
+        for (value, domain) in self.take_arguments(f).into_iter().flatten() {
+            self.delay(value, target, Side::Operand(domain));
+            self.flow(target, domain);
+        }
+        self.select_result(f, None);
+        true
+    }
+
+    // A fresh port of the one type that `value` has in `solved`.
+    fn receiver_type(&mut self, value: Id, solved: &Self) -> Option<Id> {
+        let name = solved.ground_name(value, false)?;
+        if !self.casts.as_ref()?.rules.contains_key(name)
+            || solved.has_open_source(value, &solved.open_sources())
+        {
+            return None;
+        }
+        if let Some(atom) = Base::from_name(name) {
+            let port = self.port();
+            self.require(port, Bound::scalar(atom));
+            return Some(port);
+        }
+        let head = solved.variants.get(&value)?.0.clone();
+        let args = self.port();
+        self.product(args, Product::new(), false);
+        Some(self.variant(head, args, false))
     }
 
     pub(super) fn branches(&mut self, out: Id, sources: [Id; 2]) {
@@ -337,22 +563,7 @@ impl Graph {
             }
             return;
         }
-        let mut open = HashSet::new();
-        evidence.mark_interface(
-            evidence
-                .members
-                .iter()
-                .chain(&evidence.projections)
-                .copied(),
-            |i, pos| {
-                if !pos && !evidence.ports[i].annotated && evidence.leaf(i) {
-                    open.insert(i);
-                }
-            },
-        );
-        open.extend(evidence.operators.iter().map(|&(_, out, _)| out));
-        open.extend(evidence.elements.iter().map(|&(_, _, out)| out));
-        open.extend(evidence.rigid.iter().map(|&(id, _)| id));
+        let open = evidence.open_sources();
         for p in pending {
             let Pending {
                 value,
@@ -368,7 +579,7 @@ impl Graph {
                 }
                 // Every member has its own conversion or is already in the
                 // target. The runtime tag selects one of them.
-                Side::Result
+                Side::Result | Side::Operand(_)
                     if !evidence.has_open_source(value, &open)
                         && let Some(refused) = evidence.each_member(value, target, self) =>
                 {
@@ -377,7 +588,7 @@ impl Graph {
                     }
                     continue;
                 }
-                Side::Result => {
+                Side::Result | Side::Operand(_) => {
                     if let (Some(from), Some(to)) = (
                         evidence.ground_name(value, false),
                         self.ground_name(target, true),
@@ -391,6 +602,31 @@ impl Graph {
             }
             self.connect(p);
         }
+    }
+
+    /// Quotients, whose type follows from the numerator at the end.
+    pub(in super::super) fn quotients(&self) -> impl Iterator<Item = Id> {
+        self.operators
+            .iter()
+            .filter(|(carrier, out, _)| carrier != out)
+            .map(|&(_, out, _)| out)
+    }
+
+    // Ports whose lower bound a later use can still extend.
+    pub(in super::super) fn open_sources(&self) -> HashSet<Id> {
+        let mut open = HashSet::new();
+        self.mark_interface(
+            self.members.iter().chain(&self.projections).copied(),
+            |i, pos| {
+                if !pos && !self.ports[i].annotated && self.leaf(i) {
+                    open.insert(i);
+                }
+            },
+        );
+        open.extend(self.operators.iter().map(|&(_, out, _)| out));
+        open.extend(self.elements.iter().map(|&(_, _, out)| out));
+        open.extend(self.rigid.iter().map(|&(id, _)| id));
+        open
     }
 
     // An alternative is not an ordinary edge until the defaults settle.
@@ -447,38 +683,48 @@ impl Graph {
             if !self.leaf(id) {
                 names.entry(self.ground_name(id, false)?).or_insert(id);
             }
-            let bounds = self.product_bounds.get(&id).into_iter().flatten();
-            let defaults = self
-                .defaults
-                .iter()
-                .filter(|d| alternative(d) && d.to == id)
-                .map(|d| &d.from);
-            for &from in self.ports[id].before.iter().chain(bounds).chain(defaults) {
-                if seen.insert(from) {
-                    work.push(from);
-                }
-            }
+            work.extend(self.arrivals(id).filter(|&from| seen.insert(from)));
         }
         Some(names)
+    }
+
+    // The ports that flow into `id`, with the alternatives of a branch.
+    fn arrivals(&self, id: Id) -> impl Iterator<Item = Id> {
+        let bounds = self.product_bounds.get(&id).into_iter().flatten();
+        let defaults = self
+            .defaults
+            .iter()
+            .filter(move |d| alternative(d) && d.to == id)
+            .map(|d| &d.from);
+        self.ports[id]
+            .before
+            .iter()
+            .chain(bounds)
+            .chain(defaults)
+            .copied()
     }
 
     fn connect(&mut self, p: Pending) {
         match p.side {
             Side::Result => self.flow(p.value, p.target),
             Side::Input => self.flow(p.target, p.value),
+            Side::Operand(ordinary) => self.flow(p.value, ordinary),
         }
     }
 
-    fn has_open_source(&self, value: Id, open: &HashSet<Id>) -> bool {
-        let mut found = false;
-        if !open.is_empty() {
-            visit(
-                value,
-                |i| &self.ports[i].before,
-                |i| found |= open.contains(&i),
-            );
+    pub(in super::super) fn has_open_source(&self, value: Id, open: &HashSet<Id>) -> bool {
+        if open.is_empty() {
+            return false;
         }
-        found
+        let mut seen = HashSet::from([value]);
+        let mut work = vec![value];
+        while let Some(id) = work.pop() {
+            if open.contains(&id) {
+                return true;
+            }
+            work.extend(self.arrivals(id).filter(|&from| seen.insert(from)));
+        }
+        false
     }
 }
 

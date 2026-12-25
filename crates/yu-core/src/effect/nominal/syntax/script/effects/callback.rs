@@ -1741,6 +1741,25 @@ impl Driver<'_> {
         }
     }
 
+    // §6.3 and §6.5. The solved receiver type is the expected type of the
+    // other operand. Numbers of different widths join without a rule.
+    pub(in super::super) fn operand(
+        &mut self,
+        receiver: &Data,
+        arg: Data,
+        method: &Node,
+        site: &Node,
+    ) -> Check<Data> {
+        if !self.decisions.operand_plans.contains(method) {
+            return Ok(arg);
+        }
+        let Some(name) = receiver.nominal() else {
+            return Ok(arg);
+        };
+        let expected = rows::Expected::Name(name.into());
+        self.enter_inferred(arg, &expected, false, site)
+    }
+
     fn named_endpoint(&self, expected: &rows::Expected) -> Option<Endpoint> {
         let rows::Expected::Name(name) = expected else {
             return None;

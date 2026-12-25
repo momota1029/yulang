@@ -234,6 +234,8 @@ impl Graph {
             && self.methods.is_empty()
             && self.display_sites.is_empty()
             && self.keyed_sites.is_empty()
+            && self.operand_sites.is_empty()
+            && self.receiver_sites.is_empty()
             && self.settled_buffers.is_empty()
             && self.buffered.is_empty())
         {

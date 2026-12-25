@@ -488,7 +488,6 @@ fn a_mixed_value_is_refused_where_its_member_is_unknown() {
         "[u,1]",
         "f true == f false",
         "f true + 1",
-        "(f true).raw",
         "(f true) 1",
         "my xs:list int = [f true]",
         "case f true:\n    x -> x",
@@ -497,4 +496,135 @@ fn a_mixed_value_is_refused_where_its_member_is_unknown() {
         let src = format!("{RULES}\nmy u = user_id {{raw:7}}\n{MIXED}{body}");
         assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
     }
+}
+
+const VEC: &str = "struct vec {x:int} with:
+    our a.plus(n:int) = a.x + n
+    our a.two (n:int) (m:int) = a.x + n * m
+    our a.both(b:vec) = vec {x:a.x + b.x}
+    our a.app(f:int->int) = f a.x
+    our a.len = a.x
+    our a.infer n = n + 1
+my v = vec {x:100}
+cast(x:user_id): vec = vec {x:x.raw}
+cast(x:int): vec = vec {x:x}
+";
+
+const SIZE: &str = "role Size 'a:
+    our a.size: int
+    our a.more: int -> int
+impl Size int:
+    our a.size = a * 10
+    our a.more n = a + n
+";
+
+#[test]
+fn an_argument_of_a_method_enters_its_declared_type() {
+    for (body, expected) in [
+        ("(v.plus u, v.plus(u), v.plus 7)", "(107, 107, 107)"),
+        ("(v.plus (f true), v.plus (f false))", "(107, 101)"),
+        ("((v.both 2).x, (v.both u).x)", "(102, 107)"),
+        ("(v.two u u, v.two(u)(u), v.two(u, u))", "(149, 149, 149)"),
+        ("v.app (\\n -> user_id {raw:n})", "100"),
+        ("my p = v.plus\nmy q = v.two u\n(p u, q u)", "(107, 149)"),
+        ("my k p = v.plus p\n(k u, k 3)", "(107, 103)"),
+        ("(v.plus 1).add u", "108"),
+    ] {
+        mixed(&format!("{VEC}{body}"), expected);
+    }
+    mixed(&format!("{SIZE}(5.more u, 5.more (f true))"), "(12, 12)");
+    results(
+        "struct holder {f:int->int}\nmy h = holder {f:\\n -> n + 1}\nh.f u",
+        "8",
+    );
+}
+
+#[test]
+fn a_known_receiver_fixes_the_other_operand_of_an_arithmetic_method() {
+    for (body, expected) in [
+        ("(2.add u, 10.sub u, 7.eq u)", "(9, 3, true)"),
+        ("(2.add (f true), 2.add (f false))", "(9, 3)"),
+        ("(1.add (2.add u), (1.add 2).add u)", "(10, 10)"),
+        // A numeric width needs no rule and keeps the usual join.
+        ("1.add 2.5", "3.5"),
+    ] {
+        mixed(body, expected);
+    }
+}
+
+#[test]
+fn an_argument_is_not_converted_without_a_declared_type() {
+    for body in [
+        "v.infer u",
+        "my k x = 5.add x\nk u",
+        "my k p = p.add u\nk 5",
+        "u.add 2",
+        "2.5.mul u",
+        "v + 1",
+        "2 + u",
+    ] {
+        refused(&format!("{VEC}{body}"));
+    }
+}
+
+#[test]
+fn a_union_receiver_enters_the_only_type_with_the_method() {
+    for (body, expected) in [
+        ("my x = f true\n(x.add 2, x.eq 7)", "(9, true)"),
+        ("((f true).size, (f false).size)", "(70, 10)"),
+        ("((f true).more 2, (f true).more u)", "(9, 14)"),
+        ("my p = (f true).more\np u", "14"),
+        ("((f true).add 2).add (f true)", "16"),
+        (
+            "my k b = (if b: u else: 1).size\n(k true, k false)",
+            "(70, 10)",
+        ),
+        ("[true,false].map (\\b -> (f b).size)", "[70, 10]"),
+        // A field is a candidate in the same way as a method.
+        ("((f true).raw, (f false).raw)", "(7, 1)"),
+        // Another selection still computes one of the members.
+        (
+            "my k b = (if b: u else: 1.add 1).size\n(k true, k false)",
+            "(70, 20)",
+        ),
+        ("my w b = if b: (f true).size else: u\n(w true).add 1", "71"),
+    ] {
+        mixed(&format!("{SIZE}{body}"), expected);
+    }
+    let three = format!(
+        "{VEC}my g n = if n == 0: v elsif n == 1: u else: 5\n\
+         ((g 0).len, (g 1).len, (g 2).len, (g 2).plus u)"
+    );
+    results(&three, "(100, 7, 5, 12)");
+}
+
+#[test]
+fn a_union_receiver_needs_a_rule_for_every_other_member() {
+    for body in [
+        "my g b = if b: \"s\" else: v\n(g true).len",
+        "my g n = if n == 0: u elsif n == 1: 1 else: ()\n(g 0).add 1",
+    ] {
+        let lib = Prelude::standard().unwrap();
+        let src = format!("{RULES}\nmy u = user_id {{raw:7}}\n{VEC}{body}");
+        assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn a_method_of_two_members_is_ambiguous_until_an_annotation_selects_one() {
+    let two =
+        format!("{MIXED}{SIZE}impl Size user_id:\n    our a.size = 0\n    our a.more n = n\n");
+    let src = format!("{RULES}\nmy u = user_id {{raw:7}}\n{two}(f true).size");
+    let error = Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .err()
+        .unwrap();
+    assert_eq!(error.cause, Cause::Ambiguous("size".into()));
+    let hint = error.unsupported_hint().unwrap();
+    assert!(hint.contains("`int | user_id`"), "{hint}");
+    results(
+        &format!("{two}my a:int = f true\nmy b:user_id = f true\n(a.size, b.size)"),
+        "(70, 0)",
+    );
 }
