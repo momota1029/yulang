@@ -792,6 +792,35 @@ impl Catalog {
         self.labels.get(&parent).map_or(written, String::as_str)
     }
 
+    pub(super) fn unhandled(&self, id: usize, site: &Node) -> Diagnostic {
+        let mark = &self.ops[id].mark;
+        Diagnostic {
+            operation: self.operation_name(mark.parent, id).map(Into::into),
+            ..error(site, Cause::Unhandled(mark.clone()))
+        }
+    }
+
+    // Only a rejected program needs the way back from an operation to its
+    // name. An import has a short and a long name, so take the short one.
+    fn operation_name(&self, parent: u64, id: usize) -> Option<String> {
+        let own = self.names.iter().filter(|(_, e)| e.0 == parent);
+        let scoped = self
+            .scoped
+            .iter()
+            .filter(|(_, owners)| owners.values().any(|e| e.0 == parent));
+        let imported = self.imports.iter().filter(|(_, e)| e.1 == parent);
+        let names = own
+            .map(|(name, _)| name)
+            .chain(scoped.map(|(name, _)| name))
+            .chain(imported.map(|(name, _)| name));
+        let effect = match self.labels.get(&parent) {
+            Some(path) => path,
+            None => names.min_by_key(|name| (name.len(), *name))?,
+        };
+        let (op, _) = self.by_parent.get(&parent)?.iter().find(|e| *e.1 == id)?;
+        Some(format!("{effect}::{op}"))
+    }
+
     // Why a name denotes no effect.
     pub(in super::super) fn unknown_family(&self, name: String, site: &Node) -> Diagnostic {
         error(

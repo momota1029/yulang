@@ -496,6 +496,87 @@ fn unsupported_calls_keep_the_source_range_and_offer_a_verified_repair() {
 }
 
 #[test]
+fn a_leftover_effect_is_named_and_the_offered_repairs_compile() {
+    let ask = "act ask:\n    our get: () -> int\nstruct p {x:int}\n";
+    let twice = "my twice() =\n    my a = ask::get()\n    my b = ask::get()\n    a + b\n";
+    let once = "my run() = catch twice():\n    ask::get(), k -> k 5\n";
+    let again = "my run(f: [_] int) = catch f:\n    ask::get(), k -> run (k 5)\n    v -> v\n";
+    let role = |row: &str| format!("role R 'a:\n    our a.go: {row}int\n");
+    let bare = "impl R p:\n    our a.go = ask::get()\n";
+    let used = "say (p {x:1}).go";
+    let check = |program: &str| cli(&["run", "-e", program]);
+    let rejected = |program: String, parts: &[&str]| {
+        let out = check(&program);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{program}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.contains("hint: ") && !err.contains("Mark"), "{err}");
+        for part in parts {
+            assert!(err.contains(part), "{part}: {err}");
+        }
+    };
+    let accepted = |program: String, expected: &str| {
+        let out = check(&program);
+        assert!(out.status.success(), "{program}: {out:?}");
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), expected);
+    };
+    // §5.3. The second request passes the handler of the first one.
+    rejected(
+        format!("{ask}{twice}{once}say (run())"),
+        &[
+            "Unhandled(\"ask::get\")",
+            "    my b = ask::get()",
+            "after `k`",
+        ],
+    );
+    accepted(format!("{ask}{twice}{again}say (run (twice()))"), "10\n");
+    // §6.1. A role signature without a row declares a pure result.
+    let implementation = "    our a.go = ask::get()";
+    rejected(
+        format!("{}{ask}{bare}{used}", role("")),
+        &["UndeclaredEffect(\"ask\")", implementation, "`[ask]`"],
+    );
+    let handled = "say (catch (p {x:1}).go:\n    ask::get(), k -> k 5)";
+    accepted(format!("{}{ask}{bare}{handled}", role("[ask] ")), "5\n");
+    let wrapped = "impl R p:\n    our a.go = run (ask::get())\n";
+    accepted(format!("{}{ask}{again}{wrapped}{used}", role("")), "5\n");
+    // The implementation itself fixes the row of an associated type.
+    let own = |row: &str| {
+        format!(
+            "role R 'a:\n    type eff\n    our a.go: [eff] int\n{ask}\
+             impl R p:\n    type eff = [{row}]\n    our a.go = ask::get()\n"
+        )
+    };
+    rejected(
+        format!("{}{used}", own("")),
+        &[
+            "UndeclaredEffect(\"ask\")",
+            "in a `type` of this implementation",
+        ],
+    );
+    accepted(format!("{}{handled}", own("ask")), "5\n");
+    // An error is an effect too, and a value of a wrong type is not.
+    let bad = "struct p {x:int}\nerror bad:\n    big int\n";
+    rejected(
+        format!(
+            "{}{bad}impl R p:\n    our a.go = fail bad::big 1\n{used}",
+            role("")
+        ),
+        &["UndeclaredEffect(\"bad\")", "`[bad]`"],
+    );
+    let out = check(&format!(
+        "{}{ask}impl R p:\n    our a.go = \"x\"\n{used}",
+        role("")
+    ));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("InconsistentTypes"), "{err}");
+    // The library calls this body, which still belongs to the program.
+    rejected(
+        format!("{ask}impl Display p:\n    our a.show = \"%{{ask::get()}}\"\nsay (p {{x:1}})"),
+        &["UndeclaredEffect(\"ask\")", "    our a.show ="],
+    );
+}
+
+#[test]
 fn inline_accepts_all_spellings_and_preserves_the_source() {
     for args in [
         &["run", "-e", "my x = 40\nsay: x + 2"][..],

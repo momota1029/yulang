@@ -142,11 +142,16 @@ our read ()=(w {{x:true}}).f"
             if cap == "int" && effect == "[ask]" {
                 evaluate(&program, "[ask] ", "42");
             } else {
+                let cause = if cap == "int" {
+                    Cause::UndeclaredEffect("ask".into())
+                } else {
+                    Cause::InconsistentTypes
+                };
                 assert_eq!(
                     reject(format!(
                         "{EFFECT}\n{GENERIC}\n{program}\ncatch read (): ask::get(),_ -> 42"
                     )),
-                    Cause::InconsistentTypes,
+                    cause,
                     "{program}"
                 );
             }

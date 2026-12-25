@@ -21,7 +21,7 @@ impl Analysis {
         if !problems.is_empty() {
             return;
         }
-        let mut message = format!("{:?}", error.cause);
+        let mut message = error.summary();
         if let Some(hint) = error.unsupported_hint() {
             message.push('\n');
             message.push_str(&hint);

@@ -221,14 +221,10 @@ impl Driver<'_> {
             || g.selection_error.is_some()
             || !g.elements.is_empty()
             || !g.covered(now, &[])
-            || g.visible(now).iter().any(|op| {
-                !allowed
-                    .iter()
-                    .any(|x| (x.parent, x.op) == (op.parent, op.op))
-            })
         {
             return Err(mismatch(expr));
         }
+        methods::bounded(&g, now, allowed, expr)?;
         self.publish_plans(&mut g);
         Ok(())
     }

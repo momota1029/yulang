@@ -75,6 +75,8 @@ pub struct Diagnostic {
     pub cause: Cause,
     /// The constructor of a missing case or a named value that lacks Display.
     pub constructor: Option<Box<str>>,
+    /// The source name of an operation that no handler receives.
+    pub operation: Option<Box<str>>,
     /// Evidence for an incompatible shape, if the failing edge is known.
     pub shape: Option<Box<ShapeMismatch>>,
     pub origins: Option<Box<TypeOrigins>>,
@@ -172,6 +174,8 @@ pub enum Cause {
     Unhandled(crate::effect::Mark),
     UnhandledLabel(String),
     UnhandledReference,
+    /// An effect of an implementation outside the row of its method.
+    UndeclaredEffect(String),
     NonExhaustiveCase,
     RefutableParameter,
     AlternativeBindings,
@@ -230,6 +234,7 @@ fn syntax_error(range: Range<usize>) -> Diagnostic {
         range,
         cause: Cause::Syntax,
         constructor: None,
+        operation: None,
         shape: None,
         origins: None,
         source: None,
@@ -328,6 +333,7 @@ fn error(node: &Node, cause: Cause) -> Diagnostic {
         range: usize::from(r.start())..usize::from(r.end()),
         cause,
         constructor: None,
+        operation: None,
         shape: None,
         origins: None,
         source: None,

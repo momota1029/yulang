@@ -231,10 +231,7 @@ impl Effects {
             .iter()
             .find(|q| !transferred.contains(&q.pc) && self.catalog.terminal(q.operation).is_none())
         {
-            return Err(error(
-                &q.site,
-                Cause::Unhandled(self.catalog.ops[q.operation].mark.clone()),
-            ));
+            return Err(self.catalog.unhandled(q.operation, &q.site));
         }
         Ok(())
     }
@@ -425,10 +422,7 @@ impl Driver<'_> {
             if let Some(&query) = self.effects.catalog.layout.get(&operation) {
                 return self.layout_query(query, arg, site);
             }
-            return Err(error(
-                site,
-                Cause::Unhandled(self.effects.catalog.ops[operation].mark.clone()),
-            ));
+            return Err(self.effects.catalog.unhandled(operation, site));
         }
         if let Some((index, action)) = self.junction_target(env, operation) {
             return self.junction_operation(index, action, arg, site);

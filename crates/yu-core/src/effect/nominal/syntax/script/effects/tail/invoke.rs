@@ -189,7 +189,7 @@ impl Driver<'_> {
                     self.effects.parents[id].contains(&sig.mark.parent) && !q.hidden.contains(id)
                 })
             {
-                return Err(error(&q.site, Cause::Unhandled(sig.mark.clone())));
+                return Err(self.effects.catalog.unhandled(q.operation, &q.site));
             }
             let (group, order) = row
                 .entry((

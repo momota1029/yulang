@@ -104,6 +104,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         cause: Cause::Unsupported(K::StringLiteral),
                         source: None,
                         constructor: None,
+                        operation: None,
                         shape: None,
                         origins: None,
                     });
@@ -149,6 +150,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         cause,
                         source: None,
                         constructor: None,
+                        operation: None,
                         shape: None,
                         origins: None,
                     })?;

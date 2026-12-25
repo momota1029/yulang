@@ -190,20 +190,21 @@ catch probe(): ask::get n,k -> k n"
     // A second request would escape the shallow handler.
     assert_eq!(compile(&src).run(&mut Vec::new(), 20).unwrap(), ["23"]);
     let lib = Prelude::standard().unwrap();
-    for bad in [
-        defs.replace("type eff=[ask]", "type eff=[]"),
-        defs.replace("twice+1", "false"),
-        defs.replace("type eff=[ask]", "type eff=[]")
-            .replace("twice+1", "1"),
+    let undeclared = || Cause::UndeclaredEffect("ask".into());
+    for (cause, bad) in [
+        (undeclared(), defs.replace("type eff=[ask]", "type eff=[]")),
+        (Cause::InconsistentTypes, defs.replace("twice+1", "false")),
+        (
+            undeclared(),
+            defs.replace("type eff=[ask]", "type eff=[]")
+                .replace("twice+1", "1"),
+        ),
     ] {
         assert_eq!(
             lib.compile_script(bad.clone().into()).err().unwrap().cause,
-            Cause::InconsistentTypes
+            cause
         );
-        assert_eq!(
-            lib.inspect_script(bad.into()).err().unwrap().cause,
-            Cause::InconsistentTypes
-        );
+        assert_eq!(lib.inspect_script(bad.into()).err().unwrap().cause, cause);
     }
 }
 
@@ -279,19 +280,30 @@ my inc n = n + 1
 #[test]
 fn callback_constraints_are_checked_in_unused_members_and_clients() {
     let lib = Prelude::standard().unwrap();
-    for src in [
-        format!("{VISIT}\nour bad () = b.visit 2"),
-        format!("{VISIT}\nour bad () = later b (\\_ -> true)"),
-        format!("{VISIT}\nour bad b = b.visit (\\x -> x + 1)"),
-        VISIT.replace("catch f(): ask::get(), k -> b.v", "f()"),
-        VISIT.replace("-> b.v", "-> k b.v"),
-        VISIT.replace("f():", "f 1:"),
+    let types = Cause::InconsistentTypes;
+    let effect = Cause::UndeclaredEffect("ask".into());
+    for (cause, src) in [
+        (&types, format!("{VISIT}\nour bad () = b.visit 2")),
+        (
+            &types,
+            format!("{VISIT}\nour bad () = later b (\\_ -> true)"),
+        ),
+        (
+            &types,
+            format!("{VISIT}\nour bad b = b.visit (\\x -> x + 1)"),
+        ),
+        (
+            &effect,
+            VISIT.replace("catch f(): ask::get(), k -> b.v", "f()"),
+        ),
+        (&effect, VISIT.replace("-> b.v", "-> k b.v")),
+        (&types, VISIT.replace("f():", "f 1:")),
     ] {
         for result in [
             lib.inspect_script(src.clone().into()).err(),
             lib.compile_script(src.clone().into()).err(),
         ] {
-            assert_eq!(result.expect(&src).cause, Cause::InconsistentTypes, "{src}");
+            assert_eq!(&result.expect(&src).cause, cause, "{src}");
         }
     }
 }

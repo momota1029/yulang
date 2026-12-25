@@ -128,14 +128,15 @@ our work ()=at (duo {{left:4,right:5}}) false
 our h (x:[ask] int)=catch x: ask::get(),k -> k true + k false
 h (work())"
     );
-    assert_eq!(reject(&source), Cause::InconsistentTypes);
+    let effect = Cause::UndeclaredEffect("ask".into());
+    assert_eq!(reject(&source), effect);
     let unused = source.split("our at").next().unwrap();
-    assert_eq!(reject(unused), Cause::InconsistentTypes);
+    assert_eq!(reject(unused), effect);
     let sibling = format!(
         "act other:\n    our read: () -> int\n{}",
         unused.replace("-> answer", "-> [other] answer")
     );
-    assert_eq!(reject(&sibling), Cause::InconsistentTypes);
+    assert_eq!(reject(&sibling), effect);
     let handled = source.replace(
         "if ask::get():",
         "if (catch ask::get(): ask::get(),_ -> true):",
@@ -257,9 +258,15 @@ our run (a:[ask] int)=catch a: ask::get(), k -> k true + k false
 
 #[test]
 fn check_associated_rows_before_any_use_including_wrong_kinds() {
-    for rhs in ["[]", "'[]", "[ask] int", "int"] {
+    let effect = Cause::UndeclaredEffect("ask".into());
+    for (rhs, cause) in [
+        ("[]", &effect),
+        ("'[]", &effect),
+        ("[ask] int", &Cause::InconsistentTypes),
+        ("int", &Cause::InconsistentTypes),
+    ] {
         let bad = ASSOCIATED.replace("effects = [ask]", &format!("effects = {rhs}"));
-        assert_eq!(reject(&bad), Cause::InconsistentTypes, "{rhs}");
+        assert_eq!(&reject(&bad), cause, "{rhs}");
     }
     for decl in [
         "",

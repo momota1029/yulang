@@ -776,7 +776,11 @@ impl Driver<'_> {
         .map_err(|mut diagnostic| {
             // Only an error relative to the imported body moves to the call.
             // A callback may already have located it in a user document.
-            if diagnostic.source.is_none() && f.body.ancestors().last() != site.ancestors().last() {
+            // An implementation keeps the place of its own body.
+            if diagnostic.source.is_none()
+                && !matches!(diagnostic.cause, Cause::UndeclaredEffect(_))
+                && f.body.ancestors().last() != site.ancestors().last()
+            {
                 diagnostic.range = site.text_range().into();
             }
             diagnostic

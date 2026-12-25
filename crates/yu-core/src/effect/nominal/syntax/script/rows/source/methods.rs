@@ -4,6 +4,20 @@
 use super::*;
 use attached::{Body, Column, Output};
 
+/// §6.1. The row of a method bounds the effects of its implementation.
+/// A signature without a row declares a pure result.
+pub(super) fn bounded(g: &Graph, now: Id, allowed: &[Operation], expr: &Node) -> Check<()> {
+    let declared = |op: &&Operation| {
+        allowed
+            .iter()
+            .any(|x| (x.parent, x.op) == (op.parent, op.op))
+    };
+    match g.visible(now).iter().find(|op| !declared(op)) {
+        Some(op) => Err(error(expr, Cause::UndeclaredEffect(op.name.to_string()))),
+        None => Ok(()),
+    }
+}
+
 impl Driver<'_> {
     // §6.2. A Fold dictionary is valid for every accumulator, receiver
     // argument and callback. Check independently of concrete invocations.
@@ -91,13 +105,10 @@ impl Driver<'_> {
         if let Some(e) = schedule.invalid.or(schedule.missing) {
             return Err(e);
         }
-        if solved != Some(true)
-            || g.selection_error.is_some()
-            || !g.elements.is_empty()
-            || !g.visible(now).is_empty()
-        {
+        if solved != Some(true) || g.selection_error.is_some() || !g.elements.is_empty() {
             return Err(mismatch(expr));
         }
+        bounded(&g, now, &[], expr)?;
         if self.selections.is_some() {
             members::implementation(self, &g, expr, receiver);
         }
@@ -140,15 +151,10 @@ impl Driver<'_> {
             || g.selection_error.is_some()
             || !g.elements.is_empty()
             || !g.covered(now, &body.projected)
-            || g.visible(now).iter().any(|op| {
-                !body
-                    .declared
-                    .iter()
-                    .any(|x| (x.parent, x.op) == (op.parent, op.op))
-            })
         {
             return Err(mismatch(expr));
         }
+        bounded(&g, now, &body.declared, expr)?;
         #[cfg(test)]
         if matches!(body.output, Output::Direct(Column::Parameter(_)))
             && let Some(report) = &g.local_report

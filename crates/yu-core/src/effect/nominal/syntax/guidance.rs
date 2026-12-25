@@ -3,6 +3,9 @@
 //! from the check that rejected the program.
 use super::{Cause, Diagnostic, K, Node, unsupported};
 
+// §5.3.
+const ONE_REQUEST: &str = "If a `catch` already covers it, its arm must also handle what runs after `k`, because a handler receives one request.";
+
 impl Diagnostic {
     /// The named constructor is known at both the declaration check and
     /// the point where a generic console operation selects Display.
@@ -10,6 +13,15 @@ impl Diagnostic {
         Self {
             constructor: Some(owner.into()),
             ..unsupported(site)
+        }
+    }
+
+    /// The cause as a client shows it. A mark counts declarations, so
+    /// its numbers mean nothing outside the compiler.
+    pub fn summary(&self) -> String {
+        match (&self.cause, &self.operation) {
+            (Cause::Unhandled(_), Some(name)) => format!("Unhandled({name:?})"),
+            (cause, _) => format!("{cause:?}"),
         }
     }
 
@@ -45,6 +57,17 @@ impl Diagnostic {
             Cause::MissingImpl { method, receiver } if method.contains("::") => {
                 return Some(format!(
                     "No implementation of `{method}` matches result parameter `{receiver}`. Check the result type and the available implementations."
+                ));
+            }
+            Cause::Unhandled(_) => {
+                let name = self.operation.as_ref()?;
+                return Some(format!(
+                    "No handler receives this `{name}`. Wrap the computation in a `catch` with an arm for `{name}`. {ONE_REQUEST}"
+                ));
+            }
+            Cause::UndeclaredEffect(name) => {
+                return Some(format!(
+                    "This implementation can still perform `{name}`, but the method does not declare it. Handle it in the body, or declare `[{name}]` where the row of the method comes from: before the result type in the role, or in a `type` of this implementation. {ONE_REQUEST}"
                 ));
             }
             Cause::Unsupported(form) => form,

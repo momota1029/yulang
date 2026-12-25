@@ -82,6 +82,7 @@ impl Catalog {
                                 field,
                             },
                             constructor: None,
+                            operation: None,
                             shape: None,
                             origins: None,
                         });

@@ -286,7 +286,7 @@ fn run() -> Result<ExitCode, String> {
     let diagnostic = |e: yu_core::effect::nominal::syntax::Diagnostic| {
         let entry = source;
         let source = e.source.as_deref().unwrap_or(source);
-        let at = format!("{}:{:?}: {:?}", source.display(), e.range, e.cause);
+        let at = format!("{}:{:?}: {}", source.display(), e.range, e.summary());
         if let Some(hint) = e.unsupported_hint() {
             let excerpt = e
                 .excerpt(&text)

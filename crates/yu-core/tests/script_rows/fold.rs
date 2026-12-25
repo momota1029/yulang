@@ -453,37 +453,54 @@ say: get_key 2"#;
 
 #[test]
 fn check_the_whole_dictionary_even_if_no_one_calls_it() {
-    for src in [
-        "struct duo 'k 'v { key:'k, value:'v } with:
+    let types = Cause::InconsistentTypes;
+    let output = Cause::UndeclaredEffect("out".into());
+    for (cause, src) in [
+        (
+            &types,
+            "struct duo 'k 'v { key:'k, value:'v } with:
     impl Fold:
         type item = ('k,'v)
         our p.fold z f = f z (p.value,p.key)",
-        "struct bag 'a { xs:list 'a } with:
+        ),
+        (
+            &types,
+            "struct bag 'a { xs:list 'a } with:
     impl Fold:
         type item = 'a
         our p.fold z f = p.xs.fold 1 f",
-        "struct bag 'a { xs:list 'a } with:
+        ),
+        (
+            &types,
+            "struct bag 'a { xs:list 'a } with:
     impl Fold:
         type item = 'a
         our p.fold z f = f z 3",
-        "struct reader 'a 'e { x:'a, observe:'a -> ['e] bool } with:
+        ),
+        (
+            &types,
+            "struct reader 'a 'e { x:'a, observe:'a -> ['e] bool } with:
     impl Fold:
         type item = 'a
         our p.fold z f =
             if p.observe p.x: f z p.x
             else: z",
-        "struct bag 'a { xs:list 'a } with:
+        ),
+        (
+            &output,
+            "struct bag 'a { xs:list 'a } with:
     impl Fold:
         type item = 'a
         our p.fold z f =
             say 1
             p.xs.fold z f",
+        ),
     ] {
         let e = Prelude::standard()
             .unwrap()
             .compile_script(src.into())
             .err()
             .unwrap_or_else(|| panic!("accepted {src}"));
-        assert_eq!(e.cause, Cause::InconsistentTypes, "{src}");
+        assert_eq!(&e.cause, cause, "{src}");
     }
 }

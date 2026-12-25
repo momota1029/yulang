@@ -247,6 +247,7 @@ struct Related {
 impl From<Diagnostic> for Problem {
     fn from(diagnostic: Diagnostic) -> Self {
         let hint = diagnostic.unsupported_hint();
+        let message = diagnostic.summary();
         let mut related = Vec::new();
         if let Some(origins) = diagnostic.origins {
             let pair = [("expected", origins.expected), ("actual", origins.actual)];
@@ -280,7 +281,7 @@ impl From<Diagnostic> for Problem {
             }
         }
         Self {
-            message: format!("{:?}", diagnostic.cause),
+            message,
             hint,
             start: Some(diagnostic.range.start),
             end: Some(diagnostic.range.end),

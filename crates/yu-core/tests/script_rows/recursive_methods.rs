@@ -197,6 +197,6 @@ fn the_associated_row_reaches_both_shots_of_the_recursive_suffix() {
             .err()
             .unwrap()
             .cause,
-        Cause::InconsistentTypes
+        Cause::UndeclaredEffect("ask".into())
     );
 }

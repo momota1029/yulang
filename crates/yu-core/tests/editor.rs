@@ -25,6 +25,22 @@ fn display_failure_in_an_unused_body_names_the_receiver() {
 }
 
 #[test]
+fn a_leftover_effect_is_named_at_the_body_that_performs_it() {
+    let source = "act ask:\n    our get: () -> int\nrole R 'a:\n    our a.go: int\n\
+                  struct p {x:int}\nimpl R p:\n    our a.go = ask::get()\nsay 1";
+    let a = analyze(source);
+    let p = &a.files[0].problems[0];
+    assert_eq!(&source[p.range.clone()], "ask::get()");
+    assert!(
+        p.message.contains("UndeclaredEffect(\"ask\")"),
+        "{}",
+        p.message
+    );
+    let fixed = analyze(&source.replace("a.go: int", "a.go: [ask] int"));
+    assert!(fixed.files[0].problems.is_empty());
+}
+
+#[test]
 fn saved_module_inputs_include_absent_candidates_only_for_disk_analysis() {
     let root = std::env::temp_dir().join(format!("yu-unsaved-{}", std::process::id()));
     assert!(!root.exists());
