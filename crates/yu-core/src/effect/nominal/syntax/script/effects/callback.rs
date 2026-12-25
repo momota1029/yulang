@@ -1340,11 +1340,12 @@ impl Driver<'_> {
             .map_err(|e| self.locate(ty, e))
     }
 
-    // The path of a linked structure belongs to its name.
+    // The path of a linked structure or an enum belongs to its name.
     fn endpoint_parts(&self, ty: &Node) -> std::iter::Peekable<impl Iterator<Item = Node> + use<>> {
         let linked = self
             .link
-            .is_some_and(|link| link.endpoint_structure(ty).is_some());
+            .is_some_and(|link| link.endpoint_structure(ty).is_some())
+            || self.annotated_enum(ty).is_some();
         ty.children()
             .filter(move |n| !linked || n.kind() != K::TypePathTail)
             .peekable()
@@ -1688,7 +1689,7 @@ impl Driver<'_> {
             {
                 return Ok(Some(Endpoint::Structure(layout.id)));
             }
-            if let Some(owner) = self.types_at(ty).owner(&name)
+            if let Some((owner, _)) = self.annotated_enum(ty)
                 && self.types.layout(owner).0 == 0
             {
                 return Ok(Some(Endpoint::Enum(owner)));

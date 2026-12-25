@@ -78,6 +78,8 @@ pub(super) struct Link {
     // share the lexical stream with values, even though their declarations
     // do not execute initializers.
     structures: HashMap<String, StructureDeclaration>,
+    // The path of each enum by its key. Its constructors have no slot.
+    enums: HashMap<String, String>,
     annotations: HashMap<Node, StructureAnnotation>,
     imported_reference: bool,
     type_alias_names: HashSet<String>,
@@ -207,6 +209,7 @@ type Locals = HashMap<String, Vec<Local>>;
 struct Scope {
     type_scope_root: Option<Node>,
     enum_globs: Vec<String>,
+    enums: HashMap<String, usize>,
     // The enclosing file's projection, also for its inline modules.
     control_names: bool,
     parent: Option<usize>,
@@ -384,6 +387,10 @@ impl Link {
                 let name = at.qualified_name(&identifier(item)?, false).unwrap();
                 link.structures
                     .insert(at.key(), StructureDeclaration::read(item, name));
+            } else if item.kind() == K::EnumDeclaration {
+                let at = link.at(i);
+                let name = at.qualified_name(&identifier(item)?, false).unwrap();
+                link.enums.insert(at.key(), name);
             }
         }
         link.resolve_imports(lib, pending)?;
@@ -396,8 +403,9 @@ impl Link {
                 && let Some((id, name)) = frame
                     .local
                     .iter()
-                    .filter(|(name, _)| frame.imports.conflicts(name))
                     .map(|(name, ids)| (ids[0].position, name))
+                    .chain(frame.enums.iter().map(|(name, &id)| (id, name)))
+                    .filter(|(_, name)| frame.imports.conflicts(name))
                     .min_by_key(|p| p.0)
             {
                 let site = &link.items[id];
@@ -712,6 +720,7 @@ impl Link {
         let qualified = parts.peek().is_some_and(|n| n.kind() == K::TypePathTail);
         if !qualified
             && self.structures.is_empty()
+            && self.enums.is_empty()
             && !self.imported_reference
             && self.type_alias_names.is_empty()
         {
@@ -734,6 +743,10 @@ impl Link {
         if (bare || input) && self.type_aliases.contains_at(ty, name) {
             // The nearer transparent declaration hides an outer
             // nominal declaration. It owns no constructor slot.
+            return Ok((None, false));
+        }
+        if !qualified && self.names_enum(self.owners[i], name, ty) {
+            // Its table holds the identity. It has no constructor slot.
             return Ok((None, false));
         }
         let hidden_alias = bare
@@ -1443,7 +1456,9 @@ impl Loader<'_> {
                 // File modules need an explicit cross-file scope link.
                 K::ActDeclaration
                     if parent.is_none() || root.kind() == K::IndentedStatementBlock => {}
-                K::RoleDeclaration | K::ImplDeclaration if parent.is_none() => {
+                K::RoleDeclaration | K::ImplDeclaration | K::ErrorDeclaration
+                    if parent.is_none() =>
+                {
                     self.link.headers.push(node);
                     continue;
                 }
@@ -1469,6 +1484,7 @@ impl Loader<'_> {
                     });
                     continue;
                 }
+                K::EnumDeclaration => self.enumeration(id, &node)?,
                 K::BindingStatement | K::StructDeclaration | K::TypeDeclaration => {
                     if super::aliases::declaration(&node) {
                         if tokens(&node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw)) {
@@ -1548,6 +1564,21 @@ impl Loader<'_> {
             self.link.items.push(node);
         }
         Ok(id)
+    }
+
+    // The name of an enum is a type and a path, so it hides no value of
+    // the same spelling. Exports do share one table.
+    fn enumeration(&mut self, id: usize, node: &Node) -> Result<(), Diagnostic> {
+        let name = identifier(node)?;
+        let index = self.link.items.len();
+        let scope = &mut self.link.scopes[id];
+        if tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw))
+            && scope.exported.insert(name.clone(), index).is_some()
+            || scope.enums.insert(name.clone(), index).is_some()
+        {
+            return Err(error(node, Cause::Duplicate(name)));
+        }
+        Ok(())
     }
 
     fn mount(

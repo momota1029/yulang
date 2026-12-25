@@ -85,7 +85,7 @@ impl Driver<'_> {
         let types = self.types_at(&head);
         let tag = if let Some((owner, leaf)) = path {
             let variant = identifier(&leaf)?;
-            if let Some(id) = types.owner(&owner) {
+            if let Some(id) = types.family(&owner, &head)? {
                 Tag::Enum(
                     types
                         .constructor(id, &variant)

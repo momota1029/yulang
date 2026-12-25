@@ -228,12 +228,11 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let qualified_opt = self.qualified_opt_annotation(ty);
-        let (name, resolved) = if qualified_opt {
-            ("opt".to_owned(), self.lib.exports.owner("opt"))
+        let (name, resolved, length) = if qualified_opt {
+            ("opt".to_owned(), self.lib.exports.owner("opt"), 3)
         } else {
-            let name = identifier(ty)?;
-            let resolved = self.types_at(ty).owner(&name);
-            (name, resolved)
+            let (resolved, length) = self.annotated_enum(ty).unzip();
+            (identifier(ty)?, resolved, length.unwrap_or(0))
         };
         let valid = if qualified_opt || resolved != self.types.owner(&name) {
             self.all_tags(
@@ -246,8 +245,7 @@ impl Driver<'_> {
         if !valid {
             return Err(value.incompatible(site, &name));
         }
-        let prefix =
-            usize::from(rows::annotation(ty).is_some()) + if qualified_opt { 3 } else { 0 };
+        let prefix = usize::from(rows::annotation(ty).is_some()) + length;
         let args = ty
             .children()
             .skip(prefix)

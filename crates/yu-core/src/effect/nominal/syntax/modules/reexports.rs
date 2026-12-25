@@ -84,6 +84,8 @@ impl Link {
         let mut lexical = HashMap::new();
         let mut libraries = HashMap::new();
         let mut unopened = Vec::new();
+        // A module merges with the companion of the enum that it names.
+        let mut both = Vec::new();
         let keys = super::super::script::result_members::member_keys(&self.headers)?;
         for site in pending {
             let node = site.node.clone();
@@ -105,11 +107,14 @@ impl Link {
                 continue;
             }
             match self.prepare(lib, site, &mut libraries, &mut lexical) {
-                Ok(Some(import)) => uses.push(import),
+                Ok(Some(import)) => {
+                    if import.glob.is_some() {
+                        both.push((owner, node));
+                    }
+                    uses.push(import);
+                }
                 Ok(None) => (),
-                Err(e)
-                    if matches!(e.cause, Cause::Unknown(_)) && self.can_open_enum(owner, &node) =>
-                {
+                Err(e) if matches!(e.cause, Cause::Unknown(_)) && self.can_open_enum(&node) => {
                     unopened.push((owner, node, e));
                 }
                 Err(e) => return Err(self.locate(&node, e)),
@@ -147,6 +152,12 @@ impl Link {
                 .map_err(|e| self.locate(&site, e))?;
         }
         self.scopes.truncate(original);
+        for (owner, node) in both {
+            if self.can_open_enum(&node) {
+                self.open_linked_enum(owner, &node)
+                    .map_err(|e| self.locate(&node, e))?;
+            }
+        }
         for (owner, node, error) in unopened {
             if !self
                 .open_enum(lib, owner, &node)
@@ -359,7 +370,12 @@ impl Link {
         true
     }
 
-    fn origins(
+    pub(super) fn exported_names(&self, scope: usize) -> impl Iterator<Item = &String> {
+        let frame = &self.scopes[scope];
+        frame.exported.keys().chain(frame.aliases.0.keys())
+    }
+
+    pub(super) fn origins(
         &self,
         scope: usize,
         name: &str,
@@ -601,6 +617,7 @@ impl Link {
                 if let Some(alias) = visible.next()
                     && visible.next().is_none()
                     && !self.structures.contains_key(&alias.origin.key)
+                    && !self.enums.contains_key(&alias.origin.key)
                     && alias.origin.key != super::super::prelude::REFERENCE_KEY
                     && let Some(label) = self.qualified_name(owner, name, true)
                 {

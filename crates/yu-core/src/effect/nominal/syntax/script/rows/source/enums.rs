@@ -437,17 +437,19 @@ pub(super) fn unary_annotation(d: &Driver<'_>, ty: &Node) -> Option<(Head, Node)
             args.next()?;
         }
     }
+    let owner = if qualified_opt {
+        d.lib.exports.owner("opt")?
+    } else {
+        let (owner, length) = d.annotated_enum(ty)?;
+        for _ in 0..length {
+            args.next()?;
+        }
+        owner
+    };
     let arg = args.next().filter(|p| p.kind() == K::TypeApplyArgument)?;
     if args.next().is_some() {
         return None;
     }
-    let (name, owner) = if qualified_opt {
-        ("opt".to_owned(), d.lib.exports.owner("opt")?)
-    } else {
-        let name = identifier(ty).ok()?;
-        let owner = d.types_at(ty).owner(&name)?;
-        (name, owner)
-    };
     if d.types.layout(owner).0 != 1 {
         return None;
     }
@@ -473,7 +475,7 @@ pub(super) fn unary_annotation(d: &Driver<'_>, ty: &Node) -> Option<(Head, Node)
         Head {
             owner: Nominal::Enum(owner),
             layout: None,
-            name: name.into(),
+            name: d.types.enum_name(owner).into(),
         },
         item,
     ))

@@ -355,7 +355,7 @@ impl Driver<'_> {
     }
 
     pub(super) fn import_linked_enums(&mut self, link: &super::super::modules::Link) -> Check<()> {
-        if !self.bundled.enum_scopes.is_empty() {
+        if link.declares_enums() || !self.bundled.enum_scopes.is_empty() {
             self.bundled.linked_enums = link.enum_scopes(&self.types)?;
         }
         Ok(())

@@ -870,7 +870,7 @@ impl Prelude {
                         .catalog
                         .error_decl(&item, &d.types, self.exports.acts.len())?;
                     if item.children().any(|n| n.kind() == K::DerivesClause) {
-                        sums.push(item);
+                        sums.push((identifier(&item)?, item));
                     }
                 }
                 K::ActDeclaration => {
@@ -898,9 +898,16 @@ impl Prelude {
                         statements.push(item);
                     }
                 }
-                K::EnumDeclaration if link.is_none() => {
-                    d.types.declare_script_enum(&item)?;
-                    sums.push(item);
+                K::EnumDeclaration => {
+                    if let Some(link) = link {
+                        let key = link.at(statements.len()).key();
+                        sums.push((link.enum_name(&key).unwrap().to_owned(), item.clone()));
+                        d.types.declare_linked_enum(&item, key)?;
+                        statements.push(item);
+                    } else {
+                        d.types.declare_script_enum(&item)?;
+                        sums.push((identifier(&item)?, item));
+                    }
                 }
                 K::UseDeclaration
                     if link.is_none()
@@ -1079,8 +1086,8 @@ impl Prelude {
                 d.structure(&node, name, position)?;
             }
         }
-        for sum in sums {
-            d.declare_variants(&sum)?;
+        for (name, sum) in sums {
+            d.declare_variants(&sum, name)?;
         }
         kinds::install(&mut d, stream)?;
         d.attached.list_keys |= d.attached.kinds.active;
@@ -1150,7 +1157,10 @@ impl Prelude {
                 d.export_companion(owner, item, &mut public)?;
                 continue;
             }
-            if matches!(item.kind(), K::ActDeclaration | K::StructDeclaration) {
+            if matches!(
+                item.kind(),
+                K::ActDeclaration | K::StructDeclaration | K::EnumDeclaration
+            ) {
                 continue;
             }
             let position = Some(i);

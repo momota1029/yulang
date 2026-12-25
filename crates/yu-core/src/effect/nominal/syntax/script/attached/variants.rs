@@ -6,8 +6,12 @@ mod parameters;
 pub(in super::super) use parameters::ParameterField;
 
 impl Driver<'_> {
-    pub(in super::super) fn declare_variants(&mut self, node: &Node) -> Check<()> {
-        let name = identifier(node)?;
+    // The name of the family qualifies the layouts of its alternatives.
+    pub(in super::super) fn declare_variants(&mut self, node: &Node, name: String) -> Check<()> {
+        let family = |d: &Self| {
+            let owner = d.types_at(node).owner(&identifier(node)?);
+            owner.ok_or_else(|| unsupported(node))
+        };
         if node
             .children()
             .any(|n| n.kind() == K::DeclarationTypeParameterList)
@@ -16,8 +20,7 @@ impl Driver<'_> {
                 return Err(unsupported(&clause));
             }
             if node.kind() == K::EnumDeclaration {
-                let owner = self.types.owner(&name).ok_or_else(|| unsupported(node))?;
-                self.declare_products(owner, &name, node)?;
+                self.declare_products(family(self)?, &name, node)?;
             }
             return Ok(());
         }
@@ -31,7 +34,7 @@ impl Driver<'_> {
         for variant in node.children().filter(|n| n.kind() == K::EnumVariant) {
             let label = identifier(&variant)?;
             let tag = if enumeration {
-                let owner = self.types.owner(&name).ok_or_else(|| unsupported(node))?;
+                let owner = family(self)?;
                 Tag::Enum(
                     self.types
                         .constructor(owner, &label)
@@ -269,7 +272,10 @@ impl Driver<'_> {
             .get(key)
             .cloned()
             .ok_or_else(|| mismatch(site))?;
-        if self.tag_name(&left, site)?.0 != self.tag_name(&right, site)?.0 {
+        // Enums of two modules can have the same name.
+        if self.tag_name(&left, site)?.0 != self.tag_name(&right, site)?.0
+            || matches!((&left, &right), (Tag::Enum(l), Tag::Enum(r)) if l.owner != r.owner)
+        {
             return Err(mismatch(site));
         }
         if left != right {

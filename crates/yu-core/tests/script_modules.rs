@@ -16,6 +16,9 @@ mod annotations;
 #[path = "script_modules/band.rs"]
 mod band;
 
+#[path = "script_modules/enums.rs"]
+mod enums;
+
 #[test]
 fn unused_ordinary_signatures_reject_undeclared_type_names() {
     let prelude = Prelude::standard().unwrap();

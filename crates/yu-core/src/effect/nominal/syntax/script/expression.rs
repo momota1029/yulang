@@ -1002,7 +1002,7 @@ impl Driver<'_> {
                 },
                 None,
             )
-        } else if let Some(owner) = self.types_at(first).owner(&name) {
+        } else if let Some(owner) = self.types_at(first).family(&name, first)? {
             let key = self
                 .types
                 .constructor(owner, &path)

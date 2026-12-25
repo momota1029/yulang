@@ -33,16 +33,24 @@ pub(super) fn member(
 
 impl Driver<'_> {
     pub(super) fn closed_enum_annotation(&self, ty: &Node) -> Option<usize> {
+        if ty.children().any(|tail| tail.kind() != K::TypePathTail) {
+            return None;
+        }
+        let (owner, _) = self.annotated_enum(ty)?;
+        (self.types.layout(owner).0 == 0).then_some(owner)
+    }
+
+    // The enum that the head of a written type names, and the number of
+    // nodes that its path takes.
+    pub(super) fn annotated_enum(&self, ty: &Node) -> Option<(usize, usize)> {
         let mut name = identifier(ty).ok()?;
-        for tail in ty.children() {
-            if tail.kind() != K::TypePathTail {
-                return None;
-            }
+        let mut length = 0;
+        for tail in ty.children().filter(|n| n.kind() == K::TypePathTail) {
             name.push_str("::");
             name.push_str(&identifier(&tail).ok()?);
+            length += 1;
         }
-        let owner = self.types_at(ty).owner(&name)?;
-        (self.types.layout(owner).0 == 0).then_some(owner)
+        Some((self.types_at(ty).owner(&name)?, length))
     }
 
     // The prelude re-exports std::io's net module. An explicit local
@@ -89,6 +97,16 @@ impl Driver<'_> {
         Some(at)
     }
 
+    // A module merges with the companion of the enum of its name, and a
+    // path can end in a constructor of an enum that a module exports.
+    fn enum_member(&self, name: &str, head: &Node, tails: &[Node]) -> Check<bool> {
+        let Some((first, rest)) = tails.split_first() else {
+            return Ok(false);
+        };
+        let (owner, _) = member(name.to_owned(), first.clone(), rest.iter().cloned())?;
+        Ok(self.types_at(head).family(&owner, head)?.is_some())
+    }
+
     pub(super) fn linked_path_key(
         &self,
         position: Option<usize>,
@@ -97,7 +115,11 @@ impl Driver<'_> {
         tails: &[Node],
     ) -> Check<Option<String>> {
         if let Some(at) = self.module_path(position, name, head) {
-            return at.path(head, tails).map(Some);
+            let key = at.path(head, tails);
+            if key.is_err() && self.enum_member(name, head, tails)? {
+                return Ok(None);
+            }
+            return key.map(Some);
         }
         match self.link {
             Some(link) if position.is_none() => link.header_reference_key(head, name, tails),
