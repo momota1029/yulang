@@ -180,11 +180,12 @@ impl<'a> Source<'a> {
             V::Empty => Some((Self::Words(&[]), 0)),
             V::List(offset, seq) => {
                 let skip = *offset as usize;
-                match &**seq {
-                    Sequence::One(..) | Sequence::Block(..) => None,
+                let end = seq.len();
+                match seq.storage() {
+                    Sequence::One(..) | Sequence::Block(..) | Sequence::Prefix { .. } => None,
                     Sequence::Packed(v) => {
                         let (base, words) = v.vector()?;
-                        let xs = words.get(skip..)?;
+                        let xs = words.get(skip..end)?;
                         let source = match base {
                             Base::Int => Self::Words(xs),
                             Base::Float => Self::Reals(xs),
@@ -193,10 +194,10 @@ impl<'a> Source<'a> {
                         };
                         Some((source, xs.len()))
                     }
-                    Sequence::Flat(xs, _) => Some((Self::Flat(xs, skip), xs.len() - skip)),
-                    Sequence::Range { first, len } => {
+                    Sequence::Flat(xs, _) => Some((Self::Flat(xs, skip), end - skip)),
+                    Sequence::Range { first, .. } => {
                         let start = i64::try_from(first).ok()?.checked_add(i64::from(*offset))?;
-                        Some((Self::Range(start), len - skip))
+                        Some((Self::Range(start), end - skip))
                     }
                 }
             }

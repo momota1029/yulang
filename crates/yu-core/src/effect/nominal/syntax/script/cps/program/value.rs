@@ -57,6 +57,9 @@ pub(super) enum V {
 pub(super) enum Sequence {
     One(V, Elements),
     Flat(VecDeque<V>, Elements),
+    // Absolute exclusive end in the original storage. The start is
+    // still carried by V::List. Only non-mobile sequences use a view.
+    Prefix { source: Rc<Sequence>, end: usize },
     Packed(packed::Packed),
     Block(crate::recursive::branch::lists::TextBlock),
     Range { first: BigInt, len: usize },
@@ -330,7 +333,7 @@ impl V {
             }
             Some(Shape::List(item)) => {
                 if let Self::List(_, data) = &self
-                    && match &**data {
+                    && match data.storage() {
                         Sequence::Packed(xs) => xs.matches(item),
                         Sequence::Range { .. } => {
                             matches!(item.as_ref(), Shape::Number(Base::Int))
@@ -519,7 +522,10 @@ impl V {
                         *kind = Elements::Mixed;
                         step(v);
                     }
-                    Sequence::Block(_) | Sequence::Packed(_) | Sequence::Range { .. } => {
+                    Sequence::Block(_)
+                    | Sequence::Packed(_)
+                    | Sequence::Range { .. }
+                    | Sequence::Prefix { .. } => {
                         unreachable!("non-mobile sequence")
                     }
                 }

@@ -64,6 +64,44 @@ fn each_list_choice_has_the_same_fields() {
 }
 
 #[test]
+fn nested_list_rests_bound_reads_writes_and_folds_at_both_ends() {
+    check(
+        r#"my middle xs = case xs:
+    [_, ..inside, _] -> inside
+    _ -> []
+my init xs = case xs:
+    [..rest, _] -> rest
+    [] -> []
+my xs = [0,1,2,3,4,5,6]
+my ys = init (middle (middle xs))
+my $zs = ys
+&zs[1] = 42
+say: (xs, ys, $zs, ys + [7], [1] + ys)
+say: (init [1], middle [1,2], middle [4])
+my large = middle (init [..(0..1002)])
+say: (builtin::length large, large[0], large[999], large.fold 0 (\a b -> a+b))
+my packed = (0..1002).map (\i -> i * 2)
+say: (middle (init packed)).fold 0 (\a b -> a+b)"#,
+        "([0, 1, 2, 3, 4, 5, 6], [2, 3], [2, 42], [2, 3, 7], [1, 2, 3])\n([], [], [])\n(1000, 1, 1000, 500500)\n1001000\n",
+    );
+}
+
+#[test]
+fn a_hidden_last_element_is_out_of_bounds() {
+    let src = "say: case [1,2,3,4]: [_,..xs,_] -> xs[2], _ -> 0";
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    assert_eq!(
+        p.run(32),
+        Err(RuntimeError::Abort(
+            "index 2 out of bounds for length 2".into()
+        ))
+    );
+}
+
+#[test]
 fn projected_constructor_payloads_and_list_tails_keep_their_comparisons() {
     check(
         r#"my xs = ["","1","2"].map: \s -> s.to_int

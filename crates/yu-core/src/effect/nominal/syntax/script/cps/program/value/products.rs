@@ -119,10 +119,25 @@ impl V {
                 if end < start {
                     return Err(Invalid);
                 }
-                if end == xs.len()
-                    && let Ok(offset) = u32::try_from(start)
-                {
-                    return Ok(Self::List(offset, xs.clone()));
+                if let Ok(offset) = u32::try_from(start) {
+                    if end == xs.len() {
+                        return Ok(Self::List(offset, xs.clone()));
+                    }
+                    // RegisterCalls.view. Keep at most one bound, even
+                    // after repeated matches on [..init, last]. For a
+                    // continuation or closure, keep dropping the excluded
+                    // elements and recomputing the visible permissions.
+                    if xs.kind().plain() {
+                        let source = match &**xs {
+                            Sequence::Prefix { source, .. } => source,
+                            _ => xs,
+                        };
+                        let view = Sequence::Prefix {
+                            source: source.clone(),
+                            end,
+                        };
+                        return Ok(Self::List(offset, Rc::new(view)));
+                    }
                 }
                 let items = (start..end).map(|i| xs.get(i)).collect::<Run<_>>()?;
                 Ok(Self::flat(items))
@@ -259,7 +274,7 @@ impl V {
     // Packed numbers, ranges and text cannot dispatch to a member,
     // even in a program that compares nominal elements elsewhere.
     pub(in super::super) fn may_call_element(&self) -> bool {
-        matches!(self, Self::List(_, seq) if matches!(&**seq,
+        matches!(self, Self::List(_, seq) if matches!(seq.storage(),
             Sequence::One(_, Elements::Plain | Elements::Mixed)
             | Sequence::Flat(_, Elements::Plain | Elements::Mixed)))
     }
@@ -332,17 +347,27 @@ impl V {
 }
 
 impl Sequence {
+    // Callers borrowing storage must restrict it to the visible length.
+    pub(in super::super) fn storage(&self) -> &Self {
+        match self {
+            Self::Prefix { source, .. } => source,
+            _ => self,
+        }
+    }
+
     pub(super) fn kind(&self) -> Elements {
         match self {
             Self::One(_, kind) | Self::Flat(_, kind) => *kind,
+            Self::Prefix { source, .. } => source.kind(),
             Self::Packed(xs) => xs.kind(),
             Self::Block(_) | Self::Range { .. } => Elements::Plain,
         }
     }
 
-    pub(super) fn len(&self) -> usize {
+    pub(in super::super) fn len(&self) -> usize {
         match self {
             Self::One(..) => 1,
+            Self::Prefix { end, .. } => *end,
             Self::Flat(xs, _) => xs.len(),
             Self::Block(xs) => xs.len(),
             Self::Packed(xs) => xs.len(),
@@ -353,6 +378,7 @@ impl Sequence {
     fn get(&self, i: usize) -> Run<V> {
         match self {
             Self::One(x, _) if i == 0 => Ok(x.clone()),
+            Self::Prefix { source, end } if i < *end => source.get(i),
             Self::Flat(xs, _) => xs.get(i).cloned().ok_or(Invalid),
             Self::Block(xs) => xs.get(i).cloned().map(V::pack).ok_or(Invalid),
             Self::Packed(xs) => xs.get(i),
