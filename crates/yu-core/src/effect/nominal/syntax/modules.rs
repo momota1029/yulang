@@ -65,6 +65,8 @@ pub(super) struct Link {
     entry: Option<Node>,
     programs: HashMap<ScriptModule, usize>,
     program_roots: HashMap<Node, usize>,
+    // The body of each module, in a file or in an indented block.
+    module_bodies: HashMap<Node, usize>,
     pub control_names: bool,
     pub annotated_scalar_patterns: bool,
     pub args: bool,
@@ -86,7 +88,7 @@ pub(super) struct Link {
     // Acts and errors by key, and the module names that denote them.
     effects: HashMap<String, effects::Effect>,
     effect_names: Rc<effects::Names>,
-    annotations: HashMap<Node, StructureAnnotation>,
+    pub annotations: Rc<HashMap<Node, StructureAnnotation>>,
     imported_reference: bool,
     type_alias_names: HashSet<String>,
     // The module and the name of each transparent alias that is exported.
@@ -160,12 +162,23 @@ impl StructureDeclaration {
     }
 }
 
-enum StructureAnnotation {
+#[derive(Clone)]
+pub(super) enum StructureAnnotation {
     StandardReference,
     Bare(String),
     Applied(String),
     // The unapplied input of an arrow, whose head this node also holds.
     Input(String),
+}
+
+impl StructureAnnotation {
+    /// The structure that heads a type, applied or not.
+    pub fn owner(&self) -> Option<&str> {
+        match self {
+            Self::Bare(owner) | Self::Applied(owner) => Some(owner),
+            Self::Input(_) | Self::StandardReference => None,
+        }
+    }
 }
 
 struct TestReads {
@@ -216,6 +229,8 @@ type Locals = HashMap<String, Vec<Local>>;
 #[derive(Default)]
 struct Scope {
     type_scope_root: Option<Node>,
+    // The first position that this module or one inside it can hold.
+    start: usize,
     enum_globs: Vec<String>,
     enums: HashMap<String, usize>,
     effects: HashMap<String, usize>,
@@ -467,7 +482,7 @@ impl Link {
                             link.shadowed_std_types.insert(ty.clone());
                         }
                         if let Some(owner) = annotation {
-                            link.annotations.insert(ty, owner);
+                            Rc::make_mut(&mut link.annotations).insert(ty, owner);
                         }
                         Ok(())
                     },
@@ -475,9 +490,12 @@ impl Link {
             }
             link.catch_arms = Some(arms);
         }
-        if link.imported_reference || link.lexical_module(0, "std").is_some() {
-            // Entry impls have no initializer slot, but their annotations
-            // still belong to the lexical module where the impl is defined.
+        if link.imported_reference
+            || !link.structures.is_empty()
+            || link.lexical_module(0, "std").is_some()
+        {
+            // An impl has no initializer slot, but its annotations still
+            // belong to the lexical module where the impl is defined.
             for i in 0..link.headers.len() {
                 let header = link.headers[i].clone();
                 if header.kind() != K::ImplDeclaration {
@@ -493,7 +511,7 @@ impl Link {
                             link.shadowed_std_types.insert(ty.clone());
                         }
                         if let Some(annotation) = annotation {
-                            link.annotations.insert(ty, annotation);
+                            Rc::make_mut(&mut link.annotations).insert(ty, annotation);
                         }
                         Ok(())
                     },
@@ -507,21 +525,6 @@ impl Link {
         self.structures.get(key).map(|decl| decl.name.as_str())
     }
 
-    // Standalone impl headers belong to the root module, outside the
-    // initialization stream. Their imports have no statement position.
-    pub fn imported_structure(&self, name: &str, site: &Node) -> Result<Option<&str>, Diagnostic> {
-        let Some(root) = self.scopes.first() else {
-            return Ok(None);
-        };
-        if self.flat || root.local.contains_key(name) {
-            return Ok(None);
-        }
-        Ok(root
-            .imports
-            .lookup(name, site)?
-            .and_then(|key| self.structure(key)))
-    }
-
     pub fn local_structure(
         &self,
         position: Option<usize>,
@@ -531,11 +534,14 @@ impl Link {
         if self.structures.is_empty() {
             return Ok(None);
         }
-        let Some(i) = position else { return Ok(None) };
-        let Some(key) = self.at(i).lookup(name, site)? else {
-            return Ok(None);
+        let key = match position {
+            Some(i) => self.at(i).lookup(name, site)?,
+            None => match self.header_owner(site) {
+                Some(owner) => self.header_key(owner, name, site, &|| false)?,
+                None => None,
+            },
         };
-        Ok(self.structure(key))
+        Ok(key.and_then(|key| self.structure(key)))
     }
 
     // Type annotations may be revisited at a call site in a different
@@ -587,12 +593,15 @@ impl Link {
     }
 
     fn declaring_source_scope(&self, site: &Node) -> Option<usize> {
-        let root = site.ancestors().last()?;
-        if self.entry.as_ref() == Some(&root) {
-            Some(0)
-        } else {
-            self.program_roots.get(&root).copied()
+        for node in site.ancestors() {
+            if let Some(&id) = self.module_bodies.get(&node) {
+                return Some(id);
+            }
+            if self.entry.as_ref() == Some(&node) {
+                return Some(0);
+            }
         }
+        None
     }
 
     // A positionless impl still belongs to its declaring namespace.
@@ -650,19 +659,31 @@ impl Link {
         let mut parts = ty.children().peekable();
         parts.next_if(|n| n.kind() == K::BracketRow);
         if !parts.peek().is_some_and(|n| n.kind() == K::TypePathTail) {
-            return Ok((
-                self.imports_reference(None, &root, ty)?
-                    .then_some(StructureAnnotation::StandardReference),
-                false,
-            ));
+            if self.imports_reference(None, &root, ty)? {
+                return Ok((Some(StructureAnnotation::StandardReference), false));
+            }
+            return Ok((self.header_structure(ty)?, false));
         }
         let path: Vec<_> =
             std::iter::from_fn(|| parts.next_if(|n| n.kind() == K::TypePathTail)).collect();
         let Some(origin) = self.header_path_origin(ty, &root, &path)? else {
-            return Ok((None, false));
+            return Ok((self.header_structure(ty)?, false));
         };
         self.check_type_origin(&origin, path.last())?;
         self.type_for_key(ty, parts, &origin.key, root == "std")
+    }
+
+    // The head of an impl names a role, and roles have their own table.
+    fn header_structure(&self, ty: &Node) -> Result<Option<StructureAnnotation>, Diagnostic> {
+        let role = ty.parent().is_some_and(|n| match n.kind() {
+            K::ImplDescription => true,
+            K::ImplDeclaration => !n.children().any(|c| c.kind() == K::ImplDescription),
+            _ => false,
+        });
+        match self.header_owner(ty) {
+            Some(owner) if !role && !self.structures.is_empty() => self.alias_structure(owner, ty),
+            _ => Ok(None),
+        }
     }
 
     pub fn reference_annotation(&self, ty: &Node) -> bool {
@@ -994,14 +1015,42 @@ impl Link {
     // Role and impl declarations are headers without initializer slots.
     // A helper in a default body belongs to the declaration's module.
     fn header_owner(&self, site: &Node) -> Option<usize> {
-        let mut ancestors = site.ancestors();
-        ancestors.find(|n| matches!(n.kind(), K::ImplDeclaration | K::RoleDeclaration))?;
-        let root = ancestors.last()?;
-        if self.entry.as_ref() == Some(&root) {
-            Some(0)
-        } else {
-            self.program_roots.get(&root).copied()
+        site.ancestors()
+            .find(|n| matches!(n.kind(), K::ImplDeclaration | K::RoleDeclaration))
+            .and_then(|header| self.declaring_source_scope(&header))
+    }
+
+    // Read a name in a header like a name in a statement of its module.
+    // Its place in the text stands for the position that it lacks.
+    fn header_key(
+        &self,
+        owner: usize,
+        name: &str,
+        site: &Node,
+        prebound: &dyn Fn() -> bool,
+    ) -> Result<Option<&str>, Diagnostic> {
+        let mut scope = Some(owner);
+        let mut inner: Option<usize> = None;
+        while let Some(i) = scope {
+            let frame = &self.scopes[i];
+            if let Some(ids) = frame.local.get(name) {
+                let k = ids.partition_point(|local| match inner {
+                    Some(child) => local.position < self.scopes[child].start,
+                    None => {
+                        self.items[local.position].text_range().start() <= site.text_range().start()
+                    }
+                });
+                return Ok(self.local_key(ids, k, None, prebound));
+            }
+            if let Some(key) = frame.imports.lookup(name, site)?
+                && !types::is_key(key)
+            {
+                return Ok(Some(key));
+            }
+            inner = Some(i);
+            scope = frame.parent;
         }
+        Ok(None)
     }
 
     pub fn path_scope(&self, position: Option<usize>, site: &Node) -> Option<PathScope<'_>> {
@@ -1042,24 +1091,26 @@ impl Link {
         position: Option<usize>,
         name: &str,
         site: &Node,
-        prebound: impl FnOnce() -> bool,
+        prebound: impl Fn() -> bool,
     ) -> Result<Option<&str>, Diagnostic> {
-        let mut owner = 0;
         if !self.flat {
             if let Some(i) = position {
                 return self.at(i).lookup(name, site);
             }
-            let Some(id) = self.header_owner(site) else {
+            let Some(owner) = self.header_owner(site) else {
                 return Ok(None);
             };
-            owner = id;
-        } else if position.is_none()
+            // A constructor name in a header still travels through the
+            // nominal declaration table, not an initialized value slot.
+            let key = self.header_key(owner, name, site, &prebound)?;
+            return Ok(key.filter(|k| !self.structures.contains_key(*k)));
+        }
+        if position.is_none()
             && self.items.first().and_then(Node::parent) != site.ancestors().last()
         {
             return Ok(None);
         }
-        let frame = &self.scopes[owner];
-        let key = if let Some(ids) = frame.local.get(name) {
+        Ok(self.scopes[0].local.get(name).and_then(|ids| {
             let k = match position {
                 Some(i) => ids.partition_point(|local| local.position <= i),
                 None => ids.partition_point(|local| {
@@ -1067,14 +1118,7 @@ impl Link {
                 }),
             };
             self.local_key(ids, k, position, prebound)
-        } else if !self.flat {
-            frame.imports.lookup(name, site)?
-        } else {
-            None
-        };
-        // In a positionless impl constructor names still travel through
-        // the nominal declaration table, not initialized value slots.
-        Ok(key.filter(|k| self.flat || !self.structures.contains_key(*k)))
+        }))
     }
 
     fn local_key<'a>(
@@ -1387,9 +1431,11 @@ impl Loader<'_> {
         self.link.scopes.push(Scope {
             parent,
             type_scope_root: Some(root.clone()),
+            start: self.link.items.len(),
             control_names: sites.control_names,
             ..Default::default()
         });
+        self.link.module_bodies.insert(root.clone(), id);
         // Inline modules are covered by their enclosing file's projection.
         self.link.control_names |= sites.control_names;
         self.link.annotated_scalar_patterns |= sites.annotated_scalar_patterns;
@@ -1440,7 +1486,15 @@ impl Loader<'_> {
                     continue;
                 }
                 K::ActDeclaration | K::ErrorDeclaration => self.effect(id, &node)?,
-                K::RoleDeclaration | K::ImplDeclaration if parent.is_none() => {
+                K::RoleDeclaration if parent.is_none() => {
+                    self.link.headers.push(node);
+                    continue;
+                }
+                // §6.2. Loading a module makes its impls candidates. One
+                // that only its own module may see needs a narrower table.
+                K::ImplDeclaration
+                    if parent.is_none() || !tokens(&node).any(|t| t.kind() == K::MyKw) =>
+                {
                     self.link.headers.push(node);
                     continue;
                 }

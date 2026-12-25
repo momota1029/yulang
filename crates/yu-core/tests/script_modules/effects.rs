@@ -7,9 +7,9 @@ const ASK: &str = "our act ask:\n    our get: () -> int\n";
 const BAD: &str = "our error bad:\n    oops int\n    gone\n";
 
 /// A module's file, named by its path from the entry.
-type Files<'a> = &'a [(&'a str, &'a str)];
+pub type Files<'a> = &'a [(&'a str, &'a str)];
 
-fn compile(main: &str, files: Files) -> Result<Script, Diagnostic> {
+pub fn compile(main: &str, files: Files) -> Result<Script, Diagnostic> {
     let root = tempfile::tempdir().unwrap();
     for (name, source) in files {
         let path = root.path().join(format!("{name}.yu"));

@@ -671,6 +671,9 @@ impl Prelude {
         d.attached.index = self.standard_index || imports("std::list");
         d.types.aliases = aliases.clone();
         d.attached.aliases = aliases;
+        if let Some(link) = link {
+            d.attached.annotations = link.annotations.clone();
+        }
         // Check even unused aliases in dependency order. Each direct
         // record is still attached to its declaration's source.
         for record in record_sources {
@@ -1110,15 +1113,17 @@ impl Prelude {
             d.declare_results(role)?;
         }
         for item in ordinary {
-            if d.implement_results(&item)? {
+            if d.implement_results(&item).map_err(|e| d.locate(&item, e))? {
                 continue;
             }
             let index = d.attached.fold_bodies.len();
-            d.attached.implement(&d.shapes, &item, &d.effects.catalog)?;
+            d.attached
+                .implement(&d.shapes, &item, &d.effects.catalog)
+                .map_err(|e| d.locate(&item, e))?;
             d.install_fold(index, None)?;
         }
         d.attached
-            .finish_projections(&d.shapes, &d.effects.catalog, scope)?;
+            .finish_projections(&d.shapes, &d.effects.catalog)?;
         d.attached.index_receivers();
         d.attached.index_outputs();
         defaults.install(&mut d)?;
@@ -1288,7 +1293,8 @@ impl Prelude {
         }
         let instances = d.attached.results.instances().collect::<Vec<_>>();
         for instance in instances {
-            d.check_result_member(&instance)?;
+            d.check_result_member(&instance)
+                .map_err(|e| d.locate(&instance.function.body, e))?;
         }
         #[cfg(test)]
         let prerequisites = d.prerequisite_table(&report_bodies);

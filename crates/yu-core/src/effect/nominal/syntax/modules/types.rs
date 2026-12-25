@@ -125,11 +125,12 @@ impl Link {
                 }
             }
         }
-        self.annotations.extend(found);
+        Rc::make_mut(&mut self.annotations).extend(found);
         Ok(())
     }
 
-    fn alias_structure(
+    /// The structure that a type without a position names in a module.
+    pub(super) fn alias_structure(
         &self,
         owner: usize,
         ty: &Node,

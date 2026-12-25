@@ -2,6 +2,7 @@
 //! is a direct parameter paired with a nullary constructor (RoleInputs)
 //! or another head parameter (ScriptPremiseInputs.universal_iff).
 //! Associated answers are never inputs.
+use super::super::super::aliases::atomic;
 use super::*;
 
 // Substitution acts only on parameters. A nominal identity is neither a
@@ -15,12 +16,20 @@ pub(in super::super) enum PremiseKey {
 }
 
 impl Catalog {
+    /// The key of the structure that a type names. Its own module decides.
+    pub(super) fn owner_name(&self, ty: &Node) -> Check<String> {
+        match self.annotations.get(ty).and_then(|a| a.owner()) {
+            Some(owner) => Ok(owner.to_owned()),
+            None => identifier(ty),
+        }
+    }
+
     pub(super) fn nominal_key(&self, ty: &Node) -> Check<Option<usize>> {
         if self.aliases.linked_scalar_at(ty).is_some() {
             return Ok(None);
         }
-        if ty.first_child().is_none()
-            && let Ok(label) = identifier(ty)
+        if atomic(ty)
+            && let Ok(label) = self.owner_name(ty)
             && let Some(layout) = self.layouts.get(&label)
         {
             if layout.arity != 0 {

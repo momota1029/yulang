@@ -56,6 +56,8 @@ pub(super) struct Catalog {
     pub results: result_members::Catalog,
     pub outputs: Option<OutputLayouts>,
     pub aliases: super::super::aliases::Aliases,
+    // The structures that types of a program of several modules name.
+    pub annotations: Rc<HashMap<Node, super::super::modules::StructureAnnotation>>,
     roles: HashMap<String, Role>,
     type_roles: TypeRoles,
     pub bodies: Vec<Rc<Body>>,

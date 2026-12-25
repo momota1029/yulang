@@ -1,5 +1,6 @@
 //! The two spellings of §6.2 differ only in the implicit receiver
 //! and the names of its parameters. Both install the same dictionary.
+use super::super::super::aliases::{after_path, atomic};
 use super::*;
 
 fn column(ty: ResultType, variables: &HashMap<String, usize>, head: &Node) -> Check<Column> {
@@ -27,7 +28,7 @@ fn projection(
 
 fn parameters(ty: &Node, fields: &Shape) -> Check<HashMap<String, usize>> {
     let mut vars = HashMap::new();
-    for arg in ty.children() {
+    for arg in after_path(ty) {
         if arg.kind() != K::TypeApplyArgument {
             return Err(unsupported(&arg));
         }
@@ -230,10 +231,11 @@ impl Catalog {
                 None => one(&one(&head, K::TypeApplyArgument)?, K::TypeExpression)?,
                 _ => return Err(unsupported(&head)),
             };
-            if !clauses.is_empty() || ty.first_child().is_some() {
+            if !clauses.is_empty() || !atomic(&ty) {
                 return Err(unsupported(&head));
             }
-            self.type_roles.collect(role, identifier(&ty)?, head, block);
+            let owner = self.owner_name(&ty)?;
+            self.type_roles.collect(role, owner, head, block);
             return Ok(());
         }
         if self
@@ -251,7 +253,7 @@ impl Catalog {
                 ty = one(&group, K::TypeExpression)?;
             }
             ty = self.aliases.declared_at(&ty).unwrap_or(ty);
-            let owner = identifier(&ty)?;
+            let owner = self.owner_name(&ty)?;
             if self.standard_display && role == "Display" && !shapes.contains_key(&owner) {
                 return Err(unsupported(&ty));
             }
@@ -290,7 +292,7 @@ impl Catalog {
             ty = one(&group, K::TypeExpression)?;
         }
         ty = self.aliases.declared_at(&ty).unwrap_or(ty);
-        let owner = identifier(&ty)?;
+        let owner = self.owner_name(&ty)?;
         if self.standard_eq(&role)
             && (owner == "list"
                 || owner == "opt" && self.option_owner.is_some() && !shapes.contains_key(&owner))
@@ -408,14 +410,7 @@ impl Catalog {
             self.type_roles.defer(owner, head, block, clauses, input);
             return Ok(());
         }
-        self.install_ready(
-            owner,
-            fields,
-            vars,
-            (head, block, clauses),
-            (effects, None),
-            input,
-        )
+        self.install_ready(owner, fields, vars, (head, block, clauses), effects, input)
     }
 
     pub(super) fn install_ready(
@@ -424,10 +419,7 @@ impl Catalog {
         fields: &Shape,
         vars: &HashMap<String, usize>,
         (head, block, mut clauses): (&Node, &Node, Vec<Node>),
-        (effects, scope): (
-            &effects::Catalog,
-            Option<&super::super::super::modules::Link>,
-        ),
+        effects: &effects::Catalog,
         (input, named): (Node, Option<Node>),
     ) -> Check<()> {
         let name = identifier(head)?;
@@ -466,14 +458,9 @@ impl Catalog {
             .and_then(|group| one(&group, K::TypeExpression))
             .unwrap_or(input);
         let key = if let Ok(arg) = one(&input, K::TypeApplyArgument) {
-            let name = identifier(&input)?;
-            let owner = match scope {
-                Some(link) => link.imported_structure(&name, &input)?.unwrap_or(&name),
-                None => &name,
-            };
             let layout = self
                 .layouts
-                .get(owner)
+                .get(&self.owner_name(&input)?)
                 .filter(|l| {
                     l.arity == 1
                         && l.in_list(0)

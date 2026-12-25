@@ -11,6 +11,10 @@ impl Driver<'_> {
         &mut self,
         body: &attached::Traversal,
     ) -> Check<()> {
+        self.traversal(body).map_err(|e| self.locate(&body.expr, e))
+    }
+
+    fn traversal(&mut self, body: &attached::Traversal) -> Check<()> {
         let expr = &body.expr;
         let mut g = Graph::with_casts(self, expr);
         let layout = &self.attached.layouts[&body.owner];
@@ -101,10 +105,16 @@ impl Driver<'_> {
         Ok(())
     }
 
+    // A call in another file can be the first to need this body.
     pub(in super::super::super) fn check_method_body(
         &mut self,
         body: &Body,
     ) -> Check<attached::Calls> {
+        self.method_calls(body)
+            .map_err(|e| self.locate(&body.expr, e))
+    }
+
+    fn method_calls(&mut self, body: &Body) -> Check<attached::Calls> {
         if let Some(calls) = body.checked.get() {
             return Ok(calls.clone());
         }

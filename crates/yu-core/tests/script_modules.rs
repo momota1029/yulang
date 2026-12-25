@@ -22,6 +22,9 @@ mod effects;
 #[path = "script_modules/enums.rs"]
 mod enums;
 
+#[path = "script_modules/impls.rs"]
+mod impls;
+
 #[path = "script_modules/types.rs"]
 mod types;
 
