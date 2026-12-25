@@ -120,11 +120,11 @@ impl Contract {
             }
             let (parent, arity) = effects
                 .family(&name, &eff)
-                .ok_or_else(|| error(&eff, Cause::Unknown(name.clone())))?;
+                .ok_or_else(|| effects.unknown_family(name.clone(), &eff))?;
             if arity != 0 {
                 return Err(unsupported(&eff));
             }
-            let name = Arc::<str>::from(name);
+            let name = Arc::<str>::from(effects.label(parent, &name));
             result
                 .fixed
                 .extend(effects.keys(parent).map(|(_, op)| Operation {

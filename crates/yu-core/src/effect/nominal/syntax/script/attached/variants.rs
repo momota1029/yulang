@@ -44,7 +44,7 @@ impl Driver<'_> {
                 Tag::Error(
                     self.effects
                         .catalog
-                        .operation(&name, &label, node)?
+                        .error_variant(&name, &label)
                         .ok_or_else(|| unsupported(&variant))?,
                 )
             };
@@ -86,6 +86,8 @@ impl Driver<'_> {
         let [head, tail, args @ ..] = nodes else {
             return None;
         };
+        let length = args.iter().take_while(|n| n.kind() == K::PathTail).count();
+        let (path, args) = args.split_at(length);
         if head.kind() != K::IdentifierExpression
             || tail.kind() != K::PathTail
             || !args.iter().all(|n| {
@@ -98,7 +100,10 @@ impl Driver<'_> {
             return None;
         }
         let owner = identifier(head).ok()?;
-        let layout = self.attached.sums.get(&owner)?;
+        let (owner, label) = linked::member(owner, tail.clone(), path.iter().cloned()).ok()?;
+        let catalog = &self.effects.catalog;
+        let owner = catalog.error_family(&owner, head)?;
+        let layout = self.attached.sums.get(owner)?;
         if !match member {
             "eq" => layout.equality.is_some(),
             "debug" => layout.debug.is_some(),
@@ -106,12 +111,7 @@ impl Driver<'_> {
         } {
             return None;
         }
-        let tag = Tag::Error(
-            self.effects
-                .catalog
-                .operation(&owner, &identifier(tail).ok()?, head)
-                .ok()??,
-        );
+        let tag = Tag::Error(catalog.error_variant(owner, &identifier(&label).ok()?)?);
         self.attached.variants.get(&tag)?;
         Some((tag, args.to_vec()))
     }

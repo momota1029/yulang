@@ -182,7 +182,7 @@ impl Source<'_, '_> {
             );
         }
         let name = catalog.error_owner(id).to_owned();
-        let (parent, arity) = catalog.family(&name, &parts[0])?;
+        let (parent, arity) = catalog.error_head(&name)?;
         if arity > 1 {
             return None;
         }

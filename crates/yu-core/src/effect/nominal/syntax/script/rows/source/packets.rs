@@ -276,7 +276,7 @@ impl Source<'_, '_> {
             if let Tag::Error(op) = tag {
                 let catalog = &self.d.effects.catalog;
                 let name = catalog.error_owner(op);
-                let (parent, arity) = catalog.family(name, pat)?;
+                let (parent, arity) = catalog.error_head(name)?;
                 if arity > 1 {
                     return None;
                 }

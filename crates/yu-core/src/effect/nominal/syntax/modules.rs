@@ -51,9 +51,11 @@ impl ChildParser for ParsedFiles {
     }
 }
 
+mod effects;
 mod enums;
 mod imports;
 mod reexports;
+pub(super) use effects::{Names as EffectNames, Slot as EffectSlot};
 pub(super) use imports::{Imports, implicit_values, library_keys, operation_exports};
 use reexports::{Aliases, Origin, Pending};
 
@@ -80,6 +82,9 @@ pub(super) struct Link {
     structures: HashMap<String, StructureDeclaration>,
     // The path of each enum by its key. Its constructors have no slot.
     enums: HashMap<String, String>,
+    // Acts and errors by key, and the module names that denote them.
+    effects: HashMap<String, effects::Effect>,
+    effect_names: Rc<effects::Names>,
     annotations: HashMap<Node, StructureAnnotation>,
     imported_reference: bool,
     type_alias_names: HashSet<String>,
@@ -210,6 +215,7 @@ struct Scope {
     type_scope_root: Option<Node>,
     enum_globs: Vec<String>,
     enums: HashMap<String, usize>,
+    effects: HashMap<String, usize>,
     // The enclosing file's projection, also for its inline modules.
     control_names: bool,
     parent: Option<usize>,
@@ -381,7 +387,8 @@ impl Link {
         }
         // Module segments are installed by mount after each child is
         // collected. Qualify constructors only once the path is complete.
-        for (i, item) in link.items.iter().enumerate() {
+        for i in 0..link.items.len() {
+            let item = &link.items[i];
             if matches!(item.kind(), K::StructDeclaration | K::TypeDeclaration) {
                 let at = link.at(i);
                 let name = at.qualified_name(&identifier(item)?, false).unwrap();
@@ -391,22 +398,31 @@ impl Link {
                 let at = link.at(i);
                 let name = at.qualified_name(&identifier(item)?, false).unwrap();
                 link.enums.insert(at.key(), name);
+            } else if matches!(item.kind(), K::ActDeclaration | K::ErrorDeclaration) {
+                link.declare_effect(i)?;
             }
         }
         link.resolve_imports(lib, pending)?;
+        link.collect_effect_names()?;
         link.resolve_chapters()?;
         if !link.type_alias_names.is_empty() {
             (link.type_aliases, link.alias_records) = link.collect_type_aliases()?;
         }
         for frame in &link.scopes {
             if frame.imports.has_named()
-                && let Some((id, name)) = frame
-                    .local
-                    .iter()
-                    .map(|(name, ids)| (ids[0].position, name))
-                    .chain(frame.enums.iter().map(|(name, &id)| (id, name)))
-                    .filter(|(_, name)| frame.imports.conflicts(name))
-                    .min_by_key(|p| p.0)
+                && let Some((id, name)) =
+                    frame
+                        .local
+                        .iter()
+                        .map(|(name, ids)| (ids[0].position, name))
+                        .chain(frame.enums.iter().map(|(name, &id)| (id, name)))
+                        .filter(|(_, name)| frame.imports.conflicts(name))
+                        .chain(
+                            frame.effects.iter().map(|(name, &id)| (id, name)).filter(
+                                |(_, name)| frame.imports.conflicts(&effects::bracketed(name)),
+                            ),
+                        )
+                        .min_by_key(|p| p.0)
             {
                 let site = &link.items[id];
                 return Err(link.locate(site, error(site, Cause::Duplicate(name.clone()))));
@@ -745,9 +761,16 @@ impl Link {
             // nominal declaration. It owns no constructor slot.
             return Ok((None, false));
         }
-        if !qualified && self.names_enum(self.owners[i], name, ty) {
+        if !qualified && (self.names_enum(self.owners[i], name, ty) || self.names_error(name, ty)) {
             // Its table holds the identity. It has no constructor slot.
             return Ok((None, false));
+        }
+        if qualified && !self.effects.is_empty() {
+            let tails = ty.children().filter(|n| n.kind() == K::TypePathTail);
+            let path = effects::path(name.to_owned(), &tails.collect::<Vec<_>>())?;
+            if in_row && self.effect_names.names(&path, ty) || self.names_error(&path, ty) {
+                return Ok((None, false));
+            }
         }
         let hidden_alias = bare
             && self.type_alias_names.contains(name)
@@ -1247,6 +1270,11 @@ impl<'a> At<'a> {
         if !self.has_module(&identifier(&name)?) {
             return Ok(None);
         }
+        let owner = effects::path(identifier(&name)?, &tails[..tails.len() - 1])?;
+        if self.link.effect_names.names(&owner, &name) {
+            // The catalog resolves an operation of an act of a module.
+            return Ok(None);
+        }
         let origin = self.path_origin(&name, &tails)?;
         if origin.position.is_some() {
             // These linked declarations are ordinary values and types.
@@ -1452,13 +1480,8 @@ impl Loader<'_> {
                     }
                     continue;
                 }
-                // Inline acts retain their lexical module in the syntax tree.
-                // File modules need an explicit cross-file scope link.
-                K::ActDeclaration
-                    if parent.is_none() || root.kind() == K::IndentedStatementBlock => {}
-                K::RoleDeclaration | K::ImplDeclaration | K::ErrorDeclaration
-                    if parent.is_none() =>
-                {
+                K::ActDeclaration | K::ErrorDeclaration => self.effect(id, &node)?,
+                K::RoleDeclaration | K::ImplDeclaration if parent.is_none() => {
                     self.link.headers.push(node);
                     continue;
                 }
@@ -1577,6 +1600,20 @@ impl Loader<'_> {
             || scope.enums.insert(name.clone(), index).is_some()
         {
             return Err(error(node, Cause::Duplicate(name)));
+        }
+        Ok(())
+    }
+
+    fn effect(&mut self, id: usize, node: &Node) -> Result<(), Diagnostic> {
+        let head = effects::head(node)?;
+        let name = identifier(&head)?;
+        let index = self.link.items.len();
+        let scope = &mut self.link.scopes[id];
+        if scope.effects.insert(name.clone(), index).is_some() {
+            return Err(error(&head, Cause::Duplicate(name)));
+        }
+        if tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw)) {
+            scope.exported.insert(effects::bracketed(&name), index);
         }
         Ok(())
     }

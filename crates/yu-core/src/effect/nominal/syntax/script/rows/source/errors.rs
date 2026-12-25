@@ -2,9 +2,12 @@
 //! template. Their arguments are computations and only visible sends match.
 use super::*;
 
-pub(super) fn head(d: &Driver<'_>, name: &str, site: &Node) -> Option<Head> {
-    let parent = d.effects.catalog.error_parent(name)?;
-    let (_, 0) = d.effects.catalog.family(name, site)? else {
+pub(super) fn head(d: &Driver<'_>, ty: &Node) -> Option<Head> {
+    named(d, d.written_error(ty)?.0)
+}
+
+fn named(d: &Driver<'_>, name: &str) -> Option<Head> {
+    let (parent, 0) = d.effects.catalog.error_head(name)? else {
         return None;
     };
     Some(Head {
@@ -18,11 +21,7 @@ pub(super) fn head(d: &Driver<'_>, name: &str, site: &Node) -> Option<Head> {
 }
 
 impl Source<'_, '_> {
-    pub(super) fn error_helper(
-        &mut self,
-        handler: effects::ErrorHandler<'_>,
-        site: &Node,
-    ) -> Option<Id> {
+    pub(super) fn error_helper(&mut self, handler: effects::ErrorHandler<'_>) -> Option<Id> {
         let catalog = &self.d.effects.catalog;
         let input = self.g.port();
         let action = self.g.row();
@@ -58,7 +57,7 @@ impl Source<'_, '_> {
         let result = if let Some(name) = handler.wrap {
             let owner = self.d.lib.exports.owner("result")?;
             let item = self.g.literal(Bound::NEVER);
-            let err = self.g.variant(head(self.d, name, site)?, item, true);
+            let err = self.g.variant(named(self.d, name)?, item, true);
             self.g.enumeration(owner, "result", &[value, err], true)
         } else {
             for &(_, via) in handler.imports {

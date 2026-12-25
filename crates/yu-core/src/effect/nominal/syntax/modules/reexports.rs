@@ -19,7 +19,7 @@ impl At<'_> {
             .keys()
             .chain(frame.aliases.0.keys())
             .filter(|name| self.link.origins(scope, name, reader).take(2).count() == 1)
-            .cloned()
+            .map(|name| effects::spelling(name).0.to_owned())
             .collect();
         names.sort_unstable();
         names.dedup();
@@ -67,6 +67,8 @@ struct Import {
     from: usize,
     glob: Option<HashSet<String>>,
     named: Vec<(String, String)>,
+    // The same names as those of effects. Either can be missing.
+    effects: Vec<(String, String)>,
     wide: Option<bool>,
 }
 
@@ -309,16 +311,27 @@ impl Link {
                     });
                 };
                 let frame = &self.scopes[id];
-                if let Some(ids) = frame.local.get(name) {
+                let origin = |name: String, key, index| {
+                    let private = (frame.exported.get(&name) != Some(&index)).then_some(id);
+                    let position = Some(index);
+                    let origin = Origin {
+                        key,
+                        position,
+                        private,
+                    };
+                    (name, origin)
+                };
+                let value = frame.local.get(name).map(|ids| {
                     let k = ids.partition_point(|local| local.position < site.before);
                     let local = &ids[k.saturating_sub(1)];
-                    let index = local.position;
-                    let origin = Origin {
-                        key: local.key.clone(),
-                        position: Some(index),
-                        private: (frame.exported.get(name) != Some(&index)).then_some(id),
-                    };
-                    break self.source_scope([(name.clone(), origin)]);
+                    origin(name.clone(), local.key.clone(), local.position)
+                });
+                let effect = frame
+                    .effects
+                    .get(name)
+                    .map(|&index| origin(effects::bracketed(name), self.at(index).key(), index));
+                if value.is_some() || effect.is_some() {
+                    break self.source_scope(value.into_iter().chain(effect));
                 }
                 scope = frame.parent;
             }
@@ -348,11 +361,16 @@ impl Link {
             named.push((name, target));
             Ok(())
         })?;
+        let effects = named
+            .iter()
+            .map(|(name, alias)| (effects::bracketed(name), effects::bracketed(alias)))
+            .collect();
         Ok(Some(Import {
             site,
             from,
             glob,
             named,
+            effects,
             wide,
         }))
     }
@@ -399,6 +417,10 @@ impl Link {
         )
     }
 
+    fn exports(&self, scope: usize, reader: usize, name: &str) -> bool {
+        self.origins(scope, name, reader).next().is_some()
+    }
+
     pub(super) fn export_key(
         &self,
         scope: usize,
@@ -432,26 +454,55 @@ impl Link {
             from,
             glob,
             named,
+            effects,
             wide,
         } = import;
         let owner = site.owner;
-        for (name, alias) in named {
-            let key = self.export_key(from, owner, &name, &site.node)?;
-            if let Some(wide) = wide
-                && let Some(&slot) = self.scopes[owner].exported.get(&alias)
-                && self.at(slot).key() == key
-            {
-                if wide {
-                    self.widened.insert(slot);
+        for ((name, alias), (effect, effect_alias)) in named.into_iter().zip(effects) {
+            let value = self.export_key(from, owner, &name, &site.node);
+            let effect = if self.exports(from, owner, &effect) {
+                // The spelling without the brackets is the written one.
+                let key = self.export_key(from, owner, &effect, &site.node);
+                Some(key.map_err(|_| error(&site.node, Cause::Ambiguous(name)))?)
+            } else {
+                None
+            };
+            let absent = matches!(&value, Err(e) if matches!(e.cause, Cause::Unknown(_)));
+            let value = if absent && effect.is_some() {
+                None
+            } else {
+                Some(value?)
+            };
+            for (alias, key) in [(effect_alias, effect), (alias, value)] {
+                if let Some(key) = key {
+                    self.bind_import(owner, wide, alias, key, &site.node)?;
                 }
-                continue;
             }
-            self.scopes[owner].imports.bind(&site.node, alias, key)?;
         }
         if let Some(excluded) = glob {
             self.install_glob(lib, owner, from, &excluded)?;
         }
         Ok(())
+    }
+
+    fn bind_import(
+        &mut self,
+        owner: usize,
+        wide: Option<bool>,
+        alias: String,
+        key: String,
+        site: &Node,
+    ) -> Result<(), Diagnostic> {
+        if let Some(wide) = wide
+            && let Some(&slot) = self.scopes[owner].exported.get(&alias)
+            && self.at(slot).key() == key
+        {
+            if wide {
+                self.widened.insert(slot);
+            }
+            return Ok(());
+        }
+        self.scopes[owner].imports.bind(site, alias, key)
     }
 
     pub(super) fn install_glob(
@@ -464,7 +515,7 @@ impl Link {
         let frame = &self.scopes[from];
         let mut keys = Vec::new();
         for name in frame.exported.keys().chain(frame.aliases.0.keys()) {
-            if !excluded.contains(name) {
+            if !excluded.contains(effects::spelling(name).0) {
                 keys.extend(
                     self.origins(from, name, owner)
                         .map(|o| (name.clone(), o.key)),
@@ -491,7 +542,7 @@ impl Link {
             if u.glob.is_some() {
                 glob.entry(u.from).or_default().push(i);
             }
-            for (j, (name, alias)) in u.named.iter().enumerate() {
+            for (j, (name, alias)) in u.named.iter().chain(&u.effects).enumerate() {
                 named
                     .entry(u.from)
                     .or_default()
@@ -533,8 +584,12 @@ impl Link {
             let mut send = |i: usize, j: usize, alias: &str| {
                 let u = &uses[i];
                 let owner = u.site.owner;
+                let (written, effect) = effects::spelling(alias);
+                let frame = &self.scopes[owner];
                 if !self.visible_origin(&origin, owner)
-                    || self.scopes[owner].local.contains_key(alias)
+                    || !effect
+                        && (frame.local.contains_key(alias) || frame.enums.contains_key(alias))
+                    || effect && frame.effects.contains_key(written)
                 {
                     return;
                 }
@@ -569,7 +624,7 @@ impl Link {
                 let u = &uses[i];
                 if !explicit.contains(&(u.site.owner, name.as_str()))
                     && let Some(excluded) = &u.glob
-                    && !excluded.contains(&name)
+                    && !excluded.contains(effects::spelling(&name).0)
                 {
                     send(i, 0, &name);
                 }
@@ -618,6 +673,7 @@ impl Link {
                     && visible.next().is_none()
                     && !self.structures.contains_key(&alias.origin.key)
                     && !self.enums.contains_key(&alias.origin.key)
+                    && !self.effects.contains_key(&alias.origin.key)
                     && alias.origin.key != super::super::prelude::REFERENCE_KEY
                     && let Some(label) = self.qualified_name(owner, name, true)
                 {

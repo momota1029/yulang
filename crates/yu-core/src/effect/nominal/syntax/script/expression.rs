@@ -990,7 +990,7 @@ impl Driver<'_> {
             .effects
             .catalog
             .method(&name, &path, first)
-            .or_else(|| self.effects.catalog.helper(&name, &path))
+            .or_else(|| self.effects.catalog.helper(&name, &path, first))
         {
             spec
         } else if name == "result" && matches!(path.as_str(), "ok" | "err") {

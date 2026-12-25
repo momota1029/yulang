@@ -16,6 +16,9 @@ mod annotations;
 #[path = "script_modules/band.rs"]
 mod band;
 
+#[path = "script_modules/effects.rs"]
+mod effects;
+
 #[path = "script_modules/enums.rs"]
 mod enums;
 

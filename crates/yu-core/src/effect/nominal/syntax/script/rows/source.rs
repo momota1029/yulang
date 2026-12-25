@@ -1152,6 +1152,14 @@ fn annotate_value_with_result(
         }
         let structure = d.shapes.get(name)?.receiver(name, layout);
         annotate_structure(g, id, structure, &mut HashMap::new());
+    } else if type_name.is_some()
+        && ty
+            .children()
+            .all(|n| matches!(n.kind(), K::BracketRow | K::TypePathTail))
+        && let Some(head) = errors::head(d, ty)
+    {
+        let item = g.literal(Bound::NEVER);
+        g.annotate_variant(id, head, item);
     } else if parts.peek().is_some_and(|p| p.kind() == K::TypePathTail) {
         let (module, leaf) = linked::member(type_name?.to_owned(), parts.next()?, parts).ok()?;
         let name = format!("{module}::{}", identifier(&leaf).ok()?);
@@ -1165,12 +1173,6 @@ fn annotate_value_with_result(
             products::nominal(d, g, layout.id, false)?
         };
         g.flow(id, demand);
-    } else if parts.peek().is_none()
-        && let Some(name) = type_name
-        && let Some(head) = errors::head(d, name, ty)
-    {
-        let item = g.literal(Bound::NEVER);
-        g.annotate_variant(id, head, item);
     } else if parts.peek().is_none()
         && let Some(name) = type_name
         && let Some(key) = text::opaque(d.bundled.annotation(name, ty))
@@ -3046,8 +3048,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return self.global_call(&method, head, parts, now);
             }
             let catalog = &self.d.effects.catalog;
-            if let Some(handler) = catalog.error_handler(&owner, &name) {
-                let callee = self.error_helper(handler, head)?;
+            if let Some(handler) = catalog.error_handler(&owner, &name, head) {
+                let callee = self.error_helper(handler)?;
                 return self.arguments(callee, parts, now);
             }
             let Some(id) = catalog.operation(&owner, &name, head).ok()? else {

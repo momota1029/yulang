@@ -35,7 +35,8 @@ impl Imports {
     ) -> Result<(), Diagnostic> {
         if let Some(prev) = self.explicit.get(&alias) {
             if *prev != key {
-                return Err(error(site, Cause::Duplicate(alias)));
+                let (name, _) = effects::spelling(&alias);
+                return Err(error(site, Cause::Duplicate(name.into())));
             }
         } else {
             self.explicit.insert(alias, key);
@@ -397,7 +398,8 @@ impl<'a> At<'a> {
         }
         names
             .into_iter()
-            .filter(move |name| matches!(self.lookup(name, site), Ok(Some(_))))
             .map(String::as_str)
+            .filter(|name| !effects::spelling(name).1)
+            .filter(move |name| matches!(self.lookup(name, site), Ok(Some(_))))
     }
 }

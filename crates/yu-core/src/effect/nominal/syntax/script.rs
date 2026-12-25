@@ -831,6 +831,9 @@ impl Prelude {
         {
             inputs.install(&mut d);
         }
+        if let Some(link) = link {
+            d.effects.catalog.install_names(link.effect_names());
+        }
         let mut preamble = super::modules::Preamble::default();
         let mut structures = Vec::new();
         let mut sums = Vec::new();
@@ -866,11 +869,22 @@ impl Prelude {
                     statements.push(item);
                 }
                 K::ErrorDeclaration => {
-                    d.effects
-                        .catalog
-                        .error_decl(&item, &d.types, self.exports.acts.len())?;
+                    let (key, name) = match link.as_ref().and_then(|l| l.effect(statements.len())) {
+                        Some((key, path)) => (Some(key), path.to_owned()),
+                        None => (None, identifier(&item)?),
+                    };
+                    d.effects.catalog.error_decl(
+                        &item,
+                        &d.types,
+                        self.exports.acts.len(),
+                        name.clone(),
+                        key,
+                    )?;
                     if item.children().any(|n| n.kind() == K::DerivesClause) {
-                        sums.push((identifier(&item)?, item));
+                        sums.push((name, item.clone()));
+                    }
+                    if link.is_some() {
+                        statements.push(item);
                     }
                 }
                 K::ActDeclaration => {
@@ -892,6 +906,7 @@ impl Prelude {
                             &d.types,
                             self.exports.acts.len(),
                             d.link.map(|_| statements.len()),
+                            d.link.and_then(|l| l.effect(statements.len())),
                         )?;
                     }
                     if d.link.is_some() {
@@ -1159,7 +1174,7 @@ impl Prelude {
             }
             if matches!(
                 item.kind(),
-                K::ActDeclaration | K::StructDeclaration | K::EnumDeclaration
+                K::ActDeclaration | K::StructDeclaration | K::EnumDeclaration | K::ErrorDeclaration
             ) {
                 continue;
             }

@@ -97,14 +97,16 @@ impl Driver<'_> {
         Some(at)
     }
 
-    // A module merges with the companion of the enum of its name, and a
-    // path can end in a constructor of an enum that a module exports.
-    fn enum_member(&self, name: &str, head: &Node, tails: &[Node]) -> Check<bool> {
+    // A module merges with the companion of the declaration of its name.
+    // A path can end in a constructor or an operation of a declaration
+    // that a module exports.
+    fn companion_member(&self, name: &str, head: &Node, tails: &[Node]) -> Check<bool> {
         let Some((first, rest)) = tails.split_first() else {
             return Ok(false);
         };
         let (owner, _) = member(name.to_owned(), first.clone(), rest.iter().cloned())?;
-        Ok(self.types_at(head).family(&owner, head)?.is_some())
+        Ok(self.types_at(head).family(&owner, head)?.is_some()
+            || self.effects.catalog.names_effect(&owner, head))
     }
 
     pub(super) fn linked_path_key(
@@ -116,7 +118,7 @@ impl Driver<'_> {
     ) -> Check<Option<String>> {
         if let Some(at) = self.module_path(position, name, head) {
             let key = at.path(head, tails);
-            if key.is_err() && self.enum_member(name, head, tails)? {
+            if key.is_err() && self.companion_member(name, head, tails)? {
                 return Ok(None);
             }
             return key.map(Some);
@@ -291,11 +293,11 @@ impl Driver<'_> {
         let bundled = self.bundled.annotation(spelling, ty);
         if (bundled != spelling && self.attached.layouts.contains_key(bundled))
             || self.bundled.may_export_annotation(spelling)
-            || catalog.error_parent(spelling).is_some() && catalog.family(spelling, ty).is_some()
+            || catalog.error_family(spelling, ty).is_some()
         {
             return Ok(());
         }
-        let mut issue = error(ty, Cause::Unknown(spelling.into()));
+        let mut issue = catalog.unknown_family(spelling.into(), ty);
         if super::super::yumark::command_site(ty).is_none() {
             issue.range = name.text_range().into();
         }

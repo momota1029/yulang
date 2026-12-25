@@ -441,11 +441,12 @@ impl Driver<'_> {
                     local.declare(&item)?;
                 }
                 K::ErrorDeclaration => {
-                    self.effects.catalog.error_decl_in(
+                    self.effects.catalog.error_decl(
                         &item,
                         &scope,
                         self.lib.exports.acts.len(),
                         format!("{path}::{}", identifier(&item)?),
+                        None,
                     )?;
                 }
                 K::BindingStatement => {

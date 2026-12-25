@@ -46,7 +46,7 @@ impl Catalog {
             let (name, count) = Self::row_name(&item)?;
             let (parent, arity) = self
                 .family(&name, &item)
-                .ok_or_else(|| error(&item, Cause::Unknown(name.clone())))?;
+                .ok_or_else(|| self.unknown_family(name.clone(), &item))?;
             if count != arity {
                 return Err(unsupported(&item));
             }

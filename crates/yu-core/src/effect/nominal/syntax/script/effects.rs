@@ -1,6 +1,11 @@
 //! Ordinary script control flow, §5.2–5.5. The argument of a handler
 //! runs inside the delimiter. Its arms and unwrapped continuations do not.
-use super::super::{children, declarations, expressions::strip, one_value_name, value_name};
+use super::super::{
+    children, declarations,
+    expressions::strip,
+    modules::{EffectNames, EffectSlot},
+    one_value_name, value_name,
+};
 use super::*;
 use crate::{
     effect::{Mark, call::Permission},

@@ -59,9 +59,13 @@ impl Catalog {
         }
         let (name, member) =
             linked::member(identifier(head)?, member.clone(), path.iter().cloned())?;
-        if !self.errors.families.contains_key(&name)
-            || expected.is_some_and(|ty| !identifier(ty).is_ok_and(|x| x == name || x == "_"))
-        {
+        let Some(owner) = self.error_family(&name, head) else {
+            return Ok(None);
+        };
+        if expected.is_some_and(|ty| {
+            !Self::row_name(ty)
+                .is_ok_and(|(x, _)| x == "_" || self.error_family(&x, ty) == Some(owner))
+        }) {
             return Ok(None);
         }
         let label = identifier(&member)?;
@@ -221,6 +225,26 @@ impl Driver<'_> {
         })
     }
 
+    /// The names that a shown constructor has.
+    pub(super) fn shown_name(&self, tag: &Tag, site: &Node) -> Check<(&str, &str)> {
+        Ok(match tag {
+            Tag::Error(id) => {
+                let v = &self.effects.catalog.errors.variants[id];
+                (v.name.as_str(), v.label.as_str())
+            }
+            _ => self.tag_name(tag, site)?,
+        })
+    }
+
+    /// The error that the head of a written type names, and the number
+    /// of nodes that its path takes.
+    pub(in super::super::super) fn written_error(&self, ty: &Node) -> Option<(&str, usize)> {
+        let (name, _) = Catalog::row_name(ty).ok()?;
+        let owner = self.effects.catalog.error_family(&name, ty)?;
+        let path = ty.children().filter(|n| n.kind() == K::TypePathTail);
+        Some((owner, path.count()))
+    }
+
     pub(in super::super::super) fn check_tag_type(
         &mut self,
         value: Data,
@@ -232,7 +256,11 @@ impl Driver<'_> {
             ("opt".to_owned(), self.lib.exports.owner("opt"), 3)
         } else {
             let (resolved, length) = self.annotated_enum(ty).unzip();
-            (identifier(ty)?, resolved, length.unwrap_or(0))
+            let name = identifier(ty)?;
+            match self.written_error(ty) {
+                Some((owner, length)) if resolved.is_none() => (owner.to_owned(), None, length),
+                _ => (name, resolved, length.unwrap_or(0)),
+            }
         };
         let valid = if qualified_opt || resolved != self.types.owner(&name) {
             self.all_tags(
@@ -261,10 +289,8 @@ impl Driver<'_> {
         } else if name == "result" {
             2
         } else {
-            self.effects
-                .catalog
-                .arity(&name)
-                .ok_or_else(|| mismatch(site))?
+            let head = self.effects.catalog.error_head(&name);
+            head.ok_or_else(|| mismatch(site))?.1
         };
         if args.len() != arity {
             return Err(error(ty, Cause::Arity));
@@ -375,8 +401,10 @@ impl Driver<'_> {
                 )?;
                 let same = if let Tag::Enum(key) = &tag {
                     self.types_at(&head).owner(&family) == Some(key.owner)
-                } else {
+                } else if owner == "result" {
                     family == owner
+                } else {
+                    self.effects.catalog.error_family(&family, &head) == Some(owner)
                 };
                 if !same {
                     return Err(error(&pat, Cause::WrongEnum));
@@ -424,8 +452,8 @@ impl Driver<'_> {
                 let id = self
                     .effects
                     .catalog
-                    .operation(owner, &key, &pat)?
-                    .ok_or_else(|| mismatch(&pat))?;
+                    .error_variant(owner, &key)
+                    .ok_or_else(|| error(&pat, Cause::Unknown(key.clone())))?;
                 !self.effects.catalog.nullary(id)
             };
             if fields.next().is_some() || takes != arg.is_some() {

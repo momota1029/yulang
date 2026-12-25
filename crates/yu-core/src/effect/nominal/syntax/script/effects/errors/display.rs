@@ -81,7 +81,7 @@ impl Driver<'_> {
         {
             return Err(error(site, Cause::Arity));
         }
-        let (owner, label) = self.tag_name(tag, site)?;
+        let (owner, label) = self.shown_name(tag, site)?;
         let (name, inner) = match mode {
             Rendering::Debug => (format!("{owner}::{label}"), Rendering::Debug),
             _ => (label.to_owned(), Rendering::Argument),
