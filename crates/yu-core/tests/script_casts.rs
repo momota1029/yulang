@@ -628,3 +628,44 @@ fn a_method_of_two_members_is_ambiguous_until_an_annotation_selects_one() {
         "(70, 0)",
     );
 }
+
+#[test]
+fn a_display_of_a_union_follows_the_value_of_each_member() {
+    let two = "impl Display user_id:\n    our a.show = \"id\"\n";
+    mixed(
+        &format!("{two}((f true).show, (f false).show)"),
+        "(\"id\", \"1\")",
+    );
+    // `derives Debug` does not depend on the rule from `user_id`.
+    let shape = "struct dot {x:int} derives Debug\nmy p = dot {x:3}\n\
+                 cast(d:dot): int = d.x\nenum e = a | b int\n";
+    for (value, expected) in [
+        ("p", "dot { x: 3 }"),
+        ("e::b 1", "e::b 1"),
+        ("e::a", "e::a"),
+        ("opt::just 1", "opt::just 1"),
+        ("[1,2]", "[1, 2]"),
+        ("(1,2)", "(1, 2)"),
+    ] {
+        let body = format!(
+            "{shape}my g b = if b: {value} else: 2\nmy k x = x.debug\n\
+             ((g true).debug, (g false).debug, k (g true))"
+        );
+        results(&body, &format!("(\"{expected}\", \"2\", \"{expected}\")"));
+    }
+    // The only member with a debug form receives the others.
+    mixed("((f true).debug, (f false).debug)", "(\"7\", \"1\")");
+}
+
+#[test]
+fn a_union_without_a_display_of_every_member_is_refused() {
+    for body in [
+        "my g b = if b: raw {n:1} else: 2\n(g true).show",
+        "my g b = if b: raw {n:1} else: 2\n(g true).debug",
+        "my g b = if b: (\\x -> x) else: 2\n(g true).debug",
+    ] {
+        let lib = Prelude::standard().unwrap();
+        let src = format!("struct raw {{n:int}}\n{body}");
+        assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+    }
+}

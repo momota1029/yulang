@@ -266,6 +266,19 @@ say: ok (wrap false)"#,
 }
 
 #[test]
+fn the_debug_of_a_mixed_value_follows_the_arm_that_ran() {
+    check(
+        r#"struct dot { x: int } derives Debug
+my pick n = if n == 0: dot {x:3} elsif n == 1: opt::just 1 elsif n == 2: "s" else: 4
+say: (pick 0).debug
+say: (pick 1).debug
+say: (pick 2).debug
+say: (pick 3).debug"#,
+        "dot { x: 3 }\nopt::just 1\n\"s\"\n4\n",
+    );
+}
+
+#[test]
 fn structural_views_project_and_convert_at_the_same_boundary() {
     check(
         r##"my f (x:{u:int,y:float})=x

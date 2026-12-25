@@ -106,6 +106,37 @@ impl Driver<'_> {
         }
     }
 
+    pub(in super::super::super) fn has_debug(&self, value: &Data) -> bool {
+        match value {
+            Data::Scalar(..)
+            | Data::Inferred(..)
+            | Data::Tuple(_)
+            | Data::Sequence(_)
+            | Data::Columns(_)
+            | Data::Pending(_) => true,
+            // The registers of a member are known only in its own arm.
+            Data::Choice(_) => true,
+            Data::Record(Some(name), _) => self
+                .attached
+                .layouts
+                .get(name)
+                .is_some_and(|l| l.debug.is_some()),
+            _ => self.all_tags(value, |tag| !matches!(tag, Tag::Symbol(_))),
+        }
+    }
+
+    // Every member of a mixed value needs its own standard debug form.
+    pub(in super::super::super) fn debug(&mut self, value: &Data, site: &Node) -> Check<Data> {
+        if let Data::Choice(i) = value {
+            return self.dispatch(*i, site, |d, v| d.debug(&v, site));
+        }
+        if !self.has_debug(value) {
+            return Err(missing_projection(site, "debug", None));
+        }
+        let text = self.render(value, site, product::Rendering::Debug)?;
+        Ok(self.store(Base::Str, text))
+    }
+
     pub(in super::super::super) fn error_constructor(
         &mut self,
         env: &mut Env,

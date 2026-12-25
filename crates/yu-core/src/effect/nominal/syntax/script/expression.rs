@@ -1455,19 +1455,7 @@ impl Driver<'_> {
             .signature(&key)
             .filter(|(s, _)| s.unary.is_some())
             .map(|(_, c)| (c.ordinary.is_some(), c.projected_pair));
-        let standard_debug = |d: &Self| {
-            d.lib.standard_entry
-                && (matches!(
-                    &v,
-                    Data::Scalar(..)
-                        | Data::Inferred(..)
-                        | Data::Tuple(_)
-                        | Data::Sequence(_)
-                        | Data::Columns(_)
-                        | Data::Pending(_)
-                ) || matches!(&v,Data::Record(Some(name),_) if d.attached.layouts.get(name).is_some_and(|l|l.debug.is_some()))
-                    || d.all_tags(&v, |tag| !matches!(tag, Tag::Symbol(_))))
-        };
+        let standard_debug = |d: &Self| d.lib.standard_entry && d.has_debug(&v);
         let member = if self.decisions.keyed_plans.contains(t) {
             if self.attached.has(&key) {
                 Some(Member::Attached)
@@ -1666,13 +1654,9 @@ impl Driver<'_> {
                     usize::from(label.text_range().start())..usize::from(label.text_range().end());
                 Err(issue)
             }
-            Member::Show | Member::Debug => {
-                let mode = if key == "debug" {
-                    Rendering::Debug
-                } else {
-                    Rendering::Display
-                };
-                let display = self.render(&v, t, mode)?;
+            Member::Debug => self.debug(&v, t),
+            Member::Show => {
+                let display = self.render(&v, t, Rendering::Display)?;
                 Ok(self.store(Base::Str, display))
             }
         }

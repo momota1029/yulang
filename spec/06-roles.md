@@ -393,9 +393,12 @@ $n.add 1               // 中身の int の method
   ```yulang
   my x = if c: 1 else: user_id_value     // int | user_id
   x.add 2                                 // Add を持つのは int だけ → int の add に決まり、user_id 側は int へ cast
-  x.show                                  // int にも user_id にも show がある → 曖昧エラー
-  (x: int).show                           // 注釈で期待型を与える。user_id 側が int へ cast される
+  x.label                                 // int にも user_id にも label がある → 曖昧エラー
+  (x: int).label                          // 注釈で期待型を与える。user_id 側が int へ cast される
+  x.show                                  // 表示の例外。1 なら int の、user_id なら user_id の show で表示する
   ```
+
+  標準の表示の `show`、`say`、`debug` は**例外**とする。union のメンバーがすべてその表示を持つときは、曖昧エラーにせず、cast もしない。実行時の値が属するメンバーの表示を使う（`show` と `say` は `Display`、`debug` は `Debug`）。表示の結果はどのメンバーでも `str` なので、どれを使っても式の型は変わらない。表示を持つメンバーが一つだけのときは、上の規則に従ってその型へ cast する。〔確定、2026-12-25、ユーザーの設計判断〕
 
 - method が解決されるまで、それを含む SCC は解かれない。
 - SCC がこれ以上変化しなくなったとき、未解決の method をその時点の receiver と effect 行で解く。 再帰中の effect method は、章5.8b に従い、同じ回の判定をまとめて固定する。
