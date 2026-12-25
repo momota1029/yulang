@@ -442,7 +442,7 @@ impl<'lib> Source<'_, 'lib> {
             let mut join = None;
             let yes = self.branch(&yes, now, &mut join)?;
             let no = self.branch(&no, now, &mut join)?;
-            return Some(self.g.join_values(yes, no));
+            return Some(self.g.join_branch_values(yes, no));
         }
         if lists::pattern::uses_list(&case.block) {
             let value = self.expr(&case.subject, now)?;
@@ -592,7 +592,7 @@ impl<'lib> Source<'_, 'lib> {
             }
             result = Some(match result {
                 None => current,
-                Some(previous) => self.g.join_values(previous, current),
+                Some(previous) => self.g.join_branch_values(previous, current),
             });
         }
         if !coverage.full(self.d, block) {
@@ -828,6 +828,9 @@ impl<'lib> Source<'_, 'lib> {
                 exit = None;
             }
             self.g.flow(v, result);
+        }
+        if typed && arms.len() > 1 {
+            self.g.note_branch_join(result);
         }
         if !covered {
             let first = arms.first()?.pattern.as_ref()?;

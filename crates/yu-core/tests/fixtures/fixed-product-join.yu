@@ -1,0 +1,6 @@
+our forward(b:bool) = if b: (1,) else: (1,2)
+our reverse(b:bool) = if b: (1,2) else: (1,)
+our by_case(n:int) = case n: 0 -> (1,), _ -> (1,2)
+our dynamic(n:int) = if n>0: ({say n;(n,)}) else: ({say 0;(n,n+1)})
+our recursive(n:int) = if n==0: (1,) elsif n==1: (1,2) else: recursive(n-2)
+(forward true, forward false, reverse true, reverse false, by_case 0, by_case 1, dynamic 3, dynamic 0, dynamic 4, dynamic (-1), recursive 2, recursive 3)

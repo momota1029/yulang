@@ -829,3 +829,46 @@ fn a_value_that_leaves_the_visible_uses_is_not_reported() {
         after_join(body, &[]);
     }
 }
+
+#[test]
+fn a_branch_preserves_an_entire_closure_list() {
+    let source = include_str!("fixtures/closure-list-choice.yu");
+    let lib = Prelude::standard().unwrap();
+    let (_, inferred) = lib.inspect_script(source.into()).unwrap();
+    let expected = [
+        ("pick", "bool -> (int | array (int -> int))"),
+        ("reverse", "bool -> (int | array (int -> int))"),
+        ("captured", "int -> bool -> (int | array (int -> int))"),
+    ]
+    .map(|(name, ty)| (name.to_owned(), Some(ty.to_owned())));
+    assert_eq!(inferred, expected);
+    let script = lib.compile_script(source.into()).unwrap();
+    let mut bytes = Vec::new();
+    assert_eq!(
+        script.run(&mut bytes, 65536).unwrap(),
+        ["([<closure>], 1, 1, [<closure>], [<closure>], 1, [<closure>], 1)"]
+    );
+    // The branches execute once in order. Display never calls a stored
+    // function, so the latent say 999 is absent.
+    assert_eq!(bytes, b"41\n0\n");
+}
+
+#[test]
+fn closure_list_choice_does_not_enable_unchecked_uses() {
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "my xs:list int = [f true]",
+        "f true == f false",
+        "case f true:\n    x -> x",
+        "my g b = {my $x = f b; $x}\ng true",
+    ] {
+        let source = format!(
+            r"our f(b:bool) = if b: [\(x:int) -> x+1] else: 1
+{body}"
+        );
+        assert!(
+            lib.compile_script(source.clone().into()).is_err(),
+            "{source}"
+        );
+    }
+}

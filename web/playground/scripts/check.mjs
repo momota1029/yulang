@@ -2784,6 +2784,50 @@ for (const source of [
     assert.equal(bad.error.message, "InconsistentTypes", source);
     assert.equal(bad.stdout, "", source);
 }
+// A free ordinary branch result keeps the fixed arity of each alternative.
+const fixedProductJoin = run(read("../../../crates/yu-core/tests/fixtures/fixed-product-join.yu").toString("utf8"));
+assert.equal(fixedProductJoin.error, null);
+assert.equal(fixedProductJoin.stdout, "3\n0\n4\n0\n");
+assert.deepEqual(fixedProductJoin.roots, ["((1,), (1, 2), (1, 2), (1,), (1,), (1, 2), (3,), (0, 1), (4,), (-1, 0), (1,), (1, 2))"]);
+assert.deepEqual(fixedProductJoin.types, [
+    ["forward", "bool -> ((int,) | (int, int))"],
+    ["reverse", "bool -> ((int, int) | (int,))"],
+    ["by_case", "int -> ((int,) | (int, int))"],
+    ["dynamic", "int -> [out] ((int,) | (int, int))"],
+    ["recursive", "int -> ((int,) | (int, int))"],
+]);
+for (const source of [
+    "our f b = if b: (1,) else: (1,2)\nour g b={my x:(int,int)=f b;2}\nsay 3",
+    "our f b = if b: (1,) else: (1,2)\nour g(b:bool):(int,int)=f b\nsay 3",
+    "our f b = if b: ((1,),7) else: ((1,2),8)\nour g b={my x:((int,int),int)=f b;2}\nsay 3",
+]) {
+    const bad = run(source);
+    assert.ok(["Arity", "InconsistentTypes"].includes(bad.error?.message), source);
+    assert.equal(bad.stdout, "", source);
+}
+
+// Each selected branch carries its entire homogeneous closure list.
+const closureListChoice = run(read("../../../crates/yu-core/tests/fixtures/closure-list-choice.yu").toString("utf8"));
+assert.equal(closureListChoice.error, null);
+assert.equal(closureListChoice.stdout, "41\n0\n");
+assert.deepEqual(closureListChoice.roots, ["([<closure>], 1, 1, [<closure>], [<closure>], 1, [<closure>], 1)"]);
+assert.deepEqual(closureListChoice.types, [
+    ["pick", "bool -> (int | array (int -> int))"],
+    ["reverse", "bool -> (int | array (int -> int))"],
+    ["captured", "int -> bool -> (int | array (int -> int))"],
+]);
+for (const body of [
+    "my xs:list int = [f true]",
+    "f true == f false",
+    "case f true:\n    x -> x",
+    "my g b = {my $x = f b; $x}\ng true",
+]) {
+    const source = "our f(b:bool) = if b: [\\(x:int) -> x+1] else: 1\n" + body;
+    const bad = run(source);
+    assert.notEqual(bad.error, null, source);
+    assert.equal(bad.stdout, "", source);
+}
+
 const positionalTypeNames = run(read("../../../crates/yu-core/tests/fixtures/positional-type-names.yu").toString("utf8"));
 assert.equal(positionalTypeNames.error, null);
 assert.equal(positionalTypeNames.stdout, "42\n42\n41\n2\n2\n");
