@@ -1711,6 +1711,14 @@ impl Driver<'_> {
         Ty::read(&self.types, ty, arg).map(|ty| Some(Endpoint::Port(ty)))
     }
 
+    /// The declared type of the results of `f`, where a rule can convert them.
+    pub(in super::super) fn converted_output(&self, f: &Callback) -> Option<String> {
+        let mut outputs = f.checks.iter().rev();
+        let &(_, output, module) = outputs.find(|(_, output, _)| output.is_some())?;
+        self.endpoint_name(output?)
+            .filter(|name| self.casts.mentions(module, name))
+    }
+
     // The names a §6.5 rule can mention.
     fn endpoint_name(&self, ty: Endpoint) -> Option<String> {
         match ty {

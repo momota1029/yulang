@@ -188,3 +188,84 @@ fn an_unsupported_arrow_of_another_file_names_its_file() {
         assert!(issue.range.start >= BOX.len() && issue.range.end <= child.len());
     }
 }
+
+// The body never calls `g`, or only passes it on.
+#[test]
+fn an_uncalled_function_returns_its_declared_type() {
+    let decls = "our struct b { w: int }
+our mb n = b { w: n }
+our struct c { z: int }
+our mc n = c { z: n }
+";
+    for call in ["1", "if 1 == 2: (g 3).w else: 1", "pass g"] {
+        for (value, accepted) in [
+            ("mb", true),
+            ("\\n -> mb n", true),
+            ("\\n -> n", false),
+            ("mc", false),
+        ] {
+            let body = format!(
+                "my pass(h: int -> T): int = 1\nmy ap(g: int -> T): int = {call}\nsay: ap {value}"
+            );
+            for (main, child) in [
+                (format!("{}{}", flat(decls), body.replace('T', "b")), None),
+                (
+                    format!("use mod s::*\n{}", body.replace('T', "b")),
+                    Some(decls),
+                ),
+                (
+                    format!("use mod s::{{mb, mc}}\n{}", body.replace('T', "s::b")),
+                    Some(decls),
+                ),
+            ] {
+                if accepted {
+                    prints(&main, child, "1\n");
+                } else {
+                    refused(&main, child);
+                }
+            }
+        }
+    }
+    let enums = "enum e { p, q int }\nenum k { r }\nmy ap(g: int -> e): int = 1\nsay: ap ";
+    prints(&format!("{enums}e::q"), None, "1\n");
+    for value in ["\\n -> n", "\\n -> k::r"] {
+        refused(&format!("{enums}{value}"), None);
+    }
+}
+
+#[test]
+fn an_unknown_name_inside_an_arrow_is_reported_without_a_call() {
+    for arrow in [
+        "missing -> int",
+        "int -> missing",
+        "int -> [_] missing",
+        "int -> list missing",
+        "(int -> missing)",
+    ] {
+        for decl in [
+            format!("our f(g: {arrow}): int = 1"),
+            format!("our f = \\(g: {arrow}) -> 1"),
+        ] {
+            let issue = refused(&format!("{decl}\nsay: 1"), None);
+            assert_eq!(issue.cause, Cause::Unknown("missing".into()), "{decl}");
+            assert_eq!(&decl[issue.range.clone()], "missing", "{decl}");
+            let issue = refused("mod s;\nsay: 1", Some(&decl));
+            assert_eq!(issue.cause, Cause::Unknown("missing".into()), "{decl}");
+            let file = issue.source.as_ref().unwrap();
+            assert_eq!(file.file_name().unwrap(), "s.yu");
+        }
+    }
+    // §2.3. A child is inside its parent, but a sibling is not opened.
+    let child = "our f(g: int -> b): int = (g 3).w";
+    prints(
+        &format!("mod s;\n{}say: s::f mb", flat(BOX)),
+        Some(child),
+        "3\n",
+    );
+    let sibling = BOX.trim_end().replace('\n', "\n    ");
+    let issue = refused(
+        &format!("mod t:\n    {sibling}\nmod s;\nsay: 1"),
+        Some(child),
+    );
+    assert_eq!(issue.cause, Cause::Unknown("b".into()));
+}

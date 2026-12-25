@@ -260,6 +260,9 @@ pub(super) fn annotate_endpoint(
         let declared = endpoint(d, g, ty, provided)?;
         if provided {
             g.flow(declared, id);
+            // The supplied result must fit also when nothing calls it.
+            let required = endpoint(d, g, ty, false)?;
+            g.flow(id, required);
         } else {
             g.declared_input(id, declared);
             g.flow(id, declared);

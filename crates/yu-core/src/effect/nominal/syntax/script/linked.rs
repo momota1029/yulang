@@ -183,30 +183,40 @@ impl Driver<'_> {
             };
             item = product::transparent_type_group(&element, false).unwrap_or(element);
         }
-        self.check_bare_signature_name(&item)
+        self.check_bare_signature_name(&item)?;
+        match item.last_child() {
+            Some(arrow) if arrow.kind() == K::TypeArrowTail => {
+                self.check_ordinary_signature_name(&one(&arrow, K::TypeExpression)?)
+            }
+            _ => Ok(()),
+        }
     }
 
     // §§2.1, 4.2. A bare type name in an ordinary signature cannot
     // become an inference variable just because the function is unused.
-    // Only check fully bare names here: row contents and composite
-    // annotations are checked by their own elaboration paths.
+    // Check only the names written here: row contents and applied types
+    // are checked by their own elaboration paths.
     fn check_bare_signature_name(&self, ty: &Node) -> Check<()> {
         let mut words = tokens(ty);
         let Some(name) = words.next().filter(|t| t.kind() == K::Identifier) else {
             return Ok(());
         };
-        if ty.first_child().is_some() || words.next().is_some() {
+        // The node of an arrow also holds the name of its input, and the
+        // node of its result the row.
+        if words.next().is_some()
+            || ty
+                .children()
+                .any(|n| !matches!(n.kind(), K::TypeArrowTail | K::BracketRow))
+        {
             return Ok(());
         }
         let spelling = name.text();
         let types = self.types_at(ty);
         if matches!(spelling, "_" | "any" | "never" | "unit" | "list" | "array")
-            || types.aliases.primitive_at(ty, spelling).is_some()
-            || types.aliases.unit(ty)
-            || types.aliases.record(ty, false).is_some()
+            || types.aliases.scalar_endpoint_at(ty, spelling).is_ok()
             || types.declared_type(spelling)
             || self.link.is_some_and(|link| {
-                link.structure_annotation(ty).is_some() || link.reference_annotation(ty)
+                link.endpoint_structure(ty).is_some() || link.reference_annotation(ty)
             })
             || self.attached.layouts.contains_key(spelling)
         {

@@ -76,7 +76,7 @@ pub(super) struct Decisions {
     lambdas: HashMap<Node, Arc<graph::representations::Bindings>>,
 }
 
-const TREE_LIMIT: usize = 4096;
+pub(super) const TREE_LIMIT: usize = 4096;
 
 #[derive(Debug)]
 pub(super) struct FreshCallback {

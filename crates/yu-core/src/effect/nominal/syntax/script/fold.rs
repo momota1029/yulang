@@ -30,10 +30,18 @@ fn domain(function: &Data) -> Option<(&Node, Option<&Env>)> {
 }
 
 impl Driver<'_> {
-    fn callback_row(&self, f: &Data) -> Option<lists::RowShape> {
+    fn callback_row(&self, f: &Data, site: &Node) -> Option<lists::RowShape> {
         match f {
-            Data::Callback(c) => self.callback_row(&c.callee),
-            Data::Restricted(_, f) => self.callback_row(f),
+            // A boundary can convert the result of the function inside.
+            Data::Callback(c) if let Some(name) = self.converted_output(c) => {
+                let mut budget = rows::TREE_LIMIT;
+                match Base::from_name(&name) {
+                    Some(_) => Some(lists::RowShape::Leaf),
+                    None => self.record_columns(&name, site, &mut budget),
+                }
+            }
+            Data::Callback(c) => self.callback_row(&c.callee, site),
+            Data::Restricted(_, f) => self.callback_row(f, site),
             Data::Lambda(env, n, 0) => {
                 let plan = self.decisions.column_plans.get(n)?;
                 plan.callback_row(&|name| {
@@ -132,7 +140,7 @@ impl Driver<'_> {
                 let shape = plan.resolve(
                     item,
                     &|name| lists::row_shape(self, closure?.get(name)?, key),
-                    &|name| self.callback_row(closure?.get(name)?),
+                    &|name| self.callback_row(closure?.get(name)?, site),
                     &mut open,
                 );
                 self.plan_seed(&mut seed, &shape);

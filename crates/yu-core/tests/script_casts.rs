@@ -328,6 +328,40 @@ fn a_function_converts_its_inputs_and_its_result_on_every_call() {
     }
 }
 
+// The list has the layout of the converted results, also when it is empty.
+#[test]
+fn a_fold_stores_the_converted_results_of_its_function() {
+    for (body, expected) in [
+        (
+            "my h(f:int->user_id) = [1,2].map f\n(h: \\n -> n)[1].raw",
+            "2",
+        ),
+        (
+            "my h(f:int->user_id): list user_id = [1,2].map f\n(h: \\n -> n)[1].raw",
+            "2",
+        ),
+        (
+            "my h(f:int->user_id): int =\n    my xs = [1,2].map f\n    xs[1].raw\nh: \\n -> n",
+            "2",
+        ),
+        (
+            "my h(f:int->user_id) xs = xs.map f\n((h (\\n -> n) []) + [u])[0].raw",
+            "7",
+        ),
+        (
+            "my h(f:user_id->int) = [u,u].map f\n(h: \\x -> x)[1] + 1",
+            "8",
+        ),
+        (
+            "my h(f:int->int) = [1,2].map f\n(h: \\n -> user_id {raw:n})[1] + 1",
+            "3",
+        ),
+    ] {
+        results(body, expected);
+    }
+    refused("my h(f:int->user_id) = [1,2].map f\nh: \\n -> \"a\"");
+}
+
 #[test]
 fn an_inferred_parameter_has_one_type_for_all_of_its_uses() {
     for (body, expected) in [
