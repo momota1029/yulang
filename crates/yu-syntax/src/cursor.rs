@@ -439,10 +439,22 @@ pub(crate) fn discover_header(source: &str) -> crate::header::HeaderDiscovery {
     let _nesting = crate::nesting::Guard::enter();
     let operators = OperatorTable::empty();
     let mut recover = Recover::new(&operators);
-    let mut builder = rowan::GreenNodeBuilder::new();
-    let header = crate::header::discover_header_with_cursor(source, &mut recover, &mut builder);
-    let _ = builder.finish();
-    header
+    crate::header::discover_header_with_cursor(source, &mut recover, &mut HeaderOutput)
+}
+
+// The shared grammar returns imports, operators and coverage directly.
+// Only the full parse publishes a tree. Header discovery never reads the
+// emitted nodes, so a checkpoint needs no position or backing storage.
+struct HeaderOutput;
+
+impl SyntaxOutput for HeaderOutput {
+    fn start_node(&mut self, _: rowan::SyntaxKind) {}
+    fn token(&mut self, _: rowan::SyntaxKind, _: &str) {}
+    fn finish_node(&mut self) {}
+    fn checkpoint(&mut self) -> SyntaxOutputCheckpoint {
+        SyntaxOutputCheckpoint::new(())
+    }
+    fn start_node_at(&mut self, _: &SyntaxOutputCheckpoint, _: rowan::SyntaxKind) {}
 }
 
 impl<'operators> Recover<'operators> {

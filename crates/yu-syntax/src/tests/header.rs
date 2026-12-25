@@ -223,3 +223,25 @@ fn grouped_star_keeps_the_enclosing_path_and_neighbors() {
     assert_eq!(header.imports[2].path(), ["std", "m", "y"]);
     assert_eq!(header.imports[2].alias(), Some("z"));
 }
+
+#[test]
+fn header_facts_match_emitting_the_shared_grammar_into_rowan() {
+    use crate::{OperatorTable, cursor::Recover, header::discover_header_with_cursor};
+    for source in [
+        include_str!("../../../../lib/std/prelude.yu"),
+        "use a::{x, *, y as z}\r\nuse b as @ alias\r\npub lazy infix(and) 2 3 = f\r\nmy n = 1",
+        "use a::{bad as}\nuse next\nprefix (!) 70 = f",
+        "// leading trivia\nmy answer = 42",
+    ] {
+        let operators = OperatorTable::empty();
+        let mut recover = Recover::new_for_test(&operators);
+        let mut builder = rowan::GreenNodeBuilder::new();
+        let with_tree = discover_header_with_cursor(source, &mut recover, &mut builder);
+        let _ = builder.finish();
+        let facts = discover_header(source);
+        assert_eq!(facts.coverage, with_tree.coverage);
+        assert_eq!(facts.stop, with_tree.stop);
+        assert_eq!(facts.imports, with_tree.imports);
+        assert_eq!(facts.operators, with_tree.operators);
+    }
+}
