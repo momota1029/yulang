@@ -261,6 +261,7 @@ pub(super) fn annotate_endpoint(
         if provided {
             g.flow(declared, id);
         } else {
+            g.declared_input(id, declared);
             g.flow(id, declared);
         }
         Some(())
@@ -353,6 +354,7 @@ pub(super) fn construct_closed(
     }
     let demand = g.port();
     g.product(demand, columns, false);
+    let record = g.expected(record, demand);
     g.flow(record, demand);
     nominal(d, g, d.attached.layouts.get(name)?.id, true)
 }

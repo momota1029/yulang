@@ -346,6 +346,67 @@ enum Ty {
     Product(Product<Ty>, Box<Layout>),
 }
 
+/// The conversions an inferred input can require (§6.5). Everything
+/// polymorphic or invariant is absent.
+pub(super) enum Expected {
+    Name(Arc<str>),
+    Product(std::collections::BTreeMap<String, Expected>),
+    Arrow(Box<Expected>, Box<Expected>),
+    Any,
+}
+
+impl Expected {
+    fn read(ty: &Ty, input: bool) -> Self {
+        match ty {
+            Ty::Input(_, Some(b)) if input => Self::scalar(*b),
+            Ty::Output(vars, b) if !input && vars.is_empty() => Self::scalar(*b),
+            Ty::Enum(head, _) if head.layout.as_ref().is_some_and(|l| l.arity == 0) => {
+                Self::Name(head.name.clone())
+            }
+            Ty::Product(fields, _) => Self::Product(
+                fields
+                    .iter()
+                    .map(|(k, v)| {
+                        let key = match k {
+                            Field::Index(i) => i.to_string(),
+                            Field::Name(name) => name.clone(),
+                        };
+                        (key, Self::read(v, input))
+                    })
+                    .collect(),
+            ),
+            Ty::Arrow(a, _, b) => Self::Arrow(
+                Box::new(Self::read(a, !input)),
+                Box::new(Self::read(b, input)),
+            ),
+            _ => Self::Any,
+        }
+    }
+
+    fn scalar(b: Bound) -> Self {
+        match b.scalars.sole_atom() {
+            Some(atom) if b == Bound::scalar(atom) => Self::Name(atom.name().into()),
+            _ => Self::Any,
+        }
+    }
+}
+
+impl Scheme {
+    pub(super) fn expected_input(&self, index: usize) -> Option<Expected> {
+        let mut ty = &self.ty;
+        for _ in 0..index {
+            let Ty::Arrow(_, _, result) = ty else {
+                return None;
+            };
+            ty = result;
+        }
+        let Ty::Arrow(input, ..) = ty else {
+            return None;
+        };
+        Some(Expected::read(input, true))
+    }
+}
+
 // §4. A bare payload parameter and a projected Fold item are both
 // covariant. Keep the two declaration spaces disjoint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1151,6 +1212,7 @@ impl Instance<'_> {
                 } else {
                     let actual = *self.records.entry(layout.id).or_insert_with(|| g.port());
                     g.flow(actual, id);
+                    g.declared_input(actual, id);
                     if layout.auto {
                         g.automatic.insert(actual);
                     }
@@ -1217,6 +1279,7 @@ impl Instance<'_> {
                 if row.named_input {
                     let occurrence = g.port();
                     g.bind_named_value(occurrence, input);
+                    g.declared_input(occurrence, input);
                     input = occurrence;
                 }
                 let output = self.open(g, cod, pos);

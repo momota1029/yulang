@@ -231,6 +231,7 @@ impl Graph {
         }
         let input = self.port();
         self.product(input, required, false);
+        let record = self.expected(record, input);
         self.flow(record, input);
         let tuple = self.port();
         let items = params

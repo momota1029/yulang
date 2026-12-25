@@ -1675,7 +1675,102 @@ impl Driver<'_> {
         Ty::read(&self.types, ty, arg).map(|ty| Some(Endpoint::Port(ty)))
     }
 
+    // The names a §6.5 rule can mention.
+    fn endpoint_name(&self, ty: Endpoint) -> Option<String> {
+        match ty {
+            Endpoint::Port(Ty::Scalar(base)) => Some(base.name().to_owned()),
+            Endpoint::Port(Ty::Nominal(id)) | Endpoint::Structure(id) => {
+                Some(self.attached.layout_by_id(id)?.0.to_string())
+            }
+            _ => None,
+        }
+    }
+
+    // §6.5. An unannotated parameter has the type its body determined.
+    // Convert once at the entry, so that every use sees the same value.
+    pub(in super::super) fn enter_inferred(
+        &mut self,
+        arg: Data,
+        expected: &rows::Expected,
+        component: bool,
+        site: &Node,
+    ) -> Check<Data> {
+        match (expected, arg) {
+            (rows::Expected::Name(to), arg)
+                if arg
+                    .nominal()
+                    .is_some_and(|from| from != to.as_ref() && self.has_cast(from, to)) =>
+            {
+                self.convert_named(arg, to, component, site)
+            }
+            (rows::Expected::Product(parts), Data::Tuple(xs)) => {
+                let xs = xs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, x)| match parts.get(i.to_string().as_str()) {
+                        Some(part) => self.enter_inferred(x.clone(), part, true, site),
+                        None => Ok(x.clone()),
+                    })
+                    .collect::<Check<Vec<_>>>()?;
+                Ok(Data::Tuple(xs.into()))
+            }
+            (rows::Expected::Product(parts), Data::Record(None, mut fields)) => {
+                for (name, part) in parts {
+                    if let Some(x) = fields.get(name).cloned() {
+                        let x = self.enter_inferred(x, part, true, site)?;
+                        Rc::make_mut(&mut fields).insert(name.clone(), x);
+                    }
+                }
+                Ok(Data::Record(None, fields))
+            }
+            (rows::Expected::Arrow(input, output), arg) if arg.callable() => {
+                let check = (self.named_endpoint(input), self.named_endpoint(output));
+                if check == (None, None) {
+                    return Ok(arg);
+                }
+                Ok(Data::Callback(Rc::new(Callback {
+                    checks: vec![check],
+                    stored_view: true,
+                    ..Callback::plain(arg)
+                })))
+            }
+            (_, arg) => Ok(arg),
+        }
+    }
+
+    fn named_endpoint(&self, expected: &rows::Expected) -> Option<Endpoint> {
+        let rows::Expected::Name(name) = expected else {
+            return None;
+        };
+        // Leave every other endpoint to the ordinary call.
+        if !self.casts.contains_key(name.as_ref())
+            && !self.casts.values().any(|r| r.contains_key(name.as_ref()))
+        {
+            return None;
+        }
+        Some(match Base::from_name(name) {
+            Some(base) => Endpoint::Port(Ty::Scalar(base)),
+            None => Endpoint::Structure(self.attached.layouts.get(name.as_ref())?.id),
+        })
+    }
+
+    fn has_cast(&self, from: &str, to: &str) -> bool {
+        self.casts
+            .get(to)
+            .is_some_and(|rules| rules.contains_key(from))
+    }
+
     fn callback_value(&mut self, value: Data, ty: Endpoint, site: &Node) -> Check<Data> {
+        let value = if !self.casts.is_empty()
+            && let Some(to) = self.endpoint_name(ty)
+            && let Some(from) = value.nominal()
+            && from != to
+            && self.has_cast(from, &to)
+        {
+            self.convert_named(value, &to, true, site)?
+        } else {
+            value
+        };
         match ty {
             Endpoint::Port(port) => Ok(self.typed_port(value, port, site)?.data(Some(port))),
             Endpoint::Enum(owner) => {

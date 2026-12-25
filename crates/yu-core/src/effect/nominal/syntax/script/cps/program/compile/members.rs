@@ -26,8 +26,10 @@ impl Members {
                 return Err(unsupported(site));
             }
         }
-        for site in facts.casts.keys() {
-            if !self.applied.contains(site) && site.ancestors().last().as_ref() == Some(root) {
+        for (site, body) in &facts.casts {
+            if body.is_none()
+                || !self.applied.contains(site) && site.ancestors().last().as_ref() == Some(root)
+            {
                 return Err(unsupported(site));
             }
         }

@@ -72,6 +72,21 @@ impl Driver<'_> {
         Ok(())
     }
 
+    /// §6.5. A parameter below a list or a recursive occurrence has one
+    /// center. Only a direct payload can be converted in place.
+    pub(in super::super::super) fn covariant_enum(&self, owner: usize) -> bool {
+        let (_, layout) = self.types.layout(owner);
+        layout.iter().enumerate().all(|(tag, parameter)| {
+            let key = Key { owner, tag };
+            parameter.is_some()
+                || !self.types.unary(key)
+                || self.attached.parameter_fields.get(&key).is_some_and(|xs| {
+                    xs.iter()
+                        .all(|x| matches!(x, ParameterField::Input(_) | ParameterField::Scalar(_)))
+                })
+        })
+    }
+
     pub(in super::super::super) fn parameter_field(
         &self,
         owner: &str,

@@ -439,6 +439,10 @@ impl Scope {
         (def.parameters.len(), &def.layout)
     }
 
+    pub(super) fn enums(&self) -> std::ops::Range<usize> {
+        0..self.offset() + self.types.len()
+    }
+
     pub(super) fn count(&self, owner: usize) -> usize {
         self.def(owner).layout.len()
     }

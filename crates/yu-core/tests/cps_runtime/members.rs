@@ -82,6 +82,53 @@ say: f 9"#,
     );
 }
 
+// The machine keeps one conversion of the whole value per site. It may
+// decline any other combination, but must never compute another result.
+#[test]
+fn component_conversions_agree_with_the_script_unless_declined() {
+    let lib = Prelude::standard().unwrap();
+    for (body, expected) in [
+        ("my f(b:bool):int = if b: u else: u\nsay: f true", "7\n"),
+        ("my q:(int,str) = (u,\"a\")\nsay: q.0", "7\n"),
+        ("my f(p:(int,str)) = p.0\nsay: f (u,\"a\")", "7\n"),
+        ("my q:{x:int} = {x:u, y:1}\nsay: q.x", "7\n"),
+        ("my c:opt int = opt::just u\nsay: c", "just 7\n"),
+        (
+            "my h(f:int->int) = f 3\nmy g(n:int) = id {raw:n}\nsay: h g",
+            "3\n",
+        ),
+        (
+            "struct p {a:int, b:int}\nmy c = p {a:u, b:2}\nsay: c.a",
+            "7\n",
+        ),
+    ] {
+        let src =
+            format!("struct id {{raw:int}}\ncast(x:id): int = x.raw\nmy u = id {{raw:7}}\n{body}");
+        let mut bytes = Vec::new();
+        lib.compile_script(src.clone().into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+            .run_with_host(&mut bytes, 65536, Host::Preview)
+            .unwrap();
+        assert_eq!(bytes, expected.as_bytes(), "{src}");
+        if let Ok(p) = lib.compile_cps_program_at(src.clone().into(), None) {
+            assert_eq!(p.run(65536).unwrap(), bytes, "{src}");
+        }
+    }
+}
+
+#[test]
+fn one_function_accepts_converted_and_unconverted_arguments() {
+    check(
+        "struct id {raw:int}
+cast(x:id): int = x.raw
+my use_int(n:int) = n+1
+my ap x = use_int x
+say: ap 1
+say: ap (id {raw:7})",
+        "2\n8\n",
+    );
+}
+
 #[test]
 fn aliases_select_the_argument_representation() {
     check(

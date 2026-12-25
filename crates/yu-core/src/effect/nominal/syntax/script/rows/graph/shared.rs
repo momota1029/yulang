@@ -520,6 +520,7 @@ impl Captures {
                         g.optional.insert(demand, optional.clone());
                     }
                     g.flow(target, demand);
+                    g.declared_input(target, demand);
                     let witness = g.port();
                     g.product(witness, items, true);
                     g.flow(witness, target);

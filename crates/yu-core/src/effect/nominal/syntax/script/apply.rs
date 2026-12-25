@@ -666,7 +666,20 @@ impl Driver<'_> {
                 let value = self.hidden_callback(scope.argument, arg);
                 part.local.insert(s.args[part.next].name.clone(), value);
             }
-            Param::Pattern { node, .. } => {
+            Param::Pattern {
+                node, effective, ..
+            } => {
+                let arg = if !self.casts.is_empty()
+                    && effective.open(node).is_none_or(|p| p.annotation.is_none())
+                    && let Some(expected) = f
+                        .inferred
+                        .get()
+                        .and_then(|scheme| scheme.expected_input(part.next))
+                {
+                    self.enter_inferred(arg, &expected, false, site)?
+                } else {
+                    arg
+                };
                 self.parameter(&mut part.local, scope.argument, node, arg, site)?
             }
         }

@@ -112,6 +112,7 @@ pub(super) fn construct(
     }
     let demand = g.port();
     g.product(demand, fields, false);
+    let record = g.expected(record, demand);
     g.flow(record, demand);
     Some(args.nominal)
 }

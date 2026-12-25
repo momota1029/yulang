@@ -15,7 +15,7 @@ enum NameSource<'a> {
     // The early path has not yet checked transparent record aliases.
     Bare(&'a Node),
     Named(&'a Node),
-    StandardStr,
+    StandardStr(&'a Node),
 }
 
 // In a type field the lexer includes the optional marker in the
@@ -27,6 +27,34 @@ pub(super) fn field_name(field: &Node) -> Check<(String, bool)> {
         name.pop();
     }
     Ok((name, optional))
+}
+
+enum Named {
+    Member(Data),
+    Other(Data),
+}
+
+// The written name covers only a part of the value at its boundary.
+fn annotation_component(ty: &Node) -> bool {
+    ty.ancestors()
+        .skip(1)
+        .take_while(|n| {
+            matches!(
+                n.kind(),
+                K::TypeExpression
+                    | K::ParenthesizedTypeGroup
+                    | K::TypeApplyArgument
+                    | K::NamedRecordType
+                    | K::TypeRecordField
+                    | K::StructField
+                    | K::EnumVariant
+            )
+        })
+        .any(|n| match n.kind() {
+            K::TypeExpression => false,
+            K::ParenthesizedTypeGroup => comma(&n),
+            _ => true,
+        })
 }
 
 // A bare variable in a parameter header is a binder. A callback,
@@ -1184,7 +1212,7 @@ impl Driver<'_> {
         }
         if self.standard_str_annotation(ty) {
             let arg = self.scalar_input(arg, site);
-            return self.expect_named(arg, NameSource::StandardStr, site);
+            return self.expect_named(arg, NameSource::StandardStr(ty), site);
         }
         if ty.first_child().is_some() && ty.children().all(|n| n.kind() == K::TypePathTail) {
             let mut parts = ty.children();
@@ -1358,7 +1386,9 @@ impl Driver<'_> {
                         .layout_by_id(*id)
                         .ok_or_else(|| unsupported(site))?;
                     if v.nominal() != Some(owner.as_ref()) {
-                        return Err(mismatch(site));
+                        let owner = owner.to_string();
+                        let converted = self.convert_named(v.clone(), &owner, true, site)?;
+                        Rc::make_mut(&mut fields).insert(field.clone(), converted);
                     }
                 }
                 attached::Upper::Scalar(base) => {
@@ -1421,7 +1451,7 @@ impl Driver<'_> {
         // cast actually needs to reenter the driver.
         let owned;
         let to = match source {
-            NameSource::StandardStr => "str",
+            NameSource::StandardStr(_) => "str",
             NameSource::Bare(ty) | NameSource::Named(ty) => {
                 let aliases = &self.types_at(ty).aliases;
                 if matches!(source, NameSource::Bare(_))
@@ -1438,31 +1468,32 @@ impl Driver<'_> {
                 self.bundled.annotation(aliases.canonical_at(ty, name), ty)
             }
         };
-        if to == "range" && matches!(arg, Data::Range(_)) {
+        if arg.nominal() == Some(to) {
+            self.unconverted(site);
             return Ok(arg);
         }
-        if to == "unit" {
-            return if matches!(&arg, Data::Tuple(xs) if xs.is_empty()) {
-                Ok(arg)
-            } else {
-                Err(mismatch(site))
-            };
-        }
-        if let Some(t) = Base::from_name(to) {
-            match arg {
-                Data::Inferred(..) => return Ok(self.store(t, arg.require(t, site)?)),
-                Data::Scalar(b, e) if b.below(t) => {
-                    if b == t {
-                        return Ok(Data::Scalar(b, e));
-                    }
-                    return Ok(self.store(t, Expr::Ascribe(Union::atom(t), Box::new(e))));
-                }
-                _ => {}
+        let to = to.to_owned();
+        let (NameSource::StandardStr(ty) | NameSource::Bare(ty) | NameSource::Named(ty)) = source;
+        self.convert_named(arg, &to, annotation_component(ty), site)
+    }
+
+    /// §6.5. Enter a named type, by one declared conversion at most.
+    /// A component of a larger expected type shares the site of its
+    /// container, which the CPS compiler must know (`component`).
+    pub(super) fn convert_named(
+        &mut self,
+        arg: Data,
+        to: &str,
+        component: bool,
+        site: &Node,
+    ) -> Check<Data> {
+        let arg = match self.enter_named(arg, to, site)? {
+            Named::Member(value) => {
+                self.unconverted(site);
+                return Ok(value);
             }
-        }
-        if matches!(&arg,Data::Record(Some(name),_) if name==to) {
-            return Ok(arg);
-        }
+            Named::Other(arg) => arg,
+        };
         let from = arg.nominal().ok_or_else(|| arg.incompatible(site, to))?;
         let (param, body) = self
             .casts
@@ -1471,7 +1502,7 @@ impl Driver<'_> {
             .cloned()
             .ok_or_else(|| mismatch(site))?;
         if let Some(facts) = &mut self.cps {
-            facts.cast(site, &body);
+            facts.cast(site, (!component).then_some(&body));
         }
         let to = to.to_owned();
         let mut local = Env::default();
@@ -1481,5 +1512,47 @@ impl Driver<'_> {
             return Err(mismatch(site));
         }
         Ok(value)
+    }
+
+    fn unconverted(&mut self, site: &Node) {
+        if !self.casts.is_empty()
+            && let Some(facts) = &mut self.cps
+        {
+            facts.uncast(site);
+        }
+    }
+
+    // A member needs no rule. Numeric widening is subtyping, not a cast.
+    fn enter_named(&mut self, arg: Data, to: &str, site: &Node) -> Check<Named> {
+        if to == "range" && matches!(arg, Data::Range(_)) {
+            return Ok(Named::Member(arg));
+        }
+        if to == "unit" {
+            return if matches!(&arg, Data::Tuple(xs) if xs.is_empty()) {
+                Ok(Named::Member(arg))
+            } else {
+                Err(mismatch(site))
+            };
+        }
+        if let Some(t) = Base::from_name(to) {
+            match arg {
+                Data::Inferred(..) => {
+                    return Ok(Named::Member(self.store(t, arg.require(t, site)?)));
+                }
+                Data::Scalar(b, e) if b.below(t) => {
+                    if b == t {
+                        return Ok(Named::Member(Data::Scalar(b, e)));
+                    }
+                    return Ok(Named::Member(
+                        self.store(t, Expr::Ascribe(Union::atom(t), Box::new(e))),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        if matches!(&arg,Data::Record(Some(name),_) if name==to) {
+            return Ok(Named::Member(arg));
+        }
+        Ok(Named::Other(arg))
     }
 }

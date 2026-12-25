@@ -220,3 +220,150 @@ fn conversion_sources_must_be_known_without_the_consumer() {
         assert_eq!(error.cause, Cause::InconsistentTypes, "{src}");
     }
 }
+
+fn results(body: &str, expected: &str) {
+    let src = format!("{RULES}\nmy u = user_id {{raw:7}}\nmy use_int(n:int) = n + 1\n{body}");
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_script(src.clone().into())
+        .unwrap_or_else(|e| panic!("{src}\n{e:?}"));
+    assert_eq!(
+        script.run(&mut Vec::new(), 200).unwrap(),
+        [expected],
+        "{src}"
+    );
+}
+
+fn refused(body: &str) {
+    let src = format!("{RULES}\nmy u = user_id {{raw:7}}\n{body}");
+    let error = Prelude::standard()
+        .unwrap()
+        .compile_script(src.clone().into())
+        .err()
+        .expect(&src);
+    assert_eq!(error.cause, Cause::InconsistentTypes, "{src}");
+}
+
+#[test]
+fn a_conversion_reaches_each_covariant_component() {
+    for (body, expected) in [
+        (
+            "my p = (u,\"a\")\nmy q:(int,str) = p\n(q, p.0.raw)",
+            "((7, \"a\"), 7)",
+        ),
+        (
+            "my q:((int,str),user_id) = ((u,\"a\"),3)\n(q.0, q.1.raw)",
+            "((7, \"a\"), 3)",
+        ),
+        (
+            "my id x = x\nmy q:(int,str) = id (u,\"a\")\nq",
+            "(7, \"a\")",
+        ),
+        ("my f(x:user_id):(int,str) = (x,\"a\")\nf u", "(7, \"a\")"),
+        (
+            "my r = {x:u, y:\"a\"}\nmy q:{x:int} = r\n(q.x, r.x.raw)",
+            "(7, 7)",
+        ),
+        ("my f(p:{x:int}) = p.x\nf {x:u}", "7"),
+        (
+            "struct box 'a {value:'a}\nmy b = box {value:u}\nmy c:box int = b\n(c.value, b.value.raw)",
+            "(7, 7)",
+        ),
+        (
+            "struct p {a:int, b:int}\nmy c = p {a:u, b:2}\nc.a * 10 + c.b",
+            "72",
+        ),
+    ] {
+        results(body, expected);
+    }
+}
+
+#[test]
+fn a_conversion_reaches_the_payload_of_a_finite_enum() {
+    for (body, expected) in [
+        (
+            "my f b = if b: opt::just u else: opt::nil\nmy c:opt int = f true\nmy d:opt int = f false\n(c,d)",
+            "(opt::just 7, opt::nil)",
+        ),
+        (
+            "my c:opt (opt int) = opt::just (opt::just u)\nc",
+            "opt::just(opt::just 7)",
+        ),
+        (
+            "enum e 'a:\n    n\n    p 'a int\nmy v = e::p u 2\nmy c:e int = v\ncase c:\n    e::p x y -> x + y\n    e::n -> 0",
+            "9",
+        ),
+        (
+            "enum e 'a 'b:\n    l 'a\n    r 'b\nmy c:e int str = e::l u\ncase c:\n    e::l x -> x\n    e::r _ -> 0",
+            "7",
+        ),
+    ] {
+        results(body, expected);
+    }
+}
+
+#[test]
+fn a_function_converts_its_inputs_and_its_result_on_every_call() {
+    for (body, expected) in [
+        ("my h(f:user_id->int) = f u + f 1\nh use_int", "10"),
+        (
+            "my h(f:int->int) = f 3\nmy mk(n:int) = user_id {raw:n}\nh mk",
+            "3",
+        ),
+        (
+            "my h(f:user_id->int) = f u\nmy g(n:int) = user_id {raw:n+1}\nh g",
+            "8",
+        ),
+        ("my h(f:user_id->int) = f u\nh (\\n -> n)", "7"),
+        (
+            "my h(f:user_id->int) = f u\nmy k(f:int->int) = h f\nk use_int",
+            "8",
+        ),
+        (
+            "my h(f:user_id->int) = f u\nmy inc n = use_int n\nh inc",
+            "8",
+        ),
+    ] {
+        results(body, expected);
+    }
+}
+
+#[test]
+fn an_inferred_parameter_has_one_type_for_all_of_its_uses() {
+    for (body, expected) in [
+        (
+            "my ap x = (use_int x, x + 1)\n(ap 1, ap u)",
+            "((2, 2), (8, 8))",
+        ),
+        (
+            "my g p = (use_int p.x, p.x + 1)\nmy r = {x:u, y:2}\n(g r, r.x.raw)",
+            "((8, 8), 7)",
+        ),
+    ] {
+        results(body, expected);
+    }
+}
+
+#[test]
+fn an_invariant_argument_is_never_converted() {
+    for body in [
+        "my xs = [u]\nmy ys:list int = xs",
+        "my ys:(list int,int) = ([u],1)",
+        "my c:opt (list int) = opt::just [u]",
+        "enum t 'a:\n    leaf\n    node 'a (t 'a)\nmy c:t int = t::node u t::leaf",
+        "enum t 'a:\n    n\n    many (list 'a)\nmy c:t int = t::many [u]",
+    ] {
+        refused(body);
+    }
+}
+
+#[test]
+fn every_component_needs_its_own_rule() {
+    for body in [
+        "my q:(int,int) = (u,\"a\")",
+        "my h(f:user_id->int) = f u\nmy g(n:str) = 1\nh g",
+        "my c:opt str = opt::just u",
+    ] {
+        refused(body);
+    }
+}

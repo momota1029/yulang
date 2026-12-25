@@ -17,6 +17,8 @@ pub(super) use precision::Promotion;
 #[derive(Default)]
 pub(in super::super) struct Capture {
     facts: Facts,
+    // Sites where a value entered a named type without a conversion.
+    uncast: rustc_hash::FxHashSet<Node>,
     formulas: std::cell::RefCell<FxHashMap<Node, std::rc::Rc<[math::Part]>>>,
     pub(in super::super) active: Option<usize>,
     pub(in super::super) comparison: precision::Comparison,
@@ -566,13 +568,23 @@ impl Capture {
         }
     }
 
-    pub(in super::super) fn cast(&mut self, site: &Node, body: &Node) {
+    // A site holds one conversion of its whole value, applied to every
+    // value which arrives there. None stands for any other combination.
+    pub(in super::super) fn cast(&mut self, site: &Node, body: Option<&Node>) {
+        let body = body.filter(|_| !self.uncast.contains(site)).cloned();
         let old = self
             .facts
             .casts
             .entry(site.clone())
-            .or_insert_with(|| Some(body.clone()));
-        if old.as_ref() != Some(body) {
+            .or_insert_with(|| body.clone());
+        if *old != body {
+            *old = None;
+        }
+    }
+
+    pub(in super::super) fn uncast(&mut self, site: &Node) {
+        self.uncast.insert(site.clone());
+        if let Some(old) = self.facts.casts.get_mut(site) {
             *old = None;
         }
     }

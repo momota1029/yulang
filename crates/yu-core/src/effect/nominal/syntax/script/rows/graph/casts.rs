@@ -1,11 +1,38 @@
 //! §6.5. A conversion checks a source and produces a distinct result.
 //! Only expected types introduce these boundaries, never ordinary flow.
+//! A structural expectation opens one boundary per component. Function
+//! inputs are the only positions with the opposite direction.
 use super::*;
+use product::Product;
+
+// Expected types are finite, but their ports may share recursive nominals.
+const DEPTH: usize = 32;
 
 #[derive(Clone)]
 pub(super) struct Boundaries {
     rules: Rc<Casts>,
-    pending: Vec<(Id, Id)>,
+    // Enums whose parameters occur only as direct payloads.
+    enums: HashSet<usize>,
+    // The declared shape of an input, whose own port is shared by every
+    // use of the argument.
+    written: HashMap<Id, Id>,
+    pending: Vec<Pending>,
+}
+
+#[derive(Clone, Copy)]
+struct Pending {
+    value: Id,
+    target: Id,
+    side: Side,
+}
+
+/// Which end of the edge carries the written expectation.
+#[derive(Clone, Copy)]
+enum Side {
+    /// A value enters an expected type.
+    Result,
+    /// An expected argument enters the domain of a supplied function.
+    Input,
 }
 
 enum Domain {
@@ -20,6 +47,8 @@ impl Graph {
             casts: (!d.casts.is_empty()).then(|| {
                 Box::new(Boundaries {
                     rules: d.casts.clone(),
+                    enums: d.types.enums().filter(|&i| d.covariant_enum(i)).collect(),
+                    written: HashMap::new(),
                     pending: Vec::new(),
                 })
             }),
@@ -28,7 +57,8 @@ impl Graph {
     }
 
     fn ground_name(&self, id: Id, input: bool) -> Option<&str> {
-        if let Some((head, _)) = self.variants.get(&id) {
+        let written = if input { self.written(id) } else { id };
+        if let Some((head, _)) = self.variants.get(&written) {
             return (head.layout.as_ref()?.arity == 0).then_some(&head.name);
         }
         // An opened input contributes only its upper bound. Reading a
@@ -42,39 +72,221 @@ impl Graph {
         (b == Bound::scalar(atom)).then_some(atom.name())
     }
 
+    fn written(&self, id: Id) -> Id {
+        let written = self.casts.as_ref().and_then(|c| c.written.get(&id));
+        *written.unwrap_or(&id)
+    }
+
+    /// The port to connect to `target`. It is `value` itself when no
+    /// rule can apply below the expected type.
     pub(in super::super) fn expected(&mut self, value: Id, target: Id) -> Id {
-        let Some(casts) = &self.casts else {
-            return value;
-        };
-        let Some(to) = self.ground_name(target, true) else {
-            return value;
-        };
-        if !casts.rules.contains_key(to) {
+        if self.casts.is_none() || !self.convertible(target, DEPTH) {
             return value;
         }
-        let Some(from) = self.ground_name(value, false) else {
-            self.casts.as_mut().unwrap().pending.push((value, target));
-            return target;
+        self.enter(value, target)
+    }
+
+    // Look only through positions with a direction. The element of a
+    // list or of another recursive nominal type is invariant.
+    fn convertible(&self, target: Id, depth: usize) -> bool {
+        let Some(depth) = depth.checked_sub(1) else {
+            return false;
         };
-        if let Some(domain) = self.direct_cast(value, from, to) {
-            self.check_domain(value, domain);
-            target
-        } else {
-            value
+        if let Some(name) = self.expected_name(target) {
+            let rules = &self.casts.as_ref().unwrap().rules;
+            return rules.contains_key(name) || rules.values().any(|from| from.contains_key(name));
+        }
+        if let Some(a) = self.ports[target].arrow {
+            return self.convertible(a.input, depth) || self.convertible(a.output, depth);
+        }
+        self.fields(target)
+            .is_some_and(|xs| xs.values().any(|&x| self.convertible(x, depth)))
+    }
+
+    /// Name the shape required from an input before it is used.
+    pub(in super::super) fn declared_input(&mut self, target: Id, shape: Id) {
+        let shape = self.written(shape);
+        if let Some(casts) = &mut self.casts {
+            casts.written.insert(target, shape);
         }
     }
 
-    fn direct_cast(&self, value: Id, from: &str, to: &str) -> Option<Domain> {
+    fn fields(&self, target: Id) -> Option<Product<Id>> {
+        let casts = self.casts.as_ref()?;
+        let id = match self.variants.get(&target) {
+            Some((head, item)) => match head.owner {
+                Nominal::Enum(i) if casts.enums.contains(&i) => {
+                    return Some(Product::from([(Field::Index(0), *item)]));
+                }
+                Nominal::MultiEnum(i) if casts.enums.contains(&i) => *item,
+                Nominal::Projected(_) if covariant(head) => *item,
+                _ => return None,
+            },
+            None => self.written(target),
+        };
+        self.products
+            .get(&id)
+            .map(|xs| (**xs).clone())
+            .filter(|xs| !xs.is_empty())
+    }
+
+    fn expected_name(&self, id: Id) -> Option<&str> {
+        self.ground_name(id, true)
+            .or_else(|| self.ground_name(id, false))
+    }
+
+    fn enter(&mut self, value: Id, target: Id) -> Id {
+        if let Some(to) = self.ground_name(target, true) {
+            if !self.casts.as_ref().unwrap().rules.contains_key(to) {
+                return value;
+            }
+            let Some(from) = self.ground_name(value, false) else {
+                self.delay(value, target, Side::Result);
+                return target;
+            };
+            return if let Some(domain) = self.direct_cast(value, from, to) {
+                self.check_domain(value, domain);
+                target
+            } else {
+                value
+            };
+        }
+        if !self.convertible(target, DEPTH) {
+            return value;
+        }
+        if let Some(a) = self.ports[target].arrow {
+            let known = self.ports[value].arrow.map(|a| a.input);
+            let input = self.leave(a.input, known);
+            let output = self.port();
+            let domain = self.arrow(input, output, a.latent);
+            self.flow(value, domain);
+            let checked = self.enter(output, a.output);
+            self.flow(checked, a.output);
+            return self.arrow(a.input, a.output, a.latent);
+        }
+        let Some(fields) = self.fields(target) else {
+            return value;
+        };
+        let parts = fields.keys().map(|k| (k.clone(), self.port())).collect();
+        let domain = self.product_like(target, &parts, false);
+        self.flow(value, domain);
+        for (key, &to) in &fields {
+            let checked = self.enter(parts[key], to);
+            self.flow(checked, to);
+        }
+        self.product_like(target, &fields, true)
+    }
+
+    // The domain to demand from a supplied function. Its known input is
+    // a type, not another incoming value, so nothing flows from it.
+    fn leave(&mut self, target: Id, known: Option<Id>) -> Id {
+        if !self.convertible(target, DEPTH) {
+            return target;
+        }
+        if self.expected_name(target).is_some() {
+            let Some(known) = known else {
+                let input = self.port();
+                self.delay(input, target, Side::Input);
+                return input;
+            };
+            return self.supplied(target, known, None).unwrap_or(target);
+        }
+        if let Some(a) = self.ports[target].arrow {
+            let known = known.and_then(|id| self.ports[id].arrow);
+            let input = self.port();
+            let checked = self.enter(input, a.input);
+            self.flow(checked, a.input);
+            let output = self.leave(a.output, known.map(|a| a.output));
+            return self.arrow(input, output, a.latent);
+        }
+        let Some(fields) = self.fields(target) else {
+            return target;
+        };
+        let known = known.and_then(|id| self.fields(id));
+        let parts = fields
+            .iter()
+            .map(|(k, &x)| {
+                let known = known.as_ref().and_then(|xs| xs.get(k).copied());
+                (k.clone(), self.leave(x, known))
+            })
+            .collect();
+        self.product_like(target, &parts, true)
+    }
+
+    fn product_like(&mut self, target: Id, fields: &Product<Id>, provided: bool) -> Id {
+        if let Some((head, _)) = self.variants.get(&target)
+            && matches!(head.owner, Nominal::Enum(_))
+        {
+            let head = head.clone();
+            return self.variant(head, fields[&Field::Index(0)], provided);
+        }
+        let id = self.port();
+        self.product(id, fields.clone(), provided);
+        if let Some(optional) = self.optional.get(&self.written(target)).cloned() {
+            self.optional.insert(id, optional);
+        }
+        match self.variants.get(&target) {
+            Some((head, _)) => {
+                let head = head.clone();
+                self.variant(head, id, provided)
+            }
+            None => id,
+        }
+    }
+
+    // A type written by the domain of a function, as a fresh source.
+    fn supplied(&mut self, from: Id, to: Id, evidence: Option<&Self>) -> Option<Id> {
+        let known = evidence.unwrap_or(self);
+        let name = known.ground_name(to, true)?;
+        let from = self.expected_name(from)?;
+        if !self.rule(from, name) {
+            return None;
+        }
+        let head = known
+            .variants
+            .get(&known.written(to))
+            .map(|(head, _)| head.clone());
+        Some(match (Base::from_name(name), head) {
+            (Some(atom), _) => {
+                let id = self.port();
+                self.supply(id, Bound::scalar(atom));
+                id
+            }
+            (None, Some(head)) => {
+                let args = self.port();
+                self.product(args, Product::new(), true);
+                self.variant(head, args, true)
+            }
+            (None, None) => return None,
+        })
+    }
+
+    fn delay(&mut self, value: Id, target: Id, side: Side) {
+        self.casts.as_mut().unwrap().pending.push(Pending {
+            value,
+            target,
+            side,
+        });
+    }
+
+    fn rule(&self, from: &str, to: &str) -> bool {
         let scalar = Base::from_name(from);
-        if from == to
+        !(from == to
             || scalar
                 .zip(Base::from_name(to))
                 .is_some_and(|(x, y)| x.below(y))
-            || !self.casts.as_ref()?.rules.get(to)?.contains_key(from)
-        {
+            || !self
+                .casts
+                .as_ref()
+                .and_then(|c| c.rules.get(to))
+                .is_some_and(|rules| rules.contains_key(from)))
+    }
+
+    fn direct_cast(&self, value: Id, from: &str, to: &str) -> Option<Domain> {
+        if !self.rule(from, to) {
             return None;
         }
-        Some(match scalar {
+        Some(match Base::from_name(from) {
             Some(atom) => Domain::Scalar(atom),
             None => Domain::Struct(self.variants.get(&value)?.0.clone()),
         })
@@ -101,8 +313,8 @@ impl Graph {
         }
         let mut evidence = self.snapshot();
         if evidence.solve_constraints(None) != Some(true) {
-            for (value, target) in pending {
-                self.flow(value, target);
+            for p in pending {
+                self.connect(p);
             }
             return;
         }
@@ -122,17 +334,39 @@ impl Graph {
         open.extend(evidence.operators.iter().map(|&(_, out, _)| out));
         open.extend(evidence.elements.iter().map(|&(_, _, out)| out));
         open.extend(evidence.rigid.iter().map(|&(id, _)| id));
-        for (value, target) in pending {
-            if let (Some(from), Some(to)) = (
-                evidence.ground_name(value, false),
-                self.ground_name(target, true),
-            ) && let Some(domain) = evidence.direct_cast(value, from, to)
-                && !evidence.has_open_source(value, &open)
-            {
-                self.check_domain(value, domain);
-            } else {
-                self.flow(value, target);
+        for p in pending {
+            let Pending {
+                value,
+                target,
+                side,
+            } = p;
+            match side {
+                Side::Input => {
+                    if let Some(input) = self.supplied(target, value, Some(&evidence)) {
+                        self.flow(input, value);
+                        continue;
+                    }
+                }
+                Side::Result => {
+                    if let (Some(from), Some(to)) = (
+                        evidence.ground_name(value, false),
+                        self.ground_name(target, true),
+                    ) && let Some(domain) = evidence.direct_cast(value, from, to)
+                        && !evidence.has_open_source(value, &open)
+                    {
+                        self.check_domain(value, domain);
+                        continue;
+                    }
+                }
             }
+            self.connect(p);
+        }
+    }
+
+    fn connect(&mut self, p: Pending) {
+        match p.side {
+            Side::Result => self.flow(p.value, p.target),
+            Side::Input => self.flow(p.target, p.value),
         }
     }
 
@@ -147,4 +381,16 @@ impl Graph {
         }
         found
     }
+}
+
+// §6.5. A finite nominal argument converts in one step. Recursive and
+// collection arguments keep one invariant center instead.
+fn covariant(head: &Head) -> bool {
+    head.layout.as_ref().is_some_and(|layout| {
+        !layout.recursive
+            && !layout.arrows
+            && (0..layout.arity).all(|i| {
+                !layout.invariant_parameter(i) && !layout.stores_input(i) && !layout.in_list(i)
+            })
+    })
 }
