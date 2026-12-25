@@ -117,16 +117,29 @@ impl Ids {
                     call.between, call.protection
                 )
             }
-            Op::Resume { between, .. } => {
-                let guards: Vec<_> = between.iter().map(|x| (x.handler, &x.scopes)).collect();
-                format!("(.resume {guards:?})")
-            }
+            Op::Resume { between, .. } => resume(between),
             _ => ".plain".into(),
         }
     }
 
-    fn mode(&mut self, frame: &Frame, steps: &[Step]) -> String {
+    // A reply names its passage, so whether a boundary opens is an input
+    // of the search. Follow the frames in the order of the search.
+    fn mode(
+        &mut self,
+        q: &Send,
+        left: &mut Vec<Weak<Capture>>,
+        frame: &Frame,
+        steps: &[Step],
+    ) -> String {
         match &frame.mode {
+            Mode::Reply(reply) => match &reply.passage {
+                Some(p) if p.hidden.iter().any(|&(op, _)| op == q.operation) => {
+                    left.push(Rc::downgrade(&reply.resume));
+                    let guards: Vec<_> = p.hidden.iter().map(|&(op, _)| (op, [p.at])).collect();
+                    format!(".shallow {:?} (.invoke [] none {guards:?})", p.hidden)
+                }
+                _ => ".idle".into(),
+            },
             Mode::Active(_) => {
                 let clauses: Vec<_> = table(steps, frame.owner)
                     .unwrap()
@@ -139,9 +152,33 @@ impl Ids {
             Mode::Shallow { hidden, .. } => {
                 format!(".shallow {hidden:?} {}", self.boundary(frame, steps))
             }
+            Mode::Boundary(site, entrance) => {
+                let Step::Handler(op) = &steps[*site] else {
+                    panic!("missing reinstallation")
+                };
+                let Op::Resume {
+                    between, hidden, ..
+                } = op.as_ref()
+                else {
+                    panic!("missing reinstallation")
+                };
+                let guards = match entrance.as_ref().filter(|e| e.opens(left)) {
+                    Some(e) => {
+                        left.pop();
+                        &e.passage.outside
+                    }
+                    None => between,
+                };
+                format!(".shallow {hidden:?} {}", resume(guards))
+            }
             _ => ".idle".into(),
         }
     }
+}
+
+fn resume(between: &[Intervening]) -> String {
+    let guards: Vec<_> = between.iter().map(|x| (x.handler, &x.scopes)).collect();
+    format!("(.resume {guards:?})")
 }
 
 pub(in super::super) struct Search {
@@ -184,18 +221,22 @@ impl Search {
             let initial = ids.state(r);
             // Saved stores the last skipped head first. A rejected clause
             // itself is at the cursor in heads, not in the saved prefix.
-            let mut prior: Vec<_> = r
-                .above
-                .iter()
-                .map(|window| {
-                    let frame = window.first();
-                    format!("⟨{}, {}⟩", frame.owner, ids.mode(frame, steps))
+            let mut left = Vec::new();
+            let skipped: Vec<_> = r.above.iter().map(Window::first).collect();
+            let prior: Vec<_> = skipped
+                .into_iter()
+                .rev()
+                .map(|frame| {
+                    let mode = ids.mode(q, &mut left, frame, steps);
+                    format!("⟨{}, {mode}⟩", frame.owner)
                 })
                 .collect();
-            prior.reverse();
             let heads: Vec<_> = stack
                 .delimiters()
-                .map(|frame| format!("⟨{}, {}⟩", frame.owner, ids.mode(frame, steps)))
+                .map(|frame| {
+                    let mode = ids.mode(q, &mut left, frame, steps);
+                    format!("⟨{}, {mode}⟩", frame.owner)
+                })
                 .collect();
             let inputs = format!(
                 "{sources} [{}] {} {:?} {:?} {initial} {start} [{}]",

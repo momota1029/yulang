@@ -7,8 +7,8 @@ use crate::{
     recursive::branch::{
         Rational,
         handlers::{
-            After, Clause, Code, FileOp, Hdf5Op, HostOp, Intervening, Op as Control, ReadStreamOp,
-            RowOp, Send, SystemOp, SystemTags,
+            After, Clause, Code, FileOp, Hdf5Op, HostOp, Intervening, Op as Control, Passage,
+            ReadStreamOp, RowOp, Send, SystemOp, SystemTags,
         },
     },
 };
@@ -89,9 +89,9 @@ pub(super) struct Effects {
     fresh: HashMap<usize, fresh::Family>,
     callbacks: callback::Transfers,
     installations: HashMap<usize, (usize, Rc<Permission>)>,
-    // The parameter crossed by the action of a declared handler. A reply
-    // evaluated under the reinstalled delimiter crosses the same one.
-    boundaries: HashMap<usize, (usize, Rc<Permission>)>,
+    // The parameter crossed by the action of a declared handler, and by
+    // a reply evaluated under the reinstalled delimiter.
+    boundaries: HashMap<usize, reply::Crossing>,
     origins: HashMap<usize, usize>,
     families: std::collections::HashSet<usize>,
     calling: Vec<thunk::Call>,
@@ -691,20 +691,35 @@ impl Driver<'_> {
             }
             x => x,
         };
-        let mut hidden = std::collections::BTreeSet::new();
+        let hidden;
         let pc = self.steps.len();
+        let between: Arc<[_]> = self
+            .effects
+            .active
+            .iter()
+            .copied()
+            .chain(self.effects.callers())
+            .filter(|&id| id > k.owner)
+            .map(|id| env.visible.intervening(id))
+            .collect();
         if let Some(entry) = begin {
-            self.steps[entry] = Step::Handler(Box::new(Control::BeginReply { end: pc }));
+            self.steps[entry] = Step::Handler(Box::new(Control::BeginReply {
+                end: pc,
+                passage: self.effects.passage(k.owner, &between, &env.visible),
+            }));
         }
         if wrap {
-            if let Some(sends) = &k.suffix.wrapped {
-                // Reinstallation restores the original visibility masks.
-                self.effects
-                    .sends
-                    .extend(sends.iter().cloned().map(|mut q| {
-                        q.pc = pc;
-                        q
-                    }));
+            // The rest of the action crossed the parameters of the handler.
+            // Delimiters of this arm see it no better than a bare shot's.
+            let shot = self.effects.shot(k, env, pc);
+            let row = k.suffix.wrapped.as_ref().unwrap_or(&k.suffix.bare);
+            let mut row = row.to_vec();
+            self.effects.leave_reply(k.owner, &mut row);
+            let mut denied = shot.route(&self.effects.catalog, &mut row);
+            shot.restrict(&self.effects.catalog, &mut denied);
+            hidden = denied;
+            if k.suffix.wrapped.is_some() {
+                self.effects.sends.extend(row);
             } else {
                 self.effects
                     .routes
@@ -744,18 +759,7 @@ impl Driver<'_> {
         let control = Control::Resume {
             owner: k.owner,
             source: k.source,
-            between: if wrap {
-                Arc::default()
-            } else {
-                self.effects
-                    .active
-                    .iter()
-                    .copied()
-                    .chain(self.effects.callers())
-                    .filter(|&id| id > k.owner)
-                    .map(|id| env.visible.intervening(id))
-                    .collect()
-            },
+            between,
             hidden: hidden.into_iter().collect(),
             answer: answer.slot(),
             dest: dest.slot(),

@@ -13,6 +13,15 @@ pub(super) struct Sites {
     nested: Vec<Rc<Boundary>>,
 }
 
+// The parameter of a declared handler, as crossed by its own action
+// and by the replies its arms evaluate inside a reinstallation.
+#[derive(Clone)]
+pub(super) struct Crossing {
+    pub action: usize,
+    pub reply: usize,
+    pub grant: Rc<Permission>,
+}
+
 struct Boundary {
     owner: usize,
     end: usize,
@@ -90,13 +99,19 @@ impl Driver<'_> {
         self.steps.push(Step::Jump(first + 1));
         self.effects.active.push(k.owner);
         inside.visible.push(k.owner);
-        if let Some((at, grant)) = self.effects.boundaries.get(&k.owner) {
-            inside.visible.cross_action(k.owner, *at, grant);
-        }
         let value = self.argument(&mut inside, arg, site)?;
         self.effects.active.pop();
+        // The new handler sees only the effects of its parameter. A reply
+        // which it cannot intercept is evaluated before the installation
+        // and never crosses the parameter.
+        let crossing = self.effects.boundaries.get(&k.owner).cloned();
+        let denied = |effects: &Effects, q: &Occurrence| {
+            let parent = effects.catalog.ops[q.operation].mark.parent;
+            crossing.as_ref().is_some_and(|c| !c.grant.allows(parent))
+        };
         let intercepted = self.effects.sends[start..].iter().any(|q| {
             !q.hidden.contains(&k.owner)
+                && !denied(&self.effects, q)
                 && k.spec
                     .operations
                     .iter()
@@ -104,6 +119,14 @@ impl Driver<'_> {
         });
         let begin = if intercepted {
             let mut extra = self.effects.sends.split_off(start);
+            if let Some(c) = &crossing {
+                for q in extra.iter_mut().filter(|q| denied(&self.effects, q)) {
+                    if !q.hidden.contains(&k.owner) {
+                        q.hidden = q.hidden.iter().copied().chain([k.owner]).collect();
+                    }
+                    q.protected = q.protected.iter().copied().chain([c.reply]).collect();
+                }
+            }
             let graph = Rc::new(graph::Graph::action(
                 first,
                 &self.steps,
@@ -270,6 +293,72 @@ impl Boundary {
     }
 }
 
+impl Effects {
+    // A reply crosses its parameter only as far as its own call. From
+    // there on it is work of the arm again. Its later copies, resumed
+    // inside another reinstallation, stay protected.
+    pub(super) fn leave_reply(&self, owner: usize, row: &mut Vec<Occurrence>) {
+        let Some(c) = self.boundaries.get(&owner) else {
+            return;
+        };
+        let own: Vec<_> = row
+            .iter()
+            .filter(|q| q.protected.contains(&c.reply))
+            .cloned()
+            .map(|mut q| {
+                q.protected = q
+                    .protected
+                    .iter()
+                    .copied()
+                    .filter(|&at| at != c.reply)
+                    .collect();
+                if !q.protected.contains(&c.action) {
+                    q.hidden = q.hidden.iter().copied().filter(|&id| id != owner).collect();
+                }
+                q
+            })
+            .collect();
+        row.extend(own);
+    }
+
+    // What a request of this reply meets on both ends of its passage.
+    // A protection already in force at the call is not the reply's own.
+    // Resume.hidden applies it to exactly the delimiters it covers.
+    pub(super) fn passage(
+        &self,
+        owner: usize,
+        between: &[Intervening],
+        at: &Visibility,
+    ) -> Option<Arc<Passage>> {
+        let c = self.boundaries.get(&owner)?;
+        let hidden: Arc<[_]> = (0..self.catalog.ops.len())
+            .filter(|&op| !c.grant.allows(self.catalog.ops[op].mark.parent))
+            .map(|op| (op, owner))
+            .collect();
+        let outside = std::iter::once(Intervening {
+            handler: owner,
+            scopes: [c.action].into(),
+        })
+        .chain(between.iter().map(|f| {
+            Intervening {
+                handler: f.handler,
+                scopes: f
+                    .scopes
+                    .iter()
+                    .copied()
+                    .filter(|&id| id != c.reply && !at.guarded(id))
+                    .collect(),
+            }
+        }))
+        .collect();
+        Some(Arc::new(Passage {
+            at: c.reply,
+            hidden,
+            outside,
+        }))
+    }
+}
+
 impl Shot {
     fn project(&self, catalog: &Catalog, steps: &mut [Step], row: &mut [Occurrence]) {
         let Step::Handler(step) = &mut steps[self.pc] else {
@@ -279,6 +368,18 @@ impl Shot {
             unreachable!()
         };
         *hidden = self.route(catalog, row).into_iter().collect();
+    }
+
+    // A reinstalled handler also performs the effects of its own arms.
+    // They are not in the row of k, but the same caller restricts them.
+    pub(super) fn restrict(&self, catalog: &Catalog, denied: &mut BTreeSet<(usize, usize)>) {
+        for &id in self.active.iter().chain(&self.callers) {
+            for (op, signature) in catalog.ops.iter().enumerate() {
+                if !self.visible.admits(id, signature.mark.parent) {
+                    denied.insert((op, id));
+                }
+            }
+        }
     }
 
     // Only newly installed delimiters see the restrictions of this shot.

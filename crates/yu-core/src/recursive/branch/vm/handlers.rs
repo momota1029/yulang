@@ -6,7 +6,11 @@ use crate::{
     effect::stack::{Saved, Stack},
     recursive::branch::Union,
 };
-use std::{ops::Range, rc::Rc, sync::Arc};
+use std::{
+    ops::Range,
+    rc::{Rc, Weak},
+    sync::Arc,
+};
 
 pub(crate) use closure::float_rows::{RowOp, RowReply, RowRequest};
 pub(crate) use closure::hdf5::{Hdf5Op, Hdf5Reply, Hdf5Request};
@@ -54,11 +58,12 @@ pub(crate) enum Op {
     // Install the target of a wrapped resume before its answer is evaluated.
     BeginReply {
         end: usize,
+        passage: Option<Arc<Passage>>,
     },
     Resume {
         owner: usize,
         source: Option<usize>,
-        // New delimiters around this bare shot, including procedure probes.
+        // New delimiters around this shot, including procedure probes.
         between: Arc<[Intervening]>,
         hidden: Arc<[(usize, usize)]>,
         answer: Option<usize>,
@@ -274,6 +279,17 @@ type Provider<'a> = dyn FnMut(usize, RequestKind<'_>) -> Option<Response> + 'a;
 pub(crate) struct Intervening {
     pub handler: usize,
     pub scopes: Arc<[usize]>,
+}
+
+// The reply of a reinstallation is work of the arm, placed inside the
+// parameter of the new handler. It crosses a parameter identity of its
+// own on the way in, and leaves it again at the call it belongs to.
+pub(crate) struct Passage {
+    pub at: usize,
+    pub hidden: Arc<[(usize, usize)]>,
+    // The delimiters around that call as the arm itself sees them,
+    // starting with the handler of the arm.
+    pub outside: Arc<[Intervening]>,
 }
 
 impl Intervening {
@@ -541,12 +557,17 @@ impl Op {
                     }
             }
             Self::Pass(id) | Self::Yield(id) => scope(*id).is_some(),
-            Self::BeginReply { end } => {
+            Self::BeginReply { end, passage } => {
                 let Some(Step::Handler(op)) = steps.get(*end) else {
                     return false;
                 };
                 matches!(op.as_ref(), Self::Resume { owner, wrap: true, source: None, .. }
-                    if pc < *end && scope(*owner).is_some_and(|h| *end < h.after && h.snapshot))
+                if pc < *end
+                    && scope(*owner).is_some_and(|h| *end < h.after && h.snapshot)
+                    && passage.as_ref().is_none_or(|p| {
+                        p.hidden.iter().all(|(_, id)| id == owner)
+                            && p.outside.iter().all(|f| *owner <= f.handler && f.handler < *end)
+                    }))
             }
             Self::Resume {
                 owner,
@@ -556,8 +577,8 @@ impl Op {
                 wrap,
                 after,
                 args,
-                hidden,
                 between,
+                ..
             } => {
                 let handler = match source {
                     None => scope(*owner),
@@ -582,11 +603,10 @@ impl Op {
                     port(*answer)
                         && between
                             .iter()
-                            .all(|frame| !wrap && *owner < frame.handler && frame.handler < pc)
+                            .all(|frame| *owner < frame.handler && frame.handler < pc)
                         && after.is_none_or(|block| {
                             *wrap
                                 && source.is_none()
-                                && hidden.is_empty()
                                 && h.valid_context(*owner, steps, pc, block.end, kind)
                         })
                         && transfer(if *wrap { h.out } else { h.value }, *dest)
@@ -642,6 +662,9 @@ enum Mode {
         detached: bool,
         hidden: Arc<[(usize, usize)]>,
     },
+    // The caller of a wrapped resume, below its installation. The index
+    // names the call. Finish takes both frames at once.
+    Boundary(usize, Option<reply::Entrance>),
 }
 
 #[derive(Clone)]
@@ -677,6 +700,8 @@ struct Request {
     protected: Arc<[usize]>,
     // A cleared value means the installing call was already crossed.
     installations: Vec<(usize, Option<Rc<Closure>>)>,
+    // The replies this request has left, innermost first.
+    entrances: Vec<Weak<Capture>>,
     detached: Vec<Body>,
     payload: Option<Slot>,
 }
@@ -863,7 +888,9 @@ impl<'a> Runtime<'a> {
                 Some(pc)
             }
             Op::Procedure(h) => Some(h.after),
-            Op::BeginReply { end } => self.begin_reply(*end, pc, steps, cells, choices),
+            Op::BeginReply { end, passage } => {
+                self.begin_reply(*end, passage.as_ref(), pc, steps, cells, choices)
+            }
             Op::Invoke(call) => call.execute(self, pc, steps, cells, choices),
             Op::Perform(q) if !choices.has_pending() && self.uncaught_write(q, steps) => {
                 // Host writes have no reply slot. The payload is already
@@ -896,6 +923,7 @@ impl<'a> Runtime<'a> {
                             Some((owner, Some(value.installation(parent))))
                         })
                         .collect::<Option<_>>()?,
+                    entrances: Vec::new(),
                     detached: Vec::new(),
                     payload: read(q.payload, cells),
                 },
@@ -924,7 +952,7 @@ impl<'a> Runtime<'a> {
                 owner,
                 source,
                 hidden,
-                between: _,
+                between,
                 answer,
                 dest,
                 wrap,
@@ -990,6 +1018,11 @@ impl<'a> Runtime<'a> {
                         dest: *dest,
                         arm,
                     })
+                };
+                let back = if *wrap && !tail && !(between.is_empty() && hidden.is_empty()) {
+                    self.boundary(*owner, pc - 1, None, back)
+                } else {
+                    back
                 };
                 let mode = if *wrap {
                     h.install(args.iter().copied().map(Some), cells, choices)?;
@@ -1087,13 +1120,40 @@ impl<'a> Runtime<'a> {
                 }
             }
             Op::Finish { owner, result } => {
-                let frame = self.frames.pop()?;
+                let mut frame = self.frames.pop()?;
                 if frame.owner != *owner || !matches!(frame.mode, Mode::Answer(..) | Mode::Value) {
                     return None;
+                }
+                if frame.back.is_none()
+                    && self
+                        .frames
+                        .frames()
+                        .next()
+                        .is_some_and(|f| matches!(f.mode, Mode::Boundary(..)))
+                {
+                    frame.back = self.frames.pop()?.back;
                 }
                 deliver(frame, table(steps, *owner)?, *result, cells, choices)
             }
         }
+    }
+
+    // A reinstalled handler sees a request first. If it declines, the
+    // request then crosses the call to k, as it does for a bare shot.
+    // Keep that crossing in a window of its own, together with the caller.
+    fn boundary(
+        &mut self,
+        owner: usize,
+        site: usize,
+        entrance: Option<reply::Entrance>,
+        back: Option<Return>,
+    ) -> Option<Return> {
+        self.frames.delimiter(Frame {
+            owner,
+            mode: Mode::Boundary(site, entrance),
+            back,
+        });
+        None
     }
 
     // Each handler owns a separate immutable stack window. Failed

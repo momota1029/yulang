@@ -393,7 +393,9 @@ impl Driver<'_> {
         .map(Rc::new);
         let entered = self.effects.crossings;
         if grant.is_some() {
-            self.effects.crossings += 1;
+            // One identity for the action, one for the replies which the
+            // arms place inside a new installation of this handler.
+            self.effects.crossings += 2;
             local
                 .visible
                 .enter_parameters(entered, self.effects.crossings);
@@ -403,7 +405,14 @@ impl Driver<'_> {
                 && let Some(&owner) = d.effects.active.last()
             {
                 e.visible.cross_action(owner, entered + 1, &grant);
-                d.effects.boundaries.insert(owner, (entered + 1, grant));
+                d.effects.boundaries.insert(
+                    owner,
+                    reply::Crossing {
+                        action: entered + 1,
+                        reply: entered + 2,
+                        grant,
+                    },
+                );
             }
             let v = match action {
                 Some(Action::Argument(arg)) => d.expr(e, &arg)?,

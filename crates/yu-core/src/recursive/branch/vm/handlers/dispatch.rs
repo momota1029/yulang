@@ -79,13 +79,34 @@ impl Request {
                         _ => (),
                     }
                 }
-                // A restriction imposed by the caller or resumer itself
-                // has priority over a freshly visible installation.
-                rows.impose(owner, q.operation, hidden);
-                for &(op, id) in hidden.iter() {
-                    if op == q.operation {
-                        self.hidden.insert(id);
+                self.impose(q.operation, owner, hidden, rows);
+                None
+            }
+            Mode::Reply(reply) => {
+                if let Some(passage) = &reply.passage
+                    && passage.hidden.iter().any(|&(op, _)| op == q.operation)
+                {
+                    self.protect(&[passage.at]);
+                    self.impose(q.operation, owner, &passage.hidden, rows);
+                    self.entrances.push(Rc::downgrade(&reply.resume));
+                }
+                None
+            }
+            Mode::Boundary(site, entrance) => {
+                if let Some(Step::Handler(op)) = steps.get(*site)
+                    && let Op::Resume {
+                        between, hidden, ..
+                    } = op.as_ref()
+                {
+                    // The restrictions of the call itself also cover the
+                    // reply, which is evaluated at the same place.
+                    if let Some(e) = entrance.as_ref().filter(|e| e.opens(&self.entrances)) {
+                        self.entrances.pop();
+                        self.resuming(owner, &e.passage.outside, rows);
+                    } else {
+                        self.resuming(owner, between, rows);
                     }
+                    self.impose(q.operation, owner, hidden, rows);
                 }
                 None
             }
@@ -93,6 +114,23 @@ impl Request {
                 q.visible_clause(owner, &code.clauses, start)
             }
             _ => None,
+        }
+    }
+
+    // A restriction imposed by the caller or resumer itself
+    // has priority over a freshly visible installation.
+    fn impose(
+        &mut self,
+        operation: usize,
+        owner: usize,
+        hidden: &[(usize, usize)],
+        rows: &mut impl Projection,
+    ) {
+        rows.impose(owner, operation, hidden);
+        for &(op, id) in hidden {
+            if op == operation {
+                self.hidden.insert(id);
+            }
         }
     }
 
@@ -154,14 +192,20 @@ impl Request {
         if let Some((_, guards)) = call.protection.iter().find(|(op, _)| *op == operation) {
             if self.protected.is_empty() {
                 self.protected = guards.clone();
-            } else if guards.iter().any(|at| !self.protected.contains(at)) {
-                self.protected = self
-                    .protected
-                    .iter()
-                    .chain(guards.iter().filter(|at| !self.protected.contains(at)))
-                    .copied()
-                    .collect();
+            } else {
+                self.protect(guards);
             }
+        }
+    }
+
+    fn protect(&mut self, guards: &[usize]) {
+        if guards.iter().any(|at| !self.protected.contains(at)) {
+            self.protected = self
+                .protected
+                .iter()
+                .chain(guards.iter().filter(|at| !self.protected.contains(at)))
+                .copied()
+                .collect();
         }
     }
 }

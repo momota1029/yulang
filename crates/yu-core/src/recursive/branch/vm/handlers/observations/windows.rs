@@ -10,7 +10,7 @@ use std::{cell::Cell, collections::HashMap};
 fn shape(mode: &Mode) -> &'static str {
     match mode {
         Mode::Active(_) => "active",
-        Mode::Shallow { .. } => "shallow",
+        Mode::Shallow { .. } | Mode::Boundary(..) => "shallow",
         Mode::Pending(_) => "pending",
         Mode::Repeat { .. } => "repeat",
         Mode::Value => "value",

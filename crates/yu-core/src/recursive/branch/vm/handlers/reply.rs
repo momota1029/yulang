@@ -11,8 +11,24 @@ impl Drop for Runtime<'_> {
     }
 }
 
+/// The passage of one reply, named by the continuation it answers.
+/// Nested replies leave in the opposite order, so a request matches the
+/// call of its own reply and passes every other reinstallation closed.
+#[derive(Clone)]
+pub(super) struct Entrance {
+    pub resume: Weak<Capture>,
+    pub passage: Arc<Passage>,
+}
+
+impl Entrance {
+    pub(super) fn opens(&self, crossed: &[Weak<Capture>]) -> bool {
+        crossed.last().is_some_and(|k| k.ptr_eq(&self.resume))
+    }
+}
+
 pub(super) struct Reply {
     pub resume: Rc<Capture>,
+    pub passage: Option<Arc<Passage>>,
     end: usize,
     // The expression e reads the caller's arguments. Only the new
     // handler clauses can see the staged arguments of h.
@@ -47,6 +63,7 @@ impl Runtime<'_> {
     pub(super) fn begin_reply(
         &mut self,
         end: usize,
+        passage: Option<&Arc<Passage>>,
         pc: usize,
         steps: &[Step],
         cells: &mut [Slot],
@@ -60,6 +77,8 @@ impl Runtime<'_> {
             dest,
             args,
             after,
+            between,
+            hidden,
             ..
         } = op.as_ref()
         else {
@@ -78,21 +97,34 @@ impl Runtime<'_> {
             state
         };
         choices.enter(true);
+        let mut back = Some(Return {
+            charged: true,
+            pc: after.map_or(end + 1, |block| block.end),
+            dest: *dest,
+            arm: Some(arm),
+            caller: None,
+        });
+        if passage.is_some() || !(between.is_empty() && hidden.is_empty()) {
+            let entrance = passage.map(|passage| Entrance {
+                resume: Rc::downgrade(&resume),
+                passage: passage.clone(),
+            });
+            back = self.boundary(owner, end, entrance, back);
+        }
         self.frames.delimiter(Frame {
             owner,
             mode: Mode::Active(state.clone()),
-            back: Some(Return {
-                charged: true,
-                pc: after.map_or(end + 1, |block| block.end),
-                dest: *dest,
-                arm: Some(arm),
-                caller: None,
-            }),
+            back,
         });
         choices.enter(false);
         self.frames.delimiter(Frame {
             owner,
-            mode: Mode::Reply(Rc::new(Reply { resume, end, state })),
+            mode: Mode::Reply(Rc::new(Reply {
+                resume,
+                passage: passage.cloned(),
+                end,
+                state,
+            })),
             back: None,
         });
         Some(pc)
@@ -177,6 +209,7 @@ impl Runtime<'_> {
                 owner,
                 mode: Mode::Reply(Rc::new(Reply {
                     resume: p.resume.clone(),
+                    passage: p.passage.clone(),
                     end: p.end,
                     state: h.parameters(cells)?,
                 })),

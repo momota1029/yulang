@@ -218,6 +218,10 @@ impl Visibility {
             .collect()
     }
 
+    pub(super) fn guarded(&self, parameter: usize) -> bool {
+        self.guards.iter().any(|(at, _)| *at == parameter)
+    }
+
     pub(super) fn intervening(&self, handler: usize) -> Intervening {
         let scopes = self
             .frames

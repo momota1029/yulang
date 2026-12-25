@@ -37,6 +37,7 @@ fn measure(
             .zip(sources)
             .map(|(&(id, _, parent), value)| (id, Some(value.installation(parent))))
             .collect(),
+        entrances: Vec::new(),
         detached: Vec::new(),
         payload: None,
     };

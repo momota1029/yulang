@@ -584,3 +584,98 @@ say ({call})"
     v -> v";
     check(&program(reply, "top(run(prog ()))"), "13");
 }
+
+fn reinstalled(run: &str) -> String {
+    format!(
+        r"act amb:
+    our pick: int -> int
+act out:
+    our tick: int -> int
+my guard(f: () -> [amb] _) = catch f ():
+    out::tick t, q -> 5000
+    v -> v
+my prog u =
+    my a = amb::pick 2
+    out::tick a
+{run}
+my top(c: [out] _) = catch c:
+    out::tick t, q -> top(q (t+1))
+    v -> v
+say (top(run(prog ())))"
+    )
+}
+
+#[test]
+fn a_reinstalled_handler_protects_the_rest_of_its_action() {
+    let around = |row: &str, call: &str| {
+        reinstalled(&format!(
+            r"my run(c: {row} _) = catch c:
+    amb::pick n, k -> catch {call}:
+        out::tick t, q -> 1000 + t
+        v -> v
+    v -> v"
+        ))
+    };
+    check(&around("[amb]", "run(k 1)"), "2");
+    check(&around("[amb]", "run((k 1) * 2)"), "4");
+    // The inner delimiter returns before the outer one is searched.
+    check(&around("[amb]", "(catch run(k 1): v -> v + 3)"), "5");
+    check(&around("[amb, out]", "run(k 1)"), "1001");
+    check(&around("[_]", "run(k 1)"), "1001");
+}
+
+#[test]
+fn a_reply_is_work_of_the_arm_outside_its_own_reinstallation() {
+    let first = |call: &str, rest: &str| {
+        reinstalled(&format!(
+            r"my run(c: [amb] _) = catch c:
+    amb::pick n, k ->
+        if n == 2:
+            {call}
+        else:
+            {rest}
+    v -> v"
+        ))
+    };
+    let caught = |e: &str| {
+        format!("catch {e}:\n                out::tick t, q -> 1000 + t\n                v -> v")
+    };
+    let reply = "run(k (amb::pick 5 + out::tick 10))";
+    // The arm that wrote the reply sees its request. The arm of the new
+    // handler, which receives the reply as part of its action, does not.
+    for rest in ["run(k 1)", "k 1"] {
+        check(&first(&caught(reply), rest), "1010");
+    }
+    for rest in ["run(k 1)", "k 1"] {
+        check(&first(reply, &caught(rest)), "13");
+    }
+    check(&first(&caught("run(k (out::tick 10))"), "k 1"), "1010");
+}
+
+#[test]
+fn a_callback_restricts_the_entire_reinstalled_call() {
+    // Neither the arms of run nor the reply belong to the row of k.
+    let program = |arm: &str, value: &str| {
+        reinstalled(&format!(
+            "my run(c: [amb] _) = catch c:\n    amb::pick n, k -> {arm}\n    v -> {value}"
+        ))
+    };
+    check(&program(r"guard(\() -> run(k 1))", "v + out::tick 5"), "8");
+    check(
+        &program(
+            r"if n == 7: k 1 else: guard(\() -> run(k (amb::pick 7 + out::tick 5)))",
+            "v",
+        ),
+        "8",
+    );
+    // A delimiter inside the same callback still sees the reply.
+    check(
+        &program(
+            r"if n == 7: k 1 else: guard(\() -> (catch run(k (amb::pick 7 + out::tick 5)):
+        out::tick t, q -> 1000 + t
+        v -> v))",
+            "v",
+        ),
+        "1005",
+    );
+}
