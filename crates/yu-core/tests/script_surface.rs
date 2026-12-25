@@ -64,6 +64,74 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn local_lambda_annotation_names_resolve_before_demand() {
+    let prelude = Prelude::standard().unwrap();
+    for ty in [
+        "missing_type",
+        "((missing_type))",
+        "list ((missing_type))",
+        "array missing_type",
+    ] {
+        for tail in ["say 3", "say: p()"] {
+            let source = format!(
+                r"our p()={{my f=\(x:{ty})->1;2}}
+{tail}"
+            );
+            let issue = prelude
+                .compile_script(source.clone().into())
+                .err()
+                .expect(&source);
+            assert_eq!(
+                issue.cause,
+                Cause::Unknown("missing_type".into()),
+                "{source}: {issue:?}"
+            );
+            assert_eq!(&source[issue.range], "missing_type");
+        }
+    }
+    // Grouping a known name does not turn it into an opaque type.
+    assert_eq!(
+        run(r"our p()={my f=\(x:((int)))->x+1;f 41}
+say: p()")
+        .1,
+        "42\n"
+    );
+    for (source, expected) in [
+        (
+            r"type scalar=int
+mod m:
+    type scalar=bool
+    pub p()={my f=\(x:scalar)->x;f true}
+say: m::p()",
+            "true\n",
+        ),
+        (
+            r"our p()={my f=\(x:later)->x+1;f 41}
+type later=int
+say: p()",
+            "42\n",
+        ),
+        (
+            r"our p()={my f=\(x:_)->x+1;f 41}
+say: p()",
+            "42\n",
+        ),
+        (
+            r"our p()={my f=\(x:list int)->x;f [1,2]}
+say: p()",
+            "[1, 2]\n",
+        ),
+    ] {
+        assert_eq!(run(source).1, expected, "{source}");
+    }
+    let nested = r"our p()={my f=\(x:int)->\(y:missing_type)->x;2}
+say 3";
+    let issue = prelude.compile_script(nested.into()).err().expect(nested);
+    assert_eq!(issue.cause, Cause::Unknown("missing_type".into()));
+    assert_eq!(&nested[issue.range], "missing_type");
+}
+
+#[test]
 fn local_value_annotation_names_resolve_before_demand() {
     let prelude = Prelude::standard().unwrap();
     for ty in [

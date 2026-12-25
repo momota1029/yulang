@@ -1094,7 +1094,7 @@ impl Prelude {
             }
         }
         for item in scope.headers.iter().chain(&statements) {
-            d.check_local_value_type_names(item)?;
+            d.check_local_written_type_names(item)?;
         }
         let mut group = Vec::new();
         let mut public = Vec::new();

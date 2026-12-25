@@ -21,6 +21,27 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn unused_local_lambda_annotation_names_are_checked() {
+    let good = cli(&[
+        "run",
+        "-e",
+        r"our p()={my f=\(x:((int)))->x+1;f 41}
+say: p()",
+    ]);
+    assert!(good.status.success(), "{good:?}");
+    assert_eq!(good.stdout, b"42\n");
+    let bad = cli(&[
+        "run",
+        "-e",
+        r"our p()={my f=\(x:list ((missing_type)))->1;2}
+say 3",
+    ]);
+    assert!(!bad.status.success(), "{bad:?}");
+    assert!(bad.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("missing_type"));
+}
+
+#[test]
 fn unused_local_annotation_names_are_checked() {
     let source = include_str!("fixtures/local-value-type-names.yu");
     let good = cli(&["run", "-e", source]);

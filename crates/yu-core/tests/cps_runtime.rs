@@ -43,6 +43,19 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn unused_local_lambda_annotation_names_are_checked() {
+    check(
+        r"our p()={my f=\(x:((int)))->x+1;f 41}
+say: p()",
+        "42\n",
+    );
+    let prelude = Prelude::standard().unwrap();
+    let source = r"our p()={my f=\(x:((missing_type)))->1;2}
+say 3";
+    assert!(prelude.compile_cps_program_at(source.into(), None).is_err());
+}
+
+#[test]
 fn unused_local_annotation_names_are_checked() {
     check("our p()={my x:((int))=41;x+1}\nsay: p()", "42\n");
     let prelude = Prelude::standard().unwrap();
