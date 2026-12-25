@@ -1127,6 +1127,28 @@ Rust では、宣言位置で解決したキーを型注釈に記録し、コン
 これは名前解決後の核に新しい規則を追加する変更ではなく、公開名の解決自体は
 上の Lean の保証に含まれない。
 
+[§5.1](../../spec/05-effects.md) の operation は宣言した family の companion の member である。
+通常の修飾呼出しの名前解決で family が見つかり、その operation が見つからなければ、
+具体化されない関数の本体でも、呼び出したときと同じ位置に同じ未定義名の診断を返す。
+既存の解決器の「family が見つからない」という結果と、見えている family の
+未定義 member に対する診断を区別する。[§2.4](../../spec/02-declarations.md) に従い、
+二つの glob で曖昧になった family を実際に使ったときの診断も失わない。
+モジュールの経路、constructor、method、標準の公開値および error helper の解決の
+優先順位は変えない。
+これは名前解決済みの operation ID を入力する §6 の核への入口の検査であり、
+核の型判断・効果行・実行の規則を拡張するものではない。Rust の名前解決と核との
+一般の対応は未証明である。
+
+[§4.5](../../spec/04-types.md) の variant も宣言済みの enum の companion の member である。
+普通の修飾呼出しで enum が見つかり、constructor が見つからなければ、
+未使用関数の本体でも実行側と同じ最初の path tail に未定義名の診断を返す。
+実行側でそれより優先される companion の method や error helper、および標準の
+`result::ok` と `result::err` は従来の経路を保つ。
+import による enum 名の別名は解決済みの宣言を共有するが、
+[§4.6](../../spec/04-types.md) の透明な型別名を constructor の名前空間にしない。
+この検査は enum の既存の名前解決を使い、§6 の核の constructor と実行の規則を変更しない。
+Rust の一般の名前解決との対応は未証明である。
+
 ```text
 ∀ Δ Γ e I σ env n,
   ValidDecls Δ →

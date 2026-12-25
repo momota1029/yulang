@@ -2930,6 +2930,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return None;
             }
             let root = identifier(head).ok()?;
+            let first_tail = path.clone();
             let tails = std::iter::from_fn(|| parts.next_if(|p| p.kind() == K::PathTail));
             let (owner, path) = linked::member(root, path, tails).ok()?;
             let name = identifier(&path).ok()?;
@@ -3040,7 +3041,20 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return self.global_call(value, head, parts, now);
             }
             if let Some(id) = self.d.types_at(head).owner(&owner) {
-                let key = self.d.types.constructor(id, &name)?;
+                let Some(key) = self.d.types.constructor(id, &name) else {
+                    // Match qualified_head's diagnostic, not the final
+                    // path segment. Leave existing graph fallback for
+                    // higher-priority members and the built-in result.
+                    if matches!(self.d.types_at(head).family(&owner, head), Ok(Some(resolved)) if resolved == id)
+                        && !(owner == "result" && matches!(name.as_str(), "ok" | "err"))
+                        && self.d.effects.catalog.method(&owner, &name, head).is_none()
+                        && self.d.effects.catalog.helper(&owner, &name, head).is_none()
+                    {
+                        let issue = error(&first_tail, Cause::Unknown(name));
+                        self.schedule.invalid = Some(self.d.locate(&first_tail, issue));
+                    }
+                    return None;
+                };
                 if self.d.attached.variants.contains_key(&Tag::Enum(key)) {
                     return self.closed_variant(Tag::Enum(key), parts.collect(), now);
                 }
@@ -3055,7 +3069,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let callee = self.error_helper(handler)?;
                 return self.arguments(callee, parts, now);
             }
-            let Some(id) = catalog.operation(&owner, &name, head).ok()? else {
+            // Preserve the catalogue's missing-member and ambiguity
+            // diagnostics even if no call specializes this function.
+            // An unrelated namespace keeps the existing escape fallback.
+            let Some(id) = catalog
+                .operation(&owner, &name, head)
+                .map_err(|e| self.schedule.invalid = Some(self.d.locate(head, e)))
+                .ok()?
+            else {
                 return self.escape_path(&owner, &name, parts, now);
             };
             let (op, input, output) = catalog.strict_operation(id, &owner, head)?;
