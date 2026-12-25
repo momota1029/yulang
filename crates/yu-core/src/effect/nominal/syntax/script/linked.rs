@@ -196,6 +196,10 @@ impl Driver<'_> {
     // Walk the same applications as element inference, retaining the
     // written node (and its lexical scope) even through parentheses.
     pub(super) fn check_ordinary_signature_name(&self, ty: &Node) -> Check<()> {
+        self.check_signature_value_name(ty, false)
+    }
+
+    fn check_signature_value_name(&self, ty: &Node, in_endpoint: bool) -> Check<()> {
         let mut item = product::transparent_type_group(ty, false).unwrap_or_else(|| ty.clone());
         while self.is_list_annotation(&item)
             && let Ok(argument) = self.annotation_list_argument(&item)
@@ -206,12 +210,51 @@ impl Driver<'_> {
             item = product::transparent_type_group(&element, false).unwrap_or(element);
         }
         self.check_bare_signature_name(&item)?;
-        match item.last_child() {
-            Some(arrow) if arrow.kind() == K::TypeArrowTail => {
-                self.check_ordinary_signature_name(&one(&arrow, K::TypeExpression)?)
+        let arrow = item.last_child().filter(|n| n.kind() == K::TypeArrowTail);
+        if in_endpoint || arrow.is_some() {
+            // An arrow's input occupies its original node with the arrow
+            // tail attached. A compound endpoint may be unsupported by
+            // inference, but its written value names must still exist.
+            // Do not enter effect rows, arbitrary applications, or labels.
+            let mut parts = item.children().peekable();
+            parts.next_if(|n| n.kind() == K::BracketRow);
+            if arrow.is_some() && self.is_list_annotation(&item) {
+                // As with annotation_list_argument, require exactly one
+                // element; here the input also has a final arrow tail.
+                while parts.next_if(|n| n.kind() == K::TypePathTail).is_some() {}
+                if let Some(arg) = parts.next().filter(|n| n.kind() == K::TypeApplyArgument)
+                    && parts.next() == arrow
+                    && parts.next().is_none()
+                    && let Ok(element) = one(&arg, K::TypeExpression)
+                {
+                    self.check_signature_value_name(&element, true)?;
+                }
+            } else if tokens(&item).next().is_none()
+                && let Some(shape) = parts.next()
+                && parts.next() == arrow
+                && parts.next().is_none()
+            {
+                match shape.kind() {
+                    K::ParenthesizedTypeGroup => {
+                        for ty in shape.children().filter(|n| n.kind() == K::TypeExpression) {
+                            self.check_signature_value_name(&ty, true)?;
+                        }
+                    }
+                    K::NamedRecordType => {
+                        for field in shape.children().filter(|n| n.kind() == K::TypeRecordField) {
+                            if let Ok(ty) = one(&field, K::TypeExpression) {
+                                self.check_signature_value_name(&ty, true)?;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             }
-            _ => Ok(()),
         }
+        if let Some(arrow) = arrow {
+            self.check_signature_value_name(&one(&arrow, K::TypeExpression)?, true)?;
+        }
+        Ok(())
     }
 
     // §§2.1, 4.2. A bare type name in an ordinary signature cannot

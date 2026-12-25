@@ -269,3 +269,86 @@ fn an_unknown_name_inside_an_arrow_is_reported_without_a_call() {
     );
     assert_eq!(issue.cause, Cause::Unknown("b".into()));
 }
+
+// A deferred compound endpoint still contains written type names. Check
+// them at their original declaration, without elaborating the endpoint.
+#[test]
+fn compound_arrow_endpoints_check_their_written_type_names() {
+    for arrow in [
+        "(missing, int) -> int",
+        "(int, missing) -> int",
+        "int -> (int, missing)",
+        "(int -> missing) -> int",
+        "(missing -> int) -> int",
+        "int -> { x: missing }",
+        "{ x: missing } -> int",
+        "int -> { x?: missing }",
+        "int -> list (missing, int)",
+        "list missing -> int",
+        "list (missing, int) -> int",
+        "(list missing) -> int",
+        "int -> [_] (missing, int)",
+    ] {
+        for decl in [
+            format!("our f(g: {arrow}): int = 1"),
+            format!("our f = \\(g: {arrow}) -> 1"),
+        ] {
+            let source = format!("{decl}\nsay 1");
+            let issue = refused(&source, None);
+            assert_eq!(issue.cause, Cause::Unknown("missing".into()), "{decl}");
+            assert_eq!(&source[issue.range], "missing", "{decl}");
+            let issue = refused("mod s;\nsay 1", Some(&decl));
+            assert_eq!(issue.cause, Cause::Unknown("missing".into()), "{decl}");
+            assert_eq!(&decl[issue.range], "missing", "{decl}");
+            assert_eq!(issue.source.as_ref().unwrap().file_name().unwrap(), "s.yu");
+        }
+    }
+    for source in [
+        "our p()={my g(f:(missing,int)->int)=1;2}\nsay 3",
+        "our p()={my g=\\(f:int->(int,missing))->1;2}\nsay 3",
+        "my missing=10\nour f(g: (missing,int) -> int): int = 1\nsay 1",
+    ] {
+        let issue = refused(source, None);
+        assert_eq!(issue.cause, Cause::Unknown("missing".into()), "{source}");
+        assert_eq!(&source[issue.range.clone()], "missing", "{source}");
+        assert_eq!(issue.range.start, source.rfind("missing").unwrap());
+    }
+}
+
+#[test]
+fn compound_arrow_name_check_leaves_known_endpoints_and_rows_deferred() {
+    for source in [
+        "our f(g: (int, 'a) -> 'a): int = 1\nsay 1",
+        "our f(g: int -> ['e] (int, 'a)): int = 1\nsay 1",
+        "our f(g: int -> [_] (int, int)): int = 1\nsay 1",
+        "act ask:\n    our get: () -> int\nour f(g: int -> [ask] (int, int)): int = 1\nsay 1",
+        "our f(g: int -> (list int, { x: int })): int = 1\nsay 1",
+        "our f(g: int -> { missing: int }): int = 1\nsay 1",
+        "our f(g: (int -> int) -> int): int = 1\nsay 1",
+        "our f(g: list (int,int) -> int): int = 1\nsay 1",
+        "struct b { w:int }\nour f(g: (b,int) -> b): int = 1\nsay 1",
+        "type num = int\nour f(g: { x: num } -> (num, int)): int = 1\nsay 1",
+    ] {
+        prints(source, None, "1\n");
+    }
+    prints(
+        "use mod s::{b as c}\nour f(g: (c,int) -> { x: c }): int = 1\nsay 1",
+        Some(BOX),
+        "1\n",
+    );
+    prints(
+        "mod s;\nour f(g: (s::b,int) -> { x: s::b }): int = 1\nsay 1",
+        Some(BOX),
+        "1\n",
+    );
+    let child = "our f(g: (b,int) -> { x: b }): int = 1";
+    prints(&format!("mod s;\n{}say 1", flat(BOX)), Some(child), "1\n");
+    let sibling = BOX.trim_end().replace('\n', "\n    ");
+    let issue = refused(
+        &format!("mod t:\n    {sibling}\nmod s;\nsay 1"),
+        Some(child),
+    );
+    assert_eq!(issue.cause, Cause::Unknown("b".into()));
+    assert_eq!(&child[issue.range], "b");
+    assert_eq!(issue.source.as_ref().unwrap().file_name().unwrap(), "s.yu");
+}

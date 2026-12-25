@@ -146,6 +146,53 @@ fn component_conversions_agree_with_the_script_unless_declined() {
 }
 
 #[test]
+fn covariant_fixed_product_choices_agree_with_the_script() {
+    let source = include_str!("../fixtures/fixed-product-join.yu");
+    let (definitions, result) = source.trim_end().rsplit_once('\n').unwrap();
+    let source = format!("{definitions}\nsay: {result}");
+    check(
+        &source,
+        "3\n0\n4\n0\n((1,), (1, 2), (1, 2), (1,), (1,), (1, 2), (3,), (0, 1), (4,), (-1, 0), (1,), (1, 2))\n",
+    );
+    let lib = Prelude::standard().unwrap();
+    let bad = "our f b=if b: (1,) else:(1,2)\nour g b={my x:(int,int)=f b;2}\nsay 3";
+    let Err(yu_core::effect::nominal::syntax::script::cps::Error::Script(issue)) =
+        lib.compile_cps_program_at(bad.into(), None)
+    else {
+        panic!("dormant consumer must be rejected before translation");
+    };
+    assert!(matches!(
+        issue.cause,
+        yu_core::effect::nominal::syntax::Cause::Arity
+            | yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+    ));
+}
+
+#[test]
+fn numeric_union_projection_is_checked_before_cps_translation() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        include_str!("../fixtures/missing-joined-position.yu"),
+        "our g b=(if b: (1,) else: (1,2)).1\nsay 3",
+    ] {
+        let Err(Error::Script(issue)) = lib.compile_cps_program_at(source.into(), None) else {
+            panic!("expected a written numeric projection error: {source}");
+        };
+        assert_eq!(issue.cause, Cause::InconsistentTypes);
+        assert_eq!(&source[issue.range], ".1");
+    }
+}
+
+#[test]
+fn closure_list_choice_preserves_branch_effects() {
+    check(
+        include_str!("../fixtures/closure-list-choice.yu"),
+        "41\n0\n",
+    );
+}
+
+#[test]
 fn one_function_accepts_converted_and_unconverted_arguments() {
     check(
         "struct id {raw:int}

@@ -71,6 +71,78 @@ impl Graph {
             && self.receiver_bound(input) == Bound::NEVER
     }
 
+    fn supplied_tuple_width(&self, input: Id, budget: &mut usize) -> Option<usize> {
+        let fields = self.products.get(&input)?;
+        if !self.closed_product(input) || !product::tuple(fields) {
+            return None;
+        }
+        *budget = budget.checked_sub(fields.len())?;
+        (0..fields.len())
+            .all(|i| fields.contains_key(&Field::Index(i)))
+            .then_some(fields.len())
+    }
+
+    // A failed projection probe only needs another solve when different
+    // supplied tuple widths are already present. A reopened union need
+    // not have a marked source-level branch join in this graph.
+    pub(in super::super) fn mixed_supplied_tuple_widths(&self) -> bool {
+        let mut width = None;
+        for &input in &self.provided {
+            let Some(fields) = self.products.get(&input).filter(|f| product::tuple(f)) else {
+                continue;
+            };
+            if !self.closed_product(input) {
+                continue;
+            }
+            if width.is_some_and(|n| n != fields.len()) {
+                return true;
+            }
+            width = Some(fields.len());
+        }
+        false
+    }
+
+    // §4.4, §4.7b. A supplied alternative of insufficient width is a
+    // counterexample to a position demand. Inspect only the receiver's
+    // lower bounds, not other products or shapes introduced by demands.
+    // This is a negative check, not a projection of a heterogeneous
+    // tuple or a solution of an unknown tuple obligation.
+    pub(in super::super) fn missing_joined_position(
+        &self,
+        input: Id,
+        index: usize,
+        budget: &mut usize,
+    ) -> Option<usize> {
+        if self.product_bounds.is_empty() || !self.free_leaf(input) {
+            return None;
+        }
+        let mut seen = HashSet::new();
+        let mut work = vec![(input, false)];
+        let (mut shortest, mut longest) = (usize::MAX, 0);
+        while let Some((port, alternative)) = work.pop() {
+            *budget = budget.checked_sub(1)?;
+            if !seen.insert((port, alternative)) {
+                continue;
+            }
+            if alternative && let Some(width) = self.supplied_tuple_width(port, budget) {
+                shortest = shortest.min(width);
+                longest = longest.max(width);
+                if shortest < longest && index >= shortest {
+                    return Some(shortest);
+                }
+            }
+            let before = &self.ports[port].before;
+            let bounds = self.product_bounds.get(&port).into_iter().flatten();
+            let count = before.len() + self.product_bounds.get(&port).map_or(0, |xs| xs.len());
+            if count > budget.saturating_sub(work.len()) {
+                return None;
+            }
+            work.extend(before.iter().map(|&i| (i, alternative)));
+            work.extend(bounds.map(|&i| (i, true)));
+        }
+        None
+    }
+
     // The selected port may itself be a callback with a latent row.
     // Its negative interface must remain open during role selection,
     // including a join with a known literal. Never infer it as never.
@@ -210,5 +282,65 @@ impl Position<Id> {
                 log.insert(format!("{check} (some {ports:?}) = false"));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tuple(g: &mut Graph, width: usize, supplied: bool) -> Id {
+        let fields = (0..width)
+            .map(|i| (Field::Index(i), g.literal(Bound::scalar(Base::Int))))
+            .collect();
+        let id = g.port();
+        g.product(id, fields, supplied);
+        id
+    }
+
+    #[test]
+    fn reopened_tuple_alternatives_prove_only_missing_positions() {
+        let mut g = Graph::default();
+        let short = tuple(&mut g, 1, true);
+        let long = tuple(&mut g, 2, true);
+        let out = g.port();
+        g.alternative(short, out);
+        g.alternative(long, out);
+        let alias = g.port();
+        g.flow(out, alias);
+        assert!(g.mixed_supplied_tuple_widths());
+        assert_eq!(g.solve(), Some(true));
+        let mut budget = TREE_LIMIT;
+        assert_eq!(g.missing_joined_position(out, 1, &mut budget), Some(1));
+        assert_eq!(g.missing_joined_position(alias, 1, &mut budget), Some(1));
+        assert_eq!(g.missing_joined_position(alias, 0, &mut budget), None);
+    }
+
+    #[test]
+    fn position_witnesses_must_be_supplied_and_reach_the_receiver() {
+        let mut g = Graph::default();
+        let short = tuple(&mut g, 1, true);
+        let long = tuple(&mut g, 2, true);
+        let demanded = tuple(&mut g, 1, false);
+        let same = tuple(&mut g, 2, true);
+        let union = g.port();
+        g.product_bounds.insert(union, vec![short, long]);
+        let unrelated = g.port();
+        let only_demand = g.port();
+        g.product_bounds.insert(only_demand, vec![demanded, long]);
+        let homogeneous = g.port();
+        g.product_bounds.insert(homogeneous, vec![long, same]);
+        let list = g.list(union, true);
+        for (id, index) in [
+            (unrelated, 1),
+            (only_demand, 1),
+            (homogeneous, 2),
+            (list, 1),
+        ] {
+            let mut budget = TREE_LIMIT;
+            assert_eq!(g.missing_joined_position(id, index, &mut budget), None);
+        }
+        let mut budget = 0;
+        assert_eq!(g.missing_joined_position(union, 1, &mut budget), None);
     }
 }

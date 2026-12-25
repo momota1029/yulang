@@ -43,6 +43,26 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn compound_arrow_names_are_checked_by_both_machines() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let library = Prelude::standard().unwrap();
+    for source in [
+        "our f(g:(missing,int)->int):int=1\nsay 3",
+        "our f(g:int->{x:missing}):int=1\nsay 3",
+        "our f(g:int->list (int,missing)):int=1\nsay 3",
+    ] {
+        let issue = library.compile_script(source.into()).err().expect(source);
+        assert_eq!(issue.cause, Cause::Unknown("missing".into()), "{source}");
+        assert_eq!(&source[issue.range.clone()], "missing", "{source}");
+        let Err(Error::Script(cps)) = library.compile_cps_program_at(source.into(), None) else {
+            panic!("expected a source diagnostic for {source}");
+        };
+        assert_eq!(cps.cause, issue.cause, "{source}");
+        assert_eq!(cps.range, issue.range, "{source}");
+    }
+}
+
+#[test]
 fn positional_pattern_type_names_are_checked_by_both_machines() {
     check(
         include_str!("fixtures/positional-type-names.yu"),

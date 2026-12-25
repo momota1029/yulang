@@ -21,6 +21,108 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn covariant_product_choices_keep_all_results_and_reject_dormant_bad_uses() {
+    let source = include_str!("fixtures/fixed-product-join.yu");
+    let out = cli(&["run", "--print-roots", "-e", source]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"3\n0\n4\n0\nrun roots [((1,), (1, 2), (1, 2), (1,), (1,), (1, 2), (3,), (0, 1), (4,), (-1, 0), (1,), (1, 2))]\n");
+    for source in [
+        "our f b=if b: (1,) else:(1,2)\nour g b={my x:(int,int)=f b;2}\nsay 3",
+        "our f b=if b: (1,) else:(1,2)\nour g(b:bool):(int,int)=f b\nsay 3",
+    ] {
+        let out = cli(&["run", "-e", source]);
+        assert!(!out.status.success(), "{source}: {out:?}");
+        assert!(out.stdout.is_empty(), "{source}: {out:?}");
+    }
+}
+
+#[test]
+fn a_missing_joined_tuple_position_is_checked_before_execution() {
+    let source = include_str!("fixtures/missing-joined-position.yu");
+    let lowering = "compile error [yulang.lowering]: source has lowering errors";
+    let detail = "type shape `tuple with 1 positional field` is not compatible with required shape `tuple field .1`";
+    let check = |arguments: &[&str], diagnostic: &str| {
+        let out = cli(arguments);
+        assert!(!out.status.success(), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(diagnostic)
+                && String::from_utf8_lossy(&out.stderr).contains(detail),
+            "{out:?}"
+        );
+        if arguments[0] == "run" {
+            assert!(
+                String::from_utf8_lossy(&out.stderr)
+                    .contains("run `yulang check` to see source ranges")
+            );
+        }
+    };
+    let start = source.find(".1").unwrap();
+    check(&["run", "-e", source], lowering);
+
+    let root = tempfile::tempdir().unwrap();
+    let direct = root.path().join("direct.yu");
+    std::fs::write(&direct, source).unwrap();
+    let issue = format!("direct.yu:{start}..{}: InconsistentTypes", start + 2);
+    check(&["check", direct.to_str().unwrap()], &issue);
+    std::fs::write(
+        root.path().join("producer.yu"),
+        "our f b=if b: (1,) else: (1,2)\n",
+    )
+    .unwrap();
+    let path = root.path().join("main.yu");
+    let entry = "use mod producer::*\nour g b=(f b).1\nsay 3";
+    std::fs::write(&path, entry).unwrap();
+    let path = path.to_str().unwrap();
+    let start = entry.find(".1").unwrap();
+    let issue = format!("main.yu:{start}..{}: InconsistentTypes", start + 2);
+    check(&["check", path], &issue);
+    check(&["run", path], lowering);
+}
+
+#[test]
+fn a_branch_transports_a_closure_list_without_calling_it() {
+    let source = include_str!("fixtures/closure-list-choice.yu");
+    let output = cli(&["run", "--print-roots", "-e", source]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        output.stdout,
+        b"41\n0\nrun roots [([<closure>], 1, 1, [<closure>], [<closure>], 1, [<closure>], 1)]\n"
+    );
+}
+
+#[test]
+fn unknown_compound_arrow_endpoint_names_are_checked_before_output() {
+    for source in [
+        "our f(g: (missing,int)->int): int = 1\nsay 3",
+        "our f(g: int->{x:missing}): int = 1\nsay 3",
+        "our f(g: int->list (int,missing)): int = 1\nsay 3",
+    ] {
+        let start = source.find("missing").unwrap();
+        let diagnostic = format!("<eval>.yu:{start}..{}: Unknown(\"missing\")", start + 7);
+        let output = cli(&["run", "-e", source]);
+        assert!(!output.status.success(), "{source}: {output:?}");
+        assert!(output.stdout.is_empty(), "{source}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(&diagnostic),
+            "{source}: {output:?}"
+        );
+
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("direct.yu");
+        std::fs::write(&path, source).unwrap();
+        let output = cli(&["check", path.to_str().unwrap()]);
+        let diagnostic = diagnostic.replace("<eval>.yu", "direct.yu");
+        assert!(!output.status.success(), "{source}: {output:?}");
+        assert!(output.stdout.is_empty(), "{source}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(&diagnostic),
+            "{source}: {output:?}"
+        );
+    }
+}
+
+#[test]
 fn positional_pattern_type_names_are_checked_before_output() {
     let good = cli(&[
         "run",

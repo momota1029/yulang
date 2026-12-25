@@ -337,6 +337,9 @@ pub(super) struct Graph {
     strict_called_products: Vec<(Id, Node)>,
     pub opened_products: HashMap<Id, Vec<defaults::OpenedProduct>>,
     product_bounds: PortMap<Vec<Id>>,
+    // Ordinary covariant arm-result joins, not pattern binding alternatives
+    // or the shared invariant center of a collection.
+    covariant_joins: PortSet,
     pub template: Option<Box<Graph>>,
     pub pending_calls: Vec<defaults::Pending>,
     pub pending_infix: Vec<InfixCall>,
@@ -600,6 +603,16 @@ impl Graph {
             }
         }
         out
+    }
+
+    pub fn join_branch_values(&mut self, left: Id, right: Id) -> Id {
+        let out = self.join_values(left, right);
+        self.note_branch_join(out);
+        out
+    }
+
+    pub fn note_branch_join(&mut self, out: Id) {
+        self.covariant_joins.insert(out);
     }
 
     // §6.3. Even an apparently numeric port may also receive an
@@ -1030,6 +1043,7 @@ impl Graph {
             || self.casts.is_some()
             || !self.operators.is_empty()
             || self.has_nominal_heads()
+            || self.has_fixed_product_join_heads()
             || self.has_dense_operations()
         {
             return None;
@@ -1236,6 +1250,7 @@ impl Graph {
         // First close the *shape* equations. Do not unfold a recursive
         // arrow, and never equate its two endpoints' effect rows.
         self.split_join_bounds();
+        self.split_fixed_product_joins();
         if !self.prepare_dense() {
             return Some(false);
         }

@@ -442,7 +442,7 @@ impl<'lib> Source<'_, 'lib> {
             let mut join = None;
             let yes = self.branch(&yes, now, &mut join)?;
             let no = self.branch(&no, now, &mut join)?;
-            return Some(self.g.join_values(yes, no));
+            return Some(self.g.join_branch_values(yes, no));
         }
         if lists::pattern::uses_list(&case.block) {
             let value = self.expr(&case.subject, now)?;
@@ -592,7 +592,7 @@ impl<'lib> Source<'_, 'lib> {
             }
             result = Some(match result {
                 None => current,
-                Some(previous) => self.g.join_values(previous, current),
+                Some(previous) => self.g.join_branch_values(previous, current),
             });
         }
         if !coverage.full(self.d, block) {
@@ -828,6 +828,9 @@ impl<'lib> Source<'_, 'lib> {
                 exit = None;
             }
             self.g.flow(v, result);
+        }
+        if typed && arms.len() > 1 {
+            self.g.note_branch_join(result);
         }
         if !covered {
             let first = arms.first()?.pattern.as_ref()?;
@@ -1206,6 +1209,44 @@ pub(super) fn resolve(
     Some(valid)
 }
 
+// Only a proved deficient supplied tuple alternative turns an otherwise
+// unresolved numeric selector into an error. Keep the written dot site
+// so the error does not disappear when an unused function is deferred.
+fn reject_joined_position(
+    d: &Driver<'_>,
+    g: &Graph,
+    solved: &Graph,
+    dots: &[Dot],
+    schedule: &mut Schedule,
+) -> bool {
+    let mut budget = TREE_LIMIT;
+    for dot in dots {
+        let Field::Index(index) = dot.key else {
+            continue;
+        };
+        if g.field_writes.contains(&dot.result) {
+            continue;
+        }
+        let Some(width) = solved.missing_joined_position(dot.value, index, &mut budget) else {
+            continue;
+        };
+        let mut issue = mismatch(&dot.node);
+        issue.shape = Some(Box::new(ShapeMismatch {
+            actual: format!(
+                "tuple with {width} positional field{}",
+                if width == 1 { "" } else { "s" }
+            ),
+            required: format!("tuple field .{index}"),
+            related: None,
+        }));
+        schedule
+            .invalid
+            .get_or_insert_with(|| d.locate(&dot.node, issue));
+        return true;
+    }
+    false
+}
+
 pub(super) fn solve_body(
     d: &Driver<'_>,
     locals: &HashMap<*const Definition, Id>,
@@ -1297,12 +1338,45 @@ pub(super) fn solve_body(
             solved.tuple_reads.push(slot.input);
             solved.position_input(slot.result);
         }
-        if !solved.solve()? {
-            g.product_error = solved.product_error;
-            g.failed_bound = solved.failed_bound;
-            g.selection_error = solved.selection_error;
-            g.order_error = solved.order_error;
-            return Some(false);
+        match solved.solve() {
+            Some(true) => {
+                if reject_joined_position(d, g, &solved, &dots, schedule) {
+                    return None;
+                }
+            }
+            Some(false) => {
+                g.product_error = solved.product_error;
+                g.failed_bound = solved.failed_bound;
+                g.selection_error = solved.selection_error;
+                g.order_error = solved.order_error;
+                return Some(false);
+            }
+            None => {
+                // The numeric reads can make distinct widths meet as
+                // structural equations before any dot is selected. Only
+                // on this unresolved path, try one independent probe
+                // without the newly collected reads from the written
+                // dots. Keep existing/reopened position obligations.
+                if dots.iter().any(|dot| {
+                    matches!(dot.key, Field::Index(_)) && !g.field_writes.contains(&dot.result)
+                }) && g.mixed_supplied_tuple_widths()
+                {
+                    let mut alternatives = g.probe();
+                    for dot in &dots {
+                        if matches!(dot.key, Field::Index(_)) {
+                            alternatives.position_input(dot.result);
+                        }
+                    }
+                    for slot in &positions {
+                        alternatives.tuple_reads.push(slot.input);
+                        alternatives.position_input(slot.result);
+                    }
+                    if alternatives.solve() == Some(true) {
+                        reject_joined_position(d, g, &alternatives, &dots, schedule);
+                    }
+                }
+                return None;
+            }
         }
         let wave = receivers::Wave::new(
             d,

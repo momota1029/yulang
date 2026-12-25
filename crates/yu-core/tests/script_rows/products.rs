@@ -596,3 +596,108 @@ our query (m:checked 'k 'v 'e) k =
         );
     }
 }
+
+#[test]
+fn covariant_fixed_product_joins_export_both_arities() {
+    let source = include_str!("../fixtures/fixed-product-join.yu");
+    check(
+        source,
+        &[
+            ("forward", "bool -> ((int,) | (int, int))"),
+            ("reverse", "bool -> ((int, int) | (int,))"),
+            ("by_case", "int -> ((int,) | (int, int))"),
+            ("dynamic", "int -> [out] ((int,) | (int, int))"),
+            ("recursive", "int -> ((int,) | (int, int))"),
+        ],
+    );
+    let mut bytes = Vec::new();
+    assert_eq!(
+        compile(source).run(&mut bytes, 65536).unwrap(),
+        ["((1,), (1, 2), (1, 2), (1,), (1,), (1, 2), (3,), (0, 1), (4,), (-1, 0), (1,), (1, 2))"]
+    );
+    assert_eq!(bytes, b"3\n0\n4\n0\n");
+}
+
+#[test]
+fn fixed_product_joins_check_dormant_consumers_after_reopening() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        "our f b = if b: (1,) else: (1,2)\nour g b={my x:(int,int)=f b;2}\nsay 3",
+        "our f b = if b: (1,) else: (1,2)\nour g(b:bool):(int,int)=f b\nsay 3",
+        "our f b = if b: (1,) else: (1,2)\nmy take(x:(int,int))=x\nour g b=take (f b)\nsay 3",
+        "our f b = if b: (1,) else: (1,2)\nour g b={my x:(int,int)=f b;2}\ng false",
+        "our f b = if b: ((1,),7) else: ((1,2),8)\nour g b={my x:((int,int),int)=f b;2}\nsay 3",
+        "our f b = if b: (1,) else: ({x:2,})\nour g b={my x:(int,)=f b;2}\nsay 3",
+    ] {
+        let issue = lib.compile_script(source.into()).err().expect(source);
+        assert!(
+            matches!(issue.cause, Cause::Arity | Cause::InconsistentTypes),
+            "{source}: {issue:?}"
+        );
+    }
+}
+
+#[test]
+fn a_numeric_projection_requires_the_position_of_every_supplied_tuple() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        include_str!("../fixtures/missing-joined-position.yu"),
+        "our g b=(if b: (1,) else: (1,2)).1\nsay 3",
+        "our g b=(if b: (1,2) else: (1,)).1\nsay 3",
+        "our f b=if b: (1,) else: (1,2)\nour g b={my alias=f b;alias.1}\nsay 3",
+        "our f b=if b: (1,) else: (1,2)\nmy identity x=x\nour g b=(identity (f b)).1\nsay 3",
+    ] {
+        let issue = lib.compile_script(source.into()).err().expect(source);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}: {issue:?}");
+        assert_eq!(&source[issue.range], ".1", "{source}");
+    }
+    let source =
+        "our f b=if b: (1,) else: (1,2)\nour second p=p.1\n(second (1,2), second (3,4,5), (7,).0)";
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        ["(2, 4, 7)"]
+    );
+    // A supplied tuple width in an unrelated function is not a lower
+    // bound of the receiver. A generic numeric selector remains open.
+    let source = "our f b=if b: (1,) else: (1,2)\nour next p=p.1\nnext (1,2)";
+    assert_eq!(compile(source).run(&mut Vec::new(), 128).unwrap(), ["2"]);
+}
+
+#[test]
+fn same_width_products_and_record_width_keep_their_previous_join() {
+    check(
+        "our f b=if b: (1,\"a\") else: (2,3)\n(f true,f false)",
+        &[("f", "bool -> (int, int | str)")],
+    );
+    check(
+        "our f b = if b: ({x:1,}) else: ({x:2,y:3})\nour g b=(f b).x\n(g true,g false)",
+        &[("f", "bool -> {x: int}"), ("g", "bool -> int")],
+    );
+    check(
+        "our f b=if b: [(1,2)] else: [(3,4)]\n(f true,f false)",
+        &[("f", "bool -> array (int, int)")],
+    );
+    let source = "our f(b:bool) = if b: [(1,)] else: [(1,2)]\n(f true,f false)";
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(source.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn fixed_product_alternatives_can_pass_through_an_ordinary_call() {
+    let source = "our f b = if b: (1,) else: (1,2)\nmy identity x=x\nour g b=identity (f b)\n(g true,g false)";
+    check(
+        source,
+        &[
+            ("f", "bool -> ((int,) | (int, int))"),
+            ("g", "bool -> ((int,) | (int, int))"),
+        ],
+    );
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 65536).unwrap(),
+        ["((1,), (1, 2))"]
+    );
+}
