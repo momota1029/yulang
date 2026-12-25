@@ -21,6 +21,17 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn a_branch_transports_a_closure_list_without_calling_it() {
+    let source = include_str!("fixtures/closure-list-choice.yu");
+    let output = cli(&["run", "--print-roots", "-e", source]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        output.stdout,
+        b"41\n0\nrun roots [([<closure>], 1, 1, [<closure>], [<closure>], 1, [<closure>], 1)]\n"
+    );
+}
+
+#[test]
 fn positional_pattern_type_names_are_checked_before_output() {
     let good = cli(&[
         "run",

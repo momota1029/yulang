@@ -133,6 +133,14 @@ fn component_conversions_agree_with_the_script_unless_declined() {
 }
 
 #[test]
+fn closure_list_choice_preserves_branch_effects() {
+    check(
+        include_str!("../fixtures/closure-list-choice.yu"),
+        "41\n0\n",
+    );
+}
+
+#[test]
 fn one_function_accepts_converted_and_unconverted_arguments() {
     check(
         "struct id {raw:int}
