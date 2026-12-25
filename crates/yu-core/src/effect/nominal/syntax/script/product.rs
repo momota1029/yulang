@@ -1,5 +1,6 @@
 //! Keep product layout at specialization time. Runtime slots contain
 //! only the leaves. Record patterns evaluate missing defaults left to right.
+use super::super::aliases::atomic;
 use super::*;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1195,6 +1196,17 @@ impl Driver<'_> {
         // choosing the list, variant or reference checks; tuples keep commas.
         if !bare && let Some(inner) = transparent_type_group(ty, false) {
             return self.expect(arg, &inner, site);
+        }
+        if let Some(declared) = self.types_at(ty).aliases.plain_at(ty) {
+            // The position of the alias decides how a conversion is
+            // recorded. Its declaration only gives the name.
+            if atomic(&declared)
+                && let Some(owner) = self.declared_structure(&declared)
+                && arg.nominal().is_some_and(|name| name != owner)
+            {
+                return self.convert_named(arg, &owner, annotation_component(ty), site);
+            }
+            return self.expect(arg, &declared, site);
         }
         if self.attached.kinds.annotation(self, ty) {
             self.check_application(&arg, ty, site, &mut HashMap::new())?;

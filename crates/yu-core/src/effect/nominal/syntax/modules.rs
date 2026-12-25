@@ -412,6 +412,7 @@ impl Link {
         link.resolve_chapters()?;
         if !link.type_alias_names.is_empty() {
             (link.type_aliases, link.alias_records) = link.collect_type_aliases()?;
+            link.link_alias_types()?;
         }
         for frame in &link.scopes {
             if frame.imports.has_named()

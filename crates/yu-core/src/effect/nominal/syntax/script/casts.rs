@@ -101,6 +101,8 @@ impl Header {
         let input = one(&ty, K::TypeExpression)?;
         let output = one(&target, K::TypeExpression)?;
         let name = |ty: &Node| -> Check<String> {
+            let declared = d.types_at(ty).aliases.declared_at(ty);
+            let ty = declared.as_ref().unwrap_or(ty);
             if let Some(name) = d.link.and_then(|link| link.structure_annotation(ty)) {
                 return Ok(name.to_owned());
             }

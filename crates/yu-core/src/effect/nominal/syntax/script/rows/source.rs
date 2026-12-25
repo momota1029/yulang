@@ -987,6 +987,9 @@ fn annotate_value_with_result(
     input: bool,
     named_result: bool,
 ) -> Option<()> {
+    if let Some(declared) = d.types_at(ty).aliases.plain_at(ty) {
+        return annotate_value_with_result(d, g, id, &declared, input, named_result);
+    }
     if d.attached.kinds.annotation(d, ty) && !kinds::applied(ty) {
         let written = kinds::Term::read(d, ty).ok()?;
         let mut vars = HashMap::new();

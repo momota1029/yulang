@@ -250,6 +250,7 @@ impl Catalog {
             if let Ok(group) = one(&ty, K::ParenthesizedTypeGroup) {
                 ty = one(&group, K::TypeExpression)?;
             }
+            ty = self.aliases.declared_at(&ty).unwrap_or(ty);
             let owner = identifier(&ty)?;
             if self.standard_display && role == "Display" && !shapes.contains_key(&owner) {
                 return Err(unsupported(&ty));
@@ -288,6 +289,7 @@ impl Catalog {
         if let Ok(group) = one(&ty, K::ParenthesizedTypeGroup) {
             ty = one(&group, K::TypeExpression)?;
         }
+        ty = self.aliases.declared_at(&ty).unwrap_or(ty);
         let owner = identifier(&ty)?;
         if self.standard_eq(&role)
             && (owner == "list"

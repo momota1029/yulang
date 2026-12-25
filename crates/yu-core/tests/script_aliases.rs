@@ -615,3 +615,158 @@ catch send (keep v):
         );
     }
 }
+
+const PLACES: &str = "struct p {x: int, y: int} with:
+    our a.sum = a.x + a.y
+enum e:
+    c int
+    n
+type t = p
+type u = t
+type te = e
+type tp = (u, int)
+";
+
+/// The output of a program that names `p` and `e`, and of the program that
+/// names their aliases instead.
+fn same_with_aliases(source: &str, expected: &str) {
+    let aliased = source
+        .replace("{p}", "u")
+        .replace("{e}", "te")
+        .replace("{pair}", "tp");
+    let direct = source
+        .replace("{p}", "p")
+        .replace("{e}", "e")
+        .replace("{pair}", "(p, int)");
+    for body in [direct, aliased] {
+        let source = format!("{PLACES}{body}");
+        let mut output = Vec::new();
+        compile(&source)
+            .unwrap_or_else(|e| panic!("{source}: {e:?}"))
+            .run(&mut output, 2_000)
+            .unwrap();
+        assert_eq!(String::from_utf8(output).unwrap(), expected, "{source}");
+    }
+}
+
+#[test]
+fn an_alias_of_a_nominal_type_stands_where_the_type_can() {
+    for (source, expected) in [
+        (
+            "our f(a: {p}): {p} = a\nsay: (f (p {x: 1, y: 2})).sum",
+            "3\n",
+        ),
+        ("my d: {p} = p {x: 1, y: 2}\nsay d.sum", "3\n"),
+        (
+            "my d: list {p} = [p {x: 1, y: 2}]\nsay d",
+            "[p { x: 1, y: 2 }]\n",
+        ),
+        (
+            "our f(d: {pair}) = case d:\n    (a, b) -> a.sum + b\nsay: f (p {x: 1, y: 2}, 3)",
+            "6\n",
+        ),
+        (
+            "struct o {q: {p}}\nsay: (o {q: p {x: 1, y: 2}}).q.sum",
+            "3\n",
+        ),
+        (
+            "enum w:\n    k {p}\nsay: case w::k (p {x: 1, y: 2}):\n    w::k a -> a.sum",
+            "3\n",
+        ),
+        (
+            "our f(g: {p} -> {p}) = (g (p {x: 1, y: 2})).sum\nsay: f \\a -> a",
+            "3\n",
+        ),
+        (
+            "our f(g: int -> {e}) = case g 4:\n    e::c k -> k\n    e::n -> 0\nsay: f \\a -> e::c a",
+            "4\n",
+        ),
+        (
+            "our f(a: {e}) = case a:\n    e::c k -> k\n    e::n -> 0\nsay: f: e::c 3",
+            "3\n",
+        ),
+        (
+            "act q:\n    our get: int -> {p}\nsay: (catch q::get 1:\n    q::get k, r -> r (p {x: k, y: 2})).sum",
+            "3\n",
+        ),
+        (
+            "impl Display {p}:\n    our a.show = \"P\"\nsay: p {x: 1, y: 2}",
+            "P\n",
+        ),
+        (
+            "impl Eq {p}:\n    our a.eq b = a.x == b.x\nsay: p {x: 1, y: 2} == p {x: 1, y: 3}",
+            "true\n",
+        ),
+    ] {
+        same_with_aliases(source, expected);
+    }
+}
+
+#[test]
+fn a_conversion_sees_the_type_that_an_alias_names() {
+    for (source, expected) in [
+        (
+            "our cast(a: int): {p} = p {x: a, y: 2}\nour f(a: p) = a.sum\nsay: f 3",
+            "5\n",
+        ),
+        (
+            "our cast(a: int): p = p {x: a, y: 2}\nour f(a: {p}) = a.sum\nsay: f 3",
+            "5\n",
+        ),
+        (
+            "our cast(a: int): p = p {x: a, y: 2}\nour f(a: ({p})) = a.sum\nsay: f 3",
+            "5\n",
+        ),
+        (
+            "our cast(a: int): p = p {x: a, y: 2}\nour f(a: int): {p} = a\nsay: (f 1).sum",
+            "3\n",
+        ),
+        (
+            "our cast(a: int): p = p {x: a, y: 2}\nour f(a: {pair}) = case a:\n    (z, w) -> z.sum + w\nsay: f (3, 4)",
+            "9\n",
+        ),
+        (
+            "our cast(a: int): p = p {x: a, y: 2}\nstruct o {q: {p}}\nsay: (o {q: 3}).q.sum",
+            "5\n",
+        ),
+        (
+            "our cast(a: {p}): int = a.sum\nmy d: int = p {x: 1, y: 2}\nsay d",
+            "3\n",
+        ),
+    ] {
+        same_with_aliases(source, expected);
+    }
+    // Two names of one type give one conversion.
+    let twice = "our cast(a: int): p = p {x: a, y: 2}\nour cast(a: int): u = p {x: a, y: 3}";
+    assert_eq!(
+        compile(&format!("{PLACES}{twice}")).err().unwrap().cause,
+        Cause::InvalidConstruction
+    );
+}
+
+#[test]
+fn an_alias_of_a_nominal_type_is_only_a_type() {
+    for source in [
+        "my d: u = 3",
+        "our f(g: int -> u) = g 1\nf \\a -> a",
+        "my d: tp = (1, 1)",
+        "say u",
+        "u {x: 1, y: 2}",
+        "te::c 1",
+        "type w = list p\nmy d: w = [1]",
+    ] {
+        assert!(compile(&format!("{PLACES}{source}")).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn an_inferred_type_names_the_type_behind_an_alias() {
+    let source = format!("{PLACES}our f(a: u, b: te): u = a\nour g(a: tp) = 1");
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.as_str().into())
+        .unwrap();
+    for (name, ty) in [("f", "p -> e -> p"), ("g", "(p, int) -> int")] {
+        assert!(types.contains(&(name.into(), Some(ty.into()))), "{types:?}");
+    }
+}

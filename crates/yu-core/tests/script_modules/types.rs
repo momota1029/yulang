@@ -245,3 +245,54 @@ fn an_inferred_type_shows_the_meaning_of_an_alias() {
         "{types:?}"
     );
 }
+
+#[test]
+fn an_alias_names_a_structure_of_the_module_that_declares_it() {
+    let child = "struct hidden {z: int}
+our struct p {x: int} with:
+    our a.next = a.x + 1
+our enum e:
+    c int
+our type t = p
+our type h = hidden
+our type te = e
+our type ts = list p
+our make(n: int): h = hidden {z: n}
+our read(a: h) = a.z
+";
+    both(
+        child,
+        "struct p {w: bool}\nour f(a: o::t) = a.next\nsay: f (o::p {x: 1})",
+        "2\n",
+    );
+    both(
+        child,
+        "use o::*\nour f(a: te) = case a:\n    e::c n -> n\nour g(k: t -> te) = f (k (p {x: 5}))\nsay: g \\a -> e::c a.x",
+        "5\n",
+    );
+    both(
+        child,
+        "our f(a: o::h): o::h = a\nsay: o::read: f (o::make 3)",
+        "3\n",
+    );
+    both(
+        child,
+        "use o::*\nmy d: ts = [p {x: 1}]\nsay: d[0].next",
+        "2\n",
+    );
+    let outer = "struct p {w: int}\ntype t = p\nmod m:\n    our struct p {z: int}\n    our f(a: t) = a.w\nsay: m::f (p {w: 4})";
+    prints(outer, &[], "4\n");
+}
+
+#[test]
+fn a_nearer_alias_hides_a_nominal_type() {
+    let source = "struct p {x: int}
+enum e:
+    c int
+mod m:
+    type e = p
+    type p = int
+    our f(a: e) = a + 1
+say: m::f 1";
+    prints(source, &[], "2\n");
+}

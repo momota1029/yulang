@@ -169,6 +169,12 @@ impl Term {
     }
 
     pub(in super::super) fn text(&self, d: &Driver<'_>) -> String {
+        if let Head::Known(Constructor::Tuple(n)) = self.head
+            && n == self.args.len()
+        {
+            let parts: Vec<_> = self.args.iter().map(|a| a.text(d)).collect();
+            return format!("({}{})", parts.join(", "), if n == 1 { "," } else { "" });
+        }
         let mut s = match &self.head {
             Head::Param(name) => name.clone(),
             Head::Hole => "_".into(),
@@ -176,7 +182,8 @@ impl Term {
         };
         for a in &self.args {
             s.push(' ');
-            if a.args.is_empty() {
+            let grouped = matches!(a.head, Head::Known(Constructor::Tuple(n)) if n == a.args.len());
+            if a.args.is_empty() || grouped {
                 s.push_str(&a.text(d));
             } else {
                 s.push('(');

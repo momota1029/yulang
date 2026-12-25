@@ -345,8 +345,10 @@ fn declared(frame: usize, decl: Node, records: bool) -> Result<Declared, Diagnos
         Source::Name("unit".into())
     } else if let Some(name) = written_name(&rhs) {
         Source::Name(name)
-    } else if records && let Some(group) = record_rhs(rhs) {
+    } else if records && let Some(group) = record_rhs(rhs.clone()) {
         record_source(group)?
+    } else if records && one(&rhs, K::ParenthesizedTypeGroup).is_ok() {
+        Template::read(&decl, None, &ty)?
     } else {
         return Err(unsupported(&decl));
     };
@@ -432,6 +434,20 @@ pub(super) fn collect_frames(
             frame = frames[frame].parent?;
         }
     };
+
+    // A name that no alias declares can be a nominal type. Its own lookup
+    // reads the right-hand side in the scope of the declaration.
+    for index in 0..edges.len() {
+        let edge = &edges[index];
+        if records
+            && let Source::Name(name) = &edge.source
+            && builtin(name).is_none()
+            && find(edge.frame, name).is_none()
+        {
+            let source = Template::read(&edge.decl, None, &edge.ty);
+            edges[index].source = source.map_err(|e| (edges[index].frame, e))?;
+        }
+    }
 
     let mut users: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut missing = vec![0; edges.len()];
@@ -741,6 +757,26 @@ impl Aliases {
             return None;
         };
         Some(t)
+    }
+
+    /// The right-hand side that an alias without parameters stands for. It
+    /// keeps the scope of its declaration.
+    pub fn declared_at(&self, site: &Node) -> Option<Node> {
+        let template = self.applied_at(site)?;
+        template
+            .params
+            .is_empty()
+            .then(|| ungroup_source(template.body()))
+    }
+
+    /// The name or the product that is all of the declaration of an alias.
+    /// The alias is all of the written type. An annotation reads its parts.
+    pub fn plain_at(&self, ty: &Node) -> Option<Node> {
+        if self.0.templates.is_empty() || !atomic(ty) {
+            return None;
+        }
+        self.declared_at(ty)
+            .filter(|declared| atomic(declared) || tokens(declared).next().is_none())
     }
 
     pub fn contains_at(&self, site: &Node, name: &str) -> bool {

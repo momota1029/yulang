@@ -169,8 +169,23 @@ impl Registry {
             })
     }
 
+    /// Whether the components of a product share no variables, so each
+    /// component can check its own annotation.
+    fn plain_group(&self, d: &Driver<'_>, ty: &Node) -> bool {
+        tokens(ty).next().is_none()
+            && one(ty, K::ParenthesizedTypeGroup).is_ok()
+            && ty.descendants().all(|part| {
+                part.kind() != K::TypeExpression
+                    || !tokens(&part).any(|t| t.kind() == K::SigilIdentifier)
+                        && d.attached
+                            .aliases
+                            .applied_at(&part)
+                            .is_none_or(|alias| alias.params.is_empty())
+            })
+    }
+
     pub(in super::super) fn annotation(&self, d: &Driver<'_>, ty: &Node) -> bool {
-        if !self.active {
+        if !self.active || d.attached.aliases.plain_at(ty).is_some() || self.plain_group(d, ty) {
             return false;
         }
         applied(ty)

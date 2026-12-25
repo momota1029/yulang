@@ -668,7 +668,9 @@ impl Catalog {
                             && tokens(&result).map(|t| t.kind()).eq([K::Identifier])
                             && result.children().all(|n| n.kind() == K::TypePathTail) =>
                     {
-                        self.named_replies.push((self.ops.len(), result.clone()));
+                        let declared = types.aliases.declared_at(&result);
+                        let declared = declared.unwrap_or_else(|| result.clone());
+                        self.named_replies.push((self.ops.len(), declared));
                         Ty::UnresolvedReply
                     }
                     Err(err) => return Err(err),

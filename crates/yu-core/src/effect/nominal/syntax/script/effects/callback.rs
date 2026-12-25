@@ -1688,6 +1688,10 @@ impl Driver<'_> {
             if name == "_" {
                 return Ok(None);
             }
+            if let Some(declared) = self.types_at(ty).aliases.declared_at(ty) {
+                let arg = after_path(&declared).next();
+                return self.callback_type(&declared, arg);
+            }
             if let Some(layout) = self.attached.layouts.get(self.annotated_layout(ty, &name))
                 && layout.arity == 0
             {

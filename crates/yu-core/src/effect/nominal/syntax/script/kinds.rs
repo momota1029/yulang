@@ -299,8 +299,10 @@ pub(super) fn install<I: Iterator<Item = Node>>(
             .iter()
             .map(|name| ctx.parameter(&mut vars, name, &body))
             .collect::<Vec<_>>();
-        ctx.check(d, &mut vars, &body, VALUE)?;
-        let term = Term::read(d, &body)?;
+        let term = ctx
+            .check(d, &mut vars, &body, VALUE)
+            .and_then(|()| Term::read(d, &body))
+            .map_err(|e| d.locate(&body, e))?;
         ctx.aliases.insert(template.id(), params);
         d.attached.kinds.expansions.insert(template.id(), term);
     }

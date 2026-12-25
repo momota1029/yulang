@@ -313,6 +313,16 @@ impl Driver<'_> {
             .unwrap_or_else(|| self.bundled.annotation(name, ty))
     }
 
+    /// The structure that a type without arguments names.
+    pub(super) fn declared_structure(&self, ty: &Node) -> Option<String> {
+        let name = identifier(ty).ok()?;
+        let owner = self.annotated_layout(ty, &name);
+        self.attached
+            .layouts
+            .contains_key(owner)
+            .then(|| owner.to_owned())
+    }
+
     // The exact installed companion path names the Prelude enum, not a
     // separately declared type. Lexical std and custom preludes stay local.
     pub(super) fn qualified_opt_annotation(&self, ty: &Node) -> bool {

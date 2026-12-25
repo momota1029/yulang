@@ -105,6 +105,87 @@ impl Link {
         Ok((aliases, linked.records))
     }
 
+    /// Find the structures that the right-hand sides name. An alias has no
+    /// position, so its module alone determines the scope.
+    pub(super) fn link_alias_types(&mut self) -> Result<(), Diagnostic> {
+        if self.structures.is_empty() {
+            return Ok(());
+        }
+        let mut found = Vec::new();
+        for (owner, scope) in self.scopes.iter().enumerate() {
+            for decl in scope.type_scope_root.iter().flat_map(statements) {
+                if !aliases::declaration(&decl) {
+                    continue;
+                }
+                for ty in decl.descendants().filter(|n| n.kind() == K::TypeExpression) {
+                    let annotation = self
+                        .alias_structure(owner, &ty)
+                        .map_err(|e| self.locate(&ty, e))?;
+                    found.extend(annotation.map(|a| (ty, a)));
+                }
+            }
+        }
+        self.annotations.extend(found);
+        Ok(())
+    }
+
+    fn alias_structure(
+        &self,
+        owner: usize,
+        ty: &Node,
+    ) -> Result<Option<StructureAnnotation>, Diagnostic> {
+        let Ok(name) = identifier(ty) else {
+            return Ok(None);
+        };
+        if self.type_aliases.contains_at(ty, &name) {
+            return Ok(None);
+        }
+        let mut parts = ty.children().peekable();
+        let path: Vec<_> =
+            std::iter::from_fn(|| parts.next_if(|n| n.kind() == K::TypePathTail)).collect();
+        let scope = PathScope {
+            link: self,
+            owner,
+            position: None,
+        };
+        let key = if path.is_empty() {
+            if self.names_enum(owner, &name, ty) || self.names_error(&name, ty) {
+                return Ok(None);
+            }
+            self.nominal_key(owner, &name, ty)?.map(str::to_owned)
+        } else if scope.has_module(&name) {
+            Some(scope.path_origin(ty, &path)?.key)
+        } else {
+            None
+        };
+        let Some(key) = key else {
+            return Ok(None);
+        };
+        Ok(self.type_for_key(ty, parts, &key, false)?.0)
+    }
+
+    fn nominal_key(
+        &self,
+        owner: usize,
+        name: &str,
+        site: &Node,
+    ) -> Result<Option<&str>, Diagnostic> {
+        let mut scope = Some(owner);
+        while let Some(i) = scope {
+            let frame = &self.scopes[i];
+            if let Some(local) = frame.local.get(name).and_then(|ids| ids.last()) {
+                return Ok(Some(&local.key));
+            }
+            if let Some(key) = frame.imports.lookup(name, site)?
+                && !is_key(key)
+            {
+                return Ok(Some(key));
+            }
+            scope = frame.parent;
+        }
+        Ok(None)
+    }
+
     fn imported_types(
         &self,
         scope: &Scope,
