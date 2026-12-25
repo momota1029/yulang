@@ -489,7 +489,7 @@ impl Driver<'_> {
                 Ok(result)
             }
             Some(ty) if identifier(ty).ok().as_deref() != Some("_") => {
-                self.expect(result, ty, site)
+                self.writes(ty, |d| d.expect(result, ty, site))
             }
             _ => Ok(result),
         }

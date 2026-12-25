@@ -255,6 +255,8 @@ say: row {value:2} .sum 3"#;
 #[cfg(any(unix, windows))]
 #[path = "cli_cps/cache.rs"]
 mod cache;
+#[path = "cli_cps/conversions.rs"]
+mod conversions;
 #[path = "cli_cps/host.rs"]
 mod host;
 #[path = "cli_cps/linked.rs"]

@@ -1205,10 +1205,13 @@ impl Driver<'_> {
         if let Some(link) = self.link
             && let Some(owner) = link.structure_annotation(ty)
         {
-            return if arg.nominal() == Some(owner) {
-                Ok(arg)
-            } else {
-                Err(mismatch(site))
+            return match arg.nominal() {
+                Some(name) if name == owner => {
+                    self.unconverted(site);
+                    Ok(arg)
+                }
+                Some(_) => self.convert_named(arg, owner, annotation_component(ty), site),
+                None => Err(mismatch(site)),
             };
         }
         // Scalars and nominal records need no layout or tag dispatch.
@@ -1519,8 +1522,20 @@ impl Driver<'_> {
         component: bool,
         site: &Node,
     ) -> Check<Data> {
+        self.convert_in(self.boundary(site), arg, to, component, site)
+    }
+
+    /// Convert by the rules of the module that wrote the boundary.
+    pub(super) fn convert_in(
+        &mut self,
+        module: casts::Module,
+        arg: Data,
+        to: &str,
+        component: bool,
+        site: &Node,
+    ) -> Check<Data> {
         if let Data::Choice(i) = arg {
-            return self.each_member(i, site, |d, v| d.convert_named(v, to, component, site));
+            return self.each_member(i, site, |d, v| d.convert_in(module, v, to, component, site));
         }
         let arg = match self.enter_named(arg, to, site)? {
             Named::Member(value) => {
@@ -1530,19 +1545,25 @@ impl Driver<'_> {
             Named::Other(arg) => arg,
         };
         let from = arg.nominal().ok_or_else(|| arg.incompatible(site, to))?;
-        let (param, body) = self
+        let casts::Rule {
+            param,
+            body,
+            position,
+        } = self
             .casts
-            .get(to)
-            .and_then(|rules| rules.get(from))
+            .get(module, from, to)
             .cloned()
             .ok_or_else(|| mismatch(site))?;
         if let Some(facts) = &mut self.cps {
             facts.cast(site, (!component).then_some(&body));
         }
         let to = to.to_owned();
-        let mut local = Env::default();
+        let mut local = Env::at(position);
         local.insert(param, arg);
-        let mut value = self.call_body(&mut local, &body)?;
+        let writer = self.writer.take();
+        let value = self.call_body(&mut local, &body);
+        self.writer = writer;
+        let mut value = value?;
         // The argument of a restricted function keeps its scalars open.
         if matches!(value, Data::Inferred(_, None))
             && let Named::Member(result) = self.enter_named(value.clone(), &to, site)?

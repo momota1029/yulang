@@ -108,12 +108,13 @@ impl Driver<'_> {
     pub(in super::super) fn check_cast(
         &mut self,
         item: &Node,
-        name: &str,
+        rule: &casts::Rule,
         input: &Node,
         output: &Node,
-        body: &Node,
     ) -> Check<()> {
-        self.check_expression(item, None, body.clone(), Some((name, input, output)), None)
+        let signature = (rule.param.as_str(), input, output);
+        let body = rule.body.clone();
+        self.check_expression(item, rule.position, body, Some(signature), None)
     }
 
     fn check_expression(
@@ -124,7 +125,7 @@ impl Driver<'_> {
         cast: Option<(&str, &Node, &Node)>,
         prefix: Option<stored::Prefix>,
     ) -> Check<()> {
-        let mut g = Graph::with_casts(self);
+        let mut g = Graph::with_casts(self, item);
         let now = g.row();
         let mut params = HashMap::new();
         let mut demand = None;
@@ -374,7 +375,7 @@ pub(super) fn component(
     schedule: &mut Schedule,
     buffers: &mut graph::Buffers,
 ) -> Option<Check<Vec<Scheme>>> {
-    buffers.use_for(Graph::with_casts(d), |graph| {
+    buffers.use_for(Graph::with_casts(d, &fs[0].body), |graph| {
         match solve_component(d, fs, schedule, graph, None)? {
             Err(e) => Some(Err(e)),
             Ok(Component::Exported(schemes)) => {
@@ -612,6 +613,7 @@ fn solve_component(
     }
     let mut dots = Vec::new();
     for (f, (params, result, now, root, defaults)) in fs.iter().zip(&bodies) {
+        g.enter_module(&f.body);
         let mut source = Source {
             marker: None,
             d,

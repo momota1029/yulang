@@ -2,6 +2,7 @@
 //! Only expected types introduce these boundaries, never ordinary flow.
 //! A structural expectation opens one boundary per component. Function
 //! inputs are the only positions with the opposite direction.
+use super::super::super::casts::Module;
 use super::*;
 use product::Product;
 use std::collections::BTreeMap;
@@ -13,6 +14,8 @@ const DEPTH: usize = 32;
 #[derive(Clone)]
 pub(super) struct Boundaries {
     rules: Rc<Casts>,
+    // The module whose rules apply to the boundaries opened now.
+    module: Module,
     // Enums whose parameters occur only as direct payloads.
     enums: HashSet<usize>,
     // The declared shape of an input, whose own port is shared by every
@@ -31,7 +34,7 @@ pub(super) struct Boundaries {
 #[derive(Clone)]
 enum Callee {
     /// Each argument and the domain of the arrow it was applied to.
-    Open(Vec<(Id, Id)>),
+    Open(Vec<Argument>),
     Known {
         input: Id,
         output: Option<Id>,
@@ -39,7 +42,15 @@ enum Callee {
 }
 
 #[derive(Clone, Copy)]
+struct Argument {
+    value: Id,
+    domain: Id,
+    module: Module,
+}
+
+#[derive(Clone, Copy)]
 struct Pending {
+    module: Module,
     value: Id,
     target: Id,
     side: Side,
@@ -63,12 +74,14 @@ enum Domain {
 }
 
 impl Graph {
-    pub(in super::super) fn with_casts(d: &Driver<'_>) -> Self {
+    /// A graph whose boundaries follow the rules of the module of `site`.
+    pub(in super::super) fn with_casts(d: &Driver<'_>, site: &Node) -> Self {
         Self {
             evidence: d.evidence.clone(),
             casts: (!d.casts.is_empty()).then(|| {
                 Box::new(Boundaries {
                     rules: d.casts.clone(),
+                    module: d.casts.module(site),
                     enums: d.types.enums().filter(|&i| d.covariant_enum(i)).collect(),
                     written: HashMap::new(),
                     branches: HashMap::new(),
@@ -79,6 +92,41 @@ impl Graph {
             }),
             ..Self::with_outputs(&d.attached)
         }
+    }
+
+    /// Read `site` next. A component can span an inner module and the
+    /// module around it.
+    pub(in super::super) fn enter_module(&mut self, site: &Node) {
+        if let Some(casts) = &mut self.casts {
+            casts.module = casts.rules.module(site);
+        }
+    }
+
+    fn module(&self) -> Module {
+        self.casts.as_ref().map(|c| c.module).unwrap_or_default()
+    }
+
+    /// `rhs` is written to an element of `center`.
+    pub(in super::super) fn write_element(
+        &mut self,
+        center: Id,
+        index: Id,
+        rhs: Id,
+        old: Option<Id>,
+    ) {
+        let module = self.module();
+        self.indexed_writes.push((center, index, rhs, old, module));
+    }
+
+    // Finish a boundary by the rules of the module that opened it.
+    pub(super) fn in_module<T>(&mut self, module: Module, run: impl FnOnce(&mut Self) -> T) -> T {
+        let Some(casts) = &mut self.casts else {
+            return run(self);
+        };
+        let outer = std::mem::replace(&mut casts.module, module);
+        let result = run(self);
+        self.casts.as_mut().unwrap().module = outer;
+        result
     }
 
     pub(in super::super) fn has_casts(&self) -> bool {
@@ -122,8 +170,8 @@ impl Graph {
             return false;
         };
         if let Some(name) = self.expected_name(target) {
-            let rules = &self.casts.as_ref().unwrap().rules;
-            return rules.contains_key(name) || rules.values().any(|from| from.contains_key(name));
+            let casts = self.casts.as_ref().unwrap();
+            return casts.rules.mentions(casts.module, name);
         }
         if let Some(a) = self.ports[target].arrow {
             return self.convertible(a.input, depth) || self.convertible(a.output, depth);
@@ -150,9 +198,14 @@ impl Graph {
     /// The port to connect to the domain of the arrow `a` at `f`. None
     /// while the method that decides the expected type is not selected.
     pub(super) fn expected_argument(&mut self, f: Id, value: Id, a: Arrow) -> Option<Id> {
+        let module = self.module();
         let known = match self.casts.as_mut().and_then(|c| c.methods.get_mut(&f)) {
             Some(Callee::Open(arguments)) => {
-                arguments.push((value, a.input));
+                arguments.push(Argument {
+                    value,
+                    domain: a.input,
+                    module,
+                });
                 if arguments.len() == 1 {
                     self.await_method(a.output);
                 }
@@ -188,14 +241,14 @@ impl Graph {
         };
         let known = Callee::Known { input, output };
         self.casts.as_mut().unwrap().methods.insert(f, known);
-        for (value, domain) in arguments {
-            let checked = self.expected(value, input);
-            self.flow(checked, domain);
+        for argument in arguments {
+            let checked = self.in_module(argument.module, |g| g.expected(argument.value, input));
+            self.flow(checked, argument.domain);
         }
         self.select_result(f, output);
     }
 
-    fn take_arguments(&mut self, f: Id) -> Option<Vec<(Id, Id)>> {
+    fn take_arguments(&mut self, f: Id) -> Option<Vec<Argument>> {
         let methods = &mut self.casts.as_mut()?.methods;
         if !matches!(methods.get(&f)?, Callee::Open(_)) {
             return None;
@@ -220,8 +273,8 @@ impl Graph {
         let Some(arguments) = self.take_arguments(f) else {
             return;
         };
-        for (value, domain) in arguments {
-            self.flow(value, domain);
+        for argument in arguments {
+            self.flow(argument.value, argument.domain);
         }
         self.select_result(f, None);
     }
@@ -317,9 +370,10 @@ impl Graph {
             self.release_method(f);
             return false;
         };
-        for (value, domain) in self.take_arguments(f).into_iter().flatten() {
-            self.delay(value, target, Side::Operand(domain));
-            self.flow(target, domain);
+        for argument in self.take_arguments(f).into_iter().flatten() {
+            let side = Side::Operand(argument.domain);
+            self.in_module(argument.module, |g| g.delay(argument.value, target, side));
+            self.flow(target, argument.domain);
         }
         self.select_result(f, None);
         true
@@ -328,7 +382,7 @@ impl Graph {
     // A fresh port of the one type that `value` has in `solved`.
     fn receiver_type(&mut self, value: Id, solved: &Self) -> Option<Id> {
         let name = solved.ground_name(value, false)?;
-        if !self.casts.as_ref()?.rules.contains_key(name)
+        if !self.casts.as_ref()?.rules.enters(self.module(), name)
             || solved.has_open_source(value, &solved.open_sources())
         {
             return None;
@@ -377,7 +431,8 @@ impl Graph {
     fn enter(&mut self, value: Id, target: Id) -> Id {
         self.settle(value);
         if let Some(to) = self.ground_name(target, true) {
-            if !self.casts.as_ref().unwrap().rules.contains_key(to) {
+            let casts = self.casts.as_ref().unwrap();
+            if !casts.rules.enters(casts.module, to) {
                 return value;
             }
             let Some(from) = self
@@ -511,7 +566,9 @@ impl Graph {
     }
 
     fn delay(&mut self, value: Id, target: Id, side: Side) {
-        self.casts.as_mut().unwrap().pending.push(Pending {
+        let casts = self.casts.as_mut().unwrap();
+        casts.pending.push(Pending {
+            module: casts.module,
             value,
             target,
             side,
@@ -519,6 +576,10 @@ impl Graph {
     }
 
     fn rule(&self, from: &str, to: &str) -> bool {
+        self.rule_in(self.module(), from, to)
+    }
+
+    fn rule_in(&self, module: Module, from: &str, to: &str) -> bool {
         let scalar = Base::from_name(from);
         !(from == to
             || scalar
@@ -527,8 +588,7 @@ impl Graph {
             || !self
                 .casts
                 .as_ref()
-                .and_then(|c| c.rules.get(to))
-                .is_some_and(|rules| rules.contains_key(from)))
+                .is_some_and(|c| c.rules.get(module, from, to).is_some()))
     }
 
     fn direct_cast(&self, value: Id, from: &str, to: &str) -> Option<Domain> {
@@ -568,12 +628,17 @@ impl Graph {
             return;
         }
         let open = evidence.open_sources();
+        let outer = self.casts.as_ref().unwrap().module;
         for p in pending {
             let Pending {
+                module,
                 value,
                 target,
                 side,
             } = p;
+            for g in [&mut *self, &mut evidence] {
+                g.casts.as_mut().unwrap().module = module;
+            }
             match side {
                 Side::Input => {
                     if let Some(input) = self.supplied(target, value, Some(&evidence)) {
@@ -606,6 +671,7 @@ impl Graph {
             }
             self.connect(p);
         }
+        self.casts.as_mut().unwrap().module = outer;
     }
 
     /// Quotients, whose type follows from the numerator at the end.

@@ -230,6 +230,7 @@ impl Graph {
     }
 
     fn resolve_call(&mut self, call: Pending, insert: bool) {
+        self.enter_module(&call.site);
         let out = self.positions(call.callee, call.args, call.now, insert, &call.site);
         self.plans.push((call.site, insert));
         self.select_method(call.result, out);

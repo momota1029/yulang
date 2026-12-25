@@ -510,66 +510,6 @@ enum Rhs {
     },
 }
 
-// §6.5. Publish each signature before solving the function SCCs.
-// Check the body in its declaration environment without its own rule.
-pub(super) struct CastHeader {
-    from: String,
-    to: String,
-    input: Node,
-    output: Node,
-}
-
-impl CastHeader {
-    pub(super) fn validate(self, d: &mut Driver<'_>, item: &Node) -> Check<()> {
-        let (arg, body) = Rc::make_mut(&mut d.casts)
-            .get_mut(&self.to)
-            .and_then(|rules| rules.remove(&self.from))
-            .expect("registered cast");
-        d.check_cast(item, &arg, &self.input, &self.output, &body)?;
-        Rc::make_mut(&mut d.casts)
-            .entry(self.to)
-            .or_default()
-            .insert(self.from, (arg, body));
-        Ok(())
-    }
-}
-
-impl Driver<'_> {
-    pub(super) fn cast_header(&mut self, node: &Node) -> Check<CastHeader> {
-        let [pat, target, body] = children(node, [K::CastPattern, K::CastTarget, K::CastBody])?;
-        let [p, ty] = children(
-            &one(&pat, K::Pattern)?,
-            [K::IdentifierPattern, K::PatternTypeAnnotation],
-        )?;
-        let input = one(&ty, K::TypeExpression)?;
-        let output = one(&target, K::TypeExpression)?;
-        let name = |ty: &Node| -> Check<String> {
-            Ok(self
-                .types_at(ty)
-                .aliases
-                .canonical_at(ty, &identifier(ty)?)
-                .to_owned())
-        };
-        let from = name(&input)?;
-        let to = name(&output)?;
-        let rule = (identifier(&p)?, single(&body)?);
-        if Rc::make_mut(&mut self.casts)
-            .entry(to.clone())
-            .or_default()
-            .insert(from.clone(), rule)
-            .is_some()
-        {
-            return Err(error(&target, Cause::InvalidConstruction));
-        }
-        Ok(CastHeader {
-            from,
-            to,
-            input,
-            output,
-        })
-    }
-}
-
 impl Driver<'_> {
     pub(super) fn load_nondet(&mut self) -> Check<()> {
         const PATH: &str = "std::control::nondet";
@@ -669,7 +609,11 @@ impl Driver<'_> {
             K::StructDeclaration | K::TypeDeclaration => {
                 self.structure(node, identifier(node)?, None)?
             }
-            K::CastDeclaration => self.cast_header(node)?.validate(self, node)?,
+            K::CastDeclaration => {
+                let header = casts::Header::read(self, node, 0)?;
+                self.install_cast(&header)?;
+                header.validate(self, node)?;
+            }
             _ => return Err(unsupported(node)),
         }
         Ok(())

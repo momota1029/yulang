@@ -72,6 +72,20 @@ pub(in super::super) enum Tree<Nodes, Op> {
     Binary(Infix, Box<Self>, Box<Self>),
 }
 
+impl<'a> Group<'a> {
+    /// The first operand, which belongs to the same source as the rest.
+    pub fn first(&self) -> Option<&'a Node> {
+        match self {
+            Self::Operand(nodes) => nodes.first(),
+            Self::Not(a)
+            | Self::Negate(_, a)
+            | Self::Lazy(_, a, _)
+            | Self::Projection(_, a)
+            | Self::Binary(_, a, _) => a.first(),
+        }
+    }
+}
+
 // A pipe can outlive the operator chain only in a partial application.
 // Keep the resolved operators and just the left subtree in that case.
 impl<N, P> Tree<N, P> {

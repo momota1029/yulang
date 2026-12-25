@@ -12,7 +12,7 @@ impl Driver<'_> {
         body: &attached::Traversal,
     ) -> Check<()> {
         let expr = &body.expr;
-        let mut g = Graph::with_casts(self);
+        let mut g = Graph::with_casts(self, expr);
         let layout = &self.attached.layouts[&body.owner];
         let boundary = g.port();
         let mut args = Vec::new();
@@ -178,7 +178,7 @@ impl Driver<'_> {
         body: &Body,
         helpers: Option<&Preview>,
     ) -> Check<(Graph, Vec<Id>, Id, Id)> {
-        let mut g = Graph::with_casts(self);
+        let mut g = Graph::with_casts(self, &body.expr);
         if helpers.is_some() {
             g.probe_premises();
         }

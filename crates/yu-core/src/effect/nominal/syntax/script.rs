@@ -26,6 +26,8 @@ pub(super) use attached::operator_contract;
 mod bindings;
 #[cfg(not(target_family = "wasm"))]
 mod cache;
+mod casts;
+use casts::Casts;
 mod centers;
 mod console;
 mod control;
@@ -912,7 +914,9 @@ impl Prelude {
                 }
                 K::UseDeclaration if link.is_none() && d.open_enum(&item)? => {}
                 K::CastDeclaration => {
-                    cast_headers.push(d.cast_header(&item)?);
+                    let position = statements.len();
+                    let header = casts::Header::read(&d, &item, position);
+                    cast_headers.push((position, header.map_err(|e| d.locate(&item, e))?));
                     statements.push(item);
                 }
                 K::RoleDeclaration => roles.push(item),
@@ -933,6 +937,7 @@ impl Prelude {
                 _ => statements.push(item),
             }
         }
+        d.install_casts(&cast_headers)?;
         if let Some(link) = link {
             d.import_linked_enums(link)?;
         } else {
@@ -1223,7 +1228,10 @@ impl Prelude {
                     d.infer_linked_rows(&ready, linked_waits.as_mut())?;
                 }
             } else if item.kind() == K::CastDeclaration {
-                cast_headers.next().unwrap().validate(&mut d, item)?;
+                let (_, header) = cast_headers.next().unwrap();
+                header
+                    .validate(&mut d, item)
+                    .map_err(|e| d.locate(item, e))?;
             } else {
                 // A lazy library declaration can extend the initial scope.
                 linked_waits = None;
@@ -1528,10 +1536,6 @@ enum Event {
     Command,
 }
 
-// Index the visible rules by target, then source. A known expectation
-// can rule out any conversion before the producer's type is available.
-type Casts = HashMap<String, HashMap<String, (String, Node)>>;
-
 struct Driver<'a> {
     cps: Option<Box<cps::Capture>>,
     #[cfg(test)]
@@ -1573,6 +1577,8 @@ struct Driver<'a> {
     methods: bindings::Methods,
     bundled: text::Modules,
     casts: Rc<Casts>,
+    /// The module whose conversions apply, when it is not that of the site.
+    writer: Option<casts::Module>,
     uses: Vec<ambiguity::Uses>,
     depth: usize,
     region: Rc<()>,

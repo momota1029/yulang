@@ -140,7 +140,7 @@ impl Driver<'_> {
         let signature = &instance.signature;
         let f = &instance.function;
         let expr = &f.body;
-        let mut g = Graph::with_casts(self);
+        let mut g = Graph::with_casts(self, expr);
         let substitutions = signature
             .parameters
             .iter()
@@ -432,7 +432,7 @@ impl Source<'_, '_> {
         call: &bindings::values::Application,
     ) -> Option<Rc<stored::Local>> {
         let sig = self.bare_member(self.params, call)?.clone();
-        let mut g = Graph::with_casts(self.d);
+        let mut g = Graph::with_casts(self.d, &call.head);
         let mut src = Source {
             marker: None,
             d: self.d,

@@ -286,4 +286,13 @@ fn a_warning_is_repeated_by_every_run() {
         assert_eq!(result.stdout, b"3\n");
         assert!(result.stderr.starts_with(b"warning: "), "{result:?}");
     }
+    // A program that reads another file is the kind that can be saved.
+    let linked = Project::new(&format!("mod other;\n{rules}my y = x\nsay 3\n"));
+    linked.write("other.yu", "pub value = 1\n");
+    for _ in 0..2 {
+        let result = linked.compare(&["main.yu"]);
+        assert_eq!(result.stdout, b"3\n", "{result:?}");
+        assert!(result.stderr.starts_with(b"warning: "), "{result:?}");
+    }
+    assert!(linked.files().is_empty());
 }

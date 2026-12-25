@@ -424,6 +424,31 @@ cast(x: int): user_id = user_id { raw: x }
 
 - `cast(x: A): B = body` は、`A` から `B` への**暗黙の変換規則**を登録する。
 - `cast` は他の module の型どうしにも書ける（確定, 2026-11-04）。有効になるのは、その `cast` が `use` で見える範囲だけ（D6 の method と同じ規則）。同じ `A → B` が複数見えたら曖昧エラー。
+- 他の module の `cast` は、`*` で開いたときだけ有効になる（確定、2026-12-25、ユーザーの設計判断）。
+  `use mod ids::*` と、`mod ids;` のあとの `use ids::*` がこれに当たる。名前を選ぶ `use mod ids::{user_id}` や、
+  `mod ids;` だけでは有効にならない。`cast` には名前がないので、名前で選んで入れることはできない。
+  `struct` などと同じく、外へ出るのは `our` か `pub` を付けた `cast` だけで、何も付けない `cast` は書いた module の外から開けない。
+
+```yulang
+// ids.yu
+our struct user_id { raw: int }
+our cast(x: user_id): int = x.raw
+
+// main.yu
+use mod ids::*
+my f(x: user_id): int = x      // ids の cast が入る
+```
+
+- 内側の module で宣言した、または `*` で開いた `cast` は、外側の module の同じ `A → B` を隠す
+  （確定、2026-12-25、ユーザーの設計判断）。普通の名前と同じ。上の `ids` を `use mod ids::{user_id}` で読み込み、
+  `main.yu` に自分の `cast(x: user_id): int` を書くと、`ids.yu` の中は `ids` の規則、`main.yu` の中は `main` の規則になる。
+- 見える範囲のほかの細部は名前にそろえる（仮採用）。
+  - `pub use mod ids::*` は、開いた `cast` をさらに外へ渡す。
+  - 内側の module からは、外側の module で見えている `cast` がすべて見える。別のファイルに書いた子 module も同じ。
+  - 同じ宣言が複数の経路で見えても一つと数える。同じ module で開いた、または宣言した別々の `cast` が
+    同じ `A → B` を定めているときは、その変換を使わなくてもエラーにする。
+  - 境界には、それを書いた module の規則を使う。関数の結果の注釈と本体は関数を書いた側、引数は呼び出しを書いた側に従う。
+    関数をどこから呼んでも、本体の中の変換は変わらない。
 - 推論された値の型と、既知の期待型がぶつかる境界で、登録された規則が適用される。
 
 ```yulang

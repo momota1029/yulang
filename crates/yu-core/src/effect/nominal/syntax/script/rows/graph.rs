@@ -277,7 +277,7 @@ pub(super) struct Graph {
     // Receiver, optional role key (absent for Fold), associated result.
     pub elements: Vec<(Id, Option<Selector>, Id)>,
     // Invariant contents of the reference, index, replacement.
-    pub indexed_writes: Vec<(Id, Id, Id, Option<Id>)>,
+    pub indexed_writes: Vec<(Id, Id, Id, Option<Id>, super::super::casts::Module)>,
     pub reference_centers: Vec<columns::Site>,
     // Only present while preparing columns across linked statements.
     pub linked_cells: Option<Box<PortMap<Id>>>,
@@ -1075,7 +1075,7 @@ impl Graph {
         loop {
             evidence.propagate_upper_bounds();
             let before = writes.len();
-            writes.retain(|&(center, index, rhs, old)| {
+            writes.retain(|&(center, index, rhs, old, _)| {
                 if evidence.receiver_bound(index) == Bound::RANGE
                     || evidence.ports[index].upper == Some(Bound::RANGE)
                     || evidence.receiver_bound(center) == text
@@ -1101,12 +1101,12 @@ impl Graph {
                 break;
             }
         }
-        for (center, index, rhs, old) in writes {
+        for (center, index, rhs, old, module) in writes {
             self.require(index, Bound::scalar(Base::Int));
             let item = old.unwrap_or_else(|| self.port());
             let list = self.list(item, false);
             self.flow(center, list);
-            let checked = self.expected(rhs, item);
+            let checked = self.in_module(module, |g| g.expected(rhs, item));
             self.flow(checked, item);
         }
         Some(true)

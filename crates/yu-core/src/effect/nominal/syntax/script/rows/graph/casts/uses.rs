@@ -138,7 +138,7 @@ impl Graph {
         };
         let open = self.open_sources();
         let unions = trace.names.iter().filter_map(|(name, head, id)| {
-            let types = self.convertible_types(*id, &open)?;
+            let types = self.convertible_types(*id, head, &open)?;
             let mut sources = named(&self.behind([*id].into_iter()));
             sources.retain(|source| source != name);
             Some(Union {
@@ -156,11 +156,12 @@ impl Graph {
     }
 
     // The types of a union, if a rule converts one of them to another.
-    fn convertible_types(&self, id: Id, open: &HashSet<Id>) -> Option<Vec<String>> {
+    fn convertible_types(&self, id: Id, head: &Node, open: &HashSet<Id>) -> Option<Vec<String>> {
+        let module = self.casts.as_ref()?.rules.module(head);
         let types = self.receiver_types(id, open)?;
         types
             .iter()
-            .any(|from| types.iter().any(|to| self.rule(from, to)))
+            .any(|from| types.iter().any(|to| self.rule_in(module, from, to)))
             .then_some(types)
     }
 

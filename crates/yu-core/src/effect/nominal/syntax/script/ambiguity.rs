@@ -96,7 +96,11 @@ impl Driver<'_> {
             }
         }
         let reads: HashSet<_> = self.uses.iter().flat_map(|uses| &uses.reads).collect();
-        root.descendants()
+        // A file below the entry can read the names of the entry.
+        let files = self.link.into_iter().flat_map(|link| link.program_files());
+        std::iter::once(root)
+            .chain(files)
+            .flat_map(|file| file.descendants())
             .filter(|n| n.kind() == K::IdentifierExpression && !reads.contains(n))
             .filter_map(|n| spelled.get(&identifier(&n).ok()?))
             .flatten()

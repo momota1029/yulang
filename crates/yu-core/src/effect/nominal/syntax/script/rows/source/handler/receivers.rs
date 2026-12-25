@@ -28,7 +28,7 @@ impl Wave {
     ) -> Option<Self> {
         if !dots
             .iter()
-            .any(|dot| matches!(&dot.key, Field::Name(name) if possible(d, name)))
+            .any(|dot| matches!(&dot.key, Field::Name(name) if possible(d, &dot.node, name)))
         {
             return None;
         }
@@ -51,7 +51,10 @@ impl Wave {
         let Field::Name(name) = &dot.key else {
             return Choice::Keep;
         };
-        if dot.index.is_some() || g.field_writes.contains(&dot.result) || !possible(d, name) {
+        if dot.index.is_some()
+            || g.field_writes.contains(&dot.result)
+            || !possible(d, &dot.node, name)
+        {
             return Choice::Keep;
         }
         if !settled && solved.has_open_source(dot.value, &self.unsettled) {
@@ -63,14 +66,14 @@ impl Wave {
         let (mut owners, others): (Vec<_>, Vec<_>) = types
             .into_iter()
             .partition(|ty| owns(d, ty, name, Some(&dot.node)));
+        let module = d.casts.module(&dot.node);
         match owners.len() {
             0 => Choice::Keep,
             // The missing Display is the better report without a conversion.
             1 if printed(d, name)
-                && !d
-                    .casts
-                    .get(&owners[0])
-                    .is_some_and(|from| others.iter().all(|x| from.contains_key(x))) =>
+                && !others
+                    .iter()
+                    .all(|x| d.casts.get(module, x, &owners[0]).is_some()) =>
             {
                 Choice::Keep
             }
@@ -84,7 +87,7 @@ impl Wave {
 
 /// Some conversion enters a type with a member of this name. Without one
 /// a receiver of several types keeps the ordinary selection.
-pub(super) fn possible(d: &Driver<'_>, name: &str) -> bool {
+pub(super) fn possible(d: &Driver<'_>, site: &Node, name: &str) -> bool {
     !d.casts.is_empty()
         && !d.effects.catalog.has_method(name)
         && !matches!(name, "get" | "run" | "update" | "throw")
@@ -92,7 +95,9 @@ pub(super) fn possible(d: &Driver<'_>, name: &str) -> bool {
         && d.fold_default(name).is_none()
         && !d.attached.fold_method(name)
         && !d.attached.index_method(name)
-        && d.casts.keys().any(|to| owns(d, to, name, None))
+        && d.casts
+            .targets(d.casts.module(site))
+            .any(|to| owns(d, to, name, None))
 }
 
 pub(super) fn ambiguous(d: &Driver<'_>, dot: &Dot, types: &[String]) -> Diagnostic {

@@ -113,7 +113,7 @@ impl Driver<'_> {
         self.tree_accumulator(&mut seed, arg, source, site)?;
         if let Data::Sequence(i) = &*source
             && self.general_empty(*i)
-            && let Some(shape) = self.empty_item_shape(arg)
+            && let Some(shape) = self.empty_item_shape(arg, site)
         {
             *source = self.empty_columns(shape);
         }

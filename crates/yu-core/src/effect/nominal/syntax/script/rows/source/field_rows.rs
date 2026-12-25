@@ -44,7 +44,7 @@ impl Driver<'_> {
             return false;
         }
         let examine = || {
-            self.probe(&Env::default(), |s, _| {
+            self.probe(&Env::default(), site, |s, _| {
                 let mut id = s.stored_closure(value, site)?;
                 let required = s.g.row();
                 for bound in targets {

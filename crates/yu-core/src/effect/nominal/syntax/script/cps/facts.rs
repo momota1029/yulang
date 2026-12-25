@@ -626,6 +626,7 @@ impl Capture {
                 }
             }
         }
+        facts.companions.extend(d.casts.positions());
         for f in d.globals.names.values().filter_map(Data::row_definition) {
             if let Some(scheme) = f.erased()
                 && scheme.args.len() <= 64

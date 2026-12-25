@@ -314,7 +314,7 @@ impl Source<'_, '_> {
             rhs
         };
         if let Some(i) = index {
-            self.g.indexed_writes.push((center, i, rhs, item));
+            self.g.write_element(center, i, rhs, item);
         } else {
             let checked = self.g.expected(rhs, center);
             self.g.flow(checked, center);

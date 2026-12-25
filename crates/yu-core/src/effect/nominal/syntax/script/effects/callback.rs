@@ -395,7 +395,9 @@ pub(in super::super) struct Callback {
     // Applies only while carried as a declared data field (§5.4).
     field_mask: Option<Mask>,
     pub(in super::super) quantified: bool,
-    checks: Vec<(Option<Endpoint>, Option<Endpoint>)>,
+    // The input and the output, with the module that wrote the boundary.
+    // Its rules convert the values, wherever the function is called.
+    checks: Vec<(Option<Endpoint>, Option<Endpoint>, casts::Module)>,
     // An endpoint-only value view has no crossing of its own.
     stored_view: bool,
 }
@@ -886,7 +888,7 @@ impl Callback {
     pub(super) fn unit_thunk(&self) -> bool {
         matches!(
             self.checks.as_slice(),
-            [(Some(Endpoint::Port(Ty::Unit)), None)]
+            [(Some(Endpoint::Port(Ty::Unit)), None, _)]
         )
     }
 
@@ -910,7 +912,8 @@ impl Callback {
             self.checks.as_slice(),
             [(
                 Some(Endpoint::Port(Ty::Unit)),
-                Some(Endpoint::Port(Ty::Scalar(_)))
+                Some(Endpoint::Port(Ty::Scalar(_))),
+                _
             )]
         )
     }
@@ -924,7 +927,7 @@ impl Callback {
             && !self.callee.concrete_unit_thunk()
             && match self.checks.as_slice() {
                 [] => true,
-                [(a, b)] => scalar(a) && scalar(b),
+                [(a, b, _)] => scalar(a) && scalar(b),
                 _ => false,
             }
     }
@@ -1017,12 +1020,13 @@ impl Callback {
         permission: Permission,
         next: &mut usize,
         checks: (Option<Ty>, Option<Ty>),
+        module: casts::Module,
     ) -> Data {
         let mask = Rc::new(permission);
         let mut cb = Self::cross(env, arg, mask.clone(), next);
         cb.window.annotation = Some(mask);
-        cb.checks
-            .push((checks.0.map(Endpoint::Port), checks.1.map(Endpoint::Port)));
+        let [input, output] = [checks.0, checks.1].map(|ty| ty.map(Endpoint::Port));
+        cb.checks.push((input, output, module));
         Data::Callback(Rc::new(cb))
     }
 
@@ -1251,7 +1255,7 @@ impl Driver<'_> {
                     let mut f =
                         Callback::cross(origin, arg, grant.clone(), &mut self.effects.crossings);
                     f.window.annotation = Some(grant);
-                    f.checks.push((input, output));
+                    f.checks.push((input, output, self.boundary(site)));
                     Data::Callback(Rc::new(f))
                 }
                 value => return Err(value.incompatible(site, "function")),
@@ -1471,7 +1475,7 @@ impl Driver<'_> {
         let sig = self
             .stored_arrow_signature(ty)
             .ok_or_else(|| unsupported(ty))??;
-        let check = (sig.input, sig.output);
+        let check = (sig.input, sig.output, self.boundary(site));
         if let Data::Callback(mut cb) = value {
             Rc::make_mut(&mut cb).checks.push(check);
             return Ok(Data::Callback(cb));
@@ -1566,7 +1570,7 @@ impl Driver<'_> {
         // The value check consumes the upper bound. The grant is used
         // only on a later crossing, meeting any previous protection.
         sig.row = None;
-        let check = (sig.input, sig.output);
+        let check = (sig.input, sig.output, self.boundary(site));
         if !checked {
             let callee = match &value {
                 Data::Callback(cb) => &cb.callee,
@@ -1702,7 +1706,7 @@ impl Driver<'_> {
             (rows::Expected::Name(to), arg)
                 if arg
                     .nominal()
-                    .is_some_and(|from| from != to.as_ref() && self.has_cast(from, to)) =>
+                    .is_some_and(|from| from != to.as_ref() && self.has_cast(from, to, site)) =>
             {
                 self.convert_named(arg, to, component, site)
             }
@@ -1727,15 +1731,19 @@ impl Driver<'_> {
                 Ok(Data::Record(None, fields))
             }
             (rows::Expected::Arrow(input, output), arg) if arg.callable() => {
-                let check = (self.named_endpoint(input), self.named_endpoint(output));
-                if check == (None, None) {
-                    return Ok(arg);
-                }
-                Ok(Data::Callback(Rc::new(Callback {
-                    checks: vec![check],
-                    stored_view: true,
-                    ..Callback::plain(arg)
-                })))
+                let check = (
+                    self.named_endpoint(input, site),
+                    self.named_endpoint(output, site),
+                );
+                let (None, None) = check else {
+                    let module = self.boundary(site);
+                    return Ok(Data::Callback(Rc::new(Callback {
+                        checks: vec![(check.0, check.1, module)],
+                        stored_view: true,
+                        ..Callback::plain(arg)
+                    })));
+                };
+                Ok(arg)
             }
             (_, arg) => Ok(arg),
         }
@@ -1760,14 +1768,12 @@ impl Driver<'_> {
         self.enter_inferred(arg, &expected, false, site)
     }
 
-    fn named_endpoint(&self, expected: &rows::Expected) -> Option<Endpoint> {
+    fn named_endpoint(&self, expected: &rows::Expected, site: &Node) -> Option<Endpoint> {
         let rows::Expected::Name(name) = expected else {
             return None;
         };
         // Leave every other endpoint to the ordinary call.
-        if !self.casts.contains_key(name.as_ref())
-            && !self.casts.values().any(|r| r.contains_key(name.as_ref()))
-        {
+        if !self.casts.mentions(self.boundary(site), name) {
             return None;
         }
         Some(match Base::from_name(name) {
@@ -1776,23 +1782,27 @@ impl Driver<'_> {
         })
     }
 
-    fn has_cast(&self, from: &str, to: &str) -> bool {
-        self.casts
-            .get(to)
-            .is_some_and(|rules| rules.contains_key(from))
+    fn has_cast(&self, from: &str, to: &str, site: &Node) -> bool {
+        self.casts.get(self.boundary(site), from, to).is_some()
     }
 
-    fn callback_value(&mut self, value: Data, ty: Endpoint, site: &Node) -> Check<Data> {
+    fn callback_value(
+        &mut self,
+        value: Data,
+        ty: Endpoint,
+        module: casts::Module,
+        site: &Node,
+    ) -> Check<Data> {
         if let Data::Choice(i) = value {
-            return self.each_member(i, site, |d, v| d.callback_value(v, ty, site));
+            return self.each_member(i, site, |d, v| d.callback_value(v, ty, module, site));
         }
         let value = if !self.casts.is_empty()
             && let Some(to) = self.endpoint_name(ty)
             && let Some(from) = value.nominal()
             && from != to
-            && self.has_cast(from, &to)
+            && self.casts.get(module, from, &to).is_some()
         {
-            self.convert_named(value, &to, true, site)?
+            self.convert_in(module, value, &to, true, site)?
         } else {
             value
         };
@@ -1831,16 +1841,16 @@ impl Driver<'_> {
         mut arg: Data,
         site: &Node,
     ) -> Check<Data> {
-        for (input, _) in f.checks.iter().rev() {
+        for &(input, _, module) in f.checks.iter().rev() {
             if let Some(ty) = input {
-                arg = self.callback_value(arg, *ty, site)?;
+                arg = self.callback_value(arg, ty, module, site)?;
             }
         }
         if f.neutral_stored_view() && f.credits.is_empty() {
             let mut result = self.supply_in(scope, f.callee.clone(), arg, site)?;
-            for (_, output) in &f.checks {
+            for &(_, output, module) in &f.checks {
                 if let Some(ty) = output {
-                    result = self.callback_value(result, *ty, site)?;
+                    result = self.callback_value(result, ty, module, site)?;
                 }
             }
             return Ok(result);
@@ -1883,9 +1893,9 @@ impl Driver<'_> {
             site,
         )?;
         Callback::transfer(&mut result, &barriers, &inverse, Passage::Result);
-        for (_, output) in &f.checks {
+        for &(_, output, module) in &f.checks {
             if let Some(ty) = output {
-                result = self.callback_value(result, *ty, site)?;
+                result = self.callback_value(result, ty, module, site)?;
             }
         }
         Ok(result)

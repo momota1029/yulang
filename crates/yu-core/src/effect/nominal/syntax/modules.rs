@@ -12,6 +12,7 @@ use std::{
 
 mod bundled;
 mod chapters;
+mod conversions;
 use super::prelude::ScriptModule;
 use super::surface::Sites;
 mod files;
@@ -92,6 +93,7 @@ pub(super) struct Link {
     pub catch_arms: Option<Vec<Node>>,
     pub headers: Vec<Node>,
     result_imports: HashMap<usize, Imports>,
+    cast_imports: Vec<conversions::Import>,
     pub preamble: Preamble,
     pub sources: Vec<(Node, super::SourceFile)>,
     #[cfg(not(target_family = "wasm"))]
@@ -1511,7 +1513,10 @@ impl Loader<'_> {
                     self.link.chapters.children |= parent.is_some();
                     self.link.scopes[id].manuscript = Some(self.link.items.len());
                 }
-                K::OperatorChain | K::PostfixIfExpression | K::ForStatement => {}
+                K::OperatorChain
+                | K::PostfixIfExpression
+                | K::ForStatement
+                | K::CastDeclaration => {}
                 _ => return Err(unsupported(&node)),
             }
             self.link.owners.push(id);

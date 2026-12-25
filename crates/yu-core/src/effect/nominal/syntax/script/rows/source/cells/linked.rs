@@ -63,7 +63,7 @@ impl Driver<'_> {
         let mut roots = rustc_hash::FxHashSet::default();
         roots.insert(head.clone());
         let (mut g, _) = at.link.without_test_reads(|| {
-            self.probe(&Env::at(Some(at.position)), |s, mut now| {
+            self.probe(&Env::at(Some(at.position)), head, |s, mut now| {
                 s.g.linked_cells = Some(Box::default());
                 let mut env = HashMap::new();
                 let empty = s.g.empty_literal();

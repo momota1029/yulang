@@ -153,7 +153,7 @@ impl Driver<'_> {
                 _ => Some(false),
             };
         }
-        self.probe_record(env, |src, now| src.actual(node, now))
+        self.probe_record(env, node, |src, now| src.actual(node, now))
     }
 
     pub(in super::super::super) fn record_group(
@@ -164,15 +164,17 @@ impl Driver<'_> {
         if let Group::Operand([n]) = &group {
             return self.record_argument(env, n);
         }
-        self.probe_record(env, |src, now| src.group(group, now))
+        let site = group.first()?;
+        self.probe_record(env, site, |src, now| src.group(group, now))
     }
 
     fn probe_record(
         &self,
         env: &Env,
+        site: &Node,
         query: impl FnOnce(&mut Source<'_, '_>, Id) -> Option<Id>,
     ) -> Option<bool> {
-        let (g, value) = self.probe(env, query)?;
+        let (g, value) = self.probe(env, site, query)?;
         g.record_kind(value)
     }
 
@@ -185,7 +187,7 @@ impl Driver<'_> {
         callee: &Data,
         tail: &Node,
     ) -> Option<std::collections::HashSet<Node>> {
-        let (g, _) = self.probe(env, |src, now| {
+        let (g, _) = self.probe(env, tail, |src, now| {
             src.schedule.shape_only = true;
             let f = src.global(callee, None)?;
             src.c_call(f, tail, now)
@@ -201,9 +203,10 @@ impl Driver<'_> {
     pub(super) fn probe(
         &self,
         env: &Env,
+        site: &Node,
         query: impl FnOnce(&mut Source<'_, '_>, Id) -> Option<Id>,
     ) -> Option<(Graph, Id)> {
-        let mut g = Graph::with_casts(self);
+        let mut g = Graph::with_casts(self, site);
         let now = g.row();
         let mut schedule = Schedule::default();
         let mut dots = Vec::new();

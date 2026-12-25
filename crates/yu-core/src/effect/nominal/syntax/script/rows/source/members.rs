@@ -52,7 +52,7 @@ impl Driver<'_> {
         if !needed {
             return;
         }
-        self.probe(&Env::at(position), |src, now| {
+        self.probe(&Env::at(position), root, |src, now| {
             src.schedule.members_only = true;
             src.expr(root, now)
         });
@@ -225,7 +225,7 @@ fn fits(
     name: &str,
     local: Option<&Ty>,
 ) -> Option<String> {
-    let mut g = Graph::with_casts(d);
+    let mut g = Graph::with_casts(d, site);
     let value = if let Some(ty) = local {
         Instance::default().open(&mut g, ty, true)
     } else {
@@ -360,7 +360,7 @@ fn check(
     operations: &[Operation],
     name: &str,
 ) -> Option<String> {
-    let mut g = Graph::with_casts(d);
+    let mut g = Graph::with_casts(d, site);
     let value = Instance::default().open(&mut g, shape, true);
     g.instantiated(value);
     let action = g.row();

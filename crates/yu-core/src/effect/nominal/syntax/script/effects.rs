@@ -451,7 +451,12 @@ impl Driver<'_> {
         }
         let sig = &self.effects.catalog.ops[operation];
         let (input, output, parent) = (sig.input, sig.output, sig.mark.parent);
-        let arg = sig.payload.cross(env, arg, &mut self.effects.crossings);
+        let arg = sig.payload.cross(
+            env,
+            arg,
+            self.casts.module(site),
+            &mut self.effects.crossings,
+        );
         if let Some(action) = self.effects.testing.get(&operation).cloned()
             && !self.effects.active.iter().any(|id| {
                 self.effects.parents[id].contains(&parent) && env.visible.admits(*id, parent)

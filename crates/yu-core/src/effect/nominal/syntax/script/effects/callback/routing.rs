@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 #[cfg(test)]
 mod trace;
 
-type CheckPair = (Option<Endpoint>, Option<Endpoint>);
+type CheckPair = (Option<Endpoint>, Option<Endpoint>, casts::Module);
 type Cases = Rc<[(usize, usize)]>;
 
 #[derive(Default)]
@@ -290,13 +290,13 @@ impl Plan {
     ) -> Check<usize> {
         let entry = &self.items[s];
         let mut cb = (*entry.callback).clone();
-        if let Some((input, output)) = target.check {
+        if let Some((input, output, module)) = target.check {
             // Inputs and results are checked on opposite sides of
             // the call. A hole on one side adds no check to that side.
             let input = additional(input, cb.checks.iter().rev().filter_map(|p| p.0), site)?;
             let output = additional(output, cb.checks.iter().rev().filter_map(|p| p.1), site)?;
             if input.is_some() || output.is_some() {
-                cb.checks.push((input, output));
+                cb.checks.push((input, output, module));
             }
         }
         let window = &mut cb.window;

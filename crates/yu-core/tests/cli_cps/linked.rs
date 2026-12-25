@@ -6,7 +6,11 @@ use yu_core::effect::nominal::syntax::{
     script::{Host, RunError, RunTarget, ScriptError},
 };
 
-fn compare(text: &str, file: Option<&Path>, depth: usize) -> (String, Result<(), ScriptError>) {
+pub(super) fn compare(
+    text: &str,
+    file: Option<&Path>,
+    depth: usize,
+) -> (String, Result<(), ScriptError>) {
     compare_host(text, file, depth, Host::Preview, &[])
 }
 

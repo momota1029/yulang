@@ -350,7 +350,7 @@ impl<'a> Compiler<'a> {
     pub(super) fn module(&mut self, root: &Node, source: Source<'a>) -> Check<()> {
         let linked = source.linked;
         let partition = if let Some(link) = linked {
-            if source.items.is_some() || !self.facts.casts.is_empty() {
+            if source.items.is_some() {
                 return Err(unsupported(root));
             }
             Some(link.value_stream().ok_or_else(|| unsupported(root))?)
@@ -379,6 +379,7 @@ impl<'a> Compiler<'a> {
                         | K::OperatorChain
                         | K::PostfixIfExpression
                         | K::StructDeclaration
+                        | K::CastDeclaration
                 )
             {
                 return Err(unsupported(&n));
@@ -398,6 +399,8 @@ impl<'a> Compiler<'a> {
                         self.declare_struct(&n)?;
                     }
                 }
+                // The body is compiled with the other selected members.
+                K::CastDeclaration if linked.is_some() => items.push(Item::Inactive),
                 K::TypeDeclaration
                 | K::RoleDeclaration
                 | K::ImplDeclaration

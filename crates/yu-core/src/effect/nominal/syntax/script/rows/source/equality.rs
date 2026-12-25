@@ -9,7 +9,7 @@ impl Driver<'_> {
     ) -> Check<Vec<usize>> {
         let shape = self.shapes[owner].clone();
         let layout = self.attached.layouts[owner].clone();
-        let mut g = Graph::with_casts(self);
+        let mut g = Graph::with_casts(self, &body.expr);
         let variables: Vec<_> = (0..layout.arity).map(|_| g.port()).collect();
         let mut fields = Product::new();
         for (name, ty) in &shape.ordered {

@@ -785,7 +785,7 @@ impl Driver<'_> {
         let result = match &f.result {
             Some(t) if f.inferred.get().is_some() && product::value_variable(t).is_some() => Ok(v),
             Some(t) if f.inferred.get().is_some() && rows::annotation(t).is_some() => {
-                self.checked_result(v, t, site)
+                self.writes(t, |d| d.checked_result(v, t, site))
             }
             Some(t)
                 if f.receiver.is_some()
@@ -794,9 +794,9 @@ impl Driver<'_> {
                 if self.effects.pending() > first {
                     return Err(mismatch(t));
                 }
-                self.checked_result(v, t, site)
+                self.writes(t, |d| d.checked_result(v, t, site))
             }
-            Some(t) => self.expect(v, t, site),
+            Some(t) => self.writes(t, |d| d.expect(v, t, site)),
             None => Ok(v),
         }?;
         Ok(match pending {

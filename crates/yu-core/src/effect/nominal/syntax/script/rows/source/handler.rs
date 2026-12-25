@@ -1245,7 +1245,7 @@ pub(super) fn solve_body(
                 return true;
             }
             if let Some(name) = structural_field(d, dot)
-                && !receivers::possible(d, name)
+                && !receivers::possible(d, &dot.node, name)
             {
                 demand_field(d, g, dot, name, schedule);
                 return false;
@@ -1267,7 +1267,7 @@ pub(super) fn solve_body(
             && g.pending_infix.is_empty()
             && !dots
                 .iter()
-                .any(|dot| matches!(&dot.key, Field::Name(name) if receivers::possible(d, name)))
+                .any(|dot| matches!(&dot.key, Field::Name(name) if receivers::possible(d, &dot.node, name)))
             && let Some(signature) = roles::uniform(d, g, &dots, schedule)
         {
             for dot in &dots {
@@ -1349,6 +1349,7 @@ pub(super) fn solve_body(
                 && let Some(method) = d.methods.get(owner, call.op.method()?)
                 && method.visible_at(&call.node)
             {
+                g.enter_module(&call.node);
                 let method = schedule.reference(g, locals, call.owner, method, None)?;
                 let fun = g.call(method, call.left, None, call.now);
                 let output = g.call(fun, call.right, None, call.now);
@@ -1359,6 +1360,7 @@ pub(super) fn solve_body(
             }
         }
         for mut dot in dots {
+            g.enter_module(&dot.node);
             if let Some((method, h)) = schedule.frozen.get(&dot.site) {
                 g.methods.push((dot.node.clone(), *method));
                 selected.push((dot, h.clone()));

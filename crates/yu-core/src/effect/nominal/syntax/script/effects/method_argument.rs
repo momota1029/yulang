@@ -117,6 +117,7 @@ impl MethodArgument {
                 c.grant.permission.clone(),
                 &mut d.effects.crossings,
                 (Some(self.parameter), Some(c.output)),
+                d.casts.module(site),
             ));
         }
         let value = match self.parameter {

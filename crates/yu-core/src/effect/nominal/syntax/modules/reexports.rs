@@ -131,6 +131,16 @@ impl Link {
         if uses.iter().any(|u| u.wide.is_some()) {
             self.forward(&uses);
         }
+        self.cast_imports = uses[..count]
+            .iter()
+            .filter(|u| u.glob.is_some() && u.from < original)
+            .map(|u| conversions::Import {
+                owner: u.site.owner,
+                from: u.from,
+                again: u.wide.is_some(),
+                site: u.site.node.clone(),
+            })
+            .collect();
         for import in uses.into_iter().take(count) {
             let site = import.site.node.clone();
             self.install(lib, import)

@@ -351,3 +351,30 @@ fn changed_forward_constants_invalidate_functions_that_read_them() {
         }
     }
 }
+
+#[test]
+fn a_changed_conversion_reaches_every_module_that_sees_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("app.yu");
+    let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+    let ids = "our struct user_id { value: int }\nour mk n = user_id { value: n }\n";
+    let public = format!("{ids}our cast (x: user_id): int = x.value\n");
+    write("ids.yu", &public);
+    write("inner.yu", "our get(): int = mk 3\nour plain n = n + 1\n");
+    let open = "use mod ids::*\nmod inner;\nsay: inner::plain 1\n";
+    let named = open.replace("ids::*", "ids::{user_id, mk}");
+    let mut session = Session::default();
+    for _ in 0..2 {
+        assert!(clean(&compare(&mut session, &root, open)));
+        // The body of the inner file is unchanged, but it loses the rule.
+        assert!(!clean(&compare(&mut session, &root, &named)));
+        let own = format!("{named}cast (x: user_id): int = x.value\n");
+        assert!(clean(&compare(&mut session, &root, &own)));
+        write("ids.yu", ids);
+        assert!(clean(&compare(&mut session, &root, &own)));
+        assert!(!clean(&compare(&mut session, &root, open)));
+        write("ids.yu", &public.replace("our cast", "cast"));
+        assert!(!clean(&compare(&mut session, &root, open)));
+        write("ids.yu", &public);
+    }
+}

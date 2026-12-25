@@ -84,7 +84,7 @@ impl Source<'_, '_> {
         if self.in_arm || self.marker.is_some() {
             return None;
         }
-        let mut g = Graph::with_casts(self.d);
+        let mut g = Graph::with_casts(self.d, node);
         let mut scope = Scope::new(self.owner);
         self.capture_references(
             &mut g,
@@ -167,7 +167,10 @@ impl Source<'_, '_> {
         group: &bindings::Group,
     ) -> Option<()> {
         for component in &group.components {
-            let mut g = Graph::with_casts(self.d);
+            let mut g = Graph::with_casts(
+                self.d,
+                &group.functions[component[0]].1.row_definition()?.body,
+            );
             let mut scope = Scope::new(self.owner);
             let mut members = Vec::new();
             for &i in component {
@@ -410,7 +413,7 @@ impl Source<'_, '_> {
         if f.recursive.get() || f.receiver.is_some() || f.module_binding {
             return None;
         }
-        let mut g = Graph::with_casts(self.d);
+        let mut g = Graph::with_casts(self.d, &f.body);
         let mut scope = Scope::new(self.owner);
         self.capture_references(&mut g, &mut scope, self.params, &f.references)?;
         let Component::Exported(mut schemes) =
