@@ -8,10 +8,10 @@ use yu_syntax::SyntaxToken;
 mod walk;
 
 impl Driver<'_> {
-    // §§2.1, 4.2. Resolve written local value type names even when
+    // §§2.1, 4.2. Resolve written local value and lambda parameter type names even when
     // the enclosing ordinary function has no demanded specialization.
     // This is name resolution, not a replacement for graph typing.
-    pub(in super::super) fn check_local_value_type_names(&self, item: &Node) -> Check<()> {
+    pub(in super::super) fn check_local_written_type_names(&self, item: &Node) -> Check<()> {
         if item.kind() != K::BindingStatement || !super::super::super::modules::function(item) {
             return Ok(());
         }
@@ -47,6 +47,43 @@ impl Driver<'_> {
         while let Some(kind) = walk.next() {
             match kind {
                 k if excluded(k) => walk.skip_subtree(),
+                K::LambdaExpression
+                    if walk
+                        .green()
+                        .children()
+                        .filter_map(|c| c.into_node())
+                        .any(|n| n.kind() == K::Pattern.into()) =>
+                {
+                    let node = walk.node();
+                    // Lambda parameters share the ordinary signature name
+                    // resolver. Keep the original pattern and type sites.
+                    let mut annotations = lambda::parameters(node)
+                        .filter_map(|parameter| {
+                            let lambda::Parameter::Pattern(pat) = parameter else {
+                                return None;
+                            };
+                            named_value_annotation(&parameter_pattern(pat)?)
+                        })
+                        .peekable();
+                    // Only examine ancestors when there is an annotation
+                    // to resolve. Defaults and nonordinary owners retain
+                    // their existing elaboration paths.
+                    if annotations.peek().is_some()
+                        && node
+                            .ancestors()
+                            .skip(1)
+                            .take_while(|n| n != &body)
+                            .all(|n| {
+                                !matches!(n.kind(), K::Pattern | K::BindingHeader)
+                                    && (n.kind() != K::BindingStatement || ordinary_owner(&n))
+                            })
+                    {
+                        for ty in annotations {
+                            self.check_ordinary_signature_name(&ty)
+                                .map_err(|e| self.locate(&ty, e))?;
+                        }
+                    }
+                }
                 K::BindingHeader => {
                     let header = walk.node();
                     if let Some(binding) = header.parent()

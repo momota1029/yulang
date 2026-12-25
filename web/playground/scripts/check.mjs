@@ -2784,6 +2784,17 @@ for (const source of [
     assert.equal(bad.error.message, "InconsistentTypes", source);
     assert.equal(bad.stdout, "", source);
 }
+const localLambdaType = run("our p()={my f=\\(x:((int)))->x+1;f 41}\nsay: p()");
+assert.equal(localLambdaType.error, null);
+assert.equal(localLambdaType.stdout, "42\n");
+for (const ty of ["missing_type", "((missing_type))", "list ((missing_type))", "array missing_type"]) {
+    const source = `our p()={my f=\\(x:${ty})->1;2}\nsay 3`;
+    const rejected = run(source);
+    assert.equal(rejected.error.message, 'Unknown("missing_type")');
+    assert.equal(rejected.error.start, source.indexOf("missing_type"));
+    assert.equal(rejected.error.end, source.indexOf("missing_type") + "missing_type".length);
+    assert.equal(rejected.stdout, "");
+}
 const localTypeNames = run(read("../../../crates/yu-core/tests/fixtures/local-value-type-names.yu").toString("utf8"));
 assert.equal(localTypeNames.error, null);
 assert.equal(localTypeNames.stdout, "3\n2\n2\n2\n2\n2\n");
