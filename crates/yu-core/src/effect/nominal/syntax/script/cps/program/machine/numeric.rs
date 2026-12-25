@@ -348,7 +348,7 @@ impl Word {
         })
     }
 
-    fn cast(self, base: Base) -> Option<Self> {
+    pub(super) fn cast(self, base: Base) -> Option<Self> {
         match (self, base) {
             (Self::Int(_), Base::Int)
             | (Self::Float(_), Base::Float)
