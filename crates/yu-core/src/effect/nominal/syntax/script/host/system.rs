@@ -7,6 +7,9 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[cfg(test)]
+mod http;
+
 pub(super) fn serve(request: SystemRequest<'_>) -> io::Result<SystemReply> {
     match request {
         SystemRequest::Environment(name) => {
