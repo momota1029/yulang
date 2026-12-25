@@ -944,7 +944,7 @@ fn grouping_whole_nominal_arms_does_not_hide_checks() {
     for source in [
         "pub f()=case opt::just 41: ((opt::just (n:bool)))->0, _->1\nf()",
         "pub f()=case opt::just 41: ((opt::just n))->0, ((opt::just (n:bool)))->1, _->2\nsay 3",
-        "pub f()=case opt::nil: ((opt::nil))->0, ((opt::just (n:int)))->true+1\nsay 3",
+        "pub f()=case opt::nil: ((opt::nil))->0, ((opt::just (n:int)))->{my wrong:int=true;wrong}\nsay 3",
     ] {
         let err = compile(source).err().expect(source);
         assert_eq!(err.cause, Cause::InconsistentTypes, "{source}: {err:?}");
@@ -957,6 +957,34 @@ fn grouping_whole_nominal_arms_does_not_hide_checks() {
     // The same parentheses with a comma form a tuple pattern, and
     // are not another way to write an arm of the original enum.
     assert!(compile("case opt::just 41: (opt::just n,) -> n, _ -> 0").is_err());
+}
+
+#[test]
+fn grouping_whole_nominal_arms_retains_unresolved_role_constraints() {
+    // A function's unused Add requirement can remain generalized. The
+    // same constraint is checked at a call, irrespective of grouping.
+    for body in [
+        "pub f()=case opt::nil: opt::nil->0, opt::just (n:int)->true+1",
+        "pub f()=case opt::nil: ((opt::nil))->0, ((opt::just (n:int)))->true+1",
+    ] {
+        let unused = format!("{body}\nsay 3");
+        let (_, types) = Prelude::standard()
+            .unwrap()
+            .inspect_script(unused.clone().into())
+            .unwrap();
+        assert_eq!(
+            types,
+            [(
+                "f".into(),
+                Some("() -> ('a | int | bool) where ('a | int | bool): Add".into())
+            )],
+            "{body}"
+        );
+        assert_eq!(run(&unused).1, "3\n");
+        let invoked = format!("{body}\nsay: f()");
+        let err = compile(&invoked).err().expect(&invoked);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{body}: {err:?}");
+    }
 }
 
 #[test]
