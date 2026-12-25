@@ -1940,6 +1940,44 @@ fn a_closed_standard_member_is_checked_in_the_original_child_file() {
 }
 
 #[test]
+fn an_operation_name_in_a_child_is_checked_in_the_defining_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("main.yu");
+    let child = dir.path().join("piece.yu");
+    let source = "act ask:\n    our get: () -> int\nmod piece;\nsay 1";
+    let imported = "our f()=ask::missing()";
+    fs::write(&entry, source).unwrap();
+    fs::write(&child, imported).unwrap();
+    let prelude = Prelude::standard().unwrap();
+    let issue = prelude
+        .compile_at(source.into(), Some(&entry), false)
+        .err()
+        .unwrap();
+    assert_eq!(issue.cause, Cause::Unknown("missing".into()));
+    assert_eq!(issue.source.as_deref(), Some(child.as_path()));
+    let start = imported.find("ask::missing").unwrap();
+    assert_eq!(issue.range, start..start + 3);
+
+    // The same spelling can be an ordinary exported member or an enum
+    // constructor, with precedence over a parent's effect family.
+    for (header, body) in [
+        ("mod ask:\n    our missing()=7", "our f()=ask::missing()"),
+        (
+            "enum ask:\n    missing int",
+            "our f()=case ask::missing 7:\n    ask::missing n -> n",
+        ),
+    ] {
+        fs::write(&child, format!("{header}\n{body}")).unwrap();
+        let source = source.replace("say 1", "piece::f()");
+        fs::write(&entry, &source).unwrap();
+        let script = prelude
+            .compile_at(source.into(), Some(&entry), false)
+            .unwrap();
+        assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["7"]);
+    }
+}
+
+#[test]
 fn dormant_assignment_in_a_linked_module_reports_the_original_target() {
     let dir = std::env::temp_dir().join(format!("yu-mod-assignment-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();

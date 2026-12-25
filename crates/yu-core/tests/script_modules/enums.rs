@@ -267,3 +267,44 @@ fn an_error_of_the_entry_is_raised_in_a_child_module() {
         );
     }
 }
+
+#[test]
+fn payload_type_names_are_resolved_in_the_defining_module() {
+    let main = "mod o;\nsay 1";
+    let unknown = "my missing=7\nour enum e:\n    c missing";
+    let issue = compile(main, &[("o", unknown)]).err().unwrap();
+    assert_eq!(issue.cause, Cause::Unknown("missing".into()));
+    let start = unknown.rfind("missing").unwrap();
+    assert_eq!(issue.range, start..start + 7);
+    assert_eq!(
+        issue.source.as_deref().and_then(|p| p.file_name()).unwrap(),
+        "o.yu"
+    );
+    let foreign = "our enum e:\n    c hidden";
+    let issue = compile(
+        "mod o;\nmod p;\nsay 1",
+        &[("o", "my struct hidden {n:int}"), ("p", foreign)],
+    )
+    .err()
+    .unwrap();
+    assert_eq!(issue.cause, Cause::Unknown("hidden".into()));
+    let start = foreign.find("hidden").unwrap();
+    assert_eq!(issue.range, start..start + "hidden".len());
+    assert_eq!(
+        issue.source.as_deref().and_then(|p| p.file_name()).unwrap(),
+        "p.yu"
+    );
+    for child in [
+        "my struct t {n:int}\nour enum e:\n    c t",
+        "our enum e:\n    c t\nmy struct t {n:int}",
+        "my type t=int\nour enum e:\n    c list t",
+        "our enum t:\n    c t\n    z",
+    ] {
+        prints(main, &[("o", child)], "1\n");
+    }
+    prints(
+        "mod o;\nsay: case o::e::c 7:\n    o::e::c n -> n",
+        &[("o", "my type t=int\nour enum e:\n    c t")],
+        "7\n",
+    );
+}
