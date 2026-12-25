@@ -1,0 +1,22 @@
+our plain() = case opt::just 41:
+    opt::just n -> n / 2.0
+    _ -> 0.0
+our grouped() = case opt::just 41:
+    ((opt::just n)) -> n / 2.0
+    _ -> 0.0
+our typed() = case opt::just 41:
+    ((opt::just (n:float))) -> n / 2.0
+    (opt::nil) -> 0.0
+
+our half(choose:bool) = case (if choose: opt::just 41 else: opt::nil):
+    ((opt::just (n:float))) if {say 9; n > 20.0} -> n / 2.0
+    _ -> 0.0
+our dormant() = case opt::nil:
+    ((opt::nil)) -> 0
+    ((opt::just (n:int))) -> {say n;1}
+
+say: plain()
+say: grouped()
+say: typed()
+say: (half(false), half(true), half(false))
+say: dormant()

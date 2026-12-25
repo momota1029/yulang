@@ -2864,6 +2864,25 @@ for (const source of [
     assert.equal(invalid.stdout, "", source);
 }
 
+const groupedNominalCase = run(read("../../../crates/yu-core/tests/fixtures/grouped-nominal-case.yu").toString("utf8"));
+assert.equal(groupedNominalCase.error, null);
+assert.equal(groupedNominalCase.stdout, "20.5\n20.5\n20.5\n9\n(0.0, 20.5, 0.0)\n0\n");
+assert.deepEqual(groupedNominalCase.types, [
+    ["plain", "() -> float"],
+    ["grouped", "() -> float"],
+    ["typed", "() -> float"],
+    ["half", "bool -> [out] float"],
+    ["dormant", "() -> [out] int"],
+]);
+for (const [source, cause] of [
+    ["pub f()=case opt::just 41: ((opt::just n))->0, ((opt::just (n:bool)))->1, _->2\nsay 3", "InconsistentTypes"],
+    ["pub f()=case opt::nil: ((opt::nil))->0, ((opt::just (n:int))) if n>0->n\nf()", "NonExhaustiveCase"],
+]) {
+    const invalid = run(source);
+    assert.equal(invalid.error?.message, cause, source);
+    assert.equal(invalid.stdout, "");
+}
+
 const groupedScalarCase = run(read("../../../crates/yu-core/tests/fixtures/grouped-scalar-case-annotation.yu").toString("utf8"));
 assert.equal(groupedScalarCase.error, null);
 assert.equal(groupedScalarCase.stdout, "41.0\n1\n41.0\n42\n(41.0, (41, true))\n(41.0, 41, true)\n41.0\n(41.0, true, 2)\n(41.0, true)\n");

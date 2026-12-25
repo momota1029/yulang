@@ -107,6 +107,29 @@ fn tagged_record_cases_keep_required_field_views_and_check_dormant_types() {
 }
 
 #[test]
+fn grouped_nominal_cases_match_and_check_unselected_arms() {
+    let good = cli(&[
+        "run",
+        "-e",
+        include_str!("fixtures/grouped-nominal-case.yu"),
+    ]);
+    assert!(good.status.success(), "{good:?}");
+    assert_eq!(good.stdout, b"20.5\n20.5\n20.5\n9\n(0.0, 20.5, 0.0)\n0\n");
+    let bad = cli(&[
+        "run",
+        "-e",
+        "pub f()=case opt::just 41: ((opt::just n))->0, ((opt::just (n:bool)))->1, _->2\nsay 3",
+    ]);
+    assert!(!bad.status.success(), "{bad:?}");
+    assert!(bad.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        stderr.contains("type mismatch") || stderr.contains("InconsistentTypes"),
+        "{bad:?}"
+    );
+}
+
+#[test]
 fn grouped_scalar_case_annotations_keep_views_and_reject_dormant_mismatches() {
     let good = cli(&[
         "run",

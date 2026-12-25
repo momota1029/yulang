@@ -242,7 +242,16 @@ impl Source<'_, '_> {
             && !syntax::comma(&group)
             && let Ok(inner) = one(&group, K::Pattern)
         {
-            return self.part(&inner, id, input, frame);
+            // Grouping preserves the role of the whole arm, including its
+            // permission to ascribe a unary nominal payload. A projection
+            // or an operation packet still has its own (false) flag.
+            return self.part_with_case_annotation(
+                &inner,
+                id,
+                input,
+                frame,
+                case_annotation_allowed,
+            );
         }
         if lists::pattern::projected_list(pat) {
             let plan = lists::pattern::Plan::read(pat)

@@ -693,7 +693,13 @@ impl<'lib> Source<'_, 'lib> {
                 || record_alias.is_some()
                 || structured_pattern(node)
                 || typed && unit_value_pattern(node)
-                || self.constructor_pattern(node)?.is_some()
+                // In an ordinary case the outer group around a nominal
+                // constructor is not a separate pattern or binder.
+                || if typed && node.first_child().is_some_and(|n| n.kind() == K::ParenthesizedPattern) {
+                    self.constructor_pattern(&pattern::ungroup(node))?.is_some()
+                } else {
+                    self.constructor_pattern(node)?.is_some()
+                }
             {
                 structured = true;
                 // Only the already known positional tuple and plain scalar

@@ -13,7 +13,7 @@ pub(super) fn tests(
         && !product::comma(&group)
         && let Ok(inner) = one(&group, K::Pattern)
     {
-        return tests(d, &inner, path, row, false);
+        return tests(d, &inner, path, row, case_payload_annotations);
     }
     if let Some(Constructor {
         tag: constructor,

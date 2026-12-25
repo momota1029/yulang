@@ -94,6 +94,22 @@ fn tagged_record_cases_preserve_required_field_views_on_both_machines() {
 }
 
 #[test]
+fn grouped_nominal_cases_preserve_payloads_on_both_machines() {
+    check(
+        include_str!("fixtures/grouped-nominal-case.yu"),
+        "20.5\n20.5\n20.5\n9\n(0.0, 20.5, 0.0)\n0\n",
+    );
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let prelude = Prelude::standard().unwrap();
+    let source =
+        "pub f()=case opt::just 41: ((opt::just n))->0, ((opt::just (n:bool)))->1, _->2\nsay 3";
+    let Err(Error::Script(issue)) = prelude.compile_cps_program_at(source.into(), None) else {
+        panic!("expected the dormant nominal case type error");
+    };
+    assert_eq!(issue.cause, Cause::InconsistentTypes);
+}
+
+#[test]
 fn grouped_scalar_case_annotations_use_the_same_views_on_both_machines() {
     check(
         include_str!("fixtures/grouped-scalar-case-annotation.yu"),

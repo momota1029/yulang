@@ -328,7 +328,10 @@ impl Driver<'_> {
         let mut wild = false;
         for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
             let (pat, guard, body) = control::case_arm(&arm)?;
-            let mut fields = pat.children().peekable();
+            // This is ordinary case dispatch, not a handler's operation
+            // arm. Only peel complete, comma-free pattern groups.
+            let inner = crate::effect::nominal::syntax::branch::decision::pattern::ungroup(&pat);
+            let mut fields = inner.children().peekable();
             let head = fields
                 .next()
                 .filter(|n| n.kind() == K::IdentifierPattern)

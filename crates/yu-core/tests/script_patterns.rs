@@ -920,6 +920,46 @@ get false";
 }
 
 #[test]
+fn grouping_whole_nominal_arms_preserves_their_payloads_and_effects() {
+    let source = include_str!("fixtures/grouped-nominal-case.yu");
+    assert_eq!(run(source).1, "20.5\n20.5\n20.5\n9\n(0.0, 20.5, 0.0)\n0\n");
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("plain".into(), Some("() -> float".into())),
+            ("grouped".into(), Some("() -> float".into())),
+            ("typed".into(), Some("() -> float".into())),
+            ("half".into(), Some("bool -> [out] float".into())),
+            ("dormant".into(), Some("() -> [out] int".into())),
+        ]
+    );
+}
+
+#[test]
+fn grouping_whole_nominal_arms_does_not_hide_checks() {
+    for source in [
+        "pub f()=case opt::just 41: ((opt::just (n:bool)))->0, _->1\nf()",
+        "pub f()=case opt::just 41: ((opt::just n))->0, ((opt::just (n:bool)))->1, _->2\nsay 3",
+        "pub f()=case opt::nil: ((opt::nil))->0, ((opt::just (n:int)))->true+1\nsay 3",
+    ] {
+        let err = compile(source).err().expect(source);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{source}: {err:?}");
+    }
+    let missing = "pub f()=case opt::nil: ((opt::nil))->0, ((opt::just (n:int))) if n>0->n\nf()";
+    assert_eq!(
+        compile(missing).err().expect(missing).cause,
+        Cause::NonExhaustiveCase
+    );
+    // The same parentheses with a comma form a tuple pattern, and
+    // are not another way to write an arm of the original enum.
+    assert!(compile("case opt::just 41: (opt::just n,) -> n, _ -> 0").is_err());
+}
+
+#[test]
 fn unary_nominal_case_payload_annotations_check_even_unselected_arms() {
     let dead = |body| {
         format!(

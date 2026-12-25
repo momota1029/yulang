@@ -627,7 +627,7 @@ impl Driver<'_> {
         let mut candidates = Candidates::default();
         for arm in block.children().filter(|a| a.kind() == K::CaseArm) {
             let (pat, guard, _) = control::case_arm(&arm)?;
-            if let Some(other) = self.nested_constructor(&pat)? {
+            if let Some(other) = self.nested_constructor(&ungroup(&pat))? {
                 self.same_constructor(&tag, &other.tag, &pat)?;
             }
             candidates.add(&pat, vec![], guard.is_some());
@@ -1325,7 +1325,7 @@ pub(super) fn nested_arms(driver: &Driver<'_>, arms: &Node) -> bool {
         .filter(|n| n.kind() == K::CaseArm)
         .filter_map(|n| n.first_child())
         .any(|pat| {
-            pat.children().any(|p| {
+            ungroup(&pat).children().any(|p| {
                 matches!(p.kind(), K::PatternMlApplicationTail | K::PatternCallTail)
                     // Skip the argument tail of the outer constructor.
                     // A selected import can remove the inner path, but
