@@ -796,6 +796,66 @@ choose 41"
 }
 
 #[test]
+fn grouping_inside_scalar_case_annotations_preserves_the_required_view() {
+    let source = include_str!("fixtures/grouped-scalar-case-annotation.yu");
+    assert_eq!(
+        run(source).1,
+        "41.0\n1\n41.0\n42\n(41.0, (41, true))\n(41.0, 41, true)\n41.0\n(41.0, true, 2)\n(41.0, true)\n"
+    );
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(types, [("pick".into(), Some("int -> float".into()))]);
+
+    // The grouped scalar is looked up at its written occurrence,
+    // independently of a same-name alias in the enclosing module.
+    let scoped = "type scalar=int
+mod m:
+    type scalar=float
+    pub pick(n:int)=case n: x:((scalar))->x
+say: m::pick 41";
+    assert_eq!(run(scoped).1, "41.0\n");
+
+    // The existing nominal unary-payload route also uses the scalar decoder.
+    let nominal = "pub f () = case opt::just 41:
+    opt::just (n: ((float))) -> n / 2.0
+    _ -> 0.0
+f()";
+    assert_eq!(run(nominal).0, ["20.5"]);
+}
+
+#[test]
+fn grouped_scalar_case_annotations_keep_dormant_constraints() {
+    for source in [
+        "our f(n:int)=case n: x:((bool))->0, _->1\nsay 3",
+        "our f(n:int)=case n: _->1, x:((bool))->0\nsay 3",
+        "our f(n:int)=case (:pt n): :pt raw->raw, :pt (x:((bool)))->0\nsay 3",
+    ] {
+        let issue = compile(source).err().expect(source);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}: {issue:?}");
+    }
+    // A guard does not supply coverage, even with a grouped annotation.
+    let guard = "our f(n:int)=case n: x:((int)) if true->x\nsay: f 41";
+    assert_eq!(
+        compile(guard).err().expect(guard).cause,
+        Cause::NonExhaustiveCase
+    );
+
+    // The brackets of a singleton product are not scalar grouping.
+    use yu_syntax::SyntaxKind as K;
+    let unsupported = "case 41: x:((int,))->x";
+    let issue = compile(unsupported).err().expect(unsupported);
+    assert_eq!(issue.cause, Cause::Unsupported(K::TypeExpression));
+    assert_eq!(&unsupported[issue.range], "((int,))");
+    // Neither grouping nor scalar case support changes the meaning of
+    // an arrow or applied type.
+    for source in ["case 41: x:((int->int))->x", "case 41: x:((list int))->x"] {
+        assert!(compile(source).is_err(), "{source}");
+    }
+}
+
+#[test]
 fn grouping_preserves_scalar_annotation_and_its_subject() {
     let src = "pub choose n = case n:\n    ((value: int)) -> value\nchoose 41";
     let (_, types) = Prelude::standard()

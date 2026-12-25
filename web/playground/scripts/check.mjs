@@ -2864,6 +2864,19 @@ for (const source of [
     assert.equal(invalid.stdout, "", source);
 }
 
+const groupedScalarCase = run(read("../../../crates/yu-core/tests/fixtures/grouped-scalar-case-annotation.yu").toString("utf8"));
+assert.equal(groupedScalarCase.error, null);
+assert.equal(groupedScalarCase.stdout, "41.0\n1\n41.0\n42\n(41.0, (41, true))\n(41.0, 41, true)\n41.0\n(41.0, true, 2)\n(41.0, true)\n");
+assert.deepEqual(groupedScalarCase.types, [["pick", "int -> float"]]);
+for (const source of [
+    "our f(n:int)=case n: _->1, x:((bool))->0\nsay 3",
+    "our f(n:int)=case (:pt n): :pt raw->raw, :pt (x:((bool)))->0\nsay 3",
+]) {
+    const invalid = run(source);
+    assert.equal(invalid.error?.message, "InconsistentTypes");
+    assert.equal(invalid.stdout, "");
+}
+
 // Scalar ascriptions on a tagged payload bind a view, not a new test.
 const typedTaggedScalar = run(read("../../../crates/yu-core/tests/fixtures/tagged-scalar-annotation.yu").toString("utf8"));
 assert.equal(typedTaggedScalar.error, null);

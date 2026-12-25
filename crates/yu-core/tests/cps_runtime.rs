@@ -94,6 +94,21 @@ fn tagged_record_cases_preserve_required_field_views_on_both_machines() {
 }
 
 #[test]
+fn grouped_scalar_case_annotations_use_the_same_views_on_both_machines() {
+    check(
+        include_str!("fixtures/grouped-scalar-case-annotation.yu"),
+        "41.0\n1\n41.0\n42\n(41.0, (41, true))\n(41.0, 41, true)\n41.0\n(41.0, true, 2)\n(41.0, true)\n",
+    );
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let prelude = Prelude::standard().unwrap();
+    let source = "our f(n:int)=case (:pt n): :pt raw->raw, :pt (x:((bool)))->0\nsay 3";
+    let Err(Error::Script(issue)) = prelude.compile_cps_program_at(source.into(), None) else {
+        panic!("expected the dormant case annotation's type error");
+    };
+    assert_eq!(issue.cause, Cause::InconsistentTypes);
+}
+
+#[test]
 fn tagged_scalar_annotations_preserve_the_payload_view_on_both_machines() {
     check(
         include_str!("fixtures/tagged-scalar-annotation.yu"),
