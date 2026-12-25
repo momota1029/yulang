@@ -125,6 +125,14 @@ impl Definition {
         })
     }
 
+    // Shared code forgets quantified values. A body which sends one with an
+    // operation or receives one from it needs the ordinary instances (§4.7).
+    pub(super) fn erased(&self) -> Option<&Rc<poly::Scheme>> {
+        self.scheme
+            .as_ref()
+            .filter(|_| !self.inferred.get().is_some_and(|s| s.live_variables))
+    }
+
     pub(super) fn scalar_duplicate(&self) -> Option<Diagnostic> {
         let (site, name) = self.scalar_duplicate.as_ref()?;
         Some(error(site, Cause::Duplicate(name.clone())))

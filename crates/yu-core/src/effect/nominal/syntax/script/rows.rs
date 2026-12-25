@@ -135,6 +135,8 @@ pub struct Scheme {
     constructor_demands: Option<Arc<[Vec<(kinds::Term, Ty)>]>>,
     demands: Box<[(Id, graph::DemandSite)]>,
     pub(super) error_lifts: Box<[(usize, usize)]>,
+    // A quantified variable of the written signature crosses an operation.
+    pub(super) live_variables: bool,
     pure_rows: Vec<Vec<Atom>>,
     #[cfg(test)]
     collector_report: Option<Box<str>>,

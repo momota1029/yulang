@@ -615,7 +615,7 @@ impl Capture {
             }
         }
         for f in d.globals.names.values().filter_map(Data::row_definition) {
-            if let Some(scheme) = &f.scheme
+            if let Some(scheme) = f.erased()
                 && scheme.args.len() <= 64
             {
                 let mut erased = 0;

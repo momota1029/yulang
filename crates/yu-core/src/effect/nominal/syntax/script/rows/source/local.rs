@@ -213,7 +213,7 @@ pub(super) struct Scope {
     params: HashMap<String, Id>,
     names: HashMap<String, *const Definition>,
     pub enclosing: HashMap<*const Definition, Id>,
-    inputs: Vec<Id>,
+    pub(super) inputs: Vec<Id>,
     arguments: Vec<(Id, Option<Id>)>,
     ports: HashMap<Id, Id>,
 }

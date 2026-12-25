@@ -659,11 +659,10 @@ impl Driver<'_> {
         match param {
             Param::Unit => check_unit(&arg, site)?,
             Param::Pattern { .. }
-                if f.scheme
-                    .as_ref()
+                if f.erased()
                     .is_some_and(|s| s.args[part.next].live().is_none()) =>
             {
-                let s = f.scheme.as_ref().unwrap();
+                let s = f.erased().unwrap();
                 let value = self.hidden_callback(scope.argument, arg);
                 part.local.insert(s.args[part.next].name.clone(), value);
             }
@@ -714,7 +713,7 @@ impl Driver<'_> {
         bound_at: BoundAt,
         site: &Node,
     ) -> Check<Data> {
-        if let Some(s) = &f.scheme {
+        if let Some(s) = f.erased() {
             return self.abstract_body(s, f, local, bound_at, site);
         }
         let pending = match self.scalar_call(f, &mut local) {

@@ -241,6 +241,15 @@ pub(super) struct Graph {
     pub failed_bound: Option<Box<origins::BoundFailure>>,
     signatures: HashMap<Id, Rc<signature::Signature>>,
     named_values: HashMap<Id, Id>,
+    // Variables of complete signatures, with their recursive instances.
+    quantified: HashMap<Id, Vec<Id>>,
+    signed: HashSet<Id>,
+    // Arguments of polymorphic operations, which no row mentions.
+    pub(super) sent: Vec<Id>,
+    // Those which are sent with, or received from, an operation.
+    live: HashSet<Id>,
+    // Values captured by a local function belong to its enclosing scope.
+    pub(super) environment: Vec<Id>,
     // (abstract type, arm result to check for escaping variables).
     rigid: Vec<(Id, Id)>,
     // Each arm closes its own row variables, just like its value variables.

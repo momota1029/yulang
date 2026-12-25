@@ -291,20 +291,22 @@ impl Graph {
             let term = term.as_ref()?;
             binders.push((name, term));
         }
-        let mut public = HashMap::new();
         let mut body = HashMap::new();
         let mut inputs = Vec::new();
         // Only the type variables are shared. A scalar demand on the public
         // arrow must not be mistaken for evidence supplied by the body.
         let boundary = self.port();
         for (name, ty) in binders {
+            let inside = self.term_port(d, ty, &mut body, true, Some(boundary))?;
+            let mut public = body.clone();
             let mut outside = self.term_port(d, ty, &mut public, false, None)?;
             if matches!(ty.head, H::Param(_)) && inputs.contains(&outside) {
                 // Keep separate actuals until constructor matching, so a
                 // join cannot hide two different applications of one head.
+                let rigid = outside;
                 outside = self.port();
+                self.flow(outside, rigid);
             }
-            let inside = self.term_port(d, ty, &mut body, true, Some(boundary))?;
             if let Some(name) = name
                 && name != "_"
             {
@@ -313,11 +315,16 @@ impl Graph {
             inputs.push(outside);
         }
         let promised = self.term_port(d, result, &mut body, false, Some(boundary))?;
+        let mut public = body.clone();
         let mut root = self.term_port(d, result, &mut public, true, None)?;
         for (i, arg) in inputs.into_iter().rev().enumerate() {
             let latent = if i == 0 { now } else { self.row() };
             root = self.arrow(arg, root, latent);
         }
+        // A group uses this member at one type, so it has no instances.
+        self.quantified
+            .extend(body.into_values().map(|id| (id, Vec::new())));
+        self.signed.insert(root);
         Some((root, promised))
     }
 }

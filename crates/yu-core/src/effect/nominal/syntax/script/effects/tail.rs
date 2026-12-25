@@ -398,8 +398,8 @@ impl Driver<'_> {
                 Data::Restricted(..) if products::same_capture(value, value) => (),
                 Data::Handler(spec, Some(_)) if spec.parameters.unary() && spec.queue.is_none() => {
                 }
-                Data::Abstract(_) if matches!(origin, Origin::Function(f) if f.scheme.is_some()) => {
-                }
+                Data::Abstract(_) if matches!(origin, Origin::Function(f) if f.erased().is_some()) =>
+                    {}
                 _ => transferable = false,
             }
         }

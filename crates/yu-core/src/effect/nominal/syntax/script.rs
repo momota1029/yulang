@@ -1142,7 +1142,7 @@ impl Prelude {
                     deferred.push(f.clone());
                 }
                 if let Data::Function(f) = &value
-                    && f.scheme.is_some()
+                    && f.erased().is_some()
                 {
                     group.push(f.clone());
                 }

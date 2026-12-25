@@ -580,6 +580,9 @@ fn solve_component(
             g.result_demand_site(d, result, bound, ty);
         }
         let public = lexical.map_or(root, |scope| scope.lift(g, root));
+        if let Some(scope) = lexical {
+            g.environment.clone_from(&scope.inputs);
+        }
         g.members.push(public);
         locals.insert(std::ptr::from_ref(f), root);
         bodies.push((params, result, now, root, defaults));
@@ -739,7 +742,7 @@ fn solve_component(
         .into_iter()
         .zip(fs)
         .zip(g.members.iter())
-        .map(|(((params, _, now, ..), f), &public)| {
+        .map(|(((params, _, now, root, _), f), &public)| {
             let mut shared = Vec::new();
             let mut scheme = g.generalize_shared(
                 public,
@@ -754,6 +757,7 @@ fn solve_component(
                 .as_ref()
                 .and_then(|p| p.bind(&f.body, &params, &shared));
             scheme.error_lifts = conversions.remove(&now).unwrap_or_default();
+            scheme.live_variables = g.live_variables(root);
             scheme.callback_sources = g.callback_sources(&params);
             scheme.fresh_callbacks = g.fresh_callbacks(&params, &f.body);
             if params.values().any(|&id| g.is_arrow(id)) {
@@ -3016,6 +3020,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 callbacks.demand(self.d, self.g, slot, x)?;
             } else if !matches!(input, Payload::Local(_) | Payload::Parameter(_)) {
                 self.require_payload(x, input)?;
+            }
+            if matches!(input, Payload::Local(_)) {
+                self.g.sent.push(x);
             }
             // §5.1. The caller chooses an independent instance at each
             // send. A matching reply is the original frozen value. A

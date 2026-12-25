@@ -315,6 +315,7 @@ impl Graph {
             // Do not intern it by the outer arrow alone.
             result_requirements: self.result_calls.is_some().then(|| pending.into()),
             error_lifts: Box::default(),
+            live_variables: false,
             pure_rows: self
                 .pure_rows
                 .iter()
