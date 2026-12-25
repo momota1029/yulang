@@ -818,6 +818,14 @@ impl Catalog {
             None => names.min_by_key(|name| (name.len(), *name))?,
         };
         let (op, _) = self.by_parent.get(&parent)?.iter().find(|e| *e.1 == id)?;
+        // §3c.2. `last`, `next` and `redo` are written without their act.
+        if self
+            .imports
+            .get("std::control::flow::loop")
+            .is_some_and(|e| e.1 == parent)
+        {
+            return Some(op.clone());
+        }
         Some(format!("{effect}::{op}"))
     }
 

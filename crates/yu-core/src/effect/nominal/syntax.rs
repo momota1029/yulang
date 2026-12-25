@@ -174,7 +174,7 @@ pub enum Cause {
     Unhandled(crate::effect::Mark),
     UnhandledLabel(String),
     UnhandledReference,
-    /// An effect of an implementation outside the row of its method.
+    /// An effect of a function outside the row that its type declares.
     UndeclaredEffect(String),
     NonExhaustiveCase,
     RefutableParameter,

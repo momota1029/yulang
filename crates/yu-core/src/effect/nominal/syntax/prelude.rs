@@ -802,4 +802,12 @@ impl Escapes {
         }
         Ok(names)
     }
+
+    pub fn unhandled(&self, mark: &crate::effect::Mark, site: &super::Node) -> Diagnostic {
+        let name = self.operations.iter().find(|(_, m)| *m == mark);
+        Diagnostic {
+            operation: name.map(|(name, _)| name.as_str().into()),
+            ..super::error(site, super::Cause::Unhandled(mark.clone()))
+        }
+    }
 }

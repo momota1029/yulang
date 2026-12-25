@@ -167,15 +167,22 @@ fn a_missing_closed_instance_is_a_declaration_error() {
             }
         );
     }
-    for src in [
-        "struct item {key:str}\nimpl Eq item:\n    our x.eq y = 1",
-        "struct point 'a {value:'a}\nimpl Eq (point 't):\n    our x.eq y = x.value",
-        "act ask:\n    our get: () -> bool\nstruct point {value:int}\nimpl Eq point:\n    our x.eq y = ask::get()",
+    for (src, cause) in [
+        (
+            "struct item {key:str}\nimpl Eq item:\n    our x.eq y = 1",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "struct point 'a {value:'a}\nimpl Eq (point 't):\n    our x.eq y = x.value",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "act ask:\n    our get: () -> bool\nstruct point {value:int}\nimpl Eq point:\n    our x.eq y = ask::get()",
+            Cause::UndeclaredEffect("ask".into()),
+        ),
     ] {
-        assert_eq!(
-            lib.compile_script(src.into()).err().unwrap().cause,
-            Cause::InconsistentTypes
-        );
+        let issue = lib.compile_script(src.into()).err().unwrap();
+        assert_eq!(issue.cause, cause, "{src}");
     }
 }
 

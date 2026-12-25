@@ -6,6 +6,17 @@ use super::{Cause, Diagnostic, K, Node, unsupported};
 // §5.3.
 const ONE_REQUEST: &str = "If a `catch` already covers it, its arm must also handle what runs after `k`, because a handler receives one request.";
 
+// §3c. The language handles these operations with its own forms.
+fn outside(name: &str) -> Option<String> {
+    Some(match name {
+        "return" => "`return` leaves the nearest `sub:` that is still running, and there is none here. Give the function a `sub:` body, as in `my f x = sub: return x`.".into(),
+        "last" | "next" | "redo" => format!(
+            "`{name}` acts on the nearest `for` that is still running, and there is none here. Use it in the body of a `for`, or in a function that such a body calls."
+        ),
+        _ => return None,
+    })
+}
+
 impl Diagnostic {
     /// The named constructor is known at both the declaration check and
     /// the point where a generic console operation selects Display.
@@ -61,15 +72,24 @@ impl Diagnostic {
             }
             Cause::Unhandled(_) => {
                 let name = self.operation.as_ref()?;
+                if !name.contains("::") {
+                    return outside(name);
+                }
                 return Some(format!(
                     "No handler receives this `{name}`. Wrap the computation in a `catch` with an arm for `{name}`. {ONE_REQUEST}"
                 ));
             }
+            Cause::UndeclaredEffect(name) if name == "return" => {
+                return Some(
+                    "A function here can still perform `return`, but its declared type does not allow it. Give the function a `sub:` body, as in `my f x = sub: return x`.".into(),
+                );
+            }
             Cause::UndeclaredEffect(name) => {
                 return Some(format!(
-                    "This implementation can still perform `{name}`, but the method does not declare it. Handle it in the body, or declare `[{name}]` where the row of the method comes from: before the result type in the role, or in a `type` of this implementation. {ONE_REQUEST}"
+                    "A function here can still perform `{name}`, but its declared type does not allow it. Handle it inside the function, or declare `[{name}]` before the result type. A method takes its row from the role, or from a `type` of the implementation. {ONE_REQUEST}"
                 ));
             }
+            Cause::UnhandledLabel(name) => return outside(name),
             Cause::Unsupported(form) => form,
             _ => return None,
         };

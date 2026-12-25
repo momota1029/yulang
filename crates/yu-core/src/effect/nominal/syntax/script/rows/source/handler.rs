@@ -1347,6 +1347,7 @@ pub(super) fn solve_body(
             Some(false) => {
                 g.product_error = solved.product_error;
                 g.failed_bound = solved.failed_bound;
+                g.undeclared = solved.undeclared;
                 g.selection_error = solved.selection_error;
                 g.order_error = solved.order_error;
                 return Some(false);

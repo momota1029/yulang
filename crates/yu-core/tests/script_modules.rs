@@ -1207,15 +1207,12 @@ fake (b.load())"#;
             .unwrap()
             .is_empty()
     );
-    for wrong in ["[] str", "[std::time::clock] int"] {
+    for (wrong, cause) in [
+        ("[] str", Cause::UndeclaredEffect("clock".into())),
+        ("[std::time::clock] int", Cause::InconsistentTypes),
+    ] {
         let invalid = unused.replacen("[std::time::clock] str", wrong, 1);
-        assert!(matches!(
-            compile(&invalid),
-            Err(Diagnostic {
-                cause: Cause::InconsistentTypes,
-                ..
-            })
-        ));
+        assert_eq!(compile(&invalid).err().unwrap().cause, cause);
     }
     let twice = src.replace("fake (b.load())", "fake (b.load() + b.load())");
     let code = compile(&twice).unwrap();

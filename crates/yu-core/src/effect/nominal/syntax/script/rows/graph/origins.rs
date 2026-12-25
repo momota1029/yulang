@@ -113,6 +113,20 @@ impl Graph {
         }
     }
 
+    // §4.6. An effect is the reason for a failed solve only when every
+    // other bound holds. An open row can get its effect from a variable,
+    // which has no name to report.
+    pub(super) fn undeclared_effect(&self) -> Option<Operation> {
+        if !self.check_row_scopes()
+            || !self.pure_rows.iter().all(|&r| self.covered(r, &[]))
+            || !self.ports.iter().all(Port::accepts_lower)
+        {
+            return None;
+        }
+        let mut rows = self.pure_rows.iter().flat_map(|&r| self.visible(r));
+        rows.next().cloned()
+    }
+
     pub(super) fn bound_failure(&self, id: Id) -> Option<Box<BoundFailure>> {
         let lower = self.ports[id].lower;
         let expression = self.origins.expressions.get(&id)?.clone();
@@ -162,6 +176,9 @@ impl Graph {
     }
 
     pub fn explain(&self, d: &Driver<'_>, mut error: Diagnostic) -> Diagnostic {
+        if let Some(op) = &self.undeclared {
+            error.cause = d.undeclared(op);
+        }
         if let Some(failure) = &self.failed_bound
             && let Some(actual) = DemandSite::new(
                 d,

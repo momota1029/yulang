@@ -222,9 +222,9 @@ impl Driver<'_> {
             || !g.elements.is_empty()
             || !g.covered(now, &[])
         {
-            return Err(mismatch(expr));
+            return Err(methods::inconsistent(self, &g, expr));
         }
-        methods::bounded(&g, now, allowed, expr)?;
+        methods::bounded(self, &g, now, allowed, expr)?;
         self.publish_plans(&mut g);
         Ok(())
     }

@@ -346,7 +346,7 @@ impl Driver<'_> {
             (
                 env.visible
                     .exit(mark)
-                    .ok_or_else(|| error(op, Cause::Unhandled(mark.clone())))?,
+                    .ok_or_else(|| self.lib.escapes.unhandled(mark, op))?,
                 rest,
             )
         };
@@ -1027,7 +1027,7 @@ impl Driver<'_> {
             let id = env
                 .visible
                 .exit(mark)
-                .ok_or_else(|| error(first, Cause::Unhandled(mark.clone())))?;
+                .ok_or_else(|| self.lib.escapes.unhandled(mark, first))?;
             let value = self.argument(env, &mut rest, site)?;
             self.return_to(id, mark, value, first)?
         } else if !rest.is_empty()
@@ -1087,7 +1087,7 @@ impl Driver<'_> {
             let id = env
                 .visible
                 .exit(&mark)
-                .ok_or_else(|| error(first, Cause::Unhandled(mark.clone())))?;
+                .ok_or_else(|| self.lib.escapes.unhandled(&mark, first))?;
             return self.return_to(id, &mark, Data::unit(), first);
         }
         let value = self.emit_name(env, first)?;

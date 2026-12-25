@@ -239,6 +239,7 @@ pub(super) struct Graph {
     pub(super) openings: Vec<stored::replay::Opening>,
     pub(super) inner_representations: Vec<(Node, Base)>,
     pub failed_bound: Option<Box<origins::BoundFailure>>,
+    pub undeclared: Option<Operation>,
     signatures: HashMap<Id, Rc<signature::Signature>>,
     named_values: HashMap<Id, Id>,
     // Variables of complete signatures, with their recursive instances.
@@ -1539,6 +1540,7 @@ impl Graph {
                 .iter()
                 .any(|&r| !self.visible(r).is_empty() || !self.covered(r, &[]))
         {
+            self.undeclared = self.undeclared_effect();
             return Some(false);
         }
         for (id, p) in self.ports.iter().enumerate() {

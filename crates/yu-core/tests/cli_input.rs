@@ -550,7 +550,7 @@ fn a_leftover_effect_is_named_and_the_offered_repairs_compile() {
         format!("{}{used}", own("")),
         &[
             "UndeclaredEffect(\"ask\")",
-            "in a `type` of this implementation",
+            "from a `type` of the implementation",
         ],
     );
     accepted(format!("{}{handled}", own("ask")), "5\n");
@@ -574,6 +574,110 @@ fn a_leftover_effect_is_named_and_the_offered_repairs_compile() {
         format!("{ask}impl Display p:\n    our a.show = \"%{{ask::get()}}\"\nsay (p {{x:1}})"),
         &["UndeclaredEffect(\"ask\")", "    our a.show ="],
     );
+}
+
+#[test]
+fn a_function_field_names_the_effect_outside_its_type() {
+    let ask = "act ask:\n    our get: () -> int\nmy both() = ask::get()\n";
+    let field = |row: &str| format!("{ask}struct s {{f: () -> {row}int}}\n");
+    let check = |program: &str| {
+        let out = cli(&["run", "-e", program]);
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (out.status.success(), text(out.stdout), text(out.stderr))
+    };
+    // §4.6. A field without a row accepts only a pure function.
+    for (body, line) in [
+        ("my v = s {f: both}", "my v = s {f: both}"),
+        ("my v = s {f: \\() -> ask::get()}", "ask::get()}"),
+        ("my v = s {f: ask::get}", "s {f: ask::get}"),
+        ("my make() = s {f: both}", "my make() ="),
+        ("my v = [s {f: both}]", "my v = ["),
+        (
+            "role R 'a:\n    our a.go: int\nimpl R int:\n    our a.go = (s {f: both}).f()\nsay (1).go",
+            "    our a.go = (s",
+        ),
+    ] {
+        let (ok, _, err) = check(&format!("{}{body}", field("")));
+        assert!(!ok, "{body}");
+        for part in ["UndeclaredEffect(\"ask\")", line, "declare `[ask]`"] {
+            assert!(err.contains(part), "{body}: {part}: {err}");
+        }
+    }
+    let run = "my run(f: [_] int) = catch f:\n    ask::get(), k -> run (k 5)\n    v -> v\n";
+    let inside = format!("{}{run}my v = s {{f: \\() -> run (both())}}\n", field(""));
+    let (ok, out, err) = check(&format!("{inside}say (v.f())"));
+    assert!(ok && out == "5\n", "{err}");
+    let declared = format!("{}{run}my v = s {{f: both}}\n", field("[ask] "));
+    let (ok, out, err) = check(&format!("{declared}say (run (v.f()))"));
+    assert!(ok && out == "5\n", "{err}");
+    // A value of a wrong type is still the reason when both are present.
+    let wide = format!("{ask}struct s {{f: () -> int, g: int}}\n");
+    for body in [
+        "my v = s {f: both, g: \"x\"}",
+        "my v = s {f: \\() -> \"x\", g: 1}",
+    ] {
+        let (ok, _, err) = check(&format!("{wide}{body}"));
+        assert!(!ok && err.contains("InconsistentTypes"), "{body}: {err}");
+    }
+}
+
+#[test]
+fn an_exit_outside_its_scope_is_named_with_its_own_repair() {
+    let check = |program: &str| {
+        let out = cli(&["run", "-e", program]);
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(!err.contains("Mark") && !err.contains("`catch`"), "{err}");
+        (out.status.success(), out.stdout, err)
+    };
+    // §3c.4.
+    let pure = "struct s {f: () -> int}\n";
+    for (program, cause) in [
+        ("return 1".into(), "Unhandled(\"return\")"),
+        ("return".into(), "Unhandled(\"return\")"),
+        (
+            "my f x = return x\nsay (f 1)".into(),
+            "Unhandled(\"return\")",
+        ),
+        (
+            "my f = sub 'a: \\x -> 'a.return x\nsay (f 1)".into(),
+            "Unhandled(\"return\")",
+        ),
+        (
+            format!("{pure}my v = s {{f: \\() -> return 1}}"),
+            "UndeclaredEffect(\"return\")",
+        ),
+    ] {
+        let (ok, _, err) = check(&program);
+        assert!(!ok && err.contains(cause), "{program}: {err}");
+        assert!(err.contains("a `sub:` body"), "{program}: {err}");
+    }
+    for program in [
+        "my f x = sub: return x\nsay (f 1)".into(),
+        "my f x = return x\nsay (sub: f 1)".into(),
+        format!("{pure}my v = s {{f: \\() -> sub: return 1}}\nsay (v.f())"),
+    ] {
+        let (ok, out, err) = check(&program);
+        assert!(ok && out == b"1\n", "{program}: {err}");
+    }
+    // §3c.2.
+    for name in ["last", "next", "redo"] {
+        let (ok, _, err) = check(name);
+        assert!(
+            !ok && err.contains(&format!("Unhandled({name:?})")),
+            "{err}"
+        );
+        assert!(err.contains("the body of a `for`"), "{err}");
+    }
+    let (ok, out, err) = check("my stop() = last\nfor x in [1, 2]:\n    say x\n    stop()");
+    assert!(ok && out == b"1\n", "{err}");
+    let stored = "struct s {f: () -> [loop] ()}\nmy v = s {f: \\() -> last}\n";
+    let (ok, out, err) = check(&format!("{stored}for x in [1, 2]:\n    say x\n    v.f()"));
+    assert!(ok && out == b"1\n", "{err}");
+    // An act of the program can use the same words.
+    let own = "act loop:\n    our last: () -> int\nsay (loop::last())";
+    let out = cli(&["run", "-e", own]);
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("an arm for `loop::last`"), "{err}");
 }
 
 #[test]

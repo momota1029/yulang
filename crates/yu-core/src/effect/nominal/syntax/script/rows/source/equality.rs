@@ -132,13 +132,13 @@ impl Driver<'_> {
             return Err(err);
         }
         if solved != Some(true)
-            || !g.visible(now).is_empty()
             || !g.leaf(out)
             || g.selection_error.is_some()
             || variables.iter().any(|&v| !g.unconstrained(v))
         {
-            return Err(mismatch(expr));
+            return Err(methods::inconsistent(self, &g, expr));
         }
+        methods::bounded(self, &g, now, &[], expr)?;
         let scheme = g.generalize(root).ok_or_else(|| unsupported(expr))?;
         let mut needs = body.declared.clone();
         if !scheme.elements.is_empty() || !scheme.displays.is_empty() {
