@@ -21,6 +21,36 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn positional_pattern_type_names_are_checked_before_output() {
+    let good = cli(&[
+        "run",
+        "-e",
+        include_str!("fixtures/positional-type-names.yu"),
+    ]);
+    assert!(good.status.success(), "{good:?}");
+    assert_eq!(good.stdout, b"42\n42\n41\n2\n2\n");
+    for source in [
+        "our p()={my (_:missing_type,x)=(1,2);x}\nsay 3",
+        "our p((_:missing_type,x))=x\nsay 3",
+        r"our p=\((_:missing_type,x))->x
+say 3",
+        "my (u:missing_type,x)=(1,2)\nsay 3",
+    ] {
+        let result = cli(&["run", "-e", source]);
+        assert!(!result.status.success(), "{result:?}");
+        assert!(result.stdout.is_empty());
+        let start = source.find("missing_type").unwrap();
+        let end = start + "missing_type".len();
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(&format!(
+                "<eval>.yu:{start}..{end}: Unknown(\"missing_type\")"
+            )),
+            "{source}: {result:?}"
+        );
+    }
+}
+
+#[test]
 fn local_named_function_signatures_are_checked_before_output() {
     let good = cli(&[
         "run",

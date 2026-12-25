@@ -57,6 +57,78 @@ fn value_annotation(pattern: &Node, include_discarded: bool) -> Option<Node> {
     one(&annotation, K::TypeExpression).ok()
 }
 
+impl Driver<'_> {
+    // §§3b.7, 4.2. Inspect only a complete, positional binder tree.
+    // A parenthesized type belongs to its original leaf, not to the tuple.
+    // Do not enter defaults, constructor/alias/or patterns, records, or lists.
+    fn positional_type_names(&self, pattern: &Node) -> smallvec::SmallVec<[Node; 2]> {
+        let tuple = |pat: &Node| {
+            one(pat, K::ParenthesizedPattern)
+                .ok()
+                .filter(product::comma)
+        };
+        let Some(root) = tuple(pattern) else {
+            return smallvec::SmallVec::new();
+        };
+        // No new lexical scope occurs in this restricted positional tree.
+        let types = self.types_at(pattern);
+        let mut pending = smallvec::SmallVec::<[Node; 8]>::new();
+        let mut annotations = smallvec::SmallVec::new();
+        let push = |pending: &mut smallvec::SmallVec<[Node; 8]>, group: &Node| {
+            let start = pending.len();
+            for child in group.children() {
+                if child.kind() != K::Pattern {
+                    return false;
+                }
+                pending.push(child);
+            }
+            pending[start..].reverse();
+            start < pending.len()
+        };
+        if !push(&mut pending, &root) {
+            return smallvec::SmallVec::new();
+        }
+        while let Some(pat) = pending.pop() {
+            let Some(pat) = parameter_pattern(pat) else {
+                return smallvec::SmallVec::new();
+            };
+            let ordinary_leaf = |head: &Node| {
+                plain_identifier(head).is_some_and(|name| {
+                    name == "_"
+                        || (!matches!(name, "true" | "false")
+                            && !types.opens_constructor(name)
+                            && !self.lib.exports.opens_constructor(name))
+                })
+            };
+            if let Some(ty) = value_annotation(&pat, true) {
+                if !pat.first_child().is_some_and(|head| ordinary_leaf(&head)) {
+                    return smallvec::SmallVec::new();
+                }
+                annotations.push(ty);
+            } else if let Some(group) = tuple(&pat) {
+                if !push(&mut pending, &group) {
+                    return smallvec::SmallVec::new();
+                }
+            } else if !one(&pat, K::IdentifierPattern).is_ok_and(|head| ordinary_leaf(&head)) {
+                // Never publish a partial check for an unsupported binder tree.
+                return smallvec::SmallVec::new();
+            }
+        }
+        annotations
+    }
+
+    fn written_pattern_type_names(&self, pattern: Node) -> smallvec::SmallVec<[Node; 2]> {
+        let Some(pattern) = parameter_pattern(pattern) else {
+            return smallvec::SmallVec::new();
+        };
+        if let Some(ty) = value_annotation(&pattern, true) {
+            smallvec::smallvec![ty]
+        } else {
+            self.positional_type_names(&pattern)
+        }
+    }
+}
+
 pub(super) fn free_references(node: &Node) -> Vec<yu_syntax::SyntaxToken> {
     let mut reads = dependencies::Reads::default();
     reads.scan(node, "", &|_| false);
@@ -962,6 +1034,14 @@ impl Driver<'_> {
                                 self.check_ordinary_signature_name(ty)?;
                             }
                         }
+                        if module_binding
+                            && owner.is_none()
+                            && let Some(parameter) = open.as_ref()
+                        {
+                            for ty in self.positional_type_names(&parameter.node) {
+                                self.check_ordinary_signature_name(&ty)?;
+                            }
+                        }
                         params.push(Param::from_open(open));
                     }
                     // The first stage already owns the complete set.
@@ -1115,10 +1195,19 @@ impl Driver<'_> {
                 for parameter in lambda::parameters(&lambda) {
                     if let lambda::Parameter::Pattern(pat) = parameter
                         && let Some(node) = parameter_pattern(pat)
-                        && let Ok([_, annotation]) =
-                            children(&node, [K::IdentifierPattern, K::PatternTypeAnnotation])
                     {
-                        self.check_ordinary_signature_name(&one(&annotation, K::TypeExpression)?)?;
+                        if let Ok([_, annotation]) =
+                            children(&node, [K::IdentifierPattern, K::PatternTypeAnnotation])
+                        {
+                            self.check_ordinary_signature_name(&one(
+                                &annotation,
+                                K::TypeExpression,
+                            )?)?;
+                        } else {
+                            for ty in self.positional_type_names(&node) {
+                                self.check_ordinary_signature_name(&ty)?;
+                            }
+                        }
                     }
                 }
                 reads.case_choices = Some(dependencies::CaseChoices::default());

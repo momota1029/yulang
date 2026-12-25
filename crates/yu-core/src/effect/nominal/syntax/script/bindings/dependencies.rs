@@ -25,20 +25,30 @@ fn named_lambda_body(item: &Node, body: &Node) -> Option<Node> {
 
 // The local header is the other spelling of a lambda. Inspect the
 // written formal or result only, never its default expression or body.
-fn local_header_type_names(pattern: Node, function: bool) -> smallvec::SmallVec<[Node; 2]> {
+fn local_header_type_names(
+    d: &Driver<'_>,
+    pattern: Node,
+    function: bool,
+) -> (smallvec::SmallVec<[Node; 2]>, bool) {
     let mut annotations = smallvec::SmallVec::new();
     if !function {
-        annotations.extend(
-            parameter_pattern(pattern).and_then(|pattern| value_annotation(&pattern, true)),
-        );
-        return annotations;
+        let Some(pattern) = parameter_pattern(pattern) else {
+            return (annotations, false);
+        };
+        if let Some(ty) = value_annotation(&pattern, true) {
+            annotations.push(ty);
+            return (annotations, false);
+        }
+        // Like a local signature, a newly checked tuple must be in the
+        // ordinary body, not within a surrounding parameter pattern.
+        return (d.positional_type_names(&pattern), true);
     }
     let mut parts = pattern.children();
     let Some(head) = parts
         .next()
         .filter(|head| head.kind() == K::IdentifierPattern)
     else {
-        return annotations;
+        return (annotations, true);
     };
     if !plain_identifier(&head).is_some_and(|name| !matches!(name, "_" | "true" | "false"))
         || parts.clone().any(|part| {
@@ -48,7 +58,7 @@ fn local_header_type_names(pattern: Node, function: bool) -> smallvec::SmallVec<
             )
         })
     {
-        return annotations;
+        return (annotations, true);
     }
     for part in parts {
         if part.kind() == K::PatternTypeAnnotation {
@@ -57,12 +67,11 @@ fn local_header_type_names(pattern: Node, function: bool) -> smallvec::SmallVec<
             annotations.extend(
                 part.children()
                     .filter(|node| node.kind() == K::Pattern)
-                    .filter_map(parameter_pattern)
-                    .filter_map(|pat| value_annotation(&pat, true)),
+                    .flat_map(|pat| d.written_pattern_type_names(pat)),
             );
         }
     }
-    annotations
+    (annotations, true)
 }
 
 impl Driver<'_> {
@@ -103,6 +112,30 @@ impl Driver<'_> {
             }
             body.clone()
         } else {
+            // A module's ordinary positional binding has no callable
+            // body to visit. Check its written leaves, not its initializer.
+            if let Some(pattern) = item
+                .children()
+                .find(|n| n.kind() == K::BindingHeader)
+                .and_then(|header| one(&header, K::Pattern).ok())
+                .filter(|pattern| {
+                    pattern
+                        .first_child()
+                        .is_some_and(|head| head.kind() == K::ParenthesizedPattern)
+                })
+                .and_then(parameter_pattern)
+            {
+                let annotations = self.positional_type_names(&pattern);
+                if !annotations.is_empty() {
+                    if !item.ancestors().any(|n| excluded(n.kind())) {
+                        for ty in annotations {
+                            self.check_ordinary_signature_name(&ty)
+                                .map_err(|e| self.locate(&ty, e))?;
+                        }
+                    }
+                    return Ok(());
+                }
+            }
             let Some(expression) = named_lambda_body(item, &body) else {
                 return Ok(());
             };
@@ -131,8 +164,9 @@ impl Driver<'_> {
                             let lambda::Parameter::Pattern(pat) = parameter else {
                                 return None;
                             };
-                            value_annotation(&parameter_pattern(pat)?, true)
+                            Some(pat)
                         })
+                        .flat_map(|pat| self.written_pattern_type_names(pat))
                         .peekable();
                     // Only examine ancestors when there is an annotation
                     // to resolve. Defaults and nonordinary owners retain
@@ -161,9 +195,10 @@ impl Driver<'_> {
                         && let Ok(pattern) = one(header, K::Pattern)
                     {
                         let function = super::super::super::modules::function(&binding);
-                        let annotations = local_header_type_names(pattern, function);
+                        let (annotations, ordinary_body_only) =
+                            local_header_type_names(self, pattern, function);
                         if !annotations.is_empty()
-                            && (!function
+                            && (!ordinary_body_only
                                 || ordinary_owner(&binding)
                                     && binding.ancestors().skip(1).take_while(|n| n != &body).all(
                                         |n| !matches!(n.kind(), K::Pattern | K::BindingHeader),
