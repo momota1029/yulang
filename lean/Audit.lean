@@ -2816,6 +2816,12 @@ run_cmd do
 #print axioms Yulang.Statistics.Tables.train_only
 #print axioms Yulang.Statistics.Tables.holdout
 #print axioms Yulang.Statistics.Tables.cycle
+#print axioms Yulang.Statistics.DataFrame.cell_gather
+#print axioms Yulang.Statistics.DataFrame.compose
+#print axioms Yulang.Statistics.DataFrame.members
+#print axioms Yulang.Statistics.DataFrame.refine
+#print axioms Yulang.Statistics.DataFrame.probe
+#print axioms Yulang.Statistics.DataFrame.key_origin
 #print axioms Yulang.Statistics.Regression.influence
 #print axioms Yulang.Statistics.Regression.deleted
 #print axioms Yulang.Statistics.Regression.downdate
