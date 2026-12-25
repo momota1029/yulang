@@ -194,12 +194,34 @@ impl V {
         }
     }
 
-    pub(in super::super) fn append(mut self, right: V) -> Run<V> {
-        if self.len()? == 0 {
+    pub(in super::super) fn append(mut self, mut right: V) -> Run<V> {
+        let left_len = self.len()?;
+        if left_len == 0 {
             return Ok(right);
         }
-        if right.len()? == 0 {
+        let right_len = right.len()?;
+        if right_len == 0 {
             return Ok(self);
+        }
+        // A reverse fold grows the right operand. Only its last owner
+        // can discard a matched prefix and prepend in the same deque.
+        if left_len < right_len
+            && let Self::List(skip, xs) = &mut right
+            && let Some(Sequence::Flat(items, kind)) = Rc::get_mut(xs)
+        {
+            let left_kind = match &self {
+                Self::List(_, xs) => xs.kind(),
+                Self::ShotList(k) => Elements::Shots(k.source),
+                _ => return Err(Invalid),
+            };
+            items.drain(..*skip as usize);
+            *skip = 0;
+            *kind = left_kind.join(*kind);
+            items.try_reserve(left_len).map_err(|_| Invalid)?;
+            for i in (0..left_len).rev() {
+                items.push_front(self.at(i)?);
+            }
+            return Ok(right);
         }
         if let Self::List(skip, xs) = &mut self
             && let Some(data) = Rc::get_mut(xs)

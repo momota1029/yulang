@@ -59,9 +59,15 @@ pub(super) fn mark(p: &mut Program) {
                     live.read(x)
                 }
             }
-            Binary(dst, Arithmetic::Add, mut x, y) => {
-                live.read(y);
-                live.take(&mut x);
+            Binary(dst, Arithmetic::Add, mut x, mut y) => {
+                // Either end may own the growing list. Both operands
+                // must still see the input in an expression like xs + xs.
+                if x == y {
+                    live.read(x);
+                } else {
+                    live.take(&mut x);
+                    live.take(&mut y);
+                }
                 p.code[pc] = Binary(dst, Arithmetic::Add, x, y);
             }
             Binary(_, _, x, y) | Index(_, x, y) => {

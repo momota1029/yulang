@@ -307,7 +307,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         self.write(dst, v.expand());
                         continue;
                     }
-                    let mut right = self.read(y)?;
+                    let mut right = self.consume(y)?;
                     let mut left = self.consume(x)?;
                     if matches!(op, Arithmetic::Eq)
                         && let Some(id) = self.comparison(&mut left, &mut right)

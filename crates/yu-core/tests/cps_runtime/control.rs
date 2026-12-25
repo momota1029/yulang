@@ -267,6 +267,21 @@ say ([].fold input (\rest x -> rest + [x]))"#,
 }
 
 #[test]
+fn reverse_folds_keep_the_seed_and_live_suffixes() {
+    check(
+        r#"my seed = [7, 8, 9]
+my ys = (0..<1000).fold seed (\acc i -> [i] + acc)
+say: (builtin::length ys, ys[0], ys[999], ys[1000], seed)
+my twice xs = xs + xs
+my pair xs = ([1, 2] + xs, xs)
+say: twice seed
+say: pair seed
+say: [4, 2].fold seed (\acc i -> [i, i+1] + acc)"#,
+        "(1003, 999, 0, 7, [7, 8, 9])\n[7, 8, 9, 7, 8, 9]\n([1, 2, 7, 8, 9], [7, 8, 9])\n[2, 3, 4, 5, 7, 8, 9]\n",
+    );
+}
+
+#[test]
 fn a_fold_accumulator_can_suspend_before_the_first_replacement() {
     let t = check(
         r#"act coin:
@@ -278,6 +293,16 @@ my step acc =
     \x -> acc+[x+n]
 say:both:[7].fold [1] step"#,
         "[1, 9, 1, 10]\n",
+    );
+    assert_eq!(t.resumes, 2);
+    let t = check(
+        r#"act coin:
+    our toss: () -> bool
+my both(x: [coin] _) = catch x:
+    coin::toss(), k -> both(k true) + both(k false)
+my step acc x = [if coin::toss(): x else: x+1] + acc
+say: both: [7].fold [1,2,3] step"#,
+        "[7, 1, 2, 3, 8, 1, 2, 3]\n",
     );
     assert_eq!(t.resumes, 2);
 }
