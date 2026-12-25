@@ -1329,13 +1329,34 @@ impl Driver<'_> {
         Ok(None)
     }
 
+    // The caller can stand in another file than the written arrow.
     fn callback_signature(
         &self,
         ty: &Node,
         arrow: Node,
         bound: Option<Permission>,
     ) -> Check<Signature> {
-        let mut parts = ty.children().peekable();
+        self.read_signature(ty, arrow, bound)
+            .map_err(|e| self.locate(ty, e))
+    }
+
+    // The path of a linked structure belongs to its name.
+    fn endpoint_parts(&self, ty: &Node) -> std::iter::Peekable<impl Iterator<Item = Node> + use<>> {
+        let linked = self
+            .link
+            .is_some_and(|link| link.endpoint_structure(ty).is_some());
+        ty.children()
+            .filter(move |n| !linked || n.kind() != K::TypePathTail)
+            .peekable()
+    }
+
+    fn read_signature(
+        &self,
+        ty: &Node,
+        arrow: Node,
+        bound: Option<Permission>,
+    ) -> Check<Signature> {
+        let mut parts = self.endpoint_parts(ty);
         let input_arg = parts.next_if(Ty::argument);
         if parts.next().as_ref() != Some(&arrow)
             || parts.next().is_some()
@@ -1345,7 +1366,7 @@ impl Driver<'_> {
         }
         let input = self.callback_type(ty, input_arg)?;
         let result = one(&arrow, K::TypeExpression)?;
-        let mut parts = result.children().peekable();
+        let mut parts = self.endpoint_parts(&result);
         let row = parts
             .next_if(|c| c.kind() == K::BracketRow)
             .filter(|r| !Catalog::row_parameter(r));
@@ -1405,7 +1426,7 @@ impl Driver<'_> {
                         || self
                             .attached
                             .layouts
-                            .contains_key(self.bundled.annotation(&name, node)) =>
+                            .contains_key(self.annotated_layout(node, &name)) =>
                 {
                     return None;
                 }
@@ -1662,10 +1683,7 @@ impl Driver<'_> {
             if name == "_" {
                 return Ok(None);
             }
-            if let Some(layout) = self
-                .attached
-                .layouts
-                .get(self.bundled.annotation(&name, ty))
+            if let Some(layout) = self.attached.layouts.get(self.annotated_layout(ty, &name))
                 && layout.arity == 0
             {
                 return Ok(Some(Endpoint::Structure(layout.id)));
@@ -1674,6 +1692,20 @@ impl Driver<'_> {
                 && self.types.layout(owner).0 == 0
             {
                 return Ok(Some(Endpoint::Enum(owner)));
+            }
+            // The scalar reader takes an arrow for a compound type, and
+            // would leave an alias of a linked input unresolved.
+            if ty
+                .last_child()
+                .is_some_and(|n| n.kind() == K::TypeArrowTail)
+                && let Ok(Some(scalar)) = self.types_at(ty).aliases.scalar_endpoint_at(ty, &name)
+            {
+                if scalar == "unit" {
+                    return Ok(Some(Endpoint::Port(Ty::Unit)));
+                }
+                if let Some(base) = Base::from_name(scalar) {
+                    return Ok(Some(Endpoint::Port(Ty::Scalar(base))));
+                }
             }
         }
         Ty::read(&self.types, ty, arg).map(|ty| Some(Endpoint::Port(ty)))

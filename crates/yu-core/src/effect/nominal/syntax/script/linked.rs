@@ -227,6 +227,15 @@ impl Driver<'_> {
         Err(issue)
     }
 
+    // The key of the structure that an unapplied written name denotes. It
+    // belongs to the module of the annotation: another module can declare
+    // the same spelling.
+    pub(super) fn annotated_layout<'a>(&'a self, ty: &Node, name: &'a str) -> &'a str {
+        self.link
+            .and_then(|link| link.endpoint_structure(ty))
+            .unwrap_or_else(|| self.bundled.annotation(name, ty))
+    }
+
     // The exact installed companion path names the Prelude enum, not a
     // separately declared type. Lexical std and custom preludes stay local.
     pub(super) fn qualified_opt_annotation(&self, ty: &Node) -> bool {

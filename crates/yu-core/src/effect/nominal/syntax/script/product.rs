@@ -1311,7 +1311,10 @@ impl Driver<'_> {
             }
             if let Ok(inner) = lists::ungroup_element(item.clone())
                 && let Ok(name) = identifier(&inner)
-                && let Some(layout) = self.attached.layouts.get(&name)
+                && let Some(layout) = self
+                    .attached
+                    .layouts
+                    .get(self.annotated_layout(&inner, &name))
                 && layout.recursive
             {
                 return self.demand_family_list(arg, TreeFamily::Struct(layout.id), site);

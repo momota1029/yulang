@@ -10,6 +10,9 @@ fn compile(src: &str) -> Result<Script, Diagnostic> {
     Prelude::standard().unwrap().compile_script(src.into())
 }
 
+#[path = "script_modules/annotations.rs"]
+mod annotations;
+
 #[path = "script_modules/band.rs"]
 mod band;
 

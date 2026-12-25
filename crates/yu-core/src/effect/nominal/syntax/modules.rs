@@ -154,6 +154,8 @@ enum StructureAnnotation {
     StandardReference,
     Bare(String),
     Applied(String),
+    // The unapplied input of an arrow, whose head this node also holds.
+    Input(String),
 }
 
 struct TestReads {
@@ -565,6 +567,17 @@ impl Link {
     pub fn structure_annotation(&self, ty: &Node) -> Option<&str> {
         match self.annotations.get(ty)? {
             StructureAnnotation::Bare(owner) => Some(owner),
+            StructureAnnotation::Applied(_)
+            | StructureAnnotation::Input(_)
+            | StructureAnnotation::StandardReference => None,
+        }
+    }
+
+    // An endpoint of an arrow. The node of the input also carries the
+    // arrow, so it is not a use of the structure as the whole type.
+    pub fn endpoint_structure(&self, ty: &Node) -> Option<&str> {
+        match self.annotations.get(ty)? {
+            StructureAnnotation::Bare(owner) | StructureAnnotation::Input(owner) => Some(owner),
             StructureAnnotation::Applied(_) | StructureAnnotation::StandardReference => None,
         }
     }
@@ -572,7 +585,9 @@ impl Link {
     pub fn applied_structure_annotation(&self, ty: &Node) -> Option<&str> {
         match self.annotations.get(ty)? {
             StructureAnnotation::Applied(owner) => Some(owner),
-            StructureAnnotation::Bare(_) | StructureAnnotation::StandardReference => None,
+            StructureAnnotation::Bare(_)
+            | StructureAnnotation::Input(_)
+            | StructureAnnotation::StandardReference => None,
         }
     }
 
@@ -712,7 +727,11 @@ impl Link {
             && !in_row
             && parts.peek().is_none()
             && super::has_tokens(ty, [K::Identifier]);
-        if bare && self.type_aliases.contains_at(ty, name) {
+        let input = !qualified
+            && !in_row
+            && parts.peek().is_some_and(|n| n.kind() == K::TypeArrowTail)
+            && super::has_tokens(ty, [K::Identifier]);
+        if (bare || input) && self.type_aliases.contains_at(ty, name) {
             // The nearer transparent declaration hides an outer
             // nominal declaration. It owns no constructor slot.
             return Ok((None, false));
@@ -807,6 +826,12 @@ impl Link {
         if parts.peek().is_none() {
             return Ok((
                 Some(StructureAnnotation::Bare(decl.name.clone())),
+                shadows_std,
+            ));
+        }
+        if parts.peek().is_some_and(|n| n.kind() == K::TypeArrowTail) {
+            return Ok((
+                Some(StructureAnnotation::Input(decl.name.clone())),
                 shadows_std,
             ));
         }

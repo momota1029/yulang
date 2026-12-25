@@ -210,11 +210,15 @@ impl Driver<'_> {
             let owner = if let Some(id) = self.closed_enum_annotation(&child) {
                 TreeFamily::Enum(id)
             } else {
-                if child.first_child().is_some() {
+                let linked = self.link.and_then(|l| l.structure_annotation(&child));
+                if linked.is_none() && child.first_child().is_some() {
                     continue;
                 }
                 let name = identifier(&child).ok()?;
-                let layout = self.attached.layouts.get(&name)?;
+                let layout = self
+                    .attached
+                    .layouts
+                    .get(self.annotated_layout(&child, &name))?;
                 if !layout.recursive || layout.arity != 0 {
                     continue;
                 }

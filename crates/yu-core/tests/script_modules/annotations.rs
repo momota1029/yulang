@@ -1,0 +1,190 @@
+//! §2. A type name in an annotation denotes the declaration that the
+//! module of the annotation sees, also inside an arrow and a list.
+use std::fs;
+use yu_core::effect::nominal::syntax::{Cause, Diagnostic, Prelude, script::Script};
+
+const BOX: &str = "our struct b { w: int }
+our mb n = b { w: n }
+our gw(x: b): int = x.w
+";
+
+fn compile(main: &str, child: Option<&str>) -> Result<Script, Diagnostic> {
+    let root = tempfile::tempdir().unwrap();
+    if let Some(child) = child {
+        fs::write(root.path().join("s.yu"), child).unwrap();
+    }
+    Prelude::standard()
+        .unwrap()
+        .compile_at(main.into(), Some(&root.path().join("main.yu")), false)
+}
+
+fn prints(main: &str, child: Option<&str>, expected: &str) {
+    let mut output = Vec::new();
+    compile(main, child)
+        .unwrap_or_else(|e| panic!("{main}: {e:?}"))
+        .run(&mut output, 200)
+        .unwrap();
+    assert_eq!(String::from_utf8(output).unwrap(), expected, "{main}");
+}
+
+fn refused(main: &str, child: Option<&str>) -> Diagnostic {
+    match compile(main, child) {
+        Ok(_) => panic!("accepted: {main}"),
+        Err(e) => e,
+    }
+}
+
+fn flat(child: &str) -> String {
+    child.replace("our struct", "struct").replace("our ", "my ")
+}
+
+#[test]
+fn arrows_and_lists_accept_an_imported_structure() {
+    // `T` stands for the type as the importing module writes it.
+    for (body, expected) in [
+        ("my ap(g: int -> T): int = (g 3).w\nsay: ap mb", "3\n"),
+        ("my ap(g: T -> int): int = g (mb 3)\nsay: ap gw", "3\n"),
+        (
+            "my ap(g: T -> T): int = (g (mb 3)).w\nsay: ap \\x -> x",
+            "3\n",
+        ),
+        ("my ap(g: int -> [_] T): int = (g 3).w\nsay: ap mb", "3\n"),
+        ("my ap = \\(g: int -> T) -> (g 3).w\nsay: ap mb", "3\n"),
+        (
+            "struct h { f: int -> T }\nmy x = h { f: mb }\nsay: (x.f 3).w",
+            "3\n",
+        ),
+        (
+            "struct h { f: T -> int }\nmy x = h { f: gw }\nsay: x.f (mb 3)",
+            "3\n",
+        ),
+        ("my f(x: list T): int = x[0].w\nsay: f [mb 3]", "3\n"),
+        ("my f(x: list (T)): int = x[0].w\nsay: f [mb 3]", "3\n"),
+        (
+            "my f(x: list (T, int)): int = x[0].0.w\nsay: f [(mb 3, 1)]",
+            "3\n",
+        ),
+        (
+            "my f(x: list (list T)): int = x[0][0].w\nsay: f [[mb 3]]",
+            "3\n",
+        ),
+        (
+            "my l: list T = [mb 1, mb 2]\nsay: l.map \\x -> x.w",
+            "[1, 2]\n",
+        ),
+        (
+            "struct h { l: list T }\nmy x = h { l: [mb 3] }\nsay: x.l[0].w",
+            "3\n",
+        ),
+    ] {
+        let bare = body.replace('T', "b");
+        prints(&format!("{}{bare}", flat(BOX)), None, expected);
+        prints(&format!("use mod s::*\n{bare}"), Some(BOX), expected);
+        prints(
+            &format!("use mod s::{{b, mb, gw}}\n{bare}"),
+            Some(BOX),
+            expected,
+        );
+        prints(
+            &format!("use mod s::{{b as c, mb, gw}}\n{}", body.replace('T', "c")),
+            Some(BOX),
+            expected,
+        );
+        prints(
+            &format!("mod s;\nuse s::{{mb, gw}}\n{}", body.replace('T', "s::b")),
+            Some(BOX),
+            expected,
+        );
+    }
+}
+
+#[test]
+fn a_recursive_structure_keeps_its_list_of_children_when_imported() {
+    let tree = "our struct t { v: int, kids: list t }
+our leaf(n: int): t = t { v: n, kids: [] }
+";
+    for body in [
+        "my f(x: t): int = x.v\nsay: f: leaf 3",
+        "my f(x: list t): int = case x:\n    [] -> 0\n    [y, ..ys] -> y.v\nsay: f [leaf 3]",
+        "my f(x: list t): int = 3\nmy p = t { v: 1, kids: [leaf 4] }\nsay: f p.kids",
+        "my f(x: list t): int = 3\nsay: f []",
+        "my f(g: int -> t): int = (g 3).v\nsay: f leaf",
+    ] {
+        prints(&format!("{}{body}", flat(tree)), None, "3\n");
+        prints(&format!("use mod s::*\n{body}"), Some(tree), "3\n");
+    }
+}
+
+#[test]
+fn an_alias_at_an_arrow_input_does_not_depend_on_linking() {
+    for body in [
+        "type num = int\nmy f(g: num -> num): int = g 4\nsay: f \\n -> n + 1",
+        "type num = int\nmy f(g: num -> int): int = g 4\nsay: f \\n -> n + 1",
+    ] {
+        prints(body, None, "5\n");
+        prints(&format!("use mod s::*\n{body}"), Some(BOX), "5\n");
+    }
+}
+
+// Each annotation is in `s`, and the entry declares another `b`.
+#[test]
+fn a_structure_of_the_same_name_in_another_module_is_a_different_type() {
+    for (decl, call) in [
+        ("our f(x: list b): int = 1", "s::f [V]"),
+        ("our f(x: list (list b)): int = 1", "s::f [[V]]"),
+        ("our f(x: list (b, int)): int = 1", "s::f [(V, 1)]"),
+        ("our f(x: array b): int = 1", "s::f [V]"),
+        ("our f(x: opt (list b)): int = 1", "s::f (opt::just [V])"),
+        ("our f(x: list (opt b)): int = 1", "s::f [opt::just (V)]"),
+        (
+            "our f(g: int -> b): int =\n    my y = g 1\n    1",
+            "s::f \\n -> V",
+        ),
+        (
+            "our struct h { v: int -> b }\nour f(x: h): int = 1",
+            "s::f (s::h { v: \\n -> V })",
+        ),
+        (
+            "our struct h { v: list b }\nour f(x: h): int = 1",
+            "s::f (s::h { v: [V] })",
+        ),
+    ] {
+        let child = format!("{BOX}{decl}\n");
+        let inline = format!("mod s:\n    {}\n", child.trim_end().replace('\n', "\n    "));
+        for (header, child) in [("mod s;\n", Some(child.as_str())), (inline.as_str(), None)] {
+            let main = format!("{header}struct b {{ z: str }}\nsay: {call}");
+            prints(&main.replace('V', "s::mb 3"), child, "1\n");
+            refused(&main.replace('V', "b { z: \"x\" }"), child);
+        }
+    }
+    let child = format!("{BOX}our f(g: b -> int): int = g: mb 3\n");
+    let main = "mod s;\nstruct b { z: str }\nsay: s::f ";
+    prints(&format!("{main}s::gw"), Some(&child), "3\n");
+    refused(&format!("{main}\\(x: b) -> 1"), Some(&child));
+    // The entry's own declaration is nearer than an import of a rename.
+    prints(
+        "use mod s::{b as c, mb}\nstruct b { z: str }\nmy f(x: list b): int = 1\n\
+         my h(g: int -> c): int = (g 2).w\nmy k(g: int -> b): str = (g 2).z\n\
+         say: (f [b { z: \"x\" }], h mb, k \\n -> b { z: \"y\" })",
+        Some(BOX),
+        "(1, 2, y)\n",
+    );
+}
+
+#[test]
+fn an_unsupported_arrow_of_another_file_names_its_file() {
+    for decl in [
+        "our f(g: int -> b -> b): int = 3",
+        "our f(g: (b, int) -> int): int = 3",
+    ] {
+        let child = format!("{BOX}{decl}\n");
+        let issue = refused("use mod s::*\nsay: f 3", Some(&child));
+        assert!(matches!(issue.cause, Cause::Unsupported(_)), "{issue:?}");
+        let file = issue
+            .source
+            .as_ref()
+            .unwrap_or_else(|| panic!("{decl}: {issue:?}"));
+        assert_eq!(file.file_name().unwrap(), "s.yu");
+        assert!(issue.range.start >= BOX.len() && issue.range.end <= child.len());
+    }
+}

@@ -174,7 +174,8 @@ impl Catalog {
                     && fields.types.values().any(|ty| {
                         ty.descendants().any(|n| {
                             n.kind() == K::TypeExpression
-                                && plain_identifier(&n).is_some_and(|k| k == owner)
+                                && plain_identifier(&n)
+                                    == Some(owner.rsplit("::").next().unwrap_or(owner))
                         })
                     }),
                 rows,

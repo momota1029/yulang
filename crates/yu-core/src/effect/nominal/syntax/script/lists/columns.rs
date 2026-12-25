@@ -594,7 +594,10 @@ fn annotation(
         return Ok(RowShape::List(Rc::new(child)));
     }
     let mut parts = ty.children();
-    let name = if let Some(path) = parts.next() {
+    let linked = d.link.and_then(|link| link.structure_annotation(ty));
+    let name = if let Some(owner) = linked {
+        owner.to_owned()
+    } else if let Some(path) = parts.next() {
         let (module, leaf) = linked::member(label, path, parts)?;
         format!("{module}::{}", identifier(&leaf)?)
     } else {
@@ -603,7 +606,7 @@ fn annotation(
     if d.column_record(&name).is_some() {
         return record_shape(d, ty, fields, seen, name);
     }
-    if ty.first_child().is_some() {
+    if linked.is_none() && ty.first_child().is_some() {
         return Err(unsupported(ty));
     }
     fields.push(Some(ty));
