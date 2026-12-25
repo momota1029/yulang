@@ -1,6 +1,12 @@
 //! Read operations before any handler or call site. The mark is stable
 //! for the declaration, independent of the position of its first use.
-use super::super::super::{acts, branch::condition, children, expressions::strip};
+use super::super::super::{
+    acts,
+    aliases::{after_path, atomic, has_path},
+    branch::condition,
+    children,
+    expressions::strip,
+};
 use super::*;
 use crate::effect::call::Permission;
 
@@ -510,7 +516,7 @@ impl Catalog {
             let [id, ann] = children(&pat, [K::IdentifierPattern, K::PatternTypeAnnotation])?;
             let key = identifier(&id)?;
             let sig = one(&ann, K::TypeExpression)?;
-            let mut parts = sig.children().peekable();
+            let mut parts = after_path(&sig).peekable();
             let arg = parts.next_if(|n| Ty::argument(n) || n.kind() == K::NamedRecordType);
             let arrow = parts
                 .next()
@@ -570,7 +576,7 @@ impl Catalog {
                 return Err(unsupported(&sig));
             }
             let result = one(&arrow, K::TypeExpression)?;
-            let mut fields = result.children().peekable();
+            let mut fields = after_path(&result).peekable();
             let return_row = fields.next_if(|n| n.kind() == K::BracketRow);
             let result_arg = fields.next_if(|n| {
                 Ty::argument(n)
@@ -1304,9 +1310,7 @@ impl Ty {
             }
             if tokens(&item).next().is_none() {
                 group = one(&item, K::ParenthesizedTypeGroup).ok()?;
-            } else if item.first_child().is_none()
-                && tokens(&item).map(|t| t.kind()).eq([K::Identifier])
-            {
+            } else if atomic(&item) && tokens(&item).map(|t| t.kind()).eq([K::Identifier]) {
                 return types
                     .aliases
                     .primitive_at(&item, &identifier(&item).ok()?)
@@ -1352,6 +1356,16 @@ impl Ty {
             return Err(unsupported(ty));
         }
         let name = identifier(ty)?;
+        if has_path(ty) {
+            // Only an alias gives a path the meaning of a scalar.
+            return match types.aliases.linked_scalar_name(ty, &name) {
+                Some("unit") => Ok(Ty::Unit),
+                scalar => scalar
+                    .and_then(Base::from_name)
+                    .map(Ty::Scalar)
+                    .ok_or_else(|| unsupported(ty)),
+            };
+        }
         if types.aliases.canonical_at(ty, &name) == "unit" {
             return Ok(Ty::Unit);
         }

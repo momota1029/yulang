@@ -552,7 +552,8 @@ fn annotation(
         return anonymous_shape(d, &record, fields, seen);
     }
     if let Some(record) = d.types_at(ty).aliases.record(ty, false) {
-        let name = identifier(ty)?;
+        // Paths of two modules can start with the same name.
+        let name = super::super::super::aliases::ungroup_source(ty.clone()).to_string();
         if seen.contains(&name) {
             return Err(unsupported(ty));
         }
@@ -592,6 +593,10 @@ fn annotation(
             },
         )?;
         return Ok(RowShape::List(Rc::new(child)));
+    }
+    if d.types_at(ty).aliases.linked_scalar_at(ty).is_some() {
+        fields.push(Some(ty));
+        return Ok(RowShape::Leaf);
     }
     let mut parts = ty.children();
     let linked = d.link.and_then(|link| link.structure_annotation(ty));

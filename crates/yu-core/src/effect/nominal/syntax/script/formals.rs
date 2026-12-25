@@ -52,7 +52,7 @@ impl Driver<'_> {
                 // use the same lexical scalar resolution as annotations;
                 // an unresolved alias or a compound type is not classified
                 // by its spelling.
-                if !aliases.is_empty() || ty.first_child().is_some() {
+                if !aliases.is_empty() || !super::super::aliases::atomic(&ty) {
                     return Ok(());
                 }
                 let Some(name) = plain_identifier(&ty) else {

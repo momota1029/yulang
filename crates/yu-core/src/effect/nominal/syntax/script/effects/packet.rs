@@ -354,7 +354,7 @@ impl Payload {
     }
 
     pub(super) fn plain(t: &Node, types: &declarations::Scope) -> Check<Ty> {
-        let mut iter = t.children().peekable();
+        let mut iter = super::super::super::aliases::after_path(t).peekable();
         let arg = iter.next_if(Ty::argument);
         if iter.next().is_some() {
             return Err(unsupported(t));

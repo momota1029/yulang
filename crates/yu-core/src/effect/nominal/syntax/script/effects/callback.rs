@@ -1,5 +1,6 @@
 //! §5.4–5.5. The permissions on the path of a callback apply only
 //! to new delimiters. Its original callers keep their own visibility.
+use super::super::super::aliases::{after_path, has_path};
 use super::*;
 use crate::recursive::branch::handlers::visibility;
 #[cfg(test)]
@@ -1088,7 +1089,7 @@ struct StoredArrowParts {
 
 impl StoredArrowParts {
     fn endpoint(node: &Node, tail: K) -> Option<Node> {
-        let mut parts = node.children().filter(|n| n.kind() != tail);
+        let mut parts = after_path(node).filter(|n| n.kind() != tail);
         let Some(group) = parts.next() else {
             return Some(node.clone());
         };
@@ -1106,7 +1107,7 @@ impl StoredArrowParts {
         let leaf = product::transparent_type_group(&written, false).unwrap_or(written);
         // No nested row, nested arrow or composite endpoint belongs to
         // this single-stage scalar arrow ascription.
-        if let Some(child) = leaf.first_child() {
+        if let Some(child) = after_path(&leaf).next() {
             if child.kind() != K::ParenthesizedTypeGroup
                 || child.first_child().is_some()
                 || product::comma(&child)
@@ -1340,12 +1341,14 @@ impl Driver<'_> {
             .map_err(|e| self.locate(ty, e))
     }
 
-    // The path of a linked structure or an enum belongs to its name.
+    // The path of a linked structure, an enum or an alias belongs to
+    // its name.
     fn endpoint_parts(&self, ty: &Node) -> std::iter::Peekable<impl Iterator<Item = Node> + use<>> {
         let linked = self
             .link
             .is_some_and(|link| link.endpoint_structure(ty).is_some())
-            || self.annotated_enum(ty).is_some();
+            || self.annotated_enum(ty).is_some()
+            || identifier(ty).is_ok_and(|name| self.types_at(ty).aliases.contains_at(ty, &name));
         ty.children()
             .filter(move |n| !linked || n.kind() != K::TypePathTail)
             .peekable()
@@ -1422,6 +1425,7 @@ impl Driver<'_> {
             let resolved = match scope.aliases.scalar_endpoint_at(node, &name) {
                 Ok(Some(scalar)) => scalar,
                 Ok(None) => return None,
+                Err(()) if has_path(node) => return None,
                 Err(())
                     if scope.declared_type(&name)
                         || self

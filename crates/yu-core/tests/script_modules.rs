@@ -22,6 +22,9 @@ mod effects;
 #[path = "script_modules/enums.rs"]
 mod enums;
 
+#[path = "script_modules/types.rs"]
+mod types;
+
 #[test]
 fn unused_ordinary_signatures_reject_undeclared_type_names() {
     let prelude = Prelude::standard().unwrap();

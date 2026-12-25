@@ -55,6 +55,7 @@ mod effects;
 mod enums;
 mod imports;
 mod reexports;
+mod types;
 pub(super) use effects::{Names as EffectNames, Slot as EffectSlot};
 pub(super) use imports::{Imports, implicit_values, library_keys, operation_exports};
 use reexports::{Aliases, Origin, Pending};
@@ -88,6 +89,8 @@ pub(super) struct Link {
     annotations: HashMap<Node, StructureAnnotation>,
     imported_reference: bool,
     type_alias_names: HashSet<String>,
+    // The module and the name of each transparent alias that is exported.
+    exported_types: Vec<super::aliases::Target>,
     pub type_aliases: super::aliases::Aliases,
     pub alias_records: Vec<Node>,
     // Keep this lexical choice at the annotation, not at the site that
@@ -216,6 +219,8 @@ struct Scope {
     enum_globs: Vec<String>,
     enums: HashMap<String, usize>,
     effects: HashMap<String, usize>,
+    // Transparent aliases. They have no position in the stream.
+    types: HashSet<String>,
     // The enclosing file's projection, also for its inline modules.
     control_names: bool,
     parent: Option<usize>,
@@ -530,60 +535,6 @@ impl Link {
             return Ok(None);
         };
         Ok(self.structure(key))
-    }
-
-    fn collect_type_aliases(&self) -> Result<(super::aliases::Aliases, Vec<Node>), Diagnostic> {
-        use super::aliases::Aliases;
-        let mut frames = Vec::with_capacity(self.scopes.len());
-        let mut by_root = Vec::new();
-        let mut records = Vec::new();
-        for scope in &self.scopes {
-            let Some(root) = &scope.type_scope_root else {
-                frames.push(Aliases::default());
-                continue;
-            };
-            let parent = scope.parent.and_then(|i| frames.get(i));
-            if scope.imports.has_named() {
-                for decl in root
-                    .children()
-                    .filter_map(|node| {
-                        if node.kind() == K::Statement {
-                            node.first_child()
-                        } else {
-                            Some(node)
-                        }
-                    })
-                    .filter(super::aliases::declaration)
-                {
-                    let name = identifier(&decl)?;
-                    if scope.imports.conflicts(&name) {
-                        return Err(self.locate(&decl, error(&decl, Cause::Duplicate(name))));
-                    }
-                }
-            }
-            let nominal_imports = scope
-                .imports
-                .spellings()
-                .filter(|name| match scope.imports.lookup(name, root) {
-                    Ok(Some(key)) => {
-                        self.structures.contains_key(key) || key == super::prelude::REFERENCE_KEY
-                    }
-                    Ok(None) => false,
-                    // A parent alias cannot erase an ambiguity here.
-                    Err(_) => true,
-                })
-                .map(str::to_owned)
-                .collect();
-            let (aliases, local_records) = Aliases::collect_linked(root, parent, nominal_imports)
-                .map_err(|e| self.locate(root, e))?;
-            records.extend(local_records);
-            by_root.push((root.clone(), aliases.clone()));
-            frames.push(aliases);
-        }
-        Ok((
-            Aliases::scoped(by_root, |body, e| self.locate(body, e))?,
-            records,
-        ))
     }
 
     // Type annotations may be revisited at a call site in a different
@@ -1324,7 +1275,9 @@ impl<'a> At<'a> {
                     return Ok(Some(self.resolved(key)));
                 }
             }
-            if let Some(key) = frame.imports.lookup(name, site)? {
+            if let Some(key) = frame.imports.lookup(name, site)?
+                && !types::is_key(key)
+            {
                 return Ok(Some(self.resolved(key)));
             }
             scope = frame.parent;
@@ -1367,6 +1320,11 @@ impl PathScope<'_> {
 
     pub fn path(self, head: &Node, tails: &[Node]) -> Result<String, Diagnostic> {
         let key = self.path_origin(head, tails)?.key;
+        if types::is_key(&key)
+            && let Some(leaf) = tails.last()
+        {
+            return Err(error(leaf, Cause::Unknown(identifier(leaf)?)));
+        }
         Ok(match self.position {
             Some(i) => self.link.at(i).resolved(key),
             None => key,
@@ -1510,10 +1468,7 @@ impl Loader<'_> {
                 K::EnumDeclaration => self.enumeration(id, &node)?,
                 K::BindingStatement | K::StructDeclaration | K::TypeDeclaration => {
                     if super::aliases::declaration(&node) {
-                        if tokens(&node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw)) {
-                            return Err(unsupported(&node));
-                        }
-                        self.link.type_alias_names.insert(identifier(&node)?);
+                        self.type_alias(id, &node)?;
                         continue;
                     }
                     let (head, names) = if node.kind() != K::BindingStatement {
@@ -1586,6 +1541,7 @@ impl Loader<'_> {
             self.link.owners.push(id);
             self.link.items.push(node);
         }
+        self.link.check_exported_types(id, root)?;
         Ok(id)
     }
 

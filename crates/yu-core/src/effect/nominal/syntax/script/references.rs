@@ -471,7 +471,7 @@ impl Driver<'_> {
         let numeric_center = annotation.and_then(|ty| {
             let grouped = product::transparent_type_group(ty, false);
             let ty = grouped.as_ref().unwrap_or(ty);
-            if ty.first_child().is_some() || !has_tokens(ty, [K::Identifier]) {
+            if !super::super::aliases::atomic(ty) || !has_tokens(ty, [K::Identifier]) {
                 return None;
             }
             let base = self
@@ -508,7 +508,7 @@ impl Driver<'_> {
         };
         let center = |loc: &Location| {
             let ty = self.required_written_field(loc.annotation.as_ref()?, path)?;
-            if ty.first_child().is_some() || !has_tokens(&ty, [K::Identifier]) {
+            if !super::super::aliases::atomic(&ty) || !has_tokens(&ty, [K::Identifier]) {
                 return None;
             }
             let base = self

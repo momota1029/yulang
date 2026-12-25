@@ -189,7 +189,7 @@ impl Driver<'_> {
                 if self.standard_str_annotation(&component) {
                     return Some(Base::Str);
                 }
-                if component.first_child().is_some()
+                if !super::super::aliases::atomic(&component)
                     || !tokens(&component).map(|t| t.kind()).eq([K::Identifier])
                 {
                     return None;
@@ -209,7 +209,9 @@ impl Driver<'_> {
     ) -> Option<(Option<String>, Base)> {
         let (row, value) = self.reference_annotation_arguments(ty, after_result_row)?;
         let key = open_argument(&row)?;
-        if value.first_child().is_some() || !tokens(&value).map(|t| t.kind()).eq([K::Identifier]) {
+        if !super::super::aliases::atomic(&value)
+            || !tokens(&value).map(|t| t.kind()).eq([K::Identifier])
+        {
             return None;
         }
         let center = self

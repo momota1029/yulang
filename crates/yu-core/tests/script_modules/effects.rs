@@ -21,7 +21,7 @@ fn compile(main: &str, files: Files) -> Result<Script, Diagnostic> {
         .compile_at(main.into(), Some(&root.path().join("main.yu")), false)
 }
 
-fn prints(main: &str, files: Files, expected: &str) {
+pub fn prints(main: &str, files: Files, expected: &str) {
     let mut output = Vec::new();
     compile(main, files)
         .unwrap_or_else(|e| panic!("{main}: {e:?}"))
@@ -30,7 +30,7 @@ fn prints(main: &str, files: Files, expected: &str) {
     assert_eq!(String::from_utf8(output).unwrap(), expected, "{main}");
 }
 
-fn refused(main: &str, files: Files) -> Cause {
+pub fn refused(main: &str, files: Files) -> Cause {
     match compile(main, files) {
         Ok(_) => panic!("accepted: {main}"),
         Err(e) => e.cause,
@@ -38,7 +38,7 @@ fn refused(main: &str, files: Files) -> Cause {
 }
 
 /// The same child as an indented module and as a file.
-fn both(child: &str, main: &str, expected: &str) {
+pub fn both(child: &str, main: &str, expected: &str) {
     let body = child.trim_end().replace('\n', "\n    ");
     prints(&format!("mod o:\n    {body}\n{main}"), &[], expected);
     prints(&format!("mod o;\n{main}"), &[("o", child)], expected);

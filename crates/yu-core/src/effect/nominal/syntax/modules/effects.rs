@@ -48,7 +48,7 @@ pub(super) struct Effect {
     /// The path from the entry, for a declaration in a child module. An
     /// act takes its own name instead when no other effect has it.
     path: Option<String>,
-    error: bool,
+    pub(super) error: bool,
 }
 
 pub(super) fn path(mut head: String, tails: &[Node]) -> Result<String, Diagnostic> {

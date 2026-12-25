@@ -18,7 +18,10 @@ impl At<'_> {
             .exported
             .keys()
             .chain(frame.aliases.0.keys())
-            .filter(|name| self.link.origins(scope, name, reader).take(2).count() == 1)
+            .filter(|name| {
+                let mut origins = self.link.origins(scope, name, reader);
+                origins.next().is_some_and(|o| !types::is_key(&o.key)) && origins.next().is_none()
+            })
             .map(|name| effects::spelling(name).0.to_owned())
             .collect();
         names.sort_unstable();
@@ -375,6 +378,21 @@ impl Link {
         }))
     }
 
+    /// Export a declaration that has no position under its own key.
+    pub(super) fn export_type(&mut self, scope: usize, name: String, key: String, wide: bool) {
+        let alias = Alias {
+            first: (0, 0, 0),
+            wide,
+            origin: Origin {
+                key: key.clone(),
+                position: None,
+                private: None,
+            },
+        };
+        let choices = self.scopes[scope].aliases.0.entry(name).or_default();
+        choices.insert(key, alias);
+    }
+
     fn visible_origin(&self, origin: &Origin, mut owner: usize) -> bool {
         let Some(limit) = origin.private else {
             return true;
@@ -588,7 +606,9 @@ impl Link {
                 let frame = &self.scopes[owner];
                 if !self.visible_origin(&origin, owner)
                     || !effect
-                        && (frame.local.contains_key(alias) || frame.enums.contains_key(alias))
+                        && (frame.local.contains_key(alias)
+                            || frame.enums.contains_key(alias)
+                            || frame.types.contains(alias))
                     || effect && frame.effects.contains_key(written)
                 {
                     return;
@@ -674,6 +694,7 @@ impl Link {
                     && !self.structures.contains_key(&alias.origin.key)
                     && !self.enums.contains_key(&alias.origin.key)
                     && !self.effects.contains_key(&alias.origin.key)
+                    && !types::is_key(&alias.origin.key)
                     && alias.origin.key != super::super::prelude::REFERENCE_KEY
                     && let Some(label) = self.qualified_name(owner, name, true)
                 {

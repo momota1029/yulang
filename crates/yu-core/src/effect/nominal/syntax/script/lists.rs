@@ -162,7 +162,7 @@ pub(super) fn element_type(
 }
 
 pub(super) fn scalar_element(types: &super::super::declarations::Scope, arg: &Node) -> Check<Base> {
-    if arg.first_child().is_some() || !tokens(arg).map(|t| t.kind()).eq([K::Identifier]) {
+    if !super::super::aliases::atomic(arg) || !tokens(arg).map(|t| t.kind()).eq([K::Identifier]) {
         return Err(unsupported(arg));
     }
     types

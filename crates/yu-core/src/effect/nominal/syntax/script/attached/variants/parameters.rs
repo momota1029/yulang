@@ -159,7 +159,7 @@ impl Driver<'_> {
                 _ => Err(unsupported(ty)),
             };
         }
-        if ty.first_child().is_none()
+        if super::super::super::super::aliases::atomic(ty)
             && let Some(base) = self.types_at(ty).aliases.primitive_at(ty, &name)
         {
             return Ok(ParameterField::Scalar(base));

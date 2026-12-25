@@ -1049,7 +1049,7 @@ fn result_type(aliases: &super::super::aliases::Aliases, ty: &Node) -> Check<Res
 }
 
 fn primitive(aliases: &super::super::aliases::Aliases, ty: &Node) -> Check<Base> {
-    if ty.first_child().is_some() {
+    if !super::super::aliases::atomic(ty) {
         return Err(unsupported(ty));
     }
     aliases

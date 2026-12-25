@@ -197,7 +197,7 @@ impl Driver<'_> {
         for scalar in [0, 1] {
             let key = ungroup_element(args[scalar].clone()).ok()?;
             let child = ungroup_element(args[1 - scalar].clone()).ok()?;
-            if key.first_child().is_some() {
+            if !super::super::super::aliases::atomic(&key) {
                 continue;
             }
             let Some(base) = self
