@@ -37,6 +37,50 @@ fn covariant_product_choices_keep_all_results_and_reject_dormant_bad_uses() {
 }
 
 #[test]
+fn a_missing_joined_tuple_position_is_checked_before_execution() {
+    let source = include_str!("fixtures/missing-joined-position.yu");
+    let lowering = "compile error [yulang.lowering]: source has lowering errors";
+    let detail = "type shape `tuple with 1 positional field` is not compatible with required shape `tuple field .1`";
+    let check = |arguments: &[&str], diagnostic: &str| {
+        let out = cli(arguments);
+        assert!(!out.status.success(), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(diagnostic)
+                && String::from_utf8_lossy(&out.stderr).contains(detail),
+            "{out:?}"
+        );
+        if arguments[0] == "run" {
+            assert!(
+                String::from_utf8_lossy(&out.stderr)
+                    .contains("run `yulang check` to see source ranges")
+            );
+        }
+    };
+    let start = source.find(".1").unwrap();
+    check(&["run", "-e", source], lowering);
+
+    let root = tempfile::tempdir().unwrap();
+    let direct = root.path().join("direct.yu");
+    std::fs::write(&direct, source).unwrap();
+    let issue = format!("direct.yu:{start}..{}: InconsistentTypes", start + 2);
+    check(&["check", direct.to_str().unwrap()], &issue);
+    std::fs::write(
+        root.path().join("producer.yu"),
+        "our f b=if b: (1,) else: (1,2)\n",
+    )
+    .unwrap();
+    let path = root.path().join("main.yu");
+    let entry = "use mod producer::*\nour g b=(f b).1\nsay 3";
+    std::fs::write(&path, entry).unwrap();
+    let path = path.to_str().unwrap();
+    let start = entry.find(".1").unwrap();
+    let issue = format!("main.yu:{start}..{}: InconsistentTypes", start + 2);
+    check(&["check", path], &issue);
+    check(&["run", path], lowering);
+}
+
+#[test]
 fn a_branch_transports_a_closure_list_without_calling_it() {
     let source = include_str!("fixtures/closure-list-choice.yu");
     let output = cli(&["run", "--print-roots", "-e", source]);

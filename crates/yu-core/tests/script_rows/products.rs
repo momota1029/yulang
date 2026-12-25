@@ -638,6 +638,32 @@ fn fixed_product_joins_check_dormant_consumers_after_reopening() {
 }
 
 #[test]
+fn a_numeric_projection_requires_the_position_of_every_supplied_tuple() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        include_str!("../fixtures/missing-joined-position.yu"),
+        "our g b=(if b: (1,) else: (1,2)).1\nsay 3",
+        "our g b=(if b: (1,2) else: (1,)).1\nsay 3",
+        "our f b=if b: (1,) else: (1,2)\nour g b={my alias=f b;alias.1}\nsay 3",
+        "our f b=if b: (1,) else: (1,2)\nmy identity x=x\nour g b=(identity (f b)).1\nsay 3",
+    ] {
+        let issue = lib.compile_script(source.into()).err().expect(source);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}: {issue:?}");
+        assert_eq!(&source[issue.range], ".1", "{source}");
+    }
+    let source =
+        "our f b=if b: (1,) else: (1,2)\nour second p=p.1\n(second (1,2), second (3,4,5), (7,).0)";
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        ["(2, 4, 7)"]
+    );
+    // A supplied tuple width in an unrelated function is not a lower
+    // bound of the receiver. A generic numeric selector remains open.
+    let source = "our f b=if b: (1,) else: (1,2)\nour next p=p.1\nnext (1,2)";
+    assert_eq!(compile(source).run(&mut Vec::new(), 128).unwrap(), ["2"]);
+}
+
+#[test]
 fn same_width_products_and_record_width_keep_their_previous_join() {
     check(
         "our f b=if b: (1,\"a\") else: (2,3)\n(f true,f false)",

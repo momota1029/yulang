@@ -169,6 +169,22 @@ fn covariant_fixed_product_choices_agree_with_the_script() {
 }
 
 #[test]
+fn numeric_union_projection_is_checked_before_cps_translation() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        include_str!("../fixtures/missing-joined-position.yu"),
+        "our g b=(if b: (1,) else: (1,2)).1\nsay 3",
+    ] {
+        let Err(Error::Script(issue)) = lib.compile_cps_program_at(source.into(), None) else {
+            panic!("expected a written numeric projection error: {source}");
+        };
+        assert_eq!(issue.cause, Cause::InconsistentTypes);
+        assert_eq!(&source[issue.range], ".1");
+    }
+}
+
+#[test]
 fn closure_list_choice_preserves_branch_effects() {
     check(
         include_str!("../fixtures/closure-list-choice.yu"),

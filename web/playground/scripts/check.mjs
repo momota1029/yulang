@@ -2806,6 +2806,19 @@ for (const source of [
     assert.equal(bad.stdout, "", source);
 }
 
+// A dormant numeric selector cannot read a missing alternative field.
+for (const source of [
+    read("../../../crates/yu-core/tests/fixtures/missing-joined-position.yu").toString("utf8"),
+    "our g b=(if b: (1,) else: (1,2)).1\nsay 3",
+    "our f b=if b: (1,) else: (1,2)\nmy identity x=x\nour g b=(identity (f b)).1\nsay 3",
+]) {
+    const bad = run(source);
+    assert.equal(bad.error?.message, "InconsistentTypes", source);
+    assert.equal(bad.stdout, "", source);
+    const start = source.indexOf(".1");
+    assert.deepEqual([bad.error.start, bad.error.end], [start, start + 2], source);
+}
+
 // Each selected branch carries its entire homogeneous closure list.
 const closureListChoice = run(read("../../../crates/yu-core/tests/fixtures/closure-list-choice.yu").toString("utf8"));
 assert.equal(closureListChoice.error, null);
