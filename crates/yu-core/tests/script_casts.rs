@@ -367,3 +367,134 @@ fn every_component_needs_its_own_rule() {
         refused(body);
     }
 }
+
+const MIXED: &str = "my f b = if b: u else: 1\n";
+
+fn mixed(body: &str, expected: &str) {
+    results(&format!("{MIXED}{body}"), expected);
+}
+
+#[test]
+fn a_branch_keeps_the_value_of_the_arm_that_ran() {
+    for (body, expected) in [
+        ("(f true, f false)", "(user_id { raw: 7 }, 1)"),
+        (
+            "my g n = if n == 0: u elsif n == 1: 1 elsif n == 2: (1,2) else: \"s\"\n(g 0, g 1, g 2, g 3)",
+            "(user_id { raw: 7 }, 1, (1, 2), \"s\")",
+        ),
+        (
+            "my g b = if b: opt::just (f b) else: opt::just (1,2)\n(g true, g false)",
+            "(opt::just(user_id { raw: 7 }), opt::just (1, 2))",
+        ),
+        (
+            "my g b = if b: (u,1) else: (1,2)\n((g true).0, (g false).0, (g true).1 + (g false).1)",
+            "(user_id { raw: 7 }, 1, 3)",
+        ),
+        (
+            "struct box 'a {value:'a}\nmy g b = box {value:f b}\n((g true).value, (g false).value)",
+            "(user_id { raw: 7 }, 1)",
+        ),
+        (
+            "my g b = (\\n -> (f b, n))\nmy h = g true\nh 3",
+            "(user_id { raw: 7 }, 3)",
+        ),
+        ("my id x = x\nid (f true)", "user_id { raw: 7 }"),
+    ] {
+        mixed(body, expected);
+    }
+}
+
+#[test]
+fn an_expected_type_converts_only_the_members_that_need_it() {
+    for (body, expected) in [
+        (
+            "my g b =\n    my x:int = f b\n    x\n(g true, g false)",
+            "(7, 1)",
+        ),
+        ("my g(b:bool):int = f b\n(g true, g false)", "(7, 1)"),
+        ("(use_int (f true), use_int (f false))", "(8, 2)"),
+        (
+            "my g(x:user_id) = x.raw * 10\n(g (f true), g (f false))",
+            "(70, 10)",
+        ),
+        ("my ap x = use_int x\n(ap (f true), ap (f false))", "(8, 2)"),
+        ("my x:(int,int) = (f true, f false)\nx", "(7, 1)"),
+        (
+            "struct box 'a {value:'a}\nmy g b = box {value:f b}\nmy x:box int = g true\n(x.value, (g false).value)",
+            "(7, 1)",
+        ),
+        (
+            "my g b = opt::just (f b)\nmy x:opt int = g true\nmy y:opt int = g false\n(x,y)",
+            "(opt::just 7, opt::just 1)",
+        ),
+        ("my h(k:bool->int) = k true + k false\nh f", "8"),
+        // Every member uses its own rule.
+        (
+            "struct o {r:int}\ncast(x:o): int = x.r * 100\nmy g n = if n == 0: u elsif n == 1: 1 else: o {r:3}\nmy h n =\n    my x:int = g n\n    x\n(h 0, h 1, h 2)",
+            "(7, 1, 300)",
+        ),
+    ] {
+        mixed(body, expected);
+    }
+}
+
+#[test]
+fn a_converted_union_keeps_its_source_type() {
+    check(
+        &format!(
+            "{RULES}
+struct box 'a {{value:'a}}
+my u = user_id {{raw:7}}
+our f b = if b: u else: 1
+our g b = box {{value:f b}}
+our h b = if b: (u,\"a\") else: (1,\"b\")
+our c (b:bool):int = f b
+(f true, c true, c false)"
+        ),
+        &[
+            ("f", "bool -> (int | user_id)"),
+            ("g", "bool -> box (int | user_id)"),
+            ("h", "bool -> ((int | user_id), str)"),
+            ("c", "bool -> int"),
+        ],
+        &["(user_id { raw: 7 }, 7, 1)"],
+    );
+}
+
+#[test]
+fn every_member_of_a_union_needs_its_own_rule() {
+    for body in [
+        "my g b = if b: u else: \"s\"\nmy x:int = g true",
+        "my g n = if n == 0: u elsif n == 1: 1 else: \"s\"\nmy use_int(n:int) = n\nuse_int (g 0)",
+        "my g b = if b: (1,2) else: u\nmy x:int = g false",
+        "my x:float = f true",
+        "my x:(int,int) = if true: (u,1) else: (1,\"s\")",
+    ] {
+        refused(&format!("{MIXED}{body}"));
+    }
+}
+
+// Mixed scalars share one untagged register, so a rule for one of them
+// cannot be selected at run time.
+#[test]
+fn a_rule_is_not_selected_between_mixed_scalars() {
+    refused("cast(x:str): int = 9\nmy g b = if b: \"s\" else: 1\nmy x:int = g true");
+}
+
+#[test]
+fn a_mixed_value_is_refused_where_its_member_is_unknown() {
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "[u,1]",
+        "f true == f false",
+        "f true + 1",
+        "(f true).raw",
+        "(f true) 1",
+        "my xs:list int = [f true]",
+        "case f true:\n    x -> x",
+        "my g b =\n    my $x = f b\n    $x\ng true",
+    ] {
+        let src = format!("{RULES}\nmy u = user_id {{raw:7}}\n{MIXED}{body}");
+        assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+    }
+}

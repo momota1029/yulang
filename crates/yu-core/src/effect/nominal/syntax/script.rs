@@ -1486,6 +1486,10 @@ enum Data {
     Queue(usize),
     Closure(usize),
     Variant(usize, Option<Rc<effects::Visibility>>),
+    // A value whose branches have different representations. The slot
+    // keeps which branch ran. Only a use that treats every member on its
+    // own may open it, so any other use has no arm for it and is refused.
+    Choice(usize),
     Parser(Arc<crate::recursive::branch::recognizer::Rule>),
     RuleAction(Rc<rule::Action>),
     Function(Rc<bindings::Definition>),

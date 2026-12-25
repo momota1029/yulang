@@ -1111,6 +1111,27 @@ impl Boundary {
             self.reading.returned(self, g, i, pos, &ty);
             return ty;
         }
+        self.read_open(g, i, pos)
+    }
+
+    // The members of a join, exposing the parameters of a constructor that
+    // several of them share. A closed block has no slots to join.
+    fn read_member(&self, g: &Graph, ids: &[Id], i: Id) -> Ty {
+        let head = |id: &Id| g.variants.get(id).map(|(head, _)| head);
+        if head(&i).is_some_and(|x| {
+            joins::by_slot(x)
+                && ids
+                    .iter()
+                    .any(|j| *j != i && head(j).is_some_and(|y| x.owner == y.owner))
+        }) {
+            #[cfg(test)]
+            self.reading.enter(g);
+            return self.read_open(g, i, true);
+        }
+        self.read(g, i, true)
+    }
+
+    fn read_open(&self, g: &Graph, i: Id, pos: bool) -> Ty {
         let p = &g.ports[i];
         let ty = if let Some(a) = p.arrow {
             let mut arguments = Box::default();
@@ -1269,7 +1290,7 @@ impl Boundary {
                 if !vars.is_empty() || lower != Bound::default() {
                     parts.push(Ty::Output(vars, lower));
                 }
-                parts.extend(ids.iter().map(|&id| self.read(g, id, true)));
+                parts.extend(ids.iter().map(|&id| self.read_member(g, ids, id)));
                 Ty::join(parts)
             } else {
                 Ty::Output(vars, lower)

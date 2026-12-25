@@ -582,6 +582,7 @@ impl Graph {
     // separate when the other branch already contributes a scalar.
     pub fn join_values(&mut self, left: Id, right: Id) -> Id {
         let out = self.port();
+        self.branches(out, [left, right]);
         if self.ports[left].result == lists::ResultKind::Empty
             && self.ports[right].result == lists::ResultKind::Empty
         {
@@ -1024,7 +1025,7 @@ impl Graph {
             || !self.indexed_writes.is_empty()
             || self.casts.is_some()
             || !self.operators.is_empty()
-            || self.has_enum_heads()
+            || self.has_nominal_heads()
             || self.has_dense_operations()
         {
             return None;

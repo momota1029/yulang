@@ -4,6 +4,7 @@
 //! inputs are the only positions with the opposite direction.
 use super::*;
 use product::Product;
+use std::collections::BTreeMap;
 
 // Expected types are finite, but their ports may share recursive nominals.
 const DEPTH: usize = 32;
@@ -16,6 +17,8 @@ pub(super) struct Boundaries {
     // The declared shape of an input, whose own port is shared by every
     // use of the argument.
     written: HashMap<Id, Id>,
+    // The two values that meet at a branch.
+    branches: HashMap<Id, [Id; 2]>,
     pending: Vec<Pending>,
 }
 
@@ -49,6 +52,7 @@ impl Graph {
                     rules: d.casts.clone(),
                     enums: d.types.enums().filter(|&i| d.covariant_enum(i)).collect(),
                     written: HashMap::new(),
+                    branches: HashMap::new(),
                     pending: Vec::new(),
                 })
             }),
@@ -111,6 +115,12 @@ impl Graph {
         }
     }
 
+    pub(super) fn branches(&mut self, out: Id, sources: [Id; 2]) {
+        if let Some(casts) = &mut self.casts {
+            casts.branches.insert(out, sources);
+        }
+    }
+
     fn fields(&self, target: Id) -> Option<Product<Id>> {
         let casts = self.casts.as_ref()?;
         let id = match self.variants.get(&target) {
@@ -140,7 +150,10 @@ impl Graph {
             if !self.casts.as_ref().unwrap().rules.contains_key(to) {
                 return value;
             }
-            let Some(from) = self.ground_name(value, false) else {
+            let Some(from) = self
+                .ground_name(value, false)
+                .filter(|_| !self.joined(value))
+            else {
                 self.delay(value, target, Side::Result);
                 return target;
             };
@@ -167,6 +180,12 @@ impl Graph {
         let Some(fields) = self.fields(target) else {
             return value;
         };
+        // Demanding the parts of the join would equate its branches first.
+        if let Some(&[left, right]) = self.casts.as_ref().unwrap().branches.get(&value) {
+            let left = self.enter(left, target);
+            self.flow(left, target);
+            return self.enter(right, target);
+        }
         let parts = fields.keys().map(|k| (k.clone(), self.port())).collect();
         let domain = self.product_like(target, &parts, false);
         self.flow(value, domain);
@@ -347,6 +366,17 @@ impl Graph {
                         continue;
                     }
                 }
+                // Every member has its own conversion or is already in the
+                // target. The runtime tag selects one of them.
+                Side::Result
+                    if !evidence.has_open_source(value, &open)
+                        && let Some(refused) = evidence.each_member(value, target, self) =>
+                {
+                    for &from in &refused {
+                        self.flow(from, target);
+                    }
+                    continue;
+                }
                 Side::Result => {
                     if let (Some(from), Some(to)) = (
                         evidence.ground_name(value, false),
@@ -361,6 +391,75 @@ impl Graph {
             }
             self.connect(p);
         }
+    }
+
+    // An alternative is not an ordinary edge until the defaults settle.
+    fn joined(&self, value: Id) -> bool {
+        self.product_bounds.contains_key(&value)
+            || self
+                .defaults
+                .iter()
+                .any(|d| alternative(d) && d.to == value)
+    }
+
+    // §6.5. Treat the members of a union on their own and return those the
+    // target refuses. None for a single source, which keeps the check of
+    // its whole domain, and for a union no rule applies to.
+    fn each_member(&self, value: Id, target: Id, targets: &Self) -> Option<Vec<Id>> {
+        let to = targets.ground_name(target, true)?;
+        let members = self.members(value)?;
+        if members.len() < 2 || !members.keys().any(|from| self.rule(from, to)) {
+            return None;
+        }
+        let included = |from: &str| {
+            from == to
+                || Base::from_name(from)
+                    .zip(Base::from_name(to))
+                    .is_some_and(|(x, y)| x.below(y))
+        };
+        // Scalars share one register without a tag, so two of them cannot
+        // select different conversions.
+        let scalar = |from: &str| Base::from_name(from).is_some();
+        let tagged = members.keys().filter(|from| scalar(from)).count() < 2;
+        members
+            .iter()
+            .filter(|&(from, _)| {
+                !included(from) && !(self.rule(from, to) && (tagged || !scalar(from)))
+            })
+            // A source found only by the evidence has no port to report.
+            .map(|(_, &id)| (id < targets.ports.len()).then_some(id))
+            .collect()
+    }
+
+    // The name of every source and a port that supplies it. None when one of them has no name.
+    fn members(&self, value: Id) -> Option<BTreeMap<&str, Id>> {
+        let mut names = BTreeMap::new();
+        let mut seen = HashSet::from([value]);
+        let mut work = vec![value];
+        while let Some(id) = work.pop() {
+            let lower = self.ports[id].lower;
+            for atom in lower.scalars.atoms() {
+                names.entry(atom.name()).or_insert(id);
+            }
+            if lower.unit || lower.range {
+                return None;
+            }
+            if !self.leaf(id) {
+                names.entry(self.ground_name(id, false)?).or_insert(id);
+            }
+            let bounds = self.product_bounds.get(&id).into_iter().flatten();
+            let defaults = self
+                .defaults
+                .iter()
+                .filter(|d| alternative(d) && d.to == id)
+                .map(|d| &d.from);
+            for &from in self.ports[id].before.iter().chain(bounds).chain(defaults) {
+                if seen.insert(from) {
+                    work.push(from);
+                }
+            }
+        }
+        Some(names)
     }
 
     fn connect(&mut self, p: Pending) {
@@ -383,9 +482,13 @@ impl Graph {
     }
 }
 
+fn alternative(link: &defaults::Choice<Id>) -> bool {
+    !link.thunk && link.missing.is_none()
+}
+
 // §6.5. A finite nominal argument converts in one step. Recursive and
 // collection arguments keep one invariant center instead.
-fn covariant(head: &Head) -> bool {
+pub(super) fn covariant(head: &Head) -> bool {
     head.layout.as_ref().is_some_and(|layout| {
         !layout.recursive
             && !layout.arrows

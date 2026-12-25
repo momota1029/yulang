@@ -34,6 +34,13 @@ impl Driver<'_> {
                 })?;
                 return Self::read_constructor_rendering(rendered, track, site);
             }
+            Data::Choice(i) => {
+                let rendered = self.dispatch(*i, site, |d, v| {
+                    let shown = d.render_constructor(&v, site, mode, parents, track)?;
+                    Ok(d.store_constructor_rendering(shown))
+                })?;
+                return Self::read_constructor_rendering(rendered, track, site);
+            }
             Data::Symbol(Tag::Symbol(_), _) => return Err(unsupported(site)),
             Data::Range(range) => {
                 return self.render_constructor(

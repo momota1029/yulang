@@ -165,6 +165,7 @@ enum Port {
     Closure(usize),
     Variant(usize),
     Product(usize),
+    Choice(usize),
     Never,
 }
 
@@ -299,6 +300,7 @@ impl Driver<'_> {
             Data::Sequence(i) => Ok(Port::Sequence(i)),
             Data::Pending(i) => Ok(Port::Pending(i)),
             Data::Closure(i) => Ok(Port::Closure(i)),
+            Data::Choice(i) => Ok(Port::Choice(i)),
             v @ Data::Restricted(..) if let Some(p) = self.return_alias(&v) => Ok(p),
             Data::Variant(i, None) => Ok(Port::Variant(i)),
             Data::Variant(i, _) if self.data_tree(i).is_some() => Ok(Port::Variant(i)),
@@ -681,6 +683,13 @@ impl Driver<'_> {
                     Port::Variant(to)
                 }
             }
+            Port::Choice(i) => {
+                let to = self.copy_closure(i, site)?;
+                if wrap {
+                    self.effects.recursive.entry(k.owner).or_default().push(to);
+                }
+                Port::Choice(to)
+            }
             Port::Closure(i) => {
                 // Direct tail transfers never inspect this provisional
                 // table. Bare resumptions use only the raw action sites.
@@ -823,7 +832,8 @@ impl Port {
         | Self::Pending(i)
         | Self::Closure(i)
         | Self::Variant(i)
-        | Self::Product(i) = self
+        | Self::Product(i)
+        | Self::Choice(i) = self
         {
             Some(i)
         } else {
@@ -843,6 +853,7 @@ impl Port {
             Self::Pending(i) => Data::Pending(i),
             Self::Closure(i) => Data::Closure(i),
             Self::Variant(i) | Self::Product(i) => Data::Variant(i, None),
+            Self::Choice(i) => Data::Choice(i),
             Self::Scalar(i, tag) => match ty {
                 Some(Ty::Handle(_, name)) => net::handle(name, i),
                 Some(Ty::Scalar(b)) => Data::Scalar(b, Expr::Read(i + 1)),

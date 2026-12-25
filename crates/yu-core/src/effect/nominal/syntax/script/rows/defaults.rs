@@ -17,6 +17,16 @@ pub(super) struct Layout {
     pub open: bool,
 }
 
+impl Layout {
+    // Every field is present and no other one can appear.
+    pub(super) fn closed(&self) -> bool {
+        self.optional.is_empty()
+            && self.sources.is_empty()
+            && self.spread.is_none()
+            && !(self.open || self.auto || self.retain_field_view)
+    }
+}
+
 #[derive(Debug)]
 pub(super) enum Origin {
     Parameter(Id),

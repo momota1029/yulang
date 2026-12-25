@@ -14,6 +14,48 @@ pub(super) enum ScalarTag {
     Upper(Option<Base>),
 }
 
+// Runtime shapes a join can tell apart. A join within one family keeps its
+// own shared representation; different families keep the selected member.
+#[derive(PartialEq, Eq)]
+enum Family<'a> {
+    Scalar,
+    Nominal(&'a str),
+    Record,
+    Enum,
+    Tuple(usize),
+    List,
+    Function,
+    Choice,
+}
+
+impl Data {
+    // None for a value whose shape is still open or which has its own rule
+    // at a join, such as a reference or an optional field.
+    fn family(&self) -> Option<Family<'_>> {
+        Some(match self {
+            Self::Choice(_) => Family::Choice,
+            Self::Scalar(..) | Self::Inferred(..) => Family::Scalar,
+            v if v.is_reference() => return None,
+            Self::Record(Some(owner), _) => Family::Nominal(owner),
+            Self::Range(_) => Family::Nominal("range"),
+            Self::Record(None, _) => Family::Record,
+            Self::Symbol(..) | Self::Variant(..) => Family::Enum,
+            Self::Tuple(xs) => Family::Tuple(xs.len()),
+            Self::List(_)
+            | Self::ListView(_)
+            | Self::Packed(_)
+            | Self::Sequence(_)
+            | Self::Dense(_)
+            | Self::Columns(_) => Family::List,
+            Self::Restricted(_, value) if !matches!(value.family(), Some(Family::Function)) => {
+                return None;
+            }
+            v if v.dispatchable() => Family::Function,
+            _ => return None,
+        })
+    }
+}
+
 impl ScalarTag {
     fn bound(self) -> Option<Base> {
         match self {
@@ -178,6 +220,11 @@ impl Driver<'_> {
             && self.tree_record_id(&no) == Some(id)
         {
             return self.join_boxed(branch, yes, no, site);
+        }
+        if let (Some(a), Some(b)) = (yes.family(), no.family())
+            && (a != b || a == Family::Choice)
+        {
+            return self.join_choice(branch, yes, no, site);
         }
         match (yes, no) {
             (Data::Never(_), x) | (x, Data::Never(_)) => Ok(x),

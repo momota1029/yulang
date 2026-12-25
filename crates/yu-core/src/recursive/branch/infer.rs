@@ -35,6 +35,11 @@ impl Union {
     pub(crate) fn sole_atom(self) -> Option<Base> {
         ATOMS.into_iter().find(|&b| self == Self::atom(b))
     }
+
+    #[cfg(feature = "syntax")]
+    pub(crate) fn atoms(self) -> impl Iterator<Item = Base> {
+        ATOMS.into_iter().filter(move |&b| self.contains(b))
+    }
     pub fn join(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }

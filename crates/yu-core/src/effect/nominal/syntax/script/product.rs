@@ -11,6 +11,7 @@ enum BindingSite {
     MatchProjection,
 }
 
+#[derive(Clone, Copy)]
 enum NameSource<'a> {
     // The early path has not yet checked transparent record aliases.
     Bare(&'a Node),
@@ -707,6 +708,13 @@ impl Driver<'_> {
                 })?;
                 text.require(Base::Str, site)
             }
+            Data::Choice(i) => {
+                let text = self.dispatch(*i, site, |d, v| {
+                    let e = d.render(&v, site, mode)?;
+                    Ok(d.store(Base::Str, e))
+                })?;
+                text.require(Base::Str, site)
+            }
             Data::Range(r) => self.render(&self.range_value(r, site)?, site, mode),
             Data::Symbol(..) | Data::ListView(_) => {
                 self.show_constructor(value, site, mode, &mut Vec::new())
@@ -1178,6 +1186,9 @@ impl Driver<'_> {
         {
             return Ok(arg);
         }
+        if let Data::Choice(i) = arg {
+            return self.each_member(i, site, |d, v| d.expect(v, ty, site));
+        }
         // A grouping does not change the value category. Unwrap before
         // choosing the list, variant or reference checks; tuples keep commas.
         if !bare && let Some(inner) = transparent_type_group(ty, false) {
@@ -1408,6 +1419,9 @@ impl Driver<'_> {
         if matches!(arg, Data::Never(_)) || identifier(ty).as_deref() == Ok("_") {
             return Ok(arg);
         }
+        if let Data::Choice(i) = arg {
+            return self.each_member(i, site, |d, v| d.checked_result(v, ty, site));
+        }
         if let Some(inner) = transparent_type_group(ty, true) {
             return self.expect(arg, &inner, site);
         }
@@ -1446,7 +1460,25 @@ impl Driver<'_> {
         self.expect_named(arg, NameSource::Named(ty), site)
     }
 
+    // §6.5. An expected type sees the members of a union one by one. The
+    // CPS image has one conversion for a site, so it declines this one.
+    pub(super) fn each_member(
+        &mut self,
+        choice: usize,
+        site: &Node,
+        apply: impl FnMut(&mut Self, Data) -> Check<Data>,
+    ) -> Check<Data> {
+        let value = self.dispatch(choice, site, apply)?;
+        if let Some(facts) = &mut self.cps {
+            facts.cast(site, None);
+        }
+        Ok(value)
+    }
+
     fn expect_named(&mut self, arg: Data, source: NameSource<'_>, site: &Node) -> Check<Data> {
+        if let Data::Choice(i) = arg {
+            return self.each_member(i, site, |d, v| d.expect_named(v, source, site));
+        }
         // Keep canonical and bundled names borrowed until a user-defined
         // cast actually needs to reenter the driver.
         let owned;
@@ -1487,6 +1519,9 @@ impl Driver<'_> {
         component: bool,
         site: &Node,
     ) -> Check<Data> {
+        if let Data::Choice(i) = arg {
+            return self.each_member(i, site, |d, v| d.convert_named(v, to, component, site));
+        }
         let arg = match self.enter_named(arg, to, site)? {
             Named::Member(value) => {
                 self.unconverted(site);

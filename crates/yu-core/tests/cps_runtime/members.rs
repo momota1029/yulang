@@ -101,6 +101,22 @@ fn component_conversions_agree_with_the_script_unless_declined() {
             "struct p {a:int, b:int}\nmy c = p {a:u, b:2}\nsay: c.a",
             "7\n",
         ),
+        (
+            "my f b = if b: (1,\"a\") else: 1\nsay: (f true, f false)",
+            "((1, a), 1)\n",
+        ),
+        (
+            "my f b = if b: u else: 1\nmy g b =\n    my x:int = f b\n    x\nsay: (g true, g false)",
+            "(7, 1)\n",
+        ),
+        (
+            "my f b = if b: u else: 1\nmy use_int(n:int) = n + 1\nsay: (use_int (f true), use_int (f false))",
+            "(8, 2)\n",
+        ),
+        (
+            "my f b = opt::just (if b: u else: 1)\nmy x:opt int = f true\nmy y:opt int = f false\nsay: (x, y)",
+            "(just 7, just 1)\n",
+        ),
     ] {
         let src =
             format!("struct id {{raw:int}}\ncast(x:id): int = x.raw\nmy u = id {{raw:7}}\n{body}");

@@ -2,6 +2,10 @@
 //! evidence that a neighbouring input has the same constructor.
 use super::*;
 
+// Product fields can be recursive through a nominal type only, but a
+// long spine of tuples need not be compared to its end.
+const FIELD_DEPTH: usize = 16;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Heads {
     Empty,
@@ -23,17 +27,111 @@ impl Heads {
     }
 }
 
+// A structure whose parameters are only read from it. The join of its
+// uses is one use at the join of the parameters.
+pub(super) fn by_slot(head: &Head) -> bool {
+    matches!(head.owner, Nominal::Projected(_)) && casts::covariant(head)
+}
+
 fn is_enum(head: &Head) -> bool {
     matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_))
 }
 
+fn disagree(shapes: &shape::Classes, known: &[bool], x: Id, y: Id, depth: usize) -> bool {
+    let Some(depth) = depth.checked_sub(1) else {
+        return false;
+    };
+    match (shapes.variant(x), shapes.variant(y)) {
+        (Some((a, x)), Some((b, y))) => {
+            a.owner != b.owner || by_slot(a) && disagree(shapes, known, *x, *y, depth)
+        }
+        (Some(_), None) => known[shapes.representative(y)],
+        (None, Some(_)) => known[shapes.representative(x)],
+        (None, None) => {
+            let (Some(a), Some(b)) = (shapes.product(x), shapes.product(y)) else {
+                return false;
+            };
+            a.keys().eq(b.keys())
+                && a.values()
+                    .zip(b.values())
+                    .any(|(&x, &y)| disagree(shapes, known, x, y, depth))
+        }
+    }
+}
+
+fn closure(mut work: Vec<Id>, edges: &[Vec<Id>]) -> Vec<Id> {
+    let mut seen = vec![false; edges.len()];
+    let mut out = Vec::new();
+    while let Some(i) = work.pop() {
+        if !std::mem::replace(&mut seen[i], true) {
+            out.push(i);
+            work.extend_from_slice(&edges[i]);
+        }
+    }
+    out
+}
+
 impl Graph {
-    pub(super) fn has_enum_heads(&self) -> bool {
-        self.variants.values().any(|(head, _)| is_enum(head))
+    pub(super) fn has_nominal_heads(&self) -> bool {
+        self.variants
+            .values()
+            .any(|(head, _)| is_enum(head) || matches!(head.owner, Nominal::Projected(_)))
+    }
+
+    // Sources of one shape are decomposed together, which equates their
+    // fields. That is wrong once a structure meets anything else, at the
+    // join or inside a common tuple or structure. Return those sources.
+    fn disagreeing(
+        &self,
+        shapes: &shape::Classes,
+        incoming: &[Vec<Id>],
+        outgoing: &[Vec<Id>],
+    ) -> Vec<Id> {
+        let mut known = vec![false; self.ports.len()];
+        for (i, p) in self.ports.iter().enumerate() {
+            let root = shapes.representative(i);
+            known[root] |=
+                p.lower != Bound::NEVER || !matches!(shapes.head(root), shape::Shape::Unknown);
+        }
+        let same_kind = |a, b| match (shapes.product(a), shapes.product(b)) {
+            (Some(a), Some(b)) => a.keys().eq(b.keys()),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        // One source of each kind is enough to find a disagreement, so a
+        // join passes on only those, not every source above it.
+        let mut kinds: Vec<Vec<Id>> = vec![Vec::new(); self.ports.len()];
+        let mut mixed = Vec::new();
+        let mut work: Vec<(Id, Id)> = incoming
+            .iter()
+            .enumerate()
+            .flat_map(|(t, sources)| sources.iter().map(move |&s| (s, t)))
+            .filter(|&(s, _)| known[s])
+            .collect();
+        while let Some((s, t)) = work.pop() {
+            if s == t || kinds[t].contains(&s) {
+                continue;
+            }
+            if incoming[t].len() > 1
+                && kinds[t]
+                    .iter()
+                    .any(|&k| disagree(shapes, &known, k, s, FIELD_DEPTH))
+            {
+                mixed.push(t);
+            } else if !kinds[t].iter().any(|&k| same_kind(k, s)) {
+                kinds[t].push(s);
+                work.extend(outgoing[t].iter().map(|&next| (s, next)));
+            }
+        }
+        // A later join meets the same sources, and every source above a
+        // mixed join takes part in it.
+        let mixed = closure(mixed, outgoing);
+        let mut above = closure(mixed, incoming);
+        above.retain(|&s| known[s]);
+        above
     }
 
     pub(super) fn split_join_bounds(&mut self) {
-        if self.pending.len() < 2 || !self.has_enum_heads() {
+        if self.pending.len() < 2 || !self.has_nominal_heads() {
             return;
         }
         // Edges and their representatives use the original dense port
@@ -72,7 +170,7 @@ impl Graph {
         if !self
             .pending
             .iter()
-            .any(|&(s, t)| joins[t] && shapes.variant(s).is_some_and(|(head, _)| is_enum(head)))
+            .any(|&(s, t)| joins[t] && (shapes.product(s).is_some() || shapes.variant(s).is_some()))
         {
             return;
         }
@@ -112,6 +210,7 @@ impl Graph {
                 .filter(|(_, (head, _))| is_enum(head))
                 .map(|(&s, _)| root(s)),
         );
+        work.extend(self.disagreeing(&shapes, &incoming, &outgoing));
         while let Some(t) = work.pop() {
             if !nominal[t] {
                 nominal[t] = true;
@@ -206,13 +305,14 @@ impl Ty {
                     out.push(Ty::Enum(head, item));
                 }
                 Ty::Enum(head, item)
-                    if matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_)) =>
+                    if matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_))
+                        || by_slot(&head) =>
                 {
                     let i = *index.entry(head.owner).or_insert(out.len());
                     if let Some(Ty::Enum(_, previous)) = out.get_mut(i) {
                         match (head.owner, previous.as_mut(), *item) {
                             (
-                                Nominal::MultiEnum(_),
+                                Nominal::MultiEnum(_) | Nominal::Projected(_),
                                 Ty::Product(left, _),
                                 Ty::Product(right, _),
                             ) => {
@@ -224,6 +324,24 @@ impl Ty {
                         }
                     } else {
                         out.push(Ty::Enum(head, item));
+                    }
+                }
+                Ty::Product(right, layout) if layout.closed() => {
+                    let same = out.iter_mut().find_map(|ty| match ty {
+                        Ty::Product(left, layout)
+                            if layout.closed() && left.keys().eq(right.keys()) =>
+                        {
+                            Some(left)
+                        }
+                        _ => None,
+                    });
+                    match same {
+                        Some(left) => {
+                            for (key, ty) in right {
+                                left.get_mut(&key).unwrap().join_with(ty);
+                            }
+                        }
+                        None => out.push(Ty::Product(right, layout)),
                     }
                 }
                 item => out.push(item),

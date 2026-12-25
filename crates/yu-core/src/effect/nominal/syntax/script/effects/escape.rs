@@ -39,19 +39,58 @@ impl Driver<'_> {
         no: Data,
         site: &Node,
     ) -> Check<Data> {
+        let tree = self.record_join(&yes, &no, site)?;
+        self.join_packed(branch, yes, no, site, &|d, v| match &tree {
+            Some(tree) => tree.pack(d, v, site),
+            None => d.port(v, site),
+        })
+    }
+
+    // Script union values. The representations differ, so keep the member
+    // the selected branch produced and forget nothing about it.
+    pub(in super::super) fn join_choice(
+        &mut self,
+        branch: usize,
+        yes: Data,
+        no: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        self.join_packed(branch, yes, no, site, &|d, v| d.choice_port(v, site))
+    }
+
+    fn choice_port(&mut self, value: Data, site: &Node) -> Check<Port> {
+        if matches!(&value, Data::Tuple(xs) if xs.is_empty()) {
+            return Ok(Port::Choice(self.pack_value(value, Vec::new())));
+        }
+        let port = self.port(value, site)?;
+        let mut member = match port {
+            // The table of a packed product already names its members.
+            Port::Product(i) | Port::Choice(i) => return Ok(Port::Choice(i)),
+            Port::Scalar(..) | Port::Sequence(_) | Port::Closure(_) | Port::Variant(_) => {
+                port.data(None)
+            }
+            Port::Unit | Port::Pending(_) | Port::Never => return Err(mismatch(site)),
+        };
+        let layout = Self::layout_at(None, &mut member, site)?;
+        Ok(Port::Choice(self.pack_value(member, layout)))
+    }
+
+    fn join_packed(
+        &mut self,
+        branch: usize,
+        yes: Data,
+        no: Data,
+        site: &Node,
+        pack: &dyn Fn(&mut Self, Data) -> Check<Port>,
+    ) -> Check<Data> {
         let Step::Unless { test, .. } = self.steps[branch] else {
             return Err(unsupported(site));
         };
-        let tree = self.record_join(&yes, &no, site)?;
         let gate = self.steps.len();
         self.steps.push(Step::Unless {
             test,
             target: usize::MAX,
         });
-        let pack = |d: &mut Self, v: Data| match &tree {
-            Some(tree) => tree.pack(d, v, site),
-            None => d.port(v, site),
-        };
         let left = pack(self, yes)?;
         let a = self.steps.len();
         self.steps.push(Step::Set {
@@ -305,7 +344,8 @@ impl Driver<'_> {
             if std::mem::discriminant(p) != std::mem::discriminant(first) {
                 return Err(mismatch(site));
             }
-            let (Port::Closure(i) | Port::Variant(i) | Port::Product(i)) = p else {
+            let (Port::Closure(i) | Port::Variant(i) | Port::Product(i) | Port::Choice(i)) = p
+            else {
                 return Err(mismatch(site));
             };
             let variants = self
@@ -345,6 +385,7 @@ impl Driver<'_> {
         Ok(match first {
             Port::Variant(_) => Port::Variant(i),
             Port::Product(_) => Port::Product(i),
+            Port::Choice(_) => Port::Choice(i),
             _ => Port::Closure(i),
         })
     }
@@ -444,19 +485,22 @@ impl Driver<'_> {
                 Rc::make_mut(cb).installed_at(*owner, from, grant.clone());
             }
             let value = apply(self, body)?;
-            let value =
-                if value.dispatchable() || matches!(value, Data::Symbol(..) | Data::Variant(..)) {
-                    let port = self.port(value, site)?;
-                    outputs.push(port);
-                    transfers.push(self.steps.len());
-                    self.steps.push(Step::Set {
-                        to: usize::MAX,
-                        from: port.slot().ok_or_else(|| mismatch(site))?,
-                    });
-                    port.data(None)
-                } else {
-                    value
-                };
+            let value = if value.dispatchable()
+                || matches!(
+                    value,
+                    Data::Symbol(..) | Data::Variant(..) | Data::Choice(_)
+                ) {
+                let port = self.port(value, site)?;
+                outputs.push(port);
+                transfers.push(self.steps.len());
+                self.steps.push(Step::Set {
+                    to: usize::MAX,
+                    from: port.slot().ok_or_else(|| mismatch(site))?,
+                });
+                port.data(None)
+            } else {
+                value
+            };
             if let Some(test) = test {
                 let skip = self.steps.len();
                 self.steps.push(Step::Jump(usize::MAX));
@@ -530,9 +574,11 @@ fn relocate_product(
             }
         }
         Data::Numeric(_) => (),
-        Data::Sequence(i) | Data::Pending(i) | Data::Closure(i) | Data::Variant(i, _) => {
-            *i = map(Source::Cell(*i))
-        }
+        Data::Sequence(i)
+        | Data::Pending(i)
+        | Data::Closure(i)
+        | Data::Variant(i, _)
+        | Data::Choice(i) => *i = map(Source::Cell(*i)),
         Data::ListView(xs) => relocate(Rc::make_mut(xs), site, map)?,
         Data::Packed(xs) => {
             let xs = Rc::make_mut(xs);

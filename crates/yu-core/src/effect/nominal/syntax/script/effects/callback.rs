@@ -1696,6 +1696,9 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         match (expected, arg) {
+            (rows::Expected::Name(_), Data::Choice(i)) => self.each_member(i, site, |d, v| {
+                d.enter_inferred(v, expected, component, site)
+            }),
             (rows::Expected::Name(to), arg)
                 if arg
                     .nominal()
@@ -1761,6 +1764,9 @@ impl Driver<'_> {
     }
 
     fn callback_value(&mut self, value: Data, ty: Endpoint, site: &Node) -> Check<Data> {
+        if let Data::Choice(i) = value {
+            return self.each_member(i, site, |d, v| d.callback_value(v, ty, site));
+        }
         let value = if !self.casts.is_empty()
             && let Some(to) = self.endpoint_name(ty)
             && let Some(from) = value.nominal()
