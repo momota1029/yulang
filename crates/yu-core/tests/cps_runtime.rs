@@ -43,6 +43,21 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn direct_named_lambda_checks_local_type_in_the_shared_front_end() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let source = r"our f=\()->{my g=\(x:missing_type)->1;2}
+say 3";
+    let Err(Error::Script(issue)) = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(source.into(), None)
+    else {
+        panic!("expected a source diagnostic for {source}");
+    };
+    assert_eq!(issue.cause, Cause::Unknown("missing_type".into()));
+    assert_eq!(&source[issue.range], "missing_type");
+}
+
+#[test]
 fn unused_local_lambda_annotation_names_are_checked() {
     check(
         r"our p()={my f=\(x:((int)))->x+1;f 41}

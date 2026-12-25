@@ -21,6 +21,39 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn direct_named_lambda_checks_local_type_before_output() {
+    let good = cli(&[
+        "run",
+        "-e",
+        r"our f:()->int=\()->{my x:((int))=41;x+1}
+say: f()",
+    ]);
+    assert!(good.status.success(), "{good:?}");
+    assert_eq!(good.stdout, b"42\n");
+
+    for source in [
+        r"our f=\()->{my x:missing_type=1;2}
+say 3",
+        r"our f:()->int=\()->{my x:missing_type=1;2}
+say 3",
+        r"our f=\(x:((missing_type)))->1
+say 3",
+    ] {
+        let bad = cli(&["run", "-e", source]);
+        assert!(!bad.status.success(), "{bad:?}");
+        assert!(bad.stdout.is_empty());
+        let start = source.find("missing_type").unwrap();
+        let end = start + "missing_type".len();
+        assert!(
+            String::from_utf8_lossy(&bad.stderr).contains(&format!(
+                "<eval>.yu:{start}..{end}: Unknown(\"missing_type\")"
+            )),
+            "{source}: {bad:?}"
+        );
+    }
+}
+
+#[test]
 fn unused_local_lambda_annotation_names_are_checked() {
     let good = cli(&[
         "run",

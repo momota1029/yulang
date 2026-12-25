@@ -7,12 +7,28 @@ use yu_syntax::SyntaxToken;
 
 mod walk;
 
+// §§2.1, 4.2. Only a direct lambda on an immutable single name is another
+// spelling of the ordinary callable. Never search a computed RHS for one.
+fn named_lambda_body(item: &Node, body: &Node) -> Option<Node> {
+    let lambda = direct_lambda(&single(body).ok()?)?;
+    let header = item.children().find(|n| n.kind() == K::BindingHeader)?;
+    let pattern = one(&header, K::Pattern).ok()?;
+    if !one(&pattern, K::IdentifierPattern).is_ok_and(|head| {
+        plain_identifier(&head).is_some_and(|name| !matches!(name, "_" | "true" | "false"))
+    }) && named_value_annotation(&pattern).is_none()
+    {
+        return None;
+    }
+    // Root parameters have their own declaration check; don't walk their defaults.
+    lambda.last_child()
+}
+
 impl Driver<'_> {
     // §§2.1, 4.2. Resolve written local value and lambda parameter type names even when
     // the enclosing ordinary function has no demanded specialization.
     // This is name resolution, not a replacement for graph typing.
     pub(in super::super) fn check_local_written_type_names(&self, item: &Node) -> Check<()> {
-        if item.kind() != K::BindingStatement || !super::super::super::modules::function(item) {
+        if item.kind() != K::BindingStatement {
             return Ok(());
         }
         let ordinary_owner = |node: &Node| {
@@ -36,14 +52,25 @@ impl Driver<'_> {
                     | K::RuleItem
             )
         };
-        if !ordinary_owner(item) || item.ancestors().any(|n| excluded(n.kind())) {
-            return Ok(());
-        }
         let Some(body) = item.children().find(|n| n.kind() == K::BindingBody) else {
             return Ok(());
         };
-        let green = body.green();
-        let mut walk = walk::Walk::new(&body, &green);
+        let start = if super::super::super::modules::function(item) {
+            if !ordinary_owner(item) {
+                return Ok(());
+            }
+            body.clone()
+        } else {
+            let Some(expression) = named_lambda_body(item, &body) else {
+                return Ok(());
+            };
+            expression
+        };
+        if item.ancestors().any(|n| excluded(n.kind())) {
+            return Ok(());
+        }
+        let green = start.green();
+        let mut walk = walk::Walk::new(&start, &green);
         while let Some(kind) = walk.next() {
             match kind {
                 k if excluded(k) => walk.skip_subtree(),

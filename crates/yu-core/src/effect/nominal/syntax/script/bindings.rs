@@ -29,6 +29,15 @@ impl LambdaReferences {
     }
 }
 
+// A bare lambda RHS can be wrapped in a one-operand operator chain.
+fn direct_lambda(rhs: &Node) -> Option<Node> {
+    match rhs.kind() {
+        K::LambdaExpression => Some(rhs.clone()),
+        K::OperatorChain => one(rhs, K::LambdaExpression).ok(),
+        _ => None,
+    }
+}
+
 pub(super) fn named_value_annotation(pattern: &Node) -> Option<Node> {
     let [head, annotation] =
         children(pattern, [K::IdentifierPattern, K::PatternTypeAnnotation]).ok()?;
@@ -1094,15 +1103,7 @@ impl Driver<'_> {
         } else {
             // A direct module lambda is a published function value even
             // though the declaration has no syntactic argument stages.
-            if module_binding
-                && let Some(lambda) = if body.kind() == K::LambdaExpression {
-                    Some(body.clone())
-                } else if body.kind() == K::OperatorChain {
-                    one(&body, K::LambdaExpression).ok()
-                } else {
-                    None
-                }
-            {
+            if module_binding && let Some(lambda) = direct_lambda(&body) {
                 for parameter in lambda::parameters(&lambda) {
                     if let lambda::Parameter::Pattern(pat) = parameter
                         && let Some(node) = parameter_pattern(pat)

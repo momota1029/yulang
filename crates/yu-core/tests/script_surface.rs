@@ -64,6 +64,52 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn direct_named_lambda_body_resolves_written_names_before_demand() {
+    let prelude = Prelude::standard().unwrap();
+    for source in [
+        r"our f=\()->{my x:missing_type=1;2}
+say 3",
+        r"our f=\()->{my g=\(x:list ((missing_type)))->1;2}
+say 3",
+        r"our f=\x->\(y:missing_type)->1
+say 3",
+        r"our f:()->int=\()->{my x:missing_type=1;2}
+say 3",
+        // The direct root formal still uses the declaration's signature check.
+        r"our f=\(x:((missing_type)))->1
+say 3",
+    ] {
+        let issue = prelude.compile_script(source.into()).err().expect(source);
+        assert_eq!(issue.cause, Cause::Unknown("missing_type".into()));
+        assert_eq!(&source[issue.range], "missing_type");
+    }
+    // Resolve the type where the lambda is written, not in the caller's module.
+    let scoped = r"type scalar=int
+mod m:
+    type scalar=bool
+    pub f=\()->{my g=\(x:scalar)->x;g true}
+say: m::f()";
+    assert_eq!(run(scoped).1, "true\n");
+    let forward = r"our f=\()->{my g=\(x:later)->x+1;g 41}
+type later=int
+say: f()";
+    assert_eq!(run(forward).1, "42\n");
+    let annotated = r"our f:()->int=\()->{my x:((int))=41;x+1}
+say: f()";
+    assert_eq!(run(annotated).1, "42\n");
+
+    // These are computed or composite values, not the direct-lambda declaration form.
+    for source in [
+        r"our f=if true: \()->{my x:((int))=41;x+1} else: \()->3
+say 3",
+        r"our f=(\()->{my x:((int))=41;x+1},1)
+say 3",
+    ] {
+        assert_eq!(run(source).1, "3\n", "{source}");
+    }
+}
+
+#[test]
 fn local_lambda_annotation_names_resolve_before_demand() {
     let prelude = Prelude::standard().unwrap();
     for ty in [
