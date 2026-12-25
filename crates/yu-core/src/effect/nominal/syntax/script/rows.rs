@@ -735,8 +735,18 @@ impl Scheme {
             }
             current = result;
         }
+        fn scalar_union_member(ty: &Ty) -> bool {
+            match ty {
+                Ty::Input(..) | Ty::Output(..) => true,
+                Ty::Union(parts) => parts.iter().all(scalar_union_member),
+                _ => false,
+            }
+        }
         match current {
-            Ty::Input(..) | Ty::Output(..) | Ty::Union(..) => Some(PureResult::Scalar),
+            Ty::Input(..) | Ty::Output(..) => Some(PureResult::Scalar),
+            Ty::Union(parts) if parts.iter().all(|part| scalar_union_member(part)) => {
+                Some(PureResult::Scalar)
+            }
             Ty::Packed(t) if t.head().layout.as_ref()?.arity == 0 => {
                 Some(PureResult::ClosedNominal)
             }

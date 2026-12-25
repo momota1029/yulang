@@ -21,6 +21,22 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn covariant_product_choices_keep_all_results_and_reject_dormant_bad_uses() {
+    let source = include_str!("fixtures/fixed-product-join.yu");
+    let out = cli(&["run", "--print-roots", "-e", source]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"3\n0\n4\n0\nrun roots [((1,), (1, 2), (1, 2), (1,), (1,), (1, 2), (3,), (0, 1), (4,), (-1, 0), (1,), (1, 2))]\n");
+    for source in [
+        "our f b=if b: (1,) else:(1,2)\nour g b={my x:(int,int)=f b;2}\nsay 3",
+        "our f b=if b: (1,) else:(1,2)\nour g(b:bool):(int,int)=f b\nsay 3",
+    ] {
+        let out = cli(&["run", "-e", source]);
+        assert!(!out.status.success(), "{source}: {out:?}");
+        assert!(out.stdout.is_empty(), "{source}: {out:?}");
+    }
+}
+
+#[test]
 fn a_branch_transports_a_closure_list_without_calling_it() {
     let source = include_str!("fixtures/closure-list-choice.yu");
     let output = cli(&["run", "--print-roots", "-e", source]);

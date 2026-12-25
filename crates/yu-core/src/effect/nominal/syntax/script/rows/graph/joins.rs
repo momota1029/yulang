@@ -2,6 +2,8 @@
 //! evidence that a neighbouring input has the same constructor.
 use super::*;
 
+mod fixed_products;
+
 // Product fields can be recursive through a nominal type only, but a
 // long spine of tuples need not be compared to its end.
 const FIELD_DEPTH: usize = 16;

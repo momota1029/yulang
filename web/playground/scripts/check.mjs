@@ -2784,6 +2784,28 @@ for (const source of [
     assert.equal(bad.error.message, "InconsistentTypes", source);
     assert.equal(bad.stdout, "", source);
 }
+// A free ordinary branch result keeps the fixed arity of each alternative.
+const fixedProductJoin = run(read("../../../crates/yu-core/tests/fixtures/fixed-product-join.yu").toString("utf8"));
+assert.equal(fixedProductJoin.error, null);
+assert.equal(fixedProductJoin.stdout, "3\n0\n4\n0\n");
+assert.deepEqual(fixedProductJoin.roots, ["((1,), (1, 2), (1, 2), (1,), (1,), (1, 2), (3,), (0, 1), (4,), (-1, 0), (1,), (1, 2))"]);
+assert.deepEqual(fixedProductJoin.types, [
+    ["forward", "bool -> ((int,) | (int, int))"],
+    ["reverse", "bool -> ((int, int) | (int,))"],
+    ["by_case", "int -> ((int,) | (int, int))"],
+    ["dynamic", "int -> [out] ((int,) | (int, int))"],
+    ["recursive", "int -> ((int,) | (int, int))"],
+]);
+for (const source of [
+    "our f b = if b: (1,) else: (1,2)\nour g b={my x:(int,int)=f b;2}\nsay 3",
+    "our f b = if b: (1,) else: (1,2)\nour g(b:bool):(int,int)=f b\nsay 3",
+    "our f b = if b: ((1,),7) else: ((1,2),8)\nour g b={my x:((int,int),int)=f b;2}\nsay 3",
+]) {
+    const bad = run(source);
+    assert.ok(["Arity", "InconsistentTypes"].includes(bad.error?.message), source);
+    assert.equal(bad.stdout, "", source);
+}
+
 // Each selected branch carries its entire homogeneous closure list.
 const closureListChoice = run(read("../../../crates/yu-core/tests/fixtures/closure-list-choice.yu").toString("utf8"));
 assert.equal(closureListChoice.error, null);
