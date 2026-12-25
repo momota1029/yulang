@@ -16,6 +16,14 @@ pub find_all (pattern:str) (text:str) =
         [] -> result::ok parts
         [why, .._] -> result::err why
 
+pub captures (pattern:str) (text:str) =
+    my (errors, parts, flags) = builtin::regex_captures pattern text
+    case errors:
+        [why, .._] -> result::err why
+        [] -> result::ok: (0..<(builtin::length parts)).fold []: \out i ->
+            my group = if flags[i] == 1: opt::just parts[i] else: opt::nil
+            out + [group]
+
 pub split (pattern:str) (text:str) =
     my (errors, parts) = builtin::regex_split pattern text
     case errors:

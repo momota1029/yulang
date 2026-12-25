@@ -285,11 +285,14 @@ Unicode 対応の Rust regex 構文を使い、入力の左から検索する。
 | `is_match` | `str -> str -> result bool str` | 一つでも一致があれば `true` |
 | `find` | `str -> str -> result (opt str) str` | 最初の一致を `just` で包む。一致がなければ `nil` |
 | `find_all` | `str -> str -> result (list str) str` | 重ならない一致を出現順に並べた列 |
+| `captures` | `str -> str -> result (list (opt str)) str` | 最初の一致全体を 0 番とし、以後は捕捉番号順。不一致は空の列 |
 | `split` | `str -> str -> result (list str) str` | 各一致の前後に残る断片の列。先頭、途中、末尾の空の断片も含む |
 | `replace_all` | `str -> str -> str -> result str str` | 各一致を第 3 引数に置き換えた文字列。`$1` などもそのまま使う |
 
 一致は書記素の途中で区切られることがある。空の式で `αβ` を検索すると
 `find` は `ok(just "")`、`find_all` は空文字列三つを含む列を返す。
+`captures` は参加しなかった組を `nil`、空文字列に一致した組を `just ""` で表す。
+捕捉の番号と不一致時の値は 2026-12-26 のユーザー決定で確定した。
 
 出典は 2026-12-24 のユーザー決定（Unicode、左優先、文字列での取得、分割、
 リテラル置換、理由つき結果）と Rust regex の[検索と分割](https://docs.rs/regex/latest/regex/struct.Regex.html)、
