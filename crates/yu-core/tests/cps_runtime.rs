@@ -43,6 +43,26 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn local_named_function_signatures_are_checked_by_both_machines() {
+    check(
+        include_str!("fixtures/local-function-type-names.yu"),
+        "42\n42\n41\n2\n",
+    );
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let library = Prelude::standard().unwrap();
+    for source in [
+        "our p()={my g(_:missing_type)=1;2}\nsay 3",
+        "our p()={my g():((missing_type))=1;2}\nsay 3",
+    ] {
+        let Err(Error::Script(issue)) = library.compile_cps_program_at(source.into(), None) else {
+            panic!("expected written type-name error: {source}");
+        };
+        assert_eq!(issue.cause, Cause::Unknown("missing_type".into()));
+        assert_eq!(&source[issue.range], "missing_type");
+    }
+}
+
+#[test]
 fn discarded_and_grouped_annotations_are_checked_by_both_machines() {
     check(
         include_str!("fixtures/discarded-local-type-names.yu"),

@@ -2784,6 +2784,26 @@ for (const source of [
     assert.equal(bad.error.message, "InconsistentTypes", source);
     assert.equal(bad.stdout, "", source);
 }
+const localFunctionNames = run(read("../../../crates/yu-core/tests/fixtures/local-function-type-names.yu").toString("utf8"));
+assert.equal(localFunctionNames.error, null);
+assert.equal(localFunctionNames.stdout, "42\n42\n41\n2\n");
+assert.deepEqual(localFunctionNames.types, [
+    ["formal_view", "() -> int"],
+    ["result_view", "() -> int"],
+    ["formal_effect", "() -> [out] int"],
+]);
+for (const source of [
+    "our p()={my g(x:missing_type)=1;2}\nsay 3",
+    "our p()={my g(_:missing_type)=1;2}\nsay 3",
+    "our p()={my g():((missing_type))=1;2}\nsay 3",
+]) {
+    const rejected = run(source);
+    assert.equal(rejected.error?.message, 'Unknown("missing_type")', source);
+    assert.equal(rejected.error.start, source.indexOf("missing_type"));
+    assert.equal(rejected.error.end, source.indexOf("missing_type") + "missing_type".length);
+    assert.equal(rejected.stdout, "");
+}
+
 const discardedLocals = run(read("../../../crates/yu-core/tests/fixtures/discarded-local-type-names.yu").toString("utf8"));
 assert.equal(discardedLocals.error, null);
 assert.equal(discardedLocals.stdout, "41\n2\n1\n2\n2\n2\n");

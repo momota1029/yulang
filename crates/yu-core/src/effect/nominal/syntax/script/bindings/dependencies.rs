@@ -23,9 +23,51 @@ fn named_lambda_body(item: &Node, body: &Node) -> Option<Node> {
     lambda.last_child()
 }
 
+// The local header is the other spelling of a lambda. Inspect the
+// written formal or result only, never its default expression or body.
+fn local_header_type_names(pattern: Node, function: bool) -> smallvec::SmallVec<[Node; 2]> {
+    let mut annotations = smallvec::SmallVec::new();
+    if !function {
+        annotations.extend(
+            parameter_pattern(pattern).and_then(|pattern| value_annotation(&pattern, true)),
+        );
+        return annotations;
+    }
+    let mut parts = pattern.children();
+    let Some(head) = parts
+        .next()
+        .filter(|head| head.kind() == K::IdentifierPattern)
+    else {
+        return annotations;
+    };
+    if !plain_identifier(&head).is_some_and(|name| !matches!(name, "_" | "true" | "false"))
+        || parts.clone().any(|part| {
+            !matches!(
+                part.kind(),
+                K::PatternCallTail | K::PatternMlApplicationTail | K::PatternTypeAnnotation
+            )
+        })
+    {
+        return annotations;
+    }
+    for part in parts {
+        if part.kind() == K::PatternTypeAnnotation {
+            annotations.extend(one(&part, K::TypeExpression).ok());
+        } else {
+            annotations.extend(
+                part.children()
+                    .filter(|node| node.kind() == K::Pattern)
+                    .filter_map(parameter_pattern)
+                    .filter_map(|pat| value_annotation(&pat, true)),
+            );
+        }
+    }
+    annotations
+}
+
 impl Driver<'_> {
-    // §§2.1, 3b.7, 4.2. Resolve written local value and lambda parameter type names even when
-    // the enclosing ordinary function has no demanded specialization.
+    // §§2.1, 3b.7, 4.2. Resolve written local value and callable signature type names
+    // even when the enclosing ordinary function has no demanded specialization.
     // This is name resolution, not a replacement for graph typing.
     pub(in super::super) fn check_local_written_type_names(&self, item: &Node) -> Check<()> {
         if item.kind() != K::BindingStatement {
@@ -115,19 +157,28 @@ impl Driver<'_> {
                     let header = walk.node();
                     if let Some(binding) = header.parent()
                         && binding.kind() == K::BindingStatement
-                        && !super::super::super::modules::function(&binding)
                         && binding.children().any(|n| n.kind() == K::BindingBody)
                         && let Ok(pattern) = one(header, K::Pattern)
-                        && let Some(ty) = parameter_pattern(pattern)
-                            .and_then(|pattern| value_annotation(&pattern, true))
-                        && binding
-                            .ancestors()
-                            .skip(1)
-                            .filter(|n| n.kind() == K::BindingStatement)
-                            .all(|n| ordinary_owner(&n))
                     {
-                        self.check_ordinary_signature_name(&ty)
-                            .map_err(|e| self.locate(&ty, e))?;
+                        let function = super::super::super::modules::function(&binding);
+                        let annotations = local_header_type_names(pattern, function);
+                        if !annotations.is_empty()
+                            && (!function
+                                || ordinary_owner(&binding)
+                                    && binding.ancestors().skip(1).take_while(|n| n != &body).all(
+                                        |n| !matches!(n.kind(), K::Pattern | K::BindingHeader),
+                                    ))
+                            && binding
+                                .ancestors()
+                                .skip(1)
+                                .filter(|n| n.kind() == K::BindingStatement)
+                                .all(|n| ordinary_owner(&n))
+                        {
+                            for ty in annotations {
+                                self.check_ordinary_signature_name(&ty)
+                                    .map_err(|e| self.locate(&ty, e))?;
+                            }
+                        }
                     }
                     // A default or parameter does not belong to the
                     // function's ordinary value-initializer body.

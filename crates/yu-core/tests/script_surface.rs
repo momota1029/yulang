@@ -64,6 +64,50 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn local_named_function_signatures_resolve_before_demand() {
+    let library = Prelude::standard().unwrap();
+    for source in [
+        "our p()={my g(x:missing_type)=1;2}\nsay 3",
+        "our p()={my g(x:missing_type)=1;g 41}\nsay: p()",
+        "our p()={my g(_:missing_type)=1;2}\nsay 3",
+        "our p()={my g(x:list ((missing_type)))=1;2}\nsay 3",
+        "our p()={my g(_:array missing_type)=1;2}\nsay 3",
+        "our p()={my g():missing_type=1;2}\nsay 3",
+        "our p()={my g():missing_type=1;g()}\nsay: p()",
+        "our p()={my g():((missing_type))=1;2}\nsay 3",
+        r"our p=\()->{my g(x:missing_type)=1;2}
+say 3",
+    ] {
+        let issue = library.compile_script(source.into()).err().expect(source);
+        assert_eq!(
+            issue.cause,
+            Cause::Unknown("missing_type".into()),
+            "{source}: {issue:?}"
+        );
+        assert_eq!(&source[issue.range], "missing_type");
+    }
+    let source = include_str!("fixtures/local-function-type-names.yu");
+    assert_eq!(run(source).1, "42\n42\n41\n2\n");
+    let (_, types) = library.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types,
+        [
+            ("formal_view".into(), Some("() -> int".into())),
+            ("result_view".into(), Some("() -> int".into())),
+            ("formal_effect".into(), Some("() -> [out] int".into())),
+        ]
+    );
+
+    // Use the lexical alias at the declaration, not its outer namesake.
+    let scoped = "type scalar=bool
+mod m:
+    type scalar=int
+    pub p()={my g(x:scalar)=x+1;g 41}
+say: m::p()";
+    assert_eq!(run(scoped).1, "42\n");
+}
+
+#[test]
 fn discarded_and_grouped_local_annotations_resolve_before_demand() {
     let library = Prelude::standard().unwrap();
     for source in [
