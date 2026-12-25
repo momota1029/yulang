@@ -178,7 +178,7 @@ fn annotated_field_head(pat: &Node) -> Option<Node> {
     let ann = parts
         .next()
         .filter(|n| n.kind() == K::PatternTypeAnnotation)?;
-    let ty = one(&ann, K::TypeExpression).ok()?;
+    let ty = super::super::super::aliases::ungroup_source(one(&ann, K::TypeExpression).ok()?);
     (parts.next().is_none() && ty.first_child().is_none()).then_some(head)
 }
 

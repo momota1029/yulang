@@ -149,7 +149,7 @@ fn empty_tuple(ty: &Node) -> bool {
         && one(ty, K::ParenthesizedTypeGroup).is_ok_and(|g| super::acts::empty_call(&g).is_ok())
 }
 
-fn ungroup_source(mut ty: Node) -> Node {
+pub(super) fn ungroup_source(mut ty: Node) -> Node {
     while tokens(&ty).next().is_none()
         && let Ok(group) = one(&ty, K::ParenthesizedTypeGroup)
         && !tokens(&group).any(|t| t.kind() == K::Comma)

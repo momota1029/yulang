@@ -107,6 +107,29 @@ fn tagged_record_cases_keep_required_field_views_and_check_dormant_types() {
 }
 
 #[test]
+fn grouped_scalar_case_annotations_keep_views_and_reject_dormant_mismatches() {
+    let good = cli(&[
+        "run",
+        "-e",
+        include_str!("fixtures/grouped-scalar-case-annotation.yu"),
+    ]);
+    assert!(good.status.success(), "{good:?}");
+    assert_eq!(good.stdout, b"41.0\n1\n41.0\n42\n(41.0, (41, true))\n(41.0, 41, true)\n41.0\n(41.0, true, 2)\n(41.0, true)\n");
+    let bad = cli(&[
+        "run",
+        "-e",
+        "our f(n:int)=case n: _->1, x:((bool))->0\nsay 3",
+    ]);
+    assert!(!bad.status.success(), "{bad:?}");
+    assert!(bad.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        stderr.contains("type mismatch") || stderr.contains("InconsistentTypes"),
+        "{bad:?}"
+    );
+}
+
+#[test]
 fn tagged_scalar_annotations_keep_order_and_check_dormant_types() {
     let source = include_str!("fixtures/tagged-scalar-annotation.yu");
     let valid = cli(&["run", "-e", source]);
