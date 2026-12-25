@@ -21,6 +21,22 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn unused_local_annotation_names_are_checked() {
+    let source = include_str!("fixtures/local-value-type-names.yu");
+    let good = cli(&["run", "-e", source]);
+    assert!(good.status.success(), "{good:?}");
+    assert_eq!(good.stdout, b"3\n2\n2\n2\n2\n2\n");
+    let bad = cli(&[
+        "run",
+        "-e",
+        "our p()={my x:list ((missing_type))=1;2}\nsay 3",
+    ]);
+    assert!(!bad.status.success(), "{bad:?}");
+    assert!(bad.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("missing_type"));
+}
+
+#[test]
 fn tagged_record_cases_keep_required_field_views_and_check_dormant_types() {
     let source = include_str!("fixtures/tagged-record-case.yu");
     let valid = cli(&["run", "-e", source]);

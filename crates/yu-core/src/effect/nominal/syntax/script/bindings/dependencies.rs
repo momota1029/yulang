@@ -8,6 +8,72 @@ use yu_syntax::SyntaxToken;
 mod walk;
 
 impl Driver<'_> {
+    // §§2.1, 4.2. Resolve written local value type names even when
+    // the enclosing ordinary function has no demanded specialization.
+    // This is name resolution, not a replacement for graph typing.
+    pub(in super::super) fn check_local_value_type_names(&self, item: &Node) -> Check<()> {
+        if item.kind() != K::BindingStatement || !super::super::super::modules::function(item) {
+            return Ok(());
+        }
+        let ordinary_owner = |node: &Node| {
+            node.children()
+                .find(|n| n.kind() == K::BindingHeader)
+                .and_then(|header| one(&header, K::Pattern).ok())
+                .is_some_and(|pat| !pat.children().any(|n| n.kind() == K::PatternFieldTail))
+        };
+        let excluded = |kind| {
+            matches!(
+                kind,
+                K::RoleDeclaration
+                    | K::ImplDeclaration
+                    | K::StructDeclaration
+                    | K::ActDeclaration
+                    | K::CastDeclaration
+                    | K::DeclarationCompanion
+                    | K::InlineDocumentExpression
+                    | K::BlockDocumentExpression
+                    | K::Manuscript
+                    | K::RuleItem
+            )
+        };
+        if !ordinary_owner(item) || item.ancestors().any(|n| excluded(n.kind())) {
+            return Ok(());
+        }
+        let Some(body) = item.children().find(|n| n.kind() == K::BindingBody) else {
+            return Ok(());
+        };
+        let green = body.green();
+        let mut walk = walk::Walk::new(&body, &green);
+        while let Some(kind) = walk.next() {
+            match kind {
+                k if excluded(k) => walk.skip_subtree(),
+                K::BindingHeader => {
+                    let header = walk.node();
+                    if let Some(binding) = header.parent()
+                        && binding.kind() == K::BindingStatement
+                        && !super::super::super::modules::function(&binding)
+                        && binding.children().any(|n| n.kind() == K::BindingBody)
+                        && let Ok(pattern) = one(header, K::Pattern)
+                        && let Some(ty) = named_value_annotation(&pattern)
+                        && binding
+                            .ancestors()
+                            .skip(1)
+                            .filter(|n| n.kind() == K::BindingStatement)
+                            .all(|n| ordinary_owner(&n))
+                    {
+                        self.check_ordinary_signature_name(&ty)
+                            .map_err(|e| self.locate(&ty, e))?;
+                    }
+                    // A default or parameter does not belong to the
+                    // function's ordinary value-initializer body.
+                    walk.skip_subtree();
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     // Some unsupported source graphs can be left without a scheme. An
     // ordinary written value arrow must nevertheless have a checked
     // annotation, including when its enclosing declaration is unused.

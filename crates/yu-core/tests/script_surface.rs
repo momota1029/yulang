@@ -64,6 +64,33 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn local_value_annotation_names_resolve_before_demand() {
+    let prelude = Prelude::standard().unwrap();
+    for ty in [
+        "missing_type",
+        "((missing_type))",
+        "list ((missing_type))",
+        "array missing_type",
+    ] {
+        for tail in ["say 3", "say: p()"] {
+            let source = format!("our p()={{my x:{ty}=1;2}}\n{tail}");
+            let issue = prelude
+                .compile_script(source.clone().into())
+                .err()
+                .expect(&source);
+            assert_eq!(
+                issue.cause,
+                Cause::Unknown("missing_type".into()),
+                "{source}: {issue:?}"
+            );
+            assert_eq!(&source[issue.range], "missing_type");
+        }
+    }
+    let source = include_str!("fixtures/local-value-type-names.yu");
+    assert_eq!(run(source).1, "3\n2\n2\n2\n2\n2\n");
+}
+
+#[test]
 fn directly_tagged_records_share_the_ordinary_case_matrix() {
     let source = include_str!("fixtures/tagged-record-case.yu");
     assert_eq!(run(source).1, "41.0\n41\n41.0\n41\n41\n42\n41\n43\n44\n");

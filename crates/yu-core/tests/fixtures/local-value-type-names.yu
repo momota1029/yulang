@@ -1,0 +1,17 @@
+type scalar=int
+our unused()={my a:scalar=1;my b:((int))=1;my c:list int=[1];my d:array int=[1];my e:unit=();my f:(int,bool)=(1,true);2}
+mod m:
+    type scalar=bool
+    pub p()={my v:(scalar)=true;2}
+struct holder {n:int}
+our unresolved_until_later()={my v:later=1;2}
+type later=int
+our nominal()={my v:holder=holder {n:1};2}
+our named_type_variable(v:'a)={my x:'a=v;2}
+our inferred()={my x:_=1;2}
+say 3
+say: unused()
+say: m::p()
+say: unresolved_until_later()
+say: nominal()
+say: inferred()
