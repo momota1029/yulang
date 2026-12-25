@@ -24,7 +24,7 @@ fn named_lambda_body(item: &Node, body: &Node) -> Option<Node> {
 }
 
 impl Driver<'_> {
-    // §§2.1, 4.2. Resolve written local value and lambda parameter type names even when
+    // §§2.1, 3b.7, 4.2. Resolve written local value and lambda parameter type names even when
     // the enclosing ordinary function has no demanded specialization.
     // This is name resolution, not a replacement for graph typing.
     pub(in super::super) fn check_local_written_type_names(&self, item: &Node) -> Check<()> {
@@ -89,7 +89,7 @@ impl Driver<'_> {
                             let lambda::Parameter::Pattern(pat) = parameter else {
                                 return None;
                             };
-                            named_value_annotation(&parameter_pattern(pat)?)
+                            value_annotation(&parameter_pattern(pat)?, true)
                         })
                         .peekable();
                     // Only examine ancestors when there is an annotation
@@ -118,7 +118,8 @@ impl Driver<'_> {
                         && !super::super::super::modules::function(&binding)
                         && binding.children().any(|n| n.kind() == K::BindingBody)
                         && let Ok(pattern) = one(header, K::Pattern)
-                        && let Some(ty) = named_value_annotation(&pattern)
+                        && let Some(ty) = parameter_pattern(pattern)
+                            .and_then(|pattern| value_annotation(&pattern, true))
                         && binding
                             .ancestors()
                             .skip(1)

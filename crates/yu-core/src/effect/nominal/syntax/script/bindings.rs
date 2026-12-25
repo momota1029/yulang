@@ -39,11 +39,19 @@ fn direct_lambda(rhs: &Node) -> Option<Node> {
 }
 
 pub(super) fn named_value_annotation(pattern: &Node) -> Option<Node> {
+    value_annotation(pattern, false)
+}
+
+// Discarding the value is not the same as discarding its annotation.
+// Keep the name-dependent storage and owner decisions on the stricter reader.
+fn value_annotation(pattern: &Node, include_discarded: bool) -> Option<Node> {
     let [head, annotation] =
         children(pattern, [K::IdentifierPattern, K::PatternTypeAnnotation]).ok()?;
-    if !has_tokens(&head, [K::Identifier])
-        || matches!(identifier(&head).ok()?.as_str(), "_" | "true" | "false")
-    {
+    if !has_tokens(&head, [K::Identifier]) {
+        return None;
+    }
+    let name = identifier(&head).ok()?;
+    if matches!(name.as_str(), "true" | "false") || (!include_discarded && name == "_") {
         return None;
     }
     one(&annotation, K::TypeExpression).ok()

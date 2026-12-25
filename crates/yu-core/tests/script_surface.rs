@@ -64,6 +64,47 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn discarded_and_grouped_local_annotations_resolve_before_demand() {
+    let library = Prelude::standard().unwrap();
+    for source in [
+        "our p()={my _:missing_type=1;2}\nsay 3",
+        "our p()={my _:missing_type=1;2}\nsay: p()",
+        r"our p()={my f=\(_:missing_type)->1;2}
+say 3",
+        r"our p()={my f=\(_:missing_type)->1;f 41}
+say: p()",
+        r"our p=\()->{my _:((missing_type))=1;2}
+say 3",
+        "our p()={my (_:missing_type)=1;2}\nsay 3",
+        "our p()={my (n:missing_type)=1;2}\nsay 3",
+        r"our p()={my f=\((_:list ((missing_type))))->1;2}
+say 3",
+        // The declaration's root-formal checks already use the same resolver.
+        "our p(_:missing_type)=1\nsay 3",
+        r"our p=\(_:missing_type)->1
+say 3",
+    ] {
+        let issue = library.compile_script(source.into()).err().expect(source);
+        assert_eq!(
+            issue.cause,
+            Cause::Unknown("missing_type".into()),
+            "{source}: {issue:?}"
+        );
+        assert_eq!(&source[issue.range], "missing_type");
+    }
+    let source = include_str!("fixtures/discarded-local-type-names.yu");
+    assert_eq!(run(source).1, "41\n2\n1\n2\n2\n2\n");
+    for source in [
+        "our p()={my _:int=true;2}\nsay 3",
+        r"our p()={my f=\(_:int)->1;f true}
+say: p()",
+    ] {
+        let issue = library.compile_script(source.into()).err().expect(source);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}: {issue:?}");
+    }
+}
+
+#[test]
 fn direct_named_lambda_body_resolves_written_names_before_demand() {
     let prelude = Prelude::standard().unwrap();
     for source in [
