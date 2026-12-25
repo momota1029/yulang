@@ -268,6 +268,14 @@ say ([].fold input (\rest x -> rest + [x]))"#,
 
 #[test]
 fn reverse_folds_keep_the_seed_and_live_suffixes() {
+    let report = check(
+        r#"my fixed = [3,4]
+my xs = (0..<1000).fold [7,8,9] (\acc _ -> fixed + acc)
+say: (builtin::length xs, xs[0], xs[1999], xs[2000], fixed)"#,
+        "(2003, 3, 4, 7, [3, 4])\n",
+    );
+    assert!(report.reused_lists > 900);
+    assert_eq!(report.copied_items, 2000);
     check(
         r#"my seed = [7, 8, 9]
 my ys = (0..<1000).fold seed (\acc i -> [i] + acc)

@@ -237,14 +237,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && left.len()? > 0
             && right.len()? > 0
         {
-            if Rc::strong_count(items) == 1
+            // copied_items measures the left input. When the right
+            // deque grows, its storage survives and the prefix moves.
+            let prepend = left.len()? < right.len()?
+                && matches!(right, V::List(_, xs)
+                    if Rc::strong_count(xs) == 1 && Rc::weak_count(xs) == 0
+                        && matches!(&**xs, value::Sequence::Flat(..)));
+            let append = !prepend
+                && Rc::strong_count(items) == 1
+                && Rc::weak_count(items) == 0
                 && matches!(
                     &**items,
                     value::Sequence::Flat(..) | value::Sequence::One(..)
-                )
-            {
-                self.report.reused_lists += 1;
-            } else {
+                );
+            self.report.reused_lists += usize::from(prepend || append);
+            if !append {
                 self.report.copied_items += left.len()?;
             }
         }
