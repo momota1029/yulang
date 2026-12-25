@@ -123,6 +123,51 @@ fn unknown_compound_arrow_endpoint_names_are_checked_before_output() {
 }
 
 #[test]
+fn missing_declared_operation_is_checked_before_output() {
+    let prefix = "act ask:\n    our get: () -> int\n";
+    for (header, tail) in [
+        ("our f()=ask::missing()", "say 1"),
+        ("our f(): [ask] int=ask::missing()", "say 1"),
+        ("our f()=ask::missing()", "say: f()"),
+    ] {
+        let source = format!("{prefix}{header}\n{tail}");
+        let start = source.find("ask::missing").unwrap();
+        let diagnostic = format!("<eval>.yu:{start}..{}: Unknown(\"missing\")", start + 3);
+        let out = cli(&["run", "-e", &source]);
+        assert!(!out.status.success(), "{source}: {out:?}");
+        assert!(out.stdout.is_empty(), "{source}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&diagnostic),
+            "{source}: {out:?}"
+        );
+
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("direct.yu");
+        std::fs::write(&path, source).unwrap();
+        let out = cli(&["check", "--types-full", path.to_str().unwrap()]);
+        let diagnostic = diagnostic.replace("<eval>.yu", "direct.yu");
+        assert!(!out.status.success(), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&diagnostic),
+            "{out:?}"
+        );
+    }
+
+    let valid = format!("{prefix}our f()=ask::get()\nsay 1");
+    for source in [valid.as_str(), "our f()=out::write \"x\"\nsay 1"] {
+        let out = cli(&["run", "-e", source]);
+        assert!(out.status.success(), "{source}: {out:?}");
+        assert_eq!(out.stdout, b"1\n");
+    }
+    let invalid = valid.replace("get()", "get 4");
+    let out = cli(&["run", "-e", &invalid]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("InconsistentTypes"));
+}
+
+#[test]
 fn positional_pattern_type_names_are_checked_before_output() {
     let good = cli(&[
         "run",
