@@ -367,6 +367,7 @@ fn run() -> Result<ExitCode, String> {
         }
         return Ok(ExitCode::SUCCESS);
     }
+    let depth = depth.unwrap_or(131_072);
     #[cfg(feature = "cps-experiment")]
     if experimental_cps {
         use std::io::Write;
@@ -382,7 +383,7 @@ fn run() -> Result<ExitCode, String> {
         // Publish only a complete sequence of outputs. Do not
         // interpret a failed evaluation as permission to re-run a script.
         let bytes = program
-            .run(depth.unwrap_or(65_536))
+            .run(depth)
             .map_err(|e| format!("{}: {e}", source.display()))?;
         io::stdout()
             .lock()
@@ -390,7 +391,6 @@ fn run() -> Result<ExitCode, String> {
             .map_err(|e| format!("stdout: {e}"))?;
         return Ok(ExitCode::SUCCESS);
     }
-    let depth = depth.unwrap_or(65_536);
     let native_file = host == Host::Native && file.is_some();
     let registers = host == Host::Native && !print && output.is_none();
     let result = RunInput::standard(&text, file, native_file, registers)

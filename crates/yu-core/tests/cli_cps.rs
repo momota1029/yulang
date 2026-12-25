@@ -11,6 +11,24 @@ fn cli(args: &[&str]) -> Output {
 }
 
 #[test]
+fn run_allows_a_hundred_thousand_pending_calls_and_honors_a_smaller_limit() {
+    let src = "my add n = if n == 0: 0 else: n + add (n - 1)\nsay: add 100000";
+    for flags in [
+        &[][..],
+        #[cfg(feature = "cps-experiment")]
+        &["--experimental-cps"][..],
+    ] {
+        let out = cli(&[&["run"][..], flags, &["-e", src]].concat());
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"5000050000\n");
+        let limited = cli(&[&["run"][..], flags, &["--depth", "65536", "-e", src]].concat());
+        assert!(!limited.status.success());
+        assert!(limited.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&limited.stderr).contains("call depth exceeded"));
+    }
+}
+
+#[test]
 fn non_label_sigils_start_case_and_catch_subjects() {
     let src = include_str!("fixtures/sigil-scrutinees.yu");
     let out = cli(&["run", "-e", src]);
