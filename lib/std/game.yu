@@ -159,6 +159,32 @@ pub draw_map(f:game_frame, cam:camera, grid:tile_map) =
     my hi = in_world cam: pt f.width f.height
     with_camera cam: tile_region grid lo hi
 
+// Capture the fields once when the selection changes. Drawing a paused
+// frame only reads these values, even if a field came from a live rule.
+pub struct inspection {title:str, fields:list (str,str)}
+my header = 48
+my row_height = 28
+pub inspector_height(info:inspection) = header + row_height*builtin::length(info.fields) + 8
+
+-- 左上の位置と幅を指定して、ゲームが選んだ項目と値を二列で描く。
+pub draw_inspector(origin:point, width:float, info:inspection) =
+    my height = inspector_height info
+    my cream = ink 255 242 208
+    my mint = ink 117 232 195
+    my ice = ink 172 199 230
+    my band y h color = fill color: rect(offset origin 0 y,offset(origin,width,y+h))
+    my label(s:str) = (s.split "\t").join " "
+    band 0 height: ink 29 38 69
+    band 0 3 mint
+    text_at(size=18,ink=mint,align="start",offset origin 14 25,label info.title)
+    for i in 0..<builtin::length info.fields:
+        my (name,value) = info.fields[i]
+        my y = header+i*row_height
+        if std::int::mod i 2 == 0: band y row_height: ink 41 55 91
+        text_at(size=14,ink=ice,align="start",offset(origin,14,y+14),label name)
+        text_at(size=14,ink=cream,align="end",offset(origin,width-14,y+14),label value)
+    ()
+
 // The returned scene is passed to the next frame. Use an ordinary enum
 // to give the title, the level and the result different state.
 -- 初期状態からゲームを始め、render が返した状態を次のフレームに渡す。

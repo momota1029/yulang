@@ -314,6 +314,44 @@ target/debug/yulang run examples/window/lantern_isles.yu -- play examples/window
 監視するのは `rules.yu` と、ゲームからの問い合わせを受け取る
 [`live.yu`](lantern_isles/live.yu) の二つである。絵やゲーム本体の変更は次の起動で反映する。
 
+### スライムの次の一手を調べる
+
+[![宝箱を開けて一時停止。右を向いているスライムの右隣には灯りがあり、次の移動先を示す矢印は左を向く](island_inspector.png)](lantern_isles/inspector.yu)
+
+[見本の島](slime_trail.map)で右へ一歩進み、赤いスライムをクリックする。
+歩いている途中でも、その場で画面が止まる。先に P で一時停止してから選んでもよい。
+
+スライムは右向きだが、右隣の灯りには進めない。そこで二歩目の巡回では左へ引き返す。
+金色の枠が現在地の `9, 6`、緑の矢印が移動先の `8, 6` を示す。`meet_enemy 1` の欄に
+`0 gems` とあるので、宝石を一つ持ってぶつかると残りはゼロになる。
+
+- 別のスライムや宝箱をクリックすると表示が切り替わる。何もないマスを押すとパネルが閉じる。
+- 宝箱には開封状態と開封後の宝石数が出る。調べるだけなら宝箱は開かず、音も鳴らない。
+- P または右下の **Resume** で続きを遊ぶ。停止中は矢印キーと Space を押しても進行やリセットは起きない。
+
+[`--watch` で起動](#遊びながらルールを書き換える)していれば、停止したまま
+`rules.yu` の `meet_enemy` を変更できる。`just(gems-1)` を `just gems` にすると、
+同じスライムの欄が `1 gem` に変わる。P で再開し、もう一歩右へ進んで結果を確かめる。
+
+自分のゲームでは、表示したい値を文字列にして `inspection` に並べる。
+次の例は、選んだマスの座標と宝石数を左上に表示する。
+
+```yulang
+use std::game::*
+
+my report x y gems = inspection {title:"Player",fields:[
+    ("Tile","%{x}, %{y}"),
+    ("Gems","%{gems}")
+]}
+game 320 180: \f ->
+    background f: ink 61 81 121
+    draw_inspector(pt 16 16,240,report 7 6 1)
+```
+
+`draw_inspector` の引数は左上の座標、幅、表示内容である。`inspector_height` に同じ
+`inspection` を渡すと、項目数に応じた高さを取得できる。更新を止める条件と、
+どの値をいつ読み取るかはゲーム側で決める。
+
 ## 軌道を比べる、点を結ぶ
 
 [![CHIMES で左から落とす紫の実線と、右から落とす水色の破線を比較する](chimes.png)](chimes.yu)

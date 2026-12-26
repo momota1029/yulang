@@ -2,6 +2,8 @@ use super::{Cell, Rc, island_script, play, window_thread, with_window_host};
 use std::{fs, path::Path};
 use yu_core::effect::nominal::syntax::script::{PrintJob, RunError, Script};
 
+#[path = "editor/inspector.rs"]
+mod inspector;
 #[path = "editor/objects.rs"]
 mod objects;
 
@@ -46,9 +48,27 @@ fn session(
     mode: &str,
     inputs: &'static [(&str, &str, &str)],
     tones: &'static [(usize, &str)],
-    mut check: impl FnMut(usize, &str) + 'static,
+    check: impl FnMut(usize, &str) + 'static,
 ) -> Result<(), RunError> {
     let args = [mode.to_owned(), path.to_str().unwrap().to_owned()];
+    session_with_host(
+        script,
+        &args,
+        inputs,
+        tones,
+        |_, req| panic!("unexpected request {req}"),
+        check,
+    )
+}
+
+fn session_with_host(
+    script: &Script,
+    args: &[String],
+    inputs: &'static [(&str, &str, &str)],
+    tones: &'static [(usize, &str)],
+    mut host: impl FnMut(usize, &str) -> String + 'static,
+    mut check: impl FnMut(usize, &str) + 'static,
+) -> Result<(), RunError> {
     let mut frame = 0;
     let mut sounds = tones.iter();
     let closed = Rc::new(Cell::new(false));
@@ -79,7 +99,7 @@ fn session(
                     frame += 1;
                     String::new()
                 }
-                _ => panic!("unexpected request {req}"),
+                _ => host(frame, req),
             })
         },
         || {
@@ -88,7 +108,7 @@ fn session(
             script.run_with_print_job(
                 &mut Vec::new(),
                 1000,
-                &args,
+                args,
                 |_| unreachable!("the editor uses no document resources"),
                 PrintJob {
                     destination: &String::new(),
