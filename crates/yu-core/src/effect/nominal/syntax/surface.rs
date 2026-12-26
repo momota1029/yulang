@@ -435,6 +435,13 @@ fn check_tag_names(tags: &GreenNodeData, start: usize) -> Result<(), Diagnostic>
             error.range = start + usize::from(range.start())..start + usize::from(range.end());
             return Err(error);
         }
+        // The current structural tag representation carries one payload.
+        // Never publish a type that silently drops further written slots.
+        if let Some(extra) = tag.children().nth(1) {
+            let mut error = super::unsupported(&extra);
+            error.range = start + error.range.start..start + error.range.end;
+            return Err(error);
+        }
     }
     Ok(())
 }

@@ -121,7 +121,12 @@ impl Driver<'_> {
 
     // The declaration fixed all inner demands. Retain the actual
     // representation of each caller's open leaf at specialization.
-    fn checked_collection(&mut self, arg: Data, path: &[Collection], site: &Node) -> Check<Data> {
+    pub(super) fn checked_collection(
+        &mut self,
+        arg: Data,
+        path: &[Collection],
+        site: &Node,
+    ) -> Check<Data> {
         if matches!(arg, Data::Never(_)) {
             return Ok(arg);
         }

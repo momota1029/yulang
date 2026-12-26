@@ -3,6 +3,7 @@
 //! graph as ({label: payload -> (), ...} -> ()) under a private head.
 //! Record width is reversed once, payload flow twice. No function or
 //! record is constructed at runtime and neither arrow carries effects.
+use super::super::super::symbols as written;
 use super::*;
 
 fn head() -> Head {
@@ -39,6 +40,33 @@ pub(super) fn offered(g: &mut Graph, fields: Product<Id>) -> Id {
     g.variant(head(), consumer, true)
 }
 
+// Keep the enclosing parameter scope across alternatives, nested tags
+// and containers. An occurrence of 'a denotes the same port throughout.
+fn payload_port(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    ty: &Node,
+    vars: &mut HashMap<String, Id>,
+    input: bool,
+) -> Option<Id> {
+    if let Some(key) = syntax::parameter_variable(ty) {
+        return Some(*vars.entry(key).or_insert_with(|| g.port()));
+    }
+    let id = g.port();
+    if let Some(nested) = written::annotation(ty) {
+        annotate(d, g, id, &nested, vars, input)?;
+    } else if let Some((path, key)) = d.open_collection(ty) {
+        let leaf = match key {
+            Some(key) => *vars.entry(key).or_insert_with(|| g.port()),
+            None => g.port(),
+        };
+        data_fields::bind_collection(d, g, id, &path, leaf, input)?;
+    } else {
+        annotate_value(d, g, id, ty, input)?;
+    }
+    Some(id)
+}
+
 pub(super) fn annotate(
     d: &Driver<'_>,
     g: &mut Graph,
@@ -50,21 +78,13 @@ pub(super) fn annotate(
     let mut fields = Product::new();
     for tag in tags.children() {
         let name = identifier(&tag).ok()?;
-        let value = match super::super::super::symbols::payload(&tag).ok()? {
+        let value = match written::payload(&tag).ok()? {
             None => {
                 let unit = g.port();
                 g.annotate(unit, Bound::UNIT);
                 unit
             }
-            Some(ty) => {
-                if let Some(key) = syntax::parameter_variable(&ty) {
-                    *vars.entry(key).or_insert_with(|| g.port())
-                } else {
-                    let id = g.port();
-                    annotate_value(d, g, id, &ty, input)?;
-                    id
-                }
-            }
+            Some(ty) => payload_port(d, g, &ty, vars, input)?,
         };
         if fields.insert(Field::Name(name), value).is_some() {
             return None;

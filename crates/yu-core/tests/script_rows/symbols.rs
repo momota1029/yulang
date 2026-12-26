@@ -227,6 +227,58 @@ pub first (x: :{a 'a, b 'a}) = case x: :a v -> v, :b v -> v
 }
 
 #[test]
+fn tag_payloads_keep_container_arguments_and_share_nested_variables() {
+    let src = r#"pub unwrap(x: :val (list 'a)) = case x: :val xs -> xs
+pub share(x: :{item 'a, values (list 'a)}) = case x:
+    :item n -> [n]
+    :values xs -> xs
+pub opt_wrap(x: :val (opt 'a)) = x
+pub keep(x: :outer (:inner 'a)) (y:'a) = (x,y)
+my take x = case x: :val v -> v
+say: unwrap (:val [])
+say: unwrap (:val [1,2])
+say: share (:values ["ok"])
+say: share (:item 3)
+say: take (opt_wrap (:val (just 1)))"#;
+    check(
+        src,
+        &[
+            ("unwrap", ":val (list 'a) -> list 'a"),
+            ("share", "(:item 'a | :values (list 'a)) -> list 'a"),
+            ("opt_wrap", ":val (opt 'a) -> :val (opt 'a)"),
+            (
+                "keep",
+                ":outer (:inner 'a) -> 'a -> (:outer (:inner 'a), 'a)",
+            ),
+        ],
+    );
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 100).unwrap();
+    assert_eq!(out, b"[]\n[1, 2]\n[ok]\n[3]\njust 1\n");
+
+    let lib = Prelude::standard().unwrap();
+    for (ty, value) in [
+        ("list 'a", "false"),
+        ("opt 'a", "0"),
+        ("list (list 'a)", "[1]"),
+    ] {
+        let bad = format!("pub keep(x: :val ({ty})) = x\nmy dead () = keep (:val {value})");
+        let err = lib.inspect_script(bad.clone().into()).err().expect(&bad);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{bad}");
+    }
+}
+
+#[test]
+fn a_second_payload_is_never_silently_erased() {
+    let lib = Prelude::standard().unwrap();
+    for ty in [":a int str", ":{unit, a int str}"] {
+        let src = format!("pub keep(x: {ty}) = x");
+        let err = lib.inspect_script(src.clone().into()).err().expect(&src);
+        assert_eq!(src[err.range].trim(), "str");
+    }
+}
+
+#[test]
 fn one_tag_argument_can_be_a_tuple_or_a_record() {
     let src = r"pub wrap n = :some(n)
 pub pair n = :some (n,true)

@@ -9,9 +9,13 @@ pub(super) fn annotation(ty: &Node) -> Option<Node> {
 }
 
 pub(super) fn payload(tag: &Node) -> Check<Option<Node>> {
-    tag.first_child()
-        .map(|arg| one(&arg, K::TypeExpression))
-        .transpose()
+    let Some(arg) = tag.first_child() else {
+        return Ok(None);
+    };
+    let ty = one(&arg, K::TypeExpression)?;
+    Ok(Some(
+        product::transparent_type_group(&ty, false).unwrap_or(ty),
+    ))
 }
 
 impl Driver<'_> {
@@ -31,7 +35,10 @@ impl Driver<'_> {
         let explicit = supplied.is_some();
         let arg = supplied.map(Rc::unwrap_or_clone).unwrap_or_else(Data::unit);
         let checked = match payload(&tag)? {
-            Some(ty) if super::super::acts::variable(&ty).is_ok() => arg,
+            Some(ty) if product::parameter_variable(&ty).is_some() => arg,
+            Some(ty) if let Some((path, _)) = self.open_collection(&ty) => {
+                self.checked_collection(arg, &path, site)?
+            }
             Some(ty) => self.expect(arg, &ty, site)?,
             None => references::unit(arg, site)?,
         };

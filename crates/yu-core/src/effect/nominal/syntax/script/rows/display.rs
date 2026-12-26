@@ -697,10 +697,17 @@ impl Names {
                         return "…".into();
                     };
                     let value = self.ty(payload);
-                    let group = matches!(payload.as_ref(), Ty::Arrow(..))
-                        || symbol_fields(payload).is_some()
-                        || matches!(payload.as_ref(), Ty::Output(vars, b)
-                            if vars.is_empty() && b.scalars.has_alternatives() && !b.unit && !b.range);
+                    // §4.5. Each ungrouped type argument starts a new
+                    // payload in the tag grammar. Keep applications whole.
+                    let group = matches!(
+                        payload.as_ref(),
+                        Ty::Arrow(..)
+                            | Ty::List(..)
+                            | Ty::Enum(..)
+                            | Ty::Packed(..)
+                            | Ty::Union(..)
+                    ) || matches!(payload.as_ref(), Ty::Output(vars, b)
+                        if vars.is_empty() && b.scalars.has_alternatives() && !b.unit && !b.range);
                     tags.push(if value == "()" {
                         format!(":{name}")
                     } else if group {
