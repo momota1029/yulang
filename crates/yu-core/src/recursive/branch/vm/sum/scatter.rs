@@ -179,8 +179,8 @@ impl Plan {
                 return None;
             }
             buffers.push(match expr {
-                Projection::Int(expr) => Buffer::Int(copy(old)?, expr.bind(&inputs)?),
-                Projection::Float(expr) => Buffer::Float(copy(old)?, expr.bind(&inputs)?),
+                Projection::Int(expr) => Buffer::Int(copy(old)?, Term::bind(expr, &inputs)?),
+                Projection::Float(expr) => Buffer::Float(copy(old)?, Term::bind(expr, &inputs)?),
             });
         }
         // Keep all writes private until every checked expression succeeds.
@@ -221,8 +221,40 @@ impl Plan {
 }
 
 enum Buffer<'a> {
-    Int(Vec<i64>, row::Bound<'a, i64>),
-    Float(Vec<f64>, row::Bound<'a, f64>),
+    Int(Vec<i64>, Term<'a, i64>),
+    Float(Vec<f64>, Term<'a, f64>),
+}
+
+// Unroll RowExpression.run for complete one-load and two-load product
+// expressions. Bind the typed slices once, after column(end) has checked
+// every input length. The outer addition stays a separate operation.
+enum Term<'a, T> {
+    Literal(T),
+    Load(&'a [T]),
+    Product(&'a [T], &'a [T]),
+    General(row::Bound<'a, T>),
+}
+
+impl<'a, T: Element> Term<'a, T> {
+    fn bind(expr: &'a row::Expr<T>, inputs: &[Column<'a>]) -> Option<Self> {
+        use row::Instruction::{Apply, Literal, Load};
+        let column = |i: usize| T::column(*inputs.get(i)?);
+        Some(match expr.code.as_ref() {
+            [Literal(x)] => Self::Literal(*x),
+            [Load(i)] => Self::Load(column(*i)?),
+            [Load(i), Load(j), Apply(Binary::Mul)] => Self::Product(column(*i)?, column(*j)?),
+            _ => Self::General(expr.bind(inputs)?),
+        })
+    }
+
+    fn eval(&mut self, i: usize, inputs: &[Column<'_>]) -> Option<T> {
+        match self {
+            Self::Literal(x) => Some(*x),
+            Self::Load(xs) => Some(xs[i]),
+            Self::Product(xs, ys) => T::apply(Binary::Mul, xs[i], ys[i]),
+            Self::General(term) => term.eval(i, inputs),
+        }
+    }
 }
 
 fn copy<T: Element>(xs: &List) -> Option<Vec<T>> {

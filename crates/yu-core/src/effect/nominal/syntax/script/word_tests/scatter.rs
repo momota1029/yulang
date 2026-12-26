@@ -74,3 +74,25 @@ say $out"#;
     assert_eq!(hits, 1);
     assert_eq!(out, b"[(0.0, 10), (-18014398509481984.0, 0)]\n");
 }
+
+#[test]
+fn product_and_difference_check_intermediates_before_adding() {
+    let source = r#"my ids = [0,0,0,0]
+my x = [2,7,0,0]
+my y = [-1,2,0,0]
+my $bins = [(0,0)]
+for i in 0..<builtin::length ids:
+    my k = ids[i]
+    my (a,b) = $bins[k]
+    &bins[k] = (a+x[i]*y[i],b+(x[i]-y[i]))
+say $bins"#;
+    let ((out, _), hits) = Step::test_scatter_runs(|| compare_sums(source, 1));
+    assert_eq!(hits, 1);
+    assert_eq!(out, b"[(12, 8)]\n");
+
+    // The second product exceeds i64::MAX even though its sum fits.
+    let wide = source.replace("[2,7,0,0]", "[2,4611686018427387904,0,0]");
+    let ((out, _), hits) = Step::test_scatter_runs(|| compare_sums(&wide, 1));
+    assert_eq!(hits, 0);
+    assert_eq!(out, b"[(9223372036854775806, 4611686018427387905)]\n");
+}
