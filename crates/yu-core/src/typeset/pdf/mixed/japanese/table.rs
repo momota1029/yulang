@@ -66,6 +66,9 @@ pub struct Spec {
     pub advance: bool,
     pub stroke: f32,
     pub scale: f32,
+    /// Percentage of the live measure for a resized box. Zero keeps the
+    /// natural dimensions (or the explicit scale of older documents).
+    pub width: u8,
     pub stretch: f32,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -107,6 +110,35 @@ pub fn table(settings: &str) -> Result<(Spec, Vec<Col>), &'static str> {
     Ok((b.spec, b.cols))
 }
 
+/// Match amsart's sliding @typesizes table. Size names in a table are
+/// relative to the class option, just as in the surrounding article.
+pub(super) fn ams_dimensions(base: u8, size: u8) -> (f32, f32) {
+    let offset = match size {
+        5..=10 => i16::from(size) - 10,
+        12 => 1,
+        14 => 2,
+        17 => 3,
+        20 => 4,
+        22 => 5,
+        n => return (f32::from(n) * PT, (f32::from(n) + 2.) * PT),
+    };
+    let (em, pitch) = match i16::from(base) + offset {
+        ..=5 => (5., 6.),
+        6 => (6., 7.),
+        7 => (7., 8.),
+        8 => (8., 10.),
+        9 => (9., 11.),
+        10 => (10., 12.),
+        11 => (10.95, 13.),
+        12 => (12., 14.),
+        13 => (14.4, 17.),
+        14 => (17.28, 20.),
+        15 => (20.74, 24.),
+        _ => (24.88, 30.),
+    };
+    (em * PT, pitch * PT)
+}
+
 /// Slide tables can share remaining space between X columns. A justified
 /// column with no fixed width is measured after the natural columns.
 pub(in super::super) fn slide(line: f32, settings: &str) -> Result<(Spec, Vec<Col>), &'static str> {
@@ -144,6 +176,9 @@ impl Builder {
         // follows changes to the paper or margins.
         if let Some(text) = src.strip_prefix("measured ") {
             let mut table = Self::measured(start, text, false)?;
+            if long.is_some() && table.spec.width != 0 {
+                return Err("a longtable cannot be resized as a single box");
+            }
             table.spec.long = long;
             table.spec.head = head;
             return Ok(table);
@@ -173,6 +208,7 @@ impl Builder {
             advance: false,
             stroke: 0.4 * PT,
             scale: 1.,
+            width: 0,
             stretch: 1.,
         };
         let mut cols = vec![];
@@ -317,13 +353,20 @@ impl Builder {
                 flexible,
             });
         }
-        if fields.next().is_some() {
-            return Err("unexpected table option");
-        }
+        let width = match fields.next() {
+            None => 0,
+            Some(option) if !slide && scale == 1. && !cols.iter().any(|c| c.flexible) => option
+                .strip_prefix("width-")
+                .and_then(|value| value.parse::<u8>().ok())
+                .filter(|p| (1..=100).contains(p) && fields.next().is_none())
+                .ok_or("invalid table width")?,
+            Some(_) => return Err("unexpected table option"),
+        };
         let spec = Spec {
             start,
             size,
             centered,
+            width,
             long: None,
             head: 0,
             bars,
@@ -517,19 +560,46 @@ impl Placement {
     }
 }
 
-// Measure each natural column once before wrapping the X columns. The
-// probe uses a separate shaper so its unwrapped lines cannot leak into
-// the editor's paragraph cache. Documents without X have no extra pass.
+// The class has already selected the design faces. Scale their advances,
+// the row strut and the frame together, preserving the selected faces.
+fn resize(p: &mut Paragraph, factor: f32) {
+    let c = p.composition.cell.as_mut().unwrap();
+    c.spec.scale *= factor;
+    c.spec.left *= factor;
+    c.spec.right *= factor;
+    c.spec.gap *= factor;
+    c.spec.stroke *= factor;
+    c.extra *= factor;
+    if let Some(w) = &mut c.col.width {
+        *w *= factor;
+    }
+    for run in &mut p.runs {
+        if let Some(size) = &mut run.size {
+            *size *= factor;
+        }
+    }
+    p.composition.quad *= factor;
+    if let Some(skip) = &mut p.composition.lua_skip {
+        *skip *= factor;
+    }
+    p.line_pitch = p
+        .line_pitch
+        .and_then(|v| std::num::NonZeroU32::new((v.get() as f32 * factor).round() as u32));
+}
+
+// Measure each natural column once before wrapping X columns or fitting
+// a resized table. A separate shaper keeps probes out of the editor cache.
 pub(in super::super) fn fit_columns<'a, 'b: 'a>(
     ps: &[Paragraph],
     data: &[Data],
     geometry: impl Fn(usize) -> &'a Geometry<'b>,
     mut budget: usize,
 ) -> Result<Option<Vec<Paragraph>>, Error> {
-    if !ps
-        .iter()
-        .any(|p| p.composition.cell.is_some_and(|c| c.col.flexible))
-    {
+    if !ps.iter().any(|p| {
+        p.composition
+            .cell
+            .is_some_and(|c| c.col.flexible || c.spec.width != 0)
+    }) {
         return Ok(None);
     }
     let mut shapers = data
@@ -559,7 +629,7 @@ pub(in super::super) fn fit_columns<'a, 'b: 'a>(
             }
             i += 1;
         }
-        if flex == 0 {
+        if flex == 0 && spec.width == 0 {
             continue;
         }
         let g = geometry(start);
@@ -595,6 +665,17 @@ pub(in super::super) fn fit_columns<'a, 'b: 'a>(
             + spec.right
             + bars
             + (count - 1) as f32 * spec.gap;
+        if spec.width != 0 {
+            if fixed > 0. {
+                let factor = available * f32::from(spec.width) / (100. * fixed);
+                if (0.05..=16.).contains(&factor) {
+                    for p in &mut fitted[start..i] {
+                        resize(p, factor);
+                    }
+                }
+            }
+            continue;
+        }
         let share = (available - fixed) / flex.count_ones() as f32;
         if share >= 1. {
             for p in &mut fitted[start..i] {

@@ -285,6 +285,32 @@ After.
 }
 
 #[test]
+fn width_on_an_editable_table_is_relative_to_the_line() {
+    with_book("mark-relative-table", |book| {
+        let source = r#"use std::mark::format::*
+use std::mark::article::*
+use std::mark::tabular::{*,table,row}
+write_article manuscript::get()
+
+...
+
+\table(width=80)[l,r]:
+
+    \row(above="line")[Left & Right]
+
+    \row(below="line")[ & 3.400]
+"#;
+        let mut args = vec!["--flow".to_owned(), String::new()];
+        args.extend(vec!["0".to_owned(); 34]);
+        args[2 + 18] = "34".into();
+        args[2 + 19] = "34".into();
+        let out = output(&book.compile(source).unwrap(), &args);
+        assert!(out.contains("l,r width-80"), "{out}");
+        assert!(out.contains("text 3.400"), "{out}");
+    });
+}
+
+#[test]
 fn columns_are_transposed_in_input_order() {
     let src = r#"use std::mark::format::*
 use std::mark::article::*

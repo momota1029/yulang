@@ -8,10 +8,12 @@ pub shortstack(side:str) = rows {items:[cue ("cell stack "+side)],}
 
 // 'columns' accepts l,c,r, a percentage of the current line, or a length
 // in mm, pt, bp. A vertical bar marks a rule at either edge of a column.
+// width=100 fits the whole box to the line after measuring its contents.
+// Leave width at zero to keep natural size or distribute space to X columns.
 // The row separator belongs to text only. A math alignment keeps its own &.
 pub table({
-    size=10, centered=true, padding=6.0, left=padding, right=padding,
-    stroke=0.4, scale=1.0, stretch=1.0, grid=false, long = "", repeat=0
+    size=10, centered=true, padding=(if current().english: 5.0 else: 6.0), left=padding, right=padding,
+    stroke=0.4, scale=1.0, stretch=1.0, grid=false, long = "", repeat=0, width=0
 }, layout: _ -> [typography] phrase, d: _ -> [typography] rows) =
     my line = layout(paper {site:"",})
     my columns = case line.items:
@@ -25,7 +27,8 @@ pub table({
     my style = stroke.show+" "+scale.show+" "+stretch.show+" "+grid_style
     my header = if repeat == 0: "" else: ":"+repeat.show
     my pages = if long == "": "" else: " long-"+long+header
-    my head = "tabular "+size.show+" "+mid+" "+space+" "+style+" "+columns+pages
+    my fit = if width == 0: "" else: " width-"+width.show
+    my head = "tabular "+size.show+" "+mid+" "+space+" "+style+" "+columns+fit+pages
     rows {items:[cue head] + body.items + [cue "endtable"],}
 // Additional depth below this row, in millimetres.
 my row_start(above:str,below:str,gap:float) =

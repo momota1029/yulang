@@ -947,6 +947,7 @@ impl Paper {
                         &mut spans,
                         index,
                         ArticlePage::metrics(page.as_ref()),
+                        structure.ams.is_some(),
                         None,
                     )?);
                     continue;
@@ -1189,6 +1190,7 @@ impl Paper {
                             &mut spans,
                             index,
                             ArticlePage::metrics(page.as_ref()),
+                            structure.ams.is_some(),
                             Some((&name, caption.trim(), &label)),
                         )?);
                         continue;

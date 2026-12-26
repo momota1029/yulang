@@ -2059,7 +2059,11 @@ amsart(manuscript::get())
             r"\begin{table}[htbp]",
             r"\begin{tabular}{",
             r"\toprule",
-            r"{Input} & {Source} & {Locator}",
+            if text == source {
+                r"Input & Source & Locator"
+            } else {
+                r"{Input} & {Source} & {Locator}"
+            },
             r"\midrule",
             r"\bottomrule",
             r"\end{tabular}",

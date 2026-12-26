@@ -875,16 +875,45 @@ impl Layout {
                     if let Some(cell) = style.cell {
                         cell.apply(p, &mut style);
                         let normal = book.as_ref().map_or(10., |b| b.settings.size);
+                        let ams = book
+                            .as_ref()
+                            .is_some_and(|b| b.style == super::book::PageStyle::AmsArticle);
+                        let base = normal.round() as u8;
+                        let (em, pitch) = if ams {
+                            table::ams_dimensions(base, style.size)
+                        } else {
+                            (
+                                f32::from(style.size) * PT,
+                                (f32::from(style.size) + 2.) * PT,
+                            )
+                        };
+                        let physical = table::ams_dimensions(base, 10).0;
                         for r in &mut p.runs {
                             let size = r.size.unwrap_or(normal);
-                            let size = if (size - normal).abs() < 0.05 {
-                                f32::from(style.size) * PT
+                            let size = if (size - normal).abs() < 0.05
+                                || ams && (size - physical).abs() < 0.05
+                            {
+                                if ams
+                                    && roman
+                                    && matches!(r.content, Content::Text)
+                                    && (matches!(r.face, 2 | 4 | 6)
+                                        || fonts.extra && matches!(r.face, 12 | 13))
+                                {
+                                    r.face = match (em / PT).round() as i32 {
+                                        ..=7 => 6,
+                                        8 => 4,
+                                        9 if fonts.extra => 13,
+                                        12 if fonts.extra => 12,
+                                        _ => 2,
+                                    };
+                                }
+                                em
                             } else {
                                 size
                             };
                             r.size = Some(size * cell.scale());
                         }
-                        let pitch = (f32::from(style.size) + 2.) * PT * cell.scale();
+                        let pitch = pitch * cell.scale();
                         p.line_pitch = NonZeroU32::new((pitch * 1000.).round() as u32);
                     }
                     p.composition = style;
