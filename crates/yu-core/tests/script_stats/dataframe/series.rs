@@ -1,6 +1,131 @@
 use super::{aborts, execute, roots};
 
 #[test]
+fn every_boolean_choice_and_fallback_agrees_with_optional_cells() {
+    fn cells(values: &[Option<bool>]) -> String {
+        let cells = values
+            .iter()
+            .map(|value| match value {
+                Some(true) => "just true",
+                Some(false) => "just false",
+                None => "nil",
+            })
+            .collect::<Vec<_>>();
+        format!("[{}]", cells.join(","))
+    }
+    let cases = [Some(false), Some(true), None];
+    let (mut tests, mut left, mut right) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut choices, mut first) = (Vec::new(), Vec::new());
+    for test in cases {
+        for a in cases {
+            for b in cases {
+                tests.push(test);
+                left.push(a);
+                right.push(b);
+                choices.push(test.and_then(|t| if t { a } else { b }));
+                first.push(a.or(b));
+            }
+        }
+    }
+    let source = format!(
+        r#"use std::stats::dataframe::*
+my d = dataframe [opt_bool_column "test" {t},opt_bool_column "a" {a},opt_bool_column "b" {b}]
+my test = d.bools 0
+my a = d.bools 1
+my b = d.bools 2
+(test.if_else a b).options == {choices}
+(if_else test a b).options == {choices}
+(a.coalesce b).options == {first}
+(coalesce a b).options == {first}
+((a.coalesce b).coalesce test).options == (a.coalesce (b.coalesce test)).options
+a.options == {a} and b.options == {b} and test.options == {t}"#,
+        t = cells(&tests),
+        a = cells(&left),
+        b = cells(&right),
+        choices = cells(&choices),
+        first = cells(&first),
+    );
+    assert_eq!(roots(&source), ["true"; 6]);
+}
+
+#[test]
+fn choose_exact_integers_strings_and_finite_observations_without_a_sentinel() {
+    let source = r#"use std::stats::dataframe::*
+my d = dataframe [
+    opt_int_column "x" [just 0,nil,just 9,just 5],
+    opt_int_column "y" [just 1,just 9007199254740993,nil,just 3],
+    opt_str_column "u" [just "NA",nil,just "",nil],
+    opt_str_column "v" [just "n",just "",just "t",nil],
+    masked_float_column "a" [0.0,0.0/0.0,2.5,8.0] [true,false,true,true],
+    masked_float_column "b" [1.0,5.0,0.0/0.0,4.0] [true,true,false,true],
+    opt_bool_column "test" [just true,just false,just false,nil]]
+my t = d.bools 6
+my x = d.ints 0
+my y = d.ints 1
+my u = d.strings 2
+my v = d.strings 3
+my a = d.floats 4
+my b = d.floats 5
+(t.if_else x y).options
+(x.coalesce y).required
+(t.if_else u v).options
+(u.coalesce v).options
+(t.if_else a b).options
+((a.coalesce b).as_column "out").float_data
+my e = d.take_rows []
+((e.ints 0).coalesce (e.ints 1)).required
+((e.bools 6).if_else (e.floats 4) (e.floats 5)).options"#;
+    assert_eq!(
+        roots(source),
+        [
+            "[opt::just 0, opt::just 9007199254740993, opt::nil, opt::nil]",
+            "[0, 9007199254740993, 9, 5]",
+            r#"[opt::just "NA", opt::just "", opt::just "t", opt::nil]"#,
+            r#"[opt::just "NA", opt::just "", opt::just "", opt::nil]"#,
+            "[opt::just 0.0, opt::just 5.0, opt::nil, opt::nil]",
+            "[0.0, 5.0, 2.5, 8.0]",
+            "[]",
+            "[]",
+        ]
+    );
+}
+
+#[test]
+fn reject_misaligned_conditions_and_even_unused_fallbacks() {
+    aborts(
+        r#"my a = int_series {values:[7],present:[true]}
+my b = int_series {values:[],present:[]}
+my t = bool_series {values:[true],present:[true]}
+my short = bool_series {values:[],present:[]}
+my malformed = bool_series {values:[false],present:[]}"#,
+        &[
+            ("a.coalesce b", "unequal column lengths"),
+            ("t.if_else a b", "unequal column lengths"),
+            ("if_else short a a", "unequal column lengths"),
+            ("if_else malformed a a", "unequal column lengths"),
+        ],
+    );
+}
+
+#[test]
+fn selection_needs_a_boolean_condition_and_matching_element_types() {
+    use yu_core::effect::nominal::syntax::{Cause, Prelude};
+    let lib = Prelude::standard().unwrap();
+    for expression in ["n.coalesce p", "if_else test p n", "if_else n p p"] {
+        let source = format!(
+            r#"use std::stats::dataframe::*
+my d = dataframe [int_column "n" [1],float_column "p" [1.0],bool_column "test" [true]]
+my n = d.ints 0
+my p = d.floats 1
+my test = d.bools 2
+{expression}"#
+        );
+        let issue = lib.compile_script(source.into()).err().unwrap();
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{expression}");
+    }
+}
+
+#[test]
 fn zip_visits_each_common_observation_once_in_order_and_keeps_zero() {
     let source = r#"use std::stats::dataframe::*
 use std::stats::frame_groups::*

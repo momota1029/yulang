@@ -50,6 +50,11 @@ say: mean price.observed
 - 入力と異なる型の結果が必要な場合は `zip_int a b f`、`zip_float a b f`、`zip_bool a b f`、
   `zip_str a b f` で結果の要素型を指定する。いずれも行番号で対応づける。
   別々の表のキーを照合するには、先に `std::stats::frame_join` の結合で行をそろえる。
+- `a.coalesce b` と `coalesce a b` は、左の観測値を優先し、左が欠損の行だけ右の値を使う。
+  両方が欠損の行は欠損のまま残る。0、偽、観測された空文字列も左の値として扱う。
+- `test.if_else a b` と `if_else test a b` は、真偽値の系列 `test` が真の行で左、偽の行で右を選ぶ。
+  条件か選んだ側の値が欠損なら、もう一方の観測値があっても結果は欠損になる。
+  `coalesce` と `if_else` は、左右の系列が同じ要素型で、条件を含む各系列の長さが一致する場合に使える。
 
 ### 列から組み立てる
 

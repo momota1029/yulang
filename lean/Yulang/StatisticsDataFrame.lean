@@ -56,6 +56,32 @@ theorem zip_gather {B C : Type} (a : Column I A) (b : Column I B) (f : A → B �
       cell (gather (zipPresent a b f z) p z) j := by
   cases h : p j <;> simp [cell_zip, cell_gather, h]
 
+/-- A missing condition selects neither input. The unselected column
+cannot make an observed choice go missing or fill a missing choice. -/
+def ifElse (test : Column I Bool) (a b : Column I A) : Column I A :=
+  let fromRow := fun i => if test.values i then a else b
+  ⟨fun i => (fromRow i).values i, fun i => test.present i && (fromRow i).present i⟩
+
+theorem cell_if_else (test : Column I Bool) (a b : Column I A) (i : I) :
+    cell (ifElse test a b) i =
+      (cell test i).bind (fun c => if c then cell a i else cell b i) := by
+  cases ht : test.present i <;> cases hv : test.values i <;> simp [cell, ifElse, ht, hv]
+
+/-- Presence itself is always known, even when the payload is absent. -/
+def coalesce (a b : Column I A) : Column I A :=
+  ifElse ⟨a.present, fun _ => true⟩ a b
+
+theorem cell_coalesce (a b : Column I A) (i : I) :
+    cell (coalesce a b) i = (cell a i <|> cell b i) := by
+  unfold coalesce
+  rw [cell_if_else]
+  cases h : a.present i <;> simp [cell, h]
+
+theorem coalesce_assoc (a b c : Column I A) (i : I) :
+    cell (coalesce (coalesce a b) c) i = cell (coalesce a (coalesce b c)) i := by
+  simp only [cell_coalesce]
+  cases cell a i <;> rfl
+
 /-- Grouping by codes retains exactly the members of the original key,
 in encounter order. For grouping, K can include missing components. -/
 theorem members [DecidableEq K] (key : I → K) (code : I → Nat)

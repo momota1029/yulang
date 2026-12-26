@@ -171,6 +171,22 @@ say: (col.values[0],same.indices[0][255],mixed.codes[255],builtin::length mixed.
 }
 
 #[test]
+fn selecting_an_entire_fallback_column_does_not_copy_both_arrays_per_row() {
+    check_storage(
+        r#"use std::stats::dataframe::*
+my none = ids.map: \_ -> false
+my d = dataframe [masked_int_column "holes" zero none,int_column "ids" ids,bool_column "take" none]
+my a = d.ints 0
+my b = d.ints 1
+my c = a.coalesce b
+my e = (d.bools 2).if_else a b
+my total = c.zip_present e: \x y -> x+y
+say: (c.missing_count,e.missing_count,total.required[255],a.missing_count)"#,
+        "(0, 0, 510, 256)\n",
+    );
+}
+
+#[test]
 fn quoted_fields_and_rows_do_not_copy_the_full_prefix_for_each_byte_or_cell() {
     check_storage(
         r#"use std::stats::table::*

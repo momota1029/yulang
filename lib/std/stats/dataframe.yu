@@ -56,7 +56,12 @@ pub struct int_series {values:array int, present:array bool} with:
     pub c.matching f = series_mask f c
     pub c.map_present f = int_series {values:series_map f c,present:c.present}
     pub c.zip_present other f = zip_int c other f
+    pub c.coalesce other = coalesce c other
     pub c.as_column name = masked_int_column name c.values c.present
+
+    our c.choose_cells (other:int_series) test =
+        my (xs,mask) = selected_cells c other test
+        int_series {values:xs,present:mask}
 
 pub struct float_series {values:array float, present:array bool} with:
     pub c.at i = series_at i c
@@ -68,7 +73,12 @@ pub struct float_series {values:array float, present:array bool} with:
     pub c.matching f = series_mask f c
     pub c.map_present f = float_series {values:series_map f c,present:c.present}
     pub c.zip_present other f = zip_float c other f
+    pub c.coalesce other = coalesce c other
     pub c.as_column name = masked_float_column name c.values c.present
+
+    our c.choose_cells (other:float_series) test =
+        my (xs,mask) = selected_cells c other test
+        float_series {values:xs,present:mask}
 
 pub struct bool_series {values:array bool, present:array bool} with:
     pub c.at i = series_at i c
@@ -80,7 +90,13 @@ pub struct bool_series {values:array bool, present:array bool} with:
     pub c.matching f = series_mask f c
     pub c.map_present f = bool_series {values:series_map f c,present:c.present}
     pub c.zip_present other f = zip_bool c other f
+    pub c.coalesce other = coalesce c other
+    pub c.if_else a b = if_else c a b
     pub c.as_column name = masked_bool_column name c.values c.present
+
+    our c.choose_cells (other:bool_series) test =
+        my (xs,mask) = selected_cells c other test
+        bool_series {values:xs,present:mask}
 
 pub struct str_series {values:array str, present:array bool} with:
     pub c.at i = series_at i c
@@ -92,7 +108,12 @@ pub struct str_series {values:array str, present:array bool} with:
     pub c.matching f = series_mask f c
     pub c.map_present f = str_series {values:series_map f c,present:c.present}
     pub c.zip_present other f = zip_str c other f
+    pub c.coalesce other = coalesce c other
     pub c.as_column name = masked_str_column name c.values c.present
+
+    our c.choose_cells (other:str_series) test =
+        my (xs,mask) = selected_cells c other test
+        str_series {values:xs,present:mask}
 
 my series_at i c =
     check_row i: builtin::length c.present
@@ -123,16 +144,20 @@ my series_map f c =
         if c.present[i]: &out[i] = f c.values[i]
     $out
 
+my paired_length a b =
+    my n = same_length a.values a.present
+    my m = same_length b.values b.present
+    if not (n == m): builtin::abort "stats: unequal column lengths"
+    n
+
 // Position is shared by the two series. Validate both value arrays and
 // masks before invoking f. See Statistics.DataFrame.cell_zip.
 my zip_values pad a b f =
+    my n = paired_length a b
     my xs = a.values
     my ys = b.values
     my left = a.present
     my right = b.present
-    my n = same_length xs left
-    my m = same_length ys right
-    if not (n == m): builtin::abort "stats: unequal column lengths"
     my keep i = left[i] and right[i]
     my mask:array bool = [..(0..<n).map keep]
     my read i = if mask[i]: f xs[i] ys[i] else: pad
@@ -153,6 +178,33 @@ pub zip_bool a b f =
 pub zip_str a b f =
     my (values,mask) = zip_values "" a b f
     str_series {values:values,present:mask}
+
+// Without an explicit test, the left presence bits themselves choose
+// the source. With a test, missing conditions select neither payload.
+// The four typed entry points keep the output arrays invariant.
+my selected_cells a b (test:opt bool_series) =
+    my n = paired_length a b
+    my $values = a.values
+    my $present = a.present
+    my right = b.present
+    my ys = b.values
+    my take i =
+        if right[i]: &values[i] = ys[i]
+        &present[i] = right[i]
+    case test:
+        nil ->
+            for i in 0..<n:
+                if not $present[i] and right[i]: take i
+        just guard ->
+            my m = same_length guard.values guard.present
+            if not (n == m): builtin::abort "stats: unequal column lengths"
+            for i in 0..<n:
+                if not guard.present[i]: &present[i] = false
+                else if not guard.values[i]: take i
+    ($values,$present)
+
+pub coalesce a b = a.choose_cells b nil
+pub if_else(test:bool_series, a, b) = a.choose_cells b: just test
 
 pub frame_column_at(j: int, d: data_frame) =
     check_col j: builtin::length d.columns
