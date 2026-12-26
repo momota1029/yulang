@@ -46,6 +46,37 @@ fn an_edit_cannot_reuse_a_scheme_with_an_overflowing_float_literal() {
 }
 
 #[test]
+fn closed_tag_edits_recheck_the_signature_and_the_payload() {
+    use yu_core::effect::nominal::syntax::Cause;
+
+    let mut session = Incremental::default();
+    let good = "our f(x: :{ready, some int}) = case x: :ready -> 0, :some n -> n\nsay: f (:some 3)";
+    assert_eq!(compare(&mut session, good).1, "3\n");
+    let changed = good.replace(":{ready, some int}", ":some int | :ready");
+    assert_eq!(compare(&mut session, &changed).1, "3\n");
+    for (src, cause) in [
+        (
+            changed.replace("| :ready", "| :some"),
+            Cause::Duplicate("some".into()),
+        ),
+        (
+            changed.replace("some 3", "some \"s\""),
+            Cause::InconsistentTypes,
+        ),
+    ] {
+        let local = session.inspect_script(src.clone().into()).err().unwrap();
+        let cold = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.into())
+            .err()
+            .unwrap();
+        assert_eq!(local, cold);
+        assert_eq!(local.cause, cause);
+        assert_eq!(compare(&mut session, &changed).1, "3\n");
+    }
+}
+
+#[test]
 fn editing_a_subjectless_case_matches_a_cold_check() {
     let mut session = Incremental::default();
     let source = "our choose = case: 0 -> 7, _ -> 8\nsay (choose 0)";

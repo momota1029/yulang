@@ -231,7 +231,7 @@ fn flat(s: &Surface, mut identifier: impl FnMut(&str)) -> bool {
         || !s.sites.anchors.is_empty()
         || !s.sites.local_libraries.is_empty()
         || s.sites.control_names
-        || s.sites.annotated_scalar_patterns
+        || s.sites.needs_pattern_checks
         || s.sites.parser_actions
         || s.handlers
         || s.flow
