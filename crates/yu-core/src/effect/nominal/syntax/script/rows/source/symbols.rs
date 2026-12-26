@@ -81,22 +81,27 @@ pub(super) fn annotate(
 
 impl Source<'_, '_> {
     pub(super) fn construct_symbol(&mut self, name: &Node, rest: &[Node], now: Id) -> Option<Id> {
-        let payload = match rest {
-            [] => self.g.literal(Bound::UNIT),
-            [arg] if arg.kind() == K::CallTail && arg.first_child().is_none() => {
-                self.g.literal(Bound::UNIT)
-            }
-            [arg]
-                if matches!(
-                    arg.kind(),
-                    K::CallTail | K::MlArgument | K::ColonApplicationTail
-                ) =>
-            {
-                self.expr(&single(arg).ok()?, now)?
-            }
-            _ => return None,
+        let applied = rest.first().is_some_and(|arg| {
+            matches!(
+                arg.kind(),
+                K::CallTail | K::MlArgument | K::ColonApplicationTail
+            )
+        });
+        let payload = if applied {
+            self.g.port()
+        } else {
+            self.g.literal(Bound::UNIT)
         };
         let fields = [(Field::Name(identifier(name).ok()?), payload)].into();
-        Some(offered(self.g, fields))
+        let value = offered(self.g, fields);
+        // The first argument constructs the tag. Further arguments apply
+        // to the resulting value, even within the same C-style call.
+        let head = if applied {
+            let pure = self.g.row();
+            self.g.arrow(payload, value, pure)
+        } else {
+            value
+        };
+        self.arguments(head, rest.iter().cloned(), now)
     }
 }

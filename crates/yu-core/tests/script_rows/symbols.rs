@@ -227,6 +227,29 @@ pub first (x: :{a 'a, b 'a}) = case x: :a v -> v, :b v -> v
 }
 
 #[test]
+fn one_tag_argument_can_be_a_tuple_or_a_record() {
+    let src = r"pub wrap n = :some(n)
+pub pair n = :some (n,true)
+pub named n = :some(value = n)
+my a x = case x: :some y -> y
+my b x = case x: :some (y,_) -> y
+my c x = case x: :some r -> r.value
+(a(wrap 2), b(pair 3), c(named 4))";
+    check(
+        src,
+        &[
+            ("wrap", "'a -> :some 'a"),
+            ("pair", "'a -> :some ('a, bool)"),
+            ("named", "'a -> :some {value: 'a}"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 100).unwrap(),
+        ["(2, 3, 4)"]
+    );
+}
+
+#[test]
 fn dormant_functions_must_respect_closed_tags_and_payloads() {
     let lib = Prelude::standard().unwrap();
     let f = "my f (x: :ready | :some int) = 1\n";
@@ -235,6 +258,9 @@ fn dormant_functions_must_respect_closed_tags_and_payloads() {
         "my dead () = f (:some \"s\")",
         "my dead () = f :some",
         "my dead () = f (:ready 0)",
+        "my dead () = f (:some 1 true)",
+        "my dead () = f (:some(1, true))",
+        "my dead () = f (:some(1)(true))",
         "my dead () = f 0",
         "my dead (x: :ready | :other) = f x",
         "my dead (): :some int = :some \"s\"",
