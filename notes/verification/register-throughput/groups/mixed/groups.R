@@ -17,10 +17,16 @@ grouped <- function(path) {
 }
 
 args <- commandArgs(trailingOnly = TRUE)
+paired <- length(args) > 2L && tail(args, 1L) == "--paired"
+if (paired) {
+    args <- head(args, -1L)
+    control <- file("stdin", "r")
+}
 check <- length(args) == 3L && args[3L] == "--check"
 stopifnot(length(args) == 2L || check)
 expected <- readBin(args[2L], "raw", file.size(args[2L]))
 for (sample in seq_len(if (check) 1L else 4L) - 1L) {
+    if (paired) stopifnot(identical(readLines(control, n = 1L), as.character(sample)))
     if (!check) start <- proc.time()
     actual <- grouped(args[1L])
     if (!check) elapsed <- proc.time() - start
@@ -31,4 +37,5 @@ for (sample in seq_len(if (check) 1L else 4L) - 1L) {
         cat(sprintf('{"name":"data.table","sample":%d,"wall_ns":%.0f,"cpu_ns":%.0f}\n',
                     sample, elapsed[3L] * 1e9, sum(elapsed[1:2]) * 1e9))
     }
+    if (paired) flush(stdout())
 }

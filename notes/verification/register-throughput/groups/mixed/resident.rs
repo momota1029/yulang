@@ -26,9 +26,15 @@ fn main() {
         panic!()
     };
     let expected = fs::read(answer).unwrap();
-    let check = rest == ["--check"];
+    let paired = rest.last().is_some_and(|s| s == "--paired");
+    let check = rest.first().is_some_and(|s| s == "--check");
     let run = |engine: &str, grouped: &mut dyn FnMut(&mut Vec<u8>)| {
         for sample in 0..if check { 1 } else { 4 } {
+            if paired {
+                let mut line = String::new();
+                std::io::stdin().read_line(&mut line).unwrap();
+                assert_eq!(line.trim(), sample.to_string());
+            }
             let start = (!check).then(|| (cpu_ns(), Instant::now()));
             let mut output = Vec::new();
             grouped(&mut output);
@@ -40,6 +46,9 @@ fn main() {
                 );
             } else {
                 println!(r#"{{"name":"{name}","sample":0,"engine":"{engine}","checked":true}}"#);
+            }
+            if paired {
+                std::io::stdout().flush().unwrap();
             }
         }
     };

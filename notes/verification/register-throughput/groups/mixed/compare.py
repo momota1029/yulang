@@ -1,5 +1,6 @@
 """Linux single-CPU comparison of public mixed-column sales grouping."""
 import argparse
+from contextlib import ExitStack
 import csv
 from decimal import Decimal
 import hashlib
@@ -7,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import random
+import select
 from statistics import median
 import subprocess
 import sys
@@ -39,6 +41,41 @@ def prepare(path, rows, seed):
                    for key, (n, q, t) in shops.items()).encode("ascii")
 
 
+def collect(commands, count, paired):
+    if not paired:
+        for pos, (name, command) in enumerate(commands.items()):
+            output = subprocess.check_output(command, timeout=220, text=True)
+            rows = [json.loads(s) for s in output.splitlines()]
+            if len(rows) != count:
+                raise ValueError(output)
+            for sample, row in enumerate(rows):
+                yield pos, name, sample, row
+        return
+
+    # Start each worker only at its warm-up turn. Wait for its final exit
+    # before starting the next sample so teardown also stays off the CPU.
+    with ExitStack() as stack:
+        workers = {}
+        for sample in range(count):
+            order = reversed(commands) if sample % 2 else commands
+            for pos, name in enumerate(order):
+                if sample == 0:
+                    worker = stack.enter_context(subprocess.Popen(
+                        [*commands[name], "--paired"], text=True,
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    ))
+                    stack.callback(worker.kill)
+                    workers[name] = worker
+                worker = workers[name]
+                print(sample, file=worker.stdin, flush=True)
+                if not select.select([worker.stdout], [], [], 220)[0]:
+                    raise subprocess.TimeoutExpired(worker.args, 220)
+                row = json.loads(worker.stdout.readline())
+                if sample == count - 1 and (worker.wait(timeout=220) or worker.stdout.read()):
+                    raise RuntimeError(f"{name} failed or produced extra output")
+                yield pos, name, sample, row
+
+
 def compare(args, tmp):
     path = tmp / "input.csv"
     answer = tmp / "output.txt"
@@ -62,19 +99,19 @@ def compare(args, tmp):
         R_DATATABLE_NUM_THREADS="1", OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1",
         MKL_NUM_THREADS="1", NUMEXPR_NUM_THREADS="1", RAYON_NUM_THREADS="1",
     )
-    for pos, (name, command) in enumerate(commands.items()):
-        proc = [*command, path, answer] + (["--check"] if args.check else [])
-        output = subprocess.check_output(proc, timeout=220, text=True)
-        rows = [json.loads(s) for s in output.splitlines()]
-        if len(rows) != (1 if args.check else 4):
-            raise ValueError(output)
-        for sample, row in enumerate(rows):
-            if (row["name"], row["sample"]) != (name, sample):
-                raise ValueError(row)
-            if args.check and row.get("checked") is not True:
-                raise ValueError(row)
-            print(json.dumps(dict(position=pos, **info, **row)), flush=True)
-        if not args.check:
+    tail = [path, answer] + (["--check"] if args.check else [])
+    commands = {name: cmd + tail for name, cmd in commands.items()}
+    count = 1 if args.check else 4
+    results = {name: [] for name in commands}
+    for pos, name, sample, row in collect(commands, count, args.paired):
+        if (row["name"], row["sample"]) != (name, sample):
+            raise ValueError(row)
+        if args.check and row.get("checked") is not True:
+            raise ValueError(row)
+        print(json.dumps(dict(position=pos, **info, **row)), flush=True)
+        rows = results[name]
+        rows.append(row)
+        if not args.check and len(rows) == count:
             for key in ("wall_ns", "cpu_ns"):
                 xs = [r[key] / 1e6 for r in rows[1:]]
                 print(f"{name} {key} {median(xs):.3f} ({min(xs):.3f}–{max(xs):.3f}) ms",
@@ -89,6 +126,7 @@ def main():
     parser.add_argument("--rows", type=int, default=60_000)
     parser.add_argument("--seed", type=int, default=16002)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--paired", action="store_true", help="reverse worker order each round")
     args = parser.parse_args()
     if args.cpu not in os.sched_getaffinity(0) or args.rows <= 0:
         parser.error("expected an available CPU and a positive number of rows")

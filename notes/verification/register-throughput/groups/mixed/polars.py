@@ -31,11 +31,16 @@ def grouped(path):
 
 def main():
     args = sys.argv[1:]
+    paired = len(args) > 2 and args[-1] == "--paired"
+    if paired:
+        args.pop()
     if len(args) < 2 or args[2:] not in ([], ["--check"]):
-        raise SystemExit("expected INPUT.csv OUTPUT.txt [--check]")
+        raise SystemExit("expected INPUT.csv OUTPUT.txt [--check] [--paired]")
     check = len(args) == 3
     expected = Path(args[1]).read_bytes()
     for sample in range(1 if check else 4):
+        if paired and sys.stdin.readline() != f"{sample}\n":
+            raise ValueError(f"expected sample {sample}")
         if not check:
             wall, cpu = perf_counter_ns(), process_time_ns()
         actual = grouped(args[0])
