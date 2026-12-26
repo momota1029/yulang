@@ -2828,6 +2828,11 @@ run_cmd do
 #print axioms Yulang.Statistics.DataFrame.cell_coalesce
 #print axioms Yulang.Statistics.DataFrame.coalesce_assoc
 #print axioms Yulang.Statistics.DataFrame.members
+#print axioms Yulang.Statistics.DataFrame.offset_zero
+#print axioms Yulang.Statistics.DataFrame.offset_pair
+#print axioms Yulang.Statistics.DataFrame.offset_bounds
+#print axioms Yulang.Statistics.DataFrame.offset_key
+#print axioms Yulang.Statistics.DataFrame.compare_offset
 #print axioms Yulang.Statistics.DataFrame.refine
 #print axioms Yulang.Statistics.DataFrame.probe
 #print axioms Yulang.Statistics.DataFrame.key_origin

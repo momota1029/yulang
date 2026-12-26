@@ -187,6 +187,35 @@ say: (c.missing_count,e.missing_count,total.required[255],a.missing_count)"#,
 }
 
 #[test]
+fn interleaved_group_offsets_stay_on_registers_without_quadratic_prefix_appends() {
+    check_storage(
+        r#"use std::stats::dataframe::*
+use std::stats::frame_groups::*
+my parity = ids.map: \i -> builtin::int_mod(i,2)
+my d = dataframe [int_column "k" parity,int_column "id" ids]
+my g = d.grouped [0]
+my previous = g.lag 3 d
+my later = g.lead 2: d.ints 1
+my changes = g.row_diff 1: d.ints 1
+say: ((previous.ints 1).missing_count,(previous.ints 1).values[255],later.values[0],changes.observed[0])"#,
+        "(6, 249, 4, 2)\n",
+    );
+}
+
+#[test]
+fn ungrouped_offsets_need_no_grouped_call_to_reach_the_register_interpreter() {
+    check_storage(
+        r#"use std::stats::dataframe::*
+my d = dataframe [int_column "value" ids]
+my earlier = d.lag 2
+my later = (d.ints 0).lead 1
+my flag = (d.ints 0).changed 3
+say: ((earlier.ints 0).values[255],later.missing_count,flag.missing_count,flag.observed[0])"#,
+        "(253, 1, 3, true)\n",
+    );
+}
+
+#[test]
 fn quoted_fields_and_rows_do_not_copy_the_full_prefix_for_each_byte_or_cell() {
     check_storage(
         r#"use std::stats::table::*

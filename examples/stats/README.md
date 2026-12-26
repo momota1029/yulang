@@ -118,6 +118,7 @@ say: sample.aligned fit.fitted
 ### 表からモデルを作る
 
 - [型付きの表・グループ集計・複数列での結合と予測](dataframe.md) ― `dataframe`、`frame_groups`、`frame_join`、`frame_reshape`、`frame_model`、`frame_responses`
+- [前後の行を比べる](dataframe.md#前後の行を比べる) ／ [同じグループの行を比べる](dataframe.md#グループごとに前後の行を比べる) ― `lag`、`lead`、`row_diff`、`changed`
 - [表の結合・縦横変換・欠損補完・交差検証](preparation.md) ― `frame`、`missing`、`validation`
 - [列の組ごとに欠測を除き、件数と相関を求める](preparation.md#列の組ごとに欠測を除く) ― `missing`
 - [列位置からモデルを組み立てて予測する](model_data.md) ― `model_data`
@@ -197,6 +198,11 @@ say: sample.aligned fit.fitted
 | `np.quantile(x, [0.1, 0.9])` | `quantiles [0.1,0.9] x` | なし |
 | `cor(x, y, method="spearman")` | `spearman x y` | なし |
 | `DataFrame.corr(method="spearman")` | `pairwise_spearman (numeric_columns_at ids t)` | [missing](preparation.md#列の組ごとに欠測を除く) |
+| `s.shift(1)` / `s.shift(-1)` | `s.lag 1` / `s.lead 1` | [dataframe](dataframe.md#前後の行を比べる) |
+| 数値列の `s.diff(1)` | `s.row_diff 1` | [dataframe](dataframe.md#前後の行を比べる) |
+| pandas の `pd.NA` を使う文字列で `s.ne(s.shift())` | `s.changed 1` | [dataframe](dataframe.md#前後の行を比べる) |
+| `df.groupby("id", dropna=False)["x"].diff()` | `(d.grouped [0]).row_diff 1 x`（列 0 が `id`） | [frame_groups](dataframe.md#グループごとに前後の行を比べる) |
+| R の data.table で `DT[, prev := shift(x), by = id]` | `(d.grouped [0]).lag 1 x` で `prev` の値を作る（列 0 が `id`） | [frame_groups](dataframe.md#グループごとに前後の行を比べる) |
 | `np.cov(x, aweights=w)` / `np.cov(x, fweights=n)` | `weighted_variance w x` / `frequency_variance n x` | [weights](covariance.md) |
 | `matrixStats::weightedMedian(x,w)` / `matrixStats::weightedMad(x,w,constant=1)` | `weighted_median_r w x` / `weighted_mad_r w x` | [weights](covariance.md#同値の順序を-r-の-matrixstats-に合わせる) |
 | `tapply(x, group, median)` 相当の群別中央値 | `summarize_by median keys x`。水準は初出順 | `group` |
@@ -491,6 +497,7 @@ say: finish_moments result
 `cummax` は各位置までの集計を返す。`rolling k f xs` は長さ k の窓に f を適用する。
 `rolling_sum`、`rolling_mean`、`rolling_sd`、`rolling_median` も窓幅を先に取る。
 完全な窓だけを返すため、k が列長を超えると空になる。
+元の表と行数をそろえて差を求める場合は、[型付きの列の `row_diff`](dataframe.md#前後の行を比べる) を使う。
 `ewma alpha xs` は先頭値で始める指数平滑、`acf max_lag xs` はラグ 0 から指定位置までの
 自己相関で、分母はすべて全標本の偏差平方和。`pacf max_lag xs` は同じ自己相関から
 Levinson–Durbin 法で偏自己相関を計算し、ラグ 0 の 1 を先頭に置く。

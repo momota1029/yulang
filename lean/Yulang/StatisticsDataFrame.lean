@@ -108,6 +108,53 @@ theorem members [DecidableEq K] (key : I → K) (code : I → Nat)
       rows.filter (fun j => decide (key j = key i)) := by
   simp only [correct]
 
+/-- Positions count rows in a single ordered group, including missing
+cells. For an ungrouped column the group is the entire input. -/
+def offsetRow (rows : List I) (forward : Bool) (k p : Nat) : Option I :=
+  if forward then rows[p + k]? else if k ≤ p then rows[p - k]? else none
+
+theorem offset_zero (rows : List I) (forward : Bool) (p : Nat) :
+    offsetRow rows forward 0 p = rows[p]? := by
+  cases forward <;> simp [offsetRow]
+
+/-- The two directions use the same pair of local positions. -/
+theorem offset_pair (rows : List I) (k p : Nat) (h : p + k < rows.length) :
+    offsetRow rows true k p = some rows[p + k] ∧
+    offsetRow rows false k (p + k) = some rows[p] := by
+  simp [offsetRow, Nat.le_add_left, h, show p < rows.length by omega]
+
+theorem offset_bounds (rows : List I) (k p : Nat) (hp : p < rows.length) :
+    (offsetRow rows false k p = none ↔ p < k) ∧
+    (offsetRow rows true k p = none ↔ rows.length ≤ p + k) := by
+  by_cases h : k ≤ p
+  · simp [offsetRow, h, Nat.not_lt.mpr h, show p - k < rows.length by omega]
+  · simp [offsetRow, h, Nat.lt_of_not_le h]
+
+/-- A selected source row has the same full key as its destination,
+even if the group is interleaved with others in the original table. -/
+theorem offset_key [DecidableEq K] (key : I → K) (rows : List I) (i j : I)
+    (forward : Bool) (k p : Nat)
+    (hit : offsetRow (rows.filter (fun r => decide (key r = key i))) forward k p = some j) :
+    key j = key i := by
+  have member : j ∈ rows.filter (fun r => decide (key r = key i)) := by
+    unfold offsetRow at hit
+    split at hit
+    · exact List.mem_of_getElem? hit
+    · split at hit
+      · exact List.mem_of_getElem? hit
+      · contradiction
+  exact of_decide_eq_true (List.mem_filter.mp member).2
+
+/-- Comparing a cell with its neighbour needs both observations. An
+out-of-range position and a missing neighbour both give no result. -/
+theorem compare_offset {B : Type} (c : Column I A) (f : A → A → B)
+    (rows : I → List I) (rank : I → Nat) (forward : Bool) (k : Nat)
+    (pad : A) (out : B) (i : I) :
+    let source := fun j => offsetRow (rows j) forward k (rank j)
+    cell (zipPresent c (gather c source pad) f out) i =
+      (cell c i).bind (fun x => ((source i).bind (cell c)).map (f x)) := by
+  simp only [cell_zip, cell_gather]
+
 /-- A join matches only present keys. -/
 def matchesKey [DecidableEq K] (x y : Option K) : Bool :=
   match x, y with

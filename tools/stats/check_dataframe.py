@@ -12,6 +12,7 @@ from pathlib import Path
 
 # Columns 1..4 in left correspond to 4..1 in right. Both start with a row ID.
 KEYS = [[1], [2], [3], [4], [1, 3], [4, 2, 3], [3, 1, 2, 4]]
+DISTANCES = [0, 1, 2, 7, 40]
 TYPES = ["int", "float", "str", "bool"]
 PAD = [0, 0.0, "", False]
 
@@ -68,6 +69,7 @@ def source(a, b, values):
         + frame("a", a, range(4))
         + frame("b", b, reversed(range(4)))
         + f"my keys:list (list int) = {KEYS}\n"
+        + f"my distances = {DISTANCES}\n"
     )
     return setup + r"""
 my id = a.ints 1
@@ -96,6 +98,23 @@ say: fallback.present
 say: fallback.filled 0.0
 say: selected.present
 say: selected.filled 0.0
+my position = a.ints 0
+my text = a.strings 3
+my show_offsets prior later delta movement different =
+    say: (prior.ints 0).filled (-1)
+    say: later.filled (-1)
+    say: delta.present
+    say: delta.filled 0
+    say: movement.present
+    say: movement.filled 0.0
+    say: different.present
+    say: different.filled false
+for distance in distances:
+    my prior = a.lag distance
+    my later = position.lead distance
+    my delta = id.row_diff distance
+    my movement = x.row_diff distance
+    show_offsets prior later delta movement: text.changed distance
 for js in keys:
     my ks = js.map: \j -> 5-j
     my k = builtin::length js
@@ -110,6 +129,12 @@ for js in keys:
     say: (s.floats (k+4)).filled (-999.0)
     say: ((a.distinct_on js).ints 0).required
     say: a.order_by ((0..<k).map direction)
+    for distance in distances:
+        my prior = g.lag distance a
+        my later = g.lead distance position
+        my delta = g.row_diff distance id
+        my movement = g.row_diff distance x
+        show_offsets prior later delta movement: g.changed distance text
     my inner = a.join_inner js ks b
     my lhs = a.join_left js ks b
     my full = a.join_full js ks b
@@ -176,6 +201,7 @@ def reference(a, b, values, js):
         missing = [i for i in ordered if a[i][col] is None]
         ordered = sorted(live, key=lambda i: a[i][col], reverse=pos == 1) + missing
     yield "order", ordered
+    yield from offsets(a, [groups[key(row)] for row in a])
 
     # Deliberately scan all pairs, independently of the encoded Yulang keys.
     hits = [
@@ -197,6 +223,32 @@ def reference(a, b, values, js):
         yield f"full values {col}", ("[" + ", ".join(filled) + "]" if col == 2 else filled)
     yield "semi", [i for i, ids in enumerate(hits) if ids]
     yield "anti", [i for i, ids in enumerate(hits) if not ids]
+
+
+def offsets(rows, members):
+    # Look up each destination's local rank independently. Missing payloads
+    # contribute to the rank just like present ones.
+    ranks = [ids.index(i) for i, ids in enumerate(members)]
+
+    def lookup(i, shift):
+        p = ranks[i] + shift
+        return members[i][p] if 0 <= p < len(members[i]) else -1
+
+    for k in DISTANCES:
+        earlier = [lookup(i, -k) for i in range(len(rows))]
+        yield f"offset {k} lag", earlier
+        yield f"offset {k} lead", [lookup(i, k) for i in range(len(rows))]
+        for j, name, pad in [(0, "int", 0), (1, "float", 0.0), (2, "changed", False)]:
+            cells = []
+            for row, previous in zip(rows, earlier, strict=True):
+                x = row[j]
+                y = rows[previous][j] if previous != -1 else None
+                if x is None or y is None:
+                    cells.append(None)
+                else:
+                    cells.append(x != y if name == "changed" else x - y)
+            yield f"offset {k} {name} mask", [v is not None for v in cells]
+            yield f"offset {k} {name}", [pad if v is None else v for v in cells]
 
 
 def run(binary, program, write_yu, name):
@@ -261,10 +313,20 @@ say: wide.format_delimited "\\t"
     return sum(bool(row) for row in expected)
 
 
+def exact(x, y):
+    # Equality alone would accept True as 1 and lose the sign of zero.
+    if type(x) is not type(y):
+        return False
+    if isinstance(y, list):
+        return len(x) == len(y) and all(exact(a, b) for a, b in zip(x, y, strict=True))
+    return x.hex() == y.hex() if isinstance(y, float) else x == y
+
+
 def verify(binary, write_yu=None):
     a, b, values = tables()
     output = run(binary, source(a, b, values), write_yu, "dataframe_keys.yu")
     cases = [("derived", label, x) for label, x in derived(a, values)]
+    cases.extend(("all", label, x) for label, x in offsets(a, [range(len(a))] * len(a)))
     cases.extend((js, label, x) for js in KEYS for label, x in reference(a, b, values, js))
     for line, (js, label, expected) in zip(output.splitlines(), cases, strict=True):
         actual = line if isinstance(expected, str) else json.loads(line)
@@ -273,14 +335,8 @@ def verify(binary, write_yu=None):
                 math.isclose(x, y, rel_tol=2e-12, abs_tol=2e-12)
                 for x, y in zip(actual, expected, strict=True)
             )
-        elif js == "derived" and not isinstance(expected, str):
-            # Equality alone would accept True as 1 and lose the sign of zero.
-            ok = all(
-                type(x) is type(y) and (x.hex() == y.hex() if isinstance(y, float) else x == y)
-                for x, y in zip(actual, expected, strict=True)
-            )
         else:
-            ok = actual == expected
+            ok = exact(actual, expected)
         if not ok:
             raise AssertionError(f"keys {js}: {label}\nexpected {expected}\ngot {actual}")
     return len(cases) + verify_pivots(binary, write_yu)

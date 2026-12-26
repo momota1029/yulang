@@ -60,6 +60,49 @@ say: mean price.observed
   条件か選んだ側の値が欠損なら、もう一方の観測値があっても結果は欠損になる。
   `coalesce` と `if_else` は、左右の系列が同じ要素型で、条件を含む各系列の長さが一致する場合に使える。
 
+### 前後の行を比べる
+
+`lag` は現在の行から指定した行数だけ前を、`lead` は後を参照する。出力の行数は変わらない。
+この例では `lag` に `prior` という別名を付ける。次の値が今より小さいかを調べるには、
+`lead` で取り出した値を `zip_bool` で今の値と比べる。
+
+```yulang
+use std::stats::dataframe::{dataframe, opt_int_column, lag as prior, zip_bool}
+
+my d = dataframe [opt_int_column "count" [just 10,nil,just 15,just 12,just 12]]
+my x = d.ints 0
+my later = x.lead 1
+my falls = zip_bool x later: \now after -> after < now
+say: (prior 1 x).options
+say: later.options
+say: (x.row_diff 1).options
+say: (x.changed 1).options
+say: falls.options
+```
+
+| 今の値 | 1 行前 | 1 行後 | 1 行前との差 | 前から変わったか | 次に下がるか |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 欠損 | 欠損 | 欠損 | 欠損 | 欠損 |
+| 欠損 | 10 | 15 | 欠損 | 欠損 | 欠損 |
+| 15 | 欠損 | 12 | 欠損 | 欠損 | 真 |
+| 12 | 15 | 12 | −3 | 真 | 偽 |
+| 12 | 12 | 欠損 | 0 | 偽 | 欠損 |
+
+途中の欠損も 1 行に数える。15 の直前が欠損なので、1 行前との差も欠損になる。
+`x.row_diff 2` なら同じ位置の結果は `15 - 10` で 5 になる。
+
+| メソッド | 関数 | 対象と結果 |
+| --- | --- | --- |
+| `x.lag k` | `lag k x` | 系列または表の `k` 行前。範囲外は欠損 |
+| `x.lead k` | `lead k x` | 系列または表の `k` 行後。範囲外は欠損 |
+| `c.row_diff k` | `row_diff k c` | 整数列または浮動小数点列の現在値から `k` 行前の値を引く。結果も同じ型 |
+| `c.changed k` | `changed k c` | 4 種類の系列で、現在値と `k` 行前の値が異なるかを表す `bool_series` |
+
+`k` は 0 以上の整数。0 なら同じ行を参照し、負なら中止する。表を渡すと列名と型を保ち、
+全部の列を同じ行から取り出す。差と変化の判定は両方の値がそろった行だけに結果を返す。
+[時系列の `diff k xs`](../../lib/std/stats/series.yu) は `k` 行前の値がある位置から差を並べたリストを返す。
+元の表に列を追加するときは、先頭の `k` 行を欠損として残す `row_diff` を使う。
+
 ### 列から組み立てる
 
 `dataframe columns` は 1 列以上、空でない一意な列名、各列の長さの一致を確認する。行数は 0 でもよい。
@@ -223,6 +266,42 @@ say: d.order_by [ascending 1,descending 2]
 `reduce` の関数も呼ばれない。標本標準偏差 `sd` は 2 個以上で計算する。
 整数の `sum`、`min`、`max` は整数のまま。平均、標準偏差、`reduce` の入力には浮動小数点数を使う。
 キー名と集計列名が重なるときは先に改名する。
+
+### グループごとに前後の行を比べる
+
+同じ計器の直前の記録を探すには、計器の列でグループを作る。
+入力順を保つので、計器 A と B が交互に現れても結果をそのまま列に追加できる。
+
+```yulang
+use std::stats::dataframe::{delimited_frame, str_type, int_type}
+use std::stats::frame_groups::{group_frame, lead_within}
+
+my d = delimited_frame "," [str_type,int_type] "meter,total\nA,100\nB,20\nA,104\nB,27\nA,109"
+my g = group_frame [0] d
+my x = d.ints 1
+my used = g.row_diff 1 x
+say: used.options
+say: (lead_within 1 x g).options
+my report = d.with_column: used.as_column "used"
+print: report.format_delimited ","
+```
+
+差は `[nil, nil, just 4, just 7, just 5]` になる。各計器の最初の行には前の記録がない。
+次の記録は `[just 104, just 27, just 109, nil, nil]` で、各計器の最後の行が欠損になる。
+`format_delimited` は最後の行にも改行を付けるので、CSV の出力には改行を足さない
+`print` を使う。
+
+| メソッド | 関数 | 使いどころ |
+| --- | --- | --- |
+| `g.lag k x` | `lag_within k x g` | 同じ群の `k` 行前の系列または表 |
+| `g.lead k x` | `lead_within k x g` | 同じ群の `k` 行後の系列または表 |
+| `g.row_diff k c` | `row_diff_within k c g` | 同じ群の `k` 行前からの増減 |
+| `g.changed k c` | `changed_within k c g` | 同じ群の `k` 行前と比べた値の変化の有無 |
+
+欠損を含むキーも `group_frame` の規則でまとめ、群ごとに入力順で行を数える。
+行の対応は `g` を作った時点で決まる。入力には元の表と同じ行順、同じ行数の系列や表を渡す。
+行数が違えば中止する。同じ行数のまま順序だけ入れ替えた場合は検出できない。
+抽出や並べ替えを行ったら、その結果からグループを作り直す。
 
 ## 複数列で結合する　`std::stats::frame_join`
 

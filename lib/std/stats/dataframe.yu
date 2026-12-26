@@ -43,6 +43,13 @@ pub struct data_frame {nrows:int, columns:array frame_column} with:
     pub d.rename_column j name = rename_frame_column j name d
     pub d.bind_rows other = bind_frame_rows d other
     pub d.bind_columns other = bind_frame_columns d other
+    pub d.lag k = lag k d
+    pub d.lead k = lead k d
+
+    our d.offset_size =
+        for c in d.columns: check_storage d.nrows c
+        d.nrows
+    our d.offset_take ids = gather_rows ids d
 
 // Concrete series keep both the projected element type and the mask
 // visible in annotations. Hidden payloads never reach a user's callback.
@@ -58,6 +65,14 @@ pub struct int_series {values:array int, present:array bool} with:
     pub c.zip_present other f = zip_int c other f
     pub c.coalesce other = coalesce c other
     pub c.as_column name = masked_int_column name c.values c.present
+    pub c.lag k = lag k c
+    pub c.lead k = lead k c
+    pub c.row_diff k = row_diff k c
+    pub c.changed k = changed k c
+
+    our c.offset_size = series_length c
+    our c.offset_take ids =
+        int_series {values:pick 0 c.values ids,present:pick false c.present ids}
 
     our c.choose_cells (other:int_series) test =
         my (xs,mask) = selected_cells c other test
@@ -75,6 +90,14 @@ pub struct float_series {values:array float, present:array bool} with:
     pub c.zip_present other f = zip_float c other f
     pub c.coalesce other = coalesce c other
     pub c.as_column name = masked_float_column name c.values c.present
+    pub c.lag k = lag k c
+    pub c.lead k = lead k c
+    pub c.row_diff k = row_diff k c
+    pub c.changed k = changed k c
+
+    our c.offset_size = series_length c
+    our c.offset_take ids =
+        float_series {values:pick 0.0 c.values ids,present:pick false c.present ids}
 
     our c.choose_cells (other:float_series) test =
         my (xs,mask) = selected_cells c other test
@@ -93,6 +116,13 @@ pub struct bool_series {values:array bool, present:array bool} with:
     pub c.coalesce other = coalesce c other
     pub c.if_else a b = if_else c a b
     pub c.as_column name = masked_bool_column name c.values c.present
+    pub c.lag k = lag k c
+    pub c.lead k = lead k c
+    pub c.changed k = changed k c
+
+    our c.offset_size = series_length c
+    our c.offset_take ids =
+        bool_series {values:pick false c.values ids,present:pick false c.present ids}
 
     our c.choose_cells (other:bool_series) test =
         my (xs,mask) = selected_cells c other test
@@ -110,6 +140,13 @@ pub struct str_series {values:array str, present:array bool} with:
     pub c.zip_present other f = zip_str c other f
     pub c.coalesce other = coalesce c other
     pub c.as_column name = masked_str_column name c.values c.present
+    pub c.lag k = lag k c
+    pub c.lead k = lead k c
+    pub c.changed k = changed k c
+
+    our c.offset_size = series_length c
+    our c.offset_take ids =
+        str_series {values:pick "" c.values ids,present:pick false c.present ids}
 
     our c.choose_cells (other:str_series) test =
         my (xs,mask) = selected_cells c other test
@@ -434,8 +471,8 @@ pub select_frame_columns(ids: list int, d: data_frame) =
     check_columns ids d.ncols
     data_frame {nrows:d.nrows,columns:[..ids.map(\j -> d.columns[j])]}
 
-// Public selectors never allow a negative index. Joins use -1 internally
-// for absent positions (Statistics.DataFrame.cell_gather).
+// Public selectors never allow a negative index. Joins and offsets use
+// -1 internally for an absent position (Statistics.DataFrame.cell_gather).
 my pick(pad: 'a, xs: array 'a, ids: list int) =
     my take i = if i < 0: pad else: xs[i]
     [..ids.map take]
@@ -457,7 +494,36 @@ our gather_field(ids: list int, c: frame_column) =
 
 pub take_frame_rows(ids: list int, d: data_frame) =
     for i in ids: check_row i d.nrows
+    gather_rows ids d
+
+my gather_rows ids (d: data_frame) =
     data_frame {nrows:builtin::length ids,columns:[..d.columns.map(\c -> gather_field ids c)]}
+
+// Shift row positions, never the compressed list of observed values.
+// A frame shares the same index vector across all its typed columns.
+pub lag k x = shift_in_order k false x
+pub lead k x = shift_in_order k true x
+pub row_diff k c = subtract_rows c: lag k c
+pub changed k c = compare_rows c: lag k c
+
+// Both cells must be present, including for a zero offset. Subtract in
+// the series element type so adjacent large integers remain distinct.
+our subtract_rows c prior = c.zip_present prior: \x y -> x-y
+our compare_rows c prior = zip_bool c prior: \x y -> not (x == y)
+
+our offset_length(k: int, x) =
+    if k < 0: builtin::abort "stats: negative row offset"
+    x.offset_size
+
+my shift_in_order k forward x =
+    my n = offset_length k x
+    my stop = n-k
+    my source i =
+        if forward:
+            if i < stop: i+k else: -1
+        else if i < k: -1 else: i-k
+    if k == 0: x
+    else: x.offset_take: (0..<n).map source
 
 our true_positions(mask: list bool) =
     my keep ids i = if mask[i]: ids+[i] else: ids

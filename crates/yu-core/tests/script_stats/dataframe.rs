@@ -4,6 +4,8 @@ use super::{RunError, close, execute, roots};
 mod export;
 #[path = "dataframe/missing.rs"]
 mod missing;
+#[path = "dataframe/offsets.rs"]
+mod offsets;
 #[path = "dataframe/reshape.rs"]
 mod reshape;
 #[path = "dataframe/responses.rs"]
