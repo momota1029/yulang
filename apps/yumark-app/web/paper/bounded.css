@@ -1,7 +1,11 @@
 @media screen {
-    [data-bounded]:not([hidden]) {
-        display: grid; grid-template-columns: minmax(0, 24em); row-gap: .25em;
+    [data-bounded] {
+        grid-template-columns: minmax(0, 24em); row-gap: .25em;
         justify-content: center; margin-block: 1em;
+    }
+    [data-bounded]:not([hidden]) { display: grid }
+    @media (scripting: enabled) {
+        [data-bounded][hidden] { display: grid; visibility: hidden }
     }
     [data-bounded] > div {
         display: grid; grid-template-columns: minmax(5em, auto) minmax(5em, 1fr) minmax(2em, auto);

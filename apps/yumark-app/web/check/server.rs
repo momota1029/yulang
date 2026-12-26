@@ -8,7 +8,7 @@ use std::{
     path::Path,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -17,9 +17,17 @@ use std::{
 #[derive(Default)]
 struct State {
     seen: Mutex<Vec<String>>,
-    release: AtomicBool,
+    released: AtomicUsize,
     fail: AtomicBool,
     stop: AtomicBool,
+}
+
+impl State {
+    fn hold(&self, block: usize) {
+        while self.released.load(SeqCst) <= block {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
 
 pub(super) struct Server {
@@ -30,16 +38,20 @@ pub(super) struct Server {
 
 impl Server {
     pub fn start(dir: &Path) -> Result<Self> {
-        Self::serve(dir, false)
+        Self::serve(dir, false, false)
+    }
+
+    pub fn partial_html(dir: &Path) -> Result<Self> {
+        Self::serve(dir, false, true)
     }
 
     pub fn external_scripts(dir: &Path) -> Result<Self> {
-        let host = Self::serve(dir, true)?;
+        let host = Self::serve(dir, true, false)?;
         host.release();
         Ok(host)
     }
 
-    fn serve(dir: &Path, csp: bool) -> Result<Self> {
+    fn serve(dir: &Path, csp: bool, partial: bool) -> Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let address = listener.local_addr()?;
         let state = Arc::new(State::default());
@@ -68,6 +80,9 @@ impl Server {
                     }
                 }
                 let Some(request) = files.captures(line.trim_end()) else {
+                    if partial {
+                        shared.seen.lock().unwrap().push(line);
+                    }
                     let _ = conn.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
                     continue;
                 };
@@ -75,9 +90,7 @@ impl Server {
                 shared.seen.lock().unwrap().push(file.to_owned());
                 let js = file.ends_with(".js");
                 if js {
-                    while !shared.release.load(SeqCst) {
-                        thread::sleep(Duration::from_millis(10));
-                    }
+                    shared.hold(0);
                 }
                 if (file.starts_with("yumark-app-")
                     || file.starts_with("yumark-paper-")
@@ -107,7 +120,26 @@ impl Server {
                     "HTTP/1.1 200 OK\r\nContent-Type: {mime}; charset=utf-8\r\n{policy}Cache-Control: {cache}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
                 );
-                let _ = conn.write_all(&body);
+                let mut data = &body[..];
+                if partial && !js {
+                    for block in 0..2 {
+                        let marker = format!(
+                            r#"<script type="application/octet-stream" data-paper-rest="{block}">"#
+                        );
+                        let Some(i) = data
+                            .windows(marker.len())
+                            .position(|w| w == marker.as_bytes())
+                        else {
+                            break;
+                        };
+                        // Even an existing script element is not necessarily complete.
+                        let split = (i + marker.len() + 16).min(data.len());
+                        let _ = conn.write_all(&data[..split]);
+                        shared.hold(block);
+                        data = &data[split..];
+                    }
+                }
+                let _ = conn.write_all(data);
             }
         });
         Ok(Self {
@@ -130,8 +162,11 @@ impl Server {
         }
         Ok(())
     }
+    pub fn send_middle(&self) {
+        self.state.released.store(1, SeqCst);
+    }
     pub fn release(&self) {
-        self.state.release.store(true, SeqCst);
+        self.state.released.store(usize::MAX, SeqCst);
     }
     pub fn fail_next_payload(&self) {
         self.state.fail.store(true, SeqCst);

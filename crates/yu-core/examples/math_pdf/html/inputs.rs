@@ -13,7 +13,7 @@ mod tests;
 
 /// Check links after all the reads, including ones later in the article.
 /// A printed example must agree exactly with the state it opens.
-pub(super) fn check_example(controls: &Controls, query: &str) -> Result<(), String> {
+pub(super) fn check_example(controls: &Controls, query: &str) -> Result<Vec<i32>, String> {
     let bad = || format!("invalid paper example {query:?}");
     let mut values = vec![None; controls.axes.len()];
     for pair in query.split('&') {
@@ -28,14 +28,18 @@ pub(super) fn check_example(controls: &Controls, query: &str) -> Result<(), Stri
             return Err(bad());
         }
     }
+    let values = values
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(bad)?;
     for (i, axis) in controls.axes.iter().enumerate() {
-        let n = values[i].ok_or_else(bad)?;
-        let high = axis.parent.and_then(|p| values[p]).unwrap_or(axis.high);
+        let n = values[i];
+        let high = axis.parent.map_or(axis.high, |p| values[p]);
         if !(axis.low..=high).contains(&n) {
             return Err(bad());
         }
     }
-    Ok(())
+    Ok(values)
 }
 
 pub(super) fn formulas(

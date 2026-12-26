@@ -78,6 +78,7 @@ pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Resul
                 "  --preset VALUES   Precompute comma-separated values for numeric inputs in order. Repeat as needed.\n",
                 "  --standalone      Embed the input runtime. Split pages load it on the first uncached edit.\n",
                 "Without choices or --input, paper precomputes bounded controls declared with std::mark::inputs.\n",
+                "By default those controls and their alternatives travel in the same HTML file.\n",
                 "Free input with --external-js needs HTTP(S) and a Worker that allows WebAssembly.",
             )
         } else {

@@ -1,6 +1,8 @@
-// Read only the initial HTML until the first change (or a deep link).
-if (typeof DecompressionStream === "undefined") return;
 const bar = document.querySelector("[data-bounded]");
+if (typeof DecompressionStream === "undefined") {
+    bar.remove();
+    return;
+}
 const fields = [...bar.querySelectorAll("input")];
 const outputs = [...bar.querySelectorAll("output")];
 const initial = fields.map(f => Number(f.defaultValue));
@@ -12,12 +14,16 @@ const active = base.slice();
 let values = initial;
 let loading, selections, timer, generation = 0;
 
-async function unpack(data) {
+async function decode(data) {
     const bytes = Uint8Array.fromBase64
         ? Uint8Array.fromBase64(data)
         : Uint8Array.from(atob(data), ch => ch.charCodeAt(0));
     const stream = new Response(bytes).body.pipeThrough(new DecompressionStream("gzip"));
-    const slots = await new Response(stream).json();
+    return new Response(stream).json();
+}
+
+async function unpack(data) {
+    const slots = await decode(data);
     if (slots.length !== base.length) throw Error("Missing typeset fragment");
     return slots;
 }
@@ -60,6 +66,7 @@ function fragment(html, i) {
 
 async function select(requested, save) {
     const ticket = ++generation;
+    if (load.more) bar.removeAttribute("aria-busy");
     const address = location.hash;
     clearTimeout(timer);
     const next = clamp(requested);
@@ -79,11 +86,23 @@ async function select(requested, save) {
                 if (!(old.reads & changed)) return old;
                 const {choice, variants} = slots[i];
                 const result = lookup(choice, next);
-                if (result.index !== old.index) changes.push([i, fragment(variants[result.index], i)]);
+                if (result.index !== old.index) changes.push([i, variants[result.index]]);
                 // Equal output may still have a different set of reads.
                 return result;
             });
+            const pending = load.more?.(changes);
+            if (pending) {
+                bar.setAttribute("aria-busy", "true");
+                const ready = await pending;
+                if (ticket !== generation) return;
+                bar.removeAttribute("aria-busy");
+                if (!ready) {
+                    clamp(values);
+                    return;
+                }
+            }
             // Resolve and validate every changed part before touching the page.
+            for (const change of changes) change[1] = fragment(change[1], change[0]);
             for (const [i, node] of changes) {
                 active[i].replaceWith(node);
                 active[i] = node;
@@ -97,6 +116,7 @@ async function select(requested, save) {
                     link.replaceWith(...link.childNodes);
                 }
                 bar.hidden = true;
+                bar.remove();
             }
             return;
         }

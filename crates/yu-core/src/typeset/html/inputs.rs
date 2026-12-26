@@ -12,6 +12,10 @@ pub struct Publication {
 pub struct Controls {
     pub axes: Vec<Axis>,
     pub slots: Vec<Slot>,
+    /// Author links, checked and reordered to match the axes by math_pdf.
+    /// An older renderer can omit these delivery hints.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub examples: Vec<Vec<i32>>,
 }
 
 /// Parents precede children. Each range is inclusive.

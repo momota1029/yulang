@@ -6,6 +6,7 @@ use regex::Regex;
 use std::{fmt::Write, sync::LazyLock};
 use yu_core::typeset::html::{Page, inputs::Controls};
 
+mod embedded;
 #[cfg(test)]
 mod tests;
 
@@ -65,26 +66,7 @@ pub(super) fn publish(
         frame.strip_source();
     }
 
-    // Keep the page-specific path on the controls so different manuscripts
-    // can use the same external event handler.
-    let packed = pack(&serde_json::to_vec(&controls.slots)?)?;
-    let (path, loader) = if let Some(files) = output.data {
-        let path = files.part("choices", packed)?;
-        (
-            format!(r#" data-variants="{path}""#),
-            concat!(
-                include_str!("../../../web/part.js"),
-                "\n",
-                include_str!("../../../web/paper/lazy.js"),
-            )
-            .to_owned(),
-        )
-    } else {
-        (
-            String::new(),
-            format!("const load = () => unpack(\"{packed}\");"),
-        )
-    };
+    let (path, mut host) = reader(&controls, &output)?;
     let mut bar = format!(
         "<div data-choices data-bounded{path} role=\"group\" aria-label=\"図と式の入力\" hidden>\n",
     );
@@ -104,10 +86,71 @@ pub(super) fn publish(
     bar.push_str("</div>\n");
     let style = include_str!("../../../web/paper/bounded.css");
     frame.controls(first.context("No variable content.")?, &bar, style)?;
-    let js = include_str!("../../../web/paper/bounded.js");
-    let host = script_tag(
-        output.scripts,
-        format_args!("(() => {{\n{loader}\n{js}\n}})();"),
-    )?;
+    let header = &mut frame.page.gaps[0];
+    if let Some(i) = header.find("</title>") {
+        let pos = i + "</title>".len();
+        if output.scripts.is_some() {
+            // Discover the external handler early. Its defer attribute keeps
+            // execution after the last typeset cell has been parsed.
+            header.insert_str(pos, &host);
+            host.clear();
+        } else if output.data.is_none() {
+            // A one-file publication should not trigger a /favicon.ico lookup.
+            header.insert_str(pos, r#"<link rel="icon" href="data:,">"#);
+        }
+    }
     frame.finish(&outlines, &host)
+}
+
+fn reader(controls: &Controls, output: &Output<'_>) -> Result<(String, String)> {
+    // Keep the page-specific path on the controls so different manuscripts
+    // can use the same external event handler.
+    let mut rest = Vec::new();
+    let mut prime = String::new();
+    let (path, loader) = if let Some(files) = output.data {
+        let packed = pack(&serde_json::to_vec(&controls.slots)?)?;
+        let path = files.part("choices", packed)?;
+        (
+            format!(r#" data-variants="{path}""#),
+            concat!(
+                include_str!("../../../web/part.js"),
+                "\n",
+                include_str!("../../../web/paper/lazy.js"),
+            )
+            .to_owned(),
+        )
+    } else if output.scripts.is_some() {
+        let packed = pack(&serde_json::to_vec(&controls.slots)?)?;
+        (
+            String::new(),
+            format!("const load = () => unpack(\"{packed}\");"),
+        )
+    } else {
+        let data = embedded::encode(controls)?;
+        let mut loader = format!("const load = () => unpack(\"{}\");\n", data.first);
+        if !data.rest.is_empty() {
+            loader.push_str(include_str!("../../../web/paper/embedded.js"));
+            rest = data.rest;
+        }
+        if data.prime {
+            prime.push_str(include_str!("../../../web/paper/prime.js"));
+        }
+        if data.prime_rest {
+            prime.push_str("document.addEventListener('DOMContentLoaded', () => idle(primeParts), {once:true});\n");
+        }
+        (String::new(), loader)
+    };
+    let js = include_str!("../../../web/paper/bounded.js");
+    let mut host = script_tag(
+        output.scripts,
+        format_args!("(() => {{\n{loader}\n{js}\n{prime}}})();"),
+    )?;
+    for (index, data) in rest.iter().enumerate() {
+        // Only base64, never manuscript HTML, enters this inert data block.
+        write!(
+            host,
+            r#"<script type="application/octet-stream" data-paper-rest="{index}">{data}</script>"#
+        )?;
+    }
+    Ok((path, host))
 }

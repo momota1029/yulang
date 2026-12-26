@@ -231,6 +231,24 @@ theorem deferred_exact {K : Type} [DecidableEq K] (d : Domain K) (x : K → Int)
   rw [receive_exact, selected]
   cases loaded <;> simp [collect]
 
+/-- In a partially received paper, readiness is per selected result, not
+    per file. A change can be shown before the final byte if every result
+    it needs is already present. A stale or incomplete selection leaves
+    the prior page intact. This assumes that the available entries are
+    faithful. Byte decoding and the browser's scheduling are not modeled. -/
+theorem partial_exact {K : Type} [DecidableEq K] (d : Domain K) (x : K → Int)
+    (ok : Legal d x) (q : Fin size → Query K) (base : Fin size → String)
+    (previous : List (Fin size × String)) (current ticket : Nat) (ready : Fin size → Bool) :
+    receive base previous current ticket
+      (collect (fun i => if ready i then ((q i).compile d (fun _ => none)).select x else none)) =
+    if ticket = current ∧ (∀ i, ready i = true) then fun i => (q i).run x
+    else fun i => Memory.read base i previous := by
+  by_cases all : ∀ i, ready i = true
+  · simpa [all] using deferred_exact d x ok q base previous current ticket true
+  · obtain ⟨i, hi⟩ := Classical.not_forall.mp all
+    rw [collect_missing _ i (by simp [hi])]
+    simp [receive, all]
+
 end Bounded
 end Paper
 end Yulang.ScreenPublication

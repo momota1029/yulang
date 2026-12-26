@@ -68,6 +68,11 @@ if [[ -d "$bin_dir/../share/yulang/fonts" ]]; then
   grep -Fq 'name="d" min="2" max="16" value="10"' projection.html
   grep -Fq 'name="k" min="1" max="10" value="4"' projection.html
   grep -Fq "data-paper-example='d=7&amp;k=3'" projection.html
+  grep -Fq '<script type="application/octet-stream" data-paper-rest="0">' projection.html
+  if grep -Eq '<script src=| data-variants=' projection.html; then
+    echo "unexpected external dependency in the one-file paper" >&2
+    exit 1
+  fi
   mkdir lazy
   PATH="$work/no-tools" "$bin" paper --strip-source --external-js --lazy-data article/rectangle.yu -o lazy/rectangle.html
   grep -Fq 'data-variants="yumark-choices-' lazy/rectangle.html

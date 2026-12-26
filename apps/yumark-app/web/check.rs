@@ -6,6 +6,8 @@
 mod bounded;
 #[path = "check/browser.rs"]
 mod browser;
+#[path = "check/embedded.rs"]
+mod embedded;
 #[path = "check/external.rs"]
 mod external;
 #[path = "check/heap.rs"]

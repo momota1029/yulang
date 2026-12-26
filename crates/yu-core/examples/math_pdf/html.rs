@@ -574,7 +574,8 @@ fn with_images(
     };
     if let Some(controls) = controls {
         for query in examples {
-            inputs::check_example(controls, query)?;
+            let values = inputs::check_example(controls, query)?;
+            controls.examples.push(values);
         }
     }
     Ok(html)

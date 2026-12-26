@@ -43,6 +43,7 @@ fn only_reachable_whole_formulas_go_to_the_typesetter() {
     assert_eq!(calls.len(), 2 + 3 + (2 + 3));
     assert!(!calls.iter().any(|s| s.contains("<mn>3</mn><mn>2</mn>")));
     assert_eq!(controls.slots.len(), 3);
+    assert_eq!(controls.examples, [vec![3, 2]]);
     assert_eq!(page.matches("data-paper-slot=").count(), 3);
     assert!(page.contains("data-paper-example='k=2&amp;d=3'"));
     assert!(page.contains("<mfrac><mn>2</mn><mn>3</mn></mfrac>"));
