@@ -39,8 +39,6 @@ pub buttons(item:panel, gems:int) =
         inspector_control(offset row 172 2,62,"+1 gem",just: change_gems 1)
     ]
 
-pub revert = inspector_control(pt 421 399,146,"Z    Revert edits",just true)
-
 my space empty = if empty: "Free" else: "Blocked"
 my facing dx = if dx > 0: "Right" else: "Left"
 my count(n:int) = if n == 1: "1 gem" else: "%{n} gems"
@@ -93,15 +91,3 @@ pub draw(item:panel, gems:int, mouse:opt point) =
     fill navy: rect(row,offset row width footer_height)
     for button in buttons item gems: draw_inspector_button button mouse
     ()
-
-pub resume(p:point) = p.x > 578 and p.y > 396
-
-pub bar has_objects dirty mouse =
-    for x in [20,29]: fill gold: rect(pt x 13,pt(x+5,29))
-    text_at(size=18,ink=gold,align="start",pt 46 21,"PAUSED")
-    text_at(size=16,ink=cream,align="start",pt 145 21,"Inspector")
-    my tip = if has_objects: "Click a slime or chest to inspect it" else: "No objects here. Use E to place a slime or chest."
-    text_at(size=15,ink=cream,align="start",pt 20 414,tip)
-    if dirty: draw_inspector_button revert mouse
-    fill mint: rect(pt 579 397,pt 720 432)
-    text_at(size=16,ink=navy,pt 649 414,"P    Resume")

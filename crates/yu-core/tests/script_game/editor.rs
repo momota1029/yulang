@@ -6,6 +6,8 @@ use yu_core::effect::nominal::syntax::script::{PrintJob, RunError, Script};
 mod inspector;
 #[path = "editor/objects.rs"]
 mod objects;
+#[path = "editor/rewind.rs"]
+mod rewind;
 
 #[test]
 fn edits_keep_the_old_grid_and_round_trip_through_text() {

@@ -37,8 +37,21 @@ pub replay_step(h:history 'a) = case h.future:
     [] -> h
     [later,..rest] -> history {capacity:h.capacity, past:[h.current]+h.past, current:later, future:rest}
 
-pub replay_start(h:history 'a) =
+-- 保持している最も古い値を 0 として移動する。範囲を超えたら端で止める。
+pub seek_snapshot(h:history 'a, index:int) =
+    my here = builtin::length h.past
     my $cursor = h
-    for _ in 0..<builtin::length h.past:
-        &cursor = rewind $cursor
+    if index < here:
+        my first = if index < 0: 0 else: index
+        for _ in first..<here: &cursor = rewind $cursor
+    else:
+        my end = here + builtin::length h.future
+        my stop = if index > end: end else: index
+        for _ in here..<stop: &cursor = replay_step $cursor
     $cursor
+
+pub replay_start(h:history 'a) = seek_snapshot h 0
+
+-- 現在の値を重ねて記録せずに、ここから先の記録を取り除く。
+pub branch_here(h:history 'a) =
+    history {capacity:h.capacity, past:h.past, current:h.current, future:empty_like h.current}

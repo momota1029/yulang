@@ -3,6 +3,8 @@ use std::io::file::file_kind
 mod rules;
 mod pieces;
 mod inspector;
+mod trail;
+use trail::{snapshot,ticks_per_tile}
 use inspector::{decision,panel,change}
 use inspector::change::*
 
@@ -213,10 +215,29 @@ my $dy = 0
 my $travel = 0
 my $paused = false
 my $panels:list panel = []
-// The first edit in a pause retains one snapshot, independent of map undo.
-my $baseline:list (tile_map,int) = []
-my modified() = builtin::length $baseline > 0
+my $dirty = false
 my $seen = ""
+
+// Keep the walk separate from the map editor, the current rules and the window.
+my capture() = snapshot {
+    objects:$live, turn:$turn, gems:$gems, caught:$caught, hint:$hint,
+    remaining:$remaining, x:$x, y:$y, dx:$dx, dy:$dy, travel:$travel
+}
+my new_trail() = timeline 33: capture()
+my $trail = new_trail()
+
+my restore(s:snapshot) =
+    &live = s.objects
+    &turn = s.turn
+    &gems = s.gems
+    &caught = s.caught
+    &hint = s.hint
+    &remaining = s.remaining
+    &x = s.x
+    &y = s.y
+    &dx = s.dx
+    &dy = s.dy
+    &travel = s.travel
 
 // Check the destination once, then move one pixel per 10 ms tick.
 my step vx vy =
@@ -225,7 +246,7 @@ my step vx vy =
         &y += vy
         &dx = vx
         &dy = vy
-        &travel = 16
+        &travel = ticks_per_tile
 
 my collect() =
     my $keep:list (int,int) = []
@@ -278,13 +299,32 @@ my encounter() =
         _ -> ()
 
 my down f key = pressed f key or held f key
-my resume() =
+my pause() =
+    // An unfinished step is also a destination when browsing forward.
+    if not $paused and not ($travel == $trail.current.travel):
+        &trail = remember $trail: capture()
+    &paused = true
+
+my leave_pause() =
     &paused = false
     &panels = []
-    &baseline = []
+    &dirty = false
+
+my resume() =
+    &trail = if $dirty: remember $trail: capture()
+    else: branch_here $trail
+    leave_pause()
+
+my seek index =
+    my previous = builtin::length $trail.past
+    &trail = seek_snapshot $trail index
+    if not (previous == builtin::length $trail.past):
+        &panels = []
+        restore $trail.current
+    ()
 
 my restart() =
-    resume()
+    leave_pause()
     &live = $history.current.objects
     &adventure = builtin::length(tile_entries $live) > 0
     &turn = 0
@@ -293,8 +333,11 @@ my restart() =
     &caught = false
     &x = 6
     &y = 6
+    &dx = 0
+    &dy = 0
     &travel = 0
     &remaining = lights
+    &trail = new_trail()
 
 my update(f:game_frame) =
     if pressed f "space": restart()
@@ -303,11 +346,13 @@ my update(f:game_frame) =
             &travel = if $travel > f.steps: $travel-f.steps else: 0
             if $travel == 0:
                 collect()
+                &turn += 1
                 if $adventure:
-                    &turn += 1
                     my (moved,_) = patrol $live $turn nil
                     &live = moved
                     encounter()
+                // Commit before a held key can choose the next direction.
+                &trail = remember $trail: capture()
         if not $caught and $travel == 0 and builtin::length $remaining > 0:
             if down f "left": step(-1,0)
             else if down f "right": step 1 0
@@ -360,25 +405,23 @@ my pick(f:game_frame, p:point) =
     case tile_cell($live,in_world cam p):
         just (x,y) -> &panels = inspect_at cam x y
         nil -> &panels = []
-    if builtin::length $panels > 0: &paused = true
+    if builtin::length $panels > 0: pause()
     ()
 
 my refresh(f:game_frame, item:panel) =
     my (_,cam) = view f
     &panels = inspect_at cam item.x item.y
 
-my revert_edits f = case $baseline:
-    [(objects,gems)] ->
-        &live = objects
-        &gems = gems
-        &baseline = []
+my revert_edits f =
+    if $dirty:
+        restore $trail.current
+        &dirty = false
         for item in $panels: refresh f item
-        ()
-    _ -> ()
+    ()
 
 // Only touch this run. Setting a chest's lid never triggers an encounter.
 my apply_edit(f:game_frame, item:panel, action:change) =
-    if not modified(): &baseline = [($live,$gems)]
+    &dirty = true
     case action:
         set_piece key -> &live = replace_tile $live item.x item.y key
         change_gems delta -> &gems += delta
@@ -395,14 +438,23 @@ my controls(f:game_frame) =
     my was_paused = $paused
     if pressed f "p":
         if $paused: resume()
-        else: &paused = true
+        else: pause()
     else if $paused and pressed f "z": revert_edits f
+    else if not $dirty and pressed f "r":
+        pause()
+        seek(builtin::length($trail.past)-1)
+    else if $paused and not $dirty and pressed f "f":
+        seek(builtin::length($trail.past)+1)
     else:
         case f.click:
-            just p if $paused and inspector::resume p -> resume()
-            just p if modified() and p.y > 396 ->
-                case inspector_action_at inspector::revert p:
+            just p if $paused and trail::resume p -> resume()
+            just p if $dirty and p.y > 396 ->
+                case inspector_action_at trail::revert p:
                     just _ -> revert_edits f
+                    nil -> ()
+            just p if $paused and p.y > 396 ->
+                case trail::destination $trail p:
+                    just index -> seek index
                     nil -> ()
             just p if not (p.y < 42) and p.y < 396 ->
                 case $panels:
@@ -421,7 +473,7 @@ my play(f:game_frame) =
         for light in $remaining:
             my (x,y) = light
             sprite_at(tile_center(island,x,y),art[11])
-        my frame = if $travel == 0: art[8] else: animation_frame(160-10*$travel,40,walk)
+        my frame = if $travel == 0: art[8] else: animation_frame(10*(ticks_per_tile-$travel),40,walk)
         sprite_at(hero,frame)
 
     if $paused:
@@ -437,16 +489,16 @@ my play(f:game_frame) =
         text_at(size=16,ink=cream,align="start",pt 324 21,"GEMS   %{$gems}")
     if watching: revision_badge 492 21
     if $paused:
-        inspector::bar $adventure modified() f.mouse
+        trail::bar $trail $adventure $dirty f.mouse
     else if $caught:
-        text_at(size=18,ink=gold,pt 360 414,"Caught!       Space   Retry       E   Edit")
+        text_at(size=18,ink=gold,pt 360 414,"Caught!       R   Rewind       Space   Retry       E   Edit")
     else if score == 3:
-        text_at(size=18,ink=gold,pt 360 414,"All three lanterns lit!       Space   Play again")
+        text_at(size=18,ink=gold,pt 360 414,"All three lanterns lit!       R   Rewind       Space   Play again")
     else if $adventure:
         my tip = if $hint == "": "Find gems to defeat slimes" else: $hint
-        text_at(size=15,ink=cream,pt 360 414,"Arrows   Walk      %{tip}      P   Inspect      E   Edit      Space   Reset")
+        text_at(size=15,ink=cream,pt 360 414,"Arrows   Walk     %{tip}     R   Rewind     P   Inspect     E   Edit     Space   Reset")
     else:
-        text_at(size=16,ink=cream,pt 360 414,"Arrows   Walk       Find three lanterns       E   Edit       Space   Reset")
+        text_at(size=16,ink=cream,pt 360 414,"Arrows   Walk      Find three lanterns      R   Rewind      E   Edit      Space   Reset")
 
 // The whole 23 by 13 map fits at 22 screen pixels per tile.
 my board = camera {center:pt 184 104,anchor:pt 271 207,zoom:1.375}

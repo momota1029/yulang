@@ -4,7 +4,10 @@ use std::mark::drawing::{
 }
 use std::window::{*, tone, play_wav, key_state}
 use std::physics::{*, body, bounds, impact, arena, ball, peg}
-use std::game::timeline::{playback, time_scale, history, timeline, remember, rewind, replay_step, replay_start}
+use std::game::timeline::{
+    playback, time_scale, history, timeline, remember, rewind, replay_step, replay_start,
+    seek_snapshot, branch_here
+}
 use std::game::sprites::{sprite, pixels, load_png, sprite_sheet, sprite_at, animation_frame}
 use std::game::tiles::{
     tile_map, tilemap, tile_code, tile_center, tile_cell, tile_at, replace_tile, tile_rows,
@@ -40,6 +43,8 @@ pub use remember
 pub use rewind
 pub use replay_step
 pub use replay_start
+pub use seek_snapshot
+pub use branch_here
 pub use sprite
 pub use pixels
 pub use load_png

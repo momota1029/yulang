@@ -353,6 +353,27 @@ for speed in [25,0,25,100,25,25]:
 }
 
 #[test]
+fn seeking_clamps_to_retained_snapshots_and_a_branch_keeps_its_parent_intact() {
+    let output = play(
+        r#"use std::game::*
+my $walk = timeline 4 0
+for i in 1..6: &walk = remember $walk i
+my h = seek_snapshot $walk 1
+my b = branch_here h
+say: seek_snapshot(h,-1000).current
+say h.current
+say: seek_snapshot(h,1000).current
+say: replay_step(b).current
+say: rewind(b).current
+say: replay_step(h).current
+say: rewind(remember(b,10)).current
+say: seek_snapshot(timeline(1,"only"),8).current"#,
+        |_| panic!("seeking and branching only manipulate stored values"),
+    );
+    assert_eq!(output, "3\n4\n6\n4\n3\n5\n4\nonly\n");
+}
+
+#[test]
 fn a_game_record_keeps_its_type_on_both_sides_of_the_cursor() {
     let output = play(
         r#"use std::game::timeline::*
