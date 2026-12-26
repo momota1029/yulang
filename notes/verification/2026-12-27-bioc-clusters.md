@@ -458,3 +458,13 @@ python3 -B tools/bioc/compare_spectral.py "$cli"
 ```sh
 python3 -B tools/bioc/compare_ordination.py "$cli"
 ```
+
+## 距離の再現と群数の図
+
+[12 館の配置](../../examples/yumark_statistics/ordination.yu)では、SVG の軸目盛りから
+各館のマーカー間の距離を再計算し、元の五つの列から求めた非類似度と合わせて、
+全 66 点の Shepard 図の座標と、ずれが大きい上位 4 組の名称・値・符号を調べる。
+[土日の利用者数](../../examples/yumark_statistics/gap.yu)では、二つの参照標本の図で
+観測した 12 点の位置が平行移動で一致すること、誤差バーの両端と中央の値、
+強調する候補の位置を確認する。`tools/stats/check_figures.py` が
+同じ呼び出しに対するメソッド版と関数版の描画命令も照合する。

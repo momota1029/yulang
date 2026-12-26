@@ -11,6 +11,8 @@
 [通行量から地点を分ける](pcatools_clusters.yu)では、主成分得点が近い地点を結んで群を求める。
 [時間帯ごとの増減](clustered_matrix.yu)では、地点と時刻の両方を並べ替え、樹形図とヒートマップを描く。
 [自転車の貸し出しと返却](som.yu)では、増減が似た地点を六角格子の上に置き、朝と夕方を比べる。
+[図書館の距離](ordination.yu)では、施設の違いが図にどれだけ残るかを調べる。
+[週末の利用者数](gap.yu)では、二通りの比較用の標本で選ぶ群数が変わる様子を描く。
 [新しい地点の射影](pcatools_files.yu)では CSV で学習し、列数も行の順番も違う TSV の地点を加える。
 
 <img src="stopping.png" width="540" alt="停止距離の回帰結果。速度とともに停止距離が伸び、残差の正規 Q–Q 図では右端の 2 点が基準線の上方に離れている。">
@@ -86,7 +88,7 @@ PDF では、作業ディレクトリに `yumark-choice.txt` がなければ 8 �
 ```sh
 cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
 out=${CARGO_TARGET_DIR:-target}
-for file in main groups series pcatools pcatools_groups pcatools_profile pcatools_clusters clustered_matrix som pcatools_files; do
+for file in main groups series pcatools pcatools_groups pcatools_profile pcatools_clusters clustered_matrix som ordination gap pcatools_files; do
   src="examples/yumark_statistics/$file.yu"
   "$out/release/yulang" -o "$out/$file.pdf" "$src"
   "$out/release/examples/math_pdf" --html "$src" "$out/$file.html"
@@ -170,6 +172,24 @@ ID で合わせてから主成分を求める。`fit.biplot_layer` に `geom_enc
 
 <img src="som.png" width="540" alt="12 区画の六角格子。区画 0 では朝に自転車が減り、夕方に戻ってくる。区画 11 はその逆で、区画 10 の地点数は 0。">
 
+## 図で近い二館は本当に似ているか
+
+[原稿](ordination.yu)では、座席数や開館日など五つの項目から
+[Gower 距離](../stats/gower.md)を計算し、PAM で代表館を三つ選ぶ。
+[主座標分析](../stats/ordination.md)で 2 軸に配置した 12 館のうち、
+G 館と H 館は図の上では近いが、立地も週末の開館日も違う。
+下の図では、元の距離の再現誤差が最も大きいこの組を橙で示す。
+
+<img src="ordination.png" width="540" alt="図書館を三つの群に分けた主座標図と全66組の距離の比較。G館とH館の元の距離は0.471で、表示座標の距離は0.0814。">
+
+## 比べる相手で群数はどう変わるか
+
+[原稿](gap.yu)では、12 館の土曜と日曜の利用者数を Ward 法で分けた。
+[Gap 統計量](../stats/gap.md)の参照標本を元の軸と主成分の方向で作る。
+どちらも 1〜6 群の値に上下 1 誤差分を添え、最初の山を基準に選んだ群数を橙で示す。
+
+<img src="gap.png" width="540" alt="元の2列の範囲を使うと参照点は四角形全体に散らばり、2群を選ぶ。主成分方向では参照点が対角線付近に集まり、1群を選ぶ。">
+
 ## 別のファイルの地点を同じ軸に置く
 
 [原稿](pcatools_files.yu)は [4 地点の CSV](../bioc/files/channels.csv) を読み、
@@ -232,4 +252,6 @@ pdftoppm -scale-to 1360 -png "$out/pcatools_profile.pdf" examples/yumark_statist
 pdftoppm -scale-to 1360 -png "$out/pcatools_clusters.pdf" examples/yumark_statistics/pcatools_clusters
 pdftoppm -singlefile -scale-to 1360 -png "$out/clustered_matrix.pdf" examples/yumark_statistics/clustered_matrix
 pdftoppm -singlefile -scale-to 1360 -png "$out/som.pdf" examples/yumark_statistics/som
+pdftoppm -singlefile -scale-to 1360 -png "$out/ordination.pdf" examples/yumark_statistics/ordination
+pdftoppm -singlefile -scale-to 1360 -png "$out/gap.pdf" examples/yumark_statistics/gap
 ```

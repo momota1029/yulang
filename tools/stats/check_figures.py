@@ -146,6 +146,28 @@ SOM_CASES = {
 }
 
 
+ORDINATION_SETUP = r"""
+use std::mark::clusters::*
+use std::stats::distance::*
+use std::stats::ordination::*
+use std::stats::gap::*
+my x = [[0.0,1.0],[1.0,0.0],[3.0,5.0],[3.8,6.0],[4.0,5.0]]
+my d = with_metric manhattan x
+my f = pcoa 2 d
+my labels = [0,0,1,1,1]
+my ids = ["A","B","C","D","E"]
+my g = gap_summary [1.5,0.9,0.5] [[1.6,1.4,0.7],[1.9,1.7,0.9]]
+"""
+ORDINATION_CASES = {
+    "pcoa_plot": ("f", "0 1 labels", ""),
+    "pcoa_plot_at": ("f", '[(2,"C")] 0 1 labels', ""),
+    "pcoa_shepard": ("f", "ids d", ""),
+    "gap_plot": ("g", "", ""),
+    "gap_plot_at": ("g", "3", ""),
+    "gap_reference_plot": ("x", "34 0 1", ""),
+}
+
+
 def methods(binary):
     src = LIBRARY.read_text()
     actual = set(re.findall(r"^pub (?!role )(\w+)", src, re.MULTILINE))
@@ -156,13 +178,14 @@ def methods(binary):
     assert pca_methods == set(PCA_CASES), pca_methods ^ set(PCA_CASES)
     clusters = LIBRARY.with_name("clusters.yu").read_text()
     cluster_methods = set(re.findall(r"^    pub m\.(\w+)", clusters, re.MULTILINE))
-    checked = set(CLUSTER_CASES) | set(MATRIX_CASES) | set(SOM_CASES)
+    checked = set(CLUSTER_CASES) | set(MATRIX_CASES) | set(SOM_CASES) | set(ORDINATION_CASES)
     assert cluster_methods == checked, cluster_methods ^ checked
     check_methods(binary, SETUP, CASES)
     check_methods(binary, PCA_SETUP, PCA_CASES)
     check_methods(binary, CLUSTER_SETUP, CLUSTER_CASES)
     check_methods(binary, MATRIX_SETUP, MATRIX_CASES)
     check_methods(binary, SOM_SETUP, SOM_CASES)
+    check_methods(binary, ORDINATION_SETUP, ORDINATION_CASES)
 
 
 def check_methods(binary, setup, cases):
@@ -416,6 +439,95 @@ def som_panels(panels):
                     assert hexagon.get("fill") == "#084b57"
 
 
+def path_numbers(node):
+    return list(map(float, re.findall(r"[-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?", node.get("d"))))
+
+
+def circle_center(node, radius):
+    x, y = path_numbers(node)[:2]
+    return x - radius, y
+
+
+def ordination_panels(panels):
+    layout, shepard = panels
+    labels = layout.findall("text")
+    assert [t.text for t in labels[-7:]] == [
+        "PCo 2  (28.3%)", "PCo 1  (43.3%)", "B", "C", "G", "H", "L"
+    ]
+    horizontal = float(labels[8].get("x")) - float(labels[6].get("x"))
+    vertical = (float(labels[3].get("y")) - float(labels[5].get("y"))) / 0.4
+    assert math.isclose(horizontal, vertical)
+    # Use the actual plotted point separations. Changing the sign of
+    # either principal coordinate has no effect on the comparison.
+    marks = [t for t in layout.findall("path") if t.get("fill") != "none"][3:]
+    groups = [0,0,0,1,2,2,2,2,1,1,1,0]
+    points = []
+    for mark, group in zip(marks, groups, strict=True):
+        assert mark.get("fill") == ["#026b70", "#535faa", "#ab507a"][group]
+        x, y = path_numbers(mark)[:2]
+        dx, dy = [(1,0),(-0.92,-0.92),(0,-1.36)][group]
+        points.append(((x-333*dx)/horizontal,(y-333*dy)/horizontal))
+    seats = [23,34,28,37,72,55,65,84,115,145,128,96]
+    walk = [17,14,11,15,6,3,2,5,8,4,6,10]
+    categories = ["PPPHTTTHHHHP", "010011110101", "110101101111"]
+    pairs = []
+    for i in range(12):
+        for j in range(i+1, 12):
+            binary = sum(column[i] != column[j] for column in categories)
+            d = (abs(seats[i]-seats[j])/122 + abs(walk[i]-walk[j])/15 + binary)/5
+            a = math.dist(points[i],points[j])
+            pairs.append((d,a,d-a,chr(65+i)+"–"+chr(65+j)))
+    pairs.sort(key=lambda row: -abs(row[2]))
+    peak = max(max(row[:2]) for row in pairs)
+    texts = [t.text for t in shepard.findall("text")][-18:]
+    assert texts[-2:] == ["Stress", "0.2"]
+    for i, (d,a,r,key) in enumerate(pairs[:4]):
+        assert texts[4*i] == key
+        for value, tag in zip((d,a,r), texts[4*i+1:4*i+4], strict=True):
+            assert math.isclose(float(tag.replace("−","-")),value,rel_tol=0.005)
+    dots = shepard.findall("path[@fill='#026b70']")
+    focus = shepard.findall("path[@fill='#ad461b']")
+    assert len(focus) == 1 and len(dots) == 65
+    for i, (p, (d,a,_,_)) in enumerate(zip(focus+dots, pairs, strict=True)):
+        x,y = circle_center(p,284 if i == 0 else 186)
+        assert math.isclose(x,3350+14800*(d/peak+0.04)/1.09)
+        assert math.isclose(y,16440-14800*(a/peak+0.04)/1.09)
+
+
+def gap_panels(panels):
+    comparison, original, rotated = panels
+    ref = comparison.findall("path[@stroke='#ad461b']")
+    points = comparison.findall("path[@fill='#026b70']")
+    assert len(ref) == len(points) == 24
+    assert [t.text for t in comparison.findall("text") if not t.text.isnumeric()] == ["Original","PCA"]
+    for i in range(12):
+        a,b = circle_center(points[i],168)
+        x,y = circle_center(points[i+12],168)
+        assert math.isclose(x-a,19000) and math.isclose(y,b)
+    # The two charts have different y scales. Recover each scale from
+    # its labelled ticks and inspect both ends of every error bar.
+    for panel, k, gaps, errors in [
+        (original,2,[-0.2547,0.4768,0.3335,0.4891,0.5385,0.7804],
+         [0.1670,0.3310,0.3578,0.3406,0.3616,0.3866]),
+        (rotated,1,[-0.2620,-0.4074,-0.9192,-1.0641,-1.2214,-1.1073],
+         [0.3117,0.4169,0.5015,0.4785,0.4744,0.4981]),
+    ]:
+        first, second = panel.findall("text")[:2]
+        start = float(first.get("y"))
+        slope = (float(second.get("y"))-start)/0.5
+        base = float(first.text.replace("−","-"))
+        bars = panel.findall("path[@stroke-width='58']")[::3]
+        dots = [t for t in panel.findall("path") if t.get("fill") != "none"]
+        for i, (bar, dot, gap, error) in enumerate(zip(bars,dots,gaps,errors,strict=True),1):
+            assert dot.get("fill") == ("#ad461b" if i == k else "#026b70")
+            x, y = circle_center(dot,327 if i == k else 231)
+            x0, y0, x1, y1 = path_numbers(bar)
+            assert math.isclose(x,x0) and x0 == x1 and math.isclose(y,(y0+y1)/2)
+            assert math.isclose(x,3600+(i-0.5)*33200/6)
+            assert math.isclose((y-start)/slope+base,gap,abs_tol=0.000051)
+            assert math.isclose((y1-y0)/(2*slope),error,abs_tol=0.000051)
+
+
 def rendered(binary, renderer, folder):
     from pypdf import PdfReader
 
@@ -429,6 +541,8 @@ def rendered(binary, renderer, folder):
         ("pcatools_clusters", "通行量から地点を分ける"),
         ("clustered_matrix", "人通りが増えたのは何時か"),
         ("som", "自転車が集まるのは朝か夕方か"),
+        ("ordination", "図で近い二館は本当に似ているか"),
+        ("gap", "比べる相手で群数はどう変わるか"),
         ("pcatools_files", "第 3 主成分で見分ける二つの地点"),
     ]:
         src = EXAMPLES / f"{name}.yu"
@@ -438,6 +552,7 @@ def rendered(binary, renderer, folder):
         npages, nfigures = {
             "pcatools": (2, 5), "pcatools_groups": (2, 4), "pcatools_profile": (2, 4),
             "pcatools_clusters": (2, 4), "clustered_matrix": (1, 2), "som": (1, 2),
+            "ordination": (1, 2),
         }.get(name, (1, 3))
         assert len(pages) == npages, (name, len(pages))
         text = "\n".join(page.extract_text() for page in pages)
@@ -451,7 +566,7 @@ def rendered(binary, renderer, folder):
             for label in graph.findall("text"):
                 assert 0 <= float(label.get("x")) <= w
                 assert 0 <= float(label.get("y")) <= h
-                if not name.startswith("pcatools") and name != "som":
+                if not name.startswith("pcatools") and name not in ("som", "ordination"):
                     assert len(label.text) <= 8, label.text
         if name == "main":
             for panel in panels:
@@ -482,6 +597,10 @@ def rendered(binary, renderer, folder):
             matrix_panels(panels)
         if name == "som":
             som_panels(panels)
+        if name == "ordination":
+            ordination_panels(panels)
+        if name == "gap":
+            gap_panels(panels)
         if name == "pcatools":
             labels = [[t.text for t in g.findall("text")] for g in panels]
             assert "Cumulative  (%)" in labels[0] and "44.7%" in labels[0]

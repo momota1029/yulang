@@ -1,0 +1,40 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::clusters::*
+use std::stats::dataframe::*
+use std::stats::gower::*
+use std::stats::ordination::*
+use std::stats::medoids::*
+
+my names = ["A","B","C","D","E","F","G","H","I","J","K","L"]
+my survey = dataframe [
+    int_column "Seats" [23,34,28,37,72,55,65,84,115,145,128,96],
+    int_column "Walk" [17,14,11,15,6,3,2,5,8,4,6,10],
+    str_column "Area" ["Park","Park","Park","Port","Station","Station",
+        "Station","Port","Port","Port","Port","Park"],
+    bool_column "Evening" [false,true,false,false,true,true,true,true,false,true,false,true],
+    bool_column "Weekend" [true,true,false,true,false,true,true,false,true,true,true,true]]
+my space = gower_by [gower_numeric 0,gower_numeric 1,
+    gower_nominal 2,gower_symmetric 3,gower_symmetric 4] survey
+my fit = pcoa 2 space
+my groups = pam_distances 3 space
+my map = fit.pcoa_plot_at [(1,"B"),(2,"C"),(6,"G"),(7,"H"),(11,"L")] 0 1 groups.labels
+my comparison = fit.pcoa_shepard names space
+
+write_japanese(running="図書館どうしの距離", lines=44, manuscript::get())
+
+...
+
+\title: 図で近い二館は本当に似ているか
+\abstract: 架空の図書館 12 館を、座席数、駅からの徒歩時間、立地、夜間開館、週末開館の五つの項目で比べた。五項目を同じ重みでまとめた Gower 距離から、主座標分析で各館の位置を求めた。
+
+\figure:sites[主座標の二軸に並べた 12 館。色と記号は PAM で選んだ代表館ごとの群]{\map;}
+
+\sites;の G 館と H 館は、どちらも夜間に開館する。座席数は 65 席と 84 席、駅からは徒歩 2 分と 5 分で、図でもごく近い。ところが、駅前の G 館は週末に開き、港の H 館は週末に閉まる。
+
+\figure:distances[横軸は元の距離、縦軸は図の距離。右は差の絶対値が大きい四組]{\comparison;}
+
+\distances;の破線上では二つの距離が一致する。下に離れるほど、図では実際より似て見える。橙で示した G 館と H 館は元の距離が 0.471 なのに、図では 0.0814 しか離れていない。
+
+距離の差は、元の距離から図の距離を引いた値である。週末も利用できる館を探すときは、図で候補を絞ったあと、開館日の列に戻って確かめたい。

@@ -4,6 +4,7 @@ use std::stats::{*, accumulate}
 use std::stats::distance::{*, distance_reader, packed_distances, points, valid_distance, l2}
 use std::stats::matrix::{*, inner}
 use std::stats::numeric::{*, units, unit, ratio}
+use std::stats::order::{*, stable_order}
 use std::stats::spectral::*
 
 pub struct pcoa_fit {
@@ -16,6 +17,7 @@ pub struct pcoa_fit {
 } with:
     pub f.pcoa_distances = pcoa_distances f
     pub f.pcoa_residuals space = pcoa_residuals space f
+    pub f.pcoa_discrepancies space = pcoa_discrepancies space f
     pub f.project_pcoa (distances:list (list float)) = project_pcoa distances f
 
 my uniform n = (0..<n).map: \_ -> 1.0
@@ -184,6 +186,28 @@ pub pcoa_residuals space (f:pcoa_fit) =
             &out[$offset] = delta
             &offset += 1
     $out
+
+pub struct pcoa_pair {first:int, second:int, original:float, displayed:float, residual:float}
+
+-- 元の距離と表示上の距離のずれが大きい順に、対応する二点を返す。
+pub pcoa_discrepancies space (f:pcoa_fit) =
+    my n = space.point_count
+    if not (n == builtin::length f.coordinates): builtin::abort "stats: wrong PCoA point count"
+    my read = distance_reader space
+    my len = builtin::int_div (n*(n-1)) 2
+    my empty = pcoa_pair {first:0,second:0,original:0.0,displayed:0.0,residual:0.0}
+    my $pairs:array pcoa_pair = [..((0..<len).map: \_ -> empty)]
+    my $p = 0
+    for i in 0..<n:
+        for j in (i+1)..<n:
+            my d = read i j
+            my a = l2 f.coordinates[i] f.coordinates[j]
+            &pairs[$p] = pcoa_pair {first:i,second:j,original:d,displayed:a,residual:d-a}
+            &p += 1
+    my pairs = $pairs
+    my ids = stable_order: pairs.map: \p -> -magnitude(p.residual)
+    my result:array pcoa_pair = [..(ids.map: \i -> pairs[i])]
+    result
 
 // Add supplementary points without fitting new axes. A constant added
 // to all squared distances from a new point cancels in centering.

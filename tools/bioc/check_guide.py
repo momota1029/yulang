@@ -49,6 +49,8 @@ def programs(guide, expected_by_name):
          ["map1", "quality", "map2", "flow"], ""),
         ("matrix_figures", MARK.with_name("clustered_matrix.yu"), ["dendro", "heat"], ""),
         ("som_figures", MARK.with_name("som.yu"), ["overview", "changes"], ""),
+        ("ordination_figures", MARK.with_name("ordination.yu"), ["map", "comparison"], ""),
+        ("gap_figures", MARK.with_name("gap.yu"), ["reference", "original_plot", "rotated_plot"], ""),
     ]:
         setup, writer, _ = article.read_text(encoding="utf-8").partition("write_japanese(")
         if not writer:

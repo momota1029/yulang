@@ -30,6 +30,9 @@ my report(f:pcoa_fit) =
     say f.pcoa_distances
     say: f.pcoa_residuals d
     say: f.project_pcoa novel
+    my ranking = pcoa_discrepancies d f
+    say: ranking.map: \\p -> [p.first,p.second]
+    say: ranking.map: \\p -> p.residual
 report: pcoa {k} d
 report: pcoa_lingoes {k} d
 report: weighted_pcoa w {k} d
@@ -39,7 +42,7 @@ report: weighted_pcoa_lingoes w {k} d
 
 def check_fit(tag, out, case, h):
     goal = case["fits"][h]
-    values, x, negative, ratios, shape, diagnostics, actual, residuals, new = out
+    values, x, negative, ratios, shape, diagnostics, actual, residuals, new, order, errors = out
     k = case["k"][0]
     d = np.array(case["distance"])
     n = len(d)
@@ -61,6 +64,11 @@ def check_fit(tag, out, case, h):
     close(tag + " fit", diagnostics, [*goal["gof"], ac, stress, corrected])
     close(tag + " distances", actual, dist.tolist())
     close(tag + " residuals", residuals, (d-dist)[np.triu_indices(n,1)].tolist())
+    pairs = list(zip(*np.triu_indices(n,1)))
+    ranking = sorted(range(len(pairs)), key=lambda i: -abs(residuals[i]))
+    if [tuple(pair) for pair in order] != [pairs[i] for i in ranking]:
+        raise AssertionError(f"{tag}: discrepancy order or point IDs")
+    close(tag + " ranked", errors, [residuals[i] for i in ranking])
     # Form the matrix using explicit weighted centering operators.
     center = np.eye(n) - np.outer(np.ones(n), q)
     kernel = -0.5 * center @ np.square(target) @ center.T
@@ -91,10 +99,10 @@ def main():
     for i, case in enumerate(data["cases"]):
         name = f"pcoa_{i}"
         out = run(args, name, program(case))
-        if len(out) != 36:
+        if len(out) != 44:
             raise AssertionError(f"{name}: incomplete output")
         for mode in range(4):
-            check_fit(f"{name} fit {mode}", out[mode*9:mode*9+9], case, mode)
+            check_fit(f"{name} fit {mode}", out[mode*11:mode*11+11], case, mode)
     n = len(data["cases"])
     print(f"{n} cmdscale and {4*n} vegan {data['vegan'][0]} wcmdscale fits matched")
     print(f"{12*n} supplementary points, negative axes and two stresses matched NumPy/SciPy")

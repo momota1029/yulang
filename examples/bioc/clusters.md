@@ -239,6 +239,13 @@ say: [a,c].compare_clusterings_by rand_score
 - `s.silhouette_plot` は群内で幅の大きい順に並べる。`s.separation_plot p` は同じ行に純度も描く。
   ID を表示するときは `named_silhouette_plot ids`、`named_separation_plot ids p` を使う。
 - `a.cluster_flow b` は二つの分割で共通の点の数を帯の太さで表す。群番号が違っても同じ点をたどれる。
+- [主座標分析](../stats/ordination.md)の `fit.pcoa_plot 0 1 labels` で点を群ごとに描く。
+  `fit.pcoa_plot_at [(2,"C")] 0 1 labels` は選んだ位置にだけ名前を付ける。
+  `fit.pcoa_shepard ids space` では全採用軸から計算した距離と元の距離を比べ、
+  ずれの大きい順に最大 4 組を表示する。二軸の図と比べる場合は採用軸数も 2 にする。
+- `rows.gap_reference_plot seed 0 1` は元の列と主成分方向の各範囲で作った標本を並べる。
+  [Gap 統計量](../stats/gap.md)の `gap_plot` で群数ごとの値と上下 1 誤差分を描く。
+  `gap_plot_at k` は強調する群数を指定する。
 
 ## R との対応
 

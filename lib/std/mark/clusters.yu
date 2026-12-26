@@ -2,7 +2,7 @@
 // Numerical functions and label validation live in std::bioc.
 use std::mark::drawing::*
 use std::mark::plot::*
-use std::mark::stats::{*, lower_index, tick_text, caption_size, axis_grid, cell_color}
+use std::mark::stats::{*, lower_index, tick_text, caption_size, axis_grid, indexed_grid, cell_color}
 use std::mark::pcatools::{*, axis_name, color, marker}
 use std::bioc::{*, unique_ids, check_index}
 use std::bioc::communities::{*, check_graph, groups_for}
@@ -16,11 +16,19 @@ use std::stats::*
 use std::stats::cluster::{*, tree_layout}
 use std::stats::numeric::*
 use std::stats::group::{*, grouped_codes}
+use std::stats::ordination::*
+use std::stats::gap::*
 
 pub role ClusterPictures 'm:
     pub m.graph_plot points labels = graph_plot points labels m
     pub m.cluster_map x y graph labels = cluster_map x y graph labels m
     pub m.cluster_map_at ids x y graph labels = cluster_map_at ids x y graph labels m
+    pub m.pcoa_plot x y labels = pcoa_plot x y labels m
+    pub m.pcoa_plot_at names x y labels = pcoa_plot_at names x y labels m
+    pub m.pcoa_shepard ids space = pcoa_shepard ids space m
+    pub m.gap_plot = gap_plot m
+    pub m.gap_plot_at k = gap_plot_at k m
+    pub m.gap_reference_plot seed x y = gap_reference_plot seed x y m
     pub m.silhouette_plot = silhouette_plot m
     pub m.named_silhouette_plot ids = named_silhouette_plot ids m
     pub m.separation_plot purity = separation_plot purity m
@@ -298,6 +306,139 @@ my compact_number(value:float) =
             &k = builtin::int_div($k,10)
             &e += 1
         tick_text (if value < 0.0: -$k else: $k) $e
+
+// Label only the requested rows. Like the graph panel, the two data
+// axes have identical scales so that distances can be read directly.
+pub pcoa_plot_at(names:list (int,str), x:int, y:int, labels, f:pcoa_fit) =
+    if x == y: builtin::abort "plot: choose two distinct PCoA axes"
+    check_index x f.dimensions
+    check_index y f.dimensions
+    my n = builtin::length f.coordinates
+    for (i,name) in names:
+        check_index i n
+        if name.len == 0: builtin::abort "plot: empty PCoA label"
+    my coords = f.coordinates.map: \row -> [row[x],row[y]]
+    my name h = axis_name ("PCo "+(h+1).show) (100.0*f.shares[h])
+    my empty = sparse_columns n n ((0..n).map: \_ -> 0) [] []
+    network empty labels coords (name x) (name y) names
+
+pub pcoa_plot x y labels fit = pcoa_plot_at [] x y labels fit
+
+// Shepard diagram for every pair. Mark the largest discrepancy on
+// both the chart and the accompanying table, in input units.
+pub pcoa_shepard(ids:list str, space, f:pcoa_fit) =
+    same_length (unique_ids ids) f.coordinates
+    my pairs = pcoa_discrepancies space f
+    my n = builtin::length pairs
+    if n == 0: builtin::abort "plot: no PCoA pairs"
+    my upper peak (p:pcoa_pair) = maximum [peak,p.original,p.displayed]
+    my peak = pairs.fold 0.0 upper
+    my lo = -0.04*peak
+    my hi = 1.05*peak
+    my area = plot_area (pt 3350 1640) (pt 18150 16440) (pt lo lo) (pt hi hi)
+    my location (p:pcoa_pair) = at_data area p.original p.displayed
+    my count = if n < 4: n else: 4
+    my radius = if n > 150: 108.0 else: 186.0
+    my number tone x y value =
+        my label = compact_number value
+        text_at(size=caption_size(4030,label),ink=tone,align="end",pt x y,label)
+    drawing width 19300:
+        axis_grid area
+        text_at(size=830,ink=navy,align="start",pt 3350 730,"Map")
+        text_at(size=830,ink=navy,pt 10750 18580,"Input")
+        paint guide: line area.origin (pt area.corner.x area.corner.y)
+        for i in 1..<n:
+            paint pen(width=32,fill=just (color 0),white): circle (location pairs[i]) radius
+        my first = pairs[0]
+        my target = at_data area first.original first.original
+        paint pen(width=57,orange): line target (location first)
+        paint pen(width=60,fill=just orange,white): circle (location first) 284
+        text_at(size=900,ink=navy,align="start",pt 20700 1710,"Pair")
+        text_at(size=900,ink=navy,align="end",pt 28200 1710,"Input")
+        text_at(size=900,ink=navy,align="end",pt 32600 1710,"Map")
+        text_at(size=900,ink=navy,align="end",pt 37300 1710,"Error")
+        paint baseline: line (pt 20600 2610) (pt 37400 2610)
+        for i in 0..<count:
+            my p = pairs[i]
+            my key = ids[p.first]+"–"+ids[p.second]
+            my y = 3950.0+2520.0*i
+            my tone = if i == 0: orange else: navy
+            text_at(size=caption_size(3550,key),ink=tone,align="start",pt 20700 y,key)
+            number tone 28200 y p.original
+            number tone 32600 y p.displayed
+            number tone 37300 y p.residual
+            paint pen(width=30,faint): line (pt 20600 (y+1260)) (pt 37400 (y+1260))
+        my y = 5540.0+2520.0*count
+        text_at(size=850,ink=muted,align="start",pt 20700 y,"Stress")
+        number navy 37300 y f.stress
+
+pub gap_plot_at(k:int, f:gap_result) =
+    my n = same_length f.gaps f.errors
+    if k < 1 or k > n: builtin::abort "plot: invalid Gap group count"
+    my low = (0..<n).map: \i -> f.gaps[i]-f.errors[i]
+    my high = (0..<n).map: \i -> f.gaps[i]+f.errors[i]
+    my bottom = minimum low
+    my top = maximum high
+    my pad = if top > bottom: 0.1*(top-bottom) else: maximum [0.5,0.05*magnitude(top)]
+    check_values [bottom-pad,top+pad]
+    my frame = plot_area (pt 3600 1470) (pt 36800 12400) (pt 0.5 (bottom-pad)) (pt (n+0.5) (top+pad))
+    my point_at i v = at_data frame (i+1.0) v
+    my center i = point_at i f.gaps[i]
+    my cap = minimum [430.0,11900.0/n]
+    my chosen = center (k-1)
+    drawing width 15200:
+        indexed_grid frame 1 n
+        text_at(size=840,ink=navy,align="start",pt 3600 660,"Gap")
+        text_at(size=840,ink=navy,pt 20200 14520,"k")
+        paint guide: line (pt chosen.x frame.origin.y) (pt chosen.x frame.corner.y)
+        for i in 1..<n:
+            paint pen(width=72,color 0): line (center (i-1)) (center i)
+        for i in 0..<n:
+            my lo = point_at i low[i]
+            my hi = point_at i high[i]
+            my tone = if i+1 == k: orange else: color 0
+            my tool = pen(width=58,tone)
+            paint tool: line lo hi
+            paint tool: line (offset lo (-cap) 0) (offset lo cap 0)
+            paint tool: line (offset hi (-cap) 0) (offset hi cap 0)
+            my r = if i+1 == k: 327.0 else: 231.0
+            paint pen(width=54,fill=just tone,white): circle (center i) r
+
+pub gap_plot(f:gap_result) = gap_plot_at f.selected.first_se f
+
+// Compare both reference boxes in original data coordinates. Each
+// panel uses the same pair of limits and starts at the same seed.
+pub gap_reference_plot(seed:int, x:int, y:int, rows:list (list float)) =
+    if x == y: builtin::abort "plot: choose two distinct Gap columns"
+    my box = gap_box rows
+    my width_x = builtin::length box.lower
+    check_index x width_x
+    check_index y width_x
+    my raw = (gap_sample seed box).values
+    my rotated = (gap_sample seed (gap_pca_box rows)).values
+    my extent j =
+        my col values = values.map: \v -> v[j]
+        my xs = (col rows)+(col raw)+(col rotated)
+        my lo = minimum xs
+        my hi = maximum xs
+        my pad = if lo < hi: (hi-lo)*0.08 else: maximum [0.5,magnitude(hi)*0.05]
+        check_values [lo-pad,hi+pad]
+        (lo-pad,hi+pad)
+    my (x0,x1) = extent x
+    my (y0,y1) = extent y
+    my panel left title reference =
+        my g = plot_area (pt (left+3220) 1590) (pt (left+17780) 12040) (pt x0 y0) (pt x1 y1)
+        text_at(size=855,ink=navy,pt (left+10500) 700,title)
+        axis_grid g
+        for row in reference:
+            my center = at_data g row[x] row[y]
+            paint pen(width=72,orange): circle center 255
+        for row in rows:
+            my center = at_data g row[x] row[y]
+            paint pen(width=33,fill=just (color 0),white): circle center 168
+    drawing width 13700:
+        panel 0.0 "Original" raw
+        panel 19000.0 "PCA" rotated
 
 my branch_ink c = if c < 0: muted else: color c
 

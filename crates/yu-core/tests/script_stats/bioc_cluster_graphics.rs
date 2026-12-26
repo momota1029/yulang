@@ -142,3 +142,60 @@ fn reject_misaligned_trees_and_invalid_scales_before_drawing() {
         );
     }
 }
+
+#[test]
+fn distance_deviations_and_gap_bars_work_with_two_rows_or_one_candidate() {
+    let code = r#"use std::stats::gap::*
+use std::stats::distance::*
+use std::stats::ordination::*
+my x = [[0.0,2.0],[1.0,1.0]]
+my d = with_metric manhattan x
+my fit = pcoa 1 d
+my p = fit.pcoa_shepard ["A","B"] d
+my curve = gap_summary [0.0] [[0.0],[0.0]]
+my candidates = curve.gap_plot
+my refs = x.gap_reference_plot 8 0 1
+my pair = (fit.pcoa_discrepancies d)[0]
+(pair.first,pair.second,pair.original)
+[p,candidates,refs].map: \item -> item.contents.len > 0"#;
+    assert_eq!(
+        roots(&format!("{SETUP}{code}")),
+        ["(0, 1, 2.0)", "[true, true, true]"]
+    );
+}
+
+#[test]
+fn reject_bad_axes_annotations_and_highlights_before_drawing() {
+    let code = r#"use std::stats::gap::*
+use std::stats::distance::*
+use std::stats::ordination::*
+my x = [[0.0,2.0],[1.0,1.0],[0.0,0.0]]
+my d = with_metric euclidean x
+my fit = pcoa 2 d
+my curve = gap_summary [0.0] [[0.0],[0.0]]
+"#;
+    for (call, reason) in [
+        ("fit.pcoa_plot 0 0 labels", "distinct PCoA axes"),
+        ("fit.pcoa_plot 0 2 labels", "index out of bounds"),
+        (
+            r#"fit.pcoa_plot_at [(3,"x")] 0 1 labels"#,
+            "index out of bounds",
+        ),
+        (
+            r#"fit.pcoa_plot_at [(0,"")] 0 1 labels"#,
+            "empty PCoA label",
+        ),
+        (
+            r#"fit.pcoa_shepard ["p","p","r"] d"#,
+            "duplicate identifier",
+        ),
+        ("curve.gap_plot_at 2", "invalid Gap group count"),
+        ("x.gap_reference_plot 10 1 1", "distinct Gap columns"),
+    ] {
+        let result = execute(&format!("{SETUP}{code}{call}"), &mut Vec::new());
+        assert!(
+            matches!(&result, Err(RunError::Abort(msg)) if msg.contains(reason)),
+            "{call}\n{result:?}"
+        );
+    }
+}

@@ -44,6 +44,11 @@ say: (fit.gap_choice 0.5).global_se
 山の位置とその前後の値も確認したい。同じ種なら同じ標本を使える。標本数を増やして
 結果の変わり方も調べられる。
 
+[週末の利用者数](../yumark_statistics/README.md#比べる相手で群数はどう変わるか)では、
+`std::mark::clusters` の `gap_reference_plot` で二通りの標本を比べる。
+`fit.gap_plot` は各候補の値と誤差を描き、`first_se` を強調する。
+`fit.gap_plot_at fit.selected.tibshirani` のように、別の規則で選んだ群数を指定できる。
+
 ### 群数を選ぶ五つの規則
 
 `fit.selected` は誤差の倍率を 1 とした `gap_choices` である。

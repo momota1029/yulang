@@ -654,6 +654,21 @@ my fit = pca_tools(transposed=true,x)
 """, checks
 
     checks = []
+    for call in ("layout.pcoa_plot 0 1 a", 'layout.pcoa_plot_at [(0,"a")] 0 1 a',
+                 "layout.pcoa_shepard ids space", "gap.gap_plot", "gap.gap_plot_at 2",
+                 "x.gap_reference_plot 31 0 1"):
+        check("graphics", call)
+    yield "ordination_pictures", clusters + """
+use std::mark::clusters::*
+use std::stats::distance::*
+use std::stats::ordination::*
+use std::stats::gap::*
+my space = with_metric euclidean x
+my layout = pcoa 2 space
+my gap = gap_summary [1.0,0.0] [[1.1,0.6],[1.3,0.7]]
+""", checks
+
+    checks = []
     for call in ("tree.dendrogram", "tree.named_dendrogram ids", "tree.cut_dendrogram 2 ids",
                  "m.clustered_heatmap", "m.clustered_heatmap_at 2.0", "m.heatmap_values",
                  "m.heatmap_values_at 3.0"):

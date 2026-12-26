@@ -80,6 +80,13 @@ say: euclidean extra[0] extra[1]
 入力距離から表示距離を引いた値を上三角の行順に返す。別の距離表と比較するときは
 点の順をそろえる。
 
+`fit.pcoa_discrepancies space` は点の組を差の絶対値の降順に返す。
+同点では上三角の行順を保つ。各 `pcoa_pair` に行位置 `first` と `second`、
+元の距離 `original`、座標で測った距離 `displayed`、その差 `residual` が入る。
+[12 館の例](../yumark_statistics/README.md#図で近い二館は本当に似ているか)では、
+`std::mark::clusters` の `pcoa_plot_at` で選択した館に名前を添え、
+`pcoa_shepard` でずれの大きい組を調べる。
+
 ## 計算の範囲
 
 - 2 点以上、軸数の上限は 1 から点数 − 1 まで。全距離が 0 のときや、必要な距離が欠損なら中止する。
