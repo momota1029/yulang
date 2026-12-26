@@ -70,7 +70,7 @@ our check_graph symmetric (g:compressed_matrix) =
 
 // Internal labels are vertex indices. Compact them in one scan without
 // hashing or sorting. Labels of isolated vertices remain distinct.
-my compact (labels:array int) =
+our compact (labels:array int) =
     my n = builtin::length labels
     my $renamed:array int = [..(0..<n).map: \_ -> -1]
     my $codes:array int = [..(0..<n)]
@@ -150,7 +150,7 @@ my measure(g: compressed_matrix) =
     my degree:array float = [..sparse_col_sums g]
     {graph:g,degree:degree,mass:sum degree}
 
-my prepare(g: compressed_matrix) =
+our prepare(g: compressed_matrix) =
     my peak = check_graph true g
     if peak == 0.0 or peak == 1.0: measure g
     else:
@@ -161,7 +161,7 @@ my prepare(g: compressed_matrix) =
         measure: compressed_matrix {rows:g.rows,cols:g.cols,col_ptr:g.col_ptr,
             row_index:g.row_index,values:[..g.values.map rescale]}
 
-my checked_resolution(r: float) =
+our checked_resolution(r: float) =
     if r < 0.0 or not finite r: builtin::abort "bioc: invalid graph resolution"
     r
 

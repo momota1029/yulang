@@ -329,3 +329,33 @@ python3 -B tools/bioc/compare_som.py "$cli"
 ```sh
 python3 -B tools/bioc/compare_dmm.py "$cli"
 ```
+
+## 短いランダムウォーク
+
+- [Walktrap の手引き](../../examples/bioc/walktrap.md)に沿って、
+  [Pons と Latapy の距離](https://arxiv.org/abs/physics/0512106)で隣接する群の組を比較した。
+  [小さいグラフの全列挙](../../tools/bioc/check_walktrap.py)では、4 頂点の無向単純グラフ
+  64 通りと対角を持つ重み付きグラフ 1 通りについて、1、2、4 歩の遷移行列を分数で求めた。
+  到達確率、履歴から再構成した所属、各段階のモジュラリティ、合計 483 回の結合で選んだ組の
+  平方和の増加と全隣接候補の最小値を照合した。
+- [R のグラフ](../../tools/bioc/reference_walktrap.R)は重み付きの 7、11、19 頂点。
+  1、2、4、7 歩を [igraph](https://r.igraph.org/reference/cluster_walktrap.html) 2.1.4 と
+  [比較した](../../tools/bioc/compare_walktrap.py)。群番号は初出順にそろえた。140 段階中 128 段階で
+  分割と得点が一致した。選ばれた分割は 12 通り中 11 通りが一致した。
+  19 頂点の 2、4、7 歩で結合順が異なり、7 歩では選ばれた分割も異なる。
+  2 歩の 6 回目の例では全候補の最小値が約 0.00144007、R が選んだ組が約 0.00150842。
+  3 例とも Yulang は元の行列から計算した最小値と一致し、R の分割についてもその分割での
+  モジュラリティを確認した。実装間の完全な一致は前提としない。
+- 24 行の座標表 3 組に対し、近傍数 2、4、6 のそれぞれで、無向 KNN、
+  順位・Jaccard 係数で重みを付けた SNN の計 9 通りを `bluster` 1.16.0 の
+  `clusterRows` と比較した。所属と得点が一致した。
+- [回帰テスト](../../crates/yu-core/tests/script_stats/bioc_walktrap.rs)は孤立点、
+  重複した出発点、0 歩、実際の自己ループ、重みの拡大、到達不能な群数、子の二重使用も扱う。
+  [Lean](../../lean/Yulang/BiocWalktrap.lean) は遷移確率、群平均、結合の増分、
+  隣接集合とモジュラリティに関する局所的な恒等式および最小値の条件を扱う。
+  優先度付きキューを更新する実装や浮動小数点演算全体の正しさは対象外。
+
+```sh
+python3 -B tools/bioc/check_walktrap.py "$cli"
+python3 -B tools/bioc/compare_walktrap.py "$cli"
+```

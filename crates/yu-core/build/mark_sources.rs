@@ -80,6 +80,7 @@ scripts! {
     BiocAffinity => "bioc/affinity.yu",
     BiocSom => "bioc/som.yu",
     BiocDmm => "bioc/dmm.yu",
+    BiocWalktrap => "bioc/walktrap.yu",
     BiocMultiAssay => "bioc/multi_assay.yu",
     BiocSingleCell => "bioc/single_cell.yu",
     PcaFigures => "mark/pcatools.yu",

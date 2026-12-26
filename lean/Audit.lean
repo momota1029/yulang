@@ -3549,6 +3549,13 @@ run_cmd do
 #print axioms Yulang.BiocMixtures.rank_one_step
 #print axioms Yulang.BiocMixtures.fixed_step
 #print axioms Yulang.BiocMixtures.scaled_curvature
+#print axioms Yulang.BiocWalktrap.hold_share
+#print axioms Yulang.BiocWalktrap.column_total
+#print axioms Yulang.BiocWalktrap.transition_average
+#print axioms Yulang.BiocWalktrap.merge_cost
+#print axioms Yulang.BiocWalktrap.pooled_support
+#print axioms Yulang.BiocWalktrap.modularity_merge
+#print axioms Yulang.BiocWalktrap.root_minimum
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

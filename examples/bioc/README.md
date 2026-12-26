@@ -59,6 +59,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | PCAtools 形式の PCA、成分数の選択、後続サンプルの射影 | `std::bioc::pcatools` | [手引き](pcatools.md)、[pcatools.yu](pcatools.yu) |
 | 点・主成分得点の最近傍、半径内の点、相互近傍 | `std::bioc::neighbors` | [手引き](neighbors.md)、[新しい地点の照合](neighbors.yu) |
 | 近傍グラフ・共有近傍グラフの疎な隣接行列 | `std::bioc::graphs` | [手引き](neighbors.md#近傍をグラフにする) |
+| 近傍を数歩たどったときの到達確率、隣り合う群の結合 | `std::bioc::walktrap` | [Walktrap](walktrap.md) |
 | グラフの分割、群の境目と対応の比較、群別集計 | `std::bioc::communities`、`std::bioc::bluster` | [手引き](clusters.md)、[6 地点の集計](clusters.yu) |
 | 条件を変えた分割と、行を引き直したときの安定性 | `std::bioc::stability` | [手引き](stability.md)、[Ward 法での比較](stability.yu) |
 | 複数の分割に共通する群、投票と重心の再分割 | `std::bioc::ensemble` | [手引き](ensemble.md)、[8 地点の比較](ensemble.yu) |

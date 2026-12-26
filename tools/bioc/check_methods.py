@@ -531,6 +531,28 @@ my ids = ["x","y","z","w"]
 my fit = g.louvain
 """, checks
 
+    checks = []
+    for call, suffix in [
+        ("g.walk_probabilities 2 [0,2,0]", ".realize"), ("g.walktrap_merges 2", ".left"),
+        ("g.walktrap", ".membership"), ("g.walktrap_steps 3", ".scores"),
+        ("g.walktrap_at 0.2 1", ".score"), ("g.walktrap_sweep 2 [0.0,4.0]", "[1].sizes"),
+        ("t.walktrap_cut 3", ""), ("t.best_walktrap 0.5", ".sizes"),
+        ("x.knn_clusters 1", ".membership"), ("x.snn_clusters 1", ".membership"),
+        ("x.snn_clusters_by snn_number 1", ".membership"),
+    ]:
+        check("walktrap", call, suffix=suffix)
+    check("walktrap", "t.show", '"walktrap_tree(vertices=4, merges=2)"')
+    check("walktrap", "f.show", '"walktrap_result(groups=2, steps=4)"')
+    yield "walktrap", """
+use std::bioc::graphs::*
+use std::bioc::walktrap::*
+use std::bioc::sparse::*
+my x = [[0.0],[1.0],[4.0],[6.0]]
+my g = x.make_knn_graph 1
+my f = g.walktrap
+my t = f.tree
+""", checks
+
     clusters = """
 use std::bioc::bluster::*
 use std::bioc::graphs::*

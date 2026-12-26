@@ -11,6 +11,7 @@
 | 座標を行に並べて近傍を調べる | [`std::bioc::neighbors`](neighbors.md) | `index = points.kd_index` |
 | 各点を近い 2 点と結ぶ | [`std::bioc::graphs`](neighbors.md#近傍をグラフにする) | `graph = index.make_knn_graph 2` |
 | 群を求める | `std::bioc::communities` | `groups = graph.louvain` |
+| 数歩先の到達確率が近い群をまとめる | [`std::bioc::walktrap`](walktrap.md) | `groups = graph.walktrap` |
 | 群の境目を調べる | `std::bioc::bluster` | `index.approx_silhouette groups.membership` |
 | ID で群の番号を付ける | [`std::bioc`](annotations.md) | `readings.annotate_samples (groups.community_table ids)` |
 | 群ごとの合計を求める | [`std::bioc::views`](annotations.md#注釈の値で測定をまとめる) | `tagged.sum_samples_by 1` |

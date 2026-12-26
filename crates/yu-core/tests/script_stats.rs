@@ -52,6 +52,8 @@ mod bioc_singular;
 mod bioc_som;
 #[path = "script_stats/bioc_dmm.rs"]
 mod bioc_dmm;
+#[path = "script_stats/bioc_walktrap.rs"]
+mod bioc_walktrap;
 #[path = "script_stats/bioc_sources.rs"]
 mod bioc_sources;
 #[path = "script_stats/bioc_sparse.rs"]

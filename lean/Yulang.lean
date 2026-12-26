@@ -321,6 +321,7 @@ import Yulang.BiocNeighbors
 import Yulang.BiocClusters
 import Yulang.BiocPrototypes
 import Yulang.BiocMixtures
+import Yulang.BiocWalktrap
 import Yulang.ClosedInitializers
 import Yulang.ShapeQueue
 import Yulang.ShapeProducts
