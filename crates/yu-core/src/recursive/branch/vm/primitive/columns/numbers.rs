@@ -69,7 +69,54 @@ fn collect<'a, B>(
 
 // All accepted characters are ASCII, so byte counts agree with the
 // length limit and fractional digit count in table.yu::decimal_parts.
+#[inline]
 pub(crate) fn number(s: &str) -> Option<(f64, bool)> {
+    let bytes = s.as_bytes();
+    if let Some((&first, rest)) = bytes.split_first() {
+        let negative = first == b'-';
+        let body = if negative || first == b'+' {
+            rest
+        } else {
+            bytes
+        };
+        if let Some(value) = short_decimal(body) {
+            return Some((if negative { -value } else { value }, true));
+        }
+    }
+    extended(s)
+}
+
+// Nine bytes bound every prefix by 999,999,999. No per-digit overflow
+// checks or exponent tracking are needed. The integer and the divisor
+// are both exact in binary64, as for the general converter.
+#[inline]
+fn short_decimal(body: &[u8]) -> Option<f64> {
+    if body.is_empty() || body.len() > 9 {
+        return None;
+    }
+    let mut n = 0u32;
+    for (i, &b) in body.iter().enumerate() {
+        let d = b.wrapping_sub(b'0');
+        if d <= 9 {
+            n = n * 10 + u32::from(d);
+        } else if b == b'.' && body.len() > 1 {
+            let fraction = &body[i + 1..];
+            for &digit in fraction {
+                let d = digit.wrapping_sub(b'0');
+                if d > 9 {
+                    return None;
+                }
+                n = n * 10 + u32::from(d);
+            }
+            return Some(f64::from(n) / POWERS[fraction.len()]);
+        } else {
+            return None;
+        }
+    }
+    Some(f64::from(n))
+}
+
+fn extended(s: &str) -> Option<(f64, bool)> {
     if matches!(s, "" | "NA") {
         return Some((0.0, false));
     }
@@ -166,6 +213,27 @@ mod tests {
                 assert_eq!(actual.to_bits(), expected.to_bits(), "{field}");
             }
         }
+    }
+
+    #[test]
+    fn short_decimals_agree_bitwise_with_extended_conversion() {
+        let check = |s: &str| {
+            let bits = |(x, present): (f64, bool)| (x.to_bits(), present);
+            assert_eq!(number(s).map(bits), extended(s).map(bits), "{s:?}");
+        };
+        for sign in ["", "-", "+"] {
+            for digits in ["", "0", "001", "11111111", "999999999", "1234567890"] {
+                check(&format!("{sign}{digits}"));
+                for i in 0..=digits.len() {
+                    let (a, b) = digits.split_at(i);
+                    for sep in [".", "e", "E-", " ", "３", "..", "+", "-", "\0"] {
+                        check(&format!("{sign}{a}{sep}{b}"));
+                    }
+                }
+            }
+        }
+        assert!(short_decimal(b"999999999").is_some());
+        assert!(short_decimal(b"1000000000").is_none());
     }
 
     #[test]
