@@ -488,14 +488,15 @@ impl Source<'_, '_> {
         let mut bindings: Option<Vec<(String, Id)>> = None;
         for (head, mut names) in alternatives(pat)? {
             let rule = self.d.resolve_rule(&head, &|name, site| {
-                // A parser parameter can shadow even the built-in word.
-                // Wait for its layout instead of assuming a string result.
+                // A local parser can shadow even the built-in word.
                 if frame.scope.contains_key(name) {
-                    return Err(unsupported(site));
+                    return Ok(rule::Piece::Call(name.to_owned(), site.clone(), None));
                 }
-                self.d
-                    .global_at(frame.position, name, site)
-                    .map(|p| p.cloned())
+                self.d.parser_reference(
+                    name,
+                    site,
+                    self.d.global_at(frame.position, name, site)?.cloned(),
+                )
             })?;
             let text = Bound::scalar(Base::Str);
             let mut fields = match rule {
@@ -542,6 +543,58 @@ impl Source<'_, '_> {
         bindings.ok_or_else(|| unsupported(pat))
     }
 
+    // The input row is latent until the unit argument is applied.
+    // Calling the rule consumes the same typed slots as a pattern, and
+    // only the surrounding parse handler discharges its operations.
+    pub(super) fn parser_plan(&mut self, plan: rule::Plan, site: &Node) -> Option<Id> {
+        let row = self.g.row();
+        let fields = match plan {
+            rule::Plan::Static(p) => {
+                let catalog = &self.d.effects.catalog;
+                let owner = "std::text::parse::parse";
+                for name in ["source", "advance", "expected"] {
+                    let id = catalog.operation(owner, name, site).ok()??;
+                    let (operation, _, _) = catalog.strict_operation(id, owner, site)?;
+                    self.g.emit(operation, row);
+                }
+                self.static_fields(&p)
+            }
+            rule::Plan::Action(parts) => self.parser_fields(parts, row).ok()?,
+        };
+        let input = self.g.literal(Bound::UNIT);
+        let output = self.parser_result(fields);
+        Some(self.g.arrow(input, output, row))
+    }
+
+    fn static_fields(
+        &mut self,
+        p: &crate::recursive::branch::recognizer::Rule,
+    ) -> rule::Captures<Id> {
+        let values = (0..p.names.len() + p.positional)
+            .map(|_| self.g.literal(Bound::scalar(Base::Str)))
+            .collect();
+        rule::static_result(p, values)
+    }
+
+    fn parser_result(&mut self, fields: rule::Captures<Id>) -> Id {
+        let fields = match fields {
+            rule::Captures::Unit => return self.g.literal(Bound::UNIT),
+            rule::Captures::Single(value) => return value,
+            rule::Captures::Tuple(values) => values
+                .into_iter()
+                .enumerate()
+                .map(|(i, v)| (Field::Index(i), v))
+                .collect(),
+            rule::Captures::Record(values) => values
+                .into_iter()
+                .map(|(k, v)| (Field::Name(k), v))
+                .collect(),
+        };
+        let result = self.g.port();
+        self.g.product(result, fields, true);
+        result
+    }
+
     fn parser_fields(
         &mut self,
         parts: rule::Sequence<rule::Part>,
@@ -549,29 +602,24 @@ impl Source<'_, '_> {
     ) -> Check<rule::Captures<Id>> {
         let slots = parts.lower(|piece| {
             Ok(match piece {
-                rule::Piece::Call(name, site) => {
+                rule::Piece::Call(name, site, _) => {
                     let parser = self
                         .name(&name, &site, row)
                         .ok_or_else(|| unsupported(&site))?;
                     let unit = self.g.literal(Bound::UNIT);
                     self.g.call(parser, unit, None, row)
                 }
-                rule::Piece::Group(parts) => match self.parser_fields(parts, row)? {
-                    rule::Captures::Unit => self.g.literal(Bound::UNIT),
-                    rule::Captures::Single(value) => value,
-                    rule::Captures::Record(nested) => {
-                        let record = self.g.port();
-                        self.g.product(
-                            record,
-                            nested
-                                .into_iter()
-                                .map(|(name, value)| (Field::Name(name), value))
-                                .collect(),
-                            true,
-                        );
-                        record
-                    }
-                },
+                rule::Piece::Group(parts) => {
+                    let fields = self.parser_fields(parts, row)?;
+                    self.parser_result(fields)
+                }
+                rule::Piece::Primitive(crate::recursive::branch::recognizer::Atom::Rule(p)) => {
+                    let fields = self.static_fields(&p);
+                    self.parser_result(fields)
+                }
+                rule::Piece::Primitive(crate::recursive::branch::recognizer::Atom::Token(_)) => {
+                    self.g.literal(Bound::UNIT)
+                }
                 rule::Piece::Primitive(_) => self.g.literal(Bound::scalar(Base::Str)),
             })
         })?;

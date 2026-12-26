@@ -423,6 +423,10 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let env = scope.body;
         match callee {
+            Data::Parser(rule) => {
+                check_unit(&arg, site)?;
+                self.parse_static(env, rule, site)
+            }
             Data::RuleAction(sequence) => {
                 check_unit(&arg, site)?;
                 self.parse_sequence(env, &sequence, site)

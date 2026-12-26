@@ -192,6 +192,110 @@ theorem payload_match (tag expected : Nat) (s ps cs) :
         (∀ q ∈ before, seq q s = none) ∧ Parses p s [] cs := by
   by_cases h : tag = expected <;> simp [payload, h, Fresh.Rule.exact]
 
+/-- A checked rule used as a parser returns its captures and the
+unconsumed suffix of the same match. No second run is required. -/
+def readPrefix (s : Text) (ps : List (List Item)) := first s ps
+
+theorem prefix_whole (s ps cs) :
+    whole s ps = some cs ↔ readPrefix s ps = some ([], cs) := by
+  unfold whole readPrefix
+  cases first s ps with
+  | none => simp
+  | some r =>
+    obtain ⟨rest, got⟩ := r
+    cases rest <;> simp
+
+/-- Accepted positions for the tail of a lazy repetition, starting
+with the current position. A step is allowed to consume at most the
+remaining input. A zero length match does not open a second attempt. -/
+def positions (op : Item) : Nat → Text → List Text
+  | 0, s => [s]
+  | n+1, s =>
+    s :: match op.take s with
+      | some (_, t) => if t.length < s.length then positions op n t else []
+      | none => []
+
+theorem positions_stall (op : Item) (s w : Text) (h : op.take s = some (w, s)) (n) :
+    positions op n s = [s] := by
+  cases n <;> simp [positions, h]
+
+/-- Each attempt runs the suffix at a saved input. The trace is
+observable even on failure. A successful attempt commits its result. -/
+def attempts {E A : Type} (suffix : Text → List E × Option A) :
+    List Text → List E × Option A
+  | [] => ([], none)
+  | t :: ts =>
+    let (log, out) := suffix t
+    match out with
+    | some a => (log, some a)
+    | none =>
+      let (more, next) := attempts suffix ts
+      (log ++ more, next)
+
+theorem first_success {E A : Type} (suffix : Text → List E × Option A)
+    (prior : List Text) (t : Text) (later : List Text) (log : List E) (out : A)
+    (miss : ∀ p ∈ prior, (suffix p).2 = none)
+    (hit : suffix t = (log, some out)) :
+    attempts suffix (prior ++ t :: later) =
+      (prior.flatMap (fun p => (suffix p).1) ++ log, some out) := by
+  induction prior with
+  | nil => simp [attempts, hit]
+  | cons p ps ih =>
+    have hm := miss p (by simp)
+    have step := ih (fun q hq => miss q (by simp [hq]))
+    simp [attempts, hm, step]
+
+/-- For an interior `..`, candidates are suffixes at successive text
+boundaries. The captured prefix is the part before the *attempt*,
+not the part before the final cursor of the successful suffix. -/
+def spanTry {E A : Type} (source : Text) (suffix : Text → List E × Option A)
+    (rest : Text) : List E × Option (Text × A) :=
+  let (effects, result) := suffix rest
+  (effects, result.map (fun a => (source.take (source.length - rest.length), a)))
+
+theorem first_span {E A : Type} (suffix : Text → List E × Option A)
+    (prior later : List Text) (word rest : Text) (log : List E) (out : A)
+    (miss : ∀ p ∈ prior, (suffix p).2 = none)
+    (hit : suffix rest = (log, some out)) :
+    attempts (spanTry (word ++ rest) suffix) (prior ++ rest :: later) =
+      (prior.flatMap (fun p => (suffix p).1) ++ log, some (word, out)) := by
+  apply first_success
+  · intro p hp
+    simp [spanTry, miss p hp]
+  · simp [spanTry, hit]
+
+/-- Selection of unlabelled slots is independent of the values in
+them. The inference and execution interpretations use the same order. -/
+inductive Output (A : Type) where
+  | unit
+  | single (a : A)
+  | tuple (values : List A)
+  | record (fields : List (String × A))
+
+def collect {A : Type} (short : Bool) (fields : List (String × A)) (values : List A) : Output A :=
+  match fields, short, values with
+  | [], false, [a] => .single a
+  | [], false, a :: b :: tail => .tuple (a :: b :: tail)
+  | [], _, _ => .unit
+  | _, _, _ => .record fields
+
+def Output.map {A B : Type} (f : A → B) : Output A → Output B
+  | .unit => .unit
+  | .single a => .single (f a)
+  | .tuple xs => .tuple (xs.map f)
+  | .record xs => .record (xs.map (fun x => (x.1, f x.2)))
+
+theorem collect_map {A B : Type} (f : A → B) (short : Bool)
+    (fields : List (String × A)) (values : List A) :
+    (collect short fields values).map f =
+      collect short (fields.map (fun x => (x.1, f x.2))) (values.map f) := by
+  cases fields with
+  | cons => simp [collect, Output.map]
+  | nil =>
+    cases values with
+    | nil => cases short <;> rfl
+    | cons _ xs => cases xs <;> cases short <;> rfl
+
 def checks : List Item → Text → Nat
   | [],_ => 0
   | op::ops,s => match op.take s with

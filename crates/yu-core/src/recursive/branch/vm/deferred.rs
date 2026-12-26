@@ -231,9 +231,19 @@ impl Program {
                     }
                     local(*out)
                 }
-                Step::Match { input, result, .. } => {
+                Step::Match {
+                    input,
+                    result,
+                    rule,
+                    mode,
+                } => {
                     read(*input);
-                    local(*result)
+                    let extra = if *mode == super::super::recognizer::Mode::Prefix {
+                        2
+                    } else {
+                        0
+                    };
+                    local(*result) && *result + rule.width(*mode) + extra < body.limit
                 }
                 Step::Primitive(call) => {
                     call.args

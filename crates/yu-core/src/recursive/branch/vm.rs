@@ -205,6 +205,7 @@ pub(crate) enum Step {
         input: usize,
         result: usize,
         rule: std::sync::Arc<super::recognizer::Rule>,
+        mode: super::recognizer::Mode,
     },
     Eval(usize),
     // Prepared only after validating the original steps.
@@ -337,11 +338,16 @@ impl Program {
                 input,
                 result,
                 ref rule,
+                mode,
             } => {
                 let text = Some(super::Union::atom(super::Base::Str));
+                let width = rule.width(mode);
                 mask(input) == text
                     && mask(result) == Some(super::Union::atom(super::Base::Bool))
-                    && (1..=rule.names.len()).all(|i| mask(result + i) == text)
+                    && (1..=width).all(|i| mask(result + i) == text)
+                    && (mode == super::recognizer::Mode::Whole
+                        || (mask(result + 1 + width) == Some(super::Union::atom(super::Base::Int))
+                            && mask(result + 2 + width) == text))
             }
             Step::Select(_) | Step::Sum(_) => false,
             Step::Eval(i) => kind(i) == handlers::Kind::Scalar && mask(i).is_some(),
@@ -513,14 +519,22 @@ impl Program {
                     input,
                     result,
                     ref rule,
+                    mode,
                 } => {
                     let Value::Text(text) = machine.stack.get(input)?.atom()?.value.clone() else {
                         return None;
                     };
-                    let captures = rule.whole(&text);
+                    let found = rule.run(&text, mode);
+                    if mode == super::recognizer::Mode::Prefix {
+                        let pos = result + 1 + rule.width(mode);
+                        *choices.destination(&mut machine.stack, pos)? =
+                            Slot::scalar(Value::Num(found.advance.into()));
+                        *choices.destination(&mut machine.stack, pos + 1)? =
+                            Slot::scalar(Value::Text(found.expected.unwrap_or_default()));
+                    }
                     *choices.destination(&mut machine.stack, result)? =
-                        Slot::scalar(Value::Bit(captures.is_some()));
-                    if let Some(fields) = captures {
+                        Slot::scalar(Value::Bit(found.fields.is_some()));
+                    if let Some(fields) = found.fields {
                         for (i, s) in fields.into_iter().enumerate() {
                             *choices.destination(&mut machine.stack, result + 1 + i)? =
                                 Slot::scalar(Value::Text(s.into()));

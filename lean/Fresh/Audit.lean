@@ -46,6 +46,11 @@ open Fresh
 #print axioms Fresh.Rule.seq_exact
 #print axioms Fresh.Rule.exact
 #print axioms Fresh.Rule.payload_match
+#print axioms Fresh.Rule.prefix_whole
+#print axioms Fresh.Rule.positions_stall
+#print axioms Fresh.Rule.first_success
+#print axioms Fresh.Rule.first_span
+#print axioms Fresh.Rule.collect_map
 #print axioms Fresh.Rule.suffix
 #print axioms Fresh.Rule.committed
 #print axioms Fresh.Rule.cost

@@ -19,14 +19,14 @@ impl Driver<'_> {
         let sequence = parts.lower(|piece| {
             Ok(match piece {
                 Piece::Group(group) => self.parser_action(env, group, site)?,
-                Piece::Call(key, head) => self.lookup(env, &key, &head)?,
+                Piece::Call(key, head, _) => self.lookup(env, &key, &head)?,
                 Piece::Primitive(Atom::Word) => self.parse_function("word", site)?,
                 Piece::Primitive(Atom::Rest) => self.parse_function("rest", site)?,
                 Piece::Primitive(Atom::Token(token)) => {
                     let f = self.parse_function("token", site)?;
                     self.supply(env, f, Data::literal(Value::Text(token)), site)?
                 }
-                Piece::Primitive(Atom::Rule(_)) => return Err(unsupported(site)),
+                Piece::Primitive(Atom::Rule(p)) => Data::Parser(p),
             })
         })?;
         Ok(Data::RuleAction(Rc::new(sequence)))
@@ -46,11 +46,7 @@ impl Driver<'_> {
             }
             slots.push((name.clone(), value));
         }
-        Ok(match sequence.output.collect(slots) {
-            Captures::Unit => Data::unit(),
-            Captures::Single(value) => value,
-            Captures::Record(fields) => Data::Record(None, Rc::new(fields.into_iter().collect())),
-        })
+        Ok(sequence.output.clone().collect(slots).data())
     }
 
     pub(in super::super) fn match_rule(

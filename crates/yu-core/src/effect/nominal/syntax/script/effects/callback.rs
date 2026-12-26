@@ -587,6 +587,7 @@ impl Data {
                 | Self::CheckedUpdate(..)
                 | Self::CheckedRun(..)
                 | Self::SelectedRun(..)
+                | Self::Parser(_)
                 | Self::RuleAction(_)
                 | Self::Operation(..)
                 | Self::Partial(_)
@@ -751,6 +752,21 @@ impl Callback {
             quantified: false,
             stored_view: false,
         }
+    }
+
+    // An embedded recognizer inspects only input. No callback or
+    // parse operation runs. Calling this value as a function still
+    // uses its original window and any boundary checks.
+    pub(in super::super) fn pure_recognizer(
+        &self,
+    ) -> Option<std::sync::Arc<crate::recursive::branch::recognizer::Rule>> {
+        if self.checks.is_empty()
+            && self.credits.is_empty()
+            && let Data::Parser(rule) = &self.callee
+        {
+            return Some(rule.clone());
+        }
+        None
     }
 
     pub(in super::super) fn neutral_stored_view(&self) -> bool {

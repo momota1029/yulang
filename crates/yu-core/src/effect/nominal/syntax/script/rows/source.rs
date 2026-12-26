@@ -1682,6 +1682,22 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 self.note_strict_exit(id, n, exit);
                 Some(id)
             }
+            K::RuleExpression | K::RuleLiteral => {
+                let plan = self
+                    .d
+                    .resolve_rule(n, &|name, site| {
+                        if self.params.contains_key(name) {
+                            return Ok(rule::Piece::Call(name.to_owned(), site.clone(), None));
+                        }
+                        self.d.parser_reference(
+                            name,
+                            site,
+                            self.d.global_at(self.position, name, site)?.cloned(),
+                        )
+                    })
+                    .ok()?;
+                self.parser_plan(plan, n)
+            }
             K::LambdaExpression => self.lambda_from(n, 0, None),
             K::MlArgument => self.expr(&single(n).ok()?, now),
             K::YmListMarker => self.g.constant(&super::super::render::list_info(n)?),
@@ -2168,6 +2184,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 .reference(self.g, self.locals, self.owner, f, site);
         }
         match value {
+            Data::Parser(rule) => self.parser_plan(rule::Plan::Static(rule.clone()), site?),
             Data::Operation(id, owner, head) => {
                 let (op, input, output) =
                     self.d.effects.catalog.strict_operation(*id, owner, head)?;

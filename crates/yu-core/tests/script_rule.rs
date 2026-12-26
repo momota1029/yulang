@@ -226,6 +226,11 @@ for i in 1..2:
 
 #[test]
 fn guard_sees_only_committed_captures() {
+    // §9.2 now permits an interior rest. Only the successful split binds x.
+    assert_eq!(
+        run(r#"case "ab": ~"{x = ..}b" -> x, _ -> """#).0,
+        [r#""a""#]
+    );
     let src = r#"case "abc":
     ~"z:x" if ({say 1; true}) -> x,
     ~":x" if ({say x; false}) -> "bad",
@@ -243,7 +248,6 @@ fn guard_sees_only_committed_captures() {
         r#"case 1: ~":x" -> x, _ -> """#,
         r#"case "ab": ~":x:y" -> x, _ -> """#,
         r#"case "a-b": ~":x-:x" -> x, _ -> """#,
-        r#"case "ab": ~"{x = ..}b" -> x, _ -> """#,
         r#"case "ab": ~":x" -> x, _ -> x"#,
         r#"my ~":x" = "abc""#,
     ] {
@@ -622,4 +626,131 @@ f "GET a""#,
             "{src}"
         );
     }
+}
+
+#[test]
+fn static_parser_values_pass_through_annotated_functions_and_keep_their_fields() {
+    let src = r#"use std::text::parse::*
+my assignment = rule { key = word "=" value = word }
+my run (p:() -> [parse] _) s = read_prefix s p
+case run assignment "name=alice;rest":
+    result::ok r -> say (r.value.key, r.value.value, r.rest)
+    result::err _ -> say "miss"
+case run (~"GET :item") "GET users!":
+    result::ok r -> say (r.value.item, r.rest)
+    result::err _ -> say "miss"
+case run assignment "name=!":
+    result::ok _ -> say "unexpected"
+    result::err e -> say (e.line, e.column, e.expected)
+case run assignment "猫=卵;":
+    result::ok r -> say (r.value.key, r.value.value, r.rest)
+    result::err _ -> say "miss""#;
+    assert_eq!(
+        run(src).1,
+        "(name, alice, ;rest)\n(users, !)\n(1, 6, [word])\n(猫, 卵, ;)\n"
+    );
+    // §5.4 still protects a parser supplied across an unannotated boundary.
+    let no_permission = src.replace("(p:() -> [parse] _)", "p");
+    assert!(matches!(
+        compile(&no_permission).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+    let wrong = r#"use std::text::parse::*
+our bad s = case read_prefix s (rule { name = word }):
+    result::ok r -> if r.value.name: 1 else: 0
+    result::err _ -> 0"#;
+    assert!(compile(wrong).is_err());
+}
+
+#[test]
+fn a_parser_call_uses_the_current_cursor_and_updates_the_handlers_coordinates() {
+    let src = r#"use std::text::parse::*
+my p = rule { key = word ":" value = word }
+my both() =
+    parse::advance 2
+    my r = p()
+    (r.key, r.value, parse::pos())
+case read_prefix "a\nb:c;rest" both:
+    result::ok r -> say (r.value, r.rest)
+    result::err _ -> say "miss""#;
+    assert_eq!(run(src).1, "((b, c, (2, 4)), ;rest)\n");
+}
+
+#[test]
+fn named_results_win_and_positional_results_keep_source_order() {
+    let src = r#"use std::text::parse::*
+my size() = word().len
+case read_prefix "a:b;" (rule { word ":" word }):
+    result::ok r -> say (r.value, r.rest)
+    result::err _ -> say "miss"
+case read_prefix "abc:太郎!" (rule { size ":" word }):
+    result::ok r -> say (r.value, r.rest)
+    result::err _ -> say "miss"
+case read_prefix "a:b!" (rule { word ":" v = word }):
+    result::ok r -> say (r.value.v, r.rest)
+    result::err _ -> say "miss"
+case read_prefix "a:b!" (~"{word tail = ..}"):
+    result::ok r -> say (r.value.tail, r.rest)
+    result::err _ -> say "miss"
+my p = rule { k = word }
+case read_prefix "x!" (rule { p }):
+    result::ok r -> say (r.value.k, r.rest)
+    result::err _ -> say "miss"
+case "ab": rule { word | "cd" } -> say "word", _ -> say "miss""#;
+    assert_eq!(
+        run(src).1,
+        "((a, b), ;)\n((3, 太郎), !)\n(b, !)\n(:b!, )\n(x, !)\nword\n"
+    );
+}
+
+#[test]
+fn lazy_repetition_extends_only_as_far_as_the_suffix_needs() {
+    let src = r#"use std::text::parse::*
+my rest (p:() -> [parse] _) s = case read_prefix s p:
+    result::ok r -> r.rest
+    result::err _ -> "miss"
+say: rest (rule { "a"*? "a" }) "aaa"
+say: rest (rule { "a"+? "a" }) "aaa"
+say: rest (rule { "a"* "a" }) "aaa"
+say: rest (rule { "a"*? "ab" }) "aaab!"
+say: rest (rule { "a"+? "ab" }) "ab!"
+say: rest (rule { "a"*? "a"*? "b" }) "aabb"
+case "aaa": rule { "a"*? "a" } -> say "all", _ -> say "miss"
+case "ab": rule { "a"*? "a" | "ab" } -> say "wrong", _ -> say "committed"
+case "ab": rule { "a"*? "x" | "ab" } -> say "right", _ -> say "miss"
+case "abc": rule { ""*? "ab" } -> say "wrong", _ -> say "stopped"
+case "ab": rule { ""+? "ab" } -> say "once", _ -> say "miss"
+case "aa/a/猫": rule { "a"*? "/" "a"+? "/" tail = word } -> say tail, _ -> say "miss""#;
+    assert_eq!(
+        run(src).1,
+        "aa\na\nmiss\n!\nmiss\nb\nall\ncommitted\nright\nstopped\nonce\n猫\n"
+    );
+}
+
+#[test]
+fn interior_rest_selects_the_shortest_whole_graphemes_before_the_suffix() {
+    let src = r#"use std::text::parse::*
+my cut s = case s:
+    rule { left = .. ":" right = .. } -> (left,right)
+    _ -> ("no","cut")
+say: cut "a:b:c"
+say: cut ":"
+say: cut "no"
+say: cut "👩‍🔬か\u{3099}:tail"
+case "a:b:c":
+    rule { a = .. ":" b = .. ":" c = .. } -> say (a,b,c)
+    _ -> say "miss"
+case "a:a:a":
+    rule { x = .. ":" "a" } -> say x
+    _ -> say "miss"
+case read_prefix "a:a:a" (rule { x = .. ":" "a" }):
+    result::ok r -> say (r.value.x,r.rest)
+    result::err _ -> say "miss"
+case "x\r\ny": rule { .. "\n" .. } -> say "split", _ -> say "crlf"
+case "e\u{301}y": rule { .. "\u{301}" .. } -> say "split", _ -> say "cluster"
+case "a/b/c": ~"{a = ..}/{b = ..}" -> say (a,b), _ -> say "miss""#;
+    assert_eq!(
+        run(src).1,
+        "(a, b:c)\n(, )\n(no, cut)\n(👩‍🔬か\u{3099}, tail)\n(a, b, c)\na:a\n(a, :a)\ncrlf\ncluster\n(a, b/c)\n"
+    );
 }
