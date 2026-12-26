@@ -114,8 +114,11 @@ jobs:
           test -f web/dist/index.html
           test -f web/dist/guide/index.html
           test -f web/dist/ja/guide/index.html
-          test -f web/dist/ja/reference/index.html
-          test -s web/dist/ja/reference/lookup.json
+          for edition in reference ja/reference; do
+            test -f "web/dist/$edition/index.html"
+            test -s "web/dist/$edition/lookup.json"
+            test -s "web/dist/$edition/alternate.json"
+          done
           test -f web/dist/CNAME
           test -f web/dist/install.sh
           test -f web/dist/install.ps1

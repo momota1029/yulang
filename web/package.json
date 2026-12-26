@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "npm --prefix playground run build && npm run build:site",
-    "build:docs": "node docs/node_modules/vitepress/bin/vitepress.js build docs && node docs/node_modules/vitepress/bin/vitepress.js build reference && node docs/scripts/externalize-inline-scripts.mjs && node reference/check.mjs",
+    "build:docs": "node docs/node_modules/vitepress/bin/vitepress.js build docs && node reference/build.mjs && node docs/scripts/externalize-inline-scripts.mjs && node reference/check.mjs",
     "build:site": "node scripts/copy-playground.mjs && npm run build:docs && node scripts/copy-installers.mjs"
   }
 }

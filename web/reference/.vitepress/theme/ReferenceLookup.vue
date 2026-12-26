@@ -1,8 +1,11 @@
 <script setup>
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
-import { withBase } from "vitepress";
+import { useData, withBase } from "vitepress";
 import { lookup, prepareIndex } from "../../lookup.mjs";
 
+const ja = useData().lang.value === "ja";
+const label = ja ? "目的、記号、宣言名で検索" : "Search by task, symbol, or name";
+const samples = [ja ? "部分適用" : "partial application", "..<", "guard", "split_once", "std::stats"];
 const index = shallowRef();
 const failed = ref(false);
 const query = ref("");
@@ -34,17 +37,19 @@ const results = computed(() => {
 </script>
 
 <template>
-  <section class="lookup" aria-label="リファレンス内を検索">
-    <input v-model="query" type="search" aria-label="目的、記号、宣言名で検索"
-           placeholder="目的、記号、宣言名で検索" @keydown.esc="query = ''" />
+  <section class="lookup" :aria-label="ja ? 'リファレンス内を検索' : 'Search the reference'">
+    <input v-model="query" type="search" :aria-label="label" :placeholder="label" @keydown.esc="query = ''" />
     <div class="samples">
-      <button v-for="term in ['部分適用', '..<', 'guard', 'split_once', 'std::stats']"
+      <button v-for="term in samples"
               :key="term" @click="query = term">{{ term }}</button>
     </div>
-    <p v-if="failed" role="alert">検索用の索引を読み込めなかった。下の目次から各項目を開ける。</p>
+    <p v-if="failed" role="alert">{{ ja ? "検索用の索引を読み込めなかった。下の目次から各項目を開ける。" : "The search index could not be loaded. Use the tables below to browse the reference." }}</p>
     <template v-else-if="results">
-      <p role="status">解説 {{ results.topics.length }} 件　標準ライブラリの宣言 {{ results.declarations.length.toLocaleString("ja-JP") }} 件</p>
-      <p v-if="!results.topics.length && !results.declarations.length">語を短くするか、別の名前や記号を入力すると検索範囲が広がる。</p>
+      <p role="status">
+        <template v-if="ja">解説 {{ results.topics.length }} 件　標準ライブラリの宣言 {{ results.declarations.length.toLocaleString("ja-JP") }} 件</template>
+        <template v-else>Topics ({{ results.topics.length }}) · Library declarations ({{ results.declarations.length.toLocaleString("en-US") }})</template>
+      </p>
+      <p v-if="!results.topics.length && !results.declarations.length">{{ ja ? "語を短くするか、別の名前や記号を入力すると検索範囲が広がる。" : "Try a shorter term, another name, or a symbol." }}</p>
       <div v-for="topic in results.topics.slice(0, limit)" :key="topic.link" class="entry">
         <a :href="withBase('/' + topic.link)">{{ topic.heading }}</a>
         <small>{{ topic.title }}</small>
@@ -53,13 +58,13 @@ const results = computed(() => {
         <a :href="'https://github.com/momota1029/yulang/blob/' + index.revision + '/lib/std/' + entry.file + '#L' + entry.line">
           <code>{{ entry.header }}</code>
         </a>
-        <small>{{ entry.file }} · {{ entry.line }}行目<span v-if="entry.owner"> · {{ entry.owner }}</span></small>
+        <small>{{ entry.file }} · {{ ja ? entry.line + "行目" : "line " + entry.line }}<span v-if="entry.owner"> · {{ entry.owner }}</span></small>
         <div v-if="entry.doc" class="doc">{{ entry.doc }}</div>
       </div>
       <button v-if="Math.max(results.topics.length, results.declarations.length) > limit"
-              @click="limit += 20">続きを表示</button>
+              @click="limit += 20">{{ ja ? "続きを表示" : "Show more" }}</button>
     </template>
-    <p v-else-if="query.trim()" role="status">索引を読み込み中…</p>
+    <p v-else-if="query.trim()" role="status">{{ ja ? "索引を読み込み中…" : "Loading the index…" }}</p>
   </section>
 </template>
 

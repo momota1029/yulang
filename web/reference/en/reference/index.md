@@ -1,0 +1,51 @@
+# Yulang reference
+
+Look up Yulang 0.2.0-preview by task, symbol, or function name.
+Combine search terms with spaces, as in `map list`.
+
+<ReferenceLookup />
+
+## Find a task
+
+| Task | Where to look |
+| --- | --- |
+| Try an expression, inspect a type, or run tests | [`run`, `repl`, `check --types`, and `test`](./cli.md) |
+| Continue an expression on the next line or document a declaration | [Indentation and comments](./syntax.md) |
+| Pass arguments or chain calls | [Functions, lambdas, partial application, and named arguments](./functions.md) |
+| Work out which operation comes first | [Operator precedence and whitespace](./operators.md) |
+| Group values and match their shapes | [Types, `record`, `struct`, `enum`, and `case`](./types.md) |
+| Write a loop, return early, or update a value | [`if`, `for`, `return`, and references](./control.md) |
+| Use names from another file | [`mod`, `use`, `my`, `our`, and `pub`](./modules.md) |
+| Implement the same operation for different types | [`role`, `impl`, `where`, and `derives`](./roles.md) |
+| Enumerate answers or resume a computation | [`each`, `guard`, `act`, and `catch`](./effects.md) |
+| Transform items, sum values, or remove duplicates | [Lists, ranges, `map`, `fold`, and sets](./collections.md) |
+| Handle missing values or failures | [`opt`, `result`, `error`, and `fail`](./errors.md) |
+| Split a string or read JSON | [Strings, regular expressions, and JSON](./text.md) |
+| Parse part of the input | [Parsers, `rule`, and `read_prefix`](./parsers.md) |
+| Multiply matrices or summarize CSV data | [Arrays, vectors, statistics, and missing values](./numeric.md) |
+| Read a file or find a library for a task | [Standard library and example programs](./library.md) |
+
+## Look up a symbol
+
+The same symbol can have different meanings depending on where it appears.
+
+| Symbol | How to read it |
+| --- | --- |
+| `:` | [`say: x + y` passes the whole expression as an argument.](./functions.md) [`x: int` specifies a type.](./types.md) |
+| `::`, `.` | [`m::name` looks up a name in a module.](./modules.md) [`x.name` selects a field or method.](./roles.md) |
+| `$`, `&` | [`$x` reads the value and `&x = 3` updates it.](./control.md) |
+| `..`, `..<` | [`1..3` includes 3 and `1..<3` excludes it.](./collections.md) [In a record, `..` supplies the remaining fields.](./types.md) |
+| `\`, `->`, `\|` | [`\x -> x + 1` builds a function. `3 \| f` passes 3 to `f`.](./functions.md) |
+| `[ ]` | [`[1, 2]` is a list.](./collections.md) [In `[out] ()`, `[out]` is an effect row.](./effects.md) |
+| `%{ }`, `~"..."` | [Insert a value into a string.](./text.md) [Extract a value from a string.](./parsers.md) |
+
+## Run the examples
+
+Save one Yulang example at a time as `main.yu` and run `yulang run main.yu`.
+The block below each example shows the expected output in order.
+For examples that read files, use the input files listed with the example.
+
+For a first program, start with the [guide](https://yulang.momota.pw/guide/).
+To look up a public declaration, see [how to read the library index](./library.md).
+Syntax and the way the compiler prints types can change during the preview.
+The [language specification (in Japanese)](https://github.com/momota1029/yulang/tree/main/spec) tracks which rules are settled.

@@ -1,13 +1,14 @@
-# 日本語リファレンスの更新
+# Updating the reference
 
-[目次と本文](./ja/reference/index.md)はMarkdownで読める。
-サイトの検索では、各章の本文と`lib/std`の宣言を一緒に探せる。
-ソースの位置と文書コメントはビルド時に取得する。
+[日本語](./README.ja.md)
 
-## ローカルで読む
+Read the [English](./en/reference/index.md) and [Japanese](./ja/reference/index.md) editions as Markdown or build the site to search the chapters and standard library together.
+The build reads source locations and documentation comments from `lib/std`.
 
-リポジトリのルートで、Rust、Node.jsとnpmを使ってビルドする。
-ガイドと同じVitePress、テーマ、Yulangの構文強調を使う。
+## Preview locally
+
+From the repository root, use Rust, Node.js, and npm to build the reference.
+The reference shares the guide's VitePress installation, theme, and Yulang syntax highlighting.
 
 ```sh
 npm ci --prefix web/docs
@@ -15,44 +16,53 @@ npm --prefix web run build:docs
 python3 -m http.server 4173 --bind 127.0.0.1 --directory web/dist
 ```
 
-[リファレンス](http://127.0.0.1:4173/ja/reference/)を開く。
-検索語は`?q=split_once`のようにURLに残る。
-Playgroundを含むサイト全体の手順は[ガイドのREADME](../docs/README.md)にある。
+Open [English](http://127.0.0.1:4173/reference/) or [Japanese](http://127.0.0.1:4173/ja/reference/).
+The URL keeps the search term, for example `?q=split_once`.
+For a full build including the Playground, see the [guide README (in Japanese)](../docs/README.md).
 
-## 章と例を追加する
+## Add a chapter and examples
 
-1. `ja/reference/`にMarkdownファイルを作り、先頭の`#`に章名、`##`に検索結果から開く見出しを書く。
-   見出しに記号や関数名を載せる場合はインラインコードで囲む。
-2. [目次](./ja/reference/index.md)と[サイドバー](./.vitepress/config.mts)の`chapters`に追加する。
-   章同士のリンクは`./functions.md`のように書く。
-3. 実行例は単独で動く`yulang`のコードブロックにし、直後の`text`に標準出力を置く。
-   リポジトリのルートから実行して出力を照合する。
-   `CARGO_TARGET_DIR`を設定している場合は、`--bin`にその配下の実行ファイルを指定する。
+1. Create a Markdown file with the same name in `ja/reference/` and `en/reference/`.
+   Put the chapter title in the first `#` heading and use `##` for sections that readers can open from search results.
+   Use inline code for symbols and function names in headings.
+   Keep sections in the same order and match the example and output blocks and link destinations across editions.
+   See the [translation guidelines (in Japanese)](../../notes/style/writing-rhythm-guide.md#翻訳対).
+2. Add the chapter to both the [Japanese](./ja/reference/index.md) and [English](./en/reference/index.md) contents pages and to `chapters` in the [sidebar configuration](./.vitepress/config.mts).
+   Use relative links such as `./functions.md` between chapters.
+3. Put each standalone example in a `yulang` block followed by its standard output in a `text` block.
+   Run the examples from the repository root to check the output.
+   If `CARGO_TARGET_DIR` is set, point `--bin` at the executable in that directory.
 
 ```sh
 cargo build --locked -p yu-core --features syntax --bin yulang
-python3 web/docs/tools/check_examples.py --bin target/debug/yulang web/reference/ja/reference/*.md
+python3 web/docs/tools/check_examples.py --bin target/debug/yulang web/reference/en/reference/*.md web/reference/ja/reference/*.md
 ```
 
-`sh`のコマンド、型表示、複数ファイルを使う例は別に動作を確かめる。
-`npm --prefix web run build:docs`は各章と節のリンク、索引の行番号、代表的な検索結果を[ビルド後の検査](./check.mjs)で確かめる。
+Check shell commands, type listings, and examples that use multiple files separately.
+The [post-build checks](./check.mjs) in `npm --prefix web run build:docs` verify chapter and section links, source lines, correspondence between editions, and sample searches.
 
-## 標準ライブラリの宣言を説明する
+## Document a library declaration
 
-[文書コメント](./ja/reference/syntax.md)を`lib/std`の公開宣言に付ける。
-たとえば`--`から始めた説明を宣言と同じ深さで直前の行に置く。
-空行、別の文、通常のコメントを挟むと直前の説明としては扱わない。
-文書の中身は検索結果にテキストとして表示する。
+Add a [documentation comment](./en/reference/syntax.md) to a public declaration in `lib/std`.
+For a one-line description, place `--` and the text on the preceding line at the same indentation as the declaration.
+A blank line, another statement, or an ordinary comment breaks the association.
+Search results display the text of the comment.
 
-[抽出器](../../crates/yu-syntax/examples/reference_index.rs)は`yu-syntax`の構文木を使い、[対象の宣言](./ja/reference/library.md)を定義順に取り出す。
-標準ライブラリのパス順に並べ、構文エラーや解釈できない公開宣言があればビルドを止める。
-次のコマンドで抽出器だけを検査し、JSONを標準出力に書き出せる。
+For an English translation, use the entire extracted comment as a key in [the translation table](./en/comments.json).
+Update the key and translation together when editing the source comment.
+The English edition falls back to the original text for new comments.
+The build rejects obsolete keys so readers never see a translation of a comment that has changed.
+The two editions share the same declaration headers and line numbers.
+
+The [extractor](../../crates/yu-syntax/examples/reference_index.rs) walks the `yu-syntax` tree in [declaration order](./en/reference/library.md), sorting files by path.
+A syntax error or an unrecognized public declaration stops the build.
+To test the extractor and print its JSON output, run these commands.
 
 ```sh
 cargo test --locked -p yu-syntax --example reference_index
 cargo run --locked -q -p yu-syntax --example reference_index
 ```
 
-Pagesでは`GITHUB_SHA`を使ってビルド元の行にリンクする。
-ローカルビルドのリンク先は既定で`main`になる。
-生成した`web/dist/ja/reference/lookup.json`は編集しない。
+On Pages, source links point to the revision identified by `GITHUB_SHA`.
+Local builds link to `main` by default.
+The [build script](./build.mjs) generates `lookup.json` and the section mapping in `alternate.json` for both editions.

@@ -393,7 +393,7 @@ pdflatex -no-shell-escape paper.tex
 生成された原稿の先頭行に使うエンジンが記されています。日本語の作例では XeLaTeX を使います。
 [対応する要素と制限](examples/yumark_latex/README.md)も参照してください。
 
-ビルド手順は [playground とガイド](web/docs/README.md)、[リファレンス](web/reference/README.md) を参照してください。
+ビルド手順は [playground とガイド](web/docs/README.md)、[リファレンス](web/reference/README.ja.md) を参照してください。
 
 ## リポジトリの構成
 
@@ -406,7 +406,7 @@ pdflatex -no-shell-escape paper.tex
 | [`apps/yu-playground`](apps/yu-playground/) | playground 用の WebAssembly の入口 |
 | [`web/`](web/) | サイト（playground、ガイド、リファレンス） |
 | [`examples/`](examples/) | 例のプログラム |
-| [`web/reference/`](web/reference/ja/reference/index.md) | 利用者向けリファレンスと宣言索引（日本語） |
+| [`web/reference/`](web/reference/ja/reference/index.md) | 利用者向けリファレンスと宣言索引（英日） |
 | [`syntax-reference/`](syntax-reference/) | 構文リファレンス（英日） |
 | [`notes/`](notes/) | 設計文書と検証の記録 |
 

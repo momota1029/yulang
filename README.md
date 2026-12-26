@@ -4,7 +4,7 @@ Yulang is a functional scripting language with type inference and algebraic effe
 Use one calculation to draw a chart and write the sentence that explains it.
 The same [drawing library](lib/std/mark/drawing.yu) can animate a musical score or draw the screen of a desktop game.
 
-**[Try the sunlight experiment](https://yulang.momota.pw/sunlight/)** · [Try Yulang](https://yulang.momota.pw/) · [Try Yumark](https://yulang.momota.pw/yumark/) · [Guide](https://yulang.momota.pw/guide/) · [Reference (Japanese)](https://yulang.momota.pw/ja/reference/) · [Install](#installing) · [日本語](README.ja.md)
+**[Try the sunlight experiment](https://yulang.momota.pw/sunlight/)** · [Try Yulang](https://yulang.momota.pw/) · [Try Yumark](https://yulang.momota.pw/yumark/) · [Guide](https://yulang.momota.pw/guide/) · [Reference](https://yulang.momota.pw/reference/) · [Install](#installing) · [日本語](README.ja.md)
 
 ## Which group has heavier plants?
 
@@ -415,7 +415,7 @@ The first line of the generated file identifies the engine. The Japanese
 example uses XeLaTeX. See [supported elements and limits](examples/yumark_latex/README.md).
 
 For build instructions, see the [playground and guide](web/docs/README.md)
-and the [Japanese reference](web/reference/README.md).
+and the [reference](web/reference/README.md).
 
 ## Repository layout
 
@@ -428,7 +428,7 @@ and the [Japanese reference](web/reference/README.md).
 | [`apps/yu-playground`](apps/yu-playground/) | WebAssembly entry point for the playground |
 | [`web/`](web/) | Website with playground, guide and reference |
 | [`examples/`](examples/) | Example programs |
-| [`web/reference/`](web/reference/ja/reference/index.md) | Language reference and standard library index (Japanese) |
+| [`web/reference/`](web/reference/en/reference/index.md) | Language reference and standard library index (English and Japanese) |
 | [`syntax-reference/`](syntax-reference/) | Syntax reference (English and Japanese) |
 | [`notes/`](notes/) | Design notes and verification records |
 
