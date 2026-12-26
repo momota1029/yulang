@@ -7,7 +7,11 @@ use std::sync::Arc;
 
 pub(super) fn read(path: PathBuf) -> io::Result<Arc<str>> {
     let file = File::open(path)?;
-    let hint = file.metadata().map_or(0, |m| m.len());
+    let hint = file
+        .metadata()
+        .ok()
+        .filter(|m| m.is_file())
+        .map_or(0, |m| m.len());
     if !(64 * 1024..=16 * 1024 * 1024).contains(&hint) {
         return io::read_to_string(file).map(Into::into);
     }
@@ -41,11 +45,10 @@ fn read_sized(mut reader: impl Read, hint: usize) -> io::Result<Arc<str>> {
 
     // Decode a single byte stream, even if a scalar straddles the hint.
     // Stop at the first EOF and let read_to_string report invalid UTF-8.
-    let prefix = (&bytes[..filled]).chain(&probe[..extra]);
     let text = if extra == 0 {
-        io::read_to_string(prefix)?
+        io::read_to_string(&bytes[..filled])?
     } else {
-        io::read_to_string(prefix.chain(reader))?
+        io::read_to_string((&bytes[..filled]).chain(&probe[..extra]).chain(reader))?
     };
     drop(data);
     Ok(text.into())
