@@ -555,6 +555,7 @@ impl Prelude {
             "std::list" => self.standard_index,
             "std::num" => self.standard_num,
             "std::core::cmp" => self.standard_cmp,
+            "std::core::fmt" => self.standard_entry,
             _ => false,
         }
     }

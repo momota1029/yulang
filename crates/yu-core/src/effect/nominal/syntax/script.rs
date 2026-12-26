@@ -1202,6 +1202,16 @@ impl Prelude {
         d.link_companions()?;
         let (ordinary, mut defaults) = implementations.split();
         for role in &roles {
+            if !preamble.named_roles.is_empty() {
+                let head = role
+                    .first_child()
+                    .filter(|n| n.kind() == K::TypeExpression)
+                    .ok_or_else(|| unsupported(role))?;
+                let name = identifier(&head)?;
+                if preamble.named_roles.contains(&name) {
+                    return Err(error(&head, Cause::Duplicate(name)));
+                }
+            }
             if defaults.take(role)? || result_members::only_members(role) {
                 continue;
             }

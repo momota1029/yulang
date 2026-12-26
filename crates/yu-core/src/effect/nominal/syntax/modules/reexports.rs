@@ -238,6 +238,38 @@ impl Link {
         // The entry and bundled programs are roots. Either may depend
         // on the shared declaration preamble. Child files cannot open it.
         let preamble = allow_library && self.scopes[site.owner].parent.is_none() && wide.is_none();
+        // §2.4, §8.5. Reopening an implicit role keeps its identity.
+        // A named import, unlike the implicit glob, conflicts with a
+        // same-named local role. Roles never enter the value namespace.
+        if preamble
+            && let Some(module) = request.role_module()
+            && lib.already_open(&request.names.join("::"))
+        {
+            if let Some(glob) = &request.glob
+                && glob.first_child().is_some()
+            {
+                return Err(unsupported(glob));
+            }
+            let source = lib.bundled(module)?;
+            imports::named_imports(node, request.single, request.end, |name, alias| {
+                // A different spelling would need a role alias in the catalog.
+                if alias.is_some() {
+                    return Err(unsupported(node));
+                }
+                if !source.children().any(|role| {
+                    role.kind() == K::RoleDeclaration
+                        && tokens(&role).any(|t| t.kind() == K::PubKw)
+                        && role
+                            .first_child()
+                            .is_some_and(|head| identifier(&head).as_ref() == Ok(&name))
+                }) {
+                    return Err(error(node, Cause::Unknown(name)));
+                }
+                self.preamble.named_roles.push(name);
+                Ok(())
+            })?;
+            return Ok(None);
+        }
         if preamble
             && request.glob.is_some()
             && request

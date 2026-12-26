@@ -133,6 +133,7 @@ pub(super) struct Link {
 #[derive(Default)]
 pub(super) struct Preamble {
     opened: Vec<super::prelude::Headers>,
+    pub named_roles: Vec<String>,
     pub declarations: Vec<Node>,
 }
 
@@ -290,7 +291,8 @@ pub(super) fn needs_link(node: Node) -> bool {
         || file_import(&node).is_some()
         || bundled::request(&node).is_some()
         || (node.kind() == K::UseDeclaration
-            && imports::Request::parse(&node).is_ok_and(|r| r.reference_names(&node).is_some()))
+            && imports::Request::parse(&node)
+                .is_ok_and(|r| r.role_module().is_some() || r.reference_names(&node).is_some()))
         || (node.kind() == K::UseDeclaration
             && reexports::visibility(&node).is_some()
             && imports::Request::parse(&node)

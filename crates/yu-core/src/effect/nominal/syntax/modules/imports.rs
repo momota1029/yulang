@@ -266,6 +266,24 @@ impl Request {
         only_references.then_some(path)
     }
 
+    // These prelude modules contain only public role declarations.
+    // A plain glob is already handled by Prelude::already_open.
+    pub fn role_module(&self) -> Option<Module> {
+        if self.route.is_some() || self.end.as_ref().is_some_and(|n| n.kind() == K::UseGlob) {
+            return None;
+        }
+        match self.names.as_slice() {
+            [std, name] if std == "std" && name == "num" => Some(Module::Num),
+            [std, group, name] if std == "std" => match (group.as_str(), name.as_str()) {
+                ("core", "fmt") => Some(Module::Format),
+                ("core", "cmp") => Some(Module::Cmp),
+                ("data", "fold") => Some(Module::Fold),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     pub fn library(&self) -> Option<(&'static str, Module)> {
         if self.route.is_some() {
             return None;

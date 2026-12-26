@@ -300,3 +300,32 @@ p()";
         Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn opening_standard_roles_preserves_identity_and_checks_explicit_names() {
+    let quote = "pub quote(x: 'a) =\n    where 'a: Display\n    x.show\nquote 42";
+    for names in ["Display", "*", "{Display, Debug}", "{*, Display}"] {
+        let src = format!("use std::core::fmt::{names}\n{quote}");
+        check(&src, &[("quote", "'a -> str where 'a: Display")]);
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 128).unwrap(),
+            [r#""42""#]
+        );
+    }
+    for path in ["num::Add", "core::cmp::Eq", "data::fold::Fold"] {
+        let src = format!(
+            "use std::{path}\npub double(x: 'a) =\n    where 'a: Add\n    x + x\ndouble 21"
+        );
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["42"]);
+    }
+    let local = "role Display 'a:\n    our a.pretty: str\n";
+    check(&format!("use std::core::fmt::*\n{local}"), &[]);
+    assert_eq!(
+        reject(format!("use std::core::fmt::Display\n{local}")),
+        Cause::Duplicate("Display".into())
+    );
+    assert_eq!(
+        reject("use std::core::fmt::Missing".into()),
+        Cause::Unknown("Missing".into())
+    );
+}
