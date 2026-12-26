@@ -2841,6 +2841,13 @@ run_cmd do
 #print axioms Yulang.Statistics.DataFrame.run_head_le
 #print axioms Yulang.Statistics.DataFrame.same_run
 #print axioms Yulang.Statistics.DataFrame.run_code
+#print axioms Yulang.Statistics.DataFrame.anchor_none
+#print axioms Yulang.Statistics.DataFrame.anchor_some
+#print axioms Yulang.Statistics.DataFrame.carry_source
+#print axioms Yulang.Statistics.DataFrame.carry_zero
+#print axioms Yulang.Statistics.DataFrame.carry_cell
+#print axioms Yulang.Statistics.DataFrame.gap_bounds
+#print axioms Yulang.Statistics.DataFrame.linear_gap
 #print axioms Yulang.Statistics.DataFrame.scan_prefix
 #print axioms Yulang.Statistics.DataFrame.scan_row
 #print axioms Yulang.Statistics.DataFrame.refine

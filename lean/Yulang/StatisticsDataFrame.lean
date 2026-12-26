@@ -220,6 +220,190 @@ theorem run_code (start : K → Nat → Bool) (code : K → Nat → Nat)
   · rintro ⟨rfl, contiguous⟩
     rw [(same_run _ _ _ h).mpr contiguous]
 
+section Gaps
+
+/-- Position in one group, counting from the end for a backward fill.
+The input mask never changes when a value is copied. -/
+def anchor (seen : Nat → Bool) : Nat → Option Nat
+  | 0 => if seen 0 then some 0 else none
+  | p + 1 => if seen (p + 1) then some (p + 1) else anchor seen p
+
+theorem anchor_none (seen : Nat → Bool) (p : Nat) :
+    anchor seen p = none ↔ ∀ j, j ≤ p → seen j = false := by
+  induction p with
+  | zero => simp [anchor]
+  | succ p ih =>
+    rw [anchor]
+    split
+    · rename_i obs
+      exact iff_of_false (by simp) (fun h => Bool.eq_false_iff.mp (h _ (Nat.le_refl _)) obs)
+    · rename_i missing
+      rw [ih]
+      constructor
+      · intro h j hj
+        by_cases eq : j = p + 1
+        · subst j
+          exact Bool.eq_false_iff.mpr missing
+        · exact h j (by omega)
+      · exact fun h j hj => h j (by omega)
+
+/-- The nearest observation is the unique observed position followed
+by no further observation through the requested position. -/
+theorem anchor_some (seen : Nat → Bool) (p j : Nat) :
+    anchor seen p = some j ↔
+      j ≤ p ∧ seen j = true ∧ ∀ i, j < i → i ≤ p → seen i = false := by
+  induction p with
+  | zero =>
+    by_cases eq : j = 0
+    · subst j
+      simp [anchor]
+      exact fun _ _ lt eq => by omega
+    · simp [anchor, eq, Ne.symm eq]
+  | succ p ih =>
+    rw [anchor]
+    split
+    · rename_i obs
+      constructor
+      · intro h
+        have := Option.some.inj h
+        subst j
+        exact ⟨Nat.le_refl _, obs, fun _ lo hi => by omega⟩
+      · rintro ⟨hi, _, gap⟩
+        by_cases eq : j = p + 1
+        · rw [eq]
+        · exact absurd obs (Bool.eq_false_iff.mp (gap _ (by omega) (Nat.le_refl _)))
+    · rename_i missing
+      rw [ih]
+      constructor
+      · rintro ⟨hi, obs, gap⟩
+        refine ⟨by omega, obs, ?_⟩
+        intro i lo h
+        by_cases eq : i = p + 1
+        · subst i
+          exact Bool.eq_false_iff.mpr missing
+        · exact gap i lo (by omega)
+      · rintro ⟨hi, obs, gap⟩
+        have : j ≠ p + 1 := by
+          rintro rfl
+          exact missing obs
+        exact ⟨by omega, obs, fun i a b => gap i a (by omega)⟩
+
+def carrySource (seen : Nat → Bool) (limit p : Nat) : Option Nat :=
+  (anchor seen p).filter (fun j => decide (p - j ≤ limit))
+
+theorem carry_source (seen : Nat → Bool) (limit p j : Nat) :
+    carrySource seen limit p = some j ↔
+      (j ≤ p ∧ seen j = true ∧ ∀ i, j < i → i ≤ p → seen i = false) ∧ p - j ≤ limit := by
+  rw [← anchor_some]
+  cases h : anchor seen p with
+  | none => simp [carrySource, h]
+  | some k =>
+    by_cases eq : k = j
+    · subst j
+      simp [carrySource, h]
+    · simp [carrySource, h, Option.filter, eq]
+
+/-- With no permitted gap, gathering retains exactly the original
+observations, including when every payload has the same value. -/
+theorem carry_zero (seen : Nat → Bool) (p : Nat) :
+    carrySource seen 0 p = if seen p then some p else none := by
+  split
+  · rename_i obs
+    exact (carry_source _ _ _ _).mpr ⟨⟨Nat.le_refl _, obs, fun _ lo hi => by omega⟩, by omega⟩
+  · rename_i missing
+    cases h : carrySource seen 0 p with
+    | none => rfl
+    | some j =>
+      obtain ⟨⟨le, obs, _⟩, close⟩ := (carry_source _ _ _ _).mp h
+      have : p = j := by omega
+      subst j
+      contradiction
+
+/-- Gathering a donor from a validated group returns the observation
+itself. A leading gap or an expired limit produces no cell. -/
+theorem carry_cell (c : Column I A) (row : Nat → I) (limit p : Nat) (pad : A) :
+    let source := carrySource (fun i => c.present (row i)) limit
+    cell (gather c (fun i => (source i).map row) pad) p =
+      (source p).map (fun j => c.values (row j)) := by
+  dsimp only
+  rw [cell_gather]
+  cases h : carrySource (fun i => c.present (row i)) limit p with
+  | none => rfl
+  | some j =>
+    have obs := ((carry_source _ _ _ _).mp h).1.2.1
+    simp [cell, obs]
+
+/-- For a missing position, a gap starts after the last observation,
+or at the start of the group. Its upper bound is exclusive. -/
+def gapStart (seen : Nat → Bool) (p : Nat) :=
+  ((anchor seen p).map Nat.succ).getD 0
+
+def gapStop (seen : Nat → Bool) (n p : Nat) :=
+  n - gapStart (fun j => seen (n - 1 - j)) (n - 1 - p)
+
+private theorem gap_start_spec (seen : Nat → Bool) (p : Nat) (absent : seen p = false) :
+    let lo := gapStart seen p
+    lo ≤ p ∧ (lo = 0 ∨ seen (lo - 1) = true) ∧
+    ∀ i, lo ≤ i → i ≤ p → seen i = false := by
+  unfold gapStart
+  cases h : anchor seen p with
+  | none => exact ⟨Nat.zero_le p, Or.inl rfl, fun i _ hi => (anchor_none _ _).mp h i hi⟩
+  | some j =>
+    obtain ⟨le, obs, gap⟩ := (anchor_some _ _ _).mp h
+    have ne : j ≠ p := by
+      rintro rfl
+      simp [obs] at absent
+    change j + 1 ≤ p ∧ (j + 1 = 0 ∨ seen j = true) ∧ _
+    exact ⟨by omega, Or.inr obs, gap⟩
+
+/-- The maximal missing run containing a position, including the case
+in which a group has no observations. Only an interior run has both
+endpoints needed for linear interpolation. -/
+theorem gap_bounds (seen : Nat → Bool) (n p : Nat) (hp : p < n) (absent : seen p = false) :
+    let lo := gapStart seen p
+    let hi := gapStop seen n p
+    lo ≤ p ∧ p < hi ∧ hi ≤ n ∧
+    (lo = 0 ∨ seen (lo - 1) = true) ∧ (hi = n ∨ seen hi = true) ∧
+    ∀ i, lo ≤ i → i < hi → seen i = false := by
+  obtain ⟨le, left, before⟩ := gap_start_spec seen p absent
+  let rev := fun i => seen (n - 1 - i)
+  have missing : rev (n - 1 - p) = false := by
+    unfold rev
+    rwa [show n - 1 - (n - 1 - p) = p by omega]
+  obtain ⟨lt, right, after⟩ := gap_start_spec rev (n - 1 - p) missing
+  let endPos := n - gapStart rev (n - 1 - p)
+  let start := gapStart seen p
+  change start ≤ p ∧ p < endPos ∧ endPos ≤ n ∧ _ ∧ (endPos = n ∨ seen endPos = true) ∧
+    ∀ i, start ≤ i → i < endPos → seen i = false
+  refine ⟨le, by omega, by omega, left, ?_, ?_⟩
+  · rcases right with edge | obs
+    · left
+      omega
+    · by_cases edge : gapStart rev (n - 1 - p) = 0
+      · left
+        omega
+      right
+      change seen (n - 1 - (gapStart rev (n - 1 - p) - 1)) = true at obs
+      rwa [show n - 1 - (gapStart rev (n - 1 - p) - 1) = endPos by omega] at obs
+  · intro i lo hi
+    by_cases earlier : i ≤ p
+    · exact before i lo earlier
+    have h := after (n - 1 - i) (by omega) (by omega)
+    change seen (n - 1 - (n - 1 - i)) = false at h
+    rwa [show n - 1 - (n - 1 - i) = i by omega] at h
+
+/-- Exact integer numerator and denominator before rendering as a
+floating-point value. An affine function of the chosen coordinate is
+recovered exactly in these units. -/
+theorem linear_gap (a x b slope offset : Int) (left : a < x) (right : x < b) :
+    0 < b - a ∧ (b - x) * (slope * a + offset) + (x - a) * (slope * b + offset) =
+      (b - a) * (slope * x + offset) := by
+  constructor
+  · omega
+  · grind
+
+end Gaps
+
 section Scan
 
 variable {S : Type} [DecidableEq K]

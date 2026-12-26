@@ -1,9 +1,12 @@
 // A rectangular, column-major table. Each column has one dense array
 // of its declared type and a separate presence bit for every row.
 use std::stats::frame::{*, render_delimited}
-use std::stats::missing::{*, assemble, estimate_fill, imputed_columns}
+use std::stats::missing::{
+    *, assemble, estimate_fill, imputed_columns, nearest_rows, gap_lengths,
+    checked_axis, linear_gaps
+}
 use std::stats::table::{*, check_table, decimal_text, is_missing, parse_integer, parse_number}
-use std::stats::numeric::*
+use std::stats::numeric::{*, unit, units, ratio}
 use std::stats::series::{
     masked_prefix, prefix_counts, prefix_extreme, prefix_integer_mean,
     prefix_float_sum, prefix_float_mean, check_observation
@@ -69,6 +72,15 @@ pub struct int_series {values:array int, present:array bool} with:
     pub c.zip_present other f = zip_int c other f
     pub c.coalesce other = coalesce c other
     pub c.as_column name = masked_int_column name c.values c.present
+    pub c.carry_forward = carry_forward c
+    pub c.carry_backward = carry_backward c
+    pub c.carry_forward_limit k = carry_forward_limit k c
+    pub c.carry_backward_limit k = carry_backward_limit k c
+    pub c.rows_since_present = rows_since_present c
+    pub c.rows_until_present = rows_until_present c
+    pub c.gap_size = gap_size c
+    pub c.interpolate_rows = interpolate_rows c
+    pub c.interpolate_at t = interpolate_at t c
     pub c.lag k = lag k c
     pub c.lead k = lead k c
     pub c.row_diff k = row_diff k c
@@ -82,6 +94,8 @@ pub struct int_series {values:array int, present:array bool} with:
 
     our c.scan_mask = checked_mask c
     our c.scanned xs = int_series {values:xs,present:c.present}
+    our c.axis_for n order = checked_axis n order c (\_ -> ()) (\x -> x)
+    our c.linear_data = (1,\i -> c.values[i],\i -> ratio c.values[i] 1)
     our c.sum_by groups = scan_by 0 (\s x -> s+x) c groups
     our c.mean_by groups =
         float_series {values:prefix_integer_mean groups c,present:c.present}
@@ -107,6 +121,15 @@ pub struct float_series {values:array float, present:array bool} with:
     pub c.zip_present other f = zip_float c other f
     pub c.coalesce other = coalesce c other
     pub c.as_column name = masked_float_column name c.values c.present
+    pub c.carry_forward = carry_forward c
+    pub c.carry_backward = carry_backward c
+    pub c.carry_forward_limit k = carry_forward_limit k c
+    pub c.carry_backward_limit k = carry_backward_limit k c
+    pub c.rows_since_present = rows_since_present c
+    pub c.rows_until_present = rows_until_present c
+    pub c.gap_size = gap_size c
+    pub c.interpolate_rows = interpolate_rows c
+    pub c.interpolate_at t = interpolate_at t c
     pub c.lag k = lag k c
     pub c.lead k = lead k c
     pub c.row_diff k = row_diff k c
@@ -120,6 +143,8 @@ pub struct float_series {values:array float, present:array bool} with:
 
     our c.scan_mask = checked_mask c
     our c.scanned xs = float_series {values:xs,present:c.present}
+    our c.axis_for n order = checked_axis n order c check_observation units
+    our c.linear_data = (unit,\i -> units c.values[i],\i -> c.values[i])
     our c.sum_by groups = c.scanned: prefix_float_sum groups c
     our c.mean_by groups = c.scanned: prefix_float_mean groups c
     our c.extreme_by low groups =
@@ -145,6 +170,13 @@ pub struct bool_series {values:array bool, present:array bool} with:
     pub c.coalesce other = coalesce c other
     pub c.if_else a b = if_else c a b
     pub c.as_column name = masked_bool_column name c.values c.present
+    pub c.carry_forward = carry_forward c
+    pub c.carry_backward = carry_backward c
+    pub c.carry_forward_limit k = carry_forward_limit k c
+    pub c.carry_backward_limit k = carry_backward_limit k c
+    pub c.rows_since_present = rows_since_present c
+    pub c.rows_until_present = rows_until_present c
+    pub c.gap_size = gap_size c
     pub c.lag k = lag k c
     pub c.lead k = lead k c
     pub c.changed k = changed k c
@@ -173,6 +205,13 @@ pub struct str_series {values:array str, present:array bool} with:
     pub c.zip_present other f = zip_str c other f
     pub c.coalesce other = coalesce c other
     pub c.as_column name = masked_str_column name c.values c.present
+    pub c.carry_forward = carry_forward c
+    pub c.carry_backward = carry_backward c
+    pub c.carry_forward_limit k = carry_forward_limit k c
+    pub c.carry_backward_limit k = carry_backward_limit k c
+    pub c.rows_since_present = rows_since_present c
+    pub c.rows_until_present = rows_until_present c
+    pub c.gap_size = gap_size c
     pub c.lag k = lag k c
     pub c.lead k = lead k c
     pub c.changed k = changed k c
@@ -192,6 +231,46 @@ pub struct str_series {values:array str, present:array bool} with:
 // The public series constructors can be used without a data_frame.
 // Both arrays must describe the same row domain before any projection.
 my series_length c = same_length c.values c.present
+
+// Each algorithm sees the same local order for a whole series and a
+// group. The row map for a whole series needs no index allocation.
+my series_order c =
+    my mask = c.scan_mask
+    my n = builtin::length mask
+    (mask,(1,\_ -> (n,\i -> i)))
+
+pub carry_forward c = carry_by false nil c: series_order c
+pub carry_backward c = carry_by true nil c: series_order c
+pub carry_forward_limit k c = carry_by false (just k) c: series_order c
+pub carry_backward_limit k c = carry_by true (just k) c: series_order c
+pub rows_since_present c = distance_by false: series_order c
+pub rows_until_present c = distance_by true: series_order c
+pub gap_size c = gaps_by: series_order c
+
+our carry_by reverse (bound: opt int) c (mask,order) =
+    my limit = case bound:
+        nil -> builtin::length mask
+        just k -> k
+    c.offset_take: nearest_rows order mask reverse limit false
+
+our distance_by reverse (mask,order) =
+    my steps = nearest_rows order mask reverse (builtin::length mask) true
+    int_series {values:steps,present:[..steps.map(\i -> i > -1)]}
+
+our gaps_by (mask,order) =
+    int_series {values:gap_lengths order mask,present:all_present: builtin::length mask}
+
+pub interpolate_rows c = interpolate_order c: series_order c
+pub interpolate_at t c = interpolate_times t c: series_order c
+
+our interpolate_order c (mask,order) =
+    my (values,present) = linear_gaps order mask (\_ p -> p) c.linear_data
+    float_series {values:values,present:present}
+
+our interpolate_times t c (mask,order) =
+    my axis = t.axis_for (builtin::length mask) order
+    my (values,present) = linear_gaps order mask axis c.linear_data
+    float_series {values:values,present:present}
 
 // A column is one ordered group. Grouped scans supply their own count
 // and row-to-group function to the same typed operations.

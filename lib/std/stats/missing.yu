@@ -1,7 +1,7 @@
 // Numeric columns use {values, present}. Never inspect the placeholder
 // to decide whether a row is observed.
 use std::stats::*
-use std::stats::numeric::*
+use std::stats::numeric::{*, ratio}
 use std::stats::robust::*
 use std::stats::table::{*, indexed_names}
 
@@ -49,6 +49,90 @@ my interior(present: list bool, values: list float) =
                     &mask[j] = true
             &lo = hi
     {values:$out, present:$mask}
+
+// Each block provides its length and a map from a local position to
+// the source row. Reverse the visit order, never the series or the mask.
+// Only an original observation can reset the age (DataFrame.carry_source).
+our nearest_rows (count,block) (mask: array bool) reverse (limit: int) distances =
+    if limit < 0: builtin::abort "stats: negative carry limit"
+    my n = builtin::length mask
+    my $out:array int = [..((0..<n).map: \_ -> -1)]
+    for k in 0..<count:
+        my (size,row) = block k
+        my $known = -1
+        my $start = 0
+        for p in 0..<size:
+            my i = row: if reverse: size-1-p else: p
+            if mask[i]:
+                &known = i
+                &start = p
+            if $known > -1 and not (limit < p - $start):
+                &out[i] = if distances: p - $start else: $known
+    $out
+
+// Each gap [lo,hi) occurs once, including leading, trailing and
+// completely empty blocks of observations (DataFrame.gap_bounds).
+my visit_gaps (count,block) (mask: array bool) visit =
+    for k in 0..<count:
+        my (size,row) = block k
+        my $lo = 0
+        for p in 0..<size:
+            if mask[row p]:
+                if $lo < p: visit size row $lo p
+                &lo = p+1
+        if $lo < size: visit size row $lo size
+
+our gap_lengths order (mask: array bool) =
+    my n = builtin::length mask
+    my $out:array int = [..((0..<n).map: \_ -> 0)]
+    visit_gaps order mask: \_ row lo hi ->
+        for p in lo..<hi: &out[row p] = hi-lo
+    $out
+
+// An explicit coordinate is complete and strictly increasing in each
+// group, including outside gaps. Check its original type, before scaling.
+our checked_axis n (count,block) c check exact =
+    my m = same_length c.values c.present
+    if not (m == n): builtin::abort "stats: unequal column lengths"
+    my xs = c.values
+    for k in 0..<count:
+        my (size,row) = block k
+        for p in 0..<size:
+            my i = row p
+            if not c.present[i]: builtin::abort "stats: missing interpolation coordinate"
+            check xs[i]
+            if p > 0 and not (xs[row(p-1)] < xs[i]):
+                builtin::abort "stats: interpolation coordinates must increase within each group"
+    \i _ -> exact xs[i]
+
+// Interpolate inside a gap only. Keep both distances and the numerator
+// integral until the final division (DataFrame.linear_gap). Convert
+// binary64 endpoints to exact units only for gaps that need them.
+our linear_gaps order (mask: array bool) coordinate (scale,exact,value) =
+    my n = builtin::length mask
+    my $out:array float = [..((0..<n).map: \_ -> 0.0)]
+    my $present:array bool = mask
+    for i in 0..<n:
+        if mask[i]:
+            my x = value i
+            if not finite x: builtin::abort "stats: non-finite interpolation value"
+            &out[i] = x
+    visit_gaps order mask: \size row lo hi ->
+        if lo > 0 and hi < size:
+            my a = row(lo-1)
+            my b = row hi
+            my left = coordinate a (lo-1)
+            my right = coordinate b hi
+            my u = exact a
+            my v = exact b
+            my denominator = (right-left)*scale
+            for p in lo..<hi:
+                my i = row p
+                my x = coordinate i p
+                my numerator = (right-x)*u + (x-left)*v
+                &out[i] = ratio numerator denominator
+                &present[i] = true
+    ($out,$present)
 
 // Keep the source positions so other columns (outcomes, groups, dates)
 // can be aligned without interpreting their contents.

@@ -4,6 +4,8 @@ use super::{RunError, close, execute, roots};
 mod examples;
 #[path = "dataframe/export.rs"]
 mod export;
+#[path = "dataframe/gaps.rs"]
+mod gaps;
 #[path = "dataframe/missing.rs"]
 mod missing;
 #[path = "dataframe/offsets.rs"]

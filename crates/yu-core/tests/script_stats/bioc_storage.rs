@@ -251,6 +251,26 @@ say: (values.running_count.required[255],(g.running_min values).required[255],(g
 }
 
 #[test]
+fn carrying_across_interleaved_gaps_preserves_the_input_and_avoids_prefix_copies() {
+    check_storage(
+        r#"use std::stats::dataframe::*
+use std::stats::frame_groups::*
+my parity = ids.map: \i -> builtin::int_mod(i,2)
+my visible = ids.map: \i -> i < 2 or i > 253
+my d = dataframe [int_column "k" parity,masked_int_column "x" ids visible,int_column "t" ids]
+my g = d.grouped [0]
+my x = d.ints 1
+my before = g.carry_forward_limit 64 x
+my after = g.carry_backward x
+my t = g.interpolate_at (d.ints 2) x
+say: (before.present[128],before.present[130],after.required[127],t.required[129])
+say: ((g.gap_size x).required[129],(g.rows_since_present x).required[129],(g.rows_until_present x).required[129])
+say: (x.gap_size.required[129],x.missing_count,t.missing_count)"#,
+        "(true, false, 255, 129.0)\n(126, 64, 63)\n(252, 252, 0)\n",
+    );
+}
+
+#[test]
 fn quoted_fields_and_rows_do_not_copy_the_full_prefix_for_each_byte_or_cell() {
     check_storage(
         r#"use std::stats::table::*
