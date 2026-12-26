@@ -2,7 +2,14 @@
 //! records in this frame for std::window::present_overlay. A game object can
 //! straddle the viewport edge, so paper layout's containment check does not
 //! apply here. The GPUI canvas clips the commands to the viewport.
+use super::{Images, Sprite};
+use std::sync::Arc;
+
 pub(super) enum Item {
+    Sprite {
+        image: Arc<Sprite>,
+        transform: [f32; 6],
+    },
     Opacity(f32),
     Path {
         width: f32,
@@ -28,9 +35,25 @@ pub(super) enum Segment {
     Close,
 }
 
-pub(super) fn parse(record: &str) -> Result<Item, &'static str> {
+pub(super) fn parse(record: &str, images: &Images) -> Result<Item, &'static str> {
     let mut f = Fields(record);
     match f.word()? {
+        "I" => {
+            let id = f.word()?.parse().map_err(|_| "invalid sprite identifier")?;
+            let image = images.get(id).ok_or("unknown sprite identifier")?;
+            let transform = [
+                f.number()?,
+                f.number()?,
+                f.number()?,
+                f.number()?,
+                f.number()?,
+                f.number()?,
+            ];
+            if !f.0.is_empty() {
+                return Err("expected a sprite identifier and six matrix entries");
+            }
+            Ok(Item::Sprite { image, transform })
+        }
         "A" => {
             let opacity = f.number()?;
             if !f.0.is_empty() || !(0.0..=1.0).contains(&opacity) {
@@ -60,7 +83,7 @@ pub(super) fn parse(record: &str) -> Result<Item, &'static str> {
                 text: f.0.to_owned(),
             })
         }
-        _ => Err("expected a path (P), text (T) or opacity (A)"),
+        _ => Err("expected a path (P), text (T), sprite (I) or opacity (A)"),
     }
 }
 

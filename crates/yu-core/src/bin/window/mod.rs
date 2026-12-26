@@ -4,6 +4,7 @@
 mod audio;
 mod keys;
 mod paint;
+mod raster;
 mod view;
 
 use std::{process::ExitCode, sync::mpsc, thread};
@@ -11,6 +12,7 @@ use std::{process::ExitCode, sync::mpsc, thread};
 use async_channel::Receiver;
 use gpui::QuitMode;
 use paint::Picture;
+use raster::Images;
 use yu_core::effect::nominal::syntax::script::with_window_host;
 
 type Outcome = Result<ExitCode, String>;
@@ -21,9 +23,15 @@ pub(super) fn run(script: fn() -> Outcome) -> Outcome {
     let worker = thread::Builder::new()
         .stack_size(32 * 1024 * 1024)
         .spawn(move || {
+            let mut images = Images::default();
             with_window_host(
                 move |message| {
-                    let command = Command::parse(message)?;
+                    // Loading an asset is independent of opening or painting a
+                    // window. Only an explicit load may interpret a path.
+                    if let Some(name) = message.strip_prefix("load_png ") {
+                        return images.load(name);
+                    }
+                    let command = Command::parse(message, &images)?;
                     let (reply, output) = mpsc::channel();
                     if send.send_blocking((command, reply)).is_err() {
                         return Ok("closed".into());
@@ -117,7 +125,7 @@ enum Command {
 }
 
 impl Command {
-    fn parse(message: &str) -> Result<Self, String> {
+    fn parse(message: &str, images: &Images) -> Result<Self, String> {
         let dimension = |raw: &str| {
             raw.parse::<u16>()
                 .ok()
@@ -148,7 +156,7 @@ impl Command {
                         .ok_or("window: expected picture size")?;
                     let scalar =
                         |s: &str| s.parse::<f32>().map_err(|_| "window: invalid picture size");
-                    Picture::parse(scalar(w)?, scalar(h)?, items)
+                    Picture::parse(scalar(w)?, scalar(h)?, items, images)
                         .map(Self::Present)
                         .map_err(|e| format!("window: {e}"))
                 }
@@ -174,7 +182,10 @@ mod tests {
             "present 2 2",
             "present 1 1\tbroken",
         ] {
-            assert!(Command::parse(invalid).is_err(), "{invalid:?}");
+            assert!(
+                Command::parse(invalid, &Images::default()).is_err(),
+                "{invalid:?}"
+            );
         }
     }
 }

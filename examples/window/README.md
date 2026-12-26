@@ -123,6 +123,34 @@ my wings = [pixels palette ["x.x",".x."], pixels palette [".x.","x.x"]]
 `struct route 'a {log:'a, carry:int, paused:bool, replay:bool}` のように履歴の型を引数に取り、
 `timeline` の結果から推論させる。
 
+## PNG を一度読み、何度も描く
+
+[![STARFIELD で星を線で結び、次に置く星をカーソルで動かしているところ](starfield.png)](starfield.yu)
+
+[STARFIELD](starfield.yu) はクリックした場所に星を置き、星座を描く作例である。
+星は 64 個まで置ける。Z で最後の星を消し、Space で最初の五つに戻す。
+置いた星とカーソルの星は、同じ
+[21 × 21 画素の画像](star.png)を倍率と角度を変えて描いている。
+
+```yulang
+use std::game::*
+
+my star = load_png "examples/window/star.png"
+game 640 360: \f ->
+    background f: ink 15 20 47
+    sprite_at(zoom=3,angle=f.time_ms/20,pt 320 180,star)
+```
+
+リポジトリのルートから実行する。相対パスは実行時の作業ディレクトリを基準とする。
+`load_png` は同じパスを一度だけ読み込む。`star.width` と `star.height` は元の画像の幅と高さである。
+`pixels` の絵と同じように `with_camera` の中で描いたり、`animation_frame` のコマに混ぜたりできる。
+従来の `sprite {layers:...}` を直接書いていた場合は、原寸の `width`、`height` と
+`raster:nil` を加える。`pixels` から作る場合は変更不要である。
+
+対象はネイティブの窓で使う静止 PNG のドット絵である。1 ファイル 8 MiB、縦横それぞれ 1024 画素、
+完全に透明な画素を除いて 1024 色、横に同じ色が続く区間は 32768 本まで。
+一回の実行で読み込める枚数と一枚の絵に描ける量の上限は[設計メモ](../../notes/design/2026-12-26-window.md#png-を一度読み何度も描く)を参照。
+
 ## 軌道を比べる、点を結ぶ
 
 [![CHIMES で左から落とす紫の実線と、右から落とす水色の破線を比較する](chimes.png)](chimes.yu)
@@ -157,6 +185,7 @@ my wings = [pixels palette ["x.x",".x."], pixels palette [".x.","x.x"]]
 cargo build --locked -p yu-core --features window --bin yulang
 target/debug/yulang examples/window/tap.yu
 target/debug/yulang examples/window/night_post.yu
+target/debug/yulang examples/window/starfield.yu
 target/debug/yulang examples/window/chimes.yu
 target/debug/yulang examples/window/paperbeat.yu
 ```
@@ -253,7 +282,7 @@ window 640 360:
 | 呼び出し | 動作 |
 | --- | --- |
 | `present pic` | `drawing` が返した絵を、次に表示する一枚として渡す。描画の完了は待たない。 |
-| `present_overlay base overlay opacity` | 同じ寸法の絵を二枚重ねて一度に渡す。上の絵の線、塗り、文字それぞれの不透明度を 0（透明）から 1（不透明）で指定する。 |
+| `present_overlay base overlay opacity` | 同じ寸法の絵を二枚重ねて一度に渡す。上の絵の線、塗り、文字、スプライトそれぞれの不透明度を 0（透明）から 1（不透明）で指定する。 |
 | `click()` | 左ボタンの押下を一件取り出す。なければ待つ。 |
 | `poll_click()` | 待たずに一件を `just p` で返す。なければ `nil` を返す。 |
 | `hover()` | クリックを消費せず、現在のマウス位置を `just p` で返す。最初の移動や押下の前、余白や窓の外では `nil` を返す。 |
@@ -264,7 +293,8 @@ window 640 360:
 未読の押下は先着 256 件まで保持し、空きができるまで後続を受け付けない。
 窓のサイズ変更や再描画で入力を消費することはない。
 
-GPUI にはパスの線、塗り、破線、三次ベジェ曲線と一行の文字を渡せる。文字は画面の書体で描く。
+GPUI にはパスの線、塗り、破線、三次ベジェ曲線、一行の文字と PNG スプライトを渡せる。
+文字は画面の書体で描く。PNG スプライトを含む絵は読み込んだ実行内の窓だけで使える。
 紙面用の QR コード、段落の組版、動画の音声出力はこの窓では扱わない。
 
 ## 窓を開かず、左右両方を試す

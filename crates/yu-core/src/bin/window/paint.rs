@@ -1,6 +1,7 @@
 //! A frame contains only drawing values. Repainting a resized window never
 //! resumes the script, consumes input, or changes the simulation clock.
 mod records;
+use super::raster::{Images, Sprite};
 
 use gpui::{
     App, Bounds, FillOptions, PathBuilder, PathStyle, Pixels, TextAlign, TextRun, Window, point,
@@ -19,15 +20,33 @@ impl Picture {
         gpui::size(px(self.width), px(self.height))
     }
 
-    pub(super) fn parse(width: f32, height: f32, contents: &str) -> Result<Self, String> {
+    pub(super) fn parse(
+        width: f32,
+        height: f32,
+        contents: &str,
+        images: &Images,
+    ) -> Result<Self, String> {
         if [width, height].iter().any(|&n| !n.is_finite() || n <= 0.) {
             return Err("expected positive finite drawing dimensions".into());
         }
+        // A short record can draw a complex sprite many times. Bound the
+        // expanded frame before replacing the previous picture.
+        let (mut runs, mut layers) = (0, 0);
         let items = contents
             .split('\t')
             .enumerate()
             .map(|(i, record)| {
-                records::parse(record).map_err(|why| format!("drawing record {}: {why}", i + 1))
+                let item = records::parse(record, images)
+                    .map_err(|why| format!("drawing record {}: {why}", i + 1))?;
+                if let Item::Sprite { image, .. } = &item {
+                    let (n, m) = image.cost();
+                    runs += n;
+                    layers += m;
+                    if runs > 131072 || layers > 8192 {
+                        return Err("too many sprite runs or colors in one frame".to_string());
+                    }
+                }
+                Ok(item)
             })
             .collect::<Result<_, _>>()?;
         Ok(Self {
@@ -48,6 +67,7 @@ impl Picture {
         for item in &self.items {
             match item {
                 Item::Opacity(value) => opacity = *value,
+                Item::Sprite { image, transform } => image.paint(*transform, at, opacity, window),
                 Item::Path {
                     width,
                     ink,

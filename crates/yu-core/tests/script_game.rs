@@ -395,3 +395,127 @@ fn night_post_replays_silently_then_rewinds_and_finishes_on_a_different_route() 
     );
     assert!(finished.get());
 }
+
+#[test]
+fn a_loaded_sprite_shares_the_animation_clock_and_camera_transform() {
+    let closed = Rc::new(Cell::new(false));
+    let done = closed.clone();
+    let mut frames = ["100", "closed"].into_iter();
+    let mut loaded = false;
+    let mut painted = false;
+    let output = play(
+        r#"use std::game::*
+my icon = load_png "sprites/red plane.png"
+my dot = pixels [("x",ink 250 65 17)] ["xx"]
+say "%{icon.width} %{icon.height} %{dot.width} %{dot.height}"
+game 100 80: \f ->
+    with_camera follow(zoom=2,f,pt 10 10):
+        sprite_at(angle=90,zoom=2,pt 8 9,animation_frame f.time_ms 100 [dot,icon])"#,
+        move |request| match request {
+            "load_png sprites/red plane.png" => {
+                assert!(!loaded);
+                loaded = true;
+                "7 6 4".into()
+            }
+            "open 100 80" => {
+                assert!(loaded);
+                String::new()
+            }
+            "frame" => frames.next().unwrap().into(),
+            "poll" | "hover" => "-1 -1".into(),
+            "keys" => "\t\t".into(),
+            "close" => {
+                assert!(painted);
+                done.set(true);
+                String::new()
+            }
+            _ => {
+                let matrix = request.strip_prefix("present 100.0 80.0\tI 7 ").unwrap();
+                let values: Vec<f32> = matrix
+                    .split_whitespace()
+                    .map(|value| value.parse().unwrap())
+                    .collect();
+                assert_eq!(values, [0., 4., -4., 0., 46., 38.]);
+                painted = true;
+                String::new()
+            }
+        },
+    );
+    assert!(closed.get());
+    assert_eq!(output, "6 4 2 1\n");
+}
+
+#[cfg(feature = "window")]
+#[test]
+fn native_png_dimensions_are_available_before_opening_a_window() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("small star.png"),
+        include_bytes!("../../../examples/window/star.png"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("size.yu"),
+        r#"use std::game::*
+my star = load_png "small star.png"
+say "%{star.width} %{star.height}""#,
+    )
+    .unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .current_dir(dir.path())
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .arg("size.yu")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"21 21\n");
+}
+
+#[test]
+fn starfield_reuses_one_image_and_ignores_a_second_click_in_place() {
+    let mut frames = 0;
+    let mut sounds = 0;
+    let mut loads = 0;
+    let closed = Rc::new(Cell::new(false));
+    let done = closed.clone();
+    play(
+        include_str!("../../../examples/window/starfield.yu"),
+        move |request| {
+            match request {
+                "load_png examples/window/star.png" => {
+                    loads += 1;
+                    return "3 21 21".into();
+                }
+                "open 640 360" => (),
+                "frame" => return ["0", "16", "32", "48", "closed"][frames].into(),
+                "keys" if frames == 3 => return "\tz\t".into(),
+                "keys" => return "\t\t".into(),
+                "hover" => return "420 240".into(),
+                "poll" if matches!(frames, 1 | 2) => return "420 240".into(),
+                "poll" => return "-1 -1".into(),
+                "close" => {
+                    assert_eq!((loads, frames, sounds), (1, 4, 1));
+                    done.set(true);
+                }
+                tone if tone.starts_with("tone ") => sounds += 1,
+                picture => {
+                    // A preview becomes a fixed star, then a preview again after undo.
+                    assert_eq!(picture.matches("\tI 3 ").count(), 6);
+                    let (_, last) = picture.rsplit_once("\tI 3 ").unwrap();
+                    let matrix: Vec<f32> = last
+                        .split_whitespace()
+                        .map(|v| v.parse().unwrap())
+                        .collect();
+                    assert_eq!(matrix[4..], [420., 240.]);
+                    let zoom = matrix[0].hypot(matrix[1]);
+                    let fixed = matches!(frames, 1 | 2);
+                    assert!((zoom - if fixed { 2. } else { 3. }).abs() < 0.001);
+                    frames += 1;
+                }
+            }
+            String::new()
+        },
+    );
+    assert!(closed.get());
+}

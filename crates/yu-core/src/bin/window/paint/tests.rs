@@ -1,8 +1,11 @@
 use super::{Item, Picture, Segment};
+fn parse(w: f32, h: f32, contents: &str) -> Result<Picture, String> {
+    Picture::parse(w, h, contents, &super::Images::default())
+}
 
 #[test]
 fn records_preserve_geometry_paint_order_and_label_spaces() {
-    let pic = Picture::parse(
+    let pic = parse(
         100.,
         80.,
         concat!(
@@ -32,7 +35,7 @@ fn records_preserve_geometry_paint_order_and_label_spaces() {
 #[test]
 fn overlay_opacity_follows_the_base_drawing() {
     let text = "T 0 0 12 14 15 16 start Ready";
-    let pic = Picture::parse(100., 80., &format!("{text}\tA 0.625\t{text}")).unwrap();
+    let pic = parse(100., 80., &format!("{text}\tA 0.625\t{text}")).unwrap();
     assert!(matches!(
         pic.items.as_slice(),
         [Item::Text { .. }, Item::Opacity(0.625), Item::Text { .. }]
@@ -43,8 +46,8 @@ fn overlay_opacity_follows_the_base_drawing() {
 fn rejects_malformed_commands_before_painting_any_part_of_a_frame() {
     let ok = "T 0 0 12 14 15 16 start Ready";
     for n in [0., -1., f32::NAN, f32::INFINITY] {
-        assert!(Picture::parse(n, 80., ok).is_err());
-        assert!(Picture::parse(100., n, ok).is_err());
+        assert!(parse(n, 80., ok).is_err());
+        assert!(parse(100., n, ok).is_err());
     }
     for bad in [
         "",
@@ -62,9 +65,68 @@ fn rejects_malformed_commands_before_painting_any_part_of_a_frame() {
         "P 1 0 0 0 -1 -1 -1 0 0 L 0 0",
         "P 1 0 0 0 -1 -1 -1 1e-30 1e-30 M 0 0 L 1 1",
     ] {
-        assert!(
-            Picture::parse(100., 80., &format!("{ok}\t{bad}")).is_err(),
-            "{bad}"
-        );
+        assert!(parse(100., 80., &format!("{ok}\t{bad}")).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn pictures_retain_registered_images_without_reopening_the_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test sprite.png");
+    let name = path.to_str().unwrap();
+    let mut assets = super::Images::default();
+    assert!(assets.load(name).is_err());
+    let file = std::fs::File::create(&path).unwrap();
+    png::Encoder::new(file, 2, 1)
+        .write_header()
+        .unwrap()
+        .write_image_data(&[1, 2])
+        .unwrap();
+    assert_eq!(assets.load(name).unwrap(), "1 2 1");
+    std::fs::remove_file(path.as_path()).unwrap();
+    assert_eq!(assets.load(name).unwrap(), "1 2 1");
+    for bad in [
+        "I 0 1 0 0 1 0 0",
+        "I 2 1 0 0 1 0 0",
+        "I test.png 1 0 0 1 0 0",
+        "I 1 1 0 0 1 0",
+        "I 1 1 0 0 1 NaN 0",
+        "I 1 1 0 0 1 0 0 extra",
+    ] {
+        assert!(Picture::parse(32., 32., bad, &assets).is_err(), "{bad}");
+    }
+    let items = "I 1 1 0 0 1 10 20\tA 0.5\tI 1 0 2 -2 0 20 10";
+    let pic = Picture::parse(32., 32., items, &assets).unwrap();
+    drop(assets);
+    let [
+        Item::Sprite { image: a, .. },
+        Item::Opacity(alpha),
+        Item::Sprite {
+            image: b,
+            transform,
+        },
+    ] = pic.items.as_slice()
+    else {
+        panic!("unexpected paint order");
+    };
+    assert_eq!(*alpha, 0.5);
+    assert_eq!(*transform, [0., 2., -2., 0., 20., 10.]);
+    assert!(std::sync::Arc::ptr_eq(a, b));
+}
+
+#[test]
+fn repeated_images_count_toward_the_expanded_frame_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stripes.png");
+    let stripes: Vec<u8> = (0..32768).map(|i| (i % 2) as u8).collect();
+    png::Encoder::new(std::fs::File::create(&path).unwrap(), 1024, 32)
+        .write_header()
+        .unwrap()
+        .write_image_data(&stripes)
+        .unwrap();
+    let mut images = super::Images::default();
+    images.load(path.to_str().unwrap()).unwrap();
+    let record = "I 1 1 0 0 1 20 20";
+    assert!(Picture::parse(40., 40., &[record; 4].join("\t"), &images).is_ok());
+    assert!(Picture::parse(40., 40., &[record; 5].join("\t"), &images).is_err());
 }

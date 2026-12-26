@@ -1,8 +1,20 @@
 use std::mark::drawing::*
 use std::mark::typeset::rgb
+use std::window::host::*
 
-// Each layer is a filled shape in local coordinates around the origin.
-pub struct sprite {layers:list (brush,shape)}
+// Both kinds use the center as origin. PNG pixels stay in the native host.
+pub struct sprite {width:int, height:int, layers:list (brush,shape), raster:opt int}
+
+my dimension word =
+    my (ok,value) = builtin::str_decimal word
+    if ok and value > 0: value
+    else: builtin::abort "sprite: expected a positive integer"
+
+pub load_png(path:str) =
+    my reply = std::window::host::surface::exchange: "load_png " + path
+    case builtin::str_split reply " ":
+        [id,w,h] -> sprite {width:dimension w, height:dimension h, layers:[], raster:just(dimension id)}
+        _ -> builtin::abort "sprite: invalid PNG reply"
 
 -- パレットと、幅をそろえた文字列の行からスプライトを作る。ピリオドは透明な画素を表す。
 pub pixels(palette:list (str,rgb), rows:list str) =
@@ -45,16 +57,21 @@ pub pixels(palette:list (str,rgb), rows:list str) =
         if builtin::length $runs[i] > 0:
             my (_,color) = palette[i]
             &layers += [(solid color,path $runs[i])]
-    sprite {layers:$layers,}
+    sprite {width, height, layers:$layers, raster:nil}
 
 -- 指定した位置を中心にスプライトを描く。拡大率と回転角も指定できる。
 pub sprite_at({angle=0.0, zoom=1.0}, p:point, image:sprite) =
     if not (zoom > 0 and zoom-zoom == 0): builtin::abort "sprite: expected positive finite zoom"
     my local = compose(rotate angle,scale zoom zoom)
     scope compose(translate p.x p.y,local):
-        for layer in image.layers:
-            my (tool,item) = layer
-            paint tool item
+        case image.raster:
+            just id ->
+                my (a,b,c,d,x,y,_) = canvas::view()
+                canvas::put: "I %{id} %{a} %{b} %{c} %{d} %{x} %{y}"
+            nil ->
+                for layer in image.layers:
+                    my (tool,item) = layer
+                    paint tool item
 
 -- 経過ミリ秒と1コマの長さから、繰り返し表示するスプライトを選ぶ。
 pub animation_frame(elapsed_ms:int, period_ms:int, frames:list sprite) =

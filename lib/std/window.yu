@@ -46,7 +46,8 @@ pub present(pic:picture) =
     screen::paint: pic.width.show + " " + pic.height.show + "\t" + pic.contents
 
 // Send both pictures as one frame. Opacity scales each overlay stroke,
-// fill and label. Both inputs remain ordinary printable drawings.
+// fill, label and sprite. Pictures containing loaded PNG handles are
+// specific to the current window host.
 pub present_overlay(base:picture, overlay:picture, opacity:float) =
     if not (base.width == overlay.width and base.height == overlay.height):
         builtin::abort "window: overlay must match the base picture size"
