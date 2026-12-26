@@ -5,6 +5,7 @@ mod y2;
 use super::{
     Error,
     manifest::{self, LOCK, MANIFEST, Release, SNAPSHOT},
+    remote::Origin,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -15,7 +16,7 @@ use std::{
     sync::Arc,
 };
 
-type Contents = BTreeMap<String, Vec<u8>>;
+pub(super) type Contents = BTreeMap<String, Vec<u8>>;
 
 pub(super) struct Snapshot {
     files: Contents,
@@ -29,6 +30,8 @@ struct Metadata {
     identity: String,
     version: String,
     source_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<Origin>,
 }
 
 #[derive(Deserialize)]
@@ -40,28 +43,48 @@ enum Header {
 
 impl Snapshot {
     pub fn freeze(root: &Path, release: Release, library: &Path) -> Result<Self, Error> {
-        let mut files = read_sources(root, Some(library))?;
+        let files = read_sources(root, Some(library), false)?;
+        Ok(Self::assemble(files, release, None))
+    }
+
+    pub(super) fn remote(
+        mut files: Contents,
+        version: &str,
+        origin: Origin,
+    ) -> Result<Self, Error> {
+        super::remote::validate(&files)?;
+        let release = Release::remote(&files[MANIFEST], version)?;
+        files.remove(MANIFEST);
+        Ok(Self::assemble(files, release, Some(origin)))
+    }
+
+    fn assemble(mut files: Contents, release: Release, origin: Option<Origin>) -> Self {
         files.insert(MANIFEST.into(), release.frozen);
         let digest = digest(&release.identity, &files);
         let meta = Metadata {
             format_version: 3,
+            origin,
             identity: release.identity,
             version: release.version,
             source_hash: digest.clone(),
         };
-        Ok(Self {
+        Self {
             files,
             meta,
             digest,
-        })
+        }
     }
 
-    pub fn read(root: &Path, name: &str, version: &str) -> Result<Self, Error> {
+    pub(super) fn origin(&self) -> Option<&Origin> {
+        self.meta.origin.as_ref()
+    }
+
+    pub fn read(root: &Path, name: &str, version: &str, remote: bool) -> Result<Self, Error> {
         let file = root.join(SNAPSHOT);
         let raw = read_file(&file)?;
         let header: Header =
             serde_json::from_slice(&raw).map_err(|e| Error::invalid(&file, e.to_string()))?;
-        let mut files = read_sources(root, None)?;
+        let mut files = read_sources(root, None, false)?;
         let path = root.join(MANIFEST);
         files.insert(MANIFEST.into(), read_file(&path)?);
         let meta = match header {
@@ -79,7 +102,23 @@ impl Snapshot {
                 format!("expected a snapshot for {name} {version}"),
             ));
         }
-        manifest::check_frozen(&path, &files[MANIFEST], name, &meta.identity)?;
+        if remote != meta.origin.is_some()
+            || meta.origin.as_ref().is_some_and(|s| !s.valid_for(name))
+        {
+            return Err(Error::invalid(
+                &file,
+                "snapshot origin does not match the requested library",
+            ));
+        }
+        if remote {
+            super::remote::validate(&files)?;
+        }
+        manifest::check_frozen(
+            &path,
+            &files[MANIFEST],
+            (!remote).then_some(name),
+            &meta.identity,
+        )?;
         Ok(Self {
             files,
             digest: meta.source_hash.clone(),
@@ -106,8 +145,8 @@ impl Snapshot {
         let parent = root.parent().ok_or_else(|| Error::Outside(root.into()))?;
         let validate = || {
             manifest::subdir(parent, Path::new(&self.meta.version), false)?;
-            let old = Self::read(root, name, &self.meta.version)?;
-            if old.digest != self.digest {
+            let old = Self::read(root, name, &self.meta.version, self.meta.origin.is_some())?;
+            if old.digest != self.digest || old.meta.origin != self.meta.origin {
                 return Err(Error::changed(name, &self.meta.version));
             }
             Ok(())
@@ -122,12 +161,23 @@ impl Snapshot {
         for (relative, bytes) in &self.files {
             let dest = tmp.path().join(relative);
             fs::create_dir_all(dest.parent().unwrap()).map_err(|e| Error::io(&dest, e))?;
-            fs::write(&dest, bytes).map_err(|e| Error::io(&dest, e))?;
+            use std::io::Write;
+            fs::File::create_new(&dest)
+                .and_then(|mut f| f.write_all(bytes))
+                .map_err(|e| Error::io(&dest, e))?;
         }
         let meta = tmp.path().join(SNAPSHOT);
         let bytes = serde_json::to_vec_pretty(&self.meta)
             .map_err(|e| Error::invalid(&meta, e.to_string()))?;
         fs::write(&meta, bytes).map_err(|e| Error::io(&meta, e))?;
+        // Read back the published representation before it becomes visible.
+        // This also catches a filesystem which collapses two remote paths.
+        if self.meta.origin.is_some() {
+            let checked = Self::read(tmp.path(), name, &self.meta.version, true)?;
+            if checked.digest != self.digest {
+                return Err(Error::changed(name, &self.meta.version));
+            }
+        }
         match fs::rename(tmp.path(), root) {
             Ok(()) => {
                 let _ = tmp.keep();
@@ -146,7 +196,11 @@ fn read_file(path: &Path) -> Result<Vec<u8>, Error> {
     fs::read(path).map_err(|e| Error::io(path, e))
 }
 
-fn read_sources(root: &Path, registry: Option<&Path>) -> Result<Contents, Error> {
+pub(super) fn read_sources(
+    root: &Path,
+    registry: Option<&Path>,
+    distributing: bool,
+) -> Result<Contents, Error> {
     let mut files = Contents::new();
     let mut dirs = vec![PathBuf::new()];
     while let Some(sub) = dirs.pop() {
@@ -157,7 +211,10 @@ fn read_sources(root: &Path, registry: Option<&Path>) -> Result<Contents, Error>
             let name = entry.file_name();
             // A project-local YULANG_LIB_DIR must not recursively include
             // its previously installed snapshots in the next release.
-            if name == "target" || name == ".yulang" || registry.is_some_and(|r| r == entry.path())
+            if name == "target"
+                || name == ".yulang"
+                || (distributing && name == ".git")
+                || registry.is_some_and(|r| r == entry.path())
             {
                 continue;
             }

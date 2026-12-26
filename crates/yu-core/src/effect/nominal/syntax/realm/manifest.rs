@@ -11,7 +11,15 @@ pub(super) const LOCK: &str = "yulang.lock";
 pub(super) const SNAPSHOT: &str = "snapshot.json";
 
 pub(super) fn library(create: bool) -> Result<PathBuf, Error> {
-    let root = env::var_os("YULANG_LIB_DIR")
+    storage("realms/local", create)
+}
+
+pub(super) fn storage(relative: &str, create: bool) -> Result<PathBuf, Error> {
+    storage_at(registry(), relative, create)
+}
+
+pub(super) fn registry() -> PathBuf {
+    env::var_os("YULANG_LIB_DIR")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -19,7 +27,10 @@ pub(super) fn library(create: bool) -> Result<PathBuf, Error> {
                 .map(|d| d.join(".yulang"))
                 .unwrap_or_else(|| env::temp_dir().join("yulang"))
                 .join("lib")
-        });
+        })
+}
+
+pub(super) fn storage_at(root: PathBuf, relative: &str, create: bool) -> Result<PathBuf, Error> {
     if create {
         fs::create_dir_all(&root).map_err(|e| Error::io(&root, e))?;
     }
@@ -28,7 +39,7 @@ pub(super) fn library(create: bool) -> Result<PathBuf, Error> {
     } else {
         root
     };
-    subdir(&base, Path::new("realms/local"), create)
+    subdir(&base, Path::new(relative), create)
 }
 
 // Components below the user-selected root are managed by Yulang. In
@@ -130,18 +141,21 @@ impl Manifest {
 pub(super) fn check_frozen(
     path: &Path,
     bytes: &[u8],
-    name: &str,
+    name: Option<&str>,
     identity: &str,
 ) -> Result<(), Error> {
     let text = std::str::from_utf8(bytes).map_err(|e| Error::invalid(path, e.to_string()))?;
     let manifest = Manifest::parse(path, text)?;
-    if manifest.name.as_deref() != Some(name)
+    if manifest
+        .name
+        .as_deref()
+        .is_none_or(|n| !n.split('/').all(segment) || name.is_some_and(|expected| expected != n))
         || manifest.identity.as_deref() != Some(identity)
         || manifest.version.is_some()
     {
         return Err(Error::invalid(
             path,
-            format!("snapshot does not describe local/{name}"),
+            "snapshot manifest does not match its realm",
         ));
     }
     Ok(())
@@ -160,7 +174,16 @@ impl Release {
         if !regular(&path)? {
             return Err(Error::invalid(&path, "missing realm.toml"));
         }
-        let manifest = Manifest::read(&path)?;
+        Self::from_manifest(&path, Manifest::read(&path)?, requested)
+    }
+
+    pub fn remote(bytes: &[u8], version: &str) -> Result<Self, Error> {
+        let path = Path::new(MANIFEST);
+        let text = std::str::from_utf8(bytes).map_err(|e| Error::invalid(path, e.to_string()))?;
+        Self::from_manifest(path, Manifest::parse(path, text)?, Some(version))
+    }
+
+    fn from_manifest(path: &Path, manifest: Realm, requested: Option<&str>) -> Result<Self, Error> {
         let name = manifest.name.as_deref().unwrap_or_default().trim();
         if !name.split('/').all(segment) {
             return Err(Error::invalid(
@@ -173,7 +196,7 @@ impl Release {
             (Some(d), Some(r)) if d != r => {
                 return Err(Error::invalid(
                     &path,
-                    format!("realm.version {d} differs from --version {r}"),
+                    format!("realm.version {d} differs from requested version {r}"),
                 ));
             }
             (Some(v), _) | (_, Some(v)) => v,

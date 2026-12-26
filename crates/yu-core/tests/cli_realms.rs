@@ -94,6 +94,8 @@ mod cache;
 mod install;
 #[path = "cli_realms/lock.rs"]
 mod lock;
+#[path = "cli_realms/remote.rs"]
+mod remote;
 
 #[test]
 fn editor_rechecks_the_same_lock_and_does_not_publish_changes() {

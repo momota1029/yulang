@@ -4,11 +4,14 @@ mod error;
 mod lock;
 mod manifest;
 pub(super) use manifest::segment;
+mod remote;
 mod snapshot;
+pub use remote::pack;
 mod version;
 
 use super::modules::Sources;
 pub use error::Error;
+use lock::LibraryName;
 pub use lock::Lock;
 use manifest::{Release, SNAPSHOT};
 use semver::Version;
@@ -50,6 +53,7 @@ pub fn install(path: &Path, version: Option<&str>) -> Result<PathBuf, Error> {
 #[derive(Clone, Default)]
 pub(super) struct Library {
     base: Option<PathBuf>,
+    remote: remote::Store,
     available: HashMap<String, Vec<Version>>,
     loaded: HashMap<PathBuf, (String, Rc<Sources>)>,
 }
@@ -92,20 +96,23 @@ impl Library {
             if versions.is_empty() && fixed.is_none() {
                 continue;
             }
-            let version = lock.choose(&name, qualifier, versions)?.to_string();
+            let version = lock
+                .choose(LibraryName::Local(&name), qualifier, versions)?
+                .to_string();
             let root = dir.join(&version);
             let (digest, files) = match self.loaded.entry(root.clone()) {
                 std::collections::hash_map::Entry::Occupied(old) => old.into_mut(),
                 std::collections::hash_map::Entry::Vacant(slot) => {
-                    let snapshot = Snapshot::read(&root, &name, &version)?;
+                    let snapshot = Snapshot::read(&root, &name, &version, false)?;
                     slot.insert((snapshot.digest.clone(), Rc::new(snapshot.sources(&root)?)))
                 }
             };
             lock.record(
-                &name,
+                LibraryName::Local(&name),
                 qualifier,
                 &version,
                 digest,
+                None,
                 parts[length..].join("/"),
             )?;
             let band = parts[length..]

@@ -1,13 +1,28 @@
 //! Native subcommands and the publication boundary after successful execution.
 use std::{path::Path, process::ExitCode};
-use yu_core::effect::nominal::syntax::realm::{Lock, install};
+use yu_core::effect::nominal::syntax::realm::{Lock, install, pack};
 
 pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
-    let usage = "usage: yulang realm install PATH [--version VERSION]";
+    let usage =
+        "usage: yulang realm install PATH [--version VERSION] | yulang realm pack PATH --out DIR";
     let [_, op, dir, rest @ ..] = args else {
         return Err(usage.into());
     };
-    if op != "install" || dir.is_empty() || dir.starts_with("--") {
+    if dir.is_empty() || dir.starts_with("--") {
+        return Err(usage.into());
+    }
+    if op == "pack" {
+        let [flag, out] = rest else {
+            return Err(usage.into());
+        };
+        if flag != "--out" || out.is_empty() || out.starts_with("--") {
+            return Err(usage.into());
+        }
+        let path = pack(Path::new(dir), Path::new(out)).map_err(|e| e.to_string())?;
+        println!("packed {}", path.display());
+        return Ok(ExitCode::SUCCESS);
+    }
+    if op != "install" {
         return Err(usage.into());
     }
     let version = match rest {
@@ -20,8 +35,8 @@ pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-pub(super) fn prepare(file: &Path, update: bool) -> Result<Lock, String> {
-    Lock::open(file, update).map_err(|e| e.to_string())
+pub(super) fn prepare(file: &Path, update: bool, track: bool) -> Result<Lock, String> {
+    Lock::for_cli(file, update, track).map_err(|e| e.to_string())
 }
 
 pub(super) fn after_run(plan: Option<Lock>, start: bool) -> Result<(), String> {

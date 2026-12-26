@@ -1,0 +1,135 @@
+use super::*;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+const PACK: &[&str] = &["realm", "pack", "theme", "--out", "public/theme"];
+
+fn theme(p: &Project, version: &str) {
+    p.write(
+        "theme/realm.toml",
+        &format!("[realm]\nname=\"theme\"\nversion=\"{version}\"\n"),
+    );
+    p.write("theme/tools/colors.yu", "pub palette = \"色\"\n");
+    p.write("theme/colors.yu", "pub use realm/tools/colors::palette\n");
+}
+
+#[test]
+fn pack_appends_utf8_releases_and_never_replaces_a_version() {
+    let p = Project::new();
+    theme(&p, "1.9.12");
+    p.write("theme/password.txt", "not part of the public release");
+    for hidden in [
+        ".git/cache.yu",
+        "target/build.yu",
+        ".yulang/versions/past.yu",
+    ] {
+        p.write(&format!("theme/{hidden}"), "not part of the public release");
+    }
+    p.ok(PACK);
+    let read = |name: &str| {
+        fs::read_to_string(p.root().join(format!("public/theme/{name}.json"))).unwrap()
+    };
+    let old = read("1.9.12");
+    let list = read("yulang");
+    assert!(old.contains("色") && !old.contains("not part"));
+    let doc: Value = serde_json::from_str(&old).unwrap();
+    assert_eq!(doc["format"], 1);
+    assert_eq!(doc["version"], "1.9.12");
+    let paths: Vec<_> = doc["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["colors.yu", "realm.toml", "tools/colors.yu"]);
+    p.write("theme/colors.yu", "pub palette = 33\n");
+    p.fails(PACK, "already exists");
+    assert_eq!(list, read("yulang"));
+    theme(&p, "1.9.13");
+    p.ok(PACK);
+    let list: Value = serde_json::from_str(&read("yulang")).unwrap();
+    assert_eq!(list["format"], 1);
+    let versions = list["versions"].as_array().unwrap();
+    assert_eq!(versions.len(), 2);
+    for (release, v) in versions.iter().zip(["1.9.12", "1.9.13"]) {
+        assert_eq!(release["version"], v);
+        assert_eq!(release["sha256"], format!("{:x}", Sha256::digest(read(v))));
+    }
+    assert_eq!(old, read("1.9.12"));
+    assert!(!p.root().join("lib").exists());
+    assert!(!p.root().join("yulang.lock").exists());
+}
+
+#[test]
+fn a_broken_index_or_invalid_source_cannot_be_published() {
+    let p = Project::new();
+    theme(&p, "1.0.0");
+    let index = "public/theme/yulang.json";
+    p.write(index, r#"{"format":99,"versions":[]}"#);
+    p.fails(PACK, "unsupported");
+    assert!(!p.root().join("public/theme/1.0.0.json").exists());
+    fs::write(p.root().join("theme/bad.yu"), [0xff]).unwrap();
+    p.fails(PACK, "UTF-8");
+    assert_eq!(
+        fs::read_to_string(p.root().join(index)).unwrap(),
+        r#"{"format":99,"versions":[]}"#
+    );
+}
+
+#[test]
+fn file_checks_and_offline_runs_do_not_fetch_or_use_lexical_lookalikes() {
+    let p = Project::new();
+    p.write(
+        "paper.yu",
+        "use 127.0.0.1:8443/nested/theme/colors::palette v1.9\nsay palette\n",
+    );
+    for mode in ["check", "test"] {
+        p.fails(&[mode, "paper.yu"], "yulang fetch");
+    }
+    for args in [
+        &["run", "paper.yu"][..],
+        &["lock", "paper.yu"],
+        &["fetch", "paper.yu"],
+        &["lock", "--update", "paper.yu"],
+    ] {
+        let out = p
+            .command()
+            .args(args)
+            .env("YULANG_OFFLINE", "1")
+            .output()
+            .unwrap();
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("yulang fetch"),
+            "{out:?}"
+        );
+    }
+    let out = p
+        .command()
+        .args(["run", "paper.yu"])
+        .env_remove("YULANG_OFFLINE")
+        .env_remove("YULANG_PRIVATE_HOSTS")
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success()
+            && String::from_utf8_lossy(&out.stderr).contains("YULANG_PRIVATE_HOSTS"),
+        "{out:?}"
+    );
+    assert!(!p.root().join("lib").exists());
+    assert!(!p.root().join("yulang.lock").exists());
+}
+
+#[test]
+fn fetch_is_a_check_and_does_not_publish_a_lock_or_execute_initializers() {
+    let p = Project::new();
+    p.install("theme", "1.9.12", "pub palette=12\n");
+    p.write("paper.yu", &format!("{PAPER}say: 1 / 0\n"));
+    assert_eq!(p.ok(&["fetch", "paper.yu"]), "");
+    assert!(!p.root().join("yulang.lock").exists());
+    p.ok(&["lock", "paper.yu"]);
+    let saved = p.lock();
+    p.install("theme", "1.9.13", "pub palette=13\n");
+    assert_eq!(p.ok(&["fetch", "paper.yu"]), "");
+    assert_eq!(p.lock(), saved);
+    p.fails(&["fetch", "--update", "paper.yu"], "usage:");
+}

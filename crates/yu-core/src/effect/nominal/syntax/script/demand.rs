@@ -210,7 +210,7 @@ impl<'a> RunInput<'a> {
         };
         // A locking run must finish checking before any initialization.
         #[cfg(not(target_family = "wasm"))]
-        let locking = lock.is_some();
+        let locking = lock.as_ref().is_some_and(|plan| plan.requires_full_check());
         #[cfg(target_family = "wasm")]
         let locking = false;
         let surface = lib

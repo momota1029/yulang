@@ -56,6 +56,7 @@ impl Legacy {
         }
         Ok(Metadata {
             format_version: 3,
+            origin: None,
             source_hash: digest(&self.identity, files),
             identity: self.identity,
             version: self.version,

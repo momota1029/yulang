@@ -58,7 +58,7 @@ impl<'a> Request<'a> {
         let body = self.slot.read()?;
         // Never leak an abandoned replay's partial set of requests into
         // the ordinary checker, including after a code decoding failure.
-        let mut staged = lock.as_deref().cloned();
+        let mut staged = lock.as_deref().map(Lock::for_replay);
         let image = cps::Program::decode(self.matching_with_lock(&body, staged.as_mut())?)?;
         if let (Some(plan), Some(replayed)) = (lock, staged) {
             *plan = replayed;

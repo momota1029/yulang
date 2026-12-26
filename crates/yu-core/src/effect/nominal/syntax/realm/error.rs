@@ -27,6 +27,7 @@ pub enum Error {
         pinned: String,
         found: String,
     },
+    Unavailable(String),
     Conflict(PathBuf),
     Outside(PathBuf),
 }
@@ -74,6 +75,10 @@ impl fmt::Display for Error {
             } => write!(
                 f,
                 "cannot downgrade {name} from {pinned} to {found} with --update. Change the version in the source to select an older release"
+            ),
+            Self::Unavailable(request) => write!(
+                f,
+                "no matching remote release for {request}. Use 'yulang fetch FILE' with network access to install dependencies"
             ),
             Self::Conflict(path) => write!(
                 f,

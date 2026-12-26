@@ -12,6 +12,7 @@ use super::*;
 pub(super) enum Route {
     Current(Vec<String>),
     Local(Vec<String>, Option<String>),
+    Remote(String, String, Option<String>),
 }
 
 impl Route {
@@ -20,6 +21,11 @@ impl Route {
         let parts = match self {
             Self::Current(parts) if !parts.is_empty() => parts,
             Self::Local(parts, _) if parts.len() >= 2 => parts,
+            Self::Remote(library, band, _) => {
+                return yu_syntax::remote_library(library).as_ref() == Some(library)
+                    && realm::segment(band)
+                    && !band.contains('.');
+            }
             _ => return false,
         };
         parts.iter().all(|s| realm::segment(s))
@@ -46,8 +52,8 @@ impl Route {
             }
         }
         // Existing author/title::chapter paths are lexical modules
-        // (§Yumark). Only realm/ and local/ enter a different band.
-        if !current && (!slash || !local(path)) {
+        // (§Yumark). Dotted hosts, realm/ and local/ select another band.
+        if !current && (!slash || !external(path)) {
             return if version.is_none() {
                 Ok(None)
             } else {
@@ -67,17 +73,22 @@ impl Route {
         } else if !current && prefix.len() >= 3 && prefix[0] == "local" {
             prefix.remove(0);
             Ok(Some(Self::Local(prefix, version)))
+        } else if !current && prefix.len() >= 3 {
+            let band = prefix.pop().unwrap();
+            let library =
+                yu_syntax::remote_library(&prefix.join("/")).ok_or_else(|| unsupported(path))?;
+            Ok(Some(Self::Remote(library, band, version)))
         } else {
             Err(unsupported(tree))
         }
     }
 }
 
-fn local(path: &Node) -> bool {
+fn external(path: &Node) -> bool {
     let mut path = tokens(path);
-    path.next()
-        .is_some_and(|t| t.kind() == K::Identifier && t.text() == "local")
-        && path.next().is_some_and(|t| t.kind() == K::Slash)
+    path.next().is_some_and(|t| {
+        t.kind() == K::Identifier && (t.text() == "local" || t.text().contains('.'))
+    }) && path.next().is_some_and(|t| t.kind() == K::Slash)
 }
 
 pub(super) fn qualified(site: &Node) -> bool {
@@ -86,7 +97,7 @@ pub(super) fn qualified(site: &Node) -> bool {
             tokens(&tree).any(|t| t.kind() == K::RealmKw)
                 || tree
                     .first_child()
-                    .is_some_and(|p| p.kind() == K::UsePath && local(&p))
+                    .is_some_and(|p| p.kind() == K::UsePath && external(&p))
         })
 }
 
@@ -171,32 +182,37 @@ impl Bands<'_> {
                 .as_deref_mut()
                 .or(resolution.reader.as_mut())
                 .unwrap();
-            match route {
-                Route::Current(parts) => Ok((
-                    Location {
-                        root: lock.root.clone(),
-                        files: None,
-                        label: "realm".into(),
-                        digest: None,
-                    },
-                    band_path(&parts),
-                )),
-                Route::Local(parts, version) => {
-                    let resolved = resolution
-                        .library
-                        .resolve(lock, &parts, version.as_deref())
-                        .map_err(ModuleError::Realm)?;
-                    Ok((
+            let resolved = match route {
+                Route::Current(parts) => {
+                    return Ok((
                         Location {
-                            root: resolved.root,
-                            files: Some(resolved.files),
-                            label: resolved.label,
-                            digest: Some(resolved.digest),
+                            root: lock.root.clone(),
+                            files: None,
+                            label: "realm".into(),
+                            digest: None,
                         },
-                        resolved.band,
-                    ))
+                        band_path(&parts),
+                    ));
+                }
+                Route::Local(parts, version) => {
+                    resolution.library.resolve(lock, &parts, version.as_deref())
+                }
+                Route::Remote(library, band, version) => {
+                    resolution
+                        .library
+                        .remote(lock, &library, &band, version.as_deref())
                 }
             }
+            .map_err(ModuleError::Realm)?;
+            Ok((
+                Location {
+                    root: resolved.root,
+                    files: Some(resolved.files),
+                    label: resolved.label,
+                    digest: Some(resolved.digest),
+                },
+                resolved.band,
+            ))
         }
     }
 }

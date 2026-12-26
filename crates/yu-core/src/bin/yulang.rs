@@ -152,7 +152,7 @@ fn abbreviate(ty: &str) -> Option<String> {
     Some(format!("{}...", short[..end].trim_end()))
 }
 
-const USAGE: &str = "usage: yulang [run] [--lock] [-o PATH] [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE | yulang lock [--update] FILE | yulang realm install PATH [--version VERSION] | yulang movie [OPTIONS] FILE | yulang wav FILE [-o PATH]";
+const USAGE: &str = "usage: yulang [run] [--lock] [-o PATH] [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE | yulang lock [--update] FILE | yulang fetch FILE | yulang realm install PATH [--version VERSION] | yulang realm pack PATH --out DIR | yulang movie [OPTIONS] FILE | yulang wav FILE [-o PATH]";
 
 // Keep the application host and its argument parser out of the compiler.
 // In particular, never search a project's working directory for a helper.
@@ -239,7 +239,7 @@ fn run() -> Result<ExitCode, String> {
     let mut experimental_cps = false;
     let mut script_args = Vec::new();
     let mode = match args.as_slice().first().map(String::as_str) {
-        Some("check" | "test" | "run" | "lock") => args.next(),
+        Some("check" | "test" | "run" | "lock" | "fetch") => args.next(),
         #[cfg(not(target_family = "wasm"))]
         Some("wav") => args.next(),
         _ => Some("run".to_owned()),
@@ -320,8 +320,10 @@ fn run() -> Result<ExitCode, String> {
                 path = Some("-".into());
             }
         }
-        Some("lock") if cfg!(not(target_family = "wasm")) => {
-            if args.as_slice().first().is_some_and(|s| s == "--update") {
+        Some("lock" | "fetch") if cfg!(not(target_family = "wasm")) => {
+            if mode.as_deref() == Some("lock")
+                && args.as_slice().first().is_some_and(|s| s == "--update")
+            {
                 args.next();
                 update = true;
             }
@@ -443,14 +445,28 @@ fn run() -> Result<ExitCode, String> {
         );
     };
     #[cfg(not(target_family = "wasm"))]
-    if mode.as_deref() == Some("lock") {
+    if matches!(mode.as_deref(), Some("lock" | "fetch")) {
         let file = file.ok_or(usage)?;
-        let mut plan = realm::prepare(file, update)?;
-        let script = prelude()?
+        let fetch = mode.as_deref() == Some("fetch");
+        let prelude = prelude()?;
+        let mut plan = realm::prepare(file, update, true)?;
+        if fetch {
+            // Restore the entire pinned graph first, including transitive
+            // dependencies an upgrade might no longer need.
+            if plan.is_tracked() {
+                prelude
+                    .check_for_lock(text.clone(), file, &mut plan)
+                    .map_err(&diagnostic)?;
+            }
+            plan = realm::prepare(file, true, true)?;
+        }
+        let script = prelude
             .check_for_lock(text.clone(), file, &mut plan)
             .map_err(diagnostic)?;
         script.warnings().iter().for_each(&mut warn);
-        plan.save(true).map_err(|e| e.to_string())?;
+        if !fetch {
+            plan.save(true).map_err(|e| e.to_string())?;
+        }
         return Ok(ExitCode::SUCCESS);
     }
     if mode.as_deref() == Some("test") {
@@ -491,9 +507,8 @@ fn run() -> Result<ExitCode, String> {
     }
     #[cfg(not(target_family = "wasm"))]
     let mut plan = file
-        .map(|file| realm::prepare(file, false))
-        .transpose()?
-        .filter(|plan| start_lock || plan.is_tracked());
+        .map(|file| realm::prepare(file, false, start_lock))
+        .transpose()?;
     let depth = depth.unwrap_or(131_072);
     #[cfg(feature = "cps-experiment")]
     if experimental_cps {
