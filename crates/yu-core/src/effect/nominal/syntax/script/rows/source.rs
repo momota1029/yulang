@@ -3134,7 +3134,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if let Some(value) = self.d.qualified(&owner, &name, head) {
                 return self.global_call(value, head, parts, now);
             }
-            if let Some(id) = self.d.types_at(head).owner(&owner) {
+            if let Some(id) = self.d.types_at(head).owner(&owner)
+                && !self
+                    .d
+                    .effects
+                    .catalog
+                    .reference_operation(&owner, &name, head)
+            {
                 let Some(key) = self.d.types.constructor(id, &name) else {
                     // Match qualified_head's diagnostic, not the final
                     // path segment. Leave existing graph fallback for

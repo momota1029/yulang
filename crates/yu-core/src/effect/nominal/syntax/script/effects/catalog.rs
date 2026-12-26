@@ -19,6 +19,8 @@ pub(in super::super) struct Catalog {
     names: HashMap<String, (u64, usize)>,
     // Keyed by spelling first so global lookups need no ancestor walk.
     scoped: HashMap<String, HashMap<Node, (u64, usize)>>,
+    // A manuscript anchor also declares a file-local operation family.
+    references: std::collections::HashSet<u64>,
     // Declarations of a program of several modules, by the module that
     // sees them. A child module registers its own under their keys.
     modules: Rc<EffectNames>,
@@ -203,6 +205,7 @@ impl Catalog {
         // The authored file and the instantiated companion see exactly
         // the same family. A sibling file with this spelling has its own.
         let family = self.names.remove(name).unwrap();
+        self.references.insert(family.0);
         let scopes = self.scoped.entry(name.into()).or_default();
         scopes.insert(act.clone(), family);
         if scopes
@@ -212,6 +215,21 @@ impl Catalog {
             return Err(error(site, Cause::Duplicate(name.into())));
         }
         Ok(())
+    }
+
+    /// A local reference can have the spelling of a type in the prelude.
+    /// Resolve its own operations on both the generated companion and the
+    /// authored file, without hiding other members such as result::ok.
+    pub(in super::super) fn reference_operation(
+        &self,
+        owner: &str,
+        member: &str,
+        site: &Node,
+    ) -> bool {
+        !self.references.is_empty()
+            && self.family(owner, site).is_some_and(|(parent, _)| {
+                self.references.contains(&parent) && self.by_parent[&parent].contains_key(member)
+            })
     }
 
     pub(in super::super) fn has_unresolved_replies(&self) -> bool {

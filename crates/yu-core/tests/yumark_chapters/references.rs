@@ -46,6 +46,32 @@ say odd.name
 }
 
 #[test]
+fn a_reference_named_like_an_enum_keeps_its_own_operation() {
+    let book = Book::new("reference-and-enum");
+    let src = r#"use std::yumark::format::*
+my capture (a:[result] _) = catch a:
+    result::post text,k -> { k (); text }
+    v -> "none"
+my f _ = "not drawn"
+my echo s = case result::ok s:
+    result::ok text -> text
+    result::err _ -> "missing"
+say (capture (result::post (echo "visible")))
+say result.name
+...
+\f:result {本文}
+"#;
+    assert_eq!(
+        output(&book.compile(src).unwrap(), &[]),
+        "visible\nresult\n"
+    );
+    assert!(
+        book.compile(&src.replace("result::post (echo", "result::missing (echo"))
+            .is_err()
+    );
+}
+
+#[test]
 fn declarations_and_registration_have_different_lifetimes() {
     let book = Book::new("label-drop");
     let src = format!(
