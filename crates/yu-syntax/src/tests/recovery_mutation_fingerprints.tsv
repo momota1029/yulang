@@ -248,6 +248,7 @@ spec/08-errors-std.md:9	e5e36d1c1b0fc269	0c842d795f18e355
 spec/08-errors-std.md:22	a005762d51b66da5	50d1ebf7152629e9
 spec/08-errors-std.md:31	4b5015e82aa4cda3	fb3dd317efc5bf82
 spec/08-errors-std.md:42	41b981048d815e06	d364bd3e2168de66
+spec/08-errors-std.md:112	23e40a88c104c271	f2676f697ab7f918
 spec/08-errors-std.md:247	15bfc9ccf2a004fe	a52bed635acddb11
 spec/09-parser-dsl.md:9	1c9afd2516e7f153	c2980ff714ad53de
 spec/09-parser-dsl.md:20	d9a5b30cca541095	6bd6d35a23936f88
