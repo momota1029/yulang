@@ -50,6 +50,18 @@ impl Driver<'_> {
             };
             let key = format!("{name}::{label}");
             let shape = Rc::new(Shape::read_as(self, &variant, &variant)?);
+            // A closed enum declaration has written payload types even
+            // when no constructor is used. Resolve their ordinary names
+            // at the original field nodes, before installing the shape.
+            // Parameterized enum payloads and errors use their own checks.
+            if enumeration {
+                for (_, ty) in &shape.ordered {
+                    if let Some(ty) = ty {
+                        self.check_ordinary_signature_name(ty)
+                            .map_err(|e| self.locate(ty, e))?;
+                    }
+                }
+            }
             self.attached.register_shape(&key, &shape);
             self.attached.derive(&key, &shape, node)?;
             self.shapes.insert(key.clone(), shape);

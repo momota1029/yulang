@@ -383,3 +383,41 @@ fn an_unknown_effect_name_is_reported() {
         );
     }
 }
+
+#[test]
+fn a_missing_or_ambiguous_effect_member_is_rejected_in_unused_functions() {
+    let library: Files = &[("o", ASK)];
+    for (header, name, span) in [
+        ("mod o;\n", "o::ask", "o"),
+        ("mod o;\nuse o::ask as q\n", "q", "q"),
+    ] {
+        let body = format!("{header}our f()={name}::nope()");
+        let dormant = format!("{body}\nsay 1");
+        let called = format!("{body}\nsay: f()");
+        let issue = compile(&called, library).err().unwrap();
+        let start = body.rfind(&format!("{name}::nope")).unwrap();
+        assert_eq!(issue.cause, Cause::Unknown("nope".into()));
+        assert_eq!(issue.range, start..start + span.len());
+        let dormant_issue = compile(&dormant, library).err().unwrap();
+        assert_eq!(dormant_issue.cause, issue.cause);
+        assert_eq!(dormant_issue.range, issue.range);
+        prints(
+            &format!("{header}{}", answer(name, &format!("{name}::get()"))),
+            library,
+            "3\n",
+        );
+    }
+    let files: Files = &[("o", ASK), ("p", ASK)];
+    let open = "mod o;\nmod p;\nuse o::*\nuse p::*\n";
+    prints(&format!("{open}say 1"), files, "1\n");
+    let body = format!("{open}our f()=ask::get()");
+    let called = format!("{body}\nsay: f()");
+    let dormant = format!("{body}\nsay 1");
+    let issue = compile(&called, files).err().unwrap();
+    assert_eq!(issue.cause, Cause::Ambiguous("ask".into()));
+    let start = body.rfind("ask::get").unwrap();
+    assert_eq!(issue.range, start..start + 3);
+    let dormant_issue = compile(&dormant, files).err().unwrap();
+    assert_eq!(dormant_issue.cause, issue.cause);
+    assert_eq!(dormant_issue.range, issue.range);
+}

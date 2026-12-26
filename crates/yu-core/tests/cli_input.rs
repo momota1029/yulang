@@ -123,6 +123,263 @@ fn unknown_compound_arrow_endpoint_names_are_checked_before_output() {
 }
 
 #[test]
+fn missing_declared_operation_is_checked_before_output() {
+    let prefix = "act ask:\n    our get: () -> int\n";
+    for (header, tail) in [
+        ("our f()=ask::missing()", "say 1"),
+        ("our f(): [ask] int=ask::missing()", "say 1"),
+        ("our f()=ask::missing()", "say: f()"),
+    ] {
+        let source = format!("{prefix}{header}\n{tail}");
+        let start = source.find("ask::missing").unwrap();
+        let diagnostic = format!("<eval>.yu:{start}..{}: Unknown(\"missing\")", start + 3);
+        let out = cli(&["run", "-e", &source]);
+        assert!(!out.status.success(), "{source}: {out:?}");
+        assert!(out.stdout.is_empty(), "{source}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&diagnostic),
+            "{source}: {out:?}"
+        );
+
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("direct.yu");
+        std::fs::write(&path, source).unwrap();
+        let out = cli(&["check", "--types-full", path.to_str().unwrap()]);
+        let diagnostic = diagnostic.replace("<eval>.yu", "direct.yu");
+        assert!(!out.status.success(), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&diagnostic),
+            "{out:?}"
+        );
+    }
+
+    let valid = format!("{prefix}our f()=ask::get()\nsay 1");
+    for source in [valid.as_str(), "our f()=out::write \"x\"\nsay 1"] {
+        let out = cli(&["run", "-e", source]);
+        assert!(out.status.success(), "{source}: {out:?}");
+        assert_eq!(out.stdout, b"1\n");
+    }
+    let invalid = valid.replace("get()", "get 4");
+    let out = cli(&["run", "-e", &invalid]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("InconsistentTypes"));
+}
+
+#[test]
+fn missing_enum_constructors_are_checked_before_output() {
+    for (header, name, first_tail) in [
+        ("enum e:\n    c\n", "e", "::missing"),
+        ("mod o:\n    our enum e:\n        c\n", "o::e", "::e"),
+        (
+            "mod o:\n    our enum e:\n        c\nuse o::e as k\n",
+            "k",
+            "::missing",
+        ),
+    ] {
+        for tail in ["say 1", "say: f()"] {
+            let source = format!("{header}our f()={name}::missing()\n{tail}");
+            let start = source.rfind(&format!("{name}::missing")).unwrap()
+                + name.find("::").unwrap_or(name.len());
+            let diagnostic = format!(
+                "<eval>.yu:{start}..{}: Unknown(\"missing\")",
+                start + first_tail.len()
+            );
+            let out = cli(&["run", "-e", &source]);
+            assert!(!out.status.success(), "{source}: {out:?}");
+            assert!(out.stdout.is_empty(), "{source}: {out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(&diagnostic),
+                "{out:?}"
+            );
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join("direct.yu");
+            std::fs::write(&path, source).unwrap();
+            let out = cli(&["check", "--types-full", path.to_str().unwrap()]);
+            assert!(!out.status.success(), "{out:?}");
+            assert!(out.stdout.is_empty(), "{out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr)
+                    .contains(&diagnostic.replace("<eval>.yu", "direct.yu")),
+                "{out:?}"
+            );
+        }
+    }
+
+    for source in [
+        "enum e:\n    c\nour f()=case e::c: e::c -> 7\nsay: f()",
+        "enum e:\n    c\nmod e:\n    our missing()=7\nour f()=e::missing()\nsay: f()",
+        "our f()=case result::ok 7: result::ok n -> n, result::err _ -> 0\nsay: f()",
+        "enum e:\n    c\ntype te=e\nour f(x:te):int=case x: e::c -> 7\nsay: f e::c",
+    ] {
+        let out = cli(&["run", "-e", source]);
+        assert!(out.status.success(), "{source}: {out:?}");
+        assert_eq!(out.stdout, b"7\n", "{source}");
+    }
+    let out = cli(&["run", "-e", "enum e:\n    c\ntype te=e\nsay te::c"]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+}
+
+#[test]
+fn enum_missing_members_preserve_higher_priority_runtime_members() {
+    for (header, called, expected) in [
+        (
+            "error bad:\n    x\nmod child:\n    enum bad:\n        c\n    our f()=bad::wrap: 7",
+            "say: case child::f():\n    result::ok n -> n\n    result::err _ -> 0",
+            "7\n",
+        ),
+        (
+            "enum result:\n    c\nour f()=result::ok 7",
+            "say: f()",
+            "ok 7\n",
+        ),
+        (
+            "act e:\n    our get: () -> int\n    our seven() = 7\nmod child:\n    enum e:\n        c\n    our f()=e::seven()",
+            "say: child::f()",
+            "7\n",
+        ),
+    ] {
+        for (tail, expected) in [(called, expected), ("say 1", "1\n")] {
+            let source = format!("{header}\n{tail}");
+            let out = cli(&["run", "-e", &source]);
+            assert!(out.status.success(), "{source}: {out:?}");
+            assert_eq!(out.stdout, expected.as_bytes(), "{source}");
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join("direct.yu");
+            std::fs::write(&path, &source).unwrap();
+            let out = cli(&["check", "--types-full", path.to_str().unwrap()]);
+            assert!(out.status.success(), "{source}: {out:?}");
+            assert!(out.stderr.is_empty(), "{source}: {out:?}");
+        }
+    }
+}
+
+#[test]
+fn closed_structure_field_names_are_checked_before_output() {
+    for source in [
+        "struct s {x:missing}\nsay 1",
+        "struct s {x:missing}",
+        "struct s (missing)\nsay 1",
+        "struct s {x:list missing}\nsay 1",
+        "struct s {x:array missing}\nsay 1",
+        "struct s {f: () -> missing}\nsay 1",
+        "struct s {f: missing -> int}\nsay 1",
+        "struct s {f:(missing,int)->int}\nsay 1",
+        "type s with:\n    struct self {x:missing}\nsay 1",
+        "my missing=7\nstruct s {x:missing}\nsay 1",
+        "// 日本語 🦋\nstruct s {x:missing}\nsay 1",
+        "mod o:\n    my struct missing {n:int}\nmod p:\n    our struct s {x:missing}\nsay 1",
+        "act ask:\n    our get: () -> box\nstruct box {v:int}\nstruct s {x:missing}\nsay 1",
+    ] {
+        let start = source.rfind("missing").unwrap();
+        let diagnostic = format!("<eval>.yu:{start}..{}: Unknown(\"missing\")", start + 7);
+        let out = cli(&["run", "-e", source]);
+        assert!(!out.status.success(), "{source}: {out:?}");
+        assert!(out.stdout.is_empty(), "{source}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&diagnostic),
+            "{source}: {out:?}"
+        );
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("direct.yu");
+        std::fs::write(&path, source).unwrap();
+        let out = cli(&["check", "--types-full", path.to_str().unwrap()]);
+        assert!(!out.status.success(), "{source}: {out:?}");
+        assert!(out.stdout.is_empty(), "{source}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .contains(&diagnostic.replace("<eval>.yu", "direct.yu")),
+            "{source}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn closed_structure_field_names_preserve_registered_types() {
+    for (source, expected) in [
+        ("struct a {x:b}\nstruct b {x:int}\nsay 1", "1\n"),
+        ("struct a {x:a}\nsay 1", "1\n"),
+        (
+            "act ask:\n    our get: () -> box\nstruct box {v:int}\nstruct a {x:b}\nstruct b {x:int}\nsay 1",
+            "1\n",
+        ),
+        (
+            "struct s {f: 'a -> 'a}\nmy v=s {f: \\x -> x}\nsay: v.f 7",
+            "7\n",
+        ),
+        (
+            "mod p:\n    our struct s {x:t}\n    my struct t {n:int}\nsay 1",
+            "1\n",
+        ),
+        ("use std::text::path::*\nstruct s {p:path}\nsay 1", "1\n"),
+        ("type t=int\nstruct s {x:t}\nsay: (s {x:7}).x", "7\n"),
+        ("struct s (int)\nsay: (s(7)).0", "7\n"),
+        ("struct s {p:math}\nsay 1", "1\n"),
+        ("struct s 'a {x:'a}\nsay 1", "1\n"),
+    ] {
+        let out = cli(&["run", "-e", source]);
+        assert!(out.status.success(), "{source}: {out:?}");
+        assert_eq!(out.stdout, expected.as_bytes(), "{source}");
+    }
+}
+
+#[test]
+fn enum_payload_type_names_are_checked_at_declaration() {
+    for source in [
+        "enum e:\n    c missing\nsay 1",
+        "enum e:\n    c list missing\nsay 1",
+        "enum e:\n    c {x:missing}\nsay 1",
+        "enum e:\n    c int missing\nsay 1",
+        "my missing=7\nenum e:\n    c missing\nsay 1",
+        "mod o:\n    my missing=7\n    our enum e:\n        c missing\nsay 1",
+        "mod o:\n    my struct missing {n:int}\nmod p:\n    our enum e:\n        c missing\nsay 1",
+    ] {
+        let start = source.rfind("missing").unwrap();
+        let diagnostic = format!("<eval>.yu:{start}..{}: Unknown(\"missing\")", start + 7);
+        let out = cli(&["run", "-e", source]);
+        assert!(!out.status.success(), "{source}: {out:?}");
+        assert!(out.stdout.is_empty(), "{source}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&diagnostic),
+            "{out:?}"
+        );
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("direct.yu");
+        std::fs::write(&path, source).unwrap();
+        let out = cli(&["check", "--types-full", path.to_str().unwrap()]);
+        assert!(!out.status.success(), "{source}: {out:?}");
+        assert!(out.stdout.is_empty(), "{source}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .contains(&diagnostic.replace("<eval>.yu", "direct.yu")),
+            "{out:?}"
+        );
+    }
+
+    for (source, expected) in [
+        ("enum e:\n    c t\nstruct t {n:int}\nsay 1", "1\n"),
+        ("enum e:\n    c e\n    z\nsay 1", "1\n"),
+        (
+            "mod o:\n    my struct t {n:int}\n    our enum e:\n        c t\nsay 1",
+            "1\n",
+        ),
+        (
+            "type t=int\nenum e:\n    c t\nsay: case e::c 7:\n    e::c n -> n",
+            "7\n",
+        ),
+        ("enum e:\n    c {x:int}\nsay 1", "1\n"),
+        ("enum e:\n    c int bool\nsay 1", "1\n"),
+        ("enum e 'a:\n    c 'a\nsay 1", "1\n"),
+    ] {
+        let out = cli(&["run", "-e", source]);
+        assert!(out.status.success(), "{source}: {out:?}");
+        assert_eq!(out.stdout, expected.as_bytes(), "{source}");
+    }
+}
+
+#[test]
 fn positional_pattern_type_names_are_checked_before_output() {
     let good = cli(&[
         "run",

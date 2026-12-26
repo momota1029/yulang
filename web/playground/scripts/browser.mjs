@@ -109,6 +109,41 @@ try {
     assert.deepEqual(await result.locator(".diagnostic-related .diagnostic-source-gutter").allTextContents(), ["2", "2"]);
     await page.locator('[data-language-choice="en"]').click();
     assert.deepEqual(await origins.allTextContents(), ["Expected int", "Actual bool"]);
+    // The ordinary checker rejects a missing member before a dormant
+    // function is invoked. The source range is the established family site.
+    const operation = "act ask:\n    our get: () -> int\nour f()=ask::get()\nsay 1";
+    await source.fill(operation);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "1");
+    assert.equal(await page.locator("#types").textContent(), "f: () -> [ask] int");
+    await source.fill(operation.replace("get()", "missing()"));
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), true);
+    assert.match(await result.textContent(), /Unknown\("missing"\)/);
+    assert.equal(await result.locator(".diagnostic-source-range").textContent(), "ask");
+    await source.fill(operation);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "1");
+    // An unused declaration still has written field types. Repairing
+    // its type name restores the ordinary image and its output.
+    const field = "// 日本語 🦋\nstruct s {x:list int}\nsay 1";
+    await source.fill(field);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "1");
+    await source.fill(field.replace("list int", "list missing"));
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), true);
+    assert.match(await result.textContent(), /Unknown\("missing"\)/);
+    assert.equal(await result.locator(".diagnostic-source-range").textContent(), "missing");
+    await source.fill(field);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "1");
     await page.locator('[data-language-choice="ja"]').click();
     // The member's declaration order is visible in both the type pane
     // and the evaluation; indexed access is not a type-argument lookup.
