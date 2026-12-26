@@ -2,8 +2,9 @@
 //! computed bindings. Keep every header and import at its ordinal.
 //! The solver also checks the identity of each definition before use.
 use super::super::super::rows::CheckedHeaders;
+use super::super::super::same_tree;
 use super::*;
-use rowan::{GreenNode, GreenNodeData, NodeOrToken};
+use rowan::{GreenNode, NodeOrToken};
 
 pub(in super::super) struct Revision {
     input: Input,
@@ -138,37 +139,3 @@ impl PartialEq for Spelling {
 }
 
 impl Eq for Spelling {}
-
-// Derived GreenNode equality recurses through the entire tree. Keep
-// just the current pair of paths for deep bodies and patterns.
-fn same_tree(left: &GreenNodeData, right: &GreenNodeData) -> bool {
-    use NodeOrToken::{Node, Token};
-    let mut path = smallvec::SmallVec::<[_; 8]>::new();
-    let mut pair = (left, right);
-    loop {
-        let (a, b) = pair;
-        if a.kind() != b.kind()
-            || a.text_len() != b.text_len()
-            || a.children().len() != b.children().len()
-        {
-            return false;
-        }
-        path.push(a.children().zip(b.children()));
-        loop {
-            let Some(kids) = path.last_mut() else {
-                return true;
-            };
-            match kids.next() {
-                Some((Node(a), Node(b))) => {
-                    pair = (a, b);
-                    break;
-                }
-                Some((Token(a), Token(b))) if a == b => {}
-                Some(_) => return false,
-                None => {
-                    path.pop();
-                }
-            }
-        }
-    }
-}
