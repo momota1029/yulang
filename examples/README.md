@@ -46,6 +46,12 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 `run --print-roots` でトップレベルの各式の結果も表示できる。
 `check` は同じコード生成までを行い、ホストへの出力を実行しない。
 
+## ローカルライブラリを原稿ごとに固定する
+
+[版の選択と更新の作例](realm-band-cache/README.md) では、同じ補助ファイルを使う
+2 本の原稿のうち片方だけに版を固定する。新しい版を登録した後、出力の違いと
+`yulang lock --update` による切り替えを確かめられる。
+
 ## 統計ライブラリでデータを分析する
 
 ```sh
