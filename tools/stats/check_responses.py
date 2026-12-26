@@ -149,21 +149,34 @@ def r_discrete_frames(suite):
             }})"""
         ]
     )
+    checks = [
+        ("r.coefficients", ref[:3]),
+        ("r.fitted", ref[3:11]),
+        ("r.log_likelihood", ref[11]),
+        ("b.coefficients", ref[12:15]),
+        ("b.fitted", ref[15:23]),
+        ("b.log_likelihood", ref[23]),
+    ]
+    table = json.dumps(TABLE)
     suite.run(
         ["::responses", "::glm"],
         f"""
-my t = {json.dumps(TABLE)}
+my t = {table}
 my r = fit_rates (poisson_exposure 60) (exposure_frame 0 3 [1] [2] t)
 my b = fit_trials (binomial_probit 60) (trial_frame 0 4 [1] [2] t)
 """,
-        [
-            ("r.coefficients", ref[:3]),
-            ("r.fitted", ref[3:11]),
-            ("r.log_likelihood", ref[11]),
-            ("b.coefficients", ref[12:15]),
-            ("b.fitted", ref[15:23]),
-            ("b.log_likelihood", ref[23]),
-        ],
+        checks,
+        atol=3e-8,
+        rtol=3e-8,
+    )
+    suite.run(
+        ["::dataframe", "::frame_responses", "::glm"],
+        f"""
+my t = typed_frame [int_type,int_type,str_type,float_type,int_type] {table}
+my r = (t.exposure_sample 0 3 [1] [2]).fit (poisson_exposure 60)
+my b = (t.trial_sample 0 4 [1] [2]).fit (binomial_probit 60)
+""",
+        checks,
         atol=3e-8,
         rtol=3e-8,
     )

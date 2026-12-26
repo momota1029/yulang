@@ -1,6 +1,8 @@
 """Compare typed columns with an independent, row-by-row Python reference."""
 
 import argparse
+import csv
+import io
 import json
 import math
 import random
@@ -148,19 +150,73 @@ def reference(a, b, values, js):
     yield "anti", [i for i, ids in enumerate(hits) if not ids]
 
 
-def verify(binary, write_yu=None):
-    a, b, values = tables()
-    program = source(a, b, values)
+def run(binary, program, write_yu, name):
     if write_yu is not None:
         write_yu.mkdir(parents=True, exist_ok=True)
-        (write_yu / "dataframe_keys.yu").write_text(program, encoding="utf-8")
+        (write_yu / name).write_text(program, encoding="utf-8")
+    # Preserve CRLF within quoted cells, including on the return trip.
     result = subprocess.run(
-        [binary, "run"], input=program, text=True, capture_output=True, timeout=120, check=False
+        [binary, "run"], input=program.encode(), capture_output=True, timeout=120, check=False
     )
     if result.returncode:
-        raise RuntimeError(result.stderr)
+        raise RuntimeError(result.stderr.decode())
+    return result.stdout.decode()
+
+
+def verify_pivots(binary, write_yu):
+    ids = ["flag", "id", "location"]
+    names = ['rate,"base"', "threshold\t2", "遅\n延"]
+    data = [
+        (True, 2**53, "川,海", -0.0, 0.5, None),
+        (True, 2**53 + 1, "川,海", 0.0, -3.25, 1e-322),
+        (False, None, ' x"y\r\nz ', 5e-324, math.pi, 1e308),
+        (None, None, ' x"y\r\nz ', -5e-324, -math.pi, -1e308),
+        (True, -1, None, None, None, None),
+        (False, -(2**70), "%{data}", 1.0000000000000002, -2.2250738585072014e-308, 1.25),
+    ]
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream, quoting=csv.QUOTE_ALL)
+    writer.writerow([ids[1], ids[2], ids[0], *names])
+    for flag, number, text, *xs in data:
+        writer.writerow([number, text, None if flag is None else int(flag), *xs])
+    # Inject data as bytes, never as Yulang source or a string template.
+    payload = list(stream.getvalue().encode("utf-8-sig"))
+    program = f"""use std::stats::dataframe::*
+use std::stats::frame_reshape::*
+my csv = builtin::bytes_to_utf8_lossy {payload}
+my d = delimited_frame "," [int_type,str_type,bool_type,float_type,float_type,float_type] csv
+my long = d.longer [2,0,1] "measure" "value"
+my wide = long.wider [0,1,2] 3 4
+say: long.format_delimited "\\t"
+say: wide.format_delimited "\\t"
+"""
+    output = run(binary, program, write_yu, "dataframe_pivots.yu")
+    records = csv.reader(io.StringIO(output, newline=""), delimiter="\t", strict=True)
+    expected = [ids + ["measure", "value"]]
+    for row in data:
+        for name, x in zip(names, row[3:], strict=True):
+            expected.append([*row[:3], name, x])
+    # Both format_delimited and say end in a newline.
+    expected.extend([[], ids + names, *data, []])
+    for i, (row, wanted) in enumerate(zip(records, expected, strict=True)):
+        for actual, value in zip(row, wanted, strict=True):
+            if isinstance(value, float):
+                # Exact binary64 comparison, including the sign of zero.
+                correct = float(actual).hex() == value.hex()
+            elif isinstance(value, bool):
+                correct = actual == str(value).lower()
+            else:
+                correct = actual == ("" if value is None else str(value))
+            if not correct:
+                raise AssertionError(f"pivot record {i}: expected {value!r}, got {actual!r}")
+    return sum(bool(row) for row in expected)
+
+
+def verify(binary, write_yu=None):
+    a, b, values = tables()
+    output = run(binary, source(a, b, values), write_yu, "dataframe_keys.yu")
     cases = [(js, label, x) for js in KEYS for label, x in reference(a, b, values, js)]
-    for line, (js, label, expected) in zip(result.stdout.splitlines(), cases, strict=True):
+    for line, (js, label, expected) in zip(output.splitlines(), cases, strict=True):
         actual = line if isinstance(expected, str) else json.loads(line)
         if label in ("means", "deviations"):
             ok = all(
@@ -171,7 +227,7 @@ def verify(binary, write_yu=None):
             ok = actual == expected
         if not ok:
             raise AssertionError(f"keys {js}: {label}\nexpected {expected}\ngot {actual}")
-    return len(cases)
+    return len(cases) + verify_pivots(binary, write_yu)
 
 
 if __name__ == "__main__":

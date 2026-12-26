@@ -181,17 +181,28 @@ def r_model_frame(suite):
     })"""
         ]
     )
+    checks = [
+        ("fit.coefficients", ref[:4]),
+        ("fit.fitted", ref[4:64]),
+        ("s.sequential_tests.statistic", ref[64:67]),
+        ("s.rows.map (\\v -> v[2])", ref[67:]),
+    ]
+    table = json.dumps(raw)
     suite.run(
         ["::methods", "::model"],
         f"""
-my t = {json.dumps(raw)}
+my t = {table}
 my s = (t.model_frame 0 [2] [1]).interact 2 1
 my fit = s.fit lm
 """,
-        [
-            ("fit.coefficients", ref[:4]),
-            ("fit.fitted", ref[4:64]),
-            ("s.sequential_tests.statistic", ref[64:67]),
-            ("s.rows.map (\\v -> v[2])", ref[67:]),
-        ],
+        checks,
+    )
+    suite.run(
+        ["::dataframe", "::frame_model", "::model"],
+        f"""
+my t = typed_frame [float_type,str_type,float_type] {table}
+my s = (t.model_sample 0 [2] [1]).interact 2 1
+my fit = s.fit lm
+""",
+        checks,
     )

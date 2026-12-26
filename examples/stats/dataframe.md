@@ -132,6 +132,38 @@ say: (out.floats 0).required
 - `test.imputed fit` と `impute_frame fit test` は予測表の列順とほかの列を保つ。
   対象列は、補完前が整数でも浮動小数点数になる。例では最初の列が `y` で、その値は `[6.0,41.0]` になる。
 
+#### 交差検証の中で補完する
+
+[交差検証](preparation.md)に行番号の列を渡すと、各回の学習行から補完値を決められる。
+次の例では、`train` だけで決めた中央値を学習表と評価表の両方に適用する。
+`outcomes` はその回の学習行に対応する目的変数の列である。
+
+```yulang
+use std::stats::*
+use std::stats::model::*
+use std::stats::dataframe::*
+use std::stats::validation::*
+use std::stats::metrics::*
+
+my x = opt_int_column "x" [nil,just 3,just 4,nil,nil,just 11,just 8,nil,nil,just 9,nil,just 4,nil]
+my z = opt_int_column "z" [just 3,nil,just 8,just 4,just 2,nil,just 6,nil,just 13,just 3,just 2,just 6,just 23]
+my d = dataframe [x,z]
+my target:list float = [1,5,6,7,9,4,3,7,2,9,1,5,6]
+my folds = [0,1,2,0,1,2,0,1,2,0,1,2,0]
+my fit_fold train_ids outcomes test_ids =
+    my train = d.take_rows train_ids
+    my test = d.take_rows test_ids
+    my imp = train.fit_imputer_at median [0,1]
+    my model = lm (train.imputed_rows imp) outcomes
+    predict model (test.imputed_rows imp)
+my cv = cross_validate folds fit_fold rmse [..(0..<d.nrows)] target
+say: cv.scores
+say: cv.mean
+```
+
+`cv.scores` は各回の二乗平均平方根誤差、`cv.mean` はその単純平均で、この例では約 2.948 になる。
+`cv.predictions` から全行の予測を元の順に取り出せる。
+
 ## 並べ替えとグループ集計　`std::stats::frame_groups`
 
 `FrameGrouping` を読み込むと、型付きの表に `grouped`、`distinct_on`、`order_by`、`arrange` が使える。
