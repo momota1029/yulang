@@ -12,6 +12,12 @@ pub(super) struct Entry {
     pub operation: usize,
 }
 
+pub(super) struct Split {
+    site: Node,
+    subject: Node,
+    block: Node,
+}
+
 impl Catalog {
     // f(x: [p] _) = loop(x, []) with: our loop(action: [p] _, q) = catch action: ...
     pub(super) fn initialized(
@@ -144,20 +150,45 @@ impl Driver<'_> {
         Ok(Data::Queue(to))
     }
 
+    // Inspect the lexical binding without evaluating the scrutinee.
+    // The continuation can be live in either branch. A case on an
+    // ordinary list or on the operation argument keeps its usual path.
+    pub(super) fn queue_split(&self, env: &Env, body: &Node, abortive: bool) -> Option<Split> {
+        let site = condition::body(body.clone()).ok()?;
+        let case = one(&site, K::CaseExpression).ok()?;
+        let [subject, block] = children(&case, [K::CaseScrutinee, K::CaseBlock]).ok()?;
+        let subject = one(&subject, K::OperatorChain).ok()?;
+        if let Ok(head) = one(&subject, K::IdentifierExpression) {
+            let key = identifier(&head).ok()?;
+            if !matches!(env.local_at(self, &key, &head), Some(Data::Queue(_))) {
+                return None;
+            }
+        } else if !abortive {
+            // The existing abortive path can also split a computed queue.
+            return None;
+        }
+        Some(Split {
+            site,
+            subject,
+            block,
+        })
+    }
+
     // Both paths finish the current arm. A tail resume therefore
     // needs neither a second merge register nor a saved return frame.
     pub(super) fn split_shots(
         &mut self,
         env: &Env,
-        body: &Node,
+        split: Split,
         mut k: Resumption,
         results: &mut Vec<Port>,
     ) -> Check<()> {
-        let site = condition::body(body.clone())?;
-        let case = one(&site, K::CaseExpression)?;
-        let [subject, block] = children(&case, [K::CaseScrutinee, K::CaseBlock])?;
-        let Data::Queue(from) = self.expr(&mut env.clone(), &one(&subject, K::OperatorChain)?)?
-        else {
+        let Split {
+            site,
+            subject,
+            block,
+        } = split;
+        let Data::Queue(from) = self.expr(&mut env.clone(), &subject)? else {
             return Err(mismatch(&subject));
         };
         let owner = k.owner;

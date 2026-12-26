@@ -6,6 +6,52 @@ use yu_core::effect::infer::Row;
 const FIRST: &str = "'a [nondet, 'r] -> ['r] opt 'a";
 const FRONT: &str = "'a [nondet, 'r] -> ['r] opt 'b where 'a: Fold(item = 'b)";
 
+const DISPATCH: &str = r#"act task:
+    our signal: bool -> bool
+    our finish: () -> never
+our run (start:[task] _) = dispatch(start, []) with:
+    our dispatch(action:[task] _, queue) = catch action:
+        task::signal fork, k -> case queue:
+            [] -> if fork: dispatch(k true, queue + [k]) else: dispatch(k false, queue)
+            [job, ..rest] -> if fork: dispatch(k true, queue + [k]) else: dispatch(job false, rest + [k])
+        task::finish (), _ -> case queue:
+            [] -> ()
+            [job, ..rest] -> dispatch(job false, rest)
+        v -> v"#;
+
+#[test]
+fn resuming_a_saved_task_can_requeue_the_current_continuation() {
+    let source = r#"my go label =
+    say label
+    task::signal false
+    say label
+    task::finish ()
+run:
+    if task::signal true:
+        if task::signal true: go "X"
+        else: go "Z"
+    else: go "Y""#;
+    let mut out = Vec::new();
+    compile(&format!("{DISPATCH}\n{source}"))
+        .run(&mut out, 256)
+        .unwrap();
+    assert_eq!(out, b"X\nY\nZ\nX\nY\nZ\n");
+    rejects(&DISPATCH.replace("rest + [k]", "rest + [false]"));
+}
+
+#[test]
+fn an_empty_queue_retains_the_continuation_and_its_output() {
+    let source = r#"run:
+    if task::signal false: say "unexpected"
+    else: say "alone"
+    task::finish ()"#;
+    let mut out = Vec::new();
+    compile(&format!("{DISPATCH}\n{source}"))
+        .run(&mut out, 256)
+        .unwrap();
+    assert_eq!(out, b"alone\n");
+}
+
 #[test]
 fn all_three_names_preserve_the_action_row_before_any_call() {
     check(

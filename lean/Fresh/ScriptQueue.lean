@@ -36,6 +36,27 @@ theorem oldest (q : Queue α) :
     | nil => simp only [pop,view,List.nil_append]; cases rear.reverse <;> simp
     | cons => rfl
 
+-- A separate policy from once. The interrupted continuation remains
+-- available while matching the pending queue. Only the nonempty branch
+-- needs to enqueue it.
+def rotate (q : Queue α) (current : α) : α × Queue α :=
+  match q.pop with
+  | none => (current, q)
+  | some (next, rest) => (next, rest.push current)
+
+theorem rotate_view (q : Queue α) (current : α) :
+    (q.rotate current).1 :: (q.rotate current).2.view = q.view ++ [current] := by
+  have h := oldest q
+  unfold rotate
+  cases e : q.pop with
+  | none =>
+    rw [e] at h
+    simp [h]
+  | some p =>
+    obtain ⟨next, rest⟩ := p
+    rw [e] at h
+    simp [h, append]
+
 -- Charge one unit per moved element. The bound is along a single
 -- history. Different shots can each pay to reverse the same rear.
 def moves (q : Queue α) := if q.front.isEmpty then q.rear.length else 0

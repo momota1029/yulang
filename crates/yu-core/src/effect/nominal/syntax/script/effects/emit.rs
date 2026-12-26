@@ -324,8 +324,8 @@ impl Driver<'_> {
                 covered.insert(*id);
             }
             if let Some(entry) = &spec.queue
-                && k == "_"
                 && let catalog::Body::User(body) = &arm.body
+                && let Some(split) = self.queue_split(&env, body, k == "_")
             {
                 if !miss.is_empty() || !total {
                     return Err(unsupported(body));
@@ -346,7 +346,7 @@ impl Driver<'_> {
                     state: state.clone(),
                     forward_tail: None,
                 };
-                self.split_shots(&env, body, saved, &mut results)?;
+                self.split_shots(&env, split, saved, &mut results)?;
                 continue;
             }
             let value = match &arm.body {
