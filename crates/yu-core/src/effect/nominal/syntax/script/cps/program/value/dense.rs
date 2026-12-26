@@ -15,6 +15,18 @@ pub(in super::super) struct Array {
 enum Column {
     Exact(Base, Vec<Value>),
     Float(Vec<f64>),
+    Shared(Rc<Sequence>),
+}
+
+pub(in super::super) fn float_slice(words: &[i64]) -> Option<&[f64]> {
+    let ptr = words.as_ptr().cast::<f64>();
+    if !ptr.is_aligned() {
+        return None;
+    }
+    // SAFETY: i64 and f64 are both eight bytes with no padding. Every
+    // bit pattern is valid, and the native bit order matches from_bits.
+    // The aligned slice shares the input's extent and immutable borrow.
+    Some(unsafe { std::slice::from_raw_parts(ptr, words.len()) })
 }
 
 fn number(x: Value) -> Run<f64> {
@@ -71,6 +83,9 @@ impl Column {
         if range.is_empty() {
             return Ok(None);
         }
+        if *skip == 0 && seq.full_float_vector().is_some() {
+            return Ok(Some(Self::Shared(seq.clone())));
+        }
         let values = match seq.storage() {
             Sequence::Packed(data) => {
                 let Some((Base::Float, words)) = data.vector() else {
@@ -95,10 +110,18 @@ impl Column {
         Ok(Some(Self::Float(values)))
     }
 
+    fn stored_floats(&self) -> Option<&[f64]> {
+        match self {
+            Self::Float(xs) => Some(xs),
+            Self::Shared(seq) => seq.full_float_vector(),
+            Self::Exact(..) => None,
+        }
+    }
+
     fn floats(&self) -> Run<Cow<'_, [f64]>> {
         Ok(match self {
-            Self::Float(xs) => Cow::Borrowed(xs),
             Self::Exact(_, xs) => Cow::Owned(xs.iter().cloned().map(number).collect::<Run<_>>()?),
+            _ => Cow::Borrowed(self.stored_floats().ok_or(Invalid)?),
         })
     }
 
@@ -197,9 +220,10 @@ impl Array {
     // already binary64 and each dot is finite. Validate both premises
     // while computing the private result. No row view escapes.
     pub(in super::super) fn dot_rows(&self, rows: &V) -> Option<(V, usize)> {
-        let (None, Column::Float(xs)) = (self.cols, &self.data) else {
+        if self.cols.is_some() {
             return None;
-        };
+        }
+        let xs = self.data.stored_floats()?;
         let V::List(skip, seq) = rows else {
             return None;
         };
@@ -365,6 +389,7 @@ impl Array {
     }
 
     pub(super) fn render(&self, out: &mut String) -> Run<()> {
+        let floats = self.data.stored_floats();
         let row = |out: &mut String, i: usize, n: usize| -> Run<()> {
             out.push('[');
             for j in 0..n {
@@ -374,7 +399,7 @@ impl Array {
                 let pos = i * n + j;
                 match &self.data {
                     Column::Exact(_, xs) => write!(out, "{}", xs[pos]),
-                    Column::Float(xs) => write!(out, "{}", Value::float(xs[pos])),
+                    _ => write!(out, "{}", Value::float(floats.ok_or(Invalid)?[pos])),
                 }
                 .map_err(|_| Invalid)?;
             }
@@ -396,4 +421,19 @@ impl Array {
         }
         Ok(())
     }
+}
+
+#[test]
+fn a_full_aligned_vector_shares_its_words_and_preserves_every_bit() {
+    let bits = [i64::MIN, 1, 0x7ff0_0000_0000_0000, 0x7ff8_0000_0000_0042];
+    let words = bits.to_vec();
+    let ptr = words.as_ptr().cast::<f64>();
+    let mut source = V::packed(Base::Float, words, None);
+    let column = Column::real_vector(&source).unwrap().unwrap();
+    let xs = column.stored_floats().unwrap();
+    if ptr.is_aligned() {
+        assert_eq!(xs.as_ptr(), ptr);
+    }
+    source.writable_words(Base::Float).unwrap().fill(0);
+    assert!(xs.iter().map(|x| x.to_bits() as i64).eq(bits));
 }

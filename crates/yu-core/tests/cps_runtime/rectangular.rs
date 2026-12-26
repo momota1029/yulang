@@ -245,6 +245,24 @@ say: (xs[0],xs[1025])"#;
 }
 
 #[test]
+fn dense_vectors_keep_the_original_packed_values_after_a_write() {
+    let src = r#"my $xs = (0..<520).map: \i ->
+    if i == 0: 1e20
+    else if i == 1: 1.0
+    else if i == 2: -1e20
+    else: 0.0
+my v = vec $xs
+my ones = vec: (0..<520).map: \_ -> 1.0
+&xs[3] = 11.0
+say: dot v ones
+say: dot ones (vec $xs)
+say: dot (v+ones) ones
+say: (mat [$xs]) * ones"#;
+    let stats = check(src, "0.0\n11.0\n517.0\nvec [11.0]\n");
+    assert!(stats.grouped_steps > 0);
+}
+
+#[test]
 fn a_float_leading_vector_keeps_signed_zero_and_rounds_mixed_values_once() {
     check(
         r#"say: vec [-0.0,2,1/2,9007199254740993]"#,

@@ -17,6 +17,24 @@ enum Storage {
     Row(Rc<Vec<i64>>, usize, usize),
 }
 
+impl Sequence {
+    // Retain only a complete vector. A prefix or one row could otherwise
+    // keep a much larger allocation alive for the lifetime of a dense value.
+    pub(super) fn full_float_vector(&self) -> Option<&[f64]> {
+        let Self::Packed(Packed {
+            base: Base::Float,
+            storage: Storage::Vector(words),
+        }) = self
+        else {
+            return None;
+        };
+        if words.capacity() > 2 * words.len() {
+            return None;
+        }
+        dense::float_slice(words)
+    }
+}
+
 impl V {
     // Rc::make_mut detaches existing readers, including weak references
     // used to certify an immutable column. A matrix row has its own owner
