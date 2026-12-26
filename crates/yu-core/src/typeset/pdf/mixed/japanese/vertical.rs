@@ -381,6 +381,16 @@ impl PageStyle {
                     if matches!(before, Center | Headline) {
                         v = if role == Quote {
                             self.cv * 0.5 + parskip
+                        } else if self.xe == 0
+                            && role == Center
+                            && before == Center
+                            && p.composition.gap != 0
+                        {
+                            // A centered \\[length] continues the paragraph.
+                            // The group around a sized run ends before the
+                            // break, leaving the enclosing baseline skip.
+                            step = mp(self.body_pitch(p.composition.size)).max(clearance);
+                            0.
                         } else if p.composition.gap == 0 {
                             0.
                         } else {
@@ -401,8 +411,14 @@ impl PageStyle {
                         v + 0.8 * em
                     };
                 } else if before == Picture {
-                    // The paragraph following the list already paid parskip.
-                    v = 0.8 * em;
+                    // In jsclasses, the paragraph after the centered
+                    // image has its own parskip in addition to topsep.
+                    v = 0.8 * em
+                        + if self.xe == 0 && role == Body {
+                            parskip
+                        } else {
+                            0.
+                        };
                 }
                 if role == Unit && p.composition.first_unit && before == Quote {
                     v += 0.5 * em;

@@ -606,7 +606,7 @@ jsarticle(size=11, manuscript::get())
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
-fn japanese_page_initial_headings_retain_one_paragraph_skip() {
+fn japanese_paragraph_skips_follow_headings_centered_lines_and_pictures() {
     const SOURCE: &str = r#"use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::*
@@ -632,6 +632,28 @@ Third.
 \newpage()
 
 Final.
+
+\center:
+    \strong[\LARGE[Alpha]]
+
+    \vspace(3)
+
+    \large[Beta]
+
+    \vspace(2)
+
+    Gamma
+
+\newpage()
+
+Above.
+
+\center:
+    \graphic(points=60, height=15, "test.png")
+
+\noindent()
+
+Below.
 "#;
     std::thread::Builder::new()
         .stack_size(32 << 20)
@@ -644,8 +666,8 @@ Final.
                 session.build(rev, delta, false, None).unwrap();
                 // The selection box includes the preceding paragraph glue.
                 // Compare the actual baselines that go into the PDF.
-                [0, 1, 2, 3].map(|page| {
-                    session
+                let line_positions = |page| {
+                    let mut lines = session
                         .page(rev, page)
                         .unwrap()
                         .items
@@ -654,15 +676,34 @@ Final.
                             Item::Glyph(_, _, y, ..) => Some(*y),
                             _ => None,
                         })
-                        .reduce(f32::min)
-                        .unwrap()
-                })
+                        .collect::<Vec<_>>();
+                    lines.sort_by(f32::total_cmp);
+                    lines.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+                    lines
+                };
+                let heading = [0, 1, 2].map(|page| line_positions(page)[0]);
+                let centered = line_positions(3);
+                let picture = line_positions(4);
+                assert_eq!(centered.len(), 4);
+                assert_eq!(picture.len(), 2);
+                // The two explicit line breaks add 3 and 2 mm to the
+                // enclosing baseline skip, including after a sized run.
+                for (pair, mm) in centered[1..].windows(2).zip([3., 2.]) {
+                    let pitch = 16. * 72. / 72.27 + mm * 72. / 25.4;
+                    assert!((pair[1] - pair[0] - pitch).abs() < 0.02, "{pair:?}");
+                }
+                heading
+                    .into_iter()
+                    .chain(centered)
+                    .chain(picture)
+                    .collect::<Vec<_>>()
             };
             let tight = baselines(1, SOURCE);
             let spaced = baselines(2, &SOURCE.replace("parskip=0", "parskip=6"));
             for (i, (y, z)) in tight.into_iter().zip(spaced).enumerate() {
-                let skip = if i < 3 { 6.0 * 72.0 / 72.27 } else { 0.0 };
-                assert!((z - y - skip).abs() < 0.02, "page {i}: {y} -> {z}");
+                let skips = [1., 1., 1., 0., 1., 1., 1., 0., 2.];
+                let skip = skips[i] * 6.0 * 72.0 / 72.27;
+                assert!((z - y - skip).abs() < 0.02, "line {i}: {y} -> {z}");
             }
         })
         .unwrap()
