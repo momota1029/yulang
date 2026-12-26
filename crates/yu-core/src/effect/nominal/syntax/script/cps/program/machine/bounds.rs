@@ -339,6 +339,14 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
                 Return(src) if depth > 0 => return read(src),
                 Tag(d, _, None) => (d, Fact::Inert),
                 Copy(d, src) => (d, read(src)?),
+                // An inline finiteness test can carry a widening
+                // instruction even when its input is already binary64.
+                Widen(d, src, Src::Minimum(Base::Float), _) => {
+                    let v @ (Fact::Dot | Fact::Finite | Fact::Zero) = read(src)? else {
+                        return None;
+                    };
+                    (d, v)
+                }
                 Cast(d, src, i) => {
                     let v = read(src)?;
                     match (v, p.conversions.get(i as usize)?) {
