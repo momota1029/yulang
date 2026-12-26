@@ -20,6 +20,7 @@ Only the first diagnostic of each file is visible, because the CLI stops there.
 import argparse, collections, glob, json, os, re, subprocess
 from concurrent.futures import ThreadPoolExecutor
 from inference_time.contract import Y2_REVISION
+from spec_blocks import blocks
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MAIN_DIRS = [
@@ -51,20 +52,11 @@ def extract(out, *, migrated=False, source_root=REPO):
             f.write(text)
         files.append(path)
 
-    for md in sorted(glob.glob(os.path.join(source_root, "spec", "*.md"))):
-        with open(md) as source:
-            lines = source.read().split("\n")
-        i = 0
-        while i < len(lines):
-            if lines[i].strip() == "```yulang":
-                j, buf = i + 1, []
-                while j < len(lines) and lines[j].strip() != "```":
-                    buf.append(lines[j])
-                    j += 1
-                base = os.path.basename(md)[:-3]
-                put("spec", f"{base}__L{i + 1}.yu", "\n".join(buf) + "\n")
-                i = j
-            i += 1
+    # This historical series counts only the original yulang label and
+    # preserves indentation. The executable specification also includes yu.
+    for block in blocks(os.path.join(source_root, "spec")):
+        if block.language == "yulang":
+            put("spec", f"{block.file[:-3]}__L{block.line}.yu", block.raw)
     for f in sorted(glob.glob(os.path.join(source_root, "web", "playground", "examples", "*.yu"))):
         with open(f) as source:
             put("playground", os.path.basename(f), source.read())
@@ -111,21 +103,22 @@ def run_one(binary, path, sources, flag="--types-full"):
     if "panicked" in p.stderr:
         r["status"], r["cause"] = "panic", "panic"
         return r
-    last = p.stderr.strip().splitlines()[-1] if p.stderr.strip() else ""
-    m = re.search(r":(\d+)\.\.(\d+): (.*)$", last)
+    # A diagnostic can be followed by one or more hints. Its primary
+    # message owns the byte range, including when it names an import.
+    lines = p.stderr.strip().splitlines()
+    m = re.search(r"^(?!warning: )(.+?):(\d+)\.\.(\d+): (.*)$", p.stderr, re.MULTILINE)
     r["status"] = "error"
     if m:
-        a, b = int(m.group(1)), int(m.group(2))
-        r["cause"] = m.group(3)
+        source, start, end, r["cause"] = m.groups()
+        a, b = int(start), int(end)
         # Spans in imported files refer to the module, not the entry point.
-        source = last[:m.start()]
         if source in sources:
             with open(source, "rb") as f:
                 r["snippet"] = f.read()[a:b].decode(errors="replace")[:80]
             if source != path:
                 r["source"] = source
     else:
-        r["cause"] = last[:200] or "unknown"
+        r["cause"] = lines[0][:200] if lines else "unknown"
     if r["cause"].startswith("ModuleLoad"):
         r["cause"] = "ModuleLoad"
     return r
