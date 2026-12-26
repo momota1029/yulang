@@ -2940,6 +2940,13 @@ run_cmd do
 #print axioms Yulang.Statistics.Gower.change_units
 #print axioms Yulang.Statistics.Gower.rescale
 #print axioms Yulang.Statistics.Gower.append
+#print axioms Yulang.Statistics.Spectral.rotation_dot
+#print axioms Yulang.Statistics.Spectral.inverse_step
+#print axioms Yulang.Statistics.Spectral.annihilate
+#print axioms Yulang.Statistics.Spectral.diagonal
+#print axioms Yulang.Statistics.Spectral.trace
+#print axioms Yulang.Statistics.Spectral.determinant
+#print axioms Yulang.Statistics.Spectral.inverse_on_axis
 #print axioms Yulang.Statistics.Resampling.aligned
 #print axioms Yulang.Statistics.Resampling.moving
 #print axioms Yulang.Statistics.Resampling.circular

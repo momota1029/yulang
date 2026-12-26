@@ -169,6 +169,7 @@ scripts! {
     StatsSliding => "stats/sliding.yu",
     StatsSmoothing => "stats/smoothing.yu",
     StatsSpecial => "stats/special.yu",
+    StatsSpectral => "stats/spectral.yu",
     StatsSplines => "stats/splines.yu",
     StatsStationarity => "stats/stationarity.yu",
     StatsSurvival => "stats/survival.yu",

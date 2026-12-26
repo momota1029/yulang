@@ -301,6 +301,7 @@ impl ScriptModule {
         ("std::stats::sliding", Self::StatsSliding),
         ("std::stats::smoothing", Self::StatsSmoothing),
         ("std::stats::special", Self::StatsSpecial),
+        ("std::stats::spectral", Self::StatsSpectral),
         ("std::stats::splines", Self::StatsSplines),
         ("std::stats::stationarity", Self::StatsStationarity),
         ("std::stats::survival", Self::StatsSurvival),

@@ -67,6 +67,7 @@ use std::stats::sample::*
 use std::stats::series::*
 use std::stats::sliding::*
 use std::stats::smoothing::*
+use std::stats::spectral::*
 use std::stats::splines::*
 use std::stats::stationarity::*
 use std::stats::survival::*
@@ -715,6 +716,8 @@ pub role SurvivalAnalysis 'data:
 impl SurvivalAnalysis 'data
 
 pub role MatrixStatistics 'rows:
+    pub rows.symmetric_eigen = symmetric_eigen rows
+    pub rows.symmetric_eigenvalues = symmetric_eigenvalues rows
     pub rows.matvec x = matvec rows x
     pub rows.matmul other = matmul rows other
     pub rows.crossprod = crossprod rows

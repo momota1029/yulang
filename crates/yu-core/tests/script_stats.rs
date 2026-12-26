@@ -158,6 +158,8 @@ mod resampling;
 mod responses;
 #[path = "script_stats/robust_regression.rs"]
 mod robust_regression;
+#[path = "script_stats/spectral.rs"]
+mod spectral;
 #[path = "script_stats/splines.rs"]
 mod splines;
 #[path = "script_stats/stationarity.rs"]

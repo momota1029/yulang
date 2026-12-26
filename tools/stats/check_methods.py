@@ -446,6 +446,8 @@ my d = step_survival t p
     compare("rows3", "crossprod tcrossprod")
     compare("rows3", "weighted_crossprod", "[3,1,2]")
     compare("a", "cholesky inverse_spd logdet_spd")
+    compare("a", "symmetric_eigen", apply=".axes")
+    compare("a", "symmetric_eigenvalues")
     compare("a", "factor_spd", apply=".solve [1,2,4]")
     compare("rows3", "mahalanobis", "[0,1] [[3,1],[1,2]]")
     batches.append(

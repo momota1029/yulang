@@ -194,6 +194,7 @@ say: sample.aligned fit.fitted
 - [操作変数と二段階最小二乗法](iv.md) ― `iv`
 - [生存曲線・制限平均生存時間・競合リスク](survival.md) ― `survival`
 - [Cox 比例ハザード回帰と正定値行列の計算](cox.md) ― `cox`、`matrix`
+- [実対称行列の固有値、階数と最小ノルム解](spectral.md) ― `spectral`
 
 ### 計算と作図
 

@@ -47,6 +47,8 @@ say: curve.survival_values [0,1,4,5,7,10]
 
 ## 正定値行列と二次形式　`std::stats::matrix`
 
+特異な行列や不定値の対称行列に対する計算は[固有値分解](spectral.md)を参照。
+
 ```yulang
 use std::stats::methods::*
 
