@@ -14,6 +14,8 @@ mod arithmetic;
 mod arm_conditions;
 #[path = "script_rows/attached.rs"]
 mod attached;
+#[path = "script_rows/callback_parents.rs"]
+mod callback_parents;
 #[path = "script_rows/callback_routes.rs"]
 mod callback_routes;
 #[path = "script_rows/clauses.rs"]
@@ -460,6 +462,10 @@ act log:
 my inner(x: [ask, log] _) = catch x:
     ask::get(), k -> 10
     log::get(), k -> 11
+my complete(x: [ask, log] _) = catch x:
+    ask::get(), k -> 10
+    ask::post _, k -> 12
+    log::get(), k -> 11
 my outer(x: [ask, log] _) = catch x:
     ask::get(), k -> 20
     log::get(), k -> 21
@@ -488,7 +494,7 @@ our pure x = h identity x\n"
     check(
         &src,
         &[
-            ("got", "any -> int"),
+            ("got", "any -> [ask] int"),
             ("rem", "any -> [log] int"),
             ("sibling", "int -> [ask] int"),
             ("hidden", "any -> [ask] int"),
@@ -642,9 +648,9 @@ outer (denied 1)"
                 "('a ['e] -> ['d] 'b) -> ('c -> ['e[_]] 'a) -> 'c -> ['d] 'b",
             ),
             ("hidden", "any -> [ask] int"),
-            ("captured", "any -> int"),
+            ("captured", "any -> [ask] int"),
             ("indirectly", "any -> [ask] int"),
-            ("exposed", "any -> int"),
+            ("exposed", "any -> [ask] int"),
             ("denied", "any -> [log] int"),
             ("sibling", "int -> [ask] int"),
         ],
@@ -938,7 +944,7 @@ test2 1";
         "{REQUESTS}my explicit (f: _ -> [_] _) x = catch f x: ask::get(), k -> 1
 our test x = explicit source x"
     );
-    check(&src, &[("test", "any -> int")]);
+    check(&src, &[("test", "any -> [ask] int")]);
 }
 
 #[test]
@@ -948,8 +954,8 @@ fn a_bypass_restores_the_argument_but_two_nested_handlers_do_not() {
 my visible f (g: _ -> [_] _) x = f (g x)
 my joint f (g: _ -> [_] _) x = if true: f (g x) else: g x
 my traced f (g: _ -> [_] _) x = f (f (g x))
-our restored x = joint inner source x
-our nested x = traced inner source x
+our restored x = joint complete source x
+our nested x = traced complete source x
 our standard x = visible id source x"
     );
     check(
@@ -995,7 +1001,7 @@ our public x = granted thunk"
         &[
             ("private", "any -> [ask] int"),
             ("log_only", "any -> [ask] int"),
-            ("public", "any -> int"),
+            ("public", "any -> [ask] int"),
         ],
     );
     let src = format!("{defs}\nouter (private 1)\nouter (log_only 1)\nouter (public 1)");

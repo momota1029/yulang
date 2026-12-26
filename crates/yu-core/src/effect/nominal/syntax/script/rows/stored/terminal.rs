@@ -137,7 +137,13 @@ impl Inspection {
             .collect();
         let mut slots = Selections::default();
         if d.stored
-            .solve(&items[i], &wanted, &d.attached, Some(&mut slots))
+            .solve(
+                &items[i],
+                &wanted,
+                &d.attached,
+                &d.effects.catalog,
+                Some(&mut slots),
+            )
             .is_ok()
         {
             d.stored.terminal = Some(Box::new(Solved {

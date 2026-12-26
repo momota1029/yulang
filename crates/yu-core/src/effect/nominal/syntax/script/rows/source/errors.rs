@@ -50,6 +50,7 @@ impl Source<'_, '_> {
                 permission: Permission::Only(parents),
                 names,
                 keys: keys.clone().into(),
+                ..Default::default()
             },
         );
         self.g.residual(action, keys, latent);

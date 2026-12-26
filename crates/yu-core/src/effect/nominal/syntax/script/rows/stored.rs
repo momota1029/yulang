@@ -188,6 +188,7 @@ impl Store {
         site: &Node,
         public: &exports::Public,
         catalog: &attached::Catalog,
+        effects: &effects::Catalog,
     ) -> Check<()> {
         if self.uses.is_empty() {
             return Ok(());
@@ -204,13 +205,13 @@ impl Store {
             }
             self.resolved.clear();
             let mut latest = terminal::Selections::default();
-            self.solve(site, &wanted, catalog, Some(&mut latest))?;
+            self.solve(site, &wanted, catalog, effects, Some(&mut latest))?;
             if !early.agrees(&latest) {
                 return Err(inconsistent(site));
             }
             return Ok(());
         }
-        self.solve(site, &wanted, catalog, None)
+        self.solve(site, &wanted, catalog, effects, None)
     }
 
     fn solve(
@@ -218,9 +219,10 @@ impl Store {
         site: &Node,
         wanted: &HashSet<*const Scheme>,
         catalog: &attached::Catalog,
+        effects: &effects::Catalog,
         selections: Option<&mut terminal::Selections>,
     ) -> Check<()> {
-        let mut g = Graph::with_outputs(catalog);
+        let mut g = Graph::with_outputs(catalog, effects);
         let mut slots = Vec::new();
         let mut exports = Vec::new();
         let mut weak_ops = Vec::new();

@@ -10,8 +10,12 @@ pub(super) enum Discharge {
 }
 
 impl Graph {
-    pub(in super::super) fn with_outputs(catalog: &attached::Catalog) -> Self {
+    pub(in super::super) fn with_outputs(
+        catalog: &attached::Catalog,
+        effects: &effects::Catalog,
+    ) -> Self {
         Self {
+            siblings: (!effects.siblings.is_empty()).then(|| effects.siblings.clone()),
             outputs: catalog.outputs.clone(),
             enum_parameters: catalog.kinds.descriptions.clone(),
             option_owner: catalog.option_owner,

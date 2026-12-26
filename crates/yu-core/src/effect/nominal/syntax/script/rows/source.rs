@@ -47,7 +47,7 @@ impl Driver<'_> {
         ty: &Node,
         site: &Node,
     ) -> Check<()> {
-        let mut graph = Graph::with_outputs(&self.attached);
+        let mut graph = Graph::with_outputs(&self.attached, &self.effects.catalog);
         let callee = scheme.instantiate(&mut graph);
         let input = cb
             .input
@@ -1265,6 +1265,7 @@ fn annotate_parameter(
             products::annotate_endpoint(d, g, f.output, output, true)?;
         }
         if !matches!(cb.grant.permission, Permission::Hidden) {
+            g.callback_rows.insert(f.latent);
             g.grants.insert(f.latent, cb.grant);
         }
     } else if let Some(row) = annotation(ty) {

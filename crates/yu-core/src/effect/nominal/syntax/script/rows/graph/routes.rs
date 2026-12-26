@@ -167,7 +167,7 @@ impl Graph {
         let mut seen = HashSet::new();
         #[cfg(test)]
         let mut order = Vec::new();
-        let mut seeds = self.operations.iter();
+        let mut seeds = self.operations.iter().map(|(i, op)| (i, op));
         let mut converted = VecDeque::new();
         while let Some((start, op)) = seeds.next().or_else(|| converted.pop_front()) {
             let key = (op.parent, op.op);
@@ -189,7 +189,24 @@ impl Graph {
                     if !self.conversions.is_empty()
                         && let Some(next) = self.conversions.get(&(i, key))
                     {
-                        converted.push_back(next);
+                        converted.push_back((&next.0, &next.1));
+                    }
+                    // Inline lambdas and recursive calls can receive an
+                    // actual callback before a scheme exists. Probe the
+                    // whole boundary, keeping the original source key.
+                    if self.callback_rows.contains(&i)
+                        && let Some(exit) = self.exits.get(&i)
+                        && let Some(ops) = self.siblings.as_ref().and_then(|xs| xs.get(&op.parent))
+                    {
+                        for target in &exit.targets {
+                            if !self.reaches(i, *target, key, |_| {})
+                                && ops
+                                    .iter()
+                                    .any(|&k| self.reaches(i, *target, (op.parent, k), |_| {}))
+                            {
+                                converted.push_back((target, op));
+                            }
+                        }
                     }
                     visible[i].push(op.clone());
                     false

@@ -216,6 +216,14 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Filtered.route_exact
 #print axioms Fresh.Effect.ScriptRows.Filtered.nested_forward
 #print axioms Fresh.Effect.ScriptRows.Filtered.summary_exact
+#print axioms Fresh.Effect.ScriptRows.Callback.member
+#print axioms Fresh.Effect.ScriptRows.Callback.signed
+#print axioms Fresh.Effect.ScriptRows.Callback.raw_residual
+#print axioms Fresh.Effect.ScriptRows.Callback.projected
+#print axioms Fresh.Effect.ScriptRows.Callback.graph_projected
+#print axioms Fresh.Effect.ScriptRows.Callback.upper
+#print axioms Fresh.Effect.ScriptRows.Callback.Examples.siblings
+#print axioms Fresh.Effect.ScriptRows.Callback.Examples.outer_weight
 #print axioms Fresh.Effect.ScriptRows.Covariant.absorbs
 #print axioms Fresh.Effect.ScriptRows.Covariant.includes
 #print axioms Fresh.Effect.ScriptRows.Covariant.reverse_iff

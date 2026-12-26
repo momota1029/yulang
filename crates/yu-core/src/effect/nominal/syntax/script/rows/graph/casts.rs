@@ -90,7 +90,7 @@ impl Graph {
                     trace: uses::Trace::default(),
                 })
             }),
-            ..Self::with_outputs(&d.attached)
+            ..Self::with_outputs(&d.attached, &d.effects.catalog)
         }
     }
 

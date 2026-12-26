@@ -1691,7 +1691,7 @@ impl Driver<'_> {
         Ok(rows::Grant {
             permission,
             names,
-            keys: Box::default(),
+            ..Default::default()
         })
     }
 

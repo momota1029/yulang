@@ -369,6 +369,10 @@ pub(super) struct Graph {
     pub(super) repeated_emissions: HashSet<(Id, Key)>,
     before_collapse: Option<Box<families::count::Projection>>,
     operations: Vec<(Id, Operation)>,
+    siblings: Option<Rc<HashMap<u64, Box<[u64]>>>>,
+    // The input and private filters of an ordinary callback. Never mark
+    // a shared output, which can also carry a direct computation.
+    pub(super) callback_rows: PortSet,
     conversions: HashMap<(Id, Key), (Id, Operation)>,
     families: Option<Box<families::Routes>>,
     visible: Vec<Vec<Operation>>,
@@ -1039,11 +1043,12 @@ impl Graph {
         result
     }
 
-    pub fn consume(&mut self, arg: Id, receiver: Id, mask: Permission, to: Id) {
+    pub fn consume(&mut self, arg: Id, receiver: Id, mask: Permission, to: Id) -> Id {
         let r = self.row();
         self.calls.insert(r, (receiver, mask));
         self.include(arg, r);
         self.include(r, to);
+        r
     }
 
     // Resolving a pending call or method can itself supply the first
@@ -1546,6 +1551,7 @@ impl Graph {
         self.split_receivers();
         self.forward_arguments();
         self.resolve_consumers();
+        self.restrict_callback_filters();
         // A cut introduced for a default is not a protection boundary.
         // Reconstruct its visibility after opening a scheme too, so a
         // surrounding catch can subtract the fallback's requests.

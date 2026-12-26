@@ -103,14 +103,14 @@ seen()"#;
             ("hidden", "(() -> ['e] 'a) -> ['e] 'a"),
             ("direct", "() -> [ask] int"),
             ("visible", "(() -> ['e[ask]] 'a) -> ['e] 'a"),
-            ("seen", "() -> int"),
+            ("seen", "() -> [ask] int"),
         ],
     );
     assert_eq!(
         compile(src).run(&mut Vec::new(), 128).unwrap(),
         ["14", "10", "9", "7"]
     );
-    for name in ["direct", "post"] {
+    for name in ["direct", "post", "seen"] {
         let bad = src.replace(&format!("{name} () ="), &format!("{name} () : [] int ="));
         let e = Prelude::standard()
             .unwrap()
@@ -241,7 +241,7 @@ catch local true:
     check(
         src,
         &[
-            ("local", "bool -> [log] int"),
+            ("local", "bool -> [ask, log] int"),
             ("hidden", "bool -> [ask, log] int"),
         ],
     );

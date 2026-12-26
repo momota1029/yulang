@@ -54,7 +54,7 @@ impl Driver<'_> {
                 {
                     continue;
                 }
-                let mut probe = Graph::with_outputs(&self.attached);
+                let mut probe = Graph::with_outputs(&self.attached, &self.effects.catalog);
                 let id = probe.port();
                 if annotate_value(self, &mut probe, id, ty, true).is_none() {
                     continue;

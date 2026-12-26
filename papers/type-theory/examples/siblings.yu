@@ -13,5 +13,11 @@ pub on_peek(f: () -> [box] _) = catch f():
 pub read() = box::get()
 pub hit() = on_get read
 pub miss() = on_peek read
-say: hit()
-say: on_get miss
+
+my outer(n: int, f: () -> [box] _) = catch f():
+    box::get(), k -> n
+    box::peek(), k -> 2
+    x -> x
+
+say: outer 1 hit
+say: outer 1 miss

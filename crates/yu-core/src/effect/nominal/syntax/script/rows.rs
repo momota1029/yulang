@@ -560,6 +560,9 @@ pub(super) struct Callback {
 pub(super) struct Grant {
     pub permission: Permission,
     pub names: Vec<String>,
+    // A lifted lexical capture reconnects an existing input. It does
+    // not introduce a new function argument at the point of capture.
+    pub captured: bool,
     // All declared operations, including those absent from the arms.
     // A computation can advertise a residual only after removing all.
     pub keys: Box<[Key]>,
@@ -570,6 +573,7 @@ impl Default for Grant {
         Self {
             permission: Permission::Hidden,
             names: vec![],
+            captured: false,
             keys: Box::default(),
         }
     }
@@ -1066,6 +1070,9 @@ impl Instance<'_> {
                         g.opened.insert(latent, grant.clone());
                     }
                     let r = self.tail(g, *i);
+                    if !grant.captured {
+                        g.callback_rows.insert(r);
+                    }
                     // A weak binding can project the shared tail itself
                     // when the module is closed, across several uses.
                     if self.stored.is_some() {
@@ -1075,6 +1082,7 @@ impl Instance<'_> {
                 }
                 Atom::Return(i, view, removed, plan) => {
                     let r = self.tail(g, *i);
+                    let callback = g.callback_rows.contains(&r);
                     let mut r = r;
                     for (source, cut) in suffixes {
                         if source == i {
@@ -1091,10 +1099,16 @@ impl Instance<'_> {
                         g.repeated.insert(repeated);
                         r = repeated;
                     }
+                    if callback && (many || !suffixes.is_empty()) {
+                        g.callback_rows.insert(r);
+                    }
                     if let Some(plan) = plan {
                         chains.connect(self, g, plan, r, latent);
                     } else if !removed.is_empty() {
-                        g.residual(r, removed.clone(), latent);
+                        let cut = g.residual(r, removed.clone(), latent);
+                        if callback {
+                            g.callback_rows.insert(cut);
+                        }
                     } else if *view == Transport::Forward {
                         g.forward(r, latent);
                     } else {

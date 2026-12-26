@@ -1466,7 +1466,8 @@ impl Prelude {
                 (label, scheme)
             })
             .collect();
-        d.stored.finish(&root, &public, &d.attached)?;
+        d.stored
+            .finish(&root, &public, &d.attached, &d.effects.catalog)?;
         entry.warnings.replace(d.ambiguities(&root));
         let mut captured = None;
         let report = match report {

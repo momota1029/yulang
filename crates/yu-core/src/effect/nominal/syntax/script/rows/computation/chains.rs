@@ -87,7 +87,7 @@ impl ChainBuilder {
 // its captured weak slots. Keep a distinct incoming edge per origin.
 #[derive(Default)]
 pub(in super::super) struct OpenChains<'a> {
-    table: Option<(&'a Arc<[(Id, Transfer)]>, Id)>,
+    table: Option<(&'a Arc<[(Id, Transfer)]>, Id, bool)>,
     inputs: Vec<Id>,
     pending: Vec<Id>,
 }
@@ -105,11 +105,12 @@ impl<'a> OpenChains<'a> {
             Plan::Graph(p) => return instance.replay(g, p, from, to),
             Plan::Chain(c) => c,
         };
+        let callback = g.callback_rows.contains(&from);
         if self
             .table
-            .is_none_or(|(a, out)| out != to || !Arc::ptr_eq(a, &chain.links))
+            .is_none_or(|(a, out, cb)| cb != callback || out != to || !Arc::ptr_eq(a, &chain.links))
         {
-            self.table = Some((&chain.links, to));
+            self.table = Some((&chain.links, to, callback));
             self.inputs.clear();
             self.inputs.resize(chain.links.len() + 1, Id::MAX);
             self.inputs[0] = to;
@@ -125,7 +126,10 @@ impl<'a> OpenChains<'a> {
             };
             let r = g.row();
             let target = instance.tail(g, *receiver);
-            g.consume(r, target, mask.clone(), self.inputs[*next]);
+            let cut = g.consume(r, target, mask.clone(), self.inputs[*next]);
+            if callback {
+                g.callback_rows.insert(cut);
+            }
             self.inputs[id] = r;
         }
         g.include(from, self.inputs[chain.head]);

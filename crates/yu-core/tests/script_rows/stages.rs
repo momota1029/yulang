@@ -9,7 +9,7 @@ my skip (a: [_] _) = 2
 my send (a: [_] _) = log::get()
 my strict a = 3
 my later (a: [ask] _) y = a
-my after (a: [ask] _) y = inner a
+my after (a: [ask] _) y = complete a
 my delayed (a: [ask] _) f = f a
 my pass f (a: [ask] _) = f a
 ";
@@ -54,9 +54,9 @@ fn a_computation_can_reach_only_a_later_arrow() {
         "{REQUESTS}{COMBINATORS}our deferred x = compose later source x
 our caught x = compose after source x
 our guarded x = hidden after source x
-our nested x = compose (pass inner) source x
+our nested x = compose (pass complete) source x
 our ignored x = compose delayed source x drop
-our handled x = compose delayed source x inner
+our handled x = compose delayed source x complete
 outer (deferred 1 2)
 outer (caught 1 2)
 outer (guarded 1 2)
@@ -86,7 +86,7 @@ fn conditional_release_survives_regeneralizing_a_later_callback() {
     let src = format!(
         "{REQUESTS}{COMBINATORS}our via f (g: _ -> [ask] _) x = compose delayed g x f
 our stage (g: _ -> [ask] _) x = compose delayed g x
-our captured x = via inner source x
+our captured x = via complete source x
 our ignored x = stage source x drop
 our eager x = stage source x strict
 outer (captured 1)
@@ -126,10 +126,10 @@ my run f x = wait x f
 my both f = f (ask::get()) + ask::get()
 our first x = hit drop
 our second x = hit inner
-our third x = named inner
+our third x = named complete
 our fourth x = masked drop
 our fifth x = masked inner
-our sixth x = run inner x
+our sixth x = run complete x
 our seventh x = run strict x
 our eighth x = both inner
 outer (first 1)
@@ -164,9 +164,9 @@ outer (eighth 1)"
 fn partial_application_preserves_the_remaining_permission() {
     let src = format!(
         "{REQUESTS}{COMBINATORS}our part f = compose f
-my stored = compose inner
+my stored = compose complete
 my wrap f g x = compose f g x
-our passed x = part inner source x
+our passed x = part complete source x
 our saved x = stored source x
 our unused x = part drop source x
 our guarded x = wrap inner source x

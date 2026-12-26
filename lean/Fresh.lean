@@ -39,6 +39,7 @@ import Fresh.ScriptRowHandlers
 import Fresh.ScriptClauseExamples
 import Fresh.ScriptAnnotations
 import Fresh.ScriptRowPermissions
+import Fresh.ScriptCallbackParents
 import Fresh.ScriptRowComposition
 import Fresh.ScriptRowStages
 import Fresh.ScriptRowProbe

@@ -39,6 +39,8 @@ pub(in super::super) struct Catalog {
     pub(super) hosts: HashMap<usize, HostOp>,
     pub(super) instances: HashMap<u64, Vec<Node>>,
     by_parent: HashMap<u64, HashMap<String, usize>>,
+    // Shared with inference graphs. Singleton parents need no expansion.
+    pub(in super::super) siblings: Rc<HashMap<u64, Box<[u64]>>>,
     pub(super) ops: Vec<Signature>,
     pub(super) replies: HashMap<usize, Payload>,
     named_replies: Vec<(usize, Node)>,
@@ -927,6 +929,11 @@ impl Catalog {
     }
 
     pub(super) fn members(&mut self, parent: u64, entries: HashMap<String, usize>) {
+        if entries.len() > 1 {
+            let mut keys: Box<[_]> = entries.values().map(|&i| self.ops[i].mark.op).collect();
+            keys.sort_unstable();
+            Rc::make_mut(&mut self.siblings).insert(parent, keys);
+        }
         self.by_parent.insert(parent, entries);
     }
 
