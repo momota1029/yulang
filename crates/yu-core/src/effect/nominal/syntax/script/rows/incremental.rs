@@ -11,6 +11,7 @@ use super::super::super::{
 use super::*;
 use crate::recursive::{branch::BodyCache, graph::Group as LexicalGroup};
 use rowan::GreenNode;
+use smallvec::SmallVec;
 #[cfg(test)]
 mod code_tests;
 mod declarations;
@@ -54,6 +55,7 @@ pub struct InferenceStats {
     pub reused_requests: usize,
     /// Requests re-keyed in a compatible quote. Full solves count neither.
     pub changed_requests: usize,
+    /// Number of previous distinct file names kept, including across a fresh insertion.
     pub reused_names: usize,
     /// Ordinary function inputs read from the current file before solving.
     pub read_declarations: usize,
@@ -154,12 +156,14 @@ impl Incremental {
                 None,
             ),
         };
+        let mut next = Snapshot::default();
         let mut revision = Revision {
             reuse_front,
             change,
             reuse_code,
-            old: &self.previous,
-            next: Snapshot::default(),
+            old: &mut self.previous,
+            name_insertion: None,
+            next: &mut next,
             pool: &mut self.pool,
             stats: InferenceStats::default(),
             compatible: false,
@@ -193,10 +197,12 @@ impl Incremental {
         self.stats.reused_objects = revision.next.objects.reused;
         self.stats.reindexed_objects = revision.next.objects.reindexed;
         self.stats.reused_dictionaries = revision.next.evidence.finish();
+        let change = revision.change.take();
         if result.is_ok() {
-            let Revision {
-                mut next, change, ..
-            } = revision;
+            revision.commit_names();
+        }
+        drop(revision);
+        if result.is_ok() {
             next.inherit_index(&mut self.previous, change);
             self.previous = next;
         }
@@ -226,15 +232,15 @@ struct Snapshot {
 
 struct Component {
     inputs: Inputs,
-    output: Vec<Arc<Scheme>>,
+    output: SmallVec<[Arc<Scheme>; 1]>,
 }
 
 #[derive(PartialEq, Eq)]
 pub(super) struct Inputs {
-    members: Vec<(usize, GreenNode)>,
+    members: SmallVec<[(usize, GreenNode); 1]>,
     // Retain the target as well as its identity. Arena addresses can
     // only be compared while the corresponding allocations are live.
-    dependencies: Vec<(usize, Interface)>,
+    dependencies: SmallVec<[(usize, Interface); 1]>,
 }
 
 struct Interface(Arc<Scheme>);
@@ -249,8 +255,9 @@ pub(in super::super) struct Revision<'a> {
     change: Option<Change>,
     reuse_front: bool,
     reuse_code: bool,
-    old: &'a Snapshot,
-    next: Snapshot,
+    old: &'a mut Snapshot,
+    name_insertion: Option<modules::NameInsertion>,
+    next: &'a mut Snapshot,
     pool: &'a mut pool::Pool,
     stats: InferenceStats,
     compatible: bool,
@@ -406,7 +413,7 @@ impl Revision<'_> {
         }
         if eligible && !roles && !self.compatible {
             self.insertion =
-                insertion::Insertion::between(self.old, &self.next, self.change.as_ref(), group);
+                insertion::Insertion::between(self.old, self.next, self.change.as_ref(), group);
         }
         eligible
     }
@@ -436,8 +443,10 @@ impl Revision<'_> {
         if schedule.changed {
             return false;
         }
-        let mut members = Vec::with_capacity(indices.len());
-        let mut dependencies = Vec::new();
+        // Keep the common singleton and its first edge inside the entry.
+        // Larger components retain the same membership and dependency order.
+        let mut members = SmallVec::with_capacity(indices.len());
+        let mut dependencies = SmallVec::new();
         for &i in indices {
             let f = &group[i];
             let Some(item) = f.body.ancestors().find(|n| n.kind() == K::BindingStatement) else {
@@ -514,7 +523,7 @@ impl Revision<'_> {
                 return;
             }
         }
-        let mut output = Vec::with_capacity(indices.len());
+        let mut output = SmallVec::with_capacity(indices.len());
         for &i in indices {
             let Some(s) = group[i].inferred.get() else {
                 return;

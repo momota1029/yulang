@@ -111,3 +111,56 @@ fn many_reads_keep_the_walker_and_unverified_documents_never_reopen_inputs() {
     assert_eq!(change(&mut s, &mut src, "7", "80"), "80\n");
     counts(&s, 3, 0);
 }
+
+#[test]
+fn fresh_insertions_keep_private_shadows_and_undo_failed_moves() {
+    fn check(s: &Incremental, reused: usize) {
+        assert_eq!(s.stats().reused_names, reused, "{:?}", s.stats());
+        let snap = &s.previous;
+        snap.names
+            .check_table(&snap.surface.as_ref().unwrap().1.root);
+    }
+    let mut s = Incremental::default();
+    let initial = "my f x = 1\nsay (f 0)\nmy f x = 2\nsay (f 0)";
+    assert_eq!(compare(&mut s, initial), "1\n2\n");
+    check(&s, 0);
+    let shifted = format!("our café x = f x\n{initial}");
+    assert_eq!(compare(&mut s, &shifted), "1\n2\n");
+    check(&s, 1);
+    let at = shifted.rfind("my f").unwrap();
+    let broken = "our gap x = missing x\n";
+    let mut candidate = shifted.clone();
+    candidate.insert_str(at, broken);
+    let expected = Prelude::standard()
+        .unwrap()
+        .inspect_script(candidate.into())
+        .err()
+        .unwrap();
+    assert_eq!(
+        s.inspect_edit(at..at, broken).err(),
+        Some(EditError::Compile(expected))
+    );
+    assert!(s.matches_source(&shifted));
+    check(&s, 2);
+    let mut next = shifted.clone();
+    next.insert_str(at, "our gap x = f x\n");
+    assert_eq!(compare(&mut s, &next), "1\n2\n");
+    check(&s, 2);
+    assert_eq!(
+        change(&mut s, &mut next, "", "\n()\nour last y = gap y"),
+        "1\n2\n"
+    );
+    check(&s, 3);
+    assert_eq!(change(&mut s, &mut next, "2", "23"), "1\n23\n");
+    check(&s, 4);
+    assert_eq!(
+        change(
+            &mut s,
+            &mut next,
+            "our gap x = f x\n",
+            "our gap x = café x\n"
+        ),
+        "1\n23\n"
+    );
+    check(&s, 4);
+}

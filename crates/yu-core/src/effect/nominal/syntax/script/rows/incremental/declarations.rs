@@ -38,12 +38,39 @@ impl Declarations {
     }
 }
 
+// The old table has one owner again when compile_reporting drops its link.
+// Keep the undo record until the entire revision has succeeded.
+impl Drop for Revision<'_> {
+    fn drop(&mut self) {
+        if let Some(insertion) = self.name_insertion.take() {
+            self.old.names.undo(insertion);
+        }
+    }
+}
+
 impl Revision<'_> {
     pub(in super::super::super) fn file_scope(&mut self, items: &[Node]) -> Check<Link> {
         if self.reuse_front
             && self.plain_script()
             && let Some(change) = &self.change
         {
+            if let Change::Declaration {
+                removed,
+                added,
+                fresh: true,
+                ..
+            } = change
+            {
+                let start = removed.start.div_ceil(2);
+                let end = (removed.start + added).div_ceil(2);
+                if let Some((scope, insertion)) = self.old.names.insert(items, start..end) {
+                    self.stats.reused_names = scope.file_binding_count() - 1;
+                    self.name_insertion = Some(insertion);
+                    // Until publication the new vector holds just the inserted slots.
+                    self.next.declarations.0.resize(end - start, None);
+                    return Ok(scope);
+                }
+            }
             self.next
                 .declarations
                 .inherit(&self.old.declarations, items, change);
@@ -58,6 +85,21 @@ impl Revision<'_> {
         })
     }
 
+    pub(super) fn commit_names(&mut self) {
+        let Some(insertion) = self.name_insertion.take() else {
+            return;
+        };
+        self.next.names = std::mem::take(&mut self.old.names);
+        let at = insertion.statements.start;
+        let slots = &mut self.old.declarations.0;
+        // Trailing expressions need not have occupied slots in the old file.
+        if slots.len() < at {
+            slots.resize(at, None);
+        }
+        slots.splice(at..at, self.next.declarations.0.drain(..));
+        std::mem::swap(&mut self.next.declarations, &mut self.old.declarations);
+    }
+
     pub(in super::super::super) fn binding(
         &mut self,
         d: &mut Driver<'_>,
@@ -65,22 +107,39 @@ impl Revision<'_> {
         item: &Node,
     ) -> Check<(String, Data)> {
         let input = &mut self.next.declarations;
-        if let Some(saved) = input.get(i) {
-            if let Some(opened) = saved.open(d, i, item) {
-                self.stats.shared_declarations += 1;
-                return Ok(opened);
+        // The old slots remain read-only until the entire check succeeds.
+        let (saved, slot) = if let Some(gap) = &self.name_insertion {
+            let range = &gap.statements;
+            if range.contains(&i) {
+                (None, Some(i - range.start))
+            } else {
+                let old = if i < range.start { i } else { i - range.len() };
+                (
+                    self.old.declarations.get(old).filter(|f| f.matches(item)),
+                    None,
+                )
             }
-            input.0[i] = None;
+        } else {
+            (input.get(i), Some(i))
+        };
+        if let Some(saved) = saved
+            && let Some(opened) = saved.open(d, i, item)
+        {
+            self.stats.shared_declarations += 1;
+            return Ok(opened);
         }
         self.stats.read_declarations += 1;
         let (name, value) = d.binding(&mut Env::at(Some(i)), item, None)?;
         if self.reuse_front
-            && let Some(saved) = Declaration::record(item, &name, &value)
+            && let Some(slot) = slot
         {
-            if input.0.len() <= i {
-                input.0.resize(i + 1, None);
+            let saved = Declaration::record(item, &name, &value).map(Rc::new);
+            if slot < input.0.len() {
+                input.0[slot] = saved;
+            } else if saved.is_some() {
+                input.0.resize(slot, None);
+                input.0.push(saved);
             }
-            input.0[i] = Some(Rc::new(saved));
         }
         Ok((name, value))
     }

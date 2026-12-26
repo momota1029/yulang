@@ -16,6 +16,8 @@ mod chapters;
 mod conversions;
 use super::prelude::ScriptModule;
 use super::surface::Sites;
+mod file_names;
+pub(super) use file_names::NameInsertion;
 mod files;
 pub(super) type Sources = HashMap<PathBuf, std::sync::Arc<str>>;
 use files::Directories;
@@ -215,8 +217,9 @@ pub enum ModuleError {
 
 // A file may expose several names from one pattern. Keep each internal
 // key with its binder, so all uses borrow the same spelling. FileNames
-// reuses these entries only while the ordered headers are unchanged.
+// also keeps these entries across verified insertions of fresh names.
 #[derive(Clone)]
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 struct Local {
     position: usize,
     key: String,
@@ -233,11 +236,28 @@ impl Local {
     }
 
     fn new(position: usize, projection: Option<&str>) -> Self {
-        let key = match projection {
-            Some(name) => format!("@{position}:{name}"),
-            None => format!("@{position}"),
-        };
-        Self { position, key }
+        if let Some(name) = projection {
+            let mut slot = Self {
+                position,
+                key: String::new(),
+            };
+            slot.project(position, name);
+            slot
+        } else {
+            Self {
+                position,
+                key: format!("@{position}"),
+            }
+        }
+    }
+
+    fn project(&mut self, position: usize, name: &str) {
+        use std::fmt::Write;
+        self.position = position;
+        self.key.clear();
+        let digits = position.checked_ilog10().unwrap_or(0) as usize + 1;
+        self.key.reserve(name.len() + 2 + digits);
+        write!(self.key, "@{position}:{name}").unwrap();
     }
 }
 
@@ -336,8 +356,7 @@ impl Link {
         cache: Option<(&FileNames, &mut FileNames, &mut usize)>,
         saved_name: impl Fn(usize) -> Option<&'a str>,
     ) -> Result<Self, Diagnostic> {
-        let mut frame = Scope::default();
-        if let Some((old, next, count)) = cache {
+        let local = if let Some((old, next, count)) = cache {
             let mut bindings = 0;
             next.headers = items
                 .iter()
@@ -360,18 +379,25 @@ impl Link {
                     old.names.len().min(bindings),
                 )?);
             }
-            frame.local = next.names.clone();
+            next.names.clone()
         } else {
-            frame.local = Rc::new(Self::binders(items, saved_name, 0)?);
-        }
-        Ok(Self {
+            Rc::new(Self::binders(items, saved_name, 0)?)
+        };
+        Ok(Self::file_frame(items, local))
+    }
+
+    fn file_frame(items: &[Node], local: Rc<Locals>) -> Self {
+        Self {
             entry: items.first().and_then(|n| n.ancestors().last()),
             items: items.to_vec(),
             flat: true,
             owners: vec![0; items.len()],
-            scopes: vec![frame],
+            scopes: vec![Scope {
+                local,
+                ..Scope::default()
+            }],
             ..Self::default()
-        })
+        }
     }
 
     pub(super) fn file_binding_count(&self) -> usize {

@@ -1266,7 +1266,13 @@ impl Prelude {
         for (name, sum) in sums {
             d.declare_variants(&sum, name)?;
         }
-        kinds::install(&mut d, stream)?;
+        if plain && link.is_none() {
+            // local::flat excludes type syntax and nominal declarations.
+            // Keep the ordinary registry finalization for the prelude.
+            kinds::install(&mut d, std::iter::empty)?;
+        } else {
+            kinds::install(&mut d, stream)?;
+        }
         d.attached.list_keys |= d.attached.kinds.active;
         for role in &roles {
             d.declare_results(role)?;
@@ -1404,7 +1410,7 @@ impl Prelude {
                 bindings.sort_unstable_by(|a, b| a.0.cmp(&b.0));
                 for (name, value) in bindings {
                     let key = at.binding_key(&name);
-                    if let Some(label) = exports::public_name(item, &name, Some(at)) {
+                    if let Some(label) = exports::public_name(item, name, at) {
                         if scope.external_value(i, &key) {
                             external.insert(label.clone());
                         }

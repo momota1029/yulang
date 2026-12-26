@@ -38,7 +38,11 @@ pub(super) struct Pending {
 }
 
 pub(super) fn visibility(node: &Node) -> Option<bool> {
-    tokens(node).find_map(|t| match t.kind() {
+    green_visibility(&node.green())
+}
+
+fn green_visibility(header: &rowan::GreenNodeData) -> Option<bool> {
+    super::super::spellings(header).find_map(|(kind, _)| match kind {
         K::OurKw => Some(false),
         K::PubKw => Some(true),
         _ => None,
@@ -745,10 +749,7 @@ impl Link {
 
     pub(in super::super) fn external_value(&self, position: usize, key: &str) -> bool {
         (self.widened.contains(key)
-            || self.items[position]
-                .first_child()
-                .as_ref()
-                .and_then(visibility)
+            || binding_header(&self.items[position].green()).and_then(green_visibility)
                 == Some(true))
             && self.external_path(self.owners[position])
     }

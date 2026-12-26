@@ -464,7 +464,7 @@ impl Driver<'_> {
             }
             for name in names {
                 let key = at.binding_key(&name);
-                if let Some(label) = exports::public_name(item, &name, Some(at)) {
+                if let Some(label) = exports::public_name(item, name, at) {
                     published.push((label, key.clone()));
                 }
                 self.globals.insert(key, value.clone());

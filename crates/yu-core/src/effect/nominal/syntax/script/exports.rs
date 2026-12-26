@@ -52,15 +52,16 @@ impl Data {
 
 pub(in super::super) fn public_name(
     item: &Node,
-    name: &str,
-    at: Option<modules::At<'_>>,
+    name: String,
+    at: modules::At<'_>,
 ) -> Option<String> {
     if name == "_" || !public(item) {
         return None;
     }
-    match at {
-        Some(at) => at.public_name(name),
-        None => Some(name.to_owned()),
+    if at.link.flat {
+        Some(name)
+    } else {
+        at.public_name(&name)
     }
 }
 
@@ -94,11 +95,25 @@ pub(super) fn finish(
     stored: &rows::Store,
     mut report: Option<&mut Types>,
 ) -> Vec<(String, Arc<Scheme>)> {
-    let mut inferred = Vec::with_capacity(public.len());
+    let mut inferred: Vec<(String, Arc<Scheme>)> = Vec::with_capacity(public.len());
+    if let Some(types) = report.as_deref_mut() {
+        types.reserve(public.len());
+    }
     for (name, slot) in public {
         let scheme = slot.and_then(|s| stored.public(s));
         if let Some(types) = report.as_deref_mut() {
-            types.push((name.clone(), scheme.as_ref().map(ToString::to_string)));
+            // Adjacent exports often have the same interned scheme. Compare
+            // the final public interfaces while both are still live.
+            let text = scheme.as_ref().map(|s| {
+                if let Some((_, previous)) = inferred.last()
+                    && Arc::ptr_eq(previous, s)
+                    && let Some((_, Some(rendered))) = types.last()
+                {
+                    return rendered.clone();
+                }
+                s.to_string()
+            });
+            types.push((name.clone(), text));
         }
         if let Some(s) = scheme {
             inferred.push((name, s));
