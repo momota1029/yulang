@@ -26,6 +26,11 @@ impl Op {
     // Keep a view borrowed through the entire conversion. Only the
     // first spelling of each distinct key must survive the grouping.
     pub(super) fn project(self, list: &List) -> Option<(List, List)> {
+        if matches!(self, Self::Levels)
+            && let Some(result) = levels::delimited(list)
+        {
+            return Some(result);
+        }
         if let Some(fields) = list.fields() {
             return match self {
                 Self::Levels => levels::from_fields(fields),

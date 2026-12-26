@@ -7,6 +7,9 @@ use std::{
     hash::BuildHasher,
 };
 
+mod direct;
+pub(super) use direct::encode as delimited;
+
 pub(super) fn levels(items: &[Value]) -> Option<(List, List)> {
     let (names, codes) = encode(items.iter(), |v| match v {
         Value::Text(s) => Some(s.as_ref()),

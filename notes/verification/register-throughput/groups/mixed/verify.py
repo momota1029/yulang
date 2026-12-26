@@ -206,6 +206,13 @@ def check_sales(before, after):
     ] for key in order]
     check_file(before, after, "many-keys", rows, newline="\r\n \t\r\n", end="")
 
+    # A regular column with outliers between the sampled positions.
+    # Check new codes across both dictionaries and repeated exceptions.
+    keys = [f"section-{(i * 31) % 1000:03}" for i in range(16384)]
+    for i, key in enumerate(["Section-031", "section-?62", "", "section-0", "section-000-extra"]):
+        keys[i + 65] = keys[-i - 1] = key
+    check_file(before, after, "outlier-keys", [(key, "1.5", "2.25") for key in keys], end="")
+
     # Exercise plain adjacent boundaries through the file host, just
     # below and on either side of its direct-read threshold. Include
     # empty keys and signs next to the final unterminated field.
