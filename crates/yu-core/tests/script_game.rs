@@ -286,3 +286,31 @@ scenes 200 120 title: \(f,s) ->
     );
     assert_eq!(output, "title\nflight 0\nflight 1\nscore 1\ntitle\n");
 }
+
+#[test]
+fn snapshots_trim_branch_and_replay_while_the_clock_carries_fractional_ticks() {
+    let output = play(
+        r#"use std::game::*
+my $t = timeline 3 0
+for i in 1..4:
+    &t = remember $t i
+&t = replay_start $t
+for _ in 0..<4:
+    say $t.current
+    &t = replay_step $t
+&t = remember(rewind $t,9)
+say: replay_step($t).current
+say: rewind($t).current
+say: rewind(remember(timeline 1 "old","new")).current
+my $carry = 0
+for speed in [25,0,25,100,25,25]:
+    my time = time_scale 1 speed $carry
+    &carry = time.carry
+    say "%{time.steps} %{time.carry}""#,
+        |_| panic!("replaying stored values must not touch a window or speaker"),
+    );
+    assert_eq!(
+        output,
+        "2\n3\n4\n4\n9\n3\nnew\n0 25\n0 25\n0 50\n1 50\n0 75\n1 0\n"
+    );
+}

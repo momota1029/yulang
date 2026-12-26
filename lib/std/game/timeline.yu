@@ -1,0 +1,37 @@
+// Admit a percentage of whole physics ticks. Carry fractions of one
+// tick across frames, including a pause or a change of speed.
+pub struct playback {steps:int, carry:int}
+pub time_scale(steps:int, percent:int, carry:int) =
+    if steps < 0 or percent < 0 or percent > 100 or carry < 0 or carry > 99:
+        builtin::abort "time_scale: expected nonnegative steps, 0..100 percent and 0..99 carry"
+    my total = steps*percent + carry
+    playback {steps:std::int::div total 100, carry:std::int::mod total 100}
+
+// Nearest neighbors come first on both sides of the current snapshot.
+pub struct history 'a {capacity:int, past:list 'a, current:'a, future:list 'a}
+pub timeline(capacity:int, initial:'a) =
+    if capacity < 1: builtin::abort "timeline: expected positive capacity"
+    history {capacity, past:[], current:initial, future:[]}
+
+pub remember(h:history 'a, value:'a) =
+    my added = [h.current] + h.past
+    my past = if builtin::length added < h.capacity: added
+    else:
+        case added:
+            [..keep,_] -> keep
+            [] -> []
+    history {capacity:h.capacity, past, current:value, future:[]}
+
+pub rewind(h:history 'a) = case h.past:
+    [] -> h
+    [prev,..rest] -> history {capacity:h.capacity, past:rest, current:prev, future:[h.current]+h.future}
+
+pub replay_step(h:history 'a) = case h.future:
+    [] -> h
+    [later,..rest] -> history {capacity:h.capacity, past:[h.current]+h.past, current:later, future:rest}
+
+pub replay_start(h:history 'a) =
+    my $cursor = h
+    for _ in 0..<builtin::length h.past:
+        &cursor = rewind $cursor
+    $cursor

@@ -4,6 +4,7 @@ use std::mark::drawing::{
 }
 use std::window::{*, tone, play_wav, key_state}
 use std::physics::{*, body, bounds, impact, arena, ball, peg}
+use std::game::timeline::{playback, time_scale, history, timeline, remember, rewind, replay_step, replay_start}
 use std::game::sprites::{sprite, pixels, sprite_at, animation_frame}
 pub use point
 pub use pt
@@ -27,6 +28,14 @@ pub use impact
 pub use arena
 pub use ball
 pub use peg
+pub use playback
+pub use time_scale
+pub use history
+pub use timeline
+pub use remember
+pub use rewind
+pub use replay_step
+pub use replay_start
 pub use sprite
 pub use pixels
 pub use sprite_at
