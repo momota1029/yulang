@@ -206,39 +206,53 @@ impl Compiler<'_> {
     }
 
     // A list passes the same parameter contract to each element.
-    // Recurse only through structural tags. Stored callbacks in nominal
-    // data already have their own layout grants.
+    // Resolve the path to each annotated callback through products and
+    // tags. Nominal data already have their own layout grants.
     pub(super) fn parameter_grants(&mut self, ty: &Node) -> Check<PayloadGrants> {
+        self.payload_grants(ty, 0)
+    }
+
+    fn payload_grants(&mut self, ty: &Node, depth: usize) -> Check<PayloadGrants> {
         let link = self.namespace.map(|(link, _)| link);
         let Some(parameter) = symbols::Parameter::read(self.lib, link, ty) else {
             return Ok(Box::default());
         };
-        self.tag_grants(parameter.tags(), 0)
-    }
-
-    fn tag_grants(&mut self, tags: &Node, depth: usize) -> Check<PayloadGrants> {
         if depth >= 96 {
-            return Err(unsupported(tags));
+            return Err(unsupported(ty));
         }
         let mut grants = Vec::new();
-        for tag in tags.children() {
-            let Some(payload) = symbols::payload(&tag)? else {
-                continue;
-            };
-            let grant = if let Some(nested) = symbols::annotation(&payload) {
-                let inner = self.tag_grants(&nested, depth + 1)?;
-                if inner.is_empty() {
-                    continue;
+        let root = parameter.root();
+        for (index, field) in root.children().enumerate() {
+            let (key, payload) = match root.kind() {
+                K::PolymorphicVariantType => {
+                    let Some(payload) = symbols::payload(&field)? else {
+                        continue;
+                    };
+                    let tag = GrantKey::Tag(format!(":{}", identifier(&field)?).into());
+                    if let Some(grant) = self.field_grant(Some(&payload))? {
+                        grants.push((tag, grant));
+                        continue;
+                    }
+                    (tag, payload)
                 }
+                K::NamedRecordType if field.kind() == K::NamedRecordTypeClose => break,
+                K::NamedRecordType => {
+                    let (name, _) =
+                        crate::effect::nominal::syntax::script::product::field_name(&field)?;
+                    (
+                        GrantKey::Field(name.into()),
+                        one(&field, K::TypeExpression)?,
+                    )
+                }
+                K::ParenthesizedTypeGroup => (GrantKey::Index(index), field),
+                _ => return Err(unsupported(root)),
+            };
+            let inner = self.payload_grants(&payload, depth + 1)?;
+            if !inner.is_empty() {
                 let index = self.permission(&[]);
                 self.p.tag_permissions.insert(index, inner);
-                index
-            } else if let Some(grant) = self.field_grant(Some(&payload))? {
-                grant
-            } else {
-                continue;
-            };
-            grants.push((format!(":{}", identifier(&tag)?).into(), grant));
+                grants.push((key, index));
+            }
         }
         Ok(grants.into_boxed_slice())
     }

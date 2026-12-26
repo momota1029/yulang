@@ -10,23 +10,35 @@ pub(super) fn annotate(
     id: Id,
     group: Node,
     input: bool,
+    variables: &mut HashMap<String, Id>,
 ) -> Option<()> {
     let signature = effects::packet::Payload::annotated_product(&group, d.types_at(&group)).ok()?;
-    columns(
+    // Share the enclosing declaration's variables across all tagged
+    // fields and both views, even when no field is projected.
+    let mut callbacks = Callbacks {
+        values: std::mem::take(variables),
+        ..Callbacks::default()
+    };
+    let accepted = columns(
         d,
         g,
         id,
         &signature,
-        Mode::Annotation,
-        &mut Callbacks::default(),
-    )?;
-    if input {
-        // The body must admit every well-typed value, including all
-        // combinations of missing fields at each level.
-        let sample = g.port();
-        shape(d, g, sample, &signature, true)?;
-        g.flow(sample, id);
-    }
+        Mode::Annotation { input },
+        &mut callbacks,
+    )
+    .and_then(|()| {
+        if input {
+            // The body must admit every well-typed value, including all
+            // combinations of missing fields at each level.
+            let sample = g.port();
+            columns(d, g, sample, &signature, Mode::Provided, &mut callbacks)?;
+            g.flow(sample, id);
+        }
+        Some(())
+    });
+    *variables = callbacks.values;
+    accepted?;
     if group.kind() == K::NamedRecordType {
         g.closed_record_annotations.insert(id, group);
     }
@@ -200,7 +212,7 @@ impl Callbacks {
 enum Mode {
     Provided,
     Demand,
-    Annotation,
+    Annotation { input: bool },
 }
 
 pub(super) fn annotate_leaf(g: &mut Graph, id: Id, ty: Payload, provided: bool) -> Option<()> {
@@ -441,6 +453,11 @@ fn columns(
                 provided,
             );
             g.list(item, provided)
+        } else if let Some(tags) = col.tags() {
+            let port = g.port();
+            let input = provided || matches!(mode, Mode::Annotation { input: true });
+            symbols::annotate(d, g, port, tags, &mut callbacks.values, input)?;
+            port
         } else if let Some(nested) = col.nested() {
             let port = g.port();
             columns(d, g, port, nested, mode, callbacks)?;
@@ -450,7 +467,7 @@ fn columns(
             let port = g.port();
             g.pin_array(port, Bound::scalar(item), provided);
             port
-        } else if matches!(mode, Mode::Annotation) {
+        } else if matches!(mode, Mode::Annotation { .. }) {
             let port = g.port();
             annotate_leaf(g, port, col.leaf()?, false)?;
             port
@@ -473,7 +490,7 @@ fn columns(
         }
         _ => return None,
     }
-    if matches!(mode, Mode::Annotation) {
+    if matches!(mode, Mode::Annotation { .. }) {
         let written = fields
             .keys()
             .map(|key| {

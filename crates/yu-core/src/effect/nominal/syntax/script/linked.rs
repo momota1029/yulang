@@ -246,10 +246,6 @@ impl Driver<'_> {
     // Walk the same applications as element inference, retaining the
     // written node (and its lexical scope) even through parentheses.
     pub(super) fn check_ordinary_signature_name(&self, ty: &Node) -> Check<()> {
-        self.check_signature_value_name(ty, false)
-    }
-
-    fn check_signature_value_name(&self, ty: &Node, in_endpoint: bool) -> Check<()> {
         let mut item = product::transparent_type_group(ty, false).unwrap_or_else(|| ty.clone());
         while self.is_list_annotation(&item)
             && let Ok(argument) = self.annotation_list_argument(&item)
@@ -263,7 +259,7 @@ impl Driver<'_> {
         if let Some(tags) = symbols::annotation(&item) {
             for tag in tags.children() {
                 if let Some(payload) = symbols::payload(&tag)? {
-                    self.check_signature_value_name(&payload, true)?;
+                    self.check_ordinary_signature_name(&payload)?;
                     // An uncalled body can fall outside graph extraction.
                     // Resolve a tagged callback's written family names at
                     // the declaration, just like its value endpoints.
@@ -280,10 +276,12 @@ impl Driver<'_> {
             return Ok(());
         }
         let arrow = item.last_child().filter(|n| n.kind() == K::TypeArrowTail);
-        if in_endpoint || arrow.is_some() {
+        if item.first_child().is_some() {
             // An arrow's input occupies its original node with the arrow
             // tail attached. A compound endpoint may be unsupported by
             // inference, but its written value names must still exist.
+            // Check product components even outside an arrow: a tag in
+            // a record must not hide an unknown payload type.
             // Do not enter effect rows, arbitrary applications, or labels.
             let mut parts = item.children().peekable();
             parts.next_if(|n| n.kind() == K::BracketRow);
@@ -296,7 +294,7 @@ impl Driver<'_> {
                     && parts.next().is_none()
                     && let Ok(element) = one(&arg, K::TypeExpression)
                 {
-                    self.check_signature_value_name(&element, true)?;
+                    self.check_ordinary_signature_name(&element)?;
                 }
             } else if tokens(&item).next().is_none()
                 && let Some(shape) = parts.next()
@@ -306,13 +304,13 @@ impl Driver<'_> {
                 match shape.kind() {
                     K::ParenthesizedTypeGroup => {
                         for ty in shape.children().filter(|n| n.kind() == K::TypeExpression) {
-                            self.check_signature_value_name(&ty, true)?;
+                            self.check_ordinary_signature_name(&ty)?;
                         }
                     }
                     K::NamedRecordType => {
                         for field in shape.children().filter(|n| n.kind() == K::TypeRecordField) {
                             if let Ok(ty) = one(&field, K::TypeExpression) {
-                                self.check_signature_value_name(&ty, true)?;
+                                self.check_ordinary_signature_name(&ty)?;
                             }
                         }
                     }
@@ -321,7 +319,7 @@ impl Driver<'_> {
             }
         }
         if let Some(arrow) = arrow {
-            self.check_signature_value_name(&one(&arrow, K::TypeExpression)?, true)?;
+            self.check_ordinary_signature_name(&one(&arrow, K::TypeExpression)?)?;
         }
         Ok(())
     }

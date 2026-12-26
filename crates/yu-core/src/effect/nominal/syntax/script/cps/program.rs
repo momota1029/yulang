@@ -62,7 +62,15 @@ pub(super) struct Program {
     projections: Vec<Projection>,
 }
 
-type PayloadGrants = Box<[(Arc<str>, usize)]>;
+#[derive(Clone)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
+enum GrantKey {
+    Tag(Arc<str>),
+    Field(Arc<str>),
+    Index(usize),
+}
+
+type PayloadGrants = Box<[(GrantKey, usize)]>;
 type TagPermissions = rustc_hash::FxHashMap<usize, PayloadGrants>;
 
 impl super::Program {

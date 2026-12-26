@@ -25,6 +25,7 @@ enum ProductContext {
 enum ColumnType {
     Headers,
     Range,
+    Tags(Node),
     Array(Base),
     ListView(Ty),
     Leaf(Ty),
@@ -54,6 +55,8 @@ impl Column {
             let apply = one(shape, K::TypeApplyArgument)?;
             let element = lists::ungroup_element(one(&apply, K::TypeExpression)?)?;
             ColumnType::Array(lists::scalar_element(types, &element)?)
+        } else if ordinary && let Some(tags) = symbols::annotation(shape) {
+            ColumnType::Tags(tags)
         } else if ordinary && let Some(group) = types.aliases.record(shape, false) {
             ColumnType::Nested(Rc::new(Payload::product_in(&group, types, context)?))
         } else if tokens(shape).next().is_none()
@@ -84,6 +87,13 @@ impl Column {
         matches!(self.ty, ColumnType::Headers)
     }
 
+    pub(in super::super) fn tags(&self) -> Option<&Node> {
+        match &self.ty {
+            ColumnType::Tags(tags) => Some(tags),
+            _ => None,
+        }
+    }
+
     pub(in super::super) fn array_element(&self) -> Option<Base> {
         match self.ty {
             ColumnType::Array(item) => Some(item),
@@ -99,8 +109,15 @@ impl Column {
         }
     }
 
-    fn check(&self, d: &mut Driver<'_>, value: Data, site: &Node) -> Check<Data> {
+    fn check(
+        &self,
+        d: &mut Driver<'_>,
+        value: Data,
+        site: &Node,
+        caller: Option<&Env>,
+    ) -> Check<Data> {
         match &self.ty {
+            ColumnType::Tags(tags) => d.symbol_argument(value, tags, site, caller),
             ColumnType::Headers => d.http_headers(value, site).map(Data::Columns),
             ColumnType::Range => {
                 let Data::Range(r) = value else {
@@ -124,7 +141,22 @@ impl Column {
                 Ok(view)
             }
             ColumnType::Array(_) | ColumnType::Leaf(_) => d.expect(value, &self.node, site),
-            ColumnType::Nested(p) => p.view(d, value, site),
+            ColumnType::Nested(p) => p.view(d, value, site, caller),
+        }
+    }
+
+    // An ordinary record can omit a key; the join will add a presence
+    // bit if another producer supplies it. A closed tag set has no
+    // canonical padding value and may be empty.
+    fn contains_tags(&self) -> bool {
+        match &self.ty {
+            ColumnType::Tags(_) => true,
+            ColumnType::Nested(p) => match p.as_ref() {
+                Payload::Tuple(fields) => fields.iter().any(Column::contains_tags),
+                Payload::Record(fields) => fields.iter().any(|(_, t)| t.contains_tags()),
+                _ => false,
+            },
+            _ => false,
         }
     }
 
@@ -400,7 +432,13 @@ impl Payload {
         }
     }
 
-    fn view(&self, d: &mut Driver<'_>, arg: Data, site: &Node) -> Check<Data> {
+    pub(in super::super) fn view(
+        &self,
+        d: &mut Driver<'_>,
+        arg: Data,
+        site: &Node,
+        caller: Option<&Env>,
+    ) -> Check<Data> {
         match self {
             Self::Member(ty) => {
                 if matches!(ty.as_ref(), MemberType::Arrow(..)) && !arg.callable() {
@@ -418,11 +456,11 @@ impl Payload {
                 let items = xs
                     .iter()
                     .zip(types.iter())
-                    .map(|(x, t)| t.check(d, x.clone(), site))
+                    .map(|(x, t)| t.check(d, x.clone(), site, caller))
                     .collect::<Check<Vec<_>>>()?;
                 Ok(Data::Tuple(items.into()))
             }
-            Self::Record(types) => d.record_view(arg, types, site),
+            Self::Record(types) => d.record_view(arg, types, site, caller),
             _ => Err(unsupported(site)),
         }
     }
@@ -567,7 +605,7 @@ impl Driver<'_> {
     pub(super) fn checked_payload(&mut self, id: usize, arg: Data, site: &Node) -> Check<Data> {
         match &self.effects.catalog.ops[id].payload {
             p @ (Payload::Tuple(_) | Payload::Record(_) | Payload::Member(_)) => {
-                p.clone().view(self, arg, site)
+                p.clone().view(self, arg, site, None)
             }
             Payload::From(name, _) => {
                 if !self.matches_type(&arg, name) {
@@ -592,12 +630,18 @@ impl Driver<'_> {
         else {
             return Err(unsupported(group));
         };
-        self.record_view(arg, &fields, site)
+        self.record_view(arg, &fields, site, None)
     }
 
     // Give each producer the same declared shape. The bit and its
     // payload travel together through packing, forwarding and resume.
-    fn record_view(&mut self, arg: Data, types: &[(String, Column)], site: &Node) -> Check<Data> {
+    fn record_view(
+        &mut self,
+        arg: Data,
+        types: &[(String, Column)],
+        site: &Node,
+        caller: Option<&Env>,
+    ) -> Check<Data> {
         let Data::Record(None, fields) = arg else {
             return Err(mismatch(site));
         };
@@ -608,19 +652,20 @@ impl Driver<'_> {
                     // The check still contributes constraints, but any
                     // runtime conversion needs a live source register.
                     let gate = self.unless(pair.0.clone(), site)?;
-                    let value = t.check(self, pair.1.clone(), site)?;
+                    let value = t.check(self, pair.1.clone(), site, caller)?;
                     self.patch(gate);
                     Data::optional(pair.0.clone(), value)
                 }
                 Some(Data::Optional(_)) => return Err(mismatch(site)),
                 Some(value) => {
-                    let v = t.check(self, value.clone(), site)?;
+                    let v = t.check(self, value.clone(), site, caller)?;
                     if t.optional {
                         Data::optional(Data::literal(Value::Bit(true)), v)
                     } else {
                         v
                     }
                 }
+                None if t.optional && t.contains_tags() => continue,
                 None if t.optional => {
                     let pad = t.filler(self, false)?;
                     Data::optional(Data::literal(Value::Bit(false)), pad)

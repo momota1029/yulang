@@ -21,6 +21,7 @@ pub(super) fn payload(tag: &Node) -> Check<Option<Node>> {
 #[derive(Clone)]
 pub(super) enum Parameter {
     Value(Node),
+    Product(Node),
     List { ty: Node, tags: Node },
 }
 
@@ -36,6 +37,14 @@ impl Parameter {
         if let Some(tags) = annotation(ty) {
             return has_arrow(&tags).then_some(Parameter::Value(tags));
         }
+        if let Ok(group) = single(ty)
+            && matches!(group.kind(), K::NamedRecordType | K::ParenthesizedTypeGroup)
+        {
+            return group
+                .descendants()
+                .any(|node| node.kind() == K::PolymorphicVariantType && has_arrow(&node))
+                .then_some(Parameter::Product(group));
+        }
         let arg = lists::list_argument(lib, link, ty, false)?;
         let item = lists::ungroup_element(one(&arg, K::TypeExpression).ok()?).ok()?;
         let tags = annotation(&item)?;
@@ -45,8 +54,9 @@ impl Parameter {
         })
     }
 
-    pub(super) fn tags(&self) -> &Node {
+    pub(super) fn root(&self) -> &Node {
         match self {
+            Self::Product(group) => group,
             Self::Value(tags) | Self::List { tags, .. } => tags,
         }
     }
@@ -60,12 +70,17 @@ impl Driver<'_> {
         site: &Node,
         origin: &Env,
     ) -> Check<Data> {
+        if matches!(arg, Data::Never(_)) {
+            return Ok(arg);
+        }
         match parameter {
             Parameter::Value(tags) => self.symbol_argument(arg, &tags, site, Some(origin)),
+            Parameter::Product(group) => {
+                let product =
+                    effects::packet::Payload::annotated_product(&group, self.types_at(&group))?;
+                product.view(self, arg, site, Some(origin))
+            }
             Parameter::List { ty, tags } => {
-                if matches!(arg, Data::Never(_)) {
-                    return Ok(arg);
-                }
                 let arg = self.list_input(arg);
                 self.arrays.annotation(&arg, &ty, site, false);
                 self.demand_symbol_list(arg, &tags, site, Some(origin))
@@ -119,6 +134,12 @@ impl Driver<'_> {
                     Some(env) => self.tagged_callback(env, arg, site, &ty, arrow)?,
                     None => self.bind_checked_arrow(arg, &ty, site)?,
                 }
+            }
+            Some(ty)
+                if let Some(env) = caller
+                    && let Some(inner) = Parameter::read(self.lib, self.link, &ty) =>
+            {
+                self.bind_tagged_parameter(inner, arg, site, env)?
             }
             Some(ty) => {
                 let arg = match caller {

@@ -584,11 +584,11 @@ fn solve_component(
                 if let Some(record) = syntax::named_record_after_row(ty)
                     .or_else(|| d.types_at(ty).aliases.record(ty, true))
                 {
-                    products::annotate(d, g, result, record, false)?;
+                    products::annotate(d, g, result, record, false, &mut variables)?;
                 } else if let Some(base) = d.reference_result_annotation(ty) {
                     annotate_reference_value(g, result, ty, Some(base));
                 } else {
-                    annotate_value_with_result(d, g, result, ty, false, true)?;
+                    annotate_value_with_result(d, g, result, ty, false, true, &mut variables)?;
                 }
             }
             if f.result.is_none() {
@@ -1001,7 +1001,7 @@ fn annotate_reference_value(g: &mut Graph, id: Id, ty: &Node, base: Option<Base>
 }
 
 fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool) -> Option<()> {
-    annotate_value_with_result(d, g, id, ty, input, false)
+    annotate_value_with_result(d, g, id, ty, input, false, &mut HashMap::new())
 }
 
 fn annotate_value_with_result(
@@ -1011,12 +1011,13 @@ fn annotate_value_with_result(
     ty: &Node,
     input: bool,
     named_result: bool,
+    variables: &mut HashMap<String, Id>,
 ) -> Option<()> {
     if let Some(declared) = d.types_at(ty).aliases.plain_at(ty) {
-        return annotate_value_with_result(d, g, id, &declared, input, named_result);
+        return annotate_value_with_result(d, g, id, &declared, input, named_result, variables);
     }
     if let Some(tags) = super::super::symbols::annotation(ty) {
-        return symbols::annotate(d, g, id, &tags, &mut HashMap::new(), input);
+        return symbols::annotate(d, g, id, &tags, variables, input);
     }
     if d.attached.kinds.annotation(d, ty) && !kinds::applied(ty) {
         let written = kinds::Term::read(d, ty).ok()?;
@@ -1048,12 +1049,20 @@ fn annotate_value_with_result(
         } else if !syntax::comma(&group) && group.children().count() == 1 {
             // A grouping does not introduce a different final-result
             // value. Only tuple components below have their own ports.
-            annotate_value_with_result(d, g, id, &group.first_child()?, input, named_result)?;
+            annotate_value_with_result(
+                d,
+                g,
+                id,
+                &group.first_child()?,
+                input,
+                named_result,
+                variables,
+            )?;
         } else {
             let mut items = Product::new();
             for (index, component) in group.children().enumerate() {
                 let port = g.port();
-                annotate_value(d, g, port, &component, input)?;
+                annotate_value_with_result(d, g, port, &component, input, false, variables)?;
                 items.insert(Field::Index(index), port);
             }
             // An annotation demands all indices, including on a parameter
@@ -1087,7 +1096,7 @@ fn annotate_value_with_result(
         .record(ty, false)
         .or_else(|| one(ty, K::NamedRecordType).ok())
     {
-        products::annotate(d, g, id, group, input)?;
+        products::annotate(d, g, id, group, input, variables)?;
     } else if ty.first_child().is_none()
         && type_name == Some("range")
         && d.lib.standard_entry
@@ -1355,7 +1364,7 @@ fn annotate_parameter(
     } else if let Some(structure) = d.open_structure(ty) {
         annotate_structure(g, id, structure, variables);
     } else {
-        annotate_value(d, g, id, ty, true)?;
+        annotate_value_with_result(d, g, id, ty, true, false, variables)?;
     }
     Some(Ok(()))
 }

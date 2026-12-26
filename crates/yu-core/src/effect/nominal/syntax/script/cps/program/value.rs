@@ -149,6 +149,22 @@ enum Movement<'a> {
     Leave(usize, usize),
 }
 
+impl Movement<'_> {
+    // A permission belongs to one path in one parameter. An unlisted
+    // branch inherits the original mask but cannot search a sibling's
+    // table when it happens to contain the same tag further down.
+    fn select(self, matches: impl Fn(&GrantKey) -> bool) -> Option<Self> {
+        let Self::Receive(t, Some(table)) = self else {
+            return None;
+        };
+        let grants = table.get(&t.grant)?;
+        Some(match grants.iter().find(|(key, _)| matches(key)) {
+            Some(&(_, grant)) => Self::Receive(Transport { grant, ..t }, Some(table)),
+            None => Self::Receive(t, None),
+        })
+    }
+}
+
 pub(super) struct Closure {
     pub owners: Owners,
     pub captures: smallvec::SmallVec<[V; 2]>,
@@ -510,11 +526,17 @@ impl V {
                 Self::Struct(data, true)
             }
             Self::Tuple(mut xs, _) => {
-                Rc::make_mut(&mut xs).iter_mut().for_each(step);
+                for (i, v) in Rc::make_mut(&mut xs).iter_mut().enumerate() {
+                    let next = how.select(|k| matches!(k, GrantKey::Index(n) if *n == i));
+                    *v = std::mem::replace(v, Self::Unit).cross(next.unwrap_or(how));
+                }
                 Self::Tuple(xs, true)
             }
             Self::Record(mut xs, _) => {
-                Rc::make_mut(&mut xs).values_mut().for_each(step);
+                for (name, v) in Rc::make_mut(&mut xs).iter_mut() {
+                    let next = how.select(|k| matches!(k, GrantKey::Field(n) if n == name));
+                    *v = std::mem::replace(v, Self::Unit).cross(next.unwrap_or(how));
+                }
                 Self::Record(xs, true)
             }
             Self::ShotList(_) if matches!(how, Movement::Leave(..)) => self,
@@ -547,17 +569,8 @@ impl V {
             }
             Self::Variant(pair, _) => {
                 let (tag, x) = Rc::unwrap_or_clone(pair);
-                if let Movement::Receive(t, Some(table)) = how
-                    && let Some(grants) = table.get(&t.grant)
+                if let Some(next) = how.select(|k| matches!(k, GrantKey::Tag(n) if *n == tag.name))
                 {
-                    // Select along the actual tag path, once per crossing.
-                    // An unlisted label keeps the original hidden mask.
-                    let next = match grants.iter().find(|(name, _)| *name == tag.name) {
-                        Some(&(_, grant)) => {
-                            Movement::Receive(Transport { grant, ..t }, Some(table))
-                        }
-                        None => Movement::Receive(t, None),
-                    };
                     return Self::tagged(tag, x.map(|v| v.cross(next)));
                 }
                 let x = x.map(|v| match tag.grants.as_ref() {

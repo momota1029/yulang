@@ -345,3 +345,139 @@ fn dormant_functions_must_respect_closed_tags_and_payloads() {
         );
     }
 }
+
+#[test]
+fn closed_tags_in_record_fields_keep_their_declared_limits() {
+    let src = r#"pub read(r:{state: :{a, b int}}) = case r.state: :a -> 0, :b n -> n
+say: read {state: :a,}
+say: read {state: :b 2, extra: true}
+pub f(x:{inner:{s: :a | :b int}}) = case x.inner.s: :a -> 0, :b v -> v
+say: f {inner: {s: :b 2,},}
+pub generic(x:{s: :a 'a}) = case x.s: :a v -> v
+say: generic {s: :a 2,}
+say: generic {s: :a "text",}"#;
+    check(
+        src,
+        &[
+            ("read", "{state: :a | :b int} -> int"),
+            ("f", "{inner: {s: :a | :b int}} -> int"),
+            ("generic", "{s: :a 'a} -> 'a"),
+        ],
+    );
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 128).unwrap();
+    assert_eq!(out, b"0\n2\n2\n2\ntext\n");
+}
+
+#[test]
+fn an_absent_field_can_have_an_uninhabited_type() {
+    let src = r"pub read(r:{state?: :{}}) = case r: {state:x} -> 1, _ -> 2
+say: read {}";
+    check(src, &[("read", "{state?: :{}} -> int")]);
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 128).unwrap();
+    assert_eq!(out, b"2\n");
+}
+
+#[test]
+fn dormant_functions_check_the_closed_row_of_every_written_field() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "pub accept(x: {tags: :{}}) = x\npub forward(x: {tags: :ready}) = accept x",
+        "pub read(x:{tag: :a}) = x\nmy bad() = read {tag: :b,}",
+        "pub f(x:{a?: :{}}) = x\nmy bad () = f {a: :no,}",
+        "pub read(r:{state: :{}}) = 1\nmy bad () = read {}",
+        r#"pub f(x:{s: :foo int}) = x
+my bad() = f {s: :foo "X",}"#,
+        "pub nested(x:{s: {t: :a int}}) = x\nmy bad () = nested {s:{t: :a false,},}",
+        "pub bad () : {state: :a} = {state: :b,}",
+        r#"pub f(x:{s: :a (int -> int)}) = case x.s: :a k -> k 3
+my bad () = f {s: :a (\n -> "hi"),}"#,
+        r"pub f(x:{s: :a int | :b}) = case x.s: :a n -> n, :b -> 0
+my choose b = if b: ({s: :a 7,}) else: ({s: :c,})
+my bad () = f (choose true)",
+    ] {
+        let inspected = lib.inspect_script(src.into()).err().expect(src);
+        let compiled = lib.compile_script(src.into()).err().expect(src);
+        for err in [inspected, compiled] {
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}
+
+#[test]
+fn a_tag_inside_a_product_shares_the_signature_scope() {
+    check(
+        "pub pick(x:{r: :t 'a}) (y:'a) = (x,y)",
+        &[("pick", "{r: :t 'a} -> 'a -> ({r: :t 'a}, 'a)")],
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my bad(x: {tag: :a missing}) = x",
+        "my bad(x: (:a (list missing), int)) = x",
+        "my bad(x: {tag: :a (() -> [missing] int)}) = x",
+    ] {
+        let err = lib.inspect_script(src.into()).err().expect(src);
+        assert_eq!(err.cause, Cause::Unknown("missing".into()), "{src}");
+        assert_eq!(&src[err.range], "missing", "{src}");
+    }
+}
+
+#[test]
+fn closed_rows_follow_set_inclusion_inside_products_and_the_list_invariant() {
+    fn row(bits: u8, braces: bool) -> String {
+        let tags = ["ready", "id int", "flag bool"];
+        let names = tags
+            .iter()
+            .enumerate()
+            .filter_map(|(i, name)| (bits & (1 << i) != 0).then_some(*name))
+            .collect::<Vec<_>>();
+        if braces || bits == 0 {
+            format!(":{{{}}}", names.join(", "))
+        } else {
+            format!(":{}", names.join(" | :"))
+        }
+    }
+    let lib = Prelude::standard().unwrap();
+    for (left, right, invariant) in [
+        ("", "", false),
+        (":inside (", ")", false),
+        ("(", ", bool)", false),
+        ("{tags: ", "}", false),
+        ("list (", ")", true),
+    ] {
+        for expected in 0..8 {
+            for actual in 0..8 {
+                let fits = if invariant {
+                    actual == expected
+                } else {
+                    actual & !expected == 0
+                };
+                for braces in [true, false] {
+                    let target = row(expected, braces);
+                    let src = row(actual, !braces);
+                    let program = format!(
+                        "pub accept(x: {left}{target}{right}) = x\npub forward(x: {left}{src}{right}) = accept x"
+                    );
+                    let result = lib.inspect_script(program.clone().into());
+                    if fits {
+                        let (_, schemes) = result.unwrap_or_else(|e| panic!("{program}\n{e:?}"));
+                        assert_eq!(schemes.len(), 2, "{program}");
+                        assert!(
+                            schemes
+                                .iter()
+                                .all(|(_, ty)| ty.as_deref().is_some_and(|s| !s.contains('…'))),
+                            "{program} {schemes:?}"
+                        );
+                    } else {
+                        assert_eq!(
+                            result.err().expect(&program).cause,
+                            Cause::InconsistentTypes,
+                            "{program}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

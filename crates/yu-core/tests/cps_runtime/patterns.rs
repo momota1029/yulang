@@ -480,6 +480,68 @@ say: outside (mapped [])",
 }
 
 #[test]
+fn tagged_permissions_follow_the_field_path_through_a_product() {
+    for (body, expected) in [
+        (
+            r"pub check(r: {a: :f (() -> [ask] int), b: :f (() -> int)}) =
+    (case r.a: :f f -> inside (f())) + (case r.b: :f f -> inside (f()))
+say: outside (check {b: :f emit, a: :f emit})",
+            "43\n",
+        ),
+        (
+            r"my check(x: (:f (() -> [ask] int), :f (() -> int))) =
+    (case x.0: :f f -> inside (f())) + (case x.1: :f f -> inside (f()))
+say: outside (check (:f emit, :f emit))",
+            "43\n",
+        ),
+        (
+            r"pub check(r: :outer {t: :f (() -> [ask] int)}) = case r:
+    :outer rr -> (case rr.t: :f f -> inside (f()))
+say: outside (check (:outer {t: :f emit,}))",
+            "1\n",
+        ),
+        (
+            r"pub check(x:{t?: :f (() -> [ask] int)}) = case x:
+    {t:p} -> (case p: :f f -> inside (f()))
+    _ -> 3
+say: outside (check {})
+say: outside (check {t: :f emit,})",
+            "3\n1\n",
+        ),
+    ] {
+        check(&format!("{TAGGED_ASK}\n{body}"), expected);
+    }
+}
+
+#[test]
+fn tagged_fields_preserve_presence_and_convert_only_the_selected_tag() {
+    check(
+        r"pub read(r:{state?: :{a, b int}}) = case r:
+    {state:v} -> (case v: :a -> 0, :b n -> n)
+    _ -> 3
+my pick b = if b: ({state: :b 4,}) else: ({})
+say: read (pick true)
+say: read (pick false)",
+        "4\n3\n",
+    );
+    check(
+        r"pub f(x:{s: :a float | :b}) = case x.s: :a n -> n, :b -> 0.0
+my choose b = if b: ({s: :a 7,}) else: ({s: :b,})
+say: f (choose true)
+say: f (choose false)",
+        "7.0\n0.0\n",
+    );
+    check(
+        r"pub read(x:{k?: {s: :a int}}) = case x:
+    {k: ks} -> (case ks.s: :a n -> n)
+    _ -> -1
+say: read {}
+say: read {k: {s: :a 2,},}",
+        "-1\n2\n",
+    );
+}
+
+#[test]
 fn tagged_domains_convert_only_the_selected_payload() {
     check(
         r"pub numeric(x: :a float | :b int) = case x: :a n -> say n, :b n -> say n
