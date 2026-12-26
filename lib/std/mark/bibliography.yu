@@ -51,3 +51,116 @@ pub english_reference {
     my description = clause(clause credit.trim title, issue.trim)
     my text = clause(clause description note, locator)
     if text == "": key else: text
+
+// Numeric BibTeX styles. Return the text and its ordering fields together.
+// Only cited entries are numbered, in exactly the same order in PDF and TeX.
+my comma left right =
+    if left == "": right
+    else if right == "": left
+    else: left + ", " + right
+my period s =
+    if s == "" or s.ends_with "." or s.ends_with "?" or s.ends_with "!": s
+    else: s + "."
+my italic s = part "\\emph{" s "}"
+my credit_line short people =
+    my $line = ""
+    my $order = ""
+    my n = builtin::length people.names
+    for i in 0..<n:
+        my name = people.names[i]
+        my given = people.given[i]
+        my suffix = people.suffix[i]
+        my letters = people.initials[i]
+        my initials = (((letters.split "-").join ".-").split " ").join ".~"
+        my full = (given.split " ").join "~"
+        my first = if short: part "" initials "." else: full
+        my tie = if short and initials == letters: "~" else: " "
+        my person = part "" first tie + name + part ", " suffix ""
+        // abbrv collates initials too, so "J." and "John" share the
+        // same author's date/title order. Full-name styles keep both.
+        my sort_given = if short: letters else: given
+        my identity = if name == "others": "et al" else: name + "  " + sort_given + "  " + suffix
+        &order = $order + identity.trim + "   "
+        if i == 0: &line = person
+        else if name == "others": &line = $line + " et~al."
+        else if i+1 < n: &line = $line + ", " + person
+        else if n == 2: &line = $line + " and " + person
+        else: &line = $line + ", and " + person
+    my editors = if not people.editors: "" else if n == 1: ", editor" else: ", editors"
+    ($line + editors,$order.trim)
+
+my article_info ams japanese b date pages =
+    if ams:
+        my issue = b.journal + part " \\textbf{" b.volume "}" + part " (" b.year ")"
+        comma (comma issue.trim (part "no.~" b.number "")) pages
+    else if japanese:
+        my issue = comma (italic b.journal) (part "Vol.~" b.volume "")
+        my id = comma issue (part "No.~" b.number "")
+        comma (comma id (part "pp. " pages "")) date
+    else:
+        my volume = b.volume + part "(" b.number ")"
+        my range = if volume == "": part "pages " pages "" else: volume + part ":" pages ""
+        comma (comma (italic b.journal) range) date
+
+my book_info ams b date =
+    my place = comma b.publisher b.address
+    if ams:
+        my series = comma (comma b.series (part "vol.~" b.volume "")) (part "no.~" b.number "")
+        comma (comma (part "" b.lower " ed.") series) (comma place date)
+    else:
+        my series =
+            if not (b.volume == ""): "volume~" + b.volume + part " of " (italic b.series) ""
+            else if not (b.number == ""): "Number " + b.number + part " in " b.series ""
+            else: b.series
+        clause series (comma place (comma (part "" b.lower " edition") date))
+
+my publication_info ams b date pages =
+    my location = comma b.address date
+    my range = part (if ams: "pp.~" else: "pages ") pages ""
+    if b.kind == "mastersthesis" or b.kind == "phdthesis" or b.kind == "thesis":
+        my degree = if not (b.category == ""): b.category
+                     else if b.kind == "mastersthesis": "Master's thesis"
+                     else if ams: "Ph.D. thesis" else: "PhD thesis"
+        comma (comma degree b.school) location
+    else if b.kind == "techreport" or b.kind == "report":
+        my category = if b.category == "": "Technical Report" else: b.category
+        comma (category + part " " b.number "") (comma b.institution location)
+    else if not (b.booktitle == ""):
+        my venue = if ams: b.booktitle else: "In " + italic b.booktitle
+        my source = comma venue (comma b.series (part "volume~" b.volume ""))
+        my press = comma b.organization b.publisher
+        if ams: comma source (comma (comma press location) range)
+        else: clause (comma source (comma range location)) press
+    else: comma b.how date
+
+my sort_title(title: str) =
+    my (found,word,rest) = builtin::str_partition title " "
+    if found and word == any ["The","An","A"]: rest else: title
+
+my numeric_entry style b =
+    my ams = style == "amsplain"
+    my (authors,sort_name) = credit_line (style == "abbrv") b.people
+    my date = (b.month + " " + b.year).trim
+    my pages = ((b.pages.split "--").join "–").trim
+    my book = b.kind == "book" or b.kind == "inbook" or b.kind == "proceedings"
+    my title = if ams: italic b.sentence else if book: italic b.title else: b.sentence
+    my venue =
+        if b.kind == "article": article_info ams (style == "jplain") b date pages
+        else if book: book_info ams b date
+        else: publication_info ams b date pages
+    my text =
+        if ams:
+            my body = comma (comma authors title) (comma venue b.note)
+            period body + part " MR " b.mr ""
+        else:
+            my middle = if b.kind == "misc": comma title venue else: clause title venue
+            period: clause (clause authors middle) b.note
+    my owner = if sort_name == "": b.organization else: sort_name
+    my order = if style == "unsrt": "" else: owner + "    " + b.year + "    " + sort_title b.title
+    (if text == "": b.key else: text,order)
+
+pub bibtex(style:str, books) =
+    case style:
+        "abbrv" | "plain" | "jplain" | "amsplain" | "unsrt" ->
+            database_bibliography (numeric_entry style) books
+        _ -> builtin::abort "unsupported numeric bibliography style"

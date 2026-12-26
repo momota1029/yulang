@@ -2284,25 +2284,26 @@ my catalogue_rows mark format books path = {
     my $out = [plain s "catalogue" ""]
     for i in 0..<(builtin::length books):
         my book = books[i]
-        my text = field format(book)
+        my (value,order) = format book
+        my text = field value
         my record = column book.key + "\t" + column(mark(i+1)) + "\t" + text
         my parts = reference_spans s path text
-        if builtin::length parts == 0:
-            &out = $out + [plain s "work" record]
-        else:
-            my start = span {font:s,kind:"work",content:record,target:cite "formatted" ""}
-            &out = $out + [start] + parts + [plain s "end-work" ""]
+        my family = if builtin::length parts == 0: "" else: "formatted"
+        my start = span {font:s,kind:"work",content:record,target:cite family order}
+        &out = $out + [start]
+        if family == "formatted": &out = $out + parts + [plain s "end-work" ""]
     rows {items:$out,}
 }
 
-pub bibliography_with(mark, format, books: list publication) = catalogue_rows mark format books ""
+pub bibliography_with(mark, format, books: list publication) =
+    catalogue_rows(mark, \book -> (format book,""), books, "")
 
 pub struct reference_entry {key:str,text:str}
 pub entry key text = reference_entry {key:key,text:text}
 // A missing cell is LF. A present empty cell is still a field.
 // The codec in vm/primitive/references.rs flattens embedded line breaks.
 my reference_record(row: str) = case row.split "\t":
-    [key,kind,names,title,year,journal,booktitle,volume,number,pages,publisher,doi,url,edition,note] -> {
+    [key,kind,names,title,year,journal,booktitle,volume,number,pages,publisher,doi,url,edition,note,.._] -> {
         my authors = if names == "": [] else: names.split "\n"
         my base = {key,kind,authors}
         // Each key is new, so no lookup for a previous value is needed.
@@ -2411,8 +2412,24 @@ pub bib_field(books:reference_list, key:str, name:str) =
     else: phrase {items:[register]+parts,}
 my print_references(format, books: reference_list) = {
     my render item = if books.path == "": item.text else: format:reference_record item.text
-    catalogue_rows work_mark render books.items books.path
+    catalogue_rows(work_mark, \item -> (render item,""), books.items, books.path)
 }
+// Only the database formatter needs source details like protected title
+// case. Keep the public callback and missing/empty fields unchanged.
+my cell_text s = if s == "\n": "" else: s
+my database_work format (item:reference_entry) = case item.text.split "\t":
+    [key,kind,authors,title,year,journal,booktitle,volume,number,pages,publisher,_,_,edition,note,
+     names,given,suffix,initials,sentence,series,school,address,institution,category,organization,how,month,chapter,mr,lower] ->
+        my people = {names:names.split "\n",given:given.split "\n",suffix:suffix.split "\n",
+                      initials:initials.split "\n",editors:authors == "" and not (names == "")}
+        format {key,kind,people,title:cell_text title,year:cell_text year,journal:cell_text journal,
+                booktitle:cell_text booktitle,volume:cell_text volume,number:cell_text number,
+                pages:cell_text pages,publisher:cell_text publisher,edition:cell_text edition,
+                note:cell_text note,sentence,series,school,address,institution,category,organization,how,month,chapter,mr,lower}
+    _ -> builtin::abort "expected a bibliography database"
+our database_bibliography format books =
+    my db = books.catalogue
+    catalogue_rows work_mark (database_work format) db.items db.path
 // Keep the ordinary unary function usable in expressions such as
 // "bibliography [a,b]" and when passing the renderer as an argument.
 pub bibliography books = print_references reference_text books.catalogue
@@ -2902,6 +2919,9 @@ my write_block(english: bool, leading: int, part: span, scales: (int,int,str), f
             if web or leading == 0: write_para font.paragraph else: ()
         "work" ->
             my tag = if part.target.family == "formatted": "work-start " else: "work "
+            if not (part.target.name == ""):
+                my (_,name,_) = builtin::str_partition part.content "\t"
+                print_job::line: "work-order " + name + "\t" + column part.target.name
             print_job::line: tag + field part.content
         "end-work" -> print_job::line "end-work"
         "defer" -> print_job::line: "defer " + part.target.name + " " + field part.content
@@ -3186,6 +3206,7 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
     my $tex_metrics = (0,0,"")
     my $body_design = em
     my $table_em = 0
+    my $work = false
     // Negative indices visit the class defaults first. Keep document indices
     // unchanged for headings and first_item, and compile write_part only once.
     for i in (0-count)..<(builtin::length document.items):
@@ -3300,6 +3321,8 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
         if print_article and kind == "work":
             write_para: opening part.font.paragraph $after
             &after = 0
+        if kind == "work": &work = english and print_article and part.target.family == "formatted"
+        else if kind == "end-work": &work = false
         if $minor_heading and (kind == "division" or kind == "text" or kind == "inline"):
             my s = part.content
             my end = builtin::str_len s
@@ -3339,7 +3362,12 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
             my formula = kind == "inline" or kind == "display"
             my design = if $table_em > 0: $table_em else: $body_design
             my effective =
-                if formula and not (design == em) and part.font.size == em:
+                // The AMS bibliography uses footnotesize for all runs,
+                // including the formulae measured before reordering.
+                if $work or (english and print_article and kind == "work"):
+                    my font = change part.font {size:em-2,}
+                    span {font:font,kind:part.kind,content:part.content,target:part.target}
+                else if formula and not (design == em) and part.font.size == em:
                     my font = change part.font {size:design,}
                     span {font:font,kind:part.kind,content:part.content,target:part.target}
                 else: part

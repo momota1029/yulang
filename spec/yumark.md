@@ -1632,6 +1632,9 @@ HTTPS リンクは描画済みの段落内の範囲と宛先を別途与える�
   `\bibliography(books)` で共有できる。
   `\bibliography_as(english_reference, books)` は同じデータベースの各項目を
   英語の著者・年・書名・掲載先の順に組む。記述済みの項目はそのまま出力する。
+  `\bibtex("abbrv", books)` は引用と `\nocite` で選んだ項目を番号付きで組む。
+  `plain`、`abbrv`、`amsplain`、`jplain`、`unsrt` に対応する。
+  文献の選択と著者名の組み方は標準ライブラリで決める。独自の `.bst` は評価しない。
   `.bib` から読み込んだ題名や注記では、`$l_p$`、`$\mathbb{R}^2$` のような
   短い数式、`\emph`、`\textit`、`\textbf`、`\S`、`\P` と、
   HTTP または HTTPS の `\href{宛先}{表示名}`、`\url{宛先}` を組版する。

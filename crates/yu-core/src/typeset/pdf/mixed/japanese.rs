@@ -230,6 +230,7 @@ pub struct BlockStyle {
     page_style: Option<LocalStyle>,
     pub(super) side: Option<f32>,
     pub(super) left_only: bool,
+    pub(super) hanging: bool,
     pub(super) quad: f32,
     pub(super) indent: Option<f32>,
 }

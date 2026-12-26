@@ -21,6 +21,18 @@ pub(super) trait Observe {
 
 impl Observe for () {}
 
+// Sorting applies only after selecting cited works. The document supplies
+// the fields in priority order, so PDF and TeX can share collation without
+// knowing which bibliography style was used. Equal keys keep first use.
+pub(super) fn sort_field(value: &str) -> String {
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+    value
+        .nfd()
+        .filter(|&c| !is_combining_mark(c) && (c.is_alphanumeric() || c.is_whitespace()))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 #[derive(Debug)]
 pub(super) struct Error {
     pub message: String,
@@ -156,6 +168,8 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
     }
     let (commands, formatted) = take_parts(commands)?;
     let mut works = BTreeMap::new();
+    let mut marks = Vec::new();
+    let mut sort = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut order = Vec::new();
     let mut sites = Vec::new();
@@ -176,9 +190,15 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
                 ));
             }
             catalogue = true;
+        } else if let Some(spec) = command.strip_prefix("work-order ") {
+            let (key, value) = spec
+                .split_once('\t')
+                .ok_or_else(|| Error::at(sites.last().copied(), "invalid work order"))?;
+            sort.insert(key, sort_field(value));
         } else if let Some(spec) = command.strip_prefix("work ") {
             let site = sites.last().copied();
-            let (key, _, text) = item(spec).map_err(|msg| Error::at(site, msg))?;
+            let (key, mark, text) = item(spec).map_err(|msg| Error::at(site, msg))?;
+            marks.push(mark);
             let index = works.len() + 1;
             if let Some(prev) = works.insert(key, Work { text, index, site }) {
                 let location = |n: usize, site: Option<&str>| match site {
@@ -240,21 +260,44 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
         }
     }
 
+    if !sort.is_empty() {
+        order.sort_by_key(|&(key, _, _)| sort.get(key));
+    }
     let mut out = String::with_capacity(commands.len());
+    let ams = super::texts::english_article(&commands) && !order.is_empty();
+    let label = marks
+        .get(order.len().saturating_sub(1))
+        .copied()
+        .unwrap_or("");
     let mut targets = order.into_iter();
     for command in commands.lines() {
-        if let Some(spec) = command.strip_prefix("work ") {
+        if ams && command == "catalogue" {
+            out.push_str("article-part references\nparagraph\ntext References\n");
+        } else if let Some(spec) = command.strip_prefix("work ") {
             if let Some((key, _, _)) = targets.next() {
                 let (_, mark, _) = item(spec).map_err(|msg| Error::at(None, msg))?;
+                if ams {
+                    writeln!(out, "article-part work {label}").unwrap();
+                }
                 writeln!(out, "paragraph\nwork-anchor {key}\nheading {mark}").unwrap();
+                if ams {
+                    out.push_str("glue 500 0 0 1 0 0 1\n");
+                }
                 if let Some(parts) = formatted.get(key) {
-                    out.push_str("text  \n");
+                    if !ams {
+                        out.push_str("text  \n");
+                    }
                     out.push_str(parts);
+                } else if ams {
+                    writeln!(out, "text {}", works[key].text).unwrap();
                 } else {
                     writeln!(out, "text  {}", works[key].text).unwrap();
                 }
             }
-        } else if command != "catalogue" && !command.starts_with("layout nocite ") {
+        } else if command != "catalogue"
+            && !command.starts_with("layout nocite ")
+            && !command.starts_with("work-order ")
+        {
             writeln!(out, "{command}").unwrap();
         }
     }
@@ -264,6 +307,28 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sorted_marks_select_only_the_cited_works_and_keep_notes() {
+        let shown = resolve(
+            concat!(
+                "citation z\tp. 3\nlayout nocite a\ncatalogue\n",
+                "work-order z\tZimmer\nwork z\t[1]\tLast\n",
+                "work-order b\tAardvark\nwork b\t[2]\tUnused\n",
+                "work-order a\tÅngström\nwork a\t[3]\tFirst\n"
+            )
+            .into(),
+            &mut (),
+        )
+        .unwrap();
+        assert_eq!(
+            shown,
+            concat!(
+                "citation z\tp. 3\nparagraph\nwork-anchor a\nheading [1]\ntext  First\n",
+                "paragraph\nwork-anchor z\nheading [2]\ntext  Last\n"
+            )
+        );
+    }
 
     #[test]
     fn citation_location_is_part_of_the_mark_only() {

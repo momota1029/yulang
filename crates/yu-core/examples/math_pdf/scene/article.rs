@@ -178,6 +178,22 @@ impl<'a> Article<'a> {
         }
     }
 
+    // The bibliography list measures the printable label in the note
+    // font, then adds half a quad. A second digit changes every inset.
+    fn label_width(&self, label: &str) -> f32 {
+        let face = self.fonts.get(self.roman(self.notes_size()) - 2);
+        label
+            .chars()
+            .map(|ch| {
+                face.and_then(|font| {
+                    let advance = font.glyph_hor_advance(font.glyph_index(ch)?)?;
+                    Some(f32::from(advance) / f32::from(font.units_per_em()))
+                })
+                .unwrap_or(if ch.is_ascii_digit() { 0.5 } else { 0.28 })
+            })
+            .sum()
+    }
+
     pub fn part(&mut self, name: &'a str) {
         if let Some(short) = name.strip_prefix("short-title ") {
             self.short_title = Some(short);
@@ -193,10 +209,22 @@ impl<'a> Article<'a> {
     }
 
     pub fn start(&mut self, index: usize, p: &mut Paragraph) {
+        let first_work = self.role == "references";
         self.role = std::mem::take(&mut self.next);
         p.article_metrics(self.italic, self.role == "title");
+        if let Some(label) = self.role.strip_prefix("work ") {
+            p.block.align = Alignment::Justify;
+            p.block.before = if first_work {
+                (self.normal + 2).div_ceil(2)
+            } else {
+                0
+            };
+            p.line_pitch = std::num::NonZeroU32::new(self.notes_pitch());
+            p.hanging_indent((self.label_width(label) + 0.5) * self.notes_size());
+            return;
+        }
         p.article_skip = match self.role {
-            "section" => ArticleSkip::Section,
+            "section" | "references" => ArticleSkip::Section,
             "subsection" | "subsubsection" => ArticleSkip::Minor,
             "theorem" => ArticleSkip::Theorem,
             "proof" => ArticleSkip::Proof,
@@ -211,6 +239,12 @@ impl<'a> Article<'a> {
             _ => 0,
         });
         match self.role {
+            "references" => {
+                p.block.align = Alignment::Center;
+                p.block.indent = 0;
+                p.block.before = ((self.normal + 2) * 7 + 5) / 10;
+                p.keep_whole = true;
+            }
             "title" => {
                 if index == 0 {
                     // AMS raises the first topskip from 10 to 42 TeX
@@ -330,6 +364,14 @@ impl<'a> Article<'a> {
             text
         };
         let size = size.map(Self::physical_size);
+        if p.byte_len() == 0
+            && let Some(label) = self.role.strip_prefix("work ")
+        {
+            let pad = self.label_width(label) - self.label_width(text);
+            if pad > 0. {
+                fixed_space(p, (1000. * pad).round() as u32, size);
+            }
+        }
         let emit = |p: &mut Paragraph, s: &str, id| {
             if s.is_empty() {
                 return;
@@ -362,7 +404,7 @@ impl<'a> Article<'a> {
                         }
                 })
             }
-            "section" | "address" | "contents" => 5,
+            "section" | "references" | "address" | "contents" => 5,
             "subsection" => 3,
             _ if face == 1 && self.optical && size.is_some_and(|n| (n / PT).round() == 12.) => 15,
             _ if face == 1 => 3,

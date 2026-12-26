@@ -290,6 +290,8 @@ struct Index {
     labels: BTreeMap<String, (String, String)>,
     references: Vec<(String, String)>,
     books: BTreeMap<String, Tex>,
+    work_order: Vec<String>,
+    sort: BTreeMap<String, String>,
     citations: Vec<String>,
     cited: BTreeSet<String>,
     manual: BTreeSet<String>,
@@ -333,16 +335,30 @@ impl Index {
             _ => format!("\0{i}\0"),
         })
     }
+    fn cite(&mut self, name: &str) {
+        if self.cited.insert(name.to_owned()) {
+            self.citations.push(name.to_owned());
+        }
+    }
     fn bibliography(&self) -> Tex {
         let mut out = String::new();
-        if !self.citations.is_empty() {
-            writeln!(
-                out,
-                "\n\\begin{{thebibliography}}{{{}}}",
-                self.citations.len()
-            )
-            .unwrap();
-            for k in &self.citations {
+        let mut selected: Vec<_> = self.citations.iter().collect();
+        if let Some(at) = selected.iter().position(|k| k.as_str() == "*") {
+            let mut seen: BTreeSet<_> = selected[..at].iter().copied().collect();
+            let later = selected.split_off(at);
+            selected.extend(
+                self.work_order
+                    .iter()
+                    .chain(later.into_iter().skip(1))
+                    .filter(|k| seen.insert(*k)),
+            );
+        }
+        if !self.sort.is_empty() {
+            selected.sort_by_key(|k| self.sort.get(*k));
+        }
+        if !selected.is_empty() {
+            writeln!(out, "\n\\begin{{thebibliography}}{{{}}}", selected.len()).unwrap();
+            for k in selected {
                 let text = self
                     .books
                     .get(k)
@@ -589,9 +605,7 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
                 }
                 None => (data.as_str(), String::new()),
             };
-            if index.cited.insert(name.to_owned()) {
-                index.citations.push(name.to_owned())
-            }
+            index.cite(name);
             format!(r"\cite{note}{{{}}}", key(name))
         }
         "defer" => return Err("defer needs page layout and cannot be exported to LaTeX".into()),
@@ -793,6 +807,12 @@ impl Paper {
             // nonprinting marker. Only after-statement ends a theorem.
             if kind == "statement-end" && part.family == "layout" && part.name != "after-statement"
             {
+                if let Some(keys) = part.name.strip_prefix("nocite ") {
+                    for name in keys.split(',').map(str::trim) {
+                        index.cite(name);
+                    }
+                    continue;
+                }
                 if let Some(tag) = part.name.strip_prefix("algorithm ") {
                     algorithm::write(body, tag, &mut spans, index, &mut in_algorithm)?;
                     continue;
@@ -1513,6 +1533,12 @@ impl Paper {
                     if index.books.insert(name.into(), encoded).is_some() {
                         return Err(format!("duplicate bibliography key {name}"));
                     }
+                    index.work_order.push(name.into());
+                    if !part.name.is_empty() {
+                        index
+                            .sort
+                            .insert(name.into(), super::bibliography::sort_field(part.name));
+                    }
                 }
                 _ => {
                     let mut encoded = inline_run(part, &mut spans, index)?
@@ -1957,6 +1983,23 @@ mod tests {
         assert!(!out.contains("{ulem}"));
         let broken = spans.replacen("end\n|", "italic\n|", 1);
         assert!(export(&broken).is_err());
+    }
+
+    #[test]
+    fn selected_and_wildcard_works_share_sort_order_with_pdf() {
+        let source = concat!(
+            "citation 1 \n\n|z\nstatement-end 1 layout\nnocite a\n|\n",
+            "catalogue 1 \n\n|\nwork 1 \nZulu\n|z\t[1]\tLast\n",
+            "work 1 \nBeta\n|b\t[2]\tMiddle\nwork 1 \nÅngström\n|a\t[3]\tFirst\n"
+        );
+        let selected = export(source).unwrap();
+        assert!(selected.contains(r"\cite{z}"));
+        assert!(!selected.contains("Middle"));
+        assert!(selected.find("First").unwrap() < selected.find("Last").unwrap());
+        let all = export(&source.replace("nocite a", "nocite a,*")).unwrap();
+        assert_eq!(all.matches(r"\bibitem").count(), 3);
+        assert!(all.find("First").unwrap() < all.find("Middle").unwrap());
+        assert!(all.find("Middle").unwrap() < all.find("Last").unwrap());
     }
 
     #[test]

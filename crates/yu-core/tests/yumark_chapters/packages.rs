@@ -147,6 +147,58 @@ write_article manuscript::get()
 }
 
 #[test]
+fn numeric_styles_use_name_parts_and_preserve_protected_title_case() {
+    with_book("numeric-styles", |book| {
+        let src = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::bibliography::*
+
+my books = read_bib("works.bib")
+write_article manuscript::get()
+
+...
+
+\bib("k")
+
+\bibtex("abbrv", books)
+"#;
+        for style in ["abbrv", "plain", "jplain", "amsplain", "unsrt"] {
+            let script = book.compile(&src.replace("abbrv", style)).unwrap();
+            let mut out = Vec::new();
+            script
+                .run_with_resources(&mut out, 1024, Host::Native, &["--html".into()], |path| {
+                    assert_eq!(path, "works.bib");
+                    Ok(r"@article{k, author={Doe, John R. and {Math Group}},
+                  title={On {AMS} Typesetting}, journal={J}, year={2004},
+                  volume={2}, number={3}, pages={4--6}}"
+                        .into())
+                })
+                .unwrap();
+            let stream = String::from_utf8(out).unwrap();
+            let record = stream
+                .lines()
+                .find(|s| s.starts_with("work-start k\t"))
+                .unwrap();
+            assert!(record.contains("On AMS typesetting"), "{record}");
+            assert!(record.contains("and Math Group"), "{record}");
+            assert_eq!(record.contains("J.~R. Doe"), style == "abbrv", "{record}");
+            assert_eq!(record.contains("Vol.~2"), style == "jplain", "{record}");
+            assert_eq!(
+                record.contains(r"\textbf{2} (2004)"),
+                style == "amsplain",
+                "{record}"
+            );
+            assert_eq!(
+                stream.contains("work-order k\tDoe"),
+                style != "unsrt",
+                "{stream}"
+            );
+        }
+    });
+}
+
+#[test]
 fn columns_are_transposed_in_input_order() {
     let src = r#"use std::mark::format::*
 use std::mark::article::*

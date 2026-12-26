@@ -316,6 +316,7 @@ pub(super) fn reflow<'a>(
     let side = (f64::from(p.composition.side.unwrap_or(p.side_inset as f32)) / f64::from(geo.scale))
         .round() as u32;
     let mut right = if p.composition.left_only { 0 } else { side };
+    let continuation = if p.composition.hanging { side } else { 0 };
     let mut side = side;
     if !p.callouts.is_empty() {
         let (left_pad, right_pad) = super::callout::insets(p);
@@ -342,7 +343,7 @@ pub(super) fn reflow<'a>(
     };
     let hang = p
         .slide_format
-        .map_or(0, |f| (f.hang / geo.scale).round() as u32)
+        .map_or(continuation, |f| (f.hang / geo.scale).round() as u32)
         .min(side);
     let first_room = (text_width + hang)
         .checked_sub(indent)
@@ -753,7 +754,13 @@ pub(super) fn reflow<'a>(
             down,
             baseline: band.map_or(0, |b| b.baseline),
             area: band.map(|b| (b.left, b.units)),
-            pitch: if line_no > 0 { p.line_pitch } else { None },
+            // The first line of a hanging entry follows the preceding
+            // entry on the same baseline grid, including a one-line work.
+            pitch: if line_no > 0 || p.composition.hanging {
+                p.line_pitch
+            } else {
+                None
+            },
             before: if line_no == 0 {
                 area.as_ref().map_or_else(
                     || p.composition.plain_skip(1000 * u64::from(p.block.before)),

@@ -283,6 +283,15 @@ impl Paragraph {
         self.article_note = Some(first);
     }
 
+    /// Set the left margin of continuation lines in PDF points. A marker
+    /// on the first line stays in the text, retaining its link and offsets.
+    pub fn hanging_indent(&mut self, points: f32) {
+        self.block.indent = 0;
+        self.composition.side = Some(points.max(0.));
+        self.composition.left_only = true;
+        self.composition.hanging = true;
+    }
+
     /// Apply a declared size to the assembled display, including all
     /// pieces of a wrapped or multi-line formula.
     pub fn set_display_points(&mut self, points: FontPoints) {
