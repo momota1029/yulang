@@ -5,6 +5,56 @@ use super::*;
 fn route_by_static_parser_patterns() {
     examples(&["playground/string-match"]);
 }
+
+#[test]
+fn delimited_fields_keep_overlaps_and_the_first_complete_suffix() {
+    check(
+        r#"use std::text::parse::*
+my pair s = case s:
+    ~"{left = ..}|{right = ..}" -> (left, right)
+    _ -> ("no", "match")
+say (pair "東京|猫|次", pair "|末尾", pair "a|", pair "x")
+say: case "baaa": rule { head = .. "aa" } -> head, _ -> "bad"
+say: case "e\u{301}": rule { left = .. "\u{301}" } -> "bad", _ -> "cluster"
+say: case "a\r\n": rule { left = .. "\n" } -> "bad", _ -> "crlf""#,
+        "((東京, 猫|次), (, 末尾), (a, ), (no, match))\nba\ncluster\ncrlf\n",
+    );
+}
+
+#[test]
+fn a_closed_parser_returned_as_a_value_can_use_the_strict_call() {
+    let report = check(
+        r#"use std::text::parse::*
+my parse s = case s: ~"GET :key" -> key, _ -> "?"
+my pass f = f
+my callback = pass parse
+say: callback "GET 東京"
+say: callback "POST items""#,
+        "東京\n?\n",
+    );
+    assert!(report.strict_calls > 0);
+}
+
+#[test]
+fn captured_text_crosses_the_inline_boundary_without_changing_value() {
+    check(
+        r#"use std::text::parse::*
+my parse s = case s:
+    ~":key={tail = ..}" if key == "東京" or key == "resource" or key == "resource2" ->
+        (key, tail)
+    _ -> ("?", "?")
+my (short, empty) = parse "東京="
+my (eight, number) = parse "resource=00000042"
+my (long, large) = parse "resource2=123456789012345678901234567890"
+say (short, empty == "", short + empty)
+say (eight < long, long > eight, number.to_int == just 42)
+say (large.to_int == just 123456789012345678901234567890)
+say [parse "東京=日本", parse "東京=日本語"]
+say: case "resource=é": ~":k={v = ..}" -> v, _ -> "bad""#,
+        "(東京, true, 東京)\n(true, true, true)\ntrue\n[(東京, 日本), (東京, 日本語)]\né\n",
+    );
+}
+
 #[test]
 fn closed_negative_intervals_and_annotations() {
     check(

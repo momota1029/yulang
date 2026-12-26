@@ -300,8 +300,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     let text = self.read(x)?;
                     if let Some(captures) = self.p.rules[rule as usize].whole(text.text()?) {
                         self.write(dst, V::Bit(true));
-                        self.regs
-                            .extend(captures.into_iter().map(|s| V::pack(Value::Text(s.into()))));
+                        self.regs.extend(captures.into_iter().map(V::capture));
                     } else {
                         self.write(dst, V::Bit(false))
                     }
@@ -409,7 +408,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     tail,
                     edge,
                 } => {
-                    if let Src::Function(id) = function
+                    // A register can hold the same closed function as a
+                    // literal call target. Closures and transported functions
+                    // still enter via call.
+                    let callee = self.read(function)?;
+                    if let V::Function(id) = callee
                         && edge == Edge::Ordinary
                         && let f = &self.p.functions[id as usize]
                         && let Some(target) = f.strict
@@ -449,7 +452,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         }
                         continue;
                     }
-                    let callee = self.read(function)?;
                     self.call(dest, callee, args, CallMode { tail, edge })?;
                 }
                 Return(x) => {

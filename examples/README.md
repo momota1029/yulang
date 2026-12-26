@@ -335,6 +335,7 @@ QR 分解を更新する。初回は線形回帰とロジスティック回帰�
 target/debug/yulang run examples/config-file-text/config_read.yu
 target/debug/yulang run examples/config-file-text/log_stats.yu
 target/debug/yulang run examples/config-file-text/slowest.yu -- examples/config-file-text/access.txt
+target/debug/yulang run examples/config-file-text/errors.yu -- examples/config-file-text/events.txt
 target/debug/yulang run examples/config-file-text/file_edit.yu
 ```
 
@@ -349,6 +350,10 @@ target/debug/yulang run examples/config-file-text/file_edit.yu
   末尾は LF、CRLF、改行なしを認め、最大値が同じなら先に出た名前を残す。
   見本では `requests=3 total=120ms peak=72ms /api/orders` になる。
   [画面で下限を変える例](../apps/yumark-app/examples/latency.yu)もある。
+- [エラー行の抽出](config-file-text/errors.yu)は
+  `~"{stamp = ..}|{level = ..}|{message = ..}"` で時刻、種別、本文を取り出す。
+  [見本](config-file-text/events.txt)では種別が `ERROR` の 2 行を表示する。
+  本文にある `|` は残り、`INFO` の本文に `ERROR` があっても数えない。
 - [ファイル編集](config-file-text/file_edit.yu)は実行のたびに
   `examples/config-file-text/todo.txt.tmp` を上書きする。
   元の `todo.txt` をコピーし、各行の最初の `todo:` を `done:` に置き換える。

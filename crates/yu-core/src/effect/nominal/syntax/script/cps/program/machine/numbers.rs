@@ -18,6 +18,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 V::Width(quotient, _) => quotient,
                 V::Small(_) => Union::atom(Base::Int),
                 V::Float(_) => Union::atom(Base::Float),
+                V::ShortText(_) => Union::atom(Base::Str),
                 V::Scalar(v) => Union::atom(v.kind()),
                 V::Bit(_) => Union::atom(Base::Bool),
                 _ => Union::NEVER,

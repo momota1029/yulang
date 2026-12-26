@@ -1,0 +1,4 @@
+10:00|INFO|start
+10:01|ERROR|東京|注文失敗
+10:02|INFO|ERROR|retry
+10:03|ERROR|再試行

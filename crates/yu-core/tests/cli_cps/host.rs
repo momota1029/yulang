@@ -347,6 +347,27 @@ say out"#;
     }
 
     #[test]
+    fn delimited_file_keeps_the_tail_including_further_pipes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("error log.txt");
+        // Cross a file block in the first field. Include a malformed
+        // line, CRLF and a final record with no line ending.
+        let data = "x".repeat(65535)
+            + "猫|INFO|ERROR|ignored\nbad row\n10:01|ERROR|東京|注文失敗\r\n10:03|ERROR|再試行";
+        fs::write(&file, data).unwrap();
+        let name = file.to_str().unwrap().to_owned();
+        let output = same_host(
+            include_str!("../../../../examples/config-file-text/errors.yu"),
+            Host::Native,
+            std::slice::from_ref(&name),
+        );
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            format!("10:01  東京|注文失敗\n10:03  再試行\n{name}  errors=2\n")
+        );
+    }
+
+    #[test]
     fn long_lines_multi_byte_boundaries_and_partial_failures_match() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("rows");

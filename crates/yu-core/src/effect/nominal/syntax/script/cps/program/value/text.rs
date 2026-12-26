@@ -70,10 +70,16 @@ impl V {
                 let (i, j) = span.bounds(s)?;
                 text(&s[i..j])
             }
-            (Op::LineBlock, [pending, Self::Scalar(block)]) => {
+            (Op::LineBlock, [pending, block]) => {
                 use crate::recursive::branch::lists::TextBlock;
-                let Value::Text(text) = block.as_ref() else {
-                    return Err(Invalid);
+                let owned;
+                let text = match block {
+                    Self::Scalar(v) if let Value::Text(s) = v.as_ref() => s,
+                    Self::ShortText(s) => {
+                        owned = Arc::from(s.as_str());
+                        &owned
+                    }
+                    _ => return Err(Invalid),
                 };
                 let pending = match pending {
                     Self::List(0, data) if let Sequence::Block(parts) = &**data => parts.clone(),
@@ -230,13 +236,18 @@ impl V {
         Ok(Self::pack(result))
     }
 
+    pub(in super::super) fn capture(s: &str) -> V {
+        match arrayvec::ArrayString::from(s) {
+            Ok(short) => Self::ShortText(short),
+            Err(_) => Self::pack(Value::Text(s.into())),
+        }
+    }
+
     pub(in super::super) fn text(&self) -> Run<&str> {
-        if let V::Scalar(v) = self
-            && let Value::Text(s) = v.as_ref()
-        {
-            Ok(s)
-        } else {
-            Err(Invalid)
+        match self {
+            Self::ShortText(s) => Ok(s),
+            Self::Scalar(v) if let Value::Text(s) = v.as_ref() => Ok(s),
+            _ => Err(Invalid),
         }
     }
 
@@ -251,5 +262,27 @@ impl V {
         out.push_str(item);
         out.push_str(&source[stop..]);
         Ok(V::pack(Value::Text(out.into())))
+    }
+}
+
+#[test]
+fn captures_fit_in_a_register_and_keep_complete_utf8() {
+    assert!(std::mem::size_of::<V>() <= 16);
+    for text in [
+        "",
+        "\r\n",
+        "東京",
+        "🔎🦀",
+        "12345678",
+        "123456789",
+        "日本語",
+    ] {
+        let v = V::capture(text);
+        assert_eq!(matches!(v, V::ShortText(_)), text.len() <= 8);
+        assert_eq!(v.text().unwrap(), text);
+        let Value::Text(copy) = v.scalar().unwrap() else {
+            panic!("expected capture to remain text");
+        };
+        assert_eq!(&*copy, text);
     }
 }

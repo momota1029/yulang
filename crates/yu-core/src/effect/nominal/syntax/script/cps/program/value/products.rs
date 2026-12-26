@@ -364,12 +364,7 @@ impl Sequence {
             && items
                 .range(skip..start)
                 .chain(items.range(end..self.len()))
-                .all(|v| {
-                    matches!(
-                        v,
-                        V::Unit | V::Small(_) | V::Bit(_) | V::Float(_) | V::Scalar(_)
-                    )
-                })
+                .all(|v| matches!(v, V::Unit) || v.is_scalar())
     }
 
     // Callers borrowing storage must restrict it to the visible length.

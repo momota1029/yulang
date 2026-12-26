@@ -7873,6 +7873,7 @@ dependencies = [
 name = "yu-core"
 version = "0.1.0"
 dependencies = [
+ "arrayvec",
  "async-channel",
  "base64 0.22.1",
  "biblatex",

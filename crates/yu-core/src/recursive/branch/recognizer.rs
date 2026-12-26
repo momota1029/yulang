@@ -72,13 +72,7 @@ impl Rule {
     }
 
     pub(crate) fn run<'s>(&self, text: &'s str, mode: Mode) -> Recognition<'s> {
-        let mut input = Input {
-            text,
-            graphemes: text.grapheme_indices(true),
-            boundaries: Vec::new(),
-            failure: None,
-            report: mode == Mode::Prefix,
-        };
+        let mut input = Input::new(text, mode);
         let mut values = smallvec![""; self.width(mode)];
         let end = self.prefix(&mut input, 0, Some(&mut values), mode);
         let mut result = Recognition {
@@ -117,23 +111,15 @@ impl Rule {
             // An earlier prefix commits this alternative even when
             // retrying its lazy repetitions cannot reach the end.
             let mut partial = None;
-            let mut retries = SmallVec::<[(usize, usize, usize); 4]>::new();
-            let mut visited = rustc_hash::FxHashSet::default();
-            'attempt: loop {
+            let mut retries = Retries::default();
+            loop {
                 while let Some(op) = sequence.get(index) {
                     let Some(next) = op.consume(input, cursor) else {
                         input.reject(&op.atom, cursor);
                         break;
                     };
-                    if op.repeat.lazy() {
-                        // A second lazy item can revisit the same pure
-                        // suffix from several different earlier splits.
-                        if !retries.is_empty() && !visited.insert((index, next)) {
-                            break;
-                        }
-                        if op.repeat != Repeat::LazySome || cursor < next {
-                            retries.push((index, cursor, next));
-                        }
+                    if op.repeat.lazy() && !retries.start(input, op, index, cursor, next) {
+                        break;
                     }
                     if let Some(i) = op.save
                         && let Some(value) = output.as_deref_mut().and_then(|xs| xs.get_mut(i))
@@ -149,29 +135,96 @@ impl Rule {
                     }
                     partial = Some(cursor);
                 }
-                while let Some((i, begin, at)) = retries.pop() {
-                    let op = &sequence[i];
-                    let Some(next) = op.extend(input, at) else {
-                        continue;
-                    };
-                    if next == at || !retries.is_empty() && !visited.insert((i, next)) {
-                        continue;
-                    }
-                    retries.push((i, begin, next));
-                    if let Some(slot) = op.save
-                        && let Some(value) = output.as_deref_mut().and_then(|xs| xs.get_mut(slot))
-                    {
-                        *value = &input.text[begin..next];
-                    }
-                    cursor = next;
-                    index = i + 1;
-                    continue 'attempt;
+                let Some(retry) = retries.advance(input, sequence) else {
+                    break;
+                };
+                if let Some(slot) = sequence[retry.index].save
+                    && let Some(value) = output.as_deref_mut().and_then(|xs| xs.get_mut(slot))
+                {
+                    *value = &input.text[retry.begin..retry.at];
                 }
-                break;
+                cursor = retry.at;
+                index = retry.index + 1;
             }
             if partial.is_some() {
                 return partial;
             }
+        }
+        None
+    }
+}
+
+// Each pending item retains its own capture start. A pure suffix can be
+// revisited from several earlier splits, but it depends only on the cut.
+#[derive(Default)]
+struct Retries {
+    pending: SmallVec<[Retry; 4]>,
+    visited: rustc_hash::FxHashSet<(usize, usize)>,
+    floors: SmallVec<[usize; 4]>,
+}
+
+struct Retry {
+    index: usize,
+    begin: usize,
+    at: usize,
+    stop: usize,
+}
+
+impl Retries {
+    fn start(
+        &mut self,
+        input: &Input<'_>,
+        op: &Item,
+        index: usize,
+        begin: usize,
+        at: usize,
+    ) -> bool {
+        let mut stop = input.text.len() + 1;
+        if !self.pending.is_empty() {
+            if op.contiguous(input) {
+                // Backtracking to an earlier split means that every cut
+                // from the previous start onward has failed. This includes
+                // cuts skipped in one step by a literal search.
+                if self.floors.len() <= index {
+                    self.floors.resize(index + 1, stop);
+                }
+                stop = self.floors[index];
+                if at >= stop {
+                    return false;
+                }
+                self.floors[index] = at;
+            } else if !self.visited.insert((index, at)) {
+                return false;
+            }
+        }
+        if op.repeat != Repeat::LazySome || begin < at {
+            self.pending.push(Retry {
+                index,
+                begin,
+                at,
+                stop,
+            });
+        }
+        true
+    }
+
+    fn advance(&mut self, input: &mut Input<'_>, sequence: &[Item]) -> Option<&Retry> {
+        while let Some(mut retry) = self.pending.pop() {
+            let i = retry.index;
+            let op = &sequence[i];
+            let Some(next) = op.extend(input, retry.at, retry.stop, sequence.get(i + 1)) else {
+                continue;
+            };
+            if next == retry.at || next >= retry.stop {
+                continue;
+            }
+            if !self.pending.is_empty() && !op.contiguous(input) && !self.visited.insert((i, next))
+            {
+                continue;
+            }
+            retry.at = next;
+            self.pending.push(retry);
+            return self.pending.last();
         }
         None
     }
@@ -185,13 +238,27 @@ impl Repeat {
 
 struct Input<'s> {
     text: &'s str,
-    graphemes: GraphemeIndices<'s>,
+    graphemes: Option<GraphemeIndices<'s>>,
     boundaries: Vec<usize>,
     failure: Option<(usize, Arc<str>)>,
     report: bool,
+    #[cfg(test)]
+    searched: usize,
 }
 
-impl Input<'_> {
+impl<'s> Input<'s> {
+    fn new(text: &'s str, mode: Mode) -> Self {
+        Self {
+            text,
+            graphemes: None,
+            boundaries: Vec::new(),
+            failure: None,
+            report: mode == Mode::Prefix,
+            #[cfg(test)]
+            searched: 0,
+        }
+    }
+
     fn reject(&mut self, atom: &Atom, at: usize) {
         if !self.report || self.failure.as_ref().is_some_and(|(i, _)| *i > at) {
             return;
@@ -210,11 +277,18 @@ impl Input<'_> {
         if plain_edge(self.text, offset) {
             return true;
         }
+        self.indexed_boundary(offset)
+    }
+
+    fn indexed_boundary(&mut self, offset: usize) -> bool {
         // Rules can backtrack or nest. Extend the boundary index from the
         // original text once, never by resegmenting a suffix at a new cursor.
         let mut last = self.boundaries.last().copied().unwrap_or(0);
+        let iter = self
+            .graphemes
+            .get_or_insert_with(|| self.text.grapheme_indices(true));
         while last < offset {
-            let Some((start, grapheme)) = self.graphemes.next() else {
+            let Some((start, grapheme)) = iter.next() else {
                 return false;
             };
             last = start + grapheme.len();
@@ -222,15 +296,62 @@ impl Input<'_> {
         }
         last == offset || self.boundaries.binary_search(&offset).is_ok()
     }
+
+    // Advance just one scalar before searching again, so overlapping
+    // occurrences are kept. A byte match can start inside a grapheme.
+    fn next_token(&mut self, mut at: usize, stop: usize, token: &str) -> Option<usize> {
+        // A candidate may begin before the limit and end on its far side.
+        let end = self.text.floor_char_boundary(stop - 1 + token.len());
+        loop {
+            at += self.text[at..].chars().next()?.len_utf8();
+            if at >= stop {
+                return None;
+            }
+            let tail = &self.text[at..end];
+            let found = tail.find(token);
+            #[cfg(test)]
+            {
+                self.searched += found.map_or(tail.len(), |i| i + token.len());
+            }
+            at += found?;
+            if self.boundary(at) {
+                return Some(at);
+            }
+        }
+    }
 }
 
 impl Item {
-    fn extend(&self, input: &mut Input<'_>, at: usize) -> Option<usize> {
+    // An interior span can stop at every subsequent grapheme boundary.
+    // Other repetitions may miss cuts. Keep exact visits for diagnostics.
+    fn contiguous(&self, input: &Input<'_>) -> bool {
+        self.repeat == Repeat::Span && !input.report
+    }
+
+    fn extend(
+        &self,
+        input: &mut Input<'_>,
+        at: usize,
+        stop: usize,
+        suffix: Option<&Item>,
+    ) -> Option<usize> {
         if self.repeat != Repeat::Span {
             return self.atom.consume(input, at);
         }
         if at == input.text.len() {
             return None;
+        }
+        // A required nonempty literal cannot match at any skipped cut.
+        // Keep individual failures when reporting how far parsing got.
+        if !input.report
+            && let Some(Item {
+                atom: Atom::Token(s),
+                repeat: Repeat::One,
+                ..
+            }) = suffix
+            && !s.is_empty()
+        {
+            return input.next_token(at, stop, s);
         }
         if plain_edge(input.text, at + 1) {
             return Some(at + 1);
@@ -261,8 +382,19 @@ impl Item {
 }
 
 pub(crate) fn word_prefix(s: &str) -> &str {
-    let rest = s.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
-    &s[..s.len() - rest.len()]
+    // On the first non-ASCII byte the preceding bytes were all complete
+    // word characters. Resume the Unicode predicate at that exact cut.
+    for (at, byte) in s.bytes().enumerate() {
+        if byte.is_ascii_alphanumeric() || byte == b'_' {
+            continue;
+        }
+        if byte.is_ascii() {
+            return &s[..at];
+        }
+        let rest = s[at..].trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
+        return &s[..s.len() - rest.len()];
+    }
+    s
 }
 
 impl Atom {
@@ -285,3 +417,6 @@ impl Atom {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

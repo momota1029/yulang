@@ -67,6 +67,47 @@ def Item.save (op : Item) (w : Text) : Captures :=
   | some k => [(k,w)]
   | none => []
 
+/-- Consume a fast prefix until the local test cannot classify a character.
+At that point the reference predicate sees the *entire* remaining suffix. -/
+def wordFast (localTest : Char → Option Bool) (accept : Char → Bool) : Text → Text
+  | [] => []
+  | c :: cs =>
+    match localTest c with
+    | some true => c :: wordFast localTest accept cs
+    | some false => []
+    | none => (c :: cs).takeWhile accept
+
+theorem wordFast_exact (localTest : Char → Option Bool) (accept : Char → Bool)
+    (agree : ∀ c b, localTest c = some b → accept c = b) (s : Text) :
+    wordFast localTest accept s = s.takeWhile accept := by
+  induction s with
+  | nil => rfl
+  | cons c cs ih =>
+    cases h : localTest c with
+    | none => simp [wordFast, h]
+    | some b =>
+      have ok := agree c b h
+      cases b <;> simp [wordFast, h, ok, ih]
+
+/-- A successful whole match stores each string independently. If the
+small representation cannot hold it, preserve the complete original. -/
+def storeCapture {Small : Type} (pack : Text → Option Small) (s : Text) : Small ⊕ Text :=
+  match pack s with
+  | some v => .inl v
+  | none => .inr s
+
+theorem captures_exact {Small : Type} (pack : Text → Option Small) (read : Small → Text)
+    (ok : ∀ s v, pack s = some v → read v = s) (cs : Captures) :
+    (cs.map (Prod.map id (storeCapture pack))).map (Prod.map id (Sum.elim read id)) = cs := by
+  induction cs with
+  | nil => rfl
+  | cons c cs ih =>
+    obtain ⟨name, text⟩ := c
+    rw [List.map_cons, List.map_cons, ih]
+    cases h : pack text with
+    | none => simp [Prod.map, storeCapture, h]
+    | some v => simp [Prod.map, storeCapture, h, ok text v h]
+
 inductive Parses : List Item → Text → Text → Captures → Prop
   | nil (s) : Parses [] s s []
   | cons (op ops s w t u cs) (ok : Item.take op s = some (w,t))
@@ -257,6 +298,19 @@ def attempts {E A : Type} (suffix : Text → List E × Option A) :
       let (more, next) := attempts suffix ts
       (log ++ more, next)
 
+/-- A required delimiter can rule out cuts before trying the rest.
+Failures that report a position or emit any event are not silent. -/
+theorem skip_silent_misses {E A : Type} (suffix : Text → List E × Option A)
+    (possible : Text → Bool) (silent : ∀ p, possible p = false → suffix p = ([], none))
+    (cuts : List Text) :
+    attempts suffix (cuts.filter possible) = attempts suffix cuts := by
+  induction cuts with
+  | nil => rfl
+  | cons p ps ih =>
+    cases h : possible p with
+    | false => simp [h, attempts, silent p h, ih]
+    | true => simp [h, attempts, ih]
+
 theorem first_success {E A : Type} (suffix : Text → List E × Option A)
     (prior : List Text) (t : Text) (later : List Text) (log : List E) (out : A)
     (miss : ∀ p ∈ prior, (suffix p).2 = none)
@@ -288,6 +342,29 @@ theorem first_span {E A : Type} (suffix : Text → List E × Option A)
   · intro p hp
     simp [spanTry, miss p hp]
   · simp [spanTry, hit]
+
+/-- A previous split exhausted the final segment of the same ordered
+cuts. Only a success reads the captured prefix, so a different starting
+position may discard this whole segment when its failure was silent. -/
+theorem skip_exhausted_span {E A : Type} (suffix : Text → List E × Option A)
+    (old current : Text) (fresh exhausted : List Text)
+    (failed : attempts (spanTry old suffix) exhausted = ([], none)) :
+    attempts (spanTry current suffix) (fresh ++ exhausted) =
+      attempts (spanTry current suffix) fresh := by
+  have silent : attempts (spanTry current suffix) exhausted = ([], none) := by
+    clear fresh
+    induction exhausted with
+    | nil => rfl
+    | cons p ps ih =>
+      cases h : (suffix p).2 with
+      | some a => simp [attempts, spanTry, h] at failed
+      | none =>
+        have split : (suffix p).1 = [] ∧ attempts (spanTry old suffix) ps = ([], none) := by
+          simpa [attempts, spanTry, h, and_assoc, Prod.ext_iff] using failed
+        simp [attempts, spanTry, h, split.1, ih split.2]
+  induction fresh with
+  | nil => exact silent
+  | cons p ps ih => simp [attempts, ih]
 
 /-- Selection of unlabelled slots is independent of the values in
 them. The inference and execution interpretations use the same order. -/

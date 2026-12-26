@@ -1,0 +1,18 @@
+// Pick ERROR messages from timestamp|level|message. Only the first two
+// separators split fields. Trim trailing whitespace for the report.
+use std::text::parse::*
+
+my report count (line: str) = case line:
+    ~"{stamp = ..}|{level = ..}|{message = ..}" if level == "ERROR" ->
+        say "%{stamp}  %{message.trim_end}"
+        count + 1
+    _ -> count
+
+my files = case args::get():
+    [] -> ["examples/config-file-text/events.txt"]
+    paths -> paths
+
+for file in files:
+    my path = std::text::path::of_bytes:std::text::str::to_bytes file
+    my count = std::io::file::fold_lines path 0 report
+    say "%{file}  errors=%{count}"

@@ -30,6 +30,9 @@ pub(super) enum V {
     // Operand of Eq only, including a partially applied .eq. Keep
     // the original storage until a corresponding pair is reached.
     CompareReal(Rc<V>),
+    // A short capture fits beside the tag, in the same register as a
+    // machine integer. No borrowed slice survives the input row.
+    ShortText(arrayvec::ArrayString<8>),
     Scalar(Rc<Value>),
     Dense(Rc<dense::Array>),
     Tuple(Rc<Components>, bool),
@@ -195,11 +198,19 @@ impl V {
         }
     }
 
+    pub fn is_scalar(&self) -> bool {
+        matches!(
+            self,
+            Self::Small(_) | Self::Float(_) | Self::Bit(_) | Self::ShortText(_) | Self::Scalar(_)
+        )
+    }
+
     pub fn scalar(self) -> Run<Value> {
         Ok(match self {
             Self::Small(i) => Value::Num(i.into()),
             Self::Float(bits) => Value::Float(bits),
             Self::Bit(b) => Value::Bit(b),
+            Self::ShortText(s) => Value::Text(s.as_str().into()),
             Self::Scalar(v) => Rc::unwrap_or_clone(v),
             _ => return Err(Invalid),
         })
@@ -604,17 +615,16 @@ pub(super) fn binary(op: Arithmetic, x: V, y: V) -> Run<V> {
             _ => unreachable!("real arithmetic result"),
         });
     }
+    if matches!(op, Eq | Less | Greater)
+        && let (Ok(a), Ok(b)) = (x.text(), y.text())
+    {
+        return Ok(V::Bit(match op {
+            Eq => a == b,
+            Less => a < b,
+            _ => a > b,
+        }));
+    }
     match (&x, &y, op) {
-        (V::Scalar(a), V::Scalar(b), Eq | Less | Greater)
-            if matches!((a.as_ref(), b.as_ref()), (Value::Text(_), Value::Text(_))) =>
-        {
-            let (a, b) = (x.text()?, y.text()?);
-            Ok(V::Bit(match op {
-                Eq => a == b,
-                Less => a < b,
-                _ => a > b,
-            }))
-        }
         (V::CompareReal(a), b, Eq) => a.equal_reals(b).map(V::Bit),
         (V::Dense(a), V::Dense(b), _) => a.binary(op, b),
         (V::Bit(a), V::Bit(b), Eq) => Ok(V::Bit(a == b)),
