@@ -189,3 +189,77 @@ fn paired_range() {
 }
 mod leaves;
 mod render;
+
+#[test]
+fn failed_insertions_keep_the_last_source_and_diagnostic_coordinates() {
+    let mut s = Incremental::default();
+    let mut src = String::from("our leaf x = 1\nour relay x = leaf x\nsay (relay 7)");
+    s.inspect_script(src.as_str().into()).unwrap();
+    for bad in [
+        "our extra y = missing\n",
+        "our leaf y = false\n",
+        "our extra y = (\n",
+    ] {
+        let at = src.find("our relay").unwrap();
+        let mut broken = src.clone();
+        broken.insert_str(at, bad);
+        let expected = Prelude::standard()
+            .unwrap()
+            .inspect_script(broken.into())
+            .err()
+            .unwrap();
+        assert_eq!(
+            s.inspect_edit(at..at, bad).err(),
+            Some(EditError::Compile(expected))
+        );
+        assert!(s.matches_source(&src));
+    }
+    assert_eq!(change(&mut s, &mut src, "", "\nour extra y = false"), "1\n");
+    assert_eq!((s.stats().solved, s.stats().reused), (1, 2));
+}
+
+#[test]
+#[ignore = "paired edit experiment on a 1024-function script"]
+fn paired_insertion() {
+    use std::{fmt::Write, time::Instant};
+    let mut base = String::from("our leaf x = 1\n");
+    for i in 0..1023 {
+        writeln!(base, "our f{i} x = leaf x").unwrap();
+    }
+    base.push_str("say (f1022 0)");
+    let lib = Prelude::standard().unwrap();
+    for (label, at, insert) in [
+        ("first", 0, "our extra y = false\n"),
+        ("last", base.len(), "\nour extra y = false"),
+    ] {
+        let mut next = base.clone();
+        next.insert_str(at, insert);
+        let (batch, expected) = lib.inspect_script(next.as_str().into()).unwrap();
+        for round in 0..=3 {
+            for position in 0..2 {
+                let reuse = (round + position) % 2 == 0;
+                let mut s = Incremental::default();
+                s.inspect_script(base.as_str().into()).unwrap();
+                assert_eq!(s.stats().cached, 1024);
+                if !reuse {
+                    // Force both header checks to miss. Keep the source,
+                    // SCC entries, pool and all other caches in place.
+                    s.previous.environment.pop().unwrap();
+                }
+                let start = Instant::now();
+                let (script, types) = s.inspect_edit(at..at, insert).unwrap();
+                let nanos = start.elapsed().as_nanos();
+                let st = s.stats();
+                assert_eq!(
+                    (st.solved, st.reused),
+                    if reuse { (1, 1024) } else { (1025, 0) }
+                );
+                assert_eq!((st.reused_edges, st.reused_objects), (0, 0));
+                assert!(s.matches_source(&next));
+                assert_eq!(types, expected);
+                assert_eq!(assert_output(&script, &batch), "1\n");
+                println!("{label} {round} {position} reuse={reuse} {nanos}");
+            }
+        }
+    }
+}

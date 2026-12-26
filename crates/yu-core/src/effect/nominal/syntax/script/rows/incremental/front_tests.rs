@@ -337,3 +337,77 @@ fn removing_text_can_attach_the_next_group_to_the_previous_block() {
         assert_eq!(updated.root.green(), batch.root.green());
     }
 }
+
+#[test]
+fn fresh_function_rekeys_the_whole_component_and_its_callers() {
+    let base = "our leaf x = 1\nour relay x = leaf x\nsay (relay 0)";
+    for at in [
+        0,
+        base.find("our relay").unwrap(),
+        base.find("say").unwrap(),
+        base.len(),
+    ] {
+        let mut s = Incremental::default();
+        assert_eq!(compare(&mut s, base), "1\n");
+        let mut next = base.to_owned();
+        next.insert_str(
+            at,
+            if at == base.len() {
+                "\nour extra y = relay y"
+            } else {
+                "our extra y = relay y\n"
+            },
+        );
+        assert_eq!(compare(&mut s, &next), "1\n");
+        let st = s.stats();
+        assert_eq!((st.solved, st.reused), (1, 2), "{st:?}");
+        assert_eq!((st.reused_edges, st.reused_objects), (0, 0));
+        // Both the member ordinals and the dependency keys now refer to next.
+        assert_eq!(compare(&mut s, &next.replace("= 1", "= 20000")), "20000\n");
+        assert_eq!((s.stats().solved, s.stats().reused), (1, 2));
+        assert_eq!(compare(&mut s, &next.replace("= 1", "= false")), "false\n");
+        assert_eq!((s.stats().solved, s.stats().reused), (3, 0));
+    }
+}
+
+#[test]
+fn one_insertion_can_separate_mutually_recursive_members() {
+    let mut s = Incremental::default();
+    let base = "our a x = b x\nour b x = a x\nour c x = x";
+    compare(&mut s, base);
+    compare(&mut s, &base.replace("our b", "our extra y = 1\nour b"));
+    assert_eq!((s.stats().solved, s.stats().reused), (1, 2));
+}
+
+#[test]
+fn appended_function_after_a_repl_boundary_reuses_earlier_functions() {
+    let mut s = Incremental::default();
+    let first = "our a x = 3\n";
+    compare(&mut s, first);
+    let second = format!("{first}()\nour b x = a x\n");
+    compare(&mut s, &second);
+    assert_eq!((s.stats().solved, s.stats().reused), (1, 1));
+    let third = format!("{second}()\nour c x = b x\n");
+    compare(&mut s, &third);
+    assert_eq!((s.stats().solved, s.stats().reused), (1, 2));
+    assert_eq!(compare(&mut s, &format!("{third}()\nsay (c 0)\n")), "3\n");
+}
+
+#[test]
+fn insertion_cannot_capture_a_prelude_name_or_change_existing_code() {
+    let mut s = Incremental::default();
+    let base = "our leaf x = 7\nour emit x = say x\nemit (leaf 0)";
+    assert_eq!(compare(&mut s, base), "7\n");
+    assert_eq!(compare(&mut s, &format!("{base}\nmy say x = x")), "");
+    assert_eq!(s.stats().reused, 0);
+
+    for (before, after) in [
+        ("our a x = x", "our b y = y\nour a x = false"),
+        ("our a x = x", "our a x = x\nour b y = y\nour c z = z"),
+        ("our a x = x + 1", "our a x = x + 1\nour b y = y"),
+    ] {
+        compare(&mut s, before);
+        compare(&mut s, after);
+        assert_eq!(s.stats().reused, 0, "{after}");
+    }
+}

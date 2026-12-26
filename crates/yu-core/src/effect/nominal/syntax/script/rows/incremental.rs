@@ -17,6 +17,7 @@ mod edit;
 #[cfg(test)]
 mod edit_tests;
 mod evidence;
+mod insertion;
 pub use edit::EditError;
 #[cfg(test)]
 mod front_tests;
@@ -141,6 +142,7 @@ impl Incremental {
             pool: &mut self.pool,
             stats: InferenceStats::default(),
             compatible: false,
+            insertion: None,
             recordable: false,
         };
         revision.stats.reused_syntax = revision.change.is_some();
@@ -217,6 +219,7 @@ pub(in super::super) struct Revision<'a> {
     pool: &'a mut pool::Pool,
     stats: InferenceStats,
     compatible: bool,
+    insertion: Option<insertion::Insertion>,
     recordable: bool,
 }
 
@@ -318,13 +321,17 @@ impl Revision<'_> {
             }
             d.evidence = Some(self.next.evidence.clone());
         }
-        !values
+        let eligible = !values
             && functions == group.len()
             && group.iter().all(|f| {
                 items
                     .get(f.position.unwrap())
                     .is_some_and(|n| n.kind() == K::BindingStatement)
-            })
+            });
+        if eligible && !roles && !self.compatible {
+            self.insertion = insertion::Insertion::between(self.old, &self.next);
+        }
+        eligible
     }
 
     pub(in super::super) fn finish_render(&mut self, cache: Option<render::Cache>) {
@@ -371,14 +378,31 @@ impl Revision<'_> {
             dependencies,
         };
         let first = indices[0];
-        if self.compatible
-            && let Some(hit) = self.old.entries.get(&first)
-            && hit.inputs == inputs
-        {
+        let hit = if self.compatible {
+            self.old
+                .entries
+                .get(&first)
+                .filter(|hit| hit.inputs == inputs)
+        } else {
+            self.insertion
+                .and_then(|gap| gap.lookup(self.old, first, &inputs))
+        };
+        if let Some(hit) = hit {
             for (&i, s) in indices.iter().zip(&hit.output) {
                 assert!(group[i].inferred.set(s.clone()).is_ok());
             }
-            self.next.entries.insert(first, hit.clone());
+            // Appending preserves every old index. Otherwise save the
+            // current indices for comparison on the next edit.
+            let saved = if self.compatible || self.insertion.is_some_and(|gap| gap.at_end(self.old))
+            {
+                hit.clone()
+            } else {
+                Arc::new(Component {
+                    inputs,
+                    output: hit.output.clone(),
+                })
+            };
+            self.next.entries.insert(first, saved);
             self.stats.solved -= 1;
             self.stats.reused += 1;
             return true;

@@ -1,0 +1,207 @@
+//! A single fresh declaration in a flat group of lexical functions.
+//! This remaps only final inference keys. The name table, dependency
+//! edges, role evidence and executable objects keep their own checks.
+use super::{Component, Inputs, K, Snapshot, same_tree, spellings};
+use rowan::{GreenNodeData, Language, NodeOrToken};
+use std::sync::Arc;
+use yu_syntax::YulangLanguage;
+
+#[derive(Clone, Copy)]
+pub(super) struct Insertion {
+    // Dense index in the function group, not the position among statements.
+    at: usize,
+}
+
+impl Insertion {
+    pub(super) fn between(old: &Snapshot, new: &Snapshot) -> Option<Self> {
+        if old.entries.is_empty() || new.environment.len() != old.environment.len() + 1 {
+            return None;
+        }
+        let before = old.surface.as_ref()?.1.root.green();
+        let after = new.surface.as_ref()?.1.root.green();
+        let mut right = after.children();
+        let extra = right.len().checked_sub(before.children().len())?;
+        if extra == 0 {
+            return None;
+        }
+        let mut at = 0;
+        let mut gap = None;
+        for left in before.children() {
+            let matches = |candidate| match (left, candidate) {
+                (NodeOrToken::Node(a), NodeOrToken::Node(b)) => same_tree(a, b),
+                (NodeOrToken::Token(a), NodeOrToken::Token(b)) => a == b,
+                _ => false,
+            };
+            if matches(right.clone().next()?) {
+                right.next();
+            } else {
+                if gap.is_some() {
+                    return None;
+                }
+                gap = Some((at, added_name(right.by_ref().take(extra), false)?));
+                if !matches(right.next()?) {
+                    return None;
+                }
+            }
+            if left
+                .into_node()
+                .is_some_and(|n| n.kind() == K::BindingStatement.into())
+            {
+                at += 1;
+            }
+        }
+        let (at, name) = match gap {
+            Some(pair) if right.len() == 0 => pair,
+            None => (at, added_name(right, true)?),
+            _ => return None,
+        };
+        if !lexical(&before, Some(name)) {
+            return None;
+        }
+        Some(Self { at })
+    }
+
+    pub(super) fn at_end(self, old: &Snapshot) -> bool {
+        self.at == old.environment.len()
+    }
+
+    fn previous(self, i: usize) -> Option<usize> {
+        match i.cmp(&self.at) {
+            std::cmp::Ordering::Less => Some(i),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(i - 1),
+        }
+    }
+
+    pub(super) fn lookup<'a>(
+        self,
+        old: &'a Snapshot,
+        first: usize,
+        inputs: &Inputs,
+    ) -> Option<&'a Arc<Component>> {
+        let hit = old.entries.get(&self.previous(first)?)?;
+        let previous = &hit.inputs;
+        // The whole old statement was checked in between(). Verify the
+        // exact ordered component and every external scheme as well.
+        if inputs.members.len() != previous.members.len()
+            || !inputs
+                .members
+                .iter()
+                .zip(&previous.members)
+                .all(|((i, a), (j, b))| self.previous(*i) == Some(*j) && same_tree(a, b))
+            || !inputs
+                .dependencies
+                .iter()
+                .map(|(i, s)| (self.previous(*i), s))
+                .eq(previous.dependencies.iter().map(|(i, s)| (Some(*i), s)))
+        {
+            return None;
+        }
+        Some(hit)
+    }
+}
+
+fn added_name<'a>(
+    parts: impl Iterator<Item = NodeOrToken<&'a GreenNodeData, &'a rowan::GreenTokenData>>,
+    mut appended: bool,
+) -> Option<&'a str> {
+    let mut added = None;
+    for part in parts {
+        match part {
+            // A REPL submission appends a unit expression to mark the end
+            // of the accepted transcript before adding the next binding.
+            NodeOrToken::Node(n) if appended && added.is_none() && unit(n) => {
+                appended = false;
+            }
+            NodeOrToken::Node(n) if added.is_none() && n.kind() == K::BindingStatement.into() => {
+                added = Some(n)
+            }
+            NodeOrToken::Token(t)
+                if crate::effect::nominal::syntax::trivia_kind(YulangLanguage::kind_from_raw(
+                    t.kind(),
+                )) => {}
+            _ => return None,
+        }
+    }
+    let statement = added?;
+    if !lexical(statement, None) {
+        return None;
+    }
+    let mut part = statement;
+    for kind in [K::BindingHeader, K::Pattern, K::IdentifierPattern] {
+        part = part.children().find_map(NodeOrToken::into_node)?;
+        if part.kind() != kind.into() {
+            return None;
+        }
+    }
+    bare_name(part).filter(|name| *name != "_")
+}
+
+fn unit(node: &GreenNodeData) -> bool {
+    if node.kind() != K::OperatorChain.into() || node.text_len() != 2.into() {
+        return false;
+    }
+    let mut children = node.children();
+    let Some(NodeOrToken::Node(group)) = children.next() else {
+        return false;
+    };
+    children.next().is_none()
+        && group.kind() == K::ParenthesizedExpression.into()
+        && spellings(group).eq([(K::LParen, "("), (K::RParen, ")")])
+}
+
+fn bare_name(part: &GreenNodeData) -> Option<&str> {
+    let mut children = part.children();
+    let token = children.next()?.into_token()?;
+    (children.next().is_none() && token.kind() == K::Identifier.into() && !token.text().is_empty())
+        .then_some(token.text())
+}
+
+// Only direct lexical names, applications, grouping and integer literals.
+// A prelude lookup may have had no local edge in the old graph, so reject
+// every occurrence of the new name, even in a parameter. Do not infer
+// independence of implicit method, operator, pattern or document reads.
+fn lexical(root: &GreenNodeData, forbidden: Option<&str>) -> bool {
+    let mut stack = smallvec::SmallVec::<[_; 12]>::new();
+    stack.push(root.children());
+    while let Some(parts) = stack.last_mut() {
+        match parts.next() {
+            None => {
+                stack.pop();
+            }
+            Some(NodeOrToken::Token(t)) => {
+                if Some(t.text()) == forbidden || t.kind() == K::SigilIdentifier.into() {
+                    return false;
+                }
+            }
+            Some(NodeOrToken::Node(n)) => {
+                let kind = YulangLanguage::kind_from_raw(n.kind());
+                if matches!(kind, K::IdentifierPattern | K::IdentifierExpression) {
+                    if bare_name(n).is_none_or(|word| Some(word) == forbidden) {
+                        return false;
+                    }
+                    continue;
+                }
+                if !matches!(
+                    kind,
+                    K::BindingStatement
+                        | K::BindingHeader
+                        | K::BindingBody
+                        | K::Pattern
+                        | K::PatternMlApplicationTail
+                        | K::PatternCallTail
+                        | K::OperatorChain
+                        | K::MlArgument
+                        | K::IntegerLiteral
+                        | K::ParenthesizedExpression
+                        | K::CallTail
+                        | K::ColonApplicationTail
+                ) {
+                    return false;
+                }
+                stack.push(n.children());
+            }
+        }
+    }
+    true
+}
