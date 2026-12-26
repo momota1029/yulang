@@ -20,13 +20,20 @@ pub use chorus
 pub use wave_cycle
 pub use timbre_view
 
+// Begin an instrumental score without a manuscript or a page clock.
+pub write_audio bpm = emit [string "audio", integer bpm]
+
 // A scene is a PDF page. The same evaluation emits the editing instructions.
 pub write_movie {bpm=120, hosts=true} manuscript =
     emit [string "movie", integer bpm, boolean hosts]
     my base = change standard {size:10, fonts:faces(heavy=1, 0)}
     my page = page_format {width:640, height:360, inner:10, top:8, outer:10, bottom:4, leading:12}
     my setup() = page_setup(area=just (10,880,620,348,true), position="none", page)
-    article_output(output_path(), manuscript, base, article_block, just:with_style setup() base, 12)
+    if audio_only:
+        my body = with_style((paper {site:"",}).render manuscript, base)
+        ()
+    else:
+        article_output(output_path(), manuscript, base, article_block, just:with_style setup() base, 12)
 
 my integer(n:int) = number n.show
 my emit xs =

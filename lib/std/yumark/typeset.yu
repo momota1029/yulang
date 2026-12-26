@@ -106,6 +106,9 @@ my options = print_job::options()
 our editor_latex = case options:
     ["--latex"] -> not (output_path() == "")
     _ -> false
+our audio_only = case options:
+    ["--wav"] -> not (output_path() == "")
+    _ -> false
 my web = case options:
     ["--html"] -> true
     _ -> false

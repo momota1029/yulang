@@ -1,0 +1,528 @@
+//! Stereo score instruments, using the same envelopes and partials as yumark_movie/synth.py.
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+
+pub(crate) const RATE: u32 = 48_000;
+const CUTOFF: f64 = RATE as f64 * 0.48;
+
+#[derive(Debug, Clone)]
+pub(crate) enum Sound {
+    Named(String),
+    Harmonics {
+        partials: Vec<f64>,
+        attack: f64,
+        release: f64,
+        decay: f64,
+        voices: u32,
+    },
+}
+
+pub(crate) struct Note {
+    pub start: usize,
+    pub end: usize,
+    pub hz: Option<f64>,
+    pub accent: bool,
+    pub gain: i32,
+    pub pan: i32,
+}
+
+impl Sound {
+    /// Validate even a silent part. True for pitched sounds, false for drums.
+    pub(crate) fn validate(&self) -> Result<bool, String> {
+        Ok(!matches!(self.instrument()?, Instrument::Drum(_)))
+    }
+
+    /// Add one validated note, including any tails that fit the whole track.
+    pub(crate) fn mix(&self, track: &mut [[f32; 2]], note: &Note) {
+        if note.start >= track.len() || note.gain == 0 {
+            return;
+        }
+        let track = &mut track[note.start..];
+        let (right, left) = ((f64::from(note.pan) + 100.0) * PI / 400.0).sin_cos();
+        let gain = f64::from(note.gain) / 100.0;
+        let stereo = [gain * left, gain * right];
+        match (self.instrument(), note.hz) {
+            (Ok(Instrument::Drum(drum)), None) => drum.mix(track, note, stereo),
+            (Ok(Instrument::Tone(wave, attack, release)), Some(hz)) => {
+                let duration = note.end.saturating_sub(note.start);
+                let echoes =
+                    matches!(self, Self::Named(name) if matches!(name.as_str(), "keys" | "pluck"));
+                let tone = Tone {
+                    duration,
+                    attack,
+                    release: samples(release),
+                    stereo,
+                    echoes,
+                };
+                tone.mix(track, hz, wave);
+            }
+            _ => {}
+        }
+    }
+
+    fn instrument(&self) -> Result<Instrument<'_>, String> {
+        use Instrument::{Drum, Tone};
+        use Wave::{Glass, Harmonics, Strings, Tines, Wood};
+
+        let name = match self {
+            Self::Named(name) => name,
+            Self::Harmonics {
+                partials,
+                attack,
+                release,
+                decay,
+                voices,
+            } => {
+                if !(1..=64).contains(&partials.len())
+                    || !partials.iter().all(|x| (0.0..=1.0).contains(x))
+                    || !partials.iter().any(|&x| x > 0.0)
+                {
+                    return Err(
+                        "harmonics needs 1..64 levels in 0..1, at least one positive".into(),
+                    );
+                }
+                if !(0.0..=5.0).contains(attack) || !(0.0..=5.0).contains(release) {
+                    return Err("harmonics attack and release must be in 0..5 seconds".into());
+                }
+                if !(0.0..=100.0).contains(decay) {
+                    return Err("harmonics decay must be in 0..100".into());
+                }
+                if !(1..=9).contains(voices) {
+                    return Err("harmonics voices must be an integer in 1..9".into());
+                }
+                return Ok(Tone(
+                    Harmonics(partials, *decay, *voices),
+                    *attack,
+                    *release,
+                ));
+            }
+        };
+        // Harmonic levels, attack and release in seconds, exponential decay rate.
+        let patch = |levels: &'static [f64], attack, release, decay| {
+            Tone(Harmonics(levels, decay, 1), attack, release)
+        };
+        Ok(match name.as_str() {
+            "keys" => patch(&[0.26, 0.073, 0.032, 0.018, 0.0, 0.007], 0.004, 0.34, 2.4),
+            "pluck" => patch(
+                &[0.26, 0.14, 0.046, 0.03, 0.05, 0.024, 0.012],
+                0.002,
+                0.18,
+                5.1,
+            ),
+            "bass" => patch(&[0.43, 0.17, 0.06, 0.028], 0.006, 0.06, 1.3),
+            "pad" => patch(&[0.15, 0.062, 0.036, 0.014, 0.008], 0.093, 0.36, 0.34),
+            "reed" => patch(&[0.21, 0.072, 0.044, 0.086, 0.086, 0.02], 0.024, 0.11, 0.08),
+            "pure" => patch(&[0.36], 0.016, 0.15, 0.65),
+            "pipe" => patch(
+                &[0.25, 0.008, 0.135, 0.002, 0.045, 0.0, 0.015],
+                0.045,
+                0.16,
+                0.31,
+            ),
+            "organ" => patch(
+                &[0.22, 0.21, 0.035, 0.125, 0.006, 0.032, 0.0, 0.056],
+                0.009,
+                0.04,
+                0.10,
+            ),
+            "pulse" => patch(
+                &[
+                    0.19, 0.14, 0.064, 0.0, 0.045, 0.052, 0.019, 0.0, 0.022, 0.031, 0.015, 0.0,
+                    0.013, 0.016,
+                ],
+                0.002,
+                0.025,
+                0.80,
+            ),
+            "tines" => Tone(Tines, 0.003, 0.32),
+            "glass" => Tone(Glass, 0.0015, 0.63),
+            "wood" => Tone(Wood, 0.001, 0.11),
+            "strings" => Tone(Strings, 0.098, 0.33),
+            "kick" => Drum(Percussion::Kick),
+            "snare" => Drum(Percussion::Snare),
+            "hat" => Drum(Percussion::Hat),
+            _ => return Err(format!("Unknown score sound: {name}")),
+        })
+    }
+}
+
+enum Instrument<'a> {
+    Tone(Wave<'a>, f64, f64),
+    Drum(Percussion),
+}
+
+enum Wave<'a> {
+    Harmonics(&'a [f64], f64, u32),
+    Tines,
+    Glass,
+    Wood,
+    Strings,
+}
+
+enum Percussion {
+    Kick,
+    Snare,
+    Hat,
+}
+
+fn samples(seconds: f64) -> usize {
+    (seconds * f64::from(RATE)).round_ties_even() as usize
+}
+
+fn add(frame: &mut [f32; 2], sample: f64, stereo: [f64; 2]) {
+    for (out, gain) in frame.iter_mut().zip(stereo) {
+        *out = (f64::from(*out) + sample * gain) as f32;
+    }
+}
+
+struct Tone {
+    duration: usize,
+    attack: f64,
+    release: usize,
+    stereo: [f64; 2],
+    echoes: bool,
+}
+
+impl Tone {
+    fn mix(&self, track: &mut [[f32; 2]], hz: f64, wave: Wave<'_>) {
+        let harmonics = matches!(wave, Wave::Harmonics(..));
+        let attack = if harmonics {
+            self.attack.min(self.duration as f64 / f64::from(RATE))
+        } else {
+            self.attack
+        };
+        let oscillator = oscillator(wave, hz);
+        let length = track.len().min(self.duration.saturating_add(self.release));
+        // Walking backwards adds the direct signal before either reflection at
+        // each destination, without allocating a copy of the note.
+        for i in (0..length).rev() {
+            let t = i as f64 / f64::from(RATE);
+            let mut sample = oscillator(t);
+            if t < attack {
+                sample *= if harmonics {
+                    (FRAC_PI_2 * (t / attack)).sin().powi(2)
+                } else {
+                    (t / attack).powf(1.35)
+                };
+            }
+            if i >= self.duration && self.release > 1 {
+                let phase = FRAC_PI_2 * (i - self.duration) as f64 / (self.release - 1) as f64;
+                sample *= phase.cos().powi(if harmonics { 4 } else { 2 });
+            }
+            add(&mut track[i], sample, self.stereo);
+            if self.echoes {
+                for (delay, amount) in [(0.071, 0.095), (0.127, 0.065)] {
+                    if let Some(frame) = track.get_mut(i + samples(delay)) {
+                        let [left, right] = self.stereo;
+                        add(frame, sample, [right * amount, left * amount]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Prepare per-note tuning once. Each voice is band-limited at its own pitch.
+fn oscillator(wave: Wave<'_>, hz: f64) -> impl Fn(f64) -> f64 {
+    let mut pitches = [hz; 9];
+    if let Wave::Harmonics(_, _, voices @ 2..=9) = wave {
+        for (i, pitch) in pitches[..voices as usize].iter_mut().enumerate() {
+            let cents = -6.0 + 12.0 * i as f64 / f64::from(voices - 1);
+            *pitch *= (cents / 1200.0).exp2();
+        }
+    }
+    let ratios = [-6.0_f64, -2.0, 1.0, 5.0].map(|cents| (cents / 1200.0).exp2());
+    let depth = 1.85 * ((CUTOFF / hz - 3.002) / 10.0).clamp(0.0, 1.0).powi(2);
+    move |t: f64| {
+        let phase = TAU * hz * t;
+        match wave {
+            Wave::Harmonics(levels, decay, voices) => {
+                let mut sum = 0.0;
+                for &pitch in &pitches[..voices as usize] {
+                    let phase = TAU * pitch * t;
+                    for (i, &level) in levels.iter().enumerate() {
+                        let k = (i + 1) as f64;
+                        if k * pitch >= CUTOFF {
+                            break;
+                        }
+                        if level > 0.0 {
+                            let damping = decay * (1.0 + 0.36 * i as f64);
+                            sum += level * (k * phase).sin() * (-t * damping).exp();
+                        }
+                    }
+                }
+                sum / f64::from(voices)
+            }
+            Wave::Tines => {
+                let modulation = depth * (-7.0 * t).exp() * (2.002 * phase).sin();
+                let mut value = (phase + modulation).sin();
+                if 4.001 * hz < CUTOFF {
+                    value += 0.13 * (4.001 * phase).sin() * (-8.0 * t).exp();
+                }
+                0.25 * value * (-1.65 * t).exp()
+            }
+            Wave::Glass => {
+                0.19 * resonances(
+                    t,
+                    hz,
+                    &[
+                        (1.0, 1.0, 0.92),
+                        (2.013, 0.34, 1.8),
+                        (2.71, 0.32, 2.1),
+                        (4.08, 0.22, 2.4),
+                        (5.49, 0.16, 3.6),
+                        (7.2, 0.08, 5.9),
+                    ],
+                )
+            }
+            Wave::Wood => {
+                0.36 * resonances(
+                    t,
+                    hz,
+                    &[(1.0, 1.0, 6.4), (3.91, 0.6, 20.0), (9.7, 0.34, 46.0)],
+                )
+            }
+            Wave::Strings => strings(t, hz, ratios),
+        }
+    }
+}
+
+fn resonances(t: f64, hz: f64, modes: &[(f64, f64, f64)]) -> f64 {
+    let phase = TAU * hz * t;
+    let mut sum = 0.0;
+    for &(ratio, level, decay) in modes {
+        if ratio * hz < CUTOFF {
+            sum += level * (-decay * t).exp() * (ratio * phase).sin();
+        }
+    }
+    sum
+}
+
+fn strings(t: f64, hz: f64, ratios: [f64; 4]) -> f64 {
+    const LEVELS: [f64; 8] = [1.0, 0.5, 0.28, 0.21, 0.12, 0.095, 0.04, 0.02];
+    let mut sum = 0.0;
+    for (j, ratio) in ratios.into_iter().enumerate() {
+        let j = j as f64;
+        let rate = 5.0 + j * 0.2;
+        let vibrato = 0.0019 * hz / rate * (TAU * rate * t + j).sin();
+        let phase = TAU * hz * ratio * t + j * 0.42 + vibrato;
+        for (i, level) in LEVELS.into_iter().enumerate() {
+            let k = (i + 1) as f64;
+            if k * hz * (ratio + 0.0019) >= CUTOFF {
+                break;
+            }
+            sum += level * (k * phase).sin();
+        }
+    }
+    0.08 * sum
+}
+
+impl Percussion {
+    fn mix(&self, track: &mut [[f32; 2]], note: &Note, stereo: [f64; 2]) {
+        let length = samples(match self {
+            Self::Kick => 0.44,
+            Self::Snare => 0.28,
+            Self::Hat => 0.13,
+        });
+        let accent = if note.accent { 1.0 } else { 0.64 };
+        let mut random = Noise(note.start as u64);
+        let mut previous = 0.0;
+        for (i, frame) in track.iter_mut().take(length).enumerate() {
+            let t = i as f64 / f64::from(RATE);
+            let noise = random.normal();
+            let high = noise - previous;
+            previous = noise;
+            let mut sample = match self {
+                Self::Kick => {
+                    let phase = TAU * (51.0 * t + 2.15 * (1.0 - (-78.0 * t).exp()));
+                    0.73 * phase.sin() * (-10.5 * t).exp() + 0.09 * noise * (-365.0 * t).exp()
+                }
+                Self::Snare => {
+                    let phase = TAU * (181.0 * t + 0.8 * (1.0 - (-50.0 * t).exp()));
+                    0.26 * phase.sin() * (-23.0 * t).exp()
+                        + (0.11 * high + 0.081 * noise) * (-22.0 * t).exp()
+                }
+                Self::Hat => 0.088 * high * (-44.0 * t).exp(),
+            };
+            if i < 36 {
+                sample *= i as f64 / 35.0;
+            }
+            if i >= length - 240 {
+                sample *= (length - 1 - i) as f64 / 239.0;
+            }
+            add(frame, sample * accent, stereo);
+        }
+    }
+}
+
+// SplitMix64 and Box–Muller give deterministic noise per onset. The noise
+// sequence differs from NumPy's default_rng, while keeping unit variance.
+struct Noise(u64);
+
+impl Noise {
+    fn uniform(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut x = self.0;
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        x ^= x >> 31;
+        // (0, 1] keeps the logarithm finite.
+        ((x >> 11) + 1) as f64 / (1_u64 << 53) as f64
+    }
+
+    fn normal(&mut self) -> f64 {
+        (-2.0 * self.uniform().ln()).sqrt() * (TAU * self.uniform()).cos()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note() -> Note {
+        Note {
+            start: 0,
+            end: 4800,
+            hz: Some(440.0),
+            accent: false,
+            gain: 100,
+            pan: -100,
+        }
+    }
+
+    #[test]
+    fn named_tones_match_python_through_attack_sustain_and_release() {
+        // render_score for a 100 ms A4 panned left, before the track fade.
+        for (name, expected) in [
+            ("bass", [0.14025582, 0.05701221, 0.18880412]),
+            ("glass", [0.17502384, 0.04133938, 0.24210170]),
+            ("keys", [0.16025810, 0.04114455, 0.13581501]),
+            ("organ", [0.03650666, -0.19820839, 0.04098406]),
+            ("pad", [0.00023448, 0.00844899, 0.07755693]),
+            ("pipe", [0.00184387, 0.18333548, 0.17825554]),
+            ("pluck", [0.13016354, 0.03630558, 0.06803124]),
+            ("pulse", [0.03784377, 0.04405200, 0.01374029]),
+            ("pure", [0.02771424, 0.11431659, 0.28154212]),
+            ("reed", [0.00634732, 0.04461439, 0.10970469]),
+            ("strings", [0.00066968, -0.01025531, 0.08457226]),
+            ("tines", [0.18577082, 0.18140362, 0.20506141]),
+            ("wood", [0.36777014, 0.05051577, 0.14830123]),
+        ] {
+            let sound = Sound::Named(name.into());
+            assert!(sound.validate().unwrap());
+            let mut track = vec![[0.0; 2]; 5300];
+            sound.mix(&mut track, &note());
+            for (i, sample) in [143, 1467, 5273].into_iter().zip(expected) {
+                assert!(
+                    (f64::from(track[i][0]) - sample).abs() < 1e-7,
+                    "{name} at {i}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reflections_cross_channels_and_outlast_the_note() {
+        for name in ["keys", "pluck"] {
+            let mut track = vec![[0.0; 2]; 6300];
+            Sound::Named(name.into()).mix(&mut track, &Note { end: 500, ..note() });
+            assert!(track[..3408].iter().all(|frame| frame[1] == 0.0));
+            let first = track[143][0] * 0.095;
+            assert!(first > 0.001);
+            assert!((track[3408 + 143][1] - first).abs() < 1e-7);
+            let both = track[6096 + 143 - 3408][0] * 0.095 + track[143][0] * 0.065;
+            assert!((track[6096 + 143][1] - both).abs() < 1e-7);
+        }
+    }
+
+    #[test]
+    fn chorus_filters_and_averages_voices_at_their_detuned_pitch() {
+        let sound = Sound::Harmonics {
+            partials: vec![0.0, 0.6],
+            attack: 0.0,
+            release: 0.0,
+            decay: 0.0,
+            voices: 3,
+        };
+        assert!(sound.validate().unwrap());
+        let mut track = [[0.0; 2]; 128];
+        sound.mix(
+            &mut track,
+            &Note {
+                start: 8,
+                end: 108,
+                hz: Some(CUTOFF / 2.0),
+                gain: 50,
+                ..note()
+            },
+        );
+        // Only the second harmonic of the lowest voice fits below the cutoff.
+        for (i, frame) in track[8..108].iter().enumerate() {
+            let t = i as f64 / f64::from(RATE);
+            let expected = 0.1 * (TAU * CUTOFF * (-6.0_f64 / 1200.0).exp2() * t).sin();
+            assert!((f64::from(frame[0]) - expected).abs() < 1e-7);
+            assert_eq!(frame[1], 0.0);
+        }
+        assert_eq!(track[..8], [[0.0; 2]; 8]);
+        assert_eq!(track[108..], [[0.0; 2]; 20]);
+    }
+
+    #[test]
+    fn drums_are_seeded_by_onset_and_accented() {
+        for name in ["kick", "snare", "hat"] {
+            let sound = Sound::Named(name.into());
+            assert!(!sound.validate().unwrap());
+            let hit = |start, accent| {
+                let mut track = [[0.0; 2]; 256];
+                sound.mix(
+                    &mut track,
+                    &Note {
+                        start,
+                        accent,
+                        hz: None,
+                        pan: 0,
+                        ..note()
+                    },
+                );
+                track
+            };
+            let loud = hit(0, true);
+            assert_eq!(loud, hit(0, true));
+            assert_ne!(loud[..250], hit(1, true)[1..251]);
+            for ([left, right], quiet) in loud.into_iter().zip(hit(0, false)) {
+                assert!((left - right).abs() < 1e-7);
+                assert!((left * 0.64 - quiet[0]).abs() < 1e-7);
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_patches_fail_before_rendering() {
+        assert!(Sound::Named("unknown".into()).validate().is_err());
+        let patch = |partials, attack, release, decay, voices| {
+            Sound::Harmonics {
+                partials,
+                attack,
+                release,
+                decay,
+                voices,
+            }
+            .validate()
+        };
+        assert!(patch(vec![1.0; 64], 5.0, 5.0, 100.0, 9).unwrap());
+        for levels in [
+            vec![],
+            vec![0.0],
+            vec![1.0; 65],
+            vec![1.0, f64::NAN],
+            vec![-1.0, 0.5],
+            vec![1.1],
+        ] {
+            assert!(patch(levels, 0.0, 0.0, 0.0, 1).is_err());
+        }
+        assert!(patch(vec![1.0], f64::INFINITY, 0.0, 0.0, 1).is_err());
+        assert!(patch(vec![1.0], 0.0, -0.1, 0.0, 1).is_err());
+        assert!(patch(vec![1.0], 0.0, 0.0, 101.0, 1).is_err());
+        assert!(patch(vec![1.0], 0.0, 0.0, 0.0, 0).is_err());
+        assert!(patch(vec![1.0], 0.0, 0.0, 0.0, 10).is_err());
+    }
+}

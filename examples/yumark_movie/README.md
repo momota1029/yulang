@@ -4,6 +4,9 @@
 
 同じ数列が、画面では点の列になり、耳には旋律として届く。動画の 4 秒目から、音が鳴るたびに次の点へ移る黄色い丸を追ってみよう。原稿の冒頭で `motif` の数字を一つ変えると、点の高さと音の高さが一緒に変わる。
 
+[曲だけを書く](score.md#曲だけを書く)ときは、ネイティブ版の Yulang があればよい。
+`yulang wav examples/yumark_movie/audio.yu -o audio.wav` で[コード進行と自作の音色](audio.yu)を 8 秒の WAV にできる。
+
 | 見る・聴く | 長さ | 原稿 |
 |---|---:|---|
 | [Yulang と Yumark の解説動画](previews/paperbeat.mp4?raw=true) | 44 秒 | [paperbeat.yu](paperbeat.yu) |

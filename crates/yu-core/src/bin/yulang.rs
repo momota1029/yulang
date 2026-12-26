@@ -13,6 +13,9 @@ mod pdf;
 #[cfg(not(target_family = "wasm"))]
 #[path = "yulang/realm.rs"]
 mod realm;
+#[cfg(not(target_family = "wasm"))]
+#[path = "yulang/wav/mod.rs"]
+mod wav;
 #[cfg(all(feature = "window", not(target_family = "wasm")))]
 mod window;
 use std::{
@@ -146,7 +149,7 @@ fn abbreviate(ty: &str) -> Option<String> {
     Some(format!("{}...", short[..end].trim_end()))
 }
 
-const USAGE: &str = "usage: yulang [run] [--lock] [-o PATH] [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE | yulang lock [--update] FILE | yulang realm install PATH [--version VERSION] | yulang movie [OPTIONS] FILE";
+const USAGE: &str = "usage: yulang [run] [--lock] [-o PATH] [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE | yulang lock [--update] FILE | yulang realm install PATH [--version VERSION] | yulang movie [OPTIONS] FILE | yulang wav FILE [-o PATH]";
 
 // Keep the application host and its argument parser out of the compiler.
 // In particular, never search a project's working directory for a helper.
@@ -227,6 +230,8 @@ fn run() -> Result<ExitCode, String> {
     let mut script_args = Vec::new();
     let mode = match args.as_slice().first().map(String::as_str) {
         Some("check" | "test" | "run" | "lock") => args.next(),
+        #[cfg(not(target_family = "wasm"))]
+        Some("wav") => args.next(),
         _ => Some("run".to_owned()),
     };
     let mut output = None;
@@ -239,6 +244,17 @@ fn run() -> Result<ExitCode, String> {
     let mut path = None;
     let mut inline = None;
     match mode.as_deref() {
+        #[cfg(not(target_family = "wasm"))]
+        Some("wav") => {
+            if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
+                println!("{}", wav::HELP);
+                return Ok(ExitCode::SUCCESS);
+            }
+            let (file, destination) = wav::arguments(&mut args)?;
+            path = Some(file);
+            output = Some(destination);
+            script_args.extend(args);
+        }
         Some("run") => {
             while let Some(arg) = args.next() {
                 match arg.as_str() {
@@ -511,6 +527,11 @@ fn run() -> Result<ExitCode, String> {
         plan.as_mut(),
     )
     .map_err(prelude_error)?;
+    #[cfg(not(target_family = "wasm"))]
+    let mut recording = output
+        .as_ref()
+        .filter(|_| mode.as_deref() == Some("wav"))
+        .map(|path| (path, Vec::new()));
     let result = input.warn(&mut warn)
         .execute(|target| {
             let mut out = io::stdout().lock();
@@ -521,6 +542,19 @@ fn run() -> Result<ExitCode, String> {
                 }
                 RunTarget::Script(script, literals) => (script, literals),
             };
+            let resource = |name: &str| {
+                let path = source.with_file_name(name);
+                fs::read_to_string(&path).map(Into::into).map_err(|e| format!("resource {}: {e}", path.display()))
+            };
+            #[cfg(not(target_family = "wasm"))]
+            if let Some((path, commands)) = &mut recording {
+                let mut capture = wav::Capture { console: &mut out, commands };
+                let job = yu_core::effect::nominal::syntax::script::PrintJob {
+                    destination: path, options: Ok(&["--wav".into()]), documents: &mut Vec::new(),
+                };
+                return script.run_with_print_job(&mut capture, depth, &script_args, resource, job)
+                    .map(|(roots, _)| roots);
+            }
             let Some(strings) = literals else {
                 return script.run_with_args(&mut out, depth, host, &script_args);
             };
@@ -537,10 +571,7 @@ fn run() -> Result<ExitCode, String> {
             let mut documents = Vec::new();
             let (roots, boxes) = script.run_with_print_job(
                 &mut out, depth, &script_args,
-                |name| {
-                    let path = source.with_file_name(name);
-                    fs::read_to_string(&path).map(Into::into).map_err(|e| format!("resource {}: {e}", path.display()))
-                },
+                resource,
                 yu_core::effect::nominal::syntax::script::PrintJob { destination: &destination, options, documents: &mut documents },
             )?;
             #[cfg(feature = "pdf")]
@@ -561,6 +592,10 @@ fn run() -> Result<ExitCode, String> {
         })?;
     #[cfg(not(target_family = "wasm"))]
     realm::after_run(plan, start_lock)?;
+    #[cfg(not(target_family = "wasm"))]
+    if let Some((path, commands)) = recording {
+        wav::publish(Path::new(path), &commands).map_err(|e| format!("wav: {e}"))?;
+    }
     if print {
         println!("run roots [{}]", result.join(", "));
     }

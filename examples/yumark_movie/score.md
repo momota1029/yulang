@@ -1,5 +1,44 @@
 # 音符を並べ、絵を動かす
 
+## 曲だけを書く
+
+次の 4 行を `trio.yu` に保存しよう。最初の声から 1 拍ずつ遅れて、同じ旋律が左右に広がる。
+
+~~~text
+use std::mark::movie::*
+use std::mark::score::*
+write_audio 120
+perform_all(sound = "glass",canon 3 2: melody(root=62,[0,7,3,10,7,14,12,7]))
+~~~
+
+~~~sh
+yulang wav trio.yu -o trio.wav
+~~~
+
+`-o` を省くと原稿と同じ場所に `trio.wav` を作る。ネイティブ版の Yulang だけで
+48 kHz、16 ビット、ステレオの WAV を出力できる。Python、FFmpeg、組版用フォントは不要。
+ソースからビルドする場合は `cargo build --locked -p yu-core --features syntax --bin yulang` で
+`target/debug/yulang` ができる。
+
+`write_audio 120` でテンポを毎分 120 拍に決める。`perform`、`perform_all`、`play`、`drum`
+を並べると同時に鳴る。`hold 8` と書くと、その区間の先頭から 8 拍後に次の区間が始まる。
+末尾では、休符を含む最も長いパートの終わりまで演奏する。
+1 マスは既定で半拍、`drum` は 4 分の 1 拍。`division` で 1 拍の分割数を変えられる。
+
+[8 秒の作例](audio.yu)は初めの 4 秒で鍵盤がコード進行を弾く。続く 4 秒では、
+同じ進行を和音に合わせて調律し、自分で作った音色で鳴らす。右に分散和音、中央にキックを重ねる。
+`palette.yu` と `retune.yu` は、動画用に書いた原稿から曲だけを聴く例。
+
+~~~sh
+yulang wav examples/yumark_movie/audio.yu -o audio.wav
+yulang wav examples/yumark_movie/palette.yu -o palette.wav
+yulang wav examples/yumark_movie/retune.yu -o retune.wav
+~~~
+
+動画原稿の `write_movie` は場面と尺をそのまま使う。打楽器のノイズは Rust 版で毎回同じ波形になり、
+動画版とは少し異なる。台詞、録音、外部音源を含む原稿は `yulang movie --score` で書き出す。
+現在の `wav` は曲全体をメモリ上で混ぜるため、上限は約 23 分 18 秒。
+
 ## 譜面を描いて、そのまま演奏する
 
 [この原稿](score_view.yu)は最初の 2 秒で旋律を鳴らし、次の 3 秒で同じ旋律を 3 声の輪唱にする。
