@@ -41,6 +41,7 @@ pub struct pca_result {
     pub fit.choose_marchenko_pastur noise = choose_marchenko_pastur noise fit
     pub fit.choose_gavish_donoho noise = choose_gavish_donoho noise fit
     pub fit.top_loadings component n = top_loadings component n fit
+    pub fit.loading_profile ids n = loading_profile ids n fit
     pub fit.eigencor components fields = eigencor components fields fit
     pub fit.eigencor_by test adjust components fields = eigencor_by test adjust components fields fit
     pub fit.biplot_data x y n = biplot_data x y n fit
@@ -197,6 +198,33 @@ pub top_loadings(component: int, n: int, fit: pca_result) =
     my sorted_ids = order: xs.map: \x -> -magnitude x
     my ids = gather (positions n) sorted_ids
     {indices:gather ids fit.kept, names:gather ids fit.xvars, values:gather ids xs}
+
+// Rank features by their squared length in the selected subspace.
+// The denominator for a component includes every retained feature,
+// even when the plot shows only the first few. It does not use the
+// fraction of total variance explained by that component.
+pub loading_profile(ids: list int, n: int, fit: pca_result) =
+    my count = builtin::length ids
+    if count == 0: builtin::abort "bioc: choose at least one component"
+    if n < 1 or n > builtin::length fit.xvars: builtin::abort "bioc: invalid loading count"
+    my axes = positions count
+    for i in axes:
+        check_index ids[i]: builtin::length fit.components
+        for j in 0..<i:
+            if ids[i] == ids[j]: builtin::abort "bioc: repeated component"
+    my rows = get_loadings ids fit
+    my norms = rows.map: \row -> sum: row.map square
+    my ranked = order: norms.map: \v -> -v
+    my chosen = gather (positions n) ranked
+    my selected = gather chosen rows
+    my denominator j = positive: sum: rows.map: \row -> square row[j]
+    my totals = axes.map denominator
+    my shares row = axes.map: \j -> 100.0*(square(row[j])/totals[j])
+    my contributions = selected.map shares
+    my covered j = sum: contributions.map: \row -> row[j]
+    {components:get_components ids fit, percent:get_vars ids fit,
+     features:gather chosen fit.xvars, indices:gather chosen fit.kept,
+     loadings:selected, contributions:contributions, covered:axes.map covered}
 
 // New columns may arrive with features reordered, or with extra rows.
 // Only the fitted origins, offsets, scales and loadings are used.

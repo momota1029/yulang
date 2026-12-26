@@ -24,11 +24,11 @@ say fit.loadings
 ## R の関数名から探す
 
 [PCAtools のマニュアル](https://bioconductor.org/packages/release/bioc/manuals/PCAtools/man/PCAtools.pdf)
-と、手元で照合した 2.22.4 の公開名に対応する入口を示す。
+と、配布ソースで照合した 2.22.4 と 2.26.0 の公開名に対応する入口を示す。
 行列の格納形式に合わせて `pca_array`、`pca_source`、`assay_pca` も使える。
 作図は `std::mark::pcatools` の `picture` を使う。R の全引数、描画テーマ、乱数列の再現は範囲に含めない。
 
-| R の公開関数 | Yulang の関数 | 計算・表示の範囲 |
+| R の公開名 | Yulang の関数・型 | 計算・表示の範囲 |
 | --- | --- | --- |
 | `pca` | `pca_tools` | 特徴量が行の行列で学習する |
 | `getComponents` | `get_components` | 指定した順の成分名 |
@@ -43,9 +43,17 @@ say fit.loadings
 | `biplot` | `biplot` | 得点と負荷量の矢印 |
 | `pairsplot` | `pairsplot` | 指定した成分の組ごとの表示 |
 | `eigencorplot` | `eigencorplot` | 成分と注釈の相関 |
+| `geom_encircle` | `geom_encircle` | 2.26.0 の囲み線の設定を作る |
+| `GeomEncircle` | `encircle_layer` | 2.26.0 の描画用オブジェクトに対応する YuMark の設定型 |
 
 [公開名の照合](../../tools/bioc/check_exports.py)と
 [数値の比較](../../tools/bioc/compare.py)は別々に実行できる。
+前者は R にインストールした版を調べる。インストールせずに配布ソース中の
+明示的な `export` を調べる場合は次のように二つのアーカイブを指定する。
+
+```sh
+python3 -B tools/bioc/check_exports.py --sources MatrixGenerics_1.26.0.tar.gz PCAtools_2.26.0.tar.gz
+```
 
 ## 入力と前処理
 
@@ -204,9 +212,12 @@ say: s.estimate 0 0
 | `fit.screeplot` | 寄与率の棒と累積寄与率の線 |
 | `fit.screeplot_marked 2` | 先頭 2 成分を強調し、個数と累積寄与率を表示 |
 | `fit.plot_loadings 0 5` | PC1 の絶対負荷量上位 5 項目を符号付きで表示 |
+| `fit.loading_map [0,1,2] 5` | 選んだ 3 軸で上位 5 項目をそろえ、符号付きの負荷量を表示 |
+| `fit.contribution_plot [0,1,2] 5` | 軸ごとに負荷量の二乗の内訳と、上位 5 項目の合計を表示 |
 | `fit.biplot 0 1 3` | PC1 と PC2 の得点。平面上で長い 3 本の負荷量を同じ倍率で表示 |
 | `fit.biplot_by 1 0 1 3` | 注釈の第 1 列で色分け |
 | `fit.biplot_encircled 1 0 1 3` | 同じ色分けにグループごとの囲み線を追加 |
+| `fit.biplot_layer (geom_encircle {}) 1 (just 2) 0 1 0` | 色と囲み線を第 1 列、記号を第 2 列で決める。記号を固定するなら `nil` |
 | `fit.biplot_shaped 1 2 0 1 0` | 注釈の第 1 列で色、第 2 列で形を分けた得点。最後の 0 は矢印なし |
 | `fit.pairsplot [0,1,2]` | 各 2 成分の散布図。対角には得点の分布 |
 | `fit.pairsplot_by 1 [0,1,2]` | 第 1 列で色分け。対角の棒は各区間の件数を色別に積み上げる |
@@ -224,3 +235,98 @@ p 値が 0.05、0.01、0.001 未満のとき、最も厳しい条件に合わせ
 `encircle padding points` は描画座標で
 24 方向から点群を囲む多角形 `shape` を返す。囲みはグループの範囲を示す。信頼領域としては扱わない。
 数値だけ欲しい場合は描画モジュールを開かず、`biplot_data` と `pairs_data` を使える。
+
+### 同じ項目を複数の軸で比べる
+
+`loading_profile ids n fit` は、選んだ軸で各項目の負荷量を二乗して足し、大きい順に
+`n` 項目を取る。等しいときは入力順を保つ。軸の指定は空にできず、重複も許さない。
+`features` と `indices` は項目名とフィルター前の行位置、`components` と `percent` は
+指定した順の成分名と寄与率になる。`loadings` は選んだ項目が行、成分が列の表になる。
+
+`contributions` の各列は、その軸で各負荷量の二乗を**学習に残った全項目**の二乗和で割った百分率。
+`covered` は列ごとに表示分だけを足した百分率になる。表示数を減らしても再正規化しない。
+これに対して `percent` の分母は学習に使った行列の全分散である。
+
+```yulang
+use std::bioc::*
+use std::bioc::pcatools::*
+my x = summarized ["blank","b","a","c"] ["m","n","o","p"] [[1,1,1,1],[-1,1,0,0],[0,0,-2,2],[1,-1,0,0]]
+my fit = assay_pca(remove_var=just 0.25,rank=just 2,0,x)
+my rows = fit.loading_profile [1,0] 2
+say rows.components
+say rows.features
+say rows.indices
+say rows.contributions
+say rows.covered
+```
+```text
+[PC2, PC1]
+[a, b]
+[2, 1]
+[[0.0, 100.0], [50.0, 0.0]]
+[50.0, 100.0]
+```
+
+[部屋の響きを比べる例](../yumark_statistics/pcatools_profile.yu)で、
+[得点図](../yumark_statistics/pcatools_profile-1.png)と
+[負荷量・内訳](../yumark_statistics/pcatools_profile-2.png)を同じ結果から作る。
+
+### 曲線で群を囲む
+
+`geom_encircle {}` は既定値を持つ `encircle_layer` を作る。
+`geom_encircle(s_shape=0.65, expand=0.032)` のように一部の値だけを変えられる。
+`biplot_layer layer hue symbol x y n fit` は色のグループごとに囲みを作り、
+点と線が表示範囲に収まるよう両軸を同じ倍率で拡縮する。記号を変えても囲むグループは変わらない。
+
+| 設定 | 既定値 | 意味 |
+| --- | --- | --- |
+| `s_shape` | `0.5` | 0 以上 2 以下。1 で直線。1 未満で制御点を通り、1 を超えると角を丸める |
+| `s_open` | `false` | `true` で始点と終点を結ばず、両端を固定する |
+| `expand` | `0.05` | パネルの短辺に対する外向きの余白。0 以上 |
+| `spread` | `0.1` | 凸包が 1 点か 2 点のときに各軸の長さに対して取る幅。正の値 |
+
+`encircle_controls size points layer` は描画座標の点列から凸包を取り、
+全入力点の平均から外側へ制御点をずらす。重複点も平均に含む。
+1 点ならその周りに、一直線上なら両端と平均位置の両脇に頂点を置く。
+凸包の頂点が 3 個以上なら、その頂点だけの平均から右へ引いた半直線を時計回りに
+横切った直後の頂点から始める。開いた線の切れ目は、ここで決まる。
+内側の点や重複点は切れ目を変えず、余白を計算する平均には含まれる。
+`size` はパネルの幅と高さを格納した `point`。下向きが正の描画座標を使う。
+`encircle_path size points layer` は `paint` に渡せる `shape` を返す。
+
+```yulang
+use std::mark::drawing::*
+use std::mark::pcatools::*
+my layer = geom_encircle(s_shape=1,expand=0,spread=0.25)
+my panel = pt 20 10
+my dots = [pt 2 5,pt 12 5,pt 10 5]
+say: (layer.encircle_controls panel dots).map: \p -> [p.x,p.y]
+say: (layer.encircle_path panel dots).steps.map: \s -> s.command
+```
+```text
+[[2.0, 5.0], [8.0, 7.5], [12.0, 5.0], [8.0, 2.5]]
+[M, L, L, L, Z]
+```
+
+PCAtools 2.26.0 と同様に `s_shape - 1` を
+[X スプライン](https://www.stat.auckland.ac.nz/~paul/Reports/VWline/offset-xspline/offset-xspline.html)
+の形状パラメーターに使う。曲線は区間ごとに 32 分割して描く。
+[R の grid](https://stat.ethz.ch/R-manual/R-devel/library/grid/html/grid.xspline.html)
+とは標本点の取り方が異なる。始点は R 4.5.2 で照合した。
+[`chull` の仕様](https://stat.ethz.ch/R-manual/R-devel/library/grDevices/html/chull.html)
+が定めるのは時計回りの順序までで、他の版でも同じ位置に切れ目が来るとは限らない。
+重なった点については、R 4.5.2 で同じ頂点が複数回現れる入力がある。
+Yulang は凸包に 1 頂点だけを置くため、曲線の形や切れ目が変わる場合がある。
+線の形によっては点が外側に出る。常に全点を含む境界が必要なら `encircle` を使う。
+ggplot2 のレイヤー合成、属性の評価、座標変換には依存しない。
+
+[囲み線の検査](../../tools/bioc/check_encircle.py)では、制御点の座標と、各曲線の標本点から
+相手の折れ線までの距離を両方向で比較する。R の `chull` と `grid` で計算する場合と、
+PCAtools 2.26.0 の描画用オブジェクトから座標を得る場合の二通りがある。
+`--hulls` を付けると、開いた線の頂点を 128 組で比較し、重複点による違いを別に報告する。
+
+```sh
+out=${CARGO_TARGET_DIR:-target}
+python3 -B tools/bioc/check_encircle.py "$out/release/yulang"
+python3 -B tools/bioc/check_encircle.py "$out/release/yulang" --pcatools --hulls
+```

@@ -76,10 +76,13 @@ PCA_CASES = {
     "screeplot": ("fit", "", ""),
     "screeplot_marked": ("fit", "2", ""),
     "plot_loadings": ("fit", "0 3", ""),
+    "loading_map": ("fit", "[2,0] 3", ""),
+    "contribution_plot": ("fit", "[2,0] 2", ""),
     "biplot": ("fit", "0 1 3", ""),
     "biplot_by": ("fit", "1 0 1 3", ""),
     "biplot_encircled": ("fit", "1 0 1 3", ""),
     "biplot_shaped": ("fit", "1 2 0 1 0", ""),
+    "biplot_layer": ("fit", "(geom_encircle {}) 1 (just 2) 0 1 2", ""),
     "pairsplot": ("fit", "[1,0,2]", ""),
     "pairsplot_by": ("fit", "1 [2,0,1]", ""),
     "pairsplot_shaped": ("fit", "1 2 [1,0]", ""),
@@ -183,6 +186,43 @@ def grouped_sites(panels):
     assert [t for t in labels[3] if t.endswith(" ***")] == ["0.96 ***", "0.95 ***", "0.92 ***"]
 
 
+def profile_panels(panels):
+    labels = [[t.text for t in p.findall("text")] for p in panels]
+    for i, name in enumerate(("PC2  (33.7%)", "PC3  (19.2%)")):
+        assert labels[i][-2:] == ["PC1  (41.7%)", name]
+        assert {"Studio", "Hall", "Atrium", "AM", "PM"} <= set(labels[i])
+        paths = panels[i].findall("path")
+        for tone in ("#026b70", "#535faa", "#ab507a"):
+            markers = [p for p in paths if p.get("fill") == tone and p.get("stroke") == "#ffffff"]
+            assert len(markers) == 6
+            assert sum("C" in p.get("d") for p in markers) == 3
+            edge, = [p for p in paths if p.get("stroke") == tone and p.get("fill") == "none"]
+            data = edge.get("d")
+            assert data.endswith("Z") and data.count("L") > 24
+            xy = list(map(float, re.findall(r"-?\d+(?:\.\d+)?", data)))
+            assert all(3600 <= x <= 36800 for x in xy[::2])
+            assert all(4200 <= y <= 21600 for y in xy[1::2])
+    assert labels[2][:3] == ["PC1", "PC2", "PC3"]
+    assert labels[2][3::4] == labels[3][:5] == ["Peak", "Bass", "Level", "Noise", "Echo"]
+    assert labels[2][4:7] == ["0.31", "−0.17", "0.57"]
+    assert {"Other features", "50.6%", "63.4%", "83.5%"} <= set(labels[3])
+    # The light track is the full denominator. Check that the actual
+    # rectangles agree with the legend and stop at the displayed share.
+    rects = panels[3].findall("path")
+    assert len(rects) == 24
+    for j, percent in enumerate((50.6, 63.4, 83.5)):
+        start = (j + 1)*6
+        track, *bars = rects[start:start+6]
+        assert track.get("fill") == rects[5].get("fill")
+        end = 4500.0
+        for key, bar in zip(rects[:5], bars, strict=True):
+            assert bar.get("fill") == key.get("fill")
+            xs = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", bar.get("d"))][::2]
+            assert math.isclose(min(xs), end)
+            end = max(xs)
+        assert math.isclose((end-4500)/289, percent, abs_tol=0.05)
+
+
 def rendered(binary, renderer, folder):
     from pypdf import PdfReader
 
@@ -192,13 +232,16 @@ def rendered(binary, renderer, folder):
         ("series", "ヒューロン湖の水位を予測する"),
         ("pcatools", "七つの測定値から地点の違いを読む"),
         ("pcatools_groups", "地点と時間帯の違いを見分ける"),
+        ("pcatools_profile", "部屋の響きを三つの主成分で比べる"),
         ("pcatools_files", "第 3 主成分で見分ける二つの地点"),
     ]:
         src = EXAMPLES / f"{name}.yu"
         pdf = folder / f"{name}.pdf"
         subprocess.run([binary, "-o", pdf, src], check=True, timeout=120)
         pages = PdfReader(pdf).pages
-        npages, nfigures = {"pcatools": (2, 5), "pcatools_groups": (2, 4)}.get(name, (1, 3))
+        npages, nfigures = {
+            "pcatools": (2, 5), "pcatools_groups": (2, 4), "pcatools_profile": (2, 4)
+        }.get(name, (1, 3))
         assert len(pages) == npages, (name, len(pages))
         text = "\n".join(page.extract_text() for page in pages)
         assert title in text and all(f"図 {i}" in text for i in range(1, nfigures + 1)), text
@@ -234,6 +277,8 @@ def rendered(binary, renderer, folder):
             projected_sites(panels)
         if name == "pcatools_groups":
             grouped_sites(panels)
+        if name == "pcatools_profile":
+            profile_panels(panels)
         if name == "pcatools":
             labels = [[t.text for t in g.findall("text")] for g in panels]
             assert "Cumulative  (%)" in labels[0] and "44.7%" in labels[0]

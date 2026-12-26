@@ -200,4 +200,42 @@ theorem collect_congr (ks : List K) (rs : List I) (cs : List J)
 
 end Views
 
+section Figures
+
+-- Exact identities for the sampled curve and the loading plots.
+-- The sampler supplies three normalized weights; the fourth is the
+-- complement. This is one coordinate, so the same result holds for y.
+variable {F : Type} [Lean.Grind.CommRing F]
+
+def outlineSample (u v w a b c d : F) : F :=
+  b + (u * (a - b) + v * (c - b) + w * (d - b))
+
+theorem outlineAffine (u v w a b c d scale shift : F) :
+    outlineSample u v w (scale*a + shift) (scale*b + shift)
+        (scale*c + shift) (scale*d + shift) =
+      scale * outlineSample u v w a b c d + shift := by
+  unfold outlineSample
+  grind
+
+private theorem sumShares (xs : List F) (factor : F) :
+    (xs.map (fun x => x*x*factor)).sum =
+    (xs.map (fun x => x*x)).sum * factor := by
+  induction xs with
+  | nil => simp only [List.map_nil, List.sum_nil]; grind
+  | cons x xs ih => simp only [List.map_cons, List.sum_cons, ih]; grind
+
+-- The order after ranking is given. Only a nonzero full-column
+-- denominator with an inverse is assumed, independent of the cut.
+theorem loadingCoverage (shown rest : List F) (inv : F)
+    (normalized : ((shown ++ rest).map (fun x => x*x)).sum * inv = 1) :
+    (shown.map (fun x => x*x*(100*inv))).sum +
+      (rest.map (fun x => x*x*(100*inv))).sum = 100 := by
+  letI : Std.Associative (fun x y : F => x + y) := ⟨by intros; grind⟩
+  letI : Std.LeftIdentity (fun x y : F => x + y) (0 : F) := {}
+  letI : Std.LawfulLeftIdentity (fun x y : F => x + y) (0 : F) := ⟨by intro; grind⟩
+  rw [← List.sum_append, ← List.map_append, sumShares]
+  grind
+
+end Figures
+
 end Yulang.Bioc

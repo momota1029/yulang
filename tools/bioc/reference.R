@@ -47,9 +47,13 @@ cases <- list(case(x), case(x, scale=TRUE), case(x, center=FALSE),
               case(numbered(rbind(c(-1,1,0,0), c(0,0,-1,1), c(2,2,-2,-2)))))
 fit <- PCAtools::pca(x)
 accessors <- lapply(list(c(3L,1L,2L),2L), function(ids) {
+    rows <- matrix_only(PCAtools::getLoadings(fit,ids))
+    top <- order(-rowSums(rows^2), method="radix")[1:3]
+    shares <- sweep(rows^2, 2, colSums(rows^2), "/") * 100
     list(ids=ids-1L, labels=unname(PCAtools::getComponents(fit,ids)),
          variance=unname(PCAtools::getVars(fit,ids)),
-         loadings=matrix_only(PCAtools::getLoadings(fit,ids)))
+         loadings=rows, top=top-1L, contributions=shares[top,,drop=FALSE],
+         covered=unname(colSums(shares[top,,drop=FALSE])))
 })
 cut <- function(f, m=x, p=fit) {
     z <- f(m, var.explained=p$sdev^2, noise=2.5)

@@ -60,6 +60,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 点・主成分得点の最近傍、半径内の点、相互近傍 | `std::bioc::neighbors` | [手引き](neighbors.md)、[新しい地点の照合](neighbors.yu) |
 | 近傍グラフ・共有近傍グラフの疎な隣接行列 | `std::bioc::graphs` | [手引き](neighbors.md#近傍をグラフにする) |
 | 寄与率、得点と負荷量、相関の作図 | `std::mark::pcatools` | [YuMark 原稿](../yumark_statistics/pcatools.yu) |
+| 群の囲み線、複数の主成分で比べる負荷量とその二乗の内訳 | `std::mark::pcatools` | [手引き](pcatools.md#同じ項目を複数の軸で比べる)、[部屋の響き](../yumark_statistics/pcatools_profile.yu) |
 | 区間の重なり、被覆、連長圧縮 | `std::bioc::ranges`、`std::bioc::vectors` | [ranges.yu](ranges.yu) |
 | 連続する測定値・ラベルの圧縮、マスクでの選択と集計 | `std::bioc::vectors` | [手引き](vectors.md) |
 
@@ -325,6 +326,8 @@ R・Python との照合、k-d 木と全探索の速度、HDF5 の変換、処理
 [一連の実行例](files.md#欠損のある地点を主成分得点で照合する)では、列の順序が違う
 2 枚の表から、各地点の観測数と最も近い基準点までの距離を出力する。
 
+[ガイドの検査](../../tools/bioc/check_guide.py)では、公開名がそろっているかを調べ、
+掲載したコードを実行して出力例と照合する。
 [メソッドの検査](../../tools/bioc/check_methods.py)では同じ入力に対し、
 メソッドでの呼び出しと関数での呼び出し、または小さな表から直接求めた結果を比較する。
 配列・疎行列・遅延行列の同名メソッド、任意の `MatrixSource` で使える既定の実装、
@@ -332,6 +335,7 @@ R・Python との照合、k-d 木と全探索の速度、HDF5 の変換、処理
 
 ```sh
 out=${CARGO_TARGET_DIR:-target}
+python3 -B tools/bioc/check_guide.py "$out/release/yulang"
 python3 -B tools/bioc/check_methods.py "$out/release/yulang"
 ```
 

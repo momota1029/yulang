@@ -51,6 +51,8 @@ def programs():
          "my outline = fit.biplot_encircled 1 0 1 3\n"),
         ("group_figures", MARK.with_name("pcatools_groups.yu"),
          ["scree", "scores", "pairs", "tiles"], "say keep\n"),
+        ("profile_figures", MARK.with_name("pcatools_profile.yu"),
+         ["plane12", "plane13", "signed", "shares"], ""),
     ]:
         setup, writer, _ = article.read_text(encoding="utf-8").partition("write_japanese(")
         if not writer:

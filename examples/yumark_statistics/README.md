@@ -83,7 +83,7 @@ PDF では、作業ディレクトリに `yumark-choice.txt` がなければ 8 �
 ```sh
 cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
 out=${CARGO_TARGET_DIR:-target}
-for file in main groups series pcatools pcatools_groups pcatools_files; do
+for file in main groups series pcatools pcatools_groups pcatools_profile pcatools_files; do
   src="examples/yumark_statistics/$file.yu"
   "$out/release/yulang" -o "$out/$file.pdf" "$src"
   "$out/release/examples/math_pdf" --html "$src" "$out/$file.html"
@@ -122,6 +122,17 @@ done
 
 <img src="pcatools_groups-1.png" width="410" alt="第1、第2主成分で分散の81.6%を説明する。岸壁、公園、丘を色分けし、朝、昼、夕方は点の形で区別した。">
 <img src="pcatools_groups-2.png" width="410" alt="散布図行列の対角には地点ごとの観測数。最初の3成分と距離、時刻、風速との相関が順に強い。">
+
+## 部屋の響きを三つの主成分で比べる
+
+[原稿](pcatools_profile.yu)では、18 回の測定と部屋・時間帯の[注釈](../bioc/annotations.md)を
+ID で合わせてから主成分を求める。`fit.biplot_layer` に `geom_encircle` で作った設定を渡し、
+同じ部屋の記録を曲線で囲む。横軸を保ったまま縦軸を第 3 主成分に替えて重なりを見る。
+`fit.loading_map` と `fit.contribution_plot` は同じ 5 項目を選ぶ。
+[数値の見方](../bioc/pcatools.md#同じ項目を複数の軸で比べる)も参照。
+
+<img src="pcatools_profile-1.png" width="410" alt="第 1、第 2 主成分で重なっていたスタジオの午後とホールの午前が、第 3 主成分で上下に分かれる。">
+<img src="pcatools_profile-2.png" width="410" alt="上位 5 項目の符号付き負荷量と二乗の内訳。ピーク音量と低音が第 3 主成分の二乗和の約 55% を占める。">
 
 ## 別のファイルの地点を同じ軸に置く
 
@@ -176,5 +187,10 @@ python3 -B tools/stats/check_figures.py "$out/release/yulang" --math-pdf "$out/r
 
 この検査は関数とメソッドで図の寸法と描画命令が一致することを調べる。
 `--math-pdf` を付けたときはさらに pypdf を使って紙面を調べ、HTML 内の SVG も検査する。
-掲載した見本画像は `pdftoppm -singlefile -scale-to 930 -png "$out/main.pdf" examples/yumark_statistics/stopping`
-で作成できる。
+停止距離の見本は 1 ページ、部屋の響きの見本は 2 ページを出力する。
+複数ページの場合はファイル名の末尾に `-1`、`-2` が付く。
+
+```sh
+pdftoppm -singlefile -scale-to 930 -png "$out/main.pdf" examples/yumark_statistics/stopping
+pdftoppm -scale-to 1360 -png "$out/pcatools_profile.pdf" examples/yumark_statistics/pcatools_profile
+```

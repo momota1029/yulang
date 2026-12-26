@@ -77,6 +77,80 @@ pub plot_loadings index n fit =
     my chosen = top_loadings index n fit
     bar_plot chosen.names chosen.values
 
+// Share a feature order across axes. Keep the sign visible both in
+// the labels and on the diverging colour scale.
+pub loading_map ids n fit =
+    my data = loading_profile ids n fit
+    my k = builtin::length ids
+    my cell = minimum [7900.0,30000.0/k]
+    my left = 0.5*(width-k*cell+6640.0)
+    my step = minimum [2380.0,cell*0.67]
+    my font = minimum [939.0,step*0.53,cell/4.7]
+    drawing width (1680.0+n*step):
+        for j in 0..<k:
+            my label = data.components[j]
+            my size = caption_size (cell*0.92) label
+            text_at(size=size, ink=navy, pt (left+(j+0.5)*cell) 740, label)
+        for i in 0..<n:
+            my y = 1410.0+i*step
+            my mid = y+step*0.5
+            my label = data.features[i]
+            my size = minimum [caption_size(6450,label),0.65*step]
+            text_at(size=size, align="end", ink=navy, pt (left-420) mid, label)
+            for j in 0..<k:
+                my x = left+j*cell
+                my v = data.loadings[i][j]
+                my gap = step*0.022
+                fill (cell_color v): rect (pt (x+gap) (y+gap)) (pt (x+cell-gap) (y+step-gap))
+                my tone = if magnitude v < 0.6: navy else: white
+                text_at(size=font, ink=tone, pt (x+0.5*cell) mid, cell_label v)
+
+// Keep the feature palette distinct from the sample markers. Bars
+// use white labels on dark fills, with a pale remainder on the right.
+my feature_color i =
+    if i == 0: ink 45 66 104
+    else if i == 1: ink 158 85 12
+    else if i == 2: ink 109 68 141
+    else if i == 3: ink 0 109 100
+    else if i == 4: ink 169 56 76
+    else:
+        my channel angle = lower_index: 85.0+48.0*cos_deg(137.5*i+angle)
+        ink (channel 0) (channel 120) (channel 240)
+
+// Each bar spans the full squared norm of a component, including
+// features that are outside the selected rows.
+pub contribution_plot ids n fit =
+    my data = loading_profile ids n fit
+    my k = builtin::length ids
+    my keys = if n < builtin::length fit.xvars: n+1 else: n
+    my top = 1380.0*builtin::int_div(keys+2,3)+360.0
+    my bottom = top+2640.0*k
+    drawing width (bottom+1220):
+        for i in 0..<keys:
+            my x = 4500.0+9620.0*builtin::int_mod(i,3)
+            my y = 704.0+1380.0*builtin::int_div(i,3)
+            my label = if i == n: "Other features" else: data.features[i]
+            my tone = if i == n: mist else: feature_color i
+            fill tone: rect (pt x (y-346)) (pt (x+927) (y+346))
+            text_at(size=caption_size(7620,label), ink=navy, align="start", pt (x+1310) y, label)
+        text_at(size=810, ink=muted, align="end", pt 37450 (top-1036), "Shown")
+        for j in 0..<k:
+            my y = top+2640*j+1260
+            text_at(size=840, ink=navy, align="end", pt 3830 y, data.components[j])
+            fill mist: rect (pt 4500 (y-966)) (pt 33400 (y+966))
+            my $x = 4500.0
+            for i in 0..<n:
+                my share = data.contributions[i][j]
+                my stop = $x+289.0*share
+                if stop > $x:
+                    fill (feature_color i): rect (pt $x (y-966)) (pt stop (y+966))
+                    if share > 10.5:
+                        text_at(size=827, ink=white, pt (0.5*($x+stop)) y, pct share)
+                &x = stop
+            text_at(size=834, ink=navy, align="end", pt 37450 y, pct data.covered[j])
+        for i in 0..4:
+            text_at(size=745, ink=muted, pt (4500+7225*i) (bottom+527), (25*i).show+"\u{25}")
+
 // Bioc.scoreMarkers. Both factor codes follow the rows of the
 // metadata, independently of the order selected for the axes.
 my channels hue symbol (fit:pca_result) =
@@ -89,16 +163,21 @@ my channels hue symbol (fit:pca_result) =
     my b = field symbol
     {hue:a.name, symbol:b.name, groups:a.levels, codes:a.codes, labels:b.levels, shapes:b.codes}
 
-pub biplot x y n fit = score_panel (biplot_data x y n fit) (channels nil nil fit) false
+my no_curves _ _ _: list shape = []
+
+pub biplot x y n fit = score_panel (biplot_data x y n fit) (channels nil nil fit) false no_curves
 
 pub biplot_by field x y n fit =
-    score_panel (biplot_data x y n fit) (channels (just field) nil fit) false
+    score_panel (biplot_data x y n fit) (channels (just field) nil fit) false no_curves
 
 pub biplot_encircled field x y n fit =
-    score_panel (biplot_data x y n fit) (channels (just field) nil fit) true
+    score_panel (biplot_data x y n fit) (channels (just field) nil fit) true no_curves
 
 pub biplot_shaped hue symbol x y n fit =
-    score_panel (biplot_data x y n fit) (channels (just hue) (just symbol) fit) false
+    score_panel (biplot_data x y n fit) (channels (just hue) (just symbol) fit) false no_curves
+
+pub biplot_layer layer hue symbol x y n fit =
+    score_panel (biplot_data x y n fit) (channels (just hue) symbol fit) false (panel_curves layer)
 
 // Intersect consecutive support lines of the point cloud expanded by
 // a disk in drawing units. Fixed directions keep the work linear and
@@ -124,6 +203,156 @@ pub encircle(padding: float, points: list point) =
         check_values [p.x,p.y]
         p
     polygon: ids.map vertex
+
+// PCAtools 2.26.0 measures spread relative to each panel dimension,
+// expansion relative to its shorter side, and passes s_shape - 1 to
+// grid's X-spline. YuMark points use drawing units with y down.
+pub struct encircle_layer {s_shape:float, s_open:bool, expand:float, spread:float} with:
+    pub layer.encircle_controls size points = encircle_controls size points layer
+    pub layer.encircle_path size points = encircle_path size points layer
+
+pub geom_encircle({s_shape=0.5, s_open=false, expand=0.05, spread=0.1}) =
+    checked_layer: encircle_layer {s_shape,s_open,expand,spread}
+
+my checked_layer (layer:encircle_layer) =
+    check_values [layer.s_shape, layer.expand, layer.spread]
+    if layer.s_shape < 0.0 or layer.s_shape > 2.0:
+        builtin::abort "plot: encircle shape outside [0,2]"
+    if layer.expand < 0.0 or not (layer.spread > 0.0):
+        builtin::abort "plot: invalid encircle margin"
+    layer
+
+// Each point enters and leaves the stack at most once. The two
+// chains share their endpoints. Skip the final point of each chain.
+my clockwise_chain (points:list point) =
+    my $stack:array point = [..points]
+    my $count = 0
+    for p in points:
+        for _ in 0..<$count:
+            if $count < 2: last
+            my a = $stack[$count-2]
+            my b = $stack[$count-1]
+            // Each axis was divided by a different panel dimension.
+            // A few ulps may separate products on a diagonal line.
+            my xy = (b.x-a.x)*(p.y-a.y)
+            my yx = (b.y-a.y)*(p.x-a.x)
+            my tolerance = 1.7763568394002505e-15*(magnitude(xy)+magnitude(yx))
+            if yx-xy > tolerance: last
+            &count = $count-1
+        &stack[$count] = p
+        &count = $count+1
+    (0..<($count-1)).map: \i -> $stack[i]
+
+// R 4.5.2 orders the hull by angle around the vertex mean. Starting
+// just below its rightward ray gives the same gap for an open curve.
+// The hull is already clockwise, so only the crossing has to be found.
+my outline_start (hull:list point) =
+    my n = builtin::length hull
+    my height = mean: hull.map: \p -> p.y
+    my $start = 0
+    for i in 1..<n:
+        if not (hull[i-1].y < height) and hull[i].y < height:
+            &start = i
+            last
+    if $start == 0: hull
+    else: (0..<n).map: \i -> hull[builtin::int_mod($start+i,n)]
+
+my outline_vertices (points:list point) =
+    my n = builtin::length points
+    my by_x = gather (order: points.map: \p -> -p.x) points
+    my sorted = gather (order: by_x.map: \p -> p.y) by_x
+    my a = sorted[0]
+    my b = sorted[n-1]
+    if a.x == b.x and a.y == b.y: [a]
+    // On a horizontal line the two-point diamond starts at the left.
+    else if a.y == b.y: [b,a]
+    else:
+        my reversed = (0..<n).map: \i -> sorted[n-1-i]
+        outline_start: clockwise_chain(sorted)+clockwise_chain(reversed)
+
+my direction (a:point) (b:point) =
+    my dx = a.x-b.x
+    my dy = a.y-b.y
+    my scale = maximum [magnitude dx,magnitude dy]
+    if scale == 0.0: builtin::abort "plot: indistinguishable encircle vertices"
+    my x = dx/scale
+    my y = dy/scale
+    my length = root (x*x+y*y)
+    pt (x/length) (y/length)
+
+my spread_vertices gap center hull = case hull:
+    [p] -> [offset p 0 gap,offset p gap 0,offset p 0 (-gap),offset p (-gap) 0]
+    [a,b] ->
+        my d = direction a b
+        my dx = -gap*d.y
+        my dy = gap*d.x
+        [a,offset center dx dy,b,offset center (-dx) (-dy)]
+    _ -> hull
+
+pub encircle_controls(size:point, points:list point, layer:encircle_layer) =
+    my spec = checked_layer layer
+    if builtin::length points == 0: builtin::abort "plot: empty point cloud"
+    my w = positive size.x
+    my h = positive size.y
+    my origin = points[0]
+    my coords = points.map: \p -> pt ((p.x-origin.x)/w) ((origin.y-p.y)/h)
+    my center = pt (mean: coords.map: \p -> p.x) (mean: coords.map: \p -> p.y)
+    my vertices = spread_vertices spec.spread center (outline_vertices coords)
+    my pad = spec.expand*minimum([w,h])
+    vertices.map: \p ->
+        my d = direction p center
+        my q = offset origin (w*p.x+pad*d.x) (-(h*p.y+pad*d.y))
+        check_values [q.x,q.y]
+        q
+
+// Blanc & Schlick's compact quintic blending functions. Each end
+// contributes two of the four weights. Reverse t at the other end.
+my spline_side s t =
+    if s < 0.0:
+        my q = -s
+        my near = t*(q+t*(2.0*q+t*(8.0-12.0*q+t*(14.0*q-11.0+t*(4.0-5.0*q)))))
+        my far = -q*t*(1.0-2.0*t+t*t*t*(2.0-t))
+        (far,near)
+    else:
+        my span = 1.0+s
+        my p = 2.0*span*span
+        my blend u = u*u*u*(10.0-p+u*(2.0*p-15.0+u*(6.0-p)))
+        my far = if t < s: blend ((s-t)/span) else: 0.0
+        (far,blend ((s+t)/span))
+
+my spline_weights left right t =
+    my (a,c) = spline_side left t
+    my (d,b) = spline_side right (1.0-t)
+    my total = a+b+c+d
+    (a/total,c/total,d/total)
+
+my curved_vertices (ps:list point) s opened =
+    my n = builtin::length ps
+    my segments = if opened: n-1 else: n
+    my ticks = (0..<32).map: \i -> i/32.0
+    my middle = ticks.map: spline_weights s s
+    my first = if opened: ticks.map (spline_weights 0.0 s) else: middle
+    my final = if opened: ticks.map (spline_weights s 0.0) else: middle
+    my points = (0..<(32*segments)).map: \k ->
+        my i = builtin::int_div(k,32)
+        my weights = if i == 0: first else if i == segments-1: final else: middle
+        my (u,v,w) = weights[builtin::int_mod(k,32)]
+        my a = ps[if i == 0: n-1 else: i-1]
+        my b = ps[i]
+        my c = ps[builtin::int_mod(i+1,n)]
+        my d = ps[builtin::int_mod(i+2,n)]
+        my dx = u*(a.x-b.x)+v*(c.x-b.x)+w*(d.x-b.x)
+        my dy = u*(a.y-b.y)+v*(c.y-b.y)+w*(d.y-b.y)
+        my p = offset b dx dy
+        check_values [p.x,p.y]
+        p
+    if opened: points+[ps[n-1]] else: points
+
+pub encircle_path size points (layer:encircle_layer) =
+    my ps = encircle_controls size points layer
+    my s = layer.s_shape-1.0
+    my line = if s == 0.0: ps else: curved_vertices ps s layer.s_open
+    if layer.s_open: polyline line else: polygon line
 
 my color i =
     if i == 0: teal
@@ -175,7 +404,19 @@ my legend_keys key =
     legend_row false slots key.hue 0.0 key.groups
     legend_row true slots key.symbol (key_height slots key.groups) key.labels
 
-my score_panel(data, key, outlines: bool) =
+// Fit the sampled paths together with the scores, including overhang
+// from interpolating curves. Both axes share one scale factor.
+my contour_frame (paths:list shape) =
+    my extent limit (p:point) =
+        maximum [limit,magnitude(p.x)/16400.0,magnitude(p.y)/8500.0]
+    my include_step limit (item:step) = item.points.fold limit extent
+    paths.fold 1.0: \limit curve -> curve.steps.fold limit include_step
+
+my panel_curves (layer:encircle_layer) k codes position =
+    my groups = grouped_codes k codes
+    groups.map: \ids -> layer.encircle_path (pt 33200 17400) (ids.map position)
+
+my score_panel(data, key, outlines: bool, contours) =
     my k = builtin::length key.groups
     my n = same_length data.x key.codes
     my h = legend_height key
@@ -184,7 +425,11 @@ my score_panel(data, key, outlines: bool) =
     my x_max = maximum: data.x.map magnitude
     my y_max = maximum: data.y.map magnitude
     my scale = maximum [x_max/14600.0,y_max/7340.0]
-    my s = if scale > 0.0: scale else: 1.0
+    my initial = if scale > 0.0: scale else: 1.0
+    my relative i = pt (data.x[i]/initial) (-data.y[i]/initial)
+    my curves = contours k key.codes relative
+    my zoom = contour_frame curves
+    my s = initial*zoom
     my g = plot_area(pt 3600 (h+1700), pt 36800 (h+19100),
                       pt (-16600*s) (-8700*s), pt (16600*s) (8700*s))
     my origin = at_data g 0 0
@@ -197,6 +442,10 @@ my score_panel(data, key, outlines: bool) =
         paint guide: line (pt g.origin.x origin.y) (pt g.corner.x origin.y)
         paint guide: line (pt origin.x g.origin.y) (pt origin.x g.corner.y)
         if outlines: draw_clusters k key.codes position
+        if builtin::length curves > 0:
+            scope (matrix (1.0/zoom) 0 0 (1.0/zoom) origin.x origin.y):
+                for i in 0..<k:
+                    paint (pen(width=51, color i)) curves[i]
         my x_label = axis_name data.components[0] data.percent[0]
         my y_label = axis_name data.components[1] data.percent[1]
         text_at(size=833, ink=navy, pt 20200 (h+21320), x_label)
@@ -360,10 +609,13 @@ pub role PcaGraphics 'fit:
     pub fit.screeplot = screeplot fit
     pub fit.screeplot_marked keep = screeplot_marked keep fit
     pub fit.plot_loadings index n = plot_loadings index n fit
+    pub fit.loading_map ids n = loading_map ids n fit
+    pub fit.contribution_plot ids n = contribution_plot ids n fit
     pub fit.biplot x y n = biplot x y n fit
     pub fit.biplot_by field x y n = biplot_by field x y n fit
     pub fit.biplot_encircled field x y n = biplot_encircled field x y n fit
     pub fit.biplot_shaped hue symbol x y n = biplot_shaped hue symbol x y n fit
+    pub fit.biplot_layer layer hue symbol x y n = biplot_layer layer hue symbol x y n fit
     pub fit.pairsplot ids = pairsplot ids fit
     pub fit.pairsplot_by field ids = pairsplot_by field ids fit
     pub fit.pairsplot_shaped hue symbol ids = pairsplot_shaped hue symbol ids fit

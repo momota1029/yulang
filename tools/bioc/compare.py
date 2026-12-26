@@ -244,12 +244,22 @@ def check_accessors(args, refs, signs):
             f"say: [{','.join(checks)}]",
             f"say: fit.get_vars {literal(ids)}",
             f"say: fit.get_loadings {literal(ids)}",
+            f"my profile{i} = fit.loading_profile {literal(ids)} 3",
+            f"say profile{i}.indices",
+            f"say profile{i}.loadings",
+            f"say profile{i}.contributions",
+            f"say profile{i}.covered",
         ]
+        oriented = [[v * signs[j] for v, j in zip(row, ids, strict=True)] for row in sample["loadings"]]
         expected += [
             len(labels),
             [True] * len(labels),
             sample["variance"],
-            [[v * signs[i] for v, i in zip(row, ids, strict=True)] for row in sample["loadings"]],
+            oriented,
+            sample["top"],
+            [oriented[j] for j in sample["top"]],
+            sample["contributions"],
+            sample["covered"],
         ]
     close("component accessors", run(args, "pca_accessors", "\n".join(src) + "\n"), expected)
 
@@ -489,7 +499,7 @@ def main():
     if args.hdf5:
         print(f"{len(signs)} HDF5 fits matched PCAtools and projected reordered rows")
     check_accessors(args, refs, signs[0])
-    print("Reordered and single-component names, percentages and loadings matched")
+    print("Reordered and single-component names, loadings, squared shares and displayed totals matched")
     check_selection(args, refs, signs[0])
     print("Component selection, permutations and annotation tests matched")
     check_experiments(args, refs)

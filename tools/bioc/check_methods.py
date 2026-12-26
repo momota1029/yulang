@@ -433,7 +433,7 @@ my large = sparse_matrix 9 8 [0,1,2,4,6,8] [1,2,3,5,6,7] [9.0,7.0,4.0,3.0,2.0,1.
     checks = []
     for call in ["get_components [1,0]", "get_vars [1,0]", "get_loadings [1,0]", "get_scores [1,0]",
                  "project_assay 0 e", "project_source e.row_ids src", "cumulative_variance", "scree_data",
-                 "components_for_variance 80.0",
+                 "components_for_variance 80.0", "loading_profile [2,0] 4",
                  "choose_marchenko_pastur 0.1", "choose_gavish_donoho 0.1", "top_loadings 1 3",
                  "eigencor [0,1] [2,3]", "eigencor_by spearman_test benjamini_hochberg [1] [2]",
                  "biplot_data 0 1 3", "pairs_data [0,2]"]:
@@ -454,11 +454,22 @@ my corr = eigencor [0,1] [2,3] fit
 
     checks = []
     for call in ["screeplot", "screeplot_marked 2", "plot_loadings 0 4", "biplot 0 1 3",
+                 "loading_map [0,1,2] 5", "contribution_plot [0,1,2] 4",
                  "biplot_by 1 0 1 3", "biplot_encircled 1 0 1 3", "biplot_shaped 1 2 1 0 2",
+                 "biplot_layer layer 1 (just 2) 0 1 2",
                  "pairsplot [0,1,2]", "pairsplot_by 1 [2,0,1]", "pairsplot_shaped 1 2 [1,0]",
                  "eigencorplot [0,1] [2,3]", "eigencorplot_by spearman_test benjamini_hochberg [1] [2]"]:
         check("graphics", f"fit.{call}")
-    yield "figures", setup + "\nuse std::stats::infer::*\nuse std::stats::adjust::*\n", checks
+    check("graphics", "layer.encircle_controls size points")
+    check("graphics", "layer.encircle_path size points")
+    yield "figures", setup + """
+use std::stats::infer::*
+use std::stats::adjust::*
+use std::mark::drawing::*
+my layer = geom_encircle(s_shape=1.0)
+my size = pt 400 200
+my points = [pt 100 60,pt 120 65,pt 100 90]
+""", checks
 
     checks = []
     for constructor in ("a.build_index", "d.build_index_by manhattan", "m.cosine_index",

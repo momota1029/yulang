@@ -26,6 +26,8 @@ mod bioc_graphs;
 mod bioc_missing;
 #[path = "script_stats/bioc_neighbors.rs"]
 mod bioc_neighbors;
+#[path = "script_stats/bioc_pca_graphics.rs"]
+mod bioc_pca_graphics;
 #[path = "script_stats/bioc_products.rs"]
 mod bioc_products;
 #[path = "script_stats/bioc_randomized.rs"]
