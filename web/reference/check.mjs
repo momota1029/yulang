@@ -31,7 +31,7 @@ for (const { file, line, header } of index.declarations) {
 for (const [term, page] of [
   ["ＣＳＶ", "numeric"], ["..<", "collections"], ["$x", "control"],
   ["::", "modules"], [":", "functions"], ["+", "operators"], ["|", "functions"],
-  ["部分適用", "functions"], ["パイプライン", "functions"], ["--types", "cli"],
+  ["部分適用", "functions"], ["パイプライン", "functions"], ["--types", "cli"], [":type", "cli"],
 ]) {
   assert.ok(lookup(index, term).topics[0]?.link.startsWith(page + ".html#"), term);
 }

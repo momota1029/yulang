@@ -56,6 +56,8 @@ say: double "青"
 次の関数は`Display`を実装した値を受け取って、表示用の文字列をかぎ括弧で囲む。
 
 ```yulang
+use std::core::fmt::Display
+
 pub quote(x: 'a) =
     where 'a: Display
     "「" + x.show + "」"
@@ -71,6 +73,7 @@ say: "青".debug
 "青"
 ```
 
+通常のスクリプトでは`Display`と`Debug`が初めから見えているので、例の先頭の`use`は省略できる。
 `str`の`.show`は元の文字列をそのまま返し、`.debug`は二重引用符も付ける。
 [文字列への埋め込み](./text.md)にも`Display`を使う。
 
