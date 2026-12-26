@@ -141,6 +141,10 @@ pub enum Cause {
     Syntax,
     UnknownInfix(Box<str>),
     CyclicInfixReference(Box<str>),
+    ShallowStringLine {
+        actual: usize,
+        expected: usize,
+    },
     MissingYumarkBody {
         colon: usize,
         header: Box<str>,

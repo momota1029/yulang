@@ -914,7 +914,8 @@ fn unsupported_calls_keep_the_source_range_and_offer_a_verified_repair() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, b"1\n");
 
-    let out = cli(&["run", "-e", r#"say """unquoted""""#]);
+    let out = cli(&["run", "-e", r#"say """\u{D800}""""#]);
+    assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(err.contains("Unsupported(StringLiteral)"), "{err}");
     assert!(err.contains("hint: ") && err.contains("escapes"), "{err}");
@@ -1219,8 +1220,55 @@ fn check_stdin(flag: &str, source: &str) -> Output {
 }
 
 #[test]
+fn heredoc_delimiters_and_indent_are_checked_before_evaluation() {
+    let valid = cli(&[
+        "run",
+        "-e",
+        r#"say """unquoted"""
+say """"a """ b""""
+say """
+    上
+
+    下
+    """"#,
+    ]);
+    assert!(valid.status.success(), "{valid:?}");
+    assert_eq!(
+        String::from_utf8(valid.stdout).unwrap(),
+        "unquoted\na \"\"\" b\n上\n\n下\n"
+    );
+
+    let source = "say \"before\"\nmy unused() = \"\"\"\n    first\n  足りない\n    \"\"\"";
+    let at = source.find('足').unwrap();
+    for out in [
+        cli(&["run", "-e", source]),
+        check_stdin("--types-full", source),
+    ] {
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            err.contains(&format!(
+                ":{at}..{}: string line indented by 2, expected at least 4",
+                at + '足'.len_utf8()
+            )),
+            "{err}"
+        );
+        assert!(err.contains("closing quotes"), "{err}");
+    }
+}
+
+#[test]
 fn invalid_unicode_scalars_fail_even_in_unused_strings() {
     for (source, literal) in [
+        (
+            r#"our latent() = """
+    \u{D800}
+    """
+7"#,
+            r#""""
+    \u{D800}
+    """"#,
+        ),
         (
             r#"our latent() = "\u{D800}"
 7"#,

@@ -3,6 +3,9 @@
 use std::sync::Arc;
 use yu_syntax::{SyntaxKind as K, SyntaxNode as Node};
 
+#[path = "message/heredoc.rs"]
+pub(super) mod heredoc;
+
 #[derive(Clone)]
 pub(super) enum Part<T> {
     Text(Arc<str>),
@@ -55,10 +58,16 @@ pub(super) fn with_escapes<T>(
 ) -> Result<Vec<Part<T>>, Node> {
     let mut parts = Vec::new();
     let mut quoted = false;
+    let mut layout = None;
     for part in literal.children_with_tokens() {
         match part.kind() {
-            K::StringStart if part.to_string() == "\"" => quoted = true,
-            K::StringEnd if part.to_string() == "\"" => quoted = false,
+            K::StringStart => {
+                quoted = true;
+                if part.text_range().len() >= 3.into() {
+                    layout = Some(heredoc::Layout::measure(literal).map_err(|_| literal.clone())?);
+                }
+            }
+            K::StringEnd => quoted = false,
             K::Whitespace | K::Newline | K::LineComment | K::BlockComment if !quoted => {}
             K::StringEscape => {
                 let node = part.into_node().ok_or_else(|| literal.clone())?;
@@ -66,7 +75,17 @@ pub(super) fn with_escapes<T>(
                 let mut bytes = [0; 4];
                 parts.push(Part::Text(Arc::from(&*decoded.encode_utf8(&mut bytes))));
             }
-            K::StringText => parts.push(Part::Text(part.to_string().into())),
+            K::StringText => {
+                let token = part.into_token().ok_or_else(|| literal.clone())?;
+                let text = match &layout {
+                    None => Arc::from(token.text()),
+                    Some(layout) => {
+                        let offset = token.text_range().start() - literal.text_range().start();
+                        layout.text(offset.into(), token.text()).into()
+                    }
+                };
+                parts.push(Part::Text(text));
+            }
             K::StringInterpolation => {
                 let expr = part.into_node().unwrap();
                 let mut markers = expr

@@ -109,6 +109,65 @@ case "😀":
 }
 
 #[test]
+fn multiline_text_uses_physical_lines_before_decoding_holes_and_escapes() {
+    let src = r#"my part n = { say n; n }
+my a = """
+    one
+      two
+    """
+my b = """
+    one
+      two"""
+say (a == b)
+say """
+       more
+
+
+    \u{03BB}\n  %{part 1}
+      %04x{part 15 + (
+        0
+    )} z
+    """
+case "a\n  b":
+    """
+    a
+      b
+    """ -> true
+    _ -> false
+case "好":
+    rule { """
+        \u{597D}
+        """ } -> true
+    _ -> false"#;
+    let (roots, out) = run(src);
+    assert_eq!(out, "true\n1\n15\n   more\n\n\nλ\n  1\n  000f z\n");
+    assert_eq!(roots, ["()", "()", "true", "true"]);
+    assert!(
+        compile("case \"x\": rule { \"\"\"\n  %{\"x\"}\n  \"\"\" } -> true, _ -> false").is_err()
+    );
+}
+
+#[test]
+fn heredoc_blank_lines_and_line_endings_keep_their_positions() {
+    for (body, expected) in [
+        ("\n  a\n    b\n  ", "a\n  b"),
+        ("\n    a\n \n  b", "  a\n\nb"),
+        ("\n\n  a\n\n  ", "\na\n"),
+        ("\n  \n  ", ""),
+        ("\n    ", ""),
+        ("\r\n\tx\r\n\t y\r\n\t", "x\r\n y"),
+        ("\r  x\r    y\r  ", "x\r  y"),
+        ("\n    %{1}  \n  x", "  1  \nx"),
+        ("\n  a%{2}  b\n  ", "a2  b"),
+        ("\n %{\"\"\"\n    inside\n    \"\"\"}\n ", "inside"),
+        ("\n  a\\nb\n  ", "a\nb"),
+    ] {
+        let src = format!("say \"\"\"{body}\"\"\"");
+        assert_eq!(run(&src).1, format!("{expected}\n"), "{src:?}");
+    }
+}
+
+#[test]
 fn malformed_unicode_and_static_interpolation_are_rejected() {
     for literal in [
         r#""\u{}""#,

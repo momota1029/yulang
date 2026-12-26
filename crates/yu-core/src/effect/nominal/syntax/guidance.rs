@@ -64,6 +64,9 @@ impl Diagnostic {
             (Cause::CyclicInfixReference(name), _) => {
                 format!("cyclic `like` reference to `{name}`")
             }
+            (Cause::ShallowStringLine { actual, expected }, _) => {
+                format!("string line indented by {actual}, expected at least {expected}")
+            }
             (Cause::MissingYumarkBody { .. }, _) => {
                 "expected an indented Yumark body after `:`".into()
             }
@@ -95,6 +98,8 @@ impl Diagnostic {
                 "Declare or import an infix operator, or give both binding powers explicitly.".into()),
             Cause::CyclicInfixReference(_) => return Some(
                 "Give one operator in the cycle explicit binding powers or refer to an infix outside the cycle.".into()),
+            Cause::ShallowStringLine { .. } => return Some(
+                "Indent each nonblank line at least as far as the closing quotes, or move the closing quotes to the left.".into()),
             Cause::MissingYumarkBody { header, .. } => {
                 return Some(format!(
                     "Indent the first nonblank line more than the command line.\n{}",

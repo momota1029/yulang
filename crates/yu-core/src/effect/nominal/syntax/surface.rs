@@ -116,10 +116,6 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                     && node
                         .children()
                         .any(|part| part.kind() == K::StringEscapeUnicodeStart.into())
-                    && frame.node.children().any(|part| {
-                        part.into_token()
-                            .is_some_and(|t| t.kind() == K::StringStart.into() && t.text() == "\"")
-                    })
                     && super::format::unicode_escape(node).is_none()
                 {
                     return Err(Diagnostic {
@@ -185,6 +181,22 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
             }
             Some(NodeOrToken::Token(t)) => {
                 let kind = frame.node.kind();
+                if t.kind() == K::StringStart.into()
+                    && t.text().len() >= 3
+                    && let Err((at, actual, expected)) = super::message::heredoc::Layout::measure(
+                        &Node::new_root(frame.node.to_owned()),
+                    )
+                {
+                    return Err(Diagnostic {
+                        range: frame.start + at.start..frame.start + at.end,
+                        cause: Cause::ShallowStringLine { actual, expected },
+                        source: None,
+                        constructor: None,
+                        operation: None,
+                        shape: None,
+                        origins: None,
+                    });
+                }
                 // A source literal must round to a finite value even in
                 // code whose body is never specialized or evaluated.
                 if kind == K::FloatLiteral.into() && t.kind() == K::Float.into() {
