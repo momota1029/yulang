@@ -24,6 +24,37 @@ fn part<'a>(source: &'a str, v: &Value, prefix: &str) -> &'a str {
     &source[at("start")..at("end")]
 }
 
+#[test]
+fn a_display_consumes_source_indentation_but_preserves_explicit_spacing() {
+    let tex = r"\newcommand{\R}{\mathbb{R}}
+\begin{document}
+\section{Test}
+Before
+    \[ x=1 \] % an annotation
+        After $\R$ then $y$ and more.
+
+Second \[ z \]~kept.
+
+Last \[ z \]\ kept.
+\end{document}"
+        .replace('\n', "\r\n");
+    let result = draft(&tex);
+    let yu = result["source"].as_str().unwrap();
+    assert!(
+        yu.contains("Before\n\n$$ ") && yu.contains(" $$\n\nAfter $"),
+        "{yu}"
+    );
+    assert!(yu.contains(" $ then $ y $ and more."), "{yu}");
+    assert_eq!(yu.matches(" $$\n\n\u{a0}kept.").count(), 2, "{yu}");
+    let formulas = result["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(formulas.len(), 5);
+    assert_eq!(part(&tex, &formulas[1], ""), r"$\R$");
+    assert_eq!(part(yu, &formulas[1], "yu_"), "$ bb(R) $");
+    let used = &formulas[1]["uses"][0];
+    assert_eq!(part(&tex, used, ""), r"\R");
+    assert_eq!(part(yu, used, "yu_"), "bb(R)");
+}
+
 const INPUT: &str = r"\newcommand{\metric}[1]{d^{#1}_{\R}}
 \renewcommand{\R}{\mathbb{R}}
 \DeclareMathOperator{\supp}{supp}

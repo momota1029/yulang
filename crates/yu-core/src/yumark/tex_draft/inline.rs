@@ -124,6 +124,7 @@ impl Renderer<'_> {
     }
 
     fn inline_at(&mut self, out: &mut String, text: &str, depth: u8) {
+        let begin = out.len();
         let mut s = text;
         while !s.is_empty() {
             let first = s.chars().next().unwrap();
@@ -165,7 +166,23 @@ impl Renderer<'_> {
                 } else {
                     self.catalog.translate(f.inner)
                 };
-                let separate = nested && result.is_ok();
+                // The display owns its paragraph breaks. Folding source line
+                // ends to spaces here would paint the indentation of the TeX
+                // file in the next paragraph. Preserve explicit spaces (~,
+                // backslash-space, Unicode) and every inline/literal span.
+                let display = (nested || f.kind == "display") && result.is_ok();
+                if display {
+                    let body = out[begin..].trim_end_matches([' ', '\t']);
+                    out.truncate(begin + body.len());
+                    s = s.trim_start_matches([' ', '\t', '\r', '\n']);
+                    while let Some(comment) = s.strip_prefix('%') {
+                        self.review.insert("comment");
+                        s = comment.split_once('\n').map_or("", |(_, rest)| {
+                            rest.trim_start_matches([' ', '\t', '\r', '\n'])
+                        });
+                    }
+                }
+                let separate = nested && display;
                 if separate {
                     out.push_str("\n\n");
                 }
@@ -327,7 +344,12 @@ impl Renderer<'_> {
                 n
             };
             let (chunk, tail) = s.split_at(n);
-            let simple = prose(chunk.replace(['\n', '\t', '\r'], " "));
+            let mut simple = prose(chunk.replace(['\n', '\t', '\r'], " "));
+            // A bare tie in prose is the same unbreakable space as in a
+            // citation locator. An accent (\~n) is consumed by letter above.
+            if simple.contains('~') {
+                simple = simple.replace('~', "\u{a0}");
+            }
             // A dash following inline math cannot start a list. A
             // paragraph opening parenthesis cannot continue a command.
             let after_math = s.len() < text.len() && out.ends_with(" $");
