@@ -181,6 +181,7 @@ bin/yulang web share/yulang/examples/web/latency.yu -o log.html
 logs=share/yulang/examples/config-file-text
 bin/yulang run "$logs/errors.yu" -- "$logs/events.txt"
 bin/yulang run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > report.html
+YULANG_BIN="$PWD/bin/yulang" bash "$logs/latency/build.sh"
 bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
     threshold.html "7 ms" "30 ms" "41 ms" "42 ms" "50 ms" "80 ms"
 article=share/yulang/examples/paper
@@ -192,6 +193,10 @@ bin/yulang paper --strip-source --input "ms=limit.txt" --input requests.txt --pr
 It prints the two `ERROR` entries and their count in the terminal. The message
 keeps any further `|` characters. `report.yu` reads both files and writes a static HTML
 summary with the slowest request and the first error. Review the message before publishing it.
+
+`latency/build.sh` prints the directory containing `index.html` and `index.pdf`.
+Only the counts and sums from the two sample logs go to the typesetter.
+Move the slider from 41 to 42 ms to see the count drop from 9 to 6 out of 20.
 
 The first screen is readable without JavaScript. In `threshold.html`, moving
 the slider switches between typeset charts and fractions. In `circle.html`,

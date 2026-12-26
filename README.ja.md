@@ -163,6 +163,7 @@ bin/yulang web share/yulang/examples/web/latency.yu -o log.html
 logs=share/yulang/examples/config-file-text
 bin/yulang run "$logs/errors.yu" -- "$logs/events.txt"
 bin/yulang run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > report.html
+YULANG_BIN="$PWD/bin/yulang" bash "$logs/latency/build.sh"
 bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
     threshold.html "7 ms" "30 ms" "41 ms" "42 ms" "50 ms" "80 ms"
 article=share/yulang/examples/paper
@@ -174,6 +175,10 @@ bin/yulang paper --strip-source --input "下限（ms）=limit.txt" --input "ロ�
 種別が `ERROR` の 2 行と件数を端末に表示します。本文の `|` もそのまま残ります。
 `report.yu` は 2 ファイルを集計し、最長の応答と最初のエラーを 1 ページの HTML にします。
 エラーの本文が載るので、公開前に内容を確認します。
+
+`latency/build.sh` は 2 つの見本ログから件数と合計時間だけを組版に渡し、
+`index.html` と `index.pdf` の出力先を表示します。
+HTML で下限を 41 ms から 42 ms に動かすと、全 20 件のうち該当する応答が 9 件から 6 件に減ります。
 
 生成した HTML は JavaScript を切って最初の画面を読めます。
 `threshold.html` では応答時間の下限を動かすと、組版済みの棒グラフと分数が切り替わります。

@@ -29,6 +29,12 @@ grep -Fq 'yumark-app' lookup.log
 logs="$examples/config-file-text"
 PATH="$work/no-tools" "$bin" run "$logs/slowest.yu" -- "$logs/access.txt" > summary
 grep -Fq 'requests=3 total=120ms peak=72ms /api/orders' summary
+latency="$logs/latency"
+for file in README.md build.sh check.sh curve.yu; do test -s "$latency/$file"; done
+PATH="$work/no-tools" "$bin" run "$latency/bins.yu" -- "$latency/a.txt" "$latency/b.txt" > bins.txt
+grep -Fq '41|9|638' bins.txt
+grep -Fq '42|6|515' bins.txt
+grep -Fq '100|2|218' bins.txt
 PATH="$work/no-tools" "$bin" run "$logs/errors.yu" -- "$logs/events.txt" > errors
 grep -Fq '10:01  東京|注文失敗' errors
 grep -Fq 'errors=2' errors
@@ -60,6 +66,10 @@ if [[ -d "$bin_dir/../share/yulang/fonts" ]]; then
   PATH="$work/no-tools" "$bin" paper --strip-source --slider "41 ms" "article/threshold.yu" threshold.html "41 ms" "42 ms"
   grep -Fq 'aria-valuetext="41 ms"' threshold.html
   grep -Fq '<mfrac>' threshold.html
+  cp "$latency/curve.yu" curve.yu
+  PATH="$work/no-tools" "$bin" paper --strip-source --slider "41 ms" curve.yu curve.html "41 ms" "42 ms"
+  grep -Fq 'aria-valuetext="41 ms"' curve.html
+  grep -Fq '<mfrac>' curve.html
   mkdir live
   PATH="$work/no-tools" "$bin" paper --strip-source --input "下限=limit.txt" --input requests.txt --preset 42 --preset 50 article/response.yu live/response.html
   grep -Fq '<section data-paper-input hidden' live/response.html
