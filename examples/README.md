@@ -401,6 +401,11 @@ target/debug/yulang run examples/yumark_math.yu > /tmp/yumark-math.html
 PDF、HTML、ライブプレビューに同じ原稿を使える。
 [定理・表・文献の使い分け](yumark_packages/README.md)も参照。
 
+## 描いた絵をクリックする
+
+[GPUI の窓で遊ぶ PAPER BEAT](window/README.md) では、点を押すと線の色が変わる。
+[最小例](window/follow.yu) と、[一つの入力待ちから左右の両方を試す例](window/replay.yu) もある。
+
 ## 図と台詞から動画を作る
 
 [組版言語で、作曲。](yumark_movie/README.md) は Yulang の数列を図と旋律の両方に使う 44 秒の動画。

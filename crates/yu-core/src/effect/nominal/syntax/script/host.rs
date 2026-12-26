@@ -18,6 +18,10 @@ mod system;
 mod tcp;
 #[cfg(not(target_arch = "wasm32"))]
 mod text;
+#[cfg(not(target_family = "wasm"))]
+mod window;
+#[cfg(not(target_family = "wasm"))]
+pub use window::with_window_host;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Host {
@@ -116,6 +120,16 @@ impl Host {
             | RequestKind::Respond { .. }
             | RequestKind::NextConnection { .. } => Err(unavailable("std::io::net::server", site)),
             RequestKind::Shape(action, value) => shape(action, value).map(Response::Shape),
+            RequestKind::Window(command) => {
+                #[cfg(not(target_family = "wasm"))]
+                if self == Host::Native {
+                    return window::exchange(command, site)
+                        .map(|reply| Response::Window(reply.into()));
+                }
+                #[cfg(target_family = "wasm")]
+                let _ = command;
+                Err(unavailable("std::window::host::surface", site))
+            }
             RequestKind::Resource(path) => resource(path)
                 .map(Response::Resource)
                 .map_err(|message| RunError::Abort(message.into())),

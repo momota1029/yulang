@@ -591,6 +591,7 @@ impl Driver<'_> {
                     | HostOp::Hdf5(..)
                     | HostOp::ReadStream(_)
                     | HostOp::System(..)
+                    | HostOp::Window
                     | HostOp::Resource
                     | HostOp::Clock
                     | HostOp::File(..)

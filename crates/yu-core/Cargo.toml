@@ -5,6 +5,8 @@ edition = "2024"
 publish = false
 
 [features]
+# The desktop CLI runs the VM on a worker and reserves the main thread for GPUI.
+window = ["syntax", "dep:gpui", "dep:gpui_platform", "dep:async-channel"]
 # Strict --experimental-cps and differential tools. Ordinary run selects the register machine with syntax.
 cps-experiment = ["syntax"]
 # Native provider only. Generic handling and type inspection work without HDF5.
@@ -51,6 +53,9 @@ serde = { version = "1", features = ["derive", "rc"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 semver = { version = "1", optional = true }
+gpui = { package = "gpui-pre", version = "=0.3.12", optional = true }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", default-features = false, features = ["font-kit", "x11", "wayland"], optional = true }
+async-channel = { version = "2", optional = true }
 ureq = { version = "3.5.0", optional = true, default-features = false, features = ["rustls"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
 yu-hdf5-matrix = { path = "../../tools/bioc/yu-hdf5/matrix", optional = true }

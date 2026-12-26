@@ -18,6 +18,7 @@ scripts! {
     MarkScore => "mark/score.yu",
     ScoreView => "mark/score_view.yu",
     Movie => "mark/movie.yu",
+    Window => "window.yu",
     Beamer => "mark/beamer.yu",
     Page => "mark/page.yu",
     CommutativeDiagram => "mark/cd.yu",

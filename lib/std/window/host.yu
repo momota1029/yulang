@@ -1,0 +1,4 @@
+// The native window answers one request at a time. A handler can supply
+// those answers without opening a window.
+pub host act surface:
+    pub exchange: str -> str

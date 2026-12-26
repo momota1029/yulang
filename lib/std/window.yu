@@ -1,0 +1,57 @@
+use std::mark::drawing::*
+use std::window::host::*
+
+// A repaint reads the most recent picture. Only a frame request waits
+// for a new time sample. Clicks are in logical drawing coordinates.
+pub act screen:
+    pub paint: str -> ()
+pub act pointer:
+    pub read: bool -> (int, int)
+pub act animation:
+    pub tick: () -> int
+
+pub present(pic:picture) =
+    screen::paint: pic.width.show + " " + pic.height.show + "\t" + pic.contents
+
+pub click() =
+    my (x,y) = pointer::read true
+    pt x y
+
+pub poll_click() =
+    my (x,y) = pointer::read false
+    if x < 0: nil else: just: pt x y
+
+pub next_frame() = animation::tick()
+
+// The host speaks only at this boundary. Dropping the current resumption
+// on close also ends a script that is waiting for its first click.
+my exchange message = std::window::host::surface::exchange message
+
+my number raw =
+    my (ok,n) = builtin::str_decimal raw
+    if ok: n else: builtin::abort "window: invalid integer"
+
+my position raw =
+    my (ok,x,y) = builtin::str_partition raw " "
+    if ok: (number x, number y)
+    else: builtin::abort "window: invalid position"
+
+my drive(body: [screen,pointer,animation] _) = catch body:
+    screen::paint drawing, k ->
+        my answer = exchange: "present " + drawing
+        if answer == "closed": () else: drive: k()
+    pointer::read wait, k ->
+        my answer = exchange: if wait: "click" else: "poll"
+        if answer == "closed": () else: drive: k: position answer
+    animation::tick(), k ->
+        my answer = exchange "frame"
+        if answer == "closed": () else: drive: k: number answer
+    _ -> ()
+
+pub window(width:int, height:int, body:[screen,pointer,animation] _) =
+    my ready = exchange: "open " + width.show + " " + height.show
+    if ready == "closed": ()
+    else:
+        drive body
+        exchange "close"
+        ()

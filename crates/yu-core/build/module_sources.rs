@@ -4,6 +4,7 @@ scripts! {
     Manuscript => "yumark.yu",
     References => "yumark/references.yu",
     Chapters => "yumark/chapters.yu",
+    WindowHost => "window/host.yu",
     Resource => "yumark/resource.yu",
     Layout => "yumark/layout.yu",
     FloatRows => "io/float_rows.yu",

@@ -43,6 +43,8 @@ mod effects;
 mod host;
 use effects::Tag;
 pub use host::Host;
+#[cfg(not(target_family = "wasm"))]
+pub use host::with_window_host;
 pub(super) mod exports;
 mod expression;
 pub use exports::Types;

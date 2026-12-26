@@ -13,6 +13,8 @@ mod pdf;
 #[cfg(not(target_family = "wasm"))]
 #[path = "yulang/realm.rs"]
 mod realm;
+#[cfg(all(feature = "window", not(target_family = "wasm")))]
+mod window;
 use std::{
     env, fs,
     io::{self, IsTerminal},
@@ -572,7 +574,8 @@ fn test(suite: yu_core::effect::nominal::syntax::script::TestSuite) -> ExitCode 
     }
 }
 
-fn main() -> ExitCode {
+#[cfg(not(all(feature = "window", not(target_family = "wasm"))))]
+fn execute() -> Result<ExitCode, String> {
     // Windows has a small process stack. On Unix an unoptimized build
     // can also exhaust it before the checker reaches its own bound on
     // nested method calls. This does not change the Yulang depth budget.
@@ -588,6 +591,14 @@ fn main() -> ExitCode {
         });
     #[cfg(not(any(windows, all(unix, debug_assertions))))]
     let result = run();
+    result
+}
+
+fn main() -> ExitCode {
+    #[cfg(all(feature = "window", not(target_family = "wasm")))]
+    let result = window::run(run);
+    #[cfg(not(all(feature = "window", not(target_family = "wasm"))))]
+    let result = execute();
     match result {
         Ok(status) => status,
         Err(e) => {

@@ -2629,6 +2629,10 @@ run_cmd do
 #print axioms Yulang.NativeRequests.header_columns
 #print axioms Yulang.NativeRequests.normalized_values
 #print axioms Yulang.NativeRequests.within_limits
+#print axioms Yulang.WindowTrace.replay
+#print axioms Yulang.WindowTrace.retained
+#print axioms Yulang.WindowTrace.fifo
+#print axioms Yulang.WindowTrace.frame_count
 #print axioms Yulang.StandardText.restore
 #print axioms Yulang.StandardText.repeated_keys
 #print axioms Yulang.StandardText.literal

@@ -1,0 +1,154 @@
+//! The P and T records produced by std::mark::drawing. A game object can
+//! straddle the viewport edge, so paper layout's containment check does not
+//! apply here. The GPUI canvas clips the commands to the viewport.
+pub(super) enum Item {
+    Path {
+        width: f32,
+        ink: u32,
+        fill: Option<u32>,
+        dash: Option<[f32; 2]>,
+        segments: Vec<Segment>,
+    },
+    Text {
+        anchor: [f32; 2],
+        size: f32,
+        ink: u32,
+        align: f32,
+        text: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Segment {
+    Move([f32; 2]),
+    Line([f32; 2]),
+    Cubic([f32; 2], [f32; 2], [f32; 2]),
+    Close,
+}
+
+pub(super) fn parse(record: &str) -> Result<Item, &'static str> {
+    let mut f = Fields(record);
+    match f.word()? {
+        "P" => f.path(),
+        "T" => {
+            let anchor = f.point()?;
+            let size = f.number()?;
+            let ink = f.color()?;
+            let align = match f.word()? {
+                "start" => 0.,
+                "center" => 0.5,
+                "end" => 1.,
+                _ => return Err("invalid text alignment"),
+            };
+            if size <= 0. || f.0.is_empty() || f.0.chars().any(char::is_control) {
+                return Err("expected a positive text size and one nonempty line");
+            }
+            Ok(Item::Text {
+                anchor,
+                size,
+                ink,
+                align,
+                text: f.0.to_owned(),
+            })
+        }
+        _ => Err("expected a path (P) or text (T)"),
+    }
+}
+
+struct Fields<'a>(&'a str);
+
+impl<'a> Fields<'a> {
+    fn path(&mut self) -> Result<Item, &'static str> {
+        let width = self.number()?;
+        let ink = self.color()?;
+        let fill = if let Some(rest) = self.0.strip_prefix("-1 -1 -1 ") {
+            self.0 = rest;
+            None
+        } else {
+            Some(self.color()?)
+        };
+        if width < 0. || (width == 0. && fill.is_none()) {
+            return Err("expected a stroke or fill");
+        }
+        let dash = match [self.number()?, self.number()?] {
+            [0., 0.] => None,
+            [a, b] if a > 0. && b > 0. && width > 0. => Some([a, b]),
+            _ => return Err("invalid dash and gap"),
+        };
+        let mut segments = Vec::new();
+        let mut start = [0., 0.];
+        let mut current = None;
+        let mut visible = false;
+        let mut length = 0.;
+        let distance = |[x, y]: [f32; 2], [u, v]: [f32; 2]| (x - u).abs() + (y - v).abs();
+        while !self.0.is_empty() {
+            let (segment, to, span) = match (self.word()?, current) {
+                ("M", _) if current.is_none() || visible => {
+                    start = self.point()?;
+                    visible = false;
+                    (Segment::Move(start), Some(start), 0.)
+                }
+                ("L", Some(p)) => {
+                    let q = self.point()?;
+                    (Segment::Line(q), Some(q), distance(p, q))
+                }
+                ("C", Some(p)) => {
+                    let (a, b, q) = (self.point()?, self.point()?, self.point()?);
+                    let span = distance(p, a) + distance(a, b) + distance(b, q);
+                    (Segment::Cubic(a, b, q), Some(q), span)
+                }
+                ("Z", Some(p)) if visible => (Segment::Close, None, distance(p, start)),
+                _ => return Err("invalid path segment"),
+            };
+            current = to;
+            length += span;
+            visible |= span > 0.;
+            segments.push(segment);
+        }
+        if !visible {
+            return Err("empty path");
+        }
+        // GPUI advances the dash position by repeated f32 addition. Bound the
+        // number of steps using the control polygons so even tiny dashes make
+        // progress and don't exhaust the tessellator's u16 vertex range.
+        if let Some([a, b]) = dash
+            && length / a.min(b) > 8192.
+        {
+            return Err("too many dashes");
+        }
+        Ok(Item::Path {
+            width,
+            ink,
+            fill,
+            dash,
+            segments,
+        })
+    }
+
+    fn word(&mut self) -> Result<&'a str, &'static str> {
+        let (word, rest) = self.0.split_once(' ').unwrap_or((self.0, ""));
+        self.0 = rest;
+        if word.is_empty() {
+            return Err("incomplete record");
+        }
+        Ok(word)
+    }
+
+    fn number(&mut self) -> Result<f32, &'static str> {
+        let value = self.word()?.parse::<f32>().map_err(|_| "invalid number")?;
+        if value.abs() <= i32::MAX as f32 {
+            Ok(value)
+        } else {
+            Err("number out of range")
+        }
+    }
+
+    fn point(&mut self) -> Result<[f32; 2], &'static str> {
+        Ok([self.number()?, self.number()?])
+    }
+
+    fn color(&mut self) -> Result<u32, &'static str> {
+        let mut channel = || self.word()?.parse::<u8>().map_err(|_| "invalid RGB color");
+        Ok(u32::from_be_bytes([0, channel()?, channel()?, channel()?]))
+    }
+}

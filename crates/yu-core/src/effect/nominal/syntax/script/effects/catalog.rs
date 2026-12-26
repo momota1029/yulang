@@ -322,13 +322,17 @@ impl Catalog {
             return Ok(());
         }
         let ops = &self.by_parent[&parent];
-        if qualified == "std::yumark::resource"
-            && ops.len() == 1
-            && let Some(&id) = ops.get("read")
-            && let (Ty::Scalar(Base::Str), Ty::Scalar(Base::Str)) =
-                (self.ops[id].input, self.ops[id].output)
-        {
-            self.hosts.insert(id, HostOp::Resource);
+        if let Some((name, op)) = match qualified.as_str() {
+            "std::yumark::resource" => Some(("read", HostOp::Resource)),
+            "std::window::host::surface" => Some(("exchange", HostOp::Window)),
+            _ => None,
+        } {
+            let text = Ty::Scalar(Base::Str);
+            let &id = ops.get(name).ok_or_else(|| unsupported(node))?;
+            if ops.len() != 1 || (self.ops[id].input, self.ops[id].output) != (text, text) {
+                return Err(unsupported(node));
+            }
+            self.hosts.insert(id, op);
             return Ok(());
         }
         if qualified == "std::yumark::layout" {

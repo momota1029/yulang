@@ -1,0 +1,12 @@
+use std::window::*
+use std::mark::drawing::*
+
+my sun = ink 255 207 67
+
+my follow p =
+    present: drawing 640 360:
+        fill sun: circle p 12
+    follow: click()
+
+window 640 360:
+    follow: pt 320 180

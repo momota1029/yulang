@@ -1,0 +1,84 @@
+use std::window::*
+use std::mark::drawing::*
+
+// Click the gold note to ink the next section of the line.
+// The first hit starts the timer. A miss costs one second.
+my night = ink 19 25 55
+my dusk = ink 48 61 106
+my cream = ink 255 248 220
+my lilac = ink 171 180 243
+my gold = ink 255 205 68
+my mint = ink 105 235 199
+my coral = ink 255 117 106
+my heights = [2, 1, 3, 4, 2, 0, 1, 3]
+my note i = pt(92 + 88*i, 330 - 43*heights[i])
+my label color x y n s = text_at(size=n,ink=color,align="start",pt(x,y),s)
+my bar color w a b = paint pen(width=w,color): line a b
+my ring color w p r = paint pen(width=w,color): circle p r
+my seconds(t:int) =
+    my tenths = std::int::div t 100
+    (std::int::div tenths 10).show + "." + (std::int::mod tenths 10).show + " s"
+
+my sheet score now elapsed penalty =
+    drawing 800 480:
+        fill night: rect(pt(0,0),pt(800,480))
+        label mint 42 37 13 "YULANG    /    01"
+        label cream 40 79 38 "PAPER BEAT"
+        label lilac 540 40 14 "NOTES"
+        label cream 540 75 26: score.show + " / 8"
+        label lilac 662 40 14 "TIME"
+        label cream 662 75 26: seconds elapsed
+        for row in 0..<5:
+            my y = 158 + 43*row
+            bar dusk 1 (pt 42 y) (pt 758 y)
+        for i in 1..<8:
+            my color = if i < score: mint else: lilac
+            bar color 3 (note(i-1)) (note i)
+        for i in 0..<8:
+            my p = note i
+            if i < score:
+                fill mint: circle p 13
+                fill night: circle p 5
+            else:
+                fill night: circle p 13
+                ring lilac 3 p 11
+            label lilac (p.x-4) 376 14 (i+1).show
+        if score < 8:
+            my p = note score
+            my wave = sin_deg(now*0.36)
+            ring gold 2 p: 35 + 5*wave
+            fill gold: circle p 25
+            fill night: circle p 8
+        bar dusk 1 (pt 42 406) (pt 758 406)
+        if score == 8:
+            label mint 42 441 20 "Complete!    Click to play again."
+        else:
+            label cream 42 441 18 "Click the gold note.    A miss adds one second."
+        if penalty > 0:
+            label coral 659 441 17: "+" + seconds(penalty)
+
+my hits(p:point, q:point) =
+    my x = p.x - q.x
+    my y = p.y - q.y
+    x*x + y*y < 35*35
+
+my play score start penalty =
+    my now = next_frame()
+    my elapsed = if score == 0: 0 else: now - start + penalty
+    present: sheet score now elapsed penalty
+    case poll_click():
+        nil -> play score start penalty
+        just p ->
+            if hits(p,note score):
+                if score == 7:
+                    present: sheet 8 now elapsed penalty
+                    click()
+                    play 0 0 0
+                else:
+                    my began = if score == 0: now else: start
+                    play(score+1,began,penalty)
+            else if score == 0: play 0 0 0
+            else: play(score,start,penalty+1000)
+
+window 800 480:
+    play 0 0 0
