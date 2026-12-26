@@ -72,6 +72,17 @@ bin/yulang paper --strip-source --slider "n = 9" "$article/fourth.yu" fourth.htm
 bin/yulang run "$article/fourth.yu" -o fourth.pdf
 ```
 
+[フィボナッチ数の差](paper/cassini.yu)は、連続する 3 項を使った積の差を調べる。
+35〜45 番目まで、Yulang の任意精度整数で計算した結果と、二進で有効 53 桁に
+丸めた積を引いた結果を並べる。後者の計算も整数で行う。
+ブラウザでの[検査](check/numbers.js)では、JavaScript の `BigInt` と
+`Number` を使って独立に求めた値と照合する。
+
+```bash
+bin/yulang paper --strip-source --slider "n = 40" share/yulang/examples/paper/cassini.yu \
+    cassini.html "n = "{35..45}
+```
+
 ### 読者が入力する紙面
 
 [円上の有理点](paper/circle.yu)で、傾きの分子と分母を一つずつ指定する。

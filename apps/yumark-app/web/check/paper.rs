@@ -24,6 +24,30 @@ fn published_papers() -> Result<()> {
     Ok(())
 }
 
+#[test]
+#[ignore = "requires Chromium, release math_pdf and the typesetting fonts"]
+fn numeric_sliders_match_independent_calculations() -> Result<()> {
+    let temp = dir()?;
+    let mut tab = Browser::launch()?;
+    tab.viewport(320, 820, 1., "light")?;
+    for (name, initial, first, last) in [("fourth", 9, 1, 60), ("cassini", 40, 35, 45)] {
+        let source = Path::new(PROJECT).join(format!("web/paper/{name}.yu"));
+        let page = temp.path().join(format!("{name}.html"));
+        run(Command::new(APP)
+            .args(["paper", "--strip-source", "--slider"])
+            .arg(format!("n = {initial}"))
+            .arg(source)
+            .arg(&page)
+            .args((first..=last).map(|n| format!("n = {n}"))))?;
+        tab.open(&page, true)?;
+        let check = include_str!("numbers.js");
+        ensure!(tab.eval(&format!("({check})({name:?},{first},{last})"))? == true);
+        ensure!(tab.scripts_requested.is_empty());
+        tab.check_errors()?;
+    }
+    Ok(())
+}
+
 fn exercise(
     live: &mut Browser,
     reference: &mut Browser,
