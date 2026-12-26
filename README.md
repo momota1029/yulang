@@ -252,7 +252,8 @@ yulang check [--types] FILE                   type-check, and print the types of
 yulang test FILE                              run the tests in a file
 yulang movie [OPTIONS] FILE                   render a movie from a Yumark manuscript
 yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] PAGE.html]
-yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o] PAGE.html [CHOICE ...]]
+yulang paper [--external-js] [--strip-source] [--lazy-data] ARTICLE.yu [[-o] PAGE.html]
+yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [-o] PAGE.html CHOICE ...
 yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] PAGE.html]
 ```
 
@@ -317,6 +318,7 @@ YULANG_BIN="$PWD/bin/yulang" bash "$logs/latency/build.sh"
 bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
     threshold.html "7 ms" "30 ms" "41 ms" "42 ms" "50 ms" "80 ms"
 article=share/yulang/examples/paper
+bin/yulang paper --strip-source --external-js --lazy-data "$article/projection.yu" -o projection.html
 bin/yulang paper --strip-source --input "p=p.txt" --input "q=q.txt" --preset 2,2 --preset 2,1 "$article/circle.yu" circle.html
 bin/yulang paper --strip-source --input "ms=limit.txt" --input requests.txt --preset 42 --preset 50 "$article/response.yu" response.html
 ```
@@ -331,9 +333,18 @@ Only the counts and sums from the two sample logs go to the typesetter.
 Move the slider from 41 to 42 ms to see the count drop from 9 to 6 out of 20.
 
 The first screen is readable without JavaScript. In `threshold.html`, moving
-the slider switches between typeset charts and fractions. In `circle.html`,
-swap 1 and 2. The point reflects across the vertical axis. The fraction
-for its first coordinate changes from 3/5 to −3/5 and remains selectable.
+the slider switches between typeset charts and fractions. In `projection.html`,
+select `(7,3)` in the text and the jump at the center of the graph disappears.
+
+For papers that declare input ranges with `std::mark::inputs`, such as
+`projection.yu`, `--lazy-data` loads the typeset alternatives together on
+the first change. A link that overrides the initial values, such as
+`projection.html#d=7&k=3`, loads them as soon as the page opens.
+Keep `yumark-events-*.js` and `yumark-choices-*.js` beside `projection.html`.
+Omit both `--external-js` and `--lazy-data` to share a single HTML file.
+
+In `circle.html`, swap 1 and 2. The point reflects across the vertical axis.
+The fraction for its first coordinate changes from 3/5 to −3/5 and remains selectable.
 In `response.html`, append `GET /api/猫 took 68 ms` and set the limit to
 50. The article now shows 2/4 and 140 ms. You can also drop a UTF-8 file
 on the log field. The calculation runs in the browser.
