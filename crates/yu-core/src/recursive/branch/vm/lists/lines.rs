@@ -2,6 +2,7 @@
 //! Escaping as a list is also legal, so borrowed random access can ask
 //! for a shared materialization. Neither length nor walking needs it.
 use super::{List, Node, OnceCell, Rc, Value};
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 // A read-only text list shared by the source interpreter and the VM.
@@ -35,18 +36,77 @@ impl TextBlock {
         Some(lines.borrowed())
     }
 
+    // Return only the verified prefix. The caller can replay the first
+    // uncommitted row through the ordinary split, trim and decimal calls.
+    pub(crate) fn decimal_rows(&self, sep: u8) -> Option<impl Iterator<Item = [i64; 2]> + '_> {
+        if !sep.is_ascii() || matches!(sep, b'0'..=b'9' | b'\r' | b'\n' | b'+' | b'-') {
+            return None;
+        }
+        let Node::Lines(lines) = self.0.0.as_deref()? else {
+            return None;
+        };
+        let complete = &lines.text.as_bytes()[..lines.complete_end?.get()];
+        let (mut first, mut input) = match &lines.first {
+            Some((head, after)) => (Some(head.as_bytes()), &complete[*after..]),
+            None => (None, complete),
+        };
+        Some(std::iter::from_fn(move || {
+            // Take before parsing so a failed joined head cannot expose
+            // the following lines, even on another call to next().
+            let body = std::mem::take(&mut input);
+            let joined = first.take();
+            let (a, rest) = decimal_field(joined.unwrap_or(body))?;
+            let (b, rest) = decimal_field(rest.strip_prefix(&[sep])?)?;
+            let rest = rest
+                .strip_prefix(b"\r")
+                .unwrap_or(rest)
+                .strip_prefix(b"\n")?;
+            input = if joined.is_some() {
+                // Even an explicitly supplied fragment with an embedded
+                // LF is part of a single value in the original block.
+                if !rest.is_empty() {
+                    return None;
+                }
+                body
+            } else {
+                rest
+            };
+            Some([a, b])
+        }))
+    }
+
     pub(crate) fn advance(&self, text: &Arc<str>) -> Option<(Self, Self)> {
         let (rows, rest) = self.0.line_block(text)?;
         Some((Self(rows), Self(rest)))
     }
 }
 
+// The short str_decimal path accepts at most 20 bytes. Leave the
+// delimiter for the caller, which also rejects any further digits.
+#[cfg(feature = "syntax")]
+#[inline]
+fn decimal_field(bytes: &[u8]) -> Option<(i64, &[u8])> {
+    let mut value = 0i64;
+    let mut len = 0;
+    for &b in bytes.iter().take(20) {
+        let digit = b.wrapping_sub(b'0');
+        if digit > 9 {
+            break;
+        }
+        value = value.checked_mul(10)?.checked_add(i64::from(digit))?;
+        len += 1;
+    }
+    (len != 0).then_some((value, &bytes[len..]))
+}
+
 pub(super) struct Lines {
     text: Arc<str>,
-    // A file block stops at its last LF. Its suffix is passed separately.
-    complete_end: Option<usize>,
-    // Only the first completed line can start in a preceding block.
-    first: Option<Arc<str>>,
+    // The offset after a block's last LF is positive. Keep this field
+    // one word wide since Lines shares the layout of all list nodes.
+    complete_end: Option<NonZeroUsize>,
+    // The joined head replaces the bytes through the first LF of text.
+    // Keep the offset immediately after that LF for the next row.
+    first: Option<(Arc<str>, usize)>,
     pub(super) len: usize,
     values: OnceCell<Rc<[Value]>>,
 }
@@ -89,12 +149,13 @@ impl List {
                 };
                 joined.push_str(fragment);
             }
-            joined.push_str(&text[..=text.find('\n')?]);
-            Some(joined.into())
+            let after = text.find('\n')? + 1;
+            joined.push_str(&text[..after]);
+            Some((joined.into(), after))
         };
         let rows = Lines {
             text: text.clone(),
-            complete_end: Some(end),
+            complete_end: NonZeroUsize::new(end),
             first,
             len: Self::line_count(text) - 1,
             values: OnceCell::new(),
@@ -125,20 +186,20 @@ impl Lines {
 
     // A trailing LF leaves one more step at text.len(), even for CRLF.
     fn row(&self, byte: usize) -> Option<(&str, Option<usize>)> {
-        if self.complete_end.is_some_and(|end| byte >= end) {
+        let complete_end = self.complete_end.map(NonZeroUsize::get);
+        if complete_end.is_some_and(|end| byte >= end) {
             return None;
         }
-        let tail = self.text.get(byte..)?;
-        let next = tail.find('\n').map(|i| byte + i + 1);
-        let line = &self.text[byte..next.unwrap_or(self.text.len())];
-        let value = if byte == 0
-            && let Some(head) = &self.first
+        let (value, next) = if byte == 0
+            && let Some((head, after)) = &self.first
         {
-            head.as_ref()
+            (head.as_ref(), Some(*after))
         } else {
-            line
+            let tail = self.text.get(byte..)?;
+            let next = tail.find('\n').map(|i| byte + i + 1);
+            (&self.text[byte..next.unwrap_or(self.text.len())], next)
         };
-        Some((value, next.filter(|&end| Some(end) != self.complete_end)))
+        Some((value, next.filter(|&end| Some(end) != complete_end)))
     }
 
     pub(super) fn borrowed(&self) -> impl Iterator<Item = &str> {
@@ -153,7 +214,7 @@ impl Lines {
     pub(super) fn step(&self, byte: usize) -> Option<(Value, Option<usize>)> {
         let (line, next) = self.row(byte)?;
         let value = match (byte, &self.first) {
-            (0, Some(first)) => first.clone(),
+            (0, Some((first, _))) => first.clone(),
             _ => line.into(),
         };
         Some((Value::Text(value), next))
@@ -222,6 +283,67 @@ mod tests {
         assert!(rest.rows().is_none());
         let (last, _) = rest.advance(&"\n".into()).unwrap();
         assert!(last.rows().unwrap().eq(["tail\n"]));
+    }
+
+    #[cfg(feature = "syntax")]
+    #[test]
+    fn decimal_rows_join_every_split_once_and_stop_before_the_pending_suffix() {
+        let text = "00|23\r\n4|09223372036854775807\n6|7\n8|9";
+        for split in 0..=text.len() {
+            let mut pending = TextBlock::default();
+            let mut pairs = Vec::new();
+            for part in [&text[..split], &text[split..]] {
+                let (rows, rest) = pending.advance(&part.into()).unwrap();
+                if rows.len() != 0 {
+                    pairs.extend(rows.decimal_rows(b'|').unwrap());
+                    assert!(view(&rows.0).values.get().is_none());
+                }
+                assert!(rest.decimal_rows(b'|').is_none());
+                pending = rest;
+            }
+            assert_eq!(pairs, [[0, 23], [4, i64::MAX], [6, 7]], "split {split}");
+        }
+    }
+
+    #[cfg(feature = "syntax")]
+    #[test]
+    fn decimal_rows_reject_whole_rows_without_skipping_to_a_later_match() {
+        for bad in [
+            "",
+            ",1",
+            "1,",
+            "1,2,3",
+            "+1,2",
+            "1,-2",
+            "1,2 ",
+            "1,２",
+            "1_2,3",
+            "1,2\r\r",
+            "9223372036854775808,1",
+            "1,9223372036854775808",
+            "000000000000000000000,2",
+        ] {
+            let text = format!("1,2\n{bad}\n3,4\n");
+            let (rows, _) = TextBlock::default().advance(&text.into()).unwrap();
+            let mut iter = rows.decimal_rows(b',').unwrap();
+            assert_eq!(iter.next(), Some([1, 2]));
+            assert_eq!(iter.next(), None, "{bad:?}");
+            assert_eq!(iter.next(), None);
+            assert!(view(&rows.0).values.get().is_none());
+        }
+        let (_, prefix) = TextBlock::default().advance(&"x".into()).unwrap();
+        let (rows, _) = prefix.advance(&"1,2\n3,4\n".into()).unwrap();
+        let mut iter = rows.decimal_rows(b',').unwrap();
+        assert_eq!(iter.next(), None);
+        assert_eq!(iter.next(), None);
+        assert!(rows.rows().unwrap().eq(["x1,2\n", "3,4\n"]));
+        for sep in [b'0', b'9', b'\n', b'\r', b'+', b'-', 128] {
+            assert!(rows.decimal_rows(sep).is_none());
+        }
+        let pending = TextBlock::from_fragments(vec![Value::Text("1,2\n".into())]);
+        let (rows, _) = pending.advance(&"3,4\n5,6\n".into()).unwrap();
+        assert!(rows.rows().unwrap().eq(["1,2\n3,4\n", "5,6\n"]));
+        assert_eq!(rows.decimal_rows(b',').unwrap().next(), None);
     }
 
     #[test]
