@@ -207,3 +207,164 @@ fn inline_code_in_a_table_keeps_literal_pipes_and_undefined_commands() {
     assert!(objects.contains("yulang-inference-ja.pdf)"));
     assert!(!objects.contains("/URI(url)"));
 }
+
+#[cfg(feature = "pdf")]
+#[test]
+#[ignore = "requires the three Yumark fonts"]
+fn movie_document_emits_each_cue_once_without_starting_python() {
+    let book = Book::new("movie-document");
+    book.source(
+        r#"use std::mark::movie::*
+write_movie(bpm=137, hosts=false, manuscript::get())
+
+...
+
+\card[題][副題]
+
+\zunda(read = "いち")[1]
+
+\chant(shikoku_metan, "に ご".split(" "))[2、5]
+
+\hold(2)
+"#,
+    );
+    let output = book
+        .cli()
+        .env("YUMARK_MOVIE_PYTHON", book.0.join("missing-python"))
+        .args(["run", "-o", "movie.pdf", "src/main.yu"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        stdout(output),
+        concat!(
+            "yumark.movie/1 [\"movie\",137,false]\n",
+            "yumark.movie/1 [\"scene\"]\n",
+            "yumark.movie/1 [\"speak\",3,1,108,\"1\",\"いち\"]\n",
+            "yumark.movie/1 [\"chant\",2,118,[\"に\",\"ご\"],\"2、5\"]\n",
+            "yumark.movie/1 [\"hold\",2,\"\"]\n",
+        )
+    );
+    assert!(
+        fs::read(book.0.join("movie.pdf"))
+            .unwrap()
+            .starts_with(b"%PDF")
+    );
+}
+
+#[cfg(feature = "pdf")]
+#[test]
+#[ignore = "requires movie Python packages, Poppler, FFmpeg and Yumark fonts"]
+fn movie_cli_exports_without_voicevox_and_plan_keeps_the_video() {
+    let book = Book::new("movie-command");
+    book.source(
+        r#"use std::mark::movie::*
+write_movie(bpm=120, manuscript::get())
+
+...
+
+\card[一拍][120 BPM]
+
+\chapter[開始]
+
+\subtitle(1)[一拍]
+
+\hold(1)
+"#,
+    );
+    let mut command = book.cli();
+    command.args(["movie", "src/main.yu", "-o", "short film.mp4"]);
+    stdout(command.output().unwrap());
+    let film = book.0.join("short film.mp4");
+    assert_eq!(&fs::read(&film).unwrap()[4..8], b"ftyp");
+    let folder = book.0.join("short film.movie");
+    let timing: serde_json::Value =
+        serde_json::from_slice(&fs::read(folder.join("timing.json")).unwrap()).unwrap();
+    assert_eq!(timing["frames"], 30);
+    assert_eq!(timing["cues"][1]["start"], 15);
+    assert_eq!(
+        fs::read_to_string(folder.join("subtitles.srt")).unwrap(),
+        "1\n00:00:00,000 --> 00:00:00,500\n一拍\n\n"
+    );
+    fs::write(&film, b"previous").unwrap();
+    stdout(command.arg("--plan").output().unwrap());
+    assert_eq!(fs::read(film).unwrap(), b"previous");
+}
+
+#[cfg(feature = "pdf")]
+#[test]
+#[ignore = "requires movie Python packages, Poppler, FFmpeg and Yumark fonts"]
+fn movie_subdivisions_keep_their_hits_and_invalidate_only_changed_cues() {
+    let book = Book::new("movie-beats");
+    let script = r#"use std::mark::movie::*
+use std::mark::drawing::ink
+write_movie(bpm=120, hosts=false, manuscript::get())
+
+...
+
+\stage(ink 15 21 53)
+
+\pop[音|楽]
+
+\rhythm(division=3,"X.x")
+
+\ripple(112)
+
+\rhythm("x.")
+"#;
+    book.source(script);
+    let mut command = book.cli();
+    command.args(["movie", "src/main.yu", "-o", "rhythm.mp4"]);
+    let first = stdout(command.output().unwrap());
+    assert!(first.contains("Reused 0/2"), "{first}");
+    let timing: serde_json::Value =
+        serde_json::from_slice(&fs::read(book.0.join("rhythm.movie/timing.json")).unwrap())
+            .unwrap();
+    assert_eq!(timing["frames"], 23);
+    assert_eq!(timing["cues"][0]["hits"][1]["frame"], 10);
+    assert_eq!(timing["cues"][1]["start"], 15);
+    let before = fs::read(book.0.join("rhythm.mp4")).unwrap();
+    book.source(&script.replace("X.x", "Xx."));
+    let changed = stdout(command.output().unwrap());
+    assert!(changed.contains("Reused 1/2"), "{changed}");
+    assert_ne!(before, fs::read(book.0.join("rhythm.mp4")).unwrap());
+}
+
+#[cfg(feature = "pdf")]
+#[test]
+#[ignore = "requires movie Python packages, Poppler, FFmpeg and Yumark fonts"]
+fn movie_retunes_a_chord_and_reuses_the_same_drawn_performers() {
+    let book = Book::new("movie-score");
+    let script = r#"use std::mark::movie::*
+use std::mark::drawing::ink
+write_movie(bpm=120, manuscript::get())
+
+...
+
+\duo()
+
+\stage(ink 16 23 53)
+
+\play(edo=53,sync=true,"0,4,7 -")
+
+\drum("kick","X...")
+
+\hold(1)
+"#;
+    book.source(script);
+    let mut command = book.cli();
+    command.args(["movie", "src/main.yu", "--score", "-o", "out.mp4"]);
+    stdout(command.output().unwrap());
+    let dir = book.0.join("out.movie");
+    let timing: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join("timing.json")).unwrap()).unwrap();
+    let cue = &timing["cues"][0];
+    assert_eq!(cue["notes"][1]["step"], 17);
+    assert_eq!(cue["notes"][2]["step"], 31);
+    assert_eq!(cue["hits"].as_array().unwrap().len(), 1);
+    let score = fs::read(dir.join("score.wav")).unwrap();
+    assert_eq!(score.len(), 44 + 24000 * 4);
+    book.source(&script.replace("edo=53", "edo=12"));
+    let log = stdout(command.output().unwrap());
+    assert!(log.contains("Reused 1/1"), "{log}");
+    assert_ne!(score, fs::read(dir.join("score.wav")).unwrap());
+}

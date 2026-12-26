@@ -143,6 +143,7 @@ impl ScriptModule {
         ("std::mark::journal", Self::Journal),
         ("std::mark::notes", Self::ResearchNotes),
         ("std::mark::slides", Self::Slides),
+        ("std::mark::movie", Self::Movie),
         ("std::mark::beamer", Self::Beamer),
         ("std::mark::page", Self::Page),
         ("std::mark::cd", Self::CommutativeDiagram),

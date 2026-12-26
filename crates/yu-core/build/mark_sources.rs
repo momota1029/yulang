@@ -15,6 +15,7 @@ scripts! {
     Journal => "mark/journal.yu",
     ResearchNotes => "mark/notes.yu",
     Slides => "mark/slides.yu",
+    Movie => "mark/movie.yu",
     Beamer => "mark/beamer.yu",
     Page => "mark/page.yu",
     CommutativeDiagram => "mark/cd.yu",

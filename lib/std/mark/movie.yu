@@ -1,0 +1,114 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::page::newpage
+use std::data::json::stringify
+use std::data::json::value::*
+
+// A scene is a PDF page. The same evaluation emits the editing instructions.
+pub write_movie {bpm=120, hosts=true} manuscript =
+    emit [string "movie", integer bpm, boolean hosts]
+    my base = change standard {size:10, fonts:faces(heavy=1, 0)}
+    my page = page_format {width:640, height:360, inner:10, top:8, outer:10, bottom:4, leading:12}
+    my setup() = page_setup(area=just (10,880,620,348,true), position="none", page)
+    article_output(output_path(), manuscript, base, article_block, just:with_style setup() base, 12)
+
+my integer(n:int) = number n.show
+my emit xs =
+    case stringify (array xs):
+        result::ok s -> say: "yumark.movie/1 " + s
+        result::err e -> builtin::abort e
+    rows {items:[],}
+
+my words(d: _ -> [typography] phrase) =
+    my plain(p:span) =
+        if p.kind == "text": p.content
+        else if p.kind == "enter" or p.kind == "leave": ""
+        else: builtin::abort "movie: captions need plain text"
+    ((fragment d).items.map plain).join ""
+
+my sheet_rows(kind:str, body:rows) =
+    emit [string kind]
+    rows {items:body.items + newpage().items,}
+
+pub scene(d: _ -> [typography] rows) = sheet_rows "scene": fragment d
+
+pub card(title: _ -> [typography] phrase, detail: _ -> [typography] phrase) =
+    my a = words title
+    my b = words detail
+    my art = drawing 62000 34000:
+        fill (ink 22 41 180):rect(pt(0,0),pt(62000,27300))
+        text_at(size=1900,align="start",ink=ink(134,255,210),pt(2600,3140),"Yumark")
+        text_at(size=3960,ink=ink(255,255,255),pt(31000,12100),a)
+        text_at(size=2080,ink=ink(190,209,255),pt(31000,19000),b)
+    sheet_rows "scene": (paper {site:"",}).render_block art
+
+pub zundamon = 3
+pub shikoku_metan = 2
+pub speak({beats=1,read = "",speed=108}, actor:int, d: _ -> [typography] phrase) =
+    emit [string "speak", integer actor, integer beats, integer speed, string (words d), string read]
+pub zunda({beats=1,read = "",speed=108}, d: _ -> [typography] phrase) =
+    speak(beats=beats,read=read,speed=speed,zundamon,d)
+pub metan({beats=1,read = "",speed=106}, d: _ -> [typography] phrase) =
+    speak(beats=beats,read=read,speed=speed,shikoku_metan,d)
+// Each word starts on the same beat as the next vertex of a trace.
+pub chant({speed=118}, actor:int, readings:list str, d: _ -> [typography] phrase) =
+    emit [string "chant",integer actor,integer speed,array (readings.map string),string (words d)]
+pub clip({beats=1,actor=0}, file:str, d: _ -> [typography] phrase) =
+    emit [string "clip",integer actor,integer beats,string file,string (words d)]
+pub subtitle(beats:int, d: _ -> [typography] phrase) =
+    emit [string "hold",integer beats,string (words d)]
+pub hold beats = emit [string "hold",integer beats,string ""]
+
+// Music starts at the beginning of the film. Other directions apply to the next cue.
+pub music({gain=40,delay=0}, file:str) = emit [string "music",string file,integer gain,integer delay]
+pub sfx({gain=80,at=0}, file:str) = emit [string "sfx",string file,integer gain,integer at]
+pub chapter(d: _ -> [typography] phrase) = emit [string "chapter",string (words d)]
+pub fade beats = emit [string "fade",integer beats]
+pub wipe beats = emit [string "wipe",integer beats]
+pub zoom({x=320,y=140}, percent:int) = emit [string "zoom",integer percent,integer x,integer y]
+
+my color_value(c:rgb) = array [integer c.red, integer c.green, integer c.blue]
+my position(p:point) = array [number p.x.show, number p.y.show]
+pub trace({ink=ink(255,255,255),width=2,at=0,beats=0}, points:list point) =
+    emit [string "trace",color_value ink,integer width,integer at,integer beats,array (points.map position)]
+pub spot({ink=ink(255,221,75),radius=5,at=0}, p:point) =
+    emit [string "spot",color_value ink,integer radius,integer at,position p]
+
+// Each pattern cell lasts 1/division of a beat. X accents a hit, x marks
+// a normal hit and a dot is a rest. A partial final beat is a valid cut.
+pub rhythm({division=4}, pattern:str) = emit [string "rhythm",integer division,string pattern]
+pub listen({gap=170,sensitivity=50}, beats:int) =
+    emit [string "listen",integer beats,integer gap,integer sensitivity]
+
+// The stage is a regular drawing in the storyboard.
+pub stage(color:rgb) =
+    my art = drawing 62000 34000:
+        fill color:rect(pt(0,0),pt(62000,34000))
+    sheet_rows "stage": (paper {site:"",}).render_block art
+pub cover() = emit [string "cover"]
+pub pulse percent = emit [string "pulse",integer percent]
+pub shake distance = emit [string "shake",integer distance]
+pub hit_sound({gain=80}, file:str) = emit [string "hit_sound",string file,integer gain]
+
+// Centers are page points. Hop uses the same list of drawing points as trace.
+pub ripple({ink=ink(255,255,255),x=320,y=180,width=2}, radius:int) =
+    emit [string "ripple",color_value ink,integer x,integer y,integer radius,integer width]
+pub burst({ink=ink(255,255,255),x=320,y=180,rays=12}, radius:int) =
+    emit [string "burst",color_value ink,integer x,integer y,integer radius,integer rays]
+pub hop({ink=ink(255,221,75),radius=8}, points:list point) =
+    emit [string "hop",color_value ink,integer radius,array (points.map position)]
+pub pop({ink=ink(255,255,255),x=320,y=180,size=72}, d: _ -> [typography] phrase) =
+    emit [string "pop",color_value ink,integer x,integer y,integer size,string (words d)]
+
+// Score parts start together at the next cue. Pitches are relative to root.
+pub play({sound = "keys",root=60,edo=12,steps=false,division=2,gain=50,pan=0,sync=false}, line:str) =
+    emit [string "play",string sound,integer root,integer edo,boolean steps,integer division,integer gain,integer pan,boolean sync,string line]
+pub drum({division=4,gain=50,pan=0,sync=false}, sound:str, pattern:str) =
+    emit [string "drum",string sound,integer division,integer gain,integer pan,boolean sync,string pattern]
+
+// Set the cast before the first scene. A local portrait overrides one side.
+pub duo() = emit [string "duo"]
+pub portrait({talk = "",blink = ""}, actor:int, file:str) =
+    emit [string "portrait",integer actor,string file,string talk,string blink]

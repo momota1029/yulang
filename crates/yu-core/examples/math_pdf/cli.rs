@@ -10,7 +10,7 @@ use yu_core::effect::nominal::syntax::{SourceFile, script::DeferredBoxes};
 
 mod bibliography;
 mod flow;
-mod fonts;
+pub(super) mod fonts;
 mod latex;
 mod measure;
 #[allow(dead_code)]

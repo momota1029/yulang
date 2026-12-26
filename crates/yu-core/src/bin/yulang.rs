@@ -4,6 +4,9 @@ mod allocator;
 #[cfg(all(test, feature = "cps-experiment"))]
 #[path = "../../../../tools/continuations/cps/engine.rs"]
 mod cps;
+#[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+#[path = "../../../../tools/yumark_movie/cli.rs"]
+mod movie;
 #[cfg(feature = "pdf")]
 #[path = "../../examples/math_pdf/cli.rs"]
 mod pdf;
@@ -147,6 +150,14 @@ fn run() -> Result<ExitCode, String> {
         })
         .collect::<Result<Vec<_>, _>>()?
         .into_iter();
+    if let Some(command) = args.as_slice().first()
+        && command == "movie"
+    {
+        #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
+        return movie::run(&args.as_slice()[1..]);
+        #[cfg(not(all(feature = "pdf", not(target_arch = "wasm32"))))]
+        return Err("yulang movie requires the native CLI with --features syntax,pdf".into());
+    }
     #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
     if args
         .as_slice()
@@ -171,7 +182,7 @@ fn run() -> Result<ExitCode, String> {
         _ => Some("run".to_owned()),
     };
     let mut output = None;
-    let usage = "usage: yulang [run] [-o PATH] [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE";
+    let usage = "usage: yulang [run] [-o PATH] [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE | yulang movie [OPTIONS] FILE";
     let mut types = false;
     let mut full = false;
     let mut print = false;
