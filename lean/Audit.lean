@@ -2919,6 +2919,12 @@ run_cmd do
 #print axioms Yulang.Statistics.Clustering.medoid_total
 #print axioms Yulang.Statistics.Clustering.skip_reserved
 #print axioms Yulang.Statistics.Clustering.skip_strict
+#print axioms Yulang.Statistics.Clustering.split_move
+#print axioms Yulang.Statistics.Clustering.split_difference
+#print axioms Yulang.Statistics.Clustering.gap_order
+#print axioms Yulang.Statistics.Clustering.joined_ends
+#print axioms Yulang.Statistics.Clustering.gap_count
+#print axioms Yulang.Statistics.Clustering.leaf_range
 #print axioms Yulang.Statistics.Resampling.aligned
 #print axioms Yulang.Statistics.Resampling.moving
 #print axioms Yulang.Statistics.Resampling.circular

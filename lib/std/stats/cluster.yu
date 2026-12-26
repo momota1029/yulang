@@ -1,14 +1,18 @@
-// Agglomeration of rows or any Dissimilarity source. Use a fixed set of
+// Hierarchies of rows or any Dissimilarity source. Use a fixed set of
 // slots for active clusters and record the immutable node IDs separately.
-use std::stats::*
+use std::stats::{*, accumulate}
 use std::stats::numeric::*
-use std::stats::distance::{*, points, slot, valid_distance}
+use std::stats::distance::{*, distance_reader, packed_distances, points, slot, valid_distance}
 
 pub struct cluster_tree {size:int, left:list int, right:list int, heights:list float, merged_sizes:list int} with:
     pub t.cut k = cut_tree k t
     pub t.cut_height h = cut_height h t
     pub t.linkage_matrix = linkage_matrix t
     pub t.cophenetic_distances = cophenetic_distances t
+    pub t.leaf_order = leaf_order t
+    pub t.leaf_heights = leaf_heights t
+    pub t.leaf_depths = leaf_depths t
+    pub t.hierarchy_coefficient = hierarchy_coefficient t
 
 my scheme(name: str) =
     if name == "single": 1
@@ -131,6 +135,231 @@ pub hclust_ward rows = linkage_ward: points rows
 // Compatibility entry points for programs that supply a method name.
 pub linkage name space = merge_tree (scheme name) space
 pub hclust name rows = linkage name (points rows)
+
+// DIANA starts with one group. Inside a split retain both compensated
+// distance sums and update each remaining row once per moved point.
+my diameter table (ids:array int) =
+    my $high = 0.0
+    for i in 0..<builtin::length ids:
+        for j in 0..<i:
+            my d = table.at ids[i] ids[j]
+            if d > $high: &high = d
+    $high
+
+my combined (s,c) = s+c
+
+my splinter table (ids:array int) =
+    my m = builtin::length ids
+    // Compare differences with the common denominator cleared whenever
+    // both products fit. This keeps comparisons of subnormal values.
+    my products = not (table.peak/table.scale > (1.0e308/m)/m)
+    my metric i j = (table.at ids[i] ids[j])/table.scale
+    my $old:array (float,float) = [..(0..<m).map: \_ -> (0.0,0.0)]
+    my $new = $old
+    for i in 0..<m:
+        for j in 0..<i:
+            my d = metric i j
+            &old[i] = accumulate $old[i] d
+            &old[j] = accumulate $old[j] d
+    my $moved:array bool = [..(0..<m).map: \_ -> false]
+    my $last_id = 0
+    for i in 1..<m:
+        if combined $old[i] > combined $old[$last_id]: &last_id = i
+    &moved[$last_id] = true
+    my $count = 1
+    // The old group must retain at least one row. In the old-group
+    // mean, exclude both the splinter and the query point itself.
+    for k in 1..<(m-1):
+        my $best = 0.0
+        my $winner = -1
+        for i in 0..<m:
+            if $moved[i]: next
+            my d = metric i $last_id
+            &old[i] = accumulate $old[i] (0.0-d)
+            &new[i] = accumulate $new[i] d
+            my a = combined $old[i]
+            my b = combined $new[i]
+            my change = if products: a*k-b*(m-k-1) else: a/(m-k-1)-b/k
+            if change > $best:
+                &winner = i
+                &best = change
+        if $winner < 0: last
+        &last_id = $winner
+        &moved[$winner] = true
+        &count += 1
+    // Keep the side containing the first observation on the left.
+    my width = if $moved[0]: $count else: m-$count
+    my $left:array int = [..(0..<width)]
+    my $right:array int = [..(0..<(m-width))]
+    my $a = 0
+    my $b = 0
+    for i in 0..<m:
+        if $moved[i] == $moved[0]:
+            &left[$a] = ids[i]
+            &a += 1
+        else:
+            &right[$b] = ids[i]
+            &b += 1
+    ($left,$right)
+
+// Live groups occupy consecutive slices of the eventual leaf order.
+// The gap between children records the parent's diameter. Several
+// successive splits can have the same diameter, even without distance
+// ties: a farthest pair can remain together. Resolve the entire tied
+// level before cutting. Lower unvisited gaps cannot affect that cut.
+my divide_until k space =
+    my n = space.point_count
+    if n < 2: builtin::abort "stats: need at least two points"
+    if k < 1 or k > n: builtin::abort "stats: invalid cluster count"
+    my table = packed_distances n (distance_reader space)
+    if not table.safe: builtin::abort "stats: divisive distances span too many orders of magnitude"
+    my $leaves:array int = [..(0..<n)]
+    my $lengths:array int = [..(0..<n).map: \_ -> 0]
+    my $widths:array float = [..(0..<n).map: \_ -> 0.0]
+    my $gaps:array float = [..(0..<(n-1)).map: \_ -> 0.0]
+    my $cutoff = table.peak
+    &lengths[0] = n
+    &widths[0] = table.peak
+    for step in 0..<(n-1):
+        my $pick = 0
+        for i in 1..<n:
+            if $widths[i] > $widths[$pick]: &pick = i
+        my high = $widths[$pick]
+        if not (step < k-1) and high < $cutoff: last
+        &cutoff = high
+        // All remaining gaps are zero and the leaves within each
+        // group are already in input order.
+        if high == 0.0: last
+        my start = $pick
+        my ids:array int = [..(0..<$lengths[start]).map: \i -> $leaves[start+i]]
+        my (a,b) = splinter table ids
+        my mid = start+builtin::length a
+        &gaps[mid-1] = high
+        for side in 0..1:
+            my part = if side == 0: a else: b
+            my pos = if side == 0: start else: mid
+            &lengths[pos] = builtin::length part
+            &widths[pos] = diameter table part
+            for i in 0..<builtin::length part: &leaves[pos+i] = part[i]
+    {leaves:$leaves,gaps:$gaps,cutoff:$cutoff}
+
+// Join adjacent ranges by increasing gap height, with the rightmost
+// gap first on ties (R cluster's DIANA banner). Only the two outside
+// endpoints of each live range need its current node ID.
+my join_ranges state =
+    my n = builtin::length state.leaves
+    my descending = (0..<(n-1)).map: \i -> state.gaps[n-2-i]
+    my sorted = order descending
+    my $ends = state.leaves
+    my $left:array int = [..(0..<(n-1))]
+    my $right = $left
+    my $counts = $left
+    my $heights:array float = [..(0..<(n-1)).map: \_ -> 0.0]
+    for i in 0..<(n-1):
+        my j = n-2-sorted[i]
+        my a = $ends[j]
+        my b = $ends[j+1]
+        my l = if a < n: 1 else: $counts[a-n]
+        my r = if b < n: 1 else: $counts[b-n]
+        &left[i] = a
+        &right[i] = b
+        &heights[i] = state.gaps[j]
+        &counts[i] = l+r
+        &ends[j+1-l] = n+i
+        &ends[j+r] = n+i
+    cluster_tree {size:n,left:$left,right:$right,heights:$heights,merged_sizes:$counts}
+
+-- 直径の大きい群から順に二分し、通常の cluster_tree を返す。
+pub diana_distances space = join_ranges: divide_until space.point_count space
+pub diana rows = diana_distances: points rows
+
+// Keep exactly k-1 boundaries. All gaps above the cutoff survive,
+// followed by the leftmost gaps at the cutoff. This is the reverse
+// of the tie order in join_ranges and needs no sorting.
+my split_labels k state =
+    my n = builtin::length state.leaves
+    my $needed = k-1
+    for h in state.gaps:
+        if h > state.cutoff: &needed = $needed-1
+    my $raw:array int = [..(0..<n)]
+    my $code = 0
+    for i in 0..<n:
+        if i > 0:
+            my h = state.gaps[i-1]
+            if h > state.cutoff: &code += 1
+            else if h == state.cutoff and $needed > 0:
+                &code += 1
+                &needed = $needed-1
+        &raw[state.leaves[i]] = $code
+    my $seen:array int = [..(0..<k).map: \_ -> -1]
+    my $used = 0
+    for i in 0..<n:
+        my label = $raw[i]
+        if $seen[label] < 0:
+            &seen[label] = $used
+            &used += 1
+        &raw[i] = $seen[label]
+    $raw
+
+-- 指定した群数に必要な高さまで分割し、最初に出会った順に群番号を返す。
+pub diana_distance_groups(k:int, space) =
+    my n = space.point_count
+    if n < 2: builtin::abort "stats: need at least two points"
+    if k == 1: [..(0..<n).map: \_ -> 0]
+    else if k == n: [..(0..<n)]
+    else: split_labels k (divide_until k space)
+
+pub diana_groups k rows = diana_distance_groups k (points rows)
+
+// Validate each child exactly once. A reverse pass then assigns the
+// two contiguous ranges of every subtree without recursive calls.
+our tree_layout(t:cluster_tree) =
+    my n = t.size
+    if n < 2 or not (builtin::length t.left == n-1 and builtin::length t.right == n-1
+            and builtin::length t.heights == n-1 and builtin::length t.merged_sizes == n-1):
+        builtin::abort "stats: invalid cluster tree dimensions"
+    my nodes = 2*n-1
+    my $used:array bool = [..(0..<nodes).map: \_ -> false]
+    my $heights:array float = [..(0..<n).map: \_ -> 0.0]
+    my width i = if i < n: 1 else: t.merged_sizes[i-n]
+    for j in 0..<(n-1):
+        my h = valid_distance t.heights[j]
+        if j > 0 and h < t.heights[j-1]: builtin::abort "stats: decreasing cluster heights"
+        for i in [t.left[j],t.right[j]]:
+            if i < 0 or not (i < n+j) or $used[i]: builtin::abort "stats: invalid cluster child"
+            &used[i] = true
+            if i < n: &heights[i] = h
+        if not (width t.left[j] + width t.right[j] == t.merged_sizes[j]):
+            builtin::abort "stats: invalid cluster size"
+    my $start:array int = [..(0..<nodes).map: \_ -> 0]
+    my $depth = $start
+    for step in 0..<(n-1):
+        my j = n-2-step
+        my a = t.left[j]
+        my b = t.right[j]
+        &start[a] = $start[n+j]
+        &start[b] = $start[n+j]+width a
+        &depth[a] = $depth[n+j]+1
+        &depth[b] = $depth[n+j]+1
+    my $order:array int = [..(0..<n)]
+    for i in 0..<n: &order[$start[i]] = i
+    {order:$order,positions:$start,heights:$heights,depths:$depth}
+
+-- 左の枝から順に木を読んだときの元の行番号。
+pub leaf_order t = (tree_layout t).order
+
+-- 元の行順で、各葉が最初に合流する高さと根からの深さを求める。
+pub leaf_heights t = (tree_layout t).heights
+pub leaf_depths(t:cluster_tree) =
+    my layout = tree_layout t
+    [..(0..<t.size).map: \i -> layout.depths[i]]
+
+-- 各葉の合流の高さを根の高さで割り、1 から引いた値の平均を返す。
+pub hierarchy_coefficient(t:cluster_tree) =
+    my h = leaf_heights t
+    my high = t.heights[t.size-2]
+    if high == 0.0: nil
+    else: just: mean: h.map: \d -> 1.0-d/high
 
 pub linkage_matrix(t: cluster_tree) =
     my empty: list (list float) = []

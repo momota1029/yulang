@@ -180,3 +180,33 @@ python3 -B tools/stats/check_methods.py "$cli"
 - [Lean](../../lean/Yulang/BiocClusters.lean) の `offset_order`、`mirror_shared` は頂点のブロックの順と
   共有する観測の対称性を表す。`vote_at`、`two_step` は行の参照と、最初に同じ群なら 2 段目でも
   同じ群になることを扱う。多数決やグラフ分割全体の正しさはこれらの補題の範囲外である。
+
+## 直径から作る階層と各葉の高さ
+
+[階層クラスタリング](../../examples/stats/clustering.md)に DIANA と葉の順序、高さ、深さ、階層の係数を加えた。
+階層の係数は各葉が合流する高さを根の高さで割り、1 から引いた値の平均である。
+根の高さが 0 のとき R では `NaN` となり、Yulang は `nil` を返す。
+
+- [R の入力](../../tools/bioc/reference_hierarchy.R)は、9、12、21、34、15 行の合成座標である。
+  ユークリッド距離とマンハッタン距離の [DIANA](https://stat.ethz.ch/R-manual/R-devel/library/cluster/html/diana.html) と
+  平均距離法の [AGNES](https://stat.ethz.ch/R-manual/R-devel/library/cluster/html/agnes.object.html) を
+  [照合](../../tools/bioc/compare_hierarchy.py)した。`cluster` 2.1.8.2 で 15 本の木の高さ、各葉の高さと深さ、
+  係数、2,934 組の点が合流する高さと 60 件の切り分けを調べた。DIANA では葉の順と途中停止も比較した。
+  `bluster` 1.16.0 の `DianaParam` と `AgnesParam` で同じ 5 組を分けた計 10 件も一致した。
+- 9 行の例では、最初に取り出した 1 点が最遠の組に含まれず、残った群にも元と同じ直径が現れた。
+  分割の履歴を逆転するだけでは R と 2 群の所属が異なった。
+  [R の木の組み立て](https://github.com/cran/cluster/blob/master/src/twins.c)を調べ、
+  葉の間の高さを用いて、同じ高さでは右から併合するようにした。途中停止では切り分ける高さまでの
+  全分割を処理し、高さが同じ境界を左から必要な数だけ残す。すべての距離が異なる 4 行の例を
+  [回帰テスト](../../crates/yu-core/tests/script_stats/clustering.rs)に加えた。
+- [4 点の全列挙](../../tools/bioc/check_hierarchy.py)では 6 組に距離 0、1、2 を与えた 729 通りを扱った。
+  Python で各候補の平均を分数で求め直し、再帰的な分割から独立に葉順と高さを計算した。
+  729 本の木、2,916 件の切り分け、1,458 件の途中停止で一致した。R のすべての同順位や丸めを網羅する検査ではない。
+- [Lean](../../lean/Yulang/StatisticsClustering.lean) の `split_move`、`split_difference` は
+  距離の和の移し替えと平均の差の分母を払った式を扱う。`gap_order`、`joined_ends`、
+  `gap_count`、`leaf_range` は同じ高さでの整列順、隣接区間の端、境界の個数と子の範囲を扱う。
+
+```sh
+python3 -B tools/bioc/compare_hierarchy.py "$cli"
+python3 -B tools/bioc/check_hierarchy.py "$cli"
+```

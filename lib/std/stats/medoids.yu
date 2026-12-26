@@ -2,7 +2,7 @@
 // Public labels are compacted in order of the first observation.
 // A medoid always represents itself, even among coincident points.
 use std::stats::{*, accumulate}
-use std::stats::distance::{*, points, slot, valid_distance}
+use std::stats::distance::{*, distance_reader, packed_distances, points}
 use std::stats::numeric::*
 use std::stats::order::{*, stable_order}
 use std::stats::sample::{*, validate}
@@ -28,39 +28,6 @@ my check_selection(n: int, ids: list int) =
     my order_ids = stable_order ids
     for j in 1..<builtin::length ids:
         if ids[order_ids[j]] == ids[order_ids[j-1]]: builtin::abort "stats: repeated medoid index"
-
-my reader space =
-    my d i j =
-        if i == j: 0.0
-        else if i < j: valid_distance: space.distance_of [i,j]
-        else: valid_distance: space.distance_of [j,i]
-    d
-
-// PAM reuses each pair in every pass. In CLARA only the sample is
-// cached. A power-of-two divisor keeps cost sums in range when many
-// individual distances are close to the largest finite float.
-my cache(n: int, read) =
-    my len = builtin::int_div (n*(n-1)) 2
-    my $data:array float = [..(0..<len).map: \_ -> 0.0]
-    my $peak = 0.0
-    my $pos = 0
-    for i in 0..<n:
-        for j in (i+1)..<n:
-            my d = read i j
-            &data[$pos] = d
-            &pos += 1
-            if d > $peak: &peak = d
-    my $scale = 1.0
-    if $peak > 1.0e308/n:
-        for _ in 0..<n:
-            if not ($scale < n): last
-            &scale = 2.0*$scale
-        for d in $data:
-            if d > 0.0 and d/$scale == 0.0:
-                builtin::abort "stats: medoid distances span too many orders of magnitude"
-    my ds = $data
-    my at i j = if i == j: 0.0 else: ds[slot n i j]
-    {at:at,n:n,peak:$peak,scale:$scale}
 
 my minimum_of x y = if x < y: x else: y
 
@@ -145,7 +112,7 @@ my assign n ids read =
 pub assign_medoids(ids: list int, space) =
     my n = space.point_count
     check_selection n ids
-    assign n [..ids] (reader space)
+    assign n [..ids] (distance_reader space)
 
 // For a point at distance d from the incoming candidate, its new cost
 // is min(d,first) unless its owner leaves, then min(d,second). Sum
@@ -196,7 +163,8 @@ my solve(k:int, ids:array int, n:int, read) =
     check_count n k
     if k == n: all_medoids n ids
     else:
-        my table = cache n read
+        my table = packed_distances n read
+        if not table.safe: builtin::abort "stats: medoid distances span too many orders of magnitude"
         my initial = if builtin::length ids == 0: build k table else: ids
         my $current = nearest n initial table.at
         my $history = [$current.objective]
@@ -215,13 +183,13 @@ my solve(k:int, ids:array int, n:int, read) =
         finish $current initial $history
 
 -- 距離を与えた点から k 個の代表点を選ぶ。初期化後は 1 点ずつ入れ替える。
-pub pam_distances k space = solve k [] space.point_count (reader space)
+pub pam_distances k space = solve k [] space.point_count (distance_reader space)
 
 -- 代表点の初期位置を指定して、入れ替えから始める。
 pub pam_distances_from(ids:list int, space) =
     my n = space.point_count
     check_selection n ids
-    solve (builtin::length ids) [..ids] n (reader space)
+    solve (builtin::length ids) [..ids] n (distance_reader space)
 
 -- 行どうしのユークリッド距離で代表点を選ぶ。
 pub pam k rows = pam_distances k (points rows)
@@ -234,7 +202,7 @@ my trials k times choose space =
     my n = space.point_count
     check_count n k
     if times < 1: builtin::abort "stats: expected at least one medoid sample"
-    my read = reader space
+    my read = distance_reader space
     my evaluate(ids:array int) =
         my local i j = read ids[i] ids[j]
         my fit = solve k [] (builtin::length ids) local

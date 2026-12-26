@@ -106,6 +106,58 @@ Ward 法にはユークリッド距離を使う。自作の距離や距離表が
 - `cophenetic_distances t`、`t.cophenetic_distances` は、2 点が初めて同じ群になる高さを
   `condensed_distances` と同じ順に返す。
 
+### 全体を二つずつに分ける
+
+`diana rows` はすべての観測が入る群から始める。群の中の 2 点の最大距離を直径とする。
+直径が最大の群から、ほかの点までの平均距離が最大の点を取り出して新しい群を作る。
+新しい群の方が近い点があれば、二つの平均距離の差が大きい順に 1 点ずつ移し、そのたびに平均を更新する。
+各点の計算で自分までの距離は除く。同点なら元の行番号が小さい点を優先する。
+
+```yulang
+use std::stats::cluster::*
+use std::stats::methods::*
+
+my x = [[0.0],[1.0],[2.0],[7.0],[8.0],[9.0]]
+my t = x.diana
+say t.heights
+say t.leaf_order
+say t.leaf_heights
+say t.leaf_depths
+say: t.cut 2
+say: x.diana_groups 2
+say: t.cut_height 1.0
+```
+
+```text
+[1.0, 1.0, 2.0, 2.0, 9.0]
+[0, 1, 2, 3, 4, 5]
+[2.0, 1.0, 1.0, 2.0, 1.0, 1.0]
+[2, 3, 3, 2, 3, 3]
+[0, 0, 0, 1, 1, 1]
+[0, 0, 0, 1, 1, 1]
+[0, 1, 1, 2, 3, 3]
+```
+
+座標にはユークリッド距離を使う。`Dissimilarity` の値には `diana_distances space` を使う。
+どちらも `cluster_tree` を返す。2 点以上が必要で、距離を上三角の配列に一度だけ記録する。
+`k` 群への分割だけが必要なら `diana_groups k rows`、`diana_distance_groups k space` が使える。
+`k` は 1 から観測数の範囲で、両端では距離を計算しない。
+
+同じ直径の分割が連続するときは、葉の間の境界を同じ高さなら右から順に併合する。
+途中で止める場合も、指定した群数に達した高さと同じ直径の群まで調べる。
+そのため `x.diana_groups k` と `x.diana.cut k` で境界の選び方がそろう。
+
+### 木の読み方
+
+`leaf_order t` は左からの葉の並びを元の行番号で返す。`leaf_heights t` は各葉が最初に合流する高さ、
+`leaf_depths t` は根に至る辺の数をともに**元の行順**で返す。`hierarchy_coefficient t` は
+各葉について `1 − 合流の高さ / 根の高さ` を平均し、`just` に包んで返す。根の高さが 0 なら `nil` になる。
+この 4 関数は木のメソッドとしても使える。係数は [DIANA](https://stat.ethz.ch/R-manual/R-devel/library/cluster/html/diana.html)
+の木では分割係数、[AGNES](https://stat.ethz.ch/R-manual/R-devel/library/cluster/html/agnes.object.html)
+の木では凝集係数に対応する。[照合範囲と同じ高さの例](../../notes/verification/2026-12-27-bioc-clusters.md)も参照。
+
+### 密度で群を作る
+
 `dbscan radius min_samples rows` と `density_clusters radius min_samples space` は
 正の半径以内に自分を含めて min_samples 点以上あれば中心点とする。戻り値の `core` は
 中心点を示す真偽列、`labels` は境界点も含む所属先、`clusters` は群の数、`noise` は

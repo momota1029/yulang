@@ -100,4 +100,35 @@ theorem skip_strict (reserved i j : Nat) (h : i < j) :
   unfold skipReserved
   split <;> split <;> omega
 
+-- In a divisive split, moving a point reassigns one distance in each
+-- remaining row. The total is invariant. The difference of the two
+-- updated means can be compared using their common denominator.
+theorem split_move (rest splinter d : R) :
+    (rest - d) + (splinter + d) = rest + splinter := by grind
+
+theorem split_difference (rest splinter d a b u v : R)
+    (left : a*u = rest - d) (right : b*v = splinter + d) :
+    a*b*(u-v) = b*(rest-d) - a*(splinter+d) := by
+  rw [← left, ← right]
+  grind
+
+-- For equal heights, the reversed list presents the right gap first
+-- to a stable sort. The last cuts to survive are the leftmost ones.
+theorem gap_order (n i j : Nat) (before : i < j) (bound : j < n-1) :
+    n-2-j < n-2-i := by omega
+
+-- Joining two adjacent intervals by their ends exposes the outer
+-- indices used for subsequent joins.
+theorem joined_ends (start gap a b : Nat) (left : start+a = gap+1) (right : 0 < b) :
+    gap+1-a = start ∧ gap+b+1 = start+(a+b) ∧ gap < gap+b := by omega
+
+theorem gap_count (n k above tied : Nat) (hk : 1 ≤ k) (ha : above < k)
+    (ht : k ≤ above+tied+1) (hn : above+tied < n) :
+    k-1-above ≤ tied ∧ above+(k-1-above) = k-1 ∧ k ≤ n := by omega
+
+-- Contiguous leaf ranges of the children exactly tile the parent.
+theorem leaf_range (i start a b : Nat) :
+    (start ≤ i ∧ i < start+a+b) ↔
+    (start ≤ i ∧ i < start+a) ∨ (start+a ≤ i ∧ i < start+a+b) := by omega
+
 end Yulang.Statistics.Clustering

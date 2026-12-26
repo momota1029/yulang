@@ -653,6 +653,10 @@ pub role Clustering 'data:
     pub data.linkage name = linkage name data
     pub data.dbscan radius min_samples = dbscan radius min_samples data
     pub data.density_clusters radius min_samples = density_clusters radius min_samples data
+    pub data.diana = diana data
+    pub data.diana_distances = diana_distances data
+    pub data.diana_groups k = diana_groups k data
+    pub data.diana_distance_groups k = diana_distance_groups k data
     pub data.pam k = pam k data
     pub data.pam_from ids = pam_from ids data
     pub data.pam_distances k = pam_distances k data

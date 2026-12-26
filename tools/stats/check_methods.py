@@ -877,6 +877,10 @@ my space = rows.pairwise_distances.precomputed
     compare("rows", "clara_samples", "2 samples", apply=".scores")
     compare("space", "clara_distances", "174 3 4 2", apply=".sample")
     compare("space", "clara_distance_samples", "2 samples", apply=".fit.medoids")
+    compare("rows", "diana", apply=".linkage_matrix")
+    compare("rows", "diana_groups", "3")
+    compare("space", "diana_distances", apply=".leaf_heights")
+    compare("space", "diana_distance_groups", "3")
     setup = """
 my rows = [[0.0,1],[0.3,2],[1.0,1],[6.0,3],[8.0,2],[9.0,0]]
 my space = rows.with_metric manhattan
