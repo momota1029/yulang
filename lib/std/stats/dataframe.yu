@@ -115,41 +115,50 @@ pub struct str_series {values:array str, present:array bool} with:
         my (xs,mask) = selected_cells c other test
         str_series {values:xs,present:mask}
 
+// The public series constructors can be used without a data_frame.
+// Both arrays must describe the same row domain before any projection.
+my series_length c = same_length c.values c.present
+
 my series_at i c =
-    check_row i: builtin::length c.present
+    check_row i: series_length c
     if c.present[i]: just c.values[i] else: nil
 
 my series_options c =
+    my n = series_length c
     my get i = if c.present[i]: just c.values[i] else: nil
-    (0..<builtin::length c.present).map get
+    (0..<n).map get
 
 my series_required c =
+    my n = series_length c
     for ok in c.present:
         if not ok: builtin::abort "stats: missing value in required column"
     c.values
 
 my series_fill x c =
+    my n = series_length c
     my $out = c.values
-    for i in 0..<builtin::length c.present:
+    for i in 0..<n:
         if not c.present[i]: &out[i] = x
     $out
 
 my series_mask f c =
+    my n = series_length c
     my keep(i: int): bool = if c.present[i]: f c.values[i] else: false
-    [..(0..<builtin::length c.present).map keep]
+    [..(0..<n).map keep]
 
 my series_map f c =
+    my n = series_length c
     my $out = c.values
-    for i in 0..<builtin::length c.present:
+    for i in 0..<n:
         if c.present[i]: &out[i] = f c.values[i]
     $out
 
 // The output type fixes the padding even for an empty column. Missing
 // inputs never reach the callback (Statistics.DataFrame.cell_map).
 my mapped_values pad c f =
+    my n = series_length c
     my mask = c.present
     my xs = c.values
-    my n = same_length xs mask
     my read i = if mask[i]: f xs[i] else: pad
     [..(0..<n).map read]
 
@@ -159,8 +168,8 @@ pub map_bool c f = bool_series {values:mapped_values false c f,present:c.present
 pub map_str c f = str_series {values:mapped_values "" c f,present:c.present}
 
 my paired_length a b =
-    my n = same_length a.values a.present
-    my m = same_length b.values b.present
+    my n = series_length a
+    my m = series_length b
     if not (n == m): builtin::abort "stats: unequal column lengths"
     n
 
@@ -210,7 +219,7 @@ my selected_cells a b (test:opt bool_series) =
             for i in 0..<n:
                 if not $present[i] and right[i]: take i
         just guard ->
-            my m = same_length guard.values guard.present
+            my m = series_length guard
             if not (n == m): builtin::abort "stats: unequal column lengths"
             for i in 0..<n:
                 if not guard.present[i]: &present[i] = false

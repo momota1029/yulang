@@ -269,6 +269,24 @@ my z:float_series = zip_float (empty.ints 1) (empty.floats 2) no_call
 }
 
 #[test]
+fn malformed_series_stop_before_projecting_rows_or_calling_user_code() {
+    aborts(
+        r#"my extra = int_series {values:[4,99],present:[true]}
+my short = str_series {values:["x"],present:[true,false]}
+my fail _ = builtin::abort "called with an invalid series""#,
+        &[
+            ("extra.options", "unequal column lengths"),
+            ("extra.at 0", "unequal column lengths"),
+            ("extra.required", "unequal column lengths"),
+            ("extra.filled 0", "unequal column lengths"),
+            ("extra.matching fail", "unequal column lengths"),
+            ("short.map_present fail", "unequal column lengths"),
+            ("short.at 1", "unequal column lengths"),
+        ],
+    );
+}
+
+#[test]
 fn check_both_value_and_mask_lengths_before_invoking_the_callback() {
     aborts(
         r#"my x = int_series {values:[3],present:[true]}

@@ -39,6 +39,7 @@ say: mean price.observed
 `frame_column_at j d` は名前と型を含む `frame_column` を返す。
 上の表の各系列は値の `array` と同じ長さの `present:array bool` を持つ。
 `present[i]` が偽なら `values[i]` は計算に使わない。
+系列を直接組み立てた場合も、値とマスクの長さが違えば値の取得や変換の前に中止する。
 
 - `c.at i` と `c.options` は欠損を `nil`、観測値を `just` で返す。`c.missing_count` は欠損数。
 - `c.required` は欠損があれば中止する。`c.filled x` は同じ型の値で補い、`c.observed` は観測値だけを元の順で返す。
