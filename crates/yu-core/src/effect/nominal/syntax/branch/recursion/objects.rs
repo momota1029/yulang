@@ -4,14 +4,19 @@ use super::super::super::{K, children, one, script::same_tree};
 use super::{Function, Node, Parameter, Rc, Union, calls};
 use rowan::GreenNode;
 use smallvec::SmallVec;
+mod extend;
 
 #[derive(Default)]
 pub(in super::super::super) struct Objects {
-    names: Rc<Vec<String>>,
+    names: Rc<Vec<Rc<str>>>,
+    // Present only when every binding was a complete, saved function.
+    closed: Vec<bool>,
     slots: Vec<Option<Saved>>,
     pub generated: usize,
     pub reused: usize,
     pub reindexed: usize,
+    #[cfg(test)]
+    pub extended: bool,
 }
 
 pub(in super::super::super) struct Cache<'a> {
@@ -19,7 +24,7 @@ pub(in super::super::super) struct Cache<'a> {
     pub next: &'a mut Objects,
     // Local parsing certified one new binding, with no occurrence of its
     // name anywhere in the old flat script (including prelude reads).
-    pub fresh: bool,
+    pub fresh: Option<usize>,
 }
 
 pub(super) struct Edits<'a> {
@@ -53,7 +58,7 @@ struct Lowered {
 impl<'a> Cache<'a> {
     // A type alias can change independently of the header. Resolve typed
     // headers again and compare the resulting parameter before reusing IR.
-    pub(super) fn header(&self, i: usize, item: &Node) -> Option<(String, Parameter, Node)> {
+    pub(super) fn header(&self, i: usize, item: &Node) -> Option<(Rc<str>, Parameter, Node)> {
         // Binding ordinals are only hints. A shifted header must pass
         // exactly the same check as a hit at its original position.
         let lookup = |i: usize| {
@@ -61,7 +66,7 @@ impl<'a> Cache<'a> {
             (!entry.param.annotated()).then_some((i, entry))
         };
         let first = lookup(i);
-        let shifted = if self.fresh {
+        let shifted = if self.fresh.is_some() {
             i.checked_sub(1).and_then(lookup)
         } else {
             None
@@ -80,7 +85,7 @@ impl<'a> Cache<'a> {
         Some((name, param, rhs))
     }
 
-    pub(super) fn start(self, candidates: &[(String, Parameter, Node)]) -> Edits<'a> {
+    pub(super) fn start(self, candidates: &[(Rc<str>, Parameter, Node)]) -> Edits<'a> {
         let Self { old, next, fresh } = self;
         next.slots.resize(candidates.len(), None);
         let mut gap = None;
@@ -93,7 +98,7 @@ impl<'a> Cache<'a> {
             &old.slots[..]
         } else {
             let names: Vec<_> = candidates.iter().map(|(name, ..)| name.clone()).collect();
-            if fresh {
+            if fresh.is_some() {
                 gap = insertion(&old.names, &names);
             }
             next.names = Rc::new(names);
@@ -109,7 +114,7 @@ impl<'a> Cache<'a> {
 
 // Private shadows, values and unsupported parameters can all disappear
 // during candidate selection. Only compare the filtered, unique names.
-fn insertion(old: &[String], new: &[String]) -> Option<usize> {
+fn insertion(old: &[Rc<str>], new: &[Rc<str>]) -> Option<usize> {
     if new.len() != old.len() + 1 {
         return None;
     }
@@ -118,6 +123,15 @@ fn insertion(old: &[String], new: &[String]) -> Option<usize> {
 }
 
 impl Edits<'_> {
+    pub(super) fn remember(&mut self, bindings: usize, compiled: &[bool]) {
+        if compiled.len() == bindings
+            && self.next.slots.len() == bindings
+            && self.next.slots.iter().all(Option::is_some)
+        {
+            self.next.closed = compiled.to_vec();
+        }
+    }
+
     pub(super) fn load(&mut self, i: usize, param: &Parameter, rhs: &Node) -> Option<Object> {
         let prev = match self.gap {
             Some(at) if i == at => return None,
@@ -128,17 +142,13 @@ impl Edits<'_> {
         if &entry.body.param != param || !same_tree(&entry.body.rhs, &rhs.green()) {
             return None;
         }
-        let mut saved = entry.clone();
-        if let Some(at) = self.gap {
-            // Remap the last successful row, even when its code has
-            // already survived several insertions.
-            for t in &mut saved.targets {
-                *t += usize::from(*t >= at);
-            }
+        let saved = if let Some(at) = self.gap {
             self.next.reindexed += 1;
+            entry.shifted(at)
         } else {
             self.next.reused += 1;
-        }
+            entry.clone()
+        };
         self.next.slots[i] = Some(saved.clone());
         Some(Object::Shared(saved))
     }
@@ -169,6 +179,18 @@ impl Edits<'_> {
         self.next.generated += 1;
         self.next.slots[i] = Some(entry.clone());
         Object::Shared(entry)
+    }
+}
+
+impl Saved {
+    // Remap the last successful row, even when its code has
+    // already survived several insertions.
+    fn shifted(&self, at: usize) -> Self {
+        let mut saved = self.clone();
+        for t in &mut saved.targets {
+            *t += usize::from(*t >= at);
+        }
+        saved
     }
 }
 
@@ -218,18 +240,19 @@ fn split_a_recursive_pair_then_link_in_a_different_order() {
         let mut next = Objects::default();
         let mut library = lib
             .recursive_library(
-                root.children(),
+                || root.children(),
                 &lib.exports,
                 Some(Cache {
                     old: &old,
                     next: &mut next,
-                    fresh: step > 0,
+                    fresh: [None, Some(1), Some(0)][step],
                 }),
             )
             .unwrap();
         let a = usize::from(step == 2);
         let b = step + 1;
         if step > 0 {
+            assert!(next.extended);
             assert_eq!(next.reindexed, step + 1);
             let prev = old.slots.last().unwrap().as_ref().unwrap();
             let now = next.slots[b].as_ref().unwrap();

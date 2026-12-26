@@ -843,7 +843,7 @@ impl Prelude {
         };
         if link.is_none() {
             d.library = self.recursive_library(
-                stream(),
+                stream,
                 &d.types,
                 revision.as_deref_mut().and_then(|r| r.objects()),
             )?;

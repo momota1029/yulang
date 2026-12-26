@@ -261,6 +261,7 @@ fn paired_declaration_parse() {
                         (1, 1024)
                     );
                     assert_eq!(stats.reused_names, 1024);
+                    assert!(s.previous.objects.extended);
                     assert_eq!(stats.reused_components, 1024);
                     assert_eq!(Declaration::take_opened_lists(), (2, 0));
                     assert_eq!(

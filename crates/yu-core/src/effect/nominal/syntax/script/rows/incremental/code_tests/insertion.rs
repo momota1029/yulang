@@ -21,6 +21,7 @@ fn a_new_recursive_root_can_activate_a_shifted_callee_after_two_insertions() {
     let split = base.replace("our b", "our mid y = 222\nour b");
     assert_eq!(compare(&mut s, &split), "7\n");
     moved(&s, 2);
+    assert!(s.previous.objects.extended);
 
     // A failed edit must not shift the targets in the published snapshot.
     let bad = format!("our broken z = missing z\n{split}");
@@ -35,6 +36,7 @@ fn a_new_recursive_root_can_activate_a_shifted_callee_after_two_insertions() {
     let active = format!("our looped z = looped (a z)\n{split}");
     assert_eq!(compare(&mut s, &active), "7\n");
     moved(&s, 3);
+    assert!(s.previous.objects.extended);
     let changed = active.replace("= 7", "= 81");
     assert_eq!(compare(&mut s, &changed), "81\n");
     let st = s.stats();
@@ -49,6 +51,7 @@ fn a_new_recursive_root_can_activate_a_shifted_callee_after_two_insertions() {
     let appended = format!("{changed}\n()\nour extra y = a y");
     assert_eq!(compare(&mut s, &appended), "81\n");
     moved(&s, 4);
+    assert!(s.previous.objects.extended);
 }
 
 #[test]
@@ -60,6 +63,7 @@ fn only_filtered_unary_candidates_contribute_logical_symbols() {
     let split = base.replace("our g", "our added y = y\nour g");
     assert_eq!(compare(&mut s, &split), "8\n");
     moved(&s, 2);
+    assert!(!s.previous.objects.extended);
     let next = format!("{split}\nour another x y = x");
     assert_eq!(compare(&mut s, &next), "8\n");
     assert_eq!(

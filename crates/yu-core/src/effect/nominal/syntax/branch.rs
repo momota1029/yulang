@@ -261,6 +261,7 @@ impl Prelude {
             methods,
             read_action,
             order: computed.then(|| initialization::Order::new(next, lines.len())),
+            functions: None,
             names,
             locals: Vec::new(),
             labels: Vec::new(),
@@ -409,6 +410,8 @@ struct Scope<'a, A = Box<methods::Pending>> {
     read_action: ReadAction<A>,
     order: Option<initialization::Order>,
     names: HashMap<String, Name>,
+    // The closed recursive compiler and its linker share a symbol table.
+    functions: Option<&'a recursion::Symbols>,
     locals: Vec<(Vec<String>, usize)>,
     labels: Vec<(String, usize)>,
     external: Option<decision::Caller<'a>>,
@@ -439,7 +442,17 @@ impl<A> Scope<'_, A> {
         self.lookup(&id, n)
     }
 
+    fn has_name(&self, id: &str) -> bool {
+        self.names.contains_key(id) || self.functions.is_some_and(|f| f.contains_key(id))
+    }
+
     fn lookup(&mut self, id: &str, n: &Node) -> Result<Name, Diagnostic> {
+        if let Some(functions) = self.functions {
+            return functions
+                .get(id)
+                .map(|(_, i)| Name::Function(*i))
+                .ok_or_else(|| error(n, Cause::Unknown(id.to_owned())));
+        }
         match self.names.get(id) {
             Some(x) => {
                 if let Some(order) = &mut self.order {

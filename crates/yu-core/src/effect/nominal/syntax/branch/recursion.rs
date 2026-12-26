@@ -10,13 +10,15 @@ use header::Parameter;
 use objects::Object;
 pub(in super::super) use objects::{Cache as ObjectCache, Objects};
 
+pub(super) type Symbols = HashMap<Rc<str>, (Node, usize)>;
+
 #[derive(Default)]
 pub(in super::super) struct Library {
     pub functions: Vec<Function>,
     pub sites: Vec<Node>,
     // Logical symbols are stable while parsing. Physical addresses are
     // assigned only to roots and their closed dependencies.
-    symbols: HashMap<String, (Node, usize)>,
+    symbols: Symbols,
     objects: Vec<Option<(Object, Node)>>,
     addresses: Vec<usize>,
     // Lifted arms belong to their declaring function. Only source
@@ -54,7 +56,9 @@ impl Library {
         if self.objects.is_empty() {
             return Ok(());
         }
-        let checked: HashSet<_> = checked.collect();
+        let mut sites = rustc_hash::FxHashSet::default();
+        sites.reserve(self.declarations);
+        sites.extend(checked);
         let rest = self
             .objects
             .iter()
@@ -62,7 +66,7 @@ impl Library {
             .enumerate()
             .filter_map(|(i, f)| {
                 let (_, site) = f.as_ref()?;
-                (!checked.contains(site)).then_some(i)
+                (!sites.contains(site)).then_some(i)
             })
             .collect::<Vec<_>>();
         self.link(rest)
@@ -115,18 +119,26 @@ impl Library {
 }
 
 impl Prelude {
-    pub(in super::super) fn recursive_library(
+    pub(in super::super) fn recursive_library<I: Iterator<Item = Node>>(
         &self,
-        items: impl Iterator<Item = Node>,
+        items: impl Fn() -> I,
         types: &super::super::declarations::Scope,
-        cache: Option<ObjectCache<'_>>,
+        mut cache: Option<ObjectCache<'_>>,
     ) -> Result<Library, Diagnostic> {
+        if let Some(cache) = cache.as_mut()
+            && let Some(at) = cache.fresh
+            && let Some((library, next)) = cache.old.extend(self, types, items(), at)
+        {
+            *cache.next = next;
+            return Ok(library);
+        }
         let mut seen = HashSet::new();
         let mut shadowed = HashSet::new();
         let mut candidates = Vec::new();
         let mut casts = false;
         let mut aliases = false;
-        for (index, item) in items
+        let mut bindings = 0;
+        for (index, item) in items()
             .filter(|n| {
                 casts |= n.kind() == K::CastDeclaration;
                 aliases |= super::super::aliases::declaration(n);
@@ -134,9 +146,12 @@ impl Prelude {
             })
             .enumerate()
         {
+            bindings += 1;
             let binding = match cache.as_ref().and_then(|cache| cache.header(index, &item)) {
                 Some((name, param, rhs)) => Ok((name, Some(param), rhs)),
-                None => self.recursive_binding(&item, types),
+                None => self
+                    .recursive_binding(&item, types)
+                    .map(|(name, p, rhs)| (Rc::<str>::from(name), p, rhs)),
             };
             let fallback;
             let name = match &binding {
@@ -146,7 +161,8 @@ impl Prelude {
                         .first_child()
                         .and_then(|h| h.first_child())
                         .and_then(|p| p.first_child())
-                        .and_then(|id| super::super::identifier(&id).ok());
+                        .and_then(|id| super::super::identifier(&id).ok())
+                        .map(Rc::<str>::from);
                     fallback.as_ref()
                 }
             };
@@ -171,24 +187,13 @@ impl Prelude {
         let mut edits = cache
             .filter(|_| !aliases)
             .map(|cache| cache.start(&candidates));
-        let mut scope = Scope {
-            lib: self,
-            types,
-            layouts: HashMap::new(),
-            lifted: Vec::new(),
-            base: candidates.len(),
-            methods: &methods::Methods::default(),
-            read_action: condition::scalar_block,
-            order: None,
-            names: candidates
-                .iter()
-                .enumerate()
-                .map(|(i, (name, ..))| (name.clone(), Name::Function(i)))
-                .collect(),
-            locals: Vec::new(),
-            labels: Vec::new(),
-            external: None,
-        };
+        let mut symbols: Symbols = candidates
+            .iter()
+            .enumerate()
+            .map(|(i, (name, _, rhs))| (name.clone(), (rhs.clone(), i)))
+            .collect();
+        let methods = methods::Methods::default();
+        let mut scope = function_scope(self, types, &symbols, &methods);
         let mut bodies = Vec::with_capacity(candidates.len());
         let mut sites = Vec::with_capacity(candidates.len());
         for (i, (name, param, rhs)) in candidates.into_iter().enumerate() {
@@ -230,6 +235,7 @@ impl Prelude {
         }
         // Nested case collections have their own addresses. Include them
         // in the same graph before identifying closed recursive components.
+        let base = scope.base;
         for lifted in scope.lifted {
             let (body, site) = lifted.expect("completed lifted body");
             sites.push((None, site));
@@ -253,11 +259,10 @@ impl Prelude {
         for (i, (name, site)) in sites.into_iter().enumerate() {
             let group = parts.index[i];
             if parts.safe[group] {
-                if let Some(name) = name {
-                    library.symbols.insert(name, (site.clone(), i));
+                if name.is_some() {
                     // Keep the owner of a nested case, even when only
                     // the lifted declaration calls itself.
-                    if edges[i].iter().any(|&j| j >= scope.base) {
+                    if edges[i].iter().any(|&j| j >= base) {
                         roots.push(i);
                     }
                 }
@@ -268,6 +273,9 @@ impl Prelude {
                     .objects
                     .push(Some((bodies[i].take().expect("closed"), site)));
             } else {
+                if let Some(name) = name {
+                    symbols.remove(&name);
+                }
                 library.objects.push(None);
             }
         }
@@ -275,14 +283,41 @@ impl Prelude {
         // Determine the same set of first-order callees, but link a
         // body only on use. Recursion by itself is not a concrete use
         // of the dictionaries in its generalized scheme (§6.3).
-        library.declarations = scope.base;
+        library.symbols = symbols;
+        library.declarations = base;
         library.compiled = vec![false; edges.len()];
         while let Some(i) = roots.pop() {
             if !std::mem::replace(&mut library.compiled[i], true) {
                 roots.extend_from_slice(&edges[i]);
             }
         }
+        if let Some(edit) = &mut edits {
+            edit.remember(bindings, &library.compiled);
+        }
         Ok(library)
+    }
+}
+
+fn function_scope<'a, A>(
+    lib: &'a Prelude,
+    types: &'a super::super::declarations::Scope,
+    symbols: &'a Symbols,
+    methods: &'a methods::Methods,
+) -> Scope<'a, A> {
+    Scope {
+        lib,
+        types,
+        layouts: HashMap::new(),
+        lifted: Vec::new(),
+        base: symbols.len(),
+        methods,
+        read_action: condition::scalar_block,
+        order: None,
+        names: HashMap::new(),
+        functions: Some(symbols),
+        locals: Vec::new(),
+        labels: Vec::new(),
+        external: None,
     }
 }
 

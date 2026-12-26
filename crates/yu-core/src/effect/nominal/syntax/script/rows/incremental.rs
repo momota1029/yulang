@@ -338,7 +338,17 @@ impl Revision<'_> {
         self.reuse_code.then_some(ObjectCache {
             old: &self.old.objects,
             next: &mut self.next.objects,
-            fresh: matches!(self.change, Some(Change::Declaration { fresh: true, .. })),
+            // The verified window ends in the inserted binding. An optional
+            // REPL separator is a statement but has no logical symbol.
+            fresh: match &self.change {
+                Some(Change::Declaration {
+                    removed,
+                    added,
+                    fresh: true,
+                    ..
+                }) => (removed.start + added).div_ceil(2).checked_sub(1),
+                _ => None,
+            },
         })
     }
 
