@@ -103,7 +103,9 @@ my edge = drawing 12000 7000:
     my g = plot_area(pt(25,5500),pt(1025,6500),pt(1000000000000000,0),pt(1000000000000003,1))
     axes g
     paint pen(width=40, ink 0 97 112):graph g 3: \x -> 1.0
-    draw: polyline: samples 2 900 100: \x -> pt(x, 2*x)
+    draw: polyline: samples 2 900 100: \x ->
+        draw: line(pt(x,2300),pt(x,2400))
+        pt(x, 2*x)
     draw: arc(pt(9000,3500), 500, 20, -360)
 write_japanese(manuscript::get())
 
@@ -113,7 +115,8 @@ write_japanese(manuscript::get())
 """)
     subprocess.run([binary, "--html", main, html], check=True)
     [drawing] = drawings(html.read_text())
-    _, shaft, head, label, horizontal, vertical, graph, descending, turn = drawing
+    _, shaft, head, label, horizontal, vertical, graph, *marks, descending, turn = drawing
+    assert [p.get("d") for p in marks] == [f"M{x} 2300L{x} 2400" for x in (900, 500, 100)]
     assert descending.get("d") == "M900 1800L500 1000L100 200"
     assert turn.get("d").count("C") == 4
     assert shaft.get("d").startswith("M3000 3000L")
