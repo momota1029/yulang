@@ -16,6 +16,7 @@ def checks(case, source):
             yield axis + op, f"{source}.{axis}_{op.lower()}"
         yield axis + "Tabulates", f"{source}.{axis}_tabulates {literal(case['levels'])}"
         yield axis + "Sets", f"{source}.{axis}_set_means {literal(case['groups'])}"
+        yield axis + "SetSums", f"{source}.{axis}_set_sums {literal(case['groups'])}"
         for lag in (1, 2):
             key = f"{axis}Diffs{lag}"
             yield key, f"{source}.{axis}_diffs {lag}"

@@ -4,8 +4,9 @@ use std::bioc::{
     *, positions, check_index, align_table, annotation_ids, permutation_to,
     check_shared, flatten, append_tables
 }
-use std::bioc::delayed::*
+use std::bioc::delayed::{*, checked_value}
 use std::bioc::pcatools::*
+use std::stats::*
 use std::stats::table::*
 use std::stats::frame::*
 
@@ -65,9 +66,46 @@ pub source_experiment row_data col_data source =
 pub role ExperimentViews 'e:
     pub e.as_view = from_dense e.as_experiment
     pub e.add_source source = add_source source e.as_view
+    pub e.summarize_samples_by field f = summarize_samples_by field f e
+    pub e.summarize_features_by field f = summarize_features_by field f e
+    pub e.sum_samples_by field = sum_samples_by field e
+    pub e.sum_features_by field = sum_features_by field e
+    pub e.mean_samples_by field = mean_samples_by field e
+    pub e.mean_features_by field = mean_features_by field e
 impl ExperimentViews 'e
 
 pub view_experiment e = e.as_view
+
+// Construct the new axis from annotations alone. A group occupies one
+// row or column in every assay. Its members stay in the input order.
+my group_axis groups =
+    my row i = [groups.levels[i],"%{builtin::length groups.indices[i]}"]
+    my table = [["id","size"]]+(0..<builtin::length groups.levels).map row
+    annotation_ids table
+    table
+
+-- 注釈列でサンプルをまとめ、必要な測定項目と群だけを読み出すビューを作る。
+pub summarize_samples_by field f e =
+    my v = e.as_view
+    my groups = sample_groups_at field v
+    my columns = group_axis groups
+    view v.row_data columns v.count: \k i j ->
+        my values = groups.indices[j].map: \col -> checked_value: v.read k i col
+        checked_value: f values
+
+-- 注釈列で測定項目をまとめ、サンプルの順序と注釈を保つ。
+pub summarize_features_by field f e =
+    my v = e.as_view
+    my groups = feature_groups_at field v
+    my rows = group_axis groups
+    view rows v.col_data v.count: \k i j ->
+        my values = groups.indices[i].map: \row -> checked_value: v.read k row j
+        checked_value: f values
+
+pub sum_samples_by field e = summarize_samples_by field sum e
+pub sum_features_by field e = summarize_features_by field sum e
+pub mean_samples_by field e = summarize_samples_by field mean e
+pub mean_features_by field e = summarize_features_by field mean e
 
 my from_dense(x: summarized_experiment) =
     view x.row_data x.col_data (builtin::length x.assays): \k i j -> x.assays[k][i][j]

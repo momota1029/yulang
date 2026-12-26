@@ -45,6 +45,41 @@ ID 以外の列では空文字も一つの値として扱う。
 [遅延行列を持つ実験](views.md)では、注釈の取得・追加・グループ分け・選択のために
 測定行列を読み出すことはない。
 
+## 注釈の値で測定をまとめる
+
+`std::bioc::views` では、群を区別する列の位置を指定する。次の例では、測定の列順が
+`x, y, z, k`、地域の順が `B, A, A, B` なので、結果の列は `B, A` の順になる。
+
+```yulang
+use std::bioc::*
+use std::bioc::views::*
+use std::stats::*
+my e = experiment [["id","unit"],["p","m"],["q","m"],["r","s"]]
+                   [["id","zone"],["x","B"],["y","A"],["z","A"],["k","B"]]
+                   [[2.0,6,8,4],[6.0,8,4,2],[7.0,3,5,1]]
+my by_zone = e.sum_samples_by 1
+say by_zone.sample_annotations
+say: by_zone.assay_at 0
+say: (by_zone.summarize_features_by 1 median).assay_at 0
+```
+
+```text
+[[id, size], [B, 2], [A, 2]]
+[[6.0, 14.0], [8.0, 12.0], [8.0, 8.0]]
+[[7.0, 13.0], [8.0, 8.0]]
+```
+
+| 群ごとの集計 | サンプルをまとめる | 測定項目をまとめる |
+| --- | --- | --- |
+| 合計 | `sum_samples_by field` | `sum_features_by field` |
+| 平均 | `mean_samples_by field` | `mean_features_by field` |
+| 関数 `f` を指定 | `summarize_samples_by field f` | `summarize_features_by field f` |
+
+結果は `experiment_view` で、元の測定行列をすべて同じ順で持つ。まとめた軸は群の値を
+ID、件数を `size` とする。このため群の値が空文字なら中止する。もう一方の軸は注釈も
+そのまま保つ。読み出すときに、該当する群の測定値を元の順序で `f` に渡す。
+`f` は有限値を一つ返す。繰り返し使う場合は `realize_experiment` で一度に計算できる。
+
 ## 座標と別の測定表を持つとき
 
 `std::bioc::single_cell` の `single_cell_experiment` にも同じ操作を使える。

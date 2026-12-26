@@ -164,6 +164,22 @@ m.col_set_means [[1,n-1],[n-2]]"#;
 }
 
 #[test]
+fn set_totals_preserve_repeated_positions_and_compensate_cancellation() {
+    let src = r#"my x = [[1.0e24,3.0,-1.0e24],[1.0,2.0,3.0]]
+x.row_set_sums [[0,1,2],[1,1],[2,0]]
+my d = delayed 3 2: \i j ->
+    if i == 1: builtin::abort "unused row" else: 10.0*i+j
+d.col_set_sums [[2,0],[0,0]]"#;
+    assert_eq!(
+        roots(&format!("{IMPORTS}{src}")),
+        [
+            "[[3.0, 6.0, 0.0], [6.0, 4.0, 4.0]]",
+            "[[20.0, 22.0], [0.0, 2.0]]"
+        ]
+    );
+}
+
+#[test]
 fn empty_dimensions_preserve_independent_axis_length() {
     let src = r#"my a = sparse_matrix 0 2 [] [] []
 my b = sparse_matrix 3 0 [] [] []
@@ -210,6 +226,8 @@ my m = sparsify x
         ("m.row_var_diffs 1", "insufficient"),
         ("d.row_set_means [[0],[2]]", "out of bounds"),
         ("d.col_set_means [[0],[]]", "empty index group"),
+        ("d.row_set_sums [[0],[2]]", "out of bounds"),
+        ("d.col_set_sums [[0],[]]", "empty index group"),
         (
             "(delayed_rows [[0.0/0.0]]).row_set_means [[0]]",
             "nonfinite",

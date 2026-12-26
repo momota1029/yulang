@@ -39,6 +39,8 @@ pub role MatrixSeries 'm:
     pub m.col_tabulates targets = col_tabulates targets m
     pub m.row_set_means (groups:list (list int)) = row_set_means groups m
     pub m.col_set_means (groups:list (list int)) = col_set_means groups m
+    pub m.row_set_sums (groups:list (list int)) = row_set_sums groups m
+    pub m.col_set_sums (groups:list (list int)) = col_set_sums groups m
 impl MatrixSeries 'm
 
 pub role SparseDifferences 'm:
@@ -65,10 +67,12 @@ my scan rows f source =
 
 // Group boundaries are supplied by the caller. No other observations
 // are needed, including when the underlying source is a delayed reader.
-pub row_set_means (groups:list (list int)) m = group_means true groups m
-pub col_set_means (groups:list (list int)) m = group_means false groups m
+pub row_set_means (groups:list (list int)) m = group_reduce true mean groups m
+pub col_set_means (groups:list (list int)) m = group_reduce false mean groups m
+pub row_set_sums (groups:list (list int)) m = group_reduce true sum groups m
+pub col_set_sums (groups:list (list int)) m = group_reduce false sum groups m
 
-my group_means rows (groups:list (list int)) source =
+my group_reduce rows f (groups:list (list int)) source =
     my m = source.numeric_view
     my width = if rows: m.cols else: m.rows
     for ids in groups:
@@ -77,10 +81,10 @@ my group_means rows (groups:list (list int)) source =
     my cell i j = checked_value: m.read i j
     if rows:
         (0..<m.rows).map: \i ->
-            groups.map: \ids -> mean: ids.map (cell i)
+            groups.map: \ids -> f: ids.map (cell i)
     else:
         groups.map: \ids ->
-            (0..<m.cols).map: \j -> mean: ids.map: \i -> cell i j
+            (0..<m.cols).map: \j -> f: ids.map: \i -> cell i j
 
 // Tabulation is indexed by target position. If a level is requested
 // twice its count is repeated in the output, not counted twice.

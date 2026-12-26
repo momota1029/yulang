@@ -28,6 +28,8 @@ make_case <- function(n, p) {
             fn <- if (axis == "row") rowMeans2 else colMeans2
             suffix <- if (axis == "row") "AvgsPerColSet" else "AvgsPerRowSet"
             out[[paste0(axis,"Sets")]] <- compute(suffix, S=groups, FUN=fn)
+            sums <- if (axis == "row") rowSums2 else colSums2
+            out[[paste0(axis,"SetSums")]] <- compute(suffix, S=groups, FUN=sums)
             for (k in 1:2)
                 out[[paste0(axis,"Diffs",k)]] <- compute("Diffs", lag=k)
             for (op in c("VarDiffs","SdDiffs","IQRDiffs","MadDiffs"))

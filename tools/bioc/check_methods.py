@@ -158,7 +158,7 @@ my fit = mock: pca_h5(rank=just 2,block_size=2,file)
     for axis in ("row", "col"):
         for op in ("cumsums", "cumprods", "cummins", "cummaxs", "prods", "diffs 1",
                    "sd_diffs 1", "var_diffs 1", "mad_diffs 1", "iqr_diffs 1",
-                   "tabulates [0.0,3.0]", "set_means [[2,1],[0]]"):
+                   "tabulates [0.0,3.0]", "set_means [[2,1],[0]]", "set_sums [[2,1],[0]]"):
             check("series", f"a.{axis}_{op}")
         check("series", f"m.sparse_{axis}_diffs 1", suffix=".realize")
     yield "series", MATRICES + "use std::bioc::series::*\n", checks
@@ -321,6 +321,10 @@ my z = apply_columns t m
     check("delayed", "e.delayed_assay 0", "delayed_assay 0 e", ".realize")
     check("views", "v.delayed_assay 0", "delayed_assay 0 e", ".realize")
     check("views", "v.with_source_at 0 d", suffix=".as_experiment")
+    for axis in ("samples", "features"):
+        for op, arg in (("summarize", "1 median"), ("sum", "1"), ("mean", "1")):
+            name = f"{op}_{axis}_by"
+            check("views", f"labeled.{name} {arg}", f"{name} {arg} labeled.as_view", ".as_experiment")
     yield "annotations", MATRICES + EXPERIMENTS + """
 my fids = ["y","z","x"]
 my sids = ["d","a","b","c"]
