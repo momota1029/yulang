@@ -494,6 +494,55 @@ fn movie_score_rejects_invalid_cells_before_export() {
 #[cfg(feature = "pdf")]
 #[test]
 #[ignore = "requires movie Python packages and Yumark fonts"]
+fn movie_labels_follow_the_same_notes_and_curves_across_tempo_restarts() {
+    let book = Book::new("movie-labels-plan");
+    book.source(include_str!("../../../examples/yumark_movie/labels.yu"));
+    let run = book
+        .cli()
+        .args(["movie", "src/main.yu", "--plan", "-o", "marks.mp4"])
+        .output()
+        .unwrap();
+    stdout(run);
+    let timing: serde_json::Value =
+        serde_json::from_slice(&fs::read(book.0.join("marks.movie/timing.json")).unwrap()).unwrap();
+    let cue = &timing["cues"][0];
+    let effects = cue["effects"].as_array().unwrap();
+    let hits = |name: &str| {
+        let op = effects.iter().find(|op| op[2] == name).unwrap();
+        op[3].as_array().unwrap()
+    };
+    assert_eq!(hits("サビ").len(), 2);
+    assert_eq!(hits("サビ")[1]["frame"], 134);
+    assert_eq!(hits("ベル")[0]["frame"], 11); // The bell rests for half a beat.
+    for (label, sound, count) in [("キック", "kick", 12), ("ベル", "tines", 16)] {
+        let notes = cue["notes"].as_array().unwrap();
+        let starts = notes.iter().filter(|n| n["sound"] == sound);
+        assert_eq!(hits(label).len(), count);
+        assert_eq!(starts.clone().count(), count);
+        for (note, hit) in starts.zip(hits(label)) {
+            let sample = note["start"].as_u64().unwrap();
+            assert!(sample.abs_diff(hit["frame"].as_u64().unwrap() * 1600) <= 800);
+        }
+    }
+    let orb = effects.iter().find(|op| op[0] == "orb").unwrap();
+    let windows = orb[5].as_array().unwrap();
+    assert_eq!(windows.len(), 2);
+    for (i, window) in windows.iter().enumerate() {
+        assert_eq!(window[0], hits("サビ")[i]["frame"]);
+        for (path, curve) in [(2, 2 * i + 1), (3, 2 * i)] {
+            let audio = &cue["curves"][curve];
+            assert_eq!(window[path][1], audio[1]);
+            for (j, sample) in audio[0].as_array().unwrap().iter().enumerate() {
+                let frame = window[path][0][j].as_f64().unwrap();
+                assert!((frame * 1600.0 - sample.as_f64().unwrap()).abs() < 1e-6);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "pdf")]
+#[test]
+#[ignore = "requires movie Python packages and Yumark fonts"]
 fn movie_pattern_repetition_controls_phase_and_section_entries() {
     let book = Book::new("movie-compose-plan");
     book.source(include_str!("../../../examples/yumark_movie/compose.yu"));

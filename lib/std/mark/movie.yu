@@ -5,7 +5,7 @@ use std::mark::drawing::*
 use std::mark::score::{pitch, attack, score, read_score, read_drums}
 use std::mark::score_view::{piano_roll, clock}
 use std::mark::timbre_view::{timbre_view}
-use std::mark::performance::{performance, sound_source, as_sound, on_grid, movement, automation}
+use std::mark::performance::{performance, sound_source, as_sound, on_grid, movement, automation, music_mark}
 use std::mark::timbre::{timbre, morph, harmonics, envelope, decay, chorus, wave_cycle, validate_timbre}
 use std::mark::page::newpage
 use std::data::json::stringify
@@ -165,12 +165,38 @@ my sound_value(src:sound_source) = case src.moving:
         array [string "morph",integer m.beats,recipe m.left,recipe m.right]
 
 my levels(path:automation) = array: path.values.map: \x -> number x.show
+
+// Defer name resolution until all simultaneous parts have been collected.
+my linked(mode:str, name:str, d: _ -> [typography] rows) =
+    if name.trim == "": builtin::abort "expected a nonempty music label"
+    emit [string mode,string name]
+    my body = fragment d
+    if builtin::length body.items > 0: builtin::abort "use hit effects inside on or hits"
+    emit [string "end_mark"]
+
+pub on(name:str, d: _ -> [typography] rows) = linked "on" name d
+pub hits(name:str, d: _ -> [typography] rows) = linked "hits" name d
+
+// Pan and size take the same values as the voice's pan and gain.
+my motion(path:automation) = array [integer path.duration,levels path]
+pub orb({ink=ink(134,255,210),y=180,width=240,radius=36}, name:str, sweep:automation, size:automation) =
+    emit [string "orb",string name,color_value ink,integer y,integer width,integer radius,motion sweep,motion size]
+
+my mark_value(m:music_mark) =
+    my points = m.attacks.map: \hit ->
+        my (cell,accent) = hit
+        array [integer cell,boolean accent]
+    array [string m.name,integer m.start,integer m.cells,array points]
+
 my control(base:int, moving:opt movement) = case moving:
     nil -> integer base
     just m -> array [string "curve",integer m.start,integer m.path.duration,levels m.path]
 
 // Keep each clock's origin even when the first note follows a rest.
 pub conduct(song:performance) =
+    if builtin::length song.marks > 0:
+        emit [string "marks",integer song.division,integer song.cells,array (song.marks.map mark_value)]
+        ()
     if builtin::length song.tempos > 0:
         my spans = song.tempos.map: \s ->
             array [integer s.start,integer s.cells,integer s.path.duration,levels s.path]

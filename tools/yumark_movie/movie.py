@@ -24,7 +24,8 @@ def check_outputs(source, dest, folder, movie, sidecars=SIDECARS):
             inputs.add(source.parent / cue["clip"])
         inputs.update(
             source.parent / op[1]
-            for op in cue["effects"]
+            for effect in cue["effects"]
+            for op in (effect[4] if effect[0] == "linked" else [effect])
             if op[0] in ("sfx", "hit_sound")
         )
     inputs = {path.resolve() for path in inputs}

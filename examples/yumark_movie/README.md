@@ -21,6 +21,7 @@
 | [倍音から作る音色](previews/timbre.mp4?raw=true) | 15 秒 | [timbre.yu](timbre.yu) |
 | [8 拍で明るくなる和音](previews/morph.mp4?raw=true) | 8 秒 | [morph.yu](morph.yu) |
 | [8 拍で左から右へ](previews/breeze.mp4?raw=true) | 約 9 秒 | [breeze.yu](breeze.yu) |
+| [音に、名前を。](previews/labels.mp4?raw=true) | 約 9 秒 | [labels.yu](labels.yu) と [音に合わせる書き方](score.md#演奏に名前を付けて映像から呼ぶ) |
 | [16 音色の試聴](previews/palette.mp3?raw=true) | 40 秒 | [palette.yu](palette.yu) |
 | [関数で書くコード進行](previews/harmony.mp4?raw=true) | 16 秒 | [harmony.yu](harmony.yu) |
 | [同じラを弾き直すか、伸ばすか](previews/retune.mp4?raw=true) | 16 秒 | [retune.yu](retune.yu) |

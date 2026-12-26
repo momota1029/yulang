@@ -94,6 +94,63 @@ fn a_movie_score_can_be_rendered_without_pdf_or_fonts() {
 }
 
 #[test]
+fn labels_validate_in_a_movie_without_changing_the_recording() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let source = r#"use std::mark::movie::*
+use std::mark::performance::*
+use std::mark::score::*
+use std::mark::drawing::*
+my sweep = ramp 2 (-90) 90
+my swell = curve 2: \t -> 16.0+180.0*t*(1.0-t)
+my bells = mark "ベル": keys: read_score(". 0,7 - 3")
+my beat = track(division=3,"kick",read_drums "X..x..")
+my duo = mark "サビ": parallel [bells,beat]
+my band = pan sweep: gain swell: tempo (ramp 2 80 140) duo
+my tune = sequence [band,band]
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\stage(ink 10 25 40)
+
+"#;
+    let plain = source
+        .replace("mark \"サビ\": ", "")
+        .replace("mark \"ベル\": ", "");
+    let linked = format!(
+        r#"{source}\on("サビ"):
+    \pop(size=30)[A|B]
+
+\orb("サビ",sweep,swell)
+
+\conduct(tune)
+
+\hits("ベル"):
+    \burst(90)
+
+    \pulse(102)
+"#
+    );
+    let record = |body: &str| {
+        fs::write(dir.join("song.yu"), body).unwrap();
+        wav(dir).arg("song.yu").output().unwrap()
+    };
+    let output = record(&format!("{plain}\\conduct(tune)\n"));
+    assert!(output.status.success(), "{output:?}");
+    let path = dir.join("song.wav");
+    let baseline = fs::read(&path).unwrap();
+    let output = record(&linked);
+    assert!(output.status.success(), "{output:?}");
+    assert!(fs::read(&path).unwrap() == baseline);
+    let output = record(&linked.replace("hits(\"ベル\")", "hits(\"typo\")"));
+    assert!(!output.status.success());
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(err.contains("typo") && err.contains("ベル"), "{err}");
+    assert!(fs::read(&path).unwrap() == baseline);
+}
+
+#[test]
 fn a_failed_score_preserves_an_existing_recording() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();

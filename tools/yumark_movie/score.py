@@ -67,30 +67,43 @@ def _knots(origin, duration, segments, end, tempo):
         yield Fraction(duration)
 
 
+def curve_points(origin, end, duration, values, tempo, position, *, clip=False):
+    """Use the same beat knots for fractional frames and samples, including releases."""
+    times, levels = [], []
+    segments = len(values) - 1
+
+    def add(beat):
+        try:
+            pos = float(position(origin + beat))
+        except OverflowError as error:
+            raise ValueError("Score curve duration is too long") from error
+        if not math.isfinite(pos):
+            raise ValueError("Score curve duration is too long")
+        times.append(pos)
+        i, fraction = divmod(min(beat, Fraction(duration)) * segments / duration, 1)
+        level = values[i]
+        if fraction:
+            level += (values[i + 1] - level) * float(fraction)
+        levels.append(level)
+
+    for beat in _knots(origin, duration, segments, end, tempo):
+        if clip and origin + beat >= end:
+            break
+        add(beat)
+    if clip:
+        add(end - origin)
+    return [times, levels]
+
+
 def _schedule_curve(cue, control, division, count, tempo, samples):
     if type(control) is int:
         return control
     _, cell, duration, values = control
     origin = Fraction(cell, division)
     end = Fraction(count, division)
-    times, levels = [], []
-    segments = len(values) - 1
-    for beat in _knots(origin, duration, segments, end, tempo):
-        try:
-            pos = float(samples(origin + beat))
-        except OverflowError as error:
-            raise ValueError("Score curve duration is too long") from error
-        if not math.isfinite(pos):
-            raise ValueError("Score curve duration is too long")
-        times.append(pos)
-        i, fraction = divmod(beat * segments / duration, 1)
-        level = values[i]
-        if fraction:
-            level += (values[i + 1] - level) * float(fraction)
-        levels.append(level)
     # Share a single set of knots across every note and release in this part.
     curves = cue.setdefault("curves", [])
-    curves.append([times, levels])
+    curves.append(curve_points(origin, end, duration, values, tempo, samples))
     return {"curve": len(curves) - 1}
 
 

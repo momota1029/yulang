@@ -1,4 +1,4 @@
-"""Cue-local camera and overlays. Only hit frames and accents drive the motion."""
+"""Cue-local camera and overlays driven by hit streams and score curves."""
 
 from bisect import bisect_right
 from math import cos, exp, pi, sin, tau
@@ -12,15 +12,34 @@ class Motion:
         self.fps = fps
         self.frames = [hit["frame"] for hit in hits]
         self.accents = [hit["accent"] for hit in hits]
+        self.links = []
         self.layers = []
         for op in effects:
-            if op[0] == "pop":
+            if op[0] == "linked":
+                _, _, _, local_hits, ops = op
+                child = Motion(font, ops, local_hits, fps)
+                self.links.append(child)
+                self.layers.append(child)
+            elif op[0] == "pop":
                 _, color, x, y, size, text = op
                 self.layers.append(Pop(font, text.split("|"), color, size, x, y))
-            elif op[0] in ("burst", "ripple"):
+            elif op[0] in ("burst", "ripple", "orb"):
                 self.layers.append(op)
 
+    def operations(self, effects):
+        """Keep the authored order within each pass, including linked cameras and hops."""
+        links = iter(self.links)
+        for op in effects:
+            if op[0] == "linked":
+                child = next(links)
+                for inner in op[4]:
+                    yield child, inner
+            else:
+                yield self, op
+
     def seek(self, frame):
+        for child in self.links:
+            child.seek(frame)
         self.frame = frame
         self.index = bisect_right(self.frames, frame) - 1
         if self.index >= 0:
@@ -29,22 +48,22 @@ class Motion:
 
     def camera(self, c, effects):
         # In pixel space. Keep the actor strip independent of the camera.
-        for op in effects:
+        for stream, op in self.operations(effects):
             if op[0] == "cover":
                 # A 620 x 340 drawing starts at (10,8) pt. Allow one point
                 # of overscan so the white page edge never bleeds in.
                 scale = 360 / 338
                 c.translate(640 * (1 - scale), 360 - 356 * scale)
                 c.scale(scale, scale)
-            if self.index < 0:
+            if stream.index < 0:
                 continue
-            energy = (1 if self.accent else 0.65) * exp(-12 * self.age)
+            energy = (1 if stream.accent else 0.65) * exp(-12 * stream.age)
             if op[0] == "pulse":
                 scale = 1 + energy * (op[1] / 100 - 1)
                 c.translate(640 * (1 - scale), 360 * (1 - scale))
                 c.scale(scale, scale)
             if op[0] == "shake":
-                theta = self.index * 2.4 + 51 * self.age
+                theta = stream.index * 2.4 + 51 * stream.age
                 strength = 2 * op[1] * energy
                 c.translate(strength * cos(theta), strength * sin(theta))
 
@@ -68,13 +87,22 @@ class Motion:
             c.fill()
 
     def paint(self, c):
-        if self.index < 0:
-            return
         c.save()
         c.scale(2, 2)
+        self._paint(c)
+        c.restore()
+
+    def _paint(self, c):
         for layer in self.layers:
+            if isinstance(layer, Motion):
+                layer._paint(c)
+                continue
             if isinstance(layer, Pop):
-                layer.paint(c, self.index, self.age, self.accent)
+                if self.index >= 0:
+                    layer.paint(c, self.index, self.age, self.accent)
+                continue
+            if layer[0] == "orb":
+                _orb(c, layer, self.frame)
                 continue
             # Let earlier waves finish even when a new hit arrives.
             for i in range(self.index, -1, -1):
@@ -82,7 +110,40 @@ class Motion:
                 if age >= 0.5:
                     break
                 _wave(c, layer, age * 2, self.accents[i], i)
-        c.restore()
+
+
+def _sample(knots, frame):
+    times, levels = knots
+    i = bisect_right(times, frame)
+    if not i:
+        return levels[0]
+    if i == len(times):
+        return levels[-1]
+    t = (frame - times[i - 1]) / (times[i] - times[i - 1])
+    return levels[i - 1] + t * (levels[i] - levels[i - 1])
+
+
+def _orb(c, op, frame):
+    _, color, y, halfwidth, radius, windows = op
+    rgb = [v / 255 for v in color]
+    for start, stop, pan, size in windows:
+        if not start <= frame < stop:
+            continue
+        r = radius * _sample(size, frame) / 100
+        if r <= 0:
+            continue
+        x = 320 + halfwidth * _sample(pan, frame) / 100
+        # One opaque core up to radius r and a translucent halo beyond it.
+        glow = cairo.RadialGradient(x, y, 0, x, y, 2 * r)
+        glow.add_color_stop_rgb(0, *(0.72 + 0.28 * v for v in rgb))
+        glow.add_color_stop_rgb(0.36, *rgb)
+        glow.add_color_stop_rgb(0.5, *rgb)
+        glow.add_color_stop_rgba(0.51, *rgb, 0.36)
+        glow.add_color_stop_rgba(0.72, *rgb, 0.12)
+        glow.add_color_stop_rgba(1, *rgb, 0)
+        c.set_source(glow)
+        c.arc(x, y, 2 * r, 0, tau)
+        c.fill()
 
 
 def _wave(c, op, t, accent, index):

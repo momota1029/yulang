@@ -7,6 +7,7 @@ from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
+import labels
 import rhythm
 import score
 from synth import render_score
@@ -42,9 +43,10 @@ def parse(stdout):
     cover = False
     guide = tempo = None
     pending, cues = [], []
+    marks, block = [], None
 
     def finish(cue, beats, text):
-        nonlocal pending, parts, tempo
+        nonlocal pending, parts, tempo, marks
         if not isinstance(beats, (int, Fraction)) or beats <= 0:
             raise ValueError("Every cue needs a positive duration")
         if beats * 60 * FPS // 600 > MAX_FRAMES:
@@ -53,6 +55,11 @@ def parse(stdout):
             pending.insert(0, ["cover"])
         minimum = float(beats) if isinstance(beats, Fraction) else beats
         cue.update(caption=text, minimum=minimum)
+        if marks:
+            if not parts:
+                raise ValueError(f"Scene {page}: marks need a score")
+            cue["marks"] = marks
+            marks = []
         if tempo is not None:
             if not parts:
                 raise ValueError(f"Scene {page}: tempo needs a score")
@@ -68,9 +75,15 @@ def parse(stdout):
 
     def finish_performance():
         # Only perform can close a cue. Other simultaneous parts also set its length.
+        if block is not None:
+            raise ValueError(f"Scene {page}: expected end_mark for {block[2]!r}")
+        if marks and not parts:
+            raise ValueError(f"Scene {page}: marks need a score")
         if tempo is not None and not parts:
             raise ValueError(f"Scene {page}: tempo needs a score")
         if not any(map(score.is_performance, parts)):
+            if not marks:
+                labels.check_names(pending, {}, page)
             return
         beats = score_length(parts, None if tempo else bpm, page)
         cue = {"page": page, "actor": 0, "effects": pending}
@@ -92,6 +105,15 @@ def parse(stdout):
                     bpm, hosts = n, show
                     continue
             raise ValueError("Expected write_movie with bpm in 1..600")
+        if block is not None:
+            if item == ["end_mark"]:
+                if not block[4]:
+                    raise ValueError(f"Scene {page}: {block[1]} needs a hit effect")
+                pending.append(block)
+                block = None
+            else:
+                block[4].append(labels.inner(item, page))
+            continue
         match item:
             case ["music", str(path), int(gain), int(delay)] if (
                 not page and music is None
@@ -128,6 +150,17 @@ def parse(stdout):
             raise ValueError("Use card or scene before the first cue")
         cue = {"page": page, "actor": 0, "effects": pending}
         match item:
+            case ["marks", *_]:
+                marks.append(labels.packet(item, page))
+                continue
+            case ["on" | "hits" as mode, name]:
+                block = ["linked", mode, labels.name(name, page), [], []]
+                continue
+            case ["end_mark"]:
+                raise ValueError(f"Scene {page}: end_mark needs an on or hits block")
+            case ["orb", *_]:
+                pending.append(labels.orb(item, page))
+                continue
             case ["speak", actor, beats, speed, text, reading] if (
                 actor in CREDITS and 50 <= speed <= 200
             ):
@@ -235,9 +268,11 @@ def schedule(movie, folder: Path, voices):
     for cue in movie["cues"]:
         clock = None
         peak = bpm
+        length = 0
+        if "marks" in cue or "tempo" in cue:
+            length = score_length(cue["parts"], None, cue["page"])
         if "tempo" in cue:
             has_tempo = True
-            length = score_length(cue["parts"], None, cue["page"])
             clock = Tempo(cue["tempo"], bpm, length, FPS)
             peak = clock.peak
             if "pattern" in cue:
@@ -285,6 +320,7 @@ def schedule(movie, folder: Path, voices):
             offsets=offsets,
         )
         rhythm.grid_hits(cue, cursor, frame)
+        labels.resolve(cue, length, peak, FPS, lambda at: frame(cursor + at) - start, seconds)
         options = {"seconds": seconds} if has_tempo else {}
         if clock:
             options["tempo"] = cue["tempo"]
@@ -360,11 +396,11 @@ def mix(movie, folder, takes, target, score_path=None):
                 0.82 / max(abs(x).max(), 1e-6),
             )
             speech[start + BLOCK : start + BLOCK + len(x)] = x
-        for op in cue["effects"]:
+        for op, hits in labels.sounds(cue):
             if op[0] == "hit_sound":
                 _, path, gain = op
                 fx = decode(folder / path, 2)
-                for hit in cue["hits"]:
+                for hit in hits:
                     pos = start + hit["frame"] * BLOCK
                     level = gain / 100 * (1.0 if hit["accent"] else 0.65)
                     track[pos : pos + len(fx)] += fx[: n - pos] * level

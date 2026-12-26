@@ -19,6 +19,19 @@ from timeline import FPS
 FF = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
 
 
+def video_effects(effects):
+    """Skip audio-only directions without changing the cue used for timing and mixing."""
+    visible = []
+    for op in effects:
+        if op[0] == "linked":
+            inner = [effect for effect in op[4] if effect[0] != "hit_sound"]
+            if inner:
+                visible.append([*op[:4], inner])
+        elif op[0] not in ("sfx", "hit_sound", "chapter"):
+            visible.append(op)
+    return visible
+
+
 def export(movie, work, cache, envelope, font, elapsed, folder):
     subprocess.run(
         ["pdftoppm", "-png", "-r", "144", work / "storyboard.pdf", work / "page"],
@@ -69,9 +82,7 @@ def export(movie, work, cache, envelope, font, elapsed, folder):
                 bytearray(raw), cairo.FORMAT_ARGB32, 1280, 720
             )
         mouth = envelope[cue["start"] : cue["end"]]
-        effects = [
-            op for op in cue["effects"] if op[0] not in ("sfx", "hit_sound", "chapter")
-        ]
+        effects = video_effects(cue["effects"])
         hits = cue.get("hits", [])
         # Position in the movie, audio gain and chapter titles don't affect pixels.
         key = common.copy()
@@ -229,7 +240,9 @@ def encode(path, background, effects, cue, actor, mouth, motion, *, opaque=False
         opaque
         and len(mouth) > 1
         and any(op[0] == "cover" for op in effects)
-        and not any(op[0] in ("zoom", "pulse", "shake") for op in effects)
+        and not any(
+            op[0] in ("zoom", "pulse", "shake") for _, op in motion.operations(effects)
+        )
     )
     covered = None
     with subprocess.Popen(command, stdin=subprocess.PIPE) as ff:
@@ -268,11 +281,11 @@ def encode(path, background, effects, cue, actor, mouth, motion, *, opaque=False
             c.translate(10, 8)
             c.set_line_cap(cairo.LINE_CAP_ROUND)
             c.set_line_join(cairo.LINE_JOIN_ROUND)
-            for op in effects:
+            for stream, op in motion.operations(effects):
                 if op[0] in ("trace", "spot") and beat >= op[3]:
                     overlay(c, op, beat, beats, pen_beat)
                 if op[0] == "hop":
-                    motion.hop(c, op)
+                    stream.hop(c, op)
                 if op[0] == "markers":
                     markers(c, op, j)
             c.restore()

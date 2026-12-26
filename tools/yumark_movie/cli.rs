@@ -9,6 +9,7 @@ pub(super) fn run(args: &[String]) -> Result<ExitCode, String> {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     for (name, source) in [
         ("detect.py", include_str!("detect.py")),
+        ("labels.py", include_str!("labels.py")),
         ("rhythm.py", include_str!("rhythm.py")),
         ("motion.py", include_str!("motion.py")),
         ("pop.py", include_str!("pop.py")),

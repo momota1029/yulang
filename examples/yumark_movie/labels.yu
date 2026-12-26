@@ -1,0 +1,69 @@
+use std::mark::score::*
+use std::mark::performance::*
+use std::mark::movie::*
+use std::mark::drawing::*
+
+// One pair of curves for the sound and the picture.
+my sweep = ramp 8 (-100) 100
+my swell = curve 8: \t -> 16.0+208.0*t*(1.0-t)
+my held = adaptive: read_score(root=50,"0,7,14,17 - - - | - - - -")
+my wind = mark "風": pan sweep: gain swell: track(division=1,"pipe",held)
+my kick = mark "キック": drums: read_drums "X...x..x | X...x.x."
+my notes = read_score(root=62,". 7 14 - . 10 . 5 | . 7 . 17 . 14 12 -")
+my bells = mark "ベル": track(gain=48,"tines",notes)
+my band = mark "サビ": tempo (ramp 8 80 140): parallel [wind,kick,bells]
+my song = sequence [band,band]
+
+// The outline is the very same swell, sampled in beat space.
+my night = ink 12 28 46
+my rule = ink 44 77 92
+my paper = ink 234 246 245
+my mint = ink 104 244 202
+my coral = ink 255 130 103
+my gold = ink 255 213 105
+my muted = ink 141 176 191
+my outline(sign:float) =
+    my n = builtin::length(swell.values) - 1
+    (0..n).map: \i -> pt(9400.0+43200.0*i/n,13800.0+sign*51.6*swell.values[i])
+my panel() = drawing 62000 34000:
+    fill night: rect(pt(0,0),pt(62000,34000))
+    text_at(align="start",size=2320,ink=paper,pt(4500,3420),"音に、名前を。")
+    text_at(size=1460,ink=muted,pt(44900,3440),"サビ")
+    for i in 0..16:
+        my x = 9400+2700*i
+        my h = if builtin::int_mod(i,2) == 0: 5050 else: 360
+        paint pen(width=62,rule): line(pt(x,13800-h),pt(x,13800+h))
+    paint pen(width=76,rule): line(pt(5700,13800),pt(56300,13800))
+    for sign in [-1.0,1.0]:
+        paint pen(width=109,mint): polyline: outline sign
+    text_at(size=1320,ink=muted,pt(5530,13800),"L")
+    text_at(size=1320,ink=muted,pt(56470,13800),"R")
+    text_at(size=1410,ink=mint,pt(31000,20200),"風  /  音の位置と大きさ")
+    for i in 0..<2:
+        my x = 16000+30000*i
+        my color = if i == 0: coral else: gold
+        paint pen(width=110,color): circle(pt(x,25450),1470)
+        fill color: circle(pt(x,25450),740)
+        text_at(size=1640,ink=color,pt(x,30300),if i == 0: "キック" else: "ベル")
+
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\scene:
+    \panel()
+
+\cover()
+
+\on("サビ"):
+    \pop(x=548,y=35,size=19,ink=paper)[01 / 02|02 / 02]
+
+\orb(ink=mint,y=146,width=230,radius=55,"風",sweep,swell)
+
+\hits("キック"):
+    \ripple(x=160,y=270,width=4,ink=coral,43)
+
+\conduct(song)
+
+\hits("ベル"):
+    \burst(x=480,y=270,rays=10,ink=gold,44)

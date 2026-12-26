@@ -144,6 +144,66 @@ yulang play examples/yumark_movie/breeze.yu --watch
 yulang wav examples/yumark_movie/breeze.yu -o breeze.wav
 ~~~
 
+### 演奏に名前を付けて映像から呼ぶ
+
+[4 秒のベル](previews/echo.mp4?raw=true)では、回数が表示されてから半拍遅れてベルが鳴る。
+[echo.yu](echo.yu) では、同じ「ベル」を二度参照している。回数の表示は `\on`、
+光と波紋は `\hits` で指定する。譜面の最初の `.` を `12` に変えると、回数の表示と同時に光る。
+
+[音に、名前を。](previews/labels.mp4?raw=true)では、サビが戻ると右上の番号が変わる。
+左下の波紋はキック、右下の光はベルに合わせて出る。
+[原稿](labels.yu)のキックの `x` を一つ `.` に変えてみよう。音と波紋が一つずつ、サビの両方から消える。
+
+~~~text
+my kick = mark "キック": drums: read_drums "X...x..x | X...x.x."
+my band = mark "サビ": tempo (ramp 8 80 140): parallel [wind,kick,bells]
+my song = sequence [band,band]
+~~~
+
+`std::mark::performance` の `mark` は演奏を受け取って、名前を付けた演奏を返す。
+同じ区間内なら、`std::mark::movie` の `\conduct` の前後どちらからもその名前を参照できる。
+`performance` のレコードを直接作っている場合は、印の初期値として `marks:[]` を加える。
+
+~~~text
+\on("サビ"):
+    \pop(x=548,y=35,size=19)[01 / 02|02 / 02]
+
+\conduct(song)
+
+\hits("キック"):
+    \ripple(x=160,y=270,width=4,43)
+~~~
+
+| 命令 | タイミング |
+| --- | --- |
+| `\on("サビ")` | 名前を付けた演奏を置くたびに、その先頭。休符で始まっても反応する |
+| `\hits("キック")` | その演奏の各発音。休符と伸ばしている途中では反応しない |
+
+同時に鳴る和音は一回。同じ名前の複数の発音が同じフレームなら一回にまとめ、強い打点を優先する。
+ブロックには `\pop`、`\ripple`、`\burst`、`\hop`、`\pulse`、`\shake`、`\hit_sound` を複数書ける。
+外部音声の `\hit_sound` を使うときは動画用の書き出しが必要になる。
+`\hold` や台詞などで区間が終わると名前の範囲も終わる。名前を間違えると、その区間で使える名前が表示される。
+
+緑の玉は、伸ばしている和音と一緒に移動する。`sweep` と `swell` を音と絵の両方に渡している。
+
+~~~text
+my sweep = ramp 8 (-100) 100
+my swell = curve 8: \t -> 16.0+208.0*t*(1.0-t)
+my wind = mark "風": pan sweep: gain swell: track(division=1,"pipe",held)
+~~~
+
+~~~text
+\orb(y=146,width=230,radius=55,"風",sweep,swell)
+~~~
+
+`\orb` は指定した演奏の間だけ玉を描く。左右の位置は −100〜100 で、中央から左右に最大 `width` ポイント動く。
+大きさは 0〜200 で、100 のとき半径が `radius` ポイントになる。各回の先頭から曲線をたどり、テンポの変化にも従う。
+
+~~~sh
+yulang movie examples/yumark_movie/labels.yu --score -o labels.mp4
+yulang wav examples/yumark_movie/labels.yu -o labels.wav
+~~~
+
 ### 曲をテストする
 
 [band.yu](band.yu) で `yulang test examples/yumark_movie/band.yu` を実行すると、音を鳴らさずに曲の長さと音高を検査できる。

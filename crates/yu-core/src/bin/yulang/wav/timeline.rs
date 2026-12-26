@@ -1,6 +1,7 @@
 //! Read the versioned instructions from std::mark::movie. Timing is in beats
 //! until the final conversion to absolute sample positions.
 mod automation;
+mod labels;
 use super::synth::{Controls, Note, RATE, Sound};
 use automation::{Grid, Tempo};
 use num_bigint::BigInt;
@@ -43,6 +44,7 @@ struct Session {
     cursor: Beat,
     elapsed: Option<f64>,
     tempo: Option<Tempo>,
+    labels: labels::Labels,
     grid: u32,
     longest: Beat,
     perform: bool,
@@ -70,6 +72,7 @@ impl Session {
             cursor: Beat::zero(),
             elapsed: None,
             tempo: None,
+            labels: labels::Labels::default(),
             grid: 0,
             longest: Beat::zero(),
             perform: false,
@@ -82,6 +85,9 @@ impl Session {
     }
 
     fn apply(&mut self, name: &str, args: &[Value]) -> Result<(), String> {
+        if self.in_scene && self.labels.apply(name, args)? {
+            return Ok(());
+        }
         match (name, args) {
             ("scene" | "stage", []) if self.movie => {
                 if self.in_scene {
@@ -190,6 +196,7 @@ impl Session {
     }
 
     fn advance(&mut self, beats: Beat) -> Result<(), String> {
+        self.labels.finish(&self.longest)?;
         if self.longest > beats {
             return Err("part longer than cue".into());
         }
@@ -215,6 +222,9 @@ impl Session {
     }
 
     fn close(&mut self) -> Result<(), String> {
+        if self.longest.is_zero() {
+            self.labels.finish(&self.longest)?;
+        }
         if self.tempo.is_some() && self.longest.is_zero() {
             return Err("tempo needs a performance".into());
         }

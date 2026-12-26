@@ -11,7 +11,22 @@ pub struct voice {
     part:score, sound:sound_source, start:int, gain:int, pan:int,
     volume:opt movement, position:opt movement
 }
-pub struct performance {division:int, cells:int, tracks:list voice, tempos:list tempo_span}
+pub struct music_mark {name:str, start:int, cells:int, attacks:list (int,bool)}
+pub struct performance {
+    division:int, cells:int, tracks:list voice, tempos:list tempo_span, marks:list music_mark
+}
+
+// Freeze the extent of this particular group before parallel pads it or
+// sequence moves it. A chord has one attack, including its accent.
+pub mark(name:str, song:performance) =
+    if name.trim == "": builtin::abort "mark needs a nonempty music label"
+    my attacks = song.tracks.fold []: \all v ->
+        all + (v.part.events.map: \e -> (v.start+e.start,e.accent))
+    my tag = music_mark {name,start:0,cells:song.cells,attacks}
+    performance {
+        division:song.division,cells:song.cells,tracks:song.tracks,
+        tempos:song.tempos,marks:song.marks+[tag]
+    }
 
 // The function sees phase 0..1. Sample it once in Yulang for all voices.
 pub curve(n:int, shape:float -> float) =
@@ -44,12 +59,12 @@ my automate(level:bool, path:automation, song:performance) =
         my volume = if level: value else: v.volume
         my position = if level: v.position else: value
         voice {part:v.part,sound:v.sound,start:v.start,gain:v.gain,pan:v.pan,volume,position}
-    performance {division:song.division,cells:song.cells,tracks,tempos:song.tempos}
+    performance {division:song.division,cells:song.cells,tracks,tempos:song.tempos,marks:song.marks}
 
 pub tempo(path:automation, song:performance) =
     check path 1.0 600.0 "tempo needs values in 1..600 bpm"
     my tempos = [tempo_span {start:0,cells:song.cells,path}]
-    performance {division:song.division,cells:song.cells,tracks:song.tracks,tempos}
+    performance {division:song.division,cells:song.cells,tracks:song.tracks,tempos,marks:song.marks}
 
 role SoundInput 'a:
     type source
@@ -72,7 +87,7 @@ pub track({division=2,gain=50,pan=0}, sound, part:score) =
     if gain < 0 or gain > 200: builtin::abort "track needs gain in 0..200"
     if pan < -100 or pan > 100: builtin::abort "track needs pan in -100..100"
     my line = voice {part,sound:as_sound sound,start:0,gain,pan,volume:nil,position:nil}
-    performance {division,cells:part.cells,tracks:[line],tempos:[]}
+    performance {division,cells:part.cells,tracks:[line],tempos:[],marks:[]}
 
 pub keys part = track("keys",part)
 pub bass part = track("bass",part)
@@ -98,6 +113,7 @@ my combine(serial:bool, pieces:list performance) =
         builtin::int_div(n,gcd n p.division)*p.division
     my $tracks:list voice = []
     my $tempos:list tempo_span = []
+    my $marks:list music_mark = []
     my $cells = 0
     for p in pieces:
         my scale = builtin::int_div(division,p.division)
@@ -106,6 +122,11 @@ my combine(serial:bool, pieces:list performance) =
             builtin::abort "parallel needs one clock: apply tempo to the whole ensemble"
         for s in p.tempos:
             &tempos += [tempo_span {start:offset+scale*s.start,cells:scale*s.cells,path:s.path}]
+        for m in p.marks:
+            my attacks = m.attacks.map: \hit ->
+                my (cell,accent) = hit
+                (offset+scale*cell,accent)
+            &marks += [music_mark {name:m.name,start:offset+scale*m.start,cells:scale*m.cells,attacks}]
         for v in p.tracks:
             my start = offset+scale*v.start
             my part = if scale == 1: v.part else: augment scale v.part
@@ -114,7 +135,7 @@ my combine(serial:bool, pieces:list performance) =
             &tracks += [voice {part,sound:v.sound,start,gain:v.gain,pan:v.pan,volume,position}]
         my stop = offset+scale*p.cells
         if stop > $cells: &cells = stop
-    performance {division,cells:$cells,tracks:$tracks,tempos:$tempos}
+    performance {division,cells:$cells,tracks:$tracks,tempos:$tempos,marks:$marks}
 
 // Playback and score views use identical padded lanes.
 our on_grid(song:performance, v:voice) =
