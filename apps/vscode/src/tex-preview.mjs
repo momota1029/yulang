@@ -62,6 +62,9 @@ export function texProjection(data, name) {
     const originals = new Map(Object.entries(data.originals).filter(([k]) => inside(k)));
     const spans = new Map(Object.entries(data.spans).filter(([k]) => originals.has(k)));
     const commands = new Map(Object.entries(data.commands || {}).filter(([k]) => originals.has(k)));
+    // Inputs only participate in forward search. Clicking the resulting
+    // text on paper should still reveal the included source file.
+    const includes = new Map(Object.entries(data.includes || {}).filter(([k]) => originals.has(k)));
     return {
         files, images, inputs:new Set(data.inputs.filter(inside)), originals,
         pending:data.pending ?? 0, raw:data.raw ?? 0,
@@ -69,7 +72,8 @@ export function texProjection(data, name) {
             const original = originals.get(file);
             if (original === undefined) return;
             const offset = originalOffset(original,point);
-            return (closest([[file,commands.get(file) || []]],offset,false,true) ??
+            return (closest([[file,includes.get(file) || []]],offset,false,true) ??
+                closest([[file,commands.get(file) || []]],offset,false,true) ??
                 closest([[file,spans.get(file) || []]],offset,false))?.offset;
         },
         inverse(start,end) {

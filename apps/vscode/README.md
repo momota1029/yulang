@@ -27,6 +27,9 @@ or account is needed. Standalone Yumark preview uses only the VSIX.
    it unless `yumark.preview.followOnSave` is false. Click a word on the
    page to open its source. Navigation inside an expanded macro can land on
    the nearest literal text. Use Alt+click on a link to reach the source.
+   With a server that reports input locations, place the cursor on an
+   active `\input`, `\include` or `\subfile` to jump to the first mapped
+   word in that occurrence. Clicking the word returns to the included file.
 3. **Export PDF** proposes `name.yumark.pdf`. Preview alone creates no project
    files. The PDF is typeset by Yumark. LaTeX packages are interpreted only
    where supported. Check the footer for deferred blocks and unconverted math.

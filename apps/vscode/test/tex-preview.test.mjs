@@ -28,6 +28,21 @@ test("source search stays on UTF-8 boundaries across BOM and CRLF", () => {
     assert.equal(p.forward("../other.tex",{line:0,character:1}),undefined);
 });
 
+test("an input reveals the child, while inverse search stays in its body", () => {
+    const main = "% 日本語\r\n\\input{part}";
+    const call = Buffer.byteLength("% 日本語\r\n");
+    const data = {status:"preview",draft:"main.yu",files:{"main.yu":"A proof."},
+        inputs:["main.tex","part.tex"],images:{},
+        originals:{"main.tex":main,"part.tex":"proof."},spans:{"part.tex":[[0,6,2,8]]},
+        includes:{"main.tex":[[call,Buffer.byteLength(main),2,8]]}};
+    const p=texProjection(data,"view.yu");
+    assert.equal(p.forward("main.tex",{line:1,character:8}),2);
+    assert.equal(p.forward("main.tex",{line:0,character:2}),undefined);
+    assert.deepEqual(p.inverse(2,7),{path:"part.tex",text:"proof.",start:[0,0],end:[0,5]});
+    delete data.includes;
+    assert.equal(texProjection(data,"view.yu").forward("main.tex",{line:1,character:8}),undefined);
+});
+
 test("live TeX preview uses dirty buffers, real figures and split-file forward/inverse search",
     {skip:!process.env.FUZUKUE_SYNC_SERVER}, async t => {
     const root = await mkdtemp(join(tmpdir(),"Yumark preview "));
@@ -84,6 +99,11 @@ First paragraph.
     assert.ok(!build.error,JSON.stringify(build.error));
     const {hit} = await engine.request({op:"locate",file:"proof.yu",revision:1,offset:start});
     assert.equal(hit.placement.page,1);
+    const input = projected.forward("main.tex",{line:8,character:3});
+    assert.equal(Buffer.from(draft).subarray(input,input+4).toString(),"Here");
+    const opened = await engine.request({op:"locate",file:"proof.yu",revision:1,offset:input});
+    assert.equal(opened.hit.placement.page,1);
+    assert.equal(projected.inverse(input,input+4).path,"parts/proof.tex");
     assert.equal(projected.images.size,1);
     const [image] = projected.images.keys();
     const png = await previewBytes(dist,projected.images,image,new AbortController().signal,tr);
