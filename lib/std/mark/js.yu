@@ -5,7 +5,7 @@ use std::mark::tabular::{*, table, row, cells, cell, shortstack}
 use std::mark::drawing::*
 use std::mark::typeset::*
 use std::mark::print::{*, reference_rows}
-use std::mark::article::{*, write_article_with_equations, list_item, numbered_list, bullet_list, note, contents, center, author, affiliation, keywords}
+use std::mark::article::{*, write_article_with_equations, paragraph_group, float_block, list_item, numbered_list, bullet_list, note, contents, center, author, affiliation, keywords}
 
 pub use table
 pub use row
@@ -314,10 +314,9 @@ pub new_paragraph() = control "new-par"
 pub end_size n = control ("end-size " + n.show)
 pub flow = control
 pub group_block(tag: str, d: _ -> [typography] rows) =
-    my body = fragment d
-    my begin = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("group " + tag)}
-    my finish = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "endgroup"}
-    rows {items:[begin] + body.items + [finish],}
+    paragraph_group(tag, fragment d)
+pub figure_block = float_block true "figure"
+pub table_block = float_block true "table"
 // A formula index has an editable label, inline expression and locator.
 // Fractions are relative to the current line, not to the physical page.
 // A zero label width leaves the label in an unbroken, left-aligned box.

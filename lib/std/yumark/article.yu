@@ -131,6 +131,24 @@ pub article({chars=42,lines=38,leading=17,left = "none",right = "none",position 
     my pages() = page_setup(area=measure_grid grid,left=left,right=right,position=position,stock grid {})
     grid_output "pdf" output_path() manuscript style article_block (just:with_style pages() style) leading false false "" (grid_info grid)
 
+// A float and its caption share a scope. Keep the placement for the
+// document exporter. Print layouts still use their own page builder.
+our paragraph_group(tag: str, body: rows) =
+    my begin = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("group " + tag)}
+    my finish = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "endgroup"}
+    rows {items:[begin] + body.items + [finish],}
+our float_block japanese kind {place = "", centered = true, wide = false} (d: _ -> [typography] rows) =
+    my body = fragment d
+    if editor_latex:
+        my name = if wide: kind + "*" else: kind
+        my align = if centered: "centered" else: "plain"
+        paragraph_group(name + " " + align + " " + place, body)
+    else if japanese:
+        paragraph_group((if centered: "centered" else: "float"), body)
+    else: body
+pub figure_block = float_block false "figure"
+pub table_block = float_block false "table"
+
 // The label belongs to the caption. Inserting a figure or moving a table
 // therefore updates forward references independently of theorem numbering.
 my float_caption kind name {ref = ""} (d: _ -> [typography] rows) =

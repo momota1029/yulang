@@ -7,6 +7,7 @@ mod beamer;
 mod callout;
 use article::{ArticlePage, Class};
 mod display;
+mod groups;
 mod imported_diagram;
 mod imported_table;
 mod indent;
@@ -291,6 +292,7 @@ struct Index {
     cited: BTreeSet<String>,
     manual: BTreeSet<String>,
     document_captions: BTreeSet<&'static str>,
+    here_float: bool,
 }
 impl Index {
     fn label(&mut self, name: &str, family: &str, title: &str) -> Tex {
@@ -840,19 +842,15 @@ impl Paper {
                     continue;
                 }
                 if let Some(mode) = part.name.strip_prefix("group ") {
-                    if !matches!(mode, "same" | "centered" | "float") || groups.len() >= 48 {
-                        return Err("invalid paragraph group".into());
-                    }
-                    groups.push(mode);
-                    if mode != "same" {
-                        body.push_str("\n\\par\\addvspace{\\intextsep}\n");
-                    }
+                    let group = groups::Group::open(&groups, mode, body, index)?;
+                    groups.push(group);
                     continue;
                 }
                 if part.name == "endgroup" {
-                    if groups.pop().ok_or("unmatched end of paragraph group")? != "same" {
-                        body.push_str("\n\\par\\addvspace{\\intextsep}\n");
-                    }
+                    groups
+                        .pop()
+                        .ok_or("unmatched end of paragraph group")?
+                        .close(body);
                     continue;
                 }
                 if let Some(spec) = part.name.strip_prefix("graph ") {
@@ -1061,6 +1059,25 @@ impl Paper {
                     let label = index.label(heading.name, env, &heading.text)?;
                     let caption = take_text(&mut spans, index)?;
                     let name = escape(heading.text.trim())?;
+                    if let Some(owner) = groups::active(&groups) {
+                        if env != owner || long {
+                            return Err("caption does not match its floating environment".into());
+                        }
+                        if !body.ends_with('\n') {
+                            body.push('\n');
+                        }
+                        let default = match (page.is_some(), env) {
+                            (true, "figure") => "図",
+                            (true, _) => "表",
+                            (false, "figure") => "Figure",
+                            (false, _) => "Table",
+                        };
+                        if name != default {
+                            writeln!(body, r"\renewcommand{{\{env}name}}{{{name}}}").unwrap();
+                        }
+                        writeln!(body, r"\caption{{{}}}{label}", caption.trim()).unwrap();
+                        continue;
+                    }
                     if long
                         && env == "table"
                         && let Some(spec) = spans
@@ -1670,8 +1687,13 @@ impl Paper {
                 "\\usetikzlibrary{arrows.meta,decorations.pathreplacing,decorations.pathmorphing,matrix,positioning}\n",
             );
         }
+        if self.index.here_float {
+            out.push_str("\\usepackage{float}\n");
+        }
         if document.contains("\\captionof{") {
             out.push_str("\\usepackage{capt-of}\n");
+        }
+        if document.contains("\\captionof{") || document.contains("\\caption{") {
             if let Some(page) = self.page.as_ref().filter(|p| !p.is_native()) {
                 // jsclasses captions use a 9/13 design and a full CJK cell
                 // after the number. Scale from the actual body font.

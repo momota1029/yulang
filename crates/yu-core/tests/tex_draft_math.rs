@@ -1813,3 +1813,87 @@ $$ a=b $$
     let tex = render_latex(yu);
     assert!(tex.contains("Identity") && tex.contains("a = b"), "{tex}");
 }
+
+#[test]
+fn floating_captions_use_their_environment_and_original_placement() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+...
+
+\figure_block(place="!htbp"):
+    A picture.
+
+    \figcaption(ref="point"):
+        Point set.
+
+\table_block(place="t", centered=false, wide=true):
+    \tablecaption(ref="sample"):
+        Data.
+
+    Entries.
+"#;
+    let tex = render_latex(source);
+    for part in [
+        "\\begin{figure}[!htbp]\n  \\centering\n",
+        "  A picture.\n  \\caption{Point set.}\\label{point}\n\\end{figure}",
+        r"\end{figure}",
+        "\\begin{table*}[t]\n",
+        r"  \caption{Data.}\label{sample}",
+        "  Entries.\n\\end{table*}",
+    ] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+    assert_eq!(tex.matches(r"\centering").count(), 1, "{tex}");
+    for part in [
+        r"\captionof{",
+        r"\usepackage{float}",
+        r"\usepackage{capt-of}",
+    ] {
+        assert!(!tex.contains(part), "unexpected {part} in {tex}");
+    }
+}
+
+#[test]
+fn floating_japanese_figures_keep_fixed_placement_and_ordinary_captions() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+jsarticle(manuscript::get())
+...
+
+\figure_block(place="H"):
+    甲乙。
+
+    \figcaption(ref="fig"):
+        図版。
+
+\table_block:
+    \tablecaption(ref="t"):
+        表題。
+
+    甲乙。
+
+\figcaption(ref="outside"):
+    図外。
+"#,
+    );
+    for part in [
+        r"\usepackage{float}",
+        r"\usepackage{capt-of}",
+        "\\begin{figure}[H]\n  \\centering\n",
+        "  甲乙。\n  \\caption{図版。}\\label{fig}\n\\end{figure}",
+        "\\begin{table}\n  \\centering\n",
+        r"  \caption{表題。}\label{t}",
+        r"\captionof{figure}{図外。}\label{outside}",
+    ] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+    assert_eq!(tex.matches(r"\captionof{").count(), 1, "{tex}");
+}
