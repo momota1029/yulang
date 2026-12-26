@@ -43,6 +43,42 @@ nil
 | `\|` | 読みやすい位置で区切る。マス数は増えない。 |
 | `read_drums "X.x."` | 打楽器の譜面を読む。`X`は強い打音、`x`は通常の打音、`.`は休符。 |
 
+## `note`、`pause`、`phrase`で演奏を書き、`fold_music`で長さを数える
+
+`std::mark::music`の`note 0 2`は中央のドを2マス鳴らす。最初の数は中央のドからの半音差である。
+`pause 1`で1マス休み、`phrase`で手持ちの譜面を和音や調律ごと差し込む。
+`note`と`pause`の長さには正の整数を指定する。
+
+```yulang
+use std::mark::music::*
+use std::mark::score::*
+
+my exercise() =
+    note 0 2
+    pause 1
+    phrase: read_score("0,4,7 -")
+
+my part = transcribe: exercise()
+my count(acc:int, piece:score) = acc + piece.cells
+say part.cells
+say: builtin::length part.events
+say: fold_music 0 count: exercise()
+```
+
+```text
+5
+2
+5
+```
+
+`exercise`は`playing`という[エフェクト](./effects.md)で音符や休符を送る。
+`transcribe`はそれらを一つの譜面につなぐ。全体は2＋1＋2で5マスだが、音が鳴り始めるのは単音と和音の2回である。
+`fold_music`は休符を含む3回の呼び出しごとに`count`へそれまでの合計と今回の譜面を渡す。
+この例では`exercise()`を2回実行する。一度の演奏を使い回すには`part`を保存しておこう。
+
+[`garden.yu`](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/garden.yu)は同じ演奏を譜面と花の絵に変える。
+音の出る瞬間に絵を動かす例は[ベルと波紋の入門](./first-sync.md)にある。
+
 ## `track`、`parallel`、`sequence`で演奏を組む
 
 `track`は譜面に音色を割り当て、1拍を`division`マスに分ける。既定は2マス。

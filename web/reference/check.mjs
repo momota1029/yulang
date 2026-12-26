@@ -40,7 +40,7 @@ function checkEdition(lang, base) {
 
   const ja = lang === "ja";
   for (const [term, page] of [
-    ["ＣＳＶ", "numeric"], ["..<", "collections"], ["$x", "control"],
+    ["ＣＳＶ", "dataframes"], ["numeric_column", "numeric"], ["..<", "collections"], ["$x", "control"],
     ["::", "modules"], [":", "functions"], ["+", "operators"], ["|", "functions"],
     [ja ? "部分適用" : "partial application", "functions"],
     [ja ? "パイプライン" : "pipeline", "functions"], ["--types", "cli"], [":type", "cli"],
@@ -52,6 +52,12 @@ function checkEdition(lang, base) {
     [ja ? "ゲーム" : "games", "games", "frame_timing"],
     [ja ? "音楽" : "music", "music", "read_score"],
     [ja ? "動画" : "video", "video", "write_movie"],
+    ["interpolate_at", "dataframes", "interpolate_at"],
+    ["annotate_samples", "matrices", "annotate_samples"],
+    ["geom_encircle", "first-chart", "geom_encircle"],
+    ["sprite_at", "sprites", "sprite_at"],
+    ["fold_music", "music", "fold_music"],
+    ["\\hits", "first-sync", "hits"],
   ]) {
     const topic = lookup(index, term).topics[0];
     assert.equal(topic?.link.split("#")[0], page + ".html", lang + " " + term);

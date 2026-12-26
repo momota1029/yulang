@@ -75,7 +75,7 @@ The same download appears on the tutorial and gallery pages.
 Keep the other examples short and pair each `yulang` block with its output as usual.
 
 When the program changes, run the downloaded file following the tutorial and refresh the corresponding files in [previews](./previews/).
-The PDF and its thumbnail use the edition's language. The game frame, audio, and silent video are shared.
+The PDFs, the bell video, and their thumbnails use the edition's language. The game frame, chord audio, and silent video are shared.
 For Solar Snap, the preview shows the drawing at 1.28 seconds with no keys pressed.
-The audio image shows the waveform of `chord.wav`, and the video poster comes from `scene.mp4` at 1.86 seconds.
+The audio image shows the waveform of `chord.wav`, and the video posters show `scene.mp4` at 1.86 seconds and `echo-*.mp4` at frame 11 (counting from zero).
 Check playback and downloads in both editions after building.

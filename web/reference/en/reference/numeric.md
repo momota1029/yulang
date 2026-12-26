@@ -2,6 +2,7 @@
 
 Use `array` for frequent access by index, and `vec` and `mat` for dot products and matrix multiplication.
 In Yulang 0.2.0-preview, `std::stats` summarizes sequences of numbers and `std::bioc::matrix` summarizes rows and columns.
+Use [data frames](./dataframes.md) to give CSV columns types and [matrices with IDs](./matrices.md) to line up columns in different orders.
 
 ## Choose between `array` and `list`
 

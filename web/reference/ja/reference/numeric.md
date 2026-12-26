@@ -2,6 +2,7 @@
 
 添字で値を頻繁に読み出すには`array`、内積や行列積には`vec`と`mat`を使う。
 0.2.0-previewの標準ライブラリでは、`std::stats`で数値列を、`std::bioc::matrix`で表の行と列を集計できる。
+[データフレーム](./dataframes.md)では列の型を指定してCSVを読み、[ID付きの行列](./matrices.md)では列の順序が違う表を照合する。
 
 ## `array`と`list`を使い分ける
 

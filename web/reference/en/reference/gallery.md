@@ -1,9 +1,25 @@
 # Project gallery
 
 Choose a finished piece to open its tutorial, or download the `.yu` file to try it locally.
-You can listen to the chord and watch the firefly right here.
+Play the chord or watch either video here. The bell clip includes sound.
 
 <div class="project-grid">
+
+<ProjectPreview project="first-chart">
+
+[Three rooms, twelve echoes](./first-chart.md)
+
+**Data analysis** · Do echoes sound more alike in the same room? Group the points by morning and afternoon to compare.
+
+</ProjectPreview>
+
+<ProjectPreview project="first-sync">
+
+[Ripples on a bell strike](./first-sync.md)
+
+**Music and video** · Watch for the title and the first ripple. Move a rest to make them appear together.
+
+</ProjectPreview>
 
 <ProjectPreview project="first-document">
 

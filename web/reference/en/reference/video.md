@@ -5,6 +5,7 @@ Yulang 0.2.0-preview exports 1280 × 720 pixels at 30 frames per second (fps).
 This example shows a title for one second, then draws a line through three points in the next second.
 
 Tutorial · [Animate a firefly over a lake in three seconds](./first-video.md).
+[Ripples on a bell strike](./first-sync.md) shows how to time an effect to the start of a passage or to each note.
 
 ## Set up the export tools
 

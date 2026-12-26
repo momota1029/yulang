@@ -44,6 +44,43 @@ The function `highest_hz` returns the highest frequency wrapped in `just`, or `n
 | `\|` | Separate groups for readability without adding cells. |
 | `read_drums "X.x."` | Read a drum pattern. `X` marks an accented hit, `x` a regular hit, and `.` a rest. |
 
+## Write a performance with `note`, `pause`, and `phrase` and count cells with `fold_music`
+
+In `std::mark::music`, `note 0 2` holds middle C for two cells. The first number counts semitones from middle C.
+`pause 1` adds one silent cell. `phrase` inserts an existing score, preserving its chords and tuning.
+Give `note` and `pause` a positive integer duration.
+
+```yulang
+use std::mark::music::*
+use std::mark::score::*
+
+my exercise() =
+    note 0 2
+    pause 1
+    phrase: read_score("0,4,7 -")
+
+my part = transcribe: exercise()
+my count(acc:int, piece:score) = acc + piece.cells
+say part.cells
+say: builtin::length part.events
+say: fold_music 0 count: exercise()
+```
+
+```text
+5
+2
+5
+```
+
+`exercise` sends notes and rests through the `playing` [effect](./effects.md).
+`transcribe` joins the pieces into one score. The durations add up to five cells (2 + 1 + 2).
+Only two events start sounds, one for the single note and one for the chord.
+`fold_music` calls `count` three times, once per piece including the rest. Each call receives the running total and the next score.
+This example runs `exercise()` twice. Keep `part` to reuse the result of a single performance.
+
+[`garden.yu`](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/garden.yu) turns one performance into both a score and a drawing of flowers.
+See [Ripples on a bell strike](./first-sync.md) to animate a drawing when a note starts.
+
 ## Arrange voices with `track`, `parallel`, and `sequence`
 
 Use `track` to assign a sound to a score. Its `division` parameter sets the number of cells per beat and defaults to 2.

@@ -5,6 +5,7 @@ To control when to read input and show the picture, use `window` from [`std::win
 Hit detection and replay also work without opening a window.
 
 Tutorial · [Build a game about photographing an eclipse](./first-game.md).
+In [Sprites and cameras](./sprites.md), you score points by clicking a moving gem.
 
 ## Run the games with the `window` feature
 

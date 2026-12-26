@@ -15,6 +15,8 @@ Visit the [project gallery](./gallery.md) to see the results and download the pr
 | [Games](./games.md) | [Photograph an eclipse in Solar Snap.](./first-game.md) | A desktop build with the `window` feature to open a window. |
 | [Music](./music.md) | [Compare two timbres in a WAV file.](./first-music.md) | The native CLI for WAV files. Direct playback also needs the `playback` feature. |
 | [Video](./video.md) | [Animate a firefly in a three-second MP4.](./first-video.md) | A typesetting setup, Python with the video dependencies, FFmpeg and related tools. Dialogue also needs speech synthesis. |
+| [Data analysis](./matrices.md) | [Compare echoes in three rooms in a PDF.](./first-chart.md) | The CLI for calculations and fonts for the PDF. |
+| [Music and video](./video.md) | [Send out a ripple with each bell strike.](./first-sync.md) | The video setup above. No speech synthesis required. |
 
 ## Find a task
 
@@ -34,6 +36,9 @@ Visit the [project gallery](./gallery.md) to see the results and download the pr
 | Split a string or read JSON | [Strings, regular expressions, and JSON](./text.md) |
 | Parse part of the input | [Parsers, `rule`, and `read_prefix`](./parsers.md) |
 | Multiply matrices or summarize CSV data | [Arrays, vectors, statistics, and missing values](./numeric.md) |
+| Join tables or total sales by shop | [Data frames, `join_left`, and `grouped`](./dataframes.md) |
+| Match columns by ID or find principal components | [Labeled matrices, sparse matrices, and PCA](./matrices.md) |
+| Click a moving object in a game | [Sprites, cameras, and coordinate transforms](./sprites.md) |
 | Read a file or find a library for a task | [Standard library and example programs](./library.md) |
 
 ## Look up a symbol

@@ -1,9 +1,25 @@
 # 作品集
 
 作品名から作り方を読める。手元で試すには、各作品の`.yu`ファイルを保存しよう。
-和音の聴き比べと蛍の動画は、このページで再生できる。
+和音と2本の動画は、このページで再生できる。ベルの動画には音が入っている。
 
 <div class="project-grid">
+
+<ProjectPreview project="first-chart">
+
+[3つの部屋、12回の反響](./first-chart.md)
+
+**データ分析** · 音の響きが似ているのは、同じ部屋で測ったときだろうか。朝と午後で点を囲み直してみよう。
+
+</ProjectPreview>
+
+<ProjectPreview project="first-sync">
+
+[ベルの音に波紋を合わせる](./first-sync.md)
+
+**音楽と動画** · ベルを鳴らす前の休符を移し、文字と最初の波紋を同時に出してみよう。
+
+</ProjectPreview>
 
 <ProjectPreview project="first-document">
 
