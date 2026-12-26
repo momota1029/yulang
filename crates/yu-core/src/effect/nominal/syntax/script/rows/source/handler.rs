@@ -1672,12 +1672,12 @@ pub(super) fn solve_body(
             }) && !d.attached.has(name)
             {
                 if matches!(name.as_str(), "show" | "say")
-                    && !d.effects.catalog.has_method(name)
+                    && !d.effects.catalog.has_method_at(name, &dot.node)
                     && solved.empty_receiver(dot.action)
                     && let Some(owner) = g.closed_structure(dot.value).or_else(|| {
                         written_display_receiver(g, &dot).filter(|owner| {
                             name == "show"
-                                || (!d.effects.catalog.has_method("show")
+                                || (!d.effects.catalog.has_method_at("show", &dot.node)
                                     && d.shapes.get(*owner).is_some_and(|shape| {
                                         !shape
                                             .ordered
@@ -1765,7 +1765,10 @@ pub(super) fn solve_body(
                 continue;
             }
             let parents = solved.known(dot.action, &d.effects.catalog);
-            if let Some((method, h)) = d.effects.catalog.inferred_method(name, parents.into_iter())
+            if let Some((method, h)) =
+                d.effects
+                    .catalog
+                    .inferred_method(name, parents.into_iter(), &dot.node)
             {
                 if solved.possible_field(dot.value, &dot.key) {
                     schedule.invalid =
@@ -1856,7 +1859,7 @@ pub(super) fn solve_body(
                     // A previous field contributes its row as a predecessor,
                     // even when pure. When no effect method of this name
                     // exists, that edge cannot compete with a record field.
-                    && (solved.empty_receiver(dot.action) || !d.effects.catalog.has_method(name))
+                    && (solved.empty_receiver(dot.action) || !d.effects.catalog.has_method_at(name, &dot.node))
                     // A same-named field on another visible declaration
                     // must not hide a missing projection on an opaque one.
                     // A private representation cannot supply a field here.
@@ -1886,7 +1889,7 @@ pub(super) fn solve_body(
                         && dot.index.is_none()
                         && !waiting.contains(&dot.action)
                         && solved.empty_receiver(dot.action)
-                        && !d.effects.catalog.has_method(name)
+                        && !d.effects.catalog.has_method_at(name, &dot.node)
                         && !value_method(d, name, &dot.node)
                         && !solved.possible_field(dot.value, &dot.key)
                         && let Some(base) = scalar(dot.value)
@@ -1974,7 +1977,7 @@ fn structural_field<'a>(d: &Driver<'_>, dot: &'a Dot) -> Option<&'a String> {
             .is_some_and(|all| all.has_method(name))
         && !d.attached.projected_fields.contains(name)
         && !d.local_library_field(name, &dot.node)
-        && !d.effects.catalog.has_method(name))
+        && !d.effects.catalog.has_method_at(name, &dot.node))
     .then_some(name)
 }
 

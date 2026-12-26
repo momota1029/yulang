@@ -456,7 +456,7 @@ impl Link {
     fn wide_declaration(&self, i: usize) -> bool {
         let item = &self.items[i];
         let head = match item.kind() {
-            K::BindingStatement | K::ActDeclaration | K::ErrorDeclaration => item.first_child(),
+            K::BindingStatement | K::ErrorDeclaration => item.first_child(),
             _ => None,
         };
         visibility(head.as_ref().unwrap_or(item)) == Some(true)

@@ -26,6 +26,7 @@ pub(super) struct Methods {
     watched: Vec<Rc<Vec<u64>>>,
     bodies: Vec<Rc<Template>>,
     owners: Vec<String>,
+    parents: Vec<u64>,
 }
 
 pub(in super::super) struct Receiver {
@@ -72,13 +73,28 @@ impl Catalog {
         self.methods.names.contains_key(name)
     }
 
+    pub(in super::super) fn has_method_at(&self, name: &str, site: &Node) -> bool {
+        let Some(&id) = self.methods.names.get(name) else {
+            return false;
+        };
+        self.methods.watched[id as usize].iter().any(|&parent| {
+            self.methods
+                .scope
+                .effect_methods
+                .contains_key(&(parent, id))
+                && self.method_visible(parent, name, site)
+        })
+    }
+
     pub(in super::super) fn inferred_method(
         &self,
         name: &str,
         parents: impl Iterator<Item = u64>,
+        site: &Node,
     ) -> Option<(usize, rows::Handler)> {
         let id = *self.methods.names.get(name)?;
-        match self.methods.scope.resolve(id, Some(&[]), parents) {
+        let visible = parents.filter(|&parent| self.method_visible(parent, name, site));
+        match self.methods.scope.resolve(id, Some(&[]), visible) {
             Selection::Unique(Target::Effect(_, i)) => Some((
                 i as usize,
                 self.row_handler(&self.methods.bodies[i as usize])?,
@@ -172,6 +188,7 @@ impl Catalog {
                 .effect_methods
                 .insert((parent, name), m.bodies.len() as u64);
             m.owners.push(owner);
+            m.parents.push(parent);
             m.bodies.push(Rc::new(spec));
         }
         for parents in &mut self.methods.watched {
@@ -184,6 +201,9 @@ impl Catalog {
 
     pub(in super::super) fn method(&self, owner: &str, key: &str, site: &Node) -> Option<Data> {
         let parent = self.family(owner, site)?.0;
+        if !self.method_visible(parent, key, site) {
+            return None;
+        }
         self.methods
             .lookup(parent, key)
             .map(|spec| Data::Handler(spec, None))
@@ -192,6 +212,9 @@ impl Catalog {
 
     pub(in super::super) fn companion(&self, owner: &str, key: &str, site: &Node) -> Option<&Data> {
         let parent = self.family(owner, site)?.0;
+        if !self.method_visible(parent, key, site) {
+            return None;
+        }
         self.methods.functions.get(&parent)?.get(key)
     }
 }
@@ -244,6 +267,7 @@ impl Driver<'_> {
             let methods = &self.effects.catalog.methods;
             let Some(name) = tokens(node)
                 .find(|t| t.kind() == K::Identifier)
+                .filter(|t| self.effects.catalog.has_method_at(t.text(), node))
                 .and_then(|t| methods.names.get(t.text()).copied())
             else {
                 continue;
@@ -276,10 +300,12 @@ impl Driver<'_> {
             return Ok(value);
         }
         let catalog = &self.effects.catalog;
+        let spelling = identifier(site)?;
         let visible = self.effects.sends[region.start..]
             .iter()
             .filter(|q| !q.hidden.contains(&owner))
-            .map(|q| catalog.ops[q.operation].mark.parent);
+            .map(|q| catalog.ops[q.operation].mark.parent)
+            .filter(|&parent| catalog.method_visible(parent, &spelling, site));
         // A default that can request the operation need not run in
         // this particular instance. Keep the SCC's chosen method.
         let selected = if let Some(&id) = self.decisions.method_plans.get(site) {
@@ -293,6 +319,9 @@ impl Driver<'_> {
                 _ => return Err(error(site, Cause::Unknown(identifier(site)?))),
             }
         };
+        if !catalog.method_visible(catalog.methods.parents[selected], &spelling, site) {
+            return Err(error(site, Cause::Unknown(spelling)));
+        }
         if self.depth >= 64 {
             return Err(unsupported(site));
         }

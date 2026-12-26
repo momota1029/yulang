@@ -421,3 +421,22 @@ fn a_missing_or_ambiguous_effect_member_is_rejected_in_unused_functions() {
     assert_eq!(dormant_issue.cause, issue.cause);
     assert_eq!(dormant_issue.range, issue.range);
 }
+
+#[test]
+fn effect_visibility_is_checked_before_cps_lowering() {
+    use yu_core::effect::nominal::syntax::script::cps::Error;
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("main.yu");
+    let lib = Prelude::standard().unwrap();
+    let source = "use realm/ops::ask as q\nsay: catch q::hidden():\n    q::hidden(), k -> k 4\n";
+    fs::write(
+        root.path().join("ops.yu"),
+        "pub act ask:\n    pub get: () -> int\n    our hidden: () -> int\n",
+    )
+    .unwrap();
+    fs::write(&file, source).unwrap();
+    let Err(Error::Script(issue)) = lib.compile_cps_program_at(source.into(), Some(&file)) else {
+        panic!("an out-of-band operation must be rejected before CPS selection");
+    };
+    assert_eq!(issue.cause, Cause::Unknown("hidden".into()));
+}

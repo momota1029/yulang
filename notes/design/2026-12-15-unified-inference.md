@@ -1431,6 +1431,28 @@ operation の呼び出し、ハンドラの腕、`fail`、effect 行の `[o::ask
 したがって核の規則は加えない。二つの宣言に同じ番号を割り当てないことは宣言の登録が保証し、
 対応の作り方と同じく Rust のテストで確かめているだけで、証明はない。
 
+[§2.2, §2.6](../../spec/02-declarations.md) の `act` の公開名は、別 band からは `pub`
+又は公開された再公開名を引く。各 band の識別子にはロードした band のルートの scope を使い、
+同じファイル内の module と別ファイルの子 module はその識別子を共有する。
+同じ realm の異なる版をロードしたときも識別子を共有しない。別名の綴りや宣言した realm の名前では比較しない。
+
+公開された `act` の中の `our` operation および companion の method と関数は、宣言した band の
+内側でだけ名前を選べる。別 band からの明示呼出し・ハンドラの腕には、元の宣言と使用位置を比較して
+この条件を適用する。公開の別名にしても operation ID と元の band は変えない。
+effect 行からの method 探索でも、捕捉できる親のうち名前を読む位置で可視な member のみを候補にする
+（[§5.8a](../../spec/05-effects.md)）。普通の field や role の選択では不可視の member を effect method の候補に入れない。
+role の早期選択を避ける保守的な判定は、従来どおり通常の探索へ戻る場合がある。
+組込みライブラリの非公開 operation のソース範囲と host capability の検査は別に維持する。
+
+行には同じ effect の非公開 operation ID も含める。名前を読む位置の可視性は、すでに解決した operation、
+関数値、その境界の重み、型の行や実行中の要求に適用する制限ではない。
+これは §6 が受け取る名前解決済みの宣言と候補を作る入口の検査であり、`ValidDecls` の意味や
+型判断・実行の規則を変えない。
+[MethodVisibility](../../lean/Yulang/MethodVisibility.lean) は band を比較する規則のうち直接 companion
+選択を扱うが、この実装の source-to-core 対応を証明するものではない。
+別 band の `act` を含むプログラム全体の register CPS への変換と、任意の companion member の
+再公開・型や role の可視性一般はこの検査によって拡張しない。
+
 `use ask::*` のように operation を開く形、`use bad::*` で開いた `error` の variant、`enum` への `impl` と `with:`、
 `enum` からの `cast`、`error` と `act` の引数に書いた構造体と `enum` は、一つのファイルでも現在の実装では受け付けない。
 

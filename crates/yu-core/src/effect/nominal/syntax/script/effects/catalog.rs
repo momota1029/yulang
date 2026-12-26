@@ -29,6 +29,9 @@ pub(in super::super) struct Catalog {
     // A library may expose the effect in a signature but keep the
     // operations implementing its public functions inside the module.
     local_operations: HashMap<usize, Node>,
+    // Source visibility belongs to the original declaration. Aliases
+    // and re-exports may rename a family but do not widen its members.
+    authored: HashMap<u64, AuthoredAct>,
     pub(in super::super) lexical_arm_exports: Rc<HashMap<Node, String>>,
     // Host capabilities belong to declaration identities. A local
     // declaration with the same spelling is an ordinary effect.
@@ -45,6 +48,13 @@ pub(in super::super) struct Catalog {
     unresolved_return_rows: Vec<(usize, Node)>,
     // Declared row bounds, not additional VM requests or permissions.
     return_rows: HashMap<usize, Box<[rows::Operation]>>,
+}
+
+#[derive(Clone)]
+struct AuthoredAct {
+    band: usize,
+    operations: std::collections::HashSet<usize>,
+    methods: std::collections::HashSet<String>,
 }
 
 #[derive(Clone)]
@@ -489,6 +499,16 @@ impl Catalog {
             let key = key.as_deref().unwrap_or(&name);
             self.register(&head, key, base, params.len())?
         };
+        if script_act && let Some(band) = self.modules.band(node) {
+            self.authored.insert(
+                parent,
+                AuthoredAct {
+                    band,
+                    operations: Default::default(),
+                    methods: Default::default(),
+                },
+            );
+        }
         let family = (!params.is_empty()).then(|| {
             Arc::new(rows::Family {
                 name: self.label(parent, &name).to_owned(),
@@ -501,7 +521,14 @@ impl Catalog {
         for stmt in acts::statements(&block) {
             let binding = one(&stmt, K::BindingStatement)?;
             let (pat, body) = acts::member_parts(&binding, &[K::OurKw, K::PubKw])?;
+            let band_local = binding
+                .first_child()
+                .is_some_and(|header| tokens(&header).any(|t| t.kind() == K::OurKw));
             if let Some(body) = body {
+                if band_local && let Some(access) = self.authored.get_mut(&parent) {
+                    let id = pat.first_child().ok_or_else(|| unsupported(&pat))?;
+                    access.methods.insert(identifier(&id)?);
+                }
                 if pat
                     .children()
                     .any(|p| p.kind() == K::PatternCallTail && p.children().count() != 1)
@@ -707,14 +734,14 @@ impl Catalog {
             if entries.insert(key.clone(), self.ops.len()).is_some() {
                 return Err(error(&id, Cause::Duplicate(key)));
             }
-            if module.is_some()
-                && !host
-                && binding
-                    .first_child()
-                    .is_some_and(|header| tokens(&header).any(|t| t.kind() == K::OurKw))
-            {
-                self.local_operations
-                    .insert(self.ops.len(), node.ancestors().last().unwrap());
+            if band_local {
+                if module.is_some() && !host {
+                    self.local_operations
+                        .insert(self.ops.len(), node.ancestors().last().unwrap());
+                }
+                if let Some(access) = self.authored.get_mut(&parent) {
+                    access.operations.insert(self.ops.len());
+                }
             }
             self.ops.push(Signature {
                 family: family.clone(),
@@ -899,7 +926,13 @@ impl Catalog {
         if !self.modules.slot(name, site).is_none_or(own) {
             return None;
         }
-        let local = self.names.get(name).copied();
+        // Linked authored families can be found only through the resolved
+        // source table above, not the entry's raw registration spelling.
+        let local = self
+            .names
+            .get(name)
+            .copied()
+            .filter(|(parent, _)| !self.authored.contains_key(parent));
         if local.is_none() {
             match name {
                 "net_err" => return self.names.get(net::ERROR).copied(),
@@ -978,12 +1011,21 @@ impl Catalog {
             return Err(unsupported(pat));
         }
         let name = identifier(&op)?;
-        let written = match qualified
-            .then(|| self.exported_operation(&owner_id, &name))
-            .flatten()
-        {
-            Some(id) => Ok(Some(id)),
-            None => self.operation(&owner_id, &name, &op),
+        let authored = self
+            .family(&owner_id, &op)
+            .is_some_and(|(parent, _)| self.authored.contains_key(&parent));
+        let written = if authored {
+            // A resolved source family cannot fall back to a bundled
+            // export when a member is absent or outside its band.
+            Ok(self.operation(&owner_id, &name, &op)?)
+        } else {
+            match qualified
+                .then(|| self.exported_operation(&owner_id, &name))
+                .flatten()
+            {
+                Some(id) => Ok(Some(id)),
+                None => self.operation(&owner_id, &name, &op),
+            }
         };
         let linked = self.lexical_arm_exports.get(pat).map(|key| {
             let (scope, leaf) = key.rsplit_once("::")?;
@@ -1025,13 +1067,24 @@ impl Catalog {
         self.by_parent[&parent]
             .get(label)
             .copied()
-            .filter(|id| {
-                self.local_operations
-                    .get(id)
-                    .is_none_or(|root| site.ancestors().last().as_ref() == Some(root))
-            })
+            .filter(|id| self.operation_visible(parent, *id, site))
             .map(Some)
             .ok_or_else(|| error(site, Cause::Unknown(label.into())))
+    }
+
+    fn operation_visible(&self, parent: u64, id: usize, site: &Node) -> bool {
+        self.local_operations
+            .get(&id)
+            .is_none_or(|root| site.ancestors().last().as_ref() == Some(root))
+            && self.authored.get(&parent).is_none_or(|access| {
+                !access.operations.contains(&id) || self.modules.band(site) == Some(access.band)
+            })
+    }
+
+    pub(super) fn method_visible(&self, parent: u64, name: &str, site: &Node) -> bool {
+        self.authored.get(&parent).is_none_or(|access| {
+            !access.methods.contains(name) || self.modules.band(site) == Some(access.band)
+        })
     }
 
     pub(in super::super) fn monomorphic_unit_value(&self, id: usize) -> bool {

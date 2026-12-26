@@ -820,6 +820,22 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn an_inline_module_keeps_its_band_operations_during_edits() {
+        let mut engine = Playground::new();
+        let source = "mod o:\n    our act query:\n        our get: () -> int\n        our run(x: [_] _) = catch x:\n            query::get(), k -> k 5\nuse o::query as q\nsay: (q::get()).run";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "5\n");
+        let invalid = source.replace("q::get", "q::missing");
+        let failure = engine.evaluate(&invalid);
+        assert!(failure.error.is_some(), "{}", failure.encode());
+        assert!(failure.stdout.is_empty() && failure.roots.is_empty());
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "5\n");
+    }
+
+    #[test]
     fn invalid_edits_cannot_execute_a_previous_image() {
         let mut engine = Playground::new();
         assert_eq!(engine.evaluate("say 42").stdout, "42\n");

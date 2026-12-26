@@ -20,9 +20,16 @@ pub(in super::super) struct Names {
     slots: HashMap<String, HashMap<Node, Slot>>,
     // The module around each file. Their syntax trees are separate.
     outer: HashMap<Node, Node>,
+    // Band identity is the loaded root scope, not its spelling or realm
+    // label. Every source tree of a band shares that identity.
+    bands: HashMap<Node, usize>,
 }
 
 impl Names {
+    pub fn band(&self, site: &Node) -> Option<usize> {
+        self.bands.get(&site.ancestors().last()?).copied()
+    }
+
     pub fn slot(&self, name: &str, site: &Node) -> Option<&Slot> {
         let owners = self.slots.get(name)?;
         let mut site = site.clone();
@@ -130,6 +137,11 @@ impl Link {
             let Some(site) = &frame.type_scope_root else {
                 continue;
             };
+            if let Some(band) = frame.band
+                && let Some(root) = site.ancestors().last()
+            {
+                names.bands.insert(root, band);
+            }
             let parent = frame
                 .parent
                 .and_then(|i| self.scopes[i].type_scope_root.as_ref());
