@@ -163,7 +163,7 @@ yulang check [--types] FILE                   type-check, and print the types of
 yulang test FILE                              run the tests in a file
 yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] PAGE.html]
 yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o] PAGE.html [CHOICE ...]]
-yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... ARTICLE.yu [[-o] PAGE.html]
+yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] PAGE.html]
 ```
 
 `-` reads the program from standard input, and `-e SOURCE` runs a one-liner.
@@ -184,8 +184,8 @@ bin/yulang run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > repo
 bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
     threshold.html "7 ms" "30 ms" "41 ms" "42 ms" "50 ms" "80 ms"
 article=share/yulang/examples/paper
-bin/yulang paper --strip-source --input "p=p.txt" --input "q=q.txt" "$article/circle.yu" circle.html
-bin/yulang paper --strip-source --input "ms=limit.txt" --input requests.txt "$article/response.yu" response.html
+bin/yulang paper --strip-source --input "p=p.txt" --input "q=q.txt" --preset 2,2 --preset 2,1 "$article/circle.yu" circle.html
+bin/yulang paper --strip-source --input "ms=limit.txt" --input requests.txt --preset 42 --preset 50 "$article/response.yu" response.html
 ```
 
 `errors.yu` reads the file line by line with `~"{stamp = ..}|{level = ..}|{message = ..}"`.
@@ -200,6 +200,11 @@ for its first coordinate changes from 3/5 to −3/5 and remains selectable.
 In `response.html`, append `GET /api/猫 took 68 ms` and set the limit to
 50. The article now shows 2/4 and 140 ms. You can also drop a UTF-8 file
 on the log field. The calculation runs in the browser.
+
+Use `--preset` to precompute common edits. List all numeric fields in
+input order, separated by commas. Setting the limit to 42 with the
+original log uses the result in the HTML. Editing the log or entering
+an unlisted combination loads Wasm on demand.
 
 Publish free-input pages with their neighboring `yumark-*.js` files, or
 add `--standalone` to get a single HTML file. Treat the entire manuscript,

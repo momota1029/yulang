@@ -9,7 +9,7 @@ JavaScript を切っても初期値の紙面が読める。
 | 原稿と目的 | ビルド | ブラウザで行う処理 |
 | --- | --- | --- |
 | 組版済みの紙面で図や式を動かす | `yulang paper` | 事前に組んだ部分を差し替える |
-| 数値やログを編集して式と図を組み直す | `yulang paper --input` | 最初の変更で Wasm を読み、手元で再計算する |
+| 数値やログを編集して式と図を組み直す | `yulang paper --input` | 用意した例にない入力だけ Wasm で再計算する |
 | ボタンで操作する小さなアプリ | `yulang web --precompute` | 事前に計算した画面に切り替える |
 | 自由入力を処理するアプリ | `yulang web` | 最初の編集かクリックで Wasm を読み込む |
 
@@ -62,6 +62,16 @@ POST の行を除いた 3 件のうち、41 ミリ秒以上は 2 件で合計 11
 42 ミリ秒以上は 1 件で合計 72 ミリ秒になる。ブラウザでは、選んだ値に対応する
 組版済みの差分に切り替える。`threshold.html` だけで配布でき、Wasm は使わない。
 
+[四乗の平均](paper/fourth.yu)は、単位球面上の点の第 1 座標を分散が 1 になるように
+伸ばしてから、標準正規分布との違いを調べる。下の例は次元 1 から 60 までの
+曲線上の点と二つの分数を先に組む。次元 57 で、差が初めて 1/10 以下になる。
+
+```bash
+article=share/yulang/examples/paper
+bin/yulang paper --strip-source --slider "n = 9" "$article/fourth.yu" fourth.html "n = "{1..60}
+bin/yulang run "$article/fourth.yu" -o fourth.pdf
+```
+
 ### 読者が入力する紙面
 
 [円上の有理点](paper/circle.yu)で、傾きの分子と分母を一つずつ指定する。
@@ -71,7 +81,7 @@ POST の行を除いた 3 件のうち、41 ミリ秒以上は 2 件で合計 11
 ```sh
 article=share/yulang/examples/paper
 bin/yulang paper --strip-source --input "分子=p.txt" --input "分母=q.txt" \
-    "$article/circle.yu" circle.html
+    --preset 2,2 --preset 2,1 --preset 2,3 --preset 1,3 --preset 1,1 "$article/circle.yu" circle.html
 bin/yulang run "$article/circle.yu" -o circle.pdf
 ```
 
@@ -85,7 +95,7 @@ bin/yulang run "$article/circle.yu" -o circle.pdf
 ```sh
 article=share/yulang/examples/paper
 bin/yulang paper --strip-source --input "下限（ms）=limit.txt" --input "アクセスログ=requests.txt" \
-    "$article/response.yu" response.html
+    --preset 42 --preset 50 "$article/response.yu" response.html
 ```
 
 原稿は `resource::read "limit.txt"` のようにデータを読む。発行時に
@@ -99,6 +109,25 @@ bin/yulang paper --strip-source --input "下限（ms）=limit.txt" --input "ア�
 原稿の位置情報を除く。実際のアクセスログを扱うときは公開できる見本で発行し、
 読者のファイルはページを開いてから手元で選ぶ。
 
+#### よく使う値を先に組む
+
+`--preset` を一つ指定するごとに、数値欄の組を一つ追加する。数値欄は、初期ファイルが
+ASCII の数字 1〜32 桁と任意の末尾改行（LF または CRLF）だけのもの。
+数値欄を指定順にすべて書き、間をカンマで区切る。先頭の 0 も区別し、末尾の改行は
+各ファイルに合わせて補う。初期値と重なる指定、重複、原稿が受け付けない値は発行時にエラーになる。
+
+上の例で分子と分母を 2、1 にする操作や、元のログのまま下限を 42 にする操作には
+Wasm が要らない。ログを編集した後に下限を 42 にしても、元のログで集計した答えは使えない。
+数値欄以外は初期データと改行まで一致するときだけ、組版済みの結果を使う。
+
+[計算の流れを追う紙面](paper/mechanism.yu)は、この違いを 6 場面に分けて説明する。
+次のコマンドで説明そのものも 1 枚の HTML にできる。
+
+```sh
+bin/yulang paper --strip-source share/yulang/examples/paper/mechanism.yu mechanism.html \
+    "読むだけ" "下限 42" "50 と一行" "再び 42" "下限 −1" "元に戻す"
+```
+
 #### 何をどこで計算するか
 
 1. 発行時に [Rust の組版器](../../../crates/yu-core/examples/math_pdf/html/reader.rs)が
@@ -106,8 +135,10 @@ bin/yulang paper --strip-source --input "下限（ms）=limit.txt" --input "ア�
    字形を取り出す。発行側で Wasm も初期化し、最初の HTML がバイト単位で一致することを確かめる。
 2. 読むだけのときは紙面が初めから HTML にある。式を描く SVG、選択用の文字列と
    読み上げ用の MathML がそろっている。既定の分割版では、実際に値が変わるまで
-   計算用の二つのファイルを読み込まない。
-3. [入力処理](paper/input.js)は書き換えた欄だけを [Worker](worker.js) に渡す。
+   計算用の二つのファイルを読み込まない。[事前計算した例](paper/preset.js)に一致すれば、
+   そのまま手元の結果を使う。Worker の手元にある入力も変わらない。
+3. それ以外では[入力処理](paper/input.js)が、前回 Worker に渡した値から
+   書き換えた欄だけを [Worker](worker.js) に渡す。
    下限だけを変えたときにログ本文を送り直す必要はない。Worker 内の
    [Wasm](../../../crates/yu-core/examples/math_pdf/live.rs) は発行時の状態から再開する。
    Worker は圧縮された状態データを少しずつ展開し、Wasm のメモリに直接書き戻す。

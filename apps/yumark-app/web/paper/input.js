@@ -5,7 +5,7 @@ const fields = [...panel.querySelectorAll("input,textarea")];
 const initial = fields.map(field => field.defaultValue.replace(/\r\n?/g, "\n"));
 const base = fields.map(field => field.localName === "textarea"
     ? field.defaultValue : field.defaultValue + field.dataset.ending);
-let sent = base;
+let sent = base, matchPreset;
 const original = [...document.querySelectorAll("[data-paper-cell]")];
 const reset = panel.querySelector("[data-reset]");
 const retry = panel.querySelector("[data-retry]");
@@ -57,11 +57,12 @@ function complete(message = "") {
 }
 
 function runtimeFailed() {
+    const needed = pending || running?.ticket === ticket;
     worker?.terminate();
     worker = null;
     running = null;
     loading = ready = false;
-    if (reset.hidden) return;
+    if (!needed || reset.hidden) return;
     complete("計算用ファイルを開けません。最後の紙面を表示しています。");
     retry.hidden = false;
 }
@@ -101,15 +102,14 @@ function boot(source, parts) {
                 loading = false;
                 ready = true;
             } else {
-                const current = running?.ticket === ticket;
-                running = null;
-                if (current) {
+                if (running?.ticket === ticket) {
                     if (typeof data.error === "string") complete(data.error);
                     else {
                         try { install(data); complete(); }
                         catch { return runtimeFailed(); }
                     }
                 }
+                running = null;
             }
             flush();
         };
@@ -130,11 +130,38 @@ function content(field, i) {
     return field.value + (field.dataset.ending || "");
 }
 
+async function present(job, committed = false) {
+    timer = undefined;
+    if (job.ticket !== ticket) return;
+    const cached = matchPreset?.(job.values, !committed && !worker && !loading);
+    if (cached?.partial) {
+        // Leave time for "4" to become "42" before downloading a runtime.
+        timer = setTimeout(() => present(job, true), 415);
+        return;
+    }
+    if (cached) {
+        try {
+            const changes = await cached.changes;
+            if (job.ticket !== ticket) return;
+            // No message was sent. Keep the worker draft unchanged.
+            install(changes);
+            complete();
+            return;
+        } catch {
+            // A damaged example can still use the regular renderer.
+        }
+    }
+    if (job.ticket !== ticket) return;
+    pending = job;
+    flush();
+}
+
 function edit() {
     // Invalidate the old reply immediately, even before debounce or IME commit.
     ticket++;
     pending = null;
     clearTimeout(timer);
+    timer = undefined;
     retry.hidden = true;
     complete();
     reset.hidden = !reading.size && fields.every((field, i) => content(field, i) === base[i]);
@@ -148,11 +175,7 @@ function edit() {
             status.textContent = reading.size ? "読み込み中…" : "計算中…";
         }, 550);
         if (reading.size) return;
-        timer = setTimeout(() => {
-            const values = fields.map(content);
-            pending = {ticket, values};
-            flush();
-        }, 85);
+        timer = setTimeout(() => present({ticket, values:fields.map(content)}), 85);
     }
 }
 function typing(field) {
@@ -170,6 +193,11 @@ panel.addEventListener("input", e => {
     typing(e.target);
     if (e.isComposing) composing.add(e.target);
     edit();
+});
+panel.addEventListener("keydown", e => {
+    if (e.key !== "Enter" || e.target.localName !== "input" || e.isComposing || timer === undefined) return;
+    clearTimeout(timer);
+    present({ticket, values:fields.map(content)}, true);
 });
 reset.onclick = () => {
     readError = "";

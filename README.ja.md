@@ -146,7 +146,7 @@ yulang check [--types] FILE                   型検査し、pub な束縛の型
 yulang test FILE                              ファイル内のテストを実行する
 yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] PAGE.html]
 yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o] PAGE.html [CHOICE ...]]
-yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... ARTICLE.yu [[-o] PAGE.html]
+yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] PAGE.html]
 ```
 
 `-` を渡すと標準入力から読み、`-e SOURCE` で一行のプログラムを実行します。
@@ -166,8 +166,8 @@ bin/yulang run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > repo
 bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
     threshold.html "7 ms" "30 ms" "41 ms" "42 ms" "50 ms" "80 ms"
 article=share/yulang/examples/paper
-bin/yulang paper --strip-source --input "分子=p.txt" --input "分母=q.txt" "$article/circle.yu" circle.html
-bin/yulang paper --strip-source --input "下限（ms）=limit.txt" --input "ログ=requests.txt" "$article/response.yu" response.html
+bin/yulang paper --strip-source --input "分子=p.txt" --input "分母=q.txt" --preset 2,2 --preset 2,1 "$article/circle.yu" circle.html
+bin/yulang paper --strip-source --input "下限（ms）=limit.txt" --input "ログ=requests.txt" --preset 42 --preset 50 "$article/response.yu" response.html
 ```
 
 `errors.yu` は `~"{stamp = ..}|{level = ..}|{message = ..}"` でファイルを 1 行ずつ読み、
@@ -181,6 +181,10 @@ bin/yulang paper --strip-source --input "下限（ms）=limit.txt" --input "ロ�
 横座標は 3/5 から −3/5 に変わります。更新後の分数も選択してコピーできます。
 `response.html` のログに `GET /api/猫 took 68 ms` を 1 行加え、下限を 50 にすると、
 割合は 2/4、合計は 140 ms です。ログ欄には UTF-8 のファイルをドロップすることもできます。
+
+紙面の `--preset` で、数値欄の値を入力順にカンマで区切り、よく使う組を先に計算できます。
+例えば下限を 42 にするだけなら、ログが元のままのときは HTML の中の結果を使います。
+ログを編集したり別の値を入れたりすると、必要になった時点で Wasm を読み込みます。
 
 自由入力のページは、隣にできる `yumark-*.js` と一緒に配るか、
 `--standalone` を付けて 1 ファイルにまとめます。

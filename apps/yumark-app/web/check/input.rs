@@ -100,6 +100,22 @@ fn editable_paper() -> Result<()> {
 
 #[test]
 #[ignore = "requires Chromium, math_pdf, fonts and a paper runtime"]
+fn numeric_presets_then_live_edits() -> Result<()> {
+    let temp = dir()?;
+    publish(temp.path(), "fast", &["--preset", "42", "--preset", "50"])?;
+    let mut tab = Browser::launch()?;
+    tab.viewport(375, 820, 1., "light")?;
+    tab.open(&temp.path().join("fast.html"), true)?;
+    interact(&mut tab, "preset")?;
+    ensure!(tab.scripts_requested.is_empty());
+    paper::select_fraction(&mut tab).context("from a preset")?;
+    interact(&mut tab, "mixed")?;
+    ensure!(tab.scripts_requested.len() == 2);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Chromium, math_pdf, fonts and a paper runtime"]
 fn paper_external_scripts() -> Result<()> {
     let temp = dir()?;
     publish(temp.path(), "response", &["--external-js"])?;
@@ -148,6 +164,29 @@ fn paper_external_scripts() -> Result<()> {
 }
 
 #[test]
+#[ignore = "requires math_pdf, fonts and a paper runtime"]
+fn a_rejected_preset_leaves_the_previous_publication_intact() -> Result<()> {
+    let temp = dir()?;
+    let live = temp.path().join("live.html");
+    fs::write(&live, "previous")?;
+    let output = Command::new(APP)
+        .args([
+            "paper", "--input", "p.txt", "--input", "q.txt", "--preset", "2,1", "--preset", "2,0",
+        ])
+        .arg(Path::new(PROJECT).join("web/paper/circle.yu"))
+        .arg(&live)
+        .output()?;
+    let message = String::from_utf8_lossy(&output.stderr);
+    ensure!(
+        !output.status.success() && message.contains("preset 2"),
+        "{message}"
+    );
+    ensure!(fs::read_to_string(live)? == "previous");
+    ensure!(fs::read_dir(temp.path())?.count() == 1);
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires Chromium, math_pdf, fonts and a paper runtime"]
 fn reflect_the_point_on_the_circle() -> Result<()> {
     let temp = dir()?;
@@ -164,6 +203,10 @@ fn reflect_the_point_on_the_circle() -> Result<()> {
             "分子=p.txt",
             "--input",
             "分母=q.txt",
+            "--preset",
+            "2,1",
+            "--preset",
+            "1,1",
         ])
         .arg(&source)
         .arg(&live))?;
@@ -184,6 +227,10 @@ fn reflect_the_point_on_the_circle() -> Result<()> {
     b.open(&reflected, false)?;
     let check = include_str!("circle.js");
     ensure!(a.eval(&format!("({check})('change')"))? == true);
+    ensure!(
+        a.scripts_requested.is_empty(),
+        "preset triggered a download"
+    );
     a.eval("document.querySelector('[data-paper-input]').hidden=true")?;
     ensure!(
         a.picture()? == b.picture()?,
@@ -191,6 +238,7 @@ fn reflect_the_point_on_the_circle() -> Result<()> {
     );
     a.open(&live, true)?;
     ensure!(a.eval(&format!("({check})('all')"))? == true);
+    ensure!(a.scripts_requested.len() == 2);
     a.check_errors()?;
     b.check_errors()?;
     Ok(())

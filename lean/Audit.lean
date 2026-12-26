@@ -13622,6 +13622,7 @@ run_cmd do
 #print axioms Yulang.ScreenPublication.Memory.read_changes
 #print axioms Yulang.ScreenPublication.Memory.resume
 #print axioms Yulang.ScreenPublication.Paper.dispatch_exact
+#print axioms Yulang.ScreenPublication.Paper.withPresets_exact
 #print axioms Yulang.ScreenPublication.Paper.install_exact
 #print axioms Yulang.ScreenPublication.Paper.receive_exact
 #print axioms Yulang.DirectDictionary.exact

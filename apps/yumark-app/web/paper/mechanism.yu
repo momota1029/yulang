@@ -1,0 +1,86 @@
+// A short, precomputed explanation of the free-input example response.yu.
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::jlreq::{*, figure}
+
+my path = std::text::path::of_bytes:std::text::str::to_bytes "yumark-choice.txt"
+my choice = if std::io::file::is_file path: std::io::file::read_text path else: "読むだけ"
+my step = case choice:
+    "読むだけ" -> 0
+    "下限 42" -> 1
+    "50 と一行" -> 2
+    "再び 42" -> 3
+    "下限 −1" -> 4
+    "元に戻す" -> 5
+    _ -> builtin::abort "Unknown step."
+// A rejected edit leaves the last successful screen in place.
+my limit = [41,42,50,42,42,41][step]
+my values = if step > 1 and step < 5: [41,72,7,68] else: [41,72,7]
+my add (n, s) ms = if ms < limit: (n, s) else: (n+1, s+ms)
+my result (n, s) = {n:n, total:s}
+my stats = result:values.fold (0, 0) add
+my numeral (x: int) = math {mathml:"<mn>%{x}</mn>",}
+my threshold = numeral limit
+my size = numeral:builtin::length values
+my hits = numeral stats.n
+my sum = numeral stats.total
+my message = [
+    "下限は 41 ミリ秒。元の HTML に、すでに答えがある。",
+    "下限を 42 に上げた。この例は公開時に計算してある。JS が式と図を取り替える。",
+    "下限を 50 にして 68 ミリ秒の行を加えた。初めて計算を頼む。下限とログの両方を渡す。",
+    "今度は下限だけを 42 に戻す。ログは手元に残る。先ほどの 42 とは答えが違う。",
+    "下限を −1 にするとエラーが返る。式と図には、直前の 42 の結果を残す。",
+    "最初の式と図を保管してある。戻すときの再計算はゼロだ。"][step]
+
+my describe() = phrase {items:[span {font:current(), kind:"text", content:message, target:cite "" ""}],}
+
+my chart() =
+    my navy = ink 24 54 76
+    my jade = ink 0 115 105
+    my rust = ink 181 78 30
+    my grey = ink 190 203 210
+    my active = step > 1 and step < 5
+    my label = ["初期値の式と図","組版済みの例","下限とログ","下限だけ","下限だけ","保存した式と図"][step]
+    drawing 24800 7900:
+        text_at(size=1020, ink=navy, pt(4600,1030), "HTML / JS")
+        text_at(size=1020, ink=navy, pt(20000,1030), "Worker / Wasm")
+        paint pen(width=52, grey):line(pt(4600,if active: 1690 else: 3670),pt(4600,7550))
+        paint pen(width=52, grey):line(pt(20000,1690),pt(20000,7550))
+        if active:
+            text_at(size=950, ink=rust, pt(12300,3000), label)
+            paint pen(width=82, rust):line(pt(4600,3640),pt(20000,3640))
+            paint pen(width=82, rust):polyline [pt(19380,3290),pt(20000,3640),pt(19380,3990)]
+            text_at(size=950, ink=jade, pt(12300,5810), if step == 4: "入力エラー" else: "変わった式と図")
+            paint pen(width=82, jade):line(pt(20000,6450),pt(4600,6450))
+            paint pen(width=82, jade):polyline [pt(5220,6100),pt(4600,6450),pt(5220,6800)]
+        else:
+            paint solid(jade):ellipse(pt(4600,3840),155,155)
+            paint pen(width=82, jade):polyline [pt(4600,3840),pt(7070,3840),pt(7070,6020),pt(4600,6020)]
+            paint pen(width=82, jade):polyline [pt(5220,5670),pt(4600,6020),pt(5220,6370)]
+            text_at(size=950, ink=jade, pt(4600,2930), label)
+            text_at(size=900, ink=navy, pt(14300,5160), "計算の依頼なし")
+
+write_japanese(em=12, leading=21, chars=36, lines=31, manuscript::get())
+
+...
+
+ログの集計ページを開いた瞬間、分数も棒グラフも読める。公開前に Rust 版の Yulang が原稿を実行し、式の位置も文字の形も決めて HTML に書き込んだからだ。JavaScript を切っても、この紙面は残る。
+
+応答時間が 41、72、7 ミリ秒の 3 件を例に、操作を追ってみよう。\describe();
+
+\figure:stage[ページの中で何が行き来するか]{\chart()}
+
+下限を$t$ミリ秒とし、下限以上の割合を$S(t)$、その応答時間の合計を$T(t)$ミリ秒とする。今の紙面に見えているのは次の値だ。
+
+$$
+S(\threshold;) &= \hits;/\size; \
+T(\threshold;) &= \sum;
+$$
+
+用意した例から外れると、JavaScript（JS）が計算用の Wasm と原稿の実行状態を読み込む。別の作業場所（Worker）で Yulang が集計し、変わった数式を組み直す。入力したログをサーバーへ送る処理はない。
+
+たとえば下限が同じ 42 でも、元のログなら 3 件中 1 件、68 ミリ秒の行を足した後なら 4 件中 2 件が該当する。用意した例を使えるのは、ログの中身まで一致したときだけだ。入力中に古い答えが届いたら捨てる。
+
+この解説は六つの場面を先に組んでおいた。ここで場面を選ぶだけなら、Wasm の読み込みも要らない。

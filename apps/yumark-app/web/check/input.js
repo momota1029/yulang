@@ -31,6 +31,62 @@ async action => {
         field.dispatchEvent(new Event("input", {bubbles:true}));
     };
     const settled = () => until(() => !panel.hasAttribute("aria-busy"), "render");
+    if (action === "preset") {
+        window.fixedCell = $("[data-formula]");
+        edit(limit,"4");
+        await pause(160);
+        check("2/3",113);
+        for (const t of ["42","50","42"]) {
+            edit(limit,t);
+            await settled();
+            check("1/3",72);
+        }
+        return true;
+    }
+    if (action === "mixed") {
+        const calls = [];
+        const original = Worker.prototype.postMessage;
+        let delay = false, release;
+        Worker.prototype.postMessage = function(packet, ...rest) {
+            if (Array.isArray(packet) && (packet[0] == null || packet[0].length < 20)) {
+                calls.push(packet);
+                if (delay) {
+                    const receive = this.onmessage;
+                    this.onmessage = e => {
+                        this.onmessage = receive;
+                        release = () => receive.call(this,e);
+                    };
+                }
+            }
+            return original.call(this,packet,...rest);
+        };
+        // 42 only has a preset for the original log. Editing even a
+        // single digit must use the worker and include the local limit.
+        edit(log, log.value.replace("41 ms","43 ms"));
+        await settled();
+        check("2/3",115);
+        assert(calls.length === 1 && calls[0][0].trim() === "42" && calls[0][1].includes("43 ms"), "partial preset key");
+        // Hold the response for this draft while a local result wins.
+        delay = true;
+        edit(limit,"79");
+        await until(() => release, "held reply");
+        edit(log,log.defaultValue);
+        edit(limit,"50");
+        await settled();
+        check("1/3",72);
+        assert(calls.length === 2, "preset contacted worker");
+        release();
+        delay = false;
+        check("1/3",72);
+        // The worker still holds 79 and the edited log. Omit values
+        // only relative to that draft, even after showing the preset.
+        edit(limit,"40");
+        await settled();
+        check("2/3",113);
+        assert(calls.length === 3 && calls[2][1].includes("41 ms"), "worker draft advanced locally");
+        Worker.prototype.postMessage = original;
+        return true;
+    }
     if (action === "retry") {
         window.fixedCell = $("[data-formula]");
         edit(log, log.value.trimEnd() + "\nGET /api/猫 took 68 ms");

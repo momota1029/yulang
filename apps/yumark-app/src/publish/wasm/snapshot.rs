@@ -4,7 +4,17 @@ use anyhow::{Context, Result, bail, ensure};
 use wasmi::{Config, Engine, Instance, Module, Store};
 use wasmparser::{ExternalKind, Operator, Parser, Payload};
 
-pub(super) fn prepare(wasm: &[u8], source: &str, expected: &str) -> Result<Vec<u8>> {
+pub(super) struct Ready {
+    pub image: Vec<u8>,
+    pub results: Vec<Vec<(usize, String)>>,
+}
+
+pub(super) fn prepare(
+    wasm: &[u8],
+    source: &str,
+    expected: &str,
+    presets: &[super::Draft],
+) -> Result<Ready> {
     check_module(wasm)?;
     let mut config = Config::default();
     config
@@ -29,7 +39,7 @@ pub(super) fn prepare(wasm: &[u8], source: &str, expected: &str) -> Result<Vec<u
         .context("missing memory")?;
     let buffer = instance.get_typed_func::<u32, u32>(&store, "yumark_buffer")?;
     let initialize = instance.get_typed_func::<(), u32>(&store, "yumark_prepare")?;
-    instance.get_typed_func::<(), u32>(&store, "yumark_dispatch")?;
+    let dispatch = instance.get_typed_func::<(), u32>(&store, "yumark_dispatch")?;
 
     // No stack frames survive a return to the host. Exclude that
     // scratch space both from the copy here and from the published data.
@@ -53,7 +63,37 @@ pub(super) fn prepare(wasm: &[u8], source: &str, expected: &str) -> Result<Vec<u
         stack.get(&store).i32() == Some(top),
         "Wasm stack did not unwind"
     );
-    changes(stack_end, &initial, bytes)
+    // Save the pristine image BEFORE trying any preset. The browser
+    // starts with the original data even if the publisher sampled edits.
+    let image = changes(stack_end, &initial, bytes)?;
+    let mut results = Vec::with_capacity(presets.len());
+    for (index, draft) in presets.iter().enumerate() {
+        // Every numeric field is sent, not just differences from print.
+        // Only never-edited text fields are omitted throughout this loop.
+        let input = serde_json::to_vec(draft)?;
+        let addr = buffer.call(&mut store, input.len().try_into()?)?;
+        memory.write(&mut store, addr as usize, &input)?;
+        let len = dispatch
+            .call(&mut store, ())
+            .with_context(|| format!("render preset {}", index + 1))?;
+        let addr = buffer.call(&mut store, len)? as usize;
+        let reply = memory
+            .data(&store)
+            .get(addr..)
+            .and_then(|b| b.get(..len as usize))
+            .context("invalid preset response")?;
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Reply {
+            Changes(Vec<(usize, String)>),
+            Failure { error: String },
+        }
+        match serde_json::from_slice(reply)? {
+            Reply::Changes(changes) => results.push(changes),
+            Reply::Failure { error } => bail!("preset {}: {error}", index + 1),
+        }
+    }
+    Ok(Ready { image, results })
 }
 
 fn check_module(wasm: &[u8]) -> Result<()> {

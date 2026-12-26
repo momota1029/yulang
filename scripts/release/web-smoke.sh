@@ -61,9 +61,10 @@ if [[ -d "$bin_dir/../share/yulang/fonts" ]]; then
   grep -Fq 'aria-valuetext="41 ms"' threshold.html
   grep -Fq '<mfrac>' threshold.html
   mkdir live
-  PATH="$work/no-tools" "$bin" paper --strip-source --input "下限=limit.txt" --input requests.txt article/response.yu live/response.html
+  PATH="$work/no-tools" "$bin" paper --strip-source --input "下限=limit.txt" --input requests.txt --preset 42 --preset 50 article/response.yu live/response.html
   grep -Fq '<section data-paper-input hidden' live/response.html
   grep -Fq 'GET /api/users' live/response.html
+  grep -Fq 'packedPresets' live/response.html
   grep -Fq '<mfrac>' live/response.html
   for script in live/yumark-code-*.js live/yumark-paper-*.js; do
     test -s "$script"

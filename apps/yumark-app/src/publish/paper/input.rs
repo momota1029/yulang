@@ -1,6 +1,6 @@
 //! A named input is a single UTF-8 sibling file. Reading it here keeps the
 //! permission explicit. Reader requests contain values only, never paths.
-use super::{Frame, Outlines, render};
+use super::{Frame, Inputs, Outlines, preset, render};
 use crate::publish::{Assets, WebMode, escape, script_tag, wasm};
 use anyhow::{Context, Result, ensure};
 use std::{collections::HashSet, fs, path::Path, process::Command};
@@ -9,7 +9,7 @@ pub(in crate::publish) fn editable(
     source: &Path,
     destination: &Path,
     assets: Assets<'_>,
-    fields: &[String],
+    fields: &Inputs,
     mode: WebMode,
     strip: bool,
     external: bool,
@@ -18,7 +18,7 @@ pub(in crate::publish) fn editable(
     let mut labels = String::new();
     let mut names = HashSet::new();
     let existing = destination.canonicalize().ok();
-    for field in fields {
+    for field in &fields.fields {
         let (label, name) = field.split_once('=').unwrap_or((field, field));
         ensure!(
             !label.trim().is_empty()
@@ -44,6 +44,7 @@ pub(in crate::publish) fn editable(
         labels.push_str(&editor(inputs.len(), label, &value)?);
         inputs.push((name, value));
     }
+    let examples = fields.examples(&inputs)?;
     let (renderer, _) = render::renderer()?;
     let request = assets.temp.join("inputs.json");
     fs::write(&request, serde_json::to_vec(&(strip, inputs))?)?;
@@ -93,7 +94,7 @@ pub(in crate::publish) fn editable(
     for cell in &mut page.cells {
         *cell = cell.replacen(' ', " data-paper-cell ", 1);
     }
-    let loader = wasm::paper(&seed, &html, assets, mode, external)?;
+    let loader = wasm::paper(&seed, &html, &examples, assets, mode, external)?;
     let js = include_str!("../../../web/paper/input.js");
     let host = script_tag(
         external.then_some(assets),
@@ -104,12 +105,8 @@ pub(in crate::publish) fn editable(
 
 fn editor(index: usize, label: &str, value: &str) -> Result<String> {
     let label = escape(label)?;
-    let one = value
-        .strip_suffix("\r\n")
-        .or_else(|| value.strip_suffix('\n'))
-        .unwrap_or(value);
-    if !one.is_empty() && one.len() <= 32 && one.bytes().all(|b| b.is_ascii_digit()) {
-        let ending = escape(&value[one.len()..])?.replace('\n', "&#10;");
+    if let Some((one, ending)) = preset::number(value) {
+        let ending = escape(ending)?.replace('\n', "&#10;");
         let size = one.len().clamp(4, 16);
         return Ok(format!(
             r#"<label><span>{label}</span><input inputmode="numeric" size="{size}" value="{one}" data-ending="{ending}"></label>"#

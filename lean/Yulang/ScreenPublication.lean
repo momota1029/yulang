@@ -120,6 +120,31 @@ theorem dispatch_exact (render : (Fin size → Input) → Option Screen)
   unfold dispatch
   rw [received]
 
+/-! A preset is an optional complete result keyed by the entire input,
+including any unchanged text. A hit leaves the worker's draft untouched.
+The table agreement premise is required for *every* hit. It does not
+follow from comparing a subset of fields or from initial HTML equality. -/
+def withPresets (render lookup : (Fin size → Input) → Option Screen)
+    (sent : Fin size → Input) : List (Fin size → Input) → List (Option Screen)
+  | [] => []
+  | draft :: rest =>
+    match lookup draft with
+    | some screen => some screen :: withPresets render lookup sent rest
+    | none =>
+      let result := dispatch render sent (edits sent draft)
+      result.2 :: withPresets render lookup result.1 rest
+
+theorem withPresets_exact (render lookup : (Fin size → Input) → Option Screen)
+    (agree : ∀ draft screen, lookup draft = some screen → render draft = some screen)
+    (sent : Fin size → Input) (drafts : List (Fin size → Input)) :
+    withPresets render lookup sent drafts = drafts.map render := by
+  induction drafts generalizing sent with
+  | nil => rfl
+  | cons draft rest ih =>
+    cases h : lookup draft with
+    | none => simp [withPresets, h, dispatch_exact, ih]
+    | some screen => simp [withPresets, h, agree draft screen h, ih]
+
 end Inputs
 
 variable {Cell : Type}

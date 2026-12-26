@@ -8,6 +8,8 @@ use yumark_app::App;
 mod build;
 mod snapshot;
 
+pub(super) type Draft = Vec<Option<String>>;
+
 pub(super) fn loader(
     source: &str,
     app: &App,
@@ -23,12 +25,14 @@ pub(super) fn loader(
     )))?;
     #[cfg(not(yumark_bundled_web))]
     let runtime = build::compile("yumark-web", "yumark_web")?;
-    publish(runtime, "app", source, &frame, assets, mode, external)
+    let ready = snapshot::prepare(&runtime.0, source, &frame, &[])?;
+    publish(runtime.1, "app", &ready.image, assets, mode, external)
 }
 
 pub(super) fn paper(
     seed: &str,
     html: &str,
+    presets: &[Draft],
     assets: Assets<'_>,
     mode: WebMode,
     external: bool,
@@ -40,7 +44,19 @@ pub(super) fn paper(
     )))?;
     #[cfg(not(yumark_bundled_paper))]
     let runtime = build::compile("yumark-paper", "yumark_paper")?;
-    publish(runtime, "paper", seed, html, assets, mode, external)
+    let ready = snapshot::prepare(&runtime.0, seed, html, presets)?;
+    let mut loader = publish(runtime.1, "paper", &ready.image, assets, mode, external)?;
+    if !presets.is_empty() {
+        // Keys contain only digits, line endings and nulls. All markup
+        // travels as gzip/base64, never as executable script text.
+        let keys = serde_json::to_string(presets)?.replace('<', "\\u003c");
+        let data = pack(&serde_json::to_vec(&ready.results)?)?;
+        loader.push_str(&format!(
+            "\nconst presetKeys = {keys}, packedPresets = \"{data}\";\n"
+        ));
+        loader.push_str(include_str!("../../web/paper/preset.js"));
+    }
+    Ok(loader)
 }
 
 #[cfg(any(yumark_bundled_web, yumark_bundled_paper))]
@@ -53,17 +69,15 @@ fn bundled(gzip: &[u8]) -> Result<(Vec<u8>, String)> {
 }
 
 fn publish(
-    (wasm, code): (Vec<u8>, String),
+    code: String,
     part_name: &str,
-    source: &str,
-    frame: &str,
+    image: &[u8],
     assets: Assets<'_>,
     mode: WebMode,
     external: bool,
 ) -> Result<String> {
-    let image = snapshot::prepare(&wasm, source, frame)?;
     let worker = include_str!("../../web/worker.js");
-    let state = pack(&image)?;
+    let state = pack(image)?;
     if mode == WebMode::Standalone {
         let data = serde_json::to_string(&(worker, [code, state]))?.replace('<', "\\u003c");
         return Ok(format!("function loadRuntime() {{ boot(...{data}); }}"));

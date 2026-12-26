@@ -130,6 +130,8 @@ fn invalid_modes_or_inputs_preserve_an_existing_page() {
         &["paper", "book.html"],
         &["web", "--input", "other.txt", "book.yu"],
         &["paper", "--standalone", "book.yu"],
+        &["paper", "--preset", "2", "book.yu"],
+        &["web", "--preset", "2", "book.yu"],
         &["paper", "--input", "input", "--slider", "a", "book.yu"],
         &["paper", "--slider", "a", "--input", "input", "book.yu"],
         &["paper", "--input", "input", "book.yu", "book.html", "one"],

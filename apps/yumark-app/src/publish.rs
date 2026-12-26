@@ -50,14 +50,14 @@ fn script_tag(files: Option<Assets<'_>>, js: impl std::fmt::Display) -> Result<S
 pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Result<()> {
     let mut args = args.peekable();
     let usage = if is_paper {
-        "usage: yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o] OUTPUT.html [CHOICE ...]]\n       yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... ARTICLE.yu [[-o] OUTPUT.html]"
+        "usage: yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o] OUTPUT.html [CHOICE ...]]\n       yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] OUTPUT.html]"
     } else {
         "usage: yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] OUTPUT.html]"
     };
     if args.next_if(|s| s == "--help" || s == "-h").is_some() {
         ensure!(args.next().is_none(), usage);
         let options = if is_paper {
-            "  --strip-source    Omit source locations. --input still exposes the program.\n  --slider INITIAL  Show a slider over the choices, starting at INITIAL\n  --input NAME      Edit a named text resource beside the manuscript. Repeat for multiple inputs.\n                    Use LABEL=NAME to name its field. The article and initial data become public.\n  --standalone      Embed the input runtime. By default it loads on first edit.\nFree input with --external-js needs HTTP(S) and a Worker that allows WebAssembly."
+            "  --strip-source    Omit source locations. --input still exposes the program.\n  --slider INITIAL  Show a slider over the choices, starting at INITIAL\n  --input NAME      Edit a named text resource beside the manuscript. Repeat for multiple inputs.\n                    Use LABEL=NAME to name its field. The article and initial data become public.\n  --preset VALUES   Precompute comma-separated values for numeric inputs in order. Repeat as needed.\n  --standalone      Embed the input runtime. Split pages load it on the first uncached edit.\nFree input with --external-js needs HTTP(S) and a Worker that allows WebAssembly."
         } else {
             "  --precompute  Store a finite button-only app without WebAssembly\n  --standalone  Embed the runtime for free input in one HTML file\nBy default the first interaction loads two neighboring JavaScript files.\nFree input with --external-js needs HTTP(S) and a Worker that allows WebAssembly."
         };
@@ -73,20 +73,27 @@ pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Resul
     let mut external = false;
     let mut strip_source = false;
     let mut initial = None;
-    let mut inputs = Vec::new();
+    let mut inputs = paper::Inputs::default();
     let mut mode = WebMode::Split;
     while let Some(flag) = args.next_if(|s| s.to_string_lossy().starts_with("--")) {
         match flag.to_str() {
             Some("--external-js") if !external && mode != WebMode::Standalone => external = true,
             Some("--strip-source") if is_paper && !strip_source => strip_source = true,
             Some("--input") if is_paper && initial.is_none() => {
-                inputs.push(
+                inputs.fields.push(
                     args.next()
                         .and_then(|s| s.into_string().ok())
                         .context(usage)?,
                 );
             }
-            Some("--slider") if is_paper && initial.is_none() && inputs.is_empty() => {
+            Some("--preset") if is_paper && initial.is_none() => {
+                inputs.presets.push(
+                    args.next()
+                        .and_then(|s| s.into_string().ok())
+                        .context(usage)?,
+                );
+            }
+            Some("--slider") if is_paper && initial.is_none() && inputs.fields.is_empty() => {
                 initial = Some(
                     args.next()
                         .and_then(|s| s.into_string().ok())
@@ -129,7 +136,7 @@ pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Resul
         .tempdir_in(&parent)?;
     let temp = dir.path();
     let assets = Assets { temp, dir: &parent };
-    let html = if !inputs.is_empty() {
+    let html = if !inputs.fields.is_empty() {
         ensure!(args.next().is_none(), usage);
         paper::editable(
             &source,
@@ -141,7 +148,7 @@ pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Resul
             external,
         )?
     } else if is_paper {
-        ensure!(mode == WebMode::Split, usage);
+        ensure!(mode == WebMode::Split && inputs.presets.is_empty(), usage);
         let choices = args
             .map(|s| {
                 s.into_string()

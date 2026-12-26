@@ -6,7 +6,9 @@ use std::{collections::HashSet, path::Path};
 
 mod frame;
 mod input;
+mod preset;
 pub(super) use input::editable;
+pub(super) use preset::Inputs;
 mod render;
 use frame::{Frame, Outlines};
 
