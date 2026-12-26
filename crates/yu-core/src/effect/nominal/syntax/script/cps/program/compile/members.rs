@@ -372,13 +372,13 @@ impl<'a> Compiler<'a> {
             }
             Some(Selection::Mixed | Selection::Effect(_)) => return Err(unsupported(site)),
             Some(Selection::ReadReference) => {
-                if !args
+                if args
                     .first()
                     .is_some_and(|n| n.kind() == K::CallTail && acts::empty_call(n).is_ok())
                 {
-                    return Err(unsupported(site));
+                    return Ok(Some((self.reference_read(dst, x, site)?, 1)));
                 }
-                return Ok(Some((self.reference_read(dst, x, site)?, 1)));
+                self.reference_get()?
             }
             Some(Selection::RunReference) => self.reference_run()?,
             Some(Selection::Arithmetic(op)) => {

@@ -435,6 +435,10 @@ impl Driver<'_> {
                 check_unit(&arg, site)?;
                 self.parse_sequence(env, &sequence, site)
             }
+            Data::ReferenceGet(reference) => {
+                check_unit(&arg, site)?;
+                self.read_reference(env, &reference, site)
+            }
             Data::ReferenceRun(reference) => self.run_reference(scope, &reference, arg, site),
             Data::SelectedRun(choice) => {
                 self.supply_in(scope, Rc::unwrap_or_clone(choice).callee, arg, site)

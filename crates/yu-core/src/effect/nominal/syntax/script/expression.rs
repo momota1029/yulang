@@ -1441,17 +1441,20 @@ impl Driver<'_> {
             }
             return Ok(Data::ReferenceRun(Rc::new(v)));
         }
-        if v.is_reference()
-            && key == "get"
-            && let Some((call, tail)) = rest.split_first()
-            && call.kind() == K::CallTail
-            && call.first_child().is_none()
-        {
+        if v.is_reference() && key == "get" {
             if let Some(c) = &mut self.cps {
                 c.select(t, cps::Selection::ReadReference);
             }
-            *rest = tail;
-            return self.read_reference(env, &v, t);
+            // Fuse an immediate unit call. Otherwise retain the reference,
+            // including its identity and latent row, until application.
+            if let Some((call, tail)) = rest.split_first()
+                && call.kind() == K::CallTail
+                && call.first_child().is_none()
+            {
+                *rest = tail;
+                return self.read_reference(env, &v, t);
+            }
+            return Ok(Data::ReferenceGet(Rc::new(v)));
         }
         enum Member {
             Label(labels::Label),

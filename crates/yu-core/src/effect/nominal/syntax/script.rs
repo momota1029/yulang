@@ -1660,6 +1660,7 @@ enum Data {
     Never(Option<Expr>),
     Label(labels::Label),
     Cell(Rc<references::Reference>),
+    ReferenceGet(Rc<Data>),
     ReferenceRun(Rc<Data>),
     CheckedRun(references::Center, Rc<Data>),
     SelectedRun(Rc<references::RunChoice>),

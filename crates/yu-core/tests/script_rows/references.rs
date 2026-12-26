@@ -133,6 +133,69 @@ fn unused_code_checks_both_directions_of_the_reference_contents() {
 }
 
 #[test]
+fn saved_get_reads_the_live_cell_only_on_unit_application() {
+    let src = r"pub save (r: ref 'e int) = r.get
+my $n = 1
+my read = &n.get
+my from_arg = save &n
+&n = 2
+read()
+&n += 5
+(read(), from_arg(), &n.get(), &n.get (), (&n.get)(), &n.get(()))";
+    check(src, &[("save", "ref 'e int -> () -> ['e] int")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 100).unwrap(),
+        ["()", "2", "()", "(7, 7, 7, 7, 7, 7)"]
+    );
+    let lib = Prelude::standard().unwrap();
+    for (src, expected) in [
+        (
+            "my $n = 1\nmy read = &n.get\nread 1",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "my read = {my $n = 3; &n.get}\nread()",
+            Cause::UnhandledReference,
+        ),
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            expected,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn saved_get_preserves_the_custom_run_and_its_latent_row() {
+    let src = r#"pub act ask:
+    pub get: () -> int
+pub make () = ref {run: \f -> {say "read"; f (ask::get()); f 0; ()}}
+pub reader () = (make()).get
+pub go () = (reader())()
+my choose() = {say "receiver"; make()}
+my read = (choose()).get
+say "saved"
+say: catch read(): ask::get(), k -> k 42
+say: catch read(): ask::get(), k -> k 43"#;
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 100).unwrap();
+    assert_eq!(out, b"receiver\nsaved\nread\n42\nread\n43\n");
+    check(
+        r"pub act ask:
+    pub get: () -> int
+pub reader () = (ref {run: \f -> {f (ask::get()); ()}}).get
+pub go () = (reader())()
+pub later () = {my $n = 1; &n.get}",
+        &[
+            ("reader", "() -> () -> [ask] int"),
+            ("go", "() -> [ask] int"),
+            ("later", "() -> () -> [&n] int"),
+        ],
+    );
+}
+
+#[test]
 fn run_field_keeps_the_constructor_pure_and_the_read_effectful() {
     check(
         r"pub act ask:

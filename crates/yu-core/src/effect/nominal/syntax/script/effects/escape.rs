@@ -675,6 +675,7 @@ fn relocate_product(
         Data::Patch(pair) => relocate(&mut Rc::make_mut(pair).1, site, map)?,
         Data::CheckedUpdate(_, value)
         | Data::CheckedRun(_, value)
+        | Data::ReferenceGet(value)
         | Data::ReferenceRun(value)
         | Data::Replace(value) => relocate(Rc::make_mut(value), site, map)?,
         Data::SelectedRun(choice) => relocate(&mut Rc::make_mut(choice).callee, site, map)?,

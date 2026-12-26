@@ -583,6 +583,7 @@ impl Data {
         matches!(
             self,
             Self::Function(_)
+                | Self::ReferenceGet(_)
                 | Self::ReferenceRun(_)
                 | Self::CheckedUpdate(..)
                 | Self::CheckedRun(..)

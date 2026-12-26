@@ -383,9 +383,21 @@ x.add y
 
 ```yulang
 my $n = 0
-&n.get                 // ref の method
+&n.get                 // ref の method。単位値を受け取る関数
 $n.add 1               // 中身の int の method
 &n.add 1               // エラー: ref に add は無い（ref _ int に特化した add を定義すれば別）
+```
+
+- [§4.6](04-types.md) の `get()` を `&n.get` として取り出すと、
+  receiver は一度だけ評価され、得られた参照を関数が保持する。参照が
+  `ref 'e 'a` ならこの関数は `() -> ['e] 'a` である。呼び出すたびに
+  その時点の値を読み、参照の効果が生じる。〔確定、2026-12-26 のユーザー決定〕
+
+```yulang
+my $n = 1
+my read = &n.get
+&n = 2
+say: read()            // 2
 ```
 
 - **receiver の型が union のとき**（確定, 2026-11-05）。union のメンバーのうち、その method を**持つ型が一つだけ**なら、その型の method に決まる。決まったら、receiver はその method の receiver 型への**普通の cast 境界**として扱われる（章6.5）。他のメンバーはその型へ cast され、規則がなければ「暗黙の cast が見つからない」エラーになる。method を持つメンバーが**二つ以上**あれば曖昧エラーで、利用者に型の注釈を入れさせる（メンバーの並び順では選ばない）。
