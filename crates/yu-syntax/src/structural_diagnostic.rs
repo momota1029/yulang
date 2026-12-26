@@ -63,6 +63,7 @@ pub(crate) struct CatalogSlot {
     slot: GrammarSlot,
     expectations: Box<[SchemaExpectedSyntax]>,
     primary: usize,
+    indented_body: Option<(rowan::TextRange, rowan::TextSize)>,
 }
 
 impl CatalogSlot {
@@ -71,6 +72,7 @@ impl CatalogSlot {
             slot,
             expectations: Box::from([expected]),
             primary: 0,
+            indented_body: None,
         }
     }
 
@@ -145,6 +147,13 @@ impl StructuralDiagnostic {
 
     pub fn primary_expectation(&self) -> Option<usize> {
         self.slot.as_ref().map(CatalogSlot::primary)
+    }
+
+    /// Command through its colon, and the insertion point after the line
+    /// break. A nested body's final line break can belong to an outer node.
+    pub fn missing_indented_body(&self) -> Option<(Range<usize>, usize)> {
+        let (header, start) = self.slot.as_ref()?.indented_body?;
+        Some((byte_range(header), usize::from(start)))
     }
 
     pub fn path(&self) -> &[SyntaxKind] {
@@ -578,6 +587,51 @@ fn precise_error_group(path: &[SyntaxKind]) -> Option<CatalogSlot> {
     canonical.or_else(|| precise_yumark_error(path))
 }
 
+// One-line titles and attributions also open with a colon. Require a
+// command owner and a physical line break at the missing document.
+fn missing_indented_body(
+    path: &[SyntaxKind],
+    children: &[NodeOrToken<SyntaxNode, SyntaxToken>],
+) -> Option<(rowan::TextRange, rowan::TextSize)> {
+    use SyntaxKind as K;
+    if !path.ends_with(&[K::BlockDocumentExpression, K::YmDoc]) {
+        return None;
+    }
+    let [NodeOrToken::Node(missing)] = children else {
+        return None;
+    };
+    let doc = missing.parent()?;
+    let block = doc.parent()?;
+    let command = block.parent()?;
+    if !matches!(command.kind(), K::YmMy | K::YmInlineRef | K::YmInlineApply) {
+        return None;
+    }
+    let colon = block.first_token()?;
+    if colon.kind() != K::Colon {
+        return None;
+    }
+    let start = if doc.prev_sibling_or_token()?.kind() == K::Newline {
+        doc.text_range().start()
+    } else {
+        // At the end of an indented argument the enclosing document
+        // owns the newline. It must immediately follow this missing body.
+        let next = doc.ancestors().find_map(|node| {
+            // An unclosed argument can have a missing delimiter here too.
+            let mut next = node.next_sibling_or_token()?;
+            while next.kind() == K::Missing {
+                next = next.next_sibling_or_token()?;
+            }
+            Some(next)
+        })?;
+        if next.kind() != K::Newline || next.text_range().start() != doc.text_range().end() {
+            return None;
+        }
+        next.text_range().end()
+    };
+    let header = rowan::TextRange::new(command.text_range().start(), colon.text_range().end());
+    Some((header, start))
+}
+
 /// Gate-5 Yumark slots use the same bounded CST projection as the existing
 /// delimited rows. The nearest typed Yumark owner supplies identity; the local
 /// wrapper/child phase supplies the append-only semantic slot.
@@ -587,6 +641,11 @@ fn precise_yumark_missing(
     index: usize,
 ) -> Option<CatalogSlot> {
     let owner = yumark_owner(path)?;
+    if let Some(body) = missing_indented_body(path, children) {
+        let mut slot = yumark_slot(owner, GrammarSlotRole::Body);
+        slot.indented_body = Some(body);
+        return Some(slot);
+    }
     let parent = *path.last()?;
     let previous = previous_significant(children, index);
     let role = match parent {

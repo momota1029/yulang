@@ -115,6 +115,27 @@ fn book_order_is_the_reading_order_and_each_format_keeps_every_paragraph() {
 }
 
 #[test]
+fn missing_yumark_body_in_a_chapter_keeps_the_chapter_source_and_multiline_arguments() {
+    let book = Book::new("indent");
+    let entry = "mod chapter;\nsay 1";
+    book.write("chapter.yu", "...\n\\f\n    {題}:\n次の段落");
+    let error = book.error(entry);
+    assert_eq!(
+        error.source.as_deref(),
+        Some(book.0.join("chapter.yu").as_path())
+    );
+    let excerpt = error.excerpt(entry).unwrap();
+    assert!(excerpt.contains("3 |     {題}:"), "{excerpt}");
+    assert!(excerpt.contains("4 | 次の段落"), "{excerpt}");
+    let message = error.yumark_body_message(false).unwrap();
+    assert!(message.contains("字下げ"), "{message}");
+    assert!(
+        message.contains("\n    \\f\n        {題}:\n            本文"),
+        "{message}"
+    );
+}
+
+#[test]
 fn qualified_commands_use_the_chapter_namespace_before_the_string_argument() {
     let book = Book::new("qualified");
     let src = format!(

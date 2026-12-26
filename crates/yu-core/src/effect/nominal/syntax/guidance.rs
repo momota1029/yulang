@@ -17,6 +17,18 @@ fn outside(name: &str) -> Option<String> {
     })
 }
 
+fn indented_example(header: &str, body: &str) -> String {
+    let mut example = String::new();
+    let mut indent = "";
+    for line in header.lines() {
+        indent = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
+        example.push_str("    ");
+        example.push_str(line);
+        example.push('\n');
+    }
+    format!("{example}    {indent}    {body}")
+}
+
 impl Diagnostic {
     /// The named constructor is known at both the declaration check and
     /// the point where a generic console operation selects Display.
@@ -31,8 +43,26 @@ impl Diagnostic {
     /// its numbers mean nothing outside the compiler.
     pub fn summary(&self) -> String {
         match (&self.cause, &self.operation) {
+            (Cause::MissingYumarkBody { .. }, _) => {
+                "expected an indented Yumark body after `:`".into()
+            }
             (Cause::Unhandled(_), Some(name)) => format!("Unhandled({name:?})"),
             (cause, _) => format!("{cause:?}"),
+        }
+    }
+
+    /// The typesetting preview and export each present a single message.
+    pub fn yumark_body_message(&self, english: bool) -> Option<String> {
+        let Cause::MissingYumarkBody { header, .. } = &self.cause else {
+            return None;
+        };
+        if english {
+            Some(format!("{}\n{}", self.summary(), self.unsupported_hint()?))
+        } else {
+            Some(format!(
+                "「:」の後に本文が必要です。空行を除く最初の行を、コマンドの行より深く字下げしてください。\n{}",
+                indented_example(header, "本文")
+            ))
         }
     }
 
@@ -40,6 +70,12 @@ impl Diagnostic {
     /// work is needed on the successful compilation path.
     pub fn unsupported_hint(&self) -> Option<String> {
         let form = match &self.cause {
+            Cause::MissingYumarkBody { header, .. } => {
+                return Some(format!(
+                    "Indent the first nonblank line more than the command line.\n{}",
+                    indented_example(header, "Text")
+                ));
+            }
             Cause::InconsistentKinds {
                 expected,
                 actual,

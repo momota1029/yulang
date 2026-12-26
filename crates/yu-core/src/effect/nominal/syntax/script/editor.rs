@@ -285,8 +285,11 @@ impl Analysis {
         let mut problems = Vec::new();
         let surface = syntax::syntax_issues(&parsed).and_then(|issues| {
             if let Some(first) = issues.first() {
-                let error = syntax::syntax_error(first.primary().clone());
-                problems = issues.iter().map(problems::describe).collect();
+                let error = syntax::syntax_issue_error(first, &text);
+                problems = issues
+                    .iter()
+                    .map(|issue| problems::describe(issue, &text))
+                    .collect();
                 return Err(error);
             }
             syntax::surface::project(&parsed)

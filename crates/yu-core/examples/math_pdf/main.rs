@@ -83,11 +83,13 @@ fn layout<'a>(
     timing.end("prelude");
     let mut strings = std::collections::BTreeSet::new();
     let diagnostic = |e: yu_core::effect::nominal::syntax::Diagnostic| {
+        let message = e
+            .yumark_body_message(true)
+            .unwrap_or_else(|| format!("{:?}", e.cause));
         format!(
-            "{}:{:?}: {:?}",
+            "{}:{:?}: {message}",
             e.source.as_deref().unwrap_or(source).display(),
-            e.range,
-            e.cause
+            e.range
         )
     };
     let (script, lines) = if let Some(editor) = session {

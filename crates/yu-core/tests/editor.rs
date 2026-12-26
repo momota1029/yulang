@@ -281,6 +281,93 @@ my unrelated = 4
 }
 
 #[test]
+fn missing_yumark_body_suggests_indenting_under_its_own_header() {
+    let header = "use std::mark::format::*\nuse std::mark::html::*\n\
+        say ((html {tag:0,}).render (manuscript::get()))\n...\n";
+    let text = format!("{header}\\my part:\n");
+    let a = analyze(&text);
+    let [problem] = a.files[0].problems.as_slice() else {
+        panic!("{}", serde_json::to_string(&a.files[0].problems).unwrap());
+    };
+    assert_eq!(problem.range, text.len()..text.len());
+    assert!(problem.message.contains("expected an indented Yumark body"));
+    assert!(problem.message.contains("\n    \\my part:\n        Text"));
+    let fixed = format!("{text}    Text\n\n\\part");
+    assert!(analyze(&fixed).files[0].problems.is_empty());
+}
+
+#[test]
+fn quoted_yumark_body_and_missing_brace_share_a_location_but_keep_both_messages() {
+    let text = "my d = '{\\proof:\n";
+    let a = analyze(text);
+    let [body, close] = a.files[0].problems.as_slice() else {
+        panic!("{}", serde_json::to_string(&a.files[0].problems).unwrap());
+    };
+    assert_eq!(body.range, text.len()..text.len());
+    assert_eq!(body.range, close.range);
+    assert!(body.message.contains("expected an indented Yumark body"));
+    assert!(body.message.contains("\n    \\proof:\n        Text"));
+    assert!(
+        close.message.contains("closing") || close.message.contains('}'),
+        "{}",
+        close.message
+    );
+}
+
+#[test]
+fn missing_nested_yumark_body_points_past_the_outer_line_break() {
+    for header in [r"\f(2):", r"\my part:", r"[図]:wrap:"] {
+        let text = format!("...\r\n\\outer:\r\n    {header}\r\n次行");
+        let a = analyze(&text);
+        let [problem] = a.files[0].problems.as_slice() else {
+            panic!("{}", serde_json::to_string(&a.files[0].problems).unwrap());
+        };
+        let start = text.find("次行").unwrap();
+        assert_eq!(problem.range, start..start);
+        assert!(
+            problem
+                .message
+                .contains(&format!("\n    {header}\n        Text")),
+            "{}",
+            problem.message
+        );
+    }
+}
+
+#[test]
+fn missing_yumark_body_cannot_use_a_closing_brace_as_its_text() {
+    let a = analyze("my d = '{\\proof:\n    }");
+    let [body] = a.files[0].problems.as_slice() else {
+        panic!("{}", serde_json::to_string(&a.files[0].problems).unwrap());
+    };
+    assert!(body.message.contains("expected an indented Yumark body"));
+    let a = analyze("...\n\\outer:\n    \\wrap{\\proof:\n次行");
+    let [body, close] = a.files[0].problems.as_slice() else {
+        panic!("{}", serde_json::to_string(&a.files[0].problems).unwrap());
+    };
+    assert!(body.message.contains("\n    \\proof:\n        Text"));
+    assert!(!close.message.contains("indented"));
+}
+
+#[test]
+fn yumark_body_hint_does_not_replace_other_missing_syntax() {
+    for text in [
+        "...\n\\title: ",
+        "...\n\\ref:",
+        "...\n\\proof{本文",
+        "...\n> 引用\n: \n次行",
+    ] {
+        let a = analyze(text);
+        let problems = &a.files[0].problems;
+        assert!(!problems.is_empty(), "{text}");
+        assert!(
+            problems.iter().all(|p| !p.message.contains("indented")),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn syntax_problems_keep_source_order_and_distinct_missing_delimiters() {
     let text = "say \"和🦋\"; ]\r\nmy ok = 3\r\nmy open = [[(1";
     let a = analyze(text);

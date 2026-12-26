@@ -189,6 +189,7 @@ where
         at_line_start: true,
         byte_visits: 0,
         limited: false,
+        indented_end: None,
         stop_at_document_close: mode == Mode::BlockDocument,
         manuscript: mode == Mode::Manuscript,
         executable: matches!(
@@ -243,6 +244,9 @@ where
 struct Parser<'source, 'sink, 'operators, S> {
     source: &'source str,
     limited: bool,
+    // An indented document can look at its final line break without
+    // taking that token away from the surrounding document.
+    indented_end: Option<usize>,
     position: usize,
     line: usize,
     column: usize,
@@ -1864,7 +1868,7 @@ where
         if executable {
             if self.source[self.position..limit].starts_with('{') {
                 self.command_document(RecoveryOwner::My, limit, true);
-            } else if self.strict_colon_body(line) {
+            } else if self.indented_opener(self.position, limit) {
                 self.indented_document(RecoveryOwner::My, limit);
             } else {
                 self.missing(
@@ -3504,6 +3508,50 @@ mod tests {
             }
             assert_eq!(depth, 2, "{source}");
             assert_eq!(ends, [source.find("\r\n\r\n後続").unwrap(); 2], "{source}");
+        }
+    }
+
+    #[test]
+    fn nested_final_colon_requires_a_body_but_leaves_the_line_break_outside() {
+        use SyntaxKind as K;
+        for (header, owner) in [
+            (r"\f(2):", RecoveryOwner::InlineReference),
+            (r"\proof:  ", RecoveryOwner::InlineReference),
+            (r"[図]:wrap:", RecoveryOwner::InlineApply),
+            (r"\my part:", RecoveryOwner::My),
+        ] {
+            let source = format!("\\outer:\r\n    {header}\r\n次行");
+            let (events, state) = recorded(&source, Mode::Manuscript);
+            assert_exact_final_state(&source, state);
+            let boundary = source.find("\r\n次行").unwrap();
+            assert_eq!(
+                recoveries(&events),
+                [(
+                    Recovery {
+                        kind: K::Missing,
+                        owner,
+                        slot: RecoverySlot::Body
+                    },
+                    boundary..boundary
+                )],
+                "{header}"
+            );
+            let mut stack = Vec::new();
+            let mut outside = Vec::new();
+            for event in events {
+                match event {
+                    Event::Enter(k) => stack.push(k),
+                    Event::Exit => {
+                        stack.pop();
+                    }
+                    Event::Token(k, r) if r.start >= boundary => {
+                        assert!(!stack.contains(&K::BlockDocumentExpression));
+                        outside.push((k, &source[r]));
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(outside, [(K::Newline, "\r\n"), (K::YmText, "次行")]);
         }
     }
 

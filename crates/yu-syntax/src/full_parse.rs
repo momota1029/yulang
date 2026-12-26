@@ -462,6 +462,43 @@ mod tests {
     };
 
     #[test]
+    fn missing_indented_yumark_body_keeps_opener_and_insertion_distinct() {
+        use crate::{ExpectedSyntax, GrammarSlotRole};
+        for header in [
+            r"\my compare h:",
+            r"\proof:  ",
+            r"\theorem:odd:",
+            r"[図]:f:",
+            "\\f\n{甲}:",
+        ] {
+            let text = format!("...\r\n{header}\r\n\r\n本文");
+            let source: Arc<SourceText> = Arc::from(text.as_str());
+            let parsed = parse_file(
+                source.clone(),
+                Arc::new(crate::scan_header(source)),
+                Arc::new(SyntaxEnvironment::empty()),
+            );
+            let issues = parsed.syntax_diagnostics().unwrap();
+            let [issue] = issues.as_slice() else {
+                panic!("{header}: {issues:?}")
+            };
+            let SyntaxDiagnosticCause::Structural(s) = issue.cause() else {
+                panic!()
+            };
+            let start = text.find("\r\n\r\n").unwrap() + 2;
+            assert_eq!(issue.primary(), &(start..start), "{header}");
+            let (command, insert) = s.missing_indented_body().unwrap();
+            assert_eq!(&text[command], header.trim_end());
+            assert_eq!(insert, start);
+            assert_eq!(
+                issue.identity().slot().unwrap().role(),
+                GrammarSlotRole::Body
+            );
+            assert_eq!(s.expectations().unwrap(), [ExpectedSyntax::YumarkDocument]);
+        }
+    }
+
+    #[test]
     fn source_node_keys_preserve_clone_brand_and_reject_reused_green_root() {
         let source: Arc<SourceText> = Arc::from("my x = 1");
         let parsed = parse_file(

@@ -478,17 +478,18 @@ impl Preview {
             })
             .map_err(|e| {
                 let path = e.source.as_deref().unwrap_or(entry);
+                let body_message = e.yumark_body_message(english);
                 let Some(file) = files.get(path).filter(|s| s.get(e.range.clone()).is_some())
                 else {
+                    let message = body_message.unwrap_or_else(|| format!("{:?}", e.cause));
                     return Problem::Message(format!(
-                        "{}:{}..{}  {:?}",
+                        "{}:{}..{}  {message}",
                         path.display(),
                         e.range.start,
-                        e.range.end,
-                        e.cause
+                        e.range.end
                     ));
                 };
-                let message = match e.cause {
+                let message = body_message.unwrap_or_else(|| match e.cause {
                     Cause::Unknown(name) if english => format!("Unknown name “{name}”"),
                     Cause::Duplicate(name) if english => format!("Duplicate name “{name}”"),
                     Cause::Ambiguous(name) if english => format!("Ambiguous name “{name}”"),
@@ -496,7 +497,7 @@ impl Preview {
                     Cause::Duplicate(name) => format!("「{name}」が重複しています"),
                     Cause::Ambiguous(name) => format!("「{name}」の候補が複数あります"),
                     cause => format!("{cause:?}"),
-                };
+                });
                 diagnostic(&message, path, file, e.range)
             })?;
         let compiled = now();

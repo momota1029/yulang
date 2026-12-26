@@ -21,7 +21,9 @@ pub(crate) fn latex(entry: &Path, files: &HashMap<PathBuf, Arc<str>>) -> Result<
         .compile_with_sources(source.clone(), files, |_| {})
         .map_err(|e| {
             let path = e.source.as_deref().unwrap_or(entry);
-            let message = format!("{:?}", e.cause);
+            let message = e
+                .yumark_body_message(true)
+                .unwrap_or_else(|| format!("{:?}", e.cause));
             match files.get(path).filter(|s| s.get(e.range.clone()).is_some()) {
                 Some(file) => diagnostic(&message, path, file, e.range),
                 None => Problem::Message(message),
@@ -118,6 +120,20 @@ mod tests {
             files.insert(Path::new("book").join(name), text.into());
         }
         on_editor_stack(move || latex(Path::new("book/main.yu"), &files))
+    }
+
+    #[test]
+    fn missing_yumark_body_keeps_the_insertion_point_and_repair_example() {
+        let main = "...\r\n[図]:wrap:  \r\n本文";
+        let at = main.find("本文").unwrap();
+        let Problem::Located(message, path, start, end, line) = render(main, &[]).unwrap_err()
+        else {
+            panic!("expected a source location");
+        };
+        assert_eq!(path, Path::new("book/main.yu"));
+        assert_eq!((start, end, line), (at, at, 3));
+        assert!(message.contains("Indent"), "{message}");
+        assert!(message.contains("[図]:wrap:\n        Text"), "{message}");
     }
 
     #[test]

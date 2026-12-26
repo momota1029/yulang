@@ -3,7 +3,8 @@
 use super::{Error, Program, Source};
 use std::{ops::Range, sync::Arc};
 use yu_syntax::{
-    SyntaxEnvironment, SyntaxKind as K, SyntaxNode as Node, SyntaxToken, parse_file, scan_header,
+    SyntaxDiagnostic, SyntaxDiagnosticCause, SyntaxEnvironment, SyntaxKind as K,
+    SyntaxNode as Node, SyntaxToken, parse_file, scan_header,
 };
 
 mod acts;
@@ -136,6 +137,10 @@ impl std::fmt::Display for ShapeMismatch {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cause {
     Syntax,
+    MissingYumarkBody {
+        colon: usize,
+        header: Box<str>,
+    },
     ModuleLoad(Box<ModuleError>),
     Unsupported(K),
     Duplicate(String),
@@ -213,20 +218,44 @@ fn checked_file(
 }
 
 fn validate(file: &yu_syntax::ParsedFile) -> Result<(), Diagnostic> {
-    if let Some(r) = file.structural_recoveries().first() {
-        return Err(syntax_error(r.range().clone()));
-    }
-    if let Some(issue) = syntax_issues(file)?.first() {
-        return Err(syntax_error(issue.primary().clone()));
+    let issues = syntax_issues(file)?;
+    // Keep structural errors ahead of operator conflicts when compiling.
+    // The editor presents both in source order.
+    if let Some(issue) = issues
+        .iter()
+        .find(|issue| matches!(issue.cause(), SyntaxDiagnosticCause::Structural(_)))
+        .or_else(|| issues.first())
+    {
+        return Err(syntax_issue_error(issue, file.source()));
     }
     Ok(())
 }
 
-fn syntax_issues(
-    file: &yu_syntax::ParsedFile,
-) -> Result<Vec<yu_syntax::SyntaxDiagnostic>, Diagnostic> {
-    file.syntax_diagnostics()
-        .map_err(|_| syntax_error(0..file.source().len()))
+fn syntax_issues(file: &yu_syntax::ParsedFile) -> Result<Vec<SyntaxDiagnostic>, Diagnostic> {
+    file.syntax_diagnostics().map_err(|failure| {
+        // A failed operator-header mapping can still leave a useful CST site.
+        if !matches!(failure, yu_syntax::SyntaxDiagnosticError::Structural(_))
+            && let Ok(recoveries) = file.try_structural_recoveries()
+            && let Some(first) = recoveries.first()
+        {
+            return syntax_error(first.range().clone());
+        }
+        syntax_error(0..file.source().len())
+    })
+}
+
+fn syntax_issue_error(issue: &SyntaxDiagnostic, text: &str) -> Diagnostic {
+    let mut error = syntax_error(issue.primary().clone());
+    if let SyntaxDiagnosticCause::Structural(s) = issue.cause()
+        && let Some((header, insert)) = s.missing_indented_body()
+    {
+        error.range = insert..insert;
+        error.cause = Cause::MissingYumarkBody {
+            colon: header.end - 1,
+            header: text[header].trim_start().into(),
+        };
+    }
+    error
 }
 
 fn syntax_error(range: Range<usize>) -> Diagnostic {
@@ -313,8 +342,17 @@ impl TypeOrigin {
 }
 
 impl Diagnostic {
-    /// Render the original line for an entry-file diagnostic.
+    /// Render the original line for an entry-file diagnostic, or both
+    /// locations in the owning manuscript for a missing indented body.
     pub fn excerpt(&self, text: &str) -> Option<String> {
+        if let Cause::MissingYumarkBody { colon, .. } = self.cause {
+            let text = self.source.as_ref().map_or(text, |s| s.0.1.as_ref());
+            text.get(colon..=colon)?;
+            text.get(self.range.clone())?;
+            let opener = source_span(text, colon, colon + 1);
+            let body = source_span(text, self.range.start, self.range.end);
+            return Some(format!("{opener}\n{body}"));
+        }
         self.excerpt_at(text, self.range.clone())
     }
 

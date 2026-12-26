@@ -20,6 +20,28 @@ fn cli(mode: &str, program: &str) -> std::process::Output {
 }
 
 #[test]
+fn missing_yumark_body_points_to_the_colon_and_shows_the_original_header() {
+    let program = "...\r\n[図]:wrap:  \r\n本文";
+    let start = program.find("本文").unwrap();
+    for mode in ["run", "check"] {
+        let output = cli(mode, program);
+        assert!(!output.status.success());
+        let error = String::from_utf8(output.stderr).unwrap();
+        for detail in [
+            &format!("{start}..{start}: expected an indented Yumark body"),
+            "line 2, column 9",
+            "2 | [図]:wrap:",
+            "line 3, column 1",
+            "3 | 本文",
+            "Indent the first nonblank line more than the command line.",
+            "\n    [図]:wrap:\n        Text",
+        ] {
+            assert!(error.contains(detail), "missing {detail:?} in {error}");
+        }
+    }
+}
+
+#[test]
 fn directed_argument_conflicts_reach_both_cli_renderers() {
     for (program, actual, required) in [
         ("my f(p: int -> unit) = p\nf 2", "int", "function"),

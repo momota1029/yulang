@@ -11,7 +11,12 @@ where
             .strip_prefix(':')
             .is_some_and(|tail| {
                 let tail = tail.trim_start_matches([' ', '\t']);
-                tail.starts_with('\n') || tail.starts_with("\r\n")
+                let rest = if tail.is_empty() && self.indented_end == Some(limit) {
+                    &self.source[limit..]
+                } else {
+                    tail
+                };
+                rest.starts_with('\n') || rest.starts_with("\r\n")
             })
     }
 
@@ -23,7 +28,9 @@ where
         self.sink.enter(K::BlockDocumentExpression);
         self.emit_token(K::Colon, self.position..self.position + 1);
         self.emit_horizontal_to(header.content_end);
-        self.emit_token(K::Newline, header.content_end..header.end);
+        if header.end > header.content_end {
+            self.emit_token(K::Newline, header.content_end..header.end);
+        }
 
         // Bound nested parsers, including Yulang holes, by the last owned
         // line. Its terminator and any trailing blank lines stay outside.
@@ -37,6 +44,11 @@ where
                 if depth <= parent || indent.is_some_and(|base| depth < base) {
                     break;
                 }
+                // The enclosing quote's closing brace is not a first
+                // line of content, even if the writer indented it.
+                if indent.is_none() && self.source.as_bytes()[line.indent_end] == b'}' {
+                    break;
+                }
                 indent.get_or_insert(depth);
                 end = line.content_end;
             }
@@ -44,7 +56,9 @@ where
         }
         self.sink.enter(K::YmDoc);
         if let Some(indent) = indent {
+            let previous = self.indented_end.replace(end);
             self.parse_inline_content(end, Some(b'}'), true, false, indent);
+            self.indented_end = previous;
         } else {
             self.missing(owner, RecoverySlot::Body, self.position);
         }
