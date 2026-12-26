@@ -92,6 +92,9 @@ open Fresh
 #print axioms Fresh.ScriptQueue.Queue.append
 #print axioms Fresh.ScriptQueue.Queue.oldest
 #print axioms Fresh.ScriptQueue.Queue.rotate_view
+#print axioms Fresh.ScriptQueue.Task.fork_order
+#print axioms Fresh.ScriptQueue.Task.pause_order
+#print axioms Fresh.ScriptQueue.Task.finish_order
 #print axioms Fresh.ScriptQueue.Queue.charge
 #print axioms Fresh.ScriptQueue.Queue.credit
 #print axioms Fresh.ScriptQueue.weight

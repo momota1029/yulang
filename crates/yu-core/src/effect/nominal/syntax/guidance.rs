@@ -72,6 +72,9 @@ impl Diagnostic {
             }
             Cause::Unhandled(_) => {
                 let name = self.operation.as_ref()?;
+                if name.as_ref() == "std::control::task::task" {
+                    return Some("The task effect needs a running scheduler. Wrap the computation in `std::control::task::run:` so that `fork()` and `yield()` have a queue.".into());
+                }
                 if !name.contains("::") {
                     return outside(name);
                 }

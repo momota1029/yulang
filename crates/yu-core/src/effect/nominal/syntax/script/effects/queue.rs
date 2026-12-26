@@ -248,7 +248,10 @@ impl QueueCase {
         let mut nil = None;
         let mut cons = None;
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
-            let [pat, rhs] = children(&arm, [K::Pattern, K::OperatorChain])?;
+            let (pat, None, body) = super::super::control::case_arm(&arm)? else {
+                return Err(unsupported(&arm));
+            };
+            let rhs = condition::body(body)?;
             let list = one(&pat, K::ListPattern)?;
             if list.first_child().is_none() && nil.is_none() {
                 nil = Some(rhs);

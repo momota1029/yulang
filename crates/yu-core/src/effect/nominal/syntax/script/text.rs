@@ -540,8 +540,8 @@ impl Driver<'_> {
                         self.method(&one(&stmt, K::BindingStatement)?, &ty, None)?;
                     }
                 }
-                K::ActDeclaration if tokens(&item).any(|t| t.text() == "host") => {
-                    self.effects.catalog.host_act(
+                K::ActDeclaration => {
+                    self.effects.catalog.library_act(
                         &item,
                         &scope,
                         self.lib.exports.acts.len(),

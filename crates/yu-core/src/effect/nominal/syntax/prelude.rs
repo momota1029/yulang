@@ -357,6 +357,7 @@ impl Module {
     value_modules! {
         "std::control::junction" => Junction,
         "std::control::nondet" => Nondet,
+        "std::control::task" => Task,
         "std::io::file" => File,
         "std::io::net" => Net,
         "std::io::process" => Process,

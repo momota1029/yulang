@@ -221,7 +221,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 if t.kind() == K::Identifier.into() {
                     if matches!(
                         t.text(),
-                        "map" | "set" | "process" | "env" | "json" | "regex"
+                        "map" | "set" | "process" | "env" | "json" | "regex" | "task"
                     ) && (kind == K::PathTail.into() || kind == K::TypePathTail.into())
                     {
                         qualified.push(rowan::TextSize::from((offset - t.text().len()) as u32));
@@ -351,6 +351,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
             }
         {
             let path = match (super::identifier(&data).as_deref(), t.text()) {
+                (Ok("control"), "task") => "std::control::task",
                 (Ok("data"), "map") => "std::data::map",
                 (Ok("data"), "json") => "std::data::json",
                 (Ok("data"), "set") => "std::data::set",

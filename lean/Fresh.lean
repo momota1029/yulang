@@ -21,6 +21,7 @@ import Fresh.ScriptFair
 import Fresh.ScriptCall
 import Fresh.ScriptHandlerState
 import Fresh.ScriptQueue
+import Fresh.Cooperative
 import Fresh.ScriptConfig
 import Fresh.ScriptRows
 import Fresh.ScriptRowProducts

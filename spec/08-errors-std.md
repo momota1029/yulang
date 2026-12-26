@@ -94,6 +94,37 @@ my read_and_parse path =
 文字列参照用の `lines` と `replace_once` を定義する場所に限る。型注釈には使えない。
 文字列参照の型は `ref 'e str` と書く（確定、2026-12-17 の[ユーザー決定](../notes/questions/text-reference-companion.md)）。
 
+### `std::control::task` の協調実行　〔確定、2026-12-26〕
+
+出典は 2026-12-26 の設計者の決定と [第5章](05-effects.md) の継続、効果の保護。
+`use std::control::task::*` で使える。以下の `task` はこのモジュールの効果を表す。
+
+| 呼び出し | 戻り値と実行順 |
+| --- | --- |
+| `run: body` | `()` を返す本体の `task` を扱う。空の待ち行列で開始し、全ての仕事が終わると `()` を返す。他の効果は外側に残る。 |
+| `fork()` | 親は `true` を受け取って続行する。同じ継続を子として待ち行列の末尾に置き、順番が来たら `false` を返す。 |
+| `yield()` | 今の仕事の続きを末尾に回し、先頭の仕事を再開する。ほかに仕事がなければそのまま続ける。戻り値は `()`。 |
+
+一つの仕事が本体の末尾に達すると、その仕事が終わる。待つ仕事があれば先頭から再開する。
+`run` の入れ子はそれぞれ別の待ち行列を持つ。処理系による途中の割込みはない。
+
+```yulang
+use std::control::task::*
+
+run:
+    if fork():
+        say "A1"
+        yield()
+        say "A2"
+    else:
+        say "B1"
+        yield()
+        say "B2"
+```
+
+表示順は `A1`、`B1`、`A2`、`B2`。核で扱う順序と実装の範囲は
+[協調実行と並行処理の設計](../notes/design/2026-12-26-structured-tasks.md)を参照。
+
 ### `std::time::clock`　〔確定、Y2 の公開契約〕
 
 `std::time::clock::now` の型は `() -> [std::time::clock] std::time::instant`。公開された `instant` の `epoch_nanos: int` は Unix epoch からの経過ナノ秒数を表す。時刻を読むのは要求がユーザーの handler を通過してホストに届いた時点である。handler は明示的に構築した `instant` で再開できる。ホストに時計がないときもこの捕捉は可能で、捕捉されなかった要求を実行したときに `yulang.unsupported-host-capability` となる。

@@ -26,6 +26,9 @@ pub(in super::super) struct Catalog {
     pub(super) methods: super::methods::Methods,
     imports: HashMap<String, (Node, u64, usize)>,
     operation_exports: HashMap<&'static str, HashMap<String, usize>>,
+    // A library may expose the effect in a signature but keep the
+    // operations implementing its public functions inside the module.
+    local_operations: HashMap<usize, Node>,
     pub(in super::super) lexical_arm_exports: Rc<HashMap<Node, String>>,
     // Host capabilities belong to declaration identities. A local
     // declaration with the same spelling is an ordinary effect.
@@ -260,7 +263,7 @@ impl Catalog {
         self.return_rows.get(&id).map_or(&[], |row| row.as_ref())
     }
 
-    pub(in super::super) fn host_act(
+    pub(in super::super) fn library_act(
         &mut self,
         node: &Node,
         types: &declarations::Scope,
@@ -315,6 +318,9 @@ impl Catalog {
         }
         self.imports.insert(qualified.clone(), entry.clone());
         self.imports.insert(name, entry);
+        if !tokens(node).any(|t| t.text() == "host") {
+            return Ok(());
+        }
         let ops = &self.by_parent[&parent];
         if qualified == "std::yumark::resource"
             && ops.len() == 1
@@ -485,7 +491,8 @@ impl Catalog {
                 arity: params.len(),
             })
         });
-        let ordinary_script = script_act && !tokens(node).any(|t| t.text() == "host");
+        let host = tokens(node).any(|t| t.text() == "host");
+        let ordinary_script = script_act && !host;
         let mut entries = HashMap::new();
         for stmt in acts::statements(&block) {
             let binding = one(&stmt, K::BindingStatement)?;
@@ -689,6 +696,15 @@ impl Catalog {
             if entries.insert(key.clone(), self.ops.len()).is_some() {
                 return Err(error(&id, Cause::Duplicate(key)));
             }
+            if module.is_some()
+                && !host
+                && binding
+                    .first_child()
+                    .is_some_and(|header| tokens(&header).any(|t| t.kind() == K::OurKw))
+            {
+                self.local_operations
+                    .insert(self.ops.len(), node.ancestors().last().unwrap());
+            }
             self.ops.push(Signature {
                 family: family.clone(),
                 mark,
@@ -816,6 +832,15 @@ impl Catalog {
     // Only a rejected program needs the way back from an operation to its
     // name. An import has a short and a long name, so take the short one.
     fn operation_name(&self, parent: u64, id: usize) -> Option<String> {
+        // Name the public effect, not a private operation that callers
+        // cannot mention in an arm. Keep the module identity for hints.
+        if self.local_operations.contains_key(&id) {
+            return self
+                .imports
+                .iter()
+                .find(|(name, entry)| entry.1 == parent && name.contains("::"))
+                .map(|(name, _)| name.clone());
+        }
         let own = self.names.iter().filter(|(_, e)| e.0 == parent);
         let scoped = self
             .scoped
@@ -988,6 +1013,11 @@ impl Catalog {
         self.by_parent[&parent]
             .get(label)
             .copied()
+            .filter(|id| {
+                self.local_operations
+                    .get(id)
+                    .is_none_or(|root| site.ancestors().last().as_ref() == Some(root))
+            })
             .map(Some)
             .ok_or_else(|| error(site, Cause::Unknown(label.into())))
     }

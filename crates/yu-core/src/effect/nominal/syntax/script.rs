@@ -765,7 +765,7 @@ impl Prelude {
                     .ok_or_else(|| unsupported(&module))?
                     .id,
             );
-            d.effects.catalog.host_act(
+            d.effects.catalog.library_act(
                 &one(&module, K::ActDeclaration)?,
                 &scope,
                 self.exports.acts.len(),
@@ -785,7 +785,7 @@ impl Prelude {
             }
             let module = self.bundled(kind)?;
             let act = one(&module, K::ActDeclaration)?;
-            d.effects.catalog.host_act(
+            d.effects.catalog.library_act(
                 &act,
                 &d.types,
                 self.exports.acts.len(),
@@ -796,7 +796,7 @@ impl Prelude {
         if link.as_ref().is_some_and(|l| l.uses_typeset()) {
             for kind in [Module::Layout, Module::Resource] {
                 let module = self.bundled(kind)?;
-                d.effects.catalog.host_act(
+                d.effects.catalog.library_act(
                     &one(&module, K::ActDeclaration)?,
                     &d.types,
                     self.exports.acts.len(),
@@ -898,7 +898,7 @@ impl Prelude {
                             .first_child()
                             .is_some_and(|head| identifier(&head).as_deref() == Ok("print_job"))
                     {
-                        d.effects.catalog.host_act(
+                        d.effects.catalog.library_act(
                             &item,
                             &d.types,
                             self.exports.acts.len(),

@@ -132,6 +132,8 @@ mod stored_arrows;
 mod stored_lists;
 #[path = "script_rows/structured.rs"]
 mod structured;
+#[path = "script_rows/task.rs"]
+mod task;
 #[path = "script_rows/type_constructors.rs"]
 mod type_constructors;
 #[path = "script_rows/where_clauses.rs"]

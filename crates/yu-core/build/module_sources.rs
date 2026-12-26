@@ -14,6 +14,7 @@ scripts! {
     Format => "core/fmt.yu",
     Junction => "control/junction.yu",
     Nondet => "control/nondet.yu",
+    Task => "control/task.yu",
     Num => "num.yu",
     Fold => "data/fold.yu",
     Flow => "control/flow.yu",

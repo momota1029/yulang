@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [協調実行と並行処理の設計](2026-12-26-structured-tasks.md) — Draft。継続の順序、親子関係、取消し、資源解放、並列計算の提案。
 - [パーサ値と反復の実行](2026-12-26-parser-values.md) — Draft。型と捕捉の対応、最短一致、再試行の効果と核の範囲。
 - [band のルートから始める import](2026-12-24-band-lookup.md) — Draft。現在の band のルートと名前の探索、可視性の検査。
 - [標準のテキスト処理と実行境界](2026-12-24-standard-text-codecs.md) — Draft。JSON の子の順序、数の字面、入出力の検査と核の範囲。
