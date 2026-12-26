@@ -50,8 +50,8 @@ pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
                 .transpose()
                 .map_err(|e| format!("stdin: {e}"))?
         };
-        // End of input closes an automatic continuation, just like a blank
-        // line. An explicit block must have its matching terminator.
+        // At EOF, let the compiler diagnose incomplete source. An explicit
+        // REPL block must have its own terminator.
         let eof = line.is_none();
         let line = line.unwrap_or_default();
         let input = line.trim();
@@ -59,15 +59,22 @@ pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
         let result = if let Some(mut block) = pending.take() {
             match input {
                 ":cancel" => continue,
-                _ if eof && block.explicit => return Err("unfinished block: expected :}".into()),
-                _ if quit && block.explicit => break,
-                ":}" => (),
-                _ if quit || (!block.explicit && input.is_empty()) => (),
+                _ if eof && block.end == End::Command => {
+                    return Err("unfinished block: expected :}".into());
+                }
+                _ if quit && block.end == End::Command => break,
+                ":}" if block.end != End::Brace => (),
+                _ if quit || (block.end == End::BlankLine && input.is_empty()) => (),
                 _ => {
                     block.text.push_str(&line);
                     block.text.push('\n');
-                    pending = Some(block);
-                    continue;
+                    if block.end != End::Brace
+                        || !input.contains('}')
+                        || brace_is_open(&block.text)?
+                    {
+                        pending = Some(block);
+                        continue;
+                    }
                 }
             }
             if block.text.trim().is_empty() {
@@ -86,7 +93,7 @@ pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
                 ":{" => {
                     pending = Some(Block {
                         text: String::new(),
-                        explicit: true,
+                        end: End::Command,
                     });
                     continue;
                 }
@@ -99,9 +106,14 @@ pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
         };
         match result {
             Ok(Reply::More) => {
+                let end = if input.starts_with('{') && brace_is_open(input)? {
+                    End::Brace
+                } else {
+                    End::BlankLine
+                };
                 pending = Some(Block {
                     text: format!("{input}\n"),
-                    explicit: false,
+                    end,
                 });
             }
             Ok(Reply::Done(text)) => {
@@ -126,7 +138,19 @@ pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
 
 struct Block {
     text: String,
-    explicit: bool,
+    end: End,
+}
+
+#[derive(PartialEq, Eq)]
+enum End {
+    BlankLine,
+    Brace,
+    Command,
+}
+
+fn brace_is_open(text: &str) -> Result<bool, String> {
+    let lib = crate::Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
+    Ok(lib.editor_open_brace(text.into()))
 }
 
 fn output(text: &str) -> Result<(), String> {
@@ -139,10 +163,11 @@ fn output(text: &str) -> Result<(), String> {
 const USAGE: &str = "usage: yulang repl [--depth N]";
 const HELP: &str = "\
 Enter a definition or expression. Try `my twice x = x + x`, then `twice 21`.
-A blank line submits an incomplete entry at the ... prompt.
+Start with { and enter the matching } to run a block with local definitions.
+Finish an indented definition with a blank line.
 
   :type EXPR   Show the inferred type without running EXPR (also :t)
-  :{ and :}    Begin and submit a block, each on its own line
+  :{ and :}    Group entries in the session scope, each command on its own line
   :cancel      Discard the pending block
   :reset       Clear the session
   :help        Show this help

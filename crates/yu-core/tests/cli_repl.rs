@@ -55,6 +55,64 @@ fn blocks_preserve_indentation_and_can_be_cancelled() {
 }
 
 #[test]
+fn a_matching_brace_submits_the_block_and_preserves_local_scope() {
+    let out = repl("my x = 5\n{\n    my x = 40\n\n    x + 2\n}\n:type x\nx\n");
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert_eq!(out.stdout, b"42\nint\n5\n");
+}
+
+#[test]
+fn only_the_outer_brace_finishes_the_entry() {
+    let out = repl(
+        r#"{ // first
+    my n = {
+        my s = "}"
+        40
+    }
+    // }
+    /*
+    }
+    :}
+    */
+    n + 2
+} // end
+:type 1
+"#,
+    );
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert_eq!(out.stdout, b"42\nint\n");
+}
+
+#[test]
+fn a_multiline_record_is_ready_for_the_next_command_on_close() {
+    let out = repl("{\n    x: {y: 2,},\n}\n:type 1\n");
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert_eq!(out.stdout, b"{x: {y: 2}}\nint\n");
+}
+
+#[test]
+fn closing_braces_do_not_end_explicit_or_indented_entries() {
+    let out = repl(":{\nmy x = 41\n{\n    x + 1\n}\nmy y = x + 2\n:}\ny\n");
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert_eq!(out.stdout, b"42\n43\n");
+
+    let out = repl("my f x =\n    my y = { x + 1 }\n    y + 1\n\nf 40\n");
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert_eq!(out.stdout, b"42\n");
+}
+
+#[test]
+fn unfinished_brace_blocks_do_not_run() {
+    let out = repl("{\n    say 1\n:cancel\n42\n");
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert_eq!(out.stdout, b"42\n");
+
+    let out = repl("{\n    say 1\n");
+    assert!(!out.status.success() && out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Syntax"));
+}
+
+#[test]
 fn compile_and_host_errors_leave_the_previous_session_usable() {
     let out =
         repl("my x = 42\nmy x = missing\nx\n:{\nsay 0\nmy x = std::time::clock::now()\n:}\nx\n");
