@@ -194,8 +194,7 @@ fn binding_power_from_header(power: &HeaderBindingPower) -> BindingPower {
     BindingPower::new(*first, rest.iter().copied())
 }
 
-#[cfg(test)]
-fn seed_imported(
+pub(crate) fn seed_imported(
     builder: &mut OperatorTableBuilder,
     imported: &OperatorTable,
 ) -> Result<(), OperatorTableBuildError> {

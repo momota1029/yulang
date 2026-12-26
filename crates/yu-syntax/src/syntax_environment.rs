@@ -3,8 +3,8 @@
 use std::{ops::Range, sync::Arc};
 
 use crate::{
-    HeaderInfo, OperatorFixity, Visibility,
-    operator_compilation::imported_from_header_operator,
+    HeaderInfo, HeaderOperator, OperatorFixity, Visibility,
+    operator_compilation::{imported_from_header_operator, seed_imported},
     operator_table::{
         OperatorOrigin, OperatorTable, OperatorTableBuildError, OperatorTableBuilder,
     },
@@ -102,6 +102,42 @@ impl SyntaxEnvironment {
             }
         }
         Self::from_imported(key, Arc::new(builder.build()), provenance)
+    }
+
+    /// Extend this file's syntax with selected infixes from one dependency.
+    /// The caller resolves visibility (including same-band `our`), supplies
+    /// each imported spelling after aliasing, and keys the combined inputs.
+    /// Aliases retain the original declaration's range and binding powers.
+    pub fn with_imported_infixes<'a>(
+        &self,
+        key: SyntaxEnvironmentKey,
+        provenance: SyntaxDependencyProvenance,
+        operators: impl IntoIterator<Item = (&'a HeaderOperator, &'a str)>,
+    ) -> Result<Self, SyntaxEnvironmentBuildError> {
+        let mut builder = OperatorTableBuilder::default();
+        seed_imported(&mut builder, &self.operators).map_err(map_imported_table_error)?;
+        let slot = SyntaxDependencySlot::from_index(self.provenance.len());
+        for (operator, spelling) in operators {
+            let invalid = || SyntaxEnvironmentBuildError::InvalidImportedOperator {
+                range: operator.range().clone(),
+            };
+            if operator.fixity() != OperatorFixity::Infix
+                || operator.visibility() == Visibility::Private
+            {
+                return Err(invalid());
+            }
+            let mut selected = operator.clone();
+            spelling.clone_into(&mut selected.name);
+            builder
+                .merge(imported_from_header_operator(
+                    selected,
+                    slot.ok_or_else(invalid)?,
+                ))
+                .map_err(map_imported_table_error)?;
+        }
+        let mut sources = self.provenance.to_vec();
+        sources.push(provenance);
+        Self::from_imported(key, Arc::new(builder.build()), sources.into())
     }
 
     pub fn key(&self) -> SyntaxEnvironmentKey {
@@ -260,6 +296,105 @@ mod tests {
         operator_compilation::compile_full_parse_operators,
         operator_table::{BindingPower, OperatorDeclaration, OperatorFixities},
     };
+
+    #[test]
+    fn selected_infixes_keep_original_sites_and_existing_fixities() {
+        let base = crate::scan_header("pub prefix (combine) 8 = f".into());
+        let source = crate::scan_header(
+            "our infix (join) 5 5.1 = f\npub infix (then) 4 4.1 = g\npub infix (skip) 2 3 = h"
+                .into(),
+        );
+        let first = SyntaxDependencyProvenance::new("base".into(), SourceRevision::UNTRACKED);
+        let second =
+            SyntaxDependencyProvenance::new("ops".into(), SourceRevision::from_fingerprint(7));
+        let env = SyntaxEnvironment::from_imported_headers(
+            SyntaxEnvironmentKey(1),
+            [(SyntaxDependencySlot(0), &base)],
+            Arc::from([first.clone()]),
+        )
+        .unwrap();
+        let ops = source.operators();
+        let extended = env
+            .with_imported_infixes(
+                SyntaxEnvironmentKey(2),
+                second.clone(),
+                [(&ops[0], "combine"), (&ops[1], "then")],
+            )
+            .unwrap();
+        assert_eq!(extended.key(), SyntaxEnvironmentKey(2));
+        assert_eq!(extended.provenance(), &[first, second]);
+        let old = env.operators().definition("combine").unwrap();
+        let new = extended.operators().definition("combine").unwrap();
+        assert!(old.infix_binding_powers().is_none());
+        assert_eq!(
+            new.prefix_right_binding_power(),
+            old.prefix_right_binding_power()
+        );
+        assert_eq!(
+            new.declaration_site(OperatorFixity::Prefix),
+            old.declaration_site(OperatorFixity::Prefix)
+        );
+        assert_eq!(new.infix_binding_powers().unwrap(), (&[5][..], &[5, 1][..]));
+        for (name, op) in [("combine", &ops[0]), ("then", &ops[1])] {
+            let site = extended
+                .operators()
+                .definition(name)
+                .unwrap()
+                .declaration_site(OperatorFixity::Infix)
+                .unwrap();
+            assert_eq!(
+                site.origin(),
+                OperatorOrigin::Imported(SyntaxDependencySlot(1))
+            );
+            assert_eq!(site.range(), op.range());
+        }
+        assert!(extended.operators().definition("join").is_none());
+        assert!(extended.operators().definition("skip").is_none());
+    }
+
+    #[test]
+    fn selected_infixes_reject_invalid_selections_and_report_both_conflicting_sites() {
+        let header = crate::scan_header(
+            "my infix (hidden) 1 2 = f\npub prefix (neg) 7 = g\npub infix (add) 3 4 = h".into(),
+        );
+        let ops = header.operators();
+        let source = SyntaxDependencyProvenance::new("ops".into(), SourceRevision::UNTRACKED);
+        let key = SyntaxEnvironmentKey(1);
+        for (op, name) in [(&ops[0], "hidden"), (&ops[1], "neg"), (&ops[2], "")] {
+            let error = SyntaxEnvironment::empty()
+                .with_imported_infixes(key, source.clone(), [(op, name)])
+                .unwrap_err();
+            assert_eq!(
+                error,
+                SyntaxEnvironmentBuildError::InvalidImportedOperator {
+                    range: op.range().clone(),
+                }
+            );
+        }
+        let env = SyntaxEnvironment::empty()
+            .with_imported_infixes(key, source, [(&ops[2], "plus")])
+            .unwrap();
+        let other = crate::scan_header("our infix (plus) 3 4 = g".into());
+        let next = &other.operators()[0];
+        let error = env
+            .with_imported_infixes(
+                SyntaxEnvironmentKey(2),
+                SyntaxDependencyProvenance::new("other".into(), SourceRevision::UNTRACKED),
+                [(next, "plus")],
+            )
+            .unwrap_err();
+        assert_eq!(
+            error,
+            SyntaxEnvironmentBuildError::ConflictingImportedFixity {
+                spelling: "plus".into(),
+                fixity: OperatorFixity::Infix,
+                first_origin: OperatorOrigin::Imported(SyntaxDependencySlot(0)),
+                first_range: ops[2].range().clone(),
+                second_origin: OperatorOrigin::Imported(SyntaxDependencySlot(1)),
+                second_range: next.range().clone(),
+            }
+        );
+    }
 
     #[test]
     fn imported_header_operator_selects_parser_capability_with_source_provenance() {
