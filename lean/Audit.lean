@@ -4540,6 +4540,11 @@ run_cmd do
 #print axioms Yulang.Variants.Merged.normalize_map
 #print axioms Yulang.Variants.Merged.residual_map
 #print axioms Yulang.Variants.Merged.variant_union_upper_bound
+#print axioms Yulang.Variants.Merged.Closed.encode_subtype_iff
+#print axioms Yulang.Variants.Merged.Closed.empty_subtype
+#print axioms Yulang.Variants.Merged.Closed.into_empty_iff
+#print axioms Yulang.Variants.Merged.Closed.residual_mono
+#print axioms Yulang.Variants.Merged.Closed.residual_into_empty_iff
 #print axioms Yulang.Variants.Merged.Examples.id_merge
 #print axioms Yulang.Variants.Merged.Examples.id_handled_entirely
 #print axioms Yulang.Variants.Merged.Examples.str_leaves_num

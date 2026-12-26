@@ -37,6 +37,7 @@ import Yulang.PresenceLayerExpressiveness
 import Yulang.CorePresenceGenerationCore
 import Yulang.CoreInferenceExamples
 import Yulang.VariantsMerged
+import Yulang.VariantsClosed
 import Yulang.Effects
 import Yulang.EffectExamples
 import Yulang.Horn
