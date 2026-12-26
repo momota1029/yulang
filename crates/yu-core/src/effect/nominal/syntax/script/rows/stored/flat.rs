@@ -13,6 +13,8 @@ pub(super) struct Interface {
 
 #[derive(PartialEq, Eq, Hash)]
 pub(in super::super) struct RowKey {
+    // Suspended blocks use the surrounding format when drawn.
+    block_document: bool,
     last: Option<Last>,
     result: Vec<Emission>,
     repeated: Box<[usize]>,
@@ -46,7 +48,7 @@ struct RoleKey {
 impl RowKey {
     pub(in super::super) fn read(row: &ArrowRows) -> Option<Self> {
         let ArrowRows {
-            block_document: false,
+            block_document,
             output_record_presence: None,
             last,
             replay: None,
@@ -82,6 +84,7 @@ impl RowKey {
             .collect::<Option<_>>()?;
 
         Some(Self {
+            block_document: *block_document,
             last: *last,
             result,
             repeated: repeated.clone(),
@@ -185,4 +188,25 @@ impl Interface {
             requirements,
         })
     }
+}
+
+#[test]
+fn equal_rows_with_different_block_provenance_have_distinct_keys() {
+    let mut row = ArrowRows {
+        block_document: false,
+        output_record_presence: None,
+        last: None,
+        replay: None,
+        arguments: Box::default(),
+        named_input: false,
+        result: Vec::new(),
+        families: Box::default(),
+        packets: Box::default(),
+        repeated: Box::default(),
+        suffixes: Box::default(),
+    };
+    let ordinary = RowKey::read(&row).unwrap();
+    row.block_document = true;
+    let block = RowKey::read(&row).unwrap();
+    assert!(block != ordinary);
 }

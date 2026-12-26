@@ -263,3 +263,17 @@ fn paired_insertion() {
         }
     }
 }
+
+#[test]
+fn inline_and_block_quotes_keep_their_own_rendering_after_edits() {
+    let mut s = Incremental::default();
+    let mut src = DOC.to_owned();
+    s.inspect_script(src.as_str().into()).unwrap();
+    let (block, inline) = (r"'{前\eq;後}", r"'[前\eq;後]");
+    assert!(!change(&mut s, &mut src, block, inline).contains("<p>"));
+    assert_eq!(s.stats().reused_quotes, 0);
+    assert!(change(&mut s, &mut src, inline, block).contains("<p>"));
+    assert_eq!(s.stats().reused_quotes, 0);
+    assert!(change(&mut s, &mut src, "前", "手前").contains("<p>"));
+    assert_eq!(s.stats().reused_quotes, 1);
+}
