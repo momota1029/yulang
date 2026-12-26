@@ -103,7 +103,7 @@ impl Prelude {
     /// discovery, type inference or execution is needed for local names.
     pub fn editor_tokens(&self, text: Arc<str>) -> Vec<Token> {
         let mut index = Analysis::default();
-        let _ = index.parse(self, Path::new(""), text, None);
+        let _ = index.parse(self, Path::new(""), text, None, None);
         index.files.remove(0).tokens
     }
 
@@ -131,7 +131,7 @@ impl Prelude {
         sources: Option<&HashMap<PathBuf, Arc<str>>>,
         previous: Option<&session::Revision>,
     ) -> Result<(syntax::surface::Surface, Option<Link>), Diagnostic> {
-        let mut surface = reader.index.parse(self, path, text, sources)?;
+        let mut surface = reader.index.parse(self, path, text, sources, None)?;
         if let Some(old) = previous {
             old.share_bindings(&mut surface);
         }
@@ -254,9 +254,10 @@ impl syntax::modules::ChildParser for Analysis {
         id: usize,
         file: &syntax::SourceFile,
         sources: Option<&syntax::modules::Sources>,
+        prepared: Option<syntax::modules::infix::Prepared>,
     ) -> Result<syntax::surface::Surface, Diagnostic> {
         debug_assert_eq!(self.files.len(), id + 1);
-        let surface = self.parse(lib, file, file.0.1.clone(), sources)?;
+        let surface = self.parse(lib, file, file.0.1.clone(), sources, prepared)?;
         syntax::binders::exports(&surface.root)?;
         Ok(surface)
     }
@@ -280,11 +281,16 @@ impl Analysis {
         path: &Path,
         text: Arc<str>,
         sources: Option<&syntax::modules::Sources>,
+        prepared: Option<syntax::modules::infix::Prepared>,
     ) -> Result<syntax::surface::Surface, Diagnostic> {
         // Even a failed import has a file, tokens, and a place for a diagnostic.
-        let (parsed, infixes) = match lib.script_syntax(text.clone(), Some(path), sources, |p| {
-            self.disk_candidates.insert(p.to_owned());
-        }) {
+        let discovered = match prepared {
+            Some(child) => Ok(child),
+            None => lib.script_syntax(text.clone(), Some(path), sources, |p| {
+                self.disk_candidates.insert(p.to_owned());
+            }),
+        };
+        let (parsed, infixes) = match discovered {
             Ok((file, ops)) => (file, Ok(ops)),
             Err(error) => {
                 let header = Arc::new(scan_header(text.clone()));
@@ -327,6 +333,14 @@ impl Analysis {
             citations,
             selections: HashMap::new(),
         });
+        // Resolving a borrowed power can fail before the linker visits its
+        // defining file. Index that revision so its error has the right owner.
+        if let Err(issue) = &surface
+            && let Some(child) = &issue.source
+            && !self.files.iter().any(|f| f.path == **child)
+        {
+            let _ = self.parse(lib, child, child.0.1.clone(), sources, None);
+        }
         surface
     }
 }

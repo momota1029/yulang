@@ -9,6 +9,7 @@ pub enum SyntaxDiagnosticKind {
     RawError,
     Invalid,
     ConflictingOperatorFixity,
+    InvalidInfixReference,
 }
 
 /// The semantic child position of a mapped grammar slot.

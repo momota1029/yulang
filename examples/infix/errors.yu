@@ -1,4 +1,4 @@
-my lazy infix (returns) 1.0.0 1.0.1 = checks::returning key_err::wrap
+my lazy infix (returns) like (assert_eq) = checks::returning key_err::wrap
 
 use mod checks::raises
 

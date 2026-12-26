@@ -37,6 +37,24 @@ completeなlocal `OperatorHeader`ごとに、selected environmentは同じspelli
 binding powerだけではconflictにならない。
 environment factは`Invalid`を加えず、ほかの方法でもCST structureを変えない。
 
+### 中置演算子の結合力を参照する`like`
+
+`infix`の宣言では、左右の結合力を指定する位置に`like (other)`と書ける。
+次の抜粋では、`returns`が`assert_eq`の左右の結合力だけを使う。
+
+```yulang
+my lazy infix (returns) like (assert_eq) = checks::returning key_err::wrap
+```
+
+`OperatorHeader`には、`(returns)`と`(assert_eq)`に対応する二つの`OperatorName`が並ぶ。
+その間の`like`は、この位置で結合力の参照を表す`Identifier`である。
+
+可視性と遅延評価は`returns`自身の宣言で決まる。
+`like`の参照先は宣言元のファイルで探す。取り込む側では、別名を付けてもその結合力を保つ。
+同じファイルの冒頭では、後に宣言する中置演算子も、別の`like`を使う中置演算子も参照できる。
+参照の循環、未知の名前、中置演算子として使えない名前はエラーになる。
+結合力が決まらなかった宣言は演算子表に入らず、競合の比較にも参加しない。
+
 ## Recovery factとdiagnostic
 
 `Missing`、raw `Error`、structured `Invalid`はCST内のstructural recovery factである。

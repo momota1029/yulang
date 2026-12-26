@@ -90,7 +90,7 @@ impl Project {
             let file = SourceFile(Arc::new((path.clone(), source.clone())));
             // A miss, including a parse error, always goes back through the
             // loader so it can report errors in the original traversal order.
-            let current = parsed.child(lib, i, &file, Some(sources)).ok()?;
+            let current = parsed.child(lib, i, &file, Some(sources), None).ok()?;
             if self.children[i] != Imports::read(&current)?
                 || *plan != FilePlan::read(&current.root, source, i + 1, &mut inputs)?
             {

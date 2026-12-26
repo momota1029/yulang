@@ -1,14 +1,105 @@
 //! Compile imported and source-header operator declarations into a full-parse table.
 
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 use crate::{
-    BindingPower as HeaderBindingPower, HeaderOperator,
+    BindingPower as HeaderBindingPower, BindingPowers, HeaderInfo, HeaderOperator,
     operator_table::{
-        BindingPower, OperatorDeclaration, OperatorFixities, OperatorFixity, OperatorOrigin,
-        OperatorTable, OperatorTableBuildError, OperatorTableBuilder,
+        BindingPower, InfixFixity, OperatorDeclaration, OperatorFixities, OperatorFixity,
+        OperatorOrigin, OperatorTable, OperatorTableBuildError, OperatorTableBuilder,
     },
 };
+
+/// Keep the scanned facts intact for source ranges and for reparsing in a
+/// different environment. Only concrete declarations reach the table or linker.
+#[derive(Clone, Debug)]
+pub(crate) struct ResolvedOperators {
+    pub(crate) declarations: Arc<[HeaderOperator]>,
+    pub(crate) failures: Vec<(usize, ReferenceFailure)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ReferenceFailure {
+    Missing,
+    Cycle,
+}
+
+/// Each reference has at most one successor. Walk a path iteratively, then
+/// propagate the result back once, including failed paths. Report only the
+/// edge that closes a cycle or names a missing infix.
+pub(crate) fn resolve<'a>(
+    header: &HeaderInfo,
+    imported: impl Fn(&str) -> Option<&'a InfixFixity>,
+) -> ResolvedOperators {
+    let raw = header.operators();
+    if !raw.iter().any(|op| op.binding_power().like().is_some()) {
+        return ResolvedOperators {
+            declarations: header.operators.clone(),
+            failures: Vec::new(),
+        };
+    }
+    let mut first = HashMap::new();
+    for (index, op) in raw.iter().enumerate() {
+        if op.fixity() == OperatorFixity::Infix {
+            first.entry(op.name()).or_insert(index);
+        }
+    }
+    #[derive(Clone, Copy)]
+    enum State {
+        Fresh,
+        Visiting,
+        Done,
+    }
+    let mut state = vec![State::Fresh; raw.len()];
+    let mut declarations = raw.to_vec();
+    let mut failures = Vec::new();
+    let mut path = Vec::new();
+    for start in 0..raw.len() {
+        if raw[start].binding_power().like().is_none() || !matches!(state[start], State::Fresh) {
+            continue;
+        }
+        let mut index = start;
+        let powers = loop {
+            let Some((name, _)) = raw[index].binding_power().like() else {
+                break Some(raw[index].binding_power().clone());
+            };
+            state[index] = State::Visiting;
+            path.push(index);
+            if let Some(infix) = imported(name) {
+                break Some(BindingPowers::infix(
+                    HeaderBindingPower::from_components(infix.left_binding_power().components()),
+                    HeaderBindingPower::from_components(infix.right_binding_power().components()),
+                ));
+            }
+            let Some(&next) = first.get(name) else {
+                failures.push((index, ReferenceFailure::Missing));
+                break None;
+            };
+            match state[next] {
+                State::Fresh => index = next,
+                State::Visiting => {
+                    failures.push((index, ReferenceFailure::Cycle));
+                    break None;
+                }
+                State::Done => {
+                    let powers = declarations[next].binding_power();
+                    break powers.like().is_none().then(|| powers.clone());
+                }
+            }
+        };
+        for i in path.drain(..) {
+            state[i] = State::Done;
+            if let Some(powers) = &powers {
+                declarations[i].binding_power = powers.clone();
+            }
+        }
+    }
+    declarations.retain(|op| op.binding_power().like().is_none());
+    ResolvedOperators {
+        declarations: declarations.into(),
+        failures,
+    }
+}
 
 /// Compiles the immutable full-parse table without modifying the imported table.
 #[cfg(test)]

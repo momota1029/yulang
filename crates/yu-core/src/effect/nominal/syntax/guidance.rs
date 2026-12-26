@@ -43,6 +43,12 @@ impl Diagnostic {
     /// its numbers mean nothing outside the compiler.
     pub fn summary(&self) -> String {
         match (&self.cause, &self.operation) {
+            (Cause::UnknownInfix(name), _) => {
+                format!("no visible infix operator named `{name}` for `like`")
+            }
+            (Cause::CyclicInfixReference(name), _) => {
+                format!("cyclic `like` reference to `{name}`")
+            }
             (Cause::MissingYumarkBody { .. }, _) => {
                 "expected an indented Yumark body after `:`".into()
             }
@@ -70,6 +76,10 @@ impl Diagnostic {
     /// work is needed on the successful compilation path.
     pub fn unsupported_hint(&self) -> Option<String> {
         let form = match &self.cause {
+            Cause::UnknownInfix(_) => return Some(
+                "Declare or import an infix operator, or give both binding powers explicitly.".into()),
+            Cause::CyclicInfixReference(_) => return Some(
+                "Give one operator in the cycle explicit binding powers or refer to an infix outside the cycle.".into()),
             Cause::MissingYumarkBody { header, .. } => {
                 return Some(format!(
                     "Indent the first nonblank line more than the command line.\n{}",

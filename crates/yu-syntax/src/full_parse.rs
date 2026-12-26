@@ -4,7 +4,9 @@ use rowan::GreenNode;
 
 use crate::{
     HeaderInfo, SourceText, SyntaxDiagnosticIdentity, SyntaxDiagnosticKind,
-    operator_compilation::{conflicting_local_operators, effective_full_parse_operators},
+    operator_compilation::{
+        ResolvedOperators, conflicting_local_operators, effective_full_parse_operators, resolve,
+    },
     operator_table::OperatorTable,
     structural_diagnostic,
     syntax_diagnostic::SyntaxDiagnostic,
@@ -60,6 +62,7 @@ pub struct ParsedFile {
     source: Arc<SourceText>,
     revision: SourceRevision,
     header: Arc<HeaderInfo>,
+    local: ResolvedOperators,
     syntax: Arc<SyntaxEnvironment>,
     operators: Arc<OperatorTable>,
     green: GreenNode,
@@ -197,6 +200,12 @@ impl ParsedFile {
         &self.header
     }
 
+    /// Local declarations with concrete binding powers in this environment.
+    /// Invalid references are omitted and reported by syntax_diagnostics.
+    pub fn resolved_operators(&self) -> &[crate::HeaderOperator] {
+        &self.local.declarations
+    }
+
     pub fn syntax_environment(&self) -> SyntaxEnvironmentKey {
         self.syntax.key()
     }
@@ -237,7 +246,7 @@ impl ParsedFile {
     }
 
     /// Collects final diagnostics from the retained CST and selected environment.
-    /// Only recovery syntax or conflicting fixities need a preorder walk.
+    /// Only recovery syntax or rejected operators need a preorder walk.
     pub fn syntax_diagnostics(&self) -> Result<Vec<SyntaxDiagnostic>, SyntaxDiagnosticError> {
         collect_syntax_diagnostics(self)
     }
@@ -327,8 +336,16 @@ pub enum SyntaxDiagnosticError {
 fn collect_syntax_diagnostics(
     parsed: &ParsedFile,
 ) -> Result<Vec<SyntaxDiagnostic>, SyntaxDiagnosticError> {
-    let mut conflicts = BTreeMap::new();
-    for header in parsed.header.operators() {
+    enum Rejection<'a> {
+        Conflict(crate::operator_compilation::RejectedOperatorFixity),
+        Reference(
+            &'a str,
+            &'a std::ops::Range<usize>,
+            crate::operator_compilation::ReferenceFailure,
+        ),
+    }
+    let mut rejected = BTreeMap::new();
+    for header in parsed.resolved_operators() {
         if parsed
             .operators
             .fixity_sites(header.name())
@@ -338,9 +355,23 @@ fn collect_syntax_diagnostics(
             return Err(SyntaxDiagnosticError::HeaderOperatorWithoutAcceptedSite);
         }
     }
-    for conflict in conflicting_local_operators(&parsed.operators, parsed.header.operators()) {
+    for &(index, failure) in &parsed.local.failures {
+        let op = &parsed.header.operators()[index];
+        let (name, range) = op.binding_power().like().expect("failed infix reference");
+        let key = (op.range().start, op.range().end);
+        if rejected
+            .insert(key, (Rejection::Reference(name, range, failure), 0u32))
+            .is_some()
+        {
+            return Err(SyntaxDiagnosticError::ConflictingHeaderMapping);
+        }
+    }
+    for conflict in conflicting_local_operators(&parsed.operators, parsed.resolved_operators()) {
         let key = (conflict.second_range.start, conflict.second_range.end);
-        if conflicts.insert(key, (conflict, 0u32)).is_some() {
+        if rejected
+            .insert(key, (Rejection::Conflict(conflict), 0u32))
+            .is_some()
+        {
             return Err(SyntaxDiagnosticError::ConflictingHeaderMapping);
         }
     }
@@ -348,12 +379,12 @@ fn collect_syntax_diagnostics(
     // A well-formed tree can still contain a rejected operator header.
     // Preserve all environment checks above and use the same ordered walk
     // for any conflicts, including mixed construction and recovery errors.
-    if conflicts.is_empty() && !parsed.green_lifetime.has_recovery {
+    if rejected.is_empty() && !parsed.green_lifetime.has_recovery {
         return Ok(Vec::new());
     }
     let root = crate::SyntaxNode::new_root(parsed.green.clone());
     let diagnostics = RefCell::new(Vec::new());
-    let conflicts = RefCell::new(conflicts);
+    let rejected = RefCell::new(rejected);
     structural_diagnostic::walk_with_node_entry(
         &root,
         &mut |node, occurrence_path, ordinal| {
@@ -362,22 +393,30 @@ fn collect_syntax_diagnostics(
                     usize::from(node.text_range().start()),
                     usize::from(node.text_range().end()),
                 );
-                if let Some((conflict, matches)) = conflicts.borrow_mut().get_mut(&range) {
+                if let Some((rejection, matches)) = rejected.borrow_mut().get_mut(&range) {
                     *matches = matches
                         .checked_add(1)
                         .ok_or(())
                         .expect("header occurrence count exhausted");
-                    diagnostics
-                        .borrow_mut()
-                        .push(SyntaxDiagnostic::conflicting_operator_fixity(
-                            SyntaxDiagnosticIdentity::new(
-                                occurrence_path.into(),
-                                None,
-                                SyntaxDiagnosticKind::ConflictingOperatorFixity,
-                                ordinal,
-                            ),
-                            conflict.clone(),
-                        ));
+                    let identity = |kind| {
+                        SyntaxDiagnosticIdentity::new(occurrence_path.into(), None, kind, ordinal)
+                    };
+                    diagnostics.borrow_mut().push(match rejection {
+                        Rejection::Conflict(conflict) => {
+                            SyntaxDiagnostic::conflicting_operator_fixity(
+                                identity(SyntaxDiagnosticKind::ConflictingOperatorFixity),
+                                conflict.clone(),
+                            )
+                        }
+                        Rejection::Reference(name, range, failure) => {
+                            SyntaxDiagnostic::invalid_infix_reference(
+                                identity(SyntaxDiagnosticKind::InvalidInfixReference),
+                                name,
+                                (*range).clone(),
+                                *failure,
+                            )
+                        }
+                    });
                     return true;
                 }
             }
@@ -398,7 +437,7 @@ fn collect_syntax_diagnostics(
         }
     })
     .map_err(SyntaxDiagnosticError::Structural)?;
-    if conflicts
+    if rejected
         .into_inner()
         .into_values()
         .any(|(_, matches)| matches != 1)
@@ -423,11 +462,14 @@ pub fn parse_file(
     // authority or mutating the table while parsing.
     // Without local declarations the imported table already contains
     // every accepted fixity, its matching tries and its original site.
-    let operators = if header.operators().is_empty() {
+    let local = resolve(&header, |name| {
+        syntax.operators().get(name)?.fixities().infix()
+    });
+    let operators = if local.declarations.is_empty() {
         syntax.shared_operators()
     } else {
         Arc::new(
-            effective_full_parse_operators(syntax.operators(), header.operators()).expect(
+            effective_full_parse_operators(syntax.operators(), &local.declarations).expect(
                 "complete header operators and validated imports never have empty spellings",
             ),
         )
@@ -439,6 +481,7 @@ pub fn parse_file(
         source,
         revision: SourceRevision::UNTRACKED,
         header,
+        local,
         syntax,
         operators,
         green_lifetime: Arc::new(GreenLifetime {

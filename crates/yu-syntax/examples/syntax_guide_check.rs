@@ -55,6 +55,7 @@ use yu_syntax::{
 /// shown in spec 1.5; the rest are plausible guesses.
 const PRELUDE: &str = "\
 pub infix (|) 1.0.0 1.0.1 = pipe
+pub lazy infix (assert_eq) 1.0.0 1.0.1 = assert_equal
 pub lazy infix (or) 2.0.0 2.0.1 = or
 pub lazy infix (and) 3.0.0 3.0.1 = and
 pub infix (==) 4.0.0 4.0.1 = eq

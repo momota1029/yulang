@@ -96,9 +96,10 @@ impl syntax::modules::ChildParser for Reader {
         id: usize,
         file: &syntax::SourceFile,
         sources: Option<&syntax::modules::Sources>,
+        prepared: Option<syntax::modules::infix::Prepared>,
     ) -> Result<Surface, Diagnostic> {
         let Some(files) = &mut self.files else {
-            return self.index.child(lib, id, file, sources);
+            return self.index.child(lib, id, file, sources, prepared);
         };
         debug_assert_eq!(self.index.files.len(), id + 1);
         let first = self.index.symbols.len();
@@ -122,7 +123,7 @@ impl syntax::modules::ChildParser for Reader {
             }
             return Ok(parsed.surface.clone());
         }
-        let surface = self.index.child(lib, id, file, sources)?;
+        let surface = self.index.child(lib, id, file, sources, prepared)?;
         let parsed = Rc::new(Parsed {
             surface: surface.clone(),
             file: self.index.files[id + 1].clone(),

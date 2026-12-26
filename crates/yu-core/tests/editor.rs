@@ -573,6 +573,31 @@ fn an_ambiguous_join_is_a_warning_beside_the_problems() {
 }
 
 #[test]
+fn infix_like_reports_the_target_in_the_unsaved_defining_file() {
+    let lib = Prelude::standard().unwrap();
+    let entry = Path::new("book/main.yu");
+    let ops = Path::new("book/ops.yu");
+    let code = "use mod ops::(~)\nmy total = 1 ~ 2";
+    for (target, message) in [
+        ("不明", "no visible infix operator"),
+        ("not", "no visible infix operator"),
+        ("~", "cyclic `like` reference"),
+    ] {
+        let source = format!(r"pub infix (~) like ({target}) = \x -> \y -> x + y");
+        let files = HashMap::from([(ops.into(), source.clone().into())]);
+        let checked = lib.analyze(entry, code.into(), Some(&files));
+        assert!(checked.files[0].problems.is_empty());
+        let child = &checked.files[1];
+        assert_eq!(child.path, ops);
+        assert_eq!(child.problems.len(), 1, "{source}");
+        let problem = &child.problems[0];
+        assert_eq!(&source[problem.range.clone()], target);
+        assert_eq!(problem.range.start, source.rfind(target).unwrap());
+        assert!(problem.message.contains(message), "{}", problem.message);
+    }
+}
+
+#[test]
 fn operator_headers_follow_the_unsaved_module_and_do_not_escape_the_project() {
     let lib = Prelude::standard().unwrap();
     let path = Path::new("book/main.yu");

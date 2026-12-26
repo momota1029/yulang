@@ -3,6 +3,16 @@
 use super::super::{SourceFile, surface::Surface};
 use super::{Diagnostic, ModuleError, Path, PathBuf};
 
+// Syntax discovery and linking must agree about cycles, including the
+// current unsaved entry and lexical paths that alias the same disk file.
+pub(super) fn identity(path: &Path, sources: Option<&super::Sources>) -> std::io::Result<PathBuf> {
+    if sources.is_some() {
+        Ok(path.to_owned())
+    } else {
+        path.canonicalize()
+    }
+}
+
 pub(super) struct Directories {
     beside: PathBuf,
     below: Option<PathBuf>,

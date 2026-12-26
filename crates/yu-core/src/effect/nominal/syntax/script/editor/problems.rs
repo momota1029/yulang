@@ -47,6 +47,9 @@ impl Problem {
 
 pub(super) fn describe(issue: &SyntaxDiagnostic, text: &str) -> Problem {
     let message = match issue.cause() {
+        SyntaxDiagnosticCause::UnknownInfix(_) | SyntaxDiagnosticCause::CyclicInfixReference(_) => {
+            return Problem::from_diagnostic(syntax::syntax_issue_error(issue, text));
+        }
         SyntaxDiagnosticCause::ConflictingOperatorFixity(c) => {
             format!("conflicting operator fixity for `{}`", c.spelling())
         }

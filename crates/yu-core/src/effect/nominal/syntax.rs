@@ -137,6 +137,8 @@ impl std::fmt::Display for ShapeMismatch {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cause {
     Syntax,
+    UnknownInfix(Box<str>),
+    CyclicInfixReference(Box<str>),
     MissingYumarkBody {
         colon: usize,
         header: Box<str>,
@@ -219,11 +221,17 @@ fn checked_file(
 
 fn validate(file: &yu_syntax::ParsedFile) -> Result<(), Diagnostic> {
     let issues = syntax_issues(file)?;
-    // Keep structural errors ahead of operator conflicts when compiling.
+    // A failed reference can also make every use of that infix malformed.
+    // Keep structural errors ahead of ordinary operator conflicts.
     // The editor presents both in source order.
     if let Some(issue) = issues
         .iter()
-        .find(|issue| matches!(issue.cause(), SyntaxDiagnosticCause::Structural(_)))
+        .find(|issue| {
+            !matches!(
+                issue.cause(),
+                SyntaxDiagnosticCause::ConflictingOperatorFixity(_)
+            )
+        })
         .or_else(|| issues.first())
     {
         return Err(syntax_issue_error(issue, file.source()));
@@ -246,6 +254,15 @@ fn syntax_issues(file: &yu_syntax::ParsedFile) -> Result<Vec<SyntaxDiagnostic>, 
 
 fn syntax_issue_error(issue: &SyntaxDiagnostic, text: &str) -> Diagnostic {
     let mut error = syntax_error(issue.primary().clone());
+    match issue.cause() {
+        SyntaxDiagnosticCause::UnknownInfix(name) => {
+            error.cause = Cause::UnknownInfix(name.clone())
+        }
+        SyntaxDiagnosticCause::CyclicInfixReference(name) => {
+            error.cause = Cause::CyclicInfixReference(name.clone())
+        }
+        _ => {}
+    }
     if let SyntaxDiagnosticCause::Structural(s) = issue.cause()
         && let Some((header, insert)) = s.missing_indented_body()
     {

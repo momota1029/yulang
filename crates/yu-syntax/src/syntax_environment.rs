@@ -4,7 +4,7 @@ use std::{ops::Range, sync::Arc};
 
 use crate::{
     HeaderInfo, HeaderOperator, OperatorFixity, Visibility,
-    operator_compilation::{imported_from_header_operator, seed_imported},
+    operator_compilation::{imported_from_header_operator, resolve, seed_imported},
     operator_table::{
         OperatorOrigin, OperatorTable, OperatorTableBuildError, OperatorTableBuilder,
     },
@@ -77,6 +77,8 @@ impl SyntaxEnvironment {
     }
 
     /// Compile operator capabilities from already scanned imported headers.
+    /// Each header sees its own declarations and the public operators of the
+    /// preceding dependencies, as when loading the prelude and std::testing.
     /// Each header is paired with the environment-local dependency slot that
     /// identifies its provenance record. This is the source-authenticated
     /// construction path for callers that resolve imported syntax themselves.
@@ -92,7 +94,13 @@ impl SyntaxEnvironment {
                     dependency,
                 });
             }
-            for operator in header.operators() {
+            let resolved = resolve(header, |name| builder.infix(name));
+            if let Some(&(index, _)) = resolved.failures.first() {
+                return Err(SyntaxEnvironmentBuildError::InvalidImportedOperator {
+                    range: header.operators()[index].range().clone(),
+                });
+            }
+            for operator in resolved.declarations.iter() {
                 if operator.visibility() != Visibility::Public {
                     continue;
                 }
@@ -108,6 +116,7 @@ impl SyntaxEnvironment {
     /// The caller resolves visibility (including same-band `our`), supplies
     /// each imported spelling after aliasing, and keys the combined inputs.
     /// Aliases retain the original declaration's range and binding powers.
+    /// Supply resolved declarations from the defining file for 'like'.
     pub fn with_imported_infixes<'a>(
         &self,
         key: SyntaxEnvironmentKey,
@@ -123,6 +132,7 @@ impl SyntaxEnvironment {
             };
             if operator.fixity() != OperatorFixity::Infix
                 || operator.visibility() == Visibility::Private
+                || operator.binding_power().like().is_some()
             {
                 return Err(invalid());
             }
@@ -296,6 +306,57 @@ mod tests {
         operator_compilation::compile_full_parse_operators,
         operator_table::{BindingPower, OperatorDeclaration, OperatorFixities},
     };
+
+    #[test]
+    fn like_exports_concrete_powers_without_exporting_the_private_reference() {
+        let base = crate::scan_header("pub infix (one) 6 6.1 = f".into());
+        let source: Arc<str> =
+            "pub infix (three) like (two) = h\nmy infix (two) like (one) = g".into();
+        let header = Arc::new(crate::scan_header(source.clone()));
+        let first = SyntaxDependencyProvenance::new("base".into(), SourceRevision::UNTRACKED);
+        let second = SyntaxDependencyProvenance::new("ops".into(), SourceRevision::UNTRACKED);
+        let env = SyntaxEnvironment::from_imported_headers(
+            SyntaxEnvironmentKey(1),
+            [
+                (SyntaxDependencySlot(0), &base),
+                (SyntaxDependencySlot(1), &header),
+            ],
+            Arc::from([first.clone(), second.clone()]),
+        )
+        .unwrap();
+        let def = env.operators().definition("three").unwrap();
+        assert_eq!(def.infix_binding_powers().unwrap(), (&[6][..], &[6, 1][..]));
+        assert!(env.operators().definition("two").is_none());
+        let select = |op| {
+            SyntaxEnvironment::empty().with_imported_infixes(
+                SyntaxEnvironmentKey(2),
+                second.clone(),
+                [(op, "alias")],
+            )
+        };
+        assert!(matches!(
+            select(&header.operators()[0]),
+            Err(SyntaxEnvironmentBuildError::InvalidImportedOperator { .. })
+        ));
+        let prelude = SyntaxEnvironment::empty()
+            .with_imported_infixes(
+                SyntaxEnvironmentKey(3),
+                first,
+                [(&base.operators()[0], "one")],
+            )
+            .unwrap();
+        let parsed = crate::parse_file(source, header.clone(), Arc::new(prelude));
+        assert!(parsed.syntax_diagnostics().unwrap().is_empty());
+        let selected = select(&parsed.resolved_operators()[0]).unwrap();
+        assert_eq!(
+            selected
+                .operators()
+                .definition("alias")
+                .unwrap()
+                .infix_binding_powers(),
+            def.infix_binding_powers()
+        );
+    }
 
     #[test]
     fn selected_infixes_keep_original_sites_and_existing_fixities() {

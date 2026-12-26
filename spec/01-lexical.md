@@ -131,6 +131,22 @@ pub suffix (..) 8.0.0 = std::data::range::from_included
 
 出典: `main:web/docs/ja/reference/operators.md`
 
+### 中置演算子の結合力を参照する `like`　〔確定、2026-12-26〕
+
+`infix (name) like (other)` は、中置演算子 `other` の左右の結合力だけを `name` に使う。
+次の抜粋では、`returns` を `assert_eq` と同じ強さと向きで結合させる。
+
+```yulang
+my lazy infix (returns) like (assert_eq) = checks::returning key_err::wrap
+```
+
+`returns` の可視性は `my`、両辺の遅延評価は `lazy`、本体は `=` の右辺で決まる。
+同じファイルの冒頭に並ぶ演算子宣言は、参照先を後に書いてもよい。
+参照先がさらに `like` を使うときは、順に参照をたどる。
+参照が循環する場合、参照先が見つからない場合、中置演算子として使えない名前を指定した場合はエラーになる。
+
+出典はユーザーの言語設計判断（2026-12-26）。
+
 ### 演算子と識別子の境界　〔確定、2026-12-01〕
 
 識別子は `_` または `XID_Start` の文字で始まり、その後に `XID_Continue` の文字が 0 個以上続く。

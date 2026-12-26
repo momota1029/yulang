@@ -34,6 +34,7 @@ pub(super) trait ChildParser {
         id: usize,
         file: &super::SourceFile,
         sources: Option<&Sources>,
+        prepared: Option<infix::Prepared>,
     ) -> Result<super::surface::Surface, Diagnostic>;
     fn finish(&mut self, _count: usize) {}
 }
@@ -45,9 +46,11 @@ impl ChildParser for ParsedFiles {
         id: usize,
         file: &super::SourceFile,
         sources: Option<&Sources>,
+        prepared: Option<infix::Prepared>,
     ) -> Result<super::surface::Surface, Diagnostic> {
-        self.read(id, file, || {
-            lib.surface_at(file.0.1.clone(), Some(file), sources)
+        self.read(id, file, || match prepared {
+            Some(parsed) => Prelude::prepared_surface(parsed),
+            None => lib.surface_at(file.0.1.clone(), Some(file), sources),
         })
     }
     fn finish(&mut self, count: usize) {
@@ -400,13 +403,7 @@ impl Link {
         let mut pending = Vec::new();
         let mut active = HashSet::new();
         let folder = path.and_then(|p| Directories::for_file(p, 0));
-        if let Some(file) = path.and_then(|p| {
-            if sources.is_some() {
-                Some(p.to_owned())
-            } else {
-                p.canonicalize().ok()
-            }
-        }) {
+        if let Some(file) = path.and_then(|p| files::identity(p, sources).ok()) {
             #[cfg(not(target_family = "wasm"))]
             if sources.is_none() {
                 link.disk_entry = Some(file.clone());
@@ -1705,21 +1702,17 @@ impl Loader<'_> {
             })
             .map_err(failure)?;
         let io = |e: std::io::Error| failure(ModuleError::Io(file.clone(), e.kind()));
-        let path = if self.sources.is_some() {
-            file.clone()
-        } else {
-            file.canonicalize().map_err(io)?
-        };
+        let path = files::identity(&file, self.sources).map_err(io)?;
         if !self.active.insert(path.clone()) {
             return Err(failure(ModuleError::Cycle(file)));
         }
-        let preloaded = self
-            .link
-            .infixes
-            .get(&node.ancestors().last().unwrap())
-            .and_then(|ops| ops.children.get(&file));
+        let infixes = self.link.infixes.get(&node.ancestors().last().unwrap());
+        let preloaded = infixes.and_then(|ops| ops.children.get(&file));
+        let prepared = preloaded
+            .and_then(|child| child.prepared.as_deref())
+            .cloned();
         let text = match (preloaded, self.sources) {
-            (Some(text), _) => text.clone(),
+            (Some(child), _) => child.source.clone(),
             (_, Some(files)) => files[&path].clone(),
             _ => fs::read_to_string(&path).map_err(io)?.into(),
         };
@@ -1732,11 +1725,16 @@ impl Loader<'_> {
         };
         // Selection, cycle detection, linking and name resolution are run
         // for every revision. Only parsing of identical bytes is shared.
-        let source = match &mut self.parsed {
-            Some(parser) => {
-                parser.child(self.lib, self.link.sources.len(), &original, self.sources)
-            }
-            None => self.lib.surface_at(text, Some(&file), self.sources),
+        let source = match (&mut self.parsed, prepared) {
+            (Some(parser), prepared) => parser.child(
+                self.lib,
+                self.link.sources.len(),
+                &original,
+                self.sources,
+                prepared,
+            ),
+            (None, Some(parsed)) => Prelude::prepared_surface(parsed),
+            (None, None) => self.lib.surface_at(text, Some(&file), self.sources),
         }
         .map_err(locate)?;
         self.link

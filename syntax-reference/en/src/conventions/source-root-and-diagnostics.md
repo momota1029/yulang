@@ -41,6 +41,26 @@ is a conflict; equal declarations also conflict. Binding power alone does not
 trigger that conflict. Environment facts do not add `Invalid` or otherwise
 change CST structure.
 
+### Infix binding powers with `like`
+
+An `infix` declaration can use `like (other)` in the slot for the two binding
+powers. In this excerpt, `returns` takes only the left and right binding powers
+of `assert_eq`.
+
+```yulang
+my lazy infix (returns) like (assert_eq) = checks::returning key_err::wrap
+```
+
+The `OperatorHeader` retains `(returns)` and `(assert_eq)` as two `OperatorName`
+nodes with the contextual `Identifier` token `like` between them.
+
+The declaration of `returns` sets its own visibility and laziness. The defining
+file resolves the reference. An imported alias retains those binding powers.
+References may chain and may point to infix operators declared later in the
+same file's preamble. A cycle, an unknown name, or a name with no infix role
+is an error. Declarations with unresolved powers stay out of the table and
+the conflict check.
+
 ## Recovery facts and diagnostics
 
 `Missing`, raw `Error`, and structured `Invalid` are the structural recovery

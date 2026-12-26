@@ -2,6 +2,97 @@ use crate::*;
 use crate::{SyntaxDiagnosticCause, tests::support::structural_facts};
 
 #[test]
+fn infix_like_is_contextual_and_resolves_forward_chains_without_copying_the_declaration() {
+    let source: Arc<str> = "pub infix (near) like (within) = f\r\n\
+        my infix (within) like (⊕) = g\r\n\
+        my lazy infix (⊕) 6.3 6.2.1 = h\r\n\
+        my like = 1 near 2"
+        .into();
+    let header = Arc::new(scan_header(source.clone()));
+    let [near, within, _] = header.operators() else {
+        panic!("{header:?}")
+    };
+    let (target, span) = within.binding_power().like().unwrap();
+    assert_eq!(target, "⊕");
+    assert_eq!(&source[span.clone()], target);
+    let parsed = parse_file(
+        source.clone(),
+        header.clone(),
+        Arc::new(SyntaxEnvironment::empty()),
+    );
+    assert_eq!(parsed.green().to_string(), &*source);
+    assert_eq!(parsed.header(), &*header);
+    assert_eq!(parsed.syntax_diagnostics().unwrap(), []);
+    let root = SyntaxNode::new_root(parsed.green().clone());
+    let first = root.first_child().unwrap();
+    assert_eq!(first.kind(), SyntaxKind::OperatorHeader);
+    assert_eq!(first.text().to_string(), &source[near.range().clone()]);
+    assert_eq!(
+        first.children().map(|n| n.kind()).collect::<Vec<_>>(),
+        [SyntaxKind::OperatorName, SyntaxKind::OperatorName]
+    );
+    assert!(
+        first
+            .children_with_tokens()
+            .any(|t| t.kind() == SyntaxKind::Identifier && t.to_string() == "like")
+    );
+    assert_eq!(
+        first.next_sibling().unwrap().kind(),
+        SyntaxKind::OperatorChain
+    );
+    let resolved = &parsed.resolved_operators()[0];
+    assert!(!resolved.is_lazy());
+    assert_eq!(resolved.visibility(), Visibility::Public);
+    assert_eq!(resolved.range(), near.range());
+    let definition = parsed.operators().definition("near").unwrap();
+    assert_eq!(
+        definition.infix_binding_powers().unwrap(),
+        (&[6, 3][..], &[6, 2, 1][..])
+    );
+    assert_eq!(
+        definition
+            .declaration_site(OperatorFixity::Infix)
+            .unwrap()
+            .range(),
+        near.range()
+    );
+}
+
+#[test]
+fn infix_like_reports_only_the_bad_edge_and_retains_independent_operators() {
+    let source: Arc<str> = "infix (a) like (b) = f\ninfix (b) like (a) = g\n\
+        infix (selfish) like (selfish) = f\ninfix (c) like (d) = f\n\
+        infix (d) like (無) = f\nprefix (!) 7 = g\ninfix (bad) like (!) = g\n\
+        infix (ok) 3 4 = f\n1 ok 2"
+        .into();
+    let parsed = parse_file(
+        source.clone(),
+        Arc::new(scan_header(source.clone())),
+        Arc::new(SyntaxEnvironment::empty()),
+    );
+    assert_eq!(parsed.green().to_string(), &*source);
+    assert!(parsed.operators().definition("a").is_none());
+    assert!(parsed.operators().definition("ok").is_some());
+    let issues = parsed.syntax_diagnostics().unwrap();
+    let sites: Vec<_> = issues
+        .iter()
+        .map(|issue| {
+            let text = &source[issue.primary().clone()];
+            let cyclic = match issue.cause() {
+                SyntaxDiagnosticCause::CyclicInfixReference(name) if &**name == text => true,
+                SyntaxDiagnosticCause::UnknownInfix(name) if &**name == text => false,
+                other => panic!("{other:?}"),
+            };
+            (text, cyclic)
+        })
+        .collect();
+    assert_eq!(
+        sites,
+        [("a", true), ("selfish", true), ("無", false), ("!", false)]
+    );
+}
+
+#[test]
 fn header_debug_contains_only_header_facts() {
     let header = scan_header(Arc::from("private_body_identifier"));
     assert_eq!(

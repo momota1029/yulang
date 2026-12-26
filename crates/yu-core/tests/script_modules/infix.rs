@@ -90,6 +90,88 @@ my used x = x + 1
 }
 
 #[test]
+fn like_borrows_both_binding_powers_without_copying_laziness() {
+    let src = r#"my infix (minus) like (assert_eq) = \x -> \y -> x - y
+my lazy infix (keep) like (+) = \x -> \y -> x()
+30 minus 3 + 4 minus 2
+10 keep (builtin::abort "skipped") + 32"#;
+    assert_eq!(run(src), ["21", "42"]);
+}
+
+#[test]
+fn like_chains_resolve_forward_and_point_at_the_edge_that_closes_a_cycle() {
+    let src = r"my infix (subtract) like (tier) = \a -> \b -> a - b
+my infix (tier) like (level) = \a -> \b -> a
+my infix (level) 5.1 5 = \a -> \b -> b
+my like = 10 subtract 4 subtract 1
+like";
+    assert_eq!(run(src), ["7"]);
+    let cycle = src.replace("5.1 5", "like (tier)");
+    let err = compile(&cycle).err().unwrap();
+    assert_eq!(err.cause, Cause::CyclicInfixReference("tier".into()));
+    assert_eq!(err.range.start, cycle.rfind("tier").unwrap());
+    assert_eq!(&cycle[err.range], "tier");
+}
+
+#[test]
+fn like_keeps_module_load_errors_at_the_import_that_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("a.yu");
+    let child = dir.path().join("b.yu");
+    let lib = Prelude::standard().unwrap();
+    let load = |src: &str| {
+        lib.compile_at(src.into(), Some(&entry), false)
+            .err()
+            .unwrap()
+    };
+    let absent = r"my infix (p) like (tier) = \x -> \y -> x
+use mod b::base as tier";
+    let err = load(absent);
+    assert!(
+        matches!(err.cause, Cause::ModuleLoad(ref problem) if matches!(**problem, ModuleError::Missing(..)))
+    );
+    assert_eq!(absent[err.range].trim(), "use mod b::base as tier");
+
+    let a = "pub infix (aop) like (+) = \\x -> \\y -> x\nuse mod b::bop";
+    let b = "pub infix (bop) like (+) = \\x -> \\y -> x\nuse mod a::aop";
+    fs::write(&entry, a).unwrap();
+    fs::write(&child, b).unwrap();
+    let err = load(a);
+    assert_eq!(
+        err.cause,
+        Cause::ModuleLoad(Box::new(ModuleError::Cycle(entry)))
+    );
+    assert_eq!(err.source.as_deref(), Some(child.as_path()));
+    assert_eq!(b[err.range].trim(), "use mod a::aop");
+}
+
+#[test]
+fn an_aliased_infix_resolves_like_in_its_defining_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("main.yu");
+    fs::write(
+        dir.path().join("levels.yu"),
+        r"pub infix (base) 3.0.0 3.0.1 = \x -> \y -> x - y",
+    )
+    .unwrap();
+    let lib = Prelude::standard().unwrap();
+    let src = "use mod ops::combine as plus\n(2 * 10 plus 2 * 3)";
+    for (header, expected) in [
+        (r"my infix (tier) 7.0.0 7.0.1 = \x -> \y -> x - y", "72"),
+        ("use mod levels::base as tier", "26"),
+    ] {
+        fs::write(
+            dir.path().join("ops.yu"),
+            format!("{header}\npub infix (combine) like (tier) = \\x -> \\y -> x + y"),
+        )
+        .unwrap();
+        let script = lib.compile_at(src.into(), Some(&entry), false).unwrap();
+        let actual = script.run(&mut Vec::new(), 128).unwrap();
+        assert_eq!(actual, [expected], "{header}");
+    }
+}
+
+#[test]
 fn opened_infix_ambiguity_is_local_to_the_use() {
     let dir = std::env::temp_dir().join(format!("yu-infix-globs-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
@@ -109,6 +191,10 @@ fn opened_infix_ambiguity_is_local_to_the_use() {
     let load = |s: &str| lib.compile_at(s.into(), Some(&file), false);
     let both = "use mod a::*\nuse mod b::*";
     load(&format!("{both}\n(42)")).unwrap();
+    let borrowed = format!("my infix (plus) like (~) = \\x -> \\y -> x + y\n{both}\n(42)");
+    let error = load(&borrowed).err().unwrap();
+    assert_eq!(error.cause, Cause::Ambiguous("~".to_owned()));
+    assert_eq!(&borrowed[error.range], "~");
     let error = load(&format!("{both}\n(10 ~ 2 * 3)")).err().unwrap();
     assert_eq!(error.cause, Cause::Ambiguous("~".to_owned()));
     for (source, expected) in [("a", "16"), ("b", "24")] {
