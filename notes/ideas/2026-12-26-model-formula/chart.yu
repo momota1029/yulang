@@ -33,5 +33,5 @@ pub slopes observed left right = drawing 35000 24000:
             dot: pt(x h, y observed[i])
             text_at(ink=slate, pt(x h, 21500), h.show)
         text_at(ink=navy, pt(start+8500, 23200), "日照（時間）")
-    panel 0 "y ~ x + group" left.fitted
-    panel 18000 "y ~ x * group" right.fitted
+    panel 0 "y ~ x plus group" left.fitted
+    panel 18000 "y ~ x by group" right.fitted

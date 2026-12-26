@@ -1,16 +1,51 @@
-pub infix (~) like (==) = \y -> \terms -> formula {y, rows:terms.rows}
+pub infix (~) like (==) = \y -> \terms -> formula {y, rows:design terms.blocks}
+pub infix (plus) like (+) = \a -> \b -> terms {blocks:b.blocks.fold a.blocks include_term}
+pub infix (by) like (*) = \a -> \b -> terms {blocks:combine_terms a.blocks b.blocks}
 
 pub struct formula {y:list float, rows:list (list float)} with:
     pub f.fit estimator = estimator f.rows f.y
 
-pub struct terms {rows:list (list float)} with:
-    pub x.add (other: terms) = terms {rows:bind_features x.rows other.rows}
-    pub x.mul (other: terms) = terms {rows:cross_features x.rows other.rows}
+// Assign a distinct ID at construction, never at use or when fitting.
+my $next_id = 0
 
-pub numeric values = terms {rows:values.map: \v -> [v]}
+// A factor with several contrasts still contributes a single term.
+struct term {inputs:list int, rows:list (list float)}
+pub struct terms {blocks:list term}
+
+my design (blocks: list term) = case blocks:
+    [first, ..rest] -> rest.fold first.rows: \rows t -> bind_features rows t.rows
+    _ -> builtin::abort "model: empty design"
+
+my same_inputs(xs: list int, ys: list int) =
+    builtin::length xs == builtin::length ys and all xs == any ys
+
+my present(blocks: list term, inputs: list int) =
+    junction::junction: same_inputs (any blocks).inputs inputs
+
+my include_term(blocks: list term, t: term) =
+    if present blocks t.inputs: blocks
+    else: blocks + [t]
+
+// Each interaction comes with all its lower-order terms.
+// Disjoint pairs cover all new products, including those with three or more inputs.
+my interact(blocks: list term, left: term, right: term) =
+    my inputs = left.inputs + right.inputs
+    if any left.inputs == any right.inputs or present blocks inputs: blocks
+    else: blocks + [term {inputs, rows:interaction_block left.rows right.rows}]
+
+my combine_terms(left: list term, right: list term) =
+    my main = right.fold left include_term
+    right.fold main: \seen b ->
+        left.fold seen: \acc a -> interact acc a b
+
+my column rows =
+    &next_id += 1
+    terms {blocks:[term {inputs:[$next_id], rows}]}
+
+pub numeric values = column: values.map: \v -> [v]
 
 // Use the first observed level as the baseline for both models.
 pub categorical labels =
     my {levels, codes} = factor labels
     my coding = treatment_contrasts 0: builtin::length levels
-    terms {rows:contrast_rows coding codes}
+    column: contrast_rows coding codes

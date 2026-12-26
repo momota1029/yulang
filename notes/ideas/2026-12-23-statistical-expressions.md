@@ -41,7 +41,7 @@ say fit.coefficients
    元の data には x が残る。表示順まで指定するなら `data.(group, y)` はその順の組を返す。
 3. **列を変数に束縛する。** `my {y, x, group} = data` で、式の中の x は `data.x` を指す。
    変数の有効範囲も同名の変数の扱いも通常の Yulang と同じ。列を探すための特別なスコープは要らない。
-4. **モデルを作る。** `model y (x * group)` が、後の作例の `y ~ x * group` に対応する。
+4. **モデルを作る。** `model y (x * group)` が、後の作例の `y ~ x by group` に対応する。
    左側の y が説明したい量。右側には x の効果、群による差、群による傾きの差を含める。
 
 出力は `[3.0, 2.0, -2.0, 1.0]`。最初の 2 項で A の直線 `3 + 2x` を作る。
@@ -77,8 +77,8 @@ say: data.map: \r -> r.(group,y,x)
 どちらも説明変数の列をまとめた値で、`y` は重さのリストのまま渡す。
 
 ```yulang
-pub parallel {y, x, group} = y ~ x + group
-pub separate {y, x, group} = y ~ x * group
+pub parallel {y, x, group} = y ~ x plus group
+pub separate {y, x, group} = y ~ x by group
 ```
 
 日照 3 時間の推定値は、傾きをそろえると A が 9.75 g、B が 9.25 g。
@@ -93,12 +93,21 @@ yulang run "$dir/main.yu"
 yulang -o formula.pdf "$dir/paper.yu"
 ```
 
-[演算子の定義](2026-12-26-model-formula/models.yu)では `like (==)` で `~` の左右の結合力を指定した。
-`+` は列を並べ、`*` はさらに積の列を加える。`~` は応答と行列を持つ値を返す。
+[この試作の演算子](2026-12-26-model-formula/models.yu)のうち、`plus` は項を並べ、`by` はさらに交互作用を加える。
+`like (+)` と `like (*)` で結合力を指定し、`x plus z by group` では `z by group` が先にまとまる。
+`~` は `like (==)` で、応答と行列を持つ値を返す。
 `my varying = separate plants` とすれば、同じ値を `varying.fit lm` と `varying.fit: ridge 1.0` に使える。
 別の表には `parallel` や `separate` を適用し直す。
 本文と端末の表示には `std::mark::stats::cell_label` を使い、線は丸める前の値で描く。
-核では既存のメソッドの選択、関数適用とレコード構築に対応する。
+
+同じ項は最初の位置に一つ残す。`x plus x by group` と `x by group plus group by x` は
+どちらも日照、肥料、両者の交互作用の順になる。`x by x` は日照だけを残す。
+二乗を加えるには、元の日照時間から `my squared = numeric: hours.map: \v -> v * v` を作り、`x plus squared` と書く。
+
+`numeric` と `categorical` は、呼ばれるたびにモジュール内の参照 `$next_id` を更新して列に番号を振る。
+別名で参照しても番号は変わらず、同じ観測値から別々に作った列は区別できる。
+一つの項に含まれる列番号の集合で重複を判定し、因子の対比列はまとめて残す。
+核では[§3c.6 の局所参照とそのハンドラ](../../spec/03c-control.md)、関数適用、レコード構築に対応する。
 
 ## 試作の範囲と次の相談
 
@@ -108,4 +117,4 @@ yulang -o formula.pdf "$dir/paper.yu"
   どの宣言からレコードに変換するかは別に考える。欠測の扱い、学習時の水準や予測時の列の対応は
   [model_frame と table_design](../../lib/std/stats/model_data.yu) が既に持っており、試作には移していない。
 - 作図と日照 3 時間の比較には、この 8 行を A、B の順に並べた表を使う。
-  同じ項を繰り返したときの扱いや逐次検定の項の順序は未決定。
+  逐次検定の項の順序は未決定。

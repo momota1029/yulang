@@ -10,8 +10,8 @@ my varying = separate plants
 my left = common.fit lm
 my right = varying.fit lm
 
-say "y ~ x + group　%{summary left}"
-say "y ~ x * group　%{summary right}"
+say "y ~ x plus group　%{summary left}"
+say "y ~ x by group　%{summary right}"
 
 mod test sunlight:
     my close expected actual =
