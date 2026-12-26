@@ -295,6 +295,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_list_rest_annotation_checks_the_invariant_element_type() {
+        let mut engine = Playground::new();
+        let source = "pub f(xs:list int)=case xs: [..rs:list int]->rs\nsay: f [3,4]";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "[3, 4]\n");
+        let types = initial.types.to_vec();
+        let bad = "pub f(xs:list int)=case xs: [..rs:list float]->rs\nsay 3";
+        let invalid = engine.evaluate(bad);
+        assert!(invalid.stdout.is_empty() && invalid.roots.is_empty());
+        assert_eq!(invalid.error.unwrap().message, "InconsistentTypes");
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "[3, 4]\n");
+        assert_eq!(repaired.types, types);
+    }
+
+    #[test]
     fn display_hint_tracks_the_edited_type_and_clears_on_repair() {
         let mut p = Playground::new();
         let src = "struct point {x:int,y:int}\nmy p = point {x:1,y:2}\nsay p";

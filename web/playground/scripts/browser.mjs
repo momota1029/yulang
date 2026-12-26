@@ -156,6 +156,21 @@ single(7).1`);
     await ready();
     assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
     assert.equal(await result.textContent(), "[]");
+    // A rest annotation requires the original invariant element type.
+    const listRest = "pub f(xs:list int)=case xs: [..rs:list int]->rs\nsay: f [3,4]";
+    await source.fill(listRest);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "[3, 4]");
+    await source.fill("pub f(xs:list int)=case xs: [..rs:list float]->rs\nsay 3");
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), true);
+    assert.match(await result.textContent(), /InconsistentTypes|type mismatch/);
+    await source.fill(listRest);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "[3, 4]");
     // Both standard paths denote the installed prelude reference.
     await source.fill(`pub read (r: std::control::var::ref _ str) = r.get()
 read (ref {run: \\f -> {f "wasm"; ()}})`);

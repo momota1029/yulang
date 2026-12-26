@@ -229,6 +229,11 @@ impl Graph {
         self.ports[center].list_pin = true;
         self.bind_list(id, center, input);
     }
+
+    pub fn pin_list_annotation(&mut self, d: &Driver<'_>, id: Id, item: Bound, site: &Node) {
+        self.pin_list(id, item, false);
+        self.demand_site(d, self.lists[&id], item, site, OriginKind::TypeAnnotation);
+    }
 }
 
 #[derive(Default)]

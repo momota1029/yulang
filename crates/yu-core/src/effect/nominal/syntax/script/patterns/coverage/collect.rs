@@ -174,6 +174,9 @@ pub(super) fn list(
             Projection::Front(i) => Field::Front(*i),
             Projection::Back(i) => Field::Back(*i),
             Projection::Rest | Projection::Half(_) | Projection::Whole => {
+                if d.list_rest_annotation(pat)?.is_some() {
+                    continue;
+                }
                 if !Pattern::read(d.types_at(pat), pat)
                     .is_ok_and(|p| matches!(p.choices.as_slice(), [Atom::Bind(_)]))
                 {

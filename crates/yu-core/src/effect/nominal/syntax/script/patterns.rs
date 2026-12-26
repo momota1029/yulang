@@ -325,6 +325,92 @@ impl Driver<'_> {
         case_annotation(self.types_at(pat), pat)
     }
 
+    // The rest of an ordinary list case binds a list, not its
+    // element center. Only a direct named rest projection is admitted.
+    pub(super) fn list_rest_annotation(&self, pat: &Node) -> Check<Option<(String, Base, Node)>> {
+        if !self.ordinary_list_rest(pat) {
+            return Ok(None);
+        }
+        let inner = ungroup(pat);
+        let Some(ty) = bindings::named_value_annotation(&inner) else {
+            return Ok(None);
+        };
+        let head = inner.first_child().ok_or_else(|| unsupported(&inner))?;
+        let Atom::Bind(name) = Atom::read(self.types_at(&head), &head)? else {
+            return Err(unsupported(&head));
+        };
+        // Restrict to the standard list form, not array or another
+        // nominal annotation. The remaining value is an invariant list.
+        let leaf = super::super::aliases::ungroup_source(ty.clone());
+        let spelled = identifier(&leaf)?;
+        if !self.is_list_annotation(&leaf)
+            || !matches!(spelled.as_str(), "list" | "std")
+            || spelled == "list"
+                && (self.types_at(&leaf).aliases.contains_at(&leaf, "list")
+                    || self.types_at(&leaf).declared_type("list")
+                    || self.declared_structure(&leaf).is_some())
+        {
+            return Err(unsupported(&ty));
+        }
+        let arg = self.annotation_list_argument(&leaf)?;
+        let item = lists::ungroup_element(one(&arg, K::TypeExpression)?)?;
+        if let Ok(spelled) = identifier(&item)
+            && self.types_at(&item).declared_type(&spelled)
+            && !self.standard_str_annotation(&item)
+        {
+            return Err(unsupported(&item));
+        }
+        let base = self.annotation_scalar_element(&leaf)?;
+        if !matches!(base, Base::Int | Base::Float | Base::Str) {
+            return Err(unsupported(&ty));
+        }
+        Ok(Some((name, base, ty)))
+    }
+
+    fn ordinary_list_rest(&self, pat: &Node) -> bool {
+        let Some(mut at) = pat
+            .parent()
+            .filter(|head| head.kind() == K::ListPatternSpreadItem)
+            .and_then(|head| head.parent())
+            .filter(|head| head.kind() == K::ListPattern)
+        else {
+            return false;
+        };
+        if !ungroup(pat)
+            .children()
+            .any(|n| n.kind() == K::PatternTypeAnnotation)
+        {
+            return false;
+        }
+        let Some(root) = choice_pattern_of(pat) else {
+            return false;
+        };
+        if root
+            .parent()
+            .and_then(|arm| arm.parent())
+            .and_then(|block| block.parent())
+            .and_then(|case| case.first_child())
+            .is_some_and(|first| first.kind() == K::CaseLabel)
+        {
+            return false;
+        }
+        // The list may occur under transparent grouping, an alias or as one
+        // disjunct, but not inside another list, a product or a payload.
+        while at != root {
+            let Some(parent) = at.parent() else {
+                return false;
+            };
+            if !(parent.kind() == K::Pattern
+                || parent.kind() == K::PatternAlternationTail
+                || parent.kind() == K::ParenthesizedPattern && !product::comma(&parent))
+            {
+                return false;
+            }
+            at = parent;
+        }
+        true
+    }
+
     pub(super) fn record_case_annotation(
         &self,
         pat: &Node,
@@ -491,6 +577,11 @@ impl Driver<'_> {
             for name in pattern.binders {
                 names.bind(name, pat, in_tag);
             }
+            return Some(names);
+        }
+        if let Some((name, _, _)) = self.list_rest_annotation(pat).ok()? {
+            let mut names = ChoiceNames::default();
+            names.bind(name, pat, in_tag);
             return Some(names);
         }
         let mut first: Option<ChoiceNames> = None;
@@ -1072,10 +1163,13 @@ impl Driver<'_> {
             let total = found.total
                 || found.impossible()
                     && plan.parts.iter().all(|(_, item)| {
-                        one(item, K::IdentifierPattern).is_ok_and(|head| {
-                            identifier(&head).is_ok_and(|s| !matches!(s.as_str(), "true" | "false"))
-                                && matches!(self.nested_constructor(item), Ok(None))
-                        })
+                        self.list_rest_annotation(item)
+                            .is_ok_and(|annotation| annotation.is_some())
+                            || one(item, K::IdentifierPattern).is_ok_and(|head| {
+                                identifier(&head)
+                                    .is_ok_and(|s| !matches!(s.as_str(), "true" | "false"))
+                                    && matches!(self.nested_constructor(item), Ok(None))
+                            })
                     });
             coverage.add(plan, total);
         }
@@ -1251,12 +1345,31 @@ impl Driver<'_> {
         }
         let mut local = env.clone();
         for (projection, node) in &plan.parts {
-            let value = if matches!(projection, lists::pattern::Projection::Whole) {
+            let annotated_rest = self.list_rest_annotation(node)?;
+            let value = if let Some((_, base, ty)) = &annotated_rest {
+                // Resolve the shared center at the original construction
+                // boundary. The slice itself retains the original handle.
+                let Data::Sequence(i) = subject else {
+                    return Err(mismatch(ty));
+                };
+                let input = Data::Sequence(self.pin_list(*i, *base, ty)?);
+                plan.select(self, &input, projection, &size, node)?
+            } else if matches!(projection, lists::pattern::Projection::Whole) {
                 whole.clone()
             } else {
                 plan.select(self, subject, projection, &size, node)?
             };
-            let part = self.match_pattern(&local, &value, node)?;
+            let part = if let Some((name, _, _)) = annotated_rest {
+                Match {
+                    test: bit(true),
+                    bindings: BTreeMap::from([(name, value)]),
+                    total: true,
+                    optional: vec![],
+                    missing: false,
+                }
+            } else {
+                self.match_pattern(&local, &value, node)?
+            };
             if part.impossible() {
                 result.missing = true;
                 result.total = false;

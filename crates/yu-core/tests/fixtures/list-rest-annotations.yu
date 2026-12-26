@@ -1,0 +1,24 @@
+pub whole(xs:list int)=case xs:
+    [..rs:list int] -> rs
+pub grouped(xs:list int)=case xs:
+    [..(rs:list int)] -> rs
+pub middle(xs:list int)=case xs:
+    [x,..rs:list int,y] -> (x,rs,y)
+    _ -> (0,[],0)
+pub aliased(xs:list int)=case xs:
+    ([x,..rs:list int] as all) -> (x,rs,all)
+    _ -> (0,[],[])
+pub guarded(xs:list int)=case xs:
+    [x,..rs:list int] | [..rs:list int,x] if {say rs;false} -> 9
+    _ -> 7
+
+say: whole [3,4,5]
+say: whole []
+say: grouped [4,5]
+say: middle [3,4,5]
+say: middle [3,5]
+say: middle [3]
+say: middle []
+say: aliased [3,4,5]
+say: guarded [3,4,5]
+say: guarded []
