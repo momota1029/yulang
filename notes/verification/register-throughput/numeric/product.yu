@@ -1,0 +1,7 @@
+my a = mat: (0..<256).map: \i -> (0..<256).map: \j ->
+    if i == j: 4.0 else: (i-j)*0.00390625
+my b = mat: (0..<256).map: \i -> (0..<256).map: \j ->
+    if i+j < 256: (i+2*j-256)*0.0078125 else: (i-j)*0.0078125
+my u = vec: (0..<256).map: \_ -> 1.0
+my c = a * b
+say: dot (c * u) u
