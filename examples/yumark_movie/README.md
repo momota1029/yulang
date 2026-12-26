@@ -11,6 +11,7 @@
 | [8音のからくり](previews/clockwork.mp4?raw=true) | 32 秒 | [clockwork.yu](clockwork.yu) |
 | [3 声の輪唱](previews/canon.mp4?raw=true) | 6 秒 | [canon.yu](canon.yu) |
 | [ピアノロールと音の時計](previews/score_view.mp4?raw=true) | 5 秒 | [score_view.yu](score_view.yu) |
+| [3 音 × 5 打](previews/compose.mp4?raw=true) | 24 秒 | [compose.yu](compose.yu) |
 | [同じラを弾き直すか、伸ばすか](previews/retune.mp4?raw=true) | 16 秒 | [retune.yu](retune.yu) |
 | [PAPER BEAT インスト版](previews/single.m4a?raw=true) | 34 秒 | [single.yu](single.yu) |
 | [12 平均律と 53 平均律の聴き比べ](previews/third.mp4?raw=true) | 6 秒 | [third.yu](third.yu) |
@@ -26,6 +27,9 @@
 
 [同じラを弾き直すか、伸ばすか](score.md#同じラを弾き直すか伸ばすか)では、12 平均律の譜面を
 `retune 53` で 53 平均律に移し、`adaptive` と `adaptive_all` で和音に合わせて調律する。
+
+[3 音を 5 回弾くと、次の小節は何の音から始まるか](compose.md)では、`std::mark::compose` を使って
+音列とリズムを別々に組み立てる。反復する位置を変えて聴き比べ、後半ではベース、キック、分散和音を重ねる。
 
 ## 短い会話を書く
 
@@ -82,6 +86,7 @@ export YUMARK_MOVIE_PYTHON="$HOME/.local/share/yumark-instrumental/bin/python"
 target/debug/yulang movie examples/yumark_movie/third.yu -o third.mp4
 target/debug/yulang movie examples/yumark_movie/score_view.yu --score -o score_view.mp4
 target/debug/yulang movie examples/yumark_movie/retune.yu --score -o retune.mp4
+target/debug/yulang movie examples/yumark_movie/compose.yu --score -o compose.mp4
 target/debug/yulang movie examples/yumark_movie/mirror.yu --score -o mirror.mp4
 target/debug/yulang movie examples/yumark_movie/canon.yu --score -o canon.mp4
 target/debug/yulang movie examples/yumark_movie/clockwork.yu --score -o clockwork.mp4

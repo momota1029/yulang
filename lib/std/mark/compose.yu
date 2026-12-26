@@ -1,0 +1,150 @@
+// Pitches, rhythms and complete phrases all use the score grid. A single
+// event may hold a chord. Separate voices keep their own attack times.
+use std::mark::score::{score, attack, tune, augment, diminish}
+
+pub struct mode {root:int, intervals:list int}
+pub major root = mode {root,intervals:[0,2,4,5,7,9,11]}
+pub minor root = mode {root,intervals:[0,2,3,5,7,8,10]}
+pub dorian root = mode {root,intervals:[0,2,3,5,7,9,10]}
+pub pentatonic root = mode {root,intervals:[0,2,4,7,9]}
+
+pub degrees key indices = voicing key [0] indices
+pub triads key indices = voicing key [0,2,4] indices
+pub sevenths key indices = voicing key [0,2,4,6] indices
+
+// A negative degree wraps into the previous octave, including on scales
+// whose number of degrees differs from the seven of a diatonic scale.
+pub voicing(key:mode, shape:list int, indices:list int) =
+    my size = builtin::length key.intervals
+    if size == 0 or not (key.intervals[0] == 0):
+        builtin::abort "mode needs intervals starting at 0"
+    for j in 1..<size:
+        if not (key.intervals[j] > key.intervals[j-1]) or key.intervals[j] > 11:
+            builtin::abort "mode needs increasing intervals in 0..11"
+    if builtin::length shape == 0: builtin::abort "voicing needs at least one chord tone"
+    my cells = builtin::length indices
+    if cells == 0: builtin::abort "voicing needs at least one degree"
+    my tone i =
+        my slot = wrap i size
+        my octave = builtin::int_div(i-slot,size)
+        tune(root=key.root,12*octave+key.intervals[slot])
+    my events = (0..<cells).map: \i ->
+        my tones = shape.map: \k -> tone: indices[i]+k
+        attack {start:i,stop:i+1,tones,accent:false}
+    score {cells,events}
+
+my wrap(i:int, count:int) = builtin::int_mod(builtin::int_mod(i,count)+count,count)
+
+// The rhythm supplies every time boundary. Only attacks advance the
+// pitch cycle, regardless of rests and holds in either source.
+pub pattern(notes:score, beat:score) =
+    my n = builtin::length notes.events
+    if n == 0: builtin::abort "pattern needs at least one pitched attack"
+    for e in notes.events:
+        if builtin::length e.tones == 0: builtin::abort "pattern needs pitched notes"
+    my events = (0..<builtin::length beat.events).map: \i ->
+        my e = beat.events[i]
+        my tones = notes.events[builtin::int_mod(i,n)].tones
+        attack {start:e.start,stop:e.stop,tones,accent:e.accent}
+    score {cells:beat.cells,events}
+
+pub euclid hits cells = euclid_at hits cells 0
+
+// Positive rotation delays all hits modulo the length of the grid.
+pub euclid_at(hits:int, cells:int, rotation:int) =
+    if cells < 1 or hits < 0 or hits > cells:
+        builtin::abort "euclid needs a positive grid and 0..cells hits"
+    my $events:list attack = []
+    for i in 0..<cells:
+        if wrap((i-rotation)*hits,cells) < hits:
+            &events += [attack {start:i,stop:i+1,tones:[],accent:false}]
+    score {cells,events:$events}
+
+// Positive spans sound for that many cells, negative spans leave a rest.
+pub spans(lengths:list int) =
+    my $t = 0
+    my $events:list attack = []
+    for n in lengths:
+        if n == 0: builtin::abort "spans needs nonzero lengths"
+        if n > 0:
+            &events += [attack {start:$t,stop:$t+n,tones:[],accent:false}]
+            &t += n
+        else: &t -= n
+    if $t == 0: builtin::abort "spans needs at least one length"
+    score {cells:$t,events:$events}
+
+pub legato(part:score) =
+    my n = builtin::length part.events
+    my events = (0..<n).map: \i ->
+        my stop = if i+1 < n: part.events[i+1].start else: part.cells
+        my e = part.events[i]
+        attack {start:e.start,stop,tones:e.tones,accent:e.accent}
+    score {cells:part.cells,events}
+
+// Restart the picking order at each chord. Gaps between chords stay silent.
+pub arp(order:list int, part:score) =
+    my n = builtin::length order
+    if n == 0: builtin::abort "arp needs a picking order"
+    my $events:list attack = []
+    for e in part.events:
+        for i in order:
+            if i < 0 or not (i < builtin::length e.tones):
+                builtin::abort "arp: missing chord tone %{i} at cell %{e.start}"
+        for t in e.start..<e.stop:
+            my slot = order[builtin::int_mod(t-e.start,n)]
+            &events += [attack {start:t,stop:t+1,tones:[e.tones[slot]],accent:e.accent}]
+    score {cells:part.cells,events:$events}
+
+pub rest(cells:int) =
+    if cells < 1: builtin::abort "rest needs a positive duration"
+    score {cells,events:[]}
+
+pub delay(cells:int, part:score) =
+    if cells < 0: builtin::abort "delay needs a nonnegative duration"
+    if cells == 0: part else: chain [rest cells,part]
+
+pub fit_cells(cells:int, part:score) =
+    if cells < 1: builtin::abort "fit_cells needs a positive duration"
+    diminish part.cells: augment cells part
+
+pub chain(parts:list score) =
+    if builtin::length parts == 0: builtin::abort "chain needs at least one part"
+    my $t = 0
+    my $events:list attack = []
+    for part in parts:
+        for e in part.events:
+            if builtin::length $events > 0:
+                my drums = builtin::length $events[0].tones == 0
+                if not (drums == (builtin::length e.tones == 0)):
+                    builtin::abort "chain: keep drums and pitched notes in separate voices"
+            &events += [attack {start:e.start+$t,stop:e.stop+$t,tones:e.tones,accent:e.accent}]
+        &t += part.cells
+    score {cells:$t,events:$events}
+
+pub times count part = variations count (\_ s -> s) part
+
+// Give each pass the original phrase. Concatenate the actual transformed
+// lengths, so a longer ending can move the start of the next section.
+pub variations(count:int, change_pass, part:score) =
+    if count < 1: builtin::abort "variations needs a positive repeat count"
+    chain: (1..count).map: \i -> change_pass i part
+
+pub every(period:int, transform, i:int, part:score) =
+    if period < 1: builtin::abort "every needs a positive period"
+    if builtin::int_mod(i,period) == 0: transform part else: part
+
+// Sections play in sequence. Within one section all voices enter together
+// and wait for its longest part. Absent trailing voices rest for the section.
+pub arrange(sections:list (list score)) =
+    if builtin::length sections == 0: builtin::abort "arrange needs at least one section"
+    my widths = sections.map: \parts ->
+        if builtin::length parts == 0: builtin::abort "arrange needs a voice in each section"
+        parts.fold 0: \w p -> if p.cells > w: p.cells else: w
+    my count = sections.fold 0: \n parts ->
+        my size = builtin::length parts
+        if size > n: size else: n
+    (0..<count).map: \voice ->
+        chain: (0..<builtin::length sections).map: \i ->
+            my parts = sections[i]
+            if voice < builtin::length parts: score {cells:widths[i],events:parts[voice].events}
+            else: rest widths[i]

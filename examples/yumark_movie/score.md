@@ -109,6 +109,9 @@ say chord[1].hz
 `perform` の既定値は `play` と同じ。`read_drums` の結果を演奏するときは
 `\perform(sound = "kick",division=4,read_drums "X.x.")` のように打楽器を選ぶ。
 
+[音列とリズムを組み合わせる](compose.md)には `std::mark::compose` を使う。
+`pattern` や `chain` が返す譜面にも、以下の調律や時間の変換を適用できる。
+
 ## 同じラを弾き直すか、伸ばすか
 
 [16 秒の聴き比べ](previews/retune.mp4?raw=true)では、ファ・ラ・ドからレ・ファ・ラへ移る。

@@ -1,0 +1,45 @@
+use std::mark::compose::*
+use std::mark::score::*
+use std::mark::movie::*
+
+my infix (over) like (*) = pattern
+
+my k = dorian 62
+my motif = degrees k [0,2,4]
+my beat = euclid 5 8
+my reset = times 3: motif over beat
+my flow = motif over times 3 beat
+
+my answer = variations 3 every(3,retrograde): motif over beat
+my roots = [0,3,-1,0]
+my changes = spans [8,8,4,4]
+my low = roots.map: \i -> i-7
+my bass = degrees k low over changes
+my pluck = arp [0,2,1,2]: triads k roots over changes
+my kick = times 3: euclid 3 8
+my band = adaptive_all: arrange [[flow,bass,kick],[answer,bass,kick,pluck]]
+
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\scene:
+    \piano_roll(title = "3音 × 5打　毎小節リセット",reset)
+
+\perform(sound = "keys",gain=80,reset)
+
+\scene:
+    \piano_roll(title = "3音 × 5打　続きから弾く",flow)
+
+\perform(sound = "keys",gain=80,flow)
+
+\scene:
+    \clock(title = "3声に分散和音を重ねる",band)
+
+\perform(sound = "keys",gain=76,pan=-20,band[0])
+
+\perform(sound = "bass",gain=34,band[1])
+
+\perform(sound = "kick",gain=42,band[2])
+
+\perform(sound = "pluck",gain=40,pan=35,band[3])

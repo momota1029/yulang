@@ -235,6 +235,54 @@ fn movie_retunes_scores_and_held_voices_without_python_or_pdf() {
 }
 
 #[test]
+fn movie_composes_patterns_and_sections_without_python_or_pdf() {
+    let book = Book::new("movie-compose");
+    book.source(include_str!("fixtures/movie-compose.yu"));
+    let run = book
+        .cli()
+        .env("YUMARK_MOVIE_PYTHON", book.0.join("missing-python"))
+        .args(["test", "src/main.yu"])
+        .output()
+        .unwrap();
+    assert_eq!(stdout(run), "test result: 26 passed; 0 failed\n");
+}
+
+#[test]
+fn movie_composition_rejects_invalid_grids_and_voice_kinds() {
+    let book = Book::new("movie-compose-errors");
+    for (expr, message) in [
+        ("euclid 9 8", "0..cells hits"),
+        ("spans [1,0,2]", "nonzero lengths"),
+        (
+            "pattern (rest 2) (euclid 1 4)",
+            "at least one pitched attack",
+        ),
+        (
+            "arp [3] (triads (major 60) [0])",
+            "missing chord tone 3 at cell 0",
+        ),
+        (
+            "fit_cells 4 (degrees (major 60) [0,1,2])",
+            "not divisible by 3",
+        ),
+        ("variations 2 every(0,legato) (rest 4)", "positive period"),
+        ("arrange [[]]", "a voice in each section"),
+        (
+            "chain [degrees (major 60) [0],euclid 1 4]",
+            "separate voices",
+        ),
+    ] {
+        book.source(&format!("use std::mark::compose::*\nmy part = {expr}\n"));
+        let run = book.cli().args(["run", "src/main.yu"]).output().unwrap();
+        let error = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            !run.status.success() && error.contains(message),
+            "{expr}: {error}"
+        );
+    }
+}
+
+#[test]
 fn movie_score_rejects_invalid_cells_before_export() {
     let book = Book::new("movie-score-errors");
     for (part, message) in [
@@ -285,6 +333,36 @@ fn movie_score_rejects_invalid_cells_before_export() {
             "{part}: {error}"
         );
     }
+}
+
+#[cfg(feature = "pdf")]
+#[test]
+#[ignore = "requires movie Python packages and Yumark fonts"]
+fn movie_pattern_repetition_controls_phase_and_section_entries() {
+    let book = Book::new("movie-compose-plan");
+    book.source(include_str!("../../../examples/yumark_movie/compose.yu"));
+    let run = book
+        .cli()
+        .args(["movie", "src/main.yu", "--plan", "-o", "band.mp4"])
+        .output()
+        .unwrap();
+    stdout(run);
+    let timing: serde_json::Value =
+        serde_json::from_slice(&fs::read(book.0.join("band.movie/timing.json")).unwrap()).unwrap();
+    assert_eq!(timing["frames"], 720);
+    let cues = &timing["cues"];
+    for (i, first_in_bar) in [[0, 0, 0], [0, 7, 3]].iter().enumerate() {
+        let notes = cues[i]["notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 15);
+        for (bar, step) in first_in_bar.iter().enumerate() {
+            assert_eq!(notes[bar * 5]["step"], *step);
+            assert_eq!(notes[bar * 5]["start"], (6 * i + 2 * bar) * 48000);
+        }
+    }
+    let band = cues[2]["notes"].as_array().unwrap();
+    let first_pluck = band.iter().find(|n| n["sound"] == "pluck").unwrap();
+    assert_eq!(first_pluck["start"], 18 * 48000);
+    assert_eq!(band.iter().filter(|n| n["sound"] == "kick").count(), 18);
 }
 
 #[cfg(feature = "pdf")]
