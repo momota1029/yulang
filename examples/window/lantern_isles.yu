@@ -1,4 +1,5 @@
 use std::game::*
+use std::io::file::file_kind
 
 // Eight pieces of terrain, three walking frames and one lantern.
 my art = sprite_sheet 16 16: load_png "examples/window/isles.png"
@@ -7,7 +8,7 @@ my legend = [
     ("g",art[0]), (",",art[1]), ("T",art[2]), ("~",art[3]),
     ("+",art[4]), ("=",art[5]), ("#",art[6]), ("o",art[7])
 ]
-my island = tilemap legend [
+my original = tilemap legend [
     "~~~~~~~~~~~~~~~~~~~~~~~",
     "~~o~~~~~~o~~~~~~~~~~o~~",
     "~~~TT,ggTTg~~~~~TTTgg~~",
@@ -24,6 +25,104 @@ my island = tilemap legend [
 ]
 
 my lights = [(4,4),(10,6),(18,8)]
+my walkable key = key == "g" or key == "," or key == "=" or key == "+"
+my passable grid x y = case tile_code grid x y:
+    nil -> false
+    just key -> walkable key
+
+// Run with -- edit [file] or -- play file. E switches modes in place.
+my options = args::get()
+my start_editing = case options:
+    ["edit",.._] -> true
+    _ -> false
+my name = case options:
+    [] -> "lantern_isles.map"
+    ["edit"] -> "lantern_isles.map"
+    ["edit",file] -> file
+    ["play",file] -> file
+    _ -> builtin::abort "use -- edit [file] or -- play file"
+my path = std::text::path::of_bytes: std::text::str::to_bytes name
+
+// An empty string marks a new file. Refuse to overwrite invalid input.
+my read_map() = case (std::io::file::meta path).kind:
+    file_kind::missing -> just ""
+    file_kind::file ->
+        case std::io::file::file::load path:
+            result::ok text -> if text == "": nil else: just text
+            result::err _ -> nil
+    _ -> nil
+
+my initial = case read_map():
+    nil -> builtin::abort: "Cannot read island map: " + name
+    just text -> text
+
+// str_lines retains line endings and a final empty row after a newline.
+my rows text =
+    my lines = case builtin::str_lines text:
+        [..data,""] -> data
+        data -> data
+    lines.map: \row -> builtin::str_trim_end row
+
+my load_island() =
+    if initial == "":
+        if not start_editing and builtin::length options > 0: builtin::abort: "No map: " + name
+        original
+    else:
+        my grid = tilemap legend: rows initial
+        if not (grid.columns == original.columns and grid.rows == original.rows):
+            builtin::abort "Expected a map with 23 columns and 13 rows"
+        for place in [(6,6)] + lights:
+            my (col,row) = place
+            if not passable grid col row: builtin::abort "Start and lanterns need walkable tiles"
+        grid
+
+my $editing = start_editing
+my $history = timeline 100: load_island()
+my island() = $history.current
+my $brush = 2
+my $grid_lines = false
+my $conflict = false
+my $notice = if initial == "": "New map" else: "Loaded"
+my $disk = initial
+my encode grid = tile_rows(grid).join("\n") + "\n"
+my $saved = encode: island()
+
+my changed() =
+    &notice = if encode(island()) == $saved:
+        if $disk == "": "New map" else: "Saved"
+    else: "Unsaved"
+
+// Check the last version we read before replacing the file.
+my save() = case read_map():
+    just last_text if last_text == $disk ->
+        my text = encode: island()
+        case std::io::file::file::store (path,text):
+            result::ok _ ->
+                &disk = text
+                &saved = text
+                &conflict = false
+                &notice = "Saved"
+            result::err _ -> &notice = "Save failed"
+    _ -> &conflict = true
+
+my fixed x y =
+    my $found = x == 6 and y == 6
+    for light in lights:
+        my (col,row) = light
+        if x == col and y == row: &found = true
+    $found
+
+my put_tile x y =
+    my (key,_) = legend[$brush]
+    case tile_code(island(),x,y):
+        just old if not (old == key) ->
+            if fixed x y and not walkable key: &notice = "Keep walkable"
+            else:
+                &history = remember($history,replace_tile(island(),x,y,key))
+                changed()
+            ()
+        _ -> ()
+
 my $remaining = lights
 my $x = 6
 my $y = 6
@@ -31,13 +130,9 @@ my $dx = 0
 my $dy = 0
 my $travel = 0
 
-my passable x y = case tile_code island x y:
-    nil -> false
-    just key -> key == "g" or key == "," or key == "=" or key == "+"
-
 // Check the destination once, then move one pixel per 10 ms tick.
 my step vx vy =
-    if passable($x+vx,$y+vy):
+    if passable(island(),$x+vx,$y+vy):
         &x += vx
         &y += vy
         &dx = vx
@@ -53,12 +148,14 @@ my collect() =
     &remaining = $keep
 
 my down f key = pressed f key or held f key
+my restart() =
+    &x = 6
+    &y = 6
+    &travel = 0
+    &remaining = lights
+
 my update(f:game_frame) =
-    if pressed f "space":
-        &x = 6
-        &y = 6
-        &travel = 0
-        &remaining = lights
+    if pressed f "space": restart()
     else:
         if $travel > 0:
             &travel = if $travel > f.steps: $travel-f.steps else: 0
@@ -81,7 +178,8 @@ my navy = ink 29 38 69
 my cream = ink 255 242 208
 my gold = ink 255 204 104
 
-game 720 432: \f ->
+my play(f:game_frame) =
+    my island = island()
     update f
     my hero = offset(tile_center(island,$x,$y),0-$dx*$travel,0-$dy*$travel)
     my cx = focus_axis hero.x f.width: island.columns*island.tile_width
@@ -103,4 +201,132 @@ game 720 432: \f ->
     if score == 3:
         text_at(size=18,ink=gold,pt 360 414,"All three lanterns lit!       Space   Play again")
     else:
-        text_at(size=16,ink=cream,pt 360 414,"Arrows   Walk        Find the three lanterns        Space   Reset")
+        text_at(size=16,ink=cream,pt 360 414,"Arrows   Walk       Find three lanterns       E   Edit       Space   Reset")
+
+// The whole 23 by 13 map fits at 22 screen pixels per tile.
+my board = camera {center:pt 184 104,anchor:pt 271 207,zoom:1.375}
+my cell p = tile_cell(island(),in_world board p)
+my labels = ["Grass","Flowers","Tree","Water","Bridge","Path","Rock","Lilies"]
+my tools = ["Undo  Z","Redo  Y","Save  S","Play  E"]
+my tool_x i = 354 + i*88
+my brush_x i = 540 + std::int::mod(i,2)*84
+my brush_y i = 64 + std::int::div(i,2)*73
+my inside(p:point, x:float, y:float, w:float, h:float) =
+    not (p.x < x or p.y < y) and p.x < x+w and p.y < y+h
+
+my command i =
+    if i == 0:
+        &history = rewind $history
+        changed()
+    else if i == 1:
+        &history = replay_step $history
+        changed()
+    else if i == 2: save()
+    else:
+        restart()
+        &editing = false
+
+my choose p = case cell p:
+    just (x,y) -> put_tile x y
+    nil ->
+        for i in 0..<8:
+            if inside(p,brush_x i,brush_y i,78,67): &brush = i
+        for i in 0..<4:
+            if inside(p,tool_x i,12,82,34): command i
+        ()
+
+my edit(f:game_frame) =
+    for i in 0..<8:
+        if pressed(f,(i+1).show): &brush = i
+    if pressed f "g": &grid_lines = not $grid_lines
+    if pressed f "z": command 0
+    else if pressed f "y": command 1
+    else if pressed f "s": command 2
+    else if pressed f "r":
+        if not (encode(island()) == encode original):
+            &history = remember $history original
+            changed()
+    else:
+        case f.click:
+            just p -> choose p
+            nil ->
+                case f.mouse:
+                    just p if held f "space" ->
+                        case cell p:
+                            just (x,y) -> put_tile x y
+                            nil -> ()
+                    _ -> ()
+
+my dusk = ink 41 55 91
+my slate = ink 61 81 121
+my ice = ink 172 199 230
+my mint = ink 117 232 195
+my box color x y w h = fill color: rect(pt x y,pt(x+w,y+h))
+my label color size x y s = text_at(size=size,ink=color,align="start",pt x y,s)
+my centered color size x y s = text_at(size=size,ink=color,pt x y,s)
+my frame_at x y w h color =
+    paint pen(width=2,color): rect(pt x y,pt(x+w,y+h))
+
+my paint_board(f:game_frame) =
+    my grid = island()
+    draw_map f board grid
+    with_camera board:
+        for light in lights:
+            my (col,row) = light
+            sprite_at(tile_center(grid,col,row),art[11])
+        sprite_at(tile_center(grid,6,6),art[8])
+    if $grid_lines:
+        my rule = pen(width=1,ink 43 85 98)
+        for i in 1..<23: paint rule: line(pt(18+22*i,64),pt(18+22*i,350))
+        for i in 1..<13: paint rule: line(pt(18,64+22*i),pt(524,64+22*i))
+    frame_at 17 63 508 288 slate
+    case f.mouse:
+        nil -> ()
+        just p ->
+            case cell p:
+                nil -> ()
+                just (col,row) ->
+                    my center = on_screen board: tile_center grid col row
+                    frame_at(center.x-11,center.y-11,22,22,navy)
+                    frame_at(center.x-10,center.y-10,20,20,gold)
+                    label gold 14 451 374 "%{col}, %{row}"
+                    ()
+            ()
+
+my name_length = builtin::str_len name
+my caption = if name_length > 28:
+    "..." + builtin::str_index_range_raw(name,name_length-25,name_length)
+else: name
+
+my paint_editor(f:game_frame) =
+    background f navy
+    box dusk 0 0 720 56
+    label cream 20 18 28 "ISLAND EDITOR"
+    label gold 15 185 28: if $conflict: "File changed" else: $notice
+    for i in 0..<4:
+        my x = tool_x i
+        box(if i == 3: mint else: slate,x,12,82,34)
+        centered(if i == 3: navy else: cream,14,x+41,29,tools[i])
+    paint_board f
+    for i in 0..<8:
+        my x = brush_x i
+        my y = brush_y i
+        my color = if i == $brush: gold else: ice
+        box dusk x y 78 67
+        if i == $brush: frame_at(x+1,y+1,76,65,gold)
+        label(color,12,x+7,y+13,(i+1).show)
+        sprite_at(zoom=2,pt(x+40,y+23),art[i])
+        centered(color,14,x+39,y+53,labels[i])
+    label cream 15 18 374 "Click   Paint      Hold Space   Brush      1-8   Tiles"
+    label ice 14 542 374 "G   Toggle grid"
+    box dusk 0 394 720 38
+    label ice 14 18 413 caption
+    text_at(size=14,ink=ice,align="end",pt 702 413,"R   Restore original")
+
+game 720 432: \f ->
+    if pressed f "e":
+        &editing = not $editing
+        restart()
+    else if $editing: edit f
+    if $editing: paint_editor f
+    else: play f

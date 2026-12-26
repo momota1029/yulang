@@ -16,6 +16,13 @@ my lookup(keys:list str, key:str) =
             last
     $slot
 
+my tile_slot keys key =
+    if key == ".": -1
+    else:
+        my slot = lookup keys key
+        if slot < 0: builtin::abort: "tilemap: unknown tile " + key
+        slot
+
 pub tilemap(palette:list (str,sprite), lines:list str) =
     if builtin::length palette == 0: builtin::abort "tilemap: empty palette"
     my (_,first) = palette[0]
@@ -40,11 +47,7 @@ pub tilemap(palette:list (str,sprite), lines:list str) =
         if not (builtin::str_len row == columns): builtin::abort "tilemap: uneven rows"
         (0..<columns).map: \x ->
             my key = builtin::str_index_range_raw(row,x,x+1)
-            if key == ".": -1
-            else:
-                my slot = lookup keys key
-                if slot < 0: builtin::abort: "tilemap: unknown tile " + key
-                slot
+            tile_slot keys key
     // Only an all-PNG palette can use a compact row of image handles.
     my $ids:list str = []
     for entry in palette:
@@ -81,12 +84,38 @@ my boundary(pos:float, size:int, count:int, far:bool) =
         else: &hi = mid
     $lo
 
-pub tile_at(grid:tile_map, p:point) =
+pub tile_cell(grid:tile_map, p:point) =
     if p.x < 0 or p.y < 0: nil
     else:
         my x = boundary p.x grid.tile_width grid.columns false
         my y = boundary p.y grid.tile_height grid.rows false
-        tile_code grid x y
+        if x < grid.columns and y < grid.rows: just (x,y) else: nil
+
+pub tile_at(grid:tile_map, p:point) = case tile_cell grid p:
+    nil -> nil
+    just (x,y) -> tile_code grid x y
+
+// An edit returns a new snapshot. It shares the legend and image handles.
+pub replace_tile(grid:tile_map, x:int, y:int, key:str) =
+    if x < 0 or y < 0 or not (x < grid.columns and y < grid.rows):
+        builtin::abort "replace_tile: outside the map"
+    my keys = grid.palette.map: \(code,_) -> code
+    my slot = tile_slot keys key
+    my $row = grid.cells[y]
+    &row[x] = slot
+    my $cells = grid.cells
+    &cells[y] = $row
+    tile_map {columns:grid.columns, rows:grid.rows, tile_width:grid.tile_width,
+              tile_height:grid.tile_height, palette:grid.palette, cells:$cells, ids:grid.ids}
+
+pub tile_rows(grid:tile_map) =
+    grid.cells.map: \row ->
+        my codes = row.map: \slot ->
+            if slot < 0: "."
+            else:
+                my (key,_) = grid.palette[slot]
+                key
+        codes.join ""
 
 pub tile_region(grid:tile_map, lo:point, hi:point) =
     my left = boundary lo.x grid.tile_width grid.columns false

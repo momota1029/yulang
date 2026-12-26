@@ -7,8 +7,21 @@ use yu_core::effect::nominal::syntax::{
     script::{Host, with_window_host},
 };
 
+#[path = "script_game/editor.rs"]
+mod editor;
 #[path = "script_game/tiles.rs"]
 mod tiles;
+
+// The debug compiler can exceed the test thread's stack when resolving
+// the drawing and tile modules together. Match the native CLI worker.
+fn window_thread(test: fn()) {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(test)
+        .unwrap()
+        .join()
+        .unwrap_or_else(|e| std::panic::resume_unwind(e));
+}
 
 fn play(source: &str, mut host: impl FnMut(&str) -> String + 'static) -> String {
     let script = Prelude::standard()

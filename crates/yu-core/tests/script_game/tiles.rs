@@ -1,16 +1,5 @@
-use super::{Cell, Host, Prelude, Rc, play, with_window_host};
+use super::{Cell, Host, Prelude, Rc, play, window_thread, with_window_host};
 use yu_core::effect::nominal::syntax::script::RunError;
-
-// The debug compiler can exceed the test thread's stack when resolving
-// the drawing and tile modules together. Match the native CLI worker.
-fn window_thread(test: fn()) {
-    std::thread::Builder::new()
-        .stack_size(32 << 20)
-        .spawn(test)
-        .unwrap()
-        .join()
-        .unwrap_or_else(|e| std::panic::resume_unwind(e));
-}
 
 #[test]
 fn codes_and_world_points_distinguish_edges_gaps_and_outside() {
@@ -119,6 +108,14 @@ fn malformed_sheets_and_legends_fail_before_drawing() {
         (r#"tilemap [(".",dot)] ["."]"#, "single character"),
         (r#"tilemap [("x",dot),("x",dot)] ["x"]"#, "duplicate tile"),
         (r#"tilemap [("x",dot),("y",big)] ["xy"]"#, "same size"),
+        (
+            r#"replace_tile(tilemap [("x",dot)] ["x"],1,0,".")"#,
+            "outside the map",
+        ),
+        (
+            r#"replace_tile(tilemap [("x",dot)] ["x"],0,0,"y")"#,
+            "unknown tile y",
+        ),
     ] {
         let source = format!(
             r#"use std::game::*
