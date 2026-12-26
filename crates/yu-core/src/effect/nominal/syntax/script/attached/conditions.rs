@@ -35,7 +35,11 @@ impl Catalog {
             None => {
                 let name = identifier(ty)?;
                 let owner = self.standard_name(&name);
-                Ok(if owner == name { name } else { owner.to_owned() })
+                Ok(if owner == name {
+                    name
+                } else {
+                    owner.to_owned()
+                })
             }
         }
     }
