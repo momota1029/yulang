@@ -82,6 +82,8 @@ fn line_depth<'a>(line: &'a str, levels: &mut Vec<&'a str>) -> usize {
 
 pub(super) fn document(out: &mut String, body: &str) {
     let mut levels: Vec<&str> = Vec::new();
+    let start = out.len();
+    let mut blank = false;
     for line in body.split_inclusive('\n') {
         if let Some(&env) = levels.last().filter(|env| literal(env)) {
             // Do not reindent verbatim content or its end marker.
@@ -96,16 +98,25 @@ pub(super) fn document(out: &mut String, body: &str) {
             out.push_str(line);
             continue;
         }
+        // Adjacent blocks can both request a paragraph break. Keep one
+        // blank line between them, without adding one at either edge of
+        // the document. Literal environments above own every input byte.
+        if line.trim_matches([' ', '\t', '\r', '\n']).is_empty() {
+            blank = true;
+            continue;
+        }
+        if blank && out.len() > start {
+            out.push('\n');
+        }
+        blank = false;
         let depth = line_depth(line, &mut levels);
         let line = if depth == 0 {
             line
         } else {
             line.trim_start_matches([' ', '\t'])
         };
-        if !line.trim().is_empty() {
-            for _ in 0..depth {
-                out.push_str(UNIT);
-            }
+        for _ in 0..depth {
+            out.push_str(UNIT);
         }
         out.push_str(line);
     }
@@ -152,6 +163,22 @@ Next.";
             document(&mut out, input);
             assert_eq!(out, expected);
         }
+    }
+
+    #[test]
+    fn repeated_paragraph_breaks_collapse_only_in_ordinary_output() {
+        let body = "\n\n\\begin{proof}\nFirst.\n\n \t\n\nSecond.\n\n\n\\begin{verbatim}\n a\n\n\n\tb\n\\end{verbatim}\n\n\n\\end{proof}\n\n";
+        let mut out = String::from("\\begin{document}\n");
+        document(&mut out, body);
+        assert_eq!(
+            out,
+            concat!(
+                "\\begin{document}\n\\begin{proof}\n",
+                "  First.\n\n  Second.\n\n",
+                "  \\begin{verbatim}\n a\n\n\n\tb\n\\end{verbatim}\n\n",
+                "\\end{proof}\n"
+            )
+        );
     }
 
     #[test]
