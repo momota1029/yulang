@@ -15,7 +15,14 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
             return Err("intertext must be between equation rows".into());
         }
         let body = format!("{}{}", row.cells[0], row.tag(index)?);
-        return Ok(environment("equation", row.numbered(), &body));
+        // A manual tag supplies its own anchor. Starting a numbered
+        // equation first creates a second, unused destination with the
+        // number that the next automatic equation will receive.
+        return Ok(environment(
+            "equation",
+            row.label.is_some() && row.custom.is_none(),
+            &body,
+        ));
     }
     let split = root.attribute("data-split");
     let long = root.attribute("data-multline");
@@ -367,11 +374,9 @@ mod tests {
             ("tag", r"\tag{A\&B}\label{p}"),
         ] {
             let xml = row(&format!("<{tag}>A&amp;B</{tag}>"));
-            assert!(
-                render(&xml, &mut Index::default())
-                    .unwrap()
-                    .contains(expected)
-            );
+            let tex = render(&xml, &mut Index::default()).unwrap();
+            assert!(tex.starts_with(r"\begin{equation*}"));
+            assert!(tex.contains(expected));
         }
         for conflict in [
             "<plain-tag>A</plain-tag><tag>B</tag>",

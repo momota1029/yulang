@@ -3061,6 +3061,23 @@ my first_item(items: list span, start: int) =
             &found = i
             last
     items[$found]
+
+// A paragraph containing only named destinations has no ink or baseline.
+// Keep every source boundary in place. The next paragraph owns the links,
+// so a heading moved to the next page takes its destinations with it.
+my point_paragraph_end(items: list span, start: int) =
+    my $found = false
+    my $end = start
+    for i in (start+1)..<(builtin::length items):
+        my p = items[i]
+        if p.kind == "enter" or p.kind == "leave": next
+        if p.kind == "caption" and p.target.family == "texpoint":
+            &found = true
+            next
+        if $found and p.kind == "paragraph": &end = i
+        last
+    $end
+
 my article_gaps kind em =
     if is_heading kind: (em, scaled em 500)
     else if kind == "heading": (scaled em 400, 0)
@@ -3207,11 +3224,22 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
     my $body_design = em
     my $table_em = 0
     my $work = false
+    my $point_end = 0
     // Negative indices visit the class defaults first. Keep document indices
     // unchanged for headings and first_item, and compile write_part only once.
     for i in (0-count)..<(builtin::length document.items):
         my initial = i < 0
         my original = if initial: setup.items[count+i] else: document.items[i]
+        if not (web or beamer or initial):
+            if original.kind == "paragraph" and original.content == "" and original.target.family == "":
+                &point_end = point_paragraph_end document.items i
+                if i < $point_end: next
+            if i < $point_end and original.kind == "caption":
+                if not (original.content == ""):
+                    print_job::line: "ref-text " + field original.content
+                print_job::line: "parent-anchor " + key original.target
+                print_job::line "parent-tag "
+                next
         if english and print_article and not initial:
             if original.kind == "paragraph":
                 &author_count = if byline original: $author_count+1 else: 0

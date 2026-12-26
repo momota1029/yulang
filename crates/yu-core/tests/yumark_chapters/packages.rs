@@ -199,6 +199,51 @@ write_article manuscript::get()
 }
 
 #[test]
+fn isolated_link_targets_share_the_heading_without_extra_lines() {
+    with_book("mark-anchor", |book| {
+        let prefix = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::{*, anchor}
+ltjsarticle(size=11,parskip=5,manuscript::get())
+...
+
+See \jump("one")[first].
+"#;
+        let render = |anchors: &str| {
+            let src = format!(
+                "{prefix}\n{anchors}\n\n\\subsubsection_title[Results]\n\n\\anchor(\"inline\") Data.\n\n\\anchor(\"end\")\n"
+            );
+            let mut args = vec!["--flow".to_owned(), String::new()];
+            args.extend(vec!["0".to_owned(); 34]);
+            args[2 + 18] = "34".into();
+            args[2 + 19] = "34".into();
+            output(&book.compile(&src).unwrap(), &args)
+        };
+        let plain = render("");
+        let linked = render("\\anchor(\"one\")\n\n\\anchor(number=\"2\",\"two\")");
+        let lines = |s: &str| s.lines().filter(|l| *l == "paragraph").count();
+        assert_eq!(lines(&linked), lines(&plain), "{linked}");
+        assert_eq!(
+            linked.matches("parent-anchor texpoint").count(),
+            2,
+            "{linked}"
+        );
+        assert!(
+            linked.contains("ref-text 2\nparent-anchor texpoint point-two"),
+            "{linked}"
+        );
+        for key in ["inline", "end"] {
+            assert!(
+                linked.contains(&format!("\nanchor texpoint point-{key}")),
+                "{linked}"
+            );
+        }
+    });
+}
+
+#[test]
 fn columns_are_transposed_in_input_order() {
     let src = r#"use std::mark::format::*
 use std::mark::article::*

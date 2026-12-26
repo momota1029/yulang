@@ -5,6 +5,7 @@ mod algorithm;
 mod article;
 mod beamer;
 mod callout;
+mod external;
 use article::{ArticlePage, Class};
 mod display;
 mod groups;
@@ -287,6 +288,7 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
 struct Index {
     metrics: Option<article::Metrics>,
     heading: bool,
+    external: external::Records,
     class_front: bool,
     labels: BTreeMap<String, (String, String)>,
     references: Vec<(String, String)>,
@@ -376,6 +378,9 @@ impl Index {
             .references
             .iter()
             .map(|(name, want)| {
+                if let Some(cmd) = want.strip_prefix("tex-external-") {
+                    return self.external_command(name, cmd);
+                }
                 if let Some(cmd @ ("ref" | "eqref" | "pageref" | "autoref")) =
                     want.strip_prefix("tex-missing-")
                 {
@@ -510,6 +515,9 @@ fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
 fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
     let data = &s.text;
     let body = match s.kind {
+        "text" if matches!(s.family, "tex-external-ref" | "tex-external-pageref") => {
+            index.external_value(s)?
+        }
         "text" if s.family.starts_with("tex-missing-") => {
             if s.name.is_empty()
                 || !matches!(
@@ -1006,7 +1014,18 @@ impl Paper {
                     if let Some(n) = claim {
                         structure.claim(n, &env, body)?;
                     }
-                    writeln!(body, "\n\\begin{{{env}}}{note}{label}").unwrap();
+                    write!(body, "\n\\begin{{{env}}}{note}{label}").unwrap();
+                    // amsthm defers a head until the first paragraph. If
+                    // another theorem starts there, hyperref would emit the
+                    // inner destination twice and lose the outer one.
+                    if spans
+                        .iter()
+                        .find(|s| s.kind != "paragraph")
+                        .is_some_and(|s| matches!(s.kind, "theorem-start" | "proof-start"))
+                    {
+                        body.push_str(r"\leavevmode");
+                    }
+                    body.push('\n');
                     if claim.is_some()
                         && let Some(page) = &page
                     {
@@ -1787,7 +1806,12 @@ impl Paper {
             );
         }
         if self.index.here_float {
-            out.push_str("\\usepackage{float}\n");
+            // hyperref patches float's [H] caption anchor when it is
+            // loaded. Reversing the order emits two destinations per float.
+            let at = out
+                .find(r"\usepackage[hidelinks]{hyperref}")
+                .unwrap_or(out.len());
+            out.insert_str(at, "\\usepackage{float}\n");
         }
         // The caption package supplies both starred forms and captionof.
         // Its caption renderer owns the separator on mixed numbered pages.
@@ -1838,6 +1862,7 @@ impl Paper {
         if document.contains("\\mathscr{") {
             out.push_str("\\usepackage{mathrsfs}\n");
         }
+        self.index.external_labels(&mut out);
         out.push_str("\\begin{document}\n");
         indent::document(&mut out, &self.index.resolve(&document, ja)?);
         out.push_str("\n\\end{document}\n");

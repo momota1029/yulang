@@ -1117,6 +1117,37 @@ jsarticle(manuscript::get())
 }
 
 #[test]
+fn a_nested_theorem_flushes_the_outer_heading_before_the_next_anchor() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+my example = newtheorem("Example", "shared", "section")
+my claim = newtheorem("Claim", "shared", "section")
+jsarticle(manuscript::get())
+...
+
+\subsection_title(numbered=true)[Models\hfill()Notes]
+
+\example(title="Outer"):
+    \claim:
+        Inner.
+
+\example:
+    Separate.
+"#,
+    );
+    assert!(tex.contains(r"\begin{example}[Outer]\leavevmode"), "{tex}");
+    assert_eq!(tex.matches(r"\leavevmode").count(), 1, "{tex}");
+    assert!(
+        tex.contains(r"Models\texorpdfstring{\hfill{}}{ }Notes"),
+        "{tex}"
+    );
+}
+
+#[test]
 fn japanese_theorem_styles_share_a_counter_and_write_native_environments() {
     let tex = render_latex(
         r#"use std::mark::format::*
@@ -1986,6 +2017,10 @@ jsarticle(manuscript::get())
     ] {
         assert!(tex.contains(part), "missing {part} in {tex}");
     }
+    assert!(
+        tex.find(r"\usepackage{float}").unwrap()
+            < tex.find(r"\usepackage[hidelinks]{hyperref}").unwrap()
+    );
     assert_eq!(tex.matches(r"\captionof{").count(), 1, "{tex}");
 }
 
