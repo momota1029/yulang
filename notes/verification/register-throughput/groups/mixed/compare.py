@@ -94,6 +94,8 @@ def compare(args, tmp):
         "polars": [sys.executable, "-B", HERE / "polars.py"],
         "data.table": ["Rscript", "--vanilla", HERE / "groups.R"],
     }
+    if args.yulang_only:
+        commands = {name: commands[name] for name in ("before", "after")}
     os.sched_setaffinity(0, {args.cpu})
     os.environ.update(
         YULANG_CACHE="off", POLARS_MAX_THREADS="1", POLARS_ASYNC_THREAD_COUNT="1",
@@ -127,6 +129,7 @@ def main():
     parser.add_argument("--rows", type=int, default=60_000)
     parser.add_argument("--seed", type=int, default=16002)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--yulang-only", action="store_true", help="compare only the two Yulang builds")
     parser.add_argument("--paired", action="store_true", help="reverse worker order each round")
     parser.add_argument("--samples", type=int, default=3, help="measured rounds after warm-up (--paired)")
     args = parser.parse_args()
