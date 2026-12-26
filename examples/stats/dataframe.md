@@ -79,6 +79,28 @@ say: (d.bools 1).filled true
 | `a.bind_rows b` | `bind_frame_rows a b` | 列名で右を並べ替えて縦に連結。列名の集合と対応する型が同じ場合に使う |
 | `a.bind_columns b` | `bind_frame_columns a b` | 行数が同じで列名が重ならない表を横に連結 |
 
+### CSV・TSV に書き出す
+
+`d.format_delimited sep` または `format_frame sep d` は見出し付きのテキストを返す。
+区切りは `","` や `"\t"` など 1 バイトの ASCII 文字で、引用符と改行は使えない。
+[従来の表](preparation.md)と同じ方法で全セルを引用し、セル内の引用符、改行、両端の空白を保つ。
+見出し付きの文字列の表そのものが必要なら `d.as_table` または `frame_table d` を使う。
+
+```yulang
+use std::stats::dataframe::*
+
+my x = dataframe [int_column "id" [7,8],opt_str_column "city" [just "川,海",nil]]
+my text = x.format_delimited ","
+my back = delimited_frame "," x.schema text
+say: text
+say: (back.strings 1).options
+```
+
+型情報はテキストに含まれない。読み戻すときは同じ `schema` を渡す。
+欠損は空欄になる。文字列として観測された `""` と `"NA"` はこの読み込み規則では欠損と区別できないため、
+書き出しを中止する。数値は表示の桁を保持し、必要なら指数表記にする。
+指数表記でも数値の入力上限に収まらない整数はエラーになる。
+
 ### 数値行列と欠損補完
 
 整数と浮動小数点数の列を選んで、[相関・補完](preparation.md)やモデルに渡す。

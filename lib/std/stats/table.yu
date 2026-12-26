@@ -188,11 +188,13 @@ pub complete_cases(masks: list (list bool)) =
         (0..<n).fold [] (\a i -> a+[xs[i] and ys[i]])
     masks.fold masks[0] step
 
+my decimal_limit = 1024
+
 // Parse an optional sign, decimal point and signed base-ten exponent.
 // Construct an exact integer ratio and round once at the float boundary.
 my decimal_parts(s: str, name: str, index: int) =
     my bad() = builtin::abort "stats: invalid number in %{name} at row %{index+1}"
-    if s.len > 1024: bad()
+    if s.len > decimal_limit: bad()
     my (body,exponent) = case s.split_once "e":
         just pair -> pair
         nil -> case s.split_once "E":
@@ -201,7 +203,7 @@ my decimal_parts(s: str, name: str, index: int) =
     my power = case exponent.to_int:
         nil -> bad()
         just k -> k
-    if power > 1024 or power < -1024: bad()
+    if power > decimal_limit or power < -decimal_limit: bad()
     my negative = body.starts_with "-"
     my signed = negative or body.starts_with "+"
     my digits = if signed: std::text::str::index_range_raw body 1 body.len else: body
@@ -217,6 +219,38 @@ my decimal_parts(s: str, name: str, index: int) =
     my count = if e < 0: -e else: e
     my scale = (0..<count).fold 1 (\a _ -> a*10)
     (negative,significand,e,scale)
+
+// Keep the exact decimal digits that Yulang prints. A subnormal can
+// have >1024 places after the decimal point. Move its leading zeros
+// into the exponent, so the scanner can read the same value back.
+our decimal_text(s: str, name: str, i: int) =
+    my n = s.len
+    if not (n > decimal_limit): s
+    else:
+        my bytes = std::text::str::to_bytes s
+        my is_zero j = std::text::bytes::index_raw bytes j == 48
+        my compact =
+            if s.contains ".":
+                my start = if s.starts_with "-": 3 else: 2
+                my $skip = 0
+                for j in start..<n:
+                    if not (is_zero j): last
+                    &skip += 1
+                my before = std::text::str::index_range_raw s 0 start
+                my rest = std::text::str::index_range_raw s (start+$skip) n
+                before+rest+"e-%{$skip}"
+            else:
+                // Large exact integers may themselves come from a
+                // bounded exponential field. Only remove trailing zeros.
+                my $power = 0
+                for j in 0..<decimal_limit:
+                    if not (is_zero (n-1-j)): last
+                    &power += 1
+                my head = std::text::str::index_range_raw s 0 (n-$power)
+                head+"e%{$power}"
+        if compact.len > decimal_limit:
+            builtin::abort "stats: number too long to export in %{name} at row %{i+1}"
+        compact
 
 // Keep the sign separate until the conversion to binary64. Negating an
 // integer significand would collapse both zero spellings to the same 0.

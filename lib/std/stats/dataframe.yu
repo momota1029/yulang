@@ -1,8 +1,8 @@
 // A rectangular, column-major table. Each column has one dense array
 // of its declared type and a separate presence bit for every row.
-use std::stats::frame::*
+use std::stats::frame::{*, render_delimited}
 use std::stats::missing::{*, assemble, estimate_fill, imputed_columns}
-use std::stats::table::{*, check_table, is_missing, parse_integer, parse_number}
+use std::stats::table::{*, check_table, decimal_text, is_missing, parse_integer, parse_number}
 use std::stats::numeric::*
 
 // Keep the type on empty and wholly missing columns. Only the four
@@ -19,6 +19,8 @@ pub struct frame_column {
 }
 
 pub struct data_frame {nrows:int, columns:array frame_column} with:
+    pub d.as_table = frame_table d
+    pub d.format_delimited separator = format_frame separator d
     pub d.ncols = builtin::length d.columns
     pub d.names = d.columns.map: \c -> c.name
     pub d.schema = d.columns.map: \c -> c.kind
@@ -290,6 +292,33 @@ my parse_field(name: str, kind: column_kind, fields: list str) =
         frame_column {name:name,kind:kind,present:mask,
             int_data:[],float_data:[],bool_data:[],str_data:[..fields]}
     else: builtin::abort "stats: invalid column type"
+
+// Empty fields and NA are reserved by the raw reader. Reject such
+// observed strings before they could disappear on the way back in.
+my exported_row(d: data_frame, pos: int) =
+    if pos == 0: d.names
+    else:
+        my i = pos-1
+        my field(c: frame_column) =
+            if not c.present[i]: ""
+            else if c.kind == str_type:
+                my text = c.str_data[i]
+                if is_missing text:
+                    builtin::abort "stats: reserved missing text in %{c.name} at row %{pos}"
+                text
+            else if c.kind == int_type: decimal_text "%{c.int_data[i]}" c.name i
+            else if c.kind == bool_type: if c.bool_data[i]: "true" else: "false"
+            else:
+                my x = c.float_data[i]
+                if not finite x: builtin::abort "stats: expected finite values"
+                decimal_text "%{x}" c.name i
+        d.columns.map field
+
+pub frame_table(d: data_frame) =
+    (0..d.nrows).map: \pos -> exported_row d pos
+
+pub format_frame separator (d: data_frame) =
+    render_delimited separator (d.nrows+1): \pos -> exported_row d pos
 
 pub select_frame_columns(ids: list int, d: data_frame) =
     check_columns ids d.ncols

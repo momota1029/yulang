@@ -90,11 +90,16 @@ pub bind_columns(left: list (list str), right: list (list str)) =
 
 pub format_delimited(separator: str, table: list (list str)) =
     check_table table
+    render_delimited separator (builtin::length table): \i -> table[i]
+
+// A typed table can supply one row at a time without building a second
+// table of strings. Both paths quote and validate the same way.
+our render_delimited(separator: str, n: int, row: int -> list str) =
     my bytes = std::text::str::to_bytes separator
     if not (bytes.len == 1) or separator == "\"" or separator == "\r" or separator == "\n":
         builtin::abort "stats: expected a single ASCII field separator"
-    my line(row: list str) = (row.map quote_cell).join separator
-    (table.map line).join "\n" + "\n"
+    my line i = ((row i).map quote_cell).join separator
+    ((0..<n).map line).join "\n" + "\n"
 
 my quote_cell(s: str) =
     my quote = "\""
