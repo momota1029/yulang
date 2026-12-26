@@ -52,8 +52,17 @@ impl Snapshot {
         version: &str,
         origin: Origin,
     ) -> Result<Self, Error> {
-        super::remote::validate(&files)?;
-        let release = Release::remote(&files[MANIFEST], version)?;
+        // The manifest is relative to the downloaded release. Report its
+        // origin even if it was reached through several transitive imports.
+        let release = super::remote::validate(&files)
+            .and_then(|()| Release::remote(&files[MANIFEST], version))
+            .map_err(|e| match e {
+                Error::Invalid(path, detail) => {
+                    let base = format!("{}@{version}", origin.library);
+                    Error::Invalid(Path::new(&base).join(path), detail)
+                }
+                e => e,
+            })?;
         files.remove(MANIFEST);
         Ok(Self::assemble(files, release, Some(origin)))
     }

@@ -5,10 +5,10 @@ use super::{
         Error,
         lock::directory_lock,
         manifest::{self, MANIFEST, Release},
-        snapshot::{Contents, read_sources},
+        snapshot::{Contents, Snapshot, read_sources},
         version,
     },
-    BUNDLE_LIMIT, INDEX_LIMIT, validate,
+    BUNDLE_LIMIT, INDEX_LIMIT, Method, Origin, validate,
 };
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -170,7 +170,7 @@ pub(super) fn decode(
     version: &str,
     data: &[u8],
     expected: &str,
-) -> Result<Contents, Error> {
+) -> Result<Snapshot, Error> {
     let path = Path::new(library);
     if data.len() > BUNDLE_LIMIT {
         return Err(Error::invalid(path, "release exceeds limit"));
@@ -192,8 +192,16 @@ pub(super) fn decode(
             return Err(Error::invalid(path, "duplicate file in release"));
         }
     }
-    validate(&files)?;
-    Ok(files)
+    Snapshot::remote(
+        files,
+        version,
+        Origin {
+            library: library.into(),
+            source: Method::Static {
+                sha256: expected.into(),
+            },
+        },
+    )
 }
 
 #[cfg(test)]
@@ -232,6 +240,23 @@ mod tests {
             "snapshot.json",
         ] {
             assert!(try_path(name).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn malformed_releases_identify_the_dependency_and_version() {
+        for files in [
+            json!([]),
+            json!([{"path":"realm.toml","text":"[realm]\nname='tool'\nversion='2.0.0'\n"}]),
+        ] {
+            let bytes = serde_json::to_vec(&json!({
+                "format":1, "version":"1.0.0", "files":files
+            }))
+            .unwrap();
+            assert!(matches!(
+                decode("site.test/x", "1.0.0", &bytes, &checksum(&bytes)),
+                Err(Error::Invalid(path, _)) if path == Path::new("site.test/x@1.0.0/realm.toml")
+            ));
         }
     }
 

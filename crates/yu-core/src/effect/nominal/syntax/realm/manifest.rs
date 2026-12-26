@@ -187,7 +187,7 @@ impl Release {
         let name = manifest.name.as_deref().unwrap_or_default().trim();
         if !name.split('/').all(segment) {
             return Err(Error::invalid(
-                &path,
+                path,
                 "expected a realm.name made of nonempty path segments",
             ));
         }
@@ -195,14 +195,14 @@ impl Release {
         let v = match (declared, requested) {
             (Some(d), Some(r)) if d != r => {
                 return Err(Error::invalid(
-                    &path,
+                    path,
                     format!("realm.version {d} differs from requested version {r}"),
                 ));
             }
             (Some(v), _) | (_, Some(v)) => v,
             (None, None) => {
                 return Err(Error::invalid(
-                    &path,
+                    path,
                     "missing realm.version (realm install also accepts --version)",
                 ));
             }

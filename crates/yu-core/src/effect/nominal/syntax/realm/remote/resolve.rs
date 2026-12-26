@@ -207,24 +207,24 @@ impl Shelf {
         version: &str,
         method: &Method,
     ) -> Result<Snapshot, Error> {
-        let files = match method {
+        match method {
             Method::Static { sha256 } => {
                 let data = http.required(&format!("/{version}.json"), None, BUNDLE_LIMIT)?;
-                site::decode(library, version, &data, sha256)?
+                site::decode(library, version, &data, sha256)
             }
             Method::Git { commit } => {
                 let advertised = self.index.as_deref().and_then(|i| i.git.as_ref());
-                git::download(http, library, advertised, commit)?
+                let files = git::download(http, library, advertised, commit)?;
+                Snapshot::remote(
+                    files,
+                    version,
+                    Origin {
+                        library: library.into(),
+                        source: method.clone(),
+                    },
+                )
             }
-        };
-        Snapshot::remote(
-            files,
-            version,
-            Origin {
-                library: library.into(),
-                source: method.clone(),
-            },
-        )
+        }
     }
 }
 
