@@ -1,6 +1,44 @@
 use super::{aborts, execute, roots};
 
 #[test]
+fn named_imports_load_a_series_type_and_only_the_selected_operations() {
+    let source = r#"use std::stats::dataframe::{int_series, zip_float as combine}
+use std::stats::mean as average
+my mean x = x
+my a = int_series {values:[2,7,6],present:[true,false,true]}
+my b = int_series {values:[3,4,2],present:[true,true,true]}
+my x = combine a b: \n p -> 0.5*n*p
+(x.options,average x.observed,mean 7)"#;
+    assert_eq!(
+        roots(source),
+        ["([opt::just 3.0, opt::nil, opt::just 6.0], 4.5, 7)"]
+    );
+}
+
+#[test]
+fn named_imports_reject_unselected_private_and_conflicting_names() {
+    use yu_core::effect::nominal::syntax::{Cause, Prelude};
+    let lib = Prelude::standard().unwrap();
+    for (source, cause) in [
+        (
+            "use std::stats::mean\nmedian [2.0,6.0]",
+            Cause::Unknown("median".into()),
+        ),
+        (
+            "use std::stats::dataframe::{int_series, series_length}\nsay 1",
+            Cause::Unknown("series_length".into()),
+        ),
+        (
+            "use std::stats::mean as average\nmy average x = x\naverage 7",
+            Cause::Duplicate("average".into()),
+        ),
+    ] {
+        let issue = lib.compile_script(source.into()).err().unwrap();
+        assert_eq!(issue.cause, cause, "{source}");
+    }
+}
+
+#[test]
 fn mapping_to_a_predicate_keeps_an_unknown_row_out_of_both_branches() {
     let source = r#"use std::stats::dataframe::*
 my d = dataframe [

@@ -1,5 +1,5 @@
 //! Entry and bundled preambles may open executable standard modules.
-//! Use normal declaration slots and glob resolution for their values.
+//! Use normal declaration slots and import resolution for their values.
 use super::*;
 
 pub(super) fn request(item: &Node) -> Option<ScriptModule> {
@@ -10,9 +10,10 @@ pub(super) fn request(item: &Node) -> Option<ScriptModule> {
 }
 
 impl imports::Request {
-    // Exclusions filter the opened bindings, not the module dependency.
+    // §2.4. The path determines the dependency. The import pass then
+    // selects individual names, aliases or a (possibly filtered) glob.
     pub(super) fn program(&self) -> Option<ScriptModule> {
-        if self.glob.is_none() || self.names.first()?.as_str() != "std" {
+        if self.names.first()?.as_str() != "std" {
             return None;
         }
         ScriptModule::resolve(&self.names.join("::"))
