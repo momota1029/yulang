@@ -419,30 +419,26 @@ fn unsupported(node: &Node) -> Diagnostic {
     error(node, Cause::Unsupported(node.kind()))
 }
 
+fn has_children<const N: usize>(node: &Node, kinds: [K; N]) -> bool {
+    node.green()
+        .children()
+        .filter_map(|part| part.into_node())
+        .map(|child| child.kind())
+        .eq(kinds.map(Into::into))
+}
+
+// Check the complete shape before opening any cursor. In particular,
+// a failed speculative read must not open the following sibling.
 fn children<const N: usize>(node: &Node, kinds: [K; N]) -> Result<[Node; N], Diagnostic> {
-    let mut iter = node.children();
-    let out = [(); N].map(|_| iter.next());
-    if iter.next().is_some()
-        || out
-            .iter()
-            .zip(kinds)
-            .any(|(n, k)| n.as_ref().map(Node::kind) != Some(k))
-    {
+    if !has_children(node, kinds) {
         return Err(unsupported(node));
     }
-    Ok(out.map(Option::unwrap))
+    let mut iter = node.children();
+    Ok([(); N].map(|_| iter.next().expect("checked children")))
 }
 
 fn one(node: &Node, kind: K) -> Result<Node, Diagnostic> {
-    // For speculative shape queries, only materialize the
-    // single child once its kind and arity are known.
-    if !node
-        .green()
-        .children()
-        .filter_map(|c| c.into_node())
-        .map(|n| n.kind())
-        .eq([kind.into()])
-    {
+    if !has_children(node, [kind]) {
         return Err(unsupported(node));
     }
     Ok(node.first_child().expect("a single child"))

@@ -154,7 +154,7 @@ pub(super) fn element_type(
     ty: &Node,
     apply: &Node,
 ) -> Check<Base> {
-    if !tokens(ty).map(|t| t.kind()).eq([K::Identifier]) || identifier(ty)? != "list" {
+    if !has_tokens(ty, [K::Identifier]) || identifier(ty)? != "list" {
         return Err(mismatch(ty));
     }
     let item = ungroup_element(one(apply, K::TypeExpression)?)?;
@@ -162,7 +162,7 @@ pub(super) fn element_type(
 }
 
 pub(super) fn scalar_element(types: &super::super::declarations::Scope, arg: &Node) -> Check<Base> {
-    if !super::super::aliases::atomic(arg) || !tokens(arg).map(|t| t.kind()).eq([K::Identifier]) {
+    if !super::super::aliases::atomic(arg) || !has_tokens(arg, [K::Identifier]) {
         return Err(unsupported(arg));
     }
     types
@@ -187,7 +187,7 @@ impl Driver<'_> {
             || self.lib.standard_entry
                 && (name == "array" || numeric && matches!(name, "vec" | "mat"))
         {
-            return tokens(ty).map(|t| t.kind()).eq([K::Identifier]);
+            return has_tokens(ty, [K::Identifier]);
         }
         name == "std" && self.standard_type_path(ty, ["data", "list", "list"], true)
     }

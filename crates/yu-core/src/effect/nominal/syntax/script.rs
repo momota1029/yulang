@@ -479,23 +479,31 @@ pub(super) fn scalar_alias_names(pat: &Node) -> Option<Vec<Node>> {
 }
 
 fn scalar_alias_shape(pat: &Node) -> Option<bindings::BindingShape> {
-    let shape = bindings::BindingShape::read_parameter(pat).ok()?;
-    if shape.head.kind() != K::IdentifierPattern {
-        return None;
-    }
-    let mut path = pat.clone();
+    // Alias tails can sit inside a sequence of transparent parentheses.
+    // Keep the full reader (including discarded aliases) off the common
+    // path where there is no alias anywhere on that spine.
+    let green = pat.green();
+    let mut path = &*green;
     loop {
-        if path
-            .children()
-            .any(|part| part.kind() == K::PatternAliasTail)
+        let mut parts = path.children().filter_map(|part| part.into_node());
+        if parts
+            .clone()
+            .any(|part| part.kind() == K::PatternAliasTail.into())
         {
-            return Some(shape);
+            let shape = bindings::BindingShape::read_parameter(pat).ok()?;
+            return (shape.head.kind() == K::IdentifierPattern).then_some(shape);
         }
-        let head = path.first_child()?;
-        if head.kind() != K::ParenthesizedPattern || product::comma(&head) {
+        let head = parts.next()?;
+        if head.kind() != K::ParenthesizedPattern.into()
+            || spellings(head).any(|(_, word)| word == ",")
+        {
             return None;
         }
-        path = one(&head, K::Pattern).ok()?;
+        let mut inner = head.children().filter_map(|part| part.into_node());
+        path = inner.next()?;
+        if path.kind() != K::Pattern.into() || inner.next().is_some() {
+            return None;
+        }
     }
 }
 

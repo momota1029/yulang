@@ -827,7 +827,7 @@ impl Driver<'_> {
             return Err(error(site, Cause::Arity));
         };
         *rest = tail;
-        if node.kind() == K::CallTail && node.children().next().is_none() {
+        if node.kind() == K::CallTail && argument_shape(node, []) {
             return Ok(Data::unit());
         }
         if !matches!(
@@ -1231,13 +1231,7 @@ fn named_argument(arg: &Node) -> Check<Option<(String, Node)>> {
 // Most arguments are positional. Inspect the green children without
 // allocating cursors or constructing diagnostics for failed probes.
 // Like Node::children, ignore all tokens, including punctuation.
-pub(super) fn argument_shape<const N: usize>(arg: &Node, shape: [K; N]) -> bool {
-    arg.green()
-        .children()
-        .filter_map(|child| child.into_node())
-        .map(|node| node.kind())
-        .eq(shape.map(Into::into))
-}
+pub(super) use super::super::has_children as argument_shape;
 
 pub(super) fn named_parts(arg: &Node) -> Option<(Node, Node)> {
     if !argument_shape(arg, [K::IdentifierExpression, K::AssignmentTail]) {

@@ -62,7 +62,7 @@ fn annotation_component(ty: &Node) -> bool {
 // A bare variable in a parameter header is a binder. A callback,
 // computation or applied type has its own annotation to check.
 pub(super) fn parameter_variable(ty: &Node) -> Option<String> {
-    if ty.first_child().is_some() {
+    if !super::super::has_children(ty, []) {
         return None;
     }
     value_variable(ty)
@@ -71,9 +71,10 @@ pub(super) fn parameter_variable(ty: &Node) -> Option<String> {
 // A named value component can be preceded by a single computation row.
 // Only the value name is shared. Each argument keeps its own row (§4.2).
 pub(super) fn value_variable(ty: &Node) -> Option<String> {
-    let mut parts = ty.children().peekable();
-    parts.next_if(|p| p.kind() == K::BracketRow);
-    if parts.next().is_some() || tokens(ty).next()?.kind() != K::SigilIdentifier {
+    let green = ty.green();
+    let mut parts = green.children().filter_map(|c| c.into_node()).peekable();
+    parts.next_if(|p| p.kind() == K::BracketRow.into());
+    if parts.next().is_some() || spellings(&green).next()?.0 != K::SigilIdentifier {
         return None;
     }
     super::super::acts::variable(ty).ok()
@@ -83,8 +84,7 @@ fn open_argument(item: &Node) -> Option<Option<String>> {
     if let Some(key) = parameter_variable(item) {
         return Some(Some(key));
     }
-    (item.first_child().is_none() && tokens(item).count() == 1 && identifier(item).ok()? == "_")
-        .then_some(None)
+    (super::super::has_children(item, []) && plain_identifier(item)? == "_").then_some(None)
 }
 
 // An annotation may fix a chain of standard containers while leaving
@@ -191,7 +191,7 @@ impl Driver<'_> {
                     return Some(Base::Str);
                 }
                 if !super::super::aliases::atomic(&component)
-                    || !tokens(&component).map(|t| t.kind()).eq([K::Identifier])
+                    || !has_tokens(&component, [K::Identifier])
                 {
                     return None;
                 }
@@ -210,9 +210,7 @@ impl Driver<'_> {
     ) -> Option<(Option<String>, Base)> {
         let (row, value) = self.reference_annotation_arguments(ty, after_result_row)?;
         let key = open_argument(&row)?;
-        if !super::super::aliases::atomic(&value)
-            || !tokens(&value).map(|t| t.kind()).eq([K::Identifier])
-        {
+        if !super::super::aliases::atomic(&value) || !has_tokens(&value, [K::Identifier]) {
             return None;
         }
         let center = self
@@ -244,7 +242,7 @@ impl Driver<'_> {
         let name = identifier(ty).ok()?;
         let mut parts = ty.children().peekable();
         if after_result_row {
-            if !tokens(ty).map(|token| token.kind()).eq([K::Identifier]) {
+            if !has_tokens(ty, [K::Identifier]) {
                 return None;
             }
             parts.next_if(|part| part.kind() == K::BracketRow)?;
@@ -529,7 +527,7 @@ pub(super) fn join(mut parts: std::vec::IntoIter<Expr>) -> Expr {
 pub(super) use crate::recursive::branch::lists::Rendering;
 
 pub(super) fn transparent_type_group(outer: &Node, row_already_checked: bool) -> Option<Node> {
-    if tokens(outer).next().is_some() {
+    if !has_tokens(outer, []) {
         return None;
     }
     let mut parts = outer.children().peekable();
@@ -541,7 +539,7 @@ pub(super) fn transparent_type_group(outer: &Node, row_already_checked: bool) ->
         return None;
     }
     let mut inner = one(&group, K::TypeExpression).ok()?;
-    while tokens(&inner).next().is_none() {
+    while has_tokens(&inner, []) {
         if rows::annotation(&inner).is_some() {
             return None;
         }
@@ -563,7 +561,7 @@ pub(super) fn transparent_type_group(outer: &Node, row_already_checked: bool) ->
 // Match only a directly written named product here; parentheses, arrows,
 // application and all other annotations keep their existing paths.
 pub(super) fn named_record_after_row(ty: &Node) -> Option<Node> {
-    if tokens(ty).next().is_some() {
+    if !has_tokens(ty, []) {
         return None;
     }
     let [_, record] = super::super::children(ty, [K::BracketRow, K::NamedRecordType]).ok()?;
@@ -1200,9 +1198,13 @@ impl Driver<'_> {
 
     pub(super) fn expect(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
         // §4.2. A hole can also be one component of a tuple annotation.
-        let bare = ty.first_child().is_none();
+        let green = ty.green();
+        let bare = green.children().all(|c| c.into_node().is_none());
         if matches!(arg, Data::Never(_))
-            || (bare && tokens(ty).next().is_some_and(|t| t.text() == "_"))
+            || (bare
+                && spellings(&green)
+                    .next()
+                    .is_some_and(|(_, text)| text == "_"))
         {
             return Ok(arg);
         }
@@ -1259,7 +1261,12 @@ impl Driver<'_> {
             let arg = self.scalar_input(arg, site);
             return self.expect_named(arg, NameSource::StandardStr(ty), site);
         }
-        if ty.first_child().is_some() && ty.children().all(|n| n.kind() == K::TypePathTail) {
+        if !bare
+            && green
+                .children()
+                .filter_map(|c| c.into_node())
+                .all(|n| n.kind() == K::TypePathTail.into())
+        {
             let mut parts = ty.children();
             let (module, leaf) = linked::member(identifier(ty)?, parts.next().unwrap(), parts)?;
             let key = format!("{module}::{}", identifier(&leaf)?);
