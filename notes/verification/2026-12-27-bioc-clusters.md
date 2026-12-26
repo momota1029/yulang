@@ -251,3 +251,25 @@ python3 -B tools/bioc/check_hierarchy.py "$cli"
 python3 -B tools/bioc/compare_minibatch.py "$cli"
 "$cli" run examples/bioc/files/minibatch.yu
 ```
+
+## アフィニティ伝播
+
+- [R の入力](../../tools/bioc/reference_affinity.R)は、7〜16 行の 6 表で
+  [apcluster](https://cran.r-project.org/web/packages/apcluster/apcluster.pdf) 1.4.14 を
+  `nonoise=TRUE`、減衰率 0.75、候補の安定を 12 回、上限 220 回として実行した。
+  4 表は共通の選好度、2 表は行ごとに異なる選好度を使った。反復回数、最終的な代表の元の行番号、
+  群の大きさと所属、各行に対応する代表、データと選好度の得点とその合計を照合した。
+- [比較器](../../tools/bioc/compare_affinity.py)は、
+  [各メッセージの定義](https://scikit-learn.org/stable/modules/clustering.html#affinity-propagation)から
+  競合相手との最大値と他の行からの正の寄与を計算し直す。非対称、同点を含む 4 行列、
+  減衰率 2 通り、1・2・3・5・10 回目の 40 件で、候補集合と判定に使った値が一致した。
+  [Lean](../../lean/Yulang/BiocPrototypes.lean)の `competitor`、`remove_request`、
+  `fixed_message` は上位 2 件による競合相手の選択、寄与の除外と減衰の不動点を扱う。
+- [回帰テスト](../../crates/yu-core/tests/script_stats/bioc_affinity.rs)で全点同一のとき、
+  初回の全メッセージが 0 なら `fit = nil` となる。R 側のノイズなしの実行でも代表がない例を確認した。
+  乱数で同点を解く場合や上限到達時の出力とは一致を前提にしない。
+  最適な分割を保証する手法ではない。
+
+```sh
+python3 -B tools/bioc/compare_affinity.py "$cli"
+```

@@ -47,4 +47,29 @@ theorem rescaled_weights (x y inv : K) :
     (y * inv) * (y * inv) * (x * x) := by
   grind
 
+-- In a row of availability plus similarity, the best competing offer
+-- can be read from just two distinct positions, even with ties.
+theorem competitor [DecidableEq I] (le : T → T → Prop) (score : I → T)
+    (first second excluded : I) (distinct : first ≠ second)
+    (best : ∀ i, le (score i) (score first))
+    (runner : ∀ i, i ≠ first → le (score i) (score second)) :
+    let chosen := if excluded = first then second else first
+    chosen ≠ excluded ∧ ∀ i, i ≠ excluded → le (score i) (score chosen) := by
+  by_cases h : excluded = first
+  · subst excluded
+    simp only [↓reduceIte]
+    exact ⟨Ne.symm distinct, runner⟩
+  · simp only [h, ↓reduceIte]
+    exact ⟨Ne.symm h, fun i _ => best i⟩
+
+-- Availability excludes the requesting row from the sum of positive
+-- off-diagonal responsibilities and includes the diagonal separately.
+theorem remove_request (diagonal own others : K) :
+    diagonal + ((own + others) - own) = diagonal + others := by
+  grind
+
+theorem fixed_message (value damping : K) :
+    damping * value + (1 - damping) * value = value := by
+  grind
+
 end Yulang.BiocPrototypes

@@ -16,6 +16,8 @@ mod bayes;
 mod bayes_lm;
 #[path = "script_stats/bioc.rs"]
 mod bioc;
+#[path = "script_stats/bioc_affinity.rs"]
+mod bioc_affinity;
 #[path = "script_stats/bioc_bluster.rs"]
 mod bioc_bluster;
 #[path = "script_stats/bioc_cluster_graphics.rs"]

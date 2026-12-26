@@ -3534,6 +3534,9 @@ run_cmd do
 #print axioms Yulang.BiocPrototypes.opposite_sign_step
 #print axioms Yulang.BiocPrototypes.collect_append
 #print axioms Yulang.BiocPrototypes.rescaled_weights
+#print axioms Yulang.BiocPrototypes.competitor
+#print axioms Yulang.BiocPrototypes.remove_request
+#print axioms Yulang.BiocPrototypes.fixed_message
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

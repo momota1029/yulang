@@ -663,6 +663,24 @@ my state = initial.start_minibatch
 """, checks
 
     checks = []
+    for call in ("x.affinity_similarities", "x.affinity_propagation", "x.affinity_quantile 0.6",
+                 "x.affinity_at (-8.0)", "s.affinity_preference 0.3", "s.affinity_from prefs",
+                 "s.affinity_with 0.75 12 220 prefs"):
+        check("affinity", call)
+    check("affinity", "a.show", '"affinity_result(21 iterations, converged=true)"')
+    check("affinity", "fit.show", '"exemplar_partition(3 groups)"')
+    yield "affinity", """
+use std::bioc::affinity::*
+my x = [[0.0],[1.0],[2.0],[4.0],[6.0],[8.0],[17.0]]
+my s = x.affinity_similarities
+my prefs = [-25.0,-25,-25,-25,-25,-25,-25]
+my a = s.affinity_with 0.75 12 220 prefs
+my fit = case a.fit:
+    nil -> builtin::abort "expected three exemplars"
+    just f -> f
+""", checks
+
+    checks = []
     check("files", "train.fold_file_rows [] row")
     check("files", "train.fold_file_blocks 3 [] block")
     check("files", "keyed.fold_feature_rows 0 [] feature")
